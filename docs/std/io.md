@@ -359,4 +359,5 @@ int main() {
 
 It prints `sum: 42`. `write_int` comes from [std::fmt](fmt.md#builders-and-writers). In
 [How std compares](../performance.md#results), a diagnostic line written as eight pieces through a `FileWriter` over
-64 KiB takes a quarter of the time of an `fwrite` per piece, and about as long as Rust's `BufWriter`.
+64 KiB takes a quarter of the time of an `fwrite` per piece, and 1.02 to 1.06 times the time of Rust's `BufWriter` in
+the release profile.

@@ -5,36 +5,23 @@
 formatting and parsing numbers, hashing, CRC-32, UTF-8 validation and counting, substring search forwards and backwards,
 finding any of a set of bytes, building strings, arena allocation and string copies, list insert, remove and extend,
 binary heaps, a double-ended queue, bit-set operations, pushing to, indexing and walking a segmented list, and writing
-lines to a file. Each
-comparison sets one std function against one contender, timed by the same clock on the same inputs, and the table gives
-both times and their ratio. The figures below are one run of it, pasted whole, but for the `sort::sort_with` rows, from
-a later run the same day, the `Builder` and `Arena` rows, from two runs the next day, and the rows of ASCII with an é
-every 1 KiB and of "tehn", from a run on 2026-12-07 at commit 61e15857, after plan `std-text-speed` changed
-`utf8::validate` and `Str::find`, the `list` rows, from a run on 2026-12-07 at commit a7bd8928, after plan
-`std-list-operations` added them, the `sort::sort_stable` rows, from a run on 2026-12-07 at commit 77d56624, after plan
-`std-stable-sort` added them, the `FileWriter`, `File::write_line` and `Builder printf, FileWriter write` rows, from a
-run on 2026-12-07 at commit 13a2fcd8, after plan `std-io-str` added them, and the `rfind` and `find any` rows, from a
-run on 2026-12-07 at commit a8ab224d, after plan `std-string-additions` added them, and the `count` rows, from a run on
-2026-12-07 at commit ecbb7c8b, after plan `std-utf8-count-speed` changed `utf8::count`, and the `Map walk` rows, from a
-run on 2026-12-08 at commit cf0d8bdf, after plan `std-iteration-convention` added them, and the `Heap` rows, from a run
-on 2026-12-08 at commit 6ee5c6a1, after plan `std-binary-heap` added them, and the `deque` rows, from a run on
-2026-12-08 at commit 8876e2e0, after plan `std-ring-buffer` added them, and the `BitSet` rows, from a run on 2026-12-08
-at commit 8be9aaa8, after plan `std-bit-set` added them, and the `SegmentedList` rows, from a run on 2026-12-08 at
-commit 850c0583, after plan `std-segmented-list` added them, and the `OrderedMap` rows, from a run on 2026-12-09, after
-plan `generic-ord-compare` changed their node search, each on the same machine and setup with its functions added.
-The other validation and search rows predate plan `std-text-speed`, so they show std as it was before it.
+lines to a file. Each comparison sets one std function against one contender, timed by the same clock on the same
+inputs, and the table gives both times and their ratio. The tables are one run of it, pasted whole, measured on
+2026-12-09 at commit cf99b5bf, as the header below says. The notes after them quote that run, unless they name another
+measurement.
 
 ## Results
 
-- Measured 2026-12-06 at commit 83d7acd7 on AMD Ryzen 9 7900 12-Core Processor, Linux 6.18.58.1-microsoft-standard-WSL2.
+- Measured 2026-12-09 at commit cf99b5bf on AMD Ryzen 9 7900 12-Core Processor, Linux 6.18.58.1-microsoft-standard-WSL2.
 - Cove: release profile (-O2, LTO, no asserts), and again compiled and linked at -O3 (the std -O3 columns), Ubuntu clang
   version 20.1.2 (0ubuntu1~24.04.3); and compiled by Ubuntu clang version 22.1.8
   (++20260714014902+ca7933e47d3a-1~exp1~20260714135019.80) (the std clang 22 columns). C++: Ubuntu clang version 20.1.2
   (0ubuntu1~24.04.3), -std=c++20 -O2, libstdc++ 13. Rust: rustc 1.97.1 (LLVM 22.1.6), and rustc 1.89.0 (LLVM 20.1.7) for
   the Rust LLVM 20 columns; opt-level 3, fat LTO, one codegen unit. Zig: zig 0.17.1 (LLVM 22.1.8), ReleaseFast (LLVM's
   -O3 pipeline, no safety checks), its standard library compiled from source with the loops, std.heap.c_allocator.
-- Libraries: glibc 2.39, zlib 1.3, libdeflate 1.19, simdutf 9.5.1, Abseil 20220623, {fmt} 9.1.0, rapidhash.h at 1ae7842f; crates
-  bumpalo 3.20.4 (in the `Arena` rows' run), crc32fast 1.5.2, foldhash 0.2.0, itoa 1.0.18, memchr 2.8.3, zlib-rs 0.6.8, zmij 1.0.23.
+- Libraries: glibc 2.39, zlib 1.3, libdeflate 1.19, simdutf 9.5.1, Abseil 20220623, {fmt} 9.1.0 (header-only),
+  rapidhash.h at 1ae7842f; crates bit-set 0.8.0, bit-vec 0.8.0, bumpalo 3.20.4, crc32fast 1.5.2, foldhash 0.2.0, itoa
+  1.0.18, memchr 2.8.3, zlib-rs 0.6.8, zmij 1.0.23.
 - default: no target flags, -mcpu=baseline for Zig. x86-64-v3: -march=x86-64-v3 -mpclmul (Cove, C++), -C
   target-cpu=x86-64-v3 -C target-feature=+pclmulqdq (Rust), -mcpu=x86_64_v3+pclmul (Zig).
 - Each figure: ns per operation, std::bench's median of 21 samples ± half the interquartile range. std is measured anew
@@ -45,475 +32,475 @@ default
 
 | Work | Contender | std | std -O3 | std clang 22 | Contender | Rust LLVM 20 | Ratio | Ratio -O3 | Ratio clang 22 | Ratio Rust LLVM 20 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Arena make, 16-byte node | bump allocator (C) | 0.63 ±1.7% | 0.64 ±2.6% | 0.64 ±1.1% | 0.85 ±1.3% | – | 1.34 | 1.35 | 1.33 | – |
-| Arena make, 16-byte node | pmr::monotonic_buffer_resource (C++) | 0.64 ±3.7% | 0.63 ±2.6% | 0.63 ±2.2% | 2.32 ±0.9% | – | 3.65 | 3.7 | 3.67 | – |
-| Arena make, 16-byte node | bumpalo Bump::alloc (Rust) | 0.63 ±1.1% | 0.63 ±1.0% | 0.63 ±0.6% | 0.64 ±1.6% | 0.64 ±1.5% | 1.02 | 1 | 1.01 | 0.978 |
-| Arena make, 16-byte node | FixedBufferAllocator (Zig) | 0.63 ±1.9% | 0.64 ±9.2% | 0.63 ±1.0% | 1.37 ±0.3% | – | 2.16 | 2.14 | 2.24 | – |
-| Arena copy_str, identifier | bump allocator and memcpy (C) | 2.81 ±2.6% | 2.76 ±0.8% | 3.01 ±1.0% | 3.04 ±2.5% | – | 1.08 | 1.09 | 0.867 | – |
-| Arena copy_str, identifier | monotonic_buffer_resource, memcpy (C++) | 2.81 ±2.5% | 2.76 ±0.6% | 3.01 ±1.6% | 4.82 ±1.0% | – | 1.71 | 1.68 | 1.56 | – |
-| Arena copy_str, identifier | bumpalo alloc_str (Rust) | 2.81 ±1.3% | 2.78 ±1.0% | 3.07 ±2.8% | 2.81 ±1.7% | 2.79 ±2.1% | 1 | 0.936 | 0.867 | 1.01 |
-| Arena copy_str, identifier | FixedBufferAllocator dupe (Zig) | 2.78 ±1.8% | 2.78 ±2.7% | 2.98 ±2.5% | 4.21 ±1.8% | – | 1.51 | 1.42 | 1.28 | – |
-| Builder append, line | absl::StrAppend (C++) | 11.48 ±2.3% | 11.43 ±1.8% | 11.50 ±1.5% | 29.94 ±1.5% | – | 2.61 | 2.6 | 2.64 | – |
-| Builder append, line | std::string += (C++) | 11.44 ±3.7% | 11.74 ±2.7% | 11.51 ±2.1% | 19.49 ±2.1% | – | 1.7 | 1.7 | 1.74 | – |
-| Builder append, line | push_str with itoa (Rust) | 11.47 ±2.5% | 11.49 ±0.6% | 11.68 ±2.2% | 13.62 ±1.1% | 14.06 ±0.8% | 1.19 | 1.19 | 1.19 | 1.22 |
-| Builder append, line | reserved appendSlice (Zig) | 11.60 ±1.7% | 11.58 ±1.3% | 11.58 ±0.6% | 15.09 ±1.8% | – | 1.3 | 1.35 | 1.41 | – |
-| Builder printf, line | snprintf (C) | 31.19 ±1.8% | 30.52 ±1.8% | 31.64 ±1.6% | 62.48 ±1.7% | – | 2 | 2.06 | 1.99 | – |
-| Builder printf, line | fmt::format_to (C++) | 32.31 ±8.6% | 30.51 ±4.7% | 31.42 ±7.7% | 69.51 ±2.2% | – | 2.15 | 2.28 | 2.3 | – |
-| Builder printf, line | write! (Rust) | 32.37 ±0.6% | 29.98 ±5.0% | 31.41 ±2.2% | 37.85 ±0.9% | 38.25 ±2.3% | 1.17 | 1.3 | 1.25 | 1.22 |
-| Builder printf, line | ArrayList.print (Zig) | 31.11 ±1.9% | 30.17 ±2.0% | 31.13 ±1.9% | 16.95 ±0.7% | – | 0.545 | 0.577 | 0.534 | – |
-| Builder over char[256], line | fresh memory_buffer (C++) | 11.70 ±1.1% | 11.88 ±1.7% | 11.84 ±1.3% | 69.39 ±1.6% | – | 5.93 | 5.93 | 6.07 | – |
-| Builder over char[256], line | fresh String (Rust) | 11.84 ±1.5% | 11.76 ±1.7% | 11.77 ±0.8% | 76.85 ±1.2% | 79.23 ±1.4% | 6.49 | 6.42 | 6.38 | 6.74 |
-| Builder over char[256], line | ArrayList over [256]u8 (Zig) | 11.90 ±0.7% | 11.89 ±1.8% | 12.05 ±2.1% | 14.85 ±0.6% | – | 1.25 | 1.34 | 1.36 | – |
-| Builder append, 1000 lines | absl::StrAppend (C++) | 12595.43 ±2.1% | 12254.31 ±1.7% | 13274.02 ±1.8% | 53322.86 ±1.8% | – | 4.23 | 4.31 | 4.01 | – |
-| Builder append, 1000 lines | std::string += (C++) | 12845.53 ±1.7% | 12395.58 ±1.6% | 13318.74 ±2.7% | 30376.71 ±1.5% | – | 2.36 | 2.5 | 2.29 | – |
-| Builder append, 1000 lines | push_str with itoa (Rust) | 12840.83 ±1.5% | 12331.71 ±1.0% | 13453.80 ±1.3% | 13826.47 ±1.6% | 14630.64 ±2.0% | 1.08 | 1.17 | 1.04 | 1.11 |
-| Builder append, 1000 lines | reserved appendSlice (Zig) | 12701.13 ±1.0% | 12561.14 ±2.7% | 13495.43 ±2.0% | 15314.01 ±2.2% | – | 1.21 | 1.21 | 1.08 | – |
-| Builder printf, 1000 lines | fmt::format_to (C++) | 32976.12 ±1.4% | 34229.21 ±2.0% | 33440.22 ±2.2% | 86105.73 ±1.5% | – | 2.61 | 2.63 | 2.7 | – |
-| Builder printf, 1000 lines | write! (Rust) | 33416.11 ±1.8% | 34671.60 ±1.3% | 33991.59 ±1.4% | 40873.64 ±2.0% | 43136.74 ±1.5% | 1.22 | 1.22 | 1.22 | 1.27 |
-| Builder printf, 1000 lines | ArrayList.print (Zig) | 34170.01 ±1.7% | 34480.75 ±1.5% | 33949.19 ±1.4% | 28084.82 ±2.5% | – | 0.822 | 0.756 | 0.787 | – |
-| format_int | snprintf %lld (C) | 6.05 ±1.3% | 6.08 ±2.3% | 6.06 ±3.5% | 27.60 ±1.6% | – | 4.56 | 4.69 | 4.79 | – |
-| format_int | to_chars (C++) | 5.95 ±0.7% | 6.14 ±1.6% | 6.04 ±1.7% | 6.55 ±1.9% | – | 1.1 | 1.1 | 1.09 | – |
-| format_int | itoa (Rust) | 5.95 ±1.8% | 6.18 ±2.0% | 6.06 ±1.1% | 4.81 ±1.7% | 4.88 ±0.8% | 0.809 | 0.772 | 0.816 | 0.819 |
-| format_int | Display (Rust) | 6.14 ±1.7% | 6.17 ±1.5% | 6.09 ±1.4% | 16.19 ±1.4% | 14.98 ±1.3% | 2.64 | 2.68 | 2.64 | 2.48 |
-| format_int | fmt.printInt (Zig) | 6.09 ±1.4% | 6.13 ±2.4% | 5.95 ±0.8% | 7.34 ±0.8% | – | 1.21 | 1.2 | 1.22 | – |
-| format_double | snprintf %.17g (C) | 17.31 ±2.6% | 17.67 ±1.7% | 17.42 ±1.3% | 330.31 ±2.5% | – | 19.1 | 18.9 | 18.8 | – |
-| format_double | to_chars (C++) | 17.08 ±2.5% | 17.74 ±1.6% | 17.48 ±1.2% | 27.98 ±2.4% | – | 1.64 | 1.57 | 1.58 | – |
-| format_double | zmij (Rust) | 16.72 ±1.3% | 17.87 ±1.0% | 17.36 ±1.3% | 15.08 ±1.5% | 15.32 ±1.8% | 0.902 | 0.872 | 0.886 | 0.896 |
-| format_double | Debug (Rust) | 17.24 ±3.1% | 18.14 ±3.3% | 17.26 ±1.2% | 71.39 ±2.1% | 71.39 ±0.5% | 4.14 | 4.18 | 4.35 | 4.16 |
-| format_double | fmt.float.render (Zig) | 17.33 ±1.6% | 17.74 ±1.1% | 17.30 ±1.0% | 25.64 ±2.4% | – | 1.48 | 1.44 | 1.45 | – |
-| parse_int | strtoll (C) | 11.83 ±1.3% | 12.44 ±4.0% | 12.24 ±1.4% | 12.92 ±2.1% | – | 1.09 | 1.08 | 1.04 | – |
-| parse_int | from_chars (C++) | 11.96 ±1.7% | 12.24 ±4.6% | 12.12 ±0.7% | 9.05 ±1.8% | – | 0.756 | 0.746 | 0.717 | – |
-| parse_int | str::parse (Rust) | 11.89 ±2.5% | 12.01 ±1.8% | 12.24 ±2.4% | 7.34 ±2.3% | 6.89 ±0.8% | 0.618 | 0.616 | 0.581 | 0.598 |
-| parse_int | fmt.parseInt (Zig) | 11.32 ±1.9% | 11.79 ±1.3% | 12.45 ±2.3% | 9.31 ±2.2% | – | 0.822 | 0.807 | 0.764 | – |
-| parse_double | strtod (C) | 15.91 ±2.0% | 16.41 ±2.5% | 15.46 ±2.6% | 97.05 ±2.5% | – | 6.1 | 6.17 | 6.3 | – |
-| parse_double | from_chars (C++) | 16.19 ±0.8% | 16.61 ±2.6% | 15.84 ±1.3% | 15.60 ±2.0% | – | 0.964 | 0.93 | 0.97 | – |
-| parse_double | str::parse (Rust) | 16.12 ±1.7% | 16.51 ±4.4% | 16.55 ±3.5% | 16.21 ±1.2% | 15.75 ±1.6% | 1.01 | 0.984 | 1.05 | 0.981 |
-| parse_double | fmt.parseFloat (Zig) | 16.07 ±1.8% | 16.35 ±2.6% | 15.60 ±1.4% | 19.55 ±1.4% | – | 1.22 | 1.18 | 1.22 | – |
-| rapidhash 16 bytes | rapidhash.h (C) | 1.00 ±1.7% | 0.99 ±1.8% | 0.99 ±1.4% | 1.06 ±1.3% | – | 1.06 | 1.08 | 1.07 | – |
-| rapidhash 16 bytes | std::hash (C++) | 1.00 ±1.3% | 1.00 ±1.4% | 1.01 ±0.9% | 2.55 ±1.5% | – | 2.56 | 2.55 | 2.54 | – |
-| rapidhash 16 bytes | foldhash (Rust) | 1.00 ±1.1% | 1.01 ±1.2% | 1.01 ±1.2% | 0.75 ±1.7% | 0.74 ±1.2% | 0.75 | 0.845 | 0.741 | 0.744 |
-| rapidhash 16 bytes | XxHash3 (Zig) | 0.99 ±1.2% | 0.99 ±0.9% | 1.00 ±1.2% | 1.47 ±2.1% | – | 1.49 | 1.49 | 1.48 | – |
-| rapidhash 4 KiB | rapidhash.h (C) | 116.74 ±0.7% | 120.83 ±1.5% | 120.60 ±1.2% | 112.71 ±0.6% | – | 0.965 | 0.97 | 0.966 | – |
-| rapidhash 4 KiB | std::hash (C++) | 118.91 ±1.9% | 122.90 ±1.8% | 124.59 ±1.7% | 423.70 ±3.1% | – | 3.56 | 3.51 | 3.42 | – |
-| rapidhash 4 KiB | foldhash (Rust) | 123.09 ±1.6% | 121.72 ±2.6% | 125.59 ±1.8% | 119.08 ±1.7% | 119.42 ±1.2% | 0.967 | 0.979 | 0.947 | 0.985 |
-| rapidhash 4 KiB | Wyhash (Zig) | 121.10 ±2.7% | 120.08 ±1.8% | 121.08 ±1.9% | 126.46 ±1.5% | – | 1.04 | 1.04 | 1.03 | – |
-| siphash13 16 bytes | DefaultHasher (Rust) | 6.58 ±2.0% | 6.42 ±0.8% | 6.50 ±1.0% | 7.55 ±1.6% | 7.71 ±1.2% | 1.15 | 1.14 | 1.22 | 1.2 |
-| siphash13 16 bytes | SipHash64(1, 3) (Zig) | 6.49 ±1.3% | 6.59 ±4.2% | 6.67 ±4.2% | 10.93 ±1.8% | – | 1.69 | 1.65 | 1.64 | – |
-| crc32::update 4 KiB | zlib crc32 (C) | 71.44 ±2.7% | 70.13 ±3.3% | 69.94 ±2.3% | 832.02 ±2.3% | – | 11.6 | 11.8 | 11.8 | – |
-| crc32::update 4 KiB | libdeflate (C) | 75.37 ±5.0% | 74.21 ±1.5% | 73.67 ±1.6% | 267.48 ±2.9% | – | 3.55 | 3.6 | 3.65 | – |
-| crc32::update 4 KiB | crc32fast (Rust) | 74.16 ±2.2% | 74.42 ±7.5% | 72.52 ±8.2% | 89.57 ±0.9% | 78.02 ±10.4% | 1.21 | 1.16 | 1.26 | 1.19 |
-| crc32::update 4 KiB | zlib-rs (Rust) | 64.31 ±2.9% | 61.64 ±1.1% | 61.54 ±0.9% | 237.90 ±6.2% | 225.73 ±3.1% | 3.7 | 3.67 | 3.7 | 3.6 |
-| crc32::update 4 KiB | hash.Crc32 (Zig) | 64.06 ±1.6% | 61.09 ±2.8% | 61.46 ±1.3% | 7040.78 ±1.1% | – | 110 | 114 | 114 | – |
-| Heap push+pop 100000 ints | priority_queue (C++) | 2832721.50 ±0.7% | 2837503.25 ±2.4% | 2869923.50 ±2.5% | 5271545.00 ±1.3% | – | 1.86 | 1.88 | 1.91 | – |
-| Heap push+pop 100000 ints | BinaryHeap (Rust) | 2887193.50 ±2.1% | 2812758.50 ±3.1% | 2919977.75 ±3.4% | 3401951.75 ±1.7% | 3420258.50 ±1.8% | 1.18 | 1.19 | 1.18 | 1.15 |
-| Heap push+pop 100000 ints | PriorityQueue (Zig) | 2841740.00 ±1.0% | 2840812.00 ±4.2% | 2962070.50 ±2.9% | 5140586.00 ±2.2% | – | 1.81 | 1.8 | 1.75 | – |
-| Heap push+pop 100000 records | priority_queue (C++) | 4867208.50 ±4.2% | 4818529.50 ±6.5% | 4650804.50 ±2.1% | 7662952.00 ±3.0% | – | 1.57 | 1.57 | 1.62 | – |
-| Heap push+pop 100000 records | BinaryHeap (Rust) | 4765892.75 ±3.7% | 4688012.00 ±3.4% | 4553240.75 ±1.8% | 6256281.50 ±2.1% | 6222594.00 ±1.8% | 1.31 | 1.33 | 1.37 | 1.36 |
-| Heap push+pop 100000 records | PriorityQueue (Zig) | 4582791.25 ±0.9% | 4647420.00 ±2.6% | 4554994.50 ±1.5% | 7650185.00 ±2.0% | – | 1.67 | 1.68 | 1.68 | – |
-| Heap hold 1000 pairs | priority_queue (C++) | 145155.67 ±4.8% | 147976.43 ±2.1% | 149558.57 ±2.4% | 344970.47 ±2.6% | – | 2.38 | 2.29 | 2.25 | – |
-| Heap hold 1000 pairs | BinaryHeap (Rust) | 142909.49 ±2.3% | 149577.70 ±3.0% | 145301.97 ±3.4% | 156326.27 ±2.5% | 154602.74 ±6.5% | 1.09 | 1.03 | 1.1 | 1.04 |
-| Heap hold 1000 pairs | PriorityQueue (Zig) | 145137.61 ±5.2% | 144425.05 ±2.7% | 146354.98 ±1.4% | 338927.09 ±1.3% | – | 2.34 | 2.33 | 2.32 | – |
-| Heap hold 100000 pairs | priority_queue (C++) | 38241550.00 ±2.3% | 37777528.00 ±3.2% | 38137079.00 ±4.8% | 64622097.00 ±1.1% | – | 1.69 | 1.72 | 1.69 | – |
-| Heap hold 100000 pairs | BinaryHeap (Rust) | 37721746.00 ±3.4% | 37198846.00 ±1.4% | 38077418.00 ±2.5% | 57445952.00 ±3.1% | 56446168.00 ±1.6% | 1.52 | 1.55 | 1.49 | 1.47 |
-| Heap hold 100000 pairs | PriorityQueue (Zig) | 37817519.00 ±1.9% | 36867381.00 ±1.6% | 38067786.00 ±5.5% | 67030450.00 ±1.6% | – | 1.77 | 1.8 | 1.76 | – |
-| deque steady 1000 ints | ring buffer (C) | 0.71 ±1.2% | 0.71 ±1.7% | 0.70 ±2.3% | 0.87 ±1.8% | – | 1.24 | 1.23 | 1.25 | – |
-| deque steady 1000 ints | std::deque (C++) | 0.71 ±3.7% | 0.71 ±1.8% | 0.70 ±2.8% | 1.39 ±2.6% | – | 1.96 | 1.88 | 1.93 | – |
-| deque steady 1000 ints | VecDeque (Rust) | 0.71 ±1.6% | 0.70 ±2.7% | 0.72 ±2.2% | 1.42 ±1.0% | 1.44 ±1.8% | 2.02 | 2.02 | 2.01 | 2.08 |
-| deque steady 1000 ints | Deque (Zig) | 0.70 ±2.2% | 0.71 ±3.0% | 0.71 ±3.2% | 2.32 ±1.1% | – | 3.3 | 3.25 | 3.26 | – |
-| deque push_back 100000 ints | ring buffer (C) | 31181.72 ±2.4% | 31293.67 ±2.3% | 31207.20 ±1.8% | 44923.85 ±2.8% | – | 1.44 | 1.44 | 1.43 | – |
-| deque push_back 100000 ints | std::deque (C++) | 31132.46 ±2.2% | 31528.25 ±2.4% | 31352.70 ±2.5% | 75758.34 ±1.6% | – | 2.43 | 2.45 | 2.46 | – |
-| deque push_back 100000 ints | VecDeque (Rust) | 31150.72 ±2.2% | 30582.53 ±1.3% | 31685.85 ±3.1% | 45510.37 ±2.5% | 46991.52 ±3.9% | 1.46 | 1.47 | 1.48 | 1.5 |
-| deque push_back 100000 ints | Deque (Zig) | 30673.38 ±1.5% | 30868.43 ±2.8% | 31297.17 ±2.2% | 84498.09 ±2.5% | – | 2.75 | 2.64 | 3.14 | – |
-| deque push_front 100000 ints | ring buffer (C) | 41412.56 ±1.8% | 41594.09 ±2.4% | 41678.86 ±2.1% | 50107.29 ±1.3% | – | 1.21 | 1.23 | 1.25 | – |
-| deque push_front 100000 ints | std::deque (C++) | 45280.05 ±1.8% | 45460.55 ±2.6% | 47230.36 ±2.7% | 70462.93 ±2.0% | – | 1.56 | 1.58 | 1.57 | – |
-| deque push_front 100000 ints | VecDeque (Rust) | 44943.96 ±2.9% | 45457.45 ±2.0% | 47279.75 ±3.4% | 65261.84 ±2.0% | 67484.80 ±2.0% | 1.45 | 1.47 | 1.42 | 1.49 |
-| deque push_front 100000 ints | Deque (Zig) | 45956.56 ±2.6% | 45719.27 ±1.9% | 45655.12 ±2.1% | 77445.23 ±3.0% | – | 1.69 | 1.68 | 1.65 | – |
-| deque reads in 100000 ints | ring buffer (C) | 0.45 ±2.0% | 0.48 ±1.6% | 0.45 ±2.0% | 0.44 ±2.0% | – | 0.983 | 0.957 | 0.993 | – |
-| deque reads in 100000 ints | std::deque (C++) | 0.43 ±2.2% | 0.46 ±1.5% | 0.46 ±1.8% | 0.87 ±3.3% | – | 2.03 | 1.98 | 1.9 | – |
-| deque reads in 100000 ints | VecDeque (Rust) | 0.45 ±2.8% | 0.45 ±2.4% | 0.46 ±1.6% | 0.64 ±5.1% | 0.65 ±1.8% | 1.42 | 1.43 | 1.39 | 1.48 |
-| deque reads in 100000 ints | Deque (Zig) | 0.43 ±1.9% | 0.46 ±3.1% | 0.46 ±1.5% | 0.49 ±2.9% | – | 1.13 | 1.08 | 1.09 | – |
-| BitSet insert 1M random | std::bitset (C++) | 526550.00 ±1.6% | 541348.00 ±1.5% | 543216.00 ±1.8% | 541957.62 ±1.5% | – | 1.03 | 0.99 | 0.997 | – |
-| BitSet insert 1M random | bit-set (Rust) | 522686.38 ±1.9% | 528734.28 ±1.6% | 522980.81 ±1.3% | 548145.31 ±1.3% | 559504.12 ±1.3% | 1.05 | 1.05 | 1.07 | 1.07 |
-| BitSet insert 1M random | DynamicBitSet (Zig) | 524502.34 ±2.0% | 521312.94 ±1.3% | 524203.53 ±1.8% | 587201.41 ±1.1% | – | 1.12 | 1.1 | 1.09 | – |
-| BitSet contains 1M random | std::bitset (C++) | 364167.12 ±1.0% | 371196.69 ±3.4% | 368699.06 ±4.2% | 362573.12 ±0.8% | – | 0.996 | 0.996 | 1 | – |
-| BitSet contains 1M random | bit-set (Rust) | 361998.00 ±1.4% | 364638.62 ±1.8% | 369448.81 ±2.1% | 552009.50 ±1.2% | 546709.06 ±2.0% | 1.52 | 1.52 | 1.52 | 1.5 |
-| BitSet contains 1M random | DynamicBitSet (Zig) | 365727.75 ±1.8% | 368683.41 ±1.9% | 364976.44 ±0.9% | 370228.62 ±1.8% | – | 1.01 | 0.986 | 1.02 | – |
-| BitSet union 1M bits | std::bitset (C++) | 2117.98 ±2.0% | 2108.77 ±1.6% | 2117.16 ±2.2% | 2580.20 ±1.7% | – | 1.22 | 1.22 | 1.22 | – |
-| BitSet union 1M bits | bit-set (Rust) | 2100.66 ±1.2% | 2125.75 ±2.3% | 2081.72 ±1.3% | 6921.00 ±4.6% | 13045.81 ±1.5% | 3.29 | 3.24 | 3.27 | 6.23 |
-| BitSet union 1M bits | DynamicBitSet (Zig) | 2079.39 ±0.8% | 2094.08 ±1.7% | 2137.20 ±2.6% | 3635.20 ±1.7% | – | 1.75 | 1.74 | 1.75 | – |
-| BitSet count 1M bits | std::bitset (C++) | 898.94 ±2.5% | 896.47 ±1.4% | 904.51 ±2.6% | 6328.28 ±2.3% | – | 7.04 | 6.83 | 6.73 | – |
-| BitSet count 1M bits | bit-set (Rust) | 894.70 ±2.2% | 894.57 ±1.8% | 933.83 ±3.2% | 6234.49 ±5.1% | 6258.79 ±3.0% | 6.97 | 6.86 | 6.99 | 6.83 |
-| BitSet count 1M bits | DynamicBitSet (Zig) | 884.03 ±2.1% | 874.16 ±0.7% | 909.05 ±2.7% | 16043.12 ±3.9% | – | 18.1 | 18.1 | 17.5 | – |
-| BitSet walk 1% of 1M | std::bitset (C++) | 12594.99 ±3.2% | 14336.23 ±4.0% | 12410.81 ±3.2% | 23512.32 ±1.9% | – | 1.87 | 1.68 | 1.92 | – |
-| BitSet walk 1% of 1M | bit-set (Rust) | 12250.19 ±0.9% | 14262.03 ±1.1% | 12759.06 ±2.9% | 12081.91 ±3.3% | 13710.63 ±3.2% | 0.986 | 0.836 | 0.923 | 0.973 |
-| BitSet walk 1% of 1M | DynamicBitSet (Zig) | 12317.25 ±4.2% | 14129.87 ±1.4% | 12792.97 ±3.3% | 14238.00 ±3.1% | – | 1.16 | 0.98 | 1.11 | – |
-| BitSet walk 50% of 1M | std::bitset (C++) | 306656.41 ±1.0% | 315071.67 ±1.4% | 340065.31 ±2.1% | 1185483.69 ±1.3% | – | 3.87 | 3.79 | 3.49 | – |
-| BitSet walk 50% of 1M | bit-set (Rust) | 312338.97 ±1.6% | 314527.14 ±1.3% | 338932.28 ±0.6% | 272030.91 ±2.0% | 285540.77 ±1.9% | 0.871 | 0.876 | 0.804 | 0.876 |
-| BitSet walk 50% of 1M | DynamicBitSet (Zig) | 309593.75 ±1.6% | 316996.16 ±2.8% | 343979.50 ±2.8% | 275056.70 ±1.5% | – | 0.888 | 0.891 | 0.798 | – |
-| FileWriter, 8 writes a line | BufWriter::write_all (Rust) | 11.40 ±1.5% | 11.74 ±3.5% | 12.30 ±3.6% | 11.26 ±1.8% | 11.58 ±1.9% | 0.987 | 0.952 | 0.989 | 0.964 |
-| FileWriter, 8 writes a line | std::ofstream << (C++) | 11.60 ±2.8% | 12.77 ±4.8% | 12.38 ±3.0% | 61.85 ±1.7% | – | 5.33 | 5.06 | 5.06 | – |
-| FileWriter, 8 writes a line | fwrite per piece (C) | 11.58 ±1.9% | 12.16 ±5.4% | 12.11 ±3.3% | 46.42 ±1.7% | – | 4.01 | 3.94 | 3.87 | – |
-| FileWriter, 8 writes a line | File.Writer writeAll (Zig) | 11.56 ±2.2% | 11.77 ±2.9% | 12.12 ±3.5% | 16.56 ±2.2% | – | 1.43 | 1.45 | 1.45 | – |
-| FileWriter, a line and a newline | BufWriter::write_all twice (Rust) | 3.81 ±1.4% | 3.70 ±2.1% | 4.14 ±0.9% | 3.74 ±1.4% | 3.32 ±2.0% | 0.982 | 0.97 | 0.833 | 0.891 |
-| FileWriter, a line and a newline | std::ofstream << (C++) | 3.80 ±1.0% | 3.72 ±1.3% | 4.15 ±1.3% | 13.75 ±0.8% | – | 3.62 | 3.65 | 3.3 | – |
-| FileWriter, a line and a newline | fputs and fputc (C) | 3.77 ±0.9% | 3.66 ±2.4% | 4.16 ±1.8% | 17.38 ±1.0% | – | 4.61 | 4.87 | 4.37 | – |
-| FileWriter, a line and a newline | File.Writer writeAll (Zig) | 3.77 ±0.8% | 3.68 ±1.6% | 4.12 ±3.1% | 4.13 ±1.4% | – | 1.1 | 1.08 | 1.01 | – |
-| File::write_line, a line | fputs and fputc (C) | 15.83 ±1.6% | 15.67 ±2.2% | 15.99 ±2.7% | 17.11 ±1.5% | – | 1.08 | 1.12 | 1.11 | – |
-| Builder printf, FileWriter write | write! on a BufWriter (Rust) | 32.01 ±1.7% | 32.41 ±1.7% | 30.77 ±2.1% | 40.54 ±1.7% | 38.58 ±2.4% | 1.27 | 1.19 | 1.33 | 1.22 |
-| Builder printf, FileWriter write | fmt::print to a FILE (C++) | 32.72 ±2.3% | 33.09 ±1.6% | 31.68 ±5.0% | 66.91 ±1.2% | – | 2.05 | 2.03 | 2.15 | – |
-| Builder printf, FileWriter write | fprintf (C) | 32.63 ±1.1% | 32.53 ±3.0% | 31.23 ±4.5% | 72.64 ±0.6% | – | 2.23 | 2.26 | 2.38 | – |
-| Builder printf, FileWriter write | File.Writer print (Zig) | 31.92 ±1.5% | 32.98 ±4.3% | 30.92 ±2.9% | 18.94 ±1.7% | – | 0.593 | 0.569 | 0.626 | – |
-| list insert, remove 1000 ints | std::vector (C++) | 38.05 ±1.2% | 38.37 ±1.6% | 37.26 ±1.4% | 39.03 ±1.4% | – | 1.03 | 1.03 | 1.02 | – |
-| list insert, remove 1000 ints | Vec (Rust) | 38.59 ±3.2% | 39.18 ±4.1% | 38.47 ±1.5% | 39.46 ±4.2% | 38.81 ±3.6% | 1.02 | 1.02 | 1 | 1.03 |
-| list insert, remove 1000 ints | ArrayList (Zig) | 38.35 ±2.0% | 38.47 ±4.7% | 37.62 ±0.9% | 38.48 ±1.8% | – | 1 | 1.01 | 1.01 | – |
-| list extend 8 to 4096 ints | std::vector (C++) | 1189.17 ±1.8% | 1119.27 ±1.2% | 1089.19 ±1.5% | 2109.91 ±0.9% | – | 1.77 | 1.8 | 1.92 | – |
-| list extend 8 to 4096 ints | Vec (Rust) | 1203.13 ±2.5% | 1108.20 ±1.4% | 1092.32 ±1.1% | 1098.92 ±1.4% | 898.16 ±1.3% | 0.913 | 0.911 | 0.947 | 0.756 |
-| list extend 8 to 4096 ints | ArrayList (Zig) | 1191.47 ±1.6% | 1090.81 ±1.3% | 1095.62 ±1.2% | 1095.67 ±1.9% | – | 0.92 | 1.01 | 1 | – |
-| Map get, hit | unordered_map (C++) | 6.06 ±1.2% | 5.95 ±2.7% | 6.38 ±10.0% | 16.49 ±7.4% | – | 2.72 | 2.74 | 2.75 | – |
-| Map get, hit | flat_hash_map (C++) | 6.13 ±4.4% | 6.00 ±2.4% | 5.87 ±3.3% | 12.64 ±4.5% | – | 2.06 | 2 | 1.94 | – |
-| Map get, hit | HashMap SipHash (Rust) | 6.13 ±2.3% | 6.08 ±2.0% | 6.11 ±5.4% | 17.18 ±5.4% | 16.53 ±3.8% | 2.8 | 2.8 | 2.88 | 2.77 |
-| Map get, hit | HashMap foldhash (Rust) | 6.06 ±2.8% | 5.93 ±2.1% | 5.96 ±4.3% | 6.07 ±2.3% | 5.91 ±1.0% | 1 | 1.04 | 1.02 | 0.991 |
-| Map get, hit | StringHashMap (Zig) | 5.88 ±1.6% | 5.91 ±2.5% | 6.22 ±10.9% | 6.16 ±2.9% | – | 1.05 | 1.06 | 1.14 | – |
-| Map get, miss | unordered_map (C++) | 3.28 ±2.3% | 3.29 ±1.9% | 3.29 ±3.6% | 17.13 ±7.4% | – | 5.23 | 5.22 | 5.3 | – |
-| Map get, miss | flat_hash_map (C++) | 3.42 ±3.6% | 3.32 ±3.6% | 3.33 ±3.5% | 8.02 ±3.9% | – | 2.35 | 2.22 | 2.29 | – |
-| Map get, miss | HashMap SipHash (Rust) | 3.48 ±2.9% | 3.39 ±3.4% | 3.35 ±5.6% | 14.63 ±2.7% | 15.72 ±2.0% | 4.2 | 4.95 | 3.97 | 4.7 |
-| Map get, miss | HashMap foldhash (Rust) | 3.41 ±3.2% | 3.27 ±2.4% | 3.31 ±5.8% | 3.14 ±2.6% | 3.16 ±1.3% | 0.92 | 0.937 | 0.928 | 0.952 |
-| Map get, miss | StringHashMap (Zig) | 3.31 ±1.4% | 3.29 ±2.7% | 3.74 ±6.2% | 6.03 ±3.8% | – | 1.82 | 1.9 | 2.37 | – |
-| Map walk 10000 | unordered_map (C++) | 5918.34 ±1.5% | 5844.58 ±1.6% | 6159.79 ±0.6% | 26912.79 ±1.8% | – | 4.55 | 4.77 | 4.33 | – |
-| Map walk 10000 | flat_hash_map (C++) | 5822.87 ±1.8% | 5815.89 ±3.0% | 6078.31 ±0.9% | 11244.78 ±0.4% | – | 1.93 | 1.91 | 1.83 | – |
-| Map walk 10000 | HashMap SipHash (Rust) | 6044.23 ±4.4% | 5790.57 ±3.1% | 6098.32 ±1.5% | 5707.24 ±6.0% | 5564.86 ±1.2% | 0.944 | 0.956 | 0.903 | 0.956 |
-| Map walk 10000 | HashMap foldhash (Rust) | 5840.45 ±2.1% | 5969.64 ±3.4% | 6060.17 ±2.0% | 5657.21 ±13.4% | 5624.58 ±1.2% | 0.969 | 0.921 | 0.903 | 0.969 |
-| Map walk 10000 | StringHashMap (Zig) | 5854.86 ±2.6% | 5800.00 ±1.9% | 6078.46 ±1.6% | 10152.01 ±2.8% | – | 1.73 | 1.86 | 1.78 | – |
-| Map put 10000 u64 | unordered_map (C++) | 125199.14 ±3.9% | 121888.11 ±1.6% | 119615.39 ±1.5% | 435833.56 ±3.9% | – | 3.48 | 3.39 | 3.48 | – |
-| Map put 10000 u64 | flat_hash_map (C++) | 123468.52 ±3.5% | 122661.47 ±3.0% | 119990.02 ±1.6% | 337721.00 ±3.5% | – | 2.74 | 2.64 | 2.67 | – |
-| Map put 10000 u64 | HashMap SipHash (Rust) | 124029.95 ±2.8% | 122966.27 ±1.4% | 120701.38 ±1.0% | 247170.97 ±4.0% | 238647.36 ±3.7% | 1.99 | 1.91 | 1.95 | 2.01 |
-| Map put 10000 u64 | HashMap foldhash (Rust) | 121593.81 ±4.0% | 122825.35 ±3.1% | 120963.04 ±1.7% | 115134.12 ±2.4% | 107379.52 ±2.1% | 0.947 | 0.913 | 0.899 | 0.905 |
-| Map put 10000 u64 | AutoArrayHashMap (Zig) | 121337.27 ±3.4% | 121805.59 ±1.6% | 117756.21 ±1.1% | 87320.84 ±10.1% | – | 0.72 | 0.694 | 0.677 | – |
-| OrderedMap put 1M u64 | map (C++) | 212444653.00 ±2.6% | 210089710.00 ±1.3% | 211195578.00 ±2.3% | 625559966.00 ±3.9% | – | 2.94 | 3.02 | 3.04 | – |
-| OrderedMap put 1M u64 | btree_map (C++) | 100115920.00 ±2.8% | 103524010.00 ±4.1% | 99425887.00 ±2.6% | 124503899.00 ±2.5% | – | 1.24 | 1.28 | 1.29 | – |
-| OrderedMap put 1M u64 | BTreeMap (Rust) | 100548634.00 ±3.2% | 100989651.00 ±1.7% | 99952938.00 ±3.7% | 152443519.00 ±1.6% | 150791255.00 ±2.5% | 1.52 | 1.59 | 1.61 | 1.53 |
-| OrderedMap put 1M u64 | Treap (Zig) | 209098762.00 ±2.5% | 206367704.00 ±1.6% | 208998919.00 ±2.1% | 870780629.00 ±4.0% | – | 4.16 | 4.33 | 4.24 | – |
-| OrderedMap get 1M, hit | map (C++) | 147.49 ±7.9% | 153.06 ±5.5% | 141.84 ±4.5% | 287.52 ±3.5% | – | 1.95 | 1.83 | 1.99 | – |
-| OrderedMap get 1M, hit | btree_map (C++) | 147.90 ±2.7% | 151.39 ±1.3% | 147.04 ±2.3% | 175.14 ±2.6% | – | 1.18 | 1.1 | 1.15 | – |
-| OrderedMap get 1M, hit | BTreeMap (Rust) | 137.95 ±4.4% | 137.61 ±4.4% | 132.54 ±1.7% | 197.21 ±2.4% | 194.73 ±4.4% | 1.43 | 1.44 | 1.51 | 1.46 |
-| OrderedMap get 1M, hit | Treap (Zig) | 131.93 ±4.9% | 137.64 ±1.9% | 134.85 ±4.3% | 878.47 ±4.5% | – | 6.66 | 6.48 | 6.44 | – |
-| OrderedMap get 1M, miss | map (C++) | 154.95 ±7.4% | 165.25 ±2.1% | 147.32 ±9.6% | 316.07 ±4.1% | – | 2.04 | 1.84 | 2.09 | – |
-| OrderedMap get 1M, miss | btree_map (C++) | 164.20 ±4.9% | 175.17 ±5.8% | 159.63 ±2.2% | 160.84 ±3.8% | – | 0.98 | 1.04 | 1.11 | – |
-| OrderedMap get 1M, miss | BTreeMap (Rust) | 130.96 ±5.6% | 156.13 ±5.8% | 166.65 ±3.8% | 230.91 ±3.7% | 260.26 ±3.4% | 1.76 | 1.8 | 1.57 | 1.73 |
-| OrderedMap get 1M, miss | Treap (Zig) | 138.64 ±4.6% | 142.20 ±2.3% | 143.67 ±3.9% | 1047.72 ±2.7% | – | 7.56 | 7.68 | 7.88 | – |
-| OrderedMap walk 1M | map (C++) | 5039410.50 ±5.8% | 5173169.75 ±8.3% | 4914460.50 ±5.4% | 123186908.00 ±1.9% | – | 24.4 | 22.8 | 25 | – |
-| OrderedMap walk 1M | btree_map (C++) | 4102474.50 ±3.1% | 4130364.00 ±4.8% | 4377223.00 ±5.8% | 9295722.00 ±3.1% | – | 2.27 | 2.48 | 2.48 | – |
-| OrderedMap walk 1M | BTreeMap (Rust) | 4214980.50 ±3.8% | 4632742.25 ±7.0% | 5288078.50 ±3.2% | 17426148.00 ±4.3% | 16662949.00 ±2.1% | 4.13 | 3.64 | 3.28 | 4.05 |
-| OrderedMap walk 1M | Treap (Zig) | 3951355.00 ±8.6% | 4634937.25 ±5.6% | 3983159.00 ±9.0% | 120447291.00 ±2.3% | – | 30.5 | 25 | 29.7 | – |
-| OrderedMap range 16 | map (C++) | 235.90 ±3.4% | 221.42 ±6.4% | 223.51 ±4.5% | 2069.54 ±3.0% | – | 8.77 | 9.05 | 9.13 | – |
-| OrderedMap range 16 | btree_map (C++) | 228.07 ±2.2% | 235.42 ±2.4% | 232.85 ±5.9% | 302.15 ±2.8% | – | 1.32 | 1.32 | 1.38 | – |
-| OrderedMap range 16 | BTreeMap (Rust) | 216.16 ±5.9% | 228.80 ±5.1% | 220.19 ±7.8% | 467.17 ±4.2% | 484.66 ±1.8% | 2.16 | 2.12 | 2.19 | 2.14 |
-| OrderedMap range 16 | Treap (Zig) | 207.83 ±2.8% | 208.51 ±1.2% | 209.88 ±2.1% | 2436.12 ±1.8% | – | 11.7 | 11.5 | 11.6 | – |
-| OrderedMap get Str, hit | map (C++) | 82.32 ±1.6% | 82.00 ±1.5% | 87.55 ±3.1% | 119.06 ±3.0% | – | 1.45 | 1.43 | 1.31 | – |
-| OrderedMap get Str, hit | btree_map (C++) | 82.69 ±0.9% | 85.09 ±5.4% | 86.50 ±3.2% | 126.60 ±1.9% | – | 1.53 | 1.49 | 1.48 | – |
-| OrderedMap get Str, hit | BTreeMap (Rust) | 82.43 ±1.9% | 82.95 ±2.1% | 85.38 ±1.4% | 83.64 ±1.4% | 84.14 ±2.5% | 1.01 | 1 | 0.975 | 0.976 |
-| OrderedMap get Str, hit | Treap (Zig) | 82.86 ±3.7% | 84.25 ±5.2% | 85.38 ±3.0% | 96.98 ±3.0% | – | 1.17 | 1.16 | 1.11 | – |
-| SegmentedList push 1M u32 | std::deque (C++) | 1521352.62 ±3.8% | 1583841.62 ±2.9% | 1363553.12 ±3.0% | 2288567.62 ±1.8% | – | 1.5 | 1.5 | 1.7 | – |
-| SegmentedList push 1M u32 | Vec (Rust) | 410245.00 ±1.0% | 415668.25 ±2.5% | 204254.12 ±0.8% | 423835.41 ±3.8% | 416199.00 ±1.8% | 1.03 | 0.998 | 2.02 | 1.01 |
-| SegmentedList push 1M u32 | List (std) | 404215.00 ±1.0% | 417118.75 ±2.5% | 215330.14 ±3.0% | 403675.19 ±1.3% | – | 0.999 | 0.617 | 0.972 | – |
-| SegmentedList push 1M 32-byte | std::deque (C++) | 11989512.00 ±3.6% | 12116285.00 ±2.0% | 11713191.00 ±7.3% | 20687466.00 ±3.3% | – | 1.73 | 1.72 | 1.75 | – |
-| SegmentedList push 1M 32-byte | Vec (Rust) | 7510409.00 ±2.6% | 7454183.00 ±5.1% | 7049943.00 ±1.8% | 18813847.00 ±2.2% | 18713705.00 ±2.8% | 2.51 | 2.54 | 2.65 | 2.55 |
-| SegmentedList push 1M 32-byte | List (std) | 9962455.50 ±3.4% | 9783977.50 ±1.0% | 9621494.50 ±2.9% | 19274802.00 ±3.5% | – | 1.93 | 1.91 | 1.9 | – |
-| SegmentedList push 2x500K, arena | List (std) | 357313.66 ±2.4% | 350713.00 ±1.9% | 341564.34 ±2.0% | 446212.88 ±1.8% | – | 1.25 | 1.38 | 1.35 | – |
-| SegmentedList at, 1M u32 | std::deque (C++) | 1.44 ±5.0% | 1.39 ±2.8% | 1.35 ±2.2% | 1.76 ±3.9% | – | 1.22 | 1.2 | 1.2 | – |
-| SegmentedList at, 1M u32 | Vec (Rust) | 1.42 ±3.0% | 1.38 ±3.0% | 1.30 ±3.9% | 0.92 ±2.3% | 0.91 ±2.0% | 0.647 | 0.704 | 0.733 | 0.672 |
-| SegmentedList at, 1M u32 | List (std) | 1.39 ±2.4% | 1.47 ±6.1% | 1.31 ±3.2% | 0.67 ±4.6% | – | 0.485 | 0.445 | 0.483 | – |
-| SegmentedList iter, 1M u32 | std::deque (C++) | 105553.05 ±4.6% | 103402.70 ±1.6% | 70201.95 ±1.8% | 216249.38 ±2.8% | – | 2.05 | 2.05 | 3.03 | – |
-| SegmentedList iter, 1M u32 | Vec (Rust) | 105519.49 ±1.6% | 104241.68 ±2.2% | 70259.93 ±2.3% | 105318.48 ±2.8% | 68736.70 ±1.3% | 0.998 | 0.662 | 0.975 | 0.673 |
-| SegmentedList iter, 1M u32 | List (std) | 104920.05 ±2.2% | 102019.01 ±1.2% | 70223.86 ±1.7% | 69786.73 ±1.0% | – | 0.665 | 1 | 0.993 | – |
-| sort::sort 100000 ints | qsort (C) | 975406.88 ±3.3% | 952733.81 ±1.5% | 974194.50 ±2.9% | 7294789.00 ±2.6% | – | 7.48 | 7.56 | 7.27 | – |
-| sort::sort 100000 ints | std::sort (C++) | 992446.56 ±2.5% | 959628.94 ±1.7% | 975928.00 ±2.4% | 3693415.00 ±3.3% | – | 3.72 | 3.89 | 3.71 | – |
-| sort::sort 100000 ints | sort_unstable (Rust) | 956466.75 ±1.5% | 946522.88 ±1.5% | 963213.94 ±2.0% | 924194.06 ±1.0% | 916028.62 ±1.1% | 0.966 | 0.98 | 0.965 | 0.965 |
-| sort::sort 100000 ints | mem.sortUnstable (Zig) | 940640.75 ±2.7% | 941480.75 ±1.1% | 946990.50 ±2.0% | 3591298.25 ±0.4% | – | 3.82 | 3.89 | 3.87 | – |
-| sort::sort_with 100000 ints | qsort (C) | 933825.50 ±1.4% | 938049.81 ±3.6% | 924810.25 ±1.9% | 7081945.50 ±1.7% | – | 7.58 | 7.52 | 7.6 | – |
-| sort::sort_with 100000 ints | std::sort, lambda (C++) | 947584.06 ±2.3% | 944084.44 ±1.6% | 936124.62 ±1.3% | 3567020.50 ±0.6% | – | 3.76 | 3.85 | 3.81 | – |
-| sort::sort_with 100000 ints | sort_unstable_by (Rust) | 948685.69 ±0.8% | 946980.94 ±0.8% | 951970.62 ±1.8% | 915070.56 ±0.9% | 908906.38 ±2.0% | 0.965 | 0.969 | 0.956 | 0.969 |
-| sort::sort_with 100000 ints | mem.sortUnstable, sort.desc (Zig) | 930665.12 ±1.4% | 927126.75 ±0.9% | 934201.50 ±1.5% | 3567767.25 ±1.3% | – | 3.83 | 3.84 | 3.85 | – |
-| sort::sort_stable 100000 ints | qsort (C) | 1187855.44 ±4.0% | 1151564.19 ±0.9% | 1166844.94 ±1.9% | 6798985.00 ±2.0% | – | 5.72 | 5.78 | 5.88 | – |
-| sort::sort_stable 100000 ints | std::stable_sort (C++) | 1211592.00 ±2.8% | 1189785.19 ±2.5% | 1208914.44 ±2.2% | 2539419.62 ±2.3% | – | 2.1 | 2.1 | 2.06 | – |
-| sort::sort_stable 100000 ints | sort (Rust) | 1212783.88 ±1.2% | 1197532.31 ±2.4% | 1201050.06 ±2.9% | 1188126.69 ±1.6% | 1213219.50 ±1.2% | 0.98 | 1.01 | 0.981 | 0.999 |
-| sort::sort_stable 100000 ints | mem.sort (Zig) | 1212665.38 ±2.5% | 1199422.88 ±1.5% | 1191120.31 ±1.1% | 5027092.00 ±2.8% | – | 4.15 | 4.17 | 4.16 | – |
-| validate 64 KiB ASCII | simdutf (C++) | 3395.18 ±0.6% | 1753.78 ±1.4% | 1742.97 ±2.4% | 610.83 ±1.4% | – | 0.18 | 0.352 | 0.349 | – |
-| validate 64 KiB ASCII | str::from_utf8 (Rust) | 3495.36 ±1.6% | 1744.32 ±2.7% | 1752.57 ±1.3% | 902.58 ±2.3% | 881.39 ±2.4% | 0.258 | 0.507 | 0.996 | 0.503 |
-| validate 64 KiB ASCII | unicode.utf8ValidateSlice (Zig) | 3488.03 ±1.6% | 1727.76 ±1.4% | 1753.71 ±3.0% | 1741.12 ±1.6% | – | 0.499 | 1 | 0.997 | – |
-| validate 64 KiB ASCII, é every 1 KiB | simdutf (C++) | 489.45 ±2.2% | 518.78 ±1.0% | 519.58 ±3.5% | 721.85 ±2.4% | – | 1.47 | 1.39 | 1.38 | – |
-| validate 64 KiB ASCII, é every 1 KiB | str::from_utf8 (Rust) | 488.34 ±1.1% | 514.84 ±1.8% | 508.05 ±1.7% | 1201.10 ±1.2% | 1235.36 ±3.9% | 2.46 | 2.33 | 2.35 | 2.53 |
-| validate 64 KiB ASCII, é every 1 KiB | unicode.utf8ValidateSlice (Zig) | 486.41 ±1.4% | 512.98 ±0.5% | 505.65 ±1.0% | 13216.65 ±2.4% | – | 27.2 | 25.2 | 25.3 | – |
-| validate 64 KiB Cyrillic | simdutf (C++) | 34875.44 ±2.6% | 42542.93 ±2.6% | 30985.93 ±2.4% | 3894.68 ±4.0% | – | 0.112 | 0.0931 | 0.13 | – |
-| validate 64 KiB Cyrillic | str::from_utf8 (Rust) | 34902.09 ±1.7% | 41386.73 ±2.5% | 29526.10 ±1.3% | 24314.98 ±1.5% | 24170.07 ±2.1% | 0.697 | 0.665 | 0.937 | 0.703 |
-| validate 64 KiB Cyrillic | unicode.utf8ValidateSlice (Zig) | 35673.41 ±2.6% | 41476.49 ±1.1% | 29560.18 ±0.8% | 90913.39 ±3.8% | – | 2.55 | 2.15 | 3.06 | – |
-| count 64 KiB Cyrillic | simdutf (C++) | 468.45 ±3.3% | 463.54 ±0.8% | 459.72 ±1.0% | 473.26 ±2.5% | – | 1.01 | 1.05 | 1.06 | – |
-| count 64 KiB Cyrillic | chars().count() (Rust) | 467.37 ±1.7% | 476.99 ±3.2% | 463.54 ±1.2% | 1964.92 ±6.1% | 1830.59 ±4.3% | 4.2 | 3.86 | 4.15 | 3.84 |
-| count 64 KiB Cyrillic | unicode.utf8CountCodepoints (Zig) | 460.28 ±1.7% | 461.78 ±2.0% | 456.16 ±3.2% | 26511.64 ±1.6% | – | 57.6 | 55.3 | 56.6 | – |
-| find "the zebra" 64 KiB | memmem (C) | 6172.20 ±3.3% | 6082.21 ±0.9% | 6500.38 ±1.6% | 6542.00 ±3.8% | – | 1.06 | 1.05 | 0.977 | – |
-| find "the zebra" 64 KiB | string_view::find (C++) | 6395.23 ±3.5% | 6169.32 ±2.0% | 6611.79 ±5.5% | 69800.33 ±2.6% | – | 10.9 | 10.5 | 9.76 | – |
-| find "the zebra" 64 KiB | memchr::memmem (Rust) | 6194.60 ±2.4% | 6196.31 ±1.2% | 6546.69 ±1.0% | 923.04 ±1.5% | 1198.71 ±1.0% | 0.149 | 0.141 | 0.139 | 0.182 |
-| find "the zebra" 64 KiB | str::find (Rust) | 6329.59 ±3.1% | 6079.65 ±3.2% | 6713.35 ±3.7% | 26854.09 ±2.3% | 25716.81 ±0.8% | 4.24 | 4.4 | 3.88 | 4.04 |
-| find "the zebra" 64 KiB | mem.find (Zig) | 6132.84 ±2.5% | 6059.40 ±0.9% | 6427.58 ±1.6% | 23741.38 ±3.8% | – | 3.87 | 3.93 | 3.65 | – |
-| find "zebra" 64 KiB | memmem (C) | 455.41 ±2.0% | 439.61 ±0.8% | 431.30 ±1.8% | 7553.77 ±2.1% | – | 16.6 | 16.7 | 16.8 | – |
-| find "zebra" 64 KiB | string_view::find (C++) | 448.04 ±2.4% | 444.47 ±1.6% | 435.32 ±1.1% | 442.41 ±1.6% | – | 0.987 | 1.01 | 0.999 | – |
-| find "zebra" 64 KiB | memchr::memmem (Rust) | 441.25 ±1.7% | 440.91 ±1.4% | 441.84 ±0.7% | 905.18 ±1.3% | 1197.12 ±2.2% | 2.05 | 1.97 | 2.05 | 2.66 |
-| find "zebra" 64 KiB | str::find (Rust) | 441.46 ±2.6% | 435.92 ±1.4% | 427.50 ±1.9% | 7681.73 ±2.2% | 7152.01 ±0.5% | 17.4 | 21.1 | 16.2 | 16.6 |
-| find "zebra" 64 KiB | mem.find (Zig) | 432.99 ±1.7% | 438.47 ±2.3% | 427.39 ±1.1% | 34124.06 ±3.2% | – | 78.8 | 77.8 | 77.6 | – |
-| find "tehn" 64 KiB | memmem (C) | 576.90 ±0.9% | 592.95 ±1.6% | 583.36 ±0.7% | 8869.94 ±1.4% | – | 15.4 | 15.1 | 15.2 | – |
-| find "tehn" 64 KiB | string_view::find (C++) | 582.59 ±0.6% | 589.65 ±2.1% | 595.24 ±5.8% | 60230.77 ±0.6% | – | 103 | 98 | 102 | – |
-| find "tehn" 64 KiB | memchr::memmem (Rust) | 582.92 ±1.5% | 594.77 ±0.6% | 592.29 ±2.0% | 815.27 ±2.1% | 1059.33 ±1.3% | 1.4 | 1.32 | 1.35 | 1.83 |
-| find "tehn" 64 KiB | str::find (Rust) | 579.99 ±1.0% | 589.48 ±1.3% | 582.14 ±0.5% | 15756.26 ±1.4% | 15477.95 ±1.6% | 27.2 | 27.5 | 26.6 | 27 |
-| find "tehn" 64 KiB | mem.find (Zig) | 578.73 ±0.8% | 569.79 ±1.1% | 590.14 ±1.4% | 18557.29 ±1.2% | – | 32.1 | 32.2 | 31.8 | – |
-| rfind "tehn" 64 KiB | string_view::rfind (C++) | 723.22 ±1.0% | 717.48 ±1.2% | 728.64 ±0.3% | 119131.87 ±1.7% | – | 165 | 169 | 163 | – |
-| rfind "tehn" 64 KiB | memchr::memmem::rfind (Rust) | 729.42 ±1.8% | 725.68 ±3.2% | 730.24 ±1.7% | 31014.02 ±1.0% | 27096.08 ±4.2% | 42.5 | 34.9 | 35.7 | 36 |
-| rfind "tehn" 64 KiB | str::rfind (Rust) | 726.59 ±0.5% | 724.08 ±0.7% | 733.35 ±0.8% | 21958.17 ±2.4% | 21860.72 ±4.3% | 30.2 | 25.4 | 31 | 29.6 |
-| rfind "tehn" 64 KiB | mem.findLast (Zig) | 727.92 ±1.5% | 726.32 ±0.5% | 733.33 ±0.5% | 120610.94 ±1.7% | – | 166 | 167 | 148 | – |
-| find any of "xyz" 64 KiB | strcspn (C) | 697.57 ±1.7% | 700.68 ±2.7% | 691.23 ±0.5% | 2530.59 ±2.3% | – | 3.63 | 3.57 | 3.61 | – |
-| find any of "xyz" 64 KiB | string_view::find_first_of (C++) | 695.73 ±0.6% | 711.44 ±9.9% | 697.34 ±7.7% | 121194.86 ±1.9% | – | 174 | 189 | 170 | – |
-| find any of "xyz" 64 KiB | memchr::memchr3 (Rust) | 705.60 ±2.1% | 709.92 ±3.1% | 701.05 ±2.6% | 641.34 ±1.8% | 650.56 ±1.1% | 0.909 | 0.915 | 0.907 | 0.913 |
-| find any of "xyz" 64 KiB | mem.findAny (Zig) | 691.61 ±0.8% | 706.95 ±0.6% | 695.04 ±0.8% | 52775.35 ±0.6% | – | 76.3 | 75.2 | 68 | – |
-| find any of 8 bytes 64 KiB | strcspn (C) | 1336.28 ±4.1% | 1347.23 ±7.1% | 1329.24 ±5.1% | 2554.78 ±2.8% | – | 1.91 | 1.92 | 1.95 | – |
-| find any of 8 bytes 64 KiB | string_view::find_first_of (C++) | 1401.89 ±5.5% | 1464.69 ±2.4% | 1320.11 ±5.0% | 121749.84 ±1.7% | – | 86.8 | 92.3 | 91.7 | – |
-| find any of 8 bytes 64 KiB | position over a table (Rust) | 1357.10 ±5.7% | 1398.98 ±4.2% | 1454.62 ±1.4% | 13915.46 ±2.7% | 27407.59 ±1.9% | 10.3 | 19.5 | 9.63 | 19.4 |
-| find any of 8 bytes 64 KiB | mem.findAny (Zig) | 1305.97 ±4.6% | 1422.50 ±4.6% | 1461.61 ±5.4% | 119219.62 ±1.1% | – | 91.3 | 82.3 | 84.7 | – |
+| Arena make, 16-byte node | bump allocator (C) | 0.61 ±1.0% | 0.66 ±2.1% | 0.63 ±2.7% | 0.84 ±0.7% | – | 1.38 | 1.31 | 1.33 | – |
+| Arena make, 16-byte node | pmr::monotonic_buffer_resource (C++) | 0.61 ±1.0% | 0.61 ±2.6% | 0.63 ±0.9% | 2.20 ±0.9% | – | 3.6 | 3.45 | 3.68 | – |
+| Arena make, 16-byte node | bumpalo Bump::alloc (Rust) | 0.61 ±1.9% | 0.62 ±1.4% | 0.64 ±2.8% | 0.61 ±2.0% | 0.62 ±1.3% | 0.999 | 0.948 | 1.02 | 0.904 |
+| Arena make, 16-byte node | FixedBufferAllocator (Zig) | 0.60 ±2.0% | 0.62 ±2.3% | 0.65 ±3.6% | 1.35 ±0.8% | – | 2.24 | 2.07 | 2.05 | – |
+| Arena copy_str, identifier | bump allocator and memcpy (C) | 2.74 ±3.4% | 2.54 ±3.0% | 2.71 ±2.3% | 2.94 ±4.1% | – | 1.07 | 1.09 | 0.874 | – |
+| Arena copy_str, identifier | monotonic_buffer_resource, memcpy (C++) | 2.66 ±2.0% | 2.57 ±3.1% | 2.73 ±3.2% | 4.61 ±2.0% | – | 1.73 | 1.7 | 1.56 | – |
+| Arena copy_str, identifier | bumpalo alloc_str (Rust) | 2.66 ±2.4% | 2.53 ±2.8% | 2.70 ±2.0% | 2.46 ±4.2% | 2.37 ±1.0% | 0.927 | 0.949 | 0.896 | 0.93 |
+| Arena copy_str, identifier | FixedBufferAllocator dupe (Zig) | 2.65 ±1.9% | 2.70 ±1.1% | 2.71 ±1.2% | 4.05 ±1.8% | – | 1.52 | 1.39 | 1.29 | – |
+| BitSet insert 1M random | std::bitset (C++) | 522762.00 ±2.7% | 537930.00 ±1.9% | 494812.72 ±1.0% | 519599.38 ±2.4% | – | 0.994 | 1.01 | 1.02 | – |
+| BitSet insert 1M random | bit-set (Rust) | 502043.12 ±2.0% | 527295.41 ±1.9% | 502164.47 ±2.3% | 536868.38 ±3.1% | 564469.00 ±1.1% | 1.07 | 1.08 | 1.06 | 1.05 |
+| BitSet insert 1M random | DynamicBitSet (Zig) | 490412.09 ±0.9% | 538191.94 ±2.8% | 518632.47 ±0.8% | 543740.75 ±0.6% | – | 1.11 | 1.09 | 1.11 | – |
+| BitSet contains 1M random | std::bitset (C++) | 346760.03 ±1.9% | 381196.00 ±2.0% | 368189.97 ±2.1% | 346674.72 ±2.1% | – | 1 | 1.02 | 0.992 | – |
+| BitSet contains 1M random | bit-set (Rust) | 378009.84 ±4.8% | 372152.62 ±2.3% | 365693.03 ±4.3% | 563576.72 ±1.9% | 566421.34 ±1.8% | 1.49 | 1.51 | 1.51 | 1.5 |
+| BitSet contains 1M random | DynamicBitSet (Zig) | 378406.84 ±2.5% | 375938.03 ±1.9% | 368434.09 ±3.0% | 383072.72 ±2.6% | – | 1.01 | 0.993 | 0.993 | – |
+| BitSet union 1M bits | std::bitset (C++) | 2161.22 ±1.2% | 1965.87 ±1.4% | 2079.51 ±0.8% | 2655.12 ±0.8% | – | 1.23 | 1.26 | 1.24 | – |
+| BitSet union 1M bits | bit-set (Rust) | 2143.49 ±0.7% | 1963.77 ±1.8% | 2070.92 ±1.5% | 7032.93 ±2.9% | 9487.15 ±3.6% | 3.28 | 3.61 | 3.23 | 4.77 |
+| BitSet union 1M bits | DynamicBitSet (Zig) | 2178.94 ±2.1% | 1969.81 ±1.5% | 2072.39 ±0.9% | 3796.96 ±1.5% | – | 1.74 | 1.8 | 1.78 | – |
+| BitSet count 1M bits | std::bitset (C++) | 907.36 ±1.7% | 847.75 ±2.0% | 862.26 ±2.4% | 6322.59 ±3.2% | – | 6.97 | 7.02 | 6.72 | – |
+| BitSet count 1M bits | bit-set (Rust) | 923.37 ±2.9% | 859.18 ±2.6% | 848.78 ±3.7% | 6483.65 ±3.5% | 5864.42 ±2.1% | 7.02 | 7.05 | 7 | 6.83 |
+| BitSet count 1M bits | DynamicBitSet (Zig) | 872.29 ±3.2% | 887.26 ±4.7% | 829.50 ±1.3% | 15026.58 ±4.1% | – | 17.2 | 18.1 | 18.2 | – |
+| BitSet walk 1% of 1M | std::bitset (C++) | 11891.68 ±3.6% | 13670.24 ±5.1% | 12956.93 ±0.8% | 23276.59 ±3.8% | – | 1.96 | 1.79 | 1.7 | – |
+| BitSet walk 1% of 1M | bit-set (Rust) | 11659.11 ±3.1% | 13401.23 ±3.2% | 13086.55 ±1.3% | 11435.75 ±3.2% | 12999.37 ±1.1% | 0.981 | 1.06 | 1 | 0.977 |
+| BitSet walk 1% of 1M | DynamicBitSet (Zig) | 12091.68 ±3.0% | 13105.47 ±2.1% | 14145.90 ±1.6% | 13488.41 ±2.4% | – | 1.12 | 0.923 | 0.831 | – |
+| BitSet walk 50% of 1M | std::bitset (C++) | 329495.69 ±3.0% | 324055.66 ±2.1% | 317575.28 ±1.5% | 1138501.94 ±1.8% | – | 3.46 | 3.8 | 3.73 | – |
+| BitSet walk 50% of 1M | bit-set (Rust) | 331227.28 ±3.8% | 322175.94 ±2.1% | 314629.50 ±1.9% | 263199.39 ±3.1% | 288267.09 ±1.4% | 0.795 | 0.873 | 0.858 | 0.882 |
+| BitSet walk 50% of 1M | DynamicBitSet (Zig) | 352125.34 ±2.8% | 323739.16 ±1.3% | 319543.88 ±1.1% | 278836.94 ±1.6% | – | 0.792 | 0.955 | 0.95 | – |
+| Builder append, line | absl::StrAppend (C++) | 11.37 ±4.1% | 10.31 ±3.3% | 10.78 ±2.2% | 29.78 ±1.7% | – | 2.62 | 2.64 | 2.7 | – |
+| Builder append, line | std::string += (C++) | 11.43 ±2.5% | 10.30 ±2.3% | 11.01 ±2.2% | 19.24 ±2.4% | – | 1.68 | 1.71 | 1.68 | – |
+| Builder append, line | push_str with itoa (Rust) | 11.12 ±1.5% | 10.35 ±1.7% | 10.79 ±1.4% | 13.51 ±3.4% | 12.74 ±1.5% | 1.22 | 1.21 | 1.21 | 1.23 |
+| Builder append, line | reserved appendSlice (Zig) | 11.47 ±2.7% | 10.33 ±1.6% | 10.79 ±0.6% | 14.64 ±1.2% | – | 1.28 | 1.42 | 1.39 | – |
+| Builder printf, line | snprintf (C) | 28.88 ±2.9% | 27.19 ±1.1% | 28.15 ±2.0% | 61.83 ±1.6% | – | 2.14 | 2.11 | 2.2 | – |
+| Builder printf, line | fmt::format_to (C++) | 28.43 ±3.0% | 27.60 ±3.4% | 27.72 ±7.0% | 67.19 ±2.5% | – | 2.36 | 2.34 | 2.47 | – |
+| Builder printf, line | write! (Rust) | 26.60 ±1.1% | 27.37 ±2.6% | 26.13 ±1.5% | 35.55 ±1.8% | 39.48 ±2.6% | 1.34 | 1.3 | 1.35 | 1.29 |
+| Builder printf, line | ArrayList.print (Zig) | 26.70 ±1.2% | 27.13 ±2.6% | 25.93 ±0.7% | 16.99 ±0.7% | – | 0.637 | 0.634 | 0.664 | – |
+| Builder over char[256], line | fresh memory_buffer (C++) | 10.71 ±1.5% | 10.92 ±4.3% | 10.97 ±3.5% | 62.71 ±2.0% | – | 5.85 | 6.04 | 6.04 | – |
+| Builder over char[256], line | fresh String (Rust) | 11.15 ±5.1% | 11.67 ±2.4% | 10.80 ±1.9% | 73.07 ±5.1% | 77.49 ±2.5% | 6.55 | 6.57 | 6.7 | 6.56 |
+| Builder over char[256], line | ArrayList over [256]u8 (Zig) | 11.30 ±4.4% | 11.76 ±4.7% | 11.49 ±3.1% | 14.01 ±2.7% | – | 1.24 | 1.36 | 1.34 | – |
+| Builder append, 1000 lines | absl::StrAppend (C++) | 12630.22 ±1.3% | 11990.28 ±1.6% | 13087.95 ±1.4% | 52103.11 ±4.1% | – | 4.13 | 4.36 | 4.13 | – |
+| Builder append, 1000 lines | std::string += (C++) | 12722.98 ±3.8% | 11974.41 ±2.0% | 13163.44 ±3.3% | 31332.73 ±4.4% | – | 2.46 | 2.6 | 2.39 | – |
+| Builder append, 1000 lines | push_str with itoa (Rust) | 12491.72 ±2.2% | 11842.54 ±1.7% | 13132.58 ±1.7% | 13401.85 ±1.3% | 14372.85 ±6.1% | 1.07 | 1.18 | 1.07 | 1.13 |
+| Builder append, 1000 lines | reserved appendSlice (Zig) | 12503.08 ±2.3% | 11938.92 ±2.4% | 13167.11 ±1.9% | 15011.07 ±2.2% | – | 1.2 | 1.24 | 1.15 | – |
+| Builder printf, 1000 lines | fmt::format_to (C++) | 32922.85 ±2.0% | 31839.18 ±1.9% | 33751.26 ±1.4% | 89301.69 ±3.0% | – | 2.71 | 2.78 | 2.6 | – |
+| Builder printf, 1000 lines | write! (Rust) | 32262.66 ±3.5% | 31644.76 ±1.3% | 33905.86 ±1.6% | 41672.88 ±3.4% | 42460.54 ±2.5% | 1.29 | 1.3 | 1.21 | 1.31 |
+| Builder printf, 1000 lines | ArrayList.print (Zig) | 30151.30 ±2.0% | 29745.35 ±1.5% | 34344.13 ±3.1% | 24612.39 ±2.6% | – | 0.816 | 0.81 | 0.752 | – |
+| deque steady 1000 ints | ring buffer (C) | 0.68 ±2.3% | 0.64 ±1.3% | 0.66 ±1.9% | 0.82 ±2.2% | – | 1.21 | 1.26 | 1.23 | – |
+| deque steady 1000 ints | std::deque (C++) | 0.68 ±2.1% | 0.65 ±1.3% | 0.67 ±2.5% | 1.28 ±1.7% | – | 1.88 | 1.99 | 1.9 | – |
+| deque steady 1000 ints | VecDeque (Rust) | 0.66 ±1.2% | 0.64 ±2.0% | 0.67 ±1.7% | 1.37 ±2.5% | 1.31 ±3.8% | 2.06 | 2.08 | 1.98 | 1.92 |
+| deque steady 1000 ints | Deque (Zig) | 0.67 ±1.2% | 0.67 ±5.3% | 0.67 ±7.4% | 2.21 ±1.3% | – | 3.31 | 3.52 | 3.32 | – |
+| deque push_back 100000 ints | ring buffer (C) | 38002.23 ±0.8% | 41604.79 ±2.5% | 29260.17 ±1.6% | 42882.26 ±2.2% | – | 1.13 | 1.11 | 1.44 | – |
+| deque push_back 100000 ints | std::deque (C++) | 38659.26 ±2.0% | 41814.23 ±4.6% | 32467.03 ±2.8% | 72261.82 ±1.7% | – | 1.87 | 1.86 | 2.46 | – |
+| deque push_back 100000 ints | VecDeque (Rust) | 41577.72 ±4.2% | 41984.88 ±4.9% | 32163.42 ±2.7% | 45731.95 ±2.8% | 47278.02 ±2.1% | 1.1 | 1.12 | 1.46 | 1.48 |
+| deque push_back 100000 ints | Deque (Zig) | 42421.16 ±4.1% | 41621.40 ±2.3% | 31962.37 ±1.9% | 100380.97 ±2.1% | – | 2.37 | 2.45 | 3.54 | – |
+| deque push_front 100000 ints | ring buffer (C) | 43535.11 ±2.8% | 44565.70 ±3.0% | 42977.09 ±0.8% | 51358.18 ±2.7% | – | 1.18 | 1.18 | 1.21 | – |
+| deque push_front 100000 ints | std::deque (C++) | 48357.13 ±3.6% | 48205.03 ±1.3% | 46799.91 ±1.3% | 72582.59 ±3.7% | – | 1.5 | 1.53 | 1.57 | – |
+| deque push_front 100000 ints | VecDeque (Rust) | 47379.29 ±2.2% | 47323.40 ±3.4% | 46883.27 ±1.6% | 68236.02 ±2.2% | 68110.38 ±4.4% | 1.44 | 1.48 | 1.44 | 1.44 |
+| deque push_front 100000 ints | Deque (Zig) | 47275.07 ±2.6% | 47033.18 ±3.5% | 46909.70 ±4.1% | 75210.16 ±1.2% | – | 1.59 | 1.67 | 1.65 | – |
+| deque reads in 100000 ints | ring buffer (C) | 0.48 ±3.2% | 0.43 ±1.2% | 0.43 ±1.8% | 0.46 ±3.9% | – | 0.969 | 1.01 | 1 | – |
+| deque reads in 100000 ints | std::deque (C++) | 0.48 ±3.8% | 0.43 ±1.5% | 0.43 ±1.4% | 0.89 ±3.0% | – | 1.87 | 1.92 | 1.92 | – |
+| deque reads in 100000 ints | VecDeque (Rust) | 0.43 ±0.9% | 0.43 ±1.3% | 0.43 ±2.3% | 0.61 ±1.8% | 0.67 ±4.0% | 1.42 | 1.4 | 1.41 | 1.53 |
+| deque reads in 100000 ints | Deque (Zig) | 0.44 ±2.1% | 0.44 ±2.0% | 0.43 ±1.5% | 0.47 ±1.3% | – | 1.08 | 1.09 | 1.1 | – |
+| format_int | snprintf %lld (C) | 5.40 ±0.8% | 5.53 ±3.4% | 5.42 ±2.1% | 24.58 ±1.7% | – | 4.55 | 4.63 | 4.64 | – |
+| format_int | to_chars (C++) | 5.38 ±1.7% | 5.92 ±2.7% | 5.86 ±1.2% | 5.98 ±2.0% | – | 1.11 | 1.09 | 1.1 | – |
+| format_int | itoa (Rust) | 5.54 ±3.6% | 5.87 ±0.8% | 5.82 ±1.2% | 4.46 ±5.3% | 4.75 ±1.1% | 0.804 | 0.819 | 0.843 | 0.817 |
+| format_int | Display (Rust) | 6.03 ±2.4% | 6.04 ±2.3% | 5.89 ±2.7% | 15.66 ±1.2% | 15.73 ±2.7% | 2.6 | 2.64 | 2.66 | 2.59 |
+| format_int | fmt.printInt (Zig) | 5.86 ±1.4% | 5.98 ±2.6% | 5.84 ±2.2% | 7.20 ±1.9% | – | 1.23 | 1.23 | 1.21 | – |
+| format_double | snprintf %.17g (C) | 16.56 ±1.3% | 16.64 ±4.4% | 17.55 ±2.4% | 325.66 ±2.6% | – | 19.7 | 19.9 | 18.4 | – |
+| format_double | to_chars (C++) | 17.01 ±3.9% | 16.53 ±2.0% | 17.22 ±2.9% | 27.15 ±3.5% | – | 1.6 | 1.64 | 1.57 | – |
+| format_double | zmij (Rust) | 16.56 ±1.3% | 15.30 ±2.2% | 16.12 ±2.6% | 15.21 ±1.9% | 14.03 ±2.0% | 0.919 | 0.897 | 0.849 | 0.885 |
+| format_double | Debug (Rust) | 16.93 ±2.0% | 15.10 ±1.5% | 16.23 ±2.7% | 69.48 ±1.9% | 64.24 ±2.0% | 4.1 | 4.26 | 4.34 | 4.1 |
+| format_double | fmt.float.render (Zig) | 15.27 ±1.7% | 15.29 ±1.7% | 15.68 ±1.7% | 22.55 ±1.3% | – | 1.48 | 1.48 | 1.44 | – |
+| parse_int | strtoll (C) | 10.41 ±1.0% | 10.81 ±2.2% | 11.31 ±3.1% | 11.56 ±1.1% | – | 1.11 | 1.14 | 1.03 | – |
+| parse_int | from_chars (C++) | 10.45 ±2.5% | 10.50 ±1.6% | 11.15 ±2.1% | 7.95 ±1.6% | – | 0.761 | 0.763 | 0.726 | – |
+| parse_int | str::parse (Rust) | 10.39 ±1.6% | 10.57 ±2.4% | 11.11 ±1.6% | 6.52 ±1.3% | 6.89 ±1.8% | 0.627 | 0.624 | 0.588 | 0.615 |
+| parse_int | fmt.parseInt (Zig) | 10.59 ±2.0% | 11.23 ±1.9% | 11.15 ±1.6% | 8.44 ±1.4% | – | 0.798 | 0.807 | 0.763 | – |
+| parse_double | strtod (C) | 14.63 ±1.1% | 15.95 ±3.0% | 14.80 ±4.0% | 86.68 ±1.6% | – | 5.92 | 5.89 | 6.13 | – |
+| parse_double | from_chars (C++) | 15.58 ±1.3% | 15.75 ±1.3% | 15.20 ±4.4% | 14.81 ±1.6% | – | 0.951 | 0.955 | 1.01 | – |
+| parse_double | str::parse (Rust) | 15.70 ±2.5% | 15.74 ±1.8% | 15.20 ±2.4% | 15.49 ±1.3% | 15.72 ±4.0% | 0.987 | 0.983 | 1.04 | 1 |
+| parse_double | fmt.parseFloat (Zig) | 15.72 ±2.2% | 15.83 ±3.3% | 15.23 ±2.8% | 19.01 ±1.7% | – | 1.21 | 1.2 | 1.28 | – |
+| rapidhash 16 bytes | rapidhash.h (C) | 0.99 ±2.8% | 0.97 ±1.5% | 0.96 ±2.8% | 1.05 ±2.0% | – | 1.06 | 1.07 | 1.06 | – |
+| rapidhash 16 bytes | std::hash (C++) | 0.99 ±2.6% | 0.97 ±0.5% | 0.95 ±1.7% | 2.48 ±2.5% | – | 2.5 | 2.54 | 2.54 | – |
+| rapidhash 16 bytes | foldhash (Rust) | 0.97 ±1.5% | 0.97 ±1.2% | 0.96 ±4.4% | 0.82 ±1.9% | 0.66 ±1.5% | 0.84 | 0.746 | 0.746 | 0.739 |
+| rapidhash 16 bytes | XxHash3 (Zig) | 0.91 ±3.7% | 0.91 ±3.6% | 0.96 ±1.5% | 1.35 ±2.9% | – | 1.49 | 1.51 | 1.49 | – |
+| rapidhash 4 KiB | rapidhash.h (C) | 108.94 ±1.4% | 108.23 ±1.5% | 109.31 ±1.8% | 105.05 ±2.7% | – | 0.964 | 0.983 | 0.974 | – |
+| rapidhash 4 KiB | std::hash (C++) | 110.22 ±1.5% | 111.36 ±2.4% | 110.13 ±2.0% | 381.49 ±1.0% | – | 3.46 | 3.5 | 3.5 | – |
+| rapidhash 4 KiB | foldhash (Rust) | 109.46 ±1.7% | 109.33 ±1.9% | 110.10 ±2.0% | 108.11 ±2.1% | 115.82 ±1.2% | 0.988 | 0.97 | 0.966 | 0.965 |
+| rapidhash 4 KiB | Wyhash (Zig) | 109.24 ±2.2% | 109.48 ±2.0% | 109.84 ±2.1% | 113.95 ±3.6% | – | 1.04 | 1.05 | 1.03 | – |
+| siphash13 16 bytes | DefaultHasher (Rust) | 6.22 ±4.3% | 5.79 ±0.9% | 6.34 ±3.4% | 7.10 ±4.5% | 7.31 ±1.9% | 1.14 | 1.15 | 1.12 | 1.15 |
+| siphash13 16 bytes | SipHash64(1, 3) (Zig) | 6.50 ±3.8% | 6.26 ±2.6% | 6.34 ±2.4% | 10.78 ±4.3% | – | 1.66 | 1.68 | 1.68 | – |
+| crc32::update 4 KiB | zlib crc32 (C) | 62.24 ±1.7% | 69.32 ±0.9% | 69.01 ±1.7% | 784.50 ±0.8% | – | 12.6 | 11.7 | 11.7 | – |
+| crc32::update 4 KiB | libdeflate (C) | 62.08 ±2.5% | 65.07 ±5.9% | 71.51 ±3.0% | 224.99 ±4.3% | – | 3.62 | 3.54 | 3.68 | – |
+| crc32::update 4 KiB | crc32fast (Rust) | 62.62 ±2.1% | 63.58 ±6.4% | 72.40 ±1.6% | 75.74 ±3.0% | 74.47 ±1.9% | 1.21 | 1.26 | 1.23 | 1.21 |
+| crc32::update 4 KiB | zlib-rs (Rust) | 61.94 ±2.5% | 70.85 ±4.2% | 72.03 ±1.7% | 223.72 ±2.9% | 209.57 ±1.7% | 3.61 | 3.65 | 3.73 | 3.69 |
+| crc32::update 4 KiB | hash.Crc32 (Zig) | 63.03 ±3.7% | 69.30 ±2.6% | 67.22 ±5.9% | 6859.52 ±2.6% | – | 109 | 104 | 102 | – |
+| Heap push+pop 100000 ints | priority_queue (C++) | 2814348.25 ±3.4% | 3074767.00 ±2.0% | 2813128.50 ±2.1% | 5052644.00 ±2.6% | – | 1.8 | 1.86 | 1.88 | – |
+| Heap push+pop 100000 ints | BinaryHeap (Rust) | 2862720.25 ±2.3% | 3019010.50 ±3.5% | 2824992.25 ±2.3% | 3361105.50 ±2.5% | 3441009.00 ±2.4% | 1.17 | 1.19 | 1.17 | 1.21 |
+| Heap push+pop 100000 ints | PriorityQueue (Zig) | 2816994.75 ±2.3% | 2792674.75 ±0.4% | 2860350.75 ±1.7% | 5076796.00 ±2.1% | – | 1.8 | 1.75 | 1.74 | – |
+| Heap push+pop 100000 records | priority_queue (C++) | 4734479.50 ±3.4% | 4720211.50 ±2.1% | 4641775.00 ±3.1% | 7470679.00 ±2.7% | – | 1.58 | 1.59 | 1.62 | – |
+| Heap push+pop 100000 records | BinaryHeap (Rust) | 4702914.50 ±3.3% | 4589745.25 ±1.9% | 4577825.75 ±3.9% | 6279821.50 ±3.2% | 6548781.00 ±1.5% | 1.34 | 1.36 | 1.37 | 1.35 |
+| Heap push+pop 100000 records | PriorityQueue (Zig) | 4714230.75 ±2.0% | 4853689.50 ±5.0% | 4908317.50 ±1.8% | 7655570.00 ±1.9% | – | 1.62 | 1.68 | 1.66 | – |
+| Heap hold 1000 pairs | priority_queue (C++) | 144674.06 ±3.3% | 151814.67 ±4.8% | 175907.83 ±4.5% | 333928.62 ±3.0% | – | 2.31 | 2.35 | 2.06 | – |
+| Heap hold 1000 pairs | BinaryHeap (Rust) | 159378.55 ±4.3% | 159886.08 ±4.8% | 151423.48 ±2.2% | 160816.91 ±5.9% | 189061.91 ±3.1% | 1.01 | 1.09 | 1.1 | 1.16 |
+| Heap hold 1000 pairs | PriorityQueue (Zig) | 161007.94 ±2.4% | 162509.71 ±5.2% | 164069.08 ±4.8% | 352592.03 ±1.9% | – | 2.19 | 2.27 | 2.27 | – |
+| Heap hold 100000 pairs | priority_queue (C++) | 40224761.00 ±4.4% | 40442766.00 ±2.5% | 40087686.00 ±3.8% | 68612649.00 ±1.1% | – | 1.71 | 1.71 | 1.72 | – |
+| Heap hold 100000 pairs | BinaryHeap (Rust) | 40498360.00 ±3.9% | 36898651.00 ±3.3% | 37067432.00 ±4.2% | 60083797.00 ±2.9% | 56190168.00 ±2.2% | 1.48 | 1.58 | 1.54 | 1.54 |
+| Heap hold 100000 pairs | PriorityQueue (Zig) | 36857423.00 ±1.8% | 38168261.00 ±5.2% | 39261270.00 ±2.6% | 65075008.00 ±1.5% | – | 1.77 | 1.77 | 1.78 | – |
+| FileWriter, 8 writes a line | BufWriter::write_all (Rust) | 11.47 ±3.7% | 12.74 ±2.8% | 12.99 ±3.2% | 11.28 ±4.3% | 12.56 ±5.2% | 0.983 | 0.941 | 0.866 | 0.991 |
+| FileWriter, 8 writes a line | std::ofstream << (C++) | 12.30 ±6.0% | 12.29 ±2.4% | 12.72 ±1.3% | 63.58 ±3.2% | – | 5.17 | 5.27 | 4.98 | – |
+| FileWriter, 8 writes a line | fwrite per piece (C) | 12.09 ±2.5% | 12.33 ±1.5% | 12.57 ±1.7% | 48.22 ±2.4% | – | 3.99 | 3.95 | 3.83 | – |
+| FileWriter, 8 writes a line | File.Writer writeAll (Zig) | 11.98 ±1.3% | 12.34 ±5.2% | 13.16 ±3.2% | 17.16 ±1.1% | – | 1.43 | 1.42 | 1.28 | – |
+| FileWriter, a line and a newline | BufWriter::write_all twice (Rust) | 4.00 ±1.1% | 3.97 ±4.1% | 3.93 ±4.9% | 3.40 ±1.7% | 3.13 ±5.1% | 0.849 | 0.894 | 0.884 | 0.851 |
+| FileWriter, a line and a newline | std::ofstream << (C++) | 4.09 ±3.6% | 3.73 ±1.4% | 3.72 ±1.8% | 13.92 ±1.8% | – | 3.4 | 3.47 | 3.51 | – |
+| FileWriter, a line and a newline | fputs and fputc (C) | 4.07 ±3.2% | 3.68 ±1.5% | 3.67 ±1.3% | 18.02 ±2.9% | – | 4.43 | 4.68 | 4.61 | – |
+| FileWriter, a line and a newline | File.Writer writeAll (Zig) | 3.77 ±3.3% | 3.73 ±1.2% | 3.73 ±1.9% | 3.87 ±3.7% | – | 1.03 | 1.05 | 1.04 | – |
+| File::write_line, a line | fputs and fputc (C) | 15.00 ±1.5% | 15.48 ±2.2% | 14.77 ±3.7% | 16.52 ±0.9% | – | 1.1 | 1.1 | 1.12 | – |
+| Builder printf, FileWriter write | write! on a BufWriter (Rust) | 30.02 ±1.6% | 29.94 ±2.4% | 29.55 ±10.5% | 37.24 ±1.7% | 40.99 ±4.4% | 1.24 | 1.3 | 1.31 | 1.24 |
+| Builder printf, FileWriter write | fmt::print to a FILE (C++) | 29.39 ±1.7% | 32.13 ±5.2% | 32.45 ±2.7% | 63.37 ±1.3% | – | 2.16 | 2.15 | 2.05 | – |
+| Builder printf, FileWriter write | fprintf (C) | 29.42 ±1.8% | 32.18 ±7.0% | 35.35 ±5.2% | 69.97 ±1.7% | – | 2.38 | 2.35 | 2.17 | – |
+| Builder printf, FileWriter write | File.Writer print (Zig) | 31.43 ±3.5% | 32.53 ±6.1% | 33.33 ±6.7% | 19.44 ±2.2% | – | 0.619 | 0.628 | 0.655 | – |
+| list insert, remove 1000 ints | std::vector (C++) | 39.88 ±1.1% | 40.81 ±3.1% | 40.46 ±2.7% | 41.25 ±4.0% | – | 1.03 | 1.03 | 1.03 | – |
+| list insert, remove 1000 ints | Vec (Rust) | 40.46 ±1.4% | 40.45 ±2.9% | 41.83 ±4.0% | 41.33 ±4.2% | 39.09 ±1.4% | 1.02 | 0.998 | 0.989 | 0.973 |
+| list insert, remove 1000 ints | ArrayList (Zig) | 40.27 ±2.5% | 40.43 ±1.5% | 40.66 ±2.5% | 39.89 ±0.6% | – | 0.991 | 1 | 0.991 | – |
+| list extend 8 to 4096 ints | std::vector (C++) | 1371.58 ±3.2% | 1276.19 ±1.9% | 1158.59 ±0.4% | 2013.32 ±1.7% | – | 1.47 | 1.67 | 1.83 | – |
+| list extend 8 to 4096 ints | Vec (Rust) | 1369.92 ±2.0% | 1285.69 ±1.9% | 1169.43 ±2.1% | 1073.59 ±1.8% | 1082.92 ±1.8% | 0.784 | 0.905 | 0.986 | 0.936 |
+| list extend 8 to 4096 ints | ArrayList (Zig) | 1371.66 ±2.5% | 1219.52 ±4.1% | 1160.66 ±1.9% | 1155.34 ±2.2% | – | 0.842 | 0.902 | 0.997 | – |
+| Map get, hit | unordered_map (C++) | 5.88 ±3.0% | 5.32 ±2.7% | 5.23 ±2.1% | 15.99 ±5.3% | – | 2.72 | 2.7 | 2.96 | – |
+| Map get, hit | flat_hash_map (C++) | 5.29 ±2.0% | 6.95 ±8.4% | 5.24 ±2.1% | 11.84 ±2.6% | – | 2.24 | 1.72 | 1.98 | – |
+| Map get, hit | HashMap SipHash (Rust) | 5.38 ±4.8% | 5.46 ±12.9% | 5.48 ±11.4% | 15.38 ±1.6% | 17.58 ±5.7% | 2.86 | 2.79 | 2.84 | 2.51 |
+| Map get, hit | HashMap foldhash (Rust) | 5.50 ±3.7% | 5.48 ±16.2% | 5.63 ±8.4% | 5.57 ±1.5% | 6.16 ±11.3% | 1.01 | 1.02 | 0.974 | 0.936 |
+| Map get, hit | StringHashMap (Zig) | 5.38 ±1.8% | 5.34 ±7.2% | 5.35 ±6.6% | 6.08 ±3.2% | – | 1.13 | 1.1 | 1.07 | – |
+| Map get, miss | unordered_map (C++) | 3.04 ±3.2% | 3.26 ±5.2% | 3.23 ±1.5% | 16.15 ±6.5% | – | 5.32 | 5.47 | 4.98 | – |
+| Map get, miss | flat_hash_map (C++) | 3.03 ±4.3% | 3.31 ±6.7% | 3.23 ±3.5% | 6.68 ±4.7% | – | 2.2 | 2.34 | 2.25 | – |
+| Map get, miss | HashMap SipHash (Rust) | 3.23 ±2.5% | 3.27 ±3.6% | 3.20 ±1.8% | 13.77 ±6.0% | 13.21 ±4.7% | 4.26 | 5.1 | 5.16 | 4.14 |
+| Map get, miss | HashMap foldhash (Rust) | 3.25 ±3.8% | 3.36 ±3.8% | 3.26 ±7.3% | 3.11 ±9.7% | 3.14 ±2.3% | 0.959 | 0.921 | 0.929 | 0.991 |
+| Map get, miss | StringHashMap (Zig) | 3.24 ±2.6% | 3.27 ±1.7% | 3.31 ±4.2% | 7.19 ±5.0% | – | 2.22 | 1.79 | 1.81 | – |
+| Map walk 10000 | unordered_map (C++) | 5770.92 ±2.3% | 5822.91 ±1.7% | 7910.88 ±2.1% | 26221.87 ±2.1% | – | 4.54 | 4.49 | 3.47 | – |
+| Map walk 10000 | flat_hash_map (C++) | 5753.94 ±1.9% | 5741.19 ±1.9% | 7826.37 ±1.8% | 10913.18 ±1.0% | – | 1.9 | 1.94 | 1.4 | – |
+| Map walk 10000 | HashMap SipHash (Rust) | 5807.86 ±2.5% | 5748.41 ±2.5% | 7178.96 ±1.5% | 5479.90 ±1.5% | 5108.87 ±1.1% | 0.944 | 0.95 | 0.711 | 0.959 |
+| Map walk 10000 | HashMap foldhash (Rust) | 5784.79 ±2.9% | 5784.52 ±4.0% | 7247.51 ±2.1% | 5397.81 ±1.3% | 5196.63 ±2.1% | 0.933 | 0.952 | 0.705 | 0.983 |
+| Map walk 10000 | StringHashMap (Zig) | 5736.84 ±2.0% | 5566.61 ±3.9% | 7256.63 ±1.7% | 9826.66 ±2.2% | – | 1.71 | 1.45 | 1.06 | – |
+| Map put 10000 u64 | unordered_map (C++) | 117917.47 ±0.9% | 108354.23 ±1.7% | 113416.66 ±3.9% | 401994.91 ±2.2% | – | 3.41 | 3.43 | 3.25 | – |
+| Map put 10000 u64 | flat_hash_map (C++) | 109177.06 ±1.6% | 107313.90 ±0.5% | 109276.89 ±2.2% | 287046.22 ±2.0% | – | 2.63 | 2.68 | 2.68 | – |
+| Map put 10000 u64 | HashMap SipHash (Rust) | 108519.15 ±2.9% | 107665.51 ±2.5% | 115929.48 ±1.5% | 215117.64 ±2.0% | 223273.86 ±2.6% | 1.98 | 1.94 | 1.97 | 1.91 |
+| Map put 10000 u64 | HashMap foldhash (Rust) | 108313.05 ±0.4% | 107398.35 ±1.7% | 116381.45 ±2.9% | 99100.12 ±3.0% | 109926.38 ±2.8% | 0.915 | 0.912 | 0.96 | 0.916 |
+| Map put 10000 u64 | AutoArrayHashMap (Zig) | 108564.00 ±0.9% | 117875.84 ±1.4% | 118085.84 ±2.6% | 75322.04 ±4.6% | – | 0.694 | 0.712 | 0.686 | – |
+| OrderedMap put 1M u64 | map (C++) | 207510824.00 ±4.0% | 215185710.00 ±4.2% | 215775765.00 ±3.8% | 626018669.00 ±3.3% | – | 3.02 | 3.05 | 2.98 | – |
+| OrderedMap put 1M u64 | btree_map (C++) | 99564904.00 ±4.1% | 100893738.00 ±2.5% | 101133720.00 ±2.8% | 128898833.00 ±5.0% | – | 1.29 | 1.3 | 1.27 | – |
+| OrderedMap put 1M u64 | BTreeMap (Rust) | 97452894.00 ±3.2% | 107670192.00 ±2.3% | 104752773.00 ±2.5% | 147192946.00 ±3.0% | 162807242.00 ±3.1% | 1.51 | 1.53 | 1.56 | 1.55 |
+| OrderedMap put 1M u64 | Treap (Zig) | 210686767.00 ±4.1% | 218850300.00 ±4.4% | 216930869.00 ±3.4% | 862066176.00 ±3.2% | – | 4.09 | 4.26 | 4.18 | – |
+| OrderedMap get 1M, hit | map (C++) | 161.90 ±7.9% | 152.81 ±3.2% | 141.51 ±4.9% | 302.59 ±4.4% | – | 1.87 | 1.86 | 1.9 | – |
+| OrderedMap get 1M, hit | btree_map (C++) | 163.38 ±2.1% | 163.96 ±2.0% | 152.94 ±3.5% | 170.29 ±2.1% | – | 1.04 | 1.1 | 1.13 | – |
+| OrderedMap get 1M, hit | BTreeMap (Rust) | 136.34 ±8.7% | 166.78 ±4.5% | 145.37 ±4.7% | 186.01 ±6.8% | 224.33 ±3.6% | 1.36 | 1.28 | 1.52 | 1.52 |
+| OrderedMap get 1M, hit | Treap (Zig) | 129.72 ±2.3% | 155.02 ±6.0% | 145.01 ±2.6% | 654.51 ±2.1% | – | 5.05 | 6.32 | 6.48 | – |
+| OrderedMap get 1M, miss | map (C++) | 159.29 ±8.4% | 153.99 ±3.8% | 170.27 ±7.7% | 319.03 ±7.5% | – | 2 | 2.02 | 2.16 | – |
+| OrderedMap get 1M, miss | btree_map (C++) | 172.14 ±2.9% | 163.94 ±4.5% | 155.33 ±1.0% | 183.95 ±4.9% | – | 1.07 | 0.986 | 1.05 | – |
+| OrderedMap get 1M, miss | BTreeMap (Rust) | 165.74 ±2.7% | 142.37 ±1.7% | 139.71 ±2.9% | 257.16 ±2.1% | 288.44 ±3.2% | 1.55 | 1.77 | 1.78 | 1.6 |
+| OrderedMap get 1M, miss | Treap (Zig) | 151.56 ±2.7% | 154.51 ±2.2% | 151.25 ±5.7% | 1062.32 ±3.2% | – | 7.01 | 6.82 | 7.99 | – |
+| OrderedMap walk 1M | map (C++) | 4859981.50 ±12.5% | 5266101.00 ±11.6% | 5156996.25 ±11.0% | 114173197.00 ±2.2% | – | 23.5 | 23.7 | 24.4 | – |
+| OrderedMap walk 1M | btree_map (C++) | 3901521.50 ±2.0% | 4037392.00 ±4.8% | 4066394.00 ±2.9% | 9544090.00 ±2.4% | – | 2.45 | 2.32 | 2.43 | – |
+| OrderedMap walk 1M | BTreeMap (Rust) | 4011690.25 ±3.4% | 4097072.25 ±3.2% | 4082466.25 ±2.7% | 15129331.00 ±2.0% | 17915401.00 ±2.5% | 3.77 | 3.77 | 3.93 | 4.12 |
+| OrderedMap walk 1M | Treap (Zig) | 4369520.75 ±8.8% | 5546659.00 ±11.9% | 4219674.00 ±8.6% | 118584685.00 ±0.8% | – | 27.1 | 22 | 28.9 | – |
+| OrderedMap range 16 | map (C++) | 216.12 ±4.8% | 246.23 ±5.2% | 228.66 ±6.1% | 1926.08 ±3.7% | – | 8.91 | 8.72 | 9.15 | – |
+| OrderedMap range 16 | btree_map (C++) | 227.41 ±3.0% | 233.05 ±2.4% | 258.50 ±7.8% | 292.55 ±5.1% | – | 1.29 | 1.32 | 1.36 | – |
+| OrderedMap range 16 | BTreeMap (Rust) | 219.45 ±6.0% | 221.99 ±9.2% | 227.02 ±4.0% | 463.02 ±5.1% | 484.36 ±3.6% | 2.11 | 2.21 | 2.11 | 2.17 |
+| OrderedMap range 16 | Treap (Zig) | 219.17 ±2.4% | 210.84 ±1.8% | 202.20 ±3.1% | 2384.79 ±1.5% | – | 10.9 | 11 | 12.2 | – |
+| OrderedMap get Str, hit | map (C++) | 87.28 ±2.1% | 89.83 ±3.3% | 84.78 ±1.5% | 123.72 ±2.8% | – | 1.42 | 1.39 | 1.33 | – |
+| OrderedMap get Str, hit | btree_map (C++) | 88.20 ±3.1% | 87.05 ±1.7% | 84.82 ±1.7% | 135.11 ±1.6% | – | 1.53 | 1.54 | 1.45 | – |
+| OrderedMap get Str, hit | BTreeMap (Rust) | 87.26 ±2.6% | 89.16 ±3.8% | 84.03 ±0.8% | 89.68 ±1.6% | 87.70 ±3.7% | 1.03 | 0.986 | 0.965 | 0.97 |
+| OrderedMap get Str, hit | Treap (Zig) | 89.08 ±4.0% | 87.33 ±1.0% | 91.98 ±2.5% | 103.41 ±2.8% | – | 1.16 | 1.16 | 1.13 | – |
+| SegmentedList push 1M u32 | std::deque (C++) | 1530736.88 ±3.2% | 1560424.38 ±3.6% | 1570072.88 ±6.7% | 2340152.00 ±2.1% | – | 1.53 | 1.47 | 1.5 | – |
+| SegmentedList push 1M u32 | Vec (Rust) | 427291.75 ±10.7% | 424872.62 ±4.1% | 423319.38 ±6.4% | 412385.28 ±0.7% | 403475.16 ±2.3% | 0.965 | 0.968 | 0.973 | 2.01 |
+| SegmentedList push 1M u32 | List (std) | 395383.53 ±4.8% | 410120.44 ±1.8% | 416009.81 ±3.3% | 244953.42 ±4.1% | – | 0.62 | 0.615 | 0.998 | – |
+| SegmentedList push 1M 32-byte | std::deque (C++) | 10816933.00 ±2.1% | 11512446.00 ±2.6% | 12299972.00 ±3.0% | 19120570.00 ±2.0% | – | 1.77 | 1.67 | 1.7 | – |
+| SegmentedList push 1M 32-byte | Vec (Rust) | 6749069.00 ±5.8% | 7036774.00 ±3.2% | 7834926.00 ±5.0% | 17126110.00 ±1.7% | 18751110.00 ±2.9% | 2.54 | 2.52 | 2.52 | 2.55 |
+| SegmentedList push 1M 32-byte | List (std) | 8834669.00 ±2.7% | 9140104.00 ±4.1% | 9798590.50 ±2.3% | 16403557.00 ±2.9% | – | 1.86 | 1.88 | 1.9 | – |
+| SegmentedList push 2x500K, arena | List (std) | 323459.66 ±1.8% | 325352.19 ±2.2% | 347040.28 ±2.3% | 392906.38 ±2.5% | – | 1.21 | 1.42 | 1.38 | – |
+| SegmentedList at, 1M u32 | std::deque (C++) | 1.30 ±5.3% | 1.31 ±3.7% | 1.30 ±2.7% | 1.59 ±4.0% | – | 1.22 | 1.2 | 1.3 | – |
+| SegmentedList at, 1M u32 | Vec (Rust) | 1.42 ±5.2% | 1.31 ±3.3% | 1.34 ±4.1% | 0.96 ±4.3% | 0.97 ±2.5% | 0.677 | 0.705 | 0.683 | 0.646 |
+| SegmentedList at, 1M u32 | List (std) | 1.37 ±3.2% | 1.42 ±2.7% | 1.26 ±3.6% | 0.65 ±1.5% | – | 0.472 | 0.497 | 0.486 | – |
+| SegmentedList iter, 1M u32 | std::deque (C++) | 103065.27 ±1.7% | 104846.39 ±4.2% | 65153.86 ±0.9% | 215073.75 ±2.7% | – | 2.09 | 4.13 | 6.01 | – |
+| SegmentedList iter, 1M u32 | Vec (Rust) | 104394.38 ±2.0% | 105474.30 ±2.0% | 70099.98 ±3.7% | 69805.54 ±12.9% | 103981.15 ±2.3% | 0.669 | 0.662 | 0.99 | 0.978 |
+| SegmentedList iter, 1M u32 | List (std) | 105006.27 ±2.6% | 105859.69 ±3.3% | 71211.84 ±2.7% | 69409.35 ±2.1% | – | 0.661 | 0.667 | 0.99 | – |
+| sort::sort 100000 ints | qsort (C) | 921062.50 ±4.0% | 924754.50 ±2.0% | 935472.50 ±1.3% | 6937257.50 ±4.2% | – | 7.53 | 7.55 | 7.55 | – |
+| sort::sort 100000 ints | std::sort (C++) | 864262.12 ±3.3% | 928936.69 ±1.4% | 940023.00 ±1.6% | 3342343.50 ±1.4% | – | 3.87 | 3.82 | 3.79 | – |
+| sort::sort 100000 ints | sort_unstable (Rust) | 856054.62 ±1.9% | 852828.75 ±2.3% | 932578.06 ±1.4% | 826760.50 ±1.5% | 831861.00 ±2.1% | 0.966 | 0.98 | 0.958 | 0.975 |
+| sort::sort 100000 ints | mem.sortUnstable (Zig) | 855805.44 ±0.6% | 860082.56 ±2.0% | 947522.81 ±2.9% | 3307442.25 ±1.4% | – | 3.86 | 3.81 | 3.83 | – |
+| sort::sort_with 100000 ints | qsort (C) | 859839.81 ±2.3% | 850495.44 ±1.3% | 921418.00 ±2.1% | 6479743.00 ±1.5% | – | 7.54 | 7.61 | 7.62 | – |
+| sort::sort_with 100000 ints | std::sort, lambda (C++) | 853650.06 ±1.8% | 857966.31 ±1.2% | 859523.50 ±1.4% | 3250345.75 ±0.8% | – | 3.81 | 3.74 | 3.77 | – |
+| sort::sort_with 100000 ints | sort_unstable_by (Rust) | 854607.62 ±0.7% | 861983.69 ±2.6% | 850272.19 ±1.7% | 830670.88 ±1.0% | 882823.44 ±2.5% | 0.972 | 0.955 | 0.979 | 0.962 |
+| sort::sort_with 100000 ints | mem.sortUnstable, sort.desc (Zig) | 858385.50 ±2.6% | 861884.94 ±2.1% | 856596.62 ±1.5% | 3286618.75 ±1.1% | – | 3.83 | 3.76 | 3.85 | – |
+| sort::sort_stable 100000 ints | qsort (C) | 1156424.69 ±4.6% | 1144497.50 ±1.8% | 1150554.25 ±2.3% | 6605728.50 ±1.8% | – | 5.71 | 5.74 | 5.73 | – |
+| sort::sort_stable 100000 ints | std::stable_sort (C++) | 1190919.88 ±2.4% | 1139301.94 ±1.6% | 1162153.12 ±2.3% | 2485615.00 ±1.9% | – | 2.09 | 2.12 | 2.12 | – |
+| sort::sort_stable 100000 ints | sort (Rust) | 1190547.62 ±2.5% | 1216598.56 ±6.1% | 1250330.12 ±2.2% | 1167943.62 ±3.1% | 1213245.62 ±1.5% | 0.981 | 0.983 | 0.98 | 1.01 |
+| sort::sort_stable 100000 ints | mem.sort (Zig) | 1201870.50 ±3.8% | 1227788.25 ±0.8% | 1264044.56 ±2.2% | 5079804.00 ±1.7% | – | 4.23 | 4.2 | 4.14 | – |
+| validate 64 KiB ASCII | simdutf (C++) | 521.07 ±2.0% | 552.78 ±4.0% | 542.34 ±3.0% | 579.96 ±2.1% | – | 1.11 | 1.1 | 1.14 | – |
+| validate 64 KiB ASCII | str::from_utf8 (Rust) | 520.68 ±1.1% | 554.19 ±1.7% | 557.98 ±3.2% | 834.61 ±1.2% | 799.72 ±2.9% | 1.6 | 3.15 | 3.1 | 1.61 |
+| validate 64 KiB ASCII | unicode.utf8ValidateSlice (Zig) | 521.15 ±1.5% | 541.73 ±3.2% | 558.16 ±6.1% | 1616.80 ±1.8% | – | 3.1 | 3.1 | 3.1 | – |
+| validate 64 KiB ASCII, é every 1 KiB | simdutf (C++) | 526.53 ±3.3% | 491.99 ±2.7% | 516.03 ±2.7% | 760.22 ±2.5% | – | 1.44 | 1.58 | 1.4 | – |
+| validate 64 KiB ASCII, é every 1 KiB | str::from_utf8 (Rust) | 518.08 ±3.0% | 492.50 ±1.9% | 506.87 ±1.9% | 1238.64 ±6.2% | 1151.35 ±1.0% | 2.39 | 4.09 | 3.6 | 2.31 |
+| validate 64 KiB ASCII, é every 1 KiB | unicode.utf8ValidateSlice (Zig) | 527.71 ±1.7% | 463.74 ±3.0% | 503.87 ±1.6% | 25695.64 ±2.3% | – | 48.7 | 28.6 | 25.8 | – |
+| validate 64 KiB Cyrillic | simdutf (C++) | 2726.40 ±3.0% | 2640.98 ±3.6% | 2680.30 ±4.7% | 3450.08 ±4.8% | – | 1.27 | 1.26 | 1.26 | – |
+| validate 64 KiB Cyrillic | str::from_utf8 (Rust) | 2724.54 ±3.0% | 2597.55 ±2.1% | 2629.87 ±3.6% | 25004.29 ±1.3% | 27528.47 ±2.0% | 9.18 | 9.6 | 9.65 | 8.69 |
+| validate 64 KiB Cyrillic | unicode.utf8ValidateSlice (Zig) | 2895.85 ±3.8% | 2625.73 ±2.8% | 2654.27 ±2.8% | 87283.44 ±2.8% | – | 30.1 | 31.4 | 30.9 | – |
+| count 64 KiB Cyrillic | simdutf (C++) | 425.24 ±3.2% | 393.36 ±1.7% | 392.99 ±2.4% | 445.31 ±2.3% | – | 1.05 | 1.05 | 1.05 | – |
+| count 64 KiB Cyrillic | chars().count() (Rust) | 427.97 ±2.2% | 393.45 ±2.4% | 393.13 ±1.2% | 1745.23 ±3.2% | 1950.36 ±8.8% | 4.08 | 4.21 | 4.12 | 4.45 |
+| count 64 KiB Cyrillic | unicode.utf8CountCodepoints (Zig) | 428.78 ±1.6% | 425.67 ±1.0% | 406.47 ±3.9% | 25769.48 ±2.1% | – | 60.1 | 58.2 | 57.4 | – |
+| find "the zebra" 64 KiB | memmem (C) | 431.95 ±2.4% | 432.43 ±1.4% | 432.97 ±3.1% | 6199.96 ±1.6% | – | 14.4 | 14.6 | 14.4 | – |
+| find "the zebra" 64 KiB | string_view::find (C++) | 434.25 ±2.3% | 431.89 ±2.3% | 432.17 ±1.6% | 66251.66 ±1.2% | – | 153 | 144 | 158 | – |
+| find "the zebra" 64 KiB | memchr::memmem (Rust) | 449.02 ±3.3% | 434.43 ±1.7% | 430.70 ±2.4% | 876.01 ±1.2% | 1067.82 ±2.5% | 1.95 | 2.03 | 2.04 | 2.62 |
+| find "the zebra" 64 KiB | str::find (Rust) | 403.70 ±3.2% | 436.53 ±2.4% | 427.54 ±0.7% | 24023.36 ±2.9% | 25383.46 ±2.2% | 59.5 | 60.1 | 59.8 | 62.8 |
+| find "the zebra" 64 KiB | mem.find (Zig) | 405.66 ±3.3% | 434.20 ±1.1% | 428.60 ±1.6% | 21902.28 ±2.2% | – | 54 | 53.7 | 54.1 | – |
+| find "zebra" 64 KiB | memmem (C) | 389.15 ±1.0% | 426.47 ±2.0% | 428.07 ±2.4% | 6726.73 ±1.4% | – | 17.3 | 16.7 | 16.6 | – |
+| find "zebra" 64 KiB | string_view::find (C++) | 403.60 ±2.8% | 391.21 ±0.8% | 419.40 ±1.3% | 396.58 ±3.5% | – | 0.983 | 1.01 | 1.01 | – |
+| find "zebra" 64 KiB | memchr::memmem (Rust) | 393.31 ±3.0% | 389.45 ±2.3% | 389.26 ±1.6% | 815.74 ±3.0% | 1153.06 ±1.7% | 2.07 | 2.09 | 2.12 | 2.7 |
+| find "zebra" 64 KiB | str::find (Rust) | 399.80 ±2.3% | 389.40 ±1.9% | 395.63 ±1.4% | 7085.71 ±2.0% | 9013.95 ±2.4% | 17.7 | 21.5 | 21.3 | 21.5 |
+| find "zebra" 64 KiB | mem.find (Zig) | 423.15 ±2.2% | 403.32 ±3.4% | 392.40 ±2.5% | 33749.37 ±2.8% | – | 79.8 | 76.1 | 80.5 | – |
+| find "tehn" 64 KiB | memmem (C) | 645.21 ±2.8% | 592.91 ±0.7% | 605.18 ±3.3% | 9686.34 ±1.8% | – | 15 | 14.9 | 14.9 | – |
+| find "tehn" 64 KiB | string_view::find (C++) | 654.25 ±2.5% | 646.23 ±3.5% | 648.72 ±1.8% | 63396.76 ±1.7% | – | 96.9 | 107 | 106 | – |
+| find "tehn" 64 KiB | memchr::memmem (Rust) | 649.48 ±2.4% | 666.80 ±2.0% | 649.91 ±1.9% | 894.93 ±3.1% | 1187.44 ±2.1% | 1.38 | 1.33 | 1.38 | 1.89 |
+| find "tehn" 64 KiB | str::find (Rust) | 647.68 ±3.6% | 647.19 ±14.6% | 643.12 ±3.4% | 18262.62 ±3.2% | 17851.11 ±5.2% | 28.2 | 31.9 | 33.2 | 28.6 |
+| find "tehn" 64 KiB | mem.find (Zig) | 643.85 ±1.5% | 667.92 ±3.2% | 650.63 ±2.6% | 27402.89 ±2.6% | – | 42.6 | 30.8 | 31 | – |
+| rfind "tehn" 64 KiB | string_view::rfind (C++) | 731.12 ±0.9% | 734.82 ±2.3% | 741.32 ±2.9% | 120206.27 ±1.1% | – | 164 | 184 | 183 | – |
+| rfind "tehn" 64 KiB | memchr::memmem::rfind (Rust) | 724.86 ±7.3% | 727.60 ±0.9% | 753.70 ±2.5% | 25883.32 ±7.3% | 24699.67 ±6.8% | 35.7 | 39.3 | 36.6 | 35.7 |
+| rfind "tehn" 64 KiB | str::rfind (Rust) | 671.33 ±0.3% | 726.89 ±2.1% | 734.27 ±2.6% | 19870.32 ±2.0% | 21250.89 ±5.8% | 29.6 | 30.5 | 31.3 | 30.6 |
+| rfind "tehn" 64 KiB | mem.findLast (Zig) | 684.05 ±2.3% | 709.86 ±4.4% | 688.80 ±1.9% | 114274.13 ±1.2% | – | 167 | 161 | 148 | – |
+| find any of "xyz" 64 KiB | strcspn (C) | 642.82 ±0.8% | 650.17 ±0.7% | 652.10 ±2.2% | 2355.88 ±1.5% | – | 3.66 | 3.61 | 3.61 | – |
+| find any of "xyz" 64 KiB | string_view::find_first_of (C++) | 645.95 ±3.1% | 656.47 ±1.2% | 652.34 ±4.8% | 126854.00 ±2.8% | – | 196 | 171 | 173 | – |
+| find any of "xyz" 64 KiB | memchr::memchr3 (Rust) | 701.29 ±1.3% | 672.66 ±3.8% | 654.47 ±3.4% | 648.00 ±3.1% | 651.95 ±1.3% | 0.924 | 0.899 | 0.924 | 0.918 |
+| find any of "xyz" 64 KiB | mem.findAny (Zig) | 708.42 ±2.2% | 655.75 ±4.2% | 654.62 ±1.9% | 51699.23 ±1.6% | – | 73 | 77.1 | 76.3 | – |
+| find any of 8 bytes 64 KiB | strcspn (C) | 1352.02 ±3.5% | 1373.35 ±5.2% | 1246.42 ±2.7% | 2671.04 ±3.5% | – | 1.98 | 1.81 | 1.95 | – |
+| find any of 8 bytes 64 KiB | string_view::find_first_of (C++) | 1338.56 ±4.1% | 1360.49 ±4.8% | 1274.69 ±3.2% | 135871.25 ±1.3% | – | 102 | 91.9 | 88.5 | – |
+| find any of 8 bytes 64 KiB | position over a table (Rust) | 1421.88 ±1.5% | 1335.73 ±2.7% | 1330.34 ±1.5% | 13871.34 ±1.0% | 27149.45 ±1.8% | 9.76 | 20.5 | 20.3 | 19.9 |
+| find any of 8 bytes 64 KiB | mem.findAny (Zig) | 1320.46 ±4.1% | 1363.38 ±3.7% | 1320.68 ±2.0% | 116073.12 ±1.4% | – | 87.9 | 89.3 | 91.7 | – |
 
 x86-64-v3
 
 | Work | Contender | std | std -O3 | std clang 22 | Contender | Rust LLVM 20 | Ratio | Ratio -O3 | Ratio clang 22 | Ratio Rust LLVM 20 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Arena make, 16-byte node | bump allocator (C) | 0.63 ±2.7% | 0.64 ±2.7% | 0.62 ±0.7% | 0.83 ±0.5% | – | 1.31 | 1.32 | 1.36 | – |
-| Arena make, 16-byte node | pmr::monotonic_buffer_resource (C++) | 0.63 ±1.6% | 0.63 ±1.4% | 0.64 ±1.6% | 2.32 ±1.3% | – | 3.66 | 3.63 | 3.59 | – |
-| Arena make, 16-byte node | bumpalo Bump::alloc (Rust) | 0.64 ±1.2% | 0.63 ±1.0% | 0.63 ±1.2% | 0.64 ±1.0% | 0.63 ±0.8% | 1.01 | 1.01 | 1.01 | 0.937 |
-| Arena make, 16-byte node | FixedBufferAllocator (Zig) | 0.63 ±0.7% | 0.63 ±0.6% | 0.63 ±0.8% | 1.34 ±1.1% | – | 2.14 | 2.13 | 2.2 | – |
-| Arena copy_str, identifier | bump allocator and memcpy (C) | 3.00 ±0.7% | 3.00 ±1.9% | 2.78 ±0.8% | 2.61 ±0.8% | – | 0.872 | 1 | 1.09 | – |
-| Arena copy_str, identifier | monotonic_buffer_resource, memcpy (C++) | 2.97 ±0.7% | 3.01 ±1.8% | 2.77 ±1.0% | 4.66 ±1.0% | – | 1.57 | 1.49 | 1.75 | – |
-| Arena copy_str, identifier | bumpalo alloc_str (Rust) | 3.00 ±1.8% | 3.00 ±1.0% | 2.77 ±2.2% | 2.45 ±1.0% | 2.44 ±1.7% | 0.815 | 0.859 | 0.936 | 0.873 |
-| Arena copy_str, identifier | FixedBufferAllocator dupe (Zig) | 3.01 ±2.5% | 2.97 ±1.8% | 2.77 ±0.5% | 3.59 ±2.3% | – | 1.19 | 1.3 | 1.45 | – |
-| Builder append, line | absl::StrAppend (C++) | 11.60 ±1.5% | 11.46 ±0.4% | 11.32 ±3.2% | 29.89 ±1.1% | – | 2.58 | 2.59 | 2.63 | – |
-| Builder append, line | std::string += (C++) | 11.63 ±7.1% | 11.49 ±1.1% | 11.33 ±2.1% | 19.54 ±1.6% | – | 1.68 | 1.68 | 1.73 | – |
-| Builder append, line | push_str with itoa (Rust) | 11.58 ±1.1% | 11.52 ±1.5% | 11.35 ±1.1% | 14.04 ±1.9% | 14.12 ±1.2% | 1.21 | 1.23 | 1.2 | 1.21 |
-| Builder append, line | reserved appendSlice (Zig) | 11.82 ±2.2% | 11.81 ±2.0% | 11.31 ±0.6% | 15.59 ±1.9% | – | 1.32 | 1.38 | 1.32 | – |
-| Builder printf, line | snprintf (C) | 29.08 ±1.2% | 29.60 ±1.9% | 29.33 ±0.8% | 62.61 ±0.9% | – | 2.15 | 2.1 | 2.14 | – |
-| Builder printf, line | fmt::format_to (C++) | 28.78 ±2.5% | 29.52 ±0.8% | 28.67 ±0.7% | 68.14 ±1.8% | – | 2.37 | 2.33 | 2.46 | – |
-| Builder printf, line | write! (Rust) | 28.73 ±2.4% | 29.90 ±1.6% | 28.74 ±3.0% | 39.07 ±1.5% | 38.28 ±1.1% | 1.36 | 1.36 | 1.37 | 1.35 |
-| Builder printf, line | ArrayList.print (Zig) | 28.82 ±2.4% | 29.26 ±1.1% | 29.51 ±4.3% | 17.09 ±1.0% | – | 0.593 | 0.576 | 0.577 | – |
-| Builder over char[256], line | fresh memory_buffer (C++) | 12.02 ±1.3% | 11.93 ±0.7% | 11.74 ±1.8% | 68.16 ±1.6% | – | 5.67 | 5.74 | 5.97 | – |
-| Builder over char[256], line | fresh String (Rust) | 12.20 ±5.9% | 12.01 ±0.8% | 11.70 ±1.1% | 76.39 ±3.9% | 85.12 ±0.8% | 6.26 | 6.21 | 6.52 | 7.02 |
-| Builder over char[256], line | ArrayList over [256]u8 (Zig) | 12.17 ±2.1% | 12.16 ±0.7% | 11.78 ±1.4% | 15.40 ±1.5% | – | 1.27 | 1.32 | 1.27 | – |
-| Builder append, 1000 lines | absl::StrAppend (C++) | 12363.80 ±1.5% | 11996.63 ±1.8% | 12202.73 ±1.4% | 52403.37 ±2.1% | – | 4.24 | 4.54 | 4.36 | – |
-| Builder append, 1000 lines | std::string += (C++) | 12536.03 ±2.6% | 11925.94 ±1.9% | 12274.41 ±2.3% | 30465.79 ±1.4% | – | 2.43 | 2.54 | 2.48 | – |
-| Builder append, 1000 lines | push_str with itoa (Rust) | 12576.48 ±1.0% | 11928.20 ±1.1% | 12316.80 ±1.3% | 14017.79 ±2.0% | 14025.03 ±1.7% | 1.11 | 1.17 | 1.14 | 1.13 |
-| Builder append, 1000 lines | reserved appendSlice (Zig) | 12585.86 ±1.5% | 12041.94 ±2.0% | 12450.03 ±0.7% | 15370.61 ±1.9% | – | 1.22 | 1.25 | 1.23 | – |
-| Builder printf, 1000 lines | fmt::format_to (C++) | 33411.96 ±2.8% | 32087.73 ±1.2% | 32405.96 ±2.9% | 85306.65 ±2.5% | – | 2.55 | 2.73 | 2.68 | – |
-| Builder printf, 1000 lines | write! (Rust) | 33325.15 ±0.9% | 32493.95 ±0.8% | 31939.77 ±1.6% | 42225.65 ±1.0% | 43070.13 ±3.4% | 1.27 | 1.34 | 1.31 | 1.3 |
-| Builder printf, 1000 lines | ArrayList.print (Zig) | 33615.97 ±1.0% | 32634.15 ±1.4% | 31978.92 ±0.6% | 27417.73 ±1.2% | – | 0.816 | 0.829 | 0.849 | – |
-| format_int | snprintf %lld (C) | 6.10 ±1.4% | 6.08 ±1.4% | 5.88 ±1.8% | 27.72 ±0.9% | – | 4.54 | 4.54 | 4.63 | – |
-| format_int | to_chars (C++) | 6.00 ±1.7% | 6.04 ±1.4% | 5.88 ±1.7% | 6.52 ±2.1% | – | 1.09 | 1.07 | 1.09 | – |
-| format_int | itoa (Rust) | 6.04 ±2.5% | 5.94 ±1.8% | 5.87 ±0.7% | 4.93 ±1.5% | 5.20 ±0.8% | 0.817 | 0.83 | 0.829 | 0.852 |
-| format_int | Display (Rust) | 6.09 ±2.2% | 5.93 ±0.4% | 5.90 ±1.0% | 15.72 ±1.8% | 15.01 ±1.4% | 2.58 | 2.65 | 2.71 | 2.48 |
-| format_int | fmt.printInt (Zig) | 6.09 ±1.6% | 5.93 ±1.3% | 5.80 ±1.0% | 7.28 ±0.9% | – | 1.2 | 1.21 | 1.23 | – |
-| format_double | snprintf %.17g (C) | 17.54 ±0.7% | 17.76 ±2.4% | 18.38 ±1.5% | 326.70 ±1.4% | – | 18.6 | 18.4 | 17.7 | – |
-| format_double | to_chars (C++) | 18.12 ±3.1% | 17.96 ±2.1% | 18.11 ±1.2% | 27.58 ±1.4% | – | 1.52 | 1.54 | 1.5 | – |
-| format_double | zmij (Rust) | 17.93 ±1.4% | 17.77 ±0.9% | 18.28 ±1.0% | 14.63 ±0.7% | 14.20 ±1.9% | 0.816 | 0.813 | 0.792 | 0.799 |
-| format_double | Debug (Rust) | 17.68 ±0.9% | 17.62 ±1.3% | 18.20 ±1.9% | 70.52 ±1.4% | 74.91 ±2.7% | 3.99 | 3.93 | 3.88 | 4.17 |
-| format_double | fmt.float.render (Zig) | 17.72 ±1.2% | 17.66 ±1.2% | 18.32 ±1.3% | 24.20 ±1.7% | – | 1.37 | 1.38 | 1.33 | – |
-| parse_int | strtoll (C) | 11.00 ±3.7% | 10.74 ±0.6% | 10.93 ±1.8% | 12.68 ±1.8% | – | 1.15 | 1.19 | 1.14 | – |
-| parse_int | from_chars (C++) | 11.06 ±1.5% | 10.78 ±1.1% | 10.89 ±0.4% | 8.97 ±1.0% | – | 0.81 | 0.808 | 0.801 | – |
-| parse_int | str::parse (Rust) | 10.98 ±1.3% | 10.96 ±2.0% | 10.94 ±0.9% | 7.18 ±0.6% | 7.15 ±4.0% | 0.655 | 0.664 | 0.65 | 0.659 |
-| parse_int | fmt.parseInt (Zig) | 10.98 ±0.8% | 10.89 ±0.7% | 11.07 ±2.1% | 9.51 ±1.0% | – | 0.866 | 0.887 | 0.859 | – |
-| parse_double | strtod (C) | 15.61 ±1.6% | 16.12 ±1.6% | 15.56 ±1.8% | 97.05 ±1.9% | – | 6.22 | 5.93 | 6.11 | – |
-| parse_double | from_chars (C++) | 15.96 ±0.9% | 16.03 ±1.4% | 15.79 ±1.3% | 15.38 ±2.3% | – | 0.964 | 0.963 | 0.962 | – |
-| parse_double | str::parse (Rust) | 16.09 ±2.1% | 16.03 ±1.2% | 15.96 ±2.4% | 15.87 ±2.1% | 15.84 ±1.2% | 0.987 | 0.999 | 1.01 | 0.99 |
-| parse_double | fmt.parseFloat (Zig) | 15.56 ±1.7% | 15.65 ±1.1% | 15.61 ±1.3% | 18.82 ±1.1% | – | 1.21 | 1.2 | 1.23 | – |
-| rapidhash 16 bytes | rapidhash.h (C) | 0.95 ±0.5% | 0.96 ±1.4% | 0.95 ±1.1% | 1.00 ±1.1% | – | 1.05 | 1.04 | 1.06 | – |
-| rapidhash 16 bytes | std::hash (C++) | 0.96 ±1.0% | 0.97 ±2.0% | 0.96 ±2.3% | 2.33 ±1.9% | – | 2.43 | 2.61 | 2.63 | – |
-| rapidhash 16 bytes | foldhash (Rust) | 0.97 ±1.1% | 0.96 ±1.3% | 0.96 ±1.4% | 0.75 ±2.7% | 0.86 ±1.1% | 0.774 | 0.765 | 0.767 | 0.887 |
-| rapidhash 16 bytes | XxHash3 (Zig) | 0.95 ±1.3% | 0.95 ±1.1% | 0.96 ±1.5% | 1.46 ±1.1% | – | 1.54 | 1.54 | 1.53 | – |
-| rapidhash 4 KiB | rapidhash.h (C) | 120.42 ±1.6% | 119.29 ±1.0% | 119.18 ±0.5% | 111.42 ±2.2% | – | 0.925 | 0.981 | 0.952 | – |
-| rapidhash 4 KiB | std::hash (C++) | 120.45 ±0.9% | 122.22 ±1.5% | 120.66 ±2.1% | 427.23 ±1.6% | – | 3.55 | 3.46 | 3.49 | – |
-| rapidhash 4 KiB | foldhash (Rust) | 121.01 ±1.3% | 120.81 ±0.7% | 121.11 ±1.3% | 124.12 ±1.9% | 123.49 ±1.0% | 1.03 | 1.02 | 1.03 | 1.02 |
-| rapidhash 4 KiB | Wyhash (Zig) | 118.31 ±0.9% | 118.85 ±1.3% | 119.02 ±1.4% | 123.36 ±0.8% | – | 1.04 | 1.03 | 1.05 | – |
-| siphash13 16 bytes | DefaultHasher (Rust) | 6.39 ±1.8% | 6.29 ±1.0% | 6.49 ±2.0% | 7.77 ±1.6% | 7.85 ±2.6% | 1.22 | 1.24 | 1.26 | 1.24 |
-| siphash13 16 bytes | SipHash64(1, 3) (Zig) | 6.33 ±0.7% | 6.41 ±2.4% | 6.59 ±3.4% | 11.08 ±1.8% | – | 1.75 | 1.74 | 1.71 | – |
-| crc32::update 4 KiB | zlib crc32 (C) | 68.86 ±4.4% | 68.54 ±4.8% | 67.95 ±2.3% | 821.15 ±1.6% | – | 11.9 | 12 | 12.1 | – |
-| crc32::update 4 KiB | libdeflate (C) | 73.48 ±0.7% | 72.87 ±0.9% | 73.08 ±2.5% | 268.49 ±1.1% | – | 3.65 | 3.64 | 3.64 | – |
-| crc32::update 4 KiB | crc32fast (Rust) | 73.46 ±1.7% | 72.68 ±2.9% | 69.58 ±9.1% | 88.66 ±2.9% | 90.93 ±1.7% | 1.21 | 1.22 | 1.24 | 1.24 |
-| crc32::update 4 KiB | zlib-rs (Rust) | 67.60 ±7.2% | 60.57 ±1.2% | 60.75 ±1.2% | 236.81 ±9.3% | 224.87 ±1.1% | 3.5 | 3.71 | 3.67 | 3.71 |
-| crc32::update 4 KiB | hash.Crc32 (Zig) | 61.41 ±2.1% | 60.14 ±1.4% | 60.80 ±1.7% | 6938.90 ±1.3% | – | 113 | 115 | 114 | – |
-| Heap push+pop 100000 ints | priority_queue (C++) | 2908443.25 ±4.3% | 2847775.50 ±2.4% | 2843973.50 ±1.2% | 5377440.00 ±1.1% | – | 1.85 | 1.79 | 1.9 | – |
-| Heap push+pop 100000 ints | BinaryHeap (Rust) | 2891274.25 ±1.7% | 2886937.50 ±2.7% | 2951468.50 ±3.9% | 3471612.00 ±3.6% | 3441050.50 ±1.6% | 1.2 | 1.2 | 1.18 | 1.2 |
-| Heap push+pop 100000 ints | PriorityQueue (Zig) | 2887500.50 ±3.0% | 2853791.50 ±0.8% | 2841608.00 ±0.9% | 5191933.00 ±3.2% | – | 1.8 | 1.78 | 1.82 | – |
-| Heap push+pop 100000 records | priority_queue (C++) | 4690940.00 ±1.8% | 4725741.00 ±3.5% | 4701996.00 ±2.5% | 7557468.00 ±2.5% | – | 1.61 | 1.56 | 1.57 | – |
-| Heap push+pop 100000 records | BinaryHeap (Rust) | 4577719.50 ±3.5% | 4700615.00 ±2.6% | 4874292.00 ±4.5% | 5969597.50 ±1.9% | 5867812.00 ±2.2% | 1.3 | 1.28 | 1.23 | 1.28 |
-| Heap push+pop 100000 records | PriorityQueue (Zig) | 4683709.00 ±6.1% | 4596555.75 ±2.2% | 4667423.25 ±2.1% | 7635893.50 ±2.9% | – | 1.63 | 1.67 | 1.62 | – |
-| Heap hold 1000 pairs | priority_queue (C++) | 146797.48 ±1.4% | 147728.32 ±2.1% | 149645.52 ±1.1% | 343155.84 ±2.3% | – | 2.34 | 2.3 | 2.31 | – |
-| Heap hold 1000 pairs | BinaryHeap (Rust) | 151009.14 ±4.0% | 149608.33 ±2.3% | 144051.73 ±1.0% | 158752.36 ±2.3% | 160237.88 ±2.5% | 1.05 | 1.06 | 1.07 | 1.03 |
-| Heap hold 1000 pairs | PriorityQueue (Zig) | 150872.86 ±2.7% | 149328.84 ±3.7% | 146095.07 ±1.3% | 328397.75 ±3.3% | – | 2.18 | 2.2 | 2.27 | – |
-| Heap hold 100000 pairs | priority_queue (C++) | 37951787.00 ±2.1% | 38755300.00 ±3.3% | 38552536.00 ±3.3% | 64928497.00 ±1.2% | – | 1.71 | 1.66 | 1.67 | – |
-| Heap hold 100000 pairs | BinaryHeap (Rust) | 38257428.00 ±2.2% | 38485288.00 ±1.5% | 38232055.00 ±2.6% | 56744999.00 ±1.5% | 58221980.00 ±4.8% | 1.48 | 1.49 | 1.5 | 1.48 |
-| Heap hold 100000 pairs | PriorityQueue (Zig) | 38372173.00 ±2.3% | 39367073.00 ±3.1% | 39054359.00 ±5.4% | 65977039.00 ±1.4% | – | 1.72 | 1.69 | 1.7 | – |
-| deque steady 1000 ints | ring buffer (C) | 0.73 ±1.9% | 0.72 ±1.7% | 0.72 ±3.2% | 0.87 ±2.2% | – | 1.2 | 1.21 | 1.21 | – |
-| deque steady 1000 ints | std::deque (C++) | 0.70 ±1.1% | 0.72 ±2.9% | 0.71 ±3.6% | 1.40 ±1.5% | – | 1.98 | 1.96 | 1.99 | – |
-| deque steady 1000 ints | VecDeque (Rust) | 0.71 ±1.7% | 0.71 ±3.5% | 0.71 ±2.4% | 1.44 ±1.7% | 1.42 ±2.0% | 2.03 | 2.03 | 2.02 | 2.07 |
-| deque steady 1000 ints | Deque (Zig) | 0.70 ±2.8% | 0.70 ±2.8% | 0.70 ±5.5% | 2.35 ±2.4% | – | 3.35 | 3.36 | 3.33 | – |
-| deque push_back 100000 ints | ring buffer (C) | 30716.04 ±2.3% | 40573.88 ±2.1% | 31616.70 ±2.7% | 44737.54 ±4.2% | – | 1.46 | 1.12 | 1.45 | – |
-| deque push_back 100000 ints | std::deque (C++) | 31055.10 ±2.1% | 40995.12 ±2.2% | 31466.20 ±3.6% | 76121.27 ±2.4% | – | 2.45 | 1.86 | 2.38 | – |
-| deque push_back 100000 ints | VecDeque (Rust) | 30920.88 ±2.1% | 40966.27 ±2.6% | 30692.90 ±1.9% | 46273.27 ±2.6% | 46511.73 ±4.1% | 1.5 | 1.11 | 1.49 | 1.51 |
-| deque push_back 100000 ints | Deque (Zig) | 30752.05 ±1.4% | 40110.12 ±3.2% | 31395.37 ±2.0% | 84058.55 ±2.4% | – | 2.73 | 2.33 | 2.81 | – |
-| deque push_front 100000 ints | ring buffer (C) | 41381.52 ±2.1% | 42407.36 ±2.5% | 41579.22 ±1.2% | 50902.59 ±2.2% | – | 1.23 | 1.21 | 1.23 | – |
-| deque push_front 100000 ints | std::deque (C++) | 45893.50 ±1.9% | 46294.16 ±2.8% | 46148.53 ±1.8% | 71811.38 ±2.5% | – | 1.56 | 1.57 | 1.55 | – |
-| deque push_front 100000 ints | VecDeque (Rust) | 44918.47 ±2.1% | 46925.45 ±3.9% | 46902.43 ±3.1% | 66761.52 ±2.9% | 65475.41 ±1.4% | 1.49 | 1.42 | 1.43 | 1.43 |
-| deque push_front 100000 ints | Deque (Zig) | 45441.93 ±2.9% | 46791.23 ±2.0% | 47078.54 ±2.3% | 80477.19 ±2.2% | – | 1.77 | 1.72 | 1.65 | – |
-| deque reads in 100000 ints | ring buffer (C) | 0.44 ±3.0% | 0.45 ±2.8% | 0.39 ±2.3% | 0.43 ±1.7% | – | 0.996 | 0.995 | 1.04 | – |
-| deque reads in 100000 ints | std::deque (C++) | 0.43 ±1.5% | 0.45 ±2.8% | 0.40 ±1.5% | 0.82 ±2.2% | – | 1.91 | 1.9 | 2.09 | – |
-| deque reads in 100000 ints | VecDeque (Rust) | 0.43 ±2.1% | 0.46 ±2.9% | 0.40 ±2.3% | 0.64 ±2.1% | 0.67 ±3.1% | 1.49 | 1.47 | 1.62 | 1.57 |
-| deque reads in 100000 ints | Deque (Zig) | 0.44 ±2.0% | 0.46 ±2.6% | 0.40 ±1.9% | 0.52 ±1.6% | – | 1.19 | 1.21 | 1.28 | – |
-| BitSet insert 1M random | std::bitset (C++) | 543568.00 ±1.5% | 527302.50 ±0.6% | 550818.00 ±2.8% | 534408.34 ±1.3% | – | 0.983 | 1 | 0.983 | – |
-| BitSet insert 1M random | bit-set (Rust) | 541339.75 ±0.6% | 532070.66 ±0.8% | 537482.78 ±0.9% | 559815.75 ±1.4% | 558311.38 ±1.3% | 1.03 | 1.04 | 1.04 | 1.04 |
-| BitSet insert 1M random | DynamicBitSet (Zig) | 542768.72 ±1.9% | 529080.34 ±1.7% | 536282.62 ±1.3% | 567503.88 ±1.7% | – | 1.05 | 1.07 | 1.05 | – |
-| BitSet contains 1M random | std::bitset (C++) | 399633.19 ±1.1% | 401972.97 ±1.0% | 368404.62 ±3.1% | 393919.38 ±2.2% | – | 0.986 | 1 | 1.06 | – |
-| BitSet contains 1M random | bit-set (Rust) | 398581.31 ±0.2% | 401772.78 ±1.9% | 368446.47 ±2.6% | 527539.91 ±1.0% | 516222.47 ±1.3% | 1.32 | 1.32 | 1.41 | 1.29 |
-| BitSet contains 1M random | DynamicBitSet (Zig) | 397363.38 ±1.4% | 402466.50 ±2.2% | 368157.41 ±2.2% | 378246.00 ±1.6% | – | 0.952 | 0.925 | 1 | – |
-| BitSet union 1M bits | std::bitset (C++) | 1712.65 ±1.0% | 1728.54 ±2.4% | 1692.49 ±2.4% | 1693.23 ±1.1% | – | 0.989 | 0.98 | 0.994 | – |
-| BitSet union 1M bits | bit-set (Rust) | 1705.79 ±1.8% | 1698.84 ±2.1% | 1715.43 ±1.8% | 6902.97 ±2.1% | 9805.17 ±1.1% | 4.05 | 3.95 | 4.04 | 5.81 |
-| BitSet union 1M bits | DynamicBitSet (Zig) | 1735.73 ±1.1% | 1694.43 ±2.8% | 1697.64 ±1.9% | 3778.39 ±1.0% | – | 2.18 | 2.24 | 2.2 | – |
-| BitSet count 1M bits | std::bitset (C++) | 880.25 ±2.5% | 906.92 ±2.3% | 944.63 ±3.5% | 1904.24 ±3.4% | – | 2.16 | 2.14 | 2.17 | – |
-| BitSet count 1M bits | bit-set (Rust) | 923.27 ±2.2% | 914.42 ±4.3% | 894.92 ±2.1% | 1917.50 ±4.8% | 1946.45 ±3.6% | 2.08 | 2.09 | 2.19 | 2.14 |
-| BitSet count 1M bits | DynamicBitSet (Zig) | 890.24 ±3.3% | 884.32 ±2.1% | 872.88 ±2.7% | 2515.62 ±3.1% | – | 2.83 | 2.84 | 2.84 | – |
-| BitSet walk 1% of 1M | std::bitset (C++) | 12817.95 ±4.8% | 12377.16 ±2.8% | 12422.18 ±2.9% | 23634.40 ±2.3% | – | 1.84 | 1.92 | 1.95 | – |
-| BitSet walk 1% of 1M | bit-set (Rust) | 12915.95 ±2.9% | 12252.42 ±2.2% | 12522.24 ±1.9% | 13526.59 ±5.2% | 13374.64 ±4.8% | 1.05 | 1.12 | 1.22 | 0.953 |
-| BitSet walk 1% of 1M | DynamicBitSet (Zig) | 12812.71 ±2.4% | 12347.71 ±3.2% | 13000.60 ±4.3% | 12393.17 ±2.3% | – | 0.967 | 0.986 | 0.991 | – |
-| BitSet walk 50% of 1M | std::bitset (C++) | 243019.53 ±1.4% | 284499.72 ±7.2% | 246265.31 ±1.9% | 1260760.19 ±1.7% | – | 5.19 | 4.47 | 5.08 | – |
-| BitSet walk 50% of 1M | bit-set (Rust) | 245388.34 ±2.5% | 279992.03 ±1.9% | 248689.89 ±2.6% | 192916.56 ±3.6% | 191453.25 ±2.9% | 0.786 | 0.689 | 0.891 | 0.806 |
-| BitSet walk 50% of 1M | DynamicBitSet (Zig) | 242929.75 ±1.8% | 281403.28 ±1.8% | 252509.92 ±1.9% | 211304.00 ±1.9% | – | 0.87 | 0.757 | 0.832 | – |
-| FileWriter, 8 writes a line | BufWriter::write_all (Rust) | 11.70 ±2.6% | 12.17 ±2.0% | 11.70 ±3.2% | 11.60 ±2.0% | 11.32 ±1.7% | 0.991 | 0.934 | 0.981 | 0.94 |
-| FileWriter, 8 writes a line | std::ofstream << (C++) | 11.75 ±3.6% | 11.71 ±2.0% | 11.73 ±2.0% | 62.81 ±2.1% | – | 5.34 | 5.4 | 5.29 | – |
-| FileWriter, 8 writes a line | fwrite per piece (C) | 12.03 ±2.8% | 11.95 ±1.3% | 11.90 ±1.3% | 47.34 ±2.0% | – | 3.93 | 3.94 | 3.92 | – |
-| FileWriter, 8 writes a line | File.Writer writeAll (Zig) | 11.72 ±2.2% | 12.03 ±3.2% | 11.82 ±2.7% | 16.86 ±2.4% | – | 1.44 | 1.47 | 1.43 | – |
-| FileWriter, a line and a newline | BufWriter::write_all twice (Rust) | 3.73 ±1.3% | 3.77 ±1.4% | 3.83 ±1.2% | 3.67 ±1.8% | 3.20 ±2.8% | 0.983 | 0.89 | 0.932 | 0.826 |
-| FileWriter, a line and a newline | std::ofstream << (C++) | 3.75 ±1.3% | 3.86 ±1.0% | 3.97 ±2.0% | 14.07 ±2.6% | – | 3.75 | 3.52 | 3.44 | – |
-| FileWriter, a line and a newline | fputs and fputc (C) | 3.78 ±1.4% | 3.81 ±1.8% | 3.91 ±1.9% | 18.11 ±1.6% | – | 4.79 | 4.54 | 4.55 | – |
-| FileWriter, a line and a newline | File.Writer writeAll (Zig) | 3.80 ±2.0% | 3.79 ±1.5% | 3.86 ±1.5% | 4.32 ±2.9% | – | 1.14 | 1.12 | 1.09 | – |
-| File::write_line, a line | fputs and fputc (C) | 16.19 ±2.4% | 16.00 ±1.0% | 15.40 ±1.1% | 17.92 ±1.5% | – | 1.11 | 1.06 | 1.15 | – |
-| Builder printf, FileWriter write | write! on a BufWriter (Rust) | 29.58 ±1.6% | 29.73 ±0.4% | 31.44 ±1.3% | 41.77 ±2.8% | 38.48 ±3.5% | 1.41 | 1.45 | 1.34 | 1.3 |
-| Builder printf, FileWriter write | fmt::print to a FILE (C++) | 30.16 ±4.4% | 30.05 ±2.0% | 31.95 ±2.1% | 67.49 ±4.0% | – | 2.24 | 2.24 | 2.12 | – |
-| Builder printf, FileWriter write | fprintf (C) | 30.18 ±2.2% | 30.50 ±1.9% | 31.97 ±2.2% | 74.42 ±1.6% | – | 2.47 | 2.44 | 2.31 | – |
-| Builder printf, FileWriter write | File.Writer print (Zig) | 29.96 ±1.4% | 30.60 ±0.8% | 31.56 ±1.3% | 19.22 ±1.1% | – | 0.642 | 0.633 | 0.605 | – |
-| list insert, remove 1000 ints | std::vector (C++) | 37.49 ±1.7% | 37.69 ±1.1% | 38.31 ±2.4% | 38.73 ±2.5% | – | 1.03 | 1.02 | 1.03 | – |
-| list insert, remove 1000 ints | Vec (Rust) | 38.54 ±2.1% | 38.83 ±1.1% | 39.62 ±4.9% | 38.45 ±1.8% | 38.02 ±1.2% | 0.998 | 1.01 | 0.96 | 1.02 |
-| list insert, remove 1000 ints | ArrayList (Zig) | 37.56 ±3.6% | 39.21 ±2.7% | 38.81 ±3.3% | 37.89 ±1.1% | – | 1.01 | 1 | 0.99 | – |
-| list extend 8 to 4096 ints | std::vector (C++) | 1196.43 ±1.8% | 1122.74 ±1.3% | 1090.77 ±2.0% | 2017.73 ±2.4% | – | 1.69 | 2.09 | 1.84 | – |
-| list extend 8 to 4096 ints | Vec (Rust) | 1189.86 ±1.1% | 1125.82 ±1.1% | 1100.99 ±1.4% | 1013.42 ±1.9% | 1104.77 ±1.8% | 0.852 | 0.954 | 0.918 | 0.995 |
-| list extend 8 to 4096 ints | ArrayList (Zig) | 1202.25 ±2.7% | 1135.56 ±1.2% | 1089.56 ±1.0% | 1081.70 ±1.8% | – | 0.9 | 1 | 1.01 | – |
-| Map get, hit | unordered_map (C++) | 5.81 ±2.9% | 5.83 ±2.1% | 5.72 ±2.0% | 17.09 ±6.6% | – | 2.94 | 2.55 | 2.92 | – |
-| Map get, hit | flat_hash_map (C++) | 5.91 ±2.2% | 5.99 ±4.3% | 5.80 ±1.7% | 12.20 ±3.9% | – | 2.06 | 1.99 | 2.02 | – |
-| Map get, hit | HashMap SipHash (Rust) | 5.95 ±2.3% | 5.98 ±3.4% | 5.91 ±1.6% | 16.73 ±3.6% | 16.31 ±1.3% | 2.81 | 3.04 | 2.7 | 2.73 |
-| Map get, hit | HashMap foldhash (Rust) | 5.72 ±1.2% | 5.94 ±1.5% | 5.83 ±2.3% | 6.29 ±2.5% | 6.03 ±1.8% | 1.1 | 1.02 | 1.01 | 1.04 |
-| Map get, hit | StringHashMap (Zig) | 5.73 ±1.8% | 5.78 ±1.6% | 5.67 ±1.5% | 6.62 ±1.5% | – | 1.16 | 1.08 | 1.17 | – |
-| Map get, miss | unordered_map (C++) | 3.19 ±1.4% | 3.21 ±2.2% | 3.22 ±3.7% | 16.70 ±5.9% | – | 5.24 | 5.59 | 5.59 | – |
-| Map get, miss | flat_hash_map (C++) | 3.21 ±1.6% | 3.34 ±3.0% | 3.23 ±1.3% | 7.26 ±4.6% | – | 2.26 | 2.21 | 2.23 | – |
-| Map get, miss | HashMap SipHash (Rust) | 3.21 ±1.5% | 3.25 ±2.0% | 3.22 ±1.7% | 15.87 ±2.8% | 15.50 ±3.8% | 4.95 | 4.63 | 4.93 | 4.72 |
-| Map get, miss | HashMap foldhash (Rust) | 3.22 ±2.4% | 3.21 ±3.2% | 3.08 ±1.8% | 2.96 ±2.2% | 3.12 ±1.8% | 0.921 | 0.911 | 0.956 | 0.978 |
-| Map get, miss | StringHashMap (Zig) | 3.12 ±2.1% | 3.15 ±0.6% | 3.09 ±2.2% | 5.98 ±2.6% | – | 1.91 | 1.86 | 2.28 | – |
-| Map walk 10000 | unordered_map (C++) | 5448.34 ±2.6% | 5432.05 ±1.7% | 8098.50 ±1.2% | 26736.97 ±2.1% | – | 4.91 | 5.05 | 3.32 | – |
-| Map walk 10000 | flat_hash_map (C++) | 5463.59 ±3.4% | 5415.39 ±2.7% | 8117.83 ±2.2% | 11171.84 ±3.3% | – | 2.04 | 1.99 | 1.34 | – |
-| Map walk 10000 | HashMap SipHash (Rust) | 5407.06 ±1.2% | 5356.42 ±1.6% | 8131.69 ±3.5% | 4965.12 ±0.5% | 5117.79 ±1.8% | 0.918 | 0.942 | 0.617 | 0.968 |
-| Map walk 10000 | HashMap foldhash (Rust) | 5379.28 ±1.3% | 5298.38 ±0.7% | 8098.90 ±1.3% | 5025.71 ±1.8% | 5095.00 ±1.5% | 0.934 | 0.958 | 0.622 | 0.957 |
-| Map walk 10000 | StringHashMap (Zig) | 5373.12 ±0.9% | 5372.72 ±3.8% | 8076.06 ±3.2% | 9845.10 ±0.8% | – | 1.83 | 1.83 | 1.07 | – |
-| Map put 10000 u64 | unordered_map (C++) | 119481.50 ±1.7% | 118834.09 ±0.8% | 118684.14 ±0.5% | 401800.34 ±1.2% | – | 3.36 | 3.43 | 3.41 | – |
-| Map put 10000 u64 | flat_hash_map (C++) | 120345.00 ±2.2% | 118841.38 ±0.9% | 123300.14 ±4.4% | 319965.88 ±2.1% | – | 2.66 | 2.66 | 2.54 | – |
-| Map put 10000 u64 | HashMap SipHash (Rust) | 121150.13 ±3.0% | 120104.66 ±2.0% | 120139.24 ±1.6% | 270496.84 ±2.2% | 265215.31 ±2.5% | 2.23 | 2.2 | 2.22 | 2.2 |
-| Map put 10000 u64 | HashMap foldhash (Rust) | 120747.45 ±2.1% | 118543.95 ±1.6% | 119177.83 ±2.2% | 108772.78 ±2.5% | 108349.45 ±2.6% | 0.901 | 0.907 | 0.904 | 0.91 |
-| Map put 10000 u64 | AutoArrayHashMap (Zig) | 117479.23 ±0.4% | 118633.92 ±1.6% | 118399.65 ±0.4% | 84803.87 ±3.3% | – | 0.722 | 0.664 | 0.695 | – |
-| OrderedMap put 1M u64 | map (C++) | 209261384.00 ±3.3% | 216133715.00 ±1.6% | 196489324.00 ±1.9% | 635220352.00 ±3.8% | – | 3.04 | 3.03 | 2.96 | – |
-| OrderedMap put 1M u64 | btree_map (C++) | 100368768.00 ±1.6% | 101247205.00 ±3.9% | 88573704.00 ±5.5% | 128425798.00 ±2.4% | – | 1.28 | 1.25 | 1.21 | – |
-| OrderedMap put 1M u64 | BTreeMap (Rust) | 101497140.00 ±2.2% | 102647728.00 ±2.8% | 85818780.00 ±2.7% | 161451017.00 ±2.9% | 152159752.00 ±4.2% | 1.59 | 1.53 | 1.51 | 1.61 |
-| OrderedMap put 1M u64 | Treap (Zig) | 210599306.00 ±2.6% | 211575204.00 ±2.9% | 192058155.00 ±1.3% | 898795688.00 ±2.9% | – | 4.27 | 4.22 | 4.1 | – |
-| OrderedMap get 1M, hit | map (C++) | 142.38 ±6.3% | 145.40 ±5.7% | 148.49 ±3.3% | 277.02 ±3.7% | – | 1.95 | 1.95 | 1.97 | – |
-| OrderedMap get 1M, hit | btree_map (C++) | 151.13 ±2.8% | 152.35 ±2.5% | 149.16 ±4.2% | 171.11 ±3.7% | – | 1.13 | 1.17 | 1.05 | – |
-| OrderedMap get 1M, hit | BTreeMap (Rust) | 131.96 ±3.7% | 143.00 ±4.1% | 142.07 ±4.6% | 196.42 ±3.8% | 193.20 ±2.5% | 1.49 | 1.41 | 1.42 | 1.37 |
-| OrderedMap get 1M, hit | Treap (Zig) | 134.58 ±2.8% | 152.36 ±3.6% | 136.26 ±2.7% | 765.31 ±3.0% | – | 5.69 | 6.27 | 5.9 | – |
-| OrderedMap get 1M, miss | map (C++) | 157.93 ±10.2% | 157.39 ±6.4% | 152.12 ±5.1% | 305.44 ±6.6% | – | 1.93 | 2.06 | 2.11 | – |
-| OrderedMap get 1M, miss | btree_map (C++) | 157.60 ±4.3% | 163.44 ±4.4% | 160.45 ±4.8% | 161.22 ±4.1% | – | 1.02 | 1.11 | 1.04 | – |
-| OrderedMap get 1M, miss | BTreeMap (Rust) | 159.09 ±3.9% | 147.04 ±6.3% | 145.51 ±3.4% | 235.03 ±3.8% | 249.59 ±5.7% | 1.48 | 1.68 | 1.74 | 1.72 |
-| OrderedMap get 1M, miss | Treap (Zig) | 138.56 ±6.0% | 143.17 ±3.3% | 145.62 ±3.4% | 1075.67 ±3.5% | – | 7.76 | 7.09 | 7.21 | – |
-| OrderedMap walk 1M | map (C++) | 4696249.00 ±7.8% | 5294431.00 ±9.5% | 4848289.00 ±9.9% | 123165905.00 ±2.2% | – | 26.2 | 22.2 | 24.7 | – |
-| OrderedMap walk 1M | btree_map (C++) | 4602657.75 ±7.3% | 4069464.25 ±2.8% | 4183494.75 ±4.1% | 10929085.00 ±6.0% | – | 2.37 | 2.49 | 2.4 | – |
-| OrderedMap walk 1M | BTreeMap (Rust) | 4633863.00 ±8.6% | 4044890.50 ±6.4% | 4182579.00 ±3.0% | 17052265.00 ±3.7% | 16413324.00 ±0.9% | 3.68 | 4.03 | 3.84 | 4.02 |
-| OrderedMap walk 1M | Treap (Zig) | 4418932.75 ±8.8% | 4495896.25 ±6.5% | 4300807.25 ±7.5% | 118130909.00 ±1.4% | – | 26.7 | 25.7 | 27.4 | – |
-| OrderedMap range 16 | map (C++) | 214.07 ±5.2% | 220.26 ±8.4% | 224.61 ±7.4% | 2040.17 ±3.2% | – | 9.53 | 9.52 | 9.03 | – |
-| OrderedMap range 16 | btree_map (C++) | 233.18 ±2.9% | 237.96 ±4.7% | 228.20 ±1.8% | 310.99 ±4.9% | – | 1.33 | 1.29 | 1.37 | – |
-| OrderedMap range 16 | BTreeMap (Rust) | 210.91 ±4.6% | 205.90 ±1.0% | 232.62 ±3.9% | 465.13 ±1.9% | 470.07 ±3.7% | 2.21 | 2.25 | 2.18 | 2.07 |
-| OrderedMap range 16 | Treap (Zig) | 211.54 ±5.0% | 208.14 ±2.6% | 196.57 ±3.8% | 2436.39 ±4.4% | – | 11.5 | 11.4 | 12.3 | – |
-| OrderedMap get Str, hit | map (C++) | 82.43 ±1.6% | 86.00 ±1.7% | 85.38 ±2.5% | 117.59 ±1.4% | – | 1.43 | 1.35 | 1.34 | – |
-| OrderedMap get Str, hit | btree_map (C++) | 82.99 ±2.3% | 85.77 ±1.7% | 83.28 ±1.7% | 126.60 ±1.8% | – | 1.53 | 1.48 | 1.52 | – |
-| OrderedMap get Str, hit | BTreeMap (Rust) | 84.20 ±3.8% | 85.38 ±2.3% | 83.01 ±1.6% | 81.43 ±5.4% | 81.80 ±2.1% | 0.967 | 0.981 | 0.973 | 0.998 |
-| OrderedMap get Str, hit | Treap (Zig) | 81.80 ±0.8% | 86.11 ±1.6% | 82.93 ±1.1% | 92.50 ±0.5% | – | 1.13 | 1.12 | 1.13 | – |
-| SegmentedList push 1M u32 | std::deque (C++) | 1369716.50 ±3.2% | 1340003.62 ±2.4% | 1302706.00 ±1.1% | 2388111.75 ±2.0% | – | 1.74 | 1.72 | 1.75 | – |
-| SegmentedList push 1M u32 | Vec (Rust) | 204957.88 ±1.1% | 205112.25 ±0.8% | 203794.50 ±1.9% | 417372.06 ±3.7% | 425925.47 ±2.2% | 2.04 | 2.02 | 1.99 | 1.99 |
-| SegmentedList push 1M u32 | List (std) | 206147.52 ±1.8% | 207264.78 ±2.1% | 204480.39 ±2.5% | 257168.91 ±3.7% | – | 1.25 | 2.01 | 1.99 | – |
-| SegmentedList push 1M 32-byte | std::deque (C++) | 12044389.00 ±2.1% | 11974614.00 ±2.3% | 11673220.00 ±2.4% | 17457927.00 ±2.7% | – | 1.45 | 1.48 | 1.45 | – |
-| SegmentedList push 1M 32-byte | Vec (Rust) | 7417004.00 ±6.0% | 7239391.00 ±2.9% | 7504871.00 ±3.0% | 19242442.00 ±3.0% | 19432519.00 ±2.2% | 2.59 | 2.69 | 2.59 | 2.68 |
-| SegmentedList push 1M 32-byte | List (std) | 10076233.00 ±1.7% | 9671566.50 ±1.6% | 9575902.00 ±3.0% | 18993828.00 ±3.8% | – | 1.89 | 1.9 | 1.93 | – |
-| SegmentedList push 2x500K, arena | List (std) | 465277.84 ±2.1% | 446489.44 ±1.1% | 451657.22 ±2.9% | 507268.25 ±2.1% | – | 1.09 | 1.07 | 1.1 | – |
-| SegmentedList at, 1M u32 | std::deque (C++) | 1.70 ±0.9% | 1.71 ±3.2% | 1.34 ±5.7% | 1.56 ±2.5% | – | 0.921 | 0.933 | 1.12 | – |
-| SegmentedList at, 1M u32 | Vec (Rust) | 1.73 ±2.9% | 1.68 ±2.7% | 1.35 ±5.1% | 1.03 ±2.4% | 0.97 ±1.7% | 0.594 | 0.589 | 0.71 | 0.576 |
-| SegmentedList at, 1M u32 | List (std) | 1.74 ±2.0% | 1.67 ±1.2% | 1.32 ±3.8% | 0.67 ±1.7% | – | 0.388 | 0.397 | 0.437 | – |
-| SegmentedList iter, 1M u32 | std::deque (C++) | 33964.82 ±4.2% | 33443.03 ±3.4% | 32937.01 ±1.7% | 332138.72 ±2.8% | – | 9.78 | 9.7 | 9.82 | – |
-| SegmentedList iter, 1M u32 | Vec (Rust) | 34355.17 ±2.1% | 33418.70 ±2.2% | 33444.61 ±1.8% | 35031.81 ±3.7% | 33139.94 ±2.4% | 1.02 | 1 | 0.968 | 1 |
-| SegmentedList iter, 1M u32 | List (std) | 34539.37 ±1.9% | 33430.39 ±2.6% | 34132.70 ±6.6% | 34068.90 ±3.0% | – | 0.986 | 0.981 | 0.969 | – |
-| sort::sort 100000 ints | qsort (C) | 924231.62 ±1.1% | 931133.31 ±1.3% | 947140.69 ±2.5% | 7051845.50 ±0.8% | – | 7.63 | 7.59 | 7.48 | – |
-| sort::sort 100000 ints | std::sort (C++) | 954151.56 ±2.8% | 953794.56 ±1.4% | 936027.50 ±1.2% | 3652383.00 ±2.8% | – | 3.83 | 3.81 | 3.91 | – |
-| sort::sort 100000 ints | sort_unstable (Rust) | 945900.88 ±2.9% | 942436.12 ±1.4% | 939075.50 ±1.9% | 936178.56 ±1.4% | 934316.31 ±1.6% | 0.99 | 0.982 | 1 | 0.981 |
-| sort::sort 100000 ints | mem.sortUnstable (Zig) | 931341.50 ±1.1% | 932885.12 ±1.7% | 933034.62 ±2.3% | 3496577.75 ±2.2% | – | 3.75 | 3.77 | 3.8 | – |
-| sort::sort_with 100000 ints | qsort (C) | 931184.50 ±2.8% | 933829.00 ±1.3% | 929048.50 ±1.9% | 7114463.00 ±2.3% | – | 7.64 | 7.55 | 7.58 | – |
-| sort::sort_with 100000 ints | std::sort, lambda (C++) | 943025.06 ±3.3% | 937489.12 ±0.7% | 933338.56 ±0.6% | 3598766.25 ±2.5% | – | 3.82 | 3.8 | 3.8 | – |
-| sort::sort_with 100000 ints | sort_unstable_by (Rust) | 931420.75 ±1.5% | 934077.44 ±0.9% | 928002.25 ±0.9% | 911156.06 ±1.6% | 903930.44 ±1.0% | 0.978 | 0.974 | 0.989 | 0.968 |
-| sort::sort_with 100000 ints | mem.sortUnstable, sort.desc (Zig) | 931541.25 ±1.7% | 928005.69 ±0.4% | 925193.94 ±0.3% | 3454814.00 ±1.3% | – | 3.71 | 3.73 | 3.74 | – |
-| sort::sort_stable 100000 ints | qsort (C) | 1177404.62 ±2.1% | 1177140.75 ±1.5% | 1161492.69 ±1.0% | 6707633.50 ±1.8% | – | 5.7 | 5.7 | 5.73 | – |
-| sort::sort_stable 100000 ints | std::stable_sort (C++) | 1201331.81 ±1.5% | 1208446.50 ±1.1% | 1194372.69 ±2.1% | 2506755.00 ±1.3% | – | 2.09 | 2.09 | 2.13 | – |
-| sort::sort_stable 100000 ints | sort (Rust) | 1215456.88 ±1.9% | 1193880.19 ±1.1% | 1208595.75 ±1.2% | 1194692.88 ±1.1% | 1187858.19 ±1.8% | 0.983 | 0.982 | 1.01 | 0.976 |
-| sort::sort_stable 100000 ints | mem.sort (Zig) | 1197051.75 ±1.4% | 1209951.12 ±1.8% | 1215548.44 ±2.5% | 4689922.50 ±1.7% | – | 3.92 | 3.97 | 3.92 | – |
-| validate 64 KiB ASCII | simdutf (C++) | 736.56 ±1.7% | 753.43 ±0.9% | 735.03 ±0.7% | 618.26 ±2.1% | – | 0.839 | 0.814 | 0.83 | – |
-| validate 64 KiB ASCII | str::from_utf8 (Rust) | 745.66 ±1.3% | 754.64 ±1.2% | 746.09 ±1.3% | 884.97 ±2.1% | 893.50 ±1.6% | 1.19 | 1.17 | 2.31 | 1.19 |
-| validate 64 KiB ASCII | unicode.utf8ValidateSlice (Zig) | 746.42 ±1.8% | 758.44 ±0.9% | 751.37 ±1.3% | 879.70 ±2.0% | – | 1.18 | 1.15 | 1.17 | – |
-| validate 64 KiB ASCII, é every 1 KiB | simdutf (C++) | 524.88 ±1.5% | 522.40 ±1.2% | 519.08 ±3.5% | 720.74 ±1.1% | – | 1.37 | 1.39 | 1.38 | – |
-| validate 64 KiB ASCII, é every 1 KiB | str::from_utf8 (Rust) | 511.42 ±2.4% | 520.56 ±1.5% | 515.01 ±2.3% | 1831.20 ±3.4% | 1209.69 ±2.8% | 3.58 | 2.33 | 2.41 | 2.47 |
-| validate 64 KiB ASCII, é every 1 KiB | unicode.utf8ValidateSlice (Zig) | 500.37 ±1.6% | 524.83 ±2.2% | 515.69 ±1.2% | 24699.66 ±1.9% | – | 49.4 | 25 | 25.2 | – |
-| validate 64 KiB Cyrillic | simdutf (C++) | 3486.43 ±7.0% | 3488.90 ±9.6% | 3442.51 ±2.4% | 4225.53 ±7.7% | – | 1.21 | 1.21 | 1.24 | – |
-| validate 64 KiB Cyrillic | str::from_utf8 (Rust) | 3269.26 ±2.9% | 3300.03 ±0.9% | 3225.86 ±1.3% | 29019.74 ±2.7% | 25024.71 ±2.0% | 8.88 | 7.59 | 8.78 | 7.56 |
-| validate 64 KiB Cyrillic | unicode.utf8ValidateSlice (Zig) | 3325.98 ±1.2% | 3315.79 ±1.0% | 3281.72 ±1.9% | 95295.78 ±1.7% | – | 28.7 | 28.5 | 28.9 | – |
-| count 64 KiB Cyrillic | simdutf (C++) | 460.53 ±3.0% | 466.33 ±1.9% | 460.47 ±3.4% | 480.50 ±1.3% | – | 1.04 | 1.04 | 1.05 | – |
-| count 64 KiB Cyrillic | chars().count() (Rust) | 468.19 ±1.3% | 467.02 ±1.3% | 463.51 ±1.4% | 1850.44 ±6.6% | 1832.78 ±6.0% | 3.95 | 3.89 | 3.99 | 3.97 |
-| count 64 KiB Cyrillic | unicode.utf8CountCodepoints (Zig) | 458.54 ±0.9% | 465.27 ±1.2% | 464.28 ±1.8% | 27191.85 ±1.4% | – | 59.3 | 74.1 | 72.4 | – |
-| find "the zebra" 64 KiB | memmem (C) | 6480.13 ±1.6% | 6476.13 ±2.9% | 5617.50 ±1.2% | 6353.66 ±1.3% | – | 0.98 | 0.976 | 1.12 | – |
-| find "the zebra" 64 KiB | string_view::find (C++) | 6602.44 ±2.7% | 6512.21 ±1.9% | 5622.36 ±1.7% | 67386.58 ±1.6% | – | 10.2 | 10.9 | 12.1 | – |
-| find "the zebra" 64 KiB | memchr::memmem (Rust) | 6611.43 ±2.5% | 6542.30 ±1.9% | 5722.62 ±1.4% | 850.04 ±1.7% | 933.03 ±1.9% | 0.129 | 0.137 | 0.149 | 0.149 |
-| find "the zebra" 64 KiB | str::find (Rust) | 6545.53 ±2.3% | 6392.64 ±0.6% | 5631.90 ±1.2% | 26449.48 ±1.7% | 26005.07 ±1.7% | 4.04 | 4.04 | 4.7 | 4.31 |
-| find "the zebra" 64 KiB | mem.find (Zig) | 6392.45 ±2.1% | 6435.04 ±1.0% | 5553.36 ±0.9% | 27921.02 ±1.7% | – | 4.37 | 4.34 | 5.04 | – |
-| find "zebra" 64 KiB | memmem (C) | 431.60 ±0.9% | 430.68 ±1.1% | 433.35 ±0.9% | 7264.94 ±1.0% | – | 16.8 | 16.9 | 16.7 | – |
-| find "zebra" 64 KiB | string_view::find (C++) | 443.06 ±1.9% | 438.29 ±2.5% | 438.50 ±1.0% | 437.50 ±1.9% | – | 0.987 | 1.01 | 0.995 | – |
-| find "zebra" 64 KiB | memchr::memmem (Rust) | 441.70 ±1.9% | 442.10 ±0.8% | 442.17 ±2.0% | 853.44 ±2.2% | 951.08 ±2.9% | 1.93 | 2.01 | 1.92 | 2.13 |
-| find "zebra" 64 KiB | str::find (Rust) | 432.26 ±1.3% | 432.11 ±1.2% | 431.53 ±1.2% | 7083.42 ±2.3% | 7281.41 ±1.2% | 16.4 | 20.4 | 17.5 | 16.7 |
-| find "zebra" 64 KiB | mem.find (Zig) | 430.00 ±1.3% | 433.35 ±1.5% | 435.21 ±0.8% | 39725.11 ±2.0% | – | 92.4 | 91.2 | 91.6 | – |
-| find "tehn" 64 KiB | memmem (C) | 581.42 ±1.0% | 579.50 ±0.6% | 565.12 ±1.2% | 8832.98 ±1.1% | – | 15.2 | 15.2 | 15.8 | – |
-| find "tehn" 64 KiB | string_view::find (C++) | 585.17 ±1.0% | 580.50 ±1.0% | 572.95 ±2.4% | 60776.58 ±1.2% | – | 104 | 109 | 112 | – |
-| find "tehn" 64 KiB | memchr::memmem (Rust) | 586.62 ±1.3% | 581.82 ±1.0% | 574.46 ±1.5% | 791.42 ±1.6% | 833.40 ±1.2% | 1.35 | 1.29 | 1.34 | 1.4 |
-| find "tehn" 64 KiB | str::find (Rust) | 572.79 ±0.5% | 576.89 ±1.3% | 561.50 ±0.8% | 15362.18 ±1.5% | 15338.39 ±2.5% | 26.8 | 27.6 | 28.1 | 26.8 |
-| find "tehn" 64 KiB | mem.find (Zig) | 584.07 ±1.4% | 577.87 ±1.0% | 547.92 ±1.5% | 112916.74 ±0.5% | – | 193 | 194 | 200 | – |
-| rfind "tehn" 64 KiB | string_view::rfind (C++) | 823.41 ±1.7% | 804.04 ±1.4% | 805.01 ±1.7% | 122722.08 ±1.5% | – | 149 | 147 | 147 | – |
-| rfind "tehn" 64 KiB | memchr::memmem::rfind (Rust) | 827.26 ±0.7% | 841.85 ±5.5% | 807.40 ±3.1% | 26039.26 ±2.9% | 25368.97 ±3.0% | 31.5 | 31 | 31.8 | 31.4 |
-| rfind "tehn" 64 KiB | str::rfind (Rust) | 835.09 ±2.0% | 807.41 ±2.3% | 807.07 ±0.9% | 22417.60 ±3.9% | 24892.98 ±1.4% | 26.8 | 28.2 | 27.5 | 30.6 |
-| rfind "tehn" 64 KiB | mem.findLast (Zig) | 803.84 ±1.4% | 806.83 ±0.6% | 806.93 ±0.6% | 108298.92 ±1.4% | – | 135 | 134 | 134 | – |
-| find any of "xyz" 64 KiB | strcspn (C) | 690.95 ±0.9% | 693.31 ±4.3% | 753.18 ±1.1% | 2567.14 ±3.4% | – | 3.72 | 3.58 | 3.33 | – |
-| find any of "xyz" 64 KiB | string_view::find_first_of (C++) | 701.90 ±1.8% | 698.36 ±2.8% | 751.14 ±1.0% | 119424.52 ±2.2% | – | 170 | 173 | 159 | – |
-| find any of "xyz" 64 KiB | memchr::memchr3 (Rust) | 700.84 ±2.3% | 701.61 ±0.8% | 849.70 ±12.3% | 648.88 ±3.1% | 653.95 ±2.6% | 0.926 | 0.92 | 0.804 | 0.933 |
-| find any of "xyz" 64 KiB | mem.findAny (Zig) | 694.83 ±1.1% | 704.50 ±3.2% | 753.12 ±1.7% | 47310.40 ±1.5% | – | 68.1 | 74.2 | 62.8 | – |
-| find any of 8 bytes 64 KiB | strcspn (C) | 1395.47 ±6.0% | 1347.44 ±2.4% | 1502.69 ±3.4% | 2617.05 ±2.4% | – | 1.88 | 1.91 | 1.74 | – |
-| find any of 8 bytes 64 KiB | string_view::find_first_of (C++) | 1333.03 ±4.8% | 1448.87 ±4.5% | 1454.33 ±3.5% | 118979.61 ±1.7% | – | 89.3 | 84.3 | 82.8 | – |
-| find any of 8 bytes 64 KiB | position over a table (Rust) | 1429.10 ±2.0% | 1421.90 ±4.6% | 1485.90 ±3.4% | 27276.66 ±1.2% | 15607.31 ±2.5% | 19.1 | 19.2 | 18.1 | 11.6 |
-| find any of 8 bytes 64 KiB | mem.findAny (Zig) | 1420.72 ±3.9% | 1407.21 ±3.6% | 1434.61 ±2.3% | 116793.09 ±3.8% | – | 82.2 | 86.7 | 79.5 | – |
+| Arena make, 16-byte node | bump allocator (C) | 0.64 ±1.2% | 0.66 ±1.2% | 0.63 ±1.5% | 0.86 ±1.7% | – | 1.34 | 1.31 | 1.27 | – |
+| Arena make, 16-byte node | pmr::monotonic_buffer_resource (C++) | 0.65 ±2.7% | 0.65 ±1.9% | 0.62 ±1.5% | 2.35 ±1.9% | – | 3.6 | 3.65 | 3.26 | – |
+| Arena make, 16-byte node | bumpalo Bump::alloc (Rust) | 0.64 ±1.7% | 0.65 ±2.2% | 0.63 ±1.7% | 0.64 ±2.3% | 0.61 ±2.3% | 1 | 1.01 | 0.966 | 1.01 |
+| Arena make, 16-byte node | FixedBufferAllocator (Zig) | 0.63 ±3.0% | 0.67 ±2.0% | 0.64 ±4.5% | 1.35 ±2.2% | – | 2.14 | 2.07 | 2.04 | – |
+| Arena copy_str, identifier | bump allocator and memcpy (C) | 2.76 ±2.0% | 2.93 ±4.1% | 2.86 ±2.1% | 3.03 ±2.3% | – | 1.1 | 0.99 | 0.875 | – |
+| Arena copy_str, identifier | monotonic_buffer_resource, memcpy (C++) | 2.80 ±1.6% | 2.90 ±2.4% | 2.85 ±1.2% | 4.44 ±1.8% | – | 1.59 | 1.67 | 1.58 | – |
+| Arena copy_str, identifier | bumpalo alloc_str (Rust) | 2.76 ±1.9% | 2.89 ±1.3% | 2.85 ±1.8% | 2.83 ±2.0% | 2.55 ±2.8% | 1.02 | 0.889 | 0.826 | 0.94 |
+| Arena copy_str, identifier | FixedBufferAllocator dupe (Zig) | 2.60 ±2.5% | 2.91 ±1.4% | 2.86 ±2.3% | 3.62 ±1.9% | – | 1.39 | 1.28 | 1.29 | – |
+| BitSet insert 1M random | std::bitset (C++) | 521796.28 ±2.1% | 542526.00 ±2.9% | 543507.00 ±2.7% | 524349.47 ±1.7% | – | 1 | 0.979 | 0.985 | – |
+| BitSet insert 1M random | bit-set (Rust) | 525342.59 ±1.8% | 537569.28 ±2.1% | 533550.16 ±1.9% | 546113.53 ±1.3% | 550148.31 ±1.3% | 1.04 | 1.03 | 1.02 | 1.04 |
+| BitSet insert 1M random | DynamicBitSet (Zig) | 523009.69 ±3.7% | 543483.84 ±2.4% | 533041.38 ±1.9% | 558458.16 ±1.6% | – | 1.07 | 1.04 | 1.05 | – |
+| BitSet contains 1M random | std::bitset (C++) | 407216.34 ±2.5% | 425362.53 ±2.6% | 372271.56 ±1.3% | 408801.81 ±2.9% | – | 1 | 0.967 | 1.06 | – |
+| BitSet contains 1M random | bit-set (Rust) | 424228.00 ±6.6% | 413964.09 ±2.6% | 365767.38 ±1.5% | 546024.03 ±2.6% | 524993.06 ±1.3% | 1.29 | 1.28 | 1.43 | 1.29 |
+| BitSet contains 1M random | DynamicBitSet (Zig) | 415730.53 ±2.9% | 412380.94 ±2.7% | 365479.88 ±3.1% | 386141.19 ±3.1% | – | 0.929 | 0.918 | 1.02 | – |
+| BitSet union 1M bits | std::bitset (C++) | 1767.33 ±3.2% | 1727.08 ±2.0% | 1685.11 ±1.0% | 1788.04 ±3.4% | – | 1.01 | 0.99 | 1 | – |
+| BitSet union 1M bits | bit-set (Rust) | 1771.07 ±2.4% | 1747.74 ±2.8% | 1688.96 ±2.2% | 7043.57 ±2.2% | 9811.41 ±1.6% | 3.98 | 4 | 7.84 | 5.74 |
+| BitSet union 1M bits | DynamicBitSet (Zig) | 1777.37 ±2.3% | 1751.53 ±1.9% | 1715.84 ±2.3% | 3901.92 ±2.4% | – | 2.2 | 2.16 | 2.2 | – |
+| BitSet count 1M bits | std::bitset (C++) | 945.25 ±2.6% | 935.93 ±3.6% | 909.50 ±3.6% | 1972.66 ±2.8% | – | 2.09 | 2.13 | 2.09 | – |
+| BitSet count 1M bits | bit-set (Rust) | 969.38 ±6.6% | 993.87 ±6.5% | 894.81 ±2.3% | 2114.95 ±6.3% | 1895.96 ±1.9% | 2.18 | 2.17 | 2.13 | 2.15 |
+| BitSet count 1M bits | DynamicBitSet (Zig) | 906.75 ±3.1% | 898.87 ±2.4% | 882.12 ±3.0% | 2545.54 ±5.0% | – | 2.81 | 2.92 | 2.81 | – |
+| BitSet walk 1% of 1M | std::bitset (C++) | 12629.83 ±2.8% | 14043.07 ±3.7% | 12241.17 ±1.8% | 23824.54 ±2.4% | – | 1.89 | 1.76 | 1.9 | – |
+| BitSet walk 1% of 1M | bit-set (Rust) | 12743.29 ±2.5% | 14264.21 ±1.9% | 12535.79 ±2.4% | 14600.33 ±2.8% | 14314.85 ±2.8% | 1.15 | 1.03 | 1.16 | 1.14 |
+| BitSet walk 1% of 1M | DynamicBitSet (Zig) | 12745.69 ±2.6% | 14590.09 ±4.4% | 12588.68 ±2.8% | 12169.21 ±2.6% | – | 0.955 | 0.912 | 1.09 | – |
+| BitSet walk 50% of 1M | std::bitset (C++) | 242640.94 ±1.5% | 250018.53 ±0.7% | 268363.55 ±3.1% | 1248359.12 ±1.4% | – | 5.14 | 4.98 | 4.61 | – |
+| BitSet walk 50% of 1M | bit-set (Rust) | 242567.98 ±1.7% | 243382.56 ±3.7% | 264530.39 ±1.5% | 190753.64 ±0.9% | 191158.97 ±3.4% | 0.786 | 0.905 | 0.709 | 0.675 |
+| BitSet walk 50% of 1M | DynamicBitSet (Zig) | 245557.19 ±1.5% | 248805.72 ±2.9% | 267002.36 ±2.2% | 209491.83 ±2.2% | – | 0.853 | 0.87 | 0.768 | – |
+| Builder append, line | absl::StrAppend (C++) | 10.97 ±1.5% | 11.32 ±1.5% | 10.69 ±1.9% | 28.34 ±2.0% | – | 2.58 | 2.8 | 2.89 | – |
+| Builder append, line | std::string += (C++) | 11.04 ±1.8% | 11.24 ±1.5% | 10.85 ±2.1% | 18.70 ±3.7% | – | 1.69 | 1.72 | 1.85 | – |
+| Builder append, line | push_str with itoa (Rust) | 11.02 ±1.4% | 11.50 ±2.1% | 10.77 ±2.6% | 13.38 ±2.4% | 13.53 ±1.7% | 1.21 | 1.14 | 1.2 | 1.21 |
+| Builder append, line | reserved appendSlice (Zig) | 11.20 ±1.7% | 11.87 ±1.3% | 10.72 ±2.4% | 14.66 ±2.5% | – | 1.31 | 1.25 | 1.43 | – |
+| Builder printf, line | snprintf (C) | 28.08 ±2.5% | 30.46 ±5.2% | 29.95 ±5.3% | 59.40 ±2.4% | – | 2.12 | 2.06 | 2.03 | – |
+| Builder printf, line | fmt::format_to (C++) | 27.10 ±1.9% | 31.54 ±5.6% | 30.05 ±3.1% | 64.99 ±1.9% | – | 2.4 | 2.39 | 2.32 | – |
+| Builder printf, line | write! (Rust) | 27.80 ±6.6% | 31.44 ±5.9% | 29.96 ±3.5% | 37.47 ±2.2% | 41.24 ±1.8% | 1.35 | 1.34 | 1.27 | 1.27 |
+| Builder printf, line | ArrayList.print (Zig) | 27.09 ±2.7% | 30.70 ±6.5% | 28.99 ±2.0% | 17.85 ±2.1% | – | 0.659 | 0.589 | 0.603 | – |
+| Builder over char[256], line | fresh memory_buffer (C++) | 11.46 ±0.9% | 11.53 ±1.2% | 11.21 ±1.6% | 66.60 ±2.3% | – | 5.81 | 6.24 | 6.28 | – |
+| Builder over char[256], line | fresh String (Rust) | 11.79 ±2.3% | 11.60 ±1.7% | 11.14 ±2.1% | 75.82 ±1.5% | 76.94 ±1.1% | 6.43 | 6.52 | 6.76 | 6.43 |
+| Builder over char[256], line | ArrayList over [256]u8 (Zig) | 11.65 ±2.1% | 11.57 ±1.1% | 11.31 ±2.3% | 14.54 ±2.0% | – | 1.25 | 1.23 | 1.35 | – |
+| Builder append, 1000 lines | absl::StrAppend (C++) | 12335.80 ±1.7% | 11635.00 ±1.8% | 11789.29 ±1.6% | 52493.15 ±2.3% | – | 4.26 | 4.53 | 4.49 | – |
+| Builder append, 1000 lines | std::string += (C++) | 12556.47 ±4.3% | 11599.78 ±1.0% | 11818.66 ±1.7% | 30224.72 ±4.5% | – | 2.41 | 2.7 | 2.61 | – |
+| Builder append, 1000 lines | push_str with itoa (Rust) | 12103.24 ±2.6% | 11674.19 ±4.1% | 11787.17 ±3.3% | 13295.30 ±4.7% | 15813.85 ±2.5% | 1.1 | 1.27 | 1.14 | 1.29 |
+| Builder append, 1000 lines | reserved appendSlice (Zig) | 12172.38 ±2.2% | 11607.41 ±1.0% | 11787.41 ±1.0% | 14556.70 ±2.6% | – | 1.2 | 1.3 | 1.31 | – |
+| Builder printf, 1000 lines | fmt::format_to (C++) | 30788.59 ±3.7% | 31591.60 ±3.9% | 32757.52 ±3.4% | 81640.76 ±1.6% | – | 2.65 | 2.86 | 2.65 | – |
+| Builder printf, 1000 lines | write! (Rust) | 31467.69 ±3.3% | 31700.70 ±4.0% | 33907.44 ±4.3% | 42369.19 ±3.9% | 44932.27 ±0.9% | 1.35 | 1.26 | 1.23 | 1.29 |
+| Builder printf, 1000 lines | ArrayList.print (Zig) | 31505.35 ±3.3% | 31136.59 ±4.3% | 33813.31 ±3.8% | 25256.38 ±3.4% | – | 0.802 | 0.86 | 0.795 | – |
+| deque steady 1000 ints | ring buffer (C) | 0.69 ±4.4% | 0.70 ±4.1% | 0.70 ±1.8% | 0.86 ±2.8% | – | 1.25 | 1.23 | 1.24 | – |
+| deque steady 1000 ints | std::deque (C++) | 0.68 ±2.0% | 0.71 ±2.4% | 0.70 ±2.9% | 1.38 ±2.0% | – | 2.03 | 1.98 | 1.95 | – |
+| deque steady 1000 ints | VecDeque (Rust) | 0.68 ±2.4% | 0.70 ±2.8% | 0.70 ±1.5% | 1.42 ±2.2% | 1.43 ±3.0% | 2.08 | 2.04 | 2 | 1.96 |
+| deque steady 1000 ints | Deque (Zig) | 0.68 ±1.8% | 0.71 ±1.8% | 0.71 ±2.2% | 2.32 ±2.0% | – | 3.41 | 3.31 | 3.29 | – |
+| deque push_back 100000 ints | ring buffer (C) | 30818.72 ±2.6% | 40522.13 ±0.7% | 40053.95 ±2.5% | 44055.89 ±1.3% | – | 1.43 | 1.11 | 1.1 | – |
+| deque push_back 100000 ints | std::deque (C++) | 31020.40 ±2.6% | 40570.64 ±1.0% | 39927.01 ±2.2% | 74798.80 ±3.4% | – | 2.41 | 1.87 | 1.89 | – |
+| deque push_back 100000 ints | VecDeque (Rust) | 30284.23 ±1.9% | 40145.45 ±2.3% | 40242.68 ±2.8% | 44674.70 ±1.9% | 47238.60 ±2.1% | 1.48 | 1.19 | 1.14 | 1.14 |
+| deque push_back 100000 ints | Deque (Zig) | 30823.45 ±2.8% | 41033.39 ±2.4% | 40719.56 ±5.2% | 79930.79 ±3.6% | – | 2.59 | 2.13 | 1.99 | – |
+| deque push_front 100000 ints | ring buffer (C) | 41521.71 ±2.8% | 42114.43 ±2.0% | 41476.25 ±3.1% | 50649.70 ±3.3% | – | 1.22 | 1.2 | 1.25 | – |
+| deque push_front 100000 ints | std::deque (C++) | 45100.84 ±1.6% | 46794.49 ±2.2% | 46714.08 ±2.6% | 70324.06 ±1.8% | – | 1.56 | 1.58 | 1.56 | – |
+| deque push_front 100000 ints | VecDeque (Rust) | 46165.86 ±1.8% | 47188.54 ±2.7% | 46662.72 ±3.2% | 66236.57 ±2.4% | 66387.94 ±2.1% | 1.43 | 1.41 | 1.45 | 1.46 |
+| deque push_front 100000 ints | Deque (Zig) | 45617.99 ±1.8% | 45573.13 ±1.2% | 47042.87 ±3.8% | 74903.66 ±1.6% | – | 1.64 | 1.73 | 1.7 | – |
+| deque reads in 100000 ints | ring buffer (C) | 0.43 ±1.8% | 0.44 ±1.9% | 0.40 ±1.4% | 0.43 ±2.7% | – | 1.01 | 0.992 | 1.01 | – |
+| deque reads in 100000 ints | std::deque (C++) | 0.43 ±3.1% | 0.45 ±2.0% | 0.40 ±2.2% | 0.82 ±2.3% | – | 1.88 | 1.83 | 2.06 | – |
+| deque reads in 100000 ints | VecDeque (Rust) | 0.43 ±2.4% | 0.45 ±1.2% | 0.41 ±3.1% | 0.63 ±1.5% | 0.67 ±1.9% | 1.48 | 1.46 | 1.6 | 1.54 |
+| deque reads in 100000 ints | Deque (Zig) | 0.43 ±1.4% | 0.45 ±2.3% | 0.41 ±2.9% | 0.50 ±1.6% | – | 1.18 | 1.16 | 1.29 | – |
+| format_int | snprintf %lld (C) | 5.64 ±1.8% | 5.78 ±2.2% | 5.64 ±2.5% | 25.69 ±2.3% | – | 4.56 | 4.73 | 4.72 | – |
+| format_int | to_chars (C++) | 5.75 ±2.7% | 5.65 ±1.3% | 5.53 ±2.5% | 6.03 ±1.3% | – | 1.05 | 1.1 | 1.1 | – |
+| format_int | itoa (Rust) | 5.71 ±3.0% | 5.67 ±1.3% | 5.77 ±3.9% | 4.58 ±2.5% | 4.99 ±2.7% | 0.803 | 0.831 | 0.829 | 0.867 |
+| format_int | Display (Rust) | 6.04 ±1.0% | 5.70 ±1.1% | 5.71 ±1.9% | 15.92 ±1.8% | 14.19 ±1.9% | 2.64 | 2.63 | 2.69 | 2.46 |
+| format_int | fmt.printInt (Zig) | 6.02 ±2.3% | 5.63 ±2.7% | 5.57 ±1.7% | 7.30 ±1.8% | – | 1.21 | 1.24 | 1.23 | – |
+| format_double | snprintf %.17g (C) | 18.13 ±1.5% | 17.04 ±1.8% | 17.28 ±2.0% | 330.51 ±2.2% | – | 18.2 | 18.7 | 17.9 | – |
+| format_double | to_chars (C++) | 17.90 ±0.8% | 17.17 ±4.3% | 17.49 ±2.5% | 27.79 ±2.2% | – | 1.55 | 1.53 | 1.53 | – |
+| format_double | zmij (Rust) | 18.04 ±2.2% | 16.93 ±3.6% | 17.16 ±1.5% | 14.65 ±3.0% | 13.76 ±2.4% | 0.812 | 0.802 | 0.815 | 0.794 |
+| format_double | Debug (Rust) | 18.19 ±3.5% | 17.00 ±5.0% | 17.21 ±2.0% | 73.70 ±5.9% | 75.66 ±3.2% | 4.05 | 4.26 | 4.1 | 4.49 |
+| format_double | fmt.float.render (Zig) | 17.41 ±2.5% | 17.05 ±2.2% | 17.17 ±1.8% | 23.08 ±2.1% | – | 1.33 | 1.37 | 1.37 | – |
+| parse_int | strtoll (C) | 10.35 ±4.6% | 10.20 ±1.2% | 10.41 ±1.3% | 12.83 ±4.5% | – | 1.24 | 1.26 | 1.17 | – |
+| parse_int | from_chars (C++) | 10.23 ±2.1% | 10.27 ±3.2% | 10.36 ±2.0% | 8.42 ±2.6% | – | 0.823 | 0.822 | 0.827 | – |
+| parse_int | str::parse (Rust) | 10.22 ±2.0% | 10.37 ±2.2% | 10.45 ±2.1% | 6.82 ±2.5% | 6.70 ±2.9% | 0.667 | 0.66 | 0.662 | 0.651 |
+| parse_int | fmt.parseInt (Zig) | 10.28 ±2.8% | 10.39 ±2.8% | 10.40 ±1.0% | 9.12 ±2.3% | – | 0.887 | 0.883 | 0.888 | – |
+| parse_double | strtod (C) | 15.15 ±1.9% | 16.44 ±6.2% | 15.99 ±3.2% | 91.45 ±5.9% | – | 6.04 | 6.37 | 6.59 | – |
+| parse_double | from_chars (C++) | 15.06 ±2.1% | 16.98 ±4.9% | 15.71 ±5.2% | 14.55 ±1.9% | – | 0.966 | 0.915 | 0.967 | – |
+| parse_double | str::parse (Rust) | 15.16 ±1.9% | 16.86 ±5.9% | 15.42 ±2.8% | 15.30 ±2.4% | 15.22 ±5.0% | 1.01 | 0.935 | 1.01 | 0.912 |
+| parse_double | fmt.parseFloat (Zig) | 15.47 ±11.4% | 16.55 ±5.6% | 15.08 ±2.7% | 18.06 ±14.2% | – | 1.17 | 1.2 | 1.24 | – |
+| rapidhash 16 bytes | rapidhash.h (C) | 0.93 ±1.5% | 0.92 ±1.7% | 0.91 ±1.1% | 0.95 ±1.8% | – | 1.03 | 1.04 | 1.06 | – |
+| rapidhash 16 bytes | std::hash (C++) | 0.93 ±3.3% | 0.92 ±1.3% | 0.91 ±1.7% | 2.41 ±2.9% | – | 2.6 | 2.61 | 2.64 | – |
+| rapidhash 16 bytes | foldhash (Rust) | 0.93 ±1.8% | 0.92 ±1.7% | 0.91 ±1.5% | 0.70 ±1.7% | 0.71 ±3.5% | 0.753 | 0.768 | 0.768 | 0.767 |
+| rapidhash 16 bytes | XxHash3 (Zig) | 0.93 ±1.6% | 0.94 ±3.5% | 0.91 ±2.5% | 1.41 ±2.8% | – | 1.53 | 1.51 | 1.57 | – |
+| rapidhash 4 KiB | rapidhash.h (C) | 114.71 ±2.5% | 115.54 ±2.0% | 114.14 ±2.1% | 114.40 ±3.1% | – | 0.997 | 0.97 | 0.939 | – |
+| rapidhash 4 KiB | std::hash (C++) | 115.31 ±1.5% | 117.06 ±2.6% | 114.50 ±1.9% | 402.78 ±1.1% | – | 3.49 | 3.48 | 3.5 | – |
+| rapidhash 4 KiB | foldhash (Rust) | 114.78 ±1.2% | 115.37 ±1.8% | 114.24 ±1.4% | 117.96 ±1.4% | 117.14 ±1.5% | 1.03 | 1.04 | 1.02 | 1.02 |
+| rapidhash 4 KiB | Wyhash (Zig) | 115.37 ±1.6% | 114.79 ±1.2% | 115.31 ±1.7% | 120.32 ±2.6% | – | 1.04 | 1.04 | 1.02 | – |
+| siphash13 16 bytes | DefaultHasher (Rust) | 6.17 ±3.1% | 6.11 ±2.7% | 5.94 ±1.8% | 7.78 ±3.0% | 7.33 ±2.0% | 1.26 | 1.26 | 1.24 | 1.21 |
+| siphash13 16 bytes | SipHash64(1, 3) (Zig) | 6.05 ±1.9% | 6.08 ±1.8% | 5.99 ±2.1% | 10.45 ±2.0% | – | 1.73 | 1.74 | 1.75 | – |
+| crc32::update 4 KiB | zlib crc32 (C) | 57.98 ±2.9% | 65.90 ±1.5% | 58.84 ±3.2% | 760.48 ±3.3% | – | 13.1 | 12.9 | 13.2 | – |
+| crc32::update 4 KiB | libdeflate (C) | 58.67 ±2.3% | 69.03 ±7.0% | 59.00 ±3.0% | 215.09 ±2.0% | – | 3.67 | 3.49 | 3.67 | – |
+| crc32::update 4 KiB | crc32fast (Rust) | 59.30 ±2.6% | 59.61 ±1.4% | 60.59 ±4.7% | 71.12 ±1.3% | 72.85 ±1.9% | 1.2 | 1.2 | 1.2 | 1.24 |
+| crc32::update 4 KiB | zlib-rs (Rust) | 57.69 ±1.1% | 59.10 ±2.3% | 59.06 ±3.6% | 212.99 ±1.2% | 217.44 ±2.3% | 3.69 | 3.7 | 3.7 | 3.68 |
+| crc32::update 4 KiB | hash.Crc32 (Zig) | 58.30 ±1.7% | 59.38 ±3.1% | 59.41 ±2.0% | 6781.20 ±2.9% | – | 116 | 116 | 115 | – |
+| Heap push+pop 100000 ints | priority_queue (C++) | 2966720.00 ±1.2% | 2982946.50 ±2.9% | 2953712.00 ±1.4% | 5354697.00 ±1.9% | – | 1.8 | 1.89 | 1.87 | – |
+| Heap push+pop 100000 ints | BinaryHeap (Rust) | 2993805.75 ±3.0% | 3155509.00 ±10.0% | 2932026.00 ±2.7% | 3479902.50 ±2.6% | 3547075.50 ±3.2% | 1.16 | 1.14 | 1.21 | 1.18 |
+| Heap push+pop 100000 ints | PriorityQueue (Zig) | 3000431.50 ±5.2% | 3083992.00 ±6.4% | 2986389.25 ±2.2% | 5237849.50 ±4.3% | – | 1.75 | 1.8 | 1.78 | – |
+| Heap push+pop 100000 records | priority_queue (C++) | 4763828.00 ±3.6% | 4896852.00 ±2.9% | 5046929.50 ±6.1% | 7575250.00 ±1.6% | – | 1.59 | 1.55 | 1.51 | – |
+| Heap push+pop 100000 records | BinaryHeap (Rust) | 4841398.75 ±5.7% | 4761986.50 ±3.7% | 4773596.00 ±2.8% | 6238526.50 ±1.8% | 6071860.50 ±2.6% | 1.29 | 1.35 | 1.31 | 1.28 |
+| Heap push+pop 100000 records | PriorityQueue (Zig) | 5091503.25 ±6.5% | 4758881.25 ±2.6% | 4872360.75 ±2.8% | 8102632.50 ±3.7% | – | 1.59 | 1.68 | 1.57 | – |
+| Heap hold 1000 pairs | priority_queue (C++) | 154885.00 ±4.2% | 178233.56 ±0.7% | 171920.58 ±3.8% | 352139.84 ±2.9% | – | 2.27 | 1.96 | 2.04 | – |
+| Heap hold 1000 pairs | BinaryHeap (Rust) | 156939.75 ±6.7% | 174151.22 ±2.7% | 154956.52 ±3.6% | 169917.22 ±5.3% | 187748.05 ±0.7% | 1.08 | 1.04 | 1.01 | 1.09 |
+| Heap hold 1000 pairs | PriorityQueue (Zig) | 162264.38 ±6.3% | 161169.83 ±3.6% | 158372.25 ±3.6% | 349041.34 ±2.3% | – | 2.15 | 2.1 | 2.2 | – |
+| Heap hold 100000 pairs | priority_queue (C++) | 41760348.00 ±4.1% | 39410832.00 ±2.0% | 40246444.00 ±3.6% | 68375444.00 ±3.6% | – | 1.64 | 1.71 | 1.68 | – |
+| Heap hold 100000 pairs | BinaryHeap (Rust) | 39575953.00 ±3.8% | 40657190.00 ±4.6% | 41103386.00 ±3.7% | 58904939.00 ±1.1% | 59646029.00 ±3.3% | 1.49 | 1.45 | 1.43 | 1.45 |
+| Heap hold 100000 pairs | PriorityQueue (Zig) | 39788541.00 ±2.6% | 40062086.00 ±3.1% | 41786995.00 ±6.3% | 68343108.00 ±1.0% | – | 1.72 | 1.69 | 1.66 | – |
+| FileWriter, 8 writes a line | BufWriter::write_all (Rust) | 11.95 ±3.9% | 12.70 ±3.4% | 12.20 ±3.1% | 11.29 ±3.3% | 12.32 ±0.7% | 0.945 | 0.917 | 0.963 | 0.973 |
+| FileWriter, 8 writes a line | std::ofstream << (C++) | 11.88 ±2.0% | 12.56 ±2.3% | 12.43 ±2.7% | 62.59 ±3.0% | – | 5.27 | 5.01 | 5.23 | – |
+| FileWriter, 8 writes a line | fwrite per piece (C) | 12.19 ±3.3% | 12.69 ±1.8% | 12.39 ±2.6% | 47.39 ±2.0% | – | 3.89 | 3.81 | 3.88 | – |
+| FileWriter, 8 writes a line | File.Writer writeAll (Zig) | 12.60 ±10.0% | 12.68 ±5.8% | 12.48 ±3.8% | 18.00 ±10.5% | – | 1.43 | 1.37 | 1.48 | – |
+| FileWriter, a line and a newline | BufWriter::write_all twice (Rust) | 4.00 ±2.9% | 3.95 ±3.2% | 3.80 ±1.0% | 3.54 ±2.3% | 3.51 ±1.4% | 0.885 | 0.857 | 0.876 | 0.959 |
+| FileWriter, a line and a newline | std::ofstream << (C++) | 3.99 ±2.1% | 3.94 ±1.4% | 3.76 ±1.2% | 14.65 ±3.2% | – | 3.67 | 3.65 | 3.95 | – |
+| FileWriter, a line and a newline | fputs and fputc (C) | 3.94 ±2.1% | 3.92 ±2.6% | 3.82 ±2.3% | 18.64 ±1.6% | – | 4.73 | 4.75 | 4.64 | – |
+| FileWriter, a line and a newline | File.Writer writeAll (Zig) | 3.95 ±1.8% | 3.95 ±2.1% | 3.76 ±1.6% | 4.06 ±2.3% | – | 1.03 | 1.02 | 1.17 | – |
+| File::write_line, a line | fputs and fputc (C) | 16.79 ±3.1% | 16.74 ±1.4% | 16.66 ±3.5% | 18.84 ±1.6% | – | 1.12 | 1.12 | 1.11 | – |
+| Builder printf, FileWriter write | write! on a BufWriter (Rust) | 33.61 ±1.5% | 33.61 ±2.5% | 35.85 ±5.4% | 42.08 ±2.3% | 43.41 ±1.8% | 1.25 | 1.3 | 1.18 | 1.23 |
+| Builder printf, FileWriter write | fmt::print to a FILE (C++) | 33.34 ±6.0% | 34.17 ±2.3% | 34.38 ±4.1% | 67.70 ±1.7% | – | 2.03 | 2.04 | 2 | – |
+| Builder printf, FileWriter write | fprintf (C) | 32.97 ±5.0% | 34.08 ±5.5% | 35.29 ±3.9% | 73.88 ±1.6% | – | 2.24 | 2.21 | 2.1 | – |
+| Builder printf, FileWriter write | File.Writer print (Zig) | 33.52 ±2.6% | 33.96 ±4.0% | 32.25 ±2.2% | 20.85 ±0.7% | – | 0.622 | 0.605 | 0.574 | – |
+| list insert, remove 1000 ints | std::vector (C++) | 39.23 ±2.7% | 39.37 ±3.4% | 38.80 ±1.2% | 40.18 ±2.7% | – | 1.02 | 1.04 | 1.02 | – |
+| list insert, remove 1000 ints | Vec (Rust) | 40.03 ±3.7% | 39.45 ±2.6% | 38.93 ±3.1% | 40.21 ±3.0% | 39.00 ±1.9% | 1 | 0.997 | 1 | 0.994 |
+| list insert, remove 1000 ints | ArrayList (Zig) | 39.12 ±3.6% | 39.25 ±1.0% | 39.77 ±1.0% | 40.09 ±3.2% | – | 1.02 | 1.01 | 0.977 | – |
+| list extend 8 to 4096 ints | std::vector (C++) | 1146.94 ±2.1% | 1156.65 ±2.0% | 1128.88 ±1.2% | 2092.25 ±1.4% | – | 1.82 | 1.81 | 1.91 | – |
+| list extend 8 to 4096 ints | Vec (Rust) | 1149.70 ±2.7% | 1138.10 ±0.9% | 1133.76 ±1.9% | 1089.88 ±2.6% | 1018.20 ±2.4% | 0.948 | 0.926 | 0.992 | 0.911 |
+| list extend 8 to 4096 ints | ArrayList (Zig) | 1142.69 ±1.7% | 1153.48 ±7.5% | 1145.54 ±2.2% | 1137.06 ±1.3% | – | 0.995 | 1.01 | 0.989 | – |
+| Map get, hit | unordered_map (C++) | 6.77 ±6.3% | 6.56 ±12.6% | 6.49 ±9.2% | 18.30 ±5.6% | – | 2.7 | 2.47 | 2.57 | – |
+| Map get, hit | flat_hash_map (C++) | 6.73 ±7.4% | 5.72 ±13.8% | 5.55 ±11.0% | 11.85 ±5.5% | – | 1.76 | 2.02 | 2.02 | – |
+| Map get, hit | HashMap SipHash (Rust) | 6.74 ±6.9% | 7.23 ±1.4% | 6.69 ±9.4% | 16.56 ±2.7% | 16.99 ±3.0% | 2.46 | 2.46 | 2.52 | 2.5 |
+| Map get, hit | HashMap foldhash (Rust) | 5.82 ±3.7% | 7.20 ±10.8% | 6.73 ±3.9% | 5.95 ±6.9% | 6.26 ±6.9% | 1.02 | 0.901 | 0.976 | 0.93 |
+| Map get, hit | StringHashMap (Zig) | 6.75 ±9.0% | 5.62 ±2.3% | 6.75 ±9.7% | 7.27 ±4.9% | – | 1.08 | 1.17 | 1.05 | – |
+| Map get, miss | unordered_map (C++) | 3.31 ±4.2% | 3.29 ±6.7% | 3.55 ±8.2% | 18.87 ±5.5% | – | 5.71 | 5.12 | 5.53 | – |
+| Map get, miss | flat_hash_map (C++) | 3.19 ±2.3% | 3.45 ±7.1% | 3.61 ±2.3% | 7.39 ±5.6% | – | 2.31 | 2.07 | 2.08 | – |
+| Map get, miss | HashMap SipHash (Rust) | 3.34 ±3.9% | 3.70 ±2.9% | 3.56 ±3.0% | 15.84 ±1.6% | 15.57 ±5.2% | 4.74 | 4.41 | 4.51 | 4.36 |
+| Map get, miss | HashMap foldhash (Rust) | 3.27 ±3.9% | 3.39 ±6.4% | 3.35 ±8.5% | 2.88 ±2.4% | 2.98 ±3.7% | 0.878 | 0.856 | 0.86 | 0.86 |
+| Map get, miss | StringHashMap (Zig) | 3.30 ±6.1% | 3.60 ±5.3% | 3.51 ±5.7% | 7.28 ±13.5% | – | 2.21 | 2.3 | 2.28 | – |
+| Map walk 10000 | unordered_map (C++) | 5220.41 ±4.1% | 5180.72 ±1.4% | 7811.18 ±11.8% | 26673.58 ±4.0% | – | 5.11 | 5.02 | 3.41 | – |
+| Map walk 10000 | flat_hash_map (C++) | 5103.32 ±1.0% | 5131.54 ±3.3% | 7970.71 ±3.6% | 10555.70 ±2.7% | – | 2.07 | 2.11 | 1.35 | – |
+| Map walk 10000 | HashMap SipHash (Rust) | 5151.51 ±2.4% | 5173.27 ±2.7% | 7985.24 ±6.6% | 4848.27 ±1.9% | 4962.47 ±2.1% | 0.941 | 0.931 | 0.61 | 0.966 |
+| Map walk 10000 | HashMap foldhash (Rust) | 5174.61 ±2.5% | 5104.31 ±2.1% | 7817.98 ±2.2% | 4843.20 ±2.0% | 4978.19 ±3.1% | 0.936 | 0.957 | 0.618 | 0.971 |
+| Map walk 10000 | StringHashMap (Zig) | 5084.47 ±1.3% | 5113.20 ±1.2% | 7789.68 ±1.0% | 9673.56 ±3.3% | – | 1.9 | 1.61 | 1.32 | – |
+| Map put 10000 u64 | unordered_map (C++) | 118255.97 ±1.1% | 120850.12 ±2.2% | 113682.45 ±1.6% | 402055.38 ±2.3% | – | 3.4 | 3.24 | 3.44 | – |
+| Map put 10000 u64 | flat_hash_map (C++) | 117413.27 ±1.3% | 118782.21 ±1.9% | 113591.52 ±1.7% | 314358.28 ±3.6% | – | 2.68 | 2.59 | 2.66 | – |
+| Map put 10000 u64 | HashMap SipHash (Rust) | 118222.73 ±2.7% | 120300.80 ±2.5% | 113251.52 ±1.6% | 260159.73 ±2.5% | 265410.09 ±2.4% | 2.2 | 2.14 | 2.2 | 2.16 |
+| Map put 10000 u64 | HashMap foldhash (Rust) | 116944.68 ±1.5% | 117860.19 ±3.4% | 114367.38 ±1.5% | 105833.32 ±3.2% | 109239.63 ±1.8% | 0.905 | 0.916 | 0.915 | 0.901 |
+| Map put 10000 u64 | AutoArrayHashMap (Zig) | 117358.52 ±1.3% | 118400.74 ±1.9% | 113819.58 ±1.8% | 91053.24 ±4.9% | – | 0.776 | 0.814 | 0.837 | – |
+| OrderedMap put 1M u64 | map (C++) | 222213749.00 ±2.3% | 220059407.00 ±1.4% | 218704302.00 ±1.5% | 691478338.00 ±3.0% | – | 3.11 | 2.96 | 3.07 | – |
+| OrderedMap put 1M u64 | btree_map (C++) | 102847803.00 ±3.2% | 107881262.00 ±1.9% | 104224791.00 ±1.8% | 132966320.00 ±2.9% | – | 1.29 | 1.28 | 1.32 | – |
+| OrderedMap put 1M u64 | BTreeMap (Rust) | 104679661.00 ±4.1% | 106008064.00 ±1.7% | 105600127.00 ±2.6% | 158733406.00 ±2.0% | 173449063.00 ±2.0% | 1.52 | 1.53 | 1.58 | 1.62 |
+| OrderedMap put 1M u64 | Treap (Zig) | 215906212.00 ±2.1% | 220038606.00 ±2.3% | 218864395.00 ±1.9% | 913417697.00 ±1.4% | – | 4.23 | 4.16 | 4.32 | – |
+| OrderedMap get 1M, hit | map (C++) | 152.93 ±4.1% | 151.42 ±3.9% | 155.47 ±5.7% | 298.33 ±4.8% | – | 1.95 | 1.88 | 1.89 | – |
+| OrderedMap get 1M, hit | btree_map (C++) | 157.92 ±1.7% | 153.63 ±2.0% | 155.67 ±3.4% | 172.03 ±4.0% | – | 1.09 | 1.2 | 1.12 | – |
+| OrderedMap get 1M, hit | BTreeMap (Rust) | 150.20 ±3.7% | 141.28 ±1.7% | 143.25 ±2.5% | 209.74 ±3.9% | 214.88 ±3.0% | 1.4 | 1.48 | 1.46 | 1.53 |
+| OrderedMap get 1M, hit | Treap (Zig) | 142.32 ±3.4% | 142.55 ±3.4% | 142.34 ±2.8% | 874.25 ±2.9% | – | 6.14 | 6.4 | 6.43 | – |
+| OrderedMap get 1M, miss | map (C++) | 166.09 ±4.3% | 175.35 ±4.6% | 174.23 ±2.6% | 332.97 ±2.1% | – | 2 | 1.97 | 1.86 | – |
+| OrderedMap get 1M, miss | btree_map (C++) | 169.04 ±3.9% | 172.93 ±3.3% | 191.14 ±5.9% | 168.95 ±2.1% | – | 0.999 | 1.01 | 1.03 | – |
+| OrderedMap get 1M, miss | BTreeMap (Rust) | 151.01 ±3.2% | 145.99 ±1.2% | 159.65 ±4.9% | 257.95 ±2.3% | 275.22 ±2.6% | 1.71 | 1.8 | 1.7 | 1.83 |
+| OrderedMap get 1M, miss | Treap (Zig) | 152.37 ±2.4% | 153.87 ±4.5% | 147.94 ±3.0% | 981.19 ±6.4% | – | 6.44 | 7.22 | 7.19 | – |
+| OrderedMap walk 1M | map (C++) | 5035266.50 ±9.9% | 4390608.50 ±15.6% | 5254468.25 ±9.8% | 124003168.00 ±1.5% | – | 24.6 | 27.8 | 23.9 | – |
+| OrderedMap walk 1M | btree_map (C++) | 4212264.50 ±3.8% | 4620844.25 ±4.4% | 4113418.00 ±2.3% | 10510569.00 ±3.0% | – | 2.5 | 2.39 | 2.62 | – |
+| OrderedMap walk 1M | BTreeMap (Rust) | 4381767.00 ±6.1% | 4305190.00 ±6.7% | 4151019.50 ±8.0% | 16871689.00 ±2.4% | 17841456.00 ±1.9% | 3.85 | 3.86 | 4.07 | 3.81 |
+| OrderedMap walk 1M | Treap (Zig) | 5614747.50 ±9.7% | 4321820.75 ±8.6% | 4340639.00 ±12.0% | 121011272.00 ±1.9% | – | 21.6 | 28 | 28.3 | – |
+| OrderedMap range 16 | map (C++) | 232.01 ±4.3% | 217.81 ±6.1% | 211.86 ±4.4% | 2101.44 ±2.9% | – | 9.06 | 9.54 | 10 | – |
+| OrderedMap range 16 | btree_map (C++) | 236.39 ±6.5% | 238.32 ±2.2% | 230.17 ±2.6% | 299.13 ±5.6% | – | 1.27 | 1.28 | 1.51 | – |
+| OrderedMap range 16 | BTreeMap (Rust) | 233.76 ±7.4% | 232.09 ±5.1% | 232.93 ±2.8% | 499.13 ±4.8% | 520.89 ±4.8% | 2.14 | 2.17 | 2.22 | 2.23 |
+| OrderedMap range 16 | Treap (Zig) | 237.34 ±5.4% | 221.85 ±3.8% | 231.87 ±3.1% | 2723.44 ±2.1% | – | 11.5 | 11.1 | 11.7 | – |
+| OrderedMap get Str, hit | map (C++) | 87.85 ±2.4% | 86.33 ±3.4% | 89.89 ±2.7% | 121.87 ±3.3% | – | 1.39 | 1.42 | 1.34 | – |
+| OrderedMap get Str, hit | btree_map (C++) | 88.22 ±1.7% | 87.70 ±2.5% | 88.65 ±1.8% | 136.08 ±1.7% | – | 1.54 | 1.52 | 1.47 | – |
+| OrderedMap get Str, hit | BTreeMap (Rust) | 85.88 ±1.8% | 85.55 ±2.2% | 88.73 ±3.9% | 85.07 ±1.7% | 85.23 ±0.8% | 0.991 | 0.991 | 0.973 | 0.986 |
+| OrderedMap get Str, hit | Treap (Zig) | 85.95 ±1.8% | 85.30 ±2.7% | 88.08 ±2.1% | 101.03 ±1.7% | – | 1.18 | 1.14 | 1.14 | – |
+| SegmentedList push 1M u32 | std::deque (C++) | 1342201.75 ±2.4% | 1305021.88 ±2.7% | 1511127.88 ±3.0% | 2358828.62 ±5.0% | – | 1.76 | 1.73 | 1.45 | – |
+| SegmentedList push 1M u32 | Vec (Rust) | 202021.75 ±3.6% | 199198.38 ±18.3% | 405511.88 ±11.3% | 443083.69 ±9.3% | 410177.59 ±4.6% | 2.19 | 2.07 | 0.995 | 2.07 |
+| SegmentedList push 1M u32 | List (std) | 218772.89 ±4.9% | 202356.03 ±5.3% | 404670.47 ±3.1% | 265269.47 ±5.6% | – | 1.21 | 1.2 | 0.514 | – |
+| SegmentedList push 1M 32-byte | std::deque (C++) | 11572129.00 ±2.3% | 11632401.00 ±2.1% | 11742056.00 ±4.4% | 16844690.00 ±1.8% | – | 1.46 | 1.45 | 1.47 | – |
+| SegmentedList push 1M 32-byte | Vec (Rust) | 7011645.00 ±3.4% | 7012159.00 ±2.5% | 6901968.00 ±1.9% | 17898091.00 ±2.3% | 18670926.00 ±2.6% | 2.55 | 2.68 | 2.61 | 2.54 |
+| SegmentedList push 1M 32-byte | List (std) | 9332914.50 ±3.2% | 9084781.00 ±2.3% | 9704376.00 ±3.1% | 17574568.00 ±2.9% | – | 1.88 | 1.94 | 1.87 | – |
+| SegmentedList push 2x500K, arena | List (std) | 477725.72 ±4.3% | 440143.22 ±2.2% | 441255.94 ±2.2% | 513911.62 ±5.0% | – | 1.08 | 1.08 | 0.933 | – |
+| SegmentedList at, 1M u32 | std::deque (C++) | 1.69 ±4.5% | 1.63 ±1.5% | 1.32 ±3.8% | 1.62 ±8.3% | – | 0.957 | 0.915 | 1.17 | – |
+| SegmentedList at, 1M u32 | Vec (Rust) | 1.80 ±4.5% | 1.66 ±3.9% | 1.38 ±4.0% | 1.02 ±2.8% | 0.99 ±1.9% | 0.568 | 0.575 | 0.689 | 0.586 |
+| SegmentedList at, 1M u32 | List (std) | 1.74 ±2.9% | 1.61 ±2.4% | 1.37 ±6.9% | 0.71 ±3.7% | – | 0.411 | 0.4 | 0.415 | – |
+| SegmentedList iter, 1M u32 | std::deque (C++) | 34363.84 ±2.7% | 33078.31 ±2.7% | 32480.82 ±1.7% | 230686.53 ±2.0% | – | 6.71 | 9.54 | 6.6 | – |
+| SegmentedList iter, 1M u32 | Vec (Rust) | 34945.39 ±1.0% | 32897.33 ±0.9% | 32775.05 ±1.4% | 34235.14 ±1.3% | 32086.63 ±2.8% | 0.98 | 0.961 | 0.993 | 0.981 |
+| SegmentedList iter, 1M u32 | List (std) | 34594.98 ±1.1% | 32593.64 ±1.8% | 32262.91 ±1.1% | 33342.52 ±1.2% | – | 0.964 | 0.999 | 1.02 | – |
+| sort::sort 100000 ints | qsort (C) | 907776.62 ±4.7% | 889436.00 ±1.0% | 893319.06 ±1.9% | 6870775.50 ±4.8% | – | 7.57 | 7.56 | 7.63 | – |
+| sort::sort 100000 ints | std::sort (C++) | 948000.75 ±4.6% | 886734.94 ±1.9% | 905445.00 ±1.9% | 3736651.25 ±5.9% | – | 3.94 | 3.86 | 3.84 | – |
+| sort::sort 100000 ints | sort_unstable (Rust) | 900143.56 ±5.1% | 891102.62 ±2.3% | 906418.88 ±1.5% | 875279.00 ±5.3% | 894558.62 ±3.5% | 0.972 | 0.982 | 0.974 | 0.989 |
+| sort::sort 100000 ints | mem.sortUnstable (Zig) | 892102.38 ±1.9% | 909498.31 ±3.1% | 910602.44 ±2.8% | 3323116.25 ±1.7% | – | 3.73 | 3.75 | 3.67 | – |
+| sort::sort_with 100000 ints | qsort (C) | 912290.81 ±2.7% | 904298.69 ±2.2% | 905054.75 ±1.7% | 6762707.00 ±1.0% | – | 7.41 | 7.56 | 7.63 | – |
+| sort::sort_with 100000 ints | std::sort, lambda (C++) | 935454.94 ±4.0% | 902351.69 ±1.9% | 905976.69 ±1.6% | 3556733.50 ±2.4% | – | 3.8 | 3.76 | 3.85 | – |
+| sort::sort_with 100000 ints | sort_unstable_by (Rust) | 963521.19 ±1.0% | 891292.88 ±2.1% | 894727.62 ±0.2% | 927279.44 ±1.0% | 876731.06 ±2.4% | 0.962 | 0.996 | 0.985 | 0.966 |
+| sort::sort_with 100000 ints | mem.sortUnstable, sort.desc (Zig) | 959285.06 ±2.3% | 905798.44 ±2.5% | 902055.25 ±1.8% | 3448289.75 ±1.8% | – | 3.59 | 3.72 | 3.66 | – |
+| sort::sort_stable 100000 ints | qsort (C) | 1175793.25 ±2.2% | 1203484.31 ±2.3% | 1199424.69 ±3.7% | 6804230.00 ±2.1% | – | 5.79 | 5.82 | 5.71 | – |
+| sort::sort_stable 100000 ints | std::stable_sort (C++) | 1179458.12 ±3.8% | 1199660.88 ±2.6% | 1200885.69 ±2.2% | 2523205.75 ±0.9% | – | 2.14 | 2.09 | 2.11 | – |
+| sort::sort_stable 100000 ints | sort (Rust) | 1227636.19 ±3.5% | 1201583.19 ±2.7% | 1199868.75 ±2.2% | 1213084.25 ±3.1% | 1209381.25 ±4.5% | 0.988 | 0.983 | 0.975 | 0.981 |
+| sort::sort_stable 100000 ints | mem.sort (Zig) | 1231317.50 ±1.9% | 1194106.38 ±2.2% | 1196903.56 ±3.0% | 4993519.75 ±1.3% | – | 4.06 | 4.11 | 4.09 | – |
+| validate 64 KiB ASCII | simdutf (C++) | 536.41 ±1.0% | 496.28 ±1.5% | 499.36 ±1.3% | 631.45 ±1.7% | – | 1.18 | 1.19 | 1.2 | – |
+| validate 64 KiB ASCII | str::from_utf8 (Rust) | 532.67 ±4.4% | 505.13 ±3.0% | 497.89 ±0.9% | 910.87 ±4.2% | 852.55 ±2.5% | 1.71 | 3.28 | 1.72 | 1.88 |
+| validate 64 KiB ASCII | unicode.utf8ValidateSlice (Zig) | 526.35 ±2.5% | 501.59 ±2.6% | 506.34 ±2.1% | 824.28 ±0.4% | – | 1.57 | 1.63 | 1.65 | – |
+| validate 64 KiB ASCII, é every 1 KiB | simdutf (C++) | 539.38 ±1.3% | 478.74 ±1.6% | 536.81 ±2.4% | 768.01 ±2.0% | – | 1.42 | 1.57 | 1.41 | – |
+| validate 64 KiB ASCII, é every 1 KiB | str::from_utf8 (Rust) | 540.68 ±1.3% | 481.84 ±2.8% | 527.12 ±2.5% | 1265.33 ±1.4% | 1242.29 ±3.6% | 2.34 | 4.06 | 2.34 | 2.33 |
+| validate 64 KiB ASCII, é every 1 KiB | unicode.utf8ValidateSlice (Zig) | 537.21 ±1.5% | 483.12 ±1.1% | 528.24 ±1.9% | 13606.92 ±2.2% | – | 25.3 | 54.5 | 25.8 | – |
+| validate 64 KiB Cyrillic | simdutf (C++) | 3287.74 ±5.0% | 2786.19 ±5.0% | 2950.54 ±8.7% | 3965.03 ±5.4% | – | 1.21 | 1.28 | 1.21 | – |
+| validate 64 KiB Cyrillic | str::from_utf8 (Rust) | 3096.01 ±0.9% | 2734.88 ±0.7% | 2790.58 ±2.8% | 27458.44 ±2.4% | 27173.03 ±1.6% | 8.87 | 9.59 | 9.4 | 8.76 |
+| validate 64 KiB Cyrillic | unicode.utf8ValidateSlice (Zig) | 3168.91 ±2.1% | 2754.69 ±1.7% | 2794.04 ±2.8% | 89082.47 ±3.5% | – | 28.1 | 30.4 | 30.4 | – |
+| count 64 KiB Cyrillic | simdutf (C++) | 428.00 ±1.0% | 422.73 ±2.9% | 422.29 ±2.0% | 450.49 ±1.0% | – | 1.05 | 1.03 | 1.04 | – |
+| count 64 KiB Cyrillic | chars().count() (Rust) | 426.42 ±1.3% | 423.35 ±1.8% | 424.22 ±3.0% | 1800.11 ±3.0% | 1881.24 ±6.9% | 4.22 | 4.47 | 4.09 | 4.49 |
+| count 64 KiB Cyrillic | unicode.utf8CountCodepoints (Zig) | 426.76 ±1.5% | 412.24 ±2.2% | 412.62 ±2.0% | 34664.21 ±3.2% | – | 81.2 | 63.1 | 62.2 | – |
+| find "the zebra" 64 KiB | memmem (C) | 429.20 ±2.4% | 420.04 ±0.9% | 425.15 ±1.6% | 6159.28 ±3.0% | – | 14.4 | 14.4 | 14.2 | – |
+| find "the zebra" 64 KiB | string_view::find (C++) | 432.85 ±2.2% | 421.09 ±1.4% | 422.34 ±1.6% | 61272.84 ±3.2% | – | 142 | 144 | 152 | – |
+| find "the zebra" 64 KiB | memchr::memmem (Rust) | 438.32 ±3.5% | 422.49 ±1.2% | 429.61 ±2.4% | 828.55 ±2.3% | 901.74 ±2.8% | 1.89 | 1.92 | 2.03 | 2.1 |
+| find "the zebra" 64 KiB | str::find (Rust) | 425.98 ±1.8% | 421.31 ±1.8% | 424.36 ±1.8% | 25568.00 ±2.4% | 25744.11 ±2.3% | 60 | 60.5 | 58.5 | 61.3 |
+| find "the zebra" 64 KiB | mem.find (Zig) | 427.02 ±1.6% | 424.82 ±1.8% | 419.69 ±2.7% | 27652.92 ±2.5% | – | 64.8 | 62.9 | 64.8 | – |
+| find "zebra" 64 KiB | memmem (C) | 420.49 ±2.4% | 414.15 ±1.6% | 412.74 ±1.7% | 7231.04 ±4.6% | – | 17.2 | 16.9 | 16.9 | – |
+| find "zebra" 64 KiB | string_view::find (C++) | 421.38 ±1.0% | 412.68 ±1.2% | 412.98 ±2.2% | 425.74 ±0.9% | – | 1.01 | 1 | 1.02 | – |
+| find "zebra" 64 KiB | memchr::memmem (Rust) | 415.75 ±2.7% | 414.38 ±1.8% | 410.29 ±0.7% | 829.98 ±2.5% | 840.19 ±0.9% | 2 | 1.95 | 2.05 | 2.04 |
+| find "zebra" 64 KiB | str::find (Rust) | 420.17 ±2.5% | 415.25 ±2.9% | 413.76 ±1.6% | 8777.20 ±3.8% | 6793.28 ±2.2% | 20.9 | 16.5 | 18 | 16.6 |
+| find "zebra" 64 KiB | mem.find (Zig) | 423.47 ±2.9% | 413.36 ±2.8% | 419.65 ±2.3% | 39933.86 ±3.2% | – | 94.3 | 91.9 | 90 | – |
+| find "tehn" 64 KiB | memmem (C) | 706.55 ±2.8% | 670.23 ±1.0% | 669.46 ±0.8% | 9921.75 ±2.9% | – | 14 | 14.2 | 14 | – |
+| find "tehn" 64 KiB | string_view::find (C++) | 680.18 ±0.8% | 673.40 ±4.3% | 671.87 ±3.8% | 60593.37 ±0.4% | – | 89.1 | 92 | 94.8 | – |
+| find "tehn" 64 KiB | memchr::memmem (Rust) | 694.60 ±2.5% | 676.42 ±1.0% | 671.38 ±1.4% | 816.59 ±2.5% | 904.08 ±3.1% | 1.18 | 1.19 | 1.25 | 1.32 |
+| find "tehn" 64 KiB | str::find (Rust) | 690.35 ±3.1% | 681.99 ±2.7% | 671.41 ±2.8% | 20406.29 ±3.7% | 17459.83 ±3.6% | 29.6 | 25 | 26.3 | 25.8 |
+| find "tehn" 64 KiB | mem.find (Zig) | 712.97 ±1.7% | 672.48 ±2.1% | 674.26 ±1.9% | 129528.65 ±1.6% | – | 182 | 177 | 181 | – |
+| rfind "tehn" 64 KiB | string_view::rfind (C++) | 796.61 ±3.1% | 802.63 ±3.0% | 790.08 ±1.0% | 118497.52 ±1.8% | – | 149 | 167 | 148 | – |
+| rfind "tehn" 64 KiB | memchr::memmem::rfind (Rust) | 820.36 ±1.6% | 805.34 ±2.2% | 803.56 ±2.2% | 26912.88 ±4.0% | 27320.09 ±4.4% | 32.8 | 32.6 | 31.3 | 33.4 |
+| rfind "tehn" 64 KiB | str::rfind (Rust) | 827.04 ±1.0% | 800.49 ±2.6% | 795.61 ±2.3% | 19279.21 ±4.4% | 22649.13 ±3.6% | 23.3 | 23.3 | 27.7 | 27.7 |
+| rfind "tehn" 64 KiB | mem.findLast (Zig) | 823.99 ±2.6% | 802.55 ±1.9% | 793.35 ±2.2% | 113120.73 ±4.1% | – | 137 | 149 | 135 | – |
+| find any of "xyz" 64 KiB | strcspn (C) | 726.67 ±1.4% | 688.60 ±2.6% | 747.28 ±3.6% | 2654.81 ±2.6% | – | 3.65 | 3.62 | 3.29 | – |
+| find any of "xyz" 64 KiB | string_view::find_first_of (C++) | 697.00 ±4.1% | 689.30 ±2.9% | 732.76 ±2.3% | 130568.54 ±1.6% | – | 187 | 169 | 159 | – |
+| find any of "xyz" 64 KiB | memchr::memchr3 (Rust) | 729.60 ±4.8% | 683.24 ±2.7% | 758.02 ±4.0% | 657.77 ±5.1% | 628.18 ±1.5% | 0.902 | 0.929 | 0.834 | 0.912 |
+| find any of "xyz" 64 KiB | mem.findAny (Zig) | 726.11 ±5.0% | 699.93 ±2.6% | 735.93 ±2.6% | 54577.84 ±6.2% | – | 75.2 | 74.3 | 65.7 | – |
+| find any of 8 bytes 64 KiB | strcspn (C) | 1389.47 ±2.9% | 1403.73 ±5.8% | 1404.37 ±3.2% | 2585.21 ±3.3% | – | 1.86 | 1.8 | 1.78 | – |
+| find any of 8 bytes 64 KiB | string_view::find_first_of (C++) | 1379.71 ±2.8% | 1339.90 ±3.9% | 1404.62 ±4.4% | 130273.96 ±1.2% | – | 94.4 | 88.7 | 85.6 | – |
+| find any of 8 bytes 64 KiB | position over a table (Rust) | 1374.49 ±2.0% | 1337.93 ±5.5% | 1462.88 ±4.2% | 15678.35 ±4.2% | 15425.06 ±1.8% | 11.4 | 19.6 | 10.7 | 11.6 |
+| find any of 8 bytes 64 KiB | mem.findAny (Zig) | 1366.16 ±2.3% | 1378.02 ±4.2% | 1409.84 ±1.9% | 123360.58 ±2.3% | – | 90.3 | 87 | 81.5 | – |
 
 ## Contenders
 
@@ -550,13 +537,14 @@ The last column comes from each library as built here: its disassembly, and for 
 that makes it. crc32fast compiles its AVX-512 VPCLMULQDQ path on rustc 1.89 and later, and both flag sets' archives hold
 it; this Ryzen 9 7900 has the features, so `crc32fast` runs it in both sets. zlib-rs compiles its VPCLMULQDQ path only
 when AVX-512 is enabled at compile time, which neither set does, so it runs PCLMULQDQ. std's `crc32::update` chooses at
-run time too, the widest carry-less-multiply fold the processor runs, here the 512-bit one in both sets, and since plan
-`std-text-speed` so do `utf8::validate`'s kernel and `Str::find`'s pair search, here AVX2 in both sets, and since plan `std-string-additions` `Str::rfind`'s pair search and `Str::find_any`'s kernels, AVX2 here, and `pcmpestri` for texts below 32 bytes, which no row measures, and since plan `std-utf8-count-speed` `utf8::count`'s kernel, AVX2 in both sets, and since plan `std-bit-set` `BitSet::count`'s kernel, `vpopcntq` in both sets; the validation
-and search rows that predate that plan show portable code at default flags. Its other code is chosen at compile time;
-the `x86-64-v3` table is where both sides may use the same instructions. Rust's `str::from_utf8` is scalar code, a word at a time, in the `x86-64-v3`
-archive too: its disassembly there holds no vector register. Zig's `utf8CountCodepoints` skips ASCII a word at a time,
-then steps one sequence at a time by its lead byte; its source also decodes each sequence, only to report an error, and
-the loop's `catch unreachable` lets ReleaseFast drop that decoding, so like the other counts the row checks nothing.
+run time too: the widest carry-less-multiply fold the processor runs, here the 512-bit one in both sets. So do
+`utf8::validate`, `utf8::count`, `Str::find`, `Str::rfind` and `Str::find_any`, here with their AVX2 kernels in both
+sets, and `BitSet::count`, here with `vpopcntq` in both sets. `find_any` also has a `pcmpestri` path for texts below 32
+bytes, which no row measures. std's other code is chosen at compile time, so the `x86-64-v3` table is where both sides
+may use the same instructions. Rust's `str::from_utf8` is scalar code, a word at a time, in the `x86-64-v3` archive
+too: its disassembly there holds no vector register. Zig's `utf8CountCodepoints` skips ASCII a word at a time, then
+steps one sequence at a time by its lead byte; its source also decodes each sequence, only to report an error, and the
+loop's `catch unreachable` lets ReleaseFast drop that decoding, so like the other counts the row checks nothing.
 `mem.find` builds a Boyer–Moore–Horspool table of 256 entries on each call.
 
 The reference `rapidhash.h` declares its functions always inlined, so its loop holds the whole hash with no call. std's
@@ -567,7 +555,7 @@ Every arena contender reuses one region of 1 MiB, freed where std's loop resets:
 that capacity, and Zig's `FixedBufferAllocator` over a static buffer, called through `std.mem.Allocator`, its
 allocator interface, as Zig code calls it. Zig's `ArenaAllocator` over the page allocator is not compared: Zig 0.17.1's
 is thread-safe, pays an atomic add and a compare-and-swap per allocation, and took 1.5 to 3 times
-`FixedBufferAllocator`'s time.
+`FixedBufferAllocator`'s time in plan `std-arena-additions`'s measurements.
 
 ## How it measures
 
@@ -598,9 +586,10 @@ is thread-safe, pays an atomic add and a compare-and-swap per allocation, and to
   `-C target-cpu=x86-64-v3 -C target-feature=+pclmulqdq` to Rust and `-mcpu=x86_64_v3+pclmul` to Zig, on a processor
   that has every feature they enable; Zig gets `-mcpu=baseline` in `default`, since it compiles for the processor it
   runs on without one.
-  std chooses its code at compile time where the flags decide, and on x86-64 CRC-32, UTF-8 validation and
-  `Str::find` ask the processor where they cannot ([Instruction sets](build.md#instruction-sets)), so its other default
-  figures are of its portable or SSE2 code, while several contenders choose at run time (above).
+  std chooses its code at compile time where the flags decide. On x86-64, CRC-32, UTF-8 validation and counting,
+  `Str::find`, `rfind` and `find_any`, and `BitSet::count` ask the processor where the flags do not decide
+  ([Instruction sets](build.md#instruction-sets)), so its other default figures are of its portable or SSE2 code,
+  while several contenders choose at run time (above).
 - **Each language at its release settings.** Cove: the release profile, `-O2` with LTO and no asserts. C++: clang++ 20
   at `-O2`. Rust: cargo's release profile at `opt-level = 3`, with fat LTO, one codegen unit and `panic = "abort"`.
   Zig: `zig build-lib -OReleaseFast`, LLVM's `-O3` pipeline with every safety check off, its standard library compiled
@@ -621,46 +610,53 @@ The `std clang 22` columns change only the C compiler of Cove's build, from clan
 generated C with no warning; the `Rust LLVM 20` columns change only the Rust toolchain, from rustc 1.97.1 (LLVM 22) to
 1.89.0 (LLVM 20). Each column comes from a run of its own, not from one pair interleaved with the `std` or `Contender`
 column, so a difference within the two spreads is noise. std's own figure also moves from one run to the next as its
-code's layout changes: the `Ratio Rust LLVM 20` column divides by std's figure in that run, which the table does not
-show, so for the Rust rows compare the `Contender` and `Rust LLVM 20` figures directly. The rustc 1.97.1 archive is
-measured again in the `-O3` and clang 22 runs: a ratio there times std's figure in the same run gives the contender's
-time in that run, which shows how far one archive moves between runs. Below, a difference counts only where both flag
-sets show it, each from runs of its own; one that a single flag set shows is marked so, since one run per build cannot
-tell the compiler from code layout there.
+code's layout changes. The `Rust LLVM 20` run builds std as the `std` column's run does, so its std figures show how
+far the same build moves between two runs. The table does not show them: the `Ratio Rust LLVM 20` column divides by
+them, so for the Rust rows compare the `Contender` and `Rust LLVM 20` figures directly. They are in cove's output for
+each pair, which `run.py` sends to standard error, as are the rustc 1.97.1 archive's figures in the `-O3` and clang 22
+runs, which show how far one archive moves between runs; the figures below that the table lacks come from there.
+Below, a difference counts only where both flag sets show it, each from runs of its own, and where it is larger than
+the same build moved between its two runs. One that a single flag set shows is marked so, since one run per build
+cannot tell the compiler from code layout there.
 
-std on clang 22 against clang 20, the `std` and `std clang 22` columns:
+std on clang 22 against clang 20, the `std` and `std clang 22` columns, and `-O3` against `-O2`, the `std` and
+`std -O3` columns:
 
-- Sorting, hashing 16 bytes, parsing doubles and counting code points agree within 3% in both flag sets, and
-  `format_double`, hashing 4 KiB, `siphash13` and map puts within 5%.
-- Map lookups agree within 6% in both flag sets but for one pair: beside Zig's `StringHashMap` at default flags, the
-  clang 22 run's misses took 3.74 ns ±6.2% against 3.31, 13% more, where the other four miss rows agree within 4%.
-- Finding "the zebra" moves in opposite directions: 13 to 15% less on clang 22 with `x86-64-v3`, on all five of its
-  rows (5,617.50 ns against 6,480.13 beside `memmem`), and 3 to 6% more at default flags (6,500.38 against 6,172.20).
-  The two sets disagree, so the run shows code layout here, not a compiler. At `-O3` it agrees with `-O2` within 4% in
-  both sets.
-- One flag set only: finding "zebra" takes up to 5% less on clang 22 at default flags, on four of its five rows
-  (431.30 ns against 455.41 beside `memmem`), and agrees within 2% with `x86-64-v3`.
-- One flag set only: `format_int` takes 2 to 5% less on clang 22 with `x86-64-v3`, on all five rows (5.80 ns against
-  6.09 beside `fmt.printInt`), and agrees within 3% at default flags.
-- One flag set only: `parse_int` takes 1 to 10% longer on clang 22 at default flags, on all four rows (12.24 ns against
-  11.83 beside `strtoll`, 12.45 against 11.32 beside `fmt.parseInt`), and agrees within 2% with `x86-64-v3`.
-- CRC-32 takes up to 5% less on clang 22 on nine of its ten rows across the two sets, beyond the spreads only beside
-  `zlib-rs` and `hash.Crc32` at default flags (61.46 ns against 64.06 beside `hash.Crc32`). The tenth, `zlib-rs`'s
-  pair with `x86-64-v3`, shows 10% less because its `-O2` figure, 67.60 ±7.2%, stands above both other runs' 60.57
-  and 60.75.
-- Apart from that pair and the UTF-8 validation below, `-O3` agrees with `-O2` within 5% on every row in both sets but
-  one: `format_double` beside `zmij` at default flags, 17.87 ns at `-O3` against 16.72, 7% more, a row that agrees
-  within 1% with `x86-64-v3`.
-- UTF-8 validation at default flags, in the ASCII and Cyrillic rows, which ran std's portable code then, shows code
-  layout rather than a compiler. On the ASCII text the `-O2` run took 3,395.18 ns beside simdutf, while the `-O3` run
-  took 1,753.78, the clang 22 run 1,742.97 and the `Rust LLVM 20` run about 1,752 (881.39 ÷ 0.503): the same code, a
-  different build. On the Cyrillic text the `-O2` run took 34,875.44 ns, the `-O3` run 42,542.93, the clang 22 run
-  30,985.93 and the `Rust LLVM 20` run about 34,380 (24,170.07 ÷ 0.703). With the `x86-64-v3` flags, where the SSSE3
-  and AVX2 code runs, they agree within 3% on both texts. Since plan `std-text-speed`, std reads ASCII 64 bytes a step
-  and runs a kernel at any flags: in its run of 2026-12-07, the `-O2`, `-O3` and clang 22 columns took 504.58, 504.52
-  and 498.38 ns on the ASCII text beside simdutf at default flags, and 489.45, 518.78 and 519.58 on the text with an é
-  every 1 KiB, 6% apart. `str::from_utf8` keeps a swing of its own: in that run's `x86-64-v3` table the rustc 1.97.1
-  archive took 1,584.77 ns on ASCII beside std's `-O2` figure and about 806 to 816 beside the other two.
+- About a third of the works agree within 6% on clang 22 in both flag sets: `rapidhash`, `siphash13`,
+  `format_double`, parsing doubles, the stable sort, the heap's pushes and pops, the list's insert and remove, the
+  deque's queue and its pushes at the front, the builders' appends, `File::write_line`, finding "the zebra" and
+  "tehn", validating the text with an é every 1 KiB, `BitSet`'s insert and union, and the ordered map's gets of
+  identifiers.
+- On most other works some row differs by more, but the same `-O2` build moved as far between its two runs, so those
+  rows show the run, not the compiler. `Map`'s gets differ by up to 18% on clang 22, where the same build moved by
+  up to 30%. 100,000 pushes at the back of a `Deque` took 16 to 25% less on clang 22 at default flags and 29 to 33%
+  more with `x86-64-v3`, and the same build 16 to 24% less and 32 to 37% more: std's figure there takes one of two
+  levels from run to run ([Limits](#limits)).
+- Walking a 10,000-entry `Map` takes 24 to 37% longer on clang 22 at default flags and 50 to 56% longer with
+  `x86-64-v3`, on all five rows: 7,826.37 ns against 5,753.94 beside `flat_hash_map` at default flags, and 7,970.71
+  against 5,103.32 with `x86-64-v3`. The same build moved by 9% at most, and `-O3` agrees with `-O2` within 3%. On
+  clang 22, std's lead over `flat_hash_map` and Zig's `StringHashMap` is 1.06 to 1.40 instead of 1.71 to 2.07, and
+  Rust's `HashMap` takes 0.61 to 0.711 of std's time instead of 0.933 to 0.944.
+- One flag set only: CRC-32 takes 7 to 16% longer on clang 22 at default flags, on all five rows (72.40 ns against
+  62.62 beside `crc32fast`), where the same build moved by up to 10% the other way. With `x86-64-v3` it agrees within
+  2%.
+- One flag set only: counting code points takes 5 to 8% less on clang 22 at default flags (392.99 ns against 425.24
+  beside simdutf), where the same build moved within 2%, and 1 to 3% less with `x86-64-v3`.
+- One flag set only, with `x86-64-v3`: on clang 22, `BitSet`'s test of 1M random integers takes 9 to 14% less
+  (365,767.38 ns against 424,228.00 beside `bit-set`), validating the Cyrillic text 10 to 12% less, the deque's
+  random reads 5 to 7% less, and `SegmentedList::at` 21 to 23% less (1.32 ns against 1.69 beside `std::deque`). At
+  default flags they agree within 10%, as far as the same build moved there.
+- `SegmentedList`'s walk takes 32 to 37% less on clang 22 at default flags, and 5 to 7% less with `x86-64-v3`, as far
+  as the same build moved there. At default flags, clang 22's figure is the lower of the walk's two levels
+  ([Limits](#limits)), which `List`'s and `Vec`'s walks also reach on clang 20, so the run cannot tell the compiler
+  from the level.
+- At `-O3`, validating the text with an é every 1 KiB and the Cyrillic text takes 3 to 12% less at default flags and
+  10 to 15% less with `x86-64-v3`, on all six rows (2,786.19 ns against 3,287.74 on Cyrillic beside simdutf with
+  `x86-64-v3`). With `x86-64-v3` the same build moved within 2% there. One flag set only: `BitSet`'s walk of a set 1%
+  full takes 11 to 14% longer at `-O3` with `x86-64-v3`, where the same build moved within 3%.
+- Elsewhere a single row may differ by more than its spread while the other rows of its work do not. CRC-32 with
+  `x86-64-v3` took 14 and 18% longer at `-O3` beside zlib and libdeflate, and 1 to 2% beside the other three. Such a
+  row shows one pair's run, not a build.
 
 Rust on LLVM 20 against LLVM 22, the `Contender` and `Rust LLVM 20` columns. A row isolates the compiler only where its
 library source is the same in both releases. The crates are the same source on both toolchains, from `Cargo.lock`; the
@@ -668,7 +664,7 @@ standard library's sources, diffed between the two releases' `rust-src`:
 
 | Rust row | Its standard library source, 1.89.0 against 1.97.1 |
 | --- | --- |
-| `sort_unstable` | changed: the pivot read is bounds-checked, `choose_pivot` is `#[inline]`, the small sorts refactored |
+| `sort_unstable`, `sort_unstable_by` | changed: the pivot read is bounds-checked, `choose_pivot` is `#[inline]`, the small sorts refactored |
 | `sort` | changed: the pivot copy is read through `MaybeUninit`, the pivot read is bounds-checked and `choose_pivot` is `#[inline]` (shared with `sort_unstable`), the small sorts refactored |
 | `HashMap` | changed: hashbrown 0.15.4 against 0.17.1, its raw table rewritten |
 | `Display` | changed: integer formatting restructured, `fmt::write` rewritten |
@@ -677,40 +673,44 @@ standard library's sources, diffed between the two releases' `rust-src`:
 | `DefaultHasher` | the same code, its attributes and `const fn` changed |
 | `str::from_utf8`, `chars().count()` | unchanged but for one expression written with `is_multiple_of` |
 | `str::find` | unchanged on x86-64 |
+| `Vec` and the slice iterator, `VecDeque`, `BinaryHeap`, `BTreeMap`, `BufWriter` | changed |
 
-- On unchanged source, `memchr::memmem` is slower on LLVM 20 in both sets: 1,198.71 ns against 923.04 for "the zebra"
-  at default flags, where the 1.97.1 archive took about 874 and 910 in the `-O3` and clang 22 runs, and 933.03 against
-  850.04 with `x86-64-v3` (about 896 and 853 in those runs). "zebra" shows the same, 1,197.12 against 905.18 at
-  default flags (about 869 and 906) and 951.08 against 853.44 with `x86-64-v3` (about 889 and 849). LLVM 20 lies 30 to
-  32% above the archive's range at default flags and 4 to 7% above it with `x86-64-v3`.
-- `zmij`, `zlib-rs`, `DefaultHasher`, foldhash over 4 KiB, `str::parse` of an `f64` and `str::find` of "the zebra"
-  agree within 3% of the range the 1.97.1 archive covers in its three runs, in both sets, and so does `chars().count()`
-  in the `count` rows' run (1,830.59 ns against 1,841.73 to 1,964.92 at default flags, 1,832.78 against 1,818.53 to
-  1,851.64 with `x86-64-v3`).
-- One flag set only: `itoa`, unchanged, is 5% slower on LLVM 20 with `x86-64-v3` (5.20 ns against 4.87 to 4.93) and
-  within the archive's range at default flags (4.88 against 4.77 to 4.94); `str::parse` of an `i64`, unchanged, is 3%
-  faster on LLVM 20 at default flags (6.89 ns against 7.11 to 7.40) and within the range with `x86-64-v3` (7.15
-  against 7.11 to 7.28).
-- Of the rows whose source changed, `Display` is faster on 1.89 in both sets (14.98 ns against 16.08 to 16.54 at
-  default flags, 15.01 against 15.71 to 15.99 with `x86-64-v3`). `Debug` is slower on 1.89 with `x86-64-v3` only
-  (74.91 ns against 69.25 to 70.62) and within the range at default flags (71.39 against 71.39 to 75.83), and the
-  `HashMap` misses with foldhash are slower on 1.89 with `x86-64-v3` only (3.12 ns against 2.92 to 2.96) and within 1%
-  of the range at default flags (3.16 against 3.06 to 3.14); `sort_unstable`, `sort`, the `HashMap` puts with either
-  hasher and its hits with either hasher agree within 3% of the range the 1.97.1 archive covers. Those differences
-  belong to the library and the compiler together.
-- Five rows move as much between runs of the same archive as between the toolchains, so they say nothing about LLVM.
-  foldhash over 16 bytes took 0.75 ns in the `-O2` run at default flags, about 0.85 in the `-O3` run and 0.75 in the
-  clang 22 run, where LLVM 20 took 0.74; with `x86-64-v3` it took 0.75, about 0.73 and 0.74, where LLVM 20 took 0.86,
-  a difference one flag set shows. `str::find` of "zebra" took 7,681.73 ns in the `-O2` run at default flags, about
-  9,198 and 6,926 in the other two, where LLVM 20 took 7,152.01, and with `x86-64-v3` 7,083.42, about 8,815 and 7,552,
-  where LLVM 20 took 7,281.41. `str::from_utf8` of the ASCII text took 902.58 ns in the `-O2` run at default flags and
-  about 884 and 1,746 in the other two, against 881.39 on LLVM 20, and with `x86-64-v3` 884.97, about 883 and 1,723,
-  against 893.50. Of the Cyrillic text it took about 24,310 to 27,670 ns in the three runs at default flags and 25,050
-  to 29,020 with `x86-64-v3`, against 24,170.07 and 25,024.71 on LLVM 20. The `HashMap` misses with SipHash took
-  14.63 ns in the `-O2` run at default flags and about 16.78 and 13.30 in the other two, against 15.72 on LLVM 20, and
-  with `x86-64-v3` 15.87, about 15.05 and 15.87, against 15.50.
-- `crc32fast` took 78.02 ns ±10.4% on LLVM 20 at default flags, below the 86.33 to 91.38 of the 1.97.1 archive's
-  three runs, and 90.93 with `x86-64-v3`, above its 86.28 to 88.67: the two sets disagree.
+- On unchanged source, `memchr::memmem` is slower on LLVM 20 at default flags on all three texts, 21 to 40% above the
+  range the 1.97.1 archive covers in its three runs: 1,067.82 ns against 876.01 to 881.75 for "the zebra", 1,153.06
+  against 813.51 to 824.93 for "zebra" and 1,187.44 against 889.11 to 896.19 for "tehn". With `x86-64-v3` it is 3%
+  above for "the zebra" (901.74 against 809.12 to 871.94) and 8% above for "tehn" (904.08 against 804.35 to 835.98),
+  and within the range for "zebra" (840.19 against 809.29 to 841.99).
+- `zmij`, `DefaultHasher`, `crc32fast`, `str::parse` of an `f64`, `str::find` of "the zebra" and of "tehn",
+  `memchr::memchr3`, bumpalo's two rows and `bit-set`'s insert, test, count and walks agree within 3% of the range the
+  1.97.1 archive covers, in both sets.
+- One flag set only, at default flags: `bit-set`'s union is 34% slower on LLVM 20 (9,487.15 ns against 6,683.75 to
+  7,091.16), `chars().count()` 12% slower (1,950.36 against 1,619.46 to 1,745.23) and foldhash over 4 KiB 7% slower
+  (115.82 against 106.08 to 108.11), while zlib-rs is 6% faster (209.57 against 223.72 to 268.81) and
+  `memmem::rfind` 5% faster (24,699.67 against 25,883.32 to 28,584.43). With `x86-64-v3` each lies within 2% of the
+  archive's range, though there the archive's own union took 6,992.50 to 13,242.08. With `x86-64-v3` only, `itoa` is
+  4% slower on LLVM 20 (4.99 ns against 4.58 to 4.79). `str::from_utf8` of the Cyrillic text is 8% slower on LLVM 20
+  at default flags (27,528.47 ns against 24,927.07 to 25,385.95) and within the range with `x86-64-v3`. `str::parse`
+  of an `i64` is 4% slower on LLVM 20 at default flags and 2% faster with `x86-64-v3`: the two sets disagree.
+- Of the rows whose source changed, three are slower on 1.89 in both sets: `BTreeMap`'s walk (17.92 ms against 15.13
+  to 16.04 at default flags, 17.84 against 16.61 to 16.88 with `x86-64-v3`), `VecDeque`'s random reads (0.67 ns
+  against 0.60 to 0.61, and 0.67 against 0.63 to 0.65) and `BufWriter::write_all` eight times a line (12.56 ns against
+  11.25 to 11.99, and 12.32 against 11.29 to 11.75). At default flags only, the `HashMap` hits are 11 to 13% slower
+  on 1.89, `BTreeMap`'s misses 12%, `write!` into a `String` 11%, `BinaryHeap`'s hold of 1,000 pairs 8%, and
+  `sort_unstable_by` and `write!` on a `BufWriter` 6%, while `BufWriter::write_all` twice a line is 8% faster. With
+  `x86-64-v3` only, `Display` is 6% faster on 1.89, and `push_str` and `write!` over 1,000 lines 6 to 7% slower. The
+  other rows whose source changed agree within 4% of the archive's range in both sets. These differences belong to the
+  library and the compiler together.
+- Some rows move as much between runs of the same archive as between the toolchains, so they say nothing about LLVM.
+  `str::from_utf8` takes one of two levels from run to run: on the ASCII text it took 834.61 ns in the `-O2` run at
+  default flags and 1,744.98 and 1,729.18 in the other two, 910.87, 1,656.89 and 856.57 with `x86-64-v3`, and 799.72
+  and 852.55 on LLVM 20; the text with an é every 1 KiB moves alike. So its `Ratio` on those texts is 1.6 or 2.39 in
+  the `std` column and 3.1 to 4.09 in the `-O3` and clang 22 columns at default flags. The loop of `iter().position`
+  over a table, for any of 8 bytes, took 13,871.34 ns in the `-O2` run at default flags and about 27,000 in the other
+  three, and with `x86-64-v3` about 15,500 in three runs and 26,270.49 in the `-O3` run. `Vec`'s walk in the
+  `SegmentedList` rows takes one of two levels too ([Limits](#limits)). foldhash over 16 bytes (0.72 to 0.82 ns at
+  default flags), `str::find` of "zebra" (7,085.71 to 8,423.74 at default flags, 6,852.78 to 8,777.20 with
+  `x86-64-v3`) and the `HashMap` misses with SipHash (13.77 to 16.68 at default flags) moved by 14 to 28% between the
+  archive's own runs.
 
 ## Running it
 
@@ -722,12 +722,12 @@ $ make PROFILE=release bench-compare ZIG=/opt/zig/build/stage3/bin/zig > results
 It needs clang++ 20, cargo with the crates of `bench/compare/rust/Cargo.lock` in its cache (it runs `--offline
 --locked`), the rustup toolchain 1.89 (`rustup toolchain install 1.89`), clang 22 from apt.llvm.org (`llvm.sh 22`, with
 `llvm-22-dev`; `LLVM22_CONFIG` names another `llvm-config`), zlib and libdeflate (`zlib1g-dev`, `libdeflate-dev`),
-Abseil (`libabsl-dev`), {fmt} (`libfmt-dev`, used header-only), simdutf 9.5 or later (`make simdutf`) and Zig 0.17.1, exactly (`ZIG` names its `zig`; another
-release stops the run, since `zig/compare.zig` follows that release's standard library). It checks each before it builds
-anything and stops at the first one missing, with the fix. It builds a second cove, whose C compiler is clang 22, in
-`build/compare-clang22`, for this benchmark alone. Build steps and cove's output go to standard error, the Markdown
-alone to standard output. It takes about 8 minutes on the machine above, 16 with the first build of the clang 22 cove,
-and runs on a quiet machine best.
+Abseil (`libabsl-dev`), {fmt} (`libfmt-dev`, used header-only), simdutf 9.5 or later (`make simdutf`) and Zig 0.17.1,
+exactly (`ZIG` names its `zig`; another release stops the run, since `zig/compare.zig` follows that release's standard
+library). It checks each before it builds anything and stops at the first one missing, with the fix. It builds a second
+cove, whose C compiler is clang 22, in `build/compare-clang22`, for this benchmark alone. Build steps and cove's output
+go to standard error, the Markdown alone to standard output. It takes about 8 minutes on the machine above, 16 with the
+first build of the clang 22 cove, and runs on a quiet machine best.
 
 `bench/compare/source/third_party/rapidhash.h` is the reference as vendored; `run.py` checks its SHA-256 and stops
 when the file differs. To fetch it again:
@@ -744,29 +744,34 @@ $ curl -o bench/compare/source/third_party/rapidhash.h https://raw.githubusercon
 - The `x86-64-v3` set runs only on x86-64.
 - Zig's contenders are its standard library's alone; no Zig package is fetched.
 - Boost is not installed, so `boost::circular_buffer` is not compared.
-- `List`'s `extend` by 8 ints took 1.09 to 1.17 times the time of Rust's `Vec` and Zig's `ArrayList` in the release
-  profile (`Ratio` 0.852 to 0.92). At `-O3` and on clang 22 the same std code was level with `ArrayList` (1 to 1.01)
-  and took 1.05 to 1.10 times `Vec`'s time (0.911 to 0.954). Each loop is a compare, a `memcpy` call and an add; std's
-  differs from `Vec`'s by its test of an empty slice and by calling `memcpy` through the PLT where Rust calls it
-  through the GOT, and one run per build cannot tell those from code layout. `Vec`'s own loop moves as much between
-  builds: 1,098.92 ns at default flags, and 898.16 on LLVM 20.
-- The `SegmentedList` push of 1M `uint32_t` and walk rows take one of two levels from one benchmark process to the next,
-  on both sides of a pair alike: 0.20 or 0.41 ms per push loop for `SegmentedList`, `List` and `Vec`, and 70 or 105 µs
-  per walk at default flags, so a ratio of about 0.6 or 2 against `List` or `Vec` there compares two processes' levels,
-  not two containers. Within one level they are level (0.97 to 1.03). The cause, the heap's state or the pages the
-  elements land on, is not measured. In the `x86-64-v3` set, clang 20's `at` took 1.70 ns in the rows against
-  `std::deque` where it took 1.44 at default flags, and `std::deque` 0.92 to 0.93 of that time; compiled by clang 22 it
-  took 1.34 ns, 1.12 times as fast as `std::deque`. The loop is scalar in both sets.
-- `OrderedMap`'s put of 1M `uint64_t` keys took 192 to 216 ms in the pairs with `std::map` and Zig's `Treap` and 86 to
-  104 ms in the pairs with the two B-trees, whose loops free far fewer, larger blocks; the cause, perhaps the heap's state
-  after a million small frees, is not measured, and if it is that, the ratios against `std::map` and `Treap` there
-  understate std's lead. In the run of 2026-12-08 std's gets of 1M keys also read lower in the default table's pairs
-  with `Treap`; in this one they read 132 to 144 ns there, against 131 to 175 in its other pairs, within the spread.
-- `OrderedMap`'s get of an identifier took 0.99 to 1.03 times the time of Rust's `BTreeMap` (Ratio 0.967 to 1.01),
-  level within the spread but not clearly at parity. Plan `generic-ord-compare` took one `memcmp` per node visited off
-  it, stopping each node's search at an equal key with one three-way `compare`: in a run on the same day with the
-  earlier search, std took 87 to 95 ns where it now takes 82 to 87, and the ratio was 0.878 to 0.956. perf put 46% of
-  the row's cycles in glibc's `memcmp` before that change (plan `std-ordered-map`); what remains of the gap is not
-  measured apart.
+- `List`'s `extend` by 8 ints took 1.05 to 1.28 times the time of Rust's `Vec` (`Ratio` 0.784 to 0.948) and up to
+  1.19 times that of Zig's `ArrayList` (0.842 to 1.01) in the release profile and at `-O3`, and was level with both on
+  clang 22 (0.986 to 0.997). std's figure in the `std` column at default flags, 1,370 ns, is high for its build: the
+  same build took 1,157.32 to 1,260.63 ns in the `Rust LLVM 20` run. Each loop is a compare, a `memcpy` call and an
+  add; std's differs from `Vec`'s by its test of an empty slice and by calling `memcpy` through the PLT where Rust calls
+  it through the GOT, and one run per build cannot tell those from code layout. `Vec`'s own loop moves too: 1,053.33 to
+  1,163.77 ns in the 1.97.1 archive's runs.
+- `Deque`'s 100,000 pushes at the back take one of two levels from one run to the next, about 30 or 40 µs (29,260 to
+  32,467 ns, or 38,002 to 42,421), the same build at both, while the contenders' figures move less. The `std`
+  column's run read the higher level at default flags and the lower with `x86-64-v3`, so std's lead there reads 1.10
+  to 2.37 at default flags and 1.43 to 2.59 with `x86-64-v3`.
+- The `SegmentedList` push of 1M `uint32_t` and walk rows take one of two levels from one benchmark process to the next:
+  about 0.2 or 0.4 ms per push loop for `SegmentedList` and `List`, while `Vec`'s read 0.40 to 0.44 ms in every run,
+  and 70 or 105 µs per walk at default flags for all three. So a ratio of 0.51 to 0.67, or about 2, against `List` or
+  `Vec` there compares two processes' levels, not two containers. At the same level the walks are level (0.961 to
+  1.02), and so are the pushes at the higher level (0.965 to 0.998); at the lower level, `SegmentedList`'s pushes took
+  0.19 to 0.22 ms and `List`'s 0.21 to 0.27, 1.19 to 1.21 times as long where both read low in one pair. The cause,
+  the heap's state or the pages the elements land on, is not measured. In the `x86-64-v3` set, clang 20's `at` took
+  1.63 to 1.69 ns in the rows against `std::deque`, where it took 1.30 to 1.31 at default flags, and `std::deque` took
+  0.915 to 0.957 of its time; compiled by clang 22 it took 1.32 ns, 1.17 times as fast as `std::deque`. The loop is
+  scalar in both sets.
+- `OrderedMap`'s put of 1M `uint64_t` keys took 208 to 222 ms in the pairs with `std::map` and Zig's `Treap` and 97 to
+  108 ms in the pairs with the two B-trees, whose loops free far fewer, larger blocks; the cause, perhaps the heap's
+  state after a million small frees, is not measured, and if it is that, the ratios against `std::map` and `Treap`
+  there understate std's lead.
+- `OrderedMap`'s get of an identifier took 0.97 to 1.04 times the time of Rust's `BTreeMap` (`Ratio` 0.965 to 1.03):
+  level within the spread in five of its six pairs, and behind it in clang 22's at default flags, so not clearly at
+  parity. Plan `generic-ord-compare` took one `memcmp` per node visited off it, stopping each node's search at an equal
+  key with one three-way `compare`; what remains of the gap is not measured apart.
 - The machine is WSL2 on Windows, whose timer and scheduling add noise; the spread shows how much.
 - The figures are of one machine and one commit, which the header names; a later commit may differ.
