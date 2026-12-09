@@ -487,10 +487,11 @@ private:
         }
     }
 
-    /** Give `sink` the methods the bounds of the type parameter `type` declare, with `type` for `Self` (spec 8.7). */
+    /** Give `sink` the methods of type parameter `type`'s bounds that a body may call, `type` for `Self` (spec 8.7). */
     void bound_methods(const SemType *type, const MemberSink &sink) {
         for (const NamePath &bound : type->param->bounds) {
-            const TraitDecl *trait = bound.sym != nullptr ? bound.sym->trait_def : nullptr;
+            const TraitDecl *trait =
+                bound.sym != nullptr && callable_on_bound(*bound.sym) ? bound.sym->trait_def : nullptr;
             Substitution self = trait != nullptr ? Substitution{{&trait->self_param, type}} : Substitution{};
 
             for (const DeclGroup *group : trait != nullptr ? trait->items : std::vector<DeclGroup *>{}) {

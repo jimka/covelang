@@ -158,3 +158,15 @@ impl<T: ops::Ord> Sorted<T> {
 
     T first() { return self.items[0]; }
 }
+
+/** Ord's three-way compare on a bounded T: -1, 0 or 1 for a built-in type, the impl's result for a struct. */
+int order<T: ops::Ord>(T a, T b) { return a.compare(&b); }
+
+/** The three-way compare on a receiver that is not an lvalue, which is copied. */
+int order_max<T: ops::Ord>(T a, T b) { return max<T>(a, b).compare(&a); }
+
+/** The three-way compare evaluates each operand once, so `*i` and `*j` advance once each. */
+int order_once<T: ops::Ord>(const T *items, size_t *i, size_t *j) { return items[(*i)++].compare(&items[(*j)++]); }
+
+/** The three-way compare's argument converts to `const T *` as a call's does, in every copy. */
+int order_void<T: ops::Ord>(T a, const void *b) { return a.compare(b); }

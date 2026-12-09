@@ -388,6 +388,19 @@ bool expands_as_macro(const Expr *call, const std::string &callee) {
 }
 
 /**
+ * `a.compare(&b)` of ops::Ord in a copy for a type that satisfies it as C does (spec 8.8): each value read once into its
+ * temporary, the argument converted to `const T *` as a call converts it, then -1, 0 or 1 by C's `<` and `>`.
+ */
+std::string three_way_text(const Expr *call) {
+    std::string a = temporary_name(call, VALUE_TEMPORARY);
+    std::string b = temporary_name(call, ADDRESS_TEMPORARY);
+    std::string type = c_type_spelling(active_instances().substituted(call->receiver_type));    // T, qualifiers kept
+
+    return "((" + a + " = *(" + receiver_text(call) + ")), (" + b + " = *(const typeof(" + type + ") *){ " +
+           expr_text(call->args.front()) + " }), " + a + " < " + b + " ? -1 : " + a + " > " + b + ")";
+}
+
+/**
  * A call; a call of an impl function prints its C name, or a generic one its copy's (spec 8.6), a bound's method the
  * function of the impl for the copy's type (spec 8.7), and the receiver the type checker recorded, a call of a copy
  * prints the copy's name (spec 7.5), an `[[inline]]` call of a generic its always-inline copy's, one of a generic with
@@ -420,6 +433,11 @@ std::string call_text(const Expr *expr) {
         : inline_call != nullptr || !functions.empty()
             ? active_instances().name_text(named->name, false, inline_call, functions)
             : expr_text(expr->lhs);
+
+    // A bound's method with no impl function is Ord's compare on a type that satisfies it as C does (spec 8.8).
+    if (expr->bound_trait != nullptr && callee.empty()) {
+        return three_way_text(expr);
+    }
 
     // A generic callee's name above already is its copy's, so inline_copy_name is for one that is not generic.
     bool has_copy = expr->inline_callee != nullptr && inline_call == nullptr;

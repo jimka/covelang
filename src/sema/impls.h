@@ -162,6 +162,12 @@ const OperatorTrait *find_operator(std::string_view op);
 /** The first operator trait row of `trait`, null unless it is one of std::ops's operator traits (spec 8.8). */
 const OperatorTrait *find_operator_trait(const Symbol &trait);
 
+/**
+ * True if a generic body may call the methods of trait `trait` on a type parameter it bounds: any trait's but an
+ * operator trait's, whose operators say what its function does, apart from Ord's three-way compare (spec 8.7, 8.8).
+ */
+bool callable_on_bound(const Symbol &trait);
+
 /** True if `type` satisfies operator trait `trait` with no impl, as C defines its operators (spec 8.8). */
 bool satisfies_intrinsically(const SemType *type, std::string_view trait);
 

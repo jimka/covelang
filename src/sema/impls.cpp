@@ -222,6 +222,12 @@ const OperatorTrait *find_operator_trait(const Symbol &trait) {
     return in_ops && row != OPERATORS.end() ? &*row : nullptr;
 }
 
+bool callable_on_bound(const Symbol &trait) {
+    const OperatorTrait *row = find_operator_trait(trait);
+
+    return row == nullptr || row->trait == "Ord";
+}
+
 /**
  * Spec 8.8: `Eq` arithmetic types and pointers, `Ord` also but no function pointers or complex types, the others
  * arithmetic builtins and vectors. Vectors meet neither `Eq` nor `Ord`, since their `==` gives one `bool` and `<` a

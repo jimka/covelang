@@ -3,11 +3,13 @@ import box { Stack, Sorted };
 import geo;
 import show;
 import std::io;
+import std::types;
 
 double half(int x) { return x / 2.0; }
 
 struct Holder { geo::Point p; }
 struct Row { geo::Point a[2]; }
+enum Color { RED, BLUE };
 
 int main(void) {
     io::printf("%d\n", box::max<int>(3, 5));
@@ -88,6 +90,31 @@ int main(void) {
     const Row row = { { p, q } };
     volatile geo::Point vq = { 1, 9 };
     io::printf("%d %d %d %d %d\n", row.a[1] < p, *row.a < q, box::first_less<geo::Point>(&sp, p), vq < p, p < vq);
+
+    // Ord's three-way compare on a bounded T (spec 8.8).
+    const char word[] = "ab";
+    io::printf("%d %d %d\n", box::order<int>(3, 5), box::order<int>(5, 3), box::order<int>(4, 4));
+    io::printf("%d %d\n", box::order<uint64_t>(UINT64_MAX, 1), box::order<const int>(2, 2));
+    io::printf("%d %d %d\n", box::order<double>(2.5, 2.5), box::order<double>(1.0, 2.0),
+               box::order<double>(__builtin_nan(""), 1.0));
+    io::printf("%d %d\n", box::order<const char *>(&word[0], &word[1]), box::order<enum Color>(RED, BLUE));
+    io::printf("%d %d %d\n", box::order<geo::Point>(q, p), box::order<geo::Point>(p, q), box::order<geo::Point>(p, p));
+    io::printf("%d %d\n", box::order_max<int>(3, 5), box::order_max<geo::Point>(q, p));
+
+    size_t i = 0;
+    size_t j = 1;
+    int once = box::order_once<int>(ints, &i, &j);
+    io::printf("%d %zu %zu\n", once, i, j);
+
+    geo::Point pts[] = { p, q };
+    i = 0;
+    j = 1;
+    once = box::order_once<geo::Point>(pts, &i, &j);
+    io::printf("%d %zu %zu\n", once, i, j);
+
+    int four = 4;
+    io::printf("%d %d\n", box::order_void<int>(3, &four), box::order_void<geo::Point>(p, &q));
+    io::printf("%d\n", box::order<volatile int>(2, 3));
 
     return 0;
 }

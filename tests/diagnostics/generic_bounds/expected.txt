@@ -8,7 +8,6 @@ main.cove:47:12: error: 'struct Num' does not satisfy the bound 'Ord' of type pa
 main.cove:31:14: error: '==' on type parameter 'T' needs the bound 'Eq' from std::ops, as in '<T: ops::Eq>' (spec 8.8)
 main.cove:32:14: error: '+' on type parameter 'T' needs the bound 'Add' from std::ops, as in '<T: ops::Add>' (spec 8.8)
 main.cove:33:14: error: both operands of '<' must have type 'T' (spec 8.8)
-main.cove:34:13: error: 'compare' of trait 'Ord' is reached through its operator, as in 'a < b' (spec 8.8)
 main.cove:35:7: error: 'show' is declared by more than one bound of type parameter 'T' (Show, Print) (spec 8.7)
 main.cove:36:7: error: 'T' has no method 'missing': no bound of type parameter 'T' declares it (spec 8.7)
 main.cove:37:7: error: 'zero' is a static function of trait 'Print'; a generic body cannot call a bound's static functions yet (spec 8.7)
@@ -29,3 +28,5 @@ main.cove:67:14: error: '==' on 'struct Stack<struct Vec2>' needs an impl of 'Eq
 main.cove:71:14: error: '+' on 'struct Cell' needs an impl of 'Add' from std::ops that applies to it (spec 8.8)
 main.cove:78:47: error: 'Hash::hash' cannot be called through a pointer to type parameter 'T'; call it as 'p.hash()', which calls the bound's method (spec 8.7)
 main.cove:85:23: error: 'int[]' does not implement trait 'Hash'
+main.cove:88:55: error: 'equals' of trait 'Eq' is reached through its operator, as in 'a == b' (spec 8.8)
+main.cove:89:53: error: 'compare' on 'T' reads both values into temporaries, so it is allowed only in a function body (spec 8.8)

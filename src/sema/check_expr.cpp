@@ -988,8 +988,8 @@ void Checker::note_temporary(const Expr *expr) {
 }
 
 /**
- * Record that a vector operation `expr` stores a value of `type` in its temporary at `level`, declared before the
- * statement being checked (spec 7.11); an error outside a function body, where there is no statement.
+ * Record that `expr`, a vector operation or a bound's `compare`, stores a value of `type` in its temporary at `level`,
+ * declared before the statement being checked (spec 7.11, 8.8); an error outside a function body, with no statement.
  */
 void Checker::hold_temporary(Expr *expr, VectorTemporary level, const SemType *type) {
     if (_statement == nullptr) {
