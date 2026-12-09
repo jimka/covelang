@@ -1,0 +1,51 @@
+// The hint after a call of a method that is not const on a const receiver (spec 3.1): the const method of the same
+// impl or trait named as the method without `_mut`, else, where that impl or trait is in the source root, to declare
+// the method const, else none, as std's methods cannot be changed.
+import std::list { List };
+import std::map { Map };
+import std::deque { Deque };
+
+struct Counter { int n; }
+
+impl Counter {
+    int value() const { return self.n; }
+    int *value_mut() { return &self.n; }
+    void step() { self.n++; }
+    void step_mut() { self.n++; }
+    void reset() { self.n = 0; }
+}
+
+trait Cells {
+    const int *cell() const;
+    int *cell_mut();
+}
+
+impl Cells for Counter {
+    const int *cell() const { return &self.n; }
+    int *cell_mut() { return &self.n; }
+}
+
+impl List<int> {
+    void tidy() { self.clear(); }
+}
+
+void cells<T: Cells>(const T *p) { (void)p.cell_mut(); }
+
+void project(const Counter *c, const List<int> *v) {
+    (void)c.value_mut();
+    c.step_mut();
+    c.reset();
+    (void)c.cell_mut();
+    (void)Cells::cell_mut(c);
+    v.tidy();
+}
+
+void library(const List<int> *v, const Map<int, int> *m, const Deque<int> *d) {
+    (void)v.at_mut(0);
+    (void)m.get_mut(1);
+    (void)v.iter_mut();
+    v.clear();
+    (void)d.make_contiguous();
+}
+
+int main(void) { return 0; }
