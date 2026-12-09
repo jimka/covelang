@@ -786,18 +786,9 @@ var fixed_buffer: [ARENA_SIZE]u8 align(16) = undefined;
 /// The FixedBufferAllocator every arena loop reuses.
 var fixed = std.heap.FixedBufferAllocator.init(&fixed_buffer);
 
-/// The ArenaAllocator every arena loop reuses, over the page allocator; reset with retain_capacity, it keeps one chunk
-/// as large as the most it held, so after the first pass no loop asks the page allocator for memory.
-var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
-
 /// Frees everything fixed allocated.
 fn resetFixed() void {
     fixed.reset();
-}
-
-/// Frees everything arena allocated, keeping its memory.
-fn resetArena() void {
-    _ = arena.reset(.retain_capacity);
 }
 
 /// Allocator.create of n linked nodes from `allocator`, freed by `reset` every CHAIN nodes, as std_nodes.
@@ -848,19 +839,9 @@ export fn zig_arena_nodes_fixed(in: *Inputs, n: usize) void {
     nodes(in, n, fixed.allocator(), resetFixed);
 }
 
-/// ArenaAllocator's create of n linked nodes, as std_nodes.
-export fn zig_arena_nodes(in: *Inputs, n: usize) void {
-    nodes(in, n, arena.allocator(), resetArena);
-}
-
 /// FixedBufferAllocator's dupe of each identifier, as std_copy.
 export fn zig_arena_copy_fixed(in: *Inputs, n: usize) void {
     copies(in, n, fixed.allocator(), resetFixed);
-}
-
-/// ArenaAllocator's dupe of each identifier, as std_copy.
-export fn zig_arena_copy(in: *Inputs, n: usize) void {
-    copies(in, n, arena.allocator(), resetArena);
 }
 
 /// list_test.cove's checksum of items from start: the running value times 31 plus each int as u32, in order.

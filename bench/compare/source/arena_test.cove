@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::mem::arena's make<T> and copy_str, allocating linked 16-byte nodes and copying identifiers, against a plain
-// bump allocator in C, C++'s std::pmr::monotonic_buffer_resource, Rust's bumpalo and Zig's FixedBufferAllocator and
-// ArenaAllocator (docs/performance.md).
+// bump allocator in C, C++'s std::pmr::monotonic_buffer_resource, Rust's bumpalo and Zig's FixedBufferAllocator
+// (docs/performance.md).
 import harness;
 import foreign;
 import std::mem::arena { Arena, GUARD_SIZE, Error, Str };
@@ -155,7 +155,6 @@ static void c_copy(Inputs *in, size_t n) {
     harness::measure("Arena make, 16-byte node", std_nodes, "pmr::monotonic_buffer_resource (C++)", cxx_arena_nodes);
     harness::measure("Arena make, 16-byte node", std_nodes, "bumpalo Bump::alloc (Rust)", rust_arena_nodes);
     harness::measure("Arena make, 16-byte node", std_nodes, "FixedBufferAllocator (Zig)", zig_arena_nodes_fixed);
-    harness::measure("Arena make, 16-byte node", std_nodes, "ArenaAllocator (Zig)", zig_arena_nodes);
 }
 
 [[bench]] void copies_identifiers() {
@@ -165,7 +164,6 @@ static void c_copy(Inputs *in, size_t n) {
                      cxx_arena_copy);
     harness::measure("Arena copy_str, identifier", std_copy, "bumpalo alloc_str (Rust)", rust_arena_copy);
     harness::measure("Arena copy_str, identifier", std_copy, "FixedBufferAllocator dupe (Zig)", zig_arena_copy_fixed);
-    harness::measure("Arena copy_str, identifier", std_copy, "ArenaAllocator dupe (Zig)", zig_arena_copy);
 }
 
 /** The cases of the same-answer test: below one chain, one chain, several chains and two passes over the keys. */
@@ -187,9 +185,9 @@ static void check_alike(const char *const *names, const Loop *loops, size_t coun
 
 [[test]] void allocates_alike() {
     prepare();
-    const char *names[] = { "std", "bump", "pmr", "bumpalo", "FixedBufferAllocator", "ArenaAllocator" };
-    Loop nodes[] = { std_nodes, c_nodes, cxx_arena_nodes, rust_arena_nodes, zig_arena_nodes_fixed, zig_arena_nodes };
-    Loop copies[] = { std_copy, c_copy, cxx_arena_copy, rust_arena_copy, zig_arena_copy_fixed, zig_arena_copy };
+    const char *names[] = { "std", "bump", "pmr", "bumpalo", "FixedBufferAllocator" };
+    Loop nodes[] = { std_nodes, c_nodes, cxx_arena_nodes, rust_arena_nodes, zig_arena_nodes_fixed };
+    Loop copies[] = { std_copy, c_copy, cxx_arena_copy, rust_arena_copy, zig_arena_copy_fixed };
 
     check_alike(names, nodes, sizeof(nodes) / sizeof(nodes[0]));
     check_alike(names, copies, sizeof(copies) / sizeof(copies[0]));

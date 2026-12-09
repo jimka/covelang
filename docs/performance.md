@@ -49,12 +49,10 @@ default
 | Arena make, 16-byte node | pmr::monotonic_buffer_resource (C++) | 0.64 ±3.7% | 0.63 ±2.6% | 0.63 ±2.2% | 2.32 ±0.9% | – | 3.65 | 3.7 | 3.67 | – |
 | Arena make, 16-byte node | bumpalo Bump::alloc (Rust) | 0.63 ±1.1% | 0.63 ±1.0% | 0.63 ±0.6% | 0.64 ±1.6% | 0.64 ±1.5% | 1.02 | 1 | 1.01 | 0.978 |
 | Arena make, 16-byte node | FixedBufferAllocator (Zig) | 0.63 ±1.9% | 0.64 ±9.2% | 0.63 ±1.0% | 1.37 ±0.3% | – | 2.16 | 2.14 | 2.24 | – |
-| Arena make, 16-byte node | ArenaAllocator (Zig) | 0.63 ±1.7% | 0.63 ±1.8% | 0.63 ±1.3% | 4.05 ±1.2% | – | 6.4 | 6.41 | 6.86 | – |
 | Arena copy_str, identifier | bump allocator and memcpy (C) | 2.81 ±2.6% | 2.76 ±0.8% | 3.01 ±1.0% | 3.04 ±2.5% | – | 1.08 | 1.09 | 0.867 | – |
 | Arena copy_str, identifier | monotonic_buffer_resource, memcpy (C++) | 2.81 ±2.5% | 2.76 ±0.6% | 3.01 ±1.6% | 4.82 ±1.0% | – | 1.71 | 1.68 | 1.56 | – |
 | Arena copy_str, identifier | bumpalo alloc_str (Rust) | 2.81 ±1.3% | 2.78 ±1.0% | 3.07 ±2.8% | 2.81 ±1.7% | 2.79 ±2.1% | 1 | 0.936 | 0.867 | 1.01 |
 | Arena copy_str, identifier | FixedBufferAllocator dupe (Zig) | 2.78 ±1.8% | 2.78 ±2.7% | 2.98 ±2.5% | 4.21 ±1.8% | – | 1.51 | 1.42 | 1.28 | – |
-| Arena copy_str, identifier | ArenaAllocator dupe (Zig) | 2.81 ±2.8% | 2.79 ±1.1% | 3.02 ±2.7% | 6.30 ±1.5% | – | 2.24 | 2.07 | 1.93 | – |
 | Builder append, line | absl::StrAppend (C++) | 11.48 ±2.3% | 11.43 ±1.8% | 11.50 ±1.5% | 29.94 ±1.5% | – | 2.61 | 2.6 | 2.64 | – |
 | Builder append, line | std::string += (C++) | 11.44 ±3.7% | 11.74 ±2.7% | 11.51 ±2.1% | 19.49 ±2.1% | – | 1.7 | 1.7 | 1.74 | – |
 | Builder append, line | push_str with itoa (Rust) | 11.47 ±2.5% | 11.49 ±0.6% | 11.68 ±2.2% | 13.62 ±1.1% | 14.06 ±0.8% | 1.19 | 1.19 | 1.19 | 1.22 |
@@ -288,12 +286,10 @@ x86-64-v3
 | Arena make, 16-byte node | pmr::monotonic_buffer_resource (C++) | 0.63 ±1.6% | 0.63 ±1.4% | 0.64 ±1.6% | 2.32 ±1.3% | – | 3.66 | 3.63 | 3.59 | – |
 | Arena make, 16-byte node | bumpalo Bump::alloc (Rust) | 0.64 ±1.2% | 0.63 ±1.0% | 0.63 ±1.2% | 0.64 ±1.0% | 0.63 ±0.8% | 1.01 | 1.01 | 1.01 | 0.937 |
 | Arena make, 16-byte node | FixedBufferAllocator (Zig) | 0.63 ±0.7% | 0.63 ±0.6% | 0.63 ±0.8% | 1.34 ±1.1% | – | 2.14 | 2.13 | 2.2 | – |
-| Arena make, 16-byte node | ArenaAllocator (Zig) | 0.64 ±1.3% | 0.64 ±2.2% | 0.63 ±1.4% | 4.10 ±0.9% | – | 6.4 | 6.35 | 6.42 | – |
 | Arena copy_str, identifier | bump allocator and memcpy (C) | 3.00 ±0.7% | 3.00 ±1.9% | 2.78 ±0.8% | 2.61 ±0.8% | – | 0.872 | 1 | 1.09 | – |
 | Arena copy_str, identifier | monotonic_buffer_resource, memcpy (C++) | 2.97 ±0.7% | 3.01 ±1.8% | 2.77 ±1.0% | 4.66 ±1.0% | – | 1.57 | 1.49 | 1.75 | – |
 | Arena copy_str, identifier | bumpalo alloc_str (Rust) | 3.00 ±1.8% | 3.00 ±1.0% | 2.77 ±2.2% | 2.45 ±1.0% | 2.44 ±1.7% | 0.815 | 0.859 | 0.936 | 0.873 |
 | Arena copy_str, identifier | FixedBufferAllocator dupe (Zig) | 3.01 ±2.5% | 2.97 ±1.8% | 2.77 ±0.5% | 3.59 ±2.3% | – | 1.19 | 1.3 | 1.45 | – |
-| Arena copy_str, identifier | ArenaAllocator dupe (Zig) | 2.99 ±2.1% | 2.98 ±1.6% | 2.79 ±1.8% | 5.55 ±1.4% | – | 1.85 | 1.83 | 2.2 | – |
 | Builder append, line | absl::StrAppend (C++) | 11.60 ±1.5% | 11.46 ±0.4% | 11.32 ±3.2% | 29.89 ±1.1% | – | 2.58 | 2.59 | 2.63 | – |
 | Builder append, line | std::string += (C++) | 11.63 ±7.1% | 11.49 ±1.1% | 11.33 ±2.1% | 19.54 ±1.6% | – | 1.68 | 1.68 | 1.73 | – |
 | Builder append, line | push_str with itoa (Rust) | 11.58 ±1.1% | 11.52 ±1.5% | 11.35 ±1.1% | 14.04 ±1.9% | 14.12 ±1.2% | 1.21 | 1.23 | 1.2 | 1.21 |
@@ -545,7 +541,7 @@ x86-64-v3
 | `bit_set::BitSet<u64>` | bit-set 0.8.0, over bit-vec 0.8.0 | compiled with the run's flags | no |
 | `crc32fast` | crc32fast 1.5.2 | compiled with the run's flags | yes: AVX-512 VPCLMULQDQ, PCLMULQDQ or a table |
 | `zlib_rs::crc32::crc32` | zlib-rs 0.6.8 | compiled with the run's flags, its default features | yes: PCLMULQDQ or a table |
-| `mem.sortUnstable`, `mem.sort`, `StringHashMap`, `AutoArrayHashMapUnmanaged`, `fmt.printInt`, `fmt.float.render`, `fmt.parseInt`, `fmt.parseFloat`, `hash.XxHash3`, `hash.Wyhash`, `SipHash64(1, 3)`, `hash.Crc32`, `unicode.utf8ValidateSlice`, `unicode.utf8CountCodepoints`, `mem.find`, `mem.findLast`, `mem.findAny`, `ArrayList(u8)` with `ensureUnusedCapacity`, `appendSliceBounded`, `fmt.printInt` and `print`, and over a buffer by `initBuffer`, `heap.FixedBufferAllocator` over 1 MiB and `heap.ArenaAllocator` over the page allocator, with `create` and `dupe`, `ArrayList(i32)` with `insert`, `orderedRemove` and `appendSlice`, `PriorityQueue` with `ensureTotalCapacityPrecise`, `push` and `pop`, `Deque` with `pushBack`, `pushFront`, `popFront` and `at`, `bit_set.DynamicBitSet` with `set`, `isSet`, `setUnion`, `count` and `iterator`, `Treap` with `getEntryFor`, `inorderIterator` and `next`, its nodes allocated one by one, `Io.File.Writer` over a 64 KiB buffer, streaming, with `writeAll`, `writeByte` and `print`, on `Io.Threaded`'s single-threaded `Io` | the standard library of Zig 0.17.1 | compiled from source with the loops, with the run's `-mcpu` | no: `utf8ValidateSlice` and `mem.find` take their vector width from `-mcpu` at compile time; `hash.Crc32` reads a table one byte at a time |
+| `mem.sortUnstable`, `mem.sort`, `StringHashMap`, `AutoArrayHashMapUnmanaged`, `fmt.printInt`, `fmt.float.render`, `fmt.parseInt`, `fmt.parseFloat`, `hash.XxHash3`, `hash.Wyhash`, `SipHash64(1, 3)`, `hash.Crc32`, `unicode.utf8ValidateSlice`, `unicode.utf8CountCodepoints`, `mem.find`, `mem.findLast`, `mem.findAny`, `ArrayList(u8)` with `ensureUnusedCapacity`, `appendSliceBounded`, `fmt.printInt` and `print`, and over a buffer by `initBuffer`, `heap.FixedBufferAllocator` over 1 MiB, with `create` and `dupe`, `ArrayList(i32)` with `insert`, `orderedRemove` and `appendSlice`, `PriorityQueue` with `ensureTotalCapacityPrecise`, `push` and `pop`, `Deque` with `pushBack`, `pushFront`, `popFront` and `at`, `bit_set.DynamicBitSet` with `set`, `isSet`, `setUnion`, `count` and `iterator`, `Treap` with `getEntryFor`, `inorderIterator` and `next`, its nodes allocated one by one, `Io.File.Writer` over a 64 KiB buffer, streaming, with `writeAll`, `writeByte` and `print`, on `Io.Threaded`'s single-threaded `Io` | the standard library of Zig 0.17.1 | compiled from source with the loops, with the run's `-mcpu` | no: `utf8ValidateSlice` and `mem.find` take their vector width from `-mcpu` at compile time; `hash.Crc32` reads a table one byte at a time |
 
 `boost::dynamic_bitset` is not installed and Rust's `fixedbitset` and `bitvec` are not in cargo's cache, so they are not
 measured.
@@ -568,10 +564,10 @@ The reference `rapidhash.h` declares its functions always inlined, so its loop h
 
 Every arena contender reuses one region of 1 MiB, freed where std's loop resets: the C bump allocator over one `malloc`,
 `monotonic_buffer_resource` over a static buffer with no upstream memory, bumpalo's `Bump` made once per thread with
-that capacity, Zig's `FixedBufferAllocator` over a static buffer, and its `ArenaAllocator` over the page allocator,
-which keeps one chunk after its first reset with `retain_capacity`. Zig's two are called through `std.mem.Allocator`,
-its allocator interface, as Zig code calls them; Zig 0.17.1's `ArenaAllocator` is thread-safe and pays an atomic add and
-a compare-and-swap per allocation.
+that capacity, and Zig's `FixedBufferAllocator` over a static buffer, called through `std.mem.Allocator`, its
+allocator interface, as Zig code calls it. Zig's `ArenaAllocator` over the page allocator is not compared: Zig 0.17.1's
+is thread-safe, pays an atomic add and a compare-and-swap per allocation, and took 1.5 to 3 times
+`FixedBufferAllocator`'s time.
 
 ## How it measures
 
