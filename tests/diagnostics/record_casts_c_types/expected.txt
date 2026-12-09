@@ -1,0 +1,6 @@
+main.cove:9:20: error: cannot cast 'struct A' to '_Float16': a cast converts a scalar to a scalar type, anything to 'void', or, as a GNU extension clang accepts, a value of one of a union's member types to the union (C23 6.5.4)
+main.cove:10:19: error: cannot cast '_Float16' to 'struct A': a cast converts a scalar to a scalar type, anything to 'void', or, as a GNU extension clang accepts, a value of one of a union's member types to the union (C23 6.5.4)
+main.cove:11:16: error: cannot cast a value Cove cannot tell the type of to 'struct A': a cast converts a scalar to a scalar type, anything to 'void', or, as a GNU extension clang accepts, a value of one of a union's member types to the union (C23 6.5.4)
+main.cove:20:17: warning: Cove cannot tell the type of this operand, so '??' takes it for a pointer: the C type '_Float16' is one Cove does not model (spec 2.4)
+main.cove:21:18: warning: Cove cannot tell the type cast to, so only the C compiler checks this cast of 'struct A': only the C compiler knows '__builtin_bswap32', which Cove passes to it as written (spec 2.4)
+main.cove:22:48: warning: Cove cannot tell the type of this operand, so '??' takes it for a pointer: only the C compiler knows '__builtin_bswap32', which Cove passes to it as written (spec 2.4)

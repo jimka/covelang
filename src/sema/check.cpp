@@ -344,7 +344,7 @@ void Checker::check_initializer(Initializer *init, const SemType *target) {
     convert_literal_to_str(init->expr, target);
 
     if (target != nullptr && value != nullptr) {
-        check_type_parameter_conversion(target, value, init->expr->loc);
+        check_conversion(target, init->expr->sem, init->expr->loc);
     }
 
     if (init->is_list) {

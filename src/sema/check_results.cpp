@@ -54,27 +54,23 @@ void Checker::check_statement_expr(Stmt *stmt) {
     const SemType *type =
         check_expr_allowing(stmt->expr, stmt->kind == StmtKind::Expr ? discarded_call(stmt->expr) : nullptr);
 
-    if (stmt->kind == StmtKind::Return) {
+    if (stmt->kind == StmtKind::Return && stmt->expr != nullptr && function_return() != nullptr) {
         convert_literal_to_str(stmt->expr, function_return());
+        check_conversion(function_return(), stmt->expr->sem, stmt->expr->loc);
     }
 
-    check_type_parameter_use(stmt, type);
+    check_condition(stmt, type);
 }
 
-/** Report a type parameter used as a condition, or a returned value that is not converted to the result (spec 8.4). */
-void Checker::check_type_parameter_use(const Stmt *stmt, const SemType *type) {
+/** Report a condition that is a type parameter (spec 8.4) or a structure or union (C23 6.8.4, 6.8.5). */
+void Checker::check_condition(const Stmt *stmt, const SemType *type) {
     bool is_condition = stmt->kind == StmtKind::If || stmt->kind == StmtKind::While ||
                         stmt->kind == StmtKind::DoWhile || stmt->kind == StmtKind::For ||
                         stmt->kind == StmtKind::Switch;
 
     if (is_condition && stmt->expr != nullptr) {
         reject_type_parameter(type, nullptr, stmt->expr->loc, "a condition");
-    }
-
-    const SemType *result = function_return();
-
-    if (stmt->kind == StmtKind::Return && stmt->expr != nullptr && result != nullptr) {
-        check_type_parameter_conversion(result, type, stmt->expr->loc);
+        reject_record_operand(stmt->expr, "a condition", "C23 6.8.4, 6.8.5");
     }
 }
 
@@ -117,8 +113,7 @@ const SemType *Checker::function_results() {
 }
 
 /**
- * Check `return a, b;` or `return g();` in a function with a return type list (spec 6.2), and spec 8.4's conversion
- * rule.
+ * Check `return a, b;` or `return g();` in a function with a return type list (spec 6.2), and check_conversion.
  */
 void Checker::check_results_return(Stmt *stmt, const SemType *results) {
     stmt->results_function = _function;
@@ -142,11 +137,11 @@ void Checker::check_results_return(Stmt *stmt, const SemType *results) {
 
     // Each value on its own: checking the Comma node would warn that its left operand is unused.
     for (size_t i = 0; i < values.size(); i++) {
-        const SemType *value = check_expr(values[i]);
+        check_expr(values[i]);
 
         if (i < results->results.size()) {
             convert_literal_to_str(values[i], results->results[i]);
-            check_type_parameter_conversion(results->results[i], value, values[i]->loc);
+            check_conversion(results->results[i], values[i]->sem, values[i]->loc);
         }
     }
 
@@ -157,8 +152,8 @@ void Checker::check_results_return(Stmt *stmt, const SemType *results) {
 }
 
 /**
- * Check `int n, Error e = f();`: its value is a call with as many values as elements (spec 6.3), and spec 8.4's
- * conversion rule.
+ * Check `int n, Error e = f();`: its value is a call with as many values as elements (spec 6.3), and
+ * check_conversion.
  */
 void Checker::check_destructuring_declaration(Stmt *stmt) {
     Expr *call = strip_parens(stmt->expr);
@@ -182,14 +177,14 @@ void Checker::check_destructuring_declaration(Stmt *stmt) {
     for (size_t i = 0; i < stmt->elements.size() && i < type->results.size(); i++) {
         if (stmt->elements[i] != nullptr) {
             const Decl *element = stmt->elements[i]->decls.front();
-            check_type_parameter_conversion(decl_type(element), type->results[i], element->name.loc);
+            check_conversion(decl_type(element), type->results[i], element->name.loc);
         }
     }
 }
 
 /**
  * Check `a, b = f();` as a destructuring assignment if `f()` returns several values (spec 6.3), marking the statement,
- * and spec 8.4's conversion rule.
+ * and check_conversion.
  *
  * @returns false if the statement is not one; it is then checked as plain C.
  */
@@ -223,7 +218,7 @@ bool Checker::check_destructuring_assignment(Stmt *stmt) {
             reject_lane_group_operation(targets[i], "=");    // lanes read into a new vector are no target (7.11)
 
             if (i < results.size()) {
-                check_type_parameter_conversion(target, results[i], targets[i]->loc);
+                check_conversion(target, results[i], targets[i]->loc);
             }
         }
     }

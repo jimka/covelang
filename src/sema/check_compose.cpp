@@ -545,7 +545,8 @@ void Checker::check_initializer_list(Initializer &list, const SemType *target, c
         if (item.value->is_list) {
             check_initializer_list(*item.value, type, cursor.frames.empty() ? nullptr : cursor.frames.back().instance);
         } else {
-            check_initializer(item.value, type);
+            // `{0}`'s 0 fills the first scalar of any object, wherever C's elision takes it (C23 6.7.10).
+            check_initializer(item.value, is_zero_list(list) ? nullptr : type);
         }
     }
 

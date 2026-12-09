@@ -228,10 +228,21 @@ bool Checker::reject_type_parameter(const SemType *operand, const SemType *other
     return false;
 }
 
+/** Report `operand`, which `what` names, when its type after decay is a structure or union, which `rule` forbids. */
+void Checker::reject_record_operand(const Expr *operand, const std::string &what, const std::string &rule) {
+    const SemType *type = operand != nullptr ? _types.without_quals(_types.decayed(operand->sem)) : nullptr;
+
+    if (type != nullptr && is_record(type)) {
+        error(operand->loc, what + " cannot have the structure or union type '" + describe_type(type) + "' (" +
+                                rule + ")");
+    }
+}
+
 /**
  * Report converting `value` to `target` when either is a type parameter and they differ (spec 8.4), or when both are
  * vectors of different lane counts, also behind as many pointers (spec 7.11), and record what a `T *` converted to
- * another pointer type needs of T's argument. Every implicit conversion the checker sees calls it.
+ * another pointer type needs of T's argument. check_conversion calls it for every conversion as if by assignment, and
+ * `?:` and [[exact]] arguments call it directly.
  */
 void Checker::check_type_parameter_conversion(const SemType *target, const SemType *value, const Loc &loc) {
     bool involved = target->kind == SemKind::Param || value->kind == SemKind::Param;
@@ -266,10 +277,46 @@ void Checker::check_type_parameter_conversion(const SemType *target, const SemTy
 }
 
 /**
+ * Check converting `value`, after convert_literal_to_str, to `target` as if by assignment, an error at `loc`: spec
+ * 8.4's and 7.11's rules, then C23 6.5.16.1's, where a structure or union converts only to and from a compatible one; a
+ * type Cove cannot tell gives the value's reason, and a `void` target is the C compiler's.
+ */
+void Checker::check_conversion(const SemType *target, const SemType *value, const Loc &loc) {
+    check_type_parameter_conversion(target, value, loc);
+
+    const SemType *to = _types.without_quals(target);
+    const SemType *from = _types.without_quals(_types.decayed(value));
+    bool param = to->kind == SemKind::Param || from->kind == SemKind::Param;  // spec 8.4's error, reported above
+    bool judged = (is_record(to) || is_record(from)) && !param && !is_void(to);
+    Compatibility compatibility = judged ? compatible(to, from) : Compatibility::Yes;
+
+    if (compatibility == Compatibility::Unknown) {
+        note_unknown(value, "only the C compiler checks its conversion to '" + describe_type(target) + "'", loc);
+    }
+
+    if (compatibility != Compatibility::No) {
+        return;
+    }
+
+    error(loc, "cannot convert '" + describe_type(_types.decayed(value)) + "' to '" + describe_type(target) +
+                   "': a structure or union converts only to and from a compatible structure or union (C23 6.5.16.1)");
+
+    // std::string's `to_str()` views a `char *` or `const char *`; out of scope, the note names its module (spec 3.5).
+    MemberLookup found = is_std_str(to) ? lookup_impl_member(_types.without_quals(value), "to_str") : MemberLookup{};
+    const Module *module = found.function != nullptr ? found.function->impl->module : nullptr;
+
+    if (module != nullptr && module->name == "std::string") {
+        std::string hint = found.outcome == MemberLookup::Outcome::NotFound ? out_of_scope_hint("to_str", *module) : "";
+        note(loc, "a C string becomes a 'Str' with its method 'to_str()', which measures it with strlen; only a "
+                  "string literal converts to 'Str' by itself (spec 7.7)" + hint);
+    }
+}
+
+/**
  * Check the arguments of `call` against `function`, the callee's type, after its first `skipped` parameters, `self`
  * (spec 3.4, 7.6): that none is a type, their number, and where each meets its parameter, its conversion: a string
  * literal becomes a `Str` (spec 7.7), then an [[exact]] parameter of `declaration` takes no conversion (spec 7.13) and
- * any other converts as spec 8.4 and 7.11 allow. A callee of unknown type, such as a function-like macro, takes any.
+ * any other goes to check_conversion. A callee of unknown type, such as a function-like macro, takes any.
  */
 void Checker::check_call_arguments(const Expr *call, const SemType *function, size_t skipped,
                                    const Decl *declaration) {
@@ -306,7 +353,7 @@ void Checker::check_call_arguments(const Expr *call, const SemType *function, si
         if (exact_parameter(declaration, i + skipped)) {
             check_exact_argument(args[i], params[i + skipped], i + 1, declaration->name.name);
         } else {
-            check_type_parameter_conversion(params[i + skipped], args[i]->sem, args[i]->loc);
+            check_conversion(params[i + skipped], args[i]->sem, args[i]->loc);
         }
     }
 }
@@ -334,14 +381,13 @@ const SemType *Checker::assign_type(Expr *expr) {
     if (expr->op != "=") {
         reject_type_parameter(target, value, expr->loc, "'" + expr->op + "'");
     } else {
-        check_type_parameter_conversion(target, value, expr->loc);
+        convert_literal_to_str(expr->rhs, target);
+        check_conversion(target, expr->rhs->sem, expr->loc);
     }
 
     note_assigned(target, expr->loc);
 
-    if (expr->op == "=") {
-        convert_literal_to_str(expr->rhs, target);
-    } else if (target->kind == SemKind::Vector) {
+    if (expr->op != "=" && target->kind == SemKind::Vector) {
         // `v += p` checks the lane counts as `v + p` does.
         vector_operator_type(expr, _types.without_quals(target), _types.without_quals(value));
     }
@@ -636,6 +682,8 @@ const SemType *Checker::unary_type(Expr *expr) {
     }
 
     if (op == "!") {
+        reject_record_operand(expr->lhs, "the operand of '!'", "C23 6.5.3.3");
+
         return _types.builtin(BuiltinKind::Int);
     }
 
@@ -734,6 +782,11 @@ const SemType *Checker::binary_type(Expr *expr) {
         return _types.common_arithmetic(lhs, rhs);
     }
 
+    if (op == "&&" || op == "||") {
+        reject_record_operand(expr->lhs, "an operand of '" + op + "'", op == "&&" ? "C23 6.5.13" : "C23 6.5.14");
+        reject_record_operand(expr->rhs, "an operand of '" + op + "'", op == "&&" ? "C23 6.5.13" : "C23 6.5.14");
+    }
+
     // Comparisons and logical operators.
     return _types.builtin(BuiltinKind::Int);
 }
@@ -768,6 +821,7 @@ const SemType *Checker::vector_operator_type(Expr *expr, const SemType *left, co
 /** The type of `cond ? lhs : rhs`. */
 const SemType *Checker::conditional_type(Expr *expr) {
     reject_type_parameter(check_expr(expr->cond), nullptr, expr->cond->loc, "a condition");
+    reject_record_operand(expr->cond, "the condition of '?:'", "C23 6.5.15");
     check_expr(expr->lhs);
     check_expr(expr->rhs);
 
@@ -1198,8 +1252,6 @@ void Checker::convert_literal_to_str(Expr *expr, const SemType *target) {
     } else if (expr->kind == ExprKind::StringLiteral && converts_to_str(expr)) {
         expr->str_literal = target->tag->sym;
         expr->sem = _types.without_quals(target);
-    } else if (expr->kind == ExprKind::StringLiteral) {
-        note_unknown(expr->sem, "it is not converted to 'Str'", expr->loc);
     }
 }
 
@@ -1628,9 +1680,72 @@ const SemType *Checker::cast_type(Expr *expr) {
         return _types.unknown();
     }
 
+    if (expr->kind == ExprKind::Cast) {
+        check_record_cast(expr, operand, type);
+    }
+
     check_initializer(expr->init, type);
 
-    return type;
+    return completed_array(type, expr->init);
+}
+
+/**
+ * Report `cast`, at its `(`, when C23 6.5.4 rejects it for a structure or union as its `type` or `operand`'s type,
+ * `void` and clang's GNU cast to a union from a member's type aside; where Cove cannot tell, the operand's or the
+ * type's reason, and nothing for an operand an earlier error left untold.
+ */
+void Checker::check_record_cast(const Expr *cast, const SemType *operand, const SemType *type) {
+    const SemType *to = _types.without_quals(type);
+    const SemType *from = _types.without_quals(_types.decayed(operand));
+
+    if (is_void(to) || (!is_record(to) && !is_record(from))) {
+        return;
+    }
+
+    bool to_union = is_record(to) && to->tag->kind == TagKind::Union;
+    Compatibility takes = to_union ? union_member(to, from) : is_record(to) ? Compatibility::No : compatible(to, from);
+    bool told = !is_unknown(from) || !from->spelling.empty();  // describe_type spells it
+    std::string value = told ? "'" + describe_type(from) + "'" : "a value Cove cannot tell the type of";
+
+    if (takes == Compatibility::Unknown && is_unknown(to) && !to->reason.empty() && !to->reported) {
+        warning(cast->loc, "Cove cannot tell the type cast to, so only the C compiler checks this cast of '" +
+                               describe_type(from) + "': " + to->reason + " (spec 2.4)");
+    } else if (takes == Compatibility::Unknown && to_union && !is_unknown(from)) {
+        warning(cast->loc, "Cove cannot tell whether '" + describe_type(to) + "' has a member of the type " + value +
+                               ", as it does not compute an array length or a member's type there, so only the C compiler "
+                               "checks this cast (spec 2.4)");
+    } else if (takes == Compatibility::Unknown) {
+        note_unknown(operand, "only the C compiler checks its cast to '" + describe_type(type) + "'", cast->loc);
+    }
+
+    if (takes == Compatibility::No && !(is_unknown(from) && from->reason.empty())) {
+        error(cast->loc, "cannot cast " + value + " to '" + describe_type(type) +
+                             "': a cast converts a scalar to a scalar type, anything to 'void', or, as a GNU "
+                             "extension clang accepts, a value of one of a union's member types to the union (C23 "
+                             "6.5.4)");
+    }
+}
+
+/** Whether `from` has the type of an own member of the union `to`, as clang's GNU cast requires; Unknown if untold. */
+Compatibility Checker::union_member(const SemType *to, const SemType *from) {
+    const std::vector<Field> *fields = fields_of(*to->tag);
+
+    if (fields == nullptr) {
+        return Compatibility::Unknown;
+    }
+
+    Compatibility found = Compatibility::No;
+
+    // A member flattened from an anonymous one is none of the union's own members, which clang's cast compares.
+    for (const Field &field : *fields) {
+        if (field.anonymous == nullptr) {
+            // `_Atomic` stays: clang compares the member's type with the operand's value, never atomic (C23 6.3.2.1).
+            const SemType *member = _types.with_quals(_types.without_quals(field.type), field.type->quals & QUAL_ATOMIC);
+            found = std::max(found, same_c_type(member, from));
+        }
+    }
+
+    return found;
 }
 
 } // namespace cove

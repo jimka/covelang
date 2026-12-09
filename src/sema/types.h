@@ -50,6 +50,7 @@ struct SemType {
     /** Unknown with a reason: one a warning already gave, which a later use does not warn about again (spec 2.4). */
     bool reported = false;
     std::optional<uint64_t> length;          // Array: its element count, where Cove computes it; none for `[]`
+    bool untold_length = false;              // Array: a length Cove does not compute, unlike `[]`: written or completed
 };
 
 /** Where a C header declares something, as libclang's expansion location gives it; no file for none. */
@@ -143,8 +144,8 @@ public:
     const SemType *without_quals(const SemType *type);
 
     const SemType *pointer_to(const SemType *pointee);
-    /** An array of `element`, of `length` elements where it is known (SemType::length). */
-    const SemType *array_of(const SemType *element, std::optional<uint64_t> length = std::nullopt);
+    /** An array of `element`, of `length` elements where it is known, else `untold` (SemType::untold_length). */
+    const SemType *array_of(const SemType *element, std::optional<uint64_t> length = std::nullopt, bool untold = false);
     const SemType *function(const SemType *result, std::vector<const SemType *> params, bool variadic);
     const SemType *tag_type(TagInfo &tag);
 
@@ -229,7 +230,7 @@ private:
     std::unordered_map<BuiltinKind, const SemType *> _builtins;
     std::map<std::tuple<SemKind, uint8_t, BuiltinKind, const SemType *, std::vector<const SemType *>, bool, TagInfo *,
                         std::vector<const SemType *>, const TypeParam *, uint8_t, uint32_t, std::string, bool,
-                        std::string, bool, std::optional<uint64_t>>,
+                        std::string, bool, std::optional<uint64_t>, bool>,
              const SemType *>
         _interned;
     std::map<std::pair<const Symbol *, std::vector<const SemType *>>, TagInfo *> _instances;
@@ -295,6 +296,12 @@ enum class Compatibility : uint8_t { No, Unknown, Yes };
  * spelled unknown types are compatible exactly when they are one type.
  */
 Compatibility compatible(const SemType *a, const SemType *b);
+
+/**
+ * Whether `a` and `b` are one C type, as clang's GNU cast to a union compares a member's with the operand's: compatible
+ * without its enum and array-length allowances; Unknown where Cove cannot tell a part, an uncomputed length included.
+ */
+Compatibility same_c_type(const SemType *a, const SemType *b);
 
 /**
  * True if a vector may have `lanes` lanes of `lane` (spec 7.11): a builtin lane_size knows, 3 or a power of two lanes,

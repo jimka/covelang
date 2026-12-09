@@ -281,6 +281,31 @@ std::optional<uint32_t> prefixed_character(const std::string &text) {
     return character.has_value() && at == body->size() ? character : std::nullopt;
 }
 
+std::optional<uint64_t> string_length(const Expr &literal) {
+    constexpr std::array<uint32_t, 3> LONGER = {0x80, 0x800, 0x10000};  // the first code points of 2, 3 and 4 bytes
+    std::vector<const Expr *> pieces(literal.args.begin(), literal.args.end());
+    uint64_t length = 1;
+
+    for (const Expr *piece : pieces.empty() ? std::vector<const Expr *>{&literal} : pieces) {
+        std::string_view body = std::string_view(piece->text).substr(1, piece->text.size() - 2);
+
+        for (size_t at = 0; at < body.size();) {
+            bool universal = body.substr(at).starts_with("\\u") || body.substr(at).starts_with("\\U");
+            std::optional<uint32_t> c = next_character(body, at, false, true);
+
+            if (!c.has_value()) {
+                return std::nullopt;
+            }
+
+            // A universal character name is its UTF-8 bytes (C23 6.4.5, RFC 3629), any other character one byte.
+            auto longer = std::ranges::count_if(LONGER, [&](uint32_t first) { return *c >= first && universal; });
+            length += 1 + static_cast<uint64_t>(longer);
+        }
+    }
+
+    return length;
+}
+
 /**
  * The operand of `length`, an array layer's length, that keeps it from being an integer constant expression, by C23
  * 6.6's operand rules and what each name is (spec 7.1): a literal, `sizeof`, `alignof`, an enumerator, a `constexpr`

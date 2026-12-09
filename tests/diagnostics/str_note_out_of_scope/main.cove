@@ -1,0 +1,7 @@
+// A C string where a 'Str' is expected is an error whose note names 'to_str()', and in a file that does not import
+// std::string, whose impl defines it, the note says so, as calling it needs that import (spec 3.5, 7.7).
+import lib;
+
+int main(int argc, char **argv) {
+    return argc + (int)lib::measure(argv[0]);
+}

@@ -9,6 +9,6 @@ main.cove:26:20: error: '??' needs a pointer on its left, or a '?.' chain that g
 main.cove:27:16: error: '??' needs a pointer on its left, or a '?.' chain that gives a value, but the left operand has type 'int' (spec 4.4)
 main.cove:28:8: warning: result of 'size()' is unused; cast it to (void) to discard it (spec 6)
 main.cove:29:9: warning: result of 'size()' is unused; cast it to (void) to discard it (spec 6)
-main.cove:34:13: error: '??' needs a pointer on its left, or a '?.' chain that gives a value, but the left operand has type 'int[]' (spec 4.4)
+main.cove:34:13: error: '??' needs a pointer on its left, or a '?.' chain that gives a value, but the left operand has type 'int[2]' (spec 4.4)
 main.cove:35:14: error: '??' needs a pointer on its left, or a '?.' chain that gives a value, but the left operand has type 'struct Node * (void)' (spec 4.4)
 main.cove:36:17: error: '??' needs a pointer on its left, or a '?.' chain that gives a value, but the left operand has type 'nullptr_t' (spec 4.4)

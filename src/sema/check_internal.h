@@ -51,6 +51,9 @@ std::optional<unsigned char> single_character(const std::string &text);
  */
 std::optional<uint32_t> prefixed_character(const std::string &text);
 
+/** The length of an unprefixed string literal: its pieces' bytes and a null (C23 6.4.5); nullopt for a malformed one. */
+std::optional<uint64_t> string_length(const Expr &literal);
+
 /** value_snippet's question (check_macros.cpp) about `text`, with the stand-in declarations `locals` first. */
 std::string value_snippet(const std::string &text, const std::string &locals = "");
 
@@ -412,10 +415,14 @@ private:
     const SemType *assign_type(Expr *expr);
     const SemType *sizeof_type(Expr *expr);
     const SemType *cast_type(Expr *expr);
+    void check_record_cast(const Expr *cast, const SemType *operand, const SemType *type);
+    Compatibility union_member(const SemType *to, const SemType *from);
     const SemType *operand_type(Expr *expr);
     static bool reject_type_parameter(const SemType *operand, const SemType *other, const Loc &loc,
                                       const std::string &what);
+    void reject_record_operand(const Expr *operand, const std::string &what, const std::string &rule);
     void check_type_parameter_conversion(const SemType *target, const SemType *value, const Loc &loc);
+    void check_conversion(const SemType *target, const SemType *value, const Loc &loc);
     void check_call_arguments(const Expr *call, const SemType *function, size_t skipped,
                               const Decl *declaration);
     static void report_argument_count(const Expr *call, size_t needed, size_t given, bool at_least);
@@ -462,6 +469,7 @@ private:
                       const std::string &generic);
     void check_function_bounds(const Symbol &function, const std::vector<const SemType *> &args, const Loc &loc);
     MemberLookup bound_member(const Ident &member, const SemType *target);
+    const SemType *completed_array(const SemType *type, const Initializer *init);
     const SemType *decl_type(const Decl *decl);
     const SemType *param_type(Param &param);
     const std::vector<Field> *fields_of(TagInfo &tag);
@@ -523,7 +531,7 @@ private:
     // check_results.cpp: multiple return values (spec 6.2–6.4)
     void check_for_init(Stmt *init);
     void check_statement_expr(Stmt *stmt);
-    void check_type_parameter_use(const Stmt *stmt, const SemType *type);
+    void check_condition(const Stmt *stmt, const SemType *type);
     const SemType *check_expr_allowing(Expr *expr, const Expr *call);
     Expr *discarded_call(Expr *expr);
     const SemType *function_return();

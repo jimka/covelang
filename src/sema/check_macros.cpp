@@ -282,7 +282,7 @@ const SemType *Checker::string_literal_type(Expr *literal) {
     }
 
     if (c23) {
-        return _types.array_of(_types.builtin(BuiltinKind::Char));
+        return _types.array_of(_types.builtin(BuiltinKind::Char), string_length(*literal), true);
     }
 
     if (_program.c_reader == nullptr) {
