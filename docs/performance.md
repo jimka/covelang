@@ -20,8 +20,8 @@ run on 2026-12-08 at commit cf0d8bdf, after plan `std-iteration-convention` adde
 on 2026-12-08 at commit 6ee5c6a1, after plan `std-binary-heap` added them, and the `deque` rows, from a run on
 2026-12-08 at commit 8876e2e0, after plan `std-ring-buffer` added them, and the `BitSet` rows, from a run on 2026-12-08
 at commit 8be9aaa8, after plan `std-bit-set` added them, and the `SegmentedList` rows, from a run on 2026-12-08 at
-commit 850c0583, after plan `std-segmented-list` added them, and the `OrderedMap` rows, from a run on 2026-12-08 at
-commit c24d8ee8, after plan `std-ordered-map` added them, each on the same machine and setup with its functions added.
+commit 850c0583, after plan `std-segmented-list` added them, and the `OrderedMap` rows, from a run on 2026-12-09, after
+plan `generic-ord-compare` changed their node search, each on the same machine and setup with its functions added.
 The other validation and search rows predate plan `std-text-speed`, so they show std as it was before it.
 
 ## Results
@@ -191,30 +191,30 @@ default
 | Map put 10000 u64 | HashMap SipHash (Rust) | 124029.95 ±2.8% | 122966.27 ±1.4% | 120701.38 ±1.0% | 247170.97 ±4.0% | 238647.36 ±3.7% | 1.99 | 1.91 | 1.95 | 2.01 |
 | Map put 10000 u64 | HashMap foldhash (Rust) | 121593.81 ±4.0% | 122825.35 ±3.1% | 120963.04 ±1.7% | 115134.12 ±2.4% | 107379.52 ±2.1% | 0.947 | 0.913 | 0.899 | 0.905 |
 | Map put 10000 u64 | AutoArrayHashMap (Zig) | 121337.27 ±3.4% | 121805.59 ±1.6% | 117756.21 ±1.1% | 87320.84 ±10.1% | – | 0.72 | 0.694 | 0.677 | – |
-| OrderedMap put 1M u64 | map (C++) | 205510431.00 ±3.1% | 219347433.00 ±3.0% | 213613519.00 ±2.8% | 623509290.00 ±3.9% | – | 3.03 | 3.01 | 3.02 | – |
-| OrderedMap put 1M u64 | btree_map (C++) | 98728053.00 ±4.8% | 103941692.00 ±3.2% | 99391201.00 ±2.7% | 123399135.00 ±3.7% | – | 1.25 | 1.3 | 1.31 | – |
-| OrderedMap put 1M u64 | BTreeMap (Rust) | 96342534.00 ±4.5% | 103384863.00 ±2.3% | 99529085.00 ±1.7% | 135462197.00 ±6.7% | 130349938.00 ±1.0% | 1.41 | 1.54 | 1.51 | 1.37 |
-| OrderedMap put 1M u64 | Treap (Zig) | 184199414.00 ±1.3% | 218029963.00 ±3.4% | 211563385.00 ±2.0% | 634356632.00 ±3.3% | – | 3.44 | 4.21 | 4.07 | – |
-| OrderedMap get 1M, hit | map (C++) | 149.47 ±9.5% | 156.46 ±3.0% | 154.86 ±3.2% | 309.50 ±7.1% | – | 2.07 | 1.82 | 2.01 | – |
-| OrderedMap get 1M, hit | btree_map (C++) | 153.71 ±3.1% | 151.08 ±5.2% | 155.88 ±4.9% | 184.67 ±2.0% | – | 1.2 | 1.15 | 1.31 | – |
-| OrderedMap get 1M, hit | BTreeMap (Rust) | 149.33 ±4.8% | 143.97 ±4.3% | 141.97 ±2.0% | 221.38 ±4.3% | 212.18 ±2.2% | 1.48 | 1.35 | 1.53 | 1.49 |
-| OrderedMap get 1M, hit | Treap (Zig) | 129.89 ±2.2% | 154.90 ±6.4% | 147.21 ±3.7% | 745.22 ±1.8% | – | 5.74 | 6.13 | 6.4 | – |
-| OrderedMap get 1M, miss | map (C++) | 147.91 ±6.3% | 162.47 ±3.7% | 167.46 ±5.0% | 349.40 ±3.2% | – | 2.36 | 2.25 | 2.15 | – |
-| OrderedMap get 1M, miss | btree_map (C++) | 175.53 ±2.5% | 163.25 ±2.6% | 175.21 ±2.9% | 191.93 ±3.2% | – | 1.09 | 0.987 | 1.19 | – |
-| OrderedMap get 1M, miss | BTreeMap (Rust) | 159.23 ±6.0% | 158.31 ±5.3% | 165.87 ±3.6% | 298.05 ±9.3% | 267.39 ±4.2% | 1.87 | 1.61 | 1.75 | 1.62 |
-| OrderedMap get 1M, miss | Treap (Zig) | 133.70 ±2.0% | 164.08 ±3.0% | 156.79 ±3.6% | 1042.88 ±4.1% | – | 7.8 | 7.08 | 8.11 | – |
-| OrderedMap walk 1M | map (C++) | 5007227.75 ±11.4% | 5090842.50 ±11.4% | 5011698.50 ±4.1% | 125445334.00 ±0.7% | – | 25.1 | 24.6 | 26.1 | – |
-| OrderedMap walk 1M | btree_map (C++) | 3507485.50 ±3.7% | 3567838.25 ±9.0% | 4033794.25 ±3.4% | 9551408.00 ±2.4% | – | 2.72 | 2.7 | 2.66 | – |
-| OrderedMap walk 1M | BTreeMap (Rust) | 3759706.25 ±5.0% | 3577612.25 ±5.0% | 3646061.25 ±5.3% | 15663610.00 ±3.4% | 16104308.00 ±1.7% | 4.17 | 4.33 | 4.45 | 4.46 |
-| OrderedMap walk 1M | Treap (Zig) | 3142634.12 ±4.0% | 3527734.75 ±5.6% | 3500543.00 ±2.3% | 115955492.00 ±0.6% | – | 36.9 | 32.4 | 33.9 | – |
-| OrderedMap range 16 | map (C++) | 211.51 ±7.9% | 230.71 ±7.5% | 220.20 ±3.7% | 2124.01 ±1.5% | – | 10 | 9.63 | 10.1 | – |
-| OrderedMap range 16 | btree_map (C++) | 243.45 ±2.9% | 238.64 ±2.8% | 243.08 ±3.0% | 316.97 ±1.7% | – | 1.3 | 1.35 | 1.33 | – |
-| OrderedMap range 16 | BTreeMap (Rust) | 239.61 ±3.0% | 238.37 ±6.2% | 231.12 ±13.8% | 509.21 ±4.2% | 520.08 ±6.4% | 2.13 | 2.14 | 2.29 | 2.16 |
-| OrderedMap range 16 | Treap (Zig) | 206.12 ±3.2% | 204.67 ±4.2% | 197.05 ±3.5% | 2450.76 ±2.5% | – | 11.9 | 12 | 12.3 | – |
-| OrderedMap get Str, hit | map (C++) | 98.45 ±2.8% | 101.68 ±1.6% | 96.33 ±1.5% | 124.21 ±1.3% | – | 1.26 | 1.25 | 1.27 | – |
-| OrderedMap get Str, hit | btree_map (C++) | 97.65 ±1.1% | 101.81 ±1.1% | 96.37 ±1.7% | 136.73 ±2.2% | – | 1.4 | 1.34 | 1.4 | – |
-| OrderedMap get Str, hit | BTreeMap (Rust) | 97.45 ±1.8% | 102.22 ±1.3% | 96.93 ±1.7% | 89.94 ±1.5% | 89.47 ±2.0% | 0.923 | 0.884 | 0.934 | 0.908 |
-| OrderedMap get Str, hit | Treap (Zig) | 97.47 ±2.4% | 101.50 ±1.1% | 97.66 ±3.8% | 100.59 ±1.9% | – | 1.03 | 1 | 1.03 | – |
+| OrderedMap put 1M u64 | map (C++) | 212444653.00 ±2.6% | 210089710.00 ±1.3% | 211195578.00 ±2.3% | 625559966.00 ±3.9% | – | 2.94 | 3.02 | 3.04 | – |
+| OrderedMap put 1M u64 | btree_map (C++) | 100115920.00 ±2.8% | 103524010.00 ±4.1% | 99425887.00 ±2.6% | 124503899.00 ±2.5% | – | 1.24 | 1.28 | 1.29 | – |
+| OrderedMap put 1M u64 | BTreeMap (Rust) | 100548634.00 ±3.2% | 100989651.00 ±1.7% | 99952938.00 ±3.7% | 152443519.00 ±1.6% | 150791255.00 ±2.5% | 1.52 | 1.59 | 1.61 | 1.53 |
+| OrderedMap put 1M u64 | Treap (Zig) | 209098762.00 ±2.5% | 206367704.00 ±1.6% | 208998919.00 ±2.1% | 870780629.00 ±4.0% | – | 4.16 | 4.33 | 4.24 | – |
+| OrderedMap get 1M, hit | map (C++) | 147.49 ±7.9% | 153.06 ±5.5% | 141.84 ±4.5% | 287.52 ±3.5% | – | 1.95 | 1.83 | 1.99 | – |
+| OrderedMap get 1M, hit | btree_map (C++) | 147.90 ±2.7% | 151.39 ±1.3% | 147.04 ±2.3% | 175.14 ±2.6% | – | 1.18 | 1.1 | 1.15 | – |
+| OrderedMap get 1M, hit | BTreeMap (Rust) | 137.95 ±4.4% | 137.61 ±4.4% | 132.54 ±1.7% | 197.21 ±2.4% | 194.73 ±4.4% | 1.43 | 1.44 | 1.51 | 1.46 |
+| OrderedMap get 1M, hit | Treap (Zig) | 131.93 ±4.9% | 137.64 ±1.9% | 134.85 ±4.3% | 878.47 ±4.5% | – | 6.66 | 6.48 | 6.44 | – |
+| OrderedMap get 1M, miss | map (C++) | 154.95 ±7.4% | 165.25 ±2.1% | 147.32 ±9.6% | 316.07 ±4.1% | – | 2.04 | 1.84 | 2.09 | – |
+| OrderedMap get 1M, miss | btree_map (C++) | 164.20 ±4.9% | 175.17 ±5.8% | 159.63 ±2.2% | 160.84 ±3.8% | – | 0.98 | 1.04 | 1.11 | – |
+| OrderedMap get 1M, miss | BTreeMap (Rust) | 130.96 ±5.6% | 156.13 ±5.8% | 166.65 ±3.8% | 230.91 ±3.7% | 260.26 ±3.4% | 1.76 | 1.8 | 1.57 | 1.73 |
+| OrderedMap get 1M, miss | Treap (Zig) | 138.64 ±4.6% | 142.20 ±2.3% | 143.67 ±3.9% | 1047.72 ±2.7% | – | 7.56 | 7.68 | 7.88 | – |
+| OrderedMap walk 1M | map (C++) | 5039410.50 ±5.8% | 5173169.75 ±8.3% | 4914460.50 ±5.4% | 123186908.00 ±1.9% | – | 24.4 | 22.8 | 25 | – |
+| OrderedMap walk 1M | btree_map (C++) | 4102474.50 ±3.1% | 4130364.00 ±4.8% | 4377223.00 ±5.8% | 9295722.00 ±3.1% | – | 2.27 | 2.48 | 2.48 | – |
+| OrderedMap walk 1M | BTreeMap (Rust) | 4214980.50 ±3.8% | 4632742.25 ±7.0% | 5288078.50 ±3.2% | 17426148.00 ±4.3% | 16662949.00 ±2.1% | 4.13 | 3.64 | 3.28 | 4.05 |
+| OrderedMap walk 1M | Treap (Zig) | 3951355.00 ±8.6% | 4634937.25 ±5.6% | 3983159.00 ±9.0% | 120447291.00 ±2.3% | – | 30.5 | 25 | 29.7 | – |
+| OrderedMap range 16 | map (C++) | 235.90 ±3.4% | 221.42 ±6.4% | 223.51 ±4.5% | 2069.54 ±3.0% | – | 8.77 | 9.05 | 9.13 | – |
+| OrderedMap range 16 | btree_map (C++) | 228.07 ±2.2% | 235.42 ±2.4% | 232.85 ±5.9% | 302.15 ±2.8% | – | 1.32 | 1.32 | 1.38 | – |
+| OrderedMap range 16 | BTreeMap (Rust) | 216.16 ±5.9% | 228.80 ±5.1% | 220.19 ±7.8% | 467.17 ±4.2% | 484.66 ±1.8% | 2.16 | 2.12 | 2.19 | 2.14 |
+| OrderedMap range 16 | Treap (Zig) | 207.83 ±2.8% | 208.51 ±1.2% | 209.88 ±2.1% | 2436.12 ±1.8% | – | 11.7 | 11.5 | 11.6 | – |
+| OrderedMap get Str, hit | map (C++) | 82.32 ±1.6% | 82.00 ±1.5% | 87.55 ±3.1% | 119.06 ±3.0% | – | 1.45 | 1.43 | 1.31 | – |
+| OrderedMap get Str, hit | btree_map (C++) | 82.69 ±0.9% | 85.09 ±5.4% | 86.50 ±3.2% | 126.60 ±1.9% | – | 1.53 | 1.49 | 1.48 | – |
+| OrderedMap get Str, hit | BTreeMap (Rust) | 82.43 ±1.9% | 82.95 ±2.1% | 85.38 ±1.4% | 83.64 ±1.4% | 84.14 ±2.5% | 1.01 | 1 | 0.975 | 0.976 |
+| OrderedMap get Str, hit | Treap (Zig) | 82.86 ±3.7% | 84.25 ±5.2% | 85.38 ±3.0% | 96.98 ±3.0% | – | 1.17 | 1.16 | 1.11 | – |
 | SegmentedList push 1M u32 | std::deque (C++) | 1521352.62 ±3.8% | 1583841.62 ±2.9% | 1363553.12 ±3.0% | 2288567.62 ±1.8% | – | 1.5 | 1.5 | 1.7 | – |
 | SegmentedList push 1M u32 | Vec (Rust) | 410245.00 ±1.0% | 415668.25 ±2.5% | 204254.12 ±0.8% | 423835.41 ±3.8% | 416199.00 ±1.8% | 1.03 | 0.998 | 2.02 | 1.01 |
 | SegmentedList push 1M u32 | List (std) | 404215.00 ±1.0% | 417118.75 ±2.5% | 215330.14 ±3.0% | 403675.19 ±1.3% | – | 0.999 | 0.617 | 0.972 | – |
@@ -430,30 +430,30 @@ x86-64-v3
 | Map put 10000 u64 | HashMap SipHash (Rust) | 121150.13 ±3.0% | 120104.66 ±2.0% | 120139.24 ±1.6% | 270496.84 ±2.2% | 265215.31 ±2.5% | 2.23 | 2.2 | 2.22 | 2.2 |
 | Map put 10000 u64 | HashMap foldhash (Rust) | 120747.45 ±2.1% | 118543.95 ±1.6% | 119177.83 ±2.2% | 108772.78 ±2.5% | 108349.45 ±2.6% | 0.901 | 0.907 | 0.904 | 0.91 |
 | Map put 10000 u64 | AutoArrayHashMap (Zig) | 117479.23 ±0.4% | 118633.92 ±1.6% | 118399.65 ±0.4% | 84803.87 ±3.3% | – | 0.722 | 0.664 | 0.695 | – |
-| OrderedMap put 1M u64 | map (C++) | 198846699.00 ±3.1% | 221433121.00 ±3.0% | 218721689.00 ±3.0% | 532118911.00 ±7.2% | – | 2.68 | 3.08 | 3.05 | – |
-| OrderedMap put 1M u64 | btree_map (C++) | 100007492.00 ±1.0% | 103672037.00 ±2.5% | 102153990.00 ±3.2% | 129444541.00 ±0.9% | – | 1.29 | 1.28 | 1.28 | – |
-| OrderedMap put 1M u64 | BTreeMap (Rust) | 100203378.00 ±1.7% | 104534707.00 ±2.8% | 101535644.00 ±4.5% | 140604314.00 ±1.3% | 164154961.00 ±3.3% | 1.4 | 1.54 | 1.52 | 1.57 |
-| OrderedMap put 1M u64 | Treap (Zig) | 198954954.00 ±1.2% | 222258330.00 ±1.4% | 218138829.00 ±1.9% | 741877692.00 ±2.6% | – | 3.73 | 4.17 | 4.15 | – |
-| OrderedMap get 1M, hit | map (C++) | 146.96 ±5.3% | 158.41 ±6.4% | 160.79 ±5.5% | 313.08 ±9.0% | – | 2.13 | 2.01 | 1.95 | – |
-| OrderedMap get 1M, hit | btree_map (C++) | 152.66 ±1.9% | 156.93 ±6.0% | 157.31 ±2.1% | 178.12 ±2.5% | – | 1.17 | 1.27 | 1.2 | – |
-| OrderedMap get 1M, hit | BTreeMap (Rust) | 140.50 ±3.2% | 142.60 ±4.5% | 144.32 ±4.0% | 218.94 ±3.6% | 190.95 ±2.5% | 1.56 | 1.54 | 1.55 | 1.36 |
-| OrderedMap get 1M, hit | Treap (Zig) | 130.86 ±1.4% | 139.97 ±2.0% | 154.05 ±6.4% | 814.89 ±1.5% | – | 6.23 | 7.45 | 6.65 | – |
-| OrderedMap get 1M, miss | map (C++) | 159.64 ±5.3% | 157.98 ±6.5% | 165.37 ±4.4% | 350.58 ±2.8% | – | 2.2 | 2.18 | 2.03 | – |
-| OrderedMap get 1M, miss | btree_map (C++) | 167.33 ±3.3% | 164.12 ±3.7% | 163.60 ±3.1% | 178.25 ±2.4% | – | 1.07 | 1.07 | 1.12 | – |
-| OrderedMap get 1M, miss | BTreeMap (Rust) | 152.81 ±4.4% | 156.38 ±3.1% | 158.66 ±7.2% | 275.82 ±3.9% | 268.95 ±4.8% | 1.81 | 1.7 | 1.65 | 1.62 |
-| OrderedMap get 1M, miss | Treap (Zig) | 135.20 ±1.9% | 137.81 ±3.5% | 152.07 ±4.5% | 996.12 ±2.9% | – | 7.37 | 7.17 | 7.69 | – |
-| OrderedMap walk 1M | map (C++) | 5142620.00 ±9.1% | 5178163.75 ±8.8% | 4952357.25 ±10.8% | 129834437.00 ±0.8% | – | 25.2 | 25.6 | 26 | – |
-| OrderedMap walk 1M | btree_map (C++) | 3571940.00 ±4.7% | 3479611.75 ±3.1% | 3617073.00 ±6.0% | 7755194.00 ±2.8% | – | 2.17 | 2.82 | 2.59 | – |
-| OrderedMap walk 1M | BTreeMap (Rust) | 4504704.50 ±5.4% | 3672531.00 ±4.4% | 3601266.00 ±2.1% | 16674238.00 ±1.7% | 16612608.00 ±1.9% | 3.7 | 4.45 | 4.2 | 4.45 |
-| OrderedMap walk 1M | Treap (Zig) | 3643808.75 ±1.8% | 3664355.00 ±8.2% | 3663964.25 ±3.9% | 118527201.00 ±0.7% | – | 32.5 | 34.2 | 31.6 | – |
-| OrderedMap range 16 | map (C++) | 209.62 ±5.3% | 233.47 ±5.1% | 224.15 ±4.2% | 2194.31 ±2.4% | – | 10.5 | 9.75 | 9.89 | – |
-| OrderedMap range 16 | btree_map (C++) | 237.82 ±3.1% | 248.60 ±3.4% | 238.31 ±2.1% | 354.49 ±2.8% | – | 1.49 | 1.31 | 1.37 | – |
-| OrderedMap range 16 | BTreeMap (Rust) | 241.77 ±5.3% | 245.32 ±3.3% | 240.10 ±9.2% | 537.53 ±3.1% | 528.84 ±3.7% | 2.22 | 2.13 | 2.21 | 2.24 |
-| OrderedMap range 16 | Treap (Zig) | 207.47 ±6.1% | 223.53 ±3.2% | 222.60 ±3.0% | 2547.21 ±5.3% | – | 12.3 | 12.3 | 12.7 | – |
-| OrderedMap get Str, hit | map (C++) | 96.37 ±3.3% | 94.13 ±1.3% | 98.24 ±1.6% | 123.14 ±1.0% | – | 1.28 | 1.29 | 1.26 | – |
-| OrderedMap get Str, hit | btree_map (C++) | 97.93 ±4.7% | 94.99 ±3.2% | 98.61 ±1.9% | 133.59 ±1.7% | – | 1.36 | 1.41 | 1.38 | – |
-| OrderedMap get Str, hit | BTreeMap (Rust) | 95.31 ±1.1% | 94.82 ±1.2% | 100.25 ±5.4% | 86.16 ±1.5% | 89.91 ±1.5% | 0.904 | 0.91 | 0.902 | 0.944 |
-| OrderedMap get Str, hit | Treap (Zig) | 95.68 ±1.1% | 98.45 ±2.9% | 98.86 ±2.0% | 105.30 ±3.0% | – | 1.1 | 1.06 | 1.04 | – |
+| OrderedMap put 1M u64 | map (C++) | 209261384.00 ±3.3% | 216133715.00 ±1.6% | 196489324.00 ±1.9% | 635220352.00 ±3.8% | – | 3.04 | 3.03 | 2.96 | – |
+| OrderedMap put 1M u64 | btree_map (C++) | 100368768.00 ±1.6% | 101247205.00 ±3.9% | 88573704.00 ±5.5% | 128425798.00 ±2.4% | – | 1.28 | 1.25 | 1.21 | – |
+| OrderedMap put 1M u64 | BTreeMap (Rust) | 101497140.00 ±2.2% | 102647728.00 ±2.8% | 85818780.00 ±2.7% | 161451017.00 ±2.9% | 152159752.00 ±4.2% | 1.59 | 1.53 | 1.51 | 1.61 |
+| OrderedMap put 1M u64 | Treap (Zig) | 210599306.00 ±2.6% | 211575204.00 ±2.9% | 192058155.00 ±1.3% | 898795688.00 ±2.9% | – | 4.27 | 4.22 | 4.1 | – |
+| OrderedMap get 1M, hit | map (C++) | 142.38 ±6.3% | 145.40 ±5.7% | 148.49 ±3.3% | 277.02 ±3.7% | – | 1.95 | 1.95 | 1.97 | – |
+| OrderedMap get 1M, hit | btree_map (C++) | 151.13 ±2.8% | 152.35 ±2.5% | 149.16 ±4.2% | 171.11 ±3.7% | – | 1.13 | 1.17 | 1.05 | – |
+| OrderedMap get 1M, hit | BTreeMap (Rust) | 131.96 ±3.7% | 143.00 ±4.1% | 142.07 ±4.6% | 196.42 ±3.8% | 193.20 ±2.5% | 1.49 | 1.41 | 1.42 | 1.37 |
+| OrderedMap get 1M, hit | Treap (Zig) | 134.58 ±2.8% | 152.36 ±3.6% | 136.26 ±2.7% | 765.31 ±3.0% | – | 5.69 | 6.27 | 5.9 | – |
+| OrderedMap get 1M, miss | map (C++) | 157.93 ±10.2% | 157.39 ±6.4% | 152.12 ±5.1% | 305.44 ±6.6% | – | 1.93 | 2.06 | 2.11 | – |
+| OrderedMap get 1M, miss | btree_map (C++) | 157.60 ±4.3% | 163.44 ±4.4% | 160.45 ±4.8% | 161.22 ±4.1% | – | 1.02 | 1.11 | 1.04 | – |
+| OrderedMap get 1M, miss | BTreeMap (Rust) | 159.09 ±3.9% | 147.04 ±6.3% | 145.51 ±3.4% | 235.03 ±3.8% | 249.59 ±5.7% | 1.48 | 1.68 | 1.74 | 1.72 |
+| OrderedMap get 1M, miss | Treap (Zig) | 138.56 ±6.0% | 143.17 ±3.3% | 145.62 ±3.4% | 1075.67 ±3.5% | – | 7.76 | 7.09 | 7.21 | – |
+| OrderedMap walk 1M | map (C++) | 4696249.00 ±7.8% | 5294431.00 ±9.5% | 4848289.00 ±9.9% | 123165905.00 ±2.2% | – | 26.2 | 22.2 | 24.7 | – |
+| OrderedMap walk 1M | btree_map (C++) | 4602657.75 ±7.3% | 4069464.25 ±2.8% | 4183494.75 ±4.1% | 10929085.00 ±6.0% | – | 2.37 | 2.49 | 2.4 | – |
+| OrderedMap walk 1M | BTreeMap (Rust) | 4633863.00 ±8.6% | 4044890.50 ±6.4% | 4182579.00 ±3.0% | 17052265.00 ±3.7% | 16413324.00 ±0.9% | 3.68 | 4.03 | 3.84 | 4.02 |
+| OrderedMap walk 1M | Treap (Zig) | 4418932.75 ±8.8% | 4495896.25 ±6.5% | 4300807.25 ±7.5% | 118130909.00 ±1.4% | – | 26.7 | 25.7 | 27.4 | – |
+| OrderedMap range 16 | map (C++) | 214.07 ±5.2% | 220.26 ±8.4% | 224.61 ±7.4% | 2040.17 ±3.2% | – | 9.53 | 9.52 | 9.03 | – |
+| OrderedMap range 16 | btree_map (C++) | 233.18 ±2.9% | 237.96 ±4.7% | 228.20 ±1.8% | 310.99 ±4.9% | – | 1.33 | 1.29 | 1.37 | – |
+| OrderedMap range 16 | BTreeMap (Rust) | 210.91 ±4.6% | 205.90 ±1.0% | 232.62 ±3.9% | 465.13 ±1.9% | 470.07 ±3.7% | 2.21 | 2.25 | 2.18 | 2.07 |
+| OrderedMap range 16 | Treap (Zig) | 211.54 ±5.0% | 208.14 ±2.6% | 196.57 ±3.8% | 2436.39 ±4.4% | – | 11.5 | 11.4 | 12.3 | – |
+| OrderedMap get Str, hit | map (C++) | 82.43 ±1.6% | 86.00 ±1.7% | 85.38 ±2.5% | 117.59 ±1.4% | – | 1.43 | 1.35 | 1.34 | – |
+| OrderedMap get Str, hit | btree_map (C++) | 82.99 ±2.3% | 85.77 ±1.7% | 83.28 ±1.7% | 126.60 ±1.8% | – | 1.53 | 1.48 | 1.52 | – |
+| OrderedMap get Str, hit | BTreeMap (Rust) | 84.20 ±3.8% | 85.38 ±2.3% | 83.01 ±1.6% | 81.43 ±5.4% | 81.80 ±2.1% | 0.967 | 0.981 | 0.973 | 0.998 |
+| OrderedMap get Str, hit | Treap (Zig) | 81.80 ±0.8% | 86.11 ±1.6% | 82.93 ±1.1% | 92.50 ±0.5% | – | 1.13 | 1.12 | 1.13 | – |
 | SegmentedList push 1M u32 | std::deque (C++) | 1369716.50 ±3.2% | 1340003.62 ±2.4% | 1302706.00 ±1.1% | 2388111.75 ±2.0% | – | 1.74 | 1.72 | 1.75 | – |
 | SegmentedList push 1M u32 | Vec (Rust) | 204957.88 ±1.1% | 205112.25 ±0.8% | 203794.50 ±1.9% | 417372.06 ±3.7% | 425925.47 ±2.2% | 2.04 | 2.02 | 1.99 | 1.99 |
 | SegmentedList push 1M u32 | List (std) | 206147.52 ±1.8% | 207264.78 ±2.1% | 204480.39 ±2.5% | 257168.91 ±3.7% | – | 1.25 | 2.01 | 1.99 | – |
@@ -761,15 +761,16 @@ $ curl -o bench/compare/source/third_party/rapidhash.h https://raw.githubusercon
   elements land on, is not measured. In the `x86-64-v3` set, clang 20's `at` took 1.70 ns in the rows against
   `std::deque` where it took 1.44 at default flags, and `std::deque` 0.92 to 0.93 of that time; compiled by clang 22 it
   took 1.34 ns, 1.12 times as fast as `std::deque`. The loop is scalar in both sets.
-- `OrderedMap`'s put of 1M `uint64_t` keys took 184 to 222 ms in the pairs with `std::map` and Zig's `Treap` and 96 to
-  105 ms in the pairs with the two B-trees, whose loops free far fewer, larger blocks; the cause, perhaps the heap's state
+- `OrderedMap`'s put of 1M `uint64_t` keys took 192 to 216 ms in the pairs with `std::map` and Zig's `Treap` and 86 to
+  104 ms in the pairs with the two B-trees, whose loops free far fewer, larger blocks; the cause, perhaps the heap's state
   after a million small frees, is not measured, and if it is that, the ratios against `std::map` and `Treap` there
-  understate std's lead. std's gets of 1M keys also read 130 to 135 ns in the `std` column of the default table's
-  pairs with `Treap`, against 148 to 176 in its other pairs, a level of the same kind.
-- `OrderedMap`'s get of an identifier took 1.06 to 1.13 times the time of Rust's `BTreeMap` (Ratio 0.884 to 0.944), a
-  miss of the parity the standard for new modules asks for. perf over that row's comparisons, every contender's
-  included, put 46% of the cycles in glibc's `memcmp` and 18% in std's loop. A likely cause, not measured apart: in
-  each node it visits, std's search compares with `<`, a `memcmp` call each, then tests the key it stops at with one
-  more `<`, where Rust's three-way `cmp` stops at an equal key.
+  understate std's lead. In the run of 2026-12-08 std's gets of 1M keys also read lower in the default table's pairs
+  with `Treap`; in this one they read 132 to 144 ns there, against 131 to 175 in its other pairs, within the spread.
+- `OrderedMap`'s get of an identifier took 0.99 to 1.03 times the time of Rust's `BTreeMap` (Ratio 0.967 to 1.01),
+  level within the spread but not clearly at parity. Plan `generic-ord-compare` took one `memcmp` per node visited off
+  it, stopping each node's search at an equal key with one three-way `compare`: in a run on the same day with the
+  earlier search, std took 87 to 95 ns where it now takes 82 to 87, and the ratio was 0.878 to 0.956. perf put 46% of
+  the row's cycles in glibc's `memcmp` before that change (plan `std-ordered-map`); what remains of the gap is not
+  measured apart.
 - The machine is WSL2 on Windows, whose timer and scheduling add noise; the spread shows how much.
 - The figures are of one machine and one commit, which the header names; a later commit may differ.
