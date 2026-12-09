@@ -107,7 +107,7 @@ A caller who needs a C or Cove float literal, where `100` would be an integer, c
 
 | Function | Cost |
 | --- | --- |
-| `format_uint` | a `clz`, a multiply, a table compare, then a 2-byte copy and a divide by 100 (a multiply and a shift) per two digits; no allocation, locale or check |
+| `format_uint` | a `clz`, a multiply, a table compare, then per four digits a divide by 10,000 (a multiply and a shift), a multiply and a shift that split them into two pairs, and two 2-byte copies; then at most one pair and the last one or two digits; no allocation, locale or check |
 | `format_int` | `format_uint` plus a sign test and a store |
 | `format_double` | the bit split; for a normal value, two 64×64→128-bit multiplies against a 10,672-byte table of powers of ten, one more by 10, and a few compares; the digits by three multiplies per 8 of them; copies of at most 17 bytes; a subnormal adds a multiply by 10 per digit it lacks |
 | `format_float` | as `format_double`, with one 64×64→128-bit multiply against the table and a 64-bit one by 10 |
@@ -329,7 +329,7 @@ zero with no error.
 
 | Function | Cost |
 | --- | --- |
-| `parse_uint` | one pass; per digit a digit test and a 64×64→128-bit multiply-add; no allocation or locale; a compare of the base, and the base `assert` in builds with asserts |
+| `parse_uint` | one pass; in base 10 with 1 to 19 digits, eight digits per step while eight are left and all are digits (SWAR: a test and three multiplies), then per digit a test, a multiply and an add, and one compare with the limit at the end; in other bases and longer texts, per digit a digit test and a 64×64→128-bit multiply-add; no allocation or locale; a compare of the base, and the base `assert` in builds with asserts |
 | `parse_int` | `parse_uint`'s, plus a sign test |
 | `parse_double` | one pass over the text, eight digits per step after the point (SWAR: a test and three multiplies); one 64×64→128-bit multiply against the table of powers of ten, a second when the first's low bits are all ones; no allocation, locale or floating-point instruction. More than 19 significant digits: a second such conversion, and when the two differ, the exact path: about 700 bytes of stack and big-integer arithmetic over the digits down to the halfway point's last, at most 768, about 0.5 µs for 781-digit texts near a halfway point, where glibc's `strtod` took 1.0 µs, in plan `std-parsing-follow-ups`'s measurements (2026-12-05) |
 | `parse_float` | as `parse_double`, with at most 113 digits on the exact path |
@@ -359,5 +359,6 @@ exact halfway points between neighbouring doubles and floats, those points with 
 digit strings), with their errors, the exact path alone on the same texts, with each value and its neighbour below as
 its candidate, the halfway points from zero, from the smallest and the largest subnormal and from the values below
 powers of two, each also with a `1` after its digits and just below it, through the exact path and both parsers, the
-benchmark's 64 long texts, and `parse_double(format_double(x))` on the formatting samples. The opt-in checks above also
-parse every formatted text back, so all 2^32 floats are checked in both directions.
+benchmark's 64 long texts, and `parse_double(format_double(x))` on the formatting samples. The integer tests also put a
+byte that is no digit at every place of every decimal length to 20 digits. The opt-in checks above also parse every
+formatted text back, so all 2^32 floats are checked in both directions.
