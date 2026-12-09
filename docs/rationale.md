@@ -846,7 +846,7 @@ int main(void) {
 
 - A prefix, `s"…"`: noise at every use, for a target type the compiler already knows.
 - Exported macros: macros never cross modules, and making them do so would bypass the module system.
-- Converting any `char *`: a hidden `strlen` per conversion.
+- Converting any `char *`: a hidden `strlen` per conversion. Passing one where a `Str` is expected is an error whose note names `to_str()`, the conversion written out.
 - Any struct shaped like `Str`, or a user's own `Str`: only std's `Str` is known to the compiler, as Rust's compiler knows `str`.
 - Converting to `Utf8`: it would skip validation.
 
