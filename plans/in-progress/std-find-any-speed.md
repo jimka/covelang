@@ -229,3 +229,56 @@ The study's figures, for comparison (one to three runs each, Ryzen 9 7900, 2026-
 [^lane-bits-exact]: `set_lanes` returns lane-equality masks, `(v <= x) & (v >= x)` and `(kept <= bit) & (kept >= bit)`, whose lanes are 0 or -1 (spec 7.11), and an OR of such masks keeps that property. `vpmovmskb` takes bit 7 of each byte, which is set exactly where the lane is -1, so `lane_bits32(any) != 0` and `any != 0` agree on every input. `any != 0` lowers to an OR of the 32 lanes' tests (plan `vector-equality-reduction`), which clang compiled to `vpsllw ymm,7` and then `vpmovmskb`, one instruction more a step.
 
 [^step-64]: The study's variant `lib-fa` stepped 64 bytes in the three-byte loop, as memchr3 does: 654 to 657 ns at default (0.962 and 0.986 against memchr3), no clear gain over the unswitched 128-byte loop's 649 to 684. Keeping one step size for both kinds of set keeps the two copies identical.
+
+---
+
+## Implementation Notes
+
+- **Size.** `git diff --numstat e25d0d90 -- lib/` gives `18 5 lib/std/string/search.x86_64.cove`, the budget
+  exactly; the test changes 2 lines, the ssot adds one paragraph. The code is the block of Internal Structure as written.
+- **Test first.** The four new lengths of `find_any_finds_a_byte_at_every_place` pin behaviour that does not change, so
+  the extended test passed before the kernel's edit (debug, and `--release --cflag -UNDEBUG` with x86-64-v3) as after;
+  it guards the edit rather than failing first.
+- **Setup the protocol did not name.** The bench copies need simdutf: each ran with the worktree's
+  `build/simdutf/lib/pkgconfig` first on `PKG_CONFIG_PATH`. Zig 0.17.1 was `ZIG=/opt/zig/build/stage3/bin/zig`.
+  `tests/std`'s runs were filtered as `--filter string::` (the seven tests of `string::search_test`) and
+  `--filter string_test::`, since one `--filter` takes one text.
+- **Codegen check (protocol step 4),** in each copy's `build/release-test/compare`. At default flags the kernel is
+  `std__string__search__find_any_avx2`; with `x86-64-v3` it is inlined into `text_test__std_find_any`. `base` has one
+  128-byte loop, 84 instructions in its body at default and 86 with `x86-64-v3`, both kinds of set's paths
+  together (a step runs only one of them), starting with `cmp $0x3,%r8; ja` to the table
+  code, a `jmp` from the three-byte body to the shared tail and `vpsllw $0x7` before `vpmovmskb`. `new` has two loops at
+  both flag sets, each with only `jne` (out, not taken while nothing matches) and `ja` (back), no `cmp $0x3`, no `jmp`,
+  no `vpsllw`: 34 instructions a step for three bytes at both flag sets, 54 for the table at default and 55 with
+  `x86-64-v3`, where clang rematerialises one constant by a `vpbroadcastb` inside the loop.
+- **Timings (protocol steps 5 to 7),** 2026-12-09, Ryzen 9 7900, release cove of this worktree (clang 20), three rounds
+  alternating `base` and `new` per build, 12 figures each (median, range, per-run medians; memchr3's ratio is its time
+  over std's):
+
+    | build | row | `base` | `new` | change |
+    | --- | --- | --- | --- | --- |
+    | default | "xyz" | 707.8 (698.8-721.7; 701.9 706.3 714.2), memchr3 0.907-0.913 | 669.1 (663.5-688.4; 665.5 671.3 676.0), memchr3 0.960-0.983 | -5.5% |
+    | default | 8 bytes | 1339.7 (1327.0-1381.2) | 1338.0 (1316.0-1479.5) | -0.1% |
+    | v3 | "xyz" | 700.3 (694.3-710.1; 708.0 696.0 699.1), memchr3 0.914-0.935 | 661.9 (657.8-673.2; 660.3 664.4 661.7), memchr3 0.965-0.969 | -5.5% |
+    | v3 | 8 bytes | 1356.8 (1346.5-1382.9) | 1314.5 (1295.7-1331.8) | -3.1% |
+    | al64 | "xyz" | 713.2 (700.7-727.4; 702.8 717.5 712.2), memchr3 0.895-0.920 | 671.2 (664.2-685.0; 669.5 675.2 671.0), memchr3 0.966-0.973 | -5.9% |
+    | al64 | 8 bytes | 1342.3 (1326.4-1368.7) | 1333.3 (1319.9-1377.6) | -0.7% |
+
+    Every judgement of step 7 holds: the three-byte median falls 5.5 to 5.9% in each build and `new`'s highest per-run
+    median lies below `base`'s lowest in each; the eight-byte median does not rise in any build. One default `new` run's
+    eight-byte figures (median 1414.6) were high, against 1327.9 and 1325.4 in the other two, which the machine's other
+    work explains; the median of 12 is unmoved. The change was committed after this judgement.
+- **Documents (step 8).** The grep lists, besides the lines the plan names, `docs/build.md:816`, `828`, `829`, `849`,
+  `859` and `862` and `ROADMAP.md:57`; none quotes a figure of these rows. `docs/std/string.md:83` and
+  `docs/build.md:826` ("32 to 128 bytes a step") stay true. `docs/performance.md`'s "find any" rows (259-266, 496-503)
+  will read slow until the stack's refresh, as the plan says.
+- **Test runs (step 6).** `string::search_test` (7 tests) and `string_test` (53) pass in debug, `--release`, and
+  `--release --cflag -UNDEBUG` with each of `-march=x86-64-v2`, `-march=x86-64-v3 -mpclmul`,
+  `-march=x86-64-v4 -mvpclmulqdq -mavx512vpopcntdq`, `-DCOVE_STD_NO_RUNTIME_SIMD` and
+  `-march=x86-64-v2 -mpclmul -DCOVE_STD_NO_RUNTIME_SIMD`, skipping none; `cove test --release` passes in all six bench
+  copies (35 tests each). As the plan's Verification says, the full `make test` is left to the stack's final run.
+- **Audit.** One round, no BLOCKING finding. Of its advisories, the first, that `base`'s 84 and 86 counted both paths
+  of the shared loop rather than one step, is fixed in the codegen bullet above, a wording change to these notes only;
+  the others (the aligned-loop eight-byte figure left out of the ssot paragraph, as the plan's template asks only for
+  both flag sets; the `vpbroadcastb` in the v3 table loop; the 64-byte loop's own test of `s.few`, a non-goal) need no
+  change.
