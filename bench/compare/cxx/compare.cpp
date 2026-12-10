@@ -238,6 +238,17 @@ std::pmr::monotonic_buffer_resource arena_resource() {
     return std::pmr::monotonic_buffer_resource(arena_buffer, sizeof(arena_buffer), std::pmr::null_memory_resource());
 }
 
+/** list_test.cove's checksum of v from start: the running value times 31 plus each int as uint32_t, in order. */
+uint64_t checksum(uint64_t start, const std::vector<int> &v) {
+    uint64_t h = start;
+
+    for (int x : v) {
+        h = h * 31 + static_cast<uint32_t>(x);
+    }
+
+    return h;
+}
+
 } // namespace
 
 /** std::sort of a copy of in->ints, n times; the last copy stays sorted in in->sorted. */
@@ -256,6 +267,45 @@ extern "C" void cxx_sort_by(Inputs *in, size_t n) {
         std::sort(in->sorted, in->sorted + in->int_count, [](int a, int b) { return a > b; });
         keep(in->sorted);
     }
+}
+
+/**
+ * std::vector's insert at the middle of in->list_len of in->ints, then erase there, n times; the checksum of the
+ * vector, started from the erased sum.
+ */
+extern "C" void cxx_list_insert_remove(Inputs *in, size_t n) {
+    std::vector<int> v(in->ints, in->ints + in->list_len);
+    uint64_t sum = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        size_t k = v.size() / 2;
+        v.insert(v.begin() + static_cast<ptrdiff_t>(k), static_cast<int>(i));
+        keep(v.data());
+        sum += static_cast<uint32_t>(v[k]);
+        v.erase(v.begin() + static_cast<ptrdiff_t>(k));
+        keep(v.data());
+    }
+
+    in->result = checksum(sum, v);
+}
+
+/**
+ * One std::vector kept across iterations: each iteration clears it and appends the first in->list_len of in->ints by
+ * range insert at the end, in->chunk_len at a time; the checksum of the last vector, from 0.
+ */
+extern "C" void cxx_list_extend(Inputs *in, size_t n) {
+    std::vector<int> v;
+
+    for (size_t i = 0; i < n; i++) {
+        v.clear();
+
+        for (size_t at = 0; at < in->list_len; at += in->chunk_len) {
+            v.insert(v.end(), in->ints + at, in->ints + at + in->chunk_len);
+            keep(v.data());
+        }
+    }
+
+    in->result = checksum(0, v);
 }
 
 /** A map of in's keys, a std::unordered_map with std::hash. */

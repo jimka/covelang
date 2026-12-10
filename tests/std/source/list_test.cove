@@ -7,7 +7,7 @@
 import std::error { Error, OUT_OF_MEMORY, STD };
 import std::mem { Allocator };
 import std::mem::arena { Arena, GUARD_SIZE };
-import std::list { List, SmallList, Cap4, Cap8, Cap16, Cap32 };
+import std::list { List, SmallList, Slice, Cap4, Cap8, Cap16, Cap32 };
 import std::types;
 import std::test;
 import std::libc::string;
@@ -24,13 +24,14 @@ struct Cap1 {
 
 /**
  * The state of an allocator over mem::heap: the blocks it has out, the size allocate was last asked for, resize last
- * gave or free last received, and whether it fails.
+ * gave or free last received, whether it fails, and whether resize always moves the block.
  */
 struct Counter {
     int blocks;
     size_t size;
     size_t align;    // the alignment the last call passed
     bool failing;
+    bool moving;     // resize copies into a new block and overwrites the old one before freeing it
 }
 
 /** A zeroed block from mem::heap, counted when asked for, or null while failing. */
@@ -51,7 +52,8 @@ static void *counted_allocate(void *context, size_t size, size_t align) {
 
 /**
  * mem::heap's resize of p, or null while failing or when old_size is not the block's size, so that the caller's growth
- * fails.
+ * fails; while moving, a new block with p's bytes, p overwritten with 0xA5 bytes and freed, so that a read of the old
+ * block afterwards finds no element.
  */
 static void *counted_resize(void *context, void *p, size_t old_size, size_t new_size, size_t align) {
     Counter *counter = context;
@@ -62,6 +64,19 @@ static void *counted_resize(void *context, void *p, size_t old_size, size_t new_
     }
 
     counter.size = new_size;
+
+    if (counter.moving) {
+        void *moved, _ = mem::heap.allocate(new_size, align);
+
+        if (moved != nullptr) {
+            memcpy(moved, p, old_size < new_size ? old_size : new_size);
+            memset(p, 0xA5, old_size);
+            mem::heap.free(p, old_size, align);
+        }
+
+        return moved;
+    }
+
     void *resized, _ = mem::heap.resize(p, old_size, new_size, align);
 
     return resized;
@@ -82,6 +97,21 @@ static const mem::AllocatorFunctions counted_functions = { counted_allocate, cou
 static bool counts_from_ten(const int *items, size_t n) {
     for (size_t i = 0; i < n; i++) {
         if (items[i] != 10 + (int)i) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/** Whether the elements of `s` are the n ints at `want`, in order. */
+static bool holds(Slice<int> s, const int *want, size_t n) {
+    if (s.len != n) {
+        return false;
+    }
+
+    for (size_t i = 0; i < n; i++) {
+        if (s.data[i] != want[i]) {
             return false;
         }
     }
@@ -547,4 +577,298 @@ struct Line {
     test::equal<int>(((int *)block)[0], 10);
     test::equal<int>(((int *)block)[1], 0);
     counted.free(block, 2 * sizeof(int), alignof(int));
+}
+
+/** A List<int> holding 0, 1, 2 and 3, with capacity 4. */
+static List<int> zero_to_three() {
+    List<int> v = {};
+
+    for (int i = 0; i < 4; i++) {
+        test::succeeded(v.push(i));
+    }
+
+    return v;
+}
+
+[[test]] void insert_shifts_up_and_grows_as_push() {
+    List<int> v = zero_to_three();
+    test::succeeded(v.insert(0, 10));
+    const int first[] = { 10, 0, 1, 2, 3 };
+    test::check(holds(v.as_slice(), first, 5));
+    test::equal<size_t>(v.capacity(), 8);    // grow_for(5): twice the capacity
+
+    test::succeeded(v.insert(2, 20));
+    test::succeeded(v.insert(v.len(), 30));    // at len(): appends
+    const int then[] = { 10, 0, 20, 1, 2, 3, 30 };
+    test::check(holds(v.as_slice(), then, 7));
+    test::equal<size_t>(v.capacity(), 8);
+    v.free();
+
+    List<int> e = {};
+    test::succeeded(e.insert(0, 5));
+    test::equal<size_t>(e.len(), 1);
+    test::equal<int>(*e.at(0), 5);
+    test::equal<size_t>(e.capacity(), 4);    // grow_for(1): MIN_CAPACITY
+    e.free();
+}
+
+[[test]] void remove_and_swap_remove_return_the_element() {
+    List<int> v = {};
+    const int start[] = { 10, 0, 20, 1, 2, 3, 30 };
+    test::succeeded(v.extend((Slice<const int>){ start, 7 }));
+
+    test::equal<int>(v.remove(0), 10);
+    test::equal<int>(v.remove(v.len() - 1), 30);
+    const int removed[] = { 0, 20, 1, 2, 3 };
+    test::check(holds(v.as_slice(), removed, 5));
+
+    test::equal<int>(v.swap_remove(0), 0);
+    const int swapped[] = { 3, 20, 1, 2 };    // the last moved to index 0
+    test::check(holds(v.as_slice(), swapped, 4));
+
+    v.remove(1);    // discardable: a statement
+    v.swap_remove(0);
+    const int rest[] = { 2, 1 };
+    test::check(holds(v.as_slice(), rest, 2));
+    v.free();
+}
+
+[[test]] void last_truncate_and_resize() {
+    List<int> v = {};
+    test::check(v.last() == nullptr);
+    const int start[] = { 3, 20, 1, 2 };
+    test::succeeded(v.extend((Slice<const int>){ start, 4 }));
+    test::equal<int>(*v.last(), 2);
+
+    const List<int> *view = &v;
+    test::check(view.last() == &v.data()[3]);
+
+    v.truncate(9);
+    test::equal<size_t>(v.len(), 4);
+    v.truncate(1);
+    test::equal<size_t>(v.len(), 1);
+    test::equal<int>(*v.last(), 3);
+
+    test::succeeded(v.resize(5, 7));
+    const int resized[] = { 3, 7, 7, 7, 7 };
+    test::check(holds(v.as_slice(), resized, 5));
+    test::equal<size_t>(v.capacity(), 8);
+
+    test::succeeded(v.resize(0, 7));
+    test::equal<size_t>(v.len(), 0);
+    test::equal<size_t>(v.capacity(), 8);
+    test::check(v.last() == nullptr);
+    v.free();
+}
+
+[[test]] void extend_appends_a_slice_and_the_lists_own_elements() {
+    List<int> e = {};
+    test::succeeded(e.extend((Slice<const int>){}));
+    test::equal<size_t>(e.len(), 0);
+    test::check(e.data() == nullptr);
+
+    List<int> v = zero_to_three();
+    test::succeeded(v.extend(v.as_slice().as_const()));
+    const int doubled[] = { 0, 1, 2, 3, 0, 1, 2, 3 };
+    test::check(holds(v.as_slice(), doubled, 8));
+    test::equal<size_t>(v.capacity(), 8);
+
+    test::succeeded(v.extend(v.as_slice().slice(6, 8).as_const()));
+    const int ten[] = { 0, 1, 2, 3, 0, 1, 2, 3, 2, 3 };
+    test::check(holds(v.as_slice(), ten, 10));
+    test::equal<size_t>(v.capacity(), 16);    // grow_for(10): twice 8
+    v.free();
+
+    // Again through an allocator whose resize always moves the block and overwrites the old one, so that only
+    // extend's relocation of its own elements into the new block copies the right ints.
+    Counter counter = { .moving = true };
+    Allocator moving = { &counter, &counted_functions };
+    List<int> m = List<int>::make(&moving);
+    test::succeeded(m.reserve(4));
+    const int four[] = { 0, 1, 2, 3 };
+    test::succeeded(m.extend((Slice<const int>){ four, 4 }));
+    uintptr_t before = (uintptr_t)m.data();    // an integer, since the block it names is freed by the growth
+    test::succeeded(m.extend(m.as_slice().as_const()));
+    test::check((uintptr_t)m.data() != before);
+    test::check(holds(m.as_slice(), doubled, 8));
+    before = (uintptr_t)m.data();
+    test::succeeded(m.extend(m.as_slice().slice(6, 8).as_const()));
+    test::check((uintptr_t)m.data() != before);
+    test::check(holds(m.as_slice(), ten, 10));
+    m.free();
+
+    List<int> w = zero_to_three();
+    const int six[] = { 4, 5, 6, 7, 8, 9 };
+    test::succeeded(w.extend((Slice<const int>){ six, 6 }));
+    test::equal<size_t>(w.capacity(), 10);    // grow_for(10): n
+    test::equal<int>(*w.last(), 9);
+    w.free();
+}
+
+[[test]] void grow_for_grows_to_the_largest_of_three() {
+    List<int> v = {};
+    test::succeeded(v.grow_for(1));
+    test::equal<size_t>(v.capacity(), 4);
+    v.free();
+
+    Counter counter = {};
+    Allocator counted = { &counter, &counted_functions };
+    List<int> w = List<int>::make(&counted);
+    test::succeeded(w.reserve(8));
+    counter.failing = true;
+    test::succeeded(w.grow_for(8));    // fits, so the failing allocator is not asked
+    test::equal<size_t>(w.capacity(), 8);
+
+    counter.failing = false;
+    test::succeeded(w.grow_for(20));
+    test::equal<size_t>(w.capacity(), 20);
+
+    counter.align = 0;
+    Error e = w.grow_for(SIZE_MAX);
+    test::check(e.is(OUT_OF_MEMORY, STD));
+    test::equal<size_t>(counter.align, 0);    // reserve's PTRDIFF_MAX test answers before the allocator
+    test::equal<size_t>(w.capacity(), 20);
+    w.free();
+
+    SmallList<int, Cap4> s = {};
+    e = s.grow_for((size_t)UINT32_MAX + 1);
+    test::check(e.is(OUT_OF_MEMORY, STD));
+    test::equal<size_t>(s.capacity(), 4);
+}
+
+[[test]] void a_small_list_edits_inline_and_on_the_heap() {
+    SmallList<int, Cap8> full = {};
+
+    for (int i = 0; i < 8; i++) {
+        test::succeeded(full.push(i));
+    }
+
+    test::succeeded(full.insert(0, 42));
+    test::check(!points_into(full.data(), &full, sizeof(full)));
+    test::equal<size_t>(full.capacity(), 16);    // grow_for(9): twice capacity()
+    test::equal<int>(*full.at(0), 42);
+    test::equal<int>(*full.last(), 7);
+    full.free();
+
+    SmallList<int, Cap4> s = {};
+    test::succeeded(s.push(1));
+    test::succeeded(s.push(2));
+    test::succeeded(s.push(3));
+    test::succeeded(s.insert(0, 0));
+    const int inline_four[] = { 0, 1, 2, 3 };
+    test::check(holds(s.as_slice(), inline_four, 4));
+    test::check(points_into(s.data(), &s, sizeof(s)));
+    test::equal<size_t>(s.capacity(), 4);
+
+    test::succeeded(s.extend(s.as_slice().as_const()));    // its own inline elements, found again on the heap
+    const int doubled[] = { 0, 1, 2, 3, 0, 1, 2, 3 };
+    test::check(holds(s.as_slice(), doubled, 8));
+    test::check(!points_into(s.data(), &s, sizeof(s)));
+    test::equal<size_t>(s.capacity(), 8);
+
+    test::equal<int>(s.remove(1), 1);
+    test::equal<int>(s.swap_remove(0), 0);
+    test::equal<int>(*s.last(), 2);
+    const int edited[] = { 3, 2, 3, 0, 1, 2 };
+    test::check(holds(s.as_slice(), edited, 6));
+
+    s.truncate(2);
+    test::succeeded(s.resize(4, 9));
+    const int resized[] = { 3, 2, 9, 9 };
+    test::check(holds(s.as_slice(), resized, 4));
+    test::check(!points_into(s.data(), &s, sizeof(s)));
+    test::equal<size_t>(s.capacity(), 8);
+    s.free();
+    test::check(s.last() == nullptr);
+
+    SmallList<int, Cap4> grown = {};
+    test::succeeded(grown.push(1));
+    test::succeeded(grown.push(2));
+    test::succeeded(grown.resize(9, 5));    // grow_for(9): n, on the heap, filled after the move
+    const int nine[] = { 1, 2, 5, 5, 5, 5, 5, 5, 5 };
+    test::check(holds(grown.as_slice(), nine, 9));
+    test::check(!points_into(grown.data(), &grown, sizeof(grown)));
+    test::equal<size_t>(grown.capacity(), 9);
+    grown.free();
+
+    SmallList<int, Cap4> four = {};
+    test::succeeded(four.extend((Slice<const int>){ inline_four, 4 }));
+    const int one[] = { 4 };
+    test::succeeded(four.extend((Slice<const int>){ one, 1 }));
+    test::equal<size_t>(four.capacity(), 8);    // grow_for(5): twice capacity()
+    test::equal<int>(*four.last(), 4);
+    four.free();
+
+    SmallList<int, Cap4> resized_full = {};
+    test::succeeded(resized_full.extend((Slice<const int>){ inline_four, 4 }));
+    test::succeeded(resized_full.resize(5, 7));
+    test::equal<size_t>(resized_full.capacity(), 8);    // grow_for(5): twice capacity(), not exactly 5
+    resized_full.free();
+}
+
+[[test]] void growing_edits_fail_without_change() {
+    Counter counter = {};
+    Allocator counted = { &counter, &counted_functions };
+    List<int> v = List<int>::make(&counted);
+    test::succeeded(v.reserve(4));
+    const int start[] = { 10, 11, 12, 13 };
+    test::succeeded(v.extend((Slice<const int>){ start, 4 }));
+
+    counter.failing = true;
+    const int one[] = { 14 };
+    test::check(v.insert(0, 9).is(OUT_OF_MEMORY, STD));
+    test::check(v.extend((Slice<const int>){ one, 1 }).is(OUT_OF_MEMORY, STD));
+    test::check(v.resize(5, 0).is(OUT_OF_MEMORY, STD));
+    test::check(holds(v.as_slice(), start, 4));
+    test::equal<size_t>(v.capacity(), 4);
+
+    test::succeeded(v.resize(2, 0));    // shorter: the failing allocator is not asked
+    v.truncate(1);
+    test::check(holds(v.as_slice(), start, 1));
+    test::equal<int>(counter.blocks, 1);
+
+    counter.failing = false;
+    v.free();
+    test::equal<int>(counter.blocks, 0);
+
+    SmallList<int, Cap4> s = SmallList<int, Cap4>::make(&counted);
+    test::succeeded(s.extend((Slice<const int>){ start, 4 }));
+    counter.failing = true;
+    test::check(s.insert(0, 9).is(OUT_OF_MEMORY, STD));
+    test::check(s.extend((Slice<const int>){ one, 1 }).is(OUT_OF_MEMORY, STD));
+    test::check(s.resize(5, 0).is(OUT_OF_MEMORY, STD));
+    test::check(holds(s.as_slice(), start, 4));
+    test::check(points_into(s.data(), &s, sizeof(s)));    // still inline
+    test::equal<size_t>(s.capacity(), 4);
+    test::equal<int>(counter.blocks, 0);
+}
+
+[[test]] void insert_checks_its_index() {
+    if (!test::debug_checks()) {
+        test::skip("built without asserts");
+    }
+
+    List<int> v = zero_to_three();
+    test::expect_abort("i <= self._len");
+    (void)v.insert(v.len() + 1, 0);
+}
+
+[[test]] void remove_checks_its_index() {
+    if (!test::debug_checks()) {
+        test::skip("built without asserts");
+    }
+
+    List<int> v = zero_to_three();
+    test::expect_abort("i < self._len");
+    v.remove(v.len());
+}
+
+[[test]] void swap_remove_checks_its_index() {
+    if (!test::debug_checks()) {
+        test::skip("built without asserts");
+    }
+
+    List<int> v = zero_to_three();
+    test::expect_abort("i < self._len");
+    v.swap_remove(v.len());
 }

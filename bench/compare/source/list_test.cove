@@ -1,0 +1,142 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// List's insert and remove in the middle of 1,000 ints, and extend by 8 ints up to 4,096, against C++'s std::vector,
+// Rust's Vec and Zig's ArrayList (docs/performance.md).
+import harness;
+import foreign;
+import std::list { List, Slice };
+import std::bench;
+import std::test;
+import std::types;
+
+enum : size_t {
+    SHIFTED_LEN = 1000,    // insert and remove move 500 ints each way, so the shift outweighs the call
+    EXTENDED_LEN = 4096,   // extend's list: 16 KiB, which stays in L1 cache, so the calls and copies are timed
+    CHUNK_LEN = 8,         // ints per extend: a short run, as a compiler appends a few items at a time
+};
+
+/**
+ * `start`, then for each of the n ints at `items` in order, the running value times 31 plus the int as uint32_t: a
+ * checksum that changes when an int or the order changes, which every language's list loops compute alike. 31 is an
+ * odd multiplier, so no int's bits are lost to the wrap at 2^64.
+ */
+static uint64_t checksum(uint64_t start, const int *items, size_t n) {
+    uint64_t h = start;
+
+    for (size_t i = 0; i < n; i++) {
+        h = h * 31 + (uint32_t)items[i];
+    }
+
+    return h;
+}
+
+/**
+ * A List of the first list_len of in.ints, then n times an insert of i at its middle and a remove there; the answer
+ * is the checksum of the list after the loop, started from the sum of the removed ints, each as uint32_t. A failed
+ * growth returns before the answer is written.
+ */
+static void std_insert_remove(Inputs *in, size_t n) {
+    List<int> v = {};
+
+    if (v.extend((Slice<const int>){ in.ints, in.list_len }).failed()) {
+        return;
+    }
+
+    uint64_t sum = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        size_t k = v.len() / 2;
+
+        if (v.insert(k, (int)i).failed()) {
+            v.free();
+
+            return;
+        }
+
+        bench::keep(v.data());
+        sum += (uint32_t)v.remove(k);
+        bench::keep(v.data());
+    }
+
+    in.result = checksum(sum, v.data(), v.len());
+    v.free();
+}
+
+/**
+ * One List kept across iterations: each iteration clears it and appends the first list_len of in.ints, chunk_len at a
+ * time; the checksum of the last list, from 0, is the answer.
+ */
+static void std_extend(Inputs *in, size_t n) {
+    List<int> v = {};
+
+    for (size_t i = 0; i < n; i++) {
+        v.clear();
+
+        for (size_t at = 0; at < in.list_len; at += in.chunk_len) {
+            if (v.extend((Slice<const int>){ in.ints + at, in.chunk_len }).failed()) {
+                v.free();
+
+                return;
+            }
+
+            bench::keep(v.data());
+        }
+    }
+
+    in.result = checksum(0, v.data(), v.len());
+    v.free();
+}
+
+/** Sets the case fields of the insert and remove work. */
+static void shift_case() {
+    harness::inputs.list_len = SHIFTED_LEN;
+    harness::inputs.chunk_len = 0;
+}
+
+/** Sets the case fields of the extend work. */
+static void extend_case() {
+    harness::inputs.list_len = EXTENDED_LEN;
+    harness::inputs.chunk_len = CHUNK_LEN;
+}
+
+[[bench]] void inserts_and_removes_in_the_middle() {
+    harness::prepare();
+    shift_case();
+    harness::measure("list insert, remove 1000 ints", std_insert_remove, "std::vector (C++)", cxx_list_insert_remove);
+    harness::measure("list insert, remove 1000 ints", std_insert_remove, "Vec (Rust)", rust_list_insert_remove);
+    harness::measure("list insert, remove 1000 ints", std_insert_remove, "ArrayList (Zig)", zig_list_insert_remove);
+}
+
+[[bench]] void extends_by_eight() {
+    harness::prepare();
+    extend_case();
+    harness::measure("list extend 8 to 4096 ints", std_extend, "std::vector (C++)", cxx_list_extend);
+    harness::measure("list extend 8 to 4096 ints", std_extend, "Vec (Rust)", rust_list_extend);
+    harness::measure("list extend 8 to 4096 ints", std_extend, "ArrayList (Zig)", zig_list_extend);
+}
+
+/** Checks that each of the `count` loops, named by `names`, gives the answer the first of them, std's, gives. */
+static void check_alike(const char *const *names, const Loop *loops, size_t count) {
+    harness::run(loops[0], 3);
+    uint64_t ours = harness::inputs.result;
+
+    for (size_t k = 1; k < count; k++) {
+        harness::run(loops[k], 3);
+        test::checkf(harness::inputs.result == ours, "%s: %llu, std %llu", names[k],
+                     (unsigned long long)harness::inputs.result, (unsigned long long)ours);
+    }
+}
+
+[[test]] void lists_alike() {
+    harness::prepare();
+    const char *names[] = { "std", "std::vector", "Vec", "ArrayList" };
+    Loop shifts[] = { std_insert_remove, cxx_list_insert_remove, rust_list_insert_remove, zig_list_insert_remove };
+    Loop extends[] = { std_extend, cxx_list_extend, rust_list_extend, zig_list_extend };
+
+    shift_case();
+    check_alike(names, shifts, sizeof(shifts) / sizeof(shifts[0]));
+    extend_case();
+    check_alike(names, extends, sizeof(extends) / sizeof(extends[0]));
+}
