@@ -76,19 +76,21 @@ impl _Head {
     }
 
     /**
-     * The first slot whose key is not less than `*key`, and whether its key equals `*key`: a linear search that stops
-     * there, so a node's keys are compared until the first not less. Internal to ordered maps and sets.
+     * The first slot whose key is not less than `*key`, and whether its key equals `*key`: a linear search by K's
+     * `compare` that stops there, so a node's keys are compared once each until the first not less. Internal to ordered
+     * maps and sets.
      */
     inline (size_t, bool) search<S, K: ops::Ord>(const K *key) {
         const S *s = self.slots<S>();
         size_t i = 0;
+        int order = 1;    // `*key` against slot i's key by K's ops::Ord, positive past the last slot
 
-        // K's ops::Ord; the key is first in a slot.
-        while (i < self.len && *(const K *)(const void *)&s[i] < *key) {
+        // The key is first in a slot.
+        while (i < self.len && (order = key.compare((const K *)(const void *)&s[i])) > 0) {
             i++;
         }
 
-        return i, i < self.len && !(*key < *(const K *)(const void *)&s[i]);
+        return i, order == 0;
     }
 
     /**

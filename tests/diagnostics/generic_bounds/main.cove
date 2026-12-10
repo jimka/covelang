@@ -84,3 +84,6 @@ int hashed_array(void) {
 
     return Hash::hash(&numbers);
 }
+
+bool equal_by_method<T: ops::Eq>(T a, T b) { return a.equals(&b); }
+int sized<T: ops::Ord>(T a, T b, char (*x)[sizeof(a.compare(&b))]) { return (int)sizeof(*x); }

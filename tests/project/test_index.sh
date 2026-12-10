@@ -1352,3 +1352,13 @@ printf 'int a__b;\n\nint main() {\n    return 0;\n}\n' >source/main.cove
 fails "contains '__'" "$COVE" check --index
 [[ $stderr != *"no index"* ]]
 cd ..
+
+# A bound's methods after `.` on a T are those a generic body may call: Ord's compare, not Eq's equals, which is
+# reached through `==` (spec 8.7, 8.8). A module no file imports is not checked, so main calls it.
+mkdir -p ord/source
+printf '[project]\nname = "ord"\n' >ord/cove.project
+printf 'import std::ops;\n\nint order<T: ops::Ord + ops::Eq>(T a, T b) {\n    return a.compare(&b);\n}\n' \
+    >ord/source/order.cove
+printf 'import order;\n\nint main() {\n    return order::order<int>(1, 2) + 1;\n}\n' >ord/source/main.cove
+out=$(cd ord && index)
+[ "$(members order.cove 4 13 | cut -d'|' -f1)" = "compare" ]

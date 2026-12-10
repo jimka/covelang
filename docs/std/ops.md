@@ -53,4 +53,6 @@ int main() {
   defines its operators (spec 3.8).
 - An operator calls the impl with both operands of the struct's type, each by address when it is an lvalue qualified at
   most `const` and copied otherwise (spec 8.8). Any other mix, such as `p < 3`, is C's.
-- A generic body reaches these functions only through their operators; `a.compare(&b)` on a `T` is an error.
+- A generic body reaches `Eq`, `Add`, `Sub`, `Mul` and `Div` only through their operators. With `T: ops::Ord` it may
+  also call `a.compare(&b)`: the impl's function for a struct, and `-1`, `0` or `1` from `<` and `>` for a built-in
+  type, each operand read once (spec 8.8).

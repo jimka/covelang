@@ -102,14 +102,14 @@ impl<T: ops::Ord> Heap<T> {
     void free() { self._items.free(); }
 }
 
-/** A T in the opposite order, by T's `<`: a `Heap<Reverse<T>>` gives the greatest element first. */
+/** A T in the opposite order, by T's `compare`: a `Heap<Reverse<T>>` gives the greatest element first. */
 struct Reverse<T> {
     T value;    // the value, ordered the other way round
 }
 
 impl<T: ops::Ord> ops::Ord for Reverse<T> {
-    /** Negative, 0 or positive as this value orders after, with or before `other` by T's `<`. */
-    int compare(const Self *other) const { return (self.value < other.value) - (other.value < self.value); }
+    /** Negative, 0 or positive as this value orders after, with or before `other` by T's `compare`. */
+    int compare(const Self *other) const { return other.value.compare(&self.value); }
 }
 
 /** Orders the elements of items into a heap in place, the least first, in O(n): `heapify_with` by `sort::less`. */

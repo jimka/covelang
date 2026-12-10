@@ -486,7 +486,7 @@ const SemType *Checker::bound_method_call_type(Expr *call, const MemberLookup &f
     const OperatorTrait *row = find_operator_trait(trait);
     member->sem = _types.unknown();
 
-    if (row != nullptr) {
+    if (!callable_on_bound(trait)) {
         error(member->member.loc, "'" + name + "' of trait '" + trait.name + "' is reached through its operator, as " +
                                       "in 'a " + std::string(row->op) + " b' (spec 8.8)");
 
@@ -496,6 +496,13 @@ const SemType *Checker::bound_method_call_type(Expr *call, const MemberLookup &f
     if (!found.declared->has_self) {
         error(member->member.loc, "'" + name + "' is a static function of trait '" + trait.name + "'; a generic body " +
                                       "cannot call a bound's static functions yet (spec 8.7)");
+
+        return _types.unknown();
+    }
+
+    if (row != nullptr && _statement == nullptr) {
+        error(member->member.loc, "'compare' on '" + found.bound_type->param->name.name + "' reads both values into " +
+                                      "temporaries, so it is allowed only in a function body (spec 8.8)");
 
         return _types.unknown();
     }
@@ -514,6 +521,13 @@ const SemType *Checker::bound_method_call_type(Expr *call, const MemberLookup &f
     call->receiver_type = _types.without_quals(found.bound_type);
     call->receiver = receiver_kind(member);
     note_copy_use(CopyUse{nullptr, &trait, name, call->receiver_type, member->name.type_arg_types, member->member.loc});
+
+    // Ord's compare: a copy for a type that satisfies ops::Ord as C does reads both values once (spec 8.8).
+    if (row != nullptr) {
+        hold_temporary(call, VALUE_TEMPORARY, call->receiver_type);
+        hold_temporary(call, ADDRESS_TEMPORARY, call->receiver_type);
+    }
+
     note_self_pointers(call, *found.declared, found.bound_type, trait);
     check_const_receiver(receiver_quals(member), *found.declared, member->member.loc);
     check_call_arguments(call, member->sem, 1, found.declared);

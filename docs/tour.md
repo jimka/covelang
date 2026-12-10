@@ -723,6 +723,22 @@ void show_twice<T: show::Show>(T x) {
 }
 ```
 
+Of the operator traits' functions, only `Ord`'s `compare` can be called this way, since it gives what no operator does: negative, zero or positive in one comparison, which a search of sorted items uses to stop at an equal key. For a built-in type the copy compares with `<` and `>`:
+
+```cove
+size_t find<T: ops::Ord>(const T *items, size_t n, T key) {
+    for (size_t i = 0; i < n; i++) {
+        int order = key.compare(&items[i]);    // -1, 0 or 1 for an int
+
+        if (order <= 0) {
+            return order == 0 ? i : n;
+        }
+    }
+
+    return n;
+}
+```
+
 A generic struct may have bounds too, which whatever names it with a type parameter repeats, and a trait impl may cover every instance whose arguments satisfy its bounds. An instance's own impl of the trait wins over it:
 
 ```cove

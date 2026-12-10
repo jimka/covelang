@@ -996,7 +996,7 @@ int stack__first(int x) {
 
 Methods of a generic struct come from `impl<T> Stack<T>`, whose functions are generic functions copied like any other, so `s.push(x)` costs what `push<int>(&s, x)` costs. An impl may also name one instance, `impl Stack<char>`, and its function replaces the generic impl's function of the same name for that instance, in every module and inside the generic's own copies, so a type can get a faster or different version without a second container. The replacing function must keep the generic one's signature, since the generic body that calls it was checked against that signature. Rules: [spec 8.6](spec.md#86-generic-impls).
 
-A bound, `T: ops::Ord`, lets a body use what a trait declares, and the body is still checked once, against the bound. The operator traits of `std::ops` give a bounded `T` C's operators: a built-in type's copy keeps the operator, and a struct's calls the function of its impl directly, which ordinary code does too. Rules: [spec 8.7](spec.md#87-bounds) and [spec 8.8](spec.md#88-operator-traits).
+A bound, `T: ops::Ord`, lets a body use what a trait declares, and the body is still checked once, against the bound. The operator traits of `std::ops` give a bounded `T` C's operators: a built-in type's copy keeps the operator, and a struct's calls the function of its impl directly, which ordinary code does too. A bounded body may also call `Ord`'s `compare`, a three-way result no operator gives, so a search can stop at an equal key with one call; a built-in type's copy compares the two values with `<` and `>`. Rules: [spec 8.7](spec.md#87-bounds) and [spec 8.8](spec.md#88-operator-traits).
 
 ```cove
 // order.cove
@@ -1053,7 +1053,7 @@ int apply__both(int x) {
 
 A type argument keeps its qualifiers, so a `Slice<const int>` is the read-only view std's containers give, and a body that writes to a `T` cannot take one. The body is checked once, and that check also records what the body needs of its arguments: a modifiable `T` where it assigns to one, the qualifiers a pointer type keeps where it converts a `T *` to it, an unqualified `T` where it calls a bound's method that is not const. A `const` argument given to a body that writes is then reported at the use, with the path of copies to the line that writes ([spec 8.4](spec.md#84-checking-generic-bodies)), instead of by the C compiler inside the generic's file.
 
-**Cost.** None at run time beyond the copies themselves: each list of type arguments is one more function or struct in the C, as if written by hand, and a function's copy is compiled once in each module that uses it. A new instance struct is defined in the files that spell it, so only the modules that use it compile again. The address of a copy can differ between modules. A function passed to an `inline` parameter adds a copy of the generic, and of each generic the copy passes it on to, in each module that passes it; a variable passed there calls the shared copy, through the pointer. The check of what bodies need adds nothing at run time; after every body is checked, each use whose arguments are concrete is walked once through the copies it makes.
+**Cost.** None at run time beyond the copies themselves: each list of type arguments is one more function or struct in the C, as if written by hand, and a function's copy is compiled once in each module that uses it. A new instance struct is defined in the files that spell it, so only the modules that use it compile again. The address of a copy can differ between modules. A function passed to an `inline` parameter adds a copy of the generic, and of each generic the copy passes it on to, in each module that passes it; a variable passed there calls the shared copy, through the pointer. The check of what bodies need adds nothing at run time; after every body is checked, each use whose arguments are concrete is walked once through the copies it makes. A bound's `compare` in a built-in type's copy reads its two values into temporaries, which the C compiler removes.
 
 **Not chosen.**
 
@@ -1068,6 +1068,8 @@ A type argument keeps its qualifiers, so a `Slice<const int>` is the read-only v
 - Leaving a copy per function to the C compiler: LLVM 20's function specialization did not clone a copy per function passed at `-O2` or `-O3`, with LTO, and `[[inline]]` at a call forces only the callee's copy, not the recursive steps it calls.
 - A comparator as a type argument, a struct with a static `compare`: it needs a trait with a type parameter, `trait Compare<T>`, or calls of a bound's static functions, which Cove has neither of, and a struct per order.
 - Making an argument that names no function, such as a variable, an error at an `inline` parameter: a function chosen at run time is legitimate, and the shared copy gives the same result, only through the pointer.
+- A `<=>` operator or a separate trait for a three-way result: `Ord` already declares `compare`, so a bounded body calls it as any bound's method (the user's choice, 2026-12-08).
+- Calling `equals`, `add`, `sub`, `mul` and `div` on a `T`: their operators say the same, and a built-in type's copy of `add` would have to convert `+`'s promoted result back to `T`.
 
 ## Supported C
 

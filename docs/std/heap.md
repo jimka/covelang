@@ -168,7 +168,7 @@ It prints:
 | Name | What it is |
 | --- | --- |
 | `Heap<T>` | a priority queue of `T`, the least first: a `List<T>`, 32 bytes on 64-bit targets; its field is private, and a zero-initialized heap is empty |
-| `Reverse<T>` | a `T` ordered the other way round by `T`'s `<`, so a `Heap<Reverse<T>>` gives the greatest first; its field `value` is the `T` |
+| `Reverse<T>` | a `T` ordered by `T`'s `compare`, reversed, so a `Heap<Reverse<T>>` gives the greatest first; its field `value` is the `T` |
 | `heapify<T>(s)` | orders the elements of the `Slice<T>` `s` into a heap in place, in O(n) |
 | `push_last<T>(s)` | takes the last element of `s` into the heap the elements before it form, in O(log n) |
 | `pop_to_last<T>(s)` | moves the least element of the heap `s` forms to its last place and leaves the others a heap, in O(log n) |

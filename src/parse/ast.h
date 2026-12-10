@@ -650,10 +650,10 @@ enum class ExprKind : uint8_t {
 /** The letters of a swizzle, naming lanes 0 to 3 (spec 7.11). */
 constexpr std::string_view SWIZZLE_LETTERS = "xyzw";
 
-/** The levels of Expr::temporary_types (spec 7.11). */
+/** The levels of Expr::temporary_types, a vector operation's and those of Ord's compare on a T (spec 7.11, 8.8). */
 enum VectorTemporary : uint8_t {
-    VALUE_TEMPORARY = 0,    // a `==` or `!=`'s lane mask, a swizzle's object, a swizzle write's value
-    ADDRESS_TEMPORARY = 1,  // the address of the object a swizzle write stores into
+    VALUE_TEMPORARY = 0,    // a `==` or `!=`'s lane mask, a swizzle's object or write's value, compare's receiver
+    ADDRESS_TEMPORARY = 1,  // the address of the object a swizzle write stores into, compare's argument
     SPREAD_TEMPORARY = 2,   // a vector item of a brace list, spread into lanes
 };
 
@@ -810,8 +810,8 @@ struct Expr {
     bool swizzle = false;
 
     /**
-     * Type checking: the type of each temporary a vector operation stores a value in, by VectorTemporary level; null
-     * for a level it does not use (spec 7.11).
+     * Type checking: the type of each temporary a vector operation or a bound's `compare` stores a value in, by
+     * VectorTemporary level; null for a level it does not use (spec 7.11, 8.8).
      */
     std::vector<const SemType *> temporary_types;
 };

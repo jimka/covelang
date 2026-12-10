@@ -4,13 +4,13 @@
 
 `std::ordered` is ordered maps and sets. `OrderedMap<K, V>` maps keys of type `K` to values of type `V` and keeps the
 keys in order, and `OrderedSet<K>` is the same tree with keys and no values. Both are a B-tree in the style of Rust's
-`BTreeMap` and Abseil's `btree_map`: each node holds many keys side by side, so a lookup among a million keys reads
-four or five nodes, and a walk reads the entries in key order from memory. Keys need [`ops::Ord`](ops.md), which the
-integer and floating types, `Str` and `String` have, and which a struct gets with one short impl; each key type's `<`
-is inlined into its copy of the search. A zero-initialized map or set is empty and allocates from `mem::heap`, or
+`BTreeMap` and Abseil's `btree_map`: each node holds many keys side by side, so a lookup among a million keys reads four
+or five nodes, and a walk reads the entries in key order from memory. Keys need [`ops::Ord`](ops.md), which the integer
+and floating types, `Str` and `String` have, and which a struct gets with one short impl; each key type's `compare` is
+inlined into its copy of the search. A zero-initialized map or set is empty and allocates from `mem::heap`, or
 `OrderedMap<K, V>::make(alloc)` takes a `const Allocator *` from [std::mem](mem.md); an insert returns an `Error` from
-[std::error](error.md) that the caller must use. `import std::ordered;` gives these names as `ordered::name`, and
-passes on `size_t` and `Error`, so `ordered::Error` and `e.failed()` need no other import.
+[std::error](error.md) that the caller must use. `import std::ordered;` gives these names as `ordered::name`, and passes
+on `size_t` and `Error`, so `ordered::Error` and `e.failed()` need no other import.
 
 ```cove
 // scores.cove
@@ -77,11 +77,11 @@ first ada, last tove
 | `Iter<E>` | a walk in key order, a node and an index, 16 bytes; `E` is `const Entry<K, V>`, `Entry<K, V>`, `const K` or `K` |
 | `size_t`, `Error` | `stddef.h`'s and [std::error](error.md)'s, passed on |
 
-In the costs, *n* is the entries and a *node search* compares the key with a node's keys from the left until the first
-that is not less, then once more for equality; a node of a `uint64_t` map holds up to 31 entries, of a `Str` map 20,
-and of larger entries fewer. A lookup does a node search in each node from the root to the key, O(log n) nodes. The
-methods are generic, so each module that uses them holds `static` copies (spec 8.5); the lookups, `insert`, the walks
-and `first` and `last` are written `inline`, a hint.
+In the costs, *n* is the entries and a *node search* compares the key with a node's keys from the left by `compare`,
+once each, until the first that is not less, equal or greater; a node of a `uint64_t` map holds up to 31 entries, of a
+`Str` map 20, and of larger entries fewer. A lookup does a node search in each node from the root to the key, O(log n)
+nodes. The methods are generic, so each module that uses them holds `static` copies (spec 8.5); the lookups, `insert`,
+the walks and `first` and `last` are written `inline`, a hint.
 
 | Method | Does | Cost | Result |
 | --- | --- | --- | --- |
@@ -235,15 +235,16 @@ one from its left or right sibling through their parent's separating slot, or el
 separator, and its parent is checked in turn. A root left without slots gives way to its one edge.
 
 A node's keys are compared from the left until the first that is not less: one mispredicted branch per node, where the
-search stops. In plan `std-ordered-map`'s prototype this beat a branchless binary search and a count of the keys less
-than the key at 1,000,000 integer keys, took 1.06 times the count's time and 1.01 times the binary search's at 10,000,
-and took about half the binary search's time on identifier keys, where each comparison is a call of `Str::compare`
-(2026-12-06, Ryzen 9 7900). There are no target files: a vectorized count of the keys less took 1.22 times the linear
-search's time on a `uint64_t` map at `-march=x86-64-v3`, and choosing it for integer keys alone needs specialisation,
-which spec 8 defers.
+search stops. Each key is compared once, by the three-way `compare`, whose result for that first key also says whether
+it is equal, so a `Str` key costs one `memcmp` per key visited and none more for the key the search stops at. In plan
+`std-ordered-map`'s prototype this beat a branchless binary search and a count of the keys less than the key at
+1,000,000 integer keys, took 1.06 times the count's time and 1.01 times the binary search's at 10,000, and took about
+half the binary search's time on identifier keys, where each comparison is a call of `Str::compare` (2026-12-06, Ryzen 9
+7900). There are no target files: a vectorized count of the keys less took 1.22 times the linear search's time on a
+`uint64_t` map at `-march=x86-64-v3`, and choosing it for integer keys alone needs specialisation, which spec 8 defers.
 
 [How std compares](../performance.md) measures `OrderedMap` against C++'s `std::map` and Abseil's `btree_map`, Rust's
-`BTreeMap` and Zig's `Treap`. In its run of 2026-12-08 at 1,000,000 `uint64_t` keys, `OrderedMap` was level with
-`btree_map`, the closest, or faster on every work (ratios 0.987 to 2.82) and faster than the others on all of them (1.35
-to 36.9); on identifier keys a hit took 1.06 to 1.13 times the time of `BTreeMap`'s
+`BTreeMap` and Zig's `Treap`. In its run of 2026-12-09 at 1,000,000 `uint64_t` keys, `OrderedMap` was level with
+`btree_map`, the closest, or faster on every work (ratios 0.98 to 2.49) and faster than the others on all of them (1.37
+to 30.5); on identifier keys a hit took 0.99 to 1.03 times the time of `BTreeMap`'s, level within the spread
 ([Limits](../performance.md#limits)).
