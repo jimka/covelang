@@ -1,0 +1,313 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::io's FileWriter, writing a diagnostic line as eight pieces, as a line and a newline, and as Builder::printf's
+// text, and File::write_line, against the C library's fwrite, fputs and fprintf, C++'s std::ofstream and {fmt}'s
+// fmt::print, Rust's BufWriter and Zig's File.Writer (docs/performance.md). Every loop opens the file at in.sink,
+// writes n lines through a buffer of WRITE_BUFFER bytes, flushes and closes it. Each loop reads a line's inputs before
+// it writes them, as the Rust and Zig compilers may, which know that a write leaves the inputs alone: for C's, the
+// memcpy into the buffer could change in's fields.
+import harness;
+import foreign;
+import std::io;
+import std::string { Str, Builder };
+import std::fmt;
+import std::error;
+import std::bench;
+import std::test;
+import std::types;
+import std::libc::io as cio;
+import std::libc::stdlib;
+import std::libc::errno;
+import std::posix::stat;
+
+enum : size_t {
+    WRITE_BUFFER = 65536,    // every side's buffer: 64 KiB, so that each makes one write call per 64 KiB of lines
+    MOST_LINES = 1024,       // the largest count of the same-answer test, a file of every item's line
+};
+
+/** FileWriter's array, which the std loops share, one at a time. */
+static char writer_buffer[WRITE_BUFFER];
+
+/** Ends the process with a message naming what failed, when `e` is a failure: a loop cannot go on without its file. */
+static void ensure(io::Error e, const char *what, const Inputs *in) {
+    if (e.failed()) {
+        fprintf(stderr, "io_test: cannot %s %s: %s\n", what, in.sink, error::message(e));
+        abort();
+    }
+}
+
+/** The file at in.sink, created or truncated, with a stdio buffer of WRITE_BUFFER bytes. */
+static io::File *open_sink(const Inputs *in) {
+    io::File *file, io::Error e = io::open_file(in.sink, io::WRITE);
+    ensure(e, "open", in);
+    (void)setvbuf(file, nullptr, _IOFBF, WRITE_BUFFER);    // fails only for a mode C does not define
+
+    return file;
+}
+
+/** Item k's identifier. */
+static inline Str key_of(const Inputs *in, size_t k) { return (Str){ in.keys[k], in.key_lengths[k] }; }
+
+/** The decimal text of item k's line number. */
+static inline Str line_text_of(const Inputs *in, size_t k) {
+    return (Str){ in.line_texts + k * LINE_TEXT_STRIDE, in.line_text_lengths[k] };
+}
+
+/** The decimal text of item k's column number. */
+static inline Str column_text_of(const Inputs *in, size_t k) {
+    return (Str){ in.column_texts + k * LINE_TEXT_STRIDE, in.column_text_lengths[k] };
+}
+
+/** Item k's diagnostic line, `path:line:column: error: unknown name 'key'`, with no newline. */
+static inline Str diagnostic_of(const Inputs *in, size_t k) {
+    return (Str){ in.diagnostics + k * DIAGNOSTIC_STRIDE, in.diagnostic_lengths[k] };
+}
+
+/**
+ * The diagnostic line of item i % number_count, with its newline, for each i below n, by eight writes to a FileWriter
+ * over writer_buffer; the bytes written.
+ */
+static void std_pieces_writer(Inputs *in, size_t n) {
+    io::File *file = open_sink(in);
+    io::FileWriter w = io::FileWriter::make(file, writer_buffer, sizeof(writer_buffer));
+    uint64_t written = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        size_t k = i % in.number_count;
+        written += in.diagnostic_lengths[k] + 1;
+        Str path = { in.path, in.path_len };
+        Str line = line_text_of(in, k);
+        Str column = column_text_of(in, k);
+        Str key = key_of(in, k);
+        w.write(path);
+        w.write_byte(':');
+        w.write(line);
+        w.write_byte(':');
+        w.write(column);
+        w.write(": error: unknown name '");
+        w.write(key);
+        w.write("'\n");
+    }
+
+    ensure(w.flush(), "write", in);
+    ensure(file.close(), "close", in);
+    in.result = written;
+}
+
+/** fwrite of each of the eight pieces, as std_pieces_writer. */
+static void c_pieces_fwrite(Inputs *in, size_t n) {
+    io::File *file = open_sink(in);
+    uint64_t written = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        size_t k = i % in.number_count;
+        written += in.diagnostic_lengths[k] + 1;
+        Str line = line_text_of(in, k);
+        Str column = column_text_of(in, k);
+        fwrite(in.path, 1, in.path_len, file);
+        fwrite(":", 1, 1, file);
+        fwrite(line.data, 1, line.len, file);
+        fwrite(":", 1, 1, file);
+        fwrite(column.data, 1, column.len, file);
+        fwrite(": error: unknown name '", 1, sizeof(": error: unknown name '") - 1, file);
+        fwrite(in.keys[k], 1, in.key_lengths[k], file);
+        fwrite("'\n", 1, 2, file);
+    }
+
+    ensure(file.close(), "close", in);
+    in.result = written;
+}
+
+/** The same lines, each by one write of the whole line and one write_byte of its newline, as std_pieces_writer. */
+static void std_lines_writer(Inputs *in, size_t n) {
+    io::File *file = open_sink(in);
+    io::FileWriter w = io::FileWriter::make(file, writer_buffer, sizeof(writer_buffer));
+    uint64_t written = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        size_t k = i % in.number_count;
+        written += in.diagnostic_lengths[k] + 1;
+        w.write(diagnostic_of(in, k));
+        w.write_byte('\n');
+    }
+
+    ensure(w.flush(), "write", in);
+    ensure(file.close(), "close", in);
+    in.result = written;
+}
+
+/** The same lines by File::write_line, fwrite and fputc on the stream, as std_lines_writer. */
+static void std_lines_write_line(Inputs *in, size_t n) {
+    io::File *file = open_sink(in);
+    uint64_t written = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        size_t k = i % in.number_count;
+        written += in.diagnostic_lengths[k] + 1;
+        file.write_line(diagnostic_of(in, k));
+    }
+
+    ensure(file.close(), "close", in);
+    in.result = written;
+}
+
+/** fputs of each line and fputc of its newline, File::write_line before std::io took a Str, as std_lines_writer. */
+static void c_lines_fputs(Inputs *in, size_t n) {
+    io::File *file = open_sink(in);
+    uint64_t written = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        size_t k = i % in.number_count;
+        written += in.diagnostic_lengths[k] + 1;
+        fputs(in.diagnostics + k * DIAGNOSTIC_STRIDE, file);
+        fputc('\n', file);
+    }
+
+    ensure(file.close(), "close", in);
+    in.result = written;
+}
+
+/** The same lines, each formatted by Builder::printf into one builder cleared per line, then given to a FileWriter. */
+static void std_format_writer(Inputs *in, size_t n) {
+    io::File *file = open_sink(in);
+    io::FileWriter w = io::FileWriter::make(file, writer_buffer, sizeof(writer_buffer));
+    Builder b = {};
+    uint64_t written = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        size_t k = i % in.number_count;
+        b.clear();
+        b.printf("%.*s:%d:%d: error: unknown name '%.*s'\n", (int)in.path_len, in.path, in.lines[k], in.columns[k],
+                 (int)in.key_lengths[k], in.keys[k]);
+        w.write(b.as_str());
+        written += b.len();
+    }
+
+    b.free();
+    ensure(w.flush(), "write", in);
+    ensure(file.close(), "close", in);
+    in.result = written;
+}
+
+/** fprintf of the same lines, File::printf's vfprintf, as std_format_writer. */
+static void c_format_fprintf(Inputs *in, size_t n) {
+    io::File *file = open_sink(in);
+    uint64_t written = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        size_t k = i % in.number_count;
+        written += (uint64_t)fprintf(file, "%.*s:%d:%d: error: unknown name '%.*s'\n", (int)in.path_len, in.path,
+                                     in.lines[k], in.columns[k], (int)in.key_lengths[k], in.keys[k]);
+    }
+
+    ensure(file.close(), "close", in);
+    in.result = written;
+}
+
+[[bench]] void writes_pieces() {
+    harness::prepare();
+    harness::measure("FileWriter, 8 writes a line", std_pieces_writer, "BufWriter::write_all (Rust)",
+                     rust_pieces_bufwriter);
+    harness::measure("FileWriter, 8 writes a line", std_pieces_writer, "std::ofstream << (C++)", cxx_pieces_ofstream);
+    harness::measure("FileWriter, 8 writes a line", std_pieces_writer, "fwrite per piece (C)", c_pieces_fwrite);
+    harness::measure("FileWriter, 8 writes a line", std_pieces_writer, "File.Writer writeAll (Zig)", zig_pieces_writer);
+}
+
+[[bench]] void writes_lines() {
+    harness::prepare();
+    harness::measure("FileWriter, a line and a newline", std_lines_writer, "BufWriter::write_all twice (Rust)",
+                     rust_lines_bufwriter);
+    harness::measure("FileWriter, a line and a newline", std_lines_writer, "std::ofstream << (C++)",
+                     cxx_lines_ofstream);
+    harness::measure("FileWriter, a line and a newline", std_lines_writer, "fputs and fputc (C)", c_lines_fputs);
+    harness::measure("FileWriter, a line and a newline", std_lines_writer, "File.Writer writeAll (Zig)",
+                     zig_lines_writer);
+    harness::measure("File::write_line, a line", std_lines_write_line, "fputs and fputc (C)", c_lines_fputs);
+}
+
+[[bench]] void writes_formatted_lines() {
+    harness::prepare();
+    harness::measure("Builder printf, FileWriter write", std_format_writer, "write! on a BufWriter (Rust)",
+                     rust_format_bufwriter);
+    harness::measure("Builder printf, FileWriter write", std_format_writer, "fmt::print to a FILE (C++)",
+                     cxx_format_fmt_print);
+    harness::measure("Builder printf, FileWriter write", std_format_writer, "fprintf (C)", c_format_fprintf);
+    harness::measure("Builder printf, FileWriter write", std_format_writer, "File.Writer print (Zig)",
+                     zig_format_writer);
+}
+
+/** The cases of the same-answer test: a loop run with n writes the lines of the first n items. */
+static const size_t COUNTS[] = { 1, 2, MOST_LINES };
+
+/** Where the same-answer test's files go, one per loop, in the project's build directory. */
+static const char WRITES[] = "build/writes";
+
+/** What std's loop wrote and what another loop wrote, each a file of at most MOST_LINES lines. */
+static char expected[MOST_LINES * DIAGNOSTIC_STRIDE];
+static char got[MOST_LINES * DIAGNOSTIC_STRIDE];
+
+/** The bytes of the file at path, read into the `size` bytes at buffer; the test stops if it cannot be read. */
+static Str read_file(const char *path, char *buffer, size_t size) {
+    io::File *file, io::Error opened = io::open_file(path, io::READ);
+    test::succeeded(opened);
+    size_t len, io::Error read = file.read_bytes(buffer, size);
+    test::succeeded(read);
+    test::succeeded(file.close());
+
+    return (Str){ buffer, len };
+}
+
+/**
+ * Runs each of the `count` loops, named by `names`, into a file of its own under WRITES, then checks that each file
+ * holds the bytes of the first loop's, and that each loop's result is its file's size.
+ */
+static void check_alike(const char *const *names, const Loop *loops, size_t count) {
+    char paths[8][64];    // 8: more than any work's loops; 64: room for WRITES, a slash, a name and ".txt"
+    uint64_t results[8];
+    test::require(count <= 8);
+
+    for (size_t c = 0; c < sizeof(COUNTS) / sizeof(COUNTS[0]); c++) {
+        for (size_t k = 0; k < count; k++) {
+            snprintf(paths[k], sizeof(paths[k]), "%s/%s.txt", WRITES, names[k]);
+            harness::inputs.sink = paths[k];
+            harness::run(loops[k], COUNTS[c]);
+            results[k] = harness::inputs.result;
+        }
+
+        harness::inputs.sink = "/dev/null";
+        Str ours = read_file(paths[0], expected, sizeof(expected));
+
+        for (size_t k = 0; k < count; k++) {
+            Str theirs = read_file(paths[k], got, sizeof(got));
+            test::checkf(theirs.equals(ours), "%s, n %zu: %zu bytes unlike std's %zu", names[k], COUNTS[c], theirs.len,
+                         ours.len);
+            test::checkf(results[k] == theirs.len, "%s, n %zu: result %llu for %zu bytes", names[k], COUNTS[c],
+                         (unsigned long long)results[k], theirs.len);
+        }
+    }
+}
+
+[[test]] void writes_alike() {
+    harness::prepare();
+    test::require(mkdir(WRITES, 0755) == 0 || errno == EEXIST);    // 0755: the owner writes, everyone reads
+
+    const char *piece_names[] = { "std-pieces", "fwrite", "ofstream-pieces", "bufwriter-pieces", "zig-pieces" };
+    Loop piece_loops[] = { std_pieces_writer, c_pieces_fwrite, cxx_pieces_ofstream, rust_pieces_bufwriter,
+                           zig_pieces_writer };
+    const char *line_names[] = {
+        "std-lines", "write_line", "fputs", "ofstream-lines", "bufwriter-lines", "zig-lines",
+    };
+    Loop line_loops[] = {
+        std_lines_writer, std_lines_write_line, c_lines_fputs, cxx_lines_ofstream, rust_lines_bufwriter,
+        zig_lines_writer,
+    };
+    const char *format_names[] = { "std-format", "fprintf", "fmt-print", "bufwriter-format", "zig-format" };
+    Loop format_loops[] = { std_format_writer, c_format_fprintf, cxx_format_fmt_print, rust_format_bufwriter,
+                            zig_format_writer };
+
+    check_alike(piece_names, piece_loops, sizeof(piece_loops) / sizeof(piece_loops[0]));
+    check_alike(line_names, line_loops, sizeof(line_loops) / sizeof(line_loops[0]));
+    check_alike(format_names, format_loops, sizeof(format_loops) / sizeof(format_loops[0]));
+}

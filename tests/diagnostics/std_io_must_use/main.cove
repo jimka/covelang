@@ -10,11 +10,11 @@ int main() {
     file.printf("%d\n", 1);
     file.write("text");
     file.write_line("line");
-    file.putc('c');
+    file.write_byte('c');
     file.write_bytes("b", 1);
     file.rewind();
     file.clear_error();
-    file.getc();
+    file.read_byte();
     file.read_line(buffer, 8);
     file.read_bytes(buffer, 8);
     file.read_exact(buffer, 8);
@@ -26,6 +26,10 @@ int main() {
     io::temp_file();
     io::remove("none");
     io::rename("none", "other");
+    io::FileWriter fw = io::FileWriter::make(file, nullptr, 0);
+    fw.write("text");
+    fw.write_byte('c');
+    fw.flush();
 
     return 0;
 }

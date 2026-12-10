@@ -8,6 +8,7 @@ source "$(dirname "$0")/lib.sh"
 # reporting an io::Error.
 cat >source/main.cove <<'COVE'
 import std::io;
+import std::string { Str };
 
 /** Print the lines of the file at path, or "missing" when it cannot be opened for reading in mode. */
 void show_in(const char *path, io::Mode mode) {
@@ -22,13 +23,13 @@ void show_in(const char *path, io::Mode mode) {
     char line[16];
 
     while (true) {
-        char *got, _ = file.read_line(line, (int)sizeof line);
+        Str got, _ = file.read_line(line, sizeof line);
 
-        if (got == nullptr) {
+        if (got.len == 0) {
             break;
         }
 
-        io::write(line);
+        io::write(got);
     }
 
     (void)file.close();
@@ -38,14 +39,14 @@ void show_in(const char *path, io::Mode mode) {
 void show(const char *path) { show_in(path, io::READ); }
 
 /** Write text to the file at path, opened in mode. */
-void put(const char *path, io::Mode mode, const char *text) {
+void put(const char *path, io::Mode mode, Str text) {
     io::File *file, _ = io::open_file(path, mode);
     file.write(text);
     (void)file.close();
 }
 
 /** Write text at the start of the file at path, opened in an update mode, then print its lines from the start. */
-void update(const char *path, io::Mode mode, const char *text) {
+void update(const char *path, io::Mode mode, Str text) {
     io::File *file, _ = io::open_file(path, mode);
     (void)file.seek(0, io::FROM_START);
     file.write(text);
@@ -54,13 +55,13 @@ void update(const char *path, io::Mode mode, const char *text) {
     char line[16];
 
     while (true) {
-        char *got, _ = file.read_line(line, (int)sizeof line);
+        Str got, _ = file.read_line(line, sizeof line);
 
-        if (got == nullptr) {
+        if (got.len == 0) {
             break;
         }
 
-        io::write(line);
+        io::write(got);
     }
 
     (void)file.close();

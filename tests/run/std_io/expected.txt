@@ -6,4 +6,6 @@ c
 bytes
 kept
 0 1 1
+a Str
+a String
 0

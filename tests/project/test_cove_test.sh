@@ -207,7 +207,7 @@ static test::Outcome positive(int n) { return test::check(n > 0); }
 }
 
 [[test]] void reads_empty_stdin() {
-    int c, io::Error e = io::stdin.getc();
+    int c, io::Error e = io::stdin.read_byte();
     test::equal<int>(c, io::EOF);
     test::succeeded(e);
 }

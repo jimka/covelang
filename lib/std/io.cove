@@ -4,15 +4,19 @@
 
 // std::io: files and the standard streams over stdio.h, as an API of its own that passes on only the stdio.h names it
 // lists, and FileWriter, a stream behind string::Writer; see the standard library reference, docs/std/io.md in the
-// Cove repository. Every function that can fail returns its values, then an Error (std::error), read from errno only
-// when the C call failed. Its functions are `inline`, all but the variadic printfs, so their calls can be inlined
-// (spec 7.5). Here, `io::name` reaches a stdio.h name a declaration of std::io hides.
+// Cove repository. Text is a Str (std::string), written with its length; formats and file names stay C strings. Every
+// function that can fail returns its values, then an Error (std::error), read from errno only when the C call failed.
+// Its functions are `inline`, all but the variadic printfs and FileWriter's flush, flush_and_write and writer, so their
+// calls can be inlined (spec 7.5). Here, `io::name` reaches a stdio.h name a declaration of std::io hides.
 import std::libc::io { FILE, stdin, stdout, stderr, EOF, size_t };
+import std::libc::assert;
+import std::libc::limits { INT_MAX };
+import std::libc::string as cstring;    // strlen and memcpy; `as`, since std::string binds `string`
 import std::error { Error };
-import std::string { Writer, WriterFunctions };
-// Importers get these six stdio.h names, io::Error, the type of every function's last result, with its methods, and
-// io::Writer, the type FileWriter's writer() returns.
-export { FILE, stdin, stdout, stderr, EOF, size_t, Error, Writer };
+import std::string { Str, Writer, WriterFunctions };
+// Importers get these six stdio.h names, io::Error, the type of every function's last result, with its methods,
+// io::Writer, the type FileWriter's writer() returns, and io::Str, the type of text, which read_line returns.
+export { FILE, stdin, stdout, stderr, EOF, size_t, Error, Writer, Str };
 
 /** A stream: the same type as FILE, under std::io's own name. */
 typedef FILE File;
@@ -37,38 +41,134 @@ enum Mode {
 enum Origin { FROM_START = SEEK_SET, FROM_CURRENT = SEEK_CUR, FROM_END = SEEK_END }
 
 /**
- * A stream behind the Writer interface, which keeps the first failure of its writes: stdio keeps only an indicator, not
- * errno's value, and tries later writes again. The stream's own flush and close still report their errors.
+ * A stream behind a buffer of the caller's and the Writer interface, which keeps the first failure of its writes:
+ * stdio keeps only an indicator, not errno's value, and tries later writes again. A write is copied into the buffer
+ * when it fits, and the stream is written only when the buffer must drain. Nothing flushes by itself: call `flush()`
+ * before closing the stream, before writing to it by other means, and before its bytes must be seen.
  */
 struct FileWriter {
-    File *_file;     // where the bytes go
-    Error _error;    // the first failure, or success
+    char *_buffer;    // the caller's array, null when its size is 0
+    size_t _len;      // bytes waiting in _buffer
+    size_t _cap;      // the array's size; 0 once a write has failed, so every later write takes the slow path
+    File *_file;      // where the bytes go
+    Error _error;     // the first failure, or success
 }
 
 impl FileWriter {
-    /** A writer of `file`, which must outlive it, with no failure yet. */
-    static inline Self make(File *file) { return (Self){ file, (Error){} }; }
+    /**
+     * A writer of `file` behind the `size` bytes at `buffer`, both of which must outlive it, with no failure yet. A
+     * size of 0, with a null buffer, writes each text to the stream at once. Bytes still in the buffer are lost unless
+     * `flush()` writes them.
+     */
+    static inline Self make(File *file, char *buffer, size_t size) {
+        assert(buffer != nullptr || size == 0);
 
-    /** This writer behind the Writer interface: each write goes to the stream, and returns the first failure. */
+        return (Self){ buffer, 0, size, file, (Error){} };
+    }
+
+    /**
+     * Writes `text`: into the buffer when it fits, else through `flush_and_write`. Returns the first failure, or
+     * success; a failure of the stream shows at the write that drains the buffer, or at `flush()`. `text` must not
+     * view this writer's own buffer.
+     */
+    [[discardable]] inline Error write(Str text) {
+        size_t len = self._len;    // read once and stored after the copy, which may alias the fields
+
+        // One compare: an empty text wraps to SIZE_MAX and takes the slow path, so memcpy never gets a null pointer,
+        // and a failed writer has _cap 0, so it always takes the slow path.
+        if (__builtin_expect(text.len - 1 < self._cap - len, 1)) {
+            memcpy(self._buffer + len, text.data, text.len);
+            self._len = len + text.len;
+
+            return (Error){};
+        }
+
+        return self.flush_and_write(text);
+    }
+
+    /** Writes the byte `c`, as `write` does: into the buffer when it has room. */
+    [[discardable]] inline Error write_byte(char c) {
+        size_t len = self._len;
+
+        if (__builtin_expect(len < self._cap, 1)) {
+            self._buffer[len] = c;
+            self._len = len + 1;
+
+            return (Error){};
+        }
+
+        return self.flush_and_write((Str){ &c, 1 });
+    }
+
+    /**
+     * The slow path of `write` and `write_byte`, so call those instead: the kept failure, or success for an empty
+     * text; else the waiting bytes are written to the stream, then `text` is copied into the emptied buffer, or written
+     * with `fwrite` when it is as long as the buffer or longer. It is exported only so that the inline methods can
+     * call it (spec 7.5).
+     */
+    [[gnu::noinline]] Error flush_and_write(Str text) {
+        if (self._error.failed() || text.len == 0) {
+            return self._error;
+        }
+
+        if (drain(self).failed()) {
+            return self._error;
+        }
+
+        if (text.len >= self._cap) {
+            return fwrite(text.data, 1, text.len, self._file) < text.len ? fail(self) : (Error){};
+        }
+
+        memcpy(self._buffer, text.data, text.len);
+        self._len = text.len;
+
+        return (Error){};
+    }
+
+    /**
+     * Writes the waiting bytes to the stream, then flushes it as `fflush` does: the first failure, kept, or success.
+     * The stream's own `close` still reports its errors.
+     */
+    Error flush() {
+        if (self._error.failed() || drain(self).failed()) {
+            return self._error;
+        }
+
+        return fflush(self._file) == EOF ? fail(self) : (Error){};
+    }
+
+    /** This writer behind the Writer interface: each write goes into the buffer, as `write` does. */
     Writer writer() { return (Writer){ self, &file_functions }; }
 
-    /** The first failure of a write, errno's `Error` when the stream took fewer bytes than given, or success. */
+    /** The first failure of a write or flush, errno's `Error` from the C call that failed, or success. */
     inline Error error() const { return self._error; }
 }
 
+/** Writes the bytes waiting in `w`'s buffer to its stream and empties the buffer: the failure, kept, or success. */
+static Error drain(FileWriter *w) {
+    size_t len = w._len;
+    w._len = 0;
+
+    return len != 0 && fwrite(w._buffer, 1, len, w._file) < len ? fail(w) : (Error){};
+}
+
 /**
- * A file writer's Writer function: writes the bytes to the FileWriter at context's stream, unless a failure is kept,
- * and returns its first failure.
+ * Keeps errno's `Error` as `w`'s failure and returns it. Called right after the C call that failed, so that errno is
+ * that call's. It leaves `w` no room, so every later write takes the slow path, which returns the failure.
  */
+static Error fail(FileWriter *w) {
+    w._error = error::from_errno();
+    w._cap = 0;
+    w._len = 0;
+
+    return w._error;
+}
+
+/** A file writer's Writer function: writes the bytes to the FileWriter at context, as its `write` does. */
 static Error file_write(void *context, const char *data, size_t len) {
     FileWriter *w = context;
 
-    // len 0 writes nothing, and data may be null then.
-    if (!w._error.failed() && len != 0 && fwrite(data, 1, len, w._file) < len) {
-        w._error = error::from_errno();
-    }
-
-    return w._error;
+    return w.write((Str){ data, len });
 }
 
 /** A file writer's Writer table, which `writer()` points to. */
@@ -125,17 +225,11 @@ inline Error rename(const char *old_path, const char *new_path) {
     return vprintf(format, args) < 0 ? error::from_errno() : (Error){};
 }
 
-/**
- * Writes the C string `text` to the standard output with no newline, as `fputs` does: errno's `Error` when it fails.
- */
-[[discardable]] inline Error write(const char *text) {
-    return fputs(text, stdout) == EOF ? error::from_errno() : (Error){};
-}
+/** Writes `text` to the standard output with no newline, as `stdout.write(text)` does. */
+[[discardable]] inline Error write(Str text) { return stdout.write(text); }
 
-/** Writes the C string `text` and a newline to the standard output, as `puts` does: errno's `Error` when it fails. */
-[[discardable]] inline Error write_line(const char *text) {
-    return puts(text) == EOF ? error::from_errno() : (Error){};
-}
+/** Writes `text` and a newline to the standard output, as `stdout.write_line(text)` does. */
+[[discardable]] inline Error write_line(Str text) { return stdout.write_line(text); }
 
 impl File {
     /**
@@ -149,21 +243,28 @@ impl File {
         return vfprintf(self, format, args) < 0 ? error::from_errno() : (Error){};
     }
 
-    /** Writes the C string `text` to this stream with no newline, as `fputs` does: errno's `Error` when it fails. */
-    [[discardable]] inline Error write(const char *text) {
-        return fputs(text, self) == EOF ? error::from_errno() : (Error){};
+    /**
+     * Writes the bytes of `text` to this stream with no newline, as `fwrite` does: errno's `Error` when not all of
+     * them are written. An empty text writes nothing and succeeds at once.
+     */
+    [[discardable]] inline Error write(Str text) {
+        // An empty Str's data may be null, which fwrite does not take (C23 7.1.4).
+        return text.len != 0 && fwrite(text.data, 1, text.len, self) < text.len ? error::from_errno() : (Error){};
     }
 
     /**
-     * Writes the C string `text` and a newline to this stream, with `fputs` and `fputc`: errno's `Error` when either
-     * write fails.
+     * Writes the bytes of `text` and a newline to this stream, with `fwrite` and `fputc`: errno's `Error` when either
+     * write fails. A line written by two threads at once may interleave between the two calls.
      */
-    [[discardable]] inline Error write_line(const char *text) {
-        return fputs(text, self) == EOF || fputc('\n', self) == EOF ? error::from_errno() : (Error){};
+    [[discardable]] inline Error write_line(Str text) {
+        return (text.len != 0 && fwrite(text.data, 1, text.len, self) < text.len) || fputc('\n', self) == EOF
+            ? error::from_errno() : (Error){};
     }
 
-    /** Writes the character `c` to this stream, as `fputc` does: errno's `Error` when it fails. */
-    [[discardable]] inline Error putc(int c) { return fputc(c, self) == EOF ? error::from_errno() : (Error){}; }
+    /** Writes the byte `c` to this stream, as `fputc` does: errno's `Error` when it fails. */
+    [[discardable]] inline Error write_byte(char c) {
+        return fputc(c, self) == EOF ? error::from_errno() : (Error){};
+    }
 
     /**
      * Writes the `size` bytes at `data` to this stream, as `fwrite` does with items of 1 byte: errno's `Error` when not
@@ -174,24 +275,33 @@ impl File {
     }
 
     /**
-     * Reads the next character, as `fgetc` does: the character, or `EOF` at end of file or on a read error, with the
-     * `Error` set only for the read error.
+     * Reads the next byte, as `fgetc` does: the byte as an `unsigned char` in an `int`, or `EOF` at end of file or on
+     * a read error, with the `Error` set only for the read error.
      */
-    inline (int, Error) getc() {
+    inline (int, Error) read_byte() {
         int c = fgetc(self);
 
         return c, c == EOF && ferror(self) ? error::from_errno() : (Error){};
     }
 
     /**
-     * Reads a line into `buffer`, an array of `size` characters, as `fgets` does: at most `size - 1` of them, up to and
-     * including a newline, then a null character. Returns `buffer`, or null at end of file or on a read error, with the
-     * `Error` set only for the read error.
+     * Reads a line into `buffer`, an array of `size` bytes, as `fgets` does: at most `size - 1` of them, up to and
+     * including a newline, then a null byte. Returns the line as a view of `buffer`, or an empty `Str` at end of file
+     * or on a read error, with the `Error` set only for the read error. A line read is never empty, so an empty `Str`
+     * is the end. The view ends at the first null byte, so data that may hold one is read with `read_bytes`. `size`
+     * must be at least 2, which debug builds assert; above `INT_MAX`, a call reads at most `INT_MAX - 1` bytes, since
+     * `fgets` takes an `int`.
      */
-    inline (char *, Error) read_line(char *buffer, int size) {
-        char *line = fgets(buffer, size, self);
+    inline (Str, Error) read_line(char *buffer, size_t size) {
+        assert(size >= 2);    // fgets reads nothing with 1 or 0, which would look like the end
 
-        return line, line == nullptr && ferror(self) ? error::from_errno() : (Error){};
+        char *line = fgets(buffer, size > INT_MAX ? INT_MAX : (int)size, self);
+
+        if (line == nullptr) {
+            return (Str){}, ferror(self) ? error::from_errno() : (Error){};
+        }
+
+        return (Str){ line, strlen(line) }, (Error){};
     }
 
     /**

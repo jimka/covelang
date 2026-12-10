@@ -10,11 +10,12 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::ffi::c_void;
+use std::ffi::{c_char, c_void, CStr};
+use std::fs::File;
 use std::fmt::Debug;
 use std::fmt::Write as _;
 use std::hash::{BuildHasher, DefaultHasher, Hasher, RandomState};
-use std::io::Write;
+use std::io::{BufWriter, Write};
 use std::ptr;
 use std::slice;
 use std::str;
@@ -51,6 +52,13 @@ pub struct Inputs {
     path_len: usize,
     lines: *const i32,
     columns: *const i32,
+    line_texts: *const u8,
+    line_text_lengths: *const usize,
+    column_texts: *const u8,
+    column_text_lengths: *const usize,
+    diagnostics: *const u8,
+    diagnostic_lengths: *const usize,
+    sink: *const c_char,
     bytes: *const u8,
     byte_count: usize,
     text: *const u8,
@@ -623,6 +631,76 @@ pub unsafe extern "C" fn rust_append_lines(inp: *mut Inputs, n: usize) {
 #[no_mangle]
 pub unsafe extern "C" fn rust_printf_lines(inp: *mut Inputs, n: usize) {
     file_loop(inp, n, |s, inp, j, k| write_c_line(s, inp, j, k));
+}
+
+/// The io works' buffer: 64 KiB, io_test.cove's WRITE_BUFFER, as large on every side.
+const WRITE_BUFFER: usize = 65536;
+
+/// Where item k's number texts start, and its diagnostic line: foreign.h's LINE_TEXT_STRIDE and DIAGNOSTIC_STRIDE.
+const LINE_TEXT_STRIDE: usize = 8;
+const DIAGNOSTIC_STRIDE: usize = 96;
+
+/// Item k's text at `texts` + k * stride, of length lengths[k].
+unsafe fn text_of<'a>(texts: *const u8, lengths: *const usize, stride: usize, k: usize) -> &'a [u8] {
+    slice::from_raw_parts(texts.add(k * stride), *lengths.add(k))
+}
+
+/// A BufWriter of WRITE_BUFFER bytes over the file at in.sink, created or truncated.
+unsafe fn open_sink(inp: &Inputs) -> BufWriter<File> {
+    let path = CStr::from_ptr(inp.sink).to_str().expect("a UTF-8 path");
+
+    BufWriter::with_capacity(WRITE_BUFFER, File::create(path).expect("the sink opens"))
+}
+
+/// Each line of item i % number_count for i below n, by `write` to a BufWriter over in.sink, then a flush; the
+/// bytes written.
+unsafe fn write_loop(inp: *mut Inputs, n: usize, write: impl Fn(&mut BufWriter<File>, &Inputs, usize)) {
+    let inp = &mut *inp;
+    let mut out = open_sink(inp);
+    let mut written: u64 = 0;
+
+    for i in 0..n {
+        let k = i % inp.number_count;
+        write(&mut out, inp, k);
+        written += *inp.diagnostic_lengths.add(k) as u64 + 1;
+    }
+
+    out.flush().expect("the sink takes every byte");
+    inp.result = written;
+}
+
+/// write_all of each of the eight pieces of each line, as std_pieces_writer.
+#[no_mangle]
+pub unsafe extern "C" fn rust_pieces_bufwriter(inp: *mut Inputs, n: usize) {
+    write_loop(inp, n, |out, inp, k| {
+        let (key, _, _) = item(inp, k);
+        let _ = out.write_all(path_of(inp).as_bytes());
+        let _ = out.write_all(b":");
+        let _ = out.write_all(text_of(inp.line_texts, inp.line_text_lengths, LINE_TEXT_STRIDE, k));
+        let _ = out.write_all(b":");
+        let _ = out.write_all(text_of(inp.column_texts, inp.column_text_lengths, LINE_TEXT_STRIDE, k));
+        let _ = out.write_all(b": error: unknown name '");
+        let _ = out.write_all(key.as_bytes());
+        let _ = out.write_all(b"'\n");
+    });
+}
+
+/// write_all of each line, then of its newline, as std_lines_writer.
+#[no_mangle]
+pub unsafe extern "C" fn rust_lines_bufwriter(inp: *mut Inputs, n: usize) {
+    write_loop(inp, n, |out, inp, k| {
+        let _ = out.write_all(text_of(inp.diagnostics, inp.diagnostic_lengths, DIAGNOSTIC_STRIDE, k));
+        let _ = out.write_all(b"\n");
+    });
+}
+
+/// write! of each line, as std_format_writer.
+#[no_mangle]
+pub unsafe extern "C" fn rust_format_bufwriter(inp: *mut Inputs, n: usize) {
+    write_loop(inp, n, |out, inp, k| {
+        let (key, line, column) = item(inp, k);
+        let _ = write!(out, "{}:{}:{}: error: unknown name '{}'\n", path_of(inp), line, column, key);
+    });
 }
 
 /// The arena works' capacity: 1 MiB, std's arena's GUARD_SIZE, as large as std's and the C contender's.

@@ -71,9 +71,9 @@ http: Invalid argument
 - A function whose failure the caller may ignore is `[[discardable]]`, as `std::io`'s writes are. That keeps its
   `Error` result, which a plain call then throws away without a warning.
 - A sink that keeps its first failure, a [`string::Builder`](string.md#builder) or a writer
-  ([`string::Writer`](string.md#writer), [`io::FileWriter`](io.md#filewriter)), lets its writes return nothing or a
-  discardable `Error`: once one has failed, the later ones do nothing, and the sink's owner reads the failure once, from
-  `b.error()`, `b.finish()` or `fw.error()`.
+  ([`string::Writer`](string.md#writer), [`io::FileWriter`](io.md#buffered-writes-filewriter)), lets its writes
+  return nothing or a discardable `Error`: once one has failed, the later ones do nothing, and the sink's owner reads
+  the failure once, from `b.error()`, `b.finish()` or `fw.flush()`, which writes a file writer's waiting bytes first.
 - A std module whose functions return an `Error` passes it on with `import std::error { Error };` and
   `export { Error };`, so its importers write `m::Error` and call `e.failed()` with no other import: an impl passes on
   with its module even through an export list (spec 2.2, 3.5). The codes and `message` are not passed on; a caller

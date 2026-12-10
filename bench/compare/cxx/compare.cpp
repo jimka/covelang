@@ -10,7 +10,10 @@
 #include <atomic>
 #include <bit>
 #include <charconv>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <iterator>
 #include <memory_resource>
 #include <string>
@@ -249,6 +252,25 @@ uint64_t checksum(uint64_t start, const std::vector<int> &v) {
     return h;
 }
 
+/** The io works' buffer: 64 KiB, io_test.cove's WRITE_BUFFER, as large on every side. */
+constexpr size_t WRITE_BUFFER = 65536;
+
+/** Opens out on in->sink, binary, over the WRITE_BUFFER bytes at buffer, set before it opens, as libstdc++ needs. */
+void open_sink(std::ofstream &out, char *buffer, const Inputs *in) {
+    out.rdbuf()->pubsetbuf(buffer, WRITE_BUFFER);
+    out.open(in->sink, std::ios::binary);
+
+    if (!out) {
+        std::fprintf(stderr, "compare.cpp: cannot open %s\n", in->sink);
+        std::abort();
+    }
+}
+
+/** Item k's text at `texts` + k * stride, of length lengths[k]. */
+std::string_view text_of(const char *texts, const size_t *lengths, size_t stride, size_t k) {
+    return {texts + k * stride, lengths[k]};
+}
+
 } // namespace
 
 /** std::sort of a copy of in->ints, n times; the last copy stays sorted in in->sorted. */
@@ -484,6 +506,66 @@ extern "C" void cxx_arena_copy(Inputs *in, size_t n) {
     }
 
     in->result = sum;
+}
+
+/** std::ofstream's << of the eight pieces of each line, as std_pieces_writer; the bytes written. */
+extern "C" void cxx_pieces_ofstream(Inputs *in, size_t n) {
+    static char buffer[WRITE_BUFFER];
+    std::ofstream out;
+    open_sink(out, buffer, in);
+    uint64_t written = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        size_t k = i % in->number_count;
+        out << std::string_view(in->path, in->path_len) << ':'
+            << text_of(in->line_texts, in->line_text_lengths, LINE_TEXT_STRIDE, k) << ':'
+            << text_of(in->column_texts, in->column_text_lengths, LINE_TEXT_STRIDE, k)
+            << std::string_view(": error: unknown name '") << key_of(in, k) << std::string_view("'\n");
+        written += in->diagnostic_lengths[k] + 1;
+    }
+
+    out.close();
+    in->result = written;
+}
+
+/** std::ofstream's << of each line and its newline, as std_lines_writer. */
+extern "C" void cxx_lines_ofstream(Inputs *in, size_t n) {
+    static char buffer[WRITE_BUFFER];
+    std::ofstream out;
+    open_sink(out, buffer, in);
+    uint64_t written = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        size_t k = i % in->number_count;
+        out << text_of(in->diagnostics, in->diagnostic_lengths, DIAGNOSTIC_STRIDE, k) << '\n';
+        written += in->diagnostic_lengths[k] + 1;
+    }
+
+    out.close();
+    in->result = written;
+}
+
+/** fmt::print of each line to a FILE with a stdio buffer of WRITE_BUFFER bytes, as std_format_writer. */
+extern "C" void cxx_format_fmt_print(Inputs *in, size_t n) {
+    std::FILE *out = std::fopen(in->sink, "w");
+
+    if (out == nullptr) {
+        std::fprintf(stderr, "compare.cpp: cannot open %s\n", in->sink);
+        std::abort();
+    }
+
+    std::setvbuf(out, nullptr, _IOFBF, WRITE_BUFFER);
+    uint64_t written = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        size_t k = i % in->number_count;
+        fmt::print(out, "{}:{}:{}: error: unknown name '{}'\n", std::string_view(in->path, in->path_len),
+                   in->lines[k], in->columns[k], key_of(in, k));
+        written += in->diagnostic_lengths[k] + 1;
+    }
+
+    std::fclose(out);
+    in->result = written;
 }
 
 /** The size of Inputs, which must be the Cove side's. */

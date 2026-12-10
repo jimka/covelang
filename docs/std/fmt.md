@@ -41,8 +41,9 @@ It prints:
 -420.5
 ```
 
-To write a number to a stream, format it into a buffer and write that: `stdout.write_bytes(text, len)`, or
-`io::write(text)`, since the text ends in a null byte.
+To write a number to a stream, format it into a buffer and write that as a `Str`,
+`stdout.write((io::Str){ text, len })`, or append it to a [`Builder`](#builders-and-writers) or write it through a
+writer.
 
 | Function | Does |
 | --- | --- |
@@ -68,7 +69,8 @@ so with its null it ends by `out[24]`. The bytes after the null may change, sinc
 digits in fixed-size blocks, which the C compiler turns into a few moves; those copies stay below `out[24]` today, and
 the contract keeps the bytes up to `out[31]` free for wider ones. Every value has a bounded text, so
 there is no capacity parameter: it would be a compare in every call for callers who already pass a `BUFFER_SIZE`
-array. The null lets the text go straight to `io::write`, `io::printf("%s")` or any C function.
+array. The null lets the text go straight to `io::printf("%s")` or any C function, and the length to
+`io::write((io::Str){ text, len })`.
 
 ## The text of a float
 
@@ -152,7 +154,7 @@ int main() {
         return 1;
     }
 
-    io::write(text.data());
+    io::write(text.as_str());
     text.free();
 
     return 0;

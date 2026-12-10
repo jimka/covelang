@@ -12,6 +12,12 @@
 extern "C" {
 #endif
 
+/** Where the io loops' texts of item k start: a number's at k * LINE_TEXT_STRIDE, a line's at k * DIAGNOSTIC_STRIDE. */
+enum {
+    LINE_TEXT_STRIDE = 8,      // room for a line or column number's text, at most 5,000, and a null byte
+    DIAGNOSTIC_STRIDE = 96,    // room for the longest diagnostic, 70 bytes with a 14-byte key, and a null byte
+};
+
 /** What every loop reads, filled once by harness::prepare, then the case fields and the answer of the last iteration. */
 typedef struct Inputs {
     const int *ints;                  // sort: int_count random ints
@@ -33,6 +39,13 @@ typedef struct Inputs {
     size_t path_len;
     const int *lines;                 // builder: number_count line numbers from 1 to 5,000
     const int *columns;               // builder: number_count column numbers from 1 to 120
+    const char *line_texts;           // io: the decimal text of lines[k], null-terminated, at k * LINE_TEXT_STRIDE
+    const size_t *line_text_lengths;
+    const char *column_texts;         // io: the decimal text of columns[k], likewise
+    const size_t *column_text_lengths;
+    const char *diagnostics;          // io: item k's line with no newline, null-terminated, at k * DIAGNOSTIC_STRIDE
+    const size_t *diagnostic_lengths;
+    const char *sink;                 // io: the file every write loop opens, /dev/null when timed
     const unsigned char *bytes;       // hashes and crc32: 4 KiB of random bytes
     // The case fields, set by a benchmark before each comparison.
     size_t byte_count;                // 16 or 4096
@@ -77,6 +90,9 @@ void cxx_arena_nodes(Inputs *in, size_t n);
 void cxx_arena_copy(Inputs *in, size_t n);
 void cxx_list_insert_remove(Inputs *in, size_t n);
 void cxx_list_extend(Inputs *in, size_t n);
+void cxx_pieces_ofstream(Inputs *in, size_t n);
+void cxx_lines_ofstream(Inputs *in, size_t n);
+void cxx_format_fmt_print(Inputs *in, size_t n);
 void rust_sort(Inputs *in, size_t n);
 void rust_sort_by(Inputs *in, size_t n);
 void rust_stable_sort(Inputs *in, size_t n);
@@ -107,6 +123,9 @@ void rust_arena_nodes(Inputs *in, size_t n);
 void rust_arena_copy(Inputs *in, size_t n);
 void rust_list_insert_remove(Inputs *in, size_t n);
 void rust_list_extend(Inputs *in, size_t n);
+void rust_pieces_bufwriter(Inputs *in, size_t n);
+void rust_lines_bufwriter(Inputs *in, size_t n);
+void rust_format_bufwriter(Inputs *in, size_t n);
 void zig_sort(Inputs *in, size_t n);
 void zig_sort_by(Inputs *in, size_t n);
 void zig_stable_sort(Inputs *in, size_t n);
@@ -134,6 +153,9 @@ void zig_arena_copy_fixed(Inputs *in, size_t n);
 void zig_arena_copy(Inputs *in, size_t n);
 void zig_list_insert_remove(Inputs *in, size_t n);
 void zig_list_extend(Inputs *in, size_t n);
+void zig_pieces_writer(Inputs *in, size_t n);
+void zig_lines_writer(Inputs *in, size_t n);
+void zig_format_writer(Inputs *in, size_t n);
 
 // The maps of the get loops, built from in's keys before a comparison and freed after it.
 void *cxx_map_new(const Inputs *in);

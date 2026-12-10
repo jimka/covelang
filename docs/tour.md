@@ -411,13 +411,13 @@ int count_lines(const char *path) {
     int count = 0;
 
     while (true) {
-        char *got, io::Error error = file.read_line(line, (int)sizeof line);
+        io::Str got, io::Error error = file.read_line(line, sizeof line);
 
         if (error.failed()) {
             return -1;
         }
 
-        if (got == nullptr) {
+        if (got.len == 0) {
             return count;
         }
 
@@ -460,14 +460,14 @@ int main() {
     }
 
     file.printf("%d %d\n", 1, 2);        // fprintf, through vfprintf
-    io::write_line("done");              // puts
-    stdout.write("bye\n");               // fputs to the standard output
+    io::write_line("done");              // fwrite of 4 bytes, then fputc of the newline
+    stdout.write("bye\n");               // fwrite to the standard output
 
     return file.close().failed();
 }
 ```
 
-Each function that can fail returns its values, then an `io::Error` ([std::error](std/error.md)'s `Error`), tested with `e.failed()`. End of file stays C's `EOF` or `NULL` and is not an error. The writes may be called as statements, dropping their `Error`.
+Each function that can fail returns its values, then an `io::Error` ([std::error](std/error.md)'s `Error`), tested with `e.failed()`. End of file stays C's `EOF`, an empty line or a short count and is not an error. The writes may be called as statements, dropping their `Error`. Text is a `Str` (below), so a literal is written with its length known; a C string `p` is written as `io::write(string::view(p))`, and `file.read_line(buffer, sizeof buffer)` returns the line as an `io::Str`. Many small writes go faster through `io::FileWriter`, which copies them into a buffer of yours and writes the stream when it fills, or at `flush()`.
 
 - **Strings:** `import std::string;` gives `Str`, a view of bytes, and `String`, which owns them and is null-terminated; growth returns an `Error` of `std::error` when memory runs out, and `String::make(&alloc)` takes an allocator of `std::mem`. `std::text::utf8` and `std::text::ascii` work on `Str`. [The reference](std/string.md) has the details. A string literal becomes a `Str` wherever a `Str` is wanted, with its length counted at compile time: `Str key, Str value, bool found = line.cut("=");`. Elsewhere it stays a C string ([spec 7.7](spec.md#77-string-literals-as-str)). To build text from many pieces, a `Builder` appends with nothing to check after each piece: it keeps its first failure, and you check `b.error()`, or the `Error` of `b.finish()`, which hands the text to a `String`, once at the end.
 
