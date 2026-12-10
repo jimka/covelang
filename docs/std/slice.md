@@ -6,7 +6,7 @@
 which the C ABIs Cove targets pass and return in two registers. It does not own its elements. `Slice<const T>` is its
 read-only form, a type of its own whose `data` is a `const T *`, to which a `Slice<T>` converts where one is wanted.
 An array converts to a slice where one is wanted, `Slice<int> s = a;` ([spec 7.14](../spec.md#714-arrays-as-slices)),
-a slice is written as a brace list, `Slice<int> s = { p, n };`, or taken from a [`List`](list.md), a `SmallList` or an arena's
+`a[1:3]` is a sub-slice of an array or a slice, a slice is written as a brace list, `Slice<int> s = { p, n };`, or taken from a [`List`](list.md), a `SmallList` or an arena's
 [`Builder`](mem.md) with `as_slice()`, read-only, or `as_slice_mut()`, and [std::sort](sort.md) sorts and searches one with `s.sort()`,
 `s.search(key)`, `s.sort_stable(alloc)` and `s.sort_stable_with(alloc, compare)`. `import std::slice;` gives `slice::Slice`, and passes on `size_t`.
 
@@ -43,7 +43,7 @@ int main() {
     mine.sort();
     size_t at, bool found = mine.search(8);
 
-    io::printf("array %ld, list %ld, middle four %ld\n", total(all), total(scores.as_slice()), total(mine.slice(1, 5)));
+    io::printf("array %ld, list %ld, middle four %ld\n", total(all), total(scores.as_slice()), total(mine[1:5]));
     io::printf("8 at %zu, %s\n", at, found ? "found" : "not found");
     scores.free();
 
@@ -69,7 +69,8 @@ which the C compiler inlines.
 | Method | Does | Cost | Result |
 | --- | --- | --- | --- |
 | `s.at(i)` | the address of element `i`, a `T *`, or a `const T *` in a `Slice<const T>`; `s[i]` is `*s.at(i)`; an index past the end aborts in every build | an add and a compare, which clang removes in a loop up to `len` | must use |
-| `s.slice(start, end)` | the elements from `start` up to `end`, as a `Slice<T>`; a debug `assert(start <= end && end <= self.len)` | an add, a subtract and a select that clang folds into the add; debug builds add two compares | must use |
+| `s.slice(start, end)` | the elements from `start` up to `end`, as a `Slice<T>`; `s[start:end]` is `s.slice(start, end)`; bounds that cross or pass the end abort in every build | an add, a subtract and a select that clang folds into the add, and two compares that clang removes when it can prove the bounds | must use |
+| `s.slice_from(start)` | the elements from `start` to the end, as a `Slice<T>`; `s[start:]` is `s.slice_from(start)`; checked as `slice` is | as `slice` | must use |
 | `s.as_const()` | the same elements as a `Slice<const T>`, for a parameter that only reads | a two-word copy, which the C compiler removes | must use |
 | `s.iter()` | a copy, to walk without using up `s` | a copy of two words | must use |
 | `s.next()` | the first element's address, which it takes off: `data` and `len` move past it; null when empty | a test, an add and a subtract | must use |
@@ -78,10 +79,10 @@ which the C compiler inlines.
   `SmallList` also until an inline one is moved, of a `Builder` as its `data()` is, and of an array while the array
   lives.
 - `at(i)` and `s[i]` check the index in every build ([spec 7.14](../spec.md#714-arrays-as-slices)): one past the end
-  prints the index, the length and the Cove line of the call, then aborts. `slice(start, end)` checks its bounds with
-  `assert` in debug builds only: `NDEBUG`, which a project's release build defines by default ([building
-  programs](../build.md#coveproject)), removes the check, and bounds out of range are then undefined. `s.data[i]`
-  checks nothing.
+  prints the index, the length and the Cove line of the call, then aborts. `slice(start, end)`, `slice_from(start)` and
+  `x[a:b]` check their bounds in every build too: bounds that cross or pass the end print them, the length and the
+  Cove line, then abort. A sub-slice of an array with constant bounds is checked when compiling and calls nothing.
+  `s.data[i]` checks nothing.
 - A slice is its own walk: `for (const int *x = s.next(); x != nullptr; x = s.next())` uses up `s`, so walk a copy
   (`s.iter()`) to keep it. At `-O2` the loop compiles to the instructions of an index loop over `s.data`, vectorized
   where an index loop is.
@@ -104,5 +105,6 @@ which the C compiler inlines.
   `as_const()`, as it takes an array, and `std::list` and `std::mem::arena` pass `Slice` on.
 - `Str` stays std's view of bytes, and functions that take untyped bytes (`hash::rapidhash`, `crc32::update`,
   `std::io`'s reads and writes) keep `const void *` and a size; a `Slice` is for a typed array.
-- `std::slice` imports `std::libc::io` and `std::libc::stdlib`, and has a C file of its own for the function that
-  reports an index past the end, which every check of `at` and `s[i]` calls.
+- `std::slice` imports `std::libc::io` and `std::libc::stdlib`, and has a C file of its own for the functions that
+  report an index past the end and bounds out of range, which every check of `at`, `slice`, `slice_from`, `s[i]` and
+  `x[a:b]` calls.

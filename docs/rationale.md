@@ -899,9 +899,16 @@ int main(void) {
 }
 ```
 
-**Why.** An array's length written by hand beside it, `{ counts, sizeof(counts) / sizeof(counts[0]) }` or a count that drifts from the array, is the mistake a slice exists to prevent, and the compiler can count it where the slice is made. `*s.at(i)` was the checked form and longer to write than the unchecked `s.data[i]`, so code took the unchecked one; `s[i]` makes the checked form the short one. Every language with built-in slices, Go, Rust, Zig, D, Odin and C3, turns an array into a slice without its length written, Rust, Zig, D and C3 implicitly, and indexes a slice with `[]`.
+`x[a:b]` gives the elements from `a` up to `b` as a slice, `x[:b]`, `x[a:]` and `x[:]` leaving a bound out, on an array or a slice, with its bounds checked in every build. On an array with constant bounds it is a brace list the compiler checks when compiling, a constant a static initializer can hold; otherwise it calls `slice` or `slice_from` with the call's place:
 
-**Cost.** None for the conversions: the length is a constant, and the `const` conversion is a union read that compiles to nothing. The index check costs nothing in a loop up to `s.len`, where clang removes it, about 4 to 5% in a binary search and about 55% in a gather by data-dependent indices (`research/language-slices.md`, section 4). `s.data[i]` skips it where the index is already proven.
+| Cove, in `sums.cove`, with `static int keep[6]`, `int counts[4]` and `size_t n`, on line 30 | Generated C |
+| --- | --- |
+| `static Slice<int> part = keep[1:3];` | `static struct std__slice__Slice__int sums__part = { (sums__keep) + (1), (3) - (1) };` |
+| `Slice<int> mid = counts[1:n];` | `struct std__slice__Slice__int mid = std__slice__Slice___slice__int(&(struct std__slice__Slice__int){ counts, sizeof (counts) / sizeof (counts)[0] }, 1, n, "sums.cove", 30);` |
+
+**Why.** An array's length written by hand beside it, `{ counts, sizeof(counts) / sizeof(counts[0]) }` or a count that drifts from the array, is the mistake a slice exists to prevent, and the compiler can count it where the slice is made. `*s.at(i)` was the checked form and longer to write than the unchecked `s.data[i]`, so code took the unchecked one; `s[i]` makes the checked form the short one. Every language with built-in slices, Go, Rust, Zig, D, Odin and C3, turns an array into a slice without its length written, Rust, Zig, D and C3 implicitly, and indexes a slice with `[]`. The bounds of a sub-range, `f(a + i, j - i)`, are the second place a hand-written length goes wrong, and `x[:]` gives a slice where no target type is written, as with `auto` or a receiver. `slice` checks in every build so that a slice's length can be trusted by `s[i]`'s check: unchecked, `s[0:9]` on four elements would make a slice whose `s[6]` passes its check and reads past the array.
+
+**Cost.** None for the conversions: the length is a constant, and the `const` conversion is a union read that compiles to nothing. The index check costs nothing in a loop up to `s.len`, where clang removes it, about 4 to 5% in a binary search and about 55% in a gather by data-dependent indices (`research/language-slices.md`, section 4). `s.data[i]` skips it where the index is already proven. A sub-slice costs two compares and a cold call, which clang removes when it can prove the bounds, and nothing at all on an array with constant bounds.
 
 **Not chosen.**
 
@@ -910,6 +917,10 @@ int main(void) {
 - A profile key to turn the check off: `s.data[i]` is the unchecked form, per access, where it is proven; a key can come later if a real program needs it.
 - `as_const()` calls for the `const` conversion at every call: noise for a conversion C itself makes for pointers. `as_const()` stays for other places.
 - `ops::Index`, a trait for `[]` on any type: it needs traits with associated types, for the element type (spec 8.7).
+- `x[a..b]` for sub-slices: the lexer reads `1..3` as one preprocessing number (`research/language-slices.md`, section 5.5).
+- An inclusive end, as C3 has: an exclusive one makes `x[a:b]` hold `b - a` elements and `x[:n]` the first `n`.
+- `slice` checked under `asserts` only: a sub-slice longer than its array would make every later `s[i]` check trust a wrong length.
+- `x[a:b] = s` copying elements, as Python's slice assignment: a sub-slice is a new slice, as in Go, so it is no lvalue, and a copy stays a call.
 
 ## 128-bit integers
 

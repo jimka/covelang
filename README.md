@@ -70,7 +70,7 @@ $ cove run counter.cove
 - Inlining: `inline` and `[[inline]]` place bodies for the C compiler to inline ([why](docs/rationale.md#inlining)).
 - Named variadic parameters: `...args` forwards variable arguments without writing a `v` twin ([why](docs/rationale.md#named-variadic-parameters)).
 - String literals as `Str`: `"…"` becomes a pointer and a length where a `Str` is wanted ([why](docs/rationale.md#string-literals-as-str)).
-- Arrays as slices: an array converts to a `Slice<T>` where one is wanted, and `s[i]` is checked in every build ([why](docs/rationale.md#arrays-as-slices)).
+- Arrays as slices: an array converts to a `Slice<T>` where one is wanted, `x[a:b]` gives a sub-slice, and `s[i]` and `x[a:b]` are checked in every build ([why](docs/rationale.md#arrays-as-slices)).
 - 128-bit integers: `int128_t` and `uint128_t` are built in, and C's `__int128` works, so a 64×64→128-bit multiply is one instruction ([why](docs/rationale.md#128-bit-integers)).
 - Vector types: `float<4>` is a SIMD vector with C's operators, `v.xyz` swizzles, `(float<4>){ v.xyz, 1 }` and one `bool` from `==`, lowered to the C compiler's vector extension ([why](docs/rationale.md#vector-types)).
 - Generics: `struct Stack<T>`, `max<T>(…)` and `impl<T> Stack<T>`, one copy per type, with no `void *`, and trait bounds such as `T: ops::Ord`, whose operators work on structs through an impl ([why](docs/rationale.md#generics)).
