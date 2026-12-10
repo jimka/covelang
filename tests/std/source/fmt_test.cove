@@ -41,6 +41,18 @@ static void check_int(int64_t value, const char *expected) {
     test::equal<size_t>(len, strlen(expected));
 }
 
+/** Checks that format_uint writes `value` as snprintf's `%llu` does, and format_int `-value` as `%lld`. */
+static void check_like_printf(uint64_t value) {
+    char expected[fmt::BUFFER_SIZE];
+    snprintf(expected, sizeof(expected), "%llu", (unsigned long long)value);
+    check_uint(value, expected);
+
+    if (value <= INT64_MAX) {
+        snprintf(expected, sizeof(expected), "%lld", -(long long)value);
+        check_int(-(int64_t)value, expected);
+    }
+}
+
 [[test]] void formats_integers_at_every_length() {
     check_uint(0, "0");
     check_uint(10, "10");
@@ -55,17 +67,18 @@ static void check_int(int64_t value, const char *expected) {
         uint64_t values[3] = { power - 1, power, power + 1 };
 
         for (int i = 0; i < 3; i++) {
-            char expected[fmt::BUFFER_SIZE];
-            snprintf(expected, sizeof(expected), "%llu", (unsigned long long)values[i]);
-            check_uint(values[i], expected);
-
-            if (values[i] <= INT64_MAX) {
-                snprintf(expected, sizeof(expected), "%lld", -(long long)values[i]);
-                check_int(-(int64_t)values[i], expected);
-            }
+            check_like_printf(values[i]);
         }
 
         power *= k < 19 ? 10 : 1;
+    }
+}
+
+// Each group of four digits from 0000 to 9999, as the last group, and in three places of a 13-digit number.
+[[test]] void formats_every_group_of_four_digits() {
+    for (uint64_t q = 0; q < 10000; q++) {    // 10^4: the values of one group
+        check_like_printf(10000 + q);
+        check_like_printf(1000000000000 + q * 100000000 + q * 10000 + q);    // 1, then q three times
     }
 }
 
@@ -660,6 +673,51 @@ static void check_parse_uint(Str text, int base, uint64_t value, int32_t code) {
     check_parse_int("", 10, 0, INVALID_NUMBER);
     check_parse_int("-", 10, 0, INVALID_NUMBER);
     check_parse_int("99999999999999999999x", 10, 0, INVALID_NUMBER);
+}
+
+[[test]] void parses_decimal_at_the_edges_of_its_steps() {
+    check_parse_uint("12345678", 10, 12345678, 0);
+    check_parse_uint("123456789", 10, 123456789, 0);
+    check_parse_uint("1234567890123456", 10, 1234567890123456, 0);
+    check_parse_uint("12345678901234567", 10, 12345678901234567, 0);
+    check_parse_uint("9999999999999999999", 10, 9999999999999999999u, 0);    // the most 19 digits hold
+    check_parse_uint("0000000000000000001", 10, 1, 0);
+    check_parse_uint("00000000000000000001", 10, 1, 0);
+    check_parse_int("9999999999999999999", 10, 0, OUT_OF_RANGE);
+    check_parse_int("-9999999999999999999", 10, 0, OUT_OF_RANGE);
+    check_parse_int("09223372036854775807", 10, INT64_MAX, 0);
+    check_parse_int("-09223372036854775808", 10, INT64_MIN, 0);
+    check_parse_int("-09223372036854775809", 10, 0, OUT_OF_RANGE);
+    check_parse_uint("12345678", 8, 0, INVALID_NUMBER);    // '8' is no digit of base 8
+    check_parse_uint("1234567812345678", 16, 0x1234567812345678, 0);
+
+    // Every prefix of a longer run of digits, so a step that read past the text's end would take the digits after it.
+    const char *run = "1234567890123456789012345678";
+    uint64_t prefix = 0;    // the value of run's first len digits
+
+    for (size_t len = 1; len <= 19; len++) {
+        prefix = prefix * 10 + (uint64_t)(run[len - 1] - '0');
+        check_parse_uint((Str){ run, len }, 10, prefix, 0);
+    }
+
+    // One byte that is no digit, at every place of every length from 1 to 20 digits: '/' and ':' are the bytes
+    // either side of the digits, and 0xB0 is '0' with its top bit set.
+    const char *bad = "/:a\xB0";
+    char text[24];    // room for the 20 digits
+
+    for (size_t len = 1; len <= 20; len++) {
+        for (size_t at = 0; at < len; at++) {
+            memcpy(text, "98765432109876543210", len);
+            text[at] = bad[at % 4];    // 4: the bytes of bad
+            check_parse_uint((Str){ text, len }, 10, 0, INVALID_NUMBER);
+            check_parse_int((Str){ text, len }, 10, 0, INVALID_NUMBER);
+
+            if (at > 0) {    // a sign, then the byte among the digits
+                text[0] = '-';
+                check_parse_int((Str){ text, len }, 10, 0, INVALID_NUMBER);
+            }
+        }
+    }
 }
 
 /** Checks that parse_int reads `value` written in decimal and in hexadecimal as strtoll does. */

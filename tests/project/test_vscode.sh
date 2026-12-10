@@ -1474,7 +1474,7 @@ fs.writeFileSync(`${everything}/cove.project`, '[project]\nname = "everything"\n
 // A program that imports std::text::simdutf needs the library, so where cove reports that pkg-config cannot give
 // simdutf as std::text::simdutf::raw's import line requires it, the binding's modules are left out, as tests/run.sh
 // reports with its SKIP line. Its stderr decides, not its status, so that any other failure still fails below.
-const simdutfProbe = `${process.cwd()}/simdutf-probe.cove`;
+const simdutfProbe = `${process.cwd()}/simdutf_probe.cove`;
 fs.writeFileSync(simdutfProbe, 'import std::text::simdutf::raw;\n\nint main() {\n    return 0;\n}\n');
 const simdutf = !childProcess.spawnSync(process.env.COVE, ['check', simdutfProbe]).stderr.toString()
     .includes("cannot get the flags of package 'simdutf'");

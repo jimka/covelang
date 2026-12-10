@@ -343,3 +343,27 @@ While planning (2026-12-09), `fmt_test` with step 3's two tests, 31 tests, passe
 [^5243]: 5243 is 2^19 / 100 rounded up (524,288 / 100 = 5,242.88). `n * 5243 >> 19` equals `n / 100` for every `n` below 43,699, which covers every group below 10,000. The test `formats_every_group_of_four_digits` checks all 10,000 groups.
 
 [^itoa]: Rust's `itoa` writes four digits a step: one division by 10,000 in the chain, then two pairs from the 32-bit remainder. Today's loop divides by 100 per pair, so a 19-digit number takes nine dependent divisions where four digits a step takes four, plus at most one pair.
+
+---
+
+## Implementation Notes
+
+- **Size.** `lib/std/fmt.cove` went from 854 to 880 counted lines (the formula of `## Verification`): 26 of the 30 budgeted, as estimated.
+- **Tests before the code.** The two new tests and their helper `check_like_printf` were written first and passed on the unchanged `lib/` (31 of 31 `fmt_test` tests), as step 3 expects: they pin today's behaviour. After both changes they pass in debug and with `--release --cflag -UNDEBUG`.
+- **One more test case than the plan gives (deviation).** A mutation check, run on the new code, showed that no planned test catches the eight-digit step reading past the text's end (the loop's `text.len - i >= 8` weakened to `>= 1` still passed every test), the plan's first Potential Challenge. `parses_decimal_at_the_edges_of_its_steps` therefore also parses every prefix of 1 to 19 digits of a longer run of digits, `"1234567890123456789012345678"`, so a step that read past the end would take the digits after it; that mutant then fails. Mutants of `5243` (to `5242`) and of `digit >= 10` (to `> 10`) fail the planned tests.
+- **`check_like_printf` reused (deviation).** The plan adds the helper after `formats_integers_at_every_length`; it sits before it instead, and that test's inner loop calls it, since the loop held the same eight lines.
+- **`write_digits`'s doc comment.** The plan's wording, "then a pair and the last one or two", reads as though a pair is always written; the comment says "then a pair if three or four are left, and the last one or two", which is what the code does.
+- **Commits.** The two changes are separate code commits, formatting then parsing, each with its tests, as two functionalities that would stand on their own. `docs/std/fmt.md` is the documentation commit; `.agents/ssot/` and `ROADMAP.md` are one more commit beside it, as the branches before this one record decisions apart from user documents.
+- **Measuring (step 4).** Zig is not on `PATH` here; `ZIG=/opt/zig/build/stage3/bin/zig` (0.17.1, the version `run.py` pins) built the archives. The before and after figures come from one hold of the heavy lock, the same build of cove and the same archives, through `COVE_HOME` on two copies of `lib/`, one without the changes and one with them, `build/release-test` removed before each run.
+- **Measured (step 4, 2026-12-09, default flags, release profile of `bench/compare`, one run each of before and after; each range is std's four or five measurements of the run, one beside each contender).** The figures are near the prototype's; none is more than 10% slower than it. `format_int` is 6.7% above the prototype's 4.95 at its slowest.
+
+    | Benchmark | Before | After | Contender, after's run | After / contender |
+    | --- | --- | --- | --- | --- |
+    | `parse_int` | 11.29–11.75 ns | 5.71–6.03 ns | `str::parse` 7.45 ns | 1.23 (before: 0.632) |
+    | `parse_int` | | | `from_chars` 8.68 ns | 1.52 |
+    | `parse_int` | | | `strtoll` 13.85 ns | 2.39 |
+    | `format_int` | 5.88–6.14 ns | 5.07–5.28 ns | `itoa` 4.96 ns | 0.94 (before: 0.837) |
+    | `format_int` | | | `to_chars` 6.78 ns | 1.3 |
+    | `format_int` | | | `snprintf` 29.67 ns | 5.65 |
+- **Audit round 1, `docs/rationale.md` (deviation from `## Documentation Impact`, which named no rationale change).** The `std::fmt` passage of the rationale's standard library section still said "Integers are written two digits per step once their digits are counted, as {fmt} does." It now says four digits per step, as Rust's itoa does, and that decimal texts of up to 19 digits are read eight digits a step. The rule restored: every user document that states how `std::fmt` writes or reads integers states the current algorithm; `grep -rn 'two digits per step' docs/` finds nothing, and the cost tables of `docs/std/fmt.md` already said the same.
+- **`make test` (step 6, through the guard).** 578 passed, 1 failed, 1 skipped. The skip is `SKIP simdutf`: this worktree has no `build/simdutf`. The failure is `project/test_vscode`, and it comes from the base: its simdutf probe writes `simdutf-probe.cove`, which `cove check` refuses as a module name ("'simdutf-probe' is not a valid module name segment") before it reads the import. So the probe's error never names the package, the doc-comment check takes the library as present and imports the binding's modules, and `cove check --index` then fails on pkg-config. Run alone with `PKG_CONFIG_PATH` naming the main tree's `build/simdutf/lib/pkgconfig`, `test_vscode.sh` passes on this branch. Neither the test nor `src/` is touched here; the fix, a probe name that is a valid module name such as `simdutf_probe.cove`, belongs to its own change.
