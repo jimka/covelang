@@ -187,6 +187,28 @@ static bool points_into(const void *p, const void *object, size_t size) {
     test::check(!view("abc").contains(view("cb")));
 }
 
+[[test]] void views_rfind() {
+    test::equal<size_t>(view("abcabc").rfind("bc"), 4);
+    test::equal<size_t>(view("abcabc").rfind(""), 6);    // an empty needle is found at len
+    test::equal<size_t>(view("aaaa").rfind("aa"), 2);    // the last start, overlapping
+    test::check(view("ab").rfind("abc") == NOT_FOUND);
+    test::equal<size_t>(view("aaab").rfind("ab"), 2);
+    test::equal<size_t>(view("abab").rfind("ab"), 2);
+    test::equal<size_t>(view("abab").rfind("ba"), 1);
+    test::equal<size_t>(view("hello").rfind_byte('l'), 3);
+    test::check(view("hello").rfind_byte('z') == NOT_FOUND);
+    test::equal<size_t>(view("hello").rfind("l"), 3);
+}
+
+[[test]] void views_find_any() {
+    test::equal<size_t>(view("key = value;").find_any("=;"), 4);
+    test::check(view("abc").find_any("") == NOT_FOUND);
+    test::check(view("abc").find_any("xyz") == NOT_FOUND);
+    test::equal<size_t>(view("a\xC3\xA9").find_any("\xA9\xC3"), 1);    // bytes, not characters
+    test::equal<size_t>(view("abc").find_any("cc"), 2);                // duplicates change nothing
+    test::equal<size_t>(view("abc").find_any("b"), 1);
+}
+
 /**
  * Fills `len` bytes at `out` with words in which `t` and the space are frequent, and returns `out`; with `rare_z`, now
  * and then `zeb` and `ra`, so that a search for `zebra` has candidates that fail.
@@ -307,6 +329,104 @@ static size_t find_naively(Str s, Str needle) {
             size_t ours = s.find("zebra");
             size_t theirs = find_naively(s, "zebra");
             test::checkf(ours == theirs, "gap %zu, zebra at %zu: find %zu, naive %zu", gaps[g], places[p], ours,
+                         theirs);
+        }
+    }
+}
+
+/** The last start of `needle` in `s` by trying every start from the end, or NOT_FOUND; an empty needle is at len. */
+static size_t rfind_naively(Str s, Str needle) {
+    for (size_t i = needle.len <= s.len ? s.len - needle.len + 1 : 0; i > 0; i--) {
+        if (needle.len == 0 || memcmp(s.data + i - 1, needle.data, needle.len) == 0) {
+            return i - 1;
+        }
+    }
+
+    return NOT_FOUND;
+}
+
+[[test]] void rfind_agrees_with_a_naive_search() {
+    // find's random cases, searched from the end.
+    char text[HAYSTACK_MAX + 1];    // 1: the byte of a needle one longer than the haystack
+    char other[HAYSTACK_MAX];
+    Str o = { fill_words(other, sizeof(other), true), sizeof(other) };
+
+    for (size_t h = 0; h < HAYSTACKS; h++) {
+        size_t len = below(HAYSTACK_MAX + 1);
+        Str s = { fill_words(text, len, true), len };
+        Str needle;
+
+        // By h: cut from the haystack, cut from another, fixed, the haystack itself, or one byte longer than it.
+        switch (h % 6) {
+        case 0: {
+            size_t n = below((s.len < NEEDLE_MAX ? s.len : NEEDLE_MAX) + 1);
+            size_t at = below(s.len - n + 1);
+            needle = s.slice(at, at + n);
+            break;
+        }
+
+        case 1: {
+            size_t n = below(NEEDLE_MAX + 1);
+            size_t at = below(o.len - n + 1);
+            needle = o.slice(at, at + n);
+            break;
+        }
+
+        case 2:
+            needle = "the end";
+            break;
+
+        case 3:
+            needle = "zebra";
+            break;
+
+        case 4:
+            needle = s;
+            break;
+
+        default:
+            text[s.len] = 't';
+            needle = (Str){ text, s.len + 1 };
+            break;
+        }
+
+        size_t ours = s.rfind(needle);
+        size_t theirs = rfind_naively(s, needle);
+
+        if (ours != theirs) {
+            test::checkf(false, "haystack %zu (%zu bytes), needle of %zu: rfind %zu, naive %zu", h, s.len, needle.len,
+                         ours, theirs);
+
+            return;
+        }
+    }
+
+    test::equal<size_t>(view("the end tttttttttttttttttttttttttttttttttttttttttt").rfind(view("the end")), 0);
+}
+
+[[test]] void rfind_agrees_at_every_candidate_gap() {
+    // find_agrees_at_every_candidate_gap from the end: a `z` every g bytes makes candidates for "zebra"'s rarest byte g
+    // bytes apart, counted from the end; "zebra" at the very start, at 96, or nowhere.
+    static char text[4096];    // 4,096: past several 512-byte gaps, and 64-start steps for the pair search
+    const size_t gaps[] = { 1, 100, 511, 512, 513, 600, 1000, 5000 };
+    const size_t places[] = { 0, 96, NOT_FOUND };
+
+    for (size_t g = 0; g < sizeof(gaps) / sizeof(gaps[0]); g++) {
+        for (size_t p = 0; p < sizeof(places) / sizeof(places[0]); p++) {
+            memset(text, '.', sizeof(text));
+
+            for (size_t i = 0; i < sizeof(text); i += gaps[g]) {
+                text[i] = 'z';
+            }
+
+            if (places[p] != NOT_FOUND) {
+                memcpy(text + places[p], "zebra", 5);
+            }
+
+            Str s = { text, sizeof(text) };
+            size_t ours = s.rfind("zebra");
+            size_t theirs = rfind_naively(s, "zebra");
+            test::checkf(ours == theirs, "gap %zu, zebra at %zu: rfind %zu, naive %zu", gaps[g], places[p], ours,
                          theirs);
         }
     }
@@ -440,6 +560,135 @@ static void bench_find(const char *name, Str needle) {
     test::equal<size_t>(h.len(), 37);
     test::equal<size_t>(h.capacity(), 55);
     h.free();
+}
+
+[[test]] void a_string_from_a_view() {
+    String empty, Error e1 = String::from("", nullptr);
+    test::succeeded(e1);
+    test::equal<size_t>(empty.len(), 0);
+    test::equal_c_text(empty.data(), "");
+
+    // Up to 22 bytes inline, with no call of the allocator; above, exactly the bytes and the terminator.
+    Counter counter = {};
+    Allocator counted = { &counter, &counted_functions };
+    String inline_one, Error e2 = String::from("0123456789012345678901", &counted);
+    test::succeeded(e2);
+    test::equal<size_t>(inline_one.len(), 22);
+    test::check(points_into(inline_one.data(), &inline_one, sizeof(inline_one)));
+    test::equal<int>(counter.calls, 0);
+
+    String block, Error e3 = String::from("01234567890123456789012", &counted);
+    test::succeeded(e3);
+    test::equal<int>(counter.calls, 1);
+    test::equal<size_t>(counter.asked, 24);
+    test::equal<size_t>(block.capacity(), 23);
+    test::equal_c_text(block.data(), "01234567890123456789012");
+    test::equal<char>(block.data()[23], '\0');
+    block.free();
+    test::equal<int>(counter.blocks, 0);
+
+    // A failed allocation gives an empty string that holds no block.
+    counter.failing = true;
+    int calls = counter.calls;
+    String none, Error e4 = String::from("01234567890123456789012", &counted);
+    test::check(e4.is(OUT_OF_MEMORY, STD));
+    test::equal<size_t>(none.len(), 0);
+    test::equal<int>(counter.blocks, 0);
+    none.free();
+    test::equal<int>(counter.calls, calls + 1);    // the allocate only: free calls nothing
+
+    // The copy is independent of the bytes it was made from.
+    char source[] = "source";
+    String copy, Error e5 = String::from((Str){ source, 6 }, nullptr);
+    test::succeeded(e5);
+    test::succeeded(copy.append(" and more"));
+    test::equal_c_text(source, "source");
+    test::equal_c_text(copy.data(), "source and more");
+    copy.free();
+    inline_one.free();
+}
+
+[[test]] void strings_order_with_operators() {
+    String a, Error e6 = String::from("abc", nullptr);
+    String b, Error e7 = String::from("abd", nullptr);
+    String c, Error e8 = String::from("ab", nullptr);
+    String d, Error e9 = String::from("abc and 27 more bytes, on heap", nullptr);    // 30 bytes
+    test::check(!e6.failed() && !e7.failed() && !e8.failed() && !e9.failed());
+    test::check(a < b);
+    test::check(c < a);
+    test::check(a < d);
+    test::check(!(a < a));
+    test::check(a <= a);
+    test::check(b > d);
+    test::check(a.compare(&b) < 0);
+    test::equal<int>(a.compare(&a), 0);
+
+    // Bytes order unsigned; a 23-byte string, on the heap, after its own 22-byte prefix, inline.
+    String high, Error e10 = String::from("\x80", nullptr);
+    String low, Error e11 = String::from("\x7f", nullptr);
+    String long_one, Error e12 = String::from("01234567890123456789012", nullptr);
+    String prefix, Error e13 = String::from("0123456789012345678901", nullptr);
+    test::check(!e10.failed() && !e11.failed() && !e12.failed() && !e13.failed());
+    test::check(low < high);
+    test::check(prefix < long_one);
+    test::check(long_one > prefix);
+    String *all[] = { &a, &b, &c, &d, &high, &low, &long_one, &prefix };
+
+    for (size_t i = 0; i < sizeof(all) / sizeof(all[0]); i++) {
+        all[i].free();
+    }
+}
+
+[[test]] void string_compare_agrees_with_str_compare() {
+    // Texts of 0 to 39 bytes over "abc", one byte in 50 from 0x80, the second of each pair a copy of the first with one
+    // byte in 12 changed, so that long equal prefixes occur; both made with String::from, so both layouts meet.
+    enum : size_t { PAIRS = 200000, LONGEST = 39 };
+    char x[LONGEST];
+    char y[LONGEST];
+
+    for (size_t p = 0; p < PAIRS; p++) {
+        size_t xl = below(LONGEST + 1);
+        size_t yl = below(4) == 0 ? below(LONGEST + 1) : xl;
+
+        for (size_t i = 0; i < LONGEST; i++) {
+            x[i] = below(50) == 0 ? (char)(0x80 + below(128)) : "abc"[below(3)];
+            y[i] = below(12) == 0 ? "abc"[below(3)] : x[i];
+        }
+
+        Str xs = { x, xl };
+        Str ys = { y, yl };
+        String a, Error ea = String::from(xs, nullptr);
+        String b, Error eb = String::from(ys, nullptr);
+        test::require(!ea.failed() && !eb.failed());
+        int ours = a.compare(&b);
+        int theirs = xs.compare(ys);
+        a.free();
+        b.free();
+
+        if ((ours < 0) != (theirs < 0) || (ours > 0) != (theirs > 0)) {
+            test::checkf(false, "pair %zu: %zu and %zu bytes: String %d, Str %d", p, xl, yl, ours, theirs);
+
+            return;
+        }
+    }
+}
+
+[[test]] void c_strings_to_str() {
+    char hello[] = "hello";
+    char *p = hello;
+    Str v = p.to_str();
+    test::equal<size_t>(v.len, 5);
+    test::check(v.data == p);
+
+    const char *empty = "";
+    Str e = empty.to_str();
+    test::equal<size_t>(e.len, 0);
+    test::check(e.data != nullptr);
+
+    // An element of an array of C strings, as argv's are.
+    char *args[] = { hello, nullptr };
+    test::equal<size_t>(args[0].to_str().len, strlen(args[0]));
+    test::check(args[0].to_str() == view(args[0]));
 }
 
 /** An arena of GUARD_SIZE bytes, which the test must be able to reserve. */
@@ -839,6 +1088,14 @@ static void fill_and_empty(Counter *counter, String *s, Str text, size_t capacit
     test::equal<size_t>(z.find(e), 0);
     test::equal<size_t>(view("abc").find(z), 0);
     test::check(z.find("a") == NOT_FOUND);
+    test::equal<size_t>(z.rfind(e), 0);
+    test::equal<size_t>(view("abc").rfind(z), 3);
+    test::check(z.rfind("a") == NOT_FOUND);
+    test::check(z.rfind("ab") == NOT_FOUND);
+    test::check(z.rfind_byte('a') == NOT_FOUND);
+    test::check(z.find_any("ab") == NOT_FOUND);
+    test::check(z.find_any(z) == NOT_FOUND);
+    test::check(view("ab").find_any(z) == NOT_FOUND);
     test::check(z.contains(z));
     test::equal_text(z, "");
 
@@ -1096,6 +1353,35 @@ static void fill_and_empty(Counter *counter, String *s, Str text, size_t capacit
     test::equal<size_t>(none.len(), 0);
     test::equal<int>(counter.blocks, 0);
     none.free();
+}
+
+[[test]] void finish_copies_a_small_block_inline() {
+    // A block of no more than the inline bytes, which reserve can give a builder, is copied inline and freed: every
+    // block a String holds has more than INLINE_CAPACITY bytes, which String's compare relies on.
+    Counter counter = {};
+    Allocator counted = { &counter, &counted_functions };
+    Builder b = Builder::make(&counted);
+    b.reserve(3);
+    b.append("ab");
+    test::equal<int>(counter.blocks, 1);
+
+    String s, string::Error e = b.finish();
+    test::succeeded(e);
+    test::equal_c_text(s.data(), "ab");
+    test::check(points_into(s.data(), &s, sizeof(s)));    // inline
+    test::equal<int>(counter.blocks, 0);
+    test::equal<size_t>(counter.freed, 4);
+    s.free();
+
+    // A block of 23 bytes is handed over.
+    b.reserve(23);
+    b.append("x");
+    String t, string::Error handed = b.finish();
+    test::succeeded(handed);
+    test::check(!points_into(t.data(), &t, sizeof(t)));
+    test::equal<size_t>(t.capacity(), 23);
+    test::equal<int>(counter.blocks, 1);
+    t.free();
 }
 
 [[test]] void a_builder_frees_once() {

@@ -2,23 +2,31 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::string::search on x86-64: the substring search behind Str::find, with std::string::search::portable's
-// rare_pair, and find_pair in AVX2, 64 starts a step, else the portable one's 16-byte vectors; see docs/std/string.md
-// and the Instruction sets section of docs/build.md in the Cove repository. Every build compiles the AVX2 kernel for
-// its instructions. It is a constant choice when the build's flags enable AVX2 (-march=x86-64-v3 or later) or define
-// COVE_STD_NO_RUNTIME_SIMD, which leaves the portable kernel below AVX2; otherwise each call asks the processor.
+// std::string::search on x86-64: the searches behind Str::find, rfind and find_any, with
+// std::string::search::portable's rare_pair and memrchr; find_pair and rfind_pair in AVX2, 64 starts a step, and
+// find_any in AVX2, up to 128 bytes a step, else the portable ones; and find_any's SSE4.2 path, pcmpestri, for texts
+// below 32 bytes; see docs/std/string.md and the Instruction sets section of docs/build.md in the Cove repository.
+// Every build compiles each kernel for its instructions. A kernel is a constant choice when the build's flags enable
+// its instructions (AVX2 from -march=x86-64-v3, SSE4.2 from -march=x86-64-v2) or define COVE_STD_NO_RUNTIME_SIMD, which
+// leaves the portable code below them; otherwise each call asks the processor.
+//
+// The kernels are written in vector types, which the target attributes compile to AVX2, and take from nmmintrin.h only
+// what vector types cannot say: pshufb, a byte shuffle by indexes known at run time, whose two 16-byte halves clang
+// joins into one 32-byte instruction, and pcmpestri. std::string, which every program reading text imports, imports
+// this file, and nmmintrin.h is a ninth of immintrin.h, which made a check of such a program 9 to 15 times slower.
 import std::libc::stddef { size_t };
 import std::libc::stdint;
 import std::libc::string as cstring;
 import std::string::search::portable;
-import std::types::vector { Vec32u8, Vec32i8, Vec4u64 };
-// Importers get size_t, the type of every length and index here, and the portable rare_pair.
-export { size_t, portable::rare_pair };
+import std::types::vector { Vec16u8, Vec16i8, Vec32u8, Vec32i8, Vec4u64 };
+import c "nmmintrin.h" { __m128i };
+// Importers get size_t, the type of every length and index here, and the portable rare_pair and memrchr.
+export { size_t, portable::rare_pair, portable::memrchr };
 
-/** The kernels find_pair chooses from, narrowest first; this file's own, not part of the leaf's API. */
+/** The kernels find_pair, rfind_pair and find_any choose from, narrowest first; this file's own, not the leaf's API. */
 enum Kernel {
-    NO_KERNEL,      // no AVX2: std::string::search::portable's find_pair, in 16-byte vectors
-    KERNEL_AVX2,    // AVX2: find_pair_avx2
+    NO_KERNEL,      // no AVX2: std::string::search::portable's kernels
+    KERNEL_AVX2,    // AVX2: find_pair_avx2, rfind_pair_avx2 and find_any_avx2
 };
 
 #if defined(__AVX2__)
@@ -30,9 +38,9 @@ static constexpr Kernel FLAGS_KERNEL = NO_KERNEL;
 #endif
 
 /**
- * The kernel find_pair runs: `FLAGS_KERNEL` when the flags enable AVX2 or the build defines COVE_STD_NO_RUNTIME_SIMD;
- * else AVX2 when this processor runs it, read from the features the runtime library reads once at startup, so each
- * call costs a few loads and tests.
+ * The kernel find_pair, rfind_pair and find_any run: `FLAGS_KERNEL` when the flags enable AVX2 or the build defines
+ * COVE_STD_NO_RUNTIME_SIMD; else AVX2 when this processor runs it, read from the features the runtime library reads
+ * once at startup, so each call costs a few loads and tests.
  */
 static inline Kernel kernel_kind() {
 #if defined(__AVX2__) || defined(COVE_STD_NO_RUNTIME_SIMD)
@@ -62,6 +70,25 @@ static inline Kernel kernel_kind() {
 }
 
 /**
+ * The lanes of the 64 starts at p where byte i1 is b1 and byte i2 is b2, starts 0 to 31 and 32 to 63; needs AVX2.
+ * Reads up to p + 63 + max(i1, i2).
+ */
+[[gnu::target("avx2")]] static inline (Vec32i8, Vec32i8) pair_lanes(const char *p, size_t i1, size_t i2, uint8_t b1,
+                                                                    uint8_t b2) {
+    Vec32u8 a0;
+    Vec32u8 c0;
+    Vec32u8 a1;
+    Vec32u8 c1;
+    memcpy(&a0, p + i1, sizeof(a0));
+    memcpy(&c0, p + i2, sizeof(c0));
+    memcpy(&a1, p + 32 + i1, sizeof(a1));
+    memcpy(&c1, p + 32 + i2, sizeof(c1));
+
+    // Lane equality (spec 7.11), which the C compiler turns into byte compares.
+    return (a0 <= b1) & (a0 >= b1) & (c0 <= b2) & (c0 >= b2), (a1 <= b1) & (a1 >= b1) & (c1 <= b2) & (c1 >= b2);
+}
+
+/**
  * find_pair with AVX2, 64 starts a step as two 32-byte halves, then the portable one's last starts; needs AVX2. It is
  * written in vector types, which the target attribute compiles to AVX2, rather than with immintrin.h's intrinsics, so
  * that std::string, which every program reading text imports, reads no intrinsics header.
@@ -76,17 +103,7 @@ static inline Kernel kernel_kind() {
     // i whose 64 starts all fit.
     if (len >= k - 1 + 64) {
         for (; i <= len - (k - 1 + 64); i += 64) {
-            Vec32u8 a0;
-            Vec32u8 c0;
-            Vec32u8 a1;
-            Vec32u8 c1;
-            memcpy(&a0, text + i + i1, sizeof(a0));
-            memcpy(&c0, text + i + i2, sizeof(c0));
-            memcpy(&a1, text + i + 32 + i1, sizeof(a1));
-            memcpy(&c1, text + i + 32 + i2, sizeof(c1));
-            // Lane equality (spec 7.11), which the C compiler turns into byte compares.
-            Vec32i8 e0 = (a0 <= b1) & (a0 >= b1) & (c0 <= b2) & (c0 >= b2);
-            Vec32i8 e1 = (a1 <= b1) & (a1 >= b1) & (c1 <= b2) & (c1 >= b2);
+            Vec32i8 e0, Vec32i8 e1 = pair_lanes(text + i, i1, i2, b1, b2);
 
             if (__builtin_expect((e0 | e1) != 0, 0)) {
                 // Inlined, so that the vectors the loop keeps stay in registers.
@@ -115,4 +132,310 @@ static inline Kernel kernel_kind() {
 size_t find_pair(const char *text, size_t len, const char *needle, size_t k, size_t i1, size_t i2) {
     return kernel_kind() == KERNEL_AVX2 ? find_pair_avx2(text, len, needle, k, i1, i2)
                                         : portable::find_pair(text, len, needle, k, i1, i2);
+}
+
+/** rfind_pair with AVX2: find_pair_avx2's step from the end, the highest candidate first, then the portable one's. */
+[[gnu::target("avx2")]] static size_t rfind_pair_avx2(const char *text, size_t len, const char *needle, size_t k,
+                                                      size_t i1, size_t i2) {
+    if (len < k) {
+        return SIZE_MAX;
+    }
+
+    uint8_t b1 = (uint8_t)needle[i1];
+    uint8_t b2 = (uint8_t)needle[i2];
+    size_t n = len - k + 1;    // the starts left to test: 0 to n - 1
+
+    for (; n >= 64; n -= 64) {
+        Vec32i8 e0, Vec32i8 e1 = pair_lanes(text + n - 64, i1, i2, b1, b2);
+
+        if (__builtin_expect((e0 | e1) != 0, 0)) {
+            [[inline]] uint64_t mask = lane_bits64(e0, e1);
+
+            for (; mask != 0; mask &= ~((uint64_t)1 << (63 - __builtin_clzll(mask)))) {
+                size_t at = n - 64 + (size_t)(63 - __builtin_clzll(mask));
+
+                if (portable::same_bytes(text + at, needle, k)) {
+                    return at;
+                }
+            }
+        }
+    }
+
+    // The first starts, fewer than 64, as the len bytes that end with the last of them.
+    return portable::rfind_pair(text, n + k - 1, needle, k, i1, i2);
+}
+
+/**
+ * The last start in the len bytes at text where the k bytes at needle occur, or SIZE_MAX, by the kernel `kernel_kind`
+ * names. Needs k >= 2 and i1 != i2, both below k; len may be less than k.
+ */
+size_t rfind_pair(const char *text, size_t len, const char *needle, size_t k, size_t i1, size_t i2) {
+    return kernel_kind() == KERNEL_AVX2 ? rfind_pair_avx2(text, len, needle, k, i1, i2)
+                                        : portable::rfind_pair(text, len, needle, k, i1, i2);
+}
+
+/**
+ * A byte set prepared for find_any_avx2, internal to this file: up to 3 bytes compared one by one, else Wojciech
+ * Muła's nibble tables, where the byte at a byte's low nibble has the bit of its high nibble, `1 << (h & 7)`.
+ */
+struct ByteSet {
+    Vec32u8 a;    // few: the first byte in every lane; else the table of the bytes below 0x80, in both halves
+    Vec32u8 b;    // few: the second byte; else the table of the bytes from 0x80, in both halves
+    Vec32u8 c;    // few: the third byte, or the second again for a set of two
+    bool few;     // the set has 3 bytes or fewer
+}
+
+/** The bytes of table at the low 4 bits of each lane of x, within each 16-byte half, 0 where bit 7 is set: pshufb. */
+[[gnu::target("avx2")]] static inline Vec32u8 shuffle(Vec32u8 table, Vec32u8 x) {
+    Vec16u8 t[2];
+    Vec16u8 i[2];
+    memcpy(t, &table, sizeof(t));
+    memcpy(i, &x, sizeof(i));
+    // clang joins the two 16-byte shuffles into one 32-byte vpshufb.
+    Vec16u8 r[2] = { (Vec16u8)_mm_shuffle_epi8((__m128i)t[0], (__m128i)i[0]),
+                     (Vec16u8)_mm_shuffle_epi8((__m128i)t[1], (__m128i)i[1]) };
+    Vec32u8 joined;
+    memcpy(&joined, r, sizeof(joined));
+
+    return joined;
+}
+
+/** The lanes of the 32 bytes at p that are in the set s, as a mask; needs AVX2. */
+[[gnu::target("avx2")]] static inline Vec32i8 set_lanes(const ByteSet *s, const char *p) {
+    Vec32u8 v;
+    memcpy(&v, p, sizeof(v));
+
+    if (s.few) {
+        return ((v <= s.a) & (v >= s.a)) | ((v <= s.b) & (v >= s.b)) | ((v <= s.c) & (v >= s.c));    // lane equality
+    }
+
+    const Vec32u8 bits = { 1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128,
+                           1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128 };
+    // The low nibble, and bit 7, which makes pshufb give 0: the first table answers only bytes below 0x80, and the
+    // second, with bit 7 flipped, only the rest. The high nibble picks the bit of the row.
+    Vec32u8 x = v & 0x8f;
+    Vec32u8 row = shuffle(s.a, x) | shuffle(s.b, x ^ 0x80);
+    Vec32u8 bit = shuffle(bits, v >> 4);
+    Vec32u8 kept = row & bit;
+
+    return (kept <= bit) & (kept >= bit);
+}
+
+/** One bit per lane of the 32-lane mask m, lane i in bit i: SSE2's movemask on each half, which clang joins. */
+[[gnu::target("avx2")]] static inline uint32_t lane_bits32(Vec32i8 m) {
+    Vec16i8 h[2];
+    memcpy(h, &m, sizeof(h));
+
+    return (uint32_t)_mm_movemask_epi8((__m128i)h[0]) | (uint32_t)_mm_movemask_epi8((__m128i)h[1]) << 16;
+}
+
+/** The lanes of the 16 bytes at p that are in the set s, as one bit each: set_lanes on 16 bytes; needs AVX2. */
+[[gnu::target("avx2")]] static inline uint32_t set_mask16(const ByteSet *s, const char *p) {
+    Vec16u8 v;
+    Vec16u8 a;
+    Vec16u8 b;
+    Vec16u8 c;
+    memcpy(&v, p, sizeof(v));
+    memcpy(&a, &s.a, sizeof(a));
+    memcpy(&b, &s.b, sizeof(b));
+    memcpy(&c, &s.c, sizeof(c));
+    Vec16i8 m;
+
+    if (s.few) {
+        m = ((v <= a) & (v >= a)) | ((v <= b) & (v >= b)) | ((v <= c) & (v >= c));
+    } else {
+        const Vec16u8 bits = { 1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128 };
+        Vec16u8 x = v & 0x8f;
+        Vec16u8 row = (Vec16u8)_mm_shuffle_epi8((__m128i)a, (__m128i)x) |
+                      (Vec16u8)_mm_shuffle_epi8((__m128i)b, (__m128i)(x ^ 0x80));
+        Vec16u8 bit = (Vec16u8)_mm_shuffle_epi8((__m128i)bits, (__m128i)(v >> 4));
+        Vec16u8 kept = row & bit;
+        m = (kept <= bit) & (kept >= bit);
+    }
+
+    return (uint32_t)_mm_movemask_epi8((__m128i)m);
+}
+
+/**
+ * find_any with AVX2, for texts of 16 bytes or more: 128 bytes a step while nothing matches, then 64, then 32, then a
+ * last 32 bytes that overlap the ones before; two overlapping 16-byte halves below 32 bytes. Needs n >= 2.
+ */
+[[gnu::target("avx2")]] static size_t find_any_avx2(const char *text, size_t len, const char *set, size_t n) {
+    if (len < 16) {
+        return portable::find_any(text, len, set, n);
+    }
+
+    ByteSet s = { .few = n <= 3 };
+
+    if (s.few) {
+        s.a = (Vec32u8){} + (uint8_t)set[0];
+        s.b = (Vec32u8){} + (uint8_t)set[1];
+        s.c = (Vec32u8){} + (uint8_t)set[n - 1];
+    } else {
+        // Built in registers: tables written a byte at a time and read as one vector would wait for the stores.
+        uint64_t low0 = 0;     // byte l of low1:low0 has bit h for each byte (h << 4 | l) of the set with h < 8
+        uint64_t low1 = 0;
+        uint64_t high0 = 0;    // the same for the bytes from 0x80, bit h - 8
+        uint64_t high1 = 0;
+
+        for (size_t j = 0; j < n; j++) {
+            uint8_t c = (uint8_t)set[j];
+            uint64_t bit = (uint64_t)1 << ((c >> 4 & 7) + 8 * (c & 7));
+            bool upper = (c & 8) != 0;    // the low nibble's byte is in the second word
+
+            if (c < 0x80) {
+                low0 |= upper ? 0 : bit;
+                low1 |= upper ? bit : 0;
+            } else {
+                high0 |= upper ? 0 : bit;
+                high1 |= upper ? bit : 0;
+            }
+        }
+
+        s.a = (Vec32u8)(Vec4u64){ low0, low1, low0, low1 };
+        s.b = (Vec32u8)(Vec4u64){ high0, high1, high0, high1 };
+    }
+
+    if (len < 32) {
+        uint32_t m = set_mask16(&s, text);
+
+        if (m != 0) {
+            return (size_t)__builtin_ctz(m);
+        }
+
+        m = set_mask16(&s, text + len - 16);
+
+        return m != 0 ? len - 16 + (size_t)__builtin_ctz(m) : SIZE_MAX;
+    }
+
+    size_t i = 0;
+
+    for (; len - i >= 128; i += 128) {
+        Vec32i8 any = set_lanes(&s, text + i) | set_lanes(&s, text + i + 32) | set_lanes(&s, text + i + 64) |
+                      set_lanes(&s, text + i + 96);
+
+        if (__builtin_expect(any != 0, 0)) {
+            break;
+        }
+    }
+
+    for (; len - i >= 64; i += 64) {
+        Vec32i8 e0 = set_lanes(&s, text + i);
+        Vec32i8 e1 = set_lanes(&s, text + i + 32);
+
+        if (__builtin_expect((e0 | e1) != 0, 0)) {
+            return i + (size_t)__builtin_ctzll((uint64_t)lane_bits32(e0) | (uint64_t)lane_bits32(e1) << 32);
+        }
+    }
+
+    if (len - i >= 32) {
+        uint32_t m = lane_bits32(set_lanes(&s, text + i));
+
+        if (m != 0) {
+            return i + (size_t)__builtin_ctz(m);
+        }
+
+        i += 32;
+    }
+
+    if (i == len) {
+        return SIZE_MAX;
+    }
+
+    uint32_t m = lane_bits32(set_lanes(&s, text + len - 32));
+
+    return m != 0 ? len - 32 + (size_t)__builtin_ctz(m) : SIZE_MAX;
+}
+
+#if defined(__SSE4_2__)
+/** Whether the build's flags enable SSE4.2 (-march=x86-64-v2 or later), for find_any's pcmpestri path: they do. */
+static constexpr bool FLAGS_SSE42 = true;
+#else
+/** Whether the build's flags enable SSE4.2 (-march=x86-64-v2 or later), for find_any's pcmpestri path: they do not. */
+static constexpr bool FLAGS_SSE42 = false;
+#endif
+
+/**
+ * Whether find_any's pcmpestri path runs: `FLAGS_SSE42` when it is true or the build defines COVE_STD_NO_RUNTIME_SIMD,
+ * else whether this processor has SSE4.2, read as kernel_kind reads AVX2. Not a Kernel, since the path runs before
+ * kernel_kind's choice, with AVX2 or without.
+ */
+static inline bool has_sse42() {
+#if defined(__SSE4_2__) || defined(COVE_STD_NO_RUNTIME_SIMD)
+    return FLAGS_SSE42;
+#else
+    return __builtin_cpu_supports("sse4.2");
+#endif
+}
+
+/**
+ * Bytes 0 to h and len - h to len of the len bytes at p, h being 8 from 8 bytes up, else 4: 16 or 8 lanes, which
+ * overlap in the middle, so that no byte past p + len is read; needs 4 <= len <= 16.
+ */
+[[gnu::target("sse4.2")]] static inline __m128i overlapping(const char *p, size_t len) {
+    if (len >= 8) {
+        uint64_t lo;
+        uint64_t hi;
+        memcpy(&lo, p, sizeof(lo));
+        memcpy(&hi, p + len - 8, sizeof(hi));
+
+        return _mm_set_epi64x((long long)hi, (long long)lo);
+    }
+
+    uint32_t lo;
+    uint32_t hi;
+    memcpy(&lo, p, sizeof(lo));
+    memcpy(&hi, p + len - 4, sizeof(hi));
+
+    return _mm_cvtsi64_si128((long long)((uint64_t)lo | (uint64_t)hi << 32));
+}
+
+/**
+ * find_any by pcmpestri for texts of 4 to 31 bytes and sets of 2 to 16: the set in 3, 8 or 16 lanes, loaded without
+ * reading past it, where a byte that occurs twice adds no member; a text below 16 bytes as two overlapping halves of h
+ * bytes, where an index from h up is in the second half, which starts len - h bytes in; else two overlapping 16-byte
+ * blocks. Needs SSE4.2.
+ */
+[[gnu::target("sse4.2")]] static size_t find_any_short(const char *text, size_t len, const char *set, size_t n) {
+    __m128i bytes = n >= 4 ? overlapping(set, n)
+                           : _mm_cvtsi32_si128((int)((uint32_t)(uint8_t)set[0] | (uint32_t)(uint8_t)set[1] << 8 |
+                                                     (uint32_t)(uint8_t)set[n - 1] << 16));
+    int lanes = n >= 8 ? 16 : n >= 4 ? 8 : 3;
+
+    // pcmpestri gives the first lane of the text equal to any lane of the set, or 16 when none is, whatever the
+    // lengths given.
+    if (len < 16) {
+        int h = len >= 8 ? 8 : 4;
+        int at = _mm_cmpestri(bytes, lanes, overlapping(text, len), 2 * h,
+                              _SIDD_UBYTE_OPS | _SIDD_CMP_EQUAL_ANY | _SIDD_LEAST_SIGNIFICANT);
+
+        return at >= 2 * h ? SIZE_MAX : at < h ? (size_t)at : len - (size_t)(2 * h) + (size_t)at;
+    }
+
+    int at = _mm_cmpestri(bytes, lanes, _mm_loadu_si128((const __m128i *)(const void *)text), 16,
+                          _SIDD_UBYTE_OPS | _SIDD_CMP_EQUAL_ANY | _SIDD_LEAST_SIGNIFICANT);
+
+    if (at < 16) {
+        return (size_t)at;
+    }
+
+    at = _mm_cmpestri(bytes, lanes, _mm_loadu_si128((const __m128i *)(const void *)(text + len - 16)), 16,
+                      _SIDD_UBYTE_OPS | _SIDD_CMP_EQUAL_ANY | _SIDD_LEAST_SIGNIFICANT);
+
+    return at < 16 ? len - 16 + (size_t)at : SIZE_MAX;
+}
+
+/**
+ * The first index in the len bytes at text whose byte is any of the n bytes at set, or SIZE_MAX; needs n >= 2. Texts of
+ * 4 to 15 bytes, and of 16 to 31 with 4 to 16 bytes of set, take the pcmpestri path when `has_sse42`; the rest the
+ * kernel `kernel_kind` names.
+ */
+size_t find_any(const char *text, size_t len, const char *set, size_t n) {
+    // 16 and 32: pcmpestri's lanes, and where the AVX2 kernel's tables cost less than pcmpestri's 16-byte steps; sets
+    // of 2 or 3 bytes from 16 bytes of text are compared faster than pcmpestri finds them.
+    if (n <= 16 && len >= 4 && (len < 16 || (n > 3 && len < 32)) && has_sse42()) {
+        return find_any_short(text, len, set, n);
+    }
+
+    return kernel_kind() == KERNEL_AVX2 ? find_any_avx2(text, len, set, n) : portable::find_any(text, len, set, n);
 }

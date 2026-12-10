@@ -405,6 +405,32 @@ extern "C" void cxx_find(Inputs *in, size_t n) {
     in->result = at == std::string_view::npos ? UINT64_MAX : at;
 }
 
+/** std::string_view::rfind, as cxx_find. */
+extern "C" void cxx_rfind(Inputs *in, size_t n) {
+    size_t at = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        keep(in->text);
+        at = std::string_view(in->text, in->text_len).rfind(std::string_view(in->needle, in->needle_len));
+        keep(&at);
+    }
+
+    in->result = at == std::string_view::npos ? UINT64_MAX : at;
+}
+
+/** std::string_view::find_first_of the bytes of in->needle, as cxx_find. */
+extern "C" void cxx_find_any(Inputs *in, size_t n) {
+    size_t at = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        keep(in->text);
+        at = std::string_view(in->text, in->text_len).find_first_of(std::string_view(in->needle, in->needle_len));
+        keep(&at);
+    }
+
+    in->result = at == std::string_view::npos ? UINT64_MAX : at;
+}
+
 /** absl::StrAppend of each line into one string, as std_append_line. */
 extern "C" void cxx_append_line_absl(Inputs *in, size_t n) { line_loop<append_line_absl>(in, n); }
 

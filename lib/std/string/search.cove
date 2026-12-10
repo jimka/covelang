@@ -2,9 +2,10 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::string::search: the substring search behind Str::find, which std::string calls; see docs/std/string.md in the
-// Cove repository. On a target without a file of its own, it is std::string::search::portable, passed on whole;
-// search.x86_64.cove (AVX2, when the processor runs it unless the build's flags decide) stands in for this file with
-// the same rare_pair and find_pair.
+// std::string::search: the searches behind Str::find, rfind and find_any, which std::string calls; see
+// docs/std/string.md in the Cove repository. On a target without a file of its own, it is
+// std::string::search::portable, passed on whole; search.x86_64.cove (AVX2 and SSE4.2, when the processor runs them
+// unless the build's flags decide) stands in for this file with the same rare_pair, memrchr, find_pair, rfind_pair and
+// find_any.
 import std::string::search::portable;
 export std::string::search::portable;
