@@ -12,7 +12,8 @@ every 1 KiB and of "tehn", from a run on 2026-12-07 at commit 61e15857, after pl
 `std-list-operations` added them, the `sort::sort_stable` rows, from a run on 2026-12-07 at commit 77d56624, after plan
 `std-stable-sort` added them, the `FileWriter`, `File::write_line` and `Builder printf, FileWriter write` rows, from a
 run on 2026-12-07 at commit 13a2fcd8, after plan `std-io-str` added them, and the `rfind` and `find any` rows, from a
-run on 2026-12-07 at commit a8ab224d, after plan `std-string-additions` added them, each on the same machine and setup
+run on 2026-12-07 at commit a8ab224d, after plan `std-string-additions` added them, and the `count` rows, from a run on
+2026-12-07 at commit ecbb7c8b, after plan `std-utf8-count-speed` changed `utf8::count`, each on the same machine and setup
 with its functions added. The other validation and search rows predate plan `std-text-speed`, so they show std as it was
 before it.
 
@@ -153,9 +154,9 @@ default
 | validate 64 KiB Cyrillic | simdutf (C++) | 34875.44 ±2.6% | 42542.93 ±2.6% | 30985.93 ±2.4% | 3894.68 ±4.0% | – | 0.112 | 0.0931 | 0.13 | – |
 | validate 64 KiB Cyrillic | str::from_utf8 (Rust) | 34902.09 ±1.7% | 41386.73 ±2.5% | 29526.10 ±1.3% | 24314.98 ±1.5% | 24170.07 ±2.1% | 0.697 | 0.665 | 0.937 | 0.703 |
 | validate 64 KiB Cyrillic | unicode.utf8ValidateSlice (Zig) | 35673.41 ±2.6% | 41476.49 ±1.1% | 29560.18 ±0.8% | 90913.39 ±3.8% | – | 2.55 | 2.15 | 3.06 | – |
-| count 64 KiB Cyrillic | simdutf (C++) | 812.04 ±2.6% | 816.29 ±2.6% | 816.06 ±1.3% | 462.10 ±4.3% | – | 0.569 | 0.561 | 0.553 | – |
-| count 64 KiB Cyrillic | chars().count() (Rust) | 842.13 ±1.7% | 829.45 ±2.5% | 831.06 ±2.1% | 1962.51 ±6.2% | 1905.20 ±6.0% | 2.33 | 2.21 | 2.23 | 2.12 |
-| count 64 KiB Cyrillic | unicode.utf8CountCodepoints (Zig) | 821.76 ±2.1% | 830.42 ±1.5% | 825.58 ±1.2% | 26856.98 ±1.9% | – | 32.7 | 30.6 | 41.4 | – |
+| count 64 KiB Cyrillic | simdutf (C++) | 468.45 ±3.3% | 463.54 ±0.8% | 459.72 ±1.0% | 473.26 ±2.5% | – | 1.01 | 1.05 | 1.06 | – |
+| count 64 KiB Cyrillic | chars().count() (Rust) | 467.37 ±1.7% | 476.99 ±3.2% | 463.54 ±1.2% | 1964.92 ±6.1% | 1830.59 ±4.3% | 4.2 | 3.86 | 4.15 | 3.84 |
+| count 64 KiB Cyrillic | unicode.utf8CountCodepoints (Zig) | 460.28 ±1.7% | 461.78 ±2.0% | 456.16 ±3.2% | 26511.64 ±1.6% | – | 57.6 | 55.3 | 56.6 | – |
 | find "the zebra" 64 KiB | memmem (C) | 6172.20 ±3.3% | 6082.21 ±0.9% | 6500.38 ±1.6% | 6542.00 ±3.8% | – | 1.06 | 1.05 | 0.977 | – |
 | find "the zebra" 64 KiB | string_view::find (C++) | 6395.23 ±3.5% | 6169.32 ±2.0% | 6611.79 ±5.5% | 69800.33 ±2.6% | – | 10.9 | 10.5 | 9.76 | – |
 | find "the zebra" 64 KiB | memchr::memmem (Rust) | 6194.60 ±2.4% | 6196.31 ±1.2% | 6546.69 ±1.0% | 923.04 ±1.5% | 1198.71 ±1.0% | 0.149 | 0.141 | 0.139 | 0.182 |
@@ -304,9 +305,9 @@ x86-64-v3
 | validate 64 KiB Cyrillic | simdutf (C++) | 3486.43 ±7.0% | 3488.90 ±9.6% | 3442.51 ±2.4% | 4225.53 ±7.7% | – | 1.21 | 1.21 | 1.24 | – |
 | validate 64 KiB Cyrillic | str::from_utf8 (Rust) | 3269.26 ±2.9% | 3300.03 ±0.9% | 3225.86 ±1.3% | 29019.74 ±2.7% | 25024.71 ±2.0% | 8.88 | 7.59 | 8.78 | 7.56 |
 | validate 64 KiB Cyrillic | unicode.utf8ValidateSlice (Zig) | 3325.98 ±1.2% | 3315.79 ±1.0% | 3281.72 ±1.9% | 95295.78 ±1.7% | – | 28.7 | 28.5 | 28.9 | – |
-| count 64 KiB Cyrillic | simdutf (C++) | 808.73 ±1.9% | 819.98 ±2.5% | 826.52 ±1.5% | 451.68 ±1.7% | – | 0.559 | 0.552 | 0.55 | – |
-| count 64 KiB Cyrillic | chars().count() (Rust) | 840.08 ±4.5% | 827.65 ±2.4% | 852.31 ±2.4% | 2008.97 ±4.0% | 1890.60 ±8.1% | 2.39 | 2.45 | 2.35 | 2.26 |
-| count 64 KiB Cyrillic | unicode.utf8CountCodepoints (Zig) | 817.20 ±1.8% | 805.24 ±0.6% | 825.37 ±1.4% | 26951.67 ±2.1% | – | 33 | 42.6 | 33.3 | – |
+| count 64 KiB Cyrillic | simdutf (C++) | 460.53 ±3.0% | 466.33 ±1.9% | 460.47 ±3.4% | 480.50 ±1.3% | – | 1.04 | 1.04 | 1.05 | – |
+| count 64 KiB Cyrillic | chars().count() (Rust) | 468.19 ±1.3% | 467.02 ±1.3% | 463.51 ±1.4% | 1850.44 ±6.6% | 1832.78 ±6.0% | 3.95 | 3.89 | 3.99 | 3.97 |
+| count 64 KiB Cyrillic | unicode.utf8CountCodepoints (Zig) | 458.54 ±0.9% | 465.27 ±1.2% | 464.28 ±1.8% | 27191.85 ±1.4% | – | 59.3 | 74.1 | 72.4 | – |
 | find "the zebra" 64 KiB | memmem (C) | 6480.13 ±1.6% | 6476.13 ±2.9% | 5617.50 ±1.2% | 6353.66 ±1.3% | – | 0.98 | 0.976 | 1.12 | – |
 | find "the zebra" 64 KiB | string_view::find (C++) | 6602.44 ±2.7% | 6512.21 ±1.9% | 5622.36 ±1.7% | 67386.58 ±1.6% | – | 10.2 | 10.9 | 12.1 | – |
 | find "the zebra" 64 KiB | memchr::memmem (Rust) | 6611.43 ±2.5% | 6542.30 ±1.9% | 5722.62 ±1.4% | 850.04 ±1.7% | 933.03 ±1.9% | 0.129 | 0.137 | 0.149 | 0.149 |
@@ -364,7 +365,7 @@ that makes it. crc32fast compiles its AVX-512 VPCLMULQDQ path on rustc 1.89 and 
 it; this Ryzen 9 7900 has the features, so `crc32fast` runs it in both sets. zlib-rs compiles its VPCLMULQDQ path only
 when AVX-512 is enabled at compile time, which neither set does, so it runs PCLMULQDQ. std's `crc32::update` chooses at
 run time too, the widest carry-less-multiply fold the processor runs, here the 512-bit one in both sets, and since plan
-`std-text-speed` so do `utf8::validate`'s kernel and `Str::find`'s pair search, here AVX2 in both sets, and since plan `std-string-additions` `Str::rfind`'s pair search and `Str::find_any`'s kernels, AVX2 here, and `pcmpestri` for texts below 32 bytes, which no row measures; the validation
+`std-text-speed` so do `utf8::validate`'s kernel and `Str::find`'s pair search, here AVX2 in both sets, and since plan `std-string-additions` `Str::rfind`'s pair search and `Str::find_any`'s kernels, AVX2 here, and `pcmpestri` for texts below 32 bytes, which no row measures, and since plan `std-utf8-count-speed` `utf8::count`'s kernel, AVX2 in both sets; the validation
 and search rows that predate that plan show portable code at default flags. Its other code is chosen at compile time;
 the `x86-64-v3` table is where both sides may use the same instructions. Rust's `str::from_utf8` is scalar code, a word at a time, in the `x86-64-v3`
 archive too: its disassembly there holds no vector register. Zig's `utf8CountCodepoints` skips ASCII a word at a time,
@@ -496,13 +497,13 @@ standard library's sources, diffed between the two releases' `rust-src`:
   default flags (about 869 and 906) and 951.08 against 853.44 with `x86-64-v3` (about 889 and 849). LLVM 20 lies 30 to
   32% above the archive's range at default flags and 4 to 7% above it with `x86-64-v3`.
 - `zmij`, `zlib-rs`, `DefaultHasher`, foldhash over 4 KiB, `str::parse` of an `f64` and `str::find` of "the zebra"
-  agree within 3% of the range the 1.97.1 archive covers in its three runs, in both sets.
+  agree within 3% of the range the 1.97.1 archive covers in its three runs, in both sets, and so does `chars().count()`
+  in the `count` rows' run (1,830.59 ns against 1,841.73 to 1,964.92 at default flags, 1,832.78 against 1,818.53 to
+  1,851.64 with `x86-64-v3`).
 - One flag set only: `itoa`, unchanged, is 5% slower on LLVM 20 with `x86-64-v3` (5.20 ns against 4.87 to 4.93) and
   within the archive's range at default flags (4.88 against 4.77 to 4.94); `str::parse` of an `i64`, unchanged, is 3%
   faster on LLVM 20 at default flags (6.89 ns against 7.11 to 7.40) and within the range with `x86-64-v3` (7.15
-  against 7.11 to 7.28); `chars().count()` is 6% faster on LLVM 20 with `x86-64-v3` (1,890.60 ns ±8.1% against
-  2,002.93 to 2,027.74), within its spread, and within the range at default flags (1,905.20 against 1,833.08 to
-  1,962.51).
+  against 7.11 to 7.28).
 - Of the rows whose source changed, `Display` is faster on 1.89 in both sets (14.98 ns against 16.08 to 16.54 at
   default flags, 15.01 against 15.71 to 15.99 with `x86-64-v3`). `Debug` is slower on 1.89 with `x86-64-v3` only
   (74.91 ns against 69.25 to 70.62) and within the range at default flags (71.39 against 71.39 to 75.83), and the

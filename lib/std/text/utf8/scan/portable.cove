@@ -23,14 +23,16 @@
 // COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
 // OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-// std::text::utf8::scan::portable: how much of a text is known valid UTF-8, here its 8-byte words of ASCII;
-// see docs/std/text.md in the Cove repository. std::text::utf8::scan passes it on where no target file replaces it;
-// the target files have the same valid_prefix, and use boundary and the Keiser–Lemire tables from here.
+// std::text::utf8::scan::portable: how much of a text is known valid UTF-8, here its 8-byte words of ASCII, and how
+// many code points it holds, in 16-byte vectors and 8-byte words; see docs/std/text.md in the Cove repository.
+// std::text::utf8::scan passes it on where no target file replaces it; the target files have the same valid_prefix
+// and count, and use boundary, count and the Keiser–Lemire tables from here.
 import std::libc::stddef { size_t };
 import std::libc::stdint;
 import std::libc::string as cstring;    // memcpy; `as`, since std::string binds `string`
 import std::string { Str };
-// Importers get size_t and Str, the types of valid_prefix.
+import std::types::vector { Vec16u8, Vec16i8, Vec2u64 };
+// Importers get size_t and Str, the types of valid_prefix and count.
 export { size_t, Str };
 
 // The validator's error bits, with simdutf's names. Each table gives, for a nibble of a byte or of its predecessor,
@@ -153,4 +155,65 @@ inline size_t valid_prefix(Str s) {
     memcpy(&word, s.data + s.len - 8, sizeof(word));
 
     return (word & 0x8080808080808080) == 0 ? s.len : n;
+}
+
+/** 8 zero bytes, then 8 bytes of 0xFF: read at offset r, the mask of a word's last r bytes in memory order. */
+static const unsigned char LAST_BYTES[16] = { 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255 };
+
+/**
+ * The code points of `text`: its bytes that are not 10xxxxxx, right only for valid UTF-8. 16 bytes a step in portable
+ * vectors, then 8-byte words, the last of them overlapping the ones before and masked to the bytes they left.
+ */
+size_t count(Str text) {
+    size_t points = 0;
+    size_t i = 0;
+
+    while (text.len - i >= 16) {
+        Vec16u8 sums = {};    // per lane, the code points of up to 255 steps
+        // 255 steps of 16 bytes: a lane gains at most 1 a step, so it cannot pass 255, the most a uint8_t holds.
+        size_t end = i + (text.len - i >= 255 * 16 ? 255 * 16 : (text.len - i) / 16 * 16);
+
+        // 2 steps an iteration: one ran at half speed in some code layouts (1.74 against 0.80 µs on 64 KiB), and 4
+        // slowed short texts.
+#pragma clang loop unroll_count(2)
+        for (; i < end; i += 16) {
+            Vec16i8 bytes;
+            memcpy(&bytes, text.data + i, sizeof(bytes));
+            sums -= (Vec16u8)(bytes > -65);    // -1 in each lane above 10111111 as int8_t: not 10xxxxxx, a code point
+        }
+
+        // The 16 lane sums: pairs of bytes into 16-bit sums, then a multiply adds the four of each 8-byte half into
+        // its top 16 bits, which hold up to 4 * 510.
+        Vec2u64 w = (Vec2u64)sums;
+        Vec2u64 pairs = (w & 0x00FF00FF00FF00FF) + ((w >> 8) & 0x00FF00FF00FF00FF);
+        points += (size_t)((pairs[0] * 0x0001000100010001) >> 48);
+        points += (size_t)((pairs[1] * 0x0001000100010001) >> 48);
+    }
+
+    // 8: the bytes of a uint64_t. A byte starts a code point when its bit 7 is clear or its bit 6 is set, which leaves
+    // a 1 in its low bit; the multiply adds the eight bytes' bits into the top byte, which holds up to 8.
+    uint64_t w;
+
+    for (; text.len - i >= 8; i += 8) {
+        memcpy(&w, text.data + i, sizeof(w));
+        uint64_t starts = (~w >> 7 | w >> 6) & 0x0101010101010101;
+        points += (size_t)((starts * 0x0101010101010101) >> 56);
+    }
+
+    // The 1 to 7 bytes left, as the last word of the text, which starts before them, masked to its last text.len - i
+    // bytes; the mask is read in the word's own byte order, so this holds on either.
+    if (i < text.len && text.len >= 8) {
+        uint64_t keep;
+        memcpy(&w, text.data + text.len - 8, sizeof(w));
+        memcpy(&keep, LAST_BYTES + (text.len - i), sizeof(keep));
+        uint64_t starts = (~w >> 7 | w >> 6) & 0x0101010101010101 & keep;
+
+        return points + (size_t)((starts * 0x0101010101010101) >> 56);
+    }
+
+    for (; i < text.len; i++) {
+        points += (text.data[i] & 0xC0) != 0x80;    // a text shorter than 8 bytes; 10xxxxxx continues a sequence
+    }
+
+    return points;
 }

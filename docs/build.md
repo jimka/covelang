@@ -813,7 +813,7 @@ in the release profile's `cflags` ([Instruction sets](#instruction-sets)).
 ## Instruction sets
 
 The standard library uses the widest code the build's C flags enable, chosen at compile time, and on x86-64
-`utf8::validate`, `Str::find`, `Str::rfind`, `Str::find_any` and `crc32::update` ask the processor at run time for wider
+`utf8::validate`, `utf8::count`, `Str::find`, `Str::rfind`, `Str::find_any` and `crc32::update` ask the processor at run time for wider
 code where the flags leave the choice open. Its SIMD code is in small leaf modules: each passes on a `portable` submodule and has target files for
 x86-64 and AArch64 with the same names ([spec 2.7](spec.md#27-target-files)). In a target file, code that needs more
 than the architecture's baseline is under `#ifdef` on the macro its flag defines, and calls the portable code otherwise,
@@ -823,8 +823,8 @@ run only where the processor has them.
 | Target and flags | What std uses |
 | --- | --- |
 | x86-64, any flags | SSE2 for the groups of [std::map](std/map.md) and [std::set](std/set.md), 16 slots each |
-| x86-64, any flags | SSE2 for ASCII, and Keiser–Lemire's validator 32 or 16 bytes a lookup as the processor has AVX2 or SSSE3, in [`utf8::validate`](std/text.md), chosen at run time; about 10 times as fast as the decoder on 64 KiB of Cyrillic with AVX2, 6 times with SSSE3 (2026-12-06, Ryzen 9 7900); AVX2 for [`Str::find`](std/string.md)'s pair search when the processor has it, about 1.8 times as fast as its portable vectors on "tehn" in 64 KiB of words (plan `std-text-speed`'s measurements, 2026-12-06, Ryzen 9 7900), and for `Str::rfind`'s and `Str::find_any`'s kernels, 32 to 128 bytes a step |
-| x86-64 with flags that enable AVX2 (`-march=x86-64-v3` and later) | the AVX2 kernels of `utf8::validate`, `Str::find`, `Str::rfind` and `Str::find_any` without asking |
+| x86-64, any flags | SSE2 for ASCII, and Keiser–Lemire's validator 32 or 16 bytes a lookup as the processor has AVX2 or SSSE3, in [`utf8::validate`](std/text.md), chosen at run time; about 10 times as fast as the decoder on 64 KiB of Cyrillic with AVX2, 6 times with SSSE3 (2026-12-06, Ryzen 9 7900); AVX2 for [`Str::find`](std/string.md)'s pair search when the processor has it, about 1.8 times as fast as its portable vectors on "tehn" in 64 KiB of words (plan `std-text-speed`'s measurements, 2026-12-06, Ryzen 9 7900), and for `Str::rfind`'s and `Str::find_any`'s kernels, 32 to 128 bytes a step; AVX2 for [`utf8::count`](std/text.md) from 32 bytes when the processor has it, 128 bytes a step, about 1.8 times as fast as its portable vectors on 64 KiB of Cyrillic ([How std compares](performance.md)'s runs of 2026-12-06 and 2026-12-07, Ryzen 9 7900) |
+| x86-64 with flags that enable AVX2 (`-march=x86-64-v3` and later) | the AVX2 kernels of `utf8::validate`, `utf8::count`, `Str::find`, `Str::rfind` and `Str::find_any` without asking |
 | x86-64, any flags | SSE4.2's `pcmpestri` for [`Str::find_any`](std/string.md) on texts below 32 bytes with sets of up to 16 bytes, when the processor has it |
 | x86-64 with flags that enable SSE4.2 (`-march=x86-64-v2` and later) | `find_any`'s `pcmpestri` path without asking |
 | x86-64, any flags | carry-less multiplication for [`crc32::update`](std/hash.md), 512, 256 or 128 bits wide as the processor has VPCLMULQDQ with AVX-512, VPCLMULQDQ with AVX2, or PCLMULQDQ, chosen at run time; 12 times as fast as the portable tables at 4 KiB in std's `checksums_4_kib` benchmark (2026-12-06, Ryzen 9 7900) |
@@ -844,19 +844,19 @@ cflags = ["-O2", "-march=x86-64-v3"]
 A program built with such flags runs those instructions wherever it runs, and dies with `SIGILL` on a processor without
 them, so give the flags of the oldest processor it must run on, or `-march=native` for the machine that builds it. The
 kernel `utf8::validate` runs is the widest the processor runs, unless the flags enable AVX2, the widest; so is
-the kernel of `Str::find`, `rfind` and `find_any`, whose `pcmpestri` path for short texts is chosen the same way, at
+the kernel of `utf8::count`, `Str::find`, `rfind` and `find_any`, whose `pcmpestri` path for short texts is chosen the same way, at
 compile time from `-march=x86-64-v2`, which enables SSE4.2; the fold `crc32::update` runs is the widest the processor runs, unless the flags enable VPCLMULQDQ and
 AVX-512, which make it the 512-bit fold. A program may import `std::map::group::portable`,
 `std::hash::crc32::portable`, `std::text::utf8::scan::portable` or `std::string::search::portable` itself to get the
 portable code on any target, as std's tests do to compare the two. `utf8::count`, `ascii::equals_ignore_case` and
-`Str::find` use portable 16-byte vectors, which compile to SSE2 and Neon with any flags; on x86-64, `Str::find`'s AVX2
-kernel takes the place of its vectors when the processor has AVX2.
+`Str::find` use portable 16-byte vectors, which compile to SSE2 and Neon with any flags; on x86-64, the AVX2 kernels of
+`utf8::count` and `Str::find` take the place of their vectors when the processor has AVX2.
 
-A build that defines `COVE_STD_NO_RUNTIME_SIMD` asks the processor nothing: `utf8::validate`, `Str::find`, `rfind` and
-`find_any` and `crc32::update` run the kernel the flags enable, with SSE2 or the portable code below it, so the program runs the same
+A build that defines `COVE_STD_NO_RUNTIME_SIMD` asks the processor nothing: `utf8::validate`, `utf8::count`, `Str::find`,
+`rfind` and `find_any` and `crc32::update` run the kernel the flags enable, with SSE2 or the portable code below it, so the program runs the same
 code on every processor, and std pulls in none of the runtime library's feature detection. At the default flags,
 which enable SSE2 only, that is no UTF-8 kernel, so `validate` decodes every block that is not all ASCII, about ten
-times as slowly on Cyrillic text, and `Str::find`, `rfind` and `find_any` run their portable kernels. Define it with
+times as slowly on Cyrillic text, and `utf8::count`, `Str::find`, `rfind` and `find_any` run their portable kernels. Define it with
 `--cflag -DCOVE_STD_NO_RUNTIME_SIMD`, or in `cflags` under `[build]` or a profile:
 
 ```toml

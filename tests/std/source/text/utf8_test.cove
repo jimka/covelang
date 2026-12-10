@@ -6,6 +6,8 @@
 // references that decode and count one byte at a time, on random texts and at every edge of the validators' steps.
 import std::string { Str, String };
 import std::text::utf8;
+import std::text::utf8::scan;
+import std::text::utf8::scan::portable;
 import std::test;
 import std::bench;
 import text::utf8::texts;
@@ -14,7 +16,9 @@ enum : size_t {
     TEXTS = 100000,       // random texts: about 16,000 of each kind of change
     PREFIX_MAX = 200,     // the cases at every edge put a sequence at each offset up to here: past three 64-byte blocks
     AFTER = 70,           // the bytes after such a sequence: more than one block, so the next block may be all ASCII
-    COUNT_MAX = 5000,     // count's lengths: past 4,080, the 255 16-byte steps after which its lane sums are added up
+    // count's lengths: past 4,080, the portable loop's 255 steps of 16 bytes, and past 8,064, the AVX2 kernel's 63
+    // steps of 128 bytes, after each of which their lane sums are added up
+    COUNT_MAX = 8400,
     BENCH_SIZE = 65536,   // 64 KiB: long enough that the scan outweighs the call and the tail
 };
 
@@ -196,19 +200,40 @@ static size_t count_bytes(Str text) {
     return points;
 }
 
+/** Whether `ours`, `which` count of a text of `len` bytes, is the reference's `theirs`; a failed check if not. */
+static bool count_agrees(const char *which, size_t len, size_t ours, size_t theirs) {
+    if (ours != theirs) {
+        test::checkf(false, "%zu bytes: %s count %zu, reference %zu", len, which, ours, theirs);
+
+        return false;
+    }
+
+    return true;
+}
+
 [[test]] void count_agrees_with_counting_one_byte_at_a_time() {
     static char text[COUNT_MAX];
+#if defined(__x86_64__)
+    // Every x86-64 build compiles the AVX2 kernel, so it runs below from 32 bytes, the least it takes, when the
+    // processor has AVX2, whichever implementation kernel_kind() chooses for utf8::count.
+    bool avx2 = __builtin_cpu_supports("avx2");
+#endif
 
     for (size_t len = 0; len <= COUNT_MAX; len++) {
         texts::fill(text, len, (texts::Script)(len % texts::SCRIPTS));
-        size_t ours = utf8::count((utf8::Utf8){ .bytes = { text, len } });
-        size_t theirs = count_bytes((Str){ text, len });
+        Str s = { text, len };
+        size_t theirs = count_bytes(s);
 
-        if (ours != theirs) {
-            test::checkf(false, "%zu bytes: count %zu, reference %zu", len, ours, theirs);
-
+        if (!count_agrees("utf8", len, utf8::count((utf8::Utf8){ .bytes = s }), theirs) ||
+            !count_agrees("portable", len, portable::count(s), theirs)) {
             return;
         }
+
+#if defined(__x86_64__)
+        if (avx2 && len >= 32 && !count_agrees("avx2", len, scan::count_avx2(s), theirs)) {
+            return;
+        }
+#endif
     }
 
     test::equal<size_t>(utf8::count((utf8::Utf8){}), 0);
