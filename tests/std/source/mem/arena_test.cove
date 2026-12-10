@@ -125,6 +125,58 @@ static Arena fresh() {
     a.release();
 }
 
+/** Lengths at each edge of copy_str's paths: memcpy below 8, 8-byte halves to 16, 16-byte halves to 32, then memcpy. */
+static const size_t COPY_LENGTHS[] = { 1, 7, 8, 9, 15, 16, 17, 31, 32, 33, 64 };
+
+[[test]] void copy_str_copies_each_length_exactly() {
+    Arena a = fresh();
+    char source[64];    // the longest of COPY_LENGTHS
+
+    for (size_t i = 0; i < sizeof(source); i++) {
+        source[i] = (char)(i + 1);
+    }
+
+    for (size_t k = 0; k < sizeof(COPY_LENGTHS) / sizeof(COPY_LENGTHS[0]); k++) {
+        size_t len = COPY_LENGTHS[k];
+        char *top = a.mark();
+        memset(a.alloc(72), '#', 72);    // 72: the longest copy's room, 64, and one more 8-byte step
+        a.reset(top);
+
+        Str copy = a.copy_str((Str){ source, len });
+        test::check(copy.data == top);
+        test::equal<size_t>(copy.len, len);
+        test::check(memcmp(copy.data, source, len) == 0);
+        test::equal<ptrdiff_t>(a.mark() - top, (ptrdiff_t)((len + 7) & ~(size_t)7));    // 8-byte steps
+
+        for (size_t i = len; i < 72; i++) {
+            test::check(top[i] == '#');
+        }
+
+        a.reset(top);
+    }
+
+    a.release();
+}
+
+[[test]] void copy_str_reads_no_byte_past_the_view() {
+    Arena a = fresh();
+    Arena b = fresh();
+    char *end = (char *)b.alloc(GUARD_SIZE) + GUARD_SIZE;    // b's guard starts at end: a read of it faults
+
+    for (size_t i = 0; i < 64; i++) {    // 64: the longest of COPY_LENGTHS
+        end[(ptrdiff_t)i - 64] = (char)(i + 1);
+    }
+
+    for (size_t k = 0; k < sizeof(COPY_LENGTHS) / sizeof(COPY_LENGTHS[0]); k++) {
+        size_t len = COPY_LENGTHS[k];
+        Str copy = a.copy_str((Str){ end - len, len });
+        test::check(memcmp(copy.data, end - len, len) == 0);
+    }
+
+    a.release();
+    b.release();
+}
+
 [[test]] void the_last_bytes_fit_exactly() {
     Arena a = fresh();
     test::check(a.alloc(GUARD_SIZE - 8) != nullptr);

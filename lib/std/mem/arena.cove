@@ -17,6 +17,7 @@ import std::libc::string as cstring;
 import std::libc::io;
 import std::libc::stdlib;
 import std::string { Str };
+import std::types::vector { Vec16u8 };
 // Importers get size_t, arena::Allocator, the type allocator() returns, arena::Slice, the type as_slice() returns,
 // arena::Str, the type copy_str takes and returns, and arena::Error, each with its methods.
 export { size_t, Allocator, Error, Slice, Str };
@@ -144,12 +145,29 @@ impl Arena {
 
     /**
      * A copy of s's bytes in the arena, valid as alloc's memory is, not null-terminated. An empty s, whose data may be
-     * null, gives an empty Str at the top.
+     * null, gives an empty Str at the top. 8 to 32 bytes are copied by two copies of a fixed size that overlap or
+     * meet, which call nothing; other lengths call memcpy.
      */
     inline Str copy_str(Str s) {
         char *p = self.alloc(s.len);
 
-        if (s.len != 0) {    // memcpy needs a non-null source even for 0 bytes
+        // 8 to 16 bytes, one or two uint64_t: the first 8 and the last 8, which overlap or meet, both loaded before
+        // either is stored. A memcpy of a fixed size compiles to one load or store, of a variable size to a call.
+        if (s.len >= 8 && s.len <= 16) {
+            uint64_t head;
+            uint64_t tail;
+            memcpy(&head, s.data, sizeof(head));
+            memcpy(&tail, s.data + s.len - sizeof(tail), sizeof(tail));
+            memcpy(p, &head, sizeof(head));
+            memcpy(p + s.len - sizeof(tail), &tail, sizeof(tail));
+        } else if (s.len >= 17 && s.len <= 32) {    // 17 to 32 bytes: the first 16 and the last 16, in vectors
+            Vec16u8 head;
+            Vec16u8 tail;
+            memcpy(&head, s.data, sizeof(head));
+            memcpy(&tail, s.data + s.len - sizeof(tail), sizeof(tail));
+            memcpy(p, &head, sizeof(head));
+            memcpy(p + s.len - sizeof(tail), &tail, sizeof(tail));
+        } else if (s.len != 0) {    // memcpy needs a non-null source even for 0 bytes
             memcpy(p, s.data, s.len);
         }
 
