@@ -105,8 +105,8 @@ To get `OUT_OF_MEMORY` instead of the abort, allocate through [`a.allocator()`](
 | `Builder<T>::start(&a)` | an empty builder at the top | a copy; as `alloc_aligned(0, alignof(T))`, plus a subtract and a division by `sizeof(T)`, a constant | must use |
 | `b.push(x)` | appends `x` | a copy; a compare, a store and an increment | |
 | `b.finish()` | commits the elements: the arena's top moves past them | a copy; as `grow_top` | |
-| `b.data()`, `b.len()` | the elements; how many were pushed | a copy; a load | must use |
-| `b.as_slice()` | the elements pushed as a [`Slice<T>`](slice.md), valid as `data()` is | a copy; two loads | must use |
+| `b.data()`, `b.data_mut()`, `b.len()` | the elements, read-only (`const T *`) and writable (`T *`); how many were pushed | a copy; a load | must use |
+| `b.as_slice()`, `b.as_slice_mut()` | the elements pushed as a read-only [`Slice<const T>`](slice.md) and a writable `Slice<T>`, valid as `data()` is | a copy; two loads | must use |
 
 `reserve` rounds up to `GUARD_SIZE`, so the guard starts on a page boundary:
 

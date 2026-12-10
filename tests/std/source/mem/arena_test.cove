@@ -7,7 +7,7 @@ import std::libc::errno;
 import std::libc::string as cstring;
 import std::error { Error, ERRNO, STD, OUT_OF_MEMORY };
 import std::mem { Allocator };
-import std::mem::arena { Arena, Builder, GUARD_SIZE };
+import std::mem::arena { Arena, Builder, GUARD_SIZE, Slice };
 import std::string { Str };
 import std::types;
 import std::test;
@@ -207,7 +207,27 @@ static Arena fresh() {
     test::equal<size_t>(b.len(), 5);
     test::equal<int>(sum, 15);
     // Five 4-byte ints take 20 bytes, rounded up to the arena's 8-byte steps.
-    test::equal<ptrdiff_t>((char *)a.alloc(1) - (char *)b.data(), 24);
+    test::equal<ptrdiff_t>((const char *)a.alloc(1) - (const char *)b.data(), 24);
+    a.release();
+}
+
+[[test]] void a_builder_gives_its_elements_both_ways() {
+    Arena a = fresh();
+    Builder<int> b = Builder<int>::start(&a);
+    b.push(1);
+    b.push(2);
+    const Builder<int> *c = &b;
+
+    b.data_mut()[0] = 5;
+    test::equal<int>(*c.as_slice().at(0), 5);
+    test::equal<int>(c.data()[1], 2);
+    test::check(c.data() == b.data_mut());
+
+    Slice<int> rw = b.as_slice_mut();
+    *rw.at(1) = 6;
+    test::equal<size_t>(rw.len, 2);
+    test::equal<int>(c.data()[1], 6);
+    b.finish();
     a.release();
 }
 
@@ -217,7 +237,7 @@ static Arena fresh() {
     empty.finish();
     const Builder<int> *view = &empty;
     test::equal<size_t>(empty.len(), 0);
-    test::check(a.mark() == (char *)empty.data());
+    test::check(a.mark() == (const char *)empty.data());
     test::equal<size_t>(view.len(), 0);
     a.release();
 }

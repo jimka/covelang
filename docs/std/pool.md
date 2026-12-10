@@ -34,7 +34,7 @@ Error insert(Pool<TreeNode> *tree, Handle<TreeNode> *root, int key) {
     Handle<TreeNode> *link = root;
 
     while (!link.is_null()) {
-        TreeNode *node = tree.at(*link);
+        TreeNode *node = tree.at_mut(*link);
         link = key < node.key ? &node.left : &node.right;
     }
 
@@ -107,7 +107,8 @@ The methods of `Handle<T>` and `Pool<T>` are generic, so each module that uses t
 | --- | --- | --- | --- |
 | `Pool<T>::make(alloc)` | an empty pool that allocates from `alloc`, or from `mem::heap` when it is null | a copy; a few stores | must use |
 | `p.len()` | the items in use | a read of the count | must use |
-| `p.at(h)` | the address of `h`'s item; a debug `assert` that `h` is in range | a read of the slots' pointer and an address computation; debug builds add a compare | must use |
+| `p.at(h)` | the address of `h`'s item, read-only (`const T *`); a debug `assert` that `h` is in range | a read of the slots' pointer and an address computation; debug builds add a compare | must use |
+| `p.at_mut(h)` | the address of `h`'s item, writable (`T *`); the same debug `assert` | as `at(h)` | must use |
 | `p.add(x)` | `x` in the slot removed last, else in a new slot; its handle and success, or the null handle and the `Error` with the pool unchanged | a compare; reusing: a read of the free link, a store of `x` and two field updates; a new slot: a compare with `UINT32_MAX`, `List`'s `push` and a field update | must use |
 | `p.remove(h)` | puts `h`'s slot on the free list; `h` and its copies become stale | a store of the link and two field updates; debug builds add a compare | |
 | `p.free()` | gives the slots back, leaves the pool empty and reusable | `List`'s `free`, then two stores | |
@@ -131,12 +132,12 @@ A handle whose item was removed is stale. What it does after `p.remove(h)`:
   a free slot only when the free list names one inside the array. What it reads is not to be used: in a removed item a
   `bool` may be invalid, and a pointer or a handle garbage. Keep a removed handle out of your structure, as you would a
   freed pointer.
-- `at(h)` and `remove(h)` check that `h` is in range with a debug `assert` only (the message names `List`'s `at` in
-  `std::list`); `NDEBUG`, which a project's release build defines by default
+- `at(h)`, `at_mut(h)` and `remove(h)` check that `h` is in range with a debug `assert` only (the message names
+  `List`'s `at` in `std::list`, or `at_mut` for `at_mut` and `remove`); `NDEBUG`, which a project's release build defines by default
   ([building programs](../build.md#coveproject)), removes it. In a release build the null handle, and any handle out of
   range (one from another pool or from before `free()` can be), reads or writes outside the slots, as an index out of
   range does.
-- `at(h)` returns a pointer into the slots, valid until the next `add`, which may grow and move them, or `free()`.
+- `at(h)` and `at_mut(h)` return a pointer into the slots, valid until the next `add`, which may grow and move them, or `free()`.
   Handles stay valid: find pointers again after an `add`, as `insert` does above.
 - A failed `add` returns the null handle and `OUT_OF_MEMORY` (or the allocator's `Error`) and leaves the pool as it
   was. A pool holds at most `UINT32_MAX` slots.
@@ -148,5 +149,6 @@ A handle whose item was removed is stale. What it does after `p.remove(h)`:
 - The allocator must outlive the pool. From an arena, the slots grow in place while they are the arena's latest
   allocation ([std::list](list.md) has the details).
 - The pool has no iteration: a slot does not record whether it is in use, so keep the handles in your structure.
-- `len()`, `at(h)`, `is_null()` and `index()` may be called on a `const` value; `at` still returns a `T *`.
+- `len()`, `at(h)`, `is_null()` and `index()` may be called on a `const` value; `at` returns a `const T *`, and
+  `at_mut(h)`, on a pool that is not `const`, a `T *` ([the rules](README.md#rules-for-every-module)).
 - `std::pool` has no `import c` line and adds no C file of its own.

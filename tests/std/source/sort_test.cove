@@ -649,11 +649,11 @@ static bool search_gives(const int *data, size_t n, int key, size_t at, bool fou
     }
 
     // sort() is const, as at() is: the elements are not the slice's own.
-    const Slice<int> all = v.as_slice();
+    const Slice<int> all = v.as_slice_mut();
     all.sort();
     test::equal<int>(*v.at(0), 1);
 
-    size_t at, bool found = v.as_slice().as_const().search(2);
+    size_t at, bool found = v.as_slice().search(2);
     test::equal<size_t>(at, 1);
     test::check(found);
 

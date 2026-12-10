@@ -116,8 +116,8 @@ static int by_age(const Person *a, const Person *b) { return (a->age > b->age) -
 /** The order of a person's age and an age. */
 static int age_is(const Person *p, const int *age) { return (p->age > *age) - (p->age < *age); }
 
-people.as_slice().sort();    // people is a List<Person>; by name
-Slice<Person> all = people.as_slice();
+people.as_slice_mut().sort();    // people is a List<Person>; by name
+Slice<Person> all = people.as_slice_mut();
 sort::sort_with<Person>(all.data, all.len, by_age);
 size_t at, bool found = sort::search_with<Person, int>(all.data, all.len, 42, age_is);    // the first aged 42 or more
 ```

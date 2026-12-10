@@ -248,10 +248,21 @@ impl<K: hash::Hash + ops::Eq, V> Map<K, V> {
     size_t capacity() const { return self._table.capacity(); }
 
     /**
-     * The address of `key`'s value, or null when it is not there; valid until an insert that allocates, made when
-     * `len()` equals `capacity()`, a `reserve`, `clear` or `free`.
+     * The address of `key`'s value, read-only, or null when it is not there; valid until an insert that allocates,
+     * made when `len()` equals `capacity()`, a `reserve`, `clear` or `free`.
      */
-    inline V *get(K key) const {
+    inline const V *get(K key) const {
+        [[inline]] size_t i = self._table.find<K>(&key, key.hash(0), sizeof(Entry<K, V>));
+
+        if (i == NOT_FOUND) {
+            return nullptr;
+        }
+
+        return &((const Entry<K, V> *)(const void *)self._table.slots)[i].value;
+    }
+
+    /** The address of `key`'s value, writable, or null when it is not there; valid as for `get`. */
+    inline V *get_mut(K key) {
         [[inline]] size_t i = self._table.find<K>(&key, key.hash(0), sizeof(Entry<K, V>));
 
         if (i == NOT_FOUND) {

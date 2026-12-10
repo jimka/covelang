@@ -105,10 +105,11 @@ Methods of `String`:
 | `String::from(text, alloc)` | a `String` holding a copy of `text`, and an `Error`: inline up to 22 bytes, else from `alloc`, exactly `text.len + 1` bytes; on `OUT_OF_MEMORY` an empty `String` that holds no block | a compare, then `memcpy` and the terminator; past 22 bytes `reserve` first | must use |
 | `a.compare(&b)` | negative, 0 or positive as `a` orders before, with or after `b` by bytes, a prefix first, as `Str`'s `compare`; what `<` calls | each string's pointer and length picked by masks, not a branch, then 8 bytes a step as byte-swapped words | must use |
 | `len()`, `capacity()` | bytes in use; bytes held before it must grow | a test of bit 0 of `_alloc` and a read | must use |
-| `data()` | the bytes, null-terminated | a test of bit 0 of `_alloc`, and a read once on the heap | must use |
+| `data()` | the bytes, null-terminated, read-only (`const char *`) | a test of bit 0 of `_alloc`, and a read once on the heap | must use |
+| `data_mut()` | the bytes, writable (`char *`), for C functions that fill them, then `set_len` | as `data()` | must use |
 | `as_str()` | a view of the bytes in use | as `data()` and `len()` | must use |
 | `reserve(n)` | capacity at least `n`; an `Error` and no change on failure | a call, a test of bit 0 of `_alloc` and a compare if it fits; else also a call of `list::grow`: the allocator's `allocate` of `n + 1` bytes and a copy of the inline bytes when leaving inline, or its `resize` to `n + 1` bytes | must use |
-| `set_len(n)` | sets the length to `n <= capacity()`, unchecked, and writes the terminator | two tests of bit 0 of `_alloc`, one of them in `data()`, and two stores | |
+| `set_len(n)` | sets the length to `n <= capacity()`, unchecked, and writes the terminator | two tests of bit 0 of `_alloc`, one of them in `data_mut()`, and two stores | |
 | `append(t)` | appends `t`; an `Error` and no change on failure | a test of `t`'s length, a test of bit 0 of `_alloc`, a compare with the room left, a store of the terminator, `memcpy` and a store of the length; when full, a call of `append_growing` | must use |
 | `append_growing(t)` | `append`'s growth path, public only because `append` is `inline` (spec 7.5): grows, then appends `t`, an `Error` and no change on failure, never with an empty `t`; call `append` instead | a call; the tests of `len()` and `capacity()`, `reserve` of the larger of the needed length and twice the capacity, rounded up (below), then `memcpy` and two stores | must use |
 | `append_byte(c)` | `append` of one byte | a test of bit 0 of `_alloc`, a compare with the capacity and three stores; when full, `append` | must use |
@@ -129,9 +130,9 @@ Methods of `String`:
   a failed `remove` returns. Every function and method of std that takes a `Str` accepts it as the empty view, equal
   to `""`. Each one tests a length before it passes `data` to `memcmp`, `memchr` or `memcpy`, which need non-null
   pointers even for 0 bytes.
-- Every method of `Str`, and `len()`, `capacity()` and `as_str()` of `String`, is const (spec 3.1), so it works on a
-  `const Str` or a `const String`. `data()` is not, since it returns a `char *` through which the bytes can change, nor
-  are the methods that change the `String`.
+- Every method of `Str`, and `len()`, `capacity()`, `data()` and `as_str()` of `String`, is const (spec 3.1), so it
+  works on a `const Str` or a `const String`. `data_mut()` is not, since it returns a `char *` through which the bytes
+  can change, nor are the methods that change the `String` ([the rules](README.md#rules-for-every-module)).
 - The first word, `_alloc`, holds the allocator pointer as a `uintptr_t`, with bit 0 set once the bytes are on the
   heap; the other three hold the bytes inline, with the length in `_tag`, the last byte, or `_ptr`, `_len` and `_cap`.
   The `_` fields are private by convention: do not touch them.
@@ -145,7 +146,7 @@ Methods of `String`:
 
 - A `String` has one owner. Copying the struct copies the block pointer, so only one copy may be changed or freed.
   `free()` leaves the `String` empty, so it can be reused, and a second `free()` does nothing.
-- `as_str()` and `data()` point into the `String`, into the struct itself while the bytes are inline. `append`,
+- `as_str()`, `data()` and `data_mut()` point into the `String`, into the struct itself while the bytes are inline. `append`,
   `append_growing`, `append_byte`, `reserve`, `free` and copying the struct elsewhere invalidate them, and `set_len`
   and `clear` end views of the bytes past the new length. A view passed to `append` may point into the string only
   within its bytes in use, and only when the append needs no growth: call `s.reserve(2 * s.len())` first, and once
@@ -162,9 +163,9 @@ Methods of `String`:
   bytes, took 1.7 times as long at `-O2` (1.5 times with LTO) as with 30 inline bytes and no allocator, in
   plan `string-update`'s measurements (2026-11-23, gcc 13.3 and clang 18.1). A larger
   `String` was measured and not chosen ([rationale](../rationale.md#the-standard-library)).
-- `len()`, `capacity()`, `data()`, `as_str()`, `set_len()`, `append()` and `append_byte()` test bit 0 of `_alloc`
-  with `__builtin_expect`, which hints that the bytes are inline: without the hint, clang made the test a conditional
-  move that read the heap fields over inline bytes just written, 1.5 to 4 times slower on short strings in
+- `len()`, `capacity()`, `data()`, `data_mut()`, `as_str()`, `set_len()`, `append()` and `append_byte()` test bit 0 of
+  `_alloc` with `__builtin_expect`, which hints that the bytes are inline: without the hint, clang made the test a
+  conditional move that read the heap fields over inline bytes just written, 1.5 to 4 times slower on short strings in
   plan `string-update`'s measurements (2026-11-23, gcc 13.3 and clang 18.1).
 - `append` reads bit 0 once and stores the terminator before `memcpy`, and `append_byte` writes each layout's own
   fields after one test of the bit. A `char` store may change `_alloc` as far as the C compiler knows, so it otherwise

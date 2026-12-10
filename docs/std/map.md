@@ -56,7 +56,7 @@ Error print_sorted(const Map<Str, int> *counts) {
         }
     }
 
-    sort::sort<Str>(words.data(), words.len());
+    sort::sort<Str>(words.data_mut(), words.len());
 
     for (size_t i = 0; i < words.len(); i++) {
         Str word = *words.at(i);
@@ -118,7 +118,8 @@ turn; the growth step is out of line.
 | `Map<K, V>::make(alloc)` | an empty map that allocates from `alloc`, or from `mem::heap` when it is null | a few stores | must use |
 | `m.len()` | the entries | a read | must use |
 | `m.capacity()` | the entries the map holds before an insert can allocate | an add | must use |
-| `m.get(k)` | the address of `k`'s value, or null | a hash, a test of the slot count, then probes of groups until one holds an empty slot, usually one; a key comparison per tag match, usually one for a hit and none for a miss | must use |
+| `m.get(k)` | the address of `k`'s value, read-only (`const V *`), or null | a hash, a test of the slot count, then probes of groups until one holds an empty slot, usually one; a key comparison per tag match, usually one for a hit and none for a miss | must use |
+| `m.get_mut(k)` | the address of `k`'s value, writable (`V *`), or null; adds nothing | as `get` | must use |
 | `m.insert(k)` | the address of `k`'s value and whether it was there; when it was not, adds `k` with a zero-initialized value | `get`'s cost, then usually one more probe for a free slot and the stores of the tag, the key and the value; when the table is full, a rebuild | must use |
 | `m.put(k, v)` | sets `k`'s value, adding `k` when absent | `insert`'s cost and a store | must use |
 | `m.remove(k)` | the stored entry and true, or a zero-initialized entry and false | `get`'s cost, then one probe and two stores | discardable |
@@ -152,7 +153,7 @@ turn; the growth step is out of line.
   returns.
 - **Untrusted keys**: maps have no seed, so keys chosen to collide make every lookup slow. For keys from untrusted
   input, use a key type whose `Hash` calls `hash::siphash13` with a secret key, as [std::hash](hash.md) shows.
-- Pointers from `get`, `insert` and `next` are valid until an insert that allocates, which happens only when `len()`
+- Pointers from `get`, `get_mut`, `insert` and `next` are valid until an insert that allocates, which happens only when `len()`
   equals `capacity()`, or `reserve`, `clear` or `free`; `remove` moves no other entry. A failed growth returns
   `OUT_OF_MEMORY` (or the allocator's `Error`) and leaves the map as it was.
 - `insert` stores the key it is given, a copy of its bytes: when it was not there, a key that owns memory is then the
@@ -165,8 +166,9 @@ turn; the growth step is out of line.
   rebuild drops it, at the same size when the entries fit. The map never shrinks until `free()`.
 - A map has one owner: copying the struct copies the block pointer, so only one copy may change or free it. The
   allocator must outlive the map. Entries of any alignment work: the block is aligned for `Entry<K, V>`.
-- `len()`, `capacity()`, `get` and `next` may be called on a `const` map; `get` and `next` still return pointers that
-  can change the value.
+- `len()`, `capacity()`, `get` and `next` may be called on a `const` map. `get` returns a `const V *`; `get_mut`, on a
+  map that is not `const`, a `V *` ([the rules](README.md#rules-for-every-module)). `next` still returns a writable
+  `Entry<K, V> *`: changing its key breaks the map.
 - `std::map` has no `import c` line; its group imports `emmintrin.h` on x86-64 and `arm_neon.h` on AArch64. A program
   that imports it holds `std::hash`'s and `std::string`'s C files.
 

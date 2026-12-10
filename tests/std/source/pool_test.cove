@@ -127,7 +127,7 @@ static void insert(Pool<TreeNode> *t, Handle<TreeNode> *root, int key) {
     Handle<TreeNode> *link = root;    // found after add, which may move the slots
 
     for (size_t i = 0; i < t.len() && !link.is_null(); i++) {    // bounded, as list_text is
-        TreeNode *n = t.at(*link);
+        TreeNode *n = t.at_mut(*link);
         link = key < n.key ? &n.left : &n.right;
     }
 
@@ -168,7 +168,7 @@ static int in_order_text(char *out, int used, const Pool<TreeNode> *t, Handle<Tr
     test::equal_c_text(list_text(shown, &p, head), "5: 4@4 3@3 2@2 1@1 0@0");
 
     Handle<Node> three = p.at(head).next;
-    p.at(three).next = p.at(two).next;
+    p.at_mut(three).next = p.at(two).next;
     p.remove(two);
     test::equal_c_text(list_text(shown, &p, head), "4: 4@4 3@3 1@1 0@0");
 
@@ -179,10 +179,10 @@ static int in_order_text(char *out, int used, const Pool<TreeNode> *t, Handle<Tr
     test::equal<int>(p.at(two).value, 20);
 
     Handle<Node> four = p.at(head).next;
-    p.at(head).next = p.at(four).next;
+    p.at_mut(head).next = p.at(four).next;
     p.remove(four);
     Handle<Node> one = p.at(three).next;
-    p.at(three).next = p.at(one).next;
+    p.at_mut(three).next = p.at(one).next;
     p.remove(one);
     test::equal_c_text(list_text(shown, &p, head), "3: 20@2 3@3 0@0");
 
@@ -210,6 +210,19 @@ static int in_order_text(char *out, int used, const Pool<TreeNode> *t, Handle<Tr
     test::succeeded(e);
     test::equal<uint32_t>(first.index(), 0);
     test::equal<int>(p.at(first).value, 7);
+    p.free();
+}
+
+[[test]] void at_mut_writes_and_at_reads_a_const_pool() {
+    Pool<int> p = {};
+    Handle<int> h, pool::Error e = p.add(5);
+    test::succeeded(e);
+
+    *p.at_mut(h) = 6;
+    const Pool<int> *c = &p;
+    const int *item = c.at(h);
+    test::equal<int>(*item, 6);
+    test::check(item == p.at_mut(h));
     p.free();
 }
 
@@ -247,7 +260,7 @@ static int in_order_text(char *out, int used, const Pool<TreeNode> *t, Handle<Tr
     test::succeeded(eb);
 
     q.remove(a);
-    *q.at(a) = 1000000;    // a write through a stale handle: it overwrites the removed slot's free-list link
+    *q.at_mut(a) = 1000000;    // a write through a stale handle: it overwrites the removed slot's free-list link
     Handle<int> c, Error ec = q.add(3);
     Handle<int> d, Error ed = q.add(4);
     test::succeeded(ec);
@@ -350,7 +363,7 @@ static int in_order_text(char *out, int used, const Pool<TreeNode> *t, Handle<Tr
     test::succeeded(elive);
 
     p.remove(h);
-    p.at(h).next = live;    // the free link now names a live slot
+    p.at_mut(h).next = live;    // the free link now names a live slot
     Handle<Node> x, Error ex = p.add((Node){ .value = 4 });
     Handle<Node> y, Error ey = p.add((Node){ .value = 5 });
     test::succeeded(ex);
@@ -389,7 +402,7 @@ static const char *free_link_text(char *out, int count) {
     }
 
     q.remove(first);
-    *q.at(first) = count + 1;    // the id of the slot one past the last
+    *q.at_mut(first) = count + 1;    // the id of the slot one past the last
     Handle<int> reused = added_to(&q, 1);
     counter.failing = true;    // fails the next add only when the 4 slots are full
     Handle<int> pushed, Error e = q.add(2);
