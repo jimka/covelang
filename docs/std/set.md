@@ -69,7 +69,7 @@ The costs are a map's ([std::map](map.md) defines a hash, a probe of a group and
 | `s.insert(k)` | whether `k` was there; when it was not, adds it | a map's `insert`, without the value | must use |
 | `s.remove(k)` | the stored key and true, or a zero-initialized key and false | a map's `remove` | discardable |
 | `s.reserve(n)` | room for `n` keys in all | a compare; when it must grow, a rebuild | must use |
-| `s.iter()` | a read-only walk over the keys in slot order, each a `const K *` | a copy of five words | must use |
+| `s.iter()` | a read-only walk over the keys in slot order, each a `const K *` | a copy of six words | must use |
 | `s.iter_mut()` | the same walk, the keys writable only to free them | as `iter()` | must use |
 | `it.next()` | the next key's address, or null after the last | a map walk's `next()` | must use |
 | `s.clear()` | no keys, capacity kept | a `memset` of one byte per slot | |

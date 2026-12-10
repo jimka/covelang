@@ -124,8 +124,8 @@ turn; the growth step is out of line.
 | `m.put(k, v)` | sets `k`'s value, adding `k` when absent | `insert`'s cost and a store | must use |
 | `m.remove(k)` | the stored entry and true, or a zero-initialized entry and false | `get`'s cost, then one probe and two stores | discardable |
 | `m.reserve(n)` | room for `n` entries in all | a compare; when it must grow, a rebuild | must use |
-| a rebuild (inside `insert` and `reserve`) | a new block with room for at least twice the entries and never fewer slots, every key hashed again and every slot copied, the old block freed | the allocator's `allocate` and `free`, a `memset` of one byte per slot, and per entry a hash, a probe and a copy of the slot | |
-| `m.iter()` | a read-only walk over the entries in slot order | a copy of five words | must use |
+| a rebuild (inside `insert` and `reserve`) | a new block with room for at least twice the entries and never fewer slots, every key hashed again and every slot copied, the old block freed | the allocator's `allocate` and `free`, a `memset` of one byte per slot, a load of each group of the old table's control bytes, and per entry a hash, a probe and a copy of the slot | |
+| `m.iter()` | a read-only walk over the entries in slot order | a copy of six words | must use |
 | `m.iter_mut()` | the same walk, the entries writable: values, and keys only to free them | as `iter()` | must use |
 | `it.next()` | the next entry's address, or null after the last | a mask test and a `ctz`; at each group of 16 slots on x86-64, 8 elsewhere, a load of its control bytes and a mask | must use |
 | `m.clear()` | no entries, capacity kept | a `memset` of one byte per slot | |
