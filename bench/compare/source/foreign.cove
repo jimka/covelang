@@ -2,12 +2,12 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// The C++ and Rust contenders and the inputs they share, from foreign.h. The link line holds, in order, what the
-// test files' imports name before this one (simdutf and stdc++, from std::text::simdutf::raw, then zlib and
-// libdeflate), the two archives, which run.py builds into build/foreign, the libraries rustc names for the Rust archive
-// (cargo rustc -- --print native-static-libs, less -lc), then Abseil's, since a package's flags follow an import's
-// libraries (spec 2.4). stdc++ before the archives serves them because libstdc++ is a shared library; it is listed
-// here as well, so that this binding links without that import.
-import c "foreign.h" link "compare_cxx", "compare_rust", "stdc++", "gcc_s", "util", "rt", "pthread", "m", "dl"
-    pkg "absl_flat_hash_map";
+// The C++, Rust and Zig contenders and the inputs they share, from foreign.h. The link line holds, in order, what
+// the test files' imports name before this one (simdutf and stdc++, from std::text::simdutf::raw, then zlib and
+// libdeflate), the three archives, which run.py builds into build/foreign, the libraries rustc names for the Rust
+// archive (cargo rustc -- --print native-static-libs, less -lc), then Abseil's, since a package's flags follow an
+// import's libraries (spec 2.4). stdc++ before the archives serves them because libstdc++ is a shared library; it is
+// listed here as well, so that this binding links without that import.
+import c "foreign.h" link "compare_cxx", "compare_rust", "compare_zig", "stdc++", "gcc_s", "util", "rt", "pthread", "m",
+    "dl" pkg "absl_flat_hash_map";
 export c "foreign.h";

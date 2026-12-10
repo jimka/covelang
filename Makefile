@@ -163,19 +163,22 @@ $(SIMDUTF_STAMP):
 
 simdutf: $(SIMDUTF_STAMP)
 
-# Compares std with C, C++ and Rust (docs/performance.md); needs clang++, cargo with its crates cached, the rustup
-# toolchain 1.89 (LLVM 20), clang 22 (LLVM22_CONFIG), zlib, libdeflate, Abseil (libabsl-dev) and simdutf (make simdutf).
-# std is also measured as compiled by clang 22, through a second cove built in build/compare-clang22 from the same
-# sources with only its C compiler changed (LLVM_BINDIR sets COVE_CLANG alone). The Markdown alone goes to standard
-# output, everything else to standard error. Never part of make test.
+# Compares std with C, C++, Rust and Zig (docs/performance.md); needs clang++, cargo with its crates cached, the rustup
+# toolchain 1.89 (LLVM 20), clang 22 (LLVM22_CONFIG), Zig 0.17.1 (ZIG), zlib, libdeflate, Abseil (libabsl-dev) and
+# simdutf (make simdutf), which run.py --check checks before the second cove is built. std is also measured as compiled
+# by clang 22, through a second cove built in build/compare-clang22 from the same sources with only its C compiler
+# changed (LLVM_BINDIR sets COVE_CLANG alone). The Markdown alone goes to standard output, everything else to standard
+# error. Never part of make test.
 LLVM22_CONFIG ?= llvm-config-22
+ZIG ?= zig
+BENCH_ENV = LLVM22_CONFIG=$(LLVM22_CONFIG) ZIG=$(ZIG) \
+	PKG_CONFIG_PATH=$(if $(wildcard $(SIMDUTF_STAMP)),$(SIMDUTF_PREFIX)/lib/pkgconfig$${PKG_CONFIG_PATH:+:$$PKG_CONFIG_PATH},$$PKG_CONFIG_PATH)
 
 bench-compare: $(TARGET)
 	$(Q)command -v $(LLVM22_CONFIG) >/dev/null || { echo "bench-compare: $(LLVM22_CONFIG) not found; install clang 22 (apt.llvm.org's llvm.sh 22)" >&2; exit 1; }
+	$(Q)$(BENCH_ENV) python3 bench/compare/run.py --check $(LLVM_BINDIR)/clang++
 	$(Q)$(MAKE) PROFILE=release ROOT_BUILDDIR=$(ROOT_BUILDDIR)/compare-clang22 LLVM_BINDIR=$$($(LLVM22_CONFIG) --bindir) >&2
-	$(Q)LLVM22_CONFIG=$(LLVM22_CONFIG) \
-		PKG_CONFIG_PATH=$(if $(wildcard $(SIMDUTF_STAMP)),$(SIMDUTF_PREFIX)/lib/pkgconfig$${PKG_CONFIG_PATH:+:$$PKG_CONFIG_PATH},$$PKG_CONFIG_PATH) \
-		python3 bench/compare/run.py $(abspath $(TARGET)) $(LLVM_BINDIR)/clang++ $(abspath $(ROOT_BUILDDIR)/compare-clang22/release/cove)
+	$(Q)$(BENCH_ENV) python3 bench/compare/run.py $(abspath $(TARGET)) $(LLVM_BINDIR)/clang++ $(abspath $(ROOT_BUILDDIR)/compare-clang22/release/cove)
 
 # The VS Code extension (docs/editors.md): the grammar, generated from the lexer's keywords when they change, and
 # the package, written with Python's standard library, without npm or the network.

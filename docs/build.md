@@ -808,7 +808,7 @@ The debug or release executable runs one benchmark by name, as it runs a test: `
 find_test::find_against_memchr`. Run benchmarks on a quiet machine, and to compare instruction sets, set `-march` flags
 in the release profile's `cflags` ([Instruction sets](#instruction-sets)).
 
-`make bench-compare` measures std against C, C++ and Rust ([How std compares](performance.md)).
+`make bench-compare` measures std against C, C++, Rust and Zig ([How std compares](performance.md)).
 
 ## Instruction sets
 

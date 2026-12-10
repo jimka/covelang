@@ -108,8 +108,8 @@ A caller who needs a C or Cove float literal, where `100` would be an integer, c
 | `append_*` | the `format_` function into a buffer on the stack, then `String::append`, which allocates only to grow, doubling |
 | importing `std::fmt` | the table links into the executable unless link-time optimization drops it unused, as the release profile's default `lto = true` does; nothing runs at startup |
 
-At default flags in [How std compares](../performance.md#results), `format_int` takes 5.62 ns where `snprintf`'s
-`%lld` takes 25.54, and `format_double` 16.33 ns where `%.17g` takes 306.36, each pair measured together.
+At default flags in [How std compares](../performance.md#results), `format_int` takes 6.05 ns where `snprintf`'s
+`%lld` takes 27.60, and `format_double` 17.31 ns where `%.17g` takes 330.31, each pair measured together.
 
 `%.17g` is the shortest format with which C's `printf` can promise that the text reads back, and it often writes more
 digits than needed: `0.10000000000000001` for `0.1`.
@@ -236,8 +236,8 @@ zero with no error.
 | `parse_float` | as `parse_double`, with at most 113 digits on the exact path |
 | importing `std::fmt` | the table of powers of ten holds 667 powers, from 10^-342 to 10^324, 10,672 bytes, which parsing shares with formatting |
 
-At default flags in [How std compares](../performance.md#results), `parse_double` takes 14.95 ns where `strtod` takes
-87.35, and `parse_int` 10.92 ns where `strtoll` takes 11.99, each pair measured together. On 64 texts of 781 digits,
+At default flags in [How std compares](../performance.md#results), `parse_double` takes 15.91 ns where `strtod` takes
+97.05, and `parse_int` 11.83 ns where `strtoll` takes 12.92, each pair measured together. On 64 texts of 781 digits,
 each the exact halfway point between two doubles from 1e-300 to 1e270, `cove test --bench --filter against_strto` in
 the repository's `tests/std` gave `parse_double` 489.17 ns against `strtod`'s 1036.64 in plan
 `std-parsing-follow-ups`'s measurements (2026-12-05, clang 20).

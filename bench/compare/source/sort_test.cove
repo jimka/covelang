@@ -2,8 +2,8 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// sort::sort<int> against qsort, C++'s std::sort and Rust's sort_unstable on 100,000 random ints (docs/performance.md),
-// and the check that the three languages lay out Inputs alike.
+// sort::sort<int> against qsort, C++'s std::sort, Rust's sort_unstable and Zig's mem.sortUnstable on 100,000 random
+// ints (docs/performance.md), and the check that the four languages lay out Inputs alike.
 import harness;
 import foreign;
 import std::sort;
@@ -44,6 +44,7 @@ static void c_qsort(Inputs *in, size_t n) {
     harness::measure("sort::sort 100000 ints", std_sort, "qsort (C)", c_qsort);
     harness::measure("sort::sort 100000 ints", std_sort, "std::sort (C++)", cxx_sort);
     harness::measure("sort::sort 100000 ints", std_sort, "sort_unstable (Rust)", rust_sort);
+    harness::measure("sort::sort 100000 ints", std_sort, "mem.sortUnstable (Zig)", zig_sort);
 }
 
 /** std's sorted ints, which every contender's must equal. */
@@ -54,8 +55,8 @@ static int expected[harness::INT_COUNT];
     Inputs *in = &harness::inputs;
     harness::run(std_sort, 1);
     memcpy(expected, in.sorted, sizeof(expected));
-    const char *names[] = { "qsort", "std::sort", "sort_unstable" };
-    Loop loops[] = { c_qsort, cxx_sort, rust_sort };
+    const char *names[] = { "qsort", "std::sort", "sort_unstable", "mem.sortUnstable" };
+    Loop loops[] = { c_qsort, cxx_sort, rust_sort, zig_sort };
 
     for (size_t k = 0; k < sizeof(loops) / sizeof(loops[0]); k++) {
         harness::run(loops[k], 1);
@@ -66,4 +67,5 @@ static int expected[harness::INT_COUNT];
 [[test]] void inputs_have_one_layout() {
     test::equal<size_t>(cxx_inputs_size(), sizeof(Inputs));
     test::equal<size_t>(rust_inputs_size(), sizeof(Inputs));
+    test::equal<size_t>(zig_inputs_size(), sizeof(Inputs));
 }

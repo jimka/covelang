@@ -1,4 +1,4 @@
-# Benchmarks comparing std with C, C++ and Rust (docs/performance.md), which make bench-compare runs.
+# Benchmarks comparing std with C, C++, Rust and Zig (docs/performance.md), which make bench-compare runs.
 [project]
 name = "compare"
 
