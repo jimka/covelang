@@ -1,0 +1,40 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::slice: Slice<T>, a pointer and a length, the way std passes arrays; Slice<const T> is its read-only form. See
+// the standard library reference, docs/std/slice.md in the Cove repository.
+import std::libc::stddef { size_t };
+import std::libc::assert;
+// Importers get size_t, the type of every length.
+export { size_t };
+
+/**
+ * A view of `len` elements of `T` at `data`, which it does not own: valid while the elements are. Two words, passed and
+ * returned in registers. `data` may be null when `len` is 0, as in a zero-initialized `Slice`; a `Slice<const T>`
+ * gives read-only access.
+ */
+struct Slice<T> {
+    T *data;       // the first element; may be null when len is 0
+    size_t len;    // the number of elements at `data`
+}
+
+impl<T> Slice<T> {
+    /** The address of element `i`; only debug builds check that `i < len`. */
+    inline T *at(size_t i) const {
+        assert(i < self.len);    // debug builds only
+
+        return &self.data[i];
+    }
+
+    /** The elements from `start` up to `end`; only debug builds check that `start <= end <= len`. */
+    inline Slice<T> slice(size_t start, size_t end) const {
+        assert(start <= end && end <= self.len);    // debug builds only
+
+        // start is 0 when data is null, and C23 leaves null + 0 undefined; clang folds the select into the add.
+        return (Slice<T>){ start == 0 ? self.data : self.data + start, end - start };
+    }
+
+    /** The same elements, read-only: a `Slice<const T>`, for a parameter that only reads. */
+    inline Slice<const T> as_const() const { return (Slice<const T>){ self.data, self.len }; }
+}

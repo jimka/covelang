@@ -6,8 +6,8 @@
 caller to allocate, and `mem::heap`, the allocator over `malloc`. `std::mem::arena` holds `Arena`, a bump allocator
 over one large reservation, and `Builder<T>`, a vector built at the arena's top. `std::mem` has a module of its own
 and this one submodule (spec 2.6). Both pass on `size_t` and [std::error](error.md)'s `Error`, as `mem::Error` and
-`arena::Error`, so `e.failed()` needs no other import, and the arena passes on `Allocator` too. The arena is POSIX only
-for now.
+`arena::Error`, so `e.failed()` needs no other import, and the arena passes on `Allocator` and `Slice` too. The arena
+is POSIX only for now.
 
 ```cove
 // tree.cove
@@ -85,6 +85,7 @@ check assumes that no unchecked allocation has overrun the arena before.
 | `GUARD_SIZE` | 1 MiB: the guard's size, and the step reservations round up to |
 | `size_t`, `Error` | `stddef.h`'s and `std::error`'s own, passed on |
 | `Allocator` | `std::mem`'s own, the type `allocator()` returns, passed on: a file that imports only the arena calls its methods |
+| `Slice` | [std::slice](slice.md)'s own, the type `as_slice()` returns, passed on |
 
 | Function | Does | Cost | Result |
 | --- | --- | --- | --- |
@@ -101,6 +102,7 @@ check assumes that no unchecked allocation has overrun the arena before.
 | `b.push(x)` | appends `x` | a copy; a store and an increment | |
 | `b.finish()` | commits the elements: the arena's top moves past them | a copy; as `grow_top` | |
 | `b.data()`, `b.len()` | the elements; how many were pushed | a copy; a load | must use |
+| `b.as_slice()` | the elements pushed as a [`Slice<T>`](slice.md), valid as `data()` is | a copy; two loads | must use |
 
 `reserve` rounds up to `GUARD_SIZE`, so the guard starts on a page boundary:
 

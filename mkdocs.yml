@@ -73,6 +73,7 @@ nav:
       - std/error.md
       - std/mem.md
       - std/posix.md
+      - std/slice.md
       - std/list.md
       - std/pool.md
       - std/hash.md

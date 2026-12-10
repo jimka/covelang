@@ -1,0 +1,11 @@
+# Slices
+
+`Slice<T>` in `std::slice`, a pointer and a length with public fields, two registers; `Slice<const T>` read-only through `as_const()`; `as_slice()` on `List`, `SmallList` and `Builder` as `data()`; `s.sort()` and `s.search(k)` from `std::sort`, whose functions stay.
+
+## Decisions
+
+Slices (user decisions, 2026-12-06): `Slice<T>` is planned and built before the compiler port, so that the port does not settle on pointer and count pairs (ROADMAP.md, Completing tier 1). It is held to the standard for new std modules ([SIMD in std](simd-in-std.md)). A write through a `Slice<const T>`, such as `s.sort()` on one, is to be reported at the call by the compiler plan `const-type-arguments` (generics.md, Known gaps, until it lands).
+
+## Plan choices
+
+Plan choices of `plans/implemented/std-slices.md`, not the user's and open to change: the module meets the standard for new std modules by costing nothing, since a slice has no algorithm of its own, so it has no SIMD angle, no target file and no benchmark, and its parity with C++'s `std::span`, Rust's `&[T]` and Zig's slices is their shared layout, checked by comparing the assembly of a function taking a `Slice<const int>` with one taking a `const int *` and a `size_t`; `data` and `len` are public fields, as `Str`'s are, so a slice is written as a brace list and a zero-initialized one is empty with a null `data`; the read-only form is `Slice<const T>`, reached with `as_const()`, with no implicit conversion and no separate view type; `at(i)` is a const method returning `T *`, and `std::sort`'s `sort()` is const too, read-only access being the element type's, as with C++'s `std::span`; `at` and `slice` check their bounds with a debug `assert`, as `List::at` does, and `slice` adds `start` only when it is not 0, since C23 leaves `null + 0` undefined; each container's `as_slice()` has the constness of its `data()` and returns the `Slice` of its pointer type; `std::sort` keeps `sort` and `search` over a pointer and a length and adds `sort()` and `search()` methods in an `impl<T: ops::Ord> Slice<T>` of its own; the module is the leaf `std::slice`, which passes on `size_t`, and `std::list` and `std::mem::arena` pass `Slice` on, since `as_slice()` returns it, while `std::sort` does not.

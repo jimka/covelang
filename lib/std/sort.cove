@@ -7,6 +7,7 @@
 import std::libc::stddef { size_t };
 import std::libc::stdint { uint8_t };
 import std::ops;
+import std::slice { Slice };
 // Importers get size_t, the type of every length.
 export { size_t };
 
@@ -79,6 +80,16 @@ void sort<T: ops::Ord>(T *data, size_t n) {
     base += data[base] < key;
 
     return base, base < n && !(key < data[base]);
+}
+
+// Slice<T>'s sort and search, through the functions above; `import std::sort;` brings them.
+
+impl<T: ops::Ord> Slice<T> {
+    /** Sorts the elements ascending by `<`, as `sort::sort` does. */
+    inline void sort() const { sort<T>(self.data, self.len); }
+
+    /** `sort::search` on the elements, which must be sorted by `<`: the first index not less than `key`, and a match. */
+    inline (size_t, bool) search(T key) const { return search<T>(self.data, self.len, key); }
 }
 
 /**

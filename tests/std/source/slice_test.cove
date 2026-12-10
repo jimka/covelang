@@ -1,0 +1,93 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::slice's API (docs/std/slice.md): Slice<T> over an array, an empty Slice, the read-only form, and the slices
+// List, SmallList and Builder give.
+import std::error { Error };
+import std::list { List, SmallList, Cap4 };
+import std::mem::arena { Arena, Builder };
+import std::slice { Slice };
+import std::types;
+import std::test;
+
+[[test]] void a_slice_views_an_array() {
+    int a[] = { 1, 2, 3, 4 };
+    Slice<int> s = { a, 4 };
+
+    *s.at(0) = 10;
+    test::equal<int>(a[0], 10);
+
+    Slice<int> middle = s.slice(1, 3);
+    test::equal<size_t>(middle.len, 2);
+    test::equal<int>(*middle.at(0), 2);
+    test::check(middle.data == a + 1);
+
+    Slice<const int> ro = s.as_const();
+    const int *second = ro.at(1);
+    test::check(ro.data == a);
+    test::equal<size_t>(ro.len, 4);
+    test::equal<int>(*second, 2);
+}
+
+[[test]] void an_empty_slice_slices_to_empty() {
+    Slice<int> none = {};
+    Slice<int> part = none.slice(0, 0);
+
+    test::check(part.data == nullptr);
+    test::equal<size_t>(part.len, 0);
+}
+
+[[test]] void containers_give_their_elements() {
+    List<int> v = {};
+    SmallList<int, Cap4> small = {};
+
+    for (int i = 3; i > 0; i--) {
+        test::succeeded(v.push(i));
+        test::succeeded(small.push(i));
+    }
+
+    Slice<int> from_list = v.as_slice();
+    test::check(from_list.data == v.data());
+    test::equal<size_t>(from_list.len, 3);
+
+    Slice<int> from_small = small.as_slice();
+    test::check(from_small.data == small.data());
+    test::equal<size_t>(from_small.len, 3);
+
+    Arena a, Error e = Arena::reserve(1);
+    test::succeeded(e);
+    Builder<int> b = Builder<int>::start(&a);
+    b.push(1);
+    b.push(2);
+
+    Slice<int> from_builder = b.as_slice();
+    test::check(from_builder.data == b.data());
+    test::equal<size_t>(from_builder.len, 2);
+    b.finish();
+    a.release();
+    small.free();
+    v.free();
+}
+
+[[test]] void at_past_the_end_aborts_in_debug_builds() {
+    int a[] = { 1, 2, 3, 4 };
+    Slice<int> s = { a, 4 };
+
+    if (test::debug_checks()) {
+        test::expect_abort("i < self.len");
+    }
+
+    (void)s.at(4);
+}
+
+[[test]] void slice_past_the_end_aborts_in_debug_builds() {
+    int a[] = { 1, 2, 3, 4 };
+    Slice<int> s = { a, 4 };
+
+    if (test::debug_checks()) {
+        test::expect_abort("start <= end && end <= self.len");
+    }
+
+    (void)s.slice(0, 5);
+}
