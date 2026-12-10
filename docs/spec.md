@@ -450,6 +450,8 @@ n.fun();            // methods too: T__Name__fun(n)
 4. For method calls, `self` receives the address of the final struct. If the original operand already pointed to the struct directly, that pointer is passed unchanged and no copy or temporary is made.
 5. The type `.` looks into is the one C gives the operand, so `?:` and `_Generic` have C's types (C23 6.5.15, 6.5.1.1). A branch of `?:` beside a pointer is a null pointer constant when it has type `nullptr_t`, when it is an integer constant expression of value 0 that Cove evaluates (7.13), or such an expression cast to `void *`, or when it is a macro, or a macro call, that the C compiler reads as one: then `?:` has the pointer's type, so `(c ? p : NULL).x` is `(c ? p : NULL)->x`. Two pointers give `void *` when one points to `void`, else the first's type when their pointees are compatible, each pointing to both pointees' qualifiers: `(c ? p : vp).x` is an error, as the operand is a `void *`. Two pointers to incompatible types are an error, `the branches of this '?:' point to the incompatible types 'int' and 'float'`, a type Cove does not model, as `_Float16`, being compatible only with itself, and so is a pointer beside anything else, `a branch of this '?:' is the pointer 'struct T *' and the other has type 'int', which is no null pointer constant` (C23 6.5.15); beside an integer Cove does not evaluate that may be a constant 0, as `sizeof(int) - 4`, or a macro call whose question wrote stand-ins, never constants, for its arguments, the type is one Cove cannot tell, while an operand that is a call, an assignment or an object that is no `constexpr` one makes a branch none (C23 6.6). Two branches that are no pointers and not both arithmetic have compatible structure or union types, both `void` or both `nullptr_t`, and `?:` has that type without qualifiers; any other pair is an error, `the branches of this '?:' have the types 'struct A' and 'struct B', which C23 6.5.15 does not allow together`. `??` (4.4) follows the same rules and says `'??'`. A `_Generic` selection is the association whose type is compatible (C23 6.2.7) with its controlling expression's type after lvalue conversion, which drops its qualifiers and turns an array or function into a pointer, else its `default`: `_Generic(k, int: pa, default: pb).x`, with `int k`, is `pa`'s member, and `_Generic(ci, int: 1.0, const int: 2)`, with `const int ci`, a `double`. A selection that is an lvalue is one, so a method called on it gets its address (3.4); one with no compatible association and no `default` is an error (C23 6.5.1.1). Where Cove cannot tell whether two types are compatible, the type is one it cannot tell (2.4).
 
+`[]` does not auto-deref: `p[i]` keeps C's meaning whatever `p` points to, and a slice's own `s[i]` is 7.14's.
+
 ### 4.2 The arrow operator
 
 `->` is kept with its C meaning, so existing C code compiles unchanged. Style guides may prefer `.` throughout.
@@ -1202,7 +1204,7 @@ int first_byte(const char *path) {
 
 ### 7.13 Exact parameters
 
-A parameter declared `[[exact]] T v` takes no implicit conversion: its argument must already have type `T`, or be a constant that `T` holds exactly. An argument that would convert, as C converts an argument by assignment (C23 6.5.2.2), is an error at that argument. Cove consumes the attribute, and the generated C is the same as without it. `std::test`'s `equal`, `equal_text` and `equal_c_text` mark both their parameters (7.8).
+A parameter declared `[[exact]] T v` takes no implicit conversion: its argument must already have type `T`, or be a constant that `T` holds exactly. An argument that would convert, as C converts an argument by assignment (C23 6.5.2.2), is an error at that argument. Of Cove's conversions to a language item, only a string literal's to `Str` (7.7) applies, which `equal_text` relies on; an array or a slice converts to no slice (7.14), so it must have the slice parameter's own type. Cove consumes the attribute, and the generated C is the same as without it. `std::test`'s `equal`, `equal_text` and `equal_c_text` mark both their parameters (7.8).
 
 ```cove
 bool same([[exact]] long a, [[exact]] long b);
@@ -1247,6 +1249,65 @@ Any other expression, such as `sizeof`, a variable, a call, a `?:` inside arithm
 | `same<bool>(f, i != 0)` | error: a comparison is an `int`; write `check(i != 0)` |
 | `same<float>(x, 0.1)` | error: 0.1 is not exact in a `float`; write `0.1f` |
 | `same<const void *>(p, s)` for an `int *p` and a `char *s` | passes: object pointers keep their address |
+
+### 7.14 Arrays as slices
+
+The compiler knows `std::slice::Slice` ([docs/std/slice.md](std/slice.md)). An array, or a `Slice<T>`, converts to a slice where its value is converted to a slice as if by assignment, in the places 7.7 lists for a literal and `Str`, and a `Slice<T>` also as a destructured value (6.3). A struct named `Slice` in any other module is an ordinary struct.
+
+```cove
+// slices.cove
+import std::io;
+import std::slice { Slice };
+
+static const int primes[] = { 2, 3, 5, 7 };
+
+long total(Slice<const int> s) {
+    long sum = 0;
+
+    for (size_t i = 0; i < s.len; i++) {
+        sum += s[i];
+    }
+
+    return sum;
+}
+
+void double_all(Slice<int> s) {
+    for (size_t i = 0; i < s.len; i++) {
+        s[i] *= 2;
+    }
+}
+
+int main() {
+    int counts[] = { 1, 2, 3 };
+    Slice<int> all = counts;
+
+    double_all(counts);
+    io::printf("%ld %ld\n", total(primes), total(all));
+
+    return 0;
+}
+```
+
+- An array converts when it is an lvalue of known length: a variable at any scope, a member, an element of an array of arrays such as `grid[1]`, or a compound literal. The slice views the array, and its length is the array's element count. The slice's element type must be the array's, or that type with qualifiers added, as C converts `T *` to a pointer to `T` with any qualifiers added and to no other (C23 6.5.16.1); `_Atomic` is no qualifier that can be added or dropped, as an atomic type is no qualified version of its type and may differ in size and alignment (C23 6.2.5), so `Slice<_Atomic T>` and `Slice<T>` convert to neither: `const int ca[4]` converts to a `Slice<const int>` or a `Slice<const volatile int>`, never to a `Slice<int>`, and `long l[4]` to no `Slice<int>`.
+- A `Slice<T>` converts to a slice of `T` with qualifiers added, such as a `Slice<const T>` or a `Slice<volatile T>`, with the same `data` and `len`; never to one that drops a qualifier, so a `Slice<const T>` never converts to a `Slice<T>`.
+- Nothing else converts, and each refusal is the conversion error of 7.1 with a note that says why: a string literal, which converts to `Str` only (7.7); an array that is not an lvalue, such as `make().items`, which ends with its full expression; an array of no length, `extern int u[];`; a pointer, a parameter declared as an array among them, which C makes a pointer, with a note showing the slice written with its length, `(Slice<const int>){ p, n }`; and an array or slice of another element type.
+- `return a;` of a slice converted from an array of automatic storage duration, a parameter, a block-scope variable neither `static`, `extern` nor `thread_local`, a compound literal in a function, or a member or element of one, `*&a` of one among them, is an error, `the slice would outlive the array it views, which ends when the function returns`, also as a value of `return a, b;` (6.2) and in either branch of a returned `?:`.
+- A `?:` with a slice in one branch waits for its target, as a literal beside a `Str` does (7.7). Where its value is converted to a slice, each branch converts to that slice or gets its own error and note, at the branch and with the type it was written with: `take(c ? a : ca)`, with `int a[4]`, `const int ca[4]` and `void take(Slice<int>)`, is an error at `ca`. The same holds for every `?:` with a slice target, a brace list item's included, and so for two arrays or an array beside a pointer, which elsewhere keep C's meaning, a pointer. Where it gets no slice target, a slice beside an array or a slice gives the `?:` one slice type, as C23 6.5.15 gives two pointer branches one type: a slice of the first slice's element, with the other branch's qualifiers but `_Atomic` added when its element has the same type, so `c ? ca : s`, with `Slice<int> s`, is a `Slice<const int>`, and each branch converts to it or gets its error and note, as `xs` does in `c ? at : xs`, with `Slice<_Atomic int> at` and `int xs[2]`; beside anything else, the error is C23 6.5.15's, of the `?:`. A target of another type than `void` ends the wait: the `?:` with one slice type gets the one error of converting that slice, as `Str x = c ? s : "lit";` does, at the `?:`, and one without gets C23 6.5.15's.
+
+**Indexing.** `s[i]`, where `s` has the type `Slice<T>` with any qualifiers, is `*s.at(i)`: an lvalue of type `T`, so `s[i] = x`, `s[i]++` and `&s[i]` work as they do on an array, and `sizeof s[i]` evaluates nothing. The index must have an integer type, and a constant index must not be negative: `s[1.5]` and `s[-1]` are errors at compile time, where C would convert either silently to the `size_t` that `at` takes. std::slice's impls must be in scope, as for any method call (3.5); where they are not, the error names what was written, `'[]' on 'struct Slice<int>' needs 'import std::slice;'`. `[]` does not auto-deref (4.1), so `ps[i]`, with `ps` a `Slice<int> *`, keeps C's meaning, element `i` of an array of slices, and `i[s]` is not a slice's element. The index is checked in every build, whatever the profile's `asserts` says ([docs/build.md](build.md)): an index at or past `len` prints `<file>:<line>: index <i> is past the end of a slice of length <n>` to `stderr`, naming the Cove line of `s[i]` or `s.at(i)`, and aborts as `abort()` does, without flushing `stdout`. `s.data[i]` is not checked.
+
+When the array itself, not in parentheses, is the whole initializer of an object or of a brace list item, it lowers to a brace list of the slice's two fields; everywhere else, to a compound literal of the slice's struct type holding that list. A slice converted to a slice with qualifiers added is read through a union of the two slice types, a destructured one too. Each call of `at`, from `s[i]` or written, calls std::slice's `_at` with the call's file and line. In module `m`, with `static int primes[4]`, `long total(Slice<const int> s)`, `Slice<int> w` and `(Slice<int>, int) f()`, on line 12 of `main.cove`, the destructuring's temporary written `t`:
+
+| Cove | Generated C |
+| --- | --- |
+| `Slice<int> s = primes;` | `struct std__slice__Slice__int s = { m__primes, sizeof (m__primes) / sizeof (m__primes)[0] };` |
+| `total(primes)` | `m__total((struct std__slice__Slice__const_int){ m__primes, sizeof (m__primes) / sizeof (m__primes)[0] })` |
+| `total(w)` | `m__total(((union { struct std__slice__Slice__int from; struct std__slice__Slice__const_int to; }){ w }).to)` |
+| `Slice<const int> r, int n = f();` | `auto t = m__f(); struct std__slice__Slice__const_int r = ((union { struct std__slice__Slice__int from; struct std__slice__Slice__const_int to; }){ t._0 }).to; int n = t._1;` |
+| `t += s[i];` | `t += std__slice__Slice___at__const_int(&s, i, "main.cove", 12)[0];` |
+| `int *p = w.at(2);` | `int *p = std__slice__Slice___at__int(&w, 2, "main.cove", 12);` |
+
+Why the lowering is C23-equivalent: the array converts to a pointer to its first element, which initializes `data` (C23 6.3.2.1, 6.7.10). `sizeof (a) / sizeof (a)[0]` is the array's element count, and `sizeof` does not evaluate its operand (C23 6.5.3.4), so the array is evaluated once, by `data`, and the list is a constant initializer at file scope, as a brace list of an address constant and an integer constant expression is (C23 6.6); a compound literal is not, which is why a whole initializer gets the braces alone. Pointers to `T` and to `T` with non-atomic qualifiers added, such as `const T`, have the same representation (C23 6.2.5), so reading the union's other member gives the same pointer and length (C23 6.5.2.3), and the slice is evaluated once. `_at(i, file, line)` returns `&data[i]` after its check, so `_at(...)[0]` is `data[i]` (C23 6.5.2.1).
 
 ## 8. Generics
 

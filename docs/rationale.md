@@ -850,6 +850,67 @@ int main(void) {
 - Any struct shaped like `Str`, or a user's own `Str`: only std's `Str` is known to the compiler, as Rust's compiler knows `str`.
 - Converting to `Utf8`: it would skip validation.
 
+## Arrays as slices
+
+An array becomes a `std::slice::Slice`, a pointer and a length, where the compiler sees that a slice is wanted, a `Slice<T>` becomes a `Slice<const T>` there, and `s[i]` on a slice reads element `i` with its index checked in every build. Rules: [spec 7.14](spec.md#714-arrays-as-slices).
+
+```cove
+// sums.cove
+import std::io;
+import std::slice { Slice };
+
+static const int primes[] = { 2, 3, 5, 7 };
+
+long total(Slice<const int> s) {
+    long sum = 0;
+
+    for (size_t i = 0; i < s.len; i++) {
+        sum += s[i];
+    }
+
+    return sum;
+}
+
+int main() {
+    int counts[] = { 1, 2, 3 };
+    Slice<int> all = counts;
+
+    io::printf("%ld %ld\n", total(primes), total(all));
+
+    return 0;
+}
+```
+```c
+// generated C, abridged
+static const int sums__primes[] = {2, 3, 5, 7};
+long sums__total(struct std__slice__Slice__const_int s) {
+    long sum = 0;
+    for (size_t i = 0; i < s.len; i++) {
+        sum += std__slice__Slice___at__const_int(&s, i, "sums.cove", 11)[0];
+    }
+    return sum;
+}
+int main(void) {
+    int counts[] = {1, 2, 3};
+    struct std__slice__Slice__int all = { counts, sizeof (counts) / sizeof (counts)[0] };
+    std__io__printf("%ld %ld\n", sums__total((struct std__slice__Slice__const_int){ sums__primes, sizeof (sums__primes) / sizeof (sums__primes)[0] }),
+                   sums__total(((union { struct std__slice__Slice__int from; struct std__slice__Slice__const_int to; }){ all }).to));
+    return 0;
+}
+```
+
+**Why.** An array's length written by hand beside it, `{ counts, sizeof(counts) / sizeof(counts[0]) }` or a count that drifts from the array, is the mistake a slice exists to prevent, and the compiler can count it where the slice is made. `*s.at(i)` was the checked form and longer to write than the unchecked `s.data[i]`, so code took the unchecked one; `s[i]` makes the checked form the short one. Every language with built-in slices, Go, Rust, Zig, D, Odin and C3, turns an array into a slice without its length written, Rust, Zig, D and C3 implicitly, and indexes a slice with `[]`.
+
+**Cost.** None for the conversions: the length is a constant, and the `const` conversion is a union read that compiles to nothing. The index check costs nothing in a loop up to `s.len`, where clang removes it, about 4 to 5% in a binary search and about 55% in a gather by data-dependent indices (`research/language-slices.md`, section 4). `s.data[i]` skips it where the index is already proven.
+
+**Not chosen.**
+
+- New type syntax, `T[]`, `[]T` or `T a[..]`: `Slice<T>` already is the type, and C readers read `T[]` as an array parameter, which is a pointer.
+- The check under `asserts`, off in release builds, which the research report recommended: a slice's index is checked in every build, as users of slices expect (user decision, 2026-12-10).
+- A profile key to turn the check off: `s.data[i]` is the unchecked form, per access, where it is proven; a key can come later if a real program needs it.
+- `as_const()` calls for the `const` conversion at every call: noise for a conversion C itself makes for pointers. `as_const()` stays for other places.
+- `ops::Index`, a trait for `[]` on any type: it needs traits with associated types, for the element type (spec 8.7).
+
 ## 128-bit integers
 
 `int128_t` and `uint128_t` are built-in 128-bit integers, and C's `__int128` spells the same types. Rules: [spec 7.10](spec.md#710-128-bit-integers).
@@ -1479,13 +1540,12 @@ int main(void) {
 - One inline capacity for every small list: with 4 inline the same lists built only 1.76 times faster than lists on the heap in the same report, so the capacity is the caller's choice.
 - Integer generic parameters for `SmallList<int, 8>`: deferred (spec 8); a capacity type gives one implementation for every capacity today.
 - `Vec<T>` and `std::vec`, Rust's names for the growable array: `std::types` names its vector types `Vec4f`, `Vec16u8` and the like, so `Vec<T>` read as one of them.
-- Bounds checks on every element access: `at(i)` checks in debug builds only.
+- Bounds checks on every element access of a container: `List`'s `at(i)` checks in debug builds only; a slice's `s[i]` and `at(i)` check in every build ([Arrays as slices](#arrays-as-slices)).
 - `remove(i)` returning `(T, bool)`, as `pop` does: an index out of range is a mistake in the caller, a precondition as for `at(i)`, so every call would test a flag that is true whenever the caller's code is correct.
 - Exact growth for `extend` and `resize`: adding in batches would reallocate on every call and cost quadratic time; `reserve(n)` stays exact for a caller who knows the total.
 - An `extend` that forbids its own elements, as `String::append` does when it grows: its growth path finds them again in the new block with a subtraction and a compare, so the rule goes away instead.
 - An inline copy loop for short shifts: clang turns it into the same `memmove` call.
 - A separate read-only view type beside `Slice<T>`: `Slice<const T>` already is one, with every method.
-- An implicit conversion from `Slice<T>` to `Slice<const T>`: it would make `Slice` a language item, as `Str` is for string literals, and `as_const()` costs nothing.
 - Const accessors that return `T *`, std's first version: a `const` container did not protect its elements, so a function taking a `const List<int> *` could change them.
 - A result qualifier that follows the receiver's, as D's `inout` or C++23's explicit object parameter allow: a language feature for a handful of one-line pairs, and C's `const` does not reach through a struct's pointer field.
 - The writable accessor under the plain name, with a `const_` or `c` name for reads: reads are most calls, so they would get the longer name.
