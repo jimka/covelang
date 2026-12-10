@@ -333,3 +333,10 @@ This records what adopting `-fno-plt` would take, so that a later measurement on
 [^bench-compare]: `make bench-compare` (`bench/compare/run.py`) runs the same std functions on the same work as `tests/std`'s benchmarks: format and parse, rapidhash and SipHash, map lookups, sorting and finding. Its other std rows, `crc32::update`, `Map::put` of `u64` keys, `utf8::validate` and `utf8::count`, call no library function in their loops (objdump, [Addendum: Measurements](#addendum-measurements)), so the flags cannot change them. Its contenders would gain from the flags as std does, so its ratios would not move either. It also needs clang 22, cargo and the Rust toolchains.
 
 [^area]: [.agents/ssot/c-compiler.md](.agents/ssot/c-compiler.md) already holds the decisions about how clang compiles and links, and these are two more. A file of its own would add an index line that says less than the clause does.
+
+---
+
+## Implementation Notes
+
+- **Removed lines over the budget by two.** The steps as written remove 8 source lines of `src/main.cpp`, blank lines not counted, against the budget's 6: the three-line initializer of `cmd` (step 2), the two comments and two inserts at the call sites (step 3), and the last line of the `@param profile` text, which gains the new sentence (step 2). The code is the plan's, line for line; the budget miscounted. Added lines are 11 of 16.
+- **Manual checks.** A single file built with `--cflag -static` prints `There is no dynamic section in this file.` under `readelf -d` and runs; one built without it shows `FLAGS: BIND_NOW` and `FLAGS_1: NOW PIE`, and its stored link command ends `-Wl,--compress-debug-sections=zlib -Wl,-z,now -lm`; `cove run` of it with `--cflag -fsanitize=address` runs.

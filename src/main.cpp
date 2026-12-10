@@ -128,6 +128,12 @@ constexpr std::array<const char *, 3> DEBUG_FLAGS = {"-g", "-gdwarf-4", "-gno-co
 /** Compresses the debug sections at link, to about a third of their size; gdb, perf and addr2line read them. */
 constexpr const char *COMPRESS_DEBUG_FLAG = "-Wl,--compress-debug-sections=zlib";
 
+/**
+ * Binds every shared-library function when the program loads, so the loader makes the GOT read-only (full RELRO)
+ * and a missing function stops the program at load; a later `-Wl,-z,lazy` of the user's wins.
+ */
+constexpr const char *BIND_NOW_FLAG = "-Wl,-z,now";
+
 /** Removes C's `assert`s, std's debug checks among them, for a profile without `asserts`. */
 constexpr const char *NDEBUG_FLAG = "-DNDEBUG";
 
@@ -552,7 +558,8 @@ std::string cache_home() {
  * @param profile - the selected profile's settings, debug or release; with `debug_info`, `-g -gdwarf-4
  * -gno-column-info` goes before the package and user flags of the compile command, and the link compresses the debug
  * sections; with `lto`, `-flto=auto` goes before them in both commands; without `asserts`, `-DNDEBUG` as well, in the
- * compile command only.
+ * compile command only. Every link starts with -Wl,-z,now, after -flto=auto and the compression flag and before the
+ * user's link flags: [build]'s and the profile's ldflags, or for a single file (opts.entry set) the --cflags.
  * @param c_dir - the generated C's directory, searched for its headers.
  * @param program - the loaded program: each of its module_dirs is searched for C headers, and its link_items() are
  * linked before the project's libs, a package by its link flags, and a package's compile flags go before the user's.
@@ -562,9 +569,11 @@ std::string cache_home() {
  */
 bool make_cc_command(const Options &opts, const cove::Project &project, const cove::Profile &profile,
                      const std::string &c_dir, const cove::Program &program, cove::CcCommand &cmd) {
-    cmd = {.cc = {CLANG},
-           .cflags = {C_STANDARD_FLAG, PSABI_FLAG, "-I", c_dir},
-           .ldflags = project.ldflags};
+    cmd = {.cc = {CLANG}, .cflags = {C_STANDARD_FLAG, PSABI_FLAG, "-I", c_dir}, .ldflags = {BIND_NOW_FLAG}};
+
+    // A single file has no cove.project, and its --cflags reach the link, such as -L or -fsanitize=address.
+    const std::vector<std::string> &user_ldflags = opts.entry.empty() ? project.ldflags : opts.cflags;
+    cmd.ldflags.insert(cmd.ldflags.end(), user_ldflags.begin(), user_ldflags.end());
     cmd.ldflags.insert(cmd.ldflags.end(), profile.ldflags.begin(), profile.ldflags.end());
 
     for (const std::string &dir : program.module_dirs) {
@@ -778,9 +787,6 @@ bool build(const Options &opts, cove::Program &program, const std::string &out_d
         return false;
     }
 
-    // As in `cove run` on a file, the --cflags reach the link too, such as -L or -fsanitize=address.
-    cmd.ldflags.insert(cmd.ldflags.begin(), opts.cflags.begin(), opts.cflags.end());
-
     return exe.empty() ||
            (cove::compile_incrementally(cmd, c_files, out_dir + "/obj", exe, opts.jobs) &&
             write_debug_names(program, exe));
@@ -870,9 +876,6 @@ int build_and_run(const Options &opts, cove::Program &program) {
     std::vector<std::string> c_files;
     cove::CcCommand cmd;
     bool ok = make_cc_command(opts, cove::Project{}, cove::Profile{}, dir + "/c", program, cmd);
-
-    // As in `cove build` on a file, the --cflags reach the link too, such as -L or -fsanitize=address.
-    cmd.ldflags.insert(cmd.ldflags.begin(), opts.cflags.begin(), opts.cflags.end());
 
     if (ok && generate_c(program, cmd, dir + "/c", c_files, false, nullptr, {}) &&
         cove::compile_incrementally(cmd, c_files, dir + "/obj", exe, opts.jobs) &&
