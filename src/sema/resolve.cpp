@@ -1764,10 +1764,11 @@ private:
             _locals.back().names[name] = local;
         }
 
-        // A destructuring declaration's call runs before its names exist (spec 6.3), so it is resolved first.
+        // A destructuring declaration's call runs before its names exist (spec 6.3), so it is resolved first. A typed
+        // discard, `T _`, declares no name (spec 6.3).
         for (DeclGroup *element : stmt->elements) {
             if (element != nullptr) {
-                resolve_group(element, true);
+                resolve_group(element, !is_typed_discard(*element));
             }
         }
 

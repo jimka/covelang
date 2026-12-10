@@ -692,7 +692,10 @@ private:
         return found != _program.modules.end() ? found->get() : nullptr;
     }
 
-    /** Every declaration: of tags, fields, enumerators, traits, functions, variables, typedefs and parameters. */
+    /**
+     * Every declaration: of tags, fields, enumerators, traits, functions, variables, typedefs and parameters; a typed
+     * discard declares nothing (spec 6.3).
+     */
     void declarations() {
         for (const TagDecl &tag : _module->ast.all<TagDecl>()) {
             const Ident *name = tag.has_name() ? &tag.name.segments.back() : nullptr;
@@ -726,7 +729,21 @@ private:
             }
         }
 
+        std::set<const Decl *> discards;  // the typed discards, `T _`, which declare nothing (spec 6.3)
+
+        for (const Stmt &stmt : _module->ast.all<Stmt>()) {
+            for (const DeclGroup *element : stmt.elements) {
+                if (element != nullptr && is_typed_discard(*element)) {
+                    discards.insert(element->decls.front());
+                }
+            }
+        }
+
         for (const Decl &decl : _module->ast.all<Decl>()) {
+            if (discards.contains(&decl)) {
+                continue;
+            }
+
             bool is_typedef = decl.group != nullptr && (decl.group->storage & STORAGE_TYPEDEF) != 0;
             const char *kind =
                 is_typedef ? "type" : decl.has_self ? "method" : decl.is_function() ? "function" : "variable";

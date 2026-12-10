@@ -1362,3 +1362,21 @@ printf 'import std::ops;\n\nint order<T: ops::Ord + ops::Eq>(T a, T b) {\n    re
 printf 'import order;\n\nint main() {\n    return order::order<int>(1, 2) + 1;\n}\n' >ord/source/main.cove
 out=$(cd ord && index)
 [ "$(members order.cove 4 13 | cut -d'|' -f1)" = "compare" ]
+
+# A typed discard `T _` declares nothing (spec 6.3), so it has no decl line, and a later `_` is the variable before it.
+mkdir -p discards/source
+printf '[project]\nname = "discards"\n' >discards/cove.project
+cat >discards/source/main.cove <<'COVE'
+(int, bool) halve(int v) { return v / 2, v % 2 == 0; }
+
+int main() {
+    int _ = 4;
+    int half, bool _ = halve(_);
+
+    return half + _ - 6;
+}
+COVE
+out=$(cd discards && index)
+[ "$(grep -c '^decl|source/main.cove|[0-9]*|[0-9]*|1|variable|' <<<"$out")" = 1 ]
+grep -qxF 'decl|source/main.cove|4|9|1|variable|source/main.cove|4|9|int||' <<<"$out"
+grep -qxF 'use|source/main.cove|7|19|1|variable|source/main.cove|4|9|int|read|' <<<"$out"

@@ -1,0 +1,41 @@
+// Spec 6.3: an element `T _` discards its value as `_` does and declares no name. Its value converts to `T` as a
+// named element's would, the generated C has no unused variable under the strict flags, two typed discards in one
+// block do not clash, and a variable named `_` keeps its value.
+import std::io;
+
+struct Job { int id; }
+struct Queue { Job items[4]; int len; }
+
+impl Queue {
+    (Job, bool) pop() {
+        if (self.len == 0) {
+            return (Job){ 0 }, false;
+        }
+
+        self.len--;
+
+        return self.items[self.len], true;
+    }
+}
+
+(int, bool) halve(int v) { return v / 2, v % 2 == 0; }
+
+(Job, int, long) place(int v) { return (Job){ v }, v * 3, 7; }
+
+int main() {
+    Queue queue = { { { 1 }, { 2 } }, 2 };
+    Job job, bool _ = queue.pop();              // a method's values; the discard is the last element
+    int _, bool even = halve(10);               // the first element, and a second typed discard in the block
+    io::printf("%d %d\n", job.id, even);
+
+    Job _, int tripled, double _ = place(4);    // two in one statement; `double _` converts the long
+    io::printf("%d\n", tripled);
+
+    _, bool _ = halve(3);                       // every value discarded
+
+    int _ = 100;
+    int kept, bool _ = halve(9);                // the variable `_` keeps its value
+    io::printf("%d %d\n", kept, _);
+
+    return 0;
+}
