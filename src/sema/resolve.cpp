@@ -1671,6 +1671,7 @@ private:
             // Only a designator's index expressions are values; its names are members (Checker::check_designator).
             for (Expr *step = arg; step->kind == ExprKind::Member || step->kind == ExprKind::Index; step = step->lhs) {
                 resolve_expr(step->kind == ExprKind::Index ? step->rhs : nullptr);
+                resolve_expr(step->kind == ExprKind::Index ? step->cond : nullptr);
             }
             break;
         case MacroRole::Other:

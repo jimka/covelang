@@ -283,17 +283,21 @@ Ident Checker::callee_ident(const Expr *call) {
     return Ident{"", call->loc};
 }
 
-/** Report a returned slice of an automatic array, through parentheses and both branches of `?:` (spec 7.14). */
-void Checker::reject_dangling_slice(const Expr *value) {
+/** Report a returned slice of, or `pointer` into, an automatic array, through `()`, `?:` and std::slice's methods. */
+void Checker::reject_dangling_slice(const Expr *value, bool pointer) {
     value = strip_parens(value);
 
     if (value->kind == ExprKind::Conditional) {
-        reject_dangling_slice(value->lhs);
-        reject_dangling_slice(value->rhs);
+        reject_dangling_slice(value->lhs, pointer);
+        reject_dangling_slice(value->rhs, pointer);
+    } else if (value->kind == ExprKind::Call && value->method != nullptr && value->lhs->kind == ExprKind::Member &&
+               value->method->module->name == "std::slice") {
+        reject_dangling_slice(value->lhs->lhs, pointer || value->sem->kind == SemKind::Pointer);  // `buf[a:b].at(0)`
     } else if (value->converted_from != nullptr && value->converted_from->kind == SemKind::Array &&
                is_automatic(value)) {
-        error(value->loc, "the slice would outlive the array it views, which ends when the function returns (spec "
-                          "7.14)");
+        error(value->loc, std::string(pointer ? "the pointer would outlive the array it points into"
+                                              : "the slice would outlive the array it views") +
+                              ", which ends when the function returns (spec 7.14)");
     }
 }
 

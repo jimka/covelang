@@ -444,6 +444,8 @@ private:
     const SemType *float_literal_type(const std::string &text);
     void convert_to_item(Expr *expr, const SemType *target);
     Expr *made_expr(ExprKind kind, const Loc &loc);
+    const SemType *sub_slice_type(Expr *expr);
+    std::optional<bool> constant_bounds_within(const Expr *expr, uint64_t length);
 
     // check_exact.cpp: [[exact]] parameters (spec 7.13)
     void check_exact_argument(const Expr *arg, const SemType *param, size_t position, const std::string &callee);
@@ -557,7 +559,7 @@ private:
     static void check_destructured_count(const Expr *call, const SemType *results, size_t count);
     const SemType *multi_value_result(const Expr *call, const SemType *result);
     static Ident callee_ident(const Expr *call);
-    void reject_dangling_slice(const Expr *value);
+    void reject_dangling_slice(const Expr *value, bool pointer = false);
     bool is_automatic(const Expr *expr) const;
 
     // check_inline.cpp: inlining (spec 7.5)

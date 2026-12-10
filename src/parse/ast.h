@@ -681,7 +681,10 @@ struct Expr {
     ExprKind kind = ExprKind::Name;
     Loc loc;
 
-    /** Operator spelling for Unary, PostIncDec, Binary, Assign and Member (`.` or `->`). */
+    /**
+     * Operator spelling for Unary, PostIncDec, Binary, Assign and Member (`.` or `->`), and `:` for an Index that is a
+     * sub-slice `x[a:b]`, whose start is `rhs` and end `cond`, either null when left out (spec 7.14).
+     */
     std::string op;
 
     /**

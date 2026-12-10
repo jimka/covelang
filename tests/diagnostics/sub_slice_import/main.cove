@@ -1,0 +1,9 @@
+// A sub-slice of an array with constant bounds calls nothing, but needs std::slice's impls in scope (spec 7.14), so
+// its import is used.
+import std::slice;
+
+int main(void) {
+    int a[4] = { 1, 2, 3, 4 };
+
+    return (int)a[1:3].len - 2;
+}

@@ -43,8 +43,9 @@ std::string str_literal_text(const Expr *literal, bool whole_initializer) {
 
 /**
  * An array or slice, of text `object`, converted to std::slice's `Slice` (spec 7.14): an array as `{ a, sizeof (a) /
- * sizeof (a)[0] }`, in a compound literal unless a whole initializer; a slice through a union (C23 6.2.5, 6.5.2.3), a
- * comma expression in parentheses, which the union's brace list would take as two items.
+ * sizeof (a)[0] }` or `x[a:b]` as `{ x + a, b - a }`, a compound literal, a sub-slice's in parentheses for a macro's
+ * argument (C23 6.10.5), unless a whole initializer; a slice by a union (C23 6.2.5, 6.5.2.3), a comma expression in
+ * parentheses, which the union's brace list would take as two items.
  */
 std::string converted_slice_text(const Expr *expr, const std::string &object, bool whole_initializer) {
     std::string slice = active_instances().spelled_type(expr->sem);
@@ -57,7 +58,14 @@ std::string converted_slice_text(const Expr *expr, const std::string &object, bo
 
     std::string value = "{ " + object + ", sizeof (" + object + ") / sizeof (" + object + ")[0] }";
 
-    return whole_initializer ? value : "(" + slice + ")" + value;
+    // `x[a:b]` on an array with constant bounds keeps its node and its bounds, a missing end the length (spec 7.14).
+    if (expr->op == ":") {
+        std::string start = "(" + expr_text(expr->rhs) + ")";
+        std::string end = expr->cond != nullptr ? expr_text(expr->cond) : std::to_string(*expr->converted_from->length);
+        value = "{ (" + expr_text(expr->lhs) + ") + " + start + ", (" + end + ") - " + start + " }";
+    }
+
+    return whole_initializer ? value : expr->op == ":" ? "((" + slice + ")" + value + ")" : "(" + slice + ")" + value;
 }
 
 /** The twin `_m` of `method`, a method `m` of std::slice's own impls, which takes the call's file and line last. */
@@ -620,7 +628,9 @@ std::string declarator_entry_text(const Decl *decl) {
         active_instances().in_static_initializer =
             decl->sym != nullptr || (decl->group->storage & (STORAGE_STATIC | STORAGE_CONSTEXPR)) != 0;
 
-        out += " = " + initializer_text(decl->init);
+        // An `auto` object's value prints with its type: C infers none from a brace list (C23 6.7.10).
+        bool inferred = decl->type->kind == TypeKind::Inferred && !decl->init->is_list;
+        out += " = " + (inferred ? expr_text(decl->init->expr) : initializer_text(decl->init));
         active_instances().in_static_initializer = false;
     }
 
