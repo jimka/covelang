@@ -910,6 +910,20 @@ bool is_bit_int(const SemType *type) {
            (type->builtin == BuiltinKind::BitInt || type->builtin == BuiltinKind::UnsignedBitInt);
 }
 
+/** How deeply `type` nests pointers, function types and instances. */
+size_t type_nesting(const SemType *type) {
+    size_t deepest = 0;
+
+    for (const SemType *part : type_parts(type)) {
+        deepest = std::max(deepest, type_nesting(part));
+    }
+
+    bool adds_level = type->kind == SemKind::Pointer || type->kind == SemKind::Function ||
+                      (type->kind == SemKind::Tag && !type->tag->type_args.empty());
+
+    return deepest + (adds_level ? 1 : 0);
+}
+
 /** The types `type` is made of: an instance's arguments, else a function's parameters, then any pointee or result. */
 std::vector<const SemType *> type_parts(const SemType *type) {
     std::vector<const SemType *> parts = type->kind == SemKind::Tag ? type->tag->type_args : type->params;

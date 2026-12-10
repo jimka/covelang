@@ -1,0 +1,258 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+#include <algorithm>
+#include <ranges>
+#include <set>
+
+#include "sema/check_internal.h"
+#include "support/diag.h"
+
+namespace cove {
+
+namespace {
+
+/** True if `type` holds a type parameter anywhere. */
+bool holds_param(const SemType *type) {
+    return type->kind == SemKind::Param || std::ranges::any_of(type_parts(type), holds_param);
+}
+
+/** True if `use` names its copy whatever the body around it is copied for: no type parameter in its arguments. */
+bool is_concrete(const CopyUse &use) {
+    return std::ranges::none_of(use.args, holds_param) && (use.receiver == nullptr || !holds_param(use.receiver));
+}
+
+/** `args` as a type argument list, `<const int, long>`, or empty when there are none. */
+std::string spelled_args(const std::vector<const SemType *> &args) {
+    std::string text;
+
+    for (const SemType *arg : args) {
+        text += (text.empty() ? "<" : ", ") + describe_type(arg);
+    }
+
+    return text.empty() ? "" : text + ">";
+}
+
+/**
+ * The copy as messages name it: `std::sort::swap<const int>` for a function, `List<const int>::push` for a generic
+ * impl's function, with its own arguments after, and impl_function_spelling's form for any other impl function.
+ */
+std::string copy_spelling(TypeTable &types, const CopiedFunction &copy) {
+    const Symbol &function = *copy.function;
+    const std::vector<TypeParam> *head = function.impl_type_params();
+    auto own = copy.args.begin() + static_cast<std::ptrdiff_t>(head != nullptr ? head->size() : 0);
+    std::string owner =
+        head != nullptr ? without_keyword(describe_type(types.tag_type(types.instance_tag(
+                              *function.impl->type, {copy.args.begin(), own})))) + "::" + function.name
+        : function.impl != nullptr ? impl_function_spelling(function)
+                                   : function.module->name + "::" + function.name;
+
+    return owner + spelled_args({own, copy.args.end()});
+}
+
+/** A copy the walk reached: `from` is the step whose body made the use at `loc`. */
+struct CopyStep {
+    CopiedFunction copy;
+    size_t from = 0;
+    Loc loc;
+};
+
+} // namespace
+
+/** Record that the body assigns to `target`: each type parameter it holds by value needs a modifiable argument. */
+void Checker::note_assigned(const SemType *target, const Loc &loc) {
+    std::vector<const TypeParam *> params;
+    held_params(target, params);
+
+    for (const TypeParam *param : params) {
+        note_copy_need(*param, nullptr, false, loc);
+    }
+}
+
+void Checker::note_copy_need(const TypeParam &param, const SemType *target, bool to_self, const Loc &loc) {
+    _copy_facts[_function].needs.push_back(CopyNeed{&param, target, to_self, loc});
+}
+
+/** Record a generic use: a concrete one is checked on its own (check_copy_needs), any other from each copy. */
+void Checker::note_copy_use(CopyUse use) {
+    (is_concrete(use) ? _copy_roots : _copy_facts[_function].uses).push_back(std::move(use));
+}
+
+/**
+ * Record a `to_self` need for each `T *` without `const` that the bound's method `declared`, called by `call` on a
+ * `bound_type`, takes as a `Self *`: its `self` unless it is const or a temporary, whose copy is unqualified (spec
+ * 3.4), and each argument for a `Self *` parameter.
+ */
+void Checker::note_self_pointers(const Expr *call, const Decl &declared, const SemType *bound_type,
+                                 const Symbol &trait) {
+    const SemType *self_pointer = _types.pointer_to(_types.type_param(trait.trait_def->self_param));
+    const std::vector<const SemType *> &params = decl_type(&declared)->params;
+
+    for (size_t i = call->receiver == ReceiverKind::Temporary ? 1 : 0; i < params.size() && i <= call->args.size();
+         i++) {
+        const SemType *given = i == 0 ? _types.pointer_to(bound_type) : _types.decayed(call->args[i - 1]->sem);
+        bool writable_param = given->kind == SemKind::Pointer && given->base->kind == SemKind::Param &&
+                              (given->base->quals & QUAL_CONST) == 0;
+
+        if (params[i] == self_pointer && writable_param) {
+            note_copy_need(*given->base->param, nullptr, true, i == 0 ? call->lhs->member.loc : call->args[i - 1]->loc);
+        }
+    }
+}
+
+void Checker::check_copy_needs() {
+    for (const CopyUse &root : _copy_roots) {
+        check_copies_of(root);
+    }
+}
+
+/**
+ * Walk the copies `root` makes breadth-first, each once, and report the nearest one whose body needs of its arguments
+ * what they lack: an error at the root, a note per use on the way, and one where the body needs it (spec 8.4).
+ */
+void Checker::check_copies_of(const CopyUse &root) {
+    std::vector<CopyStep> steps;
+    std::set<std::pair<const Symbol *, std::vector<const SemType *>>> seen;
+
+    // A copy too deep is the backend's to report (spec 8.5); a function that is not generic is ordinary code.
+    auto reach = [&](const CopyUse &use, const Substitution &substitution, size_t from) {
+        std::optional<CopiedFunction> copy = copied_by(use, substitution);
+        bool fits = copy && std::ranges::none_of(copy->args, [](const SemType *arg) {
+            return type_nesting(arg) > MAX_TYPE_ARGUMENT_DEPTH;
+        });
+
+        if (fits && copy->function->is_generic() && seen.insert({copy->function, copy->args}).second) {
+            steps.push_back(CopyStep{*copy, from, use.loc});
+        }
+    };
+
+    reach(root, {}, 0);
+
+    // steps grows while it is read, so it is read by index.
+    for (size_t i = 0; i < steps.size(); i++) {
+        Substitution substitution = bind_function_type_args(*steps[i].copy.function, steps[i].copy.args);
+        const CopyFacts &facts = _copy_facts[steps[i].copy.function->definition];
+
+        for (const CopyNeed &need : facts.needs) {
+            std::string broken = broken_need(need, substitution);
+
+            if (broken.empty()) {
+                continue;
+            }
+
+            error(root.loc, "'" + copy_spelling(_types, steps[0].copy) + "' cannot be copied: it " + broken +
+                                " (spec 8.4)");
+            std::vector<size_t> path;
+
+            for (size_t at = i; at != 0; at = steps[at].from) {
+                path.push_back(at);
+            }
+
+            for (size_t at : std::views::reverse(path)) {
+                note(steps[at].loc, "through '" + copy_spelling(_types, steps[at].copy) + "', used here");
+            }
+
+            std::string does = need.target == nullptr && !need.to_self ? "assigns" : "converts";
+            note(need.loc, "'" + copy_spelling(_types, steps[i].copy) + "' " + does + " here");
+
+            return;
+        }
+
+        for (const CopyUse &use : facts.uses) {
+            reach(use, substitution, i);
+        }
+    }
+}
+
+/**
+ * The copy `use` makes with `substitution` put in, as Instances::copy_name and bound_callee find it: for a bound's
+ * method or an operator, the function of the trait's impl for the receiver, its instance's arguments first when its
+ * impl is generic; none when no impl or function is found.
+ */
+std::optional<CopiedFunction> Checker::copied_by(const CopyUse &use, const Substitution &substitution) {
+    std::vector<const SemType *> args;
+    const Symbol *function = use.function;
+
+    if (use.trait != nullptr) {
+        const SemType *receiver = _types.without_quals(_types.substitute(use.receiver, substitution));
+        const ImplInfo *impl = find_type_trait_impl(_impls, receiver, *use.trait);
+
+        if (impl == nullptr || !impl->functions.contains(use.method)) {
+            return std::nullopt;
+        }
+
+        function = impl->functions.at(use.method);
+        args = function->impl_type_params() != nullptr ? receiver->tag->type_args : args;
+    }
+
+    for (const SemType *arg : use.args) {
+        args.push_back(_types.substitute(arg, substitution));
+    }
+
+    return copied_function(_impls, _types, *function, std::move(args));
+}
+
+/** What `need` finds wrong with its argument in `substitution`, as the clause after "it"; empty when nothing is. */
+std::string Checker::broken_need(const CopyNeed &need, const Substitution &substitution) {
+    auto bound = substitution.find(need.param);
+
+    if (bound == substitution.end()) {
+        return "";
+    }
+
+    const SemType *arg = bound->second;
+
+    if (need.target == nullptr && !need.to_self) {
+        std::string why = (arg->quals & QUAL_CONST) != 0 ? "is const" : "has a const member";
+
+        return modifiable(arg) ? "" : "assigns to a '" + describe_type(arg) + "', which " + why;
+    }
+
+    const SemType *target =
+        need.to_self ? _types.pointer_to(_types.without_quals(arg)) : _types.substitute(need.target, substitution);
+    // C converts an `_Atomic T *` to `void *` without a diagnostic, but not to the impl's `Self *`.
+    bool discards = (arg->quals & ~target->base->quals & (need.to_self ? ~0 : ~QUAL_ATOMIC)) != 0;
+
+    return discards ? "converts a '" + describe_type(_types.pointer_to(arg)) + "' to a '" + describe_type(target) +
+                          "', which discards its qualifiers"
+                    : "";
+}
+
+/** True for a type an assignment can write (C23 6.3.2.1): not `const`, nor a struct or union with such a member. */
+bool Checker::modifiable(const SemType *type) {
+    while (type->kind == SemKind::Array) {
+        type = type->base;
+    }
+
+    if ((type->quals & QUAL_CONST) != 0) {
+        return false;
+    }
+
+    const std::vector<Field> *fields = is_record(type) ? fields_of(*type->tag) : nullptr;
+
+    return fields == nullptr ||
+           std::ranges::all_of(*fields, [this](const Field &field) { return modifiable(field.type); });
+}
+
+/**
+ * Collect into `out` the type parameters a value of `type` holds by value: itself, an array's element, an instance's
+ * fields; none below a `const` level, where C reports a write in every copy.
+ */
+void Checker::held_params(const SemType *type, std::vector<const TypeParam *> &out) {
+    if ((type->quals & QUAL_CONST) != 0) {
+        return;
+    }
+
+    if (type->kind == SemKind::Param) {
+        out.push_back(type->param);
+    } else if (type->kind == SemKind::Array) {
+        held_params(type->base, out);
+    } else if (type->kind == SemKind::Tag && !type->tag->type_args.empty() && fields_of(*type->tag) != nullptr) {
+        for (const Field &field : *fields_of(*type->tag)) {
+            held_params(field.type, out);
+        }
+    }
+}
+
+} // namespace cove

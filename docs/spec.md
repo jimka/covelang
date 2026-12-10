@@ -1319,6 +1319,32 @@ With `T a, b` and `T *p`:
 
 A type parameter converts only to and from itself: initializing, assigning, passing, returning or choosing between a `T` and a value of another type is an error, also for a value of `return a, b;` and an element or target of a destructuring (6.2, 6.3): with `(T, int) pair<T>(T x)`, `T e, int n = pair<T>(x);` is allowed and `int a, int n = pair<T>(x);` is an error. Conversions through pointers and in brace lists are left to the C compiler.
 
+**What a body needs of its arguments.** A type argument keeps its qualifiers (8.3), so in a copy `T` is its argument as given, `const int` included. Checking a body once also records what its copies need of each argument where C rejects a qualified one:
+
+| The body, with `T a, b; T *p;` | Need of `T`'s argument |
+| --- | --- |
+| `a = b`, `*p = b`, `p[i] = b`, `s = t` with `Box<T> s, t`: an assignment to a value holding a `T` by value, not under `const` | modifiable: not `const`, nor a struct or union with a `const` member at any depth |
+| `free(p)`, `memcpy(p, q, n)`, `void *v = p;`, `return p;` in a function returning `void *`: a `T *` converted to a pointer to another type | no qualifier that type's pointee lacks, `_Atomic` apart, which C converts to `void *` and reports as incompatible pointer types for any other pointee: `void *` takes none, `const void *` takes `const` |
+| `a.show()` with `show` not const on a receiver that is an lvalue, `a.swap_with(&b)` with a `Self *other` parameter (8.7) | no qualifier: the impl's `Self` is the type without qualifiers |
+
+Reading, initializing (`T c = a;`), taking the address, passing and returning need nothing, and an explicit cast converts with C's meaning and needs nothing. Each use of a generic whose type arguments hold no type parameter, wherever it is written, is checked against the copies it makes, as 8.5 prints them: through the function that hides a generic impl's function (8.6) and the impls that bound calls and operators call (8.7, 8.8). A need its argument breaks is an error at the use, with a note for each use on the way and one at the line with the need. With `ro`, a `Slice<const int>` of a `Slice<T>` whose `sort` calls `sort::sort<T>`, `ro.sort()` reports, `<std>` standing for the library's directory and `…` for a line and column in it:
+
+```text
+main.cove:10:8: error: 'Slice<const int>::sort' cannot be copied: it assigns to a 'const int', which is const (spec 8.4)
+main.cove:5:44: note: through 'std::sort::sort<const int>', used here
+<std>/std/sort.cove:…: note: through 'std::sort::sort_with<const int>', used here
+<std>/std/sort.cove:…: note: through 'std::sort::swap<const int>', used here
+<std>/std/sort.cove:…: note: 'std::sort::swap<const int>' assigns here
+```
+
+With `T first<T>(const T *p) { return *p; }`, `void peek<T>(T *p) { const void *q = p; (void)q; }`, `void copy_box<T>(Box<T> *a, const Box<T> *b) { *a = *b; }` and `struct C { const int k; }`:
+
+| Use | Result |
+| --- | --- |
+| `first<const int>(&n)` | allowed: reading needs nothing |
+| `peek<const int>(&n)` | allowed: `const void *` keeps `const` |
+| `copy_box<C>(&d, &e)` | an error: `struct C` has a `const` member |
+
 A bound adds what its trait declares: its methods (8.7) and, for an operator trait, its operators (8.8).
 
 ### 8.5 Lowering
@@ -1461,7 +1487,7 @@ With `impl<T: Show> Show for Stack<T>`, `Stack<Point>` satisfies `Show` and `Sta
 
 A struct's bounds are repeated by whatever names it with a type parameter: `void f<T>(Sorted<T> *p)` is an error, `void f<T: ops::Ord>(Sorted<T> *p)` is not, and `impl<T> Sorted<T>` is reported once at its head, not again at `Self` inside it. A body is checked once against its bounds, never per copy.
 
-**Calling a bound's methods.** With `T a` and `const T *p`, `a.m(args)` and `p.m(args)` call method `m` of the bound that declares it; exactly one of `T`'s bounds must declare `m`. On `p`, `m` must be const (3.4). Its type is the trait's declaration with `Self` as `T`; type arguments of its own follow its name as for a method (8.6), `a.apply<double>(half)`, and are checked against its bounds. `->` keeps its C meaning and cannot call it, a bound's static functions cannot be called yet, and an operator trait's methods are reached only through their operators (8.8). `Tr::m(p)` with `p` a pointer to a `T` is an error; `p.m()` calls the bound's method. A call's result must be used (6.1). In each copy the call calls the function of the impl for the copy's type, its inline copy (7.5), or its own copy for a generic function: with `T: show::Show`, `x.show()` in the copy for `Point` is `geo__Point__show__Show__show(&x)`.
+**Calling a bound's methods.** With `T a` and `const T *p`, `a.m(args)` and `p.m(args)` call method `m` of the bound that declares it; exactly one of `T`'s bounds must declare `m`. On `p`, `m` must be const (3.4). Its type is the trait's declaration with `Self` as `T`; type arguments of its own follow its name as for a method (8.6), `a.apply<double>(half)`, and are checked against its bounds. `->` keeps its C meaning and cannot call it, a bound's static functions cannot be called yet, and an operator trait's methods are reached only through their operators (8.8). `Tr::m(p)` with `p` a pointer to a `T` is an error; `p.m()` calls the bound's method. A call's result must be used (6.1). A method that is not const, called on a `T`, needs an argument without qualifiers (8.4). In each copy the call calls the function of the impl for the copy's type, its inline copy (7.5), or its own copy for a generic function: with `T: show::Show`, `x.show()` in the copy for `Point` is `geo__Point__show__Show__show(&x)`.
 
 **Trait functions with type parameters.** An impl's function must have as many type parameters as the trait's, with the same set of bounds at each position, and the trait's type once its parameters are read as the impl's. With `trait Mapper { U apply<U>(U (*f)(int)); }` and `trait Picker { U pick<U: ops::Ord>(U a, U b); }`:
 
@@ -1525,7 +1551,7 @@ These defaults were chosen for v0 and are the most likely to change.
 - [ ] **Null-coalescing assignment:** `p ??= q;`, assigning `q` only when `p` is null, as C# has.
 - [ ] **Error-only defer:** `errdefer`, a deferred statement that runs only when the function returns an error, as in Zig. It needs a rule for what counts as an error return, such as a failed `std::error` `Error` among the values.
 
-**Decided: const self.** A method is const when it says so, `int len() const`, as in C++ (3.1), rather than by default, which stays deferred below; calling a method that is not const on a `const` receiver is an error. No method can be declared for a `volatile` or `_Atomic` receiver: calling one on such a receiver, or calling a bound's method that is not const on a `T` in a copy whose type argument brings `const` (`x.show()` in the copy for `const geo::Point`, 8.7), passes a qualified pointer as `self`, which the C compiler reports.
+**Decided: const self.** A method is const when it says so, `int len() const`, as in C++ (3.1), rather than by default, which stays deferred below; calling a method that is not const on a `const` receiver is an error. No method can be declared for a `volatile` or `_Atomic` receiver: calling one on such a receiver passes a qualified pointer as `self`, which the C compiler reports. A bound's method that is not const, called on a `T` lvalue whose type argument is qualified (`x.show()` in the copy for `const geo::Point`, 8.7), is an error at the use that makes the copy (8.4); a copy of a receiver that is not an lvalue is unqualified and takes it.
 
 **Decided: inline hint or force.** `inline` on a function stays a hint: it makes the body visible to callers and leaves the decision to the C compiler. Forcing belongs to the call site: `[[inline]]` before a statement always inlines its Cove calls (7.5).
 

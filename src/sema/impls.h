@@ -21,6 +21,7 @@ namespace cove {
 struct Module;
 struct SemType;
 struct TagInfo;
+class TypeTable;
 
 /** One impl block after collection. */
 struct ImplInfo {
@@ -125,6 +126,16 @@ ImplLookup lookup_impl_function(const ImplTable &table, const Symbol &type, cons
  * hides it; for a generic's symbol and an instance's function, the function it hides (spec 8.6).
  */
 const Symbol *hiding_function(const ImplTable &table, const Symbol &type, const Symbol &function);
+
+/** The function a use copies, and its type arguments: its impl's, then its own (spec 8.6). */
+struct CopiedFunction {
+    const Symbol *function = nullptr;
+    std::vector<const SemType *> args;
+};
+
+/** The function a use of `generic` with `args` copies: the function that hides it, if any (spec 8.6), else itself. */
+CopiedFunction copied_function(const ImplTable &table, TypeTable &types, const Symbol &generic,
+                               std::vector<const SemType *> args);
 
 /** The impl of `trait` for `type`, or null. Scope is not checked. */
 const ImplInfo *find_trait_impl(const ImplTable &table, const Symbol &type, const Symbol &trait);

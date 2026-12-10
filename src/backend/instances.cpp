@@ -15,13 +15,6 @@ namespace cove {
 
 namespace {
 
-/**
- * The most levels of pointers, function types and instances a type argument may nest. A generic that calls itself
- * with a growing argument (`grow<T *>` inside `grow<T>`) would print copies for ever; this ends it after 32 copies.
- * It is far beyond a type written by hand (`char ****` is 5 levels, `List<List<Pair<int, int>>>` is 3).
- */
-constexpr size_t MAX_TYPE_ARGUMENT_DEPTH = 32;
-
 Instances *active = nullptr;
 
 /**
@@ -36,20 +29,6 @@ std::string spelled_arguments(const std::vector<const SemType *> &args) {
     }
 
     return text;
-}
-
-/** How deeply `type` nests pointers, function types and instances. */
-size_t nesting(const SemType *type) {
-    size_t deepest = 0;
-
-    for (const SemType *part : type_parts(type)) {
-        deepest = std::max(deepest, nesting(part));
-    }
-
-    bool adds_level = type->kind == SemKind::Pointer || type->kind == SemKind::Function ||
-                      (type->kind == SemKind::Tag && !type->tag->type_args.empty());
-
-    return deepest + (adds_level ? 1 : 0);
 }
 
 /**
@@ -142,7 +121,8 @@ std::vector<const SemType *> Instances::substituted(const std::vector<const SemT
 
 /** True if `args` nest at most MAX_TYPE_ARGUMENT_DEPTH levels; else report that instantiating `generic` never ends. */
 bool Instances::fits(const std::vector<const SemType *> &args, const Symbol &generic) const {
-    bool deep = std::ranges::any_of(args, [](const SemType *arg) { return nesting(arg) > MAX_TYPE_ARGUMENT_DEPTH; });
+    bool deep =
+        std::ranges::any_of(args, [](const SemType *arg) { return type_nesting(arg) > MAX_TYPE_ARGUMENT_DEPTH; });
 
     if (deep) {
         error(generic.loc, "instantiating '" + generic.name + "' does not end: its type arguments nest more than " +
@@ -275,18 +255,11 @@ std::string Instances::function_named(const Expr *arg) {
  */
 std::string Instances::copy_name(const Symbol &generic, std::vector<const SemType *> args, const Expr *inline_call,
                                  std::vector<std::string> functions) {
-    const std::vector<TypeParam> *head = generic.impl_type_params();
-    auto own_args = args.begin() + static_cast<std::ptrdiff_t>(head != nullptr ? head->size() : 0);
-    const Symbol *hider = nullptr;
-
-    if (head != nullptr) {
-        TagInfo &instance = _types.instance_tag(*generic.impl->type, {args.begin(), own_args});
-        const Symbol *own = impl_type_symbol(_impls, _types.tag_type(instance));
-        hider = own != nullptr ? hiding_function(_impls, *own, generic) : nullptr;
-    }
+    auto [copied, copied_args] = copied_function(_impls, _types, generic, args);
+    const Symbol *hider = copied != &generic ? copied : nullptr;
 
     if (hider != nullptr && hider->is_generic()) {
-        return copy_name(*hider, {own_args, args.end()}, inline_call, std::move(functions));
+        return copy_name(*hider, std::move(copied_args), inline_call, std::move(functions));
     }
 
     if (hider != nullptr) {

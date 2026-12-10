@@ -230,8 +230,8 @@ bool Checker::reject_type_parameter(const SemType *operand, const SemType *other
 
 /**
  * Report converting `value` to `target` when either is a type parameter and they differ (spec 8.4), or when both are
- * vectors of different lane counts, also behind as many pointers (spec 7.11). Every implicit conversion the checker
- * sees calls it.
+ * vectors of different lane counts, also behind as many pointers (spec 7.11), and record what a `T *` converted to
+ * another pointer type needs of T's argument. Every implicit conversion the checker sees calls it.
  */
 void Checker::check_type_parameter_conversion(const SemType *target, const SemType *value, const Loc &loc) {
     bool involved = target->kind == SemKind::Param || value->kind == SemKind::Param;
@@ -242,7 +242,16 @@ void Checker::check_type_parameter_conversion(const SemType *target, const SemTy
     }
 
     const SemType *to = target;
-    const SemType *from = value;
+    const SemType *from = _types.decayed(value);
+
+    // A `T *` converted to a pointer to another type needs the qualifiers of T's argument there (spec 8.4); one the
+    // body itself drops, as from a `const T *` to a `void *`, the C compiler reports in every copy.
+    bool param_pointer = to->kind == SemKind::Pointer && from->kind == SemKind::Pointer &&
+                         from->base->kind == SemKind::Param && to->base->kind != SemKind::Param;
+
+    if (param_pointer && (from->base->quals & ~to->base->quals) == 0) {
+        note_copy_need(*from->base->param, to, false, loc);
+    }
 
     while (to->kind == SemKind::Pointer && from->kind == SemKind::Pointer) {
         to = to->base;
@@ -327,6 +336,8 @@ const SemType *Checker::assign_type(Expr *expr) {
     } else {
         check_type_parameter_conversion(target, value, expr->loc);
     }
+
+    note_assigned(target, expr->loc);
 
     if (expr->op == "=") {
         convert_literal_to_str(expr->rhs, target);

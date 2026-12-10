@@ -4,7 +4,7 @@
 
 ## Decisions
 
-Slices (user decisions, 2026-12-06): `Slice<T>` is planned and built before the compiler port, so that the port does not settle on pointer and count pairs (ROADMAP.md, Completing tier 1). It is held to the standard for new std modules ([SIMD in std](simd-in-std.md)). A write through a `Slice<const T>`, such as `s.sort()` on one, is to be reported at the call by the compiler plan `const-type-arguments` (generics.md, Known gaps, until it lands).
+Slices (user decisions, 2026-12-06): `Slice<T>` is planned and built before the compiler port, so that the port does not settle on pointer and count pairs (ROADMAP.md, Completing tier 1). It is held to the standard for new std modules ([SIMD in std](simd-in-std.md)). A write through a `Slice<const T>`, such as `s.sort()` on one, is reported at the call (spec 8.4, since plan `const-type-arguments`).
 
 ## Plan choices
 

@@ -21,7 +21,8 @@
 // check_expr.cpp (expression types, auto-deref), check_type.cpp (semantic types, member lookup), check_impl.cpp
 // (trait conformance, method calls), check_compose.cpp (composed fields, designated initializers) and
 // check_results.cpp (multiple return values), check_inline.cpp (inlining), check_constant.cpp (the values of integer
-// constants), check_exact.cpp ([[exact]] parameters) and check_c_names.cpp (Cove's C names against the C files).
+// constants), check_exact.cpp ([[exact]] parameters), check_c_names.cpp (Cove's C names against the C files) and
+// check_copies.cpp (what generic bodies need of their type arguments).
 
 namespace cove {
 
@@ -221,6 +222,37 @@ struct InlineCall {
     const Decl *caller = nullptr;  // the function whose body holds the call
 };
 
+/**
+ * What a generic body needs of the argument of `param` (spec 8.4): with no `target` and not `to_self`, a modifiable
+ * type, since the body assigns to a value holding it; else no qualifier the pointee of `target`, the pointer type a
+ * `T *` converts to, lacks, or with `to_self` no qualifier, as for a bound's `Self *`.
+ */
+struct CopyNeed {
+    const TypeParam *param = nullptr;
+    const SemType *target = nullptr;
+    bool to_self = false;
+    Loc loc;
+};
+
+/**
+ * A use a copy of a body makes (spec 8.5): the generic function `function` with `args`, its impl's then its own, or,
+ * with `trait`, the function `method` of `trait`'s impl for `receiver`, with its own `args` (spec 8.7, 8.8).
+ */
+struct CopyUse {
+    const Symbol *function = nullptr;
+    const Symbol *trait = nullptr;
+    std::string method;
+    const SemType *receiver = nullptr;
+    std::vector<const SemType *> args;
+    Loc loc;
+};
+
+/** What a function body needs of the arguments of its copies, and the uses it makes that hold a type parameter. */
+struct CopyFacts {
+    std::vector<CopyNeed> needs;
+    std::vector<CopyUse> uses;
+};
+
 /** A scope that jumps leave (spec 7.12): a block with the `defer`s passed so far, a loop, a switch or a deferred statement. */
 struct JumpScope {
     const Stmt *stmt = nullptr;
@@ -255,6 +287,9 @@ public:
 
     /** Check every call of an `[[inline]]` statement, once every body is checked, and mark the copies (spec 7.5). */
     void check_inline_calls();
+
+    /** Check each use whose type arguments are concrete against the copies it makes, once every body is (spec 8.4). */
+    void check_copy_needs();
 
     /** Check each Cove declaration's C name against the C of every module, once every type is known (spec 3.6). */
     void check_c_names();
@@ -380,7 +415,7 @@ private:
     const SemType *operand_type(Expr *expr);
     static bool reject_type_parameter(const SemType *operand, const SemType *other, const Loc &loc,
                                       const std::string &what);
-    static void check_type_parameter_conversion(const SemType *target, const SemType *value, const Loc &loc);
+    void check_type_parameter_conversion(const SemType *target, const SemType *value, const Loc &loc);
     void check_call_arguments(const Expr *call, const SemType *function, size_t skipped,
                               const Decl *declaration);
     static void report_argument_count(const Expr *call, size_t needed, size_t given, bool at_least);
@@ -508,6 +543,17 @@ private:
     static void check_inline_function(const Decl &function);
     static void check_generic_function(const Decl &function);
 
+    // check_copies.cpp: what generic bodies need of their type arguments (spec 8.4)
+    void note_assigned(const SemType *target, const Loc &loc);
+    void note_copy_need(const TypeParam &param, const SemType *target, bool to_self, const Loc &loc);
+    void note_copy_use(CopyUse use);
+    void note_self_pointers(const Expr *call, const Decl &declared, const SemType *bound_type, const Symbol &trait);
+    void check_copies_of(const CopyUse &root);
+    std::optional<CopiedFunction> copied_by(const CopyUse &use, const Substitution &substitution);
+    std::string broken_need(const CopyNeed &need, const Substitution &substitution);
+    bool modifiable(const SemType *type);
+    void held_params(const SemType *type, std::vector<const TypeParam *> &out);
+
     /** The program being checked, whose mocks check_mock records (spec 7.9). */
     Program &_program;
 
@@ -552,6 +598,12 @@ private:
 
     /** How many misplaced multi-value calls were reported, so a later error about the same value can be skipped. */
     int _misplaced_calls = 0;
+
+    /** What each function body, by its declaration, needs of its copies' arguments and its CopyFacts::uses (8.4). */
+    std::unordered_map<const Decl *, CopyFacts> _copy_facts;
+
+    /** The uses whose type arguments hold no type parameter, in the order checked (check_copy_needs). */
+    std::vector<CopyUse> _copy_roots;
 
     /** The calls of `[[inline]]` statements, in the order checked. */
     std::vector<InlineCall> _inline_calls;

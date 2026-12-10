@@ -513,6 +513,8 @@ const SemType *Checker::bound_method_call_type(Expr *call, const MemberLookup &f
     call->bound_trait = &trait;
     call->receiver_type = _types.without_quals(found.bound_type);
     call->receiver = receiver_kind(member);
+    note_copy_use(CopyUse{nullptr, &trait, name, call->receiver_type, member->name.type_arg_types, member->member.loc});
+    note_self_pointers(call, *found.declared, found.bound_type, trait);
     check_const_receiver(receiver_quals(member), *found.declared, member->member.loc);
     check_call_arguments(call, member->sem, 1, found.declared);
 
@@ -657,6 +659,7 @@ const SemType *Checker::record_operator(Expr *expr, const OperatorTrait &entry, 
     std::string method(entry.method);
     const Symbol *function = impl != nullptr && impl->functions.contains(method) ? impl->functions.at(method) : nullptr;
     note_impl_call(Ident{trait.name + "::" + method, expr->loc}, function);
+    note_copy_use(CopyUse{nullptr, &trait, method, type, {}, expr->loc});
     expr->receiver = addressable(expr->lhs) ? ReceiverKind::Address : ReceiverKind::Temporary;
     expr->rhs_receiver = addressable(expr->rhs) ? ReceiverKind::Address : ReceiverKind::Temporary;
 

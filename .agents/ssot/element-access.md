@@ -14,4 +14,3 @@ Plan choices of `plans/implemented/std-const-element-access.md`, not the user's 
 
 - A write through a read-only accessor's result is reported by the C compiler at the Cove line, in its words and spelling: `cannot assign to return value because function 'std__pool__Pool__at__main__Node' returns a const value` names the copy's C name, its column is the generated C's, and storing the result in a `T *` is only a warning (`discards qualifiers`) without `-Werror`.
 - `Map::next` is const and returns a writable `Entry<K, V> *`, so a `const` map's keys and values can be changed through it, until std-iteration-convention applies the rule to iteration.
-- A `.sort()` on `v.as_slice()`, a `Slice<const T>`, is reported by the C compiler only inside `std::sort`'s copy, not at the call; the spelling is `v.as_slice_mut().sort()`. It is the gap [Generics](generics.md) records for a const type argument, until plan `const-type-arguments` reports it at the use.

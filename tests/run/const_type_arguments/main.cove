@@ -1,0 +1,42 @@
+// Const type arguments (spec 8.4): uses whose copies take a qualified argument, which Cove allows and the C compiler
+// accepts under the strict flags: reads, a function of an impl on one instance that hides the generic one, a method
+// that is not const on a temporary receiver, and an `_Atomic` pointer converted to `void *`.
+import std::io;
+import std::libc::stdlib;
+
+struct Point { int x; int y; }
+trait Show { int show(); }
+impl Show for Point {
+    int show() {
+        self.x++;
+
+        return self.x;
+    }
+}
+
+struct Box<T> { T v; }
+impl<T> Box<T> { void set(T x) { self.v = x; } }
+impl Box<const int> { void set(const int x) { (void)x; } }
+
+void fill<T>(Box<T> *b, T x) { b.set(x); }
+T first<T>(const T *p) { return *p; }
+int peek<T>(T *p) {
+    const void *q = p;
+
+    return q != nullptr;
+}
+T get<T>(T v) { return v; }
+int show_copy<T: Show>(T x) { return get<T>(x).show(); }
+void drop<T>(T *p) { free(p); }
+
+int main(void) {
+    Box<const int> b = { 1 };
+    fill<const int>(&b, 2);
+    const int n = 3;
+    const Point c = { 4, 5 };
+    _Atomic int *a = malloc(sizeof(int));
+    io::printf("%d %d %d %d\n", b.v, first<const int>(&n), peek<const int>(&n), show_copy<const Point>(c));
+    drop<_Atomic int>(a);
+
+    return 0;
+}
