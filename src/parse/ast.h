@@ -272,6 +272,10 @@ struct Param {
     Type *type = nullptr;
     Attributes attrs;
 
+    /** `inline` among its specifiers: a copy of its generic function per function its argument names (spec 8.1). */
+    bool is_inline = false;
+    Loc inline_loc;  // Parser: the `inline` token, where the checker reports a misplaced one
+
     /** Type checking: the parameter's type after adjustment, for cove check --index; null until checked. */
     const SemType *sem = nullptr;
 };
@@ -483,6 +487,7 @@ struct DeclGroup {
     Attributes attrs;
     uint8_t storage = 0;
     bool is_inline = false;
+    Loc inline_loc;  // Parser: the `inline` token, which a parameter's errors point at
     Type *align_type = nullptr;
     Expr *align_expr = nullptr;
     Type *base = nullptr;

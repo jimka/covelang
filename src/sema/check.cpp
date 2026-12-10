@@ -131,9 +131,13 @@ void Checker::check_group(DeclGroup *group) {
                                   "object (spec 7.1)");
         }
 
-        // Only the parameters of a function declared at file scope, in an impl or in a trait may be [[exact]].
-        check_derived_exprs(decl->type,
-                            decl->is_function() && (group->storage & STORAGE_TYPEDEF) == 0 && _function == nullptr);
+        // Only the parameters of a function declared at file scope, in an impl or in a trait may be [[exact]], and of
+        // one of them that is generic, outside a trait and a trait impl, `inline`.
+        bool declares = decl->is_function() && (group->storage & STORAGE_TYPEDEF) == 0 && _function == nullptr;
+        const Symbol *sym = decl->sym;
+        bool splits = declares && sym != nullptr && sym->is_generic() &&
+                      (sym->impl == nullptr || sym->impl->trait == nullptr);
+        check_derived_exprs(decl->type, declares, splits);
         check_expr(decl->bit_width);
         // Also reports a vector typedef's problems when nothing uses it (spec 7.11).
         decl->sem = decl_type(decl);
@@ -197,12 +201,20 @@ void Checker::check_type_exprs(Type *type) {
     check_base_exprs(innermost(type));
 }
 
+/** Check the expressions inside each written type argument, of a type or of a name in an expression (spec 8.6). */
+void Checker::check_type_args(const std::vector<Type *> &args) {
+    for (Type *arg : args) {
+        check_type_exprs(arg);
+    }
+}
+
 /**
  * Check the expressions inside the layers a declarator added: array sizes and parameter types. A parameter marked
  * [[exact]] is an error but in the first layer of a function's own declaration, `declares_function` (spec 7.13), as
- * the rule sees only the calls of a declared function.
+ * the rule sees only the calls of a declared function; one marked `inline` but there in a generic function whose copies
+ * the mark may split, `splits_copies`, and of a pointer-to-function type (spec 8.1).
  */
-void Checker::check_derived_exprs(Type *type, bool declares_function) {
+void Checker::check_derived_exprs(Type *type, bool declares_function, bool splits_copies) {
     for (bool own = declares_function; type != nullptr && is_derived(type->kind); type = type->base, own = false) {
         if (type->kind == TypeKind::Array) {
             check_expr(type->array_size);
@@ -216,6 +228,18 @@ void Checker::check_derived_exprs(Type *type, bool declares_function) {
                     error(exact->loc, "'[[exact]]' marks a parameter of a function declared at file scope, in an "
                                       "impl or in a trait; a function pointer, a typedef or a block-scope declaration "
                                       "takes none (spec 7.13)");
+                }
+
+                if (param.is_inline && !(own && splits_copies)) {
+                    error(param.inline_loc, "'inline' marks a parameter of a generic function defined at file scope "
+                                            "or in an impl, whose copies it splits; a function that is not generic, a "
+                                            "trait's or a trait impl's function, a function pointer, a typedef or a "
+                                            "block-scope declaration takes none (spec 8.1)");
+                } else if (const SemType *passed = param.is_inline ? param_type(param) : nullptr;
+                           passed != nullptr && (passed->kind != SemKind::Pointer ||
+                                                 passed->base->kind != SemKind::Function)) {
+                    error(param.inline_loc, "'inline' marks a parameter whose type is a pointer to a function, so "
+                                            "that each function passed gets its own copy (spec 8.1)");
                 }
             }
         }
@@ -254,9 +278,7 @@ void Checker::check_base_exprs(Type *type) {
 
         break;
     case TypeKind::Named:
-        for (Type *arg : type->name.type_args) {
-            check_type_exprs(arg);
-        }
+        check_type_args(type->name.type_args);
 
         if (!type->name.type_args.empty()) {
             lower_base(type);

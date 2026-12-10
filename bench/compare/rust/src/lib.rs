@@ -79,6 +79,20 @@ pub unsafe extern "C" fn rust_sort(inp: *mut Inputs, n: usize) {
     }
 }
 
+/// sort_unstable_by of a copy of in.ints, descending by a closure, n times; the last copy stays sorted in in.sorted.
+#[no_mangle]
+pub unsafe extern "C" fn rust_sort_by(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+
+    for _ in 0..n {
+        let ints = slice::from_raw_parts(inp.ints, inp.int_count);
+        let sorted = slice::from_raw_parts_mut(inp.sorted, inp.int_count);
+        sorted.copy_from_slice(ints);
+        sorted.sort_unstable_by(|a, b| b.cmp(a));
+        keep(sorted.as_ptr());
+    }
+}
+
 /// The keys, all 2 * key_count of them, and a map of the first key_count, key i mapped to i.
 struct RustMap<S> {
     keys: Vec<&'static [u8]>,

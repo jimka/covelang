@@ -48,6 +48,7 @@ typedef struct Inputs {
 typedef void (*Loop)(Inputs *in, size_t n);
 
 void cxx_sort(Inputs *in, size_t n);
+void cxx_sort_by(Inputs *in, size_t n);
 void cxx_map_get(Inputs *in, size_t n);
 void cxx_absl_map_get(Inputs *in, size_t n);
 void cxx_map_put(Inputs *in, size_t n);
@@ -59,6 +60,7 @@ void cxx_parse_double(Inputs *in, size_t n);
 void cxx_hash(Inputs *in, size_t n);
 void cxx_find(Inputs *in, size_t n);
 void rust_sort(Inputs *in, size_t n);
+void rust_sort_by(Inputs *in, size_t n);
 void rust_map_get_sip(Inputs *in, size_t n);
 void rust_map_get_fold(Inputs *in, size_t n);
 void rust_map_put_sip(Inputs *in, size_t n);
@@ -78,6 +80,7 @@ void rust_count(Inputs *in, size_t n);
 void rust_find_memmem(Inputs *in, size_t n);
 void rust_find_str(Inputs *in, size_t n);
 void zig_sort(Inputs *in, size_t n);
+void zig_sort_by(Inputs *in, size_t n);
 void zig_map_get(Inputs *in, size_t n);
 void zig_map_put(Inputs *in, size_t n);
 void zig_format_int(Inputs *in, size_t n);

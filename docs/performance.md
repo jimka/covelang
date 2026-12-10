@@ -1,9 +1,11 @@
 # How std compares
 
 `make bench-compare` measures the standard library against the C library, C++, Rust and Zig doing the same work: sorting
-100,000 ints, map lookups and inserts, formatting and parsing numbers, hashing, CRC-32, UTF-8 validation and counting,
-and substring search. Each comparison sets one std function against one contender, timed by the same clock on the same
-inputs, and the table gives both times and their ratio. The figures below are one run of it, pasted whole.
+100,000 ints, by `<` and by a comparator, map lookups and inserts, formatting and parsing numbers, hashing, CRC-32,
+UTF-8 validation and counting, and substring search. Each comparison sets one std function against one contender, timed
+by the same clock on the same inputs, and the table gives both times and their ratio. The figures below are one run of
+it, pasted whole, but for the `sort::sort_with` rows, which come from a later run on the same machine and setup, the
+same day, with that function added.
 
 ## Results
 
@@ -78,6 +80,10 @@ default
 | sort::sort 100000 ints | std::sort (C++) | 992446.56 ±2.5% | 959628.94 ±1.7% | 975928.00 ±2.4% | 3693415.00 ±3.3% | – | 3.72 | 3.89 | 3.71 | – |
 | sort::sort 100000 ints | sort_unstable (Rust) | 956466.75 ±1.5% | 946522.88 ±1.5% | 963213.94 ±2.0% | 924194.06 ±1.0% | 916028.62 ±1.1% | 0.966 | 0.98 | 0.965 | 0.965 |
 | sort::sort 100000 ints | mem.sortUnstable (Zig) | 940640.75 ±2.7% | 941480.75 ±1.1% | 946990.50 ±2.0% | 3591298.25 ±0.4% | – | 3.82 | 3.89 | 3.87 | – |
+| sort::sort_with 100000 ints | qsort (C) | 933825.50 ±1.4% | 938049.81 ±3.6% | 924810.25 ±1.9% | 7081945.50 ±1.7% | – | 7.58 | 7.52 | 7.6 | – |
+| sort::sort_with 100000 ints | std::sort, lambda (C++) | 947584.06 ±2.3% | 944084.44 ±1.6% | 936124.62 ±1.3% | 3567020.50 ±0.6% | – | 3.76 | 3.85 | 3.81 | – |
+| sort::sort_with 100000 ints | sort_unstable_by (Rust) | 948685.69 ±0.8% | 946980.94 ±0.8% | 951970.62 ±1.8% | 915070.56 ±0.9% | 908906.38 ±2.0% | 0.965 | 0.969 | 0.956 | 0.969 |
+| sort::sort_with 100000 ints | mem.sortUnstable, sort.desc (Zig) | 930665.12 ±1.4% | 927126.75 ±0.9% | 934201.50 ±1.5% | 3567767.25 ±1.3% | – | 3.83 | 3.84 | 3.85 | – |
 | validate 64 KiB ASCII | simdutf (C++) | 3395.18 ±0.6% | 1753.78 ±1.4% | 1742.97 ±2.4% | 610.83 ±1.4% | – | 0.18 | 0.352 | 0.349 | – |
 | validate 64 KiB ASCII | str::from_utf8 (Rust) | 3495.36 ±1.6% | 1744.32 ±2.7% | 1752.57 ±1.3% | 902.58 ±2.3% | 881.39 ±2.4% | 0.258 | 0.507 | 0.996 | 0.503 |
 | validate 64 KiB ASCII | unicode.utf8ValidateSlice (Zig) | 3488.03 ±1.6% | 1727.76 ±1.4% | 1753.71 ±3.0% | 1741.12 ±1.6% | – | 0.499 | 1 | 0.997 | – |
@@ -154,6 +160,10 @@ x86-64-v3
 | sort::sort 100000 ints | std::sort (C++) | 954151.56 ±2.8% | 953794.56 ±1.4% | 936027.50 ±1.2% | 3652383.00 ±2.8% | – | 3.83 | 3.81 | 3.91 | – |
 | sort::sort 100000 ints | sort_unstable (Rust) | 945900.88 ±2.9% | 942436.12 ±1.4% | 939075.50 ±1.9% | 936178.56 ±1.4% | 934316.31 ±1.6% | 0.99 | 0.982 | 1 | 0.981 |
 | sort::sort 100000 ints | mem.sortUnstable (Zig) | 931341.50 ±1.1% | 932885.12 ±1.7% | 933034.62 ±2.3% | 3496577.75 ±2.2% | – | 3.75 | 3.77 | 3.8 | – |
+| sort::sort_with 100000 ints | qsort (C) | 931184.50 ±2.8% | 933829.00 ±1.3% | 929048.50 ±1.9% | 7114463.00 ±2.3% | – | 7.64 | 7.55 | 7.58 | – |
+| sort::sort_with 100000 ints | std::sort, lambda (C++) | 943025.06 ±3.3% | 937489.12 ±0.7% | 933338.56 ±0.6% | 3598766.25 ±2.5% | – | 3.82 | 3.8 | 3.8 | – |
+| sort::sort_with 100000 ints | sort_unstable_by (Rust) | 931420.75 ±1.5% | 934077.44 ±0.9% | 928002.25 ±0.9% | 911156.06 ±1.6% | 903930.44 ±1.0% | 0.978 | 0.974 | 0.989 | 0.968 |
+| sort::sort_with 100000 ints | mem.sortUnstable, sort.desc (Zig) | 931541.25 ±1.7% | 928005.69 ±0.4% | 925193.94 ±0.3% | 3454814.00 ±1.3% | – | 3.71 | 3.73 | 3.74 | – |
 | validate 64 KiB ASCII | simdutf (C++) | 736.56 ±1.7% | 753.43 ±0.9% | 735.03 ±0.7% | 618.26 ±2.1% | – | 0.839 | 0.814 | 0.83 | – |
 | validate 64 KiB ASCII | str::from_utf8 (Rust) | 745.66 ±1.3% | 754.64 ±1.2% | 746.09 ±1.3% | 884.97 ±2.1% | 893.50 ±1.6% | 1.19 | 1.17 | 2.31 | 1.19 |
 | validate 64 KiB ASCII | unicode.utf8ValidateSlice (Zig) | 746.42 ±1.8% | 758.44 ±0.9% | 751.37 ±1.3% | 879.70 ±2.0% | – | 1.18 | 1.15 | 1.17 | – |

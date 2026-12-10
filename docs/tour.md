@@ -477,7 +477,7 @@ Each function that can fail returns its values, then an `io::Error` ([std::error
 
 - **Pools:** `import std::pool;` gives `Pool<T>` and `Handle<T>`, a 4-byte link to an item in the pool that copies freely: a list node holds `Handle<Node> next;` instead of `Node *next;`. `Handle<Node> h, Error e = p.add(node);` adds an item, `p.at(h)` is its address and `p.remove(h)` frees its slot for reuse. [The reference](std/pool.md) has the details.
 - **Hashing:** `import std::hash;` gives the trait `Hash`, which the integer types, `void *`, `Str` and `String` have, so `s.hash(0)` hashes a string's bytes and a map's generic code hashes any key bounded on `hash::Hash`. `hash::rapidhash(data, size, seed)` hashes bytes, and `crc32::update(crc, data, size)`, from `import std::hash::crc32;`, is zlib's CRC-32. [The reference](std/hash.md) has the details.
-- **Sorting:** `import std::sort;` gives `sort::sort<int>(a, n)`, which sorts any type with `<` (a struct through its `impl ops::Ord`) with the comparison inlined, and `size_t i, bool found = sort::search<int>(a, n, key);`, or `v.as_slice().sort()` with no type argument. [The reference](std/sort.md) has the details.
+- **Sorting:** `import std::sort;` gives `sort::sort<int>(a, n)`, which sorts any type with `<` (a struct through its `impl ops::Ord`) with the comparison inlined, and `size_t i, bool found = sort::search<int>(a, n, key);`, or `v.as_slice().sort()` with no type argument. `sort::sort_with<Person>(people, n, by_age)` sorts by a comparator, inlined too where the C compiler sees its body (in the calling module, or with link-time optimization, the release default), and `sort::search_with<Person, int>(people, n, 42, age_is)` searches by a key of any type, such as a field. [The reference](std/sort.md) has the details.
 - **Maps:** `import std::map;` gives the hash map `Map<K, V>` for keys with `hash::Hash` and `ops::Eq`, which integers, `Str` and `String` have. `Map<Str, int> m = {};` is empty; `Error e = m.put("x", 1);` sets a value, `int *v = m.get("x");` finds it (null when absent), `int *v, bool found, Error e = m.insert("x");` finds or adds it with one hash, and `m.remove("x");` removes it. `std::set`'s `Set<K>` is the same table with keys only. [The reference](std/map.md) has the details.
 - **Numbers as text:** `import std::fmt;` gives `fmt::format_double(buf, x)`, which writes the shortest text that reads back as `x` into a `char buf[fmt::BUFFER_SIZE]`, null-terminated, and returns its length: `0.30000000000000004` for `0.1 + 0.2`, `100` for `100.0`. `fmt::format_int` and `fmt::format_uint` write integers, and `fmt::append_double(&s, x)` and its siblings append to a `String`. `double x, fmt::Error e = fmt::parse_double(text);` reads a `Str` back, correctly rounded, and `fmt::parse_int(text, 10)` an integer. [The reference](std/fmt.md) has the details.
 
@@ -551,7 +551,7 @@ void push<T>(Stack<T> *s, T value) {
 
 T top<T>(const Stack<T> *s) { return s->items[s->count - 1]; }
 
-T max<T>(T a, T b, bool (*less)(T, T)) { return less(a, b) ? b : a; }
+T max<T>(T a, T b, inline bool (*less)(T, T)) { return less(a, b) ? b : a; }
 ```
 
 ```cove
@@ -563,7 +563,7 @@ int n = box::top<int>(&s);                                // 7
 const char *word = box::max<const char *>("pear", "apple", less_str);
 ```
 
-Cove makes one copy of `push` for each type it is used with, `box__push__int` here, and one struct per instance, `struct box__Stack__int`, so `Stack<int>` costs what a hand-written stack of `int` costs. A generic body is checked once, for every type at once: it can copy, assign, take the address of and take the size of a `T`, but not add or compare two of them, which is why `max` takes a `less` function; a bound lifts that, as [Bounds and operators](#bounds-and-operators) shows. The rules are in [spec 8](spec.md#8-generics).
+Cove makes one copy of `push` for each type it is used with, `box__push__int` here, and one struct per instance, `struct box__Stack__int`, so `Stack<int>` costs what a hand-written stack of `int` costs. A generic body is checked once, for every type at once: it can copy, assign, take the address of and take the size of a `T`, but not add or compare two of them, which is why `max` takes a `less` function; a bound lifts that, as [Bounds and operators](#bounds-and-operators) shows. `inline` on `less` gives each function passed there a copy of `max` of its own, `box__max__const_char_ptr__fn__main__less_str` here, so the C compiler can inline it however many functions a module passes; a variable passed there calls the shared copy. The rules are in [spec 8](spec.md#8-generics).
 
 ### Methods on generic structs
 

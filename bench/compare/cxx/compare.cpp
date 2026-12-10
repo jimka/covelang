@@ -130,6 +130,15 @@ extern "C" void cxx_sort(Inputs *in, size_t n) {
     }
 }
 
+/** std::sort of a copy of in->ints, descending by a lambda, n times; the last copy stays sorted in in->sorted. */
+extern "C" void cxx_sort_by(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        std::memcpy(in->sorted, in->ints, in->int_count * sizeof(int));
+        std::sort(in->sorted, in->sorted + in->int_count, [](int a, int b) { return a > b; });
+        keep(in->sorted);
+    }
+}
+
 /** A map of in's keys, a std::unordered_map with std::hash. */
 extern "C" void *cxx_map_new(const Inputs *in) { return build<CxxMap>(in); }
 

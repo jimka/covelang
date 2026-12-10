@@ -877,6 +877,8 @@ void Parser::check_specifiers_allowed(const DeclGroup &spec, DeclContext ctx) co
     case DeclContext::ForInit:
         break;
     case DeclContext::Param:
+        storage_ok = spec.storage == 0;    // `inline` marks a parameter whose functions split copies (spec 8.1)
+        break;
     case DeclContext::Member:
     case DeclContext::TypeName:
         storage_ok = spec.storage == 0 && !spec.is_inline;
@@ -916,8 +918,9 @@ bool Parser::parse_storage_or_function_specifier(DeclGroup &spec) {
         }
     }
 
-    if (accept("inline")) {
+    if (Loc at = peek().loc; accept("inline")) {
         spec.is_inline = true;
+        spec.inline_loc = at;
 
         return true;
     }
@@ -1378,6 +1381,8 @@ void Parser::parse_parameter_list(Type *function) {
         param.type = parse_declarator(spec.base, DeclaratorMode::Either, name);
         param.name = name.name;
         param.attrs = spec.attrs;
+        param.is_inline = spec.is_inline;
+        param.inline_loc = spec.inline_loc;
         append(param.attrs, name.attrs);
 
         if (!name.name.name.empty()) {

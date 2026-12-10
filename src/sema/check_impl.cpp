@@ -457,6 +457,7 @@ const SemType *Checker::generic_call_type(Expr *call, NamePath &written, const L
  */
 bool Checker::own_type_arguments(NamePath &written, const Loc &loc, const std::string &name,
                                  const std::vector<TypeParam> &own) {
+    check_type_args(written.type_args);
     size_t given = written.type_args.size();
     size_t count = own.size();
     std::string counted = std::to_string(count) + (count == 1 ? " type argument" : " type arguments");

@@ -71,3 +71,32 @@ grep -q '^\[\[maybe_unused\]\] static inline int names__Vec__first__int(.*) {' b
 grep -q '^\[\[maybe_unused\]\] static inline typeof_unqual(.*) names__id__const_int(.*) {' build/debug/c/main.c
 grep -q '^\[\[maybe_unused\]\] static inline int names__id__int(.*) {' build/debug/c/names.cove.h
 grep -q '^\[\[maybe_unused\]\] static int names__same__int(.*) {' build/debug/c/main.c
+
+# Each function an `inline` parameter receives gets its own copy, whose call passing the parameter on calls the inner
+# generic's copy for the same function; a copy for a variable is the shared one, without the suffix (spec 8.5).
+printf 'int twice_apply<T>(T x, inline int (*f)(T)) { return 2 * f(x); }\nint apply<T>(T x, inline int (*f)(T)) { return f(x) + twice_apply<T>(x, f); }\n' >source/util.cove
+printf 'import std::io;\nimport util;\n\nstatic int twice(int x) { return 2 * x; }\nstatic int thrice(int x) { return 3 * x; }\n\nint main() {\n    io::printf("%%d %%d\\n", util::apply<int>(1, twice), util::apply<int>(1, thrice));\n\n    return 0;\n}\n' >source/main.cove
+prints '6 9' "$COVE" run
+for name in util__apply__int__fn__main__twice util__apply__int__fn__main__thrice util__twice_apply__int__fn__main__twice \
+    util__twice_apply__int__fn__main__thrice; do
+    test "$(grep -c "^\[\[maybe_unused\]\] static int $name(.*) {" build/debug/c/main.c)" = 1
+done
+test "$(grep -c '^\[\[maybe_unused\]\] static int util__\(twice_\)\?apply__int(.*) {' build/debug/c/main.c)" = 0
+sed -i 's/^int main() {$/int main() {\n    int (*pick)(int) = thrice;/; s/util::apply<int>(1, thrice)/util::apply<int>(1, pick)/' source/main.cove
+prints '6 9' "$COVE" run
+test "$(grep -c '^\[\[maybe_unused\]\] static int util__apply__int(.*) {' build/debug/c/main.c)" = 1
+test "$(grep -c '^\[\[maybe_unused\]\] static int util__twice_apply__int(.*) {' build/debug/c/main.c)" = 1
+test "$(grep -c '__fn__main__thrice' build/debug/c/main.c)" = 0
+
+# Every argument form that names a function gets its own copy, named as spec 8.5 says: `&f`, a copy of a generic, a C
+# function, a method's argument after `self`, each `inline` parameter in order with a bare `__fn__` for one that names
+# none, and a forced call's copy, its suffix after the functions'.
+printf 'T id<T>(T x) { return x; }\nint apply<T>(T x, inline int (*f)(T)) { return f(x); }\nint both<T>(T x, inline int (*f)(T), inline int (*g)(T)) { return f(x) + g(x); }\nstruct Counter { int n; }\nimpl Counter { int plus<T>(T x, inline int (*f)(T)) const { return self.n + f(x); } }\n' >source/util.cove
+printf 'import std::io;\nimport util;\nimport c "stdlib.h";\n\nstatic int twice(int x) { return 2 * x; }\n\nint main() {\n    int (*pick)(int) = twice;\n    util::Counter c = { 100 };\n    [[inline]] int forced = util::apply<int>(1, twice);\n    io::printf("%%d %%d %%d %%d %%d %%d %%d\\n", util::apply<int>(1, &twice), util::apply<int>(1, util::id<int>),\n               util::apply<int>(-3, abs), c.plus<int>(1, twice), util::both<int>(1, pick, twice),\n               util::both<int>(1, twice, pick), forced);\n\n    return 0;\n}\n' >source/main.cove
+prints '2 1 3 102 4 4 2' "$COVE" run
+for name in util__apply__int__fn__main__twice util__apply__int__fn__util__id__int util__apply__int__fn__abs \
+    util__Counter__plus__int__fn__main__twice util__both__int__fn____fn__main__twice \
+    util__both__int__fn__main__twice__fn__ util__apply__int__fn__main__twice__always_inline__; do
+    test "$(grep -c " $name(.*) {$" build/debug/c/main.c)" = 1
+done
+test "$(grep -c ' util__\(apply\|both\|Counter__plus\)__int(.*) {$' build/debug/c/main.c)" = 0
