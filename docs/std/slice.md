@@ -6,8 +6,8 @@
 which the C ABIs Cove targets pass and return in two registers. It does not own its elements. `Slice<const T>` is its
 read-only form, a type of its own whose `data` is a `const T *`, which `s.as_const()` gives at no cost. A slice is
 written as a brace list, `Slice<int> s = { a, n };`, or taken from a [`List`](list.md), a `SmallList` or an arena's
-[`Builder`](mem.md) with `as_slice()`, and [std::sort](sort.md) sorts and searches one with `s.sort()` and
-`s.search(key)`. `import std::slice;` gives `slice::Slice`, and passes on `size_t`.
+[`Builder`](mem.md) with `as_slice()`, and [std::sort](sort.md) sorts and searches one with `s.sort()`,
+`s.search(key)`, `s.sort_stable(alloc)` and `s.sort_stable_with(alloc, compare)`. `import std::slice;` gives `slice::Slice`, and passes on `size_t`.
 
 ```cove
 // totals.cove
@@ -78,16 +78,17 @@ which the C compiler inlines.
 - `at(i)` and `slice(start, end)` check their bounds with `assert` in debug builds only: `NDEBUG`, which a project's
   release build defines by default ([building programs](../build.md#coveproject)), removes the checks, and an index
   out of range is then undefined. `s.data[i]` checks nothing.
-- Every method of `Slice`, `std::sort`'s `sort` and `search` included, is const, and `at` returns a `T *`: the elements
+- Every method of `Slice`, `std::sort`'s included, is const, and `at` returns a `T *`: the elements
   are not the slice's own, so a `const Slice<int>` cannot point elsewhere but its elements stay writable and sortable,
   as with C's `int *const` and C++'s `const std::span<int>`. Read-only access is the element type's: a `Slice<const int>`'s `at` gives `const int *`.
   There is no implicit conversion from `Slice<T>` to `Slice<const T>`; `as_const()` on a `Slice<const int>` gives a
   `Slice<const int>` again.
 - `slice(0, 0)` on an empty slice whose `data` is null gives null and 0: it adds `start` only when `start` is not 0,
   since C23 leaves `null + 0` undefined.
-- `import std::sort;` adds `s.sort()` and `s.search(key)` to every `Slice<T>` whose `T` has `ops::Ord`, with the type
-  argument taken from the slice: `v.as_slice().sort()`. A `Slice` of another type keeps its other methods; `.sort()`
-  on it is Cove's bound error. Sorting a `Slice<const T>` writes through `const T *`, which the C compiler reports
+- `import std::sort;` adds `s.sort()`, `s.search(key)` and `s.sort_stable(alloc)` to every `Slice<T>` whose `T` has
+  `ops::Ord`, and `s.sort_stable_with(alloc, compare)` to every `Slice<T>`, with the type argument taken from the
+  slice: `v.as_slice().sort()`. A `Slice` of another type keeps its other methods; `.sort()` on it is Cove's bound
+  error. Sorting a `Slice<const T>` writes through `const T *`, which the C compiler reports
   inside `std::sort`'s copy.
 - `List<T>::as_slice()`, `SmallList<T, C>::as_slice()` and `Builder<T>::as_slice()` give the elements in use as a
   `Slice<T>`, with the constness of each one's `data()`, and `std::list` and `std::mem::arena` pass `Slice` on.

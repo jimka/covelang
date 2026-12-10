@@ -1,15 +1,16 @@
 # How std compares
 
 `make bench-compare` measures the standard library against the C library, C++, Rust and Zig doing the same work: sorting
-100,000 ints, by `<` and by a comparator, map lookups and inserts, formatting and parsing numbers, hashing, CRC-32,
-UTF-8 validation and counting, substring search, building strings, arena allocation and string copies, and list insert,
-remove and extend. Each comparison sets one std function against one contender, timed by the same clock on the same
-inputs, and the table gives both times and their ratio. The figures below are one run of it, pasted whole, but for the
-`sort::sort_with` rows, from a later run the same day, the `Builder` and `Arena` rows, from two runs the next day, and
-the rows of ASCII with an é every 1 KiB and of "tehn", from a run on 2026-12-07 at commit 61e15857, after plan
-`std-text-speed` changed `utf8::validate` and `Str::find`, and the `list` rows, from a run on 2026-12-07 at commit
-a7bd8928, after plan `std-list-operations` added them, each on the same machine and setup with its functions added. The
-other validation and search rows predate that plan, so they show its std as it was.
+100,000 ints, by `<`, by a comparator and stably, map lookups and inserts, formatting and parsing numbers, hashing,
+CRC-32, UTF-8 validation and counting, substring search, building strings, arena allocation and string copies, and list
+insert, remove and extend. Each comparison sets one std function against one contender, timed by the same clock on the
+same inputs, and the table gives both times and their ratio. The figures below are one run of it, pasted whole, but for
+the `sort::sort_with` rows, from a later run the same day, the `Builder` and `Arena` rows, from two runs the next day,
+and the rows of ASCII with an é every 1 KiB and of "tehn", from a run on 2026-12-07 at commit 61e15857, after plan
+`std-text-speed` changed `utf8::validate` and `Str::find`, the `list` rows, from a run on 2026-12-07 at commit a7bd8928,
+after plan `std-list-operations` added them, and the `sort::sort_stable` rows, from a run on 2026-12-07 at commit
+77d56624, after plan `std-stable-sort` added them, each on the same machine and setup with its functions added. The
+other validation and search rows predate plan `std-text-speed`, so they show std as it was before it.
 
 ## Results
 
@@ -122,6 +123,10 @@ default
 | sort::sort_with 100000 ints | std::sort, lambda (C++) | 947584.06 ±2.3% | 944084.44 ±1.6% | 936124.62 ±1.3% | 3567020.50 ±0.6% | – | 3.76 | 3.85 | 3.81 | – |
 | sort::sort_with 100000 ints | sort_unstable_by (Rust) | 948685.69 ±0.8% | 946980.94 ±0.8% | 951970.62 ±1.8% | 915070.56 ±0.9% | 908906.38 ±2.0% | 0.965 | 0.969 | 0.956 | 0.969 |
 | sort::sort_with 100000 ints | mem.sortUnstable, sort.desc (Zig) | 930665.12 ±1.4% | 927126.75 ±0.9% | 934201.50 ±1.5% | 3567767.25 ±1.3% | – | 3.83 | 3.84 | 3.85 | – |
+| sort::sort_stable 100000 ints | qsort (C) | 1187855.44 ±4.0% | 1151564.19 ±0.9% | 1166844.94 ±1.9% | 6798985.00 ±2.0% | – | 5.72 | 5.78 | 5.88 | – |
+| sort::sort_stable 100000 ints | std::stable_sort (C++) | 1211592.00 ±2.8% | 1189785.19 ±2.5% | 1208914.44 ±2.2% | 2539419.62 ±2.3% | – | 2.1 | 2.1 | 2.06 | – |
+| sort::sort_stable 100000 ints | sort (Rust) | 1212783.88 ±1.2% | 1197532.31 ±2.4% | 1201050.06 ±2.9% | 1188126.69 ±1.6% | 1213219.50 ±1.2% | 0.98 | 1.01 | 0.981 | 0.999 |
+| sort::sort_stable 100000 ints | mem.sort (Zig) | 1212665.38 ±2.5% | 1199422.88 ±1.5% | 1191120.31 ±1.1% | 5027092.00 ±2.8% | – | 4.15 | 4.17 | 4.16 | – |
 | validate 64 KiB ASCII | simdutf (C++) | 3395.18 ±0.6% | 1753.78 ±1.4% | 1742.97 ±2.4% | 610.83 ±1.4% | – | 0.18 | 0.352 | 0.349 | – |
 | validate 64 KiB ASCII | str::from_utf8 (Rust) | 3495.36 ±1.6% | 1744.32 ±2.7% | 1752.57 ±1.3% | 902.58 ±2.3% | 881.39 ±2.4% | 0.258 | 0.507 | 0.996 | 0.503 |
 | validate 64 KiB ASCII | unicode.utf8ValidateSlice (Zig) | 3488.03 ±1.6% | 1727.76 ±1.4% | 1753.71 ±3.0% | 1741.12 ±1.6% | – | 0.499 | 1 | 0.997 | – |
@@ -244,6 +249,10 @@ x86-64-v3
 | sort::sort_with 100000 ints | std::sort, lambda (C++) | 943025.06 ±3.3% | 937489.12 ±0.7% | 933338.56 ±0.6% | 3598766.25 ±2.5% | – | 3.82 | 3.8 | 3.8 | – |
 | sort::sort_with 100000 ints | sort_unstable_by (Rust) | 931420.75 ±1.5% | 934077.44 ±0.9% | 928002.25 ±0.9% | 911156.06 ±1.6% | 903930.44 ±1.0% | 0.978 | 0.974 | 0.989 | 0.968 |
 | sort::sort_with 100000 ints | mem.sortUnstable, sort.desc (Zig) | 931541.25 ±1.7% | 928005.69 ±0.4% | 925193.94 ±0.3% | 3454814.00 ±1.3% | – | 3.71 | 3.73 | 3.74 | – |
+| sort::sort_stable 100000 ints | qsort (C) | 1177404.62 ±2.1% | 1177140.75 ±1.5% | 1161492.69 ±1.0% | 6707633.50 ±1.8% | – | 5.7 | 5.7 | 5.73 | – |
+| sort::sort_stable 100000 ints | std::stable_sort (C++) | 1201331.81 ±1.5% | 1208446.50 ±1.1% | 1194372.69 ±2.1% | 2506755.00 ±1.3% | – | 2.09 | 2.09 | 2.13 | – |
+| sort::sort_stable 100000 ints | sort (Rust) | 1215456.88 ±1.9% | 1193880.19 ±1.1% | 1208595.75 ±1.2% | 1194692.88 ±1.1% | 1187858.19 ±1.8% | 0.983 | 0.982 | 1.01 | 0.976 |
+| sort::sort_stable 100000 ints | mem.sort (Zig) | 1197051.75 ±1.4% | 1209951.12 ±1.8% | 1215548.44 ±2.5% | 4689922.50 ±1.7% | – | 3.92 | 3.97 | 3.92 | – |
 | validate 64 KiB ASCII | simdutf (C++) | 736.56 ±1.7% | 753.43 ±0.9% | 735.03 ±0.7% | 618.26 ±2.1% | – | 0.839 | 0.814 | 0.83 | – |
 | validate 64 KiB ASCII | str::from_utf8 (Rust) | 745.66 ±1.3% | 754.64 ±1.2% | 746.09 ±1.3% | 884.97 ±2.1% | 893.50 ±1.6% | 1.19 | 1.17 | 2.31 | 1.19 |
 | validate 64 KiB ASCII | unicode.utf8ValidateSlice (Zig) | 746.42 ±1.8% | 758.44 ±0.9% | 751.37 ±1.3% | 879.70 ±2.0% | – | 1.18 | 1.15 | 1.17 | – |
@@ -281,17 +290,17 @@ x86-64-v3
 | `libdeflate_crc32` | libdeflate 1.19 | precompiled library | yes: PCLMULQDQ, or VPCLMULQDQ on 128-bit registers; Ubuntu's `libdeflate.so.0` has no wider code |
 | `rapidhash_withSeed` | `rapidhash.h` at commit `1ae7842f` | header compiled as C by cove's build, with the run's flags | no |
 | a bump allocator, an offset and a capacity over one `malloc` of 1 MiB | `bench/compare/source/bump.h` | header compiled as C by cove's build, with the run's flags | no |
-| `std::sort`, `std::unordered_map`, `std::hash`, `std::string_view::find`, `std::string` with `std::to_string`, `std::pmr::monotonic_buffer_resource` over a 1 MiB buffer, `std::vector` with `insert` and `erase` | libstdc++ 13 | headers compiled with the run's flags; `monotonic_buffer_resource`'s `release` precompiled in `libstdc++.so` | no |
+| `std::sort`, `std::stable_sort`, `std::unordered_map`, `std::hash`, `std::string_view::find`, `std::string` with `std::to_string`, `std::pmr::monotonic_buffer_resource` over a 1 MiB buffer, `std::vector` with `insert` and `erase` | libstdc++ 13 | headers compiled with the run's flags; `monotonic_buffer_resource`'s `release` precompiled in `libstdc++.so` | no |
 | `std::to_chars` and `std::from_chars` | libstdc++ 13 | precompiled in `libstdc++.so` for floating point; headers for integers | no |
 | `absl::flat_hash_map` with `absl::Hash` | Abseil 20220623 | header template compiled with the run's flags, over Ubuntu's precompiled hash and table libraries | no |
 | `absl::StrAppend` | Abseil 20220623 | header compiled with the run's flags, over Ubuntu's precompiled `absl_strings` | no |
 | {fmt}'s `format_to` and `memory_buffer` | {fmt} 9.1.0 | header-only (`FMT_HEADER_ONLY`), compiled with the run's flags | no |
 | simdutf's validation and counting | simdutf 9.5.1 | precompiled static library (`make simdutf`) | yes: the widest of its kernels the processor runs |
-| `sort_unstable`, `HashMap`, `DefaultHasher`, `Display`, `Debug`, `str::parse`, `str::from_utf8`, `chars().count()`, `str::find`, `String` with `push_str` and `write!`, `Vec` with `insert`, `remove` and `extend_from_slice` | the standard library of rustc 1.97.1, or of 1.89.0 in the `Rust LLVM 20` columns | the bitcode the toolchain ships, compiled again by fat LTO with the run's flags | no |
+| `sort_unstable`, `sort`, `HashMap`, `DefaultHasher`, `Display`, `Debug`, `str::parse`, `str::from_utf8`, `chars().count()`, `str::find`, `String` with `push_str` and `write!`, `Vec` with `insert`, `remove` and `extend_from_slice` | the standard library of rustc 1.97.1, or of 1.89.0 in the `Rust LLVM 20` columns | the bitcode the toolchain ships, compiled again by fat LTO with the run's flags | no |
 | `itoa`, `zmij`, `foldhash`, `memchr::memmem`, bumpalo's `Bump` with `alloc` and `alloc_str` | crates of `Cargo.lock` | compiled with the run's flags | `memchr::memmem`: yes, SSE2 or AVX2 |
 | `crc32fast` | crc32fast 1.5.2 | compiled with the run's flags | yes: AVX-512 VPCLMULQDQ, PCLMULQDQ or a table |
 | `zlib_rs::crc32::crc32` | zlib-rs 0.6.8 | compiled with the run's flags, its default features | yes: PCLMULQDQ or a table |
-| `mem.sortUnstable`, `StringHashMap`, `AutoArrayHashMapUnmanaged`, `fmt.printInt`, `fmt.float.render`, `fmt.parseInt`, `fmt.parseFloat`, `hash.XxHash3`, `hash.Wyhash`, `SipHash64(1, 3)`, `hash.Crc32`, `unicode.utf8ValidateSlice`, `unicode.utf8CountCodepoints`, `mem.find`, `ArrayList(u8)` with `ensureUnusedCapacity`, `appendSliceBounded`, `fmt.printInt` and `print`, and over a buffer by `initBuffer`, `heap.FixedBufferAllocator` over 1 MiB and `heap.ArenaAllocator` over the page allocator, with `create` and `dupe`, `ArrayList(i32)` with `insert`, `orderedRemove` and `appendSlice` | the standard library of Zig 0.17.1 | compiled from source with the loops, with the run's `-mcpu` | no: `utf8ValidateSlice` and `mem.find` take their vector width from `-mcpu` at compile time; `hash.Crc32` reads a table one byte at a time |
+| `mem.sortUnstable`, `mem.sort`, `StringHashMap`, `AutoArrayHashMapUnmanaged`, `fmt.printInt`, `fmt.float.render`, `fmt.parseInt`, `fmt.parseFloat`, `hash.XxHash3`, `hash.Wyhash`, `SipHash64(1, 3)`, `hash.Crc32`, `unicode.utf8ValidateSlice`, `unicode.utf8CountCodepoints`, `mem.find`, `ArrayList(u8)` with `ensureUnusedCapacity`, `appendSliceBounded`, `fmt.printInt` and `print`, and over a buffer by `initBuffer`, `heap.FixedBufferAllocator` over 1 MiB and `heap.ArenaAllocator` over the page allocator, with `create` and `dupe`, `ArrayList(i32)` with `insert`, `orderedRemove` and `appendSlice` | the standard library of Zig 0.17.1 | compiled from source with the loops, with the run's `-mcpu` | no: `utf8ValidateSlice` and `mem.find` take their vector width from `-mcpu` at compile time; `hash.Crc32` reads a table one byte at a time |
 
 The last column comes from each library as built here: its disassembly, and for a choice made at run time the source
 that makes it. crc32fast compiles its AVX-512 VPCLMULQDQ path on rustc 1.89 and later, and both flag sets' archives hold
@@ -415,6 +424,7 @@ standard library's sources, diffed between the two releases' `rust-src`:
 | Rust row | Its standard library source, 1.89.0 against 1.97.1 |
 | --- | --- |
 | `sort_unstable` | changed: the pivot read is bounds-checked, `choose_pivot` is `#[inline]`, the small sorts refactored |
+| `sort` | changed: the pivot copy is read through `MaybeUninit`, the pivot read is bounds-checked and `choose_pivot` is `#[inline]` (shared with `sort_unstable`), the small sorts refactored |
 | `HashMap` | changed: hashbrown 0.15.4 against 0.17.1, its raw table rewritten |
 | `Display` | changed: integer formatting restructured, `fmt::write` rewritten |
 | `Debug` | changed: `fmt::write` rewritten, the exponent form's digits restructured |
@@ -440,9 +450,9 @@ standard library's sources, diffed between the two releases' `rust-src`:
   default flags, 15.01 against 15.71 to 15.99 with `x86-64-v3`). `Debug` is slower on 1.89 with `x86-64-v3` only
   (74.91 ns against 69.25 to 70.62) and within the range at default flags (71.39 against 71.39 to 75.83), and the
   `HashMap` misses with foldhash are slower on 1.89 with `x86-64-v3` only (3.12 ns against 2.92 to 2.96) and within 1%
-  of the range at default flags (3.16 against 3.06 to 3.14); `sort_unstable`, the `HashMap` puts with either hasher
-  and its hits with either hasher agree within 3% of the range the 1.97.1 archive covers. Those differences belong to
-  the library and the compiler together.
+  of the range at default flags (3.16 against 3.06 to 3.14); `sort_unstable`, `sort`, the `HashMap` puts with either
+  hasher and its hits with either hasher agree within 3% of the range the 1.97.1 archive covers. Those differences
+  belong to the library and the compiler together.
 - Five rows move as much between runs of the same archive as between the toolchains, so they say nothing about LLVM.
   foldhash over 16 bytes took 0.75 ns in the `-O2` run at default flags, about 0.85 in the `-O3` run and 0.75 in the
   clang 22 run, where LLVM 20 took 0.74; with `x86-64-v3` it took 0.75, about 0.73 and 0.74, where LLVM 20 took 0.86,

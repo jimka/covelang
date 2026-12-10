@@ -269,6 +269,15 @@ extern "C" void cxx_sort_by(Inputs *in, size_t n) {
     }
 }
 
+/** std::stable_sort of a copy of in->ints, n times; the last copy stays sorted in in->sorted. */
+extern "C" void cxx_stable_sort(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        std::memcpy(in->sorted, in->ints, in->int_count * sizeof(int));
+        std::stable_sort(in->sorted, in->sorted + in->int_count);
+        keep(in->sorted);
+    }
+}
+
 /**
  * std::vector's insert at the middle of in->list_len of in->ints, then erase there, n times; the checksum of the
  * vector, started from the erased sum.

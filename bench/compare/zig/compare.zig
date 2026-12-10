@@ -83,6 +83,16 @@ export fn zig_sort_by(in: *Inputs, n: usize) void {
     }
 }
 
+/// mem.sort, the stable block sort after WikiSort, of a copy of in.ints, n times, as zig_sort.
+export fn zig_stable_sort(in: *Inputs, n: usize) void {
+    for (0..n) |_| {
+        const sorted = in.sorted[0..in.int_count];
+        @memcpy(sorted, in.ints[0..in.int_count]);
+        std.mem.sort(i32, sorted, {}, std.sort.asc(i32));
+        keep(sorted.ptr);
+    }
+}
+
 /// The keys, all 2 * key_count of them, and a StringHashMap of the first key_count, key i mapped to i.
 const ZigMap = struct {
     keys: [][]const u8,
