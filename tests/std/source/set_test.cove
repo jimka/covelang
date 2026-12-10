@@ -7,7 +7,7 @@ import std::set { Set };
 import std::map::group;
 import std::error { Error, OUT_OF_MEMORY, STD };
 import std::mem { Allocator, AllocatorFunctions };
-import std::string { Str };
+import std::string { Str, String };
 import std::types;
 import std::test;
 
@@ -207,9 +207,9 @@ static void insert(Set<int> *s, int key) {
 
     bool seen[1000] = {};
     size_t visited = 0;
-    size_t at = 0;
+    auto it = s.iter();
 
-    for (const int *k = s.next(&at); k != nullptr; k = s.next(&at)) {
+    for (const int *k = it.next(); k != nullptr; k = it.next()) {
         test::require(*k >= 0 && *k < 1000 && !seen[*k]);
         seen[*k] = true;
         visited++;
@@ -218,9 +218,9 @@ static void insert(Set<int> *s, int key) {
     test::equal<size_t>(visited, 1000);
 
     size_t removed = 0;
-    at = 0;
+    it = s.iter();
 
-    for (const int *k = s.next(&at); k != nullptr; k = s.next(&at)) {
+    for (const int *k = it.next(); k != nullptr; k = it.next()) {
         int key, bool found = s.remove(*k);
         test::require(found && key >= 0 && key < 1000);
         removed++;
@@ -228,7 +228,35 @@ static void insert(Set<int> *s, int key) {
 
     test::equal<size_t>(removed, 1000);
     test::equal<size_t>(s.len(), 0);
-    at = 0;
-    test::check(s.next(&at) == nullptr);
+    test::check(s.iter().next() == nullptr);
     s.free();
+}
+
+[[test]] void iter_mut_frees_string_keys() {
+    Counter counter = {};
+    Allocator counted = { &counter, &counted_functions };
+    Set<String> s = {};
+    static const char *const KEYS[] = {    // 30 bytes each, past String's inline bytes, so each key has a block
+        "the first key, thirty bytes!!!",
+        "the second key, thirty bytes!!",
+        "the third key, thirty bytes!!!",
+    };
+
+    for (size_t i = 0; i < 3; i++) {
+        String key, Error made = String::from(KEYS[i].to_str(), &counted);
+        test::succeeded(made);
+        bool found, Error e = s.insert(key);
+        test::succeeded(e);
+        test::check(!found);
+    }
+
+    test::equal<int>(counter.allocations, 3);
+    auto it = s.iter_mut();
+
+    for (String *k = it.next(); k != nullptr; k = it.next()) {
+        k.free();
+    }
+
+    s.free();
+    test::equal<int>(counter.blocks, 0);
 }

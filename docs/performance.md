@@ -1,9 +1,9 @@
 # How std compares
 
 `make bench-compare` measures the standard library against the C library, C++, Rust and Zig doing the same work: sorting
-100,000 ints, by `<`, by a comparator and stably, map lookups and inserts, formatting and parsing numbers, hashing,
-CRC-32, UTF-8 validation and counting, substring search forwards and backwards, finding any of a set of bytes, building
-strings, arena allocation and string copies, list insert, remove and extend, and writing lines to a file. Each
+100,000 ints, by `<`, by a comparator and stably, map lookups, inserts and walks, formatting and parsing numbers,
+hashing, CRC-32, UTF-8 validation and counting, substring search forwards and backwards, finding any of a set of bytes,
+building strings, arena allocation and string copies, list insert, remove and extend, and writing lines to a file. Each
 comparison sets one std function against one contender, timed by the same clock on the same inputs, and the table gives
 both times and their ratio. The figures below are one run of it, pasted whole, but for the `sort::sort_with` rows, from
 a later run the same day, the `Builder` and `Arena` rows, from two runs the next day, and the rows of ASCII with an é
@@ -13,9 +13,10 @@ every 1 KiB and of "tehn", from a run on 2026-12-07 at commit 61e15857, after pl
 `std-stable-sort` added them, the `FileWriter`, `File::write_line` and `Builder printf, FileWriter write` rows, from a
 run on 2026-12-07 at commit 13a2fcd8, after plan `std-io-str` added them, and the `rfind` and `find any` rows, from a
 run on 2026-12-07 at commit a8ab224d, after plan `std-string-additions` added them, and the `count` rows, from a run on
-2026-12-07 at commit ecbb7c8b, after plan `std-utf8-count-speed` changed `utf8::count`, each on the same machine and setup
-with its functions added. The other validation and search rows predate plan `std-text-speed`, so they show std as it was
-before it.
+2026-12-07 at commit ecbb7c8b, after plan `std-utf8-count-speed` changed `utf8::count`, and the `Map walk` rows, from a
+run on 2026-12-08 at commit cf0d8bdf, after plan `std-iteration-convention` added them, each on the same machine and
+setup with its functions added. The other validation and search rows predate plan `std-text-speed`, so they show std as
+it was before it.
 
 ## Results
 
@@ -128,6 +129,11 @@ default
 | Map get, miss | HashMap SipHash (Rust) | 3.48 ±2.9% | 3.39 ±3.4% | 3.35 ±5.6% | 14.63 ±2.7% | 15.72 ±2.0% | 4.2 | 4.95 | 3.97 | 4.7 |
 | Map get, miss | HashMap foldhash (Rust) | 3.41 ±3.2% | 3.27 ±2.4% | 3.31 ±5.8% | 3.14 ±2.6% | 3.16 ±1.3% | 0.92 | 0.937 | 0.928 | 0.952 |
 | Map get, miss | StringHashMap (Zig) | 3.31 ±1.4% | 3.29 ±2.7% | 3.74 ±6.2% | 6.03 ±3.8% | – | 1.82 | 1.9 | 2.37 | – |
+| Map walk 10000 | unordered_map (C++) | 5918.34 ±1.5% | 5844.58 ±1.6% | 6159.79 ±0.6% | 26912.79 ±1.8% | – | 4.55 | 4.77 | 4.33 | – |
+| Map walk 10000 | flat_hash_map (C++) | 5822.87 ±1.8% | 5815.89 ±3.0% | 6078.31 ±0.9% | 11244.78 ±0.4% | – | 1.93 | 1.91 | 1.83 | – |
+| Map walk 10000 | HashMap SipHash (Rust) | 6044.23 ±4.4% | 5790.57 ±3.1% | 6098.32 ±1.5% | 5707.24 ±6.0% | 5564.86 ±1.2% | 0.944 | 0.956 | 0.903 | 0.956 |
+| Map walk 10000 | HashMap foldhash (Rust) | 5840.45 ±2.1% | 5969.64 ±3.4% | 6060.17 ±2.0% | 5657.21 ±13.4% | 5624.58 ±1.2% | 0.969 | 0.921 | 0.903 | 0.969 |
+| Map walk 10000 | StringHashMap (Zig) | 5854.86 ±2.6% | 5800.00 ±1.9% | 6078.46 ±1.6% | 10152.01 ±2.8% | – | 1.73 | 1.86 | 1.78 | – |
 | Map put 10000 u64 | unordered_map (C++) | 125199.14 ±3.9% | 121888.11 ±1.6% | 119615.39 ±1.5% | 435833.56 ±3.9% | – | 3.48 | 3.39 | 3.48 | – |
 | Map put 10000 u64 | flat_hash_map (C++) | 123468.52 ±3.5% | 122661.47 ±3.0% | 119990.02 ±1.6% | 337721.00 ±3.5% | – | 2.74 | 2.64 | 2.67 | – |
 | Map put 10000 u64 | HashMap SipHash (Rust) | 124029.95 ±2.8% | 122966.27 ±1.4% | 120701.38 ±1.0% | 247170.97 ±4.0% | 238647.36 ±3.7% | 1.99 | 1.91 | 1.95 | 2.01 |
@@ -279,6 +285,11 @@ x86-64-v3
 | Map get, miss | HashMap SipHash (Rust) | 3.21 ±1.5% | 3.25 ±2.0% | 3.22 ±1.7% | 15.87 ±2.8% | 15.50 ±3.8% | 4.95 | 4.63 | 4.93 | 4.72 |
 | Map get, miss | HashMap foldhash (Rust) | 3.22 ±2.4% | 3.21 ±3.2% | 3.08 ±1.8% | 2.96 ±2.2% | 3.12 ±1.8% | 0.921 | 0.911 | 0.956 | 0.978 |
 | Map get, miss | StringHashMap (Zig) | 3.12 ±2.1% | 3.15 ±0.6% | 3.09 ±2.2% | 5.98 ±2.6% | – | 1.91 | 1.86 | 2.28 | – |
+| Map walk 10000 | unordered_map (C++) | 5448.34 ±2.6% | 5432.05 ±1.7% | 8098.50 ±1.2% | 26736.97 ±2.1% | – | 4.91 | 5.05 | 3.32 | – |
+| Map walk 10000 | flat_hash_map (C++) | 5463.59 ±3.4% | 5415.39 ±2.7% | 8117.83 ±2.2% | 11171.84 ±3.3% | – | 2.04 | 1.99 | 1.34 | – |
+| Map walk 10000 | HashMap SipHash (Rust) | 5407.06 ±1.2% | 5356.42 ±1.6% | 8131.69 ±3.5% | 4965.12 ±0.5% | 5117.79 ±1.8% | 0.918 | 0.942 | 0.617 | 0.968 |
+| Map walk 10000 | HashMap foldhash (Rust) | 5379.28 ±1.3% | 5298.38 ±0.7% | 8098.90 ±1.3% | 5025.71 ±1.8% | 5095.00 ±1.5% | 0.934 | 0.958 | 0.622 | 0.957 |
+| Map walk 10000 | StringHashMap (Zig) | 5373.12 ±0.9% | 5372.72 ±3.8% | 8076.06 ±3.2% | 9845.10 ±0.8% | – | 1.83 | 1.83 | 1.07 | – |
 | Map put 10000 u64 | unordered_map (C++) | 119481.50 ±1.7% | 118834.09 ±0.8% | 118684.14 ±0.5% | 401800.34 ±1.2% | – | 3.36 | 3.43 | 3.41 | – |
 | Map put 10000 u64 | flat_hash_map (C++) | 120345.00 ±2.2% | 118841.38 ±0.9% | 123300.14 ±4.4% | 319965.88 ±2.1% | – | 2.66 | 2.66 | 2.54 | – |
 | Map put 10000 u64 | HashMap SipHash (Rust) | 121150.13 ±3.0% | 120104.66 ±2.0% | 120139.24 ±1.6% | 270496.84 ±2.2% | 265215.31 ±2.5% | 2.23 | 2.2 | 2.22 | 2.2 |

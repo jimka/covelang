@@ -37,4 +37,24 @@ impl<T> Slice<T> {
 
     /** The same elements, read-only: a `Slice<const T>`, for a parameter that only reads. */
     inline Slice<const T> as_const() const { return (Slice<const T>){ self.data, self.len }; }
+
+    /** The same elements, as a walk that leaves this slice as it is: `iter()`, as the containers have it. */
+    inline Slice<T> iter() const { return *self; }
+
+    /**
+     * Takes the first element off: its address, with `data` and `len` moved past it, or null when the slice is empty.
+     * A slice is its own walk: `for (T *x = s.next(); x != nullptr; x = s.next())`.
+     */
+    inline T *next() {
+        if (self.len == 0) {
+            return nullptr;
+        }
+
+        T *first = self.data;
+        self.data++;
+        self.len--;
+        __builtin_assume(first != nullptr);    // len was not 0, so data is not null: the caller's null test folds away
+
+        return first;
+    }
 }

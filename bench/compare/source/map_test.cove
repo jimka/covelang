@@ -2,12 +2,12 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// Map<Str, uint32_t>::get on 10,000 identifiers, and Map<uint64_t, uint64_t>::put of 10,000 keys, against C++'s
-// unordered_map and Abseil's flat_hash_map, Rust's HashMap with SipHash-1-3 and with foldhash, and Zig's StringHashMap
-// for gets and AutoArrayHashMap for puts (docs/performance.md).
+// Map<Str, uint32_t>::get on 10,000 identifiers, a walk over that map, and Map<uint64_t, uint64_t>::put of 10,000
+// keys, against C++'s unordered_map and Abseil's flat_hash_map, Rust's HashMap with SipHash-1-3 and with foldhash, and
+// Zig's StringHashMap for gets and walks and AutoArrayHashMap for puts (docs/performance.md).
 import harness;
 import foreign;
-import std::map { Map };
+import std::map { Map, Entry };
 import std::string { Str };
 import std::bench;
 import std::test;
@@ -16,21 +16,22 @@ import std::types;
 /** The map std_get reads: the first KEY_COUNT identifiers, identifier i mapped to i. */
 static Map<Str, uint32_t> std_map;
 
-/** A contender's get loop, with the functions that build its map before a comparison and free it after. */
+/** A contender's get and walk loops, with the functions that build its map before a comparison and free it after. */
 struct Getter {
     const char *name;
     Loop get;
+    Loop walk;    // its walk loop
     void *(*build)(const Inputs *in);
     void (*free)(void *map);
 }
 
 /** The contenders of the get comparisons, in the table's order. */
 static const Getter GETTERS[] = {
-    { "unordered_map (C++)", cxx_map_get, cxx_map_new, cxx_map_free },
-    { "flat_hash_map (C++)", cxx_absl_map_get, cxx_absl_map_new, cxx_absl_map_free },
-    { "HashMap SipHash (Rust)", rust_map_get_sip, rust_map_new_sip, rust_map_free_sip },
-    { "HashMap foldhash (Rust)", rust_map_get_fold, rust_map_new_fold, rust_map_free_fold },
-    { "StringHashMap (Zig)", zig_map_get, zig_map_new, zig_map_free },
+    { "unordered_map (C++)", cxx_map_get, cxx_map_walk, cxx_map_new, cxx_map_free },
+    { "flat_hash_map (C++)", cxx_absl_map_get, cxx_absl_map_walk, cxx_absl_map_new, cxx_absl_map_free },
+    { "HashMap SipHash (Rust)", rust_map_get_sip, rust_map_walk_sip, rust_map_new_sip, rust_map_free_sip },
+    { "HashMap foldhash (Rust)", rust_map_get_fold, rust_map_walk_fold, rust_map_new_fold, rust_map_free_fold },
+    { "StringHashMap (Zig)", zig_map_get, zig_map_walk, zig_map_new, zig_map_free },
 };
 
 /** Fills std_map from the identifiers. */
@@ -50,6 +51,25 @@ static void std_get(Inputs *in, size_t n) {
     }
 
     in.result = found == nullptr ? UINT64_MAX : *found;
+}
+
+/** n times, the sum of std_map's values through a walk from iter(); the last sum. */
+static void std_walk(Inputs *in, size_t n) {
+    uint64_t sum = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        bench::keep(&std_map);
+        sum = 0;
+        auto it = std_map.iter();
+
+        for (const Entry<Str, uint32_t> *e = it.next(); e != nullptr; e = it.next()) {
+            sum += e.value;
+        }
+
+        bench::keep(&sum);
+    }
+
+    in.result = sum;
 }
 
 /** n times, a new Map of numbers[k] to k for every k below key_count, with no reserve, then its length. */
@@ -85,6 +105,19 @@ static void compare_gets(const char *label) {
     std_map.free();
 }
 
+/** Compares std_walk, printed as label, with every contender's walk, each map built for its comparison alone. */
+static void compare_walks(const char *label) {
+    fill_std_map();
+
+    for (size_t k = 0; k < sizeof(GETTERS) / sizeof(GETTERS[0]); k++) {
+        harness::inputs.map = GETTERS[k].build(&harness::inputs);
+        harness::measure(label, std_walk, GETTERS[k].name, GETTERS[k].walk);
+        GETTERS[k].free(harness::inputs.map);
+    }
+
+    std_map.free();
+}
+
 [[bench]] void gets_10000_hits() {
     harness::prepare();
     harness::inputs.key_base = 0;
@@ -95,6 +128,11 @@ static void compare_gets(const char *label) {
     harness::prepare();
     harness::inputs.key_base = harness::KEY_COUNT;
     compare_gets("Map get, miss");
+}
+
+[[bench]] void walks_10000_entries() {
+    harness::prepare();
+    compare_walks("Map walk 10000");
 }
 
 [[bench]] void puts_10000_keys() {
@@ -127,6 +165,24 @@ static void compare_gets(const char *label) {
                          cases[c].key_base, cases[c].n, (unsigned long long)in.result);
             GETTERS[k].free(in.map);
         }
+    }
+
+    std_map.free();
+}
+
+[[test]] void walks_alike() {
+    harness::prepare();
+    Inputs *in = &harness::inputs;
+    uint64_t expected = harness::KEY_COUNT * (harness::KEY_COUNT - 1) / 2;    // the values 0 to KEY_COUNT - 1
+    fill_std_map();
+    harness::run(std_walk, 1);
+    test::equal<uint64_t>(in.result, expected);
+
+    for (size_t k = 0; k < sizeof(GETTERS) / sizeof(GETTERS[0]); k++) {
+        in.map = GETTERS[k].build(in);
+        harness::run(GETTERS[k].walk, 1);
+        test::checkf(in.result == expected, "%s: %llu", GETTERS[k].name, (unsigned long long)in.result);
+        GETTERS[k].free(in.map);
     }
 
     std_map.free();

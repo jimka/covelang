@@ -131,8 +131,7 @@ static uint64_t next() {
     test::equal<size_t>(m.capacity(), 0);
     test::check(m.get("a") == nullptr);
 
-    size_t at = 0;
-    test::check(m.next(&at) == nullptr);
+    test::check(m.iter().next() == nullptr);
 
     Entry<Str, int> old, bool found = m.remove("a");
     test::check(!found);
@@ -377,14 +376,15 @@ static uint64_t next() {
     m.free();
 }
 
-/** The group of the slot that holds key `n` in `m`, found by a walk in slot order; the key is in the map. */
+/** The group of the slot that holds key `n` in `m`, found by the table's walk in slot order; the key is in the map. */
 static size_t group_of(const Map<Homed, int> *m, int n) {
-    size_t at = 0;
+    size_t i = m._table.next(0);
 
-    for (Entry<Homed, int> *e = m.next(&at); e.key.n != n; e = m.next(&at)) {
+    while (((const Entry<Homed, int> *)(const void *)m._table.slots)[i].key.n != n) {
+        i = m._table.next(i + 1);
     }
 
-    return (at - 1) / group::WIDTH;
+    return i / group::WIDTH;
 }
 
 [[test]] void probes_visit_groups_in_triangular_order() {
@@ -441,9 +441,9 @@ static size_t group_of(const Map<Homed, int> *m, int n) {
 
     static bool seen[MODEL_KEYS];
     size_t visited = 0;
-    size_t at = 0;
+    auto it = m.iter();
 
-    for (Entry<int, int> *e = m.next(&at); e != nullptr; e = m.next(&at)) {
+    for (const Entry<int, int> *e = it.next(); e != nullptr; e = it.next()) {
         test::require(e.key >= 0 && e.key < (int)MODEL_KEYS && !seen[e.key]);
         test::require(e.value == model[e.key]);
         seen[e.key] = true;
@@ -540,8 +540,7 @@ static size_t group_of(const Map<Homed, int> *m, int n) {
     test::check(found);
     test::equal<int>(*v, 2);
 
-    size_t at = 0;
-    Entry<Str, int> *entry = m.next(&at);
+    const Entry<Str, int> *entry = m.iter().next();
     test::require(entry != nullptr);
     test::check(entry.key.data == first);
     test::equal<int>(entry.value, 2);
@@ -585,9 +584,9 @@ static String string_of(Str text) {
     long_query.free();
     short_query.free();
 
-    size_t at = 0;
+    auto keys = owned.iter_mut();
 
-    for (Entry<String, int> *e = owned.next(&at); e != nullptr; e = owned.next(&at)) {
+    for (Entry<String, int> *e = keys.next(); e != nullptr; e = keys.next()) {
         e.key.free();
     }
 
@@ -631,10 +630,10 @@ static String string_of(Str text) {
 
     bool seen[1000] = {};
     size_t visited = 0;
-    size_t at = 0;
+    auto it = m.iter();
 
-    for (Entry<int, int> *e = m.next(&at); e != nullptr; e = m.next(&at)) {
-        test::require(!seen[e.key]);
+    for (const Entry<int, int> *e = it.next(); e != nullptr; e = it.next()) {
+        test::require(!seen[e.key] && e.value == e.key);
         seen[e.key] = true;
         visited++;
     }
@@ -642,9 +641,9 @@ static String string_of(Str text) {
     test::equal<size_t>(visited, 1000);
 
     size_t removed = 0;
-    at = 0;
+    it = m.iter();
 
-    for (Entry<int, int> *e = m.next(&at); e != nullptr; e = m.next(&at)) {
+    for (const Entry<int, int> *e = it.next(); e != nullptr; e = it.next()) {
         Entry<int, int> old, bool found = m.remove(e.key);
         test::require(found && old.value == old.key);
         removed++;
@@ -652,9 +651,65 @@ static String string_of(Str text) {
 
     test::equal<size_t>(removed, 1000);
     test::equal<size_t>(m.len(), 0);
-    at = 0;
-    test::check(m.next(&at) == nullptr);
+    test::check(m.iter().next() == nullptr);
     m.free();
+}
+
+[[test]] void a_walk_skips_emptied_groups() {
+    Map<int, int> m = {};
+
+    for (int i = 0; i < 1000; i++) {
+        test::succeeded(m.put(i, i));
+    }
+
+    for (int i = 0; i < 1000; i++) {
+        if (i % 8 != 0) {
+            _, bool found = m.remove(i);
+            test::require(found);
+        }
+    }
+
+    bool seen[1000] = {};
+    size_t visited = 0;
+    auto it = m.iter();
+
+    for (const Entry<int, int> *e = it.next(); e != nullptr; e = it.next()) {
+        test::require(e.key % 8 == 0 && !seen[e.key] && e.value == e.key);
+        seen[e.key] = true;
+        visited++;
+    }
+
+    test::equal<size_t>(visited, 125);
+    m.free();
+}
+
+[[test]] void iter_mut_changes_values() {
+    Map<int, int> m = {};
+
+    for (int i = 0; i < 100; i++) {
+        test::succeeded(m.put(i, 10 * i));
+    }
+
+    auto it = m.iter_mut();
+
+    for (Entry<int, int> *e = it.next(); e != nullptr; e = it.next()) {
+        e.value++;
+    }
+
+    for (int i = 0; i < 100; i++) {
+        test::require(*m.get(i) == 10 * i + 1);
+    }
+
+    m.free();
+}
+
+[[test]] void a_walk_of_an_empty_map_allocates_nothing() {
+    Counter counter = {};
+    Allocator counted = { &counter, &counted_functions };
+    Map<int, int> m = Map<int, int>::make(&counted);
+    test::check(m.iter().next() == nullptr);
+    test::check(m.iter_mut().next() == nullptr);
+    test::equal<int>(counter.allocations, 0);
 }
 
 [[test]] void entries_are_aligned_for_their_type() {
@@ -697,9 +752,10 @@ static String string_of(Str text) {
     const int *ten = c.get(1);
     test::equal<int>(*ten, 10);
 
-    size_t at = 0;
-    Entry<int, int> *e = c.next(&at);
+    auto it = c.iter();
+    const Entry<int, int> *e = it.next();
     test::require(e != nullptr);
+    test::check(it.next() == nullptr);
     test::equal<int>(e.value, 10);
     m.free();
 }

@@ -5,13 +5,13 @@
 `std::text` is what interprets the bytes of a `Str` ([std::string](string.md)) as characters. `std::text::utf8`
 checks, decodes, encodes and counts UTF-8, `std::text::ascii` has ASCII classes and case that ignore the locale, and
 `std::text::simdutf` binds the simdutf library for faster UTF-8 checks and counts, UTF-16, UTF-32 and base64; only
-it needs a library beyond the C library, simdutf. None of them passes on `Str`: import `std::string` for `view` and
-for `Str`'s methods. `std::text` has no module of its own, only these three submodules (spec 2.6).
+it needs a library beyond the C library, simdutf. `std::text::utf8` and `std::text::ascii` pass on `Str`, with its
+methods, and `std::text::simdutf` passes on whatever `utf8` passes on; import `std::string` for `view` and `String`.
+`std::text` has no module of its own, only these three submodules (spec 2.6).
 
 ```cove
 // letters.cove
 import std::io;
-import std::string { Str };
 import std::text::utf8;
 import std::text::ascii;
 
@@ -24,7 +24,7 @@ int main() {
 
     size_t letters = 0;
 
-    for (Str rest = text.bytes; rest.len > 0;) {
+    for (utf8::Str rest = text.bytes; rest.len > 0;) {
         uint32_t c, size_t n = utf8::decode(rest);
         letters += c < 0x80 && ascii::is_alpha((char)c);
         rest = rest.slice(n, rest.len);
@@ -40,7 +40,8 @@ It prints `14 bytes, 12 code points, 8 ASCII letters`.
 
 ## std::text::utf8
 
-`import std::text::utf8;` passes on `uint32_t`, the type of a code point, unqualified and as `utf8::uint32_t`.
+`import std::text::utf8;` passes on `uint32_t`, the type of a code point, and `size_t`, unqualified and as
+`utf8::uint32_t` and `utf8::size_t`, and `Str` as `utf8::Str`, with its methods.
 
 | Name | What it is |
 | --- | --- |
@@ -60,8 +61,7 @@ It prints `14 bytes, 12 code points, 8 ASCII letters`.
   invalid byte, as Rust's `valid_up_to`.
 - A literal never becomes a `Utf8` by itself; `utf8::validate("…")` checks it
   ([spec 7.7](../spec.md#77-string-literals-as-str)).
-- A promoted `Str` method on a `Utf8` needs `import std::string;` in the calling file (spec 5.2, 3.5). `slice` gives a
-  `Str`, since a slice at an arbitrary byte may not be valid UTF-8.
+- `slice` gives a `Str`, since a slice at an arbitrary byte may not be valid UTF-8.
 - Valid means Unicode's well-formed byte sequences (Unicode 15.0, Table 3-7): no overlong forms, no surrogates,
   nothing above U+10FFFF. `decode` gives `(utf8::REPLACEMENT, 1)` for an invalid or truncated sequence, so a caller
   that skips one byte at a time sees each bad byte once, and `(utf8::REPLACEMENT, 0)` for an empty `s`, as Go's
@@ -116,7 +116,7 @@ if (ok && simdutf::to_utf16_length(text) <= 64) {
 | Name | What it is |
 | --- | --- |
 | `simdutf::Base64` | a base64 alphabet and padding: `BASE64` (RFC 4648 section 4, `+` and `/`, padded), `BASE64_URL` (section 5, `-` and `_`, not padded), `BASE64_NO_PADDING`, `BASE64_URL_PADDED` |
-| `simdutf::Utf8`, `simdutf::REPLACEMENT`, `simdutf::decode`, `simdutf::encode` | `std::text::utf8`'s, passed on |
+| `simdutf::Utf8`, `simdutf::REPLACEMENT`, `simdutf::decode`, `simdutf::encode`, `simdutf::Str`, `simdutf::size_t` | `std::text::utf8`'s, passed on |
 | `simdutf::Error` | `std::error`'s `Error`, passed on, with `uint16_t` and `uint32_t` |
 
 | Function | Does | Cost |
@@ -154,6 +154,8 @@ if (ok && simdutf::to_utf16_length(text) <= 64) {
   needs.
 
 ## std::text::ascii
+
+`import std::text::ascii;` passes on `Str` as `ascii::Str`, the type `trim` returns, with its methods.
 
 | Function | Does | Cost |
 | --- | --- | --- |

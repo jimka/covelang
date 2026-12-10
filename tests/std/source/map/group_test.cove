@@ -49,6 +49,7 @@ static const char *marks(char *out, uint64_t mask) {
     test::equal_c_text(marks(shown, portable::match(g, 5)), "137");
     test::equal_c_text(marks(shown, portable::match_empty(g)), "05");
     test::equal_c_text(marks(shown, portable::match_free(g)), "025");
+    test::equal_c_text(marks(shown, portable::match_full(g)), "13467");
 
     // 4 is 5 ^ 1, the byte above a true match that the borrow may also mark: only ever a full slot.
     const uint8_t borrow[8] = { 5, 4, portable::EMPTY, portable::EMPTY, portable::EMPTY, portable::EMPTY,
@@ -76,19 +77,21 @@ static const char *marks(char *out, uint64_t mask) {
 }
 
 /**
- * What a group's three matches say of `BYTES` control bytes, bit i for slot i: the marked slots whose byte is the tag,
- * every slot `match_empty` and `match_free` mark, and whether each group's lowest mark of the tag is a true one.
+ * What a group's four matches say of `BYTES` control bytes, bit i for slot i: the marked slots whose byte is the tag,
+ * every slot `match_empty`, `match_free` and `match_full` mark, and whether each group's lowest mark of the tag is a
+ * true one.
  */
 struct Marks {
     uint32_t matched;
     uint32_t empty;
     uint32_t free;
+    uint32_t full;
     bool lowest_matches;
 }
 
 /** The marks of std::map::group, the build's group, over the groups of `ctrl`. */
 static Marks group_marks(const uint8_t *ctrl, uint8_t tag) {
-    Marks found = { 0, 0, 0, true };
+    Marks found = { 0, 0, 0, 0, true };
 
     for (size_t base = 0; base < BYTES; base += group::WIDTH) {
         group::Group g = group::load(ctrl + base);
@@ -107,6 +110,10 @@ static Marks group_marks(const uint8_t *ctrl, uint8_t tag) {
         for (m = group::match_free(g); m != 0; m &= m - 1) {
             found.free |= 1u << (base + group::lowest(m));
         }
+
+        for (m = group::match_full(g); m != 0; m &= m - 1) {
+            found.full |= 1u << (base + group::lowest(m));
+        }
     }
 
     return found;
@@ -114,7 +121,7 @@ static Marks group_marks(const uint8_t *ctrl, uint8_t tag) {
 
 /** The marks of std::map::group::portable over the groups of `ctrl`. */
 static Marks portable_marks(const uint8_t *ctrl, uint8_t tag) {
-    Marks found = { 0, 0, 0, true };
+    Marks found = { 0, 0, 0, 0, true };
 
     for (size_t base = 0; base < BYTES; base += portable::WIDTH) {
         portable::Group g = portable::load(ctrl + base);
@@ -133,6 +140,10 @@ static Marks portable_marks(const uint8_t *ctrl, uint8_t tag) {
         for (m = portable::match_free(g); m != 0; m &= m - 1) {
             found.free |= 1u << (base + portable::lowest(m));
         }
+
+        for (m = portable::match_full(g); m != 0; m &= m - 1) {
+            found.full |= 1u << (base + portable::lowest(m));
+        }
     }
 
     return found;
@@ -149,13 +160,16 @@ static uint32_t slots_holding(const uint8_t *ctrl, uint8_t byte) {
     return slots;
 }
 
-/** Whether `found` gives exactly the slots of `ctrl` that hold `tag`, are `EMPTY`, and are `EMPTY` or `DELETED`. */
+/**
+ * Whether `found` gives exactly the slots of `ctrl` that hold `tag`, are `EMPTY`, are `EMPTY` or `DELETED`, and are
+ * neither. `0xFFFF` marks every one of the `BYTES` slots.
+ */
 static bool exact(Marks found, const uint8_t *ctrl, uint8_t tag) {
     uint32_t empty = slots_holding(ctrl, group::EMPTY);
     uint32_t free_slots = empty | slots_holding(ctrl, group::DELETED);
 
     return found.lowest_matches && found.matched == slots_holding(ctrl, tag) && found.empty == empty
-        && found.free == free_slots;
+        && found.free == free_slots && found.full == (free_slots ^ 0xFFFF);
 }
 
 [[test]] void each_group_agrees_with_the_portable_one() {
@@ -173,9 +187,10 @@ static bool exact(Marks found, const uint8_t *ctrl, uint8_t tag) {
             Marks theirs = portable_marks(ctrl, (uint8_t)tag);
 
             if (!exact(ours, ctrl, (uint8_t)tag) || !exact(theirs, ctrl, (uint8_t)tag)) {
-                test::checkf(false, "case %zu, tag %zu: group %04X %04X %04X %d, portable %04X %04X %04X %d", c, tag,
-                             ours.matched, ours.empty, ours.free, ours.lowest_matches, theirs.matched, theirs.empty,
-                             theirs.free, theirs.lowest_matches);
+                test::checkf(false,
+                             "case %zu, tag %zu: group %04X %04X %04X %04X %d, portable %04X %04X %04X %04X %d", c,
+                             tag, ours.matched, ours.empty, ours.free, ours.full, ours.lowest_matches, theirs.matched,
+                             theirs.empty, theirs.free, theirs.full, theirs.lowest_matches);
 
                 return;
             }

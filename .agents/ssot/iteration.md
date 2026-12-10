@@ -1,0 +1,27 @@
+# Iteration
+
+`iter()` and `iter_mut()` return a walk whose `next()` gives addresses, then null; maps and sets walk a group at a time; lists give their `Slice`, which is its own walk; no `Pool` iteration; the rules for new containers.
+
+## Decisions
+
+Iteration (user decisions, 2026-12-06): one iteration convention gets a plan in tier 1, before the containers planned after it, which follow it (ROADMAP.md, Completing tier 1); `Pool` gets no walk; a `for` statement over a walk comes later (NOTES.md, item 11); the plan works with the language as it is, and a language addition is a separate proposal.
+
+## Plan choices
+
+Plan choices of `plans/implemented/std-iteration-convention.md`, not the user's and open to change: a container that can tell which of its slots hold elements has `iter()`, a const method giving read-only elements, and, where writing is allowed, `iter_mut()`, giving writable ones; each returns a walk by value, whose `next()` returns the next element's address, or null after the last, the pull iterator of Zig and Rust with null for Zig's empty optional. A walk is generic over its element type, so `map::Iter<const Entry<K, V>>` and `map::Iter<Entry<K, V>>` are one type for both constness. A walk copies its container's pointers and keeps no pointer to the container, so a write through an element does not make the loop reload the container's fields. `next()` ends with `__builtin_assume` that its address is not null, so the caller's test folds away and a slice walk vectorizes as an index loop. Maps and sets walk a group of control bytes at a time with the mask `group::match_full` gives, as Abseil's and hashbrown's iterators do. `Map::next(&cursor)` and `Set::next(&cursor)` are removed with no alias, as `std::vec` was renamed; `Table::next(at)` stays for `rehash`. `Iter` is declared in `std::map`, made by the internal `Table::iter<E>()`, and passed on by `std::set`'s export list. `List::iter()` and `SmallList::iter()` repeat `as_slice()`, and `iter_mut()` `as_slice_mut()`, so that changing a container keeps every walk as written. `Slice::next()` takes the first element off, so a slice is its own walk, and `Slice::iter()` returns a copy; a slice has no `iter_mut()`, since a view's access follows its element type. `Pool` has no `iter()`: a slot does not record whether it is in use, and a bit per slot cost every `add` and `remove` 30 to 55% in a C model.
+
+The containers planned after this one follow these rules:
+
+| Container | `iter()` | `iter_mut()` | Notes |
+| --- | --- | --- | --- |
+| binary heap | `Slice<const T>`, in heap order | none | changing an element would break the heap's order |
+| ring buffer | a walk over both runs, front to back | the same, writable | `as_slices()` gives the two runs as `(Slice<T>, Slice<T>)` |
+| segmented list | a walk segment by segment | the same, writable | its addresses are stable, as its elements are |
+| ordered map, ordered set | a walk in key order, holding a node and an index | values writable, keys only to free them | as `Map`'s |
+| bit set | a walk whose `next()` gives the next set bit's index, or `SIZE_MAX` after the last | none | its elements have no address, so `SIZE_MAX` stands in for null, as `NOT_FOUND` does in `std::string` |
+
+## Known gaps
+
+- An entry or key removed during a walk, while its group is the one being walked, may still be returned, since the walk holds that group's mask.
+- `Pool` has no iteration (question 1 of plan std-iteration-convention).
+- A walk of a 10,000-entry `Map` misses parity with Rust's `HashMap`, which takes 3 to 10% less time in both flag sets ([How std compares](../../docs/performance.md), `Map walk 10000`); std's walk is 1.8 to 2 times as fast as Abseil's `flat_hash_map` and Zig's. A likely cause, not measured: hashbrown counts the entries left and stops after the last, where `Iter` scans to the end of the table. The plan added no code to close it; the gap investigation after tier 1 measures it.

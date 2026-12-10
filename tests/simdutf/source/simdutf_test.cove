@@ -375,3 +375,15 @@ static bool untouched(const void *buffer, size_t offset, size_t size) {
     test::check(!e.failed());
     test::equal_c_text(out, "abc");
 }
+
+// simdutf passes on whatever std::text::utf8 passes on, Str and size_t among them, so that importing it as utf8
+// switches a program: the same types as std::string's Str and stddef.h's size_t.
+[[test]] void simdutf_passes_on_utf8s_types() {
+    simdutf::Utf8 text, bool ok = simdutf::validate("h\xC3\xA9llo");
+    simdutf::Str bytes = text.bytes;
+    Str same = bytes;
+    simdutf::size_t n = simdutf::count(text);
+    test::check(ok);
+    test::check(same.equals("h\xC3\xA9llo"));
+    test::equal<size_t>(n, 5);
+}

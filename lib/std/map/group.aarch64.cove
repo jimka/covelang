@@ -44,6 +44,9 @@ inline uint64_t match_empty(Group g) { return match(g, EMPTY); }
 /** A mask of the `EMPTY` and `DELETED` slots. */
 inline uint64_t match_free(Group g) { return high_bits(g._bytes); }
 
+/** A mask of the full slots, the bytes with bit 7 clear. */
+inline uint64_t match_full(Group g) { return high_bits(vmvn_u8(g._bytes)); }
+
 /** The slot in the group of `mask`'s lowest mark; `mask` is not 0. `mask & (mask - 1)` drops that mark. */
 inline size_t lowest(uint64_t mask) {
     return (size_t)__builtin_ctzll(mask) / 8;    // 8: a slot's mark is a bit of its byte

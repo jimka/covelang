@@ -71,6 +71,8 @@ which the C compiler inlines.
 | `s.at(i)` | the address of element `i`, a `T *`, or a `const T *` in a `Slice<const T>`; a debug `assert(i < self.len)` | an add; debug builds add a compare | must use |
 | `s.slice(start, end)` | the elements from `start` up to `end`, as a `Slice<T>`; a debug `assert(start <= end && end <= self.len)` | an add, a subtract and a select that clang folds into the add; debug builds add two compares | must use |
 | `s.as_const()` | the same elements as a `Slice<const T>`, for a parameter that only reads | a two-word copy, which the C compiler removes | must use |
+| `s.iter()` | a copy, to walk without using up `s` | a copy of two words | must use |
+| `s.next()` | the first element's address, which it takes off: `data` and `len` move past it; null when empty | a test, an add and a subtract | must use |
 
 - A slice is valid as long as its elements are: a slice of a `List` until the list grows or is freed, of a
   `SmallList` also until an inline one is moved, of a `Builder` as its `data()` is, and of an array while the array
@@ -78,7 +80,10 @@ which the C compiler inlines.
 - `at(i)` and `slice(start, end)` check their bounds with `assert` in debug builds only: `NDEBUG`, which a project's
   release build defines by default ([building programs](../build.md#coveproject)), removes the checks, and an index
   out of range is then undefined. `s.data[i]` checks nothing.
-- Every method of `Slice`, `std::sort`'s included, is const, and `at` returns a `T *`: the elements
+- A slice is its own walk: `for (const int *x = s.next(); x != nullptr; x = s.next())` uses up `s`, so walk a copy
+  (`s.iter()`) to keep it. At `-O2` the loop compiles to the instructions of an index loop over `s.data`, vectorized
+  where an index loop is.
+- Every method of `Slice` but `next`, `std::sort`'s included, is const, and `at` returns a `T *`: the elements
   are not the slice's own, so a `const Slice<int>` cannot point elsewhere but its elements stay writable and sortable,
   as with C's `int *const` and C++'s `const std::span<int>`. Read-only access is the element type's: a `Slice<const int>`'s `at` gives `const int *`.
   There is no implicit conversion from `Slice<T>` to `Slice<const T>`; `as_const()` on a `Slice<const int>` gives a

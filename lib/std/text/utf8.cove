@@ -5,11 +5,13 @@
 // std::text::utf8: UTF-8 over byte strings, with Utf8 as the checked type; see the standard library reference,
 // docs/std/text.md in the Cove repository. Valid means Unicode's well-formed byte sequences (Unicode 15.0, Table 3-7).
 // Its thin functions are `inline` (spec 7.5).
+import std::libc::stddef { size_t };
 import std::libc::stdint { uint32_t };
 import std::string { Str };
 import std::text::utf8::scan;
-// Importers get uint32_t, the type of a code point.
-export { uint32_t };
+// Importers get uint32_t, the type of a code point, size_t, the type of a length, and utf8::Str, the type Utf8
+// composes, with its methods.
+export { uint32_t, size_t, Str };
 
 /**
  * Bytes known to be valid UTF-8, made only by functions that check their input or produce valid UTF-8: validate, and

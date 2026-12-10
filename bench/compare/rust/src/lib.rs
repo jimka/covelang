@@ -207,6 +207,26 @@ unsafe fn get<S: BuildHasher>(inp: *mut Inputs, n: usize) {
     inp.result = found.map_or(u64::MAX, |v| *v as u64);
 }
 
+/// n times, the sum of the values of in's map, a RustMap, through values(); the last sum.
+unsafe fn walk<S: BuildHasher>(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let m = &*(inp.map as *const RustMap<S>);
+    let mut sum = 0u64;
+
+    for _ in 0..n {
+        keep(m);
+        sum = 0;
+
+        for v in m.map.values() {
+            sum += *v as u64;
+        }
+
+        keep(&sum);
+    }
+
+    inp.result = sum;
+}
+
 /// n times, a new HashMap of numbers[k] to k for every k below key_count, with no reserve, then its length.
 unsafe fn put<S: BuildHasher + Default>(inp: *mut Inputs, n: usize) {
     let inp = &mut *inp;
@@ -251,6 +271,14 @@ pub unsafe extern "C" fn rust_map_get_sip(inp: *mut Inputs, n: usize) { get::<Ra
 /// get over a map of rust_map_new_fold.
 #[no_mangle]
 pub unsafe extern "C" fn rust_map_get_fold(inp: *mut Inputs, n: usize) { get::<FixedState>(inp, n); }
+
+/// walk over a map of rust_map_new_sip.
+#[no_mangle]
+pub unsafe extern "C" fn rust_map_walk_sip(inp: *mut Inputs, n: usize) { walk::<RandomState>(inp, n); }
+
+/// walk over a map of rust_map_new_fold.
+#[no_mangle]
+pub unsafe extern "C" fn rust_map_walk_fold(inp: *mut Inputs, n: usize) { walk::<FixedState>(inp, n); }
 
 /// put into HashMaps with RandomState.
 #[no_mangle]

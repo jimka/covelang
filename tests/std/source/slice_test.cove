@@ -2,8 +2,8 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::slice's API (docs/std/slice.md): Slice<T> over an array, an empty Slice, the read-only form, and the slices
-// List, SmallList and Builder give.
+// std::slice's API (docs/std/slice.md): Slice<T> over an array, an empty Slice, the read-only form, a slice as its
+// own walk, and the slices List, SmallList and Builder give.
 import std::error { Error };
 import std::list { List, SmallList, Cap4 };
 import std::mem::arena { Arena, Builder };
@@ -90,4 +90,101 @@ import std::test;
     }
 
     (void)s.slice(0, 5);
+}
+
+[[test]] void next_takes_each_element_off() {
+    int a[] = { 1, 2, 3, 4 };
+    Slice<int> s = { a, 4 };
+
+    for (size_t i = 0; i < 4; i++) {
+        test::check(s.next() == a + i);
+        test::equal<size_t>(s.len, 3 - i);
+    }
+
+    test::check(s.next() == nullptr);
+    test::equal<size_t>(s.len, 0);
+}
+
+[[test]] void iter_keeps_the_slice() {
+    const int a[] = { 1, 2, 3, 4 };
+    Slice<const int> s = { a, 4 };
+    Slice<const int> w = s.iter();
+    int sum = 0;
+
+    for (const int *x = w.next(); x != nullptr; x = w.next()) {
+        sum += *x;
+    }
+
+    test::equal<int>(sum, 10);
+    test::check(s.data == a);
+    test::equal<size_t>(s.len, 4);
+}
+
+[[test]] void next_on_an_empty_slice_is_null() {
+    Slice<int> none = {};
+    test::check(none.next() == nullptr);
+    test::check(none.data == nullptr);
+    test::equal<size_t>(none.len, 0);
+
+    int a[] = { 1 };
+    Slice<int> used = { a, 0 };
+    test::check(used.next() == nullptr);
+    test::check(used.data == a);
+}
+
+/** The elements of `s` added up, walked with `next()`. */
+static int sum_of(Slice<const int> s) {
+    int sum = 0;
+
+    for (const int *x = s.next(); x != nullptr; x = s.next()) {
+        sum += *x;
+    }
+
+    return sum;
+}
+
+[[test]] void lists_walk_their_elements() {
+    List<int> v = {};
+    SmallList<int, Cap4> small = {};
+
+    for (int i = 1; i <= 3; i++) {
+        test::succeeded(v.push(i));
+        test::succeeded(small.push(i));
+    }
+
+    const List<int> *c = &v;
+    Slice<const int> w = c.iter();
+    test::check(w.data == v.data());
+    test::equal<size_t>(w.len, 3);
+    test::equal<int>(sum_of(w), 6);
+
+    Slice<int> writable = v.iter_mut();
+
+    for (int *x = writable.next(); x != nullptr; x = writable.next()) {
+        (*x)++;
+    }
+
+    test::equal<int>(*v.at(0), 2);
+    test::equal<int>(sum_of(v.iter()), 9);
+
+    for (int round = 0; round < 2; round++) {    // 3 elements inline, then 6 on the heap
+        const SmallList<int, Cap4> *cs = &small;
+        Slice<const int> ws = cs.iter();
+        test::check(ws.data == small.data());
+        test::equal<size_t>(ws.len, 3 + 3 * (size_t)round);
+
+        Slice<int> ms = small.iter_mut();
+
+        for (int *x = ms.next(); x != nullptr; x = ms.next()) {
+            (*x)++;
+        }
+
+        for (int i = 4; i <= 6 && round == 0; i++) {
+            test::succeeded(small.push(i));
+        }
+    }
+
+    test::equal<int>(sum_of(small.iter()), 30);    // 1 to 3 plus 2 each, then 4 to 6 plus 1 each
+    v.free();
+    small.free();
 }

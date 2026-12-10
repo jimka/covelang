@@ -121,6 +121,8 @@ Methods of `List<T>` and `SmallList<T, C>`. They are generic, so each module tha
 | `v.data_mut()` | the elements, writable (`T *`) | as `data()` | must use |
 | `v.as_slice()` | the elements in use as a read-only [`Slice<const T>`](slice.md) | as `data()`, and a read of the length | must use |
 | `v.as_slice_mut()` | the elements in use as a writable `Slice<T>` | as `as_slice()` | must use |
+| `v.iter()` | a read-only walk over the elements: `as_slice()`, whose `next()` gives each one's address | as `as_slice()` | must use |
+| `v.iter_mut()` | the same, writable: `as_slice_mut()` | as `as_slice_mut()` | must use |
 | `v.at(i)` | the address of element `i`, read-only (`const T *`); a debug `assert(i < len())` | as `data()`, and an add; debug builds add a compare | must use |
 | `v.at_mut(i)` | the address of element `i`, writable (`T *`); the same debug `assert` | as `at(i)` | must use |
 | `v.reserve(n)` | room for `n` elements in all, exactly `n` when it grows; an `Error` and no change on failure | a compare with `capacity()` when it fits, else `grow` | must use |
@@ -163,8 +165,8 @@ Methods of `List<T>` and `SmallList<T, C>`. They are generic, so each module tha
 - A `SmallList` that has moved to the heap stays there after `truncate`, `remove` or `clear`, until `free()`.
 - A container has one owner. Copying the struct copies the block pointer, so only one copy may grow or be freed.
   `free()` leaves it empty and reusable, and a second `free()` does nothing.
-- `data()`, `at(i)`, `as_slice()` and `last()`, and their `_mut` twins, are valid until the container grows, is freed
-  or, for an inline `SmallList`, is moved, since its elements are inside the struct.
+- `data()`, `at(i)`, `as_slice()`, `iter()` and `last()`, and their `_mut` twins, are valid until the container grows,
+  is freed or, for an inline `SmallList`, is moved, since its elements are inside the struct.
 - The allocator must outlive the container. From an arena, a list that is the arena's latest allocation grows in
   place; any allocation after it makes the next growth copy, and the old block stays until the arena is reset or
   released. `free()` gives the block back to an arena only while it is the arena's latest allocation. Since `push`

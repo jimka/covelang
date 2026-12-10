@@ -90,6 +90,12 @@ impl<T> List<T> {
     /** The elements in use as a writable `Slice`, valid as `data()` is. */
     Slice<T> as_slice_mut() { return (Slice<T>){ self._data, self._len }; }
 
+    /** A read-only walk over the elements: `as_slice()`, whose `next()` gives each one's address, then null. */
+    Slice<const T> iter() const { return self.as_slice(); }
+
+    /** A walk over the elements that may change them: `as_slice_mut()`. */
+    Slice<T> iter_mut() { return self.as_slice_mut(); }
+
     /** The address of element `i`, read-only; only debug builds check that `i < len()`. */
     const T *at(size_t i) const {
         assert(i < self._len);    // debug builds only
@@ -329,6 +335,12 @@ impl<T, C> SmallList<T, C> {
 
     /** The elements in use as a writable `Slice`, valid as `data()` is. */
     Slice<T> as_slice_mut() { return (Slice<T>){ self.data_mut(), self._len }; }
+
+    /** A read-only walk over the elements: `as_slice()`, whose `next()` gives each one's address, then null. */
+    Slice<const T> iter() const { return self.as_slice(); }
+
+    /** A walk over the elements that may change them: `as_slice_mut()`. */
+    Slice<T> iter_mut() { return self.as_slice_mut(); }
 
     /** The address of element `i`, read-only; only debug builds check that `i < len()`. */
     const T *at(size_t i) const {
