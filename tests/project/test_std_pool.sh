@@ -24,9 +24,9 @@ test ! -e c/std__pool.c
 # add is written inline, so its copies carry the hint (spec 8.5), which make test cannot see in the tests' results.
 grep -q '^\[\[maybe_unused\]\] static inline struct std__pool__Pool__add__int__ret std__pool__Pool__add__int(' c/copies.c
 
-# A handle is typed: one of another item type does not compile.
+# A handle is typed: one of another item type is Cove's error at the argument (spec 7.1).
 printf 'import std::pool { Pool, Handle };\n\nint main() {\n    Pool<int> q = {};\n    Handle<long> other = {};\n    q.remove(other);\n\n    return 0;\n}\n' >typed.cove
-fails "incompatible type" "$COVE" build typed.cove -o typed
+fails "typed.cove:6:14: error: cannot convert 'struct Handle<long>' to 'struct Handle<int>'" "$COVE" build typed.cove -o typed
 
 # Of stdint.h, only uint32_t is passed on.
 printf 'import std::pool;\n\npool::int32_t other = 0;\n' >passed_on.cove

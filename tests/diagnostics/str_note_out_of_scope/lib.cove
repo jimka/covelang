@@ -1,0 +1,5 @@
+import std::string { Str };
+
+size_t measure(Str s) {
+    return s.len;
+}

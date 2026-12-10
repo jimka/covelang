@@ -1,0 +1,62 @@
+// Conversions as if by assignment that C23 6.5.16.1 allows for structures and unions stay valid in each position: a
+// compatible structure or union, qualifiers aside, through a typedef, from a C header, across a re-export and as a
+// generic instance (spec 7.1).
+import c "stdlib.h";
+import std::error;
+import std::io;
+import std::string { Str };
+
+struct Point { int x; int y; }
+struct Line { Point from; Point to; }
+union Number { int i; float f; }
+struct Box<T> { T value; }
+typedef struct Point Spot;
+
+int sum(Point p) {
+    return p.x + p.y;
+}
+
+int first(Number n) {
+    return n.i;
+}
+
+int unbox(Box<int> b) {
+    return b.value;
+}
+
+int quotient(div_t d) {
+    return d.quot;
+}
+
+Spot moved(const Point *p) {
+    return *p;
+}
+
+(Point, int) pair(void) {
+    const Point p = { 1, 2 };
+
+    return p, 3;
+}
+
+int main(void) {
+    const Point origin = { 1, 2 };
+    Spot spot = origin;
+    Point copy = {};
+    copy = spot;
+    Line line = { origin, moved(&copy) };
+    Number n = { 4 };
+    Number m = n;
+    Box<int> box = { 5 };
+    Box<int> other = box;
+    Point a, int k = pair();
+    div_t d = div(7, 2);
+    Str s = (Str){ "abc", 3 };
+    Str t = s;
+    error::Error ok = {};
+    io::Error same = ok;
+
+    io::printf("%d %d %d %d %d %d %d %zu %d\n", sum(spot), first(m), unbox(other), sum(line.to), sum(a) + k,
+               quotient(d), quotient(div(9, 4)), t.len, same.code);
+
+    return 0;
+}

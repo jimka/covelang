@@ -1,0 +1,2 @@
+main.cove:6:41: error: cannot convert 'char *' to 'struct Str': a structure or union converts only to and from a compatible structure or union (C23 6.5.16.1)
+main.cove:6:41: note: a C string becomes a 'Str' with its method 'to_str()', which measures it with strlen; only a string literal converts to 'Str' by itself (spec 7.7); 'to_str' is defined in an impl in module 'std::string', which this file does not import (spec 3.5)

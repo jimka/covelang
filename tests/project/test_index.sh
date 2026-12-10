@@ -1231,7 +1231,7 @@ facts_lines=(
     'item|source/main.cove|63|5|1|63|16|63|21|effect|0|0'
     'callable|source/main.cove|43|11'
     'callable|source/main.cove|44|12'
-    'use|source/main.cove|49|12|3|variable|source/main.cove|43|11|int (int) *[]|call|'
+    'use|source/main.cove|49|12|3|variable|source/main.cove|43|11|int (int) *[2]|call|'
     'use|source/main.cove|49|26|2|variable|source/main.cove|44|12|int (int) * *|call|'
     'use|source/main.cove|38|9|1|variable|source/main.cove|34|9|int|write|'
     'use|source/main.cove|39|10|6|function|source/main.cove|25|5|int (int)|call|'

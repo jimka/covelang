@@ -36,8 +36,7 @@ test ! -e build/debug/app
 printf 'int a__b;\n' >>source/net/greet.cove
 (cd source/net && fails "source/net/greet.cove:10:5: error: identifier 'a__b'" "$COVE")
 
-# A typed discard's value is converted to its type, as a named element's is (spec 6.3), so a wrong type is the C
-# compiler's error at the element's line.
+# A typed discard's value is converted to its type, as a named element's is (spec 6.3), so a wrong type is Cove's
+# error at the element (spec 7.1).
 printf 'struct Job {\n    int id;\n}\n\n(int, bool) halve(int v) { return v / 2, v %% 2 == 0; }\n\nint main() {\n    int n, Job _ = halve(4);\n\n    return n;\n}\n' >discard.cove
-fails "discard.cove:8:" "$COVE" build discard.cove -o discard
-[[ $stderr == *"initializing 'struct discard__Job' with an expression of incompatible type 'bool'"* ]]
+fails "discard.cove:8:16: error: cannot convert 'bool' to 'struct Job'" "$COVE" build discard.cove -o discard

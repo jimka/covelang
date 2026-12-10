@@ -142,9 +142,9 @@ int main(int argc, char **argv) {
 Text is a `Str`. A string literal converts to one where a `Str` is expected (spec 7.7), so `io::write_line("done")`
 writes 4 bytes with `fwrite` and the newline with `fputc`; a `String` is written as `file.write(name.as_str())`, its
 length known. A C string does not convert by itself: write `io::write_line(string::view(argv[i]))`, with
-`import std::string;`, whose `strlen` is the one `fputs` paid inside. A `char *` passed where a `Str` is expected is
-reported by the C compiler at the call's line, as `passing 'char *' to parameter of incompatible type`. A `Str`
-holds its length, so `io::write("a\0b")` writes all 3 bytes.
+`import std::string;`, whose `strlen` is the one `fputs` paid inside. A `char *` passed where a `Str` is expected is an
+error at the argument, `cannot convert 'char *' to 'struct Str'`, with a note naming `to_str()`. A `Str` holds its
+length, so `io::write("a\0b")` writes all 3 bytes.
 
 `read_line(buffer, size)` reads a line, as `fgets` does, into `buffer`, an array of `size` bytes, and returns it as a
 `Str` that views `buffer`: at most `size - 1` bytes, up to and including a newline. A line read is never empty, so an
@@ -236,11 +236,10 @@ int main() {
 
 ## Paths
 
-A path is a `Str` of bytes, as the file system takes it: std never requires a path to be UTF-8 and never checks that
-it is. A literal converts, as in `io::open_file("notes.txt", io::READ)`; a `String` is passed as `name.as_str()`, and
-a C string such as `argv[1]` as `argv[1].to_str()`, whose `strlen` is the one `fopen`
-paid inside. A `char *` passed as a path is reported by the C compiler at the call's line, as
-`passing 'char *' to parameter of incompatible type`.
+A path is a `Str` of bytes, as the file system takes it: std never requires a path to be UTF-8 and never checks that it
+is. A literal converts, as in `io::open_file("notes.txt", io::READ)`; a `String` is passed as `name.as_str()`, and a C
+string such as `argv[1]` as `argv[1].to_str()`, whose `strlen` is the one `fopen` paid inside. A `char *` passed as a
+path is an error at the argument, `cannot convert 'char *' to 'struct Str'`, with a note naming `to_str()`.
 
 C needs a null byte after a path, which a `Str` does not hold, so a function that takes a path copies it with
 `io::to_c_path` into an `io::PathBuffer`, 4,096 bytes on its own stack, and allocates nothing. Two paths fail before

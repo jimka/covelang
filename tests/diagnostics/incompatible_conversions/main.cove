@@ -1,0 +1,176 @@
+// Each conversion as if by assignment (C23 6.5.16.1) and each cast (6.5.4) that a structure or union makes invalid,
+// and each structure or union where C requires a scalar, is an error at the Cove expression; a C string meeting 'Str'
+// gets a note, and the GNU cast to a union from a member's type stays allowed, with a warning where Cove cannot compare
+// a member's type with the operand's (spec 7.1, 7.7, 8.4).
+import std::string { Str };
+
+struct A { int x; }
+struct B { int x; }
+union U { int i; float f; }
+struct Box<T> { T value; }
+
+void take_str(Str s) {
+    (void)s;
+}
+
+void take_a(A a) {
+    (void)a;
+}
+
+Str returned(const char *p) {
+    return p;
+}
+
+(A, int) both(B b) {
+    return b, 1;
+}
+
+(B, int) pair(void) {
+    B b = { 1 };
+
+    return b, 2;
+}
+
+void boxes<T>(Box<T> b) {
+    Box<int> c = b;
+    (void)c;
+}
+
+int main(void) {
+    const char *name = "cove";
+    char buffer[4] = "abc";
+    char *text = buffer;
+    take_str(name);
+    take_str(buffer);
+    Str s = {};
+    s = name;
+    Str t = text;
+    B b = { 2 };
+    take_a(b);
+    U u = { 3 };
+    take_a(u);
+    A a = 4;
+    a = b;
+    int n = a;
+    A *p = &a;
+    take_a(p);
+    A *q = a;
+    A list = { b };
+    A d, int m = pair();
+    a, m = pair();
+    A e = __builtin_bswap32(1u);
+
+    return n + m + d.x + e.x + list.x + (q != nullptr) + (int)s.len + (int)t.len;
+}
+
+void scalars(A a, U u, int i, double x, bool flag) {
+    if (a) {
+        i++;
+    }
+
+    while (u) {
+        i--;
+    }
+
+    for (; a;) {
+        i++;
+    }
+
+    do {
+        i++;
+    } while (a);
+
+    switch (u) {
+    default:
+        break;
+    }
+
+    i = a ? 1 : 2;
+    i = !a;
+    i = flag && a;
+    i = u || flag;
+    i = (int)a;
+    A b = (A)i;
+    A c = (A)a;
+    U v = (U)x;
+    U w = (U)i;
+    A *p = (A *)&a;
+    (void)a;
+    (void)b;
+    (void)c;
+    (void)v;
+    (void)w;
+    (void)p;
+}
+
+enum F { F0 }
+
+void casts(F f, U u) {
+    U y = (U)f;
+    A w = (A)__builtin_bswap32(1u);
+    (void)y;
+    (void)w;
+    (void)u;
+}
+
+union W { void (*call)(int); int (*row)[3]; }
+
+void exact_members(void (*by_enum)(F), int (*rows)[]) {
+    W g = (W)by_enum;
+    W k = (W)rows;
+    (void)g;
+    (void)k;
+}
+
+union X { _Atomic int a; double d; }
+union S { char (*p)[3]; }
+union C { const int c; double d; }
+union V2 { typeof(__builtin_bswap32(1u)) u; double d; }
+
+void same_types(int i) {
+    int (*computed)[sizeof(int) - 1] = nullptr;
+    W rows = (W)computed;
+    void (*call)(int) = nullptr;
+    W calls = (W)call;
+    X atomic = (X)i;
+    int listed[] = { 1, 2, 3 };
+    W completed = (W)&listed;
+    W literal = (W)&(int[]){ 1, 2, 3 };
+    S string = (S)&"ab";
+    C constant = (C)1;
+    int (*four)[sizeof(int)] = nullptr;
+    W untold_length = (W)four;
+    V2 untold_member = (V2)i;
+    (void)completed;
+    (void)literal;
+    (void)string;
+    (void)constant;
+    (void)untold_length;
+    (void)untold_member;
+    (void)rows;
+    (void)calls;
+    (void)atomic;
+}
+
+struct Pt { int x; int y; }
+union Pts { struct Pt (*p)[3]; }
+union Text { char (*p)[4]; }
+
+void completed_lengths(void) {
+    int longer[] = { 1, 2, 3, 4 };
+    int designated[] = { [2] = 1, [0] = 2 };
+    char braced[] = { "abc" };
+    struct Pt inside[] = { [1].x = 1, 2 };
+    W too_long = (W)&longer;
+    W from_designators = (W)&designated;
+    Text from_string = (Text)&braced;
+    Text escaped = (Text)&"éa";
+    Text short_string = (Text)&"ab";
+    Pts untold_place = (Pts)&inside;
+    (void)too_long;
+    (void)from_designators;
+    (void)from_string;
+    (void)escaped;
+    (void)short_string;
+    (void)untold_place;
+}

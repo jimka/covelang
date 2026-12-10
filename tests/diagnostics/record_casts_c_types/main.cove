@@ -1,0 +1,26 @@
+// A cast to or from a structure and a C type Cove does not model but knows by its spelling is an error that names the
+// type, and a cast to a structure from a value Cove cannot tell the type of is one too; such a type cast to a union with
+// a member of it is allowed, and a structure cast to a type Cove cannot tell warns why, once (spec 7.1, C23 6.5.4).
+import c "half.h";
+
+struct A { int x; }
+
+void casts(A a, half h) {
+    half to_half = (half)a;
+    A from_half = (A)h;
+    A untold = (A)__builtin_bswap32(1u);
+    (void)to_half;
+    (void)from_half;
+    (void)untold;
+}
+
+union V { half h; int i; }
+
+void told_and_untold(A a, half h) {
+    V v = (V)(h ?? h);
+    unsigned u = (typeof(__builtin_bswap32(1u)))a;
+    unsigned w = (typeof(__builtin_bswap32(1u) ?? 0u))a;
+    (void)v;
+    (void)u;
+    (void)w;
+}

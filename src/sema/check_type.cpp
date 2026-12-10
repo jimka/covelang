@@ -21,7 +21,7 @@ const SemType *Checker::lower_type(Type *type) {
     }
 
     if (type->kind == TypeKind::Array) {
-        return _types.array_of(lower_type(type->base), constant_count(type->array_size));
+        return _types.array_of(lower_type(type->base), constant_count(type->array_size), type->array_size != nullptr);
     }
 
     if (type->kind == TypeKind::Function) {
@@ -359,10 +359,44 @@ const SemType *Checker::lower_tag(const TagDecl *tag) {
 }
 
 /**
+ * `type`, or for an array of no length that `init` completes, the array of the length it gives (C23 6.7.10p22): a
+ * string's, for an integer element, else one past the last element a brace list fills, each item one, as Cove rejects
+ * brace elision (spec 5.5); untold when a designator's index is, or an item continues inside an element.
+ */
+const SemType *Checker::completed_array(const SemType *type, const Initializer *init) {
+    if (type->kind != SemKind::Array || type->length.has_value() || init == nullptr) {
+        return type;
+    }
+
+    bool braced = init->is_list && init->items.size() == 1 && init->items[0].designators.empty();
+    const Initializer *whole = braced && is_integer(type->base) ? init->items[0].value : init;
+
+    if (!whole->is_list && whole->expr->kind == ExprKind::StringLiteral && is_integer(type->base)) {
+        return _types.with_quals(_types.array_of(type->base, check_expr(whole->expr)->length, true), type->quals);
+    }
+
+    std::optional<uint64_t> length = init->is_list ? std::optional<uint64_t>(0) : std::nullopt;
+    uint64_t next = 0;  // the element the next positional item fills
+
+    for (size_t i = 0; length.has_value() && i < init->items.size(); i++) {
+        const std::vector<Designator> &designators = init->items[i].designators;
+        Expr *index = designators.empty() || designators[0].is_field ? nullptr : designators[0].index;
+        check_expr(index);
+        std::optional<uint64_t> at = designators.empty() ? std::optional(next) : constant_count(index);
+        bool inside = designators.size() > 1 && i + 1 < init->items.size() && init->items[i + 1].designators.empty();
+        length = at.has_value() && !inside ? std::optional(std::max(*length, *at + 1)) : std::nullopt;
+        next = at.value_or(0) + 1;
+    }
+
+    return _types.with_quals(_types.array_of(type->base, length, true), type->quals);
+}
+
+/**
  * The type a declaration declares, memoized, as the module being checked reads it (view); C23 `auto` takes its
  * initializer's type, and a typedef's vector attribute makes a vector of its type (spec 7.11), reported once since the
  * result is memoized.
  */
+
 const SemType *Checker::decl_type(const Decl *decl) {
     auto memo = _decl_types.find(decl);
 
@@ -401,6 +435,7 @@ const SemType *Checker::decl_type(const Decl *decl) {
         result = type != nullptr ? type : _types.unknown();
     }
 
+    result = completed_array(result, decl->init);
     _decls_in_progress.erase(decl);
     _decl_types[decl] = result;
 
@@ -436,7 +471,7 @@ const SemType *Checker::view_in(const Module *module, const SemType *type) {
     const SemType *viewed = in_file != nullptr               ? _types.tag_type(*in_file)
                             : instance                       ? _types.tag_type(_types.instance_tag(*tag->sym, parts))
                             : type->kind == SemKind::Pointer  ? _types.pointer_to(base)
-                            : type->kind == SemKind::Array    ? _types.array_of(base, type->length)
+                            : type->kind == SemKind::Array    ? _types.array_of(base, type->length, type->untold_length)
                             : type->kind == SemKind::Function ? _types.function(base, params, type->variadic)
                             : type->kind == SemKind::Results  ? _types.results(parts)
                                                               : _types.without_quals(type);

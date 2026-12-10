@@ -397,7 +397,7 @@ std::optional<uint64_t> integer_literal_value(const std::string &written) {
 const SemType *TypeTable::make(SemType type) {
     auto key = std::make_tuple(type.kind, type.quals, type.builtin, type.base, type.params, type.variadic, type.tag,
                                type.results, type.param, type.lanes, type.bits, type.spelling, type.scalar,
-                               type.reason, type.reported, type.length);
+                               type.reason, type.reported, type.length, type.untold_length);
     const SemType *&made = _interned[key];
 
     if (made == nullptr) {
@@ -526,8 +526,11 @@ const SemType *TypeTable::pointer_to(const SemType *pointee) {
     return derived(SemKind::Pointer, pointee);
 }
 
-const SemType *TypeTable::array_of(const SemType *element, std::optional<uint64_t> length) {
-    return derived(SemKind::Array, element, length);
+const SemType *TypeTable::array_of(const SemType *element, std::optional<uint64_t> length, bool untold) {
+    SemType type = *derived(SemKind::Array, element, length);
+    type.untold_length = untold && !length.has_value();
+
+    return make(std::move(type));
 }
 
 /**
@@ -860,7 +863,7 @@ std::string describe_type(const SemType *type) {
         return describe_type(type->base) + " *" + quals;
     }
     case SemKind::Array:
-        return describe_type(type->base) + "[]";
+        return describe_type(type->base) + "[" + (type->length ? std::to_string(*type->length) : "") + "]";
     case SemKind::Function:
         return describe_function(type);
     case SemKind::Tag:
@@ -986,8 +989,8 @@ bool same_type(const SemType *a, const SemType *b) {
 
 namespace {
 
-/** compatible, with the top-level qualifiers compared only when `quals`, as a function's parameters are not. */
-Compatibility compatible_as(const SemType *a, const SemType *b, bool quals) {
+/** compatible, top-level qualifiers compared only when `quals`, as parameters' are not; same_c_type when `exact`. */
+Compatibility compatible_as(const SemType *a, const SemType *b, bool quals, bool exact = false) {
     if (a == b) {
         return Compatibility::Yes;
     }
@@ -1004,7 +1007,7 @@ Compatibility compatible_as(const SemType *a, const SemType *b, bool quals) {
 
     // An enum is compatible with its underlying type (C23 6.7.2.2), at any pointer level.
     for (auto [one, other] : {std::pair{a, b}, std::pair{b, a}}) {
-        if (is_enum(one) && other->kind == SemKind::Builtin && same_quals) {
+        if (!exact && is_enum(one) && other->kind == SemKind::Builtin && same_quals) {
             const SemType *underlying = one->tag->underlying;
 
             return !is_integer(underlying)         ? Compatibility::Unknown
@@ -1023,19 +1026,27 @@ Compatibility compatible_as(const SemType *a, const SemType *b, bool quals) {
         return same_type(a, b) ? Compatibility::Yes : Compatibility::No;
     }
 
-    Compatibility result = compatible_as(a->base, b->base, true);
+    Compatibility result = compatible_as(a->base, b->base, true, exact);
 
     for (size_t i = 0; i < a->params.size(); i++) {
-        result = std::min(result, compatible_as(a->params[i], b->params[i], false));
+        result = std::min(result, compatible_as(a->params[i], b->params[i], false, exact));
     }
 
-    return result;
+    // One C type has one length: `[]` is not `[3]`, and a length Cove does not compute may be either.
+    bool untold = exact && (a->untold_length || b->untold_length);
+
+    return untold ? std::min(result, Compatibility::Unknown)
+                  : (exact && a->length != b->length ? Compatibility::No : result);
 }
 
 } // namespace
 
 Compatibility compatible(const SemType *a, const SemType *b) {
     return compatible_as(a, b, true);
+}
+
+Compatibility same_c_type(const SemType *a, const SemType *b) {
+    return compatible_as(a, b, true, true);
 }
 
 int stored_lanes(int lanes) {

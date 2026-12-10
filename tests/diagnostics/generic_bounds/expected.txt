@@ -27,6 +27,6 @@ main.cove:64:14: error: '<' on 'struct Vec2' needs an impl of 'Ord' from std::op
 main.cove:67:14: error: '==' on 'struct Stack<struct Vec2>' needs an impl of 'Eq' from std::ops that applies to it (spec 8.8)
 main.cove:71:14: error: '+' on 'struct Cell' needs an impl of 'Add' from std::ops that applies to it (spec 8.8)
 main.cove:78:47: error: 'Hash::hash' cannot be called through a pointer to type parameter 'T'; call it as 'p.hash()', which calls the bound's method (spec 8.7)
-main.cove:85:23: error: 'int[]' does not implement trait 'Hash'
+main.cove:85:23: error: 'int[3]' does not implement trait 'Hash'
 main.cove:88:55: error: 'equals' of trait 'Eq' is reached through its operator, as in 'a == b' (spec 8.8)
 main.cove:89:53: error: 'compare' on 'T' reads both values into temporaries, so it is allowed only in a function body (spec 8.8)

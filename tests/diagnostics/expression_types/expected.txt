@@ -6,7 +6,7 @@ main.cove:26:18: error: '.x' needs a struct or union, but the operand has type '
 main.cove:27:13: error: '.x' needs a struct or union, but the operand has type 'int' (spec 4.1)
 main.cove:28:8: error: '.x' needs a struct or union, but the operand has type 'int *' (spec 4.1)
 main.cove:29:14: error: '.x' needs a struct or union, but the operand has type 'int *' (spec 4.1)
-main.cove:30:7: error: '.x' needs a struct or union, but the operand has type 'char[]' (spec 4.1)
+main.cove:30:7: error: '.x' needs a struct or union, but the operand has type 'char[4]' (spec 4.1)
 main.cove:31:10: error: '.x' needs a struct or union, but the operand has type 'char' (spec 4.1)
 main.cove:32:7: error: '.x' needs a struct or union, but the operand has type 'int' (spec 4.1)
 main.cove:33:7: error: '.x' needs a struct or union, but the operand has type 'int (void)' (spec 4.1)
