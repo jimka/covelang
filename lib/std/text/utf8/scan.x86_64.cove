@@ -14,9 +14,6 @@
 import std::libc::stddef { size_t };
 import std::string { Str };
 import std::text::utf8::scan::portable;
-// std::string's std::string::search reads nmmintrin.h first, and the SSE2 to SSE4.2 headers immintrin.h shares with it
-// then belong to that header line, for Cove, which has this module see them by importing it too.
-import c "nmmintrin.h";
 import c "immintrin.h" { __m128i, __m256i };
 // Importers get size_t and Str, the types of valid_prefix and count.
 export { size_t, Str };

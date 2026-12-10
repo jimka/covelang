@@ -251,11 +251,34 @@ struct FileProbes {
     std::map<std::string, size_t> referenced;
 };
 
-/** Each file of a parse: the files its `#include` directives name, also those an include guard skips. */
-using IncludeGraph = std::unordered_map<CXFile, std::vector<CXFile>>;
+/**
+ * The entries of a parse into files, in the order the preprocessor made them, the in-memory file's first: a header it
+ * enters once per `#include`, as clang's `stddef.h` with its `__need_` macros, has an entry for each.
+ */
+struct IncludeGraph {
+    std::vector<CXFile> files;                  // each entry's file
+    std::vector<std::vector<size_t>> includes;  // each entry's `#include` directives: the entry each opened, or for
+                                                // one a guard skipped, its file's first
+};
+
+/** An `#include` directive, or the entry into a file it opened: the file, and the file and line of the directive. */
+struct Inclusion {
+    CXFile file = nullptr;
+    CXFile from = nullptr;
+    unsigned line = 0;
+    bool in_first = false;  // a directive's: it lies in the first entry of its file
+};
 
 /** Each file of a parse: the indexes of the header lines its declarations belong to. */
 using FileLines = std::unordered_map<CXFile, std::vector<size_t>>;
+
+/** The lines `map` gives `file`, or none. */
+const std::vector<size_t> &lines_in(const FileLines &map, CXFile file) {
+    static const std::vector<size_t> NONE;
+    auto found = map.find(file);
+
+    return found != map.end() ? found->second : NONE;
+}
 
 /** The characters `std::istream` skips between words in the "C" locale. */
 constexpr std::string_view WHITESPACE = " \n\t\r\f\v";
@@ -374,10 +397,11 @@ std::string tag_key(const MetTag &met) {
 
 /**
  * Reads each module's `import c` headers through libclang into CDeclarations and C tags, sharing identical files. A
- * declaration belongs to the header lines its file has: with transitive visibility the line whose `#include` first
- * brought the file in, and with strict visibility every line whose header reaches it through private files. A tag is
- * shared by every file, and its members are read from the first file that defines it. Each context's parse also records
- * every tag it meets with the members and enum type it reads itself (ContextRecord), which its cache section holds.
+ * declaration belongs to every header line whose header reaches its file, every `#include` counting, guarded ones too;
+ * with strict visibility only through private files, and the other lines that reach it hold it as hidden. A name
+ * starting with `__` belongs to the line whose `#include` first brought its file in. A tag is shared by every file, and
+ * its members are read from the first file that defines it. Each context's parse also records every tag it meets with
+ * the members and enum type it reads itself (ContextRecord), which its cache section holds.
  * Each file is parsed a second time with a probe per object-like macro a file defines, which types those that are
  * expressions (spec 2.4).
  */
@@ -471,8 +495,10 @@ private:
     std::vector<CDeclarations *> entries_of(CXFile file, const std::string &name);
     const SemType *expansion_type(CXCursor probe);
     IncludeGraph include_graph(CXTranslationUnit unit) const;
-    void attribute_files_strictly(IncludeGraph &includes, const std::vector<CHeaderLine> &lines);
-    void read_reliance(CXTranslationUnit unit, const std::vector<CHeaderLine> &lines, IncludeGraph &includes);
+    template <typename Follows>
+    void attribute_files(const IncludeGraph &graph, const std::vector<CHeaderLine> &lines, Follows follows,
+                         FileLines &out);
+    void read_reliance(CXTranslationUnit unit, const std::vector<CHeaderLine> &lines);
     void record(CXCursor cursor, CXCursorKind kind, const std::string &name, CDeclarations &out,
                 const MacroProbes *probes = nullptr, const MacroShape *shape = nullptr);
     const SemType *convert(CXType type);
@@ -508,8 +534,8 @@ private:
     size_t _headers = 0;      // its number of header lines
     CXFile _own_file = nullptr;     // the in-memory file, which holds the `-D` flags' lines
     FileLines _lines_of;            // each file of the unit: the entry of the line whose `#include` first brought it
-    FileLines _private_lines_of;    // each file: the lines whose header reaches it through private files
-    bool _strict = false;           // the unit is read with strict visibility
+    FileLines _reaching_lines_of;   // each file: the lines whose header reaches it, every `#include` counting
+    FileLines _visible_lines_of;    // each file: the lines that make it visible, transitive: _reaching_lines_of
     std::vector<CXSourceLocation> _too_large;  // the enums the header parse warns of (report_header_errors)
     bool _assert_read = false;  // Program::c_assert_file is set (record)
     bool _fixed_enum = false;   // the enum whose constants are being read has a fixed underlying type (record)
@@ -1024,15 +1050,33 @@ bool is_must_use(CXCursor function) {
 /** `clang_getInclusions`' callback: hand each file and the in-memory file's line that included it to `reader`. */
 void visit_inclusion(CXFile file, CXSourceLocation *stack, unsigned depth, CXClientData reader);
 
-/** `clang_visitChildren`'s callback: add each `#include` directive to the IncludeGraph in `includes`. */
-CXChildVisitResult visit_include_directive(CXCursor cursor, CXCursor /*parent*/, CXClientData includes) {
+/**
+ * `clang_visitChildren`'s callback: add each `#include` directive to the Inclusion vector `directives`, in the order
+ * the preprocessor read them, once each time it read one.
+ */
+CXChildVisitResult visit_include_directive(CXCursor cursor, CXCursor /*parent*/, CXClientData directives) {
     if (clang_getCursorKind(cursor) == CXCursor_InclusionDirective) {
-        CXFile includer = nullptr;
-        clang_getFileLocation(clang_getCursorLocation(cursor), &includer, nullptr, nullptr, nullptr);
-        (*static_cast<IncludeGraph *>(includes))[includer].push_back(clang_getIncludedFile(cursor));
+        Inclusion directive{clang_getIncludedFile(cursor)};
+        CXSourceLocation place = clang_getCursorLocation(cursor);
+        unsigned column = 0;
+        clang_getFileLocation(place, &directive.from, &directive.line, &column, nullptr);
+        // libclang gives a file's line and column in the file's first entry, so the two are equal only there.
+        CXTranslationUnit unit = clang_Cursor_getTranslationUnit(cursor);
+        CXSourceLocation in_first = clang_getLocation(unit, directive.from, directive.line, column);
+        directive.in_first = clang_equalLocations(place, in_first) != 0;
+        static_cast<std::vector<Inclusion> *>(directives)->push_back(directive);
     }
 
     return CXChildVisit_Continue;
+}
+
+/** `clang_getInclusions`' callback: add each entry into a file but the in-memory file's to the vector `entries`. */
+void visit_entry(CXFile file, CXSourceLocation *stack, unsigned depth, CXClientData entries) {
+    if (depth > 0) {
+        Inclusion entry{file};
+        clang_getFileLocation(stack[0], &entry.from, &entry.line, nullptr, nullptr);
+        static_cast<std::vector<Inclusion> *>(entries)->push_back(entry);
+    }
 }
 
 /**
@@ -1130,22 +1174,34 @@ void HeaderReader::read_declaration(CXCursor cursor) {
 
 /** The entries of the file being read that a declaration of `name` in `file` belongs to. */
 std::vector<CDeclarations *> HeaderReader::entries_of(CXFile file, const std::string &name) {
+    auto first = _lines_of.find(file);
+
+    if ((file != nullptr && file == _own_file) || (first != _lines_of.end() && first->second.front() >= _headers)) {
+        return {&_out->names.at(_headers + COMMAND_LINE)};  // the `-D` and `-include` flags', above the headers
+    }
+
+    if (first == _lines_of.end()) {
+        return {};
+    }
+
     // A name reserved for the implementation (C23 7.1.3), such as `__off_t`, is recorded for the line that first
     // brought its file, also with strict visibility: drop_unlisted leaves it out unless the module lists it, and a
     // listed name may come from any header its own headers include (spec 2.4).
-    const FileLines &lines_of = _strict && !name.starts_with("__") ? _private_lines_of : _lines_of;
-    auto lines = lines_of.find(file);
-    auto first = _lines_of.find(file);
+    if (name.starts_with("__")) {
+        return {&_out->names.at(first->second.front())};
+    }
+
+    const std::vector<size_t> &visible = lines_in(_visible_lines_of, file);
     std::vector<CDeclarations *> entries;
 
-    if ((file != nullptr && file == _own_file) || (first != _lines_of.end() && first->second.front() >= _headers)) {
-        entries = {&_out->names.at(_headers + COMMAND_LINE)};  // the `-D` and `-include` flags', above the headers
-    } else if (lines != lines_of.end()) {
-        for (size_t entry : lines->second) {
-            entries.push_back(&_out->names.at(entry));
+    for (size_t line : visible) {
+        entries.push_back(&_out->names.at(line));
+    }
+
+    for (size_t line : lines_in(_reaching_lines_of, file)) {
+        if (std::ranges::count(visible, line) == 0) {
+            entries.push_back(&_out->hidden.at(line));  // strict visibility: it reaches the file, hiding it
         }
-    } else if (first != _lines_of.end()) {
-        entries = {&_out->hidden.at(first->second.front())};  // strict visibility: a file no line makes visible
     }
 
     return entries;
@@ -1376,13 +1432,19 @@ bool has_effects(CXCursor cursor, bool addressed = false) {
 }
 
 /**
- * The `#include` directives of `unit` (visit_include_directive), each file named as the unit's locations name it
- * (_lines_of): an include directive names its file by the include's spelling, a file `--unsaved` gives by the path read
- * in its place (unsaved_c_files), one file, which the unit's locations name as the latter.
+ * The entries of `unit` (clang_getInclusions) and the `#include` directives each holds (visit_include_directive), both
+ * in the order the preprocessor met them: a directive opens the next entry when it names that entry's file from its
+ * place, and is otherwise one a guard skipped; it belongs to its file's first entry when it lies there, else to the
+ * latest entry of its file, so a guarded header that re-enters itself while open keeps the #include lines after that.
+ * Each file is named as the unit's locations name it (_lines_of): an include directive names its file by the include's
+ * spelling, a file `--unsaved` gives by the path read in its place (unsaved_c_files), one file, which the unit's
+ * locations name as the latter.
  */
 IncludeGraph HeaderReader::include_graph(CXTranslationUnit unit) const {
-    IncludeGraph includes;
-    clang_visitChildren(clang_getTranslationUnitCursor(unit), visit_include_directive, &includes);
+    std::vector<Inclusion> directives;
+    std::vector<Inclusion> entries;
+    clang_visitChildren(clang_getTranslationUnitCursor(unit), visit_include_directive, &directives);
+    clang_getInclusions(unit, visit_entry, &entries);
 
     using FileId = std::array<unsigned long long, 3>;
     std::map<FileId, CXFile> by_id;  // each file of the unit as its locations name it
@@ -1397,41 +1459,72 @@ IncludeGraph HeaderReader::include_graph(CXTranslationUnit unit) const {
         by_id.emplace(id_of(file), file);
     }
 
-    for (std::vector<CXFile> &files : includes | std::views::values) {
-        for (CXFile &file : files) {
-            auto found = by_id.find(id_of(file));
-            file = found != by_id.end() ? found->second : file;
+    IncludeGraph graph{{_own_file}, {{}}};
+    std::unordered_map<CXFile, size_t> latest{{_own_file, 0}};  // each file: its latest entry
+    std::unordered_map<CXFile, size_t> first{{_own_file, 0}};    // each file: its first entry
+    size_t next = 0;                                             // the next entry a directive opens
+
+    for (const Inclusion &directive : directives) {
+        auto found = by_id.find(id_of(directive.file));
+        CXFile file = found != by_id.end() ? found->second : directive.file;
+        const std::unordered_map<CXFile, size_t> &placed = directive.in_first ? first : latest;
+        auto in = placed.find(directive.from);
+        std::optional<size_t> owner = in != placed.end() ? std::optional{in->second} : std::nullopt;
+        bool opens = next < entries.size() && entries[next].file == file && entries[next].from == directive.from &&
+                     entries[next].line == directive.line;
+        auto [known, is_new] = first.try_emplace(file, graph.files.size());
+        size_t to = opens || is_new ? graph.files.size() : known->second;
+
+        if (to == graph.files.size()) {
+            graph.files.push_back(file);
+            graph.includes.emplace_back();
+        }
+
+        if (owner) {
+            graph.includes[*owner].push_back(to);
+        }
+
+        if (opens) {
+            latest[file] = to;
+            ++next;
         }
     }
 
-    return includes;
+    return graph;
 }
 
 /**
- * Give each file of the parse the lines of `imports` whose header reaches it through private files only (strict
- * visibility, spec 2.4). Every `#include` counts, also one a guard skips, so the order of the lines does not matter.
+ * Give each file of the parse, in `out`, the lines of `lines` whose header reaches it through the includes `follows`
+ * accepts, `follows(file, header)`. Every `#include` counts, also one a guard skips, so the order of the lines does
+ * not matter (spec 2.4).
  */
-void HeaderReader::attribute_files_strictly(IncludeGraph &includes, const std::vector<CHeaderLine> &lines) {
-    // The in-memory file includes one header per line of `lines`, in order; a copy, as the walk inserts into the map.
-    std::vector<CXFile> headers = includes[_own_file];
+template <typename Follows>
+void HeaderReader::attribute_files(const IncludeGraph &graph, const std::vector<CHeaderLine> &lines, Follows follows,
+                                   FileLines &out) {
+    const std::vector<size_t> &headers = graph.includes.front();  // the in-memory file's: one header per line, in order
 
     for (size_t line = 0; line < lines.size() && line < headers.size(); ++line) {
-        std::vector<CXFile> pending{headers[line]};
+        std::vector<bool> walked(graph.files.size());
+        std::vector<size_t> pending{headers[line]};
 
         while (!pending.empty()) {
-            CXFile file = pending.back();
+            size_t entry = pending.back();
             pending.pop_back();
-            std::vector<size_t> &reaching = _private_lines_of[file];
 
-            // Lines are walked in order, so a file this line already reached has it last.
-            if (!reaching.empty() && reaching.back() == line) {
+            if (walked[entry]) {
                 continue;
             }
 
-            reaching.push_back(line);
+            walked[entry] = true;
+            std::vector<size_t> &reaching = out[graph.files[entry]];
 
-            for (CXFile included : includes[file]) {
-                if (is_private(included, lines[line].import->header)) {
+            // Lines are walked in order, so a file this line already reached has it last.
+            if (reaching.empty() || reaching.back() != line) {
+                reaching.push_back(line);
+            }
+
+            for (size_t included : graph.includes[entry]) {
+                if (follows(graph.files[included], lines[line].import->header)) {
                     pending.push_back(included);
                 }
             }
@@ -1473,36 +1566,15 @@ std::vector<CXFile> macro_files(CXCursor definition,
 
 /**
  * Fill Context::relies for the header lines of `lines` whose module is in the source root: the other lines whose files
- * the files its headers reach rely on. A line's reach is every file
- * its headers include, at any depth, every `#include` counting, also one an include guard skips, as for strict
- * visibility. A declaration a file of the reach references, or a macro one expands, `#if` and `#ifdef` included, and
- * each macro that macro reaches through CName::uses, whose file lies outside the reach is relied on through the line
- * that first brought its file (_lines_of), since removing that line's import drops it from the C file.
+ * the files its headers reach rely on. A line's reach is every file its headers include, at any depth, every `#include`
+ * counting, also one an include guard skips (_reaching_lines_of). A declaration a file of the reach references, or a
+ * macro one expands, `#if` and `#ifdef` included, and each macro that macro reaches through CName::uses, whose file
+ * lies outside the reach is relied on through the line that first brought its file (_lines_of), since removing that
+ * line's import drops it from the C file.
  */
-void HeaderReader::read_reliance(CXTranslationUnit unit, const std::vector<CHeaderLine> &lines,
-                                 IncludeGraph &includes) {
-    std::vector<CXFile> headers = includes[_own_file];  // one per line
-    std::vector<std::set<CXFile>> reach(lines.size());
-    std::unordered_map<CXFile, std::vector<size_t>> owners;  // each file: the judged lines whose reach holds it
+void HeaderReader::read_reliance(CXTranslationUnit unit, const std::vector<CHeaderLine> &lines) {
+    auto judged = [&](size_t l) { return lines[l].module->in_source_root; };
     _out->relies.assign(lines.size(), {});
-
-    for (size_t l = 0; l < lines.size(); ++l) {
-        std::vector<CXFile> pending;
-
-        if (lines[l].module->in_source_root && l < headers.size()) {
-            pending.push_back(headers[l]);
-        }
-
-        while (!pending.empty()) {
-            CXFile file = pending.back();
-            pending.pop_back();
-
-            if (reach[l].insert(file).second) {
-                owners[file].push_back(l);
-                pending.insert(pending.end(), includes[file].begin(), includes[file].end());
-            }
-        }
-    }
 
     std::vector<CXCursor> tops;
     clang_visitChildren(clang_getTranslationUnitCursor(unit), visit_child, &tops);
@@ -1516,12 +1588,12 @@ void HeaderReader::read_reliance(CXTranslationUnit unit, const std::vector<CHead
 
     // A file `from` of the reach relies on `files`: each outside a judged line's reach marks the line that brought it.
     auto rely = [&](CXFile from, const std::vector<CXFile> &files) {
-        for (size_t l : owners[from]) {
+        for (size_t l : lines_in(_reaching_lines_of, from) | std::views::filter(judged)) {
             for (CXFile file : files) {
                 auto brought = _lines_of.find(file);
                 size_t k = brought != _lines_of.end() ? brought->second.front() : lines.size();
 
-                if (!reach[l].contains(file) && k < lines.size() && k != l &&
+                if (std::ranges::count(lines_in(_reaching_lines_of, file), l) == 0 && k < lines.size() && k != l &&
                     std::ranges::count(_out->relies[l], k) == 0) {
                     _out->relies[l].push_back(static_cast<uint32_t>(k));
                 }
@@ -1532,7 +1604,7 @@ void HeaderReader::read_reliance(CXTranslationUnit unit, const std::vector<CHead
     for (CXCursor top : tops) {
         CXFile from = file_of(top);
 
-        if (!owners.contains(from)) {
+        if (std::ranges::none_of(lines_in(_reaching_lines_of, from), judged)) {
             continue;
         }
 
@@ -2278,6 +2350,17 @@ void export_own_names(Module &module) {
 }
 
 /**
+ * The import of `module` whose header is `line`'s, which makes the line the module's own also where a module below
+ * imports the same header and owns the C file's line; null for none (spec 2.4).
+ */
+const Import *own_import(const Module &module, const CHeaderLine &line) {
+    auto is_own = [&](const Import &import) { return import.header == line.import->header; };
+    auto own = std::ranges::find_if(module.imports.imports, is_own);
+
+    return own != module.imports.imports.end() ? &*own : nullptr;
+}
+
+/**
  * Fill `module.c_own` with what its own headers bring (spec 2.5), read after the headers of every module it imports,
  * directly or not, which keep what they bring; a name starting with `__` only when its lines list it (spec 2.4). Then
  * `module.c_exported` with what its export lines pass on of them. False after reporting libclang's errors or a listed
@@ -2313,14 +2396,13 @@ bool HeaderReader::read_exports(Module &module) {
 
     // An own header that a module below includes too is still the module's own; an export line passes it on.
     for (size_t i = 0; i < lines.size(); ++i) {
-        auto is_own = [&](const Import &import) { return import.header == lines[i].import->header; };
-        auto own = std::ranges::find_if(module.imports.imports, is_own);
+        const Import *own = own_import(module, lines[i]);
 
-        if (own != module.imports.imports.end()) {
+        if (own != nullptr) {
             merge(module.c_own, names[i]);
         }
 
-        if (own != module.imports.imports.end() && own->passes_whole) {
+        if (own != nullptr && own->passes_whole) {
             merge(module.c_exported, names[i]);
         }
     }
@@ -2443,9 +2525,9 @@ bool HeaderReader::parse(const std::vector<CHeaderLine> &lines, bool strict, Con
         _record = &_records[&out];
         _met.clear();
         _out = &out;
-        _strict = strict;
         _lines_of.clear();
-        _private_lines_of.clear();
+        _reaching_lines_of.clear();
+        _visible_lines_of.clear();
         clang_getInclusions(unit, visit_inclusion, this);
 
         for (const auto &[included, first] : _lines_of) {
@@ -2455,13 +2537,17 @@ bool HeaderReader::parse(const std::vector<CHeaderLine> &lines, bool strict, Con
 
         IncludeGraph includes = include_graph(unit);
 
+        attribute_files(includes, lines, [](CXFile, const std::string &) { return true; }, _reaching_lines_of);
+
         if (strict) {
-            attribute_files_strictly(includes, lines);
+            attribute_files(includes, lines, is_private, _visible_lines_of);
+        } else {
+            _visible_lines_of = _reaching_lines_of;
         }
 
         clang_visitChildren(clang_getTranslationUnitCursor(unit), visit_declaration, this);
         read_macros(index, unit, source);
-        read_reliance(unit, lines, includes);
+        read_reliance(unit, lines);
 
         // Its section lists the files its parse read, and `<assert.h>`'s when it has a system header's assert.
         for (const std::string &read : out.files) {
@@ -3639,10 +3725,14 @@ CFileDeclaration find_in_c_file(const Module &module, const std::string &key) {
         return {};
     }
 
-    for (const std::vector<CDeclarations> *entries : {&context->names, &context->hidden}) {
-        for (size_t i = 0; i < headers; ++i) {
-            if ((*entries)[i].has(key)) {
-                return {&(*entries)[i], &module.c_file_lines[i], entries == &context->hidden};
+    // The module's own lines first, so a name its own header reaches is said to come from that header, and removing
+    // an import does not drop it.
+    for (bool own : {true, false}) {
+        for (const std::vector<CDeclarations> *entries : {&context->names, &context->hidden}) {
+            for (size_t i = 0; i < headers; ++i) {
+                if ((*entries)[i].has(key) && (own_import(module, module.c_file_lines[i]) != nullptr) == own) {
+                    return {&(*entries)[i], &module.c_file_lines[i], entries == &context->hidden};
+                }
             }
         }
     }
@@ -3669,7 +3759,7 @@ const CName *macro_at(const Program &program, const Module &module, const std::s
         at = at == nullptr && found != entry.macros.end() ? &found->second : at;
     };
 
-    // The headers leave a macro in one entry, or with strict visibility in each that sees its file, the same.
+    // The headers leave a macro in the entry of each line that reaches its file, names or hidden, the same in each.
     for (size_t i = 0; context != nullptr && i < headers; ++i) {
         take_first(context->names[i]);
         take_first(context->hidden[i]);
