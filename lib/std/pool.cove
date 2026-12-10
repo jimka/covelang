@@ -36,7 +36,7 @@ impl<T> ops::Eq for Handle<T> {
 }
 
 /** One slot of a pool, internal: the item, or, once removed, the link to the next free slot. */
-struct Slot<T> {
+struct _Slot<T> {
     union {
         T _item;           // the item, while the slot is in use
         uint32_t _next;    // the id of the next free slot, 0 for none, once removed
@@ -48,14 +48,14 @@ struct Slot<T> {
  * has one owner, since a copy shares its block, while handles copy freely.
  */
 struct Pool<T> {
-    List<Slot<T>> _slots;    // every slot used since the last free, in use or free; never shrinks
-    uint32_t _free;          // the id of the first free slot, 0 for none
-    uint32_t _len;           // the items in use
+    List<_Slot<T>> _slots;    // every slot used since the last free, in use or free; never shrinks
+    uint32_t _free;           // the id of the first free slot, 0 for none
+    uint32_t _len;            // the items in use
 }
 
 impl<T> Pool<T> {
     /** An empty pool that allocates from alloc, mem::heap when it is null. */
-    static Self make(const Allocator *alloc) { return (Self){ ._slots = List<Slot<T>>::make(alloc) }; }
+    static Self make(const Allocator *alloc) { return (Self){ ._slots = List<_Slot<T>>::make(alloc) }; }
 
     /** The items in use. */
     size_t len() const { return self._len; }
@@ -79,7 +79,7 @@ impl<T> Pool<T> {
         // id - 1 in size_t: the null id 0 becomes SIZE_MAX, so one compare skips both an empty free list and an id
         // that a write through a stale handle left out of range.
         if ((size_t)id - 1 < self._slots.len()) {
-            Slot<T> *slot = self._slots.data_mut() + (id - 1);
+            _Slot<T> *slot = self._slots.data_mut() + (id - 1);
             self._free = slot._next;    // before x overwrites the link
             slot._item = x;
         } else {
@@ -87,7 +87,7 @@ impl<T> Pool<T> {
                 return (Handle<T>){}, (Error){ error::OUT_OF_MEMORY, error::STD };
             }
 
-            Error e = self._slots.push((Slot<T>){ ._item = x });
+            Error e = self._slots.push((_Slot<T>){ ._item = x });
 
             if (e.failed()) {
                 return (Handle<T>){}, e;

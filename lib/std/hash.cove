@@ -25,15 +25,16 @@ trait Hash {
     uint64_t hash(uint64_t seed) const;
 }
 
-// rapidhash's first two secrets, odd, with balanced bits, then two more of its secrets; enumerators, since the header
-// copies of word, the 128-bit impls and rapidhash may not use a static of this module (spec 7.5).
+// rapidhash's first two secrets, odd, with balanced bits, word's documented constants; then two more of its secrets,
+// `static constexpr` objects, which the header copies of word, the 128-bit impls and rapidhash may use (spec 7.5).
 
 enum : uint64_t {
     FOLD_LOW = 0x2D358DCCAA6C78A5,     // xored into word's low operand, so a zero key does not give a zero product
     FOLD_HIGH = 0x8BB84B93962EACC9,    // the multiplier of word, xored into the high half of a 128-bit key
-    RAPID_MIX = 0x4B33A62ED433D4A3,    // internal: rapidhash's third secret, which mixes the seed
-    RAPID_LAST = 0xAAAAAAAAAAAAAAAA,   // internal: rapidhash's eighth secret, xored into its last multiply
 };
+
+static constexpr uint64_t RAPID_MIX = 0x4B33A62ED433D4A3;     // rapidhash's third secret, which mixes the seed
+static constexpr uint64_t RAPID_LAST = 0xAAAAAAAAAAAAAAAA;    // rapidhash's eighth secret, xored into its last multiply
 
 /** The low and the high half of the 128-bit product `a * b`, xored: every input bit reaches both ends of the result. */
 inline uint64_t folded_multiply(uint64_t a, uint64_t b) {
@@ -115,12 +116,12 @@ impl Hash for Str { inline uint64_t hash(uint64_t seed) const { return rapidhash
 impl Hash for String { inline uint64_t hash(uint64_t seed) const { return self.as_str().hash(seed); } }
 
 /** The 4 bytes at `p` as a little-endian number, on any target. Internal to rapidhash and siphash13. */
-inline uint64_t read32(const unsigned char *p) {
+inline uint64_t _read32(const unsigned char *p) {
     return (uint64_t)p[0] | (uint64_t)p[1] << 8 | (uint64_t)p[2] << 16 | (uint64_t)p[3] << 24;
 }
 
 /** The 8 bytes at `p` as a little-endian number, on any target. Internal to rapidhash and siphash13. */
-inline uint64_t read64(const unsigned char *p) { return read32(p) | read32(p + 4) << 32; }
+inline uint64_t _read64(const unsigned char *p) { return _read32(p) | _read32(p + 4) << 32; }
 
 // rapidhash V3, ported from rapidhash.h at commit 1ae7842f59f25929a338e5a76e3fa350673e48e1 of
 // github.com/Nicoshev/rapidhash, its default build, with its unrolled lanes and tail steps as loops. Its notice:
@@ -151,7 +152,7 @@ static const uint64_t SECRETS[8] = {
 static const unsigned char TAIL_SECRETS[6] = { 2, 2, 1, 1, 2, 1 };
 
 /** rapidhash's last step: the multiply of the two final words, folded with the length `i`. Internal to rapidhash. */
-inline uint64_t rapid_finish(uint64_t a, uint64_t b, uint64_t seed, size_t i) {
+inline uint64_t _rapid_finish(uint64_t a, uint64_t b, uint64_t seed, size_t i) {
     uint128_t product = (uint128_t)(a ^ FOLD_HIGH) * (b ^ seed);
 
     return folded_multiply((uint64_t)product ^ RAPID_LAST, (uint64_t)(product >> 64) ^ FOLD_HIGH ^ i);
@@ -163,7 +164,7 @@ static inline uint64_t mix_blocks(const unsigned char *p, size_t blocks, uint64_
 
     for (size_t n = 0; n < blocks; n++) {
         for (int k = 0; k < 7; k++) {
-            lanes[k] = folded_multiply(read64(p + 16 * k) ^ SECRETS[k], read64(p + 16 * k + 8) ^ lanes[k]);
+            lanes[k] = folded_multiply(_read64(p + 16 * k) ^ SECRETS[k], _read64(p + 16 * k + 8) ^ lanes[k]);
         }
 
         p += 112;    // 7 lanes of 16 bytes
@@ -185,14 +186,14 @@ static inline uint64_t long_input(const unsigned char *p, size_t size, uint64_t 
 
     // At most 6 steps of 16 bytes, since i <= 112 here; the last 16 bytes, read again below, are never a step.
     for (size_t k = 0; i > 16 * (k + 1); k++) {
-        seed = folded_multiply(read64(p + 16 * k) ^ SECRETS[TAIL_SECRETS[k]], read64(p + 16 * k + 8) ^ seed);
+        seed = folded_multiply(_read64(p + 16 * k) ^ SECRETS[TAIL_SECRETS[k]], _read64(p + 16 * k + 8) ^ seed);
     }
 
-    return rapid_finish(read64(p + i - 16) ^ i, read64(p + i - 8), seed, i);
+    return _rapid_finish(_read64(p + i - 16) ^ i, _read64(p + i - 8), seed, i);
 }
 
 /** rapidhash of more than 16 bytes at `data` under `seed`, as `rapidhash` returns it. Internal to rapidhash. */
-uint64_t rapidhash_long(const void *data, size_t size, uint64_t seed) {
+uint64_t _rapidhash_long(const void *data, size_t size, uint64_t seed) {
     assert(size > 16);    // debug builds only: the short path is rapidhash's, inline
 
     return long_input(data, size, seed ^ folded_multiply(seed ^ RAPID_MIX, FOLD_HIGH));
@@ -201,11 +202,11 @@ uint64_t rapidhash_long(const void *data, size_t size, uint64_t seed) {
 /**
  * rapidhash V3 of `size` bytes at `data` under `seed`: what the reference's `rapidhash_withSeed(data, size, seed)`
  * returns, on any target. `data` may be null when `size` is 0. Its outputs never change, so they may be stored. Up to
- * 16 bytes it is inline; longer input calls `rapidhash_long`.
+ * 16 bytes it is inline; longer input calls `_rapidhash_long`.
  */
 inline uint64_t rapidhash(const void *data, size_t size, uint64_t seed) {
     if (size > 16) {
-        return rapidhash_long(data, size, seed);
+        return _rapidhash_long(data, size, seed);
     }
 
     const unsigned char *p = data;
@@ -217,18 +218,18 @@ inline uint64_t rapidhash(const void *data, size_t size, uint64_t seed) {
 
     if (size >= 8) {
         seed ^= size;
-        a = read64(p);
-        b = read64(p + size - 8);
+        a = _read64(p);
+        b = _read64(p + size - 8);
     } else if (size >= 4) {
         seed ^= size;
-        a = read32(p);
-        b = read32(p + size - 4);
+        a = _read32(p);
+        b = _read32(p + size - 4);
     } else if (size > 0) {
         a = (uint64_t)p[0] << 45 | p[size - 1];    // 45: the reference's shift of the first byte
         b = p[size >> 1];
     }
 
-    return rapid_finish(a, b, seed, size);
+    return _rapid_finish(a, b, seed, size);
 }
 
 /** A SipHash key of 128 bits: `k0` is its first 8 bytes read little-endian, `k1` the next 8, as the reference reads. */
@@ -272,7 +273,7 @@ static inline uint64_t siphash_rounds(const void *data, size_t size, SipKey key,
     size_t whole = size - size % 8;
 
     for (size_t i = 0; i < whole; i += 8) {
-        uint64_t m = read64(p + i);
+        uint64_t m = _read64(p + i);
         v[3] ^= m;
         sip_rounds(v, compression);
         v[0] ^= m;

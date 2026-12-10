@@ -124,6 +124,3 @@ Limits: the clock is the wall clock, which an adjustment can step during a run; 
 samples, and the spread shows it. A comparison takes two variants; compare three in pairs. There is no significance
 test, and times are nanoseconds per iteration only: divide by a byte count for a rate. A call of `next()` after the
 end returns 0 again.
-
-`sink`, the `const void *volatile` that `keep` stores to, is exported only because `keep`'s inline copy in a test file
-names it (spec 7.5); nothing else uses it.

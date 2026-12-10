@@ -917,7 +917,7 @@ constexpr int64_t EXPONENT_LIMIT = (int64_t)1 << 59;
  * What parsing needs of one binary floating type, `DOUBLE_FORMAT` or `FLOAT_FORMAT`, its fields named as fast_float
  * names them. Internal to parsing. Ported from fast_float's binary_format.
  */
-struct FloatFormat {
+struct _FloatFormat {
     int mantissa_bits;            // the significand's stored bits: mantissa_explicit_bits
     int minimum_exponent;         // the exponent bias, negated
     int infinite_power;           // the biased exponent of the infinities and NaNs
@@ -929,13 +929,13 @@ struct FloatFormat {
 }
 
 /** fast_float's binary_format<double>. */
-static const FloatFormat DOUBLE_FORMAT = { 52, -1023, 0x7FF, 63, -342, 308, -4, 23 };
+static const _FloatFormat DOUBLE_FORMAT = { 52, -1023, 0x7FF, 63, -342, 308, -4, 23 };
 
 /** fast_float's binary_format<float>. */
-static const FloatFormat FLOAT_FORMAT = { 23, -127, 0xFF, 31, -64, 38, -17, 10 };
+static const _FloatFormat FLOAT_FORMAT = { 23, -127, 0xFF, 31, -64, 38, -17, 10 };
 
 /** A decimal as scan_decimal reads it, internal: while `!many_digits`, its value is `mantissa × 10^exponent`. */
-struct DecimalText {
+struct _DecimalText {
     uint64_t mantissa;     // the significand's digits, at most its first 19 significant ones
     int64_t exponent;      // the power of ten of mantissa's last digit
     int64_t exp_number;    // the exponent written after `e`, 0 without one
@@ -976,7 +976,7 @@ static inline uint32_t parse_eight_digits(uint64_t v) {
 }
 
 /** Digit `i` of `d`'s integer digits followed by its fraction digits. */
-static inline char digit_at(const DecimalText *d, size_t i) {
+static inline char digit_at(const _DecimalText *d, size_t i) {
     return i < d.integer.len ? d.integer.data[i] : d.fraction.data[i - d.integer.len];
 }
 
@@ -984,7 +984,7 @@ static inline char digit_at(const DecimalText *d, size_t i) {
  * Sets `d`'s mantissa to its first 19 significant digits and its exponent to the power of ten of the last of them, for
  * a text with more. Ported from fast_float's parse_number_string_impl, its `digit_count > 19` block.
  */
-static void truncate_mantissa(DecimalText *d) {
+static void truncate_mantissa(_DecimalText *d) {
     uint64_t smallest = POWERS_OF_TEN[MAX_MANTISSA_DIGITS - 1];    // the least number of 19 digits
     size_t total = d.integer.len + d.fraction.len;
     uint64_t mantissa = 0;
@@ -1004,14 +1004,14 @@ static void truncate_mantissa(DecimalText *d) {
  * reads so. Ported from fast_float's parse_number_string_impl, its general format, with the integer part's loop
  * unrolled no more and the four-digit step left out.
  */
-static (DecimalText, bool) scan_decimal(Str text) {
+static (_DecimalText, bool) scan_decimal(Str text) {
     if (text.len == 0) {    // null + 0 and null - null are undefined in C23, and an empty view's data may be null
-        return (DecimalText){}, false;
+        return (_DecimalText){}, false;
     }
 
     const char *p = text.data;
     const char *end = text.data + text.len;
-    DecimalText d = {};
+    _DecimalText d = {};
     d.negative = p != end && *p == '-';
     p += d.negative;
     const char *start_digits = p;
@@ -1120,7 +1120,7 @@ static inline (uint64_t, uint64_t) product_approximation(int64_t q, uint64_t w, 
  * Parsing Without Fallback", 2023, checked by fast_float's script/mushtak_lemire.py).
  * Ported from fast_float's compute_float, without its float16_t branch.
  */
-static (uint64_t, int32_t) eisel_lemire(int64_t q, uint64_t w, const FloatFormat *f) {
+static (uint64_t, int32_t) eisel_lemire(int64_t q, uint64_t w, const _FloatFormat *f) {
     if (w == 0 || q < f.smallest_power_of_ten) {
         return 0, 0;
     }
@@ -1175,11 +1175,11 @@ static (uint64_t, int32_t) eisel_lemire(int64_t q, uint64_t w, const FloatFormat
     return mantissa, power2;
 }
 
-/** A Big's limbs: exact_bits' operands stay below 2,553 bits, 40 limbs, and a shift writes one more. */
+/** A _Big's limbs: exact_bits' operands stay below 2,553 bits, 40 limbs, and a shift writes one more. */
 constexpr size_t BIG_LIMBS = 41;
 
 /** A natural number of the exact path, internal: least significant limb first, its top limb never 0, and 0 has none. */
-struct Big {
+struct _Big {
     uint64_t limbs[BIG_LIMBS];    // the limbs, `len` of them in use
     size_t len;                   // the limbs in use
 }
@@ -1193,14 +1193,14 @@ static const uint64_t POWERS_OF_FIVE[28] = {
 };
 
 /** Drops `b`'s zero top limbs. */
-static inline void big_trim(Big *b) {
+static inline void big_trim(_Big *b) {
     while (b.len > 0 && b.limbs[b.len - 1] == 0) {
         b.len--;
     }
 }
 
 /** Sets `b` to `b × m + a`. */
-static void big_mul_add(Big *b, uint64_t m, uint64_t a) {
+static void big_mul_add(_Big *b, uint64_t m, uint64_t a) {
     uint64_t carry = a;
 
     for (size_t i = 0; i < b.len; i++) {
@@ -1216,7 +1216,7 @@ static void big_mul_add(Big *b, uint64_t m, uint64_t a) {
 }
 
 /** Sets `b` to `b × 5^k`, `k >= 0`, 27 powers per step. */
-static void big_mul_pow5(Big *b, int64_t k) {
+static void big_mul_pow5(_Big *b, int64_t k) {
     for (; k >= 27; k -= 27) {    // 5^27, the largest power of five a limb holds
         big_mul_add(b, POWERS_OF_FIVE[27], 0);
     }
@@ -1225,7 +1225,7 @@ static void big_mul_pow5(Big *b, int64_t k) {
 }
 
 /** Sets `b` to `b × 2^bits`, `bits >= 0`. */
-static void big_shift_left(Big *b, int64_t bits) {
+static void big_shift_left(_Big *b, int64_t bits) {
     size_t words = (size_t)bits / 64;    // 64: the bits of a limb
     int shift = (int)(bits % 64);
     assert(b.len + words < BIG_LIMBS);
@@ -1243,7 +1243,7 @@ static void big_shift_left(Big *b, int64_t bits) {
 }
 
 /** -1, 0 or 1 as `a` is below, equal to or above `b`. */
-static int big_compare(const Big *a, const Big *b) {
+static int big_compare(const _Big *a, const _Big *b) {
     if (a.len != b.len) {
         return a.len > b.len ? 1 : -1;
     }
@@ -1280,7 +1280,7 @@ static bool has_nonzero_digit(Str digits) {
  * Sets `n` to the number the first `taken` digits of `d` spell, its integer digits followed by its fraction digits,
  * 19 per step into `n` and eight at a time where it can. Returns whether a digit after them is not 0.
  */
-static bool read_digits(Big *n, const DecimalText *d, size_t taken) {
+static bool read_digits(_Big *n, const _DecimalText *d, size_t taken) {
     size_t from_integer = taken < d.integer.len ? taken : d.integer.len;
     Str parts[2] = { d.integer.slice(0, from_integer), d.fraction.slice(0, taken - from_integer) };
     uint64_t chunk = 0;
@@ -1320,7 +1320,7 @@ static bool read_digits(Big *n, const DecimalText *d, size_t taken) {
  * rounds to `below` or to the next value up, `below + 1`: its digits compared with the halfway point between the two,
  * the comparison fast_float's digit_comp makes, written anew.
  */
-[[gnu::cold, gnu::noinline]] static uint64_t exact_bits(const DecimalText *d, uint64_t below, const FloatFormat *f) {
+[[gnu::cold, gnu::noinline]] static uint64_t exact_bits(const _DecimalText *d, uint64_t below, const _FloatFormat *f) {
     // The halfway point is (2m + 1) × 2^(e - 1): m is below's significand with its hidden bit, e its last bit's power.
     int64_t biased = (int64_t)(below >> f.mantissa_bits);
     uint64_t stored = below & (((uint64_t)1 << f.mantissa_bits) - 1);
@@ -1332,12 +1332,12 @@ static bool read_digits(Big *n, const DecimalText *d, size_t taken) {
     int64_t keep = d.exp_number + (int64_t)d.integer.len - cut;    // the digits at 10^cut and above
     size_t total = d.integer.len + d.fraction.len;
     size_t taken = keep <= 0 ? 0 : keep < (int64_t)total ? (size_t)keep : total;
-    Big n = {};
+    _Big n = {};
     bool truncated = read_digits(&n, d, taken);
     int64_t p = d.exp_number + (int64_t)d.integer.len - (int64_t)taken;    // the power of ten of the last digit read
 
     // n × 5^p × 2^p against (2m + 1) × 2^(e - 1), as integers: 5^|p| on the side it belongs to, one shift between.
-    Big half = {};
+    _Big half = {};
     big_mul_add(&half, 1, 2 * m + 1);
     big_mul_pow5(p >= 0 ? &n : &half, p >= 0 ? p : -p);
     int64_t k = p - (e - 1);
@@ -1356,8 +1356,8 @@ static bool read_digits(Big *n, const DecimalText *d, size_t taken) {
  * Ported from fast_float's from_chars_advanced and to_float, with exact_bits where they call compute_error and
  * digit_comp.
  */
-static (uint64_t, Error) parse_bits(Str text, const FloatFormat *f) {
-    DecimalText d, bool valid = scan_decimal(text);
+static (uint64_t, Error) parse_bits(Str text, const _FloatFormat *f) {
+    _DecimalText d, bool valid = scan_decimal(text);
     uint64_t sign = (uint64_t)d.negative << f.sign_index;
     uint64_t infinity = (uint64_t)f.infinite_power << f.mantissa_bits;
 

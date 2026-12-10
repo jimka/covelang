@@ -26,7 +26,5 @@ int main() {
     s.clear();
     s.free();
 
-    list::grow(nullptr, nullptr, 0, 0, 1, 1, 1);
-
     return 0;
 }

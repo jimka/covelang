@@ -101,7 +101,6 @@ To get `OUT_OF_MEMORY` instead of the abort, allocate through [`a.allocator()`](
 | `a.mark()` | the top, for `reset` | inline; a load | must use |
 | `a.reset(m)` | sets the top back to `m`, freeing everything allocated after the mark | inline; a store | |
 | `a.allocator()` | the arena behind the `Allocator` interface ([below](#stdmem)) | a call; returns two words | must use |
-| `a.overrun(count, size, align)` | internal: prints the request and the room left, then aborts; what the allocating methods call when a request does not fit | a call | |
 | `Builder<T>::start(&a)` | an empty builder at the top | a copy; as `alloc_aligned(0, alignof(T))`, plus a subtract and a division by `sizeof(T)`, a constant | must use |
 | `b.push(x)` | appends `x` | a copy; a compare, a store and an increment | |
 | `b.finish()` | commits the elements: the arena's top moves past them | a copy; as `grow_top` | |

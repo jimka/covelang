@@ -58,8 +58,9 @@ int main() {
 | `size_t` | `stddef.h`'s own, passed on |
 | `Error` | `std::error`'s `Error`, passed on: the result of every growth |
 
-Every function and method of `Str` and `String` but `find`, `rfind`, `reserve` and `append_growing` is written `inline`,
-a hint (spec 7.5): what to inline is the C compiler's choice. The costs are the work of each one's body.
+Every function and method of `Str` and `String` but `find`, `rfind`, `reserve` and the growth path of `append` is
+written `inline`, a hint (spec 7.5): what to inline is the C compiler's choice. The costs are the work of each one's
+body.
 
 | Function | Does | Cost |
 | --- | --- | --- |
@@ -108,10 +109,9 @@ Methods of `String`:
 | `data()` | the bytes, null-terminated, read-only (`const char *`) | a test of bit 0 of `_alloc`, and a read once on the heap | must use |
 | `data_mut()` | the bytes, writable (`char *`), for C functions that fill them, then `set_len` | as `data()` | must use |
 | `as_str()` | a view of the bytes in use | as `data()` and `len()` | must use |
-| `reserve(n)` | capacity at least `n`; an `Error` and no change on failure | a call, a test of bit 0 of `_alloc` and a compare if it fits; else also a call of `list::grow`: the allocator's `allocate` of `n + 1` bytes and a copy of the inline bytes when leaving inline, or its `resize` to `n + 1` bytes | must use |
+| `reserve(n)` | capacity at least `n`; an `Error` and no change on failure | a call, a test of bit 0 of `_alloc` and a compare if it fits; else also a call of std::list's growth function: the allocator's `allocate` of `n + 1` bytes and a copy of the inline bytes when leaving inline, or its `resize` to `n + 1` bytes | must use |
 | `set_len(n)` | sets the length to `n <= capacity()`, unchecked, and writes the terminator | two tests of bit 0 of `_alloc`, one of them in `data_mut()`, and two stores | |
-| `append(t)` | appends `t`; an `Error` and no change on failure | a test of `t`'s length, a test of bit 0 of `_alloc`, a compare with the room left, a store of the terminator, `memcpy` and a store of the length; when full, a call of `append_growing` | must use |
-| `append_growing(t)` | `append`'s growth path, public only because `append` is `inline` (spec 7.5): grows, then appends `t`, an `Error` and no change on failure, never with an empty `t`; call `append` instead | a call; the tests of `len()` and `capacity()`, `reserve` of the larger of the needed length and twice the capacity, rounded up (below), then `memcpy` and two stores | must use |
+| `append(t)` | appends `t`; an `Error` and no change on failure | a test of `t`'s length, a test of bit 0 of `_alloc`, a compare with the room left, a store of the terminator, `memcpy` and a store of the length; when full, a call of its out-of-line growth path: `reserve` of the larger of the needed length and twice the capacity, rounded up (below), then `memcpy` and two stores | must use |
 | `append_byte(c)` | `append` of one byte | a test of bit 0 of `_alloc`, a compare with the capacity and three stores; when full, `append` | must use |
 | `clear()` | `set_len(0)`, keeping the capacity | as `set_len` | |
 | `free()` | gives the block back to its allocator, if on the heap, and leaves the `String` empty with the same allocator | a test; the allocator's `free` when on the heap, then a 32-byte store | |
@@ -146,11 +146,11 @@ Methods of `String`:
 
 - A `String` has one owner. Copying the struct copies the block pointer, so only one copy may be changed or freed.
   `free()` leaves the `String` empty, so it can be reused, and a second `free()` does nothing.
-- `as_str()`, `data()` and `data_mut()` point into the `String`, into the struct itself while the bytes are inline. `append`,
-  `append_growing`, `append_byte`, `reserve`, `free` and copying the struct elsewhere invalidate them, and `set_len`
-  and `clear` end views of the bytes past the new length. A view passed to `append` may point into the string only
-  within its bytes in use, and only when the append needs no growth: call `s.reserve(2 * s.len())` first, and once
-  that succeeds `s.append(s.as_str())` cannot grow.
+- `as_str()`, `data()` and `data_mut()` point into the `String`, into the struct itself while the bytes are inline.
+  `append`, `append_byte`, `reserve`, `free` and copying the struct elsewhere invalidate them, and `set_len` and `clear`
+  end views of the bytes past the new length. A view passed to `append` may point into the string only within its bytes
+  in use, and only when the append needs no growth: call `s.reserve(2 * s.len())` first, and once that succeeds
+  `s.append(s.as_str())` cannot grow.
 - `std::string` and `std::libc::string` both bind `string`, so a file that needs both writes
   `import std::libc::string as cstring;`.
 - The methods' names are taken on `Str` and `String` in every program that contains `std::string` (spec 3.2), and
@@ -183,7 +183,7 @@ Methods of `String`:
   constant, not a question to the allocator, so with another allocator it only adds up to 15 bytes. `reserve(n)` stays
   exact.
 - `std::string` has no `import c` line of its own: its headers come through `std::libc::<topic>` modules, as for
-  [std::io](io.md). It imports `std::error`, whose `Error` it passes on, `std::mem`, `std::list`, whose `grow`
+  [std::io](io.md). It imports `std::error`, whose `Error` it passes on, `std::mem`, `std::list`, whose growth function
   `reserve` calls, and its leaf `std::string::search`. On x86-64 that leaf imports `nmmintrin.h`, for `find_any`'s
   `pshufb` and `pcmpestri`, which vector types cannot write; libclang reads it for every program that imports
   `std::string`, so a first `cove check` of a file importing only `std::string` takes 0.59 s with the release `cove`
@@ -216,12 +216,11 @@ Methods of `Builder`:
 | `data()` | the text, null-terminated: it writes the terminator into the byte kept for it; `""` before any growth | inline; a test and a store | must use |
 | `error()` | the first failure, or success | inline; a read | must use |
 | `fail(e)` | keeps `e`, unless a failure is kept already: for code that fails while it writes into the builder | inline; a test and a store | |
-| `append(t)` | appends `t`, unless a failure is kept | inline; a compare with the room left and a test of the kept failure, `memcpy` and a store of the length; when full, a call of `grow` | |
+| `append(t)` | appends `t`, unless a failure is kept | inline; a compare with the room left and a test of the kept failure, `memcpy` and a store of the length; when full, a call of its out-of-line growth path: `reserve` of the largest of the needed length, twice the capacity and 48, rounded up as `String`'s growth is | |
 | `append_byte(c)` | `append` of one byte | inline; the same tests, a store and an increment | |
-| `reserve(n)` | capacity at least `n`, allocated exactly when it must grow | a call; a test and a compare; else `list::grow`: the allocator's `resize` to `n + 1` bytes, or `allocate` and a copy out of a caller's buffer | |
+| `reserve(n)` | capacity at least `n`, allocated exactly when it must grow | a call; a test and a compare; else std::list's growth function: the allocator's `resize` to `n + 1` bytes, or `allocate` and a copy out of a caller's buffer | |
 | `spare(n)` | room for `n > 0` bytes and a terminator at the end of the text, growing as `append` does; null once a failure is kept | inline; as `append`'s tests | must use |
 | `commit(n)` | adds the `n` bytes written in `spare`'s room to the text | inline; an add | |
-| `grow(n)` | the growth path of `append`, `append_byte` and `spare`, public only because they are `inline` (spec 7.5); call those instead | a call; `reserve` of the largest of the needed length, twice the capacity and 48, rounded up as `String`'s growth is | must use |
 | `clear()` | empties the builder, keeping its block or buffer, and clears the failure | inline; two stores | |
 | `free()` | gives back a block the builder owns, never a caller's buffer, and leaves it empty with the same allocator and no failure | inline; a test, the allocator's `free` of an owned block, and a 40-byte store | |
 | `finish()` | the text as a `String`, and the failure; the builder is left empty with the same allocator | a call; a block the builder owns of more than 22 bytes becomes the `String`'s, with no copy; a text in a caller's buffer, or in a smaller block, which `reserve` can give, is copied by `String::from`, inline up to 22 bytes | must use |

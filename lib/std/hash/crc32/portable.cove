@@ -571,10 +571,9 @@ static const uint32_t BRAID[8][256] = {
     },
 };
 
-enum : size_t {
-    LANES = 3,            // words read side by side, each through its own chain of loads: the fastest count measured
-    BLOCK = 8 * LANES,    // the bytes of one step of every lane, an 8-byte word each
-};
+// Words read side by side, each through its own chain of loads: the fastest count measured.
+static constexpr size_t LANES = 3;
+static constexpr size_t BLOCK = 8 * LANES;    // the bytes of one step of every lane, an 8-byte word each
 
 /** The 4 bytes at `p` as a little-endian number, on any target. */
 static inline uint64_t read32(const unsigned char *p) {

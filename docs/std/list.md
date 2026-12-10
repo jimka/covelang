@@ -99,14 +99,6 @@ sinks, last first: 5 4
 | `MIN_CAPACITY` | 4: the capacity `push` gives an empty container |
 | `size_t`, `Error`, `Slice` | `stddef.h`'s, `std::error`'s and `std::slice`'s own, passed on; `Slice` is the type `as_slice()` returns |
 
-| Function | Does | Cost | Result |
-| --- | --- | --- | --- |
-| `grow(alloc, data, len, cap, need, size, align)` | a block of `need` elements of `size` bytes, aligned to `align`, from `alloc`, or `mem::heap` when it is null: a new one with `data`'s `len` elements copied when `cap` is 0, else `data` resized; null and the `Error` on failure | a call, never inlined; a division and a compare, then the allocator's `allocate` and a `memcpy`, or its `resize` | must use |
-
-`grow` is the growth path both containers share; a container of your own may call it too. It takes the fields and
-returns the new block, so a `List`'s address never reaches it. An inline `SmallList` passes the address of its elements,
-which are inside the struct.
-
 Methods of `List<T>` and `SmallList<T, C>`. They are generic, so each module that uses them holds `static` copies
 (spec 8.5). `push`, `extend` and `reserve` are written `inline`, a hint: what to inline is the C compiler's choice.
 `[[inline]] list::Error e = v.push(x);` forces that one `push` and leaves its `reserve` a hint; see
@@ -125,7 +117,7 @@ Methods of `List<T>` and `SmallList<T, C>`. They are generic, so each module tha
 | `v.iter_mut()` | the same, writable: `as_slice_mut()` | as `as_slice_mut()` | must use |
 | `v.at(i)` | the address of element `i`, read-only (`const T *`); a debug `assert(i < len())` | as `data()`, and an add; debug builds add a compare | must use |
 | `v.at_mut(i)` | the address of element `i`, writable (`T *`); the same debug `assert` | as `at(i)` | must use |
-| `v.reserve(n)` | room for `n` elements in all, exactly `n` when it grows; an `Error` and no change on failure | a compare with `capacity()` when it fits, else `grow` | must use |
+| `v.reserve(n)` | room for `n` elements in all, exactly `n` when it grows; an `Error` and no change on failure | a compare with `capacity()` when it fits, else a call of the shared growth function | must use |
 | `v.push(x)` | appends `x`; when full, `grow_for(len() + 1)`; an `Error` and no change on failure | a compare with `capacity()`, a store of `x` and an increment of the length; when full, `grow_for` | must use |
 | `v.grow_for(n)` | room for `n` elements in all; when it must grow, the largest of `n`, twice the capacity and `MIN_CAPACITY`; an `Error` and no change on failure | a compare with `capacity()` when it fits, else two selects and `reserve` | must use |
 | `v.extend(items)` | appends the elements of a [`Slice<const T>`](slice.md), which may be the container's own; grows as `grow_for`; an `Error` and no change on failure | a compare with the room, a `memcpy` of `items.len` elements and an add; when it does not fit, `grow_for` and a compare | must use |
@@ -178,7 +170,7 @@ Methods of `List<T>` and `SmallList<T, C>`. They are generic, so each module tha
 - Elements of any alignment work: the containers pass `alignof(T)` to the allocator, and an element type aligned above
   `alignof(max_align_t)`, such as a 32-byte vector type or an `alignas(64)` struct, makes every growth on `mem::heap`
   allocate, copy and free, since `realloc` keeps only `malloc`'s alignment. An element type of size 0, a GNU extension,
-  is not supported: `grow` divides by the size.
+  is not supported: growth divides by the size.
 - `len()`, `capacity()`, `data()`, `as_slice()`, `at(i)` and `last()` are const in both containers, so they work on a
   `const` container, and give read-only pointers; `data_mut()`, `as_slice_mut()`, `at_mut(i)` and `last_mut()` give
   writable ones and need a container that is not `const` ([the rules](README.md#rules-for-every-module)).
@@ -335,28 +327,22 @@ Shelf `k` holds `2^(b + k)` elements, where `2^b` is the first shelf's count:
 | a 24-byte struct | 24 | 2 | 2, 6, 14 |
 | a struct of 64 bytes or more | 64, 100 | 1 | 1, 3, 7 |
 
-| Function | Does | Cost | Result |
-| --- | --- | --- | --- |
-| `first_shelf_bits(size)` | log2 of the first shelf's count of elements of `size` bytes | a constant for a constant `size` | must use |
-| `locate(shelves, i, size)` | the address of element `i` and its shelf's end | an add, a count of leading zeros, a load from the table, a subtract and a multiply | must use |
-| `add_shelf(data, len, cap, alloc, size, align)` | the shelf table with one more shelf, the next in size; on failure the table as it was and the `Error` | a call, never inlined; the allocator's `allocate`, and the table's `push` | must use |
-| `free_shelves(shelves, size, align)` | gives every shelf back, last first, then the table | a call, never inlined; the allocator's `free` per shelf | |
-
-The four functions are internal to `SegmentedList`, exported because its copies in your module call them, as `grow`
-is. `add_shelf` takes the table's fields and returns the new table, so a list's address never reaches it and the C
-compiler keeps a local list's fields in registers through a loop of pushes.
+A *shelf lookup* finds element `i`'s shelf and address: an add, a count of leading zeros, a load from the table, a
+subtract and a multiply. Adding a shelf and freeing the shelves are calls, never inlined; the call that adds a shelf
+takes the table's fields and returns the new table, so a list's address never reaches it and the C compiler keeps a
+local list's fields in registers through a loop of pushes.
 
 | Method | Does | Cost | Result |
 | --- | --- | --- | --- |
 | `SegmentedList<T>::make(alloc)` | an empty list that allocates from `alloc` | a few stores | must use |
 | `s.len()` | the elements in use | a read of the length | must use |
 | `s.capacity()` | the elements its shelves hold before it must add one | a read of the table's length and a shift | must use |
-| `s.at(i)` | the address of element `i`, read-only (`const T *`); a debug `assert(i < len())` | `locate`: a count of leading zeros, a load of the shelf's address and the element's address; debug builds add a compare | must use |
+| `s.at(i)` | the address of element `i`, read-only (`const T *`); a debug `assert(i < len())` | a shelf lookup: a count of leading zeros, a load of the shelf's address and the element's address; debug builds add a compare | must use |
 | `s.at_mut(i)` | the address of element `i`, writable (`T *`); the same debug `assert` | as `at(i)` | must use |
-| `s.push(x)` | appends `x` and returns its address and an `Error`: `Node *p, Error e = s.push(x);`; null and the `Error`, with no change, on failure | a compare, a store of `x` and two increments; at the end of a shelf, `locate`, and on a new shelf `add_shelf` | must use |
-| `s.pop()` | the last element and `true`, or a zero-initialized `T` and `false`; the next `push` writes the same slot | a test of the length, a decrement, `locate` and a read | must use |
+| `s.push(x)` | appends `x` and returns its address and an `Error`: `Node *p, Error e = s.push(x);`; null and the `Error`, with no change, on failure | a compare, a store of `x` and two increments; at the end of a shelf, a shelf lookup, and on a new shelf the call that adds one, the allocator's `allocate` and the table's `push` | must use |
+| `s.pop()` | the last element and `true`, or a zero-initialized `T` and `false`; the next `push` writes the same slot | a test of the length, a decrement, a shelf lookup and a read | must use |
 | `s.clear()` | length 0, shelves kept | three stores | |
-| `s.free()` | gives every shelf and the table back, leaves the list empty and reusable on the same allocator | `free_shelves`, then a few stores | |
+| `s.free()` | gives every shelf and the table back, leaves the list empty and reusable on the same allocator | a call, never inlined: the allocator's `free` per shelf, last first, then the table's; then a few stores | |
 | `s.iter()` | a read-only walk over the elements, first to last; `next()` gives each one's address, then null | a few stores; each `next()` a compare and an increment, and a few stores per shelf | must use |
 | `s.iter_mut()` | the same, writable | as `iter()` | must use |
 

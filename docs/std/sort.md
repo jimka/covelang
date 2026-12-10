@@ -128,7 +128,7 @@ compiler inlines where it sees its body:
 
 | Function | Does | Cost |
 | --- | --- | --- |
-| `sort::sort<T>(data, n)` | sorts ascending by `<`; unstable, the same order for the same input | `n` < 2: nothing. Else a run check of at most `n - 1` comparisons, which ends the sort when the input is one run, plus `n/2` swaps when it descends. Else `n` ≤ 32: `small_sort`. Else O(n log n) comparisons on average and in the worst case, through `heapsort` after `2 * floor(log2 n)` levels, the ranges of up to 32 elements that partitioning leaves going to `small_sort`. No allocation; at most `2 * floor(log2 n) + 1` nested `quicksort` calls on the stack, each a few words and the element copies its swaps, partitions and insertions hold, below each a `pseudo_median` recursion of at most `floor(log8 n)` calls, and `small_sort`'s buffer of 32 elements, at most 4,096 bytes |
+| `sort::sort<T>(data, n)` | sorts ascending by `<`; unstable, the same order for the same input | `n` < 2: nothing. Else a run check of at most `n - 1` comparisons, which ends the sort when the input is one run, plus `n/2` swaps when it descends. Else `n` ≤ 32: `small_sort`. Else O(n log n) comparisons on average and in the worst case, through `heapsort` after `2 * floor(log2 n)` levels, the ranges of up to 32 elements that partitioning leaves going to `small_sort`. No allocation; at most `2 * floor(log2 n) + 1` nested partitioning calls on the stack, each a few words and the element copies its swaps, partitions and insertions hold, below each a pivot-sampling recursion of at most `floor(log8 n)` calls, and `small_sort`'s buffer of 32 elements, at most 4,096 bytes |
 | `sort::sort_with<T>(data, n, compare)` | sorts ascending by `compare`, which is negative when its first element orders before its second; unstable, the same order for the same input | as `sort::sort` |
 | `sort::sort_stable<T>(data, n, alloc)` | sorts ascending by `<`, keeping equal elements in their input order; `OUT_OF_MEMORY` when the scratch cannot be had, the elements then unchanged | `n` < 8: insertion, at most `n(n-1)/2` comparisons. Else `n - 1` comparisons when the input is one run, reversed when strictly descending; O(n log n) comparisons in the worst case, O(n log k) for k distinct keys. A scratch of `max(n - n / 2, min(n, 8,000,000 bytes / sizeof(T)), 48)` elements, from a 4,096-byte stack buffer when it fits, else one allocation from `alloc` and one free; up to 20 elements the stack cannot hold, insertion instead. On the stack also at most `2 * floor(log2 n)` nested `quicksort_stable` calls, each with one element copy |
 | `sort::sort_stable_with<T>(data, n, alloc, compare)` | as `sort::sort_stable`, by `compare` | as `sort::sort_stable` |
@@ -173,13 +173,6 @@ compiler inlines where it sees its body:
   with several equal elements each gives the first.
 - The functions are generic, so each module that sorts a type holds `static` copies of them for it (spec 8.5).
 - `sort` is `sort_with` over `less<T>`, -1 when `*a < *b`, else 0, which is enough for the sort but not for
-  `search_with`'s `found`. The other exported functions (`quicksort`, `pseudo_median`, `median3`, `partition`,
-  `insertion_sort`, `presort`, `network13`, `network9`, `swap_if_less`, `merge_halves`, `bidirectional_merge`,
-  `find_run`, `swap`) and the thresholds `SMALL_SORT` (32), `SMALL_SORT_STACK` (4096) and `PSEUDO_MEDIAN` (64) are steps
-  of `sort` and `sort_with`, and `sort_stable_buffered`, `driftsort`, `next_run`, `logical_merge`, `quicksort_stable`,
-  `partition_stable`, `merge_runs`, `small_sort_stable`, `sort4_stable`, `sort8_stable` and `insert_from`, with
-  `STABLE_INSERTION` (8), `STABLE_INSERTION_LARGE` (20), `STABLE_SCRATCH` (48), `STABLE_STACK` (4096), `STABLE_FULL`
-  (8000000), `STABLE_MIN_RUN` (64) and `STABLE_UNROLL` (8), steps of the stable sort, some shared; all are exported
-  because their copies call them (spec 8.1), and not meant for callers.
+  `search_with`'s `found`.
 - `std::sort` has no `import c` line and adds no C file of its own; it imports `std::mem` and `std::error`, whose C
   files a program that imports it holds.

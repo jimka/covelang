@@ -1092,7 +1092,7 @@ static int32_t expected_code(const char *text, double value) {
  * Checks that exact_bits gives `want`, a value's bits without the sign in the type `f` describes, for the text `d`
  * whatever its candidate: the value's neighbour below, if it has one, and the value itself, if it is below infinity.
  */
-static void exact_path_finds(const fmt::DecimalText *d, uint64_t want, const fmt::FloatFormat *f, const char *text) {
+static void exact_path_finds(const fmt::_DecimalText *d, uint64_t want, const fmt::_FloatFormat *f, const char *text) {
     uint64_t infinity = (uint64_t)f.infinite_power << f.mantissa_bits;
 
     if (want > 0) {
@@ -1106,7 +1106,7 @@ static void exact_path_finds(const fmt::DecimalText *d, uint64_t want, const fmt
 
 /** Checks exact_bits on the finite decimal `text`, for a double and for a float, against strtod and strtof. */
 static void exact_path_matches(const char *text) {
-    fmt::DecimalText d, bool valid = fmt::scan_decimal(string::view(text));
+    fmt::_DecimalText d, bool valid = fmt::scan_decimal(string::view(text));
     test::require(valid);
     exact_path_finds(&d, bits_of_double(fabs(strtod(text, nullptr))), &fmt::DOUBLE_FORMAT, text);
     exact_path_finds(&d, bits_of_float(fabsf(strtof(text, nullptr))), &fmt::FLOAT_FORMAT, text);
@@ -1188,7 +1188,7 @@ static void halfway_matches_strtod(int precision, long double half) {
 
 /** Checks that exact_bits reads `text` with the candidate `below` as the double with the bits `want`. */
 static void exact_path_rounds(const char *text, uint64_t below, uint64_t want) {
-    fmt::DecimalText d, bool valid = fmt::scan_decimal(string::view(text));
+    fmt::_DecimalText d, bool valid = fmt::scan_decimal(string::view(text));
     test::require(valid);
     uint64_t got = fmt::exact_bits(&d, below, &fmt::DOUBLE_FORMAT);
     test::checkf(got == want, "%s: %#llx", text, (unsigned long long)got);

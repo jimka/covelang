@@ -160,8 +160,8 @@ static size_t first_small_length_unlike_qsort(Pattern pattern) {
 }
 
 /**
- * The first input of `width` 0s and 1s, as the bits of a number, that `network9` (`width` 9) or `network13` (13) leaves
- * unsorted, `NONE` if none; by the 0-1 principle a network that sorts every such input sorts every input.
+ * The first input of `width` 0s and 1s, as the bits of a number, that `_network9` (`width` 9) or `_network13` (13)
+ * leaves unsorted, `NONE` if none; by the 0-1 principle a network that sorts every such input sorts every input.
  */
 static size_t first_unsorted_bits(size_t width) {
     uint8_t v[13];
@@ -172,9 +172,9 @@ static size_t first_unsorted_bits(size_t width) {
         }
 
         if (width == 9) {
-            sort::network9<uint8_t>(v, sort::less<uint8_t>);
+            sort::_network9<uint8_t>(v, sort::less<uint8_t>);
         } else {
-            sort::network13<uint8_t>(v, sort::less<uint8_t>);
+            sort::_network13<uint8_t>(v, sort::less<uint8_t>);
         }
 
         for (size_t i = 1; i < width; i++) {
@@ -197,7 +197,7 @@ static size_t first_unsorted_bits(size_t width) {
         v[i] = (int)(12 - i);
     }
 
-    sort::network13<int>(v, sort::less<int>);
+    sort::_network13<int>(v, sort::less<int>);
 
     for (size_t i = 0; i < 13; i++) {
         test::checkf(v[i] == (int)i, "element %zu", i);
@@ -267,10 +267,10 @@ static int never_called([[maybe_unused]] const int *a, [[maybe_unused]] const in
     test::equal<int>(one[0], 7);
 }
 
-/** Whether `quicksort` with at most `limit` levels gives `qsort`'s order on `MEDIUM` random elements. */
+/** Whether `_quicksort` with at most `limit` levels gives `qsort`'s order on `MEDIUM` random elements. */
 static bool quicksort_with_limit_sorts_like_qsort(size_t limit) {
     prepare(MEDIUM, RANDOM);
-    sort::quicksort<int>(output, MEDIUM, nullptr, limit, sort::less<int>);
+    sort::_quicksort<int>(output, MEDIUM, nullptr, limit, sort::less<int>);
 
     return output_is_expected(MEDIUM);
 }
@@ -528,17 +528,17 @@ static int chaos_order([[maybe_unused]] const Chaos *a, [[maybe_unused]] const C
 }
 
 /**
- * Sorts `n` chaotic elements, by its impl and by a comparator, then stably, from the heap, by `quicksort_stable` with
- * one level before eager `driftsort` and through a scratch of the fewest elements `sort_stable_scratch` takes, then
+ * Sorts `n` chaotic elements, by its impl and by a comparator, then stably, from the heap, by `_quicksort_stable` with
+ * one level before eager `_driftsort` and through a scratch of the fewest elements `sort_stable_scratch` takes, then
  * quicksorts them with one level before heapsort, then heapsorts them, then, up to `SMALL_MAX` elements, small-sorts
  * them, between `GUARDS` guards on each side in `buffer`, and checks that the guards are unchanged and each id is there
- * once; `seen` holds a flag per id. `GUARDS` guards after each scratch, of `max(n, 48)` for `quicksort_stable` and of
+ * once; `seen` holds a flag per id. `GUARDS` guards after each scratch, of `max(n, 48)` for `_quicksort_stable` and of
  * the fewest for `sort_stable_scratch`, must stay unchanged too.
  */
 static void check_chaos(Chaos *buffer, bool *seen, size_t n) {
     static Chaos scratch[CHAOS_MAX + GUARDS];
     size_t scratch_n = n - n / 2 > sort::STABLE_SCRATCH ? n - n / 2 : sort::STABLE_SCRATCH;
-    size_t whole_n = n > sort::STABLE_SCRATCH ? n : sort::STABLE_SCRATCH;    // quicksort_stable partitions all n
+    size_t whole_n = n > sort::STABLE_SCRATCH ? n : sort::STABLE_SCRATCH;    // _quicksort_stable partitions all n
     Chaos *data = buffer + GUARDS;
 
     for (size_t i = 0; i < n + 2 * GUARDS; i++) {
@@ -558,15 +558,15 @@ static void check_chaos(Chaos *buffer, bool *seen, size_t n) {
         scratch[whole_n + i].id = -1;
     }
 
-    sort::quicksort_stable<Chaos>(data, n, scratch, whole_n, 1, nullptr, chaos_order);
+    sort::_quicksort_stable<Chaos>(data, n, scratch, whole_n, 1, nullptr, chaos_order);
 
     for (size_t i = 0; i < GUARDS; i++) {
-        test::checkf(scratch[whole_n + i].id == -1, "quicksort_stable's scratch guard %zu of length %zu", i, n);
+        test::checkf(scratch[whole_n + i].id == -1, "_quicksort_stable's scratch guard %zu of length %zu", i, n);
         scratch[scratch_n + i].id = -1;
     }
 
     sort::sort_stable_scratch<Chaos>(data, n, scratch, scratch_n, chaos_order);
-    sort::quicksort<Chaos>(data, n, nullptr, 1, sort::less<Chaos>);
+    sort::_quicksort<Chaos>(data, n, nullptr, 1, sort::less<Chaos>);
     sort::heapsort<Chaos>(data, n, sort::less<Chaos>);
 
     if (n <= SMALL_MAX) {
@@ -597,7 +597,7 @@ static void check_chaos(Chaos *buffer, bool *seen, size_t n) {
         check_chaos(buffer, seen, n);
     }
 
-    // Every length small_sort takes, so that 18 to 32 reach merge_halves with ends that do not meet, and every one
+    // Every length small_sort takes, so that 18 to 32 reach _merge_halves with ends that do not meet, and every one
     // sort_stable sorts in eager mode and just past it.
     for (size_t n = 0; n <= CHAOS_EVERY; n++) {
         check_chaos(buffer, seen, n);
@@ -742,12 +742,12 @@ static bool sorts_stably(size_t n, Pattern pattern) {
 }
 
 /**
- * Whether `quicksort_stable` with at most `limit` levels, a scratch of `MEDIUM`, gives `qsort`'s order by key and id on
- * `MEDIUM` pairs keyed by `pattern`.
+ * Whether `_quicksort_stable` with at most `limit` levels, a scratch of `MEDIUM`, gives `qsort`'s order by key and id
+ * on `MEDIUM` pairs keyed by `pattern`.
  */
 static bool quicksort_stable_with_limit_sorts_stably(size_t limit, Pattern pattern) {
     prepare_pairs(MEDIUM, pattern, by_key_then_id);
-    sort::quicksort_stable<Pair>(stable_output, MEDIUM, stable_scratch, MEDIUM, limit, nullptr, by_key);
+    sort::_quicksort_stable<Pair>(stable_output, MEDIUM, stable_scratch, MEDIUM, limit, nullptr, by_key);
 
     return pairs_are_expected(MEDIUM);
 }

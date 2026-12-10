@@ -176,7 +176,6 @@ It prints:
 | `push_last_with<T>(s, compare)` | `push_last` by `compare`; the elements before the last must be a heap by the same `compare` |
 | `pop_to_last_with<T>(s, compare)` | `pop_to_last` by `compare`: moves the element `compare` puts first to the last place |
 | `ARITY` | the children of each node, 4 |
-| `sift_up`, `sift_down`, `least_child` | internal: the steps, public only because the generic methods' copies call them (spec 8.1) |
 | `size_t`, `Error`, `List`, `Slice` | `stddef.h`'s, `std::error`'s, `std::list`'s and `std::slice`'s own, passed on |
 
 The methods and functions are generic, so each module that uses a heap of a type holds `static` copies of them, with

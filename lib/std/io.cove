@@ -7,7 +7,7 @@
 // Cove repository. Text is a Str (std::string), written with its length; formats stay C strings. Paths are Str too,
 // passed to C through to_c_path, which copies one with a null byte into a PathBuffer. Every function that can fail
 // returns its values, then an Error (std::error), read from errno only when the C call failed. Its functions are
-// `inline`, all but the printfs, open_file and FileWriter's flush, flush_and_write and writer, so their calls can be
+// `inline`, all but the printfs, open_file and FileWriter's flush, _flush_and_write and writer, so their calls can be
 // inlined (spec 7.5).
 import std::libc::io { FILE, stdin, stdout, stderr, EOF, size_t };
 import std::libc::assert;
@@ -105,7 +105,7 @@ impl FileWriter {
     }
 
     /**
-     * Writes `text`: into the buffer when it fits, else through `flush_and_write`. Returns the first failure, or
+     * Writes `text`: into the buffer when it fits, else through `_flush_and_write`. Returns the first failure, or
      * success; a failure of the stream shows at the write that drains the buffer, or at `flush()`. `text` must not
      * view this writer's own buffer.
      */
@@ -121,7 +121,7 @@ impl FileWriter {
             return (Error){};
         }
 
-        return self.flush_and_write(text);
+        return self._flush_and_write(text);
     }
 
     /** Writes the byte `c`, as `write` does: into the buffer when it has room. */
@@ -135,16 +135,16 @@ impl FileWriter {
             return (Error){};
         }
 
-        return self.flush_and_write((Str){ &c, 1 });
+        return self._flush_and_write((Str){ &c, 1 });
     }
 
     /**
      * The slow path of `write` and `write_byte`, so call those instead: the kept failure, or success for an empty
      * text; else the waiting bytes are written to the stream, then `text` is copied into the emptied buffer, or written
-     * with `fwrite` when it is as long as the buffer or longer. It is exported only so that the inline methods can
-     * call it (spec 7.5).
+     * with `fwrite` when it is as long as the buffer or longer. Named with '_', since only the inline methods, copied
+     * into other modules, call it.
      */
-    [[gnu::noinline]] Error flush_and_write(Str text) {
+    [[gnu::noinline]] Error _flush_and_write(Str text) {
         if (self._error.failed() || text.len == 0) {
             return self._error;
         }

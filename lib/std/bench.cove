@@ -12,13 +12,16 @@ import std::libc::time;
 // Importers get size_t, the type of the iterations next() returns.
 export { size_t };
 
-enum {
-    SAMPLES = 21,               // measured samples per variant: odd, so the median is one sample; quartiles at 5 and 15
-    VARIANTS_MAX = 2,           // the most variants one `Bench` measures: two, for `compare`
-    SAMPLE_NS = 10000000,       // 10 ms: far above the clock's resolution, and a comparison still takes about 0.5 s
-    ITERATION_BITS = 40,        // calibration stops at 2^40 iterations, which no real loop runs in 10 ms
-    SHORT_NS = 1000,            // a median sample under 1 us, 10^4 times below SAMPLE_NS, times the clock, not work
-};
+// Measured samples per variant: odd, so the median is one sample; quartiles at 5 and 15.
+static constexpr int SAMPLES = 21;
+// The most variants one `Bench` measures: two, for `compare`.
+static constexpr int VARIANTS_MAX = 2;
+// 10 ms: far above the clock's resolution, and a comparison still takes about 0.5 s.
+static constexpr int SAMPLE_NS = 10000000;
+// Calibration stops at 2^40 iterations, which no real loop runs in 10 ms.
+static constexpr int ITERATION_BITS = 40;
+// A median sample under 1 us, 10^4 times below SAMPLE_NS, times the clock, not work.
+static constexpr int SHORT_NS = 1000;
 
 /** A measurement of one variant, or a comparison of two; made by start or compare. */
 struct Bench {
@@ -33,8 +36,8 @@ struct Bench {
     double _times[VARIANTS_MAX][SAMPLES];   // ns per iteration of each measured sample
 }
 
-/** Where keep stores its pointer; exported only for keep's inline copy. */
-const void *volatile sink;
+/** Where keep stores its pointer; named with '_' since keep's inline copy in other modules stores to it. */
+const void *volatile _sink;
 
 /** The wall clock in ns, or 0 if it fails. */
 static int64_t now_ns() {
@@ -164,6 +167,6 @@ impl Bench {
 
 /** Make the compiler assume that what p points to is read and changed here, so the work behind it is not removed. */
 inline void keep(const void *p) {
-    sink = p;
+    _sink = p;
     __atomic_signal_fence(__ATOMIC_SEQ_CST);
 }

@@ -8,7 +8,7 @@ import std::error { Error, OUT_OF_MEMORY, STD };
 import std::mem { Allocator };
 import std::mem::arena { Arena, GUARD_SIZE };
 import std::ops;
-import std::pool { Pool, Handle, Slot };
+import std::pool { Pool, Handle, _Slot };
 import std::types;
 import std::test;
 import std::libc::io;
@@ -561,7 +561,7 @@ static const char *free_link_text(char *out, int count) {
 [[test]] void sizes() {
     test::equal<size_t>(sizeof(Pool<int>), 4 * sizeof(void *) + 2 * sizeof(pool::uint32_t));
     // Slots of an item's size rounded up to a multiple of 4.
-    test::equal<size_t>(sizeof(Slot<char>), 4);
-    test::equal<size_t>(sizeof(Slot<Triple>), 8);
-    test::equal<size_t>(sizeof(Slot<Node>), 8);
+    test::equal<size_t>(sizeof(_Slot<char>), 4);
+    test::equal<size_t>(sizeof(_Slot<Triple>), 8);
+    test::equal<size_t>(sizeof(_Slot<Node>), 8);
 }

@@ -205,9 +205,9 @@ int main() {
   gets the code it would write in C: at `-O1` and above, clang 20 compiles `file.flush()` followed by that test to
   `fflush(file)` and a compare with `EOF`. A `Mode` that is not one of the enumerators is undefined behaviour, as a bad
   mode string is for `fopen`. The `printf`s are variadic, so they stay ordinary functions and `[[inline]]` rejects them,
-  as are `FileWriter`'s `flush`, `flush_and_write` and `writer`, and `open_file`, which keeps its path's buffer in its
-  own frame ([Paths](#paths)). Each module that includes `std::io`'s header compiles 22 small `static inline` functions
-  and `std::error`'s three, and at `-O0` emits a copy of each one it calls.
+  as are `FileWriter`'s `flush`, `writer` and the slow path of its writes, and `open_file`, which keeps its path's
+  buffer in its own frame ([Paths](#paths)). Each module that includes `std::io`'s header compiles 22 small
+  `static inline` functions and `std::error`'s three, and at `-O0` emits a copy of each one it calls.
 - `stdout.printf("%d\n", n)` lowers to `std__io__File__printf(stdout, "%d\n", n)`. The writes are `[[discardable]]`,
   so `io::printf(…);` drops its `Error` without a warning; keep it, `io::Error e = file.write(s);`, or check the
   `Error` of `flush()` or `close()`, where buffered output is written.
@@ -290,12 +290,11 @@ keeps only an error indicator, not `errno`'s value, and tries later writes again
 | Method | Does | Cost | Result |
 | --- | --- | --- | --- |
 | `io::FileWriter::make(file, buffer, size)` | a writer of `file` behind the `size` bytes at `buffer`, both of which must outlive it, with no failure yet; `make(file, nullptr, 0)` writes each text at once | inline; a 40-byte store | must use |
-| `w.write(text)` | copies `text` into the buffer when it fits; else writes the waiting bytes, then copies `text` into the emptied buffer, or writes it to the stream when it is as long as the buffer or longer | inline; a compare and a `memcpy`, else a call of `flush_and_write` | discardable |
+| `w.write(text)` | copies `text` into the buffer when it fits; else writes the waiting bytes, then copies `text` into the emptied buffer, or writes it to the stream when it is as long as the buffer or longer | inline; a compare and a `memcpy`, else a call of its out-of-line slow path | discardable |
 | `w.write_byte(c)` | the byte `c`, as `write` | inline; a compare and a store | discardable |
 | `w.flush()` | writes the waiting bytes, then `fflush` | a call: `fwrite` and `fflush` | must use |
 | `w.writer()` | this writer behind the `Writer` interface: each write goes into the buffer, as `write` does | a call; returns two words; each write an indirect call | must use |
 | `w.error()` | the first failure, `errno`'s `Error` from the C call that failed, or success | inline; a read | must use |
-| `w.flush_and_write(text)` | the slow path of `write` and `write_byte`, exported for their inline copies; call those instead | a call | must use |
 
 | Calls on `io::FileWriter w = io::FileWriter::make(file, buffer, 16);` | In `buffer` | Written to `file` |
 | --- | --- | --- |

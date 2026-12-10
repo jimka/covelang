@@ -14,4 +14,3 @@ main.cove:22:7: warning: result of 'at()' is unused; cast it to (void) to discar
 main.cove:23:7: warning: result of 'reserve()' is unused; cast it to (void) to discard it (spec 6)
 main.cove:24:7: warning: result of 'push()' is unused; cast it to (void) to discard it (spec 6)
 main.cove:25:7: warning: result of 'pop()' is unused; cast it to (void) to discard it (spec 6)
-main.cove:29:5: warning: result of 'list::grow()' is unused; cast it to (void) to discard it (spec 6)

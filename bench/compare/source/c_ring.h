@@ -22,7 +22,7 @@ typedef struct CRing {
 
 /**
  * Doubles r's capacity, at least to 4: realloc, then the back run of a wrapped ring past the old end. Out of line, as
- * std's grow is; unlike it, it takes the ring's address, as C code does.
+ * std's `_grow` is; unlike it, it takes the ring's address, as C code does.
  */
 __attribute__((noinline)) static bool c_ring_grow(CRing *r) {
     size_t cap = r->data != NULL ? r->mask + 1 : 0;

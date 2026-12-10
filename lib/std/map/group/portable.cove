@@ -20,10 +20,10 @@ enum : uint8_t {
     DELETED = 0xFE,    // a slot whose entry was removed while its group was full, so lookups pass it
 };
 
-enum : uint64_t {
-    LOW_BITS = 0x0101010101010101,     // bit 0 of each byte; the portable file's own, not part of the leaf's API
-    HIGH_BITS = 0x8080808080808080,    // bit 7 of each byte; the portable file's own, not part of the leaf's API
-};
+// Bit 0 of each byte; the portable file's own, not part of the leaf's API.
+static constexpr uint64_t LOW_BITS = 0x0101010101010101;
+// Bit 7 of each byte; the portable file's own, not part of the leaf's API.
+static constexpr uint64_t HIGH_BITS = 0x8080808080808080;
 
 /** `WIDTH` control bytes, loaded at once; its field is private and differs between target files. */
 struct Group {

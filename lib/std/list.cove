@@ -4,7 +4,7 @@
 
 // std::list: List<T>, a growable array, SmallList<T, C>, which keeps up to sizeof(C) elements inline before it moves
 // them to an allocator's block, and SegmentedList<T>, whose elements never move; see the standard library reference,
-// docs/std/list.md in the Cove repository. The first two grow through grow(), SegmentedList through add_shelf(), both
+// docs/std/list.md in the Cove repository. The first two grow through _grow(), SegmentedList through _add_shelf(), both
 // of which take and return values; push, extend and reserve are `inline`, a hint (spec 8.5).
 import std::libc::stddef { size_t };
 import std::error { Error };
@@ -37,8 +37,8 @@ struct Cap32 { char n[32]; }    // `SmallList` capacity: 32 elements inline, for
  * `len` elements. Otherwise `data` is the allocator's block of `cap` elements, resized with `realloc`'s meaning. On
  * failure, null and the allocator's `Error`, with `data` unchanged.
  */
-[[gnu::noinline]] (void *, Error) grow(const Allocator *alloc, void *data, size_t len, size_t cap, size_t need, size_t size,
-                                       size_t align) {
+[[gnu::noinline]] (void *, Error) _grow(const Allocator *alloc, void *data, size_t len, size_t cap, size_t need,
+                                        size_t size, size_t align) {
     // It takes and returns values and is never inlined, so a List's address never reaches it.
     if (need > PTRDIFF_MAX / size) {
         return nullptr, (Error){ error::OUT_OF_MEMORY, error::STD };
@@ -118,7 +118,7 @@ impl<T> List<T> {
             return (Error){};
         }
 
-        void *data, Error e = grow(self._alloc, self._data, self._len, self._cap, n, sizeof(T), alignof(T));
+        void *data, Error e = _grow(self._alloc, self._data, self._len, self._cap, n, sizeof(T), alignof(T));
 
         if (e.failed()) {
             return e;
@@ -371,13 +371,13 @@ impl<T, C> SmallList<T, C> {
             return (Error){ error::OUT_OF_MEMORY, error::STD };
         }
 
-        void *data, Error e = grow(self._alloc, self.data_mut(), self._len, self._cap, n, sizeof(T), alignof(T));
+        void *data, Error e = _grow(self._alloc, self.data_mut(), self._len, self._cap, n, sizeof(T), alignof(T));
 
         if (e.failed()) {
             return e;
         }
 
-        self._heap = data;    // after grow copied the inline elements, which _heap overlaps
+        self._heap = data;    // after _grow copied the inline elements, which _heap overlaps
         self._cap = (uint32_t)n;
 
         return (Error){};
@@ -561,22 +561,22 @@ impl<T, C> SmallList<T, C> {
     }
 }
 
-// Internal: SegmentedList's shelf arithmetic and slow paths, exported because its copies call them (spec 8.1).
+// Internal: SegmentedList's shelf arithmetic and slow paths, named with '_' since its copies call them (spec 8.1).
 
 /**
  * log2 of the number of elements of `size` bytes in a SegmentedList's first shelf: FIRST_SHELF_BYTES of them rounded
  * down to a power of two, at least one; a constant for a constant size.
  */
-inline unsigned first_shelf_bits(size_t size) {
+inline unsigned _first_shelf_bits(size_t size) {
     // 63: the highest bit of a 64-bit size_t, so 63 minus the leading zeros is floor(log2) of a value that is not 0.
     return size >= FIRST_SHELF_BYTES ? 0 : 63 - (unsigned)__builtin_clzll(FIRST_SHELF_BYTES / size);
 }
 
 /** The address of element `i` of a SegmentedList's shelves, of elements of `size` bytes, and its shelf's end. */
-inline (void *, void *) locate(void *const *shelves, size_t i, size_t size) {
-    unsigned b = first_shelf_bits(size);
+inline (void *, void *) _locate(void *const *shelves, size_t i, size_t size) {
+    unsigned b = _first_shelf_bits(size);
     size_t j = i + ((size_t)1 << b);                  // shelf k starts at element 2^(b + k) - 2^b
-    unsigned t = 63 - (unsigned)__builtin_clzll(j);    // b + k, as in first_shelf_bits; j >= 1, so the count is defined
+    unsigned t = 63 - (unsigned)__builtin_clzll(j);    // b + k, as in _first_shelf_bits; j >= 1: the count is defined
     char *shelf = shelves[t - b];
 
     return shelf + (j - ((size_t)1 << t)) * size, shelf + ((size_t)1 << t) * size;    // shelf k holds 2^t elements
@@ -587,13 +587,13 @@ inline (void *, void *) locate(void *const *shelves, size_t i, size_t size) {
  * aligned to `align`, from `alloc`, or `mem::heap` when `alloc` is null. On failure, the table as it was and the
  * `Error`: `OUT_OF_MEMORY` without allocating when the shelf's bytes would pass `PTRDIFF_MAX`.
  */
-[[gnu::noinline]] (List<void *>, Error) add_shelf(void **data, size_t len, size_t cap, const Allocator *alloc,
-                                                size_t size, size_t align) {
+[[gnu::noinline]] (List<void *>, Error) _add_shelf(void **data, size_t len, size_t cap, const Allocator *alloc,
+                                                 size_t size, size_t align) {
     // It takes scalars and is never inlined, so a SegmentedList's address never reaches it, nor its table's.
     List<void *> shelves = { data, len, cap, alloc };
-    unsigned t = first_shelf_bits(size) + (unsigned)len;
+    unsigned t = _first_shelf_bits(size) + (unsigned)len;
 
-    // t >= 63 first, so the shift below stays defined; then the shelf's bytes must fit in ptrdiff_t, as grow's do.
+    // t >= 63 first, so the shift below stays defined; then the shelf's bytes must fit in ptrdiff_t, as _grow's do.
     if (t >= 63 || ((size_t)1 << t) > PTRDIFF_MAX / size) {
         return shelves, (Error){ error::OUT_OF_MEMORY, error::STD };
     }
@@ -616,9 +616,9 @@ inline (void *, void *) locate(void *const *shelves, size_t i, size_t size) {
 }
 
 /** Gives back a SegmentedList's shelves of `size`-byte elements aligned to `align`, last first, then the table. */
-[[gnu::noinline]] void free_shelves(List<void *> shelves, size_t size, size_t align) {
+[[gnu::noinline]] void _free_shelves(List<void *> shelves, size_t size, size_t align) {
     const Allocator *from = shelves._alloc ?? &mem::heap;
-    unsigned b = first_shelf_bits(size);
+    unsigned b = _first_shelf_bits(size);
 
     for (size_t k = shelves._len; k > 0; k--) {
         from.free(shelves._data[k - 1], ((size_t)1 << (b + k - 1)) * size, align);
@@ -629,7 +629,7 @@ inline (void *, void *) locate(void *const *shelves, size_t i, size_t size) {
 
 /**
  * A list of T whose elements never move: it keeps them in shelves, separately allocated blocks that double, shelf `k`
- * holding `2^(b + k)` elements, `b` being `first_shelf_bits(sizeof(T))`. Growing adds a shelf and copies nothing but
+ * holding `2^(b + k)` elements, `b` being `_first_shelf_bits(sizeof(T))`. Growing adds a shelf and copies nothing but
  * the table of shelves. A zero-initialized SegmentedList is empty and allocates from mem::heap; it has one owner,
  * since a copy shares its shelves and its cursor.
  */
@@ -686,7 +686,7 @@ impl<T> SegmentedList<T> {
 
     /** The elements the shelves hold before the list must add one. */
     size_t capacity() const {
-        size_t first = (size_t)1 << first_shelf_bits(sizeof(T));
+        size_t first = (size_t)1 << _first_shelf_bits(sizeof(T));
 
         return (first << self._shelves._len) - first;
     }
@@ -694,7 +694,7 @@ impl<T> SegmentedList<T> {
     /** The address of element `i`, read-only; only debug builds check that `i < len()`. */
     const T *at(size_t i) const {
         assert(i < self._len);    // debug builds only
-        const T *p, _ = locate(self._shelves._data, i, sizeof(T));
+        const T *p, _ = _locate(self._shelves._data, i, sizeof(T));
 
         return p;
     }
@@ -702,7 +702,7 @@ impl<T> SegmentedList<T> {
     /** The address of element `i`, writable; only debug builds check that `i < len()`. */
     T *at_mut(size_t i) {
         assert(i < self._len);    // debug builds only
-        T *p, _ = locate(self._shelves._data, i, sizeof(T));
+        T *p, _ = _locate(self._shelves._data, i, sizeof(T));
 
         return p;
     }
@@ -714,8 +714,8 @@ impl<T> SegmentedList<T> {
     inline (T *, Error) push(T x) {
         if (self._next == self._end) {
             if (self._len == self.capacity()) {
-                List<void *> shelves, Error e = add_shelf(self._shelves._data, self._shelves._len, self._shelves._cap,
-                                                          self._shelves._alloc, sizeof(T), alignof(T));
+                List<void *> shelves, Error e = _add_shelf(self._shelves._data, self._shelves._len, self._shelves._cap,
+                                                           self._shelves._alloc, sizeof(T), alignof(T));
 
                 if (e.failed()) {
                     return nullptr, e;
@@ -724,7 +724,7 @@ impl<T> SegmentedList<T> {
                 self._shelves = shelves;
             }
 
-            T *next, T *end = locate(self._shelves._data, self._len, sizeof(T));
+            T *next, T *end = _locate(self._shelves._data, self._len, sizeof(T));
             self._next = next;
             self._end = end;
         }
@@ -746,7 +746,7 @@ impl<T> SegmentedList<T> {
         }
 
         self._len--;
-        T *next, T *end = locate(self._shelves._data, self._len, sizeof(T));
+        T *next, T *end = _locate(self._shelves._data, self._len, sizeof(T));
         self._next = next;
         self._end = end;
 
@@ -762,7 +762,7 @@ impl<T> SegmentedList<T> {
 
     /** Gives the shelves and the table back and leaves the list empty and reusable; a second free does nothing. */
     void free() {
-        free_shelves(self._shelves, sizeof(T), alignof(T));
+        _free_shelves(self._shelves, sizeof(T), alignof(T));
         self._shelves = List<void *>::make(self._shelves._alloc);
         self.clear();
     }
@@ -770,12 +770,12 @@ impl<T> SegmentedList<T> {
     /** A read-only walk over the elements, first to last; valid until the next push, pop, clear or free. */
     SegmentedIter<const T> iter() const {
         return (SegmentedIter<const T>){ ._shelf = self._shelves._data, ._left = self._len,
-                                         ._size = (size_t)1 << first_shelf_bits(sizeof(T)) };
+                                         ._size = (size_t)1 << _first_shelf_bits(sizeof(T)) };
     }
 
     /** A walk over the elements that may change them, valid as `iter()`'s is. */
     SegmentedIter<T> iter_mut() {
         return (SegmentedIter<T>){ ._shelf = self._shelves._data, ._left = self._len,
-                                   ._size = (size_t)1 << first_shelf_bits(sizeof(T)) };
+                                   ._size = (size_t)1 << _first_shelf_bits(sizeof(T)) };
     }
 }

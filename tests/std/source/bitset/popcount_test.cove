@@ -74,13 +74,13 @@ static size_t next_length(size_t n) { return n < EVERY_LENGTH ? n + 1 : n + LENG
 
 #if defined(__x86_64__)
 /** The widest kernel the build's flags enable, by the test's own reading of the macros popcount.x86_64.cove reads. */
-static popcount::Kernel flags_kernel() {
+static popcount::_Kernel flags_kernel() {
 #if defined(__AVX512VPOPCNTDQ__) && defined(__AVX512F__)
-    return popcount::KERNEL_VPOPCNTDQ;
+    return popcount::_KERNEL_VPOPCNTDQ;
 #elif defined(__AVX2__)
-    return popcount::KERNEL_AVX2;
+    return popcount::_KERNEL_AVX2;
 #else
-    return popcount::KERNEL_SSE2;
+    return popcount::_KERNEL_SSE2;
 #endif
 }
 #endif
@@ -115,14 +115,14 @@ static popcount::Kernel flags_kernel() {
     // A misspelt macro in the target file fails the first check. kernel_kind() is the flags' kernel when it is the
     // widest or COVE_STD_NO_RUNTIME_SIMD is defined, and otherwise the widest this processor runs, as the test reads
     // its features here.
-    popcount::Kernel flags = flags_kernel();
+    popcount::_Kernel flags = flags_kernel();
     test::equal<int>((int)popcount::FLAGS_KERNEL, (int)flags);
 #if (defined(__AVX512VPOPCNTDQ__) && defined(__AVX512F__)) || defined(COVE_STD_NO_RUNTIME_SIMD)
-    popcount::Kernel want = flags;
+    popcount::_Kernel want = flags;
 #else
-    popcount::Kernel want = __builtin_cpu_supports("avx512vpopcntdq") ? popcount::KERNEL_VPOPCNTDQ
-                            : __builtin_cpu_supports("avx2")          ? popcount::KERNEL_AVX2
-                                                                      : flags;
+    popcount::_Kernel want = __builtin_cpu_supports("avx512vpopcntdq") ? popcount::_KERNEL_VPOPCNTDQ
+                             : __builtin_cpu_supports("avx2")          ? popcount::_KERNEL_AVX2
+                                                                       : flags;
 #endif
     test::equal<int>((int)popcount::kernel_kind(), (int)want);
 #endif

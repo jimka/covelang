@@ -51,12 +51,11 @@ of the same bytes hashes the same.
 | `Hash` | the trait of a hashable type, one const method `uint64_t hash(uint64_t seed)`; two values that `ops::Eq` finds equal hash equally under the same seed, and the result's low and high bits are both well mixed |
 | `SipKey` | SipHash's 128-bit key, `k0` and `k1`: the key's first 8 bytes and the next 8, each read little-endian |
 | `FOLD_LOW`, `FOLD_HIGH` | the two constants of `word`'s folded multiply, rapidhash's first two secrets |
-| `read32`, `read64`, `rapid_finish`, `rapidhash_long`, `RAPID_MIX`, `RAPID_LAST` | internal: rapidhash's helpers and two of its constants, exported because its inline copy uses them (spec 7.5); `siphash13` reads through `read64` too |
 | `size_t`, `uint64_t` | `stddef.h`'s and `stdint.h`'s own, passed on (`uint32_t` by `std::hash::crc32`) |
 
 `folded_multiply`, `word` and every `Hash` impl are written `inline`, a hint, so a map's generic copy can inline the
-hash; so is `rapidhash`, which calls `rapidhash_long` above 16 bytes; `siphash13` and `crc32::update` are ordinary
-functions, called. The costs are on 64-bit targets.
+hash; so is `rapidhash`, which calls an out-of-line function above 16 bytes; `siphash13` and `crc32::update` are
+ordinary functions, called. The costs are on 64-bit targets.
 
 | Function | Does | Cost | Result |
 | --- | --- | --- | --- |

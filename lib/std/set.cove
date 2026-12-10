@@ -9,7 +9,7 @@ import std::error { Error };
 import std::hash;
 import std::mem { Allocator };
 import std::ops;
-import std::map { Table, NOT_FOUND, Iter };
+import std::map { _Table, _NOT_FOUND, Iter };
 // Importers get size_t, set::Error, the result of every growth, with its methods, and set::Iter, the walk iter()
 // returns.
 export { size_t, Error, Iter };
@@ -19,7 +19,7 @@ export { size_t, Error, Iter };
  * `mem::heap`; a Set has one owner, since a copy shares its block.
  */
 struct Set<K: hash::Hash + ops::Eq> {
-    Table _table;    // the slots, each a K, their control bytes, the counts and the allocator
+    _Table _table;    // the slots, each a K, their control bytes, the counts and the allocator
 }
 
 impl<K: hash::Hash + ops::Eq> Set<K> {
@@ -34,7 +34,7 @@ impl<K: hash::Hash + ops::Eq> Set<K> {
 
     /** Whether `key` is in the set. */
     inline bool contains(K key) const {
-        [[inline]] return self._table.find<K>(&key, key.hash(0), sizeof(K)) != NOT_FOUND;
+        [[inline]] return self._table.find<K>(&key, key.hash(0), sizeof(K)) != _NOT_FOUND;
     }
 
     /**
@@ -55,7 +55,7 @@ impl<K: hash::Hash + ops::Eq> Set<K> {
     [[discardable]] (K, bool) remove(K key) {
         [[inline]] size_t i = self._table.find<K>(&key, key.hash(0), sizeof(K));
 
-        if (i == NOT_FOUND) {
+        if (i == _NOT_FOUND) {
             K none = {};
 
             return none, false;

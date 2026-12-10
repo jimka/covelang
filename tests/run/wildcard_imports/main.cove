@@ -1,6 +1,6 @@
-// `import m { * };` makes every name m exports usable unqualified, also those it re-exports; a declaration of this
-// module and a name another import lists, Cove or C, hide one, and `m::name` still works (spec 2.5). A trailing
-// comma is allowed, as in any list.
+// `import m { * };` makes every name m exports usable unqualified, also those it re-exports; `*` brings no static and
+// no name starting with `_`; a declaration of this module and a name another import lists, Cove or C, hide one, and
+// `m::name` still works (spec 2.5). A trailing comma is allowed, as in any list.
 import std::io { * };
 import geo { *, };
 import left { * };
@@ -33,6 +33,7 @@ int main() {
     printf("%d %d\n", counter, geo::counter);                              // 100 5: this module's counter wins
     printf("%d %d %d\n", shared, left::shared, only_left);                 // 2 1 3: right's listed shared wins
     printf("%d %d %d\n", abs(-3), left::abs(-3), first<int>(9));          // 3 97 9: the listed C abs wins
+    printf("%d\n", geo::_internal);                                      // 6: '*' skips it, the module's name reaches it
     Error e = {};
     write_line(e.failed() ? "failed" : "ok");                              // ok: std::io's names and its Error
     return 0;

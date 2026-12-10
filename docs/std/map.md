@@ -104,7 +104,6 @@ the 3
 | `Map<K, V>` | a hash map from `K` to `V`, 48 bytes on 64-bit targets; its field is private, and a zero-initialized map is empty |
 | `Entry<K, V>` | what a map stores and hands out: `key` and `value`; the key must not be changed while the entry is in the map |
 | `Iter<E>` | a walk over a map's entries or a set's keys, from `iter()` or `iter_mut()`; its fields are private |
-| `Table`, `NOT_FOUND`, `TAG_SHIFT` | internal: the slot table that `Map` and [`Set`](set.md) share, and its constants, exported because their copies call it (spec 8.1) |
 | `size_t`, `Error` | `stddef.h`'s and `std::error`'s own, passed on |
 
 A *hash* is one call of `K`'s `Hash` impl, inlined when the impl is `inline`, as every impl of `std::hash` is. A *probe

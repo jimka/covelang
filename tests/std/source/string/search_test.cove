@@ -164,14 +164,14 @@ static bool pairs_agree(size_t c, const char *text, size_t len, const char *need
     // misspelt macro fails here. kernel_kind() is that constant when it is AVX2 or when COVE_STD_NO_RUNTIME_SIMD is
     // defined, and otherwise AVX2 exactly when the processor has it.
 #if defined(__AVX2__)
-    search::Kernel flags = search::KERNEL_AVX2;
+    search::_Kernel flags = search::_KERNEL_AVX2;
 #else
-    search::Kernel flags = search::NO_KERNEL;
+    search::_Kernel flags = search::_NO_KERNEL;
 #endif
 #if defined(__AVX2__) || defined(COVE_STD_NO_RUNTIME_SIMD)
-    search::Kernel want = flags;
+    search::_Kernel want = flags;
 #else
-    search::Kernel want = has_avx2() ? search::KERNEL_AVX2 : search::NO_KERNEL;
+    search::_Kernel want = has_avx2() ? search::_KERNEL_AVX2 : search::_NO_KERNEL;
 #endif
     test::equal<int>((int)search::FLAGS_KERNEL, (int)flags);
     test::equal<int>((int)search::kernel_kind(), (int)want);
