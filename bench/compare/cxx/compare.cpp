@@ -1122,6 +1122,7 @@ extern "C" void cxx_lines_ofstream(Inputs *in, size_t n) {
 
 /** fmt::print of each line to a FILE with a stdio buffer of WRITE_BUFFER bytes, as std_format_writer. */
 extern "C" void cxx_format_fmt_print(Inputs *in, size_t n) {
+    static char buffer[WRITE_BUFFER];
     std::FILE *out = std::fopen(in->sink, "w");
 
     if (out == nullptr) {
@@ -1129,7 +1130,7 @@ extern "C" void cxx_format_fmt_print(Inputs *in, size_t n) {
         std::abort();
     }
 
-    std::setvbuf(out, nullptr, _IOFBF, WRITE_BUFFER);
+    std::setvbuf(out, buffer, _IOFBF, WRITE_BUFFER);
     uint64_t written = 0;
 
     for (size_t i = 0; i < n; i++) {

@@ -38,11 +38,15 @@ static void ensure(io::Error e, const char *what, const Inputs *in) {
     }
 }
 
+/** The stdio buffer of open_sink's streams, which the loops share, one at a time. */
+static char stream_buffer[WRITE_BUFFER];
+
 /** The file at in.sink, created or truncated, with a stdio buffer of WRITE_BUFFER bytes. */
 static io::File *open_sink(const Inputs *in) {
     io::File *file, io::Error e = io::open_file(in.sink.to_str(), io::WRITE);
     ensure(e, "open", in);
-    (void)setvbuf(file, nullptr, _IOFBF, WRITE_BUFFER);    // fails only for a mode C does not define
+    // An array of ours: with a null buffer glibc ignores the size and keeps its own of st_blksize bytes, 4 KiB here.
+    (void)setvbuf(file, stream_buffer, _IOFBF, WRITE_BUFFER);    // fails only for a mode C does not define
 
     return file;
 }
