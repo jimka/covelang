@@ -40,6 +40,8 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
 - [`std::map`](map.md), hash maps: `Map<K, V>`, open addressing in the Swiss-table style, for keys with `hash::Hash`
   and `ops::Eq`.
 - [`std::set`](set.md), hash sets: `Set<K>`, std::map's table without values.
+- [`std::ordered`](ordered.md), ordered maps and sets: `OrderedMap<K, V>` and `OrderedSet<K>`, one B-tree, for keys
+  with `ops::Ord`, walked in key order or from a key.
 - [`std::bitset`](bitset.md), bit sets: `BitSet`, a set of the integers below its size in 64-bit words, with a
   vectorized count.
 - [`std::fmt`](fmt.md), numbers as text: integers and the shortest round-trip text of floats, into a buffer or a
@@ -74,7 +76,8 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
   A walk is valid as long as the element addresses its container gives are. At `-O2` it compiles to the loop written
   by hand. `List` and `SmallList` give their `Slice`, and a `Slice` is its own walk. `Heap` gives its `Slice<const T>`
   in heap order and has no `iter_mut()`, since a write could break its order. `Deque` gives a walk over its two runs,
-  front to back. A `BitSet`'s elements are integers with no address, so its walk's `next()` gives each one, then
+  front to back. `OrderedMap` and `OrderedSet` walk in key order, and their `iter_from(k)` starts at the first key not
+  less than `k`. A `BitSet`'s elements are integers with no address, so its walk's `next()` gives each one, then
   `bitset::NOT_FOUND`, and it has no `iter_mut()`. `Pool` has none.
 - Typed arrays: a function that takes or gives an array of `T` uses [`Slice<T>`](slice.md), or `Slice<const T>`
   when it only reads; bytes stay `const void *` and a size, and text stays `Str`. `std::sort`'s functions also keep a

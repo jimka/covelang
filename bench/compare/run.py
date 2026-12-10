@@ -109,8 +109,8 @@ def check_dependencies(cxx: str) -> None:
         (["pkg-config", "--version"], "pkg-config not found; install pkg-config"),
         (["pkg-config", "--exists", "zlib", "libdeflate"],
          "zlib or libdeflate not found by pkg-config; install zlib1g-dev and libdeflate-dev"),
-        (["pkg-config", "--exists", "absl_flat_hash_map"],
-         "Abseil not found by pkg-config (absl_flat_hash_map); install libabsl-dev"),
+        (["pkg-config", "--exists", "absl_flat_hash_map", "absl_btree"],
+         "Abseil not found by pkg-config (absl_flat_hash_map, absl_btree); install libabsl-dev"),
         (["pkg-config", "--exists", "fmt", "absl_strings"],
          "{fmt} or absl_strings not found by pkg-config; install libfmt-dev and libabsl-dev"),
         (["pkg-config", "--atleast-version=9.5", "simdutf"], "simdutf 9.5 or later not found by pkg-config; run "
@@ -178,7 +178,7 @@ def build_foreign(flag_set: FlagSet, cxx: str, toolchain: str = "") -> None:
     """
     foreign = HERE / "build/foreign"
     foreign.mkdir(parents=True, exist_ok=True)
-    packages = output_of(["pkg-config", "--cflags", "absl_flat_hash_map", "absl_strings", "fmt"]).split()
+    packages = output_of(["pkg-config", "--cflags", "absl_flat_hash_map", "absl_btree", "absl_strings", "fmt"]).split()
     run([cxx, *CXX_FLAGS, *packages, *flag_set.cflags, "-c", "cxx/compare.cpp", "-o", str(foreign / "compare_cxx.o")])
     (foreign / "libcompare_cxx.a").unlink(missing_ok=True)
     run(["ar", "rcs", str(foreign / "libcompare_cxx.a"), str(foreign / "compare_cxx.o")])

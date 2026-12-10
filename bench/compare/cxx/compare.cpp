@@ -18,6 +18,7 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <map>
 #include <memory_resource>
 #include <queue>
 #include <string>
@@ -26,6 +27,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/strings/str_cat.h"
 
@@ -52,6 +54,10 @@ template <class Map> struct KeyMap {
 
 using CxxMap = KeyMap<std::unordered_map<std::string_view, uint32_t>>;
 using AbslMap = KeyMap<absl::flat_hash_map<std::string_view, uint32_t>>;
+using CxxOrderedStr = KeyMap<std::map<std::string_view, uint32_t>>;
+using AbslOrderedStr = KeyMap<absl::btree_map<std::string_view, uint32_t>>;
+using CxxOrdered = std::map<uint64_t, uint64_t>;
+using AbslOrdered = absl::btree_map<uint64_t, uint64_t>;
 
 /** A KeyMap of in's keys. */
 template <class M> void *build(const Inputs *in) {
@@ -111,6 +117,92 @@ template <class Map> void put(Inputs *in, size_t n) {
 
         for (size_t k = 0; k < in->key_count; k++) {
             m.emplace(in->numbers[k], k);
+        }
+
+        len = m.size();
+        keep(&len);
+    }
+
+    in->result = len;
+}
+
+/** An ordered map of in's wide keys, wide[k] mapped to k for every k below wide_count. */
+template <class M> void *ordered_build(const Inputs *in) {
+    auto *m = new M;
+
+    for (size_t k = 0; k < in->wide_count; k++) {
+        m->emplace(in->wide[k], k);
+    }
+
+    return m;
+}
+
+/**
+ * The find of wide key key_base + i % wide_count for each i below n in in's map, an M; the last value, or UINT64_MAX.
+ */
+template <class M> void ordered_get(Inputs *in, size_t n) {
+    auto *m = static_cast<const M *>(in->map);
+    const uint64_t *found = nullptr;
+
+    for (size_t i = 0; i < n; i++) {
+        auto it = m->find(in->wide[in->key_base + i % in->wide_count]);
+        found = it == m->end() ? nullptr : &it->second;
+        keep(found);
+    }
+
+    in->result = found == nullptr ? UINT64_MAX : *found;
+}
+
+/** n times, the sum of the values of in's map, an M, in key order through a range-for; the last sum. */
+template <class M> void ordered_walk(Inputs *in, size_t n) {
+    auto *m = static_cast<const M *>(in->map);
+    uint64_t sum = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        keep(m);
+        sum = 0;
+
+        for (const auto &kv : *m) {
+            sum += kv.second;
+        }
+
+        keep(&sum);
+    }
+
+    in->result = sum;
+}
+
+/**
+ * For each i below n, lower_bound of wide key wide_count + i % wide_count, a key in no map, in in's map, an M, and the
+ * values of up to ORDERED_RANGE entries from there; the sum of them all.
+ */
+template <class M> void ordered_range(Inputs *in, size_t n) {
+    auto *m = static_cast<const M *>(in->map);
+    uint64_t sum = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        auto it = m->lower_bound(in->wide[in->wide_count + i % in->wide_count]);
+
+        for (size_t k = 0; k < ORDERED_RANGE && it != m->end(); k++, ++it) {
+            sum += it->second;
+        }
+
+        keep(&sum);
+    }
+
+    in->result = sum;
+}
+
+/** n times, a new M of wide[k] to k for every k below wide_count, then its length. */
+template <class M> void ordered_put(Inputs *in, size_t n) {
+    size_t len = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        keep(in->wide);
+        M m;
+
+        for (size_t k = 0; k < in->wide_count; k++) {
+            m.emplace(in->wide[k], k);
         }
 
         len = m.size();
@@ -735,6 +827,60 @@ extern "C" void cxx_segmented_iter(Inputs *in, size_t n) {
 
     in->result = sum;
 }
+
+/** A std::map of in's wide keys. */
+extern "C" void *cxx_ordered_new(const Inputs *in) { return ordered_build<CxxOrdered>(in); }
+
+/** Frees a map of cxx_ordered_new. */
+extern "C" void cxx_ordered_free(void *map) { delete static_cast<CxxOrdered *>(map); }
+
+/** An absl::btree_map of in's wide keys. */
+extern "C" void *cxx_absl_ordered_new(const Inputs *in) { return ordered_build<AbslOrdered>(in); }
+
+/** Frees a map of cxx_absl_ordered_new. */
+extern "C" void cxx_absl_ordered_free(void *map) { delete static_cast<AbslOrdered *>(map); }
+
+/** A std::map of in's identifiers. */
+extern "C" void *cxx_ordered_str_new(const Inputs *in) { return build<CxxOrderedStr>(in); }
+
+/** Frees a map of cxx_ordered_str_new. */
+extern "C" void cxx_ordered_str_free(void *map) { delete static_cast<CxxOrderedStr *>(map); }
+
+/** An absl::btree_map of in's identifiers. */
+extern "C" void *cxx_absl_ordered_str_new(const Inputs *in) { return build<AbslOrderedStr>(in); }
+
+/** Frees a map of cxx_absl_ordered_str_new. */
+extern "C" void cxx_absl_ordered_str_free(void *map) { delete static_cast<AbslOrderedStr *>(map); }
+
+/** put into std::maps. */
+extern "C" void cxx_ordered_put(Inputs *in, size_t n) { ordered_put<CxxOrdered>(in, n); }
+
+/** put into absl::btree_maps. */
+extern "C" void cxx_absl_ordered_put(Inputs *in, size_t n) { ordered_put<AbslOrdered>(in, n); }
+
+/** get over a map of cxx_ordered_new. */
+extern "C" void cxx_ordered_get(Inputs *in, size_t n) { ordered_get<CxxOrdered>(in, n); }
+
+/** get over a map of cxx_absl_ordered_new. */
+extern "C" void cxx_absl_ordered_get(Inputs *in, size_t n) { ordered_get<AbslOrdered>(in, n); }
+
+/** walk over a map of cxx_ordered_new. */
+extern "C" void cxx_ordered_walk(Inputs *in, size_t n) { ordered_walk<CxxOrdered>(in, n); }
+
+/** walk over a map of cxx_absl_ordered_new. */
+extern "C" void cxx_absl_ordered_walk(Inputs *in, size_t n) { ordered_walk<AbslOrdered>(in, n); }
+
+/** range over a map of cxx_ordered_new. */
+extern "C" void cxx_ordered_range(Inputs *in, size_t n) { ordered_range<CxxOrdered>(in, n); }
+
+/** range over a map of cxx_absl_ordered_new. */
+extern "C" void cxx_absl_ordered_range(Inputs *in, size_t n) { ordered_range<AbslOrdered>(in, n); }
+
+/** get over a map of cxx_ordered_str_new. */
+extern "C" void cxx_ordered_get_str(Inputs *in, size_t n) { get<CxxOrderedStr>(in, n); }
+
+/** get over a map of cxx_absl_ordered_str_new. */
+extern "C" void cxx_absl_ordered_get_str(Inputs *in, size_t n) { get<AbslOrderedStr>(in, n); }
 
 /** A map of in's keys, a std::unordered_map with std::hash. */
 extern "C" void *cxx_map_new(const Inputs *in) { return build<CxxMap>(in); }

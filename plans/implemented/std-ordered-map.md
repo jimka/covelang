@@ -863,3 +863,80 @@ For reference, std's hash `Map<uint64_t, uint64_t>` in the same program: insert 
 [^no-remove-walk]: `Map`'s walk survives removing the entry just returned because a hash table's erase leaves every slot in place. A B-tree remove shifts the node's later slots down and may merge nodes, so the walk's node and index would point past or into a freed node. Abseil's `erase` returns the next iterator for this case; an equivalent here would be a `remove` on the walk, a later addition if callers need it.
 
 [^names]: Considered: `std::btree` with `BTreeMap` and `BTreeSet`, as Rust names them, which names the structure rather than what it does, unlike `Map`; and two modules, `std::ordered_map` and `std::ordered_set`, mirroring `std::map` and `std::set`, which reads `ordered_map::OrderedMap` and doubles the internal exports for no gain, since generics compile only what a program uses.
+
+---
+
+## Implementation Notes
+
+- **Size.** `lib/std/ordered.cove` has 432 code lines and 735 in all by Verification's formulas (budget 450 and 760),
+  and `git diff --stat` against the start point lists no other file of `lib/std`.
+- **License header on the test.** Step 2 says `tests/std/source/ordered_test.cove` has none; the repo's rule
+  (`CLAUDE.md`) gives every file of `tests/std/source/` the three-line header, as every sibling test there has, so it
+  has one.
+- **`undo` takes a `Slice<Head *>`.** By the typed-arrays rule of the stack, `Tree::undo<S>` takes the fresh nodes as a
+  `Slice<Head *>` rather than a pointer and a count, which costs one import and the compound literal at its call.
+- **`cap` rewrapped.** `Head::cap<S>()` names the fitting count once in a local (`size_t fit = ...`) so its line stays
+  within 120 columns; the array sizes of `Node` and `Inner`, constant expressions, keep the plan's form.
+- **Doc comments of `slots` and `edges`** are `/** … */` lines above the fields, as step 1 says; the first draft had
+  `edges`' as a trailing comment.
+- **Value alignment on AArch64.** Expected Behaviour asks for values of a 32-byte-aligned vector type at multiples of
+  32; clang aligns `double<4>` to 32 on x86-64 and RISC-V 64 but to 16 on AArch64, whose vectors it aligns to 16 at
+  most, so the test checks multiples of `alignof(Lanes)` and an allocator alignment of at least that, as `list_test`
+  checks `List<float_x8>`. `make test`'s AArch64 runs failed on the literal 32.
+- **Element access test.** `tests/project/test_std_element_access.sh` also writes through `OrderedMap`'s and
+  `OrderedSet`'s `get`, `first`, `last`, `iter().next()` and `iter_from(1).next()`, as the sibling plans added their
+  containers; its expected line numbers move with the added lines.
+- **Zig rows.** The stack's rule (`.agents/ssot/benchmarks.md`) asks for a Zig contender where Zig's standard library
+  has a counterpart, which the plan predates: `std.Treap`, its one ordered structure, intrusive, its nodes allocated one
+  by one with `c_allocator`. It has no lower bound, so the range starts where `getEntryFor`'s miss ends: the entry's
+  node if found, else the node it would hang under if the key is less, else that node's successor.
+- **`Inputs` field placement.** Verification 4 places `wide` and `wide_count` after `bytes`; the stack's later plans
+  added fields after it, so they go last, after `element_count`, in `foreign.h`, `lib.rs` and `compare.zig`, and are
+  filled last in `prepare`. The `WIDE_COUNT` comment is shortened to "as large programs' tables" to fit 120 columns.
+- **Docs.** `docs/std/ordered.md`'s "Custom orders" example is a whole file, `lengths.cove`, which `make test` compiles;
+  `docs/std/README.md`'s Walks rule gains a sentence that ordered walks go in key order and that `iter_from(k)` starts
+  at the first key not less than `k`, its general rule covering how long a walk lives; `ROADMAP.md` records the module
+  inline, as its siblings did.
+- **Only this plan's rows** went into `docs/performance.md` (stack rule, 2026-12-06), not a pasted whole run as step 6
+  says, after the `Map` rows. The run: 2026-12-08, `bench/compare/run.py` with both `cove test` calls filtered to
+  `ordered_test`, both flag sets and all four builds, at commit 84bc224a with the doc comments of `slots` and `edges`
+  uncommitted, comment-only edits to `lib/std/ordered.cove`; after the folds, commit c24d8ee8 holds the `lib/` and
+  `bench/` trees the run measured, so the documents cite it. The filter was not committed.
+- **Parity.** Met on every work at 1,000,000 `uint64_t` keys, in both flag sets and all four builds: against
+  `btree_map`, the closest, 0.987 (one `-O3` miss row, within its spreads) to 2.82, and against `std::map`, `BTreeMap`
+  and `Treap` 1.35 to 36.9. Missed on `OrderedMap get Str, hit` against `BTreeMap`: 0.884 to 0.944, std 94.8 to 102.2 ns
+  against Rust's 86.2 to 89.9. As Verification 4 says, it goes to the user with its perf counters and was not tuned.
+  From a first run of the same loops that day, over the whole identifier comparison, every contender's loop included:
+  12.57 G cycles, 21.38 G instructions (1.70 per cycle), 2.02% of branches mispredicted, 851 M L1 data-cache misses;
+  `__memcmp_evex_movbe` 46.25% of the cycles, `std_get_str` 17.84%, Zig's loop 12.27%, `_Rb_tree::find` 8.0%,
+  `rust_ordered_get_str` 6.15%, Abseil's binary search 5.68%. A likely cause, not measured apart: the node search makes
+  one more `<`, a `memcmp` call, per node for the equality test, where Rust's three-way `cmp` stops at an equal key; a
+  fix needs a three-way compare that built-in keys under `ops::Ord` lack. It is a known gap in
+  `.agents/ssot/ordered-maps.md` and a limit in `docs/performance.md`.
+- **Put pairs.** std's put of 1M keys took 184 to 222 ms in the pairs with `std::map` and `Treap` and 96 to 105 in those
+  with the two B-trees, a level set by the contender's loop interleaved with it, most likely the heap's state after a
+  million small frees; not measured further, and in `docs/performance.md`'s Limits.
+- **Sanitizers.** Verification 2's copy of `tests/std` with `-fsanitize=address,undefined` ran filtered to
+  `ordered_test`, the only tests of the new module (18 passed); `make test` runs the whole suite under UBSan.
+- **Generated code.** A release program calling `insert`, `get` and `remove` of an `OrderedMap<uint64_t, uint64_t>` in
+  loops holds out-of-line copies of `grow`, `rebalance` and `drop_all` only, besides `main` and `mem::heap`'s functions
+  (Verification 6).
+- **Decision files beyond the Files table.** `.agents/ssot/benchmarks.md` gains this plan's comparison and
+  `.agents/ssot/element-access.md` its accessors, as the ssot rule asks of every area a change touches.
+- **Audit, round 1: no BLOCKING finding.** Fixed from its advisories, each a statement the documents or tests made
+  wrongly: the minimum fill is `(cap - 1) / 2` slots, not half (`docs/std/ordered.md`; the invariant is `Head::min_len`,
+  which the checker, `rebalance` and the ssot file already used); the prototype's linear search was 1.06 times the
+  count's time at 10,000 keys, not a win or a tie (`docs/std/ordered.md`, `.agents/ssot/ordered-maps.md`); the put-pair
+  limit in `docs/performance.md` states its cause as unmeasured and conditions its conclusion on it, and names the same
+  level in the gets beside `Treap`; this file's README note describes the sentence added; the failure test checks that
+  the walk after a failed insert gives strictly increasing keys, as many as before, and holds every key inserted
+  before and not the failed one, as Expected Behaviour asks, where it counted entries only; the documents cite the
+  comparison commit that stays on the branch. Skipped: `std_range` calls `next()` a 17th time before its count stops
+  it, which costs std and inflates nothing; the parity miss goes to the user, with the reviewer's option of bounding
+  `K` by `ops::Eq` too.
+- **Audit, final round: no BLOCKING finding.** Fixed from its advisories, each a statement made wrongly or in part:
+  `OrderedSet` has `OrderedMap`'s methods but `get_mut` and `put`; a root left without slots gives its node back too;
+  the gets' lower level beside `Treap` is in the default table's `std` column only; the vectorized count was slower on
+  maps and 4% faster on a set; the linear search was also 1.01 times the binary search's time at 10,000 keys; a test
+  comment over 120 columns is shortened; and the two ssot files beyond the Files table are named above. These were
+  checked by reading the diff, `mkdocs build --strict` and `ordered_test` (18 passed), with no further review round.

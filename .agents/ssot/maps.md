@@ -22,5 +22,5 @@ Element access (plan `std-const-element-access`, 2026-12-07, [Element access](el
 
 - No heterogeneous lookup: a `Map<String, V>` is looked up with a `String`, not a `Str`, until a generic body can compare a `K` with a query of another type (spec 8.4; a trait takes no type parameter, spec 3.3). Keying by `Str` views of bytes kept elsewhere avoids the need.
 - Enum keys and pointer keys other than `void *` and `const void *` need what [Hashing](hashing.md) records.
-- Iteration is in slot order only: no ordered map or set.
+- Iteration is in slot order only; `std::ordered` keeps keys in order ([Ordered maps and sets](ordered-maps.md)).
 - A map of keys from untrusted input needs a key type whose `Hash` calls `hash::siphash13` with a secret key; maps have no seed of their own.

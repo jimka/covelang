@@ -16,6 +16,8 @@ Deques (plan `std-ring-buffer`, 2026-12-08, [Deques](deques.md)): `Deque` has th
 
 Segmented lists (plan `std-segmented-list`, 2026-12-06, [Containers](containers.md)): `SegmentedList` has the read-only `at(i)` and `iter()` and the writable `at_mut(i)` and `iter_mut()`; `push` returns the new element's writable address, as a method that changes the list.
 
+Ordered maps and sets (plan `std-ordered-map`, 2026-12-08, [Ordered maps and sets](ordered-maps.md)): `OrderedMap` has the read-only `get`, `first`, `last`, `iter()` and `iter_from(k)` and the writable `get_mut`, `iter_mut()` and `iter_from_mut(k)`, with separate bodies as `Map`'s; `insert` returns the value's writable address, as a method that changes the map; `OrderedSet` has `contains`, the read-only `first`, `last`, `iter()` and `iter_from(k)`, and the writable `iter_mut()` and `iter_from_mut(k)`.
+
 ## Known gaps
 
 - A write through a read-only accessor's result is reported by the C compiler at the Cove line, in its words and spelling: `cannot assign to return value because function 'std__pool__Pool__at__main__Node' returns a const value` names the copy's C name, its column is the generated C's, and storing the result in a `T *` is only a warning (`discards qualifiers`) without `-Werror`.

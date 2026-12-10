@@ -10,7 +10,7 @@
 
 use std::cell::RefCell;
 use std::cmp::{Ordering as CmpOrdering, Reverse};
-use std::collections::{BinaryHeap, HashMap, VecDeque};
+use std::collections::{BTreeMap, BinaryHeap, HashMap, VecDeque};
 use std::ffi::{c_char, c_void, CStr};
 use std::fs::File;
 use std::fmt::Debug;
@@ -31,6 +31,9 @@ const OUT_SIZE: usize = 32;
 
 /// The lines of a generated file in the builder works, as builder_test.cove's FILE_LINES.
 const FILE_LINES: usize = 1000;
+
+/// The entries an ordered map's range work reads from each key it starts at: foreign.h's ORDERED_RANGE.
+const ORDERED_RANGE: usize = 16;
 
 /// foreign.h's HeapRecord: a heap work's record of 32 bytes, ordered by key alone, the least on top.
 #[repr(C)]
@@ -92,6 +95,8 @@ pub struct Inputs {
     element_indexes: *const u32,
     element_index_count: usize,
     element_count: usize,
+    wide: *const u64,
+    wide_count: usize,
     byte_count: usize,
     text: *const u8,
     text_len: usize,
@@ -629,6 +634,143 @@ pub unsafe extern "C" fn rust_segmented_iter(inp: *mut Inputs, n: usize) {
     }
 
     inp.result = sum;
+}
+
+/// A boxed BTreeMap of in's wide keys, wide[k] mapped to k for every k below wide_count.
+#[no_mangle]
+pub unsafe extern "C" fn rust_ordered_new(inp: *const Inputs) -> *mut c_void {
+    let inp = &*inp;
+    let mut m: BTreeMap<u64, u64> = BTreeMap::new();
+
+    for (k, key) in slice::from_raw_parts(inp.wide, inp.wide_count).iter().enumerate() {
+        m.insert(*key, k as u64);
+    }
+
+    Box::into_raw(Box::new(m)) as *mut c_void
+}
+
+/// Frees a map of rust_ordered_new.
+#[no_mangle]
+pub unsafe extern "C" fn rust_ordered_free(map: *mut c_void) { drop(Box::from_raw(map as *mut BTreeMap<u64, u64>)); }
+
+/// n times, a new BTreeMap of wide[k] to k for every k below wide_count, then its length.
+#[no_mangle]
+pub unsafe extern "C" fn rust_ordered_put(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let mut len = 0usize;
+
+    for _ in 0..n {
+        keep(inp.wide);
+        let wide = slice::from_raw_parts(inp.wide, inp.wide_count);
+        let mut m: BTreeMap<u64, u64> = BTreeMap::new();
+
+        for k in 0..inp.wide_count {
+            m.insert(*wide.get_unchecked(k), k as u64);
+        }
+
+        len = m.len();
+        keep(&len);
+    }
+
+    inp.result = len as u64;
+}
+
+/// The get of wide key key_base + i % wide_count for each i below n in in's map, a BTreeMap; the last value, or
+/// u64::MAX.
+#[no_mangle]
+pub unsafe extern "C" fn rust_ordered_get(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let m = &*(inp.map as *const BTreeMap<u64, u64>);
+    let mut found: Option<&u64> = None;
+
+    for i in 0..n {
+        found = m.get(&*inp.wide.add(inp.key_base + i % inp.wide_count));
+        keep(found.map_or(ptr::null(), |v| v as *const u64));
+    }
+
+    inp.result = found.map_or(u64::MAX, |v| *v);
+}
+
+/// n times, the sum of the values of in's map, a BTreeMap, in key order through values(); the last sum.
+#[no_mangle]
+pub unsafe extern "C" fn rust_ordered_walk(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let m = &*(inp.map as *const BTreeMap<u64, u64>);
+    let mut sum = 0u64;
+
+    for _ in 0..n {
+        keep(m);
+        sum = 0;
+
+        for v in m.values() {
+            sum += *v;
+        }
+
+        keep(&sum);
+    }
+
+    inp.result = sum;
+}
+
+/// For each i below n, range from wide key wide_count + i % wide_count, a key in no map, in in's map, a BTreeMap, and
+/// the values of up to ORDERED_RANGE entries from there; the sum of them all.
+#[no_mangle]
+pub unsafe extern "C" fn rust_ordered_range(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let m = &*(inp.map as *const BTreeMap<u64, u64>);
+    let mut sum = 0u64;
+
+    for i in 0..n {
+        for (_, v) in m.range(*inp.wide.add(inp.wide_count + i % inp.wide_count)..).take(ORDERED_RANGE) {
+            sum += *v;
+        }
+
+        keep(&sum);
+    }
+
+    inp.result = sum;
+}
+
+/// The identifiers, all 2 * key_count of them, and a BTreeMap of the first key_count, key i mapped to i.
+struct RustOrderedStr {
+    keys: Vec<&'static [u8]>,
+    map: BTreeMap<&'static [u8], u32>,
+}
+
+/// A boxed RustOrderedStr of in's identifiers.
+#[no_mangle]
+pub unsafe extern "C" fn rust_ordered_str_new(inp: *const Inputs) -> *mut c_void {
+    let inp = &*inp;
+    let keys: Vec<&'static [u8]> = (0..2 * inp.key_count)
+        .map(|i| slice::from_raw_parts(*inp.keys.add(i), *inp.key_lengths.add(i)))
+        .collect();
+    let mut map = BTreeMap::new();
+
+    for (i, key) in keys.iter().take(inp.key_count).enumerate() {
+        map.insert(*key, i as u32);
+    }
+
+    Box::into_raw(Box::new(RustOrderedStr { keys, map })) as *mut c_void
+}
+
+/// Frees a map of rust_ordered_str_new.
+#[no_mangle]
+pub unsafe extern "C" fn rust_ordered_str_free(map: *mut c_void) { drop(Box::from_raw(map as *mut RustOrderedStr)); }
+
+/// The get of key key_base + i % key_count for each i below n in in's map, a RustOrderedStr; the last value, or
+/// u64::MAX.
+#[no_mangle]
+pub unsafe extern "C" fn rust_ordered_get_str(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let m = &*(inp.map as *const RustOrderedStr);
+    let mut found: Option<&u32> = None;
+
+    for i in 0..n {
+        found = m.map.get(*m.keys.get_unchecked(inp.key_base + i % inp.key_count));
+        keep(found.map_or(ptr::null(), |v| v as *const u32));
+    }
+
+    inp.result = found.map_or(u64::MAX, |v| *v as u64);
 }
 
 /// The keys, all 2 * key_count of them, and a map of the first key_count, key i mapped to i.

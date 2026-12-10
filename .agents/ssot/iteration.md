@@ -19,7 +19,7 @@ The containers planned after this one follow these rules:
 | binary heap | `Slice<const T>`, in heap order | none | changing an element would break the heap's order |
 | `Deque<T>` (`std::deque`) | `deque::Iter<const T>`, a walk over both runs, front to back | `deque::Iter<T>` | `as_slices()` gives the two runs read-only, `as_slices_mut()` writable (plan std-ring-buffer) |
 | segmented list | a walk segment by segment | the same, writable | valid until the next `push`, `pop`, `clear` or `free`; the addresses it gives stay valid as their elements do; built: `list::SegmentedIter`, shelf by shelf (plan std-segmented-list) |
-| ordered map, ordered set | a walk in key order, holding a node and an index | values writable, keys only to free them | as `Map`'s |
+| ordered map, ordered set | a walk in key order, holding a node and an index | values writable, keys only to free them | as `Map`'s; built: `ordered::Iter`, which climbs through the nodes' parent links, and `iter_from(key)` and `iter_from_mut(key)` start a walk at the first key not less than `key`, which is how a range is read (plan std-ordered-map) |
 | bit set | a walk whose `next()` gives the next set bit's index, or `SIZE_MAX` after the last | none | its elements have no address, so `SIZE_MAX` stands in for null, as `NOT_FOUND` does in `std::string`; built: `bitset::Iter`, in `map::Iter`'s shape (plan std-bit-set) |
 
 ## Known gaps

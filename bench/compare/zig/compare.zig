@@ -64,6 +64,8 @@ const Inputs = extern struct {
     element_indexes: [*c]const u32,
     element_index_count: usize,
     element_count: usize,
+    wide: [*c]const u64,
+    wide_count: usize,
     byte_count: usize,
     text: [*c]const u8,
     text_len: usize,
@@ -208,6 +210,220 @@ export fn zig_map_put(in: *Inputs, n: usize) void {
     }
 
     in.result = len;
+}
+
+/// The entries an ordered map's range work reads from each key it starts at: foreign.h's ORDERED_RANGE.
+const ORDERED_RANGE: usize = 16;
+
+/// The ordered map of the u64 works: Zig's Treap, a balanced search tree whose nodes the caller allocates.
+const WideTreap = std.Treap(u64, std.math.order);
+
+/// A node of a WideTreap with its value, allocated with c_allocator.
+const WideItem = struct {
+    node: WideTreap.Node,
+    value: u64,
+};
+
+/// The value of the WideItem that holds `node`.
+fn wideValue(node: *WideTreap.Node) *u64 {
+    const item: *WideItem = @fieldParentPtr("node", node);
+
+    return &item.value;
+}
+
+/// Adds `key` with `value` to `treap` when it is not there, in a WideItem from c_allocator.
+fn widePut(treap: *WideTreap, key: u64, value: u64) void {
+    var entry = treap.getEntryFor(key);
+
+    if (entry.node) |node| {
+        wideValue(node).* = value;
+    } else {
+        const item = c_allocator.create(WideItem) catch @panic("out of memory");
+        item.value = value;
+        entry.set(&item.node);
+    }
+}
+
+/// Frees `node` and every node under it, each the field `node` of an `Item` from c_allocator.
+fn freeItems(comptime Item: type, node: anytype) void {
+    const n = node orelse return;
+    freeItems(Item, n.children[0]);
+    freeItems(Item, n.children[1]);
+    c_allocator.destroy(@as(*Item, @fieldParentPtr("node", n)));
+}
+
+/// A WideTreap of in's wide keys, wide[k] mapped to k for every k below wide_count.
+export fn zig_ordered_new(in: *const Inputs) ?*anyopaque {
+    const treap = c_allocator.create(WideTreap) catch @panic("out of memory");
+    treap.* = .{};
+
+    for (in.wide[0..in.wide_count], 0..) |key, k| {
+        widePut(treap, key, k);
+    }
+
+    return treap;
+}
+
+/// Frees a treap of zig_ordered_new.
+export fn zig_ordered_free(map: ?*anyopaque) void {
+    const treap: *WideTreap = @ptrCast(@alignCast(map));
+    freeItems(WideItem, treap.root);
+    c_allocator.destroy(treap);
+}
+
+/// n times, a new WideTreap of wide[k] to k for every k below wide_count, then its node count.
+export fn zig_ordered_put(in: *Inputs, n: usize) void {
+    var len: usize = 0;
+
+    for (0..n) |_| {
+        keep(in.wide);
+        var treap: WideTreap = .{};
+        len = 0;
+
+        for (in.wide[0..in.wide_count], 0..) |key, k| {
+            var entry = treap.getEntryFor(key);
+
+            if (entry.node == null) {
+                const item = c_allocator.create(WideItem) catch @panic("out of memory");
+                item.value = k;
+                entry.set(&item.node);
+                len += 1;
+            }
+        }
+
+        keep(&len);
+        freeItems(WideItem, treap.root);
+    }
+
+    in.result = len;
+}
+
+/// getEntryFor of wide key key_base + i % wide_count for each i below n in in's map, a WideTreap; the last value, or
+/// maxInt(u64).
+export fn zig_ordered_get(in: *Inputs, n: usize) void {
+    const treap: *WideTreap = @ptrCast(@alignCast(in.map));
+    var found: ?*u64 = null;
+
+    for (0..n) |i| {
+        const entry = treap.getEntryFor(in.wide[in.key_base + i % in.wide_count]);
+        found = if (entry.node) |node| wideValue(node) else null;
+        keep(found);
+    }
+
+    in.result = if (found) |value| value.* else std.math.maxInt(u64);
+}
+
+/// n times, the sum of the values of in's map, a WideTreap, in key order through inorderIterator; the last sum.
+export fn zig_ordered_walk(in: *Inputs, n: usize) void {
+    const treap: *WideTreap = @ptrCast(@alignCast(in.map));
+    var sum: u64 = 0;
+
+    for (0..n) |_| {
+        keep(treap);
+        sum = 0;
+        var it = treap.inorderIterator();
+
+        while (it.next()) |node| {
+            sum += wideValue(node).*;
+        }
+
+        keep(&sum);
+    }
+
+    in.result = sum;
+}
+
+/// For each i below n, the first node of in's map, a WideTreap, not less than wide key wide_count + i % wide_count, a
+/// key in no map, and the values of up to ORDERED_RANGE nodes from there through next(); the sum of them all. A Treap
+/// has no lower bound: getEntryFor's miss ends under the key's predecessor or successor, and next() of the
+/// predecessor is the successor.
+export fn zig_ordered_range(in: *Inputs, n: usize) void {
+    const treap: *WideTreap = @ptrCast(@alignCast(in.map));
+    var sum: u64 = 0;
+
+    for (0..n) |i| {
+        const key = in.wide[in.wide_count + i % in.wide_count];
+        const entry = treap.getEntryFor(key);
+        var node: ?*WideTreap.Node = entry.node orelse if (entry.context.inserted_under) |under|
+            (if (key < under.key) under else under.next())
+        else
+            null;
+        var k: usize = 0;
+
+        while (k < ORDERED_RANGE) : (k += 1) {
+            const current = node orelse break;
+            sum += wideValue(current).*;
+            node = current.next();
+        }
+
+        keep(&sum);
+    }
+
+    in.result = sum;
+}
+
+/// Orders two identifiers by their bytes, a prefix first, as std's Str does.
+fn orderBytes(a: []const u8, b: []const u8) std.math.Order {
+    return std.mem.order(u8, a, b);
+}
+
+/// The ordered map of the identifier work: a Treap of byte strings.
+const StrTreap = std.Treap([]const u8, orderBytes);
+
+/// A node of a StrTreap with its value, allocated with c_allocator.
+const StrItem = struct {
+    node: StrTreap.Node,
+    value: u32,
+};
+
+/// The identifiers, all 2 * key_count of them, and a StrTreap of the first key_count, key i mapped to i.
+const ZigOrderedStr = struct {
+    keys: [][]const u8,
+    treap: StrTreap,
+};
+
+/// A ZigOrderedStr of in's identifiers, allocated with c_allocator.
+export fn zig_ordered_str_new(in: *const Inputs) ?*anyopaque {
+    const keys = c_allocator.alloc([]const u8, 2 * in.key_count) catch @panic("out of memory");
+
+    for (keys, 0..) |*key, i| {
+        key.* = in.keys[i][0..in.key_lengths[i]];
+    }
+
+    const m = c_allocator.create(ZigOrderedStr) catch @panic("out of memory");
+    m.* = .{ .keys = keys, .treap = .{} };
+
+    for (keys[0..in.key_count], 0..) |key, i| {
+        var entry = m.treap.getEntryFor(key);
+        const item = c_allocator.create(StrItem) catch @panic("out of memory");
+        item.value = @intCast(i);
+        entry.set(&item.node);
+    }
+
+    return m;
+}
+
+/// Frees a map of zig_ordered_str_new.
+export fn zig_ordered_str_free(map: ?*anyopaque) void {
+    const m: *ZigOrderedStr = @ptrCast(@alignCast(map));
+    freeItems(StrItem, m.treap.root);
+    c_allocator.free(m.keys);
+    c_allocator.destroy(m);
+}
+
+/// getEntryFor of key key_base + i % key_count for each i below n in in's map, a ZigOrderedStr; the last value, or
+/// maxInt(u64).
+export fn zig_ordered_get_str(in: *Inputs, n: usize) void {
+    const m: *ZigOrderedStr = @ptrCast(@alignCast(in.map));
+    var found: ?*u32 = null;
+
+    for (0..n) |i| {
+        const entry = m.treap.getEntryFor(m.keys[in.key_base + i % in.key_count]);
+        found = if (entry.node) |node| &@as(*StrItem, @fieldParentPtr("node", node)).value else null;
+        keep(found);
+    }
+
+    in.result = if (found) |value| value.* else std.math.maxInt(u64);
 }
 
 /// Copies text, a formatter's last text, into in.out.

@@ -1,0 +1,790 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::ordered (docs/std/ordered.md): OrderedMap<K, V> and OrderedSet<K> on the heap and from a counting allocator
+// that can fail, their order on ints, strings and a key type of the caller's, walks from a key, random models checked
+// node by node, alignment, and lookup and walk benchmarks against std::map's Map.
+import std::ordered { OrderedMap, OrderedSet, Entry, Head };
+import std::map { Map };
+import std::ops;
+import std::error { Error, OUT_OF_MEMORY };
+import std::mem { Allocator, AllocatorFunctions };
+import std::string { Str };
+import std::types;
+import std::test;
+import std::bench;
+import std::libc::string as cstring;
+
+enum : size_t {
+    SHUFFLED = 1000,        // the keys of the order and removal tests; 1000 is prime to 7919: i * 7919 % 1000 is each
+    STEP = 10,              // iter_from's keys are 0, STEP, 2 * STEP and on, below SHUFFLED
+    MODEL_KEYS = 3000,      // the random models' keys, 0 to 2999: many nodes of 62 slots, and hundreds of 3
+    MODEL_STEPS = 300000,   // their operations: about 100 per key
+    MODEL_CHECK = 997,      // the operations between two full checks, prime so the checks fall at every phase
+    MODEL_STRETCH = 50000,  // the operations of each stretch in which inserts or removes outnumber the other
+    BLOCKS = 4096,          // the blocks the recording allocator can follow, more than any test here holds at once
+    FAIL_MAX = 60,          // the failure tests fail from each allocator call up to this one: past 3 levels of Wide
+    RANDOM_KEYS = 100000,   // the random set walk's keys
+    BENCH_KEYS = 10000,     // the benchmarks' keys, as map_test's INTEGERS
+};
+
+/** Four doubles in a vector of 32 bytes, aligned to 32 on x86-64, above malloc's 16, and to 16 on AArch64. */
+typedef double<4> Lanes;
+
+/** A key that orders by its int the other way round. */
+struct Desc {
+    int v;
+}
+
+/** Negative, 0 or positive as this key orders before, with or after `other`: the greater int first. */
+impl ops::Ord for Desc {
+    int compare(const Self *other) const { return (other.v > self.v) - (other.v < self.v); }
+}
+
+/** A key of 160 bytes, ordered by its int alone, so a node of 512 bytes holds 3 of them. */
+struct Wide {
+    int key;
+    char rest[156];
+}
+
+/** Negative, 0 or positive as this key's int is less than, equal to or greater than `other`'s. */
+impl ops::Ord for Wide {
+    int compare(const Self *other) const { return (self.key > other.key) - (self.key < other.key); }
+}
+
+/** A Wide keyed by k. */
+static Wide wide(int k) { return (Wide){ .key = k }; }
+
+/** One block the recording allocator handed out: its address, size and alignment. */
+struct Block {
+    void *p;
+    size_t size;
+    size_t align;
+}
+
+/**
+ * The recording allocator's state: its calls, the blocks it has out, the call from which it fails (0 for never), the
+ * largest alignment asked, and whether a free named a block it did not hand out or another size or alignment.
+ */
+struct Counter {
+    int calls;
+    int blocks;
+    int fail_at;
+    size_t max_align;
+    bool mismatched;
+    Block out[BLOCKS];
+}
+
+/** A block from mem::heap, recorded, or null from the fail_at-th call on. */
+static void *counted_allocate(void *context, size_t size, size_t align) {
+    Counter *c = context;
+    c.calls++;
+    c.max_align = align > c.max_align ? align : c.max_align;
+
+    if (c.fail_at != 0 && c.calls >= c.fail_at) {
+        return nullptr;
+    }
+
+    void *block, _ = mem::heap.allocate(size, align);
+
+    for (size_t k = 0; k < BLOCKS; k++) {
+        if (c.out[k].p == nullptr) {
+            c.out[k] = (Block){ block, size, align };
+            c.blocks++;
+
+            return block;
+        }
+    }
+
+    c.mismatched = true;    // more blocks than the record holds
+
+    return block;
+}
+
+/** mem::heap's resize, which an ordered map never calls: a node never grows. */
+static void *counted_resize(void *context, void *p, size_t old_size, size_t new_size, size_t align) {
+    Counter *c = context;
+    c.mismatched = true;
+    void *moved, _ = mem::heap.resize(p, old_size, new_size, align);
+
+    return moved;
+}
+
+/** mem::heap's free of p, checked against the size and alignment p was handed out with. */
+static void counted_free(void *context, void *p, size_t size, size_t align) {
+    Counter *c = context;
+    bool known = false;
+
+    for (size_t k = 0; k < BLOCKS && !known; k++) {
+        if (c.out[k].p == p) {
+            c.mismatched = c.mismatched || c.out[k].size != size || c.out[k].align != align;
+            c.out[k] = (Block){};
+            c.blocks--;
+            known = true;
+        }
+    }
+
+    c.mismatched = c.mismatched || !known;
+    mem::heap.free(p, size, align);
+}
+
+static const AllocatorFunctions counted_functions = { counted_allocate, counted_resize, counted_free };
+
+/** The recording allocator's state, static for its size. */
+static Counter counter;
+
+/** The xorshift64 generator's state; any value but 0. */
+static uint64_t state = 88172645463325252u;
+
+/** The next value of Marsaglia's xorshift64, whose shifts 13, 7 and 17 give it the full period. */
+static uint64_t next() {
+    state ^= state << 13;
+    state ^= state >> 7;
+    state ^= state << 17;
+
+    return state;
+}
+
+/**
+ * Checks node `h` and every node under it: its parent link and its place among its parent's edges, at most
+ * `Head::cap<S>()` slots and, below the root, at least `Head::min_len<S>()`, and every leaf at the same depth. Returns
+ * the depth of its leaves below it.
+ */
+static size_t check_node<S>(Head *h, Head *parent, size_t at) {
+    test::check(h.parent == parent);
+    test::check(parent == nullptr || h.at == at);
+    test::check(parent == nullptr || h.len >= Head::min_len<S>());
+    test::check(h.len <= Head::cap<S>());
+
+    if (h.leaf) {
+        return 0;
+    }
+
+    size_t depth = 0;
+
+    for (size_t k = 0; k <= h.len; k++) {
+        size_t d = check_node<S>(h.edges<S>()[k], h, k);
+        test::check(k == 0 || d == depth);
+        depth = d;
+    }
+
+    return depth + 1;
+}
+
+/** Checks the whole tree of slots of `S` under `root`, if there is one. */
+static void check_tree<S>(Head *root) {
+    if (root != nullptr) {
+        (void)check_node<S>(root, nullptr, 0);
+    }
+}
+
+/** The keys of SHUFFLED in a shuffled order: 0 to SHUFFLED - 1, each once. */
+static int shuffled(size_t i) { return (int)(i * 7919 % SHUFFLED); }
+
+[[test]] void an_empty_map_finds_nothing() {
+    OrderedMap<int, int> m = {};
+    test::equal<size_t>(m.len(), 0);
+    test::check(m.get(1) == nullptr);
+    test::check(m.get_mut(1) == nullptr);
+    test::check(m.first() == nullptr);
+    test::check(m.last() == nullptr);
+    test::check(m.iter().next() == nullptr);
+    test::check(m.iter_mut().next() == nullptr);
+    test::check(m.iter_from(5).next() == nullptr);
+
+    Entry<int, int> e, bool found = m.remove(1);
+    test::check(!found);
+    test::equal<int>(e.key, 0);
+    test::equal<int>(e.value, 0);
+    m.free();
+    m.free();
+    test::equal<size_t>(m.len(), 0);
+}
+
+[[test]] void put_replaces_and_get_finds() {
+    OrderedMap<int, int> m = {};
+    test::succeeded(m.put(2, 20));
+    test::succeeded(m.put(1, 10));
+    test::succeeded(m.put(3, 30));
+
+    for (int k = 1; k <= 3; k++) {
+        test::require(m.get(k) != nullptr);
+        test::equal<int>(*m.get(k), 10 * k);
+    }
+
+    test::check(m.get(4) == nullptr);
+    test::equal<size_t>(m.len(), 3);
+
+    int *two, bool found, Error e = m.insert(2);
+    test::succeeded(e);
+    test::check(found);
+    test::check(two == m.get(2));
+
+    int *four, bool found4, Error e4 = m.insert(4);
+    test::succeeded(e4);
+    test::check(!found4);
+    test::equal<int>(*four, 0);
+    test::equal<size_t>(m.len(), 4);
+
+    *m.get_mut(1) = 11;
+    test::equal<int>(*m.get(1), 11);
+    test::succeeded(m.put(3, 33));
+    test::equal<int>(*m.get(3), 33);
+    test::equal<size_t>(m.len(), 4);
+    m.free();
+}
+
+[[test]] void a_walk_returns_null_after_its_end() {
+    OrderedMap<int, int> m = {};
+    test::succeeded(m.put(1, 10));
+    auto it = m.iter();
+    test::require(it.next() != nullptr);
+    test::check(it.next() == nullptr);
+    test::check(it.next() == nullptr);
+    m.free();
+}
+
+[[test]] void walks_in_key_order() {
+    OrderedMap<int, int> m = {};
+
+    for (size_t i = 0; i < SHUFFLED; i++) {
+        test::succeeded(m.put(shuffled(i), 2 * shuffled(i)));
+    }
+
+    auto it = m.iter();
+    int want = 0;
+
+    for (const Entry<int, int> *e = it.next(); e != nullptr; e = it.next()) {
+        test::require(e.key == want && e.value == 2 * want);
+        want++;
+    }
+
+    test::equal<int>(want, (int)SHUFFLED);
+    test::equal<int>(m.first().key, 0);
+    test::equal<int>(m.last().key, (int)SHUFFLED - 1);
+    check_tree<Entry<int, int>>(m._tree.root);
+    m.free();
+}
+
+[[test]] void string_keys_order_by_bytes_a_prefix_first() {
+    OrderedMap<Str, int> m = {};
+    test::succeeded(m.put("b", 3));
+    test::succeeded(m.put("abc", 2));
+    test::succeeded(m.put("ab", 1));
+
+    auto it = m.iter();
+    const Entry<Str, int> *e = it.next();
+    test::require(e != nullptr);
+    test::equal_text(e.key, "ab");
+    e = it.next();
+    test::require(e != nullptr);
+    test::equal_text(e.key, "abc");
+    e = it.next();
+    test::require(e != nullptr);
+    test::equal_text(e.key, "b");
+    test::check(it.next() == nullptr);
+    test::equal<int>(*m.get("abc"), 2);
+    m.free();
+}
+
+[[test]] void a_key_type_of_its_own_orders_the_map() {
+    OrderedMap<Desc, int> m = {};
+
+    for (size_t i = 0; i < SHUFFLED; i++) {
+        test::succeeded(m.put((Desc){ shuffled(i) }, shuffled(i)));
+    }
+
+    auto it = m.iter();
+    int want = (int)SHUFFLED - 1;
+
+    for (const Entry<Desc, int> *e = it.next(); e != nullptr; e = it.next()) {
+        test::require(e.key.v == want && e.value == want);
+        want--;
+    }
+
+    test::equal<int>(want, -1);
+    m.free();
+}
+
+[[test]] void starts_a_walk_at_a_key() {
+    OrderedMap<int, int> m = {};
+
+    for (size_t i = 0; i < SHUFFLED / STEP; i++) {
+        int k = (int)(i * 7 % (SHUFFLED / STEP) * STEP);    // the multiples of STEP, shuffled: 7 is prime to 100
+        test::succeeded(m.put(k, k));
+    }
+
+    test::equal<size_t>(m.len(), SHUFFLED / STEP);
+
+    struct Case { int from; int first; }
+    // -1 as the first: no entry. Every key is not less than -5, 15 starts at the next key, an equal key starts at
+    // itself, and no key is not less than 991.
+    const Case cases[] = { { -5, 0 }, { 15, 20 }, { 20, 20 }, { 990, 990 }, { 991, -1 } };
+
+    for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
+        auto it = m.iter_from(cases[c].from);
+        const Entry<int, int> *e = it.next();
+
+        if (cases[c].first < 0) {
+            test::checkf(e == nullptr, "iter_from(%d) found %d", cases[c].from, e == nullptr ? 0 : e.key);
+        } else {
+            test::checkf(e != nullptr && e.key == cases[c].first, "iter_from(%d)", cases[c].from);
+        }
+    }
+
+    auto range = m.iter_from(100);
+    size_t visited = 0;
+
+    for (const Entry<int, int> *e = range.next(); e != nullptr && e.key < 200; e = range.next()) {
+        test::equal<int>(e.key, 100 + (int)(visited * STEP));
+        visited++;
+    }
+
+    test::equal<size_t>(visited, 10);
+    m.free();
+}
+
+[[test]] void remove_returns_the_stored_entry() {
+    OrderedMap<int, int> m = {};
+
+    for (size_t i = 0; i < SHUFFLED; i++) {
+        test::succeeded(m.put(shuffled(i), shuffled(i) + 1));
+    }
+
+    Entry<int, int> e, bool found = m.remove(500);
+    test::check(found);
+    test::equal<int>(e.key, 500);
+    test::equal<int>(e.value, 501);
+    test::check(m.get(500) == nullptr);
+    test::equal<size_t>(m.len(), SHUFFLED - 1);
+
+    auto it = m.iter_from(499);
+    test::equal<int>(it.next().key, 499);
+    test::equal<int>(it.next().key, 501);
+
+    _, bool again = m.remove(500);
+    test::check(!again);
+    m.free();
+}
+
+[[test]] void removing_every_key_empties_the_map_for_reuse() {
+    OrderedMap<int, int> m = {};
+
+    for (int round = 0; round < 2; round++) {
+        for (size_t i = 0; i < SHUFFLED; i++) {
+            test::succeeded(m.put(shuffled(i), round));
+        }
+
+        test::equal<size_t>(m.len(), SHUFFLED);
+
+        for (size_t i = 0; i < SHUFFLED; i++) {
+            int k = shuffled((i * 13 + 5) % SHUFFLED);    // another order: 13 is prime to 1000
+            Entry<int, int> e, bool found = m.remove(k);
+            test::require(found && e.key == k && e.value == round);
+
+            if (i % 97 == 0) {
+                check_tree<Entry<int, int>>(m._tree.root);
+            }
+        }
+
+        test::equal<size_t>(m.len(), 0);
+        test::check(m.iter().next() == nullptr);
+        test::check(m.first() == nullptr && m.last() == nullptr);
+    }
+
+    m.free();
+}
+
+/** Whether a stretch of the random models favours inserts, 2 in 3, or removes, 2 in 3. */
+static bool inserting(size_t step) {
+    uint64_t op = next() % 3;
+
+    return (step / MODEL_STRETCH) % 2 == 0 ? op < 2 : op == 0;
+}
+
+/** The random models' state: which keys are in the container, and for the map each one's value. */
+static bool present[MODEL_KEYS];
+static int values[MODEL_KEYS];
+
+/** The first key at or after `from` that the model holds, or -1. */
+static int model_from(int from) {
+    for (int k = from < 0 ? 0 : from; k < (int)MODEL_KEYS; k++) {
+        if (present[k]) {
+            return k;
+        }
+    }
+
+    return -1;
+}
+
+[[test]] void keeps_the_tree_whole_through_a_random_model() {
+    OrderedMap<int, int> m = {};
+    memset(present, 0, sizeof(present));
+    size_t count = 0;
+
+    for (size_t step = 0; step < MODEL_STEPS; step++) {
+        int k = (int)(next() % MODEL_KEYS);
+
+        if (inserting(step)) {
+            int *v, bool found, Error e = m.insert(k);
+            test::succeeded(e);
+            test::require(found == present[k]);
+
+            if (!found) {
+                test::require(*v == 0);
+                count++;
+            }
+
+            *v = (int)step;
+            values[k] = (int)step;
+            present[k] = true;
+        } else {
+            Entry<int, int> e, bool found = m.remove(k);
+            test::require(found == present[k]);
+
+            if (found) {
+                test::require(e.key == k && e.value == values[k]);
+                count--;
+            }
+
+            present[k] = false;
+        }
+
+        if (step % MODEL_CHECK == 0) {
+            test::require(m.len() == count);
+            check_tree<Entry<int, int>>(m._tree.root);
+            auto it = m.iter();
+            int previous = -1;
+            size_t n = 0;
+
+            for (const Entry<int, int> *e = it.next(); e != nullptr; e = it.next()) {
+                test::require(e.key > previous && present[e.key] && e.value == values[e.key]);
+                previous = e.key;
+                n++;
+            }
+
+            test::require(n == count);
+
+            for (int q = 0; q < (int)MODEL_KEYS; q += 7) {
+                const int *v = m.get(q);
+                test::require((v != nullptr) == present[q] && (v == nullptr || *v == values[q]));
+            }
+
+            int from = (int)(next() % MODEL_KEYS);
+            auto r = m.iter_from(from);
+            const Entry<int, int> *e = r.next();
+            int want = model_from(from);
+            test::require(want < 0 ? e == nullptr : e != nullptr && e.key == want);
+        }
+    }
+
+    m.free();
+}
+
+[[test]] void a_wide_key_fills_nodes_of_three() {
+    test::equal<size_t>(Head::cap<Wide>(), 3);
+    test::equal<size_t>(Head::min_len<Wide>(), 1);
+    test::equal<size_t>(Head::cap<Entry<uint64_t, uint64_t>>(), 31);
+    test::equal<size_t>(Head::cap<Entry<Str, uint64_t>>(), 20);
+    test::equal<size_t>(Head::cap<uint64_t>(), 62);
+    test::equal<size_t>(Head::cap<Entry<int, int>>(), 62);
+}
+
+[[test]] void keeps_a_set_of_wide_keys_whole_through_a_random_model() {
+    OrderedSet<Wide> s = {};
+    memset(present, 0, sizeof(present));
+    size_t count = 0;
+
+    for (size_t step = 0; step < MODEL_STEPS; step++) {
+        int k = (int)(next() % MODEL_KEYS);
+
+        if (inserting(step)) {
+            bool found, Error e = s.insert(wide(k));
+            test::succeeded(e);
+            test::require(found == present[k]);
+            count += !found;
+            present[k] = true;
+        } else {
+            Wide w, bool found = s.remove(wide(k));
+            test::require(found == present[k]);
+            test::require(!found || w.key == k);
+            count -= found;
+            present[k] = false;
+        }
+
+        if (step % MODEL_CHECK == 0) {
+            test::require(s.len() == count);
+            check_tree<Wide>(s._tree.root);
+            auto it = s.iter();
+            int previous = -1;
+            size_t n = 0;
+
+            for (const Wide *w = it.next(); w != nullptr; w = it.next()) {
+                test::require(w.key > previous && present[w.key]);
+                previous = w.key;
+                n++;
+            }
+
+            test::require(n == count);
+
+            for (int q = 0; q < (int)MODEL_KEYS; q += 7) {
+                test::require(s.contains(wide(q)) == present[q]);
+            }
+
+            int from = (int)(next() % MODEL_KEYS);
+            auto r = s.iter_from(wide(from));
+            const Wide *w = r.next();
+            int want = model_from(from);
+            test::require(want < 0 ? w == nullptr : w != nullptr && w.key == want);
+            test::require(count == 0 ? s.first() == nullptr : s.first().key == model_from(0));
+        }
+    }
+
+    s.free();
+}
+
+[[test]] void leaves_the_tree_unchanged_without_memory() {
+    Allocator counted = { &counter, &counted_functions };
+
+    for (int fail = 1; fail <= (int)FAIL_MAX; fail++) {
+        counter = (Counter){ .fail_at = fail };
+        OrderedSet<Wide> s = OrderedSet<Wide>::make(&counted);
+        bool failed = false;
+
+        for (int k = 0; !failed; k++) {
+            test::require(k < 100000);    // the allocator fails by then
+            size_t before = s.len();
+            bool found, Error e = s.insert(wide(k * 7919 % 100003));    // shuffled, so splits fall left and right
+
+            if (e.failed()) {
+                failed = true;
+                test::check(e.code == OUT_OF_MEMORY && !found);
+                test::equal<size_t>(s.len(), before);
+                check_tree<Wide>(s._tree.root);
+                auto it = s.iter();
+                size_t n = 0;
+                int last = -1;
+
+                for (const Wide *w = it.next(); w != nullptr; w = it.next()) {
+                    test::require(w.key > last);
+                    last = w.key;
+                    n++;
+                }
+
+                test::equal<size_t>(n, before);
+
+                for (int j = 0; j <= k; j++) {    // the keys before the failed one, and not it
+                    test::require(s.contains(wide(j * 7919 % 100003)) == (j < k));
+                }
+            }
+        }
+
+        s.free();
+        test::equal<int>(counter.blocks, 0);
+        test::check(!counter.mismatched);
+    }
+}
+
+[[test]] void gives_every_node_back_as_it_was_allocated() {
+    counter = (Counter){};
+    Allocator counted = { &counter, &counted_functions };
+    OrderedMap<int, int> m = OrderedMap<int, int>::make(&counted);
+
+    for (size_t i = 0; i < SHUFFLED; i++) {
+        test::succeeded(m.put(shuffled(i), 1));
+    }
+
+    test::check(counter.blocks > 1);
+
+    for (size_t i = 0; i < SHUFFLED / 2; i++) {    // merges give some nodes back
+        (void)m.remove(shuffled(i));
+    }
+
+    m.free();
+    test::equal<int>(counter.blocks, 0);
+    test::check(!counter.mismatched);
+}
+
+[[test]] void aligns_values_for_their_type() {
+    counter = (Counter){};
+    Allocator counted = { &counter, &counted_functions };
+    OrderedMap<int, Lanes> m = OrderedMap<int, Lanes>::make(&counted);
+
+    for (size_t i = 0; i < SHUFFLED; i++) {
+        Lanes *v, _, Error e = m.insert(shuffled(i));
+        test::succeeded(e);
+        *v = (Lanes){ (double)shuffled(i), 0, 0, 0 };
+    }
+
+    for (int k = 0; k < (int)SHUFFLED; k++) {
+        const Lanes *v = m.get(k);
+        test::require((uintptr_t)v % alignof(Lanes) == 0 && (*v)[0] == (double)k);
+    }
+
+    test::check(counter.max_align >= alignof(Lanes));
+    m.free();
+    test::equal<int>(counter.blocks, 0);
+}
+
+[[test]] void iter_mut_changes_values() {
+    OrderedMap<int, int> m = {};
+
+    for (size_t i = 0; i < SHUFFLED; i++) {
+        test::succeeded(m.put(shuffled(i), 0));
+    }
+
+    auto it = m.iter_mut();
+
+    for (Entry<int, int> *e = it.next(); e != nullptr; e = it.next()) {
+        e.value = e.key * 3;
+    }
+
+    auto from = m.iter_from_mut(990);
+
+    for (Entry<int, int> *e = from.next(); e != nullptr; e = from.next()) {
+        e.value = -1;
+    }
+
+    for (int k = 0; k < (int)SHUFFLED; k++) {
+        test::require(*m.get(k) == (k >= 990 ? -1 : k * 3));
+    }
+
+    OrderedSet<int> s = {};
+    _, Error e = s.insert(7);
+    test::succeeded(e);
+    auto keys = s.iter_mut();
+    int *seven = keys.next();
+    test::equal<int>(*seven, 7);
+    auto keys_from = s.iter_from_mut(7);
+    test::check(keys_from.next() == seven);
+    s.free();
+    m.free();
+}
+
+[[test]] void a_set_walks_random_keys_once_in_order() {
+    OrderedSet<uint64_t> s = {};
+
+    for (size_t i = 0; i < RANDOM_KEYS; i++) {
+        bool found, Error e = s.insert(next());    // xorshift64 repeats no value within its period
+        test::succeeded(e);
+        test::require(!found);
+    }
+
+    test::equal<size_t>(s.len(), RANDOM_KEYS);
+    check_tree<uint64_t>(s._tree.root);
+    auto it = s.iter();
+    uint64_t previous = 0;
+    size_t n = 0;
+
+    for (const uint64_t *k = it.next(); k != nullptr; k = it.next()) {
+        test::require(n == 0 || *k > previous);
+        previous = *k;
+        n++;
+    }
+
+    test::equal<size_t>(n, RANDOM_KEYS);
+    test::check(*s.last() == previous);
+    s.free();
+}
+
+[[test]] void a_const_map_reads() {
+    OrderedMap<int, int> m = {};
+    test::succeeded(m.put(1, 10));
+    test::succeeded(m.put(2, 20));
+    const OrderedMap<int, int> *c = &m;
+    test::equal<size_t>(c.len(), 2);
+    const int *ten = c.get(1);
+    test::equal<int>(*ten, 10);
+    test::equal<int>(c.first().value, 10);
+    test::equal<int>(c.last().value, 20);
+
+    auto it = c.iter_from(2);
+    const Entry<int, int> *e = it.next();
+    test::require(e != nullptr);
+    test::equal<int>(e.value, 20);
+    test::check(it.next() == nullptr);
+    test::check(c.iter().next() == m.first());
+
+    OrderedSet<int> s = {};
+    _, Error err = s.insert(3);
+    test::succeeded(err);
+    const OrderedSet<int> *cs = &s;
+    test::check(cs.contains(3) && !cs.contains(4));
+    test::equal<int>(*cs.first(), 3);
+    test::check(cs.first() == cs.last() && cs.iter().next() == cs.iter_from(3).next());
+    s.free();
+    m.free();
+}
+
+/** xorshift64's numbers: the benchmarks' keys, then as many that are in no map, since none repeats. */
+static uint64_t bench_keys[2 * BENCH_KEYS];
+
+[[bench]] void gets_10000_keys() {
+    for (size_t i = 0; i < 2 * BENCH_KEYS; i++) {
+        bench_keys[i] = next();
+    }
+
+    OrderedMap<uint64_t, uint64_t> ordered = {};
+    Map<uint64_t, uint64_t> hashed = {};
+
+    for (size_t i = 0; i < BENCH_KEYS; i++) {
+        test::succeeded(ordered.put(bench_keys[i], i));
+        test::succeeded(hashed.put(bench_keys[i], i));
+    }
+
+    bench::Bench b = bench::compare("OrderedMap get, 10000 hits", "Map get, 10000 hits");
+
+    for (size_t n = b.next(); n > 0; n = b.next()) {
+        if (b.variant() == 0) {
+            for (size_t i = 0; i < n; i++) {
+                bench::keep(ordered.get(bench_keys[i % BENCH_KEYS]));
+            }
+        } else {
+            for (size_t i = 0; i < n; i++) {
+                bench::keep(hashed.get(bench_keys[i % BENCH_KEYS]));
+            }
+        }
+    }
+
+    ordered.free();
+    hashed.free();
+}
+
+[[bench]] void walks_10000_entries() {
+    OrderedMap<uint64_t, uint64_t> ordered = {};
+    Map<uint64_t, uint64_t> hashed = {};
+
+    for (size_t i = 0; i < BENCH_KEYS; i++) {
+        uint64_t k = next();
+        test::succeeded(ordered.put(k, i));
+        test::succeeded(hashed.put(k, i));
+    }
+
+    bench::Bench b = bench::compare("OrderedMap walk, 10000 entries", "Map walk, 10000 entries");
+
+    for (size_t n = b.next(); n > 0; n = b.next()) {
+        for (size_t i = 0; i < n; i++) {
+            uint64_t sum = 0;
+
+            if (b.variant() == 0) {
+                auto it = ordered.iter();
+
+                for (const Entry<uint64_t, uint64_t> *e = it.next(); e != nullptr; e = it.next()) {
+                    sum += e.value;
+                }
+            } else {
+                auto it = hashed.iter();
+
+                for (const map::Entry<uint64_t, uint64_t> *e = it.next(); e != nullptr; e = it.next()) {
+                    sum += e.value;
+                }
+            }
+
+            bench::keep(&sum);
+        }
+    }
+
+    ordered.free();
+    hashed.free();
+}

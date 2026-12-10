@@ -17,6 +17,7 @@ import std::string { String };
 import std::mem::arena { Builder };
 import std::heap { Heap };
 import std::deque { Deque };
+import std::ordered { OrderedMap, OrderedSet };
 import std::types;
 
 void list(const List<int> *c) {
@@ -68,19 +69,31 @@ void segmented(const SegmentedList<int> *c) {
     *c.iter().next() = 1;
 }
 
+void ordered(const OrderedMap<int, int> *m, const OrderedSet<int> *s) {
+    *m.get(1) = 1;
+    m.first().value = 1;
+    m.last().value = 1;
+    m.iter().next().value = 1;
+    m.iter_from(1).next().value = 1;
+    *s.first() = 1;
+    *s.last() = 1;
+    *s.iter().next() = 1;
+    *s.iter_from(1).next() = 1;
+}
+
 int main() { return 0; }
 COVE
 
 # The file has more errors than clang's default limit of 20, after which it stops reporting.
 fails "error: read-only variable is not assignable" "$COVE" build --cflag -Werror --cflag -ferror-limit=0 writes.cove
 
-for line in 12 13 14 18 19 20 23 25 27 29 32 33 37 39 40 47 48 49 50 51 52 56 57; do
+for line in 13 14 15 19 20 21 24 26 28 30 33 34 38 40 41 48 49 50 51 52 53 57 58 $(seq 62 70); do
     [[ $stderr == *"writes.cove:$line:"*": error: read-only variable is not assignable"* ]] ||
         { echo "no read-only error at writes.cove:$line" >&2; exit 1; }
 done
 
-[[ $stderr == *"writes.cove:43:"*"returning 'const int *' from a function with result type 'int *' discards qualifiers"* ]] ||
-    { echo "no discards-qualifiers error at writes.cove:43" >&2; exit 1; }
+[[ $stderr == *"writes.cove:44:"*"returning 'const int *' from a function with result type 'int *' discards qualifiers"* ]] ||
+    { echo "no discards-qualifiers error at writes.cove:44" >&2; exit 1; }
 
 cat >walk_mut.cove <<'COVE'
 import std::map { Map };

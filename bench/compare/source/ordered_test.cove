@@ -1,0 +1,324 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::ordered's OrderedMap against C++'s std::map and Abseil's btree_map, Rust's BTreeMap and Zig's Treap: puts of
+// 1,000,000 uint64_t keys, gets that hit and miss, a walk and ranges of 16 entries in that map, and gets of 10,000
+// identifiers (docs/performance.md).
+import harness;
+import foreign;
+import std::ordered { OrderedMap, Entry };
+import std::string { Str };
+import std::bench;
+import std::test;
+import std::types;
+
+/** The maps std's loops read, built before their comparisons: wide[k] mapped to k, and identifier i mapped to i. */
+static OrderedMap<uint64_t, uint64_t> std_wide;
+static OrderedMap<Str, uint32_t> std_str;
+
+/** A contender's loops over an ordered map of the wide keys, with the functions that build it and free it. */
+struct Ordered {
+    const char *name;
+    Loop get;
+    Loop walk;     // its walk loop
+    Loop range;    // its range loop
+    Loop put;      // its put loop, which builds a map of its own
+    void *(*build)(const Inputs *in);
+    void (*free)(void *map);
+    Loop get_str;  // its get loop over a map of the identifiers
+    void *(*build_str)(const Inputs *in);
+    void (*free_str)(void *map);
+}
+
+/** The contenders, in the table's order. */
+static const Ordered CONTENDERS[] = {
+    { "map (C++)", cxx_ordered_get, cxx_ordered_walk, cxx_ordered_range, cxx_ordered_put, cxx_ordered_new,
+      cxx_ordered_free, cxx_ordered_get_str, cxx_ordered_str_new, cxx_ordered_str_free },
+    { "btree_map (C++)", cxx_absl_ordered_get, cxx_absl_ordered_walk, cxx_absl_ordered_range, cxx_absl_ordered_put,
+      cxx_absl_ordered_new, cxx_absl_ordered_free, cxx_absl_ordered_get_str, cxx_absl_ordered_str_new,
+      cxx_absl_ordered_str_free },
+    { "BTreeMap (Rust)", rust_ordered_get, rust_ordered_walk, rust_ordered_range, rust_ordered_put, rust_ordered_new,
+      rust_ordered_free, rust_ordered_get_str, rust_ordered_str_new, rust_ordered_str_free },
+    { "Treap (Zig)", zig_ordered_get, zig_ordered_walk, zig_ordered_range, zig_ordered_put, zig_ordered_new,
+      zig_ordered_free, zig_ordered_get_str, zig_ordered_str_new, zig_ordered_str_free },
+};
+
+/** The number of CONTENDERS. */
+static const size_t CONTENDER_COUNT = sizeof(CONTENDERS) / sizeof(CONTENDERS[0]);
+
+/** Fills std_wide from in's wide keys. */
+static void fill_std_wide(const Inputs *in) {
+    for (size_t k = 0; k < in.wide_count; k++) {
+        test::succeeded(std_wide.put(in.wide[k], k));
+    }
+}
+
+/** Fills std_str from the identifiers. */
+static void fill_std_str() {
+    for (size_t i = 0; i < harness::KEY_COUNT; i++) {
+        test::succeeded(std_str.put(harness::identifiers[i], (uint32_t)i));
+    }
+}
+
+/** n times, a new OrderedMap of wide[k] to k for every k below wide_count, then its length. */
+static void std_put(Inputs *in, size_t n) {
+    size_t len = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        bench::keep(in.wide);
+        OrderedMap<uint64_t, uint64_t> m = {};
+
+        for (size_t k = 0; k < in.wide_count; k++) {
+            test::succeeded(m.put(in.wide[k], k));
+        }
+
+        len = m.len();
+        bench::keep(&len);
+        m.free();
+    }
+
+    in.result = len;
+}
+
+/** std_wide's get of wide key key_base + i % wide_count for each i below n; the last value found, or UINT64_MAX. */
+static void std_get(Inputs *in, size_t n) {
+    const uint64_t *found = nullptr;
+
+    for (size_t i = 0; i < n; i++) {
+        found = std_wide.get(in.wide[in.key_base + i % in.wide_count]);
+        bench::keep(found);
+    }
+
+    in.result = found == nullptr ? UINT64_MAX : *found;
+}
+
+/** n times, the sum of std_wide's values in key order through a walk from iter(); the last sum. */
+static void std_walk(Inputs *in, size_t n) {
+    uint64_t sum = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        bench::keep(&std_wide);
+        sum = 0;
+        auto it = std_wide.iter();
+
+        for (const Entry<uint64_t, uint64_t> *e = it.next(); e != nullptr; e = it.next()) {
+            sum += e.value;
+        }
+
+        bench::keep(&sum);
+    }
+
+    in.result = sum;
+}
+
+/**
+ * For each i below n, a walk of std_wide from iter_from of wide key wide_count + i % wide_count, a key in no map, and
+ * the values of up to ORDERED_RANGE entries from there; the sum of them all.
+ */
+static void std_range(Inputs *in, size_t n) {
+    uint64_t sum = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        auto it = std_wide.iter_from(in.wide[in.wide_count + i % in.wide_count]);
+        size_t left = ORDERED_RANGE;
+
+        for (const Entry<uint64_t, uint64_t> *e = it.next(); e != nullptr && left > 0; e = it.next()) {
+            sum += e.value;
+            left--;
+        }
+
+        bench::keep(&sum);
+    }
+
+    in.result = sum;
+}
+
+/** std_str's get of identifier key_base + i % key_count for each i below n; the last value found, or UINT64_MAX. */
+static void std_get_str(Inputs *in, size_t n) {
+    const uint32_t *found = nullptr;
+
+    for (size_t i = 0; i < n; i++) {
+        found = std_str.get(harness::identifiers[in.key_base + i % in.key_count]);
+        bench::keep(found);
+    }
+
+    in.result = found == nullptr ? UINT64_MAX : *found;
+}
+
+/** One of an Ordered's loops, chosen for a comparison. */
+typedef Loop (*Pick)(const Ordered *o);
+
+/** Ordered's get. */
+static Loop pick_get(const Ordered *o) { return o.get; }
+
+/** Ordered's walk. */
+static Loop pick_walk(const Ordered *o) { return o.walk; }
+
+/** Ordered's range. */
+static Loop pick_range(const Ordered *o) { return o.range; }
+
+/** Compares std_loop, printed as label, with every contender's loop `pick` gives, each map built for it alone. */
+static void compare_wide(const char *label, Loop std_loop, Pick pick) {
+    fill_std_wide(&harness::inputs);
+
+    for (size_t k = 0; k < CONTENDER_COUNT; k++) {
+        harness::inputs.map = CONTENDERS[k].build(&harness::inputs);
+        harness::measure(label, std_loop, CONTENDERS[k].name, pick(&CONTENDERS[k]));
+        CONTENDERS[k].free(harness::inputs.map);
+    }
+
+    std_wide.free();
+}
+
+[[bench]] void puts_1m_keys() {
+    harness::prepare();
+
+    for (size_t k = 0; k < CONTENDER_COUNT; k++) {
+        harness::measure("OrderedMap put 1M u64", std_put, CONTENDERS[k].name, CONTENDERS[k].put);
+    }
+}
+
+[[bench]] void gets_1m_hits() {
+    harness::prepare();
+    harness::inputs.key_base = 0;
+    compare_wide("OrderedMap get 1M, hit", std_get, pick_get);
+}
+
+[[bench]] void gets_1m_misses() {
+    harness::prepare();
+    harness::inputs.key_base = harness::inputs.wide_count;
+    compare_wide("OrderedMap get 1M, miss", std_get, pick_get);
+}
+
+[[bench]] void walks_1m_entries() {
+    harness::prepare();
+    compare_wide("OrderedMap walk 1M", std_walk, pick_walk);
+}
+
+[[bench]] void reads_ranges_of_16() {
+    harness::prepare();
+    compare_wide("OrderedMap range 16", std_range, pick_range);
+}
+
+[[bench]] void gets_10000_identifiers() {
+    harness::prepare();
+    harness::inputs.key_base = 0;
+    fill_std_str();
+
+    for (size_t k = 0; k < CONTENDER_COUNT; k++) {
+        harness::inputs.map = CONTENDERS[k].build_str(&harness::inputs);
+        harness::measure("OrderedMap get Str, hit", std_get_str, CONTENDERS[k].name, CONTENDERS[k].get_str);
+        CONTENDERS[k].free_str(harness::inputs.map);
+    }
+
+    std_str.free();
+}
+
+/** What a same-answer case runs: key_base, n and the answer every loop must give. */
+struct Case {
+    size_t key_base;
+    size_t n;
+    uint64_t expected;
+}
+
+/**
+ * Runs std_loop and every contender's loop `pick` gives over its map of the wide keys for each of `count` cases, and
+ * checks each answer.
+ */
+static void wide_alike(const char *what, Loop std_loop, Pick pick, const Case *cases, size_t count) {
+    Inputs *in = &harness::inputs;
+    fill_std_wide(in);
+
+    for (size_t k = 0; k <= CONTENDER_COUNT; k++) {
+        if (k < CONTENDER_COUNT) {
+            in.map = CONTENDERS[k].build(in);
+        }
+
+        for (size_t c = 0; c < count; c++) {
+            in.key_base = cases[c].key_base;
+            harness::run(k < CONTENDER_COUNT ? pick(&CONTENDERS[k]) : std_loop, cases[c].n);
+            test::checkf(in.result == cases[c].expected, "%s, %s, key_base %zu, n %zu: %llu",
+                         k < CONTENDER_COUNT ? CONTENDERS[k].name : "OrderedMap", what, cases[c].key_base, cases[c].n,
+                         (unsigned long long)in.result);
+        }
+
+        if (k < CONTENDER_COUNT) {
+            CONTENDERS[k].free(in.map);
+        }
+    }
+
+    std_wide.free();
+}
+
+[[test]] void puts_alike() {
+    harness::prepare();
+    Inputs *in = &harness::inputs;
+    harness::run(std_put, 1);
+    test::equal<uint64_t>(in.result, in.wide_count);
+
+    for (size_t k = 0; k < CONTENDER_COUNT; k++) {
+        harness::run(CONTENDERS[k].put, 1);
+        test::checkf(in.result == in.wide_count, "%s: length %llu", CONTENDERS[k].name, (unsigned long long)in.result);
+    }
+}
+
+[[test]] void gets_alike() {
+    harness::prepare();
+    size_t count = harness::inputs.wide_count;
+    // A hit on the first key, a hit on the last, then a miss.
+    const Case cases[] = { { 0, 1, 0 }, { 0, count, count - 1 }, { count, 1, UINT64_MAX } };
+    wide_alike("get", std_get, pick_get, cases, sizeof(cases) / sizeof(cases[0]));
+}
+
+[[test]] void walks_alike() {
+    harness::prepare();
+    size_t count = harness::inputs.wide_count;
+    const Case cases[] = { { 0, 1, count * (count - 1) / 2 } };    // the values 0 to count - 1
+    wide_alike("walk", std_walk, pick_walk, cases, 1);
+}
+
+[[test]] void ranges_alike() {
+    harness::prepare();
+    Inputs *in = &harness::inputs;
+    fill_std_wide(in);
+    // std's own answers, which every contender must give: one range, then 1,000.
+    Case cases[2] = { { 0, 1, 0 }, { 0, 1000, 0 } };
+
+    for (size_t c = 0; c < 2; c++) {
+        harness::run(std_range, cases[c].n);
+        cases[c].expected = in.result;
+    }
+
+    std_wide.free();
+    test::check(cases[0].expected != 0 && cases[1].expected > cases[0].expected);
+    wide_alike("range", std_range, pick_range, cases, 2);
+}
+
+[[test]] void identifier_gets_alike() {
+    harness::prepare();
+    Inputs *in = &harness::inputs;
+    const Case cases[] = { { 0, 1, 0 }, { 0, harness::KEY_COUNT, harness::KEY_COUNT - 1 },
+                           { harness::KEY_COUNT, 1, UINT64_MAX } };
+    fill_std_str();
+
+    for (size_t k = 0; k <= CONTENDER_COUNT; k++) {
+        if (k < CONTENDER_COUNT) {
+            in.map = CONTENDERS[k].build_str(in);
+        }
+
+        for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
+            in.key_base = cases[c].key_base;
+            harness::run(k < CONTENDER_COUNT ? CONTENDERS[k].get_str : std_get_str, cases[c].n);
+            test::checkf(in.result == cases[c].expected, "%s, key_base %zu, n %zu: %llu",
+                         k < CONTENDER_COUNT ? CONTENDERS[k].name : "OrderedMap", cases[c].key_base, cases[c].n,
+                         (unsigned long long)in.result);
+        }
+
+        if (k < CONTENDER_COUNT) {
+            CONTENDERS[k].free_str(in.map);
+        }
+    }
+
+    std_str.free();
+}
