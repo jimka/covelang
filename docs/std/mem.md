@@ -96,7 +96,7 @@ To get `OUT_OF_MEMORY` instead of the abort, allocate through [`a.allocator()`](
 | `a.alloc_aligned(size, align)` | `alloc` after aligning the top to `align`, a power of two, when above 8 | inline; as `alloc`, plus, when `align > 8`, a negate, a mask, a subtract, two compares and branches and an add; a constant `align` decides at compile time | must use |
 | `a.make<T>()` | room for one `T`: `alloc_aligned(sizeof(T), alignof(T))` | a copy per type in each module; as `alloc` for `alignof(T) <= 8` | must use |
 | `a.make_n<T>(n)` | room for `n` `T`, uninitialized and aligned for `T`; `n` of 0 returns the top, which the next allocation also returns | a copy per type in each module; as `alloc_aligned`, plus a compare with a constant | must use |
-| `a.copy_str(s)` | a copy of `s`'s bytes, not null-terminated, as a `Str`; an empty `s` gives an empty `Str` at the top | inline; as `alloc`, and `memcpy` | must use |
+| `a.copy_str(s)` | a copy of `s`'s bytes, not null-terminated, as a `Str`; an empty `s` gives an empty `Str` at the top | inline; as `alloc`, then for 8 to 32 bytes two loads and stores of 8 or 16 bytes that overlap or meet, else a call of `memcpy` (none for 0 bytes) | must use |
 | `a.grow_top(p, size)` | the top becomes `p` plus `size` rounded up to 8; `p` must be the latest allocation since the last `reset` | inline; as `alloc` | |
 | `a.mark()` | the top, for `reset` | inline; a load | must use |
 | `a.reset(m)` | sets the top back to `m`, freeing everything allocated after the mark | inline; a store | |
