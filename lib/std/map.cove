@@ -42,6 +42,7 @@ struct Iter<E> {
     size_t _cap;             // the table's slots: 0, or a power of two at least group::WIDTH
     size_t _base;            // the first slot of the group being walked; one group before slot 0 at the start
     uint64_t _full;          // the full slots of that group not yet returned, marked as group::match_full marks them
+    E *_group;               // _slots + _base, set when the group is loaded, so each slot is one add from it
 }
 
 impl<E> Iter<E> {
@@ -58,9 +59,10 @@ impl<E> Iter<E> {
             }
 
             self._full = group::match_full(group::load(self._ctrl + self._base));
+            self._group = self._slots + self._base;
         }
 
-        E *slot = self._slots + self._base + group::lowest(self._full);
+        E *slot = self._group + group::lowest(self._full);
         self._full &= self._full - 1;    // drops the lowest mark
         __builtin_assume(slot != nullptr);    // a slot's address: the caller's test for null folds away
 
@@ -86,7 +88,7 @@ struct _Table {
 impl _Table {
     /** A walk over the full slots, each an `E`, for `iter()` and `iter_mut()`. Internal to maps and sets. */
     inline Iter<E> iter<E>() const {
-        return (Iter<E>){ (E *)(void *)self.slots, self.ctrl, self.cap, (size_t)0 - group::WIDTH, 0 };
+        return (Iter<E>){ (E *)(void *)self.slots, self.ctrl, self.cap, (size_t)0 - group::WIDTH, 0, nullptr };
     }
 
     /** The entries the table holds before an insert can allocate. Internal to maps and sets. */
@@ -97,16 +99,6 @@ impl _Table {
      * `EMPTY` and every probe ends. Internal to maps and sets.
      */
     static inline size_t max_len(size_t cap) { return cap - cap / 8; }
-
-    /** The first full slot at or after `at`, else `cap`. Internal to maps and sets. */
-    inline size_t next(size_t at) const {
-        // EMPTY and DELETED have bit 7 set, a tag never.
-        while (at < self.cap && (self.ctrl[at] & group::EMPTY) != 0) {
-            at++;
-        }
-
-        return at;
-    }
 
     /** The first `EMPTY` or `DELETED` slot on `hash`'s probe sequence; `cap` is not 0. Internal to maps and sets. */
     inline size_t free_slot(uint64_t hash) const {
@@ -219,11 +211,14 @@ impl _Table {
         _Table t = { block, (uint8_t *)block + cap * size, self.len, cap, Self::max_len(cap) - self.len, self.alloc };
         memset(t.ctrl, group::EMPTY, cap);
 
-        for (size_t i = self.next(0); i < self.cap; i = self.next(i + 1)) {
-            uint64_t hash = ((const K *)(const void *)(self.slots + i * size)).hash(0);
-            size_t j = t.free_slot(hash);
-            t.ctrl[j] = (uint8_t)(hash >> TAG_SHIFT);
-            memcpy(t.slots + j * size, self.slots + i * size, size);
+        for (size_t base = 0; base < self.cap; base += group::WIDTH) {
+            for (uint64_t full = group::match_full(group::load(self.ctrl + base)); full != 0; full &= full - 1) {
+                size_t i = base + group::lowest(full);
+                uint64_t hash = ((const K *)(const void *)(self.slots + i * size)).hash(0);
+                size_t j = t.free_slot(hash);
+                t.ctrl[j] = (uint8_t)(hash >> TAG_SHIFT);
+                memcpy(t.slots + j * size, self.slots + i * size, size);
+            }
         }
 
         self.free(size, align);

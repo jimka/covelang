@@ -376,15 +376,16 @@ static uint64_t next() {
     m.free();
 }
 
-/** The group of the slot that holds key `n` in `m`, found by the table's walk in slot order; the key is in the map. */
+/** The group of the slot that holds key `n` in `m`, found by a walk; the key is in the map. */
 static size_t group_of(const Map<Homed, int> *m, int n) {
-    size_t i = m._table.next(0);
+    auto it = m.iter();
+    const Entry<Homed, int> *e = it.next();
 
-    while (((const Entry<Homed, int> *)(const void *)m._table.slots)[i].key.n != n) {
-        i = m._table.next(i + 1);
+    while (e.key.n != n) {
+        e = it.next();
     }
 
-    return i / group::WIDTH;
+    return (size_t)(e - (const Entry<Homed, int> *)(const void *)m._table.slots) / group::WIDTH;
 }
 
 [[test]] void probes_visit_groups_in_triangular_order() {
