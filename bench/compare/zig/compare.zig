@@ -34,6 +34,10 @@ const Inputs = extern struct {
     key_lengths: [*c]const usize,
     key_count: usize,
     numbers: [*c]const u64,
+    path: [*c]const u8,
+    path_len: usize,
+    lines: [*c]const i32,
+    columns: [*c]const i32,
     bytes: [*c]const u8,
     byte_count: usize,
     text: [*c]const u8,
@@ -297,6 +301,169 @@ export fn zig_find(in: *Inputs, n: usize) void {
     }
 
     in.result = at orelse std.math.maxInt(u64);
+}
+
+/// The lines of a generated file in the builder works, as builder_test.cove's FILE_LINES.
+const FILE_LINES: usize = 1000;
+
+/// The 64-bit FNV-1a hash of `bytes`, a builder loop's answer, as builder_test.cove's.
+fn fnv1a(bytes: []const u8) u64 {
+    var h: u64 = 0xcbf29ce484222325;
+
+    for (bytes) |b| {
+        h ^= b;
+        h *%= 0x100000001b3;
+    }
+
+    return h;
+}
+
+/// Item k's identifier.
+fn keyOf(in: *const Inputs, k: usize) []const u8 {
+    return in.keys[k][0..in.key_lengths[k]];
+}
+
+/// The longest decimal text of an i32, `-2147483648`.
+const INT_TEXT: usize = 11;
+
+/// The bytes of a diagnostic line besides its path and key: 27 of text and two numbers.
+const LINE_EXTRA: usize = 27 + 2 * INT_TEXT;
+
+/// The bytes of a generated line besides its key: 39 of text and three numbers.
+const C_LINE_EXTRA: usize = 39 + 3 * INT_TEXT;
+
+/// Appends `bytes` to `list` within its capacity, which the caller reserved.
+fn put(list: *std.ArrayList(u8), bytes: []const u8) void {
+    list.appendSliceBounded(bytes) catch @panic("the line outgrew its capacity");
+}
+
+/// Appends the decimal text of `value` to `list`, written by fmt.printInt straight into its spare capacity, as put.
+fn putInt(list: *std.ArrayList(u8), value: i32) void {
+    if (list.unusedCapacitySlice().len < INT_TEXT) @panic("the line outgrew its capacity");
+
+    list.items.len += std.fmt.printInt(list.unusedCapacitySlice(), value, 10, .lower, .{});
+}
+
+/// The line of item k, `path:line:column: error: unknown name 'key'\n`, by eight appends to `list`, as
+/// builder_test.cove's append_line.
+fn putLine(list: *std.ArrayList(u8), in: *const Inputs, k: usize) void {
+    put(list, in.path[0..in.path_len]);
+    put(list, ":");
+    putInt(list, in.lines[k]);
+    put(list, ":");
+    putInt(list, in.columns[k]);
+    put(list, ": error: unknown name '");
+    put(list, keyOf(in, k));
+    put(list, "'\n");
+}
+
+/// Line j of a generated file, of item k, `    struct m__key cove_vj__ = m__make(line, column);\n`, to `list`,
+/// as builder_test.cove's append_c_line.
+fn putCLine(list: *std.ArrayList(u8), in: *const Inputs, j: usize, k: usize) void {
+    put(list, "    struct m__");
+    put(list, keyOf(in, k));
+    put(list, " cove_v");
+    putInt(list, @intCast(j));
+    put(list, "__ = m__make(");
+    putInt(list, in.lines[k]);
+    put(list, ", ");
+    putInt(list, in.columns[k]);
+    put(list, ");\n");
+}
+
+/// The line of item i % number_count for each i below n, by appends to one ArrayList(u8) cleared per line, its
+/// capacity reserved once per line, as std_append_line; the last line's hash.
+export fn zig_append_line(in: *Inputs, n: usize) void {
+    var list: std.ArrayList(u8) = .empty;
+    defer list.deinit(c_allocator);
+
+    for (0..n) |i| {
+        const k = i % in.number_count;
+        list.clearRetainingCapacity();
+        list.ensureUnusedCapacity(c_allocator, in.path_len + in.key_lengths[k] + LINE_EXTRA) catch {
+            @panic("out of memory");
+        };
+        putLine(&list, in, k);
+        keep(list.items.ptr);
+    }
+
+    in.result = fnv1a(list.items);
+}
+
+/// The same lines by appends, each to a fresh ArrayList(u8) over a stack array (initBuffer), as std_fresh_line; the
+/// last line's hash.
+export fn zig_fresh_line(in: *Inputs, n: usize) void {
+    for (0..n) |i| {
+        var buffer: [256]u8 = undefined;
+        var list = std.ArrayList(u8).initBuffer(&buffer);
+        putLine(&list, in, i % in.number_count);
+        keep(list.items.ptr);
+
+        if (i == n - 1) {
+            in.result = fnv1a(list.items);
+        }
+    }
+}
+
+/// n files of FILE_LINES lines by appends, each into a fresh ArrayList(u8), its capacity reserved once per line, as
+/// std_append_lines.
+export fn zig_append_lines(in: *Inputs, n: usize) void {
+    for (0..n) |i| {
+        var list: std.ArrayList(u8) = .empty;
+        defer list.deinit(c_allocator);
+
+        for (0..FILE_LINES) |j| {
+            const k = (i + j) % in.number_count;
+            list.ensureUnusedCapacity(c_allocator, in.key_lengths[k] + C_LINE_EXTRA) catch @panic("out of memory");
+            putCLine(&list, in, j, k);
+        }
+
+        keep(list.items.ptr);
+
+        if (i == n - 1) {
+            in.result = fnv1a(list.items);
+        }
+    }
+}
+
+/// ArrayList(u8).print of the line of item i % number_count, `path:line:column: error: unknown name 'key'\n`, for
+/// each i below n, into one list cleared per line, as std_printf_line; the last line's hash.
+export fn zig_print_line(in: *Inputs, n: usize) void {
+    var list: std.ArrayList(u8) = .empty;
+    defer list.deinit(c_allocator);
+
+    for (0..n) |i| {
+        const k = i % in.number_count;
+        list.clearRetainingCapacity();
+        list.print(c_allocator, "{s}:{d}:{d}: error: unknown name '{s}'\n", .{
+            in.path[0..in.path_len], in.lines[k], in.columns[k], keyOf(in, k),
+        }) catch @panic("out of memory");
+        keep(list.items.ptr);
+    }
+
+    in.result = fnv1a(list.items);
+}
+
+/// ArrayList(u8).print of n files of FILE_LINES lines, file i's line j of item (i + j) % number_count,
+/// `    struct m__key cove_vj__ = m__make(line, column);\n`, each into a fresh list, as std_printf_lines.
+export fn zig_print_lines(in: *Inputs, n: usize) void {
+    for (0..n) |i| {
+        var list: std.ArrayList(u8) = .empty;
+        defer list.deinit(c_allocator);
+
+        for (0..FILE_LINES) |j| {
+            const k = (i + j) % in.number_count;
+            list.print(c_allocator, "    struct m__{s} cove_v{d}__ = m__make({d}, {d});\n", .{
+                keyOf(in, k), j, in.lines[k], in.columns[k],
+            }) catch @panic("out of memory");
+        }
+
+        keep(list.items.ptr);
+
+        if (i == n - 1) {
+            in.result = fnv1a(list.items);
+        }
+    }
 }
 
 /// The size of Inputs, which must be foreign.h's.

@@ -3,14 +3,16 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::io: files and the standard streams over stdio.h, as an API of its own that passes on only the stdio.h names it
-// lists; see the standard library reference, docs/std/io.md in the Cove repository. Every function that can fail
-// returns its values, then an Error (std::error), read from errno only when the C call failed. Its functions are
-// `inline`, all but the variadic printfs, so their calls can be inlined (spec 7.5).
-// Here, `io::name` reaches a stdio.h name a declaration of std::io hides.
+// lists, and FileWriter, a stream behind string::Writer; see the standard library reference, docs/std/io.md in the
+// Cove repository. Every function that can fail returns its values, then an Error (std::error), read from errno only
+// when the C call failed. Its functions are `inline`, all but the variadic printfs, so their calls can be inlined
+// (spec 7.5). Here, `io::name` reaches a stdio.h name a declaration of std::io hides.
 import std::libc::io { FILE, stdin, stdout, stderr, EOF, size_t };
 import std::error { Error };
-// Importers get these six stdio.h names, and io::Error, the type of every function's last result, with its methods.
-export { FILE, stdin, stdout, stderr, EOF, size_t, Error };
+import std::string { Writer, WriterFunctions };
+// Importers get these six stdio.h names, io::Error, the type of every function's last result, with its methods, and
+// io::Writer, the type FileWriter's writer() returns.
+export { FILE, stdin, stdout, stderr, EOF, size_t, Error, Writer };
 
 /** A stream: the same type as FILE, under std::io's own name. */
 typedef FILE File;
@@ -33,6 +35,44 @@ enum Mode {
 
 /** Where seek counts its offset from, with the values of C's SEEK_SET, SEEK_CUR and SEEK_END. */
 enum Origin { FROM_START = SEEK_SET, FROM_CURRENT = SEEK_CUR, FROM_END = SEEK_END }
+
+/**
+ * A stream behind the Writer interface, which keeps the first failure of its writes: stdio keeps only an indicator, not
+ * errno's value, and tries later writes again. The stream's own flush and close still report their errors.
+ */
+struct FileWriter {
+    File *_file;     // where the bytes go
+    Error _error;    // the first failure, or success
+}
+
+impl FileWriter {
+    /** A writer of `file`, which must outlive it, with no failure yet. */
+    static inline Self make(File *file) { return (Self){ file, (Error){} }; }
+
+    /** This writer behind the Writer interface: each write goes to the stream, and returns the first failure. */
+    Writer writer() { return (Writer){ self, &file_functions }; }
+
+    /** The first failure of a write, errno's `Error` when the stream took fewer bytes than given, or success. */
+    inline Error error() const { return self._error; }
+}
+
+/**
+ * A file writer's Writer function: writes the bytes to the FileWriter at context's stream, unless a failure is kept,
+ * and returns its first failure.
+ */
+static Error file_write(void *context, const char *data, size_t len) {
+    FileWriter *w = context;
+
+    // len 0 writes nothing, and data may be null then.
+    if (!w._error.failed() && len != 0 && fwrite(data, 1, len, w._file) < len) {
+        w._error = error::from_errno();
+    }
+
+    return w._error;
+}
+
+/** A file writer's Writer table, which `writer()` points to. */
+static const WriterFunctions file_functions = { file_write };
 
 /**
  * Opens the file at `path` in `mode`, as `fopen` does: the stream, or null and errno's `Error`. A constant mode costs

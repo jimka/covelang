@@ -1,0 +1,239 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::string's Builder, with std::fmt's number appends and printf, building a diagnostic line and a file of 1,000
+// lines of generated C, against the C library's snprintf, C++'s absl::StrAppend, std::string with std::to_string and
+// {fmt}'s format_to, Rust's String with push_str and itoa and with write!, and Zig's ArrayList(u8) with appendSlice
+// and printInt, its capacity reserved per line, and with print (docs/performance.md).
+import harness;
+import foreign;
+import std::fmt;
+import std::string { Str, Builder };
+import std::bench;
+import std::test;
+import std::types;
+import std::libc::io as cio;
+
+enum : size_t {
+    FILE_LINES = 1000,    // the lines of a generated file: a module's C, where a builder holds tens of kilobytes
+    LINE_BUFFER = 256,    // the stack array of a fresh line, and snprintf's: longer than any line of these works
+};
+
+/** The 64-bit FNV-1a hash of the `len` bytes at `data`, each loop's answer, with FNV's offset basis and prime. */
+static uint64_t fnv1a(const char *data, size_t len) {
+    uint64_t h = 0xcbf29ce484222325;
+
+    for (size_t i = 0; i < len; i++) {
+        h ^= (unsigned char)data[i];
+        h *= 0x100000001b3;
+    }
+
+    return h;
+}
+
+/** The diagnostic line of item `k`, `path:line:column: error: unknown name 'key'\n`, by eight appends to `b`. */
+static inline void append_line(Builder *b, const Inputs *in, size_t k) {
+    b.append((Str){ in.path, in.path_len });
+    b.append_byte(':');
+    b.append_int(in.lines[k]);
+    b.append_byte(':');
+    b.append_int(in.columns[k]);
+    b.append(": error: unknown name '");
+    b.append((Str){ in.keys[k], in.key_lengths[k] });
+    b.append("'\n");
+}
+
+/** Line `j` of a generated file, of item `k`, `    struct m__key cove_vj__ = m__make(line, column);\n`, to `b`. */
+static inline void append_c_line(Builder *b, const Inputs *in, size_t j, size_t k) {
+    b.append("    struct m__");
+    b.append((Str){ in.keys[k], in.key_lengths[k] });
+    b.append(" cove_v");
+    b.append_int((int)j);
+    b.append("__ = m__make(");
+    b.append_int(in.lines[k]);
+    b.append(", ");
+    b.append_int(in.columns[k]);
+    b.append(");\n");
+}
+
+/** The line of item i % number_count for each i below n, by appends to one builder cleared per line; its hash. */
+static void std_append_line(Inputs *in, size_t n) {
+    Builder b = {};
+
+    for (size_t i = 0; i < n; i++) {
+        b.clear();
+        append_line(&b, in, i % in.number_count);
+        bench::keep(b.as_str().data);
+    }
+
+    in.result = fnv1a(b.as_str().data, b.len());
+    b.free();
+}
+
+/** The same lines by one printf each, as std_append_line. */
+static void std_printf_line(Inputs *in, size_t n) {
+    Builder b = {};
+
+    for (size_t i = 0; i < n; i++) {
+        size_t k = i % in.number_count;
+        b.clear();
+        b.printf("%s:%d:%d: error: unknown name '%.*s'\n", in.path, in.lines[k], in.columns[k], (int)in.key_lengths[k],
+                 in.keys[k]);
+        bench::keep(b.as_str().data);
+    }
+
+    in.result = fnv1a(b.as_str().data, b.len());
+    b.free();
+}
+
+/** snprintf of the same lines into one array, as std_printf_line. */
+static void c_printf_line(Inputs *in, size_t n) {
+    char line[LINE_BUFFER];
+    int len = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        size_t k = i % in.number_count;
+        len = snprintf(line, sizeof(line), "%s:%d:%d: error: unknown name '%.*s'\n", in.path, in.lines[k],
+                       in.columns[k], (int)in.key_lengths[k], in.keys[k]);
+        bench::keep(line);
+    }
+
+    in.result = fnv1a(line, (size_t)len);
+}
+
+/** The same lines by appends, each to a fresh builder over a stack array, freed after it; the last line's hash. */
+static void std_fresh_line(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        char local[LINE_BUFFER];
+        Builder b = Builder::over(local, sizeof(local), nullptr);
+        append_line(&b, in, i % in.number_count);
+        bench::keep(b.as_str().data);
+
+        if (i == n - 1) {
+            in.result = fnv1a(b.as_str().data, b.len());
+        }
+
+        b.free();
+    }
+}
+
+/** n files of FILE_LINES lines, file i's line j of item (i + j) % number_count, each by appends to a fresh builder. */
+static void std_append_lines(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        Builder b = {};
+
+        for (size_t j = 0; j < FILE_LINES; j++) {
+            append_c_line(&b, in, j, (i + j) % in.number_count);
+        }
+
+        bench::keep(b.as_str().data);
+
+        if (i == n - 1) {
+            in.result = fnv1a(b.as_str().data, b.len());
+        }
+
+        b.free();
+    }
+}
+
+/** The same files by one printf per line, as std_append_lines. */
+static void std_printf_lines(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        Builder b = {};
+
+        for (size_t j = 0; j < FILE_LINES; j++) {
+            size_t k = (i + j) % in.number_count;
+            b.printf("    struct m__%.*s cove_v%d__ = m__make(%d, %d);\n", (int)in.key_lengths[k], in.keys[k], (int)j,
+                     in.lines[k], in.columns[k]);
+        }
+
+        bench::keep(b.as_str().data);
+
+        if (i == n - 1) {
+            in.result = fnv1a(b.as_str().data, b.len());
+        }
+
+        b.free();
+    }
+}
+
+[[bench]] void appends_lines() {
+    harness::prepare();
+    harness::measure("Builder append, line", std_append_line, "absl::StrAppend (C++)", cxx_append_line_absl);
+    harness::measure("Builder append, line", std_append_line, "std::string += (C++)", cxx_append_line_std);
+    harness::measure("Builder append, line", std_append_line, "push_str with itoa (Rust)", rust_append_line);
+    harness::measure("Builder append, line", std_append_line, "reserved appendSlice (Zig)", zig_append_line);
+}
+
+[[bench]] void prints_lines() {
+    harness::prepare();
+    harness::measure("Builder printf, line", std_printf_line, "snprintf (C)", c_printf_line);
+    harness::measure("Builder printf, line", std_printf_line, "fmt::format_to (C++)", cxx_printf_line_fmt);
+    harness::measure("Builder printf, line", std_printf_line, "write! (Rust)", rust_printf_line);
+    harness::measure("Builder printf, line", std_printf_line, "ArrayList.print (Zig)", zig_print_line);
+}
+
+[[bench]] void appends_fresh_lines() {
+    harness::prepare();
+    harness::measure("Builder over char[256], line", std_fresh_line, "fresh memory_buffer (C++)", cxx_fresh_line_fmt);
+    harness::measure("Builder over char[256], line", std_fresh_line, "fresh String (Rust)", rust_fresh_line);
+    harness::measure("Builder over char[256], line", std_fresh_line, "ArrayList over [256]u8 (Zig)", zig_fresh_line);
+}
+
+[[bench]] void appends_files() {
+    harness::prepare();
+    harness::measure("Builder append, 1000 lines", std_append_lines, "absl::StrAppend (C++)", cxx_append_lines_absl);
+    harness::measure("Builder append, 1000 lines", std_append_lines, "std::string += (C++)", cxx_append_lines_std);
+    harness::measure("Builder append, 1000 lines", std_append_lines, "push_str with itoa (Rust)", rust_append_lines);
+    harness::measure("Builder append, 1000 lines", std_append_lines, "reserved appendSlice (Zig)", zig_append_lines);
+}
+
+[[bench]] void prints_files() {
+    harness::prepare();
+    harness::measure("Builder printf, 1000 lines", std_printf_lines, "fmt::format_to (C++)", cxx_printf_lines_fmt);
+    harness::measure("Builder printf, 1000 lines", std_printf_lines, "write! (Rust)", rust_printf_lines);
+    harness::measure("Builder printf, 1000 lines", std_printf_lines, "ArrayList.print (Zig)", zig_print_lines);
+}
+
+/** The cases of the same-answer test: a loop run with n gives the answer of its last line or file. */
+static const size_t COUNTS[] = { 1, 2, 64, 1024 };
+
+/** Checks that each of the `count` loops, named by `names`, gives the hash the first of them gives. */
+static void check_alike(const char *const *names, const Loop *loops, size_t count) {
+    for (size_t c = 0; c < sizeof(COUNTS) / sizeof(COUNTS[0]); c++) {
+        harness::run(loops[0], COUNTS[c]);
+        uint64_t ours = harness::inputs.result;
+
+        for (size_t k = 1; k < count; k++) {
+            harness::run(loops[k], COUNTS[c]);
+            test::checkf(harness::inputs.result == ours, "%s, n %zu: %llx, std %llx", names[k], COUNTS[c],
+                         (unsigned long long)harness::inputs.result, (unsigned long long)ours);
+        }
+    }
+}
+
+[[test]] void builds_alike() {
+    harness::prepare();
+    const char *line_names[] = {
+        "std append", "std printf", "snprintf", "std fresh", "absl::StrAppend", "std::string +=", "fmt::format_to",
+        "fresh memory_buffer", "push_str", "write!", "fresh String", "ArrayList.print", "appendSlice",
+        "fresh ArrayList",
+    };
+    Loop line_loops[] = {
+        std_append_line, std_printf_line, c_printf_line, std_fresh_line, cxx_append_line_absl, cxx_append_line_std,
+        cxx_printf_line_fmt, cxx_fresh_line_fmt, rust_append_line, rust_printf_line, rust_fresh_line, zig_print_line,
+        zig_append_line, zig_fresh_line,
+    };
+    const char *file_names[] = {
+        "std append", "std printf", "absl::StrAppend", "std::string +=", "fmt::format_to", "push_str", "write!",
+        "ArrayList.print", "appendSlice",
+    };
+    Loop file_loops[] = {
+        std_append_lines, std_printf_lines, cxx_append_lines_absl, cxx_append_lines_std, cxx_printf_lines_fmt,
+        rust_append_lines, rust_printf_lines, zig_print_lines, zig_append_lines,
+    };
+
+    check_alike(line_names, line_loops, sizeof(line_loops) / sizeof(line_loops[0]));
+    check_alike(file_names, file_loops, sizeof(file_loops) / sizeof(file_loops[0]));
+}

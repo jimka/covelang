@@ -86,6 +86,12 @@ static size_t key_lengths[2 * KEY_COUNT];
 /** put's keys: distinct, as xorshift64 repeats no value within its period. */
 static uint64_t numbers[KEY_COUNT];
 
+/** The builder works' line numbers, from 1 to 5,000. */
+static int lines[NUMBER_COUNT];
+
+/** The builder works' column numbers, from 1 to 120. */
+static int columns[NUMBER_COUNT];
+
 /** The hashed bytes. */
 static unsigned char bytes[BYTE_COUNT];
 
@@ -201,13 +207,21 @@ void prepare() {
     fill_code_points(ascii, 0x20, 0x7E);
     fill_code_points(cyrillic, 0x400, 0x4FF);
     fill_words();
+
+    // After every earlier input, so that those stay as they were.
+    for (size_t i = 0; i < NUMBER_COUNT; i++) {
+        lines[i] = (int)(1 + next() % 5000);       // 5,000: the lines of a large source file
+        columns[i] = (int)(1 + next() % 120);      // 120: the columns of a source line
+    }
+
     inputs = (Inputs){
         .ints = ints, .sorted = sorted, .int_count = INT_COUNT,
         .integers = integers, .doubles = doubles, .number_count = NUMBER_COUNT,
         .integer_texts = integer_texts[0], .integer_lengths = integer_lengths,
         .double_texts = double_texts[0], .double_lengths = double_lengths, .text_stride = fmt::BUFFER_SIZE,
         .keys = key_data, .key_lengths = key_lengths, .key_count = KEY_COUNT,
-        .numbers = numbers, .bytes = bytes,
+        .numbers = numbers, .path = "source/module/file.cove", .path_len = strlen("source/module/file.cove"),
+        .lines = lines, .columns = columns, .bytes = bytes,
     };
 }
 

@@ -6,6 +6,9 @@
 owns its bytes, is always null-terminated, and keeps up to `INLINE_CAPACITY` bytes (22 on 64-bit targets) inside the
 struct, so a short `String` allocates nothing. A longer one takes a block from an allocator of [std::mem](mem.md):
 `mem::heap`, unless `String::make` names another. A growth that fails returns an `Error` of [std::error](error.md).
+[`Builder`](#builder) builds text by appending: it keeps its first failure, so its appends return nothing and the
+failure is read once at the end. [`Writer`](#writer) is the interface bytes are written through, which a builder,
+[`io::FileWriter`](io.md#filewriter) and a type of your own share.
 `import std::string;` gives these names as `string::name`. It passes on `size_t`, unqualified and as `string::size_t`,
 and `std::error`'s `Error`, as `string::Error`, through `import std::error { Error };` and the export list
 `export { size_t, Error };` (spec 2.2).
@@ -14,22 +17,24 @@ and `std::error`'s `Error`, as `string::Error`, through `import std::error { Err
 ```cove
 // words.cove
 import std::io;
-import std::string { Str, String };
+import std::string { Str, Builder };
 
 int main() {
     Str rest = "alpha,beta,gamma";
-    String line = {};
+    Builder line = {};
 
     while (rest.len > 0) {
         Str word, Str after, _ = rest.cut(",");
-
-        if (line.append(word).failed() || line.append_byte(' ').failed()) {
-            line.free();
-
-            return 1;
-        }
-
+        line.append(word);
+        line.append_byte(' ');
         rest = after;
+    }
+
+    // One check for every append: after a failure, the others did nothing.
+    if (line.error().failed()) {
+        line.free();
+
+        return 1;
     }
 
     io::printf("%s(%zu bytes)\n", line.data(), line.len());
@@ -43,12 +48,15 @@ int main() {
 | --- | --- |
 | `Str` | a view: `data` points to `len` bytes, never assumed null-terminated; both fields are public; `data` may be null when `len` is 0 |
 | `String` | an owning byte string, null-terminated, 32 bytes on 64-bit targets: an allocator and three words; a zero-initialized `String` is empty and allocates from `mem::heap` |
+| `Builder` | text built by appending, which keeps its first failure, 40 bytes on 64-bit targets; a zero-initialized `Builder` is empty and allocates from `mem::heap` ([below](#builder)) |
+| `Writer` | a destination for bytes: `context` and `functions`, a `const WriterFunctions *` ([below](#writer)) |
+| `WriterFunctions` | a writer's table: `write(context, data, len)`, which returns an `Error` |
 | `INLINE_CAPACITY` | the bytes a `String` keeps inline: `3 * sizeof(size_t) - 2`, 22 on 64-bit targets |
 | `NOT_FOUND` | what a search returns when it finds nothing: `SIZE_MAX` |
 | `size_t` | `stddef.h`'s own, passed on |
 | `Error` | `std::error`'s `Error`, passed on: the result of every growth |
 
-Every function and method but `find`, `reserve` and `append_growing` is written `inline`, a hint (spec 7.5): what to
+Every function and method of `Str` and `String` but `find`, `reserve` and `append_growing` is written `inline`, a hint (spec 7.5): what to
 inline is the C compiler's choice. The costs are the work of each one's body.
 
 | Function | Does | Cost |
@@ -158,6 +166,122 @@ Methods of `String`:
   [std::io](io.md). It imports `std::error`, whose `Error` it passes on, `std::mem` and `std::list`, whose `grow`
   `reserve` calls.
 
+## Builder
+
+A `Builder` builds text in a block that grows, and keeps its first failure: once an append fails, every later one does
+nothing, and the code that owns the builder checks `b.error()`, or the `Error` of `b.finish()`, once at the end. Its
+appends return nothing, so there is nothing to check after each one, where every `String::append` returns a must-use
+`Error`. `finish()` hands the text to a `String`, with no copy of a block the builder owns. `import std::fmt;` adds the
+number appends and `printf` ([std::fmt](fmt.md#builders-and-writers)).
+
+Methods of `Builder`:
+
+| Method | Does | Cost | Result |
+| --- | --- | --- | --- |
+| `Builder::make(alloc)` | an empty builder that allocates from `alloc`; null means `mem::heap` | inline; a 40-byte store | must use |
+| `Builder::over(buffer, size, alloc)` | an empty builder over the `size` bytes at `buffer`, which it fills before it allocates from `alloc`; size 0 is `make(alloc)` | inline; a 40-byte store | must use |
+| `len()`, `capacity()` | bytes of text; bytes it may hold before it grows, not counting the terminator's | inline; a read | must use |
+| `as_str()` | a view of the text | inline; two reads | must use |
+| `data()` | the text, null-terminated: it writes the terminator into the byte kept for it; `""` before any growth | inline; a test and a store | must use |
+| `error()` | the first failure, or success | inline; a read | must use |
+| `fail(e)` | keeps `e`, unless a failure is kept already: for code that fails while it writes into the builder | inline; a test and a store | |
+| `append(t)` | appends `t`, unless a failure is kept | inline; a compare with the room left and a test of the kept failure, `memcpy` and a store of the length; when full, a call of `grow` | |
+| `append_byte(c)` | `append` of one byte | inline; the same tests, a store and an increment | |
+| `reserve(n)` | capacity at least `n`, allocated exactly when it must grow | a call; a test and a compare; else `list::grow`: the allocator's `resize` to `n + 1` bytes, or `allocate` and a copy out of a caller's buffer | |
+| `spare(n)` | room for `n > 0` bytes and a terminator at the end of the text, growing as `append` does; null once a failure is kept | inline; as `append`'s tests | must use |
+| `commit(n)` | adds the `n` bytes written in `spare`'s room to the text | inline; an add | |
+| `grow(n)` | the growth path of `append`, `append_byte` and `spare`, public only because they are `inline` (spec 7.5); call those instead | a call; `reserve` of the largest of the needed length, twice the capacity and 48, rounded up as `String`'s growth is | must use |
+| `clear()` | empties the builder, keeping its block or buffer, and clears the failure | inline; two stores | |
+| `free()` | gives back a block the builder owns, never a caller's buffer, and leaves it empty with the same allocator and no failure | inline; a test, the allocator's `free` of an owned block, and a 40-byte store | |
+| `finish()` | the text as a `String`, and the failure; the builder is left empty with the same allocator | a call; a block the builder owns becomes the `String`'s, with no copy; a text in a caller's buffer is copied, inline up to 22 bytes | must use |
+| `writer()` | this builder behind the `Writer` interface | a call; returns two words | must use |
+
+Each append that does not fit grows the block, as `String::append` grows: to the largest of the needed length, twice
+the capacity and 48, rounded up so that the block with its terminator is 8 bytes short of a multiple of 16. A caller's
+buffer, from `over`, is filled before anything is allocated, and with [`mem::failing`](mem.md#stdmem), the allocator
+that has no memory, it is a fixed buffer that never allocates:
+
+| Builder | Text of 10 bytes | Text of 300 bytes, appended 10 bytes at a time |
+| --- | --- | --- |
+| `Builder::make(nullptr)` | one `malloc` of 56 bytes | capacity 55, 119, 247, 503: one `malloc` and three `realloc`s |
+| `Builder::over(local, 256, nullptr)` | in `local`, no allocation | at 260 bytes, a `malloc` of 520 bytes and a copy of the 250 in `local` |
+| `Builder::over(local, 256, &mem::failing)` | in `local` | the append that passes 255 bytes fails with `OUT_OF_MEMORY`, the text before it kept |
+
+How a failure is kept, on `Builder b = Builder::make(&mem::failing);`, whose first growth fails:
+
+| Calls, in order | `b.as_str()` | `b.error()` |
+| --- | --- | --- |
+| `b.append("ab")` | `""` | `OUT_OF_MEMORY` in `STD` |
+| then `b.append_byte('c')` | `""` | the same `Error`: nothing was tried |
+| then `b.writer().write("d")` | `""` | the same; the call returns it too |
+| then `b.clear()` | `""` | success; the next append fails again |
+
+- An append that fails adds nothing: the text before it stays. `finish()` after a failure frees the block and returns
+  an empty `String` with the failure, so a caller that checks only the `Error` leaks nothing. Copying a caller's
+  buffer into a `String` can fail with `OUT_OF_MEMORY` too.
+- A failed growth keeps `OUT_OF_MEMORY` in `error::STD`, and so does `reserve` of `PTRDIFF_MAX` or more. Nothing
+  aborts.
+- The text is not null-terminated while it is built: `data()` writes the terminator, into a byte the builder always
+  keeps for it, so `data()` never grows, and neither does `finish()`.
+- `as_str()` and `data()` point into the block or the caller's buffer, and growth, `finish()` and `free()` invalidate
+  them. A view passed to `append` may point into the builder's own text only when the append needs no growth, which
+  `reserve` can ensure, as for `String`.
+- A builder has one owner: a copy of the struct shares its block. The buffer of `over` must outlive the builder, and
+  `free()` never gives it back. `free()` and `finish()` leave a builder made `over` a buffer as `make(alloc)` would.
+- `spare(n)` and `commit(n)` let code write straight into the builder: `std::fmt` formats numbers there.
+- The fields are private by convention, as `String`'s are: `_ptr`, `_len` and `_cap`, then `_alloc`, the allocator
+  with bit 0 set while `_ptr` is its block, then `_error`. Since both types mark the allocator's block with bit 0 and
+  free `_cap + 1` bytes with alignment 1, `finish()` stores the builder's four words in the `String`'s heap layout.
+- `std::mem::arena`'s `Builder<T>` ([std::mem](mem.md#stdmemarena)) is another type: a vector built at an arena's top.
+
+## Writer
+
+A `Writer` is anything bytes are written to: a context, the writer's own state, and a table of one function,
+`write(context, data, len)`, in C's convention for the bytes, which returns an `Error`. It has the shape of
+[`Allocator`](mem.md#stdmem), and each sink hands one out from a method, as an arena hands out its allocator.
+
+The contract: a write writes all its bytes or fails. Once one has failed, the writer keeps that `Error`, and each
+later write writes nothing and returns it, so code that only holds a `Writer` may test any result to stop early, or
+none. The code that owns the sink reads the failure once, from the sink: `b.error()` for a builder,
+[`fw.error()`](io.md#filewriter) for a file writer.
+
+| Method | Does | Cost | Result |
+| --- | --- | --- | --- |
+| `w.write(t)` | writes the bytes of `t`; the writer's first failure, or success | inline; an indirect call | discardable |
+| `w.write_byte(c)` | writes one byte, as `write` does | inline; an indirect call | discardable |
+
+`import std::fmt;` adds `write_int`, `write_uint`, `write_double` and `write_float`
+([std::fmt](fmt.md#builders-and-writers)). There is no `printf` on a writer: format into a `Builder` you own, then
+write `b.as_str()`.
+
+| Sink | Writer from | Failure read from |
+| --- | --- | --- |
+| a `Builder` | `b.writer()`: each write appends | `b.error()` or `b.finish()` |
+| a stream | [`io::FileWriter::make(file)`](io.md#filewriter), then `fw.writer()`: each write is an `fwrite` | `fw.error()` |
+| a type of your own | its own function and table | where it keeps it |
+
+A test that checks what code writes passes `b.writer()` and compares `b.as_str()`; a writer over
+`Builder::make(&mem::failing)` fails at its first byte, for the failure paths. A writer of your own is a function and
+a table; it keeps its first failure itself:
+
+```cove
+struct Counting {
+    size_t bytes;
+    Error error;    // stays success: counting never fails
+}
+
+static Error counting_write(void *context, [[maybe_unused]] const char *data, size_t len) {
+    Counting *c = context;
+    c.bytes += len;
+
+    return c.error;
+}
+```
+
+A table `static const WriterFunctions counting = { counting_write };` and `Writer w = { &count, &counting };` make a
+writer of a `Counting count = {};`. `WriterFunctions`' function takes C's pointer and length, so it needs no Cove type
+but `Error`; `Writer`'s methods take `Str`.
+
 ## Performance
 
 A `String` that stays within 22 bytes calls no allocator, and one allocated once and kept, such as a map's key,
@@ -180,6 +304,10 @@ clang 18 and glibc 2.39.
   the reset.
 - **Views into one buffer.** Strings that do not change once made can be `Str` views into one buffer, such as a
   file read whole: two thirds of the memory of a `String` each, with no block per string.
+- **A builder over a stack array.** `Builder::over(local, sizeof(local), nullptr)` allocates nothing until the text
+  outgrows `local`, and `finish()` copies a short text into an inline `String`: a fresh builder per diagnostic line
+  over a 256-byte array took 9.21 ns, against 31.34 ns starting from the heap, in plan `std-string-builder`'s
+  measurements (2026-12-06, Ryzen 9 7900).
 
 In the measured jobs the first three were as fast as an arena; an arena was faster where many strings must each
 own a block and live together.

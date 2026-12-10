@@ -29,6 +29,10 @@ typedef struct Inputs {
     const size_t *key_lengths;
     size_t key_count;
     const uint64_t *numbers;          // map: key_count distinct random keys for put
+    const char *path;                 // builder: a diagnostic's file name, "source/module/file.cove"
+    size_t path_len;
+    const int *lines;                 // builder: number_count line numbers from 1 to 5,000
+    const int *columns;               // builder: number_count column numbers from 1 to 120
     const unsigned char *bytes;       // hashes and crc32: 4 KiB of random bytes
     // The case fields, set by a benchmark before each comparison.
     size_t byte_count;                // 16 or 4096
@@ -59,6 +63,13 @@ void cxx_parse_int(Inputs *in, size_t n);
 void cxx_parse_double(Inputs *in, size_t n);
 void cxx_hash(Inputs *in, size_t n);
 void cxx_find(Inputs *in, size_t n);
+void cxx_append_line_absl(Inputs *in, size_t n);
+void cxx_append_line_std(Inputs *in, size_t n);
+void cxx_printf_line_fmt(Inputs *in, size_t n);
+void cxx_fresh_line_fmt(Inputs *in, size_t n);
+void cxx_append_lines_absl(Inputs *in, size_t n);
+void cxx_append_lines_std(Inputs *in, size_t n);
+void cxx_printf_lines_fmt(Inputs *in, size_t n);
 void rust_sort(Inputs *in, size_t n);
 void rust_sort_by(Inputs *in, size_t n);
 void rust_map_get_sip(Inputs *in, size_t n);
@@ -79,6 +90,11 @@ void rust_validate(Inputs *in, size_t n);
 void rust_count(Inputs *in, size_t n);
 void rust_find_memmem(Inputs *in, size_t n);
 void rust_find_str(Inputs *in, size_t n);
+void rust_append_line(Inputs *in, size_t n);
+void rust_printf_line(Inputs *in, size_t n);
+void rust_fresh_line(Inputs *in, size_t n);
+void rust_append_lines(Inputs *in, size_t n);
+void rust_printf_lines(Inputs *in, size_t n);
 void zig_sort(Inputs *in, size_t n);
 void zig_sort_by(Inputs *in, size_t n);
 void zig_map_get(Inputs *in, size_t n);
@@ -94,6 +110,11 @@ void zig_crc32(Inputs *in, size_t n);
 void zig_validate(Inputs *in, size_t n);
 void zig_count(Inputs *in, size_t n);
 void zig_find(Inputs *in, size_t n);
+void zig_append_line(Inputs *in, size_t n);
+void zig_print_line(Inputs *in, size_t n);
+void zig_fresh_line(Inputs *in, size_t n);
+void zig_append_lines(Inputs *in, size_t n);
+void zig_print_lines(Inputs *in, size_t n);
 
 // The maps of the get loops, built from in's keys before a comparison and freed after it.
 void *cxx_map_new(const Inputs *in);

@@ -3,11 +3,12 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::string's API (docs/std/string.md): Str views and String, the owning null-terminated byte string, on the heap,
-// from an arena and from a counting allocator that can be told to fail.
+// from an arena and from a counting allocator that can be told to fail; Builder, which keeps its first failure, and
+// Writer.
 import std::error { Error, OUT_OF_MEMORY, STD };
 import std::mem { Allocator };
 import std::mem::arena { Arena, GUARD_SIZE };
-import std::string { Str, String, view, NOT_FOUND, INLINE_CAPACITY };
+import std::string { Str, String, Builder, Writer, view, NOT_FOUND, INLINE_CAPACITY };
 import std::types;
 import std::test;
 import std::libc::io as cio;
@@ -848,4 +849,244 @@ static void fill_and_empty(Counter *counter, String *s, Str text, size_t capacit
 [[test]] void expect_abort_takes_a_zero_str() {
     test::expect_abort((Str){});
     abort();
+}
+
+[[test]] void a_builder_appends_texts_and_bytes() {
+    Builder b = {};
+    test::equal<size_t>(sizeof(Builder), 40);
+    b.append("ab");
+    b.append_byte('c');
+    b.append("");
+    b.append((Str){});
+    test::equal_text(b.as_str(), "abc");
+    test::succeeded(b.error());
+    test::equal<size_t>(b.len(), 3);
+    b.free();
+}
+
+[[test]] void a_builder_grows_as_a_string_does_from_55_bytes() {
+    Builder b = {};
+    String s = {};
+
+    for (int i = 0; i < 1000; i++) {
+        b.append("0123456789");
+        test::succeeded(s.append("0123456789"));
+
+        // The capacity after the first growths: 48 rounded up, then twice the capacity, rounded.
+        if (i == 0) {
+            test::equal<size_t>(b.capacity(), 55);
+        } else if (i == 6) {
+            test::equal<size_t>(b.capacity(), 119);
+        } else if (i == 12) {
+            test::equal<size_t>(b.capacity(), 247);
+        }
+    }
+
+    test::succeeded(b.error());
+    test::equal<size_t>(b.len(), 10000);
+    test::check(b.as_str().equals(s.as_str()));
+    b.free();
+    s.free();
+}
+
+[[test]] void a_builder_keeps_its_first_failure() {
+    Builder b = Builder::make(&mem::failing);
+    b.append("ab");
+    test::equal_text(b.as_str(), "");
+    test::check(b.error().is(OUT_OF_MEMORY, STD));
+
+    // Nothing more is tried: the failure stays, and a writer returns it too.
+    b.append_byte('c');
+    test::equal_text(b.as_str(), "");
+    test::check(b.error().is(OUT_OF_MEMORY, STD));
+    test::check(b.writer().write("d").is(OUT_OF_MEMORY, STD));
+    test::equal_text(b.as_str(), "");
+
+    // clear forgets it, and the next append fails again.
+    b.clear();
+    test::succeeded(b.error());
+    test::equal_text(b.as_str(), "");
+    b.append("e");
+    test::check(b.error().is(OUT_OF_MEMORY, STD));
+
+    // On a fixed buffer that overflowed, clear makes the room usable again.
+    char local[4];
+    Builder f = Builder::over(local, sizeof(local), &mem::failing);
+    f.append("abcd");
+    test::check(f.error().is(OUT_OF_MEMORY, STD));
+    f.clear();
+    f.append("abc");
+    test::succeeded(f.error());
+    test::equal_text(f.as_str(), "abc");
+}
+
+[[test]] void a_builder_over_a_buffer_with_the_failing_allocator_is_fixed() {
+    char local[16];
+    Builder b = Builder::over(local, sizeof(local), &mem::failing);
+
+    // Fifteen bytes and the terminator fit.
+    for (int i = 0; i < 15; i++) {
+        b.append_byte((char)('a' + i));
+    }
+
+    test::succeeded(b.error());
+    test::check(b.as_str().data == local);
+    test::equal_c_text(b.data(), "abcdefghijklmno");
+
+    // The sixteenth does not, and the text before it is kept.
+    b.append_byte('p');
+    test::check(b.error().is(OUT_OF_MEMORY, STD));
+    test::equal_text(b.as_str(), "abcdefghijklmno");
+}
+
+[[test]] void a_builder_moves_out_of_its_buffer_and_never_frees_it() {
+    Counter counter = {};
+    Allocator counted = { &counter, &counted_functions };
+    char local[16];
+    Builder b = Builder::over(local, sizeof(local), &counted);
+
+    b.append("0123456789");
+    test::equal<int>(counter.calls, 0);
+    b.append("abcdefghij");
+    test::succeeded(b.error());
+    test::check(b.as_str().data != local);
+    test::equal_text(b.as_str(), "0123456789abcdefghij");
+
+    // The first capacity, 48, is more than twice the 15 bytes the buffer held: rounded up, a block of 56 bytes.
+    test::equal<int>(counter.blocks, 1);
+    test::equal<size_t>(counter.asked, 56);
+
+    // free gives back the block only, and local keeps what was written to it.
+    char before[16];
+    memcpy(before, local, sizeof(local));
+    b.free();
+    test::equal<int>(counter.blocks, 0);
+    test::equal<size_t>(counter.freed, 56);
+    test::check(memcmp(before, local, sizeof(local)) == 0);
+}
+
+[[test]] void a_builder_over_no_bytes_is_made_from_its_allocator() {
+    char local[1];
+    Builder b = Builder::over(local, 0, nullptr);
+    test::check(b.as_str().data == nullptr);
+    test::equal<size_t>(b.capacity(), 0);
+    test::equal_c_text(b.data(), "");
+    b.append("ab");
+    test::equal<size_t>(b.capacity(), 55);
+    test::check(b.as_str().data != local);
+    b.free();
+}
+
+[[test]] void a_builder_reserves_exactly() {
+    Builder b = {};
+    b.reserve(100);
+    test::equal<size_t>(b.capacity(), 100);
+    b.reserve(50);
+    test::equal<size_t>(b.capacity(), 100);
+    test::succeeded(b.error());
+
+    // PTRDIFF_MAX is the first capacity refused before the allocator is asked.
+    b.reserve((size_t)PTRDIFF_MAX);
+    test::check(b.error().is(OUT_OF_MEMORY, STD));
+    test::equal<size_t>(b.capacity(), 100);
+    b.free();
+}
+
+[[test]] void a_builder_gives_spare_room_and_commits_it() {
+    Builder b = {};
+    b.append("ab");
+    char *room = b.spare(10);
+    test::require(room != nullptr);
+    memcpy(room, "cdef", 4);
+    b.commit(4);
+    test::equal_text(b.as_str(), "abcdef");
+    b.free();
+
+    Builder failed = Builder::make(&mem::failing);
+    failed.append("x");
+    test::check(failed.spare(1) == nullptr);
+}
+
+[[test]] void a_builders_data_is_terminated() {
+    Builder b = {};
+    test::equal_c_text(b.data(), "");
+    b.append("hi");
+    test::equal_c_text(b.data(), "hi");
+    test::equal<char>(b.data()[2], '\0');
+    b.free();
+}
+
+[[test]] void finish_hands_a_builders_block_to_a_string() {
+    Counter counter = {};
+    Allocator counted = { &counter, &counted_functions };
+    Builder b = Builder::make(&counted);
+    b.append("012345678901234567890123456789");
+    const char *block = b.as_str().data;
+
+    String s, string::Error e = b.finish();
+    test::succeeded(e);
+    test::check(s.data() == block);
+    test::equal<size_t>(s.len(), 30);
+    test::equal_c_text(s.data(), "012345678901234567890123456789");
+    test::equal<int>(counter.blocks, 1);
+
+    // The builder is empty, and still allocates from counted.
+    test::equal<size_t>(b.len(), 0);
+    test::equal_c_text(b.data(), "");
+    b.append("x");
+    test::equal<int>(counter.blocks, 2);
+    b.free();
+
+    // The String frees the block with the size the builder allocated.
+    s.free();
+    test::equal<int>(counter.blocks, 0);
+    test::equal<size_t>(counter.freed, 56);
+}
+
+[[test]] void finish_copies_a_buffers_text_and_frees_after_a_failure() {
+    char local[16];
+    Builder b = Builder::over(local, sizeof(local), nullptr);
+    b.append("hello");
+
+    String s, string::Error e = b.finish();
+    test::succeeded(e);
+    test::equal_c_text(s.data(), "hello");
+    test::check(points_into(s.data(), &s, sizeof(s)));    // inline
+    s.free();
+
+    // A failed builder gives an empty String and its failure, and frees its block.
+    Counter counter = {};
+    Allocator counted = { &counter, &counted_functions };
+    Builder failed = Builder::make(&counted);
+    failed.append("abc");
+    failed.reserve((size_t)PTRDIFF_MAX);
+    String none, string::Error kept = failed.finish();
+    test::check(kept.is(OUT_OF_MEMORY, STD));
+    test::equal<size_t>(none.len(), 0);
+    test::equal<int>(counter.blocks, 0);
+    none.free();
+}
+
+[[test]] void a_builder_frees_once() {
+    Builder b = {};
+    b.append("0123456789012345678901234567890123456789");
+    b.free();
+    test::equal<size_t>(b.len(), 0);
+    test::equal<size_t>(b.capacity(), 0);
+    b.free();
+    test::equal_c_text(b.data(), "");
+}
+
+[[test]] void a_builder_is_written_through_its_writer() {
+    Builder b = {};
+    Writer w = b.writer();
+    test::succeeded(w.write("ab"));
+    test::succeeded(w.write_byte('c'));
+    test::equal_text(b.as_str(), "abc");
+    b.free();
+
+    Builder failing = Builder::make(&mem::failing);
+    Writer f = failing.writer();
+    test::check(f.write("ab").is(OUT_OF_MEMORY, STD));
+    test::check(f.write_byte('c').is(OUT_OF_MEMORY, STD));
 }

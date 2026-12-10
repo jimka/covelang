@@ -34,16 +34,19 @@
 // CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 // THE SOFTWARE.
 
-// std::fmt: numbers as text, into a caller's buffer of `BUFFER_SIZE` bytes or appended to a String, and back from a
-// Str: integers, the shortest decimal that reads back as a double or float, and the double or float nearest a decimal;
-// see the standard library reference, docs/std/fmt.md in the Cove repository. Nothing allocates but a String's
-// growth, and nothing reads the locale.
+// std::fmt: numbers as text, into a caller's buffer of `BUFFER_SIZE` bytes, appended to a String or a
+// string::Builder or written to a string::Writer, and back from a Str: integers, the shortest decimal that reads back
+// as a double or float, and the double or float nearest a decimal; and Builder's printf. See the standard library
+// reference, docs/std/fmt.md in the Cove repository. Nothing allocates but a String's or Builder's growth, and nothing
+// reads the locale but the conversions printf leaves to vsnprintf.
 import std::libc::stddef { size_t };
 import std::libc::stdint { int32_t, int64_t, uint64_t, uint32_t, INT64_MAX, UINT32_MAX, UINT64_MAX };
 import std::libc::string as cstring;    // memcpy and memset; `as`, since std::string binds `string`
 import std::libc::assert;
 import std::error { Error };
-import std::string { Str, String };
+import std::string { Str, String, Builder, Writer };
+import std::libc::io;
+import std::libc::varargs;
 import std::text::ascii;
 import std::fmt::pow10;
 // Importers get size_t, int64_t, uint64_t and fmt::Error, the types the functions return.
@@ -512,6 +515,314 @@ inline Error append_float(String *s, float value) {
     size_t len = format_float(text, value);
 
     return s.append((Str){ text, len });
+}
+
+impl Builder {
+    // With room for any number, the text is written in place; near the end, the exact text is appended instead, so
+    // that a fixed buffer fills to its last byte.
+
+    /** Appends `format_int`'s text of `value`, as `Builder::append` does. */
+    inline void append_int(int64_t value) {
+        if (self.capacity() - self.len() < BUFFER_SIZE) {
+            char text[BUFFER_SIZE];
+            self.append((Str){ text, format_int(text, value) });
+
+            return;
+        }
+
+        char *out = self.spare(BUFFER_SIZE);
+
+        if (out != nullptr) {
+            self.commit(format_int(out, value));
+        }
+    }
+
+    /** Appends `format_uint`'s text of `value`, as `Builder::append` does. */
+    inline void append_uint(uint64_t value) {
+        if (self.capacity() - self.len() < BUFFER_SIZE) {
+            char text[BUFFER_SIZE];
+            self.append((Str){ text, format_uint(text, value) });
+
+            return;
+        }
+
+        char *out = self.spare(BUFFER_SIZE);
+
+        if (out != nullptr) {
+            self.commit(format_uint(out, value));
+        }
+    }
+
+    /** Appends `format_double`'s text of `value`, as `Builder::append` does. */
+    inline void append_double(double value) {
+        if (self.capacity() - self.len() < BUFFER_SIZE) {
+            char text[BUFFER_SIZE];
+            self.append((Str){ text, format_double(text, value) });
+
+            return;
+        }
+
+        char *out = self.spare(BUFFER_SIZE);
+
+        if (out != nullptr) {
+            self.commit(format_double(out, value));
+        }
+    }
+
+    /** Appends `format_float`'s text of `value`, as `Builder::append` does. */
+    inline void append_float(float value) {
+        if (self.capacity() - self.len() < BUFFER_SIZE) {
+            char text[BUFFER_SIZE];
+            self.append((Str){ text, format_float(text, value) });
+
+            return;
+        }
+
+        char *out = self.spare(BUFFER_SIZE);
+
+        if (out != nullptr) {
+            self.commit(format_float(out, value));
+        }
+    }
+
+    /**
+     * Appends `format` and the arguments after it, the bytes `vsnprintf` writes, unless a failure is kept. It writes
+     * `%d`, `%i` and `%u`, with at most one `z` or up to two `l`s, and `%c`, `%s`, `%.*s` and `%%` itself, with no flag
+     * or width, a null `%s` as glibc does; at any other conversion, `vsnprintf` writes the rest of the format, and its
+     * failure is kept. Each piece, a literal run or a conversion, is appended whole or not at all: OUT_OF_MEMORY is
+     * kept, with the text before the piece, when a growth fails.
+     */
+    [[gnu::format(printf, 2, 3)]] void printf(const char *format, ...args) {
+        // The indexes in gnu::format count the hidden self as parameter 1. Every va_arg stays in this function: after
+        // a helper reads from a va_list passed to it, the caller's is indeterminate (C23 7.16), and on AArch64, where
+        // va_list is a struct passed by value, it has not moved past what the helper read.
+        const char *p = format;
+
+        while (*p != '\0' && !self.error().failed()) {
+            // A literal run in one step of LITERAL_STEP bytes, a bound the compiler knows, while the room holds one,
+            // which measured 12 to 27% faster than a step bounded by the room on a file of generated C; else
+            // append_literal.
+            if (*p != '%') {
+                size_t i = 0;
+
+                if (self.capacity() - self.len() >= LITERAL_STEP) {
+                    char *out = self.spare(LITERAL_STEP);
+
+                    for (; i < LITERAL_STEP && p[i] != '\0' && p[i] != '%'; i++) {
+                        out[i] = p[i];
+                    }
+                }
+
+                if (i != 0 && i < LITERAL_STEP) {
+                    self.commit(i);
+                    p += i;
+                } else {
+                    p = append_literal(self, p);
+                }
+
+                continue;
+            }
+
+            const char *c = fast_conversion(p + 1);
+
+            if (c == nullptr) {
+                // p is the rest of the caller's format, which -Wformat=2 cannot see as one.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wformat-nonliteral"
+                print_rest(self, p, args);
+#pragma clang diagnostic pop
+
+                return;
+            }
+
+            // The length modifier is the bytes between the '%' and c: none, `z`, `l` or `ll`.
+            switch (*c) {
+            case 'd':
+            case 'i':
+                self.append_int(c == p + 1   ? va_arg(args, int)
+                                : p[1] == 'z' ? va_arg(args, ptrdiff_t)
+                                : c == p + 2  ? va_arg(args, long)
+                                              : va_arg(args, long long));
+                break;
+            case 'u':
+                self.append_uint(c == p + 1   ? va_arg(args, unsigned)
+                                 : p[1] == 'z' ? va_arg(args, size_t)
+                                 : c == p + 2  ? va_arg(args, unsigned long)
+                                               : va_arg(args, unsigned long long));
+                break;
+            case 'c':
+                self.append_byte((char)(unsigned char)va_arg(args, int));
+                break;
+            case '%':
+                self.append_byte('%');
+                break;
+            default: {    // 's', of %s or %.*s
+                int precision = c[-1] == '*' ? va_arg(args, int) : -1;
+                append_c_text(self, va_arg(args, const char *), precision);
+                break;
+            }
+            }
+
+            p = c + 1;
+        }
+    }
+}
+
+/**
+ * The longest literal run `Builder::printf` copies in one step while it scans: the copy tests its end once per byte,
+ * and most literal runs of a format are shorter, so that most take one step.
+ */
+static constexpr size_t LITERAL_STEP = 64;
+
+/**
+ * The conversion character of the conversion at `p`, just past a `%`, when `Builder::printf` writes it itself: `d`, `i`
+ * or `u` after at most one `z` or up to two `l`s, or `c`, `s` or `%` with no modifier, or the `s` of `.*s`. Null for
+ * any other form, which `vsnprintf` writes.
+ */
+static const char *fast_conversion(const char *p) {
+    const char *c = p;
+
+    if (*c == 'z') {
+        c++;
+    } else {
+        while (*c == 'l' && c - p < 2) {
+            c++;
+        }
+    }
+
+    if (*c == 'd' || *c == 'i' || *c == 'u') {
+        return c;
+    }
+
+    if (c != p) {
+        return nullptr;
+    }
+
+    if (*c == 'c' || *c == 's' || *c == '%') {
+        return c;
+    }
+
+    return c[0] == '.' && c[1] == '*' && c[2] == 's' ? c + 2 : nullptr;
+}
+
+/**
+ * Appends the literal run at `p`, up to the next `%` or the format's end, whole or not at all, and returns where it
+ * ends: `Builder::printf`'s path for a run longer than its step, or a builder with less room than one. It is copied
+ * while it is scanned, into the room the builder has; a run longer than the room is appended whole, growing once.
+ */
+static const char *append_literal(Builder *b, const char *p) {
+    size_t room = b.capacity() - b.len();
+
+    if (room != 0) {
+        char *out = b.spare(room);    // within the room: no growth
+        size_t i = 0;
+
+        // One compare for most bytes: letters, digits and most punctuation lie above '%'.
+        for (; i < room; i++) {
+            char c = p[i];
+
+            if ((unsigned char)c <= '%' && (c == '\0' || c == '%')) {
+                break;
+            }
+
+            out[i] = c;
+        }
+
+        if (p[i] == '\0' || p[i] == '%') {
+            b.commit(i);
+
+            return p + i;
+        }
+    }
+
+    size_t n = strcspn(p, "%");
+    b.append((Str){ p, n });
+
+    return p + n;
+}
+
+/**
+ * Appends the C string `s`, at most `precision` bytes of it unless `precision` is negative, as glibc writes `%s` and
+ * `%.*s`. C leaves a null `s` undefined; glibc writes `(null)` when it fits the precision whole, else nothing.
+ */
+static void append_c_text(Builder *b, const char *s, int precision) {
+    if (s == nullptr) {
+        if (precision < 0 || precision >= 6) {    // 6: the bytes of "(null)"
+            b.append("(null)");
+        }
+
+        return;
+    }
+
+    const char *end = precision < 0 ? nullptr : memchr(s, '\0', (size_t)precision);
+    size_t n = precision < 0 ? strlen(s) : end == nullptr ? (size_t)precision : (size_t)(end - s);
+    b.append((Str){ s, n });
+}
+
+/**
+ * Appends what `vsnprintf` writes for the rest of a format, from the `%` at `format`, with the arguments `args` has
+ * not given yet; called while no failure is kept. It writes into the room the builder has, and a second time, after a
+ * growth, when the text does not fit; its failure, EOVERFLOW or EILSEQ, is kept.
+ */
+[[gnu::format(printf, 2, 0)]] static void print_rest(Builder *b, const char *format, va_list args) {
+    size_t room = b.capacity() - b.len();
+    char *at = room == 0 ? nullptr : b.spare(room);    // within the room, with the terminator's byte: no growth
+    va_list copy;
+    va_copy(copy, args);    // the first call reads the arguments, and the second needs them again
+    int written = vsnprintf(at, at == nullptr ? 0 : room + 1, format, copy);
+    va_end(copy);
+
+    if (written < 0) {
+        b.fail(error::from_errno());
+
+        return;
+    }
+
+    size_t n = (size_t)written;
+
+    if (n > room) {
+        at = b.spare(n);
+
+        if (at == nullptr) {
+            return;
+        }
+
+        vsnprintf(at, n + 1, format, args);
+    }
+
+    b.commit(n);
+}
+
+impl Writer {
+    // Each formats into a buffer on the stack and makes one write.
+
+    /** Writes `format_int`'s text of `value`: the writer's first failure, or success. */
+    [[discardable]] inline Error write_int(int64_t value) const {
+        char text[BUFFER_SIZE];
+
+        return self.write((Str){ text, format_int(text, value) });
+    }
+
+    /** Writes `format_uint`'s text of `value`: the writer's first failure, or success. */
+    [[discardable]] inline Error write_uint(uint64_t value) const {
+        char text[BUFFER_SIZE];
+
+        return self.write((Str){ text, format_uint(text, value) });
+    }
+
+    /** Writes `format_double`'s text of `value`: the writer's first failure, or success. */
+    [[discardable]] inline Error write_double(double value) const {
+        char text[BUFFER_SIZE];
+
+        return self.write((Str){ text, format_double(text, value) });
+    }
+
+    /** Writes `format_float`'s text of `value`: the writer's first failure, or success. */
+    [[discardable]] inline Error write_float(float value) const {
+        char text[BUFFER_SIZE];
+
+        return self.write((Str){ text, format_float(text, value) });
+    }
 }
 
 // Numbers from text. Each parser reads a whole Str, so anything after the number is an error, and returns the value,

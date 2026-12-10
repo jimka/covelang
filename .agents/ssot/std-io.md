@@ -8,4 +8,4 @@ A readable API of its own over `stdio.h`, passing on six of its names and `Error
 
 ## Plan choices
 
-Plan choices, not the user's and open to change: `write_bytes` returning only an `Error`, and no `eof()` or `error()`.
+Plan choices, not the user's and open to change: `write_bytes` returning only an `Error`, and no `eof()` or `error()`. From plan `std-string-builder` (2026-12-06), not the user's: `FileWriter` puts a stream behind `string::Writer`, keeping the first failure of its writes; `std::io` imports `std::string` and passes on `Writer`, the type `writer()` returns ([Writers](writers.md)).

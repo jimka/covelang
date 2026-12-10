@@ -2,10 +2,12 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::string: Str, a view of bytes, and String, an owning null-terminated byte string with short contents kept inline;
-// see the standard library reference, docs/std/string.md in the Cove repository. Strings are bytes, conventionally
-// UTF-8. Its thin functions are `inline` (spec 7.5).
+// std::string: Str, a view of bytes, String, an owning null-terminated byte string with short contents kept inline,
+// Builder, text built by appending that keeps its first failure, and Writer, the interface of anything bytes are
+// written to; see the standard library reference, docs/std/string.md in the Cove repository. Strings are bytes,
+// conventionally UTF-8. Its thin functions are `inline` (spec 7.5).
 import std::libc::stddef { size_t };
+import std::libc::assert;
 import std::error { Error };
 import std::libc::stdint;
 import std::libc::string;
@@ -401,3 +403,285 @@ impl ops::Eq for String {
     /** Whether `*other` holds the same bytes. */
     inline bool equals(const Self *other) const { return self.as_str().equals(other.as_str()); }
 }
+
+/** A writer's function, in C's convention for the bytes. */
+struct WriterFunctions {
+    /** Writes the `len` bytes at `data`, which may be null when `len` is 0: the writer's first failure, or success. */
+    Error (*write)(void *context, const char *data, size_t len);
+}
+
+/**
+ * A destination for bytes: the state its function changes, and the table of that function. A write writes all its
+ * bytes or fails; once one has failed, the writer keeps that `Error`, and each later write writes nothing and returns
+ * it. The code that owns the writer's sink reads the failure from the sink, once.
+ */
+struct Writer {
+    void *context;                       // the writer's own state, passed to its function
+    const WriterFunctions *functions;    // what writes
+}
+
+impl Writer {
+    /** Writes `text`: the writer's first failure, or success. */
+    [[discardable]] inline Error write(Str text) const {
+        return self.functions.write(self.context, text.data, text.len);
+    }
+
+    /** Writes the byte `c`, as `write` does. */
+    [[discardable]] inline Error write_byte(char c) const { return self.functions.write(self.context, &c, 1); }
+}
+
+/**
+ * Text built by appending, which keeps its first failure: once an append fails, the later ones do nothing, and the
+ * owner reads the failure once, from `error()` or `finish()`. A zero-initialized Builder is empty and allocates from
+ * `mem::heap`; a Builder has one owner, since a copy shares its block.
+ */
+struct Builder {
+    char *_ptr;          // the text, then room: _cap bytes and one for a terminator; null before the first growth
+    size_t _len;         // bytes of text
+    size_t _cap;         // bytes the text may fill before growing, not counting the terminator's byte
+    uintptr_t _alloc;    // the `const Allocator *`, null for `mem::heap`; bit 0 set while _ptr is its block
+    Error _error;        // the first failure, or success
+}
+
+static_assert(sizeof(Builder) == 4 * sizeof(size_t) + sizeof(Error), "a Builder is 40 bytes on 64-bit targets");
+
+/**
+ * The capacity of a builder's first block, before the rounding that makes it 55: a block of 56 bytes, which glibc
+ * serves from a chunk of 64, as String's first block past its inline bytes.
+ */
+static constexpr size_t FIRST_CAPACITY = 48;
+
+impl Builder {
+    /** An empty builder that allocates from alloc, null meaning mem::heap; alloc must outlive it. */
+    static inline Self make(const Allocator *alloc) { return (Self){ ._alloc = (uintptr_t)alloc }; }
+
+    /**
+     * An empty builder over the `size` bytes at `buffer`, which it fills before it allocates from alloc, null meaning
+     * mem::heap; a size of 0 is `make(alloc)`. One byte of the buffer is kept for the terminator. With `&mem::failing`,
+     * it is a fixed buffer: the append that does not fit fails with OUT_OF_MEMORY. The buffer is never freed.
+     */
+    static inline Self over(char *buffer, size_t size, const Allocator *alloc) {
+        return size == 0 ? Self::make(alloc) : (Self){ buffer, 0, size - 1, (uintptr_t)alloc, (Error){} };
+    }
+
+    /** The bytes of text. */
+    inline size_t len() const { return self._len; }
+
+    /** The bytes the text may fill before the builder grows, not counting the terminator's byte. */
+    inline size_t capacity() const { return self._cap; }
+
+    /** A view of the text. Valid until the builder grows, is cleared, finished or freed. */
+    inline Str as_str() const { return (Str){ self._ptr, self._len }; }
+
+    /** The text, null-terminated: it writes the terminator, so the text goes to C as it is; "" before any growth. */
+    inline const char *data() {
+        if (self._ptr == nullptr) {
+            return "";
+        }
+
+        self._ptr[self._len] = '\0';
+
+        return self._ptr;
+    }
+
+    /** The first failure, or success. */
+    inline Error error() const { return self._error; }
+
+    /** Keeps `e` as the failure, unless one is kept already: for code that fails while it writes into the builder. */
+    inline void fail(Error e) {
+        if (!self._error.failed()) {
+            self._error = e;
+        }
+    }
+
+    /**
+     * Appends text, unless a failure is kept; a growth that fails keeps OUT_OF_MEMORY, the text before it unchanged.
+     * text may point into this builder only when it needs no growth, which reserve can ensure.
+     */
+    inline void append(Str text) {
+        // Its body is kept small, since inline is only a hint: growth and the kept failure are a call of grow.
+        if (__builtin_expect(text.len <= self._cap - self._len && self._error.code == 0, 1)) {
+            if (text.len != 0) {    // an empty Str's data may be null, which memcpy does not take
+                memcpy(self._ptr + self._len, text.data, text.len);
+            }
+
+            self._len += text.len;
+
+            return;
+        }
+
+        char *at = self.grow(text.len);
+
+        if (at != nullptr) {
+            memcpy(at, text.data, text.len);
+            self._len += text.len;
+        }
+    }
+
+    /** Appends the byte c, as append does. */
+    inline void append_byte(char c) {
+        if (__builtin_expect(self._len < self._cap && self._error.code == 0, 1)) {
+            self._ptr[self._len] = c;
+            self._len++;
+
+            return;
+        }
+
+        char *at = self.grow(1);
+
+        if (at != nullptr) {
+            *at = c;
+            self._len++;
+        }
+    }
+
+    /**
+     * Makes room for capacity bytes and the terminator, allocating exactly that when it must grow, unless a failure is
+     * kept. OUT_OF_MEMORY kept, with the text unchanged, when the allocation fails or capacity is PTRDIFF_MAX or more.
+     */
+    void reserve(size_t capacity) {
+        if (self._error.failed() || capacity <= self._cap) {
+            return;
+        }
+
+        if (capacity >= PTRDIFF_MAX) {
+            self._error = (Error){ error::OUT_OF_MEMORY, error::STD };
+
+            return;
+        }
+
+        // A held size of 0 makes grow allocate and copy the text: from no block, or from a caller's buffer.
+        size_t held = (self._alloc & 1) != 0 ? self._cap + 1 : 0;
+        char *block, Error e = list::grow((const Allocator *)(self._alloc & ~(uintptr_t)1), self._ptr, self._len, held,
+                                          capacity + 1, sizeof(char), alignof(char));
+
+        if (e.failed()) {
+            self._error = e;
+
+            return;
+        }
+
+        self._ptr = block;
+        self._cap = capacity;
+        self._alloc |= 1;
+    }
+
+    /**
+     * Room for `n` bytes, `n > 0`, and a terminator after them, at the end of the text, growing as append does; null
+     * once a failure is kept. The bytes written there join the text with commit.
+     */
+    inline char *spare(size_t n) {
+        assert(n > 0);    // so that an empty builder never returns null + 0; debug builds only
+
+        if (__builtin_expect(n <= self._cap - self._len && self._error.code == 0, 1)) {
+            return self._ptr + self._len;
+        }
+
+        return self.grow(n);
+    }
+
+    /** Adds to the text the n bytes written at spare's room; n is at most what spare was asked for. */
+    inline void commit(size_t n) {
+        assert(n <= self._cap - self._len);    // within the room; debug builds only
+        self._len += n;
+    }
+
+    /**
+     * Makes room for `n` more bytes: the growth path of append, append_byte and spare, so call those instead. Null when
+     * a failure is kept, or when it cannot grow, keeping OUT_OF_MEMORY; else the end of the text. It grows to the
+     * largest of the needed length, twice the capacity and FIRST_CAPACITY, rounded up as String's growth is. It is
+     * exported only so that the inline methods can call it (spec 7.5).
+     */
+    [[gnu::noinline]] char *grow(size_t n) {
+        if (self._error.failed()) {
+            return nullptr;
+        }
+
+        if (n > PTRDIFF_MAX - self._len) {    // before _len + n can wrap
+            self._error = (Error){ error::OUT_OF_MEMORY, error::STD };
+
+            return nullptr;
+        }
+
+        size_t want = self._len + n;
+        want = want > 2 * self._cap ? want : 2 * self._cap;
+        want = want > FIRST_CAPACITY ? want : FIRST_CAPACITY;
+        // Rounded up so that the block, with its terminator, is one size_t short of a multiple of 16 bytes, as
+        // String::append_growing rounds: glibc's malloc keeps one size_t of each 16-byte multiple it hands out.
+        self.reserve(((want + sizeof(size_t)) | 15) - sizeof(size_t));
+
+        return self._error.failed() ? nullptr : self._ptr + self._len;
+    }
+
+    /** Empties the builder, keeping its block or buffer, and clears the failure. */
+    inline void clear() {
+        self._len = 0;
+        self._error = (Error){};
+    }
+
+    /**
+     * Gives back a block the builder owns, never a caller's buffer, and leaves it empty with the same allocator and no
+     * failure; a second free does nothing.
+     */
+    inline void free() {
+        uintptr_t alloc = self._alloc & ~(uintptr_t)1;
+
+        if ((self._alloc & 1) != 0) {
+            ((const Allocator *)alloc ?? &mem::heap).free(self._ptr, self._cap + 1, alignof(char));
+        }
+
+        *self = (Builder){ ._alloc = alloc };
+    }
+
+    /**
+     * The text as a String, and the builder's failure; the builder is left empty with the same allocator. The String
+     * takes a block the builder owns, with no copy; a text in a caller's buffer is copied, inline when it fits.
+     * After a failure, the block is freed and the String is empty; copying a buffer's text can fail with OUT_OF_MEMORY
+     * too.
+     */
+    (String, Error) finish() {
+        uintptr_t alloc = self._alloc & ~(uintptr_t)1;
+        String s = String::make((const Allocator *)alloc);
+        Error e = self._error;
+
+        if (e.failed()) {
+            self.free();
+
+            return s, e;
+        }
+
+        if ((self._alloc & 1) != 0) {
+            // Both types free _cap + 1 bytes with alignment 1 and mark the allocator's block with bit 0.
+            self._ptr[self._len] = '\0';
+            s._alloc = self._alloc;
+            s._ptr = self._ptr;
+            s._len = self._len;
+            s._cap = self._cap;
+        } else {
+            e = s.reserve(self._len);
+
+            if (!e.failed() && self._len != 0) {
+                memcpy(s.data(), self._ptr, self._len);
+                s.set_len(self._len);
+            }
+        }
+
+        *self = (Builder){ ._alloc = alloc };
+
+        return s, e;
+    }
+
+    /** This builder behind the Writer interface: each write appends, and returns the builder's first failure. */
+    Writer writer() { return (Writer){ self, &builder_functions }; }
+}
+
+/** A builder's Writer function: appends the bytes to the Builder at context, and returns its first failure. */
+static Error builder_write(void *context, const char *data, size_t len) {
+    Builder *b = context;
+    b.append((Str){ data, len });
+
+    return b._error;
+}
+
+/** A builder's Writer table, which `writer()` points to. */
+static const WriterFunctions builder_functions = { builder_write };

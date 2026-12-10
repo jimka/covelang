@@ -2,9 +2,9 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::mem: Allocator, the allocator interface std containers take from their caller, and mem::heap over malloc;
-// see the standard library reference, docs/std/mem.md in the Cove repository. The arena allocator is
-// std::mem::arena. Its thin methods are inline (spec 7.5).
+// std::mem: Allocator, the allocator interface std containers take from their caller, mem::heap over malloc, and
+// mem::failing, which has no memory; see the standard library reference, docs/std/mem.md in the Cove repository. The
+// arena allocator is std::mem::arena. Its thin methods are inline (spec 7.5).
 import std::libc::stddef { size_t };
 import std::error { Error };
 import std::libc::stdlib;
@@ -75,6 +75,31 @@ static const AllocatorFunctions heap_functions = { heap_allocate, heap_resize, h
 
 /** The allocator over malloc, realloc and free: a container takes &mem::heap. */
 const Allocator heap = { nullptr, &heap_functions };
+
+/** No block: the failing allocator has no memory. */
+static void *failing_allocate([[maybe_unused]] void *context, [[maybe_unused]] size_t size,
+                              [[maybe_unused]] size_t align) {
+    return nullptr;
+}
+
+/** No block, so `p` stays valid and unchanged: the failing allocator has no memory. */
+static void *failing_resize([[maybe_unused]] void *context, [[maybe_unused]] void *p, [[maybe_unused]] size_t old_size,
+                            [[maybe_unused]] size_t new_size, [[maybe_unused]] size_t align) {
+    return nullptr;
+}
+
+/** Nothing: the failing allocator hands out no block to take back. */
+static void failing_free([[maybe_unused]] void *context, [[maybe_unused]] void *p, [[maybe_unused]] size_t size,
+                         [[maybe_unused]] size_t align) {}
+
+/** The failing allocator's functions, which `mem::failing` points to. */
+static const AllocatorFunctions failing_functions = { failing_allocate, failing_resize, failing_free };
+
+/**
+ * The allocator with no memory: `allocate` and `resize` return null, `free` does nothing. A `string::Builder` over a
+ * caller's array with it is a fixed buffer, and a container given it tests its failure paths.
+ */
+const Allocator failing = { nullptr, &failing_functions };
 
 impl Allocator {
     /**
