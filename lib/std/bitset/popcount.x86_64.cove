@@ -1,0 +1,176 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::bitset::popcount on x86-64: the set bits of an array of 64-bit words, by one of three kernels compiled into
+// every build: Harley–Seal's carry-save adders over 16 vectors of four words a step (Muła, Kurz and Lemire, "Faster
+// population counts using AVX2 instructions", 2018) in SSE2 pairs or in AVX2, or AVX-512's vpopcntq. The build's flags
+// choose where they enable the widest; otherwise each call asks the processor for a wider kernel than the flags',
+// unless the build defines COVE_STD_NO_RUNTIME_SIMD. See docs/std/bitset.md and the Instruction sets section of
+// docs/build.md in the Cove repository.
+import std::libc::stddef { size_t };
+import std::libc::stdint;
+import std::libc::string;    // memcpy
+import std::slice { Slice };
+import std::types::vector { Vec4u64 };
+import c "immintrin.h" { __m512i };
+// Importers get size_t, popcount::uint64_t and Slice, the types of count's parameter and result.
+export { size_t, stdint::uint64_t, Slice };
+
+enum : size_t {
+    LANES = 4,              // words per vector: 32 bytes, one AVX2 register or two SSE2 ones
+    BLOCK = 16 * LANES,     // words Harley–Seal takes a step: 16 vectors, which the adders fold into one of weight 16
+};
+
+/**
+ * The kernels `count` chooses from, narrowest first, so a wider kernel compares greater; this file's own, not the
+ * leaf's API.
+ */
+enum Kernel {
+    KERNEL_SSE2,         // Harley–Seal in SSE2 pairs: every x86-64 processor
+    KERNEL_AVX2,         // Harley–Seal in AVX2 registers
+    KERNEL_VPOPCNTDQ,    // AVX-512's vpopcntq, eight words an instruction
+};
+
+#if defined(__AVX512VPOPCNTDQ__) && defined(__AVX512F__)
+/**
+ * The widest kernel the build's flags enable: AVX-512 VPOPCNTDQ (-mavx512vpopcntdq, -march=znver4), the widest this
+ * file has, which no -march=x86-64-vN level enables, so a processor without it cannot run this build.
+ */
+static constexpr Kernel FLAGS_KERNEL = KERNEL_VPOPCNTDQ;
+#elif defined(__AVX2__)
+/** The widest kernel the build's flags enable: AVX2 (-march=x86-64-v3 or later), without VPOPCNTDQ. */
+static constexpr Kernel FLAGS_KERNEL = KERNEL_AVX2;
+#else
+/** The widest kernel the build's flags enable: SSE2, every x86-64 processor's, as they do not enable AVX2. */
+static constexpr Kernel FLAGS_KERNEL = KERNEL_SSE2;
+#endif
+
+/**
+ * The kernel `count` runs: `FLAGS_KERNEL` when the flags enable VPOPCNTDQ, the widest, or the build defines
+ * COVE_STD_NO_RUNTIME_SIMD; else the widest this processor runs, read from the features the runtime library reads once
+ * at startup, so each call costs a few loads and tests. A processor that runs the build has at least the flags' kernel.
+ */
+static inline Kernel kernel_kind() {
+#if (defined(__AVX512VPOPCNTDQ__) && defined(__AVX512F__)) || defined(COVE_STD_NO_RUNTIME_SIMD)
+    return FLAGS_KERNEL;
+#else
+    if (__builtin_cpu_supports("avx512vpopcntdq")) {
+        return KERNEL_VPOPCNTDQ;
+    }
+
+    return __builtin_cpu_supports("avx2") ? KERNEL_AVX2 : FLAGS_KERNEL;
+#endif
+}
+
+/**
+ * A carry-save adder: adds `*b` and `*c` to `*sum`, bit by bit, leaving the sum bits in `*sum` and the carries in
+ * `*carry`. Pointers, so no vector of 32 bytes is passed by value without AVX, which changes the C ABI.
+ */
+static inline void add(Vec4u64 *carry, Vec4u64 *sum, const Vec4u64 *b, const Vec4u64 *c) {
+    Vec4u64 half = *sum ^ *b;
+    *carry = (*sum & *b) | (half & *c);
+    *sum = half ^ *c;
+}
+
+/** Adds the two vectors at `words`, which need only uint64_t's alignment, to `*sum`, as `add` does. */
+static inline void add_words(Vec4u64 *carry, Vec4u64 *sum, const uint64_t *words) {
+    Vec4u64 b;
+    Vec4u64 c;
+    memcpy(&b, words, sizeof(b));
+    memcpy(&c, words + LANES, sizeof(c));
+    add(carry, sum, &b, &c);
+}
+
+/** The set bits of the four words of `*v`; called once per block. */
+static inline size_t lanes(const Vec4u64 *v) {
+    Vec4u64 w = *v;
+
+    return (size_t)(__builtin_popcountll(w[0]) + __builtin_popcountll(w[1]) + __builtin_popcountll(w[2])
+                    + __builtin_popcountll(w[3]));
+}
+
+/** Harley–Seal over the `n` words at `words`, in the instructions of the kernel that inlines it. */
+static inline size_t harley_seal(const uint64_t *words, size_t n) {
+    Vec4u64 ones = {};
+    Vec4u64 twos = {};
+    Vec4u64 fours = {};
+    Vec4u64 eights = {};
+    Vec4u64 twos_a;
+    Vec4u64 twos_b;
+    Vec4u64 fours_a;
+    Vec4u64 fours_b;
+    Vec4u64 eights_a;
+    Vec4u64 eights_b;
+    Vec4u64 sixteens;
+    size_t sixteen_count = 0;    // the bits of weight 16, counted once per block
+    size_t i = 0;
+
+    for (; n - i >= BLOCK; i += BLOCK) {
+        const uint64_t *p = words + i;
+        add_words(&twos_a, &ones, p);
+        add_words(&twos_b, &ones, p + 2 * LANES);
+        add(&fours_a, &twos, &twos_a, &twos_b);
+        add_words(&twos_a, &ones, p + 4 * LANES);
+        add_words(&twos_b, &ones, p + 6 * LANES);
+        add(&fours_b, &twos, &twos_a, &twos_b);
+        add(&eights_a, &fours, &fours_a, &fours_b);
+        add_words(&twos_a, &ones, p + 8 * LANES);
+        add_words(&twos_b, &ones, p + 10 * LANES);
+        add(&fours_a, &twos, &twos_a, &twos_b);
+        add_words(&twos_a, &ones, p + 12 * LANES);
+        add_words(&twos_b, &ones, p + 14 * LANES);
+        add(&fours_b, &twos, &twos_a, &twos_b);
+        add(&eights_b, &fours, &fours_a, &fours_b);
+        add(&sixteens, &eights, &eights_a, &eights_b);
+        sixteen_count += lanes(&sixteens);
+    }
+
+    size_t bits = 16 * sixteen_count + 8 * lanes(&eights) + 4 * lanes(&fours) + 2 * lanes(&twos) + lanes(&ones);
+
+    for (; i < n; i++) {    // the words after the last block, indexed: words may be null when n is 0
+        bits += (size_t)__builtin_popcountll(words[i]);
+    }
+
+    return bits;
+}
+
+/** Harley–Seal in SSE2 pairs. */
+static size_t count_sse2(const uint64_t *words, size_t n) { return harley_seal(words, n); }
+
+/** Harley–Seal in AVX2 registers. */
+[[gnu::target("avx2")]] static size_t count_avx2(const uint64_t *words, size_t n) { return harley_seal(words, n); }
+
+/** vpopcntq over 8 words a step, in two chains, then the rest a word at a time. */
+[[gnu::target("avx512f,avx512vpopcntdq")]] static size_t count_vpopcntdq(const uint64_t *words, size_t n) {
+    __m512i even = _mm512_setzero_si512();    // two sums, so one add does not wait on the other
+    __m512i odd = _mm512_setzero_si512();
+    size_t i = 0;
+
+    for (; n - i >= 16; i += 16) {    // 16: two vectors of 8 words
+        even = _mm512_add_epi64(even, _mm512_popcnt_epi64(_mm512_loadu_si512(words + i)));
+        odd = _mm512_add_epi64(odd, _mm512_popcnt_epi64(_mm512_loadu_si512(words + i + 8)));
+    }
+
+    size_t bits = (size_t)_mm512_reduce_add_epi64(_mm512_add_epi64(even, odd));
+
+    for (; i < n; i++) {    // indexed: words may be null when n is 0
+        bits += (size_t)__builtin_popcountll(words[i]);
+    }
+
+    return bits;
+}
+
+/** The set bits of `words`, whose data need only uint64_t's alignment, by `kernel_kind()`'s kernel. */
+size_t count(Slice<const uint64_t> words) {
+    switch (kernel_kind()) {
+    case KERNEL_VPOPCNTDQ:
+        return count_vpopcntdq(words.data, words.len);
+    case KERNEL_AVX2:
+        return count_avx2(words.data, words.len);
+    case KERNEL_SSE2:
+        return count_sse2(words.data, words.len);
+    }
+
+    return count_sse2(words.data, words.len);
+}

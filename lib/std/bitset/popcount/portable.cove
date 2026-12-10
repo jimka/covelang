@@ -1,0 +1,24 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::bitset::popcount::portable: the set bits of an array of 64-bit words, a word at a time; see the standard
+// library reference, docs/std/bitset.md in the Cove repository. std::bitset::popcount passes it on where no target file
+// replaces it: the C compiler turns the loop into Neon's `cnt` on AArch64, and into `popcnt` or `vpopcntq` where a
+// target's flags allow them.
+import std::libc::stddef { size_t };
+import std::libc::stdint;
+import std::slice { Slice };
+// Importers get size_t, popcount::uint64_t and Slice, the types of count's parameter and result.
+export { size_t, stdint::uint64_t, Slice };
+
+/** The set bits of `words`, whose data need only uint64_t's alignment. */
+size_t count(Slice<const uint64_t> words) {
+    size_t bits = 0;
+
+    for (size_t i = 0; i < words.len; i++) {
+        bits += (size_t)__builtin_popcountll(words.data[i]);
+    }
+
+    return bits;
+}

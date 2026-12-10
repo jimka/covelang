@@ -10,6 +10,7 @@ crate-type = ["staticlib"]
 
 # The versions in cargo's cache, pinned so that every run builds the same code offline.
 [dependencies]
+bit-set = "=0.8.0"
 bumpalo = "=3.20.4"
 crc32fast = "=1.5.2"
 foldhash = "=0.2.0"

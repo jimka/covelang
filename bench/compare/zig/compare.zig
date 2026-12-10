@@ -56,6 +56,11 @@ const Inputs = extern struct {
     bytes: [*c]const u8,
     indexes: [*c]const u32,
     index_count: usize,
+    bit_a: [*c]const u64,
+    bit_b: [*c]const u64,
+    bit_sparse: [*c]const u64,
+    bit_indices: [*c]const u32,
+    bit_count: usize,
     byte_count: usize,
     text: [*c]const u8,
     text_len: usize,
@@ -860,6 +865,118 @@ export fn zig_deque_reads(in: *Inputs, n: usize) void {
     }
 
     in.result = sum;
+}
+
+/// The bit set works' sets: two random halves, a sparse set, and the target of the writes, which starts as bits_a;
+/// filled from the inputs' words by loadBits.
+var bits_a: std.DynamicBitSet = undefined;
+var bits_b: std.DynamicBitSet = undefined;
+var bits_sparse: std.DynamicBitSet = undefined;
+var bits_target: std.DynamicBitSet = undefined;
+
+/// Whether loadBits has filled the sets.
+var bits_loaded = false;
+
+/// A DynamicBitSet of in.bit_count bits holding the set bits of the words at `words`, copied into its masks, which
+/// are usize, 64 bits on every target bench-compare runs on.
+fn bitsOf(in: *const Inputs, words: [*c]const u64) std.DynamicBitSet {
+    var s = std.DynamicBitSet.initEmpty(c_allocator, in.bit_count) catch @panic("out of memory");
+    const masks = in.bit_count / @bitSizeOf(std.DynamicBitSet.MaskInt);
+    const from: [*]const std.DynamicBitSet.MaskInt = @ptrCast(words);
+    @memcpy(s.unmanaged.masks[0..masks], from[0..masks]);
+    return s;
+}
+
+/// Fills the sets from in's words on the first call.
+fn loadBits(in: *const Inputs) void {
+    if (bits_loaded) return;
+
+    bits_a = bitsOf(in, in.bit_a);
+    bits_b = bitsOf(in, in.bit_b);
+    bits_sparse = bitsOf(in, in.bit_sparse);
+    bits_target = bitsOf(in, in.bit_a);
+    bits_loaded = true;
+}
+
+/// n times, every one of in.bit_indices set in the target; the answer is its count.
+export fn zig_bits_insert(in: *Inputs, n: usize) void {
+    loadBits(in);
+
+    for (0..n) |_| {
+        keep(&bits_target);
+
+        for (0..in.bit_count) |k| {
+            bits_target.set(in.bit_indices[k]);
+        }
+    }
+
+    in.result = bits_target.count();
+}
+
+/// n times, a test of every one of in.bit_indices in bits_a by isSet; the answer is the last pass's hits.
+export fn zig_bits_contains(in: *Inputs, n: usize) void {
+    loadBits(in);
+    var hits: u64 = 0;
+
+    for (0..n) |_| {
+        keep(&bits_a);
+        hits = 0;
+
+        for (0..in.bit_count) |k| {
+            hits += @intFromBool(bits_a.isSet(in.bit_indices[k]));
+        }
+    }
+
+    in.result = hits;
+}
+
+/// n times, bits_b's elements added to the target by setUnion; the answer is its count.
+export fn zig_bits_union(in: *Inputs, n: usize) void {
+    loadBits(in);
+
+    for (0..n) |_| {
+        keep(&bits_target);
+        bits_target.setUnion(bits_b);
+    }
+
+    in.result = bits_target.count();
+}
+
+/// n times, bits_a's count, the answer.
+export fn zig_bits_count(in: *Inputs, n: usize) void {
+    loadBits(in);
+
+    for (0..n) |_| {
+        keep(&bits_a);
+        in.result = bits_a.count();
+    }
+}
+
+/// n times, the sum of the elements of `s` by its iterator; the answer is the sum.
+fn bitsWalk(in: *Inputs, n: usize, s: *const std.DynamicBitSet) void {
+    for (0..n) |_| {
+        keep(s);
+        var sum: u64 = 0;
+        var it = s.iterator(.{});
+
+        while (it.next()) |e| {
+            sum += e;
+        }
+
+        in.result = sum;
+    }
+}
+
+/// bitsWalk of the sparse set.
+export fn zig_bits_walk_sparse(in: *Inputs, n: usize) void {
+    loadBits(in);
+    bitsWalk(in, n, &bits_sparse);
+}
+
+/// bitsWalk of bits_a, a random half.
+export fn zig_bits_walk_dense(in: *Inputs, n: usize) void {
+    loadBits(in);
+    bitsWalk(in, n, &bits_a);
 }
 
 /// The io works' buffer: 64 KiB, io_test.cove's WRITE_BUFFER, as large on every side.

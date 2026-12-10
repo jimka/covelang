@@ -1,0 +1,10 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::bitset::popcount: the set bits of an array of 64-bit words; see docs/std/bitset.md in the Cove repository. On a
+// target without a file of its own, it is std::bitset::popcount::portable, passed on whole; popcount.x86_64.cove
+// (Harley–Seal over 32-byte vectors in SSE2 or AVX2, or vpopcntq, chosen as std's x86-64 kernels are) stands in for
+// this file with the same exported names and signatures.
+import std::bitset::popcount::portable;
+export std::bitset::popcount::portable;

@@ -18,7 +18,7 @@ The containers planned after this one follow these rules:
 | `Deque<T>` (`std::deque`) | `deque::Iter<const T>`, a walk over both runs, front to back | `deque::Iter<T>` | `as_slices()` gives the two runs read-only, `as_slices_mut()` writable (plan std-ring-buffer) |
 | segmented list | a walk segment by segment | the same, writable | its addresses are stable, as its elements are |
 | ordered map, ordered set | a walk in key order, holding a node and an index | values writable, keys only to free them | as `Map`'s |
-| bit set | a walk whose `next()` gives the next set bit's index, or `SIZE_MAX` after the last | none | its elements have no address, so `SIZE_MAX` stands in for null, as `NOT_FOUND` does in `std::string` |
+| bit set | a walk whose `next()` gives the next set bit's index, or `SIZE_MAX` after the last | none | its elements have no address, so `SIZE_MAX` stands in for null, as `NOT_FOUND` does in `std::string`; built: `bitset::Iter`, in `map::Iter`'s shape (plan std-bit-set) |
 
 ## Known gaps
 

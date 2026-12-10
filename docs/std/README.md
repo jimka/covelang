@@ -39,6 +39,8 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
 - [`std::map`](map.md), hash maps: `Map<K, V>`, open addressing in the Swiss-table style, for keys with `hash::Hash`
   and `ops::Eq`.
 - [`std::set`](set.md), hash sets: `Set<K>`, std::map's table without values.
+- [`std::bitset`](bitset.md), bit sets: `BitSet`, a set of the integers below its size in 64-bit words, with a
+  vectorized count.
 - [`std::fmt`](fmt.md), numbers as text: integers and the shortest round-trip text of floats, into a buffer or a
   `String`, and back from a `Str`: integers in a base, floats correctly rounded.
 - [`std::test`](test.md), what unit tests call: checks that `cove test` reports with their file, line and text.
@@ -71,7 +73,8 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
   A walk is valid as long as the element addresses its container gives are. At `-O2` it compiles to the loop written
   by hand. `List` and `SmallList` give their `Slice`, and a `Slice` is its own walk. `Heap` gives its `Slice<const T>`
   in heap order and has no `iter_mut()`, since a write could break its order. `Deque` gives a walk over its two runs,
-  front to back. `Pool` has none.
+  front to back. A `BitSet`'s elements are integers with no address, so its walk's `next()` gives each one, then
+  `bitset::NOT_FOUND`, and it has no `iter_mut()`. `Pool` has none.
 - Typed arrays: a function that takes or gives an array of `T` uses [`Slice<T>`](slice.md), or `Slice<const T>`
   when it only reads; bytes stay `const void *` and a size, and text stays `Str`. `std::sort`'s functions also keep a
   pointer and a length, for C arrays, and so do the simdutf binding's UTF-16 and UTF-32 functions, after simdutf's C
@@ -90,11 +93,11 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
   reporting it. A view, `Str` or `Slice<T>`, does not own its elements: its accessors are const and give the pointer
   its element type gives, so `Slice<const T>` is the read-only slice.
 - SIMD code is chosen at compile time wherever the build's flags decide, and at run time otherwise: on x86-64,
-  `utf8::validate`, `Str::find` and `crc32::update` compile their wider kernels into every build and ask the processor
-  for one wider than the flags enable, unless the build defines `COVE_STD_NO_RUNTIME_SIMD`. The code is in leaf
-  modules such as `std::map::group` that pass on a `portable` submodule and have target files of the same names;
-  import the `portable` submodule to get the portable code on any target, and see
-  [Instruction sets](../build.md#instruction-sets) for the flags and the macro.
+  `utf8::validate`, `Str::find`, `crc32::update` and `BitSet::count` compile their wider kernels into every build and
+  ask the processor for one wider than the flags enable, unless the build defines `COVE_STD_NO_RUNTIME_SIMD`. The code
+  is in leaf modules such as `std::map::group` that pass on a `portable` submodule and have target files of the same
+  names; import the `portable` submodule to get the portable code on any target, and see [Instruction
+  sets](../build.md#instruction-sets) for the flags and the macro.
 - Every module is one more header context to read when the header cache misses, and a module with nothing to
   compile adds no C file.
 - Doc comments: every declaration has one, module-level declarations, impl functions, trait functions, fields and

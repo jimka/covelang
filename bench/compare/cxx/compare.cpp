@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <atomic>
 #include <bit>
+#include <bitset>
 #include <charconv>
 #include <cstdio>
 #include <cstdlib>
@@ -346,6 +347,51 @@ void deque_push_back(std::deque<int> &q, int x) { q.push_back(x); }
 /** Pushes x at the front of q. */
 void deque_push_front(std::deque<int> &q, int x) { q.push_front(x); }
 
+/** The bit set works' bits, harness.cove's BIT_COUNT; each work checks that in->bit_count is the same. */
+constexpr size_t BIT_COUNT = 1 << 20;
+
+/** A set of BIT_COUNT bits, whose words libstdc++ keeps first and in order, as the inputs hold them. */
+using Bits = std::bitset<BIT_COUNT>;
+static_assert(sizeof(Bits) == BIT_COUNT / 8, "std::bitset holds only its words");
+
+/** The sets: two random halves, a sparse set, and the target of the writes, which starts as bits_a. */
+Bits bits_a;
+Bits bits_b;
+Bits bits_sparse;
+Bits bits_target;
+
+/** Fills the sets from in's words on the first call. */
+void load_bits(const Inputs *in) {
+    static const bool loaded = [in] {
+        if (in->bit_count != BIT_COUNT) {
+            std::fprintf(stderr, "compare.cpp: %zu bits, not %zu\n", in->bit_count, BIT_COUNT);
+            std::abort();
+        }
+
+        std::memcpy(&bits_a, in->bit_a, sizeof(Bits));
+        std::memcpy(&bits_b, in->bit_b, sizeof(Bits));
+        std::memcpy(&bits_sparse, in->bit_sparse, sizeof(Bits));
+        std::memcpy(&bits_target, in->bit_a, sizeof(Bits));
+
+        return true;
+    }();
+    (void)loaded;
+}
+
+/** n times, the sum of the elements of s, walked by _Find_first and _Find_next; the answer is the sum. */
+void bits_walk(Inputs *in, size_t n, const Bits &s) {
+    for (size_t i = 0; i < n; i++) {
+        keep(&s);
+        uint64_t sum = 0;
+
+        for (size_t e = s._Find_first(); e < s.size(); e = s._Find_next(e)) {
+            sum += e;
+        }
+
+        in->result = sum;
+    }
+}
+
 } // namespace
 
 /** std::sort of a copy of in->ints, n times; the last copy stays sorted in in->sorted. */
@@ -534,6 +580,72 @@ extern "C" void cxx_deque_reads(Inputs *in, size_t n) {
     }
 
     in->result = sum;
+}
+
+/** n times, every one of in->bit_indices set in the target by the unchecked operator[]; the answer is its count. */
+extern "C" void cxx_bits_insert(Inputs *in, size_t n) {
+    load_bits(in);
+
+    for (size_t i = 0; i < n; i++) {
+        keep(&bits_target);
+
+        for (size_t k = 0; k < in->bit_count; k++) {
+            bits_target[in->bit_indices[k]] = true;
+        }
+    }
+
+    in->result = bits_target.count();
+}
+
+/** n times, a test of every one of in->bit_indices in bits_a by operator[]; the answer is the last pass's hits. */
+extern "C" void cxx_bits_contains(Inputs *in, size_t n) {
+    load_bits(in);
+    uint64_t hits = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        keep(&bits_a);
+        hits = 0;
+
+        for (size_t k = 0; k < in->bit_count; k++) {
+            hits += bits_a[in->bit_indices[k]];
+        }
+    }
+
+    in->result = hits;
+}
+
+/** n times, bits_b ORed into the target; the answer is its count. */
+extern "C" void cxx_bits_union(Inputs *in, size_t n) {
+    load_bits(in);
+
+    for (size_t i = 0; i < n; i++) {
+        keep(&bits_target);
+        bits_target |= bits_b;
+    }
+
+    in->result = bits_target.count();
+}
+
+/** n times, bits_a's count, the answer. */
+extern "C" void cxx_bits_count(Inputs *in, size_t n) {
+    load_bits(in);
+
+    for (size_t i = 0; i < n; i++) {
+        keep(&bits_a);
+        in->result = bits_a.count();
+    }
+}
+
+/** bits_walk of the sparse set. */
+extern "C" void cxx_bits_walk_sparse(Inputs *in, size_t n) {
+    load_bits(in);
+    bits_walk(in, n, bits_sparse);
+}
+
+/** bits_walk of bits_a, a random half. */
+extern "C" void cxx_bits_walk_dense(Inputs *in, size_t n) {
+    load_bits(in);
+    bits_walk(in, n, bits_a);
 }
 
 /** A map of in's keys, a std::unordered_map with std::hash. */

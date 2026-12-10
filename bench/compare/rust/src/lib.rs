@@ -22,6 +22,7 @@ use std::slice;
 use std::str;
 use std::sync::atomic::{compiler_fence, Ordering};
 
+use bit_set::BitSet;
 use bumpalo::Bump;
 use foldhash::fast::FixedState;
 
@@ -73,6 +74,11 @@ pub struct Inputs {
     bytes: *const u8,
     indexes: *const u32,
     index_count: usize,
+    bit_a: *const u64,
+    bit_b: *const u64,
+    bit_sparse: *const u64,
+    bit_indices: *const u32,
+    bit_count: usize,
     byte_count: usize,
     text: *const u8,
     text_len: usize,
@@ -396,6 +402,139 @@ pub unsafe extern "C" fn rust_deque_reads(inp: *mut Inputs, n: usize) {
     }
 
     inp.result = sum;
+}
+
+/// The bit set works' sets: two random halves, a sparse set, and the target of the writes, which starts as `a`.
+struct Bits {
+    a: BitSet<u64>,
+    b: BitSet<u64>,
+    sparse: BitSet<u64>,
+    target: BitSet<u64>,
+}
+
+thread_local! {
+    /// The sets, filled from the inputs' words on first use.
+    static BITS: RefCell<Option<Bits>> = const { RefCell::new(None) };
+}
+
+/// A BitSet<u64> of in.bit_count bits holding the set bits of the words at `words`, copied into its storage.
+unsafe fn bits_of(inp: &Inputs, words: *const u64) -> BitSet<u64> {
+    let mut s: BitSet<u64> = BitSet::default();
+    s.get_mut().grow(inp.bit_count, false);
+    let storage = s.get_mut().storage_mut();
+    let len = storage.len();
+    storage.copy_from_slice(slice::from_raw_parts(words, len));
+    s
+}
+
+/// `work` on the sets, filled from in's words on the first call.
+unsafe fn with_bits<R>(inp: &Inputs, work: impl FnOnce(&mut Bits) -> R) -> R {
+    BITS.with_borrow_mut(|bits| {
+        let bits = bits.get_or_insert_with(|| Bits {
+            a: bits_of(inp, inp.bit_a),
+            b: bits_of(inp, inp.bit_b),
+            sparse: bits_of(inp, inp.bit_sparse),
+            target: bits_of(inp, inp.bit_a),
+        });
+        work(bits)
+    })
+}
+
+/// n times, every one of in.bit_indices inserted into the target; the answer is its len.
+#[no_mangle]
+pub unsafe extern "C" fn rust_bits_insert(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+
+    inp.result = with_bits(inp, |bits| {
+        for _ in 0..n {
+            keep(&bits.target);
+
+            for k in 0..inp.bit_count {
+                bits.target.insert(*inp.bit_indices.add(k) as usize);
+            }
+        }
+
+        bits.target.len() as u64
+    });
+}
+
+/// n times, a test of every one of in.bit_indices in `a`; the answer is the last pass's hits.
+#[no_mangle]
+pub unsafe extern "C" fn rust_bits_contains(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+
+    inp.result = with_bits(inp, |bits| {
+        let mut hits = 0u64;
+
+        for _ in 0..n {
+            keep(&bits.a);
+            hits = 0;
+
+            for k in 0..inp.bit_count {
+                hits += bits.a.contains(*inp.bit_indices.add(k) as usize) as u64;
+            }
+        }
+
+        hits
+    });
+}
+
+/// n times, `b`'s elements added to the target by union_with; the answer is its len.
+#[no_mangle]
+pub unsafe extern "C" fn rust_bits_union(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+
+    inp.result = with_bits(inp, |bits| {
+        for _ in 0..n {
+            keep(&bits.target);
+            bits.target.union_with(&bits.b);
+        }
+
+        bits.target.len() as u64
+    });
+}
+
+/// n times, `a`'s len, the answer.
+#[no_mangle]
+pub unsafe extern "C" fn rust_bits_count(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+
+    inp.result = with_bits(inp, |bits| {
+        let mut count = 0u64;
+
+        for _ in 0..n {
+            keep(&bits.a);
+            count = bits.a.len() as u64;
+        }
+
+        count
+    });
+}
+
+/// n times, the sum of the elements of `s` by iter(); the answer is the sum.
+fn bits_walk(n: usize, s: &BitSet<u64>) -> u64 {
+    let mut sum = 0u64;
+
+    for _ in 0..n {
+        keep(s);
+        sum = s.iter().map(|e| e as u64).sum();
+    }
+
+    sum
+}
+
+/// bits_walk of the sparse set.
+#[no_mangle]
+pub unsafe extern "C" fn rust_bits_walk_sparse(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    inp.result = with_bits(inp, |bits| bits_walk(n, &bits.sparse));
+}
+
+/// bits_walk of `a`, a random half.
+#[no_mangle]
+pub unsafe extern "C" fn rust_bits_walk_dense(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    inp.result = with_bits(inp, |bits| bits_walk(n, &bits.a));
 }
 
 /// The keys, all 2 * key_count of them, and a map of the first key_count, key i mapped to i.

@@ -22,6 +22,8 @@ enum : size_t {
     TEXT_SIZE = 65536,      // 64 KiB of text, as utf8_test's BENCH_SIZE: the scan outweighs the call and the tail
     INDEX_COUNT = 4096,     // the deque reads' indexes: a power of two, for a mask; their 16 KiB stays in cache
     DEQUE_COUNT = 100000,   // the deque's elements for the pushes and the reads, as INT_COUNT
+    BIT_COUNT = 1048576,    // the bit sets' bits: 128 KiB per set, in L2, as tests/std's bitset benchmarks
+    SPARSE_ODDS = 100,      // the sparse bit set holds each bit with odds 1 in SPARSE_ODDS
 };
 
 /** What run stores in inputs.result before a loop runs: no loop's answer on these inputs, so a silent loop fails. */
@@ -116,6 +118,14 @@ static unsigned char bytes[BYTE_COUNT];
 
 /** The deque reads' indexes, each below DEQUE_COUNT. */
 static uint32_t indexes[INDEX_COUNT];
+
+/** The bit sets' words: two with each bit set with odds 1/2, and one with odds 1 in SPARSE_ODDS. */
+static uint64_t bit_a[BIT_COUNT / 64];
+static uint64_t bit_b[BIT_COUNT / 64];
+static uint64_t bit_sparse[BIT_COUNT / 64];
+
+/** The bit set works' integers, each below BIT_COUNT. */
+static uint32_t bit_indices[BIT_COUNT];
 
 /** Random code points from U+0020 to U+007E, one byte each. */
 char ascii[TEXT_SIZE];
@@ -264,9 +274,23 @@ void prepare() {
         columns[i] = (int)(1 + next() % 120);      // 120: the columns of a source line
     }
 
-    // Last, after every earlier input, so that those stay as they were.
+    // After every earlier input, so that those stay as they were.
     for (size_t i = 0; i < INDEX_COUNT; i++) {
         indexes[i] = (uint32_t)(next() % DEQUE_COUNT);
+    }
+
+    // Last, after the deque's indexes, so that every earlier input stays as it was.
+    for (size_t k = 0; k < BIT_COUNT / 64; k++) {
+        bit_a[k] = next();
+        bit_b[k] = next();
+
+        for (size_t j = 0; j < 64; j++) {    // 64: the bits of a word
+            bit_sparse[k] |= (uint64_t)(next() % SPARSE_ODDS == 0) << j;
+        }
+    }
+
+    for (size_t i = 0; i < BIT_COUNT; i++) {
+        bit_indices[i] = (uint32_t)(next() % BIT_COUNT);
     }
 
     inputs = (Inputs){
@@ -281,6 +305,7 @@ void prepare() {
         .column_texts = column_texts[0], .column_text_lengths = column_text_lengths,
         .diagnostics = diagnostics[0], .diagnostic_lengths = diagnostic_lengths, .sink = "/dev/null",
         .bytes = bytes, .indexes = indexes, .index_count = INDEX_COUNT,
+        .bit_a = bit_a, .bit_b = bit_b, .bit_sparse = bit_sparse, .bit_indices = bit_indices, .bit_count = BIT_COUNT,
     };
 
     make_diagnostics();

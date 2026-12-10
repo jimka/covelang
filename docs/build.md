@@ -813,9 +813,9 @@ in the release profile's `cflags` ([Instruction sets](#instruction-sets)).
 ## Instruction sets
 
 The standard library uses the widest code the build's C flags enable, chosen at compile time, and on x86-64
-`utf8::validate`, `utf8::count`, `Str::find`, `Str::rfind`, `Str::find_any` and `crc32::update` ask the processor at run time for wider
+`utf8::validate`, `utf8::count`, `Str::find`, `Str::rfind`, `Str::find_any`, `crc32::update` and `BitSet::count` ask the processor at run time for wider
 code where the flags leave the choice open. Its SIMD code is in small leaf modules: each passes on a `portable` submodule and has target files for
-x86-64 and AArch64 with the same names ([spec 2.7](spec.md#27-target-files)). In a target file, code that needs more
+x86-64 and AArch64 where they pay, with the same names ([spec 2.7](spec.md#27-target-files)). In a target file, code that needs more
 than the architecture's baseline is under `#ifdef` on the macro its flag defines, and calls the portable code otherwise,
 except the kernels of those on x86-64, which every build compiles, each for the instructions it names, and which
 run only where the processor has them.
@@ -829,12 +829,14 @@ run only where the processor has them.
 | x86-64 with flags that enable SSE4.2 (`-march=x86-64-v2` and later) | `find_any`'s `pcmpestri` path without asking |
 | x86-64, any flags | carry-less multiplication for [`crc32::update`](std/hash.md), 512, 256 or 128 bits wide as the processor has VPCLMULQDQ with AVX-512, VPCLMULQDQ with AVX2, or PCLMULQDQ, chosen at run time; 12 times as fast as the portable tables at 4 KiB in std's `checksums_4_kib` benchmark (2026-12-06, Ryzen 9 7900) |
 | x86-64 with flags that enable VPCLMULQDQ and AVX-512 (`-march=znver4`, `-march=sapphirerapids`, `-march=x86-64-v4 -mvpclmulqdq`) | the 512-bit fold without asking |
+| x86-64 without VPOPCNTDQ in the flags (the default, and the `-march=x86-64-vN` levels) | for [`BitSet::count`](std/bitset.md), AVX-512's `vpopcntq` where the processor has it, else Harley–Seal over 32-byte vectors in AVX2 where the flags or the processor allow, else in SSE2; with `COVE_STD_NO_RUNTIME_SIMD`, Harley–Seal in the flags' width |
+| x86-64 with flags that enable AVX-512 VPOPCNTDQ (`-march=znver4`, `-march=icelake-server`, `-mavx512vpopcntdq`) | `vpopcntq` for `BitSet::count`, chosen by the flags |
 | AArch64, any flags | Neon for the groups of std::map and std::set, 8 slots each, and for Keiser–Lemire's validator in `utf8::validate` |
 | AArch64 with `-march=armv8-a+crc`, or `-march=armv8.1-a` and later | the CRC32 instructions for `crc32::update` |
 | any other target | the portable code |
 
-No `-march=x86-64-vN` level enables VPCLMULQDQ, so only flags such as those in the last x86-64 row make CRC-32's
-choice a constant without the macro below. Set the flags in a profile; its `cflags` replace the default, so keep `-O2`:
+No `-march=x86-64-vN` level enables VPCLMULQDQ or VPOPCNTDQ, so only flags such as those in the 512-bit fold's row make
+CRC-32's choice a constant without the macro below, and only those in `vpopcntq`'s row the bit set's. Set the flags in a profile; its `cflags` replace the default, so keep `-O2`:
 
 ```toml
 [profile.release]
@@ -846,14 +848,15 @@ them, so give the flags of the oldest processor it must run on, or `-march=nativ
 kernel `utf8::validate` runs is the widest the processor runs, unless the flags enable AVX2, the widest; so is
 the kernel of `utf8::count`, `Str::find`, `rfind` and `find_any`, whose `pcmpestri` path for short texts is chosen the same way, at
 compile time from `-march=x86-64-v2`, which enables SSE4.2; the fold `crc32::update` runs is the widest the processor runs, unless the flags enable VPCLMULQDQ and
-AVX-512, which make it the 512-bit fold. A program may import `std::map::group::portable`,
-`std::hash::crc32::portable`, `std::text::utf8::scan::portable` or `std::string::search::portable` itself to get the
+AVX-512, which make it the 512-bit fold; and the kernel of `BitSet::count` is the widest the processor runs, unless the
+flags enable AVX-512 VPOPCNTDQ, which make it `vpopcntq`. A program may import `std::map::group::portable`,
+`std::hash::crc32::portable`, `std::text::utf8::scan::portable`, `std::string::search::portable` or `std::bitset::popcount::portable` itself to get the
 portable code on any target, as std's tests do to compare the two. `utf8::count`, `ascii::equals_ignore_case` and
 `Str::find` use portable 16-byte vectors, which compile to SSE2 and Neon with any flags; on x86-64, the AVX2 kernels of
 `utf8::count` and `Str::find` take the place of their vectors when the processor has AVX2.
 
 A build that defines `COVE_STD_NO_RUNTIME_SIMD` asks the processor nothing: `utf8::validate`, `utf8::count`, `Str::find`,
-`rfind` and `find_any` and `crc32::update` run the kernel the flags enable, with SSE2 or the portable code below it, so the program runs the same
+`rfind` and `find_any`, `crc32::update` and `BitSet::count` run the kernel the flags enable, with SSE2 or the portable code below it, so the program runs the same
 code on every processor, and std pulls in none of the runtime library's feature detection. At the default flags,
 which enable SSE2 only, that is no UTF-8 kernel, so `validate` decodes every block that is not all ASCII, about ten
 times as slowly on Cyrillic text, and `utf8::count`, `Str::find`, `rfind` and `find_any` run their portable kernels. Define it with

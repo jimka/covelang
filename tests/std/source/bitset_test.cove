@@ -1,0 +1,522 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::bitset's API (docs/std/bitset.md): BitSet on the heap, from an arena and from a counting allocator that can be
+// told to fail; its range through resize, its elements, find and the walk against a model, the operations on two
+// sets, and benchmarks of count and the walk; the count's kernels are in bitset/popcount_test.cove.
+import std::error { Error, OUT_OF_MEMORY, STD };
+import std::mem { Allocator };
+import std::mem::arena { Arena, GUARD_SIZE };
+import std::bitset { BitSet, NOT_FOUND };
+import std::bench;
+import std::types;
+import std::test;
+
+enum : size_t {
+    SMALL = 130,             // the first tests' size: three words, the last holding bits 128 and 129
+    MANY = 16,               // room for the elements the small tests walk
+    WIDE = 1000000,          // the random test's size: 15,625 words
+    RANDOM = 10000,          // the random test's inserts, some of them repeats
+    ARENA_BITS = 1000,       // the arena set's size: 16 words, 128 bytes
+    BENCH_BITS = 1048576,    // the benchmarks' size: 128 KiB of words, in L2, as bench/compare's
+    SPARSE_ODDS = 100,       // the sparse benchmark set holds each integer with odds 1 in SPARSE_ODDS
+};
+
+/** The state of an allocator over mem::heap: the blocks it has out, and whether it fails. */
+struct Counter {
+    int blocks;
+    int allocations;
+    bool failing;
+}
+
+/** A block from mem::heap, counted, or null while failing. */
+static void *counted_allocate(void *context, size_t size, size_t align) {
+    Counter *counter = context;
+
+    if (counter.failing) {
+        return nullptr;
+    }
+
+    counter.blocks++;
+    counter.allocations++;
+    void *block, _ = mem::heap.allocate(size, align);
+
+    return block;
+}
+
+/** mem::heap's resize of p, or null while failing, so that the caller's growth fails. */
+static void *counted_resize(void *context, void *p, size_t old_size, size_t new_size, size_t align) {
+    Counter *counter = context;
+
+    if (counter.failing) {
+        return nullptr;
+    }
+
+    void *resized, _ = mem::heap.resize(p, old_size, new_size, align);
+
+    return resized;
+}
+
+/** mem::heap's free of p, counted. */
+static void counted_free(void *context, void *p, size_t size, size_t align) {
+    Counter *counter = context;
+    counter.blocks--;
+    mem::heap.free(p, size, align);
+}
+
+static const mem::AllocatorFunctions counted_functions = { counted_allocate, counted_resize, counted_free };
+
+/** The xorshift64 generator's state; any value but 0. */
+static uint64_t state = 88172645463325252u;
+
+/** The next value of Marsaglia's xorshift64, whose shifts 13, 7 and 17 give it the full period. */
+static uint64_t next() {
+    state ^= state << 13;
+    state ^= state >> 7;
+    state ^= state << 17;
+
+    return state;
+}
+
+/** Up to `max` elements of `*s` from a walk, in `out`, and how many the walk gave in all. */
+static size_t walk_into(const BitSet *s, size_t *out, size_t max) {
+    auto it = s.iter();
+    size_t n = 0;
+
+    for (size_t i = it.next(); i != NOT_FOUND; i = it.next()) {
+        if (n < max) {
+            out[n] = i;
+        }
+
+        n++;
+    }
+
+    return n;
+}
+
+/** Whether a walk of `*s` gives exactly the `n` integers at `want`, in order. */
+static bool walks_as(const BitSet *s, const size_t *want, size_t n) {
+    size_t got[MANY];
+    size_t walked = walk_into(s, got, MANY);
+
+    if (walked != n) {
+        return false;
+    }
+
+    for (size_t k = 0; k < n; k++) {
+        if (got[k] != want[k]) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/** A set of size `size` holding the `n` integers at `elements`. */
+static BitSet set_of(size_t size, const size_t *elements, size_t n) {
+    BitSet s = {};
+    test::succeeded(s.resize(size));
+
+    for (size_t k = 0; k < n; k++) {
+        s.insert(elements[k]);
+    }
+
+    return s;
+}
+
+/** The set the first tests share: size SMALL, holding 0, 7, 64 and 129, made by inserts and flips. */
+static BitSet small_set() {
+    BitSet s = {};
+    test::succeeded(s.resize(SMALL));
+    s.insert(0);
+    s.insert(64);
+    s.insert(129);
+    s.flip(5);
+    s.flip(5);
+    s.flip(7);
+
+    return s;
+}
+
+[[test]] void an_empty_set_allocates_nothing() {
+    Counter counter = {};
+    Allocator counted = { &counter, &counted_functions };
+    BitSet s = BitSet::make(&counted);
+    test::equal<size_t>(s.size(), 0);
+    test::equal<size_t>(s.count(), 0);
+    test::equal<size_t>(s.find(0), NOT_FOUND);
+    test::equal<size_t>(s.iter().next(), NOT_FOUND);
+    test::check(s.is_subset(&s));
+    s.free();
+    test::equal<int>(counter.allocations, 0);
+
+    BitSet z = {};
+    test::equal<size_t>(z.size(), 0);
+    test::equal<size_t>(z.count(), 0);
+    z.clear();
+    test::check(z == s);
+}
+
+[[test]] void inserts_and_flips_hold_their_elements() {
+    BitSet s = small_set();
+    test::equal<size_t>(s.size(), SMALL);
+    test::equal<size_t>(s.count(), 4);
+    test::check(s.contains(0) && s.contains(7) && s.contains(64) && s.contains(129));
+    test::check(!s.contains(5) && !s.contains(128) && !s.contains(1));
+    s.free();
+}
+
+[[test]] void find_gives_the_next_element() {
+    BitSet s = small_set();
+    test::equal<size_t>(s.find(0), 0);
+    test::equal<size_t>(s.find(1), 7);
+    test::equal<size_t>(s.find(8), 64);
+    test::equal<size_t>(s.find(65), 129);
+    test::equal<size_t>(s.find(129), 129);
+    test::equal<size_t>(s.find(130), NOT_FOUND);
+    test::equal<size_t>(s.find(SIZE_MAX), NOT_FOUND);
+    s.free();
+}
+
+[[test]] void a_walk_gives_the_elements_in_order() {
+    BitSet s = small_set();
+    const size_t want[] = { 0, 7, 64, 129 };
+    test::check(walks_as(&s, want, 4));
+
+    auto it = s.iter();
+
+    for (size_t k = 0; k < 4; k++) {
+        test::equal<size_t>(it.next(), want[k]);
+    }
+
+    test::equal<size_t>(it.next(), NOT_FOUND);
+    test::equal<size_t>(it.next(), NOT_FOUND);    // a walk at its end stays there
+    s.free();
+}
+
+[[test]] void resize_removes_and_adds_absent_integers() {
+    BitSet s = small_set();
+    test::succeeded(s.resize(100));
+    test::equal<size_t>(s.size(), 100);
+    test::equal<size_t>(s.count(), 3);
+    test::succeeded(s.resize(200));
+    test::equal<size_t>(s.count(), 3);
+    test::check(!s.contains(129));
+    test::check(!s.contains(100) && !s.contains(199));
+    test::equal<size_t>(s.find(65), NOT_FOUND);
+    test::succeeded(s.resize(64));
+    test::equal<size_t>(s.count(), 2);
+    test::succeeded(s.resize(0));
+    test::equal<size_t>(s.count(), 0);
+    test::equal<size_t>(s.iter().next(), NOT_FOUND);
+    test::succeeded(s.resize(SMALL));
+    test::equal<size_t>(s.count(), 0);
+    s.free();
+}
+
+[[test]] void remove_takes_one_element_out() {
+    const size_t three[] = { 0, 7, 64 };
+    BitSet s = set_of(SMALL, three, 3);
+    s.remove(7);
+    const size_t two[] = { 0, 64 };
+    test::check(walks_as(&s, two, 2));
+    s.remove(7);
+    s.remove(129);
+    test::check(walks_as(&s, two, 2));
+    s.free();
+}
+
+[[test]] void full_words_count_and_walk_every_integer() {
+    for (size_t size = 64; size <= 128; size += 64) {
+        BitSet s = {};
+        test::succeeded(s.resize(size));
+
+        for (size_t i = 0; i < size; i++) {
+            s.insert(i);
+        }
+
+        test::equal<size_t>(s.count(), size);
+        auto it = s.iter();
+        size_t walked = 0;
+
+        for (size_t i = it.next(); i != NOT_FOUND; i = it.next()) {
+            test::equal<size_t>(i, walked);
+            walked++;
+        }
+
+        test::equal<size_t>(walked, size);
+        s.free();
+    }
+}
+
+/** The random test's model: whether each integer below WIDE is in the set. */
+static bool model[WIDE];
+
+/** The random test's walk: its elements, in the order it gives them. */
+static size_t walked[RANDOM];
+
+[[test]] void random_inserts_match_a_model() {
+    BitSet s = {};
+    test::succeeded(s.resize(WIDE));
+    size_t distinct = 0;
+
+    for (size_t k = 0; k < RANDOM; k++) {
+        size_t i = (size_t)(next() % WIDE);
+        distinct += !model[i];
+        model[i] = true;
+        s.insert(i);
+    }
+
+    test::equal<size_t>(s.count(), distinct);
+    size_t n = walk_into(&s, walked, RANDOM);
+    test::equal<size_t>(n, distinct);
+
+    // Increasing and each in the model, as many as the model holds: the walk gives the model's elements, once each.
+    for (size_t k = 0; k < n; k++) {
+        size_t after = k + 1 < n ? walked[k + 1] : NOT_FOUND;
+
+        if (!model[walked[k]] || (k > 0 && walked[k - 1] >= walked[k]) || s.find(walked[k]) != walked[k]
+            || s.find(walked[k] + 1) != after) {
+            test::checkf(false, "element %zu of the walk, %zu: find(%zu) %zu, the next %zu", k, walked[k],
+                         walked[k] + 1, s.find(walked[k] + 1), after);
+
+            return;
+        }
+    }
+
+    s.free();
+}
+
+[[test]] void equal_sets_are_subsets_of_each_other() {
+    const size_t three[] = { 0, 7, 64 };
+    BitSet s = set_of(200, three, 3);
+    BitSet t = set_of(200, three, 3);
+    test::check(s == t);
+    test::check(s.is_subset(&t) && t.is_subset(&s));
+
+    t.insert(199);
+    test::check(s != t);
+    test::check(s.is_subset(&t));
+    test::check(!t.is_subset(&s));
+    s.free();
+    t.free();
+}
+
+[[test]] void is_subset_reads_every_block_and_the_tail() {
+    // 2,000 bits are 32 words, two 16-word blocks, with 1,500 in the second; 1,100 bits are 18 words, 1,090 in the
+    // two words after the only block.
+    const size_t sizes[] = { 2000, 1100 };
+    const size_t elements[] = { 1500, 1090 };
+
+    for (size_t k = 0; k < 2; k++) {
+        BitSet a = set_of(sizes[k], &elements[k], 1);
+        BitSet b = set_of(sizes[k], nullptr, 0);
+        test::checkf(!a.is_subset(&b), "{%zu} in {} of size %zu", elements[k], sizes[k]);
+        test::check(b.is_subset(&a));
+        test::check(a.is_subset(&a));
+        a.free();
+        b.free();
+    }
+}
+
+[[test]] void union_intersection_and_difference_change_the_set() {
+    const size_t three[] = { 0, 7, 64 };
+    const size_t four[] = { 0, 7, 64, 199 };
+    const size_t last[] = { 199 };
+    BitSet s = set_of(200, three, 3);
+    BitSet t = set_of(200, four, 4);
+
+    t.difference_with(&s);
+    test::check(walks_as(&t, last, 1));
+    t.union_with(&s);
+    test::check(walks_as(&t, four, 4));
+    t.intersect_with(&s);
+    test::check(walks_as(&t, three, 3));
+    test::check(s == t);
+
+    s.union_with(&s);
+    test::check(walks_as(&s, three, 3));
+    s.intersect_with(&s);
+    test::check(walks_as(&s, three, 3));
+    s.difference_with(&s);
+    test::equal<size_t>(s.count(), 0);
+    s.free();
+    t.free();
+}
+
+[[test]] void sets_of_two_sizes_are_unequal() {
+    BitSet a = set_of(10, nullptr, 0);
+    BitSet b = set_of(20, nullptr, 0);
+    test::check(a != b);
+    test::check(!(a == b));
+    test::succeeded(a.resize(20));
+    test::check(a == b);
+    a.free();
+    b.free();
+}
+
+[[test]] void clear_keeps_the_size() {
+    BitSet s = small_set();
+    s.clear();
+    test::equal<size_t>(s.count(), 0);
+    test::equal<size_t>(s.size(), SMALL);
+    test::equal<size_t>(s.find(0), NOT_FOUND);
+    s.insert(129);
+    test::equal<size_t>(s.count(), 1);
+    s.free();
+}
+
+[[test]] void free_gives_every_block_back() {
+    Counter counter = {};
+    Allocator counted = { &counter, &counted_functions };
+    BitSet s = BitSet::make(&counted);
+    test::succeeded(s.resize(SMALL));
+    test::succeeded(s.resize(WIDE));
+    test::succeeded(s.resize(SMALL));
+    test::equal<int>(counter.blocks, 1);
+    s.free();
+    test::equal<int>(counter.blocks, 0);
+    test::equal<size_t>(s.size(), 0);
+    s.free();
+    test::equal<int>(counter.blocks, 0);
+    test::succeeded(s.resize(SMALL));
+    test::equal<int>(counter.blocks, 1);
+    s.free();
+    test::equal<int>(counter.blocks, 0);
+}
+
+[[test]] void a_failed_resize_changes_nothing() {
+    Counter counter = {};
+    Allocator counted = { &counter, &counted_functions };
+    BitSet s = BitSet::make(&counted);
+    counter.failing = true;
+    test::check(s.resize(SMALL).is(OUT_OF_MEMORY, STD));
+    test::equal<size_t>(s.size(), 0);
+
+    counter.failing = false;
+    test::succeeded(s.resize(SMALL));
+    s.insert(0);
+    s.insert(129);
+    counter.failing = true;
+    Error e = s.resize(WIDE);
+    test::check(e.is(OUT_OF_MEMORY, STD));
+    test::equal<size_t>(s.size(), SMALL);
+    test::equal<size_t>(s.count(), 2);
+    test::check(s.contains(0) && s.contains(129));
+    test::check(s.resize(SIZE_MAX).is(OUT_OF_MEMORY, STD));
+    test::equal<size_t>(s.size(), SMALL);
+
+    counter.failing = false;
+    s.free();
+    test::equal<int>(counter.blocks, 0);
+}
+
+[[test]] void an_arena_set_takes_its_words_from_the_arena() {
+    Arena a, Error made = Arena::reserve(GUARD_SIZE);
+    test::succeeded(made);
+    Allocator al = a.allocator();
+    char *start = a.mark();
+    BitSet s = BitSet::make(&al);
+    test::succeeded(s.resize(ARENA_BITS));
+    test::check((size_t)(a.mark() - start) >= ARENA_BITS / 8);    // 8 bits a byte
+    s.insert(ARENA_BITS - 1);
+    test::equal<size_t>(s.find(0), ARENA_BITS - 1);
+    s.free();
+    a.release();
+}
+
+/** The read-only methods, through a const receiver: they compile, and give the set's answers. */
+static size_t read_only(const BitSet *c) {
+    auto it = c.iter();
+
+    return (size_t)c.contains(0) + c.count() + it.next() + c.find(1) + c.size() + (size_t)c.is_subset(c);
+}
+
+[[test]] void the_read_only_methods_take_a_const_set() {
+    BitSet s = small_set();
+    test::equal<size_t>(read_only(&s), 1 + 4 + 0 + 7 + SMALL + 1);
+    s.free();
+}
+
+[[test]] void contains_checks_its_range() {
+    if (!test::debug_checks()) {
+        test::skip("built without asserts");
+    }
+
+    BitSet s = small_set();
+    test::expect_abort("i < self._size");
+    test::check(!s.contains(s.size()));
+}
+
+/** The benchmarks' sets: a random half of the integers, and a random 1 in SPARSE_ODDS. */
+static BitSet dense;
+static BitSet sparse;
+
+/** Fills dense and sparse once. */
+static void prepare() {
+    if (dense.size() != 0) {
+        return;
+    }
+
+    test::succeeded(dense.resize(BENCH_BITS));
+    test::succeeded(sparse.resize(BENCH_BITS));
+
+    for (size_t i = 0; i < BENCH_BITS; i++) {
+        uint64_t r = next();
+
+        if ((r & 1) != 0) {
+            dense.insert(i);
+        }
+
+        if ((r >> 1) % SPARSE_ODDS == 0) {
+            sparse.insert(i);
+        }
+    }
+}
+
+/** The last answer of a benchmark loop, a static bench::keep reads after it, so a walk's sum stays in a register. */
+static size_t walk_sum;
+
+/** Times walks of `*s` summing its elements, printed as `name`. */
+static void time_walks(const char *name, const BitSet *s) {
+    bench::Bench b = bench::start(name);
+
+    for (size_t n = b.next(); n > 0; n = b.next()) {
+        for (size_t r = 0; r < n; r++) {
+            bench::keep(s);
+            size_t sum = 0;
+            auto it = s.iter();
+
+            for (size_t i = it.next(); i != NOT_FOUND; i = it.next()) {
+                sum += i;
+            }
+
+            walk_sum = sum;
+            bench::keep(&walk_sum);
+        }
+    }
+}
+
+[[bench]] void counts_1m_bits() {
+    prepare();
+    bench::Bench b = bench::start("count, 1M bits");
+
+    for (size_t n = b.next(); n > 0; n = b.next()) {
+        for (size_t r = 0; r < n; r++) {
+            bench::keep(&dense);
+            walk_sum = dense.count();
+            bench::keep(&walk_sum);
+        }
+    }
+}
+
+[[bench]] void walks_a_sparse_set() {
+    prepare();
+    time_walks("walk, 1M bits, 1% set", &sparse);
+}
+
+[[bench]] void walks_a_dense_set() {
+    prepare();
+    time_walks("walk, 1M bits, 50% set", &dense);
+}
