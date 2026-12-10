@@ -18,7 +18,7 @@ import std::bench;
 
 enum : size_t {
     HAYSTACKS = 100000,     // find's random haystacks
-    HAYSTACK_MAX = 300,     // their longest: past many of the vector search's 16-byte steps, with a tail
+    HAYSTACK_MAX = 300,     // their longest: past several of the pair search's 64-start steps, with a tail
     NEEDLE_MAX = 20,        // the longest needle cut from a haystack
     FIND_BENCH = 65536,     // 64 KiB of words: long enough that the search outweighs the call
 };
@@ -279,6 +279,37 @@ static size_t find_naively(Str s, Str needle) {
 
     test::equal<size_t>(view("aaab").find(view("aab")), 1);
     test::equal<size_t>(view("tttttttttttttttttttttttttttttttttttttttttthe end").find(view("the end")), 41);
+    test::equal<size_t>(view("aaab").find(view("ab")), 2);
+    test::check(view("ab").find(view("abc")) == NOT_FOUND);
+}
+
+[[test]] void find_agrees_at_every_candidate_gap() {
+    // A `z` every g bytes makes candidates for "zebra"'s rarest byte g bytes apart: find stays with memchr while they
+    // are 512 bytes apart or more on average, and hands the rest to the pair search once they come closer. Which path
+    // runs is not visible, so only the index is checked, with "zebra" at 4,000, at the very end, or nowhere.
+    static char text[4096];    // 4,096: past several 512-byte gaps, and 64-start steps for the pair search
+    const size_t gaps[] = { 1, 100, 511, 512, 513, 600, 1000, 5000 };
+    const size_t places[] = { 4000, sizeof(text) - 5, NOT_FOUND };    // 5: the bytes of "zebra"
+
+    for (size_t g = 0; g < sizeof(gaps) / sizeof(gaps[0]); g++) {
+        for (size_t p = 0; p < sizeof(places) / sizeof(places[0]); p++) {
+            memset(text, '.', sizeof(text));
+
+            for (size_t i = 0; i < sizeof(text); i += gaps[g]) {
+                text[i] = 'z';
+            }
+
+            if (places[p] != NOT_FOUND) {
+                memcpy(text + places[p], "zebra", 5);
+            }
+
+            Str s = { text, sizeof(text) };
+            size_t ours = s.find("zebra");
+            size_t theirs = find_naively(s, "zebra");
+            test::checkf(ours == theirs, "gap %zu, zebra at %zu: find %zu, naive %zu", gaps[g], places[p], ours,
+                         theirs);
+        }
+    }
 }
 
 /** Measures `find` of `needle` in 64 KiB of words without a `z`, under `name`. */

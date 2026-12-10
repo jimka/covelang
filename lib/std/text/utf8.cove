@@ -76,8 +76,8 @@ inline (uint32_t, size_t) decode(Str s) {
  * first invalid byte.
  */
 (Utf8, bool) validate(Str s) {
-    // The leaf knows a prefix valid, all of it but the last 63 bytes or the block of the first error with a target
-    // file, the leading ASCII words without one; the loop decodes the rest and asks again where ASCII starts.
+    // The leaf knows a prefix valid, by its blocks and kernel or its ASCII words, as docs/std/text.md says; the loop
+    // decodes the rest and asks again where ASCII starts.
     size_t i = scan::valid_prefix(s);
 
     while (i < s.len) {

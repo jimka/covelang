@@ -4,8 +4,8 @@
 
 // std::text::utf8::scan: how much of a text is known valid UTF-8, which std::text::utf8's validate asks before it
 // decodes; see docs/std/text.md in the Cove repository. On a target without a file of its own, it is
-// std::text::utf8::scan::portable, passed on whole; scan.x86_64.cove (Keiser–Lemire in SSSE3 or AVX2, when the
-// build's flags enable them) and scan.aarch64.cove (Keiser–Lemire in Neon) stand in for this file with the same
-// valid_prefix.
+// std::text::utf8::scan::portable, passed on whole; scan.x86_64.cove (SSE2 for ASCII, and Keiser–Lemire in SSSE3 or
+// AVX2, the widest the processor runs unless the build's flags decide) and scan.aarch64.cove (Keiser–Lemire in Neon)
+// stand in for this file with the same valid_prefix.
 import std::text::utf8::scan::portable;
 export std::text::utf8::scan::portable;

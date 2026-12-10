@@ -1,0 +1,185 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// The rank table below is ported from memchr 2.8.3, https://github.com/BurntSushi/memchr,
+// src/arch/all/packedpair/default_rank.rs (commit 5fdb40c054e1fff359a2f7bdf7f87a13b34b465d), and rare_pair follows
+// Pair::with_ranker in src/arch/all/packedpair/mod.rs; its author distributes the crate under the Unlicense or the MIT
+// license, and this port takes the MIT license. Its notice:
+//
+// Copyright (c) 2015 Andrew Gallant
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+// documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+// rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to
+// permit persons to whom the Software is furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in all copies or substantial portions of
+// the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+// WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+// COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+// OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+// std::string::search::portable: the substring search behind Str::find, over a pointer and a length: the rarest pair
+// of a needle's bytes, and a search of 64 starts a step for a pair, in 16-byte vectors; see docs/std/string.md in the
+// Cove repository. std::string::search passes it on where no target file replaces it; search.x86_64.cove has the same
+// find_pair, in AVX2 when the processor runs it, and uses same_bytes and this find_pair for its tail.
+import std::libc::stddef { size_t };
+import std::libc::stdint;
+import std::libc::string as cstring;
+import std::types::vector { Vec16u8, Vec16i8, Vec2u64 };
+// Importers get size_t, the type of every length and index here.
+export { size_t };
+
+/**
+ * How frequent each byte is in typical text, memchr's heuristic: a lower rank is rarer. This file's own, not part of
+ * the leaf's API.
+ */
+static const uint8_t RANK[256] = {
+     55,  52,  51,  50,  49,  48,  47,  46,  45, 103, 242,  66,  67, 229,  44,  43,
+     42,  41,  40,  39,  38,  37,  36,  35,  34,  33,  56,  32,  31,  30,  29,  28,
+    255, 148, 164, 149, 136, 160, 155, 173, 221, 222, 134, 122, 232, 202, 215, 224,
+    208, 220, 204, 187, 183, 179, 177, 168, 178, 200, 226, 195, 154, 184, 174, 126,
+    120, 191, 157, 194, 170, 189, 162, 161, 150, 193, 142, 137, 171, 176, 185, 167,
+    186, 112, 175, 192, 188, 156, 140, 143, 123, 133, 128, 147, 138, 146, 114, 223,
+    151, 249, 216, 238, 236, 253, 227, 218, 230, 247, 135, 180, 241, 233, 246, 244,
+    231, 139, 245, 243, 251, 235, 201, 196, 240, 214, 152, 182, 205, 181, 127,  27,
+    212, 211, 210, 213, 228, 197, 169, 159, 131, 172, 105,  80,  98,  96,  97,  81,
+    207, 145, 116, 115, 144, 130, 153, 121, 107, 132, 109, 110, 124, 111,  82, 108,
+    118, 141, 113, 129, 119, 125, 165, 117,  92, 106,  83,  72,  99,  93,  65,  79,
+    166, 237, 163, 199, 190, 225, 209, 203, 198, 217, 219, 206, 234, 248, 158, 239,
+    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+};
+
+/** The bytes of a needle rare_pair reads at most: memchr's, whose pair keeps its positions in a byte. */
+static constexpr size_t RANKED_BYTES = 255;
+
+/**
+ * Two distinct positions (i1, i2) in the k bytes at needle, k >= 2, whose bytes RANK rates rarest, as memchr's
+ * Pair::with_ranker chooses them from the first RANKED_BYTES: i1 the lowest-ranked byte, the earliest on a tie; i2 the
+ * lowest-ranked of the rest whose value differs from byte i1's, or the next lowest position if none differs.
+ */
+(size_t, size_t) rare_pair(const char *needle, size_t k) {
+    const unsigned char *n = (const unsigned char *)needle;
+    size_t i1 = 0;
+    size_t i2 = 1;
+
+    if (RANK[n[1]] < RANK[n[0]]) {
+        i1 = 1;
+        i2 = 0;
+    }
+
+    size_t end = k < RANKED_BYTES ? k : RANKED_BYTES;
+
+    for (size_t i = 2; i < end; i++) {
+        if (RANK[n[i]] < RANK[n[i1]]) {
+            i2 = i1;
+            i1 = i;
+        } else if (n[i] != n[i1] && RANK[n[i]] < RANK[n[i2]]) {
+            i2 = i;
+        }
+    }
+
+    return i1, i2;
+}
+
+/**
+ * One bit per lane of the 16-lane mask `m`, lane i in bit i: each lane kept as its own bit, then each half's bytes
+ * summed by a multiply, which reads the same way on any byte order.
+ */
+static inline uint64_t lane_bits(Vec16i8 m) {
+    const Vec16u8 weights = { 1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128 };
+    Vec2u64 w = (Vec2u64)((Vec16u8)m & weights);
+
+    // Multiplying by 0x0101010101010101 adds the 8 bytes into the top one; the bits are distinct, so nothing carries.
+    return (w[0] * 0x0101010101010101) >> 56 | (w[1] * 0x0101010101010101) >> 56 << 8;
+}
+
+/**
+ * Whether the n bytes at a and b are equal: 8-byte words, the last overlapping the ones before, from 8 bytes, else
+ * byte by byte. Internal to the kernels, exported for the target files: a call of memcmp inside a vector loop makes
+ * the loop keep its vectors in memory, since the calling convention keeps no vector register across a call.
+ */
+inline bool same_bytes(const char *a, const char *b, size_t n) {
+    // 8: the bytes of a uint64_t.
+    uint64_t x;
+    uint64_t y;
+
+    if (n >= 8) {
+        for (size_t i = 0; i < n - 8; i += 8) {
+            memcpy(&x, a + i, sizeof(x));
+            memcpy(&y, b + i, sizeof(y));
+
+            if (x != y) {
+                return false;
+            }
+        }
+
+        memcpy(&x, a + n - 8, sizeof(x));
+        memcpy(&y, b + n - 8, sizeof(y));
+
+        return x == y;
+    }
+
+    for (size_t i = 0; i < n; i++) {
+        if (a[i] != b[i]) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/**
+ * The first start in the len bytes at text where the k bytes at needle occur, or SIZE_MAX: 64 starts a step, the
+ * starts whose bytes at i1 and i2 match the needle's then compared whole, and the last starts one at a time. Needs
+ * k >= 2 and i1 != i2, both below k; len may be less than k.
+ */
+size_t find_pair(const char *text, size_t len, const char *needle, size_t k, size_t i1, size_t i2) {
+    uint8_t b1 = (uint8_t)needle[i1];
+    uint8_t b2 = (uint8_t)needle[i2];
+    size_t i = 0;
+
+    // 64: four pairs of 16-byte vectors a step, enough work that the rare branch costs one test.
+    if (len >= k - 1 + 64) {
+        size_t limit = len - (k - 1 + 64);    // the last i whose 64 starts all fit
+
+        for (; i <= limit; i += 64) {
+            Vec16i8 m[4];
+
+            for (size_t j = 0; j < 4; j++) {
+                Vec16u8 a;
+                Vec16u8 b;
+                memcpy(&a, text + i + 16 * j + i1, sizeof(a));
+                memcpy(&b, text + i + 16 * j + i2, sizeof(b));
+                m[j] = (a <= b1) & (a >= b1) & (b <= b2) & (b >= b2);    // lane equality (spec 7.11)
+            }
+
+            if (__builtin_expect((m[0] | m[1] | m[2] | m[3]) != 0, 0)) {
+                for (size_t j = 0; j < 4; j++) {
+                    for (uint64_t mask = lane_bits(m[j]); mask != 0; mask &= mask - 1) {
+                        size_t at = i + 16 * j + (size_t)__builtin_ctzll(mask);
+
+                        if (same_bytes(text + at, needle, k)) {
+                            return at;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // The last starts, fewer than 64, one at a time; none when len < k.
+    for (; i + k <= len; i++) {
+        if (text[i + i1] == needle[i1] && same_bytes(text + i, needle, k)) {
+            return i;
+        }
+    }
+
+    return SIZE_MAX;
+}

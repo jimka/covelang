@@ -3,12 +3,14 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::text::utf8::scan (docs/std/text.md): the valid prefix of the build's leaf, a target file's or the portable one,
-// and of the portable one, against the reference on the texts utf8_test validates; and the portable boundary rule.
+// of the portable one and of each x86-64 kernel the processor runs, against the reference on the texts utf8_test
+// validates; the kernel x86-64 chooses; and the portable boundary rule.
 import std::string { Str };
 import std::text::utf8;
 import std::text::utf8::scan;
 import std::text::utf8::scan::portable;
 import std::test;
+import std::libc::string as cstring;
 import text::utf8::texts;
 
 enum : size_t {
@@ -41,6 +43,12 @@ static bool keeps_the_contract(Str s, size_t n, const char *which, size_t t) {
 
 [[test]] void each_valid_prefix_keeps_its_contract() {
     char text[texts::BUFFER_SIZE];
+#if defined(__x86_64__)
+    // Every build compiles both of scan.x86_64.cove's kernels, so each runs below on the texts of a block (64 bytes)
+    // or more when the processor has its instructions, whichever kernel_kind() chooses.
+    bool ssse3 = __builtin_cpu_supports("ssse3");
+    bool avx2 = __builtin_cpu_supports("avx2");
+#endif
 
     for (size_t t = 0; t < TEXTS; t++) {
         Str s = { text, texts::make(text, t) };
@@ -49,30 +57,92 @@ static bool keeps_the_contract(Str s, size_t n, const char *which, size_t t) {
             !keeps_the_contract(s, portable::valid_prefix(s), "portable", t)) {
             return;
         }
+
+#if defined(__x86_64__)
+        if (s.len >= 64 && ((ssse3 && !keeps_the_contract(s, scan::blocks_ssse3(s), "ssse3 blocks", t)) ||
+                            (avx2 && !keeps_the_contract(s, scan::blocks_avx2(s), "avx2 blocks", t)))) {
+            return;
+        }
+#endif
     }
 
-    // Whole 8-byte words of ASCII are all known valid to the portable run.
+    // The portable run knows ASCII valid by 8-byte words, the last of them overlapping the ones before, so an ASCII
+    // text of 8 bytes or more is valid whole; a word holding a byte outside ASCII stops it at that word's start.
     test::equal<size_t>(portable::valid_prefix("0123456789abcdef"), 16);
-    test::equal<size_t>(portable::valid_prefix("0123456789abcde"), 8);
+    test::equal<size_t>(portable::valid_prefix("0123456789abcde"), 15);
+    test::equal<size_t>(portable::valid_prefix("0123456789abcd\xC3\xA9"), 8);
     test::equal<size_t>(portable::valid_prefix("0123456\xC3\xA9" "bcdef"), 0);
+    test::equal<size_t>(portable::valid_prefix("abc"), 0);
     test::equal<size_t>(portable::valid_prefix((Str){}), 0);
     test::equal<size_t>(scan::valid_prefix((Str){}), 0);
 
-    // Where the build has blocks (SSSE3, AVX2, Neon), 64 bytes of Cyrillic are known valid, which the portable run
-    // never gives; then 200 bytes give three whole blocks, less at most the 3 bytes of a sequence across the last
-    // block's end. Elsewhere the leaf is the portable run.
+    // Where the build runs a kernel (SSSE3 or AVX2 on x86-64, Neon on AArch64), 64 bytes of Cyrillic are known valid,
+    // which the portable run never gives; then 200 bytes give three whole blocks, less at most the 3 bytes of a
+    // sequence across the last block's end. Elsewhere the leaf's answer is the portable run's.
     char cyrillic[200];
     texts::fill(cyrillic, sizeof(cyrillic), texts::CYRILLIC);
-#if defined(__SSSE3__) || defined(__aarch64__)
-    test::equal<size_t>(scan::valid_prefix((Str){ cyrillic, 64 }), 64);
-    test::check(scan::valid_prefix((Str){ cyrillic, 200 }) >= 189);
-#else
-    test::equal<size_t>(scan::valid_prefix((Str){ cyrillic, 200 }), portable::valid_prefix((Str){ cyrillic, 200 }));
-#endif
+#if defined(__x86_64__)
+    // scan.x86_64.cove's FLAGS_KERNEL is the widest kernel the flags enable, by the test's own reading of the same
+    // macros, so a misspelt macro fails here. kernel_kind() is that constant when it is AVX2, the widest, or when
+    // COVE_STD_NO_RUNTIME_SIMD is defined, and otherwise the widest this processor runs, as the test reads its features.
 #if defined(__AVX2__)
-    // With AVX2 the blocks above are the AVX2 branch's: scan.x86_64.cove defines `table`, a 32-byte register of a
-    // table, only there, and a build's blocks can call only its own branch's helpers.
-    test::equal<size_t>(sizeof(scan::table(portable::FIRST_HIGH)), 32);
+    scan::Kernel flags = scan::KERNEL_AVX2;
+#elif defined(__SSSE3__)
+    scan::Kernel flags = scan::KERNEL_SSSE3;
+#else
+    scan::Kernel flags = scan::NO_KERNEL;
+#endif
+#if defined(__AVX2__) || defined(COVE_STD_NO_RUNTIME_SIMD)
+    scan::Kernel want = flags;
+#else
+    scan::Kernel want = __builtin_cpu_supports("avx2")    ? scan::KERNEL_AVX2
+                        : __builtin_cpu_supports("ssse3") ? scan::KERNEL_SSSE3
+                                                          : scan::NO_KERNEL;
+#endif
+    test::equal<int>((int)scan::FLAGS_KERNEL, (int)flags);
+    test::equal<int>((int)scan::kernel_kind(), (int)want);
+    bool kernel = want != scan::NO_KERNEL;
+#elif defined(__aarch64__)
+    bool kernel = true;
+#else
+    bool kernel = false;
+#endif
+
+    if (kernel) {
+        test::equal<size_t>(scan::valid_prefix((Str){ cyrillic, 64 }), 64);
+        test::check(scan::valid_prefix((Str){ cyrillic, 200 }) >= 189);
+    } else {
+        Str both = { cyrillic, 200 };
+        test::equal<size_t>(scan::valid_prefix(both), portable::valid_prefix(both));
+    }
+
+#if defined(__x86_64__)
+    // The SSE2 blocks pass the first 64 bytes; the 36 left are too few for a block, so the portable words take over
+    // and stop at the word holding byte 90, which starts at 88.
+    char mixed[100];
+    memset(mixed, 'a', sizeof(mixed));
+    mixed[90] = (char)0xC3;
+    mixed[91] = (char)0xA9;
+    test::equal<size_t>(scan::valid_prefix((Str){ mixed, sizeof(mixed) }), 88);
+
+    // 64 KiB of ASCII, all SSE2 blocks.
+    static char ascii[65536];
+    memset(ascii, 'a', sizeof(ascii));
+    test::equal<size_t>(scan::valid_prefix((Str){ ascii, sizeof(ascii) }), sizeof(ascii));
+
+    // Each kernel the processor runs goes on after its ASCII skip and back into it: 192 bytes of ASCII, 64 of
+    // Cyrillic letters and 128 of ASCII are known valid, less at most a sequence across the last block's end.
+    char runs[384];
+    memset(runs, 'a', sizeof(runs));
+
+    for (size_t i = 192; i < 256; i += 2) {
+        runs[i] = (char)0xD0;        // Ж, U+0416
+        runs[i + 1] = (char)0x96;
+    }
+
+    Str r = { runs, sizeof(runs) };
+    test::check(!ssse3 || scan::blocks_ssse3(r) >= r.len - 3);
+    test::check(!avx2 || scan::blocks_avx2(r) >= r.len - 3);
 #endif
 }
 
