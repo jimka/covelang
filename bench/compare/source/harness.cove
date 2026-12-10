@@ -18,6 +18,7 @@ enum : size_t {
     NUMBER_COUNT = 1024,    // fmt's numbers, as fmt_test's arrays: enough lengths to mix, few enough to stay in cache
     KEY_COUNT = 10000,      // the maps' keys, as map_test's IDENTIFIERS: the size of a compiler's larger tables
     IDENTIFIER_MAX = 16,    // room for the longest identifier: 11 letters and 3 base-36 digits, as map_test's
+    MEDIUM_MAX = 51,        // room for the longest medium key: 48 letters and 3 base-36 digits
     BYTE_COUNT = 4096,      // the hashed bytes: 4 KiB, the longer case, as crc32_test's benchmark
     TEXT_SIZE = 65536,      // 64 KiB of text, as utf8_test's BENCH_SIZE: the scan outweighs the call and the tail
     INDEX_COUNT = 4096,     // the deque reads' indexes: a power of two, for a mask; their 16 KiB stays in cache
@@ -97,6 +98,16 @@ Str identifiers[2 * KEY_COUNT];
 static const char *key_data[2 * KEY_COUNT];
 static size_t key_lengths[2 * KEY_COUNT];
 
+/** The medium keys' bytes: the maps' keys, then as many that are in no map. */
+static char medium_bytes[2 * KEY_COUNT * MEDIUM_MAX];
+
+/** Medium keys, 17 to 51 bytes: 16 to 48 random letters, then the index in base 36, so every one differs. */
+Str medium_keys[2 * KEY_COUNT];
+
+/** The same medium keys as a pointer and a length each, for the C++, Rust and Zig maps. */
+static const char *medium_data[2 * KEY_COUNT];
+static size_t medium_lengths[2 * KEY_COUNT];
+
 /** put's keys: distinct, as xorshift64 repeats no value within its period. */
 static uint64_t numbers[KEY_COUNT];
 
@@ -154,14 +165,16 @@ char words[TEXT_SIZE + 1];
 /** What every loop reads, once prepare has run. */
 Inputs inputs;
 
-/** Fills identifiers, as map_test's: 2 to 11 random letters, then the index in base 36, so every one differs. */
-static void make_identifiers() {
+/**
+ * Fills 2 * KEY_COUNT keys from out: each first + next() % spread random letters, then its index in base 36, so every
+ * one differs; keys holds them as views, data and lengths as pointers and lengths.
+ */
+static void make_keys(char *out, Str *keys, const char **data, size_t *lengths, size_t first, size_t spread) {
     const char digits[] = "0123456789abcdefghijklmnopqrstuvwxyz";
-    char *out = identifier_bytes;
 
     for (size_t i = 0; i < 2 * KEY_COUNT; i++) {
         char *start = out;
-        size_t letters = 2 + next() % 10;    // 2 to 11, the lengths of most names in C code
+        size_t letters = first + next() % spread;
 
         for (size_t k = 0; k < letters; k++) {
             *out = (char)('a' + next() % 26);
@@ -177,10 +190,16 @@ static void make_identifiers() {
             }
         }
 
-        identifiers[i] = (Str){ start, (size_t)(out - start) };
-        key_data[i] = start;
-        key_lengths[i] = identifiers[i].len;
+        keys[i] = (Str){ start, (size_t)(out - start) };
+        data[i] = start;
+        lengths[i] = keys[i].len;
     }
+}
+
+/** Points inputs' keys and key_lengths at the medium keys when medium is true, else at the identifiers. */
+void use_keys(bool medium) {
+    inputs.keys = medium ? medium_data : key_data;
+    inputs.key_lengths = medium ? medium_lengths : key_lengths;
 }
 
 /** Fills integers and doubles, and their texts. */
@@ -256,7 +275,7 @@ void prepare() {
     }
 
     make_numbers();
-    make_identifiers();
+    make_keys(identifier_bytes, identifiers, key_data, key_lengths, 2, 10);    // 2 to 11 letters, as most C names
 
     for (size_t i = 0; i < KEY_COUNT; i++) {
         numbers[i] = next();
@@ -306,6 +325,9 @@ void prepare() {
     for (size_t i = 0; i < ELEMENT_INDEX_COUNT; i++) {
         element_indexes[i] = (uint32_t)(next() % ELEMENT_COUNT);
     }
+
+    // Last of next()'s inputs, so that every earlier input stays as it was; 16 to 48 letters, as paths and long names.
+    make_keys(medium_bytes, medium_keys, medium_data, medium_lengths, 16, 33);
 
     // From random_bits, which keeps no state, so every earlier input stays as it was.
     for (size_t i = 0; i < 2 * WIDE_COUNT; i++) {

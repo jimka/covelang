@@ -48,7 +48,8 @@ typedef struct Inputs {
     const char *double_texts;         // parse: format_double's text of doubles[i], likewise
     const size_t *double_lengths;
     size_t text_stride;
-    const char *const *keys;          // map: 2 * key_count identifiers; the first key_count are in the maps
+    const char *const *keys;          // map: 2 * key_count keys, the identifiers or the medium keys; the first
+                                      // key_count are in the maps
     const size_t *key_lengths;
     size_t key_count;
     const uint64_t *numbers;          // map: key_count distinct random keys for put
