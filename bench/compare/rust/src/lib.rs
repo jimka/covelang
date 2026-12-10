@@ -537,6 +537,7 @@ fn bits_walk(n: usize, s: &BitSet<u64>) -> u64 {
     for _ in 0..n {
         keep(s);
         sum = s.iter().map(|e| e as u64).sum();
+        keep(&sum);
     }
 
     sum

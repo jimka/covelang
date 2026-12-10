@@ -296,3 +296,23 @@ The 1% walk in the same run: 0.989 against Zig, 1.25 against Rust, 1.99 against 
 [^sequenced]: In `(size_t)it.next(&first) + first`, C does not say whether `first` is read before or after the call writes it, so the sum would be unspecified. Two statements fix the order.
 
 [^alignment]: The study found the 30-byte inner loop crossing a 64-byte boundary in the bench binary at default flags. Building with `-falign-loops=64` took std from 348,753 to 321,795 ns with no source change. With `x86-64-v3` the loop already sat in one line.
+
+---
+
+## Implementation Notes
+
+- **Commits.** The plan's step 5, Rust's `bits_walk`, is its own code commit before the walk's: it fixes a benchmark and would stand on a branch of its own. `.agents/ssot/` and `ROADMAP.md` are one commit after the documents', as plan std-fmt-int-speed split them.
+- **`iteration.md`'s rule.** Step 7 adds the rule "after the table's introduction"; it is in that sentence instead, which then ends in the colon before the table, so no sentence stands between the colon and the table.
+- **Step 9's runs relink.** Cove does not track an archive's contents (`run.py`'s `run_cove` removes the test executables for that reason), and step 9's commands do not remove them. Every run here relinked anyway: the "before" runs changed the flags, and the first "after" run followed the change to `lib/std/bitset.cove`. The archive swaps below removed `build/release-test/compare` first.
+- **Measured** (release profile, clang 20, "BitSet walk 50% of 1M", ns; `bit_sets_alike` passed before each run). Before, one run per flag set; after, two:
+
+    | Flags | std before | std after | Rust before | Rust after | Zig before | Zig after |
+    | --- | --- | --- | --- | --- | --- | --- |
+    | default | 350,419 to 354,232 | 294,039 to 303,921 | 292,593 (0.835) | 337,717, 338,533 (1.15, 1.13) | 278,859 (0.79) | 283,618, 284,064 (0.956, 0.935) |
+    | `x86-64-v3` | 252,058 to 256,102 | 217,122 to 225,428 | 226,736 (0.90) | 216,975, 213,257 (0.975, 0.982) | 215,390 (0.841) | 220,813, 221,369 (0.98, 0.996) |
+
+    std's means: 352,483 to 297,667 at default (16% less), 253,804 to 222,453 with `x86-64-v3` (12% less). "BitSet walk 1% of 1M" stayed within its spreads: std 12,624 to 12,899 before and 12,802 to 13,411 after at default, 12,930 to 13,407 and 12,368 to 12,838 with `x86-64-v3`.
+- **Rust's default figure rose 15%, by layout.** With the fix, `bits_walk`'s inner loop is the same eight instructions at default flags (`lea; and; tzcnt; add; add; mov; test; jne`), with one store of the sum per pass added. In the linked bench binary it starts 48 bytes into a 64-byte line and crosses into the next; before the fix it started at a line's start. With the old archive swapped in, everything else unchanged, Rust took 287,302 and 292,560 ns; with the fixed one 338,575 and 343,459; with the fixed one built with `-C llvm-args=-align-loops=64`, 283,317 and 277,812 (0.952 and 0.935 of std's time). The plan's alignment note ([^alignment]) found the same effect on std's loop. The plan adds no alignment flag (Non-Goals), so the bench as committed shows Rust at 1.12 to 1.16 at default; the refresh of `docs/performance.md` at the end of the stack meets it.
+- **Rust's `x86-64-v3` figure.** The old code, built here by cargo 1.97.1 (LLVM 22.1.6), has the `blsr; test; jne` loop that skips the sum, as the plan says, but its run took 226,736 ns, not the study's 197,418; after the fix it took 213,257 to 216,975. Zig's figure was 215,390 to 221,369 throughout, inside the plan's 200,000 to 230,000.
+- **Stale in `docs/performance.md`, left for the refresh:** the "BitSet walk 50% of 1M" rows (lines 59-60, 296-297), the sentence at lines 655-656 on the 1% walk at `-O3`, and line 684's "`bit-set`'s insert, test, count and walks agree within 3%", since `bits_walk` now sums every pass.
+- **Audit round 1, `docs/rationale.md`'s walk sentence.** The standard library's Why paragraph said every container's `next()` returns an address, then null; the plan's Documentation Impact named only the Not chosen line. Invariant restored: the paragraph states the walk convention every std container follows, in agreement with `iteration.md`'s rule and `docs/std/README.md`; it now adds that a `BitSet`'s `next(&i)` writes each element and returns true, then false, in the README's words. Only the documents read it.

@@ -12,7 +12,7 @@ on `size_t` and `Error`, so `bitset::Error` and `e.failed()` need no other impor
 
 ```cove
 // visited.cove
-import std::bitset { BitSet, NOT_FOUND };
+import std::bitset { BitSet };
 import std::io;
 
 int main() {
@@ -41,8 +41,9 @@ int main() {
     seen.intersect_with(&odd);
     io::printf("%zu odd multiples of 7:", seen.count());
     auto it = seen.iter();
+    size_t i;
 
-    for (size_t i = it.next(); i != NOT_FOUND; i = it.next()) {
+    while (it.next(&i)) {
         io::printf(" %zu", i);
     }
 
@@ -64,12 +65,12 @@ It prints:
 | --- | --- |
 | `BitSet` | a set of the integers below its size, a bit each, 32 bytes on 64-bit targets; its fields are private, and a zero-initialized set has size 0 |
 | `bitset::Iter` | a walk over the elements, from `iter()`; its fields are private |
-| `NOT_FOUND` | `SIZE_MAX`, what `find` and a walk give when no element is left |
+| `NOT_FOUND` | `SIZE_MAX`, what `find` gives when no element is at or above its start |
 | `WORD_BITS` | 64, the bits of a word |
 | `SUBSET_BLOCK` | 16, the words `is_subset` tests at once |
 | `size_t`, `Error` | `stddef.h`'s and `std::error`'s own, passed on |
 
-`insert`, `remove`, `flip`, `contains`, `iter()` and `it.next()` are written `inline`, a hint: what to inline is the
+`insert`, `remove`, `flip`, `contains`, `iter()` and `it.next(&i)` are written `inline`, a hint: what to inline is the
 C compiler's choice. The costs are the work of each method's body.
 
 | Method | Does | Cost | Result |
@@ -83,8 +84,8 @@ C compiler's choice. The costs are the work of each method's body.
 | `s.contains(i)` | whether `i` is in the set; the same debug `assert` | a load, a shift and a test | must use |
 | `s.count()` | the elements in the set | a pass over the words: on x86-64 `vpopcntq` or Harley–Seal (one popcount per 64 words), chosen by the flags and, unless `COVE_STD_NO_RUNTIME_SIMD` is defined, by the processor; elsewhere a popcount per word | must use |
 | `s.find(from)` | the smallest element at or above `from`, or `NOT_FOUND`, also when `from` is at or past `size()` | a mask, then a load and a test per word until one holds an element | must use |
-| `s.iter()` | a walk over the elements in increasing order, whose `next()` gives each one, then `NOT_FOUND` | a few stores | must use |
-| `it.next()` | the next element, or `NOT_FOUND` after the last | a test, a `ctz` and an add; at each word, a load | must use |
+| `s.iter()` | a walk over the elements in increasing order, whose `next(&i)` writes each one to `i` and returns true, then returns false | a few stores | must use |
+| `it.next(&i)` | writes the next element to `i` and returns true; false after the last, leaving `i` as it was | a test, a `ctz` and an add; at each word, a load | must use |
 | `s.union_with(&o)` | adds every element of `o`, a set of the same size | a pass over both sets' words, vectorized | |
 | `s.intersect_with(&o)` | removes every element `o` lacks | as `union_with` | |
 | `s.difference_with(&o)` | removes every element of `o` | as `union_with` | |
@@ -122,9 +123,11 @@ difference and subset loops read both sets' word pointers into locals first, so 
 tell that a store through the words leaves the set's fields alone, vectorizes them; `is_subset` tests 16 words at a
 time, so its inner loop stays vectorized and it still stops early.
 
-A walk holds the current word's remaining elements; `next()` returns the lowest, by `ctz`, and clears it, loading the
-next nonzero word when none is left. It assumes, through `__builtin_assume`, that an element is not `NOT_FOUND`, so
-the caller's test of the result folds into the walk's own branches.
+A walk holds the current word's remaining elements; `next(&i)` writes the lowest, by `ctz`, and clears it, loading
+the next nonzero word when none is left. It returns whether there was one and writes it through the pointer, so the
+caller's loop tests the walk's own result: returning the element or `NOT_FOUND` kept the index as a value of its own,
+and a walk of a half-full set took 14 to 18% longer, 350,000 to 354,000 ns against 294,000 to 304,000 at default flags
+and 252,000 to 256,000 against 217,000 to 225,000 with `x86-64-v3` (plan std-bitset-walk-speed, 2026-12-09).
 
 `count()` calls `popcount::count(words)` of `std::bitset::popcount`, a leaf module that any array of 64-bit words may
 use as a `Slice<const uint64_t>` ([std::slice](slice.md)). On x86-64 its target file compiles three kernels into every
