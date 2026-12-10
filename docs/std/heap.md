@@ -6,9 +6,9 @@
 keeps its elements as a 4-ary heap in a [`List`](list.md). So a heap keeps a `const Allocator *` from
 [std::mem](mem.md), and a zero-initialized heap is empty and allocates from `mem::heap`. `push` and `reserve` return an
 `Error` from [std::error](error.md) that the caller must use. The steps that keep the order are public over a
-[`Slice`](slice.md) too, for a heap in memory you own, such as a stack array or an arena block. `import std::heap;`
-gives these names as `heap::name`, and passes on `size_t`, `Error`, `List` and `Slice`, so `heap::Error`,
-`e.failed()`, `heap::List` and `heap::Slice` need no other import.
+[`Slice`](slice.md) too, by `<` or by a comparator, for a heap in memory you own, such as a stack array or an arena
+block. `import std::heap;` gives these names as `heap::name`, and passes on `size_t`, `Error`, `List` and `Slice`, so
+`heap::Error`, `e.failed()`, `heap::List` and `heap::Slice` need no other import.
 
 ```cove
 // routes.cove
@@ -104,6 +104,67 @@ heap::heapify<int>((heap::Slice<int>){ a, 5 });        // a[0] is 1, the least
 heap::pop_to_last<int>((heap::Slice<int>){ a, 5 });    // a[4] is 1; a[0] to a[3] are a heap of the other four
 ```
 
+With a comparator, the same steps keep a queue in your own `List` in any order; every step over it must be given the
+same comparator. Here jobs come out by the hour they are due:
+
+```cove
+// deadlines.cove
+import std::io;
+import std::error;
+import std::heap;
+
+/** A job and the hour it is due. */
+struct Job {
+    const char *name;
+    int due;
+}
+
+/** Negative, 0 or positive as job `a` is due before, with or after job `b`. */
+static int by_due(const Job *a, const Job *b) {
+    return (a.due > b.due) - (a.due < b.due);
+}
+
+int main() {
+    const Job jobs[] = { { "report", 17 }, { "backup", 2 }, { "review", 11 }, { "deploy", 9 } };
+    heap::List<Job> queue = {};
+    heap::Error e = {};
+
+    // A queue by due hour in a List: push, then push_last_with; pop_to_last_with, then pop. Every step passes by_due.
+    for (size_t i = 0; i < sizeof(jobs) / sizeof(jobs[0]) && !e.failed(); i++) {
+        e = queue.push(jobs[i]);
+
+        if (!e.failed()) {
+            heap::push_last_with<Job>(queue.as_slice_mut(), by_due);
+        }
+    }
+
+    while (queue.len() > 0) {
+        heap::pop_to_last_with<Job>(queue.as_slice_mut(), by_due);
+        Job job, _ = queue.pop();
+        io::printf("%2d %s\n", job.due, job.name);
+    }
+
+    queue.free();
+
+    if (e.failed()) {
+        io::printf("%s\n", error::message(e));
+
+        return 1;
+    }
+
+    return 0;
+}
+```
+
+It prints:
+
+```console
+ 2 backup
+ 9 deploy
+11 review
+17 report
+```
+
 | Name | What it is |
 | --- | --- |
 | `Heap<T>` | a priority queue of `T`, the least first: a `List<T>`, 32 bytes on 64-bit targets; its field is private, and a zero-initialized heap is empty |
@@ -111,13 +172,19 @@ heap::pop_to_last<int>((heap::Slice<int>){ a, 5 });    // a[4] is 1; a[0] to a[3
 | `heapify<T>(s)` | orders the elements of the `Slice<T>` `s` into a heap in place, in O(n) |
 | `push_last<T>(s)` | takes the last element of `s` into the heap the elements before it form, in O(log n) |
 | `pop_to_last<T>(s)` | moves the least element of the heap `s` forms to its last place and leaves the others a heap, in O(log n) |
+| `heapify_with<T>(s, compare)` | `heapify` by `compare`, a pointer to `int compare(const T *a, const T *b)`, negative when `a` comes first, as `sort::sort_with`'s; each function passed gets its own copy, so it is a direct call, inlined where the C compiler sees its body, as [`sort_with`](sort.md)'s is |
+| `push_last_with<T>(s, compare)` | `push_last` by `compare`; the elements before the last must be a heap by the same `compare` |
+| `pop_to_last_with<T>(s, compare)` | `pop_to_last` by `compare`: moves the element `compare` puts first to the last place |
 | `ARITY` | the children of each node, 4 |
 | `sift_up`, `sift_down`, `least_child` | internal: the steps, public only because the generic methods' copies call them (spec 8.1) |
 | `size_t`, `Error`, `List`, `Slice` | `stddef.h`'s, `std::error`'s, `std::list`'s and `std::slice`'s own, passed on |
 
 The methods and functions are generic, so each module that uses a heap of a type holds `static` copies of them, with
-the type's `<` inlined (spec 8.5). The costs are the work of each method's body; `n` is the heap's length, and each
-level of the heap is a group of up to 4 children, so `push` and `pop` cost O(log₄ n) steps.
+the type's `<` inlined (spec 8.5). A `_with` step gets a copy of its own for each function passed as its comparator
+(spec 8.1), so the comparator is a direct call, which the C compiler inlines where it sees its body: a function of the
+calling module, or any with link-time optimization, on by default in release builds; a variable passed there calls
+the shared copy, each comparison through the pointer. The costs are the work of each method's body; `n` is the heap's
+length, and each level of the heap is a group of up to 4 children, so `push` and `pop` cost O(log₄ n) steps.
 
 | Method | Does | Cost | Result |
 | --- | --- | --- | --- |
@@ -148,12 +215,16 @@ level of the heap is a group of up to 4 children, so `push` and `pop` cost O(log
   after one compare, so a replace measured no faster.
 - `Reverse<T>` gives the greatest first: `Heap<heap::Reverse<int>>`, pushed as `h.push((heap::Reverse<int>){ x })`,
   and the popped value read as `r.value`. A heap of `Reverse<uint32_t>` measured as fast as one of `uint32_t`.
-- `push_last` and `pop_to_last` need a slice that is not empty, which only debug builds check with an `assert`;
-  `NDEBUG`, which a project's release build defines by default ([building programs](../build.md#coveproject)), removes
-  it. `heapify` takes any slice, an empty one included. `Heap<T>`'s methods have no preconditions.
-- The order is `ops::Ord` only, through the type, so it is the same at every call; a different order is a struct with
-  its own `impl ops::Ord`, as `Reached` above, or `Reverse<T>`. Comparator variants of the slice steps, as
-  `sort::sort_with`, are not in this version.
+- `push_last`, `pop_to_last` and their `_with` forms need a slice that is not empty, which only debug builds check
+  with an `assert`; `NDEBUG`, which a project's release build defines by default
+  ([building programs](../build.md#coveproject)), removes it. `heapify` and `heapify_with` take any slice, an empty
+  one included. `Heap<T>`'s methods have no preconditions.
+- `Heap<T>` orders by `ops::Ord` only, through the type, so its order is the same at every call; a different order is
+  a struct with its own `impl ops::Ord`, as `Reached` above, or `Reverse<T>`. The slice steps also take a comparator,
+  as `deadlines.cove` does. The steps cannot check that every call over the same elements passes the same one; a
+  different comparator leaves elements that are a heap by neither, which then come out in an unspecified order, never
+  outside the slice. `heapify`, `push_last` and `pop_to_last` are the `_with` steps by `sort::less<T>`, which costs
+  nothing: their copies compile to the same instructions as steps written with `<`.
 - Why 4 children: a 4-ary heap has half the levels of a binary heap, and its 4 children are adjacent in memory. The
   least of them is found by a tournament of selects two compares deep, so the loop branches only on its length. In a
   C prototype it was the fastest of 2, 4 and 8 children in nearly every workload: 100,000 random `uint32_t`s pushed

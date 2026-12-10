@@ -3,7 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::heap's API (docs/std/heap.md): Heap<T> on the heap and from an allocator that counts its blocks and can be told
-// to fail, its order on ints, structs and Reverse<T>, and heapify, push_last and pop_to_last over a Slice.
+// to fail, its order on ints, structs and Reverse<T>, and heapify, push_last and pop_to_last over a Slice, and their
+// `_with` forms by a comparator.
 import std::heap { Heap, Reverse };
 import std::error { Error, OUT_OF_MEMORY, STD };
 import std::mem { Allocator };
@@ -151,6 +152,34 @@ static bool in_heap_order(Slice<const int> s) {
     return true;
 }
 
+/** The order of two ints, descending: negative, 0 or positive as `*a` is above, equal to or below `*b`. */
+static int descending(const int *a, const int *b) {
+    return (*a < *b) - (*a > *b);
+}
+
+/** Whether s is in heap order by `descending`: no element is greater than the element at its parent's index. */
+static bool in_descending_heap_order(Slice<const int> s) {
+    for (size_t i = 1; i < s.len; i++) {
+        if (s.data[i] > s.data[(i - 1) / heap::ARITY]) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/** The order of two records by the second word of their payloads, which `record_of` makes `k ^ 0x5555`. */
+static int by_second_word(const Record *a, const Record *b) {
+    return (a.payload[1] > b.payload[1]) - (a.payload[1] < b.payload[1]);
+}
+
+/** A comparator that fails the test it is called in. */
+static int never_called([[maybe_unused]] const int *a, [[maybe_unused]] const int *b) {
+    test::check(false);
+
+    return 0;
+}
+
 [[test]] void an_empty_heap_pops_nothing_and_allocates_nothing() {
     Heap<int> z = {};
     int x, bool any = z.pop();
@@ -245,6 +274,65 @@ static bool in_heap_order(Slice<const int> s) {
         heap::push_last<int>((Slice<int>){ a, n + 1 });
         test::checkf(in_heap_order((Slice<const int>){ a, n + 1 }), "push_last of %zu", n + 1);
     }
+}
+
+[[test]] void pop_to_last_with_leaves_each_array_ascending_by_a_descending_comparator() {
+    int a[SMALL_MAX];
+    int sorted[SMALL_MAX];
+
+    for (size_t n = 0; n <= SMALL_MAX; n++) {
+        for (size_t i = 0; i < n; i++) {
+            a[i] = (int)(next() % 50);    // values below 50, so a length of 40 has repeats
+            sorted[i] = a[i];
+        }
+
+        heap::heapify_with<int>((Slice<int>){ a, n }, descending);
+        test::checkf(in_descending_heap_order((Slice<const int>){ a, n }), "heapify_with of %zu", n);
+
+        for (size_t m = n; m > 0; m--) {
+            heap::pop_to_last_with<int>((Slice<int>){ a, m }, descending);
+        }
+
+        sort::sort<int>(sorted, n);
+
+        for (size_t i = 0; i < n; i++) {
+            test::checkf(a[i] == sorted[i], "length %zu, element %zu", n, i);
+        }
+    }
+}
+
+[[test]] void push_last_with_joins_the_heap_before_it_by_the_comparator() {
+    int a[SMALL_MAX];
+
+    for (size_t n = 0; n < SMALL_MAX; n++) {
+        a[n] = (int)(next() % 50);
+        heap::push_last_with<int>((Slice<int>){ a, n + 1 }, descending);
+        test::checkf(in_descending_heap_order((Slice<const int>){ a, n + 1 }), "push_last_with of %zu", n + 1);
+    }
+}
+
+[[test]] void a_list_of_records_pops_by_another_field_with_their_payloads() {
+    List<Record> queue = {};
+
+    for (size_t i = 0; i < FROM_LIST; i++) {
+        test::succeeded(queue.push(record_of((int64_t)(i * 7919 % FROM_LIST))));
+        heap::push_last_with<Record>(queue.as_slice_mut(), by_second_word);
+    }
+
+    uint64_t previous = 0;
+
+    for (size_t i = 0; i < FROM_LIST; i++) {
+        heap::pop_to_last_with<Record>(queue.as_slice_mut(), by_second_word);
+        Record r, bool any = queue.pop();
+        Record want = record_of(r.key);
+        test::require(any);
+        test::require(i == 0 || r.payload[1] > previous);
+        test::require(memcmp(r.payload, want.payload, sizeof(r.payload)) == 0);
+        previous = r.payload[1];
+    }
+
+    test::equal<size_t>(queue.len(), 0);
+    queue.free();
 }
 
 [[test]] void from_list_takes_the_list_and_orders_it() {
@@ -429,6 +517,13 @@ static bool in_heap_order(Slice<const int> s) {
     test::equal<int>(one[0], 3);
 }
 
+[[test]] void heapify_with_of_none_or_one_never_compares() {
+    heap::heapify_with<int>((Slice<int>){}, never_called);
+    int one[1] = { 3 };
+    heap::heapify_with<int>((Slice<int>){ one, 1 }, never_called);
+    test::equal<int>(one[0], 3);
+}
+
 [[test]] void push_last_checks_its_slice() {
     if (!test::debug_checks()) {
         test::skip("built without asserts");
@@ -445,6 +540,24 @@ static bool in_heap_order(Slice<const int> s) {
 
     test::expect_abort("items.len > 0");
     heap::pop_to_last<int>((Slice<int>){});
+}
+
+[[test]] void push_last_with_checks_its_slice() {
+    if (!test::debug_checks()) {
+        test::skip("built without asserts");
+    }
+
+    test::expect_abort("items.len > 0");
+    heap::push_last_with<int>((Slice<int>){}, descending);
+}
+
+[[test]] void pop_to_last_with_checks_its_slice() {
+    if (!test::debug_checks()) {
+        test::skip("built without asserts");
+    }
+
+    test::expect_abort("items.len > 0");
+    heap::pop_to_last_with<int>((Slice<int>){}, descending);
 }
 
 [[test]] void an_importer_of_std_heap_alone_gets_its_types() {
@@ -503,6 +616,34 @@ static bool in_heap_order(Slice<const int> s) {
             bench::keep(h.peek());
             bench::keep(&e);
             h.free();
+        }
+    }
+}
+
+[[bench]] void pops_100000_ints_to_last_with() {
+    prepare();
+    bench::Bench b = bench::compare("heap::pop_to_last_with<int>", "heap::pop_to_last<int>");
+
+    for (size_t n = b.next(); n > 0; n = b.next()) {
+        for (size_t i = 0; i < n; i++) {
+            memcpy(output, input, sizeof(output));
+            Slice<int> s = { output, LARGE };
+
+            if (b.variant() == 0) {
+                heap::heapify_with<int>(s, descending);
+
+                for (size_t m = LARGE; m > 0; m--) {
+                    heap::pop_to_last_with<int>((Slice<int>){ output, m }, descending);
+                }
+            } else {
+                heap::heapify<int>(s);
+
+                for (size_t m = LARGE; m > 0; m--) {
+                    heap::pop_to_last<int>((Slice<int>){ output, m });
+                }
+            }
+
+            bench::keep(output);
         }
     }
 }

@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::heap: Heap<T>, a priority queue that gives the least element by ops::Ord first, kept as a 4-ary heap in a
-// List<T>, and the same steps over a caller's Slice<T>; see the standard library reference, docs/std/heap.md in the
-// Cove repository.
+// List<T>, and the same steps over a caller's Slice<T>, by `<` or by a comparator; see the standard library reference,
+// docs/std/heap.md in the Cove repository.
 import std::libc::stddef { size_t };
 import std::error { Error };
 import std::mem { Allocator };
@@ -63,7 +63,7 @@ impl<T: ops::Ord> Heap<T> {
         Error e = self._items.push(x);
 
         if (!e.failed()) {
-            sift_up<T>(self._items.data_mut(), 0, self._items.len() - 1, x);
+            sift_up<T>(self._items.data_mut(), 0, self._items.len() - 1, x, sort::less<T>);
         }
 
         return e;
@@ -80,7 +80,7 @@ impl<T: ops::Ord> Heap<T> {
 
         T *data = self._items.data_mut();
         T least = data[0];
-        sift_down<T>(data, n, 0, last);
+        sift_down<T>(data, n, 0, last, sort::less<T>);
 
         return least, true;
     }
@@ -112,21 +112,38 @@ impl<T: ops::Ord> ops::Ord for Reverse<T> {
     int compare(const Self *other) const { return (self.value < other.value) - (other.value < self.value); }
 }
 
-/** Orders the elements of items into a heap in place, the least first, in O(n). */
+/** Orders the elements of items into a heap in place, the least first, in O(n): `heapify_with` by `sort::less`. */
 void heapify<T: ops::Ord>(Slice<T> items) {
+    heapify_with<T>(items, sort::less<T>);
+}
+
+/**
+ * Orders the elements of items into a heap in place in O(n), first the element that `compare` orders before the
+ * others; `compare` is negative when its first element orders before its second, as `sort::sort_with`'s is. Each
+ * function `compare` names gets its own copy, so the C compiler can inline it.
+ */
+void heapify_with<T>(Slice<T> items, inline int (*compare)(const T *, const T *)) {
     if (items.len < 2) {
         return;
     }
 
     for (size_t i = (items.len - 2) / ARITY + 1; i-- > 0;) {
-        sift_down<T>(items.data, items.len, i, items.data[i]);
+        sift_down<T>(items.data, items.len, i, items.data[i], compare);
     }
 }
 
 /** Adds the last element of items to the heap the elements before it form, in O(log n); items must not be empty. */
 void push_last<T: ops::Ord>(Slice<T> items) {
+    push_last_with<T>(items, sort::less<T>);
+}
+
+/**
+ * Adds the last element of items to the heap that the elements before it form by `compare`, in O(log n), as
+ * `push_last` does by `<`; items must not be empty.
+ */
+void push_last_with<T>(Slice<T> items, inline int (*compare)(const T *, const T *)) {
     assert(items.len > 0);    // debug builds only
-    sift_up<T>(items.data, 0, items.len - 1, items.data[items.len - 1]);
+    sift_up<T>(items.data, 0, items.len - 1, items.data[items.len - 1], compare);
 }
 
 /**
@@ -134,20 +151,29 @@ void push_last<T: ops::Ord>(Slice<T> items) {
  * heap; items must not be empty.
  */
 void pop_to_last<T: ops::Ord>(Slice<T> items) {
+    pop_to_last_with<T>(items, sort::less<T>);
+}
+
+/**
+ * Moves the first element of the heap that items forms by `compare` to its last place, in O(log n), leaving the
+ * elements before it a heap by `compare`, as `pop_to_last` does by `<`; items must not be empty.
+ */
+void pop_to_last_with<T>(Slice<T> items, inline int (*compare)(const T *, const T *)) {
     assert(items.len > 0);    // debug builds only
     T least = items.data[0];
-    sift_down<T>(items.data, items.len - 1, 0, items.data[items.len - 1]);
+    sift_down<T>(items.data, items.len - 1, 0, items.data[items.len - 1], compare);
     items.data[items.len - 1] = least;
 }
 
-// The steps of the heap, exported because its copies call them (spec 8.1).
+// The steps of the heap, exported because its copies call them (spec 8.1). They read a comparator only by whether it
+// is negative, which is all sort::less promises.
 
 /** Puts x in the free place hole of the heap at data and moves it up past greater parents, no higher than top. */
-void sift_up<T: ops::Ord>(T *data, size_t top, size_t hole, T x) {
+void sift_up<T>(T *data, size_t top, size_t hole, T x, inline int (*compare)(const T *, const T *)) {
     while (hole > top) {
         size_t parent = (hole - 1) / ARITY;
 
-        if (!(x < data[parent])) {
+        if (!(compare(&x, &data[parent]) < 0)) {
             break;
         }
 
@@ -162,34 +188,34 @@ void sift_up<T: ops::Ord>(T *data, size_t top, size_t hole, T x) {
  * Puts x in the free place hole of the n elements at data, whose subtrees below hole are heaps: Floyd's way, moving
  * the free place down to a leaf along the least children, then x up from there, no higher than hole.
  */
-void sift_down<T: ops::Ord>(T *data, size_t n, size_t hole, T x) {
+void sift_down<T>(T *data, size_t n, size_t hole, T x, inline int (*compare)(const T *, const T *)) {
     // Moving x down would compare it at every level as well; it nearly always belongs near a leaf, so this saves a
     // compare per level for a few on the way back up (docs/std/heap.md).
     size_t top = hole;
 
     for (size_t child = ARITY * hole + 1; child < n; child = ARITY * hole + 1) {
-        size_t least = least_child<T>(data, child, n);
+        size_t least = least_child<T>(data, child, n, compare);
         data[hole] = data[least];
         hole = least;
     }
 
-    sift_up<T>(data, top, hole, x);
+    sift_up<T>(data, top, hole, x, compare);
 }
 
 /** The index of the least of the children from first, at most ARITY of them, among the n elements at data. */
-inline size_t least_child<T: ops::Ord>(const T *data, size_t first, size_t n) {
+inline size_t least_child<T>(const T *data, size_t first, size_t n, inline int (*compare)(const T *, const T *)) {
     if (first + ARITY <= n) {
         // A tournament of selects, two compares deep, rather than a chain of three.
-        size_t left = first + (data[first + 1] < data[first]);
-        size_t right = first + 2 + (data[first + 3] < data[first + 2]);
+        size_t left = first + (compare(&data[first + 1], &data[first]) < 0);
+        size_t right = first + 2 + (compare(&data[first + 3], &data[first + 2]) < 0);
 
-        return data[right] < data[left] ? right : left;
+        return compare(&data[right], &data[left]) < 0 ? right : left;
     }
 
     size_t least = first;
 
     for (size_t k = first + 1; k < n; k++) {
-        least = data[k] < data[least] ? k : least;
+        least = compare(&data[k], &data[least]) < 0 ? k : least;
     }
 
     return least;
