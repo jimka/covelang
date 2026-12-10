@@ -17,8 +17,10 @@ the stack when that holds it, else from an [`Allocator`](mem.md), so it returns 
 and a length, as `qsort` and `bsearch` do. `import std::sort;` gives `sort::sort`, `sort::sort_with`, `sort::search`,
 `sort::search_with`, `sort::sort_stable`, `sort::sort_stable_with`, `sort::sort_stable_scratch`, `sort::heapsort`,
 `sort::small_sort` and `sort::less`, and passes on `size_t` and `Error`. It also gives `s.sort()`, `s.search(key)`,
-`s.sort_stable(alloc)` and `s.sort_stable_with(alloc, compare)` on a [`Slice<T>`](slice.md), with the type argument
-taken from the slice.
+`s.sort_stable(alloc)`, `s.sort_stable_with(alloc, compare)`, `s.sort_with(compare)`,
+`s.search_with<K>(key, compare)`, `s.sort_stable_scratch(scratch, compare)`, `s.heapsort(compare)` and
+`s.small_sort(compare)` on a [`Slice<T>`](slice.md), with the type argument taken from the slice; an array reaches them
+through its slice `a[:]`, as in `a[:].sort()`, since a receiver does not convert.
 
 ```cove
 // words.cove
@@ -139,6 +141,11 @@ compiler inlines where it sees its body:
 | `s.search(key)` | as `sort::search` on `s.data` and `s.len` | an inline call of it |
 | `s.sort_stable(alloc)` | as `sort::sort_stable` on `s.data` and `s.len` | an inline call of it |
 | `s.sort_stable_with(alloc, compare)` | as `sort::sort_stable_with` on `s.data` and `s.len`, for any `T` | an inline call of it |
+| `s.sort_with(compare)` | as `sort::sort_with`, on the elements of `s` | an inline call of it |
+| `s.search_with<K>(key, compare)` | as `sort::search_with`, on the elements of `s` | an inline call of it |
+| `s.sort_stable_scratch(scratch, compare)` | as `sort::sort_stable_scratch`, on the elements of `s`, through the elements of the `Slice<T>` `scratch` | an inline call of it |
+| `s.heapsort(compare)` | as `sort::heapsort`, on the elements of `s` | an inline call of it |
+| `s.small_sort(compare)` | as `sort::small_sort`, on the elements of `s` | an inline call of it |
 | `sort::heapsort<T>(data, n, compare)` | sorts ascending by `compare`, `sort::less<T>` for `<`; unstable | O(n log n) comparisons in every case, no recursion, no allocation; slower than `sort` on average |
 | `sort::small_sort<T>(data, n, compare)` | sorts ascending by `compare`, `sort::less<T>` for `<`, for short ranges | Up to 32 elements: a 13- or 9-element sorting network on each half (on the whole range below 18) that has 9 elements or more, insertion of the rest of each half, and a merge of the halves through a stack buffer of 32 elements; at most 206 comparisons at 32 and 103 at 17. Insertion sort beyond 32 elements, or when 32 elements take more than 4,096 bytes: at most `n(n-1)/2` comparisons |
 

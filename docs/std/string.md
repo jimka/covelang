@@ -184,12 +184,12 @@ Methods of `String`:
   exact.
 - `std::string` has no `import c` line of its own: its headers come through `std::libc::<topic>` modules, as for
   [std::io](io.md). It imports `std::error`, whose `Error` it passes on, `std::mem`, `std::list`, whose growth function
-  `reserve` calls, and its leaf `std::string::search`. On x86-64 that leaf imports `nmmintrin.h`, for `find_any`'s
-  `pshufb` and `pcmpestri`, which vector types cannot write; libclang reads it for every program that imports
-  `std::string`, so a first `cove check` of a file importing only `std::string` takes 0.59 s with the release `cove`
-  instead of 0.31, and 2.9 s instead of 2.0 with the debug one; once the header cache holds it, the check takes the
-  same time as before, 0.05 s (measured 2026-12-07, Ryzen 9 7900). `immintrin.h`, nine times the size, made it 2.7 to
-  4.8 s.
+  `reserve` calls, `std::slice`, for `Builder::over_slice`, and its leaf `std::string::search`. On x86-64 that leaf
+  imports `nmmintrin.h`, for `find_any`'s `pshufb` and `pcmpestri`, which vector types cannot write; libclang reads it
+  for every program that imports `std::string`, so a first `cove check` of a file importing only `std::string` takes
+  0.59 s with the release `cove` instead of 0.31, and 2.9 s instead of 2.0 with the debug one; once the header cache
+  holds it, the check takes the same time as before, 0.05 s (measured 2026-12-07, Ryzen 9 7900). `immintrin.h`, nine
+  times the size, made it 2.7 to 4.8 s.
 - `String`'s `compare` reads the first 8 bytes of each string even when it is shorter, so every `String` has at
   least 8 bytes of storage behind it: 23 inline, and every block a `String` holds has more than `INLINE_CAPACITY`
   bytes, which is why `Builder::finish()` copies the text of a smaller block inline. Picking the layout by masks
@@ -211,6 +211,7 @@ Methods of `Builder`:
 | --- | --- | --- | --- |
 | `Builder::make(alloc)` | an empty builder that allocates from `alloc`; null means `mem::heap` | inline; a 40-byte store | must use |
 | `Builder::over(buffer, size, alloc)` | an empty builder over the `size` bytes at `buffer`, which it fills before it allocates from `alloc`; size 0 is `make(alloc)` | inline; a 40-byte store | must use |
+| `Builder::over_slice(buffer, alloc)` | as `over`, with the length of the caller's array, a `Slice<char>`: `Builder::over_slice(local, alloc)` | as `over` | must use |
 | `len()`, `capacity()` | bytes of text; bytes it may hold before it grows, not counting the terminator's | inline; a read | must use |
 | `as_str()` | a view of the text | inline; two reads | must use |
 | `data()` | the text, null-terminated: it writes the terminator into the byte kept for it; `""` before any growth | inline; a test and a store | must use |

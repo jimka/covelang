@@ -9,10 +9,10 @@ listed names: `import std::io;` gives `stdio.h`'s `FILE`, `stdin`, `stdout`, `st
 and as `io::name`, `std::error`'s `Error` as `io::Error`, with its methods, `std::string`'s `Writer` as `io::Writer`,
 the type `FileWriter`'s `writer()` returns, its `Str` as `io::Str`, the type `read_line` returns, and `std::io`'s own
 names below as `io::name`: it imports `std::libc::io { FILE, stdin, stdout, stderr, EOF, size_t }`,
-`std::error { Error }`, `std::string { Str, Writer, WriterFunctions }` and, for `FileWriter`'s drains,
-`std::posix::io` and `std::posix::unistd`, passing on none of their names, and passes nine on with
-`export { FILE, stdin, stdout, stderr, EOF, size_t, Error, Writer, Str };` (spec 2.2). The rest of `stdio.h` stays in
-`std::libc::io` and `std::libc`.
+`std::error { Error }`, `std::string { Str, Writer, WriterFunctions }`, `std::slice { Slice }` and, for
+`FileWriter`'s drains, `std::posix::io` and `std::posix::unistd`, passing on none of their names, and passes nine on
+with `export { FILE, stdin, stdout, stderr, EOF, size_t, Error, Writer, Str };` (spec 2.2). The rest of `stdio.h`
+stays in `std::libc::io` and `std::libc`.
 
 ```cove
 // notes.cove
@@ -82,6 +82,7 @@ Methods of `io::File`:
 | `write_bytes(data, size)` | `fwrite(data, 1, size, file)` | an `Error` unless all `size` bytes are written | discardable |
 | `read_byte()` | `fgetc`, and `ferror` after `EOF` | the next byte, or `EOF` at end of file or on an error, and an `Error` for the error | must use |
 | `read_line(buffer, size)` | `fgets`, then `strlen`, or `ferror` after `NULL` | the line as a `Str` into `buffer`, empty at end of file or on an error, and an `Error` for the error | must use |
+| `read_line_slice(buffer)` | as `read_line`, with the length of the caller's array, a `Slice<char>`: `f.read_line_slice(line)` | as `read_line` | must use |
 | `read_bytes(buffer, size)` | `fread(buffer, 1, size, file)`, and `ferror` after a short count | the bytes read, fewer at end of file or on an error, and an `Error` for the error | must use |
 | `read_exact(buffer, size)` | `fread(buffer, 1, size, file)`, and `ferror` after a short count | an `Error`: `error::END_OF_FILE` in `error::STD` if the file ends first | must use |
 | `seek(offset, origin)` | `fseek`, with `SEEK_SET`, `SEEK_CUR` or `SEEK_END` | an `Error` | must use |
@@ -296,6 +297,7 @@ writes again.
 | Method | Does | Cost | Result |
 | --- | --- | --- | --- |
 | `io::FileWriter::make(file, buffer, size)` | a writer of `file` behind the `size` bytes at `buffer`, both of which must outlive it, with no failure yet; `make(file, nullptr, 0)` writes each text at once | inline; a 40-byte store | must use |
+| `io::FileWriter::over(file, buffer)` | as `make`, with the length of the caller's array, a `Slice<char>`: `io::FileWriter::over(stdout, buffer)` | as `make` | must use |
 | `w.write(text)` | copies `text` into the buffer when it fits; else writes the waiting bytes, then copies `text` into the emptied buffer, or writes it to the stream's descriptor when it is as long as the buffer or longer | inline; a compare and a `memcpy`, else a call of its out-of-line slow path | discardable |
 | `w.write_byte(c)` | the byte `c`, as `write` | inline; a compare and a store | discardable |
 | `w.flush()` | flushes the stream, then writes the waiting bytes to its descriptor | a call: `fflush` and `write` | must use |
