@@ -1,0 +1,6 @@
+// own.h's entry of need.h expands no macro of lower.h, so own.h does not rely on lower.h, and nothing else main uses
+// comes from module lower: its import is unused (docs/build.md, warn_unused_imports).
+import lower;
+import c "own.h";
+
+int main() { return own_value(); }

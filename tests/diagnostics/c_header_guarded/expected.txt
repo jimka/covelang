@@ -1,0 +1,2 @@
+main.cove:13:5: warning: 'lower_t' is not visible here; module 'lower' imports "lower.h" but does not export it: write 'import c "lower.h";' here, or 'export c "lower.h";' in module 'lower' (spec 2.2)
+needy.cove:5:1: warning: Cove cannot tell whether 'count_t' is visible here: 'needy.h' may declare it alone, but does not compile alone: needy.h:6: unknown type name 'lower_t' (spec 2.4)

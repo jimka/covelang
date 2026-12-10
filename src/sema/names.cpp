@@ -158,6 +158,20 @@ void report_unknown(const Program &program, const Module &module, const NameFind
     }
 }
 
+/**
+ * The first of `module`'s own header lines whose header, read alone, does not compile (Context::unreadable), so that
+ * Cove cannot tell what it would make visible; `c_file_lines.size()` for none.
+ */
+size_t unreadable_own_line(const Module &module) {
+    for (size_t i = 0; module.c_context != nullptr && i < module.c_file_lines.size(); ++i) {
+        if (!module.c_context->unreadable[i].empty() && own_import(module, module.c_file_lines[i]) != nullptr) {
+            return i;
+        }
+    }
+
+    return module.c_file_lines.size();
+}
+
 /** Report one finding other than an Unknown one (spec 2.2, 2.4). */
 void report_finding(const Program &program, const Module &module, const NameFinding &finding) {
     const NamePath &path = *finding.path;
@@ -168,6 +182,14 @@ void report_finding(const Program &program, const Module &module, const NameFind
         error(path.loc(), "'" + key + "' is " + (finding.as_type ? "not a type" : "a type, not a value") + " (spec 2.4)");
         break;
     case NameProblem::NotVisible: {
+        if (size_t i = unreadable_own_line(module); i < module.c_file_lines.size()) {
+            warning(path.loc(), "Cove cannot tell whether '" + key + "' is visible here: '" +
+                                    module.c_file_lines[i].import->header +
+                                    "' may declare it alone, but does not compile alone: " +
+                                    module.c_context->unreadable[i] + " (spec 2.4)");
+            break;
+        }
+
         std::string where = where_to_find(program, module, finding, "includes but does not make visible");
         warning(path.loc(), "'" + key + "' is not visible here" + where +
                                 (where.starts_with(";") ? " (spec 2.2)" : " (spec 2.4)"));

@@ -167,7 +167,8 @@ enum ExtraEntry : uint8_t {
 
 /**
  * What one parse of a module's C file gave (HeaderReader::parse). The header entries hold the macros the headers leave
- * defined, each by the definition in effect after the headers (macro_at).
+ * defined, each by the definition in effect after the headers (macro_at), and a line's `names` also what its header
+ * declares read alone that the C file declares through another line (HeaderReader::give_alone_names).
  */
 struct Context {
     std::vector<CDeclarations> names;           // one per header line, then the ExtraEntry ones
@@ -176,6 +177,9 @@ struct Context {
     std::vector<std::vector<uint32_t>> relies;  // per header line: the earlier lines of other modules whose files it
                                                 // relies on (read_reliance)
     std::set<std::string> files;                // every file its parse read, as libclang names it
+    std::vector<std::string> unreadable;        // per header line: libclang's first error where its header, read
+                                                // alone as it relies on another line's macro, does not compile
+                                                // (read_alone); else empty
 
     /** The entry the cache's index names: `names`, then `hidden`. */
     CDeclarations &entry(size_t index) { return index < names.size() ? names[index] : hidden.at(index - names.size()); }
@@ -190,6 +194,7 @@ struct Context {
 
 struct Module;
 struct CHeaderLine;
+struct Import;
 
 /** Where a module's C file declares a name or a tag (find_in_c_file). */
 struct CFileDeclaration {
@@ -204,6 +209,12 @@ struct CFileDeclaration {
  * each group's names before its hidden names, then the `-D` flags' macros (spec 2.4).
  */
 CFileDeclaration find_in_c_file(const Module &module, const std::string &key);
+
+/**
+ * The import of `module` whose header is `line`'s, which makes the line the module's own also where a module below
+ * imports the same header and owns the C file's line; null for none (spec 2.4).
+ */
+const Import *own_import(const Module &module, const CHeaderLine &line);
 
 /**
  * The TagInfo `module`'s C file means by `struct name` (or union, enum), the definition it reads or the tag it only

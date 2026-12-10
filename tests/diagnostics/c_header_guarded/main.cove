@@ -1,0 +1,18 @@
+// own.h declares count_t, LIMIT and struct span read alone, so all three are visible here, in strict visibility,
+// though lower.h declared them first (spec 2.4). needy.h does not compile alone, but its line is not main's own, so
+// lower_t warns as usual. cont.h tests CONT_DEFINED only on a continued #if line, and declares cont_t alone.
+import lower;
+import needy;
+import user;
+import c "own.h";
+import c "cont.h";
+
+int main() {
+    count_t n = LIMIT;
+    struct span s = {0, 1};
+    lower_t m = 0;
+    cont_t c = 0;
+
+    return (int)n + s.last + m + own_value() + lower::lower_twice() + (int)needy::needy_count() +
+           (int)user::user_count() + (int)c;
+}

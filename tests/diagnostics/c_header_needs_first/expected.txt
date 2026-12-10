@@ -1,0 +1,2 @@
+main.cove:10:5: warning: 'fputs' is not visible here; module 'lower' imports "stdio.h" but does not export it: write 'import c "stdio.h";' here, or 'export c "stdio.h";' in module 'lower' (spec 2.2)
+main.cove:12:12: warning: 'EOF' is not visible here; module 'lower' imports "stdio.h" but does not export it: write 'import c "stdio.h";' here, or 'export c "stdio.h";' in module 'lower' (spec 2.2)

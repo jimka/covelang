@@ -1,0 +1,1 @@
+main.cove:8:5: warning: 'count_t' is not visible here; module 'lower' imports "lower.h" but does not export it: write 'import c "lower.h";' here, or 'export c "lower.h";' in module 'lower' (spec 2.2)

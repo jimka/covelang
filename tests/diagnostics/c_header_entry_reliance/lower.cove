@@ -1,0 +1,4 @@
+// Reads lower.h, whose entry of need.h expands lower.h's NEED_X.
+import c "lower.h";
+
+int lower_twice() { return 2 * lower_value(); }

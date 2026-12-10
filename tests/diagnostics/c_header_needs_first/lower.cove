@@ -1,0 +1,4 @@
+// Reads stdio.h before main's mylog.h, and does not pass it on.
+import c "stdio.h";
+
+int lower_twice() { return 2 * (int)sizeof(FILE *); }

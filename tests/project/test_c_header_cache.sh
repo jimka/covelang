@@ -207,8 +207,9 @@ grep -q "cannot mock 'park': it does not return" <<<"$warm"
 
 # The records of each macro by the place it takes effect from, own lines' and their removals, the macro calls and
 # declared names asked at their places, the members macros replace, which macros are null pointer constants, and the
-# reasons of the types Cove cannot tell, are read back from the caches as they were written: a warm run prints, and
-# reports, what a cold one does (spec 2.4, 4.1).
+# reasons of the types Cove cannot tell, and what a header line's header declares read alone or that it does not
+# compile alone, are read back from the caches as they were written: a warm run prints, and reports, what a cold one
+# does (spec 2.4, 4.1).
 for test in macro_places macro_calls c_expression_types; do
     cp -r "$(dirname "$0")/../run/$test" "run_$test"
     cold=$("$COVE" run "run_$test/main.cove")
@@ -219,7 +220,8 @@ done
 cp -r "$(dirname "$0")/../diagnostics/macro_places" places
 cp -r "$(dirname "$0")/../diagnostics/macro_collisions" collisions
 cp -r "$(dirname "$0")/../diagnostics/unknown_reasons" reasons
-for dir in places collisions reasons; do
+cp -r "$(dirname "$0")/../diagnostics/c_header_guarded" guarded
+for dir in places collisions reasons guarded; do
     cold=$("$COVE" emit "$dir/main.cove" -d "$dir/c" $(cat "$dir/flags" 2>/dev/null) 2>&1 >/dev/null || true)
     test -s "$dir/c/cove-c-headers.cache"
     warm=$("$COVE" emit "$dir/main.cove" -d "$dir/c" $(cat "$dir/flags" 2>/dev/null) 2>&1 >/dev/null || true)
