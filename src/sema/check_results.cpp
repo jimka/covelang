@@ -55,8 +55,8 @@ void Checker::check_statement_expr(Stmt *stmt) {
         check_expr_allowing(stmt->expr, stmt->kind == StmtKind::Expr ? discarded_call(stmt->expr) : nullptr);
 
     if (stmt->kind == StmtKind::Return && stmt->expr != nullptr && function_return() != nullptr) {
-        convert_literal_to_str(stmt->expr, function_return());
-        check_conversion(function_return(), stmt->expr->sem, stmt->expr->loc);
+        convert_value(stmt->expr, function_return(), stmt->expr->loc);
+        reject_dangling_slice(stmt->expr);
     }
 
     check_condition(stmt, type);
@@ -140,8 +140,8 @@ void Checker::check_results_return(Stmt *stmt, const SemType *results) {
         check_expr(values[i]);
 
         if (i < results->results.size()) {
-            convert_literal_to_str(values[i], results->results[i]);
-            check_conversion(results->results[i], values[i]->sem, values[i]->loc);
+            convert_value(values[i], results->results[i], values[i]->loc);
+            reject_dangling_slice(values[i]);
         }
     }
 
@@ -153,7 +153,7 @@ void Checker::check_results_return(Stmt *stmt, const SemType *results) {
 
 /**
  * Check `int n, Error e = f();`: its value is a call with as many values as elements (spec 6.3), and
- * check_conversion.
+ * convert_destructured.
  */
 void Checker::check_destructuring_declaration(Stmt *stmt) {
     Expr *call = strip_parens(stmt->expr);
@@ -176,15 +176,16 @@ void Checker::check_destructuring_declaration(Stmt *stmt) {
 
     for (size_t i = 0; i < stmt->elements.size() && i < type->results.size(); i++) {
         if (stmt->elements[i] != nullptr) {
-            const Decl *element = stmt->elements[i]->decls.front();
-            check_conversion(decl_type(element), type->results[i], element->name.loc);
+            Decl *element = stmt->elements[i]->decls.front();
+            element->sem = decl_type(element);
+            convert_destructured(element->sem, type->results[i], element->name.loc);
         }
     }
 }
 
 /**
  * Check `a, b = f();` as a destructuring assignment if `f()` returns several values (spec 6.3), marking the statement,
- * and check_conversion.
+ * and convert_destructured.
  *
  * @returns false if the statement is not one; it is then checked as plain C.
  */
@@ -218,7 +219,7 @@ bool Checker::check_destructuring_assignment(Stmt *stmt) {
             reject_lane_group_operation(targets[i], "=");    // lanes read into a new vector are no target (7.11)
 
             if (i < results.size()) {
-                check_conversion(target, results[i], targets[i]->loc);
+                convert_destructured(target, results[i], targets[i]->loc);
             }
         }
     }
@@ -227,6 +228,18 @@ bool Checker::check_destructuring_assignment(Stmt *stmt) {
     stmt->destructures = true;
 
     return true;
+}
+
+/**
+ * check_conversion of a destructured value of type `value` to `target` at `loc`, which a slice passes for a slice of
+ * its element type with qualifiers added, as the emitter reads it through a union; note_slice_type's note for a slice
+ * target (spec 7.14).
+ */
+void Checker::convert_destructured(const SemType *target, const SemType *value, const Loc &loc) {
+    if (!adds_qualifiers(slice_element(value), slice_element(target)) && check_conversion(target, value, loc) &&
+        slice_element(target) != nullptr) {
+        note_slice_type(value, slice_element(target), loc);
+    }
 }
 
 /** Report a destructuring whose number of elements or targets differs from the call's number of values (spec 6.3). */
@@ -268,6 +281,43 @@ Ident Checker::callee_ident(const Expr *call) {
     }
 
     return Ident{"", call->loc};
+}
+
+/** Report a returned slice of an automatic array, through parentheses and both branches of `?:` (spec 7.14). */
+void Checker::reject_dangling_slice(const Expr *value) {
+    value = strip_parens(value);
+
+    if (value->kind == ExprKind::Conditional) {
+        reject_dangling_slice(value->lhs);
+        reject_dangling_slice(value->rhs);
+    } else if (value->converted_from != nullptr && value->converted_from->kind == SemKind::Array &&
+               is_automatic(value)) {
+        error(value->loc, "the slice would outlive the array it views, which ends when the function returns (spec "
+                          "7.14)");
+    }
+}
+
+/** True if the array `expr` has automatic storage duration, or is a member or element of an object that has it. */
+bool Checker::is_automatic(const Expr *expr) const {
+    expr = strip_parens(expr);
+    bool in_array = expr->kind == ExprKind::Index && expr->lhs->sem->kind == SemKind::Array;
+    const Decl *local = expr->kind == ExprKind::Name ? expr->name.local.decl : nullptr;
+
+    // `*&a` is `a`.
+    const Expr *address = expr->kind == ExprKind::Unary && expr->op == "*" ? strip_parens(expr->lhs) : nullptr;
+
+    if ((expr->kind == ExprKind::Member && expr->op == "." && expr->auto_derefs == 0) || in_array) {
+        return is_automatic(expr->lhs);
+    }
+
+    if (address != nullptr && address->kind == ExprKind::Unary && address->op == "&") {
+        return is_automatic(address->lhs);
+    }
+
+    uint8_t lasting = STORAGE_STATIC | STORAGE_EXTERN | STORAGE_THREAD_LOCAL;
+
+    return (local != nullptr && (local->group->storage & lasting) == 0) || expr->name.local.param != nullptr ||
+           (expr->kind == ExprKind::CompoundLiteral && _function != nullptr);
 }
 
 } // namespace cove

@@ -95,6 +95,17 @@ bool converts_to_str(const Expr *expr) {
            type->base->builtin == BuiltinKind::Char;
 }
 
+bool converts_to_slice(const Expr *expr, const SemType *element) {
+    bool array = expr->sem->kind == SemKind::Array;
+    const SemType *from = array ? expr->sem->base : slice_element(expr->sem);
+    // An lvalue array of known length that is no string literal; a slice only when its element gains qualifiers.
+    bool converts = array ? strip_parens(expr)->kind != ExprKind::StringLiteral && is_lvalue(expr) &&
+                                (expr->sem->length.has_value() || expr->sem->untold_length)
+                          : from != nullptr && element->quals != from->quals;
+
+    return converts && adds_qualifiers(from, element);
+}
+
 const SemType *type_param_in(const SemType *type) {
     if (type == nullptr || type->kind == SemKind::Param) {
         return type;
@@ -277,17 +288,19 @@ void Checker::check_type_parameter_conversion(const SemType *target, const SemTy
 }
 
 /**
- * Check converting `value`, after convert_literal_to_str, to `target` as if by assignment, an error at `loc`: spec
+ * Check converting `value`, after convert_to_item, to `target` as if by assignment, an error at `loc`: spec
  * 8.4's and 7.11's rules, then C23 6.5.16.1's, where a structure or union converts only to and from a compatible one; a
- * type Cove cannot tell gives the value's reason, and a `void` target is the C compiler's.
+ * type Cove cannot tell gives the value's reason, and a `void` target is the C compiler's. True if it reported C23
+ * 6.5.16.1's error, which spells an array as itself for a slice target, since an array to a slice does not decay.
  */
-void Checker::check_conversion(const SemType *target, const SemType *value, const Loc &loc) {
+bool Checker::check_conversion(const SemType *target, const SemType *value, const Loc &loc) {
     check_type_parameter_conversion(target, value, loc);
 
     const SemType *to = _types.without_quals(target);
     const SemType *from = _types.without_quals(_types.decayed(value));
     bool param = to->kind == SemKind::Param || from->kind == SemKind::Param;  // spec 8.4's error, reported above
-    bool judged = (is_record(to) || is_record(from)) && !param && !is_void(to);
+    bool unknown_element = value->kind == SemKind::Array && is_unknown(value->base);  // reported where declared
+    bool judged = (is_record(to) || is_record(from)) && !param && !is_void(to) && !unknown_element;
     Compatibility compatibility = judged ? compatible(to, from) : Compatibility::Yes;
 
     if (compatibility == Compatibility::Unknown) {
@@ -295,10 +308,11 @@ void Checker::check_conversion(const SemType *target, const SemType *value, cons
     }
 
     if (compatibility != Compatibility::No) {
-        return;
+        return false;
     }
 
-    error(loc, "cannot convert '" + describe_type(_types.decayed(value)) + "' to '" + describe_type(target) +
+    const SemType *spelled = slice_element(to) != nullptr ? value : _types.decayed(value);
+    error(loc, "cannot convert '" + describe_type(spelled) + "' to '" + describe_type(target) +
                    "': a structure or union converts only to and from a compatible structure or union (C23 6.5.16.1)");
 
     // std::string's `to_str()` views a `char *` or `const char *`; out of scope, the note names its module (spec 3.5).
@@ -309,6 +323,48 @@ void Checker::check_conversion(const SemType *target, const SemType *value, cons
         std::string hint = found.outcome == MemberLookup::Outcome::NotFound ? out_of_scope_hint("to_str", *module) : "";
         note(loc, "a C string becomes a 'Str' with its method 'to_str()', which measures it with strlen; only a "
                   "string literal converts to 'Str' by itself (spec 7.7)" + hint);
+    }
+
+    return true;
+}
+
+/**
+ * Convert `value` to `target` (convert_to_item) and check the conversion (check_conversion), an error at `loc`, with a
+ * note saying why the value is no slice where the target is one (spec 7.14).
+ */
+void Checker::convert_value(Expr *value, const SemType *target, const Loc &loc) {
+    convert_to_item(value, target);
+
+    if (check_conversion(target, value->sem, loc) && slice_element(target) != nullptr) {
+        note_slice_refusal(strip_parens(value), slice_element(target), loc);
+    }
+}
+
+/** Note at `loc` why `value`, checked, is no slice of `element` (spec 7.14). */
+void Checker::note_slice_refusal(const Expr *value, const SemType *element, const Loc &loc) {
+    bool array = value->sem->kind == SemKind::Array;
+
+    if (value->kind == ExprKind::StringLiteral) {
+        note(loc, "a string literal converts to 'Str', never to a slice (spec 7.14)");
+    } else if (array && !is_lvalue(value)) {
+        note(loc, "the array belongs to a value that is not an lvalue, which ends with its full expression; store the "
+                  "value in a variable first (spec 7.14)");
+    } else if (array && !value->sem->length.has_value() && !value->sem->untold_length) {
+        note(loc, "'" + describe_type(value->sem) + "' has no length to give the slice (spec 7.14)");
+    } else {
+        note_slice_type(value->sem, element, loc);
+    }
+}
+
+/** Note at `loc` why a value of type `type` is no slice of `element`, if an array, a slice or a pointer (spec 7.14). */
+void Checker::note_slice_type(const SemType *type, const SemType *element, const Loc &loc) {
+    if (type->kind == SemKind::Array || slice_element(type) != nullptr) {
+        note(loc, "an array or slice converts only to a slice of its own element type, to which qualifiers such as "
+                  "'const' may be added, but not '_Atomic' (spec 7.14)");
+    } else if (is_pointer(type)) {
+        note(loc, "a pointer has no length, and neither has a parameter declared as an array, which C makes a "
+                  "pointer; write the slice with its length: '(Slice<" + describe_type(element) + ">){ p, n }' "
+                  "(spec 7.14)");
     }
 }
 
@@ -348,12 +404,15 @@ void Checker::check_call_arguments(const Expr *call, const SemType *function, si
     }
 
     for (size_t i = 0; i < args.size() && i + skipped < params.size(); i++) {
-        convert_literal_to_str(args[i], params[i + skipped]);
-
         if (exact_parameter(declaration, i + skipped)) {
+            // An exact argument converts to `Str` only, never to a slice (spec 7.13).
+            if (slice_element(params[i + skipped]) == nullptr) {
+                convert_to_item(args[i], params[i + skipped]);
+            }
+
             check_exact_argument(args[i], params[i + skipped], i + 1, declaration->name.name);
         } else {
-            check_conversion(params[i + skipped], args[i]->sem, args[i]->loc);
+            convert_value(args[i], params[i + skipped], args[i]->loc);
         }
     }
 }
@@ -381,8 +440,7 @@ const SemType *Checker::assign_type(Expr *expr) {
     if (expr->op != "=") {
         reject_type_parameter(target, value, expr->loc, "'" + expr->op + "'");
     } else {
-        convert_literal_to_str(expr->rhs, target);
-        check_conversion(target, expr->rhs->sem, expr->loc);
+        convert_value(expr->rhs, target, expr->loc);
     }
 
     note_assigned(target, expr->loc);
@@ -825,9 +883,17 @@ const SemType *Checker::conditional_type(Expr *expr) {
     check_expr(expr->lhs);
     check_expr(expr->rhs);
 
-    // A literal beside a `Str` waits for a `Str` target, which types the `?:` again (convert_literal_to_str).
+    // A literal beside a `Str` waits for a `Str` target, which types the `?:` again (convert_to_item).
     if (literal_beside_str(expr->lhs, expr->rhs)) {
         _literal_beside_str.push_back(expr);
+    }
+
+    // A slice branch waits for a slice target, and settle_slice_conditionals settles a `?:` that gets none (spec 7.14).
+    if (slice_element(expr->lhs->sem) != nullptr || slice_element(expr->rhs->sem) != nullptr) {
+        _slice_conditionals.push_back(expr);
+        const SemType *common = common_slice(expr->lhs->sem, expr->rhs->sem);
+
+        return common != nullptr ? common : _types.reported(_types.untold("a branch of this '?:' is a slice"));
     }
 
     return branches_type(expr->lhs, expr->rhs, expr->loc, "'?:'");
@@ -840,7 +906,7 @@ bool Checker::literal_beside_str(const Expr *a, const Expr *b) {
 }
 
 /**
- * Report each `?:` of the module checked last whose string literal beside a `Str` no `Str` target converted, which C23
+ * Report each `?:` of the group checked last whose string literal beside a `Str` no `Str` target converted, which C23
  * 6.5.15 does not allow beside a structure (spec 7.7).
  */
 void Checker::report_literals_beside_str() {
@@ -854,12 +920,37 @@ void Checker::report_literals_beside_str() {
 }
 
 /**
+ * Convert each `?:` of the group checked last with a slice branch that no target met, front to back, to the slice
+ * common_slice gives, with the `?:`s in its branches, which are not settled again, or report C23 6.5.15's error where
+ * it gives none (spec 7.14).
+ */
+void Checker::settle_slice_conditionals() {
+    std::vector<const Expr *> inside;
+
+    for (const Expr *expr : _slice_conditionals) {
+        if (common_slice(expr->lhs->sem, expr->rhs->sem) != nullptr) {
+            inside.insert(inside.end(), {strip_parens(expr->lhs), strip_parens(expr->rhs)});
+        }
+    }
+
+    for (Expr *expr : std::exchange(_slice_conditionals, {})) {
+        const SemType *common = common_slice(expr->lhs->sem, expr->rhs->sem);
+
+        if (common != nullptr && std::ranges::count(inside, expr) == 0) {
+            convert_to_item(expr, common);
+        } else if (common == nullptr) {
+            branches_type(expr->lhs, expr->rhs, expr->loc, "'?:'");
+        }
+    }
+}
+
+/**
  * The type of `?:` with the checked branches `a_expr` and `b_expr`, after decay, at `loc`, as C23 6.5.15 gives it; `??`
  * uses it too, `op` naming the operator (spec 4.1, 4.4, 8.4): an unknown branch's type; the usual arithmetic
  * conversions; the one type both have, for two compatible branches that are no pointers, which are an error else; a
- * string literal beside a `Str` waits for a `Str` target in `?:` and is an error in `??` (spec 7.7); a pointer beside a null pointer constant;
- * two pointers by pointer_branches_type. A pointer beside a value that is no null pointer constant is an error, and
- * one beside a value Cove cannot tell as one gives a type Cove cannot tell.
+ * string literal beside a `Str` waits for a `Str` target in `?:` and is an error in `??` (spec 7.7); a pointer beside
+ * a null pointer constant; two pointers by pointer_branches_type. A pointer beside a value that is no null pointer
+ * constant is an error, and one beside a value Cove cannot tell as one gives a type Cove cannot tell.
  */
 const SemType *Checker::branches_type(Expr *a_expr, Expr *b_expr, const Loc &loc, const std::string &op) {
     const SemType *a = _types.decayed(a_expr->sem);
@@ -930,6 +1021,31 @@ const SemType *Checker::branches_type(Expr *a_expr, Expr *b_expr, const Loc &loc
                    describe_type(pointer == a ? b : a) + "', which is no null pointer constant (C23 6.5.15)");
 
     return _types.unknown();
+}
+
+/**
+ * The slice both branches of a `?:`, of types `a` and `b`, convert to when one is std::slice's `Slice` and the other an
+ * array or a slice: of the slice's element, with the other's qualifiers but `_Atomic` too when the other has the same
+ * element type, as C23 6.5.15 gives two pointers; null otherwise (spec 7.14).
+ */
+const SemType *Checker::common_slice(const SemType *a, const SemType *b) {
+    if (a == nullptr || b == nullptr) {
+        return nullptr;
+    }
+
+    const SemType *slice = slice_element(a) != nullptr ? a : b;
+    const SemType *other = slice == a ? b : a;
+    const SemType *element = slice_element(slice);
+    const SemType *other_element = other->kind == SemKind::Array ? other->base : slice_element(other);
+
+    if (element == nullptr || other_element == nullptr) {
+        return nullptr;
+    }
+
+    uint8_t added = same_type(element, other_element) ? other_element->quals & ~QUAL_ATOMIC : 0;
+    auto quals = static_cast<uint8_t>(element->quals | added);
+
+    return _types.tag_type(_types.instance_tag(*slice->tag->sym, {_types.with_quals(element, quals)}));
 }
 
 /**
@@ -1232,30 +1348,96 @@ void Checker::check_forwarding(Expr *call) {
 }
 
 /**
- * Convert `expr` to `target` when `target` is std::string's `Str` and `expr`, parentheses aside, is a string literal
- * whose type is an array of `char` (string_literal_type, converts_to_str), or a `?:` whose branches may be such
- * literals (spec 7.7). A converted literal records Str's symbol for the emitter, and it and each parenthesis and `?:`
- * around it take Str as their type.
+ * Convert `expr`, parentheses aside, to `target`, a language item: a string literal of `char` to std::string's `Str`
+ * (converts_to_str, spec 7.7), an array or `Slice<T>` to std::slice's `Slice` (converts_to_slice, spec 7.14), or a `?:`
+ * whose branches may be either, each branch converted to a slice by convert_value, which reports it; any other known
+ * target ends a slice `?:`'s wait (end_slice_wait). It records `Str`'s symbol or its type before for the emitter
+ * (Expr::converted_from), and it and each parenthesis and `?:` around it take the item as their type.
  */
-void Checker::convert_literal_to_str(Expr *expr, const SemType *target) {
-    if (expr == nullptr || !is_std_str(target)) {
+void Checker::convert_to_item(Expr *expr, const SemType *target) {
+    const SemType *element = slice_element(target);
+
+    // A target of a type Cove knows, `void` aside, ends a slice `?:`'s wait.
+    bool ends_wait = element == nullptr && !is_unknown(target) && !is_void(target);
+
+    if (expr == nullptr || (ends_wait && end_slice_wait(expr, target)) || (!is_std_str(target) && element == nullptr)) {
         return;
     }
 
     if (expr->kind == ExprKind::Paren) {
-        convert_literal_to_str(expr->lhs, target);
+        convert_to_item(expr->lhs, target);
         expr->sem = expr->lhs->sem;
+    } else if (expr->kind == ExprKind::Conditional && element != nullptr) {
+        std::erase(_slice_conditionals, expr);
+        std::erase(_literal_beside_str, expr);
+        convert_value(expr->lhs, target, expr->lhs->loc);
+        convert_value(expr->rhs, target, expr->rhs->loc);
+        bool converted = same_type(expr->lhs->sem, target) && same_type(expr->rhs->sem, target);
+        expr->sem = converted ? _types.without_quals(target) : _types.unknown();
     } else if (expr->kind == ExprKind::Conditional) {
-        convert_literal_to_str(expr->lhs, target);
-        convert_literal_to_str(expr->rhs, target);
+        convert_to_item(expr->lhs, target);
+        convert_to_item(expr->rhs, target);
         expr->sem = branches_type(expr->lhs, expr->rhs, expr->loc, "'?:'");
-    } else if (expr->kind == ExprKind::StringLiteral && converts_to_str(expr)) {
+    } else if (expr->kind == ExprKind::StringLiteral && element == nullptr && converts_to_str(expr)) {
         expr->str_literal = target->tag->sym;
+        expr->sem = _types.without_quals(target);
+    } else if (element != nullptr && converts_to_slice(expr, element)) {
+        expr->converted_from = expr->sem;
         expr->sem = _types.without_quals(target);
     }
 }
 
-/** The element type of `a[i]` (or `i[a]`) when one operand is a pointer or array. */
+/**
+ * Report `position`, checked, as a slice's index or bound, as `what` names it, unless it is an integer and no negative
+ * constant, which would convert to a `size_t` past the end (spec 7.14).
+ */
+void Checker::check_slice_position(const Expr *position, const std::string &what) {
+    const SemType *type = _types.decayed(position->sem);
+    ConstantValue constant = constant_value(position);
+
+    if (!is_unknown(type) && !is_integer(type)) {
+        error(position->loc, "a slice's " + what + " must be an integer, but this one has type '" +
+                                 describe_type(type) + "' (spec 7.14)");
+    } else if (constant.state == ConstantValue::State::Known && constant.value < 0) {
+        error(position->loc, "a slice's " + what + " cannot be negative, but this one is " +
+                                 decimal_text(constant.value) + " (spec 7.14)");
+    }
+}
+
+/**
+ * End the wait of the slice `?:` `expr`, parentheses aside, for `target`, which is no slice, and convert its branches
+ * to it, which ends the wait of each `?:` inside: one with a slice type keeps it, which check_conversion reports, one
+ * without gets C23 6.5.15's error; false if `expr` waited for none (spec 7.14).
+ */
+bool Checker::end_slice_wait(Expr *expr, const SemType *target) {
+    if (expr->kind == ExprKind::Paren) {
+        return end_slice_wait(expr->lhs, target);
+    }
+
+    if (expr->kind != ExprKind::Conditional || std::erase(_slice_conditionals, expr) == 0) {
+        return false;
+    }
+
+    bool common = common_slice(expr->lhs->sem, expr->rhs->sem) != nullptr;
+    convert_to_item(expr->lhs, target);
+    convert_to_item(expr->rhs, target);
+
+    if (!common) {
+        branches_type(expr->lhs, expr->rhs, expr->loc, "'?:'");
+    }
+
+    return true;
+}
+
+/** A new node of `kind` at `loc` in the module's own AST: the `s.at(i)` a slice's `s[i]` is made into (spec 7.14). */
+Expr *Checker::made_expr(ExprKind kind, const Loc &loc) {
+    return const_cast<Ast &>(_module->ast).make<Expr>(kind, loc);
+}
+
+/**
+ * The element type of `a[i]` (or `i[a]`) when one operand is a pointer or array, or of a slice's `s[i]`, which becomes
+ * `s.at(i)[0]` where std::slice's impls are in scope (spec 7.14).
+ */
 const SemType *Checker::index_type(Expr *expr) {
     const SemType *lhs = check_expr(expr->lhs);
     const SemType *rhs = check_expr(expr->rhs);
@@ -1275,6 +1457,29 @@ const SemType *Checker::index_type(Expr *expr) {
         }
 
         return lhs->base;
+    }
+
+    // `s[i]` on a slice is `*s.at(i)`, made `s.at(i)[0]` so that the node stays a subscript (spec 7.14).
+    if (slice_element(lhs) != nullptr) {
+        if (!impl_in_scope(*_module, *_types.without_quals(lhs)->tag->sym->module)) {
+            error(expr->loc, "'[]' on '" + describe_type(lhs) + "' needs 'import std::slice;' (spec 7.14)");
+
+            return _types.unknown();
+        }
+
+        check_slice_position(expr->rhs, "index");
+
+        Expr *member = made_expr(ExprKind::Member, expr->loc);
+        member->op = ".";
+        member->lhs = expr->lhs;
+        member->member = Ident{"at", expr->loc};
+        expr->lhs = made_expr(ExprKind::Call, expr->loc);
+        expr->lhs->lhs = member;
+        expr->lhs->args = {expr->rhs};
+        expr->rhs = made_expr(ExprKind::IntLiteral, expr->loc);
+        expr->rhs->text = "0";
+
+        return index_type(expr);
     }
 
     lhs = _types.decayed(lhs);

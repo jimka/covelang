@@ -1,0 +1,73 @@
+# Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+# See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+source "$(dirname "$0")/lib.sh"
+
+# `s[i]` on a slice is a call of std::slice's `at` (spec 7.14), so std::slice's impls must be in scope (spec 3.5). A
+# file that holds a slice from another module without importing std::slice gets an error naming `[]` and the import,
+# at the `[`. A single file cannot hold a slice without std::slice in scope, so this runs in a project, as does the
+# last check, which needs the C compiler.
+cat >source/m.cove <<'COVE'
+import std::slice { Slice };
+
+static int items[] = { 4, 5 };
+
+Slice<int> get(void) { return items; }
+COVE
+cat >source/main.cove <<'COVE'
+import m;
+
+int main(void) {
+    int first = m::get()[0];
+
+    return first;
+}
+COVE
+fails "source/main.cove:4:25: error: '[]' on 'struct Slice<int>' needs 'import std::slice;' (spec 7.14)" "$COVE" build
+
+# With the import, the same line builds.
+sed -i '1a import std::slice;' source/main.cove
+"$COVE" build
+
+# A `void` function's `return` is no target for a `?:` with a slice branch, so the `?:` converts as it does with no
+# target (spec 7.14) and the C compiler's error is the one for the value returned, not one about the branches.
+cat >source/main.cove <<'COVE'
+import std::slice { Slice };
+
+void pick(bool c, Slice<int> s) {
+    int a[4] = {};
+
+    return c ? s : a;
+}
+
+int main(void) {
+    return 0;
+}
+COVE
+fails "should not return a value [-Wreturn-mismatch]" "$COVE" build
+
+# A destructured value is read through a union only where it is a slice converted to a slice with qualifiers added
+# (spec 7.14), not between any two tags: an enum destructured into a wider enum keeps its value. The C compiler warns
+# about the enum conversion, which the strict flags of tests/run would make an error, so this runs here.
+cat >source/main.cove <<'COVE'
+import std::io;
+import std::types { int8_t, int64_t };
+
+enum Small : int8_t { SMALL_LOW = -1 }
+enum Big : int64_t { BIG_ZERO = 0 }
+
+(enum Small, int) small_pair(void) {
+    return SMALL_LOW, 2;
+}
+
+int main(void) {
+    enum Big big, int count = small_pair();
+    enum Big other = BIG_ZERO;
+    other, count = small_pair();
+    io::printf("%ld %ld %d\n", (long)big, (long)other, count);
+
+    return 0;
+}
+COVE
+prints "-1 -1 2" "$COVE" run

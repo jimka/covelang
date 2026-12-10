@@ -1,0 +1,22 @@
+file scope 4 17
+initializer 3 6
+argument 6 17
+assigned 2 30
+read-only 2 30
+static return 5 5
+return list 2 42 7
+brace list 3 1
+two arrays 2 30
+pick 6 3
+conditional 10 6
+generic 3 4
+qualified 2 3 3
+nested 3 3
+brace conditional 3 2
+comma 3 1
+volatile 5 3
+destructured 8 6 3
+read 10 7 4 4
+sizeof 4
+list 7
+chain -1 7

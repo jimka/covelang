@@ -113,6 +113,19 @@ std::pair<std::string, std::string> results_return_parts(const Stmt *stmt) {
 }
 
 /**
+ * Value `i` of the call's results in `temporary`, read through slice_union_text where `target`, its target's type, is
+ * another slice type, one with qualifiers added (spec 7.14).
+ */
+std::string destructured_text(const Expr *call, size_t i, const SemType *target, const std::string &temporary) {
+    const SemType *value = call->sem->results[i];
+    std::string text = temporary + "._" + std::to_string(i);
+    // The checker's rule for a destructured slice (Checker::convert_destructured): an element with qualifiers added.
+    bool other_slice = adds_qualifiers(slice_element(value), slice_element(target)) && !same_type(value, target);
+
+    return other_slice ? slice_union_text(value, target, text) : text;
+}
+
+/**
  * `auto t = f(); int n = t._0; …` for a destructuring declaration, unbraced so its names stay in scope, a typed discard
  * as a `[[maybe_unused]]` variable of a generated name (spec 7.4).
  */
@@ -128,8 +141,8 @@ std::string destructuring_declaration_text(const Stmt *stmt) {
         const Decl *decl = stmt->elements[i]->decls.front();
         bool discards = is_typed_discard(*stmt->elements[i]);
         std::string name = discards ? discard_variable(stmt, i) : decl_name(*decl);
-        out += std::string(discards ? " [[maybe_unused]] " : " ") + type_text(decl->type, name) + " = " + temporary +
-               "._" + std::to_string(i) + ";";
+        std::string value = destructured_text(stmt->expr, i, decl->sem, temporary);
+        out += std::string(discards ? " [[maybe_unused]] " : " ") + type_text(decl->type, name) + " = " + value + ";";
     }
 
     return out;
@@ -154,7 +167,7 @@ std::string destructuring_assignment_text(const Stmt *stmt) {
         // `a = b, c = f();` has the target `a = b`, which C must reject rather than read as `a = (b = …)`.
         std::string target = expr_text(targets[i]);
         target = targets[i]->kind == ExprKind::Assign ? "(" + target + ")" : target;
-        assignments += " " + target + " = " + temporary + "._" + std::to_string(i) + ";";
+        assignments += " " + target + " = " + destructured_text(call, i, targets[i]->sem, temporary) + ";";
     }
 
     if (assignments.empty()) {

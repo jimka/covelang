@@ -128,7 +128,9 @@ void Checker::check_exact_argument(const Expr *arg, const SemType *param, size_t
         return;
     }
 
-    error(leaf->loc, argument + " has type '" + describe_type(from) + "', and its [[exact]] parameter of type '" +
+    // An array does not decay where a slice is the target (spec 7.14), so it is spelled as written there.
+    const SemType *spelled = slice_element(to) != nullptr ? _types.without_quals(leaf->sem) : from;
+    error(leaf->loc, argument + " has type '" + describe_type(spelled) + "', and its [[exact]] parameter of type '" +
                          describe_type(to) + "' takes no conversion (spec 7.13)");
 }
 

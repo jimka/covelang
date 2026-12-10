@@ -47,11 +47,17 @@ bool is_aggregate(const SemType *type) {
 
 /**
  * True if the expression `value`, checked, initializes an object of the aggregate type `aggregate` whole, without
- * braces and without brace elision: a value of its type, a string literal for a `Str` (spec 7.7), or for an array a
- * string literal of its element type, or of a character type for an array of one (C23 6.7.10p15, p20).
+ * braces and without brace elision: a value of its type, a string literal for a `Str` (spec 7.7), what converts to a
+ * slice, or a `?:` for a slice, which convert_to_item converts branch by branch (7.14), or for an array a string
+ * literal of its element type, or of a character type for an array of one (C23 6.7.10p15, p20).
  */
 bool fills_whole(const SemType *aggregate, const Expr *value) {
-    if (is_std_str(aggregate) && converts_to_str(value)) {
+    const SemType *element = slice_element(aggregate);
+
+    bool slice = element != nullptr &&
+                 (converts_to_slice(value, element) || strip_parens(value)->kind == ExprKind::Conditional);
+
+    if (is_std_str(aggregate) ? converts_to_str(value) : slice) {
         return true;
     }
 

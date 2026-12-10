@@ -15,6 +15,13 @@
 
 namespace cove {
 
+std::string unconverted_text(const Expr *expr);
+
+std::string slice_union_text(const SemType *from, const SemType *to, const std::string &object) {
+    return "((union { " + active_instances().spelled_type(from) + " from; " + active_instances().spelled_type(to) +
+           " to; }){ " + object + " }).to";
+}
+
 namespace {
 
 /** Spaces per indentation level in generated C. Purely cosmetic; 4 matches the style of the Cove docs. */
@@ -32,6 +39,36 @@ std::string str_literal_text(const Expr *literal, bool whole_initializer) {
     std::string value = "{ " + text + ", sizeof(" + text + ") - 1 }";
 
     return whole_initializer ? value : "(struct " + literal->str_literal->c_name + ")" + value;
+}
+
+/**
+ * An array or slice, of text `object`, converted to std::slice's `Slice` (spec 7.14): an array as `{ a, sizeof (a) /
+ * sizeof (a)[0] }`, in a compound literal unless a whole initializer; a slice through a union (C23 6.2.5, 6.5.2.3), a
+ * comma expression in parentheses, which the union's brace list would take as two items.
+ */
+std::string converted_slice_text(const Expr *expr, const std::string &object, bool whole_initializer) {
+    std::string slice = active_instances().spelled_type(expr->sem);
+
+    if (expr->converted_from->kind != SemKind::Array) {
+        std::string value = expr->kind == ExprKind::Comma ? "(" + object + ")" : object;
+
+        return slice_union_text(expr->converted_from, expr->sem, value);
+    }
+
+    std::string value = "{ " + object + ", sizeof (" + object + ") / sizeof (" + object + ")[0] }";
+
+    return whole_initializer ? value : "(" + slice + ")" + value;
+}
+
+/** The twin `_m` of `method`, a method `m` of std::slice's own impls, which takes the call's file and line last. */
+const Symbol *placed_twin(const Symbol *method) {
+    if (method == nullptr || method->module == nullptr || method->module->name != "std::slice") {
+        return nullptr;
+    }
+
+    auto twin = method->impl->functions.find("_" + method->name);
+
+    return twin != method->impl->functions.end() ? twin->second : nullptr;
 }
 
 std::string params_text(const Type *function) {
@@ -413,7 +450,8 @@ std::string call_text(const Expr *expr) {
         return mock_text(*expr, mock->name == "mock");
     }
 
-    const Symbol *method = expr->method;
+    const Symbol *twin = placed_twin(expr->method);
+    const Symbol *method = twin != nullptr ? twin : expr->method;
     const Expr *inline_call = expr->always_inline && expr->inline_callee->is_generic() ? expr : nullptr;
     std::string receiver = receiver_text(expr);
     // The functions the arguments give the `inline` parameters of a generic function or method the call names.
@@ -455,7 +493,7 @@ std::string call_text(const Expr *expr) {
         first = false;
     }
 
-    out += ")";
+    out += twin != nullptr ? ", " + c_string(expr->loc.file->path) + ", " + std::to_string(expr->loc.line) + ")" : ")";
 
     return check_site_text(expr, expands_as_macro(expr, printed) ? forward_marks(out) : out);
 }
@@ -887,6 +925,12 @@ std::string storage_text(const DeclGroup &group, bool with_inline) {
 }
 
 std::string expr_text(const Expr *expr) {
+    return expr->converted_from != nullptr ? converted_slice_text(expr, unconverted_text(expr), false)
+                                           : unconverted_text(expr);
+}
+
+/** An expression as written, before any conversion to std::slice's `Slice` (expr_text, spec 7.14). */
+std::string unconverted_text(const Expr *expr) {
     std::string mark = line_mark(expr->loc);  // before a leaf or prefix form, else before the operator
 
     switch (expr->kind) {
@@ -983,7 +1027,11 @@ namespace {
 
 std::string initializer_text(const Initializer *init) {
     if (!init->is_list) {
-        return init->expr->str_literal != nullptr ? str_literal_text(init->expr, true) : expr_text(init->expr);
+        const Expr *value = init->expr;
+
+        return value->str_literal != nullptr      ? str_literal_text(value, true)
+               : value->converted_from != nullptr ? converted_slice_text(value, unconverted_text(value), true)
+                                                  : expr_text(value);
     }
 
     std::string out = "{";

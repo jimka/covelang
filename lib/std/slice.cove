@@ -2,10 +2,13 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::slice: Slice<T>, a pointer and a length, the way std passes arrays; Slice<const T> is its read-only form. See
-// the standard library reference, docs/std/slice.md in the Cove repository.
+// std::slice: Slice<T>, a pointer and a length, the way std passes arrays; Slice<const T> is its read-only form. A
+// slice's `s[i]` and `at(i)` check the index in every build (spec 7.14). See the standard library reference,
+// docs/std/slice.md in the Cove repository.
 import std::libc::stddef { size_t };
 import std::libc::assert;
+import std::libc::io { fprintf, stderr };
+import std::libc::stdlib { abort };
 // Importers get size_t, the type of every length.
 export { size_t };
 
@@ -19,10 +22,24 @@ struct Slice<T> {
     size_t len;    // the number of elements at `data`
 }
 
+/** Reports an index past the end of a slice, at `file` and `line`, and aborts: the failure of `s[i]` and `at`. */
+[[noreturn, gnu::cold]] void _index_failed(size_t i, size_t len, const char *file, int line) {
+    fprintf(stderr, "%s:%d: index %zu is past the end of a slice of length %zu\n", file, line, i, len);
+    abort();
+}
+
 impl<T> Slice<T> {
-    /** The address of element `i`; only debug builds check that `i < len`. */
-    inline T *at(size_t i) const {
-        assert(i < self.len);    // debug builds only
+    /**
+     * The address of element `i`, checked in every build: an index past the end prints the index, the length and the
+     * line of the call, and aborts. `s[i]` is `*s.at(i)`. Cove prints each call as one of `_at` with the call's place.
+     */
+    inline T *at(size_t i) const { return self._at(i, "", 0); }
+
+    /** `at`, with the place of the call, a file and a line, which Cove passes for `s.at(i)` and `s[i]`. */
+    inline T *_at(size_t i, const char *file, int line) const {
+        if (i >= self.len) {
+            _index_failed(i, self.len, file, line);
+        }
 
         return &self.data[i];
     }

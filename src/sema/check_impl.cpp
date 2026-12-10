@@ -36,6 +36,8 @@ namespace {
 /** The end of a writable method's name whose read-only twin has the name without it (docs/std/README.md). */
 constexpr std::string_view MUT_SUFFIX = "_mut";
 
+} // namespace
+
 /**
  * C's lvalue rules for the expression kinds the AST has; a non-lvalue receiver is copied (spec 3.4 step 6). A vector's
  * lane has no address, as clang has it, and a swizzle of several lanes is a new vector, so both are copied (7.11). A C
@@ -76,6 +78,8 @@ bool is_lvalue(const Expr *expr) {
     return expr->kind == ExprKind::Index || expr->kind == ExprKind::CompoundLiteral ||
            expr->kind == ExprKind::StringLiteral;
 }
+
+namespace {
 
 /**
  * The qualifiers of the object `expr` designates, with those of each object it is a member or an array element of,
