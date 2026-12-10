@@ -12,6 +12,8 @@ Plan choices of `plans/implemented/std-const-element-access.md`, not the user's 
 
 Iteration (plan `std-iteration-convention`, 2026-12-08, [Iteration](iteration.md)) applies the rule to walks: `Map` and `Set` have `iter()`, const and read-only, and `iter_mut()`; `List` and `SmallList` have `iter()` as `as_slice()` and `iter_mut()` as `as_slice_mut()`.
 
+Deques (plan `std-ring-buffer`, 2026-12-08, [Deques](deques.md)): `Deque` has the read-only `at(i)`, `as_slices()` (two `Slice<const T>`) and `iter()`, and the writable `at_mut(i)`, `as_slices_mut()`, `iter_mut()` and `make_contiguous()`, which returns a `Slice<T>`.
+
 ## Known gaps
 
 - A write through a read-only accessor's result is reported by the C compiler at the Cove line, in its words and spelling: `cannot assign to return value because function 'std__pool__Pool__at__main__Node' returns a const value` names the copy's C name, its column is the generated C's, and storing the result in a `T *` is only a warning (`discards qualifiers`) without `-Werror`.

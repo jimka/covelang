@@ -20,6 +20,8 @@ enum : size_t {
     IDENTIFIER_MAX = 16,    // room for the longest identifier: 11 letters and 3 base-36 digits, as map_test's
     BYTE_COUNT = 4096,      // the hashed bytes: 4 KiB, the longer case, as crc32_test's benchmark
     TEXT_SIZE = 65536,      // 64 KiB of text, as utf8_test's BENCH_SIZE: the scan outweighs the call and the tail
+    INDEX_COUNT = 4096,     // the deque reads' indexes: a power of two, for a mask; their 16 KiB stays in cache
+    DEQUE_COUNT = 100000,   // the deque's elements for the pushes and the reads, as INT_COUNT
 };
 
 /** What run stores in inputs.result before a loop runs: no loop's answer on these inputs, so a silent loop fails. */
@@ -111,6 +113,9 @@ static size_t diagnostic_lengths[NUMBER_COUNT];
 
 /** The hashed bytes. */
 static unsigned char bytes[BYTE_COUNT];
+
+/** The deque reads' indexes, each below DEQUE_COUNT. */
+static uint32_t indexes[INDEX_COUNT];
 
 /** Random code points from U+0020 to U+007E, one byte each. */
 char ascii[TEXT_SIZE];
@@ -259,6 +264,11 @@ void prepare() {
         columns[i] = (int)(1 + next() % 120);      // 120: the columns of a source line
     }
 
+    // Last, after every earlier input, so that those stay as they were.
+    for (size_t i = 0; i < INDEX_COUNT; i++) {
+        indexes[i] = (uint32_t)(next() % DEQUE_COUNT);
+    }
+
     inputs = (Inputs){
         .ints = ints, .sorted = sorted, .int_count = INT_COUNT, .records = records, .popped = popped,
         .integers = integers, .doubles = doubles, .number_count = NUMBER_COUNT,
@@ -270,7 +280,7 @@ void prepare() {
         .line_texts = line_texts[0], .line_text_lengths = line_text_lengths,
         .column_texts = column_texts[0], .column_text_lengths = column_text_lengths,
         .diagnostics = diagnostics[0], .diagnostic_lengths = diagnostic_lengths, .sink = "/dev/null",
-        .bytes = bytes,
+        .bytes = bytes, .indexes = indexes, .index_count = INDEX_COUNT,
     };
 
     make_diagnostics();

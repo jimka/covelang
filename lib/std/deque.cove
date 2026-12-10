@@ -1,0 +1,338 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::deque: Deque<T>, a double-ended queue in one ring buffer from an allocator, whose capacity is a power of two so
+// that an index wraps with a mask; see the standard library reference, docs/std/deque.md in the Cove repository.
+// It grows through grow(), which takes and returns values; the pushes and reserve are `inline`, a hint (spec 8.5).
+import std::libc::stddef { size_t };
+import std::error { Error };
+import std::mem { Allocator };
+import std::slice { Slice };
+import std::libc::assert;
+import std::libc::stdint;
+import std::libc::string;
+// Importers get size_t, deque::Error, the result of every growth, with its methods, and deque::Slice, the runs of
+// as_slices and make_contiguous, with its methods.
+export { size_t, Error, Slice };
+
+enum : size_t {
+    MIN_CAPACITY = 4,    // the first growth's capacity, a power of two, as List's MIN_CAPACITY
+};
+
+/**
+ * A ring of `need` or more elements of `size` bytes, aligned to `align`, from `alloc`, or `mem::heap` when `alloc` is
+ * null: the block, the front's new index and the new capacity, the smallest power of two from MIN_CAPACITY that holds
+ * `need`. The `len` elements from `head` in the ring of `cap` keep their order: `data` is resized with `realloc`'s
+ * meaning, then the shorter run of a ring that wraps moves past the old end. On failure, the allocator's `Error`, with
+ * `data` unchanged.
+ */
+[[gnu::noinline]] (void *, size_t, size_t, Error) grow(const Allocator *alloc, void *data, size_t head, size_t len,
+                                                       size_t cap, size_t need, size_t size, size_t align) {
+    // It takes and returns values and is never inlined, so a Deque's address never reaches it.
+    if (need > PTRDIFF_MAX / size) {
+        return data, head, cap, (Error){ error::OUT_OF_MEMORY, error::STD };
+    }
+
+    size_t grown = cap != 0 ? cap : MIN_CAPACITY;
+
+    while (grown < need) {
+        grown *= 2;    // at most twice need, below SIZE_MAX since need * size fits a ptrdiff_t
+    }
+
+    if (grown > PTRDIFF_MAX / size) {
+        return data, head, cap, (Error){ error::OUT_OF_MEMORY, error::STD };
+    }
+
+    const Allocator *from = alloc ?? &mem::heap;
+
+    if (cap == 0) {
+        void *block, Error e = from.allocate(grown * size, align);
+
+        return block, 0, grown, e;    // nothing to move; on failure the caller keeps its fields
+    }
+
+    void *block, Error e = from.resize(data, cap * size, grown * size, align);
+
+    if (e.failed()) {
+        return data, head, cap, e;
+    }
+
+    unsigned char *bytes = block;
+
+    if (head > cap - len) {
+        // The ring wraps: the front run is [head, cap), the back run [0, len - (cap - head)). grown is at least twice
+        // cap, so the back run fits past the old end, right after the front run.
+        size_t front = cap - head;
+        size_t back = len - front;
+
+        if (back < front) {
+            memcpy(bytes + cap * size, bytes, back * size);
+        } else {
+            memmove(bytes + (grown - front) * size, bytes + head * size, front * size);
+            head = grown - front;
+        }
+    }
+
+    return block, head, grown, (Error){};
+}
+
+/**
+ * Rotates the `total` bytes at `p` left by `left` bytes in place, by swapping blocks (Gries and Mills): each step swaps
+ * the shorter part with the end of the other, which leaves it in its place. For make_contiguous.
+ */
+void rotate_bytes(unsigned char *p, size_t left, size_t total) {
+    size_t a = left;            // the bytes of the part A that is to go last
+    size_t b = total - left;    // the bytes of the part B that is to go first, right after p
+
+    while (a != 0 && b != 0) {
+        size_t n = a <= b ? a : b;
+        unsigned char *x = p;
+        unsigned char *y = a <= b ? p + b : p + a;
+
+        for (size_t i = 0; i < n; i++) {
+            unsigned char t = x[i];
+            x[i] = y[i];
+            y[i] = t;
+        }
+
+        if (a <= b) {
+            b -= a;             // A is in its place at the end; B's two parts, now swapped, are rotated next
+        } else {
+            p += b;             // B is in its place at the start; A's two parts, now swapped, are rotated next
+            a -= b;
+        }
+    }
+}
+
+/**
+ * A walk over a deque's elements, front to back: its front run, then its back run. From `iter()` or `iter_mut()`;
+ * valid, as the runs of as_slices are, until the deque is changed or freed.
+ */
+struct Iter<E> {
+    Slice<E> _front;    // what is left of the run being walked
+    Slice<E> _back;     // the run after it, or an empty one
+}
+
+impl<E> Iter<E> {
+    /** The next element's address, or null after the last. */
+    inline E *next() {
+        if (self._front.len == 0) {
+            self._front = self._back;
+            self._back.len = 0;
+        }
+
+        return self._front.next();
+    }
+}
+
+/**
+ * A double-ended queue of T in one ring buffer from an allocator, whose capacity is a power of two. A zero-initialized
+ * Deque is empty and allocates from mem::heap; a Deque has one owner, since a copy shares its block.
+ */
+struct Deque<T> {
+    T *_data;                   // the ring of _cap elements; null until the first growth
+    size_t _head;               // the front element's index in _data; 0 while _cap is 0
+    size_t _len;                // the elements in use, from _head on, wrapping at _cap
+    size_t _cap;                // a power of two, or 0 before the first growth
+    const Allocator *_alloc;    // where _data comes from; null for mem::heap
+}
+
+impl<T> Deque<T> {
+    /** An empty deque that allocates from alloc. */
+    static Self make(const Allocator *alloc) { return (Self){ ._alloc = alloc }; }
+
+    /** The elements in use. */
+    size_t len() const { return self._len; }
+
+    /** The elements the deque holds before it must grow: 0, or a power of two. */
+    size_t capacity() const { return self._cap; }
+
+    /** The address of element `i`, counted from the front; only debug builds check that `i < len()`. */
+    inline const T *at(size_t i) const {
+        assert(i < self._len);    // debug builds only
+
+        return &self._data[(self._head + i) & (self._cap - 1)];
+    }
+
+    /** The address of element `i`, writable; only debug builds check that `i < len()`. */
+    inline T *at_mut(size_t i) {
+        assert(i < self._len);    // debug builds only
+
+        return &self._data[(self._head + i) & (self._cap - 1)];
+    }
+
+    /**
+     * Makes room for n elements in all: the capacity becomes the smallest power of two from MIN_CAPACITY that holds n.
+     * An Error and no change on failure.
+     */
+    inline Error reserve(size_t n) {
+        if (n <= self._cap) {
+            return (Error){};
+        }
+
+        void *data, size_t head, size_t cap, Error e = grow(self._alloc, self._data, self._head, self._len, self._cap,
+                                                            n, sizeof(T), alignof(T));
+
+        if (e.failed()) {
+            return e;
+        }
+
+        self._data = data;
+        self._head = head;
+        self._cap = cap;
+
+        return (Error){};
+    }
+
+    /** Appends x at the back, doubling the capacity when full; an Error and no change on failure. */
+    inline Error push_back(T x) {
+        if (self._len == self._cap) {
+            Error e = self.reserve(self._len + 1);
+
+            if (e.failed()) {
+                return e;
+            }
+        }
+
+        self._data[(self._head + self._len) & (self._cap - 1)] = x;
+        self._len++;
+
+        return (Error){};
+    }
+
+    /** Puts x at the front, doubling the capacity when full; an Error and no change on failure. */
+    inline Error push_front(T x) {
+        if (self._len == self._cap) {
+            Error e = self.reserve(self._len + 1);
+
+            if (e.failed()) {
+                return e;
+            }
+        }
+
+        self._head = (self._head - 1) & (self._cap - 1);    // from 0, size_t wraps, and the mask gives _cap - 1
+        self._data[self._head] = x;
+        self._len++;
+
+        return (Error){};
+    }
+
+    /** Removes the back element and returns it and true, or a zero-initialized T and false when empty. */
+    inline (T, bool) pop_back() {
+        if (self._len == 0) {
+            T none = {};
+
+            return none, false;
+        }
+
+        self._len--;
+
+        return self._data[(self._head + self._len) & (self._cap - 1)], true;
+    }
+
+    /** Removes the front element and returns it and true, or a zero-initialized T and false when empty. */
+    inline (T, bool) pop_front() {
+        if (self._len == 0) {
+            T none = {};
+
+            return none, false;
+        }
+
+        T x = self._data[self._head];
+        self._head = (self._head + 1) & (self._cap - 1);
+        self._len--;
+
+        return x, true;
+    }
+
+    /** The lengths of the front run, from the front element to the end of the block, and of the back run after it. */
+    (size_t, size_t) runs() const {
+        size_t front = self._cap - self._head;
+
+        return self._len < front ? self._len : front, self._len < front ? 0 : self._len - front;
+    }
+
+    /**
+     * The elements as two runs, front to back, read-only: the first from the front element, the second, empty unless
+     * the elements wrap, from the start of the block. Valid until the deque grows, is freed or is changed.
+     */
+    (Slice<const T>, Slice<const T>) as_slices() const {
+        size_t front, size_t back = self.runs();
+        const T *first = self._head == 0 ? self._data : self._data + self._head;    // C23 leaves null + 0 undefined
+
+        return (Slice<const T>){ first, front }, (Slice<const T>){ self._data, back };
+    }
+
+    /** The two runs of as_slices, writable. */
+    (Slice<T>, Slice<T>) as_slices_mut() {
+        size_t front, size_t back = self.runs();
+        T *first = self._head == 0 ? self._data : self._data + self._head;    // C23 leaves null + 0 undefined
+
+        return (Slice<T>){ first, front }, (Slice<T>){ self._data, back };
+    }
+
+    /** A walk over the elements, front to back, read-only. */
+    inline Iter<const T> iter() const {
+        Slice<const T> front, Slice<const T> back = self.as_slices();
+
+        return (Iter<const T>){ front, back };
+    }
+
+    /** A walk over the elements, front to back, writable. */
+    inline Iter<T> iter_mut() {
+        Slice<T> front, Slice<T> back = self.as_slices_mut();
+
+        return (Iter<T>){ front, back };
+    }
+
+    /**
+     * Moves the elements so that they are one run, in order, without allocating, and returns it, writable; O(len()),
+     * and nothing moves when they already are.
+     */
+    Slice<T> make_contiguous() {
+        size_t front, size_t back = self.runs();
+
+        if (back != 0) {
+            size_t spare = self._cap - self._len;
+            T *d = self._data;
+
+            if (spare >= front) {
+                // DE...ABC becomes ABCDE...: the back run moves up past the front run's length, which spare holds
+                memmove(d + front, d, back * sizeof(T));
+                memcpy(d, d + self._head, front * sizeof(T));
+                self._head = 0;
+            } else if (spare >= back) {
+                // F..ABCDE becomes .ABCDEF.: the front run moves down to follow the back run, which goes after it
+                memmove(d + back, d + self._head, front * sizeof(T));
+                memcpy(d + back + front, d, back * sizeof(T));
+                self._head = back;
+            } else {
+                // FG.ABCDE becomes .FGABCDE, then .ABCDEFG: the back run moves next to the front run, and the two swap
+                memmove(d + spare, d, back * sizeof(T));
+                rotate_bytes((unsigned char *)(d + spare), back * sizeof(T), self._len * sizeof(T));
+                self._head = spare;
+            }
+        }
+
+        return (Slice<T>){ self._head == 0 ? self._data : self._data + self._head, self._len };
+    }
+
+    /** Empties the deque, keeping its capacity. */
+    void clear() {
+        self._head = 0;
+        self._len = 0;
+    }
+
+    /** Gives the block back to the allocator and leaves the deque empty and reusable; a second free does nothing. */
+    void free() {
+        if (self._cap != 0) {
+            (self._alloc ?? &mem::heap).free(self._data, self._cap * sizeof(T), alignof(T));
+        }
+
+        self._data = nullptr;
+        self._head = 0;
+        self._len = 0;
+        self._cap = 0;
+    }
+}

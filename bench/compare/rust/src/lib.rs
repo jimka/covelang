@@ -10,7 +10,7 @@
 
 use std::cell::RefCell;
 use std::cmp::{Ordering as CmpOrdering, Reverse};
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::{BinaryHeap, HashMap, VecDeque};
 use std::ffi::{c_char, c_void, CStr};
 use std::fs::File;
 use std::fmt::Debug;
@@ -71,6 +71,8 @@ pub struct Inputs {
     diagnostic_lengths: *const usize,
     sink: *const c_char,
     bytes: *const u8,
+    indexes: *const u32,
+    index_count: usize,
     byte_count: usize,
     text: *const u8,
     text_len: usize,
@@ -81,6 +83,7 @@ pub struct Inputs {
     list_len: usize,
     chunk_len: usize,
     heap_size: usize,
+    deque_len: usize,
     result: u64,
     out: [u8; OUT_SIZE],
     out_len: usize,
@@ -312,6 +315,84 @@ pub unsafe extern "C" fn rust_heap_hold(inp: *mut Inputs, n: usize) {
         }
 
         keep(&sum);
+    }
+
+    inp.result = sum;
+}
+
+/// From in.deque_len - 1 elements, pops the front n times, pushing two at the back while under in.deque_len.
+#[no_mangle]
+pub unsafe extern "C" fn rust_deque_steady(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let mut q = VecDeque::new();
+    let mut sum: u64 = 0;
+
+    for i in 0..inp.deque_len.saturating_sub(1) {
+        q.push_back(i as i32);
+    }
+
+    for _ in 0..n {
+        let x = q.pop_front().unwrap_or(0);
+        sum += x as u32 as u64;
+
+        if q.len() < inp.deque_len {
+            q.push_back(x.wrapping_add(1));
+            q.push_back(x.wrapping_add(2));
+        }
+    }
+
+    inp.result = sum;
+}
+
+/// n times, a fresh VecDeque<i32> given in.deque_len pushes at one end by `push`, of 0 and up; the last deque's
+/// length plus its element at index len / 8, as u32.
+unsafe fn deque_pushes<F: Fn(&mut VecDeque<i32>, i32)>(inp: *mut Inputs, n: usize, push: F) {
+    let inp = &mut *inp;
+    let mut answer: u64 = 0;
+
+    for _ in 0..n {
+        let mut q = VecDeque::new();
+
+        for k in 0..inp.deque_len {
+            push(&mut q, k as i32);
+        }
+
+        keep(&q);
+        answer = (q.len() as i32).wrapping_add(q[q.len() / 8]) as u32 as u64;
+    }
+
+    inp.result = answer;
+}
+
+/// deque_pushes at the back.
+#[no_mangle]
+pub unsafe extern "C" fn rust_deque_push_back(inp: *mut Inputs, n: usize) {
+    deque_pushes(inp, n, |q, x| q.push_back(x));
+}
+
+/// deque_pushes at the front.
+#[no_mangle]
+pub unsafe extern "C" fn rust_deque_push_front(inp: *mut Inputs, n: usize) {
+    deque_pushes(inp, n, |q, x| q.push_front(x));
+}
+
+/// A VecDeque<i32> of in.deque_len / 2 rounds of a push of i at the back and of -i at the front, then n reads at
+/// in.indexes, read through the raw pointer without a bounds check, while the deque keeps its own; the sum of the
+/// elements read, each as u32.
+#[no_mangle]
+pub unsafe extern "C" fn rust_deque_reads(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let mut q = VecDeque::new();
+
+    for k in 0..inp.deque_len / 2 {
+        q.push_back(k as i32);
+        q.push_front(-(k as i32));
+    }
+
+    let mut sum: u64 = 0;
+
+    for i in 0..n {
+        sum += q[*inp.indexes.add(i & (inp.index_count - 1)) as usize] as u32 as u64;
     }
 
     inp.result = sum;

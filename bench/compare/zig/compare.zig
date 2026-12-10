@@ -54,6 +54,8 @@ const Inputs = extern struct {
     diagnostic_lengths: [*c]const usize,
     sink: [*c]const u8,
     bytes: [*c]const u8,
+    indexes: [*c]const u32,
+    index_count: usize,
     byte_count: usize,
     text: [*c]const u8,
     text_len: usize,
@@ -64,6 +66,7 @@ const Inputs = extern struct {
     list_len: usize,
     chunk_len: usize,
     heap_size: usize,
+    deque_len: usize,
     result: u64,
     out: [OUT_SIZE]u8,
     out_len: usize,
@@ -776,6 +779,84 @@ export fn zig_heap_hold(in: *Inputs, n: usize) void {
         }
 
         keep(&sum);
+    }
+
+    in.result = sum;
+}
+
+/// From in.deque_len - 1 elements, pops the front n times, pushing two at the back while under in.deque_len.
+export fn zig_deque_steady(in: *Inputs, n: usize) void {
+    var q: std.Deque(i32) = .empty;
+    defer q.deinit(c_allocator);
+    var sum: u64 = 0;
+
+    for (0..in.deque_len -| 1) |i| {
+        q.pushBack(c_allocator, @intCast(i)) catch @panic("out of memory");
+    }
+
+    for (0..n) |_| {
+        const x = q.popFront() orelse 0;
+        sum += @as(u32, @bitCast(x));
+
+        if (q.len < in.deque_len) {
+            q.pushBack(c_allocator, x +% 1) catch @panic("out of memory");
+            q.pushBack(c_allocator, x +% 2) catch @panic("out of memory");
+        }
+    }
+
+    in.result = sum;
+}
+
+/// n times, a fresh Deque(i32) given in.deque_len pushes at the back, or at the front if `front`, of 0 and up; the
+/// last deque's length plus its element at index len / 8, as u32.
+fn dequePushes(in: *Inputs, n: usize, comptime front: bool) void {
+    var answer: u64 = 0;
+
+    for (0..n) |_| {
+        var q: std.Deque(i32) = .empty;
+        defer q.deinit(c_allocator);
+
+        for (0..in.deque_len) |k| {
+            if (front) {
+                q.pushFront(c_allocator, @intCast(k)) catch @panic("out of memory");
+            } else {
+                q.pushBack(c_allocator, @intCast(k)) catch @panic("out of memory");
+            }
+        }
+
+        keep(&q);
+        answer = @as(u32, @bitCast(@as(i32, @intCast(q.len)) +% q.at(q.len / 8)));
+    }
+
+    in.result = answer;
+}
+
+/// dequePushes at the back.
+export fn zig_deque_push_back(in: *Inputs, n: usize) void {
+    dequePushes(in, n, false);
+}
+
+/// dequePushes at the front.
+export fn zig_deque_push_front(in: *Inputs, n: usize) void {
+    dequePushes(in, n, true);
+}
+
+/// A Deque(i32) of in.deque_len / 2 rounds of a push of i at the back and of -i at the front, then n reads at
+/// in.indexes; the sum of the elements read, each as u32.
+export fn zig_deque_reads(in: *Inputs, n: usize) void {
+    var q: std.Deque(i32) = .empty;
+    defer q.deinit(c_allocator);
+
+    for (0..in.deque_len / 2) |k| {
+        const x: i32 = @intCast(k);
+        q.pushBack(c_allocator, x) catch @panic("out of memory");
+        q.pushFront(c_allocator, -x) catch @panic("out of memory");
+    }
+
+    var sum: u64 = 0;
+
+    for (0..n) |i| {
+        sum += @as(u32, @bitCast(q.at(in.indexes[i & (in.index_count - 1)])));
     }
 
     in.result = sum;

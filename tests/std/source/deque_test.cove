@@ -1,0 +1,300 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::deque's API (docs/std/deque.md): Deque<T> on the heap, from an arena and from a counting allocator that can be
+// told to fail, its order through growth from every front index, and make_contiguous from every shape of a ring.
+import std::error { Error, OUT_OF_MEMORY, STD };
+import std::mem { Allocator };
+import std::mem::arena { Arena, GUARD_SIZE };
+import std::deque { Deque, MIN_CAPACITY };
+import std::slice { Slice };
+import std::types;
+import std::test;
+
+enum : size_t {
+    RING = 16,             // the capacity of ring_of_16's rings: every front index from 0 to 15 is a shape to test
+    POINTS = 1000,         // the arena deque's pushes: past 512, so it grows to a capacity of 1,024
+    WALKED = 10,           // the elements of the walk test, more than MIN_CAPACITY, so the ring grows and wraps
+};
+
+struct Point {
+    int x;
+    int y;
+}
+
+/** The state of an allocator over mem::heap: the blocks it has out, and whether it fails. */
+struct Counter {
+    int blocks;
+    bool failing;
+}
+
+/** A block from mem::heap, counted, or null while failing. */
+static void *counted_allocate(void *context, size_t size, size_t align) {
+    Counter *counter = context;
+
+    if (counter.failing) {
+        return nullptr;
+    }
+
+    counter.blocks++;
+    void *block, _ = mem::heap.allocate(size, align);
+
+    return block;
+}
+
+/** mem::heap's resize of p, or null while failing, so that the caller's growth fails. */
+static void *counted_resize(void *context, void *p, size_t old_size, size_t new_size, size_t align) {
+    Counter *counter = context;
+
+    if (counter.failing) {
+        return nullptr;
+    }
+
+    void *resized, _ = mem::heap.resize(p, old_size, new_size, align);
+
+    return resized;
+}
+
+/** mem::heap's free of p, counted. */
+static void counted_free(void *context, void *p, size_t size, size_t align) {
+    Counter *counter = context;
+    counter.blocks--;
+    mem::heap.free(p, size, align);
+}
+
+static const mem::AllocatorFunctions counted_functions = { counted_allocate, counted_resize, counted_free };
+
+/**
+ * Whether d holds first, first + 1 and so on, read three ways: through at(i), through a walk from iter(), and through
+ * both runs of as_slices() in order; and whether the walk and the runs give exactly len() elements.
+ */
+static bool counts_up(const Deque<int> *d, int first) {
+    size_t n = d.len();
+
+    for (size_t i = 0; i < n; i++) {
+        if (*d.at(i) != first + (int)i) {
+            return false;
+        }
+    }
+
+    auto walk = d.iter();
+    size_t walked = 0;
+
+    for (const int *x = walk.next(); x != nullptr; x = walk.next()) {
+        if (walked == n || *x != first + (int)walked) {
+            return false;
+        }
+
+        walked++;
+    }
+
+    Slice<const int> front, Slice<const int> back = d.as_slices();
+
+    if (front.len + back.len != n) {
+        return false;
+    }
+
+    for (size_t i = 0; i < n; i++) {
+        int x = i < front.len ? front.data[i] : back.data[i - front.len];
+
+        if (x != first + (int)i) {
+            return false;
+        }
+    }
+
+    return walked == n;
+}
+
+/**
+ * A deque of capacity 16 whose front sits at index `head` of its block, holding 0 to len - 1: head rounds of a push at
+ * the back and a pop at the front move the front, then the pushes.
+ */
+static Deque<int> ring_of_16(size_t head, size_t len) {
+    Deque<int> d = {};
+    test::succeeded(d.reserve(RING));
+
+    for (size_t i = 0; i < head; i++) {
+        test::succeeded(d.push_back(0));
+        _, bool popped = d.pop_front();
+        test::check(popped);
+    }
+
+    for (size_t i = 0; i < len; i++) {
+        test::succeeded(d.push_back((int)i));
+    }
+
+    return d;
+}
+
+[[test]] void an_empty_deque_allocates_nothing() {
+    Deque<int> d = {};
+    test::equal<size_t>(d.len(), 0);
+    test::equal<size_t>(d.capacity(), 0);
+
+    int back, bool any_back = d.pop_back();
+    test::equal<int>(back, 0);
+    test::check(!any_back);
+    int front, bool any_front = d.pop_front();
+    test::equal<int>(front, 0);
+    test::check(!any_front);
+
+    test::check(d.iter().next() == nullptr);
+    Slice<const int> first, Slice<const int> second = d.as_slices();
+    test::equal<size_t>(first.len, 0);
+    test::equal<size_t>(second.len, 0);
+    test::equal<size_t>(d.make_contiguous().len, 0);
+
+    d.free();
+    d.free();
+    test::equal<size_t>(d.len(), 0);
+    test::equal<size_t>(d.capacity(), 0);
+}
+
+[[test]] void both_ends_push_and_pop() {
+    Deque<int> d = {};
+    test::succeeded(d.push_back(1));
+    test::succeeded(d.push_back(2));
+    test::succeeded(d.push_front(0));
+    test::succeeded(d.push_front(-1));
+    test::check(counts_up(&d, -1));
+    test::equal<size_t>(d.len(), 4);
+    test::equal<size_t>(d.capacity(), 4);
+
+    test::succeeded(d.push_front(-2));    // a full ring of 4 that wraps grows
+    test::equal<size_t>(d.capacity(), 8);
+    test::equal<size_t>(d.len(), 5);
+    test::check(counts_up(&d, -2));
+
+    int back, bool any_back = d.pop_back();
+    test::equal<int>(back, 2);
+    test::check(any_back);
+    int front, bool any_front = d.pop_front();
+    test::equal<int>(front, -2);
+    test::check(any_front);
+    test::equal<size_t>(d.len(), 3);
+    test::check(counts_up(&d, -1));
+
+    d.clear();
+    test::equal<size_t>(d.len(), 0);
+    test::equal<size_t>(d.capacity(), 8);
+    d.free();
+}
+
+[[test]] void growth_keeps_the_order_from_every_head() {
+    for (size_t head = 0; head < RING; head++) {
+        Deque<int> d = ring_of_16(head, RING);
+        test::succeeded(d.push_back((int)RING));
+        test::checkf(d.capacity() == 2 * RING, "head %zu: capacity %zu", head, d.capacity());
+        test::checkf(d.len() == RING + 1 && counts_up(&d, 0), "head %zu: elements out of order", head);
+        d.free();
+    }
+}
+
+[[test]] void reserve_rounds_up_to_a_power_of_two() {
+    Deque<int> d = {};
+    test::succeeded(d.reserve(1));
+    test::equal<size_t>(d.capacity(), MIN_CAPACITY);
+    test::succeeded(d.reserve(1000));
+    test::equal<size_t>(d.capacity(), 1024);
+    test::succeeded(d.reserve(1024));
+    test::equal<size_t>(d.capacity(), 1024);
+
+    Error e = d.reserve(SIZE_MAX / 2);
+    test::check(e.is(OUT_OF_MEMORY, STD));
+    test::equal<size_t>(d.capacity(), 1024);
+    d.free();
+}
+
+[[test]] void make_contiguous_from_every_shape() {
+    for (size_t len = 0; len <= RING; len++) {
+        for (size_t head = 0; head < RING; head++) {
+            Deque<int> d = ring_of_16(head, len);
+            Slice<int> run = d.make_contiguous();
+            bool in_order = run.len == len;
+
+            for (size_t i = 0; in_order && i < len; i++) {
+                in_order = run.data[i] == (int)i;
+            }
+
+            _, Slice<const int> back = d.as_slices();
+            test::checkf(in_order, "head %zu, len %zu: make_contiguous's run is out of order", head, len);
+            test::checkf(back.len == 0, "head %zu, len %zu: a back run of %zu", head, len, back.len);
+            test::checkf(counts_up(&d, 0), "head %zu, len %zu: elements out of order", head, len);
+            d.free();
+        }
+    }
+}
+
+[[test]] void iter_mut_and_at_mut_write() {
+    Deque<int> d = {};
+
+    for (size_t i = 0; i < WALKED; i++) {
+        test::succeeded(d.push_front((int)(WALKED - 1 - i)));
+    }
+
+    auto walk = d.iter_mut();
+
+    for (int *x = walk.next(); x != nullptr; x = walk.next()) {
+        *x += 5;
+    }
+
+    test::check(counts_up(&d, 5));
+
+    *d.at_mut(9) = 0;
+    test::equal<int>(*d.at(9), 0);
+    Slice<int> front, Slice<int> back = d.as_slices_mut();
+    test::equal<size_t>(front.len + back.len, WALKED);
+    d.free();
+}
+
+[[test]] void a_failed_growth_changes_nothing() {
+    Counter counter = {};
+    Allocator counted = { &counter, &counted_functions };
+    Deque<int> d = Deque<int>::make(&counted);
+    test::succeeded(d.push_back(1));
+    test::succeeded(d.push_back(2));
+    test::succeeded(d.push_back(3));
+    test::succeeded(d.push_front(0));    // the front at the block's last index: the ring wraps
+    test::equal<int>(counter.blocks, 1);
+
+    counter.failing = true;
+    Error e = d.push_back(4);
+    test::check(e.is(OUT_OF_MEMORY, STD));
+    e = d.push_front(-1);
+    test::check(e.is(OUT_OF_MEMORY, STD));
+    test::equal<size_t>(d.len(), 4);
+    test::equal<size_t>(d.capacity(), 4);
+    test::check(counts_up(&d, 0));
+
+    counter.failing = false;
+    test::succeeded(d.push_back(4));
+    test::check(counts_up(&d, 0));
+    test::equal<size_t>(d.len(), 5);
+    d.free();
+    test::equal<int>(counter.blocks, 0);
+}
+
+[[test]] void an_arena_deque_of_points_keeps_its_order() {
+    Arena a, Error made = Arena::reserve(GUARD_SIZE);
+    test::succeeded(made);
+    Allocator al = a.allocator();
+    Deque<Point> d = Deque<Point>::make(&al);
+
+    for (size_t i = 0; i < POINTS; i++) {
+        Point p = { (int)i, -(int)i };
+        test::succeeded(i % 2 == 0 ? d.push_back(p) : d.push_front(p));
+    }
+
+    test::equal<size_t>(d.capacity(), 1024);
+    test::equal<int>(d.at(0).x, 999);
+    test::equal<int>(d.at(999).x, 998);
+    test::equal<int>(d.at(500).y, 0);
+
+    Slice<Point> run = d.make_contiguous();
+    test::equal<size_t>(run.len, POINTS);
+    test::equal<int>(run.data[0].x, 999);
+    test::equal<int>(run.data[POINTS - 1].y, -998);
+    d.free();
+    a.release();
+}
