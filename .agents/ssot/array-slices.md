@@ -1,6 +1,6 @@
 # Arrays as slices
 
-`Slice<T>` a language item, as `Str` is for literals: an array converts to a slice where a slice is the target, `Slice<T>` to `Slice<const T>`, `s[i]` and `Slice::at` checked in every build, `s.data[i]` unchecked, `x[a:b]`; after tier 1, before the compiler port, with a review of std's pointer-and-length APIs.
+`Slice<T>` a language item, as `Str` is for literals: an array converts to a slice where a slice is the target, `Slice<T>` to `Slice<const T>`, `s[i]` and `Slice::at` checked in every build, `s.data[i]` unchecked, `x[a:b]`; after tier 1, before the compiler port, with a review of std's pointer-and-length APIs, which adds slice versions beside them and replaces none.
 
 ## Decisions
 
@@ -16,6 +16,8 @@ Language-level slices (user decisions, 2026-12-10, on `research/language-slices.
 - Later answers of 2026-12-10 (user decisions): a `?:` with a slice branch waits for its slice target, as a literal beside a `Str` does, so a branch that does not convert is reported once, at that branch, with the type it was written with; a pointer branch under a slice target gets the note that a pointer has no length, not C's `?:` error. `s[i]` with an index of no integer type, or with a negative constant index, is an error at compile time; `x[a:b]`'s bounds are checked by the same function (`check_slice_position`).
 - A target that is no slice, such as a `Str`, ends a slice `?:`'s wait (user decision, 2026-12-10): `Str str = c ? s : "lit";`, with `Slice<int> s`, is one error, at the `?:`, converting its slice type to `Str`, not also the literal's against `Slice<int>`; a `?:` with no slice type, `c ? s : p`, keeps C23 6.5.15's error.
 - Answers of 2026-12-10 to plan `language-slices-subslicing`'s questions: `x[a:b]`, `slice` and `slice_from` check their bounds in every build; where std::slice's impls are not in scope, the error for `x[a:b]` names what was written, `[a:b]`, and the missing import, not `slice`; a sub-slice of a static array with constant bounds works in a static initializer, handled rather than recorded as a gap.
+- Add, don't replace (user decision, 2026-12-10, answering plan `std-slice-apis`' first draft): every existing pointer-and-length function of std stays as it is. The slice versions are added beside them, under new names, or as methods where one already fits, such as std::sort's `s.sort()` and `s.search(k)` on `Slice`; the names follow the naming convention, and nothing that compiles today breaks. The rationale's "not chosen" entry for `sort::sort` taking a `Slice` stays.
+- `FileWriter::make`'s slice version is `FileWriter::over` (user decision, 2026-12-10, answering that plan's second draft), an exception to the `_slice` rule below, since `make_slice` reads as if it made a slice.
 - Answers of 2026-12-11 to the review of the slices stack (user decisions): a `Slice<T>` or an array converts to a slice of `T` with any qualifiers added, `const`, `volatile` or `restrict` where valid, never `_Atomic`, as C23 6.5.16.1 converts `T *`, widening `Slice<T>` or `Slice<const T>`, `_Atomic` aside, so `common_slice` and the conversion agree; a destructured value is a place a `Slice<T>` converts, read through the same union; an `[[exact]]` parameter takes no slice conversion, an array or a `Slice<T>` for an exact `Slice<const T>` being an error, while a string literal still converts to `Str` there, as `std::test`'s `equal_text` needs; a `void` target does not end a slice `?:`'s wait; the `?:`s that wait are settled at the end of each statement, which is where a `?:` meets its target, before the statements inside it, and after each top-level group outside function bodies, front to back, so their errors print in line order; `_Atomic` is no qualifier a slice conversion adds, so an atomic element beside a plain one gives a `?:` the first slice's type without the other's `_Atomic`, and the other branch its conversion error (2026-12-11, on the second and third review rounds).
 
 ## Plan choices
@@ -40,6 +42,11 @@ From plan `language-slices-subslicing` (implemented 2026-12-10), not the user's 
 - An array's slice type for `x[a:b]` comes from the module named `std::slice` among the program's modules, its element checked as a written type argument is (`unusable_type_argument`, spec 8.3).
 - Constant bounds are checked when compiling on arrays only; a slice's bounds are checked when the program runs, its length being a run-time value. A negative constant bound gets `check_slice_position`'s error only, not the range error too.
 - `[a:b]` in a member designator is an error, since it names no one element.
+
+From plan `std-slice-apis` (implemented 2026-12-10), not the user's and open to change:
+
+- A public std function gets a slice version when its pointer and length are a typed array the caller owns; none when they are the bytes of any object (`const void *` or `void *`, since there is no slice of `void` and a `Slice<const unsigned char>` would need a cast at every call), the size of an allocation, a table entry or trait method that programs implement and only std calls, or a call that generated C makes or an internal kernel of a leaf module.
+- A version is a method on `Slice` named as the function where the slice is what the function works on and its module already gives `Slice` methods (std::sort's five), else the function's name with `_slice` (`read_line_slice`, `Builder::over_slice`, `from_utf16_length_slice`, `from_utf16_slice`, `from_utf32_slice`). Each is an `inline` call of the function with the slice's `data` and `len`; the modules import `Slice` without passing it on.
 
 ## Known gaps
 
