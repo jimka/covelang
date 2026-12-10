@@ -33,6 +33,9 @@ bool names_variable(const Expr *expr) {
 
 namespace {
 
+/** The end of a writable method's name whose read-only twin has the name without it (docs/std/README.md). */
+constexpr std::string_view MUT_SUFFIX = "_mut";
+
 /**
  * C's lvalue rules for the expression kinds the AST has; a non-lvalue receiver is copied (spec 3.4 step 6). A vector's
  * lane has no address, as clang has it, and a swizzle of several lanes is a new vector, so both are copied (7.11). A C
@@ -318,17 +321,41 @@ void Checker::check_trait_function(const ImplInfo &impl, const Decl &declared, c
 }
 
 /**
- * Report a call of `method`, whose `self` is not const, on a receiver whose object is const (spec 3.1).
+ * Report a call of `method`, whose `self` is not const, on a receiver whose object is const (spec 3.1). The method's
+ * trait decides its constness, which an impl of the trait must have (spec 3.3), else its inherent impl does. The
+ * hint names the const method of that trait or impl whose name is the method's without `_mut`; else, when the trait
+ * or impl is in the source root, it says to declare the method const; else, in a library, there is none.
  *
  * @param quals - the qualifiers of the object `self` would point to.
  * @param method - the impl function, or for a bound the trait's declaration.
+ * @param impl - the impl defining `method`; null for a bound.
+ * @param trait - the trait declaring `method`; null for an inherent impl's.
  * @param loc - where the error is reported: the method's name, or the first argument of `Tr::m(p)`.
  */
-void Checker::check_const_receiver(uint8_t quals, const Decl &method, const Loc &loc) {
-    if ((quals & QUAL_CONST) != 0 && !method.const_self) {
-        error(loc, "method '" + method.name.name + "' is not const, so it cannot be called on a const receiver; if "
-                   "it does not modify 'self', declare it with 'const' after its parameter list (spec 3.1)");
+void Checker::check_const_receiver(uint8_t quals, const Decl &method, const ImplInfo *impl, const Symbol *trait,
+                                   const Loc &loc) {
+    if ((quals & QUAL_CONST) == 0 || method.const_self) {
+        return;
     }
+
+    const std::string &name = method.name.name;
+    std::string plain = name.ends_with(MUT_SUFFIX) ? name.substr(0, name.size() - MUT_SUFFIX.size()) : "";
+
+    const Decl *twin = plain.empty()                     ? nullptr
+                       : trait != nullptr                ? find_trait_function(*trait->trait_def, plain)
+                       : impl->functions.contains(plain) ? impl->functions.at(plain)->decl
+                                                         : nullptr;
+
+    const Module &owner_module = trait != nullptr ? *trait->module : *impl->module;
+    std::string owner = trait != nullptr ? "trait '" + trait->name + "'" : "the same impl";
+
+    std::string hint = twin != nullptr && twin->has_self && twin->const_self
+                           ? "; for read-only access, call '" + plain + "', a const method of " + owner
+                       : owner_module.in_source_root
+                           ? "; if it does not modify 'self', declare it with 'const' after its parameter list"
+                           : "";
+
+    error(loc, "method '" + name + "' is not const, so it cannot be called on a const receiver" + hint + " (spec 3.1)");
 }
 
 /** The same number of type parameters, with the same set of bounds at each position (spec 8.7). */
@@ -419,7 +446,8 @@ const SemType *Checker::method_call_type(Expr *call, const Symbol &function, Tag
     call->method = &function;
     note_impl_call(member->member, &function);
     call->receiver = receiver_kind(member);
-    check_const_receiver(receiver_quals(member), *function.decl, member->member.loc);
+    check_const_receiver(receiver_quals(member), *function.decl, function.impl, function.impl->trait,
+                         member->member.loc);
 
     return type->kind == SemKind::Function ? type->base : _types.unknown();
 }
@@ -529,7 +557,7 @@ const SemType *Checker::bound_method_call_type(Expr *call, const MemberLookup &f
     }
 
     note_self_pointers(call, *found.declared, found.bound_type, trait);
-    check_const_receiver(receiver_quals(member), *found.declared, member->member.loc);
+    check_const_receiver(receiver_quals(member), *found.declared, nullptr, &trait, member->member.loc);
     check_call_arguments(call, member->sem, 1, found.declared);
 
     return function_result(member->sem);
@@ -601,7 +629,8 @@ const SemType *Checker::trait_call_type(Expr *call) {
     callee->sem = type;
     call->method = &function;
     note_impl_call(Ident{callee->name.spelling(), callee->loc}, &function);
-    check_const_receiver(addressed ? object_quals(address->lhs) : receiver->base->quals, *function.decl, first->loc);
+    check_const_receiver(addressed ? object_quals(address->lhs) : receiver->base->quals, *function.decl, impl, &trait,
+                         first->loc);
     check_call_arguments(call, type, 0, declaration_of(&function));
 
     return function_result(type);
