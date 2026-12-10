@@ -358,9 +358,9 @@ static bool anys_agree(size_t c, const char *text, size_t len, const char *set, 
 
 [[test]] void find_any_finds_a_byte_at_every_place() {
     // A ';' at each place of texts around each kernel's steps, with sets of 1, 2, 3 and 6 bytes; none without it.
-    const size_t lengths[] = { 1, 15, 16, 17, 31, 32, 33, 63, 64, 65, 127, 128, 129, 200 };
+    const size_t lengths[] = { 1, 15, 16, 17, 31, 32, 33, 63, 64, 65, 127, 128, 129, 200, 255, 256, 257, 300 };
     const Str sets[] = { ";", ";,", ";,!", ";,!?{}" };
-    static char text[200];    // 200: the longest length
+    static char text[300];    // 300: the longest length
 
     for (size_t l = 0; l < sizeof(lengths) / sizeof(lengths[0]); l++) {
         for (size_t s = 0; s < sizeof(sets) / sizeof(sets[0]); s++) {
