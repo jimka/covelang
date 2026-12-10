@@ -244,7 +244,7 @@ half the binary search's time on identifier keys, where each comparison is a cal
 `uint64_t` map at `-march=x86-64-v3`, and choosing it for integer keys alone needs specialisation, which spec 8 defers.
 
 [How std compares](../performance.md) measures `OrderedMap` against C++'s `std::map` and Abseil's `btree_map`, Rust's
-`BTreeMap` and Zig's `Treap`. In its run of 2026-12-09 at 1,000,000 `uint64_t` keys, `OrderedMap` was level with
-`btree_map`, the closest, or faster on every work (ratios 0.98 to 2.49) and faster than the others on all of them (1.37
-to 30.5); on identifier keys a hit took 0.99 to 1.03 times the time of `BTreeMap`'s, level within the spread
+`BTreeMap` and Zig's `Treap`. At 1,000,000 `uint64_t` keys, `OrderedMap` is level with `btree_map`, the closest, or
+faster on every work (ratios 0.986 to 2.62), and faster than the others on all of them (1.28 to 28.9). On identifier
+keys a hit takes 0.97 to 1.04 times the time of `BTreeMap`'s, level within the spread in all but one pair
 ([Limits](../performance.md#limits)).
