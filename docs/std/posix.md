@@ -7,8 +7,8 @@ as the [`std::libc`](libc.md) topics do for the C standard library. `std::posix`
 submodules (spec 2.6). They are POSIX only, and tested on Linux.
 
 `std::posix::io` is the exception: it declares, with POSIX's signatures, what POSIX adds to `stdio.h` and `-std=c2x`
-hides, starting with `fileno`, so it needs no feature-test macro, which a `stdio.h` included earlier by another module
-would defeat. It imports `std::libc::io` for `FILE`; import that module too for the streams.
+hides, `fileno`, `flockfile` and `funlockfile`, so it needs no feature-test macro, which a `stdio.h` included earlier by
+another module would defeat. It imports `std::libc::io` for `FILE`; import that module too for the streams.
 
 | Module | Header |
 | --- | --- |

@@ -2,13 +2,15 @@
 
 [The standard library](README.md)
 
-`std::io` is files and the standard streams, as an API of its own over `stdio.h`. Its text is a
-[`Str`](string.md), written with `fwrite` and its length, and so is a path ([Paths](#paths)); formats stay C strings.
-It passes on the listed names: `import std::io;` gives `stdio.h`'s `FILE`, `stdin`, `stdout`, `stderr`, `EOF` and
-`size_t`, unqualified and as `io::name`, `std::error`'s `Error` as `io::Error`, with its methods, `std::string`'s
-`Writer` as `io::Writer`, the type `FileWriter`'s `writer()` returns, its `Str` as `io::Str`, the type `read_line`
-returns, and `std::io`'s own names below as `io::name`: it imports `std::libc::io { FILE, stdin, stdout, stderr, EOF,
-size_t }`, `std::error { Error }` and `std::string { Str, Writer, WriterFunctions }`, and passes nine on with
+`std::io` is files and the standard streams, as an API of its own over `stdio.h`. Its text is a [`Str`](string.md),
+written with `fwrite` and its length (a `FileWriter` drains its buffer with `write(2)`,
+[below](#buffered-writes-filewriter)), and so is a path ([Paths](#paths)); formats stay C strings. It passes on the
+listed names: `import std::io;` gives `stdio.h`'s `FILE`, `stdin`, `stdout`, `stderr`, `EOF` and `size_t`, unqualified
+and as `io::name`, `std::error`'s `Error` as `io::Error`, with its methods, `std::string`'s `Writer` as `io::Writer`,
+the type `FileWriter`'s `writer()` returns, its `Str` as `io::Str`, the type `read_line` returns, and `std::io`'s own
+names below as `io::name`: it imports `std::libc::io { FILE, stdin, stdout, stderr, EOF, size_t }`,
+`std::error { Error }`, `std::string { Str, Writer, WriterFunctions }` and, for `FileWriter`'s drains,
+`std::posix::io` and `std::posix::unistd`, passing on none of their names, and passes nine on with
 `export { FILE, stdin, stdout, stderr, EOF, size_t, Error, Writer, Str };` (spec 2.2). The rest of `stdio.h` stays in
 `std::libc::io` and `std::libc`.
 
@@ -215,7 +217,7 @@ int main() {
   written, and its `feof` and `ferror` read the stream's indicators. A `Str` goes into a format as `%.*s` with
   `(int)s.len, s.data ?? ""`. Formatting many lines is faster through
   [`Builder::printf`](fmt.md#builders-and-writers) and a `FileWriter`'s `write(b.as_str())`, which in
-  [How std compares](../performance.md#results) takes less than half of `fprintf`'s time a line.
+  [How std compares](../performance.md#results) takes about half of `fprintf`'s time a line.
 - `std::io` passes on no other `stdio.h` name: `io::fopen` is an error, and a bare `printf`, which the module's C
   holds through `std::io`, works with a warning that names `std::libc::io` to import. Write `nullptr` for `NULL`.
 - The methods work on any `FILE *` in a module that imports `std::io` directly or through a module that passes it
@@ -281,31 +283,40 @@ int main() {
 ## Buffered writes: FileWriter
 
 `io::FileWriter` is a stream behind a buffer of the caller's: a write is copied into the buffer when it fits, one
-compare and a `memcpy`, and the stream is written only when the buffer must drain, so many small writes cost what
-one `fwrite` of their bytes costs. It also puts the stream behind [`string::Writer`](string.md#writer), so code that
-writes to any `Writer` can write to a file, and keeps the first failure of its writes, which a stream cannot: stdio
-keeps only an error indicator, not `errno`'s value, and tries later writes again.
+compare and a `memcpy`, and the stream is written only when the buffer must drain, so many small writes cost what one
+`fwrite` of their bytes costs. A drain flushes the stream, so bytes written to it before come first, then writes the
+buffer to the stream's descriptor with one `write(2)`, again only after a short write or `EINTR`, under the stream's
+lock, so another thread's stdio call on the stream comes before or after it. One system call per buffer: `fwrite`
+through a buffered stream fills the stream's own buffer first, and glibc's 4 KiB one made each drain of 64 KiB two calls
+and a copy. A stream with no descriptor, such as `fmemopen`'s, takes the bytes by `fwrite`, then `fflush`. It also puts
+the stream behind [`string::Writer`](string.md#writer), so code that writes to any `Writer` can write to a file, and
+keeps the first failure of its writes, which a stream cannot: stdio keeps only an error indicator, not `errno`'s value,
+and tries later writes again.
 
 | Method | Does | Cost | Result |
 | --- | --- | --- | --- |
 | `io::FileWriter::make(file, buffer, size)` | a writer of `file` behind the `size` bytes at `buffer`, both of which must outlive it, with no failure yet; `make(file, nullptr, 0)` writes each text at once | inline; a 40-byte store | must use |
-| `w.write(text)` | copies `text` into the buffer when it fits; else writes the waiting bytes, then copies `text` into the emptied buffer, or writes it to the stream when it is as long as the buffer or longer | inline; a compare and a `memcpy`, else a call of its out-of-line slow path | discardable |
+| `w.write(text)` | copies `text` into the buffer when it fits; else writes the waiting bytes, then copies `text` into the emptied buffer, or writes it to the stream's descriptor when it is as long as the buffer or longer | inline; a compare and a `memcpy`, else a call of its out-of-line slow path | discardable |
 | `w.write_byte(c)` | the byte `c`, as `write` | inline; a compare and a store | discardable |
-| `w.flush()` | writes the waiting bytes, then `fflush` | a call: `fwrite` and `fflush` | must use |
+| `w.flush()` | flushes the stream, then writes the waiting bytes to its descriptor | a call: `fflush` and `write` | must use |
 | `w.writer()` | this writer behind the `Writer` interface: each write goes into the buffer, as `write` does | a call; returns two words; each write an indirect call | must use |
 | `w.error()` | the first failure, `errno`'s `Error` from the C call that failed, or success | inline; a read | must use |
 
 | Calls on `io::FileWriter w = io::FileWriter::make(file, buffer, 16);` | In `buffer` | Written to `file` |
 | --- | --- | --- |
 | `w.write("abc")` | `abc` | nothing |
-| then `w.write("0123456789ABCDEFGH")`, 18 bytes | nothing | `abc`, then the 18 bytes, each by one `fwrite` |
+| then `w.write("0123456789ABCDEFGH")`, 18 bytes | nothing | `abc`, then the 18 bytes, each by one `write` |
 | then `w.write_byte('\n')` | `\n` | nothing more |
-| then `w.flush()` | nothing | `\n`, then `fflush` |
+| then `w.flush()` | nothing | `fflush`, then `\n` |
 
 Nothing flushes by itself: call `flush()` before closing the stream, before writing to it by other means, and before
 its bytes must be seen. Bytes left in the buffer are lost, and bytes written to the stream directly while others wait
 in the buffer come before them. A `FileWriter` over `stdout`, line-buffered on a terminal, shows nothing until it
 flushes.
+
+After a drain, the stream's own calls see the file as the descriptor left it: `ftell` counts the drained bytes, and
+the next `fwrite` or `fseek` starts after them, as POSIX's rules for a stream and its descriptor give (POSIX.1-2024,
+2.5.1).
 
 ```cove
 // report.cove
@@ -328,12 +339,14 @@ int main() {
 It prints `line 0`, `line 1` and `line 2`. A failure is kept: once a write of the stream has failed, the writer keeps
 its `Error`, and every later write, or `flush()`, writes nothing and returns it. A write that only fills the buffer
 succeeds, so a failure of the stream shows at the write that drains the buffer, or at `flush()`, as with any buffered
-stream; the bytes in the buffer then are dropped. The stream's own `close` still reports its errors.
+stream; the bytes in the buffer then are dropped. The stream's own `close` still reports its errors. A failed `write(2)`
+is kept by the writer only and leaves the stream's error indicator, which `ferror` reads, clear; a failed `fflush` of
+the stream, or `fwrite` to a stream with no descriptor, sets it, as stdio does.
 
 | Calls on a writer over a stream opened with `io::READ`, buffer of 16 | Result | `w.error()` |
 | --- | --- | --- |
 | `w.write("abc")` | success: the bytes wait in the buffer | success |
-| then `w.flush()` | errno's `Error` (`EBADF` on glibc) | the same |
+| then `w.flush()` | errno's `Error` (`EBADF`, from `write` on a descriptor opened for reading) | the same |
 | then `w.write("d")` | the same `Error`; nothing written | the same |
 | with buffer size 0, `w.write("abc")` | errno's `Error` at once | the same |
 
