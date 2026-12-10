@@ -1,0 +1,28 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// An importer of std::heap alone: heap::Error, heap::List and heap::Slice, with their methods, need no other import.
+import std::heap { Heap };
+
+/** Whether a heap made from a heap::List of 3, 1 and 2 pops 1 first and shows 3 elements through a heap::Slice. */
+bool pops_three() {
+    heap::List<int> items = {};
+    heap::Error e = items.push(3);
+
+    if (!e.failed()) {
+        e = items.push(1);
+    }
+
+    if (!e.failed()) {
+        e = items.push(2);
+    }
+
+    Heap<int> h = Heap<int>::from_list(items);
+    heap::Slice<const int> s = h.as_slice();
+    size_t len = s.len;
+    int least, bool any = h.pop();
+    h.free();
+
+    return !e.failed() && len == 3 && any && least == 1;
+}

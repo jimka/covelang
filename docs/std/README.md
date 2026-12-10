@@ -28,6 +28,8 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
 - [`std::list`](list.md), containers: the growable array `List<T>` and `SmallList<T, C>` with inline capacity.
 - [`std::pool`](pool.md), 32-bit typed handles and `Pool<T>`, a slot pool with a free list, for linked structures
   with 4-byte links.
+- [`std::heap`](heap.md), priority queues: `Heap<T>`, a 4-ary heap that gives the least element by `ops::Ord` first,
+  and the same steps over a `Slice`.
 - [`std::hash`](hash.md), hashing: the `Hash` trait that map keys implement, rapidhash for bytes, SipHash-1-3 for
   untrusted keys, and CRC-32 in `std::hash::crc32`.
 - [`std::sort`](sort.md), an unstable sort after ipnsort, a stable one after driftsort and a branchless binary search,
@@ -65,7 +67,8 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
   writable ones. Each returns a walk, a small value that holds what the loop needs. Its `next()` gives each element's
   address, then null: `auto it = m.iter(); for (const Entry<Str, int> *e = it.next(); e != nullptr; e = it.next())`.
   A walk is valid as long as the element addresses its container gives are. At `-O2` it compiles to the loop written
-  by hand. `List` and `SmallList` give their `Slice`, and a `Slice` is its own walk. `Pool` has none.
+  by hand. `List` and `SmallList` give their `Slice`, and a `Slice` is its own walk. `Heap` gives its `Slice<const T>`
+  in heap order and has no `iter_mut()`, since a write could break its order. `Pool` has none.
 - Typed arrays: a function that takes or gives an array of `T` uses [`Slice<T>`](slice.md), or `Slice<const T>`
   when it only reads; bytes stay `const void *` and a size, and text stays `Str`. `std::sort`'s functions also keep a
   pointer and a length, for C arrays, and so do the simdutf binding's UTF-16 and UTF-32 functions, after simdutf's C

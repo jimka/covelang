@@ -1,0 +1,200 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// heap::Heap pushing then popping 100,000 ints and 32-byte records, and holding 1,000 and 100,000 pairs through
+// pops and pushes, against C++'s std::priority_queue, Rust's BinaryHeap and Zig's PriorityQueue (docs/performance.md).
+import harness;
+import foreign;
+import std::heap { Heap };
+import std::ops;
+import std::sort;
+import std::bench;
+import std::test;
+import std::types;
+import std::libc::string as cstring;
+
+enum : size_t {
+    SMALL_HOLD = 1000,      // a heap of 16 KiB, which stays in L1 cache: the pattern of a timer queue
+    LARGE_HOLD = 100000,    // a heap of 1.6 MB, beyond the L2 cache: a large search's queue
+    HOLD_POPS = 10,         // pops and pushes per pair held, so building the heap is about a tenth of the work
+    KEY_MASK = 0xFFFF,      // a key and each raise in 0..65535: raised keys stay far below 2^64, as a timer's do
+};
+
+impl ops::Ord for HeapRecord {
+    /** Negative, 0 or positive as this key is less than, equal to or greater than `other`'s. */
+    int compare(const HeapRecord *other) const { return (self.key > other.key) - (self.key < other.key); }
+}
+
+/** An element of the hold works: a key and the value it carries, ordered by key alone. */
+struct Pair {
+    uint64_t key;
+    uint64_t value;
+}
+
+impl ops::Ord for Pair {
+    /** Negative, 0 or positive as this key is less than, equal to or greater than `other`'s. */
+    int compare(const Pair *other) const { return (self.key > other.key) - (self.key < other.key); }
+}
+
+/**
+ * n times, a Heap<int> reserved for int_count, every one of in.ints pushed, then each popped into in.sorted; the
+ * answer is the middle popped int as uint32_t. A failed growth returns before the answer is written.
+ */
+static void std_heap_ints(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        Heap<int> h = {};
+        heap::Error e = h.reserve(in.int_count);
+
+        for (size_t k = 0; k < in.int_count && !e.failed(); k++) {
+            e = h.push(in.ints[k]);
+        }
+
+        for (size_t k = 0; k < in.int_count; k++) {
+            int x, _ = h.pop();
+            in.sorted[k] = x;
+        }
+
+        bench::keep(in.sorted);
+        h.free();
+
+        if (e.failed()) {
+            return;
+        }
+    }
+
+    in.result = (uint64_t)(uint32_t)in.sorted[in.int_count / 2];
+}
+
+/** std_heap_ints with Heap<HeapRecord>, in.records and in.popped; the answer is the middle popped key. */
+static void std_heap_records(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        Heap<HeapRecord> h = {};
+        heap::Error e = h.reserve(in.int_count);
+
+        for (size_t k = 0; k < in.int_count && !e.failed(); k++) {
+            e = h.push(in.records[k]);
+        }
+
+        for (size_t k = 0; k < in.int_count; k++) {
+            HeapRecord r, _ = h.pop();
+            in.popped[k] = r;
+        }
+
+        bench::keep(in.popped);
+        h.free();
+
+        if (e.failed()) {
+            return;
+        }
+    }
+
+    in.result = (uint64_t)in.popped[in.int_count / 2].key;
+}
+
+/**
+ * n times, a Heap<Pair> reserved for heap_size + 1, pair i keyed by in.ints[i] masked to 16 bits, then 10 * heap_size
+ * times the least popped, its key added to a sum, raised by the next int masked likewise and pushed back; the answer
+ * is the sum. Equal keys may pop in another order on another side, but the keys popped are the same sequence, since a
+ * raise depends only on the step.
+ */
+static void std_heap_hold(Inputs *in, size_t n) {
+    uint64_t sum = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        Heap<Pair> h = {};
+        heap::Error e = h.reserve(in.heap_size + 1);
+        sum = 0;
+
+        for (size_t k = 0; k < in.heap_size && !e.failed(); k++) {
+            e = h.push((Pair){ (uint32_t)in.ints[k] & KEY_MASK, k });
+        }
+
+        for (size_t k = 0; k < HOLD_POPS * in.heap_size && !e.failed(); k++) {
+            Pair p, _ = h.pop();
+            sum += p.key;
+            p.key += (uint32_t)in.ints[k % in.int_count] & KEY_MASK;
+            e = h.push(p);
+        }
+
+        bench::keep(&sum);
+        h.free();
+
+        if (e.failed()) {
+            return;
+        }
+    }
+
+    in.result = sum;
+}
+
+[[bench]] void pushes_and_pops_100000_ints() {
+    harness::prepare();
+    harness::measure("Heap push+pop 100000 ints", std_heap_ints, "priority_queue (C++)", cxx_heap_ints);
+    harness::measure("Heap push+pop 100000 ints", std_heap_ints, "BinaryHeap (Rust)", rust_heap_ints);
+    harness::measure("Heap push+pop 100000 ints", std_heap_ints, "PriorityQueue (Zig)", zig_heap_ints);
+}
+
+[[bench]] void pushes_and_pops_100000_records() {
+    harness::prepare();
+    harness::measure("Heap push+pop 100000 records", std_heap_records, "priority_queue (C++)", cxx_heap_records);
+    harness::measure("Heap push+pop 100000 records", std_heap_records, "BinaryHeap (Rust)", rust_heap_records);
+    harness::measure("Heap push+pop 100000 records", std_heap_records, "PriorityQueue (Zig)", zig_heap_records);
+}
+
+[[bench]] void holds_1000_pairs() {
+    harness::prepare();
+    harness::inputs.heap_size = SMALL_HOLD;
+    harness::measure("Heap hold 1000 pairs", std_heap_hold, "priority_queue (C++)", cxx_heap_hold);
+    harness::measure("Heap hold 1000 pairs", std_heap_hold, "BinaryHeap (Rust)", rust_heap_hold);
+    harness::measure("Heap hold 1000 pairs", std_heap_hold, "PriorityQueue (Zig)", zig_heap_hold);
+}
+
+[[bench]] void holds_100000_pairs() {
+    harness::prepare();
+    harness::inputs.heap_size = LARGE_HOLD;
+    harness::measure("Heap hold 100000 pairs", std_heap_hold, "priority_queue (C++)", cxx_heap_hold);
+    harness::measure("Heap hold 100000 pairs", std_heap_hold, "BinaryHeap (Rust)", rust_heap_hold);
+    harness::measure("Heap hold 100000 pairs", std_heap_hold, "PriorityQueue (Zig)", zig_heap_hold);
+}
+
+/** The ints sorted by sort::sort, which every ints loop's pops and every records loop's keys must equal. */
+static int expected[harness::INT_COUNT];
+
+[[test]] void heaps_pop_alike() {
+    harness::prepare();
+    Inputs *in = &harness::inputs;
+    memcpy(expected, in.ints, sizeof(expected));
+    sort::sort<int>(expected, harness::INT_COUNT);
+    const char *names[] = { "std", "priority_queue", "BinaryHeap", "PriorityQueue" };
+    Loop ints[] = { std_heap_ints, cxx_heap_ints, rust_heap_ints, zig_heap_ints };
+    Loop records[] = { std_heap_records, cxx_heap_records, rust_heap_records, zig_heap_records };
+
+    for (size_t k = 0; k < sizeof(ints) / sizeof(ints[0]); k++) {
+        harness::run(ints[k], 1);
+        test::checkf(memcmp(in.sorted, expected, sizeof(expected)) == 0, "%s pops ints otherwise", names[k]);
+        harness::run(records[k], 1);
+        size_t wrong = 0;
+
+        for (size_t i = 0; i < harness::INT_COUNT; i++) {
+            wrong += in.popped[i].key != expected[i];
+        }
+
+        test::checkf(wrong == 0, "%s pops %zu records otherwise", names[k], wrong);
+    }
+}
+
+[[test]] void heaps_hold_alike() {
+    harness::prepare();
+    harness::inputs.heap_size = SMALL_HOLD;
+    const char *names[] = { "std", "priority_queue", "BinaryHeap", "PriorityQueue" };
+    Loop loops[] = { std_heap_hold, cxx_heap_hold, rust_heap_hold, zig_heap_hold };
+    harness::run(loops[0], 1);
+    uint64_t ours = harness::inputs.result;
+
+    for (size_t k = 1; k < sizeof(loops) / sizeof(loops[0]); k++) {
+        harness::run(loops[k], 1);
+        test::checkf(harness::inputs.result == ours, "%s: %llu, std %llu", names[k],
+                     (unsigned long long)harness::inputs.result, (unsigned long long)ours);
+    }
+}

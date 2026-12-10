@@ -14,11 +14,14 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <memory_resource>
+#include <queue>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "absl/container/flat_hash_map.h"
@@ -271,6 +274,31 @@ uint64_t checksum(uint64_t start, const std::vector<int> &v) {
     return h;
 }
 
+/** heap_test.cove's Pair: a key and the value it carries, ordered by key alone. */
+struct Pair {
+    uint64_t key;
+    uint64_t value;
+};
+
+/** Whether a's key is greater than b's, so that a priority_queue ordered by it has the least key on top. */
+struct KeyGreater {
+    template <class T> bool operator()(const T &a, const T &b) const { return a.key > b.key; }
+};
+
+/** A priority_queue of T ordered by Greater over a std::vector reserved for n elements, so the least is on top. */
+template <class T, class Greater> std::priority_queue<T, std::vector<T>, Greater> reserved_queue(size_t n) {
+    std::vector<T> storage;
+    storage.reserve(n);
+
+    return std::priority_queue<T, std::vector<T>, Greater>(Greater(), std::move(storage));
+}
+
+/** The keys raised in the hold works, heap_test.cove's KEY_MASK: a key and each raise in 0..65535. */
+constexpr uint32_t KEY_MASK = 0xFFFF;
+
+/** The pops and pushes per pair held, heap_test.cove's HOLD_POPS. */
+constexpr size_t HOLD_POPS = 10;
+
 /** The io works' buffer: 64 KiB, io_test.cove's WRITE_BUFFER, as large on every side. */
 constexpr size_t WRITE_BUFFER = 65536;
 
@@ -356,6 +384,78 @@ extern "C" void cxx_list_extend(Inputs *in, size_t n) {
     }
 
     in->result = checksum(0, v);
+}
+
+/**
+ * n times, a std::priority_queue<int> by std::greater over a reserved vector, every one of in->ints pushed, then each
+ * popped into in->sorted; the middle popped int as uint32_t.
+ */
+extern "C" void cxx_heap_ints(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        auto q = reserved_queue<int, std::greater<int>>(in->int_count);
+
+        for (size_t k = 0; k < in->int_count; k++) {
+            q.push(in->ints[k]);
+        }
+
+        for (size_t k = 0; k < in->int_count; k++) {
+            in->sorted[k] = q.top();
+            q.pop();
+        }
+
+        keep(in->sorted);
+    }
+
+    in->result = static_cast<uint32_t>(in->sorted[in->int_count / 2]);
+}
+
+/** cxx_heap_ints with HeapRecord by KeyGreater, in->records and in->popped; the middle popped key. */
+extern "C" void cxx_heap_records(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        auto q = reserved_queue<HeapRecord, KeyGreater>(in->int_count);
+
+        for (size_t k = 0; k < in->int_count; k++) {
+            q.push(in->records[k]);
+        }
+
+        for (size_t k = 0; k < in->int_count; k++) {
+            in->popped[k] = q.top();
+            q.pop();
+        }
+
+        keep(in->popped);
+    }
+
+    in->result = static_cast<uint64_t>(in->popped[in->int_count / 2].key);
+}
+
+/**
+ * n times, a std::priority_queue<Pair> by KeyGreater over a vector reserved for heap_size + 1, the hold of
+ * heap_test.cove's std_heap_hold; the sum of the keys popped.
+ */
+extern "C" void cxx_heap_hold(Inputs *in, size_t n) {
+    uint64_t sum = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        auto q = reserved_queue<Pair, KeyGreater>(in->heap_size + 1);
+        sum = 0;
+
+        for (size_t k = 0; k < in->heap_size; k++) {
+            q.push(Pair{static_cast<uint32_t>(in->ints[k]) & KEY_MASK, k});
+        }
+
+        for (size_t k = 0; k < HOLD_POPS * in->heap_size; k++) {
+            Pair p = q.top();
+            q.pop();
+            sum += p.key;
+            p.key += static_cast<uint32_t>(in->ints[k % in->int_count]) & KEY_MASK;
+            q.push(p);
+        }
+
+        keep(&sum);
+    }
+
+    in->result = sum;
 }
 
 /** A map of in's keys, a std::unordered_map with std::hash. */

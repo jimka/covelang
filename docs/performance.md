@@ -3,20 +3,21 @@
 `make bench-compare` measures the standard library against the C library, C++, Rust and Zig doing the same work: sorting
 100,000 ints, by `<`, by a comparator and stably, map lookups, inserts and walks, formatting and parsing numbers,
 hashing, CRC-32, UTF-8 validation and counting, substring search forwards and backwards, finding any of a set of bytes,
-building strings, arena allocation and string copies, list insert, remove and extend, and writing lines to a file. Each
-comparison sets one std function against one contender, timed by the same clock on the same inputs, and the table gives
-both times and their ratio. The figures below are one run of it, pasted whole, but for the `sort::sort_with` rows, from
-a later run the same day, the `Builder` and `Arena` rows, from two runs the next day, and the rows of ASCII with an é
-every 1 KiB and of "tehn", from a run on 2026-12-07 at commit 61e15857, after plan `std-text-speed` changed
+building strings, arena allocation and string copies, list insert, remove and extend, binary heaps, and writing lines to
+a file. Each comparison sets one std function against one contender, timed by the same clock on the same inputs, and the
+table gives both times and their ratio. The figures below are one run of it, pasted whole, but for the `sort::sort_with`
+rows, from a later run the same day, the `Builder` and `Arena` rows, from two runs the next day, and the rows of ASCII
+with an é every 1 KiB and of "tehn", from a run on 2026-12-07 at commit 61e15857, after plan `std-text-speed` changed
 `utf8::validate` and `Str::find`, the `list` rows, from a run on 2026-12-07 at commit a7bd8928, after plan
 `std-list-operations` added them, the `sort::sort_stable` rows, from a run on 2026-12-07 at commit 77d56624, after plan
 `std-stable-sort` added them, the `FileWriter`, `File::write_line` and `Builder printf, FileWriter write` rows, from a
 run on 2026-12-07 at commit 13a2fcd8, after plan `std-io-str` added them, and the `rfind` and `find any` rows, from a
 run on 2026-12-07 at commit a8ab224d, after plan `std-string-additions` added them, and the `count` rows, from a run on
 2026-12-07 at commit ecbb7c8b, after plan `std-utf8-count-speed` changed `utf8::count`, and the `Map walk` rows, from a
-run on 2026-12-08 at commit cf0d8bdf, after plan `std-iteration-convention` added them, each on the same machine and
-setup with its functions added. The other validation and search rows predate plan `std-text-speed`, so they show std as
-it was before it.
+run on 2026-12-08 at commit cf0d8bdf, after plan `std-iteration-convention` added them, and the `Heap` rows, from a run
+on 2026-12-08 at commit 6ee5c6a1, after plan `std-binary-heap` added them, each on the same machine and setup with its
+functions added. The other validation and search rows predate plan `std-text-speed`, so they show std as it was before
+it.
 
 ## Results
 
@@ -100,6 +101,18 @@ default
 | crc32::update 4 KiB | crc32fast (Rust) | 74.16 ±2.2% | 74.42 ±7.5% | 72.52 ±8.2% | 89.57 ±0.9% | 78.02 ±10.4% | 1.21 | 1.16 | 1.26 | 1.19 |
 | crc32::update 4 KiB | zlib-rs (Rust) | 64.31 ±2.9% | 61.64 ±1.1% | 61.54 ±0.9% | 237.90 ±6.2% | 225.73 ±3.1% | 3.7 | 3.67 | 3.7 | 3.6 |
 | crc32::update 4 KiB | hash.Crc32 (Zig) | 64.06 ±1.6% | 61.09 ±2.8% | 61.46 ±1.3% | 7040.78 ±1.1% | – | 110 | 114 | 114 | – |
+| Heap push+pop 100000 ints | priority_queue (C++) | 2832721.50 ±0.7% | 2837503.25 ±2.4% | 2869923.50 ±2.5% | 5271545.00 ±1.3% | – | 1.86 | 1.88 | 1.91 | – |
+| Heap push+pop 100000 ints | BinaryHeap (Rust) | 2887193.50 ±2.1% | 2812758.50 ±3.1% | 2919977.75 ±3.4% | 3401951.75 ±1.7% | 3420258.50 ±1.8% | 1.18 | 1.19 | 1.18 | 1.15 |
+| Heap push+pop 100000 ints | PriorityQueue (Zig) | 2841740.00 ±1.0% | 2840812.00 ±4.2% | 2962070.50 ±2.9% | 5140586.00 ±2.2% | – | 1.81 | 1.8 | 1.75 | – |
+| Heap push+pop 100000 records | priority_queue (C++) | 4867208.50 ±4.2% | 4818529.50 ±6.5% | 4650804.50 ±2.1% | 7662952.00 ±3.0% | – | 1.57 | 1.57 | 1.62 | – |
+| Heap push+pop 100000 records | BinaryHeap (Rust) | 4765892.75 ±3.7% | 4688012.00 ±3.4% | 4553240.75 ±1.8% | 6256281.50 ±2.1% | 6222594.00 ±1.8% | 1.31 | 1.33 | 1.37 | 1.36 |
+| Heap push+pop 100000 records | PriorityQueue (Zig) | 4582791.25 ±0.9% | 4647420.00 ±2.6% | 4554994.50 ±1.5% | 7650185.00 ±2.0% | – | 1.67 | 1.68 | 1.68 | – |
+| Heap hold 1000 pairs | priority_queue (C++) | 145155.67 ±4.8% | 147976.43 ±2.1% | 149558.57 ±2.4% | 344970.47 ±2.6% | – | 2.38 | 2.29 | 2.25 | – |
+| Heap hold 1000 pairs | BinaryHeap (Rust) | 142909.49 ±2.3% | 149577.70 ±3.0% | 145301.97 ±3.4% | 156326.27 ±2.5% | 154602.74 ±6.5% | 1.09 | 1.03 | 1.1 | 1.04 |
+| Heap hold 1000 pairs | PriorityQueue (Zig) | 145137.61 ±5.2% | 144425.05 ±2.7% | 146354.98 ±1.4% | 338927.09 ±1.3% | – | 2.34 | 2.33 | 2.32 | – |
+| Heap hold 100000 pairs | priority_queue (C++) | 38241550.00 ±2.3% | 37777528.00 ±3.2% | 38137079.00 ±4.8% | 64622097.00 ±1.1% | – | 1.69 | 1.72 | 1.69 | – |
+| Heap hold 100000 pairs | BinaryHeap (Rust) | 37721746.00 ±3.4% | 37198846.00 ±1.4% | 38077418.00 ±2.5% | 57445952.00 ±3.1% | 56446168.00 ±1.6% | 1.52 | 1.55 | 1.49 | 1.47 |
+| Heap hold 100000 pairs | PriorityQueue (Zig) | 37817519.00 ±1.9% | 36867381.00 ±1.6% | 38067786.00 ±5.5% | 67030450.00 ±1.6% | – | 1.77 | 1.8 | 1.76 | – |
 | FileWriter, 8 writes a line | BufWriter::write_all (Rust) | 11.40 ±1.5% | 11.74 ±3.5% | 12.30 ±3.6% | 11.26 ±1.8% | 11.58 ±1.9% | 0.987 | 0.952 | 0.989 | 0.964 |
 | FileWriter, 8 writes a line | std::ofstream << (C++) | 11.60 ±2.8% | 12.77 ±4.8% | 12.38 ±3.0% | 61.85 ±1.7% | – | 5.33 | 5.06 | 5.06 | – |
 | FileWriter, 8 writes a line | fwrite per piece (C) | 11.58 ±1.9% | 12.16 ±5.4% | 12.11 ±3.3% | 46.42 ±1.7% | – | 4.01 | 3.94 | 3.87 | – |
@@ -256,6 +269,18 @@ x86-64-v3
 | crc32::update 4 KiB | crc32fast (Rust) | 73.46 ±1.7% | 72.68 ±2.9% | 69.58 ±9.1% | 88.66 ±2.9% | 90.93 ±1.7% | 1.21 | 1.22 | 1.24 | 1.24 |
 | crc32::update 4 KiB | zlib-rs (Rust) | 67.60 ±7.2% | 60.57 ±1.2% | 60.75 ±1.2% | 236.81 ±9.3% | 224.87 ±1.1% | 3.5 | 3.71 | 3.67 | 3.71 |
 | crc32::update 4 KiB | hash.Crc32 (Zig) | 61.41 ±2.1% | 60.14 ±1.4% | 60.80 ±1.7% | 6938.90 ±1.3% | – | 113 | 115 | 114 | – |
+| Heap push+pop 100000 ints | priority_queue (C++) | 2908443.25 ±4.3% | 2847775.50 ±2.4% | 2843973.50 ±1.2% | 5377440.00 ±1.1% | – | 1.85 | 1.79 | 1.9 | – |
+| Heap push+pop 100000 ints | BinaryHeap (Rust) | 2891274.25 ±1.7% | 2886937.50 ±2.7% | 2951468.50 ±3.9% | 3471612.00 ±3.6% | 3441050.50 ±1.6% | 1.2 | 1.2 | 1.18 | 1.2 |
+| Heap push+pop 100000 ints | PriorityQueue (Zig) | 2887500.50 ±3.0% | 2853791.50 ±0.8% | 2841608.00 ±0.9% | 5191933.00 ±3.2% | – | 1.8 | 1.78 | 1.82 | – |
+| Heap push+pop 100000 records | priority_queue (C++) | 4690940.00 ±1.8% | 4725741.00 ±3.5% | 4701996.00 ±2.5% | 7557468.00 ±2.5% | – | 1.61 | 1.56 | 1.57 | – |
+| Heap push+pop 100000 records | BinaryHeap (Rust) | 4577719.50 ±3.5% | 4700615.00 ±2.6% | 4874292.00 ±4.5% | 5969597.50 ±1.9% | 5867812.00 ±2.2% | 1.3 | 1.28 | 1.23 | 1.28 |
+| Heap push+pop 100000 records | PriorityQueue (Zig) | 4683709.00 ±6.1% | 4596555.75 ±2.2% | 4667423.25 ±2.1% | 7635893.50 ±2.9% | – | 1.63 | 1.67 | 1.62 | – |
+| Heap hold 1000 pairs | priority_queue (C++) | 146797.48 ±1.4% | 147728.32 ±2.1% | 149645.52 ±1.1% | 343155.84 ±2.3% | – | 2.34 | 2.3 | 2.31 | – |
+| Heap hold 1000 pairs | BinaryHeap (Rust) | 151009.14 ±4.0% | 149608.33 ±2.3% | 144051.73 ±1.0% | 158752.36 ±2.3% | 160237.88 ±2.5% | 1.05 | 1.06 | 1.07 | 1.03 |
+| Heap hold 1000 pairs | PriorityQueue (Zig) | 150872.86 ±2.7% | 149328.84 ±3.7% | 146095.07 ±1.3% | 328397.75 ±3.3% | – | 2.18 | 2.2 | 2.27 | – |
+| Heap hold 100000 pairs | priority_queue (C++) | 37951787.00 ±2.1% | 38755300.00 ±3.3% | 38552536.00 ±3.3% | 64928497.00 ±1.2% | – | 1.71 | 1.66 | 1.67 | – |
+| Heap hold 100000 pairs | BinaryHeap (Rust) | 38257428.00 ±2.2% | 38485288.00 ±1.5% | 38232055.00 ±2.6% | 56744999.00 ±1.5% | 58221980.00 ±4.8% | 1.48 | 1.49 | 1.5 | 1.48 |
+| Heap hold 100000 pairs | PriorityQueue (Zig) | 38372173.00 ±2.3% | 39367073.00 ±3.1% | 39054359.00 ±5.4% | 65977039.00 ±1.4% | – | 1.72 | 1.69 | 1.7 | – |
 | FileWriter, 8 writes a line | BufWriter::write_all (Rust) | 11.70 ±2.6% | 12.17 ±2.0% | 11.70 ±3.2% | 11.60 ±2.0% | 11.32 ±1.7% | 0.991 | 0.934 | 0.981 | 0.94 |
 | FileWriter, 8 writes a line | std::ofstream << (C++) | 11.75 ±3.6% | 11.71 ±2.0% | 11.73 ±2.0% | 62.81 ±2.1% | – | 5.34 | 5.4 | 5.29 | – |
 | FileWriter, 8 writes a line | fwrite per piece (C) | 12.03 ±2.8% | 11.95 ±1.3% | 11.90 ±1.3% | 47.34 ±2.0% | – | 3.93 | 3.94 | 3.92 | – |
@@ -358,18 +383,18 @@ x86-64-v3
 | `libdeflate_crc32` | libdeflate 1.19 | precompiled library | yes: PCLMULQDQ, or VPCLMULQDQ on 128-bit registers; Ubuntu's `libdeflate.so.0` has no wider code |
 | `rapidhash_withSeed` | `rapidhash.h` at commit `1ae7842f` | header compiled as C by cove's build, with the run's flags | no |
 | a bump allocator, an offset and a capacity over one `malloc` of 1 MiB | `bench/compare/source/bump.h` | header compiled as C by cove's build, with the run's flags | no |
-| `std::sort`, `std::stable_sort`, `std::unordered_map`, `std::hash`, `std::string_view::find`, `rfind` and `find_first_of`, `std::string` with `std::to_string`, `std::pmr::monotonic_buffer_resource` over a 1 MiB buffer, `std::vector` with `insert` and `erase` | libstdc++ 13 | headers compiled with the run's flags; `monotonic_buffer_resource`'s `release` precompiled in `libstdc++.so` | no |
+| `std::sort`, `std::stable_sort`, `std::unordered_map`, `std::hash`, `std::string_view::find`, `rfind` and `find_first_of`, `std::string` with `std::to_string`, `std::pmr::monotonic_buffer_resource` over a 1 MiB buffer, `std::vector` with `insert` and `erase`, `std::priority_queue` by `std::greater` or a `>` on the key over a reserved `std::vector` | libstdc++ 13 | headers compiled with the run's flags; `monotonic_buffer_resource`'s `release` precompiled in `libstdc++.so` | no |
 | `std::ofstream` with `<<`, over a 64 KiB buffer given by `pubsetbuf` | libstdc++ 13 | precompiled in `libstdc++.so` (`basic_filebuf<char>`, `__ostream_insert`) | its copies call glibc's `memcpy` |
 | `std::to_chars` and `std::from_chars` | libstdc++ 13 | precompiled in `libstdc++.so` for floating point; headers for integers | no |
 | `absl::flat_hash_map` with `absl::Hash` | Abseil 20220623 | header template compiled with the run's flags, over Ubuntu's precompiled hash and table libraries | no |
 | `absl::StrAppend` | Abseil 20220623 | header compiled with the run's flags, over Ubuntu's precompiled `absl_strings` | no |
 | {fmt}'s `format_to` and `memory_buffer`, and `fmt::print` to a `FILE *` with a 64 KiB `setvbuf` buffer, standing in for C++23's `std::print`, which libstdc++ 13 lacks | {fmt} 9.1.0 | header-only (`FMT_HEADER_ONLY`), compiled with the run's flags | no |
 | simdutf's validation and counting | simdutf 9.5.1 | precompiled static library (`make simdutf`) | yes: the widest of its kernels the processor runs |
-| `sort_unstable`, `sort`, `HashMap`, `DefaultHasher`, `Display`, `Debug`, `str::parse`, `str::from_utf8`, `chars().count()`, `str::find`, `str::rfind`, `iter().position` over a `[bool; 256]` table, `String` with `push_str` and `write!`, `Vec` with `insert`, `remove` and `extend_from_slice`, `BufWriter::with_capacity(65536, …)` over a `File` with `write_all` and `write!` | the standard library of rustc 1.97.1, or of 1.89.0 in the `Rust LLVM 20` columns | the bitcode the toolchain ships, compiled again by fat LTO with the run's flags | no |
+| `sort_unstable`, `sort`, `HashMap`, `DefaultHasher`, `Display`, `Debug`, `str::parse`, `str::from_utf8`, `chars().count()`, `str::find`, `str::rfind`, `iter().position` over a `[bool; 256]` table, `String` with `push_str` and `write!`, `Vec` with `insert`, `remove` and `extend_from_slice`, `BinaryHeap::with_capacity` of `Reverse` or of a reversed `Ord`, `BufWriter::with_capacity(65536, …)` over a `File` with `write_all` and `write!` | the standard library of rustc 1.97.1, or of 1.89.0 in the `Rust LLVM 20` columns | the bitcode the toolchain ships, compiled again by fat LTO with the run's flags | no |
 | `itoa`, `zmij`, `foldhash`, `memchr::memmem`, `memchr::memmem::rfind`, `memchr::memchr3`, bumpalo's `Bump` with `alloc` and `alloc_str` | crates of `Cargo.lock` | compiled with the run's flags | `memchr::memmem` and `memchr::memchr3`: yes, SSE2 or AVX2; `memmem::rfind`: no, its reverse finder runs Rabin–Karp or Two-Way |
 | `crc32fast` | crc32fast 1.5.2 | compiled with the run's flags | yes: AVX-512 VPCLMULQDQ, PCLMULQDQ or a table |
 | `zlib_rs::crc32::crc32` | zlib-rs 0.6.8 | compiled with the run's flags, its default features | yes: PCLMULQDQ or a table |
-| `mem.sortUnstable`, `mem.sort`, `StringHashMap`, `AutoArrayHashMapUnmanaged`, `fmt.printInt`, `fmt.float.render`, `fmt.parseInt`, `fmt.parseFloat`, `hash.XxHash3`, `hash.Wyhash`, `SipHash64(1, 3)`, `hash.Crc32`, `unicode.utf8ValidateSlice`, `unicode.utf8CountCodepoints`, `mem.find`, `mem.findLast`, `mem.findAny`, `ArrayList(u8)` with `ensureUnusedCapacity`, `appendSliceBounded`, `fmt.printInt` and `print`, and over a buffer by `initBuffer`, `heap.FixedBufferAllocator` over 1 MiB and `heap.ArenaAllocator` over the page allocator, with `create` and `dupe`, `ArrayList(i32)` with `insert`, `orderedRemove` and `appendSlice`, `Io.File.Writer` over a 64 KiB buffer, streaming, with `writeAll`, `writeByte` and `print`, on `Io.Threaded`'s single-threaded `Io` | the standard library of Zig 0.17.1 | compiled from source with the loops, with the run's `-mcpu` | no: `utf8ValidateSlice` and `mem.find` take their vector width from `-mcpu` at compile time; `hash.Crc32` reads a table one byte at a time |
+| `mem.sortUnstable`, `mem.sort`, `StringHashMap`, `AutoArrayHashMapUnmanaged`, `fmt.printInt`, `fmt.float.render`, `fmt.parseInt`, `fmt.parseFloat`, `hash.XxHash3`, `hash.Wyhash`, `SipHash64(1, 3)`, `hash.Crc32`, `unicode.utf8ValidateSlice`, `unicode.utf8CountCodepoints`, `mem.find`, `mem.findLast`, `mem.findAny`, `ArrayList(u8)` with `ensureUnusedCapacity`, `appendSliceBounded`, `fmt.printInt` and `print`, and over a buffer by `initBuffer`, `heap.FixedBufferAllocator` over 1 MiB and `heap.ArenaAllocator` over the page allocator, with `create` and `dupe`, `ArrayList(i32)` with `insert`, `orderedRemove` and `appendSlice`, `PriorityQueue` with `ensureTotalCapacityPrecise`, `push` and `pop`, `Io.File.Writer` over a 64 KiB buffer, streaming, with `writeAll`, `writeByte` and `print`, on `Io.Threaded`'s single-threaded `Io` | the standard library of Zig 0.17.1 | compiled from source with the loops, with the run's `-mcpu` | no: `utf8ValidateSlice` and `mem.find` take their vector width from `-mcpu` at compile time; `hash.Crc32` reads a table one byte at a time |
 
 The last column comes from each library as built here: its disassembly, and for a choice made at run time the source
 that makes it. crc32fast compiles its AVX-512 VPCLMULQDQ path on rustc 1.89 and later, and both flag sets' archives hold
@@ -416,8 +441,9 @@ a compare-and-swap per allocation.
 - **Same answers first.** Before each run of the benchmarks, `cove test --release`, with the same flags and the same
   archives, runs every contender of a work on the same case and requires the same answer: the same sorted ints, map
   values, texts that read back to the same double, parsed values, CRC-32s, validation results, counts and indexes, list
-  checksums, and `hash::rapidhash` equal to the reference at every length from 0 to 300 bytes. Each loop's answer is
-  cleared before it runs, so a loop that writes none fails.
+  checksums, the same popped ints and record keys and a heap hold's sum of keys, and `hash::rapidhash` equal to the
+  reference at every length from 0 to 300 bytes. Each loop's answer is cleared before it runs, so a loop that writes
+  none fails.
 - **Two flag sets.** `default` has no target flags. `x86-64-v3` gives `-march=x86-64-v3 -mpclmul` to Cove and C++ and
   `-C target-cpu=x86-64-v3 -C target-feature=+pclmulqdq` to Rust and `-mcpu=x86_64_v3+pclmul` to Zig, on a processor
   that has every feature they enable; Zig gets `-mcpu=baseline` in `default`, since it compiles for the processor it
