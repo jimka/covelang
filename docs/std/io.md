@@ -283,15 +283,15 @@ int main() {
 ## Buffered writes: FileWriter
 
 `io::FileWriter` is a stream behind a buffer of the caller's: a write is copied into the buffer when it fits, one
-compare and a `memcpy`, and the stream is written only when the buffer must drain, so many small writes cost what one
-`fwrite` of their bytes costs. A drain flushes the stream, so bytes written to it before come first, then writes the
-buffer to the stream's descriptor with one `write(2)`, again only after a short write or `EINTR`, under the stream's
-lock, so another thread's stdio call on the stream comes before or after it. One system call per buffer: `fwrite`
-through a buffered stream fills the stream's own buffer first, and glibc's 4 KiB one made each drain of 64 KiB two calls
-and a copy. A stream with no descriptor, such as `fmemopen`'s, takes the bytes by `fwrite`, then `fflush`. It also puts
-the stream behind [`string::Writer`](string.md#writer), so code that writes to any `Writer` can write to a file, and
-keeps the first failure of its writes, which a stream cannot: stdio keeps only an error indicator, not `errno`'s value,
-and tries later writes again.
+compare and a `memcpy`, and the stream is written only when the buffer must drain, so a write that fits calls nothing in
+stdio. A drain flushes the stream, so bytes written to it before come first, then writes the buffer to the stream's
+descriptor with one `write(2)`, again only after a short write or `EINTR`, under the stream's lock, so another thread's
+stdio call on the stream comes before or after it. One system call per buffer: `fwrite` through a buffered stream fills
+the stream's own buffer first, and glibc's 4 KiB one made each drain of 64 KiB two calls and a copy. A stream with no
+descriptor, such as `fmemopen`'s, takes the bytes by `fwrite`, then `fflush`. It also puts the stream behind
+[`string::Writer`](string.md#writer), so code that writes to any `Writer` can write to a file, and keeps the first
+failure of its writes, which a stream cannot: stdio keeps only an error indicator, not `errno`'s value, and tries later
+writes again.
 
 | Method | Does | Cost | Result |
 | --- | --- | --- | --- |
@@ -371,5 +371,5 @@ int main() {
 
 It prints `sum: 42`. `write_int` comes from [std::fmt](fmt.md#builders-and-writers). In
 [How std compares](../performance.md#results), a diagnostic line written as eight pieces through a `FileWriter` over
-64 KiB takes a quarter of the time of an `fwrite` per piece, and 1.02 to 1.06 times the time of Rust's `BufWriter` in
-the release profile.
+64 KiB takes about a quarter of the time of an `fwrite` per piece, and 0.99 to 1.02 times the time of Rust's
+`BufWriter` in the release profile.
