@@ -1,0 +1,21 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::fs's API (docs/std/fs.md): the file system by path, each path a Str that reaches C through io::to_c_path,
+// each function returning an Error.
+import std::fs;
+import std::error;
+import std::libc::errno;
+import std::test;
+
+[[test]] void remove_and_rename_report_errno() {
+    test::check(fs::remove("/nonexistent-cove-test/notes.txt").is(ENOENT, error::ERRNO));
+    test::check(fs::rename("/nonexistent-cove-test/a", "/nonexistent-cove-test/b").is(ENOENT, error::ERRNO));
+}
+
+[[test]] void paths_with_a_null_byte_reach_no_call() {
+    test::check(fs::remove("a\0b").is(error::INVALID_PATH, error::STD));
+    test::check(fs::rename("a\0b", "c").is(error::INVALID_PATH, error::STD));
+    test::check(fs::rename("c", "a\0b").is(error::INVALID_PATH, error::STD));
+}

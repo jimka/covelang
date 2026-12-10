@@ -1,0 +1,49 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::fs: the file system by path; see the standard library reference, docs/std/fs.md in the Cove repository. Paths
+// are Str, passed to C through io::to_c_path; every function returns an Error.
+import std::error { Error };
+import std::string { Str };
+import std::io;                   // to_c_path and PathBuffer
+import std::libc::io as stdio;    // C's remove and rename, which fs's own names hide
+// Importers get fs::Error, the result of every function, with its methods.
+export { Error };
+
+/**
+ * Removes the file or empty directory at `path`, as C's `remove` does: `to_c_path`'s failures, or errno's `Error` when
+ * it fails.
+ */
+Error remove(Str path) {
+    io::PathBuffer name;
+    const char *c_name, Error e = io::to_c_path(path, &name);
+
+    if (e.failed()) {
+        return e;
+    }
+
+    return stdio::remove(c_name) != 0 ? error::from_errno() : (Error){};
+}
+
+/**
+ * Renames the file at `old_path` to `new_path`, as C's `rename` does: `to_c_path`'s failure for either path, or
+ * errno's `Error` when it fails.
+ */
+Error rename(Str old_path, Str new_path) {
+    io::PathBuffer old_name;
+    io::PathBuffer new_name;
+    const char *c_old, Error e = io::to_c_path(old_path, &old_name);
+
+    if (e.failed()) {
+        return e;
+    }
+
+    const char *c_new, Error new_e = io::to_c_path(new_path, &new_name);
+
+    if (new_e.failed()) {
+        return new_e;
+    }
+
+    return stdio::rename(c_old, c_new) != 0 ? error::from_errno() : (Error){};
+}

@@ -413,7 +413,7 @@ static int box_forty([[maybe_unused]] const dep::Box<int> *b) { return 40; }
 static char box_x([[maybe_unused]] const dep::Box<char> *b) { return 'x'; }
 static (int, bool) box_fake([[maybe_unused]] const dep::Box<int> *b) { return 40, true; }
 static (int, bool) refuses([[maybe_unused]] int x) { return 0, false; }
-static (io::File *, error::Error) no_file([[maybe_unused]] const char *path, [[maybe_unused]] io::Mode mode) {
+static (io::File *, error::Error) no_file([[maybe_unused]] io::Str path, [[maybe_unused]] io::Mode mode) {
     return nullptr, (error::Error){ error::UNKNOWN, error::STD };
 }
 static void record(int n) { fake_calls = n; }

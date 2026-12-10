@@ -40,7 +40,7 @@ static void ensure(io::Error e, const char *what, const Inputs *in) {
 
 /** The file at in.sink, created or truncated, with a stdio buffer of WRITE_BUFFER bytes. */
 static io::File *open_sink(const Inputs *in) {
-    io::File *file, io::Error e = io::open_file(in.sink, io::WRITE);
+    io::File *file, io::Error e = io::open_file(in.sink.to_str(), io::WRITE);
     ensure(e, "open", in);
     (void)setvbuf(file, nullptr, _IOFBF, WRITE_BUFFER);    // fails only for a mode C does not define
 
@@ -250,7 +250,7 @@ static char got[MOST_LINES * DIAGNOSTIC_STRIDE];
 
 /** The bytes of the file at path, read into the `size` bytes at buffer; the test stops if it cannot be read. */
 static Str read_file(const char *path, char *buffer, size_t size) {
-    io::File *file, io::Error opened = io::open_file(path, io::READ);
+    io::File *file, io::Error opened = io::open_file(path.to_str(), io::READ);
     test::succeeded(opened);
     size_t len, io::Error read = file.read_bytes(buffer, size);
     test::succeeded(read);

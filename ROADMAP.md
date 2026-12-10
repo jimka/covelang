@@ -51,7 +51,7 @@ Before the port, since changing them afterwards would break the port's code:
 - **`List` and `SmallList` operations**: `insert`, `remove`, `swap_remove`, `truncate` and `resize`, `extend` and `last`. Done (`plans/implemented/std-list-operations.md`): with `grow_for`, the growth rule they share; insert and remove at parity with `std::vector`, `Vec` and `ArrayList`, extend 1.7 to 1.8 times as fast as `std::vector`'s range insert and taking 1.09 to 1.17 times the time of `Vec` and `ArrayList` in the release profile, in `docs/performance.md`.
 - **Slices**: `Slice<T>`, a pointer and a length, with `as_slice()` on the containers, before the port settles on pointer and count pairs. Done (`plans/implemented/std-slices.md`).
 - **std's internal names out of the public namespaces**: `map::Table` and its constants, `sort`'s steps, `list::grow`, `String::append_growing`.
-- **Tier 2's conventions settled first**: how a path is passed, since a `Str` is not null-terminated; what a `File` is beside a descriptor-based type; whether `io::remove` and `io::rename` move to `std::fs`.
+- **Tier 2's conventions settled first**: how a path is passed, since a `Str` is not null-terminated; what a `File` is beside a descriptor-based type; whether `io::remove` and `io::rename` move to `std::fs`. Settled (`plans/implemented/std-path-conventions.md`, rules in `.agents/ssot/paths-and-files.md`): paths are `Str`, copied with a null byte into a 4 KiB stack buffer by `io::to_c_path`; `File` stays C's stream and `io::Fd` comes with tier 2; every descriptor is close-on-exec; `remove` and `rename` are `std::fs`'s.
 
 In tier 1 as well:
 
@@ -103,7 +103,7 @@ These are thin wrappers over libc and POSIX in the style of `std::io`. POSIX com
 
 | Module | Contents | Build or bind |
 |---|---|---|
-| `std::fs`, `std::path` | Directories, file metadata, path joining and splitting | Build |
+| `std::fs`, `std::path` | Directories, file metadata, path joining and splitting. `std::fs` has `remove` and `rename` (`plans/implemented/std-path-conventions.md`). | Build |
 | `std::os` | Environment variables, process exit, spawning a process (`posix_spawn`) | Build |
 | `std::time` | A monotonic clock, durations, calendar time, ISO 8601 formatting and parsing | Build |
 | `std::random` | A seedable generator (PCG or xoshiro), operating system entropy (`getrandom`) | Build |

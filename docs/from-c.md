@@ -181,7 +181,9 @@ Cove holds a fixed list of C23 ([the rationale](rationale.md#supported-c) explai
 | `#ifdef FAST` around one definition of a function and `#else` around another | The same: the build's C compiler decides which is read | [Conditional code](rationale.md#conditional-code) |
 | `#if defined(__x86_64__)` around SSE2 code, `#else` a portable version | `group.x86_64.cove` beside `group.cove` | [Target files](rationale.md#target-files) |
 | `fprintf(stdout, "%d\n", n)` | `stdout.printf("%d\n", n)` with `import std::io;` | [The standard library](rationale.md#the-standard-library) |
-| `fopen(path, "r")` and a `NULL` test | `io::File *f, io::Error e = io::open_file(path, io::READ);` and `e.failed()`, with `import std::io;` | [The standard library](rationale.md#the-standard-library) |
+| `fopen(path, "r")` and a `NULL` test | `io::File *f, io::Error e = io::open_file(path, io::READ);` and `e.failed()`, with `import std::io;`; `path` a `Str`, `p.to_str()` for a C string | [The standard library](rationale.md#the-standard-library) |
+| `remove(path)` and a test of its result | `fs::Error e = fs::remove(path);` and `e.failed()`, with `import std::fs;` | [The standard library](rationale.md#the-standard-library) |
+| `rename(a, b)` and a test of its result | `fs::Error e = fs::rename(a, b);` and `e.failed()`, with `import std::fs;` | [The standard library](rationale.md#the-standard-library) |
 | `fputs(s, f)`, or `fwrite(s, 1, n, f)` | `f.write(s)` with a `Str`; a C string as `f.write(string::view(p))` | [The standard library](rationale.md#the-standard-library) |
 | `fgets(buf, n, f)`, then `strlen(buf)` | `Str line, io::Error e = f.read_line(buf, sizeof buf);`, empty at end of file | [The standard library](rationale.md#the-standard-library) |
 | `setvbuf` and many small `fwrite`s | `io::FileWriter w = io::FileWriter::make(f, buf, sizeof buf);`, `w.write(s)` per piece, then `w.flush()` once | [The standard library](rationale.md#the-standard-library) |
