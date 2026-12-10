@@ -8,6 +8,7 @@
 //! loop reads its slices from Inputs in every iteration, after keep, as the Cove and C++ loops read their fields, so
 //! the compiler cannot move a length test out of the loop on any side.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::fmt::Debug;
@@ -19,6 +20,7 @@ use std::slice;
 use std::str;
 use std::sync::atomic::{compiler_fence, Ordering};
 
+use bumpalo::Bump;
 use foldhash::fast::FixedState;
 
 /// The room for a formatting loop's last text: fmt::BUFFER_SIZE, as foreign.h's `out`.
@@ -560,6 +562,77 @@ pub unsafe extern "C" fn rust_append_lines(inp: *mut Inputs, n: usize) {
 #[no_mangle]
 pub unsafe extern "C" fn rust_printf_lines(inp: *mut Inputs, n: usize) {
     file_loop(inp, n, |s, inp, j, k| write_c_line(s, inp, j, k));
+}
+
+/// The arena works' capacity: 1 MiB, std's arena's GUARD_SIZE, as large as std's and the C contender's.
+const ARENA_SIZE: usize = 1 << 20;
+
+/// The nodes of a chain, freed by one reset, as arena_test.cove's CHAIN.
+const CHAIN: usize = 1024;
+
+/// arena_test.cove's 16-byte list node.
+#[repr(C)]
+struct Node {
+    next: *const Node,
+    value: u64,
+}
+
+thread_local! {
+    /// The one Bump every arena loop reuses, as the Cove and C loops reuse theirs, so that no loop pays for its chunk.
+    static BUMP: RefCell<Bump> = RefCell::new(Bump::with_capacity(ARENA_SIZE));
+}
+
+/// Bump::alloc of n linked nodes, reset every CHAIN nodes, as std_nodes.
+#[no_mangle]
+pub unsafe extern "C" fn rust_arena_nodes(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+
+    inp.result = BUMP.with_borrow_mut(|bump| {
+        let mut prev: *const Node = ptr::null();
+        let mut sum = 0u64;
+
+        for i in 0..n {
+            let node: *const Node = bump.alloc(Node { next: prev, value: i as u64 });
+            keep(node);
+            prev = node;
+
+            if i % CHAIN == CHAIN - 1 {
+                sum += (*(*prev).next).value;
+                prev = ptr::null();
+                bump.reset();
+            }
+        }
+
+        bump.reset();
+        sum
+    });
+}
+
+/// Bump::alloc_str of each identifier, reset after each pass, as std_copy.
+#[no_mangle]
+pub unsafe extern "C" fn rust_arena_copy(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+
+    inp.result = BUMP.with_borrow_mut(|bump| {
+        let mut sum = 0u64;
+        let mut k = 0usize;
+
+        for _ in 0..n {
+            let key = str::from_utf8_unchecked(slice::from_raw_parts(*inp.keys.add(k), *inp.key_lengths.add(k)));
+            let copy = bump.alloc_str(key);
+            sum += *copy.as_bytes().get_unchecked(0) as u64;
+            keep(copy.as_ptr());
+            k += 1;
+
+            if k == inp.key_count {
+                k = 0;
+                bump.reset();
+            }
+        }
+
+        bump.reset();
+        sum
+    });
 }
 
 /// The size of Inputs, which must be foreign.h's.

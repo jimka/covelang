@@ -70,6 +70,8 @@ void cxx_fresh_line_fmt(Inputs *in, size_t n);
 void cxx_append_lines_absl(Inputs *in, size_t n);
 void cxx_append_lines_std(Inputs *in, size_t n);
 void cxx_printf_lines_fmt(Inputs *in, size_t n);
+void cxx_arena_nodes(Inputs *in, size_t n);
+void cxx_arena_copy(Inputs *in, size_t n);
 void rust_sort(Inputs *in, size_t n);
 void rust_sort_by(Inputs *in, size_t n);
 void rust_map_get_sip(Inputs *in, size_t n);
@@ -95,6 +97,8 @@ void rust_printf_line(Inputs *in, size_t n);
 void rust_fresh_line(Inputs *in, size_t n);
 void rust_append_lines(Inputs *in, size_t n);
 void rust_printf_lines(Inputs *in, size_t n);
+void rust_arena_nodes(Inputs *in, size_t n);
+void rust_arena_copy(Inputs *in, size_t n);
 void zig_sort(Inputs *in, size_t n);
 void zig_sort_by(Inputs *in, size_t n);
 void zig_map_get(Inputs *in, size_t n);
@@ -115,6 +119,10 @@ void zig_print_line(Inputs *in, size_t n);
 void zig_fresh_line(Inputs *in, size_t n);
 void zig_append_lines(Inputs *in, size_t n);
 void zig_print_lines(Inputs *in, size_t n);
+void zig_arena_nodes_fixed(Inputs *in, size_t n);
+void zig_arena_nodes(Inputs *in, size_t n);
+void zig_arena_copy_fixed(Inputs *in, size_t n);
+void zig_arena_copy(Inputs *in, size_t n);
 
 // The maps of the get loops, built from in's keys before a comparison and freed after it.
 void *cxx_map_new(const Inputs *in);

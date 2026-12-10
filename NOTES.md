@@ -31,6 +31,7 @@ Every feature the spec defines works end to end: modules with cyclic imports, th
 | `std::error`: `Error`, a code and a domain, and the error convention | [std-error.md](plans/implemented/std-error.md) | `feature/std-error` |
 | `std::io` errors as values: `io::Error` after each result, `read_exact` | [std-io-errors.md](plans/implemented/std-io-errors.md) | `feature/std-io-errors` |
 | `std::mem`: the `Allocator` interface, `mem::heap`, `std::mem::arena`'s `Arena` and `Builder<T>` | [std-mem.md](plans/implemented/std-mem.md) | `feature/std-mem` |
+| `std::mem::arena`: `make_n`, `copy_str`, the end checked in every build | [std-arena-additions.md](plans/implemented/std-arena-additions.md) | `feature/std-arena-additions` |
 | `std::vec`: `Vec<T>` and `SmallVec<T, C>`, growing through one `grow()` | [std-vec.md](plans/implemented/std-vec.md) | `feature/std-vec` |
 | `std::pool`: 32-bit typed `Handle<T>` and the slot pool `Pool<T>` | [std-pool.md](plans/implemented/std-pool.md) | `feature/std-pool` |
 | `std::hash`: the `Hash` trait, `word`, rapidhash, SipHash-1-3 and `std::hash::crc32` | [std-hash.md](plans/implemented/std-hash.md) | `feature/std-hash` |

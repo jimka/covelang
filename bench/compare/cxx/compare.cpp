@@ -12,6 +12,7 @@
 #include <charconv>
 #include <cstring>
 #include <iterator>
+#include <memory_resource>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -217,6 +218,26 @@ template <auto append> void file_loop(Inputs *in, size_t n) {
     }
 }
 
+/** The arena works' buffer: 1 MiB, std's arena's GUARD_SIZE, as large as std's and the C contender's. */
+constexpr size_t ARENA_SIZE = size_t{1} << 20;
+
+/** The nodes of a chain, freed by one release, as arena_test.cove's CHAIN. */
+constexpr size_t CHAIN = 1024;
+
+/** arena_test.cove's 16-byte list node. */
+struct Node {
+    Node *next;
+    uint64_t value;
+};
+
+/** The memory of every monotonic_buffer_resource, so that no loop pays for allocating it. */
+alignas(16) unsigned char arena_buffer[ARENA_SIZE];
+
+/** A resource over arena_buffer that never asks for more, as std's arena has one reservation. */
+std::pmr::monotonic_buffer_resource arena_resource() {
+    return std::pmr::monotonic_buffer_resource(arena_buffer, sizeof(arena_buffer), std::pmr::null_memory_resource());
+}
+
 } // namespace
 
 /** std::sort of a copy of in->ints, n times; the last copy stays sorted in in->sorted. */
@@ -358,6 +379,52 @@ extern "C" void cxx_printf_lines_fmt(Inputs *in, size_t n) {
             in->result = fnv1a(buffer.data(), buffer.size());
         }
     }
+}
+
+/** monotonic_buffer_resource's allocate of n linked nodes, released every CHAIN nodes, as std_nodes. */
+extern "C" void cxx_arena_nodes(Inputs *in, size_t n) {
+    std::pmr::monotonic_buffer_resource resource = arena_resource();
+    Node *prev = nullptr;
+    uint64_t sum = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        Node *node = static_cast<Node *>(resource.allocate(sizeof(Node), alignof(Node)));
+        node->next = prev;
+        node->value = i;
+        prev = node;
+        keep(node);
+
+        if (i % CHAIN == CHAIN - 1) {
+            sum += prev->next->value;
+            prev = nullptr;
+            resource.release();
+        }
+    }
+
+    in->result = sum;
+}
+
+/** monotonic_buffer_resource's allocate and memcpy of each identifier, released after each pass, as std_copy. */
+extern "C" void cxx_arena_copy(Inputs *in, size_t n) {
+    std::pmr::monotonic_buffer_resource resource = arena_resource();
+    uint64_t sum = 0;
+    size_t k = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        size_t len = in->key_lengths[k];
+        char *copy = static_cast<char *>(resource.allocate(len, 1));
+        std::memcpy(copy, in->keys[k], len);
+        sum += static_cast<unsigned char>(copy[0]);
+        keep(copy);
+        k++;
+
+        if (k == in->key_count) {
+            k = 0;
+            resource.release();
+        }
+    }
+
+    in->result = sum;
 }
 
 /** The size of Inputs, which must be the Cove side's. */
