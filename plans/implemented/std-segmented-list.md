@@ -493,3 +493,59 @@ With the assumption on the returned address, the walk took 0.216 ms against `Lis
 
 [^no-simd]: The standing rule asks for target files where SIMD pays and for evidence where it does not. The container's operations each touch one element: `push` stores one, `at` loads one after scalar index arithmetic, `pop` loads one, and a walk hands out one address per step. There is no loop over elements inside the container for a vector instruction to replace. The loops over elements are the caller's, and the measurements show the C compiler vectorizing the caller's sum over a walk. The only instruction-set difference is `lzcnt` against `bsr` in `at`, which measured no faster.
 
+
+---
+
+## Implementation Notes
+
+- **Size.** `lib/std/` gains 225 inserted lines, 138 of them code, by Verification's formulas (budget 230 and 140), and
+  loses 4: the header comment's three lines and `MIN_CAPACITY`'s comment, shortened by "capacities" so that its
+  trailing comment lines up with `FIRST_SHELF_BYTES`'s within 120 columns. Three doc comments (`free_shelves`, `pop`,
+  `free`) were cut to one line each to fit the total.
+- **Destructuring into fields.** Internal Structure's `self._next, self._end = locate(...)` is not Cove: a
+  destructuring element is a type and a name ([multiple return values](../../.agents/ssot/multiple-return-values.md)).
+  `push` and `pop` declare `T *next, T *end = locate(...)` and store both.
+- **Names in `bench/compare`.** Plan std-ring-buffer landed first with `indexes`, `index_count` and `INDEX_COUNT`
+  (4,096 indexes below 100,000) for the deque's reads, and its contenders are `cxx_deque_*`. So this plan's inputs are
+  `element_indexes`, `element_index_count` and `element_count`, with `ELEMENT_COUNT` and `ELEMENT_INDEX_COUNT` in
+  `harness.cove`, and its contenders `cxx_segmented_*` and `rust_segmented_*`, named after the work as the map's are;
+  the case field is `sequence`, as planned.
+- **No Zig row,** as the plan's user decisions say. The first implementation added `ArrayList (Zig)` rows to the four
+  works with a Rust contender, by a run rule that asked for a Zig row on every new comparison; the stack's rule
+  (`.agents/ssot/benchmarks.md`) asks for one only where Zig's standard library has a counterpart, and the user kept
+  the plan's decision, so the rows, their loops in `compare.zig` and their declarations in `foreign.h` were removed.
+  The other rows are as the run measured them, their loops unchanged.
+- **Only this plan's rows** went into `docs/performance.md` (stack rule, 2026-12-06), not a pasted whole run as step
+  11 and Documentation Impact say. The run: 2026-12-08, `bench/compare/run.py` with every `cove test` filtered to
+  `segmented_test`, both flag sets and all four builds, at commit 01968f7d; removing the Zig rows folded that commit
+  into 850c0583, whose loops are the run's but for the Zig ones, so the documents cite 850c0583.
+- **Parity.** Met on every work in both flag sets (push against `std::deque` 1.45 to 1.75, 32-byte push below `Vec` and
+  `List` at 1.9 to 2.7, arena 1.07 to 1.38 against `List`, walk 2 to 9.8 against `std::deque`), but `at` in the
+  `x86-64-v3` set with clang 20: `std::deque` took 0.92 to 0.93 of its time (1.70 ns against 1.44 at default flags, the
+  `std` column of the rows against `std::deque`; clang 22 1.34 ns, 1.12 times as fast as `std::deque`). The loop is
+  scalar, `lzcnt` and two dependent loads per read; no code was added for it, and it is a known gap in
+  `.agents/ssot/containers.md`. The plan's own C model saw the same direction (1.37 against 1.18).
+- **Two levels per process.** The push of 1M `uint32_t` and the walk rows take one of two levels per benchmark process
+  on both sides of a pair (0.20 or 0.41 ms; 70 or 105 µs), as the plan's Potential Challenges foresaw for pushes; the
+  table's ratios of 0.6 to 0.67 and 2 against `List` and `Vec` there compare levels, which `docs/performance.md`'s
+  Limits says.
+- **Tests that name `list.cove`'s lines and types.** The header comment and the enum line move `List::at`'s assert
+  from line 101 to 103 and `SmallList::at`'s from 347 to 349, so `tests/project/test_asserts.sh` and
+  `test_std_list.sh` name the new lines; `add_shelf` and `free_shelves` make `List<void *>` an instance of `std::list`
+  itself, so every program that imports it lists that type in its names file, and `test_debug_info.sh` counts four
+  types.
+- **Element access test.** `tests/project/test_std_element_access.sh` also writes through `SegmentedList`'s `at` and
+  `iter()`, as plan std-ring-buffer added `Deque`.
+- **Counting allocator.** `segmented_list_test.cove` has a counting allocator in `deque_test.cove`'s shape with `bytes`
+  and `allowed` added, rather than a copy of `list_test.cove`'s, whose moving resize and size checks it does not need.
+- **`iter()` and `iter_mut()`** are not `inline`, as Public API writes them; `SegmentedIter::next()` is.
+- **Audit round 1.** Three BLOCKING findings. (1) `docs/build.md`, `docs/spec.md` and `docs/std/libc.md` quoted the
+  failed `List::at` assert at `list.cove:101`; invariant: every document or test that quotes that assert names the
+  line of `List::at`'s `assert` in `lib/std/list.cove`, now 103, read by those three pages, `test_asserts.sh` and
+  `test_std_list.sh`, which now all say 103, and `docs/spec.md`'s generated C, which said 89 already before this plan
+  (round 2). (2) The Zig `ArrayList` rows against the plan's user decision: put to the user, who kept the decision, so
+  they were removed (No Zig row, above). (3) The containers file gave `plf::hive` a wrong reason; invariant: a
+  decision file states a user decision with the user's reason, so it now says the user excluded it as an unordered
+  container with gaps. Two advisory wordings were corrected with them, since each quoted something inexact: the `at`
+  figure at default flags is the same column's 1.44 (it said the `-O3` column's 1.39), and the known gap no longer
+  names a cause it says is unmeasured.

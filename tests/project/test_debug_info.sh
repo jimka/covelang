@@ -147,7 +147,9 @@ for line in $'function\tstd__list__List__push__int\tstd::list::List<int>::push\t
     grep -qxE "$line" names.cove-names
 done
 ! grep -q $'^function\tnames__biggest__double\t' names.cove-names
-[ "$(grep -c '^type' names.cove-names)" -eq 3 ]    # Box<int>, List<int>, SmallList<int, Cap4>; no __ret struct
+# Box<int>, List<int>, SmallList<int, Cap4>, and List<void *>, std::list's own for SegmentedList's shelf table; no
+# __ret struct.
+[ "$(grep -c '^type' names.cove-names)" -eq 4 ]
 
 # A test build writes the file beside its executable too.
 printf 'import std::test;\n\n[[test]]\nvoid passes() {\n    test::check(true);\n}\n' >source/names_test.cove

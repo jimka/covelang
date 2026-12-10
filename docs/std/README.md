@@ -25,7 +25,8 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
   POSIX's additions to `stdio.h`.
 - [`std::slice`](slice.md), `Slice<T>`, a pointer and a length, the way std passes typed arrays, and its read-only form
   `Slice<const T>`.
-- [`std::list`](list.md), containers: the growable array `List<T>` and `SmallList<T, C>` with inline capacity.
+- [`std::list`](list.md), containers: the growable array `List<T>`, `SmallList<T, C>` with inline capacity, and
+  `SegmentedList<T>`, whose elements never move.
 - [`std::pool`](pool.md), 32-bit typed handles and `Pool<T>`, a slot pool with a free list, for linked structures
   with 4-byte links.
 - [`std::heap`](heap.md), priority queues: `Heap<T>`, a 4-ary heap that gives the least element by `ops::Ord` first,

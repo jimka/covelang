@@ -4,22 +4,23 @@
 100,000 ints, by `<`, by a comparator and stably, map lookups, inserts and walks, formatting and parsing numbers,
 hashing, CRC-32, UTF-8 validation and counting, substring search forwards and backwards, finding any of a set of bytes,
 building strings, arena allocation and string copies, list insert, remove and extend, binary heaps, a double-ended
-queue, bit-set operations, and writing lines to a file. Each comparison sets one std function against one contender,
-timed by the same clock on the same inputs, and the table gives both times and their ratio. The figures below are one
-run of it, pasted whole, but for the `sort::sort_with` rows, from a later run the same day, the `Builder` and `Arena`
-rows, from two runs the next day, and the rows of ASCII with an é every 1 KiB and of "tehn", from a run on 2026-12-07 at
-commit 61e15857, after plan `std-text-speed` changed `utf8::validate` and `Str::find`, the `list` rows, from a run on
-2026-12-07 at commit a7bd8928, after plan `std-list-operations` added them, the `sort::sort_stable` rows, from a run on
-2026-12-07 at commit 77d56624, after plan `std-stable-sort` added them, the `FileWriter`, `File::write_line` and
-`Builder printf, FileWriter write` rows, from a run on 2026-12-07 at commit 13a2fcd8, after plan `std-io-str` added
-them, and the `rfind` and `find any` rows, from a run on 2026-12-07 at commit a8ab224d, after plan
-`std-string-additions` added them, and the `count` rows, from a run on 2026-12-07 at commit ecbb7c8b, after plan
-`std-utf8-count-speed` changed `utf8::count`, and the `Map walk` rows, from a run on 2026-12-08 at commit cf0d8bdf,
-after plan `std-iteration-convention` added them, and the `Heap` rows, from a run on 2026-12-08 at commit 6ee5c6a1,
-after plan `std-binary-heap` added them, and the `deque` rows, from a run on 2026-12-08 at commit 8876e2e0, after plan
-`std-ring-buffer` added them, and the `BitSet` rows, from a run on 2026-12-08 at commit 8be9aaa8, after plan
-`std-bit-set` added them, each on the same machine and setup with its functions added. The other validation and search
-rows predate plan `std-text-speed`, so they show std as it was before it.
+queue, bit-set operations, pushing to, indexing and walking a segmented list, and writing lines to a file. Each
+comparison sets one std function against one contender, timed by the same clock on the same inputs, and the table gives
+both times and their ratio. The figures below are one run of it, pasted whole, but for the `sort::sort_with` rows, from
+a later run the same day, the `Builder` and `Arena` rows, from two runs the next day, and the rows of ASCII with an é
+every 1 KiB and of "tehn", from a run on 2026-12-07 at commit 61e15857, after plan `std-text-speed` changed
+`utf8::validate` and `Str::find`, the `list` rows, from a run on 2026-12-07 at commit a7bd8928, after plan
+`std-list-operations` added them, the `sort::sort_stable` rows, from a run on 2026-12-07 at commit 77d56624, after plan
+`std-stable-sort` added them, the `FileWriter`, `File::write_line` and `Builder printf, FileWriter write` rows, from a
+run on 2026-12-07 at commit 13a2fcd8, after plan `std-io-str` added them, and the `rfind` and `find any` rows, from a
+run on 2026-12-07 at commit a8ab224d, after plan `std-string-additions` added them, and the `count` rows, from a run on
+2026-12-07 at commit ecbb7c8b, after plan `std-utf8-count-speed` changed `utf8::count`, and the `Map walk` rows, from a
+run on 2026-12-08 at commit cf0d8bdf, after plan `std-iteration-convention` added them, and the `Heap` rows, from a run
+on 2026-12-08 at commit 6ee5c6a1, after plan `std-binary-heap` added them, and the `deque` rows, from a run on
+2026-12-08 at commit 8876e2e0, after plan `std-ring-buffer` added them, and the `BitSet` rows, from a run on 2026-12-08
+at commit 8be9aaa8, after plan `std-bit-set` added them, and the `SegmentedList` rows, from a run on 2026-12-08 at
+commit 850c0583, after plan `std-segmented-list` added them, each on the same machine and setup with its functions
+added. The other validation and search rows predate plan `std-text-speed`, so they show std as it was before it.
 
 ## Results
 
@@ -188,6 +189,19 @@ default
 | Map put 10000 u64 | HashMap SipHash (Rust) | 124029.95 ±2.8% | 122966.27 ±1.4% | 120701.38 ±1.0% | 247170.97 ±4.0% | 238647.36 ±3.7% | 1.99 | 1.91 | 1.95 | 2.01 |
 | Map put 10000 u64 | HashMap foldhash (Rust) | 121593.81 ±4.0% | 122825.35 ±3.1% | 120963.04 ±1.7% | 115134.12 ±2.4% | 107379.52 ±2.1% | 0.947 | 0.913 | 0.899 | 0.905 |
 | Map put 10000 u64 | AutoArrayHashMap (Zig) | 121337.27 ±3.4% | 121805.59 ±1.6% | 117756.21 ±1.1% | 87320.84 ±10.1% | – | 0.72 | 0.694 | 0.677 | – |
+| SegmentedList push 1M u32 | std::deque (C++) | 1521352.62 ±3.8% | 1583841.62 ±2.9% | 1363553.12 ±3.0% | 2288567.62 ±1.8% | – | 1.5 | 1.5 | 1.7 | – |
+| SegmentedList push 1M u32 | Vec (Rust) | 410245.00 ±1.0% | 415668.25 ±2.5% | 204254.12 ±0.8% | 423835.41 ±3.8% | 416199.00 ±1.8% | 1.03 | 0.998 | 2.02 | 1.01 |
+| SegmentedList push 1M u32 | List (std) | 404215.00 ±1.0% | 417118.75 ±2.5% | 215330.14 ±3.0% | 403675.19 ±1.3% | – | 0.999 | 0.617 | 0.972 | – |
+| SegmentedList push 1M 32-byte | std::deque (C++) | 11989512.00 ±3.6% | 12116285.00 ±2.0% | 11713191.00 ±7.3% | 20687466.00 ±3.3% | – | 1.73 | 1.72 | 1.75 | – |
+| SegmentedList push 1M 32-byte | Vec (Rust) | 7510409.00 ±2.6% | 7454183.00 ±5.1% | 7049943.00 ±1.8% | 18813847.00 ±2.2% | 18713705.00 ±2.8% | 2.51 | 2.54 | 2.65 | 2.55 |
+| SegmentedList push 1M 32-byte | List (std) | 9962455.50 ±3.4% | 9783977.50 ±1.0% | 9621494.50 ±2.9% | 19274802.00 ±3.5% | – | 1.93 | 1.91 | 1.9 | – |
+| SegmentedList push 2x500K, arena | List (std) | 357313.66 ±2.4% | 350713.00 ±1.9% | 341564.34 ±2.0% | 446212.88 ±1.8% | – | 1.25 | 1.38 | 1.35 | – |
+| SegmentedList at, 1M u32 | std::deque (C++) | 1.44 ±5.0% | 1.39 ±2.8% | 1.35 ±2.2% | 1.76 ±3.9% | – | 1.22 | 1.2 | 1.2 | – |
+| SegmentedList at, 1M u32 | Vec (Rust) | 1.42 ±3.0% | 1.38 ±3.0% | 1.30 ±3.9% | 0.92 ±2.3% | 0.91 ±2.0% | 0.647 | 0.704 | 0.733 | 0.672 |
+| SegmentedList at, 1M u32 | List (std) | 1.39 ±2.4% | 1.47 ±6.1% | 1.31 ±3.2% | 0.67 ±4.6% | – | 0.485 | 0.445 | 0.483 | – |
+| SegmentedList iter, 1M u32 | std::deque (C++) | 105553.05 ±4.6% | 103402.70 ±1.6% | 70201.95 ±1.8% | 216249.38 ±2.8% | – | 2.05 | 2.05 | 3.03 | – |
+| SegmentedList iter, 1M u32 | Vec (Rust) | 105519.49 ±1.6% | 104241.68 ±2.2% | 70259.93 ±2.3% | 105318.48 ±2.8% | 68736.70 ±1.3% | 0.998 | 0.662 | 0.975 | 0.673 |
+| SegmentedList iter, 1M u32 | List (std) | 104920.05 ±2.2% | 102019.01 ±1.2% | 70223.86 ±1.7% | 69786.73 ±1.0% | – | 0.665 | 1 | 0.993 | – |
 | sort::sort 100000 ints | qsort (C) | 975406.88 ±3.3% | 952733.81 ±1.5% | 974194.50 ±2.9% | 7294789.00 ±2.6% | – | 7.48 | 7.56 | 7.27 | – |
 | sort::sort 100000 ints | std::sort (C++) | 992446.56 ±2.5% | 959628.94 ±1.7% | 975928.00 ±2.4% | 3693415.00 ±3.3% | – | 3.72 | 3.89 | 3.71 | – |
 | sort::sort 100000 ints | sort_unstable (Rust) | 956466.75 ±1.5% | 946522.88 ±1.5% | 963213.94 ±2.0% | 924194.06 ±1.0% | 916028.62 ±1.1% | 0.966 | 0.98 | 0.965 | 0.965 |
@@ -390,6 +404,19 @@ x86-64-v3
 | Map put 10000 u64 | HashMap SipHash (Rust) | 121150.13 ±3.0% | 120104.66 ±2.0% | 120139.24 ±1.6% | 270496.84 ±2.2% | 265215.31 ±2.5% | 2.23 | 2.2 | 2.22 | 2.2 |
 | Map put 10000 u64 | HashMap foldhash (Rust) | 120747.45 ±2.1% | 118543.95 ±1.6% | 119177.83 ±2.2% | 108772.78 ±2.5% | 108349.45 ±2.6% | 0.901 | 0.907 | 0.904 | 0.91 |
 | Map put 10000 u64 | AutoArrayHashMap (Zig) | 117479.23 ±0.4% | 118633.92 ±1.6% | 118399.65 ±0.4% | 84803.87 ±3.3% | – | 0.722 | 0.664 | 0.695 | – |
+| SegmentedList push 1M u32 | std::deque (C++) | 1369716.50 ±3.2% | 1340003.62 ±2.4% | 1302706.00 ±1.1% | 2388111.75 ±2.0% | – | 1.74 | 1.72 | 1.75 | – |
+| SegmentedList push 1M u32 | Vec (Rust) | 204957.88 ±1.1% | 205112.25 ±0.8% | 203794.50 ±1.9% | 417372.06 ±3.7% | 425925.47 ±2.2% | 2.04 | 2.02 | 1.99 | 1.99 |
+| SegmentedList push 1M u32 | List (std) | 206147.52 ±1.8% | 207264.78 ±2.1% | 204480.39 ±2.5% | 257168.91 ±3.7% | – | 1.25 | 2.01 | 1.99 | – |
+| SegmentedList push 1M 32-byte | std::deque (C++) | 12044389.00 ±2.1% | 11974614.00 ±2.3% | 11673220.00 ±2.4% | 17457927.00 ±2.7% | – | 1.45 | 1.48 | 1.45 | – |
+| SegmentedList push 1M 32-byte | Vec (Rust) | 7417004.00 ±6.0% | 7239391.00 ±2.9% | 7504871.00 ±3.0% | 19242442.00 ±3.0% | 19432519.00 ±2.2% | 2.59 | 2.69 | 2.59 | 2.68 |
+| SegmentedList push 1M 32-byte | List (std) | 10076233.00 ±1.7% | 9671566.50 ±1.6% | 9575902.00 ±3.0% | 18993828.00 ±3.8% | – | 1.89 | 1.9 | 1.93 | – |
+| SegmentedList push 2x500K, arena | List (std) | 465277.84 ±2.1% | 446489.44 ±1.1% | 451657.22 ±2.9% | 507268.25 ±2.1% | – | 1.09 | 1.07 | 1.1 | – |
+| SegmentedList at, 1M u32 | std::deque (C++) | 1.70 ±0.9% | 1.71 ±3.2% | 1.34 ±5.7% | 1.56 ±2.5% | – | 0.921 | 0.933 | 1.12 | – |
+| SegmentedList at, 1M u32 | Vec (Rust) | 1.73 ±2.9% | 1.68 ±2.7% | 1.35 ±5.1% | 1.03 ±2.4% | 0.97 ±1.7% | 0.594 | 0.589 | 0.71 | 0.576 |
+| SegmentedList at, 1M u32 | List (std) | 1.74 ±2.0% | 1.67 ±1.2% | 1.32 ±3.8% | 0.67 ±1.7% | – | 0.388 | 0.397 | 0.437 | – |
+| SegmentedList iter, 1M u32 | std::deque (C++) | 33964.82 ±4.2% | 33443.03 ±3.4% | 32937.01 ±1.7% | 332138.72 ±2.8% | – | 9.78 | 9.7 | 9.82 | – |
+| SegmentedList iter, 1M u32 | Vec (Rust) | 34355.17 ±2.1% | 33418.70 ±2.2% | 33444.61 ±1.8% | 35031.81 ±3.7% | 33139.94 ±2.4% | 1.02 | 1 | 0.968 | 1 |
+| SegmentedList iter, 1M u32 | List (std) | 34539.37 ±1.9% | 33430.39 ±2.6% | 34132.70 ±6.6% | 34068.90 ±3.0% | – | 0.986 | 0.981 | 0.969 | – |
 | sort::sort 100000 ints | qsort (C) | 924231.62 ±1.1% | 931133.31 ±1.3% | 947140.69 ±2.5% | 7051845.50 ±0.8% | – | 7.63 | 7.59 | 7.48 | – |
 | sort::sort 100000 ints | std::sort (C++) | 954151.56 ±2.8% | 953794.56 ±1.4% | 936027.50 ±1.2% | 3652383.00 ±2.8% | – | 3.83 | 3.81 | 3.91 | – |
 | sort::sort 100000 ints | sort_unstable (Rust) | 945900.88 ±2.9% | 942436.12 ±1.4% | 939075.50 ±1.9% | 936178.56 ±1.4% | 934316.31 ±1.6% | 0.99 | 0.982 | 1 | 0.981 |
@@ -462,7 +489,7 @@ x86-64-v3
 | `absl::StrAppend` | Abseil 20220623 | header compiled with the run's flags, over Ubuntu's precompiled `absl_strings` | no |
 | {fmt}'s `format_to` and `memory_buffer`, and `fmt::print` to a `FILE *` with a 64 KiB `setvbuf` buffer, standing in for C++23's `std::print`, which libstdc++ 13 lacks | {fmt} 9.1.0 | header-only (`FMT_HEADER_ONLY`), compiled with the run's flags | no |
 | simdutf's validation and counting | simdutf 9.5.1 | precompiled static library (`make simdutf`) | yes: the widest of its kernels the processor runs |
-| `sort_unstable`, `sort`, `HashMap`, `DefaultHasher`, `Display`, `Debug`, `str::parse`, `str::from_utf8`, `chars().count()`, `str::find`, `str::rfind`, `iter().position` over a `[bool; 256]` table, `String` with `push_str` and `write!`, `Vec` with `insert`, `remove` and `extend_from_slice`, `BinaryHeap::with_capacity` of `Reverse` or of a reversed `Ord`, `VecDeque`, `BufWriter::with_capacity(65536, …)` over a `File` with `write_all` and `write!` | the standard library of rustc 1.97.1, or of 1.89.0 in the `Rust LLVM 20` columns | the bitcode the toolchain ships, compiled again by fat LTO with the run's flags | no |
+| `sort_unstable`, `sort`, `HashMap`, `DefaultHasher`, `Display`, `Debug`, `str::parse`, `str::from_utf8`, `chars().count()`, `str::find`, `str::rfind`, `iter().position` over a `[bool; 256]` table, `String` with `push_str` and `write!`, `Vec` with `insert`, `remove`, `extend_from_slice`, `push`, checked indexing and `iter()`, `BinaryHeap::with_capacity` of `Reverse` or of a reversed `Ord`, `VecDeque`, `BufWriter::with_capacity(65536, …)` over a `File` with `write_all` and `write!` | the standard library of rustc 1.97.1, or of 1.89.0 in the `Rust LLVM 20` columns | the bitcode the toolchain ships, compiled again by fat LTO with the run's flags | no |
 | `itoa`, `zmij`, `foldhash`, `memchr::memmem`, `memchr::memmem::rfind`, `memchr::memchr3`, bumpalo's `Bump` with `alloc` and `alloc_str` | crates of `Cargo.lock` | compiled with the run's flags | `memchr::memmem` and `memchr::memchr3`: yes, SSE2 or AVX2; `memmem::rfind`: no, its reverse finder runs Rabin–Karp or Two-Way |
 | `bit_set::BitSet<u64>` | bit-set 0.8.0, over bit-vec 0.8.0 | compiled with the run's flags | no |
 | `crc32fast` | crc32fast 1.5.2 | compiled with the run's flags | yes: AVX-512 VPCLMULQDQ, PCLMULQDQ or a table |
@@ -676,5 +703,12 @@ $ curl -o bench/compare/source/third_party/rapidhash.h https://raw.githubusercon
   differs from `Vec`'s by its test of an empty slice and by calling `memcpy` through the PLT where Rust calls it
   through the GOT, and one run per build cannot tell those from code layout. `Vec`'s own loop moves as much between
   builds: 1,098.92 ns at default flags, and 898.16 on LLVM 20.
+- The `SegmentedList` push of 1M `uint32_t` and walk rows take one of two levels from one benchmark process to the next,
+  on both sides of a pair alike: 0.20 or 0.41 ms per push loop for `SegmentedList`, `List` and `Vec`, and 70 or 105 µs
+  per walk at default flags, so a ratio of about 0.6 or 2 against `List` or `Vec` there compares two processes' levels,
+  not two containers. Within one level they are level (0.97 to 1.03). The cause, the heap's state or the pages the
+  elements land on, is not measured. In the `x86-64-v3` set, clang 20's `at` took 1.70 ns in the rows against
+  `std::deque` where it took 1.44 at default flags, and `std::deque` 0.92 to 0.93 of that time; compiled by clang 22 it
+  took 1.34 ns, 1.12 times as fast as `std::deque`. The loop is scalar in both sets.
 - The machine is WSL2 on Windows, whose timer and scheduling add noise; the spread shows how much.
 - The figures are of one machine and one commit, which the header names; a later commit may differ.

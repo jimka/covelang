@@ -24,6 +24,14 @@ typedef struct HeapRecord {
     uint64_t payload[3];
 } HeapRecord;
 
+/** A segmented list work's element of 32 bytes: element i holds i in every field. */
+typedef struct Object {
+    uint64_t a;
+    uint64_t b;
+    uint64_t c;
+    uint64_t d;
+} Object;
+
 /** What every loop reads, filled once by harness::prepare, then the case fields and the answer of the last iteration. */
 typedef struct Inputs {
     const int *ints;                  // sort: int_count random ints
@@ -62,6 +70,9 @@ typedef struct Inputs {
     const uint64_t *bit_sparse;       // each bit set with odds 1/100
     const uint32_t *bit_indices;      // bit_count random integers below bit_count
     size_t bit_count;
+    const uint32_t *element_indexes;  // segmented list: element_index_count random indexes below element_count
+    size_t element_index_count;       // a power of two
+    size_t element_count;             // the elements of every segmented list work's sequence: 1,000,000
     // The case fields, set by a benchmark before each comparison.
     size_t byte_count;                // 16 or 4096
     const char *text;                 // a 64 KiB text: ASCII, Cyrillic or words
@@ -74,6 +85,7 @@ typedef struct Inputs {
     size_t chunk_len;                 // list: the ints each extend appends
     size_t heap_size;                 // heap hold: the pairs held, 1000 or 100000
     size_t deque_len;                 // deque: 1000 for the queue, 100000 for the pushes and the reads
+    void *sequence;                   // segmented list: the contender's sequence, built before an at or iter comparison
     // The answer of each loop's last iteration.
     uint64_t result;
     char out[32];                     // fmt::BUFFER_SIZE: a formatting loop's last text
@@ -124,6 +136,10 @@ void cxx_bits_union(Inputs *in, size_t n);
 void cxx_bits_count(Inputs *in, size_t n);
 void cxx_bits_walk_sparse(Inputs *in, size_t n);
 void cxx_bits_walk_dense(Inputs *in, size_t n);
+void cxx_segmented_push(Inputs *in, size_t n);
+void cxx_segmented_push_objects(Inputs *in, size_t n);
+void cxx_segmented_at(Inputs *in, size_t n);
+void cxx_segmented_iter(Inputs *in, size_t n);
 void cxx_pieces_ofstream(Inputs *in, size_t n);
 void cxx_lines_ofstream(Inputs *in, size_t n);
 void cxx_format_fmt_print(Inputs *in, size_t n);
@@ -176,6 +192,10 @@ void rust_bits_union(Inputs *in, size_t n);
 void rust_bits_count(Inputs *in, size_t n);
 void rust_bits_walk_sparse(Inputs *in, size_t n);
 void rust_bits_walk_dense(Inputs *in, size_t n);
+void rust_segmented_push(Inputs *in, size_t n);
+void rust_segmented_push_objects(Inputs *in, size_t n);
+void rust_segmented_at(Inputs *in, size_t n);
+void rust_segmented_iter(Inputs *in, size_t n);
 void rust_pieces_bufwriter(Inputs *in, size_t n);
 void rust_lines_bufwriter(Inputs *in, size_t n);
 void rust_format_bufwriter(Inputs *in, size_t n);
@@ -237,6 +257,13 @@ void rust_map_free_sip(void *map);
 void rust_map_free_fold(void *map);
 void *zig_map_new(const Inputs *in);
 void zig_map_free(void *map);
+
+// The sequences of the segmented list's at and iter loops, element_count elements 0 and up, built before a
+// comparison and freed after it: libstdc++'s std::deque and Rust's Vec.
+void *cxx_segmented_new(const Inputs *in);
+void cxx_segmented_free(void *sequence);
+void *rust_segmented_new(const Inputs *in);
+void rust_segmented_free(void *sequence);
 
 // Each side's sizeof(Inputs), which the same-answer tests compare.
 size_t cxx_inputs_size(void);

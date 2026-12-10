@@ -1,0 +1,395 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::list's SegmentedList against libstdc++'s std::deque, Rust's Vec and std's own List: pushes of 1,000,000
+// uint32_t and of 32-byte objects, two lists pushed alternately into one arena, random reads and a walk
+// (docs/performance.md).
+import harness;
+import foreign;
+import std::list { List, SegmentedList, Error };
+import std::mem { Allocator };
+import std::mem::arena { Arena };
+import std::bench;
+import std::test;
+import std::types;
+
+enum : size_t {
+    ARENA_SIZE = 67108864,    // 64 MiB: room for two Lists of 500,000 uint32_t and every block they leave behind
+};
+
+/** The sequences std's at and iter loops read: ELEMENT_COUNT elements 0 and up, built before their comparisons. */
+static SegmentedList<uint32_t> std_segmented;
+static List<uint32_t> std_list;
+
+/**
+ * n times, a new SegmentedList given in.element_count pushes of 0 and up, then freed; the answer is the last list's
+ * element at element_count / 2. A failed push returns before the answer is written.
+ */
+static void segmented_push(Inputs *in, size_t n) {
+    uint64_t answer = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        SegmentedList<uint32_t> s = {};
+
+        for (size_t k = 0; k < in.element_count; k++) {
+            _, Error e = s.push((uint32_t)k);
+
+            if (e.failed()) {
+                return;
+            }
+        }
+
+        bench::keep(s.at(0));
+        answer = *s.at(in.element_count / 2);
+        s.free();
+    }
+
+    in.result = answer;
+}
+
+/** segmented_push with a List. */
+static void list_push(Inputs *in, size_t n) {
+    uint64_t answer = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        List<uint32_t> v = {};
+
+        for (size_t k = 0; k < in.element_count; k++) {
+            if (v.push((uint32_t)k).failed()) {
+                return;
+            }
+        }
+
+        bench::keep(v.data());
+        answer = *v.at(in.element_count / 2);
+        v.free();
+    }
+
+    in.result = answer;
+}
+
+/** segmented_push of Objects, element k holding k in every field; the answer is the middle element's d. */
+static void segmented_push_objects(Inputs *in, size_t n) {
+    uint64_t answer = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        SegmentedList<Object> s = {};
+
+        for (size_t k = 0; k < in.element_count; k++) {
+            _, Error e = s.push((Object){ k, k, k, k });
+
+            if (e.failed()) {
+                return;
+            }
+        }
+
+        bench::keep(s.at(0));
+        answer = s.at(in.element_count / 2).d;
+        s.free();
+    }
+
+    in.result = answer;
+}
+
+/** segmented_push_objects with a List. */
+static void list_push_objects(Inputs *in, size_t n) {
+    uint64_t answer = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        List<Object> v = {};
+
+        for (size_t k = 0; k < in.element_count; k++) {
+            if (v.push((Object){ k, k, k, k }).failed()) {
+                return;
+            }
+        }
+
+        bench::keep(v.data());
+        answer = v.at(in.element_count / 2).d;
+        v.free();
+    }
+
+    in.result = answer;
+}
+
+/**
+ * n times, two SegmentedLists from one arena given element_count / 2 pushes each of 0 and up, alternately, then the
+ * arena reset to where it started; the answer is the sum of the last two lists' lengths.
+ */
+static void segmented_arena(Inputs *in, size_t n) {
+    Arena a, Error made = Arena::reserve(ARENA_SIZE);
+
+    if (made.failed()) {
+        return;
+    }
+
+    Allocator from = a.allocator();
+    char *start = a.mark();
+    uint64_t answer = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        SegmentedList<uint32_t> s = SegmentedList<uint32_t>::make(&from);
+        SegmentedList<uint32_t> t = SegmentedList<uint32_t>::make(&from);
+
+        for (size_t k = 0; k < in.element_count / 2; k++) {
+            _, Error e = s.push((uint32_t)k);
+            _, Error f = t.push((uint32_t)k);
+
+            if (e.failed() || f.failed()) {
+                a.release();
+
+                return;
+            }
+        }
+
+        bench::keep(s.at(0));
+        bench::keep(t.at(0));
+        answer = s.len() + t.len();
+        a.reset(start);
+    }
+
+    in.result = answer;
+    a.release();
+}
+
+/** segmented_arena with two Lists, each of whose growths copies when the other's block is the arena's latest. */
+static void list_arena(Inputs *in, size_t n) {
+    Arena a, Error made = Arena::reserve(ARENA_SIZE);
+
+    if (made.failed()) {
+        return;
+    }
+
+    Allocator from = a.allocator();
+    char *start = a.mark();
+    uint64_t answer = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        List<uint32_t> s = List<uint32_t>::make(&from);
+        List<uint32_t> t = List<uint32_t>::make(&from);
+
+        for (size_t k = 0; k < in.element_count / 2; k++) {
+            if (s.push((uint32_t)k).failed() || t.push((uint32_t)k).failed()) {
+                a.release();
+
+                return;
+            }
+        }
+
+        bench::keep(s.data());
+        bench::keep(t.data());
+        answer = s.len() + t.len();
+        a.reset(start);
+    }
+
+    in.result = answer;
+    a.release();
+}
+
+/** n reads of std_segmented at in.element_indexes, wrapping at element_index_count; the sum of the elements read. */
+static void segmented_at(Inputs *in, size_t n) {
+    uint64_t sum = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        sum += *std_segmented.at(in.element_indexes[i & (in.element_index_count - 1)]);
+    }
+
+    in.result = sum;
+}
+
+/** segmented_at over std_list. */
+static void list_at(Inputs *in, size_t n) {
+    uint64_t sum = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        sum += *std_list.at(in.element_indexes[i & (in.element_index_count - 1)]);
+    }
+
+    in.result = sum;
+}
+
+/** n times, the sum of std_segmented's elements through a walk from iter(); the last sum. */
+static void segmented_iter(Inputs *in, size_t n) {
+    uint64_t sum = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        bench::keep(&std_segmented);
+        sum = 0;
+        auto walk = std_segmented.iter();
+
+        for (const uint32_t *x = walk.next(); x != nullptr; x = walk.next()) {
+            sum += *x;
+        }
+
+        bench::keep(&sum);
+    }
+
+    in.result = sum;
+}
+
+/** segmented_iter over std_list. */
+static void list_iter(Inputs *in, size_t n) {
+    uint64_t sum = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        bench::keep(&std_list);
+        sum = 0;
+        auto walk = std_list.iter();
+
+        for (const uint32_t *x = walk.next(); x != nullptr; x = walk.next()) {
+            sum += *x;
+        }
+
+        bench::keep(&sum);
+    }
+
+    in.result = sum;
+}
+
+/** Fills std_segmented and std_list with element_count elements 0 and up. */
+static void fill_sequences() {
+    for (size_t k = 0; k < harness::ELEMENT_COUNT; k++) {
+        _, Error e = std_segmented.push((uint32_t)k);
+        test::succeeded(e);
+        test::succeeded(std_list.push((uint32_t)k));
+    }
+}
+
+/** Frees std_segmented and std_list. */
+static void free_sequences() {
+    std_segmented.free();
+    std_list.free();
+}
+
+/** A contender's sequence: its name, and the functions that build it before a comparison and free it after. */
+struct Sequence {
+    const char *name;
+    void *(*build)(const Inputs *in);
+    void (*free)(void *sequence);
+}
+
+/** The contenders that read a sequence built before their comparison, in the table's order. */
+static const Sequence SEQUENCES[] = {
+    { "std::deque (C++)", cxx_segmented_new, cxx_segmented_free },
+    { "Vec (Rust)", rust_segmented_new, rust_segmented_free },
+};
+
+/**
+ * Compares std_loop on the row `label` with the C++ and Rust loops, each reading its own sequence, and with
+ * list_loop, std's List, all after the sequences are filled.
+ */
+static void compare_reads(const char *label, Loop std_loop, const Loop loops[2], Loop list_loop) {
+    fill_sequences();
+
+    for (size_t k = 0; k < sizeof(SEQUENCES) / sizeof(SEQUENCES[0]); k++) {
+        harness::inputs.sequence = SEQUENCES[k].build(&harness::inputs);
+        harness::measure(label, std_loop, SEQUENCES[k].name, loops[k]);
+        SEQUENCES[k].free(harness::inputs.sequence);
+    }
+
+    harness::measure(label, std_loop, "List (std)", list_loop);
+    free_sequences();
+}
+
+[[bench]] void segmented_pushes() {
+    harness::prepare();
+    const char *label = "SegmentedList push 1M u32";
+    harness::measure(label, segmented_push, "std::deque (C++)", cxx_segmented_push);
+    harness::measure(label, segmented_push, "Vec (Rust)", rust_segmented_push);
+    harness::measure(label, segmented_push, "List (std)", list_push);
+}
+
+[[bench]] void segmented_object_pushes() {
+    harness::prepare();
+    const char *label = "SegmentedList push 1M 32-byte";
+    harness::measure(label, segmented_push_objects, "std::deque (C++)", cxx_segmented_push_objects);
+    harness::measure(label, segmented_push_objects, "Vec (Rust)", rust_segmented_push_objects);
+    harness::measure(label, segmented_push_objects, "List (std)", list_push_objects);
+}
+
+[[bench]] void segmented_arena_pushes() {
+    harness::prepare();
+    harness::measure("SegmentedList push 2x500K, arena", segmented_arena, "List (std)", list_arena);
+}
+
+[[bench]] void segmented_reads() {
+    harness::prepare();
+    const Loop loops[] = { cxx_segmented_at, rust_segmented_at };
+    compare_reads("SegmentedList at, 1M u32", segmented_at, loops, list_at);
+}
+
+[[bench]] void segmented_walks() {
+    harness::prepare();
+    const Loop loops[] = { cxx_segmented_iter, rust_segmented_iter };
+    compare_reads("SegmentedList iter, 1M u32", segmented_iter, loops, list_iter);
+}
+
+/** Runs each of `count` loops with n and checks that it answers as the first, std's SegmentedList, does. */
+static void check_alike(const char *work, const char *const *names, const Loop *loops, size_t count, size_t n) {
+    harness::run(loops[0], n);
+    uint64_t ours = harness::inputs.result;
+    test::checkf(ours != harness::UNSET, "%s: SegmentedList writes no answer", work);
+
+    for (size_t k = 1; k < count; k++) {
+        harness::run(loops[k], n);
+        test::checkf(harness::inputs.result == ours, "%s, %s: %llu, SegmentedList %llu", work, names[k],
+                     (unsigned long long)harness::inputs.result, (unsigned long long)ours);
+    }
+}
+
+/** The names of the push works' sides, in their loops' order. */
+static const char *const PUSHERS[] = { "SegmentedList", "std::deque", "Vec", "List" };
+
+[[test]] void pushes_alike() {
+    harness::prepare();
+    const Loop loops[] = { segmented_push, cxx_segmented_push, rust_segmented_push, list_push };
+    check_alike("push", PUSHERS, loops, 4, 2);    // 2: a second list, after the first is freed
+}
+
+[[test]] void object_pushes_alike() {
+    harness::prepare();
+    const Loop loops[] = { segmented_push_objects, cxx_segmented_push_objects, rust_segmented_push_objects,
+                           list_push_objects };
+    check_alike("push objects", PUSHERS, loops, 4, 2);
+}
+
+[[test]] void arena_pushes_alike() {
+    harness::prepare();
+    const char *const names[] = { "SegmentedList", "List" };
+    const Loop loops[] = { segmented_arena, list_arena };
+    check_alike("arena", names, loops, 2, 2);    // 2: lists made again after the reset
+    test::equal<uint64_t>(harness::inputs.result, harness::ELEMENT_COUNT);
+}
+
+/** check_alike of a read work, each contender's sequence built for its run alone. */
+static void reads_alike(const char *work, Loop std_loop, const Loop loops[2], Loop list_loop, size_t n) {
+    fill_sequences();
+    const char *const names[] = { "SegmentedList", "List" };
+    const Loop own[] = { std_loop, list_loop };
+    check_alike(work, names, own, 2, n);
+    uint64_t ours = harness::inputs.result;
+
+    for (size_t k = 0; k < sizeof(SEQUENCES) / sizeof(SEQUENCES[0]); k++) {
+        harness::inputs.sequence = SEQUENCES[k].build(&harness::inputs);
+        harness::run(loops[k], n);
+        test::checkf(harness::inputs.result == ours, "%s, %s: %llu, SegmentedList %llu", work, SEQUENCES[k].name,
+                     (unsigned long long)harness::inputs.result, (unsigned long long)ours);
+        SEQUENCES[k].free(harness::inputs.sequence);
+    }
+
+    free_sequences();
+}
+
+[[test]] void reads_alike_at() {
+    harness::prepare();
+    const Loop loops[] = { cxx_segmented_at, rust_segmented_at };
+    reads_alike("at", segmented_at, loops, list_at, 99999);    // 99,999 reads: past the 65,536 indexes, so they wrap
+}
+
+[[test]] void reads_alike_iter() {
+    harness::prepare();
+    const Loop loops[] = { cxx_segmented_iter, rust_segmented_iter };
+    reads_alike("iter", segmented_iter, loops, list_iter, 2);
+    test::equal<uint64_t>(harness::inputs.result, 499999500000);    // 0 + 1 + ... + 999,999
+}

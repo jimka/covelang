@@ -24,6 +24,8 @@ enum : size_t {
     DEQUE_COUNT = 100000,   // the deque's elements for the pushes and the reads, as INT_COUNT
     BIT_COUNT = 1048576,    // the bit sets' bits: 128 KiB per set, in L2, as tests/std's bitset benchmarks
     SPARSE_ODDS = 100,      // the sparse bit set holds each bit with odds 1 in SPARSE_ODDS
+    ELEMENT_COUNT = 1000000,        // the segmented list works' elements: 4 MB of uint32_t, larger than the L2 cache
+    ELEMENT_INDEX_COUNT = 65536,    // their random reads' indexes: a power of two, for a mask in every language
 };
 
 /** What run stores in inputs.result before a loop runs: no loop's answer on these inputs, so a silent loop fails. */
@@ -126,6 +128,9 @@ static uint64_t bit_sparse[BIT_COUNT / 64];
 
 /** The bit set works' integers, each below BIT_COUNT. */
 static uint32_t bit_indices[BIT_COUNT];
+
+/** The segmented list reads' indexes, each below ELEMENT_COUNT. */
+static uint32_t element_indexes[ELEMENT_INDEX_COUNT];
 
 /** Random code points from U+0020 to U+007E, one byte each. */
 char ascii[TEXT_SIZE];
@@ -293,6 +298,11 @@ void prepare() {
         bit_indices[i] = (uint32_t)(next() % BIT_COUNT);
     }
 
+    // Last, after the bit sets' inputs, so that every earlier input stays as it was.
+    for (size_t i = 0; i < ELEMENT_INDEX_COUNT; i++) {
+        element_indexes[i] = (uint32_t)(next() % ELEMENT_COUNT);
+    }
+
     inputs = (Inputs){
         .ints = ints, .sorted = sorted, .int_count = INT_COUNT, .records = records, .popped = popped,
         .integers = integers, .doubles = doubles, .number_count = NUMBER_COUNT,
@@ -306,6 +316,7 @@ void prepare() {
         .diagnostics = diagnostics[0], .diagnostic_lengths = diagnostic_lengths, .sink = "/dev/null",
         .bytes = bytes, .indexes = indexes, .index_count = INDEX_COUNT,
         .bit_a = bit_a, .bit_b = bit_b, .bit_sparse = bit_sparse, .bit_indices = bit_indices, .bit_count = BIT_COUNT,
+        .element_indexes = element_indexes, .element_index_count = ELEMENT_INDEX_COUNT, .element_count = ELEMENT_COUNT,
     };
 
     make_diagnostics();

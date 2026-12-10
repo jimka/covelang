@@ -392,6 +392,39 @@ void bits_walk(Inputs *in, size_t n, const Bits &s) {
     }
 }
 
+/**
+ * n times, a fresh std::deque<T> given in->element_count pushes of element k, then destroyed; the last deque's middle
+ * element, read by Answer.
+ */
+template <class T, T (*Element)(size_t), uint64_t (*Answer)(const T &)> void segmented_pushes(Inputs *in, size_t n) {
+    uint64_t answer = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        std::deque<T> q;
+
+        for (size_t k = 0; k < in->element_count; k++) {
+            q.push_back(Element(k));
+        }
+
+        keep(&q);
+        answer = Answer(q[in->element_count / 2]);
+    }
+
+    in->result = answer;
+}
+
+/** Element k of the uint32_t pushes. */
+uint32_t segmented_u32(size_t k) { return static_cast<uint32_t>(k); }
+
+/** The answer of a uint32_t element: itself. */
+uint64_t segmented_u32_answer(const uint32_t &x) { return x; }
+
+/** Element k of the Object pushes: k in every field. */
+Object segmented_object(size_t k) { return Object{k, k, k, k}; }
+
+/** The answer of an Object: its d. */
+uint64_t segmented_object_answer(const Object &x) { return x.d; }
+
 } // namespace
 
 /** std::sort of a copy of in->ints, n times; the last copy stays sorted in in->sorted. */
@@ -646,6 +679,61 @@ extern "C" void cxx_bits_walk_sparse(Inputs *in, size_t n) {
 extern "C" void cxx_bits_walk_dense(Inputs *in, size_t n) {
     load_bits(in);
     bits_walk(in, n, bits_a);
+}
+
+/** segmented_pushes of uint32_t. */
+extern "C" void cxx_segmented_push(Inputs *in, size_t n) {
+    segmented_pushes<uint32_t, segmented_u32, segmented_u32_answer>(in, n);
+}
+
+/** segmented_pushes of Objects. */
+extern "C" void cxx_segmented_push_objects(Inputs *in, size_t n) {
+    segmented_pushes<Object, segmented_object, segmented_object_answer>(in, n);
+}
+
+/** A std::deque<uint32_t> of in->element_count elements 0 and up. */
+extern "C" void *cxx_segmented_new(const Inputs *in) {
+    auto *q = new std::deque<uint32_t>;
+
+    for (size_t k = 0; k < in->element_count; k++) {
+        q->push_back(static_cast<uint32_t>(k));
+    }
+
+    return q;
+}
+
+/** Frees a deque of cxx_segmented_new. */
+extern "C" void cxx_segmented_free(void *sequence) { delete static_cast<std::deque<uint32_t> *>(sequence); }
+
+/** n reads of in->sequence by operator[] at in->element_indexes, wrapping; the sum of the elements read. */
+extern "C" void cxx_segmented_at(Inputs *in, size_t n) {
+    const auto &q = *static_cast<const std::deque<uint32_t> *>(in->sequence);
+    uint64_t sum = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        sum += q[in->element_indexes[i & (in->element_index_count - 1)]];
+    }
+
+    in->result = sum;
+}
+
+/** n times, the sum of in->sequence's elements through a range-for; the last sum. */
+extern "C" void cxx_segmented_iter(Inputs *in, size_t n) {
+    const auto *q = static_cast<const std::deque<uint32_t> *>(in->sequence);
+    uint64_t sum = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        keep(q);
+        sum = 0;
+
+        for (uint32_t x : *q) {
+            sum += x;
+        }
+
+        keep(&sum);
+    }
+
+    in->result = sum;
 }
 
 /** A map of in's keys, a std::unordered_map with std::hash. */
