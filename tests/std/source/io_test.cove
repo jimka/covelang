@@ -16,6 +16,7 @@ import std::posix::unistd;
 import std::string { Str, String, Writer };
 import std::fmt;
 import std::test;
+import posix_streams;
 import c "fcntl.h";
 
 /** A temporary file holding "first\nsecond", 12 bytes, rewound to its start; the test stops if it cannot be made. */
@@ -423,6 +424,7 @@ static long reached(io::File *file) {
     test::succeeded(fw.error());
     test::check(fw.flush().is(EBADF, error::ERRNO));
     test::check(fw.error().is(EBADF, error::ERRNO));
+    test::check(cio::ferror(in) == 0);    // the writer keeps the failure; the stream's error indicator stays clear
 
     // Every later write, an empty one too, writes nothing and returns the same Error.
     errno = 0;
@@ -461,4 +463,148 @@ static long reached(io::File *file) {
     test::check(w.write_byte('y').is(EBADF, error::ERRNO));
     test::check(fw.error().is(EBADF, error::ERRNO));
     test::check(!in.close().failed());
+}
+
+[[test]] void a_file_writer_drain_comes_between_the_streams_own_writes() {
+    io::File *file, io::Error opened = io::temp_file();
+    test::succeeded(opened);
+    char buffer[4];
+    io::FileWriter fw = io::FileWriter::make(file, buffer, sizeof buffer);
+
+    // "ab" and "c" reach the stream's buffer, around a seek, after which glibc keeps the stream's position.
+    test::succeeded(file.write("ab"));
+    test::succeeded(file.seek(0, io::FROM_CURRENT));
+    test::succeeded(file.write("c"));
+
+    // "defg" fills the writer's buffer; "h" drains it: the stream's "c" first, then "defg".
+    test::succeeded(fw.write("defg"));
+    test::succeeded(fw.write("h"));
+    test::equal<long>(reached(file), 7);
+
+    // The stream's next write and seek follow the drained bytes; flush adds "h" after them.
+    test::succeeded(file.write("ij"));
+    test::succeeded(file.seek(0, io::FROM_CURRENT));
+    test::equal<long>(reached(file), 9);
+    test::succeeded(fw.flush());
+    test::equal<long>(reached(file), 10);
+
+    char got[16];
+    test::equal_text(contents(file, got, sizeof got), "abcdefgijh");
+    test::succeeded(file.close());
+}
+
+[[test]] void a_file_writer_over_a_stream_with_no_descriptor_writes_through_the_stream() {
+    char memory[16] = {};
+    io::File *file = posix_streams::fmemopen(memory, sizeof memory, "w");
+    test::require(file != nullptr);
+    test::equal<int>(posix_io::fileno(file), -1);
+    char buffer[4];
+    io::FileWriter fw = io::FileWriter::make(file, buffer, sizeof buffer);
+    test::succeeded(fw.write("abc"));
+    test::succeeded(fw.write("defgh"));
+    test::succeeded(fw.flush());
+    test::equal_c_text(memory, "abcdefgh");
+
+    // flush() leaves nothing in the stream's own buffer: "ij" reaches the memory before the stream closes.
+    test::succeeded(fw.write("ij"));
+    test::succeeded(fw.flush());
+    test::equal_c_text(memory, "abcdefghij");
+    test::succeeded(file.close());
+}
+
+[[test]] void a_file_writer_drain_fails_when_the_streams_own_bytes_cannot_be_flushed() {
+    io::File *full, io::Error opened = io::open_file("/dev/full", io::WRITE);
+    test::succeeded(opened);
+    char buffer[4];
+    io::FileWriter fw = io::FileWriter::make(full, buffer, sizeof buffer);
+
+    // "xy" waits in the stream's buffer; the drain flushes it first, /dev/full refuses it, and the writer keeps that.
+    test::succeeded(full.write("xy"));
+    test::succeeded(fw.write("abcd"));
+    test::check(fw.write("e").is(ENOSPC, error::ERRNO));
+    test::check(fw.flush().is(ENOSPC, error::ERRNO));
+    (void)full.close();    // may fail too, for the bytes the stream still holds
+}
+
+[[test]] void a_file_writer_over_a_full_stream_with_no_descriptor_keeps_the_failure() {
+    char memory[4] = {};
+    io::File *file = posix_streams::fmemopen(memory, sizeof memory, "w");
+    test::require(file != nullptr);
+    char buffer[4];
+    io::FileWriter fw = io::FileWriter::make(file, buffer, sizeof buffer);
+
+    // "abc" fits the memory; "defgh" goes to the stream by fwrite, and the fflush after it finds no room.
+    test::succeeded(fw.write("abc"));
+    test::check(fw.write("defgh").is(ENOSPC, error::ERRNO));
+    test::check(fw.flush().is(ENOSPC, error::ERRNO));
+    (void)file.close();    // may fail too, for the bytes the stream still holds
+}
+
+[[test]] void a_file_writer_drain_fails_when_the_stream_cannot_flush_its_own_bytes() {
+    // A pipe that has room for one byte more, through a stream: the stream's own "xy" cannot be flushed, while the
+    // writer's "a" could be written, so only the drain's fflush before its write reports the failure.
+    int ends[2];
+    test::require(unistd::pipe(ends) == 0);
+    test::require(fcntl(ends[1], F_SETFL, O_NONBLOCK) == 0);
+    size_t room = 0;
+
+    while (unistd::write(ends[1], "0", 1) == 1) {
+        room++;
+    }
+
+    char drained[4096];
+
+    for (size_t left = room; left != 0;) {
+        ssize_t got = unistd::read(ends[0], drained, left < sizeof drained ? left : sizeof drained);
+        test::require(got > 0);
+        left -= (size_t)got;
+    }
+
+    // Byte by byte, so that the last page of the pipe keeps room for exactly one.
+    for (size_t i = 1; i < room; i++) {
+        test::require(unistd::write(ends[1], "0", 1) == 1);
+    }
+
+    io::File *out = posix_streams::fdopen(ends[1], "w");
+    test::require(out != nullptr);
+    char buffer[1];
+    io::FileWriter fw = io::FileWriter::make(out, buffer, sizeof buffer);
+    test::succeeded(out.write("xy"));
+    test::succeeded(fw.write("a"));
+    test::check(fw.flush().is(EAGAIN, error::ERRNO));
+    (void)out.close();    // may fail too, for the bytes the stream still holds
+    test::require(unistd::close(ends[0]) == 0);
+}
+
+[[test]] void a_file_writer_that_succeeds_leaves_errno_as_it_was() {
+    io::File *file, io::Error opened = io::temp_file();
+    test::succeeded(opened);
+    char buffer[4];
+    io::FileWriter fw = io::FileWriter::make(file, buffer, sizeof buffer);
+    test::succeeded(fw.write("abcd"));
+
+    // EDOM, which no write sets, survives a drain and a flush that succeed: no library call sets errno to 0 (C 7.5).
+    errno = EDOM;
+    io::Error drained = fw.write("e");
+    int after_drain = errno;
+    io::Error flushed = fw.flush();
+    int after_flush = errno;
+    test::succeeded(drained);
+    test::succeeded(flushed);
+    test::equal<int>(after_drain, EDOM);
+    test::equal<int>(after_flush, EDOM);
+    test::succeeded(file.close());
+
+    // The same through a stream with no descriptor, whose fileno sets errno before the drain's fwrite.
+    char memory[16] = {};
+    io::File *stream = posix_streams::fmemopen(memory, sizeof memory, "w");
+    test::require(stream != nullptr);
+    io::FileWriter mw = io::FileWriter::make(stream, buffer, sizeof buffer);
+    test::succeeded(mw.write("abcd"));
+    errno = EDOM;
+    drained = mw.write("e");
+    after_drain = errno;
+    test::succeeded(drained);
+    test::equal<int>(after_drain, EDOM);
+    test::succeeded(stream.close());
 }

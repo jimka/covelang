@@ -1,0 +1,12 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// Streams for io_test through fmemopen and fdopen, which -std=c2x hides; a test file takes no [[export]].
+import std::libc::io;
+
+/** fmemopen (POSIX): a stream with no descriptor over the `size` bytes at `buffer`; null, with errno, on failure. */
+[[export("fmemopen")]] FILE *fmemopen(void *buffer, size_t size, const char *mode);
+
+/** fdopen (POSIX): a stream over the open descriptor `fd`, which it then owns; null, with errno, on failure. */
+[[export("fdopen")]] FILE *fdopen(int fd, const char *mode);
