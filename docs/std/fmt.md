@@ -117,8 +117,8 @@ A caller who needs a C or Cove float literal, where `100` would be an integer, c
 | `b.printf` | a scan of the format, copying literal runs into the builder while it scans; per conversion it reads itself, a `va_arg` and an append; at any other conversion, `vsnprintf` for the rest of the format, twice when the text does not fit the room ([below](#formatted-appends)) |
 | importing `std::fmt` | the table links into the executable unless link-time optimization drops it unused, as the release profile's default `lto = true` does; nothing runs at startup |
 
-At default flags in [How std compares](../performance.md#results), `format_int` takes 5.40 ns where `snprintf`'s
-`%lld` takes 24.58, and `format_double` 16.56 ns where `%.17g` takes 325.66, each pair measured together.
+At default flags in [How std compares](../performance.md#results), `format_int` takes 4.88 ns where `snprintf`'s
+`%lld` takes 26.10, and `format_double` 16.48 ns where `%.17g` takes 312.14, each pair measured together.
 
 `%.17g` is the shortest format with which C's `printf` can promise that the text reads back, and it often writes more
 digits than needed: `0.10000000000000001` for `0.1`.
@@ -207,9 +207,9 @@ which writes into the builder's room and is called a second time, after a growth
   otherwise in the conversions `vsnprintf` takes.
 - The conversions `printf` reads itself do not read the locale; those `vsnprintf` writes read it as C's `printf` does.
 
-On a diagnostic line, `path:line:column: error: unknown name 'name'\n`, one `printf` takes 26.6 to 28.9 ns at default
-flags in [How std compares](../performance.md#results), against 67.19 for {fmt}'s `format_to`, 35.55 for Rust's
-`write!` and 61.83 for `snprintf`, each pair measured together, and the same line by eight appends 11.1 to 11.5 ns. A
+On a diagnostic line, `path:line:column: error: unknown name 'name'\n`, one `printf` takes 29.8 to 30.1 ns at default
+flags in [How std compares](../performance.md#results), against 68.67 for {fmt}'s `format_to`, 44.22 for Rust's
+`write!` and 60.35 for `snprintf`, each pair measured together, and the same line by eight appends 11.5 to 11.7 ns. A
 format parsed at compile time is faster than one read at run time, as Zig's
 `print` and {fmt}'s `FMT_COMPILE` are; Cove does not do that, and the direct appends are the faster path.
 
@@ -335,8 +335,8 @@ zero with no error.
 | `parse_float` | as `parse_double`, with at most 113 digits on the exact path |
 | importing `std::fmt` | the table of powers of ten holds 667 powers, from 10^-342 to 10^324, 10,672 bytes, which parsing shares with formatting |
 
-At default flags in [How std compares](../performance.md#results), `parse_double` takes 14.63 ns where `strtod` takes
-86.68, and `parse_int` 10.41 ns where `strtoll` takes 11.56, each pair measured together. On 64 texts of 781 digits,
+At default flags in [How std compares](../performance.md#results), `parse_double` takes 15.72 ns where `strtod` takes
+94.07, and `parse_int` 5.74 ns where `strtoll` takes 12.21, each pair measured together. On 64 texts of 781 digits,
 each the exact halfway point between two doubles from 1e-300 to 1e270, `cove test --bench --filter against_strto` in
 the repository's `tests/std` gave `parse_double` 489.17 ns against `strtod`'s 1036.64 in plan
 `std-parsing-follow-ups`'s measurements (2026-12-05, clang 20).
