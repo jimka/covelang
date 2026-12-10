@@ -4,10 +4,11 @@
 
 // std::hash: the trait Hash, which map keys implement, with impls for the built-in integer types, `void *`,
 // `const void *`, Str and String; one folded multiply for integer and pointer keys, as foldhash does; rapidhash V3 for
-// byte strings; and SipHash-1-3 for keys from untrusted input. See the standard library reference, docs/std/hash.md in
-// the Cove repository; CRC-32 is in std::hash::crc32. A Hash impl's outputs are for memory only and may change between
-// Cove versions; rapidhash's and siphash13's are the published algorithms' and never change. SipHash's reference code
-// (github.com/veorq/SipHash) is CC0. Its thin functions are `inline` (spec 7.5), and so is rapidhash up to 16 bytes.
+// byte strings; foldhash's string hash, with std's constants, for `Str` keys; and SipHash-1-3 for keys from untrusted
+// input. See the standard library reference, docs/std/hash.md in the Cove repository; CRC-32 is in std::hash::crc32. A
+// Hash impl's outputs are for memory only and may change between Cove versions; rapidhash's and siphash13's are the
+// published algorithms' and never change. SipHash's reference code (github.com/veorq/SipHash) is CC0. Its thin
+// functions are `inline` (spec 7.5), and so are rapidhash and a `Str`'s hash up to 16 bytes.
 import std::libc::assert;
 import std::libc::stddef { size_t };
 import std::libc::stdint;
@@ -109,18 +110,59 @@ impl Hash for void * { inline uint64_t hash(uint64_t seed) const { return word((
 /** Hashes a pointer to `const`'s address with `word`. */
 impl Hash for const void * { inline uint64_t hash(uint64_t seed) const { return word((uintptr_t)*self, seed); } }
 
-/** Hashes a `Str`'s bytes with `rapidhash`, so it hashes as a `String` of the same bytes. */
-impl Hash for Str { inline uint64_t hash(uint64_t seed) const { return rapidhash(self.data, self.len, seed); } }
+impl Hash for Str {
+    /**
+     * Hashes a `Str`'s bytes as foldhash does, with std's constants: up to 16 bytes with one folded multiply, above
+     * with foldhash's long path; then xors the top 16 bits into the low 16. A `String` of the same bytes hashes the
+     * same.
+     */
+    inline uint64_t hash(uint64_t seed) const {
+        size_t len = self.len;
 
-/** Hashes a `String`'s bytes with `rapidhash`, so it hashes as a `Str` of the same bytes. */
+        // Both paths end by xoring the top 16 bits into the low 16, which choose a group in tables up to 65,536 slots:
+        // one multiply leaves keys that differ only in their last bytes crowded there for some prefixes.
+        if (len > 16) {    // 16: the longest key of one multiply, as in foldhash and rapidhash's short path
+            uint64_t h = _fold_long(self.data, len, seed);
+
+            return h ^ h >> 48;
+        }
+
+        // Two reads, 8 or 4 bytes wide, that overlap or meet, or, under 4 bytes, rapidhash's first, middle and last.
+        const unsigned char *p = (const unsigned char *)self.data;
+        uint64_t a = 0;
+        uint64_t b = 0;
+
+        if (len >= 8) {
+            a = _read64(p);
+            b = _read64(p + len - 8);
+        } else if (len >= 4) {
+            a = _read32(p);
+            b = _read32(p + len - 4);
+        } else if (len > 0) {
+            a = (uint64_t)p[0] << 45 | p[len - 1];    // 45: rapidhash's shift of the first byte
+            b = p[len >> 1];
+        }
+
+        // The seed rotated right by the length, so equal reads of different lengths differ; the mask keeps the shift
+        // below 64 at length 0. A static rotate_left is out of reach of this header copy (spec 7.5).
+        uint64_t s = seed ^ FOLD_LOW;
+        s = s >> len | s << ((64 - len) & 63);
+
+        uint64_t h = folded_multiply(a ^ RAPID_MIX, b ^ s);
+
+        return h ^ h >> 48;
+    }
+}
+
+/** Hashes a `String` as a `Str` of its bytes. */
 impl Hash for String { inline uint64_t hash(uint64_t seed) const { return self.as_str().hash(seed); } }
 
-/** The 4 bytes at `p` as a little-endian number, on any target. Internal to rapidhash and siphash13. */
+/** The 4 bytes at `p` as a little-endian number, on any target. Internal to rapidhash, siphash13 and `Str`'s hash. */
 inline uint64_t _read32(const unsigned char *p) {
     return (uint64_t)p[0] | (uint64_t)p[1] << 8 | (uint64_t)p[2] << 16 | (uint64_t)p[3] << 24;
 }
 
-/** The 8 bytes at `p` as a little-endian number, on any target. Internal to rapidhash and siphash13. */
+/** The 8 bytes at `p` as a little-endian number, on any target. Internal to rapidhash, siphash13 and `Str`'s hash. */
 inline uint64_t _read64(const unsigned char *p) { return _read32(p) | _read32(p + 4) << 32; }
 
 // rapidhash V3, ported from rapidhash.h at commit 1ae7842f59f25929a338e5a76e3fa350673e48e1 of
@@ -230,6 +272,82 @@ inline uint64_t rapidhash(const void *data, size_t size, uint64_t seed) {
     }
 
     return _rapid_finish(a, b, seed, size);
+}
+
+// foldhash's string hash, ported from foldhash 0.2.0 (github.com/orlp/foldhash) and altered: written in Cove, with
+// std's constants; up to 16 bytes it reads as rapidhash does under 4 bytes, xors RAPID_MIX into the first operand and
+// the seed, xored with FOLD_LOW and rotated by the length, into the second; both paths end with a last xor-shift. Its
+// notice:
+// Copyright (c) 2024 Orson Peters
+//
+// This software is provided 'as-is', without any express or implied warranty. In no event will the authors be held
+// liable for any damages arising from the use of this software.
+//
+// Permission is granted to anyone to use this software for any purpose, including commercial applications, and to alter
+// it and redistribute it freely, subject to the following restrictions:
+//
+// 1. The origin of this software must not be misrepresented; you must not claim that you wrote the original software.
+//    If you use this software in a product, an acknowledgment in the product documentation would be appreciated but is
+//    not required.
+//
+// 2. Altered source versions must be plainly marked as such, and must not be misrepresented as being the original
+//    software.
+//
+// 3. This notice may not be removed or altered from any source distribution.
+
+/**
+ * foldhash's long path of more than 16 bytes at `data` under `seed`, with std's constants, before the last xor-shift
+ * that a `Str`'s hash applies. Internal to `Str`'s hash.
+ */
+uint64_t _fold_long(const void *data, size_t size, uint64_t seed) {
+    assert(size > 16);    // debug builds only: the last steps read 16 bytes from each end
+
+    const unsigned char *p = data;
+    size_t len = size;
+    uint64_t s = seed ^ FOLD_LOW;    // foldhash's accumulator, rotated right by the length as the short path's seed
+    s = s >> (len & 63) | s << ((64 - len) & 63);
+
+    // Lane 0 starts at the accumulator, lanes 1 to 5 at it plus foldhash's seeds 1 to 5, here SECRETS[2] to [6].
+    uint64_t lanes[6] = { s, s + SECRETS[2], s + SECRETS[3], s + SECRETS[4], s + SECRETS[5], s + SECRETS[6] };
+
+    // Above 128 bytes, foldhash's blocks: 96 bytes in six lanes while more than 256 are left, then 64 in four while
+    // more than 128 are; each lane folds a word of the block's first half with the word half a block on, xored with
+    // FOLD_HIGH.
+    if (len > 128) {
+        if (len > 256) {
+            do {
+                for (int k = 0; k < 6; k++) {
+                    lanes[k] = folded_multiply(_read64(p + 8 * k) ^ lanes[k], _read64(p + 48 + 8 * k) ^ FOLD_HIGH);
+                }
+
+                p += 96;
+                len -= 96;
+            } while (len > 256);
+
+            lanes[0] ^= lanes[4];
+            lanes[1] ^= lanes[5];
+        }
+
+        do {
+            for (int k = 0; k < 4; k++) {
+                lanes[k] = folded_multiply(_read64(p + 8 * k) ^ lanes[k], _read64(p + 32 + 8 * k) ^ FOLD_HIGH);
+            }
+
+            p += 64;
+            len -= 64;
+        } while (len > 128);
+
+        lanes[0] ^= lanes[2];
+        lanes[1] ^= lanes[3];
+    }
+
+    // 16 to 128 bytes left: pair k, while 32k are left, folds 16 bytes from the start with 16 from the end.
+    for (size_t k = 0; k < 4 && len >= 32 * k; k++) {
+        lanes[0] = folded_multiply(_read64(p + 16 * k) ^ lanes[0], _read64(p + len - 16 - 16 * k) ^ FOLD_HIGH);
+        lanes[1] = folded_multiply(_read64(p + 16 * k + 8) ^ lanes[1], _read64(p + len - 8 - 16 * k) ^ FOLD_HIGH);
+    }
+
+    return lanes[0] ^ lanes[1];
 }
 
 /** A SipHash key of 128 bits: `k0` is its first 8 bytes read little-endian, `k1` the next 8, as the reference reads. */

@@ -5,6 +5,7 @@
 // std::hash (docs/std/hash.md): the folded multiply, the Hash impls directly and through a bound, and rapidhash and
 // SipHash against their references' vectors.
 import std::hash;
+import std::sort;
 import std::string { Str, String, Error };
 import std::types;
 import std::test;
@@ -94,22 +95,259 @@ static uint64_t through_bound<T: hash::Hash>(const T *key, uint64_t seed) { retu
 
     test::succeeded(short_string.append("hello"));
     test::succeeded(long_string.append(forty));
-    test::equal<uint64_t>(s.hash(0), 0x2E2D7651B45F7946);
-    test::equal<uint64_t>(short_string.hash(0), 0x2E2D7651B45F7946);
+    test::equal<uint64_t>(s.hash(0), 0xBFA72FCA2DA3F530);
+    test::equal<uint64_t>(short_string.hash(0), 0xBFA72FCA2DA3F530);
+    test::equal<uint64_t>(s.hash(1), 0x525DCCFBB3E61A54);
     test::equal<uint64_t>(long_string.hash(7), forty.hash(7));
-    test::equal<uint64_t>(long_string.hash(7), hash::rapidhash(b, 40, 7));
     test::check(s.hash(1) != s.hash(0));
     short_string.free();
     long_string.free();
 }
 
-// A zero-initialized Str, whose data is null, hashes as "", which rapidhash takes with a null pointer at size 0.
+// A zero-initialized Str, whose data is null, reads nothing, so it hashes as "".
 [[test]] void a_zero_str_hashes_as_the_empty_view() {
     Str z = {};
     Str e = "";
 
     test::equal<uint64_t>(z.hash(0), e.hash(0));
-    test::equal<uint64_t>(z.hash(0), hash::rapidhash(nullptr, 0, 0));
+    test::equal<uint64_t>(z.hash(0), 0x3841F612376721AD);
+}
+
+/** The values a `Str` of `fill_bytes()`'s first `size` bytes hashes to under seed 0 and under 0x0123456789ABCDEF. */
+struct StrRow {
+    size_t size;        // the length of the Str
+    uint64_t zero;      // its hash under seed 0
+    uint64_t seeded;    // its hash under 0x0123456789ABCDEF
+}
+
+/** Checks each row's `Str` of `fill_bytes()`'s bytes against the row's two hashes. */
+static void check_str_rows(const StrRow *rows, size_t count) {
+    const unsigned char *b = fill_bytes();
+
+    for (size_t i = 0; i < count; i++) {
+        Str s = { (const char *)b, rows[i].size };
+        uint64_t zero = s.hash(0);
+        uint64_t seeded = s.hash(0x0123456789ABCDEF);
+
+        test::checkf(zero == rows[i].zero && seeded == rows[i].seeded, "%zu bytes: %016llX %016llX", rows[i].size,
+                     (unsigned long long)zero, (unsigned long long)seeded);
+    }
+}
+
+[[test]] void short_strings_take_one_folded_multiply() {
+    // A C copy of the short path's formula gave these. The lengths reach each read: none, 1 to 3 bytes, 4 to 7, and 8
+    // to 16.
+    const StrRow rows[] = {
+        { 0, 0x3841F612376721AD, 0x5164013D6451914A },
+        { 1, 0xD8D4F36813AB2820, 0x28B2009EB228C8A5 },
+        { 2, 0xF5ED46560F2610DD, 0x192CB2B4A2067477 },
+        { 3, 0x272F83DD2E4B159B, 0xF6C7EBFE8C590A82 },
+        { 4, 0x0CA0CC89F5CD04E1, 0x06E8DA6DB921EFB0 },
+        { 5, 0x8D543C85E01690A9, 0xF0B6BA115041C985 },
+        { 7, 0xF02F7174BC26B2A7, 0x9B1E8ECBAEFB6EF7 },
+        { 8, 0xE191EED58E37E176, 0xD0D5E0FBBCD30E5A },
+        { 9, 0x5234D9056B928154, 0x68DBA75F3575C7E1 },
+        { 12, 0x040345A938AEDCAA, 0xDC972FEC077387C3 },
+        { 15, 0x1C976BE1D0BBC0C8, 0x3106B9ECF388CE0A },
+        { 16, 0x0AD39B2EE48BFBEE, 0x1796B835EBA8270B },
+    };
+
+    check_str_rows(rows, sizeof(rows) / sizeof(rows[0]));
+}
+
+[[test]] void long_strings_take_foldhashs_long_path() {
+    // A Rust copy of foldhash 0.2.0's hash_bytes_long with std's constants and a C copy agreed before the last
+    // xor-shift, and the C copy gave these after it. The lengths reach the tail's one to four pairs, each loop's first
+    // and second pass, and the six-lane loop's leftover.
+    const StrRow rows[] = {
+        { 17, 0x23C7F7FF5A24491F, 0xAF2CA970236DF8DB },
+        { 31, 0xA4052A1993CF5F95, 0x88E86B68406810FC },
+        { 32, 0x8C1B64B0B0AA788D, 0x6AC30810462ED7F8 },
+        { 63, 0x8961B036A88185AE, 0xFBDE0DBFFB997524 },
+        { 64, 0x4AA9BA263AFE698E, 0x5C5A81822F81F20A },
+        { 96, 0x1CCA389F5B65E116, 0xCC7F92DD5D06A7B2 },
+        { 128, 0x645F532A2C866CFE, 0x228FF7401EE54EF6 },
+        { 129, 0x4AF0D8DA6DEC615A, 0xC9FE278CEE327F94 },
+        { 256, 0x07E5AB75262C3B13, 0x8D51308EA55F01B3 },
+        { 257, 0xBCE527D1D9D829D0, 0x0F35ECF190B6292F },
+        { 353, 0x913EA795B40E2A15, 0x4410E5EDB270B219 },
+        { 600, 0x84E993A3DD0C10CB, 0xBF56439D5B4FA523 },
+    };
+
+    check_str_rows(rows, sizeof(rows) / sizeof(rows[0]));
+}
+
+/** The hashes of the key set `strings_spread_over_groups_and_tags` is checking, up to 65,536 of them. */
+static uint64_t spread_hashes[65536];
+
+/**
+ * Checks the first `n` of `spread_hashes`, the hashes of the key set `name`: no two are equal, no group of the 4,096
+ * that bits 4 to 15 choose holds more than `fullest`, and each of the 128 tags, the top 7 bits, is taken by `fewest`
+ * to `most` keys.
+ */
+static void check_spread(const char *name, size_t n, size_t fullest, size_t fewest, size_t most) {
+    static size_t groups[4096];    // 4,096 groups of 16 slots: a table of 65,536, as std::map takes them from bits 4 up
+    static size_t tags[128];       // 128: the values of the 7-bit tag a control byte stores
+
+    for (size_t g = 0; g < 4096; g++) {
+        groups[g] = 0;
+    }
+
+    for (size_t t = 0; t < 128; t++) {
+        tags[t] = 0;
+    }
+
+    for (size_t i = 0; i < n; i++) {
+        groups[spread_hashes[i] >> 4 & 4095]++;
+        tags[spread_hashes[i] >> 57]++;    // 57: 64 bits less the tag's 7
+    }
+
+    sort::sort<uint64_t>(spread_hashes, n);
+
+    for (size_t i = 1; i < n; i++) {
+        test::checkf(spread_hashes[i] != spread_hashes[i - 1], "%s: two keys hash to %016llX", name,
+                     (unsigned long long)spread_hashes[i]);
+    }
+
+    for (size_t g = 0; g < 4096; g++) {
+        test::checkf(groups[g] <= fullest, "%s: group %zu holds %zu keys", name, g, groups[g]);
+    }
+
+    for (size_t t = 0; t < 128; t++) {
+        test::checkf(tags[t] >= fewest && tags[t] <= most, "%s: tag %zu taken by %zu keys", name, t, tags[t]);
+    }
+}
+
+/** The hash under seed 0 of `prefix`, then `n` in decimal with at least `width` digits, then `suffix`. */
+static uint64_t numbered(Str prefix, size_t n, size_t width, Str suffix) {
+    char key[64];    // longer than any key the test makes: a 30-byte prefix and 5 digits
+    size_t len = 0;
+    char digits[20];    // 20: the decimal digits of SIZE_MAX
+    size_t count = 0;
+
+    for (size_t i = 0; i < prefix.len; i++) {
+        key[len] = prefix.data[i];
+        len++;
+    }
+
+    for (size_t m = n; m > 0 || count < width; m /= 10) {
+        digits[count] = (char)('0' + m % 10);
+        count++;
+    }
+
+    while (count > 0) {
+        count--;
+        key[len] = digits[count];
+        len++;
+    }
+
+    for (size_t i = 0; i < suffix.len; i++) {
+        key[len] = suffix.data[i];
+        len++;
+    }
+
+    Str s = { key, len };
+
+    return s.hash(0);
+}
+
+/** The state of map_test's xorshift64 generator, copied, so the identifiers are that test's. */
+static uint64_t identifier_state = 88172645463325252u;
+
+/** The next number of the copied generator. */
+static uint64_t next_identifier_draw() {
+    identifier_state ^= identifier_state << 13;
+    identifier_state ^= identifier_state >> 7;
+    identifier_state ^= identifier_state << 17;
+
+    return identifier_state;
+}
+
+/** Hashes map_test's 20,000 identifiers into `spread_hashes`: 2 to 11 random letters, then the index in base 36. */
+static void hash_identifiers() {
+    const char digits[] = "0123456789abcdefghijklmnopqrstuvwxyz";
+
+    for (size_t i = 0; i < 20000; i++) {
+        char key[16];    // 11 letters and 3 base-36 digits at most
+        size_t len = 0;
+        size_t letters = 2 + next_identifier_draw() % 10;    // map_test's draw: 2 to 11 letters
+
+        for (size_t k = 0; k < letters; k++) {
+            key[len] = (char)('a' + next_identifier_draw() % 26);
+            len++;
+        }
+
+        for (size_t n = i; ; n /= 36) {
+            key[len] = digits[n % 36];
+            len++;
+
+            if (n < 36) {
+                break;
+            }
+        }
+
+        Str s = { key, len };
+        spread_hashes[i] = s.hash(0);
+    }
+}
+
+[[test]] void strings_spread_over_groups_and_tags() {
+    // The bounds are a random function's, not the hash's outputs: its fullest group exceeds them with odds under 1 in
+    // 100, and its tag counts stay within about five standard deviations of the mean.
+    for (size_t n = 0; n < 65536; n++) {
+        char key[2] = { (char)(n & 255), (char)(n >> 8) };
+        Str s = { key, 2 };
+        spread_hashes[n] = s.hash(0);
+    }
+
+    check_spread("two bytes", 65536, 40, 400, 625);
+
+    hash_identifiers();
+    check_spread("identifiers", 20000, 18, 100, 215);
+
+    for (size_t n = 0; n < 65536; n++) {
+        spread_hashes[n] = numbered("std::", n, 1, "");
+    }
+
+    check_spread("std:: and a number", 65536, 40, 400, 625);
+
+    for (size_t n = 0; n < 65536; n++) {
+        spread_hashes[n] = numbered("", n, 1, ".cove");
+    }
+
+    check_spread("a number and .cove", 65536, 40, 400, 625);
+
+    for (size_t n = 0; n < 65536; n++) {
+        spread_hashes[n] = numbered("src/lib/std/", n, 1, "");
+    }
+
+    check_spread("src/lib/std/ and a number", 65536, 40, 400, 625);
+
+    for (size_t n = 0; n < 65536; n++) {
+        spread_hashes[n] = numbered("a_long_shared_prefix_for_keys_", n, 1, "");
+    }
+
+    check_spread("a long prefix and a number", 65536, 40, 400, 625);
+
+    const char symbols[] = "abcdefghijklmnopqrstuvwxyz0123456789";
+
+    for (size_t n = 0; n < 46656; n++) {    // 46,656: 36 symbols in each of the last three bytes
+        char key[16] = "kkkkkkkkkkkkk";
+        key[13] = symbols[n % 36];
+        key[14] = symbols[n / 36 % 36];
+        key[15] = symbols[n / 1296];    // 1,296: 36 squared
+        Str s = { key, 16 };
+        spread_hashes[n] = s.hash(0);
+    }
+
+    check_spread("13 k's and three symbols", 46656, 32, 270, 460);
+
+    // Keys that differ only in their last digits: without the last xor-shift, this prefix's fullest group held 18.
+    for (size_t n = 0; n < 10000; n++) {
+        spread_hashes[n] = numbered("qoedkymq", n, 4, "");
+    }
+
+    check_spread("qoedkymq and 4 digits", 10000, 12, 0, 10000);
 }
 
 [[test]] void the_bound_calls_each_impl() {
@@ -124,8 +362,8 @@ static uint64_t through_bound<T: hash::Hash>(const T *key, uint64_t seed) { retu
     test::equal<uint64_t>(through_bound<int>(&i, 0), hash::word(5, 0));
     test::equal<uint64_t>(through_bound<uint128_t>(&wide, 0), 0xBC548987AD0779CC);
     test::equal<uint64_t>(through_bound<void *>(&p, 3), hash::word((uintptr_t)&x, 3));
-    test::equal<uint64_t>(through_bound<Str>(&s, 0), 0x2E2D7651B45F7946);
-    test::equal<uint64_t>(through_bound<String>(&owned, 0), 0x2E2D7651B45F7946);
+    test::equal<uint64_t>(through_bound<Str>(&s, 0), 0xBFA72FCA2DA3F530);
+    test::equal<uint64_t>(through_bound<String>(&owned, 0), 0xBFA72FCA2DA3F530);
     owned.free();
 }
 
@@ -232,7 +470,7 @@ static const uint64_t SIP24[64] = {
 }
 
 [[bench]] void rapidhash_16_bytes() {
-    static unsigned char key[16];    // 16 bytes: the longest key of rapidhash's short path, a typical map key
+    static unsigned char key[16];    // 16 bytes: the longest key of rapidhash's short path
 
     bench::Bench b = bench::start("rapidhash 16 bytes");
 
@@ -240,6 +478,36 @@ static const uint64_t SIP24[64] = {
         for (size_t i = 0; i < n; i++) {
             bench::keep(key);
             uint64_t h = hash::rapidhash(key, sizeof(key), 0);
+            bench::keep(&h);
+        }
+    }
+}
+
+[[bench]] void str_hash_16_bytes() {
+    static char key[16];    // 16 bytes: the longest key of a Str's short path, a typical map key
+
+    bench::Bench b = bench::start("Str hash 16 bytes");
+
+    for (size_t n = b.next(); n > 0; n = b.next()) {
+        for (size_t i = 0; i < n; i++) {
+            bench::keep(key);
+            Str s = { key, sizeof(key) };
+            uint64_t h = s.hash(0);
+            bench::keep(&h);
+        }
+    }
+}
+
+[[bench]] void str_hash_64_bytes() {
+    static char key[64];    // 64 bytes: a long path or qualified name, which takes foldhash's long path
+
+    bench::Bench b = bench::start("Str hash 64 bytes");
+
+    for (size_t n = b.next(); n > 0; n = b.next()) {
+        for (size_t i = 0; i < n; i++) {
+            bench::keep(key);
+            Str s = { key, sizeof(key) };
+            uint64_t h = s.hash(0);
             bench::keep(&h);
         }
     }
