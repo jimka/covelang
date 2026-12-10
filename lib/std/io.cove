@@ -19,6 +19,7 @@ import std::libc::errno { ENAMETOOLONG, EINTR };
 import std::posix::io as posix_io;    // fileno, flockfile and funlockfile, for FileWriter's drains
 import std::posix::unistd;            // write(2) and ssize_t; std::io's own write hides C's, so unistd::write
 import std::string { Str, Writer, WriterFunctions };
+import std::slice { Slice };
 // Importers get these six stdio.h names, io::Error, the type of every function's last result, with its methods,
 // io::Writer, the type FileWriter's writer() returns, and io::Str, the type of text, which read_line returns.
 export { FILE, stdin, stdout, stderr, EOF, size_t, Error, Writer, Str };
@@ -108,6 +109,9 @@ impl FileWriter {
 
         return (Self){ buffer, 0, size, file, (Error){} };
     }
+
+    /** `make` behind the caller's array `buffer`, its length the size: `FileWriter::over(file, buffer)`. */
+    static inline Self over(File *file, Slice<char> buffer) { return Self::make(file, buffer.data, buffer.len); }
 
     /**
      * Writes `text`: into the buffer when it fits, else through `_flush_and_write`. Returns the first failure, or
@@ -371,6 +375,9 @@ impl File {
 
         return (Str){ line, strlen(line) }, (Error){};
     }
+
+    /** `read_line` into the caller's array `buffer`, its length the size: `f.read_line_slice(line)`. */
+    inline (Str, Error) read_line_slice(Slice<char> buffer) { return self.read_line(buffer.data, buffer.len); }
 
     /**
      * Reads up to `size` bytes into `buffer`, as `fread` does with items of 1 byte: the number read, less at end of

@@ -160,6 +160,22 @@ static void agree(const char *label, Str bytes, bool ok, size_t len, size_t coun
     test::equal_text(back.as_str(), text.as_str());
 }
 
+[[test]] void slice_versions() {
+    const uint16_t units[] = { 0x68, 0x69 };
+    const uint32_t points[] = { 0x48, 0xE9 };
+    char out[8];
+    test::equal<size_t>(simdutf::from_utf16_length_slice(units), 2);
+
+    simdutf::Utf8 hi, Error e = simdutf::from_utf16_slice(units, out);
+    test::succeeded(e);
+    test::equal_text(hi.as_str(), "hi");
+
+    simdutf::Utf8 he, Error f = simdutf::from_utf32_slice(points, out);
+    test::succeeded(f);
+    test::equal<size_t>(he.len, 3);
+    test::equal_text(he.as_str(), "H\xC3\xA9");
+}
+
 [[test]] void utf32_invalid() {
     const uint32_t too_big[] = { 0x41, 0x110000 };
     const uint32_t surrogate[] = { 0xD800 };

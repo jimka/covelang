@@ -14,6 +14,7 @@ import std::libc::string;
 import std::mem { Allocator };
 import std::ops;
 import std::list;
+import std::slice { Slice };
 import std::string::search;
 // Importers get size_t, and string::Error, the result of every growth, with its methods.
 export { size_t, Error };
@@ -577,6 +578,11 @@ impl Builder {
      */
     static inline Self over(char *buffer, size_t size, const Allocator *alloc) {
         return size == 0 ? Self::make(alloc) : (Self){ buffer, 0, size - 1, (uintptr_t)alloc, (Error){} };
+    }
+
+    /** `over` the caller's array `buffer`, its length the size: `Builder::over_slice(local, alloc)`. */
+    static inline Self over_slice(Slice<char> buffer, const Allocator *alloc) {
+        return Self::over(buffer.data, buffer.len, alloc);
     }
 
     /** The bytes of text. */

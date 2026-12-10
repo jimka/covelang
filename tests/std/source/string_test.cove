@@ -1240,6 +1240,21 @@ static void fill_and_empty(Counter *counter, String *s, Str text, size_t capacit
     test::equal_text(b.as_str(), "abcdefghijklmno");
 }
 
+[[test]] void builder_over_an_array() {
+    char line[16];
+    Builder b = Builder::over_slice(line, &mem::failing);
+    b.append("built");
+    test::succeeded(b.error());
+    test::check(b.as_str().data == line);
+    test::equal_c_text(b.data(), "built");
+
+    // Ten more bytes fit beside the terminator; the sixteenth byte does not.
+    b.append("0123456789");
+    test::succeeded(b.error());
+    b.append_byte('x');
+    test::check(b.error().is(OUT_OF_MEMORY, STD));
+}
+
 [[test]] void a_builder_moves_out_of_its_buffer_and_never_frees_it() {
     Counter counter = {};
     Allocator counted = { &counter, &counted_functions };

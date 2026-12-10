@@ -992,6 +992,38 @@ static int never_called_pairs([[maybe_unused]] const Pair *a, [[maybe_unused]] c
     test::succeeded(none.sort_stable(nullptr));
 }
 
+/** The ascending order of two `int`s for `search_with`: negative, 0 or positive as `*a` is below, at or above `*k`. */
+static int ascending(const int *a, const int *k) {
+    return (*a > *k) - (*a < *k);
+}
+
+[[test]] void slice_methods_sort_an_array() {
+    int a[] = { 5, 3, 8, 1, 9, 2 };
+    a[:].sort_with(descending);
+    test::check(memcmp(a, (int[]){ 9, 8, 5, 3, 2, 1 }, sizeof a) == 0);
+    a[2:].heapsort(sort::less<int>);
+    test::check(memcmp(a, (int[]){ 9, 8, 1, 2, 3, 5 }, sizeof a) == 0);
+    a[:3].small_sort(sort::less<int>);
+    test::check(memcmp(a, (int[]){ 1, 8, 9, 2, 3, 5 }, sizeof a) == 0);
+
+    int c[40];
+    int scratch[48];
+
+    for (int i = 0; i < 40; i++) {
+        c[i] = (i * 17) % 40;
+    }
+
+    c[:].sort_stable_scratch(scratch, sort::less<int>);
+
+    for (int i = 0; i < 40; i++) {
+        test::equal<int>(c[i], i);
+    }
+
+    size_t at, bool found = c[:].search_with<int>(31, ascending);
+    test::equal<size_t>(at, 31);
+    test::check(found);
+}
+
 [[bench]] void sorts_100000_ints() {
     prepare(LARGE, RANDOM);
     bench::Bench b = bench::compare("sort::sort<int>", "qsort");
