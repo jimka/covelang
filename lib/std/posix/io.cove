@@ -8,3 +8,9 @@ import std::libc::io;
 
 /** The file descriptor `stream` reads and writes through; -1, with `errno` set, when it has none (POSIX). */
 [[export("fileno")]] int fileno(FILE *stream);
+
+/** Takes `stream`'s lock for the calling thread, which may hold it already; each call needs a `funlockfile` (POSIX). */
+[[export("flockfile")]] void flockfile(FILE *stream);
+
+/** Gives back one `flockfile` of `stream` by the calling thread (POSIX). */
+[[export("funlockfile")]] void funlockfile(FILE *stream);

@@ -3,7 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::io: files and the standard streams over stdio.h, as an API of its own that passes on only the stdio.h names it
-// lists, and FileWriter, a stream behind string::Writer; see the standard library reference, docs/std/io.md in the
+// lists, and FileWriter, a stream behind string::Writer, which drains its buffer with write(2) on the stream's
+// descriptor; see the standard library reference, docs/std/io.md in the
 // Cove repository. Text is a Str (std::string), written with its length; formats stay C strings. Paths are Str too,
 // passed to C through to_c_path, which copies one with a null byte into a PathBuffer. Every function that can fail
 // returns its values, then an Error (std::error), read from errno only when the C call failed. Its functions are
@@ -14,7 +15,9 @@ import std::libc::assert;
 import std::libc::limits { INT_MAX };
 import std::libc::string as cstring;    // strlen, memchr and memcpy; `as`, since std::string binds `string`
 import std::error { Error };
-import std::libc::errno { ENAMETOOLONG };
+import std::libc::errno { ENAMETOOLONG, EINTR };
+import std::posix::io as posix_io;    // fileno, flockfile and funlockfile, for FileWriter's drains
+import std::posix::unistd;            // write(2) and ssize_t; std::io's own write hides C's, so unistd::write
 import std::string { Str, Writer, WriterFunctions };
 // Importers get these six stdio.h names, io::Error, the type of every function's last result, with its methods,
 // io::Writer, the type FileWriter's writer() returns, and io::Str, the type of text, which read_line returns.
@@ -81,7 +84,9 @@ inline (const char *, Error) to_c_path(Str path, PathBuffer *buffer) {
 /**
  * A stream behind a buffer of the caller's and the Writer interface, which keeps the first failure of its writes:
  * stdio keeps only an indicator, not errno's value, and tries later writes again. A write is copied into the buffer
- * when it fits, and the stream is written only when the buffer must drain. Nothing flushes by itself: call `flush()`
+ * when it fits, and the stream is written only when the buffer must drain: the stream is flushed, so its own bytes
+ * come first, then the buffer goes to its descriptor by one `write(2)`, under the stream's lock. Nothing flushes by
+ * itself: call `flush()`
  * before closing the stream, before writing to it by other means, and before its bytes must be seen.
  */
 struct FileWriter {
@@ -141,8 +146,8 @@ impl FileWriter {
     /**
      * The slow path of `write` and `write_byte`, so call those instead: the kept failure, or success for an empty
      * text; else the waiting bytes are written to the stream, then `text` is copied into the emptied buffer, or written
-     * with `fwrite` when it is as long as the buffer or longer. Named with '_', since only the inline methods, copied
-     * into other modules, call it.
+     * by `write_out`, as the waiting bytes are, when it is as long as the buffer or longer. Named with '_', since only
+     * the inline methods, copied into other modules, call it.
      */
     [[gnu::noinline]] Error _flush_and_write(Str text) {
         if (self._error.failed() || text.len == 0) {
@@ -154,7 +159,7 @@ impl FileWriter {
         }
 
         if (text.len >= self._cap) {
-            return fwrite(text.data, 1, text.len, self._file) < text.len ? fail(self) : (Error){};
+            return write_out(self, text.data, text.len);
         }
 
         memcpy(self._buffer, text.data, text.len);
@@ -164,16 +169,10 @@ impl FileWriter {
     }
 
     /**
-     * Writes the waiting bytes to the stream, then flushes it as `fflush` does: the first failure, kept, or success.
-     * The stream's own `close` still reports its errors.
+     * Flushes the stream, then writes the waiting bytes to its descriptor, as a drain does: the first failure, kept, or
+     * success. The stream's own `close` still reports its errors.
      */
-    Error flush() {
-        if (self._error.failed() || drain(self).failed()) {
-            return self._error;
-        }
-
-        return fflush(self._file) == EOF ? fail(self) : (Error){};
-    }
+    Error flush() { return self._error.failed() ? self._error : drain(self); }
 
     /** This writer behind the Writer interface: each write goes into the buffer, as `write` does. */
     Writer writer() { return (Writer){ self, &file_functions }; }
@@ -182,12 +181,45 @@ impl FileWriter {
     inline Error error() const { return self._error; }
 }
 
-/** Writes the bytes waiting in `w`'s buffer to its stream and empties the buffer: the failure, kept, or success. */
+/** Writes the bytes waiting in `w`'s buffer by `write_out`, after a flush of the stream, and empties the buffer. */
 static Error drain(FileWriter *w) {
     size_t len = w._len;
     w._len = 0;
 
-    return len != 0 && fwrite(w._buffer, 1, len, w._file) < len ? fail(w) : (Error){};
+    return write_out(w, w._buffer, len);
+}
+
+/**
+ * Writes the `len` bytes at `data` to `w`'s stream, as a drain does, under the stream's lock: `fflush` first, so bytes
+ * written to the stream earlier come first and the stream asks its descriptor for its position afterwards (POSIX.1-2024
+ * 2.5.1), then `write(2)` on its descriptor until every byte is written, again after a short write or `EINTR`. A stream
+ * with no descriptor, such as `fmemopen`'s, takes them by `fwrite`, then `fflush`. The failure, kept, or success.
+ */
+static Error write_out(FileWriter *w, const char *data, size_t len) {
+    int saved_errno = errno;    // given back after each write that succeeds, which may not leave 0 (C 7.5)
+    File *file = w._file;
+    posix_io::flockfile(file);
+    defer posix_io::funlockfile(file);
+    int fd = posix_io::fileno(file);    // -1, setting errno, for a stream with no descriptor
+
+    if (fflush(file) == EOF) {
+        return fail(w);
+    }
+
+    while (len != 0) {
+        errno = 0;    // so a write that makes no progress and sets no errno gives UNKNOWN
+        ssize_t n = fd >= 0 ? unistd::write(fd, data, len) : (ssize_t)fwrite(data, 1, len, file);
+
+        if (n > 0) {
+            data += n;
+            len -= (size_t)n;
+            errno = saved_errno;
+        } else if (errno != EINTR) {
+            return fail(w);
+        }
+    }
+
+    return fd < 0 && fflush(file) == EOF ? fail(w) : (Error){};    // so that flush() delivers fwrite's bytes
 }
 
 /**

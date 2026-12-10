@@ -442,3 +442,74 @@ Comments and blank lines add about 17: `write_out`'s doc comment (6), the two de
 [^error-indicator]: Today a failed `fwrite` sets the stream's indicator, and glibc may keep the unwritten bytes in the stream's buffer for `fclose` to try again. Neither was documented, and std's rule is that the writer's `error()` holds the failure ([.agents/ssot/std-io.md](.agents/ssot/std-io.md)). C and POSIX have no call that sets the indicator (glibc's `__fseterr` is internal).
 
 [^setvbuf]: Checked in the study: 200,000 `fputc`s after that `setvbuf` came out as 48 writes of 4,096 bytes. glibc allocates the buffer itself only when it is first needed, with the size `st_blksize` gives, and drops the size passed with a null buffer. A static array is needed because the buffer must outlive the stream, and one array serves every loop since each closes its stream before the next opens one.
+
+---
+
+## Implementation Notes
+
+- **A stream with no descriptor is flushed after its `fwrite` (deviation).** The plan's `write_out` gives such a
+  stream's bytes to `fwrite` after the `fflush`, so `flush()` left them in the stream's own buffer: a `FileWriter` over
+  `fmemopen` that wrote `"ij"` and flushed showed nothing in the memory until the stream closed, where today's
+  `fwrite`-then-`fflush` showed it. The plan's test missed it because its last `flush()` had nothing waiting. The
+  invariant restored: after `flush()` succeeds, every byte the writer took has left the stream's buffer, for every
+  stream. `write_out`'s last line is `return fd < 0 && fflush(file) == EOF ? fail(w) : (Error){};`, no line more than
+  the plan's `return (Error){};`; it reads only `fd`, which the plan's loop already reads, and a stream with a
+  descriptor takes the same path as before. The no-descriptor test gained a third step, `"ij"` then `flush()`, checked
+  before `close`, which failed against the plan's code and passes now. The doc comment, `docs/std/io.md` and the ssot's
+  plan choices say "by `fwrite`, then `fflush`".
+- **Tests first.** As the plan says, its two tests pass against the old `fwrite` drain too, so they guard the change
+  rather than fail first. A mutant of the new `write_out` without its first `fflush` failed both (`abdefgcijh`, and an
+  empty memory), so they pin the order and the no-descriptor path.
+- **Comments edited in place.** Reflowing the changed doc comments whole made `git diff --numstat` count 59 added lines
+  in `lib/std`, past the 55 of the budget; each insertion now rewraps only the lines it touches, leaving two short lines
+  (the module comment's and `FileWriter`'s). Size: 53 added, 17 removed; 28 lines of code (budget 32, total 55), before the `errno` fix below.
+- **Audit rounds 1 and 2 (B1): the failure paths through `fflush` are tested.** The invariant: a failure of the
+  stream's own `fflush` in a drain, before the `write` or, for a stream with no descriptor, after the `fwrite`, is kept
+  as errno's `Error` and returned by every later call, and a failed `write(2)` leaves the stream's error indicator
+  clear. No code changed. Round 1 added a `/dev/full` test with the stream's own `"xy"` waiting (the draining write and
+  `flush()` return `ENOSPC`), a 4-byte `fmemopen` that `"defgh"` overflows (the same), and a check of `ferror(in) == 0`
+  after the read-only test's `EBADF`; all three fail against the old `fwrite` drain, and the `fmemopen` one against a
+  `write_out` without its last `fflush`. The `/dev/full` test does not isolate the first `fflush`, since a `write(2)`
+  there fails with the same `ENOSPC`, so round 2 added a pipe with room for one byte: the stream's `"xy"` cannot be
+  flushed (`EAGAIN`, a write of 2 bytes being atomic) while the writer's `"a"` could be written; it fails against a
+  `write_out` that ignores its first `fflush`. That test needs `fdopen`, which `-std=c2x` hides, so the plan's helper
+  `memory_stream.cove` became `posix_streams.cove`, holding `fmemopen` and `fdopen` (deviation in the file table).
+- **Docs on the error indicator (audit round 2, F1).** `docs/std/io.md` and the ssot said a failed `write` leaves the
+  indicator clear, which reads as `w.write` and is false when the drain fails in the stream's `fflush` or `fwrite`; they
+  now say `write(2)`, and that a failed `fflush`, or `fwrite` without a descriptor, sets it as stdio does.
+- **`errno` given back after a write that succeeds (after the audit, at the coordinator's request).** The plan's
+  `errno = 0` before each write left `errno` at 0 after a drain that succeeded, which C23 7.5 forbids a library
+  function. The invariant: a `write_out` that succeeds leaves `errno` as its caller had it, or as `fileno` set it when a
+  stream with no descriptor took no write; a failure leaves the failed call's `errno`, which `fail` keeps. `write_out`
+  saves `errno` first, before `fileno` can set it, and stores it back after each write that makes progress; the
+  `EINTR` and failure branches read `errno` before any restore, so they see the call's own value. Two lines, bringing
+  `lib/std` to 55 added lines, 30 of them code, the budget's total exactly. The test
+  `a_file_writer_that_succeeds_leaves_errno_as_it_was` sets `EDOM` before a drain and a flush over a file and before a
+  drain over `fmemopen`, and fails both without the change and with `errno` saved after `fileno` (it reads `EBADF`).
+- **Measurements (2026-12-10, Ryzen 9 7900, WSL2).** `cove test --bench --filter io_test::writes_` in copies of
+  `bench/compare` (release profile, default flags, clang 20), each run alone under the heavy lock, two rounds of three
+  variants run in turn: "before" is `cf7c4273`'s `lib/std` and bench (4 KiB stdio buffer), "middle" the old `fwrite`
+  drain with this branch's bench (64 KiB stdio buffer), "after" this branch. The Rust, Zig and C++ archives were built
+  fresh at default flags, the C++ one from each variant's `compare.cpp`. A third round was stopped, waiting on the lock,
+  since the first two did not overlap. Figures are std's four pairs over both rounds, in ns:
+
+    | Row | Before | Middle | After |
+    | --- | --- | --- | --- |
+    | FileWriter, a line and a newline | 3.63 to 3.84 | 4.13 to 4.24 | 3.14 to 3.30 |
+    | its ratio, BufWriter::write_all twice (Rust) | 0.934 to 0.937 | 0.841 to 0.880 | 0.973 to 0.997 |
+    | FileWriter, 8 writes a line | 12.03 to 12.61 | 12.42 to 12.71 | 10.98 to 11.89 |
+    | its ratio, BufWriter::write_all (Rust) | 0.972 to 0.980 | 0.924 to 0.949 | 0.995 to 1.010 |
+    | fwrite per piece (C) | 49.88 to 50.51 | 42.65 to 43.53 | 42.80 to 43.81 |
+    | fputs and fputc (C), lines | 18.85 to 19.46 | 10.62 to 10.91 | 9.80 to 11.07 |
+    | File::write_line, a line | 16.64 to 17.52 | 9.16 to 9.17 | 9.14 to 9.40 |
+    | Builder printf, FileWriter write | 34.80 to 36.24 | 34.89 to 36.60 | 36.32 to 36.84 |
+    | its ratio, fprintf (C) | 2.08 to 2.12 | 1.78 to 1.84 | 1.79 to 1.82 |
+
+    The lines row takes 13% less (median 3.73 to 3.22) and reaches parity with Rust's `BufWriter` (0.973 to 0.997,
+    the plan's check asked for 1.0 or above, which its own run reached once at 1.12); the eight-piece row takes 4% less.
+    The middle column shows the 64 KiB stdio buffer alone makes the old drain slower (a 64 KiB `memcpy` into the
+    stream's buffer per drain), so the gain is the `write(2)`. The formatted row's std side reads 1 to 2% slower, as in
+    the plan's run, within the runs' spread. `fprintf` gains 13% from the 64 KiB buffer, so `Builder::printf` with a
+    `FileWriter` now takes 0.55 of its time: `docs/std/io.md`'s "less than half of `fprintf`'s time a line" became
+    false and now reads "about half" (still true of `docs/performance.md`'s table, 0.42 to 0.46, until the refresh).
+- **Commits.** The bench's 64 KiB stdio buffer is its own code commit, since it stands without the drain change.
