@@ -1,0 +1,5 @@
+// later.h's own entry of need.h declares need_x with lower.h's lower_t, so the import of lower is used.
+import lower;
+import c "later.h";
+
+int later_twice() { return 2 * later_value(); }

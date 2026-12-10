@@ -1,0 +1,9 @@
+// polygon.h defines struct polygon only after lower.h's LOWER_EXTRA, so the import of lower is used.
+import lower;
+import c "polygon.h";
+
+int polygon_count() {
+    struct polygon p = { 4 };
+
+    return polygon_corners(&p) + p.corners;
+}

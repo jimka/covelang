@@ -1,0 +1,17 @@
+// own.h tests lower.h's COUNT_DEFINED, but read alone declares count_t and all else it gives main: nothing main uses
+// comes from module lower, so its import is unused (docs/build.md, warn_unused_imports).
+import lower;
+import needs;
+import first;
+import shape;
+import handle;
+import polygon;
+import cursor;
+import c "own.h";
+
+int main() {
+    count_t n = own_value();
+
+    return (int)n + needs::needs_extra() + first::first_twice() + shape::shape_count() + handle::handle_count() +
+           polygon::polygon_count() + cursor::cursor_at();
+}

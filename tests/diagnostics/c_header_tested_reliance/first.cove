@@ -1,0 +1,5 @@
+// first.h does not compile alone, as it tests lower.h's LOWER_H, so the import of lower is used.
+import lower;
+import c "first.h";
+
+int first_twice() { return 2 * first_value(); }
