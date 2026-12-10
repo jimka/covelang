@@ -194,3 +194,27 @@ No behaviour changes; the existing tests pin it (unit-testable, `tests/std`):
 [^variants]: Tried and rejected. In the study, walking two groups per step (6.9 to 7.06 µs at default flags) and a walk returning a bool and writing the address (5% slower at default flags, 20% slower with `x86-64-v3`). For this plan, a walk of four words in hashbrown's shape: a pointer to the group after the current one, the next group's control bytes, the groups left and the mask, with the slot at `_group - WIDTH + lowest`. It measured slower than today's walk in three of the four builds (6.46 to 6.77 µs at default flags, 5.87 to 6.30 with `x86-64-v3`), because clang kept the `- WIDTH` as a separate add in the element path. A shape that loads the first group in `iter()`, so the pointer names the current group, was written but not measured before this plan was finished. An implementer with time may measure it, but the plan does not depend on it.
 
 [^rehash]: From the bench-gaps study, section 10: in a bench binary holding only the put pairs, `_Table::rehash` took 32% of the samples, where hashbrown's `reserve_rehash` took 14%. Std's loop tests one control byte at a time (`cmp byte; jns`), a branch the processor cannot predict at 40 to 80% full. In the full binary, one run, the group loop measured 116,461 to 119,559 ns before and 111,014 to 115,171 ns after, 3 to 5% less. It passed `tests/std`'s map and set tests.
+
+---
+
+## Implementation Notes
+
+**Size.** `## Verification`'s formula counts 12 `+` and 14 `-` lines in `lib/std/map.cove`, net -2, against the budget of at most 8 `+` and a net of at most 0. The four `+` lines over the budget are the rehash loop's four statements, unchanged but indented one level deeper inside the inner loop the plan specifies; `git diff -w` gives 8 `+` and 10 `-`. The plan's estimate counted the new lines only, so the shape it specifies is kept as written rather than bent to avoid the indentation.
+
+**Timings.** Each figure is the range of the medians `std::bench` printed for `Map walk 10000` (five per run) over two runs of `map_test::walks_10000_entries`, in the release profile, each run alone under the heavy lock (2026-12-10, Ryzen 9 7900, WSL2), in copies of `bench/compare` linked to foreign archives built with the matching flags; the clang 22 builds use a cove built in the worktree's `build/compare-clang22` from the branch's sources. The ratio is Rust's `HashMap` with SipHash over std in the same run, higher meaning std faster.
+
+| build | before | after | Rust / std before | Rust / std after |
+| --- | --- | --- | --- | --- |
+| clang 20, default | 5.49 to 5.83 µs | 5.65 to 5.87 µs | 0.936, 0.949 | 0.908, 0.908 |
+| clang 20, `x86-64-v3` | 4.97 to 5.15 µs | 4.50 to 4.67 µs | 0.948, 0.959 | 1.03, 1.06 |
+| clang 22, default | 5.74 to 5.89 µs | 5.57 to 5.69 µs | 0.940, 0.892 | 0.928, 0.896 |
+| clang 22, `x86-64-v3` | 5.28 to 5.59 µs | 4.44 to 4.67 µs | 0.898, 0.874 | 1.05, 1.05 |
+| puts, clang 20, default | 113.0 to 121.3 µs | 103.9 to 114.1 µs | 1.95, 2.00 | 2.03, 2.04 |
+
+So the walk takes about 9% less with `x86-64-v3` on clang 20, about 16% less with it on clang 22, level at default flags on clang 22 (3% less in raw figures, within the runs' noise by the ratios), and about 3% more at default flags on clang 20, a little more than the study's 2%, consistent in both runs against Rust's figure. The trade-off is the one the plan accepted (its `[^tradeoff]` note). The clang 22 builds before the change measured 5.3 to 5.9 µs, not the 8.1 to 8.5 µs of the plan's table: the stack's tip already walks within a few percent of clang 20 on clang 22, so the gain there is smaller than the plan expected. The rebuild took about 6% less on the put benchmark (medians 103.9 to 114.1 µs against 113.0 to 121.3), as the plan expected, 3 to 5%.
+
+**Not tried.** The plan's untried shape that loads the first group in `iter()` was not measured: it needs more lines than the budget leaves.
+
+**Stale text for the stack's refresh.** `docs/performance.md`'s `Map walk 10000` and `Map put 10000 u64` rows, and its LLVM bullet on the map walk taking 24 to 37% longer on clang 22, which this branch's before figures already contradict.
+
+**Audit round 1.** The ssot's known-gap sentence in `.agents/ssot/iteration.md` had copied the plan's expected gains (12% and 25%), which these measurements contradict. Invariant restored: a figure the ssot attributes to this plan is one this plan measured; the plan-choice sentence and the known-gap sentence now quote the Timings table above (the plan-choice sentence names the Implementation Notes, not the plan's opening table, whose figures were not reproduced), and nothing else reads them.
