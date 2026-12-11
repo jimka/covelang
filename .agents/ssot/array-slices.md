@@ -38,7 +38,7 @@ From plan `language-slices-subslicing` (implemented 2026-12-10), not the user's 
 - `slice` and `slice_from` check through the twins `_slice` and `_slice_from`, and `_range_failed` prints `<file>:<line>: range <a>:<b> is not within a slice of length <n>` and aborts, as `_at` and `_index_failed` do.
 - A missing start is 0, so `x[:]` is `x[0:]`. `x[a:b]` is rewritten in the checker into the call `x.slice(a, b)` or `x.slice_from(a)` on the array converted first; a sub-slice of an array of known length with constant bounds stays an `Index`, converted from the array, printed `{ (x) + (a), (b) - (a) }`, with no call, a missing end printed as the length.
 - A sub-slice is no lvalue: Cove reports `=`, `&`, `++` and `--` on a constant one or a member of it, which C would take as a compound literal, and the C compiler on a call.
-- A constant sub-slice outside a whole initializer prints its compound literal in parentheses, so that it is one argument of a C macro; it counts as a use of std::slice's impls for the unused-import check.
+- A constant sub-slice prints as every conversion does inside a macro's argument (lowering.md); it counts as a use of std::slice's impls for the unused-import check.
 - An array's slice type for `x[a:b]` comes from the module named `std::slice` among the program's modules, its element checked as a written type argument is (`unusable_type_argument`, spec 8.3).
 - Constant bounds are checked when compiling on arrays only; a slice's bounds are checked when the program runs, its length being a run-time value. A negative constant bound gets `check_slice_position`'s error only, not the range error too.
 - `[a:b]` in a member designator is an error, since it names no one element.
