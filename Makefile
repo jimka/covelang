@@ -33,10 +33,10 @@ DOCS_STAMP    := $(DOCS_VENV)/installed
 # NO_MKDOCS_2_WARNING silences the theme's notice about its successor, which it prints on every run.
 MKDOCS        := NO_MKDOCS_2_WARNING=1 $(DOCS_VENV)/bin/mkdocs
 
-# simdutf, which std::text::simdutf binds (docs/build.md, Packages): `make simdutf` builds the release that the version
-# and its commit pin, as a static library, into SIMDUTF_PREFIX. Ubuntu 24.04 packages no simdutf with the C API.
-# SIMDUTF_REPO may name a local clone, which needs no network; the commit check guards the pin against a moved tag.
-# The stamp names the commit, so a new pin builds again, and make test uses no build of an older one.
+# simdutf, which std::text::simdutf binds (docs/build/projects.md, Packages): `make simdutf` builds the release that the
+# version and its commit pin, as a static library, into SIMDUTF_PREFIX. Ubuntu 24.04 packages no simdutf with the C API.
+# SIMDUTF_REPO may name a local clone, which needs no network; the commit check guards the pin against a moved tag. The
+# stamp names the commit, so a new pin builds again, and make test uses no build of an older one.
 SIMDUTF_VERSION := v9.5.1
 SIMDUTF_COMMIT  := 9392cd2a86fbf5639facf778f0da6888b19cb90b
 SIMDUTF_REPO    ?= https://github.com/simdutf/simdutf.git

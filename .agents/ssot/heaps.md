@@ -29,7 +29,7 @@ Plan choices of `plans/implemented/std-heap-with.md` (2026-12-08), not the user'
 - One set of steps: `heapify`, `push_last` and `pop_to_last` are the `_with` steps by `sort::less<T>`, and `_sift_up`, `_sift_down` and `_least_child` take the comparator. Their copies compiled to the same instructions as before for `int`, `Str` and a 32-byte record in the plan's prototype (clang 20, `-O2`), and the 28 heap functions of `tests/std`'s release test executable to the same instructions as before the change; `pops_100000_ints_to_last_with` measured the `_with` steps by a descending comparator at 0.999 to 1.004 times the plain steps' time (2.68 to 2.78 ms each, three runs of `cove test --bench`, 2026-12-08, Ryzen 9 7900).
 - The debug `assert`s are in the `_with` steps, which the plain steps reach through the call.
 - `Heap<T>` takes no comparator: a stored one is an indirect call per comparison, and a key type's `ops::Ord` or a `List` with the `_with` steps gives other orders.
-- No `bench/compare` work and no `docs/performance.md` row: the `_with` steps run the code that `Heap`'s rows already measure.
+- No `bench/compare` work and no `docs/performance/results.md` row: the `_with` steps run the code that `Heap`'s rows already measure.
 
 ## Known gaps
 

@@ -1,6 +1,6 @@
 # Builds the container image of the Dockerfile and runs the test suite in it, on x86-64 and on Arm, so each
 # architecture's target files are tested natively, and under QEMU AArch64's and RISC-V 64's on x86-64, RISC-V 64's on
-# Arm; a version tag also publishes the x86-64 image to ghcr.io/jimka/cove (docs/build.md, Container images).
+# Arm; a version tag also publishes the x86-64 image to ghcr.io/jimka/cove (docs/build/container-images.md).
 name: CI
 
 on:

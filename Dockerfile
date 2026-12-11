@@ -2,7 +2,7 @@
 # See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-# Container images for building Cove projects (docs/build.md, Container images). BuildKit builds only the stages
+# Container images for building Cove projects (docs/build/container-images.md). BuildKit builds only the stages
 # the chosen target needs.
 #
 #   docker build -t cove .              cove with clang 20, the default target
