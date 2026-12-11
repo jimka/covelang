@@ -1385,9 +1385,9 @@ void cove_assert__(const char *text, const char *file, int line, const char *fun
 
 `tens(-1)` prints `source/score.cove:5: tens: assertion failed: score >= 0`.
 
-**Why.** The developer reads Cove, so C's message, `Assertion 'i < self->_len' failed` in `std__list__List__at__int`, names code they did not write: the `->` that auto-deref added and the mangled name of a generic copy. A test's `expect_abort` can then match the line as the developer wrote it. Keeping C's `assert` around the condition leaves `NDEBUG` to the C preprocessor, which alone knows whether a flag, a profile or a header defines it.
+**Why.** The developer reads Cove. C's message, `Assertion 'i < self->_len' failed` in `std__list__List__at__int`, names code they did not write: the `->` that auto-deref added, and the mangled name of a generic copy. With Cove's message, a test's `expect_abort` can match the line as the developer wrote it. Cove keeps C's `assert` around the condition, so `NDEBUG` stays with the C preprocessor. Only the preprocessor knows whether a flag, a profile or a header defines it.
 
-**Cost.** None while the condition holds: `||` calls the helper only when it fails, as C's `assert` calls its own failure function, and the helper is `_Noreturn`, so the C compiler still knows after the assert that the condition holds; with `NDEBUG` nothing is evaluated. A program that prints an assert gets one more small file, `cove-assert.c`, and a prototype in `cove_types.h`; the condition's text is a string in the program, as C's `#expr` already is. A build that reads the C headers parses `#include <assert.h>` once more when a system header defines an `assert`, to learn which file is C's; the header cache keeps the answer.
+**Cost.** None while the condition holds. The `||` calls the helper only when the condition fails, as C's `assert` calls its own failure function. The helper is `_Noreturn`, so the C compiler still knows after the assert that the condition holds. With `NDEBUG`, nothing is evaluated. A program that prints an assert gets one more small file, `cove-assert.c`, and a prototype in `cove_types.h`. The condition's text is a string in the program, as C's `#expr` already is. When a system header defines an `assert`, a build that reads the C headers parses `#include <assert.h>` once more, to learn which file is C's. The header cache keeps the answer.
 
 **Not chosen.**
 
@@ -1395,9 +1395,9 @@ void cove_assert__(const char *text, const char *file, int line, const char *fun
 - Calling glibc's `__assert_fail` with Cove's text: it is a libc internal, which musl declares differently and macOS replaces with `__assert_rtn`.
 - The Cove text as a string inside the condition, `assert(("i < self._len", cond))`: C's message would still print C's text beside it.
 - `assert` as a Cove keyword: `assert.h` stays the user's header, and `std::libc::assert` a plain import.
-- Recognizing `assert` by its header's name, `assert.h`, or as any system header's: a project's own `assert.h`, or a system directory's header whose `assert` logs and goes on, would be taken for C's; Cove asks libclang in which file `#include <assert.h>` defines `assert` with the build's flags, and takes only that file's.
-- `__func__` in macro expansions as the Cove name: the expansion spells `__func__`, so only a `#define` or a declaration of that reserved identifier could change what it names (C23 7.1.3), and a `static const char` name of Cove's is not one the expansion spells; `__func__` written in Cove code is rewritten, a macro's stays C.
-- The helper `static inline` in `cove_types.h`: that header comes before every C header of the program, so the `<stdio.h>` it needs would come first too, and a header that defines `_GNU_SOURCE` before its own includes would lose it.
+- Recognizing `assert` by its header's name, `assert.h`, or as any system header's: a project's own `assert.h` would be taken for C's, and so would a system directory's header whose `assert` logs and goes on. Instead, Cove asks libclang in which file `#include <assert.h>` defines `assert` with the build's flags, and takes only that file's.
+- `__func__` in macro expansions as the Cove name: the expansion spells `__func__`, so only a `#define` or a declaration of that reserved identifier could change what it names (C23 7.1.3). A `static const char` name of Cove's is not one the expansion spells. Cove rewrites `__func__` written in Cove code, and a macro's stays C.
+- The helper `static inline` in `cove_types.h`: that header comes before every C header of the program, so the `<stdio.h>` it needs would come first too. A header that defines `_GNU_SOURCE` before its own includes would then lose it.
 
 ## Tests
 
@@ -1429,20 +1429,22 @@ int main(int argc, char **argv) {
 }
 ```
 
-**Why.** C has no test runner, so each project picks a framework and registers every test a second time, or finds them with macros and linker tricks. The compiler already knows every function, so it writes the table. It also knows where each check is written, so a check needs no macro to report its file, line and text. A process per test keeps a crash, a hang or changed global state in that one test, and starting it by exec leaves the test a clean process for threads and debuggers. The runner judges each test from what the test wrote to its results file, a line per fact (a failed check, a skip, an expected abort with its text, the test's return), which every process of the test appends to, so no exit status, forked child or `_Exit` can fake or hide a result, and an expected abort is told from another by what it prints. The checks are not `assert`, so a release run still checks.
+**Why.** C has no test runner, so each project picks a framework and registers every test a second time, or finds them with macros and linker tricks. The compiler already knows every function, so it writes the table. It also knows where each check is written, so a check needs no macro to report its file, line and text. A process per test keeps a crash, a hang or changed global state in that one test. Starting the process by exec leaves the test a clean process for threads and debuggers.
 
-**Cost.** None in a normal build: test files and `std::test` are not read. A test build is one program, so one test file that does not compile stops all tests. With optimization a passing check is a compare and a branch where the C compiler inlines it, and each test costs one process: 1,000 trivial tests ran in under two seconds.
+The runner judges each test from what the test wrote to its results file. The file holds a line per fact (a failed check, a skip, an expected abort with its text, the test's return). Every process of the test appends to it, so no exit status, forked child or `_Exit` can fake or hide a result. The runner tells an expected abort from another by what it prints. The checks are not `assert`, so a release run still checks.
+
+**Cost.** None in a normal build: test files and `std::test` are not read. A test build is one program, so one test file that does not compile stops all tests. With optimization, a passing check is a compare and a branch where the C compiler inlines it. Each test costs one process: 1,000 trivial tests ran in under two seconds.
 
 **Not chosen.**
 
 - One program per test file: each file would be compiled and linked as an executable of its own.
-- Exit statuses as the protocol, such as 96 for a pass: one number from one process cannot say whether a forked child failed a check or whether an abort was the expected one, and any code can exit with any number.
+- Exit statuses as the protocol, such as 96 for a pass: one number from one process cannot say whether a forked child failed a check, or whether an abort was the expected one. And any code can exit with any number.
 - A `SIGABRT` handler for `expect_abort` that exits with the pass status: the runner could not tell an abort from an exit. With the default action, the kernel reports the signal, which only a real abort produces.
 - A pipe to the runner in place of the results file: the runner would have to drain it while the test runs, and it would lose what a killed process had not flushed.
 - `fork` without exec: the child inherits the runner's state, and gdb cannot start one test.
 - Registration by constructors or linker sections: a static library loses them.
 - Tests inside the module they test: every build would read them.
-- Test files in a single file's build, run by `cove test x_test.cove`: a test build gathers every test file under a project's `source/`, and a single file has no such set, so a `*_test` module there is an ordinary one.
+- Test files in a single file's build, run by `cove test x_test.cove`: a test build gathers every test file under a project's `source/`, and a single file has no such set. So a `*_test` module there is an ordinary one.
 - A text form for every type: `equal` prints built-in types until std has formatting.
 
 ## Mocks
@@ -1469,9 +1471,9 @@ long net__uptime(void) {
 }
 ```
 
-**Why.** A unit test needs to replace what its code calls: the clock, the file system, a method of another module. Seams alone reach only the calls a design passes in, so most calls could not be tested. The compiler knows every call and every definition, so it gives a mocked function a hook that the function tests first. That covers calls through pointers, inline copies and generic copies, which the linker's wrapping misses under inlining and link-time optimization. A test can read a module's statics because the test build gives them external linkage; the code the test calls is unchanged. A fake of another type is a Cove error that names both types; the `_Generic` keeps C's check only for the types Cove cannot tell.
+**Why.** A unit test needs to replace what its code calls: the clock, the file system, a method of another module. Seams alone reach only the calls a design passes in, so most calls could not be tested. The compiler knows every call and every definition, so it gives a mocked function a hook that the function tests first. The hook covers calls through pointers, inline copies and generic copies. The linker's wrapping misses those under inlining and link-time optimization. A test can read a module's statics because the test build gives them external linkage; the code the test calls is unchanged. A fake of another type is a Cove error that names both types. The `_Generic` keeps C's check only for the types Cove cannot tell.
 
-**Cost.** None in a normal build or under `cove test --release`, which have no hooks, so release tests test what ships. In a debug test build a mocked function tests a pointer on each call, and a module without a mocked function generates the same C. The hooks are declared in the shared types header, so a change in the set of mocks compiles every module again.
+**Cost.** None in a normal build or under `cove test --release`. Neither has hooks, so release tests test what ships. In a debug test build, a mocked function tests a pointer on each call. A module without a mocked function generates the same C. The hooks are declared in the shared types header, so a change in the set of mocks compiles every module again.
 
 **Not chosen.**
 
@@ -1516,16 +1518,16 @@ void find_test__find_4_kib(void) {
 }
 ```
 
-**Why.** std's performance decisions rest on measurements, and a benchmark written by hand in C repeats the same timing loop, repetition count and `volatile` sink each time, often with the mistakes that make its numbers meaningless. The benchmark writes its own inner loop, so the measured code inlines into it as it would in a program, and `next()` is called once per sample, not per iteration. `keep` is a store and a compiler fence, so the work behind its pointer is neither removed nor computed once. Two variants take turns sample by sample, so drift in the machine's speed reaches both alike.
+**Why.** std's performance decisions rest on measurements. A benchmark written by hand in C repeats the same timing loop, repetition count and `volatile` sink each time, often with the mistakes that make its numbers meaningless. The benchmark writes its own inner loop, so the measured code inlines into it as it would in a program. The benchmark calls `next()` once per sample, not per iteration. `keep` is a store and a compiler fence, so the work behind its pointer is neither removed nor computed once. Two variants take turns sample by sample, so drift in the machine's speed reaches both alike.
 
-**Cost.** None in other builds: test files and `std::bench` are read only by `cove test`, which compiles the benchmarks and does not run them. In a benchmark, each `keep` is one store and emits no instruction for the fence. A variant takes about 0.25 s: 21 samples of at least 10 ms, after the calibration.
+**Cost.** None in other builds. Only `cove test` reads test files and `std::bench`, and it compiles the benchmarks without running them. In a benchmark, each `keep` is one store, and the fence emits no instruction. A variant takes about 0.25 s: 21 samples of at least 10 ms, after the calibration.
 
 **Not chosen.**
 
-- A `cove bench` command with `*_bench.cove` files: a second kind of file, list and runner where the test files' rules, table and runner serve as they are.
+- A `cove bench` command with `*_bench.cove` files: a second kind of file, list and runner, where the test files' rules, table and runner serve as they are.
 - A convention on plain `cove test`, such as running benchmarks once as tests: each test run would pay about 0.25 s per variant.
 - A body passed as a function pointer and called per iteration: an indirect call that blocks inlining, so a body of a few nanoseconds would mostly measure the call.
-- An `asm` barrier in `keep`: Cove does not parse `asm`, and a signal fence measured within 1.5% of it, with gcc and clang, in the research behind plan `std-bench` (2026-11-27).
+- An `asm` barrier in `keep`: Cove does not parse `asm`. A signal fence measured within 1.5% of it, with gcc and clang, in the research behind plan `std-bench` (2026-11-27).
 
 ## Exact parameters
 
@@ -1550,19 +1552,21 @@ bool lengths__five(long l) {
 }
 ```
 
-**Why.** A compare after a silent conversion can pass by accident: `equal<int>(n, 0)` for a `size_t n` of 4294967296 compares 0 with 0. The checker already sees every argument meet its parameter, so it can refuse the conversion there, for every call, in every module and copy, where the C compiler's warnings see only the code they are asked to warn about. The attribute records the information where it exists, at the parameter, so a test's own helper can opt in as std's checks do. A constant says its value, and its type is an accident of spelling (C has no literal of type `uint8_t`) or of a header (`UINT8_MAX` is an `int`), so a constant is judged by its value. An enum's arithmetic follows its underlying type, `w + 0` an `unsigned long` for `enum Wide : unsigned long`, and only the compiler the build uses knows that type for an enum without a fixed one, since flags such as `-fshort-enums` change it, so Cove asks libclang, its front end, as it asks about `#if` lines ([spec 7.4](spec.md#74-lowering)).
+**Why.** A compare after a silent conversion can pass by accident: `equal<int>(n, 0)` for a `size_t n` of 4294967296 compares 0 with 0. The checker already sees every argument meet its parameter, so it can refuse the conversion there. It does so for every call, in every module and copy, where the C compiler's warnings see only the code they are asked to warn about. The attribute records the information where it exists, at the parameter, so a test's own helper can opt in as std's checks do.
 
-**Cost.** None at run time: the attribute changes no C. At compile time, one comparison per marked argument, and one libclang evaluation per object-like macro of integer type, kept in the header cache; and one libclang question per Cove enum without a fixed type, asked when its type is first needed and kept in `cove-c-macros.cache`; a header enum's type is read with its declaration.
+A constant says its value. Its type is an accident of spelling (C has no literal of type `uint8_t`) or of a header (`UINT8_MAX` is an `int`), so Cove judges a constant by its value. An enum's arithmetic follows its underlying type: `w + 0` is an `unsigned long` for `enum Wide : unsigned long`. For an enum without a fixed type, only the compiler the build uses knows that type, since flags such as `-fshort-enums` change it. So Cove asks libclang, its front end, as it asks about `#if` lines ([spec 7.4](spec.md#74-lowering)).
+
+**Cost.** None at run time: the attribute changes no C. At compile time, Cove makes one comparison per marked argument, and one libclang evaluation per object-like macro of integer type, kept in the header cache. It asks libclang one question per Cove enum without a fixed type, when its type is first needed, and keeps the answer in `cove-c-macros.cache`. It reads a header enum's type with its declaration.
 
 **Not chosen.**
 
-- `-Wconversion` pragmas around test code, as before: they missed `bool`, signedness, copies and helper modules, and made every narrowing conversion in test code an error.
+- `-Wconversion` pragmas around test code, as before: they missed `bool`, signedness, copies and helper modules. They also made every narrowing conversion in test code an error.
 - A rule for `std::test`'s checks only: the compiler would need a list of which parameters of which check are compared values.
 - A rule on every parameter of type `T` in a generic: it would change every generic call, `v.push(i)` on a `List<long>` included.
 - Allowing conversions that keep every value, as `int` to `long`: the check would then depend on which values can reach it, and `equal<long>(l, i)` reads as a compare of two `long`s.
 - Judging named constants by type: `equal<uint8_t>(b, UINT8_MAX)` would be an error.
 - Asking the C compiler for constant values through `constexpr` compound literals: the answer would be a C error rather than a Cove one at the argument.
-- `int` for every enum without a fixed type: `paint(f ? k : RED)` would convert, where clang gives the `?:` `unsigned int`, and `take_ulong(w + 0)` would be an error naming `int`.
+- `int` for every enum without a fixed type: `paint(f ? k : RED)` would convert, where clang gives the `?:` `unsigned int`. And `take_ulong(w + 0)` would be an error naming `int`.
 - Cannot tell for every enum without a fixed type: the common `enum Color { RED, GREEN }` would make every arithmetic on its values one Cove cannot judge.
 
 ## Scripts
@@ -1585,9 +1589,9 @@ $ ./count a -v
 2 arguments, first a
 ```
 
-**Why.** A small tool should not need a project or a build line, and it should still get the optimizing C compiler, which an interpreter for C would give up. The build is kept and reused as a project's is, so a second run of a hello world with `std::io` takes about 20 ms instead of about 90 ms in plan `shebang-scripts`'s measurements (2026-11-27, a release build). `cove` replaces itself with the program, so a shell, `make` or `systemd` sees the program's exit status and signals, not those of a `cove` process waiting beside it.
+**Why.** A small tool should not need a project or a build line. It should still get the optimizing C compiler, which an interpreter for C would give up. Cove keeps the build and reuses it as it does a project's. So a second run of a hello world with `std::io` takes about 20 ms instead of about 90 ms, in plan `shebang-scripts`'s measurements (2026-11-27, a release build). `cove` replaces itself with the program, so a shell, `make` or `systemd` sees the program's exit status and signals. It does not see those of a `cove` process waiting beside it.
 
-**Cost.** Nothing in the language or in the generated C: the interpreter line is skipped like a comment, and C rejects `#!` anyway. The first run compiles everything; each later run still parses, checks and writes the C. Each script keeps a directory under `$XDG_CACHE_HOME/cove/run/` that nothing removes.
+**Cost.** Nothing in the language or in the generated C: Cove skips the interpreter line like a comment, and C rejects `#!` anyway. The first run compiles everything. Each later run still parses, checks and writes the C. Each script keeps a directory under `$XDG_CACHE_HOME/cove/run/` that nothing removes.
 
 **Not chosen.**
 
@@ -1741,16 +1745,16 @@ int main(void) {
 ## What Cove leaves out, for now
 
 - **Dynamic dispatch, exceptions and garbage collection.** Non-goals of v0.
-- **Replacing the preprocessor.** Cove adds what modules need and leaves the rest to C: macros are C, defined in C headers, headers come in with `import c`, and `#if`, `#error` and `#warning` work as in C.
-- **Const by default.** Declarations would be immutable unless marked `mut`. It needs a per-pointer-level rule, adds friction at C APIs that write through a pointer, and stops most pasted C from compiling.
-- **Trait extensions.** Default methods and trait objects. A trait object is dynamic dispatch, a non-goal of v0, and default methods are not designed yet.
+- **Replacing the preprocessor.** Cove adds what modules need and leaves the rest to C. Macros are C, defined in C headers. Headers come in with `import c`. And `#if`, `#error` and `#warning` work as in C.
+- **Const by default.** Declarations would be immutable unless marked `mut`. It needs a per-pointer-level rule. It adds friction at C APIs that write through a pointer, and it stops most pasted C from compiling.
+- **Trait extensions.** Default methods and trait objects. A trait object is dynamic dispatch, a non-goal of v0. Default methods are not designed yet.
 - **Private impl members.** `static` is taken inside impls, where it means "no `self`", so this needs another spelling, not chosen yet.
-- **Upcasting and downcasting.** `Circle *` to `Shape *`, and a container-of for the way back. `&p->base` alone does not keep a null pointer null, so an implicit conversion needs a test the source does not show; until one is chosen, `&c.base` is written out ([spec 5.6](spec.md#56-conversions)).
+- **Upcasting and downcasting.** `Circle *` to `Shape *`, and a container-of for the way back. `&p->base` alone does not keep a null pointer null, so an implicit conversion needs a test the source does not show. Until one is chosen, the developer writes `&c.base` out ([spec 5.6](spec.md#56-conversions)).
 - **Pointer composition.** `compose T *p;` would promote through a pointer, hiding a dereference that may be null, which composition by value never has.
-- **Multi-value functions in more places.** Pointers to them need declarator syntax for a return type list, and at block scope `(int, …` starts a cast, so a declaration there needs more lookahead.
+- **Multi-value functions in more places.** Pointers to them need declarator syntax for a return type list. At block scope, `(int, …` starts a cast, so a declaration there needs more lookahead.
 - **Inlining forwarding calls.** A call that forwards a `va_list` could get an inline copy of the va_list variant. Named variadic parameters landed without one, so `inline` makes no copy of such a function and `[[inline]]` rejects its calls.
-- **Literals as `Utf8`.** Converting a literal would skip `utf8::validate`; checking its bytes at compile time needs Cove to decode its escapes, and a literal with a string macro piece (`"%" PRId64`) could still not be checked.
+- **Literals as `Utf8`.** Converting a literal would skip `utf8::validate`. Checking its bytes at compile time needs Cove to decode its escapes. Even then, a literal with a string macro piece (`"%" PRId64`) could not be checked.
 - **`??=`.** Assigning only when the left side is null was left out when `??` and `?.` landed, so it is a parse error today.
-- **`errdefer`.** A deferred statement that runs only on an error return needs a rule for what an error return is; `defer` landed without one.
+- **`errdefer`.** A deferred statement that runs only on an error return needs a rule for what an error return is. `defer` landed without one.
 
-The first two are non-goals of [spec 1](spec.md#1-overview), const by default was considered and deferred, and the rest are the open questions of [spec 9](spec.md#9-open-questions), which gives the defaults chosen for now.
+The first two are non-goals of [spec 1](spec.md#1-overview). Const by default was considered and deferred. The rest are the open questions of [spec 9](spec.md#9-open-questions), which gives the defaults chosen for now.
