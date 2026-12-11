@@ -142,6 +142,12 @@ std::string storage_text(const DeclGroup &group, bool with_inline = true);
 std::string expr_text(const Expr *expr);
 
 /**
+ * `object`, a slice of type `from`, read as the slice `to` of its element type with qualifiers added, through a union
+ * of the two (spec 7.14; C23 6.2.5, 6.5.2.3).
+ */
+std::string slice_union_text(const SemType *from, const SemType *to, const std::string &object);
+
+/**
  * The C spelling of a resolved name: a module-level symbol's mangled name, except for a trait, which has none and
  * prints as written; a C struct an impl names prints as its C spelling (spec 3.7); anything else prints as written.
  *

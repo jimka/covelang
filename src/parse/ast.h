@@ -778,6 +778,9 @@ struct Expr {
     /** Type checking: for a string literal converted to std::string's `Str` (spec 7.7), `Str`'s tag symbol. */
     const Symbol *str_literal = nullptr;
 
+    /** Type checking: an array or `Slice<T>` converted to std::slice's `Slice` (7.14), its type before, else null. */
+    const SemType *converted_from = nullptr;
+
     /**
      * Type checking: for a call of `<assert.h>`'s `assert` whose condition C evaluates, or a use of `__func__`,
      * `__FUNCTION__` or `__PRETTY_FUNCTION__`, the function the code is in, whose Cove name the printer writes (spec

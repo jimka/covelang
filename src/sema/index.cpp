@@ -1401,7 +1401,10 @@ private:
         const TraitDecl *bound = call.bound_trait != nullptr ? call.bound_trait->trait_def : nullptr;
 
         if (function.kind == ExprKind::Member && call.method != nullptr) {
-            record("use", function.member, "method", target_of(call.method->loc), described(function.sem));
+            // `s[i]` calls `at` at its `[`, where the name is not spelled (spec 7.14).
+            Ident bracket{"[", function.member.loc};
+            record("use", spells(function.member) ? function.member : bracket, "method",
+                   target_of(call.method->loc), described(function.sem));
         } else if (function.kind == ExprKind::Member && bound != nullptr) {
             const Decl *declared = find_trait_function(*bound, function.member.name);
             record("use", function.member, "method", target_of(declared != nullptr ? declared->name.loc : Loc{}),

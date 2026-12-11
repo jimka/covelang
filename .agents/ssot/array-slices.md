@@ -12,11 +12,25 @@ Language-level slices (user decisions, 2026-12-10, on `research/language-slices.
 - Sub-slicing syntax `x[a:b]` with an exclusive end and optional bounds (`x[:b]`, `x[a:]`, `x[:]`), on arrays and slices.
 - A string literal does not convert to a `Slice<const char>`; literals convert to `Str` only.
 - Timing: after Completing tier 1, before the compiler port, so the port is written with these forms. The same work reviews std's pointer-and-length APIs (57 pairs in 12 files on 2026-12-09) for where taking a slice would give std an edge or clean up code.
+- Answers of 2026-12-10 to plan `language-slices`' questions: where std::slice's impls are not in scope, the error for `s[i]` names what was written, `[]`, and the missing import, not `at`; `c ? a : s`, an array beside a slice, converts the array to the slice, as C23 6.5.15 gives `?:` a common type, handled rather than recorded as a gap.
+- Later answers of 2026-12-10 (user decisions): a `?:` with a slice branch waits for its slice target, as a literal beside a `Str` does, so a branch that does not convert is reported once, at that branch, with the type it was written with; a pointer branch under a slice target gets the note that a pointer has no length, not C's `?:` error. `s[i]` with an index of no integer type, or with a negative constant index, is an error at compile time; `x[a:b]`'s constant bounds will be checked by the same function (`check_slice_position`).
+- A target that is no slice, such as a `Str`, ends a slice `?:`'s wait (user decision, 2026-12-10): `Str str = c ? s : "lit";`, with `Slice<int> s`, is one error, at the `?:`, converting its slice type to `Str`, not also the literal's against `Slice<int>`; a `?:` with no slice type, `c ? s : p`, keeps C23 6.5.15's error.
+- Answers of 2026-12-11 to the review of the slices stack (user decisions): a `Slice<T>` or an array converts to a slice of `T` with any qualifiers added, `const`, `volatile` or `restrict` where valid, never `_Atomic`, as C23 6.5.16.1 converts `T *`, widening `Slice<T>` or `Slice<const T>`, `_Atomic` aside, so `common_slice` and the conversion agree; a destructured value is a place a `Slice<T>` converts, read through the same union; an `[[exact]]` parameter takes no slice conversion, an array or a `Slice<T>` for an exact `Slice<const T>` being an error, while a string literal still converts to `Str` there, as `std::test`'s `equal_text` needs; a `void` target does not end a slice `?:`'s wait; the `?:`s that wait are settled at the end of each statement, which is where a `?:` meets its target, before the statements inside it, and after each top-level group outside function bodies, front to back, so their errors print in line order; `_Atomic` is no qualifier a slice conversion adds, so an atomic element beside a plain one gives a `?:` the first slice's type without the other's `_Atomic`, and the other branch its conversion error (2026-12-11, on the second and third review rounds).
 
 ## Plan choices
 
-None yet. The report's lowering, its refusals (a pointer, a parameter declared as an array, a returned automatic array, an array member of a call's result outside an argument), `slice_from` for `x[a:]` and its cost estimate are proposals for the plan, open to change.
+From plan `language-slices` (implemented 2026-12-10), not the user's and open to change:
+
+- An array converts as a brace list `{ a, sizeof (a) / sizeof (a)[0] }`, in a compound literal unless a whole initializer; a `Slice<T>` converts to a `Slice<const T>` through a union of the two, which evaluates it once and needs no impl in scope, instead of a call of `as_const()`.
+- An array that is not an lvalue, such as `make().items`, is refused everywhere, arguments included, one rule instead of the report's two.
+- Each refusal gets a note saying why: a string literal, an array that is no lvalue, an array of no length, another element type, a pointer.
+- A returned slice of an automatic array, also in `return a, b;` and through `?:`, is an error.
+- `s[i]` is rewritten in the checker into `s.at(i)[0]`, an `Index` node still, so `?.` chains, `&s[i]`, `s[i]++` and `sizeof s[i]` work through the code that walks subscripts; the checker's only node-making.
+- `?:` with a slice beside an array or a slice and no slice target has `common_slice`'s type: the slice's element, with the other branch's qualifiers when its element has the same type.
+- The place reaches the check through a twin: std::slice's `_at(i, file, line)`, which the printer calls for every call of `at` with the call's file and line, so `at` keeps its signature; `_index_failed` in std::slice prints `<file>:<line>: index <i> is past the end of a slice of length <n>` and aborts, without flushing `stdout`.
+- The rules are spec section 7.14, after 7.13, so no existing section number changes.
 
 ## Known gaps
 
-None yet; nothing is built.
+- An assignment of a slice of a local array to an object that outlives the array is not reported, as C's pointers are not; only `return` is.
+- `i[s]` on a slice is the C compiler's error, `subscripted value is not an array, pointer, or vector`.

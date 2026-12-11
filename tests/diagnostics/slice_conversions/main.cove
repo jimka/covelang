@@ -1,0 +1,190 @@
+// Arrays and slices that do not convert to a slice (spec 7.14), each with its note, at the branch of a `?:` too; slices
+// returned from arrays that end with the function; indexes that are no integer or negative constants.
+import std::slice { Slice };
+import std::string { Str };
+
+struct Made {
+    int items[4];
+}
+
+extern int unsized[];
+static int keep[2];
+
+Made make(void);
+void take(Slice<int> s);
+void read(Slice<const int> s);
+void chars(Slice<const char> s);
+
+void parameter(int arr[4], int *p) {
+    take(arr);
+    take(p);
+}
+
+void refusals(bool c) {
+    const int ca[4] = {};
+    Slice<const int> r = {};
+    Slice<int> s = {};
+    int ints[3] = {};
+    long l[4] = {};
+
+    take(ca);
+    take(r);
+    chars("ab");
+    read(make().items);
+    read(unsized);
+    Slice<long> longs = ints;
+    s = c ? l : s;
+    s = c ? make().items : s;
+}
+
+Slice<int> local(void) {
+    int buf[4] = {};
+
+    return buf;
+}
+
+Slice<int> literal(void) {
+    return (int[]){ 1, 2 };
+}
+
+Slice<int> member(bool c) {
+    Made m = {};
+
+    return c ? keep : (m.items);
+}
+
+Slice<int> lasting(bool c) {
+    static int mine[3];
+
+    return c ? mine : keep;
+}
+
+(Slice<int>, int) two(void) {
+    int buf[2] = {};
+
+    return buf, 1;
+}
+
+void neither(bool c) {
+    long l1[4] = {};
+    long l2[2] = {};
+
+    take(c ? l1 : l2);
+}
+
+Slice<int> by_value(Made m) {
+    return m.items;
+}
+
+Slice<int> row(void) {
+    int grid[2][3] = {};
+
+    return grid[1];
+}
+
+void read_only_beside(bool c, Slice<const int> sc) {
+    int a[4] = {};
+
+    take(c ? sc : a);
+}
+
+void waiting(bool c, Slice<long> sl, int *p) {
+    int a[4] = {};
+    const int ca[4] = {};
+
+    take(c ? sl : a);
+    take(c ? a : ca);
+    take(c ? a : p);
+    take(c ? sl : p);
+    long first = (c ? sl : a)[0];
+    auto either = c ? sl : p;
+}
+
+void indexes(Slice<int> s, double d) {
+    int x = s[d];
+    int y = s[-1];
+    int z = s[(int)d];
+}
+
+struct Pair {
+    Slice<int> s;
+    int n;
+}
+
+void takes_str(Str s);
+
+void items(bool c, Slice<int> s, Slice<long> sl, int *p) {
+    int a[4] = {};
+    const int ca[4] = {};
+
+    Pair p1 = { c ? sl : a, 1 };
+    Pair p2 = { c ? s : ca, 2 };
+    Pair p3 = { .s = c ? a : p };
+    Slice<int> pair[2] = { c ? s : a, c ? a : ca };
+    takes_str(c ? s : a);
+    Str str = c ? s : "lit";
+    takes_str(c ? s : p);
+    Str five = c ? s : 5;
+    Str nested = c ? (c ? s : a) : s;
+    Str inner = c ? (c ? s : "lit") : s;
+    int number = c ? s : "lit";
+}
+
+void literal_inside(bool c, Str t, Slice<int> s) {
+    Str x = c ? (c ? t : "a") : s;
+    Slice<int> z = c ? (c ? t : "a") : s;
+}
+
+void unknown_element(void) {
+    Nope arr[3];
+    Slice<int> s = arr;
+}
+
+(Slice<const int>, int *) read_only_two(void);
+
+void destructured(void) {
+    Slice<int> w, int *p = read_only_two();
+    Slice<int> again = {};
+    Slice<int> from_pointer = {};
+    again, from_pointer = read_only_two();
+}
+
+void exact_read([[exact]] Slice<const int> s);
+
+void exact_arguments(bool c, Slice<int> s) {
+    int a[2] = {};
+
+    exact_read(a);
+    exact_read(s);
+    exact_read(c ? s : a);
+}
+
+Slice<int> through_address(void) {
+    int a[2] = {};
+
+    return *&a;
+}
+
+struct Three {
+    char c[3];
+}
+
+void atomic_elements(bool c, Slice<struct Three> plain, Slice<_Atomic struct Three> atomic) {
+    Slice<_Atomic struct Three> t = plain;
+    auto either = c ? plain : atomic;
+}
+
+void atomic_beside(bool c, Slice<_Atomic int> at, Slice<int> si, Slice<long> lo) {
+    int xs[2] = {};
+
+    auto a = c ? at : xs;
+    auto b = c ? si : at;
+    auto d = c ? lo : xs;
+}
+
+void line_order(bool c, Slice<long> sl) {
+    int a[4] = {};
+
+    long first = (c ? sl : a)[0];
+    Pair next = 3;
+}

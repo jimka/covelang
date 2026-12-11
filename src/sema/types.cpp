@@ -9,6 +9,8 @@
 #include <charconv>
 #include <string_view>
 
+#include "program.h"
+
 namespace cove {
 
 namespace {
@@ -958,6 +960,19 @@ bool matches_trait_type(const SemType *trait, const SemType *impl) {
 
 bool results_match(const SemType *a, const SemType *b) {
     return trait_types_match(a, b, true);
+}
+
+const SemType *slice_element(const SemType *type) {
+    const TagInfo *tag = type != nullptr && type->kind == SemKind::Tag ? type->tag : nullptr;
+    const Symbol *sym = tag != nullptr ? tag->sym : nullptr;
+    bool slice = sym != nullptr && sym->name == "Slice" && sym->module != nullptr && sym->module->name == "std::slice";
+
+    return slice && tag->type_args.size() == 1 ? tag->type_args[0] : nullptr;
+}
+
+bool adds_qualifiers(const SemType *from, const SemType *element) {
+    return from != nullptr && element != nullptr && same_type(from, element) &&
+           (element->quals & from->quals) == from->quals && ((element->quals ^ from->quals) & QUAL_ATOMIC) == 0;
 }
 
 /** Structural type equality ignoring top-level qualifiers; unknown equals nothing. */

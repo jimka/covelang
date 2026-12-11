@@ -66,9 +66,11 @@ void Checker::check_module(Module &module) {
         } else {
             check_definitions(group);
         }
-    }
 
-    report_literals_beside_str();
+        // A `?:` outside a function body meets its target within its declaration (check_stmt settles one inside).
+        report_literals_beside_str();
+        settle_slice_conditionals();
+    }
 }
 
 /** Check one top-level group, then the body of each function it defines. */
@@ -340,11 +342,8 @@ void Checker::check_initializer(Initializer *init, const SemType *target) {
         return;
     }
 
-    const SemType *value = check_expr(init->expr);
-    convert_literal_to_str(init->expr, target);
-
-    if (target != nullptr && value != nullptr) {
-        check_conversion(target, init->expr->sem, init->expr->loc);
+    if (check_expr(init->expr) != nullptr && target != nullptr) {
+        convert_value(init->expr, target, init->expr->loc);
     }
 
     if (init->is_list) {
@@ -386,6 +385,11 @@ void Checker::check_stmt(Stmt *stmt) {
             check_group(element);
         }
     }
+
+    // A `?:` meets its target within its statement's own expressions, so it is settled before the statements inside,
+    // and its errors come in line order.
+    report_literals_beside_str();
+    settle_slice_conditionals();
 
     _in_inline_statement = false;
 

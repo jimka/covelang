@@ -70,15 +70,48 @@ import std::test;
     v.free();
 }
 
-[[test]] void at_past_the_end_aborts_in_debug_builds() {
+[[test]] void at_past_the_end_aborts_in_every_build() {
     int a[] = { 1, 2, 3, 4 };
-    Slice<int> s = { a, 4 };
+    Slice<int> s = a;
 
-    if (test::debug_checks()) {
-        test::expect_abort("i < self.len");
+    test::expect_abort("slice_test.cove:78: index 4 is past the end of a slice of length 4");
+    (void)s.at(4);
+}
+
+[[test]] void an_index_past_the_end_aborts_in_every_build() {
+    int a[] = { 1, 2, 3, 4 };
+    Slice<int> s = a;
+
+    test::expect_abort("slice_test.cove:86: index 4 is past the end of a slice of length 4");
+    (void)s[4];
+}
+
+/** The sum of a read-only slice's elements, read through `s[i]`. */
+static long indexed_sum(Slice<const int> s) {
+    long sum = 0;
+
+    for (size_t i = 0; i < s.len; i++) {
+        sum += s[i];
     }
 
-    (void)s.at(4);
+    return sum;
+}
+
+[[test]] void an_array_converts_to_a_slice() {
+    int a[] = { 1, 2, 3, 4 };
+
+    test::equal<long>(indexed_sum(a), 10);
+}
+
+[[test]] void a_slice_converts_to_a_read_only_one() {
+    int a[] = { 1, 2, 3 };
+    Slice<int> s = a;
+    Slice<const int> ro = s;
+
+    s[0] = 5;
+    test::check(ro.data == a);
+    test::equal<size_t>(ro.len, 3);
+    test::equal<long>(indexed_sum(s), 10);
 }
 
 [[test]] void slice_past_the_end_aborts_in_debug_builds() {

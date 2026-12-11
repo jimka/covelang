@@ -75,8 +75,14 @@ const SemType *type_param_in(const SemType *type);
 /** True for std::string's `Str` with any qualifiers: the struct a string literal converts to (spec 7.7). */
 bool is_std_str(const SemType *type);
 
-/** True if Checker::convert_literal_to_str would convert `expr`, checked and not converted, to a `Str` (spec 7.7). */
+/** True if Checker::convert_to_item would convert `expr`, checked and not converted, to a `Str` (spec 7.7). */
 bool converts_to_str(const Expr *expr);
+
+/** True if Checker::convert_to_item converts `expr`, checked, to a slice of `element` (spec 7.14). */
+bool converts_to_slice(const Expr *expr, const SemType *element);
+
+/** True if `expr`, checked, is an lvalue by C's rules (C23 6.3.2.1). */
+bool is_lvalue(const Expr *expr);
 
 /** The C a value question about a macro call writes before its probe (Checker::macro_call_type, spec 2.4). */
 struct MacroQuestion {
@@ -346,8 +352,12 @@ private:
     const SemType *conditional_type(Expr *expr);
     bool literal_beside_str(const Expr *a, const Expr *b);
     void report_literals_beside_str();
+    void settle_slice_conditionals();
+    bool end_slice_wait(Expr *expr, const SemType *target);
+    void check_slice_position(const Expr *position, const std::string &what);
     const SemType *branches_type(Expr *a, Expr *b, const Loc &loc, const std::string &op);
     const SemType *pointer_branches_type(const SemType *a, const SemType *b, const Loc &loc, const std::string &op);
+    const SemType *common_slice(const SemType *a, const SemType *b);
     std::optional<bool> null_pointer_constant(const Expr *expr);
     bool runtime_operand(const Expr *expr);
     const SemType *coalesce_type(Expr *expr);
@@ -422,13 +432,18 @@ private:
                                       const std::string &what);
     void reject_record_operand(const Expr *operand, const std::string &what, const std::string &rule);
     void check_type_parameter_conversion(const SemType *target, const SemType *value, const Loc &loc);
-    void check_conversion(const SemType *target, const SemType *value, const Loc &loc);
+    bool check_conversion(const SemType *target, const SemType *value, const Loc &loc);
+    void convert_value(Expr *value, const SemType *target, const Loc &loc);
+    void note_slice_refusal(const Expr *value, const SemType *element, const Loc &loc);
+    void note_slice_type(const SemType *type, const SemType *element, const Loc &loc);
+    void convert_destructured(const SemType *target, const SemType *value, const Loc &loc);
     void check_call_arguments(const Expr *call, const SemType *function, size_t skipped,
                               const Decl *declaration);
     static void report_argument_count(const Expr *call, size_t needed, size_t given, bool at_least);
     const SemType *integer_literal_type(const std::string &text);
     const SemType *float_literal_type(const std::string &text);
-    void convert_literal_to_str(Expr *expr, const SemType *target);
+    void convert_to_item(Expr *expr, const SemType *target);
+    Expr *made_expr(ExprKind kind, const Loc &loc);
 
     // check_exact.cpp: [[exact]] parameters (spec 7.13)
     void check_exact_argument(const Expr *arg, const SemType *param, size_t position, const std::string &callee);
@@ -542,6 +557,8 @@ private:
     static void check_destructured_count(const Expr *call, const SemType *results, size_t count);
     const SemType *multi_value_result(const Expr *call, const SemType *result);
     static Ident callee_ident(const Expr *call);
+    void reject_dangling_slice(const Expr *value);
+    bool is_automatic(const Expr *expr) const;
 
     // check_inline.cpp: inlining (spec 7.5)
     const Attribute *inline_statement(const Stmt *stmt);
@@ -568,8 +585,10 @@ private:
 
     TypeTable &_types;
 
-    /** The `?:`s of the module being checked with a string literal beside a `Str` (report_literals_beside_str). */
+    /** The `?:`s of the group being checked with a string literal beside a `Str` (report_literals_beside_str). */
     std::vector<const Expr *> _literal_beside_str;
+    /** The `?:`s of the group being checked with a slice branch and no target yet (settle_slice_conditionals). */
+    std::vector<Expr *> _slice_conditionals;
     const ImplTable &_impls;
 
     /** The module being checked; impl functions are looked up from it (spec 3.5). */

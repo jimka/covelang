@@ -285,6 +285,15 @@ const SemType *integer_type_of(const SemType *type);
 
 bool same_type(const SemType *a, const SemType *b);  // structural, ignoring top-level quals; unknown equals nothing
 
+/** The element type `T` of std::slice's `Slice<T>`, with any qualifiers; null for any other type (spec 7.14). */
+const SemType *slice_element(const SemType *type);
+
+/**
+ * True if `element` is the element type `from` with qualifiers added or none, `_Atomic` the same in both, as C23
+ * 6.5.16.1 converts pointers: an atomic type is no qualified version of its type (C23 6.2.5) and may differ in size.
+ */
+bool adds_qualifiers(const SemType *from, const SemType *element);
+
 /** How two types compare under C's compatibility (C23 6.2.7); Unknown when Cove cannot tell. The least wins. */
 enum class Compatibility : uint8_t { No, Unknown, Yes };
 

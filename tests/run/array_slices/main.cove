@@ -1,0 +1,149 @@
+// Arrays as slices (spec 7.14): every place an array or a Slice<T> converts to a slice, and `s[i]` in each form.
+import std::io;
+import std::list { List };
+import std::slice { Slice };
+
+static const int primes[] = { 2, 3, 5, 7 };
+static Slice<const int> all_primes = primes;
+
+struct Holder {
+    Slice<int> s;
+    int n;
+}
+
+/** The sum of a read-only slice's elements, read through `s[i]`. */
+long total(Slice<const int> s) {
+    long sum = 0;
+
+    for (size_t i = 0; i < s.len; i++) {
+        sum += s[i];
+    }
+
+    return sum;
+}
+
+/** A slice of a static local array, returned. */
+Slice<int> statics() {
+    static int keep[5] = { 1, 1, 1, 1, 1 };
+
+    return keep;
+}
+
+/** A writable slice and a count, destructured into a read-only slice (spec 7.14). */
+(Slice<int>, int) writable() {
+    static int w[3] = { 6, 7, 8 };
+
+    return w, 3;
+}
+
+/** A slice of a static array as one value of a return type list. */
+(Slice<const int>, int) two() {
+    static const int k[2] = { 20, 22 };
+
+    return k, 7;
+}
+
+/** A slice of `keep` or `s`, through `?:` with an array beside a slice. */
+Slice<int> pick(bool c, Slice<int> s) {
+    static int keep[6] = { 1, 2, 3, 4, 5, 6 };
+
+    return c ? keep : s;
+}
+
+/** The length of a slice, read through a read-only one in a generic body. */
+size_t count_of<T>(Slice<T> s) {
+    Slice<const T> r = s;
+
+    return r.len;
+}
+
+void conversions(int argc) {
+    int counts[] = { 1, 2, 3 };
+    int other[] = { 10, 20 };
+    const int ro[3] = { 1, 2, 3 };
+    Slice<int> s = counts;
+    Slice<int> assigned = {};
+    Slice<const int> read = {};
+
+    io::printf("file scope %zu %ld\n", all_primes.len, total(all_primes));
+    io::printf("initializer %zu %ld\n", s.len, total(s));
+    io::printf("argument %ld %ld\n", total(counts), total(primes));
+    assigned = other;
+    io::printf("assigned %zu %ld\n", assigned.len, total(assigned));
+    read = assigned;
+    io::printf("read-only %zu %ld\n", read.len, total(read));
+    io::printf("static return %zu %ld\n", statics().len, total(statics()));
+
+    Slice<const int> k, int seven = two();
+    io::printf("return list %zu %ld %d\n", k.len, total(k), seven);
+
+    Holder h = { counts, 1 };
+    io::printf("brace list %zu %d\n", h.s.len, h.n);
+
+    Slice<int> either = argc > 5 ? counts : other;
+    io::printf("two arrays %zu %ld\n", either.len, total(either));
+    io::printf("pick %zu %zu\n", pick(true, s).len, pick(false, s).len);
+
+    int four[] = { 1, 2, 3, 4 };
+    Slice<int> all = four;
+    Slice<const int> r = argc > 5 ? ro : all;
+    Slice<int> w = argc > 5 ? all : counts;
+    io::printf("conditional %ld %ld\n", total(r), total(w));
+    io::printf("generic %zu %zu\n", count_of<int>(s), count_of<const int>(primes));
+
+    const Slice<int> cs = four;
+    auto either_const = argc > 5 ? s : cs;
+    io::printf("qualified %d %d %d\n", (argc > 5 ? s : cs)[1], *either_const.at(2), (argc > 5 ? cs : counts)[2]);
+
+    Slice<const int> ro_s = ro;
+    size_t nested_len = (argc > 0 ? (argc > 5 ? s : counts) : ro_s).len;
+    io::printf("nested %zu %d\n", nested_len, (argc > 0 ? (argc > 5 ? s : counts) : ro_s)[2]);
+    Holder hc = { argc > 5 ? s : counts, 2 };
+    io::printf("brace conditional %zu %d\n", hc.s.len, hc.n);
+    size_t calls = 0;
+    Slice<const int> after_comma = (calls++, s);
+    io::printf("comma %zu %zu\n", after_comma.len, calls);
+
+    volatile int vs[3] = { 3, 4, 5 };
+    Slice<volatile int> either_volatile = argc > 5 ? s : vs;
+    Slice<volatile int> all_volatile = s;
+    io::printf("volatile %d %zu\n", either_volatile[2], all_volatile.len);
+
+    Slice<const int> read_w, int count = writable();
+    Slice<const int> read_again = {};
+    read_again, count = writable();
+    io::printf("destructured %d %d %d\n", read_w[2], read_again[0], count);
+}
+
+void indexing() {
+    int a[] = { 1, 2, 3, 4 };
+    Slice<int> s = a;
+    List<int> v = {};
+    Holder h = { a, 0 };
+    Holder *p = nullptr;
+
+    s[0] = 10;
+    s[1] += 5;
+    s[2]++;
+    int *third = &s[2];
+    io::printf("read %d %d %d %d\n", s[0], s[1], *third, s.at(3)[0]);
+    io::printf("sizeof %zu\n", sizeof s[100]);
+
+    for (int i = 0; i < 3; i++) {
+        (void)v.push(i * 7);
+    }
+
+    io::printf("list %d\n", v.as_slice()[1]);
+    io::printf("chain %d", p?.s[1] ?? -1);
+    p = &h;
+    io::printf(" %d\n", p?.s[1] ?? -1);
+    v.free();
+}
+
+int main(int argc, char **argv) {
+    (void)argv;
+    conversions(argc);
+    indexing();
+
+    return 0;
+}
