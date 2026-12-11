@@ -554,7 +554,7 @@ int pick__pick(void) {
 
 An argument that a macro drops in this build, as `assert` drops its argument under `NDEBUG`, is not compiled either. So a release build does not check `assert(p == self._last)` for a field it no longer declares. Cove reads, once per macro, how the macro's expansion uses each argument, with the other macro probes (Checked macro calls, below).
 
-**Cost.** One run of the compiler with `-E` for every module with a conditional. Its result is kept in `cove-c-kept.cache` until the file's preprocessor lines, a file they include, the compiler or the flags change. A program with no conditional of its own never runs it. A build cannot go on without that compiler.
+**Cost.** One parse by libclang, without function bodies, for every module whose own preprocessor lines hold a conditional or an `#error`. Its result is kept in `cove-c-kept.cache` until the file's preprocessor lines, a file they include, the compiler or the flags change. A program with no conditional or `#error` of its own never runs it. When libclang cannot parse the file, the build stops at libclang's errors.
 
 **Not chosen.**
 
@@ -767,13 +767,13 @@ int group__match(const uint8_t *ctrl, uint8_t h2) {
 }
 ```
 
-**Why.** Code that uses one architecture's instructions, such as SSE2 intrinsics, must not reach the compiler on another. C hides it with `#if defined(__x86_64__)`. But Cove reads declarations before the preprocessor runs, so `#if` cannot hide them from Cove, and an `import c` line cannot be conditional. A file per architecture keeps each version plain Cove with its own imports. The choice happens where Cove already chooses files: when it looks a module up. Go chooses files the same way (`match_amd64.go`). The target is the one that the C flags give with `--target`. The C compiler and the header reader see it too, so all three agree.
+**Why.** Code that uses one architecture's instructions, such as SSE2 intrinsics, must not reach the compiler on another. C hides it with `#if defined(__x86_64__)`. Cove reads only the lines that `#if` keeps, but a file's imports come before its preprocessor lines, so an `import c` line cannot be conditional. A file per architecture keeps each version plain Cove with its own imports. The choice happens where Cove already chooses files: when it looks a module up. Go chooses files the same way (`match_amd64.go`). The target is the one that the C flags give with `--target`. The C compiler and the header reader see it too, so all three agree.
 
 **Cost.** None at run time: the other files are not read. In the build, one more file test per module and search directory, and no process.
 
 **Not chosen.**
 
-- `#if` around declarations: Cove would have to run the preprocessor before it parses, and a file would hold several versions of a function.
+- `#if` around declarations: it cannot hide an `import c` line, and a file would hold several versions of a function.
 - Conditional imports: the code that uses the header would still need hiding.
 - Asking the C compiler for its target (`cc -dumpmachine`): a process on every build, and the header reader would still follow only the flags.
 - Names for operating systems: std supports POSIX systems only for now.
@@ -1798,10 +1798,9 @@ A step through a handle reads the slots' pointer and the link. Unlike an offset 
 
 The portable braid took 743.72 ns in std's `checksums_4_kib` benchmark (2026-12-06, Ryzen 9 7900).
 
-**Cost.** An integer's or pointer's hash is two XORs and a folded multiply. A `Str`'s hash is inline, with one multiply, a shift and an XOR up to 16 bytes, and a call above. `rapidhash` is inline with two multiplies up to 16 bytes under a constant seed, and a call above with one more multiply per 16 bytes. `crc32::update` is a call, with 24 table loads in three chains per 24 bytes and 16 KiB of tables. On x86-64 it adds the following, none of which a build whose flags enable VPCLMULQDQ and AVX-512 pays, nor one that defines `COVE_STD_NO_RUNTIME_SIMD`, which runs the fold its flags enable:
+**Cost.** An integer's or pointer's hash is two XORs and a folded multiply. A `Str`'s hash is inline, with one multiply, a shift and an XOR up to 16 bytes, and a call above. `rapidhash` is inline with two multiplies up to 16 bytes under a constant seed, and a call above with one more multiply per 16 bytes. `crc32::update` is a call, with 24 table loads in three chains per 24 bytes and 16 KiB of tables. On x86-64 its fold runs two carry-less multiply instructions per register of the fold's width. Choosing the fold at run time adds two costs, which a build whose flags enable VPCLMULQDQ and AVX-512 does not pay, nor one that defines `COVE_STD_NO_RUNTIME_SIMD`, which runs the fold its flags enable:
 
 - a test of the processor's features per call, about 0.4 ns below 64 bytes and nothing measurable above, in plan `std-crc32-speed`'s measurements (2026-12-05, Ryzen 9 7900);
-- two carry-less multiply instructions per register of the fold's width;
 - libgcc's `__cpu_indicator_init`, 4.3 KiB of code that runs up to 13 `CPUID` or `XGETBV` instructions once at startup.
 
 **Not chosen.**
