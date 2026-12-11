@@ -92,3 +92,4 @@ Read an area's file before working in that area or proposing anything that touch
 - [Internal names](std-internal-names.md): std's internal names are `static` (constants `static constexpr`) where they can be, else start with `_`; `{ * }` skips `_` names; completion hides them; the reference pages leave them out.
 - [Deferred statements](deferred-statements.md): the keyword `defer`, block scope as in ISO/IEC TS 25755, no `errdefer`; a later declaration of a name a pending defer uses is an error.
 - [Const by default](const-by-default.md): considered and deferred (spec section 9).
+- [Documentation writing](docs-writing.md): WRITING.md's six rules for README.md, docs/ and docs/std/, never internal files; Claude rewrites page by page, the rationale first as the pilot, the spec last with its exact meaning; prose_check.py a worklist until then, after which make test fails a paragraph over 150 words.
