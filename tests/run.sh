@@ -32,7 +32,7 @@
 #   tools/fmt/gen_pow10.py  with python3, must write lib/std/fmt/pow10.cove as it is committed
 #   tools/docs/prose_check.py  with python3, must print tests/docs/expected.txt for before.md and after.md, lost.txt
 #                              with --before, and keep everything of a file compared with itself
-#   README.md, docs/*.md, docs/std/*.md  every fence names its language, and each whole-file ```cove block compiles
+#   README.md, docs/*.md, docs/*/*.md  every fence names its language, and each whole-file ```cove block compiles
 #   mkdocs.yml   with MKDOCS set, `mkdocs build --strict` must succeed (make test sets it once `make docs` has run)
 #
 # The checks run JOBS at a time (default: the CPU count, at most 4), each in a background shell with a directory of its
@@ -601,7 +601,7 @@ for script in tests/project/test_*.sh; do
     start_check check_project "$script"
 done
 
-for doc in README.md docs/*.md docs/std/*.md; do
+for doc in README.md docs/*.md docs/*/*.md; do
     start_check check_doc "$doc"
 done
 

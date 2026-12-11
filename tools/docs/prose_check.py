@@ -8,7 +8,7 @@ Checks the prose of the user documents against WRITING.md, the writing guide.
 Usage: prose_check.py [FILE ...]
        prose_check.py --before OLD NEW
 
-The first lists each FILE's totals (README.md, docs/*.md, docs/std/*.md by default) and its text over the limits. The
+The first lists each FILE's totals (README.md, docs/*.md, docs/*/*.md by default) and its text over the limits. The
 second lists, and exits 1 for, what NEW lacks of OLD: headings and code blocks in order, links, code spans and numbers.
 """
 
@@ -21,7 +21,7 @@ from pathlib import Path
 
 USAGE: str = "usage: prose_check.py [FILE ...]\n       prose_check.py --before OLD NEW"
 ROOT: Path = Path(__file__).resolve().parents[2]
-DOCUMENTS: tuple[str, ...] = ("README.md", "docs/*.md", "docs/std/*.md")
+DOCUMENTS: tuple[str, ...] = ("README.md", "docs/*.md", "docs/*/*.md")
 PARAGRAPH_LIMIT: int = 150  # the user's limit for make test once every page is rewritten (WRITING.md)
 SENTENCE_LIMIT: int = 40  # the length research/docs-readability.md counted as too long
 QUOTED_WORDS: int = 10  # enough of the text to find it in an editor, short enough for one line

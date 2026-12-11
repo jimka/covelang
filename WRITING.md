@@ -1,6 +1,6 @@
 # Writing Cove's documentation
 
-This guide is for anyone who writes or rewrites Cove's user documentation: `README.md`, the pages in `docs/` and the standard library pages in `docs/std/`.
+This guide is for anyone who writes or rewrites Cove's user documentation: `README.md` and the pages in `docs/` and in its directories, such as the standard library pages in `docs/std/`.
 
 The documents are accurate, but often hard to read. A reader should understand each sentence on the first pass. Every rule below serves that goal, and none of them may cost accuracy.
 
