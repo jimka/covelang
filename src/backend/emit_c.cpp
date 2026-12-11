@@ -783,8 +783,9 @@ const Decl *primary_decl(const Symbol &sym) {
 }
 
 /**
- * True if a `static` variable of this type cannot be declared before its definition: an unsized array, or a type that
- * defines a struct, union or enum, which the checker rejects for a declaration a header prints (spec 7.4).
+ * True if a `static` variable of this type cannot be declared before its definition: an unsized array, a type that
+ * defines a struct, union or enum, which the checker rejects for a declaration a header prints (spec 7.4), or an
+ * inferred type, which C23 gives only a definition (6.7.10).
  */
 bool has_unrepeatable_type(const Type *type) {
     while (is_derived(type->kind)) {
@@ -795,7 +796,7 @@ bool has_unrepeatable_type(const Type *type) {
         type = type->base;
     }
 
-    return type->kind == TypeKind::Tag && type->tag->has_body;
+    return (type->kind == TypeKind::Tag && type->tag->has_body) || type->kind == TypeKind::Inferred;
 }
 
 /**
