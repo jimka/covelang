@@ -449,7 +449,7 @@ long cleanup__sum_squares(int n) {
 
 ## C headers
 
-`import c "stdio.h";` reads a C header, so Cove knows its functions, types and macros, and can attach methods to its structs. Rules: [spec 2.4](spec.md#24-c-headers-and-the-preprocessor), [spec 3.7](spec.md#37-impls-on-c-structs).
+`import c "stdio.h";` reads a C header. Cove then knows its functions, types and macros, and can attach methods to its structs. Rules: [spec 2.4](spec.md#24-c-headers-and-the-preprocessor), [spec 3.7](spec.md#37-impls-on-c-structs).
 
 ```cove
 // clib.cove
@@ -474,24 +474,32 @@ int main(void) {
 }
 ```
 
-**Why.** The point of Cove is that C libraries keep working, so a header has to be usable as it is. Cove reads it with libclang and the C compiler's flags, instead of guessing from the text, which gives the types that `.` and must-use need. A macro that stands for a value has that value's type, so `stdout.x` is `stdout->x`. In your own modules a header makes visible only what it declares, not what it includes (`stdio.h` does not bring `size_t`), so the imports of a file say what it uses. `c_visibility = "transitive"` gives C's meaning back. Every `#include` counts, also one an include guard skips, so what a header makes visible does not depend on which module included a shared sub-header first. A header that repeats a declaration under its own `#if`, as glibc repeats `off_t`, makes it visible too: Cove reads such a header once more alone, so what a header makes visible does not depend on what was read before it. Each module's generated C holds its own C file only, the headers of its imports at any depth and its own, so a header's macros reach only the modules that import it, and what Cove reads for a module is exactly what the C compiler sees for it. A name or tag in that C that the module cannot see still works, typed, with a warning that says which module to import.
+**Why.** The point of Cove is that C libraries keep working, so a header has to be usable as it is. Cove reads it with libclang and the C compiler's flags, instead of guessing from the text. That gives the types that `.` and must-use need. A macro that stands for a value has that value's type, so `stdout.x` is `stdout->x`.
 
-What libclang reports is kept, so no later decision guesses from text. Each C name records what it is, a variable, a function, a constant or a macro, so `first_pair.swap()` on a header's global passes `&first_pair`, and a macro whose expansion C can take the address of, `#define FIRST (g_pairs[0])`, is passed by address too, as a probe beside its type probe answers. Whether a mocked C function returns is asked of clang, as a call of it ending a function that returns a value, since its attributes reach libclang in several spellings and `[[gnu::noreturn]]` in none. A type Cove does not model keeps its C spelling, so a question can write a stand-in of `_Float16`. A `-D` flag's macro is a line of the C file libclang reads, so it is typed and checked like a header's. A tag has one record per definition, so two headers may define `struct node` differently, and a module whose C file only declares it finds it incomplete, as its C does.
+In your own modules, a header makes visible only what it declares, not what it includes: `stdio.h` does not bring `size_t`. So the imports of a file say what it uses. `c_visibility = "transitive"` gives C's meaning back. Every `#include` counts, also one that an include guard skips. So what a header makes visible does not depend on which module included a shared sub-header first. A header may repeat a declaration under its own `#if`, as glibc repeats `off_t`, and that makes the declaration visible too. Cove reads such a header once more alone, so what a header makes visible does not depend on what was read before it.
 
-**Cost.** Reading headers is compile time: about 37 ms for `std::libc` in plan `cold-header-reads`'s measurements (2026-11-19, libclang 18, WSL2 on 10 cores), kept in a cache that the next build reads instead. Each distinct module C file is one more parse when the cache cannot be used; most modules share one. A type definition is in the types header of its import cycle, so changing it compiles again only the modules whose C includes that header. The address probe adds a line per object-like macro to the probe parse, and each mocked C function costs one question, kept in the answers cache. With `-D` or `-U` flags every module has a C file, which modules without headers share. A file's names are kept once per header line that reaches it, which makes the header cache of `tests/std` 8% larger and its warm check about 2% slower. A header whose files test another header's macro is parsed twice more, alone, once a run, which adds about 0.2 s, 1.3%, to a cold `cove check --tests` of `tests/std`; a warm build reads the result from the cache.
+The generated C of each module holds its own C file only: the headers of its imports at any depth, and its own headers. So the macros of a header reach only the modules that import it, and what Cove reads for a module is exactly what the C compiler sees for it. A name or tag in that C that the module cannot see still works, typed, with a warning that says which module to import.
+
+Cove keeps what libclang reports, so no later decision guesses from text. Each C name records what it is: a variable, a function, a constant or a macro. So `first_pair.swap()` on a header's global passes `&first_pair`. A macro whose expansion C can take the address of, such as `#define FIRST (g_pairs[0])`, is passed by address too; a probe beside its type probe answers that. Cove asks clang whether a mocked C function returns, by a call of it that ends a function returning a value. It asks because the function's attributes reach libclang in several spellings, and `[[gnu::noreturn]]` in none.
+
+A type that Cove does not model keeps its C spelling, so a question can write a stand-in of `_Float16`. The macro of a `-D` flag is a line of the C file that libclang reads, so Cove types and checks it like a header's macro. A tag has one record per definition. So two headers may define `struct node` differently, and a module whose C file only declares the tag finds it incomplete, as its C does.
+
+**Cost.** Reading headers is compile time: about 37 ms for `std::libc` in plan `cold-header-reads`'s measurements (2026-11-19, libclang 18, WSL2 on 10 cores). A cache keeps the result, and the next build reads the cache instead. Each distinct module C file is one more parse when the cache cannot be used; most modules share one. A type definition is in the types header of its import cycle. So changing it compiles again only the modules whose C includes that header.
+
+The address probe adds a line per object-like macro to the probe parse. Each mocked C function costs one question, kept in the answers cache. With `-D` or `-U` flags, every module has a C file, which the modules without headers share. A file's names are kept once per header line that reaches it. That makes the header cache of `tests/std` 8% larger and its warm check about 2% slower. When the files of a header test another header's macro, Cove parses that header twice more, alone, once a run. That adds about 0.2 s, 1.3%, to a cold `cove check --tests` of `tests/std`; a warm build reads the result from the cache.
 
 **Not chosen.**
 
-- Reading every header of the program as one C file: C libraries declare shared typedefs in several headers under guards, so only the first header read would declare them, and the others' modules would not see them.
-- One types header shared by every module: every module's C would see every header and every header's macros, so a name a module cannot see would still compile, and a macro of one module's header would replace a name in another's code.
+- Reading every header of the program as one C file: C libraries declare shared typedefs in several headers under guards. Only the first header read would then declare them, and the modules of the other headers would not see them.
+- One types header shared by every module: the C of every module would then see every header and the macros of every header. So a name that a module cannot see would still compile, and a macro of one module's header would replace a name in another module's code.
 - Reading `noreturn` from the declaration libclang prints: libclang 18 prints `[[noreturn]]` as `[[_Noreturn]]` and shows `[[gnu::noreturn]]` nowhere.
-- One tag per name for the whole program: a module whose C file only declares a tag would use members its C never sees, and with two definitions Cove would have to guess which one.
+- One tag per name for the whole program: a module whose C file only declares a tag would use members its C never sees. With two definitions, Cove would have to guess which one.
 - Supporting gcc as well: two C implementations answer differently (research/c-oracle.md, §3.3), and every answer would need the build's compiler to confirm it.
-- Reading each module's own headers together, without its imports' headers: a module's C file is shared by every module with the same headers, and a header read alone answers for every module and C file that includes it, also inside one module, for `export c`.
+- Reading each module's own headers together, without the headers of its imports: every module with the same headers shares one C file. A header read alone answers for every module and C file that includes it, also inside one module, for `export c`.
 
 ## Checked names and calls
 
-`cove check` reports a name that nothing declares and a call with the wrong number of arguments, so the editor shows them as you type, rather than the C compiler at the build. Rules: [spec 2.4](spec.md#24-c-headers-and-the-preprocessor), [spec 3.4](spec.md#34-calls), [spec 7.6](spec.md#76-named-variadic-parameters).
+`cove check` reports a name that nothing declares and a call with the wrong number of arguments. So the editor shows them as you type, rather than the C compiler at the build. Rules: [spec 2.4](spec.md#24-c-headers-and-the-preprocessor), [spec 3.4](spec.md#34-calls), [spec 7.6](spec.md#76-named-variadic-parameters).
 
 ```cove
 // geo.cove holds int twice(int x)
@@ -512,9 +520,11 @@ int main(void) {
 }
 ```
 
-**Why.** A diagnostic is worth most where the code is written. Cove used to take any name it could not find for a C name and leave it to the C compiler, because it could not see everything C sees: a file's own `#include`s, the lines its `#if`s skip, and what only the C compiler knows, its builtins and predefined names. Each of those is now information Cove has: a file holds no `#include` (spec 7.1), libclang, the front end of the clang the build compiles with, decides its `#if`s, and a name nothing Cove reads declares is asked of libclang after the module's C file; that compiler is the authority on what C accepts. So `__builtin_expect` and `__func__` stay valid without a list of builtins to keep up to date, and a typo is an error. The argument count comes from the prototype every call form already has.
+**Why.** A diagnostic is worth most where the code is written. Cove used to take any name it could not find for a C name, and leave it to the C compiler. It did so because it could not see everything C sees: a file's own `#include`s, the lines its `#if`s skip, and what only the C compiler knows, its builtins and predefined names.
 
-**Cost.** A name that no header declares costs one libclang question, a parse of the module's C file with the question after it, and its answer is kept in `cove-c-macros.cache`, so the next check asks nothing. A program whose names Cove all finds never asks.
+Each of those is now information Cove has. A file holds no `#include` (spec 7.1). Cove leaves the file's `#if`s to libclang, the front end of the clang that the build compiles with. Cove asks libclang about a name that nothing Cove reads declares, after the module's C file. That compiler is the authority on what C accepts. So `__builtin_expect` and `__func__` stay valid without a list of builtins to keep up to date, and a typo is an error. The argument count comes from the prototype that every call form already has.
+
+**Cost.** A name that no header declares costs one libclang question: a parse of the module's C file with the question after it. Its answer is kept in `cove-c-macros.cache`, so the next check asks nothing. A program whose names Cove all finds never asks.
 
 **Not chosen.**
 
@@ -523,7 +533,7 @@ int main(void) {
 
 ## Conditional code
 
-libclang, the front end of the C compiler, decides which lines a file's `#if`s keep, before Cove reads the file, and Cove reads, checks and prints only those. Rules: [spec 2.4](spec.md#24-c-headers-and-the-preprocessor).
+libclang, the front end of the C compiler, decides which lines a file's `#if`s keep, before Cove reads the file. Cove reads, checks and prints only those lines. Rules: [spec 2.4](spec.md#24-c-headers-and-the-preprocessor).
 
 ```cove
 // pick.cove
@@ -540,15 +550,17 @@ int pick__pick(void) {
 }
 ```
 
-**Why.** Cove used to read every line, also the branch the build skips, so the two `pick`s were defined twice, and code only one build compiles was checked in every build. Which lines a build keeps depends on its compiler and flags (`#ifdef __clang__`, `-DFAST`) and on its headers' macros, which only that compiler's preprocessor knows exactly, so libclang, its own preprocessor, is asked. Every stage after it, libclang's reading of the file's own lines included, sees one file, the one the build compiles. An argument a macro drops in this build, as `assert`'s under `NDEBUG`, is not compiled either, so a release build does not check `assert(p == self._last)` for a field it no longer declares; how the macro's expansion uses each argument is read once per macro with the other macro probes (Checked macro calls, below).
+**Why.** Cove used to read every line, also the branch the build skips. So the two `pick`s were defined twice, and code that only one build compiles was checked in every build. Which lines a build keeps depends on its compiler and flags (`#ifdef __clang__`, `-DFAST`) and on the macros of its headers. Only that compiler's preprocessor knows them exactly, so Cove asks libclang, which is that preprocessor. Every stage after it sees one file, the one the build compiles, and so does libclang's reading of the file's own lines.
 
-**Cost.** One run of the compiler with `-E` for every module with a conditional, kept in `cove-c-kept.cache` until the file's preprocessor lines, a file they include, the compiler or the flags change; a program with no conditional of its own never runs it. A build cannot go on without that compiler.
+An argument that a macro drops in this build, as `assert` drops its argument under `NDEBUG`, is not compiled either. So a release build does not check `assert(p == self._last)` for a field it no longer declares. Cove reads, once per macro, how the macro's expansion uses each argument, with the other macro probes (Checked macro calls, below).
+
+**Cost.** One run of the compiler with `-E` for every module with a conditional. Its result is kept in `cove-c-kept.cache` until the file's preprocessor lines, a file they include, the compiler or the flags change. A program with no conditional of its own never runs it. A build cannot go on without that compiler.
 
 **Not chosen.**
 
 - A run of the C compiler with `-E`: a process for every check, where libclang, the compiler's own front end, gives the same answer.
 - Evaluating `#if` in Cove: it repeats the preprocessor and still needs every header's macros.
-- Keeping the conditionals in the generated C: an exported `inline` body could then be checked one way and compiled another in a module that reads the condition otherwise.
+- Keeping the conditionals in the generated C: an exported `inline` body could then be checked one way, and compiled another way in a module that reads the condition otherwise.
 
 ## Macro calls
 
@@ -571,9 +583,13 @@ int vec__first_size(VEC(int) **lists) {
 }
 ```
 
-**Why.** libclang already preprocesses and types the module's C file, so it is asked what a call is, rather than guessing from the macro's tokens: `VEC(int) *p` was read as a product, `DECLARE_COUNTER(hits);` left `hits` undeclared, and `.` on a macro's result could not auto-deref. A call that names a type is printed as written, since its arguments are C tokens that C pastes, as in `struct vec_##T`. In a statement that declares, only the argument that spells a declared name is C tokens, as the role probes read it, since C looks up nothing in a name it declares; the others are values, so `helper()` in `DECLARE_INIT(y, helper())` is the Cove function, lowered, and a typo there is an error. A value's type depends on the arguments, so each argument stands for a value of its Cove type, a Cove struct defined as Cove prints it. Where C cannot type a call that way, its type carries C's reason, and a warning says that Cove cannot tell the type, and why, wherever a decision needs it, rather than printing a guess; every other type Cove cannot tell, a C type it does not model as `_Float16`, a name only the C compiler knows, an enum whose underlying type it cannot ask, carries its own reason the same way, and what an operator computes from one passes it on, so one cause gets one warning. A warning, not an error, since C judges the code Cove prints there; an `[[exact]]` argument is an error, as its promise is one C does not check.
+**Why.** libclang already preprocesses and types the module's C file. So Cove asks it what a call is, rather than guessing from the macro's tokens. Guessing went wrong: `VEC(int) *p` was read as a product, `DECLARE_COUNTER(hits);` left `hits` undeclared, and `.` on a macro's result could not auto-deref. A call that names a type is printed as written, since its arguments are C tokens that C pastes, as in `struct vec_##T`.
 
-**Cost.** One parse of a module's C file per new question, with a precompiled preamble so that the next question of that file costs less; the answers are kept in `cove-c-macros.cache` until the module's list of headers or a header its C file reads changes. A macro whose replacement is one parenthesized group, as `MAX` and `assert`, is never asked about as a type, and a statement's value is not asked for.
+In a statement that declares, only the argument that spells a declared name is C tokens, as the role probes read it, since C looks up nothing in a name it declares. The other arguments are values. So `helper()` in `DECLARE_INIT(y, helper())` is the Cove function, lowered, and a typo there is an error. A value's type depends on the arguments. So each argument stands for a value of its Cove type, with a Cove struct defined as Cove prints it.
+
+Where C cannot type a call that way, its type carries C's reason. Wherever a decision needs that type, a warning says that Cove cannot tell the type, and why, rather than printing a guess. Every other type that Cove cannot tell carries its own reason the same way: a C type it does not model as `_Float16`, a name only the C compiler knows, or an enum whose underlying type it cannot ask. What an operator computes from such a type passes the reason on, so one cause gets one warning. It is a warning, not an error, since C judges the code Cove prints there. An `[[exact]]` argument is an error, as its promise is one that C does not check.
+
+**Cost.** One parse of a module's C file per new question, with a precompiled preamble, so that the next question about that file costs less. The answers are kept in `cove-c-macros.cache` until the module's list of headers changes, or a header that its C file reads changes. A macro whose replacement is one parenthesized group, as `MAX` and `assert`, is never asked about as a type. A statement's value is not asked for.
 
 **Not chosen.**
 
@@ -583,7 +599,7 @@ int vec__first_size(VEC(int) **lists) {
 
 ## Checked macro calls
 
-A function-like macro's call is checked as a function's is: its arguments are counted as the C preprocessor splits them, and each is read by how the macro's expansion uses it. A name that a macro of the module's C file would replace in the generated C is an error, and a module's text keeps its meaning in the other modules' C that includes it. Rules: [spec 2.4](spec.md#24-c-headers-and-the-preprocessor).
+Cove checks a call of a function-like macro as it checks a function call. It counts the arguments as the C preprocessor splits them, and reads each one by how the macro's expansion uses it. A name that a macro of the module's C file would replace in the generated C is an error. The text of a module keeps its meaning in the C of other modules that includes it. Rules: [spec 2.4](spec.md#24-c-headers-and-the-preprocessor).
 
 ```cove
 // in module pair
@@ -609,7 +625,7 @@ unsigned long pair__where(void) {
 }
 ```
 
-In a module whose C file has no `limit` macro, `inline int scaled(int limit)` is printed into its header with the macro undefined around it, for a module whose C file defines one (Macros by place, below, also defines again a macro the module has where another module's C file defines it otherwise):
+Take a module whose C file has no `limit` macro. Cove prints `inline int scaled(int limit)` into its header with the macro undefined around it, for a module whose C file defines one. Macros by place, below, also defines again a macro that the module has, where the C file of another module defines it otherwise. The header holds:
 
 ```c
 #pragma push_macro("limit")
@@ -618,20 +634,31 @@ int lib__scaled(int limit);
 #pragma pop_macro("limit")
 ```
 
-**Why.** Only a macro's expansion says what its arguments are: a value in `MAX(a, b)`, a type in `va_arg(ap, T)`, a member name in `offsetof(T, m)`, or tokens it stringizes, pastes or drops. libclang already expands the module's C file with the build's flags, so it is asked, by calling the macro with one undeclared marker per argument: C reports a marker where it looks it up as a value or a type, and declaring the markers as values or types of structs of their own makes it report a member name looked up in another argument. So `lenght` in `MAX(lenght, 0)` is an error, `b` in `offsetof(struct Pair, b)` is checked against the struct's members and printed as written although the module has a variable `b`, and `NAME(any tokens at all)` is valid as in C. The preprocessor, not Cove's grammar, decides what an argument is, so the count follows C23, and `F()` passes one empty argument. A name a macro replaces was a C compiler error or a silent change of meaning; the module's C file says which macros it sees, so Cove reports it. Other modules' C files are not the module's to check, so the generated C undefines their macros around its text instead.
+**Why.** Only a macro's expansion says what its arguments are:
 
-**Cost.** Three probe lines per function-like macro, in the parse that already types object-like macros, kept in the header cache; a call of any other shape, or of a builtin with a name argument, is one question, kept in `cove-c-macros.cache`. The guards are a few pragma lines, only where a name of the module's text is a macro in some other C file of the program.
+- a value in `MAX(a, b)`;
+- a type in `va_arg(ap, T)`;
+- a member name in `offsetof(T, m)`;
+- or tokens it stringizes, pastes or drops.
+
+libclang already expands the module's C file with the build's flags, so Cove asks it. Cove calls the macro with one undeclared marker per argument, and C reports a marker where it looks it up as a value or a type. Cove also declares the markers as values or types of structs of their own. That makes C report a member name looked up in another argument.
+
+So `lenght` in `MAX(lenght, 0)` is an error. Cove checks `b` in `offsetof(struct Pair, b)` against the struct's members, and prints it as written, although the module has a variable `b`. `NAME(any tokens at all)` is valid, as in C. The preprocessor, not Cove's grammar, decides what an argument is. So the count follows C23, and `F()` passes one empty argument.
+
+A name that a macro replaces was a C compiler error or a silent change of meaning. The module's C file says which macros it sees, so Cove reports it. The C files of other modules are not the module's to check, so the generated C undefines their macros around its text instead.
+
+**Cost.** Three probe lines per function-like macro, in the parse that already types object-like macros, kept in the header cache. A call of any other shape, or of a builtin with a name argument, is one question, kept in `cove-c-macros.cache`. The guards are a few pragma lines, only where a name of the module's text is a macro in some other C file of the program.
 
 **Not chosen.**
 
 - Reading roles from the expansion's text: it repeats C's grammar by guessing from neighbouring tokens.
-- libclang's cursors over declared markers: a reference is lost where the expansion is invalid with the marker's declaration, and libclang gives no record of how a name was looked up, so its diagnostics, whose texts are libclang 20's, are read.
+- libclang's cursors over declared markers: a reference is lost where the expansion is invalid with the marker's declaration. And libclang gives no record of how a name was looked up, so Cove reads its diagnostics, whose texts are libclang 20's.
 - Counting arguments from Cove's parse: it loses empty arguments and splits at no comma inside braces, as the preprocessor does.
 - Renaming colliding locals in the generated C: it silences what should be reported, and debuggers would show other names.
 
 ## No macros of your own
 
-A Cove file defines no macros: `#define`, `#undef` and `#pragma push_macro` and `pop_macro` are errors there, and the error says what to write instead. Macros stay where C keeps them, in headers, which Cove reads and checks. Rules: [spec 2.4](spec.md#24-c-headers-and-the-preprocessor).
+A Cove file defines no macros. `#define`, `#undef` and `#pragma push_macro` and `pop_macro` are errors there, and the error says what to write instead. Macros stay where C keeps them, in headers, which Cove reads and checks. Rules: [spec 2.4](spec.md#24-c-headers-and-the-preprocessor).
 
 ```cove
 // own.cove
@@ -663,19 +690,27 @@ int main(void) {
 }
 ```
 
-**Why.** Everything a macro of a C file does has a Cove form: a constant is a `constexpr` or an `enum`, a function-like macro an `inline` function, or a generic where it works on several types, and a type a `typedef`; each is typed, scoped, exported or `static` as Cove's other declarations are. A configuration macro, as `_GNU_SOURCE`, must reach the headers before anything includes them, so it is a `-D` flag in `cflags`, and a macro that has to stay one is C, which a header keeps and `import c` brings in. A file's own macros were the one C feature that needed rules of Cove's own: every question, the guards of copies and the editor had to follow which definition applied at which line, and a macro that spelled a Cove name never reached its mangled C name. Without them, a module's `.c` has one set of macros, the one its headers leave.
+**Why.** Everything a macro of a C file does has a Cove form, which is typed, scoped, and exported or `static` as Cove's other declarations are:
+
+- a constant is a `constexpr` or an `enum`;
+- a function-like macro is an `inline` function, or a generic where it works on several types;
+- a type is a `typedef`.
+
+A configuration macro, as `_GNU_SOURCE`, must reach the headers before anything includes them, so it is a `-D` flag in `cflags`. A macro that has to stay one is C: a header keeps it, and `import c` brings it in.
+
+A file's own macros were the one C feature that needed rules of Cove's own. Every question, the guards of copies and the editor had to follow which definition applied at which line. And a macro that spelled a Cove name never reached its mangled C name. Without them, a module's `.c` has one set of macros, the one its headers leave.
 
 **Cost.** A C file ported to Cove rewrites its macros, which the error lists, or keeps them in a header of its own. A file that has to keep macros in its code stays C ([From C to Cove](from-c.md#adopting-cove-file-by-file)).
 
 **Not chosen.**
 
-- Macros local to their file, as before: rules for where each takes effect against the order in which Cove prints the C, for what Cove's own declarations already give.
+- Macros local to their file, as before: Cove prints the C in an order of its own, so it would need rules for where each macro takes effect in that order. Those rules would buy only what Cove's own declarations already give.
 - Only object-like `#define`s: a second way to write a constant, still with those rules.
 - `#undef` of a header's macro, to reach the function it hides: a header that undefines it, imported after the first, does the same as C reads it.
 
 ## Macros by place
 
-A macro means the definition its module's C file leaves, the same in the module's `.c` and in the headers Cove prints for it, and the code other modules read gets its module's definitions back around it. Rules: [spec 2.4](spec.md#24-c-headers-and-the-preprocessor), [spec 8.5](spec.md#85-lowering).
+A macro in a module's code means the definition that the module's C headers leave: the last one, if a header defines it again. Cove keeps that meaning wherever the code ends up: in the module's `.c` file, in the headers Cove writes for it, and in code that other modules compile, such as a copy of a generic function. Where another module defines the macro differently, Cove puts the original definition back around that code. Rules: [spec 2.4](spec.md#24-c-headers-and-the-preprocessor), [spec 8.5](spec.md#85-lowering).
 
 ```cove
 // with caps.h: #define CAP 4, which caps' generic pick uses, and recap.h: #undef CAP, #define CAP 1
@@ -689,7 +724,7 @@ int main() {
 }
 ```
 
-A copy of another module's generic gets that module's macros of the names it spells, defined again around it:
+A copy of another module's generic gets that module's macros of the names it spells, defined again around the copy:
 
 ```c
 // generated C, abridged: main's header includes recap.h
@@ -700,15 +735,15 @@ static int caps__pick__int(int (*a)[CAP]);
 #pragma pop_macro("CAP")
 ```
 
-**Why.** C's meaning of a macro depends on its file: a later header may define a name again or undefine it, and two modules' C files hold different headers. One record per macro, typed as the headers leave it, and one lookup of it, `macro_at`, answer every question alike, and with the definition's text a guard can write each piece's macros back.
+**Why.** The meaning of a macro in C depends on its file. A later header may define a name again or undefine it, and the C files of two modules hold different headers. Cove keeps one record per macro, typed by the definition the headers leave. One lookup, `macro_at`, reads that record, so every question about the macro gets the same answer. The record holds the definition's text, so a guard can write back the macros of each piece of code.
 
-**Cost.** One batch of probes in the parse that types macros. The guards grow by a `#define` per macro the piece spells that a C file reading it defines otherwise, and only there, so text every reader's compiler reads as its module does keeps that compiler's definitions.
+**Cost.** One batch of probes in the parse that types macros. A guard adds a `#define` only for a macro that the piece spells and that a C file reading the piece defines otherwise. So each C file that reads the piece sees its macros as the piece's module does, and gets its own definitions back after the piece.
 
 **Not chosen.**
 
 - Probing a macro only where its header defines it: a header's macro could not see a later header that defines what it uses.
 - Asking a question per use of an object-like macro: a parse per place for every use.
-- Listing the names a copy reaches through `##` from the configured compiler's `-E`: its output is fully expanded, so a formed name that is a macro is already replaced there, and the names met on the way are not printed. C23 defines `##` on a call's arguments as written, so Cove computes them from the call, and warns where only another expansion gives them.
+- Listing the names a copy reaches through `##` from the configured compiler's `-E`: its output is fully expanded. A formed name that is a macro is already replaced there, and the names met on the way are not printed. C23 defines `##` on a call's arguments as written, so Cove computes them from the call, and warns where only another expansion gives them.
 
 ## Target files
 
@@ -732,7 +767,7 @@ int group__match(const uint8_t *ctrl, uint8_t h2) {
 }
 ```
 
-**Why.** Code that uses one architecture's instructions, such as SSE2 intrinsics, must not reach the compiler on another. C hides it with `#if defined(__x86_64__)`, but Cove reads declarations before the preprocessor runs, so `#if` cannot hide them from Cove, and an `import c` line cannot be conditional. A file per architecture keeps each version plain Cove with its own imports, and the choice happens where Cove already chooses files: when it looks a module up. Go chooses files the same way (`match_amd64.go`). The target is the one the C flags give with `--target`, which the C compiler and the header reader see too, so all three agree.
+**Why.** Code that uses one architecture's instructions, such as SSE2 intrinsics, must not reach the compiler on another. C hides it with `#if defined(__x86_64__)`. But Cove reads declarations before the preprocessor runs, so `#if` cannot hide them from Cove, and an `import c` line cannot be conditional. A file per architecture keeps each version plain Cove with its own imports. The choice happens where Cove already chooses files: when it looks a module up. Go chooses files the same way (`match_amd64.go`). The target is the one that the C flags give with `--target`. The C compiler and the header reader see it too, so all three agree.
 
 **Cost.** None at run time: the other files are not read. In the build, one more file test per module and search directory, and no process.
 
@@ -745,7 +780,7 @@ int group__match(const uint8_t *ctrl, uint8_t h2) {
 
 ## Inlining
 
-`inline` on a function lets callers' compilers inline it, and `[[inline]]` before a statement inlines every Cove call in it, a generic's too. Rules: [spec 7.5](spec.md#75-inlining).
+`inline` on a function lets the compilers of its callers inline it. `[[inline]]` before a statement inlines every Cove call in it, a generic's too. Rules: [spec 7.5](spec.md#75-inlining).
 
 ```cove
 // fast.cove
@@ -775,20 +810,24 @@ int main(void) {
 }
 ```
 
-**Why.** A C compiler can inline only a body it can see, and a function in another `.c` file is invisible, except to link-time optimization, which a project's release build uses ([building programs](build.md#coveproject)) but a debug build and a single file do not. C's own `inline` is easy to get wrong across files, so Cove puts the body in the module's header as a `static inline` copy and leaves the choice to the compiler. Forcing belongs to the call: `[[inline]]` calls a copy marked `always_inline`, and an error says when a call cannot be inlined. A generic's call needs forcing as much as another: its copy in the module lets the compiler inline it but does not make it, and gcc stops after a number of call sites. So a forced generic call has a copy of its own, and the generic's other calls keep theirs. Cove inlines nothing itself. Forced calls that lead back to their caller, `ping` forcing `pong` and `pong` forcing `ping`, would make copies without end, which gcc reports as "function not inlinable" and clang compiles as ordinary calls without a word, so Cove reports each call of the cycle.
+**Why.** A C compiler can inline only a body it can see, and a function in another `.c` file is invisible to it. Link-time optimization is the exception: a project's release build uses it ([building programs](build.md#coveproject)), but a debug build and a single file do not. C's own `inline` is easy to get wrong across files. So Cove puts the body in the module's header as a `static inline` copy, and leaves the choice to the compiler.
+
+Forcing belongs to the call: `[[inline]]` calls a copy marked `always_inline`, and an error says when a call cannot be inlined. A generic's call needs forcing as much as another call. The generic's copy in the module lets the compiler inline it, but does not make it, and gcc stops after a number of call sites. So a forced generic call has a copy of its own, and the generic's other calls keep theirs. Cove inlines nothing itself.
+
+Forced calls can lead back to their caller: `ping` forcing `pong` and `pong` forcing `ping`. They would make copies without end, which gcc reports as "function not inlinable" and clang compiles as ordinary calls without a word. So Cove reports each call of the cycle.
 
 **Cost.** Each file that includes the header compiles the copies, a little compile time. At `-O0` each file that calls an `inline` function keeps its own copy. A forced generic call adds one copy per module and list of type arguments. Forced code can be larger and slower, so force only where it pays ([From C to Cove](from-c.md#inlining-where-it-pays)).
 
 **Not chosen.**
 
 - `inline` as a force: the hint stays a hint, as in C, and force is at the call, where the author knows.
-- C's model, an inline definition in the header and a declaration in the `.c` file: C23 forbids an inline definition with external linkage to use any name with internal linkage, such as a `static inline` helper of a C header, so bodies that look fine would be rejected; a `static` copy has no such limit.
+- C's model, an inline definition in the header and a declaration in the `.c` file: C23 forbids an inline definition with external linkage to use any name with internal linkage. Such a name may be a `static inline` helper of a C header, so bodies that look fine would be rejected. A `static` copy has no such limit.
 - `always_inline` on a generic's one copy: it would force the calls nobody marked.
 - A second, clang-only lowering with attributes on statements: it is worth its code only if the copies become a problem.
 
 ## Named variadic parameters
 
-`int log(const char *fmt, ...args)` names the variable arguments as a `va_list`, which another such function can receive with `g(x, ...args)`. Rules: [spec 7.6](spec.md#76-named-variadic-parameters).
+`int log(const char *fmt, ...args)` names the variable arguments as a `va_list`. Another such function can receive it with `g(x, ...args)`. Rules: [spec 7.6](spec.md#76-named-variadic-parameters).
 
 ```cove
 // logger.cove
@@ -813,7 +852,7 @@ struct std__error__Error logger__warn__va__(const char *fmt, [[maybe_unused]] va
 }
 ```
 
-**Why.** C's `...` cannot be forwarded: to pass variable arguments on, a function needs a second `v` version that takes a `va_list`, and a wrapper with `va_start` and `va_end` for each. Cove writes both. The function keeps its C signature, so C callers and function pointers work, and a forwarding call goes straight to the variant, with no re-packing.
+**Why.** C's `...` cannot be forwarded. To pass variable arguments on, a function needs a second `v` version that takes a `va_list`, and a wrapper with `va_start` and `va_end` for each. Cove writes both. The function keeps its C signature, so C callers and function pointers work. A forwarding call goes straight to the variant, with no re-packing.
 
 **Cost.** One extra function per variadic function, and a wrapper that is one line. A forwarding call costs a direct call. `inline` makes no copy of such a function, since C compilers do not inline a function that calls `va_start`.
 
