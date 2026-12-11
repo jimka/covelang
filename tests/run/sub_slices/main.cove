@@ -1,0 +1,93 @@
+// Sub-slices `x[a:b]` (spec 7.14): on arrays and slices, with either bound left out, constant bounds on an array as a
+// brace list, in static initializers, in `?.` chains and in a generic body.
+import c "len.h";
+import std::io;
+import std::list { List };
+import std::slice { Slice };
+
+static int keep[6] = { 1, 2, 3, 4, 5, 6 };
+static constexpr int FROM = 2;
+static Slice<int> part = keep[1:3];
+static Slice<const int> tail = keep[4:];
+
+struct Box {
+    int a[4];
+    Slice<int> s;
+}
+
+/** The sum of a read-only slice's elements. */
+long total(Slice<const int> s) {
+    long sum = 0;
+
+    for (size_t i = 0; i < s.len; i++) {
+        sum += s[i];
+    }
+
+    return sum;
+}
+
+/** A sub-slice of a static array, returned. */
+Slice<int> kept() {
+    return keep[2:];
+}
+
+/** A constant sub-slice of a static array and a number, as a return type list. */
+(Slice<int>, int) kept_pair() {
+    return keep[1:3], 7;
+}
+
+/** The elements between the first and the last. */
+Slice<T> middle<T>(Slice<T> s) {
+    return s[1:s.len - 1];
+}
+
+int main(void) {
+    int counts[] = { 1, 2, 3, 4 };
+    Slice<int> all = counts[:];
+    size_t n = 3;
+    size_t i = 4;
+
+    io::printf("bounds %ld %ld %ld %zu\n", total(counts[1:3]), total(counts[:2]), total(all[1:]), kept().len);
+    io::printf("static %ld %ld %ld %ld\n", total(part), total(tail), total(counts[FROM:]), total(counts[1:n]));
+
+    auto whole = counts[:];
+    auto pair = counts[1:3];
+    Slice<int> typed = whole;
+    io::printf("whole %zu %zu %zu %zu\n", counts[:].len, all[:].len, typed.len, pair.len);
+    io::printf("macro %zu %zu\n", LEN_OF(counts[1:3]), LEN_OF(counts[1:n]));
+
+    Slice<int> none = (Slice<int>){}[0:0];
+    io::printf("empty %zu %zu %d\n", counts[i:i].len, none.len, none.data == nullptr);
+
+    int grid[2][3] = { { 1, 2, 3 }, { 4, 5, 6 } };
+    io::printf("rows %ld %ld %ld\n", total(grid[1]), total(grid[1][1:]), total(counts[:]));
+
+    Slice<volatile int> vol = counts[1:3];
+    Slice<const int> pr, int seven = kept_pair();
+    io::printf("qualifiers %zu %d %ld %d\n", vol.len, vol[1], total(pr), seven);
+
+    const int ca[3] = { 7, 8, 9 };
+    Slice<const int> rest = ca[1:];
+    io::printf("const %zu %ld\n", rest.len, total(rest));
+
+    Box b = { { 1, 2, 3, 4 }, {} };
+    b.s = b.a;
+    Box *p = &b;
+    int *constant = p?.a[1:3].data;
+    int *called = p?.s[1:3].data;
+    io::printf("chain %d %d %d %d\n", constant[0], constant[1], called[0], called[1]);
+
+    List<int> v = {};
+
+    for (int k = 0; k < 4; k++) {
+        (void)v.push(k * 10);
+    }
+
+    io::printf("list %zu %d\n", v.as_slice()[1:2].len, v.as_slice()[1:2][0]);
+    v.free();
+
+    double ds[] = { 1.5, 2.5, 3.5 };
+    io::printf("generic %ld %zu %.1f\n", total(middle<int>(counts)), middle<double>(ds).len, middle<double>(ds)[0]);
+
+    return 0;
+}

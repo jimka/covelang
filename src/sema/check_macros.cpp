@@ -340,6 +340,7 @@ bool Checker::check_macro_call(Expr *call) {
                                                                   step->kind == ExprKind::Index); step = step->lhs) {
             if (step->kind == ExprKind::Index) {
                 check_expr(step->rhs);
+                check_expr(step->cond);
             }
         }
 
@@ -399,6 +400,12 @@ void Checker::check_designator(Expr *arg, const Expr *base) {
         }
 
         if (step->kind == ExprKind::Index) {
+            if (step->op == ":") {
+                error(step->loc, "'[a:b]' makes a slice, which a member designator cannot name (spec 2.4)");
+
+                return;
+            }
+
             if (type->kind != SemKind::Array) {
                 error(step->loc, "'[]' in a member designator needs an array, but '" + describe_type(type) +
                                      "' is not one (spec 2.4)");

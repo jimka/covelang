@@ -7,7 +7,8 @@ source "$(dirname "$0")/lib.sh"
 # `s[i]` on a slice is a call of std::slice's `at` (spec 7.14), so std::slice's impls must be in scope (spec 3.5). A
 # file that holds a slice from another module without importing std::slice gets an error naming `[]` and the import,
 # at the `[`. A single file cannot hold a slice without std::slice in scope, so this runs in a project, as does the
-# last check, which needs the C compiler.
+# last check, which needs the C compiler. `x[a:b]` is a call of `slice` or a brace list of std::slice's type, so it
+# needs the import too, on an array as on a slice.
 cat >source/m.cove <<'COVE'
 import std::slice { Slice };
 
@@ -19,12 +20,16 @@ cat >source/main.cove <<'COVE'
 import m;
 
 int main(void) {
+    int a[4] = {};
     int first = m::get()[0];
+    int count = (int)a[1:2].len + (int)m::get()[0:1].len;
 
-    return first;
+    return first + count;
 }
 COVE
-fails "source/main.cove:4:25: error: '[]' on 'struct Slice<int>' needs 'import std::slice;' (spec 7.14)" "$COVE" build
+fails "source/main.cove:5:25: error: '[]' on 'struct Slice<int>' needs 'import std::slice;' (spec 7.14)" "$COVE" build
+fails "source/main.cove:6:23: error: '[a:b]' needs 'import std::slice;' (spec 7.14)" "$COVE" build
+fails "source/main.cove:6:48: error: '[a:b]' needs 'import std::slice;' (spec 7.14)" "$COVE" build
 
 # With the import, the same line builds.
 sed -i '1a import std::slice;' source/main.cove

@@ -297,7 +297,13 @@ Expr *Parser::parse_postfix_tail(Expr *expr) {
         if (accept("[")) {
             Expr *index = _ast.make<Expr>(ExprKind::Index, loc);
             index->lhs = expr;
-            index->rhs = parse_expression();
+            index->rhs = at(":") ? nullptr : parse_expression();
+
+            if (accept(":")) {
+                index->op = ":";
+                index->cond = at("]") ? nullptr : parse_expression();
+            }
+
             expect("]", "to close the subscript");
             expr = index;
         } else if (accept("(")) {

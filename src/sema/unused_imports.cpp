@@ -596,6 +596,11 @@ void walk(ImportUses &uses, const Program &program, const Module &module) {
             uses.brings(*expr.method->impl->module);
         }
 
+        // A sub-slice of an array with constant bounds calls nothing but needs std::slice's impls (spec 7.14).
+        if (expr.op == ":" && expr.converted_from != nullptr) {
+            uses.brings(*expr.sem->tag->sym->module);
+        }
+
         bool typed = expr.receiver_type != nullptr && expr.receiver_type->kind != SemKind::Param;
 
         const ImplInfo *found = expr.bound_trait != nullptr && typed

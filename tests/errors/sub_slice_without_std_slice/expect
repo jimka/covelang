@@ -1,0 +1,1 @@
+main.cove:4:18: error: '[a:b]' needs 'import std::slice;' (spec 7.14)

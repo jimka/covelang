@@ -759,10 +759,21 @@ const SemType *Checker::unary_type(Expr *expr) {
 
 /**
  * Report `op`, an assignment, `&`, `++` or `--`, on `operand` when it is or names lanes of a swizzle of several lanes,
- * which is a new vector, not an lvalue (spec 7.11). True after an error.
+ * which is a new vector, not an lvalue (spec 7.11), or names a sub-slice, a new slice (7.14). True after an error.
  */
 bool Checker::reject_lane_group_operation(const Expr *operand, const std::string &op) {
     const Expr *group = lane_group_of(operand);
+    const Expr *slice = strip_parens(operand);
+
+    while (slice->kind == ExprKind::Member && slice->op == "." && slice->auto_derefs == 0) {
+        slice = strip_parens(slice->lhs);
+    }
+
+    if (slice->converted_from != nullptr) {
+        error(operand->loc, "'" + op + "' needs an lvalue, but '[a:b]' makes a new slice (spec 7.14)");
+
+        return true;
+    }
 
     if (group != nullptr) {
         error(group->member.loc, "'" + op + "' needs an lvalue, but '." + group->member.name +
@@ -1382,7 +1393,7 @@ void Checker::convert_to_item(Expr *expr, const SemType *target) {
         expr->str_literal = target->tag->sym;
         expr->sem = _types.without_quals(target);
     } else if (element != nullptr && converts_to_slice(expr, element)) {
-        expr->converted_from = expr->sem;
+        expr->converted_from = expr->converted_from != nullptr ? expr->converted_from : expr->sem;  // `a[1:3]` stays
         expr->sem = _types.without_quals(target);
     }
 }
@@ -1435,10 +1446,106 @@ Expr *Checker::made_expr(ExprKind kind, const Loc &loc) {
 }
 
 /**
+ * The type of `x[a:b]`, a bound left out or not (spec 7.14), on an array or a slice, with std::slice in scope: on an
+ * array of known length with constant bounds, checked here, the node, converted from the array (`converted_from`);
+ * else the call `x.slice(a, b)` or `x.slice_from(a)`, on the array converted first, a missing start being 0.
+ */
+const SemType *Checker::sub_slice_type(Expr *expr) {
+    const SemType *object = check_expr(expr->lhs);
+    bool array = object->kind == SemKind::Array;
+    const SemType *element = array ? object->base : slice_element(object);
+    auto slices =
+        std::ranges::find_if(_program.modules, [](const auto &module) { return module->name == "std::slice"; });
+
+    if (expr->rhs == nullptr) {
+        expr->rhs = made_expr(ExprKind::IntLiteral, expr->loc);
+        expr->rhs->text = "0";
+    }
+
+    for (Expr *position : {expr->rhs, expr->cond}) {
+        if (check_expr(position) != nullptr) {
+            check_slice_position(position, "bound");
+        }
+    }
+
+    if (is_unknown(object) || (array && is_unknown(element))) {
+        return _types.unknown();
+    }
+
+    std::string unusable = array ? unusable_type_argument(element, true) : "";
+
+    if (element == nullptr || !unusable.empty() || slices == _program.modules.end() ||
+        !impl_in_scope(*_module, **slices)) {
+        error(expr->loc,
+              element == nullptr  ? "'[a:b]' takes an array or a slice, not '" + describe_type(object) + "' (spec 7.14)"
+              : !unusable.empty() ? "'[a:b]' would make a slice of '" + describe_type(element) +
+                                        "', which cannot be a type argument: " + unusable + " (spec 8.3)"
+                                  : "'[a:b]' needs 'import std::slice;' (spec 7.14)");
+
+        return _types.unknown();
+    }
+
+    const SemType *slice = _types.tag_type(_types.instance_tag(*(*slices)->scope.find_own("Slice"), {element}));
+
+    if (array && object->length.has_value() && converts_to_slice(expr->lhs, element)) {
+        std::optional<bool> within = constant_bounds_within(expr, *object->length);
+
+        if (within.has_value()) {
+            expr->converted_from = *within ? object : nullptr;
+
+            return *within ? slice : _types.unknown();
+        }
+    }
+
+    convert_value(expr->lhs, slice, expr->lhs->loc);  // an array; a slice is one already
+
+    if (array && expr->lhs->converted_from == nullptr) {
+        return _types.unknown();  // refused, with convert_value's error and note
+    }
+
+    Expr *member = made_expr(ExprKind::Member, expr->loc);
+    member->op = ".";
+    member->lhs = expr->lhs;
+    member->member = Ident{expr->cond != nullptr ? "slice" : "slice_from", expr->loc};
+    expr->args = expr->cond != nullptr ? std::vector<Expr *>{expr->rhs, expr->cond} : std::vector<Expr *>{expr->rhs};
+    expr->kind = ExprKind::Call;
+    expr->lhs = member;
+    expr->rhs = nullptr;
+    expr->cond = nullptr;
+
+    return compute_type(expr);
+}
+
+/**
+ * Whether `x[a:b]`'s bounds are within an array of `length`, reported when not; nullopt when one is no constant Cove
+ * knows or a negative one, check_slice_position's error (spec 7.14). A missing end is the length.
+ */
+std::optional<bool> Checker::constant_bounds_within(const Expr *expr, uint64_t length) {
+    using State = ConstantValue::State;
+    ConstantValue start = constant_value(expr->rhs);
+    ConstantValue end = expr->cond != nullptr ? constant_value(expr->cond) : ConstantValue{State::Known, length};
+
+    if (start.state != State::Known || end.state != State::Known || start.value < 0 || end.value < 0) {
+        return std::nullopt;
+    }
+
+    if (start.value > end.value || end.value > length) {
+        error(expr->loc, "'[" + decimal_text(start.value) + ":" + decimal_text(end.value) + "]' is not within the " +
+                             decimal_text(length) + " elements of '" + describe_type(expr->lhs->sem) + "' (spec 7.14)");
+    }
+
+    return start.value <= end.value && end.value <= length;
+}
+
+/**
  * The element type of `a[i]` (or `i[a]`) when one operand is a pointer or array, or of a slice's `s[i]`, which becomes
  * `s.at(i)[0]` where std::slice's impls are in scope (spec 7.14).
  */
 const SemType *Checker::index_type(Expr *expr) {
+    if (expr->op == ":") {
+        return sub_slice_type(expr);
+    }
+
     const SemType *lhs = check_expr(expr->lhs);
     const SemType *rhs = check_expr(expr->rhs);
 

@@ -1,0 +1,84 @@
+// Sub-slices `x[a:b]` that are errors (spec 7.14): constant bounds past an array, a base that is no array or slice,
+// an array that does not convert, an element that cannot be a type argument or is unknown, an [[exact]] parameter, a
+// member designator, a sub-slice as an lvalue, and sub-slices of a local array, or a pointer into one, returned.
+import c "stddef.h";
+import std::slice { Slice };
+import std::string { Str };
+
+struct S {
+    int a[4];
+}
+
+struct Made {
+    int items[4];
+}
+
+Made make(void);
+
+void bounds(int *ip, Slice<int> *ps, Str text, double d) {
+    int a[4] = {};
+
+    (void)a[2:9];
+    (void)a[3:1];
+    (void)a[-1:];
+    (void)a[0:-1];
+    (void)a[1:d];
+    (void)ip[1:2];
+    (void)ps[1:2];
+    (void)text[1:2];
+    (void)make().items[0:1];
+    (void)offsetof(struct S, a[0:1]);
+    a[1:3] = *ps;
+    (void)&a[:];
+    a[1:3].len = 1;
+    a[1:3].len++;
+    (void)&(a[1:3]).len;
+    a[1:3].data[0] = 5;
+}
+
+void elements(void) {
+    int grid[2][3] = {};
+    struct Local {
+        int x;
+    };
+    struct Local locals[2] = {};
+
+    (void)grid[0:1];
+    (void)locals[0:1];
+}
+
+void unknown_element(void) {
+    Nope arr[3];
+
+    (void)arr[0:1];
+}
+
+void exact_take([[exact]] Slice<int> s);
+void exact_read([[exact]] Slice<const int> s);
+
+void exact(size_t n) {
+    int a[4] = {};
+
+    exact_take(a[1:3]);
+    exact_take(a[1:n]);
+    exact_read(a[1:3]);
+    exact_read(a[1:n]);
+}
+
+Slice<int> constant_bounds(void) {
+    int buf[4] = {};
+
+    return buf[1:3];
+}
+
+Slice<int> run_time_bounds(size_t n) {
+    int buf[4] = {};
+
+    return buf[1:n];
+}
+
+int *pointer_into(void) {
+    int buf[4] = {};
+
+    return buf[0:2].at(0);
+}

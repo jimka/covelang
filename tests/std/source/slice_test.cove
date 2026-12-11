@@ -114,15 +114,57 @@ static long indexed_sum(Slice<const int> s) {
     test::equal<long>(indexed_sum(s), 10);
 }
 
-[[test]] void slice_past_the_end_aborts_in_debug_builds() {
+[[test]] void slice_past_the_end_aborts_in_every_build() {
     int a[] = { 1, 2, 3, 4 };
     Slice<int> s = { a, 4 };
 
-    if (test::debug_checks()) {
-        test::expect_abort("start <= end && end <= self.len");
-    }
-
+    test::expect_abort("slice_test.cove:122: range 0:5 is not within a slice of length 4");
     (void)s.slice(0, 5);
+}
+
+[[test]] void a_sub_slice_past_the_end_aborts_in_every_build() {
+    int a[] = { 1, 2, 3, 4 };
+    Slice<int> s = a;
+    size_t n = 5;
+
+    test::expect_abort("slice_test.cove:131: range 1:5 is not within a slice of length 4");
+    (void)s[1:n];
+}
+
+[[test]] void crossed_bounds_abort_in_every_build() {
+    int a[] = { 1, 2, 3, 4 };
+    Slice<int> s = a;
+    size_t n = 5;
+
+    test::expect_abort("slice_test.cove:140: range 3:2 is not within a slice of length 4");
+    (void)s[3:n - 3];
+}
+
+[[test]] void a_sub_slice_to_the_end_aborts_past_the_end() {
+    int a[] = { 1, 2, 3, 4 };
+    Slice<int> s = a;
+
+    test::expect_abort("slice_test.cove:148: range 5:4 is not within a slice of length 4");
+    (void)s[5:];
+}
+
+[[test]] void sub_slices_of_an_array() {
+    int a[] = { 1, 2, 3, 4 };
+    size_t n = 3;
+    Slice<int> bounded = a[1:n];
+    Slice<int> head = a[:2];
+    Slice<int> rest = a[1:];
+    Slice<int> all = a[:];
+
+    test::check(bounded.data == a + 1);
+    test::equal<size_t>(bounded.len, 2);
+    test::check(head.data == a);
+    test::equal<size_t>(head.len, 2);
+    test::check(rest.data == a + 1);
+    test::equal<size_t>(rest.len, 3);
+    test::check(all.data == a);
+    test::equal<size_t>(all.len, 4);
+    test::equal<long>(indexed_sum(all[2:]), 7);
 }
 
 [[test]] void next_takes_each_element_off() {
