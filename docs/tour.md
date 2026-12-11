@@ -23,7 +23,7 @@ $ cove run hello.cove
 Hello, Cove
 ```
 
-With `#!/usr/bin/env -S cove run` as its first line and `chmod +x hello.cove`, the file runs as `./hello.cove`, or as `./hello` when it is named without `.cove` ([Scripts](build.md#scripts)).
+With `#!/usr/bin/env -S cove run` as its first line and `chmod +x hello.cove`, the file runs as `./hello.cove`, or as `./hello` when it is named without `.cove` ([Scripts](build/commands.md#scripts)).
 
 A program with several files is easier to build as a project: `cove init hello` creates one, and `cove run` inside it builds and runs it. See [Building Cove Programs](build.md).
 
@@ -823,7 +823,7 @@ import std::test;
 }
 ```
 
-`cove test` runs each test in a process of its own and shows a failed check's file, line, text and values ([std::test](std/test.md), [Testing](build.md#testing)).
+`cove test` runs each test in a process of its own and shows a failed check's file, line, text and values ([std::test](std/test.md), [Testing](build/testing.md#testing)).
 
 A test can replace a function for the rest of its process, and reach a module's statics. If `geo.cove` has
 `long uptime() { return time(nullptr) - 100; }`, this test fixes the clock:

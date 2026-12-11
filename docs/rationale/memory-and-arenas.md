@@ -7,7 +7,7 @@
 | binary trees | 5 to 12 times faster, 1.8 times less memory | `malloc` and `free` | research report `goose-performance`, 2026-11-21, Ryzen 9 7900 |
 | eight million small vectors | 5.4 times faster | `malloc` and `free` | the same |
 
-Every build checks the end. A request that does not fit prints what it asked for and the room left, then aborts. Code that must recover from a full arena allocates through `arena.allocator()`, which returns `OUT_OF_MEMORY` instead. Debug builds also check misuse with `assert`. A release build removes those `assert`s, since it defines `NDEBUG` by default ([building programs](../build.md#coveproject)).
+Every build checks the end. A request that does not fit prints what it asked for and the room left, then aborts. Code that must recover from a full arena allocates through `arena.allocator()`, which returns `OUT_OF_MEMORY` instead. Debug builds also check misuse with `assert`. A release build removes those `assert`s, since it defines `NDEBUG` by default ([building programs](../build/projects.md#coveproject)).
 
 The compare costs nothing measurable on `make`. `make_n<T>(n)` gives room for `n` values. `copy_str` keeps a `Str`'s bytes for a symbol table keyed by `Str`.
 

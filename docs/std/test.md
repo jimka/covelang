@@ -3,7 +3,7 @@
 [The standard library](README.md)
 
 `std::test` is what a test calls. A test is an exported `void name()` marked `[[test]]` in a `*_test.cove` file beside
-the code it tests (spec 7.8), and [`cove test`](../build.md#testing) runs each in a process of its own. A `[[bench]]`
+the code it tests (spec 7.8), and [`cove test`](../build/testing.md#testing) runs each in a process of its own. A `[[bench]]`
 function in the same files is a benchmark, which `cove test --bench` runs with [`std::bench`](bench.md).
 
 ```cove
@@ -81,7 +81,7 @@ Helpers:
 | Function | Does |
 | --- | --- |
 | `opaque<T>(x)` | `x`, read back through a `volatile`, so the optimizer cannot compute the result of a call on it at compile time |
-| `debug_checks()` | whether the build keeps `assert`: false with `NDEBUG`, as in a release build ([building programs](../build.md#coveproject)) |
+| `debug_checks()` | whether the build keeps `assert`: false with `NDEBUG`, as in a release build ([building programs](../build/projects.md#coveproject)) |
 | `expect_abort(text)` | from here on the test passes only if it aborts and prints `text` after this call; `""` accepts any abort. Call it just before the statement that must abort. A text over 256 bytes, a `stderr` stream that does not write to descriptor 2, or a descriptor 2 that is not the file `cove test` opened, fails the test with that reason |
 | `skip(reason)` | stops the test and reports it as skipped, with `reason`, or as failed if a check had failed |
 | `mock(f, fake)` | replaces `f` until `unmock(f)` or the test's end; under `--release`, skips the test ([Mocks](#mocks)). Costs a hook test per call of a mocked function, in debug test builds only |

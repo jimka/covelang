@@ -52,7 +52,7 @@ It prints `14 bytes, 12 code points, 8 ASCII letters`.
 | --- | --- | --- |
 | `decode(s)` | the first code point of `s` and its length in bytes: `uint32_t c, size_t n = utf8::decode(s);` | inline; reads at most 4 bytes |
 | `validate(s)` | the longest valid prefix of `s` as a `Utf8`, and whether it is all of `s` | one pass over `s`, no allocation: 64-byte blocks, on x86-64 SSE2 for ASCII and Keiser–Lemire with SSSE3 or AVX2, the widest the processor runs, a test of its features, which the runtime library reads once at startup, per call of the kernel, unless the flags enable AVX2 or the build defines `COVE_STD_NO_RUNTIME_SIMD`, which make it the widest the flags enable; on AArch64 Neon; elsewhere 8-byte words, 32 bytes a step, for ASCII; and the decoder for the rest |
-| `count(text)` | the code points of `text` | one pass: on x86-64 from 32 bytes, 128 bytes a step in AVX2 where the flags enable it, or, unless the build defines `COVE_STD_NO_RUNTIME_SIMD`, where the processor has it, at a test of its features, which the runtime library reads once at startup, per call ([Instruction sets](../build.md#instruction-sets)); otherwise 16 bytes a step in portable vectors, then 8-byte words |
+| `count(text)` | the code points of `text` | one pass: on x86-64 from 32 bytes, 128 bytes a step in AVX2 where the flags enable it, or, unless the build defines `COVE_STD_NO_RUNTIME_SIMD`, where the processor has it, at a test of its features, which the runtime library reads once at startup, per call ([Instruction sets](../build/compiling.md#instruction-sets)); otherwise 16 bytes a step in portable vectors, then 8-byte words |
 | `encode(c, out)` | writes `c` to `out` as 1 to 4 bytes and returns how many | inline; at most 4 stores |
 
 - Only functions that check their input or produce valid UTF-8 make a `Utf8`: today `validate`, and
@@ -75,7 +75,7 @@ the leaf tests whole 64-byte blocks for ASCII with SSE2, and from the first bloc
 Keiser's and Daniel Lemire's validator, simdutf's lookup algorithm, with AVX2 or SSSE3, the widest the processor runs:
 each call asks the processor, unless the flags enable AVX2 (`-march=x86-64-v3` and later) or the build defines
 `COVE_STD_NO_RUNTIME_SIMD`, which make the kernel a constant, the one the flags enable
-([Instruction sets](../build.md#instruction-sets)). On AArch64 it runs the same validator with Neon over every whole
+([Instruction sets](../build/compiling.md#instruction-sets)). On AArch64 it runs the same validator with Neon over every whole
 block. Either way, the decoder sees only the bytes past the last whole block, or those from the block of the first
 error to the error, except on x86-64 without a kernel, on a processor without SSSE3 or in a build that defines
 `COVE_STD_NO_RUNTIME_SIMD` with flags below SSSE3, where it decodes every block that is not all ASCII. Elsewhere the
@@ -88,7 +88,7 @@ words, the last overlapping the words before. `std::text::utf8::scan::portable` 
 
 `std::text::simdutf` is a facade over [simdutf](https://github.com/simdutf/simdutf)'s C API, which chooses SIMD code for
 the processor it runs on. Its import line requires `simdutf >= 9.5` of pkg-config, so an older simdutf is an error that
-names the requirement, and no version with the C API is in Ubuntu 24.04's packages: [Packages](../build.md#packages)
+names the requirement, and no version with the C API is in Ubuntu 24.04's packages: [Packages](../build/projects.md#packages)
 says how to build it. A program that never imports the module never needs the library, and nothing else in std imports
 it.
 

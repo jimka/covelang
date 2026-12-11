@@ -30,7 +30,7 @@ int main(void) {
 }
 ```
 
-**Why.** A C compiler can inline only a body it can see, and a function in another `.c` file is invisible to it. Link-time optimization is the exception: a project's release build uses it ([building programs](../build.md#coveproject)), but a debug build and a single file do not. C's own `inline` is easy to get wrong across files. So Cove puts the body in the module's header as a `static inline` copy, and leaves the choice to the compiler.
+**Why.** A C compiler can inline only a body it can see, and a function in another `.c` file is invisible to it. Link-time optimization is the exception: a project's release build uses it ([building programs](../build/projects.md#coveproject)), but a debug build and a single file do not. C's own `inline` is easy to get wrong across files. So Cove puts the body in the module's header as a `static inline` copy, and leaves the choice to the compiler.
 
 Forcing belongs to the call: `[[inline]]` calls a copy marked `always_inline`, and an error says when a call cannot be inlined. A generic's call needs forcing as much as another call. The generic's copy in the module lets the compiler inline it, but does not make it, and gcc stops after a number of call sites. So a forced generic call has a copy of its own, and the generic's other calls keep theirs. Cove inlines nothing itself.
 

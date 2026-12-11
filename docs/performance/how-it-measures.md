@@ -29,7 +29,7 @@
   runs on without one.
   std chooses its code at compile time where the flags decide. On x86-64, CRC-32, UTF-8 validation and counting,
   `Str::find`, `rfind` and `find_any`, and `BitSet::count` ask the processor where the flags do not decide
-  ([Instruction sets](../build.md#instruction-sets)), so its other default figures are of its portable or SSE2 code,
+  ([Instruction sets](../build/compiling.md#instruction-sets)), so its other default figures are of its portable or SSE2 code,
   while several contenders choose at run time ([Contenders](contenders.md)).
 - **Each language at its release settings.** Cove: the release profile, `-O2` with LTO and no asserts. C++: clang++ 20
   at `-O2`. Rust: cargo's release profile at `opt-level = 3`, with fat LTO, one codegen unit and `panic = "abort"`.

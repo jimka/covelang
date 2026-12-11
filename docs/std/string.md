@@ -89,7 +89,7 @@ needle's first and last bytes; after that, `memchr` skips on the rarer byte of t
 rarest in typical text, ported from the Rust crate `memchr`, until candidates come closer than 512 bytes apart on
 average, when the pair search takes the rest, 64 starts a step. On x86-64 that search runs in AVX2 when the processor
 has it, asked per call unless the flags enable AVX2 or the build defines `COVE_STD_NO_RUNTIME_SIMD`
-([Instruction sets](../build.md#instruction-sets)); elsewhere, and below AVX2, it is `std::string::search::portable`'s
+([Instruction sets](../build/compiling.md#instruction-sets)); elsewhere, and below AVX2, it is `std::string::search::portable`'s
 16-byte vectors, which any target may import itself. `rfind` is the same search from the end, through the leaf's
 `rfind_pair`, and `find_any` is the leaf's `find_any`.
 

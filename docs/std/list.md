@@ -149,7 +149,7 @@ Methods of `List<T>` and `SmallList<T, C>`. They are generic, so each module tha
   `UINT32_MAX` elements. Since `push` doubles, a full container fails to `push` from half that limit on: a full
   `SmallList` with 2^31 or more elements.
 - `at(i)` and `at_mut(i)` check `i < len()` with `assert` in debug builds only: `NDEBUG`, which a project's release
-  build defines by default ([building programs](../build.md#coveproject)), removes it. `v.data()[i]` checks nothing.
+  build defines by default ([building programs](../build/projects.md#coveproject)), removes it. `v.data()[i]` checks nothing.
   `insert`, `remove` and `swap_remove` check their index the same way.
 - `extend` takes a `Slice<const T>`: `v.extend(w.as_slice())` appends another list,
   `v.extend((Slice<const int>){ a, n })` an array. The slice may be the container's own elements in use: on growth

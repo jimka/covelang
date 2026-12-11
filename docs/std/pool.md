@@ -133,7 +133,7 @@ A handle whose item was removed is stale. What it does after `p.remove(h)`:
   freed pointer.
 - `at(h)`, `at_mut(h)` and `remove(h)` check that `h` is in range with a debug `assert` only (the message names
   `List`'s `at` in `std::list`, or `at_mut` for `at_mut` and `remove`); `NDEBUG`, which a project's release build defines by default
-  ([building programs](../build.md#coveproject)), removes it. In a release build the null handle, and any handle out of
+  ([building programs](../build/projects.md#coveproject)), removes it. In a release build the null handle, and any handle out of
   range (one from another pool or from before `free()` can be), reads or writes outside the slots, as an index out of
   range does.
 - `at(h)` and `at_mut(h)` return a pointer into the slots, valid until the next `add`, which may grow and move them, or `free()`.

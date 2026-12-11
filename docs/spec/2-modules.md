@@ -2,7 +2,7 @@
 
 Each `.cove` file is one module, named by its path relative to the directory it is found in (2.6), and a target file stands in for it on its architecture (2.7). All imports appear at the top of the file, then its export lines, before any declaration.
 
-An entry file named on the command line whose name does not end in `.cove`, such as a script ([Building Cove programs](../build.md#scripts)), is the module `main`: it is named as if it were `main.cove` in its directory.
+An entry file named on the command line whose name does not end in `.cove`, such as a script ([Building Cove programs](../build/commands.md#scripts)), is the module `main`: it is named as if it were `main.cove` in its directory.
 
 ```cove
 import geometry;                    // geometry.cove

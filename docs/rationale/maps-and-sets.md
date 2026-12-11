@@ -2,7 +2,7 @@
 
 **Why.** `std::map` is generic too, so each key type's hash and `==` are inlined into its copy of the probe loop, where a C hash table calls function pointers. Its layout is Abseil's control bytes with an 8-wide SWAR group. In a C prototype, that layout looked up identifier keys faster than Boost's 15-slot groups from 1,000 keys up to 10,000, and faster than ankerl's dense layout at 10,000.
 
-The group is a leaf with target files, chosen at compile time, as std's SIMD code is wherever the flags decide ([Instruction sets](../build.md#instruction-sets)). On x86-64 one SSE2 compare and movemask match 16 slots. On AArch64 a Neon compare matches 8, as Abseil's does. The map measures as below. Its rows from How std compares have foldhash's string hash and the probe inlined into every lookup.
+The group is a leaf with target files, chosen at compile time, as std's SIMD code is wherever the flags decide ([Instruction sets](../build/compiling.md#instruction-sets)). On x86-64 one SSE2 compare and movemask match 16 slots. On AArch64 a Neon compare matches 8, as Abseil's does. The map measures as below. Its rows from How std compares have foldhash's string hash and the probe inlined into every lookup.
 
 | Work | std | Other | Measured in |
 | --- | --- | --- | --- |

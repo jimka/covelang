@@ -80,8 +80,8 @@ $ cove run counter.cove
 - Tests: `[[test]]` functions beside the code, run by `cove test` ([why](docs/rationale/tests.md)), and benchmarks beside them, run by `cove test --bench` ([why](docs/rationale/benchmarks.md)), with no framework and no cost to a normal build, mocks of any function, C ones included, and access to statics ([why](docs/rationale/mocks.md)).
 - Exact parameters: `[[exact]]` makes a call that would convert an argument an error, so `test::equal<int>` of a `size_t` does not compile, while `test::equal<uint8_t>(b, UINT8_MAX)` does ([why](docs/rationale/exact-parameters.md)).
 - Scripts: a file whose first line is `#!/usr/bin/env -S cove run` runs as `./tool`, and runs again without the C compiler until it changes ([why](docs/rationale/scripts.md)).
-- Watching: `cove run --watch` builds and restarts the program, and `cove test --watch` runs the tests, each time a source file changes ([how](docs/build.md#watching)).
-- Queries: `cove query callers Point::sum` answers where a name is declared, who uses or calls it, what it calls and what implements it in a few lines, for AI agents that would otherwise grep and read files ([how](docs/build.md#queries)).
+- Watching: `cove run --watch` builds and restarts the program, and `cove test --watch` runs the tests, each time a source file changes ([how](docs/build/commands.md#watching)).
+- Queries: `cove query callers Point::sum` answers where a name is declared, who uses or calls it, what it calls and what implements it in a few lines, for AI agents that would otherwise grep and read files ([how](docs/build/queries.md)).
 - A standard library that costs what its C calls cost: `std::libc`, `std::types`, `std::io`, `std::fs`, `std::string`, `std::text` with its simdutf binding, `std::error`, `std::mem`, `std::slice`, `std::list`, `std::pool`, `std::heap`, `std::deque`, `std::hash`, `std::sort`, `std::map`, `std::set`, `std::ordered`, `std::bitset`, `std::fmt`, `std::bench` and `std::test` ([why](docs/rationale/the-standard-library.md)).
 
 ## Documentation
@@ -96,7 +96,7 @@ The documents below are also a website with search, at [covelang.org](https://co
 | Look up a language rule | [Language specification](docs/spec.md) |
 | Look up a standard library module | [The standard library](docs/std/README.md) |
 | Look up a command or a `cove.project` key | [Building Cove programs](docs/build.md) |
-| Let an AI agent ask about a program's names | [Queries](docs/build.md#queries) |
+| Let an AI agent ask about a program's names | [Queries](docs/build/queries.md) |
 | Set up VS Code, or debug a program | [Editors and debugging](docs/editors.md) |
 | Find where a program spends its time | [Profiling Cove programs](docs/profiling.md) |
 | See how std's speed compares with C, C++, Rust and Zig | [How std compares](docs/performance.md) |
@@ -117,9 +117,9 @@ make simdutf                  # builds simdutf into build/simdutf for std::text:
 build/debug_checked/cove run tests/run/shapes/main.cove
 ```
 
-Building needs clang++ and clang-tidy, libclang 20 with its headers (Debian and Ubuntu: `libclang-20-dev`) and clang 20 (`clang-20`). `make test` also needs clang 20's sanitizer runtime (`libclang-rt-20-dev`), as it runs std's tests under UndefinedBehaviorSanitizer. It also runs std's tests for AArch64 and RISC-V 64 under QEMU's user mode where `qemu-user-binfmt` and each target's cross linker, C library and libgcc are installed, and prints a `SKIP` line otherwise ([Instruction sets](docs/build.md#instruction-sets)). `make LLVM_CONFIG=llvm-config-NN` uses another LLVM version, whose clang then builds the output. The built `cove` loads that libclang when it runs and compiles with that LLVM's `clang`, so an installed `cove` needs both (Debian and Ubuntu: `libclang1-20` and `clang-20`).
+Building needs clang++ and clang-tidy, libclang 20 with its headers (Debian and Ubuntu: `libclang-20-dev`) and clang 20 (`clang-20`). `make test` also needs clang 20's sanitizer runtime (`libclang-rt-20-dev`), as it runs std's tests under UndefinedBehaviorSanitizer. It also runs std's tests for AArch64 and RISC-V 64 under QEMU's user mode where `qemu-user-binfmt` and each target's cross linker, C library and libgcc are installed, and prints a `SKIP` line otherwise ([Instruction sets](docs/build/compiling.md#instruction-sets)). `make LLVM_CONFIG=llvm-config-NN` uses another LLVM version, whose clang then builds the output. The built `cove` loads that libclang when it runs and compiles with that LLVM's `clang`, so an installed `cove` needs both (Debian and Ubuntu: `libclang1-20` and `clang-20`).
 
-The container image `ghcr.io/jimka/cove` holds `cove` with everything it needs, to build Cove projects without installing it and in CI ([Container images](docs/build.md#container-images)).
+The container image `ghcr.io/jimka/cove` holds `cove` with everything it needs, to build Cove projects without installing it and in CI ([Container images](docs/build/container-images.md)).
 
 A program with several files is a project, and `cove test` runs its tests ([Building Cove programs](docs/build.md)):
 

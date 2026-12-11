@@ -1,6 +1,6 @@
 # Scripts
 
-A file whose first line is `#!/usr/bin/env -S cove run` runs as `./tool`, and `cove` keeps its build, so a second run starts no C compiler. Rules: [spec 2.1](../spec/2-modules.md#21-placement-rule) and [Scripts](../build.md#scripts).
+A file whose first line is `#!/usr/bin/env -S cove run` runs as `./tool`, and `cove` keeps its build, so a second run starts no C compiler. Rules: [spec 2.1](../spec/2-modules.md#21-placement-rule) and [Scripts](../build/commands.md#scripts).
 
 ```cove
 #!/usr/bin/env -S cove run

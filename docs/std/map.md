@@ -187,7 +187,7 @@ group already has an empty slot, since then no lookup ever went past it, and del
 group's control bytes once and visits the full slots its mask marks, as Abseil's and hashbrown's iterators do.
 
 The group match is the leaf module `std::map::group`, chosen by the target at compile time
-([Instruction sets](../build.md#instruction-sets)):
+([Instruction sets](../build/compiling.md#instruction-sets)):
 
 | Target | Group |
 | --- | --- |

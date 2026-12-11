@@ -11,7 +11,7 @@ module hides, such as `libc::remove` (spec 2.5).
 - Other C headers: `import c "h";` as before.
 - The type names and their limits alone, with names for vector types: [`std::types`](types.md).
 - `assert` follows `NDEBUG` on the C compiler's command line: a project's release build defines it there by default
-  (`asserts`, [building programs](../build.md#coveproject)), and `--cflag -DNDEBUG` does for any build. A failed
+  (`asserts`, [building programs](../build/projects.md#coveproject)), and `--cflag -DNDEBUG` does for any build. A failed
   `assert` in Cove code prints its place, the Cove function and the condition as written, then aborts: `v.at(0)` on an
   empty `List` prints `.../std/list.cove:103: at: assertion failed: i < self._len` ([spec 7.4](../spec/7-4-lowering.md)).
 

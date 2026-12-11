@@ -108,7 +108,7 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
   ask the processor for one wider than the flags enable, unless the build defines `COVE_STD_NO_RUNTIME_SIMD`. The code
   is in leaf modules such as `std::map::group` that pass on a `portable` submodule and have target files of the same
   names; import the `portable` submodule to get the portable code on any target, and see [Instruction
-  sets](../build.md#instruction-sets) for the flags and the macro.
+  sets](../build/compiling.md#instruction-sets) for the flags and the macro.
 - Every module is one more header context to read when the header cache misses, and a module with nothing to
   compile adds no C file.
 - Doc comments: every declaration has one, module-level declarations, impl functions, trait functions, fields and

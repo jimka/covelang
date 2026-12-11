@@ -181,6 +181,14 @@ nav:
           - performance/how-it-measures.md
           - performance/llvm-20-against-llvm-22.md
           - performance/limits.md
-  - Building Cove programs: build.md
+  - Building Cove programs:
+      - build.md
+      - build/projects.md
+      - build/commands.md
+      - build/editor-index.md
+      - build/queries.md
+      - build/testing.md
+      - build/compiling.md
+      - build/container-images.md
   - Editors and debugging: editors.md
   - Profiling Cove programs: profiling.md

@@ -8,7 +8,7 @@
 
 `utf8::validate` asks the leaf `std::text::utf8::scan` for a prefix it knows valid, and decodes the rest. On x86-64 the leaf tests whole 64-byte blocks for ASCII with SSE2. From the first block that is not all ASCII, it runs John Keiser's and Daniel Lemire's validator, simdutf's lookup algorithm, with AVX2 or SSSE3, the widest the processor runs. Each kernel skips an ASCII run in a loop of its own.
 
-No `-march=x86-64-vN` level below v3 enables AVX2, so a default build asks the processor per call. The user decided this on 2026-12-06: compile time where the flags decide, run time where they cannot, and `COVE_STD_NO_RUNTIME_SIMD` to turn the asking off ([Instruction sets](../build.md#instruction-sets)). On AArch64 the leaf runs the validator in Neon. Elsewhere it tests ASCII in 8-byte words, 32 bytes a step, the last word overlapping.
+No `-march=x86-64-vN` level below v3 enables AVX2, so a default build asks the processor per call. The user decided this on 2026-12-06: compile time where the flags decide, run time where they cannot, and `COVE_STD_NO_RUNTIME_SIMD` to turn the asking off ([Instruction sets](../build/compiling.md#instruction-sets)). On AArch64 the leaf runs the validator in Neon. Elsewhere it tests ASCII in 8-byte words, 32 bytes a step, the last word overlapping.
 
 | Work | std | Other | Measured in |
 | --- | --- | --- | --- |

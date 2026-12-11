@@ -3,7 +3,7 @@
 [The standard library](README.md)
 
 `std::bench` measures how long code takes. A benchmark is an exported `void name()` marked `[[bench]]` in a
-`*_test.cove` file, under the rules of a test (spec 7.8), and [`cove test --bench`](../build.md#benchmarks) runs each
+`*_test.cove` file, under the rules of a test (spec 7.8), and [`cove test --bench`](../build/testing.md#benchmarks) runs each
 optimized, one at a time. The benchmark writes the timed loop itself; `std::bench` chooses how many times it runs,
 times it and prints the result.
 
@@ -118,7 +118,7 @@ of a comparison adds its median as a multiple of the first's: here `memchr` take
 - Keep each iteration the same work: a body that pushes into one `List` across samples measures a longer list each
   time.
 - Run on a quiet machine, and set `-march` flags in the release profile's `cflags` to compare instruction sets
-  ([Benchmarks](../build.md#benchmarks)).
+  ([Benchmarks](../build/testing.md#benchmarks)).
 
 Limits: the clock is the wall clock, which an adjustment can step during a run; the median ignores a step in a few
 samples, and the spread shows it. A comparison takes two variants; compare three in pairs. There is no significance
