@@ -60,10 +60,10 @@ RUN apt-get update \
         libc6-dev-arm64-cross libc6-dev-riscv64-cross libgcc-13-dev-arm64-cross libgcc-13-dev-riscv64-cross \
     && rm -rf /var/lib/apt/lists/*
 
-# python3, from the runtime image, runs the profile converter's test, the check of std::fmt's generated table,
-# cove-mcp's test (tests/project/test_query.sh) and the VS Code extension's checks (tests/project/test_vscode.sh);
-# without node, gdb or LLDB here, the latter skips its other parts. The tests build their C libraries with `cc`, here
-# clang.
+# python3, from the runtime image, runs the profile converter's test, the check of std::fmt's generated table, the
+# prose checker's test, cove-mcp's test (tests/project/test_query.sh) and the VS Code extension's checks
+# (tests/project/test_vscode.sh); without node, gdb or LLDB here, the latter skips its other parts. The tests build
+# their C libraries with `cc`, here clang.
 RUN ln -s /usr/bin/clang-20 /usr/local/bin/cc
 
 RUN useradd --create-home tester

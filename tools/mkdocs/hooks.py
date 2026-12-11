@@ -20,10 +20,11 @@ from mkdocs.structure.pages import Page
 
 log: logging.Logger = logging.getLogger("mkdocs.plugins.cove")  # under "mkdocs.", so strict mode counts its warnings
 
-# A ```cove block directly followed by a ```c block whose first line is `// generated C, abridged`; the Cove code
-# cannot cross a fence, so a ```cove block with no such partner stays as it is.
+# A ```cove block directly followed by a ```c block whose first line starts with `// generated C, abridged`, which
+# may go on to say what the C shows; the Cove code cannot cross a fence, so a ```cove block with no such partner stays
+# as it is.
 PAIR: re.Pattern[str] = re.compile(
-    r"^```cove\n((?:(?!^```).)*?)^```\n```c\n(// generated C, abridged\n.*?)^```$", re.MULTILINE | re.DOTALL
+    r"^```cove\n((?:(?!^```).)*?)^```\n```c\n(// generated C, abridged[^\n]*\n.*?)^```$", re.MULTILINE | re.DOTALL
 )
 # A link from a page in docs/ to the README; group 1 is the `../` of the page's own depth below docs/.
 README_LINK: re.Pattern[str] = re.compile(r"\]\(\.\./((?:\.\./)*)README\.md")
