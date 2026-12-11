@@ -893,21 +893,21 @@ int main(void) {
 }
 ```
 
-**Why.** `string::view("x")` runs `strlen`, which only an optimizing compiler folds, stops at an embedded `\0`, and is noise at every call. The checker already knows the target type of an initializer, argument, return or assignment, so it can make the literal a `Str` there, with the length C itself counts. A literal is never a `char *` value in disguise, so the conversion cannot hide a `strlen`.
+**Why.** `string::view("x")` has three faults. It runs `strlen`, which only an optimizing compiler folds. It stops at an embedded `\0`. And it is noise at every call. The checker already knows the target type of an initializer, argument, return or assignment. So it can make the literal a `Str` there, with the length that C itself counts. A literal is never a `char *` value in disguise, so the conversion cannot hide a `strlen`.
 
-**Cost.** None at run time: the length is a constant. The generated C writes each converted literal twice, the second time under `sizeof`, which creates no second string.
+**Cost.** None at run time: the length is a constant. Cove writes each converted literal twice in the generated C, the second time under `sizeof`. That creates no second string.
 
 **Not chosen.**
 
 - A prefix, `s"…"`: noise at every use, for a target type the compiler already knows.
 - Exported macros: macros never cross modules, and making them do so would bypass the module system.
-- Converting any `char *`: a hidden `strlen` per conversion. Passing one where a `Str` is expected is an error whose note names `to_str()`, the conversion written out.
-- Any struct shaped like `Str`, or a user's own `Str`: only std's `Str` is known to the compiler, as Rust's compiler knows `str`.
+- Converting any `char *`: a hidden `strlen` per conversion. Passing one where a `Str` is expected is an error. Its note names `to_str()`, the conversion written out.
+- Any struct shaped like `Str`, or a user's own `Str`: the compiler knows only std's `Str`, as Rust's compiler knows `str`.
 - Converting to `Utf8`: it would skip validation.
 
 ## Arrays as slices
 
-An array becomes a `std::slice::Slice`, a pointer and a length, where the compiler sees that a slice is wanted, a `Slice<T>` becomes a `Slice<const T>` there, and `s[i]` on a slice reads element `i` with its index checked in every build. Rules: [spec 7.14](spec.md#714-arrays-as-slices).
+An array becomes a `std::slice::Slice`, a pointer and a length, where the compiler sees that a slice is wanted. A `Slice<T>` becomes a `Slice<const T>` there. On a slice, `s[i]` reads element `i`, with its index checked in every build. Rules: [spec 7.14](spec.md#714-arrays-as-slices).
 
 ```cove
 // sums.cove
@@ -954,28 +954,40 @@ int main(void) {
 }
 ```
 
-`x[a:b]` gives the elements from `a` up to `b` as a slice, `x[:b]`, `x[a:]` and `x[:]` leaving a bound out, on an array or a slice, with its bounds checked in every build. On an array with constant bounds it is a brace list the compiler checks when compiling, a constant a static initializer can hold; otherwise it calls `slice` or `slice_from` with the call's place:
+`x[a:b]` gives the elements from `a` up to `b` as a slice, on an array or a slice. `x[:b]`, `x[a:]` and `x[:]` leave a bound out. Cove checks the bounds in every build. On an array with constant bounds, `x[a:b]` is a brace list that the compiler checks when compiling: a constant that a static initializer can hold. Otherwise it calls `slice` or `slice_from` with the call's place:
 
 | Cove, in `sums.cove`, with `static int keep[6]`, `int counts[4]` and `size_t n`, on line 30 | Generated C |
 | --- | --- |
 | `static Slice<int> part = keep[1:3];` | `static struct std__slice__Slice__int sums__part = { (sums__keep) + (1), (3) - (1) };` |
 | `Slice<int> mid = counts[1:n];` | `struct std__slice__Slice__int mid = std__slice__Slice___slice__int(&(struct std__slice__Slice__int){ counts, sizeof (counts) / sizeof (counts)[0] }, 1, n, "sums.cove", 30);` |
 
-std keeps its functions that take a pointer and a length, and beside each that takes a typed array the caller owns it adds a version taking a slice, as a `Slice` method, `a[:].heapsort(compare)`, or under the function's name with `_slice`, `f.read_line_slice(line)`, so no existing call changes.
+std keeps its functions that take a pointer and a length. Beside each one that takes a typed array the caller owns, std adds a version that takes a slice. The new version is a `Slice` method, `a[:].heapsort(compare)`, or has the function's name with `_slice`, `f.read_line_slice(line)`. So no existing call changes.
 
-**Why.** An array's length written by hand beside it, `{ counts, sizeof(counts) / sizeof(counts[0]) }` or a count that drifts from the array, is the mistake a slice exists to prevent, and the compiler can count it where the slice is made. `*s.at(i)` was the checked form and longer to write than the unchecked `s.data[i]`, so code took the unchecked one; `s[i]` makes the checked form the short one. Every language with built-in slices, Go, Rust, Zig, D, Odin and C3, turns an array into a slice without its length written, Rust, Zig, D and C3 implicitly, and indexes a slice with `[]`. The bounds of a sub-range, `f(a + i, j - i)`, are the second place a hand-written length goes wrong, and `x[:]` gives a slice where no target type is written, as with `auto` or a receiver. `slice` checks in every build so that a slice's length can be trusted by `s[i]`'s check: unchecked, `s[0:9]` on four elements would make a slice whose `s[6]` passes its check and reads past the array.
+**Why.** A slice exists to prevent one mistake: an array's length written by hand beside it. Such a length is written as in `{ counts, sizeof(counts) / sizeof(counts[0]) }`, or kept as a count that drifts from the array. The compiler can count it where the slice is made. `*s.at(i)` was the checked form, and it was longer to write than the unchecked `s.data[i]`, so code took the unchecked one. `s[i]` makes the checked form the short one.
 
-**Cost.** None for the conversions: the length is a constant, and the `const` conversion is a union read that compiles to nothing. The index check costs nothing in a loop up to `s.len`, where clang removes it, about 4 to 5% in a binary search and about 55% in a gather by data-dependent indices (`research/language-slices.md`, section 4). `s.data[i]` skips it where the index is already proven. A sub-slice costs two compares and a cold call, which clang removes when it can prove the bounds, and nothing at all on an array with constant bounds.
+Every language with built-in slices turns an array into a slice without its length written: Go, Rust, Zig, D, Odin and C3. Rust, Zig, D and C3 do it implicitly. All of them index a slice with `[]`.
+
+The bounds of a sub-range, `f(a + i, j - i)`, are the second place where a hand-written length goes wrong. `x[:]` gives a slice where no target type is written, as with `auto` or a receiver. `slice` checks in every build, so that the check of `s[i]` can trust a slice's length. Unchecked, `s[0:9]` on four elements would make a slice whose `s[6]` passes its check and reads past the array.
+
+**Cost.** None for the conversions: the length is a constant, and the `const` conversion is a union read that compiles to nothing. The index check costs this much, as measured in `research/language-slices.md`, section 4:
+
+| Code | Cost of the index check |
+| --- | --- |
+| A loop up to `s.len` | nothing, since clang removes the check |
+| A binary search | about 4 to 5% |
+| A gather by data-dependent indices | about 55% |
+
+`s.data[i]` skips the check where the index is already proven. A sub-slice costs two compares and a cold call. Clang removes the compares and the call when it can prove the bounds. On an array with constant bounds, a sub-slice costs nothing at all.
 
 **Not chosen.**
 
-- New type syntax, `T[]`, `[]T` or `T a[..]`: `Slice<T>` already is the type, and C readers read `T[]` as an array parameter, which is a pointer.
-- The check under `asserts`, off in release builds, which the research report recommended: a slice's index is checked in every build, as users of slices expect (user decision, 2026-12-10).
-- A profile key to turn the check off: `s.data[i]` is the unchecked form, per access, where it is proven; a key can come later if a real program needs it.
+- New type syntax, `T[]`, `[]T` or `T a[..]`: `Slice<T>` already is the type. And C readers read `T[]` as an array parameter, which is a pointer.
+- The check under `asserts`, off in release builds, which the research report recommended: Cove checks a slice's index in every build, as users of slices expect (user decision, 2026-12-10).
+- A profile key to turn the check off: `s.data[i]` is the unchecked form, per access, where the index is proven. A key can come later if a real program needs it.
 - `as_const()` calls for the `const` conversion at every call: noise for a conversion C itself makes for pointers. `as_const()` stays for other places.
 - `ops::Index`, a trait for `[]` on any type: it needs traits with associated types, for the element type (spec 8.7).
 - `x[a..b]` for sub-slices: the lexer reads `1..3` as one preprocessing number (`research/language-slices.md`, section 5.5).
-- An inclusive end, as C3 has: an exclusive one makes `x[a:b]` hold `b - a` elements and `x[:n]` the first `n`.
+- An inclusive end, as C3 has: with an exclusive one, `x[a:b]` holds `b - a` elements and `x[:n]` the first `n`.
 - `slice` checked under `asserts` only: a sub-slice longer than its array would make every later `s[i]` check trust a wrong length.
 - `x[a:b] = s` copying elements, as Python's slice assignment: a sub-slice is a new slice, as in Go, so it is no lvalue, and a copy stays a call.
 
@@ -1002,9 +1014,9 @@ uint64_t mulhi__multiply_high(uint64_t a, uint64_t b) {
 }
 ```
 
-**Why.** Fast hashing (rapidhash, foldhash) and number formatting (Dragonbox, Schubfach, fast_float) are built on the full 128-bit product of two 64-bit values. C reaches it only through `__int128`, an extension, and gcc and clang compile `(uint128_t)a * b` to one multiply instruction. The names follow `<stdint.h>`'s pattern, which C23 reserves for such types; as keywords they need no import and no header. `__int128` is accepted so pasted C and C headers keep their types.
+**Why.** Fast hashing (rapidhash, foldhash) and number formatting (Dragonbox, Schubfach, fast_float) are built on the full 128-bit product of two 64-bit values. C reaches it only through `__int128`, an extension. Both gcc and clang compile `(uint128_t)a * b` to one multiply instruction. The names follow the pattern of `<stdint.h>`, which C23 reserves for such types. As keywords, they need no import and no header. Cove accepts `__int128` so that pasted C and C headers keep their types.
 
-C23's bit-precise and complex types are arithmetic types the same way, written in Cove or read from a header: `_BitInt(N)` keeps its width in its type, since `_BitInt(8)` and `_BitInt(64)` differ in every operation, and the usual arithmetic conversions follow C23's ranks, so `(a + 1).x` with `_BitInt(24) a` reports an `int`, and `Box<_BitInt(24)>` is a type ([spec 7.10](spec.md#710-128-bit-integers)).
+C23's bit-precise and complex types are arithmetic types in the same way, whether written in Cove or read from a header. `_BitInt(N)` keeps its width in its type, since `_BitInt(8)` and `_BitInt(64)` differ in every operation. The usual arithmetic conversions follow C23's ranks. So with `_BitInt(24) a`, `(a + 1).x` reports an `int`, and `Box<_BitInt(24)>` is a type ([spec 7.10](spec.md#710-128-bit-integers)).
 
 **Cost.** None at run time: the type is the C compiler's own. `cove_types.h` carries two `__extension__` typedefs.
 
@@ -1012,7 +1024,7 @@ C23's bit-precise and complex types are arithmetic types the same way, written i
 
 - `i128` and `u128`: they would decide the naming of fixed-width types, which is deferred.
 - `unsigned _BitInt(128)`: gcc 13 has no `_BitInt`.
-- The product from four 32-bit multiplies: portable, but gcc and clang leave it at four multiplies and 24 to 30 instructions, against one multiply and 4 to 5.
+- The product from four 32-bit multiplies: it is portable, but gcc and clang leave it at four multiplies and 24 to 30 instructions. The 128-bit product takes one multiply and 4 to 5.
 - A helper header in C: std would hold C code beside Cove.
 - Names a declaration can shadow, as a typedef can be: pasted `typedef unsigned __int128 uint128_t;` would keep compiling, at the cost of a second way to look up a type name.
 
@@ -1066,9 +1078,13 @@ bool vectors__same(vectors__Vec4 a, vectors__Vec4 b) {
 }
 ```
 
-**Why.** Game math wants `a + b` on 2, 3 and 4 lanes and SIMD code wants it on 16 or 32; clang already compiles the `vector_size` extension to SSE, AVX or NEON, so Cove types it rather than wrapping a library. A swizzle as a compound literal of lane reads compiles to the same single shuffle as `__builtin_shufflevector`, with no power-of-two limit. `==` gives one `bool` because `if (pos == target)` is what game code means, while the ordering comparisons keep SIMD's masks. A 3-lane vector takes 16 bytes because a register holds 4 lanes, and packed storage measured no slower. The lane count follows the type, so a vector needs no typedef and reads like the generic types beside it (`Stack<int>`, `Pair<float<2>>`), and `<` followed by a number was free after a type, since no type argument starts with a number and no C expression puts a type before `<`.
+**Why.** Game math wants `a + b` on 2, 3 and 4 lanes, and SIMD code wants it on 16 or 32. Since clang already compiles the `vector_size` extension to SSE, AVX or NEON, Cove types that extension rather than wrapping a library. A swizzle, as a compound literal of lane reads, compiles to the same single shuffle as `__builtin_shufflevector`, with no power-of-two limit.
 
-**Cost.** None at run time beyond C's: the operators are the C compiler's. A value a lowering reads more than once costs a local the compiler keeps in a register. `==` costs a reduction over the mask, which clang turns into one mask move for a mask of up to 16 bytes.
+`==` gives one `bool` because `if (pos == target)` is what game code means. The ordering comparisons keep SIMD's masks. A 3-lane vector takes 16 bytes because a register holds 4 lanes, and packed storage measured no slower.
+
+The lane count follows the type, so a vector needs no typedef. It reads like the generic types beside it (`Stack<int>`, `Pair<float<2>>`). And `<` followed by a number was free after a type: no type argument starts with a number, and no C expression puts a type before `<`.
+
+**Cost.** None at run time beyond C's: the operators are the C compiler's. A value that a lowering reads more than once costs a local, which the compiler keeps in a register. `==` costs a reduction over the mask. For a mask of up to 16 bytes, clang turns that reduction into one mask move.
 
 **Not chosen.**
 
@@ -1077,8 +1093,8 @@ bool vectors__same(vectors__Vec4 a, vectors__Vec4 b) {
 - `rgba` swizzles: two spellings of one thing.
 - `==` as C's mask: `if (a == b)` would not compile.
 - A statement expression `({ … })` for values read twice: not C23, as for `??`.
-- A generated typedef per vector type without one: a registry like the struct instances' for something `typeof` already spells.
-- Reading the mask whole as one integer: it costs clang up to three instructions where it already turns the lane test into one mask move, as for `(b & 0x80) == 0`.
+- A generated typedef per vector type without one: a registry, like the one for struct instances, for something `typeof` already spells.
+- Reading the mask whole as one integer: it costs clang up to three instructions, where clang already turns the lane test into one mask move, as for `(b & 0x80) == 0`.
 
 ## Generics
 
@@ -1121,11 +1137,15 @@ int stack__first(int x) {
 }
 ```
 
-**Why.** C writes a container once per element type, by hand or with a macro that expands to a struct and its functions, or once for all types with `void *`, a size and a compare callback, which costs a pointer per element, a call per comparison and every check the compiler could have made. A generic is the macro done by the compiler: one copy per list of type arguments (monomorphization), with real types in it, so `Stack<int>` is the struct you would have written and `push<int>` the function. Each module that uses a copy gets a `static` copy of its own, so the C compiler can inline it without link-time optimization and a new use compiles only that module. A generic written `inline` passes the hint on to its copies, for a C compiler that would not inline one unasked. A body is checked once, against what every type supports, rather than once per copy as C++ templates are, so an error in a generic shows at the generic, not at a use three modules away. Type arguments are always written, so a call says which copy it makes.
+**Why.** C writes a container once per element type, by hand or with a macro that expands to a struct and its functions. Or it writes the container once for all types, with `void *`, a size and a compare callback. That costs a pointer per element, a call per comparison and every check the compiler could have made. A generic is the macro done by the compiler: one copy per list of type arguments (monomorphization), with real types in it. So `Stack<int>` is the struct you would have written, and `push<int>` the function.
 
-Methods of a generic struct come from `impl<T> Stack<T>`, whose functions are generic functions copied like any other, so `s.push(x)` costs what `push<int>(&s, x)` costs. An impl may also name one instance, `impl Stack<char>`, and its function replaces the generic impl's function of the same name for that instance, in every module and inside the generic's own copies, so a type can get a faster or different version without a second container. The replacing function must keep the generic one's signature, since the generic body that calls it was checked against that signature. Rules: [spec 8.6](spec.md#86-generic-impls).
+Each module that uses a copy gets a `static` copy of its own. So the C compiler can inline it without link-time optimization, and a new use compiles only that module. A generic written `inline` passes the hint on to its copies, for a C compiler that would not inline one unasked.
 
-A bound, `T: ops::Ord`, lets a body use what a trait declares, and the body is still checked once, against the bound. The operator traits of `std::ops` give a bounded `T` C's operators: a built-in type's copy keeps the operator, and a struct's calls the function of its impl directly, which ordinary code does too. A bounded body may also call `Ord`'s `compare`, a three-way result no operator gives, so a search can stop at an equal key with one call; a built-in type's copy compares the two values with `<` and `>`. Rules: [spec 8.7](spec.md#87-bounds) and [spec 8.8](spec.md#88-operator-traits).
+Cove checks a body once, against what every type supports, rather than once per copy as C++ checks templates. So an error in a generic shows at the generic, not at a use three modules away. The developer always writes the type arguments, so a call says which copy it makes.
+
+Methods of a generic struct come from `impl<T> Stack<T>`. Its functions are generic functions, copied like any other, so `s.push(x)` costs what `push<int>(&s, x)` costs. An impl may also name one instance, `impl Stack<char>`. Its function replaces the function of the same name in the generic impl, for that instance. The replacement holds in every module and inside the generic's own copies. So a type can get a faster or different version without a second container. The replacing function must keep the signature of the generic one, since Cove checked the generic body that calls it against that signature. Rules: [spec 8.6](spec.md#86-generic-impls).
+
+A bound, `T: ops::Ord`, lets a body use what a trait declares. Cove still checks the body once, against the bound. The operator traits of `std::ops` give a bounded `T` C's operators. In the copy for a built-in type, the operator stays. In the copy for a struct, it calls the function of the struct's impl directly, as ordinary code does too. A bounded body may also call `compare` of `Ord`, a three-way result that no operator gives. So a search can stop at an equal key with one call. In the copy for a built-in type, `compare` compares the two values with `<` and `>`. Rules: [spec 8.7](spec.md#87-bounds) and [spec 8.8](spec.md#88-operator-traits).
 
 ```cove
 // order.cove
@@ -1154,9 +1174,16 @@ struct order__Point order__later(struct order__Point p, struct order__Point q) {
 }
 ```
 
-The comparison that C's `qsort` reaches through a function pointer is here a direct call the C compiler can inline, and the copy for `int` is `a < b` itself. A bound is satisfied by an impl anywhere in the program, and an impl may cover every instance of a generic struct whose arguments satisfy its bounds, `impl<T: ops::Eq> ops::Eq for Stack<T>`, with an instance's own impl winning. Impls may also attach to built-in and pointer types, `impl Hash for int` or `impl Hash for const char *`, so those types meet user bounds too ([spec 3.8](spec.md#38-impls-on-built-in-and-pointer-types)); their operators stay C's.
+C's `qsort` reaches the comparison through a function pointer. Here it is a direct call that the C compiler can inline, and the copy for `int` is `a < b` itself. An impl anywhere in the program satisfies a bound. An impl may cover every instance of a generic struct whose arguments satisfy its bounds: `impl<T: ops::Eq> ops::Eq for Stack<T>`. An instance's own impl wins over it. Impls may also attach to built-in and pointer types, `impl Hash for int` or `impl Hash for const char *`, so those types meet user bounds too ([spec 3.8](spec.md#38-impls-on-built-in-and-pointer-types)). Their operators stay C's.
 
-A function passed through a pointer, as `less` is to the `max<T>` of [spec 8](spec.md#8-generics), is inlined only while it is the only function that module's copy receives: clang puts the function in place of the parameter only when every call of the `static` copy passes the same one. A second order for the same type in the same module made every comparison of `std::sort`'s copy an indirect call, 2.7 to 3.9 times as slow for ints and 1.3 to 1.4 times for 32-byte records (Ryzen 9 7900, 2026-12-06). A parameter written `inline` gives each function a call passes there a copy of its own, so each copy sees one function, as C++ gives each lambda a type of its own and Rust each closure. Rules: [spec 8.1](spec.md#81-generic-functions) and [spec 8.5](spec.md#85-lowering).
+A function passed through a pointer, as `less` is to the `max<T>` of [spec 8](spec.md#8-generics), is inlined only while it is the only function that the module's copy receives. The reason: clang puts the function in place of the parameter only when every call of the `static` copy passes the same one. A second order for the same type in the same module made every comparison in the copy of `std::sort` an indirect call. On a Ryzen 9 7900 (2026-12-06), that made the sort this much slower:
+
+| Elements | Time with two orders, against one |
+| --- | --- |
+| ints | 2.7 to 3.9 times as slow |
+| 32-byte records | 1.3 to 1.4 times as slow |
+
+A parameter written `inline` gives each function that a call passes there a copy of its own. So each copy sees one function, as C++ gives each lambda a type of its own and Rust each closure. Rules: [spec 8.1](spec.md#81-generic-functions) and [spec 8.5](spec.md#85-lowering).
 
 ```cove
 // apply.cove
@@ -1180,9 +1207,17 @@ int apply__both(int x) {
 }
 ```
 
-A type argument keeps its qualifiers, so a `Slice<const int>` is the read-only view std's containers give, and a body that writes to a `T` cannot take one. The body is checked once, and that check also records what the body needs of its arguments: a modifiable `T` where it assigns to one, the qualifiers a pointer type keeps where it converts a `T *` to it, an unqualified `T` where it calls a bound's method that is not const. A `const` argument given to a body that writes is then reported at the use, with the path of copies to the line that writes ([spec 8.4](spec.md#84-checking-generic-bodies)), instead of by the C compiler inside the generic's file.
+A type argument keeps its qualifiers. So a `Slice<const int>` is the read-only view that std's containers give, and a body that writes to a `T` cannot take one. Cove checks the body once, and that check also records what the body needs of its arguments:
 
-**Cost.** None at run time beyond the copies themselves: each list of type arguments is one more function or struct in the C, as if written by hand, and a function's copy is compiled once in each module that uses it. A new instance struct is defined in the files that spell it, so only the modules that use it compile again. The address of a copy can differ between modules. A function passed to an `inline` parameter adds a copy of the generic, and of each generic the copy passes it on to, in each module that passes it; a variable passed there calls the shared copy, through the pointer. The check of what bodies need adds nothing at run time; after every body is checked, each use whose arguments are concrete is walked once through the copies it makes. A bound's `compare` in a built-in type's copy reads its two values into temporaries, which the C compiler removes.
+- a modifiable `T`, where the body assigns to one;
+- the qualifiers that a pointer type keeps, where the body converts a `T *` to it;
+- an unqualified `T`, where the body calls a method of a bound that is not const.
+
+So when a body writes, Cove reports a `const` argument given to it at the use, with the path of copies to the line that writes ([spec 8.4](spec.md#84-checking-generic-bodies)). The C compiler would otherwise report it inside the generic's file.
+
+**Cost.** None at run time beyond the copies themselves. Each list of type arguments is one more function or struct in the C, as if written by hand. A function's copy is compiled once in each module that uses it. A new instance struct is defined in the files that spell it, so only the modules that use it compile again. The address of a copy can differ between modules.
+
+A function passed to an `inline` parameter adds, in each module that passes it, a copy of the generic and a copy of each generic that the copy passes it on to. A variable passed there calls the shared copy, through the pointer. The check of what bodies need adds nothing at run time. After every body is checked, Cove walks each use whose arguments are concrete once through the copies it makes. A bound's `compare` in the copy for a built-in type reads its two values into temporaries, which the C compiler removes.
 
 **Not chosen.**
 
@@ -1190,19 +1225,19 @@ A type argument keeps its qualifiers, so a `Slice<const int>` is the read-only v
 - One copy for the whole program: it needs link-time optimization to inline, and every new use would compile the module that defines the generic.
 - Checking each copy, as C++ does: errors would appear at uses, and a body would mean whatever its arguments allow. Bounds keep the body checked once, as in Rust.
 - A written bound for writable arguments: every generic that writes would have to spell it, std's `List::push` and the sort's helpers among them, for what the body already shows.
-- Reporting the C compiler's errors in a copy with the use's line attached: the message would still be C's, about the generated code, and `cove check` and the editor, which run no C compiler, would see nothing.
-- Operator traits built into the language, visible with no import: they would need declarations without source and a rule for a user trait of the same name, where a module in `std` is ordinary Cove that costs nothing to a program that does not import it.
-- Type inference of type arguments: deferred; since every use writes its arguments now, inference can be added later without changing what existing code means.
-- Making a function of an impl on one instance that is named like a generic impl's an error: an instance could then never get its own version, which is the reason for an impl on one instance.
-- Leaving a copy per function to the C compiler: LLVM 20's function specialization did not clone a copy per function passed at `-O2` or `-O3`, with LTO, and `[[inline]]` at a call forces only the callee's copy, not the recursive steps it calls.
-- A comparator as a type argument, a struct with a static `compare`: it needs a trait with a type parameter, `trait Compare<T>`, or calls of a bound's static functions, which Cove has neither of, and a struct per order.
-- Making an argument that names no function, such as a variable, an error at an `inline` parameter: a function chosen at run time is legitimate, and the shared copy gives the same result, only through the pointer.
+- Reporting the C compiler's errors in a copy with the use's line attached: the message would still be C's, about the generated code. And `cove check` and the editor, which run no C compiler, would see nothing.
+- Operator traits built into the language, visible with no import: they would need declarations without source, and a rule for a user trait of the same name. A module in `std` is ordinary Cove, which costs nothing to a program that does not import it.
+- Type inference of type arguments: deferred. Since every use writes its arguments now, inference can be added later without changing what existing code means.
+- Making it an error when a function of an impl on one instance has the name of a function of the generic impl: an instance could then never get its own version. Giving it one is the reason for an impl on one instance.
+- Leaving a copy per function to the C compiler: the function specialization of LLVM 20 did not clone a copy per function passed, at `-O2` or `-O3`, with LTO. And `[[inline]]` at a call forces only the callee's copy, not the recursive steps it calls.
+- A comparator as a type argument, a struct with a static `compare`: it needs a trait with a type parameter, `trait Compare<T>`, or calls of a bound's static functions. Cove has neither, and it would also need a struct per order.
+- Making an argument that names no function, such as a variable, an error at an `inline` parameter: a function chosen at run time is legitimate. The shared copy gives the same result, only through the pointer.
 - A `<=>` operator or a separate trait for a three-way result: `Ord` already declares `compare`, so a bounded body calls it as any bound's method (the user's choice, 2026-12-08).
-- Calling `equals`, `add`, `sub`, `mul` and `div` on a `T`: their operators say the same, and a built-in type's copy of `add` would have to convert `+`'s promoted result back to `T`.
+- Calling `equals`, `add`, `sub`, `mul` and `div` on a `T`: their operators say the same. And the copy of `add` for a built-in type would have to convert the promoted result of `+` back to `T`.
 
 ## Supported C
 
-A Cove file holds a fixed list of C23 and Cove's additions; every other C form is an error at its token or line that names the form to write, or says there is none. C headers stay full C. Rules: [spec 7.1](spec.md#71-supported-c).
+A Cove file holds a fixed list of C23 and Cove's additions. Every other C form is an error at its token or line, and the error names the form to write, or says there is none. C headers stay full C. Rules: [spec 7.1](spec.md#71-supported-c).
 
 ```cove
 // supported.cove
@@ -1237,22 +1272,22 @@ int supported__count(int limit) {
 
 **Why.**
 
-- Every construct a file holds is one that Cove's checks, lowering and editor read, so no construct reaches the C compiler unread, with a meaning Cove did not check.
+- Cove's checks, lowering and editor read every construct that a file holds. So no construct reaches the C compiler unread, with a meaning Cove did not check.
 - Without a file's own macros, `_Generic`, statement expressions and `__extension__` lose their reason: they serve macros, and generics serve the rest.
-- A positional `#include` needed per-line macro records, three findings and the editor's own completions that an `import c` header needs none of; a conditional include goes into a C header of your own.
-- A variable-length array's length is judged where Cove has the names, by C23 6.6's operand rules, and a length only the C compiler can judge is said to be one.
+- A positional `#include` needed per-line macro records, three findings and the editor's own completions. An `import c` header needs none of them. A conditional include goes into a C header of your own.
+- Cove judges the length of a variable-length array where it has the names, by the operand rules of C23 6.6. Where only the C compiler can judge a length, Cove says so.
 
-**Cost.** Porting renames and deletes: the error for each form names its replacement. A conditional include moves into a C header. A function-like macro's call as an array length warns that Cove cannot tell, where an enum constant names it.
+**Cost.** Porting renames and deletes: the error for each form names its replacement. A conditional include moves into a C header. A function-like macro's call as an array length gets a warning that Cove cannot tell whether the length is constant, with the fix: name the length with an enum constant, which the C compiler checks.
 
 **Not chosen.**
 
 - "C23 plus" with a table of exceptions: every extension it did not list went to the C compiler unread.
-- `-Werror=vla` on the generated C: it fires on project headers' variable-length parameters, and reports only at the build, in the compiler's words.
-- Keeping `#include` with positional visibility: rules of Cove's own for where each header's names and macros take effect, for what `import c` already gives.
+- `-Werror=vla` on the generated C: it fires on the variable-length parameters of project headers. And it reports only at the build, in the compiler's words.
+- Keeping `#include` with positional visibility: it needs rules of Cove's own for where the names and macros of each header take effect, for what `import c` already gives.
 
 ## Syntax changes
 
-A few C forms are rejected so that the rest of Cove parses without guessing: definitions end at `}`, a declaration declares one name, a tag you declare is a type name, and source files use LF line endings. Rules: [spec 7.1](spec.md#71-supported-c), [7.2](spec.md#72-definitions-end-at-the-closing-brace), [7.3](spec.md#73-one-declarator-per-declaration).
+Cove rejects a few C forms, so that the rest of Cove parses without guessing. Definitions end at `}`, a declaration declares one name, a tag you declare is a type name, and source files use LF line endings. Rules: [spec 7.1](spec.md#71-supported-c), [7.2](spec.md#72-definitions-end-at-the-closing-brace), [7.3](spec.md#73-one-declarator-per-declaration).
 
 ```cove
 // syntax.cove
@@ -1269,7 +1304,15 @@ struct syntax__Point {
 struct syntax__Point syntax__origin;
 ```
 
-**Why.** Each rule removes an ambiguity that Cove's other features would otherwise inherit. If `struct A { … } a;` were allowed, `struct A { … }` followed by `a = foo();` would read as a declaration. A `,` after a declarator is free for `int n, Error e = f();`, and one name per declaration also ends `int *a, b;`, where `b` is not a pointer. A tag you declare is a type name, so `Node n;` works, but naming a tag, as in `struct stat st;`, does not make it one, so `stat(…)` still calls the function. CR bytes are rejected because the lexer has no use for them. A parameter's and a cast's alignment, which C23 forbids, are errors; a compound literal's, which C23 allows, is rejected rather than printed: keeping it would need two more fields on an expression and a visit in each stage that reads a compound literal's type, and clang rejects the result anyway. A `u8` literal was rejected while clang 18, which gives a `u8` string's elements `char` where C23 gives `char8_t`, an `unsigned char`, was one of the compilers, as its type, and whether it converts to a `Str`, would have depended on the compiler; with clang 20 alone, which follows C23, it has C23's meaning. A member call that a header's function-like macro replaces, `q.at(1)` with `#define at(i) v[i]`, is rejected because the preprocessor makes it another member before C reads it, which the call does not show; `(q.at)(1)` calls a member the macro hides, as in C; an object-like member macro, as glibc's `st_mtime`, renames a member, the way C libraries keep old names, and stays.
+**Why.** Each rule removes an ambiguity that Cove's other features would otherwise inherit.
+
+- If `struct A { … } a;` were allowed, `struct A { … }` followed by `a = foo();` would read as a declaration.
+- A `,` after a declarator is free for `int n, Error e = f();`. One name per declaration also ends `int *a, b;`, where `b` is not a pointer.
+- A tag you declare is a type name, so `Node n;` works. But naming a tag, as in `struct stat st;`, does not make it one, so `stat(…)` still calls the function.
+- Cove rejects CR bytes because the lexer has no use for them.
+- The alignment of a parameter or a cast, which C23 forbids, is an error. Cove rejects the alignment of a compound literal, which C23 allows, rather than printing it. Keeping it would need two more fields on an expression, and a visit in each stage that reads the type of a compound literal. And clang rejects the result anyway.
+- Cove rejected a `u8` literal while clang 18 was one of the compilers. clang 18 gives the elements of a `u8` string the type `char`, where C23 gives `char8_t`, an `unsigned char`. So the literal's type, and whether it converts to a `Str`, would have depended on the compiler. With clang 20 alone, which follows C23, a `u8` literal has C23's meaning.
+- Cove rejects a member call that a function-like macro of a header replaces, such as `q.at(1)` with `#define at(i) v[i]`, because the preprocessor makes the call another member before C reads it, which the call does not show. `(q.at)(1)` calls a member that the macro hides, as in C. An object-like member macro, such as glibc's `st_mtime`, stays: it renames a member, the way C libraries keep old names.
 
 **Cost.** None at run time. The cost is on porting: the rules reject some C, and [From C to Cove](from-c.md#c-that-cove-rejects) shows the replacement for each form.
 
@@ -1279,7 +1322,7 @@ struct syntax__Point syntax__origin;
 
 ## Inner braces
 
-In a brace list, each nested struct, union, array or vector has its own braces. C's brace elision, which lets an item without braces start filling a nested aggregate, is an error that names the member and shows its braces. Rules: [spec 5.5](spec.md#55-initializers).
+In a brace list, each nested struct, union, array or vector has its own braces. C's brace elision lets an item without braces start filling a nested aggregate. In Cove it is an error that names the member and shows its braces. Rules: [spec 5.5](spec.md#55-initializers).
 
 ```cove
 // braces.cove
@@ -1297,9 +1340,16 @@ struct braces__Table braces__empty = {0};
 
 Without the inner braces, `Table table = { "one", 1, 1 };` is an error that says to write `{ "one", 1 }` for `first`.
 
-**Why.** With brace elision, where an item goes depends on counting the members of every nested type, so a member added to `Entry` silently moves every later item of every list that leaves out its braces. A reader has to do that counting, and so did the compiler: following C's elision took a stack of the objects being filled, a rule for a string literal that elision brought to a `Str`, a warning where a type Cove cannot see might start elision, and an error for the hidden lane of a 3-lane vector. With braces required, each item fills one member or element, which the text shows and the checker reads directly.
+**Why.** With brace elision, where an item goes depends on counting the members of every nested type. So a member added to `Entry` silently moves every later item of every list that leaves out its braces. A reader has to do that counting, and so did the compiler. Following C's elision took four things:
 
-**Cost.** None at run time: the generated C is the same list with its braces. Porting C that leaves out braces means adding them; the error shows where and which items go inside. `{0}` stays valid as C's zero initializer, and `{}` as C23's.
+- a stack of the objects being filled;
+- a rule for a string literal that elision brought to a `Str`;
+- a warning where a type Cove cannot see might start elision;
+- an error for the hidden lane of a 3-lane vector.
+
+With braces required, each item fills one member or element, which the text shows and the checker reads directly.
+
+**Cost.** None at run time: the generated C is the same list with its braces. Porting C that leaves out braces means adding them. The error shows where, and which items go inside. `{0}` stays valid as C's zero initializer, and `{}` as C23's.
 
 **Not chosen.**
 
