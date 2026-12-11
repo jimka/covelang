@@ -15,12 +15,12 @@ The sort sends short ranges to ipnsort's sorting networks, whose comparators are
 
 | Work | std | Other | Measured in |
 | --- | --- | --- | --- |
-| `sort`, 100000 random `int`s | 920815.56 ns, 7.45 times faster | glibc's `qsort`: 6857300.00 | [How std compares](../performance.md#results), default flags |
+| `sort`, 100000 random `int`s | 920815.56 ns, 7.45 times faster | glibc's `qsort`: 6857300.00 | [How std compares](../performance/results.md), default flags |
 | `sort_with`, 100000 random `int`s descending | 947252.19 ns | C++'s `std::sort` with a lambda: 3531947.50 | the same, each pair together |
 | `sort_with`, 100000 random `int`s descending | 918070.12 ns | Rust's `sort_unstable_by`: 872518.69 | the same, each pair together |
 | `sort`, 30 random `int`s | 58 ns | the sort before the networks, which insertion-sorted ranges of up to 20: 200 | std's `sorts_30_ints` benchmark, 2026-12-06, Ryzen 9 7900 |
 
-[How std compares](../performance.md#results) times `sort_stable` on 100000 random `int`s against three other sorts, each pair together, at default flags:
+[How std compares](../performance/results.md) times `sort_stable` on 100000 random `int`s against three other sorts, each pair together, at default flags:
 
 | Compared with | `sort_stable` | The other sort |
 | --- | --- | --- |

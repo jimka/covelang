@@ -1,0 +1,54 @@
+# Contenders
+
+| Contender | Version | Where its code comes from | Chooses instructions at run time |
+| --- | --- | --- | --- |
+| glibc's `qsort`, `snprintf`, `strtoll`, `strtod` and `memmem` | glibc 2.39 | precompiled library | no: one implementation each, none an IFUNC |
+| glibc's `strcspn` | glibc 2.39 | precompiled library | yes: an IFUNC, here its SSE4.2 version, `pcmpistri` over 16 bytes a step |
+| glibc's `fwrite`, `fputs`, `fputc` and `fprintf` over a stream with a 64 KiB `setvbuf` buffer | glibc 2.39 | precompiled library | their copies into the buffer call `memcpy`, which glibc picks at run time, as it does for std's `FileWriter` |
+| zlib's `crc32` | zlib 1.3 | precompiled library | no: a table, with no PCLMULQDQ code in Ubuntu's `libz.so.1.3` |
+| `libdeflate_crc32` | libdeflate 1.19 | precompiled library | yes: PCLMULQDQ, or VPCLMULQDQ on 128-bit registers; Ubuntu's `libdeflate.so.0` has no wider code |
+| `rapidhash_withSeed` | `rapidhash.h` at commit `1ae7842f` | header compiled as C by cove's build, with the run's flags | no |
+| a bump allocator, an offset and a capacity over one `malloc` of 1 MiB | `bench/compare/source/bump.h` | header compiled as C by cove's build, with the run's flags | no |
+| a ring buffer, the classic power-of-two ring with head and tail counters, grown by `realloc` | `bench/compare/source/c_ring.h` | header compiled as C by cove's build, with the run's flags | no |
+| `std::sort`, `std::stable_sort`, `std::unordered_map`, `std::hash`, `std::string_view::find`, `rfind` and `find_first_of`, `std::string` with `std::to_string`, `std::pmr::monotonic_buffer_resource` over a 1 MiB buffer, `std::vector` with `insert` and `erase`, `std::priority_queue` by `std::greater` or a `>` on the key over a reserved `std::vector`, `std::deque`, `std::map` with `find` and `lower_bound` | libstdc++ 13 | headers compiled with the run's flags; `monotonic_buffer_resource`'s `release` precompiled in `libstdc++.so` | no |
+| `std::bitset<N>` with `_Find_first` and `_Find_next` | libstdc++ 13 | header compiled with the run's flags | no |
+| `std::ofstream` with `<<`, over a 64 KiB buffer given by `pubsetbuf` | libstdc++ 13 | precompiled in `libstdc++.so` (`basic_filebuf<char>`, `__ostream_insert`) | its copies call glibc's `memcpy` |
+| `std::to_chars` and `std::from_chars` | libstdc++ 13 | precompiled in `libstdc++.so` for floating point; headers for integers | no |
+| `absl::flat_hash_map` with `absl::Hash` | Abseil 20220623 | header template compiled with the run's flags, over Ubuntu's precompiled hash and table libraries | no |
+| `absl::btree_map` with `find` and `lower_bound` | Abseil 20220623 | header template compiled with the run's flags | no |
+| `absl::StrAppend` | Abseil 20220623 | header compiled with the run's flags, over Ubuntu's precompiled `absl_strings` | no |
+| {fmt}'s `format_to` and `memory_buffer`, and `fmt::print` to a `FILE *` with a 64 KiB `setvbuf` buffer, standing in for C++23's `std::print`, which libstdc++ 13 lacks | {fmt} 9.1.0 | header-only (`FMT_HEADER_ONLY`), compiled with the run's flags | no |
+| simdutf's validation and counting | simdutf 9.5.1 | precompiled static library (`make simdutf`) | yes: the widest of its kernels the processor runs |
+| `sort_unstable`, `sort`, `HashMap`, `DefaultHasher`, `Display`, `Debug`, `str::parse`, `str::from_utf8`, `chars().count()`, `str::find`, `str::rfind`, `iter().position` over a `[bool; 256]` table, `String` with `push_str` and `write!`, `Vec` with `insert`, `remove`, `extend_from_slice`, `push`, checked indexing and `iter()`, `BinaryHeap::with_capacity` of `Reverse` or of a reversed `Ord`, `VecDeque`, `BTreeMap` with `get` and `range`, `BufWriter::with_capacity(65536, …)` over a `File` with `write_all` and `write!` | the standard library of rustc 1.97.1, or of 1.89.0 in the `Rust LLVM 20` columns | the bitcode the toolchain ships, compiled again by fat LTO with the run's flags | no |
+| `itoa`, `zmij`, `foldhash`, `memchr::memmem`, `memchr::memmem::rfind`, `memchr::memchr3`, bumpalo's `Bump` with `alloc` and `alloc_str` | crates of `Cargo.lock` | compiled with the run's flags | `memchr::memmem` and `memchr::memchr3`: yes, SSE2 or AVX2; `memmem::rfind`: no, its reverse finder runs Rabin–Karp or Two-Way |
+| `bit_set::BitSet<u64>` | bit-set 0.8.0, over bit-vec 0.8.0 | compiled with the run's flags | no |
+| `crc32fast` | crc32fast 1.5.2 | compiled with the run's flags | yes: AVX-512 VPCLMULQDQ, PCLMULQDQ or a table |
+| `zlib_rs::crc32::crc32` | zlib-rs 0.6.8 | compiled with the run's flags, its default features | yes: PCLMULQDQ or a table |
+| `mem.sortUnstable`, `mem.sort`, `StringHashMap`, `AutoArrayHashMapUnmanaged`, `fmt.printInt`, `fmt.float.render`, `fmt.parseInt`, `fmt.parseFloat`, `hash.XxHash3`, `hash.Wyhash`, `SipHash64(1, 3)`, `hash.Crc32`, `unicode.utf8ValidateSlice`, `unicode.utf8CountCodepoints`, `mem.find`, `mem.findLast`, `mem.findAny`, `ArrayList(u8)` with `ensureUnusedCapacity`, `appendSliceBounded`, `fmt.printInt` and `print`, and over a buffer by `initBuffer`, `heap.FixedBufferAllocator` over 1 MiB, with `create` and `dupe`, `ArrayList(i32)` with `insert`, `orderedRemove` and `appendSlice`, `PriorityQueue` with `ensureTotalCapacityPrecise`, `push` and `pop`, `Deque` with `pushBack`, `pushFront`, `popFront` and `at`, `bit_set.DynamicBitSet` with `set`, `isSet`, `setUnion`, `count` and `iterator`, `Treap` with `getEntryFor`, `inorderIterator` and `next`, its nodes allocated one by one, `Io.File.Writer` over a 64 KiB buffer, streaming, with `writeAll`, `writeByte` and `print`, on `Io.Threaded`'s single-threaded `Io` | the standard library of Zig 0.17.1 | compiled from source with the loops, with the run's `-mcpu` | no: `utf8ValidateSlice` and `mem.find` take their vector width from `-mcpu` at compile time; `hash.Crc32` reads a table one byte at a time |
+
+`boost::dynamic_bitset` is not installed and Rust's `fixedbitset` and `bitvec` are not in cargo's cache, so they are not
+measured.
+
+The last column comes from each library as built here: its disassembly, and for a choice made at run time the source
+that makes it. crc32fast compiles its AVX-512 VPCLMULQDQ path on rustc 1.89 and later, and both flag sets' archives hold
+it; this Ryzen 9 7900 has the features, so `crc32fast` runs it in both sets. zlib-rs compiles its VPCLMULQDQ path only
+when AVX-512 is enabled at compile time, which neither set does, so it runs PCLMULQDQ. std's `crc32::update` chooses at
+run time too: the widest carry-less-multiply fold the processor runs, here the 512-bit one in both sets. So do
+`utf8::validate`, `utf8::count`, `Str::find`, `Str::rfind` and `Str::find_any`, here with their AVX2 kernels in both
+sets, and `BitSet::count`, here with `vpopcntq` in both sets. `find_any` also has a `pcmpestri` path for texts below 32
+bytes, which no row measures. std's other code is chosen at compile time, so the `x86-64-v3` table is where both sides
+may use the same instructions. Rust's `str::from_utf8` is scalar code, a word at a time, in the `x86-64-v3` archive
+too: its disassembly there holds no vector register. Zig's `utf8CountCodepoints` skips ASCII a word at a time, then
+steps one sequence at a time by its lead byte; its source also decodes each sequence, only to report an error, and the
+loop's `catch unreachable` lets ReleaseFast drop that decoding, so like the other counts the row checks nothing.
+`mem.find` builds a Boyer–Moore–Horspool table of 256 entries on each call.
+
+The reference `rapidhash.h` declares its functions always inlined, so its loop holds the whole hash with no call. std's
+`hash::rapidhash` is `inline` up to 16 bytes, a hint, and calls an out-of-line function above.
+
+Every arena contender reuses one region of 1 MiB, freed where std's loop resets: the C bump allocator over one `malloc`,
+`monotonic_buffer_resource` over a static buffer with no upstream memory, bumpalo's `Bump` made once per thread with
+that capacity, and Zig's `FixedBufferAllocator` over a static buffer, called through `std.mem.Allocator`, its
+allocator interface, as Zig code calls it. Zig's `ArenaAllocator` over the page allocator is not compared: Zig 0.17.1's
+is thread-safe, pays an atomic add and a compare-and-swap per allocation, and took 1.5 to 3 times
+`FixedBufferAllocator`'s time in plan `std-arena-additions`'s measurements.

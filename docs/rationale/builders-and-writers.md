@@ -8,7 +8,7 @@ The appends of `Builder` return nothing. The first failure is kept in the builde
 
 | Work | std | Other | Measured in |
 | --- | --- | --- | --- |
-| a diagnostic line by eight appends | 11.5 to 11.7 ns | Rust's `push_str` with `itoa`: 13.52 | [How std compares](../performance.md#results), default flags, each pair together |
+| a diagnostic line by eight appends | 11.5 to 11.7 ns | Rust's `push_str` with `itoa`: 13.52 | [How std compares](../performance/results.md), default flags, each pair together |
 | the same | 11.5 to 11.7 ns | `std::string` with `std::to_string`: 19.03 | the same |
 | the same line by one `printf` | 29.8 to 30.1 ns | `snprintf`: 60.35 | the same |
 | the same | 29.8 to 30.1 ns | {fmt}'s `format_to`: 68.67 | the same |

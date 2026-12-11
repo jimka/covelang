@@ -9,7 +9,7 @@ The group is a leaf with target files, chosen at compile time, as std's SIMD cod
 | identifier keys, 10,000, a hit | 9.9 ns | Boost's 15-slot groups: 12.7; ankerl's dense layout: 16.1 | plan `std-map`'s C prototype, committed 2026-12-04, Ryzen 9 7900 |
 | 1,000 integer keys, hits | SSE2 group: 0.845 times SWAR's time | SWAR group | a scratch benchmark of plan `std-simd-pass-leaves`, 2026-12-05, Ryzen 9 7900 |
 | 1,000 integer keys, misses | SSE2 group: 0.808 times SWAR's time | SWAR group | the same |
-| a `Map<Str, uint32_t>` of 10,000 identifiers, a hit | 5.37 ns | Rust's `HashMap` with foldhash: 5.91 | [How std compares](../performance.md#results), default flags, each pair together |
+| a `Map<Str, uint32_t>` of 10,000 identifiers, a hit | 5.37 ns | Rust's `HashMap` with foldhash: 5.91 | [How std compares](../performance/results.md), default flags, each pair together |
 | the same, a miss | 2.87 ns | the `HashMap`: 3.04 | the same |
 | the same, a hit | 5.60 ns | Abseil's `flat_hash_map`: 11.52 | the same |
 | the same, a miss | 3.00 ns | `flat_hash_map`: 7.35 | the same |
@@ -22,7 +22,7 @@ The group is a leaf with target files, chosen at compile time, as std's SIMD cod
 
 | Work | std | Other | Measured in |
 | --- | --- | --- | --- |
-| an `OrderedMap<uint64_t, uint64_t>` of 1,000,000 random keys, a hit | 155 ns | Abseil's `btree_map`: 183 | [How std compares](../performance.md#results), default flags, each pair together |
+| an `OrderedMap<uint64_t, uint64_t>` of 1,000,000 random keys, a hit | 155 ns | Abseil's `btree_map`: 183 | [How std compares](../performance/results.md), default flags, each pair together |
 | the same, a hit | 149 ns | Rust's `BTreeMap`: 210 | the same |
 | the same, a hit | 154 ns | C++'s `std::map`: 282 | the same |
 | the same, a hit | 161 ns | Zig's `Treap`: 776 | the same |
@@ -30,7 +30,7 @@ The group is a leaf with target files, chosen at compile time, as std's SIMD cod
 | a range of 16 entries from a key | 231 to 255 ns | the same four: 333, 494, 2,096 and 2,500 | the same |
 | identifier keys, a hit | 89.93 ns | `BTreeMap`: 86.77 | the same |
 
-On identifier keys, std is behind `BTreeMap` beyond the spreads in this pair, which [Limits](../performance.md#limits) describes.
+On identifier keys, std is behind `BTreeMap` beyond the spreads in this pair, which [Limits](../performance/limits.md) describes.
 
 **Cost.** A map lookup is a hash and usually one probe of a group of control bytes and one key comparison. A `Map` or a `Set` is 48 bytes on 64-bit targets, and its table is one block of `cap * (slot + 1)` bytes. A growth hashes every key again.
 

@@ -7,7 +7,7 @@ The text of `std::io` is a `Str`, written by `fwrite` with its length, as `std::
 | Work | std | Other | Measured in |
 | --- | --- | --- | --- |
 | eight writes a line | `fwrite`: 46.28 ns | `fputs`: 48.98 | plan `std-io-str`'s measurements, 2026-12-06, Ryzen 9 7900 |
-| a diagnostic line as eight pieces, through a `FileWriter` over 64 KiB | 11.40 ns | Rust's `BufWriter::write_all`: 11.23 | [How std compares](../performance.md#results), default flags, each pair together |
+| a diagnostic line as eight pieces, through a `FileWriter` over 64 KiB | 11.40 ns | Rust's `BufWriter::write_all`: 11.23 | [How std compares](../performance/results.md), default flags, each pair together |
 | the same | 11.36 ns | an `fwrite` per piece: 42.09 | the same |
 | a line and its newline | 3.53 ns | `BufWriter`: 3.27 | the same |
 | the same | 3.46 ns | `fputs` and `fputc`: 10.07 | the same |

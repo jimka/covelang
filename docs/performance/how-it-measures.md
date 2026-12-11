@@ -1,0 +1,46 @@
+# How it measures
+
+- **One clock.** `std::bench` times every contender, std's and the others alike, so every figure comes from the same
+  calibration, the same 21 samples and the same median ([std::bench](../std/bench.md)). Each figure is nanoseconds per
+  operation, and its spread half the interquartile range.
+- **Loops in each language.** Every contender is one loop function with the same C signature, which runs the work `n`
+  times: std's, the C libraries' and simdutf's in Cove, C++'s as `extern "C"` functions, Rust's as `#[no_mangle] extern
+  "C"` functions, Zig's as `export fn` functions. The call through a pointer happens once per sample of 10 ms or more,
+  never per operation. Each loop reads its inputs again in every iteration, so no compiler can move a length test out of
+  the loop on one side only.
+- **The same inputs.** Cove makes the inputs once from fixed generators, those of std's own benchmarks in `tests/std`,
+  and hands them to every loop by pointer, so all sides read the same bytes.
+- **The same `keep`.** Every loop passes its inputs and its result to a `keep` that does what `bench::keep` does, a
+  volatile store of a pointer and a signal fence, so each language pays the same to stop its compiler from removing the
+  work; Zig, which has no fence builtin, follows its volatile store with an empty `asm` with a memory clobber. Rust's
+  loops read the harness's arrays without bounds checks, as Cove and C++ do; the Rust contenders' own code keeps its
+  checks. Zig's ReleaseFast removes every check, in the loops and in Zig's standard library alike.
+- **Pairs.** Each comparison is std against one contender, their samples interleaved, so drift in the machine's speed
+  reaches both alike; std is measured anew in each pair.
+- **Same answers first.** Before each run of the benchmarks, `cove test --release`, with the same flags and the same
+  archives, runs every contender of a work on the same case and requires the same answer: the same sorted ints, map
+  values, texts that read back to the same double, parsed values, CRC-32s, validation results, counts and indexes, list
+  checksums, the same popped ints and record keys and a heap hold's sum of keys, deque sums, and `hash::rapidhash`
+  equal to the reference at every length from 0 to 300 bytes. Each loop's answer is cleared before it runs, so a loop
+  that writes none fails.
+- **Two flag sets.** `default` has no target flags. `x86-64-v3` gives `-march=x86-64-v3 -mpclmul` to Cove and C++ and
+  `-C target-cpu=x86-64-v3 -C target-feature=+pclmulqdq` to Rust and `-mcpu=x86_64_v3+pclmul` to Zig, on a processor
+  that has every feature they enable; Zig gets `-mcpu=baseline` in `default`, since it compiles for the processor it
+  runs on without one.
+  std chooses its code at compile time where the flags decide. On x86-64, CRC-32, UTF-8 validation and counting,
+  `Str::find`, `rfind` and `find_any`, and `BitSet::count` ask the processor where the flags do not decide
+  ([Instruction sets](../build.md#instruction-sets)), so its other default figures are of its portable or SSE2 code,
+  while several contenders choose at run time ([Contenders](contenders.md)).
+- **Each language at its release settings.** Cove: the release profile, `-O2` with LTO and no asserts. C++: clang++ 20
+  at `-O2`. Rust: cargo's release profile at `opt-level = 3`, with fat LTO, one codegen unit and `panic = "abort"`.
+  Zig: `zig build-lib -OReleaseFast`, LLVM's `-O3` pipeline with every safety check off, its standard library compiled
+  with the loops; Zig's LLVM is 22.1.8, the `std clang 22` columns' version, so a Zig row's `Ratio clang 22` compares
+  std and Zig on the same LLVM.
+  Within each flag set, std is measured four times, each its own `cove test --bench`: in the release profile; compiled
+  and linked at `-O3`, LTO still on (`std -O3`); compiled by clang 22 instead of clang 20 (`std clang 22`), the C++
+  archive staying on clang 20; and against the Rust contenders built by rustc 1.89, whose LLVM is 20 (`Rust LLVM 20`).
+  Each ratio is the pair of its own run, the contender measured anew in it, so it need not equal the contender's figure
+  in the `Contender` column divided by std's in its own. The loops written in Cove, around the C libraries,
+  `rapidhash.h` and simdutf, are compiled as std is (the libraries themselves stay precompiled, `rapidhash.h` aside) in
+  the `-O3` and clang 22 runs, so those rows' `Ratio -O3` and `Ratio clang 22` compare std and the contender built the
+  same way.

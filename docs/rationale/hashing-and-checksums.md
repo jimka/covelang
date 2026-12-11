@@ -8,7 +8,7 @@
 
 | Work | std | Other | Measured in |
 | --- | --- | --- | --- |
-| a checksum of 4 KiB | 71.69 ns | crc32fast: 89.09 | [How std compares](../performance.md#results), default flags, each pair together |
+| a checksum of 4 KiB | 71.69 ns | crc32fast: 89.09 | [How std compares](../performance/results.md), default flags, each pair together |
 | a checksum of 4 KiB | 71.36 ns | libdeflate: 256.76 | the same |
 
 The portable braid took 743.72 ns in std's `checksums_4_kib` benchmark (2026-12-06, Ryzen 9 7900).

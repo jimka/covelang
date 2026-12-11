@@ -248,4 +248,4 @@ half the binary search's time on identifier keys, where each comparison is a cal
 `Treap` on every work (ratios 1.26 to 27.1). Against `btree_map`, the closest, it is level or faster on every work
 (ratios 0.977 to 2.66) but in one pair: a miss in the release profile with `-march=x86-64-v3`, where `btree_map` took
 0.839 of its time. On identifier keys a hit takes 0.99 to 1.07 times the time of `BTreeMap`'s, level within the spread
-in four of six pairs ([Limits](../performance.md#limits)).
+in four of six pairs ([Limits](../performance/limits.md)).

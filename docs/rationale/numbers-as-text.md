@@ -10,9 +10,9 @@ Integer arithmetic alone, with no Clinger fast path, makes the result independen
 
 | Work | std | Other | Measured in |
 | --- | --- | --- | --- |
-| `format_int` | 4.88 ns | `snprintf`'s `%lld`: 26.10 | [How std compares](../performance.md#results), default flags, each pair together |
+| `format_int` | 4.88 ns | `snprintf`'s `%lld`: 26.10 | [How std compares](../performance/results.md), default flags, each pair together |
 | `format_double` | 16.48 ns | `%.17g`, which writes more digits: 312.14 | the same |
-| `parse_double` | 15.72 ns | `strtod`: 94.07 | [How std compares](../performance.md#results), default flags, each pair together |
+| `parse_double` | 15.72 ns | `strtod`: 94.07 | [How std compares](../performance/results.md), default flags, each pair together |
 | 781-digit texts at a halfway point | 0.49 µs | `strtod`: 1.04 | `tests/std`'s `against_strto` benchmark, in plan `std-parsing-follow-ups`'s measurements, 2026-12-05 |
 
 **Cost.** `fmt::format_double` is two 64×64→128-bit multiplies against a 10,672-byte table of powers of ten, one by 10 and a few compares. A program that imports `std::fmt` holds that table, unless link-time optimization, on by default in release builds, drops it unused.

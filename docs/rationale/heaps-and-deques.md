@@ -4,7 +4,7 @@
 
 | Work | std | Other | Measured in |
 | --- | --- | --- | --- |
-| 100,000 random `int`s pushed and popped | 2994724.00 ns | Rust's `BinaryHeap`: 3535786.00 | [How std compares](../performance.md#results), default flags, each pair together |
+| 100,000 random `int`s pushed and popped | 2994724.00 ns | Rust's `BinaryHeap`: 3535786.00 | [How std compares](../performance/results.md), default flags, each pair together |
 | the same | 2982293.50 ns | `std::priority_queue`: 5638508.50 | the same |
 | building a heap of 100,000 pairs, then popping the least and pushing it back with a key no smaller a million times | 39636028.00 ns | `BinaryHeap`: 60638142.00 | the same |
 
@@ -16,9 +16,9 @@ A vector minimum of the children, with SSE4.1 over 4 or AVX2 over 8, was slower 
 
 | Work | std | Other | Measured in |
 | --- | --- | --- | --- |
-| a queue of 1,000 `int`s, a pop | 0.71 ns | `VecDeque`: 1.43 | [How std compares](../performance.md#results), default flags, each pair together |
+| a queue of 1,000 `int`s, a pop | 0.71 ns | `VecDeque`: 1.43 | [How std compares](../performance/results.md), default flags, each pair together |
 | the same | 0.72 ns | `std::deque`: 1.36 | the same |
-| 100,000 pushes at the back into an empty deque | 31346.89 ns | `VecDeque`: 46068.59 | the same, a figure that takes one of two levels from run to run ([Limits](../performance.md#limits)) |
+| 100,000 pushes at the back into an empty deque | 31346.89 ns | `VecDeque`: 46068.59 | the same, a figure that takes one of two levels from run to run ([Limits](../performance/limits.md)) |
 
 Random reads are level with a hand-written C ring buffer, whose reads are the same instructions.
 

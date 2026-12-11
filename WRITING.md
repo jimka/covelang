@@ -117,11 +117,11 @@ After:
 
 From the rationale, The standard library. The reader compares `sort_stable` with three other sorts, so the figures go in a table:
 
-> At default flags in [How std compares](docs/performance.md#results), it sorts 100000 random `int`s in 1215421.94 ns against Rust's `sort`'s 1195447.19, in 1218679.50 ns against C++'s `std::stable_sort`'s 2550238.25 and in 1210925.75 ns against `qsort`'s 6980520.00, each pair measured together; …
+> At default flags in [How std compares](docs/performance/results.md), it sorts 100000 random `int`s in 1215421.94 ns against Rust's `sort`'s 1195447.19, in 1218679.50 ns against C++'s `std::stable_sort`'s 2550238.25 and in 1210925.75 ns against `qsort`'s 6980520.00, each pair measured together; …
 
 After:
 
-> [How std compares](docs/performance.md#results) times `sort_stable` on 100000 random `int`s against three other sorts, each pair together, at default flags:
+> [How std compares](docs/performance/results.md) times `sort_stable` on 100000 random `int`s against three other sorts, each pair together, at default flags:
 >
 > | Compared with | `sort_stable` | The other sort |
 > | --- | --- | --- |

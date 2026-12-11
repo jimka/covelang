@@ -14,13 +14,13 @@ The compare costs nothing measurable on `make`. `make_n<T>(n)` gives room for `n
 | Work | std | Other | Measured in |
 | --- | --- | --- | --- |
 | `make` | 0.62 ns | the unchecked arena it replaced: 0.60 | plan `std-arena-additions`, 2026-12-06, Ryzen 9 7900 |
-| `make`, a 16-byte node | 0.73 ns | Rust's bumpalo: 0.63 | [How std compares](../performance.md#results), default flags, each pair together |
+| `make`, a 16-byte node | 0.73 ns | Rust's bumpalo: 0.63 | [How std compares](../performance/results.md), default flags, each pair together |
 | `make`, a 16-byte node | 0.70 ns | a plain C bump allocator: 0.82 | the same |
 | `make_n`, 1 to 32 `uint32_t` | 0.73 ns, 0.10 ns more than the unchecked arena | bumpalo: 0.89; the C bump allocator: 0.82 | plan `std-arena-additions`, 2026-12-06, Ryzen 9 7900 |
 | `copy_str` | about 0.2 ns more than an unchecked copy | an unchecked copy | the same |
-| `copy_str`, an identifier | 1.65 ns | bumpalo's `alloc_str`: 2.52 | [How std compares](../performance.md#results), default flags, each pair together |
+| `copy_str`, an identifier | 1.65 ns | bumpalo's `alloc_str`: 2.52 | [How std compares](../performance/results.md), default flags, each pair together |
 
-The 0.73 ns and 0.70 ns of `make` on a 16-byte node are a high reading: std took 0.61 to 0.64 ns in the page's other runs ([Limits](../performance.md#limits)).
+The 0.73 ns and 0.70 ns of `make` on a 16-byte node are a high reading: std took 0.61 to 0.64 ns in the page's other runs ([Limits](../performance/limits.md)).
 
 `Allocator` is a context and a table of functions, called only when a container grows or is freed, so its indirect call costs nothing measurable. Its functions take each block's alignment, so a container of 32-byte vectors or cache-line structs gets blocks aligned for them. `free` takes the block's size too, so an allocator with size classes needs no header. `mem::heap` calls `malloc` up to `malloc`'s alignment and `aligned_alloc` above it, one compare on the common path.
 

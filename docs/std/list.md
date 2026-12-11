@@ -363,7 +363,7 @@ local list's fields in registers through a loop of pushes.
 - Elements of any alignment work: each shelf is allocated with `alignof(T)`.
 - In [How std compares](../performance.md), pushing a million 32-byte structs is 1.89 to 1.98 times as fast as into a
   `List`, which copies on growth, and 1.45 to 1.74 times as fast as into `std::deque`. A million `uint32_t` push at
-  one of two levels per process, about 0.2 or 0.4 ms ([the page's limits](../performance.md#limits)): as fast as into
+  one of two levels per process, about 0.2 or 0.4 ms ([the page's limits](../performance/limits.md)): as fast as into
   a `List` where both read the same level, and 1.2 times as fast where the `List`'s read 0.25 ms. Random reads by `at`
   take 2.1 to 2.6 times `List::at`'s time, and are 1.2 to 1.3 times as fast as `std::deque`'s `operator[]` at default
   flags. Two lists pushed in turns into one arena range from 1.18 times as fast as two `List`s to 1.24

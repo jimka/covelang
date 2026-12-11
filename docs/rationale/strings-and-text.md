@@ -12,7 +12,7 @@ No `-march=x86-64-vN` level below v3 enables AVX2, so a default build asks the p
 
 | Work | std | Other | Measured in |
 | --- | --- | --- | --- |
-| validating 64 KiB of ASCII with an é every 1 KiB | 542.14 ns | simdutf: 762.57 | [How std compares](../performance.md#results), default flags, each pair together |
+| validating 64 KiB of ASCII with an é every 1 KiB | 542.14 ns | simdutf: 762.57 | [How std compares](../performance/results.md), default flags, each pair together |
 | the same | 542.19 ns | `str::from_utf8`: 1,983.66 | the same |
 | the same, before the plan | 1,960 to 1,981 ns | | plan `std-text-speed`'s measurements, 2026-12-06, Ryzen 9 7900 |
 | validating 64 KiB of Cyrillic | the AVX2 kernel: 2,730 to 3,300 ns | std before the plan: 32,600 | the same |
@@ -47,9 +47,9 @@ The search lives in the leaf `std::string::search`, written in vector types. On 
 
 | Work | std | Other | Measured in |
 | --- | --- | --- | --- |
-| `find`: "tehn", whose rarest bytes are frequent, nowhere in 64 KiB of words | 721.96 ns | `memchr::memmem`: 862.40 | [How std compares](../performance.md#results), default flags, each pair together |
+| `find`: "tehn", whose rarest bytes are frequent, nowhere in 64 KiB of words | 721.96 ns | `memchr::memmem`: 862.40 | [How std compares](../performance/results.md), default flags, each pair together |
 | `find`: "the zebra" | 5,582 to 5,813 ns before the plan, 415 to 428 after it | `memchr::memmem`: 815 to 831 | plan `std-text-speed`'s measurements |
-| `rfind`: "tehn" nowhere in 64 KiB of words | 725.81 ns | `memchr::memmem::rfind`: 25,762.88 | [How std compares](../performance.md#results), default flags, each pair together |
+| `rfind`: "tehn" nowhere in 64 KiB of words | 725.81 ns | `memchr::memmem::rfind`: 25,762.88 | [How std compares](../performance/results.md), default flags, each pair together |
 | the same | 730.97 ns | `str::rfind`: 22,768.60 | the same |
 | `find_any`: none of "xyz" | 706.94 ns | `memchr::memchr3`: 633.94 | the same |
 | `find_any`: none of 8 bytes | 1,461.61 ns | `strcspn`: 2,611.70 | the same |

@@ -16,12 +16,12 @@ The lists shift with `memmove` and append with `memcpy`, as libstdc++'s `std::ve
 
 | Work | std | Other | Measured in |
 | --- | --- | --- | --- |
-| an insert and a remove at the middle of 1,000 `int`s | 40.41 ns | `std::vector`: 43.04 | [How std compares](../performance.md#results), default flags, each pair together |
+| an insert and a remove at the middle of 1,000 `int`s | 40.41 ns | `std::vector`: 43.04 | [How std compares](../performance/results.md), default flags, each pair together |
 | the same | 39.98 ns | `Vec`: 39.96 | the same |
 | extending a list by 8 `int`s at a time up to 4,096 | 1,235.95 ns | `std::vector`'s range insert: 2,063.97 | the same |
 | the same | 1,231.93 ns | `Vec`'s `extend_from_slice`: 1,142.61 | the same |
 
-std's extend takes 1.08 to 1.30 times `Vec`'s time across the page's builds ([Limits](../performance.md#limits)). Every method that adds elements grows through `grow_for`, to the largest of the need, twice the capacity and 4, as Rust's `Vec` grows. So adding in batches costs amortized constant time per element.
+std's extend takes 1.08 to 1.30 times `Vec`'s time across the page's builds ([Limits](../performance/limits.md)). Every method that adds elements grows through `grow_for`, to the largest of the need, twice the capacity and 4, as Rust's `Vec` grows. So adding in batches costs amortized constant time per element.
 
 `std::slice`'s `Slice<T>` is how std passes a typed array: two words. The C ABIs of x86-64, AArch64 and RISC-V 64 pass and return those in two registers. So a function that takes a `Slice<const int>` compiled to the instructions of one that takes a `const int *` and a `size_t` (clang 20, `-O2`, 2026-12-06). Its read-only form is the element type's `const`, `Slice<const T>`, as in C++'s `std::span<const T>`. The containers give their elements as one with `as_slice()`.
 
