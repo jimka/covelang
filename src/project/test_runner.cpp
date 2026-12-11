@@ -210,7 +210,8 @@ Verdict judge_abort(int status, const Results &results, const std::string &outpu
 
 /**
  * Judge a test whose process ended with `status`, from its records and its `output`, by the first rule that applies
- * (docs/build.md, Testing): a kill by the runner, a misuse, a failed check, a skip, an expected abort, the return.
+ * (docs/build/testing.md, Testing): a kill by the runner, a misuse, a failed check, a skip, an expected abort, the
+ * return.
  */
 Verdict judge(const RunningTest &test, int status, const Results &results, const std::string &output) {
     bool exited_0 = WIFEXITED(status) && WEXITSTATUS(status) == 0;

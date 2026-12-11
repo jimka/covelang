@@ -5,10 +5,10 @@
 // std::string::search on x86-64: the searches behind Str::find, rfind and find_any, with
 // std::string::search::portable's rare_pair and memrchr; find_pair and rfind_pair in AVX2, 64 starts a step, and
 // find_any in AVX2, up to 128 bytes a step, else the portable ones; and find_any's SSE4.2 path, pcmpestri, for texts
-// below 32 bytes; see docs/std/string.md and the Instruction sets section of docs/build.md in the Cove repository.
-// Every build compiles each kernel for its instructions. A kernel is a constant choice when the build's flags enable
-// its instructions (AVX2 from -march=x86-64-v3, SSE4.2 from -march=x86-64-v2) or define COVE_STD_NO_RUNTIME_SIMD, which
-// leaves the portable code below them; otherwise each call asks the processor.
+// below 32 bytes; see docs/std/string.md and the Instruction sets section of docs/build/compiling.md in the Cove
+// repository. Every build compiles each kernel for its instructions. A kernel is a constant choice when the build's
+// flags enable its instructions (AVX2 from -march=x86-64-v3, SSE4.2 from -march=x86-64-v2) or define
+// COVE_STD_NO_RUNTIME_SIMD, which leaves the portable code below them; otherwise each call asks the processor.
 //
 // The kernels are written in vector types, which the target attributes compile to AVX2, and take from nmmintrin.h only
 // what vector types cannot say: pshufb, a byte shuffle by indexes known at run time, whose two 16-byte halves clang

@@ -12,8 +12,8 @@
 namespace cove {
 
 /**
- * Answer `cove check --extract` (docs/build.md, The extract query): what extracting a selection needs, or why it
- * cannot be done, in tab-separated lines.
+ * Answer `cove check --extract` (docs/build/editor-index.md, The extract query): what extracting a selection needs, or
+ * why it cannot be done, in tab-separated lines.
  *
  * @param request - `<kind>:<begin>:<end>:<file>`, the kind `variable` or `function`, the offsets in bytes from 0.
  * @returns false after reporting a malformed request.

@@ -4,10 +4,10 @@
 
 source "$(dirname "$0")/lib.sh"
 
-# --watch (docs/build.md, Watching): a run at once and after each change of contents, the watched set, the line naming
-# what changed, cove run's program stopped and started again, and the list of what a run read. Each watcher runs under
-# timeout, which ends it after 300 s at the latest and, when killed, passes the signal on to its whole process group:
-# the watcher, its run and its program.
+# --watch (docs/build/commands.md, Watching): a run at once and after each change of contents, the watched set, the line
+# naming what changed, cove run's program stopped and started again, and the list of what a run read. Each watcher runs
+# under timeout, which ends it after 300 s at the latest and, when killed, passes the signal on to its whole process
+# group: the watcher, its run and its program.
 
 watcher=
 

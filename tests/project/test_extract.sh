@@ -4,9 +4,9 @@
 
 source "$(dirname "$0")/lib.sh"
 
-# cove check --extract (docs/build.md, The extract query): for a selection that is a whole expression of a statement,
-# the offset of the statement a variable's declaration goes before; otherwise the reason it cannot be extracted, in the
-# order of the refusals; a file the build does not load; and the option's errors.
+# cove check --extract (docs/build/editor-index.md, The extract query): for a selection that is a whole expression of a
+# statement, the offset of the statement a variable's declaration goes before; otherwise the reason it cannot be
+# extracted, in the order of the refusals; a file the build does not load; and the option's errors.
 
 mkdir -p ext/source
 cd ext

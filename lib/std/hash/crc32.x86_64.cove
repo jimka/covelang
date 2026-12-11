@@ -4,11 +4,12 @@
 
 // std::hash::crc32 on x86-64: zlib's CRC-32, folded with carry-less multiplies 128, 256 or 512 bits wide (PCLMULQDQ,
 // VPCLMULQDQ with AVX2, VPCLMULQDQ with AVX-512F), the widest this processor runs, else std::hash::crc32::portable's
-// tables; see docs/std/hash.md and the Instruction sets section of docs/build.md in the Cove repository. Every build
-// compiles all three folds, each for the instructions it names. The fold is a constant when the build's flags enable
-// VPCLMULQDQ and AVX-512 or define COVE_STD_NO_RUNTIME_SIMD, which leaves the fold the flags enable, if any; otherwise
-// update asks the processor which to run. The folding follows Intel's "Fast CRC Computation for Generic Polynomials
-// Using PCLMULQDQ Instruction" (2009) and crc32fast 1.5.2's, the Rust crate, whose Barrett reduction finishes it.
+// tables; see docs/std/hash.md and the Instruction sets section of docs/build/compiling.md in the Cove repository.
+// Every build compiles all three folds, each for the instructions it names. The fold is a constant when the build's
+// flags enable VPCLMULQDQ and AVX-512 or define COVE_STD_NO_RUNTIME_SIMD, which leaves the fold the flags enable, if
+// any; otherwise update asks the processor which to run. The folding follows Intel's "Fast CRC Computation for Generic
+// Polynomials Using PCLMULQDQ Instruction" (2009) and crc32fast 1.5.2's, the Rust crate, whose Barrett reduction
+// finishes it.
 import std::libc::stddef { size_t };
 import std::libc::stdint;
 import std::hash::crc32::portable;

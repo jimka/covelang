@@ -2,15 +2,15 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// Completion from the index of a check of the text as it is (docs/build.md, The editor index): after `import ` the next
-// segment of the modules an import could name, as the index's importable lines say, and inside an import's `{ }` the
-// names that list can name, or why Cove cannot tell them; after `.`, `->` and `?.` the members of the receiver's type,
-// which the check gives at that operator; after `struct`, `union` and `enum` the tags of that keyword the file sees;
-// after `m::` the declarations of a module, after `T::` the static functions of a type; and elsewhere the names in
-// scope; in lines the build skips, nothing. Only what the file can reach is offered: methods and static functions of
-// impls in its scope (spec 3.5), as the index's scope lines say, after `m::` what `m::name` reaches (spec 2.5), as its
-// export lines say, and elsewhere the locals of the blocks that hold the cursor and the names the file sees, as its
-// block, export, cname, import and binding lines say.
+// Completion from the index of a check of the text as it is (docs/build/editor-index.md, The editor index): after
+// `import ` the next segment of the modules an import could name, as the index's importable lines say, and inside an
+// import's `{ }` the names that list can name, or why Cove cannot tell them; after `.`, `->` and `?.` the members of
+// the receiver's type, which the check gives at that operator; after `struct`, `union` and `enum` the tags of that
+// keyword the file sees; after `m::` the declarations of a module, after `T::` the static functions of a type; and
+// elsewhere the names in scope; in lines the build skips, nothing. Only what the file can reach is offered: methods and
+// static functions of impls in its scope (spec 3.5), as the index's scope lines say, after `m::` what `m::name` reaches
+// (spec 2.5), as its export lines say, and elsewhere the locals of the blocks that hold the cursor and the names the
+// file sees, as its block, export, cname, import and binding lines say.
 'use strict';
 
 const path = require('path');
@@ -64,7 +64,7 @@ const EXPORT_LIST = /^\s*export\s*\{([^{}]*)$/;
 
 /**
  * The line a check that printed no index ends with: the error that stopped it, its place (groups 1 and 2, the line)
- * when it has one, and its message (group 3), or that Cove cannot tell (docs/build.md, The editor index).
+ * when it has one, and its message (group 3), or that Cove cannot tell (docs/build/editor-index.md, The editor index).
  */
 const STOPPED = /^cove: note: no index: (?:([^\s:][^:]*):(\d+):\d+: )?(.*)$/m;
 

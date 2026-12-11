@@ -2,8 +2,8 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// What the refactorings share (docs/editors.md, Renaming): they act only on declarations of the project and edit only
-// its files, read indexes that describe the text as it is now, and check the text an edit would give with
+// What the refactorings share (docs/editors/refactoring.md, Renaming): they act only on declarations of the project and
+// edit only its files, read indexes that describe the text as it is now, and check the text an edit would give with
 // `cove check --unsaved` before VS Code applies it. A refusal is an Error whose message VS Code shows.
 'use strict';
 

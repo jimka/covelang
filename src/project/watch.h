@@ -15,7 +15,7 @@ inline constexpr const char *WATCH_LIST = "build/watch-files";
 /** The environment variable that gives a run `--watch` started the absolute path of WATCH_LIST. */
 inline constexpr const char *WATCH_LIST_VARIABLE = "COVE_WATCH_LIST";
 
-/** What `--watch` runs on each change (docs/build.md, Watching). */
+/** What `--watch` runs on each change (docs/build/commands.md, Watching). */
 struct WatchCommand {
     /**
      * The arguments of the cove each run starts: the command line without `--watch`; for `run`, `build` and nothing

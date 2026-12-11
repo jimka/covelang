@@ -4,9 +4,9 @@
 
 source "$(dirname "$0")/lib.sh"
 
-# The C names question (docs/build.md, Checking): a name no header declares is asked of libclang after the module's C
-# file, and the answers, with the lines `#if` keeps, are kept, so a second check asks nothing again and gives the same
-# diagnostics, until a header changes.
+# The C names question (docs/build/commands.md, Checking): a name no header declares is asked of libclang after the
+# module's C file, and the answers, with the lines `#if` keeps, are kept, so a second check asks nothing again and gives
+# the same diagnostics, until a header changes.
 
 printf '#ifndef LOCAL_H\n#define LOCAL_H\nint local_get(int n);\n#define FIELD(x) 0\ntypedef int local_t;\n#define LOCAL_INT int\n#endif\n' \
     >source/local.h

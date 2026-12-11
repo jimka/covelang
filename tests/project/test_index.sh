@@ -4,13 +4,13 @@
 
 source "$(dirname "$0")/lib.sh"
 
-# cove check --index (docs/build.md, The editor index): a line per name, with what it is, where it is declared and how
-# it is used; the type of each declaration, its lines and its type's declaration, the receiver of each `.` and the
-# members of each receiver, where each impl's head is, its trait and its type, whose impls each module can call, and
-# what m::name reaches through each module; each file's
-# blocks, module names and imported names, and the keywords; the same lines when the C names come from the header
-# cache; an index after a type error or a broken body, which a partial line marks, none after an error that stops name
-# resolution; unsaved text with --unsaved; the test build's files with --tests.
+# cove check --index (docs/build/editor-index.md, The editor index): a line per name, with what it is, where it is
+# declared and how it is used; the type of each declaration, its lines and its type's declaration, the receiver of each
+# `.` and the members of each receiver, where each impl's head is, its trait and its type, whose impls each module can
+# call, and what m::name reaches through each module; each file's blocks, module names and imported names, and the
+# keywords; the same lines when the C names come from the header cache; an index after a type error or a broken body,
+# which a partial line marks, none after an error that stops name resolution; unsaved text with --unsaved; the test
+# build's files with --tests.
 
 # index ARGS...: cove check --index ARGS, with `|` for each tab, as the expected lines below are written, without the
 # keyword lines and the importable lines, which their own parts check.
@@ -1081,18 +1081,18 @@ COVE
 out=$(index)
 grep -qxP 'use\|source/main.cove\|4\|25\|3\|macro\|source/tag.h\|1\|9\|[^|]*\|read\|' <<<"$out"
 
-# The facts an editor reads in place of the text (docs/build.md, The editor index): each import statement's places,
-# `import a; import b;` two on one line, and its entries'; an `[[export]]` C name in an attribute list; doc comments
-# by the one rule, a trailing one after a digit separator, none for a comment that does not stand alone or follows
-# another, a C declaration's, member's and tag's, marked C by `cdecl` lines; each module's name; argument lists with
-# each argument's effect: a macro's as libclang reads its expansion, where it is used for one naming a local,
-# `effect` for one that calls, stores or takes `sizeof` of a variable-length array in a macro's expansion, `none` for
-# a constant, a null pointer, a read and `sizeof` or `alignof` of a fixed type, `macro` for one C cannot read; none
-# for `sizeof` of a fixed type and a cast; `effect` for a call and a volatile read; and parameter lists with each
+# The facts an editor reads in place of the text (docs/build/editor-index.md, The editor index): each import statement's
+# places, `import a; import b;` two on one line, and its entries'; an `[[export]]` C name in an attribute list; doc
+# comments by the one rule, a trailing one after a digit separator, none for a comment that does not stand alone or
+# follows another, a C declaration's, member's and tag's, marked C by `cdecl` lines; each module's name; argument lists
+# with each argument's effect: a macro's as libclang reads its expansion, where it is used for one naming a local,
+# `effect` for one that calls, stores or takes `sizeof` of a variable-length array in a macro's expansion, `none` for a
+# constant, a null pointer, a read and `sizeof` or `alignof` of a fixed type, `macro` for one C cannot read; none for
+# `sizeof` of a fixed type and a cast; `effect` for a call and a volatile read; and parameter lists with each
 # parameter's name place, not a function pointer parameter's own parameter's, none for an unnamed one; what can be
-# called through an array or a pointer, called through a subscript and `*`; how each macro argument is used, as
-# libclang reads the expansion, `macro` for a C name written as written and for an expansion C rejects; the same lines
-# again from the header and answer caches.
+# called through an array or a pointer, called through a subscript and `*`; how each macro argument is used, as libclang
+# reads the expansion, `macro` for a C name written as written and for an expansion C rejects; the same lines again from
+# the header and answer caches.
 mkdir -p facts/source
 printf '[project]\nname = "facts"\n' >facts/cove.project
 printf 'struct Flaeche {\n    int a;\n}\n\nstruct Punkt {\n    int x;\n}\n' >facts/source/geometrie.cove

@@ -4,8 +4,8 @@
 
 source "$(dirname "$0")/lib.sh"
 
-# What the frontend reads of C it cannot see on its own (docs/build.md, Checking): libclang decides which lines `#if`
-# keeps, once per change, and the generated C holds the kept lines without the conditionals.
+# What the frontend reads of C it cannot see on its own (docs/build/commands.md, Checking): libclang decides which lines
+# `#if` keeps, once per change, and the generated C holds the kept lines without the conditionals.
 
 # The fixture's net/greet.cove declares `loud` under `#ifndef QUIET_GREET`, and its greeting.h defines GREETING under
 # `#ifndef GREETING`.

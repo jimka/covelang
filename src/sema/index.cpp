@@ -21,11 +21,11 @@
 #include "sema/names.h"
 #include "support/diag.h"
 
-// The editor index of `cove check --index` (docs/build.md, The editor index): one line per name in a module's file,
-// with what the name is, where it is declared and how it is used, and the lines of what the checker knows that an
-// editor would otherwise guess: each declaration's lines and its type's declaration, each `.`'s receiver and its
-// members. Each module's nodes are read from its arenas, one node kind at a time, so no walk of the syntax tree is
-// needed.
+// The editor index of `cove check --index` (docs/build/editor-index.md, The editor index): one line per name in a
+// module's file, with what the name is, where it is declared and how it is used, and the lines of what the checker
+// knows that an editor would otherwise guess: each declaration's lines and its type's declaration, each `.`'s receiver
+// and its members. Each module's nodes are read from its arenas, one node kind at a time, so no walk of the syntax tree
+// is needed.
 
 namespace cove {
 
@@ -116,8 +116,8 @@ public:
      * without `self`, under that declaration; an `unused` line for each unused import; with them the `binding`,
      * `callable`, `cdecl`, `cname`, `cprivate`, `doc`, `export`, `exported`, `exportstmt`, `impl`, `import`,
      * `importentry`, `importstmt`, `item`, `list`, `module`, `qualifier`, `span`, `type`, `tag` and `test` lines
-     * (docs/build.md, The editor index). Then the `member` lines of each type a `dot` line numbered, in the order
-     * completion offers them.
+     * (docs/build/editor-index.md, The editor index). Then the `member` lines of each type a `dot` line numbered, in
+     * the order completion offers them.
      */
     void members(const std::vector<UnusedImport> &unused) {
         for (const ImplInfo &impl : _program.impls.all) {
@@ -956,10 +956,10 @@ private:
     }
 
     /**
-     * Fill `_access` with how each name of an expression is used (docs/build.md, The editor index): an argument of a
-     * function-like macro's call, as its expansion uses it (macro_arguments), then the name a store writes, or a
-     * designator, then a call's callee, then the operand of `&`, after parentheses, a name's last segment or a member's
-     * name; then every other name of an expression, which is read.
+     * Fill `_access` with how each name of an expression is used (docs/build/editor-index.md, The editor index): an
+     * argument of a function-like macro's call, as its expansion uses it (macro_arguments), then the name a store
+     * writes, or a designator, then a call's callee, then the operand of `&`, after parentheses, a name's last segment
+     * or a member's name; then every other name of an expression, which is read.
      */
     void accesses() {
         _access.clear();
@@ -1202,10 +1202,10 @@ private:
     }
 
     /**
-     * Keep a `list` line and an `item` line per argument or parameter (docs/build.md, The editor index) for each call
-     * whose callee (callee_of) names a function or method of a module in the source root, with each argument's effect
-     * (effect_of), and for each declaration of the module in the source root whose own type is a function type, with
-     * each parameter's name place.
+     * Keep a `list` line and an `item` line per argument or parameter (docs/build/editor-index.md, The editor index)
+     * for each call whose callee (callee_of) names a function or method of a module in the source root, with each
+     * argument's effect (effect_of), and for each declaration of the module in the source root whose own type is a
+     * function type, with each parameter's name place.
      */
     void lists() {
         for (const Expr &call : _module->ast.all<Expr>()) {

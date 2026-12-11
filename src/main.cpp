@@ -189,7 +189,7 @@ struct Options {
     /** From cove::library_dirs(), read before a project command changes directory. */
     std::vector<std::string> library_dirs;
 
-    /** `--watch`: run the command again whenever a watched file changes (docs/build.md, Watching). */
+    /** `--watch`: run the command again whenever a watched file changes (docs/build/commands.md, Watching). */
     bool watch = false;
 
     /** The arguments after `cove`, which `--watch` runs again without itself. */
@@ -369,7 +369,10 @@ struct OptionUse {
     std::string_view hint;
 };
 
-/** Every option, by each command and mode it takes effect in (docs/build.md, Options); check_mode_options judges. */
+/**
+ * Every option, by each command and mode it takes effect in (docs/build/commands.md, Options); check_mode_options
+ * judges.
+ */
 constexpr std::array<OptionUse, 14> OPTION_USES = {{
     {"--release", "deps emit check build run test query", OptionMode::Project, "a single file has no profiles"},
     {"--no-debug-info", "build run test", OptionMode::Any, ""},
@@ -1170,9 +1173,9 @@ int run_loaded(const Options &opts, const cove::Project *project, const fs::path
 }
 
 /**
- * Write the file at `path` that `--watch` watches after this run (docs/build.md, Watching): the files `program` read
- * or looked for, one per line, sorted: every module's file, each path the import pre-pass looked at, each file a C
- * header parse or the `#if` decision's `-E` run read, and the files the test build scanned for marks.
+ * Write the file at `path` that `--watch` watches after this run (docs/build/commands.md, Watching): the files
+ * `program` read or looked for, one per line, sorted: every module's file, each path the import pre-pass looked at,
+ * each file a C header parse or the `#if` decision's `-E` run read, and the files the test build scanned for marks.
  *
  * @returns false after reporting that the file could not be written.
  */
@@ -1389,7 +1392,7 @@ bool take_results(QueryBuild &build, std::ostream &index, int &status) {
 }
 
 /**
- * `cove query` (docs/build.md, Queries): run `query_builds`' checks quietly and side by side, each in a child process
+ * `cove query` (docs/build/queries.md): run `query_builds`' checks quietly and side by side, each in a child process
  * (send_check), then read their results in order (take_results), their indexes into one string, and answer from it.
  * The diagnostics of each check that counted an error go to stderr first, and a note after the answer names that
  * check; when none gives an index, those diagnostics are the output.
@@ -1467,7 +1470,7 @@ int run_query(Options opts, const cove::Project *project, const fs::path &start_
             stopped.push_back(build.command);
         }
 
-        // With no index, every build's diagnostics are the output (docs/build.md, Queries).
+        // With no index, every build's diagnostics are the output (docs/build/queries.md).
         if (build.errors > 0 || index.str().empty()) {
             std::cerr << build.held;
         }

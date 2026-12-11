@@ -11,8 +11,8 @@ printf 'struct Cfg { int other; };\n' >cfg.h
 printf 'import c "cfg.h";\nint main() { struct Cfg c = { .real = 1 }; return c.real - 1; }\n' >source/main.cove
 "$COVE" build
 
-# A header the editor holds unsaved (docs/build.md, Checking): libclang reads its text, and the header cache, which
-# records what each header read, is read again once the text is gone; the index lists each header the checks read.
+# A header the editor holds unsaved (docs/build/commands.md, Checking): libclang reads its text, and the header cache,
+# which records what each header read, is read again once the text is gone; the index lists each header the checks read.
 printf 'int twice(int);\n' >source/calc.h
 printf 'import c "calc.h";\n\nint main() {\n    return thrice(1) - 3;\n}\n' >source/main.cove
 printf 'int twice(int);\nint thrice(int);\n' >calc.buffer

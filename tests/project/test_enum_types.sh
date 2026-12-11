@@ -4,10 +4,10 @@
 
 source "$(dirname "$0")/lib.sh"
 
-# The enum types (spec 7.4, docs/build.md, Checking): libclang gives a header enum's underlying type while the headers
-# are read, and a Cove enum's, from its values, when the checker first needs its type, so an enum whose value or fixed
-# type reads another enum's type is decided after it, wherever it is declared. A constant has C23's type: its enum's
-# when the enum has a fixed type or a value outside `int`, else `int`.
+# The enum types (spec 7.4, docs/build/commands.md, Checking): libclang gives a header enum's underlying type while the
+# headers are read, and a Cove enum's, from its values, when the checker first needs its type, so an enum whose value or
+# fixed type reads another enum's type is decided after it, wherever it is declared. A constant has C23's type: its
+# enum's when the enum has a fixed type or a value outside `int`, else `int`.
 
 # enum c_mode has a value outside int, so every constant has its type, C_F24 too; enum c_fwd has no type; enum c_fixed
 # has a fixed one.

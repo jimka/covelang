@@ -4,7 +4,7 @@
 
 source "$(dirname "$0")/lib.sh"
 
-# cove query (docs/build.md, Queries): the seven kinds about a name or a place, answered from the indexes of the program
+# cove query (docs/build/queries.md): the seven kinds about a name or a place, answered from the indexes of the program
 # and of the test build; a file taken from the start directory; a single file; unsaved text; a library with tests only;
 # the errors, the note after a check with errors, and a check that stops before name resolution, which shows why;
 # then cove-mcp, the MCP server over cove query, when python3 is installed; last, a project with no file to check.
@@ -292,10 +292,10 @@ ptrs.cove:26:5: function apply: reads it on line 28 (calls through the value rea
 ptrs.cove:26:5: function apply: calls on line 30' q callers Ops::op ptrs.cove
 prints 'ptrs.cove:26:5: function apply: calls on line 30' q callers ptrs.cove:26:31 ptrs.cove
 
-# What the index says, not the text (docs/build.md, The editor index): a qualifier names a module by its name, so
-# `source::geo::twice` names nothing; a script's declaration, in a file without `.cove`, is found once, as only a
-# `cdecl` line makes a declaration C's; a declaration is cut where its doc comment starts, after a digit separator;
-# a body's callees list a function whose address it passes to a C function.
+# What the index says, not the text (docs/build/editor-index.md, The editor index): a qualifier names a module by its
+# name, so `source::geo::twice` names nothing; a script's declaration, in a file without `.cove`, is found once, as only
+# a `cdecl` line makes a declaration C's; a declaration is cut where its doc comment starts, after a digit separator; a
+# body's callees list a function whose address it passes to a C function.
 fails "cove: error: no declaration named 'source::geo::twice'" q def source::geo::twice
 printf '#!/usr/bin/env -S cove run\nint twice(int x) {\n    return 2 * x;\n}\n\nint main() {\n    return twice(0);\n}\n' >tool
 prints 'tool:2:5: function twice: int twice(int x)' q def twice tool

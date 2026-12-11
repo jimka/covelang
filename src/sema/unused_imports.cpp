@@ -16,7 +16,7 @@
 #include "sema/impls.h"
 #include "sema/lookup.h"
 
-// What marks an import used, by what resolution and checking recorded, never by spelling (docs/build.md,
+// What marks an import used, by what resolution and checking recorded, never by spelling (docs/build/projects.md,
 // warn_unused_imports): the import a module segment is the binding of; the list entry or `*` that bound a name or a
 // qualifier to the symbol it was resolved to; a visible C name or tag by the imports whose module exposes it, one that
 // is not visible by those reaching the module whose header line brought it, also as what a macro's expansion
