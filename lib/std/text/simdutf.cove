@@ -13,6 +13,7 @@ import std::libc::stdint { uint16_t, uint32_t };
 import std::string { Str };
 import std::error { Error };
 import std::text::utf8 { Utf8, REPLACEMENT, decode, encode };
+import std::slice { Slice };
 import std::text::simdutf::raw;
 // Importers get std::text::utf8's names, Str and size_t among them, the code unit types and simdutf::Error, the type of
 // every failure.
@@ -101,6 +102,19 @@ inline (Utf8, Error) from_utf32(const uint32_t *units, size_t n, char *out) {
     }
 
     return (Utf8){ .bytes = { out, r.count } }, (Error){};
+}
+
+/** `from_utf16_length` of the code units `units`. */
+inline size_t from_utf16_length_slice(Slice<const uint16_t> units) { return from_utf16_length(units.data, units.len); }
+
+/** `from_utf16` of the code units `units`. */
+inline (Utf8, Error) from_utf16_slice(Slice<const uint16_t> units, char *out) {
+    return from_utf16(units.data, units.len, out);
+}
+
+/** `from_utf32` of the code points `units`. */
+inline (Utf8, Error) from_utf32_slice(Slice<const uint32_t> units, char *out) {
+    return from_utf32(units.data, units.len, out);
 }
 
 /** The number of bytes to_base64 writes for n bytes in alphabet. Constant time: `simdutf_base64_length_from_binary`. */

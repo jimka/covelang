@@ -129,6 +129,7 @@ if (ok && simdutf::to_utf16_length(text) <= 64) {
 | `from_utf16_length(units, n)` | room enough for `from_utf16`, exact for well-formed input | inline; one call of `simdutf_utf8_length_from_utf16`, one pass |
 | `from_utf16(units, n, out)` | writes `n` UTF-16 code units as UTF-8: `(Utf8, Error)` | inline; one call of `simdutf_convert_utf16_to_utf8_with_errors`, one pass |
 | `from_utf32(units, n, out)` | writes `n` code points as UTF-8: `(Utf8, Error)` | inline; one call of `simdutf_convert_utf32_to_utf8_with_errors`, one pass |
+| `from_utf16_length_slice(units)`, `from_utf16_slice(units, out)`, `from_utf32_slice(units, out)` | as `from_utf16_length`, `from_utf16` and `from_utf32`, on the elements of a `Slice<const uint16_t>` or `Slice<const uint32_t>`, to which an array converts | as those |
 | `to_base64_length(n, alphabet)` | the bytes `to_base64` writes for `n` bytes | inline; constant time |
 | `to_base64(data, out, alphabet)` | writes `data` as base64, returns how many bytes, with no null | inline; one call of `simdutf_binary_to_base64`, one pass |
 | `from_base64_length(text)` | room enough for `from_base64` | inline; constant time |

@@ -273,3 +273,16 @@ Line numbers are those of `main` at ec27e642; the two earlier plans shift some o
 ## Notes
 
 [^prototype]: Built in a worktree of `main` at ec27e642 on top of the two earlier plans' prototypes, and discarded. It made every library change of this plan; measured with `## Verification`'s formulas on `lib/std`: 58 added lines, 30 code, none removed, across `sort.cove` (5 methods), `io.cove`, `string.cove` and `simdutf.cove`. `cove check --tests` in `tests/std` passed. A program calling the five methods on an array through `x[:]`, `read_line_slice` into a `char[64]`, `Builder::over_slice` and `FileWriter::over` over arrays, and the three `simdutf` functions on `uint16_t` and `uint32_t` arrays, with pkg-config pointed at `build/simdutf`, printed the values of `## Expected Behaviour`.
+
+## Implementation Notes
+
+The library code is the plan's `## Internal Structure` as written; the deviations are in the tests and documents:
+
+- **`search_with` is tested with a comparator of the test's own.** The plan's `c[:].search_with<int>(31, key_is)` cannot compile: `sort_test.cove`'s `key_is` compares a `Pair` with an `int`. The test adds `ascending`, the three-way order of two `int`s, and checks `(31, true)` as the plan expects.
+- **`builder_over_an_array` reads the text through `b.data()`.** A builder writes its terminator only in `data()` and `finish()` (`.agents/ssot/writers.md`), so `line` itself holds no null byte after `append`; the plan's "appends `"built"` into `line`" is checked by `b.as_str().data == line` and `equal_c_text(b.data(), "built")`. The append past 15 bytes fails with `OUT_OF_MEMORY`, as planned.
+- **`read_line_slice_fills_an_array` also checks that the `Str` views `line`,** and `slice_versions` checks the texts, `"hi"` and `"H\xC3\xA9"`, beside the planned lengths.
+- **The cost column of the new rows** follows the rows beside them: "an inline call of it" for the `Slice` methods, as std::sort's four existing method rows say, and "as `read_line`", "as `make`", "as `over`" and "as those" elsewhere.
+- **The import sentences of `docs/std/io.md` and `docs/std/string.md`** now name `std::slice`, since both pages list what their module imports; the ssot index lines of Slices and Arrays as slices name the versions.
+- The behaviour the plan's text assumes about `x[:]` holds as implemented: `a[:]` is `a[0:]`, a constant sub-slice of an array, which converts as a receiver of the new methods.
+
+Size, by `## Verification`'s formulas against 85ea3e95: 58 added lines in `lib/std`, 30 of them code (budget 70 and 40), none removed.

@@ -8,7 +8,9 @@ read-only form, a type of its own whose `data` is a `const T *`, to which a `Sli
 An array converts to a slice where one is wanted, `Slice<int> s = a;` ([spec 7.14](../spec.md#714-arrays-as-slices)),
 `a[1:3]` is a sub-slice of an array or a slice, a slice is written as a brace list, `Slice<int> s = { p, n };`, or taken from a [`List`](list.md), a `SmallList` or an arena's
 [`Builder`](mem.md) with `as_slice()`, read-only, or `as_slice_mut()`, and [std::sort](sort.md) sorts and searches one with `s.sort()`,
-`s.search(key)`, `s.sort_stable(alloc)` and `s.sort_stable_with(alloc, compare)`. `import std::slice;` gives `slice::Slice`, and passes on `size_t`.
+`s.search(key)`, `s.sort_stable(alloc)`, `s.sort_stable_with(alloc, compare)`, `s.sort_with(compare)`,
+`s.search_with<K>(key, compare)`, `s.sort_stable_scratch(scratch, compare)`, `s.heapsort(compare)` and
+`s.small_sort(compare)`. `import std::slice;` gives `slice::Slice`, and passes on `size_t`.
 
 ```cove
 // totals.cove

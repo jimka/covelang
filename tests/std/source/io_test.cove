@@ -326,6 +326,20 @@ static long reached(io::File *file) {
     test::succeeded(file.close());
 }
 
+[[test]] void read_line_slice_fills_an_array() {
+    io::File *file, io::Error opened = io::temp_file();
+    test::succeeded(opened);
+    test::succeeded(file.write_line("hello"));
+    file.rewind();
+
+    char line[64];
+    Str got, io::Error e = file.read_line_slice(line);
+    test::equal_text(got, "hello\n");
+    test::check(got.data == line);
+    test::succeeded(e);
+    test::succeeded(file.close());
+}
+
 [[test]] void a_file_writer_buffers_until_it_flushes() {
     io::File *file, io::Error opened = io::temp_file();
     test::succeeded(opened);
@@ -338,6 +352,20 @@ static long reached(io::File *file) {
 
     char got[16];
     test::equal_text(contents(file, got, sizeof got), "abc");
+    test::succeeded(file.close());
+}
+
+[[test]] void file_writer_over_an_array() {
+    io::File *file, io::Error opened = io::temp_file();
+    test::succeeded(opened);
+    char wbuf[8];
+    io::FileWriter fw = io::FileWriter::over(file, wbuf);
+    test::succeeded(fw.write("hi "));
+    test::succeeded(fw.write("built"));
+    test::succeeded(fw.flush());
+
+    char got[16];
+    test::equal_text(contents(file, got, sizeof got), "hi built");
     test::succeeded(file.close());
 }
 
