@@ -1602,7 +1602,30 @@ $ ./count a -v
 
 ## The standard library
 
-`std` has `std::libc`, the C standard library, `std::types`, the type names and their limits with names for vector types, `std::io`, files and streams as methods on `FILE`, `std::fs`, the file system by path, `std::string`, byte strings, `std::text`, UTF-8 and ASCII over them, with `std::text::simdutf`, the simdutf binding, `std::error`, the error type, `std::mem`, allocation, `std::slice`, typed arrays as a pointer and a length, `std::list`, containers, `std::pool`, handles and slot pools, `std::heap`, priority queues, `std::deque`, a double-ended queue in one ring buffer, `std::hash`, hashing, `std::sort`, sorting and binary search, `std::map`, hash maps, `std::set`, hash sets, `std::ordered`, ordered maps and sets, `std::bitset`, bit sets, `std::fmt`, numbers as text and back, `std::test`, what unit tests call, and `std::bench`, what benchmarks call. Each is documented in [the reference](std/README.md).
+`std` has these modules, each documented in [the reference](std/README.md):
+
+- `std::libc`: the C standard library.
+- `std::types`: the type names and their limits, with names for vector types.
+- `std::io`: files and streams, as methods on `FILE`.
+- `std::fs`: the file system, by path.
+- `std::string`: byte strings.
+- `std::text`: UTF-8 and ASCII over byte strings, with `std::text::simdutf`, the simdutf binding.
+- `std::error`: the error type.
+- `std::mem`: allocation.
+- `std::slice`: typed arrays as a pointer and a length.
+- `std::list`: containers.
+- `std::pool`: handles and slot pools.
+- `std::heap`: priority queues.
+- `std::deque`: a double-ended queue in one ring buffer.
+- `std::hash`: hashing.
+- `std::sort`: sorting and binary search.
+- `std::map`: hash maps.
+- `std::set`: hash sets.
+- `std::ordered`: ordered maps and sets.
+- `std::bitset`: bit sets.
+- `std::fmt`: numbers as text and back.
+- `std::test`: what unit tests call.
+- `std::bench`: what benchmarks call.
 
 ```cove
 // fileio.cove
@@ -1624,123 +1647,562 @@ int main(void) {
 }
 ```
 
-**Why.** The standard library follows one rule: a wrapper is its C call and a test of its result, and checks, locks or allocates nothing more. A `FileWriter` is a buffer, not a wrapper: it calls stdio, and so locks its stream, only when it drains. `std::io` gives `stdio.h` readable names and methods (`file.write_line(s)`, `io::open_file(path, io::READ)`) and returns errors as values, an `Error` after the results, made from `errno` only when the C call failed; end of file stays C's `EOF`, `NULL` or short count. The functions are `inline`, so `stdout.flush()` costs what `fflush(stdout)` and a test of its result cost. `std::libc` is the C headers in one import, or in twelve topic modules by header. A few topics cost less to read than `std::libc` (about 13 ms for `std::libc::io` against 37 ms when the header cache misses), but all twelve cost more (78 ms), in plan `cold-header-reads`'s measurements (2026-11-19, libclang 18, WSL2 on 10 cores), so a module that needs most of libc imports `std::libc`. `std::types` gathers the type names, their limits and the common vector types in one import; typedefs are transparent, so its `Vec4f` is the same type as a user's own or a header's `__m128`. `std::string` and `std::text` treat strings as bytes, conventionally UTF-8, with a checked `Utf8` made only by validation or by a conversion whose output is valid UTF-8. A `String` is always null-terminated, keeps short contents inline and takes its blocks from a `std::mem` allocator, and a failed allocation returns `std::error`'s `OUT_OF_MEMORY`, which must-use makes the caller check. `append`'s body is small and its growth is a call of an out-of-line function: with `String`, whose inline bytes are inside the struct, an `inline` growth path or an inline copy of short data made gcc 13 stop inlining `append` in measured C versions, which then ran up to 1.7 times slower in plan `string-update`'s measurements (2026-11-23, gcc 13.3 and clang 18.1). `append` tests the heap bit once and stores the terminator before `memcpy`, since a `char` store may alias the bit's word and a terminator stored after the copy had its address loaded again after the call: building a long string got 1.5 times faster with gcc 13.3 and clang 18.1 in plan `string-append`'s measurements (2026-11-24, Ryzen 9 7900). Growth rounds the capacity up to fill glibc's `malloc` chunk, so strings built from pieces took 4 to 9% less memory in the research report `string-performance` (2026-11-23, Ryzen 9 7900). `std::error` gives std one way to fail, the values, then an `Error` of a code and a domain, 8 bytes, so a result and its error return in registers; `errno` codes keep their numbers in a domain of their own. `std::io` and `String` follow it, as new modules will. `std::mem::arena` is Goose's data stack: one `mmap` reservation, allocation by moving a pointer after one compare with the reservation's end, and freeing by moving it back. Measured against `malloc` and `free` in the research report `goose-performance` (2026-11-21, Ryzen 9 7900), it built binary trees 5 to 12 times faster with 1.8 times less memory, and eight million small vectors 5.4 times faster. Every build checks the end: a request that does not fit prints what it asked for and the room left, then aborts, and code that must recover from a full arena allocates through `arena.allocator()`, which returns `OUT_OF_MEMORY` instead. Debug builds also check misuse with `assert`, which a release build, defining `NDEBUG` by default ([building programs](build.md#coveproject)), removes. The compare costs nothing measurable on `make`, which in plan `std-arena-additions`'s measurements (2026-12-06, Ryzen 9 7900) took 0.62 ns against 0.60 for the unchecked arena it replaced; at default flags in [How std compares](performance.md#results), `make` gives a 16-byte node in 0.73 ns against Rust's bumpalo's 0.63 and in 0.70 ns against a plain C bump allocator's 0.82, each pair measured together, a high reading: std took 0.61 to 0.64 ns in the page's other runs ([Limits](performance.md#limits)). `make_n<T>(n)` gives room for `n` values, 0.73 ns for 1 to 32 `uint32_t` against bumpalo's 0.89 and the C bump allocator's 0.82 in plan `std-arena-additions`'s measurements (2026-12-06, Ryzen 9 7900), 0.10 ns more than the unchecked arena, and `copy_str` keeps a `Str`'s bytes for a symbol table keyed by `Str`, about 0.2 ns more than an unchecked copy there, an identifier in 1.65 ns against bumpalo's `alloc_str`'s 2.52 at default flags in [How std compares](performance.md#results), each pair measured together. `Allocator` is a context and a table of functions, called only when a container grows or is freed, so its indirect call costs nothing measurable. Its functions take each block's alignment, so a container of 32-byte vectors or cache-line structs gets blocks aligned for them, and `free` takes the block's size too, so an allocator with size classes needs no header; `mem::heap` calls `malloc` up to `malloc`'s alignment and `aligned_alloc` above it, one compare on the common path. `std::list`'s containers grow through one function that takes the list's fields and returns the new block, rather than the list's address, so a `List`'s address does not escape through it: in C, in the same report, 400 million pushes took 0.98 s with a growth function that took the list's address and 0.32 s with one that took values. `push`, `extend` and `reserve` are written `inline`, since `gcc -O2` otherwise often leaves them out of line, where the address escapes into them. `SmallList` keeps a few elements inside the struct, which in that report's prototype without an allocator pointer built 2 million small adjacency lists 3.5 times faster, in 1.5 times less memory, than a `List` on the heap per list. `SegmentedList` keeps its elements in shelves that double, as Zig's `SegmentedList` does, so growth copies nothing and an element's address stays valid; an index finds its shelf with a count of leading zeros. In [How std compares](performance.md), two lists pushed in turns into one arena ranged from 1.18 times as fast as two `List`s to 1.24 times their time over the page's eight runs, the same build moving by up to 31% between its two runs, and random reads by `at` took 2.1 to 2.6 times `List::at`'s time and were 1.2 to 1.3 times as fast as `std::deque`'s at default flags. Its capacity is a type argument read with `sizeof`, until integer generic parameters exist. The lists shift with `memmove` and append with `memcpy`, as libstdc++'s `std::vector` and Rust's `Vec` do for elements that copy as bytes, all three calling glibc's, which picks AVX2 or AVX-512 code at run time, so std has no SIMD code of its own there. At default flags in [How std compares](performance.md#results), an insert and a remove at the middle of 1,000 `int`s take 40.41 ns against `std::vector`'s 43.04 and 39.98 against `Vec`'s 39.96, and extending a list by 8 `int`s at a time up to 4,096 takes 1,235.95 ns against `std::vector`'s range insert's 2,063.97 and 1,231.93 against `Vec`'s `extend_from_slice`'s 1,142.61, each pair measured together; std's extend takes 1.08 to 1.30 times `Vec`'s time across the page's builds ([Limits](performance.md#limits)). Every method that adds elements grows through `grow_for`, to the largest of the need, twice the capacity and 4, as Rust's `Vec` grows, so adding in batches costs amortized constant time per element. `std::slice`'s `Slice<T>` is how std passes a typed array: two words, which the C ABIs of x86-64, AArch64 and RISC-V 64 pass and return in two registers, so a function that takes a `Slice<const int>` compiled to the instructions of one that takes a `const int *` and a `size_t` (clang 20, `-O2`, 2026-12-06). Its read-only form is the element type's `const`, `Slice<const T>`, as in C++'s `std::span<const T>`, and the containers give their elements as one with `as_slice()`. `std::pool` gives linked structures 4-byte links: a `Handle<T>` is a slot index into a `Pool<T>`, so a tree node with two links and an `int` shrinks from 24 to 12 bytes. Links of that size, measured as self-relative offsets in that report's prototype, halved a list's nodes, and its traversal was 2.4 times faster where that brought the list under the L3 cache, 1.26 times at 64 MB, and no faster when walked in order, in noisy runs; handles were not measured against pointers. A step through a handle reads the slots' pointer and the link. Unlike an offset from the link's own address, a handle stays correct when the node is copied. `std::hash`'s trait `Hash` has one `inline` method, so a monomorphized map's copy calls, and can inline, its key type's hash; an integer or pointer hashes with one folded multiply, the cheapest hash whose low and high bits are both well mixed, as a Swiss table's bucket and tag need. `Str` keys take foldhash's string hash, one folded multiply up to 16 bytes and its long path above, since it hashed faster than rapidhash at every length measured, 17 to 65,536 bytes; `hash::rapidhash` stays for stored hashes, since its outputs are published. SipHash, which resists keys chosen to collide, is opt-in through the key type, since it costs every lookup. `std::sort` is generic over `ops::Ord`, so each element type gets a copy whose comparison is C's `<` or a direct call of the type's `compare`, which the C compiler inlines; `qsort` calls a function pointer per comparison. At default flags in [How std compares](performance.md#results), it sorts 100000 random `int`s in 920815.56 ns against glibc's `qsort`'s 6857300.00, 7.45 times faster. `sort::sort_with` sorts by a comparator, a pointer to a function, and `sort::search_with` searches by one between an element and a key of any type; each function passed gets its own copy (spec 8.5), so a comparator of the calling module, or any with link-time optimization, inlines as `<` does: at default flags it sorts 100000 random `int`s descending in 947252.19 ns against C++'s `std::sort` with a lambda's 3531947.50 and in 918070.12 ns against Rust's `sort_unstable_by`'s 872518.69, each pair measured together. Its short ranges go to ipnsort's sorting networks, whose comparators are selects rather than branches, then insertion and a merge of the two halves: 30 random `int`s sort in 58 ns, where the sort before them, which insertion-sorted ranges of up to 20, took 200, in std's `sorts_30_ints` benchmark (2026-12-06, Ryzen 9 7900). `sort::sort_stable` ports driftsort, Rust's stable sort: it finds the runs already in order, or leaves short stretches as unsorted runs while the scratch holds two of them, merges them in powersort's order, sorts the unsorted ones by a stable quicksort through the scratch, and below 33 elements runs a small sort of 4- and 8-element networks, insertion and a bidirectional merge. At default flags in [How std compares](performance.md#results), it sorts 100000 random `int`s in 1215421.94 ns against Rust's `sort`'s 1195447.19, in 1218679.50 ns against C++'s `std::stable_sort`'s 2550238.25 and in 1210925.75 ns against `qsort`'s 6980520.00, each pair measured together; its prototype was faster than Rust's `sort` on 32-byte records (Rust's time 1.05 to 1.16 times its own) and on strings (1.00 to 1.05), in plan `std-stable-sort`'s measurements (2026-12-06, Ryzen 9 7900). `std::heap`'s `Heap<T>` gives the least element first by `ops::Ord`, as the searches, timers and event queues that use a priority queue want it, with `Reverse<T>` for the greatest; it is a 4-ary heap, half the levels of the binary heaps of Rust, libstdc++ and Zig, the least of 4 adjacent children found by selects two compares deep, and its `pop` is Floyd's, which moves the free place to a leaf before the last element moves up, saving a compare per level. At default flags in [How std compares](performance.md#results), 100,000 random `int`s pushed and popped take 2994724.00 ns against Rust's `BinaryHeap`'s 3535786.00 and 2982293.50 against `std::priority_queue`'s 5638508.50, and building a heap of 100,000 pairs, then popping the least and pushing it back with a key no smaller a million times, takes 39636028.00 ns against `BinaryHeap`'s 60638142.00, each pair measured together. A vector minimum of the children, with SSE4.1 over 4 or AVX2 over 8, was slower than the selects in every case measured in plan `std-binary-heap`'s C prototype (2026-12-06, Ryzen 9 7900), so the module has no target files. `heapify_with`, `push_last_with` and `pop_to_last_with` take a comparator for the steps over a slice, each function passed getting its own copy as `sort_with`'s does, and `heapify`, `push_last` and `pop_to_last` are those steps by `sort::less<T>`, compiled to the same instructions as before in plan `std-heap-with`'s prototype (2026-12-08, clang 20, `-O2`). `std::deque`'s `Deque<T>` keeps a double-ended queue in one ring buffer of power-of-two capacity with a front index and a length, so an index wraps with a mask, where Rust's `VecDeque` takes any capacity and wraps by a compare and subtract; it grows by resizing the block and moving the shorter run, through a function that takes and returns values, as `List`'s does. At default flags in [How std compares](performance.md#results), a queue of 1,000 `int`s takes 0.71 ns a pop against `VecDeque`'s 1.43 and 0.72 against `std::deque`'s 1.36, and 100,000 pushes at the back into an empty deque take 31346.89 ns against `VecDeque`'s 46068.59, each pair measured together, a figure that takes one of two levels from run to run ([Limits](performance.md#limits)); random reads are level with a hand-written C ring buffer, whose reads are the same instructions. `std::map` is generic too, so each key type's hash and `==` are inlined into its copy of the probe loop, where a C hash table calls function pointers. Its layout is Abseil's control bytes with an 8-wide SWAR group, which in a C prototype looked up identifier keys faster than Boost's 15-slot groups from 1,000 keys up to 10,000, and faster than ankerl's dense layout at 10,000: 9.9 ns per hit there, against 12.7 and 16.1, in plan `std-map`'s C prototype (committed 2026-12-04, Ryzen 9 7900). With foldhash's string hash and the probe inlined into every lookup, a `Map<Str, uint32_t>` of 10,000 identifiers at default flags in [How std compares](performance.md#results) takes 5.37 ns a hit against 5.91 for Rust's `HashMap` with foldhash and 2.87 ns a miss against its 3.04, and 5.60 ns a hit and 3.00 a miss against 11.52 and 7.35 for Abseil's `flat_hash_map`, each pair measured together. On keys of 17 to 51 bytes a hit takes 7.24 ns against the `HashMap`'s 7.96 and a miss 4.34 ns against its 4.43. `std::ordered` is a B-tree of 512-byte nodes, each scanned from the left to the first key not less, with whole entries in its slots so that a walk reads them in order: an `OrderedMap<uint64_t, uint64_t>` of 1,000,000 random keys at default flags in [How std compares](performance.md#results) takes 155 ns a hit against 183 for Abseil's `btree_map`, 149 against 210 for Rust's `BTreeMap`, 154 against 282 for C++'s `std::map` and 161 against 776 for Zig's `Treap`, a walk 4.8 to 5.4 ns an entry against 11.3, 16.9, 122 and 121, and a range of 16 entries from a key 231 to 255 ns against 333, 494, 2,096 and 2,500, each pair measured together; on identifier keys a hit takes 89.93 ns against 86.77 for `BTreeMap`, behind it beyond the spreads in this pair, which [Limits](performance.md#limits) describes. The group is a leaf with target files, chosen at compile time, as std's SIMD code is wherever the flags decide ([Instruction sets](build.md#instruction-sets)): on x86-64 one SSE2 compare and movemask match 16 slots, which looked up 1,000 integer keys in 0.845 times SWAR's time on hits and 0.808 on misses in a scratch benchmark of plan `std-simd-pass-leaves` (2026-12-05, Ryzen 9 7900), and on AArch64 a Neon compare matches 8, as Abseil's does. `crc32::update`'s portable code braids three lanes of 8-byte words, each through its own chain of table loads where slice-by-8 had one chain, which made it 2.1 times as fast as slice-by-8 at 1 KiB and above in plan `std-crc32-speed`'s measurements (2026-12-05, Ryzen 9 7900). On x86-64 it folds with carry-less multiplies 512, 256 or 128 bits wide, the widest the processor runs, which it asks at each call: no `-march=x86-64-vN` level enables even PCLMULQDQ, so with compile-time choice alone a default build would run the tables. At default flags in [How std compares](performance.md#results), it checksums 4 KiB in 71.69 ns against crc32fast's 89.09 and in 71.36 ns against libdeflate's 256.76, each pair measured together; the braid took 743.72 ns in std's `checksums_4_kib` benchmark (2026-12-06, Ryzen 9 7900). On AArch64 it runs the CRC32 instructions when the flags enable them. `utf8::validate` asks the leaf `std::text::utf8::scan` for a prefix it knows valid and decodes the rest. On x86-64 the leaf tests whole 64-byte blocks for ASCII with SSE2, and from the first block that is not all ASCII runs John Keiser's and Daniel Lemire's validator, simdutf's lookup algorithm, with AVX2 or SSSE3, the widest the processor runs; each kernel skips an ASCII run in a loop of its own. No `-march=x86-64-vN` level below v3 enables AVX2, so a default build asks the processor per call, as the user decided on 2026-12-06: compile time where the flags decide, run time where they cannot, and `COVE_STD_NO_RUNTIME_SIMD` to turn the asking off ([Instruction sets](build.md#instruction-sets)). On AArch64 the leaf runs the validator in Neon, and elsewhere it tests ASCII in 8-byte words, 32 bytes a step, the last word overlapping. At default flags in [How std compares](performance.md#results), 64 KiB of ASCII with an é every 1 KiB validates in 542.14 ns against simdutf's 762.57 and in 542.19 against `str::from_utf8`'s 1,983.66, each pair measured together, the higher of the two levels `str::from_utf8` takes between runs (1,251.16 and 1,265.87 in its other runs at default flags); before the plan, std took 1,960 to 1,981 ns there and 32,600 on 64 KiB of Cyrillic, which the AVX2 kernel validates in 2,730 to 3,300, in plan `std-text-speed`'s measurements (2026-12-06, Ryzen 9 7900). A loop of 64 bytes a step also ends a code-layout swing: the old 8-byte loop ran at half speed in builds where it crossed a 64-byte line. `utf8::count` counts in the same leaf: on x86-64 from 32 bytes, 128 bytes a step in AVX2 where the validator's kernel is AVX2, chosen in the same way, its last bytes one masked register that ends at the text's end; elsewhere, and below 32 bytes, 16 bytes a step in portable vectors, then 8-byte words with a masked last word. It counts 64 KiB of Cyrillic in 446 to 456 ns, against simdutf's 463 to 477 and Rust's `chars().count()`'s 1,778 to 1,799 ([How std compares](performance.md)), where the portable vectors alone had taken 805 to 852 before plan `std-utf8-count-speed` (2026-12-06, Ryzen 9 7900), and texts from 7 bytes up at or close to simdutf's time in plan `std-utf8-count-speed`'s measurements (2026-12-06); SSSE3 adds nothing to a count, so a processor without AVX2 runs the portable code. `ascii::equals_ignore_case` takes 16 bytes a step in portable vectors: 0.06 times the time of its byte loop on 4 KiB, in plan `std-simd-pass-text`'s measurements (2026-12-05, Ryzen 9 7900). `Str::find` tests the needle's first and last bytes at its first candidate, then lets `memchr` skip on the rarer byte of the pair that the Rust crate `memchr`'s rank table rates rarest, and hands the rest to a pair search of 64 starts a step, in AVX2 when the processor has it, once candidates come closer than 512 bytes apart on average, where that search starts to beat `memchr` restarting at each one. The search lives in the leaf `std::string::search`, written in vector types; on x86-64 the leaf reads `nmmintrin.h`, SSE4.2's header, for `find_any`'s byte shuffles and `pcmpestri`, which vector types cannot write, rather than `immintrin.h`, nine times its size: a first `cove check` of a file importing `std::string` takes 0.59 s with the release `cove` instead of 0.31 without the header, and 2.7 to 4.8 s with `immintrin.h`, while a check that finds the header cache warm takes 0.05 s either way (2026-12-07, Ryzen 9 7900). At default flags in [How std compares](performance.md#results), it finds "tehn", whose rarest bytes are frequent, nowhere in 64 KiB of words in 721.96 ns against `memchr::memmem`'s 862.40, each pair measured together; "the zebra" took 5,582 to 5,813 ns before the plan and 415 to 428 after it, against `memchr::memmem`'s 815 to 831, in plan `std-text-speed`'s measurements. `Str::rfind` runs the same stages from the end, with a pair search of its own, and `Str::find_any` compares a set of up to 3 bytes byte by byte and looks larger ones up in Wojciech Muła's nibble tables, 32 to 128 bytes a step with AVX2, and a text below 32 bytes with SSE4.2's `pcmpestri`. At default flags in [How std compares](performance.md#results), `rfind` finds "tehn" nowhere in 64 KiB of words in 725.81 ns against `memchr::memmem::rfind`'s 25,762.88 and in 730.97 against `str::rfind`'s 22,768.60, and `find_any` finds none of "xyz" in 706.94 ns against `memchr::memchr3`'s 633.94 and none of 8 bytes in 1,461.61 against `strcspn`'s 2,611.70, each pair measured together. `String`'s `compare` picks each string's layout with masks and compares 8-byte words, so `sort::sort<String>` sorted 100,000 random strings in 5.25 ms against Rust's `sort_unstable`'s 5.96, and identifiers that share prefixes in 7.38 against 6.66, in plan `std-string-additions`'s measurements (2026-12-06, Ryzen 9 7900). `std::set` shares the map's table, which is not generic over the slot, and pays nothing for values. `std::fmt` writes a float as the shortest decimal that reads back, through a port of Żmij, which takes one multiply by a power of ten per conversion where Schubfach takes two or three, and which its author has formally verified; the port keeps its arithmetic exactly, since a slip would print wrong digits for values only an exhaustive check finds, and every float is checked, opt-in, against the C library's own conversions. Its functions write into the caller's buffer of `fmt::BUFFER_SIZE` bytes, which every value's text fits, so they allocate nothing and check nothing, and appending to a `String` goes through such a buffer and `append`'s doubling. Integers are written four digits per step once their digits are counted, as Rust's itoa does, and decimal texts of up to 19 digits are read eight digits a step. At default flags in [How std compares](performance.md#results), `format_int` takes 4.88 ns where `snprintf`'s `%lld` takes 26.10, and `format_double` 16.48 ns where `%.17g` takes 312.14 and writes more digits, each pair measured together. Reading numbers back ports fast_float's Eisel–Lemire conversion, one 128-bit multiply by a power of ten that a published proof shows needs no fallback for up to 19 significant digits, and shares the table of powers with formatting. For longer texts that the first 19 digits cannot decide, the digits are compared with the point halfway between the results for the first 19 digits and the next number up, as fast_float's digit comparison does, but reading only the digits down to that point's last, which makes it faster than `strtod` on long texts. Integer arithmetic alone, with no Clinger fast path, makes the result independent of the rounding mode a program sets. A parser reads a whole `Str`, so the common call tests one `Error` rather than an error and a length, and a tokenizer finds a number's end before parsing it. At default flags in [How std compares](performance.md#results), `parse_double` takes 15.72 ns where `strtod` takes 94.07, each pair measured together; on 781-digit texts at a halfway point it took 0.49 µs where `strtod` took 1.04 in `tests/std`'s `against_strto` benchmark, in plan `std-parsing-follow-ups`'s measurements (2026-12-05). `std::string`'s `Builder` builds text in a block of its own, five words with the failure, rather than wrapping a `String`, whose fast paths test the heap bit toward the inline layout that suits short strings; a builder that wrapped one was 1.63 to 1.71 times slower in plan `std-string-builder`'s measurements (2026-12-06, Ryzen 9 7900). Its appends return nothing: the first failure is kept in the builder, later appends do nothing, and `finish()` or `error()` reports it once, so a long run of appends is a compare and a `memcpy` each with no test between them, and `finish()` hands its block to a `String` without a copy. `mem::failing` makes it a fixed buffer, a piece that does not fit kept as `OUT_OF_MEMORY`. `std::fmt` adds methods to it, numbers formatted straight into its spare room, and `printf`, which copies literal bytes as it scans them, writes `%d`, `%u`, `%s`, `%.*s` and `%c` itself, and hands any other conversion, with the rest of the format, to `vsnprintf`. At default flags in [How std compares](performance.md#results), eight appends build a diagnostic line in 11.5 to 11.7 ns where Rust's `push_str` with `itoa` takes 13.52 and `std::string` with `std::to_string` 19.03, and one `printf` builds it in 29.8 to 30.1 ns where `snprintf` takes 60.35, {fmt}'s `format_to` 68.67 and Rust's `write!` 44.22, each pair measured together. Zig's `print`, whose format is parsed at compile time, takes 18.53 against 29.84; the appends are std's faster path. `string::Writer` is a context and a table of one function, `Allocator`'s shape, for code that writes to a sink it does not know: a `Builder` or an `io::FileWriter`, each keeping its own first failure. `std::io`'s text is a `Str`, written by `fwrite` with its length, as `std::string` takes text everywhere: a literal's length is counted at compile time, a `String`'s is known, and only a C string pays the `strlen` that `fputs` paid inside; eight writes a line took 46.28 ns with `fwrite` against 48.98 with `fputs` in plan `std-io-str`'s measurements (2026-12-06, Ryzen 9 7900). Every `fwrite` still costs a call and stdio's checks, about 6 ns, which glibc's lock does not explain, since it skips the lock in a process of one thread; only a buffer of std's own removes them. `io::FileWriter` keeps one in the caller's array, as Zig's `File.Writer` does, so it allocates nothing, and a write is a compare and a `memcpy` into it. At default flags in [How std compares](performance.md#results), a diagnostic line written as eight pieces through a `FileWriter` over 64 KiB takes 11.40 ns against Rust's `BufWriter::write_all`'s 11.23 and 11.36 ns against an `fwrite` per piece's 42.09, a line and its newline 3.53 ns against `BufWriter`'s 3.27 and 3.46 ns against `fputs` and `fputc`'s 10.07, and `File::write_line` 8.93 ns against `fputs` and `fputc`'s 10.41, each pair measured together. Formatting through `Builder::printf`, then `write`, takes 31.26 ns a line where `fprintf` takes 66.49 and 31.29 where `write!` on a `BufWriter` takes 40.49; Zig's `print`, whose format is parsed at compile time, takes 19.77 against 31.61. A path is a `Str` too, as Zig's and Go's are: a function that takes one copies it with a null byte into a 4,096-byte `io::PathBuffer` on its own stack, Linux's own limit, so every path the system takes fits and nothing allocates, and refuses one that holds a null byte, which C would read cut short as another file's name. The copy took 5.6 to 6.4 ns on paths of 15 to 235 bytes, where a `stat` of a missing file took 1,068 ns, in plan `std-path-conventions`'s measurements (2026-12-06, Ryzen 9 7900, WSL2). `io::File` stays C's stream, shared with C code in the same process; whole files are for descriptors, which read them 19 to 26% faster than stdio in the same measurements. `open_file` opens its streams close-on-exec, as Rust, Go and Zig open their files, so a program the process starts does not inherit them, and `remove` and `rename`, which name files by path and touch no stream, are `std::fs`'s. `std::text::simdutf` is std's first binding, after `std::io`'s style: a facade over simdutf's C API whose `validate` and `count` keep `std::text::utf8`'s names, signatures and results, and which passes on utf8's other names, so `import std::text::simdutf as utf8;` switches a program to it with one line, and whose failures are `std::error`'s codes, not simdutf's kinds. Its raw C names stay reachable through `std::text::simdutf::raw`, a module that only imports the header. That module also links the C++ runtime, on a second `import c` line naming the same header so that `-lstdc++` comes after `-lsimdutf`: a static `libsimdutf.a` is C++, and simdutf's pkg-config file does not list the runtime. It is opt-in, since it needs a library that Ubuntu 24.04 does not package, and nothing else in std imports it. A container's accessors give read-only pointers from const methods under their plain names (`v.at(i)`, `v.data()`, `m.get(k)`, `v.as_slice()`) and writable ones from `_mut` twins (`v.at_mut(i)`, `m.get_mut(k)`), as Rust's `get` and `get_mut` do, since Cove has no overloading for C++'s const overloads (spec 3.2). So a `const List<T> *` parameter keeps the callee from changing the elements, and the C compiler reports a write through one at its Cove line. A view's accessors give its element type's pointer, as C++'s `std::span<T>` does: a `Slice<const T>` is the read-only slice. Every container is walked the same way. `iter()` returns a walk, a struct of a few words, and its `next()` returns each element's address, then null, as Zig's iterators return an optional pointer; a `BitSet`'s elements are integers with no address, so its `next(&i)` writes each one to `i` and returns true, then false. A walk keeps no pointer to its container, and `next()` tells the C compiler that an address it returns is not null, so at `-O2` a map walk is Abseil's and hashbrown's loop over a group's mask, and a slice walk is an index loop, vectorized.
+**Why.** The standard library follows one rule: a wrapper is its C call and a test of its result, and checks, locks or allocates nothing more. A `FileWriter` is a buffer, not a wrapper: it calls stdio, and so locks its stream, only when it drains. The functions of `std::io` are `inline`, so `stdout.flush()` costs what `fflush(stdout)` and a test of its result cost.
 
-**Cost.** None beyond the C call and the test of its result that C code makes anyway, from `-O1` up: `errno` is read only after a failure, `ferror` only after a read reports end of file or an error, and `open_file`'s `Mode` is one load from a table. A path costs a `memchr` and a `memcpy` of its bytes, about 6 ns, and 4 KiB of stack in the frame of the function that takes it, which is not `inline` so that its callers' frames stay small. A write tests the text's length, which the C compiler drops for a literal, and `read_line` adds a `strlen`. A `FileWriter` is 40 bytes on 64-bit targets with the caller's buffer beside it; its write is a compare and a `memcpy`, and its byte a compare and a store, with a call of an out-of-line function when the buffer must drain; a drain is one `write(2)` per buffer, after an `fflush` and a lock of the stream, which cost no system call when nothing else wrote to it. `std::io` reads `unistd.h` for it, about 30 to 40 ms of a cold build's first header read, nothing once the header cache holds it (plan `std-filewriter-drain`'s measurements). At `-O0` a file that calls a wrapper keeps a copy of it. A module you do not import adds nothing. `std::error`'s `failed()` is one compare; `error::message(e)` is an ordinary call, and a program that imports `std::error` holds its C file and 39 bytes of thread-local storage per thread for the text of other domains. An arena allocation calls nothing: it is a subtract, a compare and a branch, an add, a mask and a store, to which a debug build adds a store and an `assert` that the top is not past the end; `make_n` adds a compare with a constant, and a builder's `push` a compare with the room it found at `start`. A `List` is 32 bytes on 64-bit targets, and a `SmallList` carries its inline storage, used or not; a program that imports `std::list` holds its growth function, and each module a copy of each method it uses per instance. A `Slice` is 16 bytes on 64-bit targets and `std::slice` has no C file; `at` and `slice` add a compare in debug builds only, and each module holds a copy of each method it uses per instance. A `SmallList` tests whether it is inline on each element access. `insert` and `remove` move every element after the index with one `memmove`, `swap_remove`, `last` and `truncate` touch at most two elements, and `extend` is one `memcpy`. A `String` is 32 bytes on 64-bit targets with 22 inline, and a program that imports `std::string` also holds the C files of `std::error`, `std::mem` and `std::list`, whose growth function its `reserve` calls. A `Builder` is 40 bytes on 64-bit targets; an append is a compare and a `memcpy`, a number append a compare and the number's formatting, and `printf` a scan of its format, with one call of `vsnprintf` for a conversion it does not write and two when the text does not fit; a program that imports `std::string` holds `Builder`'s growth function, and a write through a `Writer` is an indirect call. A `Pool` is 40 bytes on 64-bit targets, its slots are each the item's size rounded up to a multiple of 4, `at(h)` reads the slots' pointer and indexes from it, and each `add` compares the free list's head with the slots' count. A `Heap` is a `List`, 32 bytes on 64-bit targets; `push` and `pop` cost O(log₄ n) compares and moves and allocate only as `List`'s `push` does, and each module that uses a heap of a type holds a copy of its methods. A `SegmentedList` is 56 bytes on 64-bit targets; `at` is a count of leading zeros, a load of the shelf's address and the element's load; growth allocates a shelf and copies nothing but the table of shelf pointers. A `Deque` is 40 bytes on 64-bit targets; a push or pop is a compare, one store or load and two field updates, `at(i)` an add and a mask, and growth the allocator's `resize` and at most one copy of the shorter run; `reserve(n)` rounds up to a power of two, so a deque may hold up to twice what was reserved. A `BitSet` is 32 bytes on 64-bit targets with one bit per integer of its range in its words; `insert`, `remove`, `flip` and `contains` are a load, a shift and a store or a test, and a walk a `ctz` and an add per element and a load per word. `BitSet::count()` on x86-64 runs AVX-512's `vpopcntq` where the processor has it, else Harley–Seal's carry-save adders, one popcount per 64 words, asking the processor at each call unless the flags enable VPOPCNTDQ or the build defines `COVE_STD_NO_RUNTIME_SIMD`, and a program that calls it then holds libgcc's `__cpu_indicator_init`: on 1,048,576 bits, 0.88 to 0.93 µs at default flags on a Ryzen 9 7900, where it chooses `vpopcntq`, against 6.2 to 6.5 µs for C++'s and Rust's popcount per word ([How std compares](performance.md), 2026-12-10, at commit 4794612f), and 2.6 to 3.1 µs with `COVE_STD_NO_RUNTIME_SIMD`, which runs SSE2 Harley–Seal (`cove test --bench` of `tests/std` in plan `std-bit-set`'s measurements, 2026-12-08). An integer's or pointer's hash is two XORs and a folded multiply, a `Str`'s hash inline with one multiply, a shift and an XOR up to 16 bytes and a call above, `rapidhash` inline with two multiplies up to 16 bytes under a constant seed and a call above with one more multiply per 16 bytes, and `crc32::update` a call with 24 table loads in three chains per 24 bytes and 16 KiB of tables; on x86-64, a test of the processor's features per call, about 0.4 ns below 64 bytes and nothing measurable above in plan `std-crc32-speed`'s measurements (2026-12-05, Ryzen 9 7900), two carry-less multiply instructions per register of the fold's width, and libgcc's `__cpu_indicator_init`, 4.3 KiB of code that runs up to 13 `CPUID` or `XGETBV` instructions once at startup, none of which a build whose flags enable VPCLMULQDQ and AVX-512 pays, nor one that defines `COVE_STD_NO_RUNTIME_SIMD`, which runs the fold its flags enable. `utf8::validate` below 64 bytes does no block work, so a short text costs the portable words, and on x86-64 a text with a block that is not all ASCII costs a test of the processor's features per call of the kernel, unless the flags enable AVX2 or the build defines `COVE_STD_NO_RUNTIME_SIMD`; so does each `utf8::count` from 32 bytes, and each pair search of `Str::find`, and, unless one of those holds, a program that imports `std::string` or `std::text::utf8` holds libgcc's `__cpu_indicator_init` and runs it at startup, as one that calls `crc32::update` does. `Str::find` ranks the needle only after its first candidate fails, about 0.4 to 0.5 ns per needle byte, and a program that imports `std::string` holds memchr's 256-byte rank table, in plan `std-text-speed`'s measurements (2026-12-06, Ryzen 9 7900). `Str::rfind` costs what `find` does, from the end. `Str::find_any` builds its set at every call, about 1 to 4 ns, and on x86-64 a text below 32 bytes costs a test of SSE4.2 per call, unless the flags enable it, as `-march=x86-64-v2` and above do, or the build defines `COVE_STD_NO_RUNTIME_SIMD`. `String`'s `compare` picks each string's layout with masks rather than a branch and compares 8 bytes a step. `sort::sort` allocates nothing, nests at most `2 * floor(log2 n) + 1` partitioning calls, the last of which turns to heapsort, and takes a buffer of 32 elements, at most 4,096 bytes, on the stack for its small sort, and each module that sorts a type holds a copy of the sort for it. `sort::sort_stable` needs a scratch of up to `n` elements, at least `n - n / 2`: below 8 elements none, since it inserts; then a 4,096-byte stack buffer when that holds the scratch, else one allocation and one free, through the caller's allocator or `mem::heap`; and on one run, ascending or strictly descending, it makes `n - 1` comparisons. `sort::sort_stable_scratch` takes the caller's buffer and allocates nothing. A map lookup is a hash and usually one probe of a group of control bytes and one key comparison; a `Map` or a `Set` is 48 bytes on 64-bit targets, its table one block of `cap * (slot + 1)` bytes, and a growth hashes every key again. `fmt::format_double` is two 64×64→128-bit multiplies against a 10,672-byte table of powers of ten, one by 10 and a few compares, and a program that imports `std::fmt` holds that table unless link-time optimization, on by default in release builds, drops it unused. `fmt::parse_double` is one pass over the text and usually one such multiply, and a text past 19 significant digits near a halfway point takes the exact path, about 700 bytes of stack and about 0.5 µs at 781 digits, where `strtod` took 1.0 in plan `std-parsing-follow-ups`'s measurements (2026-12-05). A call of a `std::text::simdutf` function is its C call, inlined, and a program that imports the module links simdutf's one object, about 660 KB of code with a static library, and the shared C++ runtime. `inline` is a hint, so what to inline is still the C compiler's choice. The read-only accessors compile to the same instructions as the writable ones they replaced, `const` being dropped when the C compiler lowers (five functions over `List`, `Map`, `Pool` and `String` compared at clang 20 `-O2`, 2026-12-07), and a generic container's `_mut` twin has a copy only in the modules that call it, while `String::data_mut`, `inline` in the header, costs nothing where it is not called. A walk costs its copy. A map walk loads each group of control bytes once, 16 on x86-64 and 8 elsewhere. With 2,500 entries left by removals in a table of 16,384 slots, in plan std-iteration-convention's prototype, that took 0.64 ns an entry, against 1.70 for the walk a byte at a time it replaced (2026-12-06, Ryzen 9 7900). An ordered map's lookup reads a few nodes, each scanned to the first key not less, and an insert or remove moves the later slots of one node, and of a few more when a node splits or merges.
+**Cost.** None beyond the C call and the test of its result that C code makes anyway, from `-O1` up. `errno` is read only after a failure, `ferror` only after a read reports end of file or an error, and `open_file`'s `Mode` is one load from a table. At `-O0` a file that calls a wrapper keeps a copy of it. A module you do not import adds nothing. `inline` is a hint, so what to inline is still the C compiler's choice.
 
 **Not chosen.**
 
 - A runtime with buffering, locking or allocated error objects of its own: it would make every program pay for what some need. `FileWriter`'s buffer is the caller's, used only by a program that asks for it.
-- `const char *` text in `std::io`'s writes, its first form, or a second write for C strings beside the `Str` one: Cove has no overloading, so every write would have two names, and `string::view(p)` costs what `fputs` paid.
-- A path type, always null-terminated as `String` is: the C call would be free, but every path built from a `Str`, such as a slice of another path or a join, would pay the same copy to become one, and every API would convert between the two.
-- `const char *` paths, or a second function for them: Cove has no overloading, so each operation would have two names, and the copy is under 1% of the cheapest system call that takes a path.
-- A small stack buffer with a copy on the heap above it, as Rust's 384 bytes: in C, a 4 KiB buffer cost what a 384-byte one did, since clang adds no stack probes, and `malloc`, a copy and `free` took 10.8 ns where the stack copy took 5.6.
-- A `File` over descriptors in place of C's stream, as Rust's and Zig's are: `stdout.printf` and C code's `printf` would write through stdio's buffer while std's writes went straight to the descriptor, so mixed output would come out of order, and every C library that takes a `FILE *` would need a second type.
-- Aliases in `std::io` for `remove` and `rename`, which moved to `std::fs`: one operation would have two names in two modules, and code would have a name to change later.
-- A buffer in `File`'s own writes: they keep stdio's order with every other stdio call on the stream, which a second buffer would break.
-- A `FileWriter` that flushes by itself, on every newline or when it goes out of scope as Rust's `BufWriter` does on `Drop`: Cove has no destructors, and a flush per newline costs a system call a line, which is what makes Rust's `writeln!` to standard output slow. As with Zig's `File.Writer`, the program calls `flush()`.
-- Draining a `FileWriter` with `fwrite`, its first form: glibc's `fwrite` through a buffered stream fills the stream's buffer first, so a drain of 64 KiB through the default 4 KiB buffer was two `write` calls and a 4 KiB copy, and writing a line and its newline took 4.06 to 4.19 ns against 3.51 to 3.56 with one `write`, where Rust's `BufWriter` took 3.65 to 3.94 (plan `std-filewriter-drain`'s measurements, 2026-12-09, Ryzen 9 7900, WSL2).
-- Telling programs to give a `FileWriter` an unbuffered stream with `setvbuf`: as fast, but every program would need the step, and `stdout`'s buffer is shared with the rest of the program.
-- Writing into the C library's `FILE` buffer through its fields, as {fmt} 11 and later do: the fields are glibc's private ones, musl's differ, and std's target files are chosen by architecture, not by C library.
-- `io::printf` and `File::printf` formatting through `std::fmt`'s `Builder::printf` over a stack array: a diagnostic line took 37.67 ns against `vfprintf`'s 73.54 in plan `std-io-str`'s measurements (2026-12-06, Ryzen 9 7900), but every program that imports `std::io` would compile `std::fmt`, which added 0.11 s to a cold build of a one-line program, and `Builder::printf` with a `FileWriter` is faster still for code that formats a lot.
-- Re-exporting all of `stdio.h` from `std::io`: `std::io` is an API of its own, so it passes on only the six names that its functions and methods need with no other import (`FILE`, `stdout`, `EOF`, `size_t`, …).
-- A string type per encoding, or a trait over encodings: strings are bytes, and other encodings are handled by conversion functions.
-- Aborting on a failed allocation, as rapidstring's unchecked growth effectively does: the caller gets a result it must check.
-- A 40-byte `String`, the allocator pointer beside a 30-byte inline buffer: 25% larger, faster on strings of 23 to 30 bytes, which it keeps inline, and slower over large collections of short strings (sorting a million short `String`s took 1.3 times as long in plan `string-update`'s measurements, 2026-11-23, gcc 13.3 and clang 18.1).
-- Inline compares and copies of short strings before `memcmp` and `memcpy`, as Goose does: in plan `string-update`'s measurements (2026-11-23, gcc 13.3 and clang 18.1), equality gained at most 9% with clang and 2% with gcc at `-O2`, and a short copy inside `append` cost gcc its inlining.
-- An allocator trait with bounds: every container would be generic over its allocator, one copy per allocator type; the function table gives one copy.
-- Blocks of `malloc`'s alignment only, with over-aligned element types rejected at compile time, and a `free` without the size, std's first form: the first module that needed either would have changed every allocator and container.
-- No check of the arena's end in release builds, as std's first arena had: an allocation that skipped the guard wrote other memory silently, and the compare costs nothing measurable on `make`.
-- An `Error` from every arena allocation: every `make<Node>()` would need a destructuring and a test; `arena.allocator()` gives that path.
+- A profile key for turning run-time SIMD selection off: std's target files already choose by `#if` on the compiler's macros. A build's `cflags` reach both the C compiler and the `#if` lines, so `-DCOVE_STD_NO_RUNTIME_SIMD` needs no compiler change. A key would add driver code only to pass the same `-D` on.
+
+### Type names and the C library
+
+**Why.** `std::libc` is the C headers in one import, or in twelve topic modules by header. A few topics cost less to read than `std::libc`, but all twelve cost more, so a module that needs most of libc imports `std::libc`. Plan `cold-header-reads` measured the reads when the header cache misses (2026-11-19, libclang 18, WSL2 on 10 cores):
+
+| Import | Time to read |
+| --- | --- |
+| `std::libc::io` | about 13 ms |
+| `std::libc` | 37 ms |
+| all twelve topic modules | 78 ms |
+
+`std::types` gathers the type names, their limits and the common vector types in one import. Typedefs are transparent, so its `Vec4f` is the same type as a user's own or a header's `__m128`.
+
+**Not chosen.**
+
+- Short names such as `i32` and `u8`: they change no semantics, and they differ between targets: `i64` is `long` on Linux and `long long` on macOS. So they stay deferred (NOTES.md, "Fixed-width type names and a warning on C's integer types").
+- The vector names in `std::simd` or `std::vector`: the module also holds the scalar types and limits, and `std::types` says what it holds.
+
+### Errors
+
+**Why.** `std::error` gives std one way to fail: the values, then an `Error` of a code and a domain. An `Error` is 8 bytes, so a result and its error return in registers. `errno` codes keep their numbers in a domain of their own. `std::io` and `String` follow this way, as new modules will.
+
+**Cost.** `std::error`'s `failed()` is one compare, and `error::message(e)` is an ordinary call. A program that imports `std::error` holds its C file and 39 bytes of thread-local storage per thread, for the text of other domains.
+
+**Not chosen.**
+
 - An error trait or an error object with a vtable: dynamic dispatch is a non-goal.
-- A registry of error domains filled at startup: it is code that runs before `main`; domains picked at random accept rare collisions instead.
+- A registry of error domains filled at startup: it is code that runs before `main`. Domains picked at random accept rare collisions instead.
 - `errno` alone: one global, overwritten by the next call.
 - C's errors in `std::io`, `NULL` or `EOF` and `errno`: they were its first version. std modules move to one way of failing, and an `Error` comes back from the call that failed, so a later call cannot overwrite it.
-- End of file as an error for every read: every loop would handle an error at the end of every file. Only `read_exact`, which asks for a fixed number of bytes, treats an early end as one, as Rust's `read_exact` does.
 - A caller's buffer for `message`: every library's `message` would need one too.
-- A growth method that takes the list's address: the address escapes into it, and the same pushes took three times as long in C in the research report `goose-performance` (2026-11-21, Ryzen 9 7900).
-- One inline capacity for every small list: with 4 inline the same lists built only 1.76 times faster than lists on the heap in the same report, so the capacity is the caller's choice.
-- Integer generic parameters for `SmallList<int, 8>`: deferred (spec 8); a capacity type gives one implementation for every capacity today.
+
+### Memory and arenas
+
+**Why.** `std::mem::arena` is Goose's data stack: one `mmap` reservation. It allocates by moving a pointer after one compare with the reservation's end, and frees by moving the pointer back. The research report `goose-performance` measured it against `malloc` and `free`:
+
+| Work | std | Other | Measured in |
+| --- | --- | --- | --- |
+| binary trees | 5 to 12 times faster, 1.8 times less memory | `malloc` and `free` | research report `goose-performance`, 2026-11-21, Ryzen 9 7900 |
+| eight million small vectors | 5.4 times faster | `malloc` and `free` | the same |
+
+Every build checks the end. A request that does not fit prints what it asked for and the room left, then aborts. Code that must recover from a full arena allocates through `arena.allocator()`, which returns `OUT_OF_MEMORY` instead. Debug builds also check misuse with `assert`. A release build removes those `assert`s, since it defines `NDEBUG` by default ([building programs](build.md#coveproject)).
+
+The compare costs nothing measurable on `make`. `make_n<T>(n)` gives room for `n` values. `copy_str` keeps a `Str`'s bytes for a symbol table keyed by `Str`.
+
+| Work | std | Other | Measured in |
+| --- | --- | --- | --- |
+| `make` | 0.62 ns | the unchecked arena it replaced: 0.60 | plan `std-arena-additions`, 2026-12-06, Ryzen 9 7900 |
+| `make`, a 16-byte node | 0.73 ns | Rust's bumpalo: 0.63 | [How std compares](performance.md#results), default flags, each pair together |
+| `make`, a 16-byte node | 0.70 ns | a plain C bump allocator: 0.82 | the same |
+| `make_n`, 1 to 32 `uint32_t` | 0.73 ns, 0.10 ns more than the unchecked arena | bumpalo: 0.89; the C bump allocator: 0.82 | plan `std-arena-additions`, 2026-12-06, Ryzen 9 7900 |
+| `copy_str` | about 0.2 ns more than an unchecked copy | an unchecked copy | the same |
+| `copy_str`, an identifier | 1.65 ns | bumpalo's `alloc_str`: 2.52 | [How std compares](performance.md#results), default flags, each pair together |
+
+The 0.73 ns and 0.70 ns of `make` on a 16-byte node are a high reading: std took 0.61 to 0.64 ns in the page's other runs ([Limits](performance.md#limits)).
+
+`Allocator` is a context and a table of functions, called only when a container grows or is freed, so its indirect call costs nothing measurable. Its functions take each block's alignment, so a container of 32-byte vectors or cache-line structs gets blocks aligned for them. `free` takes the block's size too, so an allocator with size classes needs no header. `mem::heap` calls `malloc` up to `malloc`'s alignment and `aligned_alloc` above it, one compare on the common path.
+
+**Cost.** An arena allocation calls nothing: it is a subtract, a compare and a branch, an add, a mask and a store. A debug build adds a store and an `assert` that the top is not past the end. `make_n` adds a compare with a constant, and a builder's `push` a compare with the room it found at `start`.
+
+**Not chosen.**
+
+- An allocator trait with bounds: every container would be generic over its allocator, one copy per allocator type. The function table gives one copy.
+- Blocks of `malloc`'s alignment only, with over-aligned element types rejected at compile time, and a `free` without the size, std's first form: the first module that needed either would have changed every allocator and container.
+- No check of the arena's end in release builds, as std's first arena had: an allocation that skipped the guard wrote other memory silently, and the compare costs nothing measurable on `make`.
+- An `Error` from every arena allocation: every `make<Node>()` would need a destructuring and a test. `arena.allocator()` gives that path.
+
+### Lists and slices
+
+**Why.** `std::list`'s containers grow through one function that takes the list's fields and returns the new block. The function does not take the list's address, so a `List`'s address does not escape through it. `push`, `extend` and `reserve` are written `inline`, since `gcc -O2` otherwise often leaves them out of line, where the address escapes into them.
+
+`SmallList` keeps a few elements inside the struct. Its capacity is a type argument read with `sizeof`, until integer generic parameters exist. `SegmentedList` keeps its elements in shelves that double, as Zig's `SegmentedList` does, so growth copies nothing and an element's address stays valid. An index finds its shelf with a count of leading zeros.
+
+| Work | std | Other | Measured in |
+| --- | --- | --- | --- |
+| 400 million pushes, in C | a growth function that took values: 0.32 s | one that took the list's address: 0.98 s | the research report `goose-performance` |
+| 2 million small adjacency lists | `SmallList`, in that report's prototype without an allocator pointer: 3.5 times faster, in 1.5 times less memory | a `List` on the heap per list | the same |
+| two `SegmentedList`s pushed in turns into one arena | from 1.18 times as fast to 1.24 times the time | two `List`s | [How std compares](performance.md), over the page's eight runs, the same build moving by up to 31% between its two runs |
+| random reads by `at` | 2.1 to 2.6 times the time | `List::at` | the same, at default flags |
+| random reads by `at` | 1.2 to 1.3 times as fast | `std::deque` | the same, at default flags |
+
+The lists shift with `memmove` and append with `memcpy`, as libstdc++'s `std::vector` and Rust's `Vec` do for elements that copy as bytes. All three call glibc's functions, which pick AVX2 or AVX-512 code at run time, so std has no SIMD code of its own there.
+
+| Work | std | Other | Measured in |
+| --- | --- | --- | --- |
+| an insert and a remove at the middle of 1,000 `int`s | 40.41 ns | `std::vector`: 43.04 | [How std compares](performance.md#results), default flags, each pair together |
+| the same | 39.98 ns | `Vec`: 39.96 | the same |
+| extending a list by 8 `int`s at a time up to 4,096 | 1,235.95 ns | `std::vector`'s range insert: 2,063.97 | the same |
+| the same | 1,231.93 ns | `Vec`'s `extend_from_slice`: 1,142.61 | the same |
+
+std's extend takes 1.08 to 1.30 times `Vec`'s time across the page's builds ([Limits](performance.md#limits)). Every method that adds elements grows through `grow_for`, to the largest of the need, twice the capacity and 4, as Rust's `Vec` grows. So adding in batches costs amortized constant time per element.
+
+`std::slice`'s `Slice<T>` is how std passes a typed array: two words. The C ABIs of x86-64, AArch64 and RISC-V 64 pass and return those in two registers. So a function that takes a `Slice<const int>` compiled to the instructions of one that takes a `const int *` and a `size_t` (clang 20, `-O2`, 2026-12-06). Its read-only form is the element type's `const`, `Slice<const T>`, as in C++'s `std::span<const T>`. The containers give their elements as one with `as_slice()`.
+
+**Cost.** A `List` is 32 bytes on 64-bit targets, and a `SmallList` carries its inline storage, used or not. A program that imports `std::list` holds its growth function, and each module holds a copy of each method it uses per instance. A `SmallList` tests whether it is inline on each element access. `insert` and `remove` move every element after the index with one `memmove`. `swap_remove`, `last` and `truncate` touch at most two elements, and `extend` is one `memcpy`.
+
+A `SegmentedList` is 56 bytes on 64-bit targets. Its `at` is a count of leading zeros, a load of the shelf's address and the element's load. Growth allocates a shelf and copies nothing but the table of shelf pointers.
+
+A `Slice` is 16 bytes on 64-bit targets, and `std::slice` has no C file. `at` and `slice` add a compare in debug builds only, and each module holds a copy of each method it uses per instance.
+
+**Not chosen.**
+
+- A growth method that takes the list's address: the address escapes into it. The same pushes took three times as long in C in the research report `goose-performance` (2026-11-21, Ryzen 9 7900).
+- One inline capacity for every small list: with 4 inline, the same lists built only 1.76 times faster than lists on the heap in the same report. So the capacity is the caller's choice.
+- Integer generic parameters for `SmallList<int, 8>`: deferred (spec 8). A capacity type gives one implementation for every capacity today.
 - `Vec<T>` and `std::vec`, Rust's names for the growable array: `std::types` names its vector types `Vec4f`, `Vec16u8` and the like, so `Vec<T>` read as one of them.
-- Bounds checks on every element access of a container: `List`'s `at(i)` checks in debug builds only; a slice's `s[i]` and `at(i)` check in every build ([Arrays as slices](#arrays-as-slices)).
-- `remove(i)` returning `(T, bool)`, as `pop` does: an index out of range is a mistake in the caller, a precondition as for `at(i)`, so every call would test a flag that is true whenever the caller's code is correct.
-- Exact growth for `extend` and `resize`: adding in batches would reallocate on every call and cost quadratic time; `reserve(n)` stays exact for a caller who knows the total.
-- An `extend` that forbids its own elements, as `String::append` does when it grows: its growth path finds them again in the new block with a subtraction and a compare, so the rule goes away instead.
+- Bounds checks on every element access of a container: `List`'s `at(i)` checks in debug builds only. A slice's `s[i]` and `at(i)` check in every build ([Arrays as slices](#arrays-as-slices)).
+- `remove(i)` returning `(T, bool)`, as `pop` does: an index out of range is a mistake in the caller, a precondition as for `at(i)`. Every call would test a flag that is true whenever the caller's code is correct.
+- Exact growth for `extend` and `resize`: adding in batches would reallocate on every call and cost quadratic time. `reserve(n)` stays exact for a caller who knows the total.
+- An `extend` that forbids its own elements, as `String::append` does when it grows: the growth path of `extend` finds them again in the new block with a subtraction and a compare, so the rule goes away instead.
 - An inline copy loop for short shifts: clang turns it into the same `memmove` call.
 - A separate read-only view type beside `Slice<T>`: `Slice<const T>` already is one, with every method.
-- Const accessors that return `T *`, std's first version: a `const` container did not protect its elements, so a function taking a `const List<int> *` could change them.
-- A result qualifier that follows the receiver's, as D's `inout` or C++23's explicit object parameter allow: a language feature for a handful of one-line pairs, and C's `const` does not reach through a struct's pointer field.
-- The writable accessor under the plain name, with a `const_` or `c` name for reads: reads are most calls, so they would get the longer name.
-- Zig's shallow constness, where a `const` container's elements stay writable: that is std's first version.
-- `sort::sort` taking a `Slice`: it would break every caller, for what the `Slice` methods already give.
-- An in-place stable sort, Zig's block sort after WikiSort or Go's `SortStableFunc`: it needs no buffer, but moves the elements many more times than a buffered merge, and `OUT_OF_MEMORY` with the elements unchanged, or `sort_stable_scratch`, covers the case where memory is short.
-- Insertion up to 20 elements, as Rust's stable sort does: from 12 to 20 `int`s it took 1.37 to 1.96 times the small sort's time in plan `std-stable-sort`'s measurements (2026-12-06, Ryzen 9 7900), so the stable sort inserts only below 8.
-- Glidesort, driftsort's predecessor: faster on some inputs, but several times the code, which is why Rust replaced it with driftsort.
-- A merge sort alone, timsort's or powersort's: it merges random input that driftsort sorts by a stable quicksort.
-- Self-relative references (`Rel32<T>`, an offset from the field's own address): copying the struct or calling a method on a temporary receiver breaks them silently, and Cove cannot forbid either (NOTES.md, "Types that cannot be copied").
+- An inline first segment for `SegmentedList`, as Zig's `SegmentedList(T, prealloc_item_count)` has: elements inside the struct would move with it, which breaks the one promise the type exists for. `SmallList` serves short lists that want inline storage.
+- Fixed-size chunks for `SegmentedList`, as `std::deque`'s 512 bytes: an index is a shift and a mask instead of a count of leading zeros. But the table of chunks grows with the list, one pointer per chunk, and is copied as it grows. In an arena, that is the waste the type exists to avoid.
+
+### Pools
+
+**Why.** `std::pool` gives linked structures 4-byte links. A `Handle<T>` is a slot index into a `Pool<T>`, so a tree node with two links and an `int` shrinks from 24 to 12 bytes. The prototype of the research report `goose-performance` measured links of that size as self-relative offsets. They halved a list's nodes. The list's traversal was 2.4 times faster where that brought the list under the L3 cache, 1.26 times at 64 MB, and no faster when walked in order, in noisy runs. Handles were not measured against pointers.
+
+A step through a handle reads the slots' pointer and the link. Unlike an offset from the link's own address, a handle stays correct when the node is copied.
+
+**Cost.** A `Pool` is 40 bytes on 64-bit targets, and its slots are each the item's size rounded up to a multiple of 4. `at(h)` reads the slots' pointer and indexes from it, and each `add` compares the free list's head with the slots' count.
+
+**Not chosen.**
+
+- Self-relative references (`Rel32<T>`, an offset from the field's own address): copying the struct or calling a method on a temporary receiver breaks them silently. Cove cannot forbid either (NOTES.md, "Types that cannot be copied").
+- Generation counters in handles and slots: they double a handle to 8 bytes and add a compare to every access. Goose has none either, and a stale handle reads a wrong value of the right type, inside the pool.
+
+### Hashing and checksums
+
+**Why.** `std::hash`'s trait `Hash` has one `inline` method, so a monomorphized map's copy calls its key type's hash, and can inline it. An integer or pointer hashes with one folded multiply. That is the cheapest hash whose low and high bits are both well mixed, as a Swiss table's bucket and tag need.
+
+`Str` keys take foldhash's string hash: one folded multiply up to 16 bytes, and its long path above. It hashed faster than rapidhash at every length measured, 17 to 65,536 bytes. `hash::rapidhash` stays for stored hashes, since its outputs are published. SipHash, which resists keys chosen to collide, is opt-in through the key type, since it costs every lookup.
+
+`crc32::update`'s portable code braids three lanes of 8-byte words, each through its own chain of table loads, where slice-by-8 had one chain. That made it 2.1 times as fast as slice-by-8 at 1 KiB and above, in plan `std-crc32-speed`'s measurements (2026-12-05, Ryzen 9 7900). On x86-64 it folds with carry-less multiplies 512, 256 or 128 bits wide, the widest the processor runs. It asks the processor at each call, unless the build's flags fix the fold. No `-march=x86-64-vN` level enables even PCLMULQDQ, so with compile-time choice alone a default build would run the tables. On AArch64 it runs the CRC32 instructions when the flags enable them.
+
+| Work | std | Other | Measured in |
+| --- | --- | --- | --- |
+| a checksum of 4 KiB | 71.69 ns | crc32fast: 89.09 | [How std compares](performance.md#results), default flags, each pair together |
+| a checksum of 4 KiB | 71.36 ns | libdeflate: 256.76 | the same |
+
+The portable braid took 743.72 ns in std's `checksums_4_kib` benchmark (2026-12-06, Ryzen 9 7900).
+
+**Cost.** An integer's or pointer's hash is two XORs and a folded multiply. A `Str`'s hash is inline, with one multiply, a shift and an XOR up to 16 bytes, and a call above. `rapidhash` is inline with two multiplies up to 16 bytes under a constant seed, and a call above with one more multiply per 16 bytes. `crc32::update` is a call, with 24 table loads in three chains per 24 bytes and 16 KiB of tables. On x86-64 it adds the following, none of which a build whose flags enable VPCLMULQDQ and AVX-512 pays, nor one that defines `COVE_STD_NO_RUNTIME_SIMD`, which runs the fold its flags enable:
+
+- a test of the processor's features per call, about 0.4 ns below 64 bytes and nothing measurable above, in plan `std-crc32-speed`'s measurements (2026-12-05, Ryzen 9 7900);
+- two carry-less multiply instructions per register of the fold's width;
+- libgcc's `__cpu_indicator_init`, 4.3 KiB of code that runs up to 13 `CPUID` or `XGETBV` instructions once at startup.
+
+**Not chosen.**
+
 - SipHash as the default hash, as Rust has it: every lookup would pay for resistance to chosen keys that most maps do not need.
-- rapidhash for `Str` keys: two multiplies in a chain up to 16 bytes where foldhash has one, and slower above at every length measured; it spreads keys that differ only in their last bytes as well as the chosen hash does with its last xor-shift (plan `std-short-str-hash`, 2026-12-09).
-- foldhash's one multiply without a last step: keys that differ only in their last bytes, such as `user_0001` to `user_9999`, crowded into few groups for some prefixes, and a lookup took up to 78% longer.
-- A second multiply to spread such keys: what the plan saves; `h ^ h >> 48` spreads them for a shift and an XOR.
-- A cursor passed by address (`m.next(&at)`), std's first form: a `size_t` cannot carry a group's mask, nor an ordered map's node and index.
-- A walk that keeps a pointer to its container: a write through an element makes the loop reload the container's fields.
-- A bit-set walk whose `next()` returns the element or `NOT_FOUND`, std's first form: the C compiler kept the index as a value of its own, and a walk of a half-full set took 14 to 18% longer than `while (it.next(&i))` (350,000 to 354,000 ns against 294,000 to 304,000 at default flags, 252,000 to 256,000 against 217,000 to 225,000 with `x86-64-v3`, 2026-12-09).
-- Callbacks (`m.each(f)`), as Go's range-over-func: without closures, the loop's state would go through a `void *`.
-- Iteration for `Pool`: a bit per slot cost every `add` and `remove` 30 to 55% in a C model (2026-12-06), for a walk that most pools never take.
-- The identity hash for integers, as C++'s `std::hash<int>` is: a Swiss table takes its bucket from the low bits and its tag from the top bits, so consecutive integers would share tags in consecutive buckets.
-- CRC-32 inside `std::hash` itself: it has target files, so a leaf of its own, `std::hash::crc32`, keeps them small, and a program that only checksums holds no `std::string`.
+- rapidhash for `Str` keys: two multiplies in a chain up to 16 bytes where foldhash has one, and slower above at every length measured. It spreads keys that differ only in their last bytes as well as the chosen hash does with its last xor-shift (plan `std-short-str-hash`, 2026-12-09).
+- foldhash's one multiply without a last step: keys that differ only in their last bytes, such as `user_0001` to `user_9999`, crowded into few groups for some prefixes. A lookup took up to 78% longer.
+- A second multiply to spread such keys: what the plan saves. `h ^ h >> 48` spreads them for a shift and an XOR.
+- The identity hash for integers, as C++'s `std::hash<int>` is: a Swiss table takes its bucket from the low bits and its tag from the top bits. Consecutive integers would share tags in consecutive buckets.
+- CRC-32 inside `std::hash` itself: it has target files, so a leaf of its own, `std::hash::crc32`, keeps them small. A program that only checksums holds no `std::string`.
 - Slice-by-16 for CRC-32's portable code, crc32fast's fallback: 16 KiB of tables like the braid, and 1.7 times as slow at 4 KiB in plan `std-crc32-speed`'s measurements (2026-12-05, Ryzen 9 7900).
 - A function pointer to CRC-32's fold, set at the first call: no faster than the test per call from 32 bytes up, and a mutable global.
-- An `ifunc` resolver for CRC-32's fold: the attribute's string is not mangled, so the resolver would need an `[[export]]` name, a global C name in every program that imports the leaf; every call would go through the PLT, and musl has no `ifunc`.
-- A 16-byte vector test for ASCII in `utf8::validate`'s portable path: it was faster on long ASCII, but it tests 16 bytes before every character, and on Cyrillic it measured 1.9 times as slow as the old `validate` in plan `std-simd-pass-text`'s measurements (2026-12-05, Ryzen 9 7900). The portable path now tests words 32 bytes a step instead, and only where its first word is ASCII, which costs a non-ASCII character one 8-byte test, as before.
-- An SSE2 Keiser–Lemire validator for x86-64 processors without SSSE3: SSE2 has no byte shuffle, which the lookups need, and simdutf has no such kernel either; with run-time choice, only processors from before 2006 would run it, and the SSE2 ASCII blocks already serve them for ASCII. On them, mixed text is estimated to validate up to half again as slowly, since the decoder asks `valid_prefix` at each ASCII byte and that call now tests the processor's features; it could not be measured here.
-- Keiser–Lemire in portable vectors, with no target file: its three tables are looked up by an index known only at run time, which portable vector types cannot express, so it needs `pshufb` or `tbl`.
-- Vectors alone for `Str::find`: 5.4 times slower than `memchr` when the needle's first byte is rare in plan `std-simd-pass-text`'s measurements (2026-12-05, Ryzen 9 7900), as glibc's `memchr` reads 32 or 64 bytes a step.
-- Two-Way for `Str::find`, which memchr's `memmem` uses for needles above 32 bytes and when its prefilter stops paying: it bounds the worst case to linear time, but it is about 150 lines, and no measured row needs it, so `find`'s worst case stays `len * needle.len` (deferred by the user, 2026-12-06).
+- An `ifunc` resolver for CRC-32's fold: the attribute's string is not mangled, so the resolver would need an `[[export]]` name, a global C name in every program that imports the leaf. Every call would go through the PLT, and musl has no `ifunc`.
+
+### Sorting
+
+**Why.** `std::sort` is generic over `ops::Ord`, so each element type gets a copy whose comparison is C's `<` or a direct call of the type's `compare`. The C compiler inlines that call, where `qsort` calls a function pointer per comparison.
+
+`sort::sort_with` sorts by a comparator, a pointer to a function. `sort::search_with` searches by one between an element and a key of any type. Each function passed gets its own copy (spec 8.5), so a comparator of the calling module, or any with link-time optimization, inlines as `<` does.
+
+The sort sends short ranges to ipnsort's sorting networks, whose comparators are selects rather than branches, then to insertion and a merge of the two halves.
+
+`sort::sort_stable` ports driftsort, Rust's stable sort. It does four things:
+
+- It finds the runs already in order, or leaves short stretches as unsorted runs while the scratch holds two of them.
+- It merges the runs in powersort's order.
+- It sorts the unsorted runs by a stable quicksort through the scratch.
+- Below 33 elements, it runs a small sort of 4- and 8-element networks, insertion and a bidirectional merge.
+
+| Work | std | Other | Measured in |
+| --- | --- | --- | --- |
+| `sort`, 100000 random `int`s | 920815.56 ns, 7.45 times faster | glibc's `qsort`: 6857300.00 | [How std compares](performance.md#results), default flags |
+| `sort_with`, 100000 random `int`s descending | 947252.19 ns | C++'s `std::sort` with a lambda: 3531947.50 | the same, each pair together |
+| `sort_with`, 100000 random `int`s descending | 918070.12 ns | Rust's `sort_unstable_by`: 872518.69 | the same, each pair together |
+| `sort`, 30 random `int`s | 58 ns | the sort before the networks, which insertion-sorted ranges of up to 20: 200 | std's `sorts_30_ints` benchmark, 2026-12-06, Ryzen 9 7900 |
+
+[How std compares](performance.md#results) times `sort_stable` on 100000 random `int`s against three other sorts, each pair together, at default flags:
+
+| Compared with | `sort_stable` | The other sort |
+| --- | --- | --- |
+| Rust's `sort` | 1215421.94 ns | 1195447.19 ns |
+| C++'s `std::stable_sort` | 1218679.50 ns | 2550238.25 ns |
+| `qsort` | 1210925.75 ns | 6980520.00 ns |
+
+Its prototype was faster than Rust's `sort` on 32-byte records (Rust's time 1.05 to 1.16 times its own) and on strings (1.00 to 1.05), in plan `std-stable-sort`'s measurements (2026-12-06, Ryzen 9 7900).
+
+**Cost.** `sort::sort` allocates nothing. It nests at most `2 * floor(log2 n) + 1` partitioning calls, the last of which turns to heapsort. It takes a buffer of 32 elements, at most 4,096 bytes, on the stack for its small sort. Each module that sorts a type holds a copy of the sort for it.
+
+`sort::sort_stable` needs a scratch of up to `n` elements, at least `n - n / 2`:
+
+- below 8 elements none, since it inserts;
+- then a 4,096-byte stack buffer when that holds the scratch;
+- else one allocation and one free, through the caller's allocator or `mem::heap`.
+
+On one run, ascending or strictly descending, it makes `n - 1` comparisons. `sort::sort_stable_scratch` takes the caller's buffer and allocates nothing.
+
+**Not chosen.**
+
+- `sort::sort` taking a `Slice`: it would break every caller, for what the `Slice` methods already give.
+- An in-place stable sort, Zig's block sort after WikiSort or Go's `SortStableFunc`: it needs no buffer, but moves the elements many more times than a buffered merge. `OUT_OF_MEMORY` with the elements unchanged, or `sort_stable_scratch`, covers the case where memory is short.
+- Insertion up to 20 elements, as Rust's stable sort does: from 12 to 20 `int`s it took 1.37 to 1.96 times the small sort's time in plan `std-stable-sort`'s measurements (2026-12-06, Ryzen 9 7900). So the stable sort inserts only below 8.
+- Glidesort, driftsort's predecessor: faster on some inputs, but several times the code, which is why Rust replaced it with driftsort.
+- A merge sort alone, timsort's or powersort's: it merges random input that driftsort sorts by a stable quicksort.
+- A vector sort for arithmetic keys in `sort`'s small sort, AVX-512 or Neon: it needs the element type, which needs specialisation (spec 8).
+- A plain function-pointer comparator for `sort_with`, without `inline`: one copy of the generic would serve every comparator of an element type, so the C compiler would inline it only while a module used one. A typed comparator trait needs traits with type parameters, which Cove does not have.
+
+### Heaps and deques
+
+**Why.** `std::heap`'s `Heap<T>` gives the least element first by `ops::Ord`, as the searches, timers and event queues that use a priority queue want it. `Reverse<T>` gives the greatest first. `Heap<T>` is a 4-ary heap, with half the levels of the binary heaps of Rust, libstdc++ and Zig. It finds the least of 4 adjacent children by selects two compares deep. Its `pop` is Floyd's, which moves the free place to a leaf before the last element moves up, saving a compare per level.
+
+| Work | std | Other | Measured in |
+| --- | --- | --- | --- |
+| 100,000 random `int`s pushed and popped | 2994724.00 ns | Rust's `BinaryHeap`: 3535786.00 | [How std compares](performance.md#results), default flags, each pair together |
+| the same | 2982293.50 ns | `std::priority_queue`: 5638508.50 | the same |
+| building a heap of 100,000 pairs, then popping the least and pushing it back with a key no smaller a million times | 39636028.00 ns | `BinaryHeap`: 60638142.00 | the same |
+
+A vector minimum of the children, with SSE4.1 over 4 or AVX2 over 8, was slower than the selects in every case measured in plan `std-binary-heap`'s C prototype (2026-12-06, Ryzen 9 7900). So the module has no target files.
+
+`heapify_with`, `push_last_with` and `pop_to_last_with` take a comparator for the steps over a slice, each function passed getting its own copy as `sort_with`'s does. `heapify`, `push_last` and `pop_to_last` are those steps by `sort::less<T>`. They compiled to the same instructions as before in plan `std-heap-with`'s prototype (2026-12-08, clang 20, `-O2`).
+
+`std::deque`'s `Deque<T>` keeps a double-ended queue in one ring buffer of power-of-two capacity, with a front index and a length, so an index wraps with a mask. Rust's `VecDeque` takes any capacity and wraps by a compare and subtract. `Deque<T>` grows by resizing the block and moving the shorter run, through a function that takes and returns values, as `List`'s does.
+
+| Work | std | Other | Measured in |
+| --- | --- | --- | --- |
+| a queue of 1,000 `int`s, a pop | 0.71 ns | `VecDeque`: 1.43 | [How std compares](performance.md#results), default flags, each pair together |
+| the same | 0.72 ns | `std::deque`: 1.36 | the same |
+| 100,000 pushes at the back into an empty deque | 31346.89 ns | `VecDeque`: 46068.59 | the same, a figure that takes one of two levels from run to run ([Limits](performance.md#limits)) |
+
+Random reads are level with a hand-written C ring buffer, whose reads are the same instructions.
+
+**Cost.** A `Heap` is a `List`, 32 bytes on 64-bit targets. `push` and `pop` cost O(log₄ n) compares and moves, and allocate only as `List`'s `push` does. Each module that uses a heap of a type holds a copy of its methods.
+
+A `Deque` is 40 bytes on 64-bit targets. A push or pop is a compare, one store or load and two field updates, `at(i)` an add and a mask, and growth the allocator's `resize` and at most one copy of the shorter run. `reserve(n)` rounds up to a power of two, so a deque may hold up to twice what was reserved.
+
+**Not chosen.**
+
+- A decrease-key in `Heap`: each element's place would be kept in a second table, a store per level of every `push` and `pop` that every user pays. A search pushes again and skips the stale entry, which a 2007 study (UTCS TR-07-54) found faster for Dijkstra's search than a heap with decrease-key.
+- A SIMD minimum of a heap's children: slower than two scalar selects at every size measured, and it needs bare integer keys, not the records a queue holds.
+- A comparator inside `Heap<T>`: an `inline` parameter belongs to a call, not a struct, so a stored comparator is a function pointer called at every comparison. A key type with its own `ops::Ord`, as `Reverse<T>`, orders a `Heap` at no cost, and the `_with` steps over a `List` give a queue in any order.
+
+### Maps and sets
+
+**Why.** `std::map` is generic too, so each key type's hash and `==` are inlined into its copy of the probe loop, where a C hash table calls function pointers. Its layout is Abseil's control bytes with an 8-wide SWAR group. In a C prototype, that layout looked up identifier keys faster than Boost's 15-slot groups from 1,000 keys up to 10,000, and faster than ankerl's dense layout at 10,000.
+
+The group is a leaf with target files, chosen at compile time, as std's SIMD code is wherever the flags decide ([Instruction sets](build.md#instruction-sets)). On x86-64 one SSE2 compare and movemask match 16 slots. On AArch64 a Neon compare matches 8, as Abseil's does. The map measures as below. Its rows from How std compares have foldhash's string hash and the probe inlined into every lookup.
+
+| Work | std | Other | Measured in |
+| --- | --- | --- | --- |
+| identifier keys, 10,000, a hit | 9.9 ns | Boost's 15-slot groups: 12.7; ankerl's dense layout: 16.1 | plan `std-map`'s C prototype, committed 2026-12-04, Ryzen 9 7900 |
+| 1,000 integer keys, hits | SSE2 group: 0.845 times SWAR's time | SWAR group | a scratch benchmark of plan `std-simd-pass-leaves`, 2026-12-05, Ryzen 9 7900 |
+| 1,000 integer keys, misses | SSE2 group: 0.808 times SWAR's time | SWAR group | the same |
+| a `Map<Str, uint32_t>` of 10,000 identifiers, a hit | 5.37 ns | Rust's `HashMap` with foldhash: 5.91 | [How std compares](performance.md#results), default flags, each pair together |
+| the same, a miss | 2.87 ns | the `HashMap`: 3.04 | the same |
+| the same, a hit | 5.60 ns | Abseil's `flat_hash_map`: 11.52 | the same |
+| the same, a miss | 3.00 ns | `flat_hash_map`: 7.35 | the same |
+| keys of 17 to 51 bytes, a hit | 7.24 ns | the `HashMap`: 7.96 | the same |
+| keys of 17 to 51 bytes, a miss | 4.34 ns | the `HashMap`: 4.43 | the same |
+
+`std::set` shares the map's table, which is not generic over the slot, and pays nothing for values.
+
+`std::ordered` is a B-tree of 512-byte nodes. Each node is scanned from the left to the first key not less. Its slots hold whole entries, so that a walk reads them in order.
+
+| Work | std | Other | Measured in |
+| --- | --- | --- | --- |
+| an `OrderedMap<uint64_t, uint64_t>` of 1,000,000 random keys, a hit | 155 ns | Abseil's `btree_map`: 183 | [How std compares](performance.md#results), default flags, each pair together |
+| the same, a hit | 149 ns | Rust's `BTreeMap`: 210 | the same |
+| the same, a hit | 154 ns | C++'s `std::map`: 282 | the same |
+| the same, a hit | 161 ns | Zig's `Treap`: 776 | the same |
+| a walk, per entry | 4.8 to 5.4 ns | `btree_map`, `BTreeMap`, `std::map` and `Treap`: 11.3, 16.9, 122 and 121 | the same |
+| a range of 16 entries from a key | 231 to 255 ns | the same four: 333, 494, 2,096 and 2,500 | the same |
+| identifier keys, a hit | 89.93 ns | `BTreeMap`: 86.77 | the same |
+
+On identifier keys, std is behind `BTreeMap` beyond the spreads in this pair, which [Limits](performance.md#limits) describes.
+
+**Cost.** A map lookup is a hash and usually one probe of a group of control bytes and one key comparison. A `Map` or a `Set` is 48 bytes on 64-bit targets, and its table is one block of `cap * (slot + 1)` bytes. A growth hashes every key again.
+
+An ordered map's lookup reads a few nodes, each scanned to the first key not less. An insert or remove moves the later slots of one node, and of a few more when a node splits or merges.
+
+**Not chosen.**
+
+- A portable group of 16 bytes in vector types, as the other portable SIMD code is: a vector compare has no movemask, and narrowing its lanes to a bit per slot took two multiplies per match. On 1,000 integer keys it took 1.06 times SWAR's time on hits and 1.41 on misses, in a scratch benchmark of plan `std-simd-pass-leaves` (2026-12-05, Ryzen 9 7900).
+- Boost's 15-slot groups with an overflow byte for `std::map`: misses end sooner in full tables, but the code is larger. At the compiler port's sizes, 1,000 to 10,000 keys, it measured slower.
+- ankerl's dense layout, the entries in one array beside an index: the fastest to iterate and the best up to about 1,000 keys. But its lookups are slower once the table leaves the L1 cache, since each takes two dependent loads.
+- A seed per map, as Rust's maps have: every hash would pay for a defence that only keys from untrusted input need. A key type whose `Hash` calls `hash::siphash13` opts in.
+- A `Set` as a `Map` with a one-byte value: C has no zero-size member, so every slot would carry the byte and its padding. A `Str` slot would grow from 16 to 24 bytes.
+- A red-black tree for `std::ordered`, C++'s `std::map`: a node and a pointer per key. At 1,000,000 keys, in plan `std-ordered-map`'s prototype, its hits took 3.3 times the B-tree's time and its walks 39 times (2026-12-06, Ryzen 9 7900).
+- A node's keys and values in separate arrays, as Rust's nodes keep them: a walk could not return one address per entry.
+- A SIMD search of a node for integer keys: in the same prototype, a vectorized count of the keys less took 1.22 times the linear search's time on a `uint64_t` map and 0.96 times on a set. Choosing it per key type needs specialisation.
+- A comparator stored in the map: every comparison would be an indirect call. A key type with its own `ops::Ord` gives any order, inlined.
+
+### Bit sets
+
+**Cost.** A `BitSet` is 32 bytes on 64-bit targets, with one bit per integer of its range in its words. `insert`, `remove`, `flip` and `contains` are a load, a shift and a store or a test. A walk is a `ctz` and an add per element, and a load per word.
+
+On x86-64, `BitSet::count()` runs AVX-512's `vpopcntq` where the processor has it, else Harley–Seal's carry-save adders, one popcount per 64 words. It asks the processor at each call, unless the flags enable VPOPCNTDQ or the build defines `COVE_STD_NO_RUNTIME_SIMD`. A program that calls it then holds libgcc's `__cpu_indicator_init`.
+
+| Work | std | Other | Measured in |
+| --- | --- | --- | --- |
+| `count()` on 1,048,576 bits, on a Ryzen 9 7900, where it chooses `vpopcntq` | 0.88 to 0.93 µs | C++'s and Rust's popcount per word: 6.2 to 6.5 µs | [How std compares](performance.md), default flags, 2026-12-10, at commit 4794612f |
+| the same, with `COVE_STD_NO_RUNTIME_SIMD`, which runs SSE2 Harley–Seal | 2.6 to 3.1 µs | | `cove test --bench` of `tests/std` in plan `std-bit-set`'s measurements, 2026-12-08 |
+| a walk of a half-full set, at default flags | `while (it.next(&i))`: 294,000 to 304,000 ns | std's first form, whose `next()` returns the element: 350,000 to 354,000 ns | 2026-12-09 |
+| the same, with `x86-64-v3` | 217,000 to 225,000 ns | the first form: 252,000 to 256,000 ns | the same |
+
+**Not chosen.**
+
+- A bit-set walk whose `next()` returns the element or `NOT_FOUND`, std's first form: the C compiler kept the index as a value of its own. A walk of a half-full set took 14 to 18% longer than `while (it.next(&i))`, as the table above shows.
+- A fixed-size `BitSet<N>`: it needs integer type parameters (spec section 9). A `BitSet` resized once, from an arena, serves meanwhile.
+- Compressed bitmaps such as Roaring: another structure, for sparse sets over a large range, not a replacement for a dense bit set.
+
+### Strings and text
+
+**Why.** `std::string` and `std::text` treat strings as bytes, conventionally UTF-8, with a checked `Utf8` made only by validation or by a conversion whose output is valid UTF-8. A `String` is always null-terminated, keeps short contents inline and takes its blocks from a `std::mem` allocator. A failed allocation returns `OUT_OF_MEMORY` from `std::error`, which must-use makes the caller check.
+
+`append`'s body is small, and its growth is a call of an out-of-line function. `String` keeps its inline bytes inside the struct. With it, an `inline` growth path or an inline copy of short data made gcc 13 stop inlining `append` in measured C versions. Those versions then ran up to 1.7 times slower, in plan `string-update`'s measurements (2026-11-23, gcc 13.3 and clang 18.1).
+
+`append` tests the heap bit once and stores the terminator before `memcpy`. It does so because a `char` store may alias the bit's word, and a terminator stored after the copy had its address loaded again after the call. With both changes, building a long string got 1.5 times faster with gcc 13.3 and clang 18.1, in plan `string-append`'s measurements (2026-11-24, Ryzen 9 7900). Growth rounds the capacity up to fill glibc's `malloc` chunk. So strings built from pieces took 4 to 9% less memory in the research report `string-performance` (2026-11-23, Ryzen 9 7900).
+
+`utf8::validate` asks the leaf `std::text::utf8::scan` for a prefix it knows valid, and decodes the rest. On x86-64 the leaf tests whole 64-byte blocks for ASCII with SSE2. From the first block that is not all ASCII, it runs John Keiser's and Daniel Lemire's validator, simdutf's lookup algorithm, with AVX2 or SSSE3, the widest the processor runs. Each kernel skips an ASCII run in a loop of its own.
+
+No `-march=x86-64-vN` level below v3 enables AVX2, so a default build asks the processor per call. The user decided this on 2026-12-06: compile time where the flags decide, run time where they cannot, and `COVE_STD_NO_RUNTIME_SIMD` to turn the asking off ([Instruction sets](build.md#instruction-sets)). On AArch64 the leaf runs the validator in Neon. Elsewhere it tests ASCII in 8-byte words, 32 bytes a step, the last word overlapping.
+
+| Work | std | Other | Measured in |
+| --- | --- | --- | --- |
+| validating 64 KiB of ASCII with an é every 1 KiB | 542.14 ns | simdutf: 762.57 | [How std compares](performance.md#results), default flags, each pair together |
+| the same | 542.19 ns | `str::from_utf8`: 1,983.66 | the same |
+| the same, before the plan | 1,960 to 1,981 ns | | plan `std-text-speed`'s measurements, 2026-12-06, Ryzen 9 7900 |
+| validating 64 KiB of Cyrillic | the AVX2 kernel: 2,730 to 3,300 ns | std before the plan: 32,600 | the same |
+
+The 1,983.66 of `str::from_utf8` is the higher of the two levels it takes between runs: 1,251.16 and 1,265.87 in its other runs at default flags. A loop of 64 bytes a step also ends a code-layout swing: the old 8-byte loop ran at half speed in builds where it crossed a 64-byte line.
+
+`utf8::count` counts in the same leaf. On x86-64 from 32 bytes, it counts 128 bytes a step in AVX2 where the validator's kernel is AVX2, chosen in the same way, its last bytes one masked register that ends at the text's end. Elsewhere, and below 32 bytes, it counts 16 bytes a step in portable vectors, then 8-byte words with a masked last word. SSSE3 adds nothing to a count, so a processor without AVX2 runs the portable code.
+
+| Work | std | Other | Measured in |
+| --- | --- | --- | --- |
+| counting 64 KiB of Cyrillic | 446 to 456 ns | simdutf: 463 to 477 | [How std compares](performance.md) |
+| the same | 446 to 456 ns | Rust's `chars().count()`: 1,778 to 1,799 | the same |
+| the same, by the portable vectors alone | 805 to 852 ns | | before plan `std-utf8-count-speed`, 2026-12-06, Ryzen 9 7900 |
+
+Texts from 7 bytes up count at or close to simdutf's time, in plan `std-utf8-count-speed`'s measurements (2026-12-06). `ascii::equals_ignore_case` takes 16 bytes a step in portable vectors. On 4 KiB that takes 0.06 times the time of its byte loop, in plan `std-simd-pass-text`'s measurements (2026-12-05, Ryzen 9 7900).
+
+`Str::find` works in three stages:
+
+- It tests the needle's first and last bytes at its first candidate.
+- It lets `memchr` skip on the rarer byte of the pair that the Rust crate `memchr`'s rank table rates rarest.
+- Once candidates come closer than 512 bytes apart on average, it hands the rest to a pair search of 64 starts a step, in AVX2 when the processor has it. There, that search starts to beat `memchr` restarting at each one.
+
+The search lives in the leaf `std::string::search`, written in vector types. On x86-64 the leaf reads `nmmintrin.h`, SSE4.2's header, for `find_any`'s byte shuffles and `pcmpestri`, which vector types cannot write. It does not read `immintrin.h`, nine times its size. A check that finds the header cache warm takes 0.05 s either way (2026-12-07, Ryzen 9 7900). A first `cove check` of a file importing `std::string`, with the release `cove`, takes:
+
+| Header | First check |
+| --- | --- |
+| none | 0.31 s |
+| `nmmintrin.h` | 0.59 s |
+| `immintrin.h` | 2.7 to 4.8 s |
+
+`Str::rfind` runs the same stages from the end, with a pair search of its own. `Str::find_any` compares a set of up to 3 bytes byte by byte. It looks larger ones up in Wojciech Muła's nibble tables, 32 to 128 bytes a step with AVX2, and a text below 32 bytes with SSE4.2's `pcmpestri`.
+
+| Work | std | Other | Measured in |
+| --- | --- | --- | --- |
+| `find`: "tehn", whose rarest bytes are frequent, nowhere in 64 KiB of words | 721.96 ns | `memchr::memmem`: 862.40 | [How std compares](performance.md#results), default flags, each pair together |
+| `find`: "the zebra" | 5,582 to 5,813 ns before the plan, 415 to 428 after it | `memchr::memmem`: 815 to 831 | plan `std-text-speed`'s measurements |
+| `rfind`: "tehn" nowhere in 64 KiB of words | 725.81 ns | `memchr::memmem::rfind`: 25,762.88 | [How std compares](performance.md#results), default flags, each pair together |
+| the same | 730.97 ns | `str::rfind`: 22,768.60 | the same |
+| `find_any`: none of "xyz" | 706.94 ns | `memchr::memchr3`: 633.94 | the same |
+| `find_any`: none of 8 bytes | 1,461.61 ns | `strcspn`: 2,611.70 | the same |
+
+`String`'s `compare` picks each string's layout with masks and compares 8-byte words. Plan `std-string-additions` measured `sort::sort<String>` against Rust's `sort_unstable`:
+
+| Work | std | Other | Measured in |
+| --- | --- | --- | --- |
+| `sort::sort<String>`, 100,000 random strings | 5.25 ms | Rust's `sort_unstable`: 5.96 | plan `std-string-additions`'s measurements, 2026-12-06, Ryzen 9 7900 |
+| the same, identifiers that share prefixes | 7.38 ms | Rust's `sort_unstable`: 6.66 | the same |
+
+**Cost.** A `String` is 32 bytes on 64-bit targets, with 22 inline. A program that imports `std::string` also holds the C files of `std::error`, `std::mem` and `std::list`, whose growth function its `reserve` calls.
+
+`utf8::validate` below 64 bytes does no block work, so a short text costs the portable words. On x86-64, a text with a block that is not all ASCII costs a test of the processor's features per call of the kernel, unless the flags enable AVX2 or the build defines `COVE_STD_NO_RUNTIME_SIMD`. So does each `utf8::count` from 32 bytes, and each pair search of `Str::find`. Unless one of those holds, a program that imports `std::string` or `std::text::utf8` holds libgcc's `__cpu_indicator_init` and runs it at startup, as one that calls `crc32::update` does.
+
+`Str::find` ranks the needle only after its first candidate fails, about 0.4 to 0.5 ns per needle byte. A program that imports `std::string` holds memchr's 256-byte rank table. Both are from plan `std-text-speed`'s measurements (2026-12-06, Ryzen 9 7900). `Str::rfind` costs what `find` does, from the end. `Str::find_any` builds its set at every call, about 1 to 4 ns. On x86-64 a text below 32 bytes costs a test of SSE4.2 per call, unless the flags enable it, as `-march=x86-64-v2` and above do, or the build defines `COVE_STD_NO_RUNTIME_SIMD`. `String`'s `compare` picks each string's layout with masks rather than a branch and compares 8 bytes a step.
+
+**Not chosen.**
+
+- A string type per encoding, or a trait over encodings: strings are bytes, and other encodings are handled by conversion functions.
+- Aborting on a failed allocation, as rapidstring's unchecked growth effectively does: the caller gets a result it must check.
+- A 40-byte `String`, the allocator pointer beside a 30-byte inline buffer: 25% larger. It is faster on strings of 23 to 30 bytes, which it keeps inline, and slower over large collections of short strings. Sorting a million short `String`s took 1.3 times as long in plan `string-update`'s measurements (2026-11-23, gcc 13.3 and clang 18.1).
+- Inline compares and copies of short strings before `memcmp` and `memcpy`, as Goose does: in plan `string-update`'s measurements (2026-11-23, gcc 13.3 and clang 18.1), equality gained at most 9% with clang and 2% with gcc at `-O2`. A short copy inside `append` cost gcc its inlining.
+- A 16-byte vector test for ASCII in `utf8::validate`'s portable path: it was faster on long ASCII, but it tests 16 bytes before every character. On Cyrillic it measured 1.9 times as slow as the old `validate` in plan `std-simd-pass-text`'s measurements (2026-12-05, Ryzen 9 7900). The portable path now tests words 32 bytes a step instead, and only where its first word is ASCII, which costs a non-ASCII character one 8-byte test, as before.
+- An SSE2 Keiser–Lemire validator for x86-64 processors without SSSE3: SSE2 has no byte shuffle, which the lookups need, and simdutf has no such kernel either. With run-time choice, only processors from before 2006 would run it, and the SSE2 ASCII blocks already serve them for ASCII. On them, mixed text is estimated to validate up to half again as slowly, since the decoder asks `valid_prefix` at each ASCII byte and that call now tests the processor's features. It could not be measured here.
+- Keiser–Lemire in portable vectors, with no target file: its three tables are looked up by an index known only at run time, which portable vector types cannot express. So it needs `pshufb` or `tbl`.
+- Vectors alone for `Str::find`: 5.4 times slower than `memchr` when the needle's first byte is rare, in plan `std-simd-pass-text`'s measurements (2026-12-05, Ryzen 9 7900), as glibc's `memchr` reads 32 or 64 bytes a step.
+- Two-Way for `Str::find`, which memchr's `memmem` uses for needles above 32 bytes and when its prefilter stops paying: it bounds the worst case to linear time, but it is about 150 lines. No measured row needs it, so `find`'s worst case stays `len * needle.len` (deferred by the user, 2026-12-06).
 - Two-Way or Rabin–Karp for `Str::rfind`, as memchr's reverse finder `FinderRev` runs them: it has no prefilter, and took 15 to 68 times `rfind`'s time on the needles measured in plan `std-string-additions`'s measurements (2026-12-06, Ryzen 9 7900).
 - `pcmpistri` for `Str::find_any`, as glibc's `strcspn` uses it: it stops at a zero byte, so it needs a terminated text, which a `Str` is not. `pcmpestri` past 31 bytes of text or 16 bytes of set: it reads 16 bytes a step where the nibble tables read 32 to 128, and holds no more than 16 bytes of set.
-- `find_any`'s nibble tables written to an array and loaded as vectors: byte stores read back by one 16-byte load cannot be forwarded, so the load waits for the cache, and a call on a 72-byte text took 41 cycles against about 10 with the tables built in four 64-bit integers, in the same measurements.
-- A keyed `string::sort` for `String` arrays, sorting 8-byte prefixes with views and indexes and then moving the strings: 2.3 times as fast as Rust's `sort_unstable` on random strings with its buffers reused, but 0.86 of its speed on identifiers that share prefixes with a fresh allocation per call, whose 5.6 MB cost about 2 ms in page faults, for about 45 more lines, in the same measurements.
-- A profile key for turning run-time SIMD selection off: std's target files already choose by `#if` on the compiler's macros, and a build's `cflags` reach both the C compiler and the `#if` lines, so `-DCOVE_STD_NO_RUNTIME_SIMD` needs no compiler change, where a key would add driver code only to pass the same `-D` on.
-- A portable group of 16 bytes in vector types, as the other portable SIMD code is: a vector compare has no movemask, and narrowing its lanes to a bit per slot took two multiplies per match, so on 1,000 integer keys it took 1.06 times SWAR's time on hits and 1.41 on misses in a scratch benchmark of plan `std-simd-pass-leaves` (2026-12-05, Ryzen 9 7900).
-- A vector sort for arithmetic keys in `sort`'s small sort, AVX-512 or Neon: it needs the element type, which needs specialisation (spec 8).
-- A plain function-pointer comparator for `sort_with`, without `inline`: one copy of the generic would serve every comparator of an element type, so the C compiler would inline it only while a module used one; and a typed comparator trait needs traits with type parameters, which Cove does not have.
-- Boost's 15-slot groups with an overflow byte for `std::map`: misses end sooner in full tables, but the code is larger, and at the compiler port's sizes, 1,000 to 10,000 keys, it measured slower.
-- ankerl's dense layout, the entries in one array beside an index: the fastest to iterate and the best up to about 1,000 keys, but slower lookups once the table leaves the L1 cache, since each takes two dependent loads.
-- A seed per map, as Rust's maps have: every hash would pay for a defence that only keys from untrusted input need; a key type whose `Hash` calls `hash::siphash13` opts in.
-- A `Set` as a `Map` with a one-byte value: C has no zero-size member, so every slot would carry the byte and its padding, and a `Str` slot would grow from 16 to 24 bytes.
-- Generation counters in handles and slots: they double a handle to 8 bytes and add a compare to every access. Goose has none either, and a stale handle reads a wrong value of the right type, inside the pool.
-- A decrease-key in `Heap`: each element's place would be kept in a second table, a store per level of every `push` and `pop` that every user pays; a search pushes again and skips the stale entry, which a 2007 study (UTCS TR-07-54) found faster for Dijkstra's search than a heap with decrease-key.
-- A SIMD minimum of a heap's children: slower than two scalar selects at every size measured, and it needs bare integer keys, not the records a queue holds.
-- A comparator inside `Heap<T>`: an `inline` parameter belongs to a call, not a struct, so a stored comparator is a function pointer called at every comparison; a key type with its own `ops::Ord`, as `Reverse<T>`, orders a `Heap` at no cost, and the `_with` steps over a `List` give a queue in any order.
-- An inline first segment for `SegmentedList`, as Zig's `SegmentedList(T, prealloc_item_count)` has: elements inside the struct would move with it, which breaks the one promise the type exists for; `SmallList` serves short lists that want inline storage.
-- Fixed-size chunks for `SegmentedList`, as `std::deque`'s 512 bytes: an index is a shift and a mask instead of a count of leading zeros, but the table of chunks grows with the list, one pointer per chunk, and is copied as it grows, which in an arena is the waste the type exists to avoid.
-- A fixed-size `BitSet<N>`: it needs integer type parameters (spec section 9); a `BitSet` resized once, from an arena, serves meanwhile.
-- Compressed bitmaps such as Roaring: another structure, for sparse sets over a large range, not a replacement for a dense bit set.
-- A red-black tree for `std::ordered`, C++'s `std::map`: a node and a pointer per key; at 1,000,000 keys, in plan `std-ordered-map`'s prototype, its hits took 3.3 times the B-tree's time and its walks 39 times (2026-12-06, Ryzen 9 7900).
-- A node's keys and values in separate arrays, as Rust's nodes keep them: a walk could not return one address per entry.
-- A SIMD search of a node for integer keys: in the same prototype, a vectorized count of the keys less took 1.22 times the linear search's time on a `uint64_t` map and 0.96 times on a set, and choosing it per key type needs specialisation.
-- A comparator stored in the map: every comparison would be an indirect call; a key type with its own `ops::Ord` gives any order, inlined.
-- simdutf as the target files of `std::text::utf8`, so that every program validates with it: every program that touches UTF-8 would need the library and the C++ runtime; the SIMD pass gave `std::text::utf8` Cove's own vector code instead, Keiser–Lemire in the target files of `std::text::utf8::scan`.
-- simdutf's own error kinds (`SURROGATE`, `TOO_LARGE`, …) in `std::text::simdutf`'s results: the one-import switch needs the accelerator and its portable partner to report the same errors, and `std::text::simdutf::raw` gives them to the code that acts on them.
-- Short names such as `i32` and `u8`: they change no semantics and differ between targets (`i64` is `long` on Linux and `long long` on macOS), so they stay deferred (NOTES.md, "Fixed-width type names and a warning on C's integer types").
-- The vector names in `std::simd` or `std::vector`: the module also holds the scalar types and limits, and `std::types` says what it holds.
-- A format-string engine of std's own for every conversion, or `{}` placeholders: it would reimplement C's `printf`, floats in `%f`, `%e` and `%g` included, which `std::fmt` does not write; `Builder::printf` writes the conversions of diagnostics and generated code itself and hands the rest to `vsnprintf`.
-- A buffer inside `Writer`, as Zig's `std.Io.Writer` and {fmt}'s internal `buffer` keep, so that most writes skip the indirect call: eight writes through `Writer` built the diagnostic line in 30.94 ns against 9.75 for the builder's own appends in plan `std-string-builder`'s measurements (2026-12-06, Ryzen 9 7900), and code that knows its sink calls it directly.
-- `printf` on `Writer`: `vsnprintf`'s output cannot be streamed, so its tail would still need a buffer of the text's size, and one engine written against `Writer` took 41 to 46 ns where the builder's own took 25.58 in the same measurements.
-- Formats parsed at compile time, as Zig's `print` and {fmt}'s `FMT_COMPILE` do: Cove would have to lower a literal format to appends itself, a compiler feature, recorded in the roadmap.
-- A `Builder` that wraps `String`: 1.63 to 1.71 times slower, in the same measurements.
-- A capacity parameter on `fmt::format_double` and its siblings: every value's text fits in `fmt::BUFFER_SIZE` bytes, so a capacity would either be checked, a compare that no caller with such an array needs, or be trusted, and say nothing more.
-- Ryu and Dragonbox: Dragonbox overtook Ryu, and Żmij, a Schubfach-family algorithm with yyjson's single multiply, overtook Dragonbox, which is also larger; its author measured it 68% faster on dtoa-benchmark.
-- JavaScript's and Rust's layouts of a float: fixed up to 10^21 (`100000000000000000000`), or never scientific (`1e300` in 301 characters), give long texts for nothing; `std::fmt` takes {fmt}'s and Python's bounds and C's `e+16` exponent.
-- `100.0` for an integer value, as Python writes it: it marks a float for a reader at a byte's cost; a caller who needs a float literal can test the text for `.` and `e`.
-- `strtod` behind a facade for parsing: it reads the program's `LC_NUMERIC` locale, so after a `setlocale` it may read `1.5` as 1, it needs a null-terminated copy of a `Str`, and it reports through `errno`.
-- Clinger's fast path, one floating-point multiply or divide for short significands: its result depends on the rounding mode, which fast_float probes on every call, and Eisel–Lemire is correct for those texts too.
+- `find_any`'s nibble tables written to an array and loaded as vectors: byte stores read back by one 16-byte load cannot be forwarded, so the load waits for the cache. A call on a 72-byte text took 41 cycles against about 10 with the tables built in four 64-bit integers, in the same measurements.
+- A keyed `string::sort` for `String` arrays, sorting 8-byte prefixes with views and indexes and then moving the strings: in the same measurements, it was 2.3 times as fast as Rust's `sort_unstable` on random strings with its buffers reused. But it ran at 0.86 of its speed on identifiers that share prefixes with a fresh allocation per call, whose 5.6 MB cost about 2 ms in page faults. It cost about 45 more lines.
+
+### Numbers as text
+
+**Why.** `std::fmt` writes a float as the shortest decimal that reads back, through a port of Żmij. Żmij takes one multiply by a power of ten per conversion where Schubfach takes two or three, and its author has formally verified it. The port keeps its arithmetic exactly, since a slip would print wrong digits for values only an exhaustive check finds. Every float is checked, opt-in, against the C library's own conversions.
+
+The functions of `std::fmt` write into the caller's buffer of `fmt::BUFFER_SIZE` bytes, which every value's text fits, so they allocate nothing and check nothing. Appending to a `String` goes through such a buffer and `append`'s doubling. Integers are written four digits per step once their digits are counted, as Rust's itoa does. Decimal texts of up to 19 digits are read eight digits a step.
+
+Reading numbers back ports fast_float's Eisel–Lemire conversion: one 128-bit multiply by a power of ten, which a published proof shows needs no fallback for up to 19 significant digits. It shares the table of powers with formatting. Some longer texts the first 19 digits cannot decide. For those, `std::fmt` compares the digits with the point halfway between the results for the first 19 digits and the next number up, as fast_float's digit comparison does, but it reads only the digits down to that point's last. That makes it faster than `strtod` on long texts.
+
+Integer arithmetic alone, with no Clinger fast path, makes the result independent of the rounding mode a program sets. A parser reads a whole `Str`, so the common call tests one `Error` rather than an error and a length. A tokenizer finds a number's end before parsing it.
+
+| Work | std | Other | Measured in |
+| --- | --- | --- | --- |
+| `format_int` | 4.88 ns | `snprintf`'s `%lld`: 26.10 | [How std compares](performance.md#results), default flags, each pair together |
+| `format_double` | 16.48 ns | `%.17g`, which writes more digits: 312.14 | the same |
+| `parse_double` | 15.72 ns | `strtod`: 94.07 | [How std compares](performance.md#results), default flags, each pair together |
+| 781-digit texts at a halfway point | 0.49 µs | `strtod`: 1.04 | `tests/std`'s `against_strto` benchmark, in plan `std-parsing-follow-ups`'s measurements, 2026-12-05 |
+
+**Cost.** `fmt::format_double` is two 64×64→128-bit multiplies against a 10,672-byte table of powers of ten, one by 10 and a few compares. A program that imports `std::fmt` holds that table, unless link-time optimization, on by default in release builds, drops it unused.
+
+`fmt::parse_double` is one pass over the text and usually one such multiply. A text past 19 significant digits near a halfway point takes the exact path: about 700 bytes of stack, and about 0.5 µs at 781 digits, where `strtod` took 1.0 in plan `std-parsing-follow-ups`'s measurements (2026-12-05).
+
+**Not chosen.**
+
+- A capacity parameter on `fmt::format_double` and its siblings: every value's text fits in `fmt::BUFFER_SIZE` bytes. A capacity would either be checked, a compare that no caller with such an array needs, or be trusted, and say nothing more.
+- Ryu and Dragonbox: Dragonbox overtook Ryu, and Żmij, a Schubfach-family algorithm with yyjson's single multiply, overtook Dragonbox, which is also larger. Its author measured Żmij 68% faster on dtoa-benchmark.
+- JavaScript's and Rust's layouts of a float, fixed up to 10^21 (`100000000000000000000`) or never scientific (`1e300` in 301 characters): they give long texts for nothing. `std::fmt` takes {fmt}'s and Python's bounds and C's `e+16` exponent.
+- `100.0` for an integer value, as Python writes it: it marks a float for a reader at a byte's cost. A caller who needs a float literal can test the text for `.` and `e`.
+- `strtod` behind a facade for parsing: it reads the program's `LC_NUMERIC` locale, so after a `setlocale` it may read `1.5` as 1. It needs a null-terminated copy of a `Str`, and it reports through `errno`.
+- Clinger's fast path, one floating-point multiply or divide for short significands: its result depends on the rounding mode, which fast_float probes on every call. Eisel–Lemire is correct for those texts too.
 - A parser that returns how much of the text it read: every number the compiler reads is a whole string, and the common call would test a length besides the `Error`.
 - A leading `+`, whitespace, digit separators and hexadecimal floats: each is a decision about input std reads nowhere, and a form can be added later without breaking a caller.
-- fast_float's digit comparison as written: it computes its candidate again and reads up to 769 digits whatever the value; on the 781-digit halfway texts the design was first measured on, it took 0.85 µs where `strtod` took 0.63, in plan `std-parsing-follow-ups`'s measurements (2026-12-05).
+- fast_float's digit comparison as written: it computes its candidate again and reads up to 769 digits whatever the value. On the 781-digit halfway texts the design was first measured on, it took 0.85 µs where `strtod` took 0.63, in plan `std-parsing-follow-ups`'s measurements (2026-12-05).
 - An exact division of big integers, a quotient bit at a time, the first version: 4.4 µs on the benchmark's texts, where `strtod` took 1.0, in plan `std-parsing-follow-ups`'s measurements (2026-12-05).
 - Simple Decimal Conversion, as in Wuffs and Rust's `dec2flt`: it needs a decimal shifter and two generated tables, where the digit comparison needs neither.
+
+### Builders and writers
+
+**Why.** `std::string`'s `Builder` builds text in a block of its own, five words with the failure, rather than wrapping a `String`. A `String`'s fast paths test the heap bit and expect the inline layout, which suits short strings. A builder's text is usually longer, and a builder that wrapped a `String` was 1.63 to 1.71 times slower, in plan `std-string-builder`'s measurements (2026-12-06, Ryzen 9 7900).
+
+The appends of `Builder` return nothing. The first failure is kept in the builder, later appends do nothing, and `finish()` or `error()` reports it once. So a long run of appends is a compare and a `memcpy` each, with no test between them, and `finish()` hands its block to a `String` without a copy. `mem::failing` makes it a fixed buffer, which keeps a piece that does not fit as `OUT_OF_MEMORY`.
+
+`std::fmt` adds methods to the builder: numbers formatted straight into its spare room, and `printf`. `printf` copies literal bytes as it scans them, writes `%d`, `%u`, `%s`, `%.*s` and `%c` itself, and hands any other conversion, with the rest of the format, to `vsnprintf`.
+
+| Work | std | Other | Measured in |
+| --- | --- | --- | --- |
+| a diagnostic line by eight appends | 11.5 to 11.7 ns | Rust's `push_str` with `itoa`: 13.52 | [How std compares](performance.md#results), default flags, each pair together |
+| the same | 11.5 to 11.7 ns | `std::string` with `std::to_string`: 19.03 | the same |
+| the same line by one `printf` | 29.8 to 30.1 ns | `snprintf`: 60.35 | the same |
+| the same | 29.8 to 30.1 ns | {fmt}'s `format_to`: 68.67 | the same |
+| the same | 29.8 to 30.1 ns | Rust's `write!`: 44.22 | the same |
+| the same | 29.84 ns | Zig's `print`, whose format is parsed at compile time: 18.53 | the same |
+
+The appends are std's faster path. `string::Writer` is a context and a table of one function, `Allocator`'s shape. It serves code that writes to a sink it does not know: a `Builder` or an `io::FileWriter`, each keeping its own first failure.
+
+**Cost.** A `Builder` is 40 bytes on 64-bit targets. An append is a compare and a `memcpy`, and a number append a compare and the number's formatting. `printf` is a scan of its format, with one call of `vsnprintf` for a conversion it does not write, and two when the text does not fit. A program that imports `std::string` holds `Builder`'s growth function, and a write through a `Writer` is an indirect call.
+
+**Not chosen.**
+
+- A format-string engine of std's own for every conversion, or `{}` placeholders: it would reimplement C's `printf`, floats in `%f`, `%e` and `%g` included, which `std::fmt` does not write. `Builder::printf` writes the conversions of diagnostics and generated code itself, and hands the rest to `vsnprintf`.
+- A buffer inside `Writer`, as Zig's `std.Io.Writer` and {fmt}'s internal `buffer` keep, so that most writes skip the indirect call: code that knows its sink calls it directly. Eight writes through `Writer` built the diagnostic line in 30.94 ns, against 9.75 for the builder's own appends, in plan `std-string-builder`'s measurements (2026-12-06, Ryzen 9 7900).
+- `printf` on `Writer`: `vsnprintf`'s output cannot be streamed, so its tail would still need a buffer of the text's size. One engine written against `Writer` took 41 to 46 ns where the builder's own took 25.58, in the same measurements.
+- Formats parsed at compile time, as Zig's `print` and {fmt}'s `FMT_COMPILE` do: Cove would have to lower a literal format to appends itself, a compiler feature, recorded in the roadmap.
+- A `Builder` that wraps `String`: 1.63 to 1.71 times slower, in the same measurements.
+
+### Files and paths
+
+**Why.** `std::io` gives `stdio.h` readable names and methods, such as `file.write_line(s)` and `io::open_file(path, io::READ)`. It returns errors as values: an `Error` after the results, made from `errno` only when the C call failed. End of file stays C's `EOF`, `NULL` or short count.
+
+The text of `std::io` is a `Str`, written by `fwrite` with its length, as `std::string` takes text everywhere. A literal's length is counted at compile time, and a `String`'s length is known. Only a C string pays the `strlen` that `fputs` paid inside. Every `fwrite` still costs a call and stdio's checks, about 6 ns. glibc's lock does not explain that, since glibc skips the lock in a process of one thread. Only a buffer of std's own removes them. `io::FileWriter` keeps one in the caller's array, as Zig's `File.Writer` does, so it allocates nothing, and a write is a compare and a `memcpy` into it.
+
+| Work | std | Other | Measured in |
+| --- | --- | --- | --- |
+| eight writes a line | `fwrite`: 46.28 ns | `fputs`: 48.98 | plan `std-io-str`'s measurements, 2026-12-06, Ryzen 9 7900 |
+| a diagnostic line as eight pieces, through a `FileWriter` over 64 KiB | 11.40 ns | Rust's `BufWriter::write_all`: 11.23 | [How std compares](performance.md#results), default flags, each pair together |
+| the same | 11.36 ns | an `fwrite` per piece: 42.09 | the same |
+| a line and its newline | 3.53 ns | `BufWriter`: 3.27 | the same |
+| the same | 3.46 ns | `fputs` and `fputc`: 10.07 | the same |
+| `File::write_line` | 8.93 ns | `fputs` and `fputc`: 10.41 | the same |
+| a line formatted through `Builder::printf`, then `write` | 31.26 ns | `fprintf`: 66.49 | the same |
+| the same | 31.29 ns | `write!` on a `BufWriter`: 40.49 | the same |
+| the same | 31.61 ns | Zig's `print`, whose format is parsed at compile time: 19.77 | the same |
+
+A path is a `Str` too, as Zig's and Go's are. A function that takes one copies it with a null byte into a 4,096-byte `io::PathBuffer` on its own stack. That is Linux's own limit, so every path the system takes fits and nothing allocates. The function refuses a path that holds a null byte, which C would read cut short as another file's name. The copy took 5.6 to 6.4 ns on paths of 15 to 235 bytes, where a `stat` of a missing file took 1,068 ns, in plan `std-path-conventions`'s measurements (2026-12-06, Ryzen 9 7900, WSL2).
+
+`io::File` stays C's stream, shared with C code in the same process. Whole files are for descriptors, which read them 19 to 26% faster than stdio in the same measurements. `open_file` opens its streams close-on-exec, as Rust, Go and Zig open their files, so a program the process starts does not inherit them. `remove` and `rename`, which name files by path and touch no stream, are `std::fs`'s.
+
+**Cost.** A path costs a `memchr` and a `memcpy` of its bytes, about 6 ns, and 4 KiB of stack in the frame of the function that takes it. That function is not `inline`, so that its callers' frames stay small. A write tests the text's length, which the C compiler drops for a literal, and `read_line` adds a `strlen`.
+
+A `FileWriter` is 40 bytes on 64-bit targets, with the caller's buffer beside it. Its write is a compare and a `memcpy`, and its byte a compare and a store, with a call of an out-of-line function when the buffer must drain. A drain is one `write(2)` per buffer, after an `fflush` and a lock of the stream, which cost no system call when nothing else wrote to it. `std::io` reads `unistd.h` for it: about 30 to 40 ms of a cold build's first header read, and nothing once the header cache holds it (plan `std-filewriter-drain`'s measurements).
+
+**Not chosen.**
+
+- `const char *` text in `std::io`'s writes, its first form, or a second write for C strings beside the `Str` one: Cove has no overloading, so every write would have two names. `string::view(p)` costs what `fputs` paid.
+- A path type, always null-terminated as `String` is: the C call would be free, but every path built from a `Str`, such as a slice of another path or a join, would pay the same copy to become one. Every API would convert between the two.
+- `const char *` paths, or a second function for them: Cove has no overloading, so each operation would have two names. The copy is under 1% of the cheapest system call that takes a path.
+- A small stack buffer with a copy on the heap above it, as Rust's 384 bytes: in C, a 4 KiB buffer cost what a 384-byte one did, since clang adds no stack probes. `malloc`, a copy and `free` took 10.8 ns where the stack copy took 5.6.
+- A `File` over descriptors in place of C's stream, as Rust's and Zig's are: `stdout.printf` and C code's `printf` would write through stdio's buffer while std's writes went straight to the descriptor. Mixed output would come out of order, and every C library that takes a `FILE *` would need a second type.
+- Aliases in `std::io` for `remove` and `rename`, which moved to `std::fs`: one operation would have two names in two modules, and code would have a name to change later.
+- A buffer in `File`'s own writes: they keep stdio's order with every other stdio call on the stream, which a second buffer would break.
+- A `FileWriter` that flushes by itself, on every newline or when it goes out of scope as Rust's `BufWriter` does on `Drop`: Cove has no destructors. A flush per newline costs a system call a line, which is what makes Rust's `writeln!` to standard output slow. As with Zig's `File.Writer`, the program calls `flush()`.
+- Draining a `FileWriter` with `fwrite`, its first form: glibc's `fwrite` through a buffered stream fills the stream's buffer first. A drain of 64 KiB through the default 4 KiB buffer was two `write` calls and a 4 KiB copy. Writing a line and its newline took, in plan `std-filewriter-drain`'s measurements (2026-12-09, Ryzen 9 7900, WSL2):
+
+    | Drain | A line and its newline |
+    | --- | --- |
+    | `fwrite` | 4.06 to 4.19 ns |
+    | one `write` | 3.51 to 3.56 ns |
+    | Rust's `BufWriter` | 3.65 to 3.94 ns |
+
+- Telling programs to give a `FileWriter` an unbuffered stream with `setvbuf`: as fast, but every program would need the step, and `stdout`'s buffer is shared with the rest of the program.
+- Writing into the C library's `FILE` buffer through its fields, as {fmt} 11 and later do: the fields are glibc's private ones, musl's differ, and std's target files are chosen by architecture, not by C library.
+- `io::printf` and `File::printf` formatting through `std::fmt`'s `Builder::printf` over a stack array: a diagnostic line took 37.67 ns against `vfprintf`'s 73.54 in plan `std-io-str`'s measurements (2026-12-06, Ryzen 9 7900). But every program that imports `std::io` would compile `std::fmt`, which added 0.11 s to a cold build of a one-line program. `Builder::printf` with a `FileWriter` is faster still for code that formats a lot.
+- Re-exporting all of `stdio.h` from `std::io`: `std::io` is an API of its own, so it passes on only the six names that its functions and methods need with no other import (`FILE`, `stdout`, `EOF`, `size_t`, …).
+- End of file as an error for every read: every loop would handle an error at the end of every file. Only `read_exact`, which asks for a fixed number of bytes, treats an early end as one, as Rust's `read_exact` does.
+
+### The simdutf binding
+
+**Why.** `std::text::simdutf` is std's first binding, after `std::io`'s style: a facade over simdutf's C API. Its `validate` and `count` keep `std::text::utf8`'s names, signatures and results, and it passes on utf8's other names. So `import std::text::simdutf as utf8;` switches a program to it with one line. Its failures are `std::error`'s codes, not simdutf's kinds.
+
+Its raw C names stay reachable through `std::text::simdutf::raw`, a module that only imports the header. That module also links the C++ runtime, on a second `import c` line naming the same header, so that `-lstdc++` comes after `-lsimdutf`. A static `libsimdutf.a` is C++, and simdutf's pkg-config file does not list the runtime. The binding is opt-in, since it needs a library that Ubuntu 24.04 does not package, and nothing else in std imports it.
+
+**Cost.** A call of a `std::text::simdutf` function is its C call, inlined. A program that imports the module links simdutf's one object, about 660 KB of code with a static library, and the shared C++ runtime.
+
+**Not chosen.**
+
+- simdutf as the target files of `std::text::utf8`, so that every program validates with it: every program that touches UTF-8 would need the library and the C++ runtime. The SIMD pass gave `std::text::utf8` Cove's own vector code instead, Keiser–Lemire in the target files of `std::text::utf8::scan`.
+- simdutf's own error kinds (`SURROGATE`, `TOO_LARGE`, …) in `std::text::simdutf`'s results: the one-import switch needs the accelerator and its portable partner to report the same errors, and `std::text::simdutf::raw` gives them to the code that acts on them.
+
+### Element access and iteration
+
+**Why.** A container's accessors give read-only pointers from const methods under their plain names (`v.at(i)`, `v.data()`, `m.get(k)`, `v.as_slice()`). Writable ones come from `_mut` twins (`v.at_mut(i)`, `m.get_mut(k)`), as Rust's `get` and `get_mut` do, since Cove has no overloading for C++'s const overloads (spec 3.2). So a `const List<T> *` parameter keeps the callee from changing the elements, and the C compiler reports a write through one at its Cove line. A view's accessors give its element type's pointer, as C++'s `std::span<T>` does: a `Slice<const T>` is the read-only slice.
+
+Every container is walked the same way. `iter()` returns a walk, a struct of a few words. Its `next()` returns each element's address, then null, as Zig's iterators return an optional pointer. A `BitSet`'s elements are integers with no address, so its `next(&i)` writes each one to `i` and returns true, then false. A walk keeps no pointer to its container, and `next()` tells the C compiler that an address it returns is not null. So at `-O2` a map walk is Abseil's and hashbrown's loop over a group's mask, and a slice walk is an index loop, vectorized.
+
+**Cost.** The read-only accessors compile to the same instructions as the writable ones they replaced, since `const` is dropped when the C compiler lowers. Five functions over `List`, `Map`, `Pool` and `String` were compared at clang 20 `-O2` (2026-12-07). A generic container's `_mut` twin has a copy only in the modules that call it, while `String::data_mut`, `inline` in the header, costs nothing where it is not called.
+
+A walk costs its copy. A map walk loads each group of control bytes once, 16 on x86-64 and 8 elsewhere. With 2,500 entries left by removals in a table of 16,384 slots, in plan std-iteration-convention's prototype, that took 0.64 ns an entry, against 1.70 for the walk a byte at a time it replaced (2026-12-06, Ryzen 9 7900).
+
+**Not chosen.**
+
+- Const accessors that return `T *`, std's first version: a `const` container did not protect its elements, so a function taking a `const List<int> *` could change them.
+- A result qualifier that follows the receiver's, as D's `inout` or C++23's explicit object parameter allow: a language feature for a handful of one-line pairs. C's `const` does not reach through a struct's pointer field.
+- The writable accessor under the plain name, with a `const_` or `c` name for reads: reads are most calls, so they would get the longer name.
+- Zig's shallow constness, where a `const` container's elements stay writable: that is std's first version.
+- A cursor passed by address (`m.next(&at)`), std's first form: a `size_t` cannot carry a group's mask, nor an ordered map's node and index.
+- A walk that keeps a pointer to its container: a write through an element makes the loop reload the container's fields.
+- Callbacks (`m.each(f)`), as Go's range-over-func: without closures, the loop's state would go through a `void *`.
+- Iteration for `Pool`: a bit per slot cost every `add` and `remove` 30 to 55% in a C model (2026-12-06), for a walk that most pools never take.
 
 ## What Cove leaves out, for now
 
