@@ -678,7 +678,7 @@ A `.cove` file holds the C this section lists, beside Cove's additions, and each
 
 **Declarations:**
 
-- `typedef`, `extern`, `static`, `thread_local`, `constexpr` objects (7.13), `inline` (7.5), `auto` without a type (C23's inference; a file-scope variable that its module's header declares spells its type, 7.4), `const`, `volatile`, `restrict` and `_Atomic`;
+- `typedef`, `extern`, `static`, `thread_local`, `constexpr` objects (2.2, 7.4), `inline` (7.5), `auto` without a type (C23's inference; a file-scope variable that its module's header declares spells its type, 7.4), `const`, `volatile`, `restrict` and `_Atomic`;
 - `alignas` of a type or a constant on an object or a member;
 - `static_assert` with or without a message;
 - declarators of pointers, arrays and functions, nested ones included, as in `int (*f)(int)`, and abstract ones in type names;
