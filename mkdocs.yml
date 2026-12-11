@@ -190,5 +190,11 @@ nav:
       - build/testing.md
       - build/compiling.md
       - build/container-images.md
-  - Editors and debugging: editors.md
+  - Editors and debugging:
+      - editors.md
+      - editors/checking-and-navigation.md
+      - editors/refactoring.md
+      - editors/imports-and-completion.md
+      - editors/debugging.md
+      - editors/limits.md
   - Profiling Cove programs: profiling.md

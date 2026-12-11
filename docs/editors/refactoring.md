@@ -1,0 +1,190 @@
+# Refactoring
+
+## Renaming
+
+Rename Symbol (F2) on a name in a `.cove` file renames the declaration it names and every use of it, in the program and in the test build: a local, parameter, field, function, method, type, typedef, enum constant, trait, trait function, type parameter or label. Renaming a trait's function renames the functions of its impls too, and the reverse. A use is renamed where it spells the declaration's name: `n` in `import geo { n as z };`, `geo::n()` and `n()` brought by `import geo { * };`, but not `z`, and not `Self` when you rename a struct. Renaming a struct leaves a typedef of the same name, as in `typedef struct Point Point;`, as it is: they are two declarations, each renamed on its own.
+
+F2 on an import alias renames the alias in its own file only: renaming `z` of `import geo { n as z };` to `w` gives `{ n as w }` and changes each `z` of that file, and nothing in `geo.cove`, since an alias binds only in its file ([spec 2.5](../spec/2-modules.md#25-qualified-names)).
+
+Before it edits anything, the extension checks the text the rename would give, in each build, with `cove check --unsaved`, saving nothing, and refuses the rename with a message when that check finds a problem. The edit then waits for those checks, about twice the time of one.
+
+| Renaming, in a function with a block inside | Refused because |
+|---|---|
+| a block's local `inner` to `total`, the name of the function's local it reads | `source/main.cove:10:21: 'total' would name the renamed declaration.`: `int total = total;` would read the inner local |
+| the function's `total` to `inner` | `source/main.cove:10:21: 'inner' would name another declaration.` |
+| `twice` to `thrice`, a function of the same module | `source/geo.cove:20: redefinition of 'thrice'` |
+| a field `x` to `area`, a method of its struct | `source/geo.cove:11: method 'area' has the same name as a field of 'struct Point' (spec 3.4)` |
+| a local `p` to `total`, the name of another local of its block | `source/main.cove:8: 'total' is already declared in this block, on line 7 (C23 6.7)` |
+
+F2 also refuses what it cannot rename, saying why: `self` and `Self`, a declaration outside the project, as std's, a module's from `COVE_PATH` or a C header's (`'printf' is declared outside this project, in /usr/include/stdio.h.`), and the program's `main`; and a new name that is not an identifier, is a keyword or holds `__` ([spec 3.6](../spec/3-impl-blocks-and-traits.md#36-symbol-names)). Only files of the project are edited: under `source/` for a project, under the file's directory for a single file. A `.cove` file there that no build loads is not searched, which a message after the edit names: `Not searched, as no build loads them: source/old.cove`. A directory that cannot be read, or a link that leads nowhere, is named in a second message, `Not searched, as they cannot be read: …`. A link to a directory outside `source/` is searched through, one inside it is not, since its files are searched under their own path. A renamed function or type gets a new generated C name, so C code that calls `geo__twice` needs changing; a declaration with `[[export("c_name")]]` keeps its C name.
+
+Cove does not read the words of a preprocessor line, nor the lines an `#if` makes the build skip ([spec 2.4](../spec/2-modules.md#24-c-headers-and-the-preprocessor)), so it cannot tell whether `area` on such a line, as in `area(p);` under `#ifdef SLOW`, is the method you rename. Each whole word of the old name in a preprocessor line of a file the rename edits, or of the declaration's file, and on a line an `#if` makes the build skip, is an edit you confirm: VS Code opens its refactor preview, with those edits ticked under `In a preprocessor line, which cove does not read`, and you untick the ones that are not the declaration. When no such line has the word, the rename applies at once. When `cove` cannot check the text, as one older than the extension, every edit opens in the preview, labelled `Not checked by cove`, for you to decide. A member name in a macro's argument, as `b` in `offsetof(struct Pair, b)`, is not renamed yet.
+
+The rename works on unsaved text and leaves the files it edits unsaved; Ctrl+Z undoes it. It needs indexes that have read the project's files as they are: when you have typed since the last check, F2 first checks both builds, which takes a moment. While a function body has a syntax error that the check does not go past, the index stays behind the text, and F2 says `The index does not match the text yet: fix the syntax errors, or try again.` Like the checks, renaming runs `cove` only in a workspace you trust, and refuses in any other.
+
+## Extracting a variable
+
+Select an expression in a function body and choose **Extract variable** from the light bulb, Ctrl+. or Refactor… (Ctrl+Shift+R). The extension declares a variable holding the expression just before its statement, puts the variable where the expression was, then opens the rename box on it: type the name you want and press Enter. Until then it is named `value`, or `value2`, `value3` and so on when the file already holds that word, so that it names nothing the file names.
+
+```cove
+for (int i = 0; i < 3; i++) {
+    total += p.x * i;
+}
+```
+
+With `p.x * i` selected, this becomes:
+
+```cove
+for (int i = 0; i < 3; i++) {
+    auto value = p.x * i;
+    total += value;
+}
+```
+
+The variable is declared with `auto`, C23's inference, so it has the expression's own type, a typedef such as `size_t` included, and the value goes through no conversion. Only the selection is replaced, not other occurrences of the same text. Blanks around the selection do not count, but it must be one whole expression: `b * c` of `a + b * c` is one, `a + b` is not. An expression of a `for`'s first clause goes before the `for`, and one after a label, `case` or `default` stays after it, on a line of its own after the declaration.
+
+The extension refuses, with a message saying why:
+
+- part of an expression, or an expression inside a type or a designator: `Select a whole expression of a statement.`;
+- an expression with no value, a call that returns several values, an array, a function that is not called, and a string literal that becomes a `Str` where it is written ([spec 7.7](../spec/7-7-string-literals-as-str.md)), each of which would change in a variable;
+- an expression that runs only in some cases or after another part of its statement, the right of `&&`, `||`, `??` or `,`, a branch of `?:` or a part of a `?.` chain, and one in `sizeof` or `alignof`, which does not run at all;
+- an argument of a C macro, as in `assert(f(n) > 1)`, which the macro may evaluate once, several times or not at all, and of any other name Cove leaves to the C compiler undeclared;
+- an expression assigned to, incremented, whose address is taken or whose struct a `.` reads in place, also through parentheses, a subscript of an array or vector, and as a target of a destructuring (`a, b = f();`), since the variable would hold a copy;
+- a loop's condition or a `for`'s third clause, which run on every iteration, a `case` value and the initializer of a `static`, `thread_local` or `constexpr` object, which must stay constant, and an expression in a `defer` statement, which runs later;
+- an expression of a statement marked `[[inline]]` ([spec 7.5](../spec/7-5-inlining.md)), where extracting could change which calls are inlined;
+- an expression naming the variable its own declaration declares, as `f(n)` in `int n = f(n);`, where before the declaration `n` would name an outer variable or none: `The expression names 'n', which its own declaration declares: before the declaration, the name would mean another.`;
+- a statement that is the body of an `if`, `else`, loop or `switch` without braces: `Put the statement in braces first.`
+
+The extension asks `cove check --extract` ([the extract query](../build/editor-index.md#the-extract-query)) where the statement starts and whether the selection may move, then checks the edited text in each build, as for renaming, and refuses with cove's first new error, as a rename does. Extracting works on unsaved text and leaves the file unsaved; Ctrl+Z undoes the rename, then the extraction. It edits only files of the project, and runs `cove` only in a workspace you trust.
+
+## Extracting a function
+
+Select whole statements of one block in a function body and choose **Extract function** from the light bulb, Ctrl+. or Refactor… (Ctrl+Shift+R). The extension moves them into a new function after the enclosing one, puts a call where they were, then opens the rename box on the call. Until you type a name the function is named `helper`, or `helper2`, `helper3` and so on when the file already holds that word.
+
+```cove
+int main() {
+    Point p = { 2, 3 };
+    int total = 0;
+    for (int i = 0; i < 3; i++) {
+        total += p.x * i;
+        if (total > 4) {
+            break;
+        }
+    }
+    p.grow(1);
+    return total;
+}
+```
+
+With the `for` loop selected, this becomes:
+
+```cove
+int main() {
+    Point p = { 2, 3 };
+    int total = 0;
+    helper(&p, &total);
+    p.grow(1);
+    return total;
+}
+
+static void helper(Point *p, int *total) {
+    for (int i = 0; i < 3; i++) {
+        (*total) += (*p).x * i;
+        if ((*total) > 4) {
+            break;
+        }
+    }
+}
+```
+
+The new function is `static void`, so only its file sees it. It goes after the line of the enclosing function's `}` and a blank line, at that function's indentation, its statements one step of the editor's indentation further in. Every variable and parameter of the enclosing function that the statements name and do not declare becomes a parameter of the same name, in the order of their declarations, declared as it is written, typedef names, qualifiers and function pointer declarators kept, without `static`, `register` or another storage class. Only a number or a pointer can go by value, and only when it is an ordinary local or parameter that the statements do not assign, increment or decrement, whose address the enclosing function never takes, also by calling a method on it, which receives its address as `self` ([spec 3.4](../spec/3-impl-blocks-and-traits.md#34-calls)), and that it never passes to a C macro, which may do either. Every other one goes by pointer: a struct, union, enum, array or vector, a `static`, `extern`, `thread_local` or `volatile` variable, whose copy could miss a change made through a member, an alias or another call, and the numbers and pointers that fail the rule. An array goes by a pointer to the array, as `char (*buf)[16]`, so that `sizeof buf` keeps giving its size. A parameter declared as an array is a pointer already, to its first element, so it goes by a pointer to that pointer: `int m[][2]` becomes `int (**m)[2]`. The call passes `&name` for these and each of their uses becomes `(*name)`. In the example `total` is assigned and `p` is a struct, so both go by pointer.
+
+Blanks and comments around the selection do not count, but it must start at a statement and end with one, all in one block. The extension refuses, with a message saying why:
+
+- part of a statement, or statements of different blocks: `Select whole statements of one block.`;
+- statements in a function of an impl, since Cove has no private impl members yet ([spec 9](../spec/9-open-questions.md)) and the new function would become a public method of the type;
+- statements in a generic function;
+- a `return`, a `goto` or a label, and a `break`, `continue`, `case` or `default` whose loop or `switch` is around the selection;
+- a `defer` that is one of the selected statements, which would run at the end of the new function instead of its block ([spec 7.12](../spec/7-12-deferred-statements.md)); a `defer` of a block around them is fine;
+- a preprocessor line;
+- a name of a macro of the project, one that a C header under the project's `source/` (a single file's directory for a file on its own) defines, as `CHECK(a > 0);` with `#define CHECK(x) if (!(x)) return -1`, since its body may hold a `return`, a jump or a store into a variable that the extension does not look into;
+- a name of an enum constant declared in the function, of a variable declared with `auto` and no type or with an array size its initializer gives (`char s[] = "hi";`), and of the named variadic parameter ([spec 7.6](../spec/7-6-named-variadic-parameters.md)), which cannot be passed: write the type or the size first;
+- a variable or enum constant the statements declare that code after them uses: declare it before them;
+
+As for a variable, the extension asks `cove check --extract` what the statements need, then checks the edited text in each build and refuses with cove's first new error, such as `'inline' function 'twice' is copied into the modules that call it, but it uses 'helper', which is static in its module (spec 7.5)` when the enclosing function is an exported `inline` one. It works on unsaved text and leaves the file unsaved; Ctrl+Z undoes the rename, then the extraction. It edits only files of the project, and runs `cove` only in a workspace you trust.
+
+## Changing a signature
+
+Change Signature reorders, removes, adds or retypes a function's or method's parameters and updates its calls. Start it with Ctrl+. on the function's name, at its declaration or at a call, and choose **Change signature of 'mix'…**, from Refactor… (Ctrl+Shift+R), or with **Cove: Change Signature…** in the command palette, which takes the name at the cursor. An input box shows the parameter list as the declaration writes it, without `self`: edit it and press Enter, or Escape to change nothing.
+
+| Box shows | You type | Result |
+|---|---|---|
+| `int a, int b, int c` | `int c, int a, int b` | each call's arguments are reordered: `mix(1, 2, 3)` becomes `mix(3, 1, 2)` |
+| `int a, int b, int c` | `int a, int c` | `b` and each call's second argument are removed |
+| `int a, int b, int c` | `int a, int b, int c, int d = 0` | `int d` is added, and each call passes `0` |
+| `int a, int b, int c` | `long a, int b, int c` | `a` becomes a `long`; the calls stay |
+
+The box matches parameters by name, so a parameter you keep keeps its arguments wherever you move it, and one whose text you change gets a new type. A new parameter needs `= value`, the expression every call passes for it, inserted as you write it. A renamed parameter would look like a removed one and a new one, so the box refuses it and points you to Rename Symbol (F2). Variable arguments (`...args`, `...`) stay last: you can add parameters before them, not add, remove or move them. The box says what is wrong as you type, such as `'a' appears twice.` or `'int x' is not a parameter of 'mix': a new one needs the value calls pass, as 'int x = 0'; to rename one, use Rename Symbol (F2).`
+
+What changes:
+
+- every declaration of the function, its prototype too; for a trait's function, the trait's and every impl's in the project, each keeping its own parameter names, so `int area(int factor) const` of an impl becomes `int area(long factor) const` when you retype the trait's `scale` as `long scale`;
+- every call that the checks of the program and the test build record, in each form: `mix(1, 2, 3)`, `geo::mix(…)`, through an alias as `dbl(1)`, `p.area(2)`, `Point::unit(5)`, `Area::area(&p, 3)`, whose first argument is `self`, `pick<int>(1, 2)` and a call on a type parameter in a generic body;
+- a call inside another's arguments, as in `mix(1, mix(2, 3, 4), next(&n))`, which becomes `mix(next(&n), 1, mix(4, 2, 3))`.
+
+The lists, their arguments and parameters, which argument of `Area::area(&p, 3)` is `self` and what each argument may do come from the check, as the index's `list` and `item` lines give them ([the editor index](../build/editor-index.md#the-editor-index)), so a list after a name in brackets, as `int (wrapped)(int v)`, changes too. A changed list is written on one line, its arguments joined by `, `, so a list you wrapped over several lines becomes one line; a block comment in it stays. A list holding a `//` comment would comment out the rest of the line when joined, so the change is refused with the list's place for you to change by hand.
+
+Some places cannot be updated, and some deserve a look. When there is any, a dialog lists them, one per line, before anything changes, and the change goes ahead only with its **Change Signature** button:
+
+| Place | Line in the dialog |
+|---|---|
+| the function's name in a preprocessor line, or on a line an `#if` makes the build skip, which cove does not read | `source/main.cove:4:17: a preprocessor line, which cove does not read` |
+| a use that is not a call, such as `int (*fp)(int) = dbl;` or a mock | `source/main.cove:13:22: a use that is not a call, such as a function pointer or a mock` |
+| a removed argument that may have side effects: a call, `++`, `--`, an assignment such as `n <<= 1`, or a read of a `volatile` object, also in a macro's expansion as libclang reads it; not `sizeof(n)`, `(int)n`, `NULL` or `#define SEVEN 7` | `source/main.cove:14:74: removes the argument 'next(&n)', which may have side effects` |
+| a removed argument that holds a macro whose expansion C cannot read where cove asks, as `BAD(n)` with `#define BAD(x) (x)->nope` | `source/main.cove:13:99: removes the argument 'BAD(n)', which holds a macro whose effects cove cannot tell, so it may have side effects` |
+| a declaration with `[[export]]`, in any attribute list, as `[[nodiscard, export("area")]]`, whose C callers keep the old parameters | `source/geo.cove:22:5: exported to C with [[export]], so C callers keep the old parameters` |
+
+Before it edits anything, the extension checks the changed text with `cove check --unsaved` in each build, as for renaming, and refuses the change with cove's first new error, such as a syntax error in a new parameter's value at the calls it was inserted in, or an impl that no longer matches its trait. When `cove` cannot check the text, every edit opens in the refactor preview, labelled `Not checked by cove`. It also refuses, saying why:
+
+| Refused | Message |
+|---|---|
+| a removed parameter its body still uses | `'b' is still used at source/geo.cove:23:22; remove that use first.` |
+| a call with fewer arguments than the parameters, or more without variable arguments | `The call at source/main.cove:14:13 passes 2 arguments, where 'twice' takes 1.` |
+| a name that is not a function or method | `'p' is not a function or method.` |
+| a function outside the project, as std's or a C header's | `'printf' is declared outside this project, in /usr/include/stdio.h.` |
+| the program's `main` | `'main' is the program's entry point.` |
+| a parameter without a name, as in a prototype `int f(int);` | `Parameter 1 of 'f' has no name; name it first.` |
+
+A call that the checks do not record, in a macro or in C code, keeps its old arguments and fails at the next build; the files no build loads are named after the change, as for renaming. Like renaming, the change works on unsaved text, leaves the files it edits unsaved, runs `cove` only in a workspace you trust, and one Ctrl+Z undoes it.
+
+## Renaming and moving modules
+
+A module is a file ([spec 2](../spec/2-modules.md)), so renaming one moves its files. F2 on a module's name, in an import path or before `::`, renames or moves the module in a project: a plain name renames it, a path with `::` moves it.
+
+| F2 on | New name | Files renamed | Imports and uses |
+|---|---|---|---|
+| `geo` in `geo::twice(1)` | `geometry` | `geo.cove`, its target files such as `geo.x86_64.cove` and its test file `geo_test.cove` become `geometry.cove`, `geometry.x86_64.cove` and `geometry_test.cove` | `import geo;` becomes `import geometry;`, and `geo::twice(1)` becomes `geometry::twice(1)` |
+| `text` in `import util::text as words;` | `fmt::text` | `util/text.cove` becomes `fmt/text.cove` | `import fmt::text as words;`; `words::size()` stays, since the alias does |
+| `geo` in `import geo;` | `shapes::geo` | the files go to `shapes/` | `import shapes::geo;`; `geo::` stays, since the name it binds does not change |
+
+Renaming or moving `.cove` files, or a folder, under `source/` in the Explorer does the same for the modules they hold: renaming the folder `source/util` to `source/tools` changes `import util::text;` to `import tools::text;`. The Explorer moves what you chose, so a module's target files and test file move only when you move them too. Its imports are updated only when every file of the module moves to the same new module; moving `geo.cove` alone while `geo.x86_64.cove` stays moves the file, leaves the imports and warns `Imports were not updated: source/geo.x86_64.cove still holds module 'geo'.`
+
+F2 on an import alias, `words` of `import util::text as words;`, renames the alias in its file, as for any alias ([Renaming](#renaming)), and moves no file.
+
+A move is refused, with a message, when it would change what a name means:
+
+| Refused | Message |
+|---|---|
+| a segment of the new path that is not an identifier, is a keyword or holds `__` | `'my-util' is not an identifier.` |
+| a new path in `std` | `'std' is reserved for the standard library (spec 2.6).` |
+| a new file, or a file of the new module, that exists already (F2 only: the Explorer asks before it replaces a file) | `source/util.cove exists already.` |
+| a new path that a file imports while it names another module, as one from `COVE_PATH` | `source/a.cove:1: 'extra' already names a module, which the move would replace.` |
+| a new name that a file importing the module binds to another module already | `source/main.cove: 'io' names another module there already.` |
+| a new name that such a file uses for a type before `::`, where the module name would win ([spec 2.5](../spec/2-modules.md#25-qualified-names)) | `source/main.cove:17:70: 'calc' would name the module there.` |
+| the module `main`, or a move to it | `'main' is the program's entry, source/main.cove.` |
+| a change of whether the name ends in `_test` | `A test file's name ends in '_test', and no other module's does (spec 7.8).` |
+| a module of a single file outside a project | `Renaming a module needs a project: a directory with cove.project and source/.` |
+
+F2's own refusals apply first, such as a module outside the project (`'io' is declared outside this project, in …`). The Explorer cannot refuse: when a check fails, it moves the files, leaves the imports and shows the reason in a warning, and the next check reports the imports that broke.
+
+The edited files are left unsaved, and one Ctrl+Z undoes the move and the edits together. A moved module's generated C names change, `geo__twice` becoming `geometry__twice`, so C code that calls them needs changing, unless `[[export("c_name")]]` names them; the next build removes the old C files ([incremental builds](../build/compiling.md#incremental-builds)). The import updates run in VS Code's file-rename participants, which wait up to the setting `files.participants.timeout`; setting it to `0` turns them off, and then F2 and the Explorer move files without updating imports, which a warning after the move says: `Imports were not updated: files.participants.timeout is 0, so VS Code did not ask the Cove extension`. As for renaming, the `.cove` files under `source/` that no build loads are named after the edit.

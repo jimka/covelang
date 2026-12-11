@@ -113,7 +113,7 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
   compile adds no C file.
 - Doc comments: every declaration has one, module-level declarations, impl functions, trait functions, fields and
   enumerators, statics and `_` fields included, which the VS Code extension shows on hover and in completion
-  ([editors](../editors.md#navigation-hover-and-colours)). It is a `/** … */` block directly above the declaration, or,
+  ([editors](../editors/checking-and-navigation.md#navigation-hover-and-colours)). It is a `/** … */` block directly above the declaration, or,
   for a field, an enumerator or a one-line declaration in a group (a typedef, a one-line struct or impl), a `//`
   comment at the end of its line. Its first sentence says what the symbol is or does, for its caller; the contract
   follows: what it returns on failure, who owns what, how long a pointer stays valid, preconditions and which builds
