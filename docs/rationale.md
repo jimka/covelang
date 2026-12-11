@@ -1,14 +1,14 @@
 # Cove Design Rationale
 
-This document explains why Cove's features are shaped as they are: what each one does, the C problem it answers, the C it lowers to and what it costs. [The specification](spec.md) holds the rules, and each section links the rules it explains. To learn the language, read [the tour](tour.md).
+This document explains why Cove's features are shaped as they are. For each feature it says what the feature does, the C problem it answers, the C it lowers to and what it costs. [The specification](spec.md) holds the rules, and each section links the rules it explains. To learn the language, read [the tour](tour.md).
 
 ## Principles
 
 - **Every feature lowers to C you could write by hand.** Cove is sugar over C23, so a reader can open the generated C and see what a feature does. Nothing in it needs a Cove library at run time.
 - **No runtime and no hidden allocation.** A method call is a function call, a module is a name prefix, and several return values are a struct. Nothing is allocated, boxed or looked up behind your back.
 - **The same ABI and layout as C.** A Cove struct is a C struct, so C code can read it, and Cove code can use any C library through its header, without a wrapper or a binding generator.
-- **A fixed list of C.** A Cove file holds the C that spec 7.1 lists, and every other form is an error that names the form to write ([spec 7.1](spec.md#71-supported-c)); [From C to Cove](from-c.md#c-that-cove-rejects) lists them.
-- **You pay only for what you use.** A feature you do not write costs nothing, in run time or in code size, and a library module you do not import adds nothing to the build.
+- **A fixed list of C.** A Cove file holds the C that spec 7.1 lists. Every other form is an error that names the form to write ([spec 7.1](spec.md#71-supported-c)), and [From C to Cove](from-c.md#c-that-cove-rejects) lists them.
+- **You pay only for what you use.** A feature you do not write costs nothing, in run time or in code size. A library module you do not import adds nothing to the build.
 
 Compiling to C, instead of to machine code, gives Cove three things. Any C compiler's optimizer works on the result, so the code is as fast as the C compiler makes it. `#line` directives point debuggers and compiler errors back at the `.cove` source. And there is no new toolchain to trust: clang builds the output, and your build system can too ([From C to Cove](from-c.md#adopting-cove-file-by-file)).
 
@@ -34,9 +34,19 @@ float shapes__area(struct shapes__Rect *r) {
 }
 ```
 
-**Why.** C has one global namespace, so libraries prefix every name by hand (`png_`, `SDL_`) and repeat each declaration in a header. A module is the prefix made by the compiler: `area` in `shapes` is `shapes__area`, and the header is generated. `static` keeps its C meaning, a name visible in its file only. A name that starts with `_` is internal by convention, as in C++'s standard library headers and in Python: it stays exported, since a copy of an `inline` or generic function in another module may call it, but `*` does not bring it and completion offers it only in its own file. Names declared in Cove may not contain `__`, so a mangled name never clashes with a name you wrote. A module can pass another module, or some of its names, on with an export line ([Export lines](#export-lines)), which is how `std::io` offers a few `stdio.h` names without a wrapper for each. `import m { * };` makes a module's names unqualified for a file that uses it throughout. Its names yield to the file's own declarations and listed names, and two that collide are an error only where used, so a module that adds an export does not break the files that import it with `*`.
+**Why.** C has one global namespace, so libraries prefix every name by hand (`png_`, `SDL_`) and repeat each declaration in a header. A module is the prefix made by the compiler: `area` in `shapes` is `shapes__area`, and the header is generated. `static` keeps its C meaning, a name visible in its file only.
 
-Cove checks the C names it prints before the C compiler sees them, as the compiler would report a clash at a line of a generated header: two Cove declarations, copies or instances that print one name (`Box<int *>` and `Box<struct int_ptr>` both print `main__Box__int_ptr`, and C would take the first definition for both), a C declaration that conflicts with an `[[export]]` name, and a macro that would replace one. Whether two declarations of a name fit is C's rule, with compatible types, kinds and linkage, so libclang answers it, reading after the module's C file a declaration that stands for Cove's:
+A name that starts with `_` is internal by convention, as in C++'s standard library headers and in Python. It stays exported, since a copy of an `inline` or generic function in another module may call it. But `*` does not bring it, and completion offers it only in its own file. Names declared in Cove may not contain `__`, so a mangled name never clashes with a name you wrote.
+
+A module can pass another module, or some of its names, on with an export line ([Export lines](#export-lines)). That is how `std::io` offers a few `stdio.h` names without a wrapper for each. `import m { * };` makes a module's names unqualified for a file that uses it throughout. Its names yield to the file's own declarations and listed names. Two of its names that collide are an error only where they are used, so a module that adds an export does not break the files that import it with `*`.
+
+The C compiler would report a clash of C names at a line of a generated header, which the developer never wrote. So Cove checks the C names it prints before the C compiler sees them, and reports these clashes:
+
+- two Cove declarations, copies or instances that print one name: `Box<int *>` and `Box<struct int_ptr>` both print `main__Box__int_ptr`, and C would take the first definition for both;
+- a C declaration that conflicts with an `[[export]]` name;
+- a macro that would replace one.
+
+Whether two declarations of a name fit is C's rule, with compatible types, kinds and linkage, so libclang answers it. libclang reads, after the module's C file, a declaration that stands for Cove's:
 
 ```cove
 import c "stdio.h";
@@ -48,27 +58,31 @@ import c "stdio.h";
 double puts(double x);
 ```
 
-That is `the C name 'puts' of function 'shout' clashes with the C of module 'main': libclang reports "conflicting types for 'puts'"`, at `shout`. A declaration that fits passes, and its module's header then leaves it to the C file's, so `-Wredundant-decls` stays quiet, unless Cove's carries an attribute C's may lack, which importers' calls need. A `static` C declaration of the name is an error, since Cove's declaration after it would take its internal linkage, which C reports only at the link or not at all. A header declaration that would repeat a type definition, or name a static the header does not declare, is an error for the same reason.
+Cove reports that as `the C name 'puts' of function 'shout' clashes with the C of module 'main': libclang reports "conflicting types for 'puts'"`, at `shout`. A declaration that fits passes. Its module's header then leaves it to the C file's declaration, so `-Wredundant-decls` stays quiet, unless Cove's declaration carries an attribute C's may lack, which importers' calls need. A `static` C declaration of the name is an error: Cove's declaration after it would take its internal linkage, which C reports only at the link or not at all. A header declaration that would repeat a type definition, or name a static the header does not declare, is an error for the same reason.
 
-**Cost.** None at run time: the prefix is in the symbol name. Each module is one more `.c` file, which a project compiles only when it changed, and a module with nothing to compile gets none. A file-scope `constexpr` object that names only types and constants is defined in its import cycle's types header, so any declaration may use it wherever it stands, and changing one recompiles the modules that include that header. One that names a variable, as `sizeof(table)` does, is defined among its `.c`'s declarations, after the variable, so it too may be used above its definition, but in no type definition. `*` is resolved by the compiler and changes no generated C. The check of C names asks libclang one question per module for each declaration whose C name some C file of the program declares, which a program without `[[export]]` names of C declarations never does, and the answers are cached with the macro questions'.
+**Cost.** None at run time: the prefix is in the symbol name. Each module is one more `.c` file, which a project compiles only when it changed. A module with nothing to compile gets none.
+
+A file-scope `constexpr` object that names only types and constants is defined in its import cycle's types header. So any declaration may use it wherever it stands, and changing one recompiles the modules that include that header. One that names a variable, as `sizeof(table)` does, is defined among its `.c`'s declarations, after the variable. It too may be used above its definition, but in no type definition.
+
+`*` is resolved by the compiler and changes no generated C. The check of C names asks libclang one question per module for each declaration whose C name some C file of the program declares. A program without `[[export]]` names of C declarations never asks such a question. The answers are cached with the answers to the macro questions.
 
 **Not chosen.**
 
-- Forbidding import cycles: the compiler collects every module's declarations before it reads any file-scope expression or function body, so modules that use each other, and declarations that use later ones, need no forward declarations ([spec 2.3](spec.md#23-namespace-and-cycles)).
+- Forbidding import cycles: the compiler collects every module's declarations before it reads any file-scope expression or function body. So modules that use each other, and declarations that use later ones, need no forward declarations ([spec 2.3](spec.md#23-namespace-and-cycles)).
 - A `from m import n` form: the brace list on `import` already selects and renames names, `import m { n as z };`.
-- Holding `*` to a list's rules, where every clash is an error at the import: a new export in a module would break every file that imports it with `*` and declares or imports that name, used or not.
+- Holding `*` to a list's rules, where every clash is an error at the import: a new export in a module would then break every file that imports the module with `*` and declares or imports that name. Such a file would break whether it uses the name or not.
 - The later import winning, as in Python: which declaration a name reaches would depend on the order of the imports.
-- Comparing a Cove declaration with C's by Cove's type equality: it treats an unknown type as matching, keeps no compatibility of an enum with its underlying type, and would answer wrongly one way or the other; libclang knows C's rules.
-- Printing an own macro with the C names of the Cove declarations it spells: C looks a macro's names up where it expands, so the rewrite would change its meaning where a local of that name is in scope, and the text the developer wrote.
-- Every constant in the types header: `sizeof(table) / sizeof(table[0])`, C's way of writing an array's length, needs `table`'s definition first, which the types header comes before.
-- An error for a constant that names a variable used above its definition: the `.c` declares its statics ahead of all its definitions, so even a static sized by such a constant below it would have been an error.
-- An exported `constexpr` defined in each importer through its module's header: the header has no includes of the module's imports and declares in source order, so an initializer that names another module's constant would not compile. A file-scope `constexpr` has internal linkage in C (C23 6.2.2), so it is `static` in Cove too, and an enumerator gives other modules a constant.
-- Letting a copy use its module's `static` names, as Rust's and Zig's generics do: each such static would need external linkage and, for an `inline` one, a copy in the header, found by following what every copied body reaches, and types and impl functions, which cannot be `static`, would still need another way.
-- A `detail` submodule for each module's internals, as C++ libraries keep: an impl function cannot move out of its type's module, and each submodule is one more header context to read.
+- Comparing a Cove declaration with C's by Cove's type equality: Cove's type equality treats an unknown type as matching and keeps no compatibility of an enum with its underlying type. It would answer wrongly one way or the other; libclang knows C's rules.
+- Printing an own macro with the C names of the Cove declarations it spells: C looks a macro's names up where it expands. So the rewrite would change the macro's meaning where a local of that name is in scope, and would change the text the developer wrote.
+- Every constant in the types header: `sizeof(table) / sizeof(table[0])`, C's way of writing an array's length, needs `table`'s definition first. The types header comes before that definition.
+- An error for a constant that names a variable used above its definition: the `.c` declares its statics ahead of all its definitions. So even a static sized by such a constant below it would have been an error.
+- An exported `constexpr` defined in each importer through its module's header: the header has no includes of the module's imports and declares in source order. So an initializer that names another module's constant would not compile. A file-scope `constexpr` has internal linkage in C (C23 6.2.2), so it is `static` in Cove too. An enumerator gives other modules a constant.
+- Letting a copy use its module's `static` names, as Rust's and Zig's generics do: each such static would need external linkage. An `inline` one would also need a copy in the header, found by following what every copied body reaches. Types and impl functions, which cannot be `static`, would still need another way.
+- A `detail` submodule for each module's internals, as C++ libraries keep: an impl function cannot move out of its type's module. Each submodule is also one more header context to read.
 
 ## Export lines
 
-A file's import lines say what it uses; its export lines, after the imports, say what it passes on to the files that import it: a module whole, a C header, or names. A module's `import c` headers are its own until an export line passes them on. Rules: [spec 2.2](spec.md#22-visibility).
+A file's import lines say what it uses. Its export lines, after the imports, say what it passes on to the files that import it: a module whole, a C header, or names. A module's `import c` headers are its own until an export line passes them on. Rules: [spec 2.2](spec.md#22-visibility).
 
 ```cove
 // streams.cove
@@ -85,14 +99,14 @@ int streams__put(FILE *out, char c);
     return streams__put(stdout, 'x');
 ```
 
-**Why.** One `export import` statement had two meanings, so a reader could not tell from an import line whether the module used the names it listed or offered them. With export lines, the import section reads as the module's needs and the export lines as its offer. A wrapper module keeps its header's names to itself, so a module that wraps `stdio.h` behind a readable API, as `std::io` does, does not hand every `stdio.h` name to its users, and a binding module says in one more line that it passes its header on. An export line names a module by its full path, so the same line means the same module in every file, whatever name its import binds.
+**Why.** One `export import` statement had two meanings. A reader could not tell from an import line whether the module used the names it listed or offered them. With export lines, the import section reads as the module's needs and the export lines as its offer. A wrapper module keeps its header's names to itself. So a module that wraps `stdio.h` behind a readable API, as `std::io` does, does not hand every `stdio.h` name to its users. A binding module says in one more line that it passes its header on. An export line names a module by its full path, so the same line means the same module in every file, whatever name its import binds.
 
-**Cost.** None at run time: export lines change which names a module sees, not what the generated C does. Privacy concerns names only, so an importer's generated C still includes the header, its macros and tags apply there, and a wrapper may return a header's type that it does not pass on, which an importer holds with `auto`. A binding module is two lines, its `import c` line and its `export c` line, and a module that imports something only to pass it on writes its path twice.
+**Cost.** None at run time: export lines change which names a module sees, not what the generated C does. Privacy concerns names only. So an importer's generated C still includes the header, and the header's macros and tags apply there. A wrapper may also return a header's type that it does not pass on, and an importer holds such a value with `auto`. A binding module is two lines, its `import c` line and its `export c` line. A module that imports something only to pass it on writes its path twice.
 
 **Not chosen.**
 
-- `export import` in one line: one statement with two meanings, the form this replaces, which is now an error that gives the lines to write.
-- Export lines that import, as Rust's `pub use`: a second source of the module graph and of `link`, and an open question whether the exporting module sees what it exports.
+- `export import` in one line: one statement with two meanings. That is the form export lines replace, and it is now an error that gives the lines to write.
+- Export lines that import, as Rust's `pub use`: they would be a second source of the module graph and of `link`. It would also be an open question whether the exporting module sees what it exports.
 - Exporting by the import's binding, as Haskell's `module N` export: the same line would name a different module in each file that binds `N` to another.
 - Renaming on the export line: importers reach a name by its own name, as everywhere else.
 - Hiding a private header from importers' generated C: they need its types and macros for the wrapper's types and inline functions.
@@ -125,7 +139,7 @@ int main(void) {
 }
 ```
 
-**Why.** C code that works on a struct already looks like methods, with a `Meter_tick(Meter *self)` prefix and a hand-written `self`. An impl block gives that convention one spelling, without a class: the struct stays a plain struct, and a method is a function whose first parameter the compiler adds. Because `self` is always a pointer, a method can change the receiver, as the C version would. Inside an impl, `static` means "no `self`", for a function called on the type (`Meter::new()`), since a function with a receiver is the common case.
+**Why.** C code that works on a struct already looks like methods, with a `Meter_tick(Meter *self)` prefix and a hand-written `self`. An impl block gives that convention one spelling, without a class. The struct stays a plain struct, and a method is a function whose first parameter the compiler adds. Because `self` is always a pointer, a method can change the receiver, as the C version would. Inside an impl, `static` means "no `self`", for a function called on the type (`Meter::new()`), since a function with a receiver is the common case.
 
 **Cost.** None. A method call is a call of an ordinary function with the receiver's address first. When the receiver is not an lvalue, the compiler passes the address of a copy.
 
@@ -161,7 +175,7 @@ int gauge__peek(const struct gauge__Gauge *g) {
 }
 ```
 
-**Why.** C marks a function that only reads a struct with `const struct T *`, and C APIs hand out pointers to `const`; a method whose `self` could never be `const` could not be called on them without a C warning. C++'s spelling puts `const` where the generated `self` would be written, leaves every method that changes its receiver as it was, and needs no new keyword. Calling a method that is not const on a `const` receiver is a Cove error that names the method, rather than a C warning about the generated call. The operator traits' functions are const, so `a < b` works on `const` structs and passes both operands by address.
+**Why.** C marks a function that only reads a struct with `const struct T *`, and C APIs hand out pointers to `const`. A method whose `self` could never be `const` could not be called on them without a C warning. C++'s spelling puts `const` where the generated `self` would be written. It leaves every method that changes its receiver as it was, and needs no new keyword. Calling a method that is not const on a `const` receiver is a Cove error that names the method, rather than a C warning about the generated call. The operator traits' functions are const, so `a < b` works on `const` structs and passes both operands by address.
 
 **Cost.** None: the `const` appears in the generated prototype and nowhere else.
 
@@ -198,7 +212,7 @@ int speaker__loud(struct speaker__Dog *d) {
 }
 ```
 
-**Why.** A trait is a contract the compiler checks: the impl defines exactly the functions the trait declares, with the declared types, and `Self` names the implementing type. The orphan rule keeps traits predictable: an impl of a trait for a type must be in the module of the trait or of the type, so two libraries cannot give the same type conflicting implementations. A C struct, a built-in type or a pointer type belongs to no module, so any module may implement a trait for one, and the program may hold only one impl of each trait for it: two libraries that implement one trait for `int` cannot be linked together, which the compiler reports. Inherent impls have no such rule, so any module can add methods to a type, as an extension method.
+**Why.** A trait is a contract the compiler checks. The impl defines exactly the functions the trait declares, with the declared types, and `Self` names the implementing type. The orphan rule keeps traits predictable: an impl of a trait for a type must be in the module of the trait or of the type. So two libraries cannot give the same type conflicting implementations. A C struct, a built-in type or a pointer type belongs to no module, so any module may implement a trait for one. The program may hold only one impl of each trait for such a type. Two libraries that implement one trait for `int` cannot be linked together, which the compiler reports. Inherent impls have no such rule, so any module can add methods to a type, as an extension method.
 
 **Cost.** None: a trait call resolves at compile time to one direct call. A trait is not a type, so there is no table of function pointers and no indirect call.
 
@@ -225,7 +239,7 @@ int pointers__second(struct pointers__Node **head) {
 }
 ```
 
-**Why.** In C the operator you write depends on whether you hold a value or a pointer, and changing a variable's type means rewriting every access to it. The compiler knows the type, so it can pick `.` or `->` for you. That also lets `self.x` in a method read like `v.x` on a value. Any depth works because C code often has `Node **`, and a rule that stopped at one level would give you an error message for something the compiler can see how to fix. The type `.` reads is the one C gives the operand, so `?:` and `_Generic` are typed as C types them: `c ? p : NULL` is `p`'s type because `NULL` is a null pointer constant, which the C compiler itself tells for a macro, and a `_Generic` selection is the association C selects, an lvalue when that one is.
+**Why.** In C the operator you write depends on whether you hold a value or a pointer. Changing a variable's type then means rewriting every access to it. The compiler knows the type, so it can pick `.` or `->` for you. That also lets `self.x` in a method read like `v.x` on a value. Any depth works because C code often has `Node **`. A rule that stopped at one level would give you an error message for something the compiler can see how to fix. The type `.` reads is the one C gives the operand, so `?:` and `_Generic` are typed as C types them. `c ? p : NULL` is `p`'s type because `NULL` is a null pointer constant, which the C compiler itself tells for a macro. A `_Generic` selection is the association C selects, and an lvalue when that one is.
 
 **Cost.** None. The generated C has the `*` and `->` you would have written.
 
@@ -234,7 +248,7 @@ int pointers__second(struct pointers__Node **head) {
 - Letting an array decay for `.`, so that `arr.x` means `arr[0].x`: a future `arr.m()` should mean a method on the array, not on its first element, so `arr.x` is an error.
 - Counting any `void *` branch of `?:` as `NULL`, and any integer as a null pointer: `(c ? p : vp).x` would print `->x` on a `void *`, which only the C compiler would report.
 - Refusing a method call on a `_Generic` selection: with the selection known, a selected lvalue passes its address and anything else is copied, like any receiver.
-- A null check on each dereference: it would add code C does not have, so `p.x` on a null `p` is undefined behaviour, as `p->x` is ([spec 4.3](spec.md#43-null-pointers)); `?.` adds the checks where you ask for them ([Null-safe access](#null-safe-access)).
+- A null check on each dereference: it would add code C does not have. So `p.x` on a null `p` is undefined behaviour, as `p->x` is ([spec 4.3](spec.md#43-null-pointers)). `?.` adds the checks where you ask for them ([Null-safe access](#null-safe-access)).
 
 ## Null-safe access
 
@@ -257,15 +271,15 @@ int config__max_of(struct config__Config *cfg) {
 }
 ```
 
-**Why.** Following pointers that may be null is everyday C: a configuration with optional parts, a list whose next node may be missing, a lookup that may fail. The C repeats each step, `cfg && cfg->limits ? cfg->limits->max : 64`, and a step that is a call either runs twice or needs a variable declared before the statement. `?.` says once where a null pointer is expected, and `??` gives the default. Both are explicit: `.` still never tests, so code that knows its pointers are valid pays nothing. A chain that ends at an `int` has no `int` to give when a test fails, so it takes `?? default`, or `&` for an address, which can be null.
+**Why.** Following pointers that may be null is everyday C: a configuration with optional parts, a list whose next node may be missing, a lookup that may fail. The C repeats each step: `cfg && cfg->limits ? cfg->limits->max : 64`. A step that is a call either runs twice or needs a variable declared before the statement. `?.` says once where a null pointer is expected, and `??` gives the default. Both are explicit: `.` still never tests, so code that knows its pointers are valid pays nothing. A chain that ends at an `int` has no `int` to give when a test fails. So it takes `?? default`, or `&` for an address, which can be null.
 
 **Cost.** The tests you would write by hand, and one temporary per tested value, which the C compiler keeps in a register. Each operand runs once. The generated C needs C23 `typeof_unqual`, which clang 20 has.
 
 **Not chosen.**
 
-- Giving the address of a value that is not a pointer without `&`, so that `int *n = p?.count;` works: the chain's type would change from `int` to `int *` without the code saying so, while `&p?.count` says it.
+- Giving the address of a value that is not a pointer without `&`, so that `int *n = p?.count;` works: the chain's type would change from `int` to `int *` without the code saying so. `&p?.count` says it.
 - `?.` on a struct value: a value is never null, so there is nothing to test.
-- Testing at `.` too, or only the first level: `.` keeps C's meaning of no checks, and `?.` tests every level auto-deref passes, so `pp?.x` on a `Node **` is safe at both levels.
+- Testing at `.` too, or only the first level: `.` keeps C's meaning of no checks. `?.` tests every level auto-deref passes, so `pp?.x` on a `Node **` is safe at both levels.
 - GNU C's `a ?: b` or statement expressions `({ … })` in the generated C: they are not standard C23. A temporary declared before the statement and the standard `?:` give the same evaluation.
 - `??=`: left open ([spec 9](spec.md#9-open-questions)).
 
@@ -295,7 +309,7 @@ float composed__reach(struct composed__Circle *c) {
 }
 ```
 
-**Why.** C programs share fields by putting a common struct first or inside another, and then write `c->base.x` everywhere. Composition keeps that layout, so C code sees an ordinary member, and lets the compiler write the path. It follows Go's embedding: the shallowest member wins, and a clash at the same depth is an error only where it is used, so adding a field deep in a library breaks only code that uses a name that now clashes, though a field added at a shallower depth changes what a name reaches.
+**Why.** C programs share fields by putting a common struct first or inside another, and then write `c->base.x` everywhere. Composition keeps that layout, so C code sees an ordinary member, and lets the compiler write the path. It follows Go's embedding: the shallowest member wins, and a clash at the same depth is an error only where it is used. So adding a field deep in a library breaks only code that uses a name that now clashes. A field added at a shallower depth, though, changes what a name reaches.
 
 **Cost.** None: the layout and the generated code are what you would write by hand. The path is printed in full.
 
@@ -362,13 +376,15 @@ int main(void) {
 }
 ```
 
-**Why.** C returns one value, so a second one goes through an out-parameter, and the call site no longer says what is an input and what is an output. A struct return is the C way to return two values, and a small one is passed in registers on common ABIs (a large one through a hidden pointer, as in hand-written C). Cove writes that struct for you and takes it apart at the call. Each function gets a struct of its own, so there is no shared tuple type to name, and C code can call the function and read `_0` and `_1`. The temporaries convert each value to its declared type, so the meaning is C23's own ([spec 7.4](spec.md#74-lowering)). Generic functions and the functions of generic impls may return several values too, each copy through a struct of its own, so a container's growth path can take and return its buffer and capacity as values, `(T *, size_t) grow<T>(T *data, size_t cap)`, which the C compiler keeps in registers on common ABIs, where a function that takes the container's address makes it keep them in memory.
+**Why.** C returns one value, so a second one goes through an out-parameter. The call site then no longer says what is an input and what is an output. A struct return is the C way to return two values. A small one is passed in registers on common ABIs, and a large one through a hidden pointer, as in hand-written C. Cove writes that struct for you and takes it apart at the call. Each function gets a struct of its own, so there is no shared tuple type to name, and C code can call the function and read `_0` and `_1`. The temporaries convert each value to its declared type, so the meaning is C23's own ([spec 7.4](spec.md#74-lowering)).
+
+Generic functions and the functions of generic impls may return several values too, each copy through a struct of its own. So a container's growth path can take and return its buffer and capacity as values: `(T *, size_t) grow<T>(T *data, size_t cap)`. The C compiler keeps those values in registers on common ABIs. A function that takes the container's address instead makes the C compiler keep them in memory.
 
 **Cost.** One struct return, as in hand-written C, and no allocation. The generated C needs `auto`, from C23, which clang 20 has.
 
 **Not chosen.**
 
-- A shared struct per list of types, a tuple type: it needs a registry and an encoding of the element types in a tag name, and sharing matters only where tuple values flow between functions, which Cove does not allow.
+- A shared struct per list of types, a tuple type: it needs a registry and an encoding of the element types in a tag name. Sharing matters only where tuple values flow between functions, which Cove does not allow.
 - For a generic function, one struct named after the generic, its element types spelled per copy: two copies in one translation unit would define one tag twice with different members, so each copy names its struct after itself.
 
 ## Deferred statements
@@ -417,9 +433,9 @@ long cleanup__sum_squares(int n) {
 }
 ```
 
-**Why.** Each acquisition in C needs its release on every way out: a `free` before each `return`, or a `goto cleanup` ladder whose labels must stay in the reverse order of the acquisitions. `defer` writes the release once, next to the acquisition, and the compiler puts it at every exit. It is block-scoped as in the C TS, so a `defer` in a loop body runs on each iteration and the copies are fixed at compile time.
+**Why.** Each acquisition in C needs its release on every way out: a `free` before each `return`, or a `goto cleanup` ladder whose labels must stay in the reverse order of the acquisitions. `defer` writes the release once, next to the acquisition, and the compiler puts it at every exit. It is block-scoped as in the C TS. So a `defer` in a loop body runs on each iteration, and the copies are fixed at compile time.
 
-**Cost.** None at run time beyond the deferred statements themselves, which run where hand-written C would run them; no flag and no list. Code size grows with each exit that runs a copy, so a long deferred statement belongs in a function.
+**Cost.** None at run time beyond the deferred statements themselves, which run where hand-written C would run them. There is no flag and no list. Code size grows with each exit that runs a copy, so a long deferred statement belongs in a function.
 
 **Not chosen.**
 
