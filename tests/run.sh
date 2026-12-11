@@ -30,6 +30,8 @@
 #                   beside the recorded executable's path; keep C names and say so without that file, or without
 #                   dso fields; and find no samples in no input or in default-script.txt (perf script without -F)
 #   tools/fmt/gen_pow10.py  with python3, must write lib/std/fmt/pow10.cove as it is committed
+#   tools/docs/prose_check.py  with python3, must print tests/docs/expected.txt for before.md and after.md, lost.txt
+#                              with --before, and keep everything of a file compared with itself
 #   README.md, docs/*.md, docs/std/*.md  every fence names its language, and each whole-file ```cove block compiles
 #   mkdocs.yml   with MKDOCS set, `mkdocs build --strict` must succeed (make test sets it once `make docs` has run)
 #
@@ -429,7 +431,8 @@ check_doc() {
 
 # The profile converter (docs/profiling.md) on a recorded `perf script` text, so it needs no perf; started with python3
 # only, as the converter is Python. The recorded executable's path becomes $work/bin/hello, beside which its names file
-# is. Then std::fmt's table of powers of ten, also written by Python.
+# is. Then std::fmt's table of powers of ten, also written by Python, and the documents' prose checker on its
+# fixtures.
 check_profile() {
     local recorded
 
@@ -487,6 +490,29 @@ check_profile() {
         report_pass "fmt pow10 table"
     else
         report_failure "fmt pow10 table"
+    fi
+
+    # The documents' prose checker (WRITING.md): its worklist of two fixtures, what the second lacks of the first,
+    # and a file compared with itself.
+    if python3 tools/docs/prose_check.py tests/docs/before.md tests/docs/after.md >"$work/prose" 2>"$work/stderr" &&
+        diff "$work/prose" tests/docs/expected.txt >>"$work/stderr"; then
+        report_pass prose/worklist
+    else
+        report_failure prose/worklist
+    fi
+
+    if ! python3 tools/docs/prose_check.py --before tests/docs/before.md tests/docs/after.md >"$work/prose" 2>"$work/stderr" &&
+        diff "$work/prose" tests/docs/lost.txt >>"$work/stderr"; then
+        report_pass prose/lost
+    else
+        report_failure prose/lost
+    fi
+
+    if python3 tools/docs/prose_check.py --before tests/docs/before.md tests/docs/before.md >"$work/prose" 2>"$work/stderr" &&
+        grep -qxF 'tests/docs/before.md keeps every heading, code block, link, code span and number of tests/docs/before.md' "$work/prose"; then
+        report_pass prose/kept
+    else
+        report_failure prose/kept
     fi
 }
 

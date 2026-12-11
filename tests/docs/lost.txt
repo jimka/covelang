@@ -1,0 +1,7 @@
+tests/docs/after.md lacks, of tests/docs/before.md:
+  heading     ## Kept
+  code block  line 12: int x = 1;
+  link        spec.md#2-modules (1 before, 0 after)
+  code span   `span` (1 before, 0 after)
+  number      0.61 (2 before, 1 after)
+  number      2026-12-06 (1 before, 0 after)
