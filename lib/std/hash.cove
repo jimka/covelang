@@ -55,43 +55,93 @@ inline uint64_t folded_multiply(uint64_t a, uint64_t b) {
  * The hash of the word `x` under `seed`, one folded multiply: the hash of an integer up to 64 bits or a pointer.
  * `word(x, s)` is `word(x ^ s, 0)`. It costs two XORs and a folded multiply.
  */
-inline uint64_t word(uint64_t x, uint64_t seed) { return folded_multiply(x ^ seed ^ FOLD_LOW, FOLD_HIGH); }
+inline uint64_t word(uint64_t x, uint64_t seed) {
+    return folded_multiply(x ^ seed ^ FOLD_LOW, FOLD_HIGH);
+}
 
-/** Hashes a `bool` with `word`, as 0 or 1. */
-impl Hash for bool { inline uint64_t hash(uint64_t seed) const { return word((uint64_t)*self, seed); } }
+impl Hash for bool {
+    /** Hashes a `bool` with `word`, as 0 or 1. */
+    inline uint64_t hash(uint64_t seed) const {
+        return word((uint64_t)*self, seed);
+    }
+}
 
-/** Hashes a `char` with `word`; where `char` is signed, a negative one converts as C converts it. */
-impl Hash for char { inline uint64_t hash(uint64_t seed) const { return word((uint64_t)*self, seed); } }
+impl Hash for char {
+    /** Hashes a `char` with `word`; where `char` is signed, a negative one converts as C converts it. */
+    inline uint64_t hash(uint64_t seed) const {
+        return word((uint64_t)*self, seed);
+    }
+}
 
-/** Hashes a `signed char` with `word`. */
-impl Hash for signed char { inline uint64_t hash(uint64_t seed) const { return word((uint64_t)*self, seed); } }
+impl Hash for signed char {
+    /** Hashes a `signed char` with `word`. */
+    inline uint64_t hash(uint64_t seed) const {
+        return word((uint64_t)*self, seed);
+    }
+}
 
-/** Hashes an `unsigned char` with `word`. */
-impl Hash for unsigned char { inline uint64_t hash(uint64_t seed) const { return word((uint64_t)*self, seed); } }
+impl Hash for unsigned char {
+    /** Hashes an `unsigned char` with `word`. */
+    inline uint64_t hash(uint64_t seed) const {
+        return word((uint64_t)*self, seed);
+    }
+}
 
-/** Hashes a `short` with `word`. */
-impl Hash for short { inline uint64_t hash(uint64_t seed) const { return word((uint64_t)*self, seed); } }
+impl Hash for short {
+    /** Hashes a `short` with `word`. */
+    inline uint64_t hash(uint64_t seed) const {
+        return word((uint64_t)*self, seed);
+    }
+}
 
-/** Hashes an `unsigned short` with `word`. */
-impl Hash for unsigned short { inline uint64_t hash(uint64_t seed) const { return word((uint64_t)*self, seed); } }
+impl Hash for unsigned short {
+    /** Hashes an `unsigned short` with `word`. */
+    inline uint64_t hash(uint64_t seed) const {
+        return word((uint64_t)*self, seed);
+    }
+}
 
-/** Hashes an `int` with `word`; a negative one converts as C converts it, so -1 hashes as `UINT64_MAX`. */
-impl Hash for int { inline uint64_t hash(uint64_t seed) const { return word((uint64_t)*self, seed); } }
+impl Hash for int {
+    /** Hashes an `int` with `word`; a negative one converts as C converts it, so -1 hashes as `UINT64_MAX`. */
+    inline uint64_t hash(uint64_t seed) const {
+        return word((uint64_t)*self, seed);
+    }
+}
 
-/** Hashes an `unsigned int` with `word`. */
-impl Hash for unsigned int { inline uint64_t hash(uint64_t seed) const { return word((uint64_t)*self, seed); } }
+impl Hash for unsigned int {
+    /** Hashes an `unsigned int` with `word`. */
+    inline uint64_t hash(uint64_t seed) const {
+        return word((uint64_t)*self, seed);
+    }
+}
 
-/** Hashes a `long` with `word`. */
-impl Hash for long { inline uint64_t hash(uint64_t seed) const { return word((uint64_t)*self, seed); } }
+impl Hash for long {
+    /** Hashes a `long` with `word`. */
+    inline uint64_t hash(uint64_t seed) const {
+        return word((uint64_t)*self, seed);
+    }
+}
 
-/** Hashes an `unsigned long` with `word`. */
-impl Hash for unsigned long { inline uint64_t hash(uint64_t seed) const { return word((uint64_t)*self, seed); } }
+impl Hash for unsigned long {
+    /** Hashes an `unsigned long` with `word`. */
+    inline uint64_t hash(uint64_t seed) const {
+        return word((uint64_t)*self, seed);
+    }
+}
 
-/** Hashes a `long long` with `word`. */
-impl Hash for long long { inline uint64_t hash(uint64_t seed) const { return word((uint64_t)*self, seed); } }
+impl Hash for long long {
+    /** Hashes a `long long` with `word`. */
+    inline uint64_t hash(uint64_t seed) const {
+        return word((uint64_t)*self, seed);
+    }
+}
 
-/** Hashes an `unsigned long long` with `word`. */
-impl Hash for unsigned long long { inline uint64_t hash(uint64_t seed) const { return word((uint64_t)*self, seed); } }
+impl Hash for unsigned long long {
+    /** Hashes an `unsigned long long` with `word`. */
+    inline uint64_t hash(uint64_t seed) const {
+        return word((uint64_t)*self, seed);
+    }
+}
 
 impl Hash for uint128_t {
     /**
@@ -114,14 +164,22 @@ impl Hash for int128_t {
     }
 }
 
-/**
- * Hashes a pointer's address with `word`. `p.hash(s)` on another pointer type hashes what `p` points to (spec 3.4), a
- * `char *`'s first byte: cast it to `const void *` for its address, or make a `Str` for its text.
- */
-impl Hash for void * { inline uint64_t hash(uint64_t seed) const { return word((uintptr_t)*self, seed); } }
+impl Hash for void * {
+    /**
+     * Hashes a pointer's address with `word`. `p.hash(s)` on another pointer type hashes what `p` points to (spec 3.4),
+     * a `char *`'s first byte: cast it to `const void *` for its address, or make a `Str` for its text.
+     */
+    inline uint64_t hash(uint64_t seed) const {
+        return word((uintptr_t)*self, seed);
+    }
+}
 
-/** Hashes a pointer to `const`'s address with `word`. */
-impl Hash for const void * { inline uint64_t hash(uint64_t seed) const { return word((uintptr_t)*self, seed); } }
+impl Hash for const void * {
+    /** Hashes a pointer to `const`'s address with `word`. */
+    inline uint64_t hash(uint64_t seed) const {
+        return word((uintptr_t)*self, seed);
+    }
+}
 
 impl Hash for Str {
     /**
@@ -170,11 +228,15 @@ impl Hash for Str {
     }
 }
 
-/**
- * Hashes a `String` as a `Str` of its bytes. It costs what a `Str`'s hash costs, plus a test of whether the bytes are
- * inline or on the heap.
- */
-impl Hash for String { inline uint64_t hash(uint64_t seed) const { return self.as_str().hash(seed); } }
+impl Hash for String {
+    /**
+     * Hashes a `String` as a `Str` of its bytes. It costs what a `Str`'s hash costs, plus a test of whether the bytes
+     * are inline or on the heap.
+     */
+    inline uint64_t hash(uint64_t seed) const {
+        return self.as_str().hash(seed);
+    }
+}
 
 /** The 4 bytes at `p` as a little-endian number, on any target. Internal to rapidhash, siphash13 and `Str`'s hash. */
 inline uint64_t _read32(const unsigned char *p) {
@@ -182,7 +244,9 @@ inline uint64_t _read32(const unsigned char *p) {
 }
 
 /** The 8 bytes at `p` as a little-endian number, on any target. Internal to rapidhash, siphash13 and `Str`'s hash. */
-inline uint64_t _read64(const unsigned char *p) { return _read32(p) | _read32(p + 4) << 32; }
+inline uint64_t _read64(const unsigned char *p) {
+    return _read32(p) | _read32(p + 4) << 32;
+}
 
 // rapidhash V3, ported from rapidhash.h at commit 1ae7842f59f25929a338e5a76e3fa350673e48e1 of
 // github.com/Nicoshev/rapidhash, its default build, with its unrolled lanes and tail steps as loops. Its notice:
@@ -378,7 +442,9 @@ struct SipKey {
 }
 
 /** `x` rotated left by `bits`, which is in 1..63. */
-static inline uint64_t rotate_left(uint64_t x, int bits) { return x << bits | x >> (64 - bits); }
+static inline uint64_t rotate_left(uint64_t x, int bits) {
+    return x << bits | x >> (64 - bits);
+}
 
 /** `count` SipRounds on the state `v`, four words; the rotations are the reference's `SIPROUND`'s. */
 static inline void sip_rounds(uint64_t *v, int count) {
@@ -438,4 +504,6 @@ static inline uint64_t siphash_rounds(const void *data, size_t size, SipKey key,
  * input, with a secret key the caller keeps. `data` may be null when `size` is 0. Its outputs never change. It costs a
  * call, one SipRound per 8 bytes, then four.
  */
-uint64_t siphash13(const void *data, size_t size, SipKey key) { return siphash_rounds(data, size, key, 1, 3); }
+uint64_t siphash13(const void *data, size_t size, SipKey key) {
+    return siphash_rounds(data, size, key, 1, 3);
+}

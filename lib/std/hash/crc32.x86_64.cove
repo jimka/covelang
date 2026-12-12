@@ -289,10 +289,14 @@ static inline _Fold fold_kind() {
 uint32_t update(uint32_t crc, const void *data, size_t size) {
     // 16: one block, the least a fold reads
     switch (size >= 16 ? fold_kind() : _NO_FOLD) {
-    case _FOLD_512: return fold_512(crc, data, size);
-    case _FOLD_256: return fold_256(crc, data, size);
-    case _FOLD_128: return fold_128(crc, data, size);
-    case _NO_FOLD: break;
+    case _FOLD_512:
+        return fold_512(crc, data, size);
+    case _FOLD_256:
+        return fold_256(crc, data, size);
+    case _FOLD_128:
+        return fold_128(crc, data, size);
+    case _NO_FOLD:
+        break;
     }
 
     return portable::update(crc, data, size);
