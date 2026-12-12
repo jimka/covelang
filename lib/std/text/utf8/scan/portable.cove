@@ -2,6 +2,27 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
+/**
+ * How much of a text is known valid UTF-8, here its 8-byte words of ASCII, by `valid_prefix`, and how many code points
+ * it holds, in 16-byte vectors and 8-byte words, by `count`. `std::text::utf8::scan` passes it on where no target file
+ * replaces it, and `std::text::utf8` calls it through that module.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::string { Str };
+ * import std::text::utf8::scan::portable;
+ *
+ * size_t characters(Str valid) {
+ *     // std::text::utf8's count, on a target without a file of its own.
+ *     return portable::count(valid);
+ * }
+ * ```
+ *
+ * See: [std::text](https://covelang.org/std/text/),
+ * [std::text::utf8::scan::portable](https://covelang.org/api/std/text/utf8/scan/portable/).
+ */
+
 // The tables below are ported from simdutf, https://github.com/simdutf/simdutf,
 // src/generic/utf8_validation/utf8_lookup4_algorithm.h at v9.5.1 (commit 9392cd2a86fbf5639facf778f0da6888b19cb90b),
 // which its authors distribute under the Apache License 2.0 or the MIT license; this port takes the MIT license. The
@@ -23,10 +44,8 @@
 // COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
 // OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-// std::text::utf8::scan::portable: how much of a text is known valid UTF-8, here its 8-byte words of ASCII, and how
-// many code points it holds, in 16-byte vectors and 8-byte words; see docs/std/text.md in the Cove repository.
-// std::text::utf8::scan passes it on where no target file replaces it; the target files have the same valid_prefix
-// and count, and use boundary, count and the Keiser–Lemire tables from here.
+// The target files have the same valid_prefix and count as this file, and use boundary, count and the Keiser–Lemire
+// tables from here.
 import std::libc::stddef { size_t };
 import std::libc::stdint;
 import std::libc::string as cstring;    // memcpy; `as`, since std::string binds `string`
@@ -86,10 +105,16 @@ const uint8_t SECOND_HIGH[16] = {
 };
 
 /**
- * `i`, or the start of the sequence that begins in the 3 bytes before `i` and does not end by `i`, so that a valid
- * prefix ending at `i` ends at a character boundary; a lead byte that is invalid in itself, such as F8, also moves it
- * back, for `utf8::decode` to report. Needs `i <= s.len`. Internal to the target files, which call it where their
- * blocks stop.
+ * Moves an offset back so that a valid prefix ending there ends at a character boundary. It is internal to the target
+ * files, which call it where their blocks stop.
+ *
+ * Parameters:
+ * - `s`: the text the offset is in.
+ * - `i`: the offset; needs `i <= s.len`.
+ *
+ * Returns:
+ * - `size_t`: `i`, or the start of the sequence that begins in the 3 bytes before `i` and does not end by `i`. A lead
+ *   byte that is invalid in itself, such as F8, also moves it back, for `utf8::decode` to report.
  */
 inline size_t boundary(Str s, size_t i) {
     const unsigned char *b = (const unsigned char *)s.data;
@@ -112,10 +137,16 @@ inline size_t boundary(Str s, size_t i) {
 }
 
 /**
- * The length of a prefix of `s` that is valid UTF-8 and ends at a character boundary: here its leading 8-byte words
- * that are all ASCII, 32 bytes a step, then the last 8 bytes of `s`, which may overlap words already tested, so an
- * ASCII text of 8 bytes or more is valid whole. It may stop early anywhere, at 0 too, as it does below 8 bytes;
- * `utf8::validate` decodes from there.
+ * Finds a prefix of a text that is valid UTF-8 and ends at a character boundary: here its leading 8-byte words that
+ * are all ASCII, 32 bytes a step, then the last 8 bytes of the text, which may overlap words already tested, so an
+ * ASCII text of 8 bytes or more is valid whole.
+ *
+ * Parameters:
+ * - `s`: the text to scan.
+ *
+ * Returns:
+ * - `size_t`: the length of the prefix. It may stop early anywhere, at 0 too, as it does below 8 bytes;
+ *   `utf8::validate` decodes from there.
  */
 inline size_t valid_prefix(Str s) {
     // 8: the bytes of a uint64_t. The mask holds bit 7 of each byte, which only a byte outside ASCII sets.
@@ -157,12 +188,18 @@ inline size_t valid_prefix(Str s) {
     return (word & 0x8080808080808080) == 0 ? s.len : n;
 }
 
-/** 8 zero bytes, then 8 bytes of 0xFF: read at offset r, the mask of a word's last r bytes in memory order. */
+/** 8 zero bytes, then 8 bytes of `0xFF`: read at offset `r`, the mask of a word's last `r` bytes in memory order. */
 static const unsigned char LAST_BYTES[16] = { 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255 };
 
 /**
- * The code points of `text`: its bytes that are not 10xxxxxx, right only for valid UTF-8. 16 bytes a step in portable
- * vectors, then 8-byte words, the last of them overlapping the ones before and masked to the bytes they left.
+ * Counts the code points of a text: 16 bytes a step in portable vectors, then 8-byte words, the last of them
+ * overlapping the ones before and masked to the bytes they left.
+ *
+ * Parameters:
+ * - `text`: the text to count.
+ *
+ * Returns:
+ * - `size_t`: the code points of `text`: its bytes that are not `10xxxxxx`, right only for valid UTF-8.
  */
 size_t count(Str text) {
     size_t points = 0;
