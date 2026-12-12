@@ -62,7 +62,8 @@ struct PathBuffer {
  * Copies `path` and a null byte into `buffer`, for a C call that takes a path: the C string, valid while `buffer` is,
  * and success. A path of `PATH_BUFFER_SIZE` bytes or more gives null and `ENAMETOOLONG` in `error::ERRNO`, as Linux
  * reports it, tested before the bytes; one that holds a null byte, which would reach C cut short and name another
- * file, gives null and `error::INVALID_PATH` in `error::STD`. An empty path gives `""`, which the call then refuses.
+ * file, gives null and `error::INVALID_PATH` in `error::STD`. An empty path gives `""`, which the call then refuses. It
+ * costs a compare, a `memchr` and a `memcpy`.
  */
 inline (const char *, Error) to_c_path(Str path, PathBuffer *buffer) {
     if (path.len >= PATH_BUFFER_SIZE) {
@@ -102,7 +103,7 @@ impl FileWriter {
     /**
      * A writer of `file` behind the `size` bytes at `buffer`, both of which must outlive it, with no failure yet. A
      * size of 0, with a null buffer, writes each text to the stream at once. Bytes still in the buffer are lost unless
-     * `flush()` writes them.
+     * `flush()` writes them. It costs a 40-byte store.
      */
     static inline Self make(File *file, char *buffer, size_t size) {
         assert(buffer != nullptr || size == 0);
@@ -110,13 +111,18 @@ impl FileWriter {
         return (Self){ buffer, 0, size, file, (Error){} };
     }
 
-    /** `make` behind the caller's array `buffer`, its length the size: `FileWriter::over(file, buffer)`. */
+    /**
+     * `make` behind the caller's array `buffer`, its length the size: `FileWriter::over(file, buffer)`. It costs as
+     * much as `make`.
+     */
     static inline Self over(File *file, Slice<char> buffer) { return Self::make(file, buffer.data, buffer.len); }
 
     /**
-     * Writes `text`: into the buffer when it fits, else through `_flush_and_write`. Returns the first failure, or
-     * success; a failure of the stream shows at the write that drains the buffer, or at `flush()`. `text` must not
-     * view this writer's own buffer.
+     * Writes `text`: into the buffer when it fits; else it writes the waiting bytes, then copies `text` into the
+     * emptied buffer, or writes `text` to the stream's descriptor when it is as long as the buffer or longer. Returns
+     * the first failure, or success; a failure of the stream shows at the write that drains the buffer, or at
+     * `flush()`. `text` must not view this writer's own buffer. It costs a compare and a `memcpy`, else a call of its
+     * out-of-line slow path.
      */
     [[discardable]] inline Error write(Str text) {
         size_t len = self._len;    // read once and stored after the copy, which may alias the fields
@@ -133,7 +139,7 @@ impl FileWriter {
         return self._flush_and_write(text);
     }
 
-    /** Writes the byte `c`, as `write` does: into the buffer when it has room. */
+    /** Writes the byte `c`, as `write` does: into the buffer when it has room. It costs a compare and a store. */
     [[discardable]] inline Error write_byte(char c) {
         size_t len = self._len;
 
@@ -174,14 +180,19 @@ impl FileWriter {
 
     /**
      * Flushes the stream, then writes the waiting bytes to its descriptor, as a drain does: the first failure, kept, or
-     * success. The stream's own `close` still reports its errors.
+     * success. The stream's own `close` still reports its errors. It costs a call: `fflush` and `write(2)`.
      */
     Error flush() { return self._error.failed() ? self._error : drain(self); }
 
-    /** This writer behind the Writer interface: each write goes into the buffer, as `write` does. */
+    /**
+     * This writer behind the Writer interface: each write goes into the buffer, as `write` does. It costs a call and
+     * returns two words; each write is an indirect call.
+     */
     Writer writer() { return (Writer){ self, &file_functions }; }
 
-    /** The first failure of a write or flush, errno's `Error` from the C call that failed, or success. */
+    /**
+     * The first failure of a write or flush, errno's `Error` from the C call that failed, or success. It costs a read.
+     */
     inline Error error() const { return self._error; }
 }
 
@@ -292,7 +303,7 @@ inline (File *, Error) temp_file() {
 /**
  * Writes `format` and the arguments after it to the standard output, as C's `printf` does: errno's `Error` when it
  * fails. A function with a named variadic parameter forwards its own arguments with `io::printf(format, ...args)`
- * (spec 7.6).
+ * (spec 7.6). It calls `vprintf`.
  */
 [[discardable, gnu::format(printf, 1, 2)]] Error printf(const char *format, ...args) {
     return vprintf(format, args) < 0 ? error::from_errno() : (Error){};
@@ -308,7 +319,7 @@ impl File {
     /**
      * Writes `format` and the arguments after it to this stream, as `fprintf` does: errno's `Error` when it fails.
      * A function with a named variadic parameter forwards its own arguments with `stdout.printf(format, ...args)`
-     * (spec 7.6).
+     * (spec 7.6). It calls `vfprintf`.
      */
     [[discardable, gnu::format(printf, 2, 3)]] Error printf(const char *format, ...args) {
         // The indexes in gnu::format count the hidden self as parameter 1, so the format is 2 and its arguments start
@@ -349,7 +360,7 @@ impl File {
 
     /**
      * Reads the next byte, as `fgetc` does: the byte as an `unsigned char` in an `int`, or `EOF` at end of file or on
-     * a read error, with the `Error` set only for the read error.
+     * a read error, with the `Error` set only for the read error. It calls `ferror` after `EOF`.
      */
     inline (int, Error) read_byte() {
         int c = fgetc(self);
@@ -363,7 +374,7 @@ impl File {
      * or on a read error, with the `Error` set only for the read error. A line read is never empty, so an empty `Str`
      * is the end. The view ends at the first null byte, so data that may hold one is read with `read_bytes`. `size`
      * must be at least 2, which debug builds assert; above `INT_MAX`, a call reads at most `INT_MAX - 1` bytes, since
-     * `fgets` takes an `int`.
+     * `fgets` takes an `int`. It calls `strlen` after the line, `ferror` after a null result.
      */
     inline (Str, Error) read_line(char *buffer, size_t size) {
         assert(size >= 2);    // fgets reads nothing with 1 or 0, which would look like the end
@@ -382,7 +393,7 @@ impl File {
 
     /**
      * Reads up to `size` bytes into `buffer`, as `fread` does with items of 1 byte: the number read, less at end of
-     * file or on a read error, with the `Error` set only for the read error.
+     * file or on a read error, with the `Error` set only for the read error. It calls `ferror` after a short count.
      */
     inline (size_t, Error) read_bytes(void *buffer, size_t size) {
         size_t count = fread(buffer, 1, size, self);
@@ -392,7 +403,8 @@ impl File {
 
     /**
      * Reads exactly `size` bytes into `buffer`, with `fread`: `error::END_OF_FILE` in `error::STD` when the file ends
-     * first, errno's `Error` on a read error. Either way, `buffer` holds the bytes read so far.
+     * first, errno's `Error` on a read error. Either way, `buffer` holds the bytes read so far. It calls `ferror` after
+     * a short count.
      */
     inline Error read_exact(void *buffer, size_t size) {
         if (fread(buffer, 1, size, self) == size) {

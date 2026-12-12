@@ -10,6 +10,8 @@ It passes on:
 export { FILE, stdin, stdout, stderr, EOF, size_t, Error, Writer, Str };
 ```
 
+The names it passes on from other modules: [`Error`](error.md#Error), [`Str`](string.md#Str), [`Writer`](string.md#Writer).
+
 ## <a id="File"></a>`File`
 
 ```cove
@@ -222,9 +224,10 @@ inline (const char *, Error) to_c_path(Str path, PathBuffer *buffer)
 Copies `path` and a null byte into `buffer`, for a C call that takes a path: the C string, valid while `buffer` is,
 and success. A path of [`PATH_BUFFER_SIZE`](#PATH_BUFFER_SIZE) bytes or more gives null and `ENAMETOOLONG` in [`error::ERRNO`](error.md#ERRNO), as Linux
 reports it, tested before the bytes; one that holds a null byte, which would reach C cut short and name another
-file, gives null and [`error::INVALID_PATH`](error.md#INVALID_PATH) in [`error::STD`](error.md#STD). An empty path gives `""`, which the call then refuses.
+file, gives null and [`error::INVALID_PATH`](error.md#INVALID_PATH) in [`error::STD`](error.md#STD). An empty path gives `""`, which the call then refuses. It
+costs a compare, a `memchr` and a `memcpy`.
 
-[lib/std/io.cove:67](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L67)
+[lib/std/io.cove:68](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L68)
 
 ## <a id="FileWriter"></a>`FileWriter`
 
@@ -241,11 +244,11 @@ before closing the stream, before writing to it by other means, and before its b
 
 Impls: [`impl FileWriter`](#impl-FileWriter).
 
-[lib/std/io.cove:93](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L93)
+[lib/std/io.cove:94](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L94)
 
 ## <a id="impl-FileWriter"></a>`impl FileWriter`
 
-[lib/std/io.cove:101](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L101)
+[lib/std/io.cove:102](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L102)
 
 ### <a id="FileWriter.make"></a>`FileWriter::make`
 
@@ -255,9 +258,9 @@ static inline Self make(File *file, char *buffer, size_t size)
 
 A writer of `file` behind the `size` bytes at `buffer`, both of which must outlive it, with no failure yet. A
 size of 0, with a null buffer, writes each text to the stream at once. Bytes still in the buffer are lost unless
-[`flush()`](#FileWriter.flush) writes them.
+[`flush()`](#FileWriter.flush) writes them. It costs a 40-byte store.
 
-[lib/std/io.cove:107](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L107)
+[lib/std/io.cove:108](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L108)
 
 ### <a id="FileWriter.over"></a>`FileWriter::over`
 
@@ -265,9 +268,10 @@ size of 0, with a null buffer, writes each text to the stream at once. Bytes sti
 static inline Self over(File *file, Slice<char> buffer)
 ```
 
-[`make`](#FileWriter.make) behind the caller's array `buffer`, its length the size: `FileWriter::over(file, buffer)`.
+[`make`](#FileWriter.make) behind the caller's array `buffer`, its length the size: `FileWriter::over(file, buffer)`. It costs as
+much as [`make`](#FileWriter.make).
 
-[lib/std/io.cove:114](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L114)
+[lib/std/io.cove:118](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L118)
 
 ### <a id="FileWriter.write"></a>`FileWriter::write`
 
@@ -275,11 +279,13 @@ static inline Self over(File *file, Slice<char> buffer)
 [[discardable]] inline Error write(Str text)
 ```
 
-Writes `text`: into the buffer when it fits, else through `_flush_and_write`. Returns the first failure, or
-success; a failure of the stream shows at the write that drains the buffer, or at [`flush()`](#FileWriter.flush). `text` must not
-view this writer's own buffer.
+Writes `text`: into the buffer when it fits; else it writes the waiting bytes, then copies `text` into the
+emptied buffer, or writes `text` to the stream's descriptor when it is as long as the buffer or longer. Returns
+the first failure, or success; a failure of the stream shows at the write that drains the buffer, or at
+[`flush()`](#FileWriter.flush). `text` must not view this writer's own buffer. It costs a compare and a `memcpy`, else a call of its
+out-of-line slow path.
 
-[lib/std/io.cove:121](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L121)
+[lib/std/io.cove:127](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L127)
 
 ### <a id="FileWriter.write_byte"></a>`FileWriter::write_byte`
 
@@ -287,9 +293,9 @@ view this writer's own buffer.
 [[discardable]] inline Error write_byte(char c)
 ```
 
-Writes the byte `c`, as [`write`](#FileWriter.write) does: into the buffer when it has room.
+Writes the byte `c`, as [`write`](#FileWriter.write) does: into the buffer when it has room. It costs a compare and a store.
 
-[lib/std/io.cove:137](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L137)
+[lib/std/io.cove:143](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L143)
 
 ### <a id="FileWriter.flush"></a>`FileWriter::flush`
 
@@ -298,9 +304,9 @@ Error flush()
 ```
 
 Flushes the stream, then writes the waiting bytes to its descriptor, as a drain does: the first failure, kept, or
-success. The stream's own `close` still reports its errors.
+success. The stream's own `close` still reports its errors. It costs a call: `fflush` and `write(2)`.
 
-[lib/std/io.cove:179](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L179)
+[lib/std/io.cove:185](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L185)
 
 ### <a id="FileWriter.writer"></a>`FileWriter::writer`
 
@@ -308,9 +314,10 @@ success. The stream's own `close` still reports its errors.
 Writer writer()
 ```
 
-This writer behind the Writer interface: each write goes into the buffer, as [`write`](#FileWriter.write) does.
+This writer behind the Writer interface: each write goes into the buffer, as [`write`](#FileWriter.write) does. It costs a call and
+returns two words; each write is an indirect call.
 
-[lib/std/io.cove:182](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L182)
+[lib/std/io.cove:191](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L191)
 
 ### <a id="FileWriter.error"></a>`FileWriter::error`
 
@@ -318,9 +325,9 @@ This writer behind the Writer interface: each write goes into the buffer, as [`w
 inline Error error() const
 ```
 
-The first failure of a write or flush, errno's [`Error`](error.md#Error) from the C call that failed, or success.
+The first failure of a write or flush, errno's [`Error`](error.md#Error) from the C call that failed, or success. It costs a read.
 
-[lib/std/io.cove:185](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L185)
+[lib/std/io.cove:196](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L196)
 
 ## <a id="open_file"></a>`open_file`
 
@@ -331,7 +338,7 @@ The first failure of a write or flush, errno's [`Error`](error.md#Error) from th
 Opens the file at `path` in `mode`, close-on-exec, as `fopen` does: the stream, or null and [`to_c_path`](#to_c_path)'s failure
 or errno's [`Error`](error.md#Error). It is not `inline`, so the path's buffer is in its frame, not in each caller's.
 
-[lib/std/io.cove:255](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L255)
+[lib/std/io.cove:266](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L266)
 
 ## <a id="temp_file"></a>`temp_file`
 
@@ -342,7 +349,7 @@ inline (File *, Error) temp_file()
 Opens a new temporary file in `"w+b"`, removed when it is closed, as `tmpfile` does: the stream, or null and errno's
 [`Error`](error.md#Error). Unlike [`open_file`](#open_file)'s, its descriptor is not close-on-exec, as `tmpfile` takes no flag for it.
 
-[lib/std/io.cove:286](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L286)
+[lib/std/io.cove:297](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L297)
 
 ## <a id="printf"></a>`printf`
 
@@ -352,9 +359,9 @@ Opens a new temporary file in `"w+b"`, removed when it is closed, as `tmpfile` d
 
 Writes `format` and the arguments after it to the standard output, as C's `printf` does: errno's [`Error`](error.md#Error) when it
 fails. A function with a named variadic parameter forwards its own arguments with `io::printf(format, ...args)`
-(spec 7.6).
+(spec 7.6). It calls `vprintf`.
 
-[lib/std/io.cove:297](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L297)
+[lib/std/io.cove:308](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L308)
 
 ## <a id="write"></a>`write`
 
@@ -364,7 +371,7 @@ fails. A function with a named variadic parameter forwards its own arguments wit
 
 Writes `text` to the standard output with no newline, as `stdout.write(text)` does.
 
-[lib/std/io.cove:302](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L302)
+[lib/std/io.cove:313](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L313)
 
 ## <a id="write_line"></a>`write_line`
 
@@ -374,11 +381,11 @@ Writes `text` to the standard output with no newline, as `stdout.write(text)` do
 
 Writes `text` and a newline to the standard output, as `stdout.write_line(text)` does.
 
-[lib/std/io.cove:305](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L305)
+[lib/std/io.cove:316](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L316)
 
 ## <a id="impl-File"></a>`impl File`
 
-[lib/std/io.cove:307](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L307)
+[lib/std/io.cove:318](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L318)
 
 ### <a id="File.printf"></a>`File::printf`
 
@@ -388,9 +395,9 @@ Writes `text` and a newline to the standard output, as `stdout.write_line(text)`
 
 Writes `format` and the arguments after it to this stream, as `fprintf` does: errno's [`Error`](error.md#Error) when it fails.
 A function with a named variadic parameter forwards its own arguments with `stdout.printf(format, ...args)`
-(spec 7.6).
+(spec 7.6). It calls `vfprintf`.
 
-[lib/std/io.cove:313](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L313)
+[lib/std/io.cove:324](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L324)
 
 ### <a id="File.write"></a>`File::write`
 
@@ -401,7 +408,7 @@ A function with a named variadic parameter forwards its own arguments with `stdo
 Writes the bytes of `text` to this stream with no newline, as `fwrite` does: errno's [`Error`](error.md#Error) when not all of
 them are written. An empty text writes nothing and succeeds at once.
 
-[lib/std/io.cove:323](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L323)
+[lib/std/io.cove:334](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L334)
 
 ### <a id="File.write_line"></a>`File::write_line`
 
@@ -412,7 +419,7 @@ them are written. An empty text writes nothing and succeeds at once.
 Writes the bytes of `text` and a newline to this stream, with `fwrite` and `fputc`: errno's [`Error`](error.md#Error) when either
 write fails. A line written by two threads at once may interleave between the two calls.
 
-[lib/std/io.cove:332](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L332)
+[lib/std/io.cove:343](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L343)
 
 ### <a id="File.write_byte"></a>`File::write_byte`
 
@@ -422,7 +429,7 @@ write fails. A line written by two threads at once may interleave between the tw
 
 Writes the byte `c` to this stream, as `fputc` does: errno's [`Error`](error.md#Error) when it fails.
 
-[lib/std/io.cove:338](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L338)
+[lib/std/io.cove:349](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L349)
 
 ### <a id="File.write_bytes"></a>`File::write_bytes`
 
@@ -433,7 +440,7 @@ Writes the byte `c` to this stream, as `fputc` does: errno's [`Error`](error.md#
 Writes the `size` bytes at `data` to this stream, as `fwrite` does with items of 1 byte: errno's [`Error`](error.md#Error) when not
 all of them are written.
 
-[lib/std/io.cove:346](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L346)
+[lib/std/io.cove:357](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L357)
 
 ### <a id="File.read_byte"></a>`File::read_byte`
 
@@ -442,9 +449,9 @@ inline (int, Error) read_byte()
 ```
 
 Reads the next byte, as `fgetc` does: the byte as an `unsigned char` in an `int`, or `EOF` at end of file or on
-a read error, with the [`Error`](error.md#Error) set only for the read error.
+a read error, with the [`Error`](error.md#Error) set only for the read error. It calls `ferror` after `EOF`.
 
-[lib/std/io.cove:354](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L354)
+[lib/std/io.cove:365](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L365)
 
 ### <a id="File.read_line"></a>`File::read_line`
 
@@ -457,9 +464,9 @@ including a newline, then a null byte. Returns the line as a view of `buffer`, o
 or on a read error, with the [`Error`](error.md#Error) set only for the read error. A line read is never empty, so an empty [`Str`](string.md#Str)
 is the end. The view ends at the first null byte, so data that may hold one is read with [`read_bytes`](#File.read_bytes). `size`
 must be at least 2, which debug builds assert; above `INT_MAX`, a call reads at most `INT_MAX - 1` bytes, since
-`fgets` takes an `int`.
+`fgets` takes an `int`. It calls `strlen` after the line, `ferror` after a null result.
 
-[lib/std/io.cove:368](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L368)
+[lib/std/io.cove:379](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L379)
 
 ### <a id="File.read_line_slice"></a>`File::read_line_slice`
 
@@ -469,7 +476,7 @@ inline (Str, Error) read_line_slice(Slice<char> buffer)
 
 [`read_line`](#File.read_line) into the caller's array `buffer`, its length the size: `f.read_line_slice(line)`.
 
-[lib/std/io.cove:381](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L381)
+[lib/std/io.cove:392](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L392)
 
 ### <a id="File.read_bytes"></a>`File::read_bytes`
 
@@ -478,9 +485,9 @@ inline (size_t, Error) read_bytes(void *buffer, size_t size)
 ```
 
 Reads up to `size` bytes into `buffer`, as `fread` does with items of 1 byte: the number read, less at end of
-file or on a read error, with the [`Error`](error.md#Error) set only for the read error.
+file or on a read error, with the [`Error`](error.md#Error) set only for the read error. It calls `ferror` after a short count.
 
-[lib/std/io.cove:387](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L387)
+[lib/std/io.cove:398](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L398)
 
 ### <a id="File.read_exact"></a>`File::read_exact`
 
@@ -489,9 +496,10 @@ inline Error read_exact(void *buffer, size_t size)
 ```
 
 Reads exactly `size` bytes into `buffer`, with `fread`: [`error::END_OF_FILE`](error.md#END_OF_FILE) in [`error::STD`](error.md#STD) when the file ends
-first, errno's [`Error`](error.md#Error) on a read error. Either way, `buffer` holds the bytes read so far.
+first, errno's [`Error`](error.md#Error) on a read error. Either way, `buffer` holds the bytes read so far. It calls `ferror` after
+a short count.
 
-[lib/std/io.cove:397](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L397)
+[lib/std/io.cove:409](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L409)
 
 ### <a id="File.seek"></a>`File::seek`
 
@@ -501,7 +509,7 @@ inline Error seek(long offset, Origin origin)
 
 Moves to `offset` bytes from `origin`, as `fseek` does: errno's [`Error`](error.md#Error) when it fails.
 
-[lib/std/io.cove:406](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L406)
+[lib/std/io.cove:418](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L418)
 
 ### <a id="File.tell"></a>`File::tell`
 
@@ -511,7 +519,7 @@ inline (long, Error) tell()
 
 The position in bytes from the start, as `ftell` gives it, or -1 and errno's [`Error`](error.md#Error).
 
-[lib/std/io.cove:411](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L411)
+[lib/std/io.cove:423](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L423)
 
 ### <a id="File.rewind"></a>`File::rewind`
 
@@ -521,7 +529,7 @@ inline void rewind()
 
 Moves to the start and clears the end-of-file and error indicators, as C's `rewind` does.
 
-[lib/std/io.cove:418](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L418)
+[lib/std/io.cove:430](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L430)
 
 ### <a id="File.flush"></a>`File::flush`
 
@@ -531,7 +539,7 @@ inline Error flush()
 
 Writes buffered output, as `fflush` does: errno's [`Error`](error.md#Error) when it fails.
 
-[lib/std/io.cove:421](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L421)
+[lib/std/io.cove:433](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L433)
 
 ### <a id="File.close"></a>`File::close`
 
@@ -542,7 +550,7 @@ inline Error close()
 Closes this stream, writing buffered output first, as `fclose` does: errno's [`Error`](error.md#Error) when it fails. The stream is
 closed either way.
 
-[lib/std/io.cove:427](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L427)
+[lib/std/io.cove:439](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L439)
 
 ### <a id="File.clear_error"></a>`File::clear_error`
 
@@ -553,4 +561,4 @@ inline void clear_error()
 Clears the end-of-file and error indicators, as `clearerr` does, so a later end of file is not reported as an
 error.
 
-[lib/std/io.cove:433](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L433)
+[lib/std/io.cove:445](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L445)
