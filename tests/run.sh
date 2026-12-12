@@ -32,6 +32,8 @@
 #   tools/fmt/gen_pow10.py  with python3, must write lib/std/fmt/pow10.cove as it is committed
 #   tools/docs/prose_check.py  with python3, must print tests/docs/expected.txt for before.md and after.md, lost.txt
 #                              with --before, and keep everything of a file compared with itself
+#   tools/docs/gen_api.py  with python3, must write docs/api/ as it is committed, a SKIP line instead when cove reports
+#                          that pkg-config cannot give a package a module of lib/ requires
 #   README.md, docs/*.md, docs/*/*.md  every fence names its language, and each whole-file ```cove block compiles
 #   mkdocs.yml   with MKDOCS set, `mkdocs build --strict` must succeed (make test sets it once `make docs` has run)
 #
@@ -516,6 +518,20 @@ check_profile() {
     fi
 }
 
+# The API reference, docs/api/, is what tools/docs/gen_api.py writes from lib/. Its program imports every module,
+# std::text::simdutf's too, so where cove reports that pkg-config cannot give a package that a module requires, the
+# check is skipped with cove's line, as simdutf's tests are; any other failure, a crash of cove's included, is one.
+check_api_docs() {
+    if python3 tools/docs/gen_api.py --check "$COVE" </dev/null >"$work/stderr" 2>&1; then
+        report_pass api-docs
+    elif grep -q "^cove: error: cannot get the flags of package" "$work/stderr" &&
+        ! grep -q "^cove ended by signal" "$work/stderr"; then
+        report_skip api-docs "the API reference is not checked: $(sed -n "s/^cove: error: \(cannot get the flags of package .*\)/\1/p" "$work/stderr" | head -n 1)"
+    else
+        report_failure api-docs
+    fi
+}
+
 # The website builds with no warning (mkdocs.yml), started when MKDOCS names an mkdocs, as `make test` does once
 # `make docs` has installed one. Never --quiet: it drops the warnings that --strict counts.
 check_site() {
@@ -576,9 +592,11 @@ print_reports() {
     [ -t 2 ] && printf '\r\033[K%d passed, %d failed, %d skipped so far' "$pass" "$fail" "$skip" >&2
 }
 
-# std's check first, check 1, as it takes longest, and simdutf's, the next longest of one piece, after it.
+# std's check first, check 1, as it takes longest, and simdutf's and the API reference's, the next longest of one piece,
+# after it.
 start_check check_std
 start_check check_simdutf
+command -v python3 >/dev/null && start_check check_api_docs
 
 for dir in tests/run/*/; do
     start_check check_run "$dir"

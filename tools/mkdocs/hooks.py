@@ -5,15 +5,21 @@
 """
 MkDocs hooks for the documentation website (mkdocs.yml).
 
-The Markdown stays as GitHub renders it; these hooks adapt it while the site is built: `on_files` adds README.md as
-the front page, `on_page_markdown` points links to the README at that page and shows each Cove example of the
-rationale beside its generated C as two content tabs, and `on_page_content` warns about a list run into a paragraph.
+The Markdown stays as GitHub renders it; these hooks adapt it while the site is built: `on_config` gives a heading that
+starts with a raw `<a id="…"></a>`, as the API reference's do, that id, `on_files` adds README.md as the front page,
+`on_page_markdown` points links to the README at that page and shows each Cove example of the rationale beside its
+generated C as two content tabs, and `on_page_content` warns about a list run into a paragraph.
 """
 
 import logging
 import re
+import xml.etree.ElementTree as etree
 from pathlib import Path
 
+from markdown import Markdown
+from markdown.extensions import Extension
+from markdown.treeprocessors import Treeprocessor
+from markdown.util import HTML_PLACEHOLDER
 from mkdocs.config.defaults import MkDocsConfig
 from mkdocs.structure.files import File, Files
 from mkdocs.structure.pages import Page
@@ -33,6 +39,43 @@ README_LINK: re.Pattern[str] = re.compile(r"\]\(\.\./((?:\.\./)*)README\.md")
 MERGED_LIST: re.Pattern[str] = re.compile(r"<p>(?:(?!</p>).)*?\n((?:[-*+]|1\.) [^\n]*)", re.DOTALL)
 QUOTED_LENGTH: int = 40  # how much of the line the warning quotes: enough to find it, short enough for one line
 TAB_INDENT: str = "    "  # pymdownx.tabbed takes a tab's content indented by Python-Markdown's tab length
+# The two placeholders Python-Markdown leaves for `<a id="…">` and `</a>` at a heading's start, with each tag's index
+# in its stash of raw HTML.
+ANCHOR_START: re.Pattern[str] = re.compile(re.escape(HTML_PLACEHOLDER).replace("%s", r"(\d+)") * 2)
+ANCHOR_TAG: re.Pattern[str] = re.compile(r'<a id="([^"]+)">')
+HEADING_IDS_PRIORITY: int = 6  # after the inline patterns (20), which stash the tags, and before `toc` (5)
+
+
+class _HeadingIds(Treeprocessor):
+    """
+    Give a heading that starts with `<a id="…"></a>` that id in place of the anchor, so that `toc` keeps the id, the
+    table of contents and the heading's permalink use it, and no id `toc` makes from another heading's text, which it
+    lowercases, can equal it: `#write` must not reach the heading `WRITE`.
+    """
+
+    def run(self, root: etree.Element) -> None:
+        """
+        Move each heading's leading anchor id onto the heading.
+        """
+        for heading in root.iter():
+            start = ANCHOR_START.match(heading.text or "") if re.fullmatch(r"h[1-6]", str(heading.tag)) else None
+            tag = ANCHOR_TAG.fullmatch(self.md.htmlStash.rawHtmlBlocks[int(start[1])]) if start else None
+
+            if tag:
+                heading.set("id", tag[1])
+                heading.text = heading.text[start.end():]
+
+
+class _HeadingIdsExtension(Extension):
+    """
+    Registers _HeadingIds.
+    """
+
+    def extendMarkdown(self, md: Markdown) -> None:
+        """
+        Run _HeadingIds between the inline patterns and `toc`.
+        """
+        md.treeprocessors.register(_HeadingIds(md), "cove_heading_ids", HEADING_IDS_PRIORITY)
 
 
 def _indent(code: str) -> str:
@@ -56,6 +99,15 @@ def _tabs(pair: re.Match[str]) -> str:
     c = f'=== "Generated C"\n\n{TAB_INDENT}```c\n{_indent(pair[2])}{TAB_INDENT}```'
 
     return cove + c
+
+
+def on_config(config: MkDocsConfig) -> MkDocsConfig:
+    """
+    Add the extension that gives a heading the id of its leading anchor.
+    """
+    config.markdown_extensions.append(_HeadingIdsExtension())
+
+    return config
 
 
 def on_files(files: Files, config: MkDocsConfig) -> Files:
