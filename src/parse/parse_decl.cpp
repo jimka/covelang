@@ -365,7 +365,7 @@ Decl *Parser::parse_init_declarator(DeclGroup *group, DeclContext ctx) {
 
     // `const` after a method's parameter list makes `self` a `const Self *` (spec 3.1, Parser::add_self_parameter).
     decl->const_self = (ctx == DeclContext::Impl || ctx == DeclContext::Trait) && decl->is_function() && accept("const");
-    decl->signature_end = previous_loc();
+    decl->signature_end = previous_end_loc();
     bool force_type_name = false;
     // An identifier list, which pass 1 reads as parameters of unknown types without names, then declarations.
     auto identifier = [](const Param &p) { return p.name.name.empty() && p.type->kind == TypeKind::Named; };
@@ -556,6 +556,7 @@ DeclGroup *Parser::parse_impl() {
         parse_impl_type(*impl);
     }
 
+    impl->signature_end = previous_end_loc();
     expect("{", "to open the impl block");
     _self_scope = SelfScope::Signature;
     _impl = impl;
@@ -1052,6 +1053,7 @@ Type *Parser::parse_tag_specifier(DeclContext ctx) {
         }
 
         tag->has_body = true;
+        tag->signature_end = previous_end_loc();
 
         if (ctx == DeclContext::TypeName || ctx == DeclContext::Param) {
             error(tag->loc, "a struct, union or enum defined in a type name or a parameter list is not Cove: define it "
@@ -1149,6 +1151,7 @@ DeclGroup *Parser::parse_compose_member(const TagDecl &tag) {
 
     Decl *decl = _ast.make<Decl>();
     decl->name = expect_declared_name("the name of the composed field");
+    decl->signature_end = previous_end_loc();
     decl->type = type;
     decl->group = group;
     group->decls.push_back(decl);
@@ -1156,6 +1159,8 @@ DeclGroup *Parser::parse_compose_member(const TagDecl &tag) {
     if (!accept(";")) {
         fail_here("a compose member declares one field by value, as in 'compose T name;' (spec 5.1)");
     }
+
+    decl->end_loc = previous_loc();
 
     return group;
 }
@@ -1174,6 +1179,8 @@ void Parser::parse_enum_body(TagDecl *tag) {
             parse_or_defer("}", "to close the enum", true,
                            [tag, index](Parser &p) { tag->enumerators[index].value = p.parse_conditional(); });
         }
+
+        tag->enumerators.back().end = previous_end_loc();
 
         // After its value, as C23 6.2.1 scopes it.
         declare(tag->enumerators.back().name.name, false);

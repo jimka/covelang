@@ -702,7 +702,7 @@ private:
 
             if (tag.has_body && name != nullptr) {
                 declare(*name, tag.kind == TagKind::Enum ? "enum" : "struct", tag.name.sym);
-                span(*name, tag.loc.line, name->loc.line, tag.body_end.line);
+                span(*name, tag.loc, tag.signature_end, tag.body_end.line);
             }
 
             for (const DeclGroup *group : tag.members) {
@@ -713,6 +713,7 @@ private:
 
             for (const Enumerator &value : tag.enumerators) {
                 declare(value.name, "enumMember", value.sym);
+                span(value.name, value.name.loc, value.end, value.end.line);
             }
 
             type_params(tag.type_params);
@@ -720,7 +721,7 @@ private:
 
         for (const TraitDecl &trait : _module->ast.all<TraitDecl>()) {
             declare(trait.name, "interface", trait.sym);
-            span(trait.name, trait.loc.line, trait.name.loc.line, trait.end_loc.line);
+            span(trait.name, trait.loc, after(trait.name), trait.end_loc.line);
 
             for (const DeclGroup *group : trait.items) {
                 for (const Decl *decl : group->decls) {
@@ -758,7 +759,7 @@ private:
             }
 
             if (decl.group != nullptr && decl.end_loc.file != nullptr) {
-                span(decl.name, decl.group->loc.line, decl.signature_end.line, decl.end_loc.line);
+                span(decl.name, decl.group->loc, decl.signature_end, decl.end_loc.line);
             }
         }
 
@@ -774,7 +775,7 @@ private:
                 type_line(param.name, type_target(param.type, param.sem));
 
                 if (param.loc.file != nullptr) {
-                    span(param.name, param.loc.line, param.name.loc.line, param.name.loc.line);
+                    span(param.name, param.loc, after(param.name), param.name.loc.line);
                 }
             }
 
@@ -784,13 +785,15 @@ private:
 
     /**
      * Keep the `impl` line of `impl`: where its head is, its last name segment, else its `impl` keyword (`impl int`),
-     * where its trait is, and `type`, where the type it is on is declared (impl_type_place).
+     * where its trait is, and `type`, where the type it is on is declared (impl_type_place); and a `span` line at its
+     * head, from its `impl` to its `{`, with no doc comment.
      */
     void impl_line(const ImplInfo &impl, const std::string &type) {
         const ImplDecl &decl = *impl.decl;
         const Loc &head = decl.target.segments.empty() ? decl.loc : decl.target.segments.back().loc;
         const Loc trait = impl.trait != nullptr ? declared_at(*impl.trait) : Loc{};
         _sorted.push_back("impl\t" + target_of(head) + '\t' + target_of(trait) + '\t' + type + '\n');
+        _sorted.push_back(span_line(target_of(head), decl.loc, decl.signature_end, decl.end_loc.line));
     }
 
     /**
@@ -846,13 +849,30 @@ private:
         }
     }
 
-    /** Keep a `span` line of the declaration of `name`: its first line, its signature's last and its last. */
-    void span(const Ident &name, uint32_t first, uint32_t signature, uint32_t last) {
+    /**
+     * Keep a `span` line of the declaration of `name`, from `first`, its first token, to `signature_end`, the place
+     * after its signature, and its last line; and the lines its doc comment is looked for by.
+     */
+    void span(const Ident &name, const Loc &first, const Loc &signature_end, uint32_t last) {
         if (spells(name)) {
-            _sorted.push_back("span\t" + target_of(name.loc) + '\t' + std::to_string(first) + '\t' +
-                              std::to_string(signature) + '\t' + std::to_string(last) + '\n');
-            _docs[target_of(name.loc)] = {first, signature};
+            _sorted.push_back(span_line(target_of(name.loc), first, signature_end, last));
+            _docs[target_of(name.loc)] = {first.line, signature_end.line};
         }
+    }
+
+    /** A `span` line at `to`: the first line, the signature's last, the last, then the two columns. */
+    static std::string span_line(const std::string &to, const Loc &first, const Loc &signature_end, uint32_t last) {
+        return "span\t" + to + '\t' + std::to_string(first.line) + '\t' + std::to_string(signature_end.line) + '\t' +
+               std::to_string(last) + '\t' + std::to_string(first.col) + '\t' + std::to_string(signature_end.col) +
+               '\n';
+    }
+
+    /** The place just after `name`, on its line. */
+    static Loc after(const Ident &name) {
+        Loc end = name.loc;
+        end.col += static_cast<uint32_t>(name.name.size());
+
+        return end;
     }
 
     /** Write a `doc` line for each declaration of `_docs` whose doc comment the module's file has (doc_comment). */
@@ -1509,7 +1529,8 @@ private:
 
         if (c.first_line != 0) {
             std::string last = std::to_string(c.last_line);
-            _sorted.push_back("span\t" + to + '\t' + std::to_string(c.first_line) + '\t' + last + '\t' + last + '\n');
+            _sorted.push_back("span\t" + to + '\t' + std::to_string(c.first_line) + '\t' + last + '\t' + last +
+                              "\t0\t0\n");  // Cove keeps no columns of libclang's extents
         }
 
         if (!c.type_place.file.empty()) {

@@ -137,6 +137,7 @@ private:
     void expect_semicolon(std::string_view context);
     const Loc &previous_loc() const;
     uint32_t previous_end() const;
+    Loc previous_end_loc() const;
     void report_missing(const std::string &what);
     void end_line_at_missing();
     Ident expect_identifier(std::string_view what);

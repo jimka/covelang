@@ -132,18 +132,20 @@ module|source/geo.cove|geo
 module|source/main.cove|main
 qualifier|source/main.cove|6|40
 qualifier|source/main.cove|6|45
-span|source/calc.h|1|5|1|1|1
-span|source/calc.h|2|9|2|2|2
-span|source/geo.cove|12|9|12|12|14
-span|source/geo.cove|18|9|18|18|20
-span|source/geo.cove|2|8|2|2|5
-span|source/geo.cove|3|9|3|3|3
-span|source/geo.cove|4|9|4|4|4
-span|source/geo.cove|7|7|7|7|9
-span|source/geo.cove|8|9|8|8|8
-span|source/main.cove|4|5|4|4|9
-span|source/main.cove|5|11|5|5|5
-span|source/main.cove|6|9|6|6|6
+span|source/calc.h|1|5|1|1|1|0|0
+span|source/calc.h|2|9|2|2|2|0|0
+span|source/geo.cove|11|6|11|11|15|1|11
+span|source/geo.cove|12|9|12|12|14|5|20
+span|source/geo.cove|17|15|17|17|21|1|20
+span|source/geo.cove|18|9|18|18|20|5|21
+span|source/geo.cove|2|8|2|2|5|1|13
+span|source/geo.cove|3|9|3|3|3|5|10
+span|source/geo.cove|4|9|4|4|4|5|10
+span|source/geo.cove|7|7|7|7|9|1|11
+span|source/geo.cove|8|9|8|8|8|5|21
+span|source/main.cove|4|5|4|4|9|1|11
+span|source/main.cove|5|11|5|5|5|5|12
+span|source/main.cove|6|9|6|6|6|5|14
 tag|source/geo.cove|struct|Point|source/geo.cove|2|8
 tag|source/main.cove|struct|Point|source/geo.cove|2|8
 type|source/geo.cove|12|12|source/geo.cove|2|8
@@ -815,7 +817,7 @@ for run in libclang cache; do
         'use|source/main.cove|87|16|4|type|source/box.h|1|8|||' \
         'type|source/main.cove|84|13|source/box.h|1|8' \
         'tag|source/main.cove|struct|box|source/box.h|1|8' \
-        'span|source/box.h|5|20|5|5|5' \
+        'span|source/box.h|5|20|5|5|5|0|0' \
         'type|source/box.h|5|20|source/box.h|1|8'; do
         grep -qxF "$line" <<<"$out" || { echo "$run: missing $line" >&2; false; }
     done
@@ -828,9 +830,9 @@ done
 
 # What the compiler knows, for the editor: how each use is used; members by type number, each `.`'s receiver, the
 # instance's types of a generic impl's methods, a bound's methods and composed members by rank; a declaration's lines
-# and its type's declaration; the type an impl is on, its static functions; a macro of a header; a macro call Cove
-# cannot type; the tags after `struct`; the module whose import makes a hidden C name visible; a generic's and a
-# parameter list's blocks.
+# and columns, an enumerator's and an impl block's too, and its type's declaration; the type an impl is on, its static
+# functions; a macro of a header; a macro call Cove cannot type; the tags after `struct`; the module whose import makes
+# a hidden C name visible; a generic's and a parameter list's blocks.
 mkdir -p acc/source
 printf '[project]\nname = "acc"\n' >acc/cove.project
 printf 'struct Point {\n    int x;\n}\n' >acc/source/a.cove
@@ -899,6 +901,8 @@ struct Pair<K, V> {
 int apply(int (*cb)(int n), int v) {
     return cb(v);
 }
+
+enum Mode { A, B = 2 }
 COVE
 cat >acc/source/main.cove <<'COVE'
 import a;
@@ -971,7 +975,13 @@ for line in 'use|source/main.cove|24|5|1|variable|source/main.cove|21|9|int|writ
     'use|source/main.cove|16|5|1|namespace|source/a.cove|1|1|||' \
     'use|source/main.cove|27|64|5|macro|source/acc.h|1|9|int|read|' \
     'use|source/main.cove|27|72|3|macro|source/acc.h|2|9||call|' \
-    'span|source/main.cove|11|1|10|11|13' \
+    'span|source/main.cove|11|1|10|11|13|1|13' \
+    'span|source/shapes.cove|60|6|60|60|60|1|10' \
+    'span|source/shapes.cove|60|13|60|60|60|13|14' \
+    'span|source/shapes.cove|60|16|60|60|60|16|21' \
+    'span|source/shapes.cove|7|9|7|7|11|1|15' \
+    'span|source/shapes.cove|42|1|42|42|46|1|13' \
+    'span|source/shapes.cove|32|19|32|32|32|5|23' \
     'type|source/main.cove|19|12|source/shapes.cove|31|8' \
     'impl|source/shapes.cove|42|1||0|0|source/shapes.cove|38|8' \
     'impl|source/shapes.cove|7|9||0|0|source/shapes.cove|3|8' \
@@ -989,7 +999,7 @@ grep -qxP 'tag\|source/main.cove\|struct\|tm\|/.+/bits/types/struct_tm\.h\|7\|8'
 # `self`, at its method's `(`, has its type's declaration, of an impl on a C struct too; a trait has its lines.
 grep -qxP 'type\|source/main.cove\|39\|12\|/.+/bits/types/struct_tm\.h\|7\|8' <<<"$out"
 grep -qxF 'type|source/shapes.cove|22|14|source/shapes.cove|17|8' <<<"$out"
-grep -qxF 'span|source/shapes.cove|13|7|13|13|15' <<<"$out"
+grep -qxF 'span|source/shapes.cove|13|7|13|13|15|1|11' <<<"$out"
 # An object-like macro's use has the type of its own, which its declaration cannot give.
 grep -qxP 'type\|source/main.cove\|35\|12\|/.+/bits/types/struct_tm\.h\|7\|8' <<<"$out"
 [ "$(number main.cove 27 10)" != "$(number main.cove 27 16)" ]
