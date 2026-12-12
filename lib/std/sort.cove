@@ -13,6 +13,7 @@ import std::error { Error };
 import std::mem { Allocator };
 import std::ops;
 import std::slice { Slice };
+
 // Importers get size_t, the type of every length, and Error, which the stable sort returns.
 export { size_t, Error };
 
@@ -334,8 +335,10 @@ void _quicksort<T>(T *data, size_t n, const T *ancestor, size_t limit, inline in
         T *pivot = _pseudo_median<T>(data, data + n8 * 4, data + n8 * 7, n8, compare);    // samples at 0, 4/8 and 7/8
         bool equal = ancestor != nullptr && !(compare(ancestor, pivot) < 0);    // pivot == ancestor, the smallest here
         _swap<T>(data, pivot);
+
         size_t k = equal ? _partition<T>(data + 1, n - 1, data, true, compare)
                          : _partition<T>(data + 1, n - 1, data, false, compare);
+
         _swap<T>(data, data + k);
 
         if (!equal) {

@@ -13,6 +13,7 @@ import std::slice { Slice };
 import std::libc::assert;
 import std::ops;
 import std::sort;
+
 // Importers get size_t, heap::Error, the result of push and reserve, with its methods, heap::List, which from_list
 // takes, and heap::Slice, which as_slice, iter and sort return.
 export { size_t, Error, List, Slice };

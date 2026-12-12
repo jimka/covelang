@@ -9,6 +9,7 @@ import std::libc::stddef { size_t };
 import std::libc::stdint { uint32_t };
 import std::string { Str };
 import std::text::utf8::scan;
+
 // Importers get uint32_t, the type of a code point, size_t, the type of a length, and utf8::Str, the type Utf8
 // composes, with its methods.
 export { uint32_t, size_t, Str };
@@ -40,8 +41,8 @@ inline (uint32_t, size_t) decode(Str s) {
 
     // The sequence length and the allowed range of the second byte, by first byte (Table 3-7).
     size_t n = 0;
-    unsigned char low = 0x80;    // lowest allowed second byte
-    unsigned char high = 0xBF;   // highest allowed second byte
+    unsigned char low = 0x80;     // lowest allowed second byte
+    unsigned char high = 0xBF;    // highest allowed second byte
 
     if (b[0] >= 0xC2 && b[0] <= 0xDF) {
         n = 2;

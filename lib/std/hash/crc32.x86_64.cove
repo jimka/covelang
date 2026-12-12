@@ -14,6 +14,7 @@ import std::libc::stddef { size_t };
 import std::libc::stdint;
 import std::hash::crc32::portable;
 import c "immintrin.h" { __m128i, __m256i, __m512i };
+
 // Importers get size_t and crc32::uint32_t, the types of update's parameters and result.
 export { size_t, stdint::uint32_t };
 
@@ -120,8 +121,10 @@ static inline _Fold fold_kind() {
     // 128 bits to 96 (0x10: the low half of k128's high), to 64 by K64, then the quotient by U_PRIME and its product by
     // P, whose xor leaves the remainder in bits 32 to 63.
     x = _mm_xor_si128(_mm_clmulepi64_si128(x, k128, 0x10), _mm_srli_si128(x, 8));
+
     x = _mm_xor_si128(_mm_clmulepi64_si128(_mm_and_si128(x, low32), _mm_set_epi64x(0, K64), 0x00),
                       _mm_srli_si128(x, 4));
+
     __m128i t1 = _mm_clmulepi64_si128(_mm_and_si128(x, low32), pu, 0x10);
     __m128i t2 = _mm_clmulepi64_si128(_mm_and_si128(t1, low32), pu, 0x00);
 
@@ -270,6 +273,7 @@ static inline _Fold fold_kind() {
     // _mm512_set_epi64 takes the highest element first.
     __m512i k = _mm512_set_epi64(0, 0, K128_HIGH, K128_LOW, K256_HIGH, K256_LOW, K384_HIGH, K384_LOW);
     __m512i t = _mm512_xor_si512(_mm512_clmulepi64_epi128(v, k, 0x00), _mm512_clmulepi64_epi128(v, k, 0x11));
+
     __m128i x = _mm_xor_si128(_mm_xor_si128(_mm512_castsi512_si128(t), _mm512_extracti32x4_epi32(t, 1)),
                               _mm_xor_si128(_mm512_extracti32x4_epi32(t, 2), _mm512_extracti32x4_epi32(v, 3)));
 

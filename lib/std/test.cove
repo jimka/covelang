@@ -16,6 +16,7 @@ import std::libc::io;
 import std::libc::stdlib;
 import std::libc::string as cstring;
 import std::libc::varargs;
+
 // Importers get the types the checks take: Error, size_t and Str, with their methods.
 export { Error, size_t, Str };
 
@@ -399,6 +400,7 @@ void expect_abort(Str text) {
     }
 
     char line[RECORD_MAX];
+
     size_t head = (size_t)snprintf(line, sizeof(line), "expect %llu %llu %ld %zu ", (unsigned long long)file.st_dev,
                                    (unsigned long long)file.st_ino, offset, text.len);
 

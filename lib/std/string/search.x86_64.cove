@@ -20,6 +20,7 @@ import std::libc::string as cstring;
 import std::string::search::portable;
 import std::types::vector { Vec16u8, Vec16i8, Vec32u8, Vec32i8, Vec4u64 };
 import c "nmmintrin.h" { __m128i };
+
 // Importers get size_t, the type of every length and index here, and the portable rare_pair and memrchr.
 export { size_t, portable::rare_pair, portable::memrchr };
 
@@ -57,6 +58,7 @@ static inline _Kernel kernel_kind() {
 [[gnu::target("avx2")]] static inline uint64_t lane_bits64(Vec32i8 low, Vec32i8 high) {
     const Vec32u8 weights = { 1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128,
                               1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128 };
+
     Vec4u64 l = (Vec4u64)((Vec32u8)low & weights);
     Vec4u64 h = (Vec4u64)((Vec32u8)high & weights);
     uint64_t bits = 0;
@@ -191,9 +193,11 @@ struct _ByteSet {
     Vec16u8 i[2];
     memcpy(t, &table, sizeof(t));
     memcpy(i, &x, sizeof(i));
+
     // clang joins the two 16-byte shuffles into one 32-byte vpshufb.
     Vec16u8 r[2] = { (Vec16u8)_mm_shuffle_epi8((__m128i)t[0], (__m128i)i[0]),
                      (Vec16u8)_mm_shuffle_epi8((__m128i)t[1], (__m128i)i[1]) };
+
     Vec32u8 joined;
     memcpy(&joined, r, sizeof(joined));
 
@@ -211,6 +215,7 @@ struct _ByteSet {
 
     const Vec32u8 bits = { 1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128,
                            1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128 };
+
     // The low nibble, and bit 7, which makes pshufb give 0: the first table answers only bytes below 0x80, and the
     // second, with bit 7 flipped, only the rest. The high nibble picks the bit of the row.
     Vec32u8 x = v & 0x8f;
@@ -246,8 +251,10 @@ struct _ByteSet {
     } else {
         const Vec16u8 bits = { 1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128 };
         Vec16u8 x = v & 0x8f;
+
         Vec16u8 row = (Vec16u8)_mm_shuffle_epi8((__m128i)a, (__m128i)x) |
                       (Vec16u8)_mm_shuffle_epi8((__m128i)b, (__m128i)(x ^ 0x80));
+
         Vec16u8 bit = (Vec16u8)_mm_shuffle_epi8((__m128i)bits, (__m128i)(v >> 4));
         Vec16u8 kept = row & bit;
         m = (kept <= bit) & (kept >= bit);
@@ -413,12 +420,14 @@ static inline bool has_sse42() {
     __m128i bytes = n >= 4 ? overlapping(set, n)
                            : _mm_cvtsi32_si128((int)((uint32_t)(uint8_t)set[0] | (uint32_t)(uint8_t)set[1] << 8 |
                                                      (uint32_t)(uint8_t)set[n - 1] << 16));
+
     int lanes = n >= 8 ? 16 : n >= 4 ? 8 : 3;
 
     // pcmpestri gives the first lane of the text equal to any lane of the set, or 16 when none is, whatever the
     // lengths given.
     if (len < 16) {
         int h = len >= 8 ? 8 : 4;
+
         int at = _mm_cmpestri(bytes, lanes, overlapping(text, len), 2 * h,
                               _SIDD_UBYTE_OPS | _SIDD_CMP_EQUAL_ANY | _SIDD_LEAST_SIGNIFICANT);
 

@@ -14,6 +14,7 @@ import std::slice { Slice };
 import std::ops;
 import std::list;
 import std::bitset::popcount;
+
 // Importers get size_t and bitset::Error, the result of resize, with its methods.
 export { size_t, Error };
 
@@ -94,6 +95,7 @@ impl BitSet {
 
         if (need > self._cap) {
             size_t cap = need > 2 * self._cap ? need : 2 * self._cap;
+
             void *block, Error e = list::_grow(self._alloc, self._words, 0, self._cap, cap, sizeof(uint64_t),
                                                alignof(uint64_t));
 

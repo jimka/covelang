@@ -11,6 +11,7 @@ import std::slice { Slice };
 import std::ops;
 import std::libc::stdint;
 import std::libc::string;
+
 // Importers get size_t, and ordered::Error, the result of every insert, with its methods.
 export { size_t, Error };
 

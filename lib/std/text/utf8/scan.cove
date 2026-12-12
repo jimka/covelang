@@ -8,4 +8,5 @@
 // Keiser–Lemire in SSSE3 or AVX2 and counting in AVX2, the widest the processor runs unless the build's flags decide)
 // and scan.aarch64.cove (Keiser–Lemire in Neon) stand in for this file with the same valid_prefix and count.
 import std::text::utf8::scan::portable;
+
 export std::text::utf8::scan::portable;

@@ -12,6 +12,7 @@ import std::slice { Slice };
 import std::libc::assert;
 import std::libc::stdint;
 import std::libc::string;
+
 // Importers get size_t, deque::Error, the result of every growth, with its methods, and deque::Slice, the runs of
 // as_slices and make_contiguous, with its methods.
 export { size_t, Error, Slice };

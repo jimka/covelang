@@ -8,4 +8,5 @@
 // unless the build's flags decide) stands in for this file with the same rare_pair, memrchr, find_pair, rfind_pair and
 // find_any.
 import std::string::search::portable;
+
 export std::string::search::portable;

@@ -15,6 +15,7 @@ import std::error { Error };
 import std::text::utf8 { Utf8, REPLACEMENT, decode, encode };
 import std::slice { Slice };
 import std::text::simdutf::raw;
+
 // Importers get std::text::utf8's names, Str and size_t among them, the code unit types and simdutf::Error, the type of
 // every failure.
 export { Utf8, REPLACEMENT, decode, encode, Str, size_t, uint16_t, uint32_t, Error };

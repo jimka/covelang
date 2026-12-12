@@ -8,6 +8,7 @@ import std::libc::stdint { int32_t, uint32_t };
 import std::libc::errno;
 import std::libc::io;
 import std::libc::string;
+
 // Importers get the types of Error's fields.
 export { int32_t, uint32_t };
 
@@ -72,6 +73,7 @@ const char *message(Error e) {
         [INVALID_RADIX] = "invalid radix",
         [INVALID_PATH] = "null byte in path",
     };
+
     // The longest text the format below can give, so that snprintf never truncates.
     static thread_local char generic[sizeof("error -2147483648 in domain 4294967295")];
 

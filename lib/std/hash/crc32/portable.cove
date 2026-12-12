@@ -9,6 +9,7 @@
 // or on x86-64 the processor, leave out the instructions they use.
 import std::libc::stddef { size_t };
 import std::libc::stdint;
+
 // Importers get size_t and crc32::uint32_t, the types of update's parameters and result.
 export { size_t, stdint::uint32_t };
 

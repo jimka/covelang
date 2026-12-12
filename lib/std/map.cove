@@ -13,6 +13,7 @@ import std::ops;
 import std::map::group;
 import std::libc::stdint;
 import std::libc::string;
+
 // Importers get size_t, and map::Error, the result of every growth, with its methods.
 export { size_t, Error };
 
@@ -78,12 +79,12 @@ impl<E> Iter<E> {
  * the slot's size and alignment, and only those that hash or compare keys are generic. Internal to maps and sets.
  */
 struct _Table {
-    char *slots;              // cap slots, then cap control bytes, in one block; null while cap is 0
-    uint8_t *ctrl;            // the control bytes, just after the slots
-    size_t len;               // the full slots
-    size_t cap;               // 0, or a power of two at least group::WIDTH
-    size_t growth_left;       // the EMPTY slots an insert may still fill before a rebuild
-    const Allocator *alloc;   // where the block comes from; null for mem::heap
+    char *slots;               // cap slots, then cap control bytes, in one block; null while cap is 0
+    uint8_t *ctrl;             // the control bytes, just after the slots
+    size_t len;                // the full slots
+    size_t cap;                // 0, or a power of two at least group::WIDTH
+    size_t growth_left;        // the EMPTY slots an insert may still fill before a rebuild
+    const Allocator *alloc;    // where the block comes from; null for mem::heap
 }
 
 impl _Table {

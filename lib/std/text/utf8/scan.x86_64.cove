@@ -15,6 +15,7 @@ import std::libc::stddef { size_t };
 import std::string { Str };
 import std::text::utf8::scan::portable;
 import c "immintrin.h" { __m128i, __m256i };
+
 // Importers get size_t and Str, the types of valid_prefix and count.
 export { size_t, Str };
 
@@ -74,10 +75,12 @@ static inline _Kernel kernel_kind() {
     __m256i prev1 = _mm256_alignr_epi8(input, before, 15);    // 15: each byte's predecessor
     __m256i high1 = _mm256_and_si256(_mm256_srli_epi16(prev1, 4), nibble);
     __m256i high2 = _mm256_and_si256(_mm256_srli_epi16(input, 4), nibble);
+
     __m256i special = _mm256_and_si256(
         _mm256_and_si256(_mm256_shuffle_epi8(table(portable::FIRST_HIGH), high1),
                          _mm256_shuffle_epi8(table(portable::FIRST_LOW), _mm256_and_si256(prev1, nibble))),
         _mm256_shuffle_epi8(table(portable::SECOND_HIGH), high2));
+
     // Bytes 2 and 3 back (14, 13) less 0x60 and 0x70 keep bit 7 only from 0xE0 and 0xF0 up, the 3- and 4-byte leads.
     __m256i third = _mm256_subs_epu8(_mm256_alignr_epi8(input, before, 14), _mm256_set1_epi8(0xE0 - 0x80));
     __m256i fourth = _mm256_subs_epu8(_mm256_alignr_epi8(input, before, 13), _mm256_set1_epi8(0xF0 - 0x80));
@@ -95,10 +98,12 @@ static inline _Kernel kernel_kind() {
     __m128i prev1 = _mm_alignr_epi8(input, prev, 15);    // 15: each byte's predecessor
     __m128i high1 = _mm_and_si128(_mm_srli_epi16(prev1, 4), nibble);
     __m128i high2 = _mm_and_si128(_mm_srli_epi16(input, 4), nibble);
+
     __m128i special = _mm_and_si128(
         _mm_and_si128(_mm_shuffle_epi8(load(portable::FIRST_HIGH), high1),
                       _mm_shuffle_epi8(load(portable::FIRST_LOW), _mm_and_si128(prev1, nibble))),
         _mm_shuffle_epi8(load(portable::SECOND_HIGH), high2));
+
     // Bytes 2 and 3 back (14, 13) less 0x60 and 0x70 keep bit 7 only from 0xE0 and 0xF0 up, the 3- and 4-byte leads.
     __m128i third = _mm_subs_epu8(_mm_alignr_epi8(input, prev, 14), _mm_set1_epi8(0xE0 - 0x80));
     __m128i fourth = _mm_subs_epu8(_mm_alignr_epi8(input, prev, 13), _mm_set1_epi8(0xF0 - 0x80));

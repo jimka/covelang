@@ -49,6 +49,7 @@ import std::libc::io;
 import std::libc::varargs;
 import std::text::ascii;
 import std::fmt::pow10;
+
 // Importers get size_t, int64_t, uint64_t and fmt::Error, the types the functions return.
 export { size_t, int64_t, uint64_t, Error };
 
@@ -695,12 +696,14 @@ impl Builder {
                                 : p[1] == 'z' ? va_arg(args, ptrdiff_t)
                                 : c == p + 2  ? va_arg(args, long)
                                               : va_arg(args, long long));
+
                 break;
             case 'u':
                 self.append_uint(c == p + 1   ? va_arg(args, unsigned)
                                  : p[1] == 'z' ? va_arg(args, size_t)
                                  : c == p + 2  ? va_arg(args, unsigned long)
                                                : va_arg(args, unsigned long long));
+
                 break;
             case 'c':
                 self.append_byte((char)(unsigned char)va_arg(args, int));

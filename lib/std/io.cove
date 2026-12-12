@@ -20,6 +20,7 @@ import std::posix::io as posix_io;    // fileno, flockfile and funlockfile, for 
 import std::posix::unistd;            // write(2) and ssize_t; std::io's own write hides C's, so unistd::write
 import std::string { Str, Writer, WriterFunctions };
 import std::slice { Slice };
+
 // Importers get these six stdio.h names, io::Error, the type of every function's last result, with its methods,
 // io::Writer, the type FileWriter's writer() returns, and io::Str, the type of text, which read_line returns.
 export { FILE, stdin, stdout, stderr, EOF, size_t, Error, Writer, Str };
@@ -278,6 +279,7 @@ static const WriterFunctions file_functions = { file_write };
         [WRITE_UPDATE_BINARY] = "w+be",
         [APPEND_UPDATE_BINARY] = "a+be",
     };
+
     PathBuffer name;
     const char *c_name, Error e = to_c_path(path, &name);
 

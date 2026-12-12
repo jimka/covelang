@@ -11,6 +11,7 @@ import std::error { Error };
 import std::mem { Allocator };
 import std::ops;
 import std::list { List };
+
 // Importers get size_t, pool::uint32_t, the type of index, and pool::Error, the result of add, with its methods.
 export { size_t, uint32_t, Error };
 

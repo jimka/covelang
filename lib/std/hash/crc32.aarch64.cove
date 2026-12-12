@@ -10,6 +10,7 @@ import std::libc::stdint;
 import std::libc::string;
 import std::hash::crc32::portable;
 import c "arm_acle.h" { __crc32d, __crc32b };
+
 // Importers get size_t and crc32::uint32_t, the types of update's parameters and result.
 export { size_t, stdint::uint32_t };
 

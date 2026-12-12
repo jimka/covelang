@@ -8,4 +8,5 @@
 // CRC32 instructions) stand in for this file with the same names and signatures, using those instructions when the
 // build's flags enable them, or on x86-64 when the processor has them.
 import std::hash::crc32::portable;
+
 export std::hash::crc32::portable;

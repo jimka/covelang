@@ -18,6 +18,7 @@ import std::libc::io;
 import std::libc::stdlib;
 import std::string { Str };
 import std::types::vector { Vec16u8 };
+
 // Importers get size_t, arena::Allocator, the type allocator() returns, arena::Slice, the type as_slice() returns,
 // arena::Str, the type copy_str takes and returns, and arena::Error, each with its methods.
 export { size_t, Allocator, Error, Slice, Str };
@@ -202,6 +203,7 @@ impl Arena {
 
         fprintf(stderr, ", aligned to %zu, does not fit in the %zu bytes left\n", align,
                 (size_t)(self._end - self._top));
+
         abort();
     }
 

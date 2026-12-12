@@ -8,6 +8,7 @@
 import std::libc::stddef { size_t };
 import std::libc::stdint;
 import c "arm_neon.h";
+
 // Importers get size_t, uint8_t and uint64_t, the types of the API.
 export { size_t, stdint::uint8_t, stdint::uint64_t };
 
