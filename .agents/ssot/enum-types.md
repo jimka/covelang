@@ -17,6 +17,7 @@ Plan choices, not the user's and open to change (`plans/implemented/clang-only.m
 - A Cove enum with a value Cove does not evaluate, or one libclang rejects, has a type Cove cannot tell, with the reason; so has one whose values the answer does not hold, as clang truncates values beyond every integer type, and a header enum that libclang warns of for that (`-Wenum-too-large`, c-compiler.md).
 - Constants follow C23 6.7.2.2: with a fixed type, or a value outside `int`, a constant has the enum's type, else `int`; libclang's cursor type of a constant, other than `int` exactly then, tells the second, and a `:` token before `{` tells a fixed type, for which libclang has no API.
 - An enumerator its fixed type does not hold is a Cove error (C23 6.7.2.2).
+- The index shows each enumerator's value as spec 7.13 gives it, kept by `Checker::keep_enum_values` once the enum's type is decided, and "value unknown" with the reason where the checker does not evaluate one (`unknown_value`), the reason a `decide_enum` error gives too (`plans/implemented/module-and-trait-docs.md`, 2026-12-12).
 
 ## Known gaps
 

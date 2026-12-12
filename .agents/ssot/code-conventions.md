@@ -47,7 +47,7 @@ Not the user's; open to change (`plans/implemented/cove-code-conventions.md`):
 - Functions that call each other keep any order.
 - A type's member list generated where the text is shown, internal members left out, a field by its declaration as written, an enumerator by the value the compiler computes for it, or "value unknown" with the reason.
 - An example as a whole file with no wrapping rule, and all of `lib/`'s examples built as one project.
-- The page states the tooling the rules need as planned, not present: until plans module-and-trait-docs and std-doc-format-* are in, hover shows only a declaration's own doc comment, the API reference's generator rejects a list item, and a `<`, `>` or `*` outside a code span, in a doc comment, no check reads the layout or compiles `lib/`'s examples, and std keeps prose function doc comments, no `Example:` blocks and a doc comment on each function of a trait impl, as `gen_api.py` and `test_vscode.sh` require.
+- The page states the tooling the rules need as planned, not present: until plans std-doc-format-* are in, no check reads the layout or compiles `lib/`'s examples, and std keeps prose function doc comments, no `Example:` blocks and a doc comment on each function of a trait impl. Plan module-and-trait-docs (2026-12-12) brought the rest: hover, completion, `cove query show` and the API reference show a trait function's doc comment and a type's member list, the generator accepts the layout's items and fenced examples, and `test_vscode.sh` exempts a trait impl's functions.
 
 Not the user's; open to change (`plans/implemented/std-code-conventions.md`):
 
