@@ -23,11 +23,11 @@ T is never stored; it makes handles to different types different types. Its fiel
 
 Impls: [`impl<T> Handle<T>`](#impl-T-Handle-T), [`impl<T> ops::Eq for Handle<T>`](#impl-T-ops.Eq-for-Handle-T).
 
-[lib/std/pool.cove:22](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L22)
+[lib/std/pool.cove:21](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L21)
 
 ## <a id="impl-T-Handle-T"></a>`impl<T> Handle<T>`
 
-[lib/std/pool.cove:26](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L26)
+[lib/std/pool.cove:25](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L25)
 
 ### <a id="Handle.is_null"></a>`Handle::is_null`
 
@@ -37,7 +37,7 @@ bool is_null() const
 
 Whether this is the null handle. It costs a compare.
 
-[lib/std/pool.cove:28](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L28)
+[lib/std/pool.cove:27](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L27)
 
 ### <a id="Handle.index"></a>`Handle::index`
 
@@ -47,11 +47,11 @@ uint32_t index() const
 
 The slot's index; UINT32_MAX for the null handle. It costs a subtraction.
 
-[lib/std/pool.cove:33](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L33)
+[lib/std/pool.cove:30](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L30)
 
 ## <a id="impl-T-ops.Eq-for-Handle-T"></a>`impl<T> ops::Eq for Handle<T>`
 
-[lib/std/pool.cove:38](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L38)
+[lib/std/pool.cove:33](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L33)
 
 ### <a id="Handle.Eq.equals"></a>`Handle::Eq::equals`
 
@@ -61,7 +61,11 @@ bool equals(const Self *other) const
 
 Whether both name the same slot, or both are null. It is what `==` and `!=` call on handles, and costs a compare.
 
-[lib/std/pool.cove:42](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L42)
+From `Eq::equals`:
+
+Whether this value equals `other`; `==` calls it and `!=` negates it.
+
+[lib/std/pool.cove:37](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L37)
 
 ## <a id="Pool"></a>`Pool`
 
@@ -75,11 +79,11 @@ an allocator, 40 bytes on 64-bit targets; its fields are private.
 
 Impls: [`impl<T> Pool<T>`](#impl-T-Pool-T).
 
-[lib/std/pool.cove:60](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L60)
+[lib/std/pool.cove:53](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L53)
 
 ## <a id="impl-T-Pool-T"></a>`impl<T> Pool<T>`
 
-[lib/std/pool.cove:66](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L66)
+[lib/std/pool.cove:59](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L59)
 
 ### <a id="Pool.make"></a>`Pool::make`
 
@@ -89,7 +93,7 @@ static Self make(const Allocator *alloc)
 
 An empty pool that allocates from alloc, mem::heap when it is null. It costs a copy and a few stores.
 
-[lib/std/pool.cove:68](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L68)
+[lib/std/pool.cove:61](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L61)
 
 ### <a id="Pool.len"></a>`Pool::len`
 
@@ -99,7 +103,7 @@ size_t len() const
 
 The items in use. It costs a read of the count.
 
-[lib/std/pool.cove:73](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L73)
+[lib/std/pool.cove:64](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L64)
 
 ### <a id="Pool.at"></a>`Pool::at`
 
@@ -111,7 +115,7 @@ The address of h's item, read-only, valid until an add grows the slots or the po
 check that h names a slot; a stale handle gives whatever lives there now. It costs a read of the slots' pointer
 and an address computation; debug builds add a compare.
 
-[lib/std/pool.cove:82](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L82)
+[lib/std/pool.cove:71](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L71)
 
 ### <a id="Pool.at_mut"></a>`Pool::at_mut`
 
@@ -121,7 +125,7 @@ T *at_mut(Handle<T> h)
 
 The address of h's item, writable; valid and checked as for [`at`](#Pool.at). It costs as much as [`at`](#Pool.at).
 
-[lib/std/pool.cove:87](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L87)
+[lib/std/pool.cove:74](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L74)
 
 ### <a id="Pool.add"></a>`Pool::add`
 
@@ -134,7 +138,7 @@ change when the pool cannot grow or already has UINT32_MAX slots. It costs a com
 the free link, a store of x and two field updates; a new slot, a compare with `UINT32_MAX`, [`List::push`](list.md#List.push) and a
 field update.
 
-[lib/std/pool.cove:97](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L97)
+[lib/std/pool.cove:82](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L82)
 
 ### <a id="Pool.remove"></a>`Pool::remove`
 
@@ -145,7 +149,7 @@ void remove(Handle<T> h)
 Puts h's slot first on the free list, so h and its copies are stale; only debug builds check h's range. It costs
 a store of the link and two field updates; debug builds add a compare.
 
-[lib/std/pool.cove:129](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L129)
+[lib/std/pool.cove:114](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L114)
 
 ### <a id="Pool.free"></a>`Pool::free`
 
@@ -156,4 +160,4 @@ void free()
 Gives the slots back to the allocator and leaves the pool empty and reusable; a second free does nothing. It
 costs what [`List::free`](list.md#List.free) costs, then two stores.
 
-[lib/std/pool.cove:139](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L139)
+[lib/std/pool.cove:124](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L124)

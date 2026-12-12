@@ -676,14 +676,28 @@ function docOf(lines, doc) {
     }).join('\n').trim();
 }
 
+/** The record declaring what is at `place`, a target, or undefined. */
+function declaredAt(index, place) {
+    return index.get(place.file)?.records.find(r => r.role !== 'use' && r.line === place.line &&
+        r.start === place.character);
+}
+
 /**
- * The text hover and completion show for the declaration at `place`, a target: its doc comment (docOf), or a module's
- * at its file's start.
+ * The text hover and completion show for the declaration at `place`, a target: its doc comment (docOf); for a function
+ * of a trait impl, then a line "From `<trait>::<name>`:" and the trait function's doc comment, when it has one (its
+ * `implements` pair).
  *
  * @param linesOf - gives a file's lines.
  */
 function docTextOf(index, place, linesOf) {
-    return docOf(linesOf(place.file), index.docs.get(placeKey(place)));
+    const own = docOf(linesOf(place.file), index.docs.get(placeKey(place)));
+    const trait = index.implements.find(([impl]) => placeKey(impl) === placeKey(place))?.[1];
+    const inherited = trait ? docOf(linesOf(trait.file), index.docs.get(placeKey(trait))) : '';
+    const record = inherited && declaredAt(index, trait);
+    const name = record && linesOf(trait.file)[record.line].slice(record.start, record.end);
+    const from = inherited && `From \`${record?.container}::${name}\`:\n\n${inherited}`;
+
+    return [own, from].filter(Boolean).join('\n\n');
 }
 
 module.exports = { registerIndex, parseIndex, lineMapping, declarationOf, docOf, docTextOf, spanOf, entryOf, related,

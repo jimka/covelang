@@ -240,6 +240,55 @@ prints 'calls.cove:24:5: function area: int area(int side)
    24 | int area(int side) {
    25 |     return side * side;
    26 | }' q show area calls.cove
+# A function of a trait impl is shown with its trait function's doc comment after its own lines, whether it has a doc
+# comment of its own or not.
+cat >shows.cove <<'COVE'
+trait Area {
+    /** The area, in square units. */
+    int area() const;
+}
+
+struct Point {
+    int x;
+}
+
+impl Area for Point {
+    int area() const {
+        return self.x;
+    }
+}
+
+struct Square {
+    int side;
+}
+
+impl Area for Square {
+    /** Never negative. */
+    int area() const {
+        return self.side * self.side;
+    }
+}
+
+int main() {
+    Point p = { 1 };
+    Square s = { 2 };
+
+    return p.area() + s.area() - 5;
+}
+COVE
+prints 'shows.cove:11:9: method Point::Area::area: int area() const
+   11 |     int area() const {
+   12 |         return self.x;
+   13 |     }
+From `Area::area` (shows.cove:3:9):
+    2 |     /** The area, in square units. */' q show Point::Area::area shows.cove
+prints 'shows.cove:22:9: method Square::Area::area: int area() const
+   21 |     /** Never negative. */
+   22 |     int area() const {
+   23 |         return self.side * self.side;
+   24 |     }
+From `Area::area` (shows.cove:3:9):
+    2 |     /** The area, in square units. */' q show Square::Area::area shows.cove
 printf 'extern int\nkit_sum (int a,\n         int b);\n' >kit.h
 printf 'import c "kit.h";\n\nint main() {\n    return kit_sum(1, -1);\n}\n' >kit.cove
 [[ $(q def kit_sum kit.cove) == *'kit.h:2:1: function kit_sum: extern int kit_sum (int a, int b);' ]]

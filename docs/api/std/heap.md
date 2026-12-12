@@ -20,72 +20,7 @@ ARITY = 4
 
 children per node: a 4-ary heap measured fastest of 2, 4 and 8 (docs/std/heap.md)
 
-[lib/std/heap.cove:22](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L22)
-
-## <a id="heapify_with"></a>`heapify_with`
-
-```cove
-void heapify_with<T>(Slice<T> items, inline int (*compare)(const T *, const T *))
-```
-
-Orders the elements of items into a heap in place in O(n), first the element that `compare` orders before the
-others; `compare` is negative when its first element orders before its second, as [`sort::sort_with`](sort.md#sort_with)'s is. Each
-function `compare` names gets its own copy, so the C compiler can inline it.
-
-[lib/std/heap.cove:86](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L86)
-
-## <a id="heapify"></a>`heapify`
-
-```cove
-void heapify<T: ops::Ord>(Slice<T> items)
-```
-
-Orders the elements of items into a heap in place, the least first, in O(n): [`heapify_with`](#heapify_with) by [`sort::less`](sort.md#less).
-
-[lib/std/heap.cove:97](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L97)
-
-## <a id="push_last_with"></a>`push_last_with`
-
-```cove
-void push_last_with<T>(Slice<T> items, inline int (*compare)(const T *, const T *))
-```
-
-Adds the last element of items to the heap that the elements before it form by `compare`, in O(log n), as
-[`push_last`](#push_last) does by `<`; items must not be empty.
-
-[lib/std/heap.cove:105](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L105)
-
-## <a id="push_last"></a>`push_last`
-
-```cove
-void push_last<T: ops::Ord>(Slice<T> items)
-```
-
-Adds the last element of items to the heap the elements before it form, in O(log n); items must not be empty.
-
-[lib/std/heap.cove:111](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L111)
-
-## <a id="pop_to_last_with"></a>`pop_to_last_with`
-
-```cove
-void pop_to_last_with<T>(Slice<T> items, inline int (*compare)(const T *, const T *))
-```
-
-Moves the first element of the heap that items forms by `compare` to its last place, in O(log n), leaving the
-elements before it a heap by `compare`, as [`pop_to_last`](#pop_to_last) does by `<`; items must not be empty.
-
-[lib/std/heap.cove:119](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L119)
-
-## <a id="pop_to_last"></a>`pop_to_last`
-
-```cove
-void pop_to_last<T: ops::Ord>(Slice<T> items)
-```
-
-Moves the least element of the heap items forms to its last place, in O(log n), leaving the elements before it a
-heap; items must not be empty.
-
-[lib/std/heap.cove:130](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L130)
+[lib/std/heap.cove:21](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L21)
 
 ## <a id="Heap"></a>`Heap`
 
@@ -99,11 +34,11 @@ and its field is private.
 
 Impls: [`impl<T: ops::Ord> Heap<T>`](#impl-T-ops.Ord-Heap-T).
 
-[lib/std/heap.cove:139](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L139)
+[lib/std/heap.cove:29](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L29)
 
 ## <a id="impl-T-ops.Ord-Heap-T"></a>`impl<T: ops::Ord> Heap<T>`
 
-[lib/std/heap.cove:143](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L143)
+[lib/std/heap.cove:33](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L33)
 
 ### <a id="Heap.make"></a>`Heap::make`
 
@@ -113,7 +48,7 @@ static Self make(const Allocator *alloc)
 
 An empty heap that allocates from alloc, mem::heap when it is null. It costs a copy and a few stores.
 
-[lib/std/heap.cove:145](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L145)
+[lib/std/heap.cove:35](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L35)
 
 ### <a id="Heap.from_list"></a>`Heap::from_list`
 
@@ -124,7 +59,7 @@ static Self from_list(List<T> items)
 A heap of items' elements, ordered in place in O(n); it takes the list, block and allocator with it. The list
 must not be used after. It costs [`heapify`](#heapify)'s O(n).
 
-[lib/std/heap.cove:153](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L153)
+[lib/std/heap.cove:41](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L41)
 
 ### <a id="Heap.len"></a>`Heap::len`
 
@@ -134,7 +69,7 @@ size_t len() const
 
 The elements in the heap. It costs a read of the length.
 
-[lib/std/heap.cove:160](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L160)
+[lib/std/heap.cove:48](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L48)
 
 ### <a id="Heap.capacity"></a>`Heap::capacity`
 
@@ -144,7 +79,7 @@ size_t capacity() const
 
 The elements the heap holds before it must grow. It costs a read of the capacity.
 
-[lib/std/heap.cove:165](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L165)
+[lib/std/heap.cove:51](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L51)
 
 ### <a id="Heap.peek"></a>`Heap::peek`
 
@@ -155,7 +90,7 @@ const T *peek() const
 The least element, null when the heap is empty; valid until the heap changes. It costs a compare and a read of
 the block's pointer.
 
-[lib/std/heap.cove:173](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L173)
+[lib/std/heap.cove:57](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L57)
 
 ### <a id="Heap.as_slice"></a>`Heap::as_slice`
 
@@ -165,7 +100,7 @@ Slice<const T> as_slice() const
 
 The elements in heap order, the least first; valid until the heap changes. It costs two reads.
 
-[lib/std/heap.cove:178](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L178)
+[lib/std/heap.cove:60](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L60)
 
 ### <a id="Heap.iter"></a>`Heap::iter`
 
@@ -176,7 +111,7 @@ Slice<const T> iter() const
 The elements in heap order, as [`as_slice()`](#Heap.as_slice), for a walk with `next()`; valid until the heap changes. `next()`
 gives each element's address, then null. It costs two reads.
 
-[lib/std/heap.cove:186](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L186)
+[lib/std/heap.cove:66](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L66)
 
 ### <a id="Heap.reserve"></a>`Heap::reserve`
 
@@ -187,7 +122,7 @@ Error reserve(size_t n)
 Makes room for n elements in all, as [`List::reserve`](list.md#List.reserve) does; an Error and no change on failure. It costs what
 [`List::reserve`](list.md#List.reserve) costs.
 
-[lib/std/heap.cove:194](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L194)
+[lib/std/heap.cove:72](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L72)
 
 ### <a id="Heap.push"></a>`Heap::push`
 
@@ -198,7 +133,7 @@ Error push(T x)
 Adds x in O(log n), growing as [`List::push`](list.md#List.push) does; an Error and no change on failure. It costs what [`List::push`](list.md#List.push)
 costs, then a compare and a move per level that x rises, usually one or two.
 
-[lib/std/heap.cove:202](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L202)
+[lib/std/heap.cove:78](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L78)
 
 ### <a id="Heap.pop"></a>`Heap::pop`
 
@@ -209,7 +144,7 @@ costs, then a compare and a move per level that x rises, usually one or two.
 Removes the least element in O(log n) and returns it and true, or a zero-initialized T and false when empty. It
 costs 3 compares and a move per level down to a leaf, then a compare per level back up, usually one or two.
 
-[lib/std/heap.cove:216](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L216)
+[lib/std/heap.cove:92](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L92)
 
 ### <a id="Heap.sort"></a>`Heap::sort`
 
@@ -220,7 +155,7 @@ Slice<const T> sort()
 Sorts the elements ascending in place with [`sort::sort`](sort.md#sort), which leaves them a heap, and returns them; valid until
 the heap changes. It costs [`sort::sort`](sort.md#sort)'s O(n log n).
 
-[lib/std/heap.cove:235](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L235)
+[lib/std/heap.cove:111](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L111)
 
 ### <a id="Heap.clear"></a>`Heap::clear`
 
@@ -230,7 +165,7 @@ void clear()
 
 Empties the heap, keeping its capacity. It costs a store.
 
-[lib/std/heap.cove:242](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L242)
+[lib/std/heap.cove:118](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L118)
 
 ### <a id="Heap.free"></a>`Heap::free`
 
@@ -241,7 +176,7 @@ void free()
 Gives the block back to the allocator and leaves the heap empty and reusable; a second free does nothing. It
 costs what [`List::free`](list.md#List.free) costs.
 
-[lib/std/heap.cove:250](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L250)
+[lib/std/heap.cove:124](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L124)
 
 ## <a id="Reverse"></a>`Reverse`
 
@@ -253,7 +188,7 @@ A T in the opposite order, by T's `compare`: a `Heap<Reverse<T>>` gives the grea
 
 Impls: [`impl<T: ops::Ord> ops::Ord for Reverse<T>`](#impl-T-ops.Ord-ops.Ord-for-Reverse-T).
 
-[lib/std/heap.cove:256](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L256)
+[lib/std/heap.cove:128](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L128)
 
 ### <a id="Reverse.value"></a>`Reverse.value`
 
@@ -263,11 +198,11 @@ T value
 
 the value, ordered the other way round
 
-[lib/std/heap.cove:257](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L257)
+[lib/std/heap.cove:129](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L129)
 
 ## <a id="impl-T-ops.Ord-ops.Ord-for-Reverse-T"></a>`impl<T: ops::Ord> ops::Ord for Reverse<T>`
 
-[lib/std/heap.cove:260](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L260)
+[lib/std/heap.cove:132](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L132)
 
 ### <a id="Reverse.Ord.compare"></a>`Reverse::Ord::compare`
 
@@ -277,4 +212,74 @@ int compare(const Self *other) const
 
 Negative, 0 or positive as this value orders after, with or before `other` by T's `compare`.
 
-[lib/std/heap.cove:262](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L262)
+From `Ord::compare`:
+
+Negative, 0 or positive as this value orders before, with or after `other`; `<`, `<=`, `>` and `>=` compare its
+result with 0.
+
+[lib/std/heap.cove:134](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L134)
+
+## <a id="heapify"></a>`heapify`
+
+```cove
+void heapify<T: ops::Ord>(Slice<T> items)
+```
+
+Orders the elements of items into a heap in place, the least first, in O(n): [`heapify_with`](#heapify_with) by [`sort::less`](sort.md#less).
+
+[lib/std/heap.cove:138](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L138)
+
+## <a id="heapify_with"></a>`heapify_with`
+
+```cove
+void heapify_with<T>(Slice<T> items, inline int (*compare)(const T *, const T *))
+```
+
+Orders the elements of items into a heap in place in O(n), first the element that `compare` orders before the
+others; `compare` is negative when its first element orders before its second, as [`sort::sort_with`](sort.md#sort_with)'s is. Each
+function `compare` names gets its own copy, so the C compiler can inline it.
+
+[lib/std/heap.cove:147](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L147)
+
+## <a id="push_last"></a>`push_last`
+
+```cove
+void push_last<T: ops::Ord>(Slice<T> items)
+```
+
+Adds the last element of items to the heap the elements before it form, in O(log n); items must not be empty.
+
+[lib/std/heap.cove:158](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L158)
+
+## <a id="push_last_with"></a>`push_last_with`
+
+```cove
+void push_last_with<T>(Slice<T> items, inline int (*compare)(const T *, const T *))
+```
+
+Adds the last element of items to the heap that the elements before it form by `compare`, in O(log n), as
+[`push_last`](#push_last) does by `<`; items must not be empty.
+
+[lib/std/heap.cove:166](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L166)
+
+## <a id="pop_to_last"></a>`pop_to_last`
+
+```cove
+void pop_to_last<T: ops::Ord>(Slice<T> items)
+```
+
+Moves the least element of the heap items forms to its last place, in O(log n), leaving the elements before it a
+heap; items must not be empty.
+
+[lib/std/heap.cove:175](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L175)
+
+## <a id="pop_to_last_with"></a>`pop_to_last_with`
+
+```cove
+void pop_to_last_with<T>(Slice<T> items, inline int (*compare)(const T *, const T *))
+```
+
+Moves the first element of the heap that items forms by `compare` to its last place, in O(log n), leaving the
+elements before it a heap by `compare`, as [`pop_to_last`](#pop_to_last) does by `<`; items must not be empty.
+
+[lib/std/heap.cove:183](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L183)

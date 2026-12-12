@@ -1283,7 +1283,8 @@ const returnAt = line => {
 };
 assert.strictEqual(returnAt(31).insertText, undefined); // after `q.x = 0;` in `Nothing reset`
 assert.strictEqual(returnAt(17).insertText, 'return ');
-// Hover and completion show, against a real index, on a module name `module <name>` and its module doc comment.
+// Hover and completion show, against a real index: on a module name `module <name>` and its module doc comment; on a
+// function of a trait impl its own doc comment, if any, then its trait function's after a line naming it.
 const tallyProject = `${process.cwd()}/tally`;
 fs.mkdirSync(`${tallyProject}/source`, { recursive: true });
 fs.writeFileSync(`${tallyProject}/cove.project`, '[project]\nname = "tally"\n');
@@ -1310,6 +1311,9 @@ const tallyDocument = current => ({ uri: { fsPath: tallyFile }, getText: () => c
 const tallyHover = (line, name, from = 0) => hoverer.provideHover(tallyDocument(tallyLines),
     { line, character: tallyLines[line].indexOf(name, from) + 1 }).contents.value;
 assert.strictEqual(tallyHover(0, 'tally'), '\n```cove\nmodule tally\n```\n\n\nCounts of bytes by class.');
+const traitDoc = 'From `Classify::classify`:\n\nThe class of this value.';
+assert.ok(tallyHover(8, 'classify').endsWith(`\`\`\`\n\n\n${traitDoc}`), tallyHover(8, 'classify'));
+assert.ok(tallyHover(8, 'classify', tallyLines[8].indexOf('s.')).endsWith(`\`\`\`\n\n\nAlways 1.\n\n${traitDoc}`));
 // Completion answers from a check of the text with the line being typed, as it waits for one.
 const tallyItems = text => {
     const current = [...tallyLines.slice(0, 7), text, ...tallyLines.slice(7)];
@@ -1323,6 +1327,7 @@ const tallyItems = text => {
 };
 const documentation = (text, label) => completer.resolveCompletionItem(tallyItems(text).get(label)).documentation.value;
 assert.strictEqual(documentation('    tal', 'tally'), 'Counts of bytes by class.');
+assert.strictEqual(documentation('    c.', 'classify'), traitDoc);
 // Navigation, against a real index: highlights of a name's group in its file, declarations and stores as writes,
 // reads and calls as reads, a taken address as text, and of a keyword's text; implementations of a trait, a struct, a
 // trait's function, a call on a known type and a function; type definitions through a pointer, of a struct, of a type
@@ -1529,9 +1534,12 @@ fs.writeFileSync(`${everything}/source/main.cove`, `${stdModules.map((m, n) => `
     'int main() {\n    return 0;\n}\n');
 const all = parseIndex(everything, childProcess.execFileSync(process.env.COVE, ['check', '--index'],
     { maxBuffer: indexBytes, cwd: everything }).toString());
+// A function of a trait impl needs none when it adds nothing to its trait function's, which hover shows for it.
+const implementing = new Set(all.implements.map(([impl]) => placeKey(impl)));
 const undocumented = [...all].filter(([file]) => !file.startsWith(everything)).flatMap(([file, entry]) => entry.records
     .filter(r => r.role === 'top' || (r.role === 'decl' && (r.kind === 'property' || r.kind === 'method')))
-    .filter(r => !all.docs.has(placeKey({ file, line: r.line, character: r.start }))).map(r => `${file}:${r.line + 1}`));
+    .filter(r => ![all.docs, implementing].some(keys => keys.has(placeKey({ file, line: r.line, character: r.start }))))
+    .map(r => `${file}:${r.line + 1}`));
 assert.deepStrictEqual([...new Set(undocumented)], []);
 // Where nothing fits, VS Code's word list stays off in Cove files too.
 const manifest = JSON.parse(fs.readFileSync(`${process.env.EXT}/package.json`));

@@ -75,6 +75,21 @@ int _internal(void) { return hidden(); }
 struct [[gnu::aligned(16)]] Box {
     int w;    // wide
 }
+
+/** Something with an area. */
+trait Area {
+    /** The area, in square units. */
+    int area() const;
+}
+
+impl Area for Point {
+    int area() const { return self.x * self.y; }
+}
+
+impl Area for Box {
+    /** Never negative. */
+    int area() const { return self.w * self.w; }
+}
 COVE
 cat >"$root/lib/std/shape.cove" <<'COVE'
 // A note for maintainers, which no page shows.
@@ -112,6 +127,10 @@ grep -qxF 'Twice the sum of `p`, by [`Point::sum`](#Point.sum).' "$page"
 [ "$(grep -A3 -F -- '- `k`' "$page")" = $'- `k`: how far, in steps of one,\neither way.\n\nReturns:' ]
 [ "$(grep -A2 -xF 'Example:' "$page")" = $'Example:\n\n```cove' ]
 grep -qxF '    return a < b;    // see `Point::sum`' "$page"
+# A function of a trait impl shows its own doc comment, if any, then its trait function's after a line naming it.
+[ "$(grep -A6 -F '`Point::Area::area`' "$page")" = \
+    $'### <a id="Point.Area.area"></a>`Point::Area::area`\n\n```cove\nint area() const\n```\n\nFrom [`Area::area`](#Area.area):' ]
+[ "$(grep -A4 -xF 'Never negative.' "$page")" = $'Never negative.\n\nFrom [`Area::area`](#Area.area):\n\nThe area, in square units.' ]
 [ "$(grep -A2 -xF 'int *p = nullptr;' "$page")" = $'int *p = nullptr;\n\nbool less(int a, int b) {' ]
 # A signature keeps its attributes, a code span may hold `<` across lines, and a page links each name it passes on.
 grep -qxF 'struct [[gnu::aligned(16)]] Box' "$page"
