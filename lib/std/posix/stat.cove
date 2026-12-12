@@ -2,7 +2,25 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// sys/stat.h, one POSIX header; see the standard library guide, docs/std/posix.md in the Cove repository.
+/**
+ * `sys/stat.h`, one POSIX header, for file status: it passes on every name the header makes visible, such as `stat`,
+ * `fstat`, `struct stat` and the mode bits. The POSIX manuals describe them.
+ *
+ * Example:
+ * ```cove
+ * import std::posix::stat;
+ *
+ * long file_size(const char *path) {
+ *     struct stat info = {};
+ *
+ *     return stat::stat(path, &info) == 0 ? (long)info.st_size : -1;
+ * }
+ * ```
+ *
+ * See: [the std::posix guide](https://covelang.org/std/posix/),
+ * [std::posix::stat](https://covelang.org/api/std/posix/stat/).
+ */
+
 import c "sys/stat.h";
 
 // Importers get every name its header makes visible here.

@@ -2,7 +2,27 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// sys/mman.h, one POSIX header; see the standard library guide, docs/std/posix.md in the Cove repository.
+/**
+ * `sys/mman.h`, one POSIX header, for memory maps: it passes on every name the header makes visible, such as
+ * `mmap`, `munmap`, `mprotect` and their flags. The POSIX manuals describe them.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::posix::mman;
+ *
+ * void *map_zeroed(size_t size) {
+ *     void *p = mman::mmap(nullptr, size, mman::PROT_READ | mman::PROT_WRITE, mman::MAP_PRIVATE | mman::MAP_ANONYMOUS,
+ *                          -1, 0);
+ *
+ *     return p == mman::MAP_FAILED ? nullptr : p;
+ * }
+ * ```
+ *
+ * See: [the std::posix guide](https://covelang.org/std/posix/),
+ * [std::posix::mman](https://covelang.org/api/std/posix/mman/).
+ */
+
 import c "sys/mman.h";
 
 // Importers get every name its header makes visible here.

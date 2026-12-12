@@ -2,8 +2,28 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::fs: the file system by path; see the standard library guide, docs/std/fs.md in the Cove repository. Paths
-// are Str, passed to C through io::to_c_path; every function returns an Error.
+/**
+ * The file system by path: `remove` and `rename`. Paths are `Str`, passed to C through `io::to_c_path`, and every
+ * function returns an `Error`.
+ *
+ * Example:
+ * ```cove
+ * import std::fs;
+ *
+ * fs::Error publish_draft() {
+ *     fs::Error e = fs::rename("notes.txt", "notes.bak");
+ *
+ *     if (e.failed()) {
+ *         return e;
+ *     }
+ *
+ *     return fs::rename("draft.txt", "notes.txt");
+ * }
+ * ```
+ *
+ * See: [the std::fs guide](https://covelang.org/std/fs/), [std::fs](https://covelang.org/api/std/fs/).
+ */
+
 import std::error { Error };
 import std::string { Str };
 import std::io;                   // to_c_path and PathBuffer
@@ -13,8 +33,13 @@ import std::libc::io as stdio;    // C's remove and rename, which fs's own names
 export { Error };
 
 /**
- * Removes the file or empty directory at `path`, as C's `remove` does: `to_c_path`'s failures, or errno's `Error` when
- * it fails.
+ * Removes a file or an empty directory, as C's `remove` does.
+ *
+ * Parameters:
+ * - `path`: the path of the file or directory.
+ *
+ * Returns:
+ * - `Error`: `to_c_path`'s failures, or errno's `Error` when it fails, or success.
  */
 Error remove(Str path) {
     io::PathBuffer name;
@@ -28,8 +53,14 @@ Error remove(Str path) {
 }
 
 /**
- * Renames the file at `old_path` to `new_path`, as C's `rename` does: `to_c_path`'s failure for either path, or
- * errno's `Error` when it fails.
+ * Renames a file, as C's `rename` does.
+ *
+ * Parameters:
+ * - `old_path`: the file's path.
+ * - `new_path`: its new path.
+ *
+ * Returns:
+ * - `Error`: `to_c_path`'s failure for either path, or errno's `Error` when it fails, or success.
  */
 Error rename(Str old_path, Str new_path) {
     io::PathBuffer old_name;
