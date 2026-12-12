@@ -1,0 +1,296 @@
+# 8. Generics
+
+A generic function or struct takes type parameters, and each use names its type arguments. Each list of type arguments gets its own copy in the generated C (8.5), so a generic costs what the same code written by hand for each type costs, and nothing at run time.
+
+```cove
+T max<T>(T a, T b, bool (*less)(T, T)) { return less(a, b) ? b : a; }
+struct Stack<T> { T items[4]; size_t count; }
+
+Stack<int> s = {};
+int m = max<int>(3, 5, less_int);
+```
+
+Type parameters may have trait bounds (8.7), and operator traits give a bounded `T` and structs C's operators (8.8). Impls on built-in and pointer types are in 3.8. Not part of Cove yet: type inference of type arguments, integer parameters (`Array<T, 16>`), specialisation and default type arguments. Every use writes its type arguments, so each can be added later without changing the meaning of existing code.
+
+## 8.1 Generic functions
+
+`<T, U>` after a function's name declares its type parameters, which are type names in its return type, parameters and body.
+
+- A generic function is defined at file scope or in an impl (8.6), with its body; a declaration without a body, a block-scope declaration and a typedef are errors. It may be `static`. A function declared in a trait may have type parameters without a body (8.7).
+- It may have a return type list (6.2), as may a function of a generic impl. It cannot have a named variadic parameter (7.6) yet, nor can a function of a generic impl.
+- Its body is copied into every module that uses it (8.5), so it follows the rules of a copied body (7.5): no `static` local that is not `const`, and, unless the function is `static`, no use of a `static` function or variable of its module but a file-scope `constexpr` object its types header defines.
+- A function name is either generic or not: another declaration of a generic function's name is an error.
+- **`inline` on a parameter** whose type is a pointer to a function gives each function a call passes there a copy of the generic of its own (8.5), so the C compiler sees one function in each copy and can inline it, as C++ does for a lambda: `void sort_with<T>(T *data, size_t n, inline int (*compare)(const T *, const T *))`. It is a hint, as on a function (7.5), and goes among the parameter's specifiers, of a generic function defined at file scope or in an impl, with type parameters of its own or of its impl. Anywhere else it is an error, as is `[[inline]]` before a parameter:
+
+    | Source | Result |
+    | --- | --- |
+    | `void sort_with<T>(T *d, size_t n, inline int (*compare)(const T *, const T *))` | accepted |
+    | `int apply<T>(T x, inline int f)` | error: not a pointer to a function |
+    | `int apply(int x, inline int (*f)(int))` | error: `apply` is not generic, so it has no copies |
+    | `void each<T>(T *d, size_t n, int (*f)(inline int (*g)(int)))` | error: a parameter of a function pointer |
+    | `int apply<T>(T x, [[inline]] int (*f)(T))` | error: write `inline` |
+
+    A trait's function and a trait impl's function take none either, nor does a typedef or a block-scope declaration.
+
+## 8.2 Generic structs
+
+`<T, U>` after a struct's tag declares its type parameters, which are type names in its body: `struct Pair<A, B> { A first; B second; }`.
+
+- A generic struct is defined at file scope, with its body. A union or enum cannot have type parameters.
+- Its type parameters may have bounds, `struct Sorted<T: ops::Ord>`, checked at each instance (8.7).
+- Its body cannot define a struct, union or enum, except an anonymous member (`union { T a; int b; };`): declare the type at file scope instead.
+- Impls on a generic struct, for every instance or for one, are described in 8.6.
+- An instance is a struct like any other: its members are the generic's with the arguments put in, and `compose`, member promotion (5.2) and designated initializers (5.5) work on it.
+
+## 8.3 Type arguments
+
+A generic is always named with its type arguments, as many as it has parameters: `max<int>`, `Stack<Vec2>`, `geo::Pair<int, Stack<int>>`. A non-generic name with type arguments is an error.
+
+- After a type name, `<` always starts type arguments, since `<` cannot follow a type name in C. After a name in an expression, it starts them only when the name denotes a generic function and no local declaration hides it: with `int max = 1;` in scope, `max < n` compares.
+- A `>>` that ends two lists of type arguments closes both: `Stack<Stack<int>>`. Elsewhere `>>` is a shift.
+- Typedefs are transparent: `Stack<size_t>` and `Stack<unsigned long>` are one type where `size_t` is `unsigned long`, and so are `Stack<Index>` and `Stack<int>` with `typedef int Index;`. Qualifiers count: `Stack<const int>` and `Stack<int>` are different types.
+- A type argument may be any type that any module can spell and a copy can hold by value:
+
+    | Type argument | Result |
+    | --- | --- |
+    | `int`, `const char *`, `size_t`, `FILE *`, `Vec2`, `geo::Vec2`, `Stack<int>`, `int (*)(int)`, a vector type such as `float<4>`, `Vec4` or `__m128` (7.11), a type parameter of the enclosing generic | accepted |
+    | `void`, a function type | an error; a pointer to one is accepted |
+    | an array type, or a type containing one | an error |
+    | an incomplete struct, such as a declared but never defined `struct Fwd` or an opaque C struct | an error; a pointer to one is accepted |
+    | a struct declared at block scope or without a tag (`typedef struct { … } P;`), even behind a pointer | an error |
+    | `typeof(nullptr)`, or a C type the frontend cannot see | an error |
+
+## 8.4 Checking generic bodies
+
+A generic body is checked once, with each type parameter standing for every type at once, not once per copy. With no bounds, a body may do with a value of type `T` only what works for every type: copy it, assign it with `=`, take its address, take its size and alignment, pass it and return it. An operand whose own type is `T` is checked; a pointer to `T` has every operation of a pointer, except as the operand of `_Generic`: a selection on a type that holds a `T`, or with one among its association types, is an error.
+
+With `T a, b` and `T *p`:
+
+| Allowed | Error |
+| --- | --- |
+| `T c = a;` `c = b;` `T *q = &a;` | `a + b`, `a < b`, `a == b`, `a && b`, `!a`, `-a`, `~a`, `*a`, `a++`, `++a`, `a += b` |
+| `sizeof(T)`, `sizeof a`, `alignof(T)` | `a[0]`, `a()`, `(int)a`, `a.x`, `p->x`, `p.x` |
+| `f(a)` for a parameter of type `T`, `return a;` | `if (a)`, `while (a)`, `a ? x : y`, `switch (a)`, `_Generic(a, …)`, `_Generic(p, …)`, `_Generic(0, T: …)` |
+| `(void)a;` `(T){0}` `*p` `p[1]` `p + 1` `p == q` `c ? a : b` | `T z = 0;`, `int n = a;`, `return 0;` in a function returning `T`, `c ? a : 0` |
+| `max<T>(a, b, less)`, `Stack<T> s;`, `push<T>(&s, a)` | |
+
+A type parameter converts only to and from itself: initializing, assigning, passing, returning or choosing between a `T` and a value of another type is an error, also for a value of `return a, b;` and an element or target of a destructuring (6.2, 6.3): with `(T, int) pair<T>(T x)`, `T e, int n = pair<T>(x);` is allowed and `int a, int n = pair<T>(x);` is an error. Conversions through pointers and in brace lists are left to the C compiler. A structure or union converts only to a compatible one in a body too, with its type arguments as written (7.1): with `Box<T> b`, `Box<int> c = b;` is an error, as the two are compatible only in the copy for `int`.
+
+**What a body needs of its arguments.** A type argument keeps its qualifiers (8.3), so in a copy `T` is its argument as given, `const int` included. Checking a body once also records what its copies need of each argument where C rejects a qualified one:
+
+| The body, with `T a, b; T *p;` | Need of `T`'s argument |
+| --- | --- |
+| `a = b`, `*p = b`, `p[i] = b`, `s = t` with `Box<T> s, t`: an assignment to a value holding a `T` by value, not under `const` | modifiable: not `const`, nor a struct or union with a `const` member at any depth |
+| `free(p)`, `memcpy(p, q, n)`, `void *v = p;`, `return p;` in a function returning `void *`: a `T *` converted to a pointer to another type | no qualifier that type's pointee lacks, `_Atomic` apart, which C converts to `void *` and reports as incompatible pointer types for any other pointee: `void *` takes none, `const void *` takes `const` |
+| `a.show()` with `show` not const on a receiver that is an lvalue, `a.swap_with(&b)` with a `Self *other` parameter (8.7) | no qualifier: the impl's `Self` is the type without qualifiers |
+
+Reading, initializing (`T c = a;`), taking the address, passing and returning need nothing, and an explicit cast converts with C's meaning and needs nothing. Each use of a generic whose type arguments hold no type parameter, wherever it is written, is checked against the copies it makes, as 8.5 prints them: through the function that hides a generic impl's function (8.6) and the impls that bound calls and operators call (8.7, 8.8). A need its argument breaks is an error at the use, with a note for each use on the way and one at the line with the need. With `ro`, a `Slice<const int>` of a `Slice<T>` whose `sort` calls `sort::sort<T>`, `ro.sort()` reports, `<std>` standing for the library's directory and `…` for a line and column in it:
+
+```text
+main.cove:10:8: error: 'Slice<const int>::sort' cannot be copied: it assigns to a 'const int', which is const (spec 8.4)
+main.cove:5:44: note: through 'std::sort::sort<const int>', used here
+<std>/std/sort.cove:…: note: through 'std::sort::sort_with<const int>', used here
+<std>/std/sort.cove:…: note: through 'std::sort::_swap<const int>', used here
+<std>/std/sort.cove:…: note: 'std::sort::_swap<const int>' assigns here
+```
+
+With `T first<T>(const T *p) { return *p; }`, `void peek<T>(T *p) { const void *q = p; (void)q; }`, `void copy_box<T>(Box<T> *a, const Box<T> *b) { *a = *b; }` and `struct C { const int k; }`:
+
+| Use | Result |
+| --- | --- |
+| `first<const int>(&n)` | allowed: reading needs nothing |
+| `peek<const int>(&n)` | allowed: `const void *` keeps `const` |
+| `copy_box<C>(&d, &e)` | an error: `struct C` has a `const` member |
+
+A bound adds what its trait declares: its methods (8.7) and, for an operator trait, its operators (8.8).
+
+## 8.5 Lowering
+
+- **A generic function** becomes a `[[maybe_unused]] static` copy for each list of type arguments, in the `.c` file of each module that uses it: its prototype after the module's declarations and before its code, or, when one of the declarations calls it (7.4), before that declaration, its definition after the code. Its prototype and its definition each get, for the names the body spells, those their macros' expansions use and those a `##` forms from a call the body spells, the macros its generic's module has in its `.c`, each undefined and defined again around them where the module has another, and the file's own restored after (2.4): so the macros of the module's headers do not reach a copy of another module's generic, which means what its generic's module checked. Where a `##` takes its operands from another macro's expansion, as `CAT` in `#define BASE_OF CAT(BA, SE)`, Cove cannot tell the names it forms, and each call that copies the function warns: `Cove cannot tell which names 'CAT' forms with '##' in the expansion of 'BASE_OF', so a macro of this module's C file spelled so may reach the copy of 'lib::pick<int>'`; so does a header declaration or type that spells such a macro. Each module has its own copies, so the C compiler can inline them without link-time optimization, and adding a use compiles only that module again. A generic function or method written `inline` has `static inline` copies, a hint to the C compiler as in 7.5. The address of a copy, `&max<int>`, can therefore differ between modules, and names the shared copy, not one a call makes for the function it passes to an `inline` parameter (**Inline parameters** below). A module that declares only generics has no `.c` file of its own. A copy that calls a function of its generic's module includes that module's header, even in a module that does not import it. A call that `[[inline]]` forces calls a copy of its own, `[[gnu::always_inline, maybe_unused]] static inline`, named after the copy with `__always_inline__` appended: `box__max__int__always_inline__` (7.5). It is printed, guarded and, for several results, given its struct as any copy is, under that name.
+- **Inline parameters:** a call whose argument for an `inline` parameter (8.1) names a function calls a copy of its own for that function. An argument names a function when, without parentheses and one unary `&`, it is the name of a Cove function, of a copy of a generic function (`less<T>`) or of a C function, or, in a copy, an `inline` parameter whose argument named one. The copy's C name is the usual one followed, for each `inline` parameter in order, by `__fn__` and the C name of the function, or by `__fn__` alone where the argument names none, then by `__always_inline__` for a forced call. The copy's body is the generic's: it still calls through the parameter, and as every call of the copy passes the same function, the C compiler replaces the parameter with it and can inline it. Any other argument, such as a variable, calls the shared copy, which keeps its usual name and is still correct, only not specialised for one function. A mock of the generic (7.9) replaces every copy for its type arguments. In module `main`, with `sort_with<T>(T *data, size_t n, inline int (*compare)(const T *, const T *))` in `std::sort`:
+
+    | Call | Copy called |
+    | --- | --- |
+    | `sort::sort_with<int>(a, n, by_age)` | `std__sort__sort_with__int__fn__main__by_age` |
+    | `sort::sort_with<int>(a, n, &by_name)` | `std__sort__sort_with__int__fn__main__by_name` |
+    | `sort::sort_with<int>(a, n, pick)`, `pick` a variable | `std__sort__sort_with__int` |
+    | `_quicksort<T>(data, n, nullptr, limit, compare)` in the copy for `by_age` | `std__sort___quicksort__int__fn__main__by_age` |
+    | `sort_with<T>(data, n, less<T>)` in the copy of `sort<int>` | `std__sort__sort_with__int__fn__std__sort__less__int` |
+
+- **Several results:** a copy of a function with a return type list (6.2) returns a struct of its own, named after the copy: in module `box`, the copy of `(T, bool) first<T>(…)` for `int` returns `struct box__first__int__ret { int _0; bool _1; }`, and `pop` of `impl<T> Vec<T>` on a `Vec<int>` returns `struct box__Vec__pop__int__ret`. The struct is defined just before the copy's prototype, and both are skipped where `<copy name>__copy__` is already defined (see **Copies in headers**), so a translation unit defines the struct once.
+- **A generic struct** becomes one struct per list of type arguments, defined in each generated file whose text spells it, a types header, a module header or a `.c` file, with the instances its definition spells, after those it uses by value, and forward-declared there. Each definition is guarded by `#ifndef <instance name>__instance__`, so a translation unit defines it once, and two definitions in two translation units are one C type (C23 6.2.7). So a new instance compiles again only the modules whose files spell it.
+- **Names:** the C name of a copy or an instance is the generic's (3.6), its `[[export]]` name if it has one, `__`, and each argument's mangled form, joined by `__`. A builtin is its spelling with spaces as `_`; a vector its lane type's form, `_x` and its lane count, `float_x4`, `float_x3` (7.11); a Cove struct, union or enum its C name; an instance its C name, and `_end` inside another form, so a `_ptr` after it applies to the instance: `Box<P> *` is `…Box__P_end_ptr` and `Box<P *>` is `…Box__P_ptr`; a C tag its tag name, or its typedef name if it has no tag; a pointer its pointee's form, `_ptr`, and `_const`, `_volatile`, `_restrict` or `_atomic` for its own qualifiers; any other qualified type its form after `const_`, `volatile_`, `restrict_` or `atomic_`; a function type `fn_`, its parameters' forms joined by `_and_` (`void` for none, then `_va` if variadic), `_to_`, its result's form and `_end`, which keeps `int (*)(long, long)` apart from `int (*)(long long)` and `int *(*)(int)` from `int (**)(int)`. As in C, the own qualifiers of a function's result and parameters are not part of its type, also where a type argument puts them there, so `void (*)(const int)` is `void (*)(int)` and `const int (*)(void)` is `int (*)(void)`. In module `box`, with `Vec2` from module `main`:
+
+    | Use | C name |
+    | --- | --- |
+    | `max<int>` | `box__max__int` |
+    | `max<Vec4>` | `box__max__float_x4` |
+    | `max<size_t>` (LP64) | `box__max__unsigned_long` |
+    | `max<const char *>` | `box__max__const_char_ptr` |
+    | `max<char *const>` | `box__max__char_ptr_const` |
+    | `Stack<Vec2>` | `struct box__Stack__main__Vec2` |
+    | `Pair<int, Pair<int, double>>` | `struct box__Pair__int__box__Pair__int__double_end` |
+    | `max<Stack<int> *>`, `max<Stack<int *>>` | `box__max__box__Stack__int_end_ptr`, `box__max__box__Stack__int_ptr_end` |
+    | `Stack<FILE *>` (glibc) | `struct box__Stack___IO_FILE_ptr` |
+    | `Stack<int (*)(int)>` | `struct box__Stack__fn_int_to_int_end_ptr` |
+
+    Two names that clash, which only a type or module named like part of a mangled form can cause (a C tag `int_ptr`, a struct `and_x` or `P_end`), are reported by the C compiler for instances and copies, and by Cove for two impl heads whose types share a form (3.8), such as `impl Box<P> *` beside `impl Box<P_end *>`, whose functions would share C names.
+
+- **Spelling:** in a copy or an instance, `T` prints as its argument, made from the argument's type, so a typedef prints as what it names: bare for an unqualified builtin, struct, union or enum, else as `typeof(<type name>)`, which keeps declarators right for pointers and function pointers:
+
+    | `T` is | `T x;` | `const T x;` |
+    | --- | --- | --- |
+    | `int` | `int x;` | `const int x;` |
+    | `Vec2` | `struct main__Vec2 x;` | `const struct main__Vec2 x;` |
+    | `size_t` (LP64) | `unsigned long x;` | `const unsigned long x;` |
+    | `const char *` | `typeof(const char *) x;` | `const typeof(const char *) x;` |
+    | `int (*)(int)` | `typeof(int (*)(int)) x;` | `const typeof(int (*)(int)) x;` |
+    | `Vec4` | `typeof(float __attribute__((vector_size(4 * sizeof(float))))) x;` | `const typeof(float __attribute__((vector_size(4 * sizeof(float))))) x;` |
+
+- **Termination:** a generic whose copies need ever deeper type arguments, as `grow<T>` calling `grow<T *>`, would never finish. A type argument may nest at most 32 levels of pointers, function types and instances; past that, the build stops with an error at the generic.
+- **Copies in headers:** an exported `inline` function's copy, or an `[[inline]]` callee's, is in its module's header (7.5) and may call generic functions. That header then also holds the copies they call, prototypes before the inline copies and definitions after them. Each copy's prototype is wrapped in `#ifndef <copy name>__copy__`, `#endif`, and its definition in `#ifndef <copy name>__copy__`, `#define <copy name>__copy__`, `#endif`, in headers and `.c` files alike, so a `.c` file that includes such a header and uses the same copy defines it once.
+
+## 8.6 Generic impls
+
+An impl of a generic struct is either generic, for every instance, or for one instance.
+
+```cove
+impl<T> Stack<T> {
+    static Stack<T> new() { Stack<T> s = {}; return s; }
+    void push(T x) { self.items[self.count++] = x; }
+    Stack<U> map<U>(U (*f)(T)) { … }
+}
+
+impl Stack<int> { int total() { … } }             // one instance
+impl Show for Stack<int> { void show() { … } }    // a trait impl on one instance
+
+Stack<int> s = Stack<int>::new();
+s.push(3);
+Stack<double> h = s.map<double>(half);
+```
+
+- **A generic impl** is written `impl<T, U> S<T, U>`, with the struct's type parameters in order, each once and nothing else; they are type names in the whole impl, and `Self` is `S<T, U>`, which takes no type arguments of its own: `Self<int>` and `Self<int>::new()` are errors, in any impl or trait. Any other head with type parameters, such as `impl<T> S<int>` or `impl S` without arguments, is an error, and so are type parameters on the impl of a struct that is not generic. The impl's parameters may have bounds, and must repeat those of the struct (8.7).
+- **Its functions** are generic functions (8.1) whose type parameters are the impl's, followed by their own: a method's receiver gives the impl's (`s.push(3)` on a `Stack<int>`), a static function's are written before `::` (`Stack<int>::new()`, `Self::new()` inside the impl), and a function's own follow its name (`s.map<double>(f)`, `Stack<double>::from<int>(a, 3, f)`). Each list of arguments gets a copy (8.5), named after the impl's arguments, then the function's own: `box__Stack__push__int`, `box__Stack__map__int__double`. A function with type parameters of its own may be a method or a static function, also in a trait impl (8.7). A function's own type parameter may not be named like one of the impl's. `Self` takes no type arguments of its own: it always names `S<T, U>` with the impl's parameters, or the instance. Writing a static function of a generic impl without the struct's type arguments, `Stack::new()`, is an error.
+- **A trait impl for every instance**, `impl<T: ops::Eq> ops::Eq for Stack<T>`, conforms to the trait with `Self` as `S<T>` and applies to each instance whose arguments satisfy its bounds (8.7). A struct has at most one impl of a trait for every instance, which follows the orphan rule (3.5) with the generic struct's module.
+- **An impl on one instance**, `impl S<int>` or `impl Tr for S<int>`, takes built-in types, structs, typedefs, pointers and instances as type arguments, and attaches to that instance only, as an impl attaches to a struct. An inherent one may be in any module (3.5); a trait impl must be in the module that declares the generic struct or the one that declares the trait.
+- **Hiding:** an instance's own impl of a trait wins over the trait impl for every instance, for that instance, in member calls, `Tr::m(p)`, bounds and operators alike: with `impl<T: Show> Show for Stack<T>` and `impl Show for Stack<int>`, `Stack<int>` uses its own impl, and needs nothing of `int`, while every other instance uses the generic one. A function of an impl on one instance hides the generic impl's inherent function of the same name for that instance, in every module and inside the generic's copies too, which call the instance's function wherever they are printed. Every other instance uses the generic one. The hiding function must have the hidden one's signature: the same static-ness, the same number of type parameters of its own, and the generic function's type with the instance's arguments in place of the impl's parameters, since a generic body that calls it was checked against the generic one. In a test build a test file's function may not hide one of a module under test (7.8). Code that does not import the hiding impl's module gets the error and hint of 3.5, not the generic function. With `impl<T> Stack<T> { void push(T x); }` in module `box`:
+
+    | Impls | `c.push('x')` on a `Stack<char>` | `s.push(1)` on a `Stack<int>` |
+    | --- | --- | --- |
+    | only the generic impl | the copy `box__Stack__push__char` | `box__Stack__push__int` |
+    | plus `impl Stack<char> { void push(char x) }` in `main` | `main__box__Stack__char__push`, also inside a generic copy for `char` | `box__Stack__push__int` |
+    | plus `impl Stack<char> { long push(char x) }` | an error: not the generic `push`'s signature | |
+
+- **`<` after a member name or a qualified name** that does not denote a generic function starts type arguments when the token after it starts a type name and the matching `>` is directly followed by `(`. A type name is never an operand of a comparison, so no C expression changes meaning; the only Cove expression read differently is `x.m < A > (y)` with `A` a type. `Stack<int>::` always starts an expression, also at the start of a statement:
+
+    | Source in a body | Parsed as |
+    | --- | --- |
+    | `Stack<int> s = Stack<int>::new();` | the static function `new` of `Stack<int>` |
+    | `Stack<double>::from<int>(a, 3, f)` | the struct's arguments `<double>`, the function's `<int>` |
+    | `Vec2::scaled<float>(2)` | type arguments of an impl function of a struct that is not generic |
+    | `x = s.get<Pair<int, int>>(k);` | type arguments; `>>` closes both lists |
+    | `bool b = a.n < c > (d);` with variables `c` and `d` | two comparisons, as in C |
+    | `bool b = a.n < size;` | a comparison: no `>` follows |
+    | `Stack<int>::of(8).show();` | an expression statement |
+
+- **Lowering:** a generic impl prints nothing itself, and a module with nothing else to compile has no `.c` file. A method call of a generic impl's function calls its copy, `box__Stack__push__int(&s, 4)`; a receiver that is not an lvalue is copied as the instance, `(struct box__Stack__int[1]){ … }`. An impl on one instance prints like any impl, its functions named `<impl module>__<instance>__m` (3.6): `main__box__Stack__int__total`. A copy that calls a hiding function of a module it does not import includes that module's header.
+
+## 8.7 Bounds
+
+`<T: Tr>` bounds a type parameter by a trait, and `+` joins several: `<T: ops::Ord + show::Show>`. Bounds may be written on the type parameters of generic functions, structs and impls, and of functions declared in traits and defined in impls.
+
+```cove
+import std::ops;
+
+T max<T: ops::Ord>(T a, T b) { return a < b ? b : a; }
+struct Sorted<T: ops::Ord> { T items[8]; size_t count; }
+impl<T: ops::Ord> Sorted<T> { void insert(T x) { … } }
+impl<T: ops::Eq> ops::Eq for Stack<T> { bool equals(const Self *other) const { … } }
+trait Mapper { U apply<U>(U (*f)(int)); }
+```
+
+A bound names a trait (3.3), possibly through its module; anything else is an error.
+
+**Satisfaction.** A type satisfies a bound if:
+
+- it is a type parameter that has the same bound;
+- the bound is an operator trait the type satisfies as C defines its operators (8.8); or
+- an impl of the trait applies to it, anywhere in the program: the type's own, or for an instance with none of its own the trait impl for every instance (8.6), when the instance's arguments satisfy that impl's bounds.
+
+`Point` has `impl ops::Ord for Point` and `impl Show for Point`, `Vec2` has no impls, and `Stack<T>` has `impl<T: ops::Eq> ops::Eq for Stack<T>`:
+
+| Type argument | `ops::Eq` | `ops::Ord` | `ops::Add` | `Show` |
+| --- | --- | --- | --- | --- |
+| `int`, `const int`, `double` | yes | yes | yes | no |
+| `enum Color` | yes | yes | no | no |
+| `const char *` | yes | yes | no | no |
+| `int (*)(int)` | yes | no | no | no |
+| `Point` | no | yes | no | yes |
+| `Vec2` | no | no | no | no |
+| `Stack<int>` | yes, `int` is `Eq` | no | no | no |
+| `Stack<Vec2>` | no, `Vec2` is not `Eq` | no | no | no |
+| `T: ops::Ord` | no | yes | no | no |
+
+With `impl<T: Show> Show for Stack<T>`, `Stack<Point>` satisfies `Show` and `Stack<int>` does not; adding `impl Show for Stack<int>` makes it satisfy `Show` through its own impl, whatever the generic impl needs of `int`.
+
+**Where bounds are checked.** Wherever type arguments are given, each must satisfy every bound of the parameter it is given for, else the build stops with an error naming the type, the bound, the parameter and the generic:
+
+| Use | Checked against |
+| --- | --- |
+| `max<Point>(…)`, `Stack<int>::from<double>(…)` | the impl's parameters, then the function's own |
+| `Sorted<Vec2> s;`, `Sorted<T> *p` in a generic | the struct's parameters |
+| `s.largest()`, `s.map<U>(f)`, `p.apply<double>(f)`, `Mapper::apply<double>(&p, f)` | the impl's parameters with the receiver's arguments, then the function's own |
+| `impl<T> Sorted<T>`, `impl Sorted<int>`, `impl Sorted<int> *`, `impl Box<Sorted<int>>` | the struct's parameters, once at the impl head, for every instance it names |
+
+A struct's bounds are repeated by whatever names it with a type parameter: `void f<T>(Sorted<T> *p)` is an error, `void f<T: ops::Ord>(Sorted<T> *p)` is not, and `impl<T> Sorted<T>` is reported once at its head, not again at `Self` inside it. A body is checked once against its bounds, never per copy.
+
+**Calling a bound's methods.** With `T a` and `const T *p`, `a.m(args)` and `p.m(args)` call method `m` of the bound that declares it; exactly one of `T`'s bounds must declare `m`. On `p`, `m` must be const (3.4). Its type is the trait's declaration with `Self` as `T`; type arguments of its own follow its name as for a method (8.6), `a.apply<double>(half)`, and are checked against its bounds. `->` keeps its C meaning and cannot call it, a bound's static functions cannot be called yet, and an operator trait's methods are reached only through their operators, except `ops::Ord`'s `compare` (8.8). `Tr::m(p)` with `p` a pointer to a `T` is an error; `p.m()` calls the bound's method. A call's result must be used (6.1). A method that is not const, called on a `T`, needs an argument without qualifiers (8.4). In each copy the call calls the function of the impl for the copy's type, its inline copy (7.5), or its own copy for a generic function: with `T: show::Show`, `x.show()` in the copy for `Point` is `geo__Point__show__Show__show(&x)`.
+
+**Trait functions with type parameters.** An impl's function must have as many type parameters as the trait's, with the same set of bounds at each position, and the trait's type once its parameters are read as the impl's. With `trait Mapper { U apply<U>(U (*f)(int)); }` and `trait Picker { U pick<U: ops::Ord>(U a, U b); }`:
+
+| Impl for `Point` | Result |
+| --- | --- |
+| `V apply<V>(V (*f)(int)) { … }` | conforms: `V` reads as `U` |
+| `double apply(double (*f)(int)) { … }` | an error: no type parameter |
+| `U pick<U>(U a, U b) { … }` | an error: the bound `Ord` is missing |
+| `U pick<U: ops::Ord + ops::Eq>(U a, U b) { … }` | an error: the bounds differ |
+
+Such a function is generic: `p.apply<double>(half)` and `Mapper::apply<double>(&p, half)` both call the copy `geo__Point__geo__Mapper__apply__double`.
+
+## 8.8 Operator traits
+
+The standard module `std::ops` declares six traits, whose functions give structs and bounded type parameters C's operators:
+
+```cove
+trait Eq  { bool equals(const Self *other) const; }
+trait Ord { int compare(const Self *other) const; }
+trait Add { Self add(const Self *other) const; }    // Sub, Mul and Div alike: sub, mul, div
+```
+
+| Operator | Trait | Lowering of `a op b` | Type |
+| --- | --- | --- | --- |
+| `==` | `Eq` | `equals(a, b)` | `int` |
+| `!=` | `Eq` | `!equals(a, b)` | `int` |
+| `<`, `<=`, `>`, `>=` | `Ord` | `(compare(a, b) < 0)`, with the operator in place of `<` | `int` |
+| `+`, `-`, `*`, `/` | `Add`, `Sub`, `Mul`, `Div` | `add(a, b)`, `sub(a, b)`, `mul(a, b)`, `div(a, b)` | the operands' |
+
+The compiler knows these traits by their module and name; no user module can be called `std::ops` (2.6).
+
+**Built-in types** satisfy them as C defines the operators, with no impl: `Eq` arithmetic types, enums and pointers; `Ord` arithmetic types but complex ones (7.10), enums and pointers to objects; `Add`, `Sub`, `Mul` and `Div` arithmetic built-in types. Vector types satisfy `Add`, `Sub`, `Mul` and `Div` as C defines their operators, lane by lane, and neither `Eq` nor `Ord`, since their `==` gives one `bool` (7.11). A copy for a built-in or vector type keeps C's operator.
+
+**Operands.** In a generic body, an operator in the table with an operand of type `T` needs both operands of type `T`, qualifiers aside, and a bound of `T` that is the operator's trait; with `T: ops::Ord`, `a < b` and `*p < a` are allowed, `a == b` needs `ops::Eq`, and `a < 1` is an error. Other operators (`%`, compound assignment, unary `-`, the bitwise operators) keep the rules of 8.4. In any code, generic or not, the operator on two values of one struct type calls the function of the impl of its trait that applies to that type (8.7), found anywhere in the program; with none, it is an error. Any other mix, such as `p < 3`, is left to the C compiler.
+
+**Three-way compare.** With `T: ops::Ord`, `T a, b` and `const T *p, *q`, `a.compare(&b)` and `p.compare(q)` call `compare` as a bound's method (8.7), with type `int`: in a struct's copy, the function of its impl; in a copy for a type that satisfies `Ord` as C does, `-1`, `0` or `1`, each operand evaluated once into a temporary declared before the statement, the argument converted to `const T *`, with the qualifiers `T`'s type argument brings, as a call's is, then `t0 < t1 ? -1 : t0 > t1`, so a NaN gives `0` and pointers compare as `<` does. Since it needs a statement to declare its temporaries before, a bound's `compare` outside a function body, such as in a parameter's array length, is an error. `equals`, `add`, `sub`, `mul` and `div` stay reachable only through their operators.
+
+**Lowering.** The operator becomes a direct call of the impl function, which the C compiler can inline. Each operand is passed as its address when it is an lvalue qualified at most `const`, else as a copy in a one-element array, `(struct T[1]){ a }`, as a method's receiver is (3.4); the trait's functions are const methods taking a `const Self *`. An operand's qualifiers count those of an object it is a member of (`h.p` with `const Holder h`) and, in a copy, those a type argument brings (`a` in `max<volatile Point>`). In module `box`, with `T max<T: ops::Ord>(T a, T b) { return a < b ? b : a; }` and `Point` in module `geo`, `t0` and `t1` standing for a compare's temporaries `cove_n<line>_<col>_0__` and `cove_n<line>_<col>_1__`, at its `(`:
+
+| Source | For `int` | For `Point` |
+| --- | --- | --- |
+| `return a < b ? b : a;` | `return a < b ? b : a;` | `return (geo__Point__std__ops__Ord__compare(&a, &b) < 0) ? b : a;` |
+| `return *x != *y;` with `const T *x, *y` | `return *x != *y;` | `return !geo__Point__std__ops__Eq__equals(&*x, &*y);` |
+| `return a + b + c;` | `return a + b + c;` | `return geo__Point__std__ops__Add__add((struct geo__Point[1]){ geo__Point__std__ops__Add__add(&a, &b) }, &c);` |
+| `bool lt = p < q;` in ordinary code | | `bool lt = (geo__Point__std__ops__Ord__compare(&p, &q) < 0);` |
+| `s == t` with `Stack<int> s, t` | | `box__Stack__std__ops__Eq__equals__int(&s, &t)` |
+| `return a.compare(&b);` | `return ((t0 = *(&a)), (t1 = *(const typeof(int) *){ &b }), t0 < t1 ? -1 : t0 > t1);` | `return geo__Point__std__ops__Ord__compare(&a, &b);` |
+
+Each form has the C23 meaning of the operator or call (7.4): an operator's call converts nothing, since both operands already have the parameter's type, a `compare`'s argument converts to `const T *`, `T` with the qualifiers its type argument brings, as a call's does, the array copy lives until the end of the enclosing block, `!` and `compare(…) < 0` give an `int` as C's comparisons do, and a generic trait impl's function is called through its copy (8.6). An exported `inline` impl function is called through its inline copy.

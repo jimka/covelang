@@ -1,0 +1,287 @@
+# Editor index and extract query
+
+## The editor index
+
+`cove check --index` also prints an index of the checked program on stdout, for editors: one line for each name written in a Cove file of the program, with what the name is and where it is declared. Every module the check loads is in it, std's included, and `cove check --tests --index` gives the test build's. The diagnostics stay on stderr, and the exit status is the check's. The index is printed once name resolution has finished without an error, so a type error, or a syntax error inside a function body, still gives one, without what that error left unresolved. An error that stops the check earlier prints none: a syntax error outside a function body, an import that cannot be found, or an error of name resolution, such as an unknown module in `m::name`. A check that prints none then ends stderr with the error that stopped it, once a project's `cove.project` is read, which is not always its first error, since some go on past themselves, as a name containing `__` does:
+
+```console
+source/main.cove:1:5: error: identifier 'a__b' contains '__', which Cove reserves for mangled symbol names (spec 3.6)
+...
+source/main.cove:2:9: error: expected an expression, found ';'
+...
+cove: note: no index: source/main.cove:2:9: expected an expression, found ';'
+```
+
+An error without a place, such as `cannot find entry file`, follows `no index: ` alone, and where Cove cannot tell which error stopped the check, the note says so. The VS Code extension reads the index ([editors](../editors/checking-and-navigation.md#navigation-hover-and-colours)).
+
+Each line of a name holds twelve fields, separated by tabs:
+
+| Field | Meaning |
+|---|---|
+| role | `top`: a declaration at file scope or a function of an impl, which an outline lists; `decl`: any other declaration, of a field, a parameter, a type parameter, a local, a local enum's constant, a trait's function or a label; `use`: any other name |
+| file, line, column | where the name is: the file as diagnostics name it, the line from 1 and the column in bytes from 1 |
+| length | the name's length in bytes |
+| kind | `namespace` (a module), `struct` (also a union), `enum`, `type` (a typedef), `typeParameter`, `interface` (a trait), `function`, `method`, `variable`, `parameter`, `property` (a field), `enumMember`, `macro` or `label` |
+| target file, line, column | where the name is declared, written the same way, and a declaration's own place for a declaration; for `self`, which Cove declares ([spec 3.1](../spec/3-impl-blocks-and-traits.md#31-methods-and-static-functions)), the `(` of its method's parameter list; an empty file and `0` and `0` when the place is not known |
+| detail | for a `use`, the type of what it names, also a method a call calls, as cove's messages spell it, such as `struct Point` or `int (int)`, when it is known; for the name of a function-like macro at its call, the call's type; for a `decl`, the type it declares; for the `top` line of a function, its function type, spelled the same way, with a method's `self` as its first parameter; otherwise empty |
+| access | for a `use` of a value (a variable, parameter, field, enumeration constant, function, method or macro), how it is used, by the first row of the table below that applies; otherwise empty |
+| container | an impl's function's impl on its `top` line, such as `Point` or `Point::Area`; a field's struct or union, such as `Point`, or a trait function's trait, such as `Area`, on its `decl` line; otherwise empty |
+
+| The name is | Access | Example |
+|---|---|---|
+| an argument of a function-like macro's call that C reads as a value, after parentheses, which the expansion writes, calls or takes the address of, as libclang reads the call with a stand-in for it ([spec 2.4](../spec/2-modules.md#24-c-headers-and-the-preprocessor)) | `write`, `call` (its callee, as for a call) or `address`; one it only reads takes the rows below | `n` in `SET(n, 2)` with `#define SET(a, v) ((a) = (v))`; `f` in `CALL(f)` with `#define CALL(f) (f)(1)` |
+| such an argument whose use Cove cannot tell: one written as written, a C name, or a value of a type Cove cannot tell, which have no stand-in, one the expansion leaves out, or one of a call C reports an error for | `macro`: what the expansion does with it is not known | `abs` in `CALL(abs)` |
+| what a store writes, after parentheses: a name, or a member's name, or a designator | `write` | `x` in `x = 1` and `(x)++`; `n` in `p.n += 2` (and `p` is `read`); `x` in `{ .x = 2 }` |
+| the callee of a call, after parentheses, each `*` and each subscript's array or pointer operand: a name's last segment, or a member's name | `call` | `twice` in `twice(3)`; `sum` in `p.sum()`; `fp` in `fp(1)` and `(*fp)(1)`; `fps` in `fps[0](1)`; `CALL` in `CALL(f)` |
+| the operand of unary `&`, after parentheses | `address` | `x` in `&x`; `f` in `&f` |
+| a function or method, otherwise | `address` | `f` in `int (*g)(int) = f;` |
+| otherwise | `read` | `x` in `return x;` |
+
+The `use` lines below and the `span` and `type` examples after them come from the index of one project, whose `source/calc.h` declares `int twice(int x);` on its line 1:
+
+```cove
+// source/geo.cove, lines 1 to 15
+/** A point on the grid. */
+struct Point {
+    int x;
+    int y;
+}
+
+impl Point {
+    int first() const { return self.x; }
+
+    /** The sum of the coordinates. */
+    inline
+    int sum() const {
+        return self.x + self.y;
+    }
+}
+```
+
+```cove
+// source/main.cove, lines 1 to 9
+import c "calc.h";
+import geo { Point };
+
+int main(void) {
+    Point p = {1, 2};
+    int total = p.sum() + twice(p.x);
+
+    return total;
+}
+```
+
+For `p.sum() + twice(p.x)` on line 6 of `main.cove`, three of the lines are, with `|` in place of each tab:
+
+```text
+use|source/main.cove|6|17|1|variable|source/main.cove|5|11|struct Point|read|
+use|source/main.cove|6|19|3|method|source/geo.cove|12|9|int (const struct Point *)|call|
+use|source/main.cove|6|27|5|function|source/calc.h|1|5|int (int)|call|
+```
+
+The lines come file by file, in the order `cove deps` lists the modules, and within a file in the order of the names; a place has at most one line. A module's file is named as in diagnostics: relative to the project directory in a project, as the command line names it for a single file, and absolute for a module found in `COVE_PATH` or the system directory. A C declaration's file is named as libclang named it when it read the headers, absolute for a system header. Its place is where the header declares the name, or, for a declaration a macro writes, as glibc declares `sqrt` through `__MATHCALL`, where that macro is used. A C struct's members and a C tag have the places their header declares them at, a tag's definition when the headers define it. The header cache keeps these places. Every line starts with its kind, and each kind has the number of fields given here; a reader takes the lines of the kinds below by that first field and skips a line of another kind or another number of fields, which a later version may add.
+
+Each file's names are followed by its `block` lines, a `partial` line for each of its function bodies with a syntax error, and its `dot` lines. After the names of every file come the `binding`, `callable`, `cdecl`, `cname`, `cprivate`, `doc`, `export`, `exported`, `exportstmt`, `hidden`, `impl`, `implements`, `import`, `importentry`, `importstmt`, `item`, `list`, `module`, `qualifier`, `span`, `static`, `tag`, `test`, `type`, `untyped` and `unused` lines below, sorted, then the `member` lines, then the `scope` lines, the `header` lines, the `skip` lines, the `importable` lines, and last the `keyword` lines. An editor reads these lines in place of the text: it parses no source for structure.
+
+A `span` line, seven fields, gives the lines of a declaration: `span`, the place of its name, its first line, the last line of its signature and its last line. A function's first line is that of its declaration's first token, an attribute or `static` included, its signature ends at its declarator's last token, its `)` or `const`, and it ends at its `;` or its body's `}`; a variable's signature ends before its `=`; a struct, union, enum or trait ends at its `}`; a parameter starts at its type. A C declaration that a line names has one from the extent libclang gives it, its signature as long as it is. An editor shows a declaration from its first line to its signature's last, cut where its doc comment, the `doc` line's, starts on that line. For `sum`, with `inline` on the line above its name and its body's `}` two lines below it:
+
+```text
+span|source/geo.cove|12|9|11|12|14
+```
+
+A `type` line, seven fields, gives where the type a declaration is declared with is declared, through pointers, arrays and a function's result: `type`, the place of the declaration's name, then the place of the type's declaration, a struct's, union's or enum's, a typedef's or a type parameter's, the generic struct for an instance. `auto` and `typeof` take the checked type's struct, union or enum. A declaration of a built-in type, as `int (*fp)(Point)`, whose result is `int`, has none. `self`, which Cove declares, has one at its method's `(`, which its uses target. `Self`, in a type or before `::`, names what its impl's head names, a C typedef for `impl box_t` and the C tag for `impl struct box`, and so does `self`'s line; a name whose declaration has no place takes its checked type's. A macro's use, whose type no declaration gives, has its own `type` line at its place, from the type the checker gives it, a function-like macro's call's included. For `p`, declared by `Point p = {1, 2};`:
+
+```text
+type|source/main.cove|5|11|source/geo.cove|2|8
+```
+
+A `callable` line, four fields, gives each value that a use names and that can be called, other than a function or method: a variable, parameter or field whose type reaches a function through any number of arrays and pointers, as `int (*fp)(int)`, `int (*fps[2])(int)` and `int (**pp)(int)` do. It holds `callable` and the place of the value's declaration. `cove query callers` lists such a value's address taken, its value read and the macro arguments that name it, as it does a function's. For `int (*fp)(int) = twice;`:
+
+```text
+callable|source/main.cove|7|11
+```
+
+A `dot` line, five fields, gives the receiver of each `.`, `->` and `?.` whose operand's type is known, a member name not yet typed included: `dot`, the file, the line and column of the operator, and the number of the type whose members it reaches, the operand's for `.` and `?.`, what it points to for `->`. The number stands for one type, without its qualifiers, in this index only: two structs named alike in two modules get two. A `member` line, ten fields, gives a member of a numbered type, in the order completion offers them:
+
+| Field | Meaning |
+|---|---|
+| `member` | the line's kind |
+| type number | the number of the type, as `dot` lines give it |
+| name | the member's name |
+| kind | `property` (a field), `composed` (a field declared with `compose`, whose struct's members are promoted, [spec 5](../spec/5-composition.md)) or `method` |
+| file, line, column | where the member is declared, as for a name, in its header for a member of a C struct |
+| member type | a field's type, or a method's function type with `self` as its first parameter, as cove's messages spell it |
+| rank | how far the member is from the type: at each pointer level, outermost first, one for the level's own members, then one for each depth of composed members (spec 5.2), each struct once |
+| scoped | `1` when the impl-scope rule ([spec 3.5](../spec/3-impl-blocks-and-traits.md#35-impls-across-modules)) decides whether a file can call the method, else `0` |
+
+A type's own members are its fields when it is a struct, union or instance, and the methods of every impl on it in any module, inherent or trait, and for an instance of a generic struct those of the generic's impls but the ones an impl on the instance hides, with the instance's types; for a type parameter, the methods its bounds declare, with the parameter for `Self`. Static functions are left out. A method's file is its impl's module. For `p.x` with `a::Point p`, `struct Point` declaring `x` and its impl `sum`:
+
+```text
+dot|source/main.cove|9|6|3
+member|3|sum|method|source/a.cove|4|9|int (const struct Point *)|0|1
+member|3|x|property|source/a.cove|1|20|int|0|0
+```
+
+An `implements` line, seven fields, links each function of a trait impl to the trait's declaration of it, static functions included: `implements`, the place of the impl's function (file, line and column), then the place of the trait's function. A use of a trait's method through a call points to the impl the call calls, so an editor that looks for the references of the trait's function follows these lines to its impls' functions and their uses. For `area` of `impl Area for Point`, declared by `trait Area` at line 8:
+
+```text
+implements|source/geo.cove|18|9|source/geo.cove|8|9
+```
+
+An `impl` line, ten fields, gives each impl block: `impl`, the place of its head, the place of its trait's declaration, an empty file and `0` and `0` for an inherent impl, and the place of the declaration of the struct, union or enum it is on, through pointers and typedefs, the generic struct for a generic impl or an instance's, an empty file and `0` and `0` for a built-in type. The head's place is that of its last name segment, `Pair` in `impl<T> Pair<T>` and `box` in `impl struct box`, or of the `impl` keyword for an impl on a type written as a type name, such as `impl char *`. An editor finds a trait's impls, or a type's, through these lines. For `impl Point` and `impl Area for Point` of the first example:
+
+```text
+impl|source/geo.cove|11|6||0|0|source/geo.cove|2|8
+impl|source/geo.cove|17|15|source/geo.cove|7|7|source/geo.cove|2|8
+```
+
+A `static` line, nine fields, gives each static function of an impl on a type that has a declaration: `static`, the place of that declaration, as the impl line gives it, the function's name, its place and its type:
+
+```text
+static|source/geo.cove|2|8|make|source/geo.cove|14|12|struct Point (int, int)
+```
+
+A `tag` line, seven fields, gives each tag a file can name after `struct`, `union` or `enum`: `tag`, the file, the keyword, the tag's name and its declaration's place. They are its module's Cove tags, those its imports bind and the C tags its module's C file makes visible ([spec 2.2](../spec/2-modules.md#22-visibility)):
+
+```text
+tag|source/main.cove|struct|tm|/usr/include/x86_64-linux-gnu/bits/types/struct_tm.h|7|8
+```
+
+An `untyped` line, five fields, gives each call of a function-like macro whose type Cove cannot tell ([spec 2.4](../spec/2-modules.md#24-c-headers-and-the-preprocessor)): `untyped`, the place of the macro's name, and why, as the warning says it. A `hidden` line, five fields, gives each C name or tag that a module's C file declares but does not make visible, or does not declare, for which a module exposes it: `hidden`, the name's place, and that module's name, whose import the warning suggests:
+
+```text
+untyped|source/main.cove|9|5|libclang reports "use of undeclared identifier 'ab'" for this call of 'CAT' with stand-ins for its arguments
+hidden|source/far.cove|5|5|low
+```
+
+A `doc` line, eight fields, gives the doc comment of a declaration: `doc`, the place of its name, then the line and column where the comment starts and the line and the column after its last byte where it ends. One rule, Cove's, finds it in both languages ([editors](../editors/checking-and-navigation.md#navigation-hover-and-colours)): the comment that starts and ends on the last line of the declaration's signature, with code before it and nothing after it; else the comment that ends on the line above the declaration's first line and stands alone on its lines, widened for a `//` comment through the `//` comments alone on the lines directly above it. A Cove declaration's comes from its file, and a C declaration's, member's or tag's from its header, read when the headers are read and kept in the header cache. For `int n = 1'000; // thousand` on line 3, and a `/** A point. */` above `struct Point` on line 5:
+
+```text
+doc|source/main.cove|3|5|3|16|3|27
+doc|source/main.cove|5|8|4|1|4|16
+```
+
+A `cdecl` line, four fields, marks the place of a C declaration that a line targets, a header's: `cdecl` and its place. A reader tells a C declaration from a Cove one by these lines, not by its file's name. A `module` line, three fields, gives each module's name: `module`, its file and its name, as in `module|source/geo.cove|geo` and `module|/usr/local/lib/cove/std/io.cove|std::io`.
+
+An `importstmt` line, eighteen fields, gives the places of each import statement, from which an editor removes it or its entries: `importstmt`, the file, the line and column of its `import`, of its path's start and its path's end, of the end of what stands before `{`, its alias or else its path, of its `{` and its `}`, `0` and `0` without a list, and of its `;`, then its path joined by `::` and the name it binds; an `import c` line has `0` and `0` for its path, the path's end and the end before `{`, and an empty path and name. An `importentry` line, nine fields, gives each entry of a list: `importentry`, the file, the place of its statement's first token, the entry's start and its end, its alias included, and its name as written before `as`, or `*`. Each end is the column after the last byte. A `qualifier` line, four fields, marks each name written before `::` outside an import, a module's, a type's, a trait's or `Self`: `qualifier` and its place. For `import geo { Point as P, Size };` on line 1:
+
+```text
+importentry|source/main.cove|1|1|1|14|1|24|Point
+importentry|source/main.cove|1|1|1|26|1|30|Size
+importstmt|source/main.cove|1|1|1|8|1|11|1|11|1|12|1|31|1|32|geo|geo
+```
+
+An `exportstmt` line, eleven fields, gives the places of each export line ([spec 2.2](../spec/2-modules.md#22-visibility)): `exportstmt`, the file, the line and column of its `export`, of its `;`, of its path's start and of its path's end, `0` and `0` each without a path, and its path joined by `::`, empty without one. Its path's segments have the `use` records of an import's, and an export list's entry its `use` record to what it passes on, after a `use` record and a `qualifier` line for a module name before `::`. For `export geo;` on line 2 and `export { Point };` on line 3:
+
+```text
+exportstmt|source/main.cove|2|1|2|11|2|8|2|11|geo
+exportstmt|source/main.cove|3|1|3|17|0|0|0|0|
+```
+
+An `exported` line, five fields, gives each declaration of a function or variable that has `[[export]]`: `exported`, the place of its name and its C name, as in `exported|source/geo.cove|4|35|area`.
+
+A `list` line, ten fields, gives an argument or parameter list: one for each call whose callee, after parentheses, each `*` and each subscript's array or pointer operand, names a function or method of a module in the source root, and one for each declaration, in a module of the source root, whose own type is a function type, a function, an impl's function or a trait's: `list`, the file, the place of the callee's or the declared name, of its `(` and of its `)`, `1` when its first item is the receiver, as in `Area::area(&p)`, else `0`, and `1` when a `//` comment stands inside it, else `0`. An `item` line, twelve fields, gives each argument or written parameter, `self` left out: `item`, the file, the place of its list's name, its number from 0, its start, after the `(` or `,` before it, and its end, at the `,` or `)` after it, then, for an argument, its effect, and nothing for a parameter, then a parameter's name place, `0` and `0` for an argument and an unnamed parameter. The effect is `effect` when evaluating the argument may do more than give its value: a call, a store, `++`, `--` or a read of a `volatile` object, also in a macro's expansion as libclang reads it, where it is used for a macro its batch probe cannot read, as `#define TICK (abs(-1), 1)` and `#define BUMP (n++)` naming a local `n`; `macro` when it holds a macro whose expansion C cannot read where Cove asks, a call C reports an error for or a macro that is no expression; else `none`, as for `NULL` and a constant macro, and for what C does not evaluate, an operand of `alignof` or `sizeof`, though a `_Generic` in a macro's expansion counts all its associations. Change Signature rewrites these lists ([editors](../editors/refactoring.md#changing-a-signature)). For `take(next_id(), sizeof n)` on line 9, with `take` and `next_id` declared in the program:
+
+```text
+item|source/main.cove|9|5|0|9|10|9|19|effect|0|0
+item|source/main.cove|9|5|1|9|20|9|29|none|0|0
+list|source/main.cove|9|5|9|9|9|29|0|0
+```
+
+Then come `scope` lines, three fields each: `scope`, a module's file, and the file of a module whose impls it can call ([spec 3.5](../spec/3-impl-blocks-and-traits.md#35-impls-across-modules)): itself, a module it imports, or a module one of those passes on with an export line. A module's lines come together:
+
+```text
+scope|source/main.cove|source/main.cove
+scope|source/main.cove|source/geo.cove
+```
+
+An editor offers a method whose member line is scoped, or a static function, only in a file whose scope lines name its file.
+
+After them, a `skip` line, four fields, names each run of lines an `#if` makes the build skip, which Cove does not read ([spec 2.4](../spec/2-modules.md#24-c-headers-and-the-preprocessor)): `skip`, the file, and the run's first and last line. An editor fades them; Rename and Change Signature offer the words on those lines as edits to confirm ([editors](../editors/refactoring.md#renaming)):
+
+```text
+skip|source/main.cove|4|5
+```
+
+Each module also has lines for what `m::name` reaches when `m` names it ([spec 2.5](../spec/2-modules.md#25-qualified-names)): its declarations, what it passes on with its export lines, and the C names and macros it passes on. An `export` line holds eight fields: `export`, the module's file, the name, its kind (or `none`), where it is declared (for a C name, in its header), and `1` for a static declaration, which only a test file reaches, else `0`. A module that passes on another whole, with no list, writes a `passes` line (`passes`, its file, the other's file) right after its names and block lines, and export lines only for the names it resolves differently, with `none` for one it does not reach; its names are its export lines, then those of each module its passes lines name, in their order, the first of a name winning, without `none` names:
+
+```text
+passes|source/lib.cove|source/whole.cove
+export|source/lib.cove|kept|function|source/part.cove|1|5|0
+export|source/lib.cove|whole_helper|none||0|0|0
+export|source/whole.cove|whole_fn|function|source/whole.cove|3|5|0
+```
+
+Here `lib::` reaches `kept`, which `lib` lists from `part`, and `whole_fn`, from `whole`, but not `whole_helper`, which is static in `whole`. A `cname` line, seven fields, gives each C name a module exposes whose export line names a Cove declaration of the module instead, which its importers still see unqualified: `cname`, the module's file, the name, its kind and its place, as in `cname|source/lib.cove|count|function|source/lib.h|3|5`. A `cprivate` line, seven fields like a `cname` line, gives each C name of a module's own `import c` headers that the module does not pass on, which its own file sees but its importers do not ([spec 2.2](../spec/2-modules.md#22-visibility)), as in `cprivate|source/lib.cove|lib_scratch|function|source/lib.h|5|5`. A `test` line (`test` and a file) names each test file of a test build.
+
+A module that nothing imports, such as the module of `main.cove` or a test file, has export lines too: completion reads from them the names a file declares and the C names it passes on, and from its `cprivate` lines the C names of its own headers it keeps.
+
+For completion at a name with nothing before it, three more kinds of line say what a file can name there ([editors](../editors/imports-and-completion.md#completion)). A `block` line, seven fields, gives each scope: `block`, the file, the line and column of the scope's start and of its end, and its kind. A function definition's scope runs from its name to its body's `}` and holds its parameters and type parameters; its kind is `method` for a function with `self`, `impl` for another function of an impl, and `function` otherwise. A compound statement's scope runs from its `{` to its `}`, and a `for`'s from the `for` to the last token of its body; their kind is `block`. A generic struct's scope, from its name to its `}`, and a generic impl's, from `impl` to its `}`, hold their type parameters; their kind is `generic`. Each parameter list but a function definition's, from its `(` to its `)`, holds parameters of prototype scope (C23 6.2.1); its kind is `prototype`. A `decl` line belongs to the innermost scope that holds its place. For `main.cove` of the first example:
+
+```text
+block|source/main.cove|4|5|9|1|function
+block|source/main.cove|4|12|9|1|block
+```
+
+A function body with a syntax error, which `cove check` goes on past, gives no block line for its function and no line for a name in it. A `partial` line, four fields, says so: `partial`, the file, and the line and column of the function's name, as in `partial|source/geo.cove|12|5`. An editor that checks as the user types can keep its earlier index while one is printed, since the function being typed has lost its records in the new one, and say which body does not parse.
+
+A `header` line, two fields, names each file the reading of the C headers read, sorted, as libclang named it: `header` and the file, as in `header|source/calc.h`. An editor checks again each build whose index lists a header when that header's text changes.
+
+A `binding` line, four fields, gives each module name a file binds, which it can put before `::`: `binding`, the file, the name and the module's file. An `import` line, with the fields of an export line, gives each name a file's imports bind unqualified, listed, renamed with `as` or brought by `*` ([spec 2.5](../spec/2-modules.md#25-qualified-names)); a name that two `*` imports give has none, since using it is an error. So a file sees unqualified its locals, the names of its own export lines that it declares or that are C names, its own cname and cprivate lines, the names of its import lines, and the C names of the export and cname lines of each module its binding lines name ([spec 2.2](../spec/2-modules.md#22-visibility)):
+
+```text
+binding|source/main.cove|geo|source/geo.cove
+import|source/main.cove|Point|struct|source/geo.cove|2|8|0
+```
+
+An `unused` line, five fields, gives each unused import of a module of the source root, as `warn_unused_imports` finds them, whether or not the key is on: `unused`, the file, the line and column of the import's `import` keyword, and what is unused, empty for the whole import, `*` for its `{ * }`, else a listed name as written before `as`. For the imports of the warning example under [cove.project](projects.md#coveproject):
+
+```text
+unused|source/main.cove|2|1|two
+unused|source/main.cove|6|1|
+unused|source/main.cove|7|1|*
+```
+
+When the check found an error, no import is judged, and one `unused` line of two fields, `unused` and the number of errors, as in `unused|1`, comes before the `keyword` lines instead, so an editor knows that its unused imports are not known.
+
+An `importable` line, four fields, gives each module an import could name in this build: `importable`, the module's file, its module path, and `1` for a test file of a project's source root ([spec 7.8](../spec/7-8-tests.md)), which an editor offers only in a test file, else `0`, so a single file's check marks none. They are the modules the program loads, the entry and test files included, and every other module that [Finding modules](projects.md#finding-modules) finds in the source root, the `COVE_PATH` directories and the system directory, by its target file where the build's architecture has one ([spec 2.7](../spec/2-modules.md#27-target-files)), unsaved files included. A module whose import cannot tell its file while the target is unknown is left out. Where a `module` line names the files the program loads, these name what an import could load. They are sorted by module path, and the check walks the search directories for them, following links as module search does, skipping directories whose names cannot be a module segment and links back to a directory they are in:
+
+```text
+importable|source/geo.cove|geo|0
+importable|source/geo_test.cove|geo_test|1
+importable|source/net/http.cove|net::http|0
+importable|/usr/local/lib/cove/std/io.cove|std::io|0
+```
+
+Last comes a `keyword` line, two fields, for each keyword of the language, such as `keyword|return`.
+
+Each segment of an import path is a `namespace` name, pointing to the module the path up to it names when the program loads one: `std` in `import std::string;` points nowhere, as `std` is no module. So is the module before `::` of a C name (`io` in `io::printf`, with `std::libc::io` imported as `io`), and a C name in an import's list points to its header, as `m::name` would. A label has a `decl` line and each `goto` a `use` line pointing to the label of that name in the same function.
+
+What the index leaves out: attributes and their arguments, which name no Cove declaration, string pieces a `.cove` file defines, and compiler built-ins such as `__builtin_expect`. The type of an impl on a built-in type or a pointer to one, such as `int` in `impl int`, has a keyword, not a declaration, and so no target.
+
+## The extract query
+
+`cove check --extract <kind>:<begin>:<end>:<file>` answers one question for an editor's Extract variable and Extract function ([editors](../editors/refactoring.md#extracting-a-variable)): can bytes `<begin>` to `<end>` of `<file>` become a variable, and where does its declaration go, or become a function, and what does it need? `<kind>` is `variable` or `function`; the offsets count bytes from 0 in the text the check reads, the `--unsaved` text included; `<file>` is absolute, or relative to the project directory in a project and to the current directory for a single file, as for `--unsaved`, and comes last, so that it may hold `:`. The check runs as usual, its diagnostics on stderr and its exit status the check's, and once name resolution has finished without an error it prints the answer on stdout instead of anything else; `--extract` with `--index` is an error, and so is a request of another form.
+
+The answer is lines of tab-separated fields: a `refuse` line alone, a `variable` line alone, or a `function` line, then a `param` line per parameter in the order of their declarations, then a `use` line per use of a `pointer` parameter, in the order of the text:
+
+| Line | Fields |
+|---|---|
+| `variable` | the byte offset of the statement the declaration goes before |
+| `function` | the byte offsets of the enclosing function's first token; of its `}`; of the first statement selected; of the item after the last one, or of the block's `}` |
+| `param` | the name of a variable or parameter the statements name and do not declare; `value` or `pointer`; its declaration as a parameter |
+| `use` | the byte offset of a name of a `pointer` parameter in the selection; the name |
+| `refuse` | why the selection cannot be extracted, as a message for a person |
+
+For a function, the statements are the items of the innermost block around the selection that start in it; the editor checks that only blanks and comments lie between the selection's start and the first, and between its end and the next item. For the loop of [editors](../editors/refactoring.md#extracting-a-function), with `|` for each tab and made-up offsets:
+
+```text
+function|560|1032|612|741
+param|p|pointer|Point *p
+param|total|pointer|int *total
+use|656|total
+use|665|p
+use|690|total
+```
+
+The refusals are messages meant to be shown, not a list to match: [editors](../editors/refactoring.md#extracting-a-variable) and [Extracting a function](../editors/refactoring.md#extracting-a-function) say what each covers. A file the build does not load gets `refuse` with `cove does not load <file> in this build.`

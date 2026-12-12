@@ -149,7 +149,7 @@ Methods of `List<T>` and `SmallList<T, C>`. They are generic, so each module tha
   `UINT32_MAX` elements. Since `push` doubles, a full container fails to `push` from half that limit on: a full
   `SmallList` with 2^31 or more elements.
 - `at(i)` and `at_mut(i)` check `i < len()` with `assert` in debug builds only: `NDEBUG`, which a project's release
-  build defines by default ([building programs](../build.md#coveproject)), removes it. `v.data()[i]` checks nothing.
+  build defines by default ([building programs](../build/projects.md#coveproject)), removes it. `v.data()[i]` checks nothing.
   `insert`, `remove` and `swap_remove` check their index the same way.
 - `extend` takes a `Slice<const T>`: `v.extend(w.as_slice())` appends another list,
   `v.extend((Slice<const int>){ a, n })` an array. The slice may be the container's own elements in use: on growth
@@ -363,7 +363,7 @@ local list's fields in registers through a loop of pushes.
 - Elements of any alignment work: each shelf is allocated with `alignof(T)`.
 - In [How std compares](../performance.md), pushing a million 32-byte structs is 1.89 to 1.98 times as fast as into a
   `List`, which copies on growth, and 1.45 to 1.74 times as fast as into `std::deque`. A million `uint32_t` push at
-  one of two levels per process, about 0.2 or 0.4 ms ([the page's limits](../performance.md#limits)): as fast as into
+  one of two levels per process, about 0.2 or 0.4 ms ([the page's limits](../performance/limits.md)): as fast as into
   a `List` where both read the same level, and 1.2 times as fast where the `List`'s read 0.25 ms. Random reads by `at`
   take 2.1 to 2.6 times `List::at`'s time, and are 1.2 to 1.3 times as fast as `std::deque`'s `operator[]` at default
   flags. Two lists pushed in turns into one arena range from 1.18 times as fast as two `List`s to 1.24

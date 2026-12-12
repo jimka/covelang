@@ -1,0 +1,136 @@
+# The command line
+
+## Commands
+
+| Command | In a project | With a file |
+|---|---|---|
+| `cove` | `cove build` | |
+| `cove init [DIR]` | create a project | |
+| `cove deps` | print the module graph and build order | same |
+| `cove emit` | write the C to `build/<profile>/c` | write the C to `cove-out` or `-d DIR` |
+| `cove check` | report what `cove emit` would, writing no C ([Checking](#checking)) | same |
+| `cove build` | build `build/<profile>/<name>` | build the file's name without `.cove`, or `-o FILE` |
+| `cove run [-- args]` | build, then run the program with `args` | |
+| `cove run FILE [args]` | | build in the file's cache directory, compiling only what changed, then run the program with `args` in cove's place (see [Scripts](#scripts)) |
+| `cove clean` | remove `build/` | |
+| `cove test` | build and run the tests of `source/` | error |
+| `cove test --bench` | build the tests of `source/` in release and run their benchmarks | error |
+| `cove query KIND SUBJECT` | answer a question about the program's names from its index ([Queries](queries.md)) | same, the file after the subject |
+
+Without a file argument, a command works on the project found in the current directory or the nearest parent that has a `cove.project`, so it can run from any subdirectory. Naming a file always selects single-file mode, even inside a project. `cove run` runs the program in the directory `cove` was started from.
+
+Options:
+
+| Option | Meaning |
+|---|---|
+| `--release` | project only: use the release profile instead of debug |
+| `--no-debug-info` | leave out debug information, whatever the profile's `debug_info` says |
+| `--cflag FLAG` | an extra compile flag; repeatable; the C compiler's target with these flags picks target files (see Finding modules) |
+| `--c-visibility V` | `strict` (the default) or `transitive`, overriding the project's `c_visibility`; for a single file, the only way to set it (spec 2.4) |
+| `--warn-c-names` | warn at each use of a C name, as `warn_c_names = true` does; for a single file, the only way to turn the warnings on |
+| `--warn-unused-imports` | warn about each unused import, list entry or `{ * }`, as `warn_unused_imports = true` does; for a single file, the only way to turn the warnings on |
+| `-j N` | `build`, `run` and `test`: compile `N` C files at once (default: one per core) |
+| `-Werror` | make cove's warnings errors (for the C compiler's, use `--cflag -Werror`) |
+| `--filter TEXT` | `cove test` only: the tests whose `module::name` contains `TEXT`, or just the one named exactly `TEXT` |
+| `--timeout N` | `cove test` only: seconds each test may run (default: 10) |
+| `--bench` | `cove test` only: run the `[[bench]]` functions instead of the tests, with the release profile, one at a time, with no timeout unless `--timeout` gives one, and print what each prints |
+| `--tests` | `cove check` only, in a project: check the test build instead of the program ([Checking](#checking)) |
+| `--index` | `cove check` only: also print the editor index on stdout ([The editor index](editor-index.md#the-editor-index)) |
+| `--extract K:B:E:FILE` | `cove check` only: print what extracting bytes B to E of FILE as K, `variable` or `function`, needs, instead of the index ([The extract query](editor-index.md#the-extract-query)) |
+| `--unsaved` | `cove check` and `cove query` only: read unsaved files from stdin and check them instead of the saved ones ([Checking](#checking)) |
+| `--watch` | `build`, `run`, `test` and `check` in a project: run again whenever a watched file changes, until Ctrl+C ([Watching](#watching)) |
+| `--root DIR` | single file only: the source root (default: the file's directory) |
+| `-d DIR` | single file only: the directory for generated C |
+| `-o FILE` | single file only: the executable to write (default: the file's name without `.cove`, in the current directory; a directory of that name, or the source file itself, is an error) |
+
+An option that does nothing for the command is an error, with exit status 2, that names the commands it belongs to, `'-o' belongs to 'cove build'`, or the mode it needs, `'--release' needs a project; a single file has no profiles`; `cove init` and `cove clean` take none. `--` belongs to `cove run` in a project.
+
+With a file, `cove run` takes its own options before the file, and everything after the file is the program's, `--` included: `cove run --cflag -O2 tool.cove -v` gives the program `-v`.
+
+The C compiler is the `clang` of the LLVM installation that the libclang `cove` was built with comes from, `<llvm bindir>/clang` (`/usr/lib/llvm-20/bin/clang` on Ubuntu), so libclang, which answers Cove's questions about C, and the compiler are one implementation ([rationale](../rationale.md)). `$CC` is not read. A `cc` key in `cove.project` is an error, and so is `--cc`, each saying why. `$PKG_CONFIG` is split into words as a POSIX shell splits them, without expansions.
+
+## Scripts
+
+A file whose first line is an interpreter line runs as a script ([spec 2.1](../spec/2-modules.md#21-placement-rule)):
+
+```sh
+#!/usr/bin/env -S cove run
+```
+
+`env -S` splits the rest of the line into words, so the line may add options of `cove run`, such as `#!/usr/bin/env -S cove run --cflag -O2`. With a path to `cove` itself, `#!/usr/local/bin/cove run`, Linux passes the rest of the line as one argument, so that line takes no further option. Make the file executable and run it:
+
+```console
+$ chmod +x tool
+$ ./tool a -v
+```
+
+The kernel runs it as `cove run ./tool a -v`, so the program gets `./tool a -v` as its `argv`: `argv[0]` is the path as `cove` received it, the full path when the shell found the script through `PATH`. A file named without `.cove`, such as `tool`, `my-tool` or `backup.sh`, is the module `main` ([spec 2](../spec/2-modules.md)), and its directory is the source root, so `import helper;` finds `helper.cove` beside the script. `cove deps tool` and `cove emit tool` work on it as on any file; `cove build tool` would write the executable over the script, so it needs `-o`.
+
+`cove run` on a file keeps its build in a directory of its own, `$XDG_CACHE_HOME/cove/run/`, or `$HOME/.cache/cove/run/` when `XDG_CACHE_HOME` is unset or not absolute, named by a digest of the file's absolute path:
+
+```text
+~/.cache/cove/run/
+  3f9c…e1.lock      the lock two runs of the same file take turns on
+  3f9c…e1/
+    c/              generated C, cove-generated and cove-c-headers.cache
+    obj/            objects, .d and .sum files, command and objects, as in a project
+    bin/tool        the executable, named like the file without .cove
+```
+
+It is built as a project is ([Incremental builds](compiling.md#incremental-builds)), so a second run of an unchanged script runs the Cove frontend but no C compiler: about 20 ms instead of about 90 ms for a hello world with `std::io`. Two runs of one script wait for each other only while building, never while the programs run. Then `cove` replaces itself with the program, so its exit status, a signal that kills it, its standard input and its process ID are what the caller sees. A program that the kernel starts through an interpreter, as QEMU's user mode runs one built for another architecture, also keeps open the descriptor `cove` read it through, which the interpreter reads it from. When the program's dynamic loader or interpreter does not exist, `cove run` says so: `cannot run '<executable>': its dynamic loader or interpreter does not exist`; `cove run` in a project, `--watch` and `cove test` say so too. When neither variable is an absolute path, or the directory cannot be created, as with a `HOME` of `/dev/null`, is on a file system mounted `noexec`, or cannot be locked, on a file system without `flock`, `cove run` builds in a new temporary directory, compiles everything, and removes the directory before the program starts.
+
+A script is compiled without optimization unless its first line adds `--cflag -O2`: a single file has no profiles. Nothing removes a script's directory; deleting `cove/run` is always safe.
+
+Limits: running one script by two spellings of its path (`./tool`, `~/bin/tool`) shares its directory, but the `-I` flag and the `#line` paths follow the spelling, so a change of spelling compiles everything again; a script reached through a symbolic link has the link's directory as its source root.
+
+## Watching
+
+`--watch` keeps `cove build`, `cove run`, `cove test` or `cove check` running on a project: the command runs once, then again each time a watched file changes, until Ctrl+C.
+
+```console
+$ cove run --watch -- input.txt
+```
+
+| Command line | Each run |
+|---|---|
+| `cove build --watch --release` | `cove build --release` |
+| `cove run --watch -- input.txt` | `cove build`, then the program with `input.txt` |
+| `cove test --watch --filter list` | `cove test --filter list` |
+| `cove check --watch --tests` | `cove check --tests` |
+
+Only the `--watch` that `cove` reads as the option is left out: one that is an option's value, as in `--cflag --watch`, or a program argument after `--` reaches each run. Any other command with `--watch` is an error, and so are a single file, since `--watch` needs a project, and `--unsaved`, since each run reads the saved files.
+
+The watched files are `cove.project`, every `.cove` and `.h` file under `source/` at any depth, a file or directory whose name starts with `.` skipped with what such a directory holds, and the files the last run read or looked for, which each run writes to `build/watch-files`: every module's file, from `source/`, a `COVE_PATH` entry or the system directory, each path where the import pre-pass looked for a module, found or not, each file a C header's parse read, and each file the C compiler included while it decided the `#if` lines, system headers among them. So `source/ffi/glue.h`, the std modules the program imports, a header found through an `-I` flag and a module created where a failed import looked for it are watched, while `source/notes.txt`, an editor's `source/main.cove~` or `source/.#main.cove`, and a module of a `COVE_PATH` entry that nothing imports are not. A run that writes no list, as one that crashes, leaves the last list in force.
+
+A change is a change of a file's contents, a new file or a removed one: `cove` reads the watched files every 250 ms and starts a run once they differ from what the last run started with and two looks in a row agree, so a run starts 250 to 500 ms after the last save, and a save-all of several files gives one run. Touching a file without changing it starts nothing. Each run is the command alone, in a new `cove` with the same options minus `--watch`, started in the same directory, so the incremental build ([Incremental builds](compiling.md#incremental-builds)) and the C header cache keep a run after one edit to the Cove frontend and one C compile. Runs never overlap: a change made during a build or a test run to a file the run before it read starts the next run once that one has ended.
+
+`cove run --watch` builds, then runs the program in the directory `cove` was started from, with the arguments after `--`. On a change it stops the program before building again, with `SIGTERM`, then `SIGKILL` if it has not exited 1 s later, and starts the new build of it once that succeeds. The program shares the terminal with `cove`, so it reads standard input as under `cove run`.
+
+After each run, or in `cove run --watch` after a failed build or once the program has exited, `cove` prints `waiting for changes (exit status N)` on stderr, `N` being the run's exit status or the program's (128 plus the signal number for a program a signal ended). `cove` reads the watched files before it prints that line or starts the program, so every change from then on starts a run. Before each run but the first it prints `changed: ` and the files whose change started it, sorted and separated by `, `, named as in diagnostics: relative to the project directory, or absolute outside it, as `changed: source/main.cove`. On a terminal it clears the screen before each run but the first, keeping the scrollback. Ctrl+C ends `cove`, a run in progress and the program together.
+
+Limits: a header that no run read, outside `source/`, such as one added to an `-I` directory, is not seen until a run reads it, and a file a run read for the first time and that was edited during it, before its `waiting for changes` line, is seen only at its next change. A new file in a directory reached through a symbolic link under `source/` is not seen either, as the walk of `source/` does not follow links. A process the program starts is not stopped with it; a program that catches `SIGINT` outlives Ctrl+C; and a `SIGTERM` sent to `cove` alone, rather than to the terminal's process group, leaves the program running. Watching needs Linux, as `cove` starts each run through `/proc/self/exe`.
+
+## Checking
+
+`cove check` reports what `cove emit` would, without writing any C or compiling it, so an editor can run it as you type and on every save. Before anything else, libclang gives the target with the build's flags (see Finding modules). When a file's preprocessor lines hold a conditional or an `#error`, libclang decides first which lines they keep, with the build's flags after the module's headers, and the answers are kept in `cove-c-kept.cache` beside the C header cache while libclang, `cove`, the flags, those lines and every file it included are the same; flags libclang cannot parse stop the check ([spec 2.4](../spec/2-modules.md#24-c-headers-and-the-preprocessor)). What a function-like macro's call is, and how it uses each argument, libclang answers in the module's C file, and its answers are kept in `cove-c-macros.cache` while the module's C file and every file it reads are the same. Among what it reports are a name nothing declares and a call with the wrong number of arguments ([spec 2.4](../spec/2-modules.md#24-c-headers-and-the-preprocessor), [3.4](../spec/3-impl-blocks-and-traits.md#34-calls)). A name no header that Cove reads declares is asked of libclang, after the module's C file, and so is the underlying type of a Cove enum without a fixed one, by its values, when its type is first needed (a header enum's is read with the header, [spec 7.4](../spec/7-4-lowering.md)); the answers are kept in `cove-c-macros.cache` too. When libclang cannot read the module's C file, each such name gets a warning that Cove cannot tell whether it is declared, and only what depends on such an enum's type says it cannot tell. It runs the whole frontend: the import pre-pass, the C headers, both parse passes, declaration collection, name resolution, type checking and, when those find no error, the printing of the C, which finds a few errors of its own, such as two structs that contain each other by value. Its diagnostics are those of the other commands, on stderr in the same format, `path:line:col: severity: message` followed by the source line and a caret; in a project, paths are relative to the project directory. It exits with 0 when there was no error (warnings do not count, unless `-Werror` makes them errors), with 1 when there was one, and with 2 for a command line it rejects.
+
+Where a build stops a module at its first syntax error inside a function body, `cove check` parses every function body, then resolves and type-checks the program without the bodies that failed, so a mistake in one function does not hide the errors of the others. Three syntax errors that typing a statement makes stop no function body, in a check or a build: a member name missing after `.`, `->` or `?.`, a name missing after `::`, and a `;` missing before a token on a later line, as in `total = f(x)` followed by a line `return total;`. Each is reported as an error, and parsing goes on as if the missing token were there, so the rest of the body keeps its names in the index. A missing name at the end of a line also ends its statement there, unless a bracket the statement opened is still open, so a next line starting with `(`, `*` or `++` is a statement of its own. A `;` missing between two statements on one line, as in `x = 1 y = 2;`, still stops the body. A syntax error outside a function body, such as in a declaration or a struct, a brace without its partner, or a lexical error such as a string without its closing quote, still ends the check once every module's declarations are parsed, as it ends a build. A function whose body failed counts as having none, so an `[[inline]]` call of it also reports that Cove sees no body for it.
+
+`cove check` works on a project or on a single file, like the other commands. In a project it checks the program that `source/main.cove` starts. `cove check --tests` checks the test build instead, as `cove test` would compile it: every `*_test.cove` file and what they import, with the rules of a test build ([spec 7.8](../spec/7-8-tests.md)). A test build does not read `source/main.cove`, so run both to check every file of a project.
+
+The only files `cove check` writes are the C header cache and the caches of libclang's answers, the ones `cove run` would use: in a project the build's own, so that a check and a build each reuse what the other read, and for a single file the one in `$XDG_CACHE_HOME/cove/run/` ([The C header cache](compiling.md#the-c-header-cache)). It writes no generated C, no list of generated files, no object and no lock, so it can run while `cove build` or `cove test` runs in the same project. It reads the files as saved, unless `--unsaved` gives their text.
+
+`cove check --unsaved` reads stdin before it loads anything, for an editor that checks the text it shows. Stdin holds any number of files, each a line `<bytes> <path>` followed by exactly that many bytes of text, at most 64 MiB, with nothing between files; the byte count lets a text hold any byte without escaping, and the path, last on its line, may hold spaces. A module whose file has the same path, symbolic links resolved, is read from that text instead of the disk, and the file on disk is left as it is:
+
+```text
+28 /home/u/geo/source/extra.cove
+int f() {
+    return g();
+}
+41 /home/u/geo/source/main.cove
+...
+```
+
+A path is absolute, or relative to the project directory in a project and to the current directory for a single file. A file the check does not load is ignored, and empty stdin checks the saved files. Input that does not follow the format, such as a count larger than the text that follows or than 64 MiB, is an error, and the check stops before it loads anything.
+
+A text may be a C header's too, which libclang then reads in place of the saved header, and the C header cache is read only while each header has the text it recorded. Module search and test discovery find a file that has a text but is not on disk, so a module or test file the editor has not saved yet is checked. Cove's questions about `#if` lines, enum types and names no header declares are libclang's too, so they read the unsaved text.

@@ -30,7 +30,7 @@ struct Query {
 };
 
 /**
- * Answer `query` (docs/build.md, Queries) from `index`, the text of `cove check --index` of each build, the program's
+ * Answer `query` (docs/build/queries.md) from `index`, the text of `cove check --index` of each build, the program's
  * first, writing grep-like lines to `out`.
  *
  * @returns false after reporting a subject that names nothing.

@@ -1,6 +1,6 @@
 # Writing Cove's documentation
 
-This guide is for anyone who writes or rewrites Cove's user documentation: `README.md`, the pages in `docs/` and the standard library pages in `docs/std/`.
+This guide is for anyone who writes or rewrites Cove's user documentation: `README.md` and the pages in `docs/` and in its directories, such as the standard library pages in `docs/std/`.
 
 The documents are accurate, but often hard to read. A reader should understand each sentence on the first pass. Every rule below serves that goal, and none of them may cost accuracy.
 
@@ -61,7 +61,7 @@ After:
 
 From Building Cove programs, on warnings for C names. The verb, "never warn", came after 60 words:
 
-> Names Cove leaves to the C compiler without a declaration (those a header the module cannot see declares, the arguments a function-like macro does not look up, and the names the C compiler confirms, such as `__builtin_expect`, [spec 2.4](docs/spec.md#24-c-headers-and-the-preprocessor)), names on lines an `#if` skips, which Cove does not read, C struct tags and members, attributes and the names inside a macro's expansion never warn.
+> Names Cove leaves to the C compiler without a declaration (those a header the module cannot see declares, the arguments a function-like macro does not look up, and the names the C compiler confirms, such as `__builtin_expect`, [spec 2.4](docs/spec/2-modules.md#24-c-headers-and-the-preprocessor)), names on lines an `#if` skips, which Cove does not read, C struct tags and members, attributes and the names inside a macro's expansion never warn.
 
 After:
 
@@ -71,7 +71,7 @@ After:
 > - C struct tags and members;
 > - attributes;
 > - the names inside a macro's expansion;
-> - names that Cove leaves to the C compiler without a declaration ([spec 2.4](docs/spec.md#24-c-headers-and-the-preprocessor)):
+> - names that Cove leaves to the C compiler without a declaration ([spec 2.4](docs/spec/2-modules.md#24-c-headers-and-the-preprocessor)):
 >     - those that a header the module cannot see declares;
 >     - the arguments that a function-like macro does not look up;
 >     - the names that the C compiler confirms, such as `__builtin_expect`.
@@ -117,11 +117,11 @@ After:
 
 From the rationale, The standard library. The reader compares `sort_stable` with three other sorts, so the figures go in a table:
 
-> At default flags in [How std compares](docs/performance.md#results), it sorts 100000 random `int`s in 1215421.94 ns against Rust's `sort`'s 1195447.19, in 1218679.50 ns against C++'s `std::stable_sort`'s 2550238.25 and in 1210925.75 ns against `qsort`'s 6980520.00, each pair measured together; …
+> At default flags in [How std compares](docs/performance/results.md), it sorts 100000 random `int`s in 1215421.94 ns against Rust's `sort`'s 1195447.19, in 1218679.50 ns against C++'s `std::stable_sort`'s 2550238.25 and in 1210925.75 ns against `qsort`'s 6980520.00, each pair measured together; …
 
 After:
 
-> [How std compares](docs/performance.md#results) times `sort_stable` on 100000 random `int`s against three other sorts, each pair together, at default flags:
+> [How std compares](docs/performance/results.md) times `sort_stable` on 100000 random `int`s against three other sorts, each pair together, at default flags:
 >
 > | Compared with | `sort_stable` | The other sort |
 > | --- | --- | --- |

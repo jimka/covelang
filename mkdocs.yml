@@ -60,8 +60,94 @@ nav:
   - Home: index.md
   - A Tour of Cove: tour.md
   - From C to Cove: from-c.md
-  - Design rationale: rationale.md
-  - Language specification: spec.md
+  - Design rationale:
+      - rationale.md
+      - Modules and export lines:
+          - rationale/modules.md
+          - rationale/export-lines.md
+      - Methods and traits:
+          - rationale/methods-and-impl-blocks.md
+          - rationale/const-methods.md
+          - rationale/traits.md
+      - Member access and composition:
+          - rationale/dot-through-pointers.md
+          - rationale/null-safe-access.md
+          - rationale/composition.md
+      - Return values and deferred statements:
+          - rationale/must-use-results.md
+          - rationale/multiple-return-values.md
+          - rationale/deferred-statements.md
+      - C headers, macros and target files:
+          - rationale/c-headers.md
+          - rationale/checked-names-and-calls.md
+          - rationale/conditional-code.md
+          - rationale/macro-calls.md
+          - rationale/checked-macro-calls.md
+          - rationale/no-macros-of-your-own.md
+          - rationale/macros-by-place.md
+          - rationale/target-files.md
+      - Inlining and variadic parameters:
+          - rationale/inlining.md
+          - rationale/named-variadic-parameters.md
+      - Types and literals:
+          - rationale/string-literals-as-str.md
+          - rationale/arrays-as-slices.md
+          - rationale/128-bit-integers.md
+          - rationale/vector-types.md
+      - rationale/generics.md
+      - Supported C and syntax changes:
+          - rationale/supported-c.md
+          - rationale/syntax-changes.md
+          - rationale/inner-braces.md
+      - Asserts, tests and scripts:
+          - rationale/asserts.md
+          - rationale/tests.md
+          - rationale/mocks.md
+          - rationale/benchmarks.md
+          - rationale/exact-parameters.md
+          - rationale/scripts.md
+      - The standard library:
+          - rationale/the-standard-library.md
+          - rationale/type-names-and-the-c-library.md
+          - rationale/errors.md
+          - rationale/memory-and-arenas.md
+          - rationale/lists-and-slices.md
+          - rationale/pools.md
+          - rationale/heaps-and-deques.md
+          - rationale/maps-and-sets.md
+          - rationale/bit-sets.md
+          - rationale/element-access-and-iteration.md
+          - rationale/hashing-and-checksums.md
+          - rationale/sorting.md
+          - rationale/strings-and-text.md
+          - rationale/numbers-as-text.md
+          - rationale/builders-and-writers.md
+          - rationale/the-simdutf-binding.md
+          - rationale/files-and-paths.md
+  - Language specification:
+      - spec.md
+      - spec/2-modules.md
+      - spec/3-impl-blocks-and-traits.md
+      - spec/4-member-access-and-auto-deref.md
+      - spec/5-composition.md
+      - spec/6-return-values.md
+      - 7. Compatibility and lowering:
+          - spec/7-1-supported-c.md
+          - spec/7-2-definitions-end-at-the-closing-brace.md
+          - spec/7-3-one-declarator-per-declaration.md
+          - spec/7-4-lowering.md
+          - spec/7-5-inlining.md
+          - spec/7-6-named-variadic-parameters.md
+          - spec/7-7-string-literals-as-str.md
+          - spec/7-8-tests.md
+          - spec/7-9-mocks-and-statics-in-tests.md
+          - spec/7-10-128-bit-integers.md
+          - spec/7-11-vector-types.md
+          - spec/7-12-deferred-statements.md
+          - spec/7-13-exact-parameters.md
+          - spec/7-14-arrays-as-slices.md
+      - spec/8-generics.md
+      - spec/9-open-questions.md
   - The standard library:
       - std/README.md
       - std/libc.md
@@ -88,7 +174,27 @@ nav:
       - std/fmt.md
       - std/test.md
       - std/bench.md
-      - How std compares: performance.md
-  - Building Cove programs: build.md
-  - Editors and debugging: editors.md
+      - How std compares:
+          - performance.md
+          - performance/results.md
+          - performance/contenders.md
+          - performance/how-it-measures.md
+          - performance/llvm-20-against-llvm-22.md
+          - performance/limits.md
+  - Building Cove programs:
+      - build.md
+      - build/projects.md
+      - build/commands.md
+      - build/editor-index.md
+      - build/queries.md
+      - build/testing.md
+      - build/compiling.md
+      - build/container-images.md
+  - Editors and debugging:
+      - editors.md
+      - editors/checking-and-navigation.md
+      - editors/refactoring.md
+      - editors/imports-and-completion.md
+      - editors/debugging.md
+      - editors/limits.md
   - Profiling Cove programs: profiling.md

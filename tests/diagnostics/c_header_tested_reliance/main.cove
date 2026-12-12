@@ -1,5 +1,5 @@
 // own.h tests lower.h's COUNT_DEFINED, but read alone declares count_t and all else it gives main: nothing main uses
-// comes from module lower, so its import is unused (docs/build.md, warn_unused_imports).
+// comes from module lower, so its import is unused (docs/build/projects.md, warn_unused_imports).
 import lower;
 import needs;
 import first;

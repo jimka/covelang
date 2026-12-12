@@ -231,7 +231,7 @@ for dir in places collisions reasons guarded tested; do
 done
 
 # What a macro's expansion and a module's own headers reference is read back from the caches as it was written: a warm
-# run finds the unused imports a cold one does (docs/build.md, warn_unused_imports).
+# run finds the unused imports a cold one does (docs/build/projects.md, warn_unused_imports).
 cp -r "$(dirname "$0")/../diagnostics/unused_imports" unused
 cold=$("$COVE" emit unused/main.cove -d unused/c --warn-unused-imports 2>&1 >/dev/null)
 test -s unused/c/cove-c-headers.cache
@@ -242,10 +242,11 @@ test "$(grep -E '^[^ ]+: warning: ' <<<"$warm")" = "$(sed 's|^|unused/|' unused/
 
 # (The user's decision, 2026-12-03: this case relies on the search-path gap of c-headers.md, the only outside sign of a
 # C file read from its section; closing that gap rewrites it.)
-# Each module's C file has a section of its own, read while the files its parse read have the same text: an edit of
-# a.h reads a's and main's C files again and b's from its section. A parse of b's would find inc1/_dup.h, first on the
-# search path, which the cache does not notice (docs/build.md, The C header cache), so b's call of dup_get warns only
-# once b.h itself changes, and libclang's answer that dup_new is not declared, kept under b's C file, holds as long.
+# Each module's C file has a section of its own, read while the files its parse read have the same text: an edit of a.h
+# reads a's and main's C files again and b's from its section. A parse of b's would find inc1/_dup.h, first on the
+# search path, which the cache does not notice (docs/build/compiling.md, The C header cache), so b's call of dup_get
+# warns only once b.h itself changes, and libclang's answer that dup_new is not declared, kept under b's C file, holds
+# as long.
 mkdir -p split/inc1 split/inc2
 printf 'int a_get(void);\n' >split/a.h
 printf '#include "_dup.h"\n' >split/b.h

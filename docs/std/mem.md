@@ -118,7 +118,7 @@ To get `OUT_OF_MEMORY` instead of the abort, allocate through [`a.allocator()`](
 | `SIZE_MAX` | none: `ENOMEM` in the `ERRNO` domain, without calling `mmap` | none |
 
 Every build checks the reservation's end; a debug build also checks misuse with `assert`, which `NDEBUG` removes: a
-project's release build defines it by default (`asserts`, [building programs](../build.md#coveproject)), and a single
+project's release build defines it by default (`asserts`, [building programs](../build/projects.md#coveproject)), and a single
 file only with `--cflag -DNDEBUG`. `NDEBUG` also removes one field, so an `Arena` is three words instead of four, and
 C code that includes the generated headers must agree on it: compile that code with `-DNDEBUG` when the Cove build
 has no asserts.

@@ -5,7 +5,7 @@
 `std::slice` is typed arrays. `Slice<T>` is a pointer and a length, the way std passes an array of `T`: two words,
 which the C ABIs Cove targets pass and return in two registers. It does not own its elements. `Slice<const T>` is its
 read-only form, a type of its own whose `data` is a `const T *`, to which a `Slice<T>` converts where one is wanted.
-An array converts to a slice where one is wanted, `Slice<int> s = a;` ([spec 7.14](../spec.md#714-arrays-as-slices)),
+An array converts to a slice where one is wanted, `Slice<int> s = a;` ([spec 7.14](../spec/7-14-arrays-as-slices.md)),
 `a[1:3]` is a sub-slice of an array or a slice, a slice is written as a brace list, `Slice<int> s = { p, n };`, or taken from a [`List`](list.md), a `SmallList` or an arena's
 [`Builder`](mem.md) with `as_slice()`, read-only, or `as_slice_mut()`, and [std::sort](sort.md) sorts and searches one with `s.sort()`,
 `s.search(key)`, `s.sort_stable(alloc)`, `s.sort_stable_with(alloc, compare)`, `s.sort_with(compare)`,
@@ -80,7 +80,7 @@ which the C compiler inlines.
 - A slice is valid as long as its elements are: a slice of a `List` until the list grows or is freed, of a
   `SmallList` also until an inline one is moved, of a `Builder` as its `data()` is, and of an array while the array
   lives.
-- `at(i)` and `s[i]` check the index in every build ([spec 7.14](../spec.md#714-arrays-as-slices)): one past the end
+- `at(i)` and `s[i]` check the index in every build ([spec 7.14](../spec/7-14-arrays-as-slices.md)): one past the end
   prints the index, the length and the Cove line of the call, then aborts. `slice(start, end)`, `slice_from(start)` and
   `x[a:b]` check their bounds in every build too: bounds that cross or pass the end print them, the length and the
   Cove line, then abort. A sub-slice of an array with constant bounds is checked when compiling and calls nothing.
@@ -92,7 +92,7 @@ which the C compiler inlines.
   are not the slice's own, so a `const Slice<int>` cannot point elsewhere but its elements stay writable and sortable,
   as with C's `int *const` and C++'s `const std::span<int>`. Read-only access is the element type's: a `Slice<const int>`'s `at` gives `const int *`.
   An array and a `Slice<T>` convert to a `Slice<const T>` where one is the target, as an argument, initializer, return
-  value or right operand of `=` ([spec 7.14](../spec.md#714-arrays-as-slices)); `as_const()` stays for other places,
+  value or right operand of `=` ([spec 7.14](../spec/7-14-arrays-as-slices.md)); `as_const()` stays for other places,
   and on a `Slice<const int>` gives a `Slice<const int>` again.
 - `slice(0, 0)` on an empty slice whose `data` is null gives null and 0: it adds `start` only when `start` is not 0,
   since C23 leaves `null + 0` undefined.
@@ -100,7 +100,7 @@ which the C compiler inlines.
   `ops::Ord`, and `s.sort_stable_with(alloc, compare)` to every `Slice<T>`, with the type argument taken from the
   slice: `v.as_slice_mut().sort()`. A `Slice` of another type keeps its other methods; `.sort()` on it is Cove's bound
   error. Sorting a `Slice<const T>` would write through `const T *`, which Cove reports at the call, naming the
-  line of `std::sort` that writes ([spec 8.4](../spec.md#84-checking-generic-bodies)).
+  line of `std::sort` that writes ([spec 8.4](../spec/8-generics.md#84-checking-generic-bodies)).
 - `List<T>::as_slice()`, `SmallList<T, C>::as_slice()` and `Builder<T>::as_slice()` give the elements in use as a
   `Slice<const T>`, and their `as_slice_mut()` as a `Slice<T>`, as their `data()` and `data_mut()` give the elements
   ([the rules](README.md#rules-for-every-module)). So a function that only reads takes `v.as_slice()` with no

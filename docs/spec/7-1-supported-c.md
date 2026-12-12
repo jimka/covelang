@@ -1,0 +1,112 @@
+# 7.1 Supported C
+
+A `.cove` file holds the C this section lists, beside Cove's additions, and each construct means what ISO C23 says unless this specification says otherwise. Any other C is an error at its token or line that names the form to write, or says there is none. A rule of the lexical elements and of which preprocessor lines a file holds applies on a line the build skips too, as the file is the same in every build, and the build stops once every file is lexed; where a `#pragma` stands is judged on the lines the build keeps. C headers read with `import c` are full C, and so is what a header's macro expands to: `tgmath.h`'s `sqrt(x)` keeps its `_Generic`.
+
+**Lexical elements**
+
+- Comments, `//` and `/* */`. A `//` comment does not end in `\`.
+- Identifiers of ASCII letters, digits and `_`. A character beyond ASCII and a universal character name stand only in literals and comments (a Unicode design is open).
+- C23's keywords (6.4.1) but `register`, `_Generic`, `_Imaginary`, `_Noreturn`, `_Decimal32`, `_Decimal64`, `_Decimal128` and the C11 spellings `_Alignas`, `_Alignof`, `_Bool`, `_Static_assert` and `_Thread_local`; `__int128` (7.10); Cove's keywords (below).
+- Integer constants: decimal, octal, `0x` hexadecimal and `0b` binary, with `'` digit separators and the suffixes `u`, `l`, `ll`, `wb` and `uwb` in C23's combinations, in either case. Floating constants: decimal ones, and hexadecimal ones with a `p` exponent, with the suffixes `f` and `l` in either case.
+- Character constants of one character, plain or with `u8`, `u`, `U` or `L`, with C23's escape sequences; a plain or `u8` constant's characters are its bytes, and a `u8` one holds one UTF-8 code unit, so not `u8'\u00e9'` (C23 6.4.4.5). String literals, plain or with `u8`, `u`, `U` or `L`, joined when adjacent, and a header macro's name as a piece of one (2.4).
+- C23's punctuators but the digraphs `<:`, `:>`, `<%`, `%>` and `%:`, and Cove's `::`, `??` and `?.` (4.4).
+- A backslash-newline only inside a preprocessor line.
+
+**Preprocessor lines:** `#if`, `#ifdef`, `#ifndef`, `#elif`, `#elifdef`, `#elifndef`, `#else` and `#endif`, which the C compiler decides first (2.4); `#error` and `#warning`; and, inside a function body, `#pragma`, but `push_macro` and `pop_macro`. They stay where they stand in the module's `.c`. A `#pragma` is not checked. One outside a function body is an error, as it would not reach what Cove prints elsewhere: a type definition, an exported declaration and a copy of a generic or `inline` function are printed into headers (5, 7.5, 8.5), so a `#pragma pack` before a struct would not change it; write `[[gnu::packed]]` or `[[gnu::aligned(n)]]` for a layout, and a flag in `cflags` for a diagnostic. A body's `#pragma` goes with the body into its copies.
+
+**Declarations:**
+
+- `typedef`, `extern`, `static`, `thread_local`, `constexpr` objects (2.2, 7.4), `inline` (7.5), `auto` without a type (C23's inference; a file-scope variable that its module's header declares spells its type, 7.4), `const`, `volatile`, `restrict` and `_Atomic`;
+- `alignas` of a type or a constant on an object or a member;
+- `static_assert` with or without a message;
+- declarators of pointers, arrays and functions, nested ones included, as in `int (*f)(int)`, and abstract ones in type names;
+- array parameters with `static` and qualifiers, as `int a[static 4]`;
+- struct, union and enum definitions, unnamed ones in a typedef or a member, `struct X;`, flexible array members, bit-fields, anonymous members, and enums with a fixed underlying type;
+- `f()` as a prototype of no parameters;
+- block-scope `extern` declarations;
+- a typedef of a function type, and a function declared through it.
+
+A file-scope name is declared once in its module: a prototype before the definition, a tentative definition again or an `extern` before the definition is an error, since a name may be used before its declaration (2.3).
+
+**Types:**
+
+- `void`, `bool`, `char`, the integer and real floating types in C23's combinations;
+- `_BitInt(N)` (7.10);
+- `float _Complex`, `double _Complex` and `long double _Complex`;
+- `int128_t`, `uint128_t` and `__int128` (7.10);
+- vector types (7.11);
+- `typeof` and `typeof_unqual`.
+
+`_Float16`, `__bf16`, `__float128` and the `_FloatN` names are names only the C compiler knows (2.4). An array's length is an integer constant expression (C23 6.6). An operand that makes it none, as a local, a parameter, a variable that is not `constexpr`, a call or a header macro that expands to one, is an error: a variable-length array, and any variably modified type, `[*]` included, is not Cove. Where the length holds a function-like macro's call or a name only the C compiler knows, Cove cannot tell whether it is a constant, and a warning says so; an enum constant, `enum { N = MAX(2, 3) };`, names such a length, and the C compiler checks it.
+
+**Statements:** blocks, `if`, `else`, `while`, `do`, `for` with a declaration, `switch`, `case`, `default`, `break`, `continue`, `return`, `goto` and labels, C23's labels before declarations and at a block's end included, expression and null statements, and Cove's `defer` (7.12).
+
+**Expressions and initializers:**
+
+- C23's operators, the comma operator included;
+- casts and compound literals;
+- `sizeof` of a value or a type, and `alignof` of a type;
+- `nullptr`, `true` and `false`;
+- `__func__` (7.4);
+- names only the C compiler knows, as `__builtin_expect` and `__LINE__` (2.4);
+- brace lists with `.f =` and `[i] =` designators, nested ones, `{}` and `{0}`, each nested aggregate with its own braces (5.5).
+
+**Conversions.** A value converted as if by assignment, as an initializer or a brace list item, an argument for a parameter of the callee's prototype, the value of `return`, the right operand of `=`, a value of `return a, b;` or a destructured element or target (6.2, 6.3), converts as C23 6.5.16.1 allows. Where the value, after array and function decay, or the type it converts to is a structure or union, the other must be a compatible structure or union, qualifiers aside, and anything else is an error at the value, at the `=` of an assignment: `cannot convert 'struct B' to 'struct A': a structure or union converts only to and from a compatible structure or union (C23 6.5.16.1)`. Where Cove cannot tell the value's type (2.4), a warning gives the reason and the C compiler judges the conversion. Every other conversion, and a `return` with a value in a `void` function, is the C compiler's to judge, which reports it at its Cove line.
+
+**Casts and scalar operands.** A cast's type is `void` or a scalar type and its operand a scalar (C23 6.5.4), and a cast to or from a structure or union otherwise is an error at the cast's `(`: `cannot cast 'struct A' to 'int': …`, also `(A)a` of a value of its own type, which clang accepts. A cast to a union from a value of one of its member types, `const`, `volatile` and `restrict` aside, a GNU extension clang accepts, stays allowed: `(U)i` with `union U { int i; float f; }`, but not `(U)e` of an enum `e` whose underlying type is `int`, nor a value for an `_Atomic int` member, as a value is never atomic. A structure or union as the condition of `if`, `switch`, `while`, `do` or `for`, the first operand of `?:` or an operand of `!`, `&&` or `||` is an error at that operand: `a condition cannot have the structure or union type 'struct A' (C23 6.8.4, 6.8.5)`. A cast between scalar and vector types keeps its meaning (7.11). A cast to a structure is an error whatever its operand, also one Cove cannot tell the type of, and so is a cast of a structure or union to a C type Cove does not model but knows by its spelling (2.4), as `_Float16`. Where Cove cannot tell whether a union takes the operand, a warning gives the operand's reason, and a cast of a structure or union to a type Cove cannot tell at all, as a `typeof` of a name only the C compiler knows, warns with that type's reason, unless a warning gave it already; the C compiler then judges the cast. Cove computes the length of a string literal without a prefix and the length a brace list gives an array of unknown length, 5 in `int a[] = { 1, [4] = 2 };` and in `(int[]){ 1, [4] = 2 }`. Where an array length Cove does not compute, as `int (*)[sizeof(int) - 1]`, or that of a list with a designator whose index it does not evaluate or whose next item continues inside an element, as `{ [1].x = 1, 2 }`, or a member's type it cannot tell, keeps it from telling whether a member has the operand's type, a warning names the union and says so, and the C compiler judges the cast. An operand Cove cannot tell the type of is the C compiler's to judge in the other places.
+
+**Attributes:** C23's standard attributes in C23's places, with C23's `__name__` spellings of attribute names and prefixes; Cove's (`export`, `discardable`, `inline`, `test`, `bench`, `exact`); and a compiler's, with its prefix, as `[[gnu::cold]]`, but `gnu::mode`, `gnu::transparent_union` and `gnu::cleanup`, and `gnu::vector_size` other than after a typedef's name (7.11).
+
+**Not in Cove.** Each of these is an error that says what to write:
+
+| C | Write instead |
+| --- | --- |
+| `#include`, `#include_next` | `import c "header.h";`, or `import name;` for a Cove module, at the top; a conditional include in a C header of your own, imported (2.4) |
+| `#define`, `#undef`, `#pragma push_macro`, `#pragma pop_macro` | `constexpr`, an `enum`, an `inline` function, a generic, a `typedef`, a `-D` flag, or a C header (2.4) |
+| `#line`, `#embed`, `#ident`, `#assert`, a null `#`, `_Pragma` | nothing for `#line`, which Cove writes itself; a C header for `#embed`; `#pragma` for `_Pragma`; none for the rest |
+| a `#pragma` outside a function body | `[[gnu::packed]]` or `[[gnu::aligned(n)]]`; a flag in `cflags` (above) |
+| `_Bool`, `_Alignas`, `_Alignof`, `_Static_assert`, `_Thread_local` | `bool`, `alignas`, `alignof`, `static_assert`, `thread_local` |
+| `__typeof__`, `__auto_type`, `__alignof__`, `__inline__`, `__restrict__`, `__const__`, `__volatile__`, `__signed__`, `__thread`, `__int128_t`, `__uint128_t`, `__FUNCTION__`, `__PRETTY_FUNCTION__`, and their forms without the trailing `__` | `typeof`, `auto`, `alignof`, `inline`, `restrict`, `const`, `volatile`, `signed`, `thread_local`, `int128_t`, `uint128_t`, `__func__` |
+| `_Noreturn` | `[[noreturn]]` |
+| `register` | nothing: delete it |
+| `_Generic` | a function for the type, or a generic function (8) |
+| `_Imaginary`, a complex integer type | a `_Complex` floating type |
+| `_Decimal32`, `_Decimal64`, `_Decimal128` and their `df`, `dd`, `dl` literals | none in Cove; a C header may declare them |
+| `__attribute__((…))`, `__declspec(…)` | `[[gnu::…]]`; none for `__declspec` |
+| `[[gnu::mode]]`, `[[gnu::transparent_union]]` | the type it would give, as `int8_t`; a C header for a transparent union |
+| `[[gnu::cleanup(f)]]` | `defer f(&x);` (7.12) |
+| `[[gnu::vector_size(n)]]` but after a typedef's name | `float<4>` (7.11) |
+| `__extension__`, `__label__`, `__real__`, `__imag__`, `__asm__` | nothing for `__extension__`; `creal`, `cimag`; none for `__label__`; a C header's `inline` function for `__asm__` |
+| statement expressions `({ … })`, case ranges `case 1 ... 3:`, computed `goto *p` and `&&label`, `a ?: b`, range designators `[0 ... 9] =`, designators `x: 1` | an `inline` function or a generic; one `case` each; a `switch`; `a ? a : b`, or `a ?? b` for a pointer (4.4); each index; `.x = 1` |
+| a K&R definition `int f(a) int a; { … }` | `int f(int a) { … }` |
+| `auto int x;` | `int x;`, or `auto x = …;` |
+| `int (x);`, a declarator name in parentheses | `int x;` |
+| `alignas` on a function | none |
+| a struct, union or enum defined in a type name or a parameter list, `sizeof(struct { int a; })` | a definition before it, named there |
+| `alignof(x)` of a value | `alignof(typeof(x))` |
+| a variable-length array, `[*]`, a variably modified type | a constant length, an allocation, or a pointer parameter (above) |
+| a second file-scope declaration of a name, as a prototype before its definition | one declaration (above) |
+| `int a, b;` and other declaration lists | one declarator per declaration (7.3) |
+| `struct A { … } a;` | `struct A { … }` and `A a;` (7.2) |
+| a brace list that leaves out a nested aggregate's braces | its braces, `{ { "one", 1 }, 2 }` (5.5) |
+| `(alignas(16) int[4]){ … }` | a declared object, `alignas(16) int a[4] = { … };` |
+| `'ab'`, `L'ab'`, a plain `'é'` | one character, a string, or `U'é'` |
+| a number with another suffix or form, as `1.0f16`, `2.0i`, `1q`, `09`, `0x1.0` | a cast, as `(_Float16)1.0`, or the number in C23's form |
+| a digraph | the plain token |
+| a character beyond ASCII or a universal character name in a name | an ASCII name |
+| a backslash-newline outside a preprocessor line, a `//` comment ending in `\` | one line; no `\` |
+| an attribute without a prefix that is neither C23's nor Cove's, as `[[noinline]]` | the prefix, `[[gnu::noinline]]` |
+
+**Changed meanings:**
+
+- **New keywords.** `import`, `export` (2.2), `impl`, `trait`, `compose`, `defer` (7.12), `self`, `Self`, `int128_t` and `uint128_t` (7.10) are keywords.
+- **Tags.** A struct, union or enum tag declared in Cove, by a definition or by `struct Node;`, is a type name (`Node n;` means `struct Node n;`), but naming a tag, as in `struct stat st;`, does not make it one.
+- **Must-use results.** A non-void result is must-use (6.1).
+- **Operators.** `::` qualifies a name (2.5), and `??` and `?.` are null-safe access (4.4), where `?.` before a digit keeps its C meaning (`c?.5:1`).
+- **Names.** A name declared in Cove has no `__`, while a C name may, as `__builtin_expect`.
+- **Files.** A source file uses LF line endings, and a first line starting with `#!` is ignored (2.1).
+- **Imports.** `import` comes only at the top.
+- **Vectors.** `==` and `!=` on two vectors give one `bool` (7.11).
+- **`_BitInt`.** `_BitInt(N)` takes a decimal width.
+- **Conditionals.** A file's `#if` lines are decided before Cove reads it, so code on a line the build skips is not checked (2.4).
+- **Macros.** A function-like macro's call where only a type may come names one (2.4). A local, parameter, label or field does not have a macro's name (2.4). A member call that a function-like macro replaces is an error (2.4).

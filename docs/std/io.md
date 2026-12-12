@@ -218,7 +218,7 @@ int main() {
   written, and its `feof` and `ferror` read the stream's indicators. A `Str` goes into a format as `%.*s` with
   `(int)s.len, s.data ?? ""`. Formatting many lines is faster through
   [`Builder::printf`](fmt.md#builders-and-writers) and a `FileWriter`'s `write(b.as_str())`, which in
-  [How std compares](../performance.md#results) takes about half of `fprintf`'s time a line.
+  [How std compares](../performance/results.md) takes about half of `fprintf`'s time a line.
 - `std::io` passes on no other `stdio.h` name: `io::fopen` is an error, and a bare `printf`, which the module's C
   holds through `std::io`, works with a warning that names `std::libc::io` to import. Write `nullptr` for `NULL`.
 - The methods work on any `FILE *` in a module that imports `std::io` directly or through a module that passes it
@@ -372,6 +372,6 @@ int main() {
 ```
 
 It prints `sum: 42`. `write_int` comes from [std::fmt](fmt.md#builders-and-writers). In
-[How std compares](../performance.md#results), a diagnostic line written as eight pieces through a `FileWriter` over
+[How std compares](../performance/results.md), a diagnostic line written as eight pieces through a `FileWriter` over
 64 KiB takes about a quarter of the time of an `fwrite` per piece, and 0.99 to 1.02 times the time of Rust's
 `BufWriter` in the release profile.

@@ -1,0 +1,49 @@
+# Maps and sets
+
+**Why.** `std::map` is generic too, so each key type's hash and `==` are inlined into its copy of the probe loop, where a C hash table calls function pointers. Its layout is Abseil's control bytes with an 8-wide SWAR group. In a C prototype, that layout looked up identifier keys faster than Boost's 15-slot groups from 1,000 keys up to 10,000, and faster than ankerl's dense layout at 10,000.
+
+The group is a leaf with target files, chosen at compile time, as std's SIMD code is wherever the flags decide ([Instruction sets](../build/compiling.md#instruction-sets)). On x86-64 one SSE2 compare and movemask match 16 slots. On AArch64 a Neon compare matches 8, as Abseil's does. The map measures as below. Its rows from How std compares have foldhash's string hash and the probe inlined into every lookup.
+
+| Work | std | Other | Measured in |
+| --- | --- | --- | --- |
+| identifier keys, 10,000, a hit | 9.9 ns | Boost's 15-slot groups: 12.7; ankerl's dense layout: 16.1 | plan `std-map`'s C prototype, committed 2026-12-04, Ryzen 9 7900 |
+| 1,000 integer keys, hits | SSE2 group: 0.845 times SWAR's time | SWAR group | a scratch benchmark of plan `std-simd-pass-leaves`, 2026-12-05, Ryzen 9 7900 |
+| 1,000 integer keys, misses | SSE2 group: 0.808 times SWAR's time | SWAR group | the same |
+| a `Map<Str, uint32_t>` of 10,000 identifiers, a hit | 5.37 ns | Rust's `HashMap` with foldhash: 5.91 | [How std compares](../performance/results.md), default flags, each pair together |
+| the same, a miss | 2.87 ns | the `HashMap`: 3.04 | the same |
+| the same, a hit | 5.60 ns | Abseil's `flat_hash_map`: 11.52 | the same |
+| the same, a miss | 3.00 ns | `flat_hash_map`: 7.35 | the same |
+| keys of 17 to 51 bytes, a hit | 7.24 ns | the `HashMap`: 7.96 | the same |
+| keys of 17 to 51 bytes, a miss | 4.34 ns | the `HashMap`: 4.43 | the same |
+
+`std::set` shares the map's table, which is not generic over the slot, and pays nothing for values.
+
+`std::ordered` is a B-tree of 512-byte nodes. Each node is scanned from the left to the first key not less. Its slots hold whole entries, so that a walk reads them in order.
+
+| Work | std | Other | Measured in |
+| --- | --- | --- | --- |
+| an `OrderedMap<uint64_t, uint64_t>` of 1,000,000 random keys, a hit | 155 ns | Abseil's `btree_map`: 183 | [How std compares](../performance/results.md), default flags, each pair together |
+| the same, a hit | 149 ns | Rust's `BTreeMap`: 210 | the same |
+| the same, a hit | 154 ns | C++'s `std::map`: 282 | the same |
+| the same, a hit | 161 ns | Zig's `Treap`: 776 | the same |
+| a walk, per entry | 4.8 to 5.4 ns | `btree_map`, `BTreeMap`, `std::map` and `Treap`: 11.3, 16.9, 122 and 121 | the same |
+| a range of 16 entries from a key | 231 to 255 ns | the same four: 333, 494, 2,096 and 2,500 | the same |
+| identifier keys, a hit | 89.93 ns | `BTreeMap`: 86.77 | the same |
+
+On identifier keys, std is behind `BTreeMap` beyond the spreads in this pair, which [Limits](../performance/limits.md) describes.
+
+**Cost.** A map lookup is a hash and usually one probe of a group of control bytes and one key comparison. A `Map` or a `Set` is 48 bytes on 64-bit targets, and its table is one block of `cap * (slot + 1)` bytes. A growth hashes every key again.
+
+An ordered map's lookup reads a few nodes, each scanned to the first key not less. An insert or remove moves the later slots of one node, and of a few more when a node splits or merges.
+
+**Not chosen.**
+
+- A portable group of 16 bytes in vector types, as the other portable SIMD code is: a vector compare has no movemask, and narrowing its lanes to a bit per slot took two multiplies per match. On 1,000 integer keys it took 1.06 times SWAR's time on hits and 1.41 on misses, in a scratch benchmark of plan `std-simd-pass-leaves` (2026-12-05, Ryzen 9 7900).
+- Boost's 15-slot groups with an overflow byte for `std::map`: misses end sooner in full tables, but the code is larger. At the compiler port's sizes, 1,000 to 10,000 keys, it measured slower.
+- ankerl's dense layout, the entries in one array beside an index: the fastest to iterate and the best up to about 1,000 keys. But its lookups are slower once the table leaves the L1 cache, since each takes two dependent loads.
+- A seed per map, as Rust's maps have: every hash would pay for a defence that only keys from untrusted input need. A key type whose `Hash` calls `hash::siphash13` opts in.
+- A `Set` as a `Map` with a one-byte value: C has no zero-size member, so every slot would carry the byte and its padding. A `Str` slot would grow from 16 to 24 bytes.
+- A red-black tree for `std::ordered`, C++'s `std::map`: a node and a pointer per key. At 1,000,000 keys, in plan `std-ordered-map`'s prototype, its hits took 3.3 times the B-tree's time and its walks 39 times (2026-12-06, Ryzen 9 7900).
+- A node's keys and values in separate arrays, as Rust's nodes keep them: a walk could not return one address per entry.
+- A SIMD search of a node for integer keys: in the same prototype, a vectorized count of the keys less took 1.22 times the linear search's time on a `uint64_t` map and 0.96 times on a set. Choosing it per key type needs specialisation.
+- A comparator stored in the map: every comparison would be an indirect call. A key type with its own `ops::Ord` gives any order, inlined.

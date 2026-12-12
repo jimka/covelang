@@ -1,0 +1,34 @@
+# Macro calls
+
+A call of a function-like macro is what the module's C file makes of it: a type, a statement that declares names, or a value of the type C gives it. Rules: [spec 2.4](../spec/2-modules.md#24-c-headers-and-the-preprocessor).
+
+```cove
+// with vec.h: struct vec_int { int n; };, #define VEC(T) struct vec_##T and #define FIRST(list) ((list)[0])
+import c "vec.h";
+
+int first_size(VEC(int) **lists) {
+    VEC(int) *p = FIRST(lists);
+    return p.n + FIRST(lists).n;
+}
+```
+```c
+// generated C, abridged, in module vec
+int vec__first_size(VEC(int) **lists) {
+    VEC(int) *p = FIRST(lists);
+    return p->n + FIRST(lists)->n;
+}
+```
+
+**Why.** libclang already preprocesses and types the module's C file. So Cove asks it what a call is, rather than guessing from the macro's tokens. Guessing went wrong: `VEC(int) *p` was read as a product, `DECLARE_COUNTER(hits);` left `hits` undeclared, and `.` on a macro's result could not auto-deref. A call that names a type is printed as written, since its arguments are C tokens that C pastes, as in `struct vec_##T`.
+
+In a statement that declares, only the argument that spells a declared name is C tokens, as the role probes read it, since C looks up nothing in a name it declares. The other arguments are values. So `helper()` in `DECLARE_INIT(y, helper())` is the Cove function, lowered, and a typo there is an error. A value's type depends on the arguments. So each argument stands for a value of its Cove type, with a Cove struct defined as Cove prints it.
+
+Where C cannot type a call that way, its type carries C's reason. Wherever a decision needs that type, a warning says that Cove cannot tell the type, and why, rather than printing a guess. Every other type that Cove cannot tell carries its own reason the same way: a C type it does not model as `_Float16`, a name only the C compiler knows, or an enum whose underlying type it cannot ask. What an operator computes from such a type passes the reason on, so one cause gets one warning. It is a warning, not an error, since C judges the code Cove prints there. An `[[exact]]` argument is an error, as its promise is one that C does not check.
+
+**Cost.** One parse of a module's C file per new question, with a precompiled preamble, so that the next question about that file costs less. The answers are kept in `cove-c-macros.cache` until the module's list of headers changes, or a header that its C file reads changes. A macro whose replacement is one parenthesized group, as `MAX` and `assert`, is never asked about as a type. A statement's value is not asked for.
+
+**Not chosen.**
+
+- Expanding macros in Cove from their tokens: it repeats the preprocessor and meets the C library's reserved internals.
+- Reading the types from the generated C after it is printed: printing needs them, for `.` and `->`.
+- Lowering a type call's arguments as Cove: `VEC(Point)` would print `VEC(struct main__Point)`, which pastes to `struct vec_struct main__Point`.

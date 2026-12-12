@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // Go to definition, hover with the declaration's doc comment, references, the outline and semantic colours, from the
-// index that `cove check --index` prints (docs/build.md, The editor index). check.js runs the checks, and each index a
-// check prints replaces its target's, which the providers read until the next.
+// index that `cove check --index` prints (docs/build/editor-index.md, The editor index). check.js runs the checks, and
+// each index a check prints replaces its target's, which the providers read until the next.
 'use strict';
 
 const path = require('path');
@@ -20,9 +20,9 @@ const OUTLINE = { struct: 'Struct', enum: 'Enum', type: 'Class', interface: 'Int
     method: 'Method', variable: 'Variable', enumMember: 'EnumMember' };
 
 /**
- * The fields of each kind of index line (docs/build.md, The editor index), by its first field: a record's twelve, role,
- * file, line, column, length, kind, target file, line and column, detail, access and container; a line of another
- * count is not read; `unused` has two, the error count of a check that judged no import, or five.
+ * The fields of each kind of index line (docs/build/editor-index.md, The editor index), by its first field: a record's
+ * twelve, role, file, line, column, length, kind, target file, line and column, detail, access and container; a line of
+ * another count is not read; `unused` has two, the error count of a check that judged no import, or five.
  */
 const FIELDS = { top: 12, decl: 12, use: 12, member: 10, export: 8, import: 8, scope: 3, passes: 3, test: 2,
     keyword: 2, header: 2, partial: 4, skip: 4, binding: 4, block: 7, implements: 7, impl: 10, dot: 5, span: 7,

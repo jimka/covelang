@@ -4,8 +4,9 @@
 
 // std::text::utf8::scan on AArch64: how much of a text is known valid UTF-8, by Keiser–Lemire's validator in Neon,
 // which every AArch64 processor has, over whole 64-byte blocks, then std::text::utf8::scan::portable's ASCII words; it
-// counts code points with portable's count. See docs/std/text.md and the Instruction sets section of docs/build.md in
-// the Cove repository. The validator and its tables are simdutf's, under the notice in scan/portable.cove.
+// counts code points with portable's count. See docs/std/text.md and the Instruction sets section of
+// docs/build/compiling.md in the Cove repository. The validator and its tables are simdutf's, under the notice in
+// scan/portable.cove.
 import std::libc::stddef { size_t };
 import std::libc::stdint;
 import std::string { Str };

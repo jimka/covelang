@@ -18,6 +18,6 @@ Element access (plan `std-const-element-access`, 2026-12-07, [Element access](el
 
 ## Known gaps
 
-- `SegmentedList::at` with clang 20 at `-march=x86-64-v3` misses parity with `std::deque`'s `operator[]` on random reads of a million `uint32_t` (`std::deque` 0.94 to 1.0 of its time, [How std compares](../../docs/performance.md)); at default flags it is 1.2 to 1.3 times as fast, and clang 22's build 1.2 times at `x86-64-v3`. The plan added no code for it; the cause is not measured.
+- `SegmentedList::at` with clang 20 at `-march=x86-64-v3` misses parity with `std::deque`'s `operator[]` on random reads of a million `uint32_t` (`std::deque` 0.94 to 1.0 of its time, [How std compares](../../docs/performance/results.md)); at default flags it is 1.2 to 1.3 times as fast, and clang 22's build 1.2 times at `x86-64-v3`. The plan added no code for it; the cause is not measured.
 - The Rust crates `segvec` and `stable-vec` were not measured: they are not in cargo's offline cache. `plf::hive` is not a contender by the user's decision (2026-12-06): an unordered container with gaps, closer to `Pool` than to an indexable list.
 - The segmented list's speed on AArch64 and RISC-V 64 is unmeasured; it has no target files, so only the C compiler's code differs.

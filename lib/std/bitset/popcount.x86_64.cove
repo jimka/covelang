@@ -7,7 +7,7 @@
 // population counts using AVX2 instructions", 2018) in SSE2 pairs or in AVX2, or AVX-512's vpopcntq. The build's flags
 // choose where they enable the widest; otherwise each call asks the processor for a wider kernel than the flags',
 // unless the build defines COVE_STD_NO_RUNTIME_SIMD. See docs/std/bitset.md and the Instruction sets section of
-// docs/build.md in the Cove repository.
+// docs/build/compiling.md in the Cove repository.
 import std::libc::stddef { size_t };
 import std::libc::stdint;
 import std::libc::string;    // memcpy

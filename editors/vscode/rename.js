@@ -2,10 +2,10 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// Rename Symbol (docs/editors.md, Renaming): every record of both builds' indexes whose target is in the renamed
-// declaration's group and whose text is the old name, an alias renamed in its own file only, each whole word of the old
-// name in a preprocessor line as an edit to confirm; refused when a check of the proposed text finds a new error, or a
-// renamed name, or one spelled like the new name, naming another declaration than before.
+// Rename Symbol (docs/editors/refactoring.md, Renaming): every record of both builds' indexes whose target is in the
+// renamed declaration's group and whose text is the old name, an alias renamed in its own file only, each whole word of
+// the old name in a preprocessor line as an edit to confirm; refused when a check of the proposed text finds a new
+// error, or a renamed name, or one spelled like the new name, naming another declaration than before.
 'use strict';
 
 const path = require('path');

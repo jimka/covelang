@@ -1,0 +1,177 @@
+# 3. Impl blocks and traits
+
+Impl blocks attach functions to struct types, either directly (inherent impls) or as an implementation of a trait. All calls lower to direct calls of ordinary C functions; there is no dispatch at runtime.
+
+```cove
+struct Counter { int n; }
+
+impl Counter {                          // inherent impl
+    static Counter new() { return (Counter){ 0 }; }
+    int get() { return self->n; }
+}
+
+trait Incrementable {
+    void inc(int by);
+    static Self zero();
+}
+
+impl Incrementable for Counter {        // trait impl
+    void inc(int by) { self->n += by; }
+    static Self zero() { return Counter::new(); }
+}
+
+Counter c = Counter::new();   // Counter__new()
+c.inc(2);                     // Counter__Incrementable__inc(&c, 2)
+int n = c.get();              // Counter__get(&c)
+```
+
+## 3.1 Methods and static functions
+
+- A function in an impl block is a **method** and receives an implicit first parameter `self` of type `T *`, where `T` is the impl's struct type. The generated C marks it `[[maybe_unused]]`, so a method that never reads `self` draws no unused-parameter warning from the C compiler.
+- A method declared with `const` after its parameter list, `int len() const`, is a **const method**: its `self` has type `const T *`, so the method can be called on a `const` value (3.4). A trait declares a const method alike. `const` on a static function is an error. Inside a const method, `self` is a pointer to `const` as in C, so writing through it is reported by the C compiler.
+- A function marked `static` inside an impl block or trait is a **static function** and has no `self`. Inside impls and traits, `static` means only this; it does not mean module-private.
+- Inside a trait or impl, `Self` names the implementing struct type.
+
+## 3.2 Inherent impls
+
+`impl T { <function definitions> }`
+
+- A type may have several inherent impl blocks, in any modules (see 3.5).
+- Each function name may be defined only once across all inherent impls of a type in the whole program.
+
+## 3.3 Traits
+
+`trait Tr { <function declarations> }` declares a set of required methods and static functions.
+
+- `impl Tr for T { ... }` must define every function the trait declares, with matching signatures (`Self` replaced by `T`) and constness, and nothing else. Each impl function also marks the same parameters `[[exact]]` as the trait's declaration (7.13).
+- Each type may implement a given trait at most once in the whole program.
+- A trait function may have type parameters of its own, `U apply<U>(U (*f)(int));`; the impl's function must have as many, with the same bounds at each position (8.7).
+- Traits are checked at compile time only, and also serve as bounds on type parameters (8.7). v0 has no default method bodies or trait objects.
+
+## 3.4 Calls
+
+Member calls `expr.m(args)` are resolved during type checking:
+
+1. Apply auto-deref (section 4) until `expr` has struct or vector type `T`. First, while `expr` is a pointer, a method of an impl in scope on that pointer type wins (3.8).
+2. If `T` has a field named `m`, or `T` is a vector and `m` a swizzle (7.11), it is a field access (existing C behaviour).
+3. Otherwise, if an inherent impl of `T` in scope defines method `m`, call it.
+4. Otherwise, look among trait impls for `T` in scope. Exactly one must define `m`.
+5. Otherwise, repeat steps 2 to 4 for the structs `T` composes, one depth at a time (section 5).
+6. `self` receives `&expr`, or the address of the composed field the member was found in. A C variable is an lvalue, and so is a macro, or a call of a function-like macro, whose expansion C can take the address of (C23 6.5.3.2), as libclang answers: with `#define FIRST (g_pairs[0])`, `FIRST.swap()` passes `&FIRST`. If `expr` is not an lvalue, it is stored in a temporary that lives until the end of the full expression; for a promoted method only the composed field the method was found in is stored. If the object `self` points to is `const` (a `const` lvalue, a member or element of one, or after auto-deref the target of a `const T *`), the method must be const (3.1), else it is an error. A copy of a receiver that is not an lvalue is not `const`, so any method may be called on it. `Tr::m(p)` follows the same rule for the object `p` points to.
+
+Qualified forms:
+
+| Form | Meaning |
+| --- | --- |
+| `T::f(args)` | Static function `f` of `T`, inherent first, then traits |
+| `T::Tr::f(args)` | Static function `f` from trait `Tr`'s impl for `T` |
+| `Tr::m(p, args)` | Method `m` from trait `Tr`'s impl for the type `p` points to, with `p` passed as `self` |
+
+When a module is bound as `T` or `Tr` in the file, the module wins (2.5): `T::f` names the module's `f`. A first segment that names a type that is no struct, as a C typedef of `unsigned long` or a Cove typedef of `int`, is an error that points to `Self::f()`, how an impl on that type calls its static function (3.8): `'size_t' in 'size_t::make' is a C typedef of 'unsigned long', not a struct or trait; an impl's static functions on it are called as 'Self::make()' inside the impl`; one that names another C name is an error that says so. A method defined in both an inherent impl and a trait impl resolves to the inherent one; the trait version is reachable through `Tr::m`. A method defined by two trait impls for one type must be called in qualified form. A method with the same name as one of its struct's own fields, composed fields included, is an error. A method may share its name with a promoted field, which it then shadows (5.2).
+
+A call passes as many arguments as the callee's prototype has parameters, `self` aside, and at least as many when the prototype ends in `...`; anything else is an error, at the first argument too many or at the callee. A function-like macro takes the arguments C23 counts for it (2.4). A callee of no Cove type, such as a name passed to the C compiler (2.4), takes any arguments, and so does a C function without a prototype, which only a `-std` before C23 gives. A call on a line the preprocessor skips is not checked.
+
+As the first argument of `std::test`'s `mock` and `unmock`, `T::m` and `T::Tr::m` may name a method (7.9).
+
+With an impl of one of `std::ops`'s operator traits, `==`, `!=`, `<`, `<=`, `>`, `>=`, `+`, `-`, `*` and `/` on two values of a struct call the impl's function (8.8).
+
+## 3.5 Impls across modules
+
+Impls may appear in modules other than the one declaring the type.
+
+- **Orphan rule:** `impl Tr for T` must appear in the module that declares `T` or the module that declares `Tr`. This keeps unrelated modules from writing conflicting implementations. A C struct, built-in or pointer type belongs to no module, so any module may implement a trait for one; each has at most one impl of a trait in the whole program (3.3, 3.7, 3.8). For an instance of a generic struct, `impl Tr for Stack<int>`, the module that declares the generic stands in for `T`'s (8.6).
+- **Inherent impls** may appear in any module, which allows extension methods. Name uniqueness (3.2) is checked across the whole program.
+- **Scope:** An impl's functions can be called only where the module containing the impl is the current module, is imported directly, or is passed on by an export line (2.2), whole or for a listed name, by a module imported directly. Impls in the type's own module are therefore available wherever the type is named directly (`T` or `m::T`), since naming it requires importing its module. Code that only receives a `T` value, or names the type through another module's typedef, must import `T`'s module to call them.
+
+## 3.6 Symbol names
+
+| Declaration | Symbol |
+| --- | --- |
+| Function, type or global `n` in module `a::b` | `a__b__n` |
+| `m` in `impl T` | `<path of T>__m` |
+| `m` in `impl Tr for T` | `<path of T>__<path of Tr>__m` |
+| `m` in `impl T` or `impl Tr for T`, `T` a C struct (3.7) | `<impl module>__<T>__m` or `<impl module>__<T>__<path of Tr>__m` |
+| `m` in `impl T` or `impl Tr for T`, `T` a built-in or pointer type (3.8) | `<impl module>__<T's C-name form>__m` or `<impl module>__<T's C-name form>__<path of Tr>__m`, such as `unsigned_long` or `const_char_ptr` |
+| Copy of generic function `f` in module `a::b` (8.5) | `a__b__f__<arguments>` |
+| Copy of `m` in `impl<T> S<T>`, `S` in module `a::b` (8.6) | `a__b__S__m__<arguments>`, the impl's arguments first |
+| `m` in `impl S<A>` or `impl Tr for S<A>`, an impl on one instance (8.6) | `<impl module>__<instance>__m` or `<impl module>__<instance>__<path of Tr>__m` |
+| Instance of generic struct `S` in module `a::b` (8.5) | `a__b__S__<arguments>` |
+
+For example, `new` in `impl Request` in module `net::http` becomes `net__http__Request__new`, and `write` in `impl io::Writer for Request` becomes `net__http__Request__io__Writer__write`. Struct tags in the generated C use the same names. Examples elsewhere in this spec omit the module path for brevity. `main` is never mangled, except outside a test file in a test build (7.8).
+
+A name declared in Cove may not contain `__`, so mangled symbols cannot collide with user code. The rare remaining collisions, such as identifiers with leading or trailing underscores joining into the same string, are detected by a whole-program check and reported as errors. It covers every C name the generated C defines at file scope: the symbols, the results struct of each function with several results (7.4), and the copies and instances of generics (8.5), tags apart from other names, as C keeps them apart. So `Box<int *>` and `Box<struct int_ptr>`, with `int_ptr` a C struct, which both print `main__Box__int_ptr`, are an error, `the C symbol name 'main__Box__int_ptr' of the instance 'struct Box<struct int_ptr>' collides with the instance 'struct Box<int *>' in module 'main'`, and so are a function `f` of module `a` with several results and a struct `ret` of module `a::f`, which both print `a__f__ret`; `struct [[export("thing")]] Thing` beside `[[export("thing")]] int thing;` is not.
+
+A C name is also checked against the C files of the program. A Cove declaration whose C name a C file of the program declares or defines as a macro is checked in the C file of each module whose generated C declares it: its own module, the modules whose `.c` includes its module's header for an exported function or variable, and those whose types header includes its module's for a type, an enumerator or a file-scope `constexpr` object its types header defines (7.4). A function or variable with external linkage is also checked in every other module whose C file declares the name as a function or variable with external linkage, as the linker joins the two (C23 6.2.7); a `static` one there is another entity (C23 6.2.2). In a C file that holds Cove's declaration, a `static` declaration of the name is an error, as Cove's declaration after it would take its internal linkage there (C23 6.2.2): `static int on_tick(int code);` beside `[[export("on_tick")]] int tick(int code)`. A macro of the name is the error of 2.4. Otherwise libclang reads, after the C file, a declaration that stands for the one Cove prints, and an error it reports there is Cove's: `[[export("puts")]] double shout(double x)` beside `stdio.h` is `the C name 'puts' of function 'shout' clashes with the C of module 'main': libclang reports "conflicting types for 'puts'"`, `struct [[export("tm")]] Moment { int a; }` beside `time.h` gets `"redefinition of 'tm'"`, and lib's `[[export("labs")]] int my_abs(int x)` gets `"conflicting types for 'labs'"` once for each module whose C file has `stdlib.h`, whether it imports `lib` or not. A compatible declaration passes, such as `[[export("on_event")]] void handle(int code)` beside `void on_event(int);`, or a struct Cove defines beside a C file that only declares its tag; a module whose `import c` headers declare a function or variable's name so leaves its declaration to C's, which its header would only repeat for its importers, who read those headers too, except a function's that carries an attribute or `_Noreturn`, which C's may lack. Cove spells an array of a length it does not compute as one of unknown length, so the C compiler compares that length where both declarations meet, as it does a declaration whose type Cove cannot spell: a return type list, or a C type Cove does not model and has no spelling for. Names from C may contain `__` and are used as written, never mangled: a header's declarations, predefined identifiers such as `__LINE__`, and compiler built-ins such as `__builtin_expect`. `__func__`, `__FUNCTION__` and `__PRETTY_FUNCTION__` written in a Cove function give its name as declared, `"at"` in `impl Box { int at(int i) … }` and `"id"` in every copy of `T id<T>(T x)`, rather than its symbol, as C23 6.4.2.2 names the enclosing function (7.4). The attribute `[[export("c_name")]]` overrides a declaration's symbol, for use from C, and Cove code may use that name too (2.4); its name may not contain `__`, as a name declared in Cove may not, so it never takes a name Cove generates. A struct takes it after `struct`, where C places a struct's attributes: `struct [[export("vec")]] Vec<T>`; before `struct`, in a declaration with no declarator, it belongs to no declaration, as in C23, and is ignored with a warning. On a generic function or struct it sets the prefix of the C names of its copies and instances (8.5), `ident__int` for `[[export("ident")]] T id<T>(T x)` and `struct vec__int` for `Vec<int>`, so C code can use the instance structs; the copies stay `static` in each module.
+
+## 3.7 Impls on C structs
+
+An impl block may attach to a struct that an `import c` header declares (2.4), and then works as on a Cove struct: methods, static functions, traits, `Self`, auto-deref and promotion through `compose` (5).
+
+```cove
+import c "stdio.h";
+import c "time.h";
+
+impl FILE {
+    void line(const char *text) { fputs(text, self); fputc('\n', self); }
+}
+
+impl struct tm {
+    int year() { return self.tm_year + 1900; }
+}
+
+stdout.line("hi");       // main__FILE__line(stdout, "hi") in module main
+```
+
+- The struct is named by a C typedef the module sees (2.2, 2.4), possibly as `m::name` (2.5), that denotes an unqualified struct: `impl FILE`, `impl div_t`. `impl struct tm` names it by its tag, which a header of the module's C file must declare (2.4). Inside its impls `Self` prints as the header names the struct, `struct tm` or `div_t`, however the impls name it. A Cove declaration of the same name wins, as for any C name. A Cove typedef names the C struct its chain of plain typedefs ends at: with `typedef struct tm Tm;`, `impl Tm` and `Tm::f()` work. The struct may be incomplete, as an opaque handle is (`typedef struct sqlite3 sqlite3;`), because methods receive a pointer.
+- Static functions are called through a C or Cove typedef of the struct (`csize::square(3)`, `Tm::f()`), or as `Self::f()` inside its impls.
+- Inherent impls may be in any module, and each function name is defined once per struct program-wide (3.2), however the impls name the struct: with glibc, `FILE` and `struct _IO_FILE` are the same struct. The scope rule of 3.5 applies unchanged.
+- Any module may hold `impl Tr for T`, `std::ops` traits included; a C struct has at most one impl of each trait in the whole program (3.3).
+- Symbol names (3.6) take the impl's module in place of `T`'s path, and `T` as the impl names it, without `struct` or a module: `line` in `impl FILE` in module `io::ext` is `io__ext__FILE__line`, and `show` in `impl fmt::Show for struct tm` in module `app` is `app__tm__fmt__Show__show`.
+
+## 3.8 Impls on built-in and pointer types
+
+An impl block may also attach to a built-in arithmetic type or a pointer type, which then has methods and may implement traits, so it meets user bounds (8.7):
+
+```cove
+impl int { int squared() { return *self * *self; } }
+impl size_t { size_t doubled() { return *self * 2; } }
+impl char * { size_t len() { return strlen(*self); } }
+
+trait Hash { size_t hash(); }
+impl Hash for const char * { size_t hash() { … } }
+
+int n = 6;    n.squared();          // main__int__squared(&n)
+char *s = …;  s.len();              // main__char_ptr__len(&s)
+```
+
+- **Allowed types:** an unqualified built-in arithmetic type (`bool`, the `char` types, the integer types, `int128_t` and `uint128_t` included (7.10), `float`, `double`, `long double`), a vector type (7.11), or an unqualified pointer to one, or an unqualified pointer to a built-in type, qualified or not, `void` included, to a struct or instance, or to another such pointer. Pointers to unions, functions, arrays and enums, `_BitInt` and `_Complex` are left out. Any other type is an error: `impl const int`, `impl char *const`, `impl void`, `impl int (*)(int)`, `impl _BitInt(8)`, and `impl U *` for a union `U`.
+- **Naming:** keywords and declarators as in a type name, `impl unsigned long`, `impl const char *`, `impl char **`, `impl FILE *`, `impl struct tm *`, `impl Point *`, `impl Stack<int> *`, or a C or Cove typedef that names an allowed type: `impl size_t` attaches to the type `size_t` names (`unsigned long` on LP64), and with `typedef int Index;`, `impl Index` to `int`. Impls that name one type alike share it: `impl size_t` and `impl unsigned long` may not both define `f` (3.2).
+- `Self` is the type and `self` a pointer to it: in `impl char *`, `self` is a `char **`, or a `char *const *` in a const method.
+- **Calls:** `x.m()` passes `&x`, or a copy in a one-element array when `x` is not an lvalue (3.4 step 6). With `impl int { int squared() }`, `impl char * { size_t len() }` and `impl char { bool is_digit() }` in module `main`:
+
+    | Call | Lowers to |
+    | --- | --- |
+    | `n.squared()` with `int n` | `main__int__squared(&n)` |
+    | `(2 + 3).squared()` | `main__int__squared((int[1]){ (2 + 3) })` |
+    | `s.len()` with `char *s` | `main__char_ptr__len(&s)` |
+    | `s.is_digit()` | `main__char__is_digit(s)` |
+    | `(s + 1).is_digit()` | `main__char__is_digit((s + 1))` |
+    | `pp.len()` with `char **pp` | `main__char_ptr__len(pp)` |
+
+    `Tr::m(&x)` calls a trait's method too: with `impl Hash for int` and `impl Digest for int` both defining `hash`, `n.hash()` is ambiguous (3.4) and `Hash::hash(&n)` calls `Hash`'s.
+
+- **Pointer levels:** for a method call `x.m(…)`, the receiver's pointer levels are visited from the outside in before auto-deref goes past them (4.1). The shallowest level whose type has an impl in scope that defines the method `m` decides; otherwise lookup goes on at the last, non-pointer level as before. `self` follows the depth: `&x` at depth 0, `x` at depth 1, `*x` at depth 2. Only calls look at pointer levels: `p.x` without a call keeps its meaning, whatever `impl Point *` defines.
+
+    | Receiver `x` | Impls in scope | `x.m()` calls | `self` gets |
+    | --- | --- | --- | --- |
+    | `char *s` | `impl char *` defines `m` | the `char *` impl | `&s` |
+    | `char *s` | `impl char *` lacks `m`; `impl char` defines it | the `char` impl | `s` |
+    | `char **pp` | `impl char *` defines `m` | the `char *` impl | `pp` |
+    | `Point *p` | `impl Point *` and `impl Point` both define `m` | the `Point *` impl | `&p` |
+    | `Point *p` | only `impl Point` defines `m` | the `Point` impl | `p` |
+    | `const char *c` | only `impl char *` | not found | — |
+
+- **Exact types:** the receiver must have the impl's type, apart from its own top-level qualifiers; `.` converts nothing, so `impl const char *` does not apply to a `char *`.
+- **Static functions** are called only as `Self::f()` inside the type's impls; `int::zero()` is not a name.
+- **Trait impls** may be in any module, since these types belong to no module (3.5), with at most one impl per trait and type in the whole program: `impl Show for size_t` and `impl Show for unsigned long` in two modules are an error on LP64. An impl of a `std::ops` trait is an error, since C defines the operators of arithmetic, vector and pointer types (8.8).
+- **Symbol names** (3.6) take the impl's module and the type's C-name form of 8.5: `squared` in `impl int` in module `main` is `main__int__squared`, `doubled` in `impl size_t` is `main__unsigned_long__doubled` on LP64, `len` in `impl char *` is `main__char_ptr__len`, `dot` in `impl Vec3` is `main__float_x3__dot` (7.11), and `hash` in `impl hash::Hash for const char *` in module `box` is `box__const_char_ptr__hash__Hash__hash`. `Self` prints as C spells the type, `typeof(char *)` for a pointer, so `len`'s head is `size_t main__char_ptr__len(typeof(char *) *self)`.

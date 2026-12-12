@@ -41,7 +41,7 @@ cove emit geo.cove -d build/cove
 clang -std=c2x -I build/cove main.c build/cove/*.c -o prog
 ```
 
-**Move the build to Cove.** When most of the code is Cove, run `cove init` to create a project ([building programs](build.md#creating-a-project)) and keep the remaining C as a library. A Cove module reaches it through its header, and `link` names the library:
+**Move the build to Cove.** When most of the code is Cove, run `cove init` to create a project ([building programs](build/projects.md#creating-a-project)) and keep the remaining C as a library. A Cove module reaches it through its header, and `link` names the library:
 
 ```cove
 import c "legacy.h" link "legacy";
@@ -62,7 +62,7 @@ ldflags = ["-L../c"]
 
 ## Calling C from Cove
 
-`import c "header.h";` reads a header and makes its functions, types and macros usable unqualified and unchanged. Rules: [spec 2.4](spec.md#24-c-headers-and-the-preprocessor). The details a C programmer meets first:
+`import c "header.h";` reads a header and makes its functions, types and macros usable unqualified and unchanged. Rules: [spec 2.4](spec/2-modules.md#24-c-headers-and-the-preprocessor). The details a C programmer meets first:
 
 - **Visibility.** In your own modules a header makes visible what it declares itself, not what the headers it includes declare, so `import c "stdio.h";` gives `printf` and `FILE` but not `size_t`. Import `stddef.h`, or `std::libc`, for that. `c_visibility = "transitive"` in `cove.project` gives C's meaning back. A module's headers are its own: `export c "header.h";` after its imports passes one on to the modules that import it. A name from another module's header that it does not pass on, or from a header two imports away, still works, typed, with a warning that says what to write.
 - **Names starting with `__`** are left out, since C reserves them for the implementation. List one to expose it: `import c "lw.h" { __lw_word };`.
@@ -70,13 +70,13 @@ ldflags = ["-L../c"]
 - **Macros** are used as in C. An object-like macro that stands for a value has that value's type, so `INT_MAX` is an `int` and `stdout` a `FILE *`, and `.` auto-derefs it. Macros that take a type or expand to a string work too: `va_arg(args, int)`, `offsetof(Circle, base.x)`, `printf("%" PRId64 "\n", n)`. A function-like macro's call is what C makes of it: a type, as `VEC(int) *p`, a statement that declares, as `DECLARE_COUNTER(hits);`, or a value of the type C gives it, so `.` auto-derefs `FIRST(nodes).value`. Its arguments are counted as the C preprocessor splits them and checked by how the macro uses each: a value or a type as any argument, `offsetof`'s member against the struct's members, and one it stringizes, pastes or drops, as `assert`'s under `NDEBUG`, not at all. A local, parameter, label or field named like a macro of the module's C file is an error rather than silently replaced. `#if` around declarations works as in C, decided by the build's compiler. A header's macro that expands to a type, `#define u8 unsigned char`, is a type name.
 - **No macros of your own.** A Cove file has no `#define`, `#undef` or `#pragma push_macro`: write a constant as `constexpr` or an `enum`, a function-like macro as an `inline` function or a generic, a type as a `typedef`. A feature-test or configuration macro, as `_GNU_SOURCE` or `STB_IMAGE_IMPLEMENTATION`, goes in `cflags` as `-D_GNU_SOURCE`, so that it reaches the headers too; a macro that has to stay a macro goes in a C header you bring in with `import c`.
 - **Names and calls are checked.** A name nothing declares, and a call with the wrong number of arguments, are errors from `cove check`, before the C compiler sees them; a builtin such as `__builtin_expect` is accepted, since the C compiler is asked about names no header declares.
-- **Libraries.** `import c "zlib.h" link "z";` also links the library, so a module holding that line and `export c "zlib.h";` is all its users need to import. `import c "png.h" pkg "libpng";` takes the compile and link flags from pkg-config, or from a `[pkg.libpng]` table in `cove.project` ([packages](build.md#packages)); `pkg "libpng >= 1.6"` also requires a version, which pkg-config checks. A module that holds only such a line and its `export c` line is a binding module for a C library.
-- **Methods on C structs.** An `impl` block can attach to a struct from a header, and `compose` can take one ([the tour](tour.md#7-working-with-c), [spec 3.7](spec.md#37-impls-on-c-structs)).
-- **Finding the C you still use.** `warn_c_names = true` in `cove.project`, or `--warn-c-names`, warns at each C name your modules use, their own headers' names included, except those a module passes on by an export list, such as std::io's `FILE` ([cove.project](build.md#coveproject)).
+- **Libraries.** `import c "zlib.h" link "z";` also links the library, so a module holding that line and `export c "zlib.h";` is all its users need to import. `import c "png.h" pkg "libpng";` takes the compile and link flags from pkg-config, or from a `[pkg.libpng]` table in `cove.project` ([packages](build/projects.md#packages)); `pkg "libpng >= 1.6"` also requires a version, which pkg-config checks. A module that holds only such a line and its `export c` line is a binding module for a C library.
+- **Methods on C structs.** An `impl` block can attach to a struct from a header, and `compose` can take one ([the tour](tour.md#7-working-with-c), [spec 3.7](spec/3-impl-blocks-and-traits.md#37-impls-on-c-structs)).
+- **Finding the C you still use.** `warn_c_names = true` in `cove.project`, or `--warn-c-names`, warns at each C name your modules use, their own headers' names included, except those a module passes on by an export list, such as std::io's `FILE` ([cove.project](build/projects.md#coveproject)).
 
 ## Calling Cove from C
 
-Each module produces a generated header named by its C prefix (`geo.cove.h`, and `util__mathx.cove.h` for `util::mathx`) and a `.c` file when it has something to compile: a module that only declares types gets none. Each module's type definitions are in the types header of its import cycle, `geo.types.cove.h`, which its header includes with the C headers its code needs, so a C file can include one module header alone. C code includes the header and calls the mangled names ([spec 3.6](spec.md#36-symbol-names)):
+Each module produces a generated header named by its C prefix (`geo.cove.h`, and `util__mathx.cove.h` for `util::mathx`) and a `.c` file when it has something to compile: a module that only declares types gets none. Each module's type definitions are in the types header of its import cycle, `geo.types.cove.h`, which its header includes with the C headers its code needs, so a C file can include one module header alone. C code includes the header and calls the mangled names ([spec 3.6](spec/3-impl-blocks-and-traits.md#36-symbol-names)):
 
 | Cove | C name |
 |---|---|
@@ -107,161 +107,161 @@ float diagonal(void) {
 }
 ```
 
-Cove code being ported may keep calling `vec2_norm1(&v)`: the name stands for the method, and the call is checked as `v.norm1()` is, its arguments, their count and its result ([spec 2.4](spec.md#24-c-headers-and-the-preprocessor)).
+Cove code being ported may keep calling `vec2_norm1(&v)`: the name stands for the method, and the call is checked as `v.norm1()` is, its arguments, their count and its result ([spec 2.4](spec/2-modules.md#24-c-headers-and-the-preprocessor)).
 
-- **Generics.** Each instance of a generic struct is a struct, `struct <name>__<arguments>`, defined in each generated header that spells it; `[[export("vec")]]` after `struct` makes `Vec<int>` `struct vec__int` for C code. A generic function's copies are `static` in each Cove module, so C code cannot call them ([spec 8.5](spec.md#85-lowering)).
+- **Generics.** Each instance of a generic struct is a struct, `struct <name>__<arguments>`, defined in each generated header that spells it; `[[export("vec")]]` after `struct` makes `Vec<int>` `struct vec__int` for C code. A generic function's copies are `static` in each Cove module, so C code cannot call them ([spec 8.5](spec/8-generics.md#85-lowering)).
 - **Several results.** A function with a return type list returns a struct `struct <name>__ret` with the fields `_0`, `_1`, and so on, as `geo__divmod` does above.
-- **Variable arguments.** A function defined with `...args` also gets a variant `<name>__va__` that takes a `va_list`, which C code may call with a `va_list` of its own ([spec 7.6](spec.md#76-named-variadic-parameters)).
+- **Variable arguments.** A function defined with `...args` also gets a variant `<name>__va__` that takes a `va_list`, which C code may call with a `va_list` of its own ([spec 7.6](spec/7-6-named-variadic-parameters.md)).
 - **`inline` functions** stay callable under their own name from C.
 
-Rules: [spec 3.6](spec.md#36-symbol-names), [spec 7.4](spec.md#74-lowering).
+Rules: [spec 3.6](spec/3-impl-blocks-and-traits.md#36-symbol-names), [spec 7.4](spec/7-4-lowering.md).
 
 ## C that Cove rejects
 
-Cove holds a fixed list of C23 ([the rationale](rationale.md#supported-c) explains why, and [the syntax changes](rationale.md#syntax-changes) the rest); the forms ported C meets most:
+Cove holds a fixed list of C23 ([the rationale](rationale/supported-c.md) explains why, and [the syntax changes](rationale/syntax-changes.md) the rest); the forms ported C meets most:
 
 | C you have | Write in Cove | Rule |
 |---|---|---|
-| An identifier named `import`, `impl`, `trait`, `compose`, `defer`, `self` or `Self` | Rename it | [spec 7.1](spec.md#71-supported-c) |
-| `struct A { … } a;` | `struct A { … }` and a separate `A a;` | [spec 7.2](spec.md#72-definitions-end-at-the-closing-brace) |
-| `int a, b;` or `float x, y;` as members | One declaration per name | [spec 7.3](spec.md#73-one-declarator-per-declaration) |
-| `for (int i = 0, j = n; …)` | Declare `j` before the loop | [spec 7.3](spec.md#73-one-declarator-per-declaration) |
-| `typedef int A, *B;` | One `typedef` per name | [spec 7.3](spec.md#73-one-declarator-per-declaration) |
-| A declared name containing `__` | Rename it; names from C headers are unaffected | [spec 7.1](spec.md#71-supported-c) |
-| `typedef unsigned __int128 uint128_t;`, or an identifier named `int128_t` or `uint128_t` | Delete the typedef, since both names are built in; rename the identifier | [spec 7.10](spec.md#710-128-bit-integers) |
-| `__attribute__((cold))` and other GNU attributes | `[[gnu::cold]]` | [spec 7.1](spec.md#71-supported-c) |
-| `_Generic(x, int: f, double: g)(x)` | The function for the type, or a generic function | [spec 7.1](spec.md#71-supported-c) |
-| `int n = len; char buf[n];`, a variable-length array, or a parameter `int a[n]` | A constant length or an allocation; a pointer parameter, `int *a` | [spec 7.1](spec.md#71-supported-c) |
-| `register int i;` | `int i;` | [spec 7.1](spec.md#71-supported-c) |
-| `int f(int);` before `int f(int x) { … }` | Delete the prototype: a name may be used before its declaration | [spec 7.1](spec.md#71-supported-c) |
-| `_Noreturn void die(void);` | `[[noreturn]] void die(void);` | [spec 7.1](spec.md#71-supported-c) |
-| `_Bool`, `_Static_assert`, `_Alignas` and the other C11 spellings | `bool`, `static_assert`, `alignas` | [spec 7.1](spec.md#71-supported-c) |
-| `__typeof__(x)`, `__inline__` and the other GCC spellings | `typeof(x)`, `inline` | [spec 7.1](spec.md#71-supported-c) |
-| `({ … })`, `case 1 ... 3:`, `a ?: b` and the other GNU forms | An `inline` function, one `case` each, `a ? a : b` | [spec 7.1](spec.md#71-supported-c) |
-| `#line 10 "x.c"` | Nothing: Cove writes the `#line` directives itself | [spec 7.1](spec.md#71-supported-c) |
-| `#pragma pack(1)` before a struct | `[[gnu::packed]]` on the struct; a `#pragma` stays only inside a function body | [spec 7.1](spec.md#71-supported-c) |
-| `typedef float v4 __attribute__((vector_size(16)));` | `typedef float v4 [[gnu::vector_size(16)]];`, or `float<4>` (`typedef float<4> Vec4;` for a name) | [spec 7.11](spec.md#711-vector-types) |
-| A vector `a == b` used as a lane mask | `(a <= b) & (a >= b)`; `==` gives one `bool` | [spec 7.11](spec.md#711-vector-types) |
-| A call that ignores a result | Use it, cast it to `(void)`, or mark the function `[[discardable]]` | [spec 6.1](spec.md#61-must-use-results) |
-| A file with CRLF line endings | Convert it to LF | [spec 7.1](spec.md#71-supported-c) |
-| `(alignas(16) int[4]){ … }`, a compound literal with an alignment | A declared object, `alignas(16) int a[4] = { … };` | [spec 7.1](spec.md#71-supported-c) |
-| A typedef and a struct tag with the same name but different types | Rename one | [spec 7.1](spec.md#71-supported-c) |
-| `struct Outer o = { "one", 1, 2 };`, a brace list that leaves out a nested struct's, union's or array's braces | Braces for each nested aggregate, `{ { "one", 1 }, 2 }`, which the error shows; `{0}` and `{}` stay | [spec 5.5](spec.md#55-initializers) |
-| `#include "geo.cove"`, `#include <stdio.h>`, or an `#include` anywhere, such as an X-macro list in a body | `import geo;`, `import c "stdio.h";` at the top; a list macro in a header, expanded in the body; an include under `#ifdef` in a C header of your own, imported | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
-| `#define LIMIT 64` | `constexpr int LIMIT = 64;`, or an `enum` | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
-| `#define MAX(a, b) ((a) > (b) ? (a) : (b))` | An `inline` function, or a generic for several types | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
-| `#define u8 unsigned char` | `typedef unsigned char u8;` | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
-| `#define _GNU_SOURCE` at the top of the file, or another feature-test or configuration macro | `-D_GNU_SOURCE` in `cflags` | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
-| A macro that has to stay a macro, an `#undef`, or `#pragma push_macro` and `pop_macro` | The same lines in a C header, brought in with `import c` | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
-| `q.at(1)`, a member call that a header's function-like macro replaces, as `#define at(i) v[i]` | What the macro expands to, `q.v[1]`; or `(q.at)(1)` for a member `at` the macro hides | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
+| An identifier named `import`, `impl`, `trait`, `compose`, `defer`, `self` or `Self` | Rename it | [spec 7.1](spec/7-1-supported-c.md) |
+| `struct A { … } a;` | `struct A { … }` and a separate `A a;` | [spec 7.2](spec/7-2-definitions-end-at-the-closing-brace.md) |
+| `int a, b;` or `float x, y;` as members | One declaration per name | [spec 7.3](spec/7-3-one-declarator-per-declaration.md) |
+| `for (int i = 0, j = n; …)` | Declare `j` before the loop | [spec 7.3](spec/7-3-one-declarator-per-declaration.md) |
+| `typedef int A, *B;` | One `typedef` per name | [spec 7.3](spec/7-3-one-declarator-per-declaration.md) |
+| A declared name containing `__` | Rename it; names from C headers are unaffected | [spec 7.1](spec/7-1-supported-c.md) |
+| `typedef unsigned __int128 uint128_t;`, or an identifier named `int128_t` or `uint128_t` | Delete the typedef, since both names are built in; rename the identifier | [spec 7.10](spec/7-10-128-bit-integers.md) |
+| `__attribute__((cold))` and other GNU attributes | `[[gnu::cold]]` | [spec 7.1](spec/7-1-supported-c.md) |
+| `_Generic(x, int: f, double: g)(x)` | The function for the type, or a generic function | [spec 7.1](spec/7-1-supported-c.md) |
+| `int n = len; char buf[n];`, a variable-length array, or a parameter `int a[n]` | A constant length or an allocation; a pointer parameter, `int *a` | [spec 7.1](spec/7-1-supported-c.md) |
+| `register int i;` | `int i;` | [spec 7.1](spec/7-1-supported-c.md) |
+| `int f(int);` before `int f(int x) { … }` | Delete the prototype: a name may be used before its declaration | [spec 7.1](spec/7-1-supported-c.md) |
+| `_Noreturn void die(void);` | `[[noreturn]] void die(void);` | [spec 7.1](spec/7-1-supported-c.md) |
+| `_Bool`, `_Static_assert`, `_Alignas` and the other C11 spellings | `bool`, `static_assert`, `alignas` | [spec 7.1](spec/7-1-supported-c.md) |
+| `__typeof__(x)`, `__inline__` and the other GCC spellings | `typeof(x)`, `inline` | [spec 7.1](spec/7-1-supported-c.md) |
+| `({ … })`, `case 1 ... 3:`, `a ?: b` and the other GNU forms | An `inline` function, one `case` each, `a ? a : b` | [spec 7.1](spec/7-1-supported-c.md) |
+| `#line 10 "x.c"` | Nothing: Cove writes the `#line` directives itself | [spec 7.1](spec/7-1-supported-c.md) |
+| `#pragma pack(1)` before a struct | `[[gnu::packed]]` on the struct; a `#pragma` stays only inside a function body | [spec 7.1](spec/7-1-supported-c.md) |
+| `typedef float v4 __attribute__((vector_size(16)));` | `typedef float v4 [[gnu::vector_size(16)]];`, or `float<4>` (`typedef float<4> Vec4;` for a name) | [spec 7.11](spec/7-11-vector-types.md) |
+| A vector `a == b` used as a lane mask | `(a <= b) & (a >= b)`; `==` gives one `bool` | [spec 7.11](spec/7-11-vector-types.md) |
+| A call that ignores a result | Use it, cast it to `(void)`, or mark the function `[[discardable]]` | [spec 6.1](spec/6-return-values.md#61-must-use-results) |
+| A file with CRLF line endings | Convert it to LF | [spec 7.1](spec/7-1-supported-c.md) |
+| `(alignas(16) int[4]){ … }`, a compound literal with an alignment | A declared object, `alignas(16) int a[4] = { … };` | [spec 7.1](spec/7-1-supported-c.md) |
+| A typedef and a struct tag with the same name but different types | Rename one | [spec 7.1](spec/7-1-supported-c.md) |
+| `struct Outer o = { "one", 1, 2 };`, a brace list that leaves out a nested struct's, union's or array's braces | Braces for each nested aggregate, `{ { "one", 1 }, 2 }`, which the error shows; `{0}` and `{}` stay | [spec 5.5](spec/5-composition.md#55-initializers) |
+| `#include "geo.cove"`, `#include <stdio.h>`, or an `#include` anywhere, such as an X-macro list in a body | `import geo;`, `import c "stdio.h";` at the top; a list macro in a header, expanded in the body; an include under `#ifdef` in a C header of your own, imported | [spec 2.4](spec/2-modules.md#24-c-headers-and-the-preprocessor) |
+| `#define LIMIT 64` | `constexpr int LIMIT = 64;`, or an `enum` | [spec 2.4](spec/2-modules.md#24-c-headers-and-the-preprocessor) |
+| `#define MAX(a, b) ((a) > (b) ? (a) : (b))` | An `inline` function, or a generic for several types | [spec 2.4](spec/2-modules.md#24-c-headers-and-the-preprocessor) |
+| `#define u8 unsigned char` | `typedef unsigned char u8;` | [spec 2.4](spec/2-modules.md#24-c-headers-and-the-preprocessor) |
+| `#define _GNU_SOURCE` at the top of the file, or another feature-test or configuration macro | `-D_GNU_SOURCE` in `cflags` | [spec 2.4](spec/2-modules.md#24-c-headers-and-the-preprocessor) |
+| A macro that has to stay a macro, an `#undef`, or `#pragma push_macro` and `pop_macro` | The same lines in a C header, brought in with `import c` | [spec 2.4](spec/2-modules.md#24-c-headers-and-the-preprocessor) |
+| `q.at(1)`, a member call that a header's function-like macro replaces, as `#define at(i) v[i]` | What the macro expands to, `q.v[1]`; or `(q.at)(1)` for a member `at` the macro hides | [spec 2.4](spec/2-modules.md#24-c-headers-and-the-preprocessor) |
 
-[Spec 7.1](spec.md#71-supported-c) lists the C a Cove file holds, and [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) the rules for C headers.
+[Spec 7.1](spec/7-1-supported-c.md) lists the C a Cove file holds, and [spec 2.4](spec/2-modules.md#24-c-headers-and-the-preprocessor) the rules for C headers.
 
 ## C patterns and their Cove form
 
 | In C | In Cove | Why |
 | --- | --- | --- |
-| `#include "geo.h"` | `import geo;` | [Modules](rationale.md#modules) |
-| `#include "geo.h"` and geo's names used without a prefix | `import geo { * };` | [Modules](rationale.md#modules) |
-| `#include <stdio.h>` | `import c "stdio.h";` | [C headers](rationale.md#c-headers) |
-| `#ifdef _WIN32` around `#include <windows.h>` | The condition and the include in a C header of your own, `import c "platform.h";` | [Supported C](rationale.md#supported-c) |
-| `_Generic` over a value's type | A generic function | [Supported C](rationale.md#supported-c) |
-| An undeclared name or a wrong argument count, found by the C compiler at the build | Found by `cove check`, and shown in the editor as you type | [Checked names and calls](rationale.md#checked-names-and-calls) |
-| An X-macro list, `#include "ops.def"` inside a body with `X` defined around it | A list macro in a header, `#define OPS(X) X(1) X(2)`, expanded in the body as `OPS(CASE)`; an `#include` is an error | [Supported C](rationale.md#supported-c) |
-| `#include <stdio.h>`, `<stdlib.h>`, `<string.h>` … | `import std::libc;` | [The standard library](rationale.md#the-standard-library) |
-| `#include <string.h>` alone | `import std::libc::string;` | [The standard library](rationale.md#the-standard-library) |
-| `#include <stdint.h>` and `<limits.h>` for `int32_t` and `INT32_MAX` | `import std::types;` | [The standard library](rationale.md#the-standard-library) |
-| A macro that expands to a type, `VEC(int) *p = make();` | The same: `p` is a `struct vec_int *`, and `p.n` is `p->n` | [Macro calls](rationale.md#macro-calls) |
-| A statement macro that declares, `DECLARE_COUNTER(hits);` | The same: `hits` is declared, typed | [Macro calls](rationale.md#macro-calls) |
-| `MAX(a)`, or a misspelt member in `offsetof(struct Pair, c)`, found by the C compiler at the build | Found by `cove check`, by how the macro uses each argument | [Checked macro calls](rationale.md#checked-macro-calls) |
-| A local named like a header's macro, `int limit = 0;` beside `#define limit 4`, silently replaced | An error naming the header that defines the macro | [Checked macro calls](rationale.md#checked-macro-calls) |
-| `#define` constants, function-like macros and type macros in a `.c` file | `constexpr` or an `enum`, an `inline` function or a generic, a `typedef`; a macro that has to stay one in a C header | [No macros of your own](rationale.md#no-macros-of-your-own) |
-| A macro a later header `#undef`s or defines again, which an earlier header's macro uses | Each use read, typed and checked with the definition the headers leave; copies and headers keep their module's | [Macros by place](rationale.md#macros-by-place) |
-| A macro a `-D` flag defines, `cc -DBUF=64`, used in the code | The same with `--cflag -DBUF=64` or the project's `cflags`: typed as in C, `BUF` is an `int` | [C headers](rationale.md#c-headers) |
-| `#ifdef FAST` around one definition of a function and `#else` around another | The same: the build's C compiler decides which is read | [Conditional code](rationale.md#conditional-code) |
-| `#if defined(__x86_64__)` around SSE2 code, `#else` a portable version | `group.x86_64.cove` beside `group.cove` | [Target files](rationale.md#target-files) |
-| `fprintf(stdout, "%d\n", n)` | `stdout.printf("%d\n", n)` with `import std::io;` | [The standard library](rationale.md#the-standard-library) |
-| `fopen(path, "r")` and a `NULL` test | `io::File *f, io::Error e = io::open_file(path, io::READ);` and `e.failed()`, with `import std::io;`; `path` a `Str`, `p.to_str()` for a C string | [The standard library](rationale.md#the-standard-library) |
-| `remove(path)` and a test of its result | `fs::Error e = fs::remove(path);` and `e.failed()`, with `import std::fs;` | [The standard library](rationale.md#the-standard-library) |
-| `rename(a, b)` and a test of its result | `fs::Error e = fs::rename(a, b);` and `e.failed()`, with `import std::fs;` | [The standard library](rationale.md#the-standard-library) |
-| `fputs(s, f)`, or `fwrite(s, 1, n, f)` | `f.write(s)` with a `Str`; a C string as `f.write(string::view(p))` | [The standard library](rationale.md#the-standard-library) |
-| `fgets(buf, n, f)`, then `strlen(buf)` | `Str line, io::Error e = f.read_line(buf, sizeof buf);`, or `f.read_line_slice(buf)`, empty at end of file | [The standard library](rationale.md#the-standard-library) |
-| `setvbuf` and many small `fwrite`s | `io::FileWriter w = io::FileWriter::make(f, buf, sizeof buf);`, or `io::FileWriter::over(f, buf)`, `w.write(s)` per piece, then `w.flush()` once | [The standard library](rationale.md#the-standard-library) |
-| `char *buf` grown with `malloc`, `realloc` and `strcat` | `String` with `append`, or `string::Builder`, whose appends keep the first failure for one check at the end, `import std::string;` | [The standard library](rationale.md#the-standard-library) |
-| `snprintf` into a buffer grown by hand, or `open_memstream` and `fprintf` | `b.printf(format, …)` on a `string::Builder`, checked once with `b.error()`, with `import std::fmt;` | [The standard library](rationale.md#the-standard-library) |
-| `strncmp(s, p, strlen(p)) == 0` | `s.starts_with(p)` on a `Str` | [The standard library](rationale.md#the-standard-library) |
-| `strrchr(s, c)` or `memrchr(s, c, n)` | `s.rfind_byte(c)` on a `Str` | [The standard library](rationale.md#the-standard-library) |
-| `strpbrk(s, set)` or `strcspn(s, set)` | `s.find_any(set)` on a `Str` | [The standard library](rationale.md#the-standard-library) |
-| `strdup(s)` | `String t, Error e = String::from(s.to_str(), nullptr);` | [The standard library](rationale.md#the-standard-library) |
-| `strlen(p)` to view a C string | `p.to_str()` | [The standard library](rationale.md#the-standard-library) |
-| A C file run with `tcc -run`, or a shell script that compiles and runs one | `#!/usr/bin/env -S cove run` as its first line, and `chmod +x` | [Scripts](rationale.md#scripts) |
-| `isdigit((unsigned char)c)` | `ascii::is_digit(c)`, `import std::text::ascii;` | [The standard library](rationale.md#the-standard-library) |
-| `-1` and `errno`, or a result through a pointer and an error code | `int n, Error e = f(…);` and `e.failed()`, `import std::error;` | [The standard library](rationale.md#the-standard-library) |
-| Many `malloc`ed nodes freed together, or an obstack | `Node *n = arena.make<Node>();` and `arena.reset(mark)`, `import std::mem::arena;` | [The standard library](rationale.md#the-standard-library) |
-| `strdup` into an obstack, or `obstack_copy` | `Str copy = arena.copy_str(s);`, `import std::mem::arena;` | [The standard library](rationale.md#the-standard-library) |
-| `int *items; size_t n, cap;` grown with `realloc` | `List<int>` with `push`, `import std::list;` | [The standard library](rationale.md#the-standard-library) |
-| `void show(const struct vec *v)`, which can still write `v->items[i]` | `void show(const List<int> *v)` with `*v.at(i)`: read-only; `*v.at_mut(i) = x` needs a `List<int> *` | [The standard library](rationale.md#the-standard-library) |
-| `memmove(&a[i + 1], &a[i], (n - i) * sizeof a[0]); a[i] = x; n++;` after growing | `v.insert(i, x)` on a `List`, and `v.remove(i)` for the reverse | [The standard library](rationale.md#the-standard-library) |
-| `memcpy(&a[n], src, k * sizeof a[0]); n += k;` after growing | `v.extend((Slice<const int>){ src, k })` | [The standard library](rationale.md#the-standard-library) |
-| `void f(const int *a, size_t n)` | `void f(Slice<const int> a)`, called as `f(arr)` or `f(v.as_slice())`, with `a[i]` checked, `import std::slice;` | [Arrays as slices](rationale.md#arrays-as-slices) |
-| `a[i]` past `n`, found by a sanitizer or not at all | `s[i]` on a `Slice`, checked in every build; `s.data[i]` where the index is proven | [Arrays as slices](rationale.md#arrays-as-slices) |
-| `f(&a[i], n - i)` or `f(a + i, j - i)` | `f(a[i:])` or `f(a[i:j])`, checked in every build | [Arrays as slices](rationale.md#arrays-as-slices) |
-| An array of pointers to separately `malloc`ed objects, so pointers to them stay valid | `SegmentedList<T>`, whose `push` returns the element's address, `import std::list;` | [The standard library](rationale.md#the-standard-library) |
-| `struct node *next;` into an array of nodes, or `uint32_t next;` indexes with a hand-written free list | `Handle<Node> next;` into a `Pool<Node>`, `import std::pool;` | [The standard library](rationale.md#the-standard-library) |
-| `crc32(0, buf, len)` from zlib, or a hand-written FNV-1a loop | `crc32::update(0, buf, len)` with `import std::hash::crc32;`, or `hash::rapidhash(buf, len, 0)` with `import std::hash;` | [The standard library](rationale.md#the-standard-library) |
-| `qsort(a, n, sizeof a[0], cmp)` and `bsearch` | `sort::sort<int>(a, n)`, or, on an array, `a[:].sort()`, or `v.as_slice_mut().sort()`, and `size_t i, bool found = sort::search<int>(a, n, key);`, or by a comparator, inlined in its own module or with link-time optimization, `sort::sort_with<Person>(a, n, by_age)` and `sort::search_with<Person, int>(a, n, 42, age_is)`, `import std::sort;` | [The standard library](rationale.md#the-standard-library) |
-| A hand-written binary heap over an array, with sift-up and sift-down | `Heap<Node>` with `push` and `pop`, `import std::heap;`, or `heap::push_last_with` and `heap::pop_to_last_with` by a comparator over your own array | [The standard library](rationale.md#the-standard-library) |
-| `int *buf; size_t head, tail, mask;` grown with `realloc`, a ring buffer used as a queue | `Deque<int>` with `push_back` and `pop_front`, `import std::deque;` | [The standard library](rationale.md#the-standard-library) |
-| `qsort` where equal elements must keep their order, which C does not promise and glibc's merge sort happens to give | `sort::Error e = sort::sort_stable<T>(a, n, nullptr);`, `import std::sort;` | [The standard library](rationale.md#the-standard-library) |
-| `hsearch`, khash's `kh_put`, or a hand-written open-addressing table | `Map<Str, int>` with `m.insert(key)` and `m.get(key)`, `import std::map;` | [The standard library](rationale.md#the-standard-library) |
-| `tsearch` and `tfind`, BSD `tree.h`'s `RB_INSERT`, or a hand-written balanced tree | `OrderedMap<Str, int>` with `m.put(key, v)`, `m.get(key)` and `m.iter_from(key)`, `import std::ordered;` | [The standard library](rationale.md#the-standard-library) |
-| khash's `for (k = kh_begin(h); k != kh_end(h); ++k) if (kh_exist(h, k))`, or glib's `GHashTableIter` | `auto it = m.iter(); for (const Entry<K, V> *e = it.next(); e != nullptr; e = it.next())` | [The standard library](rationale.md#the-standard-library) |
-| `uint64_t bits[(n + 63) / 64]` with `bits[i / 64] \|= 1ull << (i % 64)` and a `__builtin_popcountll` loop | `BitSet` with `s.insert(i)`, `s.contains(i)` and `s.count()`, `import std::bitset;` | [The standard library](rationale.md#the-standard-library) |
-| `snprintf(buf, sizeof buf, "%.17g", x)` | `fmt::format_double(buf, x)`, shortest and exact, into a `char buf[fmt::BUFFER_SIZE]`, with `import std::fmt;` | [The standard library](rationale.md#the-standard-library) |
-| `strtod(s, &end)`, then tests of `errno` and `*end` | `double x, fmt::Error e = fmt::parse_double(text);`, exact and locale-free, with `import std::fmt;` | [The standard library](rationale.md#the-standard-library) |
-| `simdutf_validate_utf8(p, n)` from simdutf's C API | `simdutf::Utf8 text, bool ok = simdutf::validate(s);`, a checked `Utf8` and the valid prefix, `import std::text::simdutf;` | [The standard library](rationale.md#the-standard-library) |
-| `#include "geo.h"` in `shapes.h`, so that `shapes.h`'s includers get geo too | `import geo;` and `export geo;` in `shapes.cove` | [Export lines](rationale.md#export-lines) |
-| `#include "zlib.h"` in `wrap.h`, so that `wrap.h`'s includers get zlib | `export c "zlib.h";` after `import c "zlib.h";` in `wrap.cove` | [Export lines](rationale.md#export-lines) |
-| `geo_distance(a, b)` | `geo::distance(a, b)` | [Modules](rationale.md#modules) |
-| `typedef struct Vec2 Vec2;` | Not needed: `Vec2 v;` just works | [Syntax changes](rationale.md#syntax-changes) |
-| `struct Vec2 { … };` | `struct Vec2 { … }` | [Syntax changes](rationale.md#syntax-changes) |
-| Brace elision, `struct Outer o = { "one", 1, 2 };` with `e`, a struct of two members, first | `Outer o = { { "one", 1 }, 2 };`: leaving out a nested aggregate's braces is an error that names it and shows them; `{0}` stays | [Inner braces](rationale.md#inner-braces) |
-| `int a, b;` | `int a; int b;` | [Syntax changes](rationale.md#syntax-changes) |
-| `vec2_length(&v)` | `v.length()` | [Methods and impl blocks](rationale.md#methods-and-impl-blocks) |
-| `vec2_new(1, 2)` | `Vec2::new(1, 2)` | [Methods and impl blocks](rationale.md#methods-and-impl-blocks) |
-| `size_t vec_len(const Vec *v)`, a function that only reads its struct | `size_t len() const` in `impl Vec` | [Const methods](rationale.md#const-methods) |
-| `str_hash(s)` on a `const char *` | `s.hash()`, from `impl Hash for const char *` | [Generics](rationale.md#generics) |
-| `p->next->value` | `p.next.value` | [Dot through pointers](rationale.md#dot-through-pointers) |
-| `p ? p : fallback`, or a variable when `p` is a call | `p ?? fallback` | [Null-safe access](rationale.md#null-safe-access) |
-| `p && p->next ? p->next->count : 0` | `p?.next?.count ?? 0` | [Null-safe access](rationale.md#null-safe-access) |
-| `c.body.pos.x` with a plain field | `c.pos.x` with `compose Body body;` | [Composition](rationale.md#composition) |
-| `__attribute__((warn_unused_result))` | The default; opt out with `[[discardable]]` | [Must-use results](rationale.md#must-use-results) |
-| A `free` before each `return`, or `goto cleanup;` with labels in reverse order | `defer free(p);` after the allocation | [Deferred statements](rationale.md#deferred-statements) |
-| `__attribute__((cleanup(free_ptr)))` on a variable | `defer free(p);` | [Deferred statements](rationale.md#deferred-statements) |
-| `int parse(const char *s, Error *err)` | `(int, Error) parse(const char *s)` | [Multiple return values](rationale.md#multiple-return-values) |
-| A container generated by a macro, `DEFINE_STACK(int)` | `struct Stack<T> { … }` used as `Stack<int>` | [Generics](rationale.md#generics) |
-| The functions such a macro generates, `stack_int_push(&s, x)` | `s.push(x)`, from `impl<T> Stack<T>` | [Generics](rationale.md#generics) |
-| `void *` with a size and a compare callback, as in `qsort`'s `int (*)(const void *, const void *)` | `T max<T: ops::Ord>(T a, T b)`, with `impl ops::Ord for Point`, or a callback the copy can inline, `T max<T>(T a, T b, inline bool (*less)(T, T))` | [Generics](rationale.md#generics) |
-| A `void *` helper that grows a buffer through the container's address, `vec_grow(&v, sizeof(int))` | `(T *, size_t) grow<T>(T *data, size_t cap)`, called as `v.data, v.cap = grow<int>(v.data, v.cap);` | [Multiple return values](rationale.md#multiple-return-values) |
-| Forward declarations and header files | Not needed | [Modules](rationale.md#modules) |
-| `static inline` function in a header | `inline` on the function, in any module | [Inlining](rationale.md#inlining) |
-| `__attribute__((always_inline))` | `[[inline]]` before the calling statement, also for a generic's call | [Inlining](rationale.md#inlining) |
-| `va_list` with `va_start` and `va_end` boilerplate | `...args` | [Named variadic parameters](rationale.md#named-variadic-parameters) |
-| A `main` of `assert`s, or a test framework's `RUN_TEST(f)` list | `[[test]] void f()` in a `*_test.cove` file, run by `cove test` | [Tests](rationale.md#tests) |
-| A link-time `--wrap`, a function pointer kept only for tests, or `#include "x.c"` to reach statics | `test::mock(f, fake)` and `m::name` in a `*_test.cove` file | [Mocks](rationale.md#mocks) |
-| An `ASSERT_EQ` macro with a `_Generic` check of its operands, or `-Wconversion` around tests | `[[exact]]` parameters, as `test::equal` has | [Exact parameters](rationale.md#exact-parameters) |
-| A timing loop with `clock_gettime`, best-of-N repetitions and a `volatile` sink | `[[bench]]` with `std::bench`, run by `cove test --bench` | [Benchmarks](rationale.md#benchmarks) |
-| A pointer and `strlen("…")`, or a macro using `sizeof("…") - 1` | `"…"` where a `Str` is wanted, with `import std::string;` | [String literals as Str](rationale.md#string-literals-as-str) |
-| `unsigned __int128`, GCC's `__uint128_t`, or a helper header around them | `uint128_t`, built in | [128-bit integers](rationale.md#128-bit-integers) |
-| `struct { float x, y, z; }` with `vec3_add(a, b)`, or cglm's `glm_vec3_add(a, b, dest)` | `float<3>` and `a + b`, or `types::Vec3f` from `import std::types;` | [Vector types](rationale.md#vector-types) |
-| `__builtin_shufflevector(v, v, 2, 1, 0, 3)` or `_mm_shuffle_ps` | `v.zyxw`, also on an `__m128` its import lists: `import c "immintrin.h" { __m128 };` | [Vector types](rationale.md#vector-types) |
-| `_mm_movemask_ps(_mm_cmpeq_ps(a, b)) == 0xF` | `a == b`, with `__m128` listed as above | [Vector types](rationale.md#vector-types) |
-| A `#define` constant shared through a header | An exported `enum` | [Modules](rationale.md#modules) |
-| Header guards | Not needed | [Modules](rationale.md#modules) |
+| `#include "geo.h"` | `import geo;` | [Modules](rationale/modules.md) |
+| `#include "geo.h"` and geo's names used without a prefix | `import geo { * };` | [Modules](rationale/modules.md) |
+| `#include <stdio.h>` | `import c "stdio.h";` | [C headers](rationale/c-headers.md) |
+| `#ifdef _WIN32` around `#include <windows.h>` | The condition and the include in a C header of your own, `import c "platform.h";` | [Supported C](rationale/supported-c.md) |
+| `_Generic` over a value's type | A generic function | [Supported C](rationale/supported-c.md) |
+| An undeclared name or a wrong argument count, found by the C compiler at the build | Found by `cove check`, and shown in the editor as you type | [Checked names and calls](rationale/checked-names-and-calls.md) |
+| An X-macro list, `#include "ops.def"` inside a body with `X` defined around it | A list macro in a header, `#define OPS(X) X(1) X(2)`, expanded in the body as `OPS(CASE)`; an `#include` is an error | [Supported C](rationale/supported-c.md) |
+| `#include <stdio.h>`, `<stdlib.h>`, `<string.h>` … | `import std::libc;` | [The standard library](rationale/the-standard-library.md) |
+| `#include <string.h>` alone | `import std::libc::string;` | [The standard library](rationale/the-standard-library.md) |
+| `#include <stdint.h>` and `<limits.h>` for `int32_t` and `INT32_MAX` | `import std::types;` | [The standard library](rationale/the-standard-library.md) |
+| A macro that expands to a type, `VEC(int) *p = make();` | The same: `p` is a `struct vec_int *`, and `p.n` is `p->n` | [Macro calls](rationale/macro-calls.md) |
+| A statement macro that declares, `DECLARE_COUNTER(hits);` | The same: `hits` is declared, typed | [Macro calls](rationale/macro-calls.md) |
+| `MAX(a)`, or a misspelt member in `offsetof(struct Pair, c)`, found by the C compiler at the build | Found by `cove check`, by how the macro uses each argument | [Checked macro calls](rationale/checked-macro-calls.md) |
+| A local named like a header's macro, `int limit = 0;` beside `#define limit 4`, silently replaced | An error naming the header that defines the macro | [Checked macro calls](rationale/checked-macro-calls.md) |
+| `#define` constants, function-like macros and type macros in a `.c` file | `constexpr` or an `enum`, an `inline` function or a generic, a `typedef`; a macro that has to stay one in a C header | [No macros of your own](rationale/no-macros-of-your-own.md) |
+| A macro a later header `#undef`s or defines again, which an earlier header's macro uses | Each use read, typed and checked with the definition the headers leave; copies and headers keep their module's | [Macros by place](rationale/macros-by-place.md) |
+| A macro a `-D` flag defines, `cc -DBUF=64`, used in the code | The same with `--cflag -DBUF=64` or the project's `cflags`: typed as in C, `BUF` is an `int` | [C headers](rationale/c-headers.md) |
+| `#ifdef FAST` around one definition of a function and `#else` around another | The same: the build's C compiler decides which is read | [Conditional code](rationale/conditional-code.md) |
+| `#if defined(__x86_64__)` around SSE2 code, `#else` a portable version | `group.x86_64.cove` beside `group.cove` | [Target files](rationale/target-files.md) |
+| `fprintf(stdout, "%d\n", n)` | `stdout.printf("%d\n", n)` with `import std::io;` | [The standard library](rationale/the-standard-library.md) |
+| `fopen(path, "r")` and a `NULL` test | `io::File *f, io::Error e = io::open_file(path, io::READ);` and `e.failed()`, with `import std::io;`; `path` a `Str`, `p.to_str()` for a C string | [The standard library](rationale/the-standard-library.md) |
+| `remove(path)` and a test of its result | `fs::Error e = fs::remove(path);` and `e.failed()`, with `import std::fs;` | [The standard library](rationale/the-standard-library.md) |
+| `rename(a, b)` and a test of its result | `fs::Error e = fs::rename(a, b);` and `e.failed()`, with `import std::fs;` | [The standard library](rationale/the-standard-library.md) |
+| `fputs(s, f)`, or `fwrite(s, 1, n, f)` | `f.write(s)` with a `Str`; a C string as `f.write(string::view(p))` | [The standard library](rationale/the-standard-library.md) |
+| `fgets(buf, n, f)`, then `strlen(buf)` | `Str line, io::Error e = f.read_line(buf, sizeof buf);`, or `f.read_line_slice(buf)`, empty at end of file | [The standard library](rationale/the-standard-library.md) |
+| `setvbuf` and many small `fwrite`s | `io::FileWriter w = io::FileWriter::make(f, buf, sizeof buf);`, or `io::FileWriter::over(f, buf)`, `w.write(s)` per piece, then `w.flush()` once | [The standard library](rationale/the-standard-library.md) |
+| `char *buf` grown with `malloc`, `realloc` and `strcat` | `String` with `append`, or `string::Builder`, whose appends keep the first failure for one check at the end, `import std::string;` | [The standard library](rationale/the-standard-library.md) |
+| `snprintf` into a buffer grown by hand, or `open_memstream` and `fprintf` | `b.printf(format, …)` on a `string::Builder`, checked once with `b.error()`, with `import std::fmt;` | [The standard library](rationale/the-standard-library.md) |
+| `strncmp(s, p, strlen(p)) == 0` | `s.starts_with(p)` on a `Str` | [The standard library](rationale/the-standard-library.md) |
+| `strrchr(s, c)` or `memrchr(s, c, n)` | `s.rfind_byte(c)` on a `Str` | [The standard library](rationale/the-standard-library.md) |
+| `strpbrk(s, set)` or `strcspn(s, set)` | `s.find_any(set)` on a `Str` | [The standard library](rationale/the-standard-library.md) |
+| `strdup(s)` | `String t, Error e = String::from(s.to_str(), nullptr);` | [The standard library](rationale/the-standard-library.md) |
+| `strlen(p)` to view a C string | `p.to_str()` | [The standard library](rationale/the-standard-library.md) |
+| A C file run with `tcc -run`, or a shell script that compiles and runs one | `#!/usr/bin/env -S cove run` as its first line, and `chmod +x` | [Scripts](rationale/scripts.md) |
+| `isdigit((unsigned char)c)` | `ascii::is_digit(c)`, `import std::text::ascii;` | [The standard library](rationale/the-standard-library.md) |
+| `-1` and `errno`, or a result through a pointer and an error code | `int n, Error e = f(…);` and `e.failed()`, `import std::error;` | [The standard library](rationale/the-standard-library.md) |
+| Many `malloc`ed nodes freed together, or an obstack | `Node *n = arena.make<Node>();` and `arena.reset(mark)`, `import std::mem::arena;` | [The standard library](rationale/the-standard-library.md) |
+| `strdup` into an obstack, or `obstack_copy` | `Str copy = arena.copy_str(s);`, `import std::mem::arena;` | [The standard library](rationale/the-standard-library.md) |
+| `int *items; size_t n, cap;` grown with `realloc` | `List<int>` with `push`, `import std::list;` | [The standard library](rationale/the-standard-library.md) |
+| `void show(const struct vec *v)`, which can still write `v->items[i]` | `void show(const List<int> *v)` with `*v.at(i)`: read-only; `*v.at_mut(i) = x` needs a `List<int> *` | [The standard library](rationale/the-standard-library.md) |
+| `memmove(&a[i + 1], &a[i], (n - i) * sizeof a[0]); a[i] = x; n++;` after growing | `v.insert(i, x)` on a `List`, and `v.remove(i)` for the reverse | [The standard library](rationale/the-standard-library.md) |
+| `memcpy(&a[n], src, k * sizeof a[0]); n += k;` after growing | `v.extend((Slice<const int>){ src, k })` | [The standard library](rationale/the-standard-library.md) |
+| `void f(const int *a, size_t n)` | `void f(Slice<const int> a)`, called as `f(arr)` or `f(v.as_slice())`, with `a[i]` checked, `import std::slice;` | [Arrays as slices](rationale/arrays-as-slices.md) |
+| `a[i]` past `n`, found by a sanitizer or not at all | `s[i]` on a `Slice`, checked in every build; `s.data[i]` where the index is proven | [Arrays as slices](rationale/arrays-as-slices.md) |
+| `f(&a[i], n - i)` or `f(a + i, j - i)` | `f(a[i:])` or `f(a[i:j])`, checked in every build | [Arrays as slices](rationale/arrays-as-slices.md) |
+| An array of pointers to separately `malloc`ed objects, so pointers to them stay valid | `SegmentedList<T>`, whose `push` returns the element's address, `import std::list;` | [The standard library](rationale/the-standard-library.md) |
+| `struct node *next;` into an array of nodes, or `uint32_t next;` indexes with a hand-written free list | `Handle<Node> next;` into a `Pool<Node>`, `import std::pool;` | [The standard library](rationale/the-standard-library.md) |
+| `crc32(0, buf, len)` from zlib, or a hand-written FNV-1a loop | `crc32::update(0, buf, len)` with `import std::hash::crc32;`, or `hash::rapidhash(buf, len, 0)` with `import std::hash;` | [The standard library](rationale/the-standard-library.md) |
+| `qsort(a, n, sizeof a[0], cmp)` and `bsearch` | `sort::sort<int>(a, n)`, or, on an array, `a[:].sort()`, or `v.as_slice_mut().sort()`, and `size_t i, bool found = sort::search<int>(a, n, key);`, or by a comparator, inlined in its own module or with link-time optimization, `sort::sort_with<Person>(a, n, by_age)` and `sort::search_with<Person, int>(a, n, 42, age_is)`, `import std::sort;` | [The standard library](rationale/the-standard-library.md) |
+| A hand-written binary heap over an array, with sift-up and sift-down | `Heap<Node>` with `push` and `pop`, `import std::heap;`, or `heap::push_last_with` and `heap::pop_to_last_with` by a comparator over your own array | [The standard library](rationale/the-standard-library.md) |
+| `int *buf; size_t head, tail, mask;` grown with `realloc`, a ring buffer used as a queue | `Deque<int>` with `push_back` and `pop_front`, `import std::deque;` | [The standard library](rationale/the-standard-library.md) |
+| `qsort` where equal elements must keep their order, which C does not promise and glibc's merge sort happens to give | `sort::Error e = sort::sort_stable<T>(a, n, nullptr);`, `import std::sort;` | [The standard library](rationale/the-standard-library.md) |
+| `hsearch`, khash's `kh_put`, or a hand-written open-addressing table | `Map<Str, int>` with `m.insert(key)` and `m.get(key)`, `import std::map;` | [The standard library](rationale/the-standard-library.md) |
+| `tsearch` and `tfind`, BSD `tree.h`'s `RB_INSERT`, or a hand-written balanced tree | `OrderedMap<Str, int>` with `m.put(key, v)`, `m.get(key)` and `m.iter_from(key)`, `import std::ordered;` | [The standard library](rationale/the-standard-library.md) |
+| khash's `for (k = kh_begin(h); k != kh_end(h); ++k) if (kh_exist(h, k))`, or glib's `GHashTableIter` | `auto it = m.iter(); for (const Entry<K, V> *e = it.next(); e != nullptr; e = it.next())` | [The standard library](rationale/the-standard-library.md) |
+| `uint64_t bits[(n + 63) / 64]` with `bits[i / 64] \|= 1ull << (i % 64)` and a `__builtin_popcountll` loop | `BitSet` with `s.insert(i)`, `s.contains(i)` and `s.count()`, `import std::bitset;` | [The standard library](rationale/the-standard-library.md) |
+| `snprintf(buf, sizeof buf, "%.17g", x)` | `fmt::format_double(buf, x)`, shortest and exact, into a `char buf[fmt::BUFFER_SIZE]`, with `import std::fmt;` | [The standard library](rationale/the-standard-library.md) |
+| `strtod(s, &end)`, then tests of `errno` and `*end` | `double x, fmt::Error e = fmt::parse_double(text);`, exact and locale-free, with `import std::fmt;` | [The standard library](rationale/the-standard-library.md) |
+| `simdutf_validate_utf8(p, n)` from simdutf's C API | `simdutf::Utf8 text, bool ok = simdutf::validate(s);`, a checked `Utf8` and the valid prefix, `import std::text::simdutf;` | [The standard library](rationale/the-standard-library.md) |
+| `#include "geo.h"` in `shapes.h`, so that `shapes.h`'s includers get geo too | `import geo;` and `export geo;` in `shapes.cove` | [Export lines](rationale/export-lines.md) |
+| `#include "zlib.h"` in `wrap.h`, so that `wrap.h`'s includers get zlib | `export c "zlib.h";` after `import c "zlib.h";` in `wrap.cove` | [Export lines](rationale/export-lines.md) |
+| `geo_distance(a, b)` | `geo::distance(a, b)` | [Modules](rationale/modules.md) |
+| `typedef struct Vec2 Vec2;` | Not needed: `Vec2 v;` just works | [Syntax changes](rationale/syntax-changes.md) |
+| `struct Vec2 { … };` | `struct Vec2 { … }` | [Syntax changes](rationale/syntax-changes.md) |
+| Brace elision, `struct Outer o = { "one", 1, 2 };` with `e`, a struct of two members, first | `Outer o = { { "one", 1 }, 2 };`: leaving out a nested aggregate's braces is an error that names it and shows them; `{0}` stays | [Inner braces](rationale/inner-braces.md) |
+| `int a, b;` | `int a; int b;` | [Syntax changes](rationale/syntax-changes.md) |
+| `vec2_length(&v)` | `v.length()` | [Methods and impl blocks](rationale/methods-and-impl-blocks.md) |
+| `vec2_new(1, 2)` | `Vec2::new(1, 2)` | [Methods and impl blocks](rationale/methods-and-impl-blocks.md) |
+| `size_t vec_len(const Vec *v)`, a function that only reads its struct | `size_t len() const` in `impl Vec` | [Const methods](rationale/const-methods.md) |
+| `str_hash(s)` on a `const char *` | `s.hash()`, from `impl Hash for const char *` | [Generics](rationale/generics.md) |
+| `p->next->value` | `p.next.value` | [Dot through pointers](rationale/dot-through-pointers.md) |
+| `p ? p : fallback`, or a variable when `p` is a call | `p ?? fallback` | [Null-safe access](rationale/null-safe-access.md) |
+| `p && p->next ? p->next->count : 0` | `p?.next?.count ?? 0` | [Null-safe access](rationale/null-safe-access.md) |
+| `c.body.pos.x` with a plain field | `c.pos.x` with `compose Body body;` | [Composition](rationale/composition.md) |
+| `__attribute__((warn_unused_result))` | The default; opt out with `[[discardable]]` | [Must-use results](rationale/must-use-results.md) |
+| A `free` before each `return`, or `goto cleanup;` with labels in reverse order | `defer free(p);` after the allocation | [Deferred statements](rationale/deferred-statements.md) |
+| `__attribute__((cleanup(free_ptr)))` on a variable | `defer free(p);` | [Deferred statements](rationale/deferred-statements.md) |
+| `int parse(const char *s, Error *err)` | `(int, Error) parse(const char *s)` | [Multiple return values](rationale/multiple-return-values.md) |
+| A container generated by a macro, `DEFINE_STACK(int)` | `struct Stack<T> { … }` used as `Stack<int>` | [Generics](rationale/generics.md) |
+| The functions such a macro generates, `stack_int_push(&s, x)` | `s.push(x)`, from `impl<T> Stack<T>` | [Generics](rationale/generics.md) |
+| `void *` with a size and a compare callback, as in `qsort`'s `int (*)(const void *, const void *)` | `T max<T: ops::Ord>(T a, T b)`, with `impl ops::Ord for Point`, or a callback the copy can inline, `T max<T>(T a, T b, inline bool (*less)(T, T))` | [Generics](rationale/generics.md) |
+| A `void *` helper that grows a buffer through the container's address, `vec_grow(&v, sizeof(int))` | `(T *, size_t) grow<T>(T *data, size_t cap)`, called as `v.data, v.cap = grow<int>(v.data, v.cap);` | [Multiple return values](rationale/multiple-return-values.md) |
+| Forward declarations and header files | Not needed | [Modules](rationale/modules.md) |
+| `static inline` function in a header | `inline` on the function, in any module | [Inlining](rationale/inlining.md) |
+| `__attribute__((always_inline))` | `[[inline]]` before the calling statement, also for a generic's call | [Inlining](rationale/inlining.md) |
+| `va_list` with `va_start` and `va_end` boilerplate | `...args` | [Named variadic parameters](rationale/named-variadic-parameters.md) |
+| A `main` of `assert`s, or a test framework's `RUN_TEST(f)` list | `[[test]] void f()` in a `*_test.cove` file, run by `cove test` | [Tests](rationale/tests.md) |
+| A link-time `--wrap`, a function pointer kept only for tests, or `#include "x.c"` to reach statics | `test::mock(f, fake)` and `m::name` in a `*_test.cove` file | [Mocks](rationale/mocks.md) |
+| An `ASSERT_EQ` macro with a `_Generic` check of its operands, or `-Wconversion` around tests | `[[exact]]` parameters, as `test::equal` has | [Exact parameters](rationale/exact-parameters.md) |
+| A timing loop with `clock_gettime`, best-of-N repetitions and a `volatile` sink | `[[bench]]` with `std::bench`, run by `cove test --bench` | [Benchmarks](rationale/benchmarks.md) |
+| A pointer and `strlen("…")`, or a macro using `sizeof("…") - 1` | `"…"` where a `Str` is wanted, with `import std::string;` | [String literals as Str](rationale/string-literals-as-str.md) |
+| `unsigned __int128`, GCC's `__uint128_t`, or a helper header around them | `uint128_t`, built in | [128-bit integers](rationale/128-bit-integers.md) |
+| `struct { float x, y, z; }` with `vec3_add(a, b)`, or cglm's `glm_vec3_add(a, b, dest)` | `float<3>` and `a + b`, or `types::Vec3f` from `import std::types;` | [Vector types](rationale/vector-types.md) |
+| `__builtin_shufflevector(v, v, 2, 1, 0, 3)` or `_mm_shuffle_ps` | `v.zyxw`, also on an `__m128` its import lists: `import c "immintrin.h" { __m128 };` | [Vector types](rationale/vector-types.md) |
+| `_mm_movemask_ps(_mm_cmpeq_ps(a, b)) == 0xF` | `a == b`, with `__m128` listed as above | [Vector types](rationale/vector-types.md) |
+| A `#define` constant shared through a header | An exported `enum` | [Modules](rationale/modules.md) |
+| Header guards | Not needed | [Modules](rationale/modules.md) |
 
 ## Inlining where it pays
 
-`[[inline]]` forces the calls of one statement ([spec 7.5](spec.md#75-inlining)). Measure with your C compiler before keeping one, since a forced call can also make code larger and slower.
+`[[inline]]` forces the calls of one statement ([spec 7.5](spec/7-5-inlining.md)). Measure with your C compiler before keeping one, since a forced call can also make code larger and slower.
 
 **Force the fast path, not the growth path.** Mark the call every element takes, such as `push`, and leave the rare one inside it, such as `reserve`, to the compiler. clang often inlines such calls unasked; the mark makes sure of it.
 
@@ -334,4 +334,4 @@ A leaf then costs no call, only the test and its work. That helps when the calls
 
 ## Reading and debugging the generated C
 
-The generated C carries `#line` directives, so gdb, lldb and compiler errors point at your `.cove` lines. Every build includes the debug information they need, also a release build ([building programs](build.md#coveproject)). perf shows where a program spends its time, by `.cove` line, through [a converter for VS Code](profiling.md). `cove emit` writes the C to `build/<profile>/c` in a project, and to `cove-out` or the directory of `-d` for a single file, so you can read exactly what a construct became. See [the commands](build.md#commands). For VS Code, and for readable std values and Cove names in gdb, see [editors and debugging](editors.md).
+The generated C carries `#line` directives, so gdb, lldb and compiler errors point at your `.cove` lines. Every build includes the debug information they need, also a release build ([building programs](build/projects.md#coveproject)). perf shows where a program spends its time, by `.cove` line, through [a converter for VS Code](profiling.md). `cove emit` writes the C to `build/<profile>/c` in a project, and to `cove-out` or the directory of `-d` for a single file, so you can read exactly what a construct became. See [the commands](build/commands.md#commands). For VS Code, and for readable std values and Cove names in gdb, see [editors and debugging](editors.md).

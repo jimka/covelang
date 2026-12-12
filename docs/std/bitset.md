@@ -95,7 +95,7 @@ C compiler's choice. The costs are the work of each method's body.
 | `s == o`, `s != o` | whether the two sets have the same size and the same elements, through `ops::Eq` | a compare of the sizes, then `memcmp` | must use |
 
 - An integer passed to `insert`, `remove`, `flip` or `contains` must be below `size()`, which a debug `assert` checks;
-  `NDEBUG`, which a project's release build defines by default ([building programs](../build.md#coveproject)),
+  `NDEBUG`, which a project's release build defines by default ([building programs](../build/projects.md#coveproject)),
   removes it, and a read or write past the range is then undefined. None of them grows the set: `resize` does.
 - `union_with`, `intersect_with`, `difference_with` and `is_subset` take a set of the same size, checked by a debug
   `assert` only; `s.union_with(&s)` is allowed. `==` compares the sizes first, so sets of two sizes are unequal.
@@ -107,12 +107,12 @@ C compiler's choice. The costs are the work of each method's body.
   set or be freed. `free()` leaves it of size 0 and reusable, and a second `free()` does nothing. The allocator must
   outlive the set.
 - A set of fixed size is a `BitSet` resized once, from an arena when it must not touch the heap: `BitSet<N>` needs
-  integer type parameters, which are deferred ([spec section 9](../spec.md#9-open-questions)).
+  integer type parameters, which are deferred ([spec section 9](../spec/9-open-questions.md)).
 - `size()`, `contains`, `count()`, `find`, `iter()`, `is_subset` and `==` may be called on a `const` value; the
   others change the set ([the rules](README.md#rules-for-every-module)).
 - On x86-64, `count()` asks the processor for `vpopcntq` or AVX2 where the flags leave the choice open, and
   `-DCOVE_STD_NO_RUNTIME_SIMD` in `[build]`'s `cflags` turns the asking off
-  ([Instruction sets](../build.md#instruction-sets)).
+  ([Instruction sets](../build/compiling.md#instruction-sets)).
 
 ## How it works
 
@@ -133,7 +133,7 @@ and 252,000 to 256,000 against 217,000 to 225,000 with `x86-64-v3` (plan std-bit
 use as a `Slice<const uint64_t>` ([std::slice](slice.md)). On x86-64 its target file compiles three kernels into every
 build: Harley–Seal's carry-save adders over 32-byte vectors, which add 16 vectors so that only one in 16 needs a
 population count, once in SSE2 pairs and once in AVX2 registers, and AVX-512's `vpopcntq`. It chooses among them as
-[Instruction sets](../build.md#instruction-sets) says: the flags' widest where they enable VPOPCNTDQ, else the widest
+[Instruction sets](../build/compiling.md#instruction-sets) says: the flags' widest where they enable VPOPCNTDQ, else the widest
 the processor runs, unless the build defines `COVE_STD_NO_RUNTIME_SIMD`. Elsewhere `std::bitset::popcount::portable`, a
 popcount per word, which the C compiler turns into Neon's `cnt` on AArch64, runs.
 

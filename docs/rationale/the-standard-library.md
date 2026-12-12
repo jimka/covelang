@@ -1,0 +1,55 @@
+# The standard library
+
+`std` has these modules, each documented in [the reference](../std/README.md):
+
+- `std::libc`: the C standard library.
+- `std::types`: the type names and their limits, with names for vector types.
+- `std::io`: files and streams, as methods on `FILE`.
+- `std::fs`: the file system, by path.
+- `std::string`: byte strings.
+- `std::text`: UTF-8 and ASCII over byte strings, with `std::text::simdutf`, the simdutf binding.
+- `std::error`: the error type.
+- `std::mem`: allocation.
+- `std::slice`: typed arrays as a pointer and a length.
+- `std::list`: containers.
+- `std::pool`: handles and slot pools.
+- `std::heap`: priority queues.
+- `std::deque`: a double-ended queue in one ring buffer.
+- `std::hash`: hashing.
+- `std::sort`: sorting and binary search.
+- `std::map`: hash maps.
+- `std::set`: hash sets.
+- `std::ordered`: ordered maps and sets.
+- `std::bitset`: bit sets.
+- `std::fmt`: numbers as text and back.
+- `std::test`: what unit tests call.
+- `std::bench`: what benchmarks call.
+
+```cove
+// fileio.cove
+import std::io;
+
+int main() {
+    stdout.write_line("hi");
+    return stdout.flush().failed();
+}
+```
+```c
+// generated C, abridged
+[[maybe_unused]] static inline struct std__error__Error std__io__File__flush__inline__(std__io__File *self) {
+    return fflush(self) == EOF ? std__error__from_errno__inline__() : (struct std__error__Error){};
+}
+int main(void) {
+    std__io__File__write_line__inline__(stdout, (struct std__string__Str){ "hi", sizeof("hi") - 1 });
+    return std__error__Error__failed__inline__((struct std__error__Error[1]){ std__io__File__flush__inline__(stdout) });
+}
+```
+
+**Why.** The standard library follows one rule: a wrapper is its C call and a test of its result, and checks, locks or allocates nothing more. A `FileWriter` is a buffer, not a wrapper: it calls stdio, and so locks its stream, only when it drains. The functions of `std::io` are `inline`, so `stdout.flush()` costs what `fflush(stdout)` and a test of its result cost.
+
+**Cost.** None beyond the C call and the test of its result that C code makes anyway, from `-O1` up. `errno` is read only after a failure, `ferror` only after a read reports end of file or an error, and `open_file`'s `Mode` is one load from a table. At `-O0` a file that calls a wrapper keeps a copy of it. A module you do not import adds nothing. `inline` is a hint, so what to inline is still the C compiler's choice.
+
+**Not chosen.**
+
+- A runtime with buffering, locking or allocated error objects of its own: it would make every program pay for what some need. `FileWriter`'s buffer is the caller's, used only by a program that asks for it.
+- A profile key for turning run-time SIMD selection off: std's target files already choose by `#if` on the compiler's macros. A build's `cflags` reach both the C compiler and the `#if` lines, so `-DCOVE_STD_NO_RUNTIME_SIMD` needs no compiler change. A key would add driver code only to pass the same `-D` on.

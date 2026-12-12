@@ -4,11 +4,11 @@
 
 `std::types` is the basic type names and their limits. `std::types::integer` passes on the integer types of `stdint.h`
 and `stddef.h` with their limits and those of `limits.h`, `std::types::floating` passes on `float.h`'s limits, and
-`std::types::vector` declares names for the common vector types ([spec 7.11](../spec.md#711-vector-types)).
+`std::types::vector` declares names for the common vector types ([spec 7.11](../spec/7-11-vector-types.md)).
 `import std::types;` brings all three, and each submodule may be imported alone. The C names are visible unqualified and
 as `types::INT32_MAX`; the vector names are `types::Vec4f`, or unqualified through a list,
 `import std::types { Vec4f };`. `int128_t` and `uint128_t` need no import
-([spec 7.10](../spec.md#710-128-bit-integers)); for `inttypes.h`'s `PRId64` and its functions, import
+([spec 7.10](../spec/7-10-128-bit-integers.md)); for `inttypes.h`'s `PRId64` and its functions, import
 `std::libc::stdint`. When the importing file already binds a module named `types`, import this one under another name:
 `import std::types as basic;`.
 
@@ -74,7 +74,7 @@ A SIMD name is `Vec`, the lane count, then `u` unsigned, `i` signed or `f` float
 of `float`, `double`, `int32_t` and `uint32_t`, and the lane types are `stdint.h`'s, so `int64_t` lanes are the same
 type as a user's `int64_t` lanes on every target.
 
-Typedefs are transparent ([spec 7.11](../spec.md#711-vector-types)), so a name is the same type as every vector of its
+Typedefs are transparent ([spec 7.11](../spec/7-11-vector-types.md)), so a name is the same type as every vector of its
 lane type and count: `Vec4f` is `Vec4f32`, `immintrin.h`'s `__m128` and a user's own `float<4>`, and `Vec2d` is
 `Vec2f64`. They share impls and generic copies. `Vec3f` and `Vec4f` are two types, 3 lanes against 4.
 
@@ -84,7 +84,7 @@ the mask of its lane width and count: `types::Vec2i64 m = d < 2;` for a `Vec2f64
 not a pointer to the other.
 
 A 3-lane vector is stored as 4 lanes (`Vec3f` takes 16 bytes, `Vec3d` 32), so keep packed points in `float[3]` or a
-struct ([spec 7.11](../spec.md#711-vector-types), Three lanes).
+struct ([spec 7.11](../spec/7-11-vector-types.md), Three lanes).
 
 Without AVX in the C flags, the C compiler splits a 32-byte vector into two 16-byte registers.
 

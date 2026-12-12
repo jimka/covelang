@@ -4,10 +4,10 @@
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 """
-An MCP server over `cove query` (docs/build.md, For AI agents): it reads JSON-RPC messages, one per line, on stdin and
-writes its answers, one per line, on stdout, offering a tool per query kind, so that an AI agent asks about the names
-of a Cove program in one call instead of grepping and reading files. Installed as cove-mcp; needs Python 3.9 or later
-and only its standard library.
+An MCP server over `cove query` (docs/build/queries.md, For AI agents): it reads JSON-RPC messages, one per line, on
+stdin and writes its answers, one per line, on stdout, offering a tool per query kind, so that an AI agent asks about
+the names of a Cove program in one call instead of grepping and reading files. Installed as cove-mcp; needs Python 3.9
+or later and only its standard library.
 """
 
 import json

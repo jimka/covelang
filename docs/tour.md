@@ -23,7 +23,7 @@ $ cove run hello.cove
 Hello, Cove
 ```
 
-With `#!/usr/bin/env -S cove run` as its first line and `chmod +x hello.cove`, the file runs as `./hello.cove`, or as `./hello` when it is named without `.cove` ([Scripts](build.md#scripts)).
+With `#!/usr/bin/env -S cove run` as its first line and `chmod +x hello.cove`, the file runs as `./hello.cove`, or as `./hello` when it is named without `.cove` ([Scripts](build/commands.md#scripts)).
 
 A program with several files is easier to build as a project: `cove init hello` creates one, and `cove run` inside it builds and runs it. See [Building Cove Programs](build.md).
 
@@ -95,9 +95,9 @@ The rules worth remembering:
 - **Each module is its own namespace.** Two modules can both export a `distance`; you tell them apart by qualification.
 - **A module name only counts before `::`.** After `import util::io;` you can still have a variable, function or local called `io`; `io::answer()` always means the module.
 - **No forward declarations or headers.** Modules can even import each other in a cycle; the compiler gathers all declarations before checking bodies.
-- **Imports are not transitive,** unless passed on. If `main` uses something from `util::mathx`, it imports it directly. A module can pass one on instead, with an export line after its imports: with `import util::mathx;` and `export util::mathx;` in `geo`, a file that imports `geo` reaches mathx's names as `geo::name`, can call its methods, and sees the C names mathx passes on. An export list passes on only the names it lists: with `import geo { Vec2, distance };` and `export { Vec2, distance };` in a module `shapes`, a file that imports `shapes` reaches `shapes::Vec2` and `shapes::distance`, and can still call Vec2's methods, but no other name of `geo`; `shapes` uses the two unqualified, as its list binds them ([spec 2.2](spec.md#22-visibility)).
-- **No macros of your own.** A Cove file has no `#define`: write a constant as `constexpr` or an `enum`, a function-like macro as an `inline` function or a generic, a type as a `typedef`. Macros belong in C headers, which you bring in with `import c` ([spec 2.4](spec.md#24-c-headers-and-the-preprocessor)).
-- **A module can have a version per architecture.** Beside `geo.cove`, a `geo.x86_64.cove` replaces it when the build targets x86-64, so it can use that architecture's intrinsics while other targets keep `geo.cove` ([spec 2.7](spec.md#27-target-files)).
+- **Imports are not transitive,** unless passed on. If `main` uses something from `util::mathx`, it imports it directly. A module can pass one on instead, with an export line after its imports: with `import util::mathx;` and `export util::mathx;` in `geo`, a file that imports `geo` reaches mathx's names as `geo::name`, can call its methods, and sees the C names mathx passes on. An export list passes on only the names it lists: with `import geo { Vec2, distance };` and `export { Vec2, distance };` in a module `shapes`, a file that imports `shapes` reaches `shapes::Vec2` and `shapes::distance`, and can still call Vec2's methods, but no other name of `geo`; `shapes` uses the two unqualified, as its list binds them ([spec 2.2](spec/2-modules.md#22-visibility)).
+- **No macros of your own.** A Cove file has no `#define`: write a constant as `constexpr` or an `enum`, a function-like macro as an `inline` function or a generic, a type as a `typedef`. Macros belong in C headers, which you bring in with `import c` ([spec 2.4](spec/2-modules.md#24-c-headers-and-the-preprocessor)).
+- **A module can have a version per architecture.** Beside `geo.cove`, a `geo.x86_64.cove` replaces it when the build targets x86-64, so it can use that architecture's intrinsics while other targets keep `geo.cove` ([spec 2.7](spec/2-modules.md#27-target-files)).
 
 Under the hood, `geo::distance` is an ordinary C function named `geo__distance`.
 
@@ -176,7 +176,7 @@ void finish(Doc *doc) {
 - `.` still never tests: `doc?.meta.title` tests `doc` but not `meta`.
 - A chain that gives an `int` needs `??` or `&`: `int n = doc?.meta?.pages;` is an error, because there is no `int` to give when a test fails.
 
-Each tested value is stored once in a temporary, so a call in the chain runs once, and the C is the `if` you would have written. The rules are in [spec 4.4](spec.md#44-null-safe-access).
+Each tested value is stored once in a temporary, so a call in the chain runs once, and the C is the `if` you would have written. The rules are in [spec 4.4](spec/4-member-access-and-auto-deref.md#44-null-safe-access).
 
 ## 4. Traits and extension methods
 
@@ -283,7 +283,7 @@ impl Hash for const char * {
 }
 ```
 
-An impl of a `std::ops` trait for one is an error, since C already defines their operators. The rules are in [spec 3.8](spec.md#38-impls-on-built-in-and-pointer-types).
+An impl of a `std::ops` trait for one is an error, since C already defines their operators. The rules are in [spec 3.8](spec/3-impl-blocks-and-traits.md#38-impls-on-built-in-and-pointer-types).
 
 ## 5. Composition
 
@@ -430,7 +430,7 @@ int main() {
 }
 ```
 
-The rules for jumps and names are in [spec 7.12](spec.md#712-deferred-statements).
+The rules for jumps and names are in [spec 7.12](spec/7-12-deferred-statements.md).
 
 ## 7. Working with C
 
@@ -469,11 +469,11 @@ int main() {
 
 Each function that can fail returns its values, then an `io::Error` ([std::error](std/error.md)'s `Error`), tested with `e.failed()`. End of file stays C's `EOF`, an empty line or a short count and is not an error. The writes may be called as statements, dropping their `Error`. Text is a `Str` (below), so a literal is written with its length known; a C string `p` is written as `io::write(string::view(p))`, and `file.read_line(buffer, sizeof buffer)` returns the line as an `io::Str`. A path is a `Str` too: `"notes.txt"` converts, and a C string is passed as `argv[1].to_str()`. `import std::fs;` removes and renames files, with `fs::remove(path)` and `fs::rename(old_path, new_path)`. Many small writes go faster through `io::FileWriter`, which copies them into a buffer of yours and writes the stream when it fills, or at `flush()`.
 
-- **Strings:** `import std::string;` gives `Str`, a view of bytes, and `String`, which owns them and is null-terminated; growth returns an `Error` of `std::error` when memory runs out, and `String::make(&alloc)` takes an allocator of `std::mem`. `std::text::utf8` and `std::text::ascii` work on `Str`. [The reference](std/string.md) has the details. A string literal becomes a `Str` wherever a `Str` is wanted, with its length counted at compile time: `Str key, Str value, bool found = line.cut("=");`. Elsewhere it stays a C string ([spec 7.7](spec.md#77-string-literals-as-str)); a C string becomes a view with `argv[1].to_str()`. Two `String`s order with `<`, by their bytes. To build text from many pieces, a `Builder` appends with nothing to check after each piece: it keeps its first failure, and you check `b.error()`, or the `Error` of `b.finish()`, which hands the text to a `String`, once at the end.
+- **Strings:** `import std::string;` gives `Str`, a view of bytes, and `String`, which owns them and is null-terminated; growth returns an `Error` of `std::error` when memory runs out, and `String::make(&alloc)` takes an allocator of `std::mem`. `std::text::utf8` and `std::text::ascii` work on `Str`. [The reference](std/string.md) has the details. A string literal becomes a `Str` wherever a `Str` is wanted, with its length counted at compile time: `Str key, Str value, bool found = line.cut("=");`. Elsewhere it stays a C string ([spec 7.7](spec/7-7-string-literals-as-str.md)); a C string becomes a view with `argv[1].to_str()`. Two `String`s order with `<`, by their bytes. To build text from many pieces, a `Builder` appends with nothing to check after each piece: it keeps its first failure, and you check `b.error()`, or the `Error` of `b.finish()`, which hands the text to a `String`, once at the end.
 
 - **Memory:** `import std::mem::arena;` gives `Arena`, which allocates by moving a pointer through one large reservation: `Node *n = arena.make<Node>();`, and `arena.reset(mark)` frees everything allocated after `arena.mark()` at once. `Str name = arena.copy_str(s);` keeps a string's bytes in the arena. `std::mem`'s `Allocator` is what std's containers take to allocate. [The reference](std/mem.md) has the details.
 
-- **Containers:** `import std::list;` gives `List<T>`, a growable array, and `SmallList<T, C>`, which keeps `sizeof(C)` elements inline first (`SmallList<int, list::Cap8>`). `List<int> v = {};` is empty and allocates from the heap; `v.push(x)` returns an `Error` you must use, `v.len()` is the length and `v.data()[i]` an element, and `*v.at_mut(i) = x` changes one: the plain accessors are read-only, their `_mut` twins writable. `v.insert(i, x)`, `v.remove(i)`, `v.extend(s)` with a `Slice`, `v.truncate(n)`, `v.resize(n, x)` and `v.last()` edit it. `v.as_slice()` gives the elements as a read-only `Slice<const int>`, a pointer and a length, and `v.as_slice_mut()` as a `Slice<int>`, the way std passes arrays ([std::slice](std/slice.md)). An array converts to a `Slice` where one is wanted, `total(counts)`, a `Slice<int>` to a `Slice<const int>`, and `s[i]` reads element `i`, checked in every build, and `counts[1:3]` is a slice of elements 1 and 2 ([spec 7.14](spec.md#714-arrays-as-slices)). `v.iter()` walks it the same way as a map, below. `SegmentedList<T>` never moves its elements, so `push` returns an address you can keep. [The reference](std/list.md) has the details.
+- **Containers:** `import std::list;` gives `List<T>`, a growable array, and `SmallList<T, C>`, which keeps `sizeof(C)` elements inline first (`SmallList<int, list::Cap8>`). `List<int> v = {};` is empty and allocates from the heap; `v.push(x)` returns an `Error` you must use, `v.len()` is the length and `v.data()[i]` an element, and `*v.at_mut(i) = x` changes one: the plain accessors are read-only, their `_mut` twins writable. `v.insert(i, x)`, `v.remove(i)`, `v.extend(s)` with a `Slice`, `v.truncate(n)`, `v.resize(n, x)` and `v.last()` edit it. `v.as_slice()` gives the elements as a read-only `Slice<const int>`, a pointer and a length, and `v.as_slice_mut()` as a `Slice<int>`, the way std passes arrays ([std::slice](std/slice.md)). An array converts to a `Slice` where one is wanted, `total(counts)`, a `Slice<int>` to a `Slice<const int>`, and `s[i]` reads element `i`, checked in every build, and `counts[1:3]` is a slice of elements 1 and 2 ([spec 7.14](spec/7-14-arrays-as-slices.md)). `v.iter()` walks it the same way as a map, below. `SegmentedList<T>` never moves its elements, so `push` returns an address you can keep. [The reference](std/list.md) has the details.
 
 - **Pools:** `import std::pool;` gives `Pool<T>` and `Handle<T>`, a 4-byte link to an item in the pool that copies freely: a list node holds `Handle<Node> next;` instead of `Node *next;`. `Handle<Node> h, Error e = p.add(node);` adds an item, `p.at(h)` reads its item and `p.at_mut(h)` changes it, and `p.remove(h)` frees its slot for reuse. [The reference](std/pool.md) has the details.
 - **Priority queues:** `import std::heap;` gives `Heap<T>`, which gives the least element first by the element's `ops::Ord`: `Heap<int> h = {};` is empty, `h.push(x)` returns an `Error` you must use, `int x, bool any = h.pop();` takes the least element out, and `h.peek()` reads it, null when the heap is empty. `Heap<heap::Reverse<int>>` gives the greatest first. [The reference](std/heap.md) has the details.
@@ -519,7 +519,7 @@ int main() {
 
 `[[inline]]` reports a call it cannot inline, such as one of the variadic `stdout.printf`. It forces a generic's call too, as in `[[inline]] list::Error e = v.push(x);`; [From C to Cove](from-c.md#inlining-where-it-pays) shows where that pays.
 
-- **Vector types:** a lane type with a lane count, `float<4>`, gives the C compiler's SIMD vectors, also without a typedef, which a header's `__m128` already is once its import lists it (`import c "immintrin.h" { __m128 };`), with C's operators lane by lane, swizzles, and methods through `impl Vec3` as for `int`. `std::types` names the common ones, `types::Vec3f` and `types::Vec16u8` among them. A 3-lane vector takes 16 bytes, so keep packed data in `float[3]`; the rules are in [spec 7.11](spec.md#711-vector-types).
+- **Vector types:** a lane type with a lane count, `float<4>`, gives the C compiler's SIMD vectors, also without a typedef, which a header's `__m128` already is once its import lists it (`import c "immintrin.h" { __m128 };`), with C's operators lane by lane, swizzles, and methods through `impl Vec3` as for `int`. `std::types` names the common ones, `types::Vec3f` and `types::Vec16u8` among them. A 3-lane vector takes 16 bytes, so keep packed data in `float[3]`; the rules are in [spec 7.11](spec/7-11-vector-types.md).
 
 ```cove
 typedef float<2> Vec2;
@@ -566,7 +566,7 @@ int n = box::top<int>(&s);                                // 7
 const char *word = box::max<const char *>("pear", "apple", less_str);
 ```
 
-Cove makes one copy of `push` for each type it is used with, `box__push__int` here, and one struct per instance, `struct box__Stack__int`, so `Stack<int>` costs what a hand-written stack of `int` costs. A generic body is checked once, for every type at once: it can copy, assign, take the address of and take the size of a `T`, but not add or compare two of them, which is why `max` takes a `less` function; a bound lifts that, as [Bounds and operators](#bounds-and-operators) shows. A type argument keeps its qualifiers, so `push<const int>(&s, 3)` is an error at the call, since `push` assigns to a `T`. `inline` on `less` gives each function passed there a copy of `max` of its own, `box__max__const_char_ptr__fn__main__less_str` here, so the C compiler can inline it however many functions a module passes; a variable passed there calls the shared copy. The rules are in [spec 8](spec.md#8-generics).
+Cove makes one copy of `push` for each type it is used with, `box__push__int` here, and one struct per instance, `struct box__Stack__int`, so `Stack<int>` costs what a hand-written stack of `int` costs. A generic body is checked once, for every type at once: it can copy, assign, take the address of and take the size of a `T`, but not add or compare two of them, which is why `max` takes a `less` function; a bound lifts that, as [Bounds and operators](#bounds-and-operators) shows. A type argument keeps its qualifiers, so `push<const int>(&s, 3)` is an error at the call, since `push` assigns to a `T`. `inline` on `less` gives each function passed there a copy of `max` of its own, `box__max__const_char_ptr__fn__main__less_str` here, so the C compiler can inline it however many functions a module passes; a variable passed there calls the shared copy. The rules are in [spec 8](spec/8-generics.md).
 
 ### Methods on generic structs
 
@@ -668,7 +668,7 @@ impl Stack<char> {
 }
 ```
 
-`s.push(4)` calls the copy `stack__Stack__push__int`, and `s.total()` the one function of `impl Stack<int>`. The rules, including the signature a replacing function must keep, are in [spec 8.6](spec.md#86-generic-impls).
+`s.push(4)` calls the copy `stack__Stack__push__int`, and `s.total()` the one function of `impl Stack<int>`. The rules, including the signature a replacing function must keep, are in [spec 8.6](spec/8-generics.md#86-generic-impls).
 
 ### Bounds and operators
 
@@ -769,7 +769,7 @@ impl show::Show for Stack<int> {
 }
 ```
 
-Now `a == b` works on two `Stack<int>`, since `int` is `Eq`, and `Sorted<Vec2>` is an error when `Vec2` has no `Ord` impl. The rules are in [spec 8.7](spec.md#87-bounds) and [spec 8.8](spec.md#88-operator-traits), and the operator traits in [std::ops](std/ops.md).
+Now `a == b` works on two `Stack<int>`, since `int` is `Eq`, and `Sorted<Vec2>` is an error when `Vec2` has no `Ord` impl. The rules are in [spec 8.7](spec/8-generics.md#87-bounds) and [spec 8.8](spec/8-generics.md#88-operator-traits), and the operator traits in [std::ops](std/ops.md).
 
 ## 9. Putting it together
 
@@ -823,7 +823,7 @@ import std::test;
 }
 ```
 
-`cove test` runs each test in a process of its own and shows a failed check's file, line, text and values ([std::test](std/test.md), [Testing](build.md#testing)).
+`cove test` runs each test in a process of its own and shows a failed check's file, line, text and values ([std::test](std/test.md), [Testing](build/testing.md#testing)).
 
 A test can replace a function for the rest of its process, and reach a module's statics. If `geo.cove` has
 `long uptime() { return time(nullptr) - 100; }`, this test fixes the clock:

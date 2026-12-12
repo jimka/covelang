@@ -108,12 +108,12 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
   ask the processor for one wider than the flags enable, unless the build defines `COVE_STD_NO_RUNTIME_SIMD`. The code
   is in leaf modules such as `std::map::group` that pass on a `portable` submodule and have target files of the same
   names; import the `portable` submodule to get the portable code on any target, and see [Instruction
-  sets](../build.md#instruction-sets) for the flags and the macro.
+  sets](../build/compiling.md#instruction-sets) for the flags and the macro.
 - Every module is one more header context to read when the header cache misses, and a module with nothing to
   compile adds no C file.
 - Doc comments: every declaration has one, module-level declarations, impl functions, trait functions, fields and
   enumerators, statics and `_` fields included, which the VS Code extension shows on hover and in completion
-  ([editors](../editors.md#navigation-hover-and-colours)). It is a `/** … */` block directly above the declaration, or,
+  ([editors](../editors/checking-and-navigation.md#navigation-hover-and-colours)). It is a `/** … */` block directly above the declaration, or,
   for a field, an enumerator or a one-line declaration in a group (a typedef, a one-line struct or impl), a `//`
   comment at the end of its line. Its first sentence says what the symbol is or does, for its caller; the contract
   follows: what it returns on failure, who owns what, how long a pointer stays valid, preconditions and which builds

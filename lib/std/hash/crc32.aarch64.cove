@@ -4,7 +4,7 @@
 
 // std::hash::crc32 on AArch64: zlib's CRC-32 by the CRC32 instructions, which compute its polynomial, when the build's
 // flags enable them (-march=armv8-a+crc, or Armv8.1 and later), else std::hash::crc32::portable's tables; see
-// docs/std/hash.md and the Instruction sets section of docs/build.md in the Cove repository.
+// docs/std/hash.md and the Instruction sets section of docs/build/compiling.md in the Cove repository.
 import std::libc::stddef { size_t };
 import std::libc::stdint;
 import std::libc::string;

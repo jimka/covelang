@@ -16,10 +16,10 @@
 
 #include "support/diag.h"
 
-// The extract query (docs/build.md, The extract query). Expressions record one place, their operator's for binary
-// forms, and no end, so a selection is matched by its first token and its last token that is not a closing bracket,
-// lexed from the function body's `{`, against the smallest and largest place in each expression's subtree, searched
-// from each statement's own expressions down.
+// The extract query (docs/build/editor-index.md, The extract query). Expressions record one place, their operator's for
+// binary forms, and no end, so a selection is matched by its first token and its last token that is not a closing
+// bracket, lexed from the function body's `{`, against the smallest and largest place in each expression's subtree,
+// searched from each statement's own expressions down.
 
 namespace cove {
 
@@ -257,7 +257,8 @@ void refuse(std::ostream &out, std::string_view message) {
 
 /**
  * Why the expression `found` names cannot become a variable before `before`, the statement it is in or the `for` of
- * whose first clause it is, in the order of docs/editors.md's list; empty when it can.
+ * whose first clause it is, in the order of the list in docs/editors/refactoring.md, Extracting a variable; empty when
+ * it can.
  *
  * @param holder - the statement one of whose own expressions holds the selection.
  * @param path - the statements around `before`, innermost last.
@@ -538,8 +539,8 @@ std::string collect_locals(const Module &module, uint32_t begin, uint32_t end, c
 }
 
 /**
- * Why bytes `begin` to `end` cannot become a function, in the order of docs/editors.md's list; empty when they can,
- * with what moves in `moved`.
+ * Why bytes `begin` to `end` cannot become a function, in the order of the list in docs/editors/refactoring.md,
+ * Extracting a function; empty when they can, with what moves in `moved`.
  */
 std::string function_refusal(const Module &module, const std::string &root, uint32_t begin, uint32_t end,
                              Moved &moved) {

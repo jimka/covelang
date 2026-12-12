@@ -1,6 +1,6 @@
 # Enum types
 
-Each enum's underlying type is recorded once, on its tag, and every rule reads it: a fixed type as written, any other the one clang chooses with the build's flags, which Cove asks libclang; an enumeration constant's own type is C23's. Rules: [spec 7.4](../../docs/spec.md#74-lowering), [7.13](../../docs/spec.md#713-exact-parameters).
+Each enum's underlying type is recorded once, on its tag, and every rule reads it: a fixed type as written, any other the one clang chooses with the build's flags, which Cove asks libclang; an enumeration constant's own type is C23's. Rules: [spec 7.4](../../docs/spec/7-4-lowering.md), [7.13](../../docs/spec/7-13-exact-parameters.md).
 
 ## Decisions
 

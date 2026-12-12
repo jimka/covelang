@@ -2,11 +2,11 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// Change Signature (docs/editors.md, Changing a signature): one input box holds a function's parameter list, matched
-// by name to the old one; the parameter lists of the declarations of its group and the argument lists of every call
-// the indexes record, with their items, receivers and effects from the index's `list` and `item` lines, are rewritten,
-// inner calls first, once a check of the changed text finds no new error; places it cannot update are listed in one
-// dialog first.
+// Change Signature (docs/editors/refactoring.md, Changing a signature): one input box holds a function's parameter
+// list, matched by name to the old one; the parameter lists of the declarations of its group and the argument lists of
+// every call the indexes record, with their items, receivers and effects from the index's `list` and `item` lines, are
+// rewritten, inner calls first, once a check of the changed text finds no new error; places it cannot update are listed
+// in one dialog first.
 'use strict';
 
 const path = require('path');

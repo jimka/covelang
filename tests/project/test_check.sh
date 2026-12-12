@@ -4,8 +4,8 @@
 
 source "$(dirname "$0")/lib.sh"
 
-# cove check (docs/build.md, Checking): what cove emit reports, every function body's errors, the test build with
-# --tests, and nothing written but the caches of libclang's answers.
+# cove check (docs/build/commands.md, Checking): what cove emit reports, every function body's errors, the test build
+# with --tests, and nothing written but the caches of libclang's answers.
 
 # outputs: each file under build/ with its time, but the caches, which a check may rewrite.
 outputs() {
@@ -188,7 +188,7 @@ fails "source/extra_test.cove:3:32: error: expected an expression, found ';'" "$
 fails "source/extra_test.cove:3:32" timeout 20 flock build/debug-test.lock "$COVE" check --tests
 [ "$status" -eq 1 ]
 
-# A single file: nothing beside it; its header cache is cove run's (docs/build.md, Checking).
+# A single file: nothing beside it; its header cache is cove run's (docs/build/commands.md, Checking).
 mkdir loose
 printf 'import c "stdio.h";\n\nint main() {\n    return 0;\n}\n' >loose/one.cove
 (cd loose && XDG_CACHE_HOME="$PWD/../cache" "$COVE" check one.cove)

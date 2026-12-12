@@ -1,6 +1,6 @@
 # Profiling Cove Programs
 
-Cove has no profiler of its own and needs none. Every build carries debug information that names `.cove` files and lines ([cove.project](build.md#coveproject)), Linux perf samples the program, `cove-perf2cpuprofile` turns perf's text into a `.cpuprofile` file, and VS Code shows it: a table of functions with the Cove names that the build's names file gives, and a time above each sampled line of your source.
+Cove has no profiler of its own and needs none. Every build carries debug information that names `.cove` files and lines ([cove.project](build/projects.md#coveproject)), Linux perf samples the program, `cove-perf2cpuprofile` turns perf's text into a `.cpuprofile` file, and VS Code shows it: a table of functions with the Cove names that the build's names file gives, and a time above each sampled line of your source.
 
 ## What you need
 
@@ -13,7 +13,7 @@ Cove has no profiler of its own and needs none. Every build carries debug inform
     ```
 
 - perf profiles your own programs in user space when `kernel.perf_event_paranoid` is 2 or less. Some distributions set a higher value; `sudo sysctl kernel.perf_event_paranoid=2` lowers it until the next reboot.
-- The container image holds the converter and Python 3 but not perf ([Container images](build.md#container-images)): record on your own machine.
+- The container image holds the converter and Python 3 but not perf ([Container images](build/container-images.md)): record on your own machine.
 
 ## Recording a profile
 
@@ -41,13 +41,13 @@ The viewer opens as a table of functions with their own ("self") and total time.
 
 The times are the run's length shared out in proportion to the samples, as `perf report` counts them. The samples of every thread go into one tree.
 
-Each frame's names come from the names file beside the executable or library that holds its code, `<executable>.cove-names`, which every build of a Cove executable writes ([cove.project](build.md#coveproject)). It lists each function and copy under its C name with its Cove name and definition line. A name the file does not list, and every name of a library without one, keeps its C name:
+Each frame's names come from the names file beside the executable or library that holds its code, `<executable>.cove-names`, which every build of a Cove executable writes ([cove.project](build/projects.md#coveproject)). It lists each function and copy under its C name with its Cove name and definition line. A name the file does not list, and every name of a library without one, keeps its C name:
 
 | Symbol in the executable | Shown as | Why |
 |---|---|---|
 | `geo__Vec__weight` | `geo::Vec::weight` | a method of `impl Vec` in module `geo` |
-| `geo__twice__inline__`, `geo__twice__always_inline__` | `geo::twice` | inline copies merge with their function ([spec 7.5](spec.md#75-inlining)) |
-| `geo__sum` above `geo__sum__va__` | `geo::sum`, twice in a row | a named variadic function's wrapper, then the variant that holds its body ([spec 7.6](spec.md#76-named-variadic-parameters)) |
+| `geo__twice__inline__`, `geo__twice__always_inline__` | `geo::twice` | inline copies merge with their function ([spec 7.5](spec/7-5-inlining.md)) |
+| `geo__sum` above `geo__sum__va__` | `geo::sum`, twice in a row | a named variadic function's wrapper, then the variant that holds its body ([spec 7.6](spec/7-6-named-variadic-parameters.md)) |
 | `box__max__int`, `box__Stack__push__int` | `box::max<int>`, `box::Stack<int>::push` | a generic's copy, with its type arguments |
 | `main` | `main::main` | the program's `main` in module `main` |
 | `geo__sum.constprop.0` | `geo::sum` | a compiler's clone merges with its function |
@@ -69,7 +69,7 @@ Each frame's names come from the names file beside the executable or library tha
     ldflags = ["-fsanitize=address,undefined"]
     ```
 
-    A report reads like `source/main.cove:5:14: runtime error: signed integer overflow: …`: the line is Cove's, the column the generated C's. For tests, see [Testing](build.md#testing).
+    A report reads like `source/main.cove:5:14: runtime error: signed integer overflow: …`: the line is Cove's, the column the generated C's. For tests, see [Testing](build/testing.md#testing).
 
 ## Limits
 

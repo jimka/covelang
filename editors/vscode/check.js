@@ -4,7 +4,7 @@
 
 // Diagnostics as you type and on save: `cove check --index` of the editor's text, unsaved files included, on an edited
 // file's project, or on the file alone, with its errors and warnings shown in the editor and the Problems view
-// (docs/build.md, Checking), and its index given to index.js.
+// (docs/build/commands.md, Checking), and its index given to index.js.
 'use strict';
 
 const childProcess = require('child_process');

@@ -9,12 +9,12 @@
 
 #include "program.h"
 
-// Unused imports (docs/build.md, warn_unused_imports): the module imports of the source root's files that nothing in
-// the file uses, found once after an error-free check for the warning and for the editor index alike.
+// Unused imports (docs/build/projects.md, warn_unused_imports): the module imports of the source root's files that
+// nothing in the file uses, found once after an error-free check for the warning and for the editor index alike.
 
 namespace cove {
 
-/** An unused import, or an unused entry of a used import (docs/build.md, warn_unused_imports). */
+/** An unused import, or an unused entry of a used import (docs/build/projects.md, warn_unused_imports). */
 struct UnusedImport {
     const Module *module = nullptr;
     const Import *import = nullptr;

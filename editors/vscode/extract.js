@@ -2,10 +2,10 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// Extract variable and Extract function (docs/editors.md, Extracting a variable, Extracting a function): code actions
-// on any selection in a Cove file, whose commands ask cove what the selection needs (docs/build.md, The extract
-// query), check the edited text in both builds, apply it and open the rename box on the new name. A refusal is an
-// Error whose message VS Code shows.
+// Extract variable and Extract function (docs/editors/refactoring.md, Extracting a variable, Extracting a function):
+// code actions on any selection in a Cove file, whose commands ask cove what the selection needs
+// (docs/build/editor-index.md, The extract query), check the edited text in both builds, apply it and open the rename
+// box on the new name. A refusal is an Error whose message VS Code shows.
 'use strict';
 
 const path = require('path');

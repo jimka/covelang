@@ -22,7 +22,7 @@
 #include "support/diag.h"
 #include "support/source.h"
 
-// The answers of `cove query` (docs/build.md, Queries), read from the text of `cove check --index` of each build: its
+// The answers of `cove query` (docs/build/queries.md), read from the text of `cove check --index` of each build: its
 // records, its function `block` lines, its `implements`, `impl` and `span` lines. The group of a trait's function,
 // the calls of a function and the impls of a trait follow the rules of the VS Code extension's navigation
 // (editors/vscode/index.js `related`, navigation.js `incoming`, `outgoing` and `implementation`).
@@ -34,10 +34,10 @@ namespace {
 namespace fs = std::filesystem;
 
 /**
- * The fields of each kind of index line a query reads (docs/build.md, The editor index): a record's twelve, ending in
- * its access and container; a `block`'s, an `implements`' and a `span`'s seven; an `impl`'s ten, ending in its type's
- * declaration; a `doc`'s eight; a `partial`'s, a `callable`'s and a `cdecl`'s four; a `scope`'s and a `module`'s
- * three; a `header`'s two.
+ * The fields of each kind of index line a query reads (docs/build/editor-index.md, The editor index): a record's
+ * twelve, ending in its access and container; a `block`'s, an `implements`' and a `span`'s seven; an `impl`'s ten,
+ * ending in its type's declaration; a `doc`'s eight; a `partial`'s, a `callable`'s and a `cdecl`'s four; a `scope`'s
+ * and a `module`'s three; a `header`'s two.
  */
 const std::map<std::string, size_t> FIELDS = {
     {"top", 12},     {"decl", 12},     {"use", 12},  {"block", 7}, {"span", 7},   {"impl", 10}, {"implements", 7},
@@ -146,7 +146,7 @@ std::string format(const Place &place) {
 /** The kinds of `block` line that are a function's definition, from its name to its `}`. */
 const std::set<std::string> FUNCTION_BLOCKS = {"function", "method", "impl"};
 
-/** Read the index lines a query uses (docs/build.md, The editor index), skipping any other. */
+/** Read the index lines a query uses (docs/build/editor-index.md, The editor index), skipping any other. */
 Index parse_index(const std::string &text) {
     Index index;
     std::istringstream lines(text);
@@ -249,8 +249,8 @@ std::string line_list(const std::vector<uint32_t> &lines) {
 }
 
 /**
- * What a use of a callee does on `lines`, by its access (docs/build.md, The editor index), and what an answer cannot
- * follow from there: a call, its address taken, a macro's argument or its value read.
+ * What a use of a callee does on `lines`, by its access (docs/build/editor-index.md, The editor index), and what an
+ * answer cannot follow from there: a call, its address taken, a macro's argument or its value read.
  */
 std::string use_text(const std::string &access, const std::vector<uint32_t> &lines) {
     if (access == "address") {
@@ -467,7 +467,7 @@ private:
     }
 
     /**
-     * The declarations a subject names (docs/build.md, Queries): the target of the record at a place, else every first
+     * The declarations a subject names (docs/build/queries.md): the target of the record at a place, else every first
      * declaration's `top` record, trait function and field of that name whose scope path ends in the qualifier, and
      * for a name alone, the C declarations of that name that records use, a file's own macros included.
      *
@@ -660,7 +660,8 @@ private:
 
         for (const Record &r : _index.records) {
             // A call of any kind; another use of a value only of what can be called, by its type, as a read of a
-            // pointer passes on what it points to, while a function's is its address (docs/build.md, The editor index).
+            // pointer passes on what it points to, while a function's is its address (docs/build/editor-index.md, The
+            // editor index).
             bool callable = is_function(r) || _index.callable.contains(r.target);
             bool passed = r.access == "address" || r.access == "macro" || r.access == "read";
             bool as_function = r.access == "call" || (callable && passed);

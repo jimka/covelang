@@ -2,11 +2,11 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// Renaming and moving modules (docs/editors.md, Renaming and moving modules): F2 on a module's name gives the renames
-// of the module's files and its test file, and the handler of VS Code's file-rename event, which runs for those and
-// for the Explorer's, gives the import edits: each import path of a moved module, from the index's `importstmt` lines,
-// and each use before `::` of a name that changed, from its records and `qualifier` lines; refused when the new path,
-// or the name it binds, would clash.
+// Renaming and moving modules (docs/editors/refactoring.md, Renaming and moving modules): F2 on a module's name gives
+// the renames of the module's files and its test file, and the handler of VS Code's file-rename event, which runs for
+// those and for the Explorer's, gives the import edits: each import path of a moved module, from the index's
+// `importstmt` lines, and each use before `::` of a name that changed, from its records and `qualifier` lines; refused
+// when the new path, or the name it binds, would clash.
 'use strict';
 
 const fs = require('fs');

@@ -89,7 +89,7 @@ needle's first and last bytes; after that, `memchr` skips on the rarer byte of t
 rarest in typical text, ported from the Rust crate `memchr`, until candidates come closer than 512 bytes apart on
 average, when the pair search takes the rest, 64 starts a step. On x86-64 that search runs in AVX2 when the processor
 has it, asked per call unless the flags enable AVX2 or the build defines `COVE_STD_NO_RUNTIME_SIMD`
-([Instruction sets](../build.md#instruction-sets)); elsewhere, and below AVX2, it is `std::string::search::portable`'s
+([Instruction sets](../build/compiling.md#instruction-sets)); elsewhere, and below AVX2, it is `std::string::search::portable`'s
 16-byte vectors, which any target may import itself. `rfind` is the same search from the end, through the leaf's
 `rfind_pair`, and `find_any` is the leaf's `find_any`.
 
@@ -155,14 +155,14 @@ Methods of `String`:
   `import std::libc::string as cstring;`.
 - The methods' names are taken on `Str` and `String` in every program that contains `std::string` (spec 3.2), and
   `to_str` on `char *` and `const char *`.
-- A literal converts to `Str` where one is wanted ([spec 7.7](../spec.md#77-string-literals-as-str)), with every
+- A literal converts to `Str` where one is wanted ([spec 7.7](../spec/7-7-string-literals-as-str.md)), with every
   byte, `\0` included, and no `strlen`. `view` is for C strings. `Str s = { "abc" };` is a brace list of `Str`'s
   fields, with length 0; write `Str s = "abc";`.
 - 22 bytes inline is what fits beside the allocator in 32 bytes, so a string of 23 to 30 bytes allocates where one of
   30 inline bytes would not: with gcc 13, building strings from three pieces of 1 to 12 bytes, a third of them past 22
   bytes, took 1.7 times as long at `-O2` (1.5 times with LTO) as with 30 inline bytes and no allocator, in
   plan `string-update`'s measurements (2026-11-23, gcc 13.3 and clang 18.1). A larger
-  `String` was measured and not chosen ([rationale](../rationale.md#the-standard-library)).
+  `String` was measured and not chosen ([rationale](../rationale/the-standard-library.md)).
 - `len()`, `capacity()`, `data()`, `data_mut()`, `as_str()`, `set_len()`, `append()` and `append_byte()` test bit 0 of
   `_alloc` with `__builtin_expect`, which hints that the bytes are inline: without the hint, clang made the test a
   conditional move that read the heap fields over inline bytes just written, 1.5 to 4 times slower on short strings in

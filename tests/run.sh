@@ -32,7 +32,7 @@
 #   tools/fmt/gen_pow10.py  with python3, must write lib/std/fmt/pow10.cove as it is committed
 #   tools/docs/prose_check.py  with python3, must print tests/docs/expected.txt for before.md and after.md, lost.txt
 #                              with --before, and keep everything of a file compared with itself
-#   README.md, docs/*.md, docs/std/*.md  every fence names its language, and each whole-file ```cove block compiles
+#   README.md, docs/*.md, docs/*/*.md  every fence names its language, and each whole-file ```cove block compiles
 #   mkdocs.yml   with MKDOCS set, `mkdocs build --strict` must succeed (make test sets it once `make docs` has run)
 #
 # The checks run JOBS at a time (default: the CPU count, at most 4), each in a background shell with a directory of its
@@ -153,8 +153,8 @@ check_std() {
 
     # Copies, so cove test writes its build directory and its tests their files outside the tree. -UNDEBUG: optimized
     # code with the asserts that release leaves out. std-ubsan compiles and links every module, std's included, with
-    # UndefinedBehaviorSanitizer, so that its first report fails the test (docs/build.md, Testing); the flags go in
-    # cove.project, as a project's --cflag does not reach the link.
+    # UndefinedBehaviorSanitizer, so that its first report fails the test (docs/build/testing.md, Testing); the flags go
+    # in cove.project, as a project's --cflag does not reach the link.
     cp -r tests/std "$work/std"
     cp -r tests/std "$work/std-ubsan"
     printf '\n[build]\ncflags = ["-fsanitize=undefined"]\nldflags = ["-fsanitize=undefined"]\n' >>"$work/std-ubsan/cove.project"
@@ -214,7 +214,7 @@ check_std() {
     # and a SKIP line quotes the tool's first line; any other failure of cove to build it is a FAIL.
     printf 'int main(void) {\n    return 0;\n}\n' >"$work/empty.cove"
     cross=("aarch64-linux-gnu|$crc" "riscv64-linux-gnu|")
-    hint="docs/build.md (Instruction sets) names the packages"
+    hint="docs/build/compiling.md (Instruction sets) names the packages"
 
     for entry in "${cross[@]}"; do
         triple=${entry%%|*}
@@ -296,7 +296,7 @@ check_simdutf() {
         # crash after that report is a failure.
         elif [ -z "$options" ] && [ $status -lt $FIRST_SIGNAL_STATUS ] &&
             grep -q "cannot get the flags of package 'simdutf'" "$work/stderr"; then
-            report_skip simdutf "std::text::simdutf is not tested: $(sed -n "s/^cove: error: \(cannot get the flags of package 'simdutf'.*\)/\1/p" "$work/stderr"); 'make simdutf' builds it (docs/build.md)"
+            report_skip simdutf "std::text::simdutf is not tested: $(sed -n "s/^cove: error: \(cannot get the flags of package 'simdutf'.*\)/\1/p" "$work/stderr"); 'make simdutf' builds it (docs/build/projects.md)"
             break
         else
             report_failure "$name"
@@ -601,7 +601,7 @@ for script in tests/project/test_*.sh; do
     start_check check_project "$script"
 done
 
-for doc in README.md docs/*.md docs/std/*.md; do
+for doc in README.md docs/*.md docs/*/*.md; do
     start_check check_doc "$doc"
 done
 

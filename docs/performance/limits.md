@@ -1,0 +1,49 @@
+# Limits
+
+- zlib-ng and `ryu` are not available offline; `zlib-rs`, the Rust port of zlib-ng, and `zmij`, the Rust port of the
+  algorithm `fmt::format_double` ports, stand in for them. Rust's `Display` writes no exponent for doubles, so `Debug`
+  stands in for it there.
+- The `x86-64-v3` set runs only on x86-64.
+- Zig's contenders are its standard library's alone; no Zig package is fetched.
+- Boost is not installed, so `boost::circular_buffer` is not compared.
+- `List`'s `extend` by 8 ints took 1.08 to 1.30 times the time of Rust's `Vec` (`Ratio` 0.772 to 0.928) and 1.06 to
+  1.20 times that of Zig's `ArrayList` (0.832 to 0.939), in the release profile, at `-O3` and on clang 22, in both
+  flag sets. Each loop is a compare, a `memcpy` call and an add; std's differs from `Vec`'s by its test of an empty
+  slice and by calling `memcpy` through the PLT where Rust calls it through the GOT, and one run per build cannot tell
+  those from code layout. Both loops move between runs: std's took 1,149.62 to 1,388.82 ns across the eight runs, and
+  `Vec`'s 1,050.00 to 1,160.65 in Rust 1.97.1's six (944.53 and 1,067.80 in the `Rust LLVM 20` runs).
+- `Arena::make` read 0.69 to 0.73 ns in the `std` column's run at default flags and 0.61 to 0.64 in every other run,
+  the same build included. So that column's 0.874 against bumpalo compares a high reading; the other runs give 0.976
+  to 1.03.
+- `Deque`'s 100,000 pushes at the back take one of two levels from one run to the next, about 31 or 41 µs (31,205.20
+  to 32,472.25 ns, or 40,479.30 to 42,295.47), while the contenders' figures move less. The `std` column's runs read
+  the lower level in both flag sets, and the `-O3` run at default flags and the clang 22 run with `x86-64-v3` the
+  higher. So std's lead there reads 1.44 to 2.88 in the `std` column and 1.09 to 2.15 in those two runs. In this run
+  each build read one level, but in the page's previous run, of 2026-12-09, the `std` column read the higher level at
+  default flags, so which build reads which level changes from run to run.
+- `BitSet`'s walk of a half-full set took one of two levels with `x86-64-v3`, about 290 or 220 µs: 286,299.45 to
+  296,570.36 ns in the `std` and clang 22 runs, and 217,389.08 to 223,460.98 in the `-O3` and `Rust LLVM 20` runs, the
+  same `-O2` build at both. Rust's `bit-set` and Zig's `DynamicBitSet` read 211,611.06 to 249,767.39. So the `std`
+  column's 0.751 and 0.759 compare std's higher level; at the lower level the ratios are 0.968 to 1.11. At default
+  flags std and both contenders read 271 to 305 µs in every run, Rust's at 0.96 to 0.988 of std's time and Zig's at
+  0.958 to 1.07. Every language's loop keeps each pass's sum.
+- The `SegmentedList` push of 1M `uint32_t` and walk rows take one of two levels from one benchmark process to the next:
+  about 0.2 or 0.4 ms per push loop for `SegmentedList`, and 0.2, 0.25 or 0.4 for `List`, while `Vec`'s read 0.40 to
+  0.42 ms in every run; and 70 or 103 µs per walk at default flags for all three. So a ratio of 0.50 to 0.68, or 1.49
+  to 2.07, against `List` or `Vec` there compares two processes' levels, not two containers. At the same level the
+  walks are level (0.965 to 1.01), and so are the pushes (0.992 to 1.05). Where `List`'s pushes read 0.25 ms and
+  `SegmentedList`'s 0.2, `List` took 1.19 to 1.21 times as long. The cause, the heap's state or the pages the elements
+  land on, is not measured. In the `x86-64-v3` set, clang 20's `at` took 1.70 to 1.78 ns in the rows against
+  `std::deque`, where it took 1.39 to 1.49 at default flags, and `std::deque` took 0.928 to 1 of its time; compiled by
+  clang 22 it took 1.29 ns, 1.2 times as fast as `std::deque`. The loop is scalar in both sets.
+- `OrderedMap`'s put of 1M `uint64_t` keys took 209 to 234 ms in the pairs with `std::map` and Zig's `Treap` and 100 to
+  118 ms in the pairs with the two B-trees, whose loops free far fewer, larger blocks; the cause, perhaps the heap's
+  state after a million small frees, is not measured, and if it is that, the ratios against `std::map` and `Treap`
+  there understate std's lead.
+- `OrderedMap`'s get of an identifier took 0.99 to 1.07 times the time of Rust's `BTreeMap` (`Ratio` 0.937 to 1.01).
+  It was level within the spread in four of its six pairs, and behind it beyond the spreads in the release profile at
+  default flags and in clang 22's run with `x86-64-v3`, so it is not clearly at parity. Plan `generic-ord-compare`
+  took one `memcmp` per node visited off it, stopping each node's search at an equal key with one three-way `compare`;
+  what remains of the gap is not measured apart.
+- The machine is WSL2 on Windows, whose timer and scheduling add noise; the spread shows how much.
+- The figures are of one machine and one commit, which the header names; a later commit may differ.

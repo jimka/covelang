@@ -1,0 +1,138 @@
+# Generics
+
+A generic function or struct takes type parameters, `max<T>` or `struct Stack<T>`, and each use names its type arguments, `push<int>(&s, x)` or `Stack<int>`. Rules: [spec 8](../spec/8-generics.md).
+
+```cove
+// stack.cove
+import std::types;
+
+struct Stack<T> { T items[4]; size_t count; }
+
+void push<T>(Stack<T> *s, T value) {
+    s->items[s->count] = value;
+    s->count++;
+}
+
+int first(int x) {
+    Stack<int> s = {};
+    push<int>(&s, x);
+
+    return s.items[0];
+}
+```
+```c
+// generated C, abridged
+struct stack__Stack__int {        // in each file that spells Stack<int>
+    int items[4];
+    size_t count;
+};
+
+[[maybe_unused]] static void stack__push__int(struct stack__Stack__int *s, int value);
+int stack__first(int x) {
+    struct stack__Stack__int s = {};
+    stack__push__int(&s, x);
+    return s.items[0];
+}
+[[maybe_unused]] static void stack__push__int(struct stack__Stack__int *s, int value) {
+    s->items[s->count] = value;
+    s->count++;
+}
+```
+
+**Why.** C writes a container once per element type, by hand or with a macro that expands to a struct and its functions. Or it writes the container once for all types, with `void *`, a size and a compare callback. That costs a pointer per element, a call per comparison and every check the compiler could have made. A generic is the macro done by the compiler: one copy per list of type arguments (monomorphization), with real types in it. So `Stack<int>` is the struct you would have written, and `push<int>` the function.
+
+Each module that uses a copy gets a `static` copy of its own. So the C compiler can inline it without link-time optimization, and a new use compiles only that module. A generic written `inline` passes the hint on to its copies, for a C compiler that would not inline one unasked.
+
+Cove checks a body once, against what every type supports, rather than once per copy as C++ checks templates. So an error in a generic shows at the generic, not at a use three modules away. The developer always writes the type arguments, so a call says which copy it makes.
+
+Methods of a generic struct come from `impl<T> Stack<T>`. Its functions are generic functions, copied like any other, so `s.push(x)` costs what `push<int>(&s, x)` costs. An impl may also name one instance, `impl Stack<char>`. Its function replaces the function of the same name in the generic impl, for that instance. The replacement holds in every module and inside the generic's own copies. So a type can get a faster or different version without a second container. The replacing function must keep the signature of the generic one, since Cove checked the generic body that calls it against that signature. Rules: [spec 8.6](../spec/8-generics.md#86-generic-impls).
+
+A bound, `T: ops::Ord`, lets a body use what a trait declares. Cove still checks the body once, against the bound. The operator traits of `std::ops` give a bounded `T` C's operators. In the copy for a built-in type, the operator stays. In the copy for a struct, it calls the function of the struct's impl directly, as ordinary code does too. A bounded body may also call `compare` of `Ord`, a three-way result that no operator gives. So a search can stop at an equal key with one call. In the copy for a built-in type, `compare` compares the two values with `<` and `>`. Rules: [spec 8.7](../spec/8-generics.md#87-bounds) and [spec 8.8](../spec/8-generics.md#88-operator-traits).
+
+```cove
+// order.cove
+import std::ops;
+
+struct Point { int x; int y; }
+
+impl ops::Ord for Point {
+    int compare(const Self *other) const { return self.x < other.x ? -1 : self.x > other.x; }
+}
+
+T max<T: ops::Ord>(T a, T b) { return a < b ? b : a; }
+
+Point later(Point p, Point q) { return max<Point>(p, q); }
+```
+```c
+// generated C, abridged
+int order__Point__std__ops__Ord__compare(const struct order__Point *self, const struct order__Point *other) {
+    return self->x < other->x ? -1 : self->x > other->x;
+}
+struct order__Point order__later(struct order__Point p, struct order__Point q) {
+    return order__max__order__Point(p, q);
+}
+[[maybe_unused]] static struct order__Point order__max__order__Point(struct order__Point a, struct order__Point b) {
+    return (order__Point__std__ops__Ord__compare(&a, &b) < 0) ? b : a;
+}
+```
+
+C's `qsort` reaches the comparison through a function pointer. Here it is a direct call that the C compiler can inline, and the copy for `int` is `a < b` itself. An impl anywhere in the program satisfies a bound. An impl may cover every instance of a generic struct whose arguments satisfy its bounds: `impl<T: ops::Eq> ops::Eq for Stack<T>`. An instance's own impl wins over it. Impls may also attach to built-in and pointer types, `impl Hash for int` or `impl Hash for const char *`, so those types meet user bounds too ([spec 3.8](../spec/3-impl-blocks-and-traits.md#38-impls-on-built-in-and-pointer-types)). Their operators stay C's.
+
+A function passed through a pointer, as `less` is to the `max<T>` of [spec 8](../spec/8-generics.md), is inlined only while it is the only function that the module's copy receives. The reason: clang puts the function in place of the parameter only when every call of the `static` copy passes the same one. A second order for the same type in the same module made every comparison in the copy of `std::sort` an indirect call. On a Ryzen 9 7900 (2026-12-06), that made the sort this much slower:
+
+| Elements | Time with two orders, against one |
+| --- | --- |
+| ints | 2.7 to 3.9 times as slow |
+| 32-byte records | 1.3 to 1.4 times as slow |
+
+A parameter written `inline` gives each function that a call passes there a copy of its own. So each copy sees one function, as C++ gives each lambda a type of its own and Rust each closure. Rules: [spec 8.1](../spec/8-generics.md#81-generic-functions) and [spec 8.5](../spec/8-generics.md#85-lowering).
+
+```cove
+// apply.cove
+int twice_of<T>(T x, inline int (*f)(T)) { return 2 * f(x); }
+
+int plus_one(int x) { return x + 1; }
+int plus_two(int x) { return x + 2; }
+int both(int x) { return twice_of<int>(x, plus_one) + twice_of<int>(x, plus_two); }
+```
+```c
+// generated C, abridged
+int apply__both(int x) {
+    return apply__twice_of__int__fn__apply__plus_one(x, apply__plus_one) +
+           apply__twice_of__int__fn__apply__plus_two(x, apply__plus_two);
+}
+[[maybe_unused]] static int apply__twice_of__int__fn__apply__plus_one(int x, int (*f)(int)) {
+    return 2 * f(x);
+}
+[[maybe_unused]] static int apply__twice_of__int__fn__apply__plus_two(int x, int (*f)(int)) {
+    return 2 * f(x);
+}
+```
+
+A type argument keeps its qualifiers. So a `Slice<const int>` is the read-only view that std's containers give, and a body that writes to a `T` cannot take one. Cove checks the body once, and that check also records what the body needs of its arguments:
+
+- a modifiable `T`, where the body assigns to one;
+- the qualifiers that a pointer type keeps, where the body converts a `T *` to it;
+- an unqualified `T`, where the body calls a method of a bound that is not const.
+
+So when a body writes, Cove reports a `const` argument given to it at the use, with the path of copies to the line that writes ([spec 8.4](../spec/8-generics.md#84-checking-generic-bodies)). The C compiler would otherwise report it inside the generic's file.
+
+**Cost.** None at run time beyond the copies themselves. Each list of type arguments is one more function or struct in the C, as if written by hand. A function's copy is compiled once in each module that uses it. A new instance struct is defined in the files that spell it, so only the modules that use it compile again. The address of a copy can differ between modules.
+
+A function passed to an `inline` parameter adds, in each module that passes it, a copy of the generic and a copy of each generic that the copy passes it on to. A variable passed there calls the shared copy, through the pointer. The check of what bodies need adds nothing at run time. After every body is checked, Cove walks each use whose arguments are concrete once through the copies it makes. A bound's `compare` in the copy for a built-in type reads its two values into temporaries, which the C compiler removes.
+
+**Not chosen.**
+
+- Type erasure, one `void *` version for all types: it costs an indirection per element and a call per operation, which a caller pays whether it needs them or not.
+- One copy for the whole program: it needs link-time optimization to inline, and every new use would compile the module that defines the generic.
+- Checking each copy, as C++ does: errors would appear at uses, and a body would mean whatever its arguments allow. Bounds keep the body checked once, as in Rust.
+- A written bound for writable arguments: every generic that writes would have to spell it, std's `List::push` and the sort's helpers among them, for what the body already shows.
+- Reporting the C compiler's errors in a copy with the use's line attached: the message would still be C's, about the generated code. And `cove check` and the editor, which run no C compiler, would see nothing.
+- Operator traits built into the language, visible with no import: they would need declarations without source, and a rule for a user trait of the same name. A module in `std` is ordinary Cove, which costs nothing to a program that does not import it.
+- Type inference of type arguments: deferred. Since every use writes its arguments now, inference can be added later without changing what existing code means.
+- Making it an error when a function of an impl on one instance has the name of a function of the generic impl: an instance could then never get its own version. Giving it one is the reason for an impl on one instance.
+- Leaving a copy per function to the C compiler: the function specialization of LLVM 20 did not clone a copy per function passed, at `-O2` or `-O3`, with LTO. And `[[inline]]` at a call forces only the callee's copy, not the recursive steps it calls.
+- A comparator as a type argument, a struct with a static `compare`: it needs a trait with a type parameter, `trait Compare<T>`, or calls of a bound's static functions. Cove has neither, and it would also need a struct per order.
+- Making an argument that names no function, such as a variable, an error at an `inline` parameter: a function chosen at run time is legitimate. The shared copy gives the same result, only through the pointer.
+- A `<=>` operator or a separate trait for a three-way result: `Ord` already declares `compare`, so a bounded body calls it as any bound's method (the user's choice, 2026-12-08).
+- Calling `equals`, `add`, `sub`, `mul` and `div` on a `T`: their operators say the same. And the copy of `add` for a built-in type would have to convert the promoted result of `+` back to `T`.

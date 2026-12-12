@@ -9,8 +9,8 @@
 // std::text::utf8::scan::portable's vectors and words otherwise. Every build compiles every kernel, each for the
 // instructions it names. The kernel is a constant when the build's flags enable AVX2 (-march=x86-64-v3 or later) or
 // define COVE_STD_NO_RUNTIME_SIMD, which leaves the kernel the flags enable, if any; otherwise each call asks the
-// processor for the widest it runs. See docs/std/text.md and the Instruction sets section of docs/build.md in the Cove
-// repository. The validator and its tables are simdutf's, under the notice in scan/portable.cove.
+// processor for the widest it runs. See docs/std/text.md and the Instruction sets section of docs/build/compiling.md in
+// the Cove repository. The validator and its tables are simdutf's, under the notice in scan/portable.cove.
 import std::libc::stddef { size_t };
 import std::string { Str };
 import std::text::utf8::scan::portable;

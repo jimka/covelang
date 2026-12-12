@@ -1,0 +1,72 @@
+# 7.14 Arrays as slices
+
+The compiler knows `std::slice::Slice` ([docs/std/slice.md](../std/slice.md)). An array, or a `Slice<T>`, converts to a slice where its value is converted to a slice as if by assignment, in the places 7.7 lists for a literal and `Str`, and a `Slice<T>` also as a destructured value (6.3). A struct named `Slice` in any other module is an ordinary struct.
+
+```cove
+// slices.cove
+import std::io;
+import std::slice { Slice };
+
+static const int primes[] = { 2, 3, 5, 7 };
+
+long total(Slice<const int> s) {
+    long sum = 0;
+
+    for (size_t i = 0; i < s.len; i++) {
+        sum += s[i];
+    }
+
+    return sum;
+}
+
+void double_all(Slice<int> s) {
+    for (size_t i = 0; i < s.len; i++) {
+        s[i] *= 2;
+    }
+}
+
+int main() {
+    int counts[] = { 1, 2, 3 };
+    Slice<int> all = counts;
+
+    double_all(counts);
+    io::printf("%ld %ld\n", total(primes), total(all));
+    io::printf("%ld\n", total(counts[1:]));
+
+    return 0;
+}
+```
+
+It prints `17 12`, then `10`: after `double_all`, `counts` holds 2, 4 and 6, and `counts[1:]` is its last two elements.
+
+- An array converts when it is an lvalue of known length: a variable at any scope, a member, an element of an array of arrays such as `grid[1]`, or a compound literal. The slice views the array, and its length is the array's element count. The slice's element type must be the array's, or that type with qualifiers added, as C converts `T *` to a pointer to `T` with any qualifiers added and to no other (C23 6.5.16.1); `_Atomic` is no qualifier that can be added or dropped, as an atomic type is no qualified version of its type and may differ in size and alignment (C23 6.2.5), so `Slice<_Atomic T>` and `Slice<T>` convert to neither: `const int ca[4]` converts to a `Slice<const int>` or a `Slice<const volatile int>`, never to a `Slice<int>`, and `long l[4]` to no `Slice<int>`.
+- A `Slice<T>` converts to a slice of `T` with qualifiers added, such as a `Slice<const T>` or a `Slice<volatile T>`, with the same `data` and `len`; never to one that drops a qualifier, so a `Slice<const T>` never converts to a `Slice<T>`.
+- Nothing else converts, and each refusal is the conversion error of 7.1 with a note that says why: a string literal, which converts to `Str` only (7.7); an array that is not an lvalue, such as `make().items`, which ends with its full expression; an array of no length, `extern int u[];`; a pointer, a parameter declared as an array among them, which C makes a pointer, with a note showing the slice written with its length, `(Slice<const int>){ p, n }`; and an array or slice of another element type.
+- `return a;` of a slice converted from an array of automatic storage duration, a parameter, a block-scope variable neither `static`, `extern` nor `thread_local`, a compound literal in a function, or a member or element of one, `*&a` of one among them, is an error, `the slice would outlive the array it views, which ends when the function returns`, also as a value of `return a, b;` (6.2) and in either branch of a returned `?:`.
+- A `?:` with a slice in one branch waits for its target, as a literal beside a `Str` does (7.7). Where its value is converted to a slice, each branch converts to that slice or gets its own error and note, at the branch and with the type it was written with: `take(c ? a : ca)`, with `int a[4]`, `const int ca[4]` and `void take(Slice<int>)`, is an error at `ca`. The same holds for every `?:` with a slice target, a brace list item's included, and so for two arrays or an array beside a pointer, which elsewhere keep C's meaning, a pointer. Where it gets no slice target, a slice beside an array or a slice gives the `?:` one slice type, as C23 6.5.15 gives two pointer branches one type: a slice of the first slice's element, with the other branch's qualifiers but `_Atomic` added when its element has the same type, so `c ? ca : s`, with `Slice<int> s`, is a `Slice<const int>`, and each branch converts to it or gets its error and note, as `xs` does in `c ? at : xs`, with `Slice<_Atomic int> at` and `int xs[2]`; beside anything else, the error is C23 6.5.15's, of the `?:`. A target of another type than `void` ends the wait: the `?:` with one slice type gets the one error of converting that slice, as `Str x = c ? s : "lit";` does, at the `?:`, and one without gets C23 6.5.15's.
+
+**Indexing.** `s[i]`, where `s` has the type `Slice<T>` with any qualifiers, is `*s.at(i)`: an lvalue of type `T`, so `s[i] = x`, `s[i]++` and `&s[i]` work as they do on an array, and `sizeof s[i]` evaluates nothing. The index must have an integer type, and a constant index must not be negative: `s[1.5]` and `s[-1]` are errors at compile time, where C would convert either silently to the `size_t` that `at` takes. std::slice's impls must be in scope, as for any method call (3.5); where they are not, the error names what was written, `'[]' on 'struct Slice<int>' needs 'import std::slice;'`. `[]` does not auto-deref (4.1), so `ps[i]`, with `ps` a `Slice<int> *`, keeps C's meaning, element `i` of an array of slices, and `i[s]` is not a slice's element. The index is checked in every build, whatever the profile's `asserts` says ([docs/build.md](../build.md)): an index at or past `len` prints `<file>:<line>: index <i> is past the end of a slice of length <n>` to `stderr`, naming the Cove line of `s[i]` or `s.at(i)`, and aborts as `abort()` does, without flushing `stdout`. `s.data[i]` is not checked.
+
+**Sub-slices.** `x[a:b]`, where `x` is an array of known length that is an lvalue or a value whose type is `Slice<T>` with any qualifiers, is `x.slice(a, b)` on `x` converted to a slice of its element type first: the elements from `a` up to `b`, the end excluded. `x[a:]` is `x.slice_from(a)`, and a missing start is 0: `x[:b]` is `x[0:b]` and `x[:]` is `x[0:]`. `x` is evaluated once. A sub-slice is a new slice, not an lvalue, so `x[a:b] = s`, `&x[a:b]` and a write to its `len` or `data` are errors: Cove's `'=' needs an lvalue, but '[a:b]' makes a new slice` for the constant form below, the C compiler's for a call. An array that does not convert gets the error and note of a conversion above, and an array whose element type cannot be a type argument (8.3), such as `int grid[2][3]` or an array of a struct declared at block scope, has no sub-slice: `'[a:b]' would make a slice of 'int[3]', which cannot be a type argument`. Each bound must have an integer type, and a constant bound must not be negative, as an index (`a slice's bound cannot be negative`). std::slice's impls must be in scope (3.5), for every form; where they are not, the error names what was written, `'[a:b]' needs 'import std::slice;'`. `[a:b]` does not auto-deref, `Str` and pointers have none (the error is `'[a:b]' takes an array or a slice, not 'int *'`), and it is not a member designator (2.4).
+
+- The bounds are checked in every build, as an index is: `a > b` or `b > len` prints `<file>:<line>: range <a>:<b> is not within a slice of length <n>` to `stderr`, naming the Cove line of `x[a:b]` or of the call of `slice` or `slice_from`, and aborts.
+- On an array of known length, bounds that are integer constant expressions Cove knows (7.13), a missing end counting as the length, must satisfy `a <= b <= length`, or the error is `'[2:9]' is not within the 4 elements of 'int[4]'`. Such a sub-slice is the slice `{ x + a, b - a }`, with no call and no check when the program runs; of an array with static storage duration it is a constant expression (C23 6.6), so a static initializer may hold it.
+- `return` of a sub-slice of an array of automatic storage duration is the error above, at the `[` for constant bounds and at the array otherwise. A pointer into such an array that a std::slice method gives, as `return buf[0:2].at(0);` does, is the same error, named for the pointer: `the pointer would outlive the array it points into, which ends when the function returns`.
+
+When the array itself, not in parentheses, is the whole initializer of an object declared with its type or of a brace list item, outside a macro's argument (7.4), it lowers to a brace list of the slice's two fields; everywhere else, to a compound literal of the slice's struct type holding that list. A slice converted to a slice with qualifiers added is read through a union of the two slice types, a destructured one too. Each call of `at`, `slice` or `slice_from`, from `s[i]`, `x[a:b]` or written, calls std::slice's `_at`, `_slice` or `_slice_from` with the call's file and line. A sub-slice of an array with constant bounds lowers to the brace list `{ (x) + (a), (b) - (a) }` in the same places, its bounds as written, a missing start as 0 and a missing end as the array's length. In module `m`, with `static int primes[4]`, `static constexpr int FROM = 2`, `long total(Slice<const int> s)`, `Slice<int> w`, `int counts[4]`, `size_t k` and `(Slice<int>, int) f()`, on line 12 of `main.cove`, the destructuring's temporary written `t`:
+
+| Cove | Generated C |
+| --- | --- |
+| `Slice<int> s = primes;` | `struct std__slice__Slice__int s = { m__primes, sizeof (m__primes) / sizeof (m__primes)[0] };` |
+| `total(primes)` | `m__total((struct std__slice__Slice__const_int){ m__primes, sizeof (m__primes) / sizeof (m__primes)[0] })` |
+| `total(w)` | `m__total(((union { struct std__slice__Slice__int from; struct std__slice__Slice__const_int to; }){ w }).to)` |
+| `Slice<const int> r, int n = f();` | `auto t = m__f(); struct std__slice__Slice__const_int r = ((union { struct std__slice__Slice__int from; struct std__slice__Slice__const_int to; }){ t._0 }).to; int n = t._1;` |
+| `t += s[i];` | `t += std__slice__Slice___at__const_int(&s, i, "main.cove", 12)[0];` |
+| `int *p = w.at(2);` | `int *p = std__slice__Slice___at__int(&w, 2, "main.cove", 12);` |
+| `static Slice<int> part = primes[1:3];` | `static struct std__slice__Slice__int m__part = { (m__primes) + (1), (3) - (1) };` |
+| `total(counts[FROM:])` | `m__total((struct std__slice__Slice__const_int){ (counts) + (m__FROM), (4) - (m__FROM) })` |
+| `Slice<int> mid = counts[1:k];` | `struct std__slice__Slice__int mid = std__slice__Slice___slice__int(&(struct std__slice__Slice__int){ counts, sizeof (counts) / sizeof (counts)[0] }, 1, k, "main.cove", 12);` |
+| `Slice<int> whole = counts[:];` | `struct std__slice__Slice__int whole = { (counts) + (0), (4) - (0) };` |
+| `w[1:]` | `std__slice__Slice___slice_from__int(&w, 1, "main.cove", 12)` |
+
+Why the lowering is C23-equivalent: the array converts to a pointer to its first element, which initializes `data` (C23 6.3.2.1, 6.7.10). `sizeof (a) / sizeof (a)[0]` is the array's element count, and `sizeof` does not evaluate its operand (C23 6.5.3.4), so the array is evaluated once, by `data`, and the list is a constant initializer at file scope, as a brace list of an address constant and an integer constant expression is (C23 6.6); a compound literal is not, which is why a whole initializer gets the braces alone. Pointers to `T` and to `T` with non-atomic qualifiers added, such as `const T`, have the same representation and alignment (C23 6.2.5), so reading the union's other member gives the same pointer and length (C23 6.5.2.3), and the slice is evaluated once. `_at(i, file, line)` returns `&data[i]` after its check, so `_at(...)[0]` is `data[i]` (C23 6.5.2.1). `(x) + (a)` points at element `a` of the array, which converts to a pointer to its first element (C23 6.5.6), and `(b) - (a)` is an integer constant expression the C compiler evaluates.

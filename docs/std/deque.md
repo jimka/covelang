@@ -128,7 +128,7 @@ compiler's choice. The costs are the work of each method's body.
 - The capacity is 0 or a power of two, so that an index wraps with a mask, and `reserve(n)` rounds up to one: a deque
   may hold up to twice what was reserved. `reserve(n)` once gives a bounded queue with one allocation.
 - `at(i)` and `at_mut(i)` check `i < len()` with a debug `assert` only; `NDEBUG`, which a project's release build
-  defines by default ([building programs](../build.md#coveproject)), removes it.
+  defines by default ([building programs](../build/projects.md#coveproject)), removes it.
 - The addresses `at`, the runs and the walks give point into the block: valid until the deque is changed, by a push,
   a pop, `reserve`, `make_contiguous` or `clear`, or freed.
 - A failed push or `reserve` returns `OUT_OF_MEMORY` (or the allocator's `Error`) and leaves the deque as it was.

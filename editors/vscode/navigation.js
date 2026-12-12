@@ -3,10 +3,10 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // Document highlights, Go to Implementation, Go to Type Definition, workspace symbols and the call hierarchy, from the
-// indexes index.js holds (docs/build.md, The editor index): each starts from the record at the cursor and its target,
-// as go to definition does, and compares places as they are in the files now. Highlights and calls come from each
-// use's access, implementations from the index's impl lines, type definitions from its type lines, and a call's
-// caller from the function block that holds it.
+// indexes index.js holds (docs/build/editor-index.md, The editor index): each starts from the record at the cursor and
+// its target, as go to definition does, and compares places as they are in the files now. Highlights and calls come
+// from each use's access, implementations from the index's impl lines, type definitions from its type lines, and a
+// call's caller from the function block that holds it.
 'use strict';
 
 const fs = require('fs');
