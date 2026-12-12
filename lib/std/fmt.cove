@@ -654,26 +654,8 @@ impl Builder {
         const char *p = format;
 
         while (*p != '\0' && !self.error().failed()) {
-            // A literal run in one step of LITERAL_STEP bytes, a bound the compiler knows, while the room holds one,
-            // which measured 12 to 27% faster than a step bounded by the room on a file of generated C; else
-            // append_literal.
             if (*p != '%') {
-                size_t i = 0;
-
-                if (self.capacity() - self.len() >= LITERAL_STEP) {
-                    char *out = self.spare(LITERAL_STEP);
-
-                    for (; i < LITERAL_STEP && p[i] != '\0' && p[i] != '%'; i++) {
-                        out[i] = p[i];
-                    }
-                }
-
-                if (i != 0 && i < LITERAL_STEP) {
-                    self.commit(i);
-                    p += i;
-                } else {
-                    p = append_literal(self, p);
-                }
+                [[inline]] p = append_literal_run(self, p);
 
                 continue;
             }
@@ -796,6 +778,38 @@ static const char *append_literal(Builder *b, const char *p) {
     b.append((Str){ p, n });
 
     return p + n;
+}
+
+/**
+ * Appends the literal run at `p`, up to the next `%` or the format's end, for `Builder::printf`: in one step of
+ * `LITERAL_STEP` bytes, a bound the compiler knows, while the room holds one, which measured 12 to 27% faster than a
+ * step bounded by the room on a file of generated C; else by `append_literal`.
+ *
+ * Parameters:
+ * - `b`: the builder to append to.
+ * - `p`: the run's first byte, which is not a `%`.
+ *
+ * Returns:
+ * - `const char *`: where the scan of the format goes on, at the `%` or the null byte that ends the run.
+ */
+static const char *append_literal_run(Builder *b, const char *p) {
+    size_t i = 0;
+
+    if (b.capacity() - b.len() >= LITERAL_STEP) {
+        char *out = b.spare(LITERAL_STEP);
+
+        for (; i < LITERAL_STEP && p[i] != '\0' && p[i] != '%'; i++) {
+            out[i] = p[i];
+        }
+    }
+
+    if (i != 0 && i < LITERAL_STEP) {
+        b.commit(i);
+
+        return p + i;
+    }
+
+    return append_literal(b, p);
 }
 
 /**

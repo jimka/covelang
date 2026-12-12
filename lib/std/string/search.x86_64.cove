@@ -264,14 +264,17 @@ struct _ByteSet {
 }
 
 /**
- * find_any with AVX2, for texts of 16 bytes or more: 128 bytes a step while nothing matches, then 64, then 32, then a
- * last 32 bytes that overlap the ones before; two overlapping 16-byte halves below 32 bytes. Needs n >= 2.
+ * Prepares the set of bytes find_any_avx2 searches for: up to 3 bytes each in every lane of a vector, else the nibble
+ * tables of `_ByteSet`. Needs AVX2.
+ *
+ * Parameters:
+ * - `set`: the set's bytes.
+ * - `n`: the bytes in `set`, at least 2.
+ *
+ * Returns:
+ * - `_ByteSet`: the set, for `set_lanes` and `set_mask16`.
  */
-[[gnu::target("avx2")]] static size_t find_any_avx2(const char *text, size_t len, const char *set, size_t n) {
-    if (len < 16) {
-        return portable::find_any(text, len, set, n);
-    }
-
+[[gnu::target("avx2")]] static _ByteSet byte_set_avx2(const char *set, size_t n) {
     _ByteSet s = { .few = n <= 3 };
 
     if (s.few) {
@@ -303,16 +306,45 @@ struct _ByteSet {
         s.b = (Vec32u8)(Vec4u64){ high0, high1, high0, high1 };
     }
 
+    return s;
+}
+
+/**
+ * find_any_avx2's path for a text of 16 to 31 bytes: two overlapping 16-byte halves. Needs AVX2.
+ *
+ * Parameters:
+ * - `s`: the set, from `byte_set_avx2`.
+ * - `text`: the text to search.
+ * - `len`: the text's length, from 16 to 31.
+ *
+ * Returns:
+ * - `size_t`: the index of the text's first byte in the set, or `SIZE_MAX` when none is.
+ */
+[[gnu::target("avx2")]] static size_t find_any_avx2_under_32(const _ByteSet *s, const char *text, size_t len) {
+    uint32_t m = set_mask16(s, text);
+
+    if (m != 0) {
+        return (size_t)__builtin_ctz(m);
+    }
+
+    m = set_mask16(s, text + len - 16);
+
+    return m != 0 ? len - 16 + (size_t)__builtin_ctz(m) : SIZE_MAX;
+}
+
+/**
+ * find_any with AVX2, for texts of 16 bytes or more: 128 bytes a step while nothing matches, then 64, then 32, then a
+ * last 32 bytes that overlap the ones before; two overlapping 16-byte halves below 32 bytes. Needs n >= 2.
+ */
+[[gnu::target("avx2")]] static size_t find_any_avx2(const char *text, size_t len, const char *set, size_t n) {
+    if (len < 16) {
+        return portable::find_any(text, len, set, n);
+    }
+
+    [[inline]] _ByteSet s = byte_set_avx2(set, n);
+
     if (len < 32) {
-        uint32_t m = set_mask16(&s, text);
-
-        if (m != 0) {
-            return (size_t)__builtin_ctz(m);
-        }
-
-        m = set_mask16(&s, text + len - 16);
-
-        return m != 0 ? len - 16 + (size_t)__builtin_ctz(m) : SIZE_MAX;
+        [[inline]] return find_any_avx2_under_32(&s, text, len);
     }
 
     size_t i = 0;

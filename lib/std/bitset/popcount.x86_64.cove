@@ -90,39 +90,55 @@ static inline size_t lanes(const Vec4u64 *v) {
                     + __builtin_popcountll(w[3]));
 }
 
-/** Harley–Seal over the `n` words at `words`, in the instructions of the kernel that inlines it. */
-static inline size_t harley_seal(const uint64_t *words, size_t n) {
-    Vec4u64 ones = {};
-    Vec4u64 twos = {};
-    Vec4u64 fours = {};
-    Vec4u64 eights = {};
+/**
+ * Adds one block of `BLOCK` words to the running sums of Harley–Seal's carry-save adders, in the instructions of the
+ * kernel that inlines it: 16 vectors folded into `*ones`, `*twos`, `*fours` and `*eights`, and one of weight 16.
+ *
+ * Parameters:
+ * - `ones`: the bits of weight 1 so far, which the block's vectors are added to.
+ * - `twos`: the bits of weight 2 so far.
+ * - `fours`: the bits of weight 4 so far.
+ * - `eights`: the bits of weight 8 so far.
+ * - `sixteens`: receives the block's bits of weight 16, for the caller to count.
+ * - `p`: the block's first word, which needs only `uint64_t`'s alignment.
+ */
+static inline void add_block(Vec4u64 *ones, Vec4u64 *twos, Vec4u64 *fours, Vec4u64 *eights, Vec4u64 *sixteens,
+                             const uint64_t *p) {
     Vec4u64 twos_a;
     Vec4u64 twos_b;
     Vec4u64 fours_a;
     Vec4u64 fours_b;
     Vec4u64 eights_a;
     Vec4u64 eights_b;
+    add_words(&twos_a, ones, p);
+    add_words(&twos_b, ones, p + 2 * LANES);
+    add(&fours_a, twos, &twos_a, &twos_b);
+    add_words(&twos_a, ones, p + 4 * LANES);
+    add_words(&twos_b, ones, p + 6 * LANES);
+    add(&fours_b, twos, &twos_a, &twos_b);
+    add(&eights_a, fours, &fours_a, &fours_b);
+    add_words(&twos_a, ones, p + 8 * LANES);
+    add_words(&twos_b, ones, p + 10 * LANES);
+    add(&fours_a, twos, &twos_a, &twos_b);
+    add_words(&twos_a, ones, p + 12 * LANES);
+    add_words(&twos_b, ones, p + 14 * LANES);
+    add(&fours_b, twos, &twos_a, &twos_b);
+    add(&eights_b, fours, &fours_a, &fours_b);
+    add(sixteens, eights, &eights_a, &eights_b);
+}
+
+/** Harley–Seal over the `n` words at `words`, in the instructions of the kernel that inlines it. */
+static inline size_t harley_seal(const uint64_t *words, size_t n) {
+    Vec4u64 ones = {};
+    Vec4u64 twos = {};
+    Vec4u64 fours = {};
+    Vec4u64 eights = {};
     Vec4u64 sixteens;
     size_t sixteen_count = 0;    // the bits of weight 16, counted once per block
     size_t i = 0;
 
     for (; n - i >= BLOCK; i += BLOCK) {
-        const uint64_t *p = words + i;
-        add_words(&twos_a, &ones, p);
-        add_words(&twos_b, &ones, p + 2 * LANES);
-        add(&fours_a, &twos, &twos_a, &twos_b);
-        add_words(&twos_a, &ones, p + 4 * LANES);
-        add_words(&twos_b, &ones, p + 6 * LANES);
-        add(&fours_b, &twos, &twos_a, &twos_b);
-        add(&eights_a, &fours, &fours_a, &fours_b);
-        add_words(&twos_a, &ones, p + 8 * LANES);
-        add_words(&twos_b, &ones, p + 10 * LANES);
-        add(&fours_a, &twos, &twos_a, &twos_b);
-        add_words(&twos_a, &ones, p + 12 * LANES);
-        add_words(&twos_b, &ones, p + 14 * LANES);
-        add(&fours_b, &twos, &twos_a, &twos_b);
-        add(&eights_b, &fours, &fours_a, &fours_b);
-        add(&sixteens, &eights, &eights_a, &eights_b);
+        [[inline]] add_block(&ones, &twos, &fours, &eights, &sixteens, words + i);
         sixteen_count += lanes(&sixteens);
     }
 
