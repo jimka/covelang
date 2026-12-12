@@ -1,0 +1,107 @@
+// Only the exceptions of tools/style_check.py's rules: the checker prints nothing for this file.
+import std::libc::stddef { size_t };
+import std::error { Error };
+import std::io;
+
+// Importers get size_t and Error, which the functions below take and return.
+export {
+    size_t,
+    Error,
+};
+
+static const uint8_t T[2] = { 1, 2 };
+
+static const uint8_t ROWS[] = {
+      1, 2, 3,
+      4, 5, 6,
+};
+
+struct Slots {
+    S slots[A < B ? A
+                  : B];
+}
+
+void unused(int unused) {}
+
+int count_down(int n) {
+    do {
+        n--;
+    } while (n > 0);
+
+    for (int i = 0; i < n; i++) {
+        io::printf("a; b; c\n");
+    }
+
+    if (n == 0) {
+        return 1;
+    } else {
+        n = report_the_result_of(n,
+                                 n + 1);
+    }
+
+   // a comment indented three spaces
+    int a = 0;    // four spaces
+
+    return a;
+}
+
+Error grow(size_t n) {
+    if (n > 8) {
+        return (Error){ error::OUT_OF_MEMORY, error::STD };
+    }
+
+    return (Error){};
+}
+
+int classify(char c) {
+    switch (c) {
+    case 'd':
+        c++;
+        break;
+    case 2:
+        return 4;
+    default: {
+        c--;
+    }
+    }
+
+    return c;
+}
+
+bool wide() {
+#ifdef WIDE
+    return false;
+#else
+    return true;
+#endif
+}
+
+void nested(bool a) {
+    if (a) {
+        a = false;
+    }
+}
+
+void unrolled(int *p) {
+    p[0] = 0;
+
+#pragma clang loop unroll(full)
+    for (int i = 0; i < 4; i++) {
+        p[i] = i;
+    }
+}
+void deferred(int x) {
+    defer {
+        x++;
+    }
+
+    x = 1;
+    x = 2;
+}
+
+int inlined(int x) {
+    x++;
+
+    [[inline]] return twice((Pair){ x, x });
+}
+// Ż xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
