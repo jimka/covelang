@@ -60,22 +60,10 @@ array 16, list 25, middle four 17
 8 at 5, found
 ```
 
-| Name | What it is |
-| --- | --- |
-| `Slice<T>` | `len` elements of `T` at `data`, both fields public; `data` may be null when `len` is 0, as in a zero-initialized `Slice` (`{}`), which is empty; 16 bytes on 64-bit targets |
-| `size_t` | `stddef.h`'s own, passed on |
-
-Methods of `Slice<T>`. They are generic and `inline`, so each module that uses them holds `static` copies (spec 8.5),
+The methods of `Slice<T>` are generic and `inline`, so each module that uses them holds `static` copies (spec 8.5),
 which the C compiler inlines.
 
-| Method | Does | Cost | Result |
-| --- | --- | --- | --- |
-| `s.at(i)` | the address of element `i`, a `T *`, or a `const T *` in a `Slice<const T>`; `s[i]` is `*s.at(i)`; an index past the end aborts in every build | an add and a compare, which clang removes in a loop up to `len` | must use |
-| `s.slice(start, end)` | the elements from `start` up to `end`, as a `Slice<T>`; `s[start:end]` is `s.slice(start, end)`; bounds that cross or pass the end abort in every build | an add, a subtract and a select that clang folds into the add, and two compares that clang removes when it can prove the bounds | must use |
-| `s.slice_from(start)` | the elements from `start` to the end, as a `Slice<T>`; `s[start:]` is `s.slice_from(start)`; checked as `slice` is | as `slice` | must use |
-| `s.as_const()` | the same elements as a `Slice<const T>`, for a parameter that only reads | a two-word copy, which the C compiler removes | must use |
-| `s.iter()` | a copy, to walk without using up `s` | a copy of two words | must use |
-| `s.next()` | the first element's address, which it takes off: `data` and `len` move past it; null when empty | a test, an add and a subtract | must use |
+[The `std::slice` reference](../api/std/slice.md) gives each method with what it does and costs.
 
 - A slice is valid as long as its elements are: a slice of a `List` until the list grows or is freed, of a
   `SmallList` also until an inline one is moved, of a `Builder` as its `data()` is, and of an array while the array

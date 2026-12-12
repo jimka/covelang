@@ -17,8 +17,8 @@ struct Slice<T>
 ```
 
 A view of [`len`](#Slice.len) elements of `T` at [`data`](#Slice.data), which it does not own: valid while the elements are. Two words, passed and
-returned in registers. [`data`](#Slice.data) may be null when [`len`](#Slice.len) is 0, as in a zero-initialized [`Slice`](#Slice); a `Slice<const T>`
-gives read-only access.
+returned in registers. [`data`](#Slice.data) may be null when [`len`](#Slice.len) is 0, as in a zero-initialized `Slice`; a `Slice<const T>`
+gives read-only access. It is 16 bytes on 64-bit targets, and `{}` is empty.
 
 Impls: [`impl<T> Slice<T>`](#impl-T-Slice-T), [`impl<T: ops::Ord> Slice<T>`](sort.md#impl-T-ops.Ord-Slice-T), [`impl<T> Slice<T>`](sort.md#impl-T-Slice-T).
 
@@ -56,8 +56,9 @@ inline T *at(size_t i) const
 
 The address of element `i`, checked in every build: an index past the end prints the index, the length and the
 line of the call, and aborts. `s[i]` is `*s.at(i)`. Cove prints each call as one of `_at` with the call's place.
+It costs an add and a compare, which clang removes in a loop up to [`len`](#Slice.len).
 
-[lib/std/slice.cove:41](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L41)
+[lib/std/slice.cove:42](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L42)
 
 ### <a id="Slice.slice"></a>`Slice::slice`
 
@@ -67,9 +68,10 @@ inline Slice<T> slice(size_t start, size_t end) const
 
 The elements from `start` up to `end`, checked in every build: bounds that cross or pass the end print them, the
 length and the line of the call, and abort. `s[a:b]` is `s.slice(a, b)`; Cove prints each call as one of `_slice`
-with the call's place.
+with the call's place. It costs an add, a subtract and a select that clang folds into the add, and two compares
+that clang removes when it can prove the bounds.
 
-[lib/std/slice.cove:57](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L57)
+[lib/std/slice.cove:59](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L59)
 
 ### <a id="Slice.slice_from"></a>`Slice::slice_from`
 
@@ -77,9 +79,10 @@ with the call's place.
 inline Slice<T> slice_from(size_t start) const
 ```
 
-The elements from `start` to the end, checked as [`slice`](#Slice.slice) is: `s[a:]` is `s.slice_from(a)`.
+The elements from `start` to the end, checked as [`slice`](#Slice.slice) is: `s[a:]` is `s.slice_from(a)`. It costs as much as
+[`slice`](#Slice.slice).
 
-[lib/std/slice.cove:60](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L60)
+[lib/std/slice.cove:65](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L65)
 
 ### <a id="Slice.as_const"></a>`Slice::as_const`
 
@@ -87,9 +90,10 @@ The elements from `start` to the end, checked as [`slice`](#Slice.slice) is: `s[
 inline Slice<const T> as_const() const
 ```
 
-The same elements, read-only: a `Slice<const T>`, for a parameter that only reads.
+The same elements, read-only: a `Slice<const T>`, for a parameter that only reads. It costs a two-word copy,
+which the C compiler removes.
 
-[lib/std/slice.cove:78](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L78)
+[lib/std/slice.cove:86](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L86)
 
 ### <a id="Slice.iter"></a>`Slice::iter`
 
@@ -97,9 +101,10 @@ The same elements, read-only: a `Slice<const T>`, for a parameter that only read
 inline Slice<T> iter() const
 ```
 
-The same elements, as a walk that leaves this slice as it is: [`iter()`](#Slice.iter), as the containers have it.
+The same elements, as a walk that leaves this slice as it is: `iter()`, as the containers have it. It costs a
+copy of two words.
 
-[lib/std/slice.cove:81](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L81)
+[lib/std/slice.cove:92](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L92)
 
 ### <a id="Slice.next"></a>`Slice::next`
 
@@ -108,6 +113,7 @@ inline T *next()
 ```
 
 Takes the first element off: its address, with [`data`](#Slice.data) and [`len`](#Slice.len) moved past it, or null when the slice is empty.
-A slice is its own walk: `for (T *x = s.next(); x != nullptr; x = s.next())`.
+A slice is its own walk: `for (T *x = s.next(); x != nullptr; x = s.next())`. It costs a test, an add and a
+subtract.
 
-[lib/std/slice.cove:87](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L87)
+[lib/std/slice.cove:99](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L99)
