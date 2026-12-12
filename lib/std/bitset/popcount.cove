@@ -2,10 +2,28 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::bitset::popcount: the set bits of an array of 64-bit words; see docs/std/bitset.md in the Cove repository. On a
-// target without a file of its own, it is std::bitset::popcount::portable, passed on whole; popcount.x86_64.cove
-// (Harley–Seal over 32-byte vectors in SSE2 or AVX2, or vpopcntq, chosen as std's x86-64 kernels are) stands in for
-// this file with the same exported names and signatures.
+/**
+ * The set bits of an array of 64-bit words, by `count`, which `BitSet::count` calls. On a target without a file of
+ * its own, it is `std::bitset::popcount::portable`, passed on whole.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t, uint64_t };
+ * import std::slice { Slice };
+ * import std::bitset::popcount;
+ *
+ * // The set bits of `n` words, as `BitSet::count` counts them.
+ * size_t bits_in(const uint64_t *words, size_t n) {
+ *     return popcount::count((Slice<const uint64_t>){ words, n });
+ * }
+ * ```
+ *
+ * See: [std::bitset](https://covelang.org/std/bitset/),
+ * [std::bitset::popcount](https://covelang.org/api/std/bitset/popcount/).
+ */
+
+// popcount.x86_64.cove (Harley–Seal over 32-byte vectors in SSE2 or AVX2, or vpopcntq, chosen as std's x86-64 kernels
+// are) stands in for this file with the same exported names and signatures.
 import std::bitset::popcount::portable;
 
 export std::bitset::popcount::portable;
