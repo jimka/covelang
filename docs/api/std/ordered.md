@@ -10,6 +10,8 @@ It passes on:
 export { size_t, Error };
 ```
 
+The names it passes on from other modules: [`Error`](error.md#Error).
+
 ## <a id="Iter"></a>`Iter`
 
 ```cove
@@ -18,7 +20,7 @@ struct Iter<E>
 
 A walk over an ordered map's entries or an ordered set's keys in key order, from `iter()`, `iter_from()` or their
 `_mut` twins; `E` is the slot's type, `const` in a read-only walk. It is valid until the next insert that adds a
-key, `remove` or `free`.
+key, `remove` or `free`. It holds a node and an index, 16 bytes.
 
 Impls: [`impl<E> Iter<E>`](#impl-E-Iter-E).
 
@@ -34,9 +36,11 @@ Impls: [`impl<E> Iter<E>`](#impl-E-Iter-E).
 inline E *next()
 ```
 
-The next slot's address, or null after the last. O(1) on average, a step up or down the tree at a node's end.
+The next slot's address, or null after the last. O(1) on average, a step up or down the tree at a node's end. In
+a leaf it costs a compare and an add; past a leaf's last entry, a step up to its parent, and after an entry of an
+inner node, a walk down to the leftmost leaf of the next edge.
 
-[lib/std/ordered.cove:127](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L127)
+[lib/std/ordered.cove:131](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L131)
 
 ## <a id="Entry"></a>`Entry`
 
@@ -47,7 +51,7 @@ struct Entry<K, V>
 What an ordered map stores: a key and its value. The key must not be changed while the entry is in the map;
 `iter_mut` gives it writable, to free a key that owns memory.
 
-[lib/std/ordered.cove:569](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L569)
+[lib/std/ordered.cove:573](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L573)
 
 ### <a id="Entry.key"></a>`Entry.key`
 
@@ -57,7 +61,7 @@ K key
 
 first, so a slot's key is at its start, as in a set's slots
 
-[lib/std/ordered.cove:570](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L570)
+[lib/std/ordered.cove:574](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L574)
 
 ### <a id="Entry.value"></a>`Entry.value`
 
@@ -67,7 +71,7 @@ V value
 
 the value
 
-[lib/std/ordered.cove:571](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L571)
+[lib/std/ordered.cove:575](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L575)
 
 ## <a id="OrderedMap"></a>`OrderedMap`
 
@@ -77,15 +81,16 @@ struct OrderedMap<K: ops::Ord, V>
 
 A map from `K` to `V` kept in key order, a B-tree. A zero-initialized OrderedMap is empty and allocates from
 [`mem::heap`](mem.md#heap); an OrderedMap has one owner, since a copy shares its nodes. Keys must be in a total order: a key that
-compares neither less, equal nor greater, as a NaN, may not be found again.
+compares neither less, equal nor greater, as a NaN, may not be found again. It is 24 bytes on 64-bit targets, and its
+field is private.
 
 Impls: [`impl<K: ops::Ord, V> OrderedMap<K, V>`](#impl-K-ops.Ord-V-OrderedMap-K-V).
 
-[lib/std/ordered.cove:579](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L579)
+[lib/std/ordered.cove:584](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L584)
 
 ## <a id="impl-K-ops.Ord-V-OrderedMap-K-V"></a>`impl<K: ops::Ord, V> OrderedMap<K, V>`
 
-[lib/std/ordered.cove:583](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L583)
+[lib/std/ordered.cove:588](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L588)
 
 ### <a id="OrderedMap.make"></a>`OrderedMap::make`
 
@@ -93,9 +98,9 @@ Impls: [`impl<K: ops::Ord, V> OrderedMap<K, V>`](#impl-K-ops.Ord-V-OrderedMap-K-
 static Self make(const Allocator *alloc)
 ```
 
-An empty map that allocates from `alloc`, or [`mem::heap`](mem.md#heap) when it is null.
+An empty map that allocates from `alloc`, or [`mem::heap`](mem.md#heap) when it is null. It costs a few stores.
 
-[lib/std/ordered.cove:585](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L585)
+[lib/std/ordered.cove:590](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L590)
 
 ### <a id="OrderedMap.len"></a>`OrderedMap::len`
 
@@ -103,9 +108,9 @@ An empty map that allocates from `alloc`, or [`mem::heap`](mem.md#heap) when it 
 size_t len() const
 ```
 
-The entries.
+The entries. It costs a read.
 
-[lib/std/ordered.cove:588](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L588)
+[lib/std/ordered.cove:593](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L593)
 
 ### <a id="OrderedMap.get"></a>`OrderedMap::get`
 
@@ -116,7 +121,7 @@ inline const V *get(K key) const
 The address of `key`'s value, read-only, or null when it is not there; valid until the next insert that adds a
 key, [`remove`](#OrderedMap.remove) or [`free`](#OrderedMap.free). O(log n) nodes, each searched from the left to the first key not less than `key`.
 
-[lib/std/ordered.cove:594](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L594)
+[lib/std/ordered.cove:599](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L599)
 
 ### <a id="OrderedMap.get_mut"></a>`OrderedMap::get_mut`
 
@@ -124,9 +129,10 @@ key, [`remove`](#OrderedMap.remove) or [`free`](#OrderedMap.free). O(log n) node
 inline V *get_mut(K key)
 ```
 
-The address of `key`'s value, writable, or null when it is not there; valid as for [`get`](#OrderedMap.get).
+The address of `key`'s value, writable, or null when it is not there; valid as for [`get`](#OrderedMap.get). It adds nothing and
+costs as much as [`get`](#OrderedMap.get).
 
-[lib/std/ordered.cove:601](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L601)
+[lib/std/ordered.cove:609](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L609)
 
 ### <a id="OrderedMap.insert"></a>`OrderedMap::insert`
 
@@ -137,9 +143,11 @@ inline (V *, bool, Error) insert(K key)
 The address of `key`'s value and whether it was there; when it was not, `key` is added with a zero-initialized
 value. The key is stored as passed, a copy of its bytes: a key that owns memory is then the map's, and when
 `found` is true the key passed was not stored. On failure, null, false and the [`Error`](error.md#Error), with the map unchanged.
-O(log n), and a node allocated for each node a split adds.
+O(log n), and a node allocated for each node a split adds. It costs [`get`](#OrderedMap.get)'s work, then a move of the leaf's later
+entries by one; when the leaf is full, a split of it and of each full node above, each allocating a node and
+moving half of one.
 
-[lib/std/ordered.cove:613](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L613)
+[lib/std/ordered.cove:623](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L623)
 
 ### <a id="OrderedMap.put"></a>`OrderedMap::put`
 
@@ -148,9 +156,10 @@ inline Error put(K key, V value)
 ```
 
 Sets `key`'s value to `value`, adding `key` when it is not there; the [`Error`](error.md#Error) and no change on failure. It keeps
-the stored key and overwrites the value: for keys or values that own memory, use [`insert`](#OrderedMap.insert).
+the stored key and overwrites the value: for keys or values that own memory, use [`insert`](#OrderedMap.insert). It costs [`insert`](#OrderedMap.insert)'s
+work and a store.
 
-[lib/std/ordered.cove:623](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L623)
+[lib/std/ordered.cove:634](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L634)
 
 ### <a id="OrderedMap.remove"></a>`OrderedMap::remove`
 
@@ -160,9 +169,11 @@ the stored key and overwrites the value: for keys or values that own memory, use
 
 Removes `key` and returns the stored entry and true, or a zero-initialized entry and false when it is not there.
 The caller frees the stored key and value if they own memory; addresses and walks taken before are no longer
-valid. O(log n).
+valid. O(log n). It costs [`get`](#OrderedMap.get)'s work, a walk down to the predecessor when `key` is in an inner node, and a move
+of the leaf's later entries; when a node falls below its minimum, a borrow from a sibling or a merge with it,
+which may repeat up the tree and gives a node back.
 
-[lib/std/ordered.cove:638](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L638)
+[lib/std/ordered.cove:651](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L651)
 
 ### <a id="OrderedMap.first"></a>`OrderedMap::first`
 
@@ -170,9 +181,9 @@ valid. O(log n).
 inline const Entry<K, V> *first() const
 ```
 
-The entry with the smallest key, or null when the map is empty.
+The entry with the smallest key, or null when the map is empty. It costs a walk down the left edges, O(log n).
 
-[lib/std/ordered.cove:641](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L641)
+[lib/std/ordered.cove:656](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L656)
 
 ### <a id="OrderedMap.last"></a>`OrderedMap::last`
 
@@ -180,9 +191,9 @@ The entry with the smallest key, or null when the map is empty.
 inline const Entry<K, V> *last() const
 ```
 
-The entry with the largest key, or null when the map is empty.
+The entry with the largest key, or null when the map is empty. It costs a walk down the right edges, O(log n).
 
-[lib/std/ordered.cove:648](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L648)
+[lib/std/ordered.cove:665](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L665)
 
 ### <a id="OrderedMap.iter"></a>`OrderedMap::iter`
 
@@ -190,9 +201,10 @@ The entry with the largest key, or null when the map is empty.
 inline Iter<const Entry<K, V>> iter() const
 ```
 
-A read-only walk over the entries in key order: `next()` gives each one's address, then null.
+A read-only walk over the entries in key order: `next()` gives each one's address, then null. It costs as much as
+[`first()`](#OrderedMap.first).
 
-[lib/std/ordered.cove:651](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L651)
+[lib/std/ordered.cove:671](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L671)
 
 ### <a id="OrderedMap.iter_mut"></a>`OrderedMap::iter_mut`
 
@@ -201,9 +213,9 @@ inline Iter<Entry<K, V>> iter_mut()
 ```
 
 A walk over the entries in key order that may change them: their values, and their keys only to free them before
-[`free`](#OrderedMap.free), since a changed key breaks the map.
+[`free`](#OrderedMap.free), since a changed key breaks the map. It costs as much as [`iter()`](#OrderedMap.iter).
 
-[lib/std/ordered.cove:657](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L657)
+[lib/std/ordered.cove:677](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L677)
 
 ### <a id="OrderedMap.iter_from"></a>`OrderedMap::iter_from`
 
@@ -212,9 +224,9 @@ inline Iter<const Entry<K, V>> iter_from(K key) const
 ```
 
 A read-only walk in key order from the first entry whose key is not less than `key`; a range ends where the
-caller stops. O(log n) to start.
+caller stops. O(log n) to start. It costs as much as [`get`](#OrderedMap.get).
 
-[lib/std/ordered.cove:663](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L663)
+[lib/std/ordered.cove:683](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L683)
 
 ### <a id="OrderedMap.iter_from_mut"></a>`OrderedMap::iter_from_mut`
 
@@ -222,9 +234,9 @@ caller stops. O(log n) to start.
 inline Iter<Entry<K, V>> iter_from_mut(K key)
 ```
 
-[`iter_from`](#OrderedMap.iter_from), with the entries writable as [`iter_mut`](#OrderedMap.iter_mut) gives them.
+[`iter_from`](#OrderedMap.iter_from), with the entries writable as [`iter_mut`](#OrderedMap.iter_mut) gives them. It costs as much as [`get`](#OrderedMap.get).
 
-[lib/std/ordered.cove:668](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L668)
+[lib/std/ordered.cove:688](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L688)
 
 ### <a id="OrderedMap.free"></a>`OrderedMap::free`
 
@@ -233,9 +245,10 @@ void free()
 ```
 
 Gives the nodes back and leaves the map empty and reusable; a second free does nothing. It frees only the nodes:
-free keys and values that own memory first, through [`iter_mut`](#OrderedMap.iter_mut).
+free keys and values that own memory first, through [`iter_mut`](#OrderedMap.iter_mut). It costs [`Allocator::free`](mem.md#Allocator.free) per node, then a few
+stores.
 
-[lib/std/ordered.cove:674](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L674)
+[lib/std/ordered.cove:695](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L695)
 
 ## <a id="OrderedSet"></a>`OrderedSet`
 
@@ -244,15 +257,16 @@ struct OrderedSet<K: ops::Ord>
 ```
 
 A set of `K` kept in key order, the B-tree of an OrderedMap with keys and no values. A zero-initialized OrderedSet
-is empty and allocates from [`mem::heap`](mem.md#heap); an OrderedSet has one owner, since a copy shares its nodes.
+is empty and allocates from [`mem::heap`](mem.md#heap); an OrderedSet has one owner, since a copy shares its nodes. It is 24 bytes
+on 64-bit targets, and its field is private.
 
 Impls: [`impl<K: ops::Ord> OrderedSet<K>`](#impl-K-ops.Ord-OrderedSet-K).
 
-[lib/std/ordered.cove:681](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L681)
+[lib/std/ordered.cove:703](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L703)
 
 ## <a id="impl-K-ops.Ord-OrderedSet-K"></a>`impl<K: ops::Ord> OrderedSet<K>`
 
-[lib/std/ordered.cove:685](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L685)
+[lib/std/ordered.cove:707](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L707)
 
 ### <a id="OrderedSet.make"></a>`OrderedSet::make`
 
@@ -262,7 +276,7 @@ static Self make(const Allocator *alloc)
 
 An empty set that allocates from `alloc`, or [`mem::heap`](mem.md#heap) when it is null.
 
-[lib/std/ordered.cove:687](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L687)
+[lib/std/ordered.cove:709](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L709)
 
 ### <a id="OrderedSet.len"></a>`OrderedSet::len`
 
@@ -272,7 +286,7 @@ size_t len() const
 
 The keys.
 
-[lib/std/ordered.cove:690](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L690)
+[lib/std/ordered.cove:712](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L712)
 
 ### <a id="OrderedSet.contains"></a>`OrderedSet::contains`
 
@@ -282,7 +296,7 @@ inline bool contains(K key) const
 
 Whether `key` is in the set. O(log n).
 
-[lib/std/ordered.cove:693](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L693)
+[lib/std/ordered.cove:715](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L715)
 
 ### <a id="OrderedSet.insert"></a>`OrderedSet::insert`
 
@@ -294,7 +308,7 @@ Adds `key` when it is not there, and returns whether it was. The key is stored a
 key that owns memory is then the set's, and when it was there the key passed was not stored. On failure, false
 and the [`Error`](error.md#Error), with the set unchanged. O(log n), and a node allocated for each node a split adds.
 
-[lib/std/ordered.cove:700](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L700)
+[lib/std/ordered.cove:722](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L722)
 
 ### <a id="OrderedSet.remove"></a>`OrderedSet::remove`
 
@@ -305,7 +319,7 @@ and the [`Error`](error.md#Error), with the set unchanged. O(log n), and a node 
 Removes `key` and returns the stored key and true, or a zero-initialized key and false when it is not there. The
 caller frees the stored key if it owns memory; addresses and walks taken before are no longer valid. O(log n).
 
-[lib/std/ordered.cove:710](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L710)
+[lib/std/ordered.cove:732](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L732)
 
 ### <a id="OrderedSet.first"></a>`OrderedSet::first`
 
@@ -315,7 +329,7 @@ inline const K *first() const
 
 The smallest key, or null when the set is empty.
 
-[lib/std/ordered.cove:713](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L713)
+[lib/std/ordered.cove:735](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L735)
 
 ### <a id="OrderedSet.last"></a>`OrderedSet::last`
 
@@ -325,7 +339,7 @@ inline const K *last() const
 
 The largest key, or null when the set is empty.
 
-[lib/std/ordered.cove:720](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L720)
+[lib/std/ordered.cove:742](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L742)
 
 ### <a id="OrderedSet.iter"></a>`OrderedSet::iter`
 
@@ -335,7 +349,7 @@ inline Iter<const K> iter() const
 
 A read-only walk over the keys in order: `next()` gives each one's address, then null.
 
-[lib/std/ordered.cove:723](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L723)
+[lib/std/ordered.cove:745](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L745)
 
 ### <a id="OrderedSet.iter_mut"></a>`OrderedSet::iter_mut`
 
@@ -345,7 +359,7 @@ inline Iter<K> iter_mut()
 
 A walk over the keys in order that may change them, only to free them before [`free`](#OrderedSet.free).
 
-[lib/std/ordered.cove:726](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L726)
+[lib/std/ordered.cove:748](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L748)
 
 ### <a id="OrderedSet.iter_from"></a>`OrderedSet::iter_from`
 
@@ -355,7 +369,7 @@ inline Iter<const K> iter_from(K key) const
 
 A read-only walk in order from the first key not less than `key`. O(log n) to start.
 
-[lib/std/ordered.cove:729](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L729)
+[lib/std/ordered.cove:751](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L751)
 
 ### <a id="OrderedSet.iter_from_mut"></a>`OrderedSet::iter_from_mut`
 
@@ -365,7 +379,7 @@ inline Iter<K> iter_from_mut(K key)
 
 [`iter_from`](#OrderedSet.iter_from), with the keys writable as [`iter_mut`](#OrderedSet.iter_mut) gives them.
 
-[lib/std/ordered.cove:732](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L732)
+[lib/std/ordered.cove:754](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L754)
 
 ### <a id="OrderedSet.free"></a>`OrderedSet::free`
 
@@ -376,4 +390,4 @@ void free()
 Gives the nodes back and leaves the set empty and reusable; a second free does nothing. It frees only the nodes:
 free keys that own memory first, through [`iter_mut`](#OrderedSet.iter_mut).
 
-[lib/std/ordered.cove:738](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L738)
+[lib/std/ordered.cove:760](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L760)
