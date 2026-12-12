@@ -104,6 +104,59 @@ struct FileWriter {
     Error _error;     // the first failure, or success
 }
 
+/**
+ * Keeps errno's `Error` as `w`'s failure and returns it. Called right after the C call that failed, so that errno is
+ * that call's. It leaves `w` no room, so every later write takes the slow path, which returns the failure.
+ */
+static Error fail(FileWriter *w) {
+    w._error = error::from_errno();
+    w._cap = 0;
+    w._len = 0;
+
+    return w._error;
+}
+
+/**
+ * Writes the `len` bytes at `data` to `w`'s stream, as a drain does, under the stream's lock: `fflush` first, so bytes
+ * written to the stream earlier come first and the stream asks its descriptor for its position afterwards (POSIX.1-2024
+ * 2.5.1), then `write(2)` on its descriptor until every byte is written, again after a short write or `EINTR`. A stream
+ * with no descriptor, such as `fmemopen`'s, takes them by `fwrite`, then `fflush`. The failure, kept, or success.
+ */
+static Error write_out(FileWriter *w, const char *data, size_t len) {
+    int saved_errno = errno;    // given back after each write that succeeds, which may not leave 0 (C 7.5)
+    File *file = w._file;
+    posix_io::flockfile(file);
+    defer posix_io::funlockfile(file);
+    int fd = posix_io::fileno(file);    // -1, setting errno, for a stream with no descriptor
+
+    if (fflush(file) == EOF) {
+        return fail(w);
+    }
+
+    while (len != 0) {
+        errno = 0;    // so a write that makes no progress and sets no errno gives UNKNOWN
+        ssize_t n = fd >= 0 ? unistd::write(fd, data, len) : (ssize_t)fwrite(data, 1, len, file);
+
+        if (n > 0) {
+            data += n;
+            len -= (size_t)n;
+            errno = saved_errno;
+        } else if (errno != EINTR) {
+            return fail(w);
+        }
+    }
+
+    return fd < 0 && fflush(file) == EOF ? fail(w) : (Error){};    // so that flush() delivers fwrite's bytes
+}
+
+/** Writes the bytes waiting in `w`'s buffer by `write_out`, after a flush of the stream, and empties the buffer. */
+static Error drain(FileWriter *w) {
+    size_t len = w._len;
+    w._len = 0;
+
+    return write_out(w, w._buffer, len);
+}
+
 impl FileWriter {
     /**
      * A writer of `file` behind the `size` bytes at `buffer`, both of which must outlive it, with no failure yet. A
@@ -209,59 +262,6 @@ impl FileWriter {
     }
 }
 
-/** Writes the bytes waiting in `w`'s buffer by `write_out`, after a flush of the stream, and empties the buffer. */
-static Error drain(FileWriter *w) {
-    size_t len = w._len;
-    w._len = 0;
-
-    return write_out(w, w._buffer, len);
-}
-
-/**
- * Writes the `len` bytes at `data` to `w`'s stream, as a drain does, under the stream's lock: `fflush` first, so bytes
- * written to the stream earlier come first and the stream asks its descriptor for its position afterwards (POSIX.1-2024
- * 2.5.1), then `write(2)` on its descriptor until every byte is written, again after a short write or `EINTR`. A stream
- * with no descriptor, such as `fmemopen`'s, takes them by `fwrite`, then `fflush`. The failure, kept, or success.
- */
-static Error write_out(FileWriter *w, const char *data, size_t len) {
-    int saved_errno = errno;    // given back after each write that succeeds, which may not leave 0 (C 7.5)
-    File *file = w._file;
-    posix_io::flockfile(file);
-    defer posix_io::funlockfile(file);
-    int fd = posix_io::fileno(file);    // -1, setting errno, for a stream with no descriptor
-
-    if (fflush(file) == EOF) {
-        return fail(w);
-    }
-
-    while (len != 0) {
-        errno = 0;    // so a write that makes no progress and sets no errno gives UNKNOWN
-        ssize_t n = fd >= 0 ? unistd::write(fd, data, len) : (ssize_t)fwrite(data, 1, len, file);
-
-        if (n > 0) {
-            data += n;
-            len -= (size_t)n;
-            errno = saved_errno;
-        } else if (errno != EINTR) {
-            return fail(w);
-        }
-    }
-
-    return fd < 0 && fflush(file) == EOF ? fail(w) : (Error){};    // so that flush() delivers fwrite's bytes
-}
-
-/**
- * Keeps errno's `Error` as `w`'s failure and returns it. Called right after the C call that failed, so that errno is
- * that call's. It leaves `w` no room, so every later write takes the slow path, which returns the failure.
- */
-static Error fail(FileWriter *w) {
-    w._error = error::from_errno();
-    w._cap = 0;
-    w._len = 0;
-
-    return w._error;
-}
-
 /** A file writer's Writer function: writes the bytes to the FileWriter at context, as its `write` does. */
 static Error file_write(void *context, const char *data, size_t len) {
     FileWriter *w = context;
@@ -321,16 +321,6 @@ inline (File *, Error) temp_file() {
  */
 [[discardable, gnu::format(printf, 1, 2)]] Error printf(const char *format, ...args) {
     return vprintf(format, args) < 0 ? error::from_errno() : (Error){};
-}
-
-/** Writes `text` to the standard output with no newline, as `stdout.write(text)` does. */
-[[discardable]] inline Error write(Str text) {
-    return stdout.write(text);
-}
-
-/** Writes `text` and a newline to the standard output, as `stdout.write_line(text)` does. */
-[[discardable]] inline Error write_line(Str text) {
-    return stdout.write_line(text);
 }
 
 impl File {
@@ -471,4 +461,14 @@ impl File {
     inline void clear_error() {
         clearerr(self);
     }
+}
+
+/** Writes `text` to the standard output with no newline, as `stdout.write(text)` does. */
+[[discardable]] inline Error write(Str text) {
+    return stdout.write(text);
+}
+
+/** Writes `text` and a newline to the standard output, as `stdout.write_line(text)` does. */
+[[discardable]] inline Error write_line(Str text) {
+    return stdout.write_line(text);
 }

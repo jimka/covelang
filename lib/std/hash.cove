@@ -181,63 +181,6 @@ impl Hash for const void * {
     }
 }
 
-impl Hash for Str {
-    /**
-     * Hashes a `Str`'s bytes as foldhash does, with std's constants: up to 16 bytes with one folded multiply, above
-     * with foldhash's long path; then xors the top 16 bits into the low 16. A `String` of the same bytes hashes the
-     * same. Up to 16 bytes the multiply takes two reads and the seed rotated by the length. It costs, up to 16 bytes,
-     * two to four compares, two loads or three byte loads, a rotate, a shift, three XORs (four when the seed is not a
-     * constant) and a folded multiply; above, a call, one multiply per 16 bytes, two lanes up to 128 bytes, four up to
-     * 256 and six above.
-     */
-    inline uint64_t hash(uint64_t seed) const {
-        size_t len = self.len;
-
-        // Both paths end by xoring the top 16 bits into the low 16, which choose a group in tables up to 65,536 slots:
-        // one multiply leaves keys that differ only in their last bytes crowded there for some prefixes.
-        if (len > 16) {    // 16: the longest key of one multiply, as in foldhash and rapidhash's short path
-            uint64_t h = _fold_long(self.data, len, seed);
-
-            return h ^ h >> 48;
-        }
-
-        // Two reads, 8 or 4 bytes wide, that overlap or meet, or, under 4 bytes, rapidhash's first, middle and last.
-        const unsigned char *p = (const unsigned char *)self.data;
-        uint64_t a = 0;
-        uint64_t b = 0;
-
-        if (len >= 8) {
-            a = _read64(p);
-            b = _read64(p + len - 8);
-        } else if (len >= 4) {
-            a = _read32(p);
-            b = _read32(p + len - 4);
-        } else if (len > 0) {
-            a = (uint64_t)p[0] << 45 | p[len - 1];    // 45: rapidhash's shift of the first byte
-            b = p[len >> 1];
-        }
-
-        // The seed rotated right by the length, so equal reads of different lengths differ; the mask keeps the shift
-        // below 64 at length 0. A static rotate_left is out of reach of this header copy (spec 7.5).
-        uint64_t s = seed ^ FOLD_LOW;
-        s = s >> len | s << ((64 - len) & 63);
-
-        uint64_t h = folded_multiply(a ^ RAPID_MIX, b ^ s);
-
-        return h ^ h >> 48;
-    }
-}
-
-impl Hash for String {
-    /**
-     * Hashes a `String` as a `Str` of its bytes. It costs what a `Str`'s hash costs, plus a test of whether the bytes
-     * are inline or on the heap.
-     */
-    inline uint64_t hash(uint64_t seed) const {
-        return self.as_str().hash(seed);
-    }
-}
-
 /** The 4 bytes at `p` as a little-endian number, on any target. Internal to rapidhash, siphash13 and `Str`'s hash. */
 inline uint64_t _read32(const unsigned char *p) {
     return (uint64_t)p[0] | (uint64_t)p[1] << 8 | (uint64_t)p[2] << 16 | (uint64_t)p[3] << 24;
@@ -433,6 +376,63 @@ uint64_t _fold_long(const void *data, size_t size, uint64_t seed) {
     }
 
     return lanes[0] ^ lanes[1];
+}
+
+impl Hash for Str {
+    /**
+     * Hashes a `Str`'s bytes as foldhash does, with std's constants: up to 16 bytes with one folded multiply, above
+     * with foldhash's long path; then xors the top 16 bits into the low 16. A `String` of the same bytes hashes the
+     * same. Up to 16 bytes the multiply takes two reads and the seed rotated by the length. It costs, up to 16 bytes,
+     * two to four compares, two loads or three byte loads, a rotate, a shift, three XORs (four when the seed is not a
+     * constant) and a folded multiply; above, a call, one multiply per 16 bytes, two lanes up to 128 bytes, four up to
+     * 256 and six above.
+     */
+    inline uint64_t hash(uint64_t seed) const {
+        size_t len = self.len;
+
+        // Both paths end by xoring the top 16 bits into the low 16, which choose a group in tables up to 65,536 slots:
+        // one multiply leaves keys that differ only in their last bytes crowded there for some prefixes.
+        if (len > 16) {    // 16: the longest key of one multiply, as in foldhash and rapidhash's short path
+            uint64_t h = _fold_long(self.data, len, seed);
+
+            return h ^ h >> 48;
+        }
+
+        // Two reads, 8 or 4 bytes wide, that overlap or meet, or, under 4 bytes, rapidhash's first, middle and last.
+        const unsigned char *p = (const unsigned char *)self.data;
+        uint64_t a = 0;
+        uint64_t b = 0;
+
+        if (len >= 8) {
+            a = _read64(p);
+            b = _read64(p + len - 8);
+        } else if (len >= 4) {
+            a = _read32(p);
+            b = _read32(p + len - 4);
+        } else if (len > 0) {
+            a = (uint64_t)p[0] << 45 | p[len - 1];    // 45: rapidhash's shift of the first byte
+            b = p[len >> 1];
+        }
+
+        // The seed rotated right by the length, so equal reads of different lengths differ; the mask keeps the shift
+        // below 64 at length 0. A static rotate_left is out of reach of this header copy (spec 7.5).
+        uint64_t s = seed ^ FOLD_LOW;
+        s = s >> len | s << ((64 - len) & 63);
+
+        uint64_t h = folded_multiply(a ^ RAPID_MIX, b ^ s);
+
+        return h ^ h >> 48;
+    }
+}
+
+impl Hash for String {
+    /**
+     * Hashes a `String` as a `Str` of its bytes. It costs what a `Str`'s hash costs, plus a test of whether the bytes
+     * are inline or on the heap.
+     */
+    inline uint64_t hash(uint64_t seed) const {
+        return self.as_str().hash(seed);
+    }
 }
 
 /** A SipHash key of 128 bits: `k0` is its first 8 bytes read little-endian, `k1` the next 8, as the reference reads. */
