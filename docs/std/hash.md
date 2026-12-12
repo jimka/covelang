@@ -47,28 +47,15 @@ cbf43926
 A `Str` hashes as foldhash hashes a string, so `name.hash(0)` and `hash::rapidhash("hello", 5, 0)` differ, and a
 `String` of the same bytes hashes as its `Str`.
 
-| Name | What it is |
-| --- | --- |
-| `Hash` | the trait of a hashable type, one const method `uint64_t hash(uint64_t seed)`; two values that `ops::Eq` finds equal hash equally under the same seed, and the result's low and high bits are both well mixed |
-| `SipKey` | SipHash's 128-bit key, `k0` and `k1`: the key's first 8 bytes and the next 8, each read little-endian |
-| `FOLD_LOW`, `FOLD_HIGH` | the two constants of `word`'s folded multiply, rapidhash's first two secrets |
-| `size_t`, `uint64_t` | `stddef.h`'s and `stdint.h`'s own, passed on (`uint32_t` by `std::hash::crc32`) |
+[The `std::hash` reference](../api/std/hash.md) gives each name.
 
 `folded_multiply`, `word` and every `Hash` impl are written `inline`, a hint, so a map's generic copy can inline the
 hash; so are `rapidhash` and a `Str`'s hash, which call an out-of-line function above 16 bytes; `siphash13` and
 `crc32::update` are ordinary functions, called. The costs are on 64-bit targets.
 
-| Function | Does | Cost | Result |
-| --- | --- | --- | --- |
-| `hash::folded_multiply(a, b)` | the low and the high half of the 128-bit `a * b`, xored | one 64×64→128-bit multiply and an XOR | must use |
-| `hash::word(x, seed)` | the hash of the word `x` under `seed`; `word(x, s)` is `word(x ^ s, 0)` | two XORs and a folded multiply | must use |
-| `x.hash(seed)` for an integer type up to 64 bits or `bool` | `word` of `x` converted to `uint64_t`, so `(int)-1` hashes as `UINT64_MAX` | `word`'s | must use |
-| `x.hash(seed)` for `int128_t`, `uint128_t` | one folded multiply of the two halves, so a value below 2⁶⁴ hashes as `word` of it | one more XOR than `word` | must use |
-| `p.hash(seed)` for `void *`, `const void *` | `word` of the address | `word`'s | must use |
-| `s.hash(seed)` for `Str`, `String` | up to 16 bytes, one folded multiply of two reads, the seed rotated by the length; above, foldhash's long path; then the top 16 bits xored into the low 16 | up to 16 bytes: two to four compares, two loads or three byte loads, a rotate, a shift, three XORs (four when the seed is not a constant) and a folded multiply; above, a call, one multiply per 16 bytes, two lanes up to 128 bytes, four up to 256 and six above; a `String` adds its inline-or-heap test | must use |
-| `hash::rapidhash(data, size, seed)` | rapidhash V3 of `size` bytes, what the reference's `rapidhash_withSeed` returns | inline up to 16 bytes: two multiplies when the seed is a constant, else three, and two loads, or three byte loads under 4 bytes; above 16 bytes a call, and one more multiply per 16 bytes | must use |
-| `hash::siphash13(data, size, key)` | SipHash-1-3 of `size` bytes under `key`, as Rust's `SipHasher13` computes it | a call; one SipRound per 8 bytes, then four | must use |
-| `crc32::update(crc, data, size)` | the CRC-32 of `size` bytes continued from `crc`, zlib's `crc32(crc, data, size)`; start with 0 | a call; on x86-64, from 16 bytes, a test of the processor's features, which the runtime library reads once at startup (none when the flags enable VPCLMULQDQ and AVX-512 or the build defines `COVE_STD_NO_RUNTIME_SIMD`, which runs the fold the flags enable, [Instruction sets](../build/compiling.md#instruction-sets)), then a carry-less-multiply fold 512, 256 or 128 bits wide, the widest the processor runs (the portable code below 16 bytes or without PCLMULQDQ): two multiply instructions per register of the width, four registers a step once the input is four registers long, a Barrett reduction to 32 bits and the tables for the last 15 bytes at most; on AArch64 built with the CRC extension (`-march=armv8-a+crc`), one CRC32 instruction per 8 bytes and per remaining byte; otherwise, `crc32::portable`'s braid: per 24 bytes three 8-byte loads and 24 table loads in three independent chains, then slice-by-8 for the last block and the tail, one table load per remaining byte; 16 KiB of read-only tables | must use |
+[The reference](../api/std/hash.md#folded_multiply) gives each function with what it does and costs, and
+[`std::hash::crc32::portable`'s](../api/std/hash/crc32/portable.md) gives `crc32::update`.
+[Instruction sets](../build/compiling.md#instruction-sets) tells how the flags choose CRC-32's fold.
 
 - `rapidhash`'s, `siphash13`'s and `crc32::update`'s outputs are the published algorithms' (rapidhash V3 at commit
   `1ae7842f59f25929a338e5a76e3fa350673e48e1` of github.com/Nicoshev/rapidhash, SipHash-1-3, zlib's CRC-32) and never
