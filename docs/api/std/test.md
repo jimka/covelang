@@ -10,6 +10,8 @@ It passes on:
 export { Error, size_t, Str };
 ```
 
+The names it passes on from other modules: [`Error`](error.md#Error), [`Str`](string.md#Str).
+
 ## <a id="Outcome"></a>`Outcome`
 
 ```cove
@@ -87,9 +89,10 @@ void mock(...)
 ```
 
 mock(f, fake): from here to the test's end or unmock(f), each call of f calls fake, which has f's type. f is a
-function's name, `T::m` for a method. Cove writes the code of the call (spec 7.9).
+function's name, `T::m` for a method. Cove writes the code of the call (spec 7.9). Under `--release` it skips the
+test. It costs a hook test per call of a mocked function, in debug test builds only.
 
-[lib/std/test.cove:77](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L77)
+[lib/std/test.cove:78](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L78)
 
 ## <a id="unmock"></a>`unmock`
 
@@ -99,7 +102,7 @@ void unmock(...)
 
 unmock(f): f is itself again.
 
-[lib/std/test.cove:80](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L80)
+[lib/std/test.cove:81](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L81)
 
 ## <a id="report"></a>`report`
 
@@ -110,7 +113,7 @@ unmock(f): f is itself again.
 What Cove wraps around each call that returns an Outcome, with the call's place: prints the failure no report
 printed yet, and stops the test if `outcome` is [`FATAL`](#FATAL).
 
-[lib/std/test.cove:140](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L140)
+[lib/std/test.cove:141](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L141)
 
 ## <a id="check"></a>`check`
 
@@ -118,9 +121,9 @@ printed yet, and stops the test if `outcome` is [`FATAL`](#FATAL).
 [[discardable]] inline Outcome check(bool ok)
 ```
 
-Counts a failed check if ok is false; the test goes on.
+Counts a failed check if ok is false; the test goes on. A pass costs one branch.
 
-[lib/std/test.cove:149](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L149)
+[lib/std/test.cove:150](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L150)
 
 ## <a id="require"></a>`require`
 
@@ -128,9 +131,9 @@ Counts a failed check if ok is false; the test goes on.
 [[discardable]] inline Outcome require(bool ok)
 ```
 
-Stops the test if ok is false.
+Stops the test if ok is false. It counts the failure too. A pass costs one branch.
 
-[lib/std/test.cove:160](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L160)
+[lib/std/test.cove:161](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L161)
 
 ## <a id="checkf"></a>`checkf`
 
@@ -138,9 +141,10 @@ Stops the test if ok is false.
 [[discardable, gnu::format(printf, 2, 3)]] Outcome checkf(bool ok, const char *format, ...args)
 ```
 
-check, with a message for its failure, such as the case of a table that failed.
+check, with a message for its failure, such as the case of a table that failed. The message is `printf`'s text. A
+pass costs a call.
 
-[lib/std/test.cove:171](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L171)
+[lib/std/test.cove:175](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L175)
 
 ## <a id="succeeded"></a>`succeeded`
 
@@ -148,9 +152,9 @@ check, with a message for its failure, such as the case of a table that failed.
 [[discardable]] Outcome succeeded(Error e)
 ```
 
-Stops the test, with the error's message, if e is a failure.
+Stops the test, with the error's message, if e is a failure. The message is `error::message(e)`. A pass costs a call.
 
-[lib/std/test.cove:183](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L183)
+[lib/std/test.cove:189](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L189)
 
 ## <a id="Show"></a>`Show`
 
@@ -163,7 +167,7 @@ type, such as `size_t`, has that type's impl.
 
 Impls: [`impl Show for bool`](#impl-Show-for-bool), [`impl Show for char`](#impl-Show-for-char), [`impl Show for signed char`](#impl-Show-for-signed-char), [`impl Show for unsigned char`](#impl-Show-for-unsigned-char), [`impl Show for short`](#impl-Show-for-short), [`impl Show for unsigned short`](#impl-Show-for-unsigned-short), [`impl Show for int`](#impl-Show-for-int), [`impl Show for unsigned int`](#impl-Show-for-unsigned-int), [`impl Show for long`](#impl-Show-for-long), [`impl Show for unsigned long`](#impl-Show-for-unsigned-long), [`impl Show for long long`](#impl-Show-for-long-long), [`impl Show for unsigned long long`](#impl-Show-for-unsigned-long-long), [`impl Show for float`](#impl-Show-for-float), [`impl Show for double`](#impl-Show-for-double), [`impl Show for long double`](#impl-Show-for-long-double), [`impl Show for void *`](#impl-Show-for-void-ptr), [`impl Show for const void *`](#impl-Show-for-const-void-ptr).
 
-[lib/std/test.cove:198](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L198)
+[lib/std/test.cove:204](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L204)
 
 ### <a id="Show.show_value"></a>`Show::show_value`
 
@@ -173,11 +177,11 @@ void show_value(char *out, size_t size) const
 
 Writes this value as text into `out`, an array of `size` bytes, null-terminated.
 
-[lib/std/test.cove:200](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L200)
+[lib/std/test.cove:206](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L206)
 
 ## <a id="impl-Show-for-bool"></a>`impl Show for bool`
 
-[lib/std/test.cove:204](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L204)
+[lib/std/test.cove:210](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L210)
 
 ### <a id="bool.Show.show_value"></a>`bool::Show::show_value`
 
@@ -187,11 +191,11 @@ void show_value(char *out, size_t size) const
 
 Shows a `bool` as `true` or `false`.
 
-[lib/std/test.cove:204](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L204)
+[lib/std/test.cove:210](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L210)
 
 ## <a id="impl-Show-for-char"></a>`impl Show for char`
 
-[lib/std/test.cove:207](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L207)
+[lib/std/test.cove:213](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L213)
 
 ### <a id="char.Show.show_value"></a>`char::Show::show_value`
 
@@ -201,11 +205,11 @@ void show_value(char *out, size_t size) const
 
 Shows a `char` as its number, with `%d`.
 
-[lib/std/test.cove:207](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L207)
+[lib/std/test.cove:213](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L213)
 
 ## <a id="impl-Show-for-signed-char"></a>`impl Show for signed char`
 
-[lib/std/test.cove:210](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L210)
+[lib/std/test.cove:216](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L216)
 
 ### <a id="signed-char.Show.show_value"></a>`signed char::Show::show_value`
 
@@ -215,11 +219,11 @@ void show_value(char *out, size_t size) const
 
 Shows a `signed char` as its number, with `%d`.
 
-[lib/std/test.cove:210](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L210)
+[lib/std/test.cove:216](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L216)
 
 ## <a id="impl-Show-for-unsigned-char"></a>`impl Show for unsigned char`
 
-[lib/std/test.cove:213](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L213)
+[lib/std/test.cove:219](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L219)
 
 ### <a id="unsigned-char.Show.show_value"></a>`unsigned char::Show::show_value`
 
@@ -229,11 +233,11 @@ void show_value(char *out, size_t size) const
 
 Shows an `unsigned char` as its number, with `%d`.
 
-[lib/std/test.cove:213](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L213)
+[lib/std/test.cove:219](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L219)
 
 ## <a id="impl-Show-for-short"></a>`impl Show for short`
 
-[lib/std/test.cove:216](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L216)
+[lib/std/test.cove:222](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L222)
 
 ### <a id="short.Show.show_value"></a>`short::Show::show_value`
 
@@ -243,11 +247,11 @@ void show_value(char *out, size_t size) const
 
 Shows a `short` as its number, with `%d`.
 
-[lib/std/test.cove:216](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L216)
+[lib/std/test.cove:222](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L222)
 
 ## <a id="impl-Show-for-unsigned-short"></a>`impl Show for unsigned short`
 
-[lib/std/test.cove:219](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L219)
+[lib/std/test.cove:225](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L225)
 
 ### <a id="unsigned-short.Show.show_value"></a>`unsigned short::Show::show_value`
 
@@ -257,11 +261,11 @@ void show_value(char *out, size_t size) const
 
 Shows an `unsigned short` as its number, with `%d`.
 
-[lib/std/test.cove:219](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L219)
+[lib/std/test.cove:225](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L225)
 
 ## <a id="impl-Show-for-int"></a>`impl Show for int`
 
-[lib/std/test.cove:222](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L222)
+[lib/std/test.cove:228](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L228)
 
 ### <a id="int.Show.show_value"></a>`int::Show::show_value`
 
@@ -271,11 +275,11 @@ void show_value(char *out, size_t size) const
 
 Shows an `int` as its number, with `%d`.
 
-[lib/std/test.cove:222](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L222)
+[lib/std/test.cove:228](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L228)
 
 ## <a id="impl-Show-for-unsigned-int"></a>`impl Show for unsigned int`
 
-[lib/std/test.cove:225](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L225)
+[lib/std/test.cove:231](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L231)
 
 ### <a id="unsigned-int.Show.show_value"></a>`unsigned int::Show::show_value`
 
@@ -285,11 +289,11 @@ void show_value(char *out, size_t size) const
 
 Shows an `unsigned int` as its number, with `%u`.
 
-[lib/std/test.cove:225](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L225)
+[lib/std/test.cove:231](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L231)
 
 ## <a id="impl-Show-for-long"></a>`impl Show for long`
 
-[lib/std/test.cove:228](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L228)
+[lib/std/test.cove:234](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L234)
 
 ### <a id="long.Show.show_value"></a>`long::Show::show_value`
 
@@ -299,11 +303,11 @@ void show_value(char *out, size_t size) const
 
 Shows a `long` as its number, with `%ld`.
 
-[lib/std/test.cove:228](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L228)
+[lib/std/test.cove:234](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L234)
 
 ## <a id="impl-Show-for-unsigned-long"></a>`impl Show for unsigned long`
 
-[lib/std/test.cove:231](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L231)
+[lib/std/test.cove:237](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L237)
 
 ### <a id="unsigned-long.Show.show_value"></a>`unsigned long::Show::show_value`
 
@@ -313,11 +317,11 @@ void show_value(char *out, size_t size) const
 
 Shows an `unsigned long` as its number, with `%lu`.
 
-[lib/std/test.cove:231](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L231)
+[lib/std/test.cove:237](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L237)
 
 ## <a id="impl-Show-for-long-long"></a>`impl Show for long long`
 
-[lib/std/test.cove:234](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L234)
+[lib/std/test.cove:240](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L240)
 
 ### <a id="long-long.Show.show_value"></a>`long long::Show::show_value`
 
@@ -327,11 +331,11 @@ void show_value(char *out, size_t size) const
 
 Shows a `long long` as its number, with `%lld`.
 
-[lib/std/test.cove:234](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L234)
+[lib/std/test.cove:240](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L240)
 
 ## <a id="impl-Show-for-unsigned-long-long"></a>`impl Show for unsigned long long`
 
-[lib/std/test.cove:237](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L237)
+[lib/std/test.cove:243](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L243)
 
 ### <a id="unsigned-long-long.Show.show_value"></a>`unsigned long long::Show::show_value`
 
@@ -341,11 +345,11 @@ void show_value(char *out, size_t size) const
 
 Shows an `unsigned long long` as its number, with `%llu`.
 
-[lib/std/test.cove:237](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L237)
+[lib/std/test.cove:243](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L243)
 
 ## <a id="impl-Show-for-float"></a>`impl Show for float`
 
-[lib/std/test.cove:240](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L240)
+[lib/std/test.cove:246](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L246)
 
 ### <a id="float.Show.show_value"></a>`float::Show::show_value`
 
@@ -355,11 +359,11 @@ void show_value(char *out, size_t size) const
 
 Shows a `float` with 9 significant digits, which read back exactly (`FLT_DECIMAL_DIG`).
 
-[lib/std/test.cove:240](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L240)
+[lib/std/test.cove:246](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L246)
 
 ## <a id="impl-Show-for-double"></a>`impl Show for double`
 
-[lib/std/test.cove:243](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L243)
+[lib/std/test.cove:249](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L249)
 
 ### <a id="double.Show.show_value"></a>`double::Show::show_value`
 
@@ -369,11 +373,11 @@ void show_value(char *out, size_t size) const
 
 Shows a `double` with 17 significant digits, which read back exactly (`DBL_DECIMAL_DIG`).
 
-[lib/std/test.cove:243](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L243)
+[lib/std/test.cove:249](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L249)
 
 ## <a id="impl-Show-for-long-double"></a>`impl Show for long double`
 
-[lib/std/test.cove:246](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L246)
+[lib/std/test.cove:252](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L252)
 
 ### <a id="long-double.Show.show_value"></a>`long double::Show::show_value`
 
@@ -383,11 +387,11 @@ void show_value(char *out, size_t size) const
 
 Shows a `long double` with 21 significant digits, which read back exactly as x87's (`LDBL_DECIMAL_DIG`).
 
-[lib/std/test.cove:246](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L246)
+[lib/std/test.cove:252](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L252)
 
 ## <a id="impl-Show-for-void-ptr"></a>`impl Show for void *`
 
-[lib/std/test.cove:252](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L252)
+[lib/std/test.cove:258](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L258)
 
 ### <a id="void-ptr.Show.show_value"></a>`void *::Show::show_value`
 
@@ -398,11 +402,11 @@ void show_value(char *out, size_t size) const
 Shows a pointer with `%p`. Object pointers convert to `void *` and `const void *`, the only pointer types with an
 impl, since a `char *` would look like a comparison of text.
 
-[lib/std/test.cove:252](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L252)
+[lib/std/test.cove:258](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L258)
 
 ## <a id="impl-Show-for-const-void-ptr"></a>`impl Show for const void *`
 
-[lib/std/test.cove:255](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L255)
+[lib/std/test.cove:261](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L261)
 
 ### <a id="const-void-ptr.Show.show_value"></a>`const void *::Show::show_value`
 
@@ -412,7 +416,7 @@ void show_value(char *out, size_t size) const
 
 Shows a pointer to `const` with `%p`.
 
-[lib/std/test.cove:255](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L255)
+[lib/std/test.cove:261](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L261)
 
 ## <a id="equal"></a>`equal`
 
@@ -421,9 +425,9 @@ Shows a pointer to `const` with `%p`.
 ```
 
 Counts a failure and prints both values if got == expected is false; the test goes on. Its arguments take no
-conversion (spec 7.13).
+conversion (spec 7.13). A pass costs a call, inline where the C compiler chooses; the printing is out of line.
 
-[lib/std/test.cove:276](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L276)
+[lib/std/test.cove:282](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L282)
 
 ## <a id="equal_text"></a>`equal_text`
 
@@ -432,9 +436,9 @@ conversion (spec 7.13).
 ```
 
 Counts a failure and prints both texts if their bytes differ; a literal converts to Str. Its arguments take no
-conversion (spec 7.13).
+conversion (spec 7.13). Each text prints in quotes, cut after 128 bytes, with its length. A pass costs a call.
 
-[lib/std/test.cove:296](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L296)
+[lib/std/test.cove:302](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L302)
 
 ## <a id="equal_c_text"></a>`equal_c_text`
 
@@ -442,9 +446,10 @@ conversion (spec 7.13).
 [[discardable]] Outcome equal_c_text([[exact]] const char *got, [[exact]] const char *expected)
 ```
 
-equal_text of two C strings; null equals only null. Its arguments take no conversion (spec 7.13).
+equal_text of two C strings; null equals only null. Its arguments take no conversion (spec 7.13). A null pointer
+prints as `(null)`. A pass costs a call.
 
-[lib/std/test.cove:311](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L311)
+[lib/std/test.cove:320](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L320)
 
 ## <a id="opaque"></a>`opaque`
 
@@ -454,7 +459,7 @@ T opaque<T>(T x)
 
 x, read back through volatile memory, so the optimizer cannot compute the result of a call on it.
 
-[lib/std/test.cove:326](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L326)
+[lib/std/test.cove:335](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L335)
 
 ## <a id="debug_checks"></a>`debug_checks`
 
@@ -464,7 +469,7 @@ inline bool debug_checks()
 
 Whether this build keeps assert, as std's debug checks do: false with NDEBUG.
 
-[lib/std/test.cove:333](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L333)
+[lib/std/test.cove:342](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L342)
 
 ## <a id="expect_abort"></a>`expect_abort`
 
@@ -473,9 +478,10 @@ void expect_abort(Str text)
 ```
 
 From here on the test passes only if it aborts and prints `text` after this call; "" accepts any abort. Call it
-just before the statement that must abort.
+just before the statement that must abort. A text over 256 bytes, a `stderr` stream that does not write to descriptor
+2, or a descriptor 2 that is not the file `cove test` opened, fails the test with that reason.
 
-[lib/std/test.cove:359](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L359)
+[lib/std/test.cove:369](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L369)
 
 ## <a id="skip"></a>`skip`
 
@@ -483,9 +489,9 @@ just before the statement that must abort.
 [[noreturn]] void skip(const char *reason)
 ```
 
-Stops the test and reports it as skipped, or as failed if a check had failed.
+Stops the test and reports it as skipped, with `reason`, or as failed if a check had failed.
 
-[lib/std/test.cove:404](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L404)
+[lib/std/test.cove:414](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L414)
 
 ## <a id="run"></a>`run`
 
@@ -496,4 +502,4 @@ int run(int argc, char **argv, const Case *cases, size_t count)
 The generated main's work: run the test argv[1] names in this process, appending its records to the file that
 `--results <file>` names under cove's runner.
 
-[lib/std/test.cove:415](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L415)
+[lib/std/test.cove:425](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L425)

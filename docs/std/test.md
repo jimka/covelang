@@ -66,26 +66,7 @@ at its call, and a helper of the test's own that returns a check's `Outcome` rep
 Each check is `[[discardable]]`, so it is a plain statement. A check fails the test but lets it go on; `require` and
 `succeeded` stop it, so a later step that needs the checked value does not run.
 
-| Function | Passes when | On failure | Cost of a pass |
-| --- | --- | --- | --- |
-| `check(ok)` | `ok` | counts a failure | inline; one branch |
-| `require(ok)` | `ok` | counts a failure and stops the test | inline; one branch |
-| `checkf(ok, format, …)` | `ok` | counts a failure and prints the `printf` text under it, such as the row of a table that failed | a call |
-| `succeeded(e)` | `!e.failed()` | prints `error::message(e)` and stops the test | a call |
-| `equal<T>(got, expected)` | `got == expected`; its arguments take no conversion ([Conversions](#conversions)) | prints both values | a call, inline where the C compiler chooses; the printing is out of line |
-| `equal_text(got, expected)` | the bytes of the two `Str`s are equal | prints both texts in quotes, cut after 128 bytes, with their lengths; a literal converts to `Str` (spec 7.7) | a call |
-| `equal_c_text(got, expected)` | the two C strings are equal, or both are null | as `equal_text`, with `(null)` for a null pointer | a call |
-
-Helpers:
-
-| Function | Does |
-| --- | --- |
-| `opaque<T>(x)` | `x`, read back through a `volatile`, so the optimizer cannot compute the result of a call on it at compile time |
-| `debug_checks()` | whether the build keeps `assert`: false with `NDEBUG`, as in a release build ([building programs](../build/projects.md#coveproject)) |
-| `expect_abort(text)` | from here on the test passes only if it aborts and prints `text` after this call; `""` accepts any abort. Call it just before the statement that must abort. A text over 256 bytes, a `stderr` stream that does not write to descriptor 2, or a descriptor 2 that is not the file `cove test` opened, fails the test with that reason |
-| `skip(reason)` | stops the test and reports it as skipped, with `reason`, or as failed if a check had failed |
-| `mock(f, fake)` | replaces `f` until `unmock(f)` or the test's end; under `--release`, skips the test ([Mocks](#mocks)). Costs a hook test per call of a mocked function, in debug test builds only |
-| `unmock(f)` | makes `f` itself again |
+[The `std::test` reference](../api/std/test.md) gives each check and helper with what it does and costs.
 
 The checks never follow `NDEBUG`, so a release run still checks. A test of an `assert` passes its condition as written
 in Cove, which a failed `assert` prints (`source/score.cove:11: tens: assertion failed: score >= 0`), so another assert
