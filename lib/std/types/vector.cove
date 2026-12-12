@@ -2,10 +2,27 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::types::vector: names for the common vector types (spec 7.11); see the standard library guide,
-// docs/std/types.md in the Cove repository. Typedefs are transparent, so a name here is the same type as any vector of
-// its lane type and count: Vec4f is Vec4f32, a user's own typedef or a header's __m128. The lane types are stdint.h's,
-// so int64_t lanes match a user's int64_t typedef on every target.
+/**
+ * Names for the common vector types (spec 7.11): `Vec2f` to `Vec4u` for geometry, then SIMD types of 16 and 32 bytes,
+ * such as `Vec16u8` and `Vec8f32`. Typedefs are transparent, so a name here is the same type as any vector of its lane
+ * type and count: `Vec4f` is `Vec4f32`, a user's own typedef or a header's `__m128`.
+ *
+ * Example:
+ * ```cove
+ * import std::types::vector { Vec4f };
+ *
+ * float dot(Vec4f a, Vec4f b) {
+ *     Vec4f product = a * b;
+ *
+ *     return product.x + product.y + product.z + product.w;
+ * }
+ * ```
+ *
+ * See: [the std::types guide](https://covelang.org/std/types/),
+ * [std::types::vector](https://covelang.org/api/std/types/vector/).
+ */
+
+// The lane types are stdint.h's, so int64_t lanes match a user's int64_t typedef on every target.
 import std::libc::stdint;
 
 // Geometry: 2 to 4 lanes of float (f), double (d), int32_t (i) and uint32_t (u). A 3-lane vector is stored as 4 lanes,

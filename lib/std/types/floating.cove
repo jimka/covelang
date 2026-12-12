@@ -2,8 +2,23 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::types::floating: float.h's limits of float, double and long double, passed on from std::libc::limits; see the
-// standard library guide, docs/std/types.md in the Cove repository.
+/**
+ * `float.h`'s limits of `float`, `double` and `long double`, such as `DBL_EPSILON` and `FLT_MAX`, passed on from
+ * `std::libc::limits`.
+ *
+ * Example:
+ * ```cove
+ * import std::types::floating { DBL_EPSILON };
+ *
+ * bool nearly_equal(double a, double b) {
+ *     return a - b < DBL_EPSILON && b - a < DBL_EPSILON;
+ * }
+ * ```
+ *
+ * See: [the std::types guide](https://covelang.org/std/types/),
+ * [std::types::floating](https://covelang.org/api/std/types/floating/).
+ */
+
 import std::libc::limits {
     FLT_RADIX,
     FLT_MANT_DIG, FLT_DIG, FLT_DECIMAL_DIG, FLT_EPSILON, FLT_MIN, FLT_TRUE_MIN, FLT_MAX,

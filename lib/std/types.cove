@@ -2,8 +2,22 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::types: the basic type names and their limits in one import, which passes on its three submodules whole; see
-// the standard library guide, docs/std/types.md in the Cove repository.
+/**
+ * The basic type names and their limits in one import: it passes on `std::types::integer`, `std::types::floating`
+ * and `std::types::vector` whole.
+ *
+ * Example:
+ * ```cove
+ * import std::types { int64_t, INT64_MAX };
+ *
+ * int64_t saturating_add(int64_t a, int64_t b) {
+ *     return b > 0 && a > INT64_MAX - b ? INT64_MAX : a + b;
+ * }
+ * ```
+ *
+ * See: [the std::types guide](https://covelang.org/std/types/), [std::types](https://covelang.org/api/std/types/).
+ */
+
 import std::types::integer;
 import std::types::floating;
 import std::types::vector;

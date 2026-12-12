@@ -2,7 +2,23 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// string.h, one topic of std::libc; see the standard library guide, docs/std/libc.md in the Cove repository.
+/**
+ * `string.h`, one topic of `std::libc`: the byte and C string functions, such as `memcpy`, `memset`, `strlen` and
+ * `strcmp`.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::string;
+ *
+ * bool same_text(const char *a, const char *b) {
+ *     return strcmp(a, b) == 0;
+ * }
+ * ```
+ *
+ * See: [the std::libc guide](https://covelang.org/std/libc/),
+ * [std::libc::string](https://covelang.org/api/std/libc/string/).
+ */
+
 import c "string.h";
 
 // Importers get every name its header makes visible here.

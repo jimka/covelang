@@ -2,8 +2,22 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// math.h, linking libm, one topic of std::libc; see the standard library guide, docs/std/libc.md in the Cove
-// repository.
+/**
+ * `math.h`, linking `libm`, one topic of `std::libc`: the mathematical functions, such as `sqrt`, `sin` and `floor`.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::math;
+ *
+ * double length(double x, double y) {
+ *     return sqrt(x * x + y * y);
+ * }
+ * ```
+ *
+ * See: [the std::libc guide](https://covelang.org/std/libc/),
+ * [std::libc::math](https://covelang.org/api/std/libc/math/).
+ */
+
 import c "math.h" link "m";
 
 // Importers get every name its header makes visible here.
