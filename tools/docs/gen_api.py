@@ -43,6 +43,10 @@ CODE_SPAN: re.Pattern[str] = re.compile(r"(`+)((?:(?!\n\n).)+?)\1", re.DOTALL)
 NAME_PATH: re.Pattern[str] = re.compile(r"([A-Za-z_]\w*(?:::[A-Za-z_]\w*)*)(?:\(\))?")
 # What Markdown reads as HTML or emphasis outside a code span, or as a heading or a list item at a line's start.
 NOT_MARKDOWN: re.Pattern[str] = re.compile(r"[<>*]|^(?:#|[-+] |\d+[.)] )", re.MULTILINE)
+# A fenced code block of a doc text: a line starting with three backticks and its language, to a line of three alone.
+FENCED: re.Pattern[str] = re.compile(r"^```\S.*?^```$", re.MULTILINE | re.DOTALL)
+# The labels of the sections whose paragraph is a list (docs/conventions.md, A function's doc comment).
+SECTIONS: tuple[str, ...] = ("Parameters:", "Returns:")
 
 INDEX_INTRO: str = """\
 This reference lists every public declaration of the libraries in `lib/`, one page per module: its signature, its doc \
@@ -224,6 +228,119 @@ def parse_index(text: str, cwd: str) -> dict[str, FileData]:
     return files
 
 
+def comment_text(lines: list[str]) -> str:
+    """
+    Return the text of a doc comment's lines, as docOf of editors/vscode/index.js gives it: each line without its
+    markers and trimmed, but a line inside a fence only without its marker and the space after it, so that code keeps
+    its indentation.
+
+    >>> comment_text(["/**", " * Appends a value.", " * ```cove", " *     return false;", " * ```", " */"])
+    'Appends a value.\\n```cove\\n    return false;\\n```'
+    >>> comment_text([" *     return false;"])
+    'return false;'
+    """
+    fence = False
+    text = []
+
+    for line in lines:
+        bare = MARKERS.sub("", line.strip())
+        text.append(bare.rstrip() if fence and bare.strip() != "```" else bare.strip())
+        fence = bare.strip() != "```" if fence else bare.strip().startswith("```")
+
+    return "\n".join(text).strip()
+
+
+def markdown_fault(text: str) -> tuple[int, str] | None:
+    """
+    Find what a doc text holds that Markdown would render as its author did not mean. Fences come first: one opens at
+    a line of three backticks and a language and closes at the next line of three alone, and its lines are code that
+    nothing checks. A line starting with `- ` is a list item only in a paragraph whose first line is a label of
+    SECTIONS. Outside fences and code spans, what NOT_MARKDOWN matches is a fault.
+
+    Returns:
+        The fault's line, counted from 0, and what the error says of it; None for a text with no fault.
+
+    >>> markdown_fault("A point.\\n\\nParameters:\\n- `n`: the bytes,\\nto make room for\\n\\nReturns:\\n- `int`: more")
+    >>> markdown_fault("Example:\\n```cove\\nint *p = nullptr;\\n\\n    return p < q;\\n```")
+    >>> markdown_fault("Example:\\n```\\nx();\\n```")
+    (1, 'opens a fence with no language')
+    >>> markdown_fault("Example:\\n```cove\\nx();")
+    (1, 'opens a fence that does not close')
+    >>> markdown_fault("Sums.\\n- by Point::sum")
+    (1, "holds '-', a list item outside a Parameters: or Returns: section")
+    >>> markdown_fault("See:\\n- `List`")
+    (1, "holds '-', a list item outside a Parameters: or Returns: section")
+    >>> markdown_fault("# Usage")[1]  # doctest: +NORMALIZE_WHITESPACE
+    "holds '#' outside a code span, which Markdown reads as HTML, emphasis, a heading or a list;
+    put the code in backticks"
+    >>> markdown_fault("` alone\\n\\nThen <b> by")[0]
+    2
+    >>> markdown_fault("1. first")[1][:10]
+    "holds '1.'"
+    """
+    lines = text.split("\n")
+    fence: int | None = None  # the line of the fence open
+    section = False
+
+    for n, line in enumerate(lines):
+        if fence is not None:
+            fence = None if line == "```" else fence
+            lines[n] = ""
+        elif line.startswith("```"):
+            if not line[3:].strip():
+                return n, "opens a fence with no language"
+
+            fence, lines[n] = n, ""
+        else:
+            section = bool(line) and (section or line in SECTIONS and (n == 0 or not lines[n - 1]))
+            lines[n] = "  " + line[2:] if section and line.startswith("- ") else line
+
+    if fence is not None:
+        return fence, "opens a fence that does not close"
+
+    outside = CODE_SPAN.sub(lambda span: re.sub(r"[^\n]", " ", span[0]), "\n".join(lines))  # code spans blanked
+
+    if not (bad := NOT_MARKDOWN.search(outside)):
+        return None
+
+    thing = bad[0].strip()
+    why = ", a list item outside a Parameters: or Returns: section" if thing == "-" else \
+        " outside a code span, which Markdown reads as HTML, emphasis, a heading or a list; put the code in backticks"
+
+    return outside.count("\n", 0, bad.start()), f"holds '{thing}'{why}"
+
+
+def with_breaks(text: str) -> str:
+    """
+    Return a doc text with an empty line before each list and each fence that follows a line of text, which
+    Python-Markdown, rendering the site, needs to see them; VS Code's markdown-it does not. A line belongs to a list
+    from a `- ` line to the next empty line.
+
+    >>> with_breaks("Parameters:\\n- `n`: the bytes\\n- `m`: more")
+    'Parameters:\\n\\n- `n`: the bytes\\n- `m`: more'
+    >>> with_breaks("- `n`: the bytes,\\ncontinued here\\n- `m`: more")
+    '- `n`: the bytes,\\ncontinued here\\n- `m`: more'
+    >>> with_breaks("Example:\\n```cove\\nx();\\n- y\\n```")
+    'Example:\\n\\n```cove\\nx();\\n- y\\n```'
+    >>> with_breaks("A point.\\n\\nOn the plane.")
+    'A point.\\n\\nOn the plane.'
+    """
+    lines: list[str] = []
+    fence = in_list = False
+
+    for line in text.split("\n"):
+        if fence:
+            fence = line != "```"
+        elif line.startswith("```") or line.startswith("- ") and not in_list:
+            lines += [""] if lines and lines[-1] else []
+            fence = line.startswith("```")
+
+        in_list = not fence and bool(line) and (in_list or line.startswith("- "))
+        lines.append(line)
+
+    return "\n".join(lines)
+
+
 class Reference:
     """
     The reference's entries, selected from what the index says of lib/'s files, and the pages that show them.
@@ -296,23 +413,23 @@ class Reference:
 
     def doc_text(self, path: str, doc: tuple[int, ...] | None, heading: str) -> str:
         """
-        Return a doc comment's text, each line without its markers and trimmed, as hover shows it.
+        Return a doc comment's text, as hover shows it (comment_text).
 
         Raises:
-            GenError: naming the line, when the text holds what NOT_MARKDOWN matches outside its code spans, which
-                Markdown pairs across lines.
+            GenError: naming the line, when the text holds what Markdown would render as its author did not mean
+                (markdown_fault).
         """
-        text = "\n".join(MARKERS.sub("", line.strip()).strip() for line in self.source(path, *doc)) if doc else ""
-        outside = CODE_SPAN.sub(lambda span: re.sub(r"[^\n]", " ", span[0]), text)  # code spans blanked, lines kept
+        lines = self.source(path, *doc) if doc else []
+        text = comment_text(lines)
 
-        if bad := NOT_MARKDOWN.search(outside):
-            line = doc[0] + outside.count("\n", 0, bad.start())
+        if fault := markdown_fault(text):
+            # The text's first line is the comment's first holding more than its markers.
+            first = doc[0] + next(n for n, line in enumerate(lines) if MARKERS.sub("", line.strip()).strip())
 
-            raise GenError(f"{os.path.relpath(path, ROOT)}:{line}: the doc comment of {heading} holds "
-                           f"'{bad[0].strip()}' outside a code span, which Markdown reads as HTML, emphasis, a heading "
-                           "or a list; put the code in backticks")
+            raise GenError(f"{os.path.relpath(path, ROOT)}:{first + fault[0]}: the doc comment of {heading} "
+                           f"{fault[1]}")
 
-        return text.strip()
+        return text
 
     def select(self, path: str) -> list[Entry]:
         """
@@ -487,17 +604,25 @@ class Reference:
 
         return href(entry.page, found.page, found.id) if isinstance(found, Entry) else None
 
-    def render_entry(self, entry: Entry) -> str:
+    def linked(self, entry: Entry, text: str) -> str:
         """
-        Return an entry's part of its page: its heading with its id, its signature, its doc comment with each code
-        span that names a declaration or a module other than the entry itself linked to it, its impls and a link to its
-        line.
+        Return a doc text of an entry with each code span outside its fences that names a declaration or a module
+        other than the entry itself linked to it, and the blank lines of with_breaks.
         """
         link = lambda span: f"[{span[0]}]({to})" if (to := self.target(entry, span[2])) not in (None, f"#{entry.id}") \
             else span[0]
+        parts = re.split(f"({FENCED.pattern})", text, flags=FENCED.flags)  # a fence at each odd index
+
+        return with_breaks("".join(part if n % 2 else CODE_SPAN.sub(link, part) for n, part in enumerate(parts)))
+
+    def render_entry(self, entry: Entry) -> str:
+        """
+        Return an entry's part of its page: its heading with its id, its signature, its doc comment linked, its impls
+        and a link to its line.
+        """
         parts = [f'{"#" * entry.level} <a id="{entry.id}"></a>`{entry.heading}`']
         parts += [f"```cove\n{entry.signature}\n```"] if not entry.impl_of else []
-        parts += [CODE_SPAN.sub(link, entry.doc)] if entry.doc else []
+        parts += [self.linked(entry, entry.doc)] if entry.doc else []
         impls = sorted(entry.impls, key=lambda impl: (impl.page, impl.place[1]))
         links = [f"[`{impl.heading}`]({href(entry.page, impl.page, impl.id)})" for impl in impls]
         parts += [f"Impls: {', '.join(links)}."] if links else []

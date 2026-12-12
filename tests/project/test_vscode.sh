@@ -677,6 +677,9 @@ for (const [lines, range, doc] of [
         'extern int fprintf (FILE *s);'], [0, 0, 2, 56], 'Write formatted output to STREAM.\n\nThis function is a possible ' +
         'cancellation point.'],
     [['int n = 1\'000; // thousand'], [0, 15, 0, 26], 'thousand'],
+    // A fence's lines lose only their marker and the space after it, so code keeps its indentation; others are trimmed.
+    [['/**', ' * Appends a value.', ' *     return false;', ' * ```cove', ' * if (x) {', ' *     return false;', ' * }',
+        ' * ```', ' */'], [0, 0, 8, 3], 'Appends a value.\nreturn false;\n```cove\nif (x) {\n    return false;\n}\n```'],
 ]) {
     const [line, character, endLine, end] = range;
     assert.strictEqual(docOf(lines, { line, character, endLine, end }), doc, lines.join(' | '));

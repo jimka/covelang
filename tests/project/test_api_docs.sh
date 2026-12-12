@@ -40,6 +40,28 @@ impl Point {
 /** Twice the sum of `p`, by `Point::sum`. */
 int twice(Point p) { return 2 * p.sum(); }
 
+/**
+ * The point `k` steps along.
+ *
+ * Parameters:
+ * - `p`: where to start.
+ * - `k`: how far, in steps of one,
+ *   either way.
+ *
+ * Returns:
+ * - `Point`: the point reached.
+ *
+ * Example:
+ * ```cove
+ * int *p = nullptr;
+ *
+ * bool less(int a, int b) {
+ *     return a < b;    // see `Point::sum`
+ * }
+ * ```
+ */
+Point step(Point p, int k) { return (Point){ p.x + k, p.y }; }
+
 /** Not listed: a static. */
 static int hidden(void) { return 0; }
 
@@ -78,6 +100,14 @@ grep -qxF 'int twice(Point p)' "$page"
 grep -qxF 'The sum of [`x`](#Point.x) and [`y`](#Point.y), which `sum` names and [`Point::scaled`](#Point.scaled) keeps.' "$page"
 grep -qxF 'Twice the sum of `p`, by [`Point::sum`](#Point.sum).' "$page"
 [ -z "$(grep -E 'hidden|_internal' "$page")" ]
+# The sectioned layout and a fenced example pass: a list's items, a continuation line among them, and a fence each get
+# the blank line Python-Markdown needs above them, and a fence keeps its lines' indentation, `*`, `<` and blank lines,
+# its code spans unlinked.
+[ "$(grep -A2 -xF 'Parameters:' "$page")" = $'Parameters:\n\n- `p`: where to start.' ]
+[ "$(grep -A3 -F -- '- `k`' "$page")" = $'- `k`: how far, in steps of one,\neither way.\n\nReturns:' ]
+[ "$(grep -A2 -xF 'Example:' "$page")" = $'Example:\n\n```cove' ]
+grep -qxF '    return a < b;    // see `Point::sum`' "$page"
+[ "$(grep -A2 -xF 'int *p = nullptr;' "$page")" = $'int *p = nullptr;\n\nbool less(int a, int b) {' ]
 # A signature keeps its attributes, a code span may hold `<` across lines, and a page links each name it passes on.
 grep -qxF 'struct [[gnu::aligned(16)]] Box' "$page"
 grep -qxF 'A box as wide as `w <' "$page"
@@ -115,6 +145,23 @@ sed -i "s|/\\*\\* Twice the sum of \`p\`, by \`Point::sum\`. \\*/|$stray|" "$roo
 line=$(grep -n '^ \* Then <b>' "$root/lib/std/geo.cove" | cut -d: -f1)
 fails "lib/std/geo.cove:$line: the doc comment of twice holds '<'" "${gen[@]}" "$COVE"
 cp geo.cove "$root/lib/std/geo.cove"
+
+# A fence with no language, a fence that does not close, a list item after a label other than Parameters: or
+# Returns:, and a heading each stop it at their line.
+# stops TEXT FROM TO AT: with the line ` * FROM` of `step`'s doc comment replaced by ` * TO`, the generator stops with
+# TEXT at the line ` * AT`.
+stops() {
+    local from at
+    from=$(grep -nxF " * $2" "$root/lib/std/geo.cove" | cut -d: -f1)
+    at=$(grep -nxF " * $4" "$root/lib/std/geo.cove" | cut -d: -f1)
+    sed -i "${from}s|.*| * $3|" "$root/lib/std/geo.cove"
+    fails "lib/std/geo.cove:$at: the doc comment of step $1" "${gen[@]}" "$COVE"
+    cp geo.cove "$root/lib/std/geo.cove"
+}
+stops 'opens a fence with no language' '```cove' '```' '```cove'
+stops 'opens a fence that does not close' '```' 'done' '```cove'
+stops "holds '-', a list item outside a Parameters: or Returns: section" 'Returns:' 'See:' '- `Point`: the point reached.'
+stops "holds '#'" 'Example:' '# Example' 'Example:'
 
 # A package cove cannot get stops it with cove's error, which make test reports as a SKIP.
 printf 'import c "absent.h" pkg "cove-test-absent-package";\n' >"$root/lib/std/absent.cove"

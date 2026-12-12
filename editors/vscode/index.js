@@ -651,7 +651,8 @@ function declarationOf(lines, first, last = first, doc = undefined) {
 
 /**
  * The text of a doc comment of `lines` at `doc`, its range (parseIndex's `docs`), each line without its markers and
- * indentation; '' for none.
+ * indentation, but a line inside a fence, from a line starting with three backticks to the next line of three alone,
+ * without only its marker and the space after it, so that code keeps its indentation; '' for none.
  */
 function docOf(lines, doc) {
     if (!doc) {
@@ -661,8 +662,16 @@ function docOf(lines, doc) {
     const text = lines.slice(doc.line, doc.endLine + 1);
     text[text.length - 1] = text.at(-1).slice(0, doc.end);
     text[0] = text[0].slice(doc.character);
+    let fence = false;
 
-    return text.map(line => line.trim().replace(MARKERS, '').trim()).join('\n').trim();
+    return text.map(line => {
+        const bare = line.trim().replace(MARKERS, '');
+        const trimmed = bare.trim();
+        const kept = fence && trimmed !== '```' ? bare.trimEnd() : trimmed;
+        fence = fence ? trimmed !== '```' : trimmed.startsWith('```');
+
+        return kept;
+    }).join('\n').trim();
 }
 
 module.exports = { registerIndex, parseIndex, lineMapping, declarationOf, docOf, spanOf, entryOf, related,
