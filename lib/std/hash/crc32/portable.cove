@@ -591,7 +591,7 @@ static inline uint32_t step(uint64_t word) {
     uint32_t crc = 0;
 
     for (int k = 0; k < 8; k++) {
-        crc ^= TABLES[7 - k][(word >> 8 * k) & 0xFF];
+        crc ^= TABLES[7 - k][(word >> 8 * k) & 0xFF];    // 0xFF: a byte, the index of a 256-entry table
     }
 
     return crc;
@@ -625,7 +625,7 @@ uint32_t update(uint32_t crc, const void *data, size_t size) {
                 uint32_t next = 0;
 
                 for (int k = 0; k < 8; k++) {
-                    next ^= BRAID[k][(word >> 8 * k) & 0xFF];
+                    next ^= BRAID[k][(word >> 8 * k) & 0xFF];    // 0xFF: a byte, as in step
                 }
 
                 lanes[j] = next;
@@ -644,7 +644,7 @@ uint32_t update(uint32_t crc, const void *data, size_t size) {
     }
 
     for (; size > 0; p++, size--) {
-        crc = TABLES[0][(crc ^ *p) & 0xFF] ^ crc >> 8;
+        crc = TABLES[0][(crc ^ *p) & 0xFF] ^ crc >> 8;    // 0xFF: a byte, as in step
     }
 
     return ~crc;

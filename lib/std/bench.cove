@@ -65,6 +65,7 @@ static (double, double) median_and_spread(double *times) {
     qsort(times, SAMPLES, sizeof(double), by_value);
     double median = times[SAMPLES / 2];
 
+    // The quartiles are the samples at 1/4 and 3/4 of the sorted times; 100 makes the half range a percentage.
     return median, median > 0 ? (times[3 * SAMPLES / 4] - times[SAMPLES / 4]) / 2 / median * 100 : 0;
 }
 

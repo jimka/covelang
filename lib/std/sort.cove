@@ -119,7 +119,7 @@ T *_median3<T>(T *a, T *b, T *c, inline int (*compare)(const T *, const T *)) {
  */
 T *_pseudo_median<T>(T *a, T *b, T *c, size_t n, inline int (*compare)(const T *, const T *)) {
     if (n * 8 >= PSEUDO_MEDIAN) {
-        size_t n8 = n / 8;
+        size_t n8 = n / 8;    // the unit of ipnsort's samples at 0, 4/8 and 7/8
         a = _pseudo_median<T>(a, a + n8 * 4, a + n8 * 7, n8, compare);
         b = _pseudo_median<T>(b, b + n8 * 4, b + n8 * 7, n8, compare);
         c = _pseudo_median<T>(c, c + n8 * 4, c + n8 * 7, n8, compare);
@@ -334,7 +334,7 @@ void _quicksort<T>(T *data, size_t n, const T *ancestor, size_t limit, inline in
         }
 
         limit--;
-        size_t n8 = n / 8;
+        size_t n8 = n / 8;    // the unit of ipnsort's samples at 0, 4/8 and 7/8
         T *pivot = _pseudo_median<T>(data, data + n8 * 4, data + n8 * 7, n8, compare);    // samples at 0, 4/8 and 7/8
         bool equal = ancestor != nullptr && !(compare(ancestor, pivot) < 0);    // pivot == ancestor, the smallest here
         _swap<T>(data, pivot);
@@ -776,7 +776,7 @@ inline size_t _logical_merge<T>(T *v, size_t n, T *scratch, size_t scratch_n, si
         }
 
         limit--;
-        size_t n8 = n / 8;
+        size_t n8 = n / 8;    // the unit of ipnsort's samples at 0, 4/8 and 7/8
         T *pivot = _pseudo_median<T>(v, v + n8 * 4, v + n8 * 7, n8, compare);    // ipnsort's samples, as quicksort
         size_t at = (size_t)(pivot - v);
         T copy = *pivot;    // the right part's ancestor; the partition moves *pivot

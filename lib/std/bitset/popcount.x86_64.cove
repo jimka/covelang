@@ -142,6 +142,7 @@ static inline size_t harley_seal(const uint64_t *words, size_t n) {
         sixteen_count += lanes(&sixteens);
     }
 
+    // Each sum's bits count by its weight: 16, 8, 4, 2 and 1.
     size_t bits = 16 * sixteen_count + 8 * lanes(&eights) + 4 * lanes(&fours) + 2 * lanes(&twos) + lanes(&ones);
 
     for (; i < n; i++) {    // the words after the last block, indexed: words may be null when n is 0

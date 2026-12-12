@@ -498,7 +498,7 @@ int run(int argc, char **argv, const Case *cases, size_t count) {
             continue;
         }
 
-        if (argc > 3 && strcmp(argv[2], "--results") == 0) {
+        if (argc > 3 && strcmp(argv[2], "--results") == 0) {    // argv: the program, the test, --results, its file
             results = fopen(argv[3], "ae");    // close-on-exec, as every descriptor std opens
 
             if (results == nullptr) {

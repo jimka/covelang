@@ -249,6 +249,7 @@ struct _ByteSet {
     if (s.few) {
         m = ((v <= a) & (v >= a)) | ((v <= b) & (v >= b)) | ((v <= c) & (v >= c));
     } else {
+        // As in set_lanes: the bit of each row, and the low nibble with bit 7, which picks the table.
         const Vec16u8 bits = { 1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128 };
         Vec16u8 x = v & 0x8f;
 

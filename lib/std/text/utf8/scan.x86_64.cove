@@ -68,7 +68,7 @@ static inline _Kernel kernel_kind() {
  * must continue a sequence. All 0 when every sequence that ends in `input` is valid so far.
  */
 [[gnu::target("avx2")]] static inline __m256i check32(__m256i input, __m256i prev) {
-    __m256i nibble = _mm256_set1_epi8(0x0F);
+    __m256i nibble = _mm256_set1_epi8(0x0F);    // a byte's low 4 bits; a shift by 4 gives its high 4, the tables' index
     // AVX2 aligns within each 16-byte lane, so the bytes before input's high lane come from its low lane: `before`
     // is prev's high lane, then input's low lane.
     __m256i before = _mm256_permute2x128_si256(prev, input, 0x21);
@@ -96,7 +96,7 @@ static inline _Kernel kernel_kind() {
 
 /** The error bits of the 16 bytes `input`, which follow the 16 bytes `prev`, as `check32` gives them for 32. */
 [[gnu::target("ssse3")]] static inline __m128i check16(__m128i input, __m128i prev) {
-    __m128i nibble = _mm_set1_epi8(0x0F);
+    __m128i nibble = _mm_set1_epi8(0x0F);    // a byte's low 4 bits; a shift by 4 gives its high 4, the tables' index
     __m128i prev1 = _mm_alignr_epi8(input, prev, 15);    // 15: each byte's predecessor
     __m128i high1 = _mm_and_si128(_mm_srli_epi16(prev1, 4), nibble);
     __m128i high2 = _mm_and_si128(_mm_srli_epi16(input, 4), nibble);

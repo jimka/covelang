@@ -25,6 +25,7 @@ export { size_t, Str, portable::count };
 static inline uint8x16_t check(uint8x16_t input, uint8x16_t prev) {
     uint8x16_t prev1 = vextq_u8(prev, input, 15);    // 15: each byte's predecessor
 
+    // 0x0F keeps a byte's low 4 bits and a shift by 4 gives its high 4: the nibbles that index the tables.
     uint8x16_t special = vandq_u8(
         vandq_u8(vqtbl1q_u8(vld1q_u8(portable::FIRST_HIGH), vshrq_n_u8(prev1, 4)),
                  vqtbl1q_u8(vld1q_u8(portable::FIRST_LOW), vandq_u8(prev1, vdupq_n_u8(0x0F)))),

@@ -412,6 +412,7 @@ static inline char *write_exponent(char *p, int exp10) {
  * `digits[16]`, the last byte a copy reads.
  */
 static inline size_t lay_out(char *out, const char *digits, int n, int exp10, int fixed_limit) {
+    // -4: the lowest exponent %g writes fixed. Each copy ends at digits[16]: 17 digits, the most a shortest double has.
     int len = 0;
 
     if (exp10 < -4 || exp10 >= fixed_limit) {
@@ -918,7 +919,7 @@ static inline uint32_t digit_value(char c) {
     uint32_t decimal = (uint32_t)(unsigned char)c - '0';
     uint32_t letter = ((uint32_t)(unsigned char)c | 0x20) - 'a';    // 0x20: the bit that lowercases an ASCII letter
 
-    return decimal < 10 ? decimal : letter < 26 ? letter + 10 : UINT32_MAX;
+    return decimal < 10 ? decimal : letter < 26 ? letter + 10 : UINT32_MAX;    // ten digits, then 26 letters
 }
 
 /** The eight bytes at `p` as one word, the first in its lowest byte. Ported from fast_float's read8_to_u64. */
@@ -973,7 +974,7 @@ static (uint64_t, Error) parse_digits(Str text, int base, uint64_t limit) {
         for (; i < text.len; i++) {
             uint32_t digit = (uint32_t)(unsigned char)text.data[i] - '0';
 
-            if (digit >= 10) {
+            if (digit >= 10) {    // not a digit of base 10, this path's base
                 return 0, (Error){ error::INVALID_NUMBER, error::STD };
             }
 
@@ -1020,7 +1021,7 @@ static (uint64_t, Error) parse_digits(Str text, int base, uint64_t limit) {
  * multiply-add; no allocation or locale; a compare of the base, and the base `assert` in builds with asserts.
  */
 (uint64_t, Error) parse_uint(Str text, int base) {
-    assert(base >= 2 && base <= 36);
+    assert(base >= 2 && base <= 36);    // debug builds only; 36: ten digits and 26 letters
 
     return parse_digits(text, base, UINT64_MAX);
 }
@@ -1031,7 +1032,7 @@ static (uint64_t, Error) parse_digits(Str text, int base, uint64_t limit) {
  * outside 2 to 36 is as for parse_uint. It costs `parse_uint`'s work plus a sign test.
  */
 (int64_t, Error) parse_int(Str text, int base) {
-    assert(base >= 2 && base <= 36);
+    assert(base >= 2 && base <= 36);    // debug builds only; 36: ten digits and 26 letters
     bool negative = text.len > 0 && text.data[0] == '-';
     uint64_t limit = (uint64_t)INT64_MAX + negative;    // INT64_MIN's magnitude is one more than INT64_MAX
     uint64_t magnitude, Error e = parse_digits(text.slice(negative, text.len), base, limit);
@@ -1408,7 +1409,7 @@ static bool read_digits(_Big *n, const _DecimalText *d, size_t taken) {
                 p += 8;
                 chunk_len += 8;
             } else {
-                chunk = chunk * 10 + (uint64_t)(*p - '0');
+                chunk = chunk * 10 + (uint64_t)(*p - '0');    // one decimal digit
                 p++;
                 chunk_len++;
             }
