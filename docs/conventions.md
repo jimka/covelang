@@ -411,8 +411,8 @@ looks for it:
   owns what it points to and for how long, and the rules between its fields. Optional `Example:` and `See:` sections
   follow.
 - A type's doc comment never lists the members. Each member has its own comment, so a list by hand would say each
-  thing twice and drift from the declaration. The editor and the API reference are to generate the list from the
-  members' comments, as below, but do not yet.
+  thing twice and drift from the declaration. The editor and the API reference generate the list from the members'
+  comments, as below.
 - **A trait's doc comment** says what a type that implements the trait promises, and who calls its functions. Then
   `Example:` shows a short impl, as `Classify`'s does in the module above. Do not list the types that implement it:
   the API reference lists them.
@@ -422,7 +422,7 @@ looks for it:
 - Hover, completion and the API reference show the trait function's doc comment for such a function, after its own
   when it has one.
 
-Once the editor generates the member list, hover on `Tally` will show:
+Hover on `Tally` shows:
 
 ```text
 ┌──────────────────────────────────────────────────────────────────────────────────────────────────────────┐
@@ -436,8 +436,8 @@ Fields:
 - `size_t total`: the bytes of every class together
 ```
 
-For an enum, the list will be "Values:", with each enumerator's name and value, then its comment. Neither list will
-show a member whose name starts with `_`.
+For an enum, the list is "Values:", with each enumerator's name and value, then its comment. Neither list shows a
+member whose name starts with `_`.
 
 ### Examples and Markdown
 
