@@ -48,7 +48,11 @@ enum Mode {
 }
 
 /** Where seek counts its offset from, with the values of C's SEEK_SET, SEEK_CUR and SEEK_END. */
-enum Origin { FROM_START = SEEK_SET, FROM_CURRENT = SEEK_CUR, FROM_END = SEEK_END }
+enum Origin {
+    FROM_START = SEEK_SET,      // the start of the file, C's SEEK_SET
+    FROM_CURRENT = SEEK_CUR,    // the current position, C's SEEK_CUR
+    FROM_END = SEEK_END,        // the end of the file, C's SEEK_END
+}
 
 enum : size_t {
     PATH_BUFFER_SIZE = 4096,    // bytes in a PathBuffer: the longest path Linux takes, 4,095 bytes, and a null byte
@@ -116,7 +120,9 @@ impl FileWriter {
      * `make` behind the caller's array `buffer`, its length the size: `FileWriter::over(file, buffer)`. It costs as
      * much as `make`.
      */
-    static inline Self over(File *file, Slice<char> buffer) { return Self::make(file, buffer.data, buffer.len); }
+    static inline Self over(File *file, Slice<char> buffer) {
+        return Self::make(file, buffer.data, buffer.len);
+    }
 
     /**
      * Writes `text`: into the buffer when it fits; else it writes the waiting bytes, then copies `text` into the
@@ -183,18 +189,24 @@ impl FileWriter {
      * Flushes the stream, then writes the waiting bytes to its descriptor, as a drain does: the first failure, kept, or
      * success. The stream's own `close` still reports its errors. It costs a call: `fflush` and `write(2)`.
      */
-    Error flush() { return self._error.failed() ? self._error : drain(self); }
+    Error flush() {
+        return self._error.failed() ? self._error : drain(self);
+    }
 
     /**
      * This writer behind the Writer interface: each write goes into the buffer, as `write` does. It costs a call and
      * returns two words; each write is an indirect call.
      */
-    Writer writer() { return (Writer){ self, &file_functions }; }
+    Writer writer() {
+        return (Writer){ self, &file_functions };
+    }
 
     /**
      * The first failure of a write or flush, errno's `Error` from the C call that failed, or success. It costs a read.
      */
-    inline Error error() const { return self._error; }
+    inline Error error() const {
+        return self._error;
+    }
 }
 
 /** Writes the bytes waiting in `w`'s buffer by `write_out`, after a flush of the stream, and empties the buffer. */
@@ -312,10 +324,14 @@ inline (File *, Error) temp_file() {
 }
 
 /** Writes `text` to the standard output with no newline, as `stdout.write(text)` does. */
-[[discardable]] inline Error write(Str text) { return stdout.write(text); }
+[[discardable]] inline Error write(Str text) {
+    return stdout.write(text);
+}
 
 /** Writes `text` and a newline to the standard output, as `stdout.write_line(text)` does. */
-[[discardable]] inline Error write_line(Str text) { return stdout.write_line(text); }
+[[discardable]] inline Error write_line(Str text) {
+    return stdout.write_line(text);
+}
 
 impl File {
     /**
@@ -391,7 +407,9 @@ impl File {
     }
 
     /** `read_line` into the caller's array `buffer`, its length the size: `f.read_line_slice(line)`. */
-    inline (Str, Error) read_line_slice(Slice<char> buffer) { return self.read_line(buffer.data, buffer.len); }
+    inline (Str, Error) read_line_slice(Slice<char> buffer) {
+        return self.read_line(buffer.data, buffer.len);
+    }
 
     /**
      * Reads up to `size` bytes into `buffer`, as `fread` does with items of 1 byte: the number read, less at end of
@@ -429,20 +447,28 @@ impl File {
     }
 
     /** Moves to the start and clears the end-of-file and error indicators, as C's `rewind` does. */
-    inline void rewind() { rewind(self); }
+    inline void rewind() {
+        rewind(self);
+    }
 
     /** Writes buffered output, as `fflush` does: errno's `Error` when it fails. */
-    inline Error flush() { return fflush(self) == EOF ? error::from_errno() : (Error){}; }
+    inline Error flush() {
+        return fflush(self) == EOF ? error::from_errno() : (Error){};
+    }
 
     /**
      * Closes this stream, writing buffered output first, as `fclose` does: errno's `Error` when it fails. The stream is
      * closed either way.
      */
-    inline Error close() { return fclose(self) == EOF ? error::from_errno() : (Error){}; }
+    inline Error close() {
+        return fclose(self) == EOF ? error::from_errno() : (Error){};
+    }
 
     /**
      * Clears the end-of-file and error indicators, as `clearerr` does, so a later end of file is not reported as an
      * error.
      */
-    inline void clear_error() { clearerr(self); }
+    inline void clear_error() {
+        clearerr(self);
+    }
 }

@@ -165,7 +165,9 @@ impl Bench {
     }
 
     /** The variant the running sample is for: 0, or 1 for the second of a comparison. */
-    inline int variant() const { return self._variant; }
+    inline int variant() const {
+        return self._variant;
+    }
 }
 
 /**

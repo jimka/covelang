@@ -142,5 +142,7 @@ impl Allocator {
      * Gives back the block p of size bytes and alignment align, as allocated or last resized, to this allocator; null
      * does nothing. It costs an indirect call.
      */
-    inline void free(void *p, size_t size, size_t align) const { self.functions.free(self.context, p, size, align); }
+    inline void free(void *p, size_t size, size_t align) const {
+        self.functions.free(self.context, p, size, align);
+    }
 }
