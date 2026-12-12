@@ -20,7 +20,16 @@ import std::sort;
 import std::string { Str };
 import std::list { List };
 
-/** Counts each word of text, whose words are separated by single spaces. */
+/**
+ * Counts each word of a text.
+ *
+ * Parameters:
+ * - `counts`: the counts, by word.
+ * - `text`: the text, whose words are separated by single spaces.
+ *
+ * Returns:
+ * - `Error`: the failure of an insert, or success.
+ */
 Error count_words(Map<Str, int> *counts, Str text) {
     Str rest = text;
     bool more = true;
@@ -41,7 +50,15 @@ Error count_words(Map<Str, int> *counts, Str text) {
     return (Error){};
 }
 
-/** Prints each word of counts with its count, the words sorted, since a map's order is its slots'. */
+/**
+ * Prints each word with its count, the words sorted, since a map's order is its slots'.
+ *
+ * Parameters:
+ * - `counts`: the counts, by word.
+ *
+ * Returns:
+ * - `Error`: the failure of a push, or success.
+ */
 Error print_sorted(const Map<Str, int> *counts) {
     List<Str> words = {};
     auto it = counts.iter();

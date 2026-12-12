@@ -11,7 +11,17 @@ times it and prints the result.
 // find.cove
 import std::libc::stddef;
 
-/** The index of the first byte c in p[0..n], or n if p holds none. */
+/**
+ * The index of the first byte `c` in `p[0..n]`.
+ *
+ * Parameters:
+ * - `p`: the bytes.
+ * - `n`: the number of bytes at `p`.
+ * - `c`: the byte to find.
+ *
+ * Returns:
+ * - `size_t`: its index, or `n` if `p` holds none.
+ */
 size_t find_byte(const char *p, size_t n, char c) {
     for (size_t i = 0; i < n; i++) {
         if (p[i] == c) {

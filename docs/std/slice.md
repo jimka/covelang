@@ -19,7 +19,15 @@ import std::list { List };
 import std::slice { Slice };
 import std::sort;
 
-/** The sum of the elements of `v`. */
+/**
+ * The sum of a slice's elements.
+ *
+ * Parameters:
+ * - `v`: the elements.
+ *
+ * Returns:
+ * - `long`: their sum.
+ */
 static long total(Slice<const int> v) {
     long sum = 0;
 

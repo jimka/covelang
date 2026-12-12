@@ -1,6 +1,6 @@
 # Queries
 
-`cove query KIND SUBJECT` answers one question about a program's names in a few lines, for AI agents and other tools that would otherwise grep and read whole files: where a name is declared, what it is, who uses or calls it, what it calls and what implements it. In a project it checks the program, when `source/main.cove` exists, and the test build, when a `*_test.cove` file exists, as `cove check --index` and `cove check --tests --index` would, and answers from both indexes ([The editor index](editor-index.md#the-editor-index)); the two checks run side by side, each in a process of its own, so a query takes about as long as the longer one; with a file after the subject it checks that file's program. Nothing is stored: each query checks again, so an answer is never older than the files, and `--unsaved` gives the editor's text as for `cove check`. The diagnostics of each check that counted an error go to stderr before the answer, as that check prints them. After the answer comes a note for each function body with a syntax error, whose calls and uses the index leaves out, as in `note: source/geo.cove:37:5: the body of 'broken' does not parse, so its calls and uses are left out`, then a note for each check that counted an error, naming it as you would run it, with the query's options and its file quoted for the shell:
+`cove query KIND SUBJECT` answers one question about a program's names in a few lines, for AI agents and other tools that would otherwise grep and read whole files: where a name is declared, what it is, who uses or calls it, what it calls and what implements it. In a project it checks the program, when `source/main.cove` exists, and the test build, when a `*_test.cove` file exists, as `cove check --index` and `cove check --tests --index` would, and answers from both indexes ([The editor index](editor-index.md#the-editor-index)); the two checks run side by side, each in a process of its own, so a query takes about as long as the longer one; with a file after the subject it checks that file's program. Nothing is stored: each query checks again, so an answer is never older than the files, and `--unsaved` gives the editor's text as for `cove check`. The diagnostics of each check that counted an error go to stderr before the answer, as that check prints them. After the answer comes a note for each function body with a syntax error, whose calls and uses the index leaves out, as in `note: source/geo.cove:45:5: the body of 'broken' does not parse, so its calls and uses are left out`, then a note for each check that counted an error, naming it as you would run it, with the query's options and its file quoted for the shell:
 
 ```text
 note: 'cove check' found 2 errors, shown on stderr, so answers may be incomplete
@@ -33,8 +33,16 @@ A local is found by its place only, and so is a C declaration with a qualifier. 
 A file is judged by what a build read: a module's file or a header, `tool` too for a script without `.cove`, and a declaration is a C one where a `cdecl` line marks it. A trait's function stands for the functions of its impls: `refs` and `callers` of it include theirs, and `callers` of an impl's function include the calls through the trait, which may reach it. For a project whose `source/geo.cove` declares `struct Point` and `struct Square`, a trait `Area` with a function `area`, `impl Point` with a method `sum`, `impl Area for Point`, `impl Area for Square` and, at its end, `twice`, and whose `source/main.cove` imports `Point`, `Square` and `twice` from it:
 
 ```cove
-// source/geo.cove, lines 32 to 35
-/** Twice the area of `shape`. */
+// source/geo.cove, lines 32 to 43
+/**
+ * Twice the area of `shape`.
+ *
+ * Parameters:
+ * - `shape`: the shape.
+ *
+ * Returns:
+ * - `int`: twice its area.
+ */
 int twice<T: Area>(const T *shape) {
     return 2 * shape.area();
 }
@@ -54,13 +62,13 @@ int main() {
 
 ```console
 $ cove query def twice
-source/geo.cove:33:5: function twice: int twice<T: Area>(const T *shape)
+source/geo.cove:41:5: function twice: int twice<T: Area>(const T *shape)
 $ cove query refs twice
 source/main.cove:1:29: import geo { Point, Square, twice };
 source/main.cove:10:27: in main: int all = total(&p) + twice<Square>(&s);
 $ cove query callers Point::Area::area
 source/main.cove:3:5: function total: calls on line 4
-source/geo.cove:33:5: function twice: calls through trait 'Area' on line 34, which may call another impl
+source/geo.cove:41:5: function twice: calls through trait 'Area' on line 42, which may call another impl
 $ cove query callees total
 source/main.cove:3:5: function total: int total(const Point *p)
   source/geo.cove:15:9: method Point::sum: int sum() const
@@ -69,11 +77,19 @@ $ cove query impls Area
 source/geo.cove:20:15: impl Area for Point
 source/geo.cove:26:15: impl Area for Square
 $ cove query show twice
-source/geo.cove:33:5: function twice: int twice<T: Area>(const T *shape)
-   32 | /** Twice the area of `shape`. */
-   33 | int twice<T: Area>(const T *shape) {
-   34 |     return 2 * shape.area();
-   35 | }
+source/geo.cove:41:5: function twice: int twice<T: Area>(const T *shape)
+   32 | /**
+   33 |  * Twice the area of `shape`.
+   34 |  *
+   35 |  * Parameters:
+   36 |  * - `shape`: the shape.
+   37 |  *
+   38 |  * Returns:
+   39 |  * - `int`: twice its area.
+   40 |  */
+   41 | int twice<T: Area>(const T *shape) {
+   42 |     return 2 * shape.area();
+   43 | }
 $ cove query outline source/main.cove
 source/main.cove:3:5: function total: int total(const Point *p)
 source/main.cove:7:5: function main: int main()

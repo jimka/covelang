@@ -19,7 +19,16 @@ import std::string { Str };
 import std::hash;
 import std::hash::crc32;
 
-/** The bucket of key among buckets, as a hash map would take it, for any key type with a Hash impl. */
+/**
+ * The bucket of a key, as a hash map would take it, for any key type with a `Hash` impl.
+ *
+ * Parameters:
+ * - `key`: the key.
+ * - `buckets`: the number of buckets.
+ *
+ * Returns:
+ * - `uint64_t`: the bucket, below `buckets`.
+ */
 uint64_t bucket<T: hash::Hash>(const T *key, uint64_t buckets) {
     return key.hash(0) % buckets;
 }

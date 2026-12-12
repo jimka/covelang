@@ -116,12 +116,30 @@ impl ops::Ord for Person {
     }
 }
 
-/** The order of two people by age. */
+/**
+ * The order of two people by age.
+ *
+ * Parameters:
+ * - `a`: one person.
+ * - `b`: the other.
+ *
+ * Returns:
+ * - `int`: negative, 0 or positive as `a` is younger than, as old as or older than `b`.
+ */
 static int by_age(const Person *a, const Person *b) {
     return (a->age > b->age) - (a->age < b->age);
 }
 
-/** The order of a person's age and an age. */
+/**
+ * The order of a person's age and an age.
+ *
+ * Parameters:
+ * - `p`: the person.
+ * - `age`: the age.
+ *
+ * Returns:
+ * - `int`: negative, 0 or positive as the person is younger than, as old as or older than `*age`.
+ */
 static int age_is(const Person *p, const int *age) {
     return (p->age > *age) - (p->age < *age);
 }

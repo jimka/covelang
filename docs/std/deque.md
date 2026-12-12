@@ -29,7 +29,13 @@ static const char *const rows[HEIGHT] = {
     "......#.#E",
 };
 
-/** The fewest steps from S to E, or -1 if there is no way, by a breadth-first search; the Error of a failed push. */
+/**
+ * The fewest steps from S to E, by a breadth-first search.
+ *
+ * Returns:
+ * - `int`: the steps, or -1 if there is no way.
+ * - `Error`: the `Error` of a failed push, or success.
+ */
 (int, Error) shortest() {
     const int moves[4][2] = { { 0, 1 }, { 1, 0 }, { 0, -1 }, { -1, 0 } };
     int steps[HEIGHT][WIDTH];

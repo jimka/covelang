@@ -16,7 +16,16 @@ import std::io;
 import std::fs;
 import std::error;
 
-/** Whether `e` is a failure, printed on the standard error after `what` when it is. */
+/**
+ * Whether an error is a failure, printed on the standard error after a label when it is.
+ *
+ * Parameters:
+ * - `e`: the error.
+ * - `what`: the label.
+ *
+ * Returns:
+ * - `bool`: true for a failure.
+ */
 bool failed(io::Error e, const char *what) {
     if (e.failed()) {
         stderr.printf("%s: %s\n", what, error::message(e));
