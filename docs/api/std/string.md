@@ -22,7 +22,7 @@ A view of bytes that it does not own: data points to len bytes and is never assu
 
 Impls: [`impl Hash for Str`](hash.md#impl-Hash-for-Str), [`impl Str`](#impl-Str), [`impl ops::Ord for Str`](#impl-ops.Ord-for-Str), [`impl ops::Eq for Str`](#impl-ops.Eq-for-Str).
 
-[lib/std/string.cove:23](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L23)
+[lib/std/string.cove:24](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L24)
 
 ### <a id="Str.data"></a>`Str.data`
 
@@ -32,7 +32,7 @@ const char *data
 
 may be null when len is 0, as in a zero-initialized Str; see the comment on Str's methods
 
-[lib/std/string.cove:24](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L24)
+[lib/std/string.cove:25](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L25)
 
 ### <a id="Str.len"></a>`Str.len`
 
@@ -42,7 +42,7 @@ size_t len
 
 the number of bytes at [`data`](#Str.data)
 
-[lib/std/string.cove:25](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L25)
+[lib/std/string.cove:26](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L26)
 
 ## <a id="INLINE_CAPACITY"></a>`INLINE_CAPACITY`
 
@@ -50,9 +50,9 @@ the number of bytes at [`data`](#Str.data)
 INLINE_CAPACITY = 3 * sizeof(size_t) - 2
 ```
 
-the bytes a String keeps inline: three words, less the length and the terminator
+a String's inline bytes: three words less the length and terminator
 
-[lib/std/string.cove:29](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L29)
+[lib/std/string.cove:30](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L30)
 
 ## <a id="NOT_FOUND"></a>`NOT_FOUND`
 
@@ -62,7 +62,7 @@ NOT_FOUND = SIZE_MAX
 
 the result of a search that finds nothing: no object is that large
 
-[lib/std/string.cove:30](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L30)
+[lib/std/string.cove:31](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L31)
 
 ## <a id="String"></a>`String`
 
@@ -76,7 +76,7 @@ is 32 bytes on 64-bit targets, an allocator and three words, and keeps 22 bytes 
 
 Impls: [`impl Hash for String`](hash.md#impl-Hash-for-String), [`impl String`](#impl-String), [`impl ops::Eq for String`](#impl-ops.Eq-for-String), [`impl ops::Ord for String`](#impl-ops.Ord-for-String).
 
-[lib/std/string.cove:38](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L38)
+[lib/std/string.cove:39](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L39)
 
 ## <a id="view"></a>`view`
 
@@ -88,11 +88,11 @@ A view of the C string text, measured with strlen: `text.to_str()` written as a 
 literal itself where a [`Str`](#Str) is wanted (spec 7.7): it keeps every byte, `\0` included, and calls no `strlen`. It
 costs a `strlen`, folded to a constant for a literal at `-O1` and above.
 
-[lib/std/string.cove:61](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L61)
+[lib/std/string.cove:63](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L63)
 
 ## <a id="impl-Str"></a>`impl Str`
 
-[lib/std/string.cove:63](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L63)
+[lib/std/string.cove:67](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L67)
 
 ### <a id="Str.as_str"></a>`Str::as_str`
 
@@ -102,7 +102,7 @@ inline Str as_str() const
 
 This view itself, so that a Str and a String are used alike. It costs a copy of two words.
 
-[lib/std/string.cove:68](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L68)
+[lib/std/string.cove:72](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L72)
 
 ### <a id="Str.equals"></a>`Str::equals`
 
@@ -113,7 +113,7 @@ inline bool equals(Str other) const
 Whether other has the same length and the same bytes. It costs a length compare, then `memcmp` when the length is
 not 0.
 
-[lib/std/string.cove:74](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L74)
+[lib/std/string.cove:80](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L80)
 
 ### <a id="Str.compare"></a>`Str::compare`
 
@@ -124,7 +124,7 @@ inline int compare(Str other) const
 Negative, 0 or positive as this view orders before, with or after other by bytes; a prefix orders first. It costs
 a `memcmp` of the shorter length, when it is not 0.
 
-[lib/std/string.cove:82](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L82)
+[lib/std/string.cove:88](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L88)
 
 ### <a id="Str.slice"></a>`Str::slice`
 
@@ -135,7 +135,7 @@ inline Str slice(size_t start, size_t end) const
 The bytes from `start` up to `end`. Needs `start <= end <= len`; nothing is checked. It costs an add and a
 subtract.
 
-[lib/std/string.cove:97](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L97)
+[lib/std/string.cove:103](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L103)
 
 ### <a id="Str.starts_with"></a>`Str::starts_with`
 
@@ -145,7 +145,7 @@ inline bool starts_with(Str prefix) const
 
 Whether the view begins with prefix. It costs a compare, then `memcmp` when prefix is not empty.
 
-[lib/std/string.cove:103](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L103)
+[lib/std/string.cove:109](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L109)
 
 ### <a id="Str.ends_with"></a>`Str::ends_with`
 
@@ -155,7 +155,7 @@ inline bool ends_with(Str suffix) const
 
 Whether the view ends with suffix. It costs a compare, then `memcmp` when suffix is not empty.
 
-[lib/std/string.cove:108](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L108)
+[lib/std/string.cove:114](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L114)
 
 ### <a id="Str.find_byte"></a>`Str::find_byte`
 
@@ -165,7 +165,7 @@ inline size_t find_byte(char c) const
 
 The index of the first byte equal to c, or NOT_FOUND. It costs a test of the length, then `memchr`.
 
-[lib/std/string.cove:114](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L114)
+[lib/std/string.cove:120](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L120)
 
 ### <a id="Str.rfind_byte"></a>`Str::rfind_byte`
 
@@ -176,7 +176,7 @@ inline size_t rfind_byte(char c) const
 The index of the last byte equal to c, or NOT_FOUND. It costs a test of the length, then the C library's
 `memrchr`.
 
-[lib/std/string.cove:124](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L124)
+[lib/std/string.cove:130](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L130)
 
 ### <a id="Str.find"></a>`Str::find`
 
@@ -191,7 +191,7 @@ pair search runs in AVX2 when the processor has it, else in portable vectors; on
 the processor's features, which the runtime library reads once at startup, unless the flags enable AVX2 or the
 build defines `COVE_STD_NO_RUNTIME_SIMD`. Each candidate costs a word compare.
 
-[lib/std/string.cove:138](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L138)
+[lib/std/string.cove:144](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L144)
 
 ### <a id="Str.rfind"></a>`Str::rfind`
 
@@ -204,7 +204,7 @@ memrchr finds the needle's last byte, its first compared, then the rarest byte o
 candidates are far apart, counted from the end; then search::rfind_pair tests the pair 64 starts a step. Its pair
 search is chosen as [`find`](#Str.find)'s is, and its worst case is `len * needle.len`.
 
-[lib/std/string.cove:198](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L198)
+[lib/std/string.cove:205](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L205)
 
 ### <a id="Str.find_any"></a>`Str::find_any`
 
@@ -220,7 +220,7 @@ bytes a step, with AVX2; each chosen by the flags, or asked of the processor whe
 build defines `COVE_STD_NO_RUNTIME_SIMD`. Elsewhere it runs portable vectors for up to 3 bytes and a byte loop
 over a bitmap.
 
-[lib/std/string.cove:258](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L258)
+[lib/std/string.cove:265](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L265)
 
 ### <a id="Str.contains"></a>`Str::contains`
 
@@ -230,7 +230,7 @@ inline bool contains(Str needle) const
 
 Whether needle occurs in the view. It costs a [`find`](#Str.find).
 
-[lib/std/string.cove:267](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L267)
+[lib/std/string.cove:274](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L274)
 
 ### <a id="Str.cut"></a>`Str::cut`
 
@@ -241,11 +241,11 @@ inline (Str, Str, bool) cut(Str separator) const
 Splits at the first separator: the part before it, the part after it, and whether it was found. Without a match,
 the whole view, an empty view at its end, and false. It costs a [`find`](#Str.find).
 
-[lib/std/string.cove:273](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L273)
+[lib/std/string.cove:282](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L282)
 
 ## <a id="impl-ops.Ord-for-Str"></a>`impl ops::Ord for Str`
 
-[lib/std/string.cove:284](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L284)
+[lib/std/string.cove:293](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L293)
 
 ### <a id="Str.Ord.compare"></a>`Str::Ord::compare`
 
@@ -255,11 +255,11 @@ inline int compare(const Self *other) const
 
 Negative, 0 or positive as this view orders before, with or after `*other` by bytes; a prefix orders first.
 
-[lib/std/string.cove:286](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L286)
+[lib/std/string.cove:295](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L295)
 
 ## <a id="impl-ops.Eq-for-Str"></a>`impl ops::Eq for Str`
 
-[lib/std/string.cove:289](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L289)
+[lib/std/string.cove:300](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L300)
 
 ### <a id="Str.Eq.equals"></a>`Str::Eq::equals`
 
@@ -269,11 +269,11 @@ inline bool equals(const Self *other) const
 
 Whether `*other` has the same length and the same bytes.
 
-[lib/std/string.cove:291](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L291)
+[lib/std/string.cove:302](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L302)
 
 ## <a id="impl-String"></a>`impl String`
 
-[lib/std/string.cove:294](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L294)
+[lib/std/string.cove:307](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L307)
 
 ### <a id="String.make"></a>`String::make`
 
@@ -284,7 +284,7 @@ static inline Self make(const Allocator *alloc)
 An empty string that allocates from alloc, null meaning mem::heap; alloc must outlive it. It costs a copy and a
 32-byte store.
 
-[lib/std/string.cove:299](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L299)
+[lib/std/string.cove:312](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L312)
 
 ### <a id="String.from"></a>`String::from`
 
@@ -296,7 +296,7 @@ A string holding a copy of text, allocating from alloc, null meaning mem::heap, 
 and then exactly; OUT_OF_MEMORY with an empty string that holds no block when the allocation fails. It costs a
 compare, then `memcpy` and the terminator; past 22 bytes, [`reserve`](#String.reserve) first.
 
-[lib/std/string.cove:306](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L306)
+[lib/std/string.cove:321](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L321)
 
 ### <a id="String.len"></a>`String::len`
 
@@ -306,7 +306,7 @@ inline size_t len() const
 
 The bytes in use, not counting the terminator. It costs a test of bit 0 of the allocator field and a read.
 
-[lib/std/string.cove:320](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L320)
+[lib/std/string.cove:335](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L335)
 
 ### <a id="String.capacity"></a>`String::capacity`
 
@@ -317,7 +317,7 @@ inline size_t capacity() const
 The bytes the string holds before it must grow, not counting the terminator. It costs a test of bit 0 of the
 allocator field and a read.
 
-[lib/std/string.cove:326](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L326)
+[lib/std/string.cove:343](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L343)
 
 ### <a id="String.data"></a>`String::data`
 
@@ -328,7 +328,7 @@ inline const char *data() const
 The bytes, null-terminated, so a String goes to C as it is. Valid until the string grows, is moved or freed. It
 costs a test of bit 0 of the allocator field, and a read once on the heap.
 
-[lib/std/string.cove:332](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L332)
+[lib/std/string.cove:351](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L351)
 
 ### <a id="String.data_mut"></a>`String::data_mut`
 
@@ -339,7 +339,7 @@ inline char *data_mut()
 The bytes, writable, null-terminated; valid as [`data()`](#String.data) is. It is for C functions that fill the bytes, then
 [`set_len`](#String.set_len), and costs as much as [`data()`](#String.data).
 
-[lib/std/string.cove:338](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L338)
+[lib/std/string.cove:359](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L359)
 
 ### <a id="String.as_str"></a>`String::as_str`
 
@@ -350,7 +350,7 @@ inline Str as_str() const
 A view of the bytes in use. Valid until the string grows, shrinks, is moved or freed. It costs as much as
 [`data()`](#String.data) and [`len()`](#String.len).
 
-[lib/std/string.cove:344](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L344)
+[lib/std/string.cove:367](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L367)
 
 ### <a id="String.reserve"></a>`String::reserve`
 
@@ -363,7 +363,7 @@ the string unchanged, when the allocation fails or capacity is PTRDIFF_MAX or mo
 compare when it fits; else a call of std::list's growth function: [`Allocator::allocate`](mem.md#Allocator.allocate) of capacity + 1 bytes and
 a copy of the inline bytes when leaving inline, or [`Allocator::resize`](mem.md#Allocator.resize).
 
-[lib/std/string.cove:354](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L354)
+[lib/std/string.cove:377](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L377)
 
 ### <a id="String.set_len"></a>`String::set_len`
 
@@ -374,7 +374,7 @@ inline void set_len(size_t len)
 Sets the length to len, which must not exceed capacity(), and writes the terminator; nothing is checked. It costs
 two tests of bit 0 of the allocator field and two stores.
 
-[lib/std/string.cove:388](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L388)
+[lib/std/string.cove:411](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L411)
 
 ### <a id="String.append"></a>`String::append`
 
@@ -388,7 +388,7 @@ use and when it needs no growth, which reserve can ensure. It costs a test of te
 the allocator field, a compare with the room left, a store of the terminator, `memcpy` and a store of the length;
 when full, a call of its out-of-line growth path: [`reserve`](#String.reserve), then `memcpy` and two stores.
 
-[lib/std/string.cove:405](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L405)
+[lib/std/string.cove:428](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L428)
 
 ### <a id="String.append_byte"></a>`String::append_byte`
 
@@ -399,7 +399,7 @@ inline Error append_byte(char c)
 Appends the byte c, as append does. It costs a test of bit 0 of the allocator field, a compare with the capacity
 and three stores; when full, [`append`](#String.append).
 
-[lib/std/string.cove:472](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L472)
+[lib/std/string.cove:495](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L495)
 
 ### <a id="String.clear"></a>`String::clear`
 
@@ -409,7 +409,7 @@ inline void clear()
 
 Empties the string, keeping its capacity. It is `set_len(0)` and costs as much.
 
-[lib/std/string.cove:499](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L499)
+[lib/std/string.cove:522](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L522)
 
 ### <a id="String.free"></a>`String::free`
 
@@ -420,11 +420,11 @@ inline void free()
 Gives any block back and leaves the string empty with the same allocator; a second free does nothing. It costs a
 test; [`Allocator::free`](mem.md#Allocator.free) when on the heap, then a 32-byte store.
 
-[lib/std/string.cove:505](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L505)
+[lib/std/string.cove:530](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L530)
 
 ## <a id="impl-ops.Eq-for-String"></a>`impl ops::Eq for String`
 
-[lib/std/string.cove:516](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L516)
+[lib/std/string.cove:541](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L541)
 
 ### <a id="String.Eq.equals"></a>`String::Eq::equals`
 
@@ -434,11 +434,11 @@ inline bool equals(const Self *other) const
 
 Whether `*other` holds the same bytes.
 
-[lib/std/string.cove:518](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L518)
+[lib/std/string.cove:543](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L543)
 
 ## <a id="impl-ops.Ord-for-String"></a>`impl ops::Ord for String`
 
-[lib/std/string.cove:521](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L521)
+[lib/std/string.cove:548](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L548)
 
 ### <a id="String.Ord.compare"></a>`String::Ord::compare`
 
@@ -452,11 +452,11 @@ compared 8 at a time, as byte-swapped words. The first word reads 8 bytes even o
 bytes of storage behind every string: an inline one has 23, and every block a String holds more than
 INLINE_CAPACITY. It is what `<` calls.
 
-[lib/std/string.cove:529](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L529)
+[lib/std/string.cove:556](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L556)
 
 ## <a id="impl-char-ptr"></a>`impl char *`
 
-[lib/std/string.cove:566](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L566)
+[lib/std/string.cove:593](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L593)
 
 ### <a id="char-ptr.to_str"></a>`char *::to_str`
 
@@ -466,11 +466,11 @@ inline Str to_str() const
 
 A view of this C string, which must not be null, measured with strlen; as string::view. It costs a `strlen`.
 
-[lib/std/string.cove:568](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L568)
+[lib/std/string.cove:595](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L595)
 
 ## <a id="impl-const-char-ptr"></a>`impl const char *`
 
-[lib/std/string.cove:571](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L571)
+[lib/std/string.cove:600](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L600)
 
 ### <a id="const-char-ptr.to_str"></a>`const char *::to_str`
 
@@ -480,7 +480,7 @@ inline Str to_str() const
 
 A view of this C string, which must not be null, measured with strlen; as string::view. It costs a `strlen`.
 
-[lib/std/string.cove:573](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L573)
+[lib/std/string.cove:602](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L602)
 
 ## <a id="WriterFunctions"></a>`WriterFunctions`
 
@@ -490,7 +490,7 @@ struct WriterFunctions
 
 A writer's function, in C's convention for the bytes.
 
-[lib/std/string.cove:577](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L577)
+[lib/std/string.cove:608](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L608)
 
 ### <a id="WriterFunctions.write"></a>`WriterFunctions.write`
 
@@ -500,7 +500,7 @@ Error (*write)(void *context, const char *data, size_t len)
 
 Writes the `len` bytes at `data`, which may be null when `len` is 0: the writer's first failure, or success.
 
-[lib/std/string.cove:579](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L579)
+[lib/std/string.cove:610](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L610)
 
 ## <a id="Writer"></a>`Writer`
 
@@ -514,7 +514,7 @@ it. The code that owns the writer's sink reads the failure from the sink, once.
 
 Impls: [`impl Writer`](fmt.md#impl-Writer), [`impl Writer`](#impl-Writer).
 
-[lib/std/string.cove:587](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L587)
+[lib/std/string.cove:618](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L618)
 
 ### <a id="Writer.context"></a>`Writer.context`
 
@@ -524,7 +524,7 @@ void *context
 
 the writer's own state, passed to its function
 
-[lib/std/string.cove:588](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L588)
+[lib/std/string.cove:619](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L619)
 
 ### <a id="Writer.functions"></a>`Writer.functions`
 
@@ -534,11 +534,11 @@ const WriterFunctions *functions
 
 what writes
 
-[lib/std/string.cove:589](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L589)
+[lib/std/string.cove:620](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L620)
 
 ## <a id="impl-Writer"></a>`impl Writer`
 
-[lib/std/string.cove:592](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L592)
+[lib/std/string.cove:623](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L623)
 
 ### <a id="Writer.write"></a>`Writer::write`
 
@@ -548,7 +548,7 @@ what writes
 
 Writes `text`: the writer's first failure, or success. It costs an indirect call.
 
-[lib/std/string.cove:594](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L594)
+[lib/std/string.cove:625](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L625)
 
 ### <a id="Writer.write_byte"></a>`Writer::write_byte`
 
@@ -558,7 +558,7 @@ Writes `text`: the writer's first failure, or success. It costs an indirect call
 
 Writes the byte `c`, as [`write`](#Writer.write) does. It costs an indirect call.
 
-[lib/std/string.cove:599](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L599)
+[lib/std/string.cove:630](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L630)
 
 ## <a id="Builder"></a>`Builder`
 
@@ -572,11 +572,11 @@ owner reads the failure once, from [`error()`](#Builder.error) or [`finish()`](#
 
 Impls: [`impl Builder`](fmt.md#impl-Builder), [`impl Builder`](#impl-Builder).
 
-[lib/std/string.cove:607](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L607)
+[lib/std/string.cove:640](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L640)
 
 ## <a id="impl-Builder"></a>`impl Builder`
 
-[lib/std/string.cove:623](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L623)
+[lib/std/string.cove:656](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L656)
 
 ### <a id="Builder.make"></a>`Builder::make`
 
@@ -587,7 +587,7 @@ static inline Self make(const Allocator *alloc)
 An empty builder that allocates from alloc, null meaning mem::heap; alloc must outlive it. It costs a 40-byte
 store.
 
-[lib/std/string.cove:628](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L628)
+[lib/std/string.cove:661](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L661)
 
 ### <a id="Builder.over"></a>`Builder::over`
 
@@ -600,7 +600,7 @@ mem::heap; a size of 0 is `make(alloc)`. One byte of the buffer is kept for the 
 it is a fixed buffer: the append that does not fit fails with OUT_OF_MEMORY. The buffer is never freed. It costs
 a 40-byte store.
 
-[lib/std/string.cove:636](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L636)
+[lib/std/string.cove:671](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L671)
 
 ### <a id="Builder.over_slice"></a>`Builder::over_slice`
 
@@ -611,7 +611,7 @@ static inline Self over_slice(Slice<char> buffer, const Allocator *alloc)
 [`over`](#Builder.over) the caller's array `buffer`, its length the size: `Builder::over_slice(local, alloc)`. It costs as much as
 [`over`](#Builder.over).
 
-[lib/std/string.cove:644](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L644)
+[lib/std/string.cove:679](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L679)
 
 ### <a id="Builder.len"></a>`Builder::len`
 
@@ -621,7 +621,7 @@ inline size_t len() const
 
 The bytes of text. It costs a read.
 
-[lib/std/string.cove:649](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L649)
+[lib/std/string.cove:684](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L684)
 
 ### <a id="Builder.capacity"></a>`Builder::capacity`
 
@@ -631,7 +631,7 @@ inline size_t capacity() const
 
 The bytes the text may fill before the builder grows, not counting the terminator's byte. It costs a read.
 
-[lib/std/string.cove:652](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L652)
+[lib/std/string.cove:689](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L689)
 
 ### <a id="Builder.as_str"></a>`Builder::as_str`
 
@@ -641,7 +641,7 @@ inline Str as_str() const
 
 A view of the text. Valid until the builder grows, is cleared, finished or freed. It costs two reads.
 
-[lib/std/string.cove:655](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L655)
+[lib/std/string.cove:694](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L694)
 
 ### <a id="Builder.data"></a>`Builder::data`
 
@@ -652,7 +652,7 @@ inline const char *data()
 The text, null-terminated: it writes the terminator, so the text goes to C as it is; "" before any growth. It
 costs a test and a store.
 
-[lib/std/string.cove:661](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L661)
+[lib/std/string.cove:702](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L702)
 
 ### <a id="Builder.error"></a>`Builder::error`
 
@@ -662,7 +662,7 @@ inline Error error() const
 
 The first failure, or success. It costs a read.
 
-[lib/std/string.cove:672](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L672)
+[lib/std/string.cove:713](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L713)
 
 ### <a id="Builder.fail"></a>`Builder::fail`
 
@@ -673,7 +673,7 @@ inline void fail(Error e)
 Keeps `e` as the failure, unless one is kept already: for code that fails while it writes into the builder. It
 costs a test and a store.
 
-[lib/std/string.cove:678](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L678)
+[lib/std/string.cove:721](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L721)
 
 ### <a id="Builder.append"></a>`Builder::append`
 
@@ -687,7 +687,7 @@ the room left and a test of the kept failure, `memcpy` and a store of the length
 out-of-line growth path: [`reserve`](#Builder.reserve) of the largest of the needed length, twice the capacity and 48, rounded up as
 [`String`](#String)'s growth is.
 
-[lib/std/string.cove:691](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L691)
+[lib/std/string.cove:734](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L734)
 
 ### <a id="Builder.append_byte"></a>`Builder::append_byte`
 
@@ -697,7 +697,7 @@ inline void append_byte(char c)
 
 Appends the byte c, as append does. It costs the same tests, a store and an increment.
 
-[lib/std/string.cove:712](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L712)
+[lib/std/string.cove:755](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L755)
 
 ### <a id="Builder.reserve"></a>`Builder::reserve`
 
@@ -710,7 +710,7 @@ kept. OUT_OF_MEMORY kept, with the text unchanged, when the allocation fails or 
 It costs a call, a test and a compare; when it grows, std::list's growth function: [`Allocator::resize`](mem.md#Allocator.resize) to
 capacity + 1 bytes, or [`Allocator::allocate`](mem.md#Allocator.allocate) and a copy out of a caller's buffer.
 
-[lib/std/string.cove:734](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L734)
+[lib/std/string.cove:777](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L777)
 
 ### <a id="Builder.spare"></a>`Builder::spare`
 
@@ -721,7 +721,7 @@ inline char *spare(size_t n)
 Room for `n` bytes, `n > 0`, and a terminator after them, at the end of the text, growing as append does; null
 once a failure is kept. The bytes written there join the text with commit. It costs [`append`](#Builder.append)'s tests.
 
-[lib/std/string.cove:765](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L765)
+[lib/std/string.cove:809](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L809)
 
 ### <a id="Builder.commit"></a>`Builder::commit`
 
@@ -731,7 +731,7 @@ inline void commit(size_t n)
 
 Adds to the text the n bytes written at spare's room; n is at most what spare was asked for. It costs an add.
 
-[lib/std/string.cove:776](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L776)
+[lib/std/string.cove:820](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L820)
 
 ### <a id="Builder.clear"></a>`Builder::clear`
 
@@ -741,7 +741,7 @@ inline void clear()
 
 Empties the builder, keeping its block or buffer, and clears the failure. It costs two stores.
 
-[lib/std/string.cove:809](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L809)
+[lib/std/string.cove:853](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L853)
 
 ### <a id="Builder.free"></a>`Builder::free`
 
@@ -752,7 +752,7 @@ inline void free()
 Gives back a block the builder owns, never a caller's buffer, and leaves it empty with the same allocator and no
 failure; a second free does nothing. It costs a test, [`Allocator::free`](mem.md#Allocator.free) of an owned block, and a 40-byte store.
 
-[lib/std/string.cove:818](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L818)
+[lib/std/string.cove:862](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L862)
 
 ### <a id="Builder.finish"></a>`Builder::finish`
 
@@ -766,7 +766,7 @@ copied, inline when it fits, and a smaller block's text inline. After a failure,
 String is empty; copying a buffer's text can fail with OUT_OF_MEMORY too. It costs a call, and [`String::from`](#String.from)
 when it copies.
 
-[lib/std/string.cove:835](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L835)
+[lib/std/string.cove:879](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L879)
 
 ### <a id="Builder.writer"></a>`Builder::writer`
 
@@ -777,4 +777,4 @@ Writer writer()
 This builder behind the Writer interface: each write appends, and returns the builder's first failure. It costs a
 call and returns two words.
 
-[lib/std/string.cove:868](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L868)
+[lib/std/string.cove:912](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L912)

@@ -28,4 +28,4 @@ built with the CRC extension (`-march=armv8-a+crc`), one CRC32 instruction per 8
 Otherwise, this module's braid: per 24 bytes three 8-byte loads and 24 table loads in three independent chains, then
 slice-by-8 for the last block and the tail, one table load per remaining byte. The tables take 16 KiB, read-only.
 
-[lib/std/hash/crc32/portable.cove:610](https://github.com/jimka/covelang/blob/main/lib/std/hash/crc32/portable.cove#L610)
+[lib/std/hash/crc32/portable.cove:613](https://github.com/jimka/covelang/blob/main/lib/std/hash/crc32/portable.cove#L613)

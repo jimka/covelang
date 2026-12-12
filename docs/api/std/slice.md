@@ -22,7 +22,7 @@ gives read-only access. It is 16 bytes on 64-bit targets, and `{}` is empty.
 
 Impls: [`impl<T> Slice<T>`](#impl-T-Slice-T), [`impl<T: ops::Ord> Slice<T>`](sort.md#impl-T-ops.Ord-Slice-T), [`impl<T> Slice<T>`](sort.md#impl-T-Slice-T).
 
-[lib/std/slice.cove:19](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L19)
+[lib/std/slice.cove:20](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L20)
 
 ### <a id="Slice.data"></a>`Slice.data`
 
@@ -32,7 +32,7 @@ T *data
 
 the first element; may be null when len is 0
 
-[lib/std/slice.cove:20](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L20)
+[lib/std/slice.cove:21](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L21)
 
 ### <a id="Slice.len"></a>`Slice.len`
 
@@ -42,11 +42,11 @@ size_t len
 
 the number of elements at [`data`](#Slice.data)
 
-[lib/std/slice.cove:21](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L21)
+[lib/std/slice.cove:22](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L22)
 
 ## <a id="impl-T-Slice-T"></a>`impl<T> Slice<T>`
 
-[lib/std/slice.cove:36](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L36)
+[lib/std/slice.cove:37](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L37)
 
 ### <a id="Slice.at"></a>`Slice::at`
 
@@ -58,7 +58,7 @@ The address of element `i`, checked in every build: an index past the end prints
 line of the call, and aborts. `s[i]` is `*s.at(i)`. Cove prints each call as one of `_at` with the call's place.
 It costs an add and a compare, which clang removes in a loop up to [`len`](#Slice.len).
 
-[lib/std/slice.cove:42](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L42)
+[lib/std/slice.cove:43](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L43)
 
 ### <a id="Slice.slice"></a>`Slice::slice`
 
@@ -71,7 +71,7 @@ length and the line of the call, and abort. `s[a:b]` is `s.slice(a, b)`; Cove pr
 with the call's place. It costs an add, a subtract and a select that clang folds into the add, and two compares
 that clang removes when it can prove the bounds.
 
-[lib/std/slice.cove:59](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L59)
+[lib/std/slice.cove:62](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L62)
 
 ### <a id="Slice.slice_from"></a>`Slice::slice_from`
 
@@ -82,7 +82,7 @@ inline Slice<T> slice_from(size_t start) const
 The elements from `start` to the end, checked as [`slice`](#Slice.slice) is: `s[a:]` is `s.slice_from(a)`. It costs as much as
 [`slice`](#Slice.slice).
 
-[lib/std/slice.cove:65](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L65)
+[lib/std/slice.cove:70](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L70)
 
 ### <a id="Slice.as_const"></a>`Slice::as_const`
 
@@ -93,7 +93,7 @@ inline Slice<const T> as_const() const
 The same elements, read-only: a `Slice<const T>`, for a parameter that only reads. It costs a two-word copy,
 which the C compiler removes.
 
-[lib/std/slice.cove:86](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L86)
+[lib/std/slice.cove:93](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L93)
 
 ### <a id="Slice.iter"></a>`Slice::iter`
 
@@ -104,7 +104,7 @@ inline Slice<T> iter() const
 The same elements, as a walk that leaves this slice as it is: `iter()`, as the containers have it. It costs a
 copy of two words.
 
-[lib/std/slice.cove:92](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L92)
+[lib/std/slice.cove:101](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L101)
 
 ### <a id="Slice.next"></a>`Slice::next`
 
@@ -116,4 +116,4 @@ Takes the first element off: its address, with [`data`](#Slice.data) and [`len`]
 A slice is its own walk: `for (T *x = s.next(); x != nullptr; x = s.next())`. It costs a test, an add and a
 subtract.
 
-[lib/std/slice.cove:99](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L99)
+[lib/std/slice.cove:110](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L110)

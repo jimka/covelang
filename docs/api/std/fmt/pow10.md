@@ -18,7 +18,7 @@ struct Significand128
 
 A 128-bit significand as two words, since no Cove literal has a 128-bit type (spec 7.10).
 
-[lib/std/fmt/pow10.cove:13](https://github.com/jimka/covelang/blob/main/lib/std/fmt/pow10.cove#L13)
+[lib/std/fmt/pow10.cove:14](https://github.com/jimka/covelang/blob/main/lib/std/fmt/pow10.cove#L14)
 
 ### <a id="Significand128.hi"></a>`Significand128.hi`
 
@@ -28,7 +28,7 @@ uint64_t hi
 
 bits 127 to 64; bit 63 of hi is always set
 
-[lib/std/fmt/pow10.cove:14](https://github.com/jimka/covelang/blob/main/lib/std/fmt/pow10.cove#L14)
+[lib/std/fmt/pow10.cove:15](https://github.com/jimka/covelang/blob/main/lib/std/fmt/pow10.cove#L15)
 
 ### <a id="Significand128.lo"></a>`Significand128.lo`
 
@@ -38,7 +38,7 @@ uint64_t lo
 
 bits 63 to 0
 
-[lib/std/fmt/pow10.cove:15](https://github.com/jimka/covelang/blob/main/lib/std/fmt/pow10.cove#L15)
+[lib/std/fmt/pow10.cove:16](https://github.com/jimka/covelang/blob/main/lib/std/fmt/pow10.cove#L16)
 
 ## <a id="POW10_MIN"></a>`POW10_MIN`
 
@@ -48,7 +48,7 @@ POW10_MIN = -342
 
 the smallest power of ten in the table
 
-[lib/std/fmt/pow10.cove:19](https://github.com/jimka/covelang/blob/main/lib/std/fmt/pow10.cove#L19)
+[lib/std/fmt/pow10.cove:20](https://github.com/jimka/covelang/blob/main/lib/std/fmt/pow10.cove#L20)
 
 ## <a id="POW10_MAX"></a>`POW10_MAX`
 
@@ -58,7 +58,7 @@ POW10_MAX = 324
 
 the largest
 
-[lib/std/fmt/pow10.cove:20](https://github.com/jimka/covelang/blob/main/lib/std/fmt/pow10.cove#L20)
+[lib/std/fmt/pow10.cove:21](https://github.com/jimka/covelang/blob/main/lib/std/fmt/pow10.cove#L21)
 
 ## <a id="POW10_SIGNIFICANDS"></a>`POW10_SIGNIFICANDS`
 
@@ -68,4 +68,4 @@ const Significand128 POW10_SIGNIFICANDS[POW10_MAX - POW10_MIN + 1]
 
 The significand of 10^k at `[k - POW10_MIN]`: 10^k times a power of two, so that bit 127 is set, rounded down.
 
-[lib/std/fmt/pow10.cove:24](https://github.com/jimka/covelang/blob/main/lib/std/fmt/pow10.cove#L24)
+[lib/std/fmt/pow10.cove:25](https://github.com/jimka/covelang/blob/main/lib/std/fmt/pow10.cove#L25)

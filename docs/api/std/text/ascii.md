@@ -20,7 +20,7 @@ inline bool is_digit(char c)
 
 Whether c is '0' to '9'. It costs at most four compares.
 
-[lib/std/text/ascii.cove:14](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L14)
+[lib/std/text/ascii.cove:15](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L15)
 
 ## <a id="is_upper"></a>`is_upper`
 
@@ -30,7 +30,7 @@ inline bool is_upper(char c)
 
 Whether c is 'A' to 'Z'. It costs at most four compares.
 
-[lib/std/text/ascii.cove:17](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L17)
+[lib/std/text/ascii.cove:20](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L20)
 
 ## <a id="is_lower"></a>`is_lower`
 
@@ -40,7 +40,7 @@ inline bool is_lower(char c)
 
 Whether c is 'a' to 'z'. It costs at most four compares.
 
-[lib/std/text/ascii.cove:20](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L20)
+[lib/std/text/ascii.cove:25](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L25)
 
 ## <a id="is_alpha"></a>`is_alpha`
 
@@ -50,7 +50,7 @@ inline bool is_alpha(char c)
 
 Whether c is an ASCII letter. It costs at most four compares.
 
-[lib/std/text/ascii.cove:23](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L23)
+[lib/std/text/ascii.cove:30](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L30)
 
 ## <a id="is_alnum"></a>`is_alnum`
 
@@ -60,7 +60,7 @@ inline bool is_alnum(char c)
 
 Whether c is an ASCII letter or digit. It costs at most four compares.
 
-[lib/std/text/ascii.cove:26](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L26)
+[lib/std/text/ascii.cove:35](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L35)
 
 ## <a id="is_hex_digit"></a>`is_hex_digit`
 
@@ -70,7 +70,7 @@ inline bool is_hex_digit(char c)
 
 Whether c is a digit or 'A' to 'F' or 'a' to 'f'. It costs at most four compares.
 
-[lib/std/text/ascii.cove:29](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L29)
+[lib/std/text/ascii.cove:40](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L40)
 
 ## <a id="is_space"></a>`is_space`
 
@@ -81,7 +81,7 @@ inline bool is_space(char c)
 Whether c is one of the six characters of C's isspace in the "C" locale: space and `\t` `\n` `\v` `\f` `\r`. It costs
 two compares.
 
-[lib/std/text/ascii.cove:35](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L35)
+[lib/std/text/ascii.cove:48](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L48)
 
 ## <a id="to_upper"></a>`to_upper`
 
@@ -91,7 +91,7 @@ inline char to_upper(char c)
 
 c as an upper-case letter if it is a lower-case ASCII letter, else c. It costs one or two compares.
 
-[lib/std/text/ascii.cove:38](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L38)
+[lib/std/text/ascii.cove:53](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L53)
 
 ## <a id="to_lower"></a>`to_lower`
 
@@ -101,7 +101,7 @@ inline char to_lower(char c)
 
 c as a lower-case letter if it is an upper-case ASCII letter, else c. It costs one or two compares.
 
-[lib/std/text/ascii.cove:41](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L41)
+[lib/std/text/ascii.cove:58](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L58)
 
 ## <a id="equals_ignore_case"></a>`equals_ignore_case`
 
@@ -112,7 +112,7 @@ bool equals_ignore_case(Str a, Str b)
 Whether a and b have the same length and the same bytes, ignoring ASCII case; 16 bytes a step in vectors. It costs
 one pass, in portable vectors, and no allocation.
 
-[lib/std/text/ascii.cove:55](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L55)
+[lib/std/text/ascii.cove:74](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L74)
 
 ## <a id="trim"></a>`trim`
 
@@ -122,4 +122,4 @@ Str trim(Str s)
 
 s without its leading and trailing ASCII whitespace. It costs one scan from each end.
 
-[lib/std/text/ascii.cove:78](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L78)
+[lib/std/text/ascii.cove:97](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L97)

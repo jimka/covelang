@@ -21,7 +21,7 @@ Error remove(Str path)
 Removes the file or empty directory at `path`, as C's `remove` does: `to_c_path`'s failures, or errno's [`Error`](error.md#Error) when
 it fails.
 
-[lib/std/fs.cove:18](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L18)
+[lib/std/fs.cove:19](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L19)
 
 ## <a id="rename"></a>`rename`
 
@@ -32,4 +32,4 @@ Error rename(Str old_path, Str new_path)
 Renames the file at `old_path` to `new_path`, as C's `rename` does: `to_c_path`'s failure for either path, or
 errno's [`Error`](error.md#Error) when it fails.
 
-[lib/std/fs.cove:33](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L33)
+[lib/std/fs.cove:34](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L34)

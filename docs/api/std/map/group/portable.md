@@ -18,7 +18,7 @@ WIDTH = 8
 
 slots per group: the control bytes one `uint64_t` holds; a target file may have another
 
-[lib/std/map/group/portable.cove:15](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L15)
+[lib/std/map/group/portable.cove:16](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L16)
 
 ## <a id="EMPTY"></a>`EMPTY`
 
@@ -28,7 +28,7 @@ EMPTY = 0x80
 
 a slot never filled since the table was built or cleared
 
-[lib/std/map/group/portable.cove:19](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L19)
+[lib/std/map/group/portable.cove:20](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L20)
 
 ## <a id="DELETED"></a>`DELETED`
 
@@ -38,7 +38,7 @@ DELETED = 0xFE
 
 a slot whose entry was removed while its group was full, so lookups pass it
 
-[lib/std/map/group/portable.cove:20](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L20)
+[lib/std/map/group/portable.cove:21](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L21)
 
 ## <a id="Group"></a>`Group`
 
@@ -48,7 +48,7 @@ struct Group
 
 [`WIDTH`](#WIDTH) control bytes, loaded at once; its field is private and differs between target files.
 
-[lib/std/map/group/portable.cove:29](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L29)
+[lib/std/map/group/portable.cove:30](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L30)
 
 ## <a id="load"></a>`load`
 
@@ -58,7 +58,7 @@ inline Group load(const uint8_t *ctrl)
 
 The group of [`WIDTH`](#WIDTH) bytes at `ctrl`, read the same way on any byte order.
 
-[lib/std/map/group/portable.cove:34](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L34)
+[lib/std/map/group/portable.cove:35](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L35)
 
 ## <a id="match"></a>`match`
 
@@ -69,7 +69,7 @@ inline uint64_t match(Group g, uint8_t tag)
 A mask of the slots whose byte equals `tag`, a full slot's tag below `0x80`. It may also mark a full slot just after
 a matching one, so compare each marked slot's key; the lowest mark always matches.
 
-[lib/std/map/group/portable.cove:49](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L49)
+[lib/std/map/group/portable.cove:50](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L50)
 
 ## <a id="match_empty"></a>`match_empty`
 
@@ -79,7 +79,7 @@ inline uint64_t match_empty(Group g)
 
 A mask of the [`EMPTY`](#EMPTY) slots.
 
-[lib/std/map/group/portable.cove:56](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L56)
+[lib/std/map/group/portable.cove:57](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L57)
 
 ## <a id="match_free"></a>`match_free`
 
@@ -89,7 +89,7 @@ inline uint64_t match_free(Group g)
 
 A mask of the [`EMPTY`](#EMPTY) and [`DELETED`](#DELETED) slots.
 
-[lib/std/map/group/portable.cove:62](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L62)
+[lib/std/map/group/portable.cove:63](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L63)
 
 ## <a id="match_full"></a>`match_full`
 
@@ -99,7 +99,7 @@ inline uint64_t match_full(Group g)
 
 A mask of the full slots, the bytes with bit 7 clear.
 
-[lib/std/map/group/portable.cove:65](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L65)
+[lib/std/map/group/portable.cove:68](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L68)
 
 ## <a id="lowest"></a>`lowest`
 
@@ -109,4 +109,4 @@ inline size_t lowest(uint64_t mask)
 
 The slot in the group of `mask`'s lowest mark; `mask` is not 0. `mask & (mask - 1)` drops that mark.
 
-[lib/std/map/group/portable.cove:68](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L68)
+[lib/std/map/group/portable.cove:73](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L73)

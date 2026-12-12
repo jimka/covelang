@@ -20,7 +20,7 @@ A measurement of one variant, or a comparison of two; made by start or compare.
 
 Impls: [`impl Bench`](#impl-Bench).
 
-[lib/std/bench.cove:27](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L27)
+[lib/std/bench.cove:28](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L28)
 
 ## <a id="start"></a>`start`
 
@@ -30,7 +30,7 @@ Bench start(const char *name)
 
 A measurement of one variant, printed under name.
 
-[lib/std/bench.cove:110](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L110)
+[lib/std/bench.cove:114](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L114)
 
 ## <a id="compare"></a>`compare`
 
@@ -41,11 +41,11 @@ Bench compare(const char *first, const char *second)
 A comparison of two variants, each calibrated to its own count, one after the other, then measured in turns, sample
 by sample; the second printed as a multiple of the first.
 
-[lib/std/bench.cove:118](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L118)
+[lib/std/bench.cove:122](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L122)
 
 ## <a id="impl-Bench"></a>`impl Bench`
 
-[lib/std/bench.cove:122](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L122)
+[lib/std/bench.cove:126](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L126)
 
 ### <a id="Bench.next"></a>`Bench::next`
 
@@ -56,7 +56,7 @@ by sample; the second printed as a multiple of the first.
 Ends the running sample, if one is, and starts the next: the iterations the next sample runs, or 0 once the
 result is printed. It is never inlined, so it does not change the timed loop.
 
-[lib/std/bench.cove:127](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L127)
+[lib/std/bench.cove:131](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L131)
 
 ### <a id="Bench.variant"></a>`Bench::variant`
 
@@ -66,7 +66,7 @@ inline int variant() const
 
 The variant the running sample is for: 0, or 1 for the second of a comparison.
 
-[lib/std/bench.cove:165](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L165)
+[lib/std/bench.cove:169](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L169)
 
 ## <a id="keep"></a>`keep`
 
@@ -77,4 +77,4 @@ inline void keep(const void *p)
 Make the compiler assume that what p points to is read and changed here, so the work behind it is not removed. It
 costs one store.
 
-[lib/std/bench.cove:172](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L172)
+[lib/std/bench.cove:178](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L178)
