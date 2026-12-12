@@ -104,15 +104,22 @@ inline (Utf8, Error) from_utf32(const uint32_t *units, size_t n, char *out) {
     return (Utf8){ .bytes = { out, r.count } }, (Error){};
 }
 
-/** `from_utf16_length` of the code units `units`. */
+/**
+ * `from_utf16_length` of the code units `units`. An array converts to the `Slice` it takes. It costs as much as
+ * `from_utf16_length`.
+ */
 inline size_t from_utf16_length_slice(Slice<const uint16_t> units) { return from_utf16_length(units.data, units.len); }
 
-/** `from_utf16` of the code units `units`. */
+/**
+ * `from_utf16` of the code units `units`. An array converts to the `Slice` it takes. It costs as much as `from_utf16`.
+ */
 inline (Utf8, Error) from_utf16_slice(Slice<const uint16_t> units, char *out) {
     return from_utf16(units.data, units.len, out);
 }
 
-/** `from_utf32` of the code points `units`. */
+/**
+ * `from_utf32` of the code points `units`. An array converts to the `Slice` it takes. It costs as much as `from_utf32`.
+ */
 inline (Utf8, Error) from_utf32_slice(Slice<const uint32_t> units, char *out) {
     return from_utf32(units.data, units.len, out);
 }

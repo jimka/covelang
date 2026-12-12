@@ -10,6 +10,8 @@ It passes on:
 export { Utf8, REPLACEMENT, decode, encode, Str, size_t, uint16_t, uint32_t, Error };
 ```
 
+The names it passes on from other modules: [`Error`](../error.md#Error), [`REPLACEMENT`](utf8.md#REPLACEMENT), [`Str`](../string.md#Str), [`Utf8`](utf8.md#Utf8), [`decode`](utf8.md#decode), [`encode`](utf8.md#encode).
+
 ## <a id="Base64"></a>`Base64`
 
 ```cove
@@ -155,9 +157,10 @@ A surrogate or a value above U+10FFFF gives an empty [`Utf8`](utf8.md#Utf8) at `
 inline size_t from_utf16_length_slice(Slice<const uint16_t> units)
 ```
 
-[`from_utf16_length`](#from_utf16_length) of the code units `units`.
+[`from_utf16_length`](#from_utf16_length) of the code units `units`. An array converts to the [`Slice`](../slice.md#Slice) it takes. It costs as much as
+[`from_utf16_length`](#from_utf16_length).
 
-[lib/std/text/simdutf.cove:108](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L108)
+[lib/std/text/simdutf.cove:111](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L111)
 
 ## <a id="from_utf16_slice"></a>`from_utf16_slice`
 
@@ -165,9 +168,9 @@ inline size_t from_utf16_length_slice(Slice<const uint16_t> units)
 inline (Utf8, Error) from_utf16_slice(Slice<const uint16_t> units, char *out)
 ```
 
-[`from_utf16`](#from_utf16) of the code units `units`.
+[`from_utf16`](#from_utf16) of the code units `units`. An array converts to the [`Slice`](../slice.md#Slice) it takes. It costs as much as [`from_utf16`](#from_utf16).
 
-[lib/std/text/simdutf.cove:111](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L111)
+[lib/std/text/simdutf.cove:116](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L116)
 
 ## <a id="from_utf32_slice"></a>`from_utf32_slice`
 
@@ -175,9 +178,9 @@ inline (Utf8, Error) from_utf16_slice(Slice<const uint16_t> units, char *out)
 inline (Utf8, Error) from_utf32_slice(Slice<const uint32_t> units, char *out)
 ```
 
-[`from_utf32`](#from_utf32) of the code points `units`.
+[`from_utf32`](#from_utf32) of the code points `units`. An array converts to the [`Slice`](../slice.md#Slice) it takes. It costs as much as [`from_utf32`](#from_utf32).
 
-[lib/std/text/simdutf.cove:116](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L116)
+[lib/std/text/simdutf.cove:123](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L123)
 
 ## <a id="to_base64_length"></a>`to_base64_length`
 
@@ -187,7 +190,7 @@ inline size_t to_base64_length(size_t n, Base64 alphabet)
 
 The number of bytes to_base64 writes for n bytes in alphabet. Constant time: `simdutf_base64_length_from_binary`.
 
-[lib/std/text/simdutf.cove:121](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L121)
+[lib/std/text/simdutf.cove:128](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L128)
 
 ## <a id="to_base64"></a>`to_base64`
 
@@ -198,7 +201,7 @@ inline size_t to_base64(Str data, char *out, Base64 alphabet)
 Writes data to `out` as base64 in alphabet, which has room for `to_base64_length(data.len, alphabet)`, and returns
 the number of bytes written; no null is added. One call of `simdutf_binary_to_base64`, one pass over data.
 
-[lib/std/text/simdutf.cove:129](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L129)
+[lib/std/text/simdutf.cove:136](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L136)
 
 ## <a id="from_base64_length"></a>`from_base64_length`
 
@@ -209,7 +212,7 @@ inline size_t from_base64_length(Str text)
 Room enough in bytes for from_base64 of text. Constant time, `simdutf_maximal_binary_length_from_base64`, which
 reads at most the last two bytes.
 
-[lib/std/text/simdutf.cove:137](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L137)
+[lib/std/text/simdutf.cove:144](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L144)
 
 ## <a id="from_base64"></a>`from_base64`
 
@@ -223,4 +226,4 @@ Writes the bytes that the base64 text in alphabet stands for to `out`, which has
 gives 0 and `INVALID_BASE64`, with `out` written only within its room. One call of `simdutf_base64_to_binary`, one
 pass over text.
 
-[lib/std/text/simdutf.cove:148](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L148)
+[lib/std/text/simdutf.cove:155](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L155)

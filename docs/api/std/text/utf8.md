@@ -10,6 +10,8 @@ It passes on:
 export { uint32_t, size_t, Str };
 ```
 
+The names it passes on from other modules: [`Str`](../string.md#Str).
+
 ## <a id="Utf8"></a>`Utf8`
 
 ```cove
@@ -51,9 +53,10 @@ inline (uint32_t, size_t) decode(Str s)
 ```
 
 The first code point of s and its length in bytes. An invalid or truncated sequence gives (REPLACEMENT, 1), and an
-empty s gives (REPLACEMENT, 0); a real U+FFFD in s gives (0xFFFD, 3), so the length tells them apart.
+empty s gives (REPLACEMENT, 0); a real U+FFFD in s gives (0xFFFD, 3), so the length tells them apart. It reads at
+most 4 bytes.
 
-[lib/std/text/utf8.cove:29](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L29)
+[lib/std/text/utf8.cove:30](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L30)
 
 ## <a id="validate"></a>`validate`
 
@@ -62,9 +65,13 @@ empty s gives (REPLACEMENT, 0); a real U+FFFD in s gives (0xFFFD, 3), so the len
 ```
 
 The longest valid prefix of s and whether it is all of s. On failure, the prefix's length is the offset of the
-first invalid byte.
+first invalid byte. It costs one pass over s and no allocation: 64-byte blocks; on x86-64, SSE2 for ASCII and
+Keiser–Lemire with SSSE3 or AVX2, the widest the processor runs, a test of its features, which the runtime library
+reads once at startup, per call of the kernel, unless the flags enable AVX2 or the build defines
+`COVE_STD_NO_RUNTIME_SIMD`, which make it the widest the flags enable; on AArch64, Neon; elsewhere 8-byte words, 32
+bytes a step, for ASCII; and the decoder for the rest.
 
-[lib/std/text/utf8.cove:78](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L78)
+[lib/std/text/utf8.cove:83](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L83)
 
 ## <a id="count"></a>`count`
 
@@ -72,9 +79,12 @@ first invalid byte.
 size_t count(Utf8 text)
 ```
 
-The number of code points in text: the bytes that do not continue a sequence, which is right only for valid text.
+The number of code points in text: the bytes that do not continue a sequence, which is right only for valid text. It
+costs one pass: on x86-64 from 32 bytes, 128 bytes a step in AVX2 where the flags enable it, or, unless the build
+defines `COVE_STD_NO_RUNTIME_SIMD`, where the processor has it, at a test of its features, which the runtime library
+reads once at startup, per call; otherwise 16 bytes a step in portable vectors, then 8-byte words.
 
-[lib/std/text/utf8.cove:105](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L105)
+[lib/std/text/utf8.cove:113](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L113)
 
 ## <a id="encode"></a>`encode`
 
@@ -82,6 +92,7 @@ The number of code points in text: the bytes that do not continue a sequence, wh
 inline size_t encode(uint32_t c, char *out)
 ```
 
-Writes c to out as 1 to 4 bytes and returns how many; out has room for 4. A surrogate or c above U+10FFFF writes U+FFFD.
+Writes c to out as 1 to 4 bytes and returns how many; out has room for 4. A surrogate or c above U+10FFFF writes
+U+FFFD. It costs at most 4 stores.
 
-[lib/std/text/utf8.cove:108](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L108)
+[lib/std/text/utf8.cove:119](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L119)
