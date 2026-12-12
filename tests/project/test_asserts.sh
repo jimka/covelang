@@ -33,14 +33,14 @@ TOML
 
 # Release has no asserts; debug keeps them.
 prints "hello from greet" "$COVE" run --release
-fails "/std/list.cove:103: at: assertion failed: i < self._len" "$COVE" run
+fails "/std/list.cove:116: at: assertion failed: i < self._len" "$COVE" run
 
 # -DNDEBUG follows -flto=auto, precedes every package and user cflag, and is not given to the link.
 grep -q -- ' -flto=auto -DNDEBUG -DFAKE -Wall -O2$' build/release/obj/command
 [ "$(grep -c -- -DNDEBUG build/release/obj/command)" -eq 1 ]
 
 # So a later flag of the user's wins in both profiles.
-fails "/std/list.cove:103: at: assertion failed: i < self._len" "$COVE" run --release --cflag -UNDEBUG
+fails "/std/list.cove:116: at: assertion failed: i < self._len" "$COVE" run --release --cflag -UNDEBUG
 prints "hello from greet" "$COVE" run --cflag -DNDEBUG
 
 # Release cflags of one's own do not bring the asserts back.
@@ -50,7 +50,7 @@ grep -q -- ' -flto=auto -DNDEBUG -DFAKE -Wall -O1$' build/release/obj/command
 
 # asserts = true brings them back, and the changed command replaces the program just built without them.
 echo 'asserts = true' >>cove.project
-fails "/std/list.cove:103: at: assertion failed: i < self._len" "$COVE" run --release
+fails "/std/list.cove:116: at: assertion failed: i < self._len" "$COVE" run --release
 
 # The debug profile may drop them, which compiles each of its objects again.
 "$COVE" build
