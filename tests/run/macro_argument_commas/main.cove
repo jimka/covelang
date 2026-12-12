@@ -1,0 +1,36 @@
+// A value Cove prints with commas of its own, inside a C macro's argument (spec 7.4): a conversion to `Str` or `Slice`
+// in a brace list and outside one, a constant sub-slice, a swizzle and a spread list, each one argument of the macro.
+import c "m.h";
+import std::io;
+import std::slice { Slice };
+import std::string { Str };
+
+struct Words {
+    Slice<int> s;
+}
+
+struct Named {
+    Str name;
+}
+
+int main(void) {
+    int a[3] = { 1, 2, 3 };
+    size_t whole = LEN_OF((Words){ a }.s);
+    size_t part = LEN_OF((Words){ a[1:3] }.s);
+    size_t designated = LEN_OF((Words){ .s = a }.s);
+    Named n = ID((Named){ "abc" });
+    io::printf("brace %zu %zu %zu %zu\n", whole, part, designated, n.name.len);
+
+    Slice<int> s = {};
+    Str t = {};
+    ID(s = a);
+    ID(t = "four");
+    io::printf("assign %zu %zu\n", s.len, t.len);
+
+    float<4> v = { 1, 2, 3, 4 };
+    float<2> yx = ID(v.yx);
+    float<4> same = ID((float<4>){ v });
+    io::printf("vector %.0f %.0f %.0f\n", (double)yx.x, (double)same.w, (double)ID(v.zw).y);
+
+    return 0;
+}

@@ -5,6 +5,7 @@
 #include "backend/c_printer.h"
 
 #include <algorithm>
+#include <utility>
 
 #include "backend/instances.h"
 #include "modules/imports.h"
@@ -29,23 +30,41 @@ constexpr int INDENT_WIDTH = 4;
 
 std::string initializer_text(const Initializer *init);
 
+/** `text`, a value Cove prints with commas of its own, in parentheses inside a macro's argument (C23 6.10.5). */
+std::string one_macro_argument(const std::string &text) {
+    return active_instances().in_macro_argument ? "(" + text + ")" : text;
+}
+
+/**
+ * A converted value's brace list `list` of C type `type` (spec 7.7, 7.14): the braces alone as a whole initializer
+ * outside a macro's argument, which a file-scope initializer needs (C23 6.6), else a compound literal of `type`.
+ */
+std::string literal_or_braces(const std::string &type, const std::string &list, bool whole_initializer) {
+    if (whole_initializer && !active_instances().in_macro_argument) {
+        return list;
+    }
+
+    return one_macro_argument("(" + type + ")" + list);
+}
+
 /**
  * A string literal converted to std::string's `Str` (spec 7.7): `{ "…", sizeof("…") - 1 }` when it is a whole
- * initializer, else that list in a compound literal of Str's C type. `sizeof` counts the bytes as C reads the literal,
- * and the `- 1` leaves out the terminating null character, which a C string literal always has.
+ * initializer, else that list in a compound literal of Str's C type, always the compound literal, in parentheses,
+ * inside a macro's argument. `sizeof` counts the bytes as C reads the literal, and the `- 1` leaves out the terminating
+ * null character, which a C string literal always has.
  */
 std::string str_literal_text(const Expr *literal, bool whole_initializer) {
     std::string text = literal_text(*literal);
     std::string value = "{ " + text + ", sizeof(" + text + ") - 1 }";
 
-    return whole_initializer ? value : "(struct " + literal->str_literal->c_name + ")" + value;
+    return literal_or_braces("struct " + literal->str_literal->c_name, value, whole_initializer);
 }
 
 /**
  * An array or slice, of text `object`, converted to std::slice's `Slice` (spec 7.14): an array as `{ a, sizeof (a) /
- * sizeof (a)[0] }` or `x[a:b]` as `{ x + a, b - a }`, a compound literal, a sub-slice's in parentheses for a macro's
- * argument (C23 6.10.5), unless a whole initializer; a slice by a union (C23 6.2.5, 6.5.2.3), a comma expression in
- * parentheses, which the union's brace list would take as two items.
+ * sizeof (a)[0] }` or `x[a:b]` as `{ x + a, b - a }`, a compound literal unless a whole initializer, in parentheses
+ * inside a macro's argument (C23 6.10.5), where a whole initializer is one too; a slice by a union (C23 6.2.5,
+ * 6.5.2.3), a comma expression in parentheses, which the union's brace list would take as two items.
  */
 std::string converted_slice_text(const Expr *expr, const std::string &object, bool whole_initializer) {
     std::string slice = active_instances().spelled_type(expr->sem);
@@ -65,7 +84,7 @@ std::string converted_slice_text(const Expr *expr, const std::string &object, bo
         value = "{ (" + expr_text(expr->lhs) + ") + " + start + ", (" + end + ") - " + start + " }";
     }
 
-    return whole_initializer ? value : expr->op == ":" ? "((" + slice + ")" + value + ")" : "(" + slice + ")" + value;
+    return literal_or_braces(slice, value, whole_initializer);
 }
 
 /** The twin `_m` of `method`, a method `m` of std::slice's own impls, which takes the call's file and line last. */
@@ -268,7 +287,7 @@ std::string swizzle_text(const Expr *member) {
     std::string spelled = active_instances().spelled_type(member->sem);
     std::string literal = "(" + spelled + "){ " + comma_list(lanes.elements) + " }";
 
-    return lanes.prefix.empty() ? literal : "(" + lanes.prefix + ", " + literal + ")";
+    return lanes.prefix.empty() ? one_macro_argument(literal) : "(" + lanes.prefix + ", " + literal + ")";
 }
 
 /**
@@ -494,6 +513,8 @@ std::string call_text(const Expr *expr) {
     std::string printed = copy.empty() ? callee : copy;
     std::string out = (by_c_name ? line_mark(expr->lhs->loc) : "") + printed + line_mark(expr->loc) + "(";
     bool first = receiver.empty();
+    bool macro = expands_as_macro(expr, printed);
+    bool outer = std::exchange(active_instances().in_macro_argument, macro);
     out += receiver;
 
     for (const Expr *arg : expr->args) {
@@ -501,9 +522,11 @@ std::string call_text(const Expr *expr) {
         first = false;
     }
 
+    active_instances().in_macro_argument = outer;
+
     out += twin != nullptr ? ", " + c_string(expr->loc.file->path) + ", " + std::to_string(expr->loc.line) + ")" : ")";
 
-    return check_site_text(expr, expands_as_macro(expr, printed) ? forward_marks(out) : out);
+    return check_site_text(expr, macro ? forward_marks(out) : out);
 }
 
 /**
@@ -1046,6 +1069,7 @@ std::string initializer_text(const Initializer *init) {
 
     std::string out = "{";
     std::string prefixes;    // the assignments to spread items' temporaries, before the list (spec 7.11)
+    bool spread = false;
 
     for (size_t i = 0; i < init->items.size(); i++) {
         const InitItem &item = init->items[i];
@@ -1062,15 +1086,19 @@ std::string initializer_text(const Initializer *init) {
             Lanes lanes = vector_lanes(item.value->expr);
             prefixes += lanes.prefix.empty() ? "" : lanes.prefix + ", ";
             out += comma_list(lanes.elements);
+            spread = true;
         } else {
             out += initializer_text(item.value);
         }
     }
 
-    // C leaves the order of a list's items unspecified (C23 6.7.10), so temporaries are assigned before it.
-    std::string spelled = prefixes.empty() ? "" : "(" + active_instances().spelled_type(init->spread_type) + ")";
+    // C leaves the order of a list's items unspecified (C23 6.7.10), so temporaries are assigned before it, and a
+    // spread list inside a macro's argument is one expression in parentheses (C23 6.10.5).
+    if (prefixes.empty() && !(spread && active_instances().in_macro_argument)) {
+        return out + "}";
+    }
 
-    return prefixes.empty() ? out + "}" : "(" + prefixes + spelled + out + "})";
+    return "(" + prefixes + "(" + active_instances().spelled_type(init->spread_type) + ")" + out + "})";
 }
 
 } // namespace

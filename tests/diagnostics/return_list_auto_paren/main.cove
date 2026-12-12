@@ -1,6 +1,6 @@
 // With `auto`, a `(` after the specifiers starts a declarator, not a return type list (spec 6.2), and parentheses
 // around its name are not Cove (spec 7.1).
-auto (x) = 1;
+static auto (x) = 1;
 
 int main() {
     auto (y) = 2;

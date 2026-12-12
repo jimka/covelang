@@ -1,0 +1,28 @@
+// File-scope `static auto` variables (spec 7.1, 7.4): each defined in its place among the declarations, read above its
+// definition, naming a later static and a later function, with a qualifier and `thread_local`.
+import std::io;
+
+/** `count`, read above its definition. */
+static int read_count(void) {
+    return count;
+}
+
+static auto first = &count;
+static auto count = 5;
+static const auto name = "abc";
+static auto call = &twice;
+static int later = 9;
+static auto at_later = &later;
+static thread_local auto rate = 2.5;
+
+/** Twice `n`. */
+static int twice(int n) {
+    return 2 * n;
+}
+
+int main(void) {
+    static auto local = 7;
+    io::printf("%d %d %s %d %d %.1f %d\n", read_count(), *first, name, call(4), *at_later, rate, local);
+
+    return 0;
+}

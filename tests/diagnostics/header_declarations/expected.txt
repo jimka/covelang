@@ -2,3 +2,4 @@ lib.cove:3:19: error: 'origin' is declared twice in the generated C, but its typ
 lib.cove:7:22: error: 'mode' is declared twice in the generated C, but its type defines an enum, which each declaration would define anew; give it a tag or a typedef (spec 7.4)
 lib.cove:11:18: error: 'scratch' is static in its module, but the module's header prints it in the declaration of 'sized' (spec 7.4)
 lib.cove:13:19: error: 'made' is declared twice in the generated C, but its type defines a struct, which each declaration would define anew; give it a tag or a typedef (spec 7.4)
+lib.cove:17:6: error: 'counted' is declared twice in the generated C, but its type is inferred from its initializer, which only its definition has; write the type (spec 7.4)

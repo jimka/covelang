@@ -6,7 +6,7 @@ typedef int T;
 
 _Complex int z;
 auto int n = 1;
-auto m = 1;
+static auto m = 1;
 int (x);
 struct S { int (y); }
 void take(int (T));

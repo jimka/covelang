@@ -69,6 +69,9 @@ public:
     /** While true, a static initializer prints, which cannot test a hook (spec 7.9). */
     bool in_static_initializer = false;
 
+    /** While true, a macro's argument prints, which the preprocessor ends at a comma outside parentheses (C23 6.10.5). */
+    bool in_macro_argument = false;
+
     /** Set when an assert prints, so that the program gets cove_assert__ (spec 7.4). */
     bool printed_assert = false;
 

@@ -9,3 +9,5 @@ A lowering must have the C23 meaning of the Cove construct, argued from the stan
 ## Plan choices
 
 A file-scope `constexpr` object is `static`, as its internal linkage in C makes it (C23 6.2.2); an enumerator gives other modules a constant, as an exported `constexpr` would need its importers to define it (`plans/implemented/c-side-clashes.md`, 2026-12-02; spec 2.2).
+
+From the generated-c-compile-fixes plan (2026-12-11): inside the arguments of a call that may be a macro's (`expands_as_macro`), a value Cove prints with commas of its own (a conversion to `Str` or `Slice`, a swizzle, a list with a spread item) is one expression in parentheses, a conversion never the braces alone, so the C preprocessor reads the arguments the Cove text has; outside them the output is unchanged, and a constant sub-slice is no longer always in parentheses.

@@ -844,9 +844,12 @@ case_fails "which is static in its module" 'static int one() { return 1; }\ninli
 case_fails "the fake must have the type of 'lib::f', 'int (int)', but it has 'long (long)'" 'int f(int x) { return x; }\n' \
     'static long g(long x) { return x; }\n[[test]] void t() { test::mock(lib::f, g); }\n'
 # A reached static's declaration is printed in its module's header (spec 7.4, 7.9): one of anonymous struct type would
-# define the struct again, and one that names a static no test names would name an undeclared one.
+# define the struct again, one of inferred type has no type to declare, and one that names a static no test names would
+# name an undeclared one.
 case_fails "'hidden' is declared twice in the generated C, but its type defines a struct" \
     'static struct { int y; } hidden;\n' '[[test]] void t() { test::equal<int>(lib::hidden.y, 0); }\n'
+case_fails "'counted' is declared twice in the generated C, but its type is inferred from its initializer" \
+    'static auto counted = 5;\n' '[[test]] void t() { test::equal<int>(lib::counted, 5); }\n'
 case_fails "'table' is static in its module, but the module's header prints it in the declaration of 'copy'" \
     'static int table[4];\nstatic int copy[sizeof table / sizeof table[0]];\n' \
     '[[test]] void t() { test::equal<int>(lib::copy[0], 0); }\n'

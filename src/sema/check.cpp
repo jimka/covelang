@@ -174,7 +174,7 @@ const Decl *Checker::header_declaration(const Decl &decl) {
 /**
  * Report a declaration that the generated C prints twice whose type defines a struct, union or enum, at any depth of
  * its declarator: a function's prototype and definition, or a header's declaration of a variable and its definition,
- * since C would read each as a new type (spec 7.4).
+ * since C would read each as a new type, or whose type is inferred, which C gives only a definition (spec 7.4).
  */
 void Checker::report_repeated_tag(const Decl &decl) {
     const Symbol *sym = decl.sym;
@@ -182,6 +182,13 @@ void Checker::report_repeated_tag(const Decl &decl) {
     bool function = primary == &decl && sym->kind == SymbolKind::Function && decl.has_body;
     bool declared = sym != nullptr && sym->kind == SymbolKind::Variable && header_declaration(decl) != nullptr;
     const Type *base = innermost(decl.type);
+
+    if (declared && base->kind == TypeKind::Inferred && !sym->is_constexpr_object()) {
+        error(decl.name.loc, "'" + decl.name.name + "' is declared twice in the generated C, but its type is inferred " +
+                                 "from its initializer, which only its definition has; write the type (spec 7.4)");
+
+        return;
+    }
 
     if ((function || declared) && base->kind == TypeKind::Tag && base->tag->has_body) {
         TagKind kind = base->tag->kind;
