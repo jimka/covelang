@@ -1,0 +1,50 @@
+# 7.7 String literals as Str
+
+The compiler knows `std::string::Str` ([docs/std/string.md](../std/string.md)). A string literal converts to it where its value is converted to a `Str` as if by assignment. A struct named `Str` in any other module is an ordinary struct.
+
+```cove
+// labels.cove
+import std::string { Str };
+
+struct Label { Str text; int width; }
+
+static Str units[] = { "B", "KiB", "MiB" };
+
+Str unit(int i) {
+    return i >= 0 && i < 3 ? units[i] : "?";
+}
+
+size_t measure(Str s) { return s.len; }
+
+int main() {
+    Label total = { "total", 8 };
+    Str nul = "a\0b";
+
+    return measure("four") == 4 && nul.len == 3 && total.text.len == 5 && unit(1).len == 3 ? 0 : 1;
+}
+```
+
+- A literal converts in these places: the initializer of an object at any scope, including a brace list item, wherever its position or designators place it (5.5); an argument whose parameter in the callee's prototype is `Str`, in any call form of 3.4, but not an argument after `...`; the value of `return` in a function returning `Str`, and a value of `return a, b;` whose element type is `Str` (6.2); the right operand of `=`; and a branch of `?:` that is itself in one of these places. A `?:` with a literal beside a `Str` anywhere else is an error, as C23 6.5.15 allows no array beside a structure: `(flag ? s : "lit").len`; so is a `??` with one, `p?.name ?? "none"`. Parentheses around the literal make no difference. The type may be `Str` with any qualifiers, through any typedef.
+- A literal converts when it is a `char` array (2.4): its pieces have no encoding prefix and its string macros expand to none, so `"%" PRId64` and `PRId64 "\n"` convert. The `u`, `U` and `L` forms, a literal with such a piece, and one with no Cove type (2.4) keep their C meaning.
+- The `Str`'s `data` points to the literal's array, which has static storage duration (C23 6.4.5), so it stays valid after the function returns. Its `len` counts every byte of the array but the terminating null character: `"a\0b"` has length 3, and `""` has length 0, with `data` pointing at the null character.
+- A literal item for a `Str` member or element fills it whole; a `Str` is no aggregate that needs braces of its own (5.5). A brace list for a `Str` object itself keeps its C meaning, since its first member is `const char *`.
+
+    | Cove | Meaning |
+    | --- | --- |
+    | `static const Str words[] = { "if", "else" };` | two elements, lengths 2 and 4 |
+    | `Entry e = { "one", 1 };`, `Entry` being `struct Entry { Str key; int value; }` | `key` is `"one"` with length 3, `value` is 1 |
+    | `Str s = { "abc", 2 };` | C's meaning: `data` is `"abc"`, `len` is 2 |
+    | `Str s = { "abc" };` | C's meaning: `data` is `"abc"`, `len` is 0 |
+
+- Everywhere else a literal is C's `char` array: `printf("hi")`, `const char *p = "hi";`. A literal never converts to a `std::text::utf8::Utf8` (section 9). A value that is not a literal, a `char *` included, never converts to a `Str`: it is the conversion error of 7.1, with a note that a C string becomes a `Str` with its method `to_str()`, which also names `std::string` where the file does not import it (3.5).
+
+When the literal itself, not in parentheses, is the whole initializer of an object or of a brace list item, outside a macro's argument (7.4), it lowers to a brace list of `Str`'s two fields; everywhere else, to a compound literal of `Str`'s struct type holding that list. In module `m`:
+
+| Cove | Generated C |
+| --- | --- |
+| `Str s = "hi";` | `struct std__string__Str s = { "hi", sizeof("hi") - 1 };` |
+| `static const Str w[] = { "if" };` | `static const struct std__string__Str w[] = {{ "if", sizeof("if") - 1 }};` |
+| `n = m::width("abc");` | `n = m__width((struct std__string__Str){ "abc", sizeof("abc") - 1 });` |
+| `static const Entry e = { "one", 1 };` | `static const struct m__Entry e = {{ "one", sizeof("one") - 1 }, 1};` |
+
+Why the lowering is C23-equivalent: the array converts to a pointer to its first element, which initializes `data` (C23 6.3.2.1, 6.7.10). `sizeof` of a string literal is the size of its array, the terminating null character included, and its operand is not evaluated (C23 6.4.5, 6.5.3.4), so the length is an integer constant expression and no second string exists. A brace list of an address constant and an integer constant expression is a valid initializer for an object of static storage duration (C23 6.6, 6.7.10); a compound literal is not, which is why a whole initializer gets the braces alone. The brace list stands where the literal stood, for the `Str` the literal initializes, since every enclosing aggregate has its own braces (5.5).

@@ -107,7 +107,7 @@ C compiler's choice. The costs are the work of each method's body.
   set or be freed. `free()` leaves it of size 0 and reusable, and a second `free()` does nothing. The allocator must
   outlive the set.
 - A set of fixed size is a `BitSet` resized once, from an arena when it must not touch the heap: `BitSet<N>` needs
-  integer type parameters, which are deferred ([spec section 9](../spec.md#9-open-questions)).
+  integer type parameters, which are deferred ([spec section 9](../spec/9-open-questions.md)).
 - `size()`, `contains`, `count()`, `find`, `iter()`, `is_subset` and `==` may be called on a `const` value; the
   others change the set ([the rules](README.md#rules-for-every-module)).
 - On x86-64, `count()` asks the processor for `vpopcntq` or AVX2 where the flags leave the choice open, and

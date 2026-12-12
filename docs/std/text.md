@@ -60,7 +60,7 @@ It prints `14 bytes, 12 code points, 8 ASCII letters`.
   code from writing `(Utf8){ … }`, so do not. When `validate` fails, the `Utf8`'s `len` is the offset of the first
   invalid byte, as Rust's `valid_up_to`.
 - A literal never becomes a `Utf8` by itself; `utf8::validate("…")` checks it
-  ([spec 7.7](../spec.md#77-string-literals-as-str)).
+  ([spec 7.7](../spec/7-7-string-literals-as-str.md)).
 - `slice` gives a `Str`, since a slice at an arbitrary byte may not be valid UTF-8.
 - Valid means Unicode's well-formed byte sequences (Unicode 15.0, Table 3-7): no overlong forms, no surrogates,
   nothing above U+10FFFF. `decode` gives `(utf8::REPLACEMENT, 1)` for an invalid or truncated sequence, so a caller

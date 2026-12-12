@@ -7,14 +7,14 @@ This document explains why Cove's features are shaped as they are. For each feat
 - **Every feature lowers to C you could write by hand.** Cove is sugar over C23, so a reader can open the generated C and see what a feature does. Nothing in it needs a Cove library at run time.
 - **No runtime and no hidden allocation.** A method call is a function call, a module is a name prefix, and several return values are a struct. Nothing is allocated, boxed or looked up behind your back.
 - **The same ABI and layout as C.** A Cove struct is a C struct, so C code can read it, and Cove code can use any C library through its header, without a wrapper or a binding generator.
-- **A fixed list of C.** A Cove file holds the C that spec 7.1 lists. Every other form is an error that names the form to write ([spec 7.1](spec.md#71-supported-c)), and [From C to Cove](from-c.md#c-that-cove-rejects) lists them.
+- **A fixed list of C.** A Cove file holds the C that spec 7.1 lists. Every other form is an error that names the form to write ([spec 7.1](spec/7-1-supported-c.md)), and [From C to Cove](from-c.md#c-that-cove-rejects) lists them.
 - **You pay only for what you use.** A feature you do not write costs nothing, in run time or in code size. A library module you do not import adds nothing to the build.
 
 Compiling to C, instead of to machine code, gives Cove three things. Any C compiler's optimizer works on the result, so the code is as fast as the C compiler makes it. `#line` directives point debuggers and compiler errors back at the `.cove` source. And there is no new toolchain to trust: clang builds the output, and your build system can too ([From C to Cove](from-c.md#adopting-cove-file-by-file)).
 
 ## Modules
 
-A file is a module, named by its path, and what it declares is visible to the files that import it. Rules: [spec 2](spec.md#2-modules).
+A file is a module, named by its path, and what it declares is visible to the files that import it. Rules: [spec 2](spec/2-modules.md).
 
 ```cove
 // shapes.cove
@@ -68,7 +68,7 @@ A file-scope `constexpr` object that names only types and constants is defined i
 
 **Not chosen.**
 
-- Forbidding import cycles: the compiler collects every module's declarations before it reads any file-scope expression or function body. So modules that use each other, and declarations that use later ones, need no forward declarations ([spec 2.3](spec.md#23-namespace-and-cycles)).
+- Forbidding import cycles: the compiler collects every module's declarations before it reads any file-scope expression or function body. So modules that use each other, and declarations that use later ones, need no forward declarations ([spec 2.3](spec/2-modules.md#23-namespace-and-cycles)).
 - A `from m import n` form: the brace list on `import` already selects and renames names, `import m { n as z };`.
 - Holding `*` to a list's rules, where every clash is an error at the import: a new export in a module would then break every file that imports the module with `*` and declares or imports that name. Such a file would break whether it uses the name or not.
 - The later import winning, as in Python: which declaration a name reaches would depend on the order of the imports.
@@ -82,7 +82,7 @@ A file-scope `constexpr` object that names only types and constants is defined i
 
 ## Export lines
 
-A file's import lines say what it uses. Its export lines, after the imports, say what it passes on to the files that import it: a module whole, a C header, or names. A module's `import c` headers are its own until an export line passes them on. Rules: [spec 2.2](spec.md#22-visibility).
+A file's import lines say what it uses. Its export lines, after the imports, say what it passes on to the files that import it: a module whole, a C header, or names. A module's `import c` headers are its own until an export line passes them on. Rules: [spec 2.2](spec/2-modules.md#22-visibility).
 
 ```cove
 // streams.cove
@@ -113,7 +113,7 @@ int streams__put(FILE *out, char c);
 
 ## Methods and impl blocks
 
-An `impl` block attaches functions to a struct, and `x.m()` calls them. Inside a method, `self` is a pointer to the receiver. Rules: [spec 3](spec.md#3-impl-blocks-and-traits).
+An `impl` block attaches functions to a struct, and `x.m()` calls them. Inside a method, `self` is a pointer to the receiver. Rules: [spec 3](spec/3-impl-blocks-and-traits.md).
 
 ```cove
 // meters.cove
@@ -149,7 +149,7 @@ int main(void) {
 
 ## Const methods
 
-A method declared with `const` after its parameter list only reads its receiver: its `self` is a pointer to `const`, so it can be called on a `const` value. Rules: [spec 3.1](spec.md#31-methods-and-static-functions).
+A method declared with `const` after its parameter list only reads its receiver: its `self` is a pointer to `const`, so it can be called on a `const` value. Rules: [spec 3.1](spec/3-impl-blocks-and-traits.md#31-methods-and-static-functions).
 
 ```cove
 // gauge.cove
@@ -188,7 +188,7 @@ int gauge__peek(const struct gauge__Gauge *g) {
 
 ## Traits
 
-A trait names functions that a type promises to provide, and an `impl Trait for Type` supplies them. Rules: [spec 3.3](spec.md#33-traits).
+A trait names functions that a type promises to provide, and an `impl Trait for Type` supplies them. Rules: [spec 3.3](spec/3-impl-blocks-and-traits.md#33-traits).
 
 ```cove
 // speaker.cove
@@ -222,7 +222,7 @@ int speaker__loud(struct speaker__Dog *d) {
 
 ## Dot through pointers
 
-`.` works on a value and on a pointer to it, at any depth of pointers. `->` keeps its C meaning. Rules: [spec 4](spec.md#4-member-access-and-auto-deref).
+`.` works on a value and on a pointer to it, at any depth of pointers. `->` keeps its C meaning. Rules: [spec 4](spec/4-member-access-and-auto-deref.md).
 
 ```cove
 // pointers.cove
@@ -248,11 +248,11 @@ int pointers__second(struct pointers__Node **head) {
 - Letting an array decay for `.`, so that `arr.x` means `arr[0].x`: a future `arr.m()` should mean a method on the array, not on its first element, so `arr.x` is an error.
 - Counting any `void *` branch of `?:` as `NULL`, and any integer as a null pointer: `(c ? p : vp).x` would print `->x` on a `void *`, which only the C compiler would report.
 - Refusing a method call on a `_Generic` selection: with the selection known, a selected lvalue passes its address and anything else is copied, like any receiver.
-- A null check on each dereference: it would add code C does not have. So `p.x` on a null `p` is undefined behaviour, as `p->x` is ([spec 4.3](spec.md#43-null-pointers)). `?.` adds the checks where you ask for them ([Null-safe access](#null-safe-access)).
+- A null check on each dereference: it would add code C does not have. So `p.x` on a null `p` is undefined behaviour, as `p->x` is ([spec 4.3](spec/4-member-access-and-auto-deref.md#43-null-pointers)). `?.` adds the checks where you ask for them ([Null-safe access](#null-safe-access)).
 
 ## Null-safe access
 
-`p?.m` is `.` that tests each pointer it goes through, and `a ?? b` gives `b` when the pointer `a` is null. Rules: [spec 4.4](spec.md#44-null-safe-access).
+`p?.m` is `.` that tests each pointer it goes through, and `a ?? b` gives `b` when the pointer `a` is null. Rules: [spec 4.4](spec/4-member-access-and-auto-deref.md#44-null-safe-access).
 
 ```cove
 // config.cove
@@ -281,11 +281,11 @@ int config__max_of(struct config__Config *cfg) {
 - `?.` on a struct value: a value is never null, so there is nothing to test.
 - Testing at `.` too, or only the first level: `.` keeps C's meaning of no checks. `?.` tests every level auto-deref passes, so `pp?.x` on a `Node **` is safe at both levels.
 - GNU C's `a ?: b` or statement expressions `({ … })` in the generated C: they are not standard C23. A temporary declared before the statement and the standard `?:` give the same evaluation.
-- `??=`: left open ([spec 9](spec.md#9-open-questions)).
+- `??=`: left open ([spec 9](spec/9-open-questions.md)).
 
 ## Composition
 
-`compose T name;` in a struct makes it contain a `T` whose members and methods can be used on the outer struct directly. Rules: [spec 5](spec.md#5-composition).
+`compose T name;` in a struct makes it contain a `T` whose members and methods can be used on the outer struct directly. Rules: [spec 5](spec/5-composition.md).
 
 ```cove
 // composed.cove
@@ -319,7 +319,7 @@ float composed__reach(struct composed__Circle *c) {
 
 ## Must-use results
 
-A call that ignores a result gives a warning. Cast to `void`, or mark the function `[[discardable]]`, when ignoring it is right. Rules: [spec 6.1](spec.md#61-must-use-results).
+A call that ignores a result gives a warning. Cast to `void`, or mark the function `[[discardable]]`, when ignoring it is right. Rules: [spec 6.1](spec/6-return-values.md#61-must-use-results).
 
 ```cove
 // in results.cove
@@ -347,11 +347,11 @@ int main(void) {
 
 **Not chosen.**
 
-- Checking calls through function pointers: the property belongs to the function, not to its type, as with `[[nodiscard]]` in C ([spec 6.1](spec.md#61-must-use-results)).
+- Checking calls through function pointers: the property belongs to the function, not to its type, as with `[[nodiscard]]` in C ([spec 6.1](spec/6-return-values.md#61-must-use-results)).
 
 ## Multiple return values
 
-A function can list several result types, `(int, int) divmod(…)`, and a caller takes them apart with `int q, int r = divmod(…);`. Rules: [spec 6.2](spec.md#62-multiple-return-values).
+A function can list several result types, `(int, int) divmod(…)`, and a caller takes them apart with `int q, int r = divmod(…);`. Rules: [spec 6.2](spec/6-return-values.md#62-multiple-return-values).
 
 ```cove
 // pairs.cove
@@ -376,7 +376,7 @@ int main(void) {
 }
 ```
 
-**Why.** C returns one value, so a second one goes through an out-parameter. The call site then no longer says what is an input and what is an output. A struct return is the C way to return two values. A small one is passed in registers on common ABIs, and a large one through a hidden pointer, as in hand-written C. Cove writes that struct for you and takes it apart at the call. Each function gets a struct of its own, so there is no shared tuple type to name, and C code can call the function and read `_0` and `_1`. The temporaries convert each value to its declared type, so the meaning is C23's own ([spec 7.4](spec.md#74-lowering)).
+**Why.** C returns one value, so a second one goes through an out-parameter. The call site then no longer says what is an input and what is an output. A struct return is the C way to return two values. A small one is passed in registers on common ABIs, and a large one through a hidden pointer, as in hand-written C. Cove writes that struct for you and takes it apart at the call. Each function gets a struct of its own, so there is no shared tuple type to name, and C code can call the function and read `_0` and `_1`. The temporaries convert each value to its declared type, so the meaning is C23's own ([spec 7.4](spec/7-4-lowering.md)).
 
 Generic functions and the functions of generic impls may return several values too, each copy through a struct of its own. So a container's growth path can take and return its buffer and capacity as values: `(T *, size_t) grow<T>(T *data, size_t cap)`. The C compiler keeps those values in registers on common ABIs. A function that takes the container's address instead makes the C compiler keep them in memory.
 
@@ -389,7 +389,7 @@ Generic functions and the functions of generic impls may return several values t
 
 ## Deferred statements
 
-`defer free(p);` runs `free(p)` when the block is left, however it is left. Rules: [spec 7.12](spec.md#712-deferred-statements).
+`defer free(p);` runs `free(p)` when the block is left, however it is left. Rules: [spec 7.12](spec/7-12-deferred-statements.md).
 
 ```cove
 // cleanup.cove
@@ -445,11 +445,11 @@ long cleanup__sum_squares(int n) {
 - Printing C2y's `_Defer`: clang 20 lacks it.
 - Renaming later declarations instead of rejecting them: it would change the C names a debugger shows, and could not rename a C function such as `free` hidden by a local.
 - Labels inside a deferred statement: each copy would repeat them.
-- `errdefer`: left open ([spec 9](spec.md#9-open-questions)).
+- `errdefer`: left open ([spec 9](spec/9-open-questions.md)).
 
 ## C headers
 
-`import c "stdio.h";` reads a C header. Cove then knows its functions, types and macros, and can attach methods to its structs. Rules: [spec 2.4](spec.md#24-c-headers-and-the-preprocessor), [spec 3.7](spec.md#37-impls-on-c-structs).
+`import c "stdio.h";` reads a C header. Cove then knows its functions, types and macros, and can attach methods to its structs. Rules: [spec 2.4](spec/2-modules.md#24-c-headers-and-the-preprocessor), [spec 3.7](spec/3-impl-blocks-and-traits.md#37-impls-on-c-structs).
 
 ```cove
 // clib.cove
@@ -499,7 +499,7 @@ The address probe adds a line per object-like macro to the probe parse. Each moc
 
 ## Checked names and calls
 
-`cove check` reports a name that nothing declares and a call with the wrong number of arguments. So the editor shows them as you type, rather than the C compiler at the build. Rules: [spec 2.4](spec.md#24-c-headers-and-the-preprocessor), [spec 3.4](spec.md#34-calls), [spec 7.6](spec.md#76-named-variadic-parameters).
+`cove check` reports a name that nothing declares and a call with the wrong number of arguments. So the editor shows them as you type, rather than the C compiler at the build. Rules: [spec 2.4](spec/2-modules.md#24-c-headers-and-the-preprocessor), [spec 3.4](spec/3-impl-blocks-and-traits.md#34-calls), [spec 7.6](spec/7-6-named-variadic-parameters.md).
 
 ```cove
 // geo.cove holds int twice(int x)
@@ -533,7 +533,7 @@ Each of those is now information Cove has. A file holds no `#include` (spec 7.1)
 
 ## Conditional code
 
-libclang, the front end of the C compiler, decides which lines a file's `#if`s keep, before Cove reads the file. Cove reads, checks and prints only those lines. Rules: [spec 2.4](spec.md#24-c-headers-and-the-preprocessor).
+libclang, the front end of the C compiler, decides which lines a file's `#if`s keep, before Cove reads the file. Cove reads, checks and prints only those lines. Rules: [spec 2.4](spec/2-modules.md#24-c-headers-and-the-preprocessor).
 
 ```cove
 // pick.cove
@@ -564,7 +564,7 @@ An argument that a macro drops in this build, as `assert` drops its argument und
 
 ## Macro calls
 
-A call of a function-like macro is what the module's C file makes of it: a type, a statement that declares names, or a value of the type C gives it. Rules: [spec 2.4](spec.md#24-c-headers-and-the-preprocessor).
+A call of a function-like macro is what the module's C file makes of it: a type, a statement that declares names, or a value of the type C gives it. Rules: [spec 2.4](spec/2-modules.md#24-c-headers-and-the-preprocessor).
 
 ```cove
 // with vec.h: struct vec_int { int n; };, #define VEC(T) struct vec_##T and #define FIRST(list) ((list)[0])
@@ -599,7 +599,7 @@ Where C cannot type a call that way, its type carries C's reason. Wherever a dec
 
 ## Checked macro calls
 
-Cove checks a call of a function-like macro as it checks a function call. It counts the arguments as the C preprocessor splits them, and reads each one by how the macro's expansion uses it. A name that a macro of the module's C file would replace in the generated C is an error. The text of a module keeps its meaning in the C of other modules that includes it. Rules: [spec 2.4](spec.md#24-c-headers-and-the-preprocessor).
+Cove checks a call of a function-like macro as it checks a function call. It counts the arguments as the C preprocessor splits them, and reads each one by how the macro's expansion uses it. A name that a macro of the module's C file would replace in the generated C is an error. The text of a module keeps its meaning in the C of other modules that includes it. Rules: [spec 2.4](spec/2-modules.md#24-c-headers-and-the-preprocessor).
 
 ```cove
 // in module pair
@@ -658,7 +658,7 @@ A name that a macro replaces was a C compiler error or a silent change of meanin
 
 ## No macros of your own
 
-A Cove file defines no macros. `#define`, `#undef` and `#pragma push_macro` and `pop_macro` are errors there, and the error says what to write instead. Macros stay where C keeps them, in headers, which Cove reads and checks. Rules: [spec 2.4](spec.md#24-c-headers-and-the-preprocessor).
+A Cove file defines no macros. `#define`, `#undef` and `#pragma push_macro` and `pop_macro` are errors there, and the error says what to write instead. Macros stay where C keeps them, in headers, which Cove reads and checks. Rules: [spec 2.4](spec/2-modules.md#24-c-headers-and-the-preprocessor).
 
 ```cove
 // own.cove
@@ -710,7 +710,7 @@ A file's own macros were the one C feature that needed rules of Cove's own. Ever
 
 ## Macros by place
 
-A macro in a module's code means the definition that the module's C headers leave: the last one, if a header defines it again. Cove keeps that meaning wherever the code ends up: in the module's `.c` file, in the headers Cove writes for it, and in code that other modules compile, such as a copy of a generic function. Where another module defines the macro differently, Cove puts the original definition back around that code. Rules: [spec 2.4](spec.md#24-c-headers-and-the-preprocessor), [spec 8.5](spec.md#85-lowering).
+A macro in a module's code means the definition that the module's C headers leave: the last one, if a header defines it again. Cove keeps that meaning wherever the code ends up: in the module's `.c` file, in the headers Cove writes for it, and in code that other modules compile, such as a copy of a generic function. Where another module defines the macro differently, Cove puts the original definition back around that code. Rules: [spec 2.4](spec/2-modules.md#24-c-headers-and-the-preprocessor), [spec 8.5](spec/8-generics.md#85-lowering).
 
 ```cove
 // with caps.h: #define CAP 4, which caps' generic pick uses, and recap.h: #undef CAP, #define CAP 1
@@ -747,7 +747,7 @@ static int caps__pick__int(int (*a)[CAP]);
 
 ## Target files
 
-A module can have a version per architecture: `group.x86_64.cove` replaces `group.cove` when the build targets x86-64. Rules: [spec 2.7](spec.md#27-target-files).
+A module can have a version per architecture: `group.x86_64.cove` replaces `group.cove` when the build targets x86-64. Rules: [spec 2.7](spec/2-modules.md#27-target-files).
 
 ```cove
 // group.x86_64.cove, used instead of group.cove when the target is x86-64
@@ -780,7 +780,7 @@ int group__match(const uint8_t *ctrl, uint8_t h2) {
 
 ## Inlining
 
-`inline` on a function lets the compilers of its callers inline it. `[[inline]]` before a statement inlines every Cove call in it, a generic's too. Rules: [spec 7.5](spec.md#75-inlining).
+`inline` on a function lets the compilers of its callers inline it. `[[inline]]` before a statement inlines every Cove call in it, a generic's too. Rules: [spec 7.5](spec/7-5-inlining.md).
 
 ```cove
 // fast.cove
@@ -827,7 +827,7 @@ Forced calls can lead back to their caller: `ping` forcing `pong` and `pong` for
 
 ## Named variadic parameters
 
-`int log(const char *fmt, ...args)` names the variable arguments as a `va_list`. Another such function can receive it with `g(x, ...args)`. Rules: [spec 7.6](spec.md#76-named-variadic-parameters).
+`int log(const char *fmt, ...args)` names the variable arguments as a `va_list`. Another such function can receive it with `g(x, ...args)`. Rules: [spec 7.6](spec/7-6-named-variadic-parameters.md).
 
 ```cove
 // logger.cove
@@ -862,7 +862,7 @@ struct std__error__Error logger__warn__va__(const char *fmt, [[maybe_unused]] va
 
 ## String literals as Str
 
-A string literal becomes a `std::string::Str`, a pointer and a length, where the compiler sees that a `Str` is wanted. Rules: [spec 7.7](spec.md#77-string-literals-as-str).
+A string literal becomes a `std::string::Str`, a pointer and a length, where the compiler sees that a `Str` is wanted. Rules: [spec 7.7](spec/7-7-string-literals-as-str.md).
 
 ```cove
 // lengths.cove
@@ -907,7 +907,7 @@ int main(void) {
 
 ## Arrays as slices
 
-An array becomes a `std::slice::Slice`, a pointer and a length, where the compiler sees that a slice is wanted. A `Slice<T>` becomes a `Slice<const T>` there. On a slice, `s[i]` reads element `i`, with its index checked in every build. Rules: [spec 7.14](spec.md#714-arrays-as-slices).
+An array becomes a `std::slice::Slice`, a pointer and a length, where the compiler sees that a slice is wanted. A `Slice<T>` becomes a `Slice<const T>` there. On a slice, `s[i]` reads element `i`, with its index checked in every build. Rules: [spec 7.14](spec/7-14-arrays-as-slices.md).
 
 ```cove
 // sums.cove
@@ -993,7 +993,7 @@ The bounds of a sub-range, `f(a + i, j - i)`, are the second place where a hand-
 
 ## 128-bit integers
 
-`int128_t` and `uint128_t` are built-in 128-bit integers, and C's `__int128` spells the same types. Rules: [spec 7.10](spec.md#710-128-bit-integers).
+`int128_t` and `uint128_t` are built-in 128-bit integers, and C's `__int128` spells the same types. Rules: [spec 7.10](spec/7-10-128-bit-integers.md).
 
 ```cove
 // mulhi.cove
@@ -1016,7 +1016,7 @@ uint64_t mulhi__multiply_high(uint64_t a, uint64_t b) {
 
 **Why.** Fast hashing (rapidhash, foldhash) and number formatting (Dragonbox, Schubfach, fast_float) are built on the full 128-bit product of two 64-bit values. C reaches it only through `__int128`, an extension. Both gcc and clang compile `(uint128_t)a * b` to one multiply instruction. The names follow the pattern of `<stdint.h>`, which C23 reserves for such types. As keywords, they need no import and no header. Cove accepts `__int128` so that pasted C and C headers keep their types.
 
-C23's bit-precise and complex types are arithmetic types in the same way, whether written in Cove or read from a header. `_BitInt(N)` keeps its width in its type, since `_BitInt(8)` and `_BitInt(64)` differ in every operation. The usual arithmetic conversions follow C23's ranks. So with `_BitInt(24) a`, `(a + 1).x` reports an `int`, and `Box<_BitInt(24)>` is a type ([spec 7.10](spec.md#710-128-bit-integers)).
+C23's bit-precise and complex types are arithmetic types in the same way, whether written in Cove or read from a header. `_BitInt(N)` keeps its width in its type, since `_BitInt(8)` and `_BitInt(64)` differ in every operation. The usual arithmetic conversions follow C23's ranks. So with `_BitInt(24) a`, `(a + 1).x` reports an `int`, and `Box<_BitInt(24)>` is a type ([spec 7.10](spec/7-10-128-bit-integers.md)).
 
 **Cost.** None at run time: the type is the C compiler's own. `cove_types.h` carries two `__extension__` typedefs.
 
@@ -1030,7 +1030,7 @@ C23's bit-precise and complex types are arithmetic types in the same way, whethe
 
 ## Vector types
 
-`float<4>` is a SIMD vector of 4 `float` lanes, with C's operators lane by lane, swizzles and a `bool` from `==`. Rules: [spec 7.11](spec.md#711-vector-types).
+`float<4>` is a SIMD vector of 4 `float` lanes, with C's operators lane by lane, swizzles and a `bool` from `==`. Rules: [spec 7.11](spec/7-11-vector-types.md).
 
 ```cove
 // vectors.cove
@@ -1098,7 +1098,7 @@ The lane count follows the type, so a vector needs no typedef. It reads like the
 
 ## Generics
 
-A generic function or struct takes type parameters, `max<T>` or `struct Stack<T>`, and each use names its type arguments, `push<int>(&s, x)` or `Stack<int>`. Rules: [spec 8](spec.md#8-generics).
+A generic function or struct takes type parameters, `max<T>` or `struct Stack<T>`, and each use names its type arguments, `push<int>(&s, x)` or `Stack<int>`. Rules: [spec 8](spec/8-generics.md).
 
 ```cove
 // stack.cove
@@ -1143,9 +1143,9 @@ Each module that uses a copy gets a `static` copy of its own. So the C compiler 
 
 Cove checks a body once, against what every type supports, rather than once per copy as C++ checks templates. So an error in a generic shows at the generic, not at a use three modules away. The developer always writes the type arguments, so a call says which copy it makes.
 
-Methods of a generic struct come from `impl<T> Stack<T>`. Its functions are generic functions, copied like any other, so `s.push(x)` costs what `push<int>(&s, x)` costs. An impl may also name one instance, `impl Stack<char>`. Its function replaces the function of the same name in the generic impl, for that instance. The replacement holds in every module and inside the generic's own copies. So a type can get a faster or different version without a second container. The replacing function must keep the signature of the generic one, since Cove checked the generic body that calls it against that signature. Rules: [spec 8.6](spec.md#86-generic-impls).
+Methods of a generic struct come from `impl<T> Stack<T>`. Its functions are generic functions, copied like any other, so `s.push(x)` costs what `push<int>(&s, x)` costs. An impl may also name one instance, `impl Stack<char>`. Its function replaces the function of the same name in the generic impl, for that instance. The replacement holds in every module and inside the generic's own copies. So a type can get a faster or different version without a second container. The replacing function must keep the signature of the generic one, since Cove checked the generic body that calls it against that signature. Rules: [spec 8.6](spec/8-generics.md#86-generic-impls).
 
-A bound, `T: ops::Ord`, lets a body use what a trait declares. Cove still checks the body once, against the bound. The operator traits of `std::ops` give a bounded `T` C's operators. In the copy for a built-in type, the operator stays. In the copy for a struct, it calls the function of the struct's impl directly, as ordinary code does too. A bounded body may also call `compare` of `Ord`, a three-way result that no operator gives. So a search can stop at an equal key with one call. In the copy for a built-in type, `compare` compares the two values with `<` and `>`. Rules: [spec 8.7](spec.md#87-bounds) and [spec 8.8](spec.md#88-operator-traits).
+A bound, `T: ops::Ord`, lets a body use what a trait declares. Cove still checks the body once, against the bound. The operator traits of `std::ops` give a bounded `T` C's operators. In the copy for a built-in type, the operator stays. In the copy for a struct, it calls the function of the struct's impl directly, as ordinary code does too. A bounded body may also call `compare` of `Ord`, a three-way result that no operator gives. So a search can stop at an equal key with one call. In the copy for a built-in type, `compare` compares the two values with `<` and `>`. Rules: [spec 8.7](spec/8-generics.md#87-bounds) and [spec 8.8](spec/8-generics.md#88-operator-traits).
 
 ```cove
 // order.cove
@@ -1174,16 +1174,16 @@ struct order__Point order__later(struct order__Point p, struct order__Point q) {
 }
 ```
 
-C's `qsort` reaches the comparison through a function pointer. Here it is a direct call that the C compiler can inline, and the copy for `int` is `a < b` itself. An impl anywhere in the program satisfies a bound. An impl may cover every instance of a generic struct whose arguments satisfy its bounds: `impl<T: ops::Eq> ops::Eq for Stack<T>`. An instance's own impl wins over it. Impls may also attach to built-in and pointer types, `impl Hash for int` or `impl Hash for const char *`, so those types meet user bounds too ([spec 3.8](spec.md#38-impls-on-built-in-and-pointer-types)). Their operators stay C's.
+C's `qsort` reaches the comparison through a function pointer. Here it is a direct call that the C compiler can inline, and the copy for `int` is `a < b` itself. An impl anywhere in the program satisfies a bound. An impl may cover every instance of a generic struct whose arguments satisfy its bounds: `impl<T: ops::Eq> ops::Eq for Stack<T>`. An instance's own impl wins over it. Impls may also attach to built-in and pointer types, `impl Hash for int` or `impl Hash for const char *`, so those types meet user bounds too ([spec 3.8](spec/3-impl-blocks-and-traits.md#38-impls-on-built-in-and-pointer-types)). Their operators stay C's.
 
-A function passed through a pointer, as `less` is to the `max<T>` of [spec 8](spec.md#8-generics), is inlined only while it is the only function that the module's copy receives. The reason: clang puts the function in place of the parameter only when every call of the `static` copy passes the same one. A second order for the same type in the same module made every comparison in the copy of `std::sort` an indirect call. On a Ryzen 9 7900 (2026-12-06), that made the sort this much slower:
+A function passed through a pointer, as `less` is to the `max<T>` of [spec 8](spec/8-generics.md), is inlined only while it is the only function that the module's copy receives. The reason: clang puts the function in place of the parameter only when every call of the `static` copy passes the same one. A second order for the same type in the same module made every comparison in the copy of `std::sort` an indirect call. On a Ryzen 9 7900 (2026-12-06), that made the sort this much slower:
 
 | Elements | Time with two orders, against one |
 | --- | --- |
 | ints | 2.7 to 3.9 times as slow |
 | 32-byte records | 1.3 to 1.4 times as slow |
 
-A parameter written `inline` gives each function that a call passes there a copy of its own. So each copy sees one function, as C++ gives each lambda a type of its own and Rust each closure. Rules: [spec 8.1](spec.md#81-generic-functions) and [spec 8.5](spec.md#85-lowering).
+A parameter written `inline` gives each function that a call passes there a copy of its own. So each copy sees one function, as C++ gives each lambda a type of its own and Rust each closure. Rules: [spec 8.1](spec/8-generics.md#81-generic-functions) and [spec 8.5](spec/8-generics.md#85-lowering).
 
 ```cove
 // apply.cove
@@ -1213,7 +1213,7 @@ A type argument keeps its qualifiers. So a `Slice<const int>` is the read-only v
 - the qualifiers that a pointer type keeps, where the body converts a `T *` to it;
 - an unqualified `T`, where the body calls a method of a bound that is not const.
 
-So when a body writes, Cove reports a `const` argument given to it at the use, with the path of copies to the line that writes ([spec 8.4](spec.md#84-checking-generic-bodies)). The C compiler would otherwise report it inside the generic's file.
+So when a body writes, Cove reports a `const` argument given to it at the use, with the path of copies to the line that writes ([spec 8.4](spec/8-generics.md#84-checking-generic-bodies)). The C compiler would otherwise report it inside the generic's file.
 
 **Cost.** None at run time beyond the copies themselves. Each list of type arguments is one more function or struct in the C, as if written by hand. A function's copy is compiled once in each module that uses it. A new instance struct is defined in the files that spell it, so only the modules that use it compile again. The address of a copy can differ between modules.
 
@@ -1237,7 +1237,7 @@ A function passed to an `inline` parameter adds, in each module that passes it, 
 
 ## Supported C
 
-A Cove file holds a fixed list of C23 and Cove's additions. Every other C form is an error at its token or line, and the error names the form to write, or says there is none. C headers stay full C. Rules: [spec 7.1](spec.md#71-supported-c).
+A Cove file holds a fixed list of C23 and Cove's additions. Every other C form is an error at its token or line, and the error names the form to write, or says there is none. C headers stay full C. Rules: [spec 7.1](spec/7-1-supported-c.md).
 
 ```cove
 // supported.cove
@@ -1287,7 +1287,7 @@ int supported__count(int limit) {
 
 ## Syntax changes
 
-Cove rejects a few C forms, so that the rest of Cove parses without guessing. Definitions end at `}`, a declaration declares one name, a tag you declare is a type name, and source files use LF line endings. Rules: [spec 7.1](spec.md#71-supported-c), [7.2](spec.md#72-definitions-end-at-the-closing-brace), [7.3](spec.md#73-one-declarator-per-declaration).
+Cove rejects a few C forms, so that the rest of Cove parses without guessing. Definitions end at `}`, a declaration declares one name, a tag you declare is a type name, and source files use LF line endings. Rules: [spec 7.1](spec/7-1-supported-c.md), [7.2](spec/7-2-definitions-end-at-the-closing-brace.md), [7.3](spec/7-3-one-declarator-per-declaration.md).
 
 ```cove
 // syntax.cove
@@ -1322,7 +1322,7 @@ struct syntax__Point syntax__origin;
 
 ## Inner braces
 
-In a brace list, each nested struct, union, array or vector has its own braces. C's brace elision lets an item without braces start filling a nested aggregate. In Cove it is an error that names the member and shows its braces. Rules: [spec 5.5](spec.md#55-initializers).
+In a brace list, each nested struct, union, array or vector has its own braces. C's brace elision lets an item without braces start filling a nested aggregate. In Cove it is an error that names the member and shows its braces. Rules: [spec 5.5](spec/5-composition.md#55-initializers).
 
 ```cove
 // braces.cove
@@ -1358,7 +1358,7 @@ With braces required, each item fills one member or element, which the text show
 
 ## Asserts
 
-A failed `assert` in Cove code prints the place, the function as Cove declares it, and the condition as written in Cove; `__func__` gives the same name. Rules: [spec 7.4](spec.md#74-lowering).
+A failed `assert` in Cove code prints the place, the function as Cove declares it, and the condition as written in Cove; `__func__` gives the same name. Rules: [spec 7.4](spec/7-4-lowering.md).
 
 ```cove
 // score.cove
@@ -1401,7 +1401,7 @@ void cove_assert__(const char *text, const char *file, int line, const char *fun
 
 ## Tests
 
-A `[[test]]` function in a `*_test.cove` file beside the code is a test, and `cove test` runs each in a process of its own. Rules: [spec 7.8](spec.md#78-tests).
+A `[[test]]` function in a `*_test.cove` file beside the code is a test, and `cove test` runs each in a process of its own. Rules: [spec 7.8](spec/7-8-tests.md).
 
 ```cove
 // clamp_test.cove
@@ -1449,7 +1449,7 @@ The runner judges each test from what the test wrote to its results file. The fi
 
 ## Mocks
 
-A test replaces a function with `test::mock(f, fake)`, a method as `T::m`, and reaches any module's statics as `m::name`. Rules: [spec 7.9](spec.md#79-mocks-and-statics-in-tests).
+A test replaces a function with `test::mock(f, fake)`, a method as `T::m`, and reaches any module's statics as `m::name`. Rules: [spec 7.9](spec/7-9-mocks-and-statics-in-tests.md).
 
 ```cove
 static time_t at_200([[maybe_unused]] time_t *t) { return 200; }
@@ -1484,7 +1484,7 @@ long net__uptime(void) {
 
 ## Benchmarks
 
-A `[[bench]]` function in a test file is a benchmark, which `cove test --bench` runs in the release profile, one at a time, with `std::bench` measuring it. Rules: [spec 7.8](spec.md#78-tests).
+A `[[bench]]` function in a test file is a benchmark, which `cove test --bench` runs in the release profile, one at a time, with `std::bench` measuring it. Rules: [spec 7.8](spec/7-8-tests.md).
 
 ```cove
 [[bench]] void find_4_kib() {
@@ -1531,7 +1531,7 @@ void find_test__find_4_kib(void) {
 
 ## Exact parameters
 
-`[[exact]]` on a parameter makes an argument that C would convert a Cove error at that argument, while a constant passes when the parameter's type holds its value. `std::test`'s `equal`, `equal_text` and `equal_c_text` use it. Rules: [spec 7.13](spec.md#713-exact-parameters).
+`[[exact]]` on a parameter makes an argument that C would convert a Cove error at that argument, while a constant passes when the parameter's type holds its value. `std::test`'s `equal`, `equal_text` and `equal_c_text` use it. Rules: [spec 7.13](spec/7-13-exact-parameters.md).
 
 ```cove
 static bool same([[exact]] long a, [[exact]] long b) {
@@ -1554,7 +1554,7 @@ bool lengths__five(long l) {
 
 **Why.** A compare after a silent conversion can pass by accident: `equal<int>(n, 0)` for a `size_t n` of 4294967296 compares 0 with 0. The checker already sees every argument meet its parameter, so it can refuse the conversion there. It does so for every call, in every module and copy, where the C compiler's warnings see only the code they are asked to warn about. The attribute records the information where it exists, at the parameter, so a test's own helper can opt in as std's checks do.
 
-A constant says its value. Its type is an accident of spelling (C has no literal of type `uint8_t`) or of a header (`UINT8_MAX` is an `int`), so Cove judges a constant by its value. An enum's arithmetic follows its underlying type: `w + 0` is an `unsigned long` for `enum Wide : unsigned long`. For an enum without a fixed type, only the compiler the build uses knows that type, since flags such as `-fshort-enums` change it. So Cove asks libclang, its front end, as it asks about `#if` lines ([spec 7.4](spec.md#74-lowering)).
+A constant says its value. Its type is an accident of spelling (C has no literal of type `uint8_t`) or of a header (`UINT8_MAX` is an `int`), so Cove judges a constant by its value. An enum's arithmetic follows its underlying type: `w + 0` is an `unsigned long` for `enum Wide : unsigned long`. For an enum without a fixed type, only the compiler the build uses knows that type, since flags such as `-fshort-enums` change it. So Cove asks libclang, its front end, as it asks about `#if` lines ([spec 7.4](spec/7-4-lowering.md)).
 
 **Cost.** None at run time: the attribute changes no C. At compile time, Cove makes one comparison per marked argument, and one libclang evaluation per object-like macro of integer type, kept in the header cache. It asks libclang one question per Cove enum without a fixed type, when its type is first needed, and keeps the answer in `cove-c-macros.cache`. It reads a header enum's type with its declaration.
 
@@ -1571,7 +1571,7 @@ A constant says its value. Its type is an accident of spelling (C has no literal
 
 ## Scripts
 
-A file whose first line is `#!/usr/bin/env -S cove run` runs as `./tool`, and `cove` keeps its build, so a second run starts no C compiler. Rules: [spec 2.1](spec.md#21-placement-rule) and [Scripts](build.md#scripts).
+A file whose first line is `#!/usr/bin/env -S cove run` runs as `./tool`, and `cove` keeps its build, so a second run starts no C compiler. Rules: [spec 2.1](spec/2-modules.md#21-placement-rule) and [Scripts](build.md#scripts).
 
 ```cove
 #!/usr/bin/env -S cove run
@@ -2210,7 +2210,7 @@ A walk costs its copy. A map walk loads each group of control bytes once, 16 on 
 - **Const by default.** Declarations would be immutable unless marked `mut`. It needs a per-pointer-level rule. It adds friction at C APIs that write through a pointer, and it stops most pasted C from compiling.
 - **Trait extensions.** Default methods and trait objects. A trait object is dynamic dispatch, a non-goal of v0. Default methods are not designed yet.
 - **Private impl members.** `static` is taken inside impls, where it means "no `self`", so this needs another spelling, not chosen yet.
-- **Upcasting and downcasting.** `Circle *` to `Shape *`, and a container-of for the way back. `&p->base` alone does not keep a null pointer null, so an implicit conversion needs a test the source does not show. Until one is chosen, the developer writes `&c.base` out ([spec 5.6](spec.md#56-conversions)).
+- **Upcasting and downcasting.** `Circle *` to `Shape *`, and a container-of for the way back. `&p->base` alone does not keep a null pointer null, so an implicit conversion needs a test the source does not show. Until one is chosen, the developer writes `&c.base` out ([spec 5.6](spec/5-composition.md#56-conversions)).
 - **Pointer composition.** `compose T *p;` would promote through a pointer, hiding a dereference that may be null, which composition by value never has.
 - **Multi-value functions in more places.** Pointers to them need declarator syntax for a return type list. At block scope, `(int, …` starts a cast, so a declaration there needs more lookahead.
 - **Inlining forwarding calls.** A call that forwards a `va_list` could get an inline copy of the va_list variant. Named variadic parameters landed without one, so `inline` makes no copy of such a function and `[[inline]]` rejects its calls.
@@ -2218,4 +2218,4 @@ A walk costs its copy. A map walk loads each group of control bytes once, 16 on 
 - **`??=`.** Assigning only when the left side is null was left out when `??` and `?.` landed, so it is a parse error today.
 - **`errdefer`.** A deferred statement that runs only on an error return needs a rule for what an error return is. `defer` landed without one.
 
-The first two are non-goals of [spec 1](spec.md#1-overview). Const by default was considered and deferred. The rest are the open questions of [spec 9](spec.md#9-open-questions), which gives the defaults chosen for now.
+The first two are non-goals of [spec 1](spec.md#1-overview). Const by default was considered and deferred. The rest are the open questions of [spec 9](spec/9-open-questions.md), which gives the defaults chosen for now.

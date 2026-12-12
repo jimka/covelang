@@ -61,7 +61,30 @@ nav:
   - A Tour of Cove: tour.md
   - From C to Cove: from-c.md
   - Design rationale: rationale.md
-  - Language specification: spec.md
+  - Language specification:
+      - spec.md
+      - spec/2-modules.md
+      - spec/3-impl-blocks-and-traits.md
+      - spec/4-member-access-and-auto-deref.md
+      - spec/5-composition.md
+      - spec/6-return-values.md
+      - 7. Compatibility and lowering:
+          - spec/7-1-supported-c.md
+          - spec/7-2-definitions-end-at-the-closing-brace.md
+          - spec/7-3-one-declarator-per-declaration.md
+          - spec/7-4-lowering.md
+          - spec/7-5-inlining.md
+          - spec/7-6-named-variadic-parameters.md
+          - spec/7-7-string-literals-as-str.md
+          - spec/7-8-tests.md
+          - spec/7-9-mocks-and-statics-in-tests.md
+          - spec/7-10-128-bit-integers.md
+          - spec/7-11-vector-types.md
+          - spec/7-12-deferred-statements.md
+          - spec/7-13-exact-parameters.md
+          - spec/7-14-arrays-as-slices.md
+      - spec/8-generics.md
+      - spec/9-open-questions.md
   - The standard library:
       - std/README.md
       - std/libc.md

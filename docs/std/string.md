@@ -155,7 +155,7 @@ Methods of `String`:
   `import std::libc::string as cstring;`.
 - The methods' names are taken on `Str` and `String` in every program that contains `std::string` (spec 3.2), and
   `to_str` on `char *` and `const char *`.
-- A literal converts to `Str` where one is wanted ([spec 7.7](../spec.md#77-string-literals-as-str)), with every
+- A literal converts to `Str` where one is wanted ([spec 7.7](../spec/7-7-string-literals-as-str.md)), with every
   byte, `\0` included, and no `strlen`. `view` is for C strings. `Str s = { "abc" };` is a brace list of `Str`'s
   fields, with length 0; write `Str s = "abc";`.
 - 22 bytes inline is what fits beside the allocator in 32 bytes, so a string of 23 to 30 bytes allocates where one of

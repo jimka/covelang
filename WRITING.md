@@ -61,7 +61,7 @@ After:
 
 From Building Cove programs, on warnings for C names. The verb, "never warn", came after 60 words:
 
-> Names Cove leaves to the C compiler without a declaration (those a header the module cannot see declares, the arguments a function-like macro does not look up, and the names the C compiler confirms, such as `__builtin_expect`, [spec 2.4](docs/spec.md#24-c-headers-and-the-preprocessor)), names on lines an `#if` skips, which Cove does not read, C struct tags and members, attributes and the names inside a macro's expansion never warn.
+> Names Cove leaves to the C compiler without a declaration (those a header the module cannot see declares, the arguments a function-like macro does not look up, and the names the C compiler confirms, such as `__builtin_expect`, [spec 2.4](docs/spec/2-modules.md#24-c-headers-and-the-preprocessor)), names on lines an `#if` skips, which Cove does not read, C struct tags and members, attributes and the names inside a macro's expansion never warn.
 
 After:
 
@@ -71,7 +71,7 @@ After:
 > - C struct tags and members;
 > - attributes;
 > - the names inside a macro's expansion;
-> - names that Cove leaves to the C compiler without a declaration ([spec 2.4](docs/spec.md#24-c-headers-and-the-preprocessor)):
+> - names that Cove leaves to the C compiler without a declaration ([spec 2.4](docs/spec/2-modules.md#24-c-headers-and-the-preprocessor)):
 >     - those that a header the module cannot see declares;
 >     - the arguments that a function-like macro does not look up;
 >     - the names that the C compiler confirms, such as `__builtin_expect`.

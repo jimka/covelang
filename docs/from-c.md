@@ -62,7 +62,7 @@ ldflags = ["-L../c"]
 
 ## Calling C from Cove
 
-`import c "header.h";` reads a header and makes its functions, types and macros usable unqualified and unchanged. Rules: [spec 2.4](spec.md#24-c-headers-and-the-preprocessor). The details a C programmer meets first:
+`import c "header.h";` reads a header and makes its functions, types and macros usable unqualified and unchanged. Rules: [spec 2.4](spec/2-modules.md#24-c-headers-and-the-preprocessor). The details a C programmer meets first:
 
 - **Visibility.** In your own modules a header makes visible what it declares itself, not what the headers it includes declare, so `import c "stdio.h";` gives `printf` and `FILE` but not `size_t`. Import `stddef.h`, or `std::libc`, for that. `c_visibility = "transitive"` in `cove.project` gives C's meaning back. A module's headers are its own: `export c "header.h";` after its imports passes one on to the modules that import it. A name from another module's header that it does not pass on, or from a header two imports away, still works, typed, with a warning that says what to write.
 - **Names starting with `__`** are left out, since C reserves them for the implementation. List one to expose it: `import c "lw.h" { __lw_word };`.
@@ -71,12 +71,12 @@ ldflags = ["-L../c"]
 - **No macros of your own.** A Cove file has no `#define`, `#undef` or `#pragma push_macro`: write a constant as `constexpr` or an `enum`, a function-like macro as an `inline` function or a generic, a type as a `typedef`. A feature-test or configuration macro, as `_GNU_SOURCE` or `STB_IMAGE_IMPLEMENTATION`, goes in `cflags` as `-D_GNU_SOURCE`, so that it reaches the headers too; a macro that has to stay a macro goes in a C header you bring in with `import c`.
 - **Names and calls are checked.** A name nothing declares, and a call with the wrong number of arguments, are errors from `cove check`, before the C compiler sees them; a builtin such as `__builtin_expect` is accepted, since the C compiler is asked about names no header declares.
 - **Libraries.** `import c "zlib.h" link "z";` also links the library, so a module holding that line and `export c "zlib.h";` is all its users need to import. `import c "png.h" pkg "libpng";` takes the compile and link flags from pkg-config, or from a `[pkg.libpng]` table in `cove.project` ([packages](build.md#packages)); `pkg "libpng >= 1.6"` also requires a version, which pkg-config checks. A module that holds only such a line and its `export c` line is a binding module for a C library.
-- **Methods on C structs.** An `impl` block can attach to a struct from a header, and `compose` can take one ([the tour](tour.md#7-working-with-c), [spec 3.7](spec.md#37-impls-on-c-structs)).
+- **Methods on C structs.** An `impl` block can attach to a struct from a header, and `compose` can take one ([the tour](tour.md#7-working-with-c), [spec 3.7](spec/3-impl-blocks-and-traits.md#37-impls-on-c-structs)).
 - **Finding the C you still use.** `warn_c_names = true` in `cove.project`, or `--warn-c-names`, warns at each C name your modules use, their own headers' names included, except those a module passes on by an export list, such as std::io's `FILE` ([cove.project](build.md#coveproject)).
 
 ## Calling Cove from C
 
-Each module produces a generated header named by its C prefix (`geo.cove.h`, and `util__mathx.cove.h` for `util::mathx`) and a `.c` file when it has something to compile: a module that only declares types gets none. Each module's type definitions are in the types header of its import cycle, `geo.types.cove.h`, which its header includes with the C headers its code needs, so a C file can include one module header alone. C code includes the header and calls the mangled names ([spec 3.6](spec.md#36-symbol-names)):
+Each module produces a generated header named by its C prefix (`geo.cove.h`, and `util__mathx.cove.h` for `util::mathx`) and a `.c` file when it has something to compile: a module that only declares types gets none. Each module's type definitions are in the types header of its import cycle, `geo.types.cove.h`, which its header includes with the C headers its code needs, so a C file can include one module header alone. C code includes the header and calls the mangled names ([spec 3.6](spec/3-impl-blocks-and-traits.md#36-symbol-names)):
 
 | Cove | C name |
 |---|---|
@@ -107,14 +107,14 @@ float diagonal(void) {
 }
 ```
 
-Cove code being ported may keep calling `vec2_norm1(&v)`: the name stands for the method, and the call is checked as `v.norm1()` is, its arguments, their count and its result ([spec 2.4](spec.md#24-c-headers-and-the-preprocessor)).
+Cove code being ported may keep calling `vec2_norm1(&v)`: the name stands for the method, and the call is checked as `v.norm1()` is, its arguments, their count and its result ([spec 2.4](spec/2-modules.md#24-c-headers-and-the-preprocessor)).
 
-- **Generics.** Each instance of a generic struct is a struct, `struct <name>__<arguments>`, defined in each generated header that spells it; `[[export("vec")]]` after `struct` makes `Vec<int>` `struct vec__int` for C code. A generic function's copies are `static` in each Cove module, so C code cannot call them ([spec 8.5](spec.md#85-lowering)).
+- **Generics.** Each instance of a generic struct is a struct, `struct <name>__<arguments>`, defined in each generated header that spells it; `[[export("vec")]]` after `struct` makes `Vec<int>` `struct vec__int` for C code. A generic function's copies are `static` in each Cove module, so C code cannot call them ([spec 8.5](spec/8-generics.md#85-lowering)).
 - **Several results.** A function with a return type list returns a struct `struct <name>__ret` with the fields `_0`, `_1`, and so on, as `geo__divmod` does above.
-- **Variable arguments.** A function defined with `...args` also gets a variant `<name>__va__` that takes a `va_list`, which C code may call with a `va_list` of its own ([spec 7.6](spec.md#76-named-variadic-parameters)).
+- **Variable arguments.** A function defined with `...args` also gets a variant `<name>__va__` that takes a `va_list`, which C code may call with a `va_list` of its own ([spec 7.6](spec/7-6-named-variadic-parameters.md)).
 - **`inline` functions** stay callable under their own name from C.
 
-Rules: [spec 3.6](spec.md#36-symbol-names), [spec 7.4](spec.md#74-lowering).
+Rules: [spec 3.6](spec/3-impl-blocks-and-traits.md#36-symbol-names), [spec 7.4](spec/7-4-lowering.md).
 
 ## C that Cove rejects
 
@@ -122,40 +122,40 @@ Cove holds a fixed list of C23 ([the rationale](rationale.md#supported-c) explai
 
 | C you have | Write in Cove | Rule |
 |---|---|---|
-| An identifier named `import`, `impl`, `trait`, `compose`, `defer`, `self` or `Self` | Rename it | [spec 7.1](spec.md#71-supported-c) |
-| `struct A { … } a;` | `struct A { … }` and a separate `A a;` | [spec 7.2](spec.md#72-definitions-end-at-the-closing-brace) |
-| `int a, b;` or `float x, y;` as members | One declaration per name | [spec 7.3](spec.md#73-one-declarator-per-declaration) |
-| `for (int i = 0, j = n; …)` | Declare `j` before the loop | [spec 7.3](spec.md#73-one-declarator-per-declaration) |
-| `typedef int A, *B;` | One `typedef` per name | [spec 7.3](spec.md#73-one-declarator-per-declaration) |
-| A declared name containing `__` | Rename it; names from C headers are unaffected | [spec 7.1](spec.md#71-supported-c) |
-| `typedef unsigned __int128 uint128_t;`, or an identifier named `int128_t` or `uint128_t` | Delete the typedef, since both names are built in; rename the identifier | [spec 7.10](spec.md#710-128-bit-integers) |
-| `__attribute__((cold))` and other GNU attributes | `[[gnu::cold]]` | [spec 7.1](spec.md#71-supported-c) |
-| `_Generic(x, int: f, double: g)(x)` | The function for the type, or a generic function | [spec 7.1](spec.md#71-supported-c) |
-| `int n = len; char buf[n];`, a variable-length array, or a parameter `int a[n]` | A constant length or an allocation; a pointer parameter, `int *a` | [spec 7.1](spec.md#71-supported-c) |
-| `register int i;` | `int i;` | [spec 7.1](spec.md#71-supported-c) |
-| `int f(int);` before `int f(int x) { … }` | Delete the prototype: a name may be used before its declaration | [spec 7.1](spec.md#71-supported-c) |
-| `_Noreturn void die(void);` | `[[noreturn]] void die(void);` | [spec 7.1](spec.md#71-supported-c) |
-| `_Bool`, `_Static_assert`, `_Alignas` and the other C11 spellings | `bool`, `static_assert`, `alignas` | [spec 7.1](spec.md#71-supported-c) |
-| `__typeof__(x)`, `__inline__` and the other GCC spellings | `typeof(x)`, `inline` | [spec 7.1](spec.md#71-supported-c) |
-| `({ … })`, `case 1 ... 3:`, `a ?: b` and the other GNU forms | An `inline` function, one `case` each, `a ? a : b` | [spec 7.1](spec.md#71-supported-c) |
-| `#line 10 "x.c"` | Nothing: Cove writes the `#line` directives itself | [spec 7.1](spec.md#71-supported-c) |
-| `#pragma pack(1)` before a struct | `[[gnu::packed]]` on the struct; a `#pragma` stays only inside a function body | [spec 7.1](spec.md#71-supported-c) |
-| `typedef float v4 __attribute__((vector_size(16)));` | `typedef float v4 [[gnu::vector_size(16)]];`, or `float<4>` (`typedef float<4> Vec4;` for a name) | [spec 7.11](spec.md#711-vector-types) |
-| A vector `a == b` used as a lane mask | `(a <= b) & (a >= b)`; `==` gives one `bool` | [spec 7.11](spec.md#711-vector-types) |
-| A call that ignores a result | Use it, cast it to `(void)`, or mark the function `[[discardable]]` | [spec 6.1](spec.md#61-must-use-results) |
-| A file with CRLF line endings | Convert it to LF | [spec 7.1](spec.md#71-supported-c) |
-| `(alignas(16) int[4]){ … }`, a compound literal with an alignment | A declared object, `alignas(16) int a[4] = { … };` | [spec 7.1](spec.md#71-supported-c) |
-| A typedef and a struct tag with the same name but different types | Rename one | [spec 7.1](spec.md#71-supported-c) |
-| `struct Outer o = { "one", 1, 2 };`, a brace list that leaves out a nested struct's, union's or array's braces | Braces for each nested aggregate, `{ { "one", 1 }, 2 }`, which the error shows; `{0}` and `{}` stay | [spec 5.5](spec.md#55-initializers) |
-| `#include "geo.cove"`, `#include <stdio.h>`, or an `#include` anywhere, such as an X-macro list in a body | `import geo;`, `import c "stdio.h";` at the top; a list macro in a header, expanded in the body; an include under `#ifdef` in a C header of your own, imported | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
-| `#define LIMIT 64` | `constexpr int LIMIT = 64;`, or an `enum` | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
-| `#define MAX(a, b) ((a) > (b) ? (a) : (b))` | An `inline` function, or a generic for several types | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
-| `#define u8 unsigned char` | `typedef unsigned char u8;` | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
-| `#define _GNU_SOURCE` at the top of the file, or another feature-test or configuration macro | `-D_GNU_SOURCE` in `cflags` | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
-| A macro that has to stay a macro, an `#undef`, or `#pragma push_macro` and `pop_macro` | The same lines in a C header, brought in with `import c` | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
-| `q.at(1)`, a member call that a header's function-like macro replaces, as `#define at(i) v[i]` | What the macro expands to, `q.v[1]`; or `(q.at)(1)` for a member `at` the macro hides | [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) |
+| An identifier named `import`, `impl`, `trait`, `compose`, `defer`, `self` or `Self` | Rename it | [spec 7.1](spec/7-1-supported-c.md) |
+| `struct A { … } a;` | `struct A { … }` and a separate `A a;` | [spec 7.2](spec/7-2-definitions-end-at-the-closing-brace.md) |
+| `int a, b;` or `float x, y;` as members | One declaration per name | [spec 7.3](spec/7-3-one-declarator-per-declaration.md) |
+| `for (int i = 0, j = n; …)` | Declare `j` before the loop | [spec 7.3](spec/7-3-one-declarator-per-declaration.md) |
+| `typedef int A, *B;` | One `typedef` per name | [spec 7.3](spec/7-3-one-declarator-per-declaration.md) |
+| A declared name containing `__` | Rename it; names from C headers are unaffected | [spec 7.1](spec/7-1-supported-c.md) |
+| `typedef unsigned __int128 uint128_t;`, or an identifier named `int128_t` or `uint128_t` | Delete the typedef, since both names are built in; rename the identifier | [spec 7.10](spec/7-10-128-bit-integers.md) |
+| `__attribute__((cold))` and other GNU attributes | `[[gnu::cold]]` | [spec 7.1](spec/7-1-supported-c.md) |
+| `_Generic(x, int: f, double: g)(x)` | The function for the type, or a generic function | [spec 7.1](spec/7-1-supported-c.md) |
+| `int n = len; char buf[n];`, a variable-length array, or a parameter `int a[n]` | A constant length or an allocation; a pointer parameter, `int *a` | [spec 7.1](spec/7-1-supported-c.md) |
+| `register int i;` | `int i;` | [spec 7.1](spec/7-1-supported-c.md) |
+| `int f(int);` before `int f(int x) { … }` | Delete the prototype: a name may be used before its declaration | [spec 7.1](spec/7-1-supported-c.md) |
+| `_Noreturn void die(void);` | `[[noreturn]] void die(void);` | [spec 7.1](spec/7-1-supported-c.md) |
+| `_Bool`, `_Static_assert`, `_Alignas` and the other C11 spellings | `bool`, `static_assert`, `alignas` | [spec 7.1](spec/7-1-supported-c.md) |
+| `__typeof__(x)`, `__inline__` and the other GCC spellings | `typeof(x)`, `inline` | [spec 7.1](spec/7-1-supported-c.md) |
+| `({ … })`, `case 1 ... 3:`, `a ?: b` and the other GNU forms | An `inline` function, one `case` each, `a ? a : b` | [spec 7.1](spec/7-1-supported-c.md) |
+| `#line 10 "x.c"` | Nothing: Cove writes the `#line` directives itself | [spec 7.1](spec/7-1-supported-c.md) |
+| `#pragma pack(1)` before a struct | `[[gnu::packed]]` on the struct; a `#pragma` stays only inside a function body | [spec 7.1](spec/7-1-supported-c.md) |
+| `typedef float v4 __attribute__((vector_size(16)));` | `typedef float v4 [[gnu::vector_size(16)]];`, or `float<4>` (`typedef float<4> Vec4;` for a name) | [spec 7.11](spec/7-11-vector-types.md) |
+| A vector `a == b` used as a lane mask | `(a <= b) & (a >= b)`; `==` gives one `bool` | [spec 7.11](spec/7-11-vector-types.md) |
+| A call that ignores a result | Use it, cast it to `(void)`, or mark the function `[[discardable]]` | [spec 6.1](spec/6-return-values.md#61-must-use-results) |
+| A file with CRLF line endings | Convert it to LF | [spec 7.1](spec/7-1-supported-c.md) |
+| `(alignas(16) int[4]){ … }`, a compound literal with an alignment | A declared object, `alignas(16) int a[4] = { … };` | [spec 7.1](spec/7-1-supported-c.md) |
+| A typedef and a struct tag with the same name but different types | Rename one | [spec 7.1](spec/7-1-supported-c.md) |
+| `struct Outer o = { "one", 1, 2 };`, a brace list that leaves out a nested struct's, union's or array's braces | Braces for each nested aggregate, `{ { "one", 1 }, 2 }`, which the error shows; `{0}` and `{}` stay | [spec 5.5](spec/5-composition.md#55-initializers) |
+| `#include "geo.cove"`, `#include <stdio.h>`, or an `#include` anywhere, such as an X-macro list in a body | `import geo;`, `import c "stdio.h";` at the top; a list macro in a header, expanded in the body; an include under `#ifdef` in a C header of your own, imported | [spec 2.4](spec/2-modules.md#24-c-headers-and-the-preprocessor) |
+| `#define LIMIT 64` | `constexpr int LIMIT = 64;`, or an `enum` | [spec 2.4](spec/2-modules.md#24-c-headers-and-the-preprocessor) |
+| `#define MAX(a, b) ((a) > (b) ? (a) : (b))` | An `inline` function, or a generic for several types | [spec 2.4](spec/2-modules.md#24-c-headers-and-the-preprocessor) |
+| `#define u8 unsigned char` | `typedef unsigned char u8;` | [spec 2.4](spec/2-modules.md#24-c-headers-and-the-preprocessor) |
+| `#define _GNU_SOURCE` at the top of the file, or another feature-test or configuration macro | `-D_GNU_SOURCE` in `cflags` | [spec 2.4](spec/2-modules.md#24-c-headers-and-the-preprocessor) |
+| A macro that has to stay a macro, an `#undef`, or `#pragma push_macro` and `pop_macro` | The same lines in a C header, brought in with `import c` | [spec 2.4](spec/2-modules.md#24-c-headers-and-the-preprocessor) |
+| `q.at(1)`, a member call that a header's function-like macro replaces, as `#define at(i) v[i]` | What the macro expands to, `q.v[1]`; or `(q.at)(1)` for a member `at` the macro hides | [spec 2.4](spec/2-modules.md#24-c-headers-and-the-preprocessor) |
 
-[Spec 7.1](spec.md#71-supported-c) lists the C a Cove file holds, and [spec 2.4](spec.md#24-c-headers-and-the-preprocessor) the rules for C headers.
+[Spec 7.1](spec/7-1-supported-c.md) lists the C a Cove file holds, and [spec 2.4](spec/2-modules.md#24-c-headers-and-the-preprocessor) the rules for C headers.
 
 ## C patterns and their Cove form
 
@@ -261,7 +261,7 @@ Cove holds a fixed list of C23 ([the rationale](rationale.md#supported-c) explai
 
 ## Inlining where it pays
 
-`[[inline]]` forces the calls of one statement ([spec 7.5](spec.md#75-inlining)). Measure with your C compiler before keeping one, since a forced call can also make code larger and slower.
+`[[inline]]` forces the calls of one statement ([spec 7.5](spec/7-5-inlining.md)). Measure with your C compiler before keeping one, since a forced call can also make code larger and slower.
 
 **Force the fast path, not the growth path.** Mark the call every element takes, such as `push`, and leave the rare one inside it, such as `reserve`, to the compiler. clang often inlines such calls unasked; the mark makes sure of it.
 

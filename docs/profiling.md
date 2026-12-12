@@ -46,8 +46,8 @@ Each frame's names come from the names file beside the executable or library tha
 | Symbol in the executable | Shown as | Why |
 |---|---|---|
 | `geo__Vec__weight` | `geo::Vec::weight` | a method of `impl Vec` in module `geo` |
-| `geo__twice__inline__`, `geo__twice__always_inline__` | `geo::twice` | inline copies merge with their function ([spec 7.5](spec.md#75-inlining)) |
-| `geo__sum` above `geo__sum__va__` | `geo::sum`, twice in a row | a named variadic function's wrapper, then the variant that holds its body ([spec 7.6](spec.md#76-named-variadic-parameters)) |
+| `geo__twice__inline__`, `geo__twice__always_inline__` | `geo::twice` | inline copies merge with their function ([spec 7.5](spec/7-5-inlining.md)) |
+| `geo__sum` above `geo__sum__va__` | `geo::sum`, twice in a row | a named variadic function's wrapper, then the variant that holds its body ([spec 7.6](spec/7-6-named-variadic-parameters.md)) |
 | `box__max__int`, `box__Stack__push__int` | `box::max<int>`, `box::Stack<int>::push` | a generic's copy, with its type arguments |
 | `main` | `main::main` | the program's `main` in module `main` |
 | `geo__sum.constprop.0` | `geo::sum` | a compiler's clone merges with its function |
