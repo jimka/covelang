@@ -8,10 +8,7 @@ more and with `error::INVALID_PATH` when it holds a null byte. Every function re
 [std::error](error.md), which the caller must use, and `std::fs` passes on `Error`: `import std::fs;` gives these
 functions as `fs::name` and `Error` as `fs::Error`, the same type as `io::Error`.
 
-| Function | Calls | Returns | Result |
-| --- | --- | --- | --- |
-| `remove(path)` | `io::to_c_path`, then `remove`: a file or an empty directory | an `Error` | must use |
-| `rename(old_path, new_path)` | `io::to_c_path` of each path, then `rename` | an `Error` | must use |
+[The `std::fs` reference](../api/std/fs.md) gives each function with the C function it calls.
 
 ```cove
 // tidy.cove
