@@ -29,7 +29,7 @@ inline size_t _words_for(size_t n) { return n / WORD_BITS + (n % WORD_BITS != 0)
 /**
  * A walk over a `BitSet`'s elements in increasing order, from its `iter()`: `next(&i)` writes each one to `i` and
  * returns true, then returns false.
- * It holds a copy of the set's word pointer, so it is valid until the set is resized or freed.
+ * It holds a copy of the set's word pointer, so it is valid until the set is resized or freed. Its fields are private.
  */
 struct Iter {
     const uint64_t *_words;    // the set's words
@@ -39,7 +39,10 @@ struct Iter {
 }
 
 impl Iter {
-    /** Writes the next element to `*out` and returns true, or returns false after the last, leaving `*out` alone. */
+    /**
+     * Writes the next element to `*out` and returns true, or returns false after the last, leaving `*out` alone. It
+     * costs a test, a `ctz` and an add, and at each word a load.
+     */
     inline bool next(size_t *out) {
         while (self._bits == 0) {
             self._base += WORD_BITS;    // the first time, from one word before bit 0 to bit 0
@@ -62,7 +65,8 @@ impl Iter {
 
 /**
  * A set of the integers from 0 to `size() - 1`, a bit each, in 64-bit words from an allocator. A zero-initialized
- * BitSet has size 0 and allocates from mem::heap; a BitSet has one owner, since a copy shares its words.
+ * BitSet has size 0 and allocates from mem::heap; a BitSet has one owner, since a copy shares its words. It is 32 bytes
+ * on 64-bit targets, and its fields are private.
  */
 struct BitSet {
     uint64_t *_words;           // _words_for(_size) in use, every bit from _size up 0; null until the first growth
@@ -72,15 +76,17 @@ struct BitSet {
 }
 
 impl BitSet {
-    /** An empty set of size 0 that allocates from alloc. */
+    /** An empty set of size 0 that allocates from alloc. A null alloc means `mem::heap`. It costs a few stores. */
     static Self make(const Allocator *alloc) { return (Self){ ._alloc = alloc }; }
 
-    /** The integers the set can hold: 0 to `size() - 1`. */
+    /** The integers the set can hold: 0 to `size() - 1`. It costs a read of the size. */
     size_t size() const { return self._size; }
 
     /**
      * Makes the set hold the integers below n: those from `size()` up start absent, and those from n up are removed.
-     * Growing past the block allocates at least twice its words; an Error and no change on failure.
+     * Growing past the block allocates at least twice its words; an Error and no change on failure. It costs a compare;
+     * when it grows past the block, a call of std::list's growth function; when it adds words, a `memset` of them; when
+     * it shrinks, a mask of the last word.
      */
     Error resize(size_t n) {
         size_t have = _words_for(self._size);
@@ -112,35 +118,45 @@ impl BitSet {
         return (Error){};
     }
 
-    /** Adds i; only debug builds check that `i < size()`. */
+    /** Adds i; only debug builds check that `i < size()`. It costs a load, a shift and a store. */
     inline void insert(size_t i) {
         assert(i < self._size);    // debug builds only
         self._words[i / WORD_BITS] |= (uint64_t)1 << (i % WORD_BITS);
     }
 
-    /** Removes i; only debug builds check that `i < size()`. */
+    /** Removes i; only debug builds check that `i < size()`. It costs a load, a shift and a store. */
     inline void remove(size_t i) {
         assert(i < self._size);    // debug builds only
         self._words[i / WORD_BITS] &= ~((uint64_t)1 << (i % WORD_BITS));
     }
 
-    /** Adds i if it is absent, else removes it; only debug builds check that `i < size()`. */
+    /**
+     * Adds i if it is absent, else removes it; only debug builds check that `i < size()`. It costs a load, a shift and
+     * a store.
+     */
     inline void flip(size_t i) {
         assert(i < self._size);    // debug builds only
         self._words[i / WORD_BITS] ^= (uint64_t)1 << (i % WORD_BITS);
     }
 
-    /** Whether i is in the set; only debug builds check that `i < size()`. */
+    /** Whether i is in the set; only debug builds check that `i < size()`. It costs a load, a shift and a test. */
     inline bool contains(size_t i) const {
         assert(i < self._size);    // debug builds only
 
         return (self._words[i / WORD_BITS] >> (i % WORD_BITS) & 1) != 0;
     }
 
-    /** The elements in the set. */
+    /**
+     * The elements in the set. It costs a pass over the words: on x86-64 `vpopcntq` or Harley–Seal, one popcount per 64
+     * words, chosen by the flags and, unless `COVE_STD_NO_RUNTIME_SIMD` is defined, by the processor; elsewhere a
+     * popcount per word.
+     */
     size_t count() const { return popcount::count((Slice<const uint64_t>){ self._words, _words_for(self._size) }); }
 
-    /** The smallest element at or above `from`, or `NOT_FOUND`. */
+    /**
+     * The smallest element at or above `from`, or `NOT_FOUND`. It gives `NOT_FOUND` also when `from` is at or past
+     * `size()`. It costs a mask, then a load and a test per word until one holds an element.
+     */
     size_t find(size_t from) const {
         size_t n = _words_for(self._size);
         size_t k = from / WORD_BITS;
@@ -166,14 +182,17 @@ impl BitSet {
 
     /**
      * A walk over the elements in increasing order: `next(&i)` writes each one to `i` and returns true, then returns
-     * false.
+     * false. It costs a few stores.
      */
     inline Iter iter() const {
         // _base starts one word before bit 0, so the first next() steps to word 0.
         return (Iter){ self._words, _words_for(self._size) * WORD_BITS, (size_t)0 - WORD_BITS, 0 };
     }
 
-    /** Adds every element of `*other`, whose size is this set's; only debug builds check the sizes. */
+    /**
+     * Adds every element of `*other`, whose size is this set's; only debug builds check the sizes. It costs a pass over
+     * both sets' words, vectorized.
+     */
     void union_with(const BitSet *other) {
         assert(other._size == self._size);    // debug builds only
         uint64_t *w = self._words;    // in locals: a store through w could change self's fields, which are uint64_t too
@@ -185,7 +204,10 @@ impl BitSet {
         }
     }
 
-    /** Removes every element that `*other`, whose size is this set's, lacks; only debug builds check the sizes. */
+    /**
+     * Removes every element that `*other`, whose size is this set's, lacks; only debug builds check the sizes. It costs
+     * as much as `union_with()`.
+     */
     void intersect_with(const BitSet *other) {
         assert(other._size == self._size);    // debug builds only
         uint64_t *w = self._words;    // in locals: a store through w could change self's fields, which are uint64_t too
@@ -197,7 +219,10 @@ impl BitSet {
         }
     }
 
-    /** Removes every element of `*other`, whose size is this set's; only debug builds check the sizes. */
+    /**
+     * Removes every element of `*other`, whose size is this set's; only debug builds check the sizes. It costs as much
+     * as `union_with()`.
+     */
     void difference_with(const BitSet *other) {
         assert(other._size == self._size);    // debug builds only
         uint64_t *w = self._words;    // in locals: a store through w could change self's fields, which are uint64_t too
@@ -209,7 +234,10 @@ impl BitSet {
         }
     }
 
-    /** Whether every element is in `*other`, whose size is this set's; only debug builds check the sizes. */
+    /**
+     * Whether every element is in `*other`, whose size is this set's; only debug builds check the sizes. It costs a
+     * pass, vectorized, that ends at the first 16-word block with an element `*other` lacks.
+     */
     bool is_subset(const BitSet *other) const {
         assert(other._size == self._size);    // debug builds only
         const uint64_t *w = self._words;
@@ -238,14 +266,17 @@ impl BitSet {
         return outside == 0;
     }
 
-    /** Removes every element, keeping the size. */
+    /** Removes every element, keeping the size. It costs a `memset` of the words in use. */
     void clear() {
         if (self._size != 0) {
             memset(self._words, 0, _words_for(self._size) * sizeof(uint64_t));
         }
     }
 
-    /** Gives the words back to the allocator and leaves the set of size 0 and reusable; a second free does nothing. */
+    /**
+     * Gives the words back to the allocator and leaves the set of size 0 and reusable; a second free does nothing. It
+     * costs `Allocator::free`, then three stores.
+     */
     void free() {
         if (self._cap != 0) {
             (self._alloc ?? &mem::heap).free(self._words, self._cap * sizeof(uint64_t), alignof(uint64_t));
@@ -258,7 +289,10 @@ impl BitSet {
 }
 
 impl ops::Eq for BitSet {
-    /** Whether `*other` has the same size and the same elements; `==` and `!=` call it. */
+    /**
+     * Whether `*other` has the same size and the same elements; `==` and `!=` call it. It costs a compare of the sizes,
+     * then a `memcmp`.
+     */
     bool equals(const Self *other) const {
         return self._size == other._size
                && (self._size == 0
