@@ -33,9 +33,10 @@
 #   tools/docs/prose_check.py  with python3, must print tests/docs/expected.txt for before.md and after.md, lost.txt
 #                              with --before, and keep everything of a file compared with itself
 #   tools/style_check.py  with python3, must print tests/style/expected.txt for bad.cove, nothing for good.cove or lib/
-#   tools/docs/gen_api.py  with python3, must write docs/api/ as it is committed, a SKIP line instead when cove reports
-#                          that pkg-config cannot give a package a module of lib/ requires, and pass its docstrings'
-#                          examples (python3 -m doctest)
+#   tools/docs/gen_api.py  with python3, must write docs/api/ as it is committed, and every Example: block of lib/'s
+#                          doc comments must build as a module of one project (--examples), each a SKIP line instead
+#                          when cove reports that pkg-config cannot give a package a module of lib/ requires, and pass
+#                          its docstrings' examples (python3 -m doctest)
 #   README.md, docs/*.md, docs/*/*.md  every fence names its language, and each whole-file ```cove block compiles
 #   mkdocs.yml   with MKDOCS set, `mkdocs build --strict` must succeed (make test sets it once `make docs` has run)
 #
@@ -543,17 +544,43 @@ check_profile() {
     fi
 }
 
-# The API reference, docs/api/, is what tools/docs/gen_api.py writes from lib/. Its program imports every module,
-# std::text::simdutf's too, so where cove reports that pkg-config cannot give a package that a module requires, the
-# check is skipped with cove's line, as simdutf's tests are; any other failure, a crash of cove's included, is one.
+# Reports the check $1, whose run of tools/docs/gen_api.py failed with $work/stderr. The generator's program imports
+# every module, std::text::simdutf's too, so where cove reports that pkg-config cannot give a package that a module
+# requires, the check is skipped with cove's line, as simdutf's tests are, saying $2, what is not done; any other
+# failure, a crash of cove's included, is one.
+report_gen_api_failure() {
+    if grep -q "^cove: error: cannot get the flags of package" "$work/stderr" &&
+        ! grep -q "^cove ended by signal" "$work/stderr"; then
+        report_skip "$1" "$2: $(sed -n "s/^cove: error: \(cannot get the flags of package .*\)/\1/p" "$work/stderr" | head -n 1)"
+    else
+        report_failure "$1"
+    fi
+}
+
+# The API reference, docs/api/, is what tools/docs/gen_api.py writes from lib/.
 check_api_docs() {
     if python3 tools/docs/gen_api.py --check "$COVE" </dev/null >"$work/stderr" 2>&1; then
         report_pass api-docs
-    elif grep -q "^cove: error: cannot get the flags of package" "$work/stderr" &&
-        ! grep -q "^cove ended by signal" "$work/stderr"; then
-        report_skip api-docs "the API reference is not checked: $(sed -n "s/^cove: error: \(cannot get the flags of package .*\)/\1/p" "$work/stderr" | head -n 1)"
     else
-        report_failure api-docs
+        report_gen_api_failure api-docs "the API reference is not checked"
+    fi
+}
+
+# Every Example: block of lib/'s doc comments compiles (docs/conventions.md, Examples and Markdown): gen_api.py writes
+# each into a module of one project, built with the strict C flags as a document's whole file with main is. A failure
+# names the doc comment of each example cove's diagnostics name, from the example's first line.
+check_api_examples() {
+    local example
+
+    if ! python3 tools/docs/gen_api.py --examples "$COVE" "$work/examples" </dev/null >"$work/stderr" 2>&1; then
+        report_gen_api_failure api/examples "lib/'s examples are not built"
+    elif (cd "$work/examples" && "$COVE" build -Werror "${STRICT_C[@]}") </dev/null >/dev/null 2>"$work/stderr"; then
+        report_pass api/examples
+    else
+        for example in $(grep -o 'example_[0-9]*\.cove' "$work/stderr" | sort -u); do
+            echo "$example is the example whose fence opens at $(head -n 1 "$work/examples/source/$example" | cut -c4-)"
+        done >>"$work/stderr"
+        report_failure api/examples
     fi
 }
 
@@ -617,11 +644,12 @@ print_reports() {
     [ -t 2 ] && printf '\r\033[K%d passed, %d failed, %d skipped so far' "$pass" "$fail" "$skip" >&2
 }
 
-# std's check first, check 1, as it takes longest, and simdutf's and the API reference's, the next longest of one piece,
-# after it.
+# std's check first, check 1, as it takes longest, and simdutf's, the API reference's and lib/'s examples', the next
+# longest of one piece, after it.
 start_check check_std
 start_check check_simdutf
 command -v python3 >/dev/null && start_check check_api_docs
+command -v python3 >/dev/null && start_check check_api_examples
 
 for dir in tests/run/*/; do
     start_check check_run "$dir"
