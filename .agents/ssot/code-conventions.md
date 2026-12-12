@@ -1,0 +1,54 @@
+# Code conventions
+
+`docs/conventions.md` says how Cove code is written: names, files, four-space indentation, every block on lines of its own, comments and numbers, doc comments with a sectioned layout for functions, module, trait and structured type doc comments, functions, errors, tests, std and ext, and documents; std is brought into line by the plans that follow it.
+
+## Decisions
+
+Code conventions (user decisions, 2026-12-12, on `plans/implemented/cove-code-conventions.md`):
+
+- Cove gets a document of recommended code conventions for writing Cove code, covering Cove code in general, documentation (doc comments and the user documents), and how `lib/std` and the future `ext` libraries are written.
+- It is based on the global conventions (`~/.claude/CODE_CONVENTIONS.md`) and on the conventions of the projects under `~/typescript/`, their documentation conventions included, adapted to Cove, with no rule that is only about TypeScript or React.
+- `lib/std` is brought into line with it.
+- Type parameters are one capital letter.
+- Helpers come before their callers in a file.
+- Constants: UPPERCASE names enumerators, `constexpr` objects and tables of numbers; a `const` object that stands for a thing, such as the allocator `mem::heap`, is named like a variable.
+- The rules the plan filled in stand: the order inside a file, long functions and ports, numbers and their four cases, `auto`, constants, `case` scopes, 120 characters, test names, `make` and `from`, the zero value.
+- Function doc comments follow a fixed sectioned layout: a description, then the parameters, then the return values, then optional notes, deprecation and references; no `@param` tags. It is the convention for all Cove code, and required for every function doc comment in `lib/std` and `ext`: public and internal functions, methods, static functions, trait functions and impl functions alike. The user's reason: the docs are shown in editors, and fixed sections let a developer parse the important information quickly, which matters most for std and ext.
+- A section's label line is followed directly by its list, with no blank line between them; blank comment lines separate the sections only.
+- Return items are labelled by the return type as the signature writes it, and the check compares each label with that text, not only the number of items.
+- Module and trait documentation: every module of a library opens with a module doc comment (a description, an `Example:` and `See:` links to its guide and API pages); a trait's doc comment states what implementing it promises and shows an `Example:` impl; both required in `lib/std` and `ext`.
+- A trait impl's function gets a doc comment of its own only when the impl deviates from, or adds to, the trait function's documentation ("Trait function implementations should only get its own documentation if there's something in that implementation that deviates from the documentation on the trait declaration."); hover, completion and the API pages show the trait function's doc for such a function.
+- Struct, union and enum doc comments are structured: a description, then optional `Example:` and `See:`; members keep their own doc comments and are never listed by hand; hover, completion and the API pages generate "Fields:" and "Values:" lists from them, each enumerator with its value.
+- Every `Example:` block compiles: module, trait and type examples include their imports, and a check compiles each one, as `make test` compiles the documents' whole-file examples; so does a function's example.
+- The page's example module shows every kind of doc comment: a module doc comment, a struct and an enum with structured doc comments and documented members, a trait with its doc comment, a trait impl function without a doc comment and one with a deviation doc, and functions in the sectioned layout.
+- A blank line separates the import lines from the export lines.
+- No one-line bodies: a function body always holds its statements on lines of their own, even a single statement.
+- Indentation is four spaces per level, never tabs.
+- At the review (2026-12-12, "all as recommended"): `docs/std/README.md` says an enumerator or `constexpr` constant is uppercase and no longer names a one-line struct or impl, so it agrees with the page until plan std-code-conventions shortens its bullets; the review's advisory findings were all applied.
+- Integer types (user decision, 2026-12-12): import `int32_t`, `uint64_t`, `size_t` and their limits from `std::types`; `std::libc` exists mostly for std's own modules and for porting C code. std's own imports from `std::libc::stdint` and `std::libc::stddef` stay internal use.
+
+## Plan choices
+
+Not the user's; open to change (`plans/implemented/cove-code-conventions.md`):
+
+- The page's place, a website page after "From C to Cove", and its links to `WRITING.md` and `ROADMAP.md` by GitHub address, since `mkdocs build --strict` refuses a relative link outside `docs/`.
+- The page as the home of the naming and doc-comment rules, which `docs/std/README.md` states too until plan std-code-conventions shortens its bullets to a link.
+- The layout's spelling: the labels `Parameters:` and `Returns:`, items `` - `name`: ``, and return items labelled by their type.
+- The API reference generator inserting the blank line Python-Markdown needs before a list or a fence, so the source keeps the user's spelling.
+- Empty sections left out, and a one-line comment when only the description is left.
+- `self` never listed; `...args` and `...` listed; trait functions in the layout; function-pointer typedefs and fields in the layout but unchecked.
+- A trait impl function's own doc comment shown before the trait function's, after a line naming it, in hover, completion, `cove query show` and the API pages; its sections optional, holding only what it has to say.
+- The module doc comment's parts and limits (60 words, 12 lines of example, `See:` by site address), its place before the imports, and a module doc comment in each target file.
+- A trait's doc comment with `Example:`, and its impls listed by the API page, not by hand.
+- Notes after the sections, with `Deprecated:` first and `See:` for references, and the function's cost ending the comment as a sentence of its own, as `docs/std/README.md` says for every std declaration.
+- An item as one paragraph, with no nested list.
+- Empty bodies `{}` allowed; brace lists not blocks; a compound literal's `{` directly after its `)`.
+- Continuation lines free, `case` labels at the `switch`'s indentation and on their own line, preprocessor lines in column 1.
+- Functions that call each other keep any order.
+- A type's member list generated where the text is shown, internal members left out, a field by its declaration as written, an enumerator by the value the compiler computes for it, or "value unknown" with the reason.
+- An example as a whole file with no wrapping rule, and all of `lib/`'s examples built as one project.
+- The page states the tooling the rules need as planned, not present: until plans module-and-trait-docs and std-doc-format-* are in, hover shows only a declaration's own doc comment, the API reference's generator rejects a list item, and a `<`, `>` or `*` outside a code span, in a doc comment, no check reads the layout or compiles `lib/`'s examples, and std keeps prose function doc comments, no `Example:` blocks and a doc comment on each function of a trait impl, as `gen_api.py` and `test_vscode.sh` require.
+
+## Open questions
+
+None.
