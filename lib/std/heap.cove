@@ -23,42 +23,58 @@ enum : size_t {
 
 /**
  * A priority queue of T: `pop` gives the least element by `<` first. A zero-initialized Heap is empty and allocates
- * from mem::heap; a Heap has one owner, since a copy shares its block.
+ * from mem::heap; a Heap has one owner, since a copy shares its block. It is a `List<T>`, 32 bytes on 64-bit targets,
+ * and its field is private.
  */
 struct Heap<T> {
     List<T> _items;    // the elements in heap order: none is less than the element its index's parent holds
 }
 
 impl<T: ops::Ord> Heap<T> {
-    /** An empty heap that allocates from alloc, mem::heap when it is null. */
+    /** An empty heap that allocates from alloc, mem::heap when it is null. It costs a copy and a few stores. */
     static Self make(const Allocator *alloc) { return (Self){ ._items = List<T>::make(alloc) }; }
 
-    /** A heap of items' elements, ordered in place in O(n); it takes the list, block and allocator with it. */
+    /**
+     * A heap of items' elements, ordered in place in O(n); it takes the list, block and allocator with it. The list
+     * must not be used after. It costs `heapify`'s O(n).
+     */
     static Self from_list(List<T> items) {
         heapify<T>(items.as_slice_mut());
 
         return (Self){ ._items = items };
     }
 
-    /** The elements in the heap. */
+    /** The elements in the heap. It costs a read of the length. */
     size_t len() const { return self._items.len(); }
 
-    /** The elements the heap holds before it must grow. */
+    /** The elements the heap holds before it must grow. It costs a read of the capacity. */
     size_t capacity() const { return self._items.capacity(); }
 
-    /** The least element, null when the heap is empty; valid until the heap changes. */
+    /**
+     * The least element, null when the heap is empty; valid until the heap changes. It costs a compare and a read of
+     * the block's pointer.
+     */
     const T *peek() const { return self._items.len() == 0 ? nullptr : self._items.data(); }
 
-    /** The elements in heap order, the least first; valid until the heap changes. */
+    /** The elements in heap order, the least first; valid until the heap changes. It costs two reads. */
     Slice<const T> as_slice() const { return self._items.as_slice(); }
 
-    /** The elements in heap order, as `as_slice()`, for a walk with `next()`; valid until the heap changes. */
+    /**
+     * The elements in heap order, as `as_slice()`, for a walk with `next()`; valid until the heap changes. `next()`
+     * gives each element's address, then null. It costs two reads.
+     */
     Slice<const T> iter() const { return self._items.as_slice(); }
 
-    /** Makes room for n elements in all, as `List::reserve` does; an Error and no change on failure. */
+    /**
+     * Makes room for n elements in all, as `List::reserve` does; an Error and no change on failure. It costs what
+     * `List::reserve` costs.
+     */
     Error reserve(size_t n) { return self._items.reserve(n); }
 
-    /** Adds x in O(log n), growing as `List::push` does; an Error and no change on failure. */
+    /**
+     * Adds x in O(log n), growing as `List::push` does; an Error and no change on failure. It costs what `List::push`
+     * costs, then a compare and a move per level that x rises, usually one or two.
+     */
     Error push(T x) {
         Error e = self._items.push(x);
 
@@ -69,7 +85,10 @@ impl<T: ops::Ord> Heap<T> {
         return e;
     }
 
-    /** Removes the least element in O(log n) and returns it and true, or a zero-initialized T and false when empty. */
+    /**
+     * Removes the least element in O(log n) and returns it and true, or a zero-initialized T and false when empty. It
+     * costs 3 compares and a move per level down to a leaf, then a compare per level back up, usually one or two.
+     */
     (T, bool) pop() {
         T last, bool any = self._items.pop();
         size_t n = self._items.len();
@@ -87,7 +106,7 @@ impl<T: ops::Ord> Heap<T> {
 
     /**
      * Sorts the elements ascending in place with `sort::sort`, which leaves them a heap, and returns them; valid until
-     * the heap changes.
+     * the heap changes. It costs `sort::sort`'s O(n log n).
      */
     Slice<const T> sort() {
         sort::sort<T>(self._items.data_mut(), self._items.len());
@@ -95,10 +114,13 @@ impl<T: ops::Ord> Heap<T> {
         return self._items.as_slice();
     }
 
-    /** Empties the heap, keeping its capacity. */
+    /** Empties the heap, keeping its capacity. It costs a store. */
     void clear() { self._items.clear(); }
 
-    /** Gives the block back to the allocator and leaves the heap empty and reusable; a second free does nothing. */
+    /**
+     * Gives the block back to the allocator and leaves the heap empty and reusable; a second free does nothing. It
+     * costs what `List::free` costs.
+     */
     void free() { self._items.free(); }
 }
 
