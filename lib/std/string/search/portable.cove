@@ -47,7 +47,7 @@ static const uint8_t RANK[256] = {
 static constexpr size_t RANKED_BYTES = 255;
 
 /**
- * Two distinct positions (i1, i2) in the k bytes at needle, k >= 2, whose bytes RANK rates rarest, as memchr's
+ * Two distinct positions (i1, i2) in the k bytes at needle, `k >= 2`, whose bytes RANK rates rarest, as memchr's
  * Pair::with_ranker chooses them from the first RANKED_BYTES: i1 the lowest-ranked byte, the earliest on a tie; i2 the
  * lowest-ranked of the rest whose value differs from byte i1's, or the next lowest position if none differs.
  */
@@ -125,7 +125,7 @@ inline bool same_bytes(const char *a, const char *b, size_t n) {
 /**
  * The first start in the len bytes at text where the k bytes at needle occur, or SIZE_MAX: 64 starts a step, the
  * starts whose bytes at i1 and i2 match the needle's then compared whole, and the last starts one at a time. Needs
- * k >= 2 and i1 != i2, both below k; len may be less than k.
+ * `k >= 2` and `i1 != i2`, both below k; len may be less than k.
  */
 size_t find_pair(const char *text, size_t len, const char *needle, size_t k, size_t i1, size_t i2) {
     uint8_t b1 = (uint8_t)needle[i1];
@@ -197,7 +197,7 @@ static inline uint64_t pair_mask(const char *p, size_t i1, size_t i2, uint8_t b1
 
 /**
  * The last start in the len bytes at text where the k bytes at needle occur, or SIZE_MAX: find_pair from the end, 64
- * starts a step, the highest candidate first, then the first starts one at a time. Needs k >= 2 and i1 != i2, both
+ * starts a step, the highest candidate first, then the first starts one at a time. Needs `k >= 2` and `i1 != i2`, both
  * below k; len may be less than k.
  */
 size_t rfind_pair(const char *text, size_t len, const char *needle, size_t k, size_t i1, size_t i2) {
@@ -245,8 +245,8 @@ static inline Vec16i8 equal_any(const char *p, uint8_t c0, uint8_t c1, uint8_t c
 }
 
 /**
- * The first index in the len bytes at text whose byte is any of the n bytes at set, or SIZE_MAX; needs n >= 2. Up to 3
- * bytes are compared one by one, 16 bytes a step and a last step that overlaps the bytes before; more go through a
+ * The first index in the len bytes at text whose byte is any of the n bytes at set, or SIZE_MAX; needs `n >= 2`. Up to
+ * 3 bytes are compared one by one, 16 bytes a step and a last step that overlaps the bytes before; more go through a
  * bitmap, a byte at a time.
  */
 size_t find_any(const char *text, size_t len, const char *set, size_t n) {

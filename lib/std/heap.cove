@@ -55,10 +55,10 @@ impl<T: ops::Ord> Heap<T> {
     /** The elements in heap order, as `as_slice()`, for a walk with `next()`; valid until the heap changes. */
     Slice<const T> iter() const { return self._items.as_slice(); }
 
-    /** Makes room for n elements in all, as `List`'s `reserve`; an Error and no change on failure. */
+    /** Makes room for n elements in all, as `List::reserve` does; an Error and no change on failure. */
     Error reserve(size_t n) { return self._items.reserve(n); }
 
-    /** Adds x in O(log n), growing as `List`'s `push` does; an Error and no change on failure. */
+    /** Adds x in O(log n), growing as `List::push` does; an Error and no change on failure. */
     Error push(T x) {
         Error e = self._items.push(x);
 

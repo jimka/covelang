@@ -132,8 +132,8 @@ impl Arena {
     T *make<T>() { return self.alloc_aligned(sizeof(T), alignof(T)); }
 
     /**
-     * Room for n uninitialized values of T, aligned for T; aborts through _overrun when they do not fit, n * sizeof(T)
-     * past PTRDIFF_MAX included. For n of 0, the top, which the next allocation also returns.
+     * Room for n uninitialized values of T, aligned for T; aborts through `_overrun` when they do not fit,
+     * `n * sizeof(T)` past `PTRDIFF_MAX` included. For n of 0, the top, which the next allocation also returns.
      */
     T *make_n<T>(size_t n) {
         if (n > (size_t)PTRDIFF_MAX / sizeof(T)) {    // a constant per T; above it n * sizeof(T) could wrap

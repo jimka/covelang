@@ -290,8 +290,9 @@ inline (File *, Error) temp_file() {
 }
 
 /**
- * Writes `format` and the arguments after it to the standard output, as `printf` does: errno's `Error` when it fails.
- * A function with a named variadic parameter forwards its own arguments with `io::printf(format, ...args)` (spec 7.6).
+ * Writes `format` and the arguments after it to the standard output, as C's `printf` does: errno's `Error` when it
+ * fails. A function with a named variadic parameter forwards its own arguments with `io::printf(format, ...args)`
+ * (spec 7.6).
  */
 [[discardable, gnu::format(printf, 1, 2)]] Error printf(const char *format, ...args) {
     return vprintf(format, args) < 0 ? error::from_errno() : (Error){};
@@ -413,7 +414,7 @@ impl File {
         return position, position == -1 ? error::from_errno() : (Error){};
     }
 
-    /** Moves to the start and clears the end-of-file and error indicators, as `rewind` does. */
+    /** Moves to the start and clears the end-of-file and error indicators, as C's `rewind` does. */
     inline void rewind() { rewind(self); }
 
     /** Writes buffered output, as `fflush` does: errno's `Error` when it fails. */

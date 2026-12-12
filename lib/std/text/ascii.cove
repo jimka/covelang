@@ -28,7 +28,7 @@ inline bool is_alnum(char c) { return is_alpha(c) || is_digit(c); }
 /** Whether c is a digit or 'A' to 'F' or 'a' to 'f'. */
 inline bool is_hex_digit(char c) { return is_digit(c) || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f'); }
 
-/** Whether c is one of the six characters of C's isspace in the "C" locale: space and \t \n \v \f \r. */
+/** Whether c is one of the six characters of C's isspace in the "C" locale: space and `\t` `\n` `\v` `\f` `\r`. */
 inline bool is_space(char c) { return c == ' ' || (c >= '\t' && c <= '\r'); }
 
 /** c as an upper-case letter if it is a lower-case ASCII letter, else c. */
