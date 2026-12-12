@@ -2,9 +2,14 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::hash::crc32 on AArch64: zlib's CRC-32 by the CRC32 instructions, which compute its polynomial, when the build's
-// flags enable them (-march=armv8-a+crc, or Armv8.1 and later), else std::hash::crc32::portable's tables; see
-// docs/std/hash.md and the Instruction sets section of docs/build/compiling.md in the Cove repository.
+/**
+ * On AArch64, `std::hash::crc32` runs the CRC32 instructions, which compute its polynomial, when the build's flags
+ * enable them (`-march=armv8-a+crc`, or Armv8.1 and later), else `std::hash::crc32::portable`'s tables.
+ *
+ * See: [std::hash](https://covelang.org/std/hash/), [std::hash::crc32](https://covelang.org/api/std/hash/crc32/), and
+ * the Instruction sets section of [Compiling](https://covelang.org/build/compiling/).
+ */
+
 import std::libc::stddef { size_t };
 import std::libc::stdint;
 import std::libc::string;
@@ -15,13 +20,20 @@ import c "arm_acle.h" { __crc32d, __crc32b };
 export { size_t, stdint::uint32_t };
 
 #ifdef __ARM_FEATURE_CRC32
-static constexpr size_t WORD = 8;    // the bytes one __crc32d reads; this branch's own, not part of the leaf's API
+static constexpr size_t WORD = 8;    // the bytes one `__crc32d` reads; this branch's own, not part of the leaf's API
 
 /**
- * The CRC-32 of `size` bytes at `data`, continued from `crc`: zlib's `crc32(crc, data, size)`. Start with 0; passing
- * the previous result chains, so `update(update(0, a, n), b, m)` is the CRC of `a` followed by `b`. `data` may be null
- * when `size` is 0. The same as std::hash::crc32::portable's, by the CRC32 instructions, as the build's flags enable
- * them.
+ * Continues a CRC-32 over more bytes: zlib's `crc32(crc, data, size)`. The same as `std::hash::crc32::portable`'s,
+ * by the CRC32 instructions, as the build's flags enable them.
+ *
+ * Parameters:
+ * - `crc`: the CRC-32 of the bytes before, 0 to start; passing the previous result chains, so
+ *   `update(update(0, a, n), b, m)` is the CRC of `a` followed by `b`.
+ * - `data`: the bytes; may be null when `size` is 0.
+ * - `size`: their count.
+ *
+ * Returns:
+ * - `uint32_t`: the CRC-32 of the bytes before and the `size` bytes at `data`.
  */
 uint32_t update(uint32_t crc, const void *data, size_t size) {
     const unsigned char *p = data;
@@ -41,9 +53,17 @@ uint32_t update(uint32_t crc, const void *data, size_t size) {
 }
 #else
 /**
- * The CRC-32 of `size` bytes at `data`, continued from `crc`: zlib's `crc32(crc, data, size)`. Start with 0; passing
- * the previous result chains, so `update(update(0, a, n), b, m)` is the CRC of `a` followed by `b`. `data` may be null
- * when `size` is 0. std::hash::crc32::portable's, as the build's flags do not enable the CRC32 instructions.
+ * Continues a CRC-32 over more bytes: zlib's `crc32(crc, data, size)`. `std::hash::crc32::portable`'s, as the build's
+ * flags do not enable the CRC32 instructions.
+ *
+ * Parameters:
+ * - `crc`: the CRC-32 of the bytes before, 0 to start; passing the previous result chains, so
+ *   `update(update(0, a, n), b, m)` is the CRC of `a` followed by `b`.
+ * - `data`: the bytes; may be null when `size` is 0.
+ * - `size`: their count.
+ *
+ * Returns:
+ * - `uint32_t`: the CRC-32 of the bytes before and the `size` bytes at `data`.
  */
 uint32_t update(uint32_t crc, const void *data, size_t size) {
     return portable::update(crc, data, size);

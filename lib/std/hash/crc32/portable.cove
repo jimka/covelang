@@ -2,11 +2,31 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::hash::crc32::portable: zlib's CRC-32 (the reflected polynomial 0xEDB88320, as gzip, PNG and zip use) by
-// braided tables, three 8-byte words a step, each through its own chain of loads, then slice-by-8, chained as zlib
-// chains it; see the standard library guide, docs/std/hash.md in the Cove repository. std::hash::crc32 passes it on
-// where no target file replaces it; the target files have the same `update` and call this one where the build's flags,
-// or on x86-64 the processor, leave out the instructions they use.
+/**
+ * zlib's CRC-32, of the reflected polynomial `0xEDB88320` that gzip, PNG and zip use, by braided tables: three 8-byte
+ * words a step, each through its own chain of loads, then slice-by-8, chained as zlib chains it. `std::hash::crc32`
+ * passes it on where no target file replaces it.
+ *
+ * Example:
+ * ```cove
+ * import std::types { uint32_t };
+ * import std::string { Str };
+ * import std::hash::crc32::portable;
+ *
+ * // The CRC-32 of `a` followed by `b`, in two steps.
+ * uint32_t crc_of_both(Str a, Str b) {
+ *     uint32_t crc = portable::update(0, a.data, a.len);
+ *
+ *     return portable::update(crc, b.data, b.len);
+ * }
+ * ```
+ *
+ * See: [std::hash](https://covelang.org/std/hash/),
+ * [std::hash::crc32::portable](https://covelang.org/api/std/hash/crc32/portable/).
+ */
+
+// The target files have the same update and call this one where the build's flags, or on x86-64 the processor, leave
+// out the instructions they use.
 import std::libc::stddef { size_t };
 import std::libc::stdint;
 
@@ -576,17 +596,41 @@ static const uint32_t BRAID[8][256] = {
 static constexpr size_t LANES = 3;
 static constexpr size_t BLOCK = 8 * LANES;    // the bytes of one step of every lane, an 8-byte word each
 
-/** The 4 bytes at `p` as a little-endian number, on any target. */
+/**
+ * Reads 4 bytes as a little-endian number, on any target.
+ *
+ * Parameters:
+ * - `p`: the first byte.
+ *
+ * Returns:
+ * - `uint64_t`: the 4 bytes at `p`, the first the lowest.
+ */
 static inline uint64_t read32(const unsigned char *p) {
     return (uint64_t)p[0] | (uint64_t)p[1] << 8 | (uint64_t)p[2] << 16 | (uint64_t)p[3] << 24;
 }
 
-/** The 8 bytes at `p` as a little-endian number, on any target. */
+/**
+ * Reads 8 bytes as a little-endian number, on any target.
+ *
+ * Parameters:
+ * - `p`: the first byte.
+ *
+ * Returns:
+ * - `uint64_t`: the 8 bytes at `p`, the first the lowest.
+ */
 static inline uint64_t read64(const unsigned char *p) {
     return read32(p) | read32(p + 4) << 32;
 }
 
-/** The raw CRC-32 state after the 8 bytes of `word`, read from a zero state: one slice-by-8 step. */
+/**
+ * One slice-by-8 step: the raw CRC-32 state after 8 bytes, read from a zero state.
+ *
+ * Parameters:
+ * - `word`: the 8 bytes, the first the lowest.
+ *
+ * Returns:
+ * - `uint32_t`: the raw state after the bytes of `word`.
+ */
 static inline uint32_t step(uint64_t word) {
     uint32_t crc = 0;
 
@@ -598,17 +642,27 @@ static inline uint32_t step(uint64_t word) {
 }
 
 /**
- * The CRC-32 of `size` bytes at `data`, continued from `crc`: zlib's `crc32(crc, data, size)`. Start with 0; passing
- * the previous result chains, so `update(update(0, a, n), b, m)` is the CRC of `a` followed by `b`. `data` may be null
- * when `size` is 0. The target files of std::hash::crc32 have this name and signature. It costs a call. On x86-64, from
- * 16 bytes, a test of the processor's features, which the runtime library reads once at startup (none when the flags
- * enable VPCLMULQDQ and AVX-512 or the build defines `COVE_STD_NO_RUNTIME_SIMD`, which runs the fold the flags enable),
- * then a carry-less-multiply fold 512, 256 or 128 bits wide, the widest the processor runs (the portable code below 16
- * bytes or without PCLMULQDQ): two multiply instructions per register of the width, four registers a step once the
- * input is four registers long, a Barrett reduction to 32 bits and the tables for the last 15 bytes at most. On AArch64
- * built with the CRC extension (`-march=armv8-a+crc`), one CRC32 instruction per 8 bytes and per remaining byte.
- * Otherwise, this module's braid: per 24 bytes three 8-byte loads and 24 table loads in three independent chains, then
- * slice-by-8 for the last block and the tail, one table load per remaining byte. The tables take 16 KiB, read-only.
+ * Continues a CRC-32 over more bytes: zlib's `crc32(crc, data, size)`. The target files of `std::hash::crc32` have
+ * this name and signature.
+ *
+ * Parameters:
+ * - `crc`: the CRC-32 of the bytes before, 0 to start; passing the previous result chains, so
+ *   `update(update(0, a, n), b, m)` is the CRC of `a` followed by `b`.
+ * - `data`: the bytes; may be null when `size` is 0.
+ * - `size`: their count.
+ *
+ * Returns:
+ * - `uint32_t`: the CRC-32 of the bytes before and the `size` bytes at `data`.
+ *
+ * It costs a call. On x86-64, from 16 bytes, a test of the processor's features, which the runtime library reads once
+ * at startup (none when the flags enable VPCLMULQDQ and AVX-512 or the build defines `COVE_STD_NO_RUNTIME_SIMD`, which
+ * runs the fold the flags enable), then a carry-less-multiply fold 512, 256 or 128 bits wide, the widest the processor
+ * runs (the portable code below 16 bytes or without PCLMULQDQ): two multiply instructions per register of the width,
+ * four registers a step once the input is four registers long, a Barrett reduction to 32 bits and the tables for the
+ * last 15 bytes at most. On AArch64 built with the CRC extension (`-march=armv8-a+crc`), one CRC32 instruction per 8
+ * bytes and per remaining byte. Otherwise, this module's braid: per 24 bytes three 8-byte loads and 24 table loads in
+ * three independent chains, then slice-by-8 for the last block and the tail, one table load per remaining byte. The
+ * tables take 16 KiB, read-only.
  */
 uint32_t update(uint32_t crc, const void *data, size_t size) {
     const unsigned char *p = data;

@@ -2,9 +2,15 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::hash::crc32 on x86-64: zlib's CRC-32, folded with carry-less multiplies 128, 256 or 512 bits wide (PCLMULQDQ,
-// VPCLMULQDQ with AVX2, VPCLMULQDQ with AVX-512F), the widest this processor runs, else std::hash::crc32::portable's
-// tables; see docs/std/hash.md and the Instruction sets section of docs/build/compiling.md in the Cove repository.
+/**
+ * On x86-64, `std::hash::crc32` folds 16 bytes or more with carry-less multiplies 128, 256 or 512 bits wide
+ * (PCLMULQDQ, VPCLMULQDQ with AVX2, VPCLMULQDQ with AVX-512F), the widest this processor runs, else it runs
+ * `std::hash::crc32::portable`'s tables.
+ *
+ * See: [std::hash](https://covelang.org/std/hash/), [std::hash::crc32](https://covelang.org/api/std/hash/crc32/), and
+ * the Instruction sets section of [Compiling](https://covelang.org/build/compiling/).
+ */
+
 // Every build compiles all three folds, each for the instructions it names. The fold is a constant when the build's
 // flags enable VPCLMULQDQ and AVX-512 or define COVE_STD_NO_RUNTIME_SIMD, which leaves the fold the flags enable, if
 // any; otherwise update asks the processor which to run. The folding follows Intel's "Fast CRC Computation for Generic
@@ -42,27 +48,27 @@ static constexpr int64_t P_X = 0x1DB710641;           // P itself, reflected: Ba
 static constexpr int64_t U_PRIME = 0x1F7011641;       // floor(x^64 / P), reflected: Barrett's multiplier
 
 /**
- * The ways update reads 16 bytes or more, narrowest first, so a wider fold compares greater; this file's own, not part
- * of the leaf's API.
+ * The ways `update` reads 16 bytes or more, narrowest first, so a wider fold compares greater; this file's own, not
+ * part of the leaf's API.
  */
 enum _Fold {
-    _NO_FOLD,     // no PCLMULQDQ: std::hash::crc32::portable's tables
-    _FOLD_128,    // PCLMULQDQ: fold_128
-    _FOLD_256,    // VPCLMULQDQ and AVX2: fold_256
-    _FOLD_512,    // VPCLMULQDQ and AVX-512F: fold_512
+    _NO_FOLD,     // no PCLMULQDQ: `std::hash::crc32::portable`'s tables
+    _FOLD_128,    // PCLMULQDQ: `fold_128`
+    _FOLD_256,    // VPCLMULQDQ and AVX2: `fold_256`
+    _FOLD_512,    // VPCLMULQDQ and AVX-512F: `fold_512`
 };
 
 #if defined(__VPCLMULQDQ__) && defined(__AVX512F__)
 /**
  * The widest fold the build's flags enable: VPCLMULQDQ with AVX-512F, the widest this file has, which no
- * -march=x86-64-vN level enables, so a processor without them cannot run this build.
+ * `-march=x86-64-vN` level enables, so a processor without them cannot run this build.
  */
 static constexpr _Fold FLAGS_FOLD = _FOLD_512;
 #elif defined(__VPCLMULQDQ__) && defined(__AVX2__)
 /** The widest fold the build's flags enable: VPCLMULQDQ with AVX2, without AVX-512F. */
 static constexpr _Fold FLAGS_FOLD = _FOLD_256;
 #elif defined(__PCLMUL__)
-/** The widest fold the build's flags enable: PCLMULQDQ (-mpclmul), without VPCLMULQDQ. */
+/** The widest fold the build's flags enable: PCLMULQDQ (`-mpclmul`), without VPCLMULQDQ. */
 static constexpr _Fold FLAGS_FOLD = _FOLD_128;
 #else
 /** The widest fold the build's flags enable: none, as they do not enable PCLMULQDQ. */
@@ -70,9 +76,14 @@ static constexpr _Fold FLAGS_FOLD = _NO_FOLD;
 #endif
 
 /**
- * The fold update runs: `FLAGS_FOLD` when the flags enable the 512-bit fold, the widest, or the build defines
- * COVE_STD_NO_RUNTIME_SIMD; else the widest this processor runs, read from the features the runtime library reads once
- * at startup, so each call costs a few loads and tests. A processor that runs the build has at least the flags' fold.
+ * Chooses the fold `update` runs. A processor that runs the build has at least the flags' fold.
+ *
+ * Returns:
+ * - `_Fold`: `FLAGS_FOLD` when the flags enable the 512-bit fold, the widest, or the build defines
+ *   `COVE_STD_NO_RUNTIME_SIMD`; else the widest this processor runs, read from the features the runtime library reads
+ *   once at startup.
+ *
+ * Where the processor decides, each call costs a few loads and tests.
  */
 static inline _Fold fold_kind() {
 #if (defined(__VPCLMULQDQ__) && defined(__AVX512F__)) || defined(COVE_STD_NO_RUNTIME_SIMD)
@@ -90,14 +101,30 @@ static inline _Fold fold_kind() {
 #endif
 }
 
-/** The 16 bytes at `p`, which need no alignment. */
+/**
+ * Loads 16 bytes.
+ *
+ * Parameters:
+ * - `p`: the first byte, which needs no alignment.
+ *
+ * Returns:
+ * - `__m128i`: the 16 bytes at `p`.
+ */
 [[gnu::target("pclmul,sse4.1")]] static inline __m128i load16(const unsigned char *p) {
     return _mm_loadu_si128((const __m128i *)(const void *)p);
 }
 
 /**
- * `a` carried forward by the distance `k`'s constants stand for, xored into `b`: `a`'s low half multiplied by `k`'s
- * low half and its high half by `k`'s high half, without carries.
+ * Carries 16 bytes forward by a distance and xors them into the 16 bytes there: `a`'s low half multiplied by `k`'s low
+ * half and its high half by `k`'s high half, without carries.
+ *
+ * Parameters:
+ * - `a`: the 16 bytes to carry forward.
+ * - `b`: the 16 bytes at the distance.
+ * - `k`: the constants of the distance, low and high.
+ *
+ * Returns:
+ * - `__m128i`: `a` carried forward by the distance `k`'s constants stand for, xored into `b`.
  */
 [[gnu::target("pclmul,sse4.1")]] static inline __m128i fold16(__m128i a, __m128i b, __m128i k) {
     // 0x00: the low halves of both; 0x11: the high halves of both
@@ -105,9 +132,16 @@ static inline _Fold fold_kind() {
 }
 
 /**
- * The CRC-32 of the bytes `x` stands for followed by `size` bytes at `p`: their 16-byte blocks folded into `x`, then
- * `x` reduced to 32 bits by a Barrett reduction, as crc32fast's `reduce_128_to_crc`, then the tables for the 0 to 15
- * bytes left.
+ * Finishes a fold: the remaining 16-byte blocks folded into the state, then the state reduced to 32 bits by a Barrett
+ * reduction, as crc32fast's `reduce_128_to_crc`, then the tables for the 0 to 15 bytes left.
+ *
+ * Parameters:
+ * - `x`: the folded state of the bytes before.
+ * - `p`: the bytes left.
+ * - `size`: their count.
+ *
+ * Returns:
+ * - `uint32_t`: the CRC-32 of the bytes `x` stands for followed by the `size` bytes at `p`.
  */
 [[gnu::target("pclmul,sse4.1")]] static uint32_t finish(__m128i x, const unsigned char *p, size_t size) {
     __m128i k128 = _mm_set_epi64x(K128_HIGH, K128_LOW);
@@ -133,8 +167,16 @@ static inline _Fold fold_kind() {
 }
 
 /**
- * `update(crc, p, size)` for a `size` of 16 or more, by 128-bit carry-less multiplies: one 16-byte lane, four from 64
- * bytes, each folded 64 bytes ahead a step, then folded into one, then `finish`.
+ * `update(crc, p, size)` by 128-bit carry-less multiplies: one 16-byte lane, four from 64 bytes, each folded 64 bytes
+ * ahead a step, then folded into one, then `finish`.
+ *
+ * Parameters:
+ * - `crc`: the CRC-32 of the bytes before, as `update` takes it.
+ * - `p`: the bytes.
+ * - `size`: their count, 16 or more.
+ *
+ * Returns:
+ * - `uint32_t`: the CRC-32, as `update` returns it.
  */
 [[gnu::target("pclmul,sse4.1")]] static uint32_t fold_128(uint32_t crc, const unsigned char *p, size_t size) {
     // The raw state, the complement of zlib's, xored into the first 4 bytes.
@@ -164,12 +206,31 @@ static inline _Fold fold_kind() {
     return finish(x, p, size);
 }
 
-/** The 32 bytes at `p`, which need no alignment. */
+/**
+ * Loads 32 bytes.
+ *
+ * Parameters:
+ * - `p`: the first byte, which needs no alignment.
+ *
+ * Returns:
+ * - `__m256i`: the 32 bytes at `p`.
+ */
 [[gnu::target("avx2,vpclmulqdq")]] static inline __m256i load32(const unsigned char *p) {
     return _mm256_loadu_si256((const __m256i *)(const void *)p);
 }
 
-/** Both 16-byte lanes of `a` carried forward by the distance `k`'s constants stand for, xored into `b`. */
+/**
+ * Carries both 16-byte lanes of a register forward by a distance and xors them into the register there, as `fold16`
+ * does for one.
+ *
+ * Parameters:
+ * - `a`: the lanes to carry forward.
+ * - `b`: the lanes at the distance.
+ * - `k`: the constants of the distance, low and high, in each lane.
+ *
+ * Returns:
+ * - `__m256i`: both lanes of `a` carried forward by the distance `k`'s constants stand for, xored into `b`.
+ */
 [[gnu::target("avx2,vpclmulqdq")]] static inline __m256i fold32(__m256i a, __m256i b, __m256i k) {
     __m256i low = _mm256_clmulepi64_epi128(a, k, 0x00);     // 0x00: the low halves of both
     __m256i high = _mm256_clmulepi64_epi128(a, k, 0x11);    // 0x11: the high halves of both
@@ -178,8 +239,16 @@ static inline _Fold fold_kind() {
 }
 
 /**
- * `update(crc, p, size)` for a `size` of 16 or more, by 256-bit carry-less multiplies: `fold_128` below 32 bytes, else
- * one register, four from 128 bytes, then its two lanes folded into one, then `finish`.
+ * `update(crc, p, size)` by 256-bit carry-less multiplies: `fold_128` below 32 bytes, else one register, four from 128
+ * bytes, then its two lanes folded into one, then `finish`.
+ *
+ * Parameters:
+ * - `crc`: the CRC-32 of the bytes before, as `update` takes it.
+ * - `p`: the bytes.
+ * - `size`: their count, 16 or more.
+ *
+ * Returns:
+ * - `uint32_t`: the CRC-32, as `update` returns it.
  */
 [[gnu::target("avx2,vpclmulqdq")]] static uint32_t fold_256(uint32_t crc, const unsigned char *p, size_t size) {
     // VPCLMULQDQ implies PCLMULQDQ, and AVX2 SSE4.1: what fold16 and finish need, so they inline here, and in fold_512.
@@ -220,12 +289,31 @@ static inline _Fold fold_kind() {
     return finish(fold16(_mm256_castsi256_si128(v), _mm256_extracti128_si256(v, 1), k128), p, size);
 }
 
-/** The 64 bytes at `p`, which need no alignment. */
+/**
+ * Loads 64 bytes.
+ *
+ * Parameters:
+ * - `p`: the first byte, which needs no alignment.
+ *
+ * Returns:
+ * - `__m512i`: the 64 bytes at `p`.
+ */
 [[gnu::target("avx512f,vpclmulqdq")]] static inline __m512i load64(const unsigned char *p) {
     return _mm512_loadu_si512((const void *)p);
 }
 
-/** The four 16-byte lanes of `a` carried forward by the distance `k`'s constants stand for, xored into `b`. */
+/**
+ * Carries the four 16-byte lanes of a register forward by a distance and xors them into the register there, as
+ * `fold16` does for one.
+ *
+ * Parameters:
+ * - `a`: the lanes to carry forward.
+ * - `b`: the lanes at the distance.
+ * - `k`: the constants of the distance, low and high, in each lane.
+ *
+ * Returns:
+ * - `__m512i`: the four lanes of `a` carried forward by the distance `k`'s constants stand for, xored into `b`.
+ */
 [[gnu::target("avx512f,vpclmulqdq")]] static inline __m512i fold64(__m512i a, __m512i b, __m512i k) {
     __m512i low = _mm512_clmulepi64_epi128(a, k, 0x00);     // 0x00: the low halves of both
     __m512i high = _mm512_clmulepi64_epi128(a, k, 0x11);    // 0x11: the high halves of both
@@ -234,8 +322,16 @@ static inline _Fold fold_kind() {
 }
 
 /**
- * `update(crc, p, size)` for a `size` of 16 or more, by 512-bit carry-less multiplies: `fold_256` below 64 bytes, else
- * one register, four from 256 bytes, then its four lanes folded into one, then `finish`.
+ * `update(crc, p, size)` by 512-bit carry-less multiplies: `fold_256` below 64 bytes, else one register, four from 256
+ * bytes, then its four lanes folded into one, then `finish`.
+ *
+ * Parameters:
+ * - `crc`: the CRC-32 of the bytes before, as `update` takes it.
+ * - `p`: the bytes.
+ * - `size`: their count, 16 or more.
+ *
+ * Returns:
+ * - `uint32_t`: the CRC-32, as `update` returns it.
  */
 [[gnu::target("avx512f,vpclmulqdq")]] static uint32_t fold_512(uint32_t crc, const unsigned char *p, size_t size) {
     if (size < 64) {
@@ -282,10 +378,17 @@ static inline _Fold fold_kind() {
 }
 
 /**
- * The CRC-32 of `size` bytes at `data`, continued from `crc`: zlib's `crc32(crc, data, size)`. Start with 0; passing
- * the previous result chains, so `update(update(0, a, n), b, m)` is the CRC of `a` followed by `b`. `data` may be null
- * when `size` is 0. The same as std::hash::crc32::portable's, folded with carry-less multiplies 128, 256 or 512 bits
- * wide, the widest this processor runs, from 16 bytes.
+ * Continues a CRC-32 over more bytes: zlib's `crc32(crc, data, size)`. The same as `std::hash::crc32::portable`'s,
+ * folded with carry-less multiplies 128, 256 or 512 bits wide, the widest this processor runs, from 16 bytes.
+ *
+ * Parameters:
+ * - `crc`: the CRC-32 of the bytes before, 0 to start; passing the previous result chains, so
+ *   `update(update(0, a, n), b, m)` is the CRC of `a` followed by `b`.
+ * - `data`: the bytes; may be null when `size` is 0.
+ * - `size`: their count.
+ *
+ * Returns:
+ * - `uint32_t`: the CRC-32 of the bytes before and the `size` bytes at `data`.
  */
 uint32_t update(uint32_t crc, const void *data, size_t size) {
     // 16: one block, the least a fold reads
