@@ -45,20 +45,7 @@ To write a number to a stream, format it into a buffer and write that as a `Str`
 `stdout.write((io::Str){ text, len })`, or append it to a [`Builder`](#builders-and-writers) or write it through a
 writer.
 
-| Function | Does |
-| --- | --- |
-| `format_int(out, value)` | writes the `int64_t` `value` in decimal, with `-` when negative: at most 20 bytes, then a null; returns the length without the null |
-| `format_uint(out, value)` | writes the `uint64_t` `value` in decimal: at most 20 bytes, then a null; returns the length |
-| `format_double(out, value)` | writes the shortest decimal that reads back as `value`, the closest such: at most 24 bytes, then a null; returns the length |
-| `format_float(out, value)` | as `format_double`, for a `float`: at most 15 bytes, then a null; returns the length |
-| `append_int(s, value)` | appends `format_int`'s text to the `String` at `s`; `String::append`'s `Error`, with the string unchanged on failure |
-| `append_uint(s, value)` | appends `format_uint`'s text, as `append_int` does |
-| `append_double(s, value)` | appends `format_double`'s text, as `append_int` does |
-| `append_float(s, value)` | appends `format_float`'s text, as `append_int` does |
-| `BUFFER_SIZE` | 32, the bytes every `format_` function may write at `out` |
-| `b.append_int(value)`, `b.append_uint(value)`, `b.append_double(value)`, `b.append_float(value)` | appends the `format_` function's text to the `Builder` `b`, as `Builder::append` does ([below](#builders-and-writers)) |
-| `b.printf(format, ...)` | appends what `vsnprintf` writes for `format` and its arguments to the `Builder` `b` ([below](#formatted-appends)) |
-| `w.write_int(value)`, `w.write_uint(value)`, `w.write_double(value)`, `w.write_float(value)` | writes the `format_` function's text to the `Writer` `w`: its first failure, or success ([below](#builders-and-writers)) |
+[The `std::fmt` reference](../api/std/fmt.md) gives each function and method with what it does and costs.
 
 An `int` or `unsigned` argument converts to `int64_t` or `uint64_t` implicitly; there are no narrower versions.
 
@@ -105,17 +92,9 @@ A caller who needs a C or Cove float literal, where `100` would be an integer, c
 
 ## Cost
 
-| Function | Cost |
-| --- | --- |
-| `format_uint` | a `clz`, a multiply, a table compare, then per four digits a divide by 10,000 (a multiply and a shift), a multiply and a shift that split them into two pairs, and two 2-byte copies; then at most one pair and the last one or two digits; no allocation, locale or check |
-| `format_int` | `format_uint` plus a sign test and a store |
-| `format_double` | the bit split; for a normal value, two 64×64→128-bit multiplies against a 10,672-byte table of powers of ten, one more by 10, and a few compares; the digits by three multiplies per 8 of them; copies of at most 17 bytes; a subnormal adds a multiply by 10 per digit it lacks |
-| `format_float` | as `format_double`, with one 64×64→128-bit multiply against the table and a 64-bit one by 10 |
-| `append_*` | the `format_` function into a buffer on the stack, then `String::append`, which allocates only to grow, doubling |
-| `Builder`'s `append_*` | with room for `BUFFER_SIZE` bytes, the `format_` function straight into the builder's room and an add; near the end of the room, as `append_*` with `Builder::append` |
-| `Writer`'s `write_*` | the `format_` function into a buffer on the stack, then one write: an indirect call |
-| `b.printf` | a scan of the format, copying literal runs into the builder while it scans; per conversion it reads itself, a `va_arg` and an append; at any other conversion, `vsnprintf` for the rest of the format, twice when the text does not fit the room ([below](#formatted-appends)) |
-| importing `std::fmt` | the table links into the executable unless link-time optimization drops it unused, as the release profile's default `lto = true` does; nothing runs at startup |
+[The reference](../api/std/fmt.md) gives each function's cost. Importing `std::fmt` links its table of powers of ten
+into the executable unless link-time optimization drops it unused, as the release profile's default `lto = true` does;
+nothing runs at startup.
 
 At default flags in [How std compares](../performance/results.md), `format_int` takes 4.88 ns where `snprintf`'s
 `%lld` takes 26.10, and `format_double` 16.48 ns where `%.17g` takes 312.14, each pair measured together.
@@ -130,12 +109,7 @@ digits than needed: `0.10000000000000001` for `0.1`.
 imports `std::string`, which cannot import it back. They take the `int64_t`, `uint64_t`, `double` or `float` that the
 `format_` functions take.
 
-| Method | Does | Result |
-| --- | --- | --- |
-| `b.append_int(v)`, `b.append_uint(v)` | appends `format_int`'s or `format_uint`'s text, as `Builder::append` does: nothing once a failure is kept, and a growth that fails keeps `OUT_OF_MEMORY` | |
-| `b.append_double(v)`, `b.append_float(v)` | appends `format_double`'s or `format_float`'s text, likewise | |
-| `b.printf(format, ...)` | appends the bytes `vsnprintf` writes for `format` and its arguments, unless a failure is kept ([below](#formatted-appends)) | |
-| `w.write_int(v)`, `w.write_uint(v)`, `w.write_double(v)`, `w.write_float(v)` | writes the `format_` function's text in one write: the writer's first failure, or success | discardable |
+[The reference](../api/std/fmt.md#impl-Builder) gives each method.
 
 ```cove
 // report.cove
@@ -270,12 +244,7 @@ It prints:
 16 6.02e+23
 ```
 
-| Function | Does |
-| --- | --- |
-| `parse_int(text, base)` | the `int64_t` that all of `text` spells in `base`, 2 to 36: an optional `-`, then digits, the letters past 9 in either case |
-| `parse_uint(text, base)` | as `parse_int`, for `uint64_t`, with no sign |
-| `parse_double(text)` | the `double` nearest the decimal number all of `text` spells, half to even |
-| `parse_float(text)` | as `parse_double`, for a `float`, rounded once, straight to `float` |
+[The reference](../api/std/fmt.md#parse_uint) gives each parsing function.
 
 The whole `Str` must be the number: anything before or after it is an error, and the functions do not report how much
 they read. A tokenizer finds a number's end first, then parses that slice. No prefix is read (`0x`, `0b`, `0`), so the
@@ -327,13 +296,8 @@ zero with no error.
 
 ### Cost of parsing
 
-| Function | Cost |
-| --- | --- |
-| `parse_uint` | one pass; in base 10 with 1 to 19 digits, eight digits per step while eight are left and all are digits (SWAR: a test and three multiplies), then per digit a test, a multiply and an add, and one compare with the limit at the end; in other bases and longer texts, per digit a digit test and a 64×64→128-bit multiply-add; no allocation or locale; a compare of the base, and the base `assert` in builds with asserts |
-| `parse_int` | `parse_uint`'s, plus a sign test |
-| `parse_double` | one pass over the text, eight digits per step after the point (SWAR: a test and three multiplies); one 64×64→128-bit multiply against the table of powers of ten, a second when the first's low bits are all ones; no allocation, locale or floating-point instruction. More than 19 significant digits: a second such conversion, and when the two differ, the exact path: about 700 bytes of stack and big-integer arithmetic over the digits down to the halfway point's last, at most 768, about 0.5 µs for 781-digit texts near a halfway point, where glibc's `strtod` took 1.0 µs, in plan `std-parsing-follow-ups`'s measurements (2026-12-05) |
-| `parse_float` | as `parse_double`, with at most 113 digits on the exact path |
-| importing `std::fmt` | the table of powers of ten holds 667 powers, from 10^-342 to 10^324, 10,672 bytes, which parsing shares with formatting |
+[The reference](../api/std/fmt.md#parse_uint) gives each function's cost. The table of powers of ten holds 667 powers,
+from 10^-342 to 10^324, 10,672 bytes, which parsing shares with formatting.
 
 At default flags in [How std compares](../performance/results.md), `parse_double` takes 15.72 ns where `strtod` takes
 94.07, and `parse_int` 5.74 ns where `strtoll` takes 12.21, each pair measured together. On 64 texts of 781 digits,
