@@ -162,7 +162,7 @@ Methods of `String`:
   30 inline bytes would not: with gcc 13, building strings from three pieces of 1 to 12 bytes, a third of them past 22
   bytes, took 1.7 times as long at `-O2` (1.5 times with LTO) as with 30 inline bytes and no allocator, in
   plan `string-update`'s measurements (2026-11-23, gcc 13.3 and clang 18.1). A larger
-  `String` was measured and not chosen ([rationale](../rationale.md#the-standard-library)).
+  `String` was measured and not chosen ([rationale](../rationale/the-standard-library.md)).
 - `len()`, `capacity()`, `data()`, `data_mut()`, `as_str()`, `set_len()`, `append()` and `append_byte()` test bit 0 of
   `_alloc` with `__builtin_expect`, which hints that the bytes are inline: without the hint, clang made the test a
   conditional move that read the heap fields over inline bytes just written, 1.5 to 4 times slower on short strings in

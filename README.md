@@ -53,36 +53,36 @@ $ cove run counter.cove
 
 ## Features
 
-- Modules: one file is one module, with generated headers and no name prefixes ([why](docs/rationale.md#modules)); export lines pass on what a module imports, a module, a C header or names ([why](docs/rationale.md#export-lines)).
-- Methods: `impl` blocks attach functions to a struct, a built-in type such as `int` or a pointer type such as `char *`, and `x.m()` calls them ([why](docs/rationale.md#methods-and-impl-blocks)).
-- Traits: compile-time contracts, checked by the compiler ([why](docs/rationale.md#traits)).
-- Const methods: `int len() const` takes `self` as a pointer to `const`, so it works on `const` values ([why](docs/rationale.md#const-methods)).
-- Dot through pointers: `.` works on values and pointers at any depth ([why](docs/rationale.md#dot-through-pointers)).
-- Null-safe access: `p?.next?.count ?? 0` tests each pointer once, with no runtime ([why](docs/rationale.md#null-safe-access)).
-- Composition: `compose` promotes a struct's members and methods ([why](docs/rationale.md#composition)).
-- Must-use results: ignoring a result is a warning by default ([why](docs/rationale.md#must-use-results)).
-- Multiple return values: `(int, Error) f()` instead of out-parameters ([why](docs/rationale.md#multiple-return-values)).
-- Deferred statements: `defer free(p);` runs when the block is left, at its end or by `return`, `break`, `continue` or `goto`, copied to each exit with no runtime ([why](docs/rationale.md#deferred-statements)).
-- C headers: `import c "stdio.h";` reads a header, with typed macros, function-like ones included, whose arguments are checked as C uses them, and methods on C structs ([why](docs/rationale.md#c-headers)).
-- No macros of your own: a Cove file has no `#define`; `constexpr`, `enum`, `inline` functions, generics and `typedef` do its jobs, and a macro that has to stay one lives in a C header ([why](docs/rationale.md#no-macros-of-your-own)).
-- Checked names and calls: `cove check`, and so the editor, reports a name nothing declares and a wrong number of arguments, asking the C compiler about builtins such as `__builtin_expect` ([why](docs/rationale.md#checked-names-and-calls)).
-- Target files: `group.x86_64.cove` replaces `group.cove` when the build targets x86-64, so a module can use one architecture's intrinsics and still build elsewhere ([why](docs/rationale.md#target-files)).
-- Inlining: `inline` and `[[inline]]` place bodies for the C compiler to inline ([why](docs/rationale.md#inlining)).
-- Named variadic parameters: `...args` forwards variable arguments without writing a `v` twin ([why](docs/rationale.md#named-variadic-parameters)).
-- String literals as `Str`: `"…"` becomes a pointer and a length where a `Str` is wanted ([why](docs/rationale.md#string-literals-as-str)).
-- Arrays as slices: an array converts to a `Slice<T>` where one is wanted, `x[a:b]` gives a sub-slice, and `s[i]` and `x[a:b]` are checked in every build ([why](docs/rationale.md#arrays-as-slices)).
-- 128-bit integers: `int128_t` and `uint128_t` are built in, and C's `__int128` works, so a 64×64→128-bit multiply is one instruction ([why](docs/rationale.md#128-bit-integers)).
-- Vector types: `float<4>` is a SIMD vector with C's operators, `v.xyz` swizzles, `(float<4>){ v.xyz, 1 }` and one `bool` from `==`, lowered to the C compiler's vector extension ([why](docs/rationale.md#vector-types)).
-- Generics: `struct Stack<T>`, `max<T>(…)` and `impl<T> Stack<T>`, one copy per type, with no `void *`, and trait bounds such as `T: ops::Ord`, whose operators work on structs through an impl ([why](docs/rationale.md#generics)).
-- Supported C: a fixed list of C23, and an error naming the form to write for everything else, so every construct a file holds is one Cove's checks read ([why](docs/rationale.md#supported-c)).
-- Syntax changes: a few C forms are rejected so the rest parses without guessing ([why](docs/rationale.md#syntax-changes)).
-- Inner braces: each nested struct, union, array or vector in a brace list has its own braces, and leaving them out is an error that shows them ([why](docs/rationale.md#inner-braces)).
-- Tests: `[[test]]` functions beside the code, run by `cove test` ([why](docs/rationale.md#tests)), and benchmarks beside them, run by `cove test --bench` ([why](docs/rationale.md#benchmarks)), with no framework and no cost to a normal build, mocks of any function, C ones included, and access to statics ([why](docs/rationale.md#mocks)).
-- Exact parameters: `[[exact]]` makes a call that would convert an argument an error, so `test::equal<int>` of a `size_t` does not compile, while `test::equal<uint8_t>(b, UINT8_MAX)` does ([why](docs/rationale.md#exact-parameters)).
-- Scripts: a file whose first line is `#!/usr/bin/env -S cove run` runs as `./tool`, and runs again without the C compiler until it changes ([why](docs/rationale.md#scripts)).
+- Modules: one file is one module, with generated headers and no name prefixes ([why](docs/rationale/modules.md)); export lines pass on what a module imports, a module, a C header or names ([why](docs/rationale/export-lines.md)).
+- Methods: `impl` blocks attach functions to a struct, a built-in type such as `int` or a pointer type such as `char *`, and `x.m()` calls them ([why](docs/rationale/methods-and-impl-blocks.md)).
+- Traits: compile-time contracts, checked by the compiler ([why](docs/rationale/traits.md)).
+- Const methods: `int len() const` takes `self` as a pointer to `const`, so it works on `const` values ([why](docs/rationale/const-methods.md)).
+- Dot through pointers: `.` works on values and pointers at any depth ([why](docs/rationale/dot-through-pointers.md)).
+- Null-safe access: `p?.next?.count ?? 0` tests each pointer once, with no runtime ([why](docs/rationale/null-safe-access.md)).
+- Composition: `compose` promotes a struct's members and methods ([why](docs/rationale/composition.md)).
+- Must-use results: ignoring a result is a warning by default ([why](docs/rationale/must-use-results.md)).
+- Multiple return values: `(int, Error) f()` instead of out-parameters ([why](docs/rationale/multiple-return-values.md)).
+- Deferred statements: `defer free(p);` runs when the block is left, at its end or by `return`, `break`, `continue` or `goto`, copied to each exit with no runtime ([why](docs/rationale/deferred-statements.md)).
+- C headers: `import c "stdio.h";` reads a header, with typed macros, function-like ones included, whose arguments are checked as C uses them, and methods on C structs ([why](docs/rationale/c-headers.md)).
+- No macros of your own: a Cove file has no `#define`; `constexpr`, `enum`, `inline` functions, generics and `typedef` do its jobs, and a macro that has to stay one lives in a C header ([why](docs/rationale/no-macros-of-your-own.md)).
+- Checked names and calls: `cove check`, and so the editor, reports a name nothing declares and a wrong number of arguments, asking the C compiler about builtins such as `__builtin_expect` ([why](docs/rationale/checked-names-and-calls.md)).
+- Target files: `group.x86_64.cove` replaces `group.cove` when the build targets x86-64, so a module can use one architecture's intrinsics and still build elsewhere ([why](docs/rationale/target-files.md)).
+- Inlining: `inline` and `[[inline]]` place bodies for the C compiler to inline ([why](docs/rationale/inlining.md)).
+- Named variadic parameters: `...args` forwards variable arguments without writing a `v` twin ([why](docs/rationale/named-variadic-parameters.md)).
+- String literals as `Str`: `"…"` becomes a pointer and a length where a `Str` is wanted ([why](docs/rationale/string-literals-as-str.md)).
+- Arrays as slices: an array converts to a `Slice<T>` where one is wanted, `x[a:b]` gives a sub-slice, and `s[i]` and `x[a:b]` are checked in every build ([why](docs/rationale/arrays-as-slices.md)).
+- 128-bit integers: `int128_t` and `uint128_t` are built in, and C's `__int128` works, so a 64×64→128-bit multiply is one instruction ([why](docs/rationale/128-bit-integers.md)).
+- Vector types: `float<4>` is a SIMD vector with C's operators, `v.xyz` swizzles, `(float<4>){ v.xyz, 1 }` and one `bool` from `==`, lowered to the C compiler's vector extension ([why](docs/rationale/vector-types.md)).
+- Generics: `struct Stack<T>`, `max<T>(…)` and `impl<T> Stack<T>`, one copy per type, with no `void *`, and trait bounds such as `T: ops::Ord`, whose operators work on structs through an impl ([why](docs/rationale/generics.md)).
+- Supported C: a fixed list of C23, and an error naming the form to write for everything else, so every construct a file holds is one Cove's checks read ([why](docs/rationale/supported-c.md)).
+- Syntax changes: a few C forms are rejected so the rest parses without guessing ([why](docs/rationale/syntax-changes.md)).
+- Inner braces: each nested struct, union, array or vector in a brace list has its own braces, and leaving them out is an error that shows them ([why](docs/rationale/inner-braces.md)).
+- Tests: `[[test]]` functions beside the code, run by `cove test` ([why](docs/rationale/tests.md)), and benchmarks beside them, run by `cove test --bench` ([why](docs/rationale/benchmarks.md)), with no framework and no cost to a normal build, mocks of any function, C ones included, and access to statics ([why](docs/rationale/mocks.md)).
+- Exact parameters: `[[exact]]` makes a call that would convert an argument an error, so `test::equal<int>` of a `size_t` does not compile, while `test::equal<uint8_t>(b, UINT8_MAX)` does ([why](docs/rationale/exact-parameters.md)).
+- Scripts: a file whose first line is `#!/usr/bin/env -S cove run` runs as `./tool`, and runs again without the C compiler until it changes ([why](docs/rationale/scripts.md)).
 - Watching: `cove run --watch` builds and restarts the program, and `cove test --watch` runs the tests, each time a source file changes ([how](docs/build.md#watching)).
 - Queries: `cove query callers Point::sum` answers where a name is declared, who uses or calls it, what it calls and what implements it in a few lines, for AI agents that would otherwise grep and read files ([how](docs/build.md#queries)).
-- A standard library that costs what its C calls cost: `std::libc`, `std::types`, `std::io`, `std::fs`, `std::string`, `std::text` with its simdutf binding, `std::error`, `std::mem`, `std::slice`, `std::list`, `std::pool`, `std::heap`, `std::deque`, `std::hash`, `std::sort`, `std::map`, `std::set`, `std::ordered`, `std::bitset`, `std::fmt`, `std::bench` and `std::test` ([why](docs/rationale.md#the-standard-library)).
+- A standard library that costs what its C calls cost: `std::libc`, `std::types`, `std::io`, `std::fs`, `std::string`, `std::text` with its simdutf binding, `std::error`, `std::mem`, `std::slice`, `std::list`, `std::pool`, `std::heap`, `std::deque`, `std::hash`, `std::sort`, `std::map`, `std::set`, `std::ordered`, `std::bitset`, `std::fmt`, `std::bench` and `std::test` ([why](docs/rationale/the-standard-library.md)).
 
 ## Documentation
 

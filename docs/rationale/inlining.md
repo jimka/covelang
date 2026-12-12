@@ -1,0 +1,46 @@
+# Inlining
+
+`inline` on a function lets the compilers of its callers inline it. `[[inline]]` before a statement inlines every Cove call in it, a generic's too. Rules: [spec 7.5](../spec/7-5-inlining.md).
+
+```cove
+// fast.cove
+inline int twice(int x) { return 2 * x; }
+T same<T>(T x) { return x; }
+
+int main() {
+    [[inline]] int a = twice(same<int>(2));
+    return twice(a) - 8;
+}
+```
+```c
+// generated C, abridged
+[[maybe_unused]] static inline int fast__twice__inline__(int x) {
+    return 2 * x;
+}
+[[gnu::always_inline, maybe_unused]] static inline int fast__twice__always_inline__(int x) {
+    return 2 * x;
+}
+[[gnu::always_inline, maybe_unused]] static inline int fast__same__int__always_inline__(int x);
+int main(void) {
+    int a = fast__twice__always_inline__(fast__same__int__always_inline__(2));
+    return fast__twice__inline__(a) - 8;
+}
+[[gnu::always_inline, maybe_unused]] static inline int fast__same__int__always_inline__(int x) {
+    return x;
+}
+```
+
+**Why.** A C compiler can inline only a body it can see, and a function in another `.c` file is invisible to it. Link-time optimization is the exception: a project's release build uses it ([building programs](../build.md#coveproject)), but a debug build and a single file do not. C's own `inline` is easy to get wrong across files. So Cove puts the body in the module's header as a `static inline` copy, and leaves the choice to the compiler.
+
+Forcing belongs to the call: `[[inline]]` calls a copy marked `always_inline`, and an error says when a call cannot be inlined. A generic's call needs forcing as much as another call. The generic's copy in the module lets the compiler inline it, but does not make it, and gcc stops after a number of call sites. So a forced generic call has a copy of its own, and the generic's other calls keep theirs. Cove inlines nothing itself.
+
+Forced calls can lead back to their caller: `ping` forcing `pong` and `pong` forcing `ping`. They would make copies without end, which gcc reports as "function not inlinable" and clang compiles as ordinary calls without a word. So Cove reports each call of the cycle.
+
+**Cost.** Each file that includes the header compiles the copies, a little compile time. At `-O0` each file that calls an `inline` function keeps its own copy. A forced generic call adds one copy per module and list of type arguments. Forced code can be larger and slower, so force only where it pays ([From C to Cove](../from-c.md#inlining-where-it-pays)).
+
+**Not chosen.**
+
+- `inline` as a force: the hint stays a hint, as in C, and force is at the call, where the author knows.
+- C's model, an inline definition in the header and a declaration in the `.c` file: C23 forbids an inline definition with external linkage to use any name with internal linkage. Such a name may be a `static inline` helper of a C header, so bodies that look fine would be rejected. A `static` copy has no such limit.
+- `always_inline` on a generic's one copy: it would force the calls nobody marked.
+- A second, clang-only lowering with attributes on statements: it is worth its code only if the copies become a problem.

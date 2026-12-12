@@ -118,7 +118,7 @@ Rules: [spec 3.6](spec/3-impl-blocks-and-traits.md#36-symbol-names), [spec 7.4](
 
 ## C that Cove rejects
 
-Cove holds a fixed list of C23 ([the rationale](rationale.md#supported-c) explains why, and [the syntax changes](rationale.md#syntax-changes) the rest); the forms ported C meets most:
+Cove holds a fixed list of C23 ([the rationale](rationale/supported-c.md) explains why, and [the syntax changes](rationale/syntax-changes.md) the rest); the forms ported C meets most:
 
 | C you have | Write in Cove | Rule |
 |---|---|---|
@@ -161,103 +161,103 @@ Cove holds a fixed list of C23 ([the rationale](rationale.md#supported-c) explai
 
 | In C | In Cove | Why |
 | --- | --- | --- |
-| `#include "geo.h"` | `import geo;` | [Modules](rationale.md#modules) |
-| `#include "geo.h"` and geo's names used without a prefix | `import geo { * };` | [Modules](rationale.md#modules) |
-| `#include <stdio.h>` | `import c "stdio.h";` | [C headers](rationale.md#c-headers) |
-| `#ifdef _WIN32` around `#include <windows.h>` | The condition and the include in a C header of your own, `import c "platform.h";` | [Supported C](rationale.md#supported-c) |
-| `_Generic` over a value's type | A generic function | [Supported C](rationale.md#supported-c) |
-| An undeclared name or a wrong argument count, found by the C compiler at the build | Found by `cove check`, and shown in the editor as you type | [Checked names and calls](rationale.md#checked-names-and-calls) |
-| An X-macro list, `#include "ops.def"` inside a body with `X` defined around it | A list macro in a header, `#define OPS(X) X(1) X(2)`, expanded in the body as `OPS(CASE)`; an `#include` is an error | [Supported C](rationale.md#supported-c) |
-| `#include <stdio.h>`, `<stdlib.h>`, `<string.h>` … | `import std::libc;` | [The standard library](rationale.md#the-standard-library) |
-| `#include <string.h>` alone | `import std::libc::string;` | [The standard library](rationale.md#the-standard-library) |
-| `#include <stdint.h>` and `<limits.h>` for `int32_t` and `INT32_MAX` | `import std::types;` | [The standard library](rationale.md#the-standard-library) |
-| A macro that expands to a type, `VEC(int) *p = make();` | The same: `p` is a `struct vec_int *`, and `p.n` is `p->n` | [Macro calls](rationale.md#macro-calls) |
-| A statement macro that declares, `DECLARE_COUNTER(hits);` | The same: `hits` is declared, typed | [Macro calls](rationale.md#macro-calls) |
-| `MAX(a)`, or a misspelt member in `offsetof(struct Pair, c)`, found by the C compiler at the build | Found by `cove check`, by how the macro uses each argument | [Checked macro calls](rationale.md#checked-macro-calls) |
-| A local named like a header's macro, `int limit = 0;` beside `#define limit 4`, silently replaced | An error naming the header that defines the macro | [Checked macro calls](rationale.md#checked-macro-calls) |
-| `#define` constants, function-like macros and type macros in a `.c` file | `constexpr` or an `enum`, an `inline` function or a generic, a `typedef`; a macro that has to stay one in a C header | [No macros of your own](rationale.md#no-macros-of-your-own) |
-| A macro a later header `#undef`s or defines again, which an earlier header's macro uses | Each use read, typed and checked with the definition the headers leave; copies and headers keep their module's | [Macros by place](rationale.md#macros-by-place) |
-| A macro a `-D` flag defines, `cc -DBUF=64`, used in the code | The same with `--cflag -DBUF=64` or the project's `cflags`: typed as in C, `BUF` is an `int` | [C headers](rationale.md#c-headers) |
-| `#ifdef FAST` around one definition of a function and `#else` around another | The same: the build's C compiler decides which is read | [Conditional code](rationale.md#conditional-code) |
-| `#if defined(__x86_64__)` around SSE2 code, `#else` a portable version | `group.x86_64.cove` beside `group.cove` | [Target files](rationale.md#target-files) |
-| `fprintf(stdout, "%d\n", n)` | `stdout.printf("%d\n", n)` with `import std::io;` | [The standard library](rationale.md#the-standard-library) |
-| `fopen(path, "r")` and a `NULL` test | `io::File *f, io::Error e = io::open_file(path, io::READ);` and `e.failed()`, with `import std::io;`; `path` a `Str`, `p.to_str()` for a C string | [The standard library](rationale.md#the-standard-library) |
-| `remove(path)` and a test of its result | `fs::Error e = fs::remove(path);` and `e.failed()`, with `import std::fs;` | [The standard library](rationale.md#the-standard-library) |
-| `rename(a, b)` and a test of its result | `fs::Error e = fs::rename(a, b);` and `e.failed()`, with `import std::fs;` | [The standard library](rationale.md#the-standard-library) |
-| `fputs(s, f)`, or `fwrite(s, 1, n, f)` | `f.write(s)` with a `Str`; a C string as `f.write(string::view(p))` | [The standard library](rationale.md#the-standard-library) |
-| `fgets(buf, n, f)`, then `strlen(buf)` | `Str line, io::Error e = f.read_line(buf, sizeof buf);`, or `f.read_line_slice(buf)`, empty at end of file | [The standard library](rationale.md#the-standard-library) |
-| `setvbuf` and many small `fwrite`s | `io::FileWriter w = io::FileWriter::make(f, buf, sizeof buf);`, or `io::FileWriter::over(f, buf)`, `w.write(s)` per piece, then `w.flush()` once | [The standard library](rationale.md#the-standard-library) |
-| `char *buf` grown with `malloc`, `realloc` and `strcat` | `String` with `append`, or `string::Builder`, whose appends keep the first failure for one check at the end, `import std::string;` | [The standard library](rationale.md#the-standard-library) |
-| `snprintf` into a buffer grown by hand, or `open_memstream` and `fprintf` | `b.printf(format, …)` on a `string::Builder`, checked once with `b.error()`, with `import std::fmt;` | [The standard library](rationale.md#the-standard-library) |
-| `strncmp(s, p, strlen(p)) == 0` | `s.starts_with(p)` on a `Str` | [The standard library](rationale.md#the-standard-library) |
-| `strrchr(s, c)` or `memrchr(s, c, n)` | `s.rfind_byte(c)` on a `Str` | [The standard library](rationale.md#the-standard-library) |
-| `strpbrk(s, set)` or `strcspn(s, set)` | `s.find_any(set)` on a `Str` | [The standard library](rationale.md#the-standard-library) |
-| `strdup(s)` | `String t, Error e = String::from(s.to_str(), nullptr);` | [The standard library](rationale.md#the-standard-library) |
-| `strlen(p)` to view a C string | `p.to_str()` | [The standard library](rationale.md#the-standard-library) |
-| A C file run with `tcc -run`, or a shell script that compiles and runs one | `#!/usr/bin/env -S cove run` as its first line, and `chmod +x` | [Scripts](rationale.md#scripts) |
-| `isdigit((unsigned char)c)` | `ascii::is_digit(c)`, `import std::text::ascii;` | [The standard library](rationale.md#the-standard-library) |
-| `-1` and `errno`, or a result through a pointer and an error code | `int n, Error e = f(…);` and `e.failed()`, `import std::error;` | [The standard library](rationale.md#the-standard-library) |
-| Many `malloc`ed nodes freed together, or an obstack | `Node *n = arena.make<Node>();` and `arena.reset(mark)`, `import std::mem::arena;` | [The standard library](rationale.md#the-standard-library) |
-| `strdup` into an obstack, or `obstack_copy` | `Str copy = arena.copy_str(s);`, `import std::mem::arena;` | [The standard library](rationale.md#the-standard-library) |
-| `int *items; size_t n, cap;` grown with `realloc` | `List<int>` with `push`, `import std::list;` | [The standard library](rationale.md#the-standard-library) |
-| `void show(const struct vec *v)`, which can still write `v->items[i]` | `void show(const List<int> *v)` with `*v.at(i)`: read-only; `*v.at_mut(i) = x` needs a `List<int> *` | [The standard library](rationale.md#the-standard-library) |
-| `memmove(&a[i + 1], &a[i], (n - i) * sizeof a[0]); a[i] = x; n++;` after growing | `v.insert(i, x)` on a `List`, and `v.remove(i)` for the reverse | [The standard library](rationale.md#the-standard-library) |
-| `memcpy(&a[n], src, k * sizeof a[0]); n += k;` after growing | `v.extend((Slice<const int>){ src, k })` | [The standard library](rationale.md#the-standard-library) |
-| `void f(const int *a, size_t n)` | `void f(Slice<const int> a)`, called as `f(arr)` or `f(v.as_slice())`, with `a[i]` checked, `import std::slice;` | [Arrays as slices](rationale.md#arrays-as-slices) |
-| `a[i]` past `n`, found by a sanitizer or not at all | `s[i]` on a `Slice`, checked in every build; `s.data[i]` where the index is proven | [Arrays as slices](rationale.md#arrays-as-slices) |
-| `f(&a[i], n - i)` or `f(a + i, j - i)` | `f(a[i:])` or `f(a[i:j])`, checked in every build | [Arrays as slices](rationale.md#arrays-as-slices) |
-| An array of pointers to separately `malloc`ed objects, so pointers to them stay valid | `SegmentedList<T>`, whose `push` returns the element's address, `import std::list;` | [The standard library](rationale.md#the-standard-library) |
-| `struct node *next;` into an array of nodes, or `uint32_t next;` indexes with a hand-written free list | `Handle<Node> next;` into a `Pool<Node>`, `import std::pool;` | [The standard library](rationale.md#the-standard-library) |
-| `crc32(0, buf, len)` from zlib, or a hand-written FNV-1a loop | `crc32::update(0, buf, len)` with `import std::hash::crc32;`, or `hash::rapidhash(buf, len, 0)` with `import std::hash;` | [The standard library](rationale.md#the-standard-library) |
-| `qsort(a, n, sizeof a[0], cmp)` and `bsearch` | `sort::sort<int>(a, n)`, or, on an array, `a[:].sort()`, or `v.as_slice_mut().sort()`, and `size_t i, bool found = sort::search<int>(a, n, key);`, or by a comparator, inlined in its own module or with link-time optimization, `sort::sort_with<Person>(a, n, by_age)` and `sort::search_with<Person, int>(a, n, 42, age_is)`, `import std::sort;` | [The standard library](rationale.md#the-standard-library) |
-| A hand-written binary heap over an array, with sift-up and sift-down | `Heap<Node>` with `push` and `pop`, `import std::heap;`, or `heap::push_last_with` and `heap::pop_to_last_with` by a comparator over your own array | [The standard library](rationale.md#the-standard-library) |
-| `int *buf; size_t head, tail, mask;` grown with `realloc`, a ring buffer used as a queue | `Deque<int>` with `push_back` and `pop_front`, `import std::deque;` | [The standard library](rationale.md#the-standard-library) |
-| `qsort` where equal elements must keep their order, which C does not promise and glibc's merge sort happens to give | `sort::Error e = sort::sort_stable<T>(a, n, nullptr);`, `import std::sort;` | [The standard library](rationale.md#the-standard-library) |
-| `hsearch`, khash's `kh_put`, or a hand-written open-addressing table | `Map<Str, int>` with `m.insert(key)` and `m.get(key)`, `import std::map;` | [The standard library](rationale.md#the-standard-library) |
-| `tsearch` and `tfind`, BSD `tree.h`'s `RB_INSERT`, or a hand-written balanced tree | `OrderedMap<Str, int>` with `m.put(key, v)`, `m.get(key)` and `m.iter_from(key)`, `import std::ordered;` | [The standard library](rationale.md#the-standard-library) |
-| khash's `for (k = kh_begin(h); k != kh_end(h); ++k) if (kh_exist(h, k))`, or glib's `GHashTableIter` | `auto it = m.iter(); for (const Entry<K, V> *e = it.next(); e != nullptr; e = it.next())` | [The standard library](rationale.md#the-standard-library) |
-| `uint64_t bits[(n + 63) / 64]` with `bits[i / 64] \|= 1ull << (i % 64)` and a `__builtin_popcountll` loop | `BitSet` with `s.insert(i)`, `s.contains(i)` and `s.count()`, `import std::bitset;` | [The standard library](rationale.md#the-standard-library) |
-| `snprintf(buf, sizeof buf, "%.17g", x)` | `fmt::format_double(buf, x)`, shortest and exact, into a `char buf[fmt::BUFFER_SIZE]`, with `import std::fmt;` | [The standard library](rationale.md#the-standard-library) |
-| `strtod(s, &end)`, then tests of `errno` and `*end` | `double x, fmt::Error e = fmt::parse_double(text);`, exact and locale-free, with `import std::fmt;` | [The standard library](rationale.md#the-standard-library) |
-| `simdutf_validate_utf8(p, n)` from simdutf's C API | `simdutf::Utf8 text, bool ok = simdutf::validate(s);`, a checked `Utf8` and the valid prefix, `import std::text::simdutf;` | [The standard library](rationale.md#the-standard-library) |
-| `#include "geo.h"` in `shapes.h`, so that `shapes.h`'s includers get geo too | `import geo;` and `export geo;` in `shapes.cove` | [Export lines](rationale.md#export-lines) |
-| `#include "zlib.h"` in `wrap.h`, so that `wrap.h`'s includers get zlib | `export c "zlib.h";` after `import c "zlib.h";` in `wrap.cove` | [Export lines](rationale.md#export-lines) |
-| `geo_distance(a, b)` | `geo::distance(a, b)` | [Modules](rationale.md#modules) |
-| `typedef struct Vec2 Vec2;` | Not needed: `Vec2 v;` just works | [Syntax changes](rationale.md#syntax-changes) |
-| `struct Vec2 { … };` | `struct Vec2 { … }` | [Syntax changes](rationale.md#syntax-changes) |
-| Brace elision, `struct Outer o = { "one", 1, 2 };` with `e`, a struct of two members, first | `Outer o = { { "one", 1 }, 2 };`: leaving out a nested aggregate's braces is an error that names it and shows them; `{0}` stays | [Inner braces](rationale.md#inner-braces) |
-| `int a, b;` | `int a; int b;` | [Syntax changes](rationale.md#syntax-changes) |
-| `vec2_length(&v)` | `v.length()` | [Methods and impl blocks](rationale.md#methods-and-impl-blocks) |
-| `vec2_new(1, 2)` | `Vec2::new(1, 2)` | [Methods and impl blocks](rationale.md#methods-and-impl-blocks) |
-| `size_t vec_len(const Vec *v)`, a function that only reads its struct | `size_t len() const` in `impl Vec` | [Const methods](rationale.md#const-methods) |
-| `str_hash(s)` on a `const char *` | `s.hash()`, from `impl Hash for const char *` | [Generics](rationale.md#generics) |
-| `p->next->value` | `p.next.value` | [Dot through pointers](rationale.md#dot-through-pointers) |
-| `p ? p : fallback`, or a variable when `p` is a call | `p ?? fallback` | [Null-safe access](rationale.md#null-safe-access) |
-| `p && p->next ? p->next->count : 0` | `p?.next?.count ?? 0` | [Null-safe access](rationale.md#null-safe-access) |
-| `c.body.pos.x` with a plain field | `c.pos.x` with `compose Body body;` | [Composition](rationale.md#composition) |
-| `__attribute__((warn_unused_result))` | The default; opt out with `[[discardable]]` | [Must-use results](rationale.md#must-use-results) |
-| A `free` before each `return`, or `goto cleanup;` with labels in reverse order | `defer free(p);` after the allocation | [Deferred statements](rationale.md#deferred-statements) |
-| `__attribute__((cleanup(free_ptr)))` on a variable | `defer free(p);` | [Deferred statements](rationale.md#deferred-statements) |
-| `int parse(const char *s, Error *err)` | `(int, Error) parse(const char *s)` | [Multiple return values](rationale.md#multiple-return-values) |
-| A container generated by a macro, `DEFINE_STACK(int)` | `struct Stack<T> { … }` used as `Stack<int>` | [Generics](rationale.md#generics) |
-| The functions such a macro generates, `stack_int_push(&s, x)` | `s.push(x)`, from `impl<T> Stack<T>` | [Generics](rationale.md#generics) |
-| `void *` with a size and a compare callback, as in `qsort`'s `int (*)(const void *, const void *)` | `T max<T: ops::Ord>(T a, T b)`, with `impl ops::Ord for Point`, or a callback the copy can inline, `T max<T>(T a, T b, inline bool (*less)(T, T))` | [Generics](rationale.md#generics) |
-| A `void *` helper that grows a buffer through the container's address, `vec_grow(&v, sizeof(int))` | `(T *, size_t) grow<T>(T *data, size_t cap)`, called as `v.data, v.cap = grow<int>(v.data, v.cap);` | [Multiple return values](rationale.md#multiple-return-values) |
-| Forward declarations and header files | Not needed | [Modules](rationale.md#modules) |
-| `static inline` function in a header | `inline` on the function, in any module | [Inlining](rationale.md#inlining) |
-| `__attribute__((always_inline))` | `[[inline]]` before the calling statement, also for a generic's call | [Inlining](rationale.md#inlining) |
-| `va_list` with `va_start` and `va_end` boilerplate | `...args` | [Named variadic parameters](rationale.md#named-variadic-parameters) |
-| A `main` of `assert`s, or a test framework's `RUN_TEST(f)` list | `[[test]] void f()` in a `*_test.cove` file, run by `cove test` | [Tests](rationale.md#tests) |
-| A link-time `--wrap`, a function pointer kept only for tests, or `#include "x.c"` to reach statics | `test::mock(f, fake)` and `m::name` in a `*_test.cove` file | [Mocks](rationale.md#mocks) |
-| An `ASSERT_EQ` macro with a `_Generic` check of its operands, or `-Wconversion` around tests | `[[exact]]` parameters, as `test::equal` has | [Exact parameters](rationale.md#exact-parameters) |
-| A timing loop with `clock_gettime`, best-of-N repetitions and a `volatile` sink | `[[bench]]` with `std::bench`, run by `cove test --bench` | [Benchmarks](rationale.md#benchmarks) |
-| A pointer and `strlen("…")`, or a macro using `sizeof("…") - 1` | `"…"` where a `Str` is wanted, with `import std::string;` | [String literals as Str](rationale.md#string-literals-as-str) |
-| `unsigned __int128`, GCC's `__uint128_t`, or a helper header around them | `uint128_t`, built in | [128-bit integers](rationale.md#128-bit-integers) |
-| `struct { float x, y, z; }` with `vec3_add(a, b)`, or cglm's `glm_vec3_add(a, b, dest)` | `float<3>` and `a + b`, or `types::Vec3f` from `import std::types;` | [Vector types](rationale.md#vector-types) |
-| `__builtin_shufflevector(v, v, 2, 1, 0, 3)` or `_mm_shuffle_ps` | `v.zyxw`, also on an `__m128` its import lists: `import c "immintrin.h" { __m128 };` | [Vector types](rationale.md#vector-types) |
-| `_mm_movemask_ps(_mm_cmpeq_ps(a, b)) == 0xF` | `a == b`, with `__m128` listed as above | [Vector types](rationale.md#vector-types) |
-| A `#define` constant shared through a header | An exported `enum` | [Modules](rationale.md#modules) |
-| Header guards | Not needed | [Modules](rationale.md#modules) |
+| `#include "geo.h"` | `import geo;` | [Modules](rationale/modules.md) |
+| `#include "geo.h"` and geo's names used without a prefix | `import geo { * };` | [Modules](rationale/modules.md) |
+| `#include <stdio.h>` | `import c "stdio.h";` | [C headers](rationale/c-headers.md) |
+| `#ifdef _WIN32` around `#include <windows.h>` | The condition and the include in a C header of your own, `import c "platform.h";` | [Supported C](rationale/supported-c.md) |
+| `_Generic` over a value's type | A generic function | [Supported C](rationale/supported-c.md) |
+| An undeclared name or a wrong argument count, found by the C compiler at the build | Found by `cove check`, and shown in the editor as you type | [Checked names and calls](rationale/checked-names-and-calls.md) |
+| An X-macro list, `#include "ops.def"` inside a body with `X` defined around it | A list macro in a header, `#define OPS(X) X(1) X(2)`, expanded in the body as `OPS(CASE)`; an `#include` is an error | [Supported C](rationale/supported-c.md) |
+| `#include <stdio.h>`, `<stdlib.h>`, `<string.h>` … | `import std::libc;` | [The standard library](rationale/the-standard-library.md) |
+| `#include <string.h>` alone | `import std::libc::string;` | [The standard library](rationale/the-standard-library.md) |
+| `#include <stdint.h>` and `<limits.h>` for `int32_t` and `INT32_MAX` | `import std::types;` | [The standard library](rationale/the-standard-library.md) |
+| A macro that expands to a type, `VEC(int) *p = make();` | The same: `p` is a `struct vec_int *`, and `p.n` is `p->n` | [Macro calls](rationale/macro-calls.md) |
+| A statement macro that declares, `DECLARE_COUNTER(hits);` | The same: `hits` is declared, typed | [Macro calls](rationale/macro-calls.md) |
+| `MAX(a)`, or a misspelt member in `offsetof(struct Pair, c)`, found by the C compiler at the build | Found by `cove check`, by how the macro uses each argument | [Checked macro calls](rationale/checked-macro-calls.md) |
+| A local named like a header's macro, `int limit = 0;` beside `#define limit 4`, silently replaced | An error naming the header that defines the macro | [Checked macro calls](rationale/checked-macro-calls.md) |
+| `#define` constants, function-like macros and type macros in a `.c` file | `constexpr` or an `enum`, an `inline` function or a generic, a `typedef`; a macro that has to stay one in a C header | [No macros of your own](rationale/no-macros-of-your-own.md) |
+| A macro a later header `#undef`s or defines again, which an earlier header's macro uses | Each use read, typed and checked with the definition the headers leave; copies and headers keep their module's | [Macros by place](rationale/macros-by-place.md) |
+| A macro a `-D` flag defines, `cc -DBUF=64`, used in the code | The same with `--cflag -DBUF=64` or the project's `cflags`: typed as in C, `BUF` is an `int` | [C headers](rationale/c-headers.md) |
+| `#ifdef FAST` around one definition of a function and `#else` around another | The same: the build's C compiler decides which is read | [Conditional code](rationale/conditional-code.md) |
+| `#if defined(__x86_64__)` around SSE2 code, `#else` a portable version | `group.x86_64.cove` beside `group.cove` | [Target files](rationale/target-files.md) |
+| `fprintf(stdout, "%d\n", n)` | `stdout.printf("%d\n", n)` with `import std::io;` | [The standard library](rationale/the-standard-library.md) |
+| `fopen(path, "r")` and a `NULL` test | `io::File *f, io::Error e = io::open_file(path, io::READ);` and `e.failed()`, with `import std::io;`; `path` a `Str`, `p.to_str()` for a C string | [The standard library](rationale/the-standard-library.md) |
+| `remove(path)` and a test of its result | `fs::Error e = fs::remove(path);` and `e.failed()`, with `import std::fs;` | [The standard library](rationale/the-standard-library.md) |
+| `rename(a, b)` and a test of its result | `fs::Error e = fs::rename(a, b);` and `e.failed()`, with `import std::fs;` | [The standard library](rationale/the-standard-library.md) |
+| `fputs(s, f)`, or `fwrite(s, 1, n, f)` | `f.write(s)` with a `Str`; a C string as `f.write(string::view(p))` | [The standard library](rationale/the-standard-library.md) |
+| `fgets(buf, n, f)`, then `strlen(buf)` | `Str line, io::Error e = f.read_line(buf, sizeof buf);`, or `f.read_line_slice(buf)`, empty at end of file | [The standard library](rationale/the-standard-library.md) |
+| `setvbuf` and many small `fwrite`s | `io::FileWriter w = io::FileWriter::make(f, buf, sizeof buf);`, or `io::FileWriter::over(f, buf)`, `w.write(s)` per piece, then `w.flush()` once | [The standard library](rationale/the-standard-library.md) |
+| `char *buf` grown with `malloc`, `realloc` and `strcat` | `String` with `append`, or `string::Builder`, whose appends keep the first failure for one check at the end, `import std::string;` | [The standard library](rationale/the-standard-library.md) |
+| `snprintf` into a buffer grown by hand, or `open_memstream` and `fprintf` | `b.printf(format, …)` on a `string::Builder`, checked once with `b.error()`, with `import std::fmt;` | [The standard library](rationale/the-standard-library.md) |
+| `strncmp(s, p, strlen(p)) == 0` | `s.starts_with(p)` on a `Str` | [The standard library](rationale/the-standard-library.md) |
+| `strrchr(s, c)` or `memrchr(s, c, n)` | `s.rfind_byte(c)` on a `Str` | [The standard library](rationale/the-standard-library.md) |
+| `strpbrk(s, set)` or `strcspn(s, set)` | `s.find_any(set)` on a `Str` | [The standard library](rationale/the-standard-library.md) |
+| `strdup(s)` | `String t, Error e = String::from(s.to_str(), nullptr);` | [The standard library](rationale/the-standard-library.md) |
+| `strlen(p)` to view a C string | `p.to_str()` | [The standard library](rationale/the-standard-library.md) |
+| A C file run with `tcc -run`, or a shell script that compiles and runs one | `#!/usr/bin/env -S cove run` as its first line, and `chmod +x` | [Scripts](rationale/scripts.md) |
+| `isdigit((unsigned char)c)` | `ascii::is_digit(c)`, `import std::text::ascii;` | [The standard library](rationale/the-standard-library.md) |
+| `-1` and `errno`, or a result through a pointer and an error code | `int n, Error e = f(…);` and `e.failed()`, `import std::error;` | [The standard library](rationale/the-standard-library.md) |
+| Many `malloc`ed nodes freed together, or an obstack | `Node *n = arena.make<Node>();` and `arena.reset(mark)`, `import std::mem::arena;` | [The standard library](rationale/the-standard-library.md) |
+| `strdup` into an obstack, or `obstack_copy` | `Str copy = arena.copy_str(s);`, `import std::mem::arena;` | [The standard library](rationale/the-standard-library.md) |
+| `int *items; size_t n, cap;` grown with `realloc` | `List<int>` with `push`, `import std::list;` | [The standard library](rationale/the-standard-library.md) |
+| `void show(const struct vec *v)`, which can still write `v->items[i]` | `void show(const List<int> *v)` with `*v.at(i)`: read-only; `*v.at_mut(i) = x` needs a `List<int> *` | [The standard library](rationale/the-standard-library.md) |
+| `memmove(&a[i + 1], &a[i], (n - i) * sizeof a[0]); a[i] = x; n++;` after growing | `v.insert(i, x)` on a `List`, and `v.remove(i)` for the reverse | [The standard library](rationale/the-standard-library.md) |
+| `memcpy(&a[n], src, k * sizeof a[0]); n += k;` after growing | `v.extend((Slice<const int>){ src, k })` | [The standard library](rationale/the-standard-library.md) |
+| `void f(const int *a, size_t n)` | `void f(Slice<const int> a)`, called as `f(arr)` or `f(v.as_slice())`, with `a[i]` checked, `import std::slice;` | [Arrays as slices](rationale/arrays-as-slices.md) |
+| `a[i]` past `n`, found by a sanitizer or not at all | `s[i]` on a `Slice`, checked in every build; `s.data[i]` where the index is proven | [Arrays as slices](rationale/arrays-as-slices.md) |
+| `f(&a[i], n - i)` or `f(a + i, j - i)` | `f(a[i:])` or `f(a[i:j])`, checked in every build | [Arrays as slices](rationale/arrays-as-slices.md) |
+| An array of pointers to separately `malloc`ed objects, so pointers to them stay valid | `SegmentedList<T>`, whose `push` returns the element's address, `import std::list;` | [The standard library](rationale/the-standard-library.md) |
+| `struct node *next;` into an array of nodes, or `uint32_t next;` indexes with a hand-written free list | `Handle<Node> next;` into a `Pool<Node>`, `import std::pool;` | [The standard library](rationale/the-standard-library.md) |
+| `crc32(0, buf, len)` from zlib, or a hand-written FNV-1a loop | `crc32::update(0, buf, len)` with `import std::hash::crc32;`, or `hash::rapidhash(buf, len, 0)` with `import std::hash;` | [The standard library](rationale/the-standard-library.md) |
+| `qsort(a, n, sizeof a[0], cmp)` and `bsearch` | `sort::sort<int>(a, n)`, or, on an array, `a[:].sort()`, or `v.as_slice_mut().sort()`, and `size_t i, bool found = sort::search<int>(a, n, key);`, or by a comparator, inlined in its own module or with link-time optimization, `sort::sort_with<Person>(a, n, by_age)` and `sort::search_with<Person, int>(a, n, 42, age_is)`, `import std::sort;` | [The standard library](rationale/the-standard-library.md) |
+| A hand-written binary heap over an array, with sift-up and sift-down | `Heap<Node>` with `push` and `pop`, `import std::heap;`, or `heap::push_last_with` and `heap::pop_to_last_with` by a comparator over your own array | [The standard library](rationale/the-standard-library.md) |
+| `int *buf; size_t head, tail, mask;` grown with `realloc`, a ring buffer used as a queue | `Deque<int>` with `push_back` and `pop_front`, `import std::deque;` | [The standard library](rationale/the-standard-library.md) |
+| `qsort` where equal elements must keep their order, which C does not promise and glibc's merge sort happens to give | `sort::Error e = sort::sort_stable<T>(a, n, nullptr);`, `import std::sort;` | [The standard library](rationale/the-standard-library.md) |
+| `hsearch`, khash's `kh_put`, or a hand-written open-addressing table | `Map<Str, int>` with `m.insert(key)` and `m.get(key)`, `import std::map;` | [The standard library](rationale/the-standard-library.md) |
+| `tsearch` and `tfind`, BSD `tree.h`'s `RB_INSERT`, or a hand-written balanced tree | `OrderedMap<Str, int>` with `m.put(key, v)`, `m.get(key)` and `m.iter_from(key)`, `import std::ordered;` | [The standard library](rationale/the-standard-library.md) |
+| khash's `for (k = kh_begin(h); k != kh_end(h); ++k) if (kh_exist(h, k))`, or glib's `GHashTableIter` | `auto it = m.iter(); for (const Entry<K, V> *e = it.next(); e != nullptr; e = it.next())` | [The standard library](rationale/the-standard-library.md) |
+| `uint64_t bits[(n + 63) / 64]` with `bits[i / 64] \|= 1ull << (i % 64)` and a `__builtin_popcountll` loop | `BitSet` with `s.insert(i)`, `s.contains(i)` and `s.count()`, `import std::bitset;` | [The standard library](rationale/the-standard-library.md) |
+| `snprintf(buf, sizeof buf, "%.17g", x)` | `fmt::format_double(buf, x)`, shortest and exact, into a `char buf[fmt::BUFFER_SIZE]`, with `import std::fmt;` | [The standard library](rationale/the-standard-library.md) |
+| `strtod(s, &end)`, then tests of `errno` and `*end` | `double x, fmt::Error e = fmt::parse_double(text);`, exact and locale-free, with `import std::fmt;` | [The standard library](rationale/the-standard-library.md) |
+| `simdutf_validate_utf8(p, n)` from simdutf's C API | `simdutf::Utf8 text, bool ok = simdutf::validate(s);`, a checked `Utf8` and the valid prefix, `import std::text::simdutf;` | [The standard library](rationale/the-standard-library.md) |
+| `#include "geo.h"` in `shapes.h`, so that `shapes.h`'s includers get geo too | `import geo;` and `export geo;` in `shapes.cove` | [Export lines](rationale/export-lines.md) |
+| `#include "zlib.h"` in `wrap.h`, so that `wrap.h`'s includers get zlib | `export c "zlib.h";` after `import c "zlib.h";` in `wrap.cove` | [Export lines](rationale/export-lines.md) |
+| `geo_distance(a, b)` | `geo::distance(a, b)` | [Modules](rationale/modules.md) |
+| `typedef struct Vec2 Vec2;` | Not needed: `Vec2 v;` just works | [Syntax changes](rationale/syntax-changes.md) |
+| `struct Vec2 { … };` | `struct Vec2 { … }` | [Syntax changes](rationale/syntax-changes.md) |
+| Brace elision, `struct Outer o = { "one", 1, 2 };` with `e`, a struct of two members, first | `Outer o = { { "one", 1 }, 2 };`: leaving out a nested aggregate's braces is an error that names it and shows them; `{0}` stays | [Inner braces](rationale/inner-braces.md) |
+| `int a, b;` | `int a; int b;` | [Syntax changes](rationale/syntax-changes.md) |
+| `vec2_length(&v)` | `v.length()` | [Methods and impl blocks](rationale/methods-and-impl-blocks.md) |
+| `vec2_new(1, 2)` | `Vec2::new(1, 2)` | [Methods and impl blocks](rationale/methods-and-impl-blocks.md) |
+| `size_t vec_len(const Vec *v)`, a function that only reads its struct | `size_t len() const` in `impl Vec` | [Const methods](rationale/const-methods.md) |
+| `str_hash(s)` on a `const char *` | `s.hash()`, from `impl Hash for const char *` | [Generics](rationale/generics.md) |
+| `p->next->value` | `p.next.value` | [Dot through pointers](rationale/dot-through-pointers.md) |
+| `p ? p : fallback`, or a variable when `p` is a call | `p ?? fallback` | [Null-safe access](rationale/null-safe-access.md) |
+| `p && p->next ? p->next->count : 0` | `p?.next?.count ?? 0` | [Null-safe access](rationale/null-safe-access.md) |
+| `c.body.pos.x` with a plain field | `c.pos.x` with `compose Body body;` | [Composition](rationale/composition.md) |
+| `__attribute__((warn_unused_result))` | The default; opt out with `[[discardable]]` | [Must-use results](rationale/must-use-results.md) |
+| A `free` before each `return`, or `goto cleanup;` with labels in reverse order | `defer free(p);` after the allocation | [Deferred statements](rationale/deferred-statements.md) |
+| `__attribute__((cleanup(free_ptr)))` on a variable | `defer free(p);` | [Deferred statements](rationale/deferred-statements.md) |
+| `int parse(const char *s, Error *err)` | `(int, Error) parse(const char *s)` | [Multiple return values](rationale/multiple-return-values.md) |
+| A container generated by a macro, `DEFINE_STACK(int)` | `struct Stack<T> { … }` used as `Stack<int>` | [Generics](rationale/generics.md) |
+| The functions such a macro generates, `stack_int_push(&s, x)` | `s.push(x)`, from `impl<T> Stack<T>` | [Generics](rationale/generics.md) |
+| `void *` with a size and a compare callback, as in `qsort`'s `int (*)(const void *, const void *)` | `T max<T: ops::Ord>(T a, T b)`, with `impl ops::Ord for Point`, or a callback the copy can inline, `T max<T>(T a, T b, inline bool (*less)(T, T))` | [Generics](rationale/generics.md) |
+| A `void *` helper that grows a buffer through the container's address, `vec_grow(&v, sizeof(int))` | `(T *, size_t) grow<T>(T *data, size_t cap)`, called as `v.data, v.cap = grow<int>(v.data, v.cap);` | [Multiple return values](rationale/multiple-return-values.md) |
+| Forward declarations and header files | Not needed | [Modules](rationale/modules.md) |
+| `static inline` function in a header | `inline` on the function, in any module | [Inlining](rationale/inlining.md) |
+| `__attribute__((always_inline))` | `[[inline]]` before the calling statement, also for a generic's call | [Inlining](rationale/inlining.md) |
+| `va_list` with `va_start` and `va_end` boilerplate | `...args` | [Named variadic parameters](rationale/named-variadic-parameters.md) |
+| A `main` of `assert`s, or a test framework's `RUN_TEST(f)` list | `[[test]] void f()` in a `*_test.cove` file, run by `cove test` | [Tests](rationale/tests.md) |
+| A link-time `--wrap`, a function pointer kept only for tests, or `#include "x.c"` to reach statics | `test::mock(f, fake)` and `m::name` in a `*_test.cove` file | [Mocks](rationale/mocks.md) |
+| An `ASSERT_EQ` macro with a `_Generic` check of its operands, or `-Wconversion` around tests | `[[exact]]` parameters, as `test::equal` has | [Exact parameters](rationale/exact-parameters.md) |
+| A timing loop with `clock_gettime`, best-of-N repetitions and a `volatile` sink | `[[bench]]` with `std::bench`, run by `cove test --bench` | [Benchmarks](rationale/benchmarks.md) |
+| A pointer and `strlen("…")`, or a macro using `sizeof("…") - 1` | `"…"` where a `Str` is wanted, with `import std::string;` | [String literals as Str](rationale/string-literals-as-str.md) |
+| `unsigned __int128`, GCC's `__uint128_t`, or a helper header around them | `uint128_t`, built in | [128-bit integers](rationale/128-bit-integers.md) |
+| `struct { float x, y, z; }` with `vec3_add(a, b)`, or cglm's `glm_vec3_add(a, b, dest)` | `float<3>` and `a + b`, or `types::Vec3f` from `import std::types;` | [Vector types](rationale/vector-types.md) |
+| `__builtin_shufflevector(v, v, 2, 1, 0, 3)` or `_mm_shuffle_ps` | `v.zyxw`, also on an `__m128` its import lists: `import c "immintrin.h" { __m128 };` | [Vector types](rationale/vector-types.md) |
+| `_mm_movemask_ps(_mm_cmpeq_ps(a, b)) == 0xF` | `a == b`, with `__m128` listed as above | [Vector types](rationale/vector-types.md) |
+| A `#define` constant shared through a header | An exported `enum` | [Modules](rationale/modules.md) |
+| Header guards | Not needed | [Modules](rationale/modules.md) |
 
 ## Inlining where it pays
 

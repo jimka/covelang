@@ -60,7 +60,70 @@ nav:
   - Home: index.md
   - A Tour of Cove: tour.md
   - From C to Cove: from-c.md
-  - Design rationale: rationale.md
+  - Design rationale:
+      - rationale.md
+      - Modules and export lines:
+          - rationale/modules.md
+          - rationale/export-lines.md
+      - Methods and traits:
+          - rationale/methods-and-impl-blocks.md
+          - rationale/const-methods.md
+          - rationale/traits.md
+      - Member access and composition:
+          - rationale/dot-through-pointers.md
+          - rationale/null-safe-access.md
+          - rationale/composition.md
+      - Return values and deferred statements:
+          - rationale/must-use-results.md
+          - rationale/multiple-return-values.md
+          - rationale/deferred-statements.md
+      - C headers, macros and target files:
+          - rationale/c-headers.md
+          - rationale/checked-names-and-calls.md
+          - rationale/conditional-code.md
+          - rationale/macro-calls.md
+          - rationale/checked-macro-calls.md
+          - rationale/no-macros-of-your-own.md
+          - rationale/macros-by-place.md
+          - rationale/target-files.md
+      - Inlining and variadic parameters:
+          - rationale/inlining.md
+          - rationale/named-variadic-parameters.md
+      - Types and literals:
+          - rationale/string-literals-as-str.md
+          - rationale/arrays-as-slices.md
+          - rationale/128-bit-integers.md
+          - rationale/vector-types.md
+      - rationale/generics.md
+      - Supported C and syntax changes:
+          - rationale/supported-c.md
+          - rationale/syntax-changes.md
+          - rationale/inner-braces.md
+      - Asserts, tests and scripts:
+          - rationale/asserts.md
+          - rationale/tests.md
+          - rationale/mocks.md
+          - rationale/benchmarks.md
+          - rationale/exact-parameters.md
+          - rationale/scripts.md
+      - The standard library:
+          - rationale/the-standard-library.md
+          - rationale/type-names-and-the-c-library.md
+          - rationale/errors.md
+          - rationale/memory-and-arenas.md
+          - rationale/lists-and-slices.md
+          - rationale/pools.md
+          - rationale/heaps-and-deques.md
+          - rationale/maps-and-sets.md
+          - rationale/bit-sets.md
+          - rationale/element-access-and-iteration.md
+          - rationale/hashing-and-checksums.md
+          - rationale/sorting.md
+          - rationale/strings-and-text.md
+          - rationale/numbers-as-text.md
+          - rationale/builders-and-writers.md
+          - rationale/the-simdutf-binding.md
+          - rationale/files-and-paths.md
   - Language specification:
       - spec.md
       - spec/2-modules.md
