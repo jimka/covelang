@@ -413,8 +413,15 @@ Orders by bytes; a view that is a prefix of the other orders first.
 
 From `Ord::compare`:
 
-Negative, 0 or positive as this value orders before, with or after `other`; `<`, `<=`, `>` and `>=` compare its
-result with 0.
+How this value orders against another; `<`, `<=`, `>` and `>=` compare its result with 0.
+
+Parameters:
+
+- `other`: the value to compare with.
+
+Returns:
+
+- `int`: a negative number, 0 or a positive number as this value orders before, with or after `other`.
 
 [lib/std/string.cove:427](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L427)
 
@@ -432,7 +439,15 @@ Equal when the lengths and the bytes are the same.
 
 From `Eq::equals`:
 
-Whether this value equals `other`; `==` calls it and `!=` negates it.
+Whether this value equals another; `==` calls it and `!=` negates it.
+
+Parameters:
+
+- `other`: the value to compare with.
+
+Returns:
+
+- `bool`: true when the two are equal.
 
 [lib/std/string.cove:434](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L434)
 
@@ -681,7 +696,15 @@ Equal when the bytes are the same.
 
 From `Eq::equals`:
 
-Whether this value equals `other`; `==` calls it and `!=` negates it.
+Whether this value equals another; `==` calls it and `!=` negates it.
+
+Parameters:
+
+- `other`: the value to compare with.
+
+Returns:
+
+- `bool`: true when the two are equal.
 
 [lib/std/string.cove:747](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L747)
 
@@ -702,8 +725,15 @@ every block a [`String`](#String) holds more than [`INLINE_CAPACITY`](#INLINE_CA
 
 From `Ord::compare`:
 
-Negative, 0 or positive as this value orders before, with or after `other`; `<`, `<=`, `>` and `>=` compare its
-result with 0.
+How this value orders against another; `<`, `<=`, `>` and `>=` compare its result with 0.
+
+Parameters:
+
+- `other`: the value to compare with.
+
+Returns:
+
+- `int`: a negative number, 0 or a positive number as this value orders before, with or after `other`.
 
 [lib/std/string.cove:759](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L759)
 
