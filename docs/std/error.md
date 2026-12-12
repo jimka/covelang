@@ -87,33 +87,10 @@ http: Invalid argument
 
 ## Names
 
-| Name | What it is |
-| --- | --- |
-| `Error` | `struct Error { int32_t code; uint32_t domain; }`, 8 bytes; both fields are public, and `(Error){}` is success |
-| `ERRNO` | domain 1: `code` is an `errno` value (`ENOENT`, `ERANGE`, …) |
-| `STD` | domain 2: `code` is one of std's codes below |
-| `END_OF_FILE` | std's code 1: a read found no more input |
-| `OUT_OF_MEMORY` | std's code 2: an allocation failed |
-| `UNKNOWN` | std's code 3: a failure whose reason is not known, such as one that left `errno` at 0 |
-| `INVALID_ENCODING` | std's code 4: UTF-16 or UTF-32 input that is not well formed ([std::text::simdutf](text.md#stdtextsimdutf)) |
-| `INVALID_BASE64` | std's code 5: base64 input that does not decode ([std::text::simdutf](text.md#stdtextsimdutf)) |
-| `INVALID_NUMBER` | std's code 6: a text that is not a number ([std::fmt](fmt.md#parsing-numbers)) |
-| `OUT_OF_RANGE` | std's code 7: a number the type cannot hold ([std::fmt](fmt.md#parsing-numbers)) |
-| `INVALID_RADIX` | std's code 8: a number base (radix) outside the ones the function reads ([std::fmt](fmt.md#parsing-numbers)) |
-| `INVALID_PATH` | std's code 9: a path that holds a null byte ([std::io](io.md#paths)) |
-| `int32_t`, `uint32_t` | `stdint.h`'s own, passed on |
+[The `std::error` reference](../api/std/error.md) gives each name.
 
-| Function | Does | Cost | Result |
-| --- | --- | --- | --- |
-| `from_errno()` | `(Error){ errno, ERRNO }`, or `(Error){ UNKNOWN, STD }` when `errno` is 0 | inline; one read of `errno` and one compare | must use |
-| `message(e)` | the text of `e`: `"no error"` for code 0, `strerror`'s for `ERRNO`, std's own for `STD` (`"end of file"`, `"out of memory"`, `"unknown error"`, `"invalid encoding"`, `"invalid base64"`), else `"error <code> in domain <domain>"` | a call; then `strerror`, a table read, or `snprintf` into a thread-local buffer | must use |
-
-Methods of `Error`, both const (spec 3.1), so they work on a `const Error`:
-
-| Method | Does | Cost | Result |
-| --- | --- | --- | --- |
-| `failed()` | `code != 0` | inline; one compare | must use |
-| `is(code, domain)` | both fields equal: `e.is(ENOENT, error::ERRNO)` | inline; two compares, which the C compiler may merge into one | must use |
+[The reference](../api/std/error.md#from_errno) gives each function and method with what it does and costs. The methods
+of `Error` are const (spec 3.1), so they work on a `const Error`.
 
 ## Domains
 
