@@ -1,6 +1,6 @@
 # Documentation writing
 
-WRITING.md's six rules for README.md, docs/ and docs/std/, never internal files; Claude rewrites the pages, the rationale first as the pilot and the spec last; prose_check.py a worklist until the rewrite ends, then make test fails a paragraph over 150 words.
+WRITING.md's six rules for README.md, docs/, docs/std/ and lib/'s doc comments, never internal files; Claude rewrites the pages, the rationale first as the pilot and the spec last; prose_check.py a worklist until the rewrite ends, then make test fails a paragraph over 150 words.
 
 ## Decisions
 
@@ -14,8 +14,12 @@ Splitting the large documents (user decisions, 2026-12-11): `docs/spec.md`, `doc
 
 A finer split (user decisions, 2026-12-12, at the split's review): one topic per page in the rationale and the spec; the rationale gets a page for each `##` feature section and for each of the standard library's sixteen subsections, its principles and what Cove leaves out staying on the index; the spec keeps sections 2 to 6, 8 and 9 a page each and gives section 7 a page per subsection, 7.1 to 7.14, every number and anchor surviving; the branch is rewritten to show one split; the budget overrun of the first split (724 removed lines against 700, and the rewrapped comments past 80 changed lines) is accepted; spec 7.1's citation of constexpr objects stays "(2.2, 7.4)".
 
+Doc comments in scope (user decision, 2026-12-12, on plan std-api-reference): WRITING.md's scope includes the doc comments in `lib/`, user-facing text on the website through the API reference; the later readability rewrite of `docs/std/` covers them too.
+
 ## Plan choices
 
 Plan choices of `plans/implemented/docs-writing-guide-pilot.md`, not the user's and open to change: prose_check's measure of paragraphs, sentences and words, and its `--before` check of headings, code blocks, link targets, code spans and numbers; its test in `make test` on fixtures in `tests/docs/`; the rationale's standard library section split into sixteen subsections, each with its Why, figures table, Cost and Not chosen; the rationale rewrite committed in five groups of sections.
 
 Plan choices of `plans/implemented/docs-split-into-index-pages.md`, not the user's and open to change: each index at the old path, its pages in the directory of the same name, named after their headings; the build reference, the editors guide and How std compares in pages of whole `##` sections, small ones grouped; section 7's heading and introduction on the spec's index, with section 1; the standard library's own text on a page of its own, `rationale/the-standard-library.md`; the rationale's pages listed on its index, and grouped in the site's navigation, under eleven topics, section 7's pages under its heading; sections that frame a document (the spec's overview, the rationale's principles and what Cove leaves out, the comparison's Running it, the editors' installing, settings and other editors) stay on its index; headings move up so that each page starts with one `#` title, so anchors stay; links updated in place, no redirects, `research/` and `plans/` left as written; a mention naming a section names its page, a plain mention stays.
+
+Plan choice of `plans/implemented/std-api-reference.md`, not the user's and open to change: `prose_check.py` does not read the generated `docs/api/`.
