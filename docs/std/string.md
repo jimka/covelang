@@ -46,43 +46,11 @@ int main() {
 }
 ```
 
-| Name | What it is |
-| --- | --- |
-| `Str` | a view: `data` points to `len` bytes, never assumed null-terminated; both fields are public; `data` may be null when `len` is 0 |
-| `String` | an owning byte string, null-terminated, 32 bytes on 64-bit targets: an allocator and three words; a zero-initialized `String` is empty and allocates from `mem::heap` |
-| `Builder` | text built by appending, which keeps its first failure, 40 bytes on 64-bit targets; a zero-initialized `Builder` is empty and allocates from `mem::heap` ([below](#builder)) |
-| `Writer` | a destination for bytes: `context` and `functions`, a `const WriterFunctions *` ([below](#writer)) |
-| `WriterFunctions` | a writer's table: `write(context, data, len)`, which returns an `Error` |
-| `INLINE_CAPACITY` | the bytes a `String` keeps inline: `3 * sizeof(size_t) - 2`, 22 on 64-bit targets |
-| `NOT_FOUND` | what a search returns when it finds nothing: `SIZE_MAX` |
-| `size_t` | `stddef.h`'s own, passed on |
-| `Error` | `std::error`'s `Error`, passed on: the result of every growth |
+[The `std::string` reference](../api/std/string.md) gives each name, function and method with what it does and costs.
 
 Every function and method of `Str` and `String` but `find`, `rfind`, `reserve` and the growth path of `append` is
 written `inline`, a hint (spec 7.5): what to inline is the C compiler's choice. The costs are the work of each one's
 body.
-
-| Function | Does | Cost |
-| --- | --- | --- |
-| `view(text)` | the view of the C string `text`, `(Str){ text, strlen(text) }`, for C strings; a literal converts by itself | `strlen`, folded to a constant for a literal at `-O1` and above |
-| `p.to_str()` | on a `char *` or `const char *` that is not null: the same view as `view(p)`, written as a method | `strlen` |
-
-Methods of `Str`:
-
-| Method | Does | Cost |
-| --- | --- | --- |
-| `as_str()` | the view itself | a copy of two words |
-| `equals(t)` | same length and same bytes | a length compare, then `memcmp` when the length is not 0 |
-| `compare(t)` | negative, 0 or positive, in byte order, a prefix first | `memcmp` of the shorter length, when it is not 0 |
-| `slice(start, end)` | bytes `start` to `end`; needs `start <= end <= len`, unchecked | an add and a subtract |
-| `starts_with(p)`, `ends_with(p)` | prefix or suffix test | a compare, then `memcmp` when `p` is not empty |
-| `find_byte(c)` | index of the first `c`, or `NOT_FOUND` | a test of the length, then `memchr` |
-| `rfind_byte(c)` | index of the last `c`, or `NOT_FOUND` | a test of the length, then the C library's `memrchr` |
-| `find(needle)` | index of the first match, or `NOT_FOUND`; an empty needle is found at 0 | `memchr` for the first byte, then for the rarest byte of a rarest pair, by memchr's ranks, while its candidates are far apart; then 64 starts a step on the pair, in AVX2 when the processor has it, else portable vectors, on x86-64 a test of its features, which the runtime library reads once at startup, per pair search unless the flags enable AVX2 or the build defines `COVE_STD_NO_RUNTIME_SIMD`, which make it the kernel the flags enable; a word compare at each candidate; worst case `len * needle.len` |
-| `rfind(needle)` | index of the last match, or `NOT_FOUND`; an empty needle is found at `len` | `find`'s, from the end: `memrchr` for the last byte, then for the rarest byte of the rarest pair while its candidates are far apart, counted from the end; then 64 starts a step on the pair from the end, chosen as `find`'s is; worst case `len * needle.len` |
-| `find_any(bytes)` | index of the first byte equal to any byte of `bytes`, or `NOT_FOUND`; an empty `bytes` finds nothing, one byte is `find_byte` | on x86-64, below 32 bytes of text and up to 16 bytes of set, SSE4.2's `pcmpestri` (texts of 16 to 31 bytes only from 4 bytes of set); otherwise up to 3 bytes compared one by one and more by nibble tables built per call, 16 to 128 bytes a step, with AVX2; each chosen by the flags, or asked of the processor where they leave it open, unless the build defines `COVE_STD_NO_RUNTIME_SIMD`; else portable vectors for up to 3 bytes and a byte loop over a bitmap |
-| `contains(needle)` | `find(needle) != NOT_FOUND` | `find` |
-| `cut(sep)` | before, after, found: `Str key, Str value, bool found = line.cut("=");` | `find` |
 
 `find` searches through the leaf `std::string::search`, which takes a pointer and a length. Its first candidate tests the
 needle's first and last bytes; after that, `memchr` skips on the rarer byte of the pair memchr's rank table rates
@@ -97,24 +65,6 @@ has it, asked per call unless the flags enable AVX2 or the build defines `COVE_S
 ([std::ops](ops.md)), so `sort::sort<Str>` sorts views ([std::sort](sort.md)); `==` and `!=` compare bytes as `equals`
 does, through `impl ops::Eq` for `Str` and for `String`, so both can key a [map](map.md). `<` orders two `String`s too,
 through `impl ops::Ord for String`, so `sort::sort<String>` sorts them as their views sort.
-
-Methods of `String`:
-
-| Method | Does | Cost | Result |
-| --- | --- | --- | --- |
-| `String::make(alloc)` | an empty `String` that allocates from `alloc`; null means `mem::heap` | a copy; a 32-byte store | must use |
-| `String::from(text, alloc)` | a `String` holding a copy of `text`, and an `Error`: inline up to 22 bytes, else from `alloc`, exactly `text.len + 1` bytes; on `OUT_OF_MEMORY` an empty `String` that holds no block | a compare, then `memcpy` and the terminator; past 22 bytes `reserve` first | must use |
-| `a.compare(&b)` | negative, 0 or positive as `a` orders before, with or after `b` by bytes, a prefix first, as `Str`'s `compare`; what `<` calls | each string's pointer and length picked by masks, not a branch, then 8 bytes a step as byte-swapped words | must use |
-| `len()`, `capacity()` | bytes in use; bytes held before it must grow | a test of bit 0 of `_alloc` and a read | must use |
-| `data()` | the bytes, null-terminated, read-only (`const char *`) | a test of bit 0 of `_alloc`, and a read once on the heap | must use |
-| `data_mut()` | the bytes, writable (`char *`), for C functions that fill them, then `set_len` | as `data()` | must use |
-| `as_str()` | a view of the bytes in use | as `data()` and `len()` | must use |
-| `reserve(n)` | capacity at least `n`; an `Error` and no change on failure | a call, a test of bit 0 of `_alloc` and a compare if it fits; else also a call of std::list's growth function: the allocator's `allocate` of `n + 1` bytes and a copy of the inline bytes when leaving inline, or its `resize` to `n + 1` bytes | must use |
-| `set_len(n)` | sets the length to `n <= capacity()`, unchecked, and writes the terminator | two tests of bit 0 of `_alloc`, one of them in `data_mut()`, and two stores | |
-| `append(t)` | appends `t`; an `Error` and no change on failure | a test of `t`'s length, a test of bit 0 of `_alloc`, a compare with the room left, a store of the terminator, `memcpy` and a store of the length; when full, a call of its out-of-line growth path: `reserve` of the larger of the needed length and twice the capacity, rounded up (below), then `memcpy` and two stores | must use |
-| `append_byte(c)` | `append` of one byte | a test of bit 0 of `_alloc`, a compare with the capacity and three stores; when full, `append` | must use |
-| `clear()` | `set_len(0)`, keeping the capacity | as `set_len` | |
-| `free()` | gives the block back to its allocator, if on the heap, and leaves the `String` empty with the same allocator | a test; the allocator's `free` when on the heap, then a 32-byte store | |
 
 - A failed allocation returns `(Error){ error::OUT_OF_MEMORY, error::STD }` and leaves the `String` as it was. The
   result is must-use (spec 6.1), so ignoring it warns, and `-Werror` makes that an error. Nothing aborts. `reserve`
@@ -205,28 +155,6 @@ appends return nothing, so there is nothing to check after each one, where every
 `Error`. `finish()` hands the text to a `String`, with no copy of a block the builder owns. `import std::fmt;` adds the
 number appends and `printf` ([std::fmt](fmt.md#builders-and-writers)).
 
-Methods of `Builder`:
-
-| Method | Does | Cost | Result |
-| --- | --- | --- | --- |
-| `Builder::make(alloc)` | an empty builder that allocates from `alloc`; null means `mem::heap` | inline; a 40-byte store | must use |
-| `Builder::over(buffer, size, alloc)` | an empty builder over the `size` bytes at `buffer`, which it fills before it allocates from `alloc`; size 0 is `make(alloc)` | inline; a 40-byte store | must use |
-| `Builder::over_slice(buffer, alloc)` | as `over`, with the length of the caller's array, a `Slice<char>`: `Builder::over_slice(local, alloc)` | as `over` | must use |
-| `len()`, `capacity()` | bytes of text; bytes it may hold before it grows, not counting the terminator's | inline; a read | must use |
-| `as_str()` | a view of the text | inline; two reads | must use |
-| `data()` | the text, null-terminated: it writes the terminator into the byte kept for it; `""` before any growth | inline; a test and a store | must use |
-| `error()` | the first failure, or success | inline; a read | must use |
-| `fail(e)` | keeps `e`, unless a failure is kept already: for code that fails while it writes into the builder | inline; a test and a store | |
-| `append(t)` | appends `t`, unless a failure is kept | inline; a compare with the room left and a test of the kept failure, `memcpy` and a store of the length; when full, a call of its out-of-line growth path: `reserve` of the largest of the needed length, twice the capacity and 48, rounded up as `String`'s growth is | |
-| `append_byte(c)` | `append` of one byte | inline; the same tests, a store and an increment | |
-| `reserve(n)` | capacity at least `n`, allocated exactly when it must grow | a call; a test and a compare; else std::list's growth function: the allocator's `resize` to `n + 1` bytes, or `allocate` and a copy out of a caller's buffer | |
-| `spare(n)` | room for `n > 0` bytes and a terminator at the end of the text, growing as `append` does; null once a failure is kept | inline; as `append`'s tests | must use |
-| `commit(n)` | adds the `n` bytes written in `spare`'s room to the text | inline; an add | |
-| `clear()` | empties the builder, keeping its block or buffer, and clears the failure | inline; two stores | |
-| `free()` | gives back a block the builder owns, never a caller's buffer, and leaves it empty with the same allocator and no failure | inline; a test, the allocator's `free` of an owned block, and a 40-byte store | |
-| `finish()` | the text as a `String`, and the failure; the builder is left empty with the same allocator | a call; a block the builder owns of more than 22 bytes becomes the `String`'s, with no copy; a text in a caller's buffer, or in a smaller block, which `reserve` can give, is copied by `String::from`, inline up to 22 bytes | must use |
-| `writer()` | this builder behind the `Writer` interface | a call; returns two words | must use |
-
 Each append that does not fit grows the block, as `String::append` grows: to the largest of the needed length, twice
 the capacity and 48, rounded up so that the block with its terminator is 8 bytes short of a multiple of 16. A caller's
 buffer, from `over`, is filled before anything is allocated, and with [`mem::failing`](mem.md#stdmem), the allocator
@@ -275,11 +203,6 @@ The contract: a write writes all its bytes or fails. Once one has failed, the wr
 later write writes nothing and returns it, so code that only holds a `Writer` may test any result to stop early, or
 none. The code that owns the sink reads the failure once, from the sink: `b.error()` for a builder,
 [`fw.flush()`](io.md#buffered-writes-filewriter) for a file writer, which writes the bytes still waiting first.
-
-| Method | Does | Cost | Result |
-| --- | --- | --- | --- |
-| `w.write(t)` | writes the bytes of `t`; the writer's first failure, or success | inline; an indirect call | discardable |
-| `w.write_byte(c)` | writes one byte, as `write` does | inline; an indirect call | discardable |
 
 `import std::fmt;` adds `write_int`, `write_uint`, `write_double` and `write_float`
 ([std::fmt](fmt.md#builders-and-writers)). There is no `printf` on a writer: format into a `Builder` you own, then
