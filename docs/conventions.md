@@ -535,18 +535,17 @@ This section is for contributors to `std`, and to the `ext` libraries that
 - When the compiler or a C library stands in the way, fix it there or record the limit as a known gap. Do not work
   around it inside the library.
 
-Today `make test` checks, where node is installed, that every declaration of `lib/std` but a function of a trait impl
-has a doc comment. The API reference's generator accepts the sections' items and fenced `Example:` blocks, and stops at
-a doc comment that holds a heading, a list item outside a `Parameters:` or `Returns:` section, a fence with no language
-or one that does not close, or a `<`, `>` or `*` outside a code span and a fence. `make test` also builds every
-`Example:` block of `lib/`, each as a module of one project.
+In Cove's repository, `make test` checks the layout of every function, type, trait and module doc comment in `lib/`,
+from the compiler's index, and compiles every `Example:` block, each as a module of one project. Where node is
+installed, it also checks that every declaration of `lib/std` but a function of a trait impl has a doc comment. The API
+reference's generator accepts the sections' items and fenced `Example:` blocks. It stops at any fault of the layouts,
+and at a doc comment that holds a heading, a list item outside a `Parameters:` or `Returns:` section, a fence with no
+language or one that does not close, or a `<`, `>` or `*` outside a code span and a fence.
 
-`python3 tools/docs/gen_api.py --doc-format build/release/cove [MODULE ...]` checks the doc-comment layouts of a
-module's functions, its module doc comment, and its traits, structs, unions and enums, and says where it cannot tell a
-function's parameters or results. `std::string`, `std::text`, `std::fmt`, `std::list`, `std::deque`, `std::heap`,
-`std::slice`, `std::pool`, `std::sort`, `std::map`, `std::set`, `std::ordered`, `std::hash` and `std::bitset` follow the
-layouts. The other std modules keep their current form until they are rewritten, when `make test` will run the check
-too: prose function comments, no `Example:` blocks, and a doc comment on each function of a trait impl.
+`python3 tools/docs/gen_api.py --doc-format build/release/cove [MODULE ...]` checks the doc-comment layouts of a few
+modules alone: a module's functions, its module doc comment, and its traits, structs, unions and enums. It says where it
+cannot tell a function's parameters or results. Every std module follows the layouts. The check reads the target files
+of the host's architecture, so `make test` on x86-64 and on AArch64 together check every target file.
 
 ## Documents
 
