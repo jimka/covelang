@@ -6,8 +6,8 @@
 caller to allocate, `mem::heap`, the allocator over `malloc`, and `mem::failing`, the allocator with no memory. `std::mem::arena` holds `Arena`, a bump allocator
 over one large reservation, and `Builder<T>`, a vector built at the arena's top. `std::mem` has a module of its own
 and this one submodule (spec 2.6). Both pass on `size_t` and [std::error](error.md)'s `Error`, as `mem::Error` and
-`arena::Error`, so `e.failed()` needs no other import, and the arena passes on `Allocator`, `Slice` and `Str` too. The
-arena is POSIX only for now.
+`arena::Error`, so `e.failed()` needs no other import. The arena passes on `Allocator`, so a file that imports only the
+arena calls its methods; it passes on `Slice` and `Str` too. The arena is POSIX only for now.
 
 ```cove
 // tree.cove
@@ -78,34 +78,7 @@ fit prints one line, such as `arena: an allocation of size 16, aligned to 8, doe
 aborts. A 1 MiB `PROT_NONE` guard follows the reservation and catches a write past the end of the topmost allocation.
 To get `OUT_OF_MEMORY` instead of the abort, allocate through [`a.allocator()`](#stdmem).
 
-| Name | What it is |
-| --- | --- |
-| `Arena` | a bump allocator over one reservation; its fields are private, and a zero-initialized `Arena` holds none |
-| `Builder<T>` | a vector of `T` built at an arena's top; its fields are private |
-| `ALIGNMENT` | 8: every allocation starts and ends on a multiple of 8 |
-| `GUARD_SIZE` | 1 MiB: the guard's size, and the step reservations round up to |
-| `size_t`, `Error`, `Str` | `stddef.h`'s, `std::error`'s and [std::string](string.md)'s own, passed on; `Str` is the type `copy_str` takes and returns |
-| `Allocator` | `std::mem`'s own, the type `allocator()` returns, passed on: a file that imports only the arena calls its methods |
-| `Slice` | [std::slice](slice.md)'s own, the type `as_slice()` returns, passed on |
-
-| Function | Does | Cost | Result |
-| --- | --- | --- | --- |
-| `Arena::reserve(bytes)` | an arena of `bytes` rounded up to 1 MiB, plus the guard; `ENOMEM` above `PTRDIFF_MAX - 2 * GUARD_SIZE`, else `mmap`'s or `mprotect`'s `errno` | a call; `mmap` and `mprotect`; no memory until pages are touched | must use |
-| `a.release()` | unmaps, zeroes the arena; a second call does nothing | a call; `munmap` | |
-| `a.alloc(size)` | the top; moves it by `size` rounded up to 8 | inline; a subtract, a compare and a branch, an add, a mask, a store | must use |
-| `a.alloc_aligned(size, align)` | `alloc` after aligning the top to `align`, a power of two, when above 8 | inline; as `alloc`, plus, when `align > 8`, a negate, a mask, a subtract, two compares and branches and an add; a constant `align` decides at compile time | must use |
-| `a.make<T>()` | room for one `T`: `alloc_aligned(sizeof(T), alignof(T))` | a copy per type in each module; as `alloc` for `alignof(T) <= 8` | must use |
-| `a.make_n<T>(n)` | room for `n` `T`, uninitialized and aligned for `T`; `n` of 0 returns the top, which the next allocation also returns | a copy per type in each module; as `alloc_aligned`, plus a compare with a constant | must use |
-| `a.copy_str(s)` | a copy of `s`'s bytes, not null-terminated, as a `Str`; an empty `s` gives an empty `Str` at the top | inline; as `alloc`, then for 8 to 32 bytes two loads and stores of 8 or 16 bytes that overlap or meet, else a call of `memcpy` (none for 0 bytes) | must use |
-| `a.grow_top(p, size)` | the top becomes `p` plus `size` rounded up to 8; `p` must be the latest allocation since the last `reset` | inline; as `alloc` | |
-| `a.mark()` | the top, for `reset` | inline; a load | must use |
-| `a.reset(m)` | sets the top back to `m`, freeing everything allocated after the mark | inline; a store | |
-| `a.allocator()` | the arena behind the `Allocator` interface ([below](#stdmem)) | a call; returns two words | must use |
-| `Builder<T>::start(&a)` | an empty builder at the top | a copy; as `alloc_aligned(0, alignof(T))`, plus a subtract and a division by `sizeof(T)`, a constant | must use |
-| `b.push(x)` | appends `x` | a copy; a compare, a store and an increment | |
-| `b.finish()` | commits the elements: the arena's top moves past them | a copy; as `grow_top` | |
-| `b.data()`, `b.data_mut()`, `b.len()` | the elements, read-only (`const T *`) and writable (`T *`); how many were pushed | a copy; a load | must use |
-| `b.as_slice()`, `b.as_slice_mut()` | the elements pushed as a read-only [`Slice<const T>`](slice.md) and a writable `Slice<T>`, valid as `data()` is | a copy; two loads | must use |
+[The `std::mem::arena` reference](../api/std/mem/arena.md) gives each name with what it does and costs.
 
 `reserve` rounds up to `GUARD_SIZE`, so the guard starts on a page boundary:
 
@@ -142,21 +115,7 @@ has no asserts.
 
 ## std::mem
 
-| Name | What it is |
-| --- | --- |
-| `Allocator` | an allocator: `context`, its state, and `functions`, a `const AllocatorFunctions *` |
-| `AllocatorFunctions` | the table: `allocate(context, size, align)`, `resize(context, p, old_size, new_size, align)` and `free(context, p, size, align)`, which return null when they fail |
-| `heap` | the `const Allocator` over `malloc`, `realloc` and `free`, and `aligned_alloc` above `malloc`'s alignment: a container takes `&mem::heap` |
-| `failing` | the `const Allocator` with no memory: `allocate` and `resize` return null, so its methods give `OUT_OF_MEMORY`, and `free` does nothing. A [`string::Builder`](string.md#builder) over a caller's array with `&mem::failing` is a fixed buffer, and a container made with it fails at its first growth, for tests of failure paths |
-| `size_t`, `Error` | `stddef.h`'s and `std::error`'s own, passed on |
-
-Methods of `Allocator`, all `const`:
-
-| Method | Does | Cost | Result |
-| --- | --- | --- | --- |
-| `al.allocate(size, align)` | a block aligned to `align`, a power of two: `void *p, Error e = al.allocate(n, alignof(T));`; null and `OUT_OF_MEMORY` when none is left | inline; an indirect call and a test, and a debug `assert` of the power of two | must use |
-| `al.resize(p, old_size, new_size, align)` | the block resized, possibly moved; null and `OUT_OF_MEMORY` on failure, and `p` still valid | inline; an indirect call and a test, and a debug `assert` of the power of two | must use |
-| `al.free(p, size, align)` | gives the block back; `size` and `align` as allocated or last resized; null does nothing | inline; an indirect call | |
+[The `std::mem` reference](../api/std/mem.md) gives each name; the methods of `Allocator` are all const.
 
 `mem::heap` asks C for alignment only above `malloc`'s:
 
