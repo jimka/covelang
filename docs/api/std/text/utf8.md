@@ -22,6 +22,10 @@ Bytes known to be valid UTF-8, made only by functions that check their input or 
 std::text::simdutf's conversions to UTF-8. A zero-initialized Utf8 is the empty text. Every Str method works on it,
 promoted.
 
+Fields:
+
+- [`compose Str bytes`](#Utf8.bytes): the text's bytes, valid UTF-8
+
 [lib/std/text/utf8.cove:22](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L22)
 
 ### <a id="Utf8.bytes"></a>`Utf8.bytes`

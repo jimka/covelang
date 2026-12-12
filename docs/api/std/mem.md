@@ -23,6 +23,12 @@ meaning: it may move the block, copying the smaller of the two sizes, and a fail
 Each takes the block's alignment, a power of two; resize and free take the one the block was allocated with, and free
 the block's size, from its allocate or last resize. free of null does nothing.
 
+Fields:
+
+- [`void *(*allocate)(void *context, size_t size, size_t align)`](#AllocatorFunctions.allocate): A block of `size` bytes aligned to `align`, or null.
+- [`void *(*resize)(void *context, void *p, size_t old_size, size_t new_size, size_t align)`](#AllocatorFunctions.resize): `p`, of `old_size` bytes, resized to `new_size` with `realloc`'s meaning, or null with `p` still valid.
+- [`void (*free)(void *context, void *p, size_t size, size_t align)`](#AllocatorFunctions.free): Gives back `p`, of `size` bytes and alignment `align`; null does nothing.
+
 [lib/std/mem.cove:23](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L23)
 
 ### <a id="AllocatorFunctions.allocate"></a>`AllocatorFunctions.allocate`
@@ -63,6 +69,11 @@ struct Allocator
 
 An allocator: the state its functions change, and the table of those functions. Blocks have at least the alignment
 asked for; sizes are greater than 0, and resize and free take only blocks this allocator returned.
+
+Fields:
+
+- [`void *context`](#Allocator.context): the allocator's own state, passed to each function
+- [`const AllocatorFunctions *functions`](#Allocator.functions): what allocates, resizes and frees
 
 Impls: [`impl Allocator`](#impl-Allocator).
 

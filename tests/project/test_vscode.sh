@@ -1284,7 +1284,9 @@ const returnAt = line => {
 assert.strictEqual(returnAt(31).insertText, undefined); // after `q.x = 0;` in `Nothing reset`
 assert.strictEqual(returnAt(17).insertText, 'return ');
 // Hover and completion show, against a real index: on a module name `module <name>` and its module doc comment; on a
-// function of a trait impl its own doc comment, if any, then its trait function's after a line naming it.
+// function of a trait impl its own doc comment, if any, then its trait function's after a line naming it; on a struct
+// or an enum its doc comment, then its members, each with its comment, an enumerator with its value, an internal one
+// left out.
 const tallyProject = `${process.cwd()}/tally`;
 fs.mkdirSync(`${tallyProject}/source`, { recursive: true });
 fs.writeFileSync(`${tallyProject}/cove.project`, '[project]\nname = "tally"\n');
@@ -1296,11 +1298,14 @@ fs.writeFileSync(`${tallyProject}/source/tally.cove`, ['/**', ' * Counts of byte
     '/** Counts of bytes, by class. */', 'struct Tally {', '    size_t counts[4];    // the bytes of each class',
     '    size_t total;        // the bytes of every class together', '    int _seen;           // internal',
     '    int spare;', '}', '', '/** The class of a byte. */', 'enum Class {', '    LETTER,       // a letter',
-    '    DIGIT = 4,    // a digit', '    OTHER,', '}', ''].join('\n'));
+    '    DIGIT = 4,    // a digit', '    OTHER,', '}', '', '/** A shape. */', 'struct Shape {', '    int kind;    // which',
+    '    union {', '        int radius;    // round', '        int side;      // square', '    };', '    struct {',
+    '        int a;', '    } pair;      // two', '}', '', 'enum Way { UP, DOWN }    // where to go', ''].join('\n'));
 const tallyFile = `${tallyProject}/source/main.cove`;
 const tallyLines = ['import tally;', '', 'int main() {', "    char c = 'a';", '    short s = 2;',
     '    tally::Tally t = {};', '    tally::Class k = tally::OTHER;', '',
-    '    return c.classify() + s.classify() - 1 + (int)t.total + k - 5;', '}', ''];
+    '    return c.classify() + s.classify() - 1 + (int)t.total + k - 5;', '}', '',
+    'int shape(tally::Shape p, tally::Way w) {', '    return p.radius + w;', '}', ''];
 fs.writeFileSync(tallyFile, tallyLines.join('\n'));
 const tallyStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
 const tallyText = childProcess.execFileSync(process.env.COVE, ['check', '--index'], { maxBuffer: indexBytes,
@@ -1314,6 +1319,16 @@ assert.strictEqual(tallyHover(0, 'tally'), '\n```cove\nmodule tally\n```\n\n\nCo
 const traitDoc = 'From `Classify::classify`:\n\nThe class of this value.';
 assert.ok(tallyHover(8, 'classify').endsWith(`\`\`\`\n\n\n${traitDoc}`), tallyHover(8, 'classify'));
 assert.ok(tallyHover(8, 'classify', tallyLines[8].indexOf('s.')).endsWith(`\`\`\`\n\n\nAlways 1.\n\n${traitDoc}`));
+const tallyFields = 'Counts of bytes, by class.\n\nFields:\n- `size_t counts[4]`: the bytes of each class\n' +
+    '- `size_t total`: the bytes of every class together\n- `int spare`';
+assert.ok(tallyHover(5, 'Tally').endsWith(tallyFields), tallyHover(5, 'Tally'));
+assert.ok(tallyHover(6, 'Class').endsWith('The class of a byte.\n\nValues:\n- `LETTER` = 0: a letter\n' +
+    '- `DIGIT` = 4: a digit\n- `OTHER` = 5'), tallyHover(6, 'Class'));
+// The fields of an anonymous union are its enclosing struct's, a nested struct's are not, and a one-line enum's comment
+// is its own, not its values'.
+assert.ok(tallyHover(11, 'Shape').endsWith('A shape.\n\nFields:\n- `int kind`: which\n- `int radius`: round\n' +
+    '- `int side`: square\n- `pair` (`struct <anonymous>`): two'), tallyHover(11, 'Shape'));
+assert.ok(tallyHover(11, 'Way').endsWith('where to go\n\nValues:\n- `UP` = 0\n- `DOWN` = 1'), tallyHover(11, 'Way'));
 // Completion answers from a check of the text with the line being typed, as it waits for one.
 const tallyItems = text => {
     const current = [...tallyLines.slice(0, 7), text, ...tallyLines.slice(7)];
@@ -1328,6 +1343,7 @@ const tallyItems = text => {
 const documentation = (text, label) => completer.resolveCompletionItem(tallyItems(text).get(label)).documentation.value;
 assert.strictEqual(documentation('    tal', 'tally'), 'Counts of bytes by class.');
 assert.strictEqual(documentation('    c.', 'classify'), traitDoc);
+assert.strictEqual(documentation('    tally::', 'Tally'), tallyFields);
 // Navigation, against a real index: highlights of a name's group in its file, declarations and stores as writes,
 // reads and calls as reads, a taken address as text, and of a keyword's text; implementations of a trait, a struct, a
 // trait's function, a call on a known type and a function; type definitions through a pointer, of a struct, of a type
@@ -1541,6 +1557,8 @@ const undocumented = [...all].filter(([file]) => !file.startsWith(everything)).f
     .filter(r => ![all.docs, implementing].some(keys => keys.has(placeKey({ file, line: r.line, character: r.start }))))
     .map(r => `${file}:${r.line + 1}`));
 assert.deepStrictEqual([...new Set(undocumented)], []);
+// Every enumerator of std has a value Cove computes.
+assert.deepStrictEqual([...all.values.values()].flat().filter(v => v.value === '-'), []);
 // Where nothing fits, VS Code's word list stays off in Cove files too.
 const manifest = JSON.parse(fs.readFileSync(`${process.env.EXT}/package.json`));
 assert.strictEqual(manifest.contributes.configurationDefaults['[cove]']['editor.wordBasedSuggestions'], 'off');

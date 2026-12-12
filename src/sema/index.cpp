@@ -115,9 +115,9 @@ public:
      * line for each function of a trait impl, to the trait's declaration of it; a `static` line for each impl function
      * without `self`, under that declaration; an `unused` line for each unused import; with them the `binding`,
      * `callable`, `cdecl`, `cname`, `cprivate`, `doc`, `export`, `exported`, `exportstmt`, `impl`, `import`,
-     * `importentry`, `importstmt`, `item`, `list`, `module`, `qualifier`, `span`, `type`, `tag` and `test` lines
-     * (docs/build/editor-index.md, The editor index). Then the `member` lines of each type a `dot` line numbered, in
-     * the order completion offers them.
+     * `importentry`, `importstmt`, `item`, `list`, `module`, `qualifier`, `span`, `type`, `tag`, `test` and `value`
+     * lines (docs/build/editor-index.md, The editor index). Then the `member` lines of each type a `dot` line numbered,
+     * in the order completion offers them.
      */
     void members(const std::vector<UnusedImport> &unused) {
         for (const ImplInfo &impl : _program.impls.all) {
@@ -697,6 +697,33 @@ private:
      * discard declares nothing (spec 6.3).
      */
     void declarations() {
+        // The name each struct's or union's fields are reached by: its own, or, for an anonymous one, the typedef's that
+        // names it, and for one with no declarator in another, whose fields are the other's (C23 6.7.2.1), the other's.
+        std::unordered_map<const TagDecl *, std::string> reached;
+        auto reach = [&reached](auto &self, const TagDecl &tag, const std::string &name) -> void {
+            reached[&tag] = name;
+
+            for (const DeclGroup *group : tag.members) {
+                if (group->decls.empty() && group->base != nullptr && group->base->tag != nullptr &&
+                    !group->base->tag->has_name()) {
+                    self(self, *group->base->tag, name);
+                }
+            }
+        };
+
+        for (const DeclGroup &group : _module->ast.all<DeclGroup>()) {
+            if (group.base != nullptr && group.base->tag != nullptr && (group.storage & STORAGE_TYPEDEF) != 0 &&
+                !group.base->tag->has_name() && !group.decls.empty()) {
+                reach(reach, *group.base->tag, group.decls[0]->name.name);
+            }
+        }
+
+        for (const TagDecl &tag : _module->ast.all<TagDecl>()) {
+            if (tag.has_name()) {
+                reach(reach, tag, tag.name.segments.back().name);
+            }
+        }
+
         for (const TagDecl &tag : _module->ast.all<TagDecl>()) {
             const Ident *name = tag.has_name() ? &tag.name.segments.back() : nullptr;
 
@@ -707,13 +734,14 @@ private:
 
             for (const DeclGroup *group : tag.members) {
                 for (const Decl *decl : group->decls) {
-                    declare(decl->name, "property", nullptr, decl->sem, name != nullptr ? name->name : "");
+                    declare(decl->name, "property", nullptr, decl->sem, reached[&tag]);
                 }
             }
 
             for (const Enumerator &value : tag.enumerators) {
                 declare(value.name, "enumMember", value.sym);
                 span(value.name, value.name.loc, value.end, value.end.line);
+                value_line(value, name);
             }
 
             type_params(tag.type_params);
@@ -856,7 +884,7 @@ private:
     void span(const Ident &name, const Loc &first, const Loc &signature_end, uint32_t last) {
         if (spells(name)) {
             _sorted.push_back(span_line(target_of(name.loc), first, signature_end, last));
-            _docs[target_of(name.loc)] = {first.line, signature_end.line};
+            _docs[target_of(name.loc)] = {first.line, first.col, signature_end.line};
         }
     }
 
@@ -876,16 +904,46 @@ private:
     }
 
     /**
-     * Write a `doc` line for each declaration of `_docs` whose doc comment the module's file has (doc_comment), and
-     * one for its module doc comment at its file's line 1, column 1, the place a use of its name targets.
+     * Write a `doc` line for each declaration of `_docs` whose doc comment the module's file has (doc_comment), a
+     * comment documenting only the declaration that starts first of those it is found for, as a one-line enum's and
+     * not its enumerators'; and one for its module doc comment at its file's line 1, column 1, the place a use of its
+     * name targets.
      */
     void docs() {
+        std::vector<std::pair<std::tuple<uint32_t, uint32_t, uint32_t>, std::string>> starts;
+        std::set<std::pair<uint32_t, uint32_t>> given;  // the doc comments written, by their start
+
         for (const auto &[to, lines] : _docs) {
-            doc_line(to, doc_comment(_module->comments, lines.first, lines.second));
+            starts.emplace_back(lines, to);
+        }
+
+        std::ranges::sort(starts);  // by the first token's line and column
+
+        for (const auto &[lines, to] : starts) {
+            TextRange doc = doc_comment(_module->comments, std::get<0>(lines), std::get<2>(lines));
+
+            if (given.emplace(doc.line, doc.col).second) {
+                doc_line(to, doc);
+            }
         }
 
         _docs.clear();
         doc_line(target_of(_module->file->path, 1, 1), _module->doc);
+    }
+
+    /**
+     * Keep a `value` line for a Cove enumerator: its place, the place of its enum's name, `enum_name`, or none for an
+     * anonymous enum, then its value in decimal and nothing, or `-` and why Cove cannot tell it.
+     */
+    void value_line(const Enumerator &enumerator, const Ident *enum_name) {
+        auto found = _program.enumerator_values.find(&enumerator);
+
+        if (found == _program.enumerator_values.end() || !spells(enumerator.name)) {
+            return;
+        }
+
+        _sorted.push_back("value\t" + target_of(enumerator.name.loc) + '\t' +
+                          (enum_name != nullptr ? target_of(enum_name->loc) : NO_TARGET) + '\t' + found->second + '\n');
     }
 
     /** Keep a `doc` line for the declaration at `to`, with its doc comment's range, unless it has none. */
@@ -964,7 +1022,7 @@ private:
     void declare(const Ident &name, const char *kind, const Symbol *sym, const SemType *type = nullptr,
                  const std::string &container = "") {
         if (spells(name)) {
-            _docs.try_emplace(target_of(name.loc), name.loc.line, name.loc.line);
+            _docs.try_emplace(target_of(name.loc), name.loc.line, name.loc.col, name.loc.line);
         }
 
         if (sym == nullptr) {
@@ -1213,7 +1271,8 @@ private:
             if (stmt.kind == StmtKind::Label) {
                 declared.emplace(std::pair{function_of(stmt.loc), stmt.label.name}, stmt.label.loc);
                 record("decl", stmt.label, "label", target_of(stmt.label.loc));
-                _docs.try_emplace(target_of(stmt.label.loc), stmt.label.loc.line, stmt.label.loc.line);
+                _docs.try_emplace(target_of(stmt.label.loc), stmt.label.loc.line, stmt.label.loc.col,
+                                  stmt.label.loc.line);
             }
         }
 
@@ -1657,8 +1716,11 @@ private:
     std::unordered_map<const SemType *, size_t> _numbers;
     std::vector<const SemType *> _numbered;
 
-    /** The current module's declarations by their target, with their first and signature's last lines (docs). */
-    std::map<std::string, std::pair<uint32_t, uint32_t>> _docs;
+    /**
+     * The current module's declarations by their target, with their first token's line and column and their
+     * signature's last line (docs).
+     */
+    std::map<std::string, std::tuple<uint32_t, uint32_t, uint32_t>> _docs;
 
     /** The current module's records by their offset: the first record for a place wins, and they print in order. */
     std::map<uint32_t, std::string> _lines;

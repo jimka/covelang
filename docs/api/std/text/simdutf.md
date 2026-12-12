@@ -20,6 +20,13 @@ enum Base64
 
 A base64 alphabet and padding, with the values of simdutf's options.
 
+Values:
+
+- [`BASE64`](#BASE64) = 0: RFC 4648 section 4: `+` and `/`, padded with `=`
+- [`BASE64_URL`](#BASE64_URL) = 1: RFC 4648 section 5: `-` and `_`, not padded
+- [`BASE64_NO_PADDING`](#BASE64_NO_PADDING) = 2: `+` and `/`, not padded
+- [`BASE64_URL_PADDED`](#BASE64_URL_PADDED) = 3: `-` and `_`, padded with `=`
+
 [lib/std/text/simdutf.cove:27](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L27)
 
 ## <a id="BASE64"></a>`BASE64`

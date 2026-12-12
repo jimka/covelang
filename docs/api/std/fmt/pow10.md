@@ -18,6 +18,11 @@ struct Significand128
 
 A 128-bit significand as two words, since no Cove literal has a 128-bit type (spec 7.10).
 
+Fields:
+
+- [`uint64_t hi`](#Significand128.hi): bits 127 to 64; bit 63 of hi is always set
+- [`uint64_t lo`](#Significand128.lo): bits 63 to 0
+
 [lib/std/fmt/pow10.cove:14](https://github.com/jimka/covelang/blob/main/lib/std/fmt/pow10.cove#L14)
 
 ### <a id="Significand128.hi"></a>`Significand128.hi`

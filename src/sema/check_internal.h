@@ -465,6 +465,8 @@ private:
     ConstantValue logical_constant(const Expr *expr);
     ConstantValue computing(ConstantValue value);
     const std::vector<ConstantValue> &enum_values(const TagDecl &tag);
+    std::string unknown_value(const TagDecl &decl, size_t index);
+    void keep_enum_values(const TagDecl &decl);
     const SemType *enum_constants_type(const TagDecl &tag);
     const SemType *c_value_type(const NamePath &path);
     /** The type an enumerator has outside its enum's list (C23 6.7.2.2), unknown when Cove cannot tell it (spec 7.4). */

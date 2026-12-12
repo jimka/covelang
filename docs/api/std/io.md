@@ -33,6 +33,21 @@ enum Mode
 How open_file opens a file: one enumerator per fopen mode (C23 7.23.5.3), named with C's "update" for `+`. Each mode
 also opens the file close-on-exec, with fopen's `e` (POSIX.1-2024), so a program the process starts does not get it.
 
+Values:
+
+- [`READ`](#READ) = 0: "r": read from the start; fails if the file does not exist
+- [`WRITE`](#WRITE) = 1: "w": create or truncate, then write
+- [`APPEND`](#APPEND) = 2: "a": create or open, then write at the end
+- [`READ_UPDATE`](#READ_UPDATE) = 3: "r+": read and write from the start, without truncating
+- [`WRITE_UPDATE`](#WRITE_UPDATE) = 4: "w+": create or truncate, then read and write
+- [`APPEND_UPDATE`](#APPEND_UPDATE) = 5: "a+": create or open, then read anywhere and write at the end
+- [`READ_BINARY`](#READ_BINARY) = 6: "rb": READ in binary mode
+- [`WRITE_BINARY`](#WRITE_BINARY) = 7: "wb": WRITE in binary mode
+- [`APPEND_BINARY`](#APPEND_BINARY) = 8: "ab": APPEND in binary mode
+- [`READ_UPDATE_BINARY`](#READ_UPDATE_BINARY) = 9: "r+b": READ_UPDATE in binary mode
+- [`WRITE_UPDATE_BINARY`](#WRITE_UPDATE_BINARY) = 10: "w+b": WRITE_UPDATE in binary mode
+- [`APPEND_UPDATE_BINARY`](#APPEND_UPDATE_BINARY) = 11: "a+b": APPEND_UPDATE in binary mode
+
 [lib/std/io.cove:35](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L35)
 
 ## <a id="READ"></a>`READ`
@@ -162,6 +177,12 @@ enum Origin
 ```
 
 Where seek counts its offset from, with the values of C's SEEK_SET, SEEK_CUR and SEEK_END.
+
+Values:
+
+- [`FROM_START`](#FROM_START) = 0: the start of the file, C's SEEK_SET
+- [`FROM_CURRENT`](#FROM_CURRENT) = 1: the current position, C's SEEK_CUR
+- [`FROM_END`](#FROM_END) = 2: the end of the file, C's SEEK_END
 
 [lib/std/io.cove:51](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L51)
 

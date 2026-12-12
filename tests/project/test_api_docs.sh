@@ -90,6 +90,27 @@ impl Area for Box {
     /** Never negative. */
     int area() const { return self.w * self.w; }
 }
+
+/** A direction on the grid. */
+enum Way {
+    NORTH,        // up
+    SOUTH = 4,    // down
+    _HIDDEN,      // internal
+}
+
+/** A shape. */
+struct Shape {
+    int kind;    // which
+    union {
+        int radius;    // round
+        int side;      // square
+    };
+    struct {
+        int a;    // inside the pair
+    } pair;      // two
+}
+
+enum Turn { LEFT, RIGHT }    // which way to turn
 COVE
 cat >"$root/lib/std/shape.cove" <<'COVE'
 // A note for maintainers, which no page shows.
@@ -131,6 +152,15 @@ grep -qxF '    return a < b;    // see `Point::sum`' "$page"
 [ "$(grep -A6 -F '`Point::Area::area`' "$page")" = \
     $'### <a id="Point.Area.area"></a>`Point::Area::area`\n\n```cove\nint area() const\n```\n\nFrom [`Area::area`](#Area.area):' ]
 [ "$(grep -A4 -xF 'Never negative.' "$page")" = $'Never negative.\n\nFrom [`Area::area`](#Area.area):\n\nThe area, in square units.' ]
+# A struct's and an enum's doc comments are followed by their members, each with its comment, an enumerator with its
+# value, an internal one left out.
+[ "$(grep -A5 -xF 'A point on the grid.' "$page")" = $'A point on the grid.\n\nFields:\n\n- [`int x`](#Point.x): across\n- [`int y`](#Point.y): up' ]
+[ "$(grep -A5 -xF 'A direction on the grid.' "$page")" = $'A direction on the grid.\n\nValues:\n\n- [`NORTH`](#NORTH) = 0: up\n- [`SOUTH`](#SOUTH) = 4: down' ]
+# The fields of an anonymous union are its enclosing struct's, a nested struct's are not, and a one-line enum's comment
+# is its own, not its values'.
+[ "$(grep -A8 -xF 'A shape.' "$page")" = $'A shape.\n\nFields:\n\n- [`int kind`](#Shape.kind): which\n- [`int radius`](#Shape.radius): round\n- [`int side`](#Shape.side): square\n- [`pair` (`struct <anonymous>`)](#Shape.pair): two' ]
+[ -z "$(grep -F 'Shape.a' "$page")" ]
+[ "$(grep -A5 -xF 'which way to turn' "$page")" = $'which way to turn\n\nValues:\n\n- [`LEFT`](#LEFT) = 0\n- [`RIGHT`](#RIGHT) = 1' ]
 [ "$(grep -A2 -xF 'int *p = nullptr;' "$page")" = $'int *p = nullptr;\n\nbool less(int a, int b) {' ]
 # A signature keeps its attributes, a code span may hold `<` across lines, and a page links each name it passes on.
 grep -qxF 'struct [[gnu::aligned(16)]] Box' "$page"
