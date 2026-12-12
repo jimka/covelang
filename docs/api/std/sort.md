@@ -120,8 +120,8 @@ void sort<T: ops::Ord>(T *data, size_t n)
 ```
 
 Sorts elements ascending by `<`. Unstable: equal elements may change order, the same way for the same input. An order
-that is not total (a NaN, a `compare` that contradicts itself) gives an unspecified order, never an access outside
-the `n` elements.
+that is not total (a NaN, an [`ops::Ord`](ops.md#Ord) impl whose `<` contradicts itself) gives an unspecified order, never an
+access outside the `n` elements.
 
 Parameters:
 
@@ -291,7 +291,7 @@ Parameters:
 
 Returns:
 
-- `size_t`: the first index whose element is not less than `key`.
+- `size_t`: the first index whose element is not less than `key`, [`len`](slice.md#Slice.len) if there is none.
 - `bool`: whether that element equals `key`, a match.
 
 It costs an inline call of it.
@@ -374,7 +374,7 @@ Parameters:
 
 Returns:
 
-- `size_t`: the first index whose element `compare` does not order before `key`.
+- `size_t`: the first index whose element `compare` does not order before `key`, [`len`](slice.md#Slice.len) if there is none.
 - `bool`: whether `compare` finds that element equal to `key`, a match.
 
 It costs an inline call of it.

@@ -129,7 +129,7 @@ An empty set of size 0 that allocates from an allocator.
 
 Parameters:
 
-- `alloc`: the allocator, or null for [`mem::heap`](mem.md#heap).
+- `alloc`: the allocator, or null for [`mem::heap`](mem.md#heap); it must outlive the set.
 
 Returns:
 

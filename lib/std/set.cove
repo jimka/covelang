@@ -46,7 +46,7 @@ impl<K: hash::Hash + ops::Eq> Set<K> {
      * An empty set that allocates from an allocator.
      *
      * Parameters:
-     * - `alloc`: the allocator, or null for `mem::heap`.
+     * - `alloc`: the allocator, or null for `mem::heap`; it must outlive the set.
      *
      * Returns:
      * - `Self`: the empty set.

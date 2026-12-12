@@ -125,7 +125,7 @@ impl<T> List<T> {
      * An empty list that allocates from an allocator.
      *
      * Parameters:
-     * - `alloc`: the allocator, null meaning `mem::heap`.
+     * - `alloc`: the allocator, null meaning `mem::heap`; it must outlive the list.
      *
      * Returns:
      * - `Self`: the empty list.
@@ -580,7 +580,7 @@ impl<T, C> SmallList<T, C> {
      * An empty, inline list that allocates from an allocator.
      *
      * Parameters:
-     * - `alloc`: the allocator, null meaning `mem::heap`.
+     * - `alloc`: the allocator, null meaning `mem::heap`; it must outlive the list.
      *
      * Returns:
      * - `Self`: the empty list.
@@ -1188,7 +1188,7 @@ impl<T> SegmentedList<T> {
      * An empty list that allocates from an allocator.
      *
      * Parameters:
-     * - `alloc`: the allocator, null meaning `mem::heap`.
+     * - `alloc`: the allocator, null meaning `mem::heap`; it must outlive the list.
      *
      * Returns:
      * - `Self`: the empty list.

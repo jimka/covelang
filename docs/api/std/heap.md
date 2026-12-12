@@ -162,7 +162,7 @@ An empty heap that allocates from an allocator.
 
 Parameters:
 
-- `alloc`: the allocator, null meaning [`mem::heap`](mem.md#heap).
+- `alloc`: the allocator, null meaning [`mem::heap`](mem.md#heap); it must outlive the heap.
 
 Returns:
 
