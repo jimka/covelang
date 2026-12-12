@@ -2,8 +2,32 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::ordered: OrderedMap<K, V> and OrderedSet<K>, kept in key order by one B-tree, _Tree, which they share; see the
-// standard library guide, docs/std/ordered.md in the Cove repository. Keys need ops::Ord.
+/**
+ * Ordered maps and sets: `OrderedMap<K, V>` and `OrderedSet<K>`, kept in key order by one B-tree they share, for keys
+ * that implement `ops::Ord`; `Entry<K, V>`, what a map stores; and `Iter<E>`, the walk in key order, from the first
+ * key or from any key.
+ *
+ * Example:
+ * ```cove
+ * import std::ordered { OrderedMap, Entry };
+ *
+ * int sum_from(const OrderedMap<int, int> *m, int from) {
+ *     int sum = 0;
+ *     auto it = m.iter_from(from);
+ *
+ *     for (const Entry<int, int> *e = it.next(); e != nullptr; e = it.next()) {
+ *         sum += e.value;
+ *     }
+ *
+ *     return sum;
+ * }
+ * ```
+ *
+ * See: [the std::ordered guide](https://covelang.org/std/ordered/),
+ * [std::ordered](https://covelang.org/api/std/ordered/).
+ */
+
+// _Tree is the B-tree OrderedMap and OrderedSet share.
 import std::libc::stddef { size_t };
 import std::error { Error };
 import std::mem { Allocator };
@@ -35,7 +59,7 @@ struct _Head {
 
 /** A leaf: its head and `_Head::cap<S>()` slots. Internal to ordered maps and sets. */
 struct _Node<S> {
-    _Head head;    // first, so a _Head * is a _Node<S> *
+    _Head head;    // first, so a `_Head *` is a `_Node<S> *`
     /** The slots; the first `head.len` are in use, in key order. */
     S slots[(NODE_BYTES - sizeof(_Head)) / sizeof(S) < MIN_SLOTS ? MIN_SLOTS
             : (NODE_BYTES - sizeof(_Head)) / sizeof(S)];
@@ -43,36 +67,61 @@ struct _Node<S> {
 
 /** An inner node: a leaf's fields and one more edge than slots. Internal to ordered maps and sets. */
 struct _Inner<S> {
-    _Node<S> node;    // first, so a _Head * is an _Inner<S> *
+    _Node<S> node;    // first, so a `_Head *` is an `_Inner<S> *`
     /** The edges, one more than the slots in use: `edges[i]` holds the keys before `slots[i]`. */
     _Head *edges[(NODE_BYTES - sizeof(_Head)) / sizeof(S) < MIN_SLOTS ? MIN_SLOTS + 1
                 : (NODE_BYTES - sizeof(_Head)) / sizeof(S) + 1];
 }
 
 impl _Head {
-    /** The slots of a node of `S`, the length of `_Node<S>::slots`. Internal to ordered maps and sets. */
+    /**
+     * The slots of a node of `S`. Internal to ordered maps and sets.
+     *
+     * Returns:
+     * - `size_t`: the length of `_Node<S>::slots`.
+     */
     static inline size_t cap<S>() {
         size_t fit = (NODE_BYTES - sizeof(_Head)) / sizeof(S);
 
         return fit < MIN_SLOTS ? MIN_SLOTS : fit;
     }
 
-    /** The fewest slots of a node below the root. Internal to ordered maps and sets. */
+    /**
+     * The fewest slots of a node below the root. Internal to ordered maps and sets.
+     *
+     * Returns:
+     * - `size_t`: `(cap<S>() - 1) / 2`.
+     */
     static inline size_t min_len<S>() {
         return (Self::cap<S>() - 1) / 2;
     }
 
-    /** The node's slots. Internal to ordered maps and sets. */
+    /**
+     * The node's slots. Internal to ordered maps and sets.
+     *
+     * Returns:
+     * - `S *`: the node's first slot.
+     */
     inline S *slots<S>() {
         return ((_Node<S> *)(void *)self).slots;
     }
 
-    /** An inner node's edges. Internal to ordered maps and sets. */
+    /**
+     * An inner node's edges. Internal to ordered maps and sets.
+     *
+     * Returns:
+     * - `_Head **`: the node's first edge.
+     */
     inline _Head **edges<S>() {
         return ((_Inner<S> *)(void *)self).edges;
     }
 
-    /** Points the edges from `from` on back at this node, each with its index. Internal to ordered maps and sets. */
+    /**
+     * Points edges of this inner node back at it, each with its index. Internal to ordered maps and sets.
+     *
+     * Parameters:
+     * - `from`: the first edge to point back; every edge after it, up to the last in use, too.
+     */
     inline void adopt<S>(size_t from) {
         _Head **e = self.edges<S>();
 
@@ -83,9 +132,15 @@ impl _Head {
     }
 
     /**
-     * The first slot whose key is not less than `*key`, and whether its key equals `*key`: a linear search by K's
-     * `compare` that stops there, so a node's keys are compared once each until the first not less. Internal to ordered
-     * maps and sets.
+     * Searches the node for a key: a linear search by `K`'s `compare` that stops at the first key not less, so a node's
+     * keys are compared once each until then. Internal to ordered maps and sets.
+     *
+     * Parameters:
+     * - `key`: the key to search for.
+     *
+     * Returns:
+     * - `size_t`: the first slot whose key is not less than `*key`, or the node's length.
+     * - `bool`: whether that slot's key equals `*key`.
      */
     inline (size_t, bool) search<S, K: ops::Ord>(const K *key) {
         const S *s = self.slots<S>();
@@ -101,8 +156,12 @@ impl _Head {
     }
 
     /**
-     * Puts `*item` at slot `i` of a node with room, and in an inner node `edge` after it. Internal to ordered maps and
-     * sets.
+     * Puts a slot into this node, which has room, moving the later slots up. Internal to ordered maps and sets.
+     *
+     * Parameters:
+     * - `i`: where the slot goes.
+     * - `item`: the slot to copy in.
+     * - `edge`: in an inner node, the edge that goes after it; unused in a leaf.
      */
     inline void put<S>(size_t i, const S *item, _Head *edge) {
         S *s = self.slots<S>();
@@ -215,9 +274,14 @@ struct Iter<E> {
 
 impl<E> Iter<E> {
     /**
-     * The next slot's address, or null after the last. O(1) on average, a step up or down the tree at a node's end. In
-     * a leaf it costs a compare and an add; past a leaf's last entry, a step up to its parent, and after an entry of an
-     * inner node, a walk down to the leftmost leaf of the next edge.
+     * Steps to the next slot in key order.
+     *
+     * Returns:
+     * - `E *`: the next slot's address, or null after the last.
+     *
+     * O(1) on average, a step up or down the tree at a node's end. In a leaf it costs a compare and an add; past a
+     * leaf's last entry, a step up to its parent, and after an entry of an inner node, a walk down to the leftmost leaf
+     * of the next edge.
      */
     inline E *next() {
         _Head *h = self._node;
@@ -262,17 +326,26 @@ impl<E> Iter<E> {
 }
 
 /**
- * The B-tree of an OrderedMap or an OrderedSet: nodes of slots of the caller's type `S`, its key first. Its functions
- * are generic over `S`, and those that compare keys over `K` too. Internal to ordered maps and sets.
+ * The B-tree of an `OrderedMap` or an `OrderedSet`: nodes of slots of the caller's type `S`, its key first. Its
+ * functions are generic over `S`, and those that compare keys over `K` too. Internal to ordered maps and sets.
  */
 struct _Tree {
     _Head *root;               // null until the first insert
     size_t len;                // the slots in use
-    const Allocator *alloc;    // where nodes come from; null for mem::heap
+    const Allocator *alloc;    // where nodes come from; null for `mem::heap`
 }
 
 impl _Tree {
-    /** A new empty leaf or inner node, or null and the `Error`. Internal to ordered maps and sets. */
+    /**
+     * Allocates a new empty node. Internal to ordered maps and sets.
+     *
+     * Parameters:
+     * - `leaf`: true for a leaf, false for an inner node.
+     *
+     * Returns:
+     * - `_Head *`: the node; null on failure.
+     * - `Error`: the allocator's failure.
+     */
     (_Head *, Error) make_node<S>(bool leaf) {
         void *block, Error e =
             (self.alloc ?? &mem::heap).allocate(leaf ? sizeof(_Node<S>) : sizeof(_Inner<S>), alignof(_Inner<S>));
@@ -287,12 +360,25 @@ impl _Tree {
         return h, e;
     }
 
-    /** Gives node `h` back. Internal to ordered maps and sets. */
+    /**
+     * Gives a node back. Internal to ordered maps and sets.
+     *
+     * Parameters:
+     * - `h`: the node.
+     */
     void drop<S>(_Head *h) {
         (self.alloc ?? &mem::heap).free(h, h.leaf ? sizeof(_Node<S>) : sizeof(_Inner<S>), alignof(_Inner<S>));
     }
 
-    /** The slot of the key equal to `*key`, or null. Internal to ordered maps and sets. */
+    /**
+     * Finds the slot of a key. Internal to ordered maps and sets.
+     *
+     * Parameters:
+     * - `key`: the key to find.
+     *
+     * Returns:
+     * - `S *`: the slot of the key equal to `*key`, or null.
+     */
     inline S *find<S, K: ops::Ord>(const K *key) const {
         _Head *h = self.root;
 
@@ -309,7 +395,15 @@ impl _Tree {
         return nullptr;
     }
 
-    /** A walk from the first slot whose key is not less than `*key`. Internal to ordered maps and sets. */
+    /**
+     * Starts a walk at a key. Internal to ordered maps and sets.
+     *
+     * Parameters:
+     * - `key`: the key to start at.
+     *
+     * Returns:
+     * - `Iter<E>`: a walk from the first slot whose key is not less than `*key`.
+     */
     inline Iter<E> seek<S, E, K: ops::Ord>(const K *key) const {
         _Head *h = self.root;
 
@@ -326,7 +420,12 @@ impl _Tree {
         return (Iter<E>){};
     }
 
-    /** A walk from the first slot. Internal to ordered maps and sets. */
+    /**
+     * Starts a walk at the first slot. Internal to ordered maps and sets.
+     *
+     * Returns:
+     * - `Iter<E>`: a walk from the first slot.
+     */
     inline Iter<E> iter<S, E>() const {
         _Head *h = self.root;
 
@@ -337,7 +436,12 @@ impl _Tree {
         return (Iter<E>){ h, 0 };
     }
 
-    /** The last slot, or null. Internal to ordered maps and sets. */
+    /**
+     * Finds the last slot. Internal to ordered maps and sets.
+     *
+     * Returns:
+     * - `S *`: the last slot, or null when the tree is empty.
+     */
     inline S *last<S>() const {
         _Head *h = self.root;
 
@@ -349,8 +453,15 @@ impl _Tree {
     }
 
     /**
-     * The slot of the key equal to `*key` and true; else the new slot holding `*key`, the rest zero, and false. On
-     * failure, null, false and the `Error`, the tree unchanged. Internal to ordered maps and sets.
+     * Finds a key's slot, or adds a slot for it. Internal to ordered maps and sets.
+     *
+     * Parameters:
+     * - `key`: the key to find or add.
+     *
+     * Returns:
+     * - `S *`: the slot of the key equal to `*key`; else the new slot holding `*key`, the rest zero; null on failure.
+     * - `bool`: true when the key was there; false when it was added, and on failure.
+     * - `Error`: the failure, the tree unchanged.
      */
     inline (S *, bool, Error) insert<S, K: ops::Ord>(const K *key) {
         _Head *h = self.root;
@@ -387,8 +498,14 @@ impl _Tree {
     }
 
     /**
-     * Frees the nodes of `fresh`, insert's when one it needed could not be had, and returns `e`. Internal to ordered
-     * maps and sets.
+     * Frees the nodes an insert allocated when one it needed could not be had. Internal to ordered maps and sets.
+     *
+     * Parameters:
+     * - `fresh`: the nodes allocated so far.
+     * - `e`: the failure.
+     *
+     * Returns:
+     * - `Error`: `e`.
      */
     Error undo<S>(Slice<_Head *> fresh, Error e) {
         for (size_t k = 0; k < fresh.len; k++) {
@@ -449,9 +566,18 @@ impl _Tree {
     }
 
     /**
-     * `insert`'s path when the tree is empty (`h` null) or leaf `h` is full: every node it needs is allocated first, so
-     * that a failure leaves the tree unchanged, then each full node from `h` up is split, its middle slot going up.
+     * `insert`'s path when the tree is empty or the leaf is full: every node it needs is allocated first, so that a
+     * failure leaves the tree unchanged, then each full node from the leaf up is split, its middle slot going up.
      * Internal to ordered maps and sets.
+     *
+     * Parameters:
+     * - `h`: the full leaf the key goes into, or null for an empty tree.
+     * - `i`: the key's slot in `h`.
+     * - `key`: the key to add.
+     *
+     * Returns:
+     * - `S *`: the new slot holding `*key`, the rest zero; null on failure.
+     * - `Error`: the failure, the tree unchanged.
      */
     [[gnu::noinline]] (S *, Error) grow<S, K: ops::Ord>(_Head *h, size_t i, const K *key) {
         _Head *fresh[MAX_HEIGHT + 1];
@@ -511,8 +637,14 @@ impl _Tree {
     }
 
     /**
-     * Removes the key equal to `*key`: the stored slot and true, or a zero slot and false when it is not there.
-     * Internal to ordered maps and sets.
+     * Removes a key. Internal to ordered maps and sets.
+     *
+     * Parameters:
+     * - `key`: the key to remove.
+     *
+     * Returns:
+     * - `S`: the stored slot of the key equal to `*key`, or a zero slot when it is not there.
+     * - `bool`: true when it was there, false when it is not.
      */
     (S, bool) remove<S, K: ops::Ord>(const K *key) {
         _Head *h = self.root;
@@ -595,9 +727,11 @@ impl _Tree {
     }
 
     /**
-     * Refills node `h`, below the root and short of `_Head::min_len`, with a slot of a sibling through their parent, or
-     * merges it with a sibling and refills the parent in turn; a root left without slots gives way to its one edge.
-     * Internal to ordered maps and sets.
+     * Refills a node with a slot of a sibling through their parent, or merges it with a sibling and refills the parent
+     * in turn; a root left without slots gives way to its one edge. Internal to ordered maps and sets.
+     *
+     * Parameters:
+     * - `h`: the node, below the root and short of `_Head::min_len`.
      */
     [[gnu::noinline]] void rebalance<S>(_Head *h) {
         size_t min = _Head::min_len<S>();
@@ -631,7 +765,12 @@ impl _Tree {
         }
     }
 
-    /** Gives back node `h` and every node under it. Internal to ordered maps and sets. */
+    /**
+     * Gives back a node and every node under it. Internal to ordered maps and sets.
+     *
+     * Parameters:
+     * - `h`: the node.
+     */
     void drop_all<S>(_Head *h) {
         if (!h.leaf) {
             for (size_t k = 0; k <= h.len; k++) {
@@ -662,29 +801,54 @@ struct Entry<K, V> {
 }
 
 /**
- * A map from `K` to `V` kept in key order, a B-tree. A zero-initialized OrderedMap is empty and allocates from
- * `mem::heap`; an OrderedMap has one owner, since a copy shares its nodes. Keys must be in a total order: a key that
- * compares neither less, equal nor greater, as a NaN, may not be found again. It is 24 bytes on 64-bit targets, and its
- * field is private.
+ * A map from `K` to `V` kept in key order, a B-tree. A zero-initialized `OrderedMap` is empty and allocates from
+ * `mem::heap`; an `OrderedMap` has one owner, since a copy shares its nodes. Keys must be in a total order: a key that
+ * compares neither less, equal nor greater, as a NaN, may not be found again. It is 24 bytes on 64-bit targets, and
+ * its field is private.
  */
 struct OrderedMap<K: ops::Ord, V> {
-    _Tree _tree;    // the nodes, each slot an Entry<K, V>, the count and the allocator
+    _Tree _tree;    // the nodes, each slot an `Entry<K, V>`, the count and the allocator
 }
 
 impl<K: ops::Ord, V> OrderedMap<K, V> {
-    /** An empty map that allocates from `alloc`, or `mem::heap` when it is null. It costs a few stores. */
+    /**
+     * An empty map that allocates from an allocator.
+     *
+     * Parameters:
+     * - `alloc`: the allocator, or null for `mem::heap`.
+     *
+     * Returns:
+     * - `Self`: the empty map.
+     *
+     * It costs a few stores.
+     */
     static Self make(const Allocator *alloc) {
         return (Self){ ._tree = { .alloc = alloc } };
     }
 
-    /** The entries. It costs a read. */
+    /**
+     * The entries.
+     *
+     * Returns:
+     * - `size_t`: the entries in the map.
+     *
+     * It costs a read.
+     */
     size_t len() const {
         return self._tree.len;
     }
 
     /**
-     * The address of `key`'s value, read-only, or null when it is not there; valid until the next insert that adds a
-     * key, `remove` or `free`. O(log n) nodes, each searched from the left to the first key not less than `key`.
+     * Looks a key up, to read its value.
+     *
+     * Parameters:
+     * - `key`: the key to look up.
+     *
+     * Returns:
+     * - `const V *`: the address of `key`'s value, read-only, or null when it is not there; valid until the next insert
+     *   that adds a key, `remove` or `free`.
+     *
+     * It costs O(log n) nodes, each searched from the left to the first key not less than `key`.
      */
     inline const V *get(K key) const {
         Entry<K, V> *e = self._tree.find<Entry<K, V>, K>(&key);
@@ -693,8 +857,15 @@ impl<K: ops::Ord, V> OrderedMap<K, V> {
     }
 
     /**
-     * The address of `key`'s value, writable, or null when it is not there; valid as for `get`. It adds nothing and
-     * costs as much as `get`.
+     * Looks a key up, to change its value. It adds nothing.
+     *
+     * Parameters:
+     * - `key`: the key to look up.
+     *
+     * Returns:
+     * - `V *`: the address of `key`'s value, writable, or null when it is not there; valid as for `get`.
+     *
+     * It costs as much as `get`.
      */
     inline V *get_mut(K key) {
         Entry<K, V> *e = self._tree.find<Entry<K, V>, K>(&key);
@@ -703,9 +874,17 @@ impl<K: ops::Ord, V> OrderedMap<K, V> {
     }
 
     /**
-     * The address of `key`'s value and whether it was there; when it was not, `key` is added with a zero-initialized
-     * value. The key is stored as passed, a copy of its bytes: a key that owns memory is then the map's, and when
-     * `found` is true the key passed was not stored. On failure, null, false and the `Error`, with the map unchanged.
+     * Finds a key's value, adding the key with a zero-initialized value when it is not there. The key is stored as
+     * passed, a copy of its bytes: a key that owns memory is then the map's.
+     *
+     * Parameters:
+     * - `key`: the key to find or add.
+     *
+     * Returns:
+     * - `V *`: the address of `key`'s value; null on failure.
+     * - `bool`: whether `key` was there, in which case the key passed was not stored; false on failure.
+     * - `Error`: the failure, with the map unchanged.
+     *
      * O(log n), and a node allocated for each node a split adds. It costs `get`'s work, then a move of the leaf's later
      * entries by one; when the leaf is full, a split of it and of each full node above, each allocating a node and
      * moving half of one.
@@ -717,9 +896,17 @@ impl<K: ops::Ord, V> OrderedMap<K, V> {
     }
 
     /**
-     * Sets `key`'s value to `value`, adding `key` when it is not there; the `Error` and no change on failure. It keeps
-     * the stored key and overwrites the value: for keys or values that own memory, use `insert`. It costs `insert`'s
-     * work and a store.
+     * Sets a key's value, adding the key when it is not there. It keeps the stored key and overwrites the value: for
+     * keys or values that own memory, use `insert`.
+     *
+     * Parameters:
+     * - `key`: the key to set.
+     * - `value`: its value.
+     *
+     * Returns:
+     * - `Error`: the failure, with no change.
+     *
+     * It costs `insert`'s work and a store.
      */
     inline Error put(K key, V value) {
         V *slot, _, Error e = self.insert(key);
@@ -732,18 +919,31 @@ impl<K: ops::Ord, V> OrderedMap<K, V> {
     }
 
     /**
-     * Removes `key` and returns the stored entry and true, or a zero-initialized entry and false when it is not there.
-     * The caller frees the stored key and value if they own memory; addresses and walks taken before are no longer
-     * valid. O(log n). It costs `get`'s work, a walk down to the predecessor when `key` is in an inner node, and a move
-     * of the leaf's later entries; when a node falls below its minimum, a borrow from a sibling or a merge with it,
-     * which may repeat up the tree and gives a node back.
+     * Removes a key. The caller frees the stored key and value if they own memory; addresses and walks taken before are
+     * no longer valid.
+     *
+     * Parameters:
+     * - `key`: the key to remove.
+     *
+     * Returns:
+     * - `Entry<K, V>`: the stored entry, or a zero-initialized entry when `key` is not there.
+     * - `bool`: true when `key` was there, false when it is not.
+     *
+     * O(log n). It costs `get`'s work, a walk down to the predecessor when `key` is in an inner node, and a move of the
+     * leaf's later entries; when a node falls below its minimum, a borrow from a sibling or a merge with it, which may
+     * repeat up the tree and gives a node back.
      */
     [[discardable]] (Entry<K, V>, bool) remove(K key) {
         return self._tree.remove<Entry<K, V>, K>(&key);
     }
 
     /**
-     * The entry with the smallest key, or null when the map is empty. It costs a walk down the left edges, O(log n).
+     * The entry with the smallest key.
+     *
+     * Returns:
+     * - `const Entry<K, V> *`: that entry, or null when the map is empty.
+     *
+     * It costs a walk down the left edges, O(log n).
      */
     inline const Entry<K, V> *first() const {
         Iter<const Entry<K, V>> it = self.iter();
@@ -752,15 +952,24 @@ impl<K: ops::Ord, V> OrderedMap<K, V> {
     }
 
     /**
-     * The entry with the largest key, or null when the map is empty. It costs a walk down the right edges, O(log n).
+     * The entry with the largest key.
+     *
+     * Returns:
+     * - `const Entry<K, V> *`: that entry, or null when the map is empty.
+     *
+     * It costs a walk down the right edges, O(log n).
      */
     inline const Entry<K, V> *last() const {
         return self._tree.last<Entry<K, V>>();
     }
 
     /**
-     * A read-only walk over the entries in key order: `next()` gives each one's address, then null. It costs as much as
-     * `first()`.
+     * A read-only walk over the entries in key order.
+     *
+     * Returns:
+     * - `Iter<const Entry<K, V>>`: a walk whose `next()` gives each entry's address, then null.
+     *
+     * It costs as much as `first()`.
      */
     inline Iter<const Entry<K, V>> iter() const {
         return self._tree.iter<Entry<K, V>, const Entry<K, V>>();
@@ -768,21 +977,43 @@ impl<K: ops::Ord, V> OrderedMap<K, V> {
 
     /**
      * A walk over the entries in key order that may change them: their values, and their keys only to free them before
-     * `free`, since a changed key breaks the map. It costs as much as `iter()`.
+     * `free`, since a changed key breaks the map.
+     *
+     * Returns:
+     * - `Iter<Entry<K, V>>`: a walk whose `next()` gives each entry's address, then null.
+     *
+     * It costs as much as `iter()`.
      */
     inline Iter<Entry<K, V>> iter_mut() {
         return self._tree.iter<Entry<K, V>, Entry<K, V>>();
     }
 
     /**
-     * A read-only walk in key order from the first entry whose key is not less than `key`; a range ends where the
-     * caller stops. O(log n) to start. It costs as much as `get`.
+     * A read-only walk in key order from a key; a range ends where the caller stops.
+     *
+     * Parameters:
+     * - `key`: where the walk starts: at the first entry whose key is not less than `key`.
+     *
+     * Returns:
+     * - `Iter<const Entry<K, V>>`: a walk whose `next()` gives each entry's address, then null.
+     *
+     * O(log n) to start. It costs as much as `get`.
      */
     inline Iter<const Entry<K, V>> iter_from(K key) const {
         return self._tree.seek<Entry<K, V>, const Entry<K, V>, K>(&key);
     }
 
-    /** `iter_from`, with the entries writable as `iter_mut` gives them. It costs as much as `get`. */
+    /**
+     * `iter_from`, with the entries writable as `iter_mut` gives them.
+     *
+     * Parameters:
+     * - `key`: where the walk starts: at the first entry whose key is not less than `key`.
+     *
+     * Returns:
+     * - `Iter<Entry<K, V>>`: a walk whose `next()` gives each entry's address, then null.
+     *
+     * It costs as much as `get`.
+     */
     inline Iter<Entry<K, V>> iter_from_mut(K key) {
         return self._tree.seek<Entry<K, V>, Entry<K, V>, K>(&key);
     }
@@ -798,34 +1029,65 @@ impl<K: ops::Ord, V> OrderedMap<K, V> {
 }
 
 /**
- * A set of `K` kept in key order, the B-tree of an OrderedMap with keys and no values. A zero-initialized OrderedSet
- * is empty and allocates from `mem::heap`; an OrderedSet has one owner, since a copy shares its nodes. It is 24 bytes
- * on 64-bit targets, and its field is private.
+ * A set of `K` kept in key order, the B-tree of an `OrderedMap` with keys and no values. A zero-initialized
+ * `OrderedSet` is empty and allocates from `mem::heap`; an `OrderedSet` has one owner, since a copy shares its nodes.
+ * It is 24 bytes on 64-bit targets, and its field is private.
  */
 struct OrderedSet<K: ops::Ord> {
-    _Tree _tree;    // the nodes, each slot a K, the count and the allocator
+    _Tree _tree;    // the nodes, each slot a `K`, the count and the allocator
 }
 
 impl<K: ops::Ord> OrderedSet<K> {
-    /** An empty set that allocates from `alloc`, or `mem::heap` when it is null. */
+    /**
+     * An empty set that allocates from an allocator.
+     *
+     * Parameters:
+     * - `alloc`: the allocator, or null for `mem::heap`.
+     *
+     * Returns:
+     * - `Self`: the empty set.
+     */
     static Self make(const Allocator *alloc) {
         return (Self){ ._tree = { .alloc = alloc } };
     }
 
-    /** The keys. */
+    /**
+     * The keys.
+     *
+     * Returns:
+     * - `size_t`: the keys in the set.
+     */
     size_t len() const {
         return self._tree.len;
     }
 
-    /** Whether `key` is in the set. O(log n). */
+    /**
+     * Whether a key is in the set.
+     *
+     * Parameters:
+     * - `key`: the key to look up.
+     *
+     * Returns:
+     * - `bool`: true when `key` is in the set.
+     *
+     * O(log n).
+     */
     inline bool contains(K key) const {
         return self._tree.find<K, K>(&key) != nullptr;
     }
 
     /**
-     * Adds `key` when it is not there, and returns whether it was. The key is stored as passed, a copy of its bytes: a
-     * key that owns memory is then the set's, and when it was there the key passed was not stored. On failure, false
-     * and the `Error`, with the set unchanged. O(log n), and a node allocated for each node a split adds.
+     * Adds a key when it is not there. The key is stored as passed, a copy of its bytes: a key that owns memory is then
+     * the set's.
+     *
+     * Parameters:
+     * - `key`: the key to add.
+     *
+     * Returns:
+     * - `bool`: whether `key` was there, in which case the key passed was not stored; false on failure.
+     * - `Error`: the failure, with the set unchanged.
+     *
+     * O(log n), and a node allocated for each node a split adds.
      */
     inline (bool, Error) insert(K key) {
         _, bool found, Error e = self._tree.insert<K, K>(&key);
@@ -834,41 +1096,88 @@ impl<K: ops::Ord> OrderedSet<K> {
     }
 
     /**
-     * Removes `key` and returns the stored key and true, or a zero-initialized key and false when it is not there. The
-     * caller frees the stored key if it owns memory; addresses and walks taken before are no longer valid. O(log n).
+     * Removes a key. The caller frees the stored key if it owns memory; addresses and walks taken before are no longer
+     * valid.
+     *
+     * Parameters:
+     * - `key`: the key to remove.
+     *
+     * Returns:
+     * - `K`: the stored key, or a zero-initialized key when `key` is not there.
+     * - `bool`: true when `key` was there, false when it is not.
+     *
+     * O(log n).
      */
     [[discardable]] (K, bool) remove(K key) {
         return self._tree.remove<K, K>(&key);
     }
 
-    /** The smallest key, or null when the set is empty. */
+    /**
+     * The smallest key.
+     *
+     * Returns:
+     * - `const K *`: that key, or null when the set is empty.
+     */
     inline const K *first() const {
         Iter<const K> it = self.iter();
 
         return it.next();
     }
 
-    /** The largest key, or null when the set is empty. */
+    /**
+     * The largest key.
+     *
+     * Returns:
+     * - `const K *`: that key, or null when the set is empty.
+     */
     inline const K *last() const {
         return self._tree.last<K>();
     }
 
-    /** A read-only walk over the keys in order: `next()` gives each one's address, then null. */
+    /**
+     * A read-only walk over the keys in order.
+     *
+     * Returns:
+     * - `Iter<const K>`: a walk whose `next()` gives each key's address, then null.
+     */
     inline Iter<const K> iter() const {
         return self._tree.iter<K, const K>();
     }
 
-    /** A walk over the keys in order that may change them, only to free them before `free`. */
+    /**
+     * A walk over the keys in order that may change them, only to free them before `free`.
+     *
+     * Returns:
+     * - `Iter<K>`: a walk whose `next()` gives each key's address, then null.
+     */
     inline Iter<K> iter_mut() {
         return self._tree.iter<K, K>();
     }
 
-    /** A read-only walk in order from the first key not less than `key`. O(log n) to start. */
+    /**
+     * A read-only walk in order from a key.
+     *
+     * Parameters:
+     * - `key`: where the walk starts: at the first key not less than `key`.
+     *
+     * Returns:
+     * - `Iter<const K>`: a walk whose `next()` gives each key's address, then null.
+     *
+     * O(log n) to start.
+     */
     inline Iter<const K> iter_from(K key) const {
         return self._tree.seek<K, const K, K>(&key);
     }
 
-    /** `iter_from`, with the keys writable as `iter_mut` gives them. */
+    /**
+     * `iter_from`, with the keys writable as `iter_mut` gives them.
+     *
+     * Parameters:
+     * - `key`: where the walk starts: at the first key not less than `key`.
+     *
+     * Returns:
+     * - `Iter<K>`: a walk whose `next()` gives each key's address, then null.
+     */
     inline Iter<K> iter_from_mut(K key) {
         return self._tree.seek<K, K, K>(&key);
     }
