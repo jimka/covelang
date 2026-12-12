@@ -1004,10 +1004,10 @@ static (uint64_t, Error) parse_digits(Str text, int base, uint64_t limit) {
 // digit_comp does. fast_float's table of powers of five is std::fmt::pow10's.
 
 /** The significand digits a `uint64_t` always holds: a text with more is truncated to them. */
-constexpr int64_t MAX_MANTISSA_DIGITS = 19;
+static constexpr int64_t MAX_MANTISSA_DIGITS = 19;
 
 /** Where an exponent's value stops growing, as fast_float's does: every text with a larger one is zero or infinity. */
-constexpr int64_t EXPONENT_LIMIT = (int64_t)1 << 59;
+static constexpr int64_t EXPONENT_LIMIT = (int64_t)1 << 59;
 
 /**
  * What parsing needs of one binary floating type, `DOUBLE_FORMAT` or `FLOAT_FORMAT`, its fields named as fast_float
@@ -1272,7 +1272,7 @@ static (uint64_t, int32_t) eisel_lemire(int64_t q, uint64_t w, const _FloatForma
 }
 
 /** A _Big's limbs: exact_bits' operands stay below 2,553 bits, 40 limbs, and a shift writes one more. */
-constexpr size_t BIG_LIMBS = 41;
+static constexpr size_t BIG_LIMBS = 41;
 
 /** A natural number of the exact path, internal: least significant limb first, its top limb never 0, and 0 has none. */
 struct _Big {

@@ -92,7 +92,7 @@ static bool same_bytes(Str a, Str b) {
  */
 static void record(Str line) {
     if (results != nullptr) {
-        (void)fwrite(line.data, 1, line.len, results);
+        (void)fwrite(line.data, 1, line.len, results);    // a failed write has nowhere else to be reported
     }
 }
 

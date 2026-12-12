@@ -44,7 +44,7 @@ const void *volatile _sink;
 static int64_t now_ns() {
     // C11's TIME_UTC, since -std=c2x hides clock_gettime and CLOCK_MONOTONIC.
     struct timespec t = {};
-    (void)timespec_get(&t, TIME_UTC);
+    (void)timespec_get(&t, TIME_UTC);    // on failure t stays zero, so this returns 0, as documented
 
     return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec;    // 10^9 ns in a second
 }

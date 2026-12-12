@@ -214,7 +214,7 @@ impl Arena {
     inline void grow_top(void *p, size_t size) {
         assert((char *)p == self._last);    // only the latest allocation may grow; debug builds only
         self._top = p;
-        (void)self.alloc(size);
+        (void)self.alloc(size);    // the address it returns is p, which the caller holds
     }
 
     /** The top, for reset to free everything allocated after it. It costs a load. */

@@ -51,7 +51,8 @@ struct String {
     };
 }
 
-static_assert(sizeof(String) == 4 * sizeof(size_t) && offsetof(String, _tag) == sizeof(String) - 1);
+static_assert(sizeof(String) == 4 * sizeof(size_t) && offsetof(String, _tag) == sizeof(String) - 1,
+              "a String is 32 bytes on 64-bit targets");
 static_assert(alignof(Allocator) > 1, "bit 0 of String's _alloc must be free");
 
 /**
