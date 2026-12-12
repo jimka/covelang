@@ -91,29 +91,12 @@ p.remove(h);                          // h's slot goes on the free list; h and i
 Handle<Node> g, Error e = p.add(x);   // reuses h's slot: g == h is true, and p.at(h) reads x
 ```
 
-| Name | What it is |
-| --- | --- |
-| `Handle<T>` | a typed link to an item in a `Pool<T>`, 4 bytes; its field is private, and a zero-initialized handle is the null handle |
-| `Pool<T>` | a slot pool: the slots, a free list, a count and an allocator, 40 bytes on 64-bit targets; its fields are private, and a zero-initialized pool is empty |
-| `size_t`, `uint32_t`, `Error` | `stddef.h`'s, `stdint.h`'s and `std::error`'s own, passed on |
-
 The methods of `Handle<T>` and `Pool<T>` are generic, so each module that uses them holds `static` copies (spec 8.5).
 `add` is written `inline`, a hint: what to inline is the C compiler's choice. `[[inline]]` before a statement that calls
 `p.add(x)` forces that one `add` and leaves the `push` inside it a hint; see
 [Inlining where it pays](../from-c.md#inlining-where-it-pays). The costs are the work of each method's body.
 
-| Method | Does | Cost | Result |
-| --- | --- | --- | --- |
-| `Pool<T>::make(alloc)` | an empty pool that allocates from `alloc`, or from `mem::heap` when it is null | a copy; a few stores | must use |
-| `p.len()` | the items in use | a read of the count | must use |
-| `p.at(h)` | the address of `h`'s item, read-only (`const T *`); a debug `assert` that `h` is in range | a read of the slots' pointer and an address computation; debug builds add a compare | must use |
-| `p.at_mut(h)` | the address of `h`'s item, writable (`T *`); the same debug `assert` | as `at(h)` | must use |
-| `p.add(x)` | `x` in the slot removed last, else in a new slot; its handle and success, or the null handle and the `Error` with the pool unchanged | a compare; reusing: a read of the free link, a store of `x` and two field updates; a new slot: a compare with `UINT32_MAX`, `List`'s `push` and a field update | must use |
-| `p.remove(h)` | puts `h`'s slot on the free list; `h` and its copies become stale | a store of the link and two field updates; debug builds add a compare | |
-| `p.free()` | gives the slots back, leaves the pool empty and reusable | `List`'s `free`, then two stores | |
-| `h.is_null()` | whether `h` is the null handle | a compare | must use |
-| `h.index()` | the index of `h`'s slot; `UINT32_MAX` for the null handle | a subtraction | must use |
-| `h == g`, `h != g` | whether both name the same slot or both are null, through `ops::Eq`, which handles satisfy | a compare | must use |
+[The `std::pool` reference](../api/std/pool.md) gives each name, and each method with what it does and costs.
 
 A handle whose item was removed is stale. What it does after `p.remove(h)`:
 
