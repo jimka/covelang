@@ -92,38 +92,13 @@ The elements run from the front to the end of the block, then on from its start.
 front to back, the second empty unless the elements wrap. `d.make_contiguous()` moves them into one run without
 allocating and returns it, so `d.make_contiguous().sort()` sorts a deque with [std::sort](sort.md) imported.
 
-| Name | What it is |
-| --- | --- |
-| `Deque<T>` | a double-ended queue in a ring buffer: the block, the front's index, the length, the capacity and an allocator, 40 bytes on 64-bit targets; its fields are private, and a zero-initialized deque is empty |
-| `Iter<E>` | a walk over a deque's elements, from `iter()` or `iter_mut()`; its fields are private |
-| `MIN_CAPACITY` | 4, the first growth's capacity |
-| `size_t`, `Error`, `Slice` | `stddef.h`'s, `std::error`'s and `std::slice`'s own, passed on |
+[The `std::deque` reference](../api/std/deque.md) gives each name.
 
 The methods are generic, so each module that uses a deque of a type holds `static` copies of them (spec 8.5). The
 pushes, `reserve`, `at`, `at_mut`, the pops and the walks are written `inline`, a hint: what to inline is the C
 compiler's choice. The costs are the work of each method's body.
 
-| Method | Does | Cost | Result |
-| --- | --- | --- | --- |
-| `Deque<T>::make(alloc)` | an empty deque that allocates from `alloc`, or from `mem::heap` when it is null | a copy; a few stores | must use |
-| `d.len()` | the elements in the deque | a read of the length | must use |
-| `d.capacity()` | the elements the deque holds before it must grow: 0, or a power of two | a read of the capacity | must use |
-| `d.at(i)` | the address of element `i`, counted from the front, read-only (`const T *`); a debug `assert` that `i < len()` | an add, a mask and an address computation; debug builds add a compare | must use |
-| `d.at_mut(i)` | the address of element `i`, writable (`T *`); the same debug `assert` | as `at(i)` | must use |
-| `d.reserve(n)` | room for `n` elements in all: the capacity becomes the smallest power of two from 4 that holds `n`; an `Error` and no change when it cannot grow | a compare; when it grows, as a push | must use |
-| `d.push_back(x)` | appends `x` at the back, doubling the capacity when full; an `Error` and no change when it cannot grow | a compare, a store and two field updates; when full, a call of the growth function: the allocator's `resize`, then a copy of the shorter run if the elements wrap | must use |
-| `d.push_front(x)` | puts `x` at the front, as `push_back` grows | as `push_back` | must use |
-| `d.pop_back()` | the back element and true, or a zero-initialized `T` and false when the deque is empty | a compare, a load and two field updates | must use |
-| `d.pop_front()` | the front element and true, or a zero-initialized `T` and false | as `pop_back` | must use |
-| `d.runs()` | the lengths of the front run and of the back run | a few compares and subtractions | must use |
-| `d.as_slices()` | the two runs, front to back, as two `Slice<const T>` | as `runs()` | must use |
-| `d.as_slices_mut()` | the two runs, writable, as two `Slice<T>` | as `runs()` | must use |
-| `d.iter()` | a walk over the elements, front to back, whose `next()` gives each element's address (`const T *`), then null | as `runs()` | must use |
-| `d.iter_mut()` | the same walk, writable (`T *`) | as `runs()` | must use |
-| `it.next()` | the next element's address, or null after the last | a test; at the end of the front run, a copy of the back run; then `Slice::next()`'s test, add and subtract | must use |
-| `d.make_contiguous()` | moves the elements into one run, in order, without allocating, and returns it as a `Slice<T>` | nothing if the elements are one run; else O(`len()`): two `memcpy`/`memmove` calls, or one and a byte swap over the elements when fewer slots are free than either run holds | must use |
-| `d.clear()` | empties the deque, keeping its capacity | two stores | |
-| `d.free()` | gives the block back, leaves the deque empty and reusable | the allocator's `free`, then four stores | |
+[The reference](../api/std/deque.md#impl-T-Deque-T) gives each method with what it does and costs.
 
 - The capacity is 0 or a power of two, so that an index wraps with a mask, and `reserve(n)` rounds up to one: a deque
   may hold up to twice what was reserved. `reserve(n)` once gives a bounded queue with one allocation.

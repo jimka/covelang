@@ -107,7 +107,7 @@ void _rotate_bytes(unsigned char *p, size_t left, size_t total) {
 
 /**
  * A walk over a deque's elements, front to back: its front run, then its back run. From `iter()` or `iter_mut()`;
- * valid, as the runs of as_slices are, until the deque is changed or freed.
+ * valid, as the runs of as_slices are, until the deque is changed or freed. Its fields are private.
  */
 struct Iter<E> {
     Slice<E> _front;    // what is left of the run being walked
@@ -115,7 +115,10 @@ struct Iter<E> {
 }
 
 impl<E> Iter<E> {
-    /** The next element's address, or null after the last. */
+    /**
+     * The next element's address, or null after the last. It costs a test; at the end of the front run, a copy of the
+     * back run; then the test, add and subtract of `Slice::next()`.
+     */
     inline E *next() {
         if (self._front.len == 0) {
             self._front = self._back;
@@ -128,7 +131,9 @@ impl<E> Iter<E> {
 
 /**
  * A double-ended queue of T in one ring buffer from an allocator, whose capacity is a power of two. A zero-initialized
- * Deque is empty and allocates from mem::heap; a Deque has one owner, since a copy shares its block.
+ * Deque is empty and allocates from mem::heap; a Deque has one owner, since a copy shares its block. It holds the
+ * block, the front's index, the length, the capacity and an allocator, 40 bytes on 64-bit targets; its fields are
+ * private.
  */
 struct Deque<T> {
     T *_data;                   // the ring of _cap elements; null until the first growth
@@ -139,23 +144,26 @@ struct Deque<T> {
 }
 
 impl<T> Deque<T> {
-    /** An empty deque that allocates from alloc. */
+    /** An empty deque that allocates from alloc. A null alloc means `mem::heap`. It costs a copy and a few stores. */
     static Self make(const Allocator *alloc) { return (Self){ ._alloc = alloc }; }
 
-    /** The elements in use. */
+    /** The elements in use. It costs a read of the length. */
     size_t len() const { return self._len; }
 
-    /** The elements the deque holds before it must grow: 0, or a power of two. */
+    /** The elements the deque holds before it must grow: 0, or a power of two. It costs a read of the capacity. */
     size_t capacity() const { return self._cap; }
 
-    /** The address of element `i`, counted from the front; only debug builds check that `i < len()`. */
+    /**
+     * The address of element `i`, counted from the front; only debug builds check that `i < len()`. It costs an add, a
+     * mask and an address computation; debug builds add a compare.
+     */
     inline const T *at(size_t i) const {
         assert(i < self._len);    // debug builds only
 
         return &self._data[(self._head + i) & (self._cap - 1)];
     }
 
-    /** The address of element `i`, writable; only debug builds check that `i < len()`. */
+    /** The address of element `i`, writable; only debug builds check that `i < len()`. It costs as much as `at()`. */
     inline T *at_mut(size_t i) {
         assert(i < self._len);    // debug builds only
 
@@ -164,7 +172,7 @@ impl<T> Deque<T> {
 
     /**
      * Makes room for n elements in all: the capacity becomes the smallest power of two from MIN_CAPACITY that holds n.
-     * An Error and no change on failure.
+     * An Error and no change on failure. It costs a compare, and when it grows, as much as a push.
      */
     inline Error reserve(size_t n) {
         if (n <= self._cap) {
@@ -185,7 +193,11 @@ impl<T> Deque<T> {
         return (Error){};
     }
 
-    /** Appends x at the back, doubling the capacity when full; an Error and no change on failure. */
+    /**
+     * Appends x at the back, doubling the capacity when full; an Error and no change on failure. It costs a compare, a
+     * store and two field updates; when full, a call of the growth function: the allocator's `resize`, then a copy of
+     * the shorter run if the elements wrap.
+     */
     inline Error push_back(T x) {
         if (self._len == self._cap) {
             Error e = self.reserve(self._len + 1);
@@ -201,7 +213,10 @@ impl<T> Deque<T> {
         return (Error){};
     }
 
-    /** Puts x at the front, doubling the capacity when full; an Error and no change on failure. */
+    /**
+     * Puts x at the front, doubling the capacity when full; an Error and no change on failure. It costs as much as
+     * `push_back()`.
+     */
     inline Error push_front(T x) {
         if (self._len == self._cap) {
             Error e = self.reserve(self._len + 1);
@@ -218,7 +233,10 @@ impl<T> Deque<T> {
         return (Error){};
     }
 
-    /** Removes the back element and returns it and true, or a zero-initialized T and false when empty. */
+    /**
+     * Removes the back element and returns it and true, or a zero-initialized T and false when empty. It costs a
+     * compare, a load and two field updates.
+     */
     inline (T, bool) pop_back() {
         if (self._len == 0) {
             T none = {};
@@ -231,7 +249,10 @@ impl<T> Deque<T> {
         return self._data[(self._head + self._len) & (self._cap - 1)], true;
     }
 
-    /** Removes the front element and returns it and true, or a zero-initialized T and false when empty. */
+    /**
+     * Removes the front element and returns it and true, or a zero-initialized T and false when empty. It costs as much
+     * as `pop_back()`.
+     */
     inline (T, bool) pop_front() {
         if (self._len == 0) {
             T none = {};
@@ -246,7 +267,10 @@ impl<T> Deque<T> {
         return x, true;
     }
 
-    /** The lengths of the front run, from the front element to the end of the block, and of the back run after it. */
+    /**
+     * The lengths of the front run, from the front element to the end of the block, and of the back run after it. It
+     * costs a few compares and subtractions.
+     */
     (size_t, size_t) runs() const {
         size_t front = self._cap - self._head;
 
@@ -255,7 +279,8 @@ impl<T> Deque<T> {
 
     /**
      * The elements as two runs, front to back, read-only: the first from the front element, the second, empty unless
-     * the elements wrap, from the start of the block. Valid until the deque grows, is freed or is changed.
+     * the elements wrap, from the start of the block. Valid until the deque grows, is freed or is changed. It costs as
+     * much as `runs()`.
      */
     (Slice<const T>, Slice<const T>) as_slices() const {
         size_t front, size_t back = self.runs();
@@ -264,7 +289,7 @@ impl<T> Deque<T> {
         return (Slice<const T>){ first, front }, (Slice<const T>){ self._data, back };
     }
 
-    /** The two runs of as_slices, writable. */
+    /** The two runs of as_slices, writable. It costs as much as `runs()`. */
     (Slice<T>, Slice<T>) as_slices_mut() {
         size_t front, size_t back = self.runs();
         T *first = self._head == 0 ? self._data : self._data + self._head;    // C23 leaves null + 0 undefined
@@ -272,14 +297,17 @@ impl<T> Deque<T> {
         return (Slice<T>){ first, front }, (Slice<T>){ self._data, back };
     }
 
-    /** A walk over the elements, front to back, read-only. */
+    /**
+     * A walk over the elements, front to back, read-only. Its `next()` gives each element's address, then null. It
+     * costs as much as `runs()`.
+     */
     inline Iter<const T> iter() const {
         Slice<const T> front, Slice<const T> back = self.as_slices();
 
         return (Iter<const T>){ front, back };
     }
 
-    /** A walk over the elements, front to back, writable. */
+    /** A walk over the elements, front to back, writable. It costs as much as `runs()`. */
     inline Iter<T> iter_mut() {
         Slice<T> front, Slice<T> back = self.as_slices_mut();
 
@@ -288,7 +316,8 @@ impl<T> Deque<T> {
 
     /**
      * Moves the elements so that they are one run, in order, without allocating, and returns it, writable; O(len()),
-     * and nothing moves when they already are.
+     * and nothing moves when they already are. It costs nothing if the elements are one run; else two `memcpy` or
+     * `memmove` calls, or one and a byte swap over the elements when fewer slots are free than either run holds.
      */
     Slice<T> make_contiguous() {
         size_t front, size_t back = self.runs();
@@ -318,13 +347,16 @@ impl<T> Deque<T> {
         return (Slice<T>){ self._head == 0 ? self._data : self._data + self._head, self._len };
     }
 
-    /** Empties the deque, keeping its capacity. */
+    /** Empties the deque, keeping its capacity. It costs two stores. */
     void clear() {
         self._head = 0;
         self._len = 0;
     }
 
-    /** Gives the block back to the allocator and leaves the deque empty and reusable; a second free does nothing. */
+    /**
+     * Gives the block back to the allocator and leaves the deque empty and reusable; a second free does nothing. It
+     * costs `Allocator::free`, then four stores.
+     */
     void free() {
         if (self._cap != 0) {
             (self._alloc ?? &mem::heap).free(self._data, self._cap * sizeof(T), alignof(T));
