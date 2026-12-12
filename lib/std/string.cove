@@ -60,14 +60,18 @@ static_assert(alignof(Allocator) > 1, "bit 0 of String's _alloc must be free");
  * literal itself where a `Str` is wanted (spec 7.7): it keeps every byte, `\0` included, and calls no `strlen`. It
  * costs a `strlen`, folded to a constant for a literal at `-O1` and above.
  */
-inline Str view(const char *text) { return (Str){ text, strlen(text) }; }
+inline Str view(const char *text) {
+    return (Str){ text, strlen(text) };
+}
 
 impl Str {
     // memcmp, memchr and memcpy need non-null pointers even for 0 bytes, and C23 leaves null + 0 undefined, so each
     // method tests a length before it passes `data` on or adds to it.
 
     /** This view itself, so that a Str and a String are used alike. It costs a copy of two words. */
-    inline Str as_str() const { return *self; }
+    inline Str as_str() const {
+        return *self;
+    }
 
     /**
      * Whether other has the same length and the same bytes. It costs a length compare, then `memcmp` when the length is
@@ -267,7 +271,9 @@ impl Str {
     }
 
     /** Whether needle occurs in the view. It costs a `find`. */
-    inline bool contains(Str needle) const { return self.find(needle) != NOT_FOUND; }
+    inline bool contains(Str needle) const {
+        return self.find(needle) != NOT_FOUND;
+    }
 
     /**
      * Splits at the first separator: the part before it, the part after it, and whether it was found. Without a match,
@@ -286,12 +292,16 @@ impl Str {
 
 impl ops::Ord for Str {
     /** Negative, 0 or positive as this view orders before, with or after `*other` by bytes; a prefix orders first. */
-    inline int compare(const Self *other) const { return self.compare(*other); }
+    inline int compare(const Self *other) const {
+        return self.compare(*other);
+    }
 }
 
 impl ops::Eq for Str {
     /** Whether `*other` has the same length and the same bytes. */
-    inline bool equals(const Self *other) const { return self.equals(*other); }
+    inline bool equals(const Self *other) const {
+        return self.equals(*other);
+    }
 }
 
 impl String {
@@ -299,7 +309,9 @@ impl String {
      * An empty string that allocates from alloc, null meaning mem::heap; alloc must outlive it. It costs a copy and a
      * 32-byte store.
      */
-    static inline Self make(const Allocator *alloc) { return (Self){ ._alloc = (uintptr_t)alloc }; }
+    static inline Self make(const Allocator *alloc) {
+        return (Self){ ._alloc = (uintptr_t)alloc };
+    }
 
     /**
      * A string holding a copy of text, allocating from alloc, null meaning mem::heap, only past INLINE_CAPACITY bytes,
@@ -320,25 +332,33 @@ impl String {
 
     // The heap test is hinted as unlikely: as a select, clang 18 read _ptr, _len or _cap over inline bytes just stored.
     /** The bytes in use, not counting the terminator. It costs a test of bit 0 of the allocator field and a read. */
-    inline size_t len() const { return __builtin_expect((self._alloc & 1) != 0, 0) ? self._len : self._tag; }
+    inline size_t len() const {
+        return __builtin_expect((self._alloc & 1) != 0, 0) ? self._len : self._tag;
+    }
 
     /**
      * The bytes the string holds before it must grow, not counting the terminator. It costs a test of bit 0 of the
      * allocator field and a read.
      */
-    inline size_t capacity() const { return __builtin_expect((self._alloc & 1) != 0, 0) ? self._cap : INLINE_CAPACITY; }
+    inline size_t capacity() const {
+        return __builtin_expect((self._alloc & 1) != 0, 0) ? self._cap : INLINE_CAPACITY;
+    }
 
     /**
      * The bytes, null-terminated, so a String goes to C as it is. Valid until the string grows, is moved or freed. It
      * costs a test of bit 0 of the allocator field, and a read once on the heap.
      */
-    inline const char *data() const { return __builtin_expect((self._alloc & 1) != 0, 0) ? self._ptr : self._small; }
+    inline const char *data() const {
+        return __builtin_expect((self._alloc & 1) != 0, 0) ? self._ptr : self._small;
+    }
 
     /**
      * The bytes, writable, null-terminated; valid as `data()` is. It is for C functions that fill the bytes, then
      * `set_len`, and costs as much as `data()`.
      */
-    inline char *data_mut() { return __builtin_expect((self._alloc & 1) != 0, 0) ? self._ptr : self._small; }
+    inline char *data_mut() {
+        return __builtin_expect((self._alloc & 1) != 0, 0) ? self._ptr : self._small;
+    }
 
     /**
      * A view of the bytes in use. Valid until the string grows, shrinks, is moved or freed. It costs as much as
@@ -499,7 +519,9 @@ impl String {
     }
 
     /** Empties the string, keeping its capacity. It is `set_len(0)` and costs as much. */
-    inline void clear() { self.set_len(0); }
+    inline void clear() {
+        self.set_len(0);
+    }
 
     /**
      * Gives any block back and leaves the string empty with the same allocator; a second free does nothing. It costs a
@@ -518,7 +540,9 @@ impl String {
 
 impl ops::Eq for String {
     /** Whether `*other` holds the same bytes. */
-    inline bool equals(const Self *other) const { return self.as_str().equals(other.as_str()); }
+    inline bool equals(const Self *other) const {
+        return self.as_str().equals(other.as_str());
+    }
 }
 
 impl ops::Ord for String {
@@ -568,12 +592,16 @@ impl ops::Ord for String {
 
 impl char * {
     /** A view of this C string, which must not be null, measured with strlen; as string::view. It costs a `strlen`. */
-    inline Str to_str() const { return (Str){ *self, strlen(*self) }; }
+    inline Str to_str() const {
+        return (Str){ *self, strlen(*self) };
+    }
 }
 
 impl const char * {
     /** A view of this C string, which must not be null, measured with strlen; as string::view. It costs a `strlen`. */
-    inline Str to_str() const { return (Str){ *self, strlen(*self) }; }
+    inline Str to_str() const {
+        return (Str){ *self, strlen(*self) };
+    }
 }
 
 /** A writer's function, in C's convention for the bytes. */
@@ -599,7 +627,9 @@ impl Writer {
     }
 
     /** Writes the byte `c`, as `write` does. It costs an indirect call. */
-    [[discardable]] inline Error write_byte(char c) const { return self.functions.write(self.context, &c, 1); }
+    [[discardable]] inline Error write_byte(char c) const {
+        return self.functions.write(self.context, &c, 1);
+    }
 }
 
 /**
@@ -628,7 +658,9 @@ impl Builder {
      * An empty builder that allocates from alloc, null meaning mem::heap; alloc must outlive it. It costs a 40-byte
      * store.
      */
-    static inline Self make(const Allocator *alloc) { return (Self){ ._alloc = (uintptr_t)alloc }; }
+    static inline Self make(const Allocator *alloc) {
+        return (Self){ ._alloc = (uintptr_t)alloc };
+    }
 
     /**
      * An empty builder over the `size` bytes at `buffer`, which it fills before it allocates from alloc, null meaning
@@ -649,13 +681,19 @@ impl Builder {
     }
 
     /** The bytes of text. It costs a read. */
-    inline size_t len() const { return self._len; }
+    inline size_t len() const {
+        return self._len;
+    }
 
     /** The bytes the text may fill before the builder grows, not counting the terminator's byte. It costs a read. */
-    inline size_t capacity() const { return self._cap; }
+    inline size_t capacity() const {
+        return self._cap;
+    }
 
     /** A view of the text. Valid until the builder grows, is cleared, finished or freed. It costs two reads. */
-    inline Str as_str() const { return (Str){ self._ptr, self._len }; }
+    inline Str as_str() const {
+        return (Str){ self._ptr, self._len };
+    }
 
     /**
      * The text, null-terminated: it writes the terminator, so the text goes to C as it is; "" before any growth. It
@@ -672,7 +710,9 @@ impl Builder {
     }
 
     /** The first failure, or success. It costs a read. */
-    inline Error error() const { return self._error; }
+    inline Error error() const {
+        return self._error;
+    }
 
     /**
      * Keeps `e` as the failure, unless one is kept already: for code that fails while it writes into the builder. It
@@ -869,7 +909,9 @@ impl Builder {
      * This builder behind the Writer interface: each write appends, and returns the builder's first failure. It costs a
      * call and returns two words.
      */
-    Writer writer() { return (Writer){ self, &builder_functions }; }
+    Writer writer() {
+        return (Writer){ self, &builder_functions };
+    }
 }
 
 /** A builder's Writer function: appends the bytes to the Builder at context, and returns its first failure. */

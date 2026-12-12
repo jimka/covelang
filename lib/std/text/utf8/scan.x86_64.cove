@@ -90,7 +90,9 @@ static inline _Kernel kernel_kind() {
 }
 
 /** One of the validator's 16-byte tables, or any 16 bytes at `p`, which need no alignment. */
-[[gnu::target("ssse3")]] static inline __m128i load(const void *p) { return _mm_loadu_si128((const __m128i *)p); }
+[[gnu::target("ssse3")]] static inline __m128i load(const void *p) {
+    return _mm_loadu_si128((const __m128i *)p);
+}
 
 /** The error bits of the 16 bytes `input`, which follow the 16 bytes `prev`, as `check32` gives them for 32. */
 [[gnu::target("ssse3")]] static inline __m128i check16(__m128i input, __m128i prev) {
@@ -222,9 +224,12 @@ static inline _Kernel kernel_kind() {
  */
 size_t _blocks(Str s) {
     switch (kernel_kind()) {
-    case _KERNEL_AVX2: return blocks_avx2(s);
-    case _KERNEL_SSSE3: return blocks_ssse3(s);
-    case _NO_KERNEL: break;
+    case _KERNEL_AVX2:
+        return blocks_avx2(s);
+    case _KERNEL_SSSE3:
+        return blocks_ssse3(s);
+    case _NO_KERNEL:
+        break;
     }
 
     return 0;

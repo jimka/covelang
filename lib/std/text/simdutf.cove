@@ -43,7 +43,9 @@ inline (Utf8, bool) validate(Str s) {
 }
 
 /** The number of code points in text, as `utf8::count`. One call of `simdutf_count_utf8`, one pass over text. */
-inline size_t count(Utf8 text) { return text.len == 0 ? 0 : simdutf_count_utf8(text.data, text.len); }
+inline size_t count(Utf8 text) {
+    return text.len == 0 ? 0 : simdutf_count_utf8(text.data, text.len);
+}
 
 /** The number of UTF-16 code units to_utf16 writes for text. One call of `simdutf_utf16_length_from_utf8`, one pass. */
 inline size_t to_utf16_length(Utf8 text) {
@@ -70,7 +72,9 @@ inline size_t to_utf32(Utf8 text, uint32_t *out) {
  * Room enough in bytes for from_utf16 of the n code units at units, exact when they are well formed. One call of
  * `simdutf_utf8_length_from_utf16`, one pass over the units.
  */
-inline size_t from_utf16_length(const uint16_t *units, size_t n) { return simdutf_utf8_length_from_utf16(units, n); }
+inline size_t from_utf16_length(const uint16_t *units, size_t n) {
+    return simdutf_utf8_length_from_utf16(units, n);
+}
 
 /**
  * Writes the n UTF-16 code units at units, in the target's byte order, to `out` as UTF-8, which has room for
@@ -109,7 +113,9 @@ inline (Utf8, Error) from_utf32(const uint32_t *units, size_t n, char *out) {
  * `from_utf16_length` of the code units `units`. An array converts to the `Slice` it takes. It costs as much as
  * `from_utf16_length`.
  */
-inline size_t from_utf16_length_slice(Slice<const uint16_t> units) { return from_utf16_length(units.data, units.len); }
+inline size_t from_utf16_length_slice(Slice<const uint16_t> units) {
+    return from_utf16_length(units.data, units.len);
+}
 
 /**
  * `from_utf16` of the code units `units`. An array converts to the `Slice` it takes. It costs as much as `from_utf16`.

@@ -141,7 +141,9 @@ size_t format_int(char *out, int64_t value) {
 static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "std::fmt writes digits in little-endian order");
 
 /** The high 64 bits of the 128-bit product `x * y`. Ported from Żmij's umul128_hi64. */
-static inline uint64_t mul_high(uint64_t x, uint64_t y) { return (uint64_t)((uint128_t)x * y >> 64); }
+static inline uint64_t mul_high(uint64_t x, uint64_t y) {
+    return (uint64_t)((uint128_t)x * y >> 64);
+}
 
 /**
  * The high 128 bits of the 192-bit product of `x_hi:x_lo` and `y`, as their high and low words. Ported from Żmij's
