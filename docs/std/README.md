@@ -52,6 +52,9 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
 
 [How std compares](../performance.md) measures std against C, C++, Rust and Zig doing the same work.
 
+These pages are guides: each shows how to choose and use its module. [The API reference](../api/README.md) lists every
+public declaration of each module, with its signature, its doc comment and its cost.
+
 ## Rules for every module
 
 - Zero cost: a wrapper is its C call and a test of the C result, which turns a failure into an `Error`; it checks,
@@ -66,7 +69,7 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
   variable that a copy of the module's `inline` or generic code, another std module or a target file uses, every
   internal type, and the enumerators of an internal enum; a `_` type's fields and methods keep their names. A leaf
   module's interface to the module that imports it keeps its names. Completion offers a `_` name only in its own file,
-  `import m { * };` does not bring it, and a reference page does not list it; it may change in any release.
+  `import m { * };` does not bring it, and the API reference leaves it out; it may change in any release.
 - C headers are private to their module (spec 2.2), so a std module that wraps one passes it on with `export c`, and
   only to direct importers: import the module in each module that uses its C names. `std` modules read their headers
   with C's transitive meaning, so one that exports a C header passes on every name it brings.
@@ -120,4 +123,6 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
   check them. Code (names, types, expressions, literals) is written in backticks, always when it holds `<`, `>` or
   `*`. Notes on how a declaration is built go in `//` comments inside its body, or above its doc comment for a
   declaration with no body; a comment that heads a group of declarations is a `//` comment followed by a blank line,
-  so that it is not the first declaration's doc comment.
+  so that it is not the first declaration's doc comment. A doc comment is Markdown, which the API reference and hover
+  render: a code span that names a declaration links to it there, and the declaration's cost ends the comment, as its
+  own sentence.
