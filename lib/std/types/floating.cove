@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::types::floating: float.h's limits of float, double and long double, passed on from std::libc::limits; see the
-// standard library reference, docs/std/types.md in the Cove repository.
+// standard library guide, docs/std/types.md in the Cove repository.
 import std::libc::limits {
     FLT_RADIX,
     FLT_MANT_DIG, FLT_DIG, FLT_DECIMAL_DIG, FLT_EPSILON, FLT_MIN, FLT_TRUE_MIN, FLT_MAX,

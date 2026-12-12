@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::test: what a test calls, and the entry of the program `cove test` generates, which runs one test per process
-// and appends what cove's runner judges it by to a results file; see the standard library reference, docs/std/test.md
+// and appends what cove's runner judges it by to a results file; see the standard library guide, docs/std/test.md
 // in the Cove repository. Its checks do not follow NDEBUG.
 import std::error { Error };
 import std::libc::stddef { size_t };
@@ -72,7 +72,8 @@ static typeof(getpid()) main_process;
 
 /**
  * mock(f, fake): from here to the test's end or unmock(f), each call of f calls fake, which has f's type. f is a
- * function's name, `T::m` for a method. Cove writes the code of the call (spec 7.9).
+ * function's name, `T::m` for a method. Cove writes the code of the call (spec 7.9). Under `--release` it skips the
+ * test. It costs a hook test per call of a mocked function, in debug test builds only.
  */
 void mock(...);
 
@@ -145,7 +146,7 @@ static void record(Str line) {
     return outcome;
 }
 
-/** Counts a failed check if ok is false; the test goes on. */
+/** Counts a failed check if ok is false; the test goes on. A pass costs one branch. */
 [[discardable]] inline Outcome check(bool ok) {
     if (ok) {
         return PASSED;
@@ -156,7 +157,7 @@ static void record(Str line) {
     return FAILED;
 }
 
-/** Stops the test if ok is false. */
+/** Stops the test if ok is false. It counts the failure too. A pass costs one branch. */
 [[discardable]] inline Outcome require(bool ok) {
     if (ok) {
         return PASSED;
@@ -167,7 +168,10 @@ static void record(Str line) {
     return FATAL;
 }
 
-/** check, with a message for its failure, such as the case of a table that failed. */
+/**
+ * check, with a message for its failure, such as the case of a table that failed. The message is `printf`'s text. A
+ * pass costs a call.
+ */
 [[discardable, gnu::format(printf, 2, 3)]] Outcome checkf(bool ok, const char *format, ...args) {
     if (ok) {
         return PASSED;
@@ -179,7 +183,9 @@ static void record(Str line) {
     return FAILED;
 }
 
-/** Stops the test, with the error's message, if e is a failure. */
+/**
+ * Stops the test, with the error's message, if e is a failure. The message is `error::message(e)`. A pass costs a call.
+ */
 [[discardable]] Outcome succeeded(Error e) {
     if (e.code == 0) {    // not failed(), which a test may mock
         return PASSED;
@@ -271,7 +277,7 @@ impl Show for const void * { void show_value(char *out, size_t size) const { snp
 
 /**
  * Counts a failure and prints both values if got == expected is false; the test goes on. Its arguments take no
- * conversion (spec 7.13).
+ * conversion (spec 7.13). A pass costs a call, inline where the C compiler chooses; the printing is out of line.
  */
 [[discardable]] Outcome equal<T: ops::Eq + Show>([[exact]] T got, [[exact]] T expected) {
     if (got == expected) {
@@ -291,7 +297,7 @@ static void quote(char *out, Str text) {
 
 /**
  * Counts a failure and prints both texts if their bytes differ; a literal converts to Str. Its arguments take no
- * conversion (spec 7.13).
+ * conversion (spec 7.13). Each text prints in quotes, cut after 128 bytes, with its length. A pass costs a call.
  */
 [[discardable]] Outcome equal_text([[exact]] Str got, [[exact]] Str expected) {
     if (same_bytes(got, expected)) {
@@ -307,7 +313,10 @@ static void quote(char *out, Str text) {
     return FAILED;
 }
 
-/** equal_text of two C strings; null equals only null. Its arguments take no conversion (spec 7.13). */
+/**
+ * equal_text of two C strings; null equals only null. Its arguments take no conversion (spec 7.13). A null pointer
+ * prints as `(null)`. A pass costs a call.
+ */
 [[discardable]] Outcome equal_c_text([[exact]] const char *got, [[exact]] const char *expected) {
     if (got != nullptr && expected != nullptr) {
         return equal_text((Str){ got, strlen(got) }, (Str){ expected, strlen(expected) });
@@ -354,7 +363,8 @@ inline bool debug_checks() {
 
 /**
  * From here on the test passes only if it aborts and prints `text` after this call; "" accepts any abort. Call it
- * just before the statement that must abort.
+ * just before the statement that must abort. A text over 256 bytes, a `stderr` stream that does not write to descriptor
+ * 2, or a descriptor 2 that is not the file `cove test` opened, fails the test with that reason.
  */
 void expect_abort(Str text) {
     fflush(stdout);
@@ -400,7 +410,7 @@ void expect_abort(Str text) {
     record((Str){ line, head + text.len + 1 });
 }
 
-/** Stops the test and reports it as skipped, or as failed if a check had failed. */
+/** Stops the test and reports it as skipped, with `reason`, or as failed if a check had failed. */
 [[noreturn]] void skip(const char *reason) {
     printf("skipped: %s\n", reason);
     fflush(stdout);

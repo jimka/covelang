@@ -43,17 +43,7 @@ It prints `14 bytes, 12 code points, 8 ASCII letters`.
 `import std::text::utf8;` passes on `uint32_t`, the type of a code point, and `size_t`, unqualified and as
 `utf8::uint32_t` and `utf8::size_t`, and `Str` as `utf8::Str`, with its methods.
 
-| Name | What it is |
-| --- | --- |
-| `utf8::Utf8` | bytes known to be valid UTF-8, from `validate` or a conversion to UTF-8 of `std::text::simdutf`: `struct Utf8 { compose Str bytes; }`, so `len`, `data` and every `Str` method are promoted |
-| `utf8::REPLACEMENT` | `0xFFFD`, U+FFFD REPLACEMENT CHARACTER |
-
-| Function | Does | Cost |
-| --- | --- | --- |
-| `decode(s)` | the first code point of `s` and its length in bytes: `uint32_t c, size_t n = utf8::decode(s);` | inline; reads at most 4 bytes |
-| `validate(s)` | the longest valid prefix of `s` as a `Utf8`, and whether it is all of `s` | one pass over `s`, no allocation: 64-byte blocks, on x86-64 SSE2 for ASCII and Keiser–Lemire with SSSE3 or AVX2, the widest the processor runs, a test of its features, which the runtime library reads once at startup, per call of the kernel, unless the flags enable AVX2 or the build defines `COVE_STD_NO_RUNTIME_SIMD`, which make it the widest the flags enable; on AArch64 Neon; elsewhere 8-byte words, 32 bytes a step, for ASCII; and the decoder for the rest |
-| `count(text)` | the code points of `text` | one pass: on x86-64 from 32 bytes, 128 bytes a step in AVX2 where the flags enable it, or, unless the build defines `COVE_STD_NO_RUNTIME_SIMD`, where the processor has it, at a test of its features, which the runtime library reads once at startup, per call ([Instruction sets](../build/compiling.md#instruction-sets)); otherwise 16 bytes a step in portable vectors, then 8-byte words |
-| `encode(c, out)` | writes `c` to `out` as 1 to 4 bytes and returns how many | inline; at most 4 stores |
+[The `std::text::utf8` reference](../api/std/text/utf8.md) gives each name and function with what it does and costs.
 
 - Only functions that check their input or produce valid UTF-8 make a `Utf8`: today `validate`, and
   `std::text::simdutf`'s `from_utf16` and `from_utf32`, whose output is valid by construction. Cove cannot stop other
@@ -113,27 +103,7 @@ if (ok && simdutf::to_utf16_length(text) <= 64) {
 }
 ```
 
-| Name | What it is |
-| --- | --- |
-| `simdutf::Base64` | a base64 alphabet and padding: `BASE64` (RFC 4648 section 4, `+` and `/`, padded), `BASE64_URL` (section 5, `-` and `_`, not padded), `BASE64_NO_PADDING`, `BASE64_URL_PADDED` |
-| `simdutf::Utf8`, `simdutf::REPLACEMENT`, `simdutf::decode`, `simdutf::encode`, `simdutf::Str`, `simdutf::size_t` | `std::text::utf8`'s, passed on |
-| `simdutf::Error` | `std::error`'s `Error`, passed on, with `uint16_t` and `uint32_t` |
-
-| Function | Does | Cost |
-| --- | --- | --- |
-| `validate(s)` | the longest valid prefix of `s` as a `Utf8`, and whether it is all of `s`, as `utf8::validate` | inline; one call of `simdutf_validate_utf8_with_errors`, one pass over `s` |
-| `count(text)` | the code points of `text`, as `utf8::count` | inline; one call of `simdutf_count_utf8`, one pass over `text` |
-| `to_utf16_length(text)` | the code units `to_utf16` writes | inline; one call of `simdutf_utf16_length_from_utf8`, one pass |
-| `to_utf16(text, out)` | writes `text` as UTF-16 code units, returns how many | inline; one call of `simdutf_convert_valid_utf8_to_utf16le`, one pass |
-| `to_utf32(text, out)` | writes `text` as code points, returns how many | inline; one call of `simdutf_convert_valid_utf8_to_utf32`, one pass |
-| `from_utf16_length(units, n)` | room enough for `from_utf16`, exact for well-formed input | inline; one call of `simdutf_utf8_length_from_utf16`, one pass |
-| `from_utf16(units, n, out)` | writes `n` UTF-16 code units as UTF-8: `(Utf8, Error)` | inline; one call of `simdutf_convert_utf16_to_utf8_with_errors`, one pass |
-| `from_utf32(units, n, out)` | writes `n` code points as UTF-8: `(Utf8, Error)` | inline; one call of `simdutf_convert_utf32_to_utf8_with_errors`, one pass |
-| `from_utf16_length_slice(units)`, `from_utf16_slice(units, out)`, `from_utf32_slice(units, out)` | as `from_utf16_length`, `from_utf16` and `from_utf32`, on the elements of a `Slice<const uint16_t>` or `Slice<const uint32_t>`, to which an array converts | as those |
-| `to_base64_length(n, alphabet)` | the bytes `to_base64` writes for `n` bytes | inline; constant time |
-| `to_base64(data, out, alphabet)` | writes `data` as base64, returns how many bytes, with no null | inline; one call of `simdutf_binary_to_base64`, one pass |
-| `from_base64_length(text)` | room enough for `from_base64` | inline; constant time |
-| `from_base64(text, out, alphabet)` | writes the bytes `text` stands for: `(size_t, Error)` | inline; one call of `simdutf_base64_to_binary`, one pass |
+[The `std::text::simdutf` reference](../api/std/text/simdutf.md) gives each name and function with what it costs.
 
 - The room `out` needs: `to_utf16_length(text)` code units for `to_utf16`, `count(text)` code points for `to_utf32`,
   `from_utf16_length(units, n)` bytes for `from_utf16`, `4 * n` bytes for `from_utf32` (simdutf does not promise its
@@ -158,13 +128,7 @@ if (ok && simdutf::to_utf16_length(text) <= 64) {
 
 `import std::text::ascii;` passes on `Str` as `ascii::Str`, the type `trim` returns, with its methods.
 
-| Function | Does | Cost |
-| --- | --- | --- |
-| `is_digit(c)`, `is_upper(c)`, `is_lower(c)`, `is_alpha(c)`, `is_alnum(c)`, `is_hex_digit(c)` | the ASCII class of `c` | inline; one to four compares |
-| `is_space(c)` | space and `\t \n \v \f \r`, as `isspace` in the `"C"` locale | inline; two compares |
-| `to_upper(c)`, `to_lower(c)` | `c` with an ASCII letter's case changed, else `c` | inline; one or two compares |
-| `equals_ignore_case(a, b)` | same length and same bytes ignoring ASCII case | one pass, 16 bytes a step in portable vectors, no allocation |
-| `trim(s)` | `s` without leading and trailing ASCII whitespace | one scan from each end |
+[The `std::text::ascii` reference](../api/std/text/ascii.md) gives each function with what it does and costs.
 
 - The functions take `char` and accept any byte, a negative `char` or a UTF-8 byte included, which is not
   undefined behaviour here. Unlike `ctype.h`, the result never depends on the locale, and a byte above 0x7F is in no

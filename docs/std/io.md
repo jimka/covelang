@@ -34,27 +34,9 @@ int main() {
 }
 ```
 
-| Name | What it is |
-| --- | --- |
-| `io::File` | a stream: `typedef FILE File;`, the same type as `FILE` |
-| `FILE`, `stdin`, `stdout`, `stderr`, `EOF`, `size_t` | `stdio.h`'s own, passed on |
-| `io::Mode` | how `open_file` opens a file (below) |
-| `io::Origin` | where `seek` counts from: `io::FROM_START`, `io::FROM_CURRENT` or `io::FROM_END` |
-| `io::Error` | `std::error`'s `Error` ([std::error](error.md)), passed on: the last result of every function that can fail |
-| `io::FileWriter` | a stream behind a buffer of the caller's and the `Writer` interface, which keeps the first failure of its writes ([below](#buffered-writes-filewriter)) |
-| `io::Writer` | [std::string](string.md#writer)'s `Writer`, passed on: the type `FileWriter`'s `writer()` returns |
-| `io::Str` | [std::string](string.md)'s `Str`, passed on: the text the writes take and `read_line` returns |
-| `io::PathBuffer` | room for a path and its null byte on the caller's stack, which `to_c_path` fills ([Paths](#paths)) |
-| `io::PATH_BUFFER_SIZE` | 4,096, the bytes in a `PathBuffer`: the longest path Linux takes, 4,095 bytes, and a null byte |
+[The `std::io` reference](../api/std/io.md) gives each name. `Error` is the last result of every function that can fail.
 
-| Function | Calls | Returns | Result |
-| --- | --- | --- | --- |
-| `open_file(path, mode)` | `to_c_path` of the `Str` `path`, then `fopen`, close-on-exec | the stream and an `Error`; `NULL` on failure | must use |
-| `temp_file()` | `tmpfile` | the stream and an `Error`; `NULL` on failure | must use |
-| `to_c_path(path, buffer)` | `memchr` and `memcpy`: copies `path` and a null byte into `buffer` | the C string in `buffer` and an `Error`; `NULL` on failure | must use |
-| `printf(format, ...)` | `vprintf` | an `Error` | discardable |
-| `write(text)` | `stdout.write(text)`: `fwrite` of the `Str`'s bytes | an `Error` | discardable |
-| `write_line(text)` | `stdout.write_line(text)`: `fwrite`, then `fputc('\n')` | an `Error` | discardable |
+[The reference](../api/std/io.md#open_file) gives each function with the C function it calls.
 
 Removing and renaming files by path are [std::fs](fs.md)'s `fs::remove` and `fs::rename`.
 
@@ -71,26 +53,7 @@ Every mode ends in `e`, POSIX.1-2024's close-on-exec, which glibc and musl take:
 when the process runs another program, so a program it starts does not get the file. `temp_file()`'s stream is the
 exception, since `tmpfile` cannot be asked for it.
 
-Methods of `io::File`:
-
-| Method | Calls | Returns | Result |
-| --- | --- | --- | --- |
-| `printf(format, ...)` | `vfprintf` | an `Error` | discardable |
-| `write(text)` | `fwrite(text.data, 1, text.len, file)`, nothing for an empty text | an `Error` unless every byte is written | discardable |
-| `write_line(text)` | `fwrite`, then `fputc('\n')` | an `Error` | discardable |
-| `write_byte(c)` | `fputc` | an `Error` | discardable |
-| `write_bytes(data, size)` | `fwrite(data, 1, size, file)` | an `Error` unless all `size` bytes are written | discardable |
-| `read_byte()` | `fgetc`, and `ferror` after `EOF` | the next byte, or `EOF` at end of file or on an error, and an `Error` for the error | must use |
-| `read_line(buffer, size)` | `fgets`, then `strlen`, or `ferror` after `NULL` | the line as a `Str` into `buffer`, empty at end of file or on an error, and an `Error` for the error | must use |
-| `read_line_slice(buffer)` | as `read_line`, with the length of the caller's array, a `Slice<char>`: `f.read_line_slice(line)` | as `read_line` | must use |
-| `read_bytes(buffer, size)` | `fread(buffer, 1, size, file)`, and `ferror` after a short count | the bytes read, fewer at end of file or on an error, and an `Error` for the error | must use |
-| `read_exact(buffer, size)` | `fread(buffer, 1, size, file)`, and `ferror` after a short count | an `Error`: `error::END_OF_FILE` in `error::STD` if the file ends first | must use |
-| `seek(offset, origin)` | `fseek`, with `SEEK_SET`, `SEEK_CUR` or `SEEK_END` | an `Error` | must use |
-| `tell()` | `ftell` | the position and an `Error`; -1 on failure | must use |
-| `rewind()` | `rewind` | nothing | |
-| `flush()` | `fflush` | an `Error` | must use |
-| `close()` | `fclose` | an `Error`; the stream is closed either way | must use |
-| `clear_error()` | `clearerr` | nothing | |
+[The reference](../api/std/io.md#impl-File) gives each method of `io::File` with the C function it calls.
 
 A multi-value call cannot be a condition (spec 6.4), so a read loop takes the results apart inside the loop:
 
@@ -294,15 +257,7 @@ descriptor, such as `fmemopen`'s, takes the bytes by `fwrite`, then `fflush`. It
 failure of its writes, which a stream cannot: stdio keeps only an error indicator, not `errno`'s value, and tries later
 writes again.
 
-| Method | Does | Cost | Result |
-| --- | --- | --- | --- |
-| `io::FileWriter::make(file, buffer, size)` | a writer of `file` behind the `size` bytes at `buffer`, both of which must outlive it, with no failure yet; `make(file, nullptr, 0)` writes each text at once | inline; a 40-byte store | must use |
-| `io::FileWriter::over(file, buffer)` | as `make`, with the length of the caller's array, a `Slice<char>`: `io::FileWriter::over(stdout, buffer)` | as `make` | must use |
-| `w.write(text)` | copies `text` into the buffer when it fits; else writes the waiting bytes, then copies `text` into the emptied buffer, or writes it to the stream's descriptor when it is as long as the buffer or longer | inline; a compare and a `memcpy`, else a call of its out-of-line slow path | discardable |
-| `w.write_byte(c)` | the byte `c`, as `write` | inline; a compare and a store | discardable |
-| `w.flush()` | flushes the stream, then writes the waiting bytes to its descriptor | a call: `fflush` and `write` | must use |
-| `w.writer()` | this writer behind the `Writer` interface: each write goes into the buffer, as `write` does | a call; returns two words; each write an indirect call | must use |
-| `w.error()` | the first failure, `errno`'s `Error` from the C call that failed, or success | inline; a read | must use |
+[The reference](../api/std/io.md#impl-FileWriter) gives each method of `io::FileWriter` with what it does and costs.
 
 | Calls on `io::FileWriter w = io::FileWriter::make(file, buffer, 16);` | In `buffer` | Written to `file` |
 | --- | --- | --- |

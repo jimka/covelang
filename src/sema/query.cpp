@@ -35,12 +35,12 @@ namespace fs = std::filesystem;
 
 /**
  * The fields of each kind of index line a query reads (docs/build/editor-index.md, The editor index): a record's
- * twelve, ending in its access and container; a `block`'s, an `implements`' and a `span`'s seven; an `impl`'s ten,
- * ending in its type's declaration; a `doc`'s eight; a `partial`'s, a `callable`'s and a `cdecl`'s four; a `scope`'s
- * and a `module`'s three; a `header`'s two.
+ * twelve, ending in its access and container; a `block`'s and an `implements`' seven; a `span`'s nine, ending in two
+ * columns; an `impl`'s ten, ending in its type's declaration; a `doc`'s eight; a `partial`'s, a `callable`'s and a
+ * `cdecl`'s four; a `scope`'s and a `module`'s three; a `header`'s two.
  */
 const std::map<std::string, size_t> FIELDS = {
-    {"top", 12},     {"decl", 12},     {"use", 12},  {"block", 7}, {"span", 7},   {"impl", 10}, {"implements", 7},
+    {"top", 12},     {"decl", 12},     {"use", 12},  {"block", 7}, {"span", 9},   {"impl", 10}, {"implements", 7},
     {"partial", 4},  {"callable", 4},  {"scope", 3}, {"doc", 8},   {"cdecl", 4},  {"module", 3}, {"header", 2}};
 
 /**

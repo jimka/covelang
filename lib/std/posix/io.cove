@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // POSIX's additions to stdio.h, which -std=c2x hides, declared with POSIX's signatures so that no feature-test macro
-// is needed; see the standard library reference, docs/std/posix.md in the Cove repository.
+// is needed; see the standard library guide, docs/std/posix.md in the Cove repository.
 import std::libc::io;
 
 /** The file descriptor `stream` reads and writes through; -1, with `errno` set, when it has none (POSIX). */

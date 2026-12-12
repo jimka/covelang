@@ -367,6 +367,9 @@ struct Enumerator {
 
     /** Parser: the enum that declares it. */
     const TagDecl *owner = nullptr;
+
+    /** Parser: the place after its value's last token, or its name's, for cove check --index's span lines. */
+    Loc end;
 };
 
 /** A `struct`/`union`/`enum` specifier: a reference (`struct X`) or a definition with a body. */
@@ -380,6 +383,9 @@ struct TagDecl {
 
     bool has_body = false;
     Loc body_end;
+
+    /** Parser: the place after the head's last token, before its `{`, for cove check --index's span lines. */
+    Loc signature_end;
     std::vector<DeclGroup *> members;
 
     /** A generic struct's type parameters (spec 8.2). */
@@ -402,7 +408,10 @@ struct Decl {
     Expr *bit_width = nullptr;
     DeclGroup *group = nullptr;
 
-    /** Parser: the declarator's last token, before a body, `=`, `;` or `,`, for cove check --index's span lines. */
+    /**
+     * Parser: the place after the declarator's last token, before a body, `=`, `;` or `,`, for cove check --index's
+     * span lines.
+     */
     Loc signature_end;
 
     /** Parser: the declaration's `;`, or its body's `}`. */
@@ -538,6 +547,9 @@ struct ImplDecl {
 
     /** The trait implemented, possibly qualified; empty for an inherent impl. Collection fills `sym`. */
     NamePath trait;
+
+    /** Parser: the place after the head's last token, before its `{`, for cove check --index's span lines. */
+    Loc signature_end;
 
     /** Function definitions (one per group) and preprocessor lines, in source order. */
     std::vector<DeclGroup *> items;

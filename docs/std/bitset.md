@@ -61,38 +61,12 @@ It prints:
 7 odd multiples of 7: 7 21 35 49 63 77 91
 ```
 
-| Name | What it is |
-| --- | --- |
-| `BitSet` | a set of the integers below its size, a bit each, 32 bytes on 64-bit targets; its fields are private, and a zero-initialized set has size 0 |
-| `bitset::Iter` | a walk over the elements, from `iter()`; its fields are private |
-| `NOT_FOUND` | `SIZE_MAX`, what `find` gives when no element is at or above its start |
-| `WORD_BITS` | 64, the bits of a word |
-| `SUBSET_BLOCK` | 16, the words `is_subset` tests at once |
-| `size_t`, `Error` | `stddef.h`'s and `std::error`'s own, passed on |
+[The `std::bitset` reference](../api/std/bitset.md) gives each name. The module passes on `size_t` and `Error`.
 
 `insert`, `remove`, `flip`, `contains`, `iter()` and `it.next(&i)` are written `inline`, a hint: what to inline is the
 C compiler's choice. The costs are the work of each method's body.
 
-| Method | Does | Cost | Result |
-| --- | --- | --- | --- |
-| `BitSet::make(alloc)` | an empty set of size 0 that allocates from `alloc`, or from `mem::heap` when it is null | a few stores | must use |
-| `s.size()` | the integers the set can hold: 0 to `size() - 1` | a read of the size | must use |
-| `s.resize(n)` | makes the set hold the integers below `n`: those it adds start absent, and those from `n` up are removed; growing past the block allocates at least twice its words; an `Error` and no change when it cannot grow | a compare; when it grows past the block, a call of std::list's growth function; when it adds words, a `memset` of them; when it shrinks, a mask of the last word | must use |
-| `s.insert(i)` | adds `i`; a debug `assert` that `i < size()` | a load, a shift and a store | |
-| `s.remove(i)` | removes `i`; the same debug `assert` | a load, a shift and a store | |
-| `s.flip(i)` | adds `i` if it is absent, else removes it; the same debug `assert` | a load, a shift and a store | |
-| `s.contains(i)` | whether `i` is in the set; the same debug `assert` | a load, a shift and a test | must use |
-| `s.count()` | the elements in the set | a pass over the words: on x86-64 `vpopcntq` or Harley–Seal (one popcount per 64 words), chosen by the flags and, unless `COVE_STD_NO_RUNTIME_SIMD` is defined, by the processor; elsewhere a popcount per word | must use |
-| `s.find(from)` | the smallest element at or above `from`, or `NOT_FOUND`, also when `from` is at or past `size()` | a mask, then a load and a test per word until one holds an element | must use |
-| `s.iter()` | a walk over the elements in increasing order, whose `next(&i)` writes each one to `i` and returns true, then returns false | a few stores | must use |
-| `it.next(&i)` | writes the next element to `i` and returns true; false after the last, leaving `i` as it was | a test, a `ctz` and an add; at each word, a load | must use |
-| `s.union_with(&o)` | adds every element of `o`, a set of the same size | a pass over both sets' words, vectorized | |
-| `s.intersect_with(&o)` | removes every element `o` lacks | as `union_with` | |
-| `s.difference_with(&o)` | removes every element of `o` | as `union_with` | |
-| `s.is_subset(&o)` | whether every element is in `o`, a set of the same size | a pass, vectorized, ending at the first 16-word block with an element `o` lacks | must use |
-| `s.clear()` | removes every element, keeping the size | a `memset` of the words in use | |
-| `s.free()` | gives the words back, leaves the set of size 0 and reusable | the allocator's `free`, then three stores | |
-| `s == o`, `s != o` | whether the two sets have the same size and the same elements, through `ops::Eq` | a compare of the sizes, then `memcmp` | must use |
+[The reference](../api/std/bitset.md#impl-BitSet) gives each method with what it does and costs.
 
 - An integer passed to `insert`, `remove`, `flip` or `contains` must be below `size()`, which a debug `assert` checks;
   `NDEBUG`, which a project's release build defines by default ([building programs](../build/projects.md#coveproject)),

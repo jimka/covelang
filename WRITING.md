@@ -1,6 +1,6 @@
 # Writing Cove's documentation
 
-This guide is for anyone who writes or rewrites Cove's user documentation: `README.md` and the pages in `docs/` and in its directories, such as the standard library pages in `docs/std/`.
+This guide is for anyone who writes or rewrites Cove's user documentation: `README.md` and the pages in `docs/` and in its directories, such as the standard library pages in `docs/std/`. It also covers the doc comments in `lib/`, which the API reference in `docs/api/` shows.
 
 The documents are accurate, but often hard to read. A reader should understand each sentence on the first pass. Every rule below serves that goal, and none of them may cost accuracy.
 
@@ -27,7 +27,7 @@ The documents are accurate, but often hard to read. A reader should understand e
 - The tour and From C to Cove speak to the reader as "you".
 - The rationale keeps its sections (what, Cove beside its C, why, cost, not chosen), with a list wherever a section covers several items. A **Why.** or **Cost.** longer than 150 words continues in more paragraphs. A section that covers several modules gets a subheading for each module or group.
 - The spec stays normative, but states one rule per sentence.
-- The std pages lead with a working example, then tables of names.
+- The std pages lead with a working example and link their module's page of the API reference, which lists each declaration.
 - The other pages follow the six rules.
 
 ## Rewriting a page

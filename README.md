@@ -94,7 +94,8 @@ The documents below are also a website with search, at [covelang.org](https://co
 | Port C code, or mix C and Cove | [From C to Cove](docs/from-c.md) |
 | Understand a design choice | [Design rationale](docs/rationale.md) |
 | Look up a language rule | [Language specification](docs/spec.md) |
-| Look up a standard library module | [The standard library](docs/std/README.md) |
+| Choose and use a standard library module | [The standard library](docs/std/README.md) |
+| Look up a standard library function, type or constant | [The API reference](docs/api/README.md) |
 | Look up a command or a `cove.project` key | [Building Cove programs](docs/build.md) |
 | Let an AI agent ask about a program's names | [Queries](docs/build/queries.md) |
 | Set up VS Code, or debug a program | [Editors and debugging](docs/editors.md) |

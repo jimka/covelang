@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::map: Map<K, V>, an open-addressing hash map in the Swiss-table style, and _Table, the slot table it shares with
-// std::set; see the standard library reference, docs/std/map.md in the Cove repository. Keys need hash::Hash and
+// std::set; see the standard library guide, docs/std/map.md in the Cove repository. Keys need hash::Hash and
 // ops::Eq; the group match is std::map::group's.
 import std::libc::stddef { size_t };
 import std::error { Error };
@@ -34,7 +34,7 @@ struct Entry<K, V> {
 /**
  * A walk over the full slots of a `Map` or a `Set` in slot order, from their `iter()` or `iter_mut()`; `E` is the
  * slot's type, `const` in a read-only walk. It holds a copy of the table's pointers, so it is valid as long as the
- * addresses `get` returns are.
+ * addresses `get` returns are. Its fields are private.
  */
 struct Iter<E> {
     E *_slots;               // the table's slots
@@ -48,7 +48,8 @@ struct Iter<E> {
 impl<E> Iter<E> {
     /**
      * The address of the next full slot, or null after the last. Removing the entry or key just returned does not
-     * disturb the walk; an insert, or removing another, may or may not be seen by it.
+     * disturb the walk; an insert, or removing another, may or may not be seen by it. It costs a mask test and a `ctz`;
+     * at each group of 16 slots on x86-64, 8 elsewhere, a load of its control bytes and a mask.
      */
     inline E *next() {
         while (self._full == 0) {
@@ -272,25 +273,28 @@ impl _Table {
 
 /**
  * A hash map from `K` to `V`, open addressing in the Swiss-table style. A zero-initialized Map is empty and allocates
- * from `mem::heap`; a Map has one owner, since a copy shares its block.
+ * from `mem::heap`; a Map has one owner, since a copy shares its block. It is 48 bytes on 64-bit targets, and its field
+ * is private.
  */
 struct Map<K: hash::Hash + ops::Eq, V> {
     _Table _table;    // the slots, each an Entry<K, V>, their control bytes, the counts and the allocator
 }
 
 impl<K: hash::Hash + ops::Eq, V> Map<K, V> {
-    /** An empty map that allocates from `alloc`, or `mem::heap` when it is null. */
+    /** An empty map that allocates from `alloc`, or `mem::heap` when it is null. It costs a few stores. */
     static Self make(const Allocator *alloc) { return (Self){ ._table = { .alloc = alloc } }; }
 
-    /** The entries. */
+    /** The entries. It costs a read. */
     size_t len() const { return self._table.len; }
 
-    /** The entries the map holds before an insert can allocate. */
+    /** The entries the map holds before an insert can allocate. It costs an add. */
     size_t capacity() const { return self._table.capacity(); }
 
     /**
      * The address of `key`'s value, read-only, or null when it is not there; valid until an insert that allocates,
-     * made when `len()` equals `capacity()`, a `reserve`, `clear` or `free`.
+     * made when `len()` equals `capacity()`, a `reserve`, `clear` or `free`. It costs a hash, a test of the slot count,
+     * then probes of groups until one holds an empty slot, usually one; a key comparison per tag match, usually one for
+     * a hit and none for a miss.
      */
     inline const V *get(K key) const {
         [[inline]] size_t i = self._table.find<K>(&key, key.hash(0), sizeof(Entry<K, V>));
@@ -302,7 +306,10 @@ impl<K: hash::Hash + ops::Eq, V> Map<K, V> {
         return &((const Entry<K, V> *)(const void *)self._table.slots)[i].value;
     }
 
-    /** The address of `key`'s value, writable, or null when it is not there; valid as for `get`. */
+    /**
+     * The address of `key`'s value, writable, or null when it is not there; valid as for `get`. It adds nothing and
+     * costs as much as `get`.
+     */
     inline V *get_mut(K key) {
         [[inline]] size_t i = self._table.find<K>(&key, key.hash(0), sizeof(Entry<K, V>));
 
@@ -317,6 +324,8 @@ impl<K: hash::Hash + ops::Eq, V> Map<K, V> {
      * The address of `key`'s value and whether it was there; when it was not, `key` is added with a zero-initialized
      * value. The key is stored as passed, a copy of its bytes: a key that owns memory is then the map's, and when
      * `found` is true the key passed was not stored. On failure, null, false and the `Error`, with the map unchanged.
+     * It costs `get`'s work, then usually one more probe for a free slot and the stores of the tag, the key and the
+     * value; when the table is full, a rebuild, as `reserve` describes.
      */
     inline (V *, bool, Error) insert(K key) {
         size_t i, bool found, Error e = self._table.insert<K>(&key, sizeof(Entry<K, V>), alignof(Entry<K, V>));
@@ -337,7 +346,8 @@ impl<K: hash::Hash + ops::Eq, V> Map<K, V> {
 
     /**
      * Sets `key`'s value to `value`, adding `key` when it is not there; the `Error` and no change on failure. It keeps
-     * the stored key and overwrites the value: for keys or values that own memory, use `insert`.
+     * the stored key and overwrites the value: for keys or values that own memory, use `insert`. It costs `insert`'s
+     * work and a store.
      */
     inline Error put(K key, V value) {
         V *slot, _, Error e = self.insert(key);
@@ -351,7 +361,8 @@ impl<K: hash::Hash + ops::Eq, V> Map<K, V> {
 
     /**
      * Removes `key` and returns the stored entry and true, or a zero-initialized entry and false when it is not there.
-     * The caller frees the stored key and value if they own memory; other entries do not move.
+     * The caller frees the stored key and value if they own memory; other entries do not move. It costs `get`'s work,
+     * then one probe and two stores.
      */
     [[discardable]] (Entry<K, V>, bool) remove(K key) {
         [[inline]] size_t i = self._table.find<K>(&key, key.hash(0), sizeof(Entry<K, V>));
@@ -369,25 +380,32 @@ impl<K: hash::Hash + ops::Eq, V> Map<K, V> {
 
     /**
      * Makes room for `n` entries in all, rounding the slots up to a power of two; the `Error` and no change on
-     * failure.
+     * failure. It costs a compare; when it must grow, a rebuild: a new block with room for at least twice the entries
+     * and never fewer slots, every key hashed again and every slot copied, the old block freed. A rebuild costs
+     * `Allocator::allocate` and `Allocator::free`, a `memset` of one byte per slot, a load of each group of the old
+     * control bytes, and per entry a hash, a probe and a copy of the slot.
      */
     Error reserve(size_t n) { return self._table.reserve<K>(n, sizeof(Entry<K, V>), alignof(Entry<K, V>)); }
 
-    /** A read-only walk over the entries in slot order: `next()` gives each one's address, then null. */
+    /**
+     * A read-only walk over the entries in slot order: `next()` gives each one's address, then null. It costs a copy of
+     * six words.
+     */
     inline Iter<const Entry<K, V>> iter() const { return self._table.iter<const Entry<K, V>>(); }
 
     /**
      * A walk over the entries in slot order that may change them: their values, and their keys only to free them
-     * before `clear` or `free`, since a changed key breaks the map.
+     * before `clear` or `free`, since a changed key breaks the map. It costs as much as `iter()`.
      */
     inline Iter<Entry<K, V>> iter_mut() { return self._table.iter<Entry<K, V>>(); }
 
-    /** Removes every entry, keeping the capacity. */
+    /** Removes every entry, keeping the capacity. It costs a `memset` of one byte per slot. */
     void clear() { self._table.clear(); }
 
     /**
      * Gives the block back and leaves the map empty and reusable; a second free does nothing. It frees only the block:
-     * free keys and values that own memory first, through `iter_mut`.
+     * free keys and values that own memory first, through `iter_mut`. It costs `Allocator::free` when it holds a block,
+     * then a few stores.
      */
     void free() { self._table.free(sizeof(Entry<K, V>), alignof(Entry<K, V>)); }
 }

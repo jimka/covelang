@@ -165,18 +165,7 @@ It prints:
 17 report
 ```
 
-| Name | What it is |
-| --- | --- |
-| `Heap<T>` | a priority queue of `T`, the least first: a `List<T>`, 32 bytes on 64-bit targets; its field is private, and a zero-initialized heap is empty |
-| `Reverse<T>` | a `T` ordered by `T`'s `compare`, reversed, so a `Heap<Reverse<T>>` gives the greatest first; its field `value` is the `T` |
-| `heapify<T>(s)` | orders the elements of the `Slice<T>` `s` into a heap in place, in O(n) |
-| `push_last<T>(s)` | takes the last element of `s` into the heap the elements before it form, in O(log n) |
-| `pop_to_last<T>(s)` | moves the least element of the heap `s` forms to its last place and leaves the others a heap, in O(log n) |
-| `heapify_with<T>(s, compare)` | `heapify` by `compare`, a pointer to `int compare(const T *a, const T *b)`, negative when `a` comes first, as `sort::sort_with`'s; each function passed gets its own copy, so it is a direct call, inlined where the C compiler sees its body, as [`sort_with`](sort.md)'s is |
-| `push_last_with<T>(s, compare)` | `push_last` by `compare`; the elements before the last must be a heap by the same `compare` |
-| `pop_to_last_with<T>(s, compare)` | `pop_to_last` by `compare`: moves the element `compare` puts first to the last place |
-| `ARITY` | the children of each node, 4 |
-| `size_t`, `Error`, `List`, `Slice` | `stddef.h`'s, `std::error`'s, `std::list`'s and `std::slice`'s own, passed on |
+[The `std::heap` reference](../api/std/heap.md) gives each name.
 
 The methods and functions are generic, so each module that uses a heap of a type holds `static` copies of them, with
 the type's `<` inlined (spec 8.5). A `_with` step gets a copy of its own for each function passed as its comparator
@@ -185,21 +174,7 @@ calling module, or any with link-time optimization, on by default in release bui
 the shared copy, each comparison through the pointer. The costs are the work of each method's body; `n` is the heap's
 length, and each level of the heap is a group of up to 4 children, so `push` and `pop` cost O(log₄ n) steps.
 
-| Method | Does | Cost | Result |
-| --- | --- | --- | --- |
-| `Heap<T>::make(alloc)` | an empty heap that allocates from `alloc`, or from `mem::heap` when it is null | a copy; a few stores | must use |
-| `Heap<T>::from_list(items)` | a heap of the `List<T>` `items`, ordered in place; it takes the list's block and allocator, and the list must not be used after | `heapify`'s O(n) | must use |
-| `h.len()` | the elements in the heap | a read of the length | must use |
-| `h.capacity()` | the elements the heap holds before it must grow | a read of the capacity | must use |
-| `h.peek()` | the least element, read-only (`const T *`), or null when the heap is empty | a compare and a read of the block's pointer | must use |
-| `h.as_slice()` | the elements in heap order, the least first, as a `Slice<const T>` | two reads | must use |
-| `h.iter()` | the same `Slice<const T>`, as a walk whose `next()` gives each element's address, then null | two reads | must use |
-| `h.reserve(n)` | room for `n` elements in all; an `Error` and no change when it cannot grow | `List`'s `reserve` | must use |
-| `h.push(x)` | adds `x`; an `Error` and no change when it cannot grow | `List`'s `push`, then a compare and a move per level that `x` rises, usually one or two | must use |
-| `h.pop()` | the least element and true, or a zero-initialized `T` and false when the heap is empty | 3 compares and a move per level down to a leaf, then a compare per level back up, usually one or two | must use |
-| `h.sort()` | sorts the elements ascending in place with [`sort::sort`](sort.md) and returns them as a `Slice<const T>`; an ascending array is a heap, so the heap stays valid | `sort::sort`'s O(n log n) | must use |
-| `h.clear()` | empties the heap, keeping its capacity | a store | |
-| `h.free()` | gives the block back, leaves the heap empty and reusable | `List`'s `free` | |
+[The reference](../api/std/heap.md#impl-T-ops.Ord-Heap-T) gives each method with what it does and costs.
 
 - Equal elements come out in an unspecified order. A caller who needs the order they went in adds a sequence number
   to the key.

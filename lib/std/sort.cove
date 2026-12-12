@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::sort: an unstable sort after ipnsort, a stable one after driftsort and a branchless binary search, by ops::Ord
-// or by a comparator, each copy getting one comparator so that it inlines; see the standard library reference,
+// or by a comparator, each copy getting one comparator so that it inlines; see the standard library guide,
 // docs/std/sort.md in the Cove repository.
 import std::libc::assert;
 import std::libc::stddef { size_t };
@@ -43,7 +43,13 @@ static constexpr size_t STABLE_UNROLL = 8;
 /**
  * Sorts the `n` elements at `data` ascending by `<`. Unstable: equal elements may change order, the same way for the
  * same input. `data` may be null when `n` is 0. An order that is not total (a NaN, a `compare` that contradicts itself)
- * gives an unspecified order, never an access outside the `n` elements.
+ * gives an unspecified order, never an access outside the `n` elements. It costs nothing for `n` below 2. Else a run
+ * check of at most `n - 1` comparisons, which ends the sort when the input is one run, plus `n/2` swaps when it
+ * descends. Else, for `n` up to 32, `small_sort`. Else O(n log n) comparisons on average and in the worst case, through
+ * `heapsort` after `2 * floor(log2 n)` levels, the ranges of up to 32 elements that partitioning leaves going to
+ * `small_sort`. It allocates nothing; on the stack it takes at most `2 * floor(log2 n) + 1` nested partitioning calls,
+ * each a few words and the element copies its swaps, partitions and insertions hold, below each a pivot-sampling
+ * recursion of at most `floor(log8 n)` calls, and `small_sort`'s buffer of 32 elements, at most 4,096 bytes.
  */
 void sort<T: ops::Ord>(T *data, size_t n) {
     sort_with<T>(data, n, less<T>);
@@ -52,6 +58,7 @@ void sort<T: ops::Ord>(T *data, size_t n) {
 /**
  * Sorts the `n` elements at `data` ascending by `compare`, which is negative when its first element orders before its
  * second; `sort`'s rules otherwise. Each function `compare` names gets its own copy, so the C compiler can inline it.
+ * It costs as much as `sort`.
  */
 void sort_with<T>(T *data, size_t n, inline int (*compare)(const T *, const T *)) {
     if (n < 2) {
@@ -80,7 +87,9 @@ void sort_with<T>(T *data, size_t n, inline int (*compare)(const T *, const T *)
 
 /**
  * The first index in the `n` sorted elements at `data` whose element is not less than `key`, `n` if there is none,
- * and whether that element equals `key`. The elements must be sorted by `<`.
+ * and whether that element equals `key`. The elements must be sorted by `<`. It costs nothing for `n` of 0; else
+ * `ceil(log2 n) + 1` comparisons with no branch on their results, then, when the index is below `n`, one more for the
+ * match.
  */
 (size_t, bool) search<T: ops::Ord>(const T *data, size_t n, T key) {
     if (n == 0) {
@@ -104,7 +113,8 @@ void sort_with<T>(T *data, size_t n, inline int (*compare)(const T *, const T *)
 /**
  * The first index in the `n` elements at `data`, sorted by `compare`, whose element `compare` does not order before
  * `key`, `n` if there is none, and whether `compare` finds that element equal to `key`. `compare` is negative, 0 or
- * positive as an element orders before, with or after a key; it may order elements by a part of them, as `key` is.
+ * positive as an element orders before, with or after a key; it may order elements by a part of them, as `key` is. It
+ * costs as much as `search`.
  */
 (size_t, bool) search_with<T, K>(const T *data, size_t n, K key, inline int (*compare)(const T *, const K *)) {
     if (n == 0) {
@@ -126,7 +136,8 @@ void sort_with<T>(T *data, size_t n, inline int (*compare)(const T *, const T *)
 
 /**
  * Sorts the `n` elements at `data` ascending by `<`, keeping equal elements in their input order: `sort_stable_with`
- * by `less<T>`, with its scratch, its result and its rules. `data` may be null when `n` is 0.
+ * by `less<T>`, with its scratch, its result and its rules. `data` may be null when `n` is 0. It costs as much as
+ * `sort_stable_with`.
  */
 Error sort_stable<T: ops::Ord>(T *data, size_t n, const Allocator *alloc) {
     return sort_stable_with<T>(data, n, alloc, less<T>);
@@ -137,7 +148,13 @@ Error sort_stable<T: ops::Ord>(T *data, size_t n, const Allocator *alloc) {
  * driftsort. Below `STABLE_INSERTION` elements by insertion; else through a scratch of up to `n` elements, from a stack
  * buffer of `STABLE_STACK` bytes when that holds it, else one block from `alloc`, `mem::heap` when null, freed before
  * it returns. Returns `OUT_OF_MEMORY` in `STD` when the block cannot be had, the elements then unchanged. `data` may be
- * null when `n` is 0; an order that is not total gives an unspecified order, never an access outside the elements.
+ * null when `n` is 0; an order that is not total gives an unspecified order, never an access outside the elements. For
+ * `n` below 8 it costs insertion, at most `n(n-1)/2` comparisons. Else `n - 1` comparisons when the input is one run,
+ * reversed when strictly descending; O(n log n) comparisons in the worst case, O(n log k) for k distinct keys. The
+ * scratch holds `max(n - n / 2, min(n, 8,000,000 bytes / sizeof(T)), 48)` elements, from a 4,096-byte stack buffer when
+ * it fits, else one allocation from `alloc` and one free; up to 20 elements that the stack cannot hold are sorted by
+ * insertion instead. The stack also holds at most `2 * floor(log2 n)` nested quicksort calls, each with one element
+ * copy.
  */
 Error sort_stable_with<T>(T *data, size_t n, const Allocator *alloc, inline int (*compare)(const T *, const T *)) {
     if (n < STABLE_INSERTION) {
@@ -152,7 +169,8 @@ Error sort_stable_with<T>(T *data, size_t n, const Allocator *alloc, inline int 
 /**
  * Sorts as `sort_stable_with` does, through the caller's `scratch` of `scratch_n` elements, which must not overlap
  * `data` and holds at least `n - n / 2` and `STABLE_SCRATCH`, the size checked only in debug builds; up to `n` is
- * faster. It allocates nothing and cannot fail. `data` and `scratch` may be null when `n` is 0.
+ * faster. It allocates nothing and cannot fail. `data` and `scratch` may be null when `n` is 0. It costs as much as
+ * `sort_stable_with`, with no allocation and no stack buffer.
  */
 void sort_stable_scratch<T>(T *data, size_t n, T *scratch, size_t scratch_n,
                             inline int (*compare)(const T *, const T *)) {
@@ -169,30 +187,39 @@ void sort_stable_scratch<T>(T *data, size_t n, T *scratch, size_t scratch_n,
 // Slice<T>'s sorts and search, through the functions above; `import std::sort;` brings them.
 
 impl<T: ops::Ord> Slice<T> {
-    /** Sorts the elements ascending by `<`, as `sort::sort` does. */
+    /** Sorts the elements ascending by `<`, as `sort::sort` does. It costs an inline call of it. */
     inline void sort() const { sort<T>(self.data, self.len); }
 
-    /** `sort::search` on the elements, which must be sorted by `<`: the first index not less than `key`, and a match. */
+    /**
+     * `sort::search` on the elements, which must be sorted by `<`: the first index not less than `key`, and a match. It
+     * costs an inline call of it.
+     */
     inline (size_t, bool) search(T key) const { return search<T>(self.data, self.len, key); }
 
-    /** Sorts the elements ascending by `<`, keeping equal ones in order, as `sort::sort_stable` does. */
+    /**
+     * Sorts the elements ascending by `<`, keeping equal ones in order, as `sort::sort_stable` does. It costs an inline
+     * call of it.
+     */
     inline Error sort_stable(const Allocator *alloc) const { return sort_stable<T>(self.data, self.len, alloc); }
 }
 
 impl<T> Slice<T> {
-    /** Sorts the elements ascending by `compare`, keeping equal ones in order, as `sort::sort_stable_with` does. */
+    /**
+     * Sorts the elements ascending by `compare`, keeping equal ones in order, as `sort::sort_stable_with` does. It
+     * costs an inline call of it.
+     */
     inline Error sort_stable_with(const Allocator *alloc, inline int (*compare)(const T *, const T *)) const {
         return sort_stable_with<T>(self.data, self.len, alloc, compare);
     }
 
-    /** Sorts the elements ascending by `compare`, as `sort::sort_with` does. */
+    /** Sorts the elements ascending by `compare`, as `sort::sort_with` does. It costs an inline call of it. */
     inline void sort_with(inline int (*compare)(const T *, const T *)) const {
         sort_with<T>(self.data, self.len, compare);
     }
 
     /**
      * `sort::search_with` on the elements, which must be sorted by `compare`: the first index it does not order before
-     * `key`, and a match.
+     * `key`, and a match. It costs an inline call of it.
      */
     inline (size_t, bool) search_with<K>(K key, inline int (*compare)(const T *, const K *)) const {
         return search_with<T, K>(self.data, self.len, key, compare);
@@ -200,18 +227,25 @@ impl<T> Slice<T> {
 
     /**
      * Sorts as `sort::sort_stable_scratch` does, through the caller's `scratch`, which must not overlap the elements
-     * and holds at least `len - len / 2` and `STABLE_SCRATCH`, the size checked only in debug builds.
+     * and holds at least `len - len / 2` and `STABLE_SCRATCH`, the size checked only in debug builds. It costs an
+     * inline call of it.
      */
     inline void sort_stable_scratch(Slice<T> scratch, inline int (*compare)(const T *, const T *)) const {
         sort_stable_scratch<T>(self.data, self.len, scratch.data, scratch.len, compare);
     }
 
-    /** Sorts the elements ascending by `compare` in O(n log n) comparisons in every case, as `sort::heapsort` does. */
+    /**
+     * Sorts the elements ascending by `compare` in O(n log n) comparisons in every case, as `sort::heapsort` does. It
+     * costs an inline call of it.
+     */
     inline void heapsort(inline int (*compare)(const T *, const T *)) const {
         heapsort<T>(self.data, self.len, compare);
     }
 
-    /** Sorts the elements ascending by `compare` by `sort::small_sort`'s networks and insertion, for short slices. */
+    /**
+     * Sorts the elements ascending by `compare` by `sort::small_sort`'s networks and insertion, for short slices. It
+     * costs an inline call of it.
+     */
     inline void small_sort(inline int (*compare)(const T *, const T *)) const {
         small_sort<T>(self.data, self.len, compare);
     }
@@ -219,7 +253,8 @@ impl<T> Slice<T> {
 
 /**
  * Sorts the `n` elements at `data` ascending by `compare`, as `sort_with` does, in O(n log n) comparisons in every
- * case, without recursion; `sort_with` falls back on it, and is faster on average.
+ * case, without recursion; `sort_with` falls back on it, and is faster on average. `less<T>` sorts by `<`. It
+ * allocates nothing.
  */
 void heapsort<T>(T *data, size_t n, inline int (*compare)(const T *, const T *)) {
     // Rust's form: the first n / 2 steps build the max-heap, each later one moves its top behind the heap.
@@ -247,7 +282,11 @@ void heapsort<T>(T *data, size_t n, inline int (*compare)(const T *, const T *))
 /**
  * Sorts the `n` elements at `data` ascending by `compare`, as `sort_with` does: up to `SMALL_SORT` elements by sorting
  * networks, insertion and a merge of the two halves, as ipnsort's small_sort_network does, else, or when `SMALL_SORT`
- * elements would take more than `SMALL_SORT_STACK` bytes, by insertion. `_quicksort`'s step for short ranges.
+ * elements would take more than `SMALL_SORT_STACK` bytes, by insertion. `sort`'s step for short ranges. Up to 32
+ * elements it costs a 13- or 9-element sorting network on each half (on the whole range below 18) that has 9 elements
+ * or more, insertion of the rest of each half, and a merge of the halves through a stack buffer of 32 elements: at most
+ * 206 comparisons at 32 and 103 at 17. Insertion beyond 32 elements, or when 32 elements take more than 4,096 bytes,
+ * costs at most `n(n-1)/2` comparisons. `less<T>` sorts by `<`.
  */
 void small_sort<T>(T *data, size_t n, inline int (*compare)(const T *, const T *)) {
     if (n > SMALL_SORT || sizeof(T) > SMALL_SORT_STACK / SMALL_SORT) {

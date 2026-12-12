@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::text::simdutf: simdutf's SIMD code for UTF-8 validation and counting, under std::text::utf8's names and
-// signatures, and for UTF-16, UTF-32 and base64; see the standard library reference, docs/std/text.md in the Cove
+// signatures, and for UTF-16, UTF-32 and base64; see the standard library guide, docs/std/text.md in the Cove
 // repository. It needs simdutf 9.5 or later, found by pkg-config. It passes on utf8's other names unchanged, so
 // `import std::text::simdutf as utf8;` switches a program to it. Its functions are `inline` (spec 7.5), so a call is
 // the C call, which a function given an empty `Str` or `Utf8` skips, since simdutf's C API does not say that it takes
@@ -104,15 +104,22 @@ inline (Utf8, Error) from_utf32(const uint32_t *units, size_t n, char *out) {
     return (Utf8){ .bytes = { out, r.count } }, (Error){};
 }
 
-/** `from_utf16_length` of the code units `units`. */
+/**
+ * `from_utf16_length` of the code units `units`. An array converts to the `Slice` it takes. It costs as much as
+ * `from_utf16_length`.
+ */
 inline size_t from_utf16_length_slice(Slice<const uint16_t> units) { return from_utf16_length(units.data, units.len); }
 
-/** `from_utf16` of the code units `units`. */
+/**
+ * `from_utf16` of the code units `units`. An array converts to the `Slice` it takes. It costs as much as `from_utf16`.
+ */
 inline (Utf8, Error) from_utf16_slice(Slice<const uint16_t> units, char *out) {
     return from_utf16(units.data, units.len, out);
 }
 
-/** `from_utf32` of the code points `units`. */
+/**
+ * `from_utf32` of the code points `units`. An array converts to the `Slice` it takes. It costs as much as `from_utf32`.
+ */
 inline (Utf8, Error) from_utf32_slice(Slice<const uint32_t> units, char *out) {
     return from_utf32(units.data, units.len, out);
 }

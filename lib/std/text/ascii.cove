@@ -2,7 +2,7 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::text::ascii: ASCII classes and case, ignoring the locale; see the standard library reference, docs/std/text.md
+// std::text::ascii: ASCII classes and case, ignoring the locale; see the standard library guide, docs/std/text.md
 // in the Cove repository. Its thin functions are `inline` (spec 7.5).
 import std::libc::string as cstring;    // memcpy; `as`, since std::string binds `string`
 import std::string { Str };
@@ -10,31 +10,34 @@ import std::types::vector { Vec16i8 };
 // Importers get ascii::Str, the type trim returns, with its methods.
 export { Str };
 
-/** Whether c is '0' to '9'. */
+/** Whether c is '0' to '9'. It costs at most four compares. */
 inline bool is_digit(char c) { return c >= '0' && c <= '9'; }
 
-/** Whether c is 'A' to 'Z'. */
+/** Whether c is 'A' to 'Z'. It costs at most four compares. */
 inline bool is_upper(char c) { return c >= 'A' && c <= 'Z'; }
 
-/** Whether c is 'a' to 'z'. */
+/** Whether c is 'a' to 'z'. It costs at most four compares. */
 inline bool is_lower(char c) { return c >= 'a' && c <= 'z'; }
 
-/** Whether c is an ASCII letter. */
+/** Whether c is an ASCII letter. It costs at most four compares. */
 inline bool is_alpha(char c) { return is_upper(c) || is_lower(c); }
 
-/** Whether c is an ASCII letter or digit. */
+/** Whether c is an ASCII letter or digit. It costs at most four compares. */
 inline bool is_alnum(char c) { return is_alpha(c) || is_digit(c); }
 
-/** Whether c is a digit or 'A' to 'F' or 'a' to 'f'. */
+/** Whether c is a digit or 'A' to 'F' or 'a' to 'f'. It costs at most four compares. */
 inline bool is_hex_digit(char c) { return is_digit(c) || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f'); }
 
-/** Whether c is one of the six characters of C's isspace in the "C" locale: space and \t \n \v \f \r. */
+/**
+ * Whether c is one of the six characters of C's isspace in the "C" locale: space and `\t` `\n` `\v` `\f` `\r`. It costs
+ * two compares.
+ */
 inline bool is_space(char c) { return c == ' ' || (c >= '\t' && c <= '\r'); }
 
-/** c as an upper-case letter if it is a lower-case ASCII letter, else c. */
+/** c as an upper-case letter if it is a lower-case ASCII letter, else c. It costs one or two compares. */
 inline char to_upper(char c) { return is_lower(c) ? (char)(c - 'a' + 'A') : c; }
 
-/** c as a lower-case letter if it is an upper-case ASCII letter, else c. */
+/** c as a lower-case letter if it is an upper-case ASCII letter, else c. It costs one or two compares. */
 inline char to_lower(char c) { return is_upper(c) ? (char)(c - 'A' + 'a') : c; }
 
 /** The 16 bytes at `p` with bit 0x20 set in each lane from 'A' to 'Z', which makes those letters lower case. */
@@ -45,7 +48,10 @@ static inline Vec16i8 lower_lanes(const char *p) {
     return v | ((v >= 'A') & (v <= 'Z') & 0x20);
 }
 
-/** Whether a and b have the same length and the same bytes, ignoring ASCII case; 16 bytes a step in vectors. */
+/**
+ * Whether a and b have the same length and the same bytes, ignoring ASCII case; 16 bytes a step in vectors. It costs
+ * one pass, in portable vectors, and no allocation.
+ */
 bool equals_ignore_case(Str a, Str b) {
     if (a.len != b.len) {
         return false;
@@ -68,7 +74,7 @@ bool equals_ignore_case(Str a, Str b) {
     return true;
 }
 
-/** s without its leading and trailing ASCII whitespace. */
+/** s without its leading and trailing ASCII whitespace. It costs one scan from each end. */
 Str trim(Str s) {
     size_t start = 0;
     size_t end = s.len;

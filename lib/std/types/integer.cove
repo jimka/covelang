@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::types::integer: the integer types of stdint.h and stddef.h, with max_align_t and nullptr_t, and the limits of
-// stdint.h and limits.h, passed on from std's libc topics; see the standard library reference, docs/std/types.md in the
+// stdint.h and limits.h, passed on from std's libc topics; see the standard library guide, docs/std/types.md in the
 // Cove repository.
 import std::libc::stdint {
     int8_t, int16_t, int32_t, int64_t, uint8_t, uint16_t, uint32_t, uint64_t, intptr_t, uintptr_t, intmax_t, uintmax_t,

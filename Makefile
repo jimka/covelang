@@ -143,6 +143,12 @@ $(DOCS_STAMP): tools/mkdocs/requirements.txt
 docs: $(DOCS_STAMP)
 	$(MKDOCS) build --strict
 
+# Writes the API reference, docs/api/, from lib/'s doc comments through this profile's cove (tools/docs/gen_api.py),
+# which checks a program of every module, simdutf's binding too; `make PROFILE=release api-docs` takes seconds.
+api-docs: $(TARGET)
+	$(Q)PKG_CONFIG_PATH=$(if $(wildcard $(SIMDUTF_STAMP)),$(SIMDUTF_PREFIX)/lib/pkgconfig$${PKG_CONFIG_PATH:+:$$PKG_CONFIG_PATH},$$PKG_CONFIG_PATH) \
+		python3 tools/docs/gen_api.py $(TARGET)
+
 # Serves the website at http://127.0.0.1:8000 and rebuilds it on every change.
 docs-serve: $(DOCS_STAMP)
 	$(MKDOCS) serve
@@ -191,4 +197,4 @@ $(GRAMMAR): src/lex/lexer.cpp tools/vscode/gen_grammar.py
 vscode: $(GRAMMAR)
 	python3 tools/vscode/package_vsix.py editors/vscode LICENSE $(ROOT_BUILDDIR)/cove.vsix
 
-.PHONY: clean test lint install docs docs-serve vscode simdutf bench-compare
+.PHONY: clean test lint install docs docs-serve api-docs vscode simdutf bench-compare

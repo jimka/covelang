@@ -5,7 +5,7 @@
 // std::hash: the trait Hash, which map keys implement, with impls for the built-in integer types, `void *`,
 // `const void *`, Str and String; one folded multiply for integer and pointer keys, as foldhash does; rapidhash V3 for
 // byte strings; foldhash's string hash, with std's constants, for `Str` keys; and SipHash-1-3 for keys from untrusted
-// input. See the standard library reference, docs/std/hash.md in the Cove repository; CRC-32 is in std::hash::crc32. A
+// input. See the standard library guide, docs/std/hash.md in the Cove repository; CRC-32 is in std::hash::crc32. A
 // Hash impl's outputs are for memory only and may change between Cove versions; rapidhash's and siphash13's are the
 // published algorithms' and never change. SipHash's reference code (github.com/veorq/SipHash) is CC0. Its thin
 // functions are `inline` (spec 7.5), and so are rapidhash and a `Str`'s hash up to 16 bytes.
@@ -20,6 +20,7 @@ export { size_t, stdint::uint64_t };
  * A type whose values hash to 64 bits, the bound of a hash map's keys. Two values that `ops::Eq` finds equal hash
  * equally under the same seed, and the result has well-mixed low and high bits, since a Swiss table takes its bucket
  * from the low bits and its tag from the top bits. A typedef of a built-in type, such as `size_t`, has its type's impl.
+ * An impl for an integer type up to 64 bits, `bool` or a pointer costs what `word` costs.
  */
 trait Hash {
     /** This value's hash under `seed`, which the container owns and passes, 0 when it has none. */
@@ -30,21 +31,29 @@ trait Hash {
 // `static constexpr` objects, which the header copies of word, the 128-bit impls and rapidhash may use (spec 7.5).
 
 enum : uint64_t {
-    FOLD_LOW = 0x2D358DCCAA6C78A5,     // xored into word's low operand, so a zero key does not give a zero product
-    FOLD_HIGH = 0x8BB84B93962EACC9,    // the multiplier of word, xored into the high half of a 128-bit key
+    /** Xored into word's low operand, so a zero key does not give a zero product; rapidhash's first secret. */
+    FOLD_LOW = 0x2D358DCCAA6C78A5,
+    /** The multiplier of word, xored into the high half of a 128-bit key; rapidhash's second secret. */
+    FOLD_HIGH = 0x8BB84B93962EACC9,
 };
 
 static constexpr uint64_t RAPID_MIX = 0x4B33A62ED433D4A3;     // rapidhash's third secret, which mixes the seed
 static constexpr uint64_t RAPID_LAST = 0xAAAAAAAAAAAAAAAA;    // rapidhash's eighth secret, xored into its last multiply
 
-/** The low and the high half of the 128-bit product `a * b`, xored: every input bit reaches both ends of the result. */
+/**
+ * The low and the high half of the 128-bit product `a * b`, xored: every input bit reaches both ends of the result. It
+ * costs one 64×64→128-bit multiply and an XOR.
+ */
 inline uint64_t folded_multiply(uint64_t a, uint64_t b) {
     uint128_t product = (uint128_t)a * b;
 
     return (uint64_t)product ^ (uint64_t)(product >> 64);    // 64: the width of each half
 }
 
-/** The hash of the word `x` under `seed`, one folded multiply: the hash of an integer up to 64 bits or a pointer. */
+/**
+ * The hash of the word `x` under `seed`, one folded multiply: the hash of an integer up to 64 bits or a pointer.
+ * `word(x, s)` is `word(x ^ s, 0)`. It costs two XORs and a folded multiply.
+ */
 inline uint64_t word(uint64_t x, uint64_t seed) { return folded_multiply(x ^ seed ^ FOLD_LOW, FOLD_HIGH); }
 
 /** Hashes a `bool` with `word`, as 0 or 1. */
@@ -84,7 +93,10 @@ impl Hash for long long { inline uint64_t hash(uint64_t seed) const { return wor
 impl Hash for unsigned long long { inline uint64_t hash(uint64_t seed) const { return word((uint64_t)*self, seed); } }
 
 impl Hash for uint128_t {
-    /** Hashes a `uint128_t` by one folded multiply of its halves, so a value below 2⁶⁴ hashes as `word` of it. */
+    /**
+     * Hashes a `uint128_t` by one folded multiply of its halves, so a value below 2⁶⁴ hashes as `word` of it. It costs
+     * one more XOR than `word`.
+     */
     inline uint64_t hash(uint64_t seed) const {
         uint64_t high = (uint64_t)(*self >> 64);    // the high half
 
@@ -114,7 +126,10 @@ impl Hash for Str {
     /**
      * Hashes a `Str`'s bytes as foldhash does, with std's constants: up to 16 bytes with one folded multiply, above
      * with foldhash's long path; then xors the top 16 bits into the low 16. A `String` of the same bytes hashes the
-     * same.
+     * same. Up to 16 bytes the multiply takes two reads and the seed rotated by the length. It costs, up to 16 bytes,
+     * two to four compares, two loads or three byte loads, a rotate, a shift, three XORs (four when the seed is not a
+     * constant) and a folded multiply; above, a call, one multiply per 16 bytes, two lanes up to 128 bytes, four up to
+     * 256 and six above.
      */
     inline uint64_t hash(uint64_t seed) const {
         size_t len = self.len;
@@ -154,7 +169,10 @@ impl Hash for Str {
     }
 }
 
-/** Hashes a `String` as a `Str` of its bytes. */
+/**
+ * Hashes a `String` as a `Str` of its bytes. It costs what a `Str`'s hash costs, plus a test of whether the bytes are
+ * inline or on the heap.
+ */
 impl Hash for String { inline uint64_t hash(uint64_t seed) const { return self.as_str().hash(seed); } }
 
 /** The 4 bytes at `p` as a little-endian number, on any target. Internal to rapidhash, siphash13 and `Str`'s hash. */
@@ -244,7 +262,9 @@ uint64_t _rapidhash_long(const void *data, size_t size, uint64_t seed) {
 /**
  * rapidhash V3 of `size` bytes at `data` under `seed`: what the reference's `rapidhash_withSeed(data, size, seed)`
  * returns, on any target. `data` may be null when `size` is 0. Its outputs never change, so they may be stored. Up to
- * 16 bytes it is inline; longer input calls `_rapidhash_long`.
+ * 16 bytes it is inline; longer input calls `_rapidhash_long`. It costs, up to 16 bytes, two multiplies when the seed
+ * is a constant, else three, and two loads, or three byte loads under 4 bytes; above 16 bytes, a call and one more
+ * multiply per 16 bytes.
  */
 inline uint64_t rapidhash(const void *data, size_t size, uint64_t seed) {
     if (size > 16) {
@@ -414,6 +434,7 @@ static inline uint64_t siphash_rounds(const void *data, size_t size, SipKey key,
 
 /**
  * SipHash-1-3 of `size` bytes at `data` under `key`, as Rust's `SipHasher13` computes it: for keys from untrusted
- * input, with a secret key the caller keeps. `data` may be null when `size` is 0. Its outputs never change.
+ * input, with a secret key the caller keeps. `data` may be null when `size` is 0. Its outputs never change. It costs a
+ * call, one SipRound per 8 bytes, then four.
  */
 uint64_t siphash13(const void *data, size_t size, SipKey key) { return siphash_rounds(data, size, key, 1, 3); }

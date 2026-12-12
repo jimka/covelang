@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::pool: Handle<T>, a 32-bit typed handle, and Pool<T>, a grow-only array of slots with a free list, so that
-// linked structures use 4-byte links that copy freely; see the standard library reference, docs/std/pool.md in the
+// linked structures use 4-byte links that copy freely; see the standard library guide, docs/std/pool.md in the
 // Cove repository. Slots have no generation count: a stale handle reads whatever now lives in its slot.
 import std::libc::stddef { size_t };
 import std::libc::stdint { uint32_t };
@@ -16,22 +16,24 @@ export { size_t, uint32_t, Error };
 
 /**
  * A 4-byte link to an item in a `Pool<T>`: its slot's index plus one, so a zero-initialized handle is the null handle.
- * T is never stored; it makes handles to different types different types.
+ * T is never stored; it makes handles to different types different types. Its field is private.
  */
 struct Handle<T> {
     uint32_t _id;    // the slot's index plus one; 0 for the null handle
 }
 
 impl<T> Handle<T> {
-    /** Whether this is the null handle. */
+    /** Whether this is the null handle. It costs a compare. */
     bool is_null() const { return self._id == 0; }
 
-    /** The slot's index; UINT32_MAX for the null handle. */
+    /** The slot's index; UINT32_MAX for the null handle. It costs a subtraction. */
     uint32_t index() const { return self._id - 1; }
 }
 
 impl<T> ops::Eq for Handle<T> {
-    /** Whether both name the same slot, or both are null. */
+    /**
+     * Whether both name the same slot, or both are null. It is what `==` and `!=` call on handles, and costs a compare.
+     */
     bool equals(const Self *other) const { return self._id == other._id; }
 }
 
@@ -45,7 +47,8 @@ struct _Slot<T> {
 
 /**
  * A grow-only array of slots with a free list. A zero-initialized Pool is empty and allocates from mem::heap; a Pool
- * has one owner, since a copy shares its block, while handles copy freely.
+ * has one owner, since a copy shares its block, while handles copy freely. It holds the slots, a free list, a count and
+ * an allocator, 40 bytes on 64-bit targets; its fields are private.
  */
 struct Pool<T> {
     List<_Slot<T>> _slots;    // every slot used since the last free, in use or free; never shrinks
@@ -54,24 +57,27 @@ struct Pool<T> {
 }
 
 impl<T> Pool<T> {
-    /** An empty pool that allocates from alloc, mem::heap when it is null. */
+    /** An empty pool that allocates from alloc, mem::heap when it is null. It costs a copy and a few stores. */
     static Self make(const Allocator *alloc) { return (Self){ ._slots = List<_Slot<T>>::make(alloc) }; }
 
-    /** The items in use. */
+    /** The items in use. It costs a read of the count. */
     size_t len() const { return self._len; }
 
     /**
      * The address of h's item, read-only, valid until an add grows the slots or the pool is freed. Only debug builds
-     * check that h names a slot; a stale handle gives whatever lives there now.
+     * check that h names a slot; a stale handle gives whatever lives there now. It costs a read of the slots' pointer
+     * and an address computation; debug builds add a compare.
      */
     const T *at(Handle<T> h) const { return &self._slots.at((size_t)h._id - 1)._item; }
 
-    /** The address of h's item, writable; valid and checked as for `at`. */
+    /** The address of h's item, writable; valid and checked as for `at`. It costs as much as `at`. */
     T *at_mut(Handle<T> h) { return &self._slots.at_mut((size_t)h._id - 1)._item; }
 
     /**
      * Puts x in the slot removed last, else in a new one, and returns its handle; the null handle, an Error and no
-     * change when the pool cannot grow or already has UINT32_MAX slots.
+     * change when the pool cannot grow or already has UINT32_MAX slots. It costs a compare; reusing a slot, a read of
+     * the free link, a store of x and two field updates; a new slot, a compare with `UINT32_MAX`, `List::push` and a
+     * field update.
      */
     inline (Handle<T>, Error) add(T x) {
         uint32_t id = self._free;
@@ -101,14 +107,20 @@ impl<T> Pool<T> {
         return (Handle<T>){ id }, (Error){};
     }
 
-    /** Puts h's slot first on the free list, so h and its copies are stale; only debug builds check h's range. */
+    /**
+     * Puts h's slot first on the free list, so h and its copies are stale; only debug builds check h's range. It costs
+     * a store of the link and two field updates; debug builds add a compare.
+     */
     void remove(Handle<T> h) {
         self._slots.at_mut((size_t)h._id - 1)._next = self._free;
         self._free = h._id;
         self._len--;
     }
 
-    /** Gives the slots back to the allocator and leaves the pool empty and reusable; a second free does nothing. */
+    /**
+     * Gives the slots back to the allocator and leaves the pool empty and reusable; a second free does nothing. It
+     * costs what `List::free` costs, then two stores.
+     */
     void free() {
         self._slots.free();
         self._free = 0;

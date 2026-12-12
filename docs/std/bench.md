@@ -75,13 +75,7 @@ of a comparison adds its median as a multiple of the first's: here `memchr` take
 `import std::bench;` gives these names as `bench::name`, and passes on `size_t` unqualified and as `bench::size_t`
 (spec 2.2).
 
-| Name | Does |
-| --- | --- |
-| `start(name)` | a `Bench` that measures one variant, printed as `name` |
-| `compare(first, second)` | a `Bench` that measures two variants in turns, sample by sample, the second printed as a multiple of the first |
-| `b.next()` | ends the running sample, if one is, and starts the next; returns how many iterations to run, or 0 once it has printed the result |
-| `b.variant()` | which variant the next sample is for: 0, or 1 for the second of a comparison |
-| `keep(p)` | makes the compiler assume that what `p` points to is read and changed here; inline, one store |
+[The `std::bench` reference](../api/std/bench.md) gives each of these names with what it does.
 
 ## How it measures
 

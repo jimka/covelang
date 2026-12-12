@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::text::simdutf::raw: simdutf's C names, from simdutf_c.h, for code that needs more than std::text::simdutf
-// offers; see the standard library reference, docs/std/text.md in the Cove repository. It also holds the flags that
+// offers; see the standard library guide, docs/std/text.md in the Cove repository. It also holds the flags that
 // link simdutf: the package, then, on a second line naming the same header, the C++ runtime, so that -lstdc++ comes
 // after -lsimdutf, which a static libsimdutf.a, written in C++, needs. The package line requires simdutf 9.5, from
 // which simdutf promises the output sizes std::text::simdutf documents.

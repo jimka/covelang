@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::mem: Allocator, the allocator interface std containers take from their caller, mem::heap over malloc, and
-// mem::failing, which has no memory; see the standard library reference, docs/std/mem.md in the Cove repository. The
+// mem::failing, which has no memory; see the standard library guide, docs/std/mem.md in the Cove repository. The
 // arena allocator is std::mem::arena. Its thin methods are inline (spec 7.5).
 import std::libc::stddef { size_t };
 import std::error { Error };
@@ -73,7 +73,10 @@ static void heap_free([[maybe_unused]] void *context, void *p, [[maybe_unused]] 
 /** The heap's functions, which `mem::heap` points to. */
 static const AllocatorFunctions heap_functions = { heap_allocate, heap_resize, heap_free };
 
-/** The allocator over malloc, realloc and free: a container takes &mem::heap. */
+/**
+ * The allocator over malloc, realloc and free: a container takes &mem::heap. Above `malloc`'s alignment it calls
+ * `aligned_alloc`.
+ */
 const Allocator heap = { nullptr, &heap_functions };
 
 /** No block: the failing allocator has no memory. */
@@ -97,14 +100,15 @@ static const AllocatorFunctions failing_functions = { failing_allocate, failing_
 
 /**
  * The allocator with no memory: `allocate` and `resize` return null, `free` does nothing. A `string::Builder` over a
- * caller's array with it is a fixed buffer, and a container given it tests its failure paths.
+ * caller's array with it is a fixed buffer, and a container given it tests its failure paths. Its methods give
+ * `OUT_OF_MEMORY`.
  */
 const Allocator failing = { nullptr, &failing_functions };
 
 impl Allocator {
     /**
      * A block of `size` bytes, `size > 0`, aligned to `align`, a power of two; null and `OUT_OF_MEMORY` when none is
-     * left.
+     * left. It costs an indirect call and a test, and a debug `assert` of the power of two.
      */
     inline (void *, Error) allocate(size_t size, size_t align) const {
         assert(align != 0 && (align & (align - 1)) == 0);    // a power of two; debug builds only
@@ -119,7 +123,8 @@ impl Allocator {
 
     /**
      * The block p of old_size bytes resized to new_size, possibly moved, with the smaller size's bytes copied; null and
-     * OUT_OF_MEMORY when none is left, and then p is still valid. align is the block's alignment.
+     * OUT_OF_MEMORY when none is left, and then p is still valid. align is the block's alignment. It costs an indirect
+     * call and a test, and a debug `assert` of the power of two.
      */
     inline (void *, Error) resize(void *p, size_t old_size, size_t new_size, size_t align) const {
         assert(align != 0 && (align & (align - 1)) == 0);    // a power of two; debug builds only
@@ -134,7 +139,7 @@ impl Allocator {
 
     /**
      * Gives back the block p of size bytes and alignment align, as allocated or last resized, to this allocator; null
-     * does nothing.
+     * does nothing. It costs an indirect call.
      */
     inline void free(void *p, size_t size, size_t align) const { self.functions.free(self.context, p, size, align); }
 }

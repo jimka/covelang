@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::bench: measuring the time of code in a [[bench]] function, which cove test --bench runs; see the standard
-// library reference, docs/std/bench.md in the Cove repository.
+// library guide, docs/std/bench.md in the Cove repository.
 import std::libc::stddef { size_t };
 import std::libc::io;
 import std::libc::stdint;
@@ -165,7 +165,10 @@ impl Bench {
     inline int variant() const { return self._variant; }
 }
 
-/** Make the compiler assume that what p points to is read and changed here, so the work behind it is not removed. */
+/**
+ * Make the compiler assume that what p points to is read and changed here, so the work behind it is not removed. It
+ * costs one store.
+ */
 inline void keep(const void *p) {
     _sink = p;
     __atomic_signal_fence(__ATOMIC_SEQ_CST);

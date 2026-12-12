@@ -2,7 +2,7 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// The common C standard library headers, see the standard library reference, docs/std/libc.md in the Cove repository.
+// The common C standard library headers, see the standard library guide, docs/std/libc.md in the Cove repository.
 // Other headers: import c "h"; directly.
 import c "assert.h";
 import c "ctype.h";

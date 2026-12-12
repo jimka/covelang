@@ -4,7 +4,7 @@
 
 // std::slice: Slice<T>, a pointer and a length, the way std passes arrays; Slice<const T> is its read-only form. A
 // slice's `s[i]`, `at(i)`, `x[a:b]`, `slice` and `slice_from` check the index or the range in every build (spec 7.14).
-// See the standard library reference, docs/std/slice.md in the Cove repository.
+// See the standard library guide, docs/std/slice.md in the Cove repository.
 import std::libc::stddef { size_t };
 import std::libc::io { fprintf, stderr };
 import std::libc::stdlib { abort };
@@ -14,7 +14,7 @@ export { size_t };
 /**
  * A view of `len` elements of `T` at `data`, which it does not own: valid while the elements are. Two words, passed and
  * returned in registers. `data` may be null when `len` is 0, as in a zero-initialized `Slice`; a `Slice<const T>`
- * gives read-only access.
+ * gives read-only access. It is 16 bytes on 64-bit targets, and `{}` is empty.
  */
 struct Slice<T> {
     T *data;       // the first element; may be null when len is 0
@@ -37,6 +37,7 @@ impl<T> Slice<T> {
     /**
      * The address of element `i`, checked in every build: an index past the end prints the index, the length and the
      * line of the call, and aborts. `s[i]` is `*s.at(i)`. Cove prints each call as one of `_at` with the call's place.
+     * It costs an add and a compare, which clang removes in a loop up to `len`.
      */
     inline T *at(size_t i) const { return self._at(i, "", 0); }
 
@@ -52,11 +53,15 @@ impl<T> Slice<T> {
     /**
      * The elements from `start` up to `end`, checked in every build: bounds that cross or pass the end print them, the
      * length and the line of the call, and abort. `s[a:b]` is `s.slice(a, b)`; Cove prints each call as one of `_slice`
-     * with the call's place.
+     * with the call's place. It costs an add, a subtract and a select that clang folds into the add, and two compares
+     * that clang removes when it can prove the bounds.
      */
     inline Slice<T> slice(size_t start, size_t end) const { return self._slice(start, end, "", 0); }
 
-    /** The elements from `start` to the end, checked as `slice` is: `s[a:]` is `s.slice_from(a)`. */
+    /**
+     * The elements from `start` to the end, checked as `slice` is: `s[a:]` is `s.slice_from(a)`. It costs as much as
+     * `slice`.
+     */
     inline Slice<T> slice_from(size_t start) const { return self._slice(start, self.len, "", 0); }
 
     /** `slice`, with the place of the call, a file and a line, which Cove passes for `s.slice(a, b)` and `s[a:b]`. */
@@ -74,15 +79,22 @@ impl<T> Slice<T> {
         return self._slice(start, self.len, file, line);
     }
 
-    /** The same elements, read-only: a `Slice<const T>`, for a parameter that only reads. */
+    /**
+     * The same elements, read-only: a `Slice<const T>`, for a parameter that only reads. It costs a two-word copy,
+     * which the C compiler removes.
+     */
     inline Slice<const T> as_const() const { return (Slice<const T>){ self.data, self.len }; }
 
-    /** The same elements, as a walk that leaves this slice as it is: `iter()`, as the containers have it. */
+    /**
+     * The same elements, as a walk that leaves this slice as it is: `iter()`, as the containers have it. It costs a
+     * copy of two words.
+     */
     inline Slice<T> iter() const { return *self; }
 
     /**
      * Takes the first element off: its address, with `data` and `len` moved past it, or null when the slice is empty.
-     * A slice is its own walk: `for (T *x = s.next(); x != nullptr; x = s.next())`.
+     * A slice is its own walk: `for (T *x = s.next(); x != nullptr; x = s.next())`. It costs a test, an add and a
+     * subtract.
      */
     inline T *next() {
         if (self.len == 0) {

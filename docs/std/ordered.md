@@ -69,37 +69,14 @@ in k..m: lin
 first ada, last tove
 ```
 
-| Name | What it is |
-| --- | --- |
-| `OrderedMap<K, V>` | a map from `K` to `V` in key order, 24 bytes on 64-bit targets; its field is private, and a zero-initialized map is empty |
-| `OrderedSet<K>` | a set of `K` in key order, the same tree with keys alone, 24 bytes; a zero-initialized set is empty |
-| `Entry<K, V>` | what a map stores and its walks give: `key`, then `value`, public fields |
-| `Iter<E>` | a walk in key order, a node and an index, 16 bytes; `E` is `const Entry<K, V>`, `Entry<K, V>`, `const K` or `K` |
-| `size_t`, `Error` | `stddef.h`'s and [std::error](error.md)'s, passed on |
-
 In the costs, *n* is the entries and a *node search* compares the key with a node's keys from the left by `compare`,
 once each, until the first that is not less, equal or greater; a node of a `uint64_t` map holds up to 31 entries, of a
 `Str` map 20, and of larger entries fewer. A lookup does a node search in each node from the root to the key, O(log n)
 nodes. The methods are generic, so each module that uses them holds `static` copies (spec 8.5); the lookups, `insert`,
 the walks and `first` and `last` are written `inline`, a hint.
 
-| Method | Does | Cost | Result |
-| --- | --- | --- | --- |
-| `OrderedMap<K, V>::make(alloc)` | an empty map that allocates from `alloc`, or from `mem::heap` when it is null | a few stores | must use |
-| `m.len()` | the entries | a read | must use |
-| `m.get(k)` | the address of `k`'s value, read-only (`const V *`), or null | a node search in each node from the root to `k`, O(log n) | must use |
-| `m.get_mut(k)` | the address of `k`'s value, writable (`V *`), or null; adds nothing | as `get` | must use |
-| `m.insert(k)` | the address of `k`'s value and whether it was there; when it was not, adds `k` with a zero-initialized value | `get`'s cost, then a move of the leaf's later entries by one; when the leaf is full, a split of it and of each full node above, each allocating a node and moving half of one | must use |
-| `m.put(k, v)` | sets `k`'s value, adding `k` when absent | `insert`'s cost and a store | must use |
-| `m.remove(k)` | the stored entry and true, or a zero-initialized entry and false | `get`'s cost, a walk down to the predecessor when `k` is in an inner node, and a move of the leaf's later entries; when a node falls below its minimum, a borrow from a sibling or a merge with it, which may repeat up the tree and gives a node back | discardable |
-| `m.first()` | the entry with the smallest key, read-only, or null | a walk down the left edges, O(log n) | must use |
-| `m.last()` | the entry with the largest key, read-only, or null | a walk down the right edges, O(log n) | must use |
-| `m.iter()` | a read-only walk over the entries in key order | as `first()` | must use |
-| `m.iter_mut()` | the same walk, the entries writable: values, and keys only to free them | as `iter()` | must use |
-| `m.iter_from(k)` | a read-only walk from the first entry whose key is not less than `k` | as `get` | must use |
-| `m.iter_from_mut(k)` | the same walk, writable | as `get` | must use |
-| `it.next()` | the next entry's address, or null after the last | in a leaf, a compare and an add; past a leaf's last entry, a step up to its parent, and after an entry of an inner node, a walk down to the leftmost leaf of the next edge | must use |
-| `m.free()` | gives every node back and leaves the map empty and reusable | the allocator's `free` per node, then a few stores | |
+[The `std::ordered` reference](../api/std/ordered.md) gives each name, and each method with what it does and costs. The
+module passes on `size_t` and `Error`, [std::error](error.md)'s.
 
 `OrderedSet<K>` has the same methods but `get_mut` and `put`, with `contains(k)` for `get`, `insert(k)` returning
 whether `k` was there and an `Error`, `remove(k)` returning the stored key, and `first()`, `last()` and the walks giving

@@ -365,6 +365,15 @@ uint32_t Parser::previous_end() const {
     return tok.loc.offset + static_cast<uint32_t>(tok.text.size());
 }
 
+/** The place just after the last token consumed, on its line: where a signature ends, for cove check --index. */
+Loc Parser::previous_end_loc() const {
+    Loc end = previous_loc();
+    end.col += previous_end() - end.offset;
+    end.offset = previous_end();
+
+    return end;
+}
+
 /**
  * After a name reported missing, end the statement at the line's end when the next token starts a later line and could
  * go on with the expression, as `(`, `*` or `++` of a statement there would: the parser then reads a `;` before it, so

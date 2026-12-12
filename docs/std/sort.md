@@ -126,28 +126,9 @@ size_t at, bool found = sort::search_with<Person, int>(all.data, all.len, 42, ag
 
 `n` is the number of elements; a *comparison* is C's operator for a built-in `T`, else one direct call of `T`'s
 `compare`, which the C compiler inlines when the impl is `inline`, or, with a comparator, one call of it, which the C
-compiler inlines where it sees its body:
+compiler inlines where it sees its body.
 
-| Function | Does | Cost |
-| --- | --- | --- |
-| `sort::sort<T>(data, n)` | sorts ascending by `<`; unstable, the same order for the same input | `n` < 2: nothing. Else a run check of at most `n - 1` comparisons, which ends the sort when the input is one run, plus `n/2` swaps when it descends. Else `n` ≤ 32: `small_sort`. Else O(n log n) comparisons on average and in the worst case, through `heapsort` after `2 * floor(log2 n)` levels, the ranges of up to 32 elements that partitioning leaves going to `small_sort`. No allocation; at most `2 * floor(log2 n) + 1` nested partitioning calls on the stack, each a few words and the element copies its swaps, partitions and insertions hold, below each a pivot-sampling recursion of at most `floor(log8 n)` calls, and `small_sort`'s buffer of 32 elements, at most 4,096 bytes |
-| `sort::sort_with<T>(data, n, compare)` | sorts ascending by `compare`, which is negative when its first element orders before its second; unstable, the same order for the same input | as `sort::sort` |
-| `sort::sort_stable<T>(data, n, alloc)` | sorts ascending by `<`, keeping equal elements in their input order; `OUT_OF_MEMORY` when the scratch cannot be had, the elements then unchanged | `n` < 8: insertion, at most `n(n-1)/2` comparisons. Else `n - 1` comparisons when the input is one run, reversed when strictly descending; O(n log n) comparisons in the worst case, O(n log k) for k distinct keys. A scratch of `max(n - n / 2, min(n, 8,000,000 bytes / sizeof(T)), 48)` elements, from a 4,096-byte stack buffer when it fits, else one allocation from `alloc` and one free; up to 20 elements the stack cannot hold, insertion instead. On the stack also at most `2 * floor(log2 n)` nested `quicksort_stable` calls, each with one element copy |
-| `sort::sort_stable_with<T>(data, n, alloc, compare)` | as `sort::sort_stable`, by `compare` | as `sort::sort_stable` |
-| `sort::sort_stable_scratch<T>(data, n, scratch, scratch_n, compare)` | as `sort::sort_stable_with`, through the caller's `scratch` of `scratch_n` elements; cannot fail | as `sort::sort_stable`, with no allocation and no stack buffer |
-| `sort::search<T>(data, n, key)` | `(i, found)`: `i` the first index whose element is not less than `key`, `n` if none; `found` whether `data[i]` equals `key` | none for `n` = 0; else `ceil(log2 n) + 1` comparisons with no branch on their results, then, when `i < n`, one more for `found` |
-| `sort::search_with<T, K>(data, n, key, compare)` | `(i, found)`: `i` the first index whose element `compare` does not order before `key`, `n` if none; `found` whether `compare` gives 0 for `data[i]` and `key` | as `sort::search` |
-| `s.sort()` | as `sort::sort` on `s.data` and `s.len`, for a `Slice<T>` `s` | an inline call of it |
-| `s.search(key)` | as `sort::search` on `s.data` and `s.len` | an inline call of it |
-| `s.sort_stable(alloc)` | as `sort::sort_stable` on `s.data` and `s.len` | an inline call of it |
-| `s.sort_stable_with(alloc, compare)` | as `sort::sort_stable_with` on `s.data` and `s.len`, for any `T` | an inline call of it |
-| `s.sort_with(compare)` | as `sort::sort_with`, on the elements of `s` | an inline call of it |
-| `s.search_with<K>(key, compare)` | as `sort::search_with`, on the elements of `s` | an inline call of it |
-| `s.sort_stable_scratch(scratch, compare)` | as `sort::sort_stable_scratch`, on the elements of `s`, through the elements of the `Slice<T>` `scratch` | an inline call of it |
-| `s.heapsort(compare)` | as `sort::heapsort`, on the elements of `s` | an inline call of it |
-| `s.small_sort(compare)` | as `sort::small_sort`, on the elements of `s` | an inline call of it |
-| `sort::heapsort<T>(data, n, compare)` | sorts ascending by `compare`, `sort::less<T>` for `<`; unstable | O(n log n) comparisons in every case, no recursion, no allocation; slower than `sort` on average |
-| `sort::small_sort<T>(data, n, compare)` | sorts ascending by `compare`, `sort::less<T>` for `<`, for short ranges | Up to 32 elements: a 13- or 9-element sorting network on each half (on the whole range below 18) that has 9 elements or more, insertion of the rest of each half, and a merge of the halves through a stack buffer of 32 elements; at most 206 comparisons at 32 and 103 at 17. Insertion sort beyond 32 elements, or when 32 elements take more than 4,096 bytes: at most `n(n-1)/2` comparisons |
+[The `std::sort` reference](../api/std/sort.md) gives each function and method with what it does and costs.
 
 - `sort` and `sort_with` are unstable: equal elements may change order, the same way for the same input. Use
   `sort_stable` when their order matters, or break ties in `compare` (by a second field, or by an index stored in the

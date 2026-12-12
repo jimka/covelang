@@ -91,46 +91,12 @@ It prints:
 sinks, last first: 5 4
 ```
 
-| Name | What it is |
-| --- | --- |
-| `List<T>` | a growable array: the elements, a length, a capacity and an allocator, 32 bytes on 64-bit targets; its fields are private, and a zero-initialized `List` is empty |
-| `SmallList<T, C>` | a growable array that keeps up to `sizeof(C)` elements inline; its fields are private, and a zero-initialized `SmallList` is empty and inline |
-| `Cap4`, `Cap8`, `Cap16`, `Cap32` | capacity types: `struct CapN { char n[N]; }`, so `SmallList<int, Cap8>` keeps 8 `int`s inline |
-| `MIN_CAPACITY` | 4: the capacity `push` gives an empty container |
-| `size_t`, `Error`, `Slice` | `stddef.h`'s, `std::error`'s and `std::slice`'s own, passed on; `Slice` is the type `as_slice()` returns |
-
-Methods of `List<T>` and `SmallList<T, C>`. They are generic, so each module that uses them holds `static` copies
+The methods of `List<T>` and `SmallList<T, C>` are generic, so each module that uses them holds `static` copies
 (spec 8.5). `push`, `extend` and `reserve` are written `inline`, a hint: what to inline is the C compiler's choice.
 `[[inline]] list::Error e = v.push(x);` forces that one `push` and leaves its `reserve` a hint; see
 [Inlining where it pays](../from-c.md#inlining-where-it-pays). The costs are the work of each method's body.
 
-| Method | Does | Cost | Result |
-| --- | --- | --- | --- |
-| `List<T>::make(alloc)`, `SmallList<T, C>::make(alloc)` | an empty container that allocates from `alloc` | a copy; a few stores; `SmallList`: also zeroes its inline storage | must use |
-| `v.len()` | the elements in use | a read of the length | must use |
-| `v.capacity()` | the elements it holds before it must grow | a read of the capacity; `SmallList`: and a test | must use |
-| `v.data()` | the elements, read-only (`const T *`); for `List`, null before the first growth | a read of the pointer; `SmallList`: a test, and that read once on the heap | must use |
-| `v.data_mut()` | the elements, writable (`T *`) | as `data()` | must use |
-| `v.as_slice()` | the elements in use as a read-only [`Slice<const T>`](slice.md) | as `data()`, and a read of the length | must use |
-| `v.as_slice_mut()` | the elements in use as a writable `Slice<T>` | as `as_slice()` | must use |
-| `v.iter()` | a read-only walk over the elements: `as_slice()`, whose `next()` gives each one's address | as `as_slice()` | must use |
-| `v.iter_mut()` | the same, writable: `as_slice_mut()` | as `as_slice_mut()` | must use |
-| `v.at(i)` | the address of element `i`, read-only (`const T *`); a debug `assert(i < len())` | as `data()`, and an add; debug builds add a compare | must use |
-| `v.at_mut(i)` | the address of element `i`, writable (`T *`); the same debug `assert` | as `at(i)` | must use |
-| `v.reserve(n)` | room for `n` elements in all, exactly `n` when it grows; an `Error` and no change on failure | a compare with `capacity()` when it fits, else a call of the shared growth function | must use |
-| `v.push(x)` | appends `x`; when full, `grow_for(len() + 1)`; an `Error` and no change on failure | a compare with `capacity()`, a store of `x` and an increment of the length; when full, `grow_for` | must use |
-| `v.grow_for(n)` | room for `n` elements in all; when it must grow, the largest of `n`, twice the capacity and `MIN_CAPACITY`; an `Error` and no change on failure | a compare with `capacity()` when it fits, else two selects and `reserve` | must use |
-| `v.extend(items)` | appends the elements of a [`Slice<const T>`](slice.md), which may be the container's own; grows as `grow_for`; an `Error` and no change on failure | a compare with the room, a `memcpy` of `items.len` elements and an add; when it does not fit, `grow_for` and a compare | must use |
-| `v.insert(i, x)` | inserts `x` before element `i`, so `i == len()` appends; a debug `assert(i <= len())`; grows as `push` | a compare, a `memmove` of the `len() - i` elements from `i`, a store and an increment; when full, `grow_for` | must use |
-| `v.remove(i)` | removes element `i` and returns it, the elements after it moved down; a debug `assert(i < len())` | a read, a decrement and a `memmove` of the `len() - i - 1` elements after `i` | discardable |
-| `v.swap_remove(i)` | removes element `i` and returns it, the last element moved into its place, so the order changes; a debug `assert(i < len())` | a read, a decrement and a copy of one element | discardable |
-| `v.last()` | the address of the last element, read-only (`const T *`), or null when empty | a test of the length and an add | must use |
-| `v.last_mut()` | the address of the last element, writable (`T *`), or null when empty | as `last()` | must use |
-| `v.truncate(n)` | length `n` when `n < len()`, else nothing; capacity kept | a compare and a store | |
-| `v.resize(n, x)` | length `n`: shortens as `truncate`, or appends copies of `x`, growing as `grow_for`; an `Error` and no change on failure | a compare and a store; when longer, `grow_for` and a store per new element, which clang turns into vector stores | must use |
-| `v.pop()` | the last element and `true`, or a zero-initialized `T` and `false`: `int last, bool found = v.pop();` | a test of the length, a decrement and a read of the last element | must use |
-| `v.clear()` | length 0, capacity kept | a store | |
-| `v.free()` | gives the block back, leaves the container empty and reusable | the allocator's `free` when it holds a block, then two or three stores | |
+[The `std::list` reference](../api/std/list.md) gives each name, and each method with what it does and costs.
 
 `reserve(n)` allocates exactly `n`; `push`, `insert`, `extend` and `resize` grow through `grow_for`:
 
@@ -311,12 +277,6 @@ It prints:
 A `Node` is 16 bytes, so the first shelf holds 4, the next 8 and the third 16: 20 nodes take three shelves, room for
 28.
 
-| Name | What it is |
-| --- | --- |
-| `SegmentedList<T>` | a list in shelves that double: a cursor, its shelf's end, a length and the table of shelves, 56 bytes on 64-bit targets; its fields are private, and a zero-initialized `SegmentedList` is empty |
-| `SegmentedIter<E>` | a walk over a `SegmentedList`, shelf by shelf, from `iter()` (`E` is `const T`) or `iter_mut()` (`E` is `T`); its fields are private |
-| `FIRST_SHELF_BYTES` | 64: the first shelf's size in bytes, one cache line, rounded down to a power-of-two number of elements and at least one |
-
 Shelf `k` holds `2^(b + k)` elements, where `2^b` is the first shelf's count:
 
 | Element | `sizeof` | First shelf | Capacity after 1, 2, 3 shelves |
@@ -332,19 +292,7 @@ subtract and a multiply. Adding a shelf and freeing the shelves are calls, never
 takes the table's fields and returns the new table, so a list's address never reaches it and the C compiler keeps a
 local list's fields in registers through a loop of pushes.
 
-| Method | Does | Cost | Result |
-| --- | --- | --- | --- |
-| `SegmentedList<T>::make(alloc)` | an empty list that allocates from `alloc` | a few stores | must use |
-| `s.len()` | the elements in use | a read of the length | must use |
-| `s.capacity()` | the elements its shelves hold before it must add one | a read of the table's length and a shift | must use |
-| `s.at(i)` | the address of element `i`, read-only (`const T *`); a debug `assert(i < len())` | a shelf lookup: a count of leading zeros, a load of the shelf's address and the element's address; debug builds add a compare | must use |
-| `s.at_mut(i)` | the address of element `i`, writable (`T *`); the same debug `assert` | as `at(i)` | must use |
-| `s.push(x)` | appends `x` and returns its address and an `Error`: `Node *p, Error e = s.push(x);`; null and the `Error`, with no change, on failure | a compare, a store of `x` and two increments; at the end of a shelf, a shelf lookup, and on a new shelf the call that adds one, the allocator's `allocate` and the table's `push` | must use |
-| `s.pop()` | the last element and `true`, or a zero-initialized `T` and `false`; the next `push` writes the same slot | a test of the length, a decrement, a shelf lookup and a read | must use |
-| `s.clear()` | length 0, shelves kept | three stores | |
-| `s.free()` | gives every shelf and the table back, leaves the list empty and reusable on the same allocator | a call, never inlined: the allocator's `free` per shelf, last first, then the table's; then a few stores | |
-| `s.iter()` | a read-only walk over the elements, first to last; `next()` gives each one's address, then null | a few stores; each `next()` a compare and an increment, and a few stores per shelf | must use |
-| `s.iter_mut()` | the same, writable | as `iter()` | must use |
+[The reference](../api/std/list.md#SegmentedList) gives `SegmentedList`, its walk and each method with its cost.
 
 - The address `push` returns, and those `at`, `at_mut` and a walk give, stay valid until that element is popped or the
   list is cleared or freed: growing adds a shelf and moves nothing. Copying the struct does not move the elements

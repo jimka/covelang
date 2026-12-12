@@ -2,7 +2,7 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// sys/stat.h, one POSIX header; see the standard library reference, docs/std/posix.md in the Cove repository.
+// sys/stat.h, one POSIX header; see the standard library guide, docs/std/posix.md in the Cove repository.
 import c "sys/stat.h";
 // Importers get every name its header makes visible here.
 export c "sys/stat.h";

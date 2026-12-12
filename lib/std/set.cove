@@ -2,7 +2,7 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::set: Set<K>, a hash set: std::map's table with keys and no values; see the standard library reference,
+// std::set: Set<K>, a hash set: std::map's table with keys and no values; see the standard library guide,
 // docs/std/set.md in the Cove repository.
 import std::libc::stddef { size_t };
 import std::error { Error };
@@ -16,23 +16,24 @@ export { size_t, Error, Iter };
 
 /**
  * A hash set of `K`, std::map's table with keys and no values. A zero-initialized Set is empty and allocates from
- * `mem::heap`; a Set has one owner, since a copy shares its block.
+ * `mem::heap`; a Set has one owner, since a copy shares its block. It is 48 bytes on 64-bit targets, and its field is
+ * private.
  */
 struct Set<K: hash::Hash + ops::Eq> {
     _Table _table;    // the slots, each a K, their control bytes, the counts and the allocator
 }
 
 impl<K: hash::Hash + ops::Eq> Set<K> {
-    /** An empty set that allocates from `alloc`, or `mem::heap` when it is null. */
+    /** An empty set that allocates from `alloc`, or `mem::heap` when it is null. It costs a few stores. */
     static Self make(const Allocator *alloc) { return (Self){ ._table = { .alloc = alloc } }; }
 
-    /** The keys. */
+    /** The keys. It costs a read. */
     size_t len() const { return self._table.len; }
 
-    /** The keys the set holds before an insert can allocate. */
+    /** The keys the set holds before an insert can allocate. It costs an add. */
     size_t capacity() const { return self._table.capacity(); }
 
-    /** Whether `key` is in the set. */
+    /** Whether `key` is in the set. It costs as much as `map::Map::get`. */
     inline bool contains(K key) const {
         [[inline]] return self._table.find<K>(&key, key.hash(0), sizeof(K)) != _NOT_FOUND;
     }
@@ -40,7 +41,7 @@ impl<K: hash::Hash + ops::Eq> Set<K> {
     /**
      * Adds `key` when it is not there, and returns whether it was. The key is stored as passed, a copy of its bytes: a
      * key that owns memory is then the set's, and when it was there the key passed was not stored. On failure, false
-     * and the `Error`, with the set unchanged.
+     * and the `Error`, with the set unchanged. It costs as much as `map::Map::insert`, without the value.
      */
     inline (bool, Error) insert(K key) {
         _, bool found, Error e = self._table.insert<K>(&key, sizeof(K), alignof(K));
@@ -50,7 +51,7 @@ impl<K: hash::Hash + ops::Eq> Set<K> {
 
     /**
      * Removes `key` and returns the stored key and true, or a zero-initialized key and false when it is not there. The
-     * caller frees the stored key if it owns memory; other keys do not move.
+     * caller frees the stored key if it owns memory; other keys do not move. It costs as much as `map::Map::remove`.
      */
     [[discardable]] (K, bool) remove(K key) {
         [[inline]] size_t i = self._table.find<K>(&key, key.hash(0), sizeof(K));
@@ -67,22 +68,30 @@ impl<K: hash::Hash + ops::Eq> Set<K> {
     }
 
     /**
-     * Makes room for `n` keys in all, rounding the slots up to a power of two; the `Error` and no change on failure.
+     * Makes room for `n` keys in all, rounding the slots up to a power of two; the `Error` and no change on failure. It
+     * costs a compare; when it must grow, a rebuild, as `map::Map::reserve` describes.
      */
     Error reserve(size_t n) { return self._table.reserve<K>(n, sizeof(K), alignof(K)); }
 
-    /** A read-only walk over the keys in slot order: `next()` gives each one's address, then null. */
+    /**
+     * A read-only walk over the keys in slot order: `next()` gives each one's address, then null. It costs a copy of
+     * six words.
+     */
     inline Iter<const K> iter() const { return self._table.iter<const K>(); }
 
-    /** A walk over the keys in slot order that may change them, only to free them before `clear` or `free`. */
+    /**
+     * A walk over the keys in slot order that may change them, only to free them before `clear` or `free`. It costs as
+     * much as `iter()`.
+     */
     inline Iter<K> iter_mut() { return self._table.iter<K>(); }
 
-    /** Removes every key, keeping the capacity. */
+    /** Removes every key, keeping the capacity. It costs a `memset` of one byte per slot. */
     void clear() { self._table.clear(); }
 
     /**
      * Gives the block back and leaves the set empty and reusable; a second free does nothing. It frees only the block:
-     * free keys that own memory first, through `iter_mut`.
+     * free keys that own memory first, through `iter_mut`. It costs `Allocator::free` when it holds a block, then a few
+     * stores.
      */
     void free() { self._table.free(sizeof(K), alignof(K)); }
 }

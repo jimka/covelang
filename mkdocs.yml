@@ -50,6 +50,10 @@ markdown_extensions:
   - pymdownx.tabbed:
       alternate_style: true
 
+# The API reference's module pages, which tools/docs/gen_api.py writes, are reached from its index page and the guides.
+not_in_nav: |
+  /api/**
+
 # With --strict, each of these fails the build.
 validation:
   nav:
@@ -181,6 +185,7 @@ nav:
           - performance/how-it-measures.md
           - performance/llvm-20-against-llvm-22.md
           - performance/limits.md
+  - API reference: api/README.md
   - Building Cove programs:
       - build.md
       - build/projects.md

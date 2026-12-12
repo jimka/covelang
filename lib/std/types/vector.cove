@@ -2,7 +2,7 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::types::vector: names for the common vector types (spec 7.11); see the standard library reference,
+// std::types::vector: names for the common vector types (spec 7.11); see the standard library guide,
 // docs/std/types.md in the Cove repository. Typedefs are transparent, so a name here is the same type as any vector of
 // its lane type and count: Vec4f is Vec4f32, a user's own typedef or a header's __m128. The lane types are stdint.h's,
 // so int64_t lanes match a user's int64_t typedef on every target.

@@ -61,9 +61,9 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 # python3, from the runtime image, runs the profile converter's test, the check of std::fmt's generated table, the
-# prose checker's test, cove-mcp's test (tests/project/test_query.sh) and the VS Code extension's checks
-# (tests/project/test_vscode.sh); without node, gdb or LLDB here, the latter skips its other parts. The tests build
-# their C libraries with `cc`, here clang.
+# prose checker's test, the check of the API reference, which reads the copy of lib/ below, cove-mcp's test
+# (tests/project/test_query.sh) and the VS Code extension's checks (tests/project/test_vscode.sh); without node, gdb
+# or LLDB here, the latter skips its other parts. The tests build their C libraries with `cc`, here clang.
 RUN ln -s /usr/bin/clang-20 /usr/local/bin/cc
 
 RUN useradd --create-home tester
@@ -73,7 +73,7 @@ COPY --chown=tester docs ./docs
 COPY --chown=tester src/lex/lexer.cpp ./src/lex/
 COPY --chown=tester editors ./editors
 COPY --chown=tester tools ./tools
-COPY --chown=tester lib/std/fmt/pow10.cove ./lib/std/fmt/
+COPY --chown=tester lib ./lib
 COPY --chown=tester tests ./tests
 USER tester
 # What the image installs works: the Python scripts start, python3 running each and loading its imports, and a

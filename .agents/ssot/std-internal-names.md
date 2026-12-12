@@ -1,6 +1,6 @@
 # Internal names
 
-std's internal names are `static` (constants `static constexpr`) where they can be, else start with `_`; `{ * }` skips `_` names; completion hides them; the reference pages leave them out.
+std's internal names are `static` (constants `static constexpr`) where they can be, else start with `_`; `{ * }` skips `_` names; completion hides them; the API reference leaves them out.
 
 ## Decisions
 
@@ -16,7 +16,7 @@ Not the user's; open to change (`plans/implemented/std-internal-names.md`):
 - `*` skips a `_` name in every module, a test file included, as it skips a static; `m::_name` and a list still reach it. Completion already offered a `_` name only in its own file, and `cove check --index` and `cove query` keep every name, so hover, definition and references inside std stay exact.
 - A leaf module's interface to the module that imports it, and its target files' shared tables and helpers, keep their names (`group::match`, `portable::FIRST_HIGH`, `portable::same_bytes`, `pow10::POW10_SIGNIFICANDS`); inside a leaf, the rule applies to the names one file uses for itself (`_Kernel`, `_ByteSet`, `_blocks`, `_high_bits`, the `static constexpr` tables' bits and fold constants).
 - What stays public although it looks internal: `std::test`'s `Case`, `report` and `run`, which the C that `cove test` generates names, and its `Outcome` with `FATAL`, `FAILED` and `PASSED`, the result every check returns; the constants and functions the reference pages document (`hash::FOLD_LOW`, `hash::FOLD_HIGH`, `hash::folded_multiply`, `hash::word`, `list::MIN_CAPACITY`, `list::FIRST_SHELF_BYTES`, `string::INLINE_CAPACITY`, `NOT_FOUND` of `std::string` and `std::bitset`, `bitset::WORD_BITS`, `bitset::SUBSET_BLOCK`, `deque::MIN_CAPACITY`, `heap::ARITY`, `arena::ALIGNMENT`, `arena::GUARD_SIZE`, `fmt::BUFFER_SIZE`, `sort::heapsort`, `sort::small_sort`, `sort::less`, `Arena::grow_top`, `List::grow_for`, `Builder::spare` and `Builder::commit`).
-- A reference page lists no `static` or `_` name; a cost that needs an internal step describes it in words ("nested partitioning calls", "a shelf lookup").
+- The API reference lists no `static` or `_` name, nor a declaration with a `_` part in its name (`plans/implemented/std-api-reference.md`); a cost that needs an internal step describes it in words ("nested partitioning calls", "a shelf lookup").
 
 ## Known gaps
 
