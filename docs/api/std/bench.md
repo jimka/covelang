@@ -74,6 +74,7 @@ The variant the running sample is for: 0, or 1 for the second of a comparison.
 inline void keep(const void *p)
 ```
 
-Make the compiler assume that what p points to is read and changed here, so the work behind it is not removed.
+Make the compiler assume that what p points to is read and changed here, so the work behind it is not removed. It
+costs one store.
 
-[lib/std/bench.cove:169](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L169)
+[lib/std/bench.cove:172](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L172)
