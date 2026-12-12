@@ -544,9 +544,9 @@ or one that does not close, or a `<`, `>` or `*` outside a code span and a fence
 `python3 tools/docs/gen_api.py --doc-format build/release/cove [MODULE ...]` checks the doc-comment layouts of a
 module's functions, its module doc comment, and its traits, structs, unions and enums, and says where it cannot tell a
 function's parameters or results. `std::string`, `std::text`, `std::fmt`, `std::list`, `std::deque`, `std::heap`,
-`std::slice`, `std::pool` and `std::sort` follow the layouts. The other std modules keep their current form until they
-are rewritten, when `make test` will run the check too: prose function comments, no `Example:` blocks, and a doc
-comment on each function of a trait impl.
+`std::slice`, `std::pool`, `std::sort`, `std::map`, `std::set`, `std::ordered`, `std::hash` and `std::bitset` follow the
+layouts. The other std modules keep their current form until they are rewritten, when `make test` will run the check
+too: prose function comments, no `Example:` blocks, and a doc comment on each function of a trait impl.
 
 ## Documents
 
