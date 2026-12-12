@@ -9,7 +9,7 @@ times it and prints the result.
 
 ```cove
 // find.cove
-import std::libc::stddef;
+import std::types { size_t };
 
 /**
  * The index of the first byte `c` in `p[0..n]`.
