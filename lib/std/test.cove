@@ -2,9 +2,29 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::test: what a test calls, and the entry of the program `cove test` generates, which runs one test per process
-// and appends what cove's runner judges it by to a results file; see the standard library guide, docs/std/test.md
-// in the Cove repository. Its checks do not follow NDEBUG.
+/**
+ * What a test calls: the checks `check`, `require`, `checkf`, `succeeded`, `equal`, `equal_text` and `equal_c_text`,
+ * which report a failure at the call's place; `mock`, `expect_abort`, `skip` and `opaque`; and `run`, the entry of the
+ * program `cove test` generates, which runs one test per process. Its checks do not follow `NDEBUG`.
+ *
+ * Example:
+ * ```cove
+ * import std::test;
+ *
+ * int clamp(int score) {
+ *     return score > 100 ? 100 : score;
+ * }
+ *
+ * void check_clamp() {
+ *     test::equal<int>(clamp(250), 100);
+ *     test::check(clamp(5) == 5);
+ * }
+ * ```
+ *
+ * See: [the std::test guide](https://covelang.org/std/test/), [std::test](https://covelang.org/api/std/test/).
+ */
+
+// The generated program appends what cove's runner judges a test by to a results file.
 import std::error { Error };
 import std::libc::stddef { size_t };
 import std::string { Str };
@@ -20,23 +40,23 @@ import std::libc::varargs;
 // Importers get the types the checks take: Error, size_t and Str, with their methods.
 export { Error, size_t, Str };
 
-// The status of a skip in a direct run; cove's runner reads the results file instead.
+/** The status of a skip in a direct run; cove's runner reads the results file instead. */
 static constexpr int SKIPPED_STATUS = 97;
-static constexpr int USAGE_STATUS = 2;    // no test has the name given: getopt's status for misuse
-// The bytes of a value a failure shows, its terminator included: two terminal lines.
+static constexpr int USAGE_STATUS = 2;    // no test has the name given: `getopt`'s status for misuse
+/** The bytes of a value a failure shows, its terminator included: two terminal lines. */
 static constexpr int SHOWN_MAX = 160;
-// The bytes of a text it quotes, which leaves room for the quotes and the length.
+/** The bytes of a text it quotes, which leaves room for the quotes and the length. */
 static constexpr int QUOTED_MAX = 128;
-// The bytes of a failure's details: got and expected with their labels, or checkf's text.
+/** The bytes of a failure's details: got and expected with their labels, or `checkf`'s text. */
 static constexpr int DETAILS_MAX = 640;
-// The bytes of expect_abort's text: an assert's condition or a message, with room to spare.
+/** The bytes of `expect_abort`'s text: an assert's condition or a message, with room to spare. */
 static constexpr int MESSAGE_MAX = 256;
-// A record: its word, the text, four numbers of up to 20 digits, spaces, newline.
+/** A record: its word, the text, four numbers of up to 20 digits, spaces, newline. */
 static constexpr int RECORD_MAX = MESSAGE_MAX + 96;
 
 /** The result of a check. Cove adds the call's file, line and text to every call that returns one. */
 enum Outcome : int {
-    FATAL = -1,     // a failed require or succeeded: the test stops
+    FATAL = -1,     // a failed `require` or `succeeded`: the test stops
     FAILED = 0,     // a failed check: the test goes on
     PASSED = 1,     // a passed check
 };
@@ -67,28 +87,49 @@ static FILE *results;
 
 /**
  * The process `run` started the test in; a process the test forks writes no `expect` or `returned` record. Of
- * getpid's type, as unistd.h declares `pid_t` only beyond `-std=c2x`.
+ * `getpid`'s type, as `unistd.h` declares `pid_t` only beyond `-std=c2x`.
  */
 static typeof(getpid()) main_process;
 
 /**
- * mock(f, fake): from here to the test's end or unmock(f), each call of f calls fake, which has f's type. f is a
- * function's name, `T::m` for a method. Cove writes the code of the call (spec 7.9). Under `--release` it skips the
- * test. It costs a hook test per call of a mocked function, in debug test builds only.
+ * `mock(f, fake)`: from here to the test's end or `unmock(f)`, each call of `f` calls `fake`. Cove writes the code of
+ * the call (spec 7.9). Under `--release` it skips the test.
+ *
+ * Parameters:
+ * - `...`: `f`, a function's name, `T::m` for a method, then `fake`, a function of `f`'s type.
+ *
+ * It costs a hook test per call of a mocked function, in debug test builds only.
  */
 void mock(...);
 
-/** unmock(f): f is itself again. */
+/**
+ * `unmock(f)`: `f` is itself again.
+ *
+ * Parameters:
+ * - `...`: `f`, the mocked function's name.
+ */
 void unmock(...);
 
-/** Whether two texts have the same bytes: not Str's equals, which a test may mock. */
+/**
+ * Whether two texts have the same bytes: not `Str`'s `equals`, which a test may mock.
+ *
+ * Parameters:
+ * - `a`: one text.
+ * - `b`: the other.
+ *
+ * Returns:
+ * - `bool`: true when the lengths and the bytes are the same.
+ */
 static bool same_bytes(Str a, Str b) {
     return a.len == b.len && (a.len == 0 || memcmp(a.data, b.data, a.len) == 0);
 }
 
 /**
- * Appends `line`, one or more whole records, to the results file if cove's runner named one: one fwrite to an
- * unbuffered file opened for appending is one write, which the records of other processes never split.
+ * Appends records to the results file if cove's runner named one: one `fwrite` to an unbuffered file opened for
+ * appending is one write, which the records of other processes never split.
+ *
+ * Parameters:
+ * - `line`: one or more whole records.
  */
 static void record(Str line) {
     if (results != nullptr) {
@@ -107,8 +148,14 @@ static void record(Str line) {
 }
 
 /**
- * Prints the failed check that no report printed yet, with its place and details, then stops the test if `outcome`
+ * Prints the failed check that no report printed yet, with its place and details, then stops the test if the outcome
  * is `FATAL`.
+ *
+ * Parameters:
+ * - `outcome`: the check's outcome.
+ * - `file`: the call's file.
+ * - `line`: the call's line.
+ * - `text`: the call's text.
  */
 [[gnu::cold, gnu::noinline]] void _print_failure(Outcome outcome, const char *file, int line, const char *text) {
     fflush(stdout);
@@ -136,8 +183,17 @@ static void record(Str line) {
 }
 
 /**
- * What Cove wraps around each call that returns an Outcome, with the call's place: prints the failure no report
- * printed yet, and stops the test if `outcome` is `FATAL`.
+ * What Cove wraps around each call that returns an `Outcome`, with the call's place: prints the failure no report
+ * printed yet, and stops the test if the outcome is `FATAL`.
+ *
+ * Parameters:
+ * - `outcome`: the call's result.
+ * - `file`: the call's file.
+ * - `line`: the call's line.
+ * - `text`: the call's text.
+ *
+ * Returns:
+ * - `Outcome`: `outcome`.
  */
 [[discardable]] inline Outcome report(Outcome outcome, const char *file, int line, const char *text) {
     if (outcome != PASSED) {
@@ -147,7 +203,17 @@ static void record(Str line) {
     return outcome;
 }
 
-/** Counts a failed check if ok is false; the test goes on. A pass costs one branch. */
+/**
+ * Counts a failed check if a condition is false; the test goes on.
+ *
+ * Parameters:
+ * - `ok`: the condition.
+ *
+ * Returns:
+ * - `Outcome`: `PASSED`, or `FAILED`.
+ *
+ * A pass costs one branch.
+ */
 [[discardable]] inline Outcome check(bool ok) {
     if (ok) {
         return PASSED;
@@ -158,7 +224,17 @@ static void record(Str line) {
     return FAILED;
 }
 
-/** Stops the test if ok is false. It counts the failure too. A pass costs one branch. */
+/**
+ * Stops the test if a condition is false. It counts the failure too.
+ *
+ * Parameters:
+ * - `ok`: the condition.
+ *
+ * Returns:
+ * - `Outcome`: `PASSED`, or `FATAL`, which stops the test.
+ *
+ * A pass costs one branch.
+ */
 [[discardable]] inline Outcome require(bool ok) {
     if (ok) {
         return PASSED;
@@ -170,8 +246,17 @@ static void record(Str line) {
 }
 
 /**
- * check, with a message for its failure, such as the case of a table that failed. The message is `printf`'s text. A
- * pass costs a call.
+ * `check`, with a message for its failure, such as the case of a table that failed.
+ *
+ * Parameters:
+ * - `ok`: the condition.
+ * - `format`: the message's format, as `printf` reads it.
+ * - `...args`: the arguments after `format`, which it converts.
+ *
+ * Returns:
+ * - `Outcome`: `PASSED`, or `FAILED`.
+ *
+ * A pass costs a call.
  */
 [[discardable, gnu::format(printf, 2, 3)]] Outcome checkf(bool ok, const char *format, ...args) {
     if (ok) {
@@ -185,7 +270,15 @@ static void record(Str line) {
 }
 
 /**
- * Stops the test, with the error's message, if e is a failure. The message is `error::message(e)`. A pass costs a call.
+ * Stops the test, with the error's message, if an error is a failure. The message is `error::message(e)`.
+ *
+ * Parameters:
+ * - `e`: the error.
+ *
+ * Returns:
+ * - `Outcome`: `PASSED`, or `FATAL`, which stops the test.
+ *
+ * A pass costs a call.
  */
 [[discardable]] Outcome succeeded(Error e) {
     if (e.code == 0) {    // not failed(), which a test may mock
@@ -199,114 +292,130 @@ static void record(Str line) {
 }
 
 /**
- * A type whose values equal prints: the built-in types below, until std::fmt takes this over. A typedef of a built-in
- * type, such as `size_t`, has that type's impl.
+ * A type whose values `equal` prints when a check fails. std's impls cover the built-in types, until `std::fmt` takes
+ * this over; a typedef of a built-in type, such as `size_t`, has that type's impl.
+ *
+ * Integers, character types included, show as decimal numbers, as `printf`'s `%d` family prints them; pointers with
+ * `%p`.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::libc::io { snprintf };
+ * import std::test;
+ *
+ * struct Point {
+ *     int x;
+ *     int y;
+ * }
+ *
+ * impl test::Show for Point {
+ *     void show_value(char *out, size_t size) const {
+ *         snprintf(out, size, "(%d, %d)", self.x, self.y);
+ *     }
+ * }
+ * ```
  */
 trait Show {
-    /** Writes this value as text into `out`, an array of `size` bytes, null-terminated. */
+    /**
+     * Writes this value as text, null-terminated.
+     *
+     * Parameters:
+     * - `out`: an array of `size` bytes, which takes the text.
+     * - `size`: the array's size.
+     */
     void show_value(char *out, size_t size) const;
 }
 
 impl Show for bool {
-    /** Shows a `bool` as `true` or `false`. */
+    /** Shows `true` or `false`. */
     void show_value(char *out, size_t size) const {
         snprintf(out, size, "%s", *self ? "true" : "false");
     }
 }
 
 impl Show for char {
-    /** Shows a `char` as its number, with `%d`. */
     void show_value(char *out, size_t size) const {
         snprintf(out, size, "%d", *self);
     }
 }
 
 impl Show for signed char {
-    /** Shows a `signed char` as its number, with `%d`. */
     void show_value(char *out, size_t size) const {
         snprintf(out, size, "%d", *self);
     }
 }
 
 impl Show for unsigned char {
-    /** Shows an `unsigned char` as its number, with `%d`. */
     void show_value(char *out, size_t size) const {
         snprintf(out, size, "%d", *self);
     }
 }
 
 impl Show for short {
-    /** Shows a `short` as its number, with `%d`. */
     void show_value(char *out, size_t size) const {
         snprintf(out, size, "%d", *self);
     }
 }
 
 impl Show for unsigned short {
-    /** Shows an `unsigned short` as its number, with `%d`. */
     void show_value(char *out, size_t size) const {
         snprintf(out, size, "%d", *self);
     }
 }
 
 impl Show for int {
-    /** Shows an `int` as its number, with `%d`. */
     void show_value(char *out, size_t size) const {
         snprintf(out, size, "%d", *self);
     }
 }
 
 impl Show for unsigned int {
-    /** Shows an `unsigned int` as its number, with `%u`. */
     void show_value(char *out, size_t size) const {
         snprintf(out, size, "%u", *self);
     }
 }
 
 impl Show for long {
-    /** Shows a `long` as its number, with `%ld`. */
     void show_value(char *out, size_t size) const {
         snprintf(out, size, "%ld", *self);
     }
 }
 
 impl Show for unsigned long {
-    /** Shows an `unsigned long` as its number, with `%lu`. */
     void show_value(char *out, size_t size) const {
         snprintf(out, size, "%lu", *self);
     }
 }
 
 impl Show for long long {
-    /** Shows a `long long` as its number, with `%lld`. */
     void show_value(char *out, size_t size) const {
         snprintf(out, size, "%lld", *self);
     }
 }
 
 impl Show for unsigned long long {
-    /** Shows an `unsigned long long` as its number, with `%llu`. */
     void show_value(char *out, size_t size) const {
         snprintf(out, size, "%llu", *self);
     }
 }
 
 impl Show for float {
-    /** Shows a `float` with 9 significant digits, which read back exactly (`FLT_DECIMAL_DIG`). */
+    /** Shows 9 significant digits, which read back exactly (`FLT_DECIMAL_DIG`). */
     void show_value(char *out, size_t size) const {
         snprintf(out, size, "%.9g", (double)*self);
     }
 }
 
 impl Show for double {
-    /** Shows a `double` with 17 significant digits, which read back exactly (`DBL_DECIMAL_DIG`). */
+    /** Shows 17 significant digits, which read back exactly (`DBL_DECIMAL_DIG`). */
     void show_value(char *out, size_t size) const {
         snprintf(out, size, "%.17g", *self);
     }
 }
 
 impl Show for long double {
-    /** Shows a `long double` with 21 significant digits, which read back exactly as x87's (`LDBL_DECIMAL_DIG`). */
+    /** Shows 21 significant digits, which read back exactly as x87's (`LDBL_DECIMAL_DIG`). */
     void show_value(char *out, size_t size) const {
         snprintf(out, size, "%.21Lg", *self);
     }
@@ -314,8 +423,8 @@ impl Show for long double {
 
 impl Show for void * {
     /**
-     * Shows a pointer with `%p`. Object pointers convert to `void *` and `const void *`, the only pointer types with an
-     * impl, since a `char *` would look like a comparison of text.
+     * Object pointers convert to `void *` and `const void *`, the only pointer types with an impl, since a `char *`
+     * would look like a comparison of text.
      */
     void show_value(char *out, size_t size) const {
         snprintf(out, size, "%p", *self);
@@ -323,19 +432,30 @@ impl Show for void * {
 }
 
 impl Show for const void * {
-    /** Shows a pointer to `const` with `%p`. */
     void show_value(char *out, size_t size) const {
         snprintf(out, size, "%p", *self);
     }
 }
 
-/** Keeps the two values of a failed equal, as text, for the report that follows, and counts the failure. */
+/**
+ * Keeps the two values of a failed `equal`, as text, for the report that follows, and counts the failure.
+ *
+ * Parameters:
+ * - `got`: the value the test got, as text.
+ * - `expected`: the value it expects, as text.
+ */
 [[gnu::cold]] void _unequal(const char *got, const char *expected) {
     snprintf(details, sizeof(details), "       got: %s\n  expected: %s", got, expected);
     _count_failure();
 }
 
-/** _unequal of two values. Out of line, so a check in a hot loop adds only its compare. */
+/**
+ * `_unequal` of two values. Out of line, so a check in a hot loop adds only its compare.
+ *
+ * Parameters:
+ * - `got`: the value the test got.
+ * - `expected`: the value it expects.
+ */
 [[gnu::cold, gnu::noinline]] void _unequal_values<T: Show>(T got, T expected) {
     char shown_got[SHOWN_MAX];
     char shown_expected[SHOWN_MAX];
@@ -345,8 +465,17 @@ impl Show for const void * {
 }
 
 /**
- * Counts a failure and prints both values if got == expected is false; the test goes on. Its arguments take no
- * conversion (spec 7.13). A pass costs a call, inline where the C compiler chooses; the printing is out of line.
+ * Counts a failure and prints both values if `got == expected` is false; the test goes on. Its arguments take no
+ * conversion (spec 7.13).
+ *
+ * Parameters:
+ * - `got`: the value the test got.
+ * - `expected`: the value it expects.
+ *
+ * Returns:
+ * - `Outcome`: `PASSED`, or `FAILED`.
+ *
+ * A pass costs a call, inline where the C compiler chooses; the printing is out of line.
  */
 [[discardable]] Outcome equal<T: ops::Eq + Show>([[exact]] T got, [[exact]] T expected) {
     if (got == expected) {
@@ -358,15 +487,30 @@ impl Show for const void * {
     return FAILED;
 }
 
-/** Writes text in quotes, cut after QUOTED_MAX bytes, and its length to out, of SHOWN_MAX bytes. */
+/**
+ * Writes a text in quotes, cut after `QUOTED_MAX` bytes, and its length.
+ *
+ * Parameters:
+ * - `out`: an array of `SHOWN_MAX` bytes, which takes them.
+ * - `text`: the text.
+ */
 static void quote(char *out, Str text) {
     int shown = text.len < QUOTED_MAX ? (int)text.len : QUOTED_MAX;
     snprintf(out, SHOWN_MAX, "\"%.*s\" (%zu bytes)", shown, text.data ?? "", text.len);
 }
 
 /**
- * Counts a failure and prints both texts if their bytes differ; a literal converts to Str. Its arguments take no
- * conversion (spec 7.13). Each text prints in quotes, cut after 128 bytes, with its length. A pass costs a call.
+ * Counts a failure and prints both texts if their bytes differ. Its arguments take no conversion (spec 7.13). Each
+ * text prints in quotes, cut after 128 bytes, with its length.
+ *
+ * Parameters:
+ * - `got`: the text the test got; a literal converts to `Str`.
+ * - `expected`: the text it expects; a literal converts to `Str`.
+ *
+ * Returns:
+ * - `Outcome`: `PASSED`, or `FAILED`.
+ *
+ * A pass costs a call.
  */
 [[discardable]] Outcome equal_text([[exact]] Str got, [[exact]] Str expected) {
     if (same_bytes(got, expected)) {
@@ -383,8 +527,16 @@ static void quote(char *out, Str text) {
 }
 
 /**
- * equal_text of two C strings; null equals only null. Its arguments take no conversion (spec 7.13). A null pointer
- * prints as `(null)`. A pass costs a call.
+ * `equal_text` of two C strings. Its arguments take no conversion (spec 7.13). A null pointer prints as `(null)`.
+ *
+ * Parameters:
+ * - `got`: the C string the test got; null equals only null.
+ * - `expected`: the C string it expects; null equals only null.
+ *
+ * Returns:
+ * - `Outcome`: `PASSED`, or `FAILED`.
+ *
+ * A pass costs a call.
  */
 [[discardable]] Outcome equal_c_text([[exact]] const char *got, [[exact]] const char *expected) {
     if (got != nullptr && expected != nullptr) {
@@ -400,14 +552,27 @@ static void quote(char *out, Str text) {
     return FAILED;
 }
 
-/** x, read back through volatile memory, so the optimizer cannot compute the result of a call on it. */
+/**
+ * A value, read back through volatile memory, so the optimizer cannot compute the result of a call on it.
+ *
+ * Parameters:
+ * - `x`: the value.
+ *
+ * Returns:
+ * - `T`: `x`, which the optimizer cannot see.
+ */
 T opaque<T>(T x) {
     volatile T hidden = x;
 
     return hidden;
 }
 
-/** Whether this build keeps assert, as std's debug checks do: false with NDEBUG. */
+/**
+ * Whether this build keeps `assert`, as std's debug checks do.
+ *
+ * Returns:
+ * - `bool`: true, or false with `NDEBUG`.
+ */
 inline bool debug_checks() {
 #ifdef NDEBUG
     return false;
@@ -417,8 +582,11 @@ inline bool debug_checks() {
 }
 
 /**
- * Ends a test written so that it cannot be judged, printing `reason` and recording it, which cove's runner then gives
- * as the test's failure.
+ * Ends a test written so that it cannot be judged, printing the reason and recording it, which cove's runner then
+ * gives as the test's failure.
+ *
+ * Parameters:
+ * - `reason`: why the test cannot be judged.
  */
 [[noreturn]] static void misused(const char *reason) {
     char line[RECORD_MAX];
@@ -431,9 +599,12 @@ inline bool debug_checks() {
 }
 
 /**
- * From here on the test passes only if it aborts and prints `text` after this call; "" accepts any abort. Call it
- * just before the statement that must abort. A text over 256 bytes, a `stderr` stream that does not write to descriptor
- * 2, or a descriptor 2 that is not the file `cove test` opened, fails the test with that reason.
+ * From here on the test passes only if it aborts and prints a text after this call. Call it just before the statement
+ * that must abort. A `stderr` stream that does not write to descriptor 2, or a descriptor 2 that is not the file
+ * `cove test` opened, fails the test with that reason.
+ *
+ * Parameters:
+ * - `text`: the text the abort prints; `""` accepts any abort. A text over 256 bytes fails the test with that reason.
  */
 void expect_abort(Str text) {
     fflush(stdout);
@@ -480,7 +651,12 @@ void expect_abort(Str text) {
     record((Str){ line, head + text.len + 1 });
 }
 
-/** Stops the test and reports it as skipped, with `reason`, or as failed if a check had failed. */
+/**
+ * Stops the test and reports it as skipped, or as failed if a check had failed.
+ *
+ * Parameters:
+ * - `reason`: why the test is skipped, printed with the report.
+ */
 [[noreturn]] void skip(const char *reason) {
     printf("skipped: %s\n", reason);
     fflush(stdout);
@@ -489,8 +665,18 @@ void expect_abort(Str text) {
 }
 
 /**
- * The generated main's work: run the test argv[1] names in this process, appending its records to the file that
- * `--results <file>` names under cove's runner.
+ * The generated main's work: runs a test in this process, appending its records to the file that `--results <file>`
+ * names under cove's runner.
+ *
+ * Parameters:
+ * - `argc`: the number of arguments in `argv`.
+ * - `argv`: the program's arguments: `argv[1]` names the test, then `--results <file>` under cove's runner.
+ * - `cases`: the tests, an array of `count`.
+ * - `count`: the number of tests.
+ *
+ * Returns:
+ * - `int`: the exit status: `EXIT_SUCCESS` when the test passed, `EXIT_FAILURE` when it failed, or 2, `getopt`'s
+ *   status for misuse, when no test has the name given or the results file cannot be opened.
  */
 int run(int argc, char **argv, const Case *cases, size_t count) {
     for (size_t i = 0; argc > 1 && i < count; i++) {
