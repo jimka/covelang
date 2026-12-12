@@ -87,6 +87,21 @@ TextRange doc_comment(std::span<const Comment> comments, uint32_t first, uint32_
     return doc;
 }
 
+TextRange module_doc_comment(std::span<const Comment> comments, uint32_t first, bool declaration,
+                             const SourceFile &file) {
+    for (const Comment &c : comments) {
+        std::string_view text = file.line_text(c.range.line).substr(c.range.col - 1);
+        bool doc = text.starts_with("/**") && !text.starts_with("/**/");
+        bool above_declaration = declaration && c.range.end_line + 1 == first;
+
+        if (doc && c.alone_before && c.alone_after && c.range.end_line < first && !above_declaration) {
+            return c.range;
+        }
+    }
+
+    return {};
+}
+
 std::string unreadable_source(const std::string &path, const std::string &name) {
     return too_large(path) ? "'" + name + "' is 4 GiB or larger, past the largest source file Cove reads"
                            : "cannot read '" + name + "'";

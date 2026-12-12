@@ -1269,6 +1269,35 @@ for run in cold warm; do
     [[ $out != *'doc|source/main.cove|11|5|'* && $out != *'doc|source/main.cove|13|5|'* ]]
 done
 
+# A module doc comment, keyed at its file's line 1, column 1: the first `/**` comment alone on its lines before the
+# file's first import, export line or declaration, after the license header and before `//` notes; none in a file of
+# `//` comments only, and none when the comment stands directly above the file's first declaration, whose it is.
+mkdir -p moddoc/source
+printf '[project]\nname = "moddoc"\n' >moddoc/cove.project
+cat >moddoc/source/main.cove <<'COVE'
+// Part of a library.
+// SPDX-License-Identifier: Apache-2.0
+
+/**
+ * Counts things.
+ */
+
+// A note for maintainers.
+import notes;
+import tally;
+
+int main() {
+    return notes::note + tally::count;
+}
+COVE
+printf '// notes: no module doc comment.\nimport tally;\n\nint note = 0;\n' >moddoc/source/notes.cove
+printf '/** Counts of byte values. */\nstruct Tally {\n    int n;\n}\n\nint count = 0;\n' >moddoc/source/tally.cove
+out=$(cd moddoc && index)
+grep -qxF 'doc|source/main.cove|1|1|4|1|6|4' <<<"$out"
+grep -qxF 'doc|source/tally.cove|2|8|1|1|1|30' <<<"$out"
+[[ $out != *'doc|source/notes.cove|1|1|'* && $out != *'doc|source/tally.cove|1|1|'* ]]
+
+
 # Importable lines: each module an import could name in the build, by module search (spec 2.6, 2.7), sorted by module
 # path. The source root shadows COVE_PATH, std comes only from the system directory, a target file of the build's
 # architecture is its module's file and another architecture's is none, a test file of the source root is marked, for

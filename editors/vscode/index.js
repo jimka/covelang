@@ -336,9 +336,10 @@ function related(key, now) {
 }
 
 /**
- * The declaration's signature, from its first line to its signature's last, for a use of a value its type, for a call
- * of a function-like macro the call's type or why Cove cannot tell it, and the declaration's doc comment, a C header's
- * as plain text; from a kept index, a last line saying why it is kept.
+ * The declaration's signature, from its first line to its signature's last, or `module <name>` for a module, for a
+ * use of a value its type, for a call of a function-like macro the call's type or why Cove cannot tell it, and the
+ * declaration's doc comment, a C header's as plain text, or the module's doc comment; from a kept index, a last line
+ * saying why it is kept.
  */
 function hover(document, position) {
     return ready(document, false, () => hoverAt(document, position));
@@ -358,14 +359,15 @@ function hoverAt(document, position) {
     const inCove = found.index.scopes.has(target?.file);
     const why = found.index.untyped.get(placeKey({ file: document.uri.fsPath, line: record.line,
         character: record.start }));
+    const linesOf = file => found.index.get(file)?.lines ?? readLines(file);
     let doc = '';
 
-    if (target && record.kind !== 'namespace') {
-        const lines = found.index.get(target.file)?.lines ?? readLines(target.file);
+    if (target) {
         const { first, signature } = spanOf(found.index, target);
         const range = found.index.docs.get(placeKey(target));
-        text.appendCodeblock(declarationOf(lines, first, signature, range), inCove ? 'cove' : 'c');
-        doc = docOf(lines, range);
+        text.appendCodeblock(record.kind === 'namespace' ? `module ${found.index.modules.get(target.file)}`
+            : declarationOf(linesOf(target.file), first, signature, range), inCove ? 'cove' : 'c');
+        doc = docTextOf(found.index, target, linesOf);
     }
 
     if (record.kind === 'macro' && record.access === 'call') {
@@ -674,5 +676,15 @@ function docOf(lines, doc) {
     }).join('\n').trim();
 }
 
-module.exports = { registerIndex, parseIndex, lineMapping, declarationOf, docOf, spanOf, entryOf, related,
+/**
+ * The text hover and completion show for the declaration at `place`, a target: its doc comment (docOf), or a module's
+ * at its file's start.
+ *
+ * @param linesOf - gives a file's lines.
+ */
+function docTextOf(index, place, linesOf) {
+    return docOf(linesOf(place.file), index.docs.get(placeKey(place)));
+}
+
+module.exports = { registerIndex, parseIndex, lineMapping, declarationOf, docOf, docTextOf, spanOf, entryOf, related,
     currentPlaces, placeKey, indexes, OUTLINE, recordAt, locationOf, recordsOf, currentLines, ready, isExact };

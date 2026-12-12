@@ -631,7 +631,8 @@ class Reference:
 
     def render_module(self, name: str) -> str:
         """
-        Return a module's page: its title, where its declarations come from, what it passes on, then its entries.
+        Return a module's page: its title, its module doc comment, where its declarations come from, what it passes
+        on, then its entries.
         """
         base, targets = self.modules[name]
         page = self.module_pages[name]
@@ -640,7 +641,10 @@ class Reference:
         intro = f"The public declarations of {source_link(base)}, with their doc comments."
         guide_name = "::".join(top)
         intro += f" The guide is [{guide_name}]({href(page, os.path.relpath(guide, OUT))})." if guide.exists() else ""
-        parts = [f"# {name}", GENERATED, intro]
+        # The module doc comment's `doc` line is at the file's start, and its names are looked up as the file's are.
+        doc = self.doc_text(base, self.files[base].docs.get((1, 1)), name)
+        module = Entry((base, 1, 1), name, 1, "", page=page)
+        parts = [f"# {name}", GENERATED, *([self.linked(module, doc)] if doc else []), intro]
 
         if targets:
             parts.append("On some targets a target file stands in for this file with the same names (spec 2.7): "

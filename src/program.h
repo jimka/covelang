@@ -120,6 +120,9 @@ struct Module {
     /** Every comment of its file after its import section's last `;`, in order; set by lex_module. */
     std::vector<Comment> comments;
 
+    /** Its module doc comment (module_doc_comment), from the comments before its first token; set by lex_module. */
+    TextRange doc;
+
     /** The tokens drop_skipped_lines removed: the lines the build skips and the decided conditionals (spec 2.4). */
     std::vector<Token> skipped_tokens;
 

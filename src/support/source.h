@@ -70,6 +70,18 @@ struct Comment {
 TextRange doc_comment(std::span<const Comment> comments, uint32_t first, uint32_t signature);
 
 /**
+ * The module doc comment of `file` (docs/conventions.md, Modules, types and traits): the first block comment that
+ * opens with two asterisks, a doc block, and stands alone on its lines before line `first`, that of the file's first
+ * token, unless it ends on the line above while that token starts a declaration, whose doc comment it then is
+ * (doc_comment). A 0 line for none.
+ *
+ * @param comments - the comments before the file's first token, in order.
+ * @param declaration - whether the first token starts a declaration, not an import, an export line or a directive.
+ */
+TextRange module_doc_comment(std::span<const Comment> comments, uint32_t first, bool declaration,
+                             const SourceFile &file);
+
+/**
  * Why load_source returned null for `path`: its size of 4 GiB or more, or "cannot read '<name>'".
  *
  * @param name - the file as the message names it: `path`, or the spelling the user gave for it.

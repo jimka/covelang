@@ -77,6 +77,11 @@ struct [[gnu::aligned(16)]] Box {
 }
 COVE
 cat >"$root/lib/std/shape.cove" <<'COVE'
+// A note for maintainers, which no page shows.
+
+/**
+ * Shapes on the grid, from `std::geo`'s `Point`.
+ */
 import std::geo { Point };
 
 export { Point };
@@ -112,6 +117,10 @@ grep -qxF '    return a < b;    // see `Point::sum`' "$page"
 grep -qxF 'struct [[gnu::aligned(16)]] Box' "$page"
 grep -qxF 'A box as wide as `w <' "$page"
 grep -qxF 'The names it passes on from other modules: [`Point`](geo.md#Point).' "$root/docs/api/std/shape.md"
+# A module doc comment follows the page's title, its code spans linked as its file names them; a file whose first
+# comment is a declaration's has none.
+[ "$(sed -n 5p "$root/docs/api/std/shape.md")" = 'Shapes on the grid, from [`std::geo`](geo.md)'"'"'s [`Point`](geo.md#Point).' ]
+[ "$(sed -n 5p "$page")" = 'The public declarations of [lib/std/geo.cove](https://github.com/jimka/covelang/blob/main/lib/std/geo.cove), with their doc comments.' ]
 # A module directly under lib/ has a page of its own.
 grep -qxF '## <a id="one"></a>`one`' "$root/docs/api/top.md"
 grep -qF '[`std::geo`](std/geo.md)' "$root/docs/api/README.md"

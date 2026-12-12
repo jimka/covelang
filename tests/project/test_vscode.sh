@@ -1283,6 +1283,46 @@ const returnAt = line => {
 };
 assert.strictEqual(returnAt(31).insertText, undefined); // after `q.x = 0;` in `Nothing reset`
 assert.strictEqual(returnAt(17).insertText, 'return ');
+// Hover and completion show, against a real index, on a module name `module <name>` and its module doc comment.
+const tallyProject = `${process.cwd()}/tally`;
+fs.mkdirSync(`${tallyProject}/source`, { recursive: true });
+fs.writeFileSync(`${tallyProject}/cove.project`, '[project]\nname = "tally"\n');
+fs.writeFileSync(`${tallyProject}/source/tally.cove`, ['/**', ' * Counts of bytes by class.', ' */',
+    'import std::types { size_t };', '', '/** A value that falls into one class. */', 'trait Classify {',
+    '    /** The class of this value. */', '    int classify() const;', '}', '', 'impl Classify for char {',
+    '    int classify() const {', '        return 0;', '    }', '}', '', 'impl Classify for short {',
+    '    /** Always 1. */', '    int classify() const {', '        return 1;', '    }', '}', '',
+    '/** Counts of bytes, by class. */', 'struct Tally {', '    size_t counts[4];    // the bytes of each class',
+    '    size_t total;        // the bytes of every class together', '    int _seen;           // internal',
+    '    int spare;', '}', '', '/** The class of a byte. */', 'enum Class {', '    LETTER,       // a letter',
+    '    DIGIT = 4,    // a digit', '    OTHER,', '}', ''].join('\n'));
+const tallyFile = `${tallyProject}/source/main.cove`;
+const tallyLines = ['import tally;', '', 'int main() {', "    char c = 'a';", '    short s = 2;',
+    '    tally::Tally t = {};', '    tally::Class k = tally::OTHER;', '',
+    '    return c.classify() + s.classify() - 1 + (int)t.total + k - 5;', '}', ''];
+fs.writeFileSync(tallyFile, tallyLines.join('\n'));
+const tallyStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
+const tallyText = childProcess.execFileSync(process.env.COVE, ['check', '--index'], { maxBuffer: indexBytes,
+    cwd: tallyProject }).toString();
+tallyStore.update(checkTarget(tallyFile), tallyText);
+const tallyDocument = current => ({ uri: { fsPath: tallyFile }, getText: () => current.join('\n'),
+    lineAt: n => ({ text: current[n] }) });
+const tallyHover = (line, name, from = 0) => hoverer.provideHover(tallyDocument(tallyLines),
+    { line, character: tallyLines[line].indexOf(name, from) + 1 }).contents.value;
+assert.strictEqual(tallyHover(0, 'tally'), '\n```cove\nmodule tally\n```\n\n\nCounts of bytes by class.');
+// Completion answers from a check of the text with the line being typed, as it waits for one.
+const tallyItems = text => {
+    const current = [...tallyLines.slice(0, 7), text, ...tallyLines.slice(7)];
+    const joined = current.join('\n');
+    const run = childProcess.spawnSync(process.env.COVE, ['check', '--index', '--unsaved'], { cwd: tallyProject,
+        input: `${Buffer.byteLength(joined)} source/main.cove\n${joined}` });
+    tallyStore.update(checkTarget(tallyFile), run.stdout.toString(), new Map([[tallyFile, joined]]));
+    const items = completer.provideCompletionItems(tallyDocument(current), { line: 7, character: text.length });
+    tallyStore.update(checkTarget(tallyFile), tallyText);
+    return new Map(items.map(i => [i.label, i]));
+};
+const documentation = (text, label) => completer.resolveCompletionItem(tallyItems(text).get(label)).documentation.value;
+assert.strictEqual(documentation('    tal', 'tally'), 'Counts of bytes by class.');
 // Navigation, against a real index: highlights of a name's group in its file, declarations and stores as writes,
 // reads and calls as reads, a taken address as text, and of a keyword's text; implementations of a trait, a struct, a
 // trait's function, a call on a known type and a function; type definitions through a pointer, of a struct, of a type

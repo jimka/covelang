@@ -875,13 +875,17 @@ private:
         return end;
     }
 
-    /** Write a `doc` line for each declaration of `_docs` whose doc comment the module's file has (doc_comment). */
+    /**
+     * Write a `doc` line for each declaration of `_docs` whose doc comment the module's file has (doc_comment), and
+     * one for its module doc comment at its file's line 1, column 1, the place a use of its name targets.
+     */
     void docs() {
         for (const auto &[to, lines] : _docs) {
             doc_line(to, doc_comment(_module->comments, lines.first, lines.second));
         }
 
         _docs.clear();
+        doc_line(target_of(_module->file->path, 1, 1), _module->doc);
     }
 
     /** Keep a `doc` line for the declaration at `to`, with its doc comment's range, unless it has none. */
