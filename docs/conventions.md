@@ -536,11 +536,12 @@ This section is for contributors to `std`, and to the `ext` libraries that
   around it inside the library.
 
 Today `make test` checks, where node is installed, that every declaration of `lib/std` has a doc comment, the functions
-of trait impls included. The API reference's generator stops at a doc comment that holds a heading, a list item, or a
-`<`, `>` or `*` outside a code span, so it does not yet accept the sections' items or a fenced `Example:` block. Checks
-of the doc-comment layout, of module and trait doc comments and of `Example:` blocks are planned, with the generator's
-and the editor's support for them. Until then, std's doc comments keep their current form: prose function comments, no
-`Example:` blocks, and a doc comment on each function of a trait impl.
+of trait impls included. The API reference's generator accepts the sections' items and fenced `Example:` blocks, and
+stops at a doc comment that holds a heading, a list item outside a `Parameters:` or `Returns:` section, a fence with no
+language or one that does not close, or a `<`, `>` or `*` outside a code span and a fence. Checks of the doc-comment
+layout, of module and trait doc comments and of `Example:` blocks are planned, with the editor's support for them.
+Until then, std's doc comments keep their current form: prose function comments, no `Example:` blocks, and a doc
+comment on each function of a trait impl.
 
 ## Documents
 
