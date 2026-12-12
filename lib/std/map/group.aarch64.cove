@@ -2,9 +2,13 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::map::group on AArch64: one group of a hash table's control bytes, matched at once, in a Neon register, as
-// Abseil's GroupAArch64Impl does; see docs/std/map.md in the Cove repository. The names and signatures are those of
-// std::map::group::portable, with 8 slots per group and a match that marks only the matching slots.
+/**
+ * On AArch64, `std::map::group` matches a group of 8 control bytes in a Neon register, as Abseil's `GroupAArch64Impl`
+ * does, with the names and signatures of `std::map::group::portable` and a match that marks only the matching slots.
+ *
+ * See: [std::map](https://covelang.org/std/map/), [std::map::group](https://covelang.org/api/std/map/group/).
+ */
+
 import std::libc::stddef { size_t };
 import std::libc::stdint;
 import c "arm_neon.h";
@@ -13,11 +17,11 @@ import c "arm_neon.h";
 export { size_t, stdint::uint8_t, stdint::uint64_t };
 
 enum : size_t {
-    WIDTH = 8,    // slots per group: one uint8x8_t of control bytes; 16 would need a narrowing of each compare
+    WIDTH = 8,    // slots per group: one `uint8x8_t` of control bytes; 16 would need a narrowing of each compare
 };
 
 enum : uint8_t {
-    EMPTY = 0x80,      // a slot never filled since the table was built or cleared, as in std::map::group::portable
+    EMPTY = 0x80,      // a slot never filled since the table was built or cleared, as in `std::map::group::portable`
     DELETED = 0xFE,    // a slot whose entry was removed while its group was full, so lookups pass it; as there
 };
 
@@ -29,37 +33,96 @@ struct Group {
     uint8x8_t _bytes;    // slot i's control byte in lane i
 }
 
-/** The group of `WIDTH` bytes at `ctrl`, which need no alignment. */
+/**
+ * Loads a group of control bytes.
+ *
+ * Parameters:
+ * - `ctrl`: the group's first control byte, which needs no alignment.
+ *
+ * Returns:
+ * - `Group`: the `WIDTH` bytes at `ctrl`.
+ */
 inline Group load(const uint8_t *ctrl) {
     return (Group){ vld1_u8(ctrl) };
 }
 
-/** Bit 7 of each byte of `v`, lane i in bits 8i to 8i + 7; this file's own, not part of the leaf's API. */
+/**
+ * Gathers bit 7 of each byte of a vector into a word; this file's own, not part of the leaf's API.
+ *
+ * Parameters:
+ * - `v`: the 8 bytes.
+ *
+ * Returns:
+ * - `uint64_t`: bit 7 of each byte of `v`, lane i in bits 8i to 8i + 7, the other bits 0.
+ */
 inline uint64_t _high_bits(uint8x8_t v) {
     return vget_lane_u64(vreinterpret_u64_u8(v), 0) & HIGH_BITS;
 }
 
-/** A mask of the slots whose byte equals `tag`, any byte, `EMPTY` included; it marks no other slot. */
+/**
+ * Marks the slots of a group whose control byte equals a tag; it marks no other slot.
+ *
+ * Parameters:
+ * - `g`: the group.
+ * - `tag`: any byte, `EMPTY` included.
+ *
+ * Returns:
+ * - `uint64_t`: a mask of the slots whose byte equals `tag`.
+ */
 inline uint64_t match(Group g, uint8_t tag) {
     return _high_bits(vceq_u8(g._bytes, vdup_n_u8(tag)));
 }
 
-/** A mask of the `EMPTY` slots. */
+/**
+ * Marks the `EMPTY` slots of a group.
+ *
+ * Parameters:
+ * - `g`: the group.
+ *
+ * Returns:
+ * - `uint64_t`: a mask of the `EMPTY` slots.
+ */
 inline uint64_t match_empty(Group g) {
     return match(g, EMPTY);
 }
 
-/** A mask of the `EMPTY` and `DELETED` slots. */
+/**
+ * Marks the free slots of a group, those an insert may fill.
+ *
+ * Parameters:
+ * - `g`: the group.
+ *
+ * Returns:
+ * - `uint64_t`: a mask of the `EMPTY` and `DELETED` slots.
+ */
 inline uint64_t match_free(Group g) {
     return _high_bits(g._bytes);
 }
 
-/** A mask of the full slots, the bytes with bit 7 clear. */
+/**
+ * Marks the full slots of a group.
+ *
+ * Parameters:
+ * - `g`: the group.
+ *
+ * Returns:
+ * - `uint64_t`: a mask of the full slots, the bytes with bit 7 clear.
+ */
 inline uint64_t match_full(Group g) {
     return _high_bits(vmvn_u8(g._bytes));
 }
 
-/** The slot in the group of `mask`'s lowest mark; `mask` is not 0. `mask & (mask - 1)` drops that mark. */
+/**
+ * Finds the slot of a mask's lowest mark.
+ *
+ * Parameters:
+ * - `mask`: a mask from `match` or another of this module's matches; not 0.
+ *
+ * Returns:
+ * - `size_t`: the slot in the group of `mask`'s lowest mark.
+ *
+ * `mask & (mask - 1)` drops that mark.
+ */
 inline size_t lowest(uint64_t mask) {
     return (size_t)__builtin_ctzll(mask) / 8;    // 8: a slot's mark is a bit of its byte
 }
