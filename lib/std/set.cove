@@ -26,13 +26,19 @@ struct Set<K: hash::Hash + ops::Eq> {
 
 impl<K: hash::Hash + ops::Eq> Set<K> {
     /** An empty set that allocates from `alloc`, or `mem::heap` when it is null. It costs a few stores. */
-    static Self make(const Allocator *alloc) { return (Self){ ._table = { .alloc = alloc } }; }
+    static Self make(const Allocator *alloc) {
+        return (Self){ ._table = { .alloc = alloc } };
+    }
 
     /** The keys. It costs a read. */
-    size_t len() const { return self._table.len; }
+    size_t len() const {
+        return self._table.len;
+    }
 
     /** The keys the set holds before an insert can allocate. It costs an add. */
-    size_t capacity() const { return self._table.capacity(); }
+    size_t capacity() const {
+        return self._table.capacity();
+    }
 
     /** Whether `key` is in the set. It costs as much as `map::Map::get`. */
     inline bool contains(K key) const {
@@ -72,27 +78,37 @@ impl<K: hash::Hash + ops::Eq> Set<K> {
      * Makes room for `n` keys in all, rounding the slots up to a power of two; the `Error` and no change on failure. It
      * costs a compare; when it must grow, a rebuild, as `map::Map::reserve` describes.
      */
-    Error reserve(size_t n) { return self._table.reserve<K>(n, sizeof(K), alignof(K)); }
+    Error reserve(size_t n) {
+        return self._table.reserve<K>(n, sizeof(K), alignof(K));
+    }
 
     /**
      * A read-only walk over the keys in slot order: `next()` gives each one's address, then null. It costs a copy of
      * six words.
      */
-    inline Iter<const K> iter() const { return self._table.iter<const K>(); }
+    inline Iter<const K> iter() const {
+        return self._table.iter<const K>();
+    }
 
     /**
      * A walk over the keys in slot order that may change them, only to free them before `clear` or `free`. It costs as
      * much as `iter()`.
      */
-    inline Iter<K> iter_mut() { return self._table.iter<K>(); }
+    inline Iter<K> iter_mut() {
+        return self._table.iter<K>();
+    }
 
     /** Removes every key, keeping the capacity. It costs a `memset` of one byte per slot. */
-    void clear() { self._table.clear(); }
+    void clear() {
+        self._table.clear();
+    }
 
     /**
      * Gives the block back and leaves the set empty and reusable; a second free does nothing. It frees only the block:
      * free keys that own memory first, through `iter_mut`. It costs `Allocator::free` when it holds a block, then a few
      * stores.
      */
-    void free() { self._table.free(sizeof(K), alignof(K)); }
+    void free() {
+        self._table.free(sizeof(K), alignof(K));
+    }
 }

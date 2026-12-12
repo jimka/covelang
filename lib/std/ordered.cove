@@ -58,13 +58,19 @@ impl _Head {
     }
 
     /** The fewest slots of a node below the root. Internal to ordered maps and sets. */
-    static inline size_t min_len<S>() { return (Self::cap<S>() - 1) / 2; }
+    static inline size_t min_len<S>() {
+        return (Self::cap<S>() - 1) / 2;
+    }
 
     /** The node's slots. Internal to ordered maps and sets. */
-    inline S *slots<S>() { return ((_Node<S> *)(void *)self).slots; }
+    inline S *slots<S>() {
+        return ((_Node<S> *)(void *)self).slots;
+    }
 
     /** An inner node's edges. Internal to ordered maps and sets. */
-    inline _Head **edges<S>() { return ((_Inner<S> *)(void *)self).edges; }
+    inline _Head **edges<S>() {
+        return ((_Inner<S> *)(void *)self).edges;
+    }
 
     /** Points the edges from `from` on back at this node, each with its index. Internal to ordered maps and sets. */
     inline void adopt<S>(size_t from) {
@@ -588,10 +594,14 @@ struct OrderedMap<K: ops::Ord, V> {
 
 impl<K: ops::Ord, V> OrderedMap<K, V> {
     /** An empty map that allocates from `alloc`, or `mem::heap` when it is null. It costs a few stores. */
-    static Self make(const Allocator *alloc) { return (Self){ ._tree = { .alloc = alloc } }; }
+    static Self make(const Allocator *alloc) {
+        return (Self){ ._tree = { .alloc = alloc } };
+    }
 
     /** The entries. It costs a read. */
-    size_t len() const { return self._tree.len; }
+    size_t len() const {
+        return self._tree.len;
+    }
 
     /**
      * The address of `key`'s value, read-only, or null when it is not there; valid until the next insert that adds a
@@ -649,7 +659,9 @@ impl<K: ops::Ord, V> OrderedMap<K, V> {
      * of the leaf's later entries; when a node falls below its minimum, a borrow from a sibling or a merge with it,
      * which may repeat up the tree and gives a node back.
      */
-    [[discardable]] (Entry<K, V>, bool) remove(K key) { return self._tree.remove<Entry<K, V>, K>(&key); }
+    [[discardable]] (Entry<K, V>, bool) remove(K key) {
+        return self._tree.remove<Entry<K, V>, K>(&key);
+    }
 
     /**
      * The entry with the smallest key, or null when the map is empty. It costs a walk down the left edges, O(log n).
@@ -663,19 +675,25 @@ impl<K: ops::Ord, V> OrderedMap<K, V> {
     /**
      * The entry with the largest key, or null when the map is empty. It costs a walk down the right edges, O(log n).
      */
-    inline const Entry<K, V> *last() const { return self._tree.last<Entry<K, V>>(); }
+    inline const Entry<K, V> *last() const {
+        return self._tree.last<Entry<K, V>>();
+    }
 
     /**
      * A read-only walk over the entries in key order: `next()` gives each one's address, then null. It costs as much as
      * `first()`.
      */
-    inline Iter<const Entry<K, V>> iter() const { return self._tree.iter<Entry<K, V>, const Entry<K, V>>(); }
+    inline Iter<const Entry<K, V>> iter() const {
+        return self._tree.iter<Entry<K, V>, const Entry<K, V>>();
+    }
 
     /**
      * A walk over the entries in key order that may change them: their values, and their keys only to free them before
      * `free`, since a changed key breaks the map. It costs as much as `iter()`.
      */
-    inline Iter<Entry<K, V>> iter_mut() { return self._tree.iter<Entry<K, V>, Entry<K, V>>(); }
+    inline Iter<Entry<K, V>> iter_mut() {
+        return self._tree.iter<Entry<K, V>, Entry<K, V>>();
+    }
 
     /**
      * A read-only walk in key order from the first entry whose key is not less than `key`; a range ends where the
@@ -686,14 +704,18 @@ impl<K: ops::Ord, V> OrderedMap<K, V> {
     }
 
     /** `iter_from`, with the entries writable as `iter_mut` gives them. It costs as much as `get`. */
-    inline Iter<Entry<K, V>> iter_from_mut(K key) { return self._tree.seek<Entry<K, V>, Entry<K, V>, K>(&key); }
+    inline Iter<Entry<K, V>> iter_from_mut(K key) {
+        return self._tree.seek<Entry<K, V>, Entry<K, V>, K>(&key);
+    }
 
     /**
      * Gives the nodes back and leaves the map empty and reusable; a second free does nothing. It frees only the nodes:
      * free keys and values that own memory first, through `iter_mut`. It costs `Allocator::free` per node, then a few
      * stores.
      */
-    void free() { self._tree.free<Entry<K, V>>(); }
+    void free() {
+        self._tree.free<Entry<K, V>>();
+    }
 }
 
 /**
@@ -707,13 +729,19 @@ struct OrderedSet<K: ops::Ord> {
 
 impl<K: ops::Ord> OrderedSet<K> {
     /** An empty set that allocates from `alloc`, or `mem::heap` when it is null. */
-    static Self make(const Allocator *alloc) { return (Self){ ._tree = { .alloc = alloc } }; }
+    static Self make(const Allocator *alloc) {
+        return (Self){ ._tree = { .alloc = alloc } };
+    }
 
     /** The keys. */
-    size_t len() const { return self._tree.len; }
+    size_t len() const {
+        return self._tree.len;
+    }
 
     /** Whether `key` is in the set. O(log n). */
-    inline bool contains(K key) const { return self._tree.find<K, K>(&key) != nullptr; }
+    inline bool contains(K key) const {
+        return self._tree.find<K, K>(&key) != nullptr;
+    }
 
     /**
      * Adds `key` when it is not there, and returns whether it was. The key is stored as passed, a copy of its bytes: a
@@ -730,7 +758,9 @@ impl<K: ops::Ord> OrderedSet<K> {
      * Removes `key` and returns the stored key and true, or a zero-initialized key and false when it is not there. The
      * caller frees the stored key if it owns memory; addresses and walks taken before are no longer valid. O(log n).
      */
-    [[discardable]] (K, bool) remove(K key) { return self._tree.remove<K, K>(&key); }
+    [[discardable]] (K, bool) remove(K key) {
+        return self._tree.remove<K, K>(&key);
+    }
 
     /** The smallest key, or null when the set is empty. */
     inline const K *first() const {
@@ -740,23 +770,35 @@ impl<K: ops::Ord> OrderedSet<K> {
     }
 
     /** The largest key, or null when the set is empty. */
-    inline const K *last() const { return self._tree.last<K>(); }
+    inline const K *last() const {
+        return self._tree.last<K>();
+    }
 
     /** A read-only walk over the keys in order: `next()` gives each one's address, then null. */
-    inline Iter<const K> iter() const { return self._tree.iter<K, const K>(); }
+    inline Iter<const K> iter() const {
+        return self._tree.iter<K, const K>();
+    }
 
     /** A walk over the keys in order that may change them, only to free them before `free`. */
-    inline Iter<K> iter_mut() { return self._tree.iter<K, K>(); }
+    inline Iter<K> iter_mut() {
+        return self._tree.iter<K, K>();
+    }
 
     /** A read-only walk in order from the first key not less than `key`. O(log n) to start. */
-    inline Iter<const K> iter_from(K key) const { return self._tree.seek<K, const K, K>(&key); }
+    inline Iter<const K> iter_from(K key) const {
+        return self._tree.seek<K, const K, K>(&key);
+    }
 
     /** `iter_from`, with the keys writable as `iter_mut` gives them. */
-    inline Iter<K> iter_from_mut(K key) { return self._tree.seek<K, K, K>(&key); }
+    inline Iter<K> iter_from_mut(K key) {
+        return self._tree.seek<K, K, K>(&key);
+    }
 
     /**
      * Gives the nodes back and leaves the set empty and reusable; a second free does nothing. It frees only the nodes:
      * free keys that own memory first, through `iter_mut`.
      */
-    void free() { self._tree.free<K>(); }
+    void free() {
+        self._tree.free<K>();
+    }
 }

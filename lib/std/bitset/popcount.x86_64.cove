@@ -136,10 +136,14 @@ static inline size_t harley_seal(const uint64_t *words, size_t n) {
 }
 
 /** Harley–Seal in SSE2 pairs. */
-static size_t count_sse2(const uint64_t *words, size_t n) { return harley_seal(words, n); }
+static size_t count_sse2(const uint64_t *words, size_t n) {
+    return harley_seal(words, n);
+}
 
 /** Harley–Seal in AVX2 registers. */
-[[gnu::target("avx2")]] static size_t count_avx2(const uint64_t *words, size_t n) { return harley_seal(words, n); }
+[[gnu::target("avx2")]] static size_t count_avx2(const uint64_t *words, size_t n) {
+    return harley_seal(words, n);
+}
 
 /** vpopcntq over 8 words a step, in two chains, then the rest a word at a time. */
 [[gnu::target("avx512f,avx512vpopcntdq")]] static size_t count_vpopcntdq(const uint64_t *words, size_t n) {

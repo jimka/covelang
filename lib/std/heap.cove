@@ -33,7 +33,9 @@ struct Heap<T> {
 
 impl<T: ops::Ord> Heap<T> {
     /** An empty heap that allocates from alloc, mem::heap when it is null. It costs a copy and a few stores. */
-    static Self make(const Allocator *alloc) { return (Self){ ._items = List<T>::make(alloc) }; }
+    static Self make(const Allocator *alloc) {
+        return (Self){ ._items = List<T>::make(alloc) };
+    }
 
     /**
      * A heap of items' elements, ordered in place in O(n); it takes the list, block and allocator with it. The list
@@ -46,31 +48,43 @@ impl<T: ops::Ord> Heap<T> {
     }
 
     /** The elements in the heap. It costs a read of the length. */
-    size_t len() const { return self._items.len(); }
+    size_t len() const {
+        return self._items.len();
+    }
 
     /** The elements the heap holds before it must grow. It costs a read of the capacity. */
-    size_t capacity() const { return self._items.capacity(); }
+    size_t capacity() const {
+        return self._items.capacity();
+    }
 
     /**
      * The least element, null when the heap is empty; valid until the heap changes. It costs a compare and a read of
      * the block's pointer.
      */
-    const T *peek() const { return self._items.len() == 0 ? nullptr : self._items.data(); }
+    const T *peek() const {
+        return self._items.len() == 0 ? nullptr : self._items.data();
+    }
 
     /** The elements in heap order, the least first; valid until the heap changes. It costs two reads. */
-    Slice<const T> as_slice() const { return self._items.as_slice(); }
+    Slice<const T> as_slice() const {
+        return self._items.as_slice();
+    }
 
     /**
      * The elements in heap order, as `as_slice()`, for a walk with `next()`; valid until the heap changes. `next()`
      * gives each element's address, then null. It costs two reads.
      */
-    Slice<const T> iter() const { return self._items.as_slice(); }
+    Slice<const T> iter() const {
+        return self._items.as_slice();
+    }
 
     /**
      * Makes room for n elements in all, as `List::reserve` does; an Error and no change on failure. It costs what
      * `List::reserve` costs.
      */
-    Error reserve(size_t n) { return self._items.reserve(n); }
+    Error reserve(size_t n) {
+        return self._items.reserve(n);
+    }
 
     /**
      * Adds x in O(log n), growing as `List::push` does; an Error and no change on failure. It costs what `List::push`
@@ -116,13 +130,17 @@ impl<T: ops::Ord> Heap<T> {
     }
 
     /** Empties the heap, keeping its capacity. It costs a store. */
-    void clear() { self._items.clear(); }
+    void clear() {
+        self._items.clear();
+    }
 
     /**
      * Gives the block back to the allocator and leaves the heap empty and reusable; a second free does nothing. It
      * costs what `List::free` costs.
      */
-    void free() { self._items.free(); }
+    void free() {
+        self._items.free();
+    }
 }
 
 /** A T in the opposite order, by T's `compare`: a `Heap<Reverse<T>>` gives the greatest element first. */
@@ -132,7 +150,9 @@ struct Reverse<T> {
 
 impl<T: ops::Ord> ops::Ord for Reverse<T> {
     /** Negative, 0 or positive as this value orders after, with or before `other` by T's `compare`. */
-    int compare(const Self *other) const { return other.value.compare(&self.value); }
+    int compare(const Self *other) const {
+        return other.value.compare(&self.value);
+    }
 }
 
 /** Orders the elements of items into a heap in place, the least first, in O(n): `heapify_with` by `sort::less`. */

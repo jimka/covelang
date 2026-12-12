@@ -189,19 +189,25 @@ void sort_stable_scratch<T>(T *data, size_t n, T *scratch, size_t scratch_n,
 
 impl<T: ops::Ord> Slice<T> {
     /** Sorts the elements ascending by `<`, as `sort::sort` does. It costs an inline call of it. */
-    inline void sort() const { sort<T>(self.data, self.len); }
+    inline void sort() const {
+        sort<T>(self.data, self.len);
+    }
 
     /**
      * `sort::search` on the elements, which must be sorted by `<`: the first index not less than `key`, and a match. It
      * costs an inline call of it.
      */
-    inline (size_t, bool) search(T key) const { return search<T>(self.data, self.len, key); }
+    inline (size_t, bool) search(T key) const {
+        return search<T>(self.data, self.len, key);
+    }
 
     /**
      * Sorts the elements ascending by `<`, keeping equal ones in order, as `sort::sort_stable` does. It costs an inline
      * call of it.
      */
-    inline Error sort_stable(const Allocator *alloc) const { return sort_stable<T>(self.data, self.len, alloc); }
+    inline Error sort_stable(const Allocator *alloc) const {
+        return sort_stable<T>(self.data, self.len, alloc);
+    }
 }
 
 impl<T> Slice<T> {

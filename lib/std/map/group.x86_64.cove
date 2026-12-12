@@ -27,7 +27,9 @@ struct Group {
 }
 
 /** The group of `WIDTH` bytes at `ctrl`, which need no alignment. */
-inline Group load(const uint8_t *ctrl) { return (Group){ _mm_loadu_si128((const __m128i *)(const void *)ctrl) }; }
+inline Group load(const uint8_t *ctrl) {
+    return (Group){ _mm_loadu_si128((const __m128i *)(const void *)ctrl) };
+}
 
 /** A mask of the slots whose byte equals `tag`, any byte, `EMPTY` included; it marks no other slot. */
 inline uint64_t match(Group g, uint8_t tag) {
@@ -36,13 +38,21 @@ inline uint64_t match(Group g, uint8_t tag) {
 }
 
 /** A mask of the `EMPTY` slots. */
-inline uint64_t match_empty(Group g) { return match(g, EMPTY); }
+inline uint64_t match_empty(Group g) {
+    return match(g, EMPTY);
+}
 
 /** A mask of the `EMPTY` and `DELETED` slots, the bytes with bit 7 set. */
-inline uint64_t match_free(Group g) { return (uint32_t)_mm_movemask_epi8(g._bytes); }
+inline uint64_t match_free(Group g) {
+    return (uint32_t)_mm_movemask_epi8(g._bytes);
+}
 
 /** A mask of the full slots, the bytes with bit 7 clear. */
-inline uint64_t match_full(Group g) { return match_free(g) ^ 0xFFFF; }    // 0xFFFF: a mark for each of the 16 slots
+inline uint64_t match_full(Group g) {
+    return match_free(g) ^ 0xFFFF;    // 0xFFFF: a mark for each of the 16 slots
+}
 
 /** The slot in the group of `mask`'s lowest mark; `mask` is not 0. `mask & (mask - 1)` drops that mark. */
-inline size_t lowest(uint64_t mask) { return (size_t)__builtin_ctzll(mask); }
+inline size_t lowest(uint64_t mask) {
+    return (size_t)__builtin_ctzll(mask);
+}

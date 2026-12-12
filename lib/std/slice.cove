@@ -40,7 +40,9 @@ impl<T> Slice<T> {
      * line of the call, and aborts. `s[i]` is `*s.at(i)`. Cove prints each call as one of `_at` with the call's place.
      * It costs an add and a compare, which clang removes in a loop up to `len`.
      */
-    inline T *at(size_t i) const { return self._at(i, "", 0); }
+    inline T *at(size_t i) const {
+        return self._at(i, "", 0);
+    }
 
     /** `at`, with the place of the call, a file and a line, which Cove passes for `s.at(i)` and `s[i]`. */
     inline T *_at(size_t i, const char *file, int line) const {
@@ -57,13 +59,17 @@ impl<T> Slice<T> {
      * with the call's place. It costs an add, a subtract and a select that clang folds into the add, and two compares
      * that clang removes when it can prove the bounds.
      */
-    inline Slice<T> slice(size_t start, size_t end) const { return self._slice(start, end, "", 0); }
+    inline Slice<T> slice(size_t start, size_t end) const {
+        return self._slice(start, end, "", 0);
+    }
 
     /**
      * The elements from `start` to the end, checked as `slice` is: `s[a:]` is `s.slice_from(a)`. It costs as much as
      * `slice`.
      */
-    inline Slice<T> slice_from(size_t start) const { return self._slice(start, self.len, "", 0); }
+    inline Slice<T> slice_from(size_t start) const {
+        return self._slice(start, self.len, "", 0);
+    }
 
     /** `slice`, with the place of the call, a file and a line, which Cove passes for `s.slice(a, b)` and `s[a:b]`. */
     inline Slice<T> _slice(size_t start, size_t end, const char *file, int line) const {
@@ -84,13 +90,17 @@ impl<T> Slice<T> {
      * The same elements, read-only: a `Slice<const T>`, for a parameter that only reads. It costs a two-word copy,
      * which the C compiler removes.
      */
-    inline Slice<const T> as_const() const { return (Slice<const T>){ self.data, self.len }; }
+    inline Slice<const T> as_const() const {
+        return (Slice<const T>){ self.data, self.len };
+    }
 
     /**
      * The same elements, as a walk that leaves this slice as it is: `iter()`, as the containers have it. It costs a
      * copy of two words.
      */
-    inline Slice<T> iter() const { return *self; }
+    inline Slice<T> iter() const {
+        return *self;
+    }
 
     /**
      * Takes the first element off: its address, with `data` and `len` moved past it, or null when the slice is empty.

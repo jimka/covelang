@@ -25,17 +25,23 @@ struct Handle<T> {
 
 impl<T> Handle<T> {
     /** Whether this is the null handle. It costs a compare. */
-    bool is_null() const { return self._id == 0; }
+    bool is_null() const {
+        return self._id == 0;
+    }
 
     /** The slot's index; UINT32_MAX for the null handle. It costs a subtraction. */
-    uint32_t index() const { return self._id - 1; }
+    uint32_t index() const {
+        return self._id - 1;
+    }
 }
 
 impl<T> ops::Eq for Handle<T> {
     /**
      * Whether both name the same slot, or both are null. It is what `==` and `!=` call on handles, and costs a compare.
      */
-    bool equals(const Self *other) const { return self._id == other._id; }
+    bool equals(const Self *other) const {
+        return self._id == other._id;
+    }
 }
 
 /** One slot of a pool, internal: the item, or, once removed, the link to the next free slot. */
@@ -59,20 +65,28 @@ struct Pool<T> {
 
 impl<T> Pool<T> {
     /** An empty pool that allocates from alloc, mem::heap when it is null. It costs a copy and a few stores. */
-    static Self make(const Allocator *alloc) { return (Self){ ._slots = List<_Slot<T>>::make(alloc) }; }
+    static Self make(const Allocator *alloc) {
+        return (Self){ ._slots = List<_Slot<T>>::make(alloc) };
+    }
 
     /** The items in use. It costs a read of the count. */
-    size_t len() const { return self._len; }
+    size_t len() const {
+        return self._len;
+    }
 
     /**
      * The address of h's item, read-only, valid until an add grows the slots or the pool is freed. Only debug builds
      * check that h names a slot; a stale handle gives whatever lives there now. It costs a read of the slots' pointer
      * and an address computation; debug builds add a compare.
      */
-    const T *at(Handle<T> h) const { return &self._slots.at((size_t)h._id - 1)._item; }
+    const T *at(Handle<T> h) const {
+        return &self._slots.at((size_t)h._id - 1)._item;
+    }
 
     /** The address of h's item, writable; valid and checked as for `at`. It costs as much as `at`. */
-    T *at_mut(Handle<T> h) { return &self._slots.at_mut((size_t)h._id - 1)._item; }
+    T *at_mut(Handle<T> h) {
+        return &self._slots.at_mut((size_t)h._id - 1)._item;
+    }
 
     /**
      * Puts x in the slot removed last, else in a new one, and returns its handle; the null handle, an Error and no

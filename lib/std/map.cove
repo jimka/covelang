@@ -94,13 +94,17 @@ impl _Table {
     }
 
     /** The entries the table holds before an insert can allocate. Internal to maps and sets. */
-    inline size_t capacity() const { return self.len + self.growth_left; }
+    inline size_t capacity() const {
+        return self.len + self.growth_left;
+    }
 
     /**
      * The full and deleted slots a table of `cap` slots allows: 7/8 of them, so at least one slot in eight stays
      * `EMPTY` and every probe ends. Internal to maps and sets.
      */
-    static inline size_t max_len(size_t cap) { return cap - cap / 8; }
+    static inline size_t max_len(size_t cap) {
+        return cap - cap / 8;
+    }
 
     /** The first `EMPTY` or `DELETED` slot on `hash`'s probe sequence; `cap` is not 0. Internal to maps and sets. */
     inline size_t free_slot(uint64_t hash) const {
@@ -283,13 +287,19 @@ struct Map<K: hash::Hash + ops::Eq, V> {
 
 impl<K: hash::Hash + ops::Eq, V> Map<K, V> {
     /** An empty map that allocates from `alloc`, or `mem::heap` when it is null. It costs a few stores. */
-    static Self make(const Allocator *alloc) { return (Self){ ._table = { .alloc = alloc } }; }
+    static Self make(const Allocator *alloc) {
+        return (Self){ ._table = { .alloc = alloc } };
+    }
 
     /** The entries. It costs a read. */
-    size_t len() const { return self._table.len; }
+    size_t len() const {
+        return self._table.len;
+    }
 
     /** The entries the map holds before an insert can allocate. It costs an add. */
-    size_t capacity() const { return self._table.capacity(); }
+    size_t capacity() const {
+        return self._table.capacity();
+    }
 
     /**
      * The address of `key`'s value, read-only, or null when it is not there; valid until an insert that allocates,
@@ -386,27 +396,37 @@ impl<K: hash::Hash + ops::Eq, V> Map<K, V> {
      * `Allocator::allocate` and `Allocator::free`, a `memset` of one byte per slot, a load of each group of the old
      * control bytes, and per entry a hash, a probe and a copy of the slot.
      */
-    Error reserve(size_t n) { return self._table.reserve<K>(n, sizeof(Entry<K, V>), alignof(Entry<K, V>)); }
+    Error reserve(size_t n) {
+        return self._table.reserve<K>(n, sizeof(Entry<K, V>), alignof(Entry<K, V>));
+    }
 
     /**
      * A read-only walk over the entries in slot order: `next()` gives each one's address, then null. It costs a copy of
      * six words.
      */
-    inline Iter<const Entry<K, V>> iter() const { return self._table.iter<const Entry<K, V>>(); }
+    inline Iter<const Entry<K, V>> iter() const {
+        return self._table.iter<const Entry<K, V>>();
+    }
 
     /**
      * A walk over the entries in slot order that may change them: their values, and their keys only to free them
      * before `clear` or `free`, since a changed key breaks the map. It costs as much as `iter()`.
      */
-    inline Iter<Entry<K, V>> iter_mut() { return self._table.iter<Entry<K, V>>(); }
+    inline Iter<Entry<K, V>> iter_mut() {
+        return self._table.iter<Entry<K, V>>();
+    }
 
     /** Removes every entry, keeping the capacity. It costs a `memset` of one byte per slot. */
-    void clear() { self._table.clear(); }
+    void clear() {
+        self._table.clear();
+    }
 
     /**
      * Gives the block back and leaves the map empty and reusable; a second free does nothing. It frees only the block:
      * free keys and values that own memory first, through `iter_mut`. It costs `Allocator::free` when it holds a block,
      * then a few stores.
      */
-    void free() { self._table.free(sizeof(Entry<K, V>), alignof(Entry<K, V>)); }
+    void free() {
+        self._table.free(sizeof(Entry<K, V>), alignof(Entry<K, V>));
+    }
 }
