@@ -18,6 +18,17 @@ cp "$repo/tools/docs/gen_api.py" "$root/tools/docs/"
 gen=("python3" "-B" "$root/tools/docs/gen_api.py")
 
 cat >"$root/lib/std/geo.cove" <<'COVE'
+/**
+ * Points on a grid.
+ *
+ * Example:
+ * ```cove
+ * import std::geo { Point };
+ * ```
+ *
+ * See: spec 2.1.
+ */
+
 /** A point on the grid. */
 struct Point {
     int x;    // across
@@ -25,19 +36,45 @@ struct Point {
 }
 
 impl Point {
-    /** The sum of `x` and `y`, which `sum` names and `Point::scaled` keeps. */
+    /**
+     * The sum of `x` and `y`, which `sum` names and `Point::scaled` keeps.
+     *
+     * Returns:
+     * - `int`: the sum.
+     */
     int sum() const { return self.x + self.y; }
 
-    /** This point times k. */
+    /**
+     * This point times k.
+     *
+     * Parameters:
+     * - `k`: the factor.
+     *
+     * Returns:
+     * - `Point`: the product.
+     */
     Point scaled(int k) const { return (Point){ self.x * k, self.y * k }; }
 }
 
 impl Point {
-    /** The difference of `x` and `y`. */
+    /**
+     * The difference of `x` and `y`.
+     *
+     * Returns:
+     * - `int`: the difference.
+     */
     int diff() const { return self.x - self.y; }
 }
 
-/** Twice the sum of `p`, by `Point::sum`. */
+/**
+ * Twice the sum of `p`, by `Point::sum`.
+ *
+ * Parameters:
+ * - `p`: the point.
+ *
+ * Returns:
+ * - `int`: twice its sum.
+ */
 int twice(Point p) { return 2 * p.sum(); }
 
 /**
@@ -62,10 +99,20 @@ int twice(Point p) { return 2 * p.sum(); }
  */
 Point step(Point p, int k) { return (Point){ p.x + k, p.y }; }
 
-/** Not listed: a static. */
+/**
+ * Not listed: a static.
+ *
+ * Returns:
+ * - `int`: 0.
+ */
 static int hidden(void) { return 0; }
 
-/** Not listed: an internal name. */
+/**
+ * Not listed: an internal name.
+ *
+ * Returns:
+ * - `int`: 0.
+ */
 int _internal(void) { return hidden(); }
 
 /**
@@ -76,9 +123,21 @@ struct [[gnu::aligned(16)]] Box {
     int w;    // wide
 }
 
-/** Something with an area. */
+/**
+ * Something with an area.
+ *
+ * Example:
+ * ```cove
+ * impl Area for Point {}
+ * ```
+ */
 trait Area {
-    /** The area, in square units. */
+    /**
+     * The area, in square units.
+     *
+     * Returns:
+     * - `int`: the area.
+     */
     int area() const;
 }
 
@@ -117,15 +176,46 @@ cat >"$root/lib/std/shape.cove" <<'COVE'
 
 /**
  * Shapes on the grid, from `std::geo`'s `Point`.
+ *
+ * Example:
+ * ```cove
+ * import std::shape { origin };
+ * ```
+ *
+ * See: spec 2.1.
  */
 import std::geo { Point };
 
 export { Point };
 
-/** The point at 0, 0. */
+/**
+ * The point at 0, 0.
+ *
+ * Returns:
+ * - `Point`: the origin.
+ */
 Point origin(void) { return (Point){ 0, 0 }; }
 COVE
-printf '/** One. */\nint one(void) { return 1; }\n' >"$root/lib/top.cove"
+cat >"$root/lib/top.cove" <<'COVE'
+/**
+ * A module directly under lib/.
+ *
+ * Example:
+ * ```cove
+ * import top;
+ * ```
+ *
+ * See: spec 2.1.
+ */
+
+/**
+ * One.
+ *
+ * Returns:
+ * - `int`: 1.
+ */
+int one(void) { return 1; }
+COVE
 
 "${gen[@]}" "$COVE"
 page=$root/docs/api/std/geo.md
@@ -144,9 +234,9 @@ grep -qxF 'Twice the sum of `p`, by [`Point::sum`](#Point.sum).' "$page"
 # The sectioned layout and a fenced example pass: a list's items, a continuation line among them, and a fence each get
 # the blank line Python-Markdown needs above them, and a fence keeps its lines' indentation, `*`, `<` and blank lines,
 # its code spans unlinked.
-[ "$(grep -A2 -xF 'Parameters:' "$page")" = $'Parameters:\n\n- `p`: where to start.' ]
-[ "$(grep -A3 -F -- '- `k`' "$page")" = $'- `k`: how far, in steps of one,\neither way.\n\nReturns:' ]
-[ "$(grep -A2 -xF 'Example:' "$page")" = $'Example:\n\n```cove' ]
+[ "$(grep -B2 -xF -- '- `p`: where to start.' "$page")" = $'Parameters:\n\n- `p`: where to start.' ]
+[ "$(grep -A3 -F -- '- `k`: how far' "$page")" = $'- `k`: how far, in steps of one,\neither way.\n\nReturns:' ]
+[ "$(grep -B3 -xF 'int *p = nullptr;' "$page")" = $'Example:\n\n```cove\nint *p = nullptr;' ]
 grep -qxF '    return a < b;    // see `Point::sum`' "$page"
 # A function of a trait impl shows its own doc comment, if any, then its trait function's after a line naming it.
 [ "$(grep -A6 -F '`Point::Area::area`' "$page")" = \
@@ -166,10 +256,8 @@ grep -qxF '    return a < b;    // see `Point::sum`' "$page"
 grep -qxF 'struct [[gnu::aligned(16)]] Box' "$page"
 grep -qxF 'A box as wide as `w <' "$page"
 grep -qxF 'The names it passes on from other modules: [`Point`](geo.md#Point).' "$root/docs/api/std/shape.md"
-# A module doc comment follows the page's title, its code spans linked as its file names them; a file whose first
-# comment is a declaration's has none.
+# A module doc comment follows the page's title, its code spans linked as its file names them.
 [ "$(sed -n 5p "$root/docs/api/std/shape.md")" = 'Shapes on the grid, from [`std::geo`](geo.md)'"'"'s [`Point`](geo.md#Point).' ]
-[ "$(sed -n 5p "$page")" = 'The public declarations of [lib/std/geo.cove](https://github.com/jimka/covelang/blob/main/lib/std/geo.cove), with their doc comments.' ]
 # A module directly under lib/ has a page of its own.
 grep -qxF '## <a id="one"></a>`one`' "$root/docs/api/top.md"
 grep -qF '[`std::geo`](std/geo.md)' "$root/docs/api/README.md"
@@ -185,21 +273,22 @@ fails 'docs/api/std/geo.md is stale' "${gen[@]}" --check "$COVE"
 [[ $stderr == *'Run `make api-docs` to write docs/api/ from lib/.'* ]]
 
 # A doc comment that Markdown would read as HTML stops the generator at its line.
-sed -i 's|/\*\* This point times k. \*/|/** This point times k, a Point<int>. */|' "$root/lib/std/geo.cove"
-fails 'lib/std/geo.cove:11: the doc comment of Point::scaled holds' "${gen[@]}" "$COVE"
+line=$(grep -n '^     \* This point times k\.$' "$root/lib/std/geo.cove" | cut -d: -f1)
+sed -i 's|^     \* This point times k\.$|     * This point times k, a Point<int>.|' "$root/lib/std/geo.cove"
+fails "lib/std/geo.cove:$line: the doc comment of Point::scaled holds" "${gen[@]}" "$COVE"
 sed -i 's|, a Point<int>||' "$root/lib/std/geo.cove"
 
 # So does a line that Markdown would read as a list item or a heading.
 cp "$root/lib/std/geo.cove" geo.cove
-sed -i 's|/\*\* Twice the sum of `p`, by `Point::sum`. \*/|/** Twice the sum of `p`,\n - by `Point::sum`. */|' \
+sed -i 's|^ \* Twice the sum of `p`, by `Point::sum`\.$| * Twice the sum of `p`,\n - by `Point::sum`.|' \
     "$root/lib/std/geo.cove"
 line=$(grep -n '^ - by' "$root/lib/std/geo.cove" | cut -d: -f1)
 fails "lib/std/geo.cove:$line: the doc comment of twice holds '-'" "${gen[@]}" "$COVE"
 
 # A code span ends with its paragraph, so a stray backtick cannot hide what follows a blank line.
 cp geo.cove "$root/lib/std/geo.cove"
-stray='/** Twice the sum of ` alone.\n *\n * Then <b> by `Point::sum`. */'
-sed -i "s|/\\*\\* Twice the sum of \`p\`, by \`Point::sum\`. \\*/|$stray|" "$root/lib/std/geo.cove"
+stray=' * Twice the sum of ` alone.\n *\n * Then <b> by `Point::sum`.'
+sed -i "s|^ \\* Twice the sum of \`p\`, by \`Point::sum\`\\.\$|$stray|" "$root/lib/std/geo.cove"
 line=$(grep -n '^ \* Then <b>' "$root/lib/std/geo.cove" | cut -d: -f1)
 fails "lib/std/geo.cove:$line: the doc comment of twice holds '<'" "${gen[@]}" "$COVE"
 cp geo.cove "$root/lib/std/geo.cove"
@@ -209,9 +298,10 @@ cp geo.cove "$root/lib/std/geo.cove"
 # stops TEXT FROM TO AT: with the line ` * FROM` of `step`'s doc comment replaced by ` * TO`, the generator stops with
 # TEXT at the line ` * AT`.
 stops() {
-    local from at
-    from=$(grep -nxF " * $2" "$root/lib/std/geo.cove" | cut -d: -f1)
-    at=$(grep -nxF " * $4" "$root/lib/std/geo.cove" | cut -d: -f1)
+    local start from at
+    start=$(grep -nxF ' * The point `k` steps along.' "$root/lib/std/geo.cove" | cut -d: -f1)
+    from=$(awk -v start="$start" -v line=" * $2" 'NR > start && $0 == line { print NR; exit }' "$root/lib/std/geo.cove")
+    at=$(awk -v start="$start" -v line=" * $4" 'NR > start && $0 == line { print NR; exit }' "$root/lib/std/geo.cove")
     sed -i "${from}s|.*| * $3|" "$root/lib/std/geo.cove"
     fails "lib/std/geo.cove:$at: the doc comment of step $1" "${gen[@]}" "$COVE"
     cp geo.cove "$root/lib/std/geo.cove"
@@ -220,6 +310,18 @@ stops 'opens a fence with no language' '```cove' '```' '```cove'
 stops 'opens a fence that does not close' '```' 'done' '```cove'
 stops "holds '-', a list item outside a Parameters: or Returns: section" 'Returns:' 'See:' '- `Point`: the point reached.'
 stops "holds '#'" 'Example:' '# Example' 'Example:'
+
+# Before it writes or checks a page, it checks the layout of every doc comment of lib/, as --doc-format does, and stops
+# with the faults: a function's missing Returns: section, and a module whose first comment is a declaration's, so that
+# it has no module doc comment.
+cp "$root/lib/top.cove" top.cove
+sed -i '/^ \* Returns:$/,/^ \* - `int`: 1\.$/d' "$root/lib/top.cove"
+line=$(grep -n '^int one' "$root/lib/top.cove" | cut -d: -f1)
+fails "lib/top.cove:$line: one: no Returns: section, for int" "${gen[@]}" "$COVE"
+cp top.cove "$root/lib/top.cove"
+sed -i '1,/^ \*\/$/d' "$root/lib/std/geo.cove"
+fails 'lib/std/geo.cove:1: std::geo: no module doc comment' "${gen[@]}" --check "$COVE"
+cp geo.cove "$root/lib/std/geo.cove"
 
 # A package cove cannot get stops it with cove's error, which make test reports as a SKIP.
 printf 'import c "absent.h" pkg "cove-test-absent-package";\n' >"$root/lib/std/absent.cove"

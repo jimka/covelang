@@ -33,8 +33,9 @@
 #   tools/docs/prose_check.py  with python3, must print tests/docs/expected.txt for before.md and after.md, lost.txt
 #                              with --before, and keep everything of a file compared with itself
 #   tools/style_check.py  with python3, must print tests/style/expected.txt for bad.cove, nothing for good.cove or lib/
-#   tools/docs/gen_api.py  with python3, must write docs/api/ as it is committed, and every Example: block of lib/'s
-#                          doc comments must build as a module of one project (--examples), each a SKIP line instead
+#   tools/docs/gen_api.py  with python3, must find every doc comment of lib/ in its layout (--doc-format) and write
+#                          docs/api/ as it is committed, and every Example: block of lib/'s doc comments must build
+#                          as a module of one project (--examples), each a SKIP line instead
 #                          when cove reports that pkg-config cannot give a package a module of lib/ requires, and pass
 #                          its docstrings' examples (python3 -m doctest)
 #   README.md, docs/*.md, docs/*/*.md  every fence names its language, and each whole-file ```cove block compiles
@@ -557,7 +558,8 @@ report_gen_api_failure() {
     fi
 }
 
-# The API reference, docs/api/, is what tools/docs/gen_api.py writes from lib/.
+# The API reference, docs/api/, is what tools/docs/gen_api.py writes from lib/, after it finds every doc comment there
+# in its layout.
 check_api_docs() {
     if python3 tools/docs/gen_api.py --check "$COVE" </dev/null >"$work/stderr" 2>&1; then
         report_pass api-docs
