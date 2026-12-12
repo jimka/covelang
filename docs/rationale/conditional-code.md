@@ -5,9 +5,13 @@ libclang, the front end of the C compiler, decides which lines a file's `#if`s k
 ```cove
 // pick.cove
 #ifdef FAST
-int pick() { return 1; }
+int pick() {
+    return 1;
+}
 #else
-int pick() { return 2; }
+int pick() {
+    return 2;
+}
 #endif
 ```
 ```c

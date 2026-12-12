@@ -9,6 +9,7 @@ import std::types;
 
 int match(const uint8_t *ctrl, uint8_t h2) {
     __m128i group = _mm_loadu_si128((const __m128i *)ctrl);
+
     return _mm_movemask_epi8(_mm_cmpeq_epi8(group, _mm_set1_epi8((char)h2)));
 }
 ```

@@ -69,7 +69,9 @@ struct Person {
 }
 
 impl ops::Ord for Person {
-    inline int compare(const Self *other) const { return (self.age > other.age) - (self.age < other.age); }
+    inline int compare(const Self *other) const {
+        return (self.age > other.age) - (self.age < other.age);
+    }
 }
 
 int main() {
@@ -109,14 +111,20 @@ struct Person {
 }
 
 impl ops::Ord for Person {
-    inline int compare(const Self *other) const { return self.name.compare(other.name); }
+    inline int compare(const Self *other) const {
+        return self.name.compare(other.name);
+    }
 }
 
 /** The order of two people by age. */
-static int by_age(const Person *a, const Person *b) { return (a->age > b->age) - (a->age < b->age); }
+static int by_age(const Person *a, const Person *b) {
+    return (a->age > b->age) - (a->age < b->age);
+}
 
 /** The order of a person's age and an age. */
-static int age_is(const Person *p, const int *age) { return (p->age > *age) - (p->age < *age); }
+static int age_is(const Person *p, const int *age) {
+    return (p->age > *age) - (p->age < *age);
+}
 
 people.as_slice_mut().sort();    // people is a List<Person>; by name
 Slice<Person> all = people.as_slice_mut();

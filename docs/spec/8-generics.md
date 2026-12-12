@@ -3,8 +3,14 @@
 A generic function or struct takes type parameters, and each use names its type arguments. Each list of type arguments gets its own copy in the generated C (8.5), so a generic costs what the same code written by hand for each type costs, and nothing at run time.
 
 ```cove
-T max<T>(T a, T b, bool (*less)(T, T)) { return less(a, b) ? b : a; }
-struct Stack<T> { T items[4]; size_t count; }
+T max<T>(T a, T b, bool (*less)(T, T)) {
+    return less(a, b) ? b : a;
+}
+
+struct Stack<T> {
+    T items[4];
+    size_t count;
+}
 
 Stack<int> s = {};
 int m = max<int>(3, 5, less_int);
@@ -156,13 +162,32 @@ An impl of a generic struct is either generic, for every instance, or for one in
 
 ```cove
 impl<T> Stack<T> {
-    static Stack<T> new() { Stack<T> s = {}; return s; }
-    void push(T x) { self.items[self.count++] = x; }
-    Stack<U> map<U>(U (*f)(T)) { … }
+    static Stack<T> new() {
+        Stack<T> s = {};
+
+        return s;
+    }
+
+    void push(T x) {
+        self.items[self.count++] = x;
+    }
+
+    Stack<U> map<U>(U (*f)(T)) {
+        …
+    }
 }
 
-impl Stack<int> { int total() { … } }             // one instance
-impl Show for Stack<int> { void show() { … } }    // a trait impl on one instance
+impl Stack<int> {    // one instance
+    int total() {
+        …
+    }
+}
+
+impl Show for Stack<int> {    // a trait impl on one instance
+    void show() {
+        …
+    }
+}
 
 Stack<int> s = Stack<int>::new();
 s.push(3);
@@ -202,11 +227,30 @@ Stack<double> h = s.map<double>(half);
 ```cove
 import std::ops;
 
-T max<T: ops::Ord>(T a, T b) { return a < b ? b : a; }
-struct Sorted<T: ops::Ord> { T items[8]; size_t count; }
-impl<T: ops::Ord> Sorted<T> { void insert(T x) { … } }
-impl<T: ops::Eq> ops::Eq for Stack<T> { bool equals(const Self *other) const { … } }
-trait Mapper { U apply<U>(U (*f)(int)); }
+T max<T: ops::Ord>(T a, T b) {
+    return a < b ? b : a;
+}
+
+struct Sorted<T: ops::Ord> {
+    T items[8];
+    size_t count;
+}
+
+impl<T: ops::Ord> Sorted<T> {
+    void insert(T x) {
+        …
+    }
+}
+
+impl<T: ops::Eq> ops::Eq for Stack<T> {
+    bool equals(const Self *other) const {
+        …
+    }
+}
+
+trait Mapper {
+    U apply<U>(U (*f)(int));
+}
 ```
 
 A bound names a trait (3.3), possibly through its module; anything else is an error.
@@ -262,9 +306,17 @@ Such a function is generic: `p.apply<double>(half)` and `Mapper::apply<double>(&
 The standard module `std::ops` declares six traits, whose functions give structs and bounded type parameters C's operators:
 
 ```cove
-trait Eq  { bool equals(const Self *other) const; }
-trait Ord { int compare(const Self *other) const; }
-trait Add { Self add(const Self *other) const; }    // Sub, Mul and Div alike: sub, mul, div
+trait Eq {
+    bool equals(const Self *other) const;
+}
+
+trait Ord {
+    int compare(const Self *other) const;
+}
+
+trait Add {
+    Self add(const Self *other) const;    // Sub, Mul and Div alike: sub, mul, div
+}
 ```
 
 | Operator | Trait | Lowering of `a op b` | Type |

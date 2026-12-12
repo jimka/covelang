@@ -10,6 +10,7 @@ import std::types;
 
 int main() {
     io::printf("%d\n", twise(INT_MAX));     // 'twise' is not declared
+
     return geo::twice(1, 2);                // 'geo::twice' takes 1 argument, but 2 were given
 }
 ```

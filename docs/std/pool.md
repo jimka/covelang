@@ -87,8 +87,8 @@ It prints:
 Removing an item frees its slot for the next `add` and moves no other item:
 
 ```cove
-p.remove(h);                          // h's slot goes on the free list; h and its copies are now stale
-Handle<Node> g, Error e = p.add(x);   // reuses h's slot: g == h is true, and p.at(h) reads x
+p.remove(h);                           // h's slot goes on the free list; h and its copies are now stale
+Handle<Node> g, Error e = p.add(x);    // reuses h's slot: g == h is true, and p.at(h) reads x
 ```
 
 The methods of `Handle<T>` and `Pool<T>` are generic, so each module that uses them holds `static` copies (spec 8.5).

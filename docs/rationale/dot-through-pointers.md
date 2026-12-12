@@ -4,7 +4,10 @@
 
 ```cove
 // pointers.cove
-struct Node { int value; struct Node *next; }
+struct Node {
+    int value;
+    struct Node *next;
+}
 
 int second(Node **head) {
     return head.next.value;

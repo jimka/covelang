@@ -10,6 +10,7 @@ A function can list several result types, `(int, int) divmod(…)`, and a caller
 
 int main() {
     int q, int r = divmod(7, 2);
+
     return q + r - 4;
 }
 ```

@@ -4,8 +4,15 @@ In a brace list, each nested struct, union, array or vector has its own braces. 
 
 ```cove
 // braces.cove
-struct Entry { const char *key; int value; }
-struct Table { Entry first; int count; }
+struct Entry {
+    const char *key;
+    int value;
+}
+
+struct Table {
+    Entry first;
+    int count;
+}
 
 Table table = { { "one", 1 }, 1 };
 Table empty = {0};

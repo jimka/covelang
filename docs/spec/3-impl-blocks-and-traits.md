@@ -3,11 +3,18 @@
 Impl blocks attach functions to struct types, either directly (inherent impls) or as an implementation of a trait. All calls lower to direct calls of ordinary C functions; there is no dispatch at runtime.
 
 ```cove
-struct Counter { int n; }
+struct Counter {
+    int n;
+}
 
 impl Counter {                          // inherent impl
-    static Counter new() { return (Counter){ 0 }; }
-    int get() { return self->n; }
+    static Counter new() {
+        return (Counter){ 0 };
+    }
+
+    int get() {
+        return self->n;
+    }
 }
 
 trait Incrementable {
@@ -16,13 +23,18 @@ trait Incrementable {
 }
 
 impl Incrementable for Counter {        // trait impl
-    void inc(int by) { self->n += by; }
-    static Self zero() { return Counter::new(); }
+    void inc(int by) {
+        self->n += by;
+    }
+
+    static Self zero() {
+        return Counter::new();
+    }
 }
 
-Counter c = Counter::new();   // Counter__new()
-c.inc(2);                     // Counter__Incrementable__inc(&c, 2)
-int n = c.get();              // Counter__get(&c)
+Counter c = Counter::new();    // Counter__new()
+c.inc(2);                      // Counter__Incrementable__inc(&c, 2)
+int n = c.get();               // Counter__get(&c)
 ```
 
 ## 3.1 Methods and static functions
@@ -112,11 +124,16 @@ import c "stdio.h";
 import c "time.h";
 
 impl FILE {
-    void line(const char *text) { fputs(text, self); fputc('\n', self); }
+    void line(const char *text) {
+        fputs(text, self);
+        fputc('\n', self);
+    }
 }
 
 impl struct tm {
-    int year() { return self.tm_year + 1900; }
+    int year() {
+        return self.tm_year + 1900;
+    }
 }
 
 stdout.line("hi");       // main__FILE__line(stdout, "hi") in module main
@@ -133,15 +150,38 @@ stdout.line("hi");       // main__FILE__line(stdout, "hi") in module main
 An impl block may also attach to a built-in arithmetic type or a pointer type, which then has methods and may implement traits, so it meets user bounds (8.7):
 
 ```cove
-impl int { int squared() { return *self * *self; } }
-impl size_t { size_t doubled() { return *self * 2; } }
-impl char * { size_t len() { return strlen(*self); } }
+impl int {
+    int squared() {
+        return *self * *self;
+    }
+}
 
-trait Hash { size_t hash(); }
-impl Hash for const char * { size_t hash() { … } }
+impl size_t {
+    size_t doubled() {
+        return *self * 2;
+    }
+}
 
-int n = 6;    n.squared();          // main__int__squared(&n)
-char *s = …;  s.len();              // main__char_ptr__len(&s)
+impl char * {
+    size_t len() {
+        return strlen(*self);
+    }
+}
+
+trait Hash {
+    size_t hash();
+}
+
+impl Hash for const char * {
+    size_t hash() {
+        …
+    }
+}
+
+int n = 6;
+n.squared();    // main__int__squared(&n)
+char *s = …;
+s.len();        // main__char_ptr__len(&s)
 ```
 
 - **Allowed types:** an unqualified built-in arithmetic type (`bool`, the `char` types, the integer types, `int128_t` and `uint128_t` included (7.10), `float`, `double`, `long double`), a vector type (7.11), or an unqualified pointer to one, or an unqualified pointer to a built-in type, qualified or not, `void` included, to a struct or instance, or to another such pointer. Pointers to unions, functions, arrays and enums, `_BitInt` and `_Complex` are left out. Any other type is an error: `impl const int`, `impl char *const`, `impl void`, `impl int (*)(int)`, `impl _BitInt(8)`, and `impl U *` for a union `U`.

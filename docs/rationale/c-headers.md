@@ -7,7 +7,10 @@
 import c "stdio.h";
 
 impl FILE {
-    void line(const char *text) { fputs(text, self); fputc('\n', self); }
+    void line(const char *text) {
+        fputs(text, self);
+        fputc('\n', self);
+    }
 }
 
 int main() {

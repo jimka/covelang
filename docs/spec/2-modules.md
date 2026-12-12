@@ -5,22 +5,26 @@ Each `.cove` file is one module, named by its path relative to the directory it 
 An entry file named on the command line whose name does not end in `.cove`, such as a script ([Building Cove programs](../build/commands.md#scripts)), is the module `main`: it is named as if it were `main.cove` in its directory.
 
 ```cove
-import geometry;                    // geometry.cove
-import net::http;                   // net/http.cove
-import net::tls as t;               // alias, see 2.5
-import io { print, Writer as W };   // selective import, Writer renamed W
-import shapes { * };                // every name shapes exports, unqualified, see 2.5
+import geometry;                     // geometry.cove
+import net::http;                    // net/http.cove
+import net::tls as t;                // alias, see 2.5
+import io { print, Writer as W };    // selective import, Writer renamed W
+import shapes { * };                 // every name shapes exports, unqualified, see 2.5
 import text::format;
 import text::style { Color };
 import c "stdio.h";                 // C header, see 2.4
 import c "zlib.h" link "z";        // C header and library, see 2.4
 import c "png.h" pkg "libpng";     // C header and pkg-config package, see 2.4
 import c "lw.h" { __lw_word };      // C header, exposing a name with '__', see 2.4
+
 export text::format;                // pass on a module, see 2.2
 export { Color };                   // pass on a name, see 2.2
 export c "zlib.h";                  // pass on a C header, see 2.2
 
-struct Point { float x; float y; }
+struct Point {
+    float x;
+    float y;
+}
 ```
 
 ## 2.1 Placement rule
@@ -47,9 +51,13 @@ The import section may also hold, as the file's first line, an interpreter line:
 ```cove
 // in shapes.cove
 import shapes::circle;              // shapes/circle.cove: struct Circle and its impl
+
 export shapes::circle;
 
-struct Rect { float w; float h; }
+struct Rect {
+    float w;
+    float h;
+}
 
 // in main.cove
 import shapes;
@@ -62,6 +70,7 @@ float a = c.area();                 // the impl of shapes::circle is in scope th
 ```cove
 // in streams.cove
 import std::libc::io { FILE, stdout, EOF };
+
 export { FILE, stdout, EOF };       // passes on these three names only
 
 // in main.cove
@@ -70,6 +79,7 @@ import streams;
 int main() {
     FILE *out = stdout;             // visible unqualified, and as streams::stdout
     streams::printf("hi\n");        // error: module 'streams' has no declaration named 'printf'
+
     return streams::EOF < 0 ? 0 : 1;
 }
 ```
@@ -77,6 +87,7 @@ int main() {
 ```cove
 // in zlib.cove, a binding module
 import c "zlib.h" link "z";
+
 export c "zlib.h";
 
 // in gz.cove, which passes on one name of the header

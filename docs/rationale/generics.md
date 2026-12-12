@@ -6,7 +6,10 @@ A generic function or struct takes type parameters, `max<T>` or `struct Stack<T>
 // stack.cove
 import std::types;
 
-struct Stack<T> { T items[4]; size_t count; }
+struct Stack<T> {
+    T items[4];
+    size_t count;
+}
 
 void push<T>(Stack<T> *s, T value) {
     s->items[s->count] = value;
@@ -53,15 +56,24 @@ A bound, `T: ops::Ord`, lets a body use what a trait declares. Cove still checks
 // order.cove
 import std::ops;
 
-struct Point { int x; int y; }
-
-impl ops::Ord for Point {
-    int compare(const Self *other) const { return self.x < other.x ? -1 : self.x > other.x; }
+struct Point {
+    int x;
+    int y;
 }
 
-T max<T: ops::Ord>(T a, T b) { return a < b ? b : a; }
+impl ops::Ord for Point {
+    int compare(const Self *other) const {
+        return self.x < other.x ? -1 : self.x > other.x;
+    }
+}
 
-Point later(Point p, Point q) { return max<Point>(p, q); }
+T max<T: ops::Ord>(T a, T b) {
+    return a < b ? b : a;
+}
+
+Point later(Point p, Point q) {
+    return max<Point>(p, q);
+}
 ```
 ```c
 // generated C, abridged
@@ -89,11 +101,21 @@ A parameter written `inline` gives each function that a call passes there a copy
 
 ```cove
 // apply.cove
-int twice_of<T>(T x, inline int (*f)(T)) { return 2 * f(x); }
+int twice_of<T>(T x, inline int (*f)(T)) {
+    return 2 * f(x);
+}
 
-int plus_one(int x) { return x + 1; }
-int plus_two(int x) { return x + 2; }
-int both(int x) { return twice_of<int>(x, plus_one) + twice_of<int>(x, plus_two); }
+int plus_one(int x) {
+    return x + 1;
+}
+
+int plus_two(int x) {
+    return x + 2;
+}
+
+int both(int x) {
+    return twice_of<int>(x, plus_one) + twice_of<int>(x, plus_two);
+}
 ```
 ```c
 // generated C, abridged

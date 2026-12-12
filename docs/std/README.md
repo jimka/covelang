@@ -60,10 +60,8 @@ public declaration of each module, with its signature, its doc comment and its c
 - Zero cost: a wrapper is its C call and a test of the C result, which turns a failure into an `Error`; it checks,
   locks or allocates nothing more, and you import only what you use. A wrapper that takes a path also copies it
   (Paths, below), the one thing it does beyond its C call.
-- Names: a type (struct, union, enum, typedef or trait) is CamelCase, as `File` and `Mode` are; a function, method,
-  variable, parameter or module is lowercase snake_case, as `open_file`, `write_line` and `std::libc::io` are; an
-  enumerator or `constexpr` constant is uppercase, as `READ`, `FROM_START` and `NOT_FOUND` are. A C name
-  keeps C's spelling (`FILE`, `size_t`), and a wrapper is named for what it does, not for the C call it makes.
+- Names: as [the naming rules](../conventions.md#names) give them. A C name keeps C's spelling (`FILE`, `size_t`),
+  and a wrapper is named for what it does, not for the C call it makes.
 - Internal names: a name that programs are not meant to use is `static` where Cove allows it, and a constant is a
   `static constexpr` object, which copies may use (spec 7.5). Otherwise it starts with `_`: a function, method or
   variable that a copy of the module's `inline` or generic code, another std module or a target file uses, every
@@ -115,14 +113,7 @@ public declaration of each module, with its signature, its doc comment and its c
 - Every module is one more header context to read when the header cache misses, and a module with nothing to
   compile adds no C file.
 - Doc comments: every declaration has one, module-level declarations, impl functions, trait functions, fields and
-  enumerators, statics and `_` fields included, which the VS Code extension shows on hover and in completion
-  ([editors](../editors/checking-and-navigation.md#navigation-hover-and-colours)). It is a `/** … */` block directly above the declaration, or,
-  for a field, an enumerator or a one-line declaration in a group (a typedef), a `//`
-  comment at the end of its line. Its first sentence says what the symbol is or does, for its caller; the contract
-  follows: what it returns on failure, who owns what, how long a pointer stays valid, preconditions and which builds
-  check them. Code (names, types, expressions, literals) is written in backticks, always when it holds `<`, `>` or
-  `*`. Notes on how a declaration is built go in `//` comments inside its body, or above its doc comment for a
-  declaration with no body; a comment that heads a group of declarations is a `//` comment followed by a blank line,
-  so that it is not the first declaration's doc comment. A doc comment is Markdown, which the API reference and hover
-  render: a code span that names a declaration links to it there, and the declaration's cost ends the comment, as its
-  own sentence.
+  enumerators, statics and `_` fields included, written by [the doc-comment rules](../conventions.md#doc-comments),
+  the function layout included; `tests/project/test_vscode.sh` checks that each has one. A doc comment is Markdown,
+  which the API reference and hover render: a code span that names a declaration links to it there, and the
+  declaration's cost ends the comment, as its own sentence.

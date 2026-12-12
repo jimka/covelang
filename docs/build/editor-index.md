@@ -40,7 +40,7 @@ Each line of a name holds twelve fields, separated by tabs:
 The `use` lines below and the `span` and `type` examples after them come from the index of one project, whose `source/calc.h` declares `int twice(int x);` on its line 1:
 
 ```cove
-// source/geo.cove, lines 1 to 15
+// source/geo.cove, lines 1 to 17
 /** A point on the grid. */
 struct Point {
     int x;
@@ -48,7 +48,9 @@ struct Point {
 }
 
 impl Point {
-    int first() const { return self.x; }
+    int first() const {
+        return self.x;
+    }
 
     /** The sum of the coordinates. */
     inline
@@ -75,7 +77,7 @@ For `p.sum() + twice(p.x)` on line 6 of `main.cove`, three of the lines are, wit
 
 ```text
 use|source/main.cove|6|17|1|variable|source/main.cove|5|11|struct Point|read|
-use|source/main.cove|6|19|3|method|source/geo.cove|12|9|int (const struct Point *)|call|
+use|source/main.cove|6|19|3|method|source/geo.cove|14|9|int (const struct Point *)|call|
 use|source/main.cove|6|27|5|function|source/calc.h|1|5|int (int)|call|
 ```
 
@@ -86,7 +88,7 @@ Each file's names are followed by its `block` lines, a `partial` line for each o
 A `span` line, nine fields, gives the lines of a declaration: `span`, the place of its name (for an impl block, of its head's last name segment, or its `impl` keyword in `impl int`, as its `impl` line's), its first line, the last line of its signature, its last line, the column of its first token and the column just after its signature's last token. A function's first line is that of its declaration's first token, an attribute or `static` included, its signature ends at its declarator's last token, its `)` or `const`, and it ends at its `;` or its body's `}`; a variable's signature ends before its `=`; a struct, union, enum, trait or impl block ends at its `}`, its signature before its `{`; an enumerator's signature ends after its value, or after its name when it has none; a parameter starts at its type. A C declaration that a line names has one from the extent libclang gives it, its signature as long as it is, and `0` for both columns. An editor shows a declaration from its first line to its signature's last, cut where its doc comment, the `doc` line's, starts on that line. For `sum`, with `inline` on the line above its name and its body's `}` two lines below it:
 
 ```text
-span|source/geo.cove|12|9|11|12|14|5|20
+span|source/geo.cove|14|9|13|14|16|5|20
 ```
 
 A `type` line, seven fields, gives where the type a declaration is declared with is declared, through pointers, arrays and a function's result: `type`, the place of the declaration's name, then the place of the type's declaration, a struct's, union's or enum's, a typedef's or a type parameter's, the generic struct for an instance. `auto` and `typeof` take the checked type's struct, union or enum. A declaration of a built-in type, as `int (*fp)(Point)`, whose result is `int`, has none. `self`, which Cove declares, has one at its method's `(`, which its uses target. `Self`, in a type or before `::`, names what its impl's head names, a C typedef for `impl box_t` and the C tag for `impl struct box`, and so does `self`'s line; a name whose declaration has no place takes its checked type's. A macro's use, whose type no declaration gives, has its own `type` line at its place, from the type the checker gives it, a function-like macro's call's included. For `p`, declared by `Point p = {1, 2};`:

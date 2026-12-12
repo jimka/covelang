@@ -112,7 +112,10 @@ turn; the growth step is out of line.
   exactly the fields `equals` compares ([std::hash](hash.md) has the details):
 
     ```cove
-    struct Point { int x; int y; }
+    struct Point {
+        int x;
+        int y;
+    }
 
     impl hash::Hash for Point {
         inline uint64_t hash(uint64_t seed) const {
@@ -121,7 +124,9 @@ turn; the growth step is out of line.
     }
 
     impl ops::Eq for Point {
-        inline bool equals(const Self *other) const { return self.x == other.x && self.y == other.y; }
+        inline bool equals(const Self *other) const {
+            return self.x == other.x && self.y == other.y;
+        }
     }
     ```
 

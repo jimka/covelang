@@ -4,15 +4,23 @@ A trait names functions that a type promises to provide, and an `impl Trait for 
 
 ```cove
 // speaker.cove
-trait Speak { int volume(); }
-
-struct Dog { int bark; }
-
-impl Speak for Dog {
-    int volume() { return self.bark; }
+trait Speak {
+    int volume();
 }
 
-int loud(Dog *d) { return d.volume(); }
+struct Dog {
+    int bark;
+}
+
+impl Speak for Dog {
+    int volume() {
+        return self.bark;
+    }
+}
+
+int loud(Dog *d) {
+    return d.volume();
+}
 ```
 ```c
 // generated C, abridged

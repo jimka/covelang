@@ -24,7 +24,9 @@ int main() {
 
     io::printf("b is %g %g %g %g, and %d of its lanes are below 4\n", (double)b.x, (double)b.y, (double)b.z,
                (double)b.w, -(below.x + below.y + below.z + below.w));
+
     io::printf("a Vec3f takes %zu bytes, a Vec32u8 %zu\n", sizeof(types::Vec3f), sizeof(types::Vec32u8));
+
     io::printf("int32_t reaches %d, size_t %zu, and floats near 1 are %g apart\n", INT32_MAX, SIZE_MAX,
                (double)FLT_EPSILON);
 

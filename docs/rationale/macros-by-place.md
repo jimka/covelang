@@ -10,7 +10,7 @@ import c "recap.h";
 int main() {
     int a[4] = { 10, 20, 30, 40 };
 
-    return caps::pick<int>(&a);  // 40: caps' CAP
+    return caps::pick<int>(&a);    // 40: caps' CAP
 }
 ```
 

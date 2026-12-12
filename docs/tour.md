@@ -14,6 +14,7 @@ import std::io;
 
 int main() {
     io::printf("Hello, Cove\n");
+
     return 0;
 }
 ```
@@ -51,9 +52,14 @@ Start with a vector type and a function in `geo`:
 import std::io;
 import std::libc::math;
 
-struct Vec2 { float x; float y; }
+struct Vec2 {
+    float x;
+    float y;
+}
 
-static float sq(float v) { return v * v; }      // private to geo
+static float sq(float v) {    // private to geo
+    return v * v;
+}
 
 float distance(Vec2 a, Vec2 b) {
     return sqrtf(sq(a.x - b.x) + sq(a.y - b.y));
@@ -73,6 +79,7 @@ int main() {
     geo::Vec2 a = { 0, 0 };
     geo::Vec2 b = { 3, 4 };
     io::printf("%.1f\n", geo::distance(a, b));    // 5.0
+
     return 0;
 }
 ```
@@ -80,8 +87,8 @@ int main() {
 Writing `geo::` everywhere gets tiresome, so list the names you use often:
 
 ```cove
-import geo { Vec2, distance as dist };  // geo::Vec2 still works too
-import util::mathx as mx;               // short alias for a long path
+import geo { Vec2, distance as dist };    // geo::Vec2 still works too
+import util::mathx as mx;                 // short alias for a long path
 ```
 
 `as` inside the braces renames one name: `dist(a, b)` calls `geo::distance`, and a plain `distance` is not bound.
@@ -107,13 +114,18 @@ An `impl` block attaches functions to a struct. Add one to `geo.cove`:
 
 ```cove
 impl Vec2 {
-    static Vec2 new(float x, float y) { return (Vec2){ x, y }; }
+    static Vec2 new(float x, float y) {
+        return (Vec2){ x, y };
+    }
 
-    float length() const { return sqrtf(self.x * self.x + self.y * self.y); }
+    float length() const {
+        return sqrtf(self.x * self.x + self.y * self.y);
+    }
 
     [[discardable]] Vec2 *scale(float k) {
         self.x *= k;
         self.y *= k;
+
         return self;
     }
 }
@@ -131,7 +143,7 @@ Vec2 v = Vec2::new(3, 4);       // Vec2__new(3, 4)
 float len = v.length();         // Vec2__length(&v)          5.0
 v.scale(2);                     // Vec2__scale(&v, 2)
 v.scale(2).scale(0.25f);        // chains: scale returns Vec2 *
-float l2 = Vec2::new(1, 1).length();   // a temporary is made for you
+float l2 = Vec2::new(1, 1).length();    // a temporary is made for you
 ```
 
 The comments show what each line compiles to. A method call is just a C function call with the receiver's address passed first.
@@ -141,12 +153,18 @@ The comments show what each line compiles to. A method call is just a C function
 In Cove you can use `.` on pointers as well as values; the compiler dereferences for you. That is why `self.x` works above even though `self` is a pointer. It also tidies up pointer-heavy code:
 
 ```cove
-struct Node { int value; struct Node *next; }
+struct Node {
+    int value;
+    struct Node *next;
+}
 
 int sum(Node *n) {
     int total = 0;
-    for (; n; n = n.next)        // n->next
-        total += n.value;        // n->value
+
+    for (; n; n = n.next) {    // n->next
+        total += n.value;      // n->value
+    }
+
     return total;
 }
 ```
@@ -159,7 +177,7 @@ It works through any number of pointer levels, and for method calls too: `p.leng
 
 ```cove
 const char *title(Doc *doc) {
-    return doc?.meta?.title ?? "untitled";   // "untitled" if doc, doc->meta or the title is null
+    return doc?.meta?.title ?? "untitled";    // "untitled" if doc, doc->meta or the title is null
 }
 
 int pages(Doc *doc) {
@@ -188,17 +206,35 @@ trait Measure {
     float perimeter();
 }
 
-struct Circle { Vec2 pos; float r; }
-struct Rect   { Vec2 pos; float w; float h; }
+struct Circle {
+    Vec2 pos;
+    float r;
+}
+
+struct Rect {
+    Vec2 pos;
+    float w;
+    float h;
+}
 
 impl Measure for Circle {
-    float area()      { return 3.14159f * self.r * self.r; }
-    float perimeter() { return 2 * 3.14159f * self.r; }
+    float area() {
+        return 3.14159f * self.r * self.r;
+    }
+
+    float perimeter() {
+        return 2 * 3.14159f * self.r;
+    }
 }
 
 impl Measure for Rect {
-    float area()      { return self.w * self.h; }
-    float perimeter() { return 2 * (self.w + self.h); }
+    float area() {
+        return self.w * self.h;
+    }
+
+    float perimeter() {
+        return 2 * (self.w + self.h);
+    }
 }
 ```
 
@@ -212,10 +248,14 @@ float a = c.area();     // Circle__Measure__area(&c)
 Traits can also require static functions, using `Self` for the implementing type:
 
 ```cove
-trait Default { static Self zero(); }
+trait Default {
+    static Self zero();
+}
 
 impl Default for Vec2 {
-    static Self zero() { return (Vec2){ 0, 0 }; }
+    static Self zero() {
+        return (Vec2){ 0, 0 };
+    }
 }
 
 Vec2 z = Vec2::zero();          // or Vec2::Default::zero()
@@ -234,7 +274,9 @@ You can add methods to a type from a different module. Put a dot product in `uti
 import geo { Vec2 };
 
 impl Vec2 {
-    float dot(Vec2 o) { return self.x * o.x + self.y * o.y; }
+    float dot(Vec2 o) {
+        return self.x * o.x + self.y * o.y;
+    }
 }
 ```
 
@@ -249,11 +291,15 @@ An impl can also attach to a built-in arithmetic type such as `int` or `size_t`,
 
 ```cove
 impl int {
-    int squared() { return *self * *self; }
+    int squared() {
+        return *self * *self;
+    }
 }
 
 impl char * {
-    size_t len() { return strlen(*self); }
+    size_t len() {
+        return strlen(*self);
+    }
 }
 
 int n = 6;
@@ -268,7 +314,9 @@ A method call tries the impls of the pointer type itself before auto-deref looks
 These types take trait impls too, so they meet the bounds of generic functions (section 8):
 
 ```cove
-trait Hash { size_t hash(); }
+trait Hash {
+    size_t hash();
+}
 
 impl Hash for const char * {
     size_t hash() {
@@ -290,19 +338,36 @@ An impl of a `std::ops` trait for one is an error, since C already defines their
 Both shapes have a position, and soon they will move. Rather than duplicating that, pull it into a `Body` and compose it into each shape:
 
 ```cove
-struct Body { Vec2 pos; Vec2 vel; }
+struct Body {
+    Vec2 pos;
+    Vec2 vel;
+}
 
 impl Body {
     void step(float dt) {
         self.pos.x += self.vel.x * dt;
         self.pos.y += self.vel.y * dt;
     }
-    void describe() { io::printf("body at %.1f, %.1f\n", self.pos.x, self.pos.y); }
-    void report()   { self.describe(); }
+
+    void describe() {
+        io::printf("body at %.1f, %.1f\n", self.pos.x, self.pos.y);
+    }
+
+    void report() {
+        self.describe();
+    }
 }
 
-struct Circle { compose Body body; float r; }
-struct Rect   { compose Body body; float w; float h; }
+struct Circle {
+    compose Body body;
+    float r;
+}
+
+struct Rect {
+    compose Body body;
+    float w;
+    float h;
+}
 ```
 
 `compose` declares an ordinary field, `body`, whose fields and methods are *promoted*: you can reach them directly on the shape.
@@ -323,11 +388,13 @@ A shape can define a method with the same name as a promoted one, and its own ve
 
 ```cove
 impl Circle {
-    void describe() { io::printf("circle r=%.1f\n", self.r); }
+    void describe() {
+        io::printf("circle r=%.1f\n", self.r);
+    }
 }
 
-c.describe();   // Circle__describe(&c)        "circle r=1.0"
-c.report();     // Body__report(&c.body)       "body at 1.0, 2.0"
+c.describe();    // Circle__describe(&c)        "circle r=1.0"
+c.report();      // Body__report(&c.body)       "body at 1.0, 2.0"
 ```
 
 The second line surprises people coming from C++ or Java. `report` is a `Body` method, so inside it `self` is a `Body *`, and `self.describe()` always means `Body`'s `describe`. Composition never redirects calls; every call is decided at compile time by the type you call it on.
@@ -362,7 +429,9 @@ A function can return several values instead of filling in an out-parameter. Lis
 // digits.cove
 import std::io;
 
-struct Error { int code; }
+struct Error {
+    int code;
+}
 
 (int, Error) parse_digit(char c) {
     if (c < '0' || c > '9') {
@@ -381,6 +450,7 @@ int main() {
 
     _, Error last = parse_digit('3');        // _ skips a value
     io::printf("%d\n", last.code);
+
     return 0;
 }
 ```
@@ -439,7 +509,10 @@ The rules for jumps and names are in [spec 7.12](spec/7-12-deferred-statements.m
 
 ```cove
 impl FILE {
-    void line(const char *text) { fputs(text, self); fputc('\n', self); }
+    void line(const char *text) {
+        fputs(text, self);
+        fputc('\n', self);
+    }
 }
 
 stdout.line("hello");    // calls FILE's method: stdout is a FILE *
@@ -506,13 +579,16 @@ Forwarding does not copy `args`, so to pass it on twice, forward a `va_copy` the
 // twice.cove
 import std::io;
 
-inline int twice(int x) { return 2 * x; }
+inline int twice(int x) {
+    return 2 * x;
+}
 
 int main() {
     int n = 0;
     [[inline]] n = twice(twice(3));      // both calls inlined
     stdout.write_line("done");           // std::io's methods are inline
     io::printf("%d\n", n);
+
     return 0;
 }
 ```
@@ -545,16 +621,23 @@ A generic function or struct takes type parameters in angle brackets after its n
 // box.cove
 import std::types;
 
-struct Stack<T> { T items[4]; size_t count; }
+struct Stack<T> {
+    T items[4];
+    size_t count;
+}
 
 void push<T>(Stack<T> *s, T value) {
     s->items[s->count] = value;
     s->count++;
 }
 
-T top<T>(const Stack<T> *s) { return s->items[s->count - 1]; }
+T top<T>(const Stack<T> *s) {
+    return s->items[s->count - 1];
+}
 
-T max<T>(T a, T b, inline bool (*less)(T, T)) { return less(a, b) ? b : a; }
+T max<T>(T a, T b, inline bool (*less)(T, T)) {
+    return less(a, b) ? b : a;
+}
 ```
 
 ```cove
@@ -576,7 +659,10 @@ Cove makes one copy of `push` for each type it is used with, `box__push__int` he
 // stack.cove
 import std::types;
 
-struct Stack<T> { T items[8]; size_t count; }
+struct Stack<T> {
+    T items[8];
+    size_t count;
+}
 
 impl<T> Stack<T> {
     static Stack<T> new() {
@@ -603,9 +689,13 @@ impl<T> Stack<T> {
         return s;
     }
 
-    void push(T x) { self.items[self.count++] = x; }
+    void push(T x) {
+        self.items[self.count++] = x;
+    }
 
-    T pop() { return self.items[--self.count]; }
+    T pop() {
+        return self.items[--self.count];
+    }
 
     /** The top item and true, or a zeroed item and false when the stack is empty. */
     (T, bool) try_pop() {
@@ -677,7 +767,9 @@ A bound, `<T: Tr>`, lets a generic body use what the trait `Tr` declares. The st
 ```cove
 import std::ops;
 
-T max<T: ops::Ord>(T a, T b) { return a < b ? b : a; }
+T max<T: ops::Ord>(T a, T b) {
+    return a < b ? b : a;
+}
 
 T sum<T: ops::Add>(const T *items, size_t n, T start) {
     T total = start;
@@ -695,7 +787,10 @@ Built-in types satisfy the operator traits as C defines their operators, so `max
 ```cove
 import std::ops;
 
-struct Point { int x; int y; }
+struct Point {
+    int x;
+    int y;
+}
 
 /** By `x`, then `y`. */
 impl ops::Ord for Point {
@@ -710,7 +805,7 @@ impl ops::Ord for Point {
 ```
 
 ```cove
-geo::Point m = box::max<geo::Point>(p, q);   // compare(&a, &b) < 0 in the copy
+geo::Point m = box::max<geo::Point>(p, q);    // compare(&a, &b) < 0 in the copy
 bool before = p < q;                          // (geo__Point__std__ops__Ord__compare(&p, &q) < 0)
 ```
 
@@ -742,10 +837,15 @@ size_t find<T: ops::Ord>(const T *items, size_t n, T key) {
 A generic struct may have bounds too, which whatever names it with a type parameter repeats, and a trait impl may cover every instance whose arguments satisfy its bounds. An instance's own impl of the trait wins over it:
 
 ```cove
-struct Sorted<T: ops::Ord> { T items[8]; size_t count; }
+struct Sorted<T: ops::Ord> {
+    T items[8];
+    size_t count;
+}
 
 impl<T: ops::Ord> Sorted<T> {
-    T first() { return self.items[0]; }
+    T first() {
+        return self.items[0];
+    }
 }
 
 impl<T: ops::Eq> ops::Eq for Stack<T> {
@@ -765,7 +865,9 @@ impl<T: ops::Eq> ops::Eq for Stack<T> {
 }
 
 impl show::Show for Stack<int> {
-    void show() { io::printf("<%zu ints>", self.count); }
+    void show() {
+        io::printf("<%zu ints>", self.count);
+    }
 }
 ```
 
@@ -791,8 +893,9 @@ int main() {
 
     io::printf("circle area %.2f\n", c.area());          // trait method
     io::printf("rect area   %.2f\n", r.area());
-    io::printf("dot         %.1f\n", c.pos.dot(r.pos));   // extension method
+    io::printf("dot         %.1f\n", c.pos.dot(r.pos));    // extension method
     c.describe();                                    // Circle's own method
+
     return 0;
 }
 ```
@@ -829,7 +932,9 @@ A test can replace a function for the rest of its process, and reach a module's 
 `long uptime() { return time(nullptr) - 100; }`, this test fixes the clock:
 
 ```cove
-static time_t at_200([[maybe_unused]] time_t *t) { return 200; }
+static time_t at_200([[maybe_unused]] time_t *t) {
+    return 200;
+}
 
 [[test]] void reads_the_clock() {
     test::mock(time, at_200);    // every call of time in Cove code calls at_200

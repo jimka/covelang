@@ -4,11 +4,18 @@ A file is a module, named by its path, and what it declares is visible to the fi
 
 ```cove
 // shapes.cove
-struct Rect { float w; float h; }
+struct Rect {
+    float w;
+    float h;
+}
 
-static float sq(float x) { return x * x; }
+static float sq(float x) {
+    return x * x;
+}
 
-float area(Rect *r) { return r->w * r->h; }
+float area(Rect *r) {
+    return r->w * r->h;
+}
 ```
 ```c
 // generated C, abridged
@@ -37,7 +44,9 @@ Whether two declarations of a name fit is C's rule, with compatible types, kinds
 ```cove
 import c "stdio.h";
 
-[[export("puts")]] double shout(double x) { return x; }
+[[export("puts")]] double shout(double x) {
+    return x;
+}
 ```
 ```c
 // generated C, abridged: stdio.h declares int puts(const char *)

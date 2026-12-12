@@ -3,12 +3,24 @@
 A field declared with `compose` has its members, both fields and methods, promoted into the enclosing struct. This is composition, not inheritance: it is resolved entirely at compile time, lowers to plain field access, and does not change layout or ABI.
 
 ```cove
-struct Shape { float x; float y; }
+struct Shape {
+    float x;
+    float y;
+}
 
 impl Shape {
-    void move(float dx, float dy) { self->x += dx; self->y += dy; }
-    float area() { return 0; }
-    void describe() { printf("area %f\n", self.area()); }
+    void move(float dx, float dy) {
+        self->x += dx;
+        self->y += dy;
+    }
+
+    float area() {
+        return 0;
+    }
+
+    void describe() {
+        printf("area %f\n", self.area());
+    }
 }
 
 struct Circle {
@@ -17,16 +29,18 @@ struct Circle {
 }
 
 impl Circle {
-    float area() { return 3.14159f * self->r * self->r; }
+    float area() {
+        return 3.14159f * self->r * self->r;
+    }
 }
 
 Circle c = { .x = 0, .y = 0, .r = 2 };
 
-c.move(1, 1);             // Shape__move(&c.base, 1, 1)   promoted method
-float x  = c.x;           // c.base.x                      promoted field
-float a1 = c.area();      // Circle__area(&c)              own method shadows
-float a2 = c.base.area(); // Shape__area(&c.base)          explicit path
-c.describe();             // Shape__describe(&c.base)      prints "area 0"
+c.move(1, 1);                // Shape__move(&c.base, 1, 1)   promoted method
+float x  = c.x;              // c.base.x                      promoted field
+float a1 = c.area();         // Circle__area(&c)              own method shadows
+float a2 = c.base.area();    // Shape__area(&c.base)          explicit path
+c.describe();                // Shape__describe(&c.base)      prints "area 0"
 ```
 
 ## 5.1 Syntax

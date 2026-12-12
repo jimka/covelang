@@ -31,6 +31,7 @@ import std::io;
 
 int main() {
     stdout.write_line("hi");
+
     return stdout.flush().failed();
 }
 ```

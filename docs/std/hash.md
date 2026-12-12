@@ -20,7 +20,9 @@ import std::hash;
 import std::hash::crc32;
 
 /** The bucket of key among buckets, as a hash map would take it, for any key type with a Hash impl. */
-uint64_t bucket<T: hash::Hash>(const T *key, uint64_t buckets) { return key.hash(0) % buckets; }
+uint64_t bucket<T: hash::Hash>(const T *key, uint64_t buckets) {
+    return key.hash(0) % buckets;
+}
 
 int main() {
     Str name = "hello";
@@ -77,13 +79,22 @@ A struct key gets its hash from an impl that chains `hash::word` through the see
 other than `void *` and `const void *` takes an impl of its own, which may be in any module (spec 3.8):
 
 ```cove
-struct Point { int x; int y; }
-
-impl hash::Hash for Point {
-    uint64_t hash(uint64_t seed) const { return hash::word((uint64_t)self.y, hash::word((uint64_t)self.x, seed)); }
+struct Point {
+    int x;
+    int y;
 }
 
-impl hash::Hash for Node * { uint64_t hash(uint64_t seed) const { return hash::word((uintptr_t)*self, seed); } }
+impl hash::Hash for Point {
+    uint64_t hash(uint64_t seed) const {
+        return hash::word((uint64_t)self.y, hash::word((uint64_t)self.x, seed));
+    }
+}
+
+impl hash::Hash for Node * {
+    uint64_t hash(uint64_t seed) const {
+        return hash::word((uintptr_t)*self, seed);
+    }
+}
 ```
 
 - Two keys that are equal under `ops::Eq` must hash equally, so hash exactly what `equals` compares.
@@ -104,7 +115,9 @@ slower hash on every lookup, so it is opt-in through the key type:
 ```cove
 hash::SipKey secret;    // filled from a random source at startup, and kept secret
 
-struct Name { Str text; }
+struct Name {
+    Str text;
+}
 
 impl hash::Hash for Name {
     uint64_t hash(uint64_t seed) const {

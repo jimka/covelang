@@ -50,6 +50,7 @@ int main() {
 
     io::printf("first %.*s, last %.*s\n", (int)scores.first().key.len, scores.first().key.data,
                (int)scores.last().key.len, scores.last().key.data);
+
     scores.free();
 
     return 0;
