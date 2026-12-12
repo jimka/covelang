@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::bitset: BitSet, a set of the integers below its size, a bit each in 64-bit words from an allocator; see the
-// standard library reference, docs/std/bitset.md in the Cove repository. It grows through list::_grow, as String does.
+// standard library guide, docs/std/bitset.md in the Cove repository. It grows through list::_grow, as String does.
 import std::libc::stddef { size_t };
 import std::libc::stdint;
 import std::libc::assert;

@@ -2,7 +2,7 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::set: Set<K>, a hash set: std::map's table with keys and no values; see the standard library reference,
+// std::set: Set<K>, a hash set: std::map's table with keys and no values; see the standard library guide,
 // docs/std/set.md in the Cove repository.
 import std::libc::stddef { size_t };
 import std::error { Error };

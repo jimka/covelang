@@ -37,7 +37,7 @@
 // std::fmt: numbers as text, into a caller's buffer of `BUFFER_SIZE` bytes, appended to a String or a
 // string::Builder or written to a string::Writer, and back from a Str: integers, the shortest decimal that reads back
 // as a double or float, and the double or float nearest a decimal; and Builder's printf. See the standard library
-// reference, docs/std/fmt.md in the Cove repository. Nothing allocates but a String's or Builder's growth, and nothing
+// guide, docs/std/fmt.md in the Cove repository. Nothing allocates but a String's or Builder's growth, and nothing
 // reads the locale but the conversions printf leaves to vsnprintf.
 import std::libc::stddef { size_t };
 import std::libc::stdint { int32_t, int64_t, uint64_t, uint32_t, INT64_MAX, UINT32_MAX, UINT64_MAX };

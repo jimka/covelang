@@ -4,7 +4,7 @@
 
 // std::io: files and the standard streams over stdio.h, as an API of its own that passes on only the stdio.h names it
 // lists, and FileWriter, a stream behind string::Writer, which drains its buffer with write(2) on the stream's
-// descriptor; see the standard library reference, docs/std/io.md in the
+// descriptor; see the standard library guide, docs/std/io.md in the
 // Cove repository. Text is a Str (std::string), written with its length; formats stay C strings. Paths are Str too,
 // passed to C through to_c_path, which copies one with a null byte into a PathBuffer. Every function that can fail
 // returns its values, then an Error (std::error), read from errno only when the C call failed. Its functions are

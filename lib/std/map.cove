@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::map: Map<K, V>, an open-addressing hash map in the Swiss-table style, and _Table, the slot table it shares with
-// std::set; see the standard library reference, docs/std/map.md in the Cove repository. Keys need hash::Hash and
+// std::set; see the standard library guide, docs/std/map.md in the Cove repository. Keys need hash::Hash and
 // ops::Eq; the group match is std::map::group's.
 import std::libc::stddef { size_t };
 import std::error { Error };

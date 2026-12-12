@@ -2,7 +2,7 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::fs: the file system by path; see the standard library reference, docs/std/fs.md in the Cove repository. Paths
+// std::fs: the file system by path; see the standard library guide, docs/std/fs.md in the Cove repository. Paths
 // are Str, passed to C through io::to_c_path; every function returns an Error.
 import std::error { Error };
 import std::string { Str };

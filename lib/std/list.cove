@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::list: List<T>, a growable array, SmallList<T, C>, which keeps up to sizeof(C) elements inline before it moves
-// them to an allocator's block, and SegmentedList<T>, whose elements never move; see the standard library reference,
+// them to an allocator's block, and SegmentedList<T>, whose elements never move; see the standard library guide,
 // docs/std/list.md in the Cove repository. The first two grow through _grow(), SegmentedList through _add_shelf(), both
 // of which take and return values; push, extend and reserve are `inline`, a hint (spec 8.5).
 import std::libc::stddef { size_t };

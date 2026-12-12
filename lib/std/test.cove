@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::test: what a test calls, and the entry of the program `cove test` generates, which runs one test per process
-// and appends what cove's runner judges it by to a results file; see the standard library reference, docs/std/test.md
+// and appends what cove's runner judges it by to a results file; see the standard library guide, docs/std/test.md
 // in the Cove repository. Its checks do not follow NDEBUG.
 import std::error { Error };
 import std::libc::stddef { size_t };

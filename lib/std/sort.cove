@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::sort: an unstable sort after ipnsort, a stable one after driftsort and a branchless binary search, by ops::Ord
-// or by a comparator, each copy getting one comparator so that it inlines; see the standard library reference,
+// or by a comparator, each copy getting one comparator so that it inlines; see the standard library guide,
 // docs/std/sort.md in the Cove repository.
 import std::libc::assert;
 import std::libc::stddef { size_t };

@@ -4,7 +4,7 @@
 
 // std::string: Str, a view of bytes, String, an owning null-terminated byte string with short contents kept inline,
 // Builder, text built by appending that keeps its first failure, and Writer, the interface of anything bytes are
-// written to, and to_str(), a C string's view; see the standard library reference, docs/std/string.md in the Cove
+// written to, and to_str(), a C string's view; see the standard library guide, docs/std/string.md in the Cove
 // repository. Strings are bytes, conventionally UTF-8. Its thin functions are `inline` (spec 7.5).
 import std::libc::stddef { size_t };
 import std::libc::assert;

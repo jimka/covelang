@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::bench: measuring the time of code in a [[bench]] function, which cove test --bench runs; see the standard
-// library reference, docs/std/bench.md in the Cove repository.
+// library guide, docs/std/bench.md in the Cove repository.
 import std::libc::stddef { size_t };
 import std::libc::io;
 import std::libc::stdint;

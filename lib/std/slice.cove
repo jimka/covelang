@@ -4,7 +4,7 @@
 
 // std::slice: Slice<T>, a pointer and a length, the way std passes arrays; Slice<const T> is its read-only form. A
 // slice's `s[i]`, `at(i)`, `x[a:b]`, `slice` and `slice_from` check the index or the range in every build (spec 7.14).
-// See the standard library reference, docs/std/slice.md in the Cove repository.
+// See the standard library guide, docs/std/slice.md in the Cove repository.
 import std::libc::stddef { size_t };
 import std::libc::io { fprintf, stderr };
 import std::libc::stdlib { abort };

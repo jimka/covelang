@@ -2,7 +2,7 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// stdlib.h, one topic of std::libc; see the standard library reference, docs/std/libc.md in the Cove repository.
+// stdlib.h, one topic of std::libc; see the standard library guide, docs/std/libc.md in the Cove repository.
 import c "stdlib.h";
 // Importers get every name its header makes visible here.
 export c "stdlib.h";

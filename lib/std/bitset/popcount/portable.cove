@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::bitset::popcount::portable: the set bits of an array of 64-bit words, a word at a time; see the standard
-// library reference, docs/std/bitset.md in the Cove repository. std::bitset::popcount passes it on where no target file
+// library guide, docs/std/bitset.md in the Cove repository. std::bitset::popcount passes it on where no target file
 // replaces it: the C compiler turns the loop into Neon's `cnt` on AArch64, and into `popcnt` or `vpopcntq` where a
 // target's flags allow them.
 import std::libc::stddef { size_t };

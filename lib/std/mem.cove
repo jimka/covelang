@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::mem: Allocator, the allocator interface std containers take from their caller, mem::heap over malloc, and
-// mem::failing, which has no memory; see the standard library reference, docs/std/mem.md in the Cove repository. The
+// mem::failing, which has no memory; see the standard library guide, docs/std/mem.md in the Cove repository. The
 // arena allocator is std::mem::arena. Its thin methods are inline (spec 7.5).
 import std::libc::stddef { size_t };
 import std::error { Error };

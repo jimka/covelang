@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::text::simdutf: simdutf's SIMD code for UTF-8 validation and counting, under std::text::utf8's names and
-// signatures, and for UTF-16, UTF-32 and base64; see the standard library reference, docs/std/text.md in the Cove
+// signatures, and for UTF-16, UTF-32 and base64; see the standard library guide, docs/std/text.md in the Cove
 // repository. It needs simdutf 9.5 or later, found by pkg-config. It passes on utf8's other names unchanged, so
 // `import std::text::simdutf as utf8;` switches a program to it. Its functions are `inline` (spec 7.5), so a call is
 // the C call, which a function given an empty `Str` or `Utf8` skips, since simdutf's C API does not say that it takes

@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::ordered: OrderedMap<K, V> and OrderedSet<K>, kept in key order by one B-tree, _Tree, which they share; see the
-// standard library reference, docs/std/ordered.md in the Cove repository. Keys need ops::Ord.
+// standard library guide, docs/std/ordered.md in the Cove repository. Keys need ops::Ord.
 import std::libc::stddef { size_t };
 import std::error { Error };
 import std::mem { Allocator };

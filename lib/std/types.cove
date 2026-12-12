@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::types: the basic type names and their limits in one import, which passes on its three submodules whole; see
-// the standard library reference, docs/std/types.md in the Cove repository.
+// the standard library guide, docs/std/types.md in the Cove repository.
 import std::types::integer;
 import std::types::floating;
 import std::types::vector;

@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::mem::arena: Arena, a bump allocator over one mmap reservation, after Goose's data stacks, and Builder<T>;
-// see the standard library reference, docs/std/mem.md in the Cove repository. Every build checks the reservation's
+// see the standard library guide, docs/std/mem.md in the Cove repository. Every build checks the reservation's
 // end; debug builds also check misuse with assert, and NDEBUG removes those checks and the _last field.
 import std::libc::stddef { size_t };
 import std::mem { Allocator };

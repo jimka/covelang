@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::error: Error, a code and a domain, and the error convention std modules follow; see the standard library
-// reference, docs/std/error.md in the Cove repository. Its thin functions are `inline` (spec 7.5).
+// guide, docs/std/error.md in the Cove repository. Its thin functions are `inline` (spec 7.5).
 import std::libc::stdint { int32_t, uint32_t };
 import std::libc::errno;
 import std::libc::io;

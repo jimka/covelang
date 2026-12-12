@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::deque: Deque<T>, a double-ended queue in one ring buffer from an allocator, whose capacity is a power of two so
-// that an index wraps with a mask; see the standard library reference, docs/std/deque.md in the Cove repository.
+// that an index wraps with a mask; see the standard library guide, docs/std/deque.md in the Cove repository.
 // It grows through _grow(), which takes and returns values; the pushes and reserve are `inline`, a hint (spec 8.5).
 import std::libc::stddef { size_t };
 import std::error { Error };

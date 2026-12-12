@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::hash::crc32: zlib's CRC-32 (the reflected polynomial 0xEDB88320, as gzip, PNG and zip use); see the standard
-// library reference, docs/std/hash.md in the Cove repository. On a target without a file of its own, it is
+// library guide, docs/std/hash.md in the Cove repository. On a target without a file of its own, it is
 // std::hash::crc32::portable, passed on whole; crc32.x86_64.cove (carry-less multiply) and crc32.aarch64.cove (the
 // CRC32 instructions) stand in for this file with the same names and signatures, using those instructions when the
 // build's flags enable them, or on x86-64 when the processor has them.

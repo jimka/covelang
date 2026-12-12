@@ -4,7 +4,7 @@
 
 // std::hash::crc32::portable: zlib's CRC-32 (the reflected polynomial 0xEDB88320, as gzip, PNG and zip use) by
 // braided tables, three 8-byte words a step, each through its own chain of loads, then slice-by-8, chained as zlib
-// chains it; see the standard library reference, docs/std/hash.md in the Cove repository. std::hash::crc32 passes it on
+// chains it; see the standard library guide, docs/std/hash.md in the Cove repository. std::hash::crc32 passes it on
 // where no target file replaces it; the target files have the same `update` and call this one where the build's flags,
 // or on x86-64 the processor, leave out the instructions they use.
 import std::libc::stddef { size_t };

@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::heap: Heap<T>, a priority queue that gives the least element by ops::Ord first, kept as a 4-ary heap in a
-// List<T>, and the same steps over a caller's Slice<T>, by `<` or by a comparator; see the standard library reference,
+// List<T>, and the same steps over a caller's Slice<T>, by `<` or by a comparator; see the standard library guide,
 // docs/std/heap.md in the Cove repository.
 import std::libc::stddef { size_t };
 import std::error { Error };

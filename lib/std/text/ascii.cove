@@ -2,7 +2,7 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::text::ascii: ASCII classes and case, ignoring the locale; see the standard library reference, docs/std/text.md
+// std::text::ascii: ASCII classes and case, ignoring the locale; see the standard library guide, docs/std/text.md
 // in the Cove repository. Its thin functions are `inline` (spec 7.5).
 import std::libc::string as cstring;    // memcpy; `as`, since std::string binds `string`
 import std::string { Str };
