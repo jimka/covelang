@@ -194,7 +194,7 @@ impl<T> Deque<T> {
      * An empty deque that allocates from an allocator.
      *
      * Parameters:
-     * - `alloc`: the allocator, null meaning `mem::heap`.
+     * - `alloc`: the allocator, null meaning `mem::heap`; it must outlive the deque.
      *
      * Returns:
      * - `Self`: the empty deque.

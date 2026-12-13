@@ -295,8 +295,9 @@ static void record(Str line) {
  * A type whose values `equal` prints when a check fails. std's impls cover the built-in types, until `std::fmt` takes
  * this over; a typedef of a built-in type, such as `size_t`, has that type's impl.
  *
- * Integers, character types included, show as decimal numbers, as `printf`'s `%d` family prints them; pointers with
- * `%p`.
+ * Integers, character types included, show as decimal numbers, by `printf`'s conversion for their promoted type: `%d`
+ * for `int` and narrower types, `%u` for `unsigned int`, `%ld` and `%lu` for `long`, `%lld` and `%llu` for
+ * `long long`. Pointers show by `%p`.
  *
  * Example:
  * ```cove

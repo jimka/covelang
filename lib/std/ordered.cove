@@ -815,7 +815,7 @@ impl<K: ops::Ord, V> OrderedMap<K, V> {
      * An empty map that allocates from an allocator.
      *
      * Parameters:
-     * - `alloc`: the allocator, or null for `mem::heap`.
+     * - `alloc`: the allocator, or null for `mem::heap`; it must outlive the map.
      *
      * Returns:
      * - `Self`: the empty map.
@@ -1042,7 +1042,7 @@ impl<K: ops::Ord> OrderedSet<K> {
      * An empty set that allocates from an allocator.
      *
      * Parameters:
-     * - `alloc`: the allocator, or null for `mem::heap`.
+     * - `alloc`: the allocator, or null for `mem::heap`; it must outlive the set.
      *
      * Returns:
      * - `Self`: the empty set.

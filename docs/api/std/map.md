@@ -12,14 +12,14 @@ Example:
 import std::string { Str };
 import std::map { Map };
 
-bool counted(Map<Str, int> *counts, Str word) {
+map::Error count_word(Map<Str, int> *counts, Str word) {
     int *n, _, map::Error e = counts.insert(word);
 
     if (!e.failed()) {
         *n += 1;    // a new word's count starts at 0
     }
 
-    return counts.get(word) != nullptr;
+    return e;
 }
 ```
 
@@ -135,7 +135,7 @@ An empty map that allocates from an allocator.
 
 Parameters:
 
-- `alloc`: the allocator, or null for [`mem::heap`](mem.md#heap).
+- `alloc`: the allocator, or null for [`mem::heap`](mem.md#heap); it must outlive the map.
 
 Returns:
 

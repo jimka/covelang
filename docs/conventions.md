@@ -233,7 +233,8 @@ differs.
 
 ## Formatting
 
-In Cove's repository, `make test` checks `lib/` with `tools/style_check.py` against the layout rules of this page that need no judgment.
+In Cove's repository, `make test` checks `lib/` with `tools/style_check.py` against nine of the layout rules below,
+those that need no judgment.
 
 - Indent by four spaces per level, never tabs. The first line of each statement or declaration has four spaces for
   each block it is in.

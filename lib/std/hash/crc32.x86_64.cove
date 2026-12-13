@@ -4,8 +4,8 @@
 
 /**
  * On x86-64, `std::hash::crc32` folds 16 bytes or more with carry-less multiplies 128, 256 or 512 bits wide
- * (PCLMULQDQ, VPCLMULQDQ with AVX2, VPCLMULQDQ with AVX-512F), the widest this processor runs, else it runs
- * `std::hash::crc32::portable`'s tables.
+ * (PCLMULQDQ, VPCLMULQDQ with AVX2, VPCLMULQDQ with AVX-512F), the widest the build's flags enable or, unless the build
+ * defines `COVE_STD_NO_RUNTIME_SIMD`, this processor runs; without one, it runs `std::hash::crc32::portable`'s tables.
  *
  * See: [std::hash](https://covelang.org/std/hash/), [std::hash::crc32](https://covelang.org/api/std/hash/crc32/), and
  * the Instruction sets section of [Compiling](https://covelang.org/build/compiling/).

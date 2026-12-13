@@ -214,7 +214,7 @@ impl<T: ops::Ord> Heap<T> {
      * An empty heap that allocates from an allocator.
      *
      * Parameters:
-     * - `alloc`: the allocator, null meaning `mem::heap`.
+     * - `alloc`: the allocator, null meaning `mem::heap`; it must outlive the heap.
      *
      * Returns:
      * - `Self`: the empty heap.
