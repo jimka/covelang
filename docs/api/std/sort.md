@@ -190,7 +190,8 @@ It costs as much as [`search`](#search).
 ## <a id="sort_stable_with"></a>`sort_stable_with`
 
 ```cove
-Error sort_stable_with<T>(T *data, size_t n, const Allocator *alloc, inline int (*compare)(const T *, const T *))
+Error sort_stable_with<T>(T *data, size_t n, const Allocator *alloc = nullptr,
+                          inline int (*compare)(const T *, const T *))
 ```
 
 Sorts elements ascending by a comparator, keeping elements it finds equal in their input order, after driftsort.
@@ -202,7 +203,8 @@ Parameters:
 
 - `data`: the elements; may be null when `n` is 0.
 - `n`: the elements at `data`.
-- `alloc`: the allocator of the scratch's block, null meaning [`mem::heap`](mem.md#heap).
+- `alloc`: the allocator of the scratch's block, null, its default, meaning [`mem::heap`](mem.md#heap); left out by naming
+`compare`, as in `.compare = by_name`.
 - `compare`: the order, negative when its first element orders before its second.
 
 Returns:
@@ -216,7 +218,7 @@ it fits, else one allocation from `alloc` and one free; up to 20 elements that t
 insertion instead. The stack also holds at most `2 * floor(log2 n)` nested quicksort calls, each with one element
 copy.
 
-[lib/std/sort.cove:1121](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1121)
+[lib/std/sort.cove:1122](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1122)
 
 ## <a id="sort_stable"></a>`sort_stable`
 
@@ -239,7 +241,7 @@ Returns:
 
 It costs as much as [`sort_stable_with`](#sort_stable_with).
 
-[lib/std/sort.cove:1145](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1145)
+[lib/std/sort.cove:1147](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1147)
 
 ## <a id="sort_stable_scratch"></a>`sort_stable_scratch`
 
@@ -261,11 +263,11 @@ faster.
 
 It costs as much as [`sort_stable_with`](#sort_stable_with), with no allocation and no stack buffer.
 
-[lib/std/sort.cove:1162](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1162)
+[lib/std/sort.cove:1164](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1164)
 
 ## <a id="impl-T-ops.Ord-Slice-T"></a>`impl<T: ops::Ord> Slice<T>`
 
-[lib/std/sort.cove:1176](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1176)
+[lib/std/sort.cove:1178](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1178)
 
 ### <a id="Slice.sort"></a>`Slice::sort`
 
@@ -275,7 +277,7 @@ inline void sort() const
 
 Sorts the elements ascending by `<`, as `sort::sort` does. It costs an inline call of it.
 
-[lib/std/sort.cove:1178](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1178)
+[lib/std/sort.cove:1180](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1180)
 
 ### <a id="Slice.search"></a>`Slice::search`
 
@@ -296,7 +298,7 @@ Returns:
 
 It costs an inline call of it.
 
-[lib/std/sort.cove:1194](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1194)
+[lib/std/sort.cove:1196](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1196)
 
 ### <a id="Slice.sort_stable"></a>`Slice::sort_stable`
 
@@ -316,23 +318,25 @@ Returns:
 
 It costs an inline call of it.
 
-[lib/std/sort.cove:1209](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1209)
+[lib/std/sort.cove:1211](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1211)
 
 ## <a id="impl-T-Slice-T"></a>`impl<T> Slice<T>`
 
-[lib/std/sort.cove:1214](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1214)
+[lib/std/sort.cove:1216](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1216)
 
 ### <a id="Slice.sort_stable_with"></a>`Slice::sort_stable_with`
 
 ```cove
-inline Error sort_stable_with(const Allocator *alloc, inline int (*compare)(const T *, const T *)) const
+inline Error sort_stable_with(const Allocator *alloc = nullptr,
+                              inline int (*compare)(const T *, const T *)) const
 ```
 
 Sorts the elements ascending by a comparator, keeping equal ones in order, as `sort::sort_stable_with` does.
 
 Parameters:
 
-- `alloc`: the allocator of the scratch's block, null meaning [`mem::heap`](mem.md#heap).
+- `alloc`: the allocator of the scratch's block, null, its default, meaning [`mem::heap`](mem.md#heap); left out by naming
+`compare`, as in `.compare = by_name`.
 - `compare`: the order, negative when its first element orders before its second.
 
 Returns:
@@ -341,7 +345,7 @@ Returns:
 
 It costs an inline call of it.
 
-[lib/std/sort.cove:1227](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1227)
+[lib/std/sort.cove:1230](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1230)
 
 ### <a id="Slice.sort_with"></a>`Slice::sort_with`
 
@@ -357,7 +361,7 @@ Parameters:
 
 It costs an inline call of it.
 
-[lib/std/sort.cove:1239](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1239)
+[lib/std/sort.cove:1243](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1243)
 
 ### <a id="Slice.search_with"></a>`Slice::search_with`
 
@@ -379,7 +383,7 @@ Returns:
 
 It costs an inline call of it.
 
-[lib/std/sort.cove:1256](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1256)
+[lib/std/sort.cove:1260](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1260)
 
 ### <a id="Slice.sort_stable_scratch"></a>`Slice::sort_stable_scratch`
 
@@ -397,7 +401,7 @@ the size checked only in debug builds.
 
 It costs an inline call of it.
 
-[lib/std/sort.cove:1270](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1270)
+[lib/std/sort.cove:1274](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1274)
 
 ### <a id="Slice.heapsort"></a>`Slice::heapsort`
 
@@ -413,7 +417,7 @@ Parameters:
 
 It costs an inline call of it.
 
-[lib/std/sort.cove:1282](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1282)
+[lib/std/sort.cove:1286](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1286)
 
 ### <a id="Slice.small_sort"></a>`Slice::small_sort`
 
@@ -429,4 +433,4 @@ Parameters:
 
 It costs an inline call of it.
 
-[lib/std/sort.cove:1294](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1294)
+[lib/std/sort.cove:1298](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1298)

@@ -1105,7 +1105,8 @@ inline size_t _logical_merge<T>(T *v, size_t n, T *scratch, size_t scratch_n, si
  * Parameters:
  * - `data`: the elements; may be null when `n` is 0.
  * - `n`: the elements at `data`.
- * - `alloc`: the allocator of the scratch's block, null meaning `mem::heap`.
+ * - `alloc`: the allocator of the scratch's block, null, its default, meaning `mem::heap`; left out by naming
+ *   `compare`, as in `.compare = by_name`.
  * - `compare`: the order, negative when its first element orders before its second.
  *
  * Returns:
@@ -1118,7 +1119,8 @@ inline size_t _logical_merge<T>(T *v, size_t n, T *scratch, size_t scratch_n, si
  * insertion instead. The stack also holds at most `2 * floor(log2 n)` nested quicksort calls, each with one element
  * copy.
  */
-Error sort_stable_with<T>(T *data, size_t n, const Allocator *alloc, inline int (*compare)(const T *, const T *)) {
+Error sort_stable_with<T>(T *data, size_t n, const Allocator *alloc = nullptr,
+                          inline int (*compare)(const T *, const T *)) {
     if (n < STABLE_INSERTION) {
         _insertion_sort<T>(data, n, 1, compare);
 
@@ -1216,7 +1218,8 @@ impl<T> Slice<T> {
      * Sorts the elements ascending by a comparator, keeping equal ones in order, as `sort::sort_stable_with` does.
      *
      * Parameters:
-     * - `alloc`: the allocator of the scratch's block, null meaning `mem::heap`.
+     * - `alloc`: the allocator of the scratch's block, null, its default, meaning `mem::heap`; left out by naming
+     *   `compare`, as in `.compare = by_name`.
      * - `compare`: the order, negative when its first element orders before its second.
      *
      * Returns:
@@ -1224,7 +1227,8 @@ impl<T> Slice<T> {
      *
      * It costs an inline call of it.
      */
-    inline Error sort_stable_with(const Allocator *alloc, inline int (*compare)(const T *, const T *)) const {
+    inline Error sort_stable_with(const Allocator *alloc = nullptr,
+                                  inline int (*compare)(const T *, const T *)) const {
         return sort_stable_with<T>(self.data, self.len, alloc, compare);
     }
 
