@@ -2,10 +2,31 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::map::group::portable: one group of a hash table's control bytes, matched at once, in a uint64_t, with integer
-// arithmetic (SWAR); see docs/std/map.md in the Cove repository. std::map::group passes it on where no target file
-// replaces it; the target files have the same names and signatures. It stays SWAR, not 16-byte vectors: without a
-// movemask, narrowing a vector compare to a bit per slot measured slower than SWAR (docs/rationale.md).
+/**
+ * One group of a hash table's control bytes, matched at once in a `uint64_t` with integer arithmetic (SWAR), which
+ * `std::map::group` passes on where no target file replaces it: `load` reads a `Group` of `WIDTH` bytes, `match`,
+ * `match_empty`, `match_free` and `match_full` mark its slots in a mask, and `lowest` gives the slot of a mask's
+ * lowest mark.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t, uint8_t, uint64_t };
+ * import std::map::group::portable;
+ *
+ * // The first slot of the group at `ctrl` whose control byte is `tag`, or `portable::WIDTH`.
+ * size_t first_match(const uint8_t *ctrl, uint8_t tag) {
+ *     uint64_t marks = portable::match(portable::load(ctrl), tag);
+ *
+ *     return marks == 0 ? portable::WIDTH : portable::lowest(marks);
+ * }
+ * ```
+ *
+ * See: [std::map](https://covelang.org/std/map/),
+ * [std::map::group::portable](https://covelang.org/api/std/map/group/portable/).
+ */
+
+// The target files have the same names and signatures. It stays SWAR, not 16-byte vectors: without a movemask,
+// narrowing a vector compare to a bit per slot measured slower than SWAR (docs/rationale.md).
 import std::libc::stddef { size_t };
 import std::libc::stdint;
 
@@ -31,7 +52,15 @@ struct Group {
     uint64_t _bytes;    // slot i's control byte in bits 8i to 8i + 7
 }
 
-/** The group of `WIDTH` bytes at `ctrl`, read the same way on any byte order. */
+/**
+ * Loads a group of control bytes, read the same way on any byte order.
+ *
+ * Parameters:
+ * - `ctrl`: the group's first control byte.
+ *
+ * Returns:
+ * - `Group`: the `WIDTH` bytes at `ctrl`.
+ */
 inline Group load(const uint8_t *ctrl) {
     // clang compiles the shifts to one 8-byte load.
     uint64_t x = 0;
@@ -44,8 +73,15 @@ inline Group load(const uint8_t *ctrl) {
 }
 
 /**
- * A mask of the slots whose byte equals `tag`, a full slot's tag below `0x80`. It may also mark a full slot just after
- * a matching one, so compare each marked slot's key; the lowest mark always matches.
+ * Marks the slots of a group whose control byte equals a tag. It may also mark a full slot just after a matching one,
+ * so compare each marked slot's key; the lowest mark always matches.
+ *
+ * Parameters:
+ * - `g`: the group.
+ * - `tag`: a full slot's tag, below `0x80`.
+ *
+ * Returns:
+ * - `uint64_t`: a mask of the slots whose byte equals `tag`.
  */
 inline uint64_t match(Group g, uint8_t tag) {
     uint64_t x = g._bytes ^ (LOW_BITS * tag);    // 0 in each byte equal to tag
@@ -53,23 +89,57 @@ inline uint64_t match(Group g, uint8_t tag) {
     return (x - LOW_BITS) & ~x & HIGH_BITS;    // bit 7 of each zero byte, and of a 0x01 byte a borrow reached
 }
 
-/** A mask of the `EMPTY` slots. */
+/**
+ * Marks the `EMPTY` slots of a group.
+ *
+ * Parameters:
+ * - `g`: the group.
+ *
+ * Returns:
+ * - `uint64_t`: a mask of the `EMPTY` slots.
+ */
 inline uint64_t match_empty(Group g) {
     // Bit 7 set, and bit 1, shifted up 6 to bit 7, clear: 0x80 and not 0xFE.
     return g._bytes & ~(g._bytes << 6) & HIGH_BITS;
 }
 
-/** A mask of the `EMPTY` and `DELETED` slots. */
+/**
+ * Marks the free slots of a group, those an insert may fill.
+ *
+ * Parameters:
+ * - `g`: the group.
+ *
+ * Returns:
+ * - `uint64_t`: a mask of the `EMPTY` and `DELETED` slots.
+ */
 inline uint64_t match_free(Group g) {
     return g._bytes & HIGH_BITS;
 }
 
-/** A mask of the full slots, the bytes with bit 7 clear. */
+/**
+ * Marks the full slots of a group.
+ *
+ * Parameters:
+ * - `g`: the group.
+ *
+ * Returns:
+ * - `uint64_t`: a mask of the full slots, the bytes with bit 7 clear.
+ */
 inline uint64_t match_full(Group g) {
     return ~g._bytes & HIGH_BITS;
 }
 
-/** The slot in the group of `mask`'s lowest mark; `mask` is not 0. `mask & (mask - 1)` drops that mark. */
+/**
+ * Finds the slot of a mask's lowest mark.
+ *
+ * Parameters:
+ * - `mask`: a mask from `match` or another of this module's matches; not 0.
+ *
+ * Returns:
+ * - `size_t`: the slot in the group of `mask`'s lowest mark.
+ *
+ * `mask & (mask - 1)` drops that mark.
+ */
 inline size_t lowest(uint64_t mask) {
     return (size_t)__builtin_ctzll(mask) / 8;    // 8: a slot's mark is a bit of its byte
 }

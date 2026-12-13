@@ -2,10 +2,30 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::map::group: one group of a hash table's control bytes, matched at once; see docs/std/map.md in the Cove
-// repository. On a target without a file of its own, it is std::map::group::portable, passed on whole;
-// group.x86_64.cove (SSE2, 16 slots) and group.aarch64.cove (Neon, 8 slots) stand in for this file with the same
-// names and signatures.
+/**
+ * One group of a hash table's control bytes, matched at once, for the table `std::map` and `std::set` share: `load`
+ * reads a `Group` of `WIDTH` bytes, `match`, `match_empty`, `match_free` and `match_full` mark its slots in a mask,
+ * and `lowest` gives a mask's lowest mark's slot. On a target without a file of its own, it is
+ * `std::map::group::portable`, passed on whole.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t, uint8_t, uint64_t };
+ * import std::map::group;
+ *
+ * // The first slot of the group at `ctrl` whose control byte is `tag`, or `group::WIDTH`.
+ * size_t first_match(const uint8_t *ctrl, uint8_t tag) {
+ *     uint64_t marks = group::match(group::load(ctrl), tag);
+ *
+ *     return marks == 0 ? group::WIDTH : group::lowest(marks);
+ * }
+ * ```
+ *
+ * See: [std::map](https://covelang.org/std/map/), [std::map::group](https://covelang.org/api/std/map/group/).
+ */
+
+// group.x86_64.cove (SSE2, 16 slots) and group.aarch64.cove (Neon, 8 slots) stand in for this file with the same names
+// and signatures.
 import std::map::group::portable;
 
 export std::map::group::portable;

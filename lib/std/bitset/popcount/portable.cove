@@ -2,10 +2,27 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::bitset::popcount::portable: the set bits of an array of 64-bit words, a word at a time; see the standard
-// library guide, docs/std/bitset.md in the Cove repository. std::bitset::popcount passes it on where no target file
-// replaces it: the C compiler turns the loop into Neon's `cnt` on AArch64, and into `popcnt` or `vpopcntq` where a
-// target's flags allow them.
+/**
+ * The set bits of an array of 64-bit words, a word at a time, by `count`, which `std::bitset::popcount` passes on
+ * where no target file replaces it. The C compiler turns its loop into Neon's `cnt` on AArch64, and into `popcnt` or
+ * `vpopcntq` where a target's flags allow them.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t, uint64_t };
+ * import std::slice { Slice };
+ * import std::bitset::popcount::portable;
+ *
+ * // The set bits of `n` words, as `BitSet::count` counts them.
+ * size_t bits_in(const uint64_t *words, size_t n) {
+ *     return portable::count((Slice<const uint64_t>){ words, n });
+ * }
+ * ```
+ *
+ * See: [std::bitset](https://covelang.org/std/bitset/),
+ * [std::bitset::popcount::portable](https://covelang.org/api/std/bitset/popcount/portable/).
+ */
+
 import std::libc::stddef { size_t };
 import std::libc::stdint;
 import std::slice { Slice };
@@ -13,7 +30,15 @@ import std::slice { Slice };
 // Importers get size_t, popcount::uint64_t and Slice, the types of count's parameter and result.
 export { size_t, stdint::uint64_t, Slice };
 
-/** The set bits of `words`, whose data need only uint64_t's alignment. */
+/**
+ * Counts the set bits of an array of words.
+ *
+ * Parameters:
+ * - `words`: the words, whose data need only `uint64_t`'s alignment.
+ *
+ * Returns:
+ * - `size_t`: the set bits of `words`.
+ */
 size_t count(Slice<const uint64_t> words) {
     size_t bits = 0;
 

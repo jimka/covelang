@@ -2,11 +2,30 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::hash::crc32: zlib's CRC-32 (the reflected polynomial 0xEDB88320, as gzip, PNG and zip use); see the standard
-// library guide, docs/std/hash.md in the Cove repository. On a target without a file of its own, it is
-// std::hash::crc32::portable, passed on whole; crc32.x86_64.cove (carry-less multiply) and crc32.aarch64.cove (the
-// CRC32 instructions) stand in for this file with the same names and signatures, using those instructions when the
-// build's flags enable them, or on x86-64 when the processor has them.
+/**
+ * zlib's CRC-32, of the reflected polynomial `0xEDB88320` that gzip, PNG and zip use: `update` continues a CRC over
+ * more bytes. On a target without a file of its own, it is `std::hash::crc32::portable`, passed on whole.
+ *
+ * Example:
+ * ```cove
+ * import std::types { uint32_t };
+ * import std::string { Str };
+ * import std::hash::crc32;
+ *
+ * // The CRC-32 of `a` followed by `b`, in two steps.
+ * uint32_t crc_of_both(Str a, Str b) {
+ *     uint32_t crc = crc32::update(0, a.data, a.len);
+ *
+ *     return crc32::update(crc, b.data, b.len);
+ * }
+ * ```
+ *
+ * See: [std::hash](https://covelang.org/std/hash/), [std::hash::crc32](https://covelang.org/api/std/hash/crc32/).
+ */
+
+// crc32.x86_64.cove (carry-less multiply) and crc32.aarch64.cove (the CRC32 instructions) stand in for this file with
+// the same names and signatures, using those instructions when the build's flags enable them, or on x86-64 when the
+// processor has them.
 import std::hash::crc32::portable;
 
 export std::hash::crc32::portable;

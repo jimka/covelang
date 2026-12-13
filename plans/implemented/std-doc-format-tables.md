@@ -136,3 +136,25 @@ Each type's doc comment is cut to its description, by plan std-doc-format-text's
 
 - **Code changes.** None.
 - **Making the check part of `make test`:** plan std-doc-format-system.
+
+---
+
+## Implementation Notes
+
+- **Facts the dump comparison lists** (`prose_check.py --before` of the old and new dumps; the headings are the same, 179 on x86-64):
+    - `word` (17 to 4), the eleven character and integer type names, `const`, `UINT64_MAX` and the number 1: the 13 removed impl comments ("Hashes a `bool` with `word`, as 0 or 1", "where `char` is signed, a negative one converts as C converts it", "-1 hashes as `UINT64_MAX`", "a pointer to `const`'s address"); `Hash`'s doc comment says each in its note, which the dump, of functions only, does not hold.
+    - `uint128_t`, `int128_t`, `Str` and `String` (one each), and `==`, `!=` and two `*other`: cut from the kept impl comments, which no longer name their own type, and from `BitSet`'s `equals`, whose `ops::Eq::equals` says that `==` and `!=` call it.
+    - `i < size()` (4), four `*other`, `*out`, `*item`, `h`, `found` and a `NOT_FOUND`: each precondition and result moved into its parameter's or value's item in words ("below `size()`; only debug builds check it", "a set whose size is this set's"), and `found`, a local of the caller, became the `bool` item.
+    - `*b`, `*c`, `*sum` and `*carry`: `add` of `bitset/popcount.x86_64.cove` now names its parameters in its items.
+    - `kernel_kind()` and `_rapidhash_long`: the public `count` of `bitset/popcount.x86_64.cove` and `rapidhash` named these internal functions; they now say in words which kernel runs, and that longer input takes an out-of-line path.
+- **`Hash`'s contract.** The contract the trait's doc comment stated (equal values hash equally under one seed, well-mixed bits) moved to `Hash::hash`'s description, as the plan says; the trait's doc comment says what an impl promises and who calls it, and took the header's "an impl's outputs are for memory only and may change between Cove versions".
+- **A type's members in prose.** `SipKey`'s doc comment named `k0` and `k1`; its fields' comments say which bytes each holds, so it keeps only how the reference reads the key.
+- **Headers.** Each file's old header is in its module doc comment or a `//` note after it: `_Table` and `_Tree`, internal names, in notes of `map.cove` and `ordered.cove`; `list::_grow` in `bitset.cove`'s; the sources, licenses and run-time choices of the target files in theirs.
+- **AArch64 target files.** `map/group.aarch64.cove` and `hash/crc32.aarch64.cove`, read by hand: their comments match their x86-64 twins' word for word but for what differs (Neon, 8 slots, Abseil's `GroupAArch64Impl`, `_high_bits`; the CRC32 instructions and the branch the flags choose).
+- **Examples.** `api/examples` builds 12 new examples: `map`, `map::group` and its `portable`, `set`, `ordered`, `hash`, the `Hash` trait's impl, `hash::crc32` and its `portable`, `bitset`, `bitset::popcount` and its `portable`. The trait's example is 13 lines; the 12-line limit is the module doc comment's.
+- **Verification by hand.** `cove query show hash::Hash` in `tests/std` shows the trait's doc with its note and example; the regenerated `docs/api/std/hash.md` shows "From `Hash::hash`:" and the trait function's doc for `impl Hash for int`'s `hash`, from the same index hover reads.
+- **Docs.** `docs/conventions.md` and the code conventions' ssot name the five modules among those that follow the layouts.
+- **Audit round 1 fixes.**
+    - `Hash`'s note said that integers hash with `word`, which holds only up to 64 bits: the 128-bit impls fold their two halves, as their own comments say. The note now names integers up to 64 bits, `bool` and pointers, the types whose impl is `word` of the value C converts to `uint64_t`, and its cost sentence says the same of them; the ssot line follows.
+    - The enumerator comments of the group target files put `std::map::group::portable` and `uint8x8_t` in backticks, as step 3 asks.
+- **Sizes.** `lib/std`: 1,790 added and 413 removed comment lines, against 2,300; the code-unchanged check strips comments from the old and new files and finds the code the same.
