@@ -2,8 +2,24 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// The common C standard library headers, see the standard library guide, docs/std/libc.md in the Cove repository.
-// Other headers: import c "h"; directly.
+/**
+ * The fourteen common headers of the C standard library in one import: `assert.h`, `ctype.h`, `errno.h`, `float.h`,
+ * `inttypes.h`, `limits.h`, `math.h`, `stdarg.h`, `stddef.h`, `stdint.h`, `stdio.h`, `stdlib.h`, `string.h` and
+ * `time.h`, linking `libm`. Each `std::libc::<topic>` imports one topic's headers instead; other headers are imported
+ * directly, with `import c "h";`.
+ *
+ * Example:
+ * ```cove
+ * import std::libc { strlen, toupper };
+ *
+ * int first_letter(const char *word) {
+ *     return strlen(word) == 0 ? 0 : toupper(word[0]);
+ * }
+ * ```
+ *
+ * See: [the std::libc guide](https://covelang.org/std/libc/), [std::libc](https://covelang.org/api/std/libc/).
+ */
+
 import c "assert.h";
 import c "ctype.h";
 import c "errno.h";

@@ -2,8 +2,27 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::error: Error, a code and a domain, and the error convention std modules follow; see the standard library
-// guide, docs/std/error.md in the Cove repository. Its thin functions are `inline` (spec 7.5).
+/**
+ * Failures: `Error`, a code and a domain, which every std function that can fail returns after its values, by the error
+ * convention std's modules follow; std's domains, `ERRNO` and `STD`, and its codes; `from_errno`, for a C call that
+ * failed; and `message`, an error's text.
+ *
+ * Example:
+ * ```cove
+ * import std::io;
+ * import std::error { Error };
+ *
+ * void report(const char *what, Error e) {
+ *     if (e.failed()) {
+ *         io::printf("%s: %s\n", what, error::message(e));
+ *     }
+ * }
+ * ```
+ *
+ * See: [the std::error guide](https://covelang.org/std/error/), [std::error](https://covelang.org/api/std/error/).
+ */
+
+// Its thin functions are `inline` (spec 7.5).
 import std::libc::stdint { int32_t, uint32_t };
 import std::libc::errno;
 import std::libc::io;
@@ -13,12 +32,12 @@ import std::libc::string;
 export { int32_t, uint32_t };
 
 /**
- * A failure, or success when code is 0: a code and the domain whose list of codes it belongs to. It is 8 bytes; both
+ * A failure, or success when `code` is 0: a code and the domain whose list of codes it belongs to. It is 8 bytes; both
  * fields are public, and `(Error){}` is success.
  */
 struct Error {
     int32_t code;       // 0 on success; otherwise a code of the domain
-    uint32_t domain;    // whose code it is: ERRNO, STD, or a library's own value above 255
+    uint32_t domain;    // whose code it is: `ERRNO`, `STD`, or a library's own value above 255
 }
 
 // Two 4-byte fields, so that a result of a pointer or size_t and an Error fits two registers on x86-64 (System V).
@@ -26,11 +45,11 @@ static_assert(sizeof(Error) == 8);
 
 /** The domains std reserves, of the 0 to 255 it keeps; 0 is used only by the success value. */
 enum : uint32_t {
-    ERRNO = 1,    // code is an errno value (ENOENT, ERANGE, …)
-    STD = 2,      // code is one of std's codes below
+    ERRNO = 1,    // `code` is an `errno` value (`ENOENT`, `ERANGE`, …)
+    STD = 2,      // `code` is one of std's codes below
 };
 
-/** std's codes, in domain STD, numbered from 1 without gaps: each has an entry in message's table. */
+/** std's codes, in domain `STD`, numbered from 1 without gaps: each has an entry in `message`'s table. */
 enum : int32_t {
     END_OF_FILE = 1,         // a read found no more input
     OUT_OF_MEMORY = 2,       // an allocation failed
@@ -44,9 +63,13 @@ enum : int32_t {
 };
 
 /**
- * The Error of the current errno, for a C call that just failed: ERRNO and errno, or UNKNOWN in STD when the call left
- * errno at 0, so that a failure never reads as success. Call it before any other call can change errno. It costs one
- * read of `errno` and one compare.
+ * The `Error` of the current `errno`, for a C call that just failed. Call it before any other call can change `errno`.
+ *
+ * Returns:
+ * - `Error`: `ERRNO` and `errno`, or `UNKNOWN` in `STD` when the call left `errno` at 0, so that a failure never reads
+ *   as success.
+ *
+ * It costs one read of `errno` and one compare.
  */
 inline Error from_errno() {
     int code = errno;
@@ -55,11 +78,17 @@ inline Error from_errno() {
 }
 
 /**
- * The text of e: `"no error"` for code 0, `strerror`'s for `ERRNO`, std's own for `STD`, else
- * `error <code> in domain <domain>`, which stays valid until the next such text on the same thread. std's texts are
- * `"end of file"`, `"out of memory"`, `"unknown error"`, `"invalid encoding"`, `"invalid base64"`, `"invalid number"`,
- * `"out of range"`, `"invalid radix"` and `"null byte in path"`. It costs a call, then `strerror`, a table read, or
- * `snprintf` into a thread-local buffer.
+ * The text of an error. std's texts are `"end of file"`, `"out of memory"`, `"unknown error"`, `"invalid encoding"`,
+ * `"invalid base64"`, `"invalid number"`, `"out of range"`, `"invalid radix"` and `"null byte in path"`.
+ *
+ * Parameters:
+ * - `e`: the error.
+ *
+ * Returns:
+ * - `const char *`: `"no error"` for code 0, `strerror`'s for `ERRNO`, std's own for `STD`, else
+ *   `error <code> in domain <domain>`, which stays valid until the next such text on the same thread.
+ *
+ * It costs a call, then `strerror`, a table read, or `snprintf` into a thread-local buffer.
  */
 const char *message(Error e) {
     static const char *const std_messages[] = {
@@ -95,14 +124,29 @@ const char *message(Error e) {
 }
 
 impl Error {
-    /** Whether this is a failure: a nonzero code. It costs one compare. */
+    /**
+     * Whether this is a failure: a nonzero code.
+     *
+     * Returns:
+     * - `bool`: true for a failure, false for success.
+     *
+     * It costs one compare.
+     */
     inline bool failed() const {
         return self.code != 0;
     }
 
     /**
-     * Whether this is code in domain: both fields equal. It costs two compares, which the C compiler may merge into
-     * one.
+     * Whether this is a given code in a given domain: both fields equal.
+     *
+     * Parameters:
+     * - `code`: the code.
+     * - `domain`: the domain whose code it is.
+     *
+     * Returns:
+     * - `bool`: true when both fields equal them.
+     *
+     * It costs two compares, which the C compiler may merge into one.
      */
     inline bool is(int32_t code, uint32_t domain) const {
         return self.code == code && self.domain == domain;

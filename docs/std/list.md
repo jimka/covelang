@@ -147,7 +147,13 @@ The methods of `List<T>` and `SmallList<T, C>` are generic, so each module that 
 import std::io;
 import std::list { List, Slice };
 
-/** Prints the elements of `v` on one line after `label`. */
+/**
+ * Prints the elements of a slice on one line after a label.
+ *
+ * Parameters:
+ * - `label`: the label.
+ * - `v`: the elements.
+ */
 static void show(const char *label, Slice<const int> v) {
     io::printf("%s:", label);
 

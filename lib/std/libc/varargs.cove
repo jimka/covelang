@@ -2,7 +2,29 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// stdarg.h, one topic of std::libc; see the standard library guide, docs/std/libc.md in the Cove repository.
+/**
+ * `stdarg.h`, one topic of `std::libc`: `va_list`, `va_start`, `va_arg` and `va_end`, for a C variadic function; a
+ * Cove function takes `...args` instead (spec 7.6).
+ *
+ * Example:
+ * ```cove
+ * import std::libc::varargs;
+ *
+ * int sum_of(int count, va_list args) {
+ *     int sum = 0;
+ *
+ *     for (int i = 0; i < count; i++) {
+ *         sum += va_arg(args, int);
+ *     }
+ *
+ *     return sum;
+ * }
+ * ```
+ *
+ * See: [the std::libc guide](https://covelang.org/std/libc/),
+ * [std::libc::varargs](https://covelang.org/api/std/libc/varargs/).
+ */
+
 import c "stdarg.h";
 
 // Importers get every name its header makes visible here.

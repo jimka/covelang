@@ -2,7 +2,23 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// unistd.h, one POSIX header; see the standard library guide, docs/std/posix.md in the Cove repository.
+/**
+ * `unistd.h`, one POSIX header, for descriptors and processes: it passes on every name the header makes visible,
+ * such as `read`, `write`, `close`, `getpid` and `isatty`. The POSIX manuals describe them.
+ *
+ * Example:
+ * ```cove
+ * import std::posix::unistd;
+ *
+ * bool output_is_terminal() {
+ *     return unistd::isatty(unistd::STDOUT_FILENO) == 1;
+ * }
+ * ```
+ *
+ * See: [the std::posix guide](https://covelang.org/std/posix/),
+ * [std::posix::unistd](https://covelang.org/api/std/posix/unistd/).
+ */
+
 import c "unistd.h";
 
 // Importers get every name its header makes visible here.

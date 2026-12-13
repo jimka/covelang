@@ -409,7 +409,14 @@ before.
 
 From `Ord::compare`:
 
-Negative, 0 or positive as this value orders before, with or after `other`; `<`, `<=`, `>` and `>=` compare its
-result with 0.
+How this value orders against another; `<`, `<=`, `>` and `>=` compare its result with 0.
+
+Parameters:
+
+- `other`: the value to compare with.
+
+Returns:
+
+- `int`: a negative number, 0 or a positive number as this value orders before, with or after `other`.
 
 [lib/std/heap.cove:405](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L405)

@@ -31,7 +31,7 @@ struct Reached {
 }
 
 impl ops::Ord for Reached {
-    /** Negative, 0 or positive as this town was reached sooner than, as soon as or later than `other`. */
+    /** Orders the towns by when they were reached: sooner first. */
     int compare(const Reached *other) const {
         return (self.minutes > other.minutes) - (self.minutes < other.minutes);
     }
@@ -121,7 +121,16 @@ struct Job {
     int due;
 }
 
-/** Negative, 0 or positive as job `a` is due before, with or after job `b`. */
+/**
+ * The order of two jobs by when they are due.
+ *
+ * Parameters:
+ * - `a`: one job.
+ * - `b`: the other.
+ *
+ * Returns:
+ * - `int`: negative, 0 or positive as `a` is due before, with or after `b`.
+ */
 static int by_due(const Job *a, const Job *b) {
     return (a.due > b.due) - (a.due < b.due);
 }

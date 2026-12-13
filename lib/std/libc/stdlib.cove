@@ -2,7 +2,23 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// stdlib.h, one topic of std::libc; see the standard library guide, docs/std/libc.md in the Cove repository.
+/**
+ * `stdlib.h`, one topic of `std::libc`: memory, conversions and the process, such as `malloc`, `free`, `strtol`,
+ * `qsort` and `exit`.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::stdlib;
+ *
+ * long parse_decimal(const char *text) {
+ *     return strtol(text, nullptr, 10);    // 10: the base
+ * }
+ * ```
+ *
+ * See: [the std::libc guide](https://covelang.org/std/libc/),
+ * [std::libc::stdlib](https://covelang.org/api/std/libc/stdlib/).
+ */
+
 import c "stdlib.h";
 
 // Importers get every name its header makes visible here.

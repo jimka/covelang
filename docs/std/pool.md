@@ -22,7 +22,17 @@ struct TreeNode {
     int key;
 }
 
-/** Adds key to the tree under root, the null handle while the tree is empty; the Error of a failed add. */
+/**
+ * Adds a key to a tree.
+ *
+ * Parameters:
+ * - `tree`: the pool of the tree's nodes.
+ * - `root`: the tree's root, the null handle while the tree is empty.
+ * - `key`: the key.
+ *
+ * Returns:
+ * - `Error`: the `Error` of a failed add, or success.
+ */
 Error insert(Pool<TreeNode> *tree, Handle<TreeNode> *root, int key) {
     Handle<TreeNode> added, Error e = tree.add((TreeNode){ .key = key });
 
@@ -43,7 +53,13 @@ Error insert(Pool<TreeNode> *tree, Handle<TreeNode> *root, int key) {
     return e;
 }
 
-/** Prints the keys under h in order. */
+/**
+ * Prints the keys of a tree in order.
+ *
+ * Parameters:
+ * - `tree`: the pool of the tree's nodes.
+ * - `h`: the root of the tree to print; the null handle prints nothing.
+ */
 void print_in_order(const Pool<TreeNode> *tree, Handle<TreeNode> h) {
     if (h.is_null()) {
         return;

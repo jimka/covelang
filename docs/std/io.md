@@ -64,7 +64,16 @@ import std::io;
 import std::error;
 import std::string;
 
-/** The number of newline characters in the file at path. */
+/**
+ * Counts the newline characters in a file.
+ *
+ * Parameters:
+ * - `path`: the file's path.
+ *
+ * Returns:
+ * - `long`: the number of newline characters, also when the close fails; 0 when the open or a read fails.
+ * - `io::Error`: the failure of the open, a read or the close, or success.
+ */
 (long, io::Error) count_lines(io::Str path) {
     io::File *file, io::Error e = io::open_file(path, io::READ);
 
@@ -233,7 +242,15 @@ Code that calls C with a path of its own does the same:
 import std::io;
 import std::posix::unistd;
 
-/** Whether a file exists at `path`; false too for a path that to_c_path refuses. */
+/**
+ * Whether a file exists.
+ *
+ * Parameters:
+ * - `path`: the file's path.
+ *
+ * Returns:
+ * - `bool`: true when it exists; false too for a path that `to_c_path` refuses.
+ */
 bool exists(io::Str path) {
     io::PathBuffer buffer;
     const char *c_path, io::Error e = io::to_c_path(path, &buffer);

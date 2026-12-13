@@ -2,7 +2,24 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// assert.h, one topic of std::libc; see the standard library guide, docs/std/libc.md in the Cove repository.
+/**
+ * `assert.h`, one topic of `std::libc`: `assert`, which follows `NDEBUG`, and `static_assert`.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ *
+ * int average(int sum, int count) {
+ *     assert(count > 0);
+ *
+ *     return sum / count;
+ * }
+ * ```
+ *
+ * See: [the std::libc guide](https://covelang.org/std/libc/),
+ * [std::libc::assert](https://covelang.org/api/std/libc/assert/).
+ */
+
 import c "assert.h";
 
 // Importers get every name its header makes visible here.

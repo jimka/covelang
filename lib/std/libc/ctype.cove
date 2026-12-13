@@ -2,7 +2,28 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// ctype.h, one topic of std::libc; see the standard library guide, docs/std/libc.md in the Cove repository.
+/**
+ * `ctype.h`, one topic of `std::libc`: the character classes and case, such as `isdigit`, `isspace` and `toupper`.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::ctype;
+ *
+ * bool all_digits(const char *s) {
+ *     for (; *s != '\0'; s++) {
+ *         if (!isdigit((unsigned char)*s)) {
+ *             return false;
+ *         }
+ *     }
+ *
+ *     return true;
+ * }
+ * ```
+ *
+ * See: [the std::libc guide](https://covelang.org/std/libc/),
+ * [std::libc::ctype](https://covelang.org/api/std/libc/ctype/).
+ */
+
 import c "ctype.h";
 
 // Importers get every name its header makes visible here.

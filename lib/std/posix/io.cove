@@ -2,15 +2,50 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// POSIX's additions to stdio.h, which -std=c2x hides, declared with POSIX's signatures so that no feature-test macro
-// is needed; see the standard library guide, docs/std/posix.md in the Cove repository.
+/**
+ * POSIX's additions to `stdio.h` that std uses: `fileno`, `flockfile` and `funlockfile`, declared in Cove with POSIX's
+ * signatures.
+ *
+ * Example:
+ * ```cove
+ * import std::io;
+ * import std::posix::io as posix_io;    // `as`, since std::io binds `io`
+ *
+ * int descriptor_of(io::File *file) {
+ *     return posix_io::fileno(file);
+ * }
+ * ```
+ *
+ * See: [the std::posix guide](https://covelang.org/std/posix/),
+ * [std::posix::io](https://covelang.org/api/std/posix/io/).
+ */
+
+// -std=c2x hides these declarations of stdio.h, so they are declared here, which needs no feature-test macro.
 import std::libc::io;
 
-/** The file descriptor `stream` reads and writes through; -1, with `errno` set, when it has none (POSIX). */
+/**
+ * The file descriptor a stream reads and writes through (POSIX).
+ *
+ * Parameters:
+ * - `stream`: the stream.
+ *
+ * Returns:
+ * - `int`: the descriptor; -1, with `errno` set, when it has none.
+ */
 [[export("fileno")]] int fileno(FILE *stream);
 
-/** Takes `stream`'s lock for the calling thread, which may hold it already; each call needs a `funlockfile` (POSIX). */
+/**
+ * Takes a stream's lock for the calling thread, which may hold it already; each call needs a `funlockfile` (POSIX).
+ *
+ * Parameters:
+ * - `stream`: the stream to lock.
+ */
 [[export("flockfile")]] void flockfile(FILE *stream);
 
-/** Gives back one `flockfile` of `stream` by the calling thread (POSIX). */
+/**
+ * Gives back one `flockfile` of a stream by the calling thread (POSIX).
+ *
+ * Parameters:
+ * - `stream`: the stream to unlock.
+ */
 [[export("funlockfile")]] void funlockfile(FILE *stream);

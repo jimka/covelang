@@ -17,7 +17,16 @@ import std::error { Error };
 import std::libc::errno;
 import std::libc::stdlib;
 
-/** The TCP port in text: an error unless text is a whole number from 1 to 65535, the largest port. */
+/**
+ * The TCP port in a text.
+ *
+ * Parameters:
+ * - `text`: the text.
+ *
+ * Returns:
+ * - `int`: the port, or 0 on failure.
+ * - `Error`: success, or a failure unless `text` is a whole number from 1 to 65535, the largest port.
+ */
 (int, Error) parse_port(const char *text) {
     char *end;
     errno = 0;
@@ -108,7 +117,15 @@ enum : int32_t {
     DEGENERATE = 1,
 };
 
-/** The text of e: this library's own codes, and std's text for any other domain. */
+/**
+ * The text of an error: this library's own codes, and std's text for any other domain.
+ *
+ * Parameters:
+ * - `e`: the error.
+ *
+ * Returns:
+ * - `const char *`: the text.
+ */
 const char *message(Error e) {
     if (e.domain != DOMAIN || e.code != DEGENERATE) {
         return error::message(e);

@@ -2,7 +2,23 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// signal.h, one POSIX header; see the standard library guide, docs/std/posix.md in the Cove repository.
+/**
+ * `signal.h`, one POSIX header, for signals: it passes on every name the header makes visible, such as `signal`,
+ * `sigaction`, `kill` and the signal numbers. The POSIX manuals describe them.
+ *
+ * Example:
+ * ```cove
+ * import std::posix::signal;
+ *
+ * bool ignore_broken_pipes() {
+ *     return signal::signal(signal::SIGPIPE, signal::SIG_IGN) != signal::SIG_ERR;
+ * }
+ * ```
+ *
+ * See: [the std::posix guide](https://covelang.org/std/posix/),
+ * [std::posix::signal](https://covelang.org/api/std/posix/signal/).
+ */
+
 import c "signal.h";
 
 // Importers get every name its header makes visible here.

@@ -467,7 +467,15 @@ The standard library's error type works this way, an `Error` of a code and a dom
 // lines.cove
 import std::io;
 
-/** The number of lines in the file at path, or -1 when it cannot be opened or read. */
+/**
+ * Counts the lines of a file.
+ *
+ * Parameters:
+ * - `path`: the file's path.
+ *
+ * Returns:
+ * - `int`: the number of lines, or -1 when the file cannot be opened or read.
+ */
 int count_lines(io::Str path) {
     io::File *file, io::Error e = io::open_file(path, io::READ);
 
@@ -563,7 +571,17 @@ Each function that can fail returns its values, then an `io::Error` ([std::error
 // tagged.cove
 import std::io;
 
-/** printf with a prefix: args holds the arguments after fmt. */
+/**
+ * `printf` with a prefix.
+ *
+ * Parameters:
+ * - `tag`: the prefix, written in brackets.
+ * - `fmt`: the format, as `printf` reads it.
+ * - `...args`: the arguments after `fmt`.
+ *
+ * Returns:
+ * - `io::Error`: the failure of the formatted write, or success.
+ */
 [[gnu::format(printf, 2, 3)]] io::Error tagged(const char *tag, const char *fmt, ...args) {
     stdout.printf("[%s] ", tag);
 
@@ -671,7 +689,16 @@ impl<T> Stack<T> {
         return s;
     }
 
-    /** Calls the generic's own static function and a method, which an instance's impl may hide. */
+    /**
+     * A stack of one item. It calls the generic's own static function and a method, which an instance's impl may
+     * hide.
+     *
+     * Parameters:
+     * - `x`: the item.
+     *
+     * Returns:
+     * - `Stack<T>`: the stack.
+     */
     static Stack<T> of(T x) {
         Stack<T> s = Self::new();
         s.push(x);
@@ -697,7 +724,13 @@ impl<T> Stack<T> {
         return self.items[--self.count];
     }
 
-    /** The top item and true, or a zeroed item and false when the stack is empty. */
+    /**
+     * Takes the top item off the stack.
+     *
+     * Returns:
+     * - `T`: the top item, or a zeroed item when the stack is empty.
+     * - `bool`: true, or false when the stack is empty.
+     */
     (T, bool) try_pop() {
         if (self.count == 0) {
             T none = {};

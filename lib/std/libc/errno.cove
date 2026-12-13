@@ -2,7 +2,22 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// errno.h, one topic of std::libc; see the standard library guide, docs/std/libc.md in the Cove repository.
+/**
+ * `errno.h`, one topic of `std::libc`: `errno` and its codes, such as `ENOENT` and `ERANGE`.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::errno;
+ *
+ * bool is_missing(int code) {
+ *     return code == ENOENT;
+ * }
+ * ```
+ *
+ * See: [the std::libc guide](https://covelang.org/std/libc/),
+ * [std::libc::errno](https://covelang.org/api/std/libc/errno/).
+ */
+
 import c "errno.h";
 
 // Importers get every name its header makes visible here.

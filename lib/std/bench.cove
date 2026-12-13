@@ -2,8 +2,30 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::bench: measuring the time of code in a [[bench]] function, which cove test --bench runs; see the standard
-// library guide, docs/std/bench.md in the Cove repository.
+/**
+ * Measuring the time of code in a `[[bench]]` function, which `cove test --bench` runs: `start` measures one variant
+ * and `compare` two, a `Bench`'s `next` gives the iterations of each sample, then 0 once the result is printed, and
+ * `keep` stops the compiler from removing the work.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::bench;
+ *
+ * void time_calls(void (*work)()) {
+ *     bench::Bench b = bench::start("work");
+ *
+ *     for (size_t n = b.next(); n > 0; n = b.next()) {
+ *         for (size_t i = 0; i < n; i++) {
+ *             work();
+ *         }
+ *     }
+ * }
+ * ```
+ *
+ * See: [the std::bench guide](https://covelang.org/std/bench/), [std::bench](https://covelang.org/api/std/bench/).
+ */
+
 import std::libc::stddef { size_t };
 import std::libc::io;
 import std::libc::stdint;
@@ -13,34 +35,39 @@ import std::libc::time;
 // Importers get size_t, the type of the iterations next() returns.
 export { size_t };
 
-// Measured samples per variant: odd, so the median is one sample; quartiles at 5 and 15.
+/** Measured samples per variant: odd, so the median is one sample; quartiles at 5 and 15. */
 static constexpr int SAMPLES = 21;
-// The most variants one `Bench` measures: two, for `compare`.
+/** The most variants one `Bench` measures: two, for `compare`. */
 static constexpr int VARIANTS_MAX = 2;
-// 10 ms: far above the clock's resolution, and a comparison still takes about 0.5 s.
+/** 10 ms: far above the clock's resolution, and a comparison still takes about 0.5 s. */
 static constexpr int SAMPLE_NS = 10000000;
-// Calibration stops at 2^40 iterations, which no real loop runs in 10 ms.
+/** Calibration stops at 2⁴⁰ iterations, which no real loop runs in 10 ms. */
 static constexpr int ITERATION_BITS = 40;
-// A median sample under 1 us, 10^4 times below SAMPLE_NS, times the clock, not work.
+/** A median sample under 1 µs, 10⁴ times below `SAMPLE_NS`, times the clock, not work. */
 static constexpr int SHORT_NS = 1000;
 
-/** A measurement of one variant, or a comparison of two; made by start or compare. */
+/** A measurement of one variant, or a comparison of two; made by `start` or `compare`. */
 struct Bench {
     const char *_names[VARIANTS_MAX];        // each variant's name, as printed
     int _variants;                           // the variants measured: 1, or 2 for a comparison
     int _variant;                            // the variant of the running sample; -1 before the first
     int _calibrated;                         // variants whose count calibration has chosen, which run one after another
-    bool _capped[VARIANTS_MAX];              // whether each variant's calibration stopped at 2^40 iterations, not 10 ms
+    bool _capped[VARIANTS_MAX];              // whether each variant's calibration stopped at 2⁴⁰ iterations, not 10 ms
     int _taken;                              // samples measured so far, of `SAMPLES * _variants`
     size_t _n[VARIANTS_MAX];                 // each variant's iterations per sample
     int64_t _start;                          // when the running sample started, in ns
     double _times[VARIANTS_MAX][SAMPLES];    // ns per iteration of each measured sample
 }
 
-/** Where keep stores its pointer; named with '_' since keep's inline copy in other modules stores to it. */
+/** Where `keep` stores its pointer; named with '_' since `keep`'s inline copy in other modules stores to it. */
 const void *volatile _sink;
 
-/** The wall clock in ns, or 0 if it fails. */
+/**
+ * The wall clock.
+ *
+ * Returns:
+ * - `int64_t`: the time in ns, or 0 if the clock fails.
+ */
 static int64_t now_ns() {
     // C11's TIME_UTC, since -std=c2x hides clock_gettime and CLOCK_MONOTONIC.
     struct timespec t = {};
@@ -49,7 +76,16 @@ static int64_t now_ns() {
     return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec;    // 10^9 ns in a second
 }
 
-/** The qsort order of two doubles: negative, zero or positive as a is below, equal to or above b. */
+/**
+ * The `qsort` order of two doubles.
+ *
+ * Parameters:
+ * - `a`: the first, a `const double *`.
+ * - `b`: the second, a `const double *`.
+ *
+ * Returns:
+ * - `int`: negative, zero or positive as `*a` is below, equal to or above `*b`.
+ */
 static int by_value(const void *a, const void *b) {
     double x = *(const double *)a;
     double y = *(const double *)b;
@@ -58,8 +94,14 @@ static int by_value(const void *a, const void *b) {
 }
 
 /**
- * Sorts one variant's per-iteration times, the `SAMPLES` values at `times`, in place, and returns their median, then
- * half their interquartile range as a percentage of the median.
+ * Sorts one variant's per-iteration times in place, for their median and spread.
+ *
+ * Parameters:
+ * - `times`: the `SAMPLES` values.
+ *
+ * Returns:
+ * - `double`: their median.
+ * - `double`: half their interquartile range as a percentage of the median.
  */
 static (double, double) median_and_spread(double *times) {
     qsort(times, SAMPLES, sizeof(double), by_value);
@@ -70,10 +112,13 @@ static (double, double) median_and_spread(double *times) {
 }
 
 /**
- * Print one line per variant, by why its calibration ended: "no time" for one that reached the cap, whose loop does
- * not grow with its count; "too short to time" for one whose median sample took under SHORT_NS, though a calibration
- * sample of that count took SAMPLE_NS or more, as a slow first iteration gives; else its median and spread, the
+ * Prints one line per variant, by why its calibration ended: "no time" for one that reached the cap, whose loop does
+ * not grow with its count; "too short to time" for one whose median sample took under `SHORT_NS`, though a calibration
+ * sample of that count took `SAMPLE_NS` or more, as a slow first iteration gives; else its median and spread, the
  * second's as a multiple of the first's when the first has a time.
+ *
+ * Parameters:
+ * - `b`: the measurement, all its samples taken.
  */
 static void print_result(Bench *b) {
     double first = 0;
@@ -110,14 +155,29 @@ static void print_result(Bench *b) {
     }
 }
 
-/** A measurement of one variant, printed under name. */
+/**
+ * Starts a measurement of one variant.
+ *
+ * Parameters:
+ * - `name`: the variant's name, as printed.
+ *
+ * Returns:
+ * - `Bench`: the measurement.
+ */
 Bench start(const char *name) {
     return (Bench){ ._names = { name }, ._variants = 1, ._variant = -1, ._n = { 1, 1 } };
 }
 
 /**
- * A comparison of two variants, each calibrated to its own count, one after the other, then measured in turns, sample
- * by sample; the second printed as a multiple of the first.
+ * Starts a comparison of two variants, each calibrated to its own count, one after the other, then measured in turns,
+ * sample by sample.
+ *
+ * Parameters:
+ * - `first`: the first variant's name, as printed.
+ * - `second`: the second's, printed as a multiple of the first.
+ *
+ * Returns:
+ * - `Bench`: the comparison.
  */
 Bench compare(const char *first, const char *second) {
     return (Bench){ ._names = { first, second }, ._variants = 2, ._variant = -1, ._n = { 1, 1 } };
@@ -125,8 +185,12 @@ Bench compare(const char *first, const char *second) {
 
 impl Bench {
     /**
-     * Ends the running sample, if one is, and starts the next: the iterations the next sample runs, or 0 once the
-     * result is printed. It is never inlined, so it does not change the timed loop.
+     * Ends the running sample, if one is, and starts the next.
+     *
+     * Returns:
+     * - `size_t`: the iterations the next sample runs, or 0 once the result is printed.
+     *
+     * It is never inlined, so it does not change the timed loop.
      */
     [[gnu::noinline]] size_t next() {
         int64_t end = now_ns();
@@ -165,15 +229,25 @@ impl Bench {
         return self._n[self._variant];
     }
 
-    /** The variant the running sample is for: 0, or 1 for the second of a comparison. */
+    /**
+     * The variant the running sample is for.
+     *
+     * Returns:
+     * - `int`: 0, or 1 for the second of a comparison.
+     */
     inline int variant() const {
         return self._variant;
     }
 }
 
 /**
- * Make the compiler assume that what p points to is read and changed here, so the work behind it is not removed. It
- * costs one store.
+ * Makes the compiler assume that what a pointer points to is read and changed here, so the work behind it is not
+ * removed.
+ *
+ * Parameters:
+ * - `p`: the pointer.
+ *
+ * It costs one store.
  */
 inline void keep(const void *p) {
     _sink = p;

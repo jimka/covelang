@@ -2,8 +2,25 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// stdint.h and inttypes.h, one topic of std::libc; see the standard library guide, docs/std/libc.md in the Cove
-// repository.
+/**
+ * `stdint.h` and `inttypes.h`, one topic of `std::libc`: the integer types of a given width, their limits and their
+ * `printf` formats, such as `int64_t`, `UINT32_MAX` and `PRId64`. `std::types` passes on the exact-width, pointer-sized
+ * and widest integer types and their limits, not the `least` and `fast` types or the formats.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::stdint;
+ * import std::libc::io;
+ *
+ * void print_total(int64_t total) {
+ *     printf("%" PRId64 "\n", total);
+ * }
+ * ```
+ *
+ * See: [the std::libc guide](https://covelang.org/std/libc/),
+ * [std::libc::stdint](https://covelang.org/api/std/libc/stdint/).
+ */
+
 import c "stdint.h";
 import c "inttypes.h";
 

@@ -2,45 +2,224 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::ops: the operator traits (spec 8.8); see the standard library guide, docs/std/ops.md in the Cove repository.
-// A bound on one lets a generic body use its operators on a `T`, and an impl of one for a struct lowers its operators
-// on that struct to the impl's function. Built-in types satisfy them as C defines their operators, with no impl.
+/**
+ * The operator traits (spec 8.8): `Eq` for `==` and `!=`, `Ord` for `<`, `<=`, `>` and `>=`, and `Add`, `Sub`, `Mul`
+ * and `Div` for `+`, `-`, `*` and `/`. A bound on one lets a generic body use its operators on a `T`, and an impl of
+ * one for a struct lowers the struct's operators to the impl's function.
+ *
+ * Example:
+ * ```cove
+ * import std::ops;
+ *
+ * T larger<T: ops::Ord>(T a, T b) {
+ *     return a < b ? b : a;
+ * }
+ *
+ * bool same<T: ops::Eq>(T a, T b) {
+ *     return a == b;
+ * }
+ * ```
+ *
+ * See: [the std::ops guide](https://covelang.org/std/ops/), [std::ops](https://covelang.org/api/std/ops/).
+ */
 
-/** `==`, as `equals(…)`, and `!=`, as `!equals(…)`: arithmetic types, enums and pointers satisfy it. */
+// Built-in types satisfy the traits as C defines their operators, with no impl.
+
+/**
+ * A type whose values compare for equality: `==` calls `equals`, and `!=` negates it, on two values of the type, and a
+ * generic body bounded by `Eq` may use both on a `T`. Arithmetic types, enums and pointers satisfy it, with no impl.
+ *
+ * Example:
+ * ```cove
+ * import std::ops;
+ *
+ * struct Key {
+ *     int group;
+ *     int id;
+ * }
+ *
+ * impl ops::Eq for Key {
+ *     bool equals(const Self *other) const {
+ *         return self.group == other.group && self.id == other.id;
+ *     }
+ * }
+ * ```
+ */
 trait Eq {
-    /** Whether this value equals `other`; `==` calls it and `!=` negates it. */
+    /**
+     * Whether this value equals another; `==` calls it and `!=` negates it.
+     *
+     * Parameters:
+     * - `other`: the value to compare with.
+     *
+     * Returns:
+     * - `bool`: true when the two are equal.
+     */
     bool equals(const Self *other) const;
 }
 
-/** `<`, `<=`, `>` and `>=`, as `compare(…) < 0` and so on: arithmetic types, enums and object pointers satisfy it. */
+/**
+ * A type whose values are ordered: `<`, `<=`, `>` and `>=` compare the result of `compare` with 0, on two values of the
+ * type, and a generic body bounded by `Ord` may use them on a `T`. Arithmetic types, enums and object pointers satisfy
+ * it, with no impl.
+ *
+ * Example:
+ * ```cove
+ * import std::ops;
+ *
+ * struct Key {
+ *     int group;
+ *     int id;
+ * }
+ *
+ * impl ops::Ord for Key {
+ *     int compare(const Self *other) const {
+ *         if (self.group != other.group) {
+ *             return self.group < other.group ? -1 : 1;
+ *         }
+ *
+ *         return (self.id > other.id) - (self.id < other.id);
+ *     }
+ * }
+ * ```
+ */
 trait Ord {
     /**
-     * Negative, 0 or positive as this value orders before, with or after `other`; `<`, `<=`, `>` and `>=` compare its
-     * result with 0.
+     * How this value orders against another; `<`, `<=`, `>` and `>=` compare its result with 0.
+     *
+     * Parameters:
+     * - `other`: the value to compare with.
+     *
+     * Returns:
+     * - `int`: a negative number, 0 or a positive number as this value orders before, with or after `other`.
      */
     int compare(const Self *other) const;
 }
 
-/** `+`, as `add(…)`: arithmetic types satisfy it. */
+/**
+ * A type whose values combine with `+`, which calls `add`; a generic body bounded by `Add` may use `+` on a `T`.
+ * Arithmetic types satisfy it, with no impl.
+ *
+ * Example:
+ * ```cove
+ * import std::ops;
+ *
+ * struct Fixed {
+ *     long hundredths;    // the amount times 100
+ * }
+ *
+ * impl ops::Add for Fixed {
+ *     Self add(const Self *other) const {
+ *         return (Self){ self.hundredths + other.hundredths };
+ *     }
+ * }
+ * ```
+ */
 trait Add {
-    /** This value plus `other`; `+` calls it. */
+    /**
+     * This value plus another; `+` calls it.
+     *
+     * Parameters:
+     * - `other`: the value to add.
+     *
+     * Returns:
+     * - `Self`: the sum.
+     */
     Self add(const Self *other) const;
 }
 
-/** `-`, as `sub(…)`: arithmetic types satisfy it. */
+/**
+ * A type whose values combine with `-`, which calls `sub`; a generic body bounded by `Sub` may use `-` on a `T`.
+ * Arithmetic types satisfy it, with no impl.
+ *
+ * Example:
+ * ```cove
+ * import std::ops;
+ *
+ * struct Fixed {
+ *     long hundredths;    // the amount times 100
+ * }
+ *
+ * impl ops::Sub for Fixed {
+ *     Self sub(const Self *other) const {
+ *         return (Self){ self.hundredths - other.hundredths };
+ *     }
+ * }
+ * ```
+ */
 trait Sub {
-    /** This value minus `other`; `-` calls it. */
+    /**
+     * This value minus another; `-` calls it.
+     *
+     * Parameters:
+     * - `other`: the value to subtract.
+     *
+     * Returns:
+     * - `Self`: the difference.
+     */
     Self sub(const Self *other) const;
 }
 
-/** `*`, as `mul(…)`: arithmetic types satisfy it. */
+/**
+ * A type whose values combine with `*`, which calls `mul`; a generic body bounded by `Mul` may use `*` on a `T`.
+ * Arithmetic types satisfy it, with no impl.
+ *
+ * Example:
+ * ```cove
+ * import std::ops;
+ *
+ * struct Fixed {
+ *     long hundredths;    // the amount times 100
+ * }
+ *
+ * impl ops::Mul for Fixed {
+ *     Self mul(const Self *other) const {
+ *         return (Self){ self.hundredths * other.hundredths / 100 };    // 100: one unit
+ *     }
+ * }
+ * ```
+ */
 trait Mul {
-    /** This value times `other`; `*` calls it. */
+    /**
+     * This value times another; `*` calls it.
+     *
+     * Parameters:
+     * - `other`: the value to multiply by.
+     *
+     * Returns:
+     * - `Self`: the product.
+     */
     Self mul(const Self *other) const;
 }
 
-/** `/`, as `div(…)`: arithmetic types satisfy it. */
+/**
+ * A type whose values combine with `/`, which calls `div`; a generic body bounded by `Div` may use `/` on a `T`.
+ * Arithmetic types satisfy it, with no impl.
+ *
+ * Example:
+ * ```cove
+ * import std::ops;
+ *
+ * struct Fixed {
+ *     long hundredths;    // the amount times 100
+ * }
+ *
+ * impl ops::Div for Fixed {
+ *     Self div(const Self *other) const {
+ *         return (Self){ self.hundredths * 100 / other.hundredths };    // 100: one unit
+ *     }
+ * }
+ * ```
+ */
 trait Div {
-    /** This value divided by `other`; `/` calls it. */
+    /**
+     * This value divided by another; `/` calls it.
+     *
+     * Parameters:
+     * - `other`: the value to divide by.
+     *
+     * Returns:
+     * - `Self`: the quotient.
+     */
     Self div(const Self *other) const;
 }

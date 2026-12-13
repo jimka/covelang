@@ -20,7 +20,16 @@ struct Node {
     struct Node *right;
 }
 
-/** A complete binary tree of the given depth, every node allocated from arena. */
+/**
+ * A complete binary tree, every node allocated from an arena.
+ *
+ * Parameters:
+ * - `arena`: the arena.
+ * - `depth`: the tree's depth.
+ *
+ * Returns:
+ * - `Node *`: the root.
+ */
 Node *build(Arena *arena, int depth) {
     Node *node = arena.make<Node>();
     node.left = depth > 0 ? build(arena, depth - 1) : nullptr;
@@ -29,7 +38,15 @@ Node *build(Arena *arena, int depth) {
     return node;
 }
 
-/** The number of nodes in the tree under node. */
+/**
+ * The number of nodes in a tree.
+ *
+ * Parameters:
+ * - `node`: the tree's root; null for an empty tree.
+ *
+ * Returns:
+ * - `int`: the number of nodes under `node`, itself included.
+ */
 int count(const Node *node) {
     return node == nullptr ? 0 : 1 + count(node.left) + count(node.right);
 }

@@ -14,6 +14,7 @@ Usage: gen_api.py COVE
 It reads `cove check --index` (docs/build/editor-index.md) of a program that imports every module of lib/, and of each
 base file that the host's target files keep out of it, checked alone. `make api-docs` runs the first form, which writes
 docs/api/ anew; `make test` the second, which exits 1 naming each page that is stale, missing or not one it writes.
+Both first check the layouts of every doc comment of lib/, as --doc-format does, and stop with its lines on a fault.
 
 --doc-format prints each fault of the doc-comment layouts (docs/conventions.md, Doc comments) in MODULE and its
 submodules, every module of lib/ when none is named, and exits 1 when there is one. --doc-dump prints the doc text of
@@ -1345,11 +1346,14 @@ def main(argv: list[str]) -> int:
 
         return 1
 
-    reads_lib = mode in ("--doc-format", "--doc-dump", "--examples")
-
-    for path in reference.modules_named(named, held=False) if reads_lib else []:
+    for path in reference.modules_named(named, held=False):
         print(f"gen_api.py: {os.path.relpath(path, ROOT)}: not read, a target file of another architecture",
               file=sys.stderr)
+
+    if mode in ("", "--check") and (faults := reference.doc_faults([])):
+        print("\n".join(faults), file=sys.stderr)
+
+        return 1
 
     if mode == "--doc-format":
         faults = reference.doc_faults(named)

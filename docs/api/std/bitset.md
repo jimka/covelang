@@ -403,6 +403,14 @@ It costs a compare of the sizes, then a `memcmp`.
 
 From `Eq::equals`:
 
-Whether this value equals `other`; `==` calls it and `!=` negates it.
+Whether this value equals another; `==` calls it and `!=` negates it.
+
+Parameters:
+
+- `other`: the value to compare with.
+
+Returns:
+
+- `bool`: true when the two are equal.
 
 [lib/std/bitset.cove:430](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L430)

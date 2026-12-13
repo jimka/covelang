@@ -10,12 +10,28 @@ function in the same files is a benchmark, which `cove test --bench` runs with [
 // score.cove
 import std::libc::assert;
 
-/** score, at most 100. */
+/**
+ * A score, at most 100.
+ *
+ * Parameters:
+ * - `score`: the score.
+ *
+ * Returns:
+ * - `int`: `score`, or 100 when it is higher.
+ */
 int clamp(int score) {
     return score > 100 ? 100 : score;
 }
 
-/** The whole tens in score, which must not be negative. */
+/**
+ * The whole tens in a score.
+ *
+ * Parameters:
+ * - `score`: the score, which must not be negative.
+ *
+ * Returns:
+ * - `int`: the whole tens.
+ */
 int tens(int score) {
     assert(score >= 0);
 

@@ -98,7 +98,15 @@ Equal when both name the same slot, or both are null. It costs a compare.
 
 From `Eq::equals`:
 
-Whether this value equals `other`; `==` calls it and `!=` negates it.
+Whether this value equals another; `==` calls it and `!=` negates it.
+
+Parameters:
+
+- `other`: the value to compare with.
+
+Returns:
+
+- `bool`: true when the two are equal.
 
 [lib/std/pool.cove:74](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L74)
 

@@ -2,7 +2,23 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// time.h, one topic of std::libc; see the standard library guide, docs/std/libc.md in the Cove repository.
+/**
+ * `time.h`, one topic of `std::libc`: calendar time and clocks, such as `time`, `difftime`, `timespec_get` and
+ * `struct tm`.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::time;
+ *
+ * double seconds_since(time_t start) {
+ *     return difftime(time(nullptr), start);
+ * }
+ * ```
+ *
+ * See: [the std::libc guide](https://covelang.org/std/libc/),
+ * [std::libc::time](https://covelang.org/api/std/libc/time/).
+ */
+
 import c "time.h";
 
 // Importers get every name its header makes visible here.
