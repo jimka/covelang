@@ -92,6 +92,7 @@ The documents below are also a website with search, at [covelang.org](https://co
 | --- | --- |
 | Learn Cove | [A Tour of Cove](docs/tour.md) |
 | Port C code, or mix C and Cove | [From C to Cove](docs/from-c.md) |
+| Write Cove code the way std is written | [Code conventions](docs/conventions.md) |
 | Understand a design choice | [Design rationale](docs/rationale.md) |
 | Look up a language rule | [Language specification](docs/spec.md) |
 | Choose and use a standard library module | [The standard library](docs/std/README.md) |
