@@ -146,7 +146,9 @@ done
 
 test -s held.out
 timeout 20 ./waiter
-echo >hold
+# Opening the fifo is all the waiter waits for. A write could find it already closed, and SIGPIPE would end this shell
+# with no report.
+: >hold
 wait "$held"
 
 # Without a usable cache home, the script builds in a temporary directory, which is gone once the program runs; a
