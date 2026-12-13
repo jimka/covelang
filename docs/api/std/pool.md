@@ -61,6 +61,10 @@ bool equals(const Self *other) const
 
 Whether both name the same slot, or both are null. It is what `==` and `!=` call on handles, and costs a compare.
 
+From `Eq::equals`:
+
+Whether this value equals `other`; `==` calls it and `!=` negates it.
+
 [lib/std/pool.cove:42](https://github.com/jimka/covelang/blob/main/lib/std/pool.cove#L42)
 
 ## <a id="Pool"></a>`Pool`

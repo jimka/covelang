@@ -677,6 +677,9 @@ for (const [lines, range, doc] of [
         'extern int fprintf (FILE *s);'], [0, 0, 2, 56], 'Write formatted output to STREAM.\n\nThis function is a possible ' +
         'cancellation point.'],
     [['int n = 1\'000; // thousand'], [0, 15, 0, 26], 'thousand'],
+    // A fence's lines lose only their marker and the space after it, so code keeps its indentation; others are trimmed.
+    [['/**', ' * Appends a value.', ' *     return false;', ' * ```cove', ' * if (x) {', ' *     return false;', ' * }',
+        ' * ```', ' */'], [0, 0, 8, 3], 'Appends a value.\nreturn false;\n```cove\nif (x) {\n    return false;\n}\n```'],
 ]) {
     const [line, character, endLine, end] = range;
     assert.strictEqual(docOf(lines, { line, character, endLine, end }), doc, lines.join(' | '));
@@ -1280,6 +1283,67 @@ const returnAt = line => {
 };
 assert.strictEqual(returnAt(31).insertText, undefined); // after `q.x = 0;` in `Nothing reset`
 assert.strictEqual(returnAt(17).insertText, 'return ');
+// Hover and completion show, against a real index: on a module name `module <name>` and its module doc comment; on a
+// function of a trait impl its own doc comment, if any, then its trait function's after a line naming it; on a struct
+// or an enum its doc comment, then its members, each with its comment, an enumerator with its value, an internal one
+// left out.
+const tallyProject = `${process.cwd()}/tally`;
+fs.mkdirSync(`${tallyProject}/source`, { recursive: true });
+fs.writeFileSync(`${tallyProject}/cove.project`, '[project]\nname = "tally"\n');
+fs.writeFileSync(`${tallyProject}/source/tally.cove`, ['/**', ' * Counts of bytes by class.', ' */',
+    'import std::types { size_t };', '', '/** A value that falls into one class. */', 'trait Classify {',
+    '    /** The class of this value. */', '    int classify() const;', '}', '', 'impl Classify for char {',
+    '    int classify() const {', '        return 0;', '    }', '}', '', 'impl Classify for short {',
+    '    /** Always 1. */', '    int classify() const {', '        return 1;', '    }', '}', '',
+    '/** Counts of bytes, by class. */', 'struct Tally {', '    size_t counts[4];    // the bytes of each class',
+    '    size_t total;        // the bytes of every class together', '    int _seen;           // internal',
+    '    int spare;', '}', '', '/** The class of a byte. */', 'enum Class {', '    LETTER,       // a letter',
+    '    DIGIT = 4,    // a digit', '    OTHER,', '}', '', '/** A shape. */', 'struct Shape {', '    int kind;    // which',
+    '    union {', '        int radius;    // round', '        int side;      // square', '    };', '    struct {',
+    '        int a;', '    } pair;      // two', '}', '', 'enum Way { UP, DOWN }    // where to go', ''].join('\n'));
+const tallyFile = `${tallyProject}/source/main.cove`;
+const tallyLines = ['import tally;', '', 'int main() {', "    char c = 'a';", '    short s = 2;',
+    '    tally::Tally t = {};', '    tally::Class k = tally::OTHER;', '',
+    '    return c.classify() + s.classify() - 1 + (int)t.total + k - 5;', '}', '',
+    'int shape(tally::Shape p, tally::Way w) {', '    return p.radius + w;', '}', ''];
+fs.writeFileSync(tallyFile, tallyLines.join('\n'));
+const tallyStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
+const tallyText = childProcess.execFileSync(process.env.COVE, ['check', '--index'], { maxBuffer: indexBytes,
+    cwd: tallyProject }).toString();
+tallyStore.update(checkTarget(tallyFile), tallyText);
+const tallyDocument = current => ({ uri: { fsPath: tallyFile }, getText: () => current.join('\n'),
+    lineAt: n => ({ text: current[n] }) });
+const tallyHover = (line, name, from = 0) => hoverer.provideHover(tallyDocument(tallyLines),
+    { line, character: tallyLines[line].indexOf(name, from) + 1 }).contents.value;
+assert.strictEqual(tallyHover(0, 'tally'), '\n```cove\nmodule tally\n```\n\n\nCounts of bytes by class.');
+const traitDoc = 'From `Classify::classify`:\n\nThe class of this value.';
+assert.ok(tallyHover(8, 'classify').endsWith(`\`\`\`\n\n\n${traitDoc}`), tallyHover(8, 'classify'));
+assert.ok(tallyHover(8, 'classify', tallyLines[8].indexOf('s.')).endsWith(`\`\`\`\n\n\nAlways 1.\n\n${traitDoc}`));
+const tallyFields = 'Counts of bytes, by class.\n\nFields:\n- `size_t counts[4]`: the bytes of each class\n' +
+    '- `size_t total`: the bytes of every class together\n- `int spare`';
+assert.ok(tallyHover(5, 'Tally').endsWith(tallyFields), tallyHover(5, 'Tally'));
+assert.ok(tallyHover(6, 'Class').endsWith('The class of a byte.\n\nValues:\n- `LETTER` = 0: a letter\n' +
+    '- `DIGIT` = 4: a digit\n- `OTHER` = 5'), tallyHover(6, 'Class'));
+// The fields of an anonymous union are its enclosing struct's, a nested struct's are not, and a one-line enum's comment
+// is its own, not its values'.
+assert.ok(tallyHover(11, 'Shape').endsWith('A shape.\n\nFields:\n- `int kind`: which\n- `int radius`: round\n' +
+    '- `int side`: square\n- `pair` (`struct <anonymous>`): two'), tallyHover(11, 'Shape'));
+assert.ok(tallyHover(11, 'Way').endsWith('where to go\n\nValues:\n- `UP` = 0\n- `DOWN` = 1'), tallyHover(11, 'Way'));
+// Completion answers from a check of the text with the line being typed, as it waits for one.
+const tallyItems = text => {
+    const current = [...tallyLines.slice(0, 7), text, ...tallyLines.slice(7)];
+    const joined = current.join('\n');
+    const run = childProcess.spawnSync(process.env.COVE, ['check', '--index', '--unsaved'], { cwd: tallyProject,
+        input: `${Buffer.byteLength(joined)} source/main.cove\n${joined}` });
+    tallyStore.update(checkTarget(tallyFile), run.stdout.toString(), new Map([[tallyFile, joined]]));
+    const items = completer.provideCompletionItems(tallyDocument(current), { line: 7, character: text.length });
+    tallyStore.update(checkTarget(tallyFile), tallyText);
+    return new Map(items.map(i => [i.label, i]));
+};
+const documentation = (text, label) => completer.resolveCompletionItem(tallyItems(text).get(label)).documentation.value;
+assert.strictEqual(documentation('    tal', 'tally'), 'Counts of bytes by class.');
+assert.strictEqual(documentation('    c.', 'classify'), traitDoc);
+assert.strictEqual(documentation('    tally::', 'Tally'), tallyFields);
 // Navigation, against a real index: highlights of a name's group in its file, declarations and stores as writes,
 // reads and calls as reads, a taken address as text, and of a keyword's text; implementations of a trait, a struct, a
 // trait's function, a call on a known type and a function; type definitions through a pointer, of a struct, of a type
@@ -1486,10 +1550,15 @@ fs.writeFileSync(`${everything}/source/main.cove`, `${stdModules.map((m, n) => `
     'int main() {\n    return 0;\n}\n');
 const all = parseIndex(everything, childProcess.execFileSync(process.env.COVE, ['check', '--index'],
     { maxBuffer: indexBytes, cwd: everything }).toString());
+// A function of a trait impl needs none when it adds nothing to its trait function's, which hover shows for it.
+const implementing = new Set(all.implements.map(([impl]) => placeKey(impl)));
 const undocumented = [...all].filter(([file]) => !file.startsWith(everything)).flatMap(([file, entry]) => entry.records
     .filter(r => r.role === 'top' || (r.role === 'decl' && (r.kind === 'property' || r.kind === 'method')))
-    .filter(r => !all.docs.has(placeKey({ file, line: r.line, character: r.start }))).map(r => `${file}:${r.line + 1}`));
+    .filter(r => ![all.docs, implementing].some(keys => keys.has(placeKey({ file, line: r.line, character: r.start }))))
+    .map(r => `${file}:${r.line + 1}`));
 assert.deepStrictEqual([...new Set(undocumented)], []);
+// Every enumerator of std has a value Cove computes.
+assert.deepStrictEqual([...all.values.values()].flat().filter(v => v.value === '-'), []);
 // Where nothing fits, VS Code's word list stays off in Cove files too.
 const manifest = JSON.parse(fs.readFileSync(`${process.env.EXT}/package.json`));
 assert.strictEqual(manifest.contributes.configurationDefaults['[cove]']['editor.wordBasedSuggestions'], 'off');

@@ -591,7 +591,7 @@ private:
 
     /**
      * `show`: per subject its declaration line, then its doc comment and its lines, at most MAX_SHOW_LINES; for a
-     * function, those of its definition.
+     * function, those of its definition; for a function of a trait impl, then the trait function's doc comment.
      */
     void show(const std::vector<Record> &subjects) {
         for (const Record &s : subjects) {
@@ -610,6 +610,24 @@ private:
             if (shown < last) {
                 _out << "      | … (to line " << last << ")\n";
             }
+
+            trait_doc(s.at);
+        }
+    }
+
+    /** For a function of a trait impl, `From `Trait::name` (place):` and the trait function's doc comment's lines. */
+    void trait_doc(const Place &impl_function) {
+        auto link = _index.implements.find(impl_function);
+        auto doc = link != _index.implements.end() ? _index.docs.find(link->second) : _index.docs.end();
+
+        if (doc == _index.docs.end()) {
+            return;
+        }
+
+        _out << "From `" << qualified(record(link->second)) << "` (" << format(link->second) << "):\n";
+
+        for (uint32_t n = doc->second.line; n <= doc->second.end_line; n++) {
+            _out << std::setw(5) << n << " | " << line(link->second.file, n) << '\n';
         }
     }
 

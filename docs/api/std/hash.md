@@ -89,6 +89,10 @@ inline uint64_t hash(uint64_t seed) const
 
 Hashes a `bool` with [`word`](#word), as 0 or 1.
 
+From [`Hash::hash`](#Hash.hash):
+
+This value's hash under `seed`, which the container owns and passes, 0 when it has none.
+
 [lib/std/hash.cove:64](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L64)
 
 ## <a id="impl-Hash-for-char"></a>`impl Hash for char`
@@ -102,6 +106,10 @@ inline uint64_t hash(uint64_t seed) const
 ```
 
 Hashes a `char` with [`word`](#word); where `char` is signed, a negative one converts as C converts it.
+
+From [`Hash::hash`](#Hash.hash):
+
+This value's hash under `seed`, which the container owns and passes, 0 when it has none.
 
 [lib/std/hash.cove:71](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L71)
 
@@ -117,6 +125,10 @@ inline uint64_t hash(uint64_t seed) const
 
 Hashes a `signed char` with [`word`](#word).
 
+From [`Hash::hash`](#Hash.hash):
+
+This value's hash under `seed`, which the container owns and passes, 0 when it has none.
+
 [lib/std/hash.cove:78](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L78)
 
 ## <a id="impl-Hash-for-unsigned-char"></a>`impl Hash for unsigned char`
@@ -130,6 +142,10 @@ inline uint64_t hash(uint64_t seed) const
 ```
 
 Hashes an `unsigned char` with [`word`](#word).
+
+From [`Hash::hash`](#Hash.hash):
+
+This value's hash under `seed`, which the container owns and passes, 0 when it has none.
 
 [lib/std/hash.cove:85](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L85)
 
@@ -145,6 +161,10 @@ inline uint64_t hash(uint64_t seed) const
 
 Hashes a `short` with [`word`](#word).
 
+From [`Hash::hash`](#Hash.hash):
+
+This value's hash under `seed`, which the container owns and passes, 0 when it has none.
+
 [lib/std/hash.cove:92](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L92)
 
 ## <a id="impl-Hash-for-unsigned-short"></a>`impl Hash for unsigned short`
@@ -158,6 +178,10 @@ inline uint64_t hash(uint64_t seed) const
 ```
 
 Hashes an `unsigned short` with [`word`](#word).
+
+From [`Hash::hash`](#Hash.hash):
+
+This value's hash under `seed`, which the container owns and passes, 0 when it has none.
 
 [lib/std/hash.cove:99](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L99)
 
@@ -173,6 +197,10 @@ inline uint64_t hash(uint64_t seed) const
 
 Hashes an `int` with [`word`](#word); a negative one converts as C converts it, so -1 hashes as `UINT64_MAX`.
 
+From [`Hash::hash`](#Hash.hash):
+
+This value's hash under `seed`, which the container owns and passes, 0 when it has none.
+
 [lib/std/hash.cove:106](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L106)
 
 ## <a id="impl-Hash-for-unsigned-int"></a>`impl Hash for unsigned int`
@@ -186,6 +214,10 @@ inline uint64_t hash(uint64_t seed) const
 ```
 
 Hashes an `unsigned int` with [`word`](#word).
+
+From [`Hash::hash`](#Hash.hash):
+
+This value's hash under `seed`, which the container owns and passes, 0 when it has none.
 
 [lib/std/hash.cove:113](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L113)
 
@@ -201,6 +233,10 @@ inline uint64_t hash(uint64_t seed) const
 
 Hashes a `long` with [`word`](#word).
 
+From [`Hash::hash`](#Hash.hash):
+
+This value's hash under `seed`, which the container owns and passes, 0 when it has none.
+
 [lib/std/hash.cove:120](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L120)
 
 ## <a id="impl-Hash-for-unsigned-long"></a>`impl Hash for unsigned long`
@@ -214,6 +250,10 @@ inline uint64_t hash(uint64_t seed) const
 ```
 
 Hashes an `unsigned long` with [`word`](#word).
+
+From [`Hash::hash`](#Hash.hash):
+
+This value's hash under `seed`, which the container owns and passes, 0 when it has none.
 
 [lib/std/hash.cove:127](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L127)
 
@@ -229,6 +269,10 @@ inline uint64_t hash(uint64_t seed) const
 
 Hashes a `long long` with [`word`](#word).
 
+From [`Hash::hash`](#Hash.hash):
+
+This value's hash under `seed`, which the container owns and passes, 0 when it has none.
+
 [lib/std/hash.cove:134](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L134)
 
 ## <a id="impl-Hash-for-unsigned-long-long"></a>`impl Hash for unsigned long long`
@@ -242,6 +286,10 @@ inline uint64_t hash(uint64_t seed) const
 ```
 
 Hashes an `unsigned long long` with [`word`](#word).
+
+From [`Hash::hash`](#Hash.hash):
+
+This value's hash under `seed`, which the container owns and passes, 0 when it has none.
 
 [lib/std/hash.cove:141](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L141)
 
@@ -258,6 +306,10 @@ inline uint64_t hash(uint64_t seed) const
 Hashes a `uint128_t` by one folded multiply of its halves, so a value below 2⁶⁴ hashes as [`word`](#word) of it. It costs
 one more XOR than [`word`](#word).
 
+From [`Hash::hash`](#Hash.hash):
+
+This value's hash under `seed`, which the container owns and passes, 0 when it has none.
+
 [lib/std/hash.cove:151](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L151)
 
 ## <a id="impl-Hash-for-int128_t"></a>`impl Hash for int128_t`
@@ -271,6 +323,10 @@ inline uint64_t hash(uint64_t seed) const
 ```
 
 Hashes an `int128_t` as the `uint128_t` C converts it to.
+
+From [`Hash::hash`](#Hash.hash):
+
+This value's hash under `seed`, which the container owns and passes, 0 when it has none.
 
 [lib/std/hash.cove:160](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L160)
 
@@ -287,6 +343,10 @@ inline uint64_t hash(uint64_t seed) const
 Hashes a pointer's address with [`word`](#word). `p.hash(s)` on another pointer type hashes what `p` points to (spec 3.4),
 a `char *`'s first byte: cast it to `const void *` for its address, or make a [`Str`](string.md#Str) for its text.
 
+From [`Hash::hash`](#Hash.hash):
+
+This value's hash under `seed`, which the container owns and passes, 0 when it has none.
+
 [lib/std/hash.cove:172](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L172)
 
 ## <a id="impl-Hash-for-const-void-ptr"></a>`impl Hash for const void *`
@@ -300,6 +360,10 @@ inline uint64_t hash(uint64_t seed) const
 ```
 
 Hashes a pointer to `const`'s address with [`word`](#word).
+
+From [`Hash::hash`](#Hash.hash):
+
+This value's hash under `seed`, which the container owns and passes, 0 when it has none.
 
 [lib/std/hash.cove:179](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L179)
 
@@ -334,6 +398,10 @@ two to four compares, two loads or three byte loads, a rotate, a shift, three XO
 constant) and a folded multiply; above, a call, one multiply per 16 bytes, two lanes up to 128 bytes, four up to
 256 and six above.
 
+From [`Hash::hash`](#Hash.hash):
+
+This value's hash under `seed`, which the container owns and passes, 0 when it has none.
+
 [lib/std/hash.cove:390](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L390)
 
 ## <a id="impl-Hash-for-String"></a>`impl Hash for String`
@@ -349,6 +417,10 @@ inline uint64_t hash(uint64_t seed) const
 Hashes a [`String`](string.md#String) as a [`Str`](string.md#Str) of its bytes. It costs what a [`Str`](string.md#Str)'s hash costs, plus a test of whether the bytes
 are inline or on the heap.
 
+From [`Hash::hash`](#Hash.hash):
+
+This value's hash under `seed`, which the container owns and passes, 0 when it has none.
+
 [lib/std/hash.cove:433](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L433)
 
 ## <a id="SipKey"></a>`SipKey`
@@ -358,6 +430,11 @@ struct SipKey
 ```
 
 A SipHash key of 128 bits: [`k0`](#SipKey.k0) is its first 8 bytes read little-endian, [`k1`](#SipKey.k1) the next 8, as the reference reads.
+
+Fields:
+
+- [`uint64_t k0`](#SipKey.k0): the key's bytes 0 to 7, little-endian
+- [`uint64_t k1`](#SipKey.k1): the key's bytes 8 to 15, little-endian
 
 [lib/std/hash.cove:439](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L439)
 

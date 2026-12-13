@@ -40,6 +40,28 @@ impl Point {
 /** Twice the sum of `p`, by `Point::sum`. */
 int twice(Point p) { return 2 * p.sum(); }
 
+/**
+ * The point `k` steps along.
+ *
+ * Parameters:
+ * - `p`: where to start.
+ * - `k`: how far, in steps of one,
+ *   either way.
+ *
+ * Returns:
+ * - `Point`: the point reached.
+ *
+ * Example:
+ * ```cove
+ * int *p = nullptr;
+ *
+ * bool less(int a, int b) {
+ *     return a < b;    // see `Point::sum`
+ * }
+ * ```
+ */
+Point step(Point p, int k) { return (Point){ p.x + k, p.y }; }
+
 /** Not listed: a static. */
 static int hidden(void) { return 0; }
 
@@ -53,8 +75,49 @@ int _internal(void) { return hidden(); }
 struct [[gnu::aligned(16)]] Box {
     int w;    // wide
 }
+
+/** Something with an area. */
+trait Area {
+    /** The area, in square units. */
+    int area() const;
+}
+
+impl Area for Point {
+    int area() const { return self.x * self.y; }
+}
+
+impl Area for Box {
+    /** Never negative. */
+    int area() const { return self.w * self.w; }
+}
+
+/** A direction on the grid. */
+enum Way {
+    NORTH,        // up
+    SOUTH = 4,    // down
+    _HIDDEN,      // internal
+}
+
+/** A shape. */
+struct Shape {
+    int kind;    // which
+    union {
+        int radius;    // round
+        int side;      // square
+    };
+    struct {
+        int a;    // inside the pair
+    } pair;      // two
+}
+
+enum Turn { LEFT, RIGHT }    // which way to turn
 COVE
 cat >"$root/lib/std/shape.cove" <<'COVE'
+// A note for maintainers, which no page shows.
+
+/**
+ * Shapes on the grid, from `std::geo`'s `Point`.
+ */
 import std::geo { Point };
 
 export { Point };
@@ -78,10 +141,35 @@ grep -qxF 'int twice(Point p)' "$page"
 grep -qxF 'The sum of [`x`](#Point.x) and [`y`](#Point.y), which `sum` names and [`Point::scaled`](#Point.scaled) keeps.' "$page"
 grep -qxF 'Twice the sum of `p`, by [`Point::sum`](#Point.sum).' "$page"
 [ -z "$(grep -E 'hidden|_internal' "$page")" ]
+# The sectioned layout and a fenced example pass: a list's items, a continuation line among them, and a fence each get
+# the blank line Python-Markdown needs above them, and a fence keeps its lines' indentation, `*`, `<` and blank lines,
+# its code spans unlinked.
+[ "$(grep -A2 -xF 'Parameters:' "$page")" = $'Parameters:\n\n- `p`: where to start.' ]
+[ "$(grep -A3 -F -- '- `k`' "$page")" = $'- `k`: how far, in steps of one,\neither way.\n\nReturns:' ]
+[ "$(grep -A2 -xF 'Example:' "$page")" = $'Example:\n\n```cove' ]
+grep -qxF '    return a < b;    // see `Point::sum`' "$page"
+# A function of a trait impl shows its own doc comment, if any, then its trait function's after a line naming it.
+[ "$(grep -A6 -F '`Point::Area::area`' "$page")" = \
+    $'### <a id="Point.Area.area"></a>`Point::Area::area`\n\n```cove\nint area() const\n```\n\nFrom [`Area::area`](#Area.area):' ]
+[ "$(grep -A4 -xF 'Never negative.' "$page")" = $'Never negative.\n\nFrom [`Area::area`](#Area.area):\n\nThe area, in square units.' ]
+# A struct's and an enum's doc comments are followed by their members, each with its comment, an enumerator with its
+# value, an internal one left out.
+[ "$(grep -A5 -xF 'A point on the grid.' "$page")" = $'A point on the grid.\n\nFields:\n\n- [`int x`](#Point.x): across\n- [`int y`](#Point.y): up' ]
+[ "$(grep -A5 -xF 'A direction on the grid.' "$page")" = $'A direction on the grid.\n\nValues:\n\n- [`NORTH`](#NORTH) = 0: up\n- [`SOUTH`](#SOUTH) = 4: down' ]
+# The fields of an anonymous union are its enclosing struct's, a nested struct's are not, and a one-line enum's comment
+# is its own, not its values'.
+[ "$(grep -A8 -xF 'A shape.' "$page")" = $'A shape.\n\nFields:\n\n- [`int kind`](#Shape.kind): which\n- [`int radius`](#Shape.radius): round\n- [`int side`](#Shape.side): square\n- [`pair` (`struct <anonymous>`)](#Shape.pair): two' ]
+[ -z "$(grep -F 'Shape.a' "$page")" ]
+[ "$(grep -A5 -xF 'which way to turn' "$page")" = $'which way to turn\n\nValues:\n\n- [`LEFT`](#LEFT) = 0\n- [`RIGHT`](#RIGHT) = 1' ]
+[ "$(grep -A2 -xF 'int *p = nullptr;' "$page")" = $'int *p = nullptr;\n\nbool less(int a, int b) {' ]
 # A signature keeps its attributes, a code span may hold `<` across lines, and a page links each name it passes on.
 grep -qxF 'struct [[gnu::aligned(16)]] Box' "$page"
 grep -qxF 'A box as wide as `w <' "$page"
 grep -qxF 'The names it passes on from other modules: [`Point`](geo.md#Point).' "$root/docs/api/std/shape.md"
+# A module doc comment follows the page's title, its code spans linked as its file names them; a file whose first
+# comment is a declaration's has none.
+[ "$(sed -n 5p "$root/docs/api/std/shape.md")" = 'Shapes on the grid, from [`std::geo`](geo.md)'"'"'s [`Point`](geo.md#Point).' ]
+[ "$(sed -n 5p "$page")" = 'The public declarations of [lib/std/geo.cove](https://github.com/jimka/covelang/blob/main/lib/std/geo.cove), with their doc comments.' ]
 # A module directly under lib/ has a page of its own.
 grep -qxF '## <a id="one"></a>`one`' "$root/docs/api/top.md"
 grep -qF '[`std::geo`](std/geo.md)' "$root/docs/api/README.md"
@@ -115,6 +203,23 @@ sed -i "s|/\\*\\* Twice the sum of \`p\`, by \`Point::sum\`. \\*/|$stray|" "$roo
 line=$(grep -n '^ \* Then <b>' "$root/lib/std/geo.cove" | cut -d: -f1)
 fails "lib/std/geo.cove:$line: the doc comment of twice holds '<'" "${gen[@]}" "$COVE"
 cp geo.cove "$root/lib/std/geo.cove"
+
+# A fence with no language, a fence that does not close, a list item after a label other than Parameters: or
+# Returns:, and a heading each stop it at their line.
+# stops TEXT FROM TO AT: with the line ` * FROM` of `step`'s doc comment replaced by ` * TO`, the generator stops with
+# TEXT at the line ` * AT`.
+stops() {
+    local from at
+    from=$(grep -nxF " * $2" "$root/lib/std/geo.cove" | cut -d: -f1)
+    at=$(grep -nxF " * $4" "$root/lib/std/geo.cove" | cut -d: -f1)
+    sed -i "${from}s|.*| * $3|" "$root/lib/std/geo.cove"
+    fails "lib/std/geo.cove:$at: the doc comment of step $1" "${gen[@]}" "$COVE"
+    cp geo.cove "$root/lib/std/geo.cove"
+}
+stops 'opens a fence with no language' '```cove' '```' '```cove'
+stops 'opens a fence that does not close' '```' 'done' '```cove'
+stops "holds '-', a list item outside a Parameters: or Returns: section" 'Returns:' 'See:' '- `Point`: the point reached.'
+stops "holds '#'" 'Example:' '# Example' 'Example:'
 
 # A package cove cannot get stops it with cove's error, which make test reports as a SKIP.
 printf 'import c "absent.h" pkg "cove-test-absent-package";\n' >"$root/lib/std/absent.cove"

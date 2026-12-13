@@ -38,7 +38,11 @@ a SegmentedList's first shelf in bytes, at least one element: one cache line
 struct Cap4
 ```
 
-[`SmallList`](#SmallList) capacity: 4 elements inline, for short lists
+[`SmallList`](#SmallList) capacity: 4 elements inline, for short lists.
+
+Fields:
+
+- [`char n[4]`](#Cap4.n): its size, 4, is the capacity
 
 [lib/std/list.cove:31](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L31)
 
@@ -48,7 +52,7 @@ struct Cap4
 char n[4]
 ```
 
-the room for 4 elements, never read
+its size, 4, is the capacity
 
 [lib/std/list.cove:32](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L32)
 
@@ -58,7 +62,11 @@ the room for 4 elements, never read
 struct Cap8
 ```
 
-[`SmallList`](#SmallList) capacity: 8 elements inline, for short lists
+[`SmallList`](#SmallList) capacity: 8 elements inline, for short lists.
+
+Fields:
+
+- [`char n[8]`](#Cap8.n): its size, 8, is the capacity
 
 [lib/std/list.cove:36](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L36)
 
@@ -68,7 +76,7 @@ struct Cap8
 char n[8]
 ```
 
-the room for 8 elements, never read
+its size, 8, is the capacity
 
 [lib/std/list.cove:37](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L37)
 
@@ -78,7 +86,11 @@ the room for 8 elements, never read
 struct Cap16
 ```
 
-[`SmallList`](#SmallList) capacity: 16 elements inline, for short lists of small elements
+[`SmallList`](#SmallList) capacity: 16 elements inline, for short lists of small elements.
+
+Fields:
+
+- [`char n[16]`](#Cap16.n): its size, 16, is the capacity
 
 [lib/std/list.cove:41](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L41)
 
@@ -88,7 +100,7 @@ struct Cap16
 char n[16]
 ```
 
-the room for 16 elements, never read
+its size, 16, is the capacity
 
 [lib/std/list.cove:42](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L42)
 
@@ -98,7 +110,11 @@ the room for 16 elements, never read
 struct Cap32
 ```
 
-[`SmallList`](#SmallList) capacity: 32 elements inline, for short lists of small elements
+[`SmallList`](#SmallList) capacity: 32 elements inline, for short lists of small elements.
+
+Fields:
+
+- [`char n[32]`](#Cap32.n): its size, 32, is the capacity
 
 [lib/std/list.cove:46](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L46)
 
@@ -108,7 +124,7 @@ struct Cap32
 char n[32]
 ```
 
-the room for 32 elements, never read
+its size, 32, is the capacity
 
 [lib/std/list.cove:47](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L47)
 

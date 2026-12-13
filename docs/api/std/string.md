@@ -20,6 +20,11 @@ struct Str
 
 A view of bytes that it does not own: data points to len bytes and is never assumed null-terminated.
 
+Fields:
+
+- [`const char *data`](#Str.data): may be null when len is 0, as in a zero-initialized Str; see the comment on Str's methods
+- [`size_t len`](#Str.len): the number of bytes at [`data`](#Str.data)
+
 Impls: [`impl Hash for Str`](hash.md#impl-Hash-for-Str), [`impl Str`](#impl-Str), [`impl ops::Ord for Str`](#impl-ops.Ord-for-Str), [`impl ops::Eq for Str`](#impl-ops.Eq-for-Str).
 
 [lib/std/string.cove:24](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L24)
@@ -255,6 +260,11 @@ inline int compare(const Self *other) const
 
 Negative, 0 or positive as this view orders before, with or after `*other` by bytes; a prefix orders first.
 
+From `Ord::compare`:
+
+Negative, 0 or positive as this value orders before, with or after `other`; `<`, `<=`, `>` and `>=` compare its
+result with 0.
+
 [lib/std/string.cove:295](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L295)
 
 ## <a id="impl-ops.Eq-for-Str"></a>`impl ops::Eq for Str`
@@ -268,6 +278,10 @@ inline bool equals(const Self *other) const
 ```
 
 Whether `*other` has the same length and the same bytes.
+
+From `Eq::equals`:
+
+Whether this value equals `other`; `==` calls it and `!=` negates it.
 
 [lib/std/string.cove:302](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L302)
 
@@ -434,6 +448,10 @@ inline bool equals(const Self *other) const
 
 Whether `*other` holds the same bytes.
 
+From `Eq::equals`:
+
+Whether this value equals `other`; `==` calls it and `!=` negates it.
+
 [lib/std/string.cove:543](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L543)
 
 ## <a id="impl-ops.Ord-for-String"></a>`impl ops::Ord for String`
@@ -451,6 +469,11 @@ layout is chosen with masks, not a branch, which a sort of mixed lengths would m
 compared 8 at a time, as byte-swapped words. The first word reads 8 bytes even of a shorter string, which needs 8
 bytes of storage behind every string: an inline one has 23, and every block a String holds more than
 INLINE_CAPACITY. It is what `<` calls.
+
+From `Ord::compare`:
+
+Negative, 0 or positive as this value orders before, with or after `other`; `<`, `<=`, `>` and `>=` compare its
+result with 0.
 
 [lib/std/string.cove:556](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L556)
 
@@ -490,6 +513,10 @@ struct WriterFunctions
 
 A writer's function, in C's convention for the bytes.
 
+Fields:
+
+- [`Error (*write)(void *context, const char *data, size_t len)`](#WriterFunctions.write): Writes the `len` bytes at `data`, which may be null when `len` is 0: the writer's first failure, or success.
+
 [lib/std/string.cove:608](https://github.com/jimka/covelang/blob/main/lib/std/string.cove#L608)
 
 ### <a id="WriterFunctions.write"></a>`WriterFunctions.write`
@@ -511,6 +538,11 @@ struct Writer
 A destination for bytes: the state its function changes, and the table of that function. A write writes all its
 bytes or fails; once one has failed, the writer keeps that [`Error`](error.md#Error), and each later write writes nothing and returns
 it. The code that owns the writer's sink reads the failure from the sink, once.
+
+Fields:
+
+- [`void *context`](#Writer.context): the writer's own state, passed to its function
+- [`const WriterFunctions *functions`](#Writer.functions): what writes
 
 Impls: [`impl Writer`](fmt.md#impl-Writer), [`impl Writer`](#impl-Writer).
 

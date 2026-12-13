@@ -27,24 +27,24 @@ enum : size_t {
 // count. 4 and 8 suit short lists, 16 and 32 short lists of small elements. Any type works:
 // `struct Cap12 { char n[12]; }`.
 
-/** `SmallList` capacity: 4 elements inline, for short lists */
+/** `SmallList` capacity: 4 elements inline, for short lists. */
 struct Cap4 {
-    char n[4];    // the room for 4 elements, never read
+    char n[4];    // its size, 4, is the capacity
 }
 
-/** `SmallList` capacity: 8 elements inline, for short lists */
+/** `SmallList` capacity: 8 elements inline, for short lists. */
 struct Cap8 {
-    char n[8];    // the room for 8 elements, never read
+    char n[8];    // its size, 8, is the capacity
 }
 
-/** `SmallList` capacity: 16 elements inline, for short lists of small elements */
+/** `SmallList` capacity: 16 elements inline, for short lists of small elements. */
 struct Cap16 {
-    char n[16];    // the room for 16 elements, never read
+    char n[16];    // its size, 16, is the capacity
 }
 
-/** `SmallList` capacity: 32 elements inline, for short lists of small elements */
+/** `SmallList` capacity: 32 elements inline, for short lists of small elements. */
 struct Cap32 {
-    char n[32];    // the room for 32 elements, never read
+    char n[32];    // its size, 32, is the capacity
 }
 
 /**

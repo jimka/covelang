@@ -745,6 +745,33 @@ ConstantValue Checker::enumerator_value(const Enumerator &enumerator) {
     return type != nullptr ? known(value.value, type) : without_value(State::Unevaluated);
 }
 
+/**
+ * Why Cove cannot tell the value of `decl`'s enumerator `index`: the state of the value written on the nearest
+ * enumerator at or before it, whose value an enumerator without one continues (spec 7.13).
+ */
+std::string Checker::unknown_value(const TagDecl &decl, size_t index) {
+    while (index > 0 && decl.enumerators[index].value == nullptr) {
+        index--;
+    }
+
+    std::string value = "the value of '" + decl.enumerators[index].name.name + "'";
+    State state = enum_values(decl)[index].state;
+
+    return state == State::Undefined        ? "C leaves " + value + " undefined"
+           : state == State::Implementation ? "the implementation chooses " + value
+                                            : "Cove does not evaluate " + value;
+}
+
+/** Keep the values of `decl`'s enumerators for cove check --index (Program::enumerator_values). */
+void Checker::keep_enum_values(const TagDecl &decl) {
+    const std::vector<ConstantValue> &values = enum_values(decl);
+
+    for (size_t i = 0; i < values.size(); i++) {
+        _program.enumerator_values[&decl.enumerators[i]] =
+            values[i].state == State::Known ? decimal_text(values[i].value) + '\t' : "-\t" + unknown_value(decl, i);
+    }
+}
+
 void Checker::decide_enum_types(const EnumTypeAnswers &answers) {
     _answers = answers;
 
@@ -765,6 +792,7 @@ void Checker::decide_enum_types(const EnumTypeAnswers &answers) {
             if (decl.kind == TagKind::Enum && decl.has_body) {
                 _module = module.get();
                 lower_tag(&decl);
+                keep_enum_values(decl);
             }
         }
     }
@@ -804,11 +832,7 @@ void Checker::decide_enum(TagInfo &tag) {
     }
 
     if (open_value != values.end()) {
-        auto index = static_cast<size_t>(open_value - values.begin());
-        std::string value = "the value of '" + decl.enumerators[index].name.name + "'";
-        std::string why = open_value->state == State::Undefined        ? "C leaves " + value + " undefined"
-                          : open_value->state == State::Implementation ? "the implementation chooses " + value
-                                                                       : "Cove does not evaluate " + value;
+        std::string why = unknown_value(decl, static_cast<size_t>(open_value - values.begin()));
         tag.underlying = _types.untold(why + ", so it cannot ask libclang the underlying type of '" + tag.name + "'");
     } else {
         // clang warns of an enum whose values no integer type holds, and gives it one, which truncates them.

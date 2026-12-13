@@ -34,7 +34,8 @@
 #                              with --before, and keep everything of a file compared with itself
 #   tools/style_check.py  with python3, must print tests/style/expected.txt for bad.cove, nothing for good.cove or lib/
 #   tools/docs/gen_api.py  with python3, must write docs/api/ as it is committed, a SKIP line instead when cove reports
-#                          that pkg-config cannot give a package a module of lib/ requires
+#                          that pkg-config cannot give a package a module of lib/ requires, and pass its docstrings'
+#                          examples (python3 -m doctest)
 #   README.md, docs/*.md, docs/*/*.md  every fence names its language, and each whole-file ```cove block compiles
 #   mkdocs.yml   with MKDOCS set, `mkdocs build --strict` must succeed (make test sets it once `make docs` has run)
 #
@@ -434,8 +435,9 @@ check_doc() {
 
 # The profile converter (docs/profiling.md) on a recorded `perf script` text, so it needs no perf; started with python3
 # only, as the converter is Python. The recorded executable's path becomes $work/bin/hello, beside which its names file
-# is. Then std::fmt's table of powers of ten, also written by Python, the documents' prose checker on its
-# fixtures, and the code conventions' style checker on its fixtures and lib/.
+# is. Then std::fmt's table of powers of ten, also written by Python, the documents' prose checker on its fixtures,
+# the code conventions' style checker on its fixtures and lib/, and the examples in the docstrings of the API
+# reference's generator.
 check_profile() {
     local recorded subject
 
@@ -533,6 +535,12 @@ check_profile() {
             report_failure "style/${subject%%:*}"
         fi
     done
+
+    if python3 -B -m doctest tools/docs/gen_api.py >"$work/stderr" 2>&1; then
+        report_pass api/doctest
+    else
+        report_failure api/doctest
+    fi
 }
 
 # The API reference, docs/api/, is what tools/docs/gen_api.py writes from lib/. Its program imports every module,

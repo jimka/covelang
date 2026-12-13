@@ -411,18 +411,18 @@ looks for it:
   owns what it points to and for how long, and the rules between its fields. Optional `Example:` and `See:` sections
   follow.
 - A type's doc comment never lists the members. Each member has its own comment, so a list by hand would say each
-  thing twice and drift from the declaration. The editor and the API reference are to generate the list from the
-  members' comments, as below, but do not yet.
+  thing twice and drift from the declaration. The editor and the API reference generate the list from the members'
+  comments, as below.
 - **A trait's doc comment** says what a type that implements the trait promises, and who calls its functions. Then
   `Example:` shows a short impl, as `Classify`'s does in the module above. Do not list the types that implement it:
   the API reference lists them.
 - **A function of a trait impl** has no doc comment, unless the impl deviates from or adds to the trait function's
   documentation. Its doc comment then says only that, as `Str`'s `classify` does above. It uses the function layout's
   sections only for the parameters and results it has something to say about.
-- Hover, completion and the API reference are to show the trait function's doc comment for such a function, after
-  its own when it has one, but show only its own today.
+- Hover, completion and the API reference show the trait function's doc comment for such a function, after its own
+  when it has one.
 
-Once the editor generates the member list, hover on `Tally` will show:
+Hover on `Tally` shows:
 
 ```text
 ┌──────────────────────────────────────────────────────────────────────────────────────────────────────────┐
@@ -436,8 +436,8 @@ Fields:
 - `size_t total`: the bytes of every class together
 ```
 
-For an enum, the list will be "Values:", with each enumerator's name and value, then its comment. Neither list will
-show a member whose name starts with `_`.
+For an enum, the list is "Values:", with each enumerator's name and value, then its comment. Neither list shows a
+member whose name starts with `_`.
 
 ### Examples and Markdown
 
@@ -535,12 +535,12 @@ This section is for contributors to `std`, and to the `ext` libraries that
 - When the compiler or a C library stands in the way, fix it there or record the limit as a known gap. Do not work
   around it inside the library.
 
-Today `make test` checks, where node is installed, that every declaration of `lib/std` has a doc comment, the functions
-of trait impls included. The API reference's generator stops at a doc comment that holds a heading, a list item, or a
-`<`, `>` or `*` outside a code span, so it does not yet accept the sections' items or a fenced `Example:` block. Checks
-of the doc-comment layout, of module and trait doc comments and of `Example:` blocks are planned, with the generator's
-and the editor's support for them. Until then, std's doc comments keep their current form: prose function comments, no
-`Example:` blocks, and a doc comment on each function of a trait impl.
+Today `make test` checks, where node is installed, that every declaration of `lib/std` but a function of a trait impl
+has a doc comment. The API reference's generator accepts the sections' items and fenced `Example:` blocks, and stops at
+a doc comment that holds a heading, a list item outside a `Parameters:` or `Returns:` section, a fence with no language
+or one that does not close, or a `<`, `>` or `*` outside a code span and a fence. Checks of the doc-comment layout, of
+module and trait doc comments and of `Example:` blocks are planned. Until then, std's doc comments keep their current
+form: prose function comments, no `Example:` blocks, and a doc comment on each function of a trait impl.
 
 ## Documents
 

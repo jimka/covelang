@@ -94,6 +94,14 @@ bool lex_module(Module &module) {
 
     module.comments = std::move(records.comments);
 
+    // The comments before the file's first token, which the import pre-pass read past without recording them. That
+    // token is lexed again, so an error in it is one the pre-pass reported already, and is reported once.
+    LexRecords head;
+    Token first = Lexer(*module.file, 0, &head).next();
+    bool declaration = !first.is("import") && !first.is("export") && first.kind != TokenKind::Directive &&
+                       first.kind != TokenKind::Eof;
+    module.doc = module_doc_comment(head.comments, first.loc.line, declaration, *module.file);
+
     // Wherever it stands, also on a line the build skips, as the file is the same in every build; the build stops
     // after lexing every module, so that no stage meets the line (spec 7.1).
     if (!report_unsupported_tokens(module.tokens) || error_count() > errors) {

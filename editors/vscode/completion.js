@@ -16,7 +16,7 @@
 const path = require('path');
 const vscode = require('vscode');
 const { checkTarget, checkWith, keyOf, readLines, targetsOf } = require('./check');
-const { entryOf, declarationOf, docOf, spanOf, placeKey, ready, indexes, parseIndex } = require('./index');
+const { entryOf, declarationOf, docTextOf, spanOf, placeKey, ready, indexes, parseIndex } = require('./index');
 const { importsOf } = require('./module');
 
 /** VS Code's item kind for each kind a member or a module's declaration has. */
@@ -145,8 +145,9 @@ function complete(document, position) {
 }
 
 /**
- * The items of `names`, a Map of members by name, each with its declaration's lines and doc comment as `index` gives
- * them, the lines of a file the index does not hold read from disk.
+ * The items of `names`, a Map of members by name, each with its declaration's lines as `index` gives them and the text
+ * hover shows for it (docTextOf), a module's at its file's start, its module doc comment, the lines of a file the index
+ * does not hold read from disk.
  *
  * @param space - what `item` inserts after a type or a spaced keyword.
  */
@@ -160,7 +161,17 @@ function itemsFrom(index, names, space) {
 
     const doc = m => (m.file && m.character !== undefined ? index.docs.get(placeKey(m)) : undefined);
 
-    return [...names.values()].map(m => item(m, linesOf, span(m), doc(m), space));
+    // A module item names its module's file as its type.
+    const documented = m => (m.kind === 'namespace' || m.kind === 'module' ? m.type && { file: m.type, line: 0,
+        character: 0 } : m.file && m.character !== undefined && m);
+
+    const text = m => {
+        const at = documented(m);
+
+        return at ? () => docTextOf(index, at, linesOf) : undefined;
+    };
+
+    return [...names.values()].map(m => item(m, linesOf, span(m), doc(m), space, text(m)));
 }
 
 /**
@@ -615,18 +626,18 @@ function exportsOf(index, module, done) {
  * folder with `::` and opens completion again, a function or method with its brackets, the cursor inside when it
  * takes arguments, a type with `space`, a generic one or a generic function with `<>` and a stop per type parameter
  * first, a keyword always followed by more with `space` (`member.spaced`), and anything else as named; `space` is a
- * space where nothing follows on the line, else empty. An item whose declaration has a file gets that declaration's
- * doc comment, at `doc` (parseIndex's `docs`), as its documentation when VS Code resolves it (`resolve`).
+ * space where nothing follows on the line, else empty. An item with `text`, which gives its declaration's doc
+ * comment or its module's, gets that as its documentation when VS Code resolves it (`resolve`).
  */
-function item(member, linesOf, span, doc, space) {
+function item(member, linesOf, span, doc, space, text) {
     const result = new vscode.CompletionItem(member.name, vscode.CompletionItemKind[ITEM_KINDS[member.kind]]);
     result.sortText = `${String(member.rank).padStart(3, '0')}${FUNCTION_KINDS.has(member.kind) ? 0 : 1}${member.name}`;
     const typed = member.kind === 'property' || member.kind === 'composed' || member.local;
     const line = member.file && !typed ? declarationOf(linesOf(member.file), span.first, span.signature, doc) : '';
     result.detail = line ? line.replace(/\s*\{.*$/, '') : member.type;
 
-    if (member.file) {
-        docs.set(result, () => docOf(linesOf(member.file), doc));
+    if (text) {
+        docs.set(result, text);
     }
 
     if (member.kind === 'namespace' || member.kind === 'folder') {

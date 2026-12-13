@@ -251,6 +251,10 @@ struct Reverse<T>
 
 A T in the opposite order, by T's `compare`: a `Heap<Reverse<T>>` gives the greatest element first.
 
+Fields:
+
+- [`T value`](#Reverse.value): the value, ordered the other way round
+
 Impls: [`impl<T: ops::Ord> ops::Ord for Reverse<T>`](#impl-T-ops.Ord-ops.Ord-for-Reverse-T).
 
 [lib/std/heap.cove:256](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L256)
@@ -276,5 +280,10 @@ int compare(const Self *other) const
 ```
 
 Negative, 0 or positive as this value orders after, with or before `other` by T's `compare`.
+
+From `Ord::compare`:
+
+Negative, 0 or positive as this value orders before, with or after `other`; `<`, `<=`, `>` and `>=` compare its
+result with 0.
 
 [lib/std/heap.cove:262](https://github.com/jimka/covelang/blob/main/lib/std/heap.cove#L262)

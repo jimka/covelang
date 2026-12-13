@@ -20,6 +20,11 @@ A view of [`len`](#Slice.len) elements of `T` at [`data`](#Slice.data), which it
 returned in registers. [`data`](#Slice.data) may be null when [`len`](#Slice.len) is 0, as in a zero-initialized `Slice`; a `Slice<const T>`
 gives read-only access. It is 16 bytes on 64-bit targets, and `{}` is empty.
 
+Fields:
+
+- [`T *data`](#Slice.data): the first element; may be null when len is 0
+- [`size_t len`](#Slice.len): the number of elements at [`data`](#Slice.data)
+
 Impls: [`impl<T> Slice<T>`](#impl-T-Slice-T), [`impl<T: ops::Ord> Slice<T>`](sort.md#impl-T-ops.Ord-Slice-T), [`impl<T> Slice<T>`](sort.md#impl-T-Slice-T).
 
 [lib/std/slice.cove:20](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L20)

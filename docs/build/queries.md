@@ -23,7 +23,7 @@ A local is found by its place only, and so is a C declaration with a qualifier. 
 | Kind | Answer |
 |---|---|
 | `def` | a declaration line for each declaration the subject names: its place, its kind as the index gives it, its name after its container, and its lines from its first to its signature's last, as the index's `span` line gives them, on one line, the last cut where its doc comment, the `doc` line's, starts; other comments stay as written |
-| `show` | for each, its declaration line, then its doc comment, as its `doc` line places it, and its lines, at most 50: a function's definition, also of a function declared before it, else the declaration's lines |
+| `show` | for each, its declaration line, then its doc comment, as its `doc` line places it, and its lines, at most 50: a function's definition, also of a function declared before it, else the declaration's lines; for a function of a trait impl, then ``From `Area::area` (source/geo.cove:11:9):`` and its trait function's doc comment, when that has one |
 | `refs` | each use of it, with the function it is in: what a change of it can break |
 | `callers` | each function that uses it as a function, with the lines of its calls, of its calls through a trait, of its address taken and of a macro call that names it, each a line of its own; such uses outside every function under their file |
 | `callees` | for each, the functions and methods its body calls, the pointers and function-like macros it calls, with the lines of those calls, and what can be called, a function, a method or a value of a `callable` line, whose address it takes, that it passes to a macro or whose value it reads, as `callers` words them |

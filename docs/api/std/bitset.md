@@ -275,4 +275,8 @@ bool equals(const Self *other) const
 Whether `*other` has the same size and the same elements; `==` and `!=` call it. It costs a compare of the sizes,
 then a `memcmp`.
 
+From `Eq::equals`:
+
+Whether this value equals `other`; `==` calls it and `!=` negates it.
+
 [lib/std/bitset.cove:306](https://github.com/jimka/covelang/blob/main/lib/std/bitset.cove#L306)

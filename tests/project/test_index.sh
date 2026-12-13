@@ -1269,6 +1269,115 @@ for run in cold warm; do
     [[ $out != *'doc|source/main.cove|11|5|'* && $out != *'doc|source/main.cove|13|5|'* ]]
 done
 
+# A module doc comment, keyed at its file's line 1, column 1: the first `/**` comment alone on its lines before the
+# file's first import, export line or declaration, after the license header and before `//` notes; none in a file of
+# `//` comments only, and none when the comment stands directly above the file's first declaration, whose it is.
+mkdir -p moddoc/source
+printf '[project]\nname = "moddoc"\n' >moddoc/cove.project
+cat >moddoc/source/main.cove <<'COVE'
+// Part of a library.
+// SPDX-License-Identifier: Apache-2.0
+
+/**
+ * Counts things.
+ */
+
+// A note for maintainers.
+import notes;
+import tally;
+
+int main() {
+    return notes::note + tally::count;
+}
+COVE
+printf '// notes: no module doc comment.\nimport tally;\n\nint note = 0;\n' >moddoc/source/notes.cove
+printf '/** Counts of byte values. */\nstruct Tally {\n    int n;\n}\n\nint count = 0;\n' >moddoc/source/tally.cove
+out=$(cd moddoc && index)
+grep -qxF 'doc|source/main.cove|1|1|4|1|6|4' <<<"$out"
+grep -qxF 'doc|source/tally.cove|2|8|1|1|1|30' <<<"$out"
+[[ $out != *'doc|source/notes.cove|1|1|'* && $out != *'doc|source/tally.cove|1|1|'* ]]
+
+# A value line per Cove enumerator: its place, its enum's, and its value (spec 7.13), a C macro's as the headers give
+# it, or `-` and why Cove cannot tell it; an anonymous enum's enumerator has no enum place.
+mkdir -p values/source
+printf '[project]\nname = "values"\n' >values/cove.project
+cat >values/source/main.cove <<'COVE'
+import c "stdio.h";
+
+enum Origin {
+    FIRST,
+    LAST = SEEK_END,
+    AFTER = LAST + 3,
+}
+
+enum Sized {
+    WORD = sizeof(int),
+    NEXT,
+}
+
+enum : int {
+    BOUND = 256,
+};
+
+int main() {
+    return FIRST + AFTER - 5;
+}
+COVE
+out=$(cd values && index)
+grep -qxF 'value|source/main.cove|4|5|source/main.cove|3|6|0|' <<<"$out"
+grep -qxF 'value|source/main.cove|5|5|source/main.cove|3|6|2|' <<<"$out"
+grep -qxF 'value|source/main.cove|6|5|source/main.cove|3|6|5|' <<<"$out"
+grep -qxF "value|source/main.cove|10|5|source/main.cove|9|6|-|Cove does not evaluate the value of 'WORD'" <<<"$out"
+grep -qxF "value|source/main.cove|11|5|source/main.cove|9|6|-|Cove does not evaluate the value of 'WORD'" <<<"$out"
+grep -qxF 'value|source/main.cove|15|5||0|0|256|' <<<"$out"
+
+# A field's container is the name it is reached by: its struct's; for an anonymous struct or union without a
+# declarator, whose fields are its enclosing one's (C23 6.7.2.1), the enclosing one's; for an anonymous struct a
+# typedef names, the typedef's; none for one with a declarator. A comment documents one declaration, the one that
+# starts first, so a one-line enum's, struct's or typedef's comment is not its members'.
+mkdir -p owners/source
+printf '[project]\nname = "owners"\n' >owners/cove.project
+cat >owners/source/main.cove <<'COVE'
+struct Shape {
+    int kind;
+    union {
+        int radius;
+        struct {
+            int side;
+        };
+    };
+    struct {
+        int a;
+    } pair;
+}
+
+typedef struct {
+    int x;
+} Duo;
+
+enum Way { UP, DOWN }    // where to go
+
+/** A pair. */
+typedef struct { int p; int q; } Pair;
+
+int main() {
+    struct Shape s = {};
+    Duo d = {};
+    Pair two = {};
+
+    return s.radius + s.side + s.pair.a + d.x + two.p + UP;
+}
+COVE
+out=$(cd owners && index)
+for field in '4|13|6|property|source/main.cove|4|13|int||Shape' '6|17|4|property|source/main.cove|6|17|int||Shape' \
+    '10|13|1|property|source/main.cove|10|13|int||' '15|9|1|property|source/main.cove|15|9|int||Duo'; do
+    grep -qxF "decl|source/main.cove|$field" <<<"$out"
+done
+grep -qxF 'doc|source/main.cove|18|6|18|26|18|40' <<<"$out"
+[[ $out != *'doc|source/main.cove|18|12|'* && $out != *'doc|source/main.cove|18|16|'* ]]
+grep -qxF 'doc|source/main.cove|21|34|20|1|20|15' <<<"$out"
+[[ $out != *'doc|source/main.cove|21|22|'* && $out != *'doc|source/main.cove|21|29|'* ]]
+
 # Importable lines: each module an import could name in the build, by module search (spec 2.6, 2.7), sorted by module
 # path. The source root shadows COVE_PATH, std comes only from the system directory, a target file of the build's
 # architecture is its module's file and another architecture's is none, a test file of the source root is marked, for

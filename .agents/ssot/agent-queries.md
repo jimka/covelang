@@ -21,6 +21,8 @@ From the check-speed-ups plan (2026-12-04): a query's checks run side by side, e
 
 Plan choices of editor-index-facts (`plans/implemented/editor-index-facts.md`, 2026-12-02): a qualifier matches a module by its name (`module` lines), then the container, then the name; a declaration is C's where a `cdecl` line marks it, and a subject's file is judged loaded when it is a module's or a header's; `def` cuts the signature's last line where its `doc` line's comment starts and keeps other comments, `show` starts at that comment when it stands above; `callees` lists, besides calls, the address taken of, a macro argument naming, and a read of, what can be called, grouped by callee and access, worded as `callers` words them.
 
+Plan choices of module-and-trait-docs (`plans/implemented/module-and-trait-docs.md`, 2026-12-12): `show` of a trait impl's function prints, after its lines, "From `<trait function>` (<place>):" and the trait function's doc comment, numbered as its own lines are.
+
 ## Known gaps
 
 - A qualifier matches the end of the scope path, so `Area::area` names a trait's function and the impl functions that define it.

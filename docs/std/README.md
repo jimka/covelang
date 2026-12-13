@@ -112,8 +112,10 @@ public declaration of each module, with its signature, its doc comment and its c
   sets](../build/compiling.md#instruction-sets) for the flags and the macro.
 - Every module is one more header context to read when the header cache misses, and a module with nothing to
   compile adds no C file.
-- Doc comments: every declaration has one, module-level declarations, impl functions, trait functions, fields and
-  enumerators, statics and `_` fields included, written by [the doc-comment rules](../conventions.md#doc-comments),
-  the function layout included; `tests/project/test_vscode.sh` checks that each has one. A doc comment is Markdown,
-  which the API reference and hover render: a code span that names a declaration links to it there, and the
-  declaration's cost ends the comment, as its own sentence.
+- Doc comments: every module opens with a [module doc comment](../conventions.md#modules-types-and-traits), and every
+  declaration has one, module-level declarations, impl functions, trait functions, fields and enumerators, statics and
+  `_` fields included, except a function of a trait impl that adds nothing to its trait function's, whose doc comment is
+  shown for it. They are written by [the doc-comment rules](../conventions.md#doc-comments), the function layout
+  included; `tests/project/test_vscode.sh` checks that each declaration has one. A doc comment is Markdown, which the
+  API reference and hover render: a code span that names a declaration links to it there, and the declaration's cost
+  ends the comment, as its own sentence.

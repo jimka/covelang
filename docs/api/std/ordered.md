@@ -51,6 +51,11 @@ struct Entry<K, V>
 What an ordered map stores: a key and its value. The key must not be changed while the entry is in the map;
 `iter_mut` gives it writable, to free a key that owns memory.
 
+Fields:
+
+- [`K key`](#Entry.key): first, so a slot's key is at its start, as in a set's slots
+- [`V value`](#Entry.value): the value
+
 [lib/std/ordered.cove:659](https://github.com/jimka/covelang/blob/main/lib/std/ordered.cove#L659)
 
 ### <a id="Entry.key"></a>`Entry.key`

@@ -120,6 +120,9 @@ struct Module {
     /** Every comment of its file after its import section's last `;`, in order; set by lex_module. */
     std::vector<Comment> comments;
 
+    /** Its module doc comment (module_doc_comment), from the comments before its first token; set by lex_module. */
+    TextRange doc;
+
     /** The tokens drop_skipped_lines removed: the lines the build skips and the decided conditionals (spec 2.4). */
     std::vector<Token> skipped_tokens;
 
@@ -322,6 +325,12 @@ struct Program {
 
     /** The trait impls the bounds of each module's code found (Checker::satisfies), which unused imports reads. */
     std::unordered_map<const Module *, std::unordered_set<const ImplInfo *>> bound_impls;
+
+    /**
+     * Each Cove enumerator's value (spec 7.13), as the last two fields of its `value` line in cove check --index: its
+     * value in decimal and nothing, or `-` and why Cove cannot tell it; set by Checker::decide_enum_types.
+     */
+    std::unordered_map<const Enumerator *, std::string> enumerator_values;
 
     /**
      * What `<executable>.cove-names` lists, as emit_program prints them: `function` or `type`, the C name, the Cove

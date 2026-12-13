@@ -21,6 +21,11 @@ struct Entry<K, V>
 What a map stores: a key and its value. The key must not be changed while the entry is in the map; `iter_mut` gives
 it writable, to free a key that owns memory.
 
+Fields:
+
+- [`K key`](#Entry.key): first, so a slot's key is at its start, as in a set's slots
+- [`V value`](#Entry.value): the value
+
 [lib/std/map.cove:30](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L30)
 
 ### <a id="Entry.key"></a>`Entry.key`

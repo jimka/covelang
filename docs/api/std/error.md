@@ -19,6 +19,11 @@ struct Error
 A failure, or success when code is 0: a code and the domain whose list of codes it belongs to. It is 8 bytes; both
 fields are public, and `(Error){}` is success.
 
+Fields:
+
+- [`int32_t code`](#Error.code): 0 on success; otherwise a code of the domain
+- [`uint32_t domain`](#Error.domain): whose code it is: ERRNO, STD, or a library's own value above 255
+
 Impls: [`impl Error`](#impl-Error).
 
 [lib/std/error.cove:19](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L19)

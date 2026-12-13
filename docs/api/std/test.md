@@ -20,6 +20,12 @@ enum Outcome : int
 
 The result of a check. Cove adds the call's file, line and text to every call that returns one.
 
+Values:
+
+- [`FATAL`](#FATAL) = -1: a failed require or succeeded: the test stops
+- [`FAILED`](#FAILED) = 0: a failed check: the test goes on
+- [`PASSED`](#PASSED) = 1: a passed check
+
 [lib/std/test.cove:38](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L38)
 
 ## <a id="FATAL"></a>`FATAL`
@@ -59,6 +65,11 @@ struct Case
 ```
 
 One test, as the generated main lists it.
+
+Fields:
+
+- [`const char *name`](#Case.name): the test's name, `module::function`, which selects it on the command line
+- [`void (*body)()`](#Case.body): the test's function
 
 [lib/std/test.cove:45](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L45)
 
@@ -191,6 +202,10 @@ void show_value(char *out, size_t size) const
 
 Shows a `bool` as `true` or `false`.
 
+From [`Show::show_value`](#Show.show_value):
+
+Writes this value as text into `out`, an array of `size` bytes, null-terminated.
+
 [lib/std/test.cove:212](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L212)
 
 ## <a id="impl-Show-for-char"></a>`impl Show for char`
@@ -204,6 +219,10 @@ void show_value(char *out, size_t size) const
 ```
 
 Shows a `char` as its number, with `%d`.
+
+From [`Show::show_value`](#Show.show_value):
+
+Writes this value as text into `out`, an array of `size` bytes, null-terminated.
 
 [lib/std/test.cove:219](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L219)
 
@@ -219,6 +238,10 @@ void show_value(char *out, size_t size) const
 
 Shows a `signed char` as its number, with `%d`.
 
+From [`Show::show_value`](#Show.show_value):
+
+Writes this value as text into `out`, an array of `size` bytes, null-terminated.
+
 [lib/std/test.cove:226](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L226)
 
 ## <a id="impl-Show-for-unsigned-char"></a>`impl Show for unsigned char`
@@ -232,6 +255,10 @@ void show_value(char *out, size_t size) const
 ```
 
 Shows an `unsigned char` as its number, with `%d`.
+
+From [`Show::show_value`](#Show.show_value):
+
+Writes this value as text into `out`, an array of `size` bytes, null-terminated.
 
 [lib/std/test.cove:233](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L233)
 
@@ -247,6 +274,10 @@ void show_value(char *out, size_t size) const
 
 Shows a `short` as its number, with `%d`.
 
+From [`Show::show_value`](#Show.show_value):
+
+Writes this value as text into `out`, an array of `size` bytes, null-terminated.
+
 [lib/std/test.cove:240](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L240)
 
 ## <a id="impl-Show-for-unsigned-short"></a>`impl Show for unsigned short`
@@ -260,6 +291,10 @@ void show_value(char *out, size_t size) const
 ```
 
 Shows an `unsigned short` as its number, with `%d`.
+
+From [`Show::show_value`](#Show.show_value):
+
+Writes this value as text into `out`, an array of `size` bytes, null-terminated.
 
 [lib/std/test.cove:247](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L247)
 
@@ -275,6 +310,10 @@ void show_value(char *out, size_t size) const
 
 Shows an `int` as its number, with `%d`.
 
+From [`Show::show_value`](#Show.show_value):
+
+Writes this value as text into `out`, an array of `size` bytes, null-terminated.
+
 [lib/std/test.cove:254](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L254)
 
 ## <a id="impl-Show-for-unsigned-int"></a>`impl Show for unsigned int`
@@ -288,6 +327,10 @@ void show_value(char *out, size_t size) const
 ```
 
 Shows an `unsigned int` as its number, with `%u`.
+
+From [`Show::show_value`](#Show.show_value):
+
+Writes this value as text into `out`, an array of `size` bytes, null-terminated.
 
 [lib/std/test.cove:261](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L261)
 
@@ -303,6 +346,10 @@ void show_value(char *out, size_t size) const
 
 Shows a `long` as its number, with `%ld`.
 
+From [`Show::show_value`](#Show.show_value):
+
+Writes this value as text into `out`, an array of `size` bytes, null-terminated.
+
 [lib/std/test.cove:268](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L268)
 
 ## <a id="impl-Show-for-unsigned-long"></a>`impl Show for unsigned long`
@@ -316,6 +363,10 @@ void show_value(char *out, size_t size) const
 ```
 
 Shows an `unsigned long` as its number, with `%lu`.
+
+From [`Show::show_value`](#Show.show_value):
+
+Writes this value as text into `out`, an array of `size` bytes, null-terminated.
 
 [lib/std/test.cove:275](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L275)
 
@@ -331,6 +382,10 @@ void show_value(char *out, size_t size) const
 
 Shows a `long long` as its number, with `%lld`.
 
+From [`Show::show_value`](#Show.show_value):
+
+Writes this value as text into `out`, an array of `size` bytes, null-terminated.
+
 [lib/std/test.cove:282](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L282)
 
 ## <a id="impl-Show-for-unsigned-long-long"></a>`impl Show for unsigned long long`
@@ -344,6 +399,10 @@ void show_value(char *out, size_t size) const
 ```
 
 Shows an `unsigned long long` as its number, with `%llu`.
+
+From [`Show::show_value`](#Show.show_value):
+
+Writes this value as text into `out`, an array of `size` bytes, null-terminated.
 
 [lib/std/test.cove:289](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L289)
 
@@ -359,6 +418,10 @@ void show_value(char *out, size_t size) const
 
 Shows a `float` with 9 significant digits, which read back exactly (`FLT_DECIMAL_DIG`).
 
+From [`Show::show_value`](#Show.show_value):
+
+Writes this value as text into `out`, an array of `size` bytes, null-terminated.
+
 [lib/std/test.cove:296](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L296)
 
 ## <a id="impl-Show-for-double"></a>`impl Show for double`
@@ -373,6 +436,10 @@ void show_value(char *out, size_t size) const
 
 Shows a `double` with 17 significant digits, which read back exactly (`DBL_DECIMAL_DIG`).
 
+From [`Show::show_value`](#Show.show_value):
+
+Writes this value as text into `out`, an array of `size` bytes, null-terminated.
+
 [lib/std/test.cove:303](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L303)
 
 ## <a id="impl-Show-for-long-double"></a>`impl Show for long double`
@@ -386,6 +453,10 @@ void show_value(char *out, size_t size) const
 ```
 
 Shows a `long double` with 21 significant digits, which read back exactly as x87's (`LDBL_DECIMAL_DIG`).
+
+From [`Show::show_value`](#Show.show_value):
+
+Writes this value as text into `out`, an array of `size` bytes, null-terminated.
 
 [lib/std/test.cove:310](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L310)
 
@@ -402,6 +473,10 @@ void show_value(char *out, size_t size) const
 Shows a pointer with `%p`. Object pointers convert to `void *` and `const void *`, the only pointer types with an
 impl, since a `char *` would look like a comparison of text.
 
+From [`Show::show_value`](#Show.show_value):
+
+Writes this value as text into `out`, an array of `size` bytes, null-terminated.
+
 [lib/std/test.cove:320](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L320)
 
 ## <a id="impl-Show-for-const-void-ptr"></a>`impl Show for const void *`
@@ -415,6 +490,10 @@ void show_value(char *out, size_t size) const
 ```
 
 Shows a pointer to `const` with `%p`.
+
+From [`Show::show_value`](#Show.show_value):
+
+Writes this value as text into `out`, an array of `size` bytes, null-terminated.
 
 [lib/std/test.cove:327](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L327)
 
