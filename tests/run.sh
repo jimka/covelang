@@ -262,10 +262,13 @@ check_std() {
         release=0
         [ "$options" == "--release" ] && release=1
         qemu=()    # a cross copy's executables run under QEMU (above)
-        [[ $dir == std-*-linux-gnu ]] && qemu=("QEMU_LD_PREFIX=/usr/${dir#std-}" QEMU_CPU=max)
+        limit=()
+        # An emulated test runs several times slower, beside the other checks' on a loaded machine, so a cross copy's
+        # tests get 60 s each rather than cove's default 10.
+        [[ $dir == std-*-linux-gnu ]] && qemu=("QEMU_LD_PREFIX=/usr/${dir#std-}" QEMU_CPU=max) && limit=(--timeout 60)
 
         # $options is unquoted on purpose: it holds zero or more separate options.
-        if (cd "$work/$dir" && env "${qemu[@]}" "$COVE" test $options -Werror "${STRICT_C[@]}") \
+        if (cd "$work/$dir" && env "${qemu[@]}" "$COVE" test $options "${limit[@]}" -Werror "${STRICT_C[@]}") \
             </dev/null >"$work/stderr" 2>&1 &&
             [[ $(tail -n 1 "$work/stderr") =~ ^([0-9]+)\ passed,\ 0\ failed,\ ([0-9]+)\ skipped$ ]] &&
             ran=$((BASH_REMATCH[1] + BASH_REMATCH[2])) && std_tests=${std_tests:-$ran} &&
