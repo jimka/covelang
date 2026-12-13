@@ -4,9 +4,10 @@
 
 `std::set` is hash sets. `Set<K>` holds keys of type `K`, each once: it is [std::map](map.md)'s table with keys and no
 values, so a slot is the key alone. Keys need [`hash::Hash`](hash.md) and [`ops::Eq`](ops.md), as a map's do. A
-zero-initialized set is empty and allocates from `mem::heap`, or `Set<K>::make(alloc)` takes a `const Allocator *` from
-[std::mem](mem.md); growth returns an `Error` from [std::error](error.md) that the caller must use. `import std::set;`
-gives these names as `set::name`, and passes on `size_t`, `Error` and `Iter`, the walk `iter()` returns.
+zero-initialized set is empty and allocates from `mem::heap`, as `Set<K>::make()` does, or `make(alloc)` takes a
+`const Allocator *` from [std::mem](mem.md); growth returns an `Error` from [std::error](error.md) that the caller must
+use. `import std::set;` gives these names as `set::name`, and passes on `size_t`, `Error` and `Iter`, the walk `iter()`
+returns.
 
 ```cove
 // unique.cove

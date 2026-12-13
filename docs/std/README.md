@@ -77,6 +77,10 @@ public declaration of each module, with its signature, its doc comment and its c
   ([the convention](error.md#the-convention)), which its module passes on, as `io::Error`, as it passes on every type
   its API returns; end of file is not an error for a plain read. A sink that keeps its first failure, a `Builder` or a
   writer, has writes that return nothing or a discardable `Error`, and its owner reads the failure once.
+- Allocators: a function that allocates takes a `const Allocator *` from [std::mem](mem.md), last where it can be,
+  defaulting to `nullptr`; null or left out means `mem::heap`
+  ([spec 7.15](../spec/7-15-default-arguments.md)). `sort_stable_with` takes it before its comparator, so a call
+  passes it.
 - Walks: a container's elements are walked with `iter()`, which gives read-only elements, or `iter_mut()`, which gives
   writable ones. Each returns a walk, a small value that holds what the loop needs. Its `next()` gives each element's
   address, then null: `auto it = m.iter(); for (const Entry<Str, int> *e = it.next(); e != nullptr; e = it.next())`.

@@ -216,7 +216,8 @@ AArch64 are; a big-endian build stops with an error that says so.
 ## Parsing numbers
 
 Four functions read a whole `Str` as a number and return the value, then an `Error`. A string literal converts to
-`Str` where the call wants one, so `fmt::parse_int("42", 10)` works; a `String` passes `s.as_str()`.
+`Str` where the call wants one, so `fmt::parse_int("42")` works; a `String` passes `s.as_str()`. `parse_int` and
+`parse_uint` read base 10 unless a base from 2 to 36 is passed, as in `fmt::parse_int("ff", 16)`.
 
 ```cove
 // parsing.cove
@@ -225,7 +226,7 @@ import std::io;
 import std::types;
 
 int main() {
-    int64_t count, fmt::Error e = fmt::parse_int("16", 10);
+    int64_t count, fmt::Error e = fmt::parse_int("16");
     double avogadro, fmt::Error f = fmt::parse_double("6.02e23");
 
     if (e.failed() || f.failed()) {
