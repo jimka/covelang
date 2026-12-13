@@ -120,8 +120,9 @@ Early: the first release is 0.1.0, and the language is still changing. Developed
 ## Install
 
 ```sh
-make                          # builds build/debug_checked/cove
+make                          # builds build/debug_checked/cove, nproc / 2 + 1 jobs at a time unless given -j
 make test                     # runs tests/run.sh, JOBS checks at a time (default: CPU count, at most 4)
+make lint                     # checks cove's sources with clang-tidy, again only those changed since its last pass
 make PROFILE=release install  # installs /usr/local/bin/cove, cove-perf2cpuprofile, cove-mcp and the standard library; set PREFIX to change
 make docs                     # builds the website into build/site; the first run downloads MkDocs
 make vscode                   # writes build/cove.vsix, the VS Code extension (docs/editors.md)
@@ -129,7 +130,7 @@ make simdutf                  # builds simdutf into build/simdutf for std::text:
 build/debug_checked/cove run tests/run/shapes/main.cove
 ```
 
-Building needs clang 20 and clang-tidy 20 (Debian and Ubuntu: `clang-20` and `clang-tidy-20`), which build and check `cove` itself, and libclang 20 with its headers (`libclang-20-dev`). `make test` also needs clang 20's sanitizer runtime (`libclang-rt-20-dev`), as it runs std's tests under UndefinedBehaviorSanitizer. It also runs std's tests for AArch64 and RISC-V 64 under QEMU's user mode where `qemu-user-binfmt` and each target's cross linker, C library and libgcc are installed, and prints a `SKIP` line otherwise ([Instruction sets](docs/build/compiling.md#instruction-sets)). `make LLVM_CONFIG=llvm-config-NN` uses another LLVM version, whose clang++ and clang-tidy then build `cove` and whose clang builds the output. The built `cove` loads that libclang when it runs and compiles with that LLVM's `clang`, so an installed `cove` needs both (Debian and Ubuntu: `libclang1-20` and `clang-20`).
+Building needs clang 20 (Debian and Ubuntu: `clang-20`), which builds `cove` itself, and libclang 20 with its headers (`libclang-20-dev`); `make lint` also needs clang-tidy 20 (`clang-tidy-20`), which checks it. `make test` also needs clang 20's sanitizer runtime (`libclang-rt-20-dev`), as it runs std's tests under UndefinedBehaviorSanitizer. It also runs std's tests for AArch64 and RISC-V 64 under QEMU's user mode where `qemu-user-binfmt` and each target's cross linker, C library and libgcc are installed, and prints a `SKIP` line otherwise ([Instruction sets](docs/build/compiling.md#instruction-sets)). `make LLVM_CONFIG=llvm-config-NN` uses another LLVM version, whose clang++ and clang-tidy then build and check `cove` and whose clang builds the output. The built `cove` loads that libclang when it runs and compiles with that LLVM's `clang`, so an installed `cove` needs both (Debian and Ubuntu: `libclang1-20` and `clang-20`).
 
 The container image `ghcr.io/jimka/cove` holds `cove` with everything it needs, to build Cove projects without installing it and in CI ([Container images](docs/build/container-images.md)).
 
