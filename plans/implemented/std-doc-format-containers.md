@@ -134,3 +134,20 @@ The comments above `List::at` grow, so its `assert` moves from the line std-code
 
 - **Code changes.** None.
 - **Making the check part of `make test`:** plan std-doc-format-system.
+
+---
+
+## Implementation Notes
+
+- **Internal names in public comments.** Of the four the plan lists, `SegmentedList`'s `_first_shelf_bits` and `small_sort`'s `_quicksort` were no longer in the public comments at the start point; `Slice::at` and `Slice::slice` named `_at` and `_slice`, and now say that Cove calls a twin that also takes the call's file and line. `sort.cove`'s constants are `static constexpr`, so internal by `docs/conventions.md`, and four public comments named them: `small_sort` (`SMALL_SORT`, `SMALL_SORT_STACK`), `sort_stable_with` (`STABLE_INSERTION`, `STABLE_STACK`), `sort_stable_scratch` and `Slice::sort_stable_scratch` (`STABLE_SCRATCH`). Each now gives the value: 32 elements, 4,096 bytes, 8 elements, 48 elements, which their cost paragraphs already stated.
+- **Facts the dump comparison lists** (`prose_check.py --before` of the old and new dumps):
+    - `i < len()` (12) and `i <= len()` (2): each `at`, `at_mut`, `remove`, `swap_remove` and `insert` now says it in the `i` item, "below `len()`" or "at most `len()`, which appends", with "only debug builds check it".
+    - `==` and `!=`: cut from `Handle<T>`'s `equals`; `ops::Eq::equals`, shown after it, says that `==` calls it and `!=` negates it.
+    - `start:end`, `*a`, `*b`, `*c`, `*pivot`, one `v[at]`: the internal `_range_failed`, `_median3`, `_pseudo_median`, `_swap`, `_swap_if_less` and `_partition` name these in their parameter items (`start`, `end`, `a`, `b`, `c`, `pivot`); `_partition_stable`'s `at` item keeps `v[at]`.
+    - `_at`, `_slice`, `SMALL_SORT` (5 to 3), `SMALL_SORT_STACK`, `STABLE_SCRATCH` (4 to 2), `STABLE_STACK`: the internal names above, now in words or values; the internal comments keep theirs.
+- **Headers.** Each file's old header is in its module doc comment, its guide reference in `See:`; `list.cove`'s and `deque.cove`'s notes on the growth functions and the `inline` hints stay `//` notes after the module doc comment.
+- **Examples.** Each is at most 12 lines between its fences. To fit, `deque`, `heap` and `pool` take the container by a pointer parameter instead of declaring and freeing it, and `slice` sums recursively with `v[0]` and `v[1:]`. `api/examples` builds 18 examples, the six new ones among them.
+- **`test_std_list.sh`.** Besides the four files the plan names, it quotes `List::at`'s and `SmallList::at`'s assert lines, now 247 and 702; the list commit updates it too.
+- **Audit round 1 fix.** `sort.cove`'s ten `static constexpr` constants had `//` comments directly above them, which hover shows as their doc comments, with code outside backticks; the plan asks for backticks in the group's constants. Each is now a `/** */` doc comment, as std-doc-format-text made `fmt.cove`'s `BIG_LIMBS`, with its names, expressions and the Rust and driftsort constants in backticks. Rule restored: every declaration's doc comment in the six files is a `/** */` block or an end-of-line `//`, with code in backticks; only hover and completion read these, since the API reference leaves out statics.
+- **Manual checks, by the tools behind hover.** `cove query show` of `Reverse<T>`'s `compare`, by its place, prints its own sentence, then "From `Ord::compare`" and the trait function's doc; `docs/api/std/list.md` opens with `std::list`'s module doc comment, its example as a fenced block. Hover itself, in VS Code, was not opened.
+- **Sizes.** `lib/std`: 1,645 added and 417 removed comment lines, against 2,200; the code-unchanged check strips comments from the old and new files and finds the code the same. Function doc comments: 175, the two trait impl functions' included, as `--doc-dump` counts them before and after.

@@ -2,9 +2,27 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::sort: an unstable sort after ipnsort, a stable one after driftsort and a branchless binary search, by ops::Ord
-// or by a comparator, each copy getting one comparator so that it inlines; see the standard library guide,
-// docs/std/sort.md in the Cove repository.
+/**
+ * `sort`, an unstable sort after ipnsort, `sort_stable`, a stable one after driftsort, and `search`, a branchless
+ * binary search, all by `ops::Ord`; `sort_with`, `sort_stable_with` and `search_with` take a comparator, each copy
+ * getting one comparator so that it inlines. `import std::sort;` also gives `Slice<T>` a method for each.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::sort;
+ *
+ * bool finds_seven() {
+ *     int values[] = { 9, 7, 3 };
+ *     sort::sort<int>(values, 3);
+ *     size_t at, bool found = sort::search<int>(values, 3, 7);
+ *
+ *     return found && at == 1;
+ * }
+ * ```
+ *
+ * See: [the std::sort guide](https://covelang.org/std/sort/), [std::sort](https://covelang.org/api/std/sort/).
+ */
 import std::libc::assert;
 import std::libc::stddef { size_t };
 import std::libc::stdint { uint8_t, uint64_t };
@@ -17,28 +35,34 @@ import std::slice { Slice };
 // Importers get size_t, the type of every length, and Error, which the stable sort returns.
 export { size_t, Error };
 
-// Ranges up to this length go to small_sort; Rust's SMALL_SORT_NETWORK_THRESHOLD.
+/** Ranges up to this length go to `small_sort`; Rust's `SMALL_SORT_NETWORK_THRESHOLD`. */
 static constexpr size_t SMALL_SORT = 32;
-// small_sort's most bytes of stack for SMALL_SORT elements; Rust's MAX_STACK_ARRAY_SIZE.
+/** `small_sort`'s most bytes of stack for `SMALL_SORT` elements; Rust's `MAX_STACK_ARRAY_SIZE`. */
 static constexpr size_t SMALL_SORT_STACK = 4096;
-// From this length the pivot is a median of medians; Rust's PSEUDO_MEDIAN_REC_THRESHOLD.
+/** From this length the pivot is a median of medians; Rust's `PSEUDO_MEDIAN_REC_THRESHOLD`. */
 static constexpr size_t PSEUDO_MEDIAN = 64;
-// Below this length sort_stable inserts: from 8 its small sort was 1.3 to 2 times as fast, below it up to 2.5 times as
-// slow (plan std-stable-sort's measurements), where Rust inserts up to 20.
+/**
+ * Below this length `sort_stable` inserts: from 8 its small sort was 1.3 to 2 times as fast, below it up to 2.5 times
+ * as slow (plan std-stable-sort's measurements), where Rust inserts up to 20.
+ */
 static constexpr size_t STABLE_INSERTION = 8;
-// Up to this length sort_stable inserts when its stack buffer cannot hold the scratch, rather than allocate for a
-// handful of elements; Rust's SMALL_SORT_THRESHOLD.
+/**
+ * Up to this length `sort_stable` inserts when its stack buffer cannot hold the scratch, rather than allocate for a
+ * handful of elements; Rust's `SMALL_SORT_THRESHOLD`.
+ */
 static constexpr size_t STABLE_INSERTION_LARGE = 20;
-// The fewest scratch elements: _small_sort_stable's n + 16 at SMALL_SORT; Rust's 48.
+/** The fewest scratch elements: `_small_sort_stable`'s `n + 16` at `SMALL_SORT`; Rust's 48. */
 static constexpr size_t STABLE_SCRATCH = 48;
-// Bytes of sort_stable's stack buffer for its scratch; driftsort's 4 KiB.
+/** Bytes of `sort_stable`'s stack buffer for its scratch; driftsort's 4 KiB. */
 static constexpr size_t STABLE_STACK = 4096;
-// Up to these bytes the scratch holds all n elements; Rust's MAX_FULL_ALLOC_BYTES.
+/** Up to these bytes the scratch holds all `n` elements; Rust's `MAX_FULL_ALLOC_BYTES`. */
 static constexpr size_t STABLE_FULL = 8000000;
-// The shortest run kept as found up to 4,096 elements, about sqrt(n) above; driftsort's MIN_SQRT_RUN_LEN.
+/** The shortest run kept as found up to 4,096 elements, about `sqrt(n)` above; driftsort's `MIN_SQRT_RUN_LEN`. */
 static constexpr size_t STABLE_MIN_RUN = 64;
-// _partition_stable takes 4 elements a loop up to these bytes: 8-byte elements gained, 16-byte Strs lost 9 to 11%
-// (plan std-stable-sort's measurements), where Rust unrolls up to 16.
+/**
+ * `_partition_stable` takes 4 elements a loop up to these bytes: 8-byte elements gained, 16-byte `Str`s lost 9 to 11%
+ * (plan std-stable-sort's measurements), where Rust unrolls up to 16.
+ */
 static constexpr size_t STABLE_UNROLL = 8;
 
 // The steps of sort and sort_stable, each before the first function that calls it, named with '_' since their copies
@@ -46,8 +70,17 @@ static constexpr size_t STABLE_UNROLL = 8;
 // promises.
 
 /**
- * The length of the run at the start of the `n` ≥ 2 elements at `data`, non-descending or strictly descending, and
- * whether it descends: ipnsort's find_existing_run, a loop for each direction. A step of `sort` and `sort_stable`.
+ * Finds the run at the start of elements, non-descending or strictly descending: ipnsort's find_existing_run, a loop
+ * for each direction. A step of `sort` and `sort_stable`.
+ *
+ * Parameters:
+ * - `data`: the elements.
+ * - `n`: the elements at `data`, at least 2.
+ * - `compare`: the order, negative when its first element orders before its second.
+ *
+ * Returns:
+ * - `size_t`: the run's length.
+ * - `bool`: whether it descends.
  */
 inline (size_t, bool) _find_run<T>(const T *data, size_t n, inline int (*compare)(const T *, const T *)) {
     bool descending = compare(&data[1], &data[0]) < 0;
@@ -66,7 +99,13 @@ inline (size_t, bool) _find_run<T>(const T *data, size_t n, inline int (*compare
     return run, descending;
 }
 
-/** Swaps `*a` and `*b`. A step of `sort` and `sort_stable`. */
+/**
+ * Swaps two elements. A step of `sort` and `sort_stable`.
+ *
+ * Parameters:
+ * - `a`: the first element.
+ * - `b`: the second element.
+ */
 inline void _swap<T>(T *a, T *b) {
     T x = *a;
     *a = *b;
@@ -74,9 +113,15 @@ inline void _swap<T>(T *a, T *b) {
 }
 
 /**
- * Sorts the `n` elements at `data` ascending by `compare`, as `sort_with` does, in O(n log n) comparisons in every
- * case, without recursion; `sort_with` falls back on it, and is faster on average. `less<T>` sorts by `<`. It
- * allocates nothing.
+ * Sorts elements ascending by `compare`, as `sort_with` does, in O(n log n) comparisons in every case, without
+ * recursion; `sort_with` falls back on it, and is faster on average.
+ *
+ * Parameters:
+ * - `data`: the elements.
+ * - `n`: the elements at `data`.
+ * - `compare`: the order, negative when its first element orders before its second; `less<T>` sorts by `<`.
+ *
+ * It allocates nothing.
  */
 void heapsort<T>(T *data, size_t n, inline int (*compare)(const T *, const T *)) {
     // Rust's form: the first n / 2 steps build the max-heap, each later one moves its top behind the heap.
@@ -101,7 +146,18 @@ void heapsort<T>(T *data, size_t n, inline int (*compare)(const T *, const T *))
     }
 }
 
-/** The median of `*a`, `*b` and `*c`, in at most three comparisons. A step of `sort` and `sort_stable`. */
+/**
+ * The median of three elements, in at most three comparisons. A step of `sort` and `sort_stable`.
+ *
+ * Parameters:
+ * - `a`: the first element.
+ * - `b`: the second element.
+ * - `c`: the third element.
+ * - `compare`: the order, negative when its first element orders before its second.
+ *
+ * Returns:
+ * - `T *`: the median's address.
+ */
 T *_median3<T>(T *a, T *b, T *c, inline int (*compare)(const T *, const T *)) {
     bool x = compare(a, b) < 0;
 
@@ -113,9 +169,18 @@ T *_median3<T>(T *a, T *b, T *c, inline int (*compare)(const T *, const T *)) {
 }
 
 /**
- * The median of `a`, `b` and `c`, each the start of `n` elements and first replaced, when `n * 8` reaches
- * `PSEUDO_MEDIAN`, by the pseudo-median of the points at 0, 4/8 and 7/8 of its `n` elements, as ipnsort samples. A
- * step of `sort` and `sort_stable`.
+ * The median of three samples, each first replaced, when `n * 8` reaches `PSEUDO_MEDIAN`, by the pseudo-median of the
+ * points at 0, 4/8 and 7/8 of its `n` elements, as ipnsort samples. A step of `sort` and `sort_stable`.
+ *
+ * Parameters:
+ * - `a`: the start of the first sample's `n` elements.
+ * - `b`: the start of the second sample's.
+ * - `c`: the start of the third sample's.
+ * - `n`: the elements of each sample.
+ * - `compare`: the order, negative when its first element orders before its second.
+ *
+ * Returns:
+ * - `T *`: the median's address.
  */
 T *_pseudo_median<T>(T *a, T *b, T *c, size_t n, inline int (*compare)(const T *, const T *)) {
     if (n * 8 >= PSEUDO_MEDIAN) {
@@ -129,10 +194,19 @@ T *_pseudo_median<T>(T *a, T *b, T *c, size_t n, inline int (*compare)(const T *
 }
 
 /**
- * Moves the elements of the `n` ≥ 1 at `v` that are less than `*pivot`, or not greater when `not_greater`, to the
- * front, and returns how many there are; `*pivot` lies outside them. The branchless cyclic Lomuto partition, which
- * moves each element twice; `_quicksort` calls it with a constant `not_greater`, so each call site gets its own loop. A
- * step of `sort`.
+ * Moves the elements that are less than a pivot, or not greater when `not_greater`, to the front. The branchless cyclic
+ * Lomuto partition, which moves each element twice; `_quicksort` calls it with a constant `not_greater`, so each call
+ * site gets its own loop. A step of `sort`.
+ *
+ * Parameters:
+ * - `v`: the elements.
+ * - `n`: the elements at `v`, at least 1.
+ * - `pivot`: the pivot, which lies outside them.
+ * - `not_greater`: whether elements equal to the pivot go to the front too.
+ * - `compare`: the order, negative when its first element orders before its second.
+ *
+ * Returns:
+ * - `size_t`: how many elements are in front.
  */
 inline size_t _partition<T>(T *v, size_t n, const T *pivot, bool not_greater,
                             inline int (*compare)(const T *, const T *)) {
@@ -156,9 +230,14 @@ inline size_t _partition<T>(T *v, size_t n, const T *pivot, bool not_greater,
 }
 
 /**
- * Sorts the `n` elements at `data` by insertion, its first `sorted` ≥ 1 already sorted, in O(n²): `small_sort`'s step
- * after its networks, and for ranges it does not take; `sort_stable`'s for short inputs. A step of `sort` and
- * `sort_stable`.
+ * Sorts elements by insertion, in O(n²): `small_sort`'s step after its networks, and for ranges it does not take;
+ * `sort_stable`'s for short inputs. A step of `sort` and `sort_stable`.
+ *
+ * Parameters:
+ * - `data`: the elements.
+ * - `n`: the elements at `data`.
+ * - `sorted`: how many at the start are already sorted, at least 1.
+ * - `compare`: the order, negative when its first element orders before its second.
  */
 void _insertion_sort<T>(T *data, size_t n, size_t sorted, inline int (*compare)(const T *, const T *)) {
     for (size_t i = sorted; i < n; i++) {
@@ -176,7 +255,14 @@ void _insertion_sort<T>(T *data, size_t n, size_t sorted, inline int (*compare)(
     }
 }
 
-/** Puts `*a` and `*b` in order, the smaller in `*a`, with selects in place of a branch. A step of `sort`. */
+/**
+ * Puts two elements in order, the smaller in `*a`, with selects in place of a branch. A step of `sort`.
+ *
+ * Parameters:
+ * - `a`: the first element.
+ * - `b`: the second element.
+ * - `compare`: the order, negative when its first element orders before its second.
+ */
 inline void _swap_if_less<T>(T *a, T *b, inline int (*compare)(const T *, const T *)) {
     bool swapped = compare(b, a) < 0;
     T *low = __builtin_unpredictable(swapped) ? b : a;
@@ -187,8 +273,12 @@ inline void _swap_if_less<T>(T *a, T *b, inline int (*compare)(const T *, const 
 }
 
 /**
- * Sorts the 13 elements at `v` by the optimal network of 45 comparators that ipnsort's sort13_optimal uses. Not inline:
- * inlined beside `_network9`, the compiler merges their last comparators into one block with indices in registers.
+ * Sorts 13 elements by the optimal network of 45 comparators that ipnsort's sort13_optimal uses. Not inline: inlined
+ * beside `_network9`, the compiler merges their last comparators into one block with indices in registers.
+ *
+ * Parameters:
+ * - `v`: the 13 elements.
+ * - `compare`: the order, negative when its first element orders before its second.
  */
 [[gnu::noinline]] void _network13<T>(T *v, inline int (*compare)(const T *, const T *)) {
     static const uint8_t PAIRS[45][2] = {
@@ -205,7 +295,11 @@ inline void _swap_if_less<T>(T *a, T *b, inline int (*compare)(const T *, const 
 }
 
 /**
- * Sorts the 9 elements at `v` by the optimal network of 25 comparators of ipnsort's sort9_optimal; see `_network13`.
+ * Sorts 9 elements by the optimal network of 25 comparators of ipnsort's sort9_optimal; see `_network13`.
+ *
+ * Parameters:
+ * - `v`: the 9 elements.
+ * - `compare`: the order, negative when its first element orders before its second.
  */
 [[gnu::noinline]] void _network9<T>(T *v, inline int (*compare)(const T *, const T *)) {
     static const uint8_t PAIRS[25][2] = {
@@ -220,8 +314,13 @@ inline void _swap_if_less<T>(T *a, T *b, inline int (*compare)(const T *, const 
 }
 
 /**
- * Sorts the `n` ≤ 17 elements at `data`: its first 13 or 9 by a network when it has that many, the rest by insertion.
- * A step of `sort`.
+ * Sorts a few elements: their first 13 or 9 by a network when there are that many, the rest by insertion. A step of
+ * `sort`.
+ *
+ * Parameters:
+ * - `data`: the elements.
+ * - `n`: the elements at `data`, at most 17.
+ * - `compare`: the order, negative when its first element orders before its second.
  */
 void _presort<T>(T *data, size_t n, inline int (*compare)(const T *, const T *)) {
     size_t sorted = 1;
@@ -238,10 +337,17 @@ void _presort<T>(T *data, size_t n, inline int (*compare)(const T *, const T *))
 }
 
 /**
- * Merges the sorted halves of the `n` ≥ 2 elements at `src`, the first `n / 2` and the rest, into `dst`, taking from
- * both ends at once, an element of the first half first among equal ones: ipnsort's bidirectional merge. Returns
- * whether the ends met, which only an order that is not total prevents; then `dst` holds some elements twice. A step
- * of `sort` and `sort_stable`.
+ * Merges two sorted halves into another array, taking from both ends at once, an element of the first half first among
+ * equal ones: ipnsort's bidirectional merge. A step of `sort` and `sort_stable`.
+ *
+ * Parameters:
+ * - `src`: the halves, the first `n / 2` elements and the rest.
+ * - `dst`: room for the `n` merged elements.
+ * - `n`: the elements at `src`, at least 2.
+ * - `compare`: the order, negative when its first element orders before its second.
+ *
+ * Returns:
+ * - `bool`: whether the ends met, which only an order that is not total prevents; then `dst` holds some elements twice.
  */
 inline bool _bidirectional_merge<T>(const T *src, T *dst, size_t n, inline int (*compare)(const T *, const T *)) {
     size_t half = n / 2;
@@ -276,10 +382,15 @@ inline bool _bidirectional_merge<T>(const T *src, T *dst, size_t n, inline int (
 }
 
 /**
- * Merges the sorted halves of the `n` ≤ `SMALL_SORT` elements at `data`, the first `n / 2` and the rest, through a
- * stack buffer, by `_bidirectional_merge`. Ends that do not meet, which only an order that is not total causes, leave
- * the halves as they are, so the elements are only rearranged. Not inline: the buffer is then on the stack once, not
- * in each nested `_quicksort` that `small_sort` is inlined into. A step of `sort`.
+ * Merges the sorted halves of elements, the first `n / 2` and the rest, through a stack buffer, by
+ * `_bidirectional_merge`. Ends that do not meet, which only an order that is not total causes, leave the halves as they
+ * are, so the elements are only rearranged. Not inline: the buffer is then on the stack once, not in each nested
+ * `_quicksort` that `small_sort` is inlined into. A step of `sort`.
+ *
+ * Parameters:
+ * - `data`: the halves.
+ * - `n`: the elements at `data`, at most `SMALL_SORT`.
+ * - `compare`: the order, negative when its first element orders before its second.
  */
 [[gnu::noinline]] void _merge_halves<T>(T *data, size_t n, inline int (*compare)(const T *, const T *)) {
     T merged[SMALL_SORT];
@@ -292,13 +403,19 @@ inline bool _bidirectional_merge<T>(const T *src, T *dst, size_t n, inline int (
 }
 
 /**
- * Sorts the `n` elements at `data` ascending by `compare`, as `sort_with` does: up to `SMALL_SORT` elements by sorting
- * networks, insertion and a merge of the two halves, as ipnsort's small_sort_network does, else, or when `SMALL_SORT`
- * elements would take more than `SMALL_SORT_STACK` bytes, by insertion. `sort`'s step for short ranges. Up to 32
- * elements it costs a 13- or 9-element sorting network on each half (on the whole range below 18) that has 9 elements
- * or more, insertion of the rest of each half, and a merge of the halves through a stack buffer of 32 elements: at most
- * 206 comparisons at 32 and 103 at 17. Insertion beyond 32 elements, or when 32 elements take more than 4,096 bytes,
- * costs at most `n(n-1)/2` comparisons. `less<T>` sorts by `<`.
+ * Sorts elements ascending by `compare`, as `sort_with` does: up to 32 elements by sorting networks, insertion and a
+ * merge of the two halves, as ipnsort's small_sort_network does, else, or when 32 elements would take more than 4,096
+ * bytes, by insertion. `sort`'s step for short ranges.
+ *
+ * Parameters:
+ * - `data`: the elements.
+ * - `n`: the elements at `data`.
+ * - `compare`: the order, negative when its first element orders before its second; `less<T>` sorts by `<`.
+ *
+ * Up to 32 elements it costs a 13- or 9-element sorting network on each half (on the whole range below 18) that has 9
+ * elements or more, insertion of the rest of each half, and a merge of the halves through a stack buffer of 32
+ * elements: at most 206 comparisons at 32 and 103 at 17. Insertion beyond 32 elements, or when 32 elements take more
+ * than 4,096 bytes, costs at most `n(n-1)/2` comparisons.
  */
 void small_sort<T>(T *data, size_t n, inline int (*compare)(const T *, const T *)) {
     if (n > SMALL_SORT || sizeof(T) > SMALL_SORT_STACK / SMALL_SORT) {
@@ -320,10 +437,16 @@ void small_sort<T>(T *data, size_t n, inline int (*compare)(const T *, const T *
 }
 
 /**
- * Sorts the `n` elements at `data` by quicksort, recursing into the left part and looping on the right, and by
- * heapsort once `limit` levels are used. `ancestor` is the pivot of the level above, just left of `data`, or null; a
- * pivot not greater than it equals every element not greater than it, and those are split off and skipped. A step of
- * `sort`.
+ * Sorts elements by quicksort, recursing into the left part and looping on the right, and by heapsort once `limit`
+ * levels are used. A pivot not greater than `ancestor` equals every element not greater than it, and those are split
+ * off and skipped. A step of `sort`.
+ *
+ * Parameters:
+ * - `data`: the elements.
+ * - `n`: the elements at `data`.
+ * - `ancestor`: the pivot of the level above, just left of `data`, or null.
+ * - `limit`: the levels left before heapsort takes over.
+ * - `compare`: the order, negative when its first element orders before its second.
  */
 void _quicksort<T>(T *data, size_t n, const T *ancestor, size_t limit, inline int (*compare)(const T *, const T *)) {
     while (n > SMALL_SORT) {
@@ -359,8 +482,14 @@ void _quicksort<T>(T *data, size_t n, const T *ancestor, size_t limit, inline in
 }
 
 /**
- * Sorts the `n` elements at `data` ascending by `compare`, which is negative when its first element orders before its
- * second; `sort`'s rules otherwise. Each function `compare` names gets its own copy, so the C compiler can inline it.
+ * Sorts elements ascending by a comparator; `sort`'s rules otherwise. Each function `compare` names gets its own copy,
+ * so the C compiler can inline it.
+ *
+ * Parameters:
+ * - `data`: the elements; may be null when `n` is 0.
+ * - `n`: the elements at `data`.
+ * - `compare`: the order, negative when its first element orders before its second.
+ *
  * It costs as much as `sort`.
  */
 void sort_with<T>(T *data, size_t n, inline int (*compare)(const T *, const T *)) {
@@ -388,31 +517,55 @@ void sort_with<T>(T *data, size_t n, inline int (*compare)(const T *, const T *)
     _quicksort<T>(data, n, nullptr, limit, compare);
 }
 
-/** -1 when `*a < *b`, else 0: the comparator `sort` passes to `sort_with`, enough for its steps, not `search_with`. */
+/**
+ * The comparator `sort` passes to `sort_with`, enough for its steps, not `search_with`.
+ *
+ * Parameters:
+ * - `a`: the first element.
+ * - `b`: the second element.
+ *
+ * Returns:
+ * - `int`: -1 when `*a < *b`, else 0.
+ */
 inline int less<T: ops::Ord>(const T *a, const T *b) {
     return -(int)(*a < *b);
 }
 
 /**
- * Sorts the `n` elements at `data` ascending by `<`. Unstable: equal elements may change order, the same way for the
- * same input. `data` may be null when `n` is 0. An order that is not total (a NaN, a `compare` that contradicts itself)
- * gives an unspecified order, never an access outside the `n` elements. It costs nothing for `n` below 2. Else a run
- * check of at most `n - 1` comparisons, which ends the sort when the input is one run, plus `n/2` swaps when it
- * descends. Else, for `n` up to 32, `small_sort`. Else O(n log n) comparisons on average and in the worst case, through
- * `heapsort` after `2 * floor(log2 n)` levels, the ranges of up to 32 elements that partitioning leaves going to
- * `small_sort`. It allocates nothing; on the stack it takes at most `2 * floor(log2 n) + 1` nested partitioning calls,
- * each a few words and the element copies its swaps, partitions and insertions hold, below each a pivot-sampling
- * recursion of at most `floor(log8 n)` calls, and `small_sort`'s buffer of 32 elements, at most 4,096 bytes.
+ * Sorts elements ascending by `<`. Unstable: equal elements may change order, the same way for the same input. An order
+ * that is not total (a NaN, a `compare` that contradicts itself) gives an unspecified order, never an access outside
+ * the `n` elements.
+ *
+ * Parameters:
+ * - `data`: the elements; may be null when `n` is 0.
+ * - `n`: the elements at `data`.
+ *
+ * It costs nothing for `n` below 2. Else a run check of at most `n - 1` comparisons, which ends the sort when the input
+ * is one run, plus `n/2` swaps when it descends. Else, for `n` up to 32, `small_sort`. Else O(n log n) comparisons on
+ * average and in the worst case, through `heapsort` after `2 * floor(log2 n)` levels, the ranges of up to 32 elements
+ * that partitioning leaves going to `small_sort`. It allocates nothing; on the stack it takes at most
+ * `2 * floor(log2 n) + 1` nested partitioning calls, each a few words and the element copies its swaps, partitions and
+ * insertions hold, below each a pivot-sampling recursion of at most `floor(log8 n)` calls, and `small_sort`'s buffer of
+ * 32 elements, at most 4,096 bytes.
  */
 void sort<T: ops::Ord>(T *data, size_t n) {
     sort_with<T>(data, n, less<T>);
 }
 
 /**
- * The first index in the `n` sorted elements at `data` whose element is not less than `key`, `n` if there is none,
- * and whether that element equals `key`. The elements must be sorted by `<`. It costs nothing for `n` of 0; else
- * `ceil(log2 n) + 1` comparisons with no branch on their results, then, when the index is below `n`, one more for the
- * match.
+ * Finds where a key belongs among sorted elements.
+ *
+ * Parameters:
+ * - `data`: the elements, sorted by `<`.
+ * - `n`: the elements at `data`.
+ * - `key`: the value to find.
+ *
+ * Returns:
+ * - `size_t`: the first index whose element is not less than `key`, `n` if there is none.
+ * - `bool`: whether that element equals `key`.
+ *
+ * It costs nothing for `n` of 0; else `ceil(log2 n) + 1` comparisons with no branch on their results, then, when the
+ * index is below `n`, one more for the match.
  */
 (size_t, bool) search<T: ops::Ord>(const T *data, size_t n, T key) {
     if (n == 0) {
@@ -434,10 +587,20 @@ void sort<T: ops::Ord>(T *data, size_t n) {
 }
 
 /**
- * The first index in the `n` elements at `data`, sorted by `compare`, whose element `compare` does not order before
- * `key`, `n` if there is none, and whether `compare` finds that element equal to `key`. `compare` is negative, 0 or
- * positive as an element orders before, with or after a key; it may order elements by a part of them, as `key` is. It
- * costs as much as `search`.
+ * Finds where a key belongs among elements sorted by a comparator, which may order elements by a part of them, as `key`
+ * is.
+ *
+ * Parameters:
+ * - `data`: the elements, sorted by `compare`.
+ * - `n`: the elements at `data`.
+ * - `key`: the key to find.
+ * - `compare`: negative, 0 or positive as an element orders before, with or after a key.
+ *
+ * Returns:
+ * - `size_t`: the first index whose element `compare` does not order before `key`, `n` if there is none.
+ * - `bool`: whether `compare` finds that element equal to `key`.
+ *
+ * It costs as much as `search`.
  */
 (size_t, bool) search_with<T, K>(const T *data, size_t n, K key, inline int (*compare)(const T *, const K *)) {
     if (n == 0) {
@@ -458,8 +621,13 @@ void sort<T: ops::Ord>(T *data, size_t n) {
 }
 
 /**
- * Sorts the 4 elements at `src` stably into `dst` in 5 comparisons, choosing pointers with selects, as driftsort's
+ * Sorts 4 elements stably into another array in 5 comparisons, choosing pointers with selects, as driftsort's
  * sort4_stable; each element is copied once whatever `compare` answers. A step of `sort_stable`.
+ *
+ * Parameters:
+ * - `src`: the 4 elements.
+ * - `dst`: room for the 4 sorted elements.
+ * - `compare`: the order, negative when its first element orders before its second.
  */
 inline void _sort4_stable<T>(const T *src, T *dst, inline int (*compare)(const T *, const T *)) {
     bool c1 = compare(&src[1], &src[0]) < 0;
@@ -482,8 +650,14 @@ inline void _sort4_stable<T>(const T *src, T *dst, inline int (*compare)(const T
 }
 
 /**
- * Sorts the 8 elements at `src` stably into `dst` through 8 of `tmp`: two `_sort4_stable` and a `_bidirectional_merge`,
- * whose result, when the order is not total, is `tmp` as it stands. A step of `sort_stable`.
+ * Sorts 8 elements stably into another array: two `_sort4_stable` and a `_bidirectional_merge`, whose result, when the
+ * order is not total, is `tmp` as it stands. A step of `sort_stable`.
+ *
+ * Parameters:
+ * - `src`: the 8 elements.
+ * - `dst`: room for the 8 sorted elements.
+ * - `tmp`: room for 8 elements on the way.
+ * - `compare`: the order, negative when its first element orders before its second.
  */
 inline void _sort8_stable<T>(const T *src, T *dst, T *tmp, inline int (*compare)(const T *, const T *)) {
     _sort4_stable<T>(src, tmp, compare);
@@ -495,9 +669,16 @@ inline void _sort8_stable<T>(const T *src, T *dst, T *tmp, inline int (*compare)
 }
 
 /**
- * Inserts `src[sorted, n)` one at a time into `dst`, whose first `sorted` ≥ 1 elements are sorted, each after every
- * element not greater: `_insertion_sort` from one array into another, copying as it goes, where a `memcpy` of a few
- * elements was a library call. A step of `sort_stable`.
+ * Inserts elements one at a time into a sorted array, each after every element not greater: `_insertion_sort` from one
+ * array into another, copying as it goes, where a `memcpy` of a few elements was a library call. A step of
+ * `sort_stable`.
+ *
+ * Parameters:
+ * - `src`: the elements, of which `src[sorted, n)` are inserted.
+ * - `dst`: the array, whose first `sorted` elements are sorted.
+ * - `n`: the elements in all.
+ * - `sorted`: the elements already sorted in `dst`, at least 1.
+ * - `compare`: the order, negative when its first element orders before its second.
  */
 inline void _insert_from<T>(const T *src, T *dst, size_t n, size_t sorted,
                             inline int (*compare)(const T *, const T *)) {
@@ -515,9 +696,15 @@ inline void _insert_from<T>(const T *src, T *dst, size_t n, size_t sorted,
 }
 
 /**
- * Sorts the `n` ≤ `SMALL_SORT` elements at `v` stably through `scratch`, of `n + 16`: each half's first 8 or 4 by
- * `_sort8_stable` or `_sort4_stable` into `scratch`, the rest inserted there by `_insert_from`, then the halves merged
- * back by `_bidirectional_merge`, as driftsort's small_sort_general does. A step of `sort_stable`.
+ * Sorts a few elements stably through a scratch: each half's first 8 or 4 by `_sort8_stable` or `_sort4_stable` into
+ * `scratch`, the rest inserted there by `_insert_from`, then the halves merged back by `_bidirectional_merge`, as
+ * driftsort's small_sort_general does. A step of `sort_stable`.
+ *
+ * Parameters:
+ * - `v`: the elements.
+ * - `n`: the elements at `v`, at most `SMALL_SORT`.
+ * - `scratch`: room for `n + 16` elements.
+ * - `compare`: the order, negative when its first element orders before its second.
  */
 inline void _small_sort_stable<T>(T *v, size_t n, T *scratch, inline int (*compare)(const T *, const T *)) {
     if (n < 2) {
@@ -549,9 +736,19 @@ inline void _small_sort_stable<T>(T *v, size_t n, T *scratch, inline int (*compa
 }
 
 /**
- * The run at the start of the `n` elements at `v`, as its length shifted left once, its lowest bit set when sorted:
- * an existing run of `min_run` or more, a strictly descending one reversed; else, when `eager`, the first
- * `SMALL_SORT` small-sorted; else `min_run` left unsorted. A step of `sort_stable`.
+ * Takes the run at the start of elements: an existing run of `min_run` or more, a strictly descending one reversed;
+ * else, when `eager`, the first `SMALL_SORT` small-sorted; else `min_run` left unsorted. A step of `sort_stable`.
+ *
+ * Parameters:
+ * - `v`: the elements.
+ * - `n`: the elements at `v`.
+ * - `scratch`: the scratch of the small sort.
+ * - `min_run`: the shortest run kept as found.
+ * - `eager`: whether a run that is not found is sorted at once.
+ * - `compare`: the order, negative when its first element orders before its second.
+ *
+ * Returns:
+ * - `size_t`: the run, as its length shifted left once, its lowest bit set when sorted.
  */
 inline size_t _next_run<T>(T *v, size_t n, T *scratch, size_t min_run, bool eager,
                            inline int (*compare)(const T *, const T *)) {
@@ -579,8 +776,15 @@ inline size_t _next_run<T>(T *v, size_t n, T *scratch, size_t min_run, bool eage
 }
 
 /**
- * Merges the sorted `v[0, mid)` and `v[mid, n)`, copying the shorter into `scratch` and merging from the end it
- * starts at, an element of the left first among equal ones: driftsort's merge. A step of `sort_stable`.
+ * Merges two sorted neighbouring runs, copying the shorter into `scratch` and merging from the end it starts at, an
+ * element of the left first among equal ones: driftsort's merge. A step of `sort_stable`.
+ *
+ * Parameters:
+ * - `v`: the runs, `v[0, mid)` and `v[mid, n)`.
+ * - `n`: the elements of both.
+ * - `mid`: where the second run starts.
+ * - `scratch`: room for the shorter run.
+ * - `compare`: the order, negative when its first element orders before its second.
  */
 inline void _merge_runs<T>(T *v, size_t n, size_t mid, T *scratch, inline int (*compare)(const T *, const T *)) {
     if (mid == 0 || mid >= n) {
@@ -623,10 +827,21 @@ inline void _merge_runs<T>(T *v, size_t n, size_t mid, T *scratch, inline int (*
 }
 
 /**
- * Moves the elements of the `n` at `v` that are less than `v[at]`, or not greater when `not_greater`, to the front and
- * the rest after them, each part in its order, and returns how many are in front; `v[at]` itself goes to the front
- * only when `not_greater`, uncompared, so that partition moves at least one. Each element is written once into
- * `scratch`, the front part from its start and the rest from its end down, then copied back. A step of `sort_stable`.
+ * Moves the elements that are less than a pivot, or not greater when `not_greater`, to the front and the rest after
+ * them, each part in its order. Each element is written once into `scratch`, the front part from its start and the rest
+ * from its end down, then copied back. A step of `sort_stable`.
+ *
+ * Parameters:
+ * - `v`: the elements.
+ * - `n`: the elements at `v`.
+ * - `scratch`: room for `n` elements.
+ * - `at`: the pivot's index; `v[at]` itself goes to the front only when `not_greater`, uncompared, so that partition
+ *   moves at least one.
+ * - `not_greater`: whether elements equal to the pivot go to the front too.
+ * - `compare`: the order, negative when its first element orders before its second.
+ *
+ * Returns:
+ * - `size_t`: how many elements are in front.
  */
 inline size_t _partition_stable<T>(T *v, size_t n, T *scratch, size_t at, bool not_greater,
                                    inline int (*compare)(const T *, const T *)) {
@@ -676,11 +891,17 @@ inline size_t _partition_stable<T>(T *v, size_t n, T *scratch, size_t at, bool n
 }
 
 /**
- * Sorts the `n` ≥ 2 elements at `data` stably through `scratch`, of at least `n - n / 2` and `STABLE_SCRATCH`
- * elements: driftsort's loop, which takes runs from `_next_run` and merges them in powersort's order, keeping two
- * unsorted neighbours one unsorted run while the scratch holds them. Each run is its length shifted left once, its
- * lowest bit set when it is sorted. `eager` sorts every run at once, so no quicksort runs: `_quicksort_stable`'s
- * fallback. A step of `sort_stable`.
+ * Sorts elements stably through a scratch: driftsort's loop, which takes runs from `_next_run` and merges them in
+ * powersort's order, keeping two unsorted neighbours one unsorted run while the scratch holds them. Each run is its
+ * length shifted left once, its lowest bit set when it is sorted. A step of `sort_stable`.
+ *
+ * Parameters:
+ * - `data`: the elements.
+ * - `n`: the elements at `data`, at least 2.
+ * - `scratch`: the scratch.
+ * - `scratch_n`: the elements `scratch` holds, at least `n - n / 2` and `STABLE_SCRATCH`.
+ * - `eager`: whether every run is sorted at once, so no quicksort runs: `_quicksort_stable`'s fallback.
+ * - `compare`: the order, negative when its first element orders before its second.
  */
 void _driftsort<T>(T *data, size_t n, T *scratch, size_t scratch_n, bool eager,
                    inline int (*compare)(const T *, const T *)) {
@@ -735,9 +956,21 @@ void _driftsort<T>(T *data, size_t n, T *scratch, size_t scratch_n, bool eager,
 }
 
 /**
- * Joins the neighbouring runs `left` and `right`, in `_driftsort`'s form, that fill the `n` elements at `v`: one
- * unsorted run while both are unsorted and `n` fits the scratch, else each unsorted one sorted by `_quicksort_stable`
- * and the two merged. Returns the joined run. A step of `sort_stable`.
+ * Joins two neighbouring runs, in `_driftsort`'s form: one unsorted run while both are unsorted and `n` fits the
+ * scratch, else each unsorted one sorted by `_quicksort_stable` and the two merged. A step of `sort_stable`.
+ *
+ * Parameters:
+ * - `v`: the runs' elements.
+ * - `n`: the elements of both runs.
+ * - `scratch`: the scratch.
+ * - `scratch_n`: the elements `scratch` holds.
+ * - `left`: the first run.
+ * - `right`: the second run.
+ * - `limit`: the levels `_quicksort_stable` has before it falls back.
+ * - `compare`: the order, negative when its first element orders before its second.
+ *
+ * Returns:
+ * - `size_t`: the joined run.
  */
 inline size_t _logical_merge<T>(T *v, size_t n, T *scratch, size_t scratch_n, size_t left, size_t right, size_t limit,
                                 inline int (*compare)(const T *, const T *)) {
@@ -761,10 +994,18 @@ inline size_t _logical_merge<T>(T *v, size_t n, T *scratch, size_t scratch_n, si
 }
 
 /**
- * Sorts the `n` elements at `v` by a stable quicksort through `scratch`, recursing into the right part and looping on
- * the left, and by eager `_driftsort` once `limit` levels are used. `ancestor` is the pivot of the level above, which
- * no element here is less than, or null; a pivot not greater than it equals the smallest elements, and those are
- * split off and skipped. A step of `sort_stable`.
+ * Sorts elements by a stable quicksort through a scratch, recursing into the right part and looping on the left, and by
+ * eager `_driftsort` once `limit` levels are used. A pivot not greater than `ancestor` equals the smallest elements,
+ * and those are split off and skipped. A step of `sort_stable`.
+ *
+ * Parameters:
+ * - `v`: the elements.
+ * - `n`: the elements at `v`.
+ * - `scratch`: the scratch.
+ * - `scratch_n`: the elements `scratch` holds.
+ * - `limit`: the levels left before eager `_driftsort` takes over.
+ * - `ancestor`: the pivot of the level above, which no element here is less than, or null.
+ * - `compare`: the order, negative when its first element orders before its second.
  */
 [[gnu::noinline]] void _quicksort_stable<T>(T *v, size_t n, T *scratch, size_t scratch_n, size_t limit,
                                             const T *ancestor, inline int (*compare)(const T *, const T *)) {
@@ -810,6 +1051,15 @@ inline size_t _logical_merge<T>(T *v, size_t n, T *scratch, size_t scratch_n, si
  * and never fewer than `n - n / 2` or `STABLE_SCRATCH`, and takes it from the stack or from `alloc`; up to
  * `STABLE_INSERTION_LARGE` elements the stack cannot hold, it inserts instead. Not inline, so that a short sort's frame
  * has no stack buffer. A step of `sort_stable`.
+ *
+ * Parameters:
+ * - `data`: the elements.
+ * - `n`: the elements at `data`, at least `STABLE_INSERTION`.
+ * - `alloc`: the allocator of the scratch, null meaning `mem::heap`.
+ * - `compare`: the order, negative when its first element orders before its second.
+ *
+ * Returns:
+ * - `Error`: the allocator's failure when the scratch cannot be had, the elements then unchanged.
  */
 [[gnu::noinline]] Error _sort_stable_buffered<T>(T *data, size_t n, const Allocator *alloc,
                                                  inline int (*compare)(const T *, const T *)) {
@@ -847,13 +1097,22 @@ inline size_t _logical_merge<T>(T *v, size_t n, T *scratch, size_t scratch_n, si
 }
 
 /**
- * Sorts the `n` elements at `data` ascending by `compare`, keeping elements it finds equal in their input order, after
- * driftsort. Below `STABLE_INSERTION` elements by insertion; else through a scratch of up to `n` elements, from a stack
- * buffer of `STABLE_STACK` bytes when that holds it, else one block from `alloc`, `mem::heap` when null, freed before
- * it returns. Returns `OUT_OF_MEMORY` in `STD` when the block cannot be had, the elements then unchanged. `data` may be
- * null when `n` is 0; an order that is not total gives an unspecified order, never an access outside the elements. For
- * `n` below 8 it costs insertion, at most `n(n-1)/2` comparisons. Else `n - 1` comparisons when the input is one run,
- * reversed when strictly descending; O(n log n) comparisons in the worst case, O(n log k) for k distinct keys. The
+ * Sorts elements ascending by a comparator, keeping elements it finds equal in their input order, after driftsort.
+ * Below 8 elements by insertion; else through a scratch of up to `n` elements, from a stack buffer of 4,096 bytes when
+ * that holds it, else one block from `alloc`, freed before it returns. An order that is not total gives an unspecified
+ * order, never an access outside the elements.
+ *
+ * Parameters:
+ * - `data`: the elements; may be null when `n` is 0.
+ * - `n`: the elements at `data`.
+ * - `alloc`: the allocator of the scratch's block, null meaning `mem::heap`.
+ * - `compare`: the order, negative when its first element orders before its second.
+ *
+ * Returns:
+ * - `Error`: `OUT_OF_MEMORY` in `STD` when the block cannot be had, the elements then unchanged.
+ *
+ * For `n` below 8 it costs insertion, at most `n(n-1)/2` comparisons. Else `n - 1` comparisons when the input is one
+ * run, reversed when strictly descending; O(n log n) comparisons in the worst case, O(n log k) for k distinct keys. The
  * scratch holds `max(n - n / 2, min(n, 8,000,000 bytes / sizeof(T)), 48)` elements, from a 4,096-byte stack buffer when
  * it fits, else one allocation from `alloc` and one free; up to 20 elements that the stack cannot hold are sorted by
  * insertion instead. The stack also holds at most `2 * floor(log2 n)` nested quicksort calls, each with one element
@@ -870,19 +1129,35 @@ Error sort_stable_with<T>(T *data, size_t n, const Allocator *alloc, inline int 
 }
 
 /**
- * Sorts the `n` elements at `data` ascending by `<`, keeping equal elements in their input order: `sort_stable_with`
- * by `less<T>`, with its scratch, its result and its rules. `data` may be null when `n` is 0. It costs as much as
- * `sort_stable_with`.
+ * Sorts elements ascending by `<`, keeping equal elements in their input order: `sort_stable_with` by `less<T>`, with
+ * its scratch, its result and its rules.
+ *
+ * Parameters:
+ * - `data`: the elements; may be null when `n` is 0.
+ * - `n`: the elements at `data`.
+ * - `alloc`: the allocator of the scratch's block, null meaning `mem::heap`.
+ *
+ * Returns:
+ * - `Error`: `OUT_OF_MEMORY` in `STD` when the block cannot be had, the elements then unchanged.
+ *
+ * It costs as much as `sort_stable_with`.
  */
 Error sort_stable<T: ops::Ord>(T *data, size_t n, const Allocator *alloc) {
     return sort_stable_with<T>(data, n, alloc, less<T>);
 }
 
 /**
- * Sorts as `sort_stable_with` does, through the caller's `scratch` of `scratch_n` elements, which must not overlap
- * `data` and holds at least `n - n / 2` and `STABLE_SCRATCH`, the size checked only in debug builds; up to `n` is
- * faster. It allocates nothing and cannot fail. `data` and `scratch` may be null when `n` is 0. It costs as much as
- * `sort_stable_with`, with no allocation and no stack buffer.
+ * Sorts as `sort_stable_with` does, through the caller's scratch. It allocates nothing and cannot fail.
+ *
+ * Parameters:
+ * - `data`: the elements; may be null when `n` is 0.
+ * - `n`: the elements at `data`.
+ * - `scratch`: the scratch, which must not overlap `data`; may be null when `n` is 0.
+ * - `scratch_n`: the elements `scratch` holds, at least `n - n / 2` and 48, checked only in debug builds; up to `n` is
+ *   faster.
+ * - `compare`: the order, negative when its first element orders before its second.
+ *
+ * It costs as much as `sort_stable_with`, with no allocation and no stack buffer.
  */
 void sort_stable_scratch<T>(T *data, size_t n, T *scratch, size_t scratch_n,
                             inline int (*compare)(const T *, const T *)) {
@@ -905,16 +1180,31 @@ impl<T: ops::Ord> Slice<T> {
     }
 
     /**
-     * `sort::search` on the elements, which must be sorted by `<`: the first index not less than `key`, and a match. It
-     * costs an inline call of it.
+     * `sort::search` on the elements, which must be sorted by `<`.
+     *
+     * Parameters:
+     * - `key`: the value to find.
+     *
+     * Returns:
+     * - `size_t`: the first index whose element is not less than `key`.
+     * - `bool`: whether that element equals `key`, a match.
+     *
+     * It costs an inline call of it.
      */
     inline (size_t, bool) search(T key) const {
         return search<T>(self.data, self.len, key);
     }
 
     /**
-     * Sorts the elements ascending by `<`, keeping equal ones in order, as `sort::sort_stable` does. It costs an inline
-     * call of it.
+     * Sorts the elements ascending by `<`, keeping equal ones in order, as `sort::sort_stable` does.
+     *
+     * Parameters:
+     * - `alloc`: the allocator of the scratch's block, null meaning `mem::heap`.
+     *
+     * Returns:
+     * - `Error`: `sort::sort_stable`'s result.
+     *
+     * It costs an inline call of it.
      */
     inline Error sort_stable(const Allocator *alloc) const {
         return sort_stable<T>(self.data, self.len, alloc);
@@ -923,46 +1213,83 @@ impl<T: ops::Ord> Slice<T> {
 
 impl<T> Slice<T> {
     /**
-     * Sorts the elements ascending by `compare`, keeping equal ones in order, as `sort::sort_stable_with` does. It
-     * costs an inline call of it.
+     * Sorts the elements ascending by a comparator, keeping equal ones in order, as `sort::sort_stable_with` does.
+     *
+     * Parameters:
+     * - `alloc`: the allocator of the scratch's block, null meaning `mem::heap`.
+     * - `compare`: the order, negative when its first element orders before its second.
+     *
+     * Returns:
+     * - `Error`: `sort::sort_stable_with`'s result.
+     *
+     * It costs an inline call of it.
      */
     inline Error sort_stable_with(const Allocator *alloc, inline int (*compare)(const T *, const T *)) const {
         return sort_stable_with<T>(self.data, self.len, alloc, compare);
     }
 
-    /** Sorts the elements ascending by `compare`, as `sort::sort_with` does. It costs an inline call of it. */
+    /**
+     * Sorts the elements ascending by a comparator, as `sort::sort_with` does.
+     *
+     * Parameters:
+     * - `compare`: the order, negative when its first element orders before its second.
+     *
+     * It costs an inline call of it.
+     */
     inline void sort_with(inline int (*compare)(const T *, const T *)) const {
         sort_with<T>(self.data, self.len, compare);
     }
 
     /**
-     * `sort::search_with` on the elements, which must be sorted by `compare`: the first index it does not order before
-     * `key`, and a match. It costs an inline call of it.
+     * `sort::search_with` on the elements, which must be sorted by `compare`.
+     *
+     * Parameters:
+     * - `key`: the key to find.
+     * - `compare`: negative, 0 or positive as an element orders before, with or after a key.
+     *
+     * Returns:
+     * - `size_t`: the first index whose element `compare` does not order before `key`.
+     * - `bool`: whether `compare` finds that element equal to `key`, a match.
+     *
+     * It costs an inline call of it.
      */
     inline (size_t, bool) search_with<K>(K key, inline int (*compare)(const T *, const K *)) const {
         return search_with<T, K>(self.data, self.len, key, compare);
     }
 
     /**
-     * Sorts as `sort::sort_stable_scratch` does, through the caller's `scratch`, which must not overlap the elements
-     * and holds at least `len - len / 2` and `STABLE_SCRATCH`, the size checked only in debug builds. It costs an
-     * inline call of it.
+     * Sorts as `sort::sort_stable_scratch` does, through the caller's scratch.
+     *
+     * Parameters:
+     * - `scratch`: the scratch, which must not overlap the elements and holds at least `len - len / 2` and 48 elements,
+     *   the size checked only in debug builds.
+     * - `compare`: the order, negative when its first element orders before its second.
+     *
+     * It costs an inline call of it.
      */
     inline void sort_stable_scratch(Slice<T> scratch, inline int (*compare)(const T *, const T *)) const {
         sort_stable_scratch<T>(self.data, self.len, scratch.data, scratch.len, compare);
     }
 
     /**
-     * Sorts the elements ascending by `compare` in O(n log n) comparisons in every case, as `sort::heapsort` does. It
-     * costs an inline call of it.
+     * Sorts the elements ascending by a comparator in O(n log n) comparisons in every case, as `sort::heapsort` does.
+     *
+     * Parameters:
+     * - `compare`: the order, negative when its first element orders before its second.
+     *
+     * It costs an inline call of it.
      */
     inline void heapsort(inline int (*compare)(const T *, const T *)) const {
         heapsort<T>(self.data, self.len, compare);
     }
 
     /**
-     * Sorts the elements ascending by `compare` by `sort::small_sort`'s networks and insertion, for short slices. It
-     * costs an inline call of it.
+     * Sorts the elements ascending by a comparator by `sort::small_sort`'s networks and insertion, for short slices.
+     *
+     * Parameters:
+     * - `compare`: the order, negative when its first element orders before its second.
+     *
+     * It costs an inline call of it.
      */
     inline void small_sort(inline int (*compare)(const T *, const T *)) const {
         small_sort<T>(self.data, self.len, compare);
