@@ -10,7 +10,7 @@ Today std holds `std::libc` (the C standard library headers, whole or by topic),
 2. **Build or bind.** We write a module in Cove when we can match the best C implementation at a reasonable size, or when it is small and central to everything else (strings, containers). We bind a C library when it is faster than anything we would reasonably write (simdutf), when its specification is huge (YAML), or when a mistake would be dangerous (TLS, cryptography).
 3. **Every binding gets a facade.** A binding presents readable names, enums for flag arguments, methods, and multiple return values for a result and its error, the way `std::io` presents `io::open_file` instead of `fopen`. The raw C names stay reachable through a module that only imports the header, as `std::libc::io` does for `stdio.h`.
 4. **C libraries only.** Cove imports C headers, so a C++ library is a candidate only through a C API.
-5. **Explicit allocation.** A module that allocates takes an allocator from the caller. `std::mem` holds the allocator interface; `String` takes a `const Allocator *` of it, null meaning the heap (decided 2026-11-22).
+5. **Explicit allocation.** A module that allocates takes an allocator from the caller, null and left out meaning the heap. `std::mem` holds the allocator interface; `String` takes a `const Allocator *` of it (decided 2026-11-22), which std's functions default to `nullptr` (decided 2026-12-13).
 6. **One error convention.** Every std module reports errors in the same way, settled before the modules multiply.
 
 ## Before the library: generics
