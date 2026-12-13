@@ -4,10 +4,14 @@ An `impl` block attaches functions to a struct, and `x.m()` calls them. Inside a
 
 ```cove
 // meters.cove
-struct Meter { int ticks; }
+struct Meter {
+    int ticks;
+}
 
 impl Meter {
-    void tick() { self.ticks++; }
+    void tick() {
+        self.ticks++;
+    }
 }
 
 int main() {

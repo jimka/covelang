@@ -11,10 +11,14 @@ ordinary code. The module has no code and no C file.
 import std::io;
 import std::ops;
 
-struct Money { long cents; }
+struct Money {
+    long cents;
+}
 
 impl ops::Ord for Money {
-    int compare(const Self *other) const { return (self.cents > other.cents) - (self.cents < other.cents); }
+    int compare(const Self *other) const {
+        return (self.cents > other.cents) - (self.cents < other.cents);
+    }
 }
 
 impl ops::Add for Money {
@@ -25,7 +29,9 @@ impl ops::Add for Money {
     }
 }
 
-T max<T: ops::Ord>(T a, T b) { return a < b ? b : a; }
+T max<T: ops::Ord>(T a, T b) {
+    return a < b ? b : a;
+}
 
 int main() {
     Money rent = { 90000 };

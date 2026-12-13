@@ -20,7 +20,7 @@ Two distinct positions (i1, i2) in the k bytes at needle, `k >= 2`, whose bytes 
 Pair::with_ranker chooses them from the first RANKED_BYTES: i1 the lowest-ranked byte, the earliest on a tie; i2 the
 lowest-ranked of the rest whose value differs from byte i1's, or the next lowest position if none differs.
 
-[lib/std/string/search/portable.cove:54](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L54)
+[lib/std/string/search/portable.cove:55](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L55)
 
 ## <a id="same_bytes"></a>`same_bytes`
 
@@ -32,7 +32,7 @@ Whether the n bytes at a and b are equal: 8-byte words, the last overlapping the
 byte by byte. Internal to the kernels, exported for the target files: a call of memcmp inside a vector loop makes
 the loop keep its vectors in memory, since the calling convention keeps no vector register across a call.
 
-[lib/std/string/search/portable.cove:95](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L95)
+[lib/std/string/search/portable.cove:96](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L96)
 
 ## <a id="find_pair"></a>`find_pair`
 
@@ -44,7 +44,7 @@ The first start in the len bytes at text where the k bytes at needle occur, or S
 starts whose bytes at i1 and i2 match the needle's then compared whole, and the last starts one at a time. Needs
 `k >= 2` and `i1 != i2`, both below k; len may be less than k.
 
-[lib/std/string/search/portable.cove:130](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L130)
+[lib/std/string/search/portable.cove:131](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L131)
 
 ## <a id="memrchr"></a>`memrchr`
 
@@ -55,7 +55,7 @@ starts whose bytes at i1 and i2 match the needle's then compared whole, and the 
 The C library's memrchr: the last of the n bytes at s equal to c, or null. A GNU and BSD extension, which glibc and
 musl have and which -std=c23 hides, so it is declared here, as std::posix::io declares fileno.
 
-[lib/std/string/search/portable.cove:178](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L178)
+[lib/std/string/search/portable.cove:179](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L179)
 
 ## <a id="rfind_pair"></a>`rfind_pair`
 
@@ -67,7 +67,7 @@ The last start in the len bytes at text where the k bytes at needle occur, or SI
 starts a step, the highest candidate first, then the first starts one at a time. Needs `k >= 2` and `i1 != i2`, both
 below k; len may be less than k.
 
-[lib/std/string/search/portable.cove:203](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L203)
+[lib/std/string/search/portable.cove:204](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L204)
 
 ## <a id="find_any"></a>`find_any`
 
@@ -79,4 +79,4 @@ The first index in the len bytes at text whose byte is any of the n bytes at set
 3 bytes are compared one by one, 16 bytes a step and a last step that overlaps the bytes before; more go through a
 bitmap, a byte at a time.
 
-[lib/std/string/search/portable.cove:252](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L252)
+[lib/std/string/search/portable.cove:253](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L253)

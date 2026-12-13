@@ -9,6 +9,7 @@ import std::libc::io;
 import std::libc::stdint;
 import std::libc::stdlib;
 import std::libc::time;
+
 // Importers get size_t, the type of the iterations next() returns.
 export { size_t };
 
@@ -25,15 +26,15 @@ static constexpr int SHORT_NS = 1000;
 
 /** A measurement of one variant, or a comparison of two; made by start or compare. */
 struct Bench {
-    const char *_names[VARIANTS_MAX];       // each variant's name, as printed
-    int _variants;              // the variants measured: 1, or 2 for a comparison
-    int _variant;               // the variant of the running sample; -1 before the first
-    int _calibrated;            // variants whose count calibration has chosen, which run one after another
-    bool _capped[VARIANTS_MAX]; // whether each variant's calibration ended at 2^40 iterations, not at 10 ms
-    int _taken;                 // samples measured so far, of `SAMPLES * _variants`
-    size_t _n[VARIANTS_MAX];    // each variant's iterations per sample
-    int64_t _start;             // when the running sample started, in ns
-    double _times[VARIANTS_MAX][SAMPLES];   // ns per iteration of each measured sample
+    const char *_names[VARIANTS_MAX];        // each variant's name, as printed
+    int _variants;                           // the variants measured: 1, or 2 for a comparison
+    int _variant;                            // the variant of the running sample; -1 before the first
+    int _calibrated;                         // variants whose count calibration has chosen, which run one after another
+    bool _capped[VARIANTS_MAX];              // whether each variant's calibration stopped at 2^40 iterations, not 10 ms
+    int _taken;                              // samples measured so far, of `SAMPLES * _variants`
+    size_t _n[VARIANTS_MAX];                 // each variant's iterations per sample
+    int64_t _start;                          // when the running sample started, in ns
+    double _times[VARIANTS_MAX][SAMPLES];    // ns per iteration of each measured sample
 }
 
 /** Where keep stores its pointer; named with '_' since keep's inline copy in other modules stores to it. */
@@ -43,7 +44,7 @@ const void *volatile _sink;
 static int64_t now_ns() {
     // C11's TIME_UTC, since -std=c2x hides clock_gettime and CLOCK_MONOTONIC.
     struct timespec t = {};
-    (void)timespec_get(&t, TIME_UTC);
+    (void)timespec_get(&t, TIME_UTC);    // on failure t stays zero, so this returns 0, as documented
 
     return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec;    // 10^9 ns in a second
 }
@@ -64,6 +65,7 @@ static (double, double) median_and_spread(double *times) {
     qsort(times, SAMPLES, sizeof(double), by_value);
     double median = times[SAMPLES / 2];
 
+    // The quartiles are the samples at 1/4 and 3/4 of the sorted times; 100 makes the half range a percentage.
     return median, median > 0 ? (times[3 * SAMPLES / 4] - times[SAMPLES / 4]) / 2 / median * 100 : 0;
 }
 
@@ -84,6 +86,7 @@ static void print_result(Bench *b) {
             printf("%-24s no time: 2^40 iterations took under 10 ms, so the compiler removed the work or the loop "
                    "ignores n; pass its inputs and results to bench::keep\n",
                    b._names[v]);
+
             continue;
         }
 
@@ -91,6 +94,7 @@ static void print_result(Bench *b) {
             printf("%-24s too short to time: a median sample of count %zu took %.0f ns, though a calibration sample of "
                    "that count took 10 ms or more\n",
                    b._names[v], b._n[v], sample);
+
             continue;
         }
 
@@ -162,7 +166,9 @@ impl Bench {
     }
 
     /** The variant the running sample is for: 0, or 1 for the second of a comparison. */
-    inline int variant() const { return self._variant; }
+    inline int variant() const {
+        return self._variant;
+    }
 }
 
 /**

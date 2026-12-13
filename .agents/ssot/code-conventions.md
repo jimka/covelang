@@ -32,7 +32,7 @@ Code conventions (user decisions, 2026-12-12, on `plans/implemented/cove-code-co
 Not the user's; open to change (`plans/implemented/cove-code-conventions.md`):
 
 - The page's place, a website page after "From C to Cove", and its links to `WRITING.md` and `ROADMAP.md` by GitHub address, since `mkdocs build --strict` refuses a relative link outside `docs/`.
-- The page as the home of the naming and doc-comment rules, which `docs/std/README.md` states too until plan std-code-conventions shortens its bullets to a link.
+- The page as the home of the naming and doc-comment rules; since plan std-code-conventions, `docs/std/README.md` links them and keeps only what holds for std.
 - The layout's spelling: the labels `Parameters:` and `Returns:`, items `` - `name`: ``, and return items labelled by their type.
 - The API reference generator inserting the blank line Python-Markdown needs before a list or a fence, so the source keeps the user's spelling.
 - Empty sections left out, and a one-line comment when only the description is left.
@@ -48,6 +48,13 @@ Not the user's; open to change (`plans/implemented/cove-code-conventions.md`):
 - A type's member list generated where the text is shown, internal members left out, a field by its declaration as written, an enumerator by the value the compiler computes for it, or "value unknown" with the reason.
 - An example as a whole file with no wrapping rule, and all of `lib/`'s examples built as one project.
 - The page states the tooling the rules need as planned, not present: until plans module-and-trait-docs and std-doc-format-* are in, hover shows only a declaration's own doc comment, the API reference's generator rejects a list item, and a `<`, `>` or `*` outside a code span, in a doc comment, no check reads the layout or compiles `lib/`'s examples, and std keeps prose function doc comments, no `Example:` blocks and a doc comment on each function of a trait impl, as `gen_api.py` and `test_vscode.sh` require.
+
+Not the user's; open to change (`plans/implemented/std-code-conventions.md`):
+
+- `tools/style_check.py` checks nine rules of the page that need no judgment: line length, braces on every body, one statement per line, every block on lines of its own, indentation, a blank line before `return`, a blank line before the export lines, four spaces before an end-of-line comment, and blank lines around a statement over several lines in a body. It reads text with comments and literals blanked, tells a block's `{` from a brace list's by its statement's code before it, whatever the spacing (a body after the `)` of a function's parameters or a condition, `const` allowed, after `else`, `do`, `defer` or a label, or as a statement of its own; a type after a head starting with `struct`, `union`, `enum`, `impl` or `trait` and holding no `=` or `(`; any other `{` a brace list), and takes a line as starting a statement when the code line before it ends in `;`, a block's `{` or `}`, or a label, every other line being a continuation line, whose alignment it leaves alone. `make test` runs it on `lib/` only, std and every later `ext` module, and on its fixtures in `tests/style/`; `tests/std` and the documents' examples follow the page by review.
+- std's long functions are split into helpers that the caller calls under `[[inline]]`, so the generated code keeps one body; `scan_decimal`, `eisel_lemire` and `_driftsort` are ports and stay whole.
+- Helpers first by a stable order: each function moves to just before the first code that calls it, with any of its own callees that would then come after it; every other function keeps its place, and functions that call each other keep their order.
+- The comment of a one-line declaration that is opened over lines moves into the block word for word; only its wrapping changes.
 
 ## Open questions
 

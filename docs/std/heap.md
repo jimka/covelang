@@ -39,8 +39,10 @@ impl ops::Ord for Reached {
 
 int main() {
     const char *towns[] = { "Ash", "Birch", "Cedar", "Elm", "Fir" };
+
     const Road roads[] = { { 0, 1, 7 }, { 0, 2, 9 }, { 0, 4, 14 }, { 1, 2, 10 }, { 1, 3, 15 }, { 2, 3, 11 },
                            { 2, 4, 2 }, { 3, 4, 6 } };
+
     int best[5] = { 0, -1, -1, -1, -1 };    // -1 until a town is reached
     Heap<Reached> queue = {};
     heap::Error e = queue.push((Reached){ 0, 0 });

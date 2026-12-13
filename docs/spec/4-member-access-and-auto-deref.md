@@ -3,7 +3,10 @@
 The `.` operator works on pointers to structs as well as structs: if the left operand has pointer type, it is dereferenced implicitly. Because `.` on a pointer is always an error in C, this changes the meaning of no valid C program.
 
 ```cove
-struct Node { int value; struct Node *next; }
+struct Node {
+    int value;
+    struct Node *next;
+}
 
 Node *n = ...;
 Node **pp = &n;
@@ -37,8 +40,14 @@ Auto-deref adds no checks. Dereferencing a null or invalid pointer is undefined 
 `p?.m` is `.` that first tests each pointer it goes through, and `a ?? b` supplies a value for a null pointer. Neither token is valid C23, which has no trigraphs.
 
 ```cove
-struct Limits { int max; }
-struct Config { Limits *limits; const char *name; }
+struct Limits {
+    int max;
+}
+
+struct Config {
+    Limits *limits;
+    const char *name;
+}
 
 const char *label(Config *cfg) {
     return cfg?.name ?? "unnamed";     // "unnamed" if cfg or cfg->name is null

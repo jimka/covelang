@@ -9,6 +9,7 @@ import std::libc::stddef { size_t };
 import std::libc::stdint { uint32_t };
 import std::string { Str };
 import std::text::utf8::scan;
+
 // Importers get uint32_t, the type of a code point, size_t, the type of a length, and utf8::Str, the type Utf8
 // composes, with its methods.
 export { uint32_t, size_t, Str };
@@ -18,9 +19,13 @@ export { uint32_t, size_t, Str };
  * std::text::simdutf's conversions to UTF-8. A zero-initialized Utf8 is the empty text. Every Str method works on it,
  * promoted.
  */
-struct Utf8 { compose Str bytes; }
+struct Utf8 {
+    compose Str bytes;    // the text's bytes, valid UTF-8
+}
 
-enum : uint32_t { REPLACEMENT = 0xFFFD };    // U+FFFD REPLACEMENT CHARACTER, what decode gives for invalid bytes
+enum : uint32_t {
+    REPLACEMENT = 0xFFFD,    // U+FFFD REPLACEMENT CHARACTER, what decode gives for invalid bytes
+};
 
 /**
  * The first code point of s and its length in bytes. An invalid or truncated sequence gives (REPLACEMENT, 1), and an
@@ -40,8 +45,8 @@ inline (uint32_t, size_t) decode(Str s) {
 
     // The sequence length and the allowed range of the second byte, by first byte (Table 3-7).
     size_t n = 0;
-    unsigned char low = 0x80;    // lowest allowed second byte
-    unsigned char high = 0xBF;   // highest allowed second byte
+    unsigned char low = 0x80;     // lowest allowed second byte
+    unsigned char high = 0xBF;    // highest allowed second byte
 
     if (b[0] >= 0xC2 && b[0] <= 0xDF) {
         n = 2;
@@ -110,7 +115,9 @@ inline (uint32_t, size_t) decode(Str s) {
  * defines `COVE_STD_NO_RUNTIME_SIMD`, where the processor has it, at a test of its features, which the runtime library
  * reads once at startup, per call; otherwise 16 bytes a step in portable vectors, then 8-byte words.
  */
-size_t count(Utf8 text) { return scan::count(text.bytes); }
+size_t count(Utf8 text) {
+    return scan::count(text.bytes);
+}
 
 /**
  * Writes c to out as 1 to 4 bytes and returns how many; out has room for 4. A surrogate or c above U+10FFFF writes
@@ -121,6 +128,8 @@ inline size_t encode(uint32_t c, char *out) {
         c = REPLACEMENT;
     }
 
+    // UTF-8's forms: up to 7 bits in one byte, 11 in two after 0xC0, 16 in three after 0xE0 and 21 in four after 0xF0,
+    // each byte after the first 0x80 and 6 of the bits, which 0x3F keeps.
     if (c < 0x80) {
         out[0] = (char)c;
 

@@ -8,6 +8,7 @@
 // movemask, narrowing a vector compare to a bit per slot measured slower than SWAR (docs/rationale.md).
 import std::libc::stddef { size_t };
 import std::libc::stdint;
+
 // Importers get size_t, uint8_t and uint64_t, the types of the API.
 export { size_t, stdint::uint8_t, stdint::uint64_t };
 
@@ -59,10 +60,14 @@ inline uint64_t match_empty(Group g) {
 }
 
 /** A mask of the `EMPTY` and `DELETED` slots. */
-inline uint64_t match_free(Group g) { return g._bytes & HIGH_BITS; }
+inline uint64_t match_free(Group g) {
+    return g._bytes & HIGH_BITS;
+}
 
 /** A mask of the full slots, the bytes with bit 7 clear. */
-inline uint64_t match_full(Group g) { return ~g._bytes & HIGH_BITS; }
+inline uint64_t match_full(Group g) {
+    return ~g._bytes & HIGH_BITS;
+}
 
 /** The slot in the group of `mask`'s lowest mark; `mask` is not 0. `mask & (mask - 1)` drops that mark. */
 inline size_t lowest(uint64_t mask) {

@@ -24,6 +24,7 @@ int main() {
 
     if (e.failed()) {
         stderr.printf("notes.txt: %s\n", error::message(e));
+
         return 1;
     }
 
@@ -78,6 +79,7 @@ import std::string;
 
         if (read.failed()) {
             (void)file.close();
+
             return 0, read;
         }
 

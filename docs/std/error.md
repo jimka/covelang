@@ -100,8 +100,13 @@ libraries may pick the same value, which makes their messages and `is` ambiguous
 at startup. A library writes its own message function for its codes and hands any other domain to std's:
 
 ```cove
-enum : uint32_t { DOMAIN = 0x5f3a91c2 };    // picked at random, above std's 0 to 255
-enum : int32_t { DEGENERATE = 1 };
+enum : uint32_t {
+    DOMAIN = 0x5f3a91c2,    // picked at random, above std's 0 to 255
+};
+
+enum : int32_t {
+    DEGENERATE = 1,
+};
 
 /** The text of e: this library's own codes, and std's text for any other domain. */
 const char *message(Error e) {

@@ -3,7 +3,11 @@
 `struct`, `union`, `enum`, `impl` and `trait` definitions end at their closing `}`. No semicolon is needed.
 
 ```cove
-struct Point { float x; float y; }
+struct Point {
+    float x;
+    float y;
+}
+
 Point origin;
 ```
 

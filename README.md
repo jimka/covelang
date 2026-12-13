@@ -12,13 +12,23 @@ C is still the language of systems, libraries and ABIs, and its pain points are 
 // counter.cove
 import std::io;
 
-struct Counter { int hits; int misses; }
+struct Counter {
+    int hits;
+    int misses;
+}
 
 impl Counter {
-    void hit() { self.hits++; }          // self is a Counter *, and . dereferences it
-    void miss() { self.misses++; }
+    void hit() {
+        self.hits++;    // self is a Counter *, and . dereferences it
+    }
 
-    (int, int) totals() { return self.hits, self.misses; }
+    void miss() {
+        self.misses++;
+    }
+
+    (int, int) totals() {
+        return self.hits, self.misses;
+    }
 }
 
 int main() {
@@ -27,7 +37,7 @@ int main() {
     p.hit();                             // a method call through a pointer
     c.miss();
 
-    int hits, int misses = c.totals();   // two results, no out-parameters
+    int hits, int misses = c.totals();    // two results, no out-parameters
     io::printf("%d hits, %d misses\n", hits, misses);
 }
 ```

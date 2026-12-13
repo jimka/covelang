@@ -5,9 +5,12 @@ A file's import lines say what it uses. Its export lines, after the imports, say
 ```cove
 // streams.cove
 import std::libc::io { FILE, stdout, EOF };
+
 export { FILE, stdout, EOF };
 
-int put(FILE *out, char c) { return fputc(c, out) == EOF ? -1 : 0; }
+int put(FILE *out, char c) {
+    return fputc(c, out) == EOF ? -1 : 0;
+}
 ```
 ```c
 // generated C of a module that imports streams and calls streams::put(stdout, 'x'), abridged:

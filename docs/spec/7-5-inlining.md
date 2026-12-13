@@ -11,8 +11,13 @@ Cove inlines nothing itself. It places copies of function bodies where the C com
 
 ```cove
 // calc.cove
-inline int twice(int x) { return 2 * x; }
-int add(int a, int b) { return a + b; }
+inline int twice(int x) {
+    return 2 * x;
+}
+
+int add(int a, int b) {
+    return a + b;
+}
 
 // in main: [[inline]] n = calc::add(1, 2);   int m = calc::twice(3);
 ```

@@ -12,6 +12,7 @@ import std::libc::stdint;
 import std::string { Str };
 import std::text::utf8::scan::portable;
 import c "arm_neon.h";
+
 // Importers get size_t and Str, the types of valid_prefix and count, and portable's count, whose 16-byte vectors
 // compile to Neon.
 export { size_t, Str, portable::count };
@@ -23,10 +24,13 @@ export { size_t, Str, portable::count };
  */
 static inline uint8x16_t check(uint8x16_t input, uint8x16_t prev) {
     uint8x16_t prev1 = vextq_u8(prev, input, 15);    // 15: each byte's predecessor
+
+    // 0x0F keeps a byte's low 4 bits and a shift by 4 gives its high 4: the nibbles that index the tables.
     uint8x16_t special = vandq_u8(
         vandq_u8(vqtbl1q_u8(vld1q_u8(portable::FIRST_HIGH), vshrq_n_u8(prev1, 4)),
                  vqtbl1q_u8(vld1q_u8(portable::FIRST_LOW), vandq_u8(prev1, vdupq_n_u8(0x0F)))),
         vqtbl1q_u8(vld1q_u8(portable::SECOND_HIGH), vshrq_n_u8(input, 4)));
+
     // Bytes 2 and 3 back (14, 13) less 0x60 and 0x70 keep bit 7 only from 0xE0 and 0xF0 up, the 3- and 4-byte leads.
     uint8x16_t third = vqsubq_u8(vextq_u8(prev, input, 14), vdupq_n_u8(0xE0 - 0x80));
     uint8x16_t fourth = vqsubq_u8(vextq_u8(prev, input, 13), vdupq_n_u8(0xF0 - 0x80));

@@ -18,6 +18,7 @@ import std::libc::io;
 import std::libc::stdlib;
 import std::string { Str };
 import std::types::vector { Vec16u8 };
+
 // Importers get size_t, arena::Allocator, the type allocator() returns, arena::Slice, the type as_slice() returns,
 // arena::Str, the type copy_str takes and returns, and arena::Error, each with its methods.
 export { size_t, Allocator, Error, Slice, Str };
@@ -139,7 +140,9 @@ impl Arena {
      * Room for one T, aligned for it; a T aligned to 8 or less costs what alloc does. It is
      * `alloc_aligned(sizeof(T), alignof(T))`, with a copy per type in each module.
      */
-    T *make<T>() { return self.alloc_aligned(sizeof(T), alignof(T)); }
+    T *make<T>() {
+        return self.alloc_aligned(sizeof(T), alignof(T));
+    }
 
     /**
      * Room for n uninitialized values of T, aligned for T; when they do not fit, `n * sizeof(T)` past `PTRDIFF_MAX`
@@ -202,6 +205,7 @@ impl Arena {
 
         fprintf(stderr, ", aligned to %zu, does not fit in the %zu bytes left\n", align,
                 (size_t)(self._end - self._top));
+
         abort();
     }
 
@@ -212,11 +216,13 @@ impl Arena {
     inline void grow_top(void *p, size_t size) {
         assert((char *)p == self._last);    // only the latest allocation may grow; debug builds only
         self._top = p;
-        (void)self.alloc(size);
+        (void)self.alloc(size);    // the address it returns is p, which the caller holds
     }
 
     /** The top, for reset to free everything allocated after it. It costs a load. */
-    inline char *mark() const { return self._top; }
+    inline char *mark() const {
+        return self._top;
+    }
 
     /** Sets the top back to m, from mark, freeing everything allocated after it in one store. */
     inline void reset(char *m) {
@@ -230,7 +236,9 @@ impl Arena {
      * This arena behind the Allocator interface, which checks capacity and reports OUT_OF_MEMORY. It costs a call and
      * returns two words.
      */
-    Allocator allocator() { return (Allocator){ self, &arena_functions }; }
+    Allocator allocator() {
+        return (Allocator){ self, &arena_functions };
+    }
 }
 
 /** The arena context's top, aligned to align, moved by size; null when the alignment and size do not fit. */
@@ -304,19 +312,29 @@ impl<T> Builder<T> {
     }
 
     /** The elements, read-only, valid until a reset to a mark from before start, or release. It costs a load. */
-    const T *data() const { return self._data; }
+    const T *data() const {
+        return self._data;
+    }
 
     /** The elements, writable; valid as `data()` is. It costs a load. */
-    T *data_mut() { return self._data; }
+    T *data_mut() {
+        return self._data;
+    }
 
     /** The elements pushed as a read-only `Slice`, valid as `data()` is. It costs two loads. */
-    Slice<const T> as_slice() const { return (Slice<const T>){ self._data, self._len }; }
+    Slice<const T> as_slice() const {
+        return (Slice<const T>){ self._data, self._len };
+    }
 
     /** The elements pushed as a writable `Slice`, valid as `data()` is. It costs two loads. */
-    Slice<T> as_slice_mut() { return (Slice<T>){ self._data, self._len }; }
+    Slice<T> as_slice_mut() {
+        return (Slice<T>){ self._data, self._len };
+    }
 
     /** The number of elements pushed. It costs a load. */
-    size_t len() const { return self._len; }
+    size_t len() const {
+        return self._len;
+    }
 
     /**
      * Appends x; when x does not fit, it prints the request and the room left, then aborts. Only debug builds check
@@ -333,5 +351,7 @@ impl<T> Builder<T> {
     }
 
     /** Commits the elements to the arena: its top moves past them. It costs as much as `grow_top`. */
-    void finish() { self._arena.grow_top(self._data, self._len * sizeof(T)); }
+    void finish() {
+        self._arena.grow_top(self._data, self._len * sizeof(T));
+    }
 }

@@ -1,0 +1,25 @@
+tests/style/bad.cove:3: export-blank: no blank line between the imports and the export lines
+tests/style/bad.cove:6: line-length: 121 characters, more than 120
+tests/style/bad.cove:9: block-lines: code after a block's '{' on its line
+tests/style/bad.cove:11: block-lines: code after a block's '{' on its line
+tests/style/bad.cove:18: block-lines: code after a block's '{' on its line
+tests/style/bad.cove:22: braces: the body of 'if' has no braces
+tests/style/bad.cove:24: one-statement: two statements on one line
+tests/style/bad.cove:25: indent: 6 spaces, 4 expected
+tests/style/bad.cove:26: indent: a tab in the indentation
+tests/style/bad.cove:27: indent: a preprocessor line not in column 1
+tests/style/bad.cove:29: return-blank: no blank line before 'return'
+tests/style/bad.cove:34: one-statement: a statement after a case label
+tests/style/bad.cove:42: block-lines: code before a block's '}' on its line
+tests/style/bad.cove:42: return-blank: no blank line before 'return'
+tests/style/bad.cove:45: comment-gap: 3 spaces before the comment, fewer than 4
+tests/style/bad.cove:47: multi-line-blank: no blank line before this statement
+tests/style/bad.cove:51: multi-line-blank: no blank line after this statement
+tests/style/bad.cove:55: block-lines: code after a block's '{' on its line
+tests/style/bad.cove:59: block-lines: code before a block's '}' on its line
+tests/style/bad.cove:61: block-lines: code after a block's '{' on its line
+tests/style/bad.cove:63: block-lines: code after a block's '{' on its line
+tests/style/bad.cove:66: return-blank: no blank line before 'return'
+tests/style/bad.cove:70: block-lines: code after a block's '{' on its line
+tests/style/bad.cove:73: block-lines: code after a block's '{' on its line
+tests/style/bad.cove:77: block-lines: code after a block's '{' on its line

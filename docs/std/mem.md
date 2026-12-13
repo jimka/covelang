@@ -30,13 +30,16 @@ Node *build(Arena *arena, int depth) {
 }
 
 /** The number of nodes in the tree under node. */
-int count(const Node *node) { return node == nullptr ? 0 : 1 + count(node.left) + count(node.right); }
+int count(const Node *node) {
+    return node == nullptr ? 0 : 1 + count(node.left) + count(node.right);
+}
 
 int main() {
     Arena arena, Error e = Arena::reserve((size_t)1 << 30);
 
     if (e.failed()) {
         io::printf("no arena: %s\n", error::message(e));
+
         return 1;
     }
 

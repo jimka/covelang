@@ -3,7 +3,9 @@
 A test replaces a function with `test::mock(f, fake)`, a method as `T::m`, and reaches any module's statics as `m::name`. Rules: [spec 7.9](../spec/7-9-mocks-and-statics-in-tests.md).
 
 ```cove
-static time_t at_200([[maybe_unused]] time_t *t) { return 200; }
+static time_t at_200([[maybe_unused]] time_t *t) {
+    return 200;
+}
 
 [[test]] void reads_the_clock() {
     test::mock(time, at_200);

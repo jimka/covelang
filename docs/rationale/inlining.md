@@ -4,11 +4,17 @@
 
 ```cove
 // fast.cove
-inline int twice(int x) { return 2 * x; }
-T same<T>(T x) { return x; }
+inline int twice(int x) {
+    return 2 * x;
+}
+
+T same<T>(T x) {
+    return x;
+}
 
 int main() {
     [[inline]] int a = twice(same<int>(2));
+
     return twice(a) - 8;
 }
 ```

@@ -21,7 +21,7 @@ fields are public, and `(Error){}` is success.
 
 Impls: [`impl Error`](#impl-Error).
 
-[lib/std/error.cove:18](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L18)
+[lib/std/error.cove:19](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L19)
 
 ### <a id="Error.code"></a>`Error.code`
 
@@ -31,7 +31,7 @@ int32_t code
 
 0 on success; otherwise a code of the domain
 
-[lib/std/error.cove:19](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L19)
+[lib/std/error.cove:20](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L20)
 
 ### <a id="Error.domain"></a>`Error.domain`
 
@@ -41,7 +41,7 @@ uint32_t domain
 
 whose code it is: ERRNO, STD, or a library's own value above 255
 
-[lib/std/error.cove:20](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L20)
+[lib/std/error.cove:21](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L21)
 
 ## <a id="ERRNO"></a>`ERRNO`
 
@@ -51,7 +51,7 @@ ERRNO = 1
 
 code is an errno value (ENOENT, ERANGE, …)
 
-[lib/std/error.cove:28](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L28)
+[lib/std/error.cove:29](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L29)
 
 ## <a id="STD"></a>`STD`
 
@@ -61,7 +61,7 @@ STD = 2
 
 code is one of std's codes below
 
-[lib/std/error.cove:29](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L29)
+[lib/std/error.cove:30](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L30)
 
 ## <a id="END_OF_FILE"></a>`END_OF_FILE`
 
@@ -71,7 +71,7 @@ END_OF_FILE = 1
 
 a read found no more input
 
-[lib/std/error.cove:34](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L34)
+[lib/std/error.cove:35](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L35)
 
 ## <a id="OUT_OF_MEMORY"></a>`OUT_OF_MEMORY`
 
@@ -81,7 +81,7 @@ OUT_OF_MEMORY = 2
 
 an allocation failed
 
-[lib/std/error.cove:35](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L35)
+[lib/std/error.cove:36](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L36)
 
 ## <a id="UNKNOWN"></a>`UNKNOWN`
 
@@ -91,7 +91,7 @@ UNKNOWN = 3
 
 a failure whose reason is not known, such as one that left errno at 0
 
-[lib/std/error.cove:36](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L36)
+[lib/std/error.cove:37](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L37)
 
 ## <a id="INVALID_ENCODING"></a>`INVALID_ENCODING`
 
@@ -101,7 +101,7 @@ INVALID_ENCODING = 4
 
 UTF-16 or UTF-32 input that is not well formed; [`std::text::simdutf`](text/simdutf.md) gives it
 
-[lib/std/error.cove:37](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L37)
+[lib/std/error.cove:38](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L38)
 
 ## <a id="INVALID_BASE64"></a>`INVALID_BASE64`
 
@@ -111,7 +111,7 @@ INVALID_BASE64 = 5
 
 base64 input that does not decode; [`std::text::simdutf`](text/simdutf.md) gives it
 
-[lib/std/error.cove:38](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L38)
+[lib/std/error.cove:39](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L39)
 
 ## <a id="INVALID_NUMBER"></a>`INVALID_NUMBER`
 
@@ -121,7 +121,7 @@ INVALID_NUMBER = 6
 
 a text that is not a number; [`std::fmt`](fmt.md)'s parsing gives it
 
-[lib/std/error.cove:39](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L39)
+[lib/std/error.cove:40](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L40)
 
 ## <a id="OUT_OF_RANGE"></a>`OUT_OF_RANGE`
 
@@ -131,7 +131,7 @@ OUT_OF_RANGE = 7
 
 a number the type cannot hold; [`std::fmt`](fmt.md)'s parsing gives it
 
-[lib/std/error.cove:40](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L40)
+[lib/std/error.cove:41](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L41)
 
 ## <a id="INVALID_RADIX"></a>`INVALID_RADIX`
 
@@ -141,7 +141,7 @@ INVALID_RADIX = 8
 
 a number base (radix) outside the ones the function reads; [`std::fmt`](fmt.md) gives it
 
-[lib/std/error.cove:41](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L41)
+[lib/std/error.cove:42](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L42)
 
 ## <a id="INVALID_PATH"></a>`INVALID_PATH`
 
@@ -151,7 +151,7 @@ INVALID_PATH = 9
 
 a path the system cannot take: it holds a null byte; std's path functions give it
 
-[lib/std/error.cove:42](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L42)
+[lib/std/error.cove:43](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L43)
 
 ## <a id="from_errno"></a>`from_errno`
 
@@ -163,7 +163,7 @@ The Error of the current errno, for a C call that just failed: ERRNO and errno, 
 errno at 0, so that a failure never reads as success. Call it before any other call can change errno. It costs one
 read of `errno` and one compare.
 
-[lib/std/error.cove:50](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L50)
+[lib/std/error.cove:51](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L51)
 
 ## <a id="message"></a>`message`
 
@@ -177,11 +177,11 @@ The text of e: `"no error"` for code 0, `strerror`'s for [`ERRNO`](#ERRNO), std'
 `"out of range"`, `"invalid radix"` and `"null byte in path"`. It costs a call, then `strerror`, a table read, or
 `snprintf` into a thread-local buffer.
 
-[lib/std/error.cove:63](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L63)
+[lib/std/error.cove:64](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L64)
 
 ## <a id="impl-Error"></a>`impl Error`
 
-[lib/std/error.cove:95](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L95)
+[lib/std/error.cove:97](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L97)
 
 ### <a id="Error.failed"></a>`Error::failed`
 
@@ -191,7 +191,7 @@ inline bool failed() const
 
 Whether this is a failure: a nonzero code. It costs one compare.
 
-[lib/std/error.cove:97](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L97)
+[lib/std/error.cove:99](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L99)
 
 ### <a id="Error.is"></a>`Error::is`
 
@@ -202,4 +202,4 @@ inline bool is(int32_t code, uint32_t domain) const
 Whether this is code in domain: both fields equal. It costs two compares, which the C compiler may merge into
 one.
 
-[lib/std/error.cove:103](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L103)
+[lib/std/error.cove:107](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L107)

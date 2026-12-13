@@ -7,7 +7,10 @@ int a, b;                          // error
 int a;
 int b;
 
-struct Point { float x; float y; }   // not float x, y;
+struct Point {
+    float x;    // not float x, y;
+    float y;
+}
 ```
 
 - The rule applies wherever C allows a declaration list: file and block scope, the first clause of a `for`, typedefs (`typedef int A, *B;`), function declarations (`int f(void), g(void);`), and struct and union members, bit-fields included.

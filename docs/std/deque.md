@@ -15,7 +15,10 @@ import std::io;
 import std::error { Error };
 import std::deque { Deque };
 
-enum { WIDTH = 10, HEIGHT = 5 };
+enum {
+    WIDTH = 10,
+    HEIGHT = 5,
+};
 
 /** The maze: S at the top left, E at the bottom right, walls `#`. */
 static const char *const rows[HEIGHT] = {

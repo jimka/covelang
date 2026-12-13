@@ -6,7 +6,10 @@ The compiler knows `std::string::Str` ([docs/std/string.md](../std/string.md)). 
 // labels.cove
 import std::string { Str };
 
-struct Label { Str text; int width; }
+struct Label {
+    Str text;
+    int width;
+}
 
 static Str units[] = { "B", "KiB", "MiB" };
 
@@ -14,7 +17,9 @@ Str unit(int i) {
     return i >= 0 && i < 3 ? units[i] : "?";
 }
 
-size_t measure(Str s) { return s.len; }
+size_t measure(Str s) {
+    return s.len;
+}
 
 int main() {
     Label total = { "total", 8 };

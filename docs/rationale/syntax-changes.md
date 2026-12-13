@@ -4,7 +4,10 @@ Cove rejects a few C forms, so that the rest of Cove parses without guessing. De
 
 ```cove
 // syntax.cove
-struct Point { float x; float y; }
+struct Point {
+    float x;
+    float y;
+}
 
 Point origin;
 ```

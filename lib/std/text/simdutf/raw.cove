@@ -9,4 +9,5 @@
 // which simdutf promises the output sizes std::text::simdutf documents.
 import c "simdutf_c.h" pkg "simdutf >= 9.5";
 import c "simdutf_c.h" link "stdc++";
+
 export c "simdutf_c.h";

@@ -32,6 +32,7 @@
 #   tools/fmt/gen_pow10.py  with python3, must write lib/std/fmt/pow10.cove as it is committed
 #   tools/docs/prose_check.py  with python3, must print tests/docs/expected.txt for before.md and after.md, lost.txt
 #                              with --before, and keep everything of a file compared with itself
+#   tools/style_check.py  with python3, must print tests/style/expected.txt for bad.cove, nothing for good.cove or lib/
 #   tools/docs/gen_api.py  with python3, must write docs/api/ as it is committed, a SKIP line instead when cove reports
 #                          that pkg-config cannot give a package a module of lib/ requires
 #   README.md, docs/*.md, docs/*/*.md  every fence names its language, and each whole-file ```cove block compiles
@@ -433,10 +434,10 @@ check_doc() {
 
 # The profile converter (docs/profiling.md) on a recorded `perf script` text, so it needs no perf; started with python3
 # only, as the converter is Python. The recorded executable's path becomes $work/bin/hello, beside which its names file
-# is. Then std::fmt's table of powers of ten, also written by Python, and the documents' prose checker on its
-# fixtures.
+# is. Then std::fmt's table of powers of ten, also written by Python, the documents' prose checker on its
+# fixtures, and the code conventions' style checker on its fixtures and lib/.
 check_profile() {
-    local recorded
+    local recorded subject
 
     mkdir -p "$work/bin"
     cp tests/profile/hello.cove-names "$work/bin/hello.cove-names"
@@ -516,6 +517,22 @@ check_profile() {
     else
         report_failure prose/kept
     fi
+
+    # The style checker (docs/conventions.md): a finding of each rule, none among the exceptions, and none in lib/.
+    if ! python3 tools/style_check.py tests/style/bad.cove >"$work/style" 2>"$work/stderr" &&
+        diff "$work/style" tests/style/expected.txt >>"$work/stderr"; then
+        report_pass style/fixture
+    else
+        report_failure style/fixture
+    fi
+
+    for subject in good:tests/style/good.cove lib:lib; do
+        if python3 tools/style_check.py "${subject#*:}" >"$work/stderr" 2>&1; then
+            report_pass "style/${subject%%:*}"
+        else
+            report_failure "style/${subject%%:*}"
+        fi
+    done
 }
 
 # The API reference, docs/api/, is what tools/docs/gen_api.py writes from lib/. Its program imports every module,

@@ -4,14 +4,23 @@ A method declared with `const` after its parameter list only reads its receiver:
 
 ```cove
 // gauge.cove
-struct Gauge { int level; }
-
-impl Gauge {
-    int read() const { return self.level; }
-    void fill() { self.level++; }
+struct Gauge {
+    int level;
 }
 
-int peek(const Gauge *g) { return g.read(); }
+impl Gauge {
+    int read() const {
+        return self.level;
+    }
+
+    void fill() {
+        self.level++;
+    }
+}
+
+int peek(const Gauge *g) {
+    return g.read();
+}
 ```
 ```c
 // generated C, abridged

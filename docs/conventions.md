@@ -233,6 +233,8 @@ differs.
 
 ## Formatting
 
+In Cove's repository, `make test` checks `lib/` with `tools/style_check.py` against the layout rules of this page that need no judgment.
+
 - Indent by four spaces per level, never tabs. The first line of each statement or declaration has four spaces for
   each block it is in.
 - A continuation line is the second or a later line of one statement or declaration. It lines up with what it

@@ -9,14 +9,17 @@ import c "stdarg.h";
 
 [[gnu::format(printf, 2, 3)]] int say(const char *tag, const char *fmt, ...args) {
     printf("[%s] ", tag);
+
     return vprintf(fmt, args);
 }
 
 int sum(int count, ...args) {
     int total = 0;
+
     for (int i = 0; i < count; i++) {
         total += va_arg(args, int);
     }
+
     return total;
 }
 

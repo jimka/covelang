@@ -7,4 +7,5 @@
 // (Harley–Seal over 32-byte vectors in SSE2 or AVX2, or vpopcntq, chosen as std's x86-64 kernels are) stands in for
 // this file with the same exported names and signatures.
 import std::bitset::popcount::portable;
+
 export std::bitset::popcount::portable;

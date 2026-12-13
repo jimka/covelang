@@ -420,6 +420,43 @@ Functions with a number no name or comment explains, by file, on main. "Port" ma
 
 ---
 
+## Implementation Notes
+
+Deviations, each with what the plan called for, what was done and why:
+
+- **The block test** reads the code of the `{`'s statement before it, across lines and whatever the spacing, not whether the `{` ends its line or follows `)` and a space: a one-line `struct S { int x; }` has to count as a block for `block-lines` to report it, and audit round 1 found that the spacing test let `f(){ … }`, `if (x){`, `defer { … }`, a bare `{ … }` and a body on the line after its signature through, and took the line after a `defer` block for a continuation. A `{` opens a body after a `)` whose `(` follows a name or `>`, not `return` (a function's parameters, a condition), after `else`, `do`, `defer` or a label, or as a statement of its own; a type after a `struct`, `union`, `enum`, `impl` or `trait` head; anything else is a brace list. Invariant: the walk's kinds are what every rule reads (`block-lines`, `one-statement`'s depth, `indent`'s and `multi-line-blank`'s exemption of lists, and whether the line after a `}` starts a statement); the statement's code resets only at a `;` outside parentheses and at a block's braces, so a compound literal in a condition, `if (f((T){ 1 }))`, keeps its `if`. `return-blank` also reads a `return` after attributes, `[[inline]] return`. The checker's output on main's `lib/` and on `tests/std/source/` is unchanged; the fixtures pin each case.
+- **Checker size.** The first working version was 313 counted lines and 423 in all; it was brought to 264 and 356, and after audit round 1's block test to 266 and 359, by merging the two keyword patterns, turning `Line`'s helper methods into fields, folding the reporter into a dict and `close_brace`, `expected_level` and `continues` into their callers. Its output on main's `lib/` is identical before and after (324 findings).
+- **Measured counts** differ from the plan's: `multi-line-blank` found 30 statements in `lib/std`, not 11 (the plan's prototype did not end a statement at a `}` that closes an outer block); `line-length` found 3, as `feature/cove-code-conventions` had fixed 2; the call-order query found 79 calls to later functions, not 64. All were fixed.
+- **`_Tree::make_split_nodes<S>`** returns only `Error`, not `(size_t, Error)`: its caller never used the count.
+- **heap.cove's order** is `_least_child`, `_sift_up`, `_sift_down`, not `_sift_down` before `_sift_up`, since `_sift_down` calls `_sift_up` (Floyd's pop), and helpers come first.
+- **hash.cove's order**: rather than moving `_read32`, `_read64` and `_fold_long` up beside `SECRETS`, `impl Hash for Str` and `impl Hash for String` moved down after `_fold_long`, before `SipKey`. That keeps the rapidhash and foldhash ports together under their notices, and it moves fewer lines.
+- **sort.cove's two "steps of" headings** became one, after `STABLE_UNROLL`, since the helpers-first order interleaves the steps of `sort` and `sort_stable`.
+- **io.cove's helpers** `fail`, `write_out` and `drain` sit between `struct FileWriter` and its impl, not before the struct, so that they follow the type they take.
+- **Budgets.** `lib/std` code and comments together: about 1,190 added lines against 870 plus 450; moves: 1,017 lines against 1,000, most of them `sort.cove`'s whole-file order; `tests/run.sh`: 20 added lines; the documents' examples: 648 added and 210 removed lines against 420 changed, since each of the 155 one-line block lines became three to six lines and the declarations they split need a blank line between them. Every line is one the page's rules ask for.
+- **Documents.** The plan's list missed `comment-gap` (16 lines, fixed) and listed `docs/conventions.md`'s "Before" example, which breaks `return-blank` on purpose and stays. Opening `int first() const` in `docs/build/editor-index.md` moves `sum` two lines, so its `use` and `span` lines were updated from a `cove check --index` of the example. `docs/std/README.md`'s Doc comments bullet names `tests/project/test_vscode.sh` as its check, as CLAUDE.md does, since the bullet on main no longer named one. `docs/conventions.md`'s sentence says the checker covers "the layout rules of this page that need no judgment", as it checks nine of them, not all.
+- **Quoted line numbers.** `tests/project/test_std_list.sh` quotes the `assert` lines of `List::at` and `SmallList::at` too (116 and 402 on main, 150 and 460 now), which the plan's list missed; it is updated in the same commit as `list.cove`.
+- **Dockerfile.** Its note on what `python3` runs in the test stage now names the style checker's checks.
+
+Numbers worklist (step 9), by function:
+
+- `bench.cove`: `median_and_spread`: a comment on the quartiles and the percent.
+- `bitset/popcount.x86_64.cove`: `harley_seal`: a comment on the sums' weights; `add_block`'s offsets covered by its doc comment; `count_vpopcntdq`: covered by its doc comment.
+- `fmt.cove`: `lay_out`: a comment on -4 and `digits[16]`; `digit_value`: ten digits then 26 letters; `parse_digits`: base 10's path; `parse_uint`, `parse_int`: the base assert's 36; `read_digits`: one decimal digit; `write_digits`, `to_decimal_of`, `big_shift_left`: covered by their doc comments; ports whose doc comments name their source: `mul_high`, `to_bcd8`, `to_decimal_irregular`, `to_decimal_double`, `to_decimal_float`, `to_decimal`, `significant_digits`, `write_shortest`, `truncate_mantissa`, `scan_decimal`, `write_exponent`.
+- `hash.cove`: `long_input`: 112; `siphash13`: SipHash-1-3's rounds; `hash` of `Str`, `_read64`, `mix_blocks`, `rapidhash`, `_fold_long`, `sip_rounds`, `siphash_rounds`: covered by their doc comments and the port notices.
+- `hash/crc32.x86_64.cove`: `finish`: a comment on the multiply selectors; `fold_512`: its comment names 0x00 and 0x11; `fold_128`, `fold_256`: covered by their doc comments (lane counts and strides).
+- `hash/crc32/portable.cove`: `step`, `update`: 0xFF as a table index; `read64`: covered by its doc comment.
+- `map.cove`, `map/group/portable.cove`: `_Table::max_len`, `load`: covered by their doc comments.
+- `sort.cove`: `_quicksort` and the two other pivot choices: `n8`'s comment; `_pseudo_median`, `_presort`, `_quicksort_stable`, `_sort8_stable`: covered by their doc comments; `_small_sort_stable`: a port, named.
+- `string.cove`: `compare`: covered by its doc comment; the `static_assert` has its message.
+- `string/search.x86_64.cove`: `set_mask16`: a comment pointing at `set_lanes`'s; `lane_bits64`, `pair_lanes`, `find_pair_avx2`, `rfind_pair_avx2`, `lane_bits32`, `find_any_avx2` and its two helpers, `overlapping`, `find_any_short`: covered by their doc comments.
+- `string/search/portable.cove`: every function covered by its doc comment.
+- `text/ascii.cove`: `lower_lanes`, `equals_ignore_case`: covered by their doc comments.
+- `text/utf8.cove`: `encode`: a comment heading it names UTF-8's forms; `decode`: covered by its doc comment.
+- `text/utf8/scan.aarch64.cove`: `check`: a comment on the nibbles; `_blocks`: covered by its doc comment.
+- `text/utf8/scan.x86_64.cove`: `check32`, `check16`: comments on the nibble mask; `blocks_avx2`, `blocks_ssse3`, `lane_total`, `count_avx2`, `valid_prefix`: covered by their doc comments and the comments heading their loops.
+- `text/utf8/scan/portable.cove`: every function covered by its doc comment.
+- `test.cove`: `run`: a comment on `argv`.
+
 ## Notes
 
 [^checker-scope]: The rules the checker leaves out need judgment: whether a function is too long, whether a number is explained, whether a comment says why. `tests/std` and the documents' examples are Cove code too, but they hold fragments and long test functions; checking them would need exceptions per kind of file. Running the checker over `lib/` keeps std and ext in line, where the user asked for it. A prototype of `block-lines`, `one-statement` and `indent` over `lib/std` on main found exactly the 217 and 7 lines of [One-line blocks](#one-line-blocks), and no `indent` finding; over `tests/std/source/` it found 28 one-line blocks, which stay.

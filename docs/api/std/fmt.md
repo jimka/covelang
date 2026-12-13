@@ -20,7 +20,7 @@ BUFFER_SIZE = 32
 
 the bytes a format_ function may write: 24 of text and a null, with room to spare
 
-[lib/std/fmt.cove:56](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L56)
+[lib/std/fmt.cove:57](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L57)
 
 ## <a id="format_uint"></a>`format_uint`
 
@@ -33,7 +33,7 @@ Writes `value` in decimal at `out`, at most 20 bytes, then a null byte, and retu
 divide by 10,000 (a multiply and a shift), a multiply and a shift that split them into two pairs, and two 2-byte
 copies; then at most one pair and the last one or two digits; no allocation, locale or check.
 
-[lib/std/fmt.cove:114](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L114)
+[lib/std/fmt.cove:115](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L115)
 
 ## <a id="format_int"></a>`format_int`
 
@@ -45,7 +45,7 @@ Writes `value` in decimal at `out`, with `-` when negative, at most 20 bytes, th
 length without the null. `out` must have room for [`BUFFER_SIZE`](#BUFFER_SIZE) bytes. It costs [`format_uint`](#format_uint)'s work plus a sign test
 and a store.
 
-[lib/std/fmt.cove:127](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L127)
+[lib/std/fmt.cove:128](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L128)
 
 ## <a id="format_double"></a>`format_double`
 
@@ -60,7 +60,7 @@ may change. It costs the bit split; for a normal value, two 64×64→128-bit mul
 powers of ten, one more by 10, and a few compares; the digits by three multiplies per 8 of them; copies of at most 17
 bytes; a subnormal adds a multiply by 10 per digit it lacks.
 
-[lib/std/fmt.cove:485](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L485)
+[lib/std/fmt.cove:489](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L489)
 
 ## <a id="format_float"></a>`format_float`
 
@@ -72,7 +72,7 @@ size_t format_float(char *out, float value)
 room for [`BUFFER_SIZE`](#BUFFER_SIZE) bytes; those after the null may change. It costs as [`format_double`](#format_double), with one 64×64→128-bit
 multiply against the table and a 64-bit one by 10.
 
-[lib/std/fmt.cove:498](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L498)
+[lib/std/fmt.cove:502](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L502)
 
 ## <a id="append_int"></a>`append_int`
 
@@ -83,7 +83,7 @@ inline Error append_int(String *s, int64_t value)
 Appends [`format_int`](#format_int)'s text of `value` to `s`: [`String::append`](string.md#String.append)'s [`Error`](error.md#Error), with `s` unchanged on failure. It costs
 [`format_int`](#format_int) into a buffer on the stack, then [`String::append`](string.md#String.append), which allocates only to grow, doubling.
 
-[lib/std/fmt.cove:510](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L510)
+[lib/std/fmt.cove:514](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L514)
 
 ## <a id="append_uint"></a>`append_uint`
 
@@ -94,7 +94,7 @@ inline Error append_uint(String *s, uint64_t value)
 Appends [`format_uint`](#format_uint)'s text of `value` to `s`: [`String::append`](string.md#String.append)'s [`Error`](error.md#Error), with `s` unchanged on failure. It costs
 [`format_uint`](#format_uint) into a buffer on the stack, then [`String::append`](string.md#String.append), which allocates only to grow, doubling.
 
-[lib/std/fmt.cove:521](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L521)
+[lib/std/fmt.cove:525](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L525)
 
 ## <a id="append_double"></a>`append_double`
 
@@ -105,7 +105,7 @@ inline Error append_double(String *s, double value)
 Appends [`format_double`](#format_double)'s text of `value` to `s`: [`String::append`](string.md#String.append)'s [`Error`](error.md#Error), with `s` unchanged on failure. It costs
 [`format_double`](#format_double) into a buffer on the stack, then [`String::append`](string.md#String.append), which allocates only to grow, doubling.
 
-[lib/std/fmt.cove:532](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L532)
+[lib/std/fmt.cove:536](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L536)
 
 ## <a id="append_float"></a>`append_float`
 
@@ -116,11 +116,11 @@ inline Error append_float(String *s, float value)
 Appends [`format_float`](#format_float)'s text of `value` to `s`: [`String::append`](string.md#String.append)'s [`Error`](error.md#Error), with `s` unchanged on failure. It costs
 [`format_float`](#format_float) into a buffer on the stack, then [`String::append`](string.md#String.append), which allocates only to grow, doubling.
 
-[lib/std/fmt.cove:543](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L543)
+[lib/std/fmt.cove:547](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L547)
 
 ## <a id="impl-Builder"></a>`impl Builder`
 
-[lib/std/fmt.cove:550](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L550)
+[lib/std/fmt.cove:711](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L711)
 
 ### <a id="Builder.append_int"></a>`Builder::append_int`
 
@@ -133,7 +133,7 @@ a growth that fails keeps OUT_OF_MEMORY. With room for [`BUFFER_SIZE`](#BUFFER_S
 the builder's room and an add; near the end of the room, [`format_int`](#format_int) into a buffer on the stack and
 [`Builder::append`](string.md#Builder.append).
 
-[lib/std/fmt.cove:560](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L560)
+[lib/std/fmt.cove:721](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L721)
 
 ### <a id="Builder.append_uint"></a>`Builder::append_uint`
 
@@ -146,7 +146,7 @@ and a growth that fails keeps OUT_OF_MEMORY. With room for [`BUFFER_SIZE`](#BUFF
 into the builder's room and an add; near the end of the room, [`format_uint`](#format_uint) into a buffer on the stack and
 [`Builder::append`](string.md#Builder.append).
 
-[lib/std/fmt.cove:581](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L581)
+[lib/std/fmt.cove:742](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L742)
 
 ### <a id="Builder.append_double"></a>`Builder::append_double`
 
@@ -159,7 +159,7 @@ and a growth that fails keeps OUT_OF_MEMORY. With room for [`BUFFER_SIZE`](#BUFF
 into the builder's room and an add; near the end of the room, [`format_double`](#format_double) into a buffer on the stack and
 [`Builder::append`](string.md#Builder.append).
 
-[lib/std/fmt.cove:602](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L602)
+[lib/std/fmt.cove:763](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L763)
 
 ### <a id="Builder.append_float"></a>`Builder::append_float`
 
@@ -172,7 +172,7 @@ and a growth that fails keeps OUT_OF_MEMORY. With room for [`BUFFER_SIZE`](#BUFF
 into the builder's room and an add; near the end of the room, [`format_float`](#format_float) into a buffer on the stack and
 [`Builder::append`](string.md#Builder.append).
 
-[lib/std/fmt.cove:623](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L623)
+[lib/std/fmt.cove:784](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L784)
 
 ### <a id="Builder.printf"></a>`Builder::printf`
 
@@ -188,11 +188,11 @@ kept, with the text before the piece, when a growth fails. It costs a scan of th
 into the builder while it scans; per conversion it reads itself, a `va_arg` and an append; at any other
 conversion, `vsnprintf` for the rest of the format, twice when the text does not fit the room.
 
-[lib/std/fmt.cove:647](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L647)
+[lib/std/fmt.cove:808](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L808)
 
 ## <a id="impl-Writer"></a>`impl Writer`
 
-[lib/std/fmt.cove:848](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L848)
+[lib/std/fmt.cove:868](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L868)
 
 ### <a id="Writer.write_int"></a>`Writer::write_int`
 
@@ -203,7 +203,7 @@ conversion, `vsnprintf` for the rest of the format, twice when the text does not
 Writes [`format_int`](#format_int)'s text of `value`: the writer's first failure, or success. It costs [`format_int`](#format_int) into a
 buffer on the stack, then one write: an indirect call.
 
-[lib/std/fmt.cove:855](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L855)
+[lib/std/fmt.cove:875](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L875)
 
 ### <a id="Writer.write_uint"></a>`Writer::write_uint`
 
@@ -214,7 +214,7 @@ buffer on the stack, then one write: an indirect call.
 Writes [`format_uint`](#format_uint)'s text of `value`: the writer's first failure, or success. It costs [`format_uint`](#format_uint) into a
 buffer on the stack, then one write: an indirect call.
 
-[lib/std/fmt.cove:865](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L865)
+[lib/std/fmt.cove:885](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L885)
 
 ### <a id="Writer.write_double"></a>`Writer::write_double`
 
@@ -225,7 +225,7 @@ buffer on the stack, then one write: an indirect call.
 Writes [`format_double`](#format_double)'s text of `value`: the writer's first failure, or success. It costs [`format_double`](#format_double) into a
 buffer on the stack, then one write: an indirect call.
 
-[lib/std/fmt.cove:875](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L875)
+[lib/std/fmt.cove:895](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L895)
 
 ### <a id="Writer.write_float"></a>`Writer::write_float`
 
@@ -236,7 +236,7 @@ buffer on the stack, then one write: an indirect call.
 Writes [`format_float`](#format_float)'s text of `value`: the writer's first failure, or success. It costs [`format_float`](#format_float) into a
 buffer on the stack, then one write: an indirect call.
 
-[lib/std/fmt.cove:885](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L885)
+[lib/std/fmt.cove:905](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L905)
 
 ## <a id="parse_uint"></a>`parse_uint`
 
@@ -252,7 +252,7 @@ left and all are digits (SWAR: a test and three multiplies), then per digit a te
 compare with the limit at the end; in other bases and longer texts, per digit a digit test and a 64×64→128-bit
 multiply-add; no allocation or locale; a compare of the base, and the base `assert` in builds with asserts.
 
-[lib/std/fmt.cove:973](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L973)
+[lib/std/fmt.cove:1023](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L1023)
 
 ## <a id="parse_int"></a>`parse_int`
 
@@ -264,7 +264,7 @@ The integer that all of `text` spells in `base`, 2 to 36: an optional `-`, then 
 INVALID_NUMBER for any other text, OUT_OF_RANGE for a number outside int64_t; the value is 0 on failure. A base
 outside 2 to 36 is as for parse_uint. It costs [`parse_uint`](#parse_uint)'s work plus a sign test.
 
-[lib/std/fmt.cove:984](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L984)
+[lib/std/fmt.cove:1034](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L1034)
 
 ## <a id="parse_double"></a>`parse_double`
 
@@ -282,7 +282,7 @@ conversion, and when the two differ, the exact path: about 700 bytes of stack an
 digits down to the halfway point's last, at most 768, about 0.5 µs for 781-digit texts near a halfway point, where
 glibc's `strtod` took 1.0 µs (measured 2026-12-05).
 
-[lib/std/fmt.cove:1499](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L1499)
+[lib/std/fmt.cove:1519](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L1519)
 
 ## <a id="parse_float"></a>`parse_float`
 
@@ -293,4 +293,4 @@ glibc's `strtod` took 1.0 µs (measured 2026-12-05).
 As parse_double for float, rounded once, straight to float. It costs as [`parse_double`](#parse_double), with at most 113 digits on
 the exact path.
 
-[lib/std/fmt.cove:1511](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L1511)
+[lib/std/fmt.cove:1531](https://github.com/jimka/covelang/blob/main/lib/std/fmt.cove#L1531)

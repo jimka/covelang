@@ -4,5 +4,6 @@
 
 // sys/stat.h, one POSIX header; see the standard library guide, docs/std/posix.md in the Cove repository.
 import c "sys/stat.h";
+
 // Importers get every name its header makes visible here.
 export c "sys/stat.h";

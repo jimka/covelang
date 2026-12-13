@@ -8,6 +8,7 @@ import std::libc::stdint { int32_t, uint32_t };
 import std::libc::errno;
 import std::libc::io;
 import std::libc::string;
+
 // Importers get the types of Error's fields.
 export { int32_t, uint32_t };
 
@@ -72,6 +73,7 @@ const char *message(Error e) {
         [INVALID_RADIX] = "invalid radix",
         [INVALID_PATH] = "null byte in path",
     };
+
     // The longest text the format below can give, so that snprintf never truncates.
     static thread_local char generic[sizeof("error -2147483648 in domain 4294967295")];
 
@@ -94,11 +96,15 @@ const char *message(Error e) {
 
 impl Error {
     /** Whether this is a failure: a nonzero code. It costs one compare. */
-    inline bool failed() const { return self.code != 0; }
+    inline bool failed() const {
+        return self.code != 0;
+    }
 
     /**
      * Whether this is code in domain: both fields equal. It costs two compares, which the C compiler may merge into
      * one.
      */
-    inline bool is(int32_t code, uint32_t domain) const { return self.code == code && self.domain == domain; }
+    inline bool is(int32_t code, uint32_t domain) const {
+        return self.code == code && self.domain == domain;
+    }
 }

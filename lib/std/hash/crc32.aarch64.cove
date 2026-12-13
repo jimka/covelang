@@ -10,6 +10,7 @@ import std::libc::stdint;
 import std::libc::string;
 import std::hash::crc32::portable;
 import c "arm_acle.h" { __crc32d, __crc32b };
+
 // Importers get size_t and crc32::uint32_t, the types of update's parameters and result.
 export { size_t, stdint::uint32_t };
 
@@ -44,5 +45,7 @@ uint32_t update(uint32_t crc, const void *data, size_t size) {
  * the previous result chains, so `update(update(0, a, n), b, m)` is the CRC of `a` followed by `b`. `data` may be null
  * when `size` is 0. std::hash::crc32::portable's, as the build's flags do not enable the CRC32 instructions.
  */
-uint32_t update(uint32_t crc, const void *data, size_t size) { return portable::update(crc, data, size); }
+uint32_t update(uint32_t crc, const void *data, size_t size) {
+    return portable::update(crc, data, size);
+}
 #endif

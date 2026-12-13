@@ -7,9 +7,10 @@ A call that ignores a result gives a warning. Cast to `void`, or mark the functi
 int parse(const char *s);
 
 int main() {
-    parse("42");          // warning: result of parse() is unused
-    int n = parse("42");  // fine
-    (void)parse("42");    // fine: discarded on purpose
+    parse("42");            // warning: result of parse() is unused
+    int n = parse("42");    // fine
+    (void)parse("42");      // fine: discarded on purpose
+
     return n;
 }
 ```

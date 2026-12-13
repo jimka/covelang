@@ -49,6 +49,7 @@ import std::libc::io;
 import std::libc::varargs;
 import std::text::ascii;
 import std::fmt::pow10;
+
 // Importers get size_t, int64_t, uint64_t and fmt::Error, the types the functions return.
 export { size_t, int64_t, uint64_t, Error };
 
@@ -140,7 +141,9 @@ size_t format_int(char *out, int64_t value) {
 static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "std::fmt writes digits in little-endian order");
 
 /** The high 64 bits of the 128-bit product `x * y`. Ported from Żmij's umul128_hi64. */
-static inline uint64_t mul_high(uint64_t x, uint64_t y) { return (uint64_t)((uint128_t)x * y >> 64); }
+static inline uint64_t mul_high(uint64_t x, uint64_t y) {
+    return (uint64_t)((uint128_t)x * y >> 64);
+}
 
 /**
  * The high 128 bits of the 192-bit product of `x_hi:x_lo` and `y`, as their high and low words. Ported from Żmij's
@@ -409,6 +412,7 @@ static inline char *write_exponent(char *p, int exp10) {
  * `digits[16]`, the last byte a copy reads.
  */
 static inline size_t lay_out(char *out, const char *digits, int n, int exp10, int fixed_limit) {
+    // -4: the lowest exponent %g writes fixed. Each copy ends at digits[16]: 17 digits, the most a shortest double has.
     int len = 0;
 
     if (exp10 < -4 || exp10 >= fixed_limit) {
@@ -547,6 +551,163 @@ inline Error append_float(String *s, float value) {
     return s.append((Str){ text, len });
 }
 
+/**
+ * The longest literal run `Builder::printf` copies in one step while it scans: the copy tests its end once per byte,
+ * and most literal runs of a format are shorter, so that most take one step.
+ */
+static constexpr size_t LITERAL_STEP = 64;
+
+/**
+ * The conversion character of the conversion at `p`, just past a `%`, when `Builder::printf` writes it itself: `d`, `i`
+ * or `u` after at most one `z` or up to two `l`s, or `c`, `s` or `%` with no modifier, or the `s` of `.*s`. Null for
+ * any other form, which `vsnprintf` writes.
+ */
+static const char *fast_conversion(const char *p) {
+    const char *c = p;
+
+    if (*c == 'z') {
+        c++;
+    } else {
+        while (*c == 'l' && c - p < 2) {
+            c++;
+        }
+    }
+
+    if (*c == 'd' || *c == 'i' || *c == 'u') {
+        return c;
+    }
+
+    if (c != p) {
+        return nullptr;
+    }
+
+    if (*c == 'c' || *c == 's' || *c == '%') {
+        return c;
+    }
+
+    return c[0] == '.' && c[1] == '*' && c[2] == 's' ? c + 2 : nullptr;
+}
+
+/**
+ * Appends the literal run at `p`, up to the next `%` or the format's end, whole or not at all, and returns where it
+ * ends: `Builder::printf`'s path for a run longer than its step, or a builder with less room than one. It is copied
+ * while it is scanned, into the room the builder has; a run longer than the room is appended whole, growing once.
+ */
+static const char *append_literal(Builder *b, const char *p) {
+    size_t room = b.capacity() - b.len();
+
+    if (room != 0) {
+        char *out = b.spare(room);    // within the room: no growth
+        size_t i = 0;
+
+        // One compare for most bytes: letters, digits and most punctuation lie above '%'.
+        for (; i < room; i++) {
+            char c = p[i];
+
+            if ((unsigned char)c <= '%' && (c == '\0' || c == '%')) {
+                break;
+            }
+
+            out[i] = c;
+        }
+
+        if (p[i] == '\0' || p[i] == '%') {
+            b.commit(i);
+
+            return p + i;
+        }
+    }
+
+    size_t n = strcspn(p, "%");
+    b.append((Str){ p, n });
+
+    return p + n;
+}
+
+/**
+ * Appends the literal run at `p`, up to the next `%` or the format's end, for `Builder::printf`: in one step of
+ * `LITERAL_STEP` bytes, a bound the compiler knows, while the room holds one, which measured 12 to 27% faster than a
+ * step bounded by the room on a file of generated C; else by `append_literal`.
+ *
+ * Parameters:
+ * - `b`: the builder to append to.
+ * - `p`: the run's first byte, which is not a `%`.
+ *
+ * Returns:
+ * - `const char *`: where the scan of the format goes on, at the `%` or the null byte that ends the run.
+ */
+static const char *append_literal_run(Builder *b, const char *p) {
+    size_t i = 0;
+
+    if (b.capacity() - b.len() >= LITERAL_STEP) {
+        char *out = b.spare(LITERAL_STEP);
+
+        for (; i < LITERAL_STEP && p[i] != '\0' && p[i] != '%'; i++) {
+            out[i] = p[i];
+        }
+    }
+
+    if (i != 0 && i < LITERAL_STEP) {
+        b.commit(i);
+
+        return p + i;
+    }
+
+    return append_literal(b, p);
+}
+
+/**
+ * Appends the C string `s`, at most `precision` bytes of it unless `precision` is negative, as glibc writes `%s` and
+ * `%.*s`. C leaves a null `s` undefined; glibc writes `(null)` when it fits the precision whole, else nothing.
+ */
+static void append_c_text(Builder *b, const char *s, int precision) {
+    if (s == nullptr) {
+        if (precision < 0 || precision >= 6) {    // 6: the bytes of "(null)"
+            b.append("(null)");
+        }
+
+        return;
+    }
+
+    const char *end = precision < 0 ? nullptr : memchr(s, '\0', (size_t)precision);
+    size_t n = precision < 0 ? strlen(s) : end == nullptr ? (size_t)precision : (size_t)(end - s);
+    b.append((Str){ s, n });
+}
+
+/**
+ * Appends what `vsnprintf` writes for the rest of a format, from the `%` at `format`, with the arguments `args` has
+ * not given yet; called while no failure is kept. It writes into the room the builder has, and a second time, after a
+ * growth, when the text does not fit; its failure, EOVERFLOW or EILSEQ, is kept.
+ */
+[[gnu::format(printf, 2, 0)]] static void print_rest(Builder *b, const char *format, va_list args) {
+    size_t room = b.capacity() - b.len();
+    char *at = room == 0 ? nullptr : b.spare(room);    // within the room, with the terminator's byte: no growth
+    va_list copy;
+    va_copy(copy, args);    // the first call reads the arguments, and the second needs them again
+    int written = vsnprintf(at, at == nullptr ? 0 : room + 1, format, copy);
+    va_end(copy);
+
+    if (written < 0) {
+        b.fail(error::from_errno());
+
+        return;
+    }
+
+    size_t n = (size_t)written;
+
+    if (n > room) {
+        at = b.spare(n);
+
+        if (at == nullptr) {
+            return;
+        }
+
+        vsnprintf(at, n + 1, format, args);
+    }
+
+    b.commit(n);
+}
+
 impl Builder {
     // With room for any number, the text is written in place; near the end, the exact text is appended instead, so
     // that a fixed buffer fills to its last byte.
@@ -651,26 +812,8 @@ impl Builder {
         const char *p = format;
 
         while (*p != '\0' && !self.error().failed()) {
-            // A literal run in one step of LITERAL_STEP bytes, a bound the compiler knows, while the room holds one,
-            // which measured 12 to 27% faster than a step bounded by the room on a file of generated C; else
-            // append_literal.
             if (*p != '%') {
-                size_t i = 0;
-
-                if (self.capacity() - self.len() >= LITERAL_STEP) {
-                    char *out = self.spare(LITERAL_STEP);
-
-                    for (; i < LITERAL_STEP && p[i] != '\0' && p[i] != '%'; i++) {
-                        out[i] = p[i];
-                    }
-                }
-
-                if (i != 0 && i < LITERAL_STEP) {
-                    self.commit(i);
-                    p += i;
-                } else {
-                    p = append_literal(self, p);
-                }
+                [[inline]] p = append_literal_run(self, p);
 
                 continue;
             }
@@ -695,12 +838,14 @@ impl Builder {
                                 : p[1] == 'z' ? va_arg(args, ptrdiff_t)
                                 : c == p + 2  ? va_arg(args, long)
                                               : va_arg(args, long long));
+
                 break;
             case 'u':
                 self.append_uint(c == p + 1   ? va_arg(args, unsigned)
                                  : p[1] == 'z' ? va_arg(args, size_t)
                                  : c == p + 2  ? va_arg(args, unsigned long)
                                                : va_arg(args, unsigned long long));
+
                 break;
             case 'c':
                 self.append_byte((char)(unsigned char)va_arg(args, int));
@@ -718,131 +863,6 @@ impl Builder {
             p = c + 1;
         }
     }
-}
-
-/**
- * The longest literal run `Builder::printf` copies in one step while it scans: the copy tests its end once per byte,
- * and most literal runs of a format are shorter, so that most take one step.
- */
-static constexpr size_t LITERAL_STEP = 64;
-
-/**
- * The conversion character of the conversion at `p`, just past a `%`, when `Builder::printf` writes it itself: `d`, `i`
- * or `u` after at most one `z` or up to two `l`s, or `c`, `s` or `%` with no modifier, or the `s` of `.*s`. Null for
- * any other form, which `vsnprintf` writes.
- */
-static const char *fast_conversion(const char *p) {
-    const char *c = p;
-
-    if (*c == 'z') {
-        c++;
-    } else {
-        while (*c == 'l' && c - p < 2) {
-            c++;
-        }
-    }
-
-    if (*c == 'd' || *c == 'i' || *c == 'u') {
-        return c;
-    }
-
-    if (c != p) {
-        return nullptr;
-    }
-
-    if (*c == 'c' || *c == 's' || *c == '%') {
-        return c;
-    }
-
-    return c[0] == '.' && c[1] == '*' && c[2] == 's' ? c + 2 : nullptr;
-}
-
-/**
- * Appends the literal run at `p`, up to the next `%` or the format's end, whole or not at all, and returns where it
- * ends: `Builder::printf`'s path for a run longer than its step, or a builder with less room than one. It is copied
- * while it is scanned, into the room the builder has; a run longer than the room is appended whole, growing once.
- */
-static const char *append_literal(Builder *b, const char *p) {
-    size_t room = b.capacity() - b.len();
-
-    if (room != 0) {
-        char *out = b.spare(room);    // within the room: no growth
-        size_t i = 0;
-
-        // One compare for most bytes: letters, digits and most punctuation lie above '%'.
-        for (; i < room; i++) {
-            char c = p[i];
-
-            if ((unsigned char)c <= '%' && (c == '\0' || c == '%')) {
-                break;
-            }
-
-            out[i] = c;
-        }
-
-        if (p[i] == '\0' || p[i] == '%') {
-            b.commit(i);
-
-            return p + i;
-        }
-    }
-
-    size_t n = strcspn(p, "%");
-    b.append((Str){ p, n });
-
-    return p + n;
-}
-
-/**
- * Appends the C string `s`, at most `precision` bytes of it unless `precision` is negative, as glibc writes `%s` and
- * `%.*s`. C leaves a null `s` undefined; glibc writes `(null)` when it fits the precision whole, else nothing.
- */
-static void append_c_text(Builder *b, const char *s, int precision) {
-    if (s == nullptr) {
-        if (precision < 0 || precision >= 6) {    // 6: the bytes of "(null)"
-            b.append("(null)");
-        }
-
-        return;
-    }
-
-    const char *end = precision < 0 ? nullptr : memchr(s, '\0', (size_t)precision);
-    size_t n = precision < 0 ? strlen(s) : end == nullptr ? (size_t)precision : (size_t)(end - s);
-    b.append((Str){ s, n });
-}
-
-/**
- * Appends what `vsnprintf` writes for the rest of a format, from the `%` at `format`, with the arguments `args` has
- * not given yet; called while no failure is kept. It writes into the room the builder has, and a second time, after a
- * growth, when the text does not fit; its failure, EOVERFLOW or EILSEQ, is kept.
- */
-[[gnu::format(printf, 2, 0)]] static void print_rest(Builder *b, const char *format, va_list args) {
-    size_t room = b.capacity() - b.len();
-    char *at = room == 0 ? nullptr : b.spare(room);    // within the room, with the terminator's byte: no growth
-    va_list copy;
-    va_copy(copy, args);    // the first call reads the arguments, and the second needs them again
-    int written = vsnprintf(at, at == nullptr ? 0 : room + 1, format, copy);
-    va_end(copy);
-
-    if (written < 0) {
-        b.fail(error::from_errno());
-
-        return;
-    }
-
-    size_t n = (size_t)written;
-
-    if (n > room) {
-        at = b.spare(n);
-
-        if (at == nullptr) {
-            return;
-        }
-
-        vsnprintf(at, n + 1, format, args);
-    }
-
-    b.commit(n);
 }
 
 impl Writer {
@@ -899,7 +919,37 @@ static inline uint32_t digit_value(char c) {
     uint32_t decimal = (uint32_t)(unsigned char)c - '0';
     uint32_t letter = ((uint32_t)(unsigned char)c | 0x20) - 'a';    // 0x20: the bit that lowercases an ASCII letter
 
-    return decimal < 10 ? decimal : letter < 26 ? letter + 10 : UINT32_MAX;
+    return decimal < 10 ? decimal : letter < 26 ? letter + 10 : UINT32_MAX;    // ten digits, then 26 letters
+}
+
+/** The eight bytes at `p` as one word, the first in its lowest byte. Ported from fast_float's read8_to_u64. */
+static inline uint64_t read_eight(const char *p) {
+    uint64_t v;
+    memcpy(&v, p, sizeof(v));    // little-endian, which this module's static_assert requires
+
+    return v;
+}
+
+/** Whether all eight bytes of `v` are ASCII digits. Ported from fast_float's is_made_of_eight_digits_fast. */
+static inline bool is_eight_digits(uint64_t v) {
+    // credit @aqrit: adding 0x46 carries a byte above '9' into its top bit, subtracting 0x30 borrows one below '0'.
+    return (((v + 0x4646464646464646) | (v - 0x3030303030303030)) & 0x8080808080808080) == 0;
+}
+
+/**
+ * The value of the eight ASCII digits in `v`, the first in its lowest byte.
+ * Ported from fast_float's parse_eight_digits_unrolled.
+ */
+static inline uint32_t parse_eight_digits(uint64_t v) {
+    // credit @aqrit: digit pairs, then groups of four, then all eight, each step one multiply.
+    uint64_t mask = 0x000000FF000000FF;    // the low byte of each 32-bit half
+    uint64_t mul1 = 0x000F424000000064;    // 100 + (1000000 << 32)
+    uint64_t mul2 = 0x0000271000000001;    // 1 + (10000 << 32)
+    v -= 0x3030303030303030;               // '0' from each byte
+    v = (v * 10) + (v >> 8);               // v = (v * 2561) >> 8
+    v = (((v & mask) * mul1) + (((v >> 16) & mask) * mul2)) >> 32;
+
+    return (uint32_t)v;
 }
 
 /**
@@ -924,7 +974,7 @@ static (uint64_t, Error) parse_digits(Str text, int base, uint64_t limit) {
         for (; i < text.len; i++) {
             uint32_t digit = (uint32_t)(unsigned char)text.data[i] - '0';
 
-            if (digit >= 10) {
+            if (digit >= 10) {    // not a digit of base 10, this path's base
                 return 0, (Error){ error::INVALID_NUMBER, error::STD };
             }
 
@@ -971,7 +1021,7 @@ static (uint64_t, Error) parse_digits(Str text, int base, uint64_t limit) {
  * multiply-add; no allocation or locale; a compare of the base, and the base `assert` in builds with asserts.
  */
 (uint64_t, Error) parse_uint(Str text, int base) {
-    assert(base >= 2 && base <= 36);
+    assert(base >= 2 && base <= 36);    // debug builds only; 36: ten digits and 26 letters
 
     return parse_digits(text, base, UINT64_MAX);
 }
@@ -982,7 +1032,7 @@ static (uint64_t, Error) parse_digits(Str text, int base, uint64_t limit) {
  * outside 2 to 36 is as for parse_uint. It costs `parse_uint`'s work plus a sign test.
  */
 (int64_t, Error) parse_int(Str text, int base) {
-    assert(base >= 2 && base <= 36);
+    assert(base >= 2 && base <= 36);    // debug builds only; 36: ten digits and 26 letters
     bool negative = text.len > 0 && text.data[0] == '-';
     uint64_t limit = (uint64_t)INT64_MAX + negative;    // INT64_MIN's magnitude is one more than INT64_MAX
     uint64_t magnitude, Error e = parse_digits(text.slice(negative, text.len), base, limit);
@@ -1001,10 +1051,10 @@ static (uint64_t, Error) parse_digits(Str text, int base, uint64_t limit) {
 // digit_comp does. fast_float's table of powers of five is std::fmt::pow10's.
 
 /** The significand digits a `uint64_t` always holds: a text with more is truncated to them. */
-constexpr int64_t MAX_MANTISSA_DIGITS = 19;
+static constexpr int64_t MAX_MANTISSA_DIGITS = 19;
 
 /** Where an exponent's value stops growing, as fast_float's does: every text with a larger one is zero or infinity. */
-constexpr int64_t EXPONENT_LIMIT = (int64_t)1 << 59;
+static constexpr int64_t EXPONENT_LIMIT = (int64_t)1 << 59;
 
 /**
  * What parsing needs of one binary floating type, `DOUBLE_FORMAT` or `FLOAT_FORMAT`, its fields named as fast_float
@@ -1036,36 +1086,6 @@ struct _DecimalText {
     Str fraction;          // the digits after it
     bool negative;         // the text starts with `-`
     bool many_digits;      // more than 19 significant digits, so mantissa is truncated
-}
-
-/** The eight bytes at `p` as one word, the first in its lowest byte. Ported from fast_float's read8_to_u64. */
-static inline uint64_t read_eight(const char *p) {
-    uint64_t v;
-    memcpy(&v, p, sizeof(v));    // little-endian, which this module's static_assert requires
-
-    return v;
-}
-
-/** Whether all eight bytes of `v` are ASCII digits. Ported from fast_float's is_made_of_eight_digits_fast. */
-static inline bool is_eight_digits(uint64_t v) {
-    // credit @aqrit: adding 0x46 carries a byte above '9' into its top bit, subtracting 0x30 borrows one below '0'.
-    return (((v + 0x4646464646464646) | (v - 0x3030303030303030)) & 0x8080808080808080) == 0;
-}
-
-/**
- * The value of the eight ASCII digits in `v`, the first in its lowest byte.
- * Ported from fast_float's parse_eight_digits_unrolled.
- */
-static inline uint32_t parse_eight_digits(uint64_t v) {
-    // credit @aqrit: digit pairs, then groups of four, then all eight, each step one multiply.
-    uint64_t mask = 0x000000FF000000FF;    // the low byte of each 32-bit half
-    uint64_t mul1 = 0x000F424000000064;    // 100 + (1000000 << 32)
-    uint64_t mul2 = 0x0000271000000001;    // 1 + (10000 << 32)
-    v -= 0x3030303030303030;               // '0' from each byte
-    v = (v * 10) + (v >> 8);               // v = (v * 2561) >> 8
-    v = (((v & mask) * mul1) + (((v >> 16) & mask) * mul2)) >> 32;
-
-    return (uint32_t)v;
 }
 
 /** Digit `i` of `d`'s integer digits followed by its fraction digits. */
@@ -1269,7 +1289,7 @@ static (uint64_t, int32_t) eisel_lemire(int64_t q, uint64_t w, const _FloatForma
 }
 
 /** A _Big's limbs: exact_bits' operands stay below 2,553 bits, 40 limbs, and a shift writes one more. */
-constexpr size_t BIG_LIMBS = 41;
+static constexpr size_t BIG_LIMBS = 41;
 
 /** A natural number of the exact path, internal: least significant limb first, its top limb never 0, and 0 has none. */
 struct _Big {
@@ -1389,7 +1409,7 @@ static bool read_digits(_Big *n, const _DecimalText *d, size_t taken) {
                 p += 8;
                 chunk_len += 8;
             } else {
-                chunk = chunk * 10 + (uint64_t)(*p - '0');
+                chunk = chunk * 10 + (uint64_t)(*p - '0');    // one decimal digit
                 p++;
                 chunk_len++;
             }

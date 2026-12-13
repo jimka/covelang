@@ -8,6 +8,7 @@ import c "vec.h";
 
 int first_size(VEC(int) **lists) {
     VEC(int) *p = FIRST(lists);
+
     return p.n + FIRST(lists).n;
 }
 ```

@@ -14,6 +14,7 @@ import std::slice { Slice };
 import std::ops;
 import std::list;
 import std::bitset::popcount;
+
 // Importers get size_t and bitset::Error, the result of resize, with its methods.
 export { size_t, Error };
 
@@ -24,7 +25,9 @@ enum : size_t {
 };
 
 /** The words that hold `n` bits. Internal to BitSet, named with '_' since the copies of its inline methods call it. */
-inline size_t _words_for(size_t n) { return n / WORD_BITS + (n % WORD_BITS != 0); }
+inline size_t _words_for(size_t n) {
+    return n / WORD_BITS + (n % WORD_BITS != 0);
+}
 
 /**
  * A walk over a `BitSet`'s elements in increasing order, from its `iter()`: `next(&i)` writes each one to `i` and
@@ -77,10 +80,14 @@ struct BitSet {
 
 impl BitSet {
     /** An empty set of size 0 that allocates from alloc. A null alloc means `mem::heap`. It costs a few stores. */
-    static Self make(const Allocator *alloc) { return (Self){ ._alloc = alloc }; }
+    static Self make(const Allocator *alloc) {
+        return (Self){ ._alloc = alloc };
+    }
 
     /** The integers the set can hold: 0 to `size() - 1`. It costs a read of the size. */
-    size_t size() const { return self._size; }
+    size_t size() const {
+        return self._size;
+    }
 
     /**
      * Makes the set hold the integers below n: those from `size()` up start absent, and those from n up are removed.
@@ -94,6 +101,7 @@ impl BitSet {
 
         if (need > self._cap) {
             size_t cap = need > 2 * self._cap ? need : 2 * self._cap;
+
             void *block, Error e = list::_grow(self._alloc, self._words, 0, self._cap, cap, sizeof(uint64_t),
                                                alignof(uint64_t));
 
@@ -151,7 +159,9 @@ impl BitSet {
      * words, chosen by the flags and, unless `COVE_STD_NO_RUNTIME_SIMD` is defined, by the processor; elsewhere a
      * popcount per word.
      */
-    size_t count() const { return popcount::count((Slice<const uint64_t>){ self._words, _words_for(self._size) }); }
+    size_t count() const {
+        return popcount::count((Slice<const uint64_t>){ self._words, _words_for(self._size) });
+    }
 
     /**
      * The smallest element at or above `from`, or `NOT_FOUND`. It gives `NOT_FOUND` also when `from` is at or past

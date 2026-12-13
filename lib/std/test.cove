@@ -16,6 +16,7 @@ import std::libc::io;
 import std::libc::stdlib;
 import std::libc::string as cstring;
 import std::libc::varargs;
+
 // Importers get the types the checks take: Error, size_t and Str, with their methods.
 export { Error, size_t, Str };
 
@@ -91,7 +92,7 @@ static bool same_bytes(Str a, Str b) {
  */
 static void record(Str line) {
     if (results != nullptr) {
-        (void)fwrite(line.data, 1, line.len, results);
+        (void)fwrite(line.data, 1, line.len, results);    // a failed write has nowhere else to be reported
     }
 }
 
@@ -206,59 +207,127 @@ trait Show {
     void show_value(char *out, size_t size) const;
 }
 
-/** Shows a `bool` as `true` or `false`. */
-impl Show for bool { void show_value(char *out, size_t size) const { snprintf(out, size, "%s", *self ? "true" : "false"); } }
+impl Show for bool {
+    /** Shows a `bool` as `true` or `false`. */
+    void show_value(char *out, size_t size) const {
+        snprintf(out, size, "%s", *self ? "true" : "false");
+    }
+}
 
-/** Shows a `char` as its number, with `%d`. */
-impl Show for char { void show_value(char *out, size_t size) const { snprintf(out, size, "%d", *self); } }
+impl Show for char {
+    /** Shows a `char` as its number, with `%d`. */
+    void show_value(char *out, size_t size) const {
+        snprintf(out, size, "%d", *self);
+    }
+}
 
-/** Shows a `signed char` as its number, with `%d`. */
-impl Show for signed char { void show_value(char *out, size_t size) const { snprintf(out, size, "%d", *self); } }
+impl Show for signed char {
+    /** Shows a `signed char` as its number, with `%d`. */
+    void show_value(char *out, size_t size) const {
+        snprintf(out, size, "%d", *self);
+    }
+}
 
-/** Shows an `unsigned char` as its number, with `%d`. */
-impl Show for unsigned char { void show_value(char *out, size_t size) const { snprintf(out, size, "%d", *self); } }
+impl Show for unsigned char {
+    /** Shows an `unsigned char` as its number, with `%d`. */
+    void show_value(char *out, size_t size) const {
+        snprintf(out, size, "%d", *self);
+    }
+}
 
-/** Shows a `short` as its number, with `%d`. */
-impl Show for short { void show_value(char *out, size_t size) const { snprintf(out, size, "%d", *self); } }
+impl Show for short {
+    /** Shows a `short` as its number, with `%d`. */
+    void show_value(char *out, size_t size) const {
+        snprintf(out, size, "%d", *self);
+    }
+}
 
-/** Shows an `unsigned short` as its number, with `%d`. */
-impl Show for unsigned short { void show_value(char *out, size_t size) const { snprintf(out, size, "%d", *self); } }
+impl Show for unsigned short {
+    /** Shows an `unsigned short` as its number, with `%d`. */
+    void show_value(char *out, size_t size) const {
+        snprintf(out, size, "%d", *self);
+    }
+}
 
-/** Shows an `int` as its number, with `%d`. */
-impl Show for int { void show_value(char *out, size_t size) const { snprintf(out, size, "%d", *self); } }
+impl Show for int {
+    /** Shows an `int` as its number, with `%d`. */
+    void show_value(char *out, size_t size) const {
+        snprintf(out, size, "%d", *self);
+    }
+}
 
-/** Shows an `unsigned int` as its number, with `%u`. */
-impl Show for unsigned int { void show_value(char *out, size_t size) const { snprintf(out, size, "%u", *self); } }
+impl Show for unsigned int {
+    /** Shows an `unsigned int` as its number, with `%u`. */
+    void show_value(char *out, size_t size) const {
+        snprintf(out, size, "%u", *self);
+    }
+}
 
-/** Shows a `long` as its number, with `%ld`. */
-impl Show for long { void show_value(char *out, size_t size) const { snprintf(out, size, "%ld", *self); } }
+impl Show for long {
+    /** Shows a `long` as its number, with `%ld`. */
+    void show_value(char *out, size_t size) const {
+        snprintf(out, size, "%ld", *self);
+    }
+}
 
-/** Shows an `unsigned long` as its number, with `%lu`. */
-impl Show for unsigned long { void show_value(char *out, size_t size) const { snprintf(out, size, "%lu", *self); } }
+impl Show for unsigned long {
+    /** Shows an `unsigned long` as its number, with `%lu`. */
+    void show_value(char *out, size_t size) const {
+        snprintf(out, size, "%lu", *self);
+    }
+}
 
-/** Shows a `long long` as its number, with `%lld`. */
-impl Show for long long { void show_value(char *out, size_t size) const { snprintf(out, size, "%lld", *self); } }
+impl Show for long long {
+    /** Shows a `long long` as its number, with `%lld`. */
+    void show_value(char *out, size_t size) const {
+        snprintf(out, size, "%lld", *self);
+    }
+}
 
-/** Shows an `unsigned long long` as its number, with `%llu`. */
-impl Show for unsigned long long { void show_value(char *out, size_t size) const { snprintf(out, size, "%llu", *self); } }
+impl Show for unsigned long long {
+    /** Shows an `unsigned long long` as its number, with `%llu`. */
+    void show_value(char *out, size_t size) const {
+        snprintf(out, size, "%llu", *self);
+    }
+}
 
-/** Shows a `float` with 9 significant digits, which read back exactly (`FLT_DECIMAL_DIG`). */
-impl Show for float { void show_value(char *out, size_t size) const { snprintf(out, size, "%.9g", (double)*self); } }
+impl Show for float {
+    /** Shows a `float` with 9 significant digits, which read back exactly (`FLT_DECIMAL_DIG`). */
+    void show_value(char *out, size_t size) const {
+        snprintf(out, size, "%.9g", (double)*self);
+    }
+}
 
-/** Shows a `double` with 17 significant digits, which read back exactly (`DBL_DECIMAL_DIG`). */
-impl Show for double { void show_value(char *out, size_t size) const { snprintf(out, size, "%.17g", *self); } }
+impl Show for double {
+    /** Shows a `double` with 17 significant digits, which read back exactly (`DBL_DECIMAL_DIG`). */
+    void show_value(char *out, size_t size) const {
+        snprintf(out, size, "%.17g", *self);
+    }
+}
 
-/** Shows a `long double` with 21 significant digits, which read back exactly as x87's (`LDBL_DECIMAL_DIG`). */
-impl Show for long double { void show_value(char *out, size_t size) const { snprintf(out, size, "%.21Lg", *self); } }
+impl Show for long double {
+    /** Shows a `long double` with 21 significant digits, which read back exactly as x87's (`LDBL_DECIMAL_DIG`). */
+    void show_value(char *out, size_t size) const {
+        snprintf(out, size, "%.21Lg", *self);
+    }
+}
 
-/**
- * Shows a pointer with `%p`. Object pointers convert to `void *` and `const void *`, the only pointer types with an
- * impl, since a `char *` would look like a comparison of text.
- */
-impl Show for void * { void show_value(char *out, size_t size) const { snprintf(out, size, "%p", *self); } }
+impl Show for void * {
+    /**
+     * Shows a pointer with `%p`. Object pointers convert to `void *` and `const void *`, the only pointer types with an
+     * impl, since a `char *` would look like a comparison of text.
+     */
+    void show_value(char *out, size_t size) const {
+        snprintf(out, size, "%p", *self);
+    }
+}
 
-/** Shows a pointer to `const` with `%p`. */
-impl Show for const void * { void show_value(char *out, size_t size) const { snprintf(out, size, "%p", *self); } }
+impl Show for const void * {
+    /** Shows a pointer to `const` with `%p`. */
+    void show_value(char *out, size_t size) const {
+        snprintf(out, size, "%p", *self);
+    }
+}
 
 /** Keeps the two values of a failed equal, as text, for the report that follows, and counts the failure. */
 [[gnu::cold]] void _unequal(const char *got, const char *expected) {
@@ -399,6 +468,7 @@ void expect_abort(Str text) {
     }
 
     char line[RECORD_MAX];
+
     size_t head = (size_t)snprintf(line, sizeof(line), "expect %llu %llu %ld %zu ", (unsigned long long)file.st_dev,
                                    (unsigned long long)file.st_ino, offset, text.len);
 
@@ -428,7 +498,7 @@ int run(int argc, char **argv, const Case *cases, size_t count) {
             continue;
         }
 
-        if (argc > 3 && strcmp(argv[2], "--results") == 0) {
+        if (argc > 3 && strcmp(argv[2], "--results") == 0) {    // argv: the program, the test, --results, its file
             results = fopen(argv[3], "ae");    // close-on-exec, as every descriptor std opens
 
             if (results == nullptr) {

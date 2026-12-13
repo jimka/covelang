@@ -4,8 +4,13 @@
 
 ```cove
 // config.cove
-struct Limits { int max; }
-struct Config { Limits *limits; }
+struct Limits {
+    int max;
+}
+
+struct Config {
+    Limits *limits;
+}
 
 int max_of(Config *cfg) {
     return cfg?.limits?.max ?? 64;

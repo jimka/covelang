@@ -12,6 +12,56 @@ export { size_t, Error };
 
 The names it passes on from other modules: [`Error`](error.md#Error).
 
+## <a id="heapsort"></a>`heapsort`
+
+```cove
+void heapsort<T>(T *data, size_t n, inline int (*compare)(const T *, const T *))
+```
+
+Sorts the `n` elements at `data` ascending by `compare`, as [`sort_with`](#sort_with) does, in O(n log n) comparisons in every
+case, without recursion; [`sort_with`](#sort_with) falls back on it, and is faster on average. `less<T>` sorts by `<`. It
+allocates nothing.
+
+[lib/std/sort.cove:81](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L81)
+
+## <a id="small_sort"></a>`small_sort`
+
+```cove
+void small_sort<T>(T *data, size_t n, inline int (*compare)(const T *, const T *))
+```
+
+Sorts the `n` elements at `data` ascending by `compare`, as [`sort_with`](#sort_with) does: up to `SMALL_SORT` elements by sorting
+networks, insertion and a merge of the two halves, as ipnsort's small_sort_network does, else, or when `SMALL_SORT`
+elements would take more than `SMALL_SORT_STACK` bytes, by insertion. [`sort`](#sort)'s step for short ranges. Up to 32
+elements it costs a 13- or 9-element sorting network on each half (on the whole range below 18) that has 9 elements
+or more, insertion of the rest of each half, and a merge of the halves through a stack buffer of 32 elements: at most
+206 comparisons at 32 and 103 at 17. Insertion beyond 32 elements, or when 32 elements take more than 4,096 bytes,
+costs at most `n(n-1)/2` comparisons. `less<T>` sorts by `<`.
+
+[lib/std/sort.cove:303](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L303)
+
+## <a id="sort_with"></a>`sort_with`
+
+```cove
+void sort_with<T>(T *data, size_t n, inline int (*compare)(const T *, const T *))
+```
+
+Sorts the `n` elements at `data` ascending by `compare`, which is negative when its first element orders before its
+second; [`sort`](#sort)'s rules otherwise. Each function `compare` names gets its own copy, so the C compiler can inline it.
+It costs as much as [`sort`](#sort).
+
+[lib/std/sort.cove:366](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L366)
+
+## <a id="less"></a>`less`
+
+```cove
+inline int less<T: ops::Ord>(const T *a, const T *b)
+```
+
+-1 when `*a < *b`, else 0: the comparator [`sort`](#sort) passes to [`sort_with`](#sort_with), enough for its steps, not [`search_with`](#search_with).
+
+[lib/std/sort.cove:392](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L392)
+
 ## <a id="sort"></a>`sort`
 
 ```cove
@@ -28,19 +78,7 @@ descends. Else, for `n` up to 32, [`small_sort`](#small_sort). Else O(n log n) c
 each a few words and the element copies its swaps, partitions and insertions hold, below each a pivot-sampling
 recursion of at most `floor(log8 n)` calls, and [`small_sort`](#small_sort)'s buffer of 32 elements, at most 4,096 bytes.
 
-[lib/std/sort.cove:54](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L54)
-
-## <a id="sort_with"></a>`sort_with`
-
-```cove
-void sort_with<T>(T *data, size_t n, inline int (*compare)(const T *, const T *))
-```
-
-Sorts the `n` elements at `data` ascending by `compare`, which is negative when its first element orders before its
-second; [`sort`](#sort)'s rules otherwise. Each function `compare` names gets its own copy, so the C compiler can inline it.
-It costs as much as [`sort`](#sort).
-
-[lib/std/sort.cove:63](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L63)
+[lib/std/sort.cove:407](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L407)
 
 ## <a id="search"></a>`search`
 
@@ -53,7 +91,7 @@ and whether that element equals `key`. The elements must be sorted by `<`. It co
 `ceil(log2 n) + 1` comparisons with no branch on their results, then, when the index is below `n`, one more for the
 match.
 
-[lib/std/sort.cove:94](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L94)
+[lib/std/sort.cove:417](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L417)
 
 ## <a id="search_with"></a>`search_with`
 
@@ -66,19 +104,7 @@ The first index in the `n` elements at `data`, sorted by `compare`, whose elemen
 positive as an element orders before, with or after a key; it may order elements by a part of them, as `key` is. It
 costs as much as [`search`](#search).
 
-[lib/std/sort.cove:119](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L119)
-
-## <a id="sort_stable"></a>`sort_stable`
-
-```cove
-Error sort_stable<T: ops::Ord>(T *data, size_t n, const Allocator *alloc)
-```
-
-Sorts the `n` elements at `data` ascending by `<`, keeping equal elements in their input order: [`sort_stable_with`](#sort_stable_with)
-by `less<T>`, with its scratch, its result and its rules. `data` may be null when `n` is 0. It costs as much as
-[`sort_stable_with`](#sort_stable_with).
-
-[lib/std/sort.cove:142](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L142)
+[lib/std/sort.cove:442](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L442)
 
 ## <a id="sort_stable_with"></a>`sort_stable_with`
 
@@ -98,7 +124,19 @@ it fits, else one allocation from `alloc` and one free; up to 20 elements that t
 insertion instead. The stack also holds at most `2 * floor(log2 n)` nested quicksort calls, each with one element
 copy.
 
-[lib/std/sort.cove:159](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L159)
+[lib/std/sort.cove:862](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L862)
+
+## <a id="sort_stable"></a>`sort_stable`
+
+```cove
+Error sort_stable<T: ops::Ord>(T *data, size_t n, const Allocator *alloc)
+```
+
+Sorts the `n` elements at `data` ascending by `<`, keeping equal elements in their input order: [`sort_stable_with`](#sort_stable_with)
+by `less<T>`, with its scratch, its result and its rules. `data` may be null when `n` is 0. It costs as much as
+[`sort_stable_with`](#sort_stable_with).
+
+[lib/std/sort.cove:877](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L877)
 
 ## <a id="sort_stable_scratch"></a>`sort_stable_scratch`
 
@@ -112,11 +150,11 @@ Sorts as [`sort_stable_with`](#sort_stable_with) does, through the caller's `scr
 faster. It allocates nothing and cannot fail. `data` and `scratch` may be null when `n` is 0. It costs as much as
 [`sort_stable_with`](#sort_stable_with), with no allocation and no stack buffer.
 
-[lib/std/sort.cove:175](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L175)
+[lib/std/sort.cove:887](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L887)
 
 ## <a id="impl-T-ops.Ord-Slice-T"></a>`impl<T: ops::Ord> Slice<T>`
 
-[lib/std/sort.cove:189](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L189)
+[lib/std/sort.cove:901](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L901)
 
 ### <a id="Slice.sort"></a>`Slice::sort`
 
@@ -126,7 +164,7 @@ inline void sort() const
 
 Sorts the elements ascending by `<`, as `sort::sort` does. It costs an inline call of it.
 
-[lib/std/sort.cove:191](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L191)
+[lib/std/sort.cove:903](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L903)
 
 ### <a id="Slice.search"></a>`Slice::search`
 
@@ -137,7 +175,7 @@ inline (size_t, bool) search(T key) const
 `sort::search` on the elements, which must be sorted by `<`: the first index not less than `key`, and a match. It
 costs an inline call of it.
 
-[lib/std/sort.cove:197](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L197)
+[lib/std/sort.cove:911](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L911)
 
 ### <a id="Slice.sort_stable"></a>`Slice::sort_stable`
 
@@ -148,11 +186,11 @@ inline Error sort_stable(const Allocator *alloc) const
 Sorts the elements ascending by `<`, keeping equal ones in order, as `sort::sort_stable` does. It costs an inline
 call of it.
 
-[lib/std/sort.cove:203](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L203)
+[lib/std/sort.cove:919](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L919)
 
 ## <a id="impl-T-Slice-T"></a>`impl<T> Slice<T>`
 
-[lib/std/sort.cove:206](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L206)
+[lib/std/sort.cove:924](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L924)
 
 ### <a id="Slice.sort_stable_with"></a>`Slice::sort_stable_with`
 
@@ -163,7 +201,7 @@ inline Error sort_stable_with(const Allocator *alloc, inline int (*compare)(cons
 Sorts the elements ascending by `compare`, keeping equal ones in order, as `sort::sort_stable_with` does. It
 costs an inline call of it.
 
-[lib/std/sort.cove:211](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L211)
+[lib/std/sort.cove:929](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L929)
 
 ### <a id="Slice.sort_with"></a>`Slice::sort_with`
 
@@ -173,7 +211,7 @@ inline void sort_with(inline int (*compare)(const T *, const T *)) const
 
 Sorts the elements ascending by `compare`, as `sort::sort_with` does. It costs an inline call of it.
 
-[lib/std/sort.cove:216](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L216)
+[lib/std/sort.cove:934](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L934)
 
 ### <a id="Slice.search_with"></a>`Slice::search_with`
 
@@ -184,7 +222,7 @@ inline (size_t, bool) search_with<K>(K key, inline int (*compare)(const T *, con
 `sort::search_with` on the elements, which must be sorted by `compare`: the first index it does not order before
 `key`, and a match. It costs an inline call of it.
 
-[lib/std/sort.cove:224](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L224)
+[lib/std/sort.cove:942](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L942)
 
 ### <a id="Slice.sort_stable_scratch"></a>`Slice::sort_stable_scratch`
 
@@ -196,7 +234,7 @@ Sorts as `sort::sort_stable_scratch` does, through the caller's `scratch`, which
 and holds at least `len - len / 2` and `STABLE_SCRATCH`, the size checked only in debug builds. It costs an
 inline call of it.
 
-[lib/std/sort.cove:233](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L233)
+[lib/std/sort.cove:951](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L951)
 
 ### <a id="Slice.heapsort"></a>`Slice::heapsort`
 
@@ -207,7 +245,7 @@ inline void heapsort(inline int (*compare)(const T *, const T *)) const
 Sorts the elements ascending by `compare` in O(n log n) comparisons in every case, as `sort::heapsort` does. It
 costs an inline call of it.
 
-[lib/std/sort.cove:241](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L241)
+[lib/std/sort.cove:959](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L959)
 
 ### <a id="Slice.small_sort"></a>`Slice::small_sort`
 
@@ -218,42 +256,4 @@ inline void small_sort(inline int (*compare)(const T *, const T *)) const
 Sorts the elements ascending by `compare` by `sort::small_sort`'s networks and insertion, for short slices. It
 costs an inline call of it.
 
-[lib/std/sort.cove:249](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L249)
-
-## <a id="heapsort"></a>`heapsort`
-
-```cove
-void heapsort<T>(T *data, size_t n, inline int (*compare)(const T *, const T *))
-```
-
-Sorts the `n` elements at `data` ascending by `compare`, as [`sort_with`](#sort_with) does, in O(n log n) comparisons in every
-case, without recursion; [`sort_with`](#sort_with) falls back on it, and is faster on average. `less<T>` sorts by `<`. It
-allocates nothing.
-
-[lib/std/sort.cove:259](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L259)
-
-## <a id="small_sort"></a>`small_sort`
-
-```cove
-void small_sort<T>(T *data, size_t n, inline int (*compare)(const T *, const T *))
-```
-
-Sorts the `n` elements at `data` ascending by `compare`, as [`sort_with`](#sort_with) does: up to `SMALL_SORT` elements by sorting
-networks, insertion and a merge of the two halves, as ipnsort's small_sort_network does, else, or when `SMALL_SORT`
-elements would take more than `SMALL_SORT_STACK` bytes, by insertion. [`sort`](#sort)'s step for short ranges. Up to 32
-elements it costs a 13- or 9-element sorting network on each half (on the whole range below 18) that has 9 elements
-or more, insertion of the rest of each half, and a merge of the halves through a stack buffer of 32 elements: at most
-206 comparisons at 32 and 103 at 17. Insertion beyond 32 elements, or when 32 elements take more than 4,096 bytes,
-costs at most `n(n-1)/2` comparisons. `less<T>` sorts by `<`.
-
-[lib/std/sort.cove:291](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L291)
-
-## <a id="less"></a>`less`
-
-```cove
-inline int less<T: ops::Ord>(const T *a, const T *b)
-```
-
--1 when `*a < *b`, else 0: the comparator [`sort`](#sort) passes to [`sort_with`](#sort_with), enough for its steps, not [`search_with`](#search_with).
-
-[lib/std/sort.cove:314](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L314)
+[lib/std/sort.cove:967](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L967)

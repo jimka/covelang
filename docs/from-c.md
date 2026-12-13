@@ -8,16 +8,25 @@ This guide is for C programmers who bring existing code over. What stays the sam
 
 ```cove
 // geo.cove
-struct Vec2 { float x; float y; }
+struct Vec2 {
+    float x;
+    float y;
+}
 
 impl Vec2 {
-    float length_squared() { return self.x * self.x + self.y * self.y; }
+    float length_squared() {
+        return self.x * self.x + self.y * self.y;
+    }
 }
 
 [[export("geo_distance")]]
-int distance(int a, int b) { return a < b ? b - a : a - b; }
+int distance(int a, int b) {
+    return a < b ? b - a : a - b;
+}
 
-(int, int) divmod(int a, int b) { return a / b, a % b; }
+(int, int) divmod(int a, int b) {
+    return a / b, a % b;
+}
 ```
 
 Your C code includes the generated header and calls the functions by their C names ([Calling Cove from C](#calling-cove-from-c) explains the names):
@@ -45,6 +54,7 @@ clang -std=c2x -I build/cove main.c build/cove/*.c -o prog
 
 ```cove
 import c "legacy.h" link "legacy";
+
 export c "legacy.h";
 ```
 
@@ -93,7 +103,9 @@ Each module produces a generated header named by its C prefix (`geo.cove.h`, and
 ```cove
 impl Vec2 {
     [[export("vec2_norm1")]]
-    float norm1() { return self.x + self.y; }
+    float norm1() {
+        return self.x + self.y;
+    }
 }
 ```
 
@@ -300,7 +312,10 @@ int main() {
 
 ```cove
 // build_tree.cove
-struct Node { Node *left; Node *right; }
+struct Node {
+    Node *left;
+    Node *right;
+}
 
 Node *branch(Node **next, int depth) {
     Node *node = (*next)++;

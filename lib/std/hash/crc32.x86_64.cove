@@ -14,6 +14,7 @@ import std::libc::stddef { size_t };
 import std::libc::stdint;
 import std::hash::crc32::portable;
 import c "immintrin.h" { __m128i, __m256i, __m512i };
+
 // Importers get size_t and crc32::uint32_t, the types of update's parameters and result.
 export { size_t, stdint::uint32_t };
 
@@ -120,8 +121,11 @@ static inline _Fold fold_kind() {
     // 128 bits to 96 (0x10: the low half of k128's high), to 64 by K64, then the quotient by U_PRIME and its product by
     // P, whose xor leaves the remainder in bits 32 to 63.
     x = _mm_xor_si128(_mm_clmulepi64_si128(x, k128, 0x10), _mm_srli_si128(x, 8));
+
     x = _mm_xor_si128(_mm_clmulepi64_si128(_mm_and_si128(x, low32), _mm_set_epi64x(0, K64), 0x00),
                       _mm_srli_si128(x, 4));
+
+    // 0x10: x's low half by pu's high, U_PRIME; 0x00: t1's low half by pu's low, P_X.
     __m128i t1 = _mm_clmulepi64_si128(_mm_and_si128(x, low32), pu, 0x10);
     __m128i t2 = _mm_clmulepi64_si128(_mm_and_si128(t1, low32), pu, 0x00);
 
@@ -267,9 +271,10 @@ static inline _Fold fold_kind() {
     }
 
     // Lanes 0, 1 and 2, the earliest bytes first, carried 384, 256 and 128 bits onto lane 3, which stays as it is;
-    // _mm512_set_epi64 takes the highest element first.
+    // _mm512_set_epi64 takes the highest element first, and 0x00 and 0x11 multiply the low and the high halves.
     __m512i k = _mm512_set_epi64(0, 0, K128_HIGH, K128_LOW, K256_HIGH, K256_LOW, K384_HIGH, K384_LOW);
     __m512i t = _mm512_xor_si512(_mm512_clmulepi64_epi128(v, k, 0x00), _mm512_clmulepi64_epi128(v, k, 0x11));
+
     __m128i x = _mm_xor_si128(_mm_xor_si128(_mm512_castsi512_si128(t), _mm512_extracti32x4_epi32(t, 1)),
                               _mm_xor_si128(_mm512_extracti32x4_epi32(t, 2), _mm512_extracti32x4_epi32(v, 3)));
 
@@ -285,10 +290,14 @@ static inline _Fold fold_kind() {
 uint32_t update(uint32_t crc, const void *data, size_t size) {
     // 16: one block, the least a fold reads
     switch (size >= 16 ? fold_kind() : _NO_FOLD) {
-    case _FOLD_512: return fold_512(crc, data, size);
-    case _FOLD_256: return fold_256(crc, data, size);
-    case _FOLD_128: return fold_128(crc, data, size);
-    case _NO_FOLD: break;
+    case _FOLD_512:
+        return fold_512(crc, data, size);
+    case _FOLD_256:
+        return fold_256(crc, data, size);
+    case _FOLD_128:
+        return fold_128(crc, data, size);
+    case _NO_FOLD:
+        break;
     }
 
     return portable::update(crc, data, size);

@@ -4,11 +4,21 @@
 
 ```cove
 // composed.cove
-struct Shape { float x; float y; }
+struct Shape {
+    float x;
+    float y;
+}
 
-impl Shape { float norm1() { return self.x + self.y; } }
+impl Shape {
+    float norm1() {
+        return self.x + self.y;
+    }
+}
 
-struct Circle { compose Shape base; float r; }
+struct Circle {
+    compose Shape base;
+    float r;
+}
 
 float reach(Circle *c) {
     return c.x + c.norm1();

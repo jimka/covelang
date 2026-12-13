@@ -20,7 +20,7 @@ const uint8_t FIRST_HIGH[16]
 
 Keiser–Lemire's table by the high nibble of a byte's predecessor; internal to the target files.
 
-[lib/std/text/utf8/scan/portable.cove:54](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8/scan/portable.cove#L54)
+[lib/std/text/utf8/scan/portable.cove:55](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8/scan/portable.cove#L55)
 
 ## <a id="FIRST_LOW"></a>`FIRST_LOW`
 
@@ -30,7 +30,7 @@ const uint8_t FIRST_LOW[16]
 
 Keiser–Lemire's table by the low nibble of a byte's predecessor; internal to the target files.
 
-[lib/std/text/utf8/scan/portable.cove:64](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8/scan/portable.cove#L64)
+[lib/std/text/utf8/scan/portable.cove:65](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8/scan/portable.cove#L65)
 
 ## <a id="SECOND_HIGH"></a>`SECOND_HIGH`
 
@@ -40,7 +40,7 @@ const uint8_t SECOND_HIGH[16]
 
 Keiser–Lemire's table by the high nibble of the byte itself; internal to the target files.
 
-[lib/std/text/utf8/scan/portable.cove:78](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8/scan/portable.cove#L78)
+[lib/std/text/utf8/scan/portable.cove:79](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8/scan/portable.cove#L79)
 
 ## <a id="boundary"></a>`boundary`
 
@@ -53,7 +53,7 @@ prefix ending at `i` ends at a character boundary; a lead byte that is invalid i
 back, for `utf8::decode` to report. Needs `i <= s.len`. Internal to the target files, which call it where their
 blocks stop.
 
-[lib/std/text/utf8/scan/portable.cove:93](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8/scan/portable.cove#L93)
+[lib/std/text/utf8/scan/portable.cove:94](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8/scan/portable.cove#L94)
 
 ## <a id="valid_prefix"></a>`valid_prefix`
 
@@ -66,7 +66,7 @@ that are all ASCII, 32 bytes a step, then the last 8 bytes of `s`, which may ove
 ASCII text of 8 bytes or more is valid whole. It may stop early anywhere, at 0 too, as it does below 8 bytes;
 `utf8::validate` decodes from there.
 
-[lib/std/text/utf8/scan/portable.cove:119](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8/scan/portable.cove#L119)
+[lib/std/text/utf8/scan/portable.cove:120](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8/scan/portable.cove#L120)
 
 ## <a id="count"></a>`count`
 
@@ -77,4 +77,4 @@ size_t count(Str text)
 The code points of `text`: its bytes that are not 10xxxxxx, right only for valid UTF-8. 16 bytes a step in portable
 vectors, then 8-byte words, the last of them overlapping the ones before and masked to the bytes they left.
 
-[lib/std/text/utf8/scan/portable.cove:166](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8/scan/portable.cove#L166)
+[lib/std/text/utf8/scan/portable.cove:167](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8/scan/portable.cove#L167)

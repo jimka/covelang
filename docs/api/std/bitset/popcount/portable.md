@@ -20,4 +20,4 @@ size_t count(Slice<const uint64_t> words)
 
 The set bits of `words`, whose data need only uint64_t's alignment.
 
-[lib/std/bitset/popcount/portable.cove:16](https://github.com/jimka/covelang/blob/main/lib/std/bitset/popcount/portable.cove#L16)
+[lib/std/bitset/popcount/portable.cove:17](https://github.com/jimka/covelang/blob/main/lib/std/bitset/popcount/portable.cove#L17)

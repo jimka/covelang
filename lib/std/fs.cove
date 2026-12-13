@@ -8,6 +8,7 @@ import std::error { Error };
 import std::string { Str };
 import std::io;                   // to_c_path and PathBuffer
 import std::libc::io as stdio;    // C's remove and rename, which fs's own names hide
+
 // Importers get fs::Error, the result of every function, with its methods.
 export { Error };
 

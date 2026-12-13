@@ -22,7 +22,7 @@ Bytes known to be valid UTF-8, made only by functions that check their input or 
 std::text::simdutf's conversions to UTF-8. A zero-initialized Utf8 is the empty text. Every Str method works on it,
 promoted.
 
-[lib/std/text/utf8.cove:21](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L21)
+[lib/std/text/utf8.cove:22](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L22)
 
 ### <a id="Utf8.bytes"></a>`Utf8.bytes`
 
@@ -30,11 +30,9 @@ promoted.
 compose Str bytes
 ```
 
-Bytes known to be valid UTF-8, made only by functions that check their input or produce valid UTF-8: validate, and
-std::text::simdutf's conversions to UTF-8. A zero-initialized Utf8 is the empty text. Every Str method works on it,
-promoted.
+the text's bytes, valid UTF-8
 
-[lib/std/text/utf8.cove:21](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L21)
+[lib/std/text/utf8.cove:23](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L23)
 
 ## <a id="REPLACEMENT"></a>`REPLACEMENT`
 
@@ -44,7 +42,7 @@ REPLACEMENT = 0xFFFD
 
 U+FFFD REPLACEMENT CHARACTER, what decode gives for invalid bytes
 
-[lib/std/text/utf8.cove:23](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L23)
+[lib/std/text/utf8.cove:27](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L27)
 
 ## <a id="decode"></a>`decode`
 
@@ -56,7 +54,7 @@ The first code point of s and its length in bytes. An invalid or truncated seque
 empty s gives (REPLACEMENT, 0); a real U+FFFD in s gives (0xFFFD, 3), so the length tells them apart. It reads at
 most 4 bytes.
 
-[lib/std/text/utf8.cove:30](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L30)
+[lib/std/text/utf8.cove:35](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L35)
 
 ## <a id="validate"></a>`validate`
 
@@ -71,7 +69,7 @@ reads once at startup, per call of the kernel, unless the flags enable AVX2 or t
 `COVE_STD_NO_RUNTIME_SIMD`, which make it the widest the flags enable; on AArch64, Neon; elsewhere 8-byte words, 32
 bytes a step, for ASCII; and the decoder for the rest.
 
-[lib/std/text/utf8.cove:83](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L83)
+[lib/std/text/utf8.cove:88](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L88)
 
 ## <a id="count"></a>`count`
 
@@ -84,7 +82,7 @@ costs one pass: on x86-64 from 32 bytes, 128 bytes a step in AVX2 where the flag
 defines `COVE_STD_NO_RUNTIME_SIMD`, where the processor has it, at a test of its features, which the runtime library
 reads once at startup, per call; otherwise 16 bytes a step in portable vectors, then 8-byte words.
 
-[lib/std/text/utf8.cove:113](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L113)
+[lib/std/text/utf8.cove:118](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L118)
 
 ## <a id="encode"></a>`encode`
 
@@ -95,4 +93,4 @@ inline size_t encode(uint32_t c, char *out)
 Writes c to out as 1 to 4 bytes and returns how many; out has room for 4. A surrogate or c above U+10FFFF writes
 U+FFFD. It costs at most 4 stores.
 
-[lib/std/text/utf8.cove:119](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L119)
+[lib/std/text/utf8.cove:126](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L126)

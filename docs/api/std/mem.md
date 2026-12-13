@@ -23,7 +23,7 @@ meaning: it may move the block, copying the smaller of the two sizes, and a fail
 Each takes the block's alignment, a power of two; resize and free take the one the block was allocated with, and free
 the block's size, from its allocate or last resize. free of null does nothing.
 
-[lib/std/mem.cove:22](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L22)
+[lib/std/mem.cove:23](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L23)
 
 ### <a id="AllocatorFunctions.allocate"></a>`AllocatorFunctions.allocate`
 
@@ -33,7 +33,7 @@ void *(*allocate)(void *context, size_t size, size_t align)
 
 A block of `size` bytes aligned to `align`, or null.
 
-[lib/std/mem.cove:24](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L24)
+[lib/std/mem.cove:25](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L25)
 
 ### <a id="AllocatorFunctions.resize"></a>`AllocatorFunctions.resize`
 
@@ -43,7 +43,7 @@ void *(*resize)(void *context, void *p, size_t old_size, size_t new_size, size_t
 
 `p`, of `old_size` bytes, resized to `new_size` with `realloc`'s meaning, or null with `p` still valid.
 
-[lib/std/mem.cove:27](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L27)
+[lib/std/mem.cove:28](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L28)
 
 ### <a id="AllocatorFunctions.free"></a>`AllocatorFunctions.free`
 
@@ -53,7 +53,7 @@ void (*free)(void *context, void *p, size_t size, size_t align)
 
 Gives back `p`, of `size` bytes and alignment `align`; null does nothing.
 
-[lib/std/mem.cove:30](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L30)
+[lib/std/mem.cove:31](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L31)
 
 ## <a id="Allocator"></a>`Allocator`
 
@@ -66,7 +66,7 @@ asked for; sizes are greater than 0, and resize and free take only blocks this a
 
 Impls: [`impl Allocator`](#impl-Allocator).
 
-[lib/std/mem.cove:37](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L37)
+[lib/std/mem.cove:38](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L38)
 
 ### <a id="Allocator.context"></a>`Allocator.context`
 
@@ -76,7 +76,7 @@ void *context
 
 the allocator's own state, passed to each function
 
-[lib/std/mem.cove:38](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L38)
+[lib/std/mem.cove:39](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L39)
 
 ### <a id="Allocator.functions"></a>`Allocator.functions`
 
@@ -86,7 +86,7 @@ const AllocatorFunctions *functions
 
 what allocates, resizes and frees
 
-[lib/std/mem.cove:39](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L39)
+[lib/std/mem.cove:40](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L40)
 
 ## <a id="heap"></a>`heap`
 
@@ -97,7 +97,7 @@ const Allocator heap
 The allocator over malloc, realloc and free: a container takes &mem::heap. Above `malloc`'s alignment it calls
 `aligned_alloc`.
 
-[lib/std/mem.cove:80](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L80)
+[lib/std/mem.cove:81](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L81)
 
 ## <a id="failing"></a>`failing`
 
@@ -109,11 +109,11 @@ The allocator with no memory: `allocate` and `resize` return null, `free` does n
 caller's array with it is a fixed buffer, and a container given it tests its failure paths. Its methods give
 `OUT_OF_MEMORY`.
 
-[lib/std/mem.cove:106](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L106)
+[lib/std/mem.cove:107](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L107)
 
 ## <a id="impl-Allocator"></a>`impl Allocator`
 
-[lib/std/mem.cove:108](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L108)
+[lib/std/mem.cove:109](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L109)
 
 ### <a id="Allocator.allocate"></a>`Allocator::allocate`
 
@@ -124,7 +124,7 @@ inline (void *, Error) allocate(size_t size, size_t align) const
 A block of `size` bytes, `size > 0`, aligned to `align`, a power of two; null and `OUT_OF_MEMORY` when none is
 left. It costs an indirect call and a test, and a debug `assert` of the power of two.
 
-[lib/std/mem.cove:113](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L113)
+[lib/std/mem.cove:114](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L114)
 
 ### <a id="Allocator.resize"></a>`Allocator::resize`
 
@@ -136,7 +136,7 @@ The block p of old_size bytes resized to new_size, possibly moved, with the smal
 OUT_OF_MEMORY when none is left, and then p is still valid. align is the block's alignment. It costs an indirect
 call and a test, and a debug `assert` of the power of two.
 
-[lib/std/mem.cove:129](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L129)
+[lib/std/mem.cove:130](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L130)
 
 ### <a id="Allocator.free"></a>`Allocator::free`
 
@@ -147,4 +147,4 @@ inline void free(void *p, size_t size, size_t align) const
 Gives back the block p of size bytes and alignment align, as allocated or last resized, to this allocator; null
 does nothing. It costs an indirect call.
 
-[lib/std/mem.cove:144](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L144)
+[lib/std/mem.cove:145](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L145)

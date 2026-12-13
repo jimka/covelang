@@ -24,7 +24,9 @@ parse("42");          // warning: result of parse() is unused
 A function may return several values. Its return type is a list of two or more types in parentheses:
 
 ```cove
-struct Error { int code; }
+struct Error {
+    int code;
+}
 
 (int, Error) parse(const char *s) {
     if (s[0] < '0' || s[0] > '9') {
@@ -52,7 +54,7 @@ int n, Error err = parse("7");     // declares n and err
 n, err = parse("x");               // assigns both
 _, Error last = parse("3");        // declares only last
 int count, _ = parse("4");
-int digits, Error _ = parse("5");  // a discard may name its type
+int digits, Error _ = parse("5");    // a discard may name its type
 ```
 
 - A destructuring declaration is a statement at block scope. Each element is a type and a name, `_`, or a type and `_`, a typed discard. Elements take no storage class, attributes, alignment or initializer. The one `=` follows the last element and is followed by the call.

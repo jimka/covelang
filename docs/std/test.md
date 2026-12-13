@@ -129,7 +129,9 @@ struct Conn {
 }
 
 impl Conn {
-    int send(int n) { return self.fd + n; }
+    int send(int n) {
+        return self.fd + n;
+    }
 }
 
 int send_twice() {
@@ -138,9 +140,13 @@ int send_twice() {
     return c.send(1) + c.send(2);
 }
 
-long uptime() { return time(nullptr) - 100; }
+long uptime() {
+    return time(nullptr) - 100;
+}
 
-static int retries(int failures) { return failures + 1; }
+static int retries(int failures) {
+    return failures + 1;
+}
 ```
 
 and this `source/net_test.cove`:
@@ -150,8 +156,13 @@ import net;
 import std::test;
 import std::libc::time;
 
-static int hundred([[maybe_unused]] net::Conn *c, [[maybe_unused]] int n) { return 100; }
-static time_t at_200([[maybe_unused]] time_t *t) { return 200; }
+static int hundred([[maybe_unused]] net::Conn *c, [[maybe_unused]] int n) {
+    return 100;
+}
+
+static time_t at_200([[maybe_unused]] time_t *t) {
+    return 200;
+}
 
 [[test]] void sends_twice() {
     test::mock(net::Conn::send, hundred);    // a method
@@ -164,7 +175,7 @@ static time_t at_200([[maybe_unused]] time_t *t) { return 200; }
 }
 
 [[test]] void white_box() {
-    test::equal<int>(net::retries(41), 42);  // a static function
+    test::equal<int>(net::retries(41), 42);    // a static function
 }
 ```
 
