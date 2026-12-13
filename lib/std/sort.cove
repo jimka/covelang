@@ -1135,14 +1135,14 @@ Error sort_stable_with<T>(T *data, size_t n, const Allocator *alloc, inline int 
  * Parameters:
  * - `data`: the elements; may be null when `n` is 0.
  * - `n`: the elements at `data`.
- * - `alloc`: the allocator of the scratch's block, null meaning `mem::heap`.
+ * - `alloc`: the allocator of the scratch's block, null, its default, meaning `mem::heap`.
  *
  * Returns:
  * - `Error`: `OUT_OF_MEMORY` in `STD` when the block cannot be had, the elements then unchanged.
  *
  * It costs as much as `sort_stable_with`.
  */
-Error sort_stable<T: ops::Ord>(T *data, size_t n, const Allocator *alloc) {
+Error sort_stable<T: ops::Ord>(T *data, size_t n, const Allocator *alloc = nullptr) {
     return sort_stable_with<T>(data, n, alloc, less<T>);
 }
 
@@ -1199,14 +1199,14 @@ impl<T: ops::Ord> Slice<T> {
      * Sorts the elements ascending by `<`, keeping equal ones in order, as `sort::sort_stable` does.
      *
      * Parameters:
-     * - `alloc`: the allocator of the scratch's block, null meaning `mem::heap`.
+     * - `alloc`: the allocator of the scratch's block, null, its default, meaning `mem::heap`.
      *
      * Returns:
      * - `Error`: `sort::sort_stable`'s result.
      *
      * It costs an inline call of it.
      */
-    inline Error sort_stable(const Allocator *alloc) const {
+    inline Error sort_stable(const Allocator *alloc = nullptr) const {
         return sort_stable<T>(self.data, self.len, alloc);
     }
 }

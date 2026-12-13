@@ -194,14 +194,14 @@ impl<T> Deque<T> {
      * An empty deque that allocates from an allocator.
      *
      * Parameters:
-     * - `alloc`: the allocator, null meaning `mem::heap`; it must outlive the deque.
+     * - `alloc`: the allocator, null, its default, meaning `mem::heap`; it must outlive the deque.
      *
      * Returns:
      * - `Self`: the empty deque.
      *
      * It costs a copy and a few stores.
      */
-    static Self make(const Allocator *alloc) {
+    static Self make(const Allocator *alloc = nullptr) {
         return (Self){ ._alloc = alloc };
     }
 

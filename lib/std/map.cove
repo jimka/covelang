@@ -382,14 +382,14 @@ impl<K: hash::Hash + ops::Eq, V> Map<K, V> {
      * An empty map that allocates from an allocator.
      *
      * Parameters:
-     * - `alloc`: the allocator, or null for `mem::heap`; it must outlive the map.
+     * - `alloc`: the allocator, or null, its default, for `mem::heap`; it must outlive the map.
      *
      * Returns:
      * - `Self`: the empty map.
      *
      * It costs a few stores.
      */
-    static Self make(const Allocator *alloc) {
+    static Self make(const Allocator *alloc = nullptr) {
         return (Self){ ._table = { .alloc = alloc } };
     }
 

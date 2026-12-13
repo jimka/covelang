@@ -441,14 +441,14 @@ impl String {
      * An empty string that allocates from an allocator.
      *
      * Parameters:
-     * - `alloc`: the allocator, null meaning `mem::heap`; it must outlive the string.
+     * - `alloc`: the allocator, null, its default, meaning `mem::heap`; it must outlive the string.
      *
      * Returns:
      * - `Self`: the empty string.
      *
      * It costs a copy and a 32-byte store.
      */
-    static inline Self make(const Allocator *alloc) {
+    static inline Self make(const Allocator *alloc = nullptr) {
         return (Self){ ._alloc = (uintptr_t)alloc };
     }
 
@@ -457,8 +457,8 @@ impl String {
      *
      * Parameters:
      * - `text`: the bytes to copy.
-     * - `alloc`: the allocator, null meaning `mem::heap`, allocated from only past `INLINE_CAPACITY` bytes, and then
-     *   exactly.
+     * - `alloc`: the allocator, null, its default, meaning `mem::heap`, allocated from only past `INLINE_CAPACITY`
+     *   bytes, and then exactly.
      *
      * Returns:
      * - `Self`: the copy; an empty string that holds no block when the allocation fails.
@@ -466,7 +466,7 @@ impl String {
      *
      * It costs a compare, then `memcpy` and the terminator; past 22 bytes, `reserve` first.
      */
-    static inline (Self, Error) from(Str text, const Allocator *alloc) {
+    static inline (Self, Error) from(Str text, const Allocator *alloc = nullptr) {
         Self s = Self::make(alloc);
         Error e = text.len <= INLINE_CAPACITY ? (Error){} : s.reserve(text.len);
 
@@ -905,14 +905,14 @@ impl Builder {
      * An empty builder that allocates from an allocator.
      *
      * Parameters:
-     * - `alloc`: the allocator, null meaning `mem::heap`; it must outlive the builder.
+     * - `alloc`: the allocator, null, its default, meaning `mem::heap`; it must outlive the builder.
      *
      * Returns:
      * - `Self`: the empty builder.
      *
      * It costs a 40-byte store.
      */
-    static inline Self make(const Allocator *alloc) {
+    static inline Self make(const Allocator *alloc = nullptr) {
         return (Self){ ._alloc = (uintptr_t)alloc };
     }
 
@@ -924,14 +924,14 @@ impl Builder {
      * Parameters:
      * - `buffer`: the bytes to fill first; the buffer is never freed.
      * - `size`: the bytes at `buffer`; a size of 0 is `make(alloc)`.
-     * - `alloc`: the allocator once the buffer is full, null meaning `mem::heap`.
+     * - `alloc`: the allocator once the buffer is full, null, its default, meaning `mem::heap`.
      *
      * Returns:
      * - `Self`: the empty builder.
      *
      * It costs a 40-byte store.
      */
-    static inline Self over(char *buffer, size_t size, const Allocator *alloc) {
+    static inline Self over(char *buffer, size_t size, const Allocator *alloc = nullptr) {
         return size == 0 ? Self::make(alloc) : (Self){ buffer, 0, size - 1, (uintptr_t)alloc, (Error){} };
     }
 
@@ -940,14 +940,14 @@ impl Builder {
      *
      * Parameters:
      * - `buffer`: the caller's array, filled first.
-     * - `alloc`: the allocator once the array is full, as for `over`.
+     * - `alloc`: the allocator once the array is full, null by default, as for `over`.
      *
      * Returns:
      * - `Self`: the empty builder.
      *
      * It costs as much as `over`.
      */
-    static inline Self over_slice(Slice<char> buffer, const Allocator *alloc) {
+    static inline Self over_slice(Slice<char> buffer, const Allocator *alloc = nullptr) {
         return Self::over(buffer.data, buffer.len, alloc);
     }
 

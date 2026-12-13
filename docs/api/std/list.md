@@ -172,14 +172,14 @@ Impls: [`impl<T> List<T>`](#impl-T-List-T).
 ### <a id="List.make"></a>`List::make`
 
 ```cove
-static Self make(const Allocator *alloc)
+static Self make(const Allocator *alloc = nullptr)
 ```
 
 An empty list that allocates from an allocator.
 
 Parameters:
 
-- `alloc`: the allocator, null meaning [`mem::heap`](mem.md#heap); it must outlive the list.
+- `alloc`: the allocator, null, its default, meaning [`mem::heap`](mem.md#heap); it must outlive the list.
 
 Returns:
 
@@ -631,14 +631,14 @@ Impls: [`impl<T, C> SmallList<T, C>`](#impl-T-C-SmallList-T-C).
 ### <a id="SmallList.make"></a>`SmallList::make`
 
 ```cove
-static Self make(const Allocator *alloc)
+static Self make(const Allocator *alloc = nullptr)
 ```
 
 An empty, inline list that allocates from an allocator.
 
 Parameters:
 
-- `alloc`: the allocator, null meaning [`mem::heap`](mem.md#heap); it must outlive the list.
+- `alloc`: the allocator, null, its default, meaning [`mem::heap`](mem.md#heap); it must outlive the list.
 
 Returns:
 
@@ -1125,14 +1125,14 @@ Returns:
 ### <a id="SegmentedList.make"></a>`SegmentedList::make`
 
 ```cove
-static Self make(const Allocator *alloc)
+static Self make(const Allocator *alloc = nullptr)
 ```
 
 An empty list that allocates from an allocator.
 
 Parameters:
 
-- `alloc`: the allocator, null meaning [`mem::heap`](mem.md#heap); it must outlive the list.
+- `alloc`: the allocator, null, its default, meaning [`mem::heap`](mem.md#heap); it must outlive the list.
 
 Returns:
 

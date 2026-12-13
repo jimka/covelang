@@ -128,14 +128,14 @@ Impls: [`impl<K: hash::Hash + ops::Eq, V> Map<K, V>`](#impl-K-hash.Hash-ops.Eq-V
 ### <a id="Map.make"></a>`Map::make`
 
 ```cove
-static Self make(const Allocator *alloc)
+static Self make(const Allocator *alloc = nullptr)
 ```
 
 An empty map that allocates from an allocator.
 
 Parameters:
 
-- `alloc`: the allocator, or null for [`mem::heap`](mem.md#heap); it must outlive the map.
+- `alloc`: the allocator, or null, its default, for [`mem::heap`](mem.md#heap); it must outlive the map.
 
 Returns:
 

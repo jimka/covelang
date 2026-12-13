@@ -51,14 +51,14 @@ Impls: [`impl<K: hash::Hash + ops::Eq> Set<K>`](#impl-K-hash.Hash-ops.Eq-Set-K).
 ### <a id="Set.make"></a>`Set::make`
 
 ```cove
-static Self make(const Allocator *alloc)
+static Self make(const Allocator *alloc = nullptr)
 ```
 
 An empty set that allocates from an allocator.
 
 Parameters:
 
-- `alloc`: the allocator, or null for [`mem::heap`](mem.md#heap); it must outlive the set.
+- `alloc`: the allocator, or null, its default, for [`mem::heap`](mem.md#heap); it must outlive the set.
 
 Returns:
 

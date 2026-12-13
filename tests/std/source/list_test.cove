@@ -146,6 +146,19 @@ static bool points_into(const void *p, const void *object, size_t size) {
     v.free();
 }
 
+[[test]] void a_list_made_without_an_allocator_uses_the_heap() {
+    List<int> v = List<int>::make();
+
+    for (int i = 0; i < 100; i++) {
+        test::succeeded(v.push(i));
+    }
+
+    test::equal<size_t>(v.len(), 100);
+    test::equal<int>(*v.at(99), 99);
+    v.free();
+    test::equal<size_t>(v.capacity(), 0);
+}
+
 [[test]] void reserve_is_exact_and_fails_without_change() {
     List<int> v = {};
 

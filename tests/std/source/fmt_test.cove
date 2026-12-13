@@ -675,6 +675,16 @@ static void check_parse_uint(Str text, int base, uint64_t value, int32_t code) {
     check_parse_int("99999999999999999999x", 10, 0, INVALID_NUMBER);
 }
 
+[[test]] void parses_integers_in_base_10_by_default() {
+    int64_t got, fmt::Error e = fmt::parse_int("42");
+    test::succeeded(e);
+    test::equal<int64_t>(got, 42);
+
+    uint64_t hex, fmt::Error invalid = fmt::parse_uint("ff");
+    test::check(invalid.is(INVALID_NUMBER, STD));
+    test::equal<uint64_t>(hex, 0);
+}
+
 [[test]] void parses_decimal_at_the_edges_of_its_steps() {
     check_parse_uint("12345678", 10, 12345678, 0);
     check_parse_uint("123456789", 10, 123456789, 0);

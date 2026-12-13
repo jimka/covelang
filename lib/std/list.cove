@@ -125,14 +125,14 @@ impl<T> List<T> {
      * An empty list that allocates from an allocator.
      *
      * Parameters:
-     * - `alloc`: the allocator, null meaning `mem::heap`; it must outlive the list.
+     * - `alloc`: the allocator, null, its default, meaning `mem::heap`; it must outlive the list.
      *
      * Returns:
      * - `Self`: the empty list.
      *
      * It costs a copy and a few stores.
      */
-    static Self make(const Allocator *alloc) {
+    static Self make(const Allocator *alloc = nullptr) {
         return (Self){ ._alloc = alloc };
     }
 
@@ -580,14 +580,14 @@ impl<T, C> SmallList<T, C> {
      * An empty, inline list that allocates from an allocator.
      *
      * Parameters:
-     * - `alloc`: the allocator, null meaning `mem::heap`; it must outlive the list.
+     * - `alloc`: the allocator, null, its default, meaning `mem::heap`; it must outlive the list.
      *
      * Returns:
      * - `Self`: the empty list.
      *
      * It costs a copy and a few stores, and zeroes the inline storage.
      */
-    static Self make(const Allocator *alloc) {
+    static Self make(const Allocator *alloc = nullptr) {
         return (Self){ ._alloc = alloc };
     }
 
@@ -1188,14 +1188,14 @@ impl<T> SegmentedList<T> {
      * An empty list that allocates from an allocator.
      *
      * Parameters:
-     * - `alloc`: the allocator, null meaning `mem::heap`; it must outlive the list.
+     * - `alloc`: the allocator, null, its default, meaning `mem::heap`; it must outlive the list.
      *
      * Returns:
      * - `Self`: the empty list.
      *
      * It costs a few stores.
      */
-    static Self make(const Allocator *alloc) {
+    static Self make(const Allocator *alloc = nullptr) {
         return (Self){ ._shelves = List<void *>::make(alloc) };
     }
 

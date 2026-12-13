@@ -122,14 +122,14 @@ Impls: [`impl BitSet`](#impl-BitSet), [`impl ops::Eq for BitSet`](#impl-ops.Eq-f
 ### <a id="BitSet.make"></a>`BitSet::make`
 
 ```cove
-static Self make(const Allocator *alloc)
+static Self make(const Allocator *alloc = nullptr)
 ```
 
 An empty set of size 0 that allocates from an allocator.
 
 Parameters:
 
-- `alloc`: the allocator, or null for [`mem::heap`](mem.md#heap); it must outlive the set.
+- `alloc`: the allocator, or null, its default, for [`mem::heap`](mem.md#heap); it must outlive the set.
 
 Returns:
 
