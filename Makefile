@@ -15,6 +15,15 @@ else
     Q := @
 endif
 
+# Without -j, half the processor's threads plus one jobs: one per core, plus one, on a processor with two threads a
+# core. More saved nothing on a clean build and 10% of `make lint` at twice its memory (2026-12-13, Ryzen 9 7900, 24
+# threads: a clean debug_checked build 12.9 s with 13 jobs and with 25; `make lint` 67 s and 2.5 GB more in use with
+# 13, 60 s and 5.1 GB with 25). A -j on the command line wins: make 4.3 applies it over this one, and a make that shows
+# it in MAKEFLAGS while reading this file skips this line.
+ifeq ($(filter -j%,$(MAKEFLAGS)),)
+    MAKEFLAGS += -j$(shell echo $$(( $$(nproc) / 2 + 1 )))
+endif
+
 PROFILE       ?= debug_checked
 CXXVERSION    := -std=c++20
 SRCDIR        := src
@@ -132,7 +141,7 @@ install: $(TARGET)
 
 # clang-tidy, with no .clang-tidy its default checks, the Clang Static Analyzer's, as an error gate, run by `make lint`
 # and kept out of the build, where it took 84% of a clean build's CPU time (2026-12-13). Each source's stamp depends on
-# its object, which its dependency file rebuilds when the source or a header it includes changes, so `make lint -j`
+# its object, which its dependency file rebuilds when the source or a header it includes changes, so `make lint`
 # checks in parallel and checks again only what changed since its last pass.
 TIDYS := $(OBJS:.o=.tidy)
 
