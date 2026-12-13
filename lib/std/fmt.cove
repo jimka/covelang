@@ -2,6 +2,29 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
+/**
+ * `format_double` and its siblings write numbers as text into a caller's `BUFFER_SIZE`-byte buffer, a float as the
+ * shortest decimal that reads back; `append_` and `write_` functions add to a `String`, `string::Builder` or
+ * `string::Writer`, and `Builder::printf` formats. `parse_double` and its siblings read a `Str`, a float as the
+ * nearest value. Only `String` and `Builder` growth allocates; only `vsnprintf` reads the locale.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::io;
+ * import std::fmt;
+ *
+ * void print_sum() {
+ *     char text[fmt::BUFFER_SIZE];
+ *     size_t len = fmt::format_double(text, 0.1 + 0.2);
+ *
+ *     io::printf("%s, %zu bytes\n", text, len);
+ * }
+ * ```
+ *
+ * See: [the std::fmt guide](https://covelang.org/std/fmt/), [std::fmt](https://covelang.org/api/std/fmt/).
+ */
+
 // The float formatting below is ported from Żmij, https://github.com/vitaut/zmij, zmij.c at commit
 // e7cb9e19858d70da1a777df094e9677135083c63, which its author distributes under the MIT license or the Boost Software
 // License 1.0; this port takes the Boost Software License 1.0. Its notice:
@@ -33,12 +56,6 @@
 // COPYRIGHT HOLDERS OR ANYONE DISTRIBUTING THE SOFTWARE BE LIABLE FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN
 // CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 // THE SOFTWARE.
-
-// std::fmt: numbers as text, into a caller's buffer of `BUFFER_SIZE` bytes, appended to a String or a
-// string::Builder or written to a string::Writer, and back from a Str: integers, the shortest decimal that reads back
-// as a double or float, and the double or float nearest a decimal; and Builder's printf. See the standard library
-// guide, docs/std/fmt.md in the Cove repository. Nothing allocates but a String's or Builder's growth, and nothing
-// reads the locale but the conversions printf leaves to vsnprintf.
 import std::libc::stddef { size_t };
 import std::libc::stdint { int32_t, int64_t, uint64_t, uint32_t, INT64_MAX, UINT32_MAX, UINT64_MAX };
 import std::libc::string as cstring;    // memcpy and memset; `as`, since std::string binds `string`
@@ -54,7 +71,7 @@ import std::fmt::pow10;
 export { size_t, int64_t, uint64_t, Error };
 
 enum : size_t {
-    BUFFER_SIZE = 32,    // the bytes a format_ function may write: 24 of text and a null, with room to spare
+    BUFFER_SIZE = 32,    // the bytes a `format_` function may write: 24 of text and a null, with room to spare
 };
 
 /** The two digits of each number from 0 to 99, at twice the number: integers are written a pair at a time. */
@@ -70,7 +87,15 @@ static const uint64_t POWERS_OF_TEN[20] = {
     1000000000000000000, 10000000000000000000u,
 };
 
-/** The number of decimal digits of `v`, 1 for 0: the floor of its bit count times log₁₀2, corrected by one compare. */
+/**
+ * Counts the decimal digits of a number: the floor of its bit count times log₁₀2, corrected by one compare.
+ *
+ * Parameters:
+ * - `v`: the number.
+ *
+ * Returns:
+ * - `int`: the number of decimal digits of `v`, 1 for 0.
+ */
 static inline int count_digits(uint64_t v) {
     // 1233 / 2^12 is log₁₀2 = 0.30103 rounded down to 12 bits, which gives the exact floor for every count up to 64
     // (Kendall Willets's and Daniel Lemire's method); `| 1` gives 0 one bit and one digit, as clz of 0 is undefined.
@@ -80,8 +105,12 @@ static inline int count_digits(uint64_t v) {
 }
 
 /**
- * Writes the digits of `v` backwards, ending just before `end`: four at a time while at least five are left, as two
- * pairs from `DIGIT_PAIRS`, then a pair if three or four are left, and the last one or two.
+ * Writes the digits of a number backwards: four at a time while at least five are left, as two pairs from
+ * `DIGIT_PAIRS`, then a pair if three or four are left, and the last one or two.
+ *
+ * Parameters:
+ * - `end`: where the digits end; the last is written just before it.
+ * - `v`: the number.
  */
 static inline void write_digits(char *end, uint64_t v) {
     while (v >= 10000) {    // four digits a step: one division by 10^4 in the chain, then two pairs from 32 bits
@@ -107,10 +136,18 @@ static inline void write_digits(char *end, uint64_t v) {
 }
 
 /**
- * Writes `value` in decimal at `out`, at most 20 bytes, then a null byte, and returns the length without the null.
- * `out` must have room for `BUFFER_SIZE` bytes. It costs a `clz`, a multiply, a table compare, then per four digits a
- * divide by 10,000 (a multiply and a shift), a multiply and a shift that split them into two pairs, and two 2-byte
- * copies; then at most one pair and the last one or two digits; no allocation, locale or check.
+ * Writes a number in decimal, at most 20 bytes, then a null byte.
+ *
+ * Parameters:
+ * - `out`: where the text goes; it must have room for `BUFFER_SIZE` bytes.
+ * - `value`: the number.
+ *
+ * Returns:
+ * - `size_t`: the length of the text, without the null.
+ *
+ * It costs a `clz`, a multiply, a table compare, then per four digits a divide by 10,000 (a multiply and a shift), a
+ * multiply and a shift that split them into two pairs, and two 2-byte copies; then at most one pair and the last one
+ * or two digits; no allocation, locale or check.
  */
 size_t format_uint(char *out, uint64_t value) {
     int n = count_digits(value);
@@ -121,9 +158,16 @@ size_t format_uint(char *out, uint64_t value) {
 }
 
 /**
- * Writes `value` in decimal at `out`, with `-` when negative, at most 20 bytes, then a null byte, and returns the
- * length without the null. `out` must have room for `BUFFER_SIZE` bytes. It costs `format_uint`'s work plus a sign test
- * and a store.
+ * Writes a number in decimal, with `-` when negative, at most 20 bytes, then a null byte.
+ *
+ * Parameters:
+ * - `out`: where the text goes; it must have room for `BUFFER_SIZE` bytes.
+ * - `value`: the number.
+ *
+ * Returns:
+ * - `size_t`: the length of the text, without the null.
+ *
+ * It costs `format_uint`'s work plus a sign test and a store.
  */
 size_t format_int(char *out, int64_t value) {
     if (value < 0) {
@@ -140,14 +184,35 @@ size_t format_int(char *out, int64_t value) {
 
 static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "std::fmt writes digits in little-endian order");
 
-/** The high 64 bits of the 128-bit product `x * y`. Ported from Żmij's umul128_hi64. */
+/**
+ * Multiplies two words into the 128-bit product `x * y` and keeps its high 64 bits.
+ *
+ * Parameters:
+ * - `x`: one factor.
+ * - `y`: the other.
+ *
+ * Returns:
+ * - `uint64_t`: the high 64 bits of the product.
+ *
+ * See: ported from Żmij's `umul128_hi64`.
+ */
 static inline uint64_t mul_high(uint64_t x, uint64_t y) {
     return (uint64_t)((uint128_t)x * y >> 64);
 }
 
 /**
- * The high 128 bits of the 192-bit product of `x_hi:x_lo` and `y`, as their high and low words. Ported from Żmij's
- * umul192_hi128.
+ * The high 128 bits of the 192-bit product of `x_hi:x_lo` and `y`, as their high and low words.
+ *
+ * Parameters:
+ * - `x_hi`: the high word of the 128-bit factor.
+ * - `x_lo`: its low word.
+ * - `y`: the 64-bit factor.
+ *
+ * Returns:
+ * - `uint64_t`: the high word of the high 128 bits.
+ * - `uint64_t`: their low word.
+ *
+ * See: ported from Żmij's `umul192_hi128`.
  */
 static inline (uint64_t, uint64_t) mul_192_high(uint64_t x_hi, uint64_t x_lo, uint64_t y) {
     uint128_t p = (uint128_t)x_hi * y;
@@ -156,14 +221,34 @@ static inline (uint64_t, uint64_t) mul_192_high(uint64_t x_hi, uint64_t x_lo, ui
     return (uint64_t)(p >> 64) + (lo < (uint64_t)p), lo;
 }
 
-/** The high 64 bits of `x * y + c`, computed in 128 bits. Ported from Żmij's umul128_add_hi64. */
+/**
+ * The high 64 bits of `x * y + c`, computed in 128 bits.
+ *
+ * Parameters:
+ * - `x`: one factor.
+ * - `y`: the other.
+ * - `c`: the addend.
+ *
+ * Returns:
+ * - `uint64_t`: the high 64 bits of the sum.
+ *
+ * See: ported from Żmij's `umul128_add_hi64`.
+ */
 static inline uint64_t mul_add_high(uint64_t x, uint64_t y, uint64_t c) {
     return (uint64_t)(((uint128_t)x * y + c) >> 64);
 }
 
 /**
- * The decimal exponent `floor(log10(2^bin_exp))` if `regular`, else `floor(log10(3/4 × 2^bin_exp))`, without branching,
- * for `bin_exp` from -1334 to 2620. Ported from Żmij's compute_dec_exp.
+ * The decimal exponent of a power of two, or of three quarters of one, without branching.
+ *
+ * Parameters:
+ * - `bin_exp`: the binary exponent, from -1334 to 2620.
+ * - `regular`: true for `floor(log10(2^bin_exp))`, false for `floor(log10(3/4 × 2^bin_exp))`.
+ *
+ * Returns:
+ * - `int`: the decimal exponent.
+ *
+ * See: ported from Żmij's `compute_dec_exp`.
  */
 static inline int floor_log10_pow2(int bin_exp, bool regular) {
     // log10(2) × 2^20, rounded, and -log10(3/4) × 2^20, rounded to a power of two: Żmij's fixed-point constants.
@@ -172,7 +257,16 @@ static inline int floor_log10_pow2(int bin_exp, bool regular) {
 
 /**
  * The shift that, after scaling `2^bin_exp` by `10^-dec_exp`, puts the binary point at the same bit for every `bin_exp`
- * of one decimal exponent. Ported from Żmij's compute_exp_shift.
+ * of one decimal exponent.
+ *
+ * Parameters:
+ * - `bin_exp`: the binary exponent.
+ * - `dec_exp`: the decimal exponent.
+ *
+ * Returns:
+ * - `int`: the shift.
+ *
+ * See: ported from Żmij's `compute_exp_shift`.
  */
 static inline int exp_shift(int bin_exp, int dec_exp) {
     // log2(10) × 2^16, rounded, plus one: floor(log2(10^-dec_exp)) in Żmij's fixed point.
@@ -182,8 +276,15 @@ static inline int exp_shift(int bin_exp, int dec_exp) {
 }
 
 /**
- * The number of bytes of `x` up to its highest nonzero one: the digits of a BCD word without its trailing zeros.
- * Ported from Żmij's count_trailing_nonzeros.
+ * Counts the bytes of a word up to its highest nonzero one: the digits of a BCD word without its trailing zeros.
+ *
+ * Parameters:
+ * - `x`: the word.
+ *
+ * Returns:
+ * - `int`: the number of bytes of `x` up to its highest nonzero one.
+ *
+ * See: ported from Żmij's `count_trailing_nonzeros`.
  */
 static inline int count_trailing_nonzeros(uint64_t x) {
     // 8 - clz(x) / 8, with a sentinel bit so that clz never sees 0: 70 is 64 + 7 to round up, less the shift.
@@ -191,16 +292,31 @@ static inline int count_trailing_nonzeros(uint64_t x) {
 }
 
 /**
- * The 128-bit significand of 10^k, for `k` from `pow10::POW10_MIN` to `pow10::POW10_MAX`. Ported from Żmij's
- * get_pow10_significand.
+ * The 128-bit significand of a power of ten.
+ *
+ * Parameters:
+ * - `k`: the power, from `pow10::POW10_MIN` to `pow10::POW10_MAX`.
+ *
+ * Returns:
+ * - `pow10::Significand128`: the significand of 10^k.
+ *
+ * See: ported from Żmij's `get_pow10_significand`.
  */
 static inline pow10::Significand128 pow10_significand(int k) {
     return pow10::POW10_SIGNIFICANDS[k - pow10::POW10_MIN];
 }
 
 /**
- * The eight decimal digits of `value`, below 10^8, as bytes holding 0 to 9 in a word, the first digit in its lowest
- * byte, and the number of digits up to the last nonzero one. Ported from Żmij's to_bcd8, its scalar branch.
+ * Splits a number into its eight decimal digits.
+ *
+ * Parameters:
+ * - `value`: the number, below 10^8.
+ *
+ * Returns:
+ * - `uint64_t`: the digits as bytes holding 0 to 9 in a word, the first digit in its lowest byte.
+ * - `int`: the number of digits up to the last nonzero one.
+ *
+ * See: ported from Żmij's `to_bcd8`, its scalar branch.
  */
 static inline (uint64_t, int) to_bcd8(uint64_t value) {
     // Xiang JunBo's three steps, base 10^4, then 100, then 10: each divides by a multiply and a shift and keeps the
@@ -222,8 +338,21 @@ static inline (uint64_t, int) to_bcd8(uint64_t value) {
 
 /**
  * The shortest decimal of the irregular value `bin_sig × 2^bin_exp`, a power of two whose lower neighbour is closer
- * than its upper one: the significand, the decimal exponent, one more digit and whether that digit is needed. The
- * double and float code of Żmij are the same. Ported from the `!regular` branch of Żmij's to_decimal_double.
+ * than its upper one.
+ *
+ * Parameters:
+ * - `bin_sig`: the binary significand.
+ * - `bin_exp`: the binary exponent.
+ *
+ * Returns:
+ * - `int64_t`: the decimal significand.
+ * - `int`: the decimal exponent.
+ * - `int`: one more digit.
+ * - `bool`: whether that digit is needed.
+ *
+ * See: ported from the `!regular` branch of Żmij's `to_decimal_double`.
+ *
+ * The double and float code of Żmij are the same.
  */
 static inline (int64_t, int, int, bool) to_decimal_irregular(uint64_t bin_sig, int bin_exp) {
     int dec_exp = floor_log10_pow2(bin_exp, false);
@@ -250,9 +379,20 @@ static inline (int64_t, int, int, bool) to_decimal_irregular(uint64_t bin_sig, i
 }
 
 /**
- * The shortest decimal of the double `bin_sig × 2^(raw_exp - 1075)`, `bin_sig` with its implicit bit: its 15 or 16
- * digits, the decimal exponent, one more digit and whether that digit is needed. `regular` is false for a power of
- * two whose lower neighbour is closer. Ported from Żmij's to_decimal_double.
+ * The shortest decimal of the double `bin_sig × 2^(raw_exp - 1075)`.
+ *
+ * Parameters:
+ * - `bin_sig`: the significand, with its implicit bit.
+ * - `raw_exp`: the biased exponent.
+ * - `regular`: false for a power of two whose lower neighbour is closer.
+ *
+ * Returns:
+ * - `int64_t`: its 15 or 16 digits.
+ * - `int`: the decimal exponent.
+ * - `int`: one more digit.
+ * - `bool`: whether that digit is needed.
+ *
+ * See: ported from Żmij's `to_decimal_double`.
  */
 static inline (int64_t, int, int, bool) to_decimal_double(uint64_t bin_sig, int raw_exp, bool regular) {
     int bin_exp = raw_exp - 1075;    // 1075: the exponent bias 1023 plus the 52 significand bits
@@ -288,8 +428,20 @@ static inline (int64_t, int, int, bool) to_decimal_double(uint64_t bin_sig, int 
 }
 
 /**
- * The shortest decimal of the float `bin_sig × 2^(raw_exp - 150)`, as `to_decimal_double`, with 7 or 8 digits and one
- * 64-bit multiply. Ported from Żmij's to_decimal_float.
+ * The shortest decimal of the float `bin_sig × 2^(raw_exp - 150)`, as `to_decimal_double`, with one 64-bit multiply.
+ *
+ * Parameters:
+ * - `bin_sig`: the significand, with its implicit bit.
+ * - `raw_exp`: the biased exponent.
+ * - `regular`: false for a power of two whose lower neighbour is closer.
+ *
+ * Returns:
+ * - `int64_t`: its 7 or 8 digits.
+ * - `int`: the decimal exponent.
+ * - `int`: one more digit.
+ * - `bool`: whether that digit is needed.
+ *
+ * See: ported from Żmij's `to_decimal_float`.
  */
 static inline (int64_t, int, int, bool) to_decimal_float(uint32_t bin_sig, int raw_exp, bool regular) {
     int bin_exp = raw_exp - 150;    // 150: the exponent bias 127 plus the 23 significand bits
@@ -322,7 +474,21 @@ static inline (int64_t, int, int, bool) to_decimal_float(uint32_t bin_sig, int r
     return integral, dec_exp, digit, round_up + round_down == 0;
 }
 
-/** `to_decimal_double`, or `to_decimal_float` when `bits` is 32. */
+/**
+ * `to_decimal_double`, or `to_decimal_float` when `bits` is 32.
+ *
+ * Parameters:
+ * - `bin_sig`: the significand, with its implicit bit.
+ * - `raw_exp`: the biased exponent.
+ * - `regular`: false for a power of two whose lower neighbour is closer.
+ * - `bits`: 64 for a double, 32 for a float.
+ *
+ * Returns:
+ * - `int64_t`: the digits.
+ * - `int`: the decimal exponent.
+ * - `int`: one more digit.
+ * - `bool`: whether that digit is needed.
+ */
 static inline (int64_t, int, int, bool) to_decimal_of(uint64_t bin_sig, int raw_exp, bool regular, int bits) {
     if (bits == 64) {
         return to_decimal_double(bin_sig, raw_exp, regular);
@@ -333,7 +499,21 @@ static inline (int64_t, int, int, bool) to_decimal_of(uint64_t bin_sig, int raw_
 
 /**
  * The shortest decimal of the finite, nonzero value with these bits, as `to_decimal_double` gives it; a subnormal's is
- * scaled to as many digits as a normal value's, below `threshold`. Ported from Żmij's do_write, its subnormal branch.
+ * scaled to as many digits as a normal value's.
+ *
+ * Parameters:
+ * - `bin_sig`: the stored significand bits, without the implicit bit.
+ * - `raw_exp`: the biased exponent, 0 for a subnormal.
+ * - `bits`: 64 for a double, 32 for a float.
+ * - `threshold`: a subnormal's significand is scaled by 10 while it is below `threshold`.
+ *
+ * Returns:
+ * - `int64_t`: the digits.
+ * - `int`: the decimal exponent.
+ * - `int`: one more digit.
+ * - `bool`: whether that digit is needed.
+ *
+ * See: ported from Żmij's `do_write`, its subnormal branch.
  */
 static inline (int64_t, int, int, bool) to_decimal(uint64_t bin_sig, int raw_exp, int bits, uint64_t threshold) {
     if (raw_exp != 0) {
@@ -357,9 +537,21 @@ static inline (int64_t, int, int, bool) to_decimal(uint64_t bin_sig, int raw_exp
 }
 
 /**
- * Writes the digits of `sig` and then `last_digit` as text into `digits`, 24 bytes, and returns where the significant
- * ones start and their count; every byte after them, up to `digits[23]`, is '0'. Ported from Żmij's
- * to_digits_double and to_digits_float.
+ * Writes the digits of `sig` and then `last_digit` as text into `digits`.
+ *
+ * Parameters:
+ * - `digits`: 24 bytes for the text; every byte after the significant digits, up to `digits[23]`, is `'0'`.
+ * - `sig`: the significand.
+ * - `last_digit`: the digit after those of `sig`.
+ * - `has_last_digit`: whether `last_digit` is needed.
+ * - `extra_digit`: whether `sig` has the extra digit, 16 or 8 rather than 15 or 7.
+ * - `bits`: 64 for a double, 32 for a float.
+ *
+ * Returns:
+ * - `int`: where the significant digits start in `digits`.
+ * - `int`: their count.
+ *
+ * See: ported from Żmij's `to_digits_double` and `to_digits_float`.
  */
 static inline (int, int) significant_digits(char *digits, int64_t sig, int last_digit, bool has_last_digit,
                                             bool extra_digit, int bits) {
@@ -391,8 +583,16 @@ static inline (int, int) significant_digits(char *digits, int64_t sig, int last_
 }
 
 /**
- * Writes `e`, a sign and the exponent `exp10` in at least two digits at `p`, as C's `%e` does; returns the end. Ported
- * from Żmij's write_exp.
+ * Writes `e`, a sign and an exponent in at least two digits, as C's `%e` does.
+ *
+ * Parameters:
+ * - `p`: where the text goes.
+ * - `exp10`: the exponent.
+ *
+ * Returns:
+ * - `char *`: the end of the text.
+ *
+ * See: ported from Żmij's `write_exp`.
  */
 static inline char *write_exponent(char *p, int exp10) {
     p[0] = 'e';
@@ -407,9 +607,17 @@ static inline char *write_exponent(char *p, int exp10) {
 }
 
 /**
- * Writes the `n` digits at `digits`, the first of exponent `exp10`, as text at `out`, then a null, and returns the
- * length: fixed when `-4 <= exp10 < fixed_limit`, else scientific. `digits` holds '0' after them, through
- * `digits[16]`, the last byte a copy reads.
+ * Writes digits as text, then a null: fixed when `-4 <= exp10 < fixed_limit`, else scientific.
+ *
+ * Parameters:
+ * - `out`: where the text goes.
+ * - `digits`: the digits, holding `'0'` after them through `digits[16]`, the last byte a copy reads.
+ * - `n`: the number of digits.
+ * - `exp10`: the exponent of the first digit.
+ * - `fixed_limit`: the least exponent written scientific above the fixed range.
+ *
+ * Returns:
+ * - `size_t`: the length of the text.
  */
 static inline size_t lay_out(char *out, const char *digits, int n, int exp10, int fixed_limit) {
     // -4: the lowest exponent %g writes fixed. Each copy ends at digits[16]: 17 digits, the most a shortest double has.
@@ -440,8 +648,19 @@ static inline size_t lay_out(char *out, const char *digits, int n, int exp10, in
 }
 
 /**
- * Writes the shortest decimal of the float or double with these fields at `out`, then a null, and returns the
- * length; `bits` is 64 for a double and 32 for a float. Ported from Żmij's do_write, but for the layout.
+ * Writes the shortest decimal of the float or double with these fields, then a null.
+ *
+ * Parameters:
+ * - `out`: where the text goes.
+ * - `bin_sig`: the stored significand bits.
+ * - `raw_exp`: the biased exponent.
+ * - `negative`: whether the sign bit is set.
+ * - `bits`: 64 for a double and 32 for a float.
+ *
+ * Returns:
+ * - `size_t`: the length of the text.
+ *
+ * See: ported from Żmij's `do_write`, but for the layout.
  */
 static inline size_t write_shortest(char *out, uint64_t bin_sig, int raw_exp, bool negative, int bits) {
     out[0] = '-';
@@ -479,12 +698,19 @@ static inline size_t write_shortest(char *out, uint64_t bin_sig, int raw_exp, bo
 }
 
 /**
- * Writes the shortest decimal that reads back as `value`, the closest such, at `out`, at most 24 bytes, then a null
- * byte, and returns the length without the null: fixed below 10^16 and from 10^-4, else with an exponent, and `nan`,
- * `inf` or `0` with `-` when the sign bit is set. `out` must have room for `BUFFER_SIZE` bytes; those after the null
- * may change. It costs the bit split; for a normal value, two 64×64→128-bit multiplies against a 10,672-byte table of
- * powers of ten, one more by 10, and a few compares; the digits by three multiplies per 8 of them; copies of at most 17
- * bytes; a subnormal adds a multiply by 10 per digit it lacks.
+ * Writes the shortest decimal that reads back as a number, the closest such, at most 24 bytes, then a null byte: fixed
+ * below 10^16 and from 10^-4, else with an exponent, and `nan`, `inf` or `0` with `-` when the sign bit is set.
+ *
+ * Parameters:
+ * - `out`: where the text goes; it must have room for `BUFFER_SIZE` bytes, and those after the null may change.
+ * - `value`: the number.
+ *
+ * Returns:
+ * - `size_t`: the length of the text, without the null.
+ *
+ * It costs the bit split; for a normal value, two 64×64→128-bit multiplies against a 10,672-byte table of powers of
+ * ten, one more by 10, and a few compares; the digits by three multiplies per 8 of them; copies of at most 17 bytes; a
+ * subnormal adds a multiply by 10 per digit it lacks.
  */
 size_t format_double(char *out, double value) {
     uint64_t bits;
@@ -495,9 +721,16 @@ size_t format_double(char *out, double value) {
 }
 
 /**
- * `format_double` for a float: at most 15 bytes, then a null byte, fixed below 10^8 and from 10^-4. `out` must have
- * room for `BUFFER_SIZE` bytes; those after the null may change. It costs as `format_double`, with one 64×64→128-bit
- * multiply against the table and a 64-bit one by 10.
+ * `format_double` for a float: at most 15 bytes, then a null byte, fixed below 10^8 and from 10^-4.
+ *
+ * Parameters:
+ * - `out`: where the text goes; it must have room for `BUFFER_SIZE` bytes, and those after the null may change.
+ * - `value`: the number.
+ *
+ * Returns:
+ * - `size_t`: the length of the text, without the null.
+ *
+ * It costs as `format_double`, with one 64×64→128-bit multiply against the table and a 64-bit one by 10.
  */
 size_t format_float(char *out, float value) {
     uint32_t bits;
@@ -508,8 +741,16 @@ size_t format_float(char *out, float value) {
 }
 
 /**
- * Appends `format_int`'s text of `value` to `s`: `String::append`'s `Error`, with `s` unchanged on failure. It costs
- * `format_int` into a buffer on the stack, then `String::append`, which allocates only to grow, doubling.
+ * Appends `format_int`'s text of a number to a string.
+ *
+ * Parameters:
+ * - `s`: the string to append to.
+ * - `value`: the number.
+ *
+ * Returns:
+ * - `Error`: `String::append`'s `Error`, with `s` unchanged on failure.
+ *
+ * It costs `format_int` into a buffer on the stack, then `String::append`, which allocates only to grow, doubling.
  */
 inline Error append_int(String *s, int64_t value) {
     char text[BUFFER_SIZE];
@@ -519,8 +760,16 @@ inline Error append_int(String *s, int64_t value) {
 }
 
 /**
- * Appends `format_uint`'s text of `value` to `s`: `String::append`'s `Error`, with `s` unchanged on failure. It costs
- * `format_uint` into a buffer on the stack, then `String::append`, which allocates only to grow, doubling.
+ * Appends `format_uint`'s text of a number to a string.
+ *
+ * Parameters:
+ * - `s`: the string to append to.
+ * - `value`: the number.
+ *
+ * Returns:
+ * - `Error`: `String::append`'s `Error`, with `s` unchanged on failure.
+ *
+ * It costs `format_uint` into a buffer on the stack, then `String::append`, which allocates only to grow, doubling.
  */
 inline Error append_uint(String *s, uint64_t value) {
     char text[BUFFER_SIZE];
@@ -530,8 +779,16 @@ inline Error append_uint(String *s, uint64_t value) {
 }
 
 /**
- * Appends `format_double`'s text of `value` to `s`: `String::append`'s `Error`, with `s` unchanged on failure. It costs
- * `format_double` into a buffer on the stack, then `String::append`, which allocates only to grow, doubling.
+ * Appends `format_double`'s text of a number to a string.
+ *
+ * Parameters:
+ * - `s`: the string to append to.
+ * - `value`: the number.
+ *
+ * Returns:
+ * - `Error`: `String::append`'s `Error`, with `s` unchanged on failure.
+ *
+ * It costs `format_double` into a buffer on the stack, then `String::append`, which allocates only to grow, doubling.
  */
 inline Error append_double(String *s, double value) {
     char text[BUFFER_SIZE];
@@ -541,8 +798,16 @@ inline Error append_double(String *s, double value) {
 }
 
 /**
- * Appends `format_float`'s text of `value` to `s`: `String::append`'s `Error`, with `s` unchanged on failure. It costs
- * `format_float` into a buffer on the stack, then `String::append`, which allocates only to grow, doubling.
+ * Appends `format_float`'s text of a number to a string.
+ *
+ * Parameters:
+ * - `s`: the string to append to.
+ * - `value`: the number.
+ *
+ * Returns:
+ * - `Error`: `String::append`'s `Error`, with `s` unchanged on failure.
+ *
+ * It costs `format_float` into a buffer on the stack, then `String::append`, which allocates only to grow, doubling.
  */
 inline Error append_float(String *s, float value) {
     char text[BUFFER_SIZE];
@@ -558,9 +823,14 @@ inline Error append_float(String *s, float value) {
 static constexpr size_t LITERAL_STEP = 64;
 
 /**
- * The conversion character of the conversion at `p`, just past a `%`, when `Builder::printf` writes it itself: `d`, `i`
- * or `u` after at most one `z` or up to two `l`s, or `c`, `s` or `%` with no modifier, or the `s` of `.*s`. Null for
- * any other form, which `vsnprintf` writes.
+ * Finds the conversion character of a conversion when `Builder::printf` writes it itself: `d`, `i` or `u` after at
+ * most one `z` or up to two `l`s, or `c`, `s` or `%` with no modifier, or the `s` of `.*s`.
+ *
+ * Parameters:
+ * - `p`: the conversion, just past a `%`.
+ *
+ * Returns:
+ * - `const char *`: the conversion character; null for any other form, which `vsnprintf` writes.
  */
 static const char *fast_conversion(const char *p) {
     const char *c = p;
@@ -589,9 +859,16 @@ static const char *fast_conversion(const char *p) {
 }
 
 /**
- * Appends the literal run at `p`, up to the next `%` or the format's end, whole or not at all, and returns where it
- * ends: `Builder::printf`'s path for a run longer than its step, or a builder with less room than one. It is copied
- * while it is scanned, into the room the builder has; a run longer than the room is appended whole, growing once.
+ * Appends the literal run at `p`, up to the next `%` or the format's end, whole or not at all: `Builder::printf`'s
+ * path for a run longer than its step, or a builder with less room than one. It is copied while it is scanned, into
+ * the room the builder has; a run longer than the room is appended whole, growing once.
+ *
+ * Parameters:
+ * - `b`: the builder to append to.
+ * - `p`: the run's first byte.
+ *
+ * Returns:
+ * - `const char *`: where the run ends.
  */
 static const char *append_literal(Builder *b, const char *p) {
     size_t room = b.capacity() - b.len();
@@ -657,8 +934,13 @@ static const char *append_literal_run(Builder *b, const char *p) {
 }
 
 /**
- * Appends the C string `s`, at most `precision` bytes of it unless `precision` is negative, as glibc writes `%s` and
- * `%.*s`. C leaves a null `s` undefined; glibc writes `(null)` when it fits the precision whole, else nothing.
+ * Appends a C string as glibc writes `%s` and `%.*s`.
+ *
+ * Parameters:
+ * - `b`: the builder to append to.
+ * - `s`: the C string. C leaves a null `s` undefined; glibc writes `(null)` when it fits the precision whole, else
+ *   nothing.
+ * - `precision`: at most this many bytes of `s` are appended, unless `precision` is negative.
  */
 static void append_c_text(Builder *b, const char *s, int precision) {
     if (s == nullptr) {
@@ -675,9 +957,14 @@ static void append_c_text(Builder *b, const char *s, int precision) {
 }
 
 /**
- * Appends what `vsnprintf` writes for the rest of a format, from the `%` at `format`, with the arguments `args` has
- * not given yet; called while no failure is kept. It writes into the room the builder has, and a second time, after a
- * growth, when the text does not fit; its failure, EOVERFLOW or EILSEQ, is kept.
+ * Appends what `vsnprintf` writes for the rest of a format; called while no failure is kept. It writes into the room
+ * the builder has, and a second time, after a growth, when the text does not fit; its failure, `EOVERFLOW` or
+ * `EILSEQ`, is kept.
+ *
+ * Parameters:
+ * - `b`: the builder to append to.
+ * - `format`: the rest of the format, from its `%`.
+ * - `args`: the arguments it has not given yet.
  */
 [[gnu::format(printf, 2, 0)]] static void print_rest(Builder *b, const char *format, va_list args) {
     size_t room = b.capacity() - b.len();
@@ -713,10 +1000,14 @@ impl Builder {
     // that a fixed buffer fills to its last byte.
 
     /**
-     * Appends `format_int`'s text of `value`, as `Builder::append` does. Once a failure is kept it appends nothing, and
-     * a growth that fails keeps OUT_OF_MEMORY. With room for `BUFFER_SIZE` bytes it costs `format_int` straight into
-     * the builder's room and an add; near the end of the room, `format_int` into a buffer on the stack and
-     * `Builder::append`.
+     * Appends `format_int`'s text of a number, as `Builder::append` does. Once a failure is kept it appends nothing,
+     * and a growth that fails keeps `OUT_OF_MEMORY`.
+     *
+     * Parameters:
+     * - `value`: the number.
+     *
+     * With room for `BUFFER_SIZE` bytes it costs `format_int` straight into the builder's room and an add; near the
+     * end of the room, `format_int` into a buffer on the stack and `Builder::append`.
      */
     inline void append_int(int64_t value) {
         if (self.capacity() - self.len() < BUFFER_SIZE) {
@@ -734,10 +1025,14 @@ impl Builder {
     }
 
     /**
-     * Appends `format_uint`'s text of `value`, as `Builder::append` does. Once a failure is kept it appends nothing,
-     * and a growth that fails keeps OUT_OF_MEMORY. With room for `BUFFER_SIZE` bytes it costs `format_uint` straight
-     * into the builder's room and an add; near the end of the room, `format_uint` into a buffer on the stack and
-     * `Builder::append`.
+     * Appends `format_uint`'s text of a number, as `Builder::append` does. Once a failure is kept it appends nothing,
+     * and a growth that fails keeps `OUT_OF_MEMORY`.
+     *
+     * Parameters:
+     * - `value`: the number.
+     *
+     * With room for `BUFFER_SIZE` bytes it costs `format_uint` straight into the builder's room and an add; near the
+     * end of the room, `format_uint` into a buffer on the stack and `Builder::append`.
      */
     inline void append_uint(uint64_t value) {
         if (self.capacity() - self.len() < BUFFER_SIZE) {
@@ -755,10 +1050,14 @@ impl Builder {
     }
 
     /**
-     * Appends `format_double`'s text of `value`, as `Builder::append` does. Once a failure is kept it appends nothing,
-     * and a growth that fails keeps OUT_OF_MEMORY. With room for `BUFFER_SIZE` bytes it costs `format_double` straight
-     * into the builder's room and an add; near the end of the room, `format_double` into a buffer on the stack and
-     * `Builder::append`.
+     * Appends `format_double`'s text of a number, as `Builder::append` does. Once a failure is kept it appends nothing,
+     * and a growth that fails keeps `OUT_OF_MEMORY`.
+     *
+     * Parameters:
+     * - `value`: the number.
+     *
+     * With room for `BUFFER_SIZE` bytes it costs `format_double` straight into the builder's room and an add; near the
+     * end of the room, `format_double` into a buffer on the stack and `Builder::append`.
      */
     inline void append_double(double value) {
         if (self.capacity() - self.len() < BUFFER_SIZE) {
@@ -776,10 +1075,14 @@ impl Builder {
     }
 
     /**
-     * Appends `format_float`'s text of `value`, as `Builder::append` does. Once a failure is kept it appends nothing,
-     * and a growth that fails keeps OUT_OF_MEMORY. With room for `BUFFER_SIZE` bytes it costs `format_float` straight
-     * into the builder's room and an add; near the end of the room, `format_float` into a buffer on the stack and
-     * `Builder::append`.
+     * Appends `format_float`'s text of a number, as `Builder::append` does. Once a failure is kept it appends nothing,
+     * and a growth that fails keeps `OUT_OF_MEMORY`.
+     *
+     * Parameters:
+     * - `value`: the number.
+     *
+     * With room for `BUFFER_SIZE` bytes it costs `format_float` straight into the builder's room and an add; near the
+     * end of the room, `format_float` into a buffer on the stack and `Builder::append`.
      */
     inline void append_float(float value) {
         if (self.capacity() - self.len() < BUFFER_SIZE) {
@@ -797,13 +1100,19 @@ impl Builder {
     }
 
     /**
-     * Appends `format` and the arguments after it, the bytes `vsnprintf` writes, unless a failure is kept. It writes
+     * Appends a format and the arguments after it, the bytes `vsnprintf` writes, unless a failure is kept. It writes
      * `%d`, `%i` and `%u`, with at most one `z` or up to two `l`s, and `%c`, `%s`, `%.*s` and `%%` itself, with no flag
      * or width, a null `%s` as glibc does; at any other conversion, `vsnprintf` writes the rest of the format, and its
-     * failure is kept. Each piece, a literal run or a conversion, is appended whole or not at all: OUT_OF_MEMORY is
-     * kept, with the text before the piece, when a growth fails. It costs a scan of the format, copying literal runs
-     * into the builder while it scans; per conversion it reads itself, a `va_arg` and an append; at any other
-     * conversion, `vsnprintf` for the rest of the format, twice when the text does not fit the room.
+     * failure is kept. Each piece, a literal run or a conversion, is appended whole or not at all: `OUT_OF_MEMORY` is
+     * kept, with the text before the piece, when a growth fails.
+     *
+     * Parameters:
+     * - `format`: the format, as C's `printf` reads it.
+     * - `...args`: the arguments its conversions read.
+     *
+     * It costs a scan of the format, copying literal runs into the builder while it scans; per conversion it reads
+     * itself, a `va_arg` and an append; at any other conversion, `vsnprintf` for the rest of the format, twice when the
+     * text does not fit the room.
      */
     [[gnu::format(printf, 2, 3)]] void printf(const char *format, ...args) {
         // The indexes in gnu::format count the hidden self as parameter 1. Every va_arg stays in this function: after
@@ -869,8 +1178,15 @@ impl Writer {
     // Each formats into a buffer on the stack and makes one write.
 
     /**
-     * Writes `format_int`'s text of `value`: the writer's first failure, or success. It costs `format_int` into a
-     * buffer on the stack, then one write: an indirect call.
+     * Writes `format_int`'s text of a number.
+     *
+     * Parameters:
+     * - `value`: the number.
+     *
+     * Returns:
+     * - `Error`: the writer's first failure, or success.
+     *
+     * It costs `format_int` into a buffer on the stack, then one write: an indirect call.
      */
     [[discardable]] inline Error write_int(int64_t value) const {
         char text[BUFFER_SIZE];
@@ -879,8 +1195,15 @@ impl Writer {
     }
 
     /**
-     * Writes `format_uint`'s text of `value`: the writer's first failure, or success. It costs `format_uint` into a
-     * buffer on the stack, then one write: an indirect call.
+     * Writes `format_uint`'s text of a number.
+     *
+     * Parameters:
+     * - `value`: the number.
+     *
+     * Returns:
+     * - `Error`: the writer's first failure, or success.
+     *
+     * It costs `format_uint` into a buffer on the stack, then one write: an indirect call.
      */
     [[discardable]] inline Error write_uint(uint64_t value) const {
         char text[BUFFER_SIZE];
@@ -889,8 +1212,15 @@ impl Writer {
     }
 
     /**
-     * Writes `format_double`'s text of `value`: the writer's first failure, or success. It costs `format_double` into a
-     * buffer on the stack, then one write: an indirect call.
+     * Writes `format_double`'s text of a number.
+     *
+     * Parameters:
+     * - `value`: the number.
+     *
+     * Returns:
+     * - `Error`: the writer's first failure, or success.
+     *
+     * It costs `format_double` into a buffer on the stack, then one write: an indirect call.
      */
     [[discardable]] inline Error write_double(double value) const {
         char text[BUFFER_SIZE];
@@ -899,8 +1229,15 @@ impl Writer {
     }
 
     /**
-     * Writes `format_float`'s text of `value`: the writer's first failure, or success. It costs `format_float` into a
-     * buffer on the stack, then one write: an indirect call.
+     * Writes `format_float`'s text of a number.
+     *
+     * Parameters:
+     * - `value`: the number.
+     *
+     * Returns:
+     * - `Error`: the writer's first failure, or success.
+     *
+     * It costs `format_float` into a buffer on the stack, then one write: an indirect call.
      */
     [[discardable]] inline Error write_float(float value) const {
         char text[BUFFER_SIZE];
@@ -914,7 +1251,15 @@ impl Writer {
 // the type cannot hold; the integer parsers give error::INVALID_RADIX for a base outside 2 to 36. The integers are
 // Cove's own code, but for base 10's eight-digit step, fast_float's `is_eight_digits` and `parse_eight_digits` below.
 
-/** `c`'s value as a digit of a base up to 36, the letters in either case, or `UINT32_MAX`, above any base, for none. */
+/**
+ * Reads a character as a digit of a base up to 36, the letters in either case.
+ *
+ * Parameters:
+ * - `c`: the character.
+ *
+ * Returns:
+ * - `uint32_t`: its value as a digit, or `UINT32_MAX`, above any base, for none.
+ */
 static inline uint32_t digit_value(char c) {
     uint32_t decimal = (uint32_t)(unsigned char)c - '0';
     uint32_t letter = ((uint32_t)(unsigned char)c | 0x20) - 'a';    // 0x20: the bit that lowercases an ASCII letter
@@ -922,7 +1267,17 @@ static inline uint32_t digit_value(char c) {
     return decimal < 10 ? decimal : letter < 26 ? letter + 10 : UINT32_MAX;    // ten digits, then 26 letters
 }
 
-/** The eight bytes at `p` as one word, the first in its lowest byte. Ported from fast_float's read8_to_u64. */
+/**
+ * Reads eight bytes as one word, the first in its lowest byte.
+ *
+ * Parameters:
+ * - `p`: the eight bytes.
+ *
+ * Returns:
+ * - `uint64_t`: the word.
+ *
+ * See: ported from fast_float's `read8_to_u64`.
+ */
 static inline uint64_t read_eight(const char *p) {
     uint64_t v;
     memcpy(&v, p, sizeof(v));    // little-endian, which this module's static_assert requires
@@ -930,15 +1285,32 @@ static inline uint64_t read_eight(const char *p) {
     return v;
 }
 
-/** Whether all eight bytes of `v` are ASCII digits. Ported from fast_float's is_made_of_eight_digits_fast. */
+/**
+ * Tests the eight bytes of a word for ASCII digits.
+ *
+ * Parameters:
+ * - `v`: the word.
+ *
+ * Returns:
+ * - `bool`: whether all eight bytes of `v` are ASCII digits.
+ *
+ * See: ported from fast_float's `is_made_of_eight_digits_fast`.
+ */
 static inline bool is_eight_digits(uint64_t v) {
     // credit @aqrit: adding 0x46 carries a byte above '9' into its top bit, subtracting 0x30 borrows one below '0'.
     return (((v + 0x4646464646464646) | (v - 0x3030303030303030)) & 0x8080808080808080) == 0;
 }
 
 /**
- * The value of the eight ASCII digits in `v`, the first in its lowest byte.
- * Ported from fast_float's parse_eight_digits_unrolled.
+ * The value of eight ASCII digits in a word.
+ *
+ * Parameters:
+ * - `v`: the digits, the first in its lowest byte.
+ *
+ * Returns:
+ * - `uint32_t`: their value.
+ *
+ * See: ported from fast_float's `parse_eight_digits_unrolled`.
  */
 static inline uint32_t parse_eight_digits(uint64_t v) {
     // credit @aqrit: digit pairs, then groups of four, then all eight, each step one multiply.
@@ -953,10 +1325,18 @@ static inline uint32_t parse_eight_digits(uint64_t v) {
 }
 
 /**
- * The number all of `text` spells in digits of `base`, if it is at most `limit`. INVALID_RADIX for a base outside 2 to
- * 36, before the text is read. INVALID_NUMBER for an empty text or a character that is no digit, and it wins over
- * OUT_OF_RANGE for a number above `limit`; the value is 0 on failure. Base 10 with 1 to 19 digits, which cannot pass
- * `UINT64_MAX`, reads eight digits a step and compares with `limit` once, at the end.
+ * The number all of `text` spells in digits of `base`, if it is at most `limit`. Base 10 with 1 to 19 digits, which
+ * cannot pass `UINT64_MAX`, reads eight digits a step and compares with `limit` once, at the end.
+ *
+ * Parameters:
+ * - `text`: the digits.
+ * - `base`: the base.
+ * - `limit`: the largest number accepted.
+ *
+ * Returns:
+ * - `uint64_t`: the number; 0 on failure.
+ * - `Error`: `INVALID_RADIX` for a base outside 2 to 36, before the text is read. `INVALID_NUMBER` for an empty text
+ *   or a character that is no digit, and it wins over `OUT_OF_RANGE` for a number above `limit`.
  */
 static (uint64_t, Error) parse_digits(Str text, int base, uint64_t limit) {
     if (base < 2 || base > 36) {    // 36: ten digits and 26 letters, as digit_value reads them
@@ -1012,13 +1392,22 @@ static (uint64_t, Error) parse_digits(Str text, int base, uint64_t limit) {
 }
 
 /**
- * The integer that all of `text` spells in `base`, 2 to 36, the digits past 9 letters in either case, with no sign
- * and no prefix. INVALID_NUMBER for any other text, OUT_OF_RANGE for a number above `UINT64_MAX`; the value is 0 on
- * failure. A base outside 2 to 36 fails an assert; without asserts it gives INVALID_RADIX (the radix is the
- * base), whatever the text. It costs one pass; in base 10 with 1 to 19 digits, eight digits per step while eight are
- * left and all are digits (SWAR: a test and three multiplies), then per digit a test, a multiply and an add, and one
- * compare with the limit at the end; in other bases and longer texts, per digit a digit test and a 64×64→128-bit
- * multiply-add; no allocation or locale; a compare of the base, and the base `assert` in builds with asserts.
+ * The integer that all of a text spells in a base, with no sign and no prefix.
+ *
+ * Parameters:
+ * - `text`: the digits, those past 9 letters in either case.
+ * - `base`: the base, 2 to 36. A base outside 2 to 36 fails an assert; without asserts it gives `INVALID_RADIX` (the
+ *   radix is the base), whatever the text.
+ *
+ * Returns:
+ * - `uint64_t`: the integer; 0 on failure.
+ * - `Error`: `INVALID_NUMBER` for any other text, `OUT_OF_RANGE` for a number above `UINT64_MAX`, and without asserts
+ *   `INVALID_RADIX` for a base outside 2 to 36.
+ *
+ * It costs one pass; in base 10 with 1 to 19 digits, eight digits per step while eight are left and all are digits
+ * (SWAR: a test and three multiplies), then per digit a test, a multiply and an add, and one compare with the limit at
+ * the end; in other bases and longer texts, per digit a digit test and a 64×64→128-bit multiply-add; no allocation or
+ * locale; a compare of the base, and the base `assert` in builds with asserts.
  */
 (uint64_t, Error) parse_uint(Str text, int base) {
     assert(base >= 2 && base <= 36);    // debug builds only; 36: ten digits and 26 letters
@@ -1027,9 +1416,17 @@ static (uint64_t, Error) parse_digits(Str text, int base, uint64_t limit) {
 }
 
 /**
- * The integer that all of `text` spells in `base`, 2 to 36: an optional `-`, then digits, the letters in either case.
- * INVALID_NUMBER for any other text, OUT_OF_RANGE for a number outside int64_t; the value is 0 on failure. A base
- * outside 2 to 36 is as for parse_uint. It costs `parse_uint`'s work plus a sign test.
+ * The integer that all of a text spells in a base: an optional `-`, then digits, the letters in either case.
+ *
+ * Parameters:
+ * - `text`: the text.
+ * - `base`: the base, 2 to 36; a base outside 2 to 36 is as for `parse_uint`.
+ *
+ * Returns:
+ * - `int64_t`: the integer; 0 on failure.
+ * - `Error`: `INVALID_NUMBER` for any other text, `OUT_OF_RANGE` for a number outside `int64_t`.
+ *
+ * It costs `parse_uint`'s work plus a sign test.
  */
 (int64_t, Error) parse_int(Str text, int base) {
     assert(base >= 2 && base <= 36);    // debug builds only; 36: ten digits and 26 letters
@@ -1058,44 +1455,60 @@ static constexpr int64_t EXPONENT_LIMIT = (int64_t)1 << 59;
 
 /**
  * What parsing needs of one binary floating type, `DOUBLE_FORMAT` or `FLOAT_FORMAT`, its fields named as fast_float
- * names them. Internal to parsing. Ported from fast_float's binary_format.
+ * names them. Internal to parsing.
+ *
+ * See: ported from fast_float's `binary_format`.
  */
 struct _FloatFormat {
-    int mantissa_bits;            // the significand's stored bits: mantissa_explicit_bits
+    int mantissa_bits;            // the significand's stored bits: `mantissa_explicit_bits`
     int minimum_exponent;         // the exponent bias, negated
     int infinite_power;           // the biased exponent of the infinities and NaNs
     int sign_index;               // the bit of the sign
     int smallest_power_of_ten;    // w × 10^q rounds to zero for every q below it and every 19-digit w
     int largest_power_of_ten;     // and to infinity for every q above it and every w but 0
-    int min_round_to_even;        // the least q for which w × 10^q can be halfway: min_exponent_round_to_even
-    int max_round_to_even;        // the largest such q: max_exponent_round_to_even
+    int min_round_to_even;        // the least q for which w × 10^q can be halfway: `min_exponent_round_to_even`
+    int max_round_to_even;        // the largest such q: `max_exponent_round_to_even`
 }
 
-/** fast_float's binary_format<double>. */
+/** fast_float's `binary_format<double>`. */
 static const _FloatFormat DOUBLE_FORMAT = { 52, -1023, 0x7FF, 63, -342, 308, -4, 23 };
 
-/** fast_float's binary_format<float>. */
+/** fast_float's `binary_format<float>`. */
 static const _FloatFormat FLOAT_FORMAT = { 23, -127, 0xFF, 31, -64, 38, -17, 10 };
 
-/** A decimal as scan_decimal reads it, internal: while `!many_digits`, its value is `mantissa × 10^exponent`. */
+/** A decimal as `scan_decimal` reads it, internal: while `!many_digits`, its value is `mantissa × 10^exponent`. */
 struct _DecimalText {
     uint64_t mantissa;     // the significand's digits, at most its first 19 significant ones
-    int64_t exponent;      // the power of ten of mantissa's last digit
+    int64_t exponent;      // the power of ten of `mantissa`'s last digit
     int64_t exp_number;    // the exponent written after `e`, 0 without one
     Str integer;           // the digits before the point
     Str fraction;          // the digits after it
     bool negative;         // the text starts with `-`
-    bool many_digits;      // more than 19 significant digits, so mantissa is truncated
+    bool many_digits;      // more than 19 significant digits, so `mantissa` is truncated
 }
 
-/** Digit `i` of `d`'s integer digits followed by its fraction digits. */
+/**
+ * One digit of a decimal's integer digits followed by its fraction digits.
+ *
+ * Parameters:
+ * - `d`: the decimal.
+ * - `i`: the digit's index, counted over both.
+ *
+ * Returns:
+ * - `char`: digit `i`.
+ */
 static inline char digit_at(const _DecimalText *d, size_t i) {
     return i < d.integer.len ? d.integer.data[i] : d.fraction.data[i - d.integer.len];
 }
 
 /**
- * Sets `d`'s mantissa to its first 19 significant digits and its exponent to the power of ten of the last of them, for
- * a text with more. Ported from fast_float's parse_number_string_impl, its `digit_count > 19` block.
+ * Sets a decimal's mantissa to its first 19 significant digits and its exponent to the power of ten of the last of
+ * them.
+ *
+ * Parameters:
+ * - `d`: the decimal, of a text with more than 19 significant digits.
+ *
+ * See: ported from fast_float's `parse_number_string_impl`, its `digit_count > 19` block.
  */
 static void truncate_mantissa(_DecimalText *d) {
     uint64_t smallest = POWERS_OF_TEN[MAX_MANTISSA_DIGITS - 1];    // the least number of 19 digits
@@ -1113,9 +1526,17 @@ static void truncate_mantissa(_DecimalText *d) {
 }
 
 /**
- * `text` read as `["-"] (digits ["." [digits]] | "." digits) [("e" | "E") ["+" | "-"] digits]`, and whether all of it
- * reads so. Ported from fast_float's parse_number_string_impl, its general format, with the integer part's loop
- * unrolled no more and the four-digit step left out.
+ * Reads a text as `["-"] (digits ["." [digits]] | "." digits) [("e" | "E") ["+" | "-"] digits]`.
+ *
+ * Parameters:
+ * - `text`: the text.
+ *
+ * Returns:
+ * - `_DecimalText`: the decimal read.
+ * - `bool`: whether all of `text` reads so.
+ *
+ * See: ported from fast_float's `parse_number_string_impl`, its general format, with the integer part's loop unrolled
+ * no more and the four-digit step left out.
  */
 static (_DecimalText, bool) scan_decimal(Str text) {
     if (text.len == 0) {    // null + 0 and null - null are undefined in C23, and an empty view's data may be null
@@ -1197,8 +1618,15 @@ static (_DecimalText, bool) scan_decimal(Str text) {
 }
 
 /**
- * `floor(q × log2(10)) + 63` for `q` from -400 to 350, through a shift of a non-negative value.
- * Ported from fast_float's detail::power.
+ * `floor(q × log2(10)) + 63`, through a shift of a non-negative value.
+ *
+ * Parameters:
+ * - `q`: the power of ten, from -400 to 350.
+ *
+ * Returns:
+ * - `int32_t`: `floor(q × log2(10)) + 63`.
+ *
+ * See: ported from fast_float's `detail::power`.
  */
 static inline int32_t power(int32_t q) {
     // 152170 + 65536 is log2(10) × 2^16; the bias 2048 × 65536 keeps the shifted value non-negative and is removed.
@@ -1206,9 +1634,19 @@ static inline int32_t power(int32_t q) {
 }
 
 /**
- * The high 128 bits of `w × 5^q`, as their high and low words, exact enough for `precision_bits` bits of result: the
- * second multiply only when the first leaves those bits undecided.
- * Ported from fast_float's compute_product_approximation.
+ * The high 128 bits of `w × 5^q`, exact enough for `precision_bits` bits of result: the second multiply only when the
+ * first leaves those bits undecided.
+ *
+ * Parameters:
+ * - `q`: the power of five.
+ * - `w`: the factor.
+ * - `precision_bits`: the bits of result that must be exact.
+ *
+ * Returns:
+ * - `uint64_t`: the high word of the high 128 bits.
+ * - `uint64_t`: their low word.
+ *
+ * See: ported from fast_float's `compute_product_approximation`.
  */
 static inline (uint64_t, uint64_t) product_approximation(int64_t q, uint64_t w, int precision_bits) {
     pow10::Significand128 s = pow10_significand((int)q);    // 10^q's significand is 5^q's
@@ -1228,10 +1666,20 @@ static inline (uint64_t, uint64_t) product_approximation(int64_t q, uint64_t w, 
 }
 
 /**
- * `w × 10^q` rounded to the type `f` describes, half to even, as its stored significand and biased exponent: zero, a
- * subnormal, a normal value or infinity. Correct for every `w` up to 19 digits (Mushtak and Lemire, "Fast Number
- * Parsing Without Fallback", 2023, checked by fast_float's script/mushtak_lemire.py).
- * Ported from fast_float's compute_float, without its float16_t branch.
+ * Rounds `w × 10^q` to the type `f` describes, half to even: zero, a subnormal, a normal value or infinity. It is
+ * correct for every `w` up to 19 digits (Mushtak and Lemire, "Fast Number Parsing Without Fallback", 2023, checked by
+ * fast_float's `script/mushtak_lemire.py`).
+ *
+ * Parameters:
+ * - `q`: the power of ten.
+ * - `w`: the decimal significand.
+ * - `f`: the type.
+ *
+ * Returns:
+ * - `uint64_t`: the stored significand.
+ * - `int32_t`: the biased exponent.
+ *
+ * See: ported from fast_float's `compute_float`, without its `float16_t` branch.
  */
 static (uint64_t, int32_t) eisel_lemire(int64_t q, uint64_t w, const _FloatFormat *f) {
     if (w == 0 || q < f.smallest_power_of_ten) {
@@ -1288,7 +1736,7 @@ static (uint64_t, int32_t) eisel_lemire(int64_t q, uint64_t w, const _FloatForma
     return mantissa, power2;
 }
 
-/** A _Big's limbs: exact_bits' operands stay below 2,553 bits, 40 limbs, and a shift writes one more. */
+/** A `_Big`'s limbs: `exact_bits`' operands stay below 2,553 bits, 40 limbs, and a shift writes one more. */
 static constexpr size_t BIG_LIMBS = 41;
 
 /** A natural number of the exact path, internal: least significant limb first, its top limb never 0, and 0 has none. */
@@ -1305,14 +1753,26 @@ static const uint64_t POWERS_OF_FIVE[28] = {
     7450580596923828125u,
 };
 
-/** Drops `b`'s zero top limbs. */
+/**
+ * Drops a number's zero top limbs.
+ *
+ * Parameters:
+ * - `b`: the number.
+ */
 static inline void big_trim(_Big *b) {
     while (b.len > 0 && b.limbs[b.len - 1] == 0) {
         b.len--;
     }
 }
 
-/** Sets `b` to `b × m + a`. */
+/**
+ * Sets `b` to `b × m + a`.
+ *
+ * Parameters:
+ * - `b`: the number.
+ * - `m`: the multiplier.
+ * - `a`: the addend.
+ */
 static void big_mul_add(_Big *b, uint64_t m, uint64_t a) {
     uint64_t carry = a;
 
@@ -1328,7 +1788,13 @@ static void big_mul_add(_Big *b, uint64_t m, uint64_t a) {
     }
 }
 
-/** Sets `b` to `b × 5^k`, `k >= 0`, 27 powers per step. */
+/**
+ * Sets `b` to `b × 5^k`, 27 powers per step.
+ *
+ * Parameters:
+ * - `b`: the number.
+ * - `k`: the power of five, `k >= 0`.
+ */
 static void big_mul_pow5(_Big *b, int64_t k) {
     for (; k >= 27; k -= 27) {    // 5^27, the largest power of five a limb holds
         big_mul_add(b, POWERS_OF_FIVE[27], 0);
@@ -1337,7 +1803,13 @@ static void big_mul_pow5(_Big *b, int64_t k) {
     big_mul_add(b, POWERS_OF_FIVE[k], 0);
 }
 
-/** Sets `b` to `b × 2^bits`, `bits >= 0`. */
+/**
+ * Sets `b` to `b × 2^bits`.
+ *
+ * Parameters:
+ * - `b`: the number.
+ * - `bits`: the shift, `bits >= 0`.
+ */
 static void big_shift_left(_Big *b, int64_t bits) {
     size_t words = (size_t)bits / 64;    // 64: the bits of a limb
     int shift = (int)(bits % 64);
@@ -1355,7 +1827,16 @@ static void big_shift_left(_Big *b, int64_t bits) {
     big_trim(b);
 }
 
-/** -1, 0 or 1 as `a` is below, equal to or above `b`. */
+/**
+ * Compares two numbers.
+ *
+ * Parameters:
+ * - `a`: one number.
+ * - `b`: the other.
+ *
+ * Returns:
+ * - `int`: -1, 0 or 1 as `a` is below, equal to or above `b`.
+ */
 static int big_compare(const _Big *a, const _Big *b) {
     if (a.len != b.len) {
         return a.len > b.len ? 1 : -1;
@@ -1370,7 +1851,15 @@ static int big_compare(const _Big *a, const _Big *b) {
     return 0;
 }
 
-/** Whether a digit of `digits` is not 0, eight at a time where it can. */
+/**
+ * Tests digits for one that is not 0, eight at a time where it can.
+ *
+ * Parameters:
+ * - `digits`: the digits.
+ *
+ * Returns:
+ * - `bool`: whether a digit of `digits` is not 0.
+ */
 static bool has_nonzero_digit(Str digits) {
     size_t i = 0;
 
@@ -1391,7 +1880,15 @@ static bool has_nonzero_digit(Str digits) {
 
 /**
  * Sets `n` to the number the first `taken` digits of `d` spell, its integer digits followed by its fraction digits,
- * 19 per step into `n` and eight at a time where it can. Returns whether a digit after them is not 0.
+ * 19 per step into `n` and eight at a time where it can.
+ *
+ * Parameters:
+ * - `n`: the number to set.
+ * - `d`: the decimal.
+ * - `taken`: how many digits to read.
+ *
+ * Returns:
+ * - `bool`: whether a digit after them is not 0.
  */
 static bool read_digits(_Big *n, const _DecimalText *d, size_t taken) {
     size_t from_integer = taken < d.integer.len ? taken : d.integer.len;
@@ -1429,9 +1926,16 @@ static bool read_digits(_Big *n, const _DecimalText *d, size_t taken) {
 }
 
 /**
- * `d`'s value rounded to the type `f` describes, half to even, exactly, as its bits without the sign, for a value that
- * rounds to `below` or to the next value up, `below + 1`: its digits compared with the halfway point between the two,
- * the comparison fast_float's digit_comp makes, written anew.
+ * Rounds `d`'s value to the type `f` describes, half to even, exactly: its digits compared with the halfway point
+ * between `below` and the next value up, the comparison fast_float's `digit_comp` makes, written anew.
+ *
+ * Parameters:
+ * - `d`: the decimal.
+ * - `below`: the bits of the value below, for a value that rounds to `below` or to the next value up, `below + 1`.
+ * - `f`: the type.
+ *
+ * Returns:
+ * - `uint64_t`: the value's bits, without the sign.
  */
 [[gnu::cold, gnu::noinline]] static uint64_t exact_bits(const _DecimalText *d, uint64_t below, const _FloatFormat *f) {
     // The halfway point is (2m + 1) × 2^(e - 1): m is below's significand with its hidden bit, e its last bit's power.
@@ -1465,9 +1969,18 @@ static bool read_digits(_Big *n, const _DecimalText *d, size_t taken) {
 }
 
 /**
- * All of `text` as a value of the type `f` describes: its bits, the sign included, and an Error.
- * Ported from fast_float's from_chars_advanced and to_float, with exact_bits where they call compute_error and
- * digit_comp.
+ * Reads all of a text as a value of the type `f` describes.
+ *
+ * Parameters:
+ * - `text`: the text.
+ * - `f`: the type.
+ *
+ * Returns:
+ * - `uint64_t`: the value's bits, the sign included.
+ * - `Error`: success, or the failure, as `parse_double` gives them.
+ *
+ * See: ported from fast_float's `from_chars_advanced` and `to_float`, with `exact_bits` where they call
+ * `compute_error` and `digit_comp`.
  */
 static (uint64_t, Error) parse_bits(Str text, const _FloatFormat *f) {
     _DecimalText d, bool valid = scan_decimal(text);
@@ -1506,15 +2019,23 @@ static (uint64_t, Error) parse_bits(Str text, const _FloatFormat *f) {
 }
 
 /**
- * The double nearest the decimal number all of `text` spells, half to even: `["-"] (digits ["." [digits]] | "."
- * digits) [("e" | "E") ["+" | "-"] digits]`, or `inf` or `nan` after an optional `-`. INVALID_NUMBER and 0 for any
- * other text; OUT_OF_RANGE with infinity, or with zero, when the number rounds to one of them though it is not 0; both
- * with the text's sign. It costs one pass over the text, eight digits per step after the point (SWAR: a test and three
- * multiplies); one 64×64→128-bit multiply against the table of powers of ten, a second when the first's low bits are
- * all ones; no allocation, locale or floating-point instruction. More than 19 significant digits cost a second such
- * conversion, and when the two differ, the exact path: about 700 bytes of stack and big-integer arithmetic over the
- * digits down to the halfway point's last, at most 768, about 0.5 µs for 781-digit texts near a halfway point, where
- * glibc's `strtod` took 1.0 µs (measured 2026-12-05).
+ * The double nearest the decimal number all of a text spells, half to even.
+ *
+ * Parameters:
+ * - `text`: `["-"] (digits ["." [digits]] | "." digits) [("e" | "E") ["+" | "-"] digits]`, or `inf` or `nan` after
+ *   an optional `-`.
+ *
+ * Returns:
+ * - `double`: the value; 0 with `INVALID_NUMBER`; infinity, or zero, with `OUT_OF_RANGE`, both with the text's sign.
+ * - `Error`: `INVALID_NUMBER` for any other text; `OUT_OF_RANGE` when the number rounds to infinity or zero though it
+ *   is not 0.
+ *
+ * It costs one pass over the text, eight digits per step after the point (SWAR: a test and three multiplies); one
+ * 64×64→128-bit multiply against the table of powers of ten, a second when the first's low bits are all ones; no
+ * allocation, locale or floating-point instruction. More than 19 significant digits cost a second such conversion,
+ * and when the two differ, the exact path: about 700 bytes of stack and big-integer arithmetic over the digits down to
+ * the halfway point's last, at most 768, about 0.5 µs for 781-digit texts near a halfway point, where glibc's `strtod`
+ * took 1.0 µs (measured 2026-12-05).
  */
 (double, Error) parse_double(Str text) {
     uint64_t bits, Error e = parse_bits(text, &DOUBLE_FORMAT);
@@ -1525,8 +2046,16 @@ static (uint64_t, Error) parse_bits(Str text, const _FloatFormat *f) {
 }
 
 /**
- * As parse_double for float, rounded once, straight to float. It costs as `parse_double`, with at most 113 digits on
- * the exact path.
+ * As `parse_double` for float, rounded once, straight to float.
+ *
+ * Parameters:
+ * - `text`: as `parse_double` reads it.
+ *
+ * Returns:
+ * - `float`: the value, as `parse_double` gives it.
+ * - `Error`: as `parse_double` gives it.
+ *
+ * It costs as `parse_double`, with at most 113 digits on the exact path.
  */
 (float, Error) parse_float(Str text) {
     uint64_t bits, Error e = parse_bits(text, &FLOAT_FORMAT);

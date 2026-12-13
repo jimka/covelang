@@ -2,11 +2,32 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::string::search: the searches behind Str::find, rfind and find_any, which std::string calls; see
-// docs/std/string.md in the Cove repository. On a target without a file of its own, it is
-// std::string::search::portable, passed on whole; search.x86_64.cove (AVX2 and SSE4.2, when the processor runs them
-// unless the build's flags decide) stands in for this file with the same rare_pair, memrchr, find_pair, rfind_pair and
-// find_any.
+/**
+ * The searches behind `Str::find`, `rfind` and `find_any`, which `std::string` calls: `rare_pair` picks a needle's
+ * rarest pair of bytes, `find_pair` and `rfind_pair` search for that pair, `find_any` finds any byte of a set, and
+ * `memrchr` is the C library's. On a target without a file of its own, it is `std::string::search::portable`, passed
+ * on whole.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::string { Str };
+ * import std::string::search;
+ *
+ * // The first start of `needle`, of 2 bytes or more, in `text`, or `SIZE_MAX`.
+ * size_t find_text(Str text, Str needle) {
+ *     size_t i1, size_t i2 = search::rare_pair(needle.data, needle.len);
+ *
+ *     return search::find_pair(text.data, text.len, needle.data, needle.len, i1, i2);
+ * }
+ * ```
+ *
+ * See: [std::string](https://covelang.org/std/string/),
+ * [std::string::search](https://covelang.org/api/std/string/search/).
+ */
+
+// search.x86_64.cove (AVX2 and SSE4.2, when the processor runs them unless the build's flags decide) stands in for this
+// file with the same rare_pair, memrchr, find_pair, rfind_pair and find_any.
 import std::string::search::portable;
 
 export std::string::search::portable;

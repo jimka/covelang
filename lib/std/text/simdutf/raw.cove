@@ -2,11 +2,27 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::text::simdutf::raw: simdutf's C names, from simdutf_c.h, for code that needs more than std::text::simdutf
-// offers; see the standard library guide, docs/std/text.md in the Cove repository. It also holds the flags that
-// link simdutf: the package, then, on a second line naming the same header, the C++ runtime, so that -lstdc++ comes
-// after -lsimdutf, which a static libsimdutf.a, written in C++, needs. The package line requires simdutf 9.5, from
-// which simdutf promises the output sizes std::text::simdutf documents.
+/**
+ * simdutf's C names, from `simdutf_c.h`, for code that needs more than `std::text::simdutf` offers. It also holds the
+ * flags that link simdutf: the package, simdutf 9.5 or later, and the C++ runtime.
+ *
+ * Example:
+ * ```cove
+ * import std::string { Str };
+ * import std::text::simdutf::raw;
+ *
+ * bool is_ascii(Str s) {
+ *     return s.len == 0 || raw::simdutf_validate_ascii(s.data, s.len);
+ * }
+ * ```
+ *
+ * See: [std::text](https://covelang.org/std/text/),
+ * [std::text::simdutf::raw](https://covelang.org/api/std/text/simdutf/raw/).
+ */
+
+// The package comes first, then, on a second line naming the same header, the C++ runtime, so that -lstdc++ comes after
+// -lsimdutf, which a static libsimdutf.a, written in C++, needs. The package line requires simdutf 9.5, from which
+// simdutf promises the output sizes std::text::simdutf documents.
 import c "simdutf_c.h" pkg "simdutf >= 9.5";
 import c "simdutf_c.h" link "stdc++";
 

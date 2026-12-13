@@ -2,11 +2,30 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::text::utf8::scan: how much of a text is known valid UTF-8, which std::text::utf8's validate asks before it
-// decodes, and how many code points it holds, for its count; see docs/std/text.md in the Cove repository. On a target
-// without a file of its own, it is std::text::utf8::scan::portable, passed on whole; scan.x86_64.cove (SSE2 for ASCII,
-// Keiser–Lemire in SSSE3 or AVX2 and counting in AVX2, the widest the processor runs unless the build's flags decide)
-// and scan.aarch64.cove (Keiser–Lemire in Neon) stand in for this file with the same valid_prefix and count.
+/**
+ * How much of a text is known valid UTF-8, by `valid_prefix`, which `std::text::utf8`'s `validate` asks before it
+ * decodes, and how many code points it holds, by `count`, for `std::text::utf8`'s `count`. On a target without a file
+ * of its own, it is `std::text::utf8::scan::portable`, passed on whole.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::string { Str };
+ * import std::text::utf8::scan;
+ *
+ * size_t known_valid(Str s) {
+ *     // std::text::utf8's validate decodes from here.
+ *     return scan::valid_prefix(s);
+ * }
+ * ```
+ *
+ * See: [std::text](https://covelang.org/std/text/),
+ * [std::text::utf8::scan](https://covelang.org/api/std/text/utf8/scan/).
+ */
+
+// scan.x86_64.cove (SSE2 for ASCII, Keiser–Lemire in SSSE3 or AVX2 and counting in AVX2, the widest the processor runs
+// unless the build's flags decide) and scan.aarch64.cove (Keiser–Lemire in Neon) stand in for this file with the same
+// valid_prefix and count.
 import std::text::utf8::scan::portable;
 
 export std::text::utf8::scan::portable;

@@ -47,7 +47,7 @@ Not the user's; open to change (`plans/implemented/cove-code-conventions.md`):
 - Functions that call each other keep any order.
 - A type's member list generated where the text is shown, internal members left out, a field by its declaration as written, an enumerator by the value the compiler computes for it, or "value unknown" with the reason.
 - An example as a whole file with no wrapping rule, and all of `lib/`'s examples built as one project.
-- The page states the tooling the rules need as planned, not present: until plans std-doc-format-* are in, no check reads the layout or compiles `lib/`'s examples, and std keeps prose function doc comments, no `Example:` blocks and a doc comment on each function of a trait impl. Plan module-and-trait-docs (2026-12-12) brought the rest: hover, completion, `cove query show` and the API reference show a trait function's doc comment and a type's member list, the generator accepts the layout's items and fenced examples, and `test_vscode.sh` exempts a trait impl's functions.
+- The page states the tooling the rules need as planned, not present: until plans std-doc-format-* are in, the std modules they have not yet rewritten keep prose function doc comments, no `Example:` blocks and a doc comment on each function of a trait impl. Plan module-and-trait-docs (2026-12-12) brought the rest: hover, completion, `cove query show` and the API reference show a trait function's doc comment and a type's member list, the generator accepts the layout's items and fenced examples, and `test_vscode.sh` exempts a trait impl's functions. Plan std-doc-format-text (2026-12-12) added the layout check, run by hand as `gen_api.py --doc-format`, and `api/examples` in `make test`, which builds every `Example:` block of `lib/`, and brought `std::string`, `std::text` and `std::fmt` into the layouts.
 
 Not the user's; open to change (`plans/implemented/std-code-conventions.md`):
 
@@ -55,6 +55,12 @@ Not the user's; open to change (`plans/implemented/std-code-conventions.md`):
 - std's long functions are split into helpers that the caller calls under `[[inline]]`, so the generated code keeps one body; `scan_decimal`, `eisel_lemire` and `_driftsort` are ports and stay whole.
 - Helpers first by a stable order: each function moves to just before the first code that calls it, with any of its own callees that would then come after it; every other function keeps its place, and functions that call each other keep their order.
 - The comment of a one-line declaration that is opened over lines moves into the block word for word; only its wrapping changes.
+
+Not the user's; open to change (`plans/implemented/std-doc-format-text.md`):
+
+- The layout check lives in `tools/docs/gen_api.py` (`--doc-format`), reading each function's parameters from the index's parameter records within its signature, its results from the text of its name's line before the name, and the trait impl pairs from `implements` lines; where the index's function type counts otherwise, it says it cannot tell. It also checks that a `See:` link to `https://covelang.org/` names a page of `docs/`. It runs by hand until plan std-doc-format-system wires it into `make test`.
+- Every `Example:` block of `lib/` is built by `make test` as `api/examples`: `gen_api.py --examples` writes each as a module of one project, after a line naming its doc comment's file and fence line; where cove cannot get simdutf's flags, the whole check is skipped, as `api-docs` is, not only simdutf's examples. Examples come from the host's index, so an `Example:` in another architecture's target file is built on that architecture only; likewise `--doc-format` checks such a file only there, and `--doc-format`, `--doc-dump` and `--examples` name on stderr each one they do not read.
+- `--doc-dump` prints each function's own doc text for `prose_check.py --before`; module and type comments are compared by reading their word diff.
 
 ## Open questions
 

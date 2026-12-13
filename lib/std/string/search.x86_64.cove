@@ -2,11 +2,20 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
+/**
+ * On x86-64, `std::string::search` runs `find_pair`, `rfind_pair` and `find_any` in AVX2, and `find_any` by SSE4.2's
+ * `pcmpestri` for texts below 32 bytes, when the build's flags or the processor have them, with
+ * `std::string::search::portable`'s `rare_pair` and `memrchr`.
+ *
+ * See: [std::string](https://covelang.org/std/string/),
+ * [std::string::search](https://covelang.org/api/std/string/search/), and the Instruction sets section of
+ * [Compiling](https://covelang.org/build/compiling/).
+ */
+
 // std::string::search on x86-64: the searches behind Str::find, rfind and find_any, with
 // std::string::search::portable's rare_pair and memrchr; find_pair and rfind_pair in AVX2, 64 starts a step, and
 // find_any in AVX2, up to 128 bytes a step, else the portable ones; and find_any's SSE4.2 path, pcmpestri, for texts
-// below 32 bytes; see docs/std/string.md and the Instruction sets section of docs/build/compiling.md in the Cove
-// repository. Every build compiles each kernel for its instructions. A kernel is a constant choice when the build's
+// below 32 bytes. Every build compiles each kernel for its instructions. A kernel is a constant choice when the build's
 // flags enable its instructions (AVX2 from -march=x86-64-v3, SSE4.2 from -march=x86-64-v2) or define
 // COVE_STD_NO_RUNTIME_SIMD, which leaves the portable code below them; otherwise each call asks the processor.
 //
@@ -24,14 +33,17 @@ import c "nmmintrin.h" { __m128i };
 // Importers get size_t, the type of every length and index here, and the portable rare_pair and memrchr.
 export { size_t, portable::rare_pair, portable::memrchr };
 
-/** The kernels find_pair, rfind_pair and find_any choose from, narrowest first; this file's own, not the leaf's API. */
+/**
+ * The kernels `find_pair`, `rfind_pair` and `find_any` choose from, narrowest first; this file's own, not the leaf's
+ * API.
+ */
 enum _Kernel {
-    _NO_KERNEL,      // no AVX2: std::string::search::portable's kernels
-    _KERNEL_AVX2,    // AVX2: find_pair_avx2, rfind_pair_avx2 and find_any_avx2
+    _NO_KERNEL,      // no AVX2: `std::string::search::portable`'s kernels
+    _KERNEL_AVX2,    // AVX2: `find_pair_avx2`, `rfind_pair_avx2` and `find_any_avx2`
 };
 
 #if defined(__AVX2__)
-/** The widest kernel the build's flags enable: AVX2 (-march=x86-64-v3 or later), the widest this file has. */
+/** The widest kernel the build's flags enable: AVX2 (`-march=x86-64-v3` or later), the widest this file has. */
 static constexpr _Kernel FLAGS_KERNEL = _KERNEL_AVX2;
 #else
 /** The widest kernel the build's flags enable: the portable one, as they do not enable AVX2. */
@@ -39,9 +51,13 @@ static constexpr _Kernel FLAGS_KERNEL = _NO_KERNEL;
 #endif
 
 /**
- * The kernel find_pair, rfind_pair and find_any run: `FLAGS_KERNEL` when the flags enable AVX2 or the build defines
- * COVE_STD_NO_RUNTIME_SIMD; else AVX2 when this processor runs it, read from the features the runtime library reads
- * once at startup, so each call costs a few loads and tests.
+ * Chooses the kernel `find_pair`, `rfind_pair` and `find_any` run.
+ *
+ * Returns:
+ * - `_Kernel`: `FLAGS_KERNEL` when the flags enable AVX2 or the build defines `COVE_STD_NO_RUNTIME_SIMD`; else AVX2
+ *   when this processor runs it, read from the features the runtime library reads once at startup.
+ *
+ * Where the processor decides, each call costs a few loads and tests.
  */
 static inline _Kernel kernel_kind() {
 #if defined(__AVX2__) || defined(COVE_STD_NO_RUNTIME_SIMD)
@@ -52,8 +68,15 @@ static inline _Kernel kernel_kind() {
 }
 
 /**
- * One bit per lane of the two 32-lane masks `low` and `high`, `low`'s lanes in bits 0 to 31: each lane kept as its own
- * bit, then each 8-byte group's bytes summed by a multiply, as portable's lane_bits does for 16 lanes; needs AVX2.
+ * Packs two 32-lane masks into one bit per lane: each lane kept as its own bit, then each 8-byte group's bytes summed
+ * by a multiply, as portable's `lane_bits` does for 16 lanes. Needs AVX2.
+ *
+ * Parameters:
+ * - `low`: the first 32 lanes, in bits 0 to 31.
+ * - `high`: the next 32 lanes, in bits 32 to 63.
+ *
+ * Returns:
+ * - `uint64_t`: one bit per lane of `low` and `high`.
  */
 [[gnu::target("avx2")]] static inline uint64_t lane_bits64(Vec32i8 low, Vec32i8 high) {
     const Vec32u8 weights = { 1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128,
@@ -72,8 +95,18 @@ static inline _Kernel kernel_kind() {
 }
 
 /**
- * The lanes of the 64 starts at p where byte i1 is b1 and byte i2 is b2, starts 0 to 31 and 32 to 63; needs AVX2.
- * Reads up to p + 63 + max(i1, i2).
+ * Tests the 64 starts at `p` for a pair of bytes. Needs AVX2.
+ *
+ * Parameters:
+ * - `p`: the first start; the bytes up to `p + 63 + max(i1, i2)` are read.
+ * - `i1`: the position in a start of the pair's first byte.
+ * - `i2`: the position of the pair's second byte.
+ * - `b1`: the byte to find at `i1`.
+ * - `b2`: the byte to find at `i2`.
+ *
+ * Returns:
+ * - `Vec32i8`: the lanes of starts 0 to 31 where byte `i1` is `b1` and byte `i2` is `b2`.
+ * - `Vec32i8`: the same lanes of starts 32 to 63.
  */
 [[gnu::target("avx2")]] static inline (Vec32i8, Vec32i8) pair_lanes(const char *p, size_t i1, size_t i2, uint8_t b1,
                                                                     uint8_t b2) {
@@ -91,9 +124,21 @@ static inline _Kernel kernel_kind() {
 }
 
 /**
- * find_pair with AVX2, 64 starts a step as two 32-byte halves, then the portable one's last starts; needs AVX2. It is
- * written in vector types, which the target attribute compiles to AVX2, rather than with immintrin.h's intrinsics, so
- * that std::string, which every program reading text imports, reads no intrinsics header.
+ * `find_pair` with AVX2, 64 starts a step as two 32-byte halves, then the portable one's last starts. Needs AVX2.
+ *
+ * Parameters:
+ * - `text`: the text to search.
+ * - `len`: the bytes at `text`; may be less than `k`.
+ * - `needle`: the bytes to find.
+ * - `k`: the bytes at `needle`; `k >= 2`.
+ * - `i1`: the position in the needle of the pair's first byte; below `k`.
+ * - `i2`: the position of the pair's second byte; below `k`, and `i1 != i2`.
+ *
+ * Returns:
+ * - `size_t`: the first start in the `len` bytes at `text` where the `k` bytes at `needle` occur, or `SIZE_MAX`.
+ *
+ * It is written in vector types, which the target attribute compiles to AVX2, rather than with `immintrin.h`'s
+ * intrinsics, so that `std::string`, which every program reading text imports, reads no intrinsics header.
  */
 [[gnu::target("avx2")]] static size_t find_pair_avx2(const char *text, size_t len, const char *needle, size_t k,
                                                      size_t i1, size_t i2) {
@@ -128,15 +173,39 @@ static inline _Kernel kernel_kind() {
 }
 
 /**
- * The first start in the len bytes at text where the k bytes at needle occur, or SIZE_MAX, by the kernel
- * `kernel_kind` names. Needs k >= 2 and i1 != i2, both below k; len may be less than k.
+ * Finds the first occurrence of a needle in a text, in AVX2 when the build's flags enable it or, unless the build
+ * defines `COVE_STD_NO_RUNTIME_SIMD`, when this processor runs it; else by the portable search.
+ *
+ * Parameters:
+ * - `text`: the text to search.
+ * - `len`: the bytes at `text`; may be less than `k`.
+ * - `needle`: the bytes to find.
+ * - `k`: the bytes at `needle`; `k >= 2`.
+ * - `i1`: the position in the needle of the pair's first byte; below `k`.
+ * - `i2`: the position of the pair's second byte; below `k`, and `i1 != i2`.
+ *
+ * Returns:
+ * - `size_t`: the first start in the `len` bytes at `text` where the `k` bytes at `needle` occur, or `SIZE_MAX`.
  */
 size_t find_pair(const char *text, size_t len, const char *needle, size_t k, size_t i1, size_t i2) {
     return kernel_kind() == _KERNEL_AVX2 ? find_pair_avx2(text, len, needle, k, i1, i2)
                                         : portable::find_pair(text, len, needle, k, i1, i2);
 }
 
-/** rfind_pair with AVX2: find_pair_avx2's step from the end, the highest candidate first, then the portable one's. */
+/**
+ * `rfind_pair` with AVX2: `find_pair_avx2`'s step from the end, the highest candidate first, then the portable one's.
+ *
+ * Parameters:
+ * - `text`: the text to search.
+ * - `len`: the bytes at `text`; may be less than `k`.
+ * - `needle`: the bytes to find.
+ * - `k`: the bytes at `needle`; `k >= 2`.
+ * - `i1`: the position in the needle of the pair's first byte; below `k`.
+ * - `i2`: the position of the pair's second byte; below `k`, and `i1 != i2`.
+ *
+ * Returns:
+ * - `size_t`: the last start in the `len` bytes at `text` where the `k` bytes at `needle` occur, or `SIZE_MAX`.
+ */
 [[gnu::target("avx2")]] static size_t rfind_pair_avx2(const char *text, size_t len, const char *needle, size_t k,
                                                       size_t i1, size_t i2) {
     if (len < k) {
@@ -168,8 +237,19 @@ size_t find_pair(const char *text, size_t len, const char *needle, size_t k, siz
 }
 
 /**
- * The last start in the len bytes at text where the k bytes at needle occur, or SIZE_MAX, by the kernel `kernel_kind`
- * names. Needs k >= 2 and i1 != i2, both below k; len may be less than k.
+ * Finds the last occurrence of a needle in a text, in AVX2 when the build's flags enable it or, unless the build
+ * defines `COVE_STD_NO_RUNTIME_SIMD`, when this processor runs it; else by the portable search.
+ *
+ * Parameters:
+ * - `text`: the text to search.
+ * - `len`: the bytes at `text`; may be less than `k`.
+ * - `needle`: the bytes to find.
+ * - `k`: the bytes at `needle`; `k >= 2`.
+ * - `i1`: the position in the needle of the pair's first byte; below `k`.
+ * - `i2`: the position of the pair's second byte; below `k`, and `i1 != i2`.
+ *
+ * Returns:
+ * - `size_t`: the last start in the `len` bytes at `text` where the `k` bytes at `needle` occur, or `SIZE_MAX`.
  */
 size_t rfind_pair(const char *text, size_t len, const char *needle, size_t k, size_t i1, size_t i2) {
     return kernel_kind() == _KERNEL_AVX2 ? rfind_pair_avx2(text, len, needle, k, i1, i2)
@@ -177,7 +257,7 @@ size_t rfind_pair(const char *text, size_t len, const char *needle, size_t k, si
 }
 
 /**
- * A byte set prepared for find_any_avx2, internal to this file: up to 3 bytes compared one by one, else Wojciech
+ * A byte set prepared for `find_any_avx2`, internal to this file: up to 3 bytes compared one by one, else Wojciech
  * Muła's nibble tables, where the byte at a byte's low nibble has the bit of its high nibble, `1 << (h & 7)`.
  */
 struct _ByteSet {
@@ -187,7 +267,17 @@ struct _ByteSet {
     bool few;     // the set has 3 bytes or fewer
 }
 
-/** The bytes of table at the low 4 bits of each lane of x, within each 16-byte half, 0 where bit 7 is set: pshufb. */
+/**
+ * Looks up each lane of `x` in `table`, within each 16-byte half: `pshufb`.
+ *
+ * Parameters:
+ * - `table`: the bytes to look up, 16 for each half.
+ * - `x`: the indexes, the low 4 bits of each lane.
+ *
+ * Returns:
+ * - `Vec32u8`: the bytes of `table` at the low 4 bits of each lane of `x`, within each 16-byte half, 0 where bit 7 is
+ *   set.
+ */
 [[gnu::target("avx2")]] static inline Vec32u8 shuffle(Vec32u8 table, Vec32u8 x) {
     Vec16u8 t[2];
     Vec16u8 i[2];
@@ -204,7 +294,16 @@ struct _ByteSet {
     return joined;
 }
 
-/** The lanes of the 32 bytes at p that are in the set s, as a mask; needs AVX2. */
+/**
+ * Tests 32 bytes for membership in a set. Needs AVX2.
+ *
+ * Parameters:
+ * - `s`: the set, from `byte_set_avx2`.
+ * - `p`: the 32 bytes.
+ *
+ * Returns:
+ * - `Vec32i8`: the lanes of the 32 bytes at `p` that are in the set `s`, as a mask.
+ */
 [[gnu::target("avx2")]] static inline Vec32i8 set_lanes(const _ByteSet *s, const char *p) {
     Vec32u8 v;
     memcpy(&v, p, sizeof(v));
@@ -226,7 +325,15 @@ struct _ByteSet {
     return (kept <= bit) & (kept >= bit);
 }
 
-/** One bit per lane of the 32-lane mask m, lane i in bit i: SSE2's movemask on each half, which clang joins. */
+/**
+ * Packs a 32-lane mask into one bit per lane: SSE2's movemask on each half, which clang joins.
+ *
+ * Parameters:
+ * - `m`: the 32-lane mask.
+ *
+ * Returns:
+ * - `uint32_t`: one bit per lane of `m`, lane `i` in bit `i`.
+ */
 [[gnu::target("avx2")]] static inline uint32_t lane_bits32(Vec32i8 m) {
     Vec16i8 h[2];
     memcpy(h, &m, sizeof(h));
@@ -234,7 +341,16 @@ struct _ByteSet {
     return (uint32_t)_mm_movemask_epi8((__m128i)h[0]) | (uint32_t)_mm_movemask_epi8((__m128i)h[1]) << 16;
 }
 
-/** The lanes of the 16 bytes at p that are in the set s, as one bit each: set_lanes on 16 bytes; needs AVX2. */
+/**
+ * `set_lanes` on 16 bytes. Needs AVX2.
+ *
+ * Parameters:
+ * - `s`: the set, from `byte_set_avx2`.
+ * - `p`: the 16 bytes.
+ *
+ * Returns:
+ * - `uint32_t`: the lanes of the 16 bytes at `p` that are in the set `s`, as one bit each.
+ */
 [[gnu::target("avx2")]] static inline uint32_t set_mask16(const _ByteSet *s, const char *p) {
     Vec16u8 v;
     Vec16u8 a;
@@ -265,7 +381,7 @@ struct _ByteSet {
 }
 
 /**
- * Prepares the set of bytes find_any_avx2 searches for: up to 3 bytes each in every lane of a vector, else the nibble
+ * Prepares the set of bytes `find_any_avx2` searches for: up to 3 bytes each in every lane of a vector, else the nibble
  * tables of `_ByteSet`. Needs AVX2.
  *
  * Parameters:
@@ -311,7 +427,7 @@ struct _ByteSet {
 }
 
 /**
- * find_any_avx2's path for a text of 16 to 31 bytes: two overlapping 16-byte halves. Needs AVX2.
+ * `find_any_avx2`'s path for a text of 16 to 31 bytes: two overlapping 16-byte halves. Needs AVX2.
  *
  * Parameters:
  * - `s`: the set, from `byte_set_avx2`.
@@ -334,8 +450,17 @@ struct _ByteSet {
 }
 
 /**
- * find_any with AVX2, for texts of 16 bytes or more: 128 bytes a step while nothing matches, then 64, then 32, then a
- * last 32 bytes that overlap the ones before; two overlapping 16-byte halves below 32 bytes. Needs n >= 2.
+ * `find_any` with AVX2, for texts of 16 bytes or more: 128 bytes a step while nothing matches, then 64, then 32, then
+ * a last 32 bytes that overlap the ones before; two overlapping 16-byte halves below 32 bytes.
+ *
+ * Parameters:
+ * - `text`: the text to search.
+ * - `len`: the bytes at `text`.
+ * - `set`: the set's bytes.
+ * - `n`: the bytes at `set`; `n >= 2`.
+ *
+ * Returns:
+ * - `size_t`: the first index in the `len` bytes at `text` whose byte is any of the `n` bytes at `set`, or `SIZE_MAX`.
  */
 [[gnu::target("avx2")]] static size_t find_any_avx2(const char *text, size_t len, const char *set, size_t n) {
     if (len < 16) {
@@ -401,17 +526,26 @@ struct _ByteSet {
 }
 
 #if defined(__SSE4_2__)
-/** Whether the build's flags enable SSE4.2 (-march=x86-64-v2 or later), for find_any's pcmpestri path: they do. */
+/**
+ * Whether the build's flags enable SSE4.2 (`-march=x86-64-v2` or later), for `find_any`'s `pcmpestri` path: they do.
+ */
 static constexpr bool FLAGS_SSE42 = true;
 #else
-/** Whether the build's flags enable SSE4.2 (-march=x86-64-v2 or later), for find_any's pcmpestri path: they do not. */
+/**
+ * Whether the build's flags enable SSE4.2 (`-march=x86-64-v2` or later), for `find_any`'s `pcmpestri` path: they do
+ * not.
+ */
 static constexpr bool FLAGS_SSE42 = false;
 #endif
 
 /**
- * Whether find_any's pcmpestri path runs: `FLAGS_SSE42` when it is true or the build defines COVE_STD_NO_RUNTIME_SIMD,
- * else whether this processor has SSE4.2, read as kernel_kind reads AVX2. Not a _Kernel, since the path runs before
- * kernel_kind's choice, with AVX2 or without.
+ * Tells whether `find_any`'s `pcmpestri` path runs.
+ *
+ * Returns:
+ * - `bool`: `FLAGS_SSE42` when it is true or the build defines `COVE_STD_NO_RUNTIME_SIMD`, else whether this
+ *   processor has SSE4.2, read as `kernel_kind` reads AVX2.
+ *
+ * Not a `_Kernel`, since the path runs before `kernel_kind`'s choice, with AVX2 or without.
  */
 static inline bool has_sse42() {
 #if defined(__SSE4_2__) || defined(COVE_STD_NO_RUNTIME_SIMD)
@@ -422,8 +556,15 @@ static inline bool has_sse42() {
 }
 
 /**
- * Bytes 0 to h and len - h to len of the len bytes at p, h being 8 from 8 bytes up, else 4: 16 or 8 lanes, which
- * overlap in the middle, so that no byte past p + len is read; needs 4 <= len <= 16.
+ * Loads the first and last bytes of a short run as 16 or 8 lanes, which overlap in the middle, so that no byte past
+ * `p + len` is read.
+ *
+ * Parameters:
+ * - `p`: the run.
+ * - `len`: the bytes at `p`; `4 <= len <= 16`.
+ *
+ * Returns:
+ * - `__m128i`: bytes 0 to `h` and `len - h` to `len` of the `len` bytes at `p`, `h` being 8 from 8 bytes up, else 4.
  */
 [[gnu::target("sse4.2")]] static inline __m128i overlapping(const char *p, size_t len) {
     if (len >= 8) {
@@ -444,10 +585,18 @@ static inline bool has_sse42() {
 }
 
 /**
- * find_any by pcmpestri for texts of 4 to 31 bytes and sets of 2 to 16: the set in 3, 8 or 16 lanes, loaded without
- * reading past it, where a byte that occurs twice adds no member; a text below 16 bytes as two overlapping halves of h
- * bytes, where an index from h up is in the second half, which starts len - h bytes in; else two overlapping 16-byte
- * blocks. Needs SSE4.2.
+ * `find_any` by `pcmpestri` for short texts: the set in 3, 8 or 16 lanes, loaded without reading past it, where a byte
+ * that occurs twice adds no member; a text below 16 bytes as two overlapping halves of `h` bytes, where an index from
+ * `h` up is in the second half, which starts `len - h` bytes in; else two overlapping 16-byte blocks. Needs SSE4.2.
+ *
+ * Parameters:
+ * - `text`: the text to search.
+ * - `len`: the bytes at `text`, from 4 to 31.
+ * - `set`: the set's bytes.
+ * - `n`: the bytes at `set`, from 2 to 16.
+ *
+ * Returns:
+ * - `size_t`: the first index in the `len` bytes at `text` whose byte is any of the `n` bytes at `set`, or `SIZE_MAX`.
  */
 [[gnu::target("sse4.2")]] static size_t find_any_short(const char *text, size_t len, const char *set, size_t n) {
     __m128i bytes = n >= 4 ? overlapping(set, n)
@@ -481,9 +630,19 @@ static inline bool has_sse42() {
 }
 
 /**
- * The first index in the len bytes at text whose byte is any of the n bytes at set, or SIZE_MAX; needs n >= 2. Texts of
- * 4 to 15 bytes, and of 16 to 31 with 4 to 16 bytes of set, take the pcmpestri path when `has_sse42`; the rest the
- * kernel `kernel_kind` names.
+ * Finds the first byte of a text that is in a set of bytes. Texts of 4 to 15 bytes, and of 16 to 31 with 4 to 16
+ * bytes of set, take SSE4.2's `pcmpestri` when the build's flags enable it or, unless the build defines
+ * `COVE_STD_NO_RUNTIME_SIMD`, when this processor has it. The rest run in AVX2 when the flags or the processor allow
+ * it the same way, else by the portable search.
+ *
+ * Parameters:
+ * - `text`: the text to search.
+ * - `len`: the bytes at `text`.
+ * - `set`: the set's bytes.
+ * - `n`: the bytes at `set`; `n >= 2`.
+ *
+ * Returns:
+ * - `size_t`: the first index in the `len` bytes at `text` whose byte is any of the `n` bytes at `set`, or `SIZE_MAX`.
  */
 size_t find_any(const char *text, size_t len, const char *set, size_t n) {
     // 16 and 32: pcmpestri's lanes, and where the AVX2 kernel's tables cost less than pcmpestri's 16-byte steps; sets

@@ -2,8 +2,27 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::text::utf8: UTF-8 over byte strings, with Utf8 as the checked type; see the standard library guide,
-// docs/std/text.md in the Cove repository. Valid means Unicode's well-formed byte sequences (Unicode 15.0, Table 3-7).
+/**
+ * UTF-8 over byte strings, with `Utf8` as the checked type: `validate` makes one, `count` counts its code points, and
+ * `decode` and `encode` convert one code point. Valid means Unicode's well-formed byte sequences (Unicode 15.0,
+ * Table 3-7).
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::string { Str };
+ * import std::text::utf8;
+ *
+ * size_t characters(Str bytes) {
+ *     utf8::Utf8 text, bool ok = utf8::validate(bytes);
+ *
+ *     return ok ? utf8::count(text) : 0;
+ * }
+ * ```
+ *
+ * See: [std::text](https://covelang.org/std/text/), [std::text::utf8](https://covelang.org/api/std/text/utf8/).
+ */
+
 // Its thin functions are `inline` (spec 7.5).
 import std::libc::stddef { size_t };
 import std::libc::stdint { uint32_t };
@@ -15,22 +34,30 @@ import std::text::utf8::scan;
 export { uint32_t, size_t, Str };
 
 /**
- * Bytes known to be valid UTF-8, made only by functions that check their input or produce valid UTF-8: validate, and
- * std::text::simdutf's conversions to UTF-8. A zero-initialized Utf8 is the empty text. Every Str method works on it,
- * promoted.
+ * Bytes known to be valid UTF-8, made only by functions that check their input or produce valid UTF-8: `validate`,
+ * and `std::text::simdutf`'s conversions to UTF-8. A zero-initialized `Utf8` is the empty text. Every `Str` method
+ * works on it, promoted. Like the `Str` it composes, it views bytes it does not own.
  */
 struct Utf8 {
     compose Str bytes;    // the text's bytes, valid UTF-8
 }
 
 enum : uint32_t {
-    REPLACEMENT = 0xFFFD,    // U+FFFD REPLACEMENT CHARACTER, what decode gives for invalid bytes
+    REPLACEMENT = 0xFFFD,    // U+FFFD REPLACEMENT CHARACTER, what `decode` gives for invalid bytes
 };
 
 /**
- * The first code point of s and its length in bytes. An invalid or truncated sequence gives (REPLACEMENT, 1), and an
- * empty s gives (REPLACEMENT, 0); a real U+FFFD in s gives (0xFFFD, 3), so the length tells them apart. It reads at
- * most 4 bytes.
+ * Decodes the first code point of a text.
+ *
+ * Parameters:
+ * - `s`: the bytes to decode; may be empty.
+ *
+ * Returns:
+ * - `uint32_t`: the first code point of `s`; `REPLACEMENT` for an invalid or truncated sequence, and for an empty `s`.
+ * - `size_t`: the code point's length in bytes; 1 for an invalid or truncated sequence, and 0 for an empty `s`. A
+ *   real U+FFFD in `s` gives `0xFFFD` and 3, so the length tells them apart.
+ *
+ * It reads at most 4 bytes.
  */
 inline (uint32_t, size_t) decode(Str s) {
     const unsigned char *b = (const unsigned char *)s.data;
@@ -78,12 +105,23 @@ inline (uint32_t, size_t) decode(Str s) {
 }
 
 /**
- * The longest valid prefix of s and whether it is all of s. On failure, the prefix's length is the offset of the
- * first invalid byte. It costs one pass over s and no allocation: 64-byte blocks; on x86-64, SSE2 for ASCII and
- * Keiser–Lemire with SSSE3 or AVX2, the widest the processor runs, a test of its features, which the runtime library
- * reads once at startup, per call of the kernel, unless the flags enable AVX2 or the build defines
- * `COVE_STD_NO_RUNTIME_SIMD`, which make it the widest the flags enable; on AArch64, Neon; elsewhere 8-byte words, 32
- * bytes a step, for ASCII; and the decoder for the rest.
+ * Checks that a text is valid UTF-8, and finds its longest valid prefix.
+ *
+ * Parameters:
+ * - `s`: the bytes to check; may be empty.
+ *
+ * Returns:
+ * - `Utf8`: the longest valid prefix of `s`, a view of its bytes. On failure, the prefix's length is the offset of
+ *   the first invalid byte.
+ * - `bool`: whether the prefix is all of `s`.
+ *
+ * It reads 64-byte blocks. On x86-64, it tests ASCII with SSE2 and runs Keiser–Lemire with SSSE3 or AVX2, the widest
+ * the processor runs: a test of its features, which the runtime library reads once at startup, per call of the
+ * kernel. When the flags enable AVX2 or the build defines `COVE_STD_NO_RUNTIME_SIMD`, the kernel is the widest the
+ * flags enable. On AArch64, it runs Neon. Elsewhere it tests ASCII in 8-byte words, 32 bytes a step. The decoder
+ * takes the rest.
+ *
+ * It costs one pass over `s` and no allocation.
  */
 (Utf8, bool) validate(Str s) {
     // The leaf knows a prefix valid, by its blocks and kernel or its ASCII words, as docs/std/text.md says; the loop
@@ -110,18 +148,37 @@ inline (uint32_t, size_t) decode(Str s) {
 }
 
 /**
- * The number of code points in text: the bytes that do not continue a sequence, which is right only for valid text. It
- * costs one pass: on x86-64 from 32 bytes, 128 bytes a step in AVX2 where the flags enable it, or, unless the build
- * defines `COVE_STD_NO_RUNTIME_SIMD`, where the processor has it, at a test of its features, which the runtime library
- * reads once at startup, per call; otherwise 16 bytes a step in portable vectors, then 8-byte words.
+ * Counts the code points of a text.
+ *
+ * Parameters:
+ * - `text`: the text to count.
+ *
+ * Returns:
+ * - `size_t`: the number of code points in `text`: the bytes that do not continue a sequence, which is right only
+ *   for valid text.
+ *
+ * On x86-64, from 32 bytes, it counts 128 bytes a step in AVX2 where the flags enable it. Unless the build defines
+ * `COVE_STD_NO_RUNTIME_SIMD`, it does so also where the processor has AVX2, at a test of its features per call, which
+ * the runtime library reads once at startup. Otherwise it counts 16 bytes a step in portable vectors, then 8-byte
+ * words.
+ *
+ * It costs one pass.
  */
 size_t count(Utf8 text) {
     return scan::count(text.bytes);
 }
 
 /**
- * Writes c to out as 1 to 4 bytes and returns how many; out has room for 4. A surrogate or c above U+10FFFF writes
- * U+FFFD. It costs at most 4 stores.
+ * Writes a code point as UTF-8.
+ *
+ * Parameters:
+ * - `c`: the code point to write; a surrogate or a `c` above U+10FFFF writes U+FFFD.
+ * - `out`: where the bytes go; it has room for 4.
+ *
+ * Returns:
+ * - `size_t`: how many bytes it wrote, 1 to 4.
+ *
+ * It costs at most 4 stores.
  */
 inline size_t encode(uint32_t c, char *out) {
     if ((c >= 0xD800 && c <= 0xDFFF) || c > 0x10FFFF) {    // the surrogates, and the end of Unicode

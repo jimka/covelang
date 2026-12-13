@@ -7,10 +7,19 @@ Writes the API reference, docs/api/, from the doc comments of lib/: one page per
 
 Usage: gen_api.py COVE
        gen_api.py --check COVE
+       gen_api.py --doc-format COVE [MODULE ...]
+       gen_api.py --doc-dump COVE [MODULE ...]
+       gen_api.py --examples COVE DIR
 
 It reads `cove check --index` (docs/build/editor-index.md) of a program that imports every module of lib/, and of each
 base file that the host's target files keep out of it, checked alone. `make api-docs` runs the first form, which writes
 docs/api/ anew; `make test` the second, which exits 1 naming each page that is stale, missing or not one it writes.
+
+--doc-format prints each fault of the doc-comment layouts (docs/conventions.md, Doc comments) in MODULE and its
+submodules, every module of lib/ when none is named, and exits 1 when there is one. --doc-dump prints the doc text of
+each function there, under a heading, for `prose_check.py --before`. --examples writes a Cove project into DIR that
+imports each `Example:` block of lib/'s doc comments as a module of its own, which `make test` builds. These three read
+the files of the host's index, and name on stderr each target file of another architecture that they do not read.
 """
 
 import os
@@ -23,7 +32,11 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
-USAGE: str = "usage: gen_api.py COVE\n       gen_api.py --check COVE"
+USAGE: str = """usage: gen_api.py COVE
+       gen_api.py --check COVE
+       gen_api.py --doc-format COVE [MODULE ...]
+       gen_api.py --doc-dump COVE [MODULE ...]
+       gen_api.py --examples COVE DIR"""
 ROOT: Path = Path(__file__).resolve().parents[2]
 LIB: Path = ROOT / "lib"
 OUT: Path = ROOT / "docs" / "api"
@@ -47,6 +60,16 @@ NOT_MARKDOWN: re.Pattern[str] = re.compile(r"[<>*]|^(?:#|[-+] |\d+[.)] )", re.MU
 FENCED: re.Pattern[str] = re.compile(r"^```\S.*?^```$", re.MULTILINE | re.DOTALL)
 # The labels of the sections whose paragraph is a list (docs/conventions.md, A function's doc comment).
 SECTIONS: tuple[str, ...] = ("Parameters:", "Returns:")
+# An item of a section's list: `- `, its label as a code span, then `:`; group 1 is the label.
+ITEM: re.Pattern[str] = re.compile(r"^- `([^`]+)`:")
+# What a function's name line holds before the name besides its return type: attributes and specifiers.
+NOT_TYPE: re.Pattern[str] = re.compile(r"\[\[.*?\]\]|\b(?:static|inline|constexpr)\b")
+# The website's address, under which a link names a page of docs/ (mkdocs.yml, site_url).
+SITE: str = "https://covelang.org/"
+# The limits of a module doc comment (docs/conventions.md, Modules, types and traits): a description read at a glance,
+# and an example short enough for hover.
+DESCRIPTION_WORDS: int = 60
+EXAMPLE_LINES: int = 12
 
 INDEX_INTRO: str = """\
 This reference lists every public declaration of the libraries in `lib/`, one page per module: its signature, its doc \
@@ -349,6 +372,345 @@ def with_breaks(text: str) -> str:
     return "\n".join(lines)
 
 
+def paragraphs(text: str) -> list[list[str]]:
+    """
+    Return a doc text's paragraphs, each as its lines: the runs of lines between empty lines, with a fence's lines,
+    empty ones included, in the paragraph that opens it.
+
+    >>> paragraphs("A point.\\n\\nExample:\\n```cove\\nx();\\n\\ny();\\n```\\n\\nSee: here")
+    [['A point.'], ['Example:', '```cove', 'x();', '', 'y();', '```'], ['See: here']]
+    """
+    found: list[list[str]] = [[]]
+    fence = False
+
+    for line in text.split("\n"):
+        if line or fence:
+            found[-1].append(line)
+            fence = line != "```" if fence else line.startswith("```")
+        elif found[-1]:
+            found.append([])
+
+    return [lines for lines in found if lines]
+
+
+def labelled_paragraphs(text: str) -> tuple[list[list[str]], list[str]]:
+    """
+    Return a doc text's paragraphs, a label line alone, `Parameters:`, `Returns:` or `Example:`, joined to the list or
+    the fence of the paragraph after it, and a fault for each blank line between a label and what it labels.
+
+    >>> labelled_paragraphs("Example:\\n\\n```cove\\nx();\\n```")
+    ([['Example:', '```cove', 'x();', '```']], ['a blank line between Example: and its fence'])
+    """
+    found: list[list[str]] = []
+    faults: list[str] = []
+
+    for lines in paragraphs(text):
+        label = found[-1][0] if found and len(found[-1]) == 1 else ""
+        joined = label in SECTIONS and lines[0].startswith("- ") or label == "Example:" and lines[0].startswith("```")
+
+        if joined:
+            faults.append(f"a blank line between {label} and its {'fence' if label == 'Example:' else 'list'}")
+            found[-1] += lines
+        else:
+            found.append(lines)
+
+    return found, faults
+
+
+def split_outside(text: str) -> list[str]:
+    """
+    Return the parts of a comma-separated list, split at the commas outside brackets and trimmed.
+
+    >>> split_outside("size_t, Slice<const T>, int (*)(int, int)")
+    ['size_t', 'Slice<const T>', 'int (*)(int, int)']
+    """
+    parts: list[str] = []
+    depth = start = 0
+
+    for n, c in enumerate(text):
+        depth += (c in "([<") - (c in ")]>")
+
+        if c == "," and depth == 0:
+            parts.append(text[start:n].strip())
+            start = n + 1
+
+    return parts + [text[start:].strip()]
+
+
+def return_labels(before_name: str) -> list[str] | None:
+    """
+    Return the labels of a function's results as its signature writes them, from the text of its name's line before
+    the name, attributes, `static`, `inline` and `constexpr` removed and runs of spaces made one: none for `void`, one
+    per element of a return type list, else the text itself. None when no type is left, as for a return type written
+    on a line of its own.
+
+    >>> return_labels("    void ")
+    []
+    >>> return_labels("    const T *")
+    ['const T *']
+    >>> return_labels("[[nodiscard]] static inline  Error ")
+    ['Error']
+    >>> return_labels("(size_t,  Slice<const T>) ")
+    ['size_t', 'Slice<const T>']
+    >>> return_labels("    [[inline]] static ")
+    """
+    text = " ".join(NOT_TYPE.sub(" ", before_name).split())
+
+    if not text:
+        return None
+
+    if text.startswith("(") and text.endswith(")"):
+        return split_outside(text[1:-1])
+
+    return [] if text == "void" else [text]
+
+
+def type_counts(detail: str) -> tuple[int, int, bool] | None:
+    """
+    Return what a function type counts, as the index's `top` and `decl` lines spell it: its parameters, a method's
+    `self` first, its results, and whether it ends in `...`. None for a text that is no function type.
+
+    >>> type_counts("(struct Str, struct Str, bool) (const struct Str *, struct Str)")
+    (2, 3, False)
+    >>> type_counts("int (void)")
+    (0, 1, False)
+    >>> type_counts("void (struct Builder *, const char *, ...)")
+    (3, 0, True)
+    >>> type_counts("struct Str")
+    """
+    depth = 0
+    n = len(detail)
+
+    while detail.endswith(")") and n > 0 and (n == len(detail) or depth > 0):
+        n -= 1
+        depth += (detail[n] == ")") - (detail[n] == "(")
+
+    if n == len(detail) or depth != 0:
+        return None
+
+    result, listed = detail[:n].strip(), detail[n + 1:-1].strip()
+    parameters = [] if listed in ("", "void") else split_outside(listed)
+    results = 0 if result == "void" else len(split_outside(result[1:-1])) if result.startswith("(") else 1
+
+    return len(parameters), results, parameters[-1:] == ["..."]
+
+
+def site_faults(found: list[list[str]]) -> list[str]:
+    """
+    Return a fault for each link of a `See:` paragraph to the website that names no page of docs/: one whose address's
+    path `p`, without its `#` part, names neither `docs/<p>.md` nor `docs/<p>/README.md` nor `docs/<p>/index.md`. The
+    website's strict build checks relative links only, and hover needs these absolute.
+
+    >>> site_faults([["See: [std::string](https://covelang.org/std/string/),"], ["[its API](https://covelang.org/api/std/fmt/#std.fmt.format)."]])
+    []
+    >>> site_faults([["See: [the guide](https://covelang.org/std/strng/)."]])
+    ['See: links https://covelang.org/std/strng/, which is no page of docs/']
+    """
+    faults: list[str] = []
+
+    for lines in (lines for lines in found if lines[0].startswith("See:")):
+        for address in re.findall(r"\]\((" + re.escape(SITE) + r"[^)\s]*)\)", "\n".join(lines)):
+            page = address.removeprefix(SITE).split("#")[0].strip("/")
+            pages = (f"{page}.md", f"{page}/README.md", f"{page}/index.md")
+
+            if not any((ROOT / "docs" / name).is_file() for name in pages):
+                faults.append(f"See: links {address}, which is no page of docs/")
+
+    return faults
+
+
+def layout_faults(text: str, parameters: list[str], results: list[str], partial: bool) -> list[str]:
+    """
+    Return the faults of a function's doc text against the function layout (docs/conventions.md, A function's doc
+    comment): a description, then `Parameters:` with an item per parameter, labelled by its name, `...args` or `...`
+    for a variadic one, and `Returns:` with an item per result, labelled by its type as the signature writes it. A
+    section is a paragraph whose first line is its label; its items are its lines that start with `- `. `partial` is
+    for a function of a trait impl, whose doc comment is optional and says only what differs, so each section holds
+    some of the items, in order.
+
+    >>> append = "Appends `text`.\\n\\nParameters:\\n- `text`: the bytes;\\nmay be empty.\\n\\nReturns:\\n- `Error`: a failure."
+    >>> layout_faults(append + "\\n\\nSee: [std::string](https://covelang.org/std/string/).", ["text"], ["Error"], False)
+    []
+    >>> layout_faults("Removes every element.", [], [], False)
+    []
+    >>> layout_faults("Removes every element.", ["n"], ["Error"], False)
+    ['no Parameters: section, for n', 'no Returns: section, for Error']
+    >>> layout_faults("F.\\n\\nParameters:\\n- `b`: one\\n- `a`: two", ["a", "b"], [], False)
+    ['Parameters: names b, a; the function takes a, b']
+    >>> layout_faults("Finds.\\n\\nReturns:\\n- `size_t`: where", [], ["size_t", "bool"], False)
+    ['Returns: labels size_t; the signature returns size_t, bool']
+    >>> layout_faults("Adds.\\n\\nReturns:\\n- `Error`: a failure", [], ["error::Error"], False)
+    ['Returns: labels Error; the signature returns error::Error']
+    >>> layout_faults("The element.\\n\\nParameters:\\n- `i`: its index\\n\\nReturns:\\n- `const T *`: it", ["i"], ["const T *"], False)
+    []
+    >>> layout_faults("F.\\n\\nParameters:\\n\\n- `n`: the count", ["n"], [], False)
+    ['a blank line between Parameters: and its list']
+    >>> layout_faults("F.\\n\\nReturns:\\n- `int`: a\\n\\nParameters:\\n- `n`: b", ["n"], ["int"], False)
+    ['Returns: comes before Parameters:']
+    >>> layout_faults("The length.\\n\\nParameters:", [], ["size_t"], False)
+    ['Parameters: section, but the function takes none', 'no Returns: section, for size_t']
+    >>> layout_faults("Parameters:\\n- `n`: the count", ["n"], [], False)
+    ['the description is missing']
+    >>> layout_faults("Prints.\\n\\nParameters:\\n- `...args`: the values\\n- `format`: how", ["format", "...args"], [], False)
+    ['Parameters: names ...args, format; the function takes format, ...args']
+    >>> layout_faults("", ["n"], [], False)
+    ['no doc comment']
+
+    A function of a trait impl:
+
+    >>> layout_faults("", ["other"], ["int"], True)
+    []
+    >>> layout_faults("Orders by bytes; a prefix orders first.", ["other"], ["int"], True)
+    []
+    >>> layout_faults("Returns:\\n- `int`: the order", ["other"], ["int"], True)
+    []
+    >>> layout_faults("Orders.\\n\\nParameters:\\n- `that`: the other", ["other"], ["int"], True)
+    ['Parameters: names that; the function takes other']
+    >>> layout_faults("Returns:\\n- `int`: a\\n\\nParameters:\\n- `other`: b", ["other"], ["int"], True)
+    ['Returns: comes before Parameters:']
+    """
+    if not text:
+        return [] if partial else ["no doc comment"]
+
+    found, faults = labelled_paragraphs(text)
+    faults += site_faults(found)
+    items: dict[str, list[str]] = {}
+
+    for n, lines in enumerate(found):
+        if lines[0] in SECTIONS:
+            listed = [line for line in lines[1:] if line.startswith("- ")]
+            faults += ["the description is missing"] if n == 0 and not partial else []
+            faults += [f"{lines[0]} comes twice"] if lines[0] in items else []
+            faults += [f"{lines[0]} holds an item with no `label`: {line}" for line in listed if not ITEM.match(line)]
+            items[lines[0]] = [" ".join(match[1].split()) for line in listed if (match := ITEM.match(line))]
+
+    faults += ["Returns: comes before Parameters:"] if list(items) == ["Returns:", "Parameters:"] else []
+    checks = (("Parameters:", parameters, "names", "the function takes", "the function takes none"),
+              ("Returns:", results, "labels", "the signature returns", "the function returns nothing"))
+
+    for label, wanted, verb, owner, empty in checks:
+        wanted = [" ".join(item.split()) for item in wanted]
+        given = items.get(label)
+        rest = iter(wanted)
+
+        if given is None:
+            faults += [f"no {label} section, for {', '.join(wanted)}"] if wanted and not partial else []
+        elif not wanted:
+            faults.append(f"{label} section, but {empty}")
+        elif not (all(item in rest for item in given) if partial else given == wanted):
+            faults.append(f"{label} {verb} {', '.join(given) or 'nothing'}; {owner} {', '.join(wanted)}")
+
+    return faults
+
+
+def examples(text: str) -> list[tuple[int, list[str]]]:
+    """
+    Return the `Example:` blocks of a doc text: for each line `Example:` whose next line that is not empty opens a
+    fence, that line, counted from 0, and the lines inside the fence.
+
+    >>> examples("Adds.\\n\\nExample:\\n```cove\\nimport m;\\n\\nint f() {\\n```\\n\\nSee: here")
+    [(3, ['import m;', '', 'int f() {'])]
+    """
+    lines = text.split("\n")
+    found: list[tuple[int, list[str]]] = []
+
+    for n in (n for n, line in enumerate(lines) if line == "Example:"):
+        start = next((m for m in range(n + 1, len(lines)) if lines[m]), len(lines))
+
+        if start < len(lines) and lines[start].startswith("```"):
+            end = next((m for m in range(start + 1, len(lines)) if lines[m] == "```"), len(lines))
+            found.append((start, lines[start + 1:end]))
+
+    return found
+
+
+def part_faults(text: str, kind: str) -> list[str]:
+    """
+    Return the faults of a doc text against its layout (docs/conventions.md, Modules, types and traits), `kind` being
+    `module`, `target` (a target file's module), `trait` or `type` (a struct's, union's or enum's): a description,
+    then `Example:`, a label line followed directly by a fence, then `See: ` links. A module needs all three, a
+    description of at most DESCRIPTION_WORDS words and an example of at most EXAMPLE_LINES lines; a target file the
+    description and the links; a trait the description and the example; a type the description. No part lists a
+    type's members, which hover lists from their comments.
+
+    >>> tally = "Counts of a text's bytes.\\n\\nExample:\\n```cove\\nimport tally;\\n```\\n\\nSee: [std::text::ascii](https://covelang.org/api/std/text/ascii/)."
+    >>> part_faults(tally, "module")
+    []
+    >>> part_faults("", "module")
+    ['no module doc comment']
+    >>> part_faults("Strings.\\n\\nSee: [it](https://covelang.org/std/string/)", "module")
+    ['no Example:']
+    >>> part_faults("Strings.\\n\\nExample:\\n```cove\\nimport std::string;\\n```", "module")
+    ['no See: links']
+    >>> part_faults(" ".join(["word"] * 75) + "\\n\\n" + tally.split("\\n\\n", 1)[1], "module")
+    ['the description has 75 words; at most 60']
+    >>> part_faults(tally.replace("import tally;", "\\n".join(["x();"] * 15)), "module")
+    ['the example has 15 lines; at most 12']
+    >>> part_faults(tally.replace("Example:\\n", "Example:\\n\\n"), "trait")
+    ['a blank line between Example: and its fence']
+    >>> part_faults("Strings.\\n\\nExample:\\n```cove\\nx();\\n```\\n\\nSee: [the guide](https://covelang.org/std/strng/)", "module")
+    ['See: links https://covelang.org/std/strng/, which is no page of docs/']
+    >>> part_faults("AVX2 kernels.\\n\\nSee: [std::string](https://covelang.org/std/string/)", "target")
+    []
+    >>> part_faults("A hash.", "trait")
+    ['no Example:']
+    >>> part_faults("Example:\\n```cove\\nx();\\n```", "trait")
+    ['the description is missing']
+
+    A struct's, union's or enum's:
+
+    >>> part_faults("An owning string.", "type")
+    []
+    >>> part_faults("A string.\\n\\nExample:\\n```cove\\nx();\\n```\\n\\nSee: [it](https://covelang.org/std/string/)", "type")
+    []
+    >>> part_faults("A string.\\n\\nFields:\\n- `len`: its length", "type")
+    ['Fields: is written by hand; hover lists the fields from their comments']
+    >>> part_faults("A mode.\\n\\nValues:\\n- `READ`: reading", "type")
+    ['Values: is written by hand; hover lists the values from their comments']
+    >>> part_faults("A string.\\n\\nParameters:\\n- `n`: a count", "type")
+    ["Parameters: is not a section of a type's doc comment"]
+    >>> part_faults("A string.\\n\\nSee: [it](https://covelang.org/std/string/)\\n\\nExample:\\n```cove\\nx();\\n```", "type")
+    ['See: comes before Example:']
+    >>> part_faults("", "type")
+    ['no doc comment']
+    """
+    if not text:
+        return [f"no {'module ' if kind in ('module', 'target') else ''}doc comment"]
+
+    found, faults = labelled_paragraphs(text)
+    faults += site_faults(found)
+    parts: list[str] = []  # `Example:` and `See:`, in their order
+    description: list[str] = []
+    module = kind in ("module", "target")
+
+    for lines in found:
+        if lines[0] == "Example:":
+            parts.append("Example:")
+            code = examples("\n".join(lines))
+            faults += [] if code else ["Example: is not followed by a fence"]
+            too_long = module and code and len(code[0][1]) > EXAMPLE_LINES
+            faults += [f"the example has {len(code[0][1])} lines; at most {EXAMPLE_LINES}"] if too_long else []
+        elif lines[0].startswith("See:"):
+            parts.append("See:")
+        elif lines[0] in ("Fields:", "Values:"):
+            what = lines[0][:-1].lower()
+            faults.append(f"{lines[0]} is written by hand; hover lists the {what} from their comments")
+        elif lines[0] in SECTIONS:
+            faults.append(f"{lines[0]} is not a section of a {'module' if module else kind}'s doc comment")
+        elif not parts:
+            description += lines
+
+    words = len(" ".join(description).split())
+    faults = (["the description is missing"] if not description else []) + faults
+    faults += [f"the description has {words} words; at most {DESCRIPTION_WORDS}"] if module and words > \
+        DESCRIPTION_WORDS else []
+    faults += ["no Example:"] if kind in ("module", "trait") and "Example:" not in parts else []
+    faults += ["no See: links"] if module and "See:" not in parts else []
+    faults += ["See: comes before Example:"] if parts[:2] == ["See:", "Example:"] else []
+
+    return faults
+
+
 class Reference:
     """
     The reference's entries, selected from what the index says of lib/'s files, and the pages that show them.
@@ -362,6 +724,8 @@ class Reference:
         self.files: dict[str, FileData] = files
         self.modules: dict[str, tuple[str, list[str]]] = modules
         self.module_pages: dict[str, str] = {name: name.replace("::", "/") + ".md" for name in modules}
+        self.module_of: dict[str, str] = {path: name for name, (base, targets) in modules.items()
+                                          for path in [base, *targets]}
         self.sources: dict[str, list[bytes]] = {}
         self.entries: dict[str, list[Entry]] = {name: self.select(base) for name, (base, _) in modules.items()}
         self.by_place: dict[Place, Entry] = {}
@@ -431,11 +795,8 @@ class Reference:
         text = comment_text(lines)
 
         if fault := markdown_fault(text):
-            # The text's first line is the comment's first holding more than its markers.
-            first = doc[0] + next(n for n, line in enumerate(lines) if MARKERS.sub("", line.strip()).strip())
-
-            raise GenError(f"{os.path.relpath(path, ROOT)}:{first + fault[0]}: the doc comment of {heading} "
-                           f"{fault[1]}")
+            raise GenError(f"{os.path.relpath(path, ROOT)}:{text_start(doc, lines) + fault[0]}: the doc comment of "
+                           f"{heading} {fault[1]}")
 
         return text
 
@@ -747,6 +1108,174 @@ class Reference:
 
         return "\n\n".join(parts) + "\n"
 
+    def modules_named(self, names: list[str], held: bool = True) -> list[str]:
+        """
+        Return the files of lib/ that the index holds, sorted, of the modules named and their submodules, or of every
+        module when none is named; with `held` false, those it does not hold: other architectures' target files.
+        """
+        within = lambda module: not names or any(f"{module}::".startswith(f"{name}::") for name in names)
+
+        return sorted(path for path, module in self.module_of.items()
+                      if (path in self.files) == held and within(module))
+
+    def own_records(self, path: str) -> list[list[str]]:
+        """
+        Return a file's `top` and `decl` records at their declarations' own places, each place once, sorted by place.
+        """
+        records = {(int(r[2]), int(r[3])): r for r in self.files[path].names if r[1:4] == r[6:9]}
+
+        return [records[at] for at in sorted(records)]
+
+    def comment_at(self, path: str, at: tuple[int, int]) -> tuple[str, bool]:
+        """
+        Return the text of the doc comment of the declaration at a place of a file (comment_text), '' for none, and
+        whether it is a `/** */` block.
+        """
+        doc = self.files[path].docs.get(at)
+        lines = self.source(path, *doc) if doc else []
+
+        return comment_text(lines), not lines or lines[0].startswith("/*")
+
+    def signature_of(self, path: str, record: list[str]) -> tuple[list[str] | str, list[str] | str]:
+        """
+        Return a function's parameters as its doc comment names them, its parameter records' names in order, `...args`
+        for a named variadic one and `...` for C's, and its results as its signature writes them (return_labels). Either
+        is instead why the check cannot tell, when the index's function type counts otherwise.
+        """
+        at = (int(record[2]), int(record[3]))
+        span = self.files[path].spans.get(at)
+        counts = type_counts(record[9])
+
+        if span is None or counts is None:
+            return "cannot tell the parameters: the index gives no span line or no function type", ""
+
+        names = []
+
+        for r in self.own_records(path):
+            if r[5] == "parameter" and at < (int(r[2]), int(r[3])) <= (span[1], span[4]):
+                before = self.source(path, int(r[2]), 1, int(r[2]), int(r[3]))[0]
+                name = self.name_at((path, int(r[2]), int(r[3])), int(r[4]))
+                names.append("..." + name if before.rstrip().endswith("...") else name)
+
+        names += ["..."] if counts[2] and not (names and names[-1].startswith("...")) else []
+        self_too = record[5] == "method"  # a method's `self`, which has no record, is its type's first parameter
+        results = return_labels(self.source(path, at[0], 1, *at)[0])
+        parameters: list[str] | str = names
+
+        if len(names) + self_too != counts[0]:
+            parameters = f"cannot tell the parameters: the index has {len(names)} parameter names" \
+                f"{' and self' if self_too else ''} and a type with {counts[0]}"
+
+        if results is None:
+            return parameters, "cannot tell the results: no return type before the name"
+
+        if len(results) != counts[1]:
+            return parameters, f"cannot tell the results: the name's line writes {len(results)} and the index's " \
+                f"type has {counts[1]}"
+
+        return parameters, results
+
+    def function_faults(self, path: str, record: list[str]) -> list[str]:
+        """
+        Return the faults of a function's doc comment (layout_faults), or why the check cannot tell its parameters or
+        results.
+        """
+        at = (int(record[2]), int(record[3]))
+        parameters, results = self.signature_of(path, record)
+        text, block = self.comment_at(path, at)
+        unknown = [why for why in (parameters, results) if isinstance(why, str) and why]
+
+        if unknown or not block:
+            return unknown or ["a function's doc comment is a /** */ block"]
+
+        return layout_faults(text, parameters, results, at in self.files[path].implements)
+
+    def doc_faults(self, names: list[str]) -> list[str]:
+        """
+        Return each layout fault of the doc comments of the modules named (modules_named), as `<file>:<line>:
+        <name>: <fault>`, by file and line: each module's, each function's, each trait's and each named struct's,
+        union's and enum's.
+        """
+        faults: list[str] = []
+
+        for path in self.modules_named(names):
+            relative = os.path.relpath(path, ROOT)
+            kind = "target" if base_of(path) != path else "module"
+            faults += [f"{relative}:1: {self.module_of[path]}: {fault}"
+                       for fault in part_faults(self.comment_at(path, (1, 1))[0], kind)]
+
+            for record in self.own_records(path):
+                at = (int(record[2]), int(record[3]))
+
+                if is_function(record):
+                    found = self.function_faults(path, record)
+                elif record[0] == "top" and record[5] in ("interface", "struct", "enum") and int(record[4]):
+                    found = part_faults(self.comment_at(path, at)[0], "trait" if record[5] == "interface" else "type")
+                else:
+                    continue
+
+                faults += [f"{relative}:{at[0]}: {self.name_at((path, *at), int(record[4]))}: {fault}"
+                           for fault in found]
+
+        return faults
+
+    def doc_dump(self, names: list[str]) -> str:
+        """
+        Return the doc text of each function of the modules named (modules_named), by file and line, each under a
+        heading `## <module>::<container>::<name>`: its own text, without the trait function's that hover adds.
+        """
+        parts = []
+
+        for path in self.modules_named(names):
+            for record in filter(is_function, self.own_records(path)):
+                at = (int(record[2]), int(record[3]))
+                name = self.name_at((path, *at), int(record[4]))
+                heading = "::".join(filter(None, [self.module_of[path], record[11], name]))
+                parts.append(f"## {heading}\n\n{self.comment_at(path, at)[0]}".rstrip())
+
+        return "\n\n".join(parts) + "\n"
+
+    def write_examples(self, out: Path) -> None:
+        """
+        Write a Cove project into `out`: cove.project; source/example_<n>.cove for each `Example:` block of a doc
+        comment of lib/, by file and line, its fence's lines after a line `// <file>:<line>` naming the comment's file
+        and the fence's line; and source/main.cove, which imports each and returns 0. A file of source/ from an earlier
+        run is removed.
+        """
+        blocks = []
+
+        for path in self.modules_named([]):
+            for doc in sorted(set(self.files[path].docs.values())):
+                lines = self.source(path, *doc)
+                start = text_start(doc, lines)
+                blocks += [(f"// {os.path.relpath(path, ROOT)}:{start + at}", code)
+                           for at, code in examples(comment_text(lines))]
+
+        shutil.rmtree(out / "source", ignore_errors=True)
+        (out / "source").mkdir(parents=True)
+        (out / "cove.project").write_text('[project]\nname = "examples"\n')
+
+        for n, (where, code) in enumerate(blocks, 1):
+            (out / "source" / f"example_{n}.cove").write_text("\n".join([where, *code]) + "\n")
+
+        imports = "".join(f"import example_{n};\n" for n in range(1, len(blocks) + 1))
+        (out / "source" / "main.cove").write_text(imports + "\nint main() {\n    return 0;\n}\n")
+
+
+def text_start(doc: tuple[int, ...], lines: list[str]) -> int:
+    """
+    Return the line a doc comment's text starts on, the first of its lines that holds more than its markers.
+    """
+    return doc[0] + next(n for n, line in enumerate(lines) if MARKERS.sub("", line.strip()).strip())
+
+
+def is_function(record: list[str]) -> bool:
+    """
+    Whether a `top` or `decl` record declares a function that has the function layout: a function of the module or of
+    an impl, on its `top` line, or a trait's function, on its `decl` line.
+    """
+    return record[5] in ("function", "method") and (record[0] == "top" or record[5] == "method" and bool(record[11]))
+
 
 def href(page: str, to: str, id: str = "") -> str:
     """
@@ -786,15 +1315,17 @@ def check_pages(pages: dict[str, str]) -> int:
 
 def main(argv: list[str]) -> int:
     """
-    Write docs/api/ anew, or check it, as the usage says.
+    Write docs/api/ anew, check it, check or dump the doc comments, or write the examples' project, as the usage says.
 
     Returns:
-        The exit status: 0 for pages written or current, 1 for stale pages or a failed check of lib/, 2 for misuse.
+        The exit status: 0 for pages written or current, doc comments in their layouts, or a dump or project written;
+        1 for stale pages, layout faults or a failed check of lib/; 2 for misuse.
     """
-    check = argv[1:2] == ["--check"]
-    args = argv[2:] if check else argv[1:]
+    mode = argv[1] if argv[1:2] and argv[1].startswith("--") else ""
+    args = argv[2:] if mode else argv[1:]
+    fixed = {"": 1, "--check": 1, "--examples": 2}  # the modes with a fixed number of arguments; the others take modules
 
-    if len(args) != 1:
+    if not args or mode not in (*fixed, "--doc-format", "--doc-dump") or len(args) != fixed.get(mode, len(args)):
         print(USAGE, file=sys.stderr)
 
         return 2
@@ -803,16 +1334,43 @@ def main(argv: list[str]) -> int:
 
     try:
         modules = find_modules()
+        named = args[1:] if mode in ("--doc-format", "--doc-dump") else []
+
+        if unknown := [name for name in named if not any(f"{m}::".startswith(f"{name}::") for m in modules)]:
+            raise GenError(f"no module {unknown[0]} in lib/, nor under it")
+
         reference = Reference(read_indexes(cove, modules), modules)
     except GenError as error:
         print(f"gen_api.py: {error}", file=sys.stderr)
 
         return 1
 
+    reads_lib = mode in ("--doc-format", "--doc-dump", "--examples")
+
+    for path in reference.modules_named(named, held=False) if reads_lib else []:
+        print(f"gen_api.py: {os.path.relpath(path, ROOT)}: not read, a target file of another architecture",
+              file=sys.stderr)
+
+    if mode == "--doc-format":
+        faults = reference.doc_faults(named)
+        print("\n".join(faults), end="\n" if faults else "")
+
+        return 1 if faults else 0
+
+    if mode == "--doc-dump":
+        print(reference.doc_dump(named), end="")
+
+        return 0
+
+    if mode == "--examples":
+        reference.write_examples(Path(args[1]))
+
+        return 0
+
     pages = {"README.md": reference.render_index()} | {page: reference.render_module(name)
                                                        for name, page in reference.module_pages.items()}
 
-    if check:
+    if mode == "--check":
         return check_pages(pages)
 
     shutil.rmtree(OUT, ignore_errors=True)

@@ -538,9 +538,14 @@ This section is for contributors to `std`, and to the `ext` libraries that
 Today `make test` checks, where node is installed, that every declaration of `lib/std` but a function of a trait impl
 has a doc comment. The API reference's generator accepts the sections' items and fenced `Example:` blocks, and stops at
 a doc comment that holds a heading, a list item outside a `Parameters:` or `Returns:` section, a fence with no language
-or one that does not close, or a `<`, `>` or `*` outside a code span and a fence. Checks of the doc-comment layout, of
-module and trait doc comments and of `Example:` blocks are planned. Until then, std's doc comments keep their current
-form: prose function comments, no `Example:` blocks, and a doc comment on each function of a trait impl.
+or one that does not close, or a `<`, `>` or `*` outside a code span and a fence. `make test` also builds every
+`Example:` block of `lib/`, each as a module of one project.
+
+`python3 tools/docs/gen_api.py --doc-format build/release/cove [MODULE ...]` checks the doc-comment layouts of a
+module's functions, its module doc comment, and its traits, structs, unions and enums, and says where it cannot tell a
+function's parameters or results. `std::string`, `std::text` and `std::fmt` follow the layouts. The other std modules
+keep their current form until they are rewritten, when `make test` will run the check too: prose function comments,
+no `Example:` blocks, and a doc comment on each function of a trait impl.
 
 ## Documents
 

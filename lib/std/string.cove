@@ -2,10 +2,31 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::string: Str, a view of bytes, String, an owning null-terminated byte string with short contents kept inline,
-// Builder, text built by appending that keeps its first failure, and Writer, the interface of anything bytes are
-// written to, and to_str(), a C string's view; see the standard library guide, docs/std/string.md in the Cove
-// repository. Strings are bytes, conventionally UTF-8. Its thin functions are `inline` (spec 7.5).
+/**
+ * Strings, which are bytes, conventionally UTF-8: `Str`, a view of bytes; `String`, an owning null-terminated byte
+ * string with short contents kept inline; `Builder`, text built by appending that keeps its first failure; `Writer`,
+ * the interface of anything bytes are written to; and `to_str()`, a C string's view.
+ *
+ * Example:
+ * ```cove
+ * import std::string { Str, String };
+ *
+ * bool greets(Str name) {
+ *     String s = {};
+ *     defer s.free();
+ *
+ *     if (s.append("Hello, ").failed() || s.append(name).failed()) {
+ *         return false;
+ *     }
+ *
+ *     return s.as_str().starts_with("Hello");
+ * }
+ * ```
+ *
+ * See: [the std::string guide](https://covelang.org/std/string/), [std::string](https://covelang.org/api/std/string/).
+ */
+
+// Its thin functions are `inline` (spec 7.5).
 import std::libc::stddef { size_t };
 import std::libc::assert;
 import std::error { Error };
@@ -20,9 +41,9 @@ import std::string::search;
 // Importers get size_t, and string::Error, the result of every growth, with its methods.
 export { size_t, Error };
 
-/** A view of bytes that it does not own: data points to len bytes and is never assumed null-terminated. */
+/** A view of bytes that it does not own: `data` points to `len` bytes and is never assumed null-terminated. */
 struct Str {
-    const char *data;    // may be null when len is 0, as in a zero-initialized Str; see the comment on Str's methods
+    const char *data;    // may be null when `len` is 0, as in a zero-initialized `Str`; see the comment on its methods
     size_t len;          // the number of bytes at `data`
 }
 
@@ -33,14 +54,14 @@ enum : size_t {
 
 /**
  * An owning byte string, always null-terminated, that keeps up to `INLINE_CAPACITY` bytes inside the struct and longer
- * ones in a block from its allocator. A zero-initialized String is the empty string and allocates from `mem::heap`. It
- * is 32 bytes on 64-bit targets, an allocator and three words, and keeps 22 bytes inline.
+ * ones in a block from its allocator. A zero-initialized `String` is the empty string and allocates from `mem::heap`.
+ * It is 32 bytes on 64-bit targets, an allocator and three words, and keeps 22 bytes inline.
  */
 struct String {
     uintptr_t _alloc;    // the `const Allocator *`, null for `mem::heap`; bit 0 is set while the bytes are on the heap
     union {
         struct {
-            char *_ptr;     // the block: _cap bytes, then the terminator
+            char *_ptr;     // the block: `_cap` bytes, then the terminator
             size_t _len;    // bytes in use, on the heap
             size_t _cap;    // bytes the block holds before its terminator
         };
@@ -56,9 +77,16 @@ static_assert(sizeof(String) == 4 * sizeof(size_t) && offsetof(String, _tag) == 
 static_assert(alignof(Allocator) > 1, "bit 0 of String's _alloc must be free");
 
 /**
- * A view of the C string text, measured with strlen: `text.to_str()` written as a function. For a literal, write the
- * literal itself where a `Str` is wanted (spec 7.7): it keeps every byte, `\0` included, and calls no `strlen`. It
- * costs a `strlen`, folded to a constant for a literal at `-O1` and above.
+ * A view of a C string, measured with `strlen`: `text.to_str()` written as a function. For a literal, write the literal
+ * itself where a `Str` is wanted (spec 7.7): it keeps every byte, `\0` included, and calls no `strlen`.
+ *
+ * Parameters:
+ * - `text`: the C string to view.
+ *
+ * Returns:
+ * - `Str`: a view of the bytes of `text` before its terminator.
+ *
+ * It costs a `strlen`, folded to a constant for a literal at `-O1` and above.
  */
 inline Str view(const char *text) {
     return (Str){ text, strlen(text) };
@@ -68,22 +96,43 @@ impl Str {
     // memcmp, memchr and memcpy need non-null pointers even for 0 bytes, and C23 leaves null + 0 undefined, so each
     // method tests a length before it passes `data` on or adds to it.
 
-    /** This view itself, so that a Str and a String are used alike. It costs a copy of two words. */
+    /**
+     * This view itself, so that a `Str` and a `String` are used alike.
+     *
+     * Returns:
+     * - `Str`: a copy of this view.
+     *
+     * It costs a copy of two words.
+     */
     inline Str as_str() const {
         return *self;
     }
 
     /**
-     * Whether other has the same length and the same bytes. It costs a length compare, then `memcmp` when the length is
-     * not 0.
+     * Whether `other` has the same length and the same bytes.
+     *
+     * Parameters:
+     * - `other`: the view to compare with.
+     *
+     * Returns:
+     * - `bool`: true when the lengths and the bytes are the same.
+     *
+     * It costs a length compare, then `memcmp` when the length is not 0.
      */
     inline bool equals(Str other) const {
         return self.len == other.len && (self.len == 0 || memcmp(self.data, other.data, self.len) == 0);
     }
 
     /**
-     * Negative, 0 or positive as this view orders before, with or after other by bytes; a prefix orders first. It costs
-     * a `memcmp` of the shorter length, when it is not 0.
+     * Orders this view and `other` by bytes; a prefix orders first.
+     *
+     * Parameters:
+     * - `other`: the view to compare with.
+     *
+     * Returns:
+     * - `int`: negative, 0 or positive as this view orders before, with or after `other`.
+     *
+     * It costs a `memcmp` of the shorter length, when it is not 0.
      */
     inline int compare(Str other) const {
         size_t common = self.len < other.len ? self.len : other.len;
@@ -97,26 +146,64 @@ impl Str {
     }
 
     /**
-     * The bytes from `start` up to `end`. Needs `start <= end <= len`; nothing is checked. It costs an add and a
-     * subtract.
+     * The bytes from `start` up to `end`. Nothing is checked.
+     *
+     * Parameters:
+     * - `start`: the index of the first byte; needs `start <= end`.
+     * - `end`: the index after the last byte; needs `end <= len`.
+     *
+     * Returns:
+     * - `Str`: a view of those bytes.
+     *
+     * It costs an add and a subtract.
      */
     inline Str slice(size_t start, size_t end) const {
         // start is 0 when data is null; clang folds the select into the add.
         return (Str){ start == 0 ? self.data : self.data + start, end - start };
     }
 
-    /** Whether the view begins with prefix. It costs a compare, then `memcmp` when prefix is not empty. */
+    /**
+     * Whether the view begins with `prefix`.
+     *
+     * Parameters:
+     * - `prefix`: the bytes to look for at the start.
+     *
+     * Returns:
+     * - `bool`: true when the view begins with `prefix`.
+     *
+     * It costs a compare, then `memcmp` when `prefix` is not empty.
+     */
     inline bool starts_with(Str prefix) const {
         return prefix.len <= self.len && (prefix.len == 0 || memcmp(self.data, prefix.data, prefix.len) == 0);
     }
 
-    /** Whether the view ends with suffix. It costs a compare, then `memcmp` when suffix is not empty. */
+    /**
+     * Whether the view ends with `suffix`.
+     *
+     * Parameters:
+     * - `suffix`: the bytes to look for at the end.
+     *
+     * Returns:
+     * - `bool`: true when the view ends with `suffix`.
+     *
+     * It costs a compare, then `memcmp` when `suffix` is not empty.
+     */
     inline bool ends_with(Str suffix) const {
         return suffix.len <= self.len &&
                (suffix.len == 0 || memcmp(self.data + self.len - suffix.len, suffix.data, suffix.len) == 0);
     }
 
-    /** The index of the first byte equal to c, or NOT_FOUND. It costs a test of the length, then `memchr`. */
+    /**
+     * The index of the first byte equal to `c`.
+     *
+     * Parameters:
+     * - `c`: the byte to find.
+     *
+     * Returns:
+     * - `size_t`: the index of its first occurrence, or `NOT_FOUND`.
+     *
+     * It costs a test of the length, then `memchr`.
+     */
     inline size_t find_byte(char c) const {
         const char *at = self.len == 0 ? nullptr : memchr(self.data, c, self.len);
 
@@ -124,8 +211,15 @@ impl Str {
     }
 
     /**
-     * The index of the last byte equal to c, or NOT_FOUND. It costs a test of the length, then the C library's
-     * `memrchr`.
+     * The index of the last byte equal to `c`.
+     *
+     * Parameters:
+     * - `c`: the byte to find.
+     *
+     * Returns:
+     * - `size_t`: the index of its last occurrence, or `NOT_FOUND`.
+     *
+     * It costs a test of the length, then the C library's `memrchr`.
      */
     inline size_t rfind_byte(char c) const {
         const char *at = self.len == 0 ? nullptr : search::memrchr(self.data, c, self.len);
@@ -134,12 +228,19 @@ impl Str {
     }
 
     /**
-     * The index of the first match of needle, or NOT_FOUND; an empty needle is found at 0. memchr finds the needle's
-     * first byte, its last compared, then the rarest byte of std::string::search's rarest pair while its candidates
-     * are far apart; then search::find_pair tests the pair 64 starts a step. The worst case is `len * needle.len`. The
-     * pair search runs in AVX2 when the processor has it, else in portable vectors; on x86-64 each pair search asks for
-     * the processor's features, which the runtime library reads once at startup, unless the flags enable AVX2 or the
-     * build defines `COVE_STD_NO_RUNTIME_SIMD`. Each candidate costs a word compare.
+     * The index of the first match of `needle`. `memchr` finds the needle's first byte, its last compared, then the
+     * rarest byte of `std::string::search`'s rarest pair while its candidates are far apart; then `search::find_pair`
+     * tests the pair 64 starts a step. The pair search runs in AVX2 when the processor has it, else in portable
+     * vectors; on x86-64 each pair search asks for the processor's features, which the runtime library reads once at
+     * startup, unless the flags enable AVX2 or the build defines `COVE_STD_NO_RUNTIME_SIMD`.
+     *
+     * Parameters:
+     * - `needle`: the bytes to find; an empty needle is found at 0.
+     *
+     * Returns:
+     * - `size_t`: the index of the first match, or `NOT_FOUND`.
+     *
+     * The worst case is `len * needle.len`. Each candidate costs a word compare.
      */
     size_t find(Str needle) const {
         if (needle.len < 2) {
@@ -197,10 +298,17 @@ impl Str {
     }
 
     /**
-     * The index of the last match of needle, or NOT_FOUND; an empty needle is found at len. find run backwards:
-     * memrchr finds the needle's last byte, its first compared, then the rarest byte of the rarest pair while its
-     * candidates are far apart, counted from the end; then search::rfind_pair tests the pair 64 starts a step. Its pair
-     * search is chosen as `find`'s is, and its worst case is `len * needle.len`.
+     * The index of the last match of `needle`: `find` run backwards. `memrchr` finds the needle's last byte, its first
+     * compared, then the rarest byte of the rarest pair while its candidates are far apart, counted from the end; then
+     * `search::rfind_pair` tests the pair 64 starts a step. Its pair search is chosen as `find`'s is.
+     *
+     * Parameters:
+     * - `needle`: the bytes to find; an empty needle is found at `len`.
+     *
+     * Returns:
+     * - `size_t`: the index of the last match, or `NOT_FOUND`.
+     *
+     * Its worst case is `len * needle.len`.
      */
     size_t rfind(Str needle) const {
         if (needle.len < 2) {
@@ -254,13 +362,18 @@ impl Str {
     }
 
     /**
-     * The index of the first byte equal to any byte of bytes, or NOT_FOUND; an empty bytes finds nothing, and
-     * duplicates change nothing. One byte is find_byte; more go to std::string::search's find_any. On x86-64, below 32
-     * bytes of text and up to 16 bytes of set, it runs SSE4.2's `pcmpestri` (texts of 16 to 31 bytes only from 4 bytes
-     * of set); otherwise up to 3 bytes are compared one by one and more by nibble tables built per call, 16 to 128
-     * bytes a step, with AVX2; each chosen by the flags, or asked of the processor where they leave it open, unless the
-     * build defines `COVE_STD_NO_RUNTIME_SIMD`. Elsewhere it runs portable vectors for up to 3 bytes and a byte loop
-     * over a bitmap.
+     * The index of the first byte equal to any byte of a set. One byte is `find_byte`; more go to
+     * `std::string::search`'s `find_any`. On x86-64, below 32 bytes of text and up to 16 bytes of set, it runs SSE4.2's
+     * `pcmpestri` (texts of 16 to 31 bytes only from 4 bytes of set); otherwise up to 3 bytes are compared one by
+     * one and more by nibble tables built per call, 16 to 128 bytes a step, with AVX2; each chosen by the flags, or
+     * asked of the processor where they leave it open, unless the build defines `COVE_STD_NO_RUNTIME_SIMD`. Elsewhere
+     * it runs portable vectors for up to 3 bytes and a byte loop over a bitmap.
+     *
+     * Parameters:
+     * - `bytes`: the set; an empty `bytes` finds nothing, and duplicates change nothing.
+     *
+     * Returns:
+     * - `size_t`: the index of the first byte in the set, or `NOT_FOUND`.
      */
     inline size_t find_any(Str bytes) const {
         if (bytes.len < 2) {
@@ -270,14 +383,33 @@ impl Str {
         return self.len == 0 ? NOT_FOUND : search::find_any(self.data, self.len, bytes.data, bytes.len);
     }
 
-    /** Whether needle occurs in the view. It costs a `find`. */
+    /**
+     * Whether `needle` occurs in the view.
+     *
+     * Parameters:
+     * - `needle`: the bytes to find.
+     *
+     * Returns:
+     * - `bool`: true when `needle` occurs.
+     *
+     * It costs a `find`.
+     */
     inline bool contains(Str needle) const {
         return self.find(needle) != NOT_FOUND;
     }
 
     /**
-     * Splits at the first separator: the part before it, the part after it, and whether it was found. Without a match,
-     * the whole view, an empty view at its end, and false. It costs a `find`.
+     * Splits at the first separator.
+     *
+     * Parameters:
+     * - `separator`: the bytes to split at.
+     *
+     * Returns:
+     * - `Str`: the part before the separator; without a match, the whole view.
+     * - `Str`: the part after it; without a match, an empty view at the view's end.
+     * - `bool`: whether it was found; false without a match.
+     *
+     * It costs a `find`.
      */
     inline (Str, Str, bool) cut(Str separator) const {
         size_t at = self.find(separator);
@@ -291,14 +423,14 @@ impl Str {
 }
 
 impl ops::Ord for Str {
-    /** Negative, 0 or positive as this view orders before, with or after `*other` by bytes; a prefix orders first. */
+    /** Orders by bytes; a view that is a prefix of the other orders first. */
     inline int compare(const Self *other) const {
         return self.compare(*other);
     }
 }
 
 impl ops::Eq for Str {
-    /** Whether `*other` has the same length and the same bytes. */
+    /** Equal when the lengths and the bytes are the same. */
     inline bool equals(const Self *other) const {
         return self.equals(*other);
     }
@@ -306,17 +438,33 @@ impl ops::Eq for Str {
 
 impl String {
     /**
-     * An empty string that allocates from alloc, null meaning mem::heap; alloc must outlive it. It costs a copy and a
-     * 32-byte store.
+     * An empty string that allocates from an allocator.
+     *
+     * Parameters:
+     * - `alloc`: the allocator, null meaning `mem::heap`; it must outlive the string.
+     *
+     * Returns:
+     * - `Self`: the empty string.
+     *
+     * It costs a copy and a 32-byte store.
      */
     static inline Self make(const Allocator *alloc) {
         return (Self){ ._alloc = (uintptr_t)alloc };
     }
 
     /**
-     * A string holding a copy of text, allocating from alloc, null meaning mem::heap, only past INLINE_CAPACITY bytes,
-     * and then exactly; OUT_OF_MEMORY with an empty string that holds no block when the allocation fails. It costs a
-     * compare, then `memcpy` and the terminator; past 22 bytes, `reserve` first.
+     * A string holding a copy of `text`.
+     *
+     * Parameters:
+     * - `text`: the bytes to copy.
+     * - `alloc`: the allocator, null meaning `mem::heap`, allocated from only past `INLINE_CAPACITY` bytes, and then
+     *   exactly.
+     *
+     * Returns:
+     * - `Self`: the copy; an empty string that holds no block when the allocation fails.
+     * - `Error`: `OUT_OF_MEMORY` when the allocation fails.
+     *
+     * It costs a compare, then `memcpy` and the terminator; past 22 bytes, `reserve` first.
      */
     static inline (Self, Error) from(Str text, const Allocator *alloc) {
         Self s = Self::make(alloc);
@@ -331,48 +479,79 @@ impl String {
     }
 
     // The heap test is hinted as unlikely: as a select, clang 18 read _ptr, _len or _cap over inline bytes just stored.
-    /** The bytes in use, not counting the terminator. It costs a test of bit 0 of the allocator field and a read. */
+    /**
+     * The bytes in use, not counting the terminator.
+     *
+     * Returns:
+     * - `size_t`: the length.
+     *
+     * It costs a test of bit 0 of the allocator field and a read.
+     */
     inline size_t len() const {
         return __builtin_expect((self._alloc & 1) != 0, 0) ? self._len : self._tag;
     }
 
     /**
-     * The bytes the string holds before it must grow, not counting the terminator. It costs a test of bit 0 of the
-     * allocator field and a read.
+     * The bytes the string holds before it must grow, not counting the terminator.
+     *
+     * Returns:
+     * - `size_t`: the capacity.
+     *
+     * It costs a test of bit 0 of the allocator field and a read.
      */
     inline size_t capacity() const {
         return __builtin_expect((self._alloc & 1) != 0, 0) ? self._cap : INLINE_CAPACITY;
     }
 
     /**
-     * The bytes, null-terminated, so a String goes to C as it is. Valid until the string grows, is moved or freed. It
-     * costs a test of bit 0 of the allocator field, and a read once on the heap.
+     * The bytes, null-terminated, so a `String` goes to C as it is.
+     *
+     * Returns:
+     * - `const char *`: the bytes, valid until the string grows, is moved or freed.
+     *
+     * It costs a test of bit 0 of the allocator field, and a read once on the heap.
      */
     inline const char *data() const {
         return __builtin_expect((self._alloc & 1) != 0, 0) ? self._ptr : self._small;
     }
 
     /**
-     * The bytes, writable, null-terminated; valid as `data()` is. It is for C functions that fill the bytes, then
-     * `set_len`, and costs as much as `data()`.
+     * The bytes, writable, null-terminated: for C functions that fill the bytes, then `set_len`.
+     *
+     * Returns:
+     * - `char *`: the bytes, valid as `data()` is.
+     *
+     * It costs as much as `data()`.
      */
     inline char *data_mut() {
         return __builtin_expect((self._alloc & 1) != 0, 0) ? self._ptr : self._small;
     }
 
     /**
-     * A view of the bytes in use. Valid until the string grows, shrinks, is moved or freed. It costs as much as
-     * `data()` and `len()`.
+     * A view of the bytes in use.
+     *
+     * Returns:
+     * - `Str`: the view, valid until the string grows, shrinks, is moved or freed.
+     *
+     * It costs as much as `data()` and `len()`.
      */
     inline Str as_str() const {
         return (Str){ __builtin_expect((self._alloc & 1) != 0, 0) ? self._ptr : self._small, self.len() };
     }
 
     /**
-     * Makes room for capacity bytes plus the terminator, allocating exactly that when it must grow. OUT_OF_MEMORY, with
-     * the string unchanged, when the allocation fails or capacity is PTRDIFF_MAX or more. It costs a call, a test and a
-     * compare when it fits; else a call of std::list's growth function: `Allocator::allocate` of capacity + 1 bytes and
-     * a copy of the inline bytes when leaving inline, or `Allocator::resize`.
+     * Makes room for a number of bytes plus the terminator, allocating exactly that when it must grow.
+     *
+     * Parameters:
+     * - `capacity`: the bytes to make room for, not counting the terminator.
+     *
+     * Returns:
+     * - `Error`: `OUT_OF_MEMORY`, with the string unchanged, when the allocation fails or `capacity` is `PTRDIFF_MAX`
+     *   or more.
+     *
+     * It costs a call, a test and a compare when it fits; else a call of `std::list`'s growth function:
+     * `Allocator::allocate` of `capacity + 1` bytes and a copy of the inline bytes when leaving inline, or
+     * `Allocator::resize`.
      */
     Error reserve(size_t capacity) {
         if (capacity <= self.capacity()) {
@@ -405,8 +584,12 @@ impl String {
     }
 
     /**
-     * Sets the length to len, which must not exceed capacity(), and writes the terminator; nothing is checked. It costs
-     * two tests of bit 0 of the allocator field and two stores.
+     * Sets the length and writes the terminator; nothing is checked.
+     *
+     * Parameters:
+     * - `len`: the new length, which must not exceed `capacity()`.
+     *
+     * It costs two tests of bit 0 of the allocator field and two stores.
      */
     inline void set_len(size_t len) {
         self.data_mut()[len] = '\0';
@@ -419,11 +602,18 @@ impl String {
     }
 
     /**
-     * Appends text. OUT_OF_MEMORY, with the string unchanged, when it must grow and cannot; it grows to the larger of
-     * the needed length and twice the capacity, rounded up. text may point into this string only within its bytes in
-     * use and when it needs no growth, which reserve can ensure. It costs a test of text's length, a test of bit 0 of
-     * the allocator field, a compare with the room left, a store of the terminator, `memcpy` and a store of the length;
-     * when full, a call of its out-of-line growth path: `reserve`, then `memcpy` and two stores.
+     * Appends bytes. It grows to the larger of the needed length and twice the capacity, rounded up.
+     *
+     * Parameters:
+     * - `text`: the bytes to append; they may lie in this string only within its bytes in use and when it needs no
+     *   growth, which `reserve` can ensure.
+     *
+     * Returns:
+     * - `Error`: `OUT_OF_MEMORY`, with the string unchanged, when it must grow and cannot.
+     *
+     * It costs a test of `text`'s length, a test of bit 0 of the allocator field, a compare with the room left, a store
+     * of the terminator, `memcpy` and a store of the length; when full, a call of its out-of-line growth path:
+     * `reserve`, then `memcpy` and two stores.
      */
     inline Error append(Str text) {
         if (text.len == 0) {    // nothing to add, and an empty view's data may be null, which memcpy does not take
@@ -462,11 +652,17 @@ impl String {
     }
 
     /**
-     * Grows the string, then appends `text`: the growth path of `append`, which calls it only when it must grow, so
-     * call `append` instead. `text` is never empty, since `append` returns before growing for an empty one. It grows to
-     * the larger of the needed length and twice the capacity, rounded up. `OUT_OF_MEMORY`, with the string unchanged,
-     * when it cannot grow. `text` must not point into this string. Named with '_', since only `append`, inline in other
-     * modules, calls it.
+     * Grows the string, then appends bytes: the growth path of `append`, which calls it only when it must grow, so call
+     * `append` instead. It grows to the larger of the needed length and twice the capacity, rounded up.
+     *
+     * Parameters:
+     * - `text`: the bytes to append; never empty, since `append` returns before growing for an empty one. It must not
+     *   point into this string.
+     *
+     * Returns:
+     * - `Error`: `OUT_OF_MEMORY`, with the string unchanged, when it cannot grow.
+     *
+     * Named with '_', since only `append`, inline in other modules, calls it.
      */
     Error _append_growing(Str text) {
         size_t len = self.len();
@@ -489,8 +685,16 @@ impl String {
     }
 
     /**
-     * Appends the byte c, as append does. It costs a test of bit 0 of the allocator field, a compare with the capacity
-     * and three stores; when full, `append`.
+     * Appends one byte, as `append` does.
+     *
+     * Parameters:
+     * - `c`: the byte to append.
+     *
+     * Returns:
+     * - `Error`: `OUT_OF_MEMORY`, with the string unchanged, when it must grow and cannot, as for `append`.
+     *
+     * It costs a test of bit 0 of the allocator field, a compare with the capacity and three stores; when full,
+     * `append`.
      */
     inline Error append_byte(char c) {
         // One test of the heap bit, then each layout's own fields: a byte stored through data_mut() may alias _alloc.
@@ -539,7 +743,7 @@ impl String {
 }
 
 impl ops::Eq for String {
-    /** Whether `*other` holds the same bytes. */
+    /** Equal when the bytes are the same. */
     inline bool equals(const Self *other) const {
         return self.as_str().equals(other.as_str());
     }
@@ -547,11 +751,10 @@ impl ops::Eq for String {
 
 impl ops::Ord for String {
     /**
-     * Negative, 0 or positive as this string orders before, with or after `*other` by bytes, as Str does. Each string's
-     * layout is chosen with masks, not a branch, which a sort of mixed lengths would mispredict, and the bytes are
-     * compared 8 at a time, as byte-swapped words. The first word reads 8 bytes even of a shorter string, which needs 8
-     * bytes of storage behind every string: an inline one has 23, and every block a String holds more than
-     * INLINE_CAPACITY. It is what `<` calls.
+     * Orders by bytes, as `Str` does. Each string's layout is chosen with masks, not a branch, which a sort of mixed
+     * lengths would mispredict, and the bytes are compared 8 at a time, as byte-swapped words. The first word reads 8
+     * bytes even of a shorter string, which needs 8 bytes of storage behind every string: an inline one has 23, and
+     * every block a `String` holds more than `INLINE_CAPACITY`. It is what `<` calls.
      */
     inline int compare(const Self *other) const {
         uintptr_t ha = -(self._alloc & 1);    // all ones in the heap layout, else 0
@@ -591,14 +794,28 @@ impl ops::Ord for String {
 }
 
 impl char * {
-    /** A view of this C string, which must not be null, measured with strlen; as string::view. It costs a `strlen`. */
+    /**
+     * A view of this C string, which must not be null, measured with `strlen`; as `string::view`.
+     *
+     * Returns:
+     * - `Str`: a view of its bytes before the terminator.
+     *
+     * It costs a `strlen`.
+     */
     inline Str to_str() const {
         return (Str){ *self, strlen(*self) };
     }
 }
 
 impl const char * {
-    /** A view of this C string, which must not be null, measured with strlen; as string::view. It costs a `strlen`. */
+    /**
+     * A view of this C string, which must not be null, measured with `strlen`; as `string::view`.
+     *
+     * Returns:
+     * - `Str`: a view of its bytes before the terminator.
+     *
+     * It costs a `strlen`.
+     */
     inline Str to_str() const {
         return (Str){ *self, strlen(*self) };
     }
@@ -606,7 +823,17 @@ impl const char * {
 
 /** A writer's function, in C's convention for the bytes. */
 struct WriterFunctions {
-    /** Writes the `len` bytes at `data`, which may be null when `len` is 0: the writer's first failure, or success. */
+    /**
+     * Writes bytes.
+     *
+     * Parameters:
+     * - `context`: the writer's own state.
+     * - `data`: the bytes; may be null when `len` is 0.
+     * - `len`: the number of bytes at `data`.
+     *
+     * Returns:
+     * - `Error`: the writer's first failure, or success.
+     */
     Error (*write)(void *context, const char *data, size_t len);
 }
 
@@ -621,12 +848,32 @@ struct Writer {
 }
 
 impl Writer {
-    /** Writes `text`: the writer's first failure, or success. It costs an indirect call. */
+    /**
+     * Writes bytes.
+     *
+     * Parameters:
+     * - `text`: the bytes to write.
+     *
+     * Returns:
+     * - `Error`: the writer's first failure, or success.
+     *
+     * It costs an indirect call.
+     */
     [[discardable]] inline Error write(Str text) const {
         return self.functions.write(self.context, text.data, text.len);
     }
 
-    /** Writes the byte `c`, as `write` does. It costs an indirect call. */
+    /**
+     * Writes one byte, as `write` does.
+     *
+     * Parameters:
+     * - `c`: the byte to write.
+     *
+     * Returns:
+     * - `Error`: the writer's first failure, or success.
+     *
+     * It costs an indirect call.
+     */
     [[discardable]] inline Error write_byte(char c) const {
         return self.functions.write(self.context, &c, 1);
     }
@@ -634,14 +881,14 @@ impl Writer {
 
 /**
  * Text built by appending, which keeps its first failure: once an append fails, the later ones do nothing, and the
- * owner reads the failure once, from `error()` or `finish()`. A zero-initialized Builder is empty and allocates from
- * `mem::heap`; a Builder has one owner, since a copy shares its block. It is 40 bytes on 64-bit targets.
+ * owner reads the failure once, from `error()` or `finish()`. A zero-initialized `Builder` is empty and allocates from
+ * `mem::heap`; a `Builder` has one owner, since a copy shares its block. It is 40 bytes on 64-bit targets.
  */
 struct Builder {
-    char *_ptr;          // the text, then room: _cap bytes and one for a terminator; null before the first growth
+    char *_ptr;          // the text, then room: `_cap` bytes and one for a terminator; null before the first growth
     size_t _len;         // bytes of text
     size_t _cap;         // bytes the text may fill before growing, not counting the terminator's byte
-    uintptr_t _alloc;    // the `const Allocator *`, null for `mem::heap`; bit 0 set while _ptr is its block
+    uintptr_t _alloc;    // the `const Allocator *`, null for `mem::heap`; bit 0 set while `_ptr` is its block
     Error _error;        // the first failure, or success
 }
 
@@ -649,55 +896,104 @@ static_assert(sizeof(Builder) == 4 * sizeof(size_t) + sizeof(Error), "a Builder 
 
 /**
  * The capacity of a builder's first block, before the rounding that makes it 55: a block of 56 bytes, which glibc
- * serves from a chunk of 64, as String's first block past its inline bytes.
+ * serves from a chunk of 64, as `String`'s first block past its inline bytes.
  */
 static constexpr size_t FIRST_CAPACITY = 48;
 
 impl Builder {
     /**
-     * An empty builder that allocates from alloc, null meaning mem::heap; alloc must outlive it. It costs a 40-byte
-     * store.
+     * An empty builder that allocates from an allocator.
+     *
+     * Parameters:
+     * - `alloc`: the allocator, null meaning `mem::heap`; it must outlive the builder.
+     *
+     * Returns:
+     * - `Self`: the empty builder.
+     *
+     * It costs a 40-byte store.
      */
     static inline Self make(const Allocator *alloc) {
         return (Self){ ._alloc = (uintptr_t)alloc };
     }
 
     /**
-     * An empty builder over the `size` bytes at `buffer`, which it fills before it allocates from alloc, null meaning
-     * mem::heap; a size of 0 is `make(alloc)`. One byte of the buffer is kept for the terminator. With `&mem::failing`,
-     * it is a fixed buffer: the append that does not fit fails with OUT_OF_MEMORY. The buffer is never freed. It costs
-     * a 40-byte store.
+     * An empty builder over a caller's buffer, which it fills before it allocates. One byte of the buffer is kept for
+     * the terminator. With `&mem::failing`, it is a fixed buffer: the append that does not fit fails with
+     * `OUT_OF_MEMORY`.
+     *
+     * Parameters:
+     * - `buffer`: the bytes to fill first; the buffer is never freed.
+     * - `size`: the bytes at `buffer`; a size of 0 is `make(alloc)`.
+     * - `alloc`: the allocator once the buffer is full, null meaning `mem::heap`.
+     *
+     * Returns:
+     * - `Self`: the empty builder.
+     *
+     * It costs a 40-byte store.
      */
     static inline Self over(char *buffer, size_t size, const Allocator *alloc) {
         return size == 0 ? Self::make(alloc) : (Self){ buffer, 0, size - 1, (uintptr_t)alloc, (Error){} };
     }
 
     /**
-     * `over` the caller's array `buffer`, its length the size: `Builder::over_slice(local, alloc)`. It costs as much as
-     * `over`.
+     * `over` the caller's array, its length the size: `Builder::over_slice(local, alloc)`.
+     *
+     * Parameters:
+     * - `buffer`: the caller's array, filled first.
+     * - `alloc`: the allocator once the array is full, as for `over`.
+     *
+     * Returns:
+     * - `Self`: the empty builder.
+     *
+     * It costs as much as `over`.
      */
     static inline Self over_slice(Slice<char> buffer, const Allocator *alloc) {
         return Self::over(buffer.data, buffer.len, alloc);
     }
 
-    /** The bytes of text. It costs a read. */
+    /**
+     * The bytes of text.
+     *
+     * Returns:
+     * - `size_t`: the length of the text.
+     *
+     * It costs a read.
+     */
     inline size_t len() const {
         return self._len;
     }
 
-    /** The bytes the text may fill before the builder grows, not counting the terminator's byte. It costs a read. */
+    /**
+     * The bytes the text may fill before the builder grows, not counting the terminator's byte.
+     *
+     * Returns:
+     * - `size_t`: the capacity.
+     *
+     * It costs a read.
+     */
     inline size_t capacity() const {
         return self._cap;
     }
 
-    /** A view of the text. Valid until the builder grows, is cleared, finished or freed. It costs two reads. */
+    /**
+     * A view of the text.
+     *
+     * Returns:
+     * - `Str`: the view, valid until the builder grows, is cleared, finished or freed.
+     *
+     * It costs two reads.
+     */
     inline Str as_str() const {
         return (Str){ self._ptr, self._len };
     }
 
     /**
-     * The text, null-terminated: it writes the terminator, so the text goes to C as it is; "" before any growth. It
-     * costs a test and a store.
+     * The text, null-terminated: it writes the terminator, so the text goes to C as it is.
+     *
+     * Returns:
+     * - `const char *`: the text; `""` before any growth.
+     *
+     * It costs a test and a store.
      */
     inline const char *data() {
         if (self._ptr == nullptr) {
@@ -709,14 +1005,25 @@ impl Builder {
         return self._ptr;
     }
 
-    /** The first failure, or success. It costs a read. */
+    /**
+     * The failure the builder keeps.
+     *
+     * Returns:
+     * - `Error`: the first failure, or success.
+     *
+     * It costs a read.
+     */
     inline Error error() const {
         return self._error;
     }
 
     /**
-     * Keeps `e` as the failure, unless one is kept already: for code that fails while it writes into the builder. It
-     * costs a test and a store.
+     * Keeps a failure, unless one is kept already: for code that fails while it writes into the builder.
+     *
+     * Parameters:
+     * - `e`: the failure to keep.
+     *
+     * It costs a test and a store.
      */
     inline void fail(Error e) {
         if (!self._error.failed()) {
@@ -725,11 +1032,15 @@ impl Builder {
     }
 
     /**
-     * Appends text, unless a failure is kept; a growth that fails keeps OUT_OF_MEMORY, the text before it unchanged.
-     * text may point into this builder only when it needs no growth, which reserve can ensure. It costs a compare with
-     * the room left and a test of the kept failure, `memcpy` and a store of the length; when full, a call of its
-     * out-of-line growth path: `reserve` of the largest of the needed length, twice the capacity and 48, rounded up as
-     * `String`'s growth is.
+     * Appends bytes, unless a failure is kept; a growth that fails keeps `OUT_OF_MEMORY`, the text before it unchanged.
+     *
+     * Parameters:
+     * - `text`: the bytes to append; they may lie in this builder only when it needs no growth, which `reserve` can
+     *   ensure.
+     *
+     * It costs a compare with the room left and a test of the kept failure, `memcpy` and a store of the length; when
+     * full, a call of its out-of-line growth path: `reserve` of the largest of the needed length, twice the capacity
+     * and 48, rounded up as `String`'s growth is.
      */
     inline void append(Str text) {
         // Its body is kept small, since inline is only a hint: growth and the kept failure are a call of _grow.
@@ -751,7 +1062,14 @@ impl Builder {
         }
     }
 
-    /** Appends the byte c, as append does. It costs the same tests, a store and an increment. */
+    /**
+     * Appends one byte, as `append` does.
+     *
+     * Parameters:
+     * - `c`: the byte to append.
+     *
+     * It costs the same tests, a store and an increment.
+     */
     inline void append_byte(char c) {
         if (__builtin_expect(self._len < self._cap && self._error.code == 0, 1)) {
             self._ptr[self._len] = c;
@@ -769,10 +1087,15 @@ impl Builder {
     }
 
     /**
-     * Makes room for capacity bytes and the terminator, allocating exactly that when it must grow, unless a failure is
-     * kept. OUT_OF_MEMORY kept, with the text unchanged, when the allocation fails or capacity is PTRDIFF_MAX or more.
-     * It costs a call, a test and a compare; when it grows, std::list's growth function: `Allocator::resize` to
-     * capacity + 1 bytes, or `Allocator::allocate` and a copy out of a caller's buffer.
+     * Makes room for a number of bytes and the terminator, allocating exactly that when it must grow, unless a failure
+     * is kept. It keeps `OUT_OF_MEMORY`, with the text unchanged, when the allocation fails or `capacity` is
+     * `PTRDIFF_MAX` or more.
+     *
+     * Parameters:
+     * - `capacity`: the bytes to make room for, not counting the terminator.
+     *
+     * It costs a call, a test and a compare; when it grows, `std::list`'s growth function: `Allocator::resize` to
+     * `capacity + 1` bytes, or `Allocator::allocate` and a copy out of a caller's buffer.
      */
     void reserve(size_t capacity) {
         if (self._error.failed() || capacity <= self._cap) {
@@ -803,8 +1126,16 @@ impl Builder {
     }
 
     /**
-     * Room for `n` bytes, `n > 0`, and a terminator after them, at the end of the text, growing as append does; null
-     * once a failure is kept. The bytes written there join the text with commit. It costs `append`'s tests.
+     * Room for bytes and a terminator after them, at the end of the text, growing as `append` does. The bytes written
+     * there join the text with `commit`.
+     *
+     * Parameters:
+     * - `n`: the bytes of room, `n > 0`.
+     *
+     * Returns:
+     * - `char *`: the room; null once a failure is kept.
+     *
+     * It costs `append`'s tests.
      */
     inline char *spare(size_t n) {
         assert(n > 0);    // so that an empty builder never returns null + 0; debug builds only
@@ -816,17 +1147,31 @@ impl Builder {
         return self._grow(n);
     }
 
-    /** Adds to the text the n bytes written at spare's room; n is at most what spare was asked for. It costs an add. */
+    /**
+     * Adds to the text the bytes written at `spare`'s room.
+     *
+     * Parameters:
+     * - `n`: the bytes written, at most what `spare` was asked for.
+     *
+     * It costs an add.
+     */
     inline void commit(size_t n) {
         assert(n <= self._cap - self._len);    // within the room; debug builds only
         self._len += n;
     }
 
     /**
-     * Makes room for `n` more bytes: the growth path of append, append_byte and spare, so call those instead. Null when
-     * a failure is kept, or when it cannot grow, keeping OUT_OF_MEMORY; else the end of the text. It grows to the
-     * largest of the needed length, twice the capacity and FIRST_CAPACITY, rounded up as String's growth is. Named
-     * with '_', since only the inline methods, copied into other modules, call it.
+     * Makes room for more bytes: the growth path of `append`, `append_byte` and `spare`, so call those instead. It
+     * grows to the largest of the needed length, twice the capacity and `FIRST_CAPACITY`, rounded up as `String`'s
+     * growth is.
+     *
+     * Parameters:
+     * - `n`: the bytes of room.
+     *
+     * Returns:
+     * - `char *`: the end of the text; null when a failure is kept, or when it cannot grow, keeping `OUT_OF_MEMORY`.
+     *
+     * Named with '_', since only the inline methods, copied into other modules, call it.
      */
     [[gnu::noinline]] char *_grow(size_t n) {
         if (self._error.failed()) {
@@ -870,11 +1215,15 @@ impl Builder {
     }
 
     /**
-     * The text as a String, and the builder's failure; the builder is left empty with the same allocator. The String
-     * takes a block the builder owns of more than INLINE_CAPACITY bytes, with no copy; a text in a caller's buffer is
-     * copied, inline when it fits, and a smaller block's text inline. After a failure, the block is freed and the
-     * String is empty; copying a buffer's text can fail with OUT_OF_MEMORY too. It costs a call, and `String::from`
-     * when it copies.
+     * The text as a `String`, and the builder's failure; the builder is left empty with the same allocator. The
+     * `String` takes a block the builder owns of more than `INLINE_CAPACITY` bytes, with no copy; a text in a caller's
+     * buffer is copied, inline when it fits, and a smaller block's text inline.
+     *
+     * Returns:
+     * - `String`: the text; after a failure, the block is freed and the `String` is empty.
+     * - `Error`: the builder's failure; copying a buffer's text can fail with `OUT_OF_MEMORY` too.
+     *
+     * It costs a call, and `String::from` when it copies.
      */
     (String, Error) finish() {
         uintptr_t alloc = self._alloc & ~(uintptr_t)1;
@@ -906,15 +1255,29 @@ impl Builder {
     }
 
     /**
-     * This builder behind the Writer interface: each write appends, and returns the builder's first failure. It costs a
-     * call and returns two words.
+     * This builder behind the `Writer` interface.
+     *
+     * Returns:
+     * - `Writer`: a writer whose each write appends, and returns the builder's first failure.
+     *
+     * It costs a call and returns two words.
      */
     Writer writer() {
         return (Writer){ self, &builder_functions };
     }
 }
 
-/** A builder's Writer function: appends the bytes to the Builder at context, and returns its first failure. */
+/**
+ * A builder's `Writer` function: appends bytes to a `Builder`.
+ *
+ * Parameters:
+ * - `context`: the `Builder`.
+ * - `data`: the bytes to append.
+ * - `len`: the number of bytes at `data`.
+ *
+ * Returns:
+ * - `Error`: the builder's first failure.
+ */
 static Error builder_write(void *context, const char *data, size_t len) {
     Builder *b = context;
     b.append((Str){ data, len });
@@ -922,5 +1285,5 @@ static Error builder_write(void *context, const char *data, size_t len) {
     return b._error;
 }
 
-/** A builder's Writer table, which `writer()` points to. */
+/** A builder's `Writer` table, which `writer()` points to. */
 static const WriterFunctions builder_functions = { builder_write };
