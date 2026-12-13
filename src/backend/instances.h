@@ -106,13 +106,13 @@ public:
                                  const std::vector<std::string> &functions = {});
 
     /**
-     * Per parameter of `callee`, the C name of the function its argument among `args` names, argument `i` meeting
-     * parameter `i + skipped` (`self`): for an `inline` parameter, an argument that is, without parentheses and one
-     * `&`, the name of a function, of a copy, or of an `inline` parameter of the copy being printed that received one
-     * (spec 8.5); empty for any other parameter or argument, and none at all unless `callee` is a generic function with
-     * `inline` parameters.
+     * Per parameter of `callee`, the C name of the function its argument in `call` names, argument `i` meeting
+     * parameter `skipped + call.argument_position(i)`, after `self` (spec 7.16): for an `inline` parameter, an
+     * argument that is, without parentheses and one `&`, the name of a function, of a copy, or of an `inline` parameter
+     * of the copy being printed that received one (spec 8.5); empty for any other parameter or argument, and none at
+     * all unless `callee` is a generic function with `inline` parameters.
      */
-    std::vector<std::string> called_functions(const Symbol *callee, const std::vector<Expr *> &args, size_t skipped);
+    std::vector<std::string> called_functions(const Symbol *callee, const Expr &call, size_t skipped);
 
     /**
      * The C name to call for `method` of `trait` on `type` with the method's own `args`, after substitution (spec 8.7,

@@ -1499,3 +1499,117 @@ out=$(cd discards && index)
 [ "$(grep -c '^decl|source/main.cove|[0-9]*|[0-9]*|1|variable|' <<<"$out")" = 1 ]
 grep -qxF 'decl|source/main.cove|4|9|1|variable|source/main.cove|4|9|int||' <<<"$out"
 grep -qxF 'use|source/main.cove|7|19|1|variable|source/main.cove|4|9|int|read|' <<<"$out"
+
+# A named argument is a use of the parameter it names, which it writes; a trait impl's function is called by its
+# trait's parameter names (spec 7.16).
+mkdir -p named/source
+printf '[project]\nname = "named"\n' >named/cove.project
+cat >named/source/main.cove <<'COVE'
+trait Scale {
+    int scaled(int factor) const;
+}
+
+struct Box {
+    int w;
+}
+
+impl Scale for Box {
+    int scaled(int k) const {
+        return self.w * k;
+    }
+}
+
+int twice(int v) {
+    return 2 * v;
+}
+
+int main() {
+    Box b = { .w = 2 };
+
+    return twice(.v = 3) + b.scaled(.factor = 2) - 10;
+}
+
+trait Join {
+    int joined(const Self *other) const;
+}
+
+impl Join for Box {
+    int joined(const Box *o) const {
+        return self.w + o.w;
+    }
+}
+
+int joins(Box *a) {
+    return a.joined(.other = a);
+}
+COVE
+out=$(cd named && index)
+grep -qxF 'use|source/main.cove|22|19|1|parameter|source/main.cove|15|15|int|write|' <<<"$out"
+grep -qxF 'use|source/main.cove|22|38|6|parameter|source/main.cove|2|20|int|write|' <<<"$out"
+# Its type is the one the parameter has at the call, `Self` being the impl's type.
+grep -qxF 'use|source/main.cove|36|22|5|parameter|source/main.cove|26|28|const struct Box *|write|' <<<"$out"
+# A name being typed is offered the parameter with its type at the call too.
+printf '\nint unfinished(Box *a) {\n    return a.joined(.);\n}\n' >>named/source/main.cove
+out=$(cd named && index 2>/dev/null)
+grep -qxF 'argument|source/main.cove|40|21|other|const struct Box *' <<<"$out"
+
+# A trait impl's function with `self` where its trait's has none, or the reverse, or with another number of parameters,
+# which trait conformance reports, is named by its own parameters: `m` offers `a`, not `self`, `s` takes `.a`, and `k`
+# offers nothing past its one parameter, read without running past the function's (spec 7.16). A `.` call whose type
+# arguments are wrong offers none either, as its parameters would have the type parameters' types (spec 8.6).
+mkdir -p shapes/source
+printf '[project]\nname = "shapes"\n' >shapes/cove.project
+cat >shapes/source/main.cove <<'COVE'
+trait Tr {
+    int m(int a);
+    static int s(int a);
+    int k(int a, int b);
+}
+
+struct Box {
+    int w;
+}
+
+impl Tr for Box {
+    static int m(int a) {
+        return a;
+    }
+    int s(int a) {
+        return a;
+    }
+    int k(int a) {
+        return a;
+    }
+}
+
+int main() {
+    Box b = { .w = 2 };
+    b.m(.);
+    b.s(.a = 1);
+
+    return b.k(1, .);
+}
+
+impl Box {
+    static Box conv<U>(U u, int n = 1) {
+        return (Box){ .w = n };
+    }
+}
+
+void typed(Box b) {
+    (void)b.conv<char, int>(.);
+}
+COVE
+cd shapes
+fails "expected a parameter's name" "$COVE" check
+cd ..
+[[ $stderr != *"has no parameter"* && $stderr != *"leaves out"* ]]
+out=$(cd shapes && index 2>/dev/null | grep '^argument|')
+[ "$out" == 'argument|source/main.cove|25|9|a|int' ]
+# A static function called with `.`, an error, is offered its own first parameter: it has no `self` to skip.
+printf '\nimpl Box {\n    static Box made(int w, int h = 1) {\n        return (Box){ .w = w + h };\n    }\n}\n' \
+    >>named/source/main.cove
+printf '\nBox statically(Box *a) {\n    return a.made(.);\n}\n' >>named/source/main.cove
+out=$(cd named && index 2>/dev/null)
+[ "$(grep -c '^argument|source/main.cove|50|19|' <<<"$out")" = 1 ]
+grep -qxF 'argument|source/main.cove|50|19|w|int' <<<"$out"

@@ -288,6 +288,7 @@ private:
     Expr *end_chain(Expr *expr, Expr *&first_test);
     void throw_away(Expr *expr);
     Expr *parse_call_argument();
+    bool parse_argument_name(Expr *call);
     Expr *parse_primary();
     Expr *parse_number();
     Expr *parse_string();

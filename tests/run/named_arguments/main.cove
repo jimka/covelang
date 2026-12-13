@@ -1,0 +1,86 @@
+// Named arguments (spec 7.16): `.name = value` after the positional arguments, in the parameters' order, leaves out
+// the defaults before it; a trait impl's function is called by its trait's parameter names.
+import std::io;
+
+/** `depth` levels of indentation, `width` columns each, or one tab each. */
+static int indent(int depth, int width = 8, bool tabs = false) {
+    return tabs ? depth : depth * width;
+}
+
+/** The sum of `a` and `b`; `a` has a default before `b`, which has none. */
+static int gap(int a = 10, int b) {
+    return a + b;
+}
+
+struct Box {
+    int w;
+}
+
+impl Box {
+    /** A box `w` wide. */
+    static Box make(int w = 1) {
+        return (Box){ .w = w };
+    }
+
+    /** Widen the box `times` times by `by`, and return its width. */
+    int grow(int by = 1, int times = 1) {
+        self.w += by * times;
+
+        return self.w;
+    }
+}
+
+/** A box in a crate, whose methods the crate takes on. */
+struct Crate {
+    compose Box box;
+}
+
+/** Something scaled by a factor. */
+trait Scale {
+    /** The value scaled by `factor`. */
+    int scaled(int factor) const;
+}
+
+impl Scale for Box {
+    int scaled(int k) const {
+        return self.w * k;
+    }
+}
+
+/** `x` scaled by 2, through the bound. */
+static int twice<T: Scale>(const T *x) {
+    return x.scaled(.factor = 2);
+}
+
+/** `-v`. */
+static int negate(int v) {
+    return -v;
+}
+
+/** `f(v)` times `scale`. */
+static int apply<T>(T v, int scale = 1, inline int (*f)(T)) {
+    return f(v) * scale;
+}
+
+int main(void) {
+    io::printf("%d %d %d %d\n", indent(2, .tabs = true), indent(.depth = 3), indent(1, .width = 4),
+               indent(2, .width = 3, .tabs = false));
+    io::printf("%d %d\n", gap(1, 2), gap(.b = 2));
+
+    Box b = Box::make(.w = 3);
+    io::printf("%d\n", b.grow(.times = 2));
+    io::printf("%d %d %d\n", b.scaled(.factor = 2), twice<Box>(&b), Scale::scaled(&b, .factor = 3));
+    io::printf("%d\n", apply<int>(3, .f = negate));
+
+    // A promoted method and a callee in parentheses are called by name too.
+    Crate c = { .box = { .w = 1 } };
+    io::printf("%d %d\n", c.grow(.times = 3), (indent)(1, .width = 5));
+
+    // A named argument may go on over lines, as any expression may.
+    int split = indent(.depth
+                       = 1, .
+                       width = 4);
+    io::printf("%d\n", split);
+
+    return 0;
+}

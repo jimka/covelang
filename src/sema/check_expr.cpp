@@ -371,12 +371,23 @@ void Checker::note_slice_type(const SemType *type, const SemType *element, const
 
 /**
  * Check the arguments of `call` against `function`, the callee's type, after its first `skipped` parameters, `self`
- * (spec 3.4, 7.6): that none is a type, their number, which a parameter with a default of `declaration` may lower,
- * the parameter each takes (place_arguments, spec 7.15), and where each meets its parameter, its conversion: a string
+ * (spec 3.4, 7.6): that it names arguments only with a `declaration` (spec 7.16), that none is a type, their number,
+ * which a default of `declaration` may lower, unchecked with a named argument not finished or with names and too few,
+ * the parameter each takes (place_arguments, spec 7.15, 7.16), and each one's conversion at its parameter: a string
  * literal becomes a `Str` (spec 7.7), then an [[exact]] parameter of `declaration` takes no conversion (spec 7.13) and
  * any other goes to check_conversion. A callee of unknown type, such as a function-like macro, takes any.
  */
 void Checker::check_call_arguments(Expr *call, const SemType *function, size_t skipped, const Decl *declaration) {
+    // A named argument needs a Cove declaration's parameter names (spec 7.16); a callee untyped without a reason gets
+    // no error here, as it has its own (a name or member nothing declares) or one the C compiler gives (`(*5)(…)`).
+    if (!call->arg_names.empty() && declaration == nullptr && !(is_unknown(function) && function->reason.empty())) {
+        error(call->arg_names[0].name.loc, callee_name(callee_ident(call)) + " takes no named arguments: only a call "
+              "by name of a function Cove declares at file scope, in an impl or in a trait has the parameter names "
+              "they need (spec 7.16)");
+
+        return;
+    }
+
     const SemType *pointer = _types.decayed(function);
 
     if (!is_pointer(pointer) || pointer->base->kind != SemKind::Function) {
@@ -402,31 +413,61 @@ void Checker::check_call_arguments(Expr *call, const SemType *function, size_t s
     // A parameter with a default may be left out (spec 7.15).
     size_t least = declaration == nullptr ? needed : static_cast<size_t>(std::ranges::count(
         declaration->type->params | std::views::drop(skipped), nullptr, &Param::default_value));
-    bool miscounted = (variadic || !call->forwards_va) && (given < least || (given > needed && !at_least));
+    // The parser reported a named argument not finished, and its call is not counted; a call with a named argument
+    // that is too short has placement name the parameters it leaves out (spec 7.16).
+    bool unfinished = std::ranges::any_of(call->arg_names, [](const ArgName &named) { return !named.finished; });
+    bool miscounted = !unfinished && (variadic || !call->forwards_va) &&
+                      ((given < least && call->arg_names.empty()) || (given > needed && !at_least));
 
     if (miscounted) {
         report_argument_count(call, least, needed, given, at_least);
     }
 
-    // Each written argument's parameter, and the defaults of the parameters left out (spec 7.15).
-    bool placed = miscounted || declaration == nullptr || call->forwards_va || place_arguments(call, skipped, *declaration);
+    // Each written argument's parameter, by position or by name, and the defaults of those left out (spec 7.15, 7.16).
+    bool placed = miscounted ? call->arg_names.empty()
+                             : declaration == nullptr || call->forwards_va ||
+                                   place_arguments(call, skipped, *declaration);
+
+    // A name not finished offers its parameters with their types at this call, as `Self` is in a trait impl (7.16).
+    for (ArgName &named : call->arg_names) {
+        for (const Param &param : named.offered) {
+            named.offered_types.push_back(params[static_cast<size_t>(&param - declaration->type->params.data())]);
+        }
+    }
 
     if (!placed) {
         return;
     }
 
-    for (size_t i = 0; i < args.size() && i + skipped < params.size(); i++) {
-        if (exact_parameter(declaration, i + skipped)) {
+    size_t first_named = args.size() - call->arg_names.size();
+
+    for (size_t i = 0; i < args.size(); i++) {
+        size_t at = skipped + call->argument_position(i);
+
+        if (at >= params.size()) {
+            break;  // the arguments of `...`; positions only grow
+        }
+
+        // A named argument has its parameter's type at this call, as `Self` is in a trait impl (spec 7.16).
+        ArgName *named = i < first_named ? nullptr : &call->arg_names[i - first_named];
+
+        if (named != nullptr) {
+            named->type = params[at];
+        }
+
+        if (exact_parameter(declaration, at)) {
             // An exact argument converts to `Str` only, never to a slice (spec 7.13).
-            if (slice_element(params[i + skipped]) == nullptr) {
-                convert_to_item(args[i], params[i + skipped]);
+            if (slice_element(params[at]) == nullptr) {
+                convert_to_item(args[i], params[at]);
             }
 
-            check_exact_argument(args[i], params[i + skipped],
-                                 ExactNames{"argument " + std::to_string(i + 1) + " of '" + declaration->name.name + "'",
+            // A named argument is named as it is written (spec 7.16).
+            std::string which = named != nullptr ? "'." + named->name.name + "'" : std::to_string(i + 1);
+            check_exact_argument(args[i], params[at],
+                                 ExactNames{"argument " + which + " of '" + declaration->name.name + "'",
                                             "its [[exact]] parameter", "argument"});
         } else {
-            convert_value(args[i], params[i + skipped], args[i]->loc);
+            convert_value(args[i], params[at], args[i]->loc);
         }
     }
 }
@@ -449,18 +490,24 @@ void Checker::report_argument_count(const Expr *call, size_t least, size_t neede
 
 /**
  * Place the written arguments of `call` on the parameters of `declaration` after its first `skipped`, `self` (spec
- * 7.15): each takes the next parameter in order, and each parameter left out must have a default, else it is an error
- * at the callee. Sets `Expr::filled` when some parameter is left out: one entry per parameter after `self`, null where
- * the next written argument goes, else the parameter whose default goes there; clears it otherwise.
+ * 7.15): each positional one takes the next parameter in order, each named one its parameter (name_arguments, spec
+ * 7.16), and each parameter left out must have a default, else it is an error at the callee. Sets `Expr::filled` when
+ * some parameter is left out: one entry per parameter after `self`, null where the next written argument goes, else the
+ * parameter whose default goes there; clears it otherwise.
  *
- * @returns false when a parameter without a default is left out.
+ * @returns false when a parameter without a default is left out, or name_arguments returns false.
  */
 bool Checker::place_arguments(Expr *call, size_t skipped, const Decl &declaration) {
     const std::vector<Param> &params = declaration.type->params;
-    size_t positional = std::min(skipped + call->args.size(), params.size());
+    size_t positional = std::min(skipped + call->args.size() - call->arg_names.size(), params.size());
     std::vector<bool> passed(params.size(), false);
     std::fill(passed.begin() + static_cast<std::ptrdiff_t>(skipped),
               passed.begin() + static_cast<std::ptrdiff_t>(positional), true);
+
+    if (!name_arguments(call, skipped, declaration, passed)) {
+        return false;
+    }
+
     std::vector<const Param *> filled;
 
     for (size_t i = skipped; i < params.size(); i++) {
@@ -479,6 +526,66 @@ bool Checker::place_arguments(Expr *call, size_t skipped, const Decl &declaratio
     call->filled = std::ranges::count(filled, nullptr) == std::ssize(filled) ? std::vector<const Param *>{} : filled;
 
     return true;
+}
+
+/**
+ * Give each named argument of `call` the parameter of `declaration` its name names, after the first `skipped`, and mark
+ * it in `passed` (spec 7.16): a name no parameter has, a parameter given before and one before the previous argument's
+ * are errors, each reported, the names after it going on from the previous good one. A name not finished gets the
+ * parameters it may take there as `offered`: from the one after the previous argument's to the first without a
+ * default, which it cannot leave out, and before the next name's.
+ *
+ * @returns false after an error, or when a name is not finished, so that a call being typed is not placed.
+ */
+bool Checker::name_arguments(Expr *call, size_t skipped, const Decl &declaration, std::vector<bool> &passed) {
+    const std::vector<Param> &params = declaration.type->params;
+    std::string callee = callee_name(callee_ident(call));
+    size_t next = skipped + call->args.size() - call->arg_names.size();  // the first parameter a name may take
+    ArgName *typed = nullptr;  // a name not finished, offered the parameters up to the next name's
+
+    for (ArgName &named : call->arg_names) {
+        if (!named.finished) {
+            auto from = params.begin() + static_cast<std::ptrdiff_t>(std::min(next, params.size()));
+            auto needed = std::ranges::find(from, params.end(), nullptr, &Param::default_value);
+            named.offered = std::span(from, needed == params.end() ? needed : needed + 1);
+            typed = &named;
+
+            continue;
+        }
+
+        const std::string &name = named.name.name;
+        auto found = std::ranges::find(params.begin() + static_cast<std::ptrdiff_t>(skipped), params.end(), name,
+                                       [](const Param &param) { return param.name.name; });
+        auto at = static_cast<size_t>(found - params.begin());
+
+        if (found == params.end()) {
+            error(named.name.loc, callee + " has no parameter '" + name + "' (spec 7.16)");
+            note(declaration.name.loc, callee + " is declared here");
+
+            continue;
+        }
+
+        if (typed != nullptr) {
+            typed->offered = typed->offered.first(std::min(typed->offered.size(), std::max(at, next) - next));
+            typed = nullptr;
+        }
+
+        if (passed[at] || at < next) {
+            error(named.name.loc, passed[at] ? callee + " is given '" + name + "' twice (spec 7.16)"
+                                             : "'" + name + "' comes before '" + params[next - 1].name.name +
+                                                   "' among the parameters of " + callee +
+                                                   ", so its argument goes first (spec 7.16)");
+
+            continue;
+        }
+
+        named.param = &*found;
+        passed[at] = true;
+        next = at + 1;
+    }
+
+    // A name not finished or in error has no parameter.
+    return std::ranges::find(call->arg_names, nullptr, &ArgName::param) == call->arg_names.end();
 }
 
 /** An assignment has the unqualified type of its left operand. */

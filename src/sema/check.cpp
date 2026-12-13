@@ -602,7 +602,14 @@ const Symbol *Checker::called_function(const Expr *call) {
 }
 
 const Decl *declaration_of(const Symbol *function) {
-    return function != nullptr ? function->decl : nullptr;
+    const Symbol *trait = function != nullptr && function->impl != nullptr ? function->impl->trait : nullptr;
+    // A function the trait does not declare, or declares with or without `self` or with another number of parameters,
+    // is reported by trait conformance and keeps its own declaration.
+    const Decl *declared = trait != nullptr ? find_trait_function(*trait->trait_def, function->name) : nullptr;
+    bool same = declared != nullptr && declared->has_self == function->decl->has_self &&
+                declared->type->params.size() == function->decl->type->params.size();
+
+    return same ? declared : function != nullptr ? function->decl : nullptr;
 }
 
 bool exact_parameter(const Decl *decl, size_t index) {

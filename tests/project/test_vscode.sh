@@ -916,6 +916,35 @@ assert.deepStrictEqual(['c', 'd', 'b', 'deep'].map(n => at('    o.').get(n).rank
 assert.deepStrictEqual(names('    t.n.'), ['doubled']);
 assert.strictEqual(at('    arr.'), null);
 fs.writeFileSync(mainFile, chainMain);
+// After `.` at an argument's start, the parameters a named argument may name there, in their order, against a real
+// index of the line as typed, `|` the cursor: those after the arguments before it, up to the first without a default
+// and before the next name's, also after a name that is an error; none through a pointer, which takes no names (spec
+// 7.16).
+const frames = `${process.cwd()}/frames`;
+fs.mkdirSync(`${frames}/source`, { recursive: true });
+fs.writeFileSync(`${frames}/cove.project`, '[project]\nname = "frames"\n');
+const framesMain = 'int frame(int left, int width = 8, int fill = 32, bool tabs = false) {\n' +
+    '    return left + width + fill + tabs;\n}\n\nint main() {\n    int (*fp)(int, int, int, bool) = frame;\n\n' +
+    '    return 0;\n}\n';
+const framesFile = `${frames}/source/main.cove`;
+const argumentsAt = text => {
+    const lines = framesMain.split('\n');
+    fs.writeFileSync(framesFile, [...lines.slice(0, 6), text.replace('|', ''), ...lines.slice(7)].join('\n'));
+    const real = parseIndex(frames, childProcess.spawnSync(process.env.COVE, ['check', '--index'], { cwd: frames })
+        .stdout.toString());
+    const entry = real.get(framesFile);
+    return membersAt({ index: real, entry, mapping: lineMapping(entry.lines, entry.lines) }, framesFile,
+        { line: 6, character: text.indexOf('|') }, text.slice(0, text.indexOf('|')));
+};
+const parameterNames = text => argumentsAt(text) && [...argumentsAt(text).keys()];
+assert.deepStrictEqual(parameterNames('    frame(1, .|);'), ['width', 'fill', 'tabs']);
+assert.deepStrictEqual(parameterNames('    frame(1, .wi|);'), ['width', 'fill', 'tabs']);
+assert.deepStrictEqual(parameterNames('    frame(1, .width = 2, .|);'), ['fill', 'tabs']);
+assert.deepStrictEqual(parameterNames('    frame(1, .|, .tabs = true);'), ['width', 'fill']);
+assert.deepStrictEqual(parameterNames('    frame(.|);'), ['left']);
+assert.deepStrictEqual(parameterNames('    frame(1, .wdth = 2, .|);'), ['width', 'fill', 'tabs']);
+assert.strictEqual(argumentsAt('    fp(.|);'), null);
+assert.deepStrictEqual(['type', 'rank'].map(k => argumentsAt('    frame(1, .|);').get('tabs')[k]), ['bool', 2]);
 // The names in scope, against a real index, at a line typed where a saved line was: the locals of the blocks that
 // hold the cursor, declared before it, the innermost first (the loop's `long total`), a parameter of the function but
 // not of a local function pointer, `self` and `Self` only in a method; the file's own names, its static included, the
@@ -1705,7 +1734,9 @@ early.then(async () => {
     fs.writeFileSync(`${ren}/source/geo.cove`, ['trait Area {\n    int area() const;\n}\n',
         'struct Point {\n    int x;\n    int y;\n}\n',
         'impl Area for Point {\n    int area() const {\n        return self.x * self.y;\n    }\n}\n',
-        'int twice(int v) {\n    return 2 * v;\n}\n', 'int thrice(int v) {\n    return 3 * v;\n}\n'].join('\n'));
+        'int twice(int v) {\n    return 2 * v;\n}\n', 'int thrice(int v) {\n    return 3 * v;\n}\n',
+        'trait Scale {\n    int scaled(int factor) const;\n}\n',
+        'impl Scale for int {\n    int scaled(int k) const {\n        return *self * k;\n    }\n}\n'].join('\n'));
     fs.writeFileSync(`${ren}/source/area.h`, '#define AREA(p) (p).area()\n');
     const renMain = ['import geo { Point as P, twice };', 'import std::libc::io;', 'import c "area.h";', '#ifdef area', '#endif',
         'int main() {', '    P p = { .x = 2, .y = 3 };', '    int total = twice(p.x) + AREA(p);', '    {',
@@ -1713,7 +1744,9 @@ early.then(async () => {
         '    return p.area() - total;', '}', ''];
     fs.writeFileSync(`${ren}/source/main.cove`, renMain.join('\n'));
     fs.writeFileSync(`${ren}/source/geo_test.cove`, 'import geo;\nimport std::test;\n\n[[test]] void doubles() {\n' +
-        '    test::check(geo::twice(2) == 4);\n}\n');
+        '    test::check(geo::twice(2) == 4);\n}\n\n[[test]] void triples() {\n' +
+        '    test::check(geo::thrice(.v = 3) == 9);\n}\n\n[[test]] void scales() {\n' +
+        '    int two = 2;\n    test::check(two.scaled(.factor = 2) == 4);\n}\n');
     vscode.workspace.textDocuments = [];
     const renStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
     const { checkNow: renCheck } = registerCheckOnSave({ subscriptions: [] }, renStore);
@@ -1752,6 +1785,11 @@ early.then(async () => {
         [['geo', 5, 8], 'Spot', ['geo 5:8', 'geo 10:15', 'main 1:14'], []],
         [['main', 7, 7], 'pt', ['main 7:7', 'main 8:23', 'main 8:35', 'main 14:12'], []],
         [['main', 10, 13], 'rest', ['main 10:13', 'main 11:17'], []],
+        [['geo', 20, 16], 'times', ['geo 20:16', 'geo 21:16', 'geo_test 9:30'], []],
+        [['geo_test', 9, 30], 'times', ['geo 20:16', 'geo 21:16', 'geo_test 9:30'], []],
+        // A trait's parameter, which a call of its impl's function names (spec 7.16).
+        [['geo', 25, 20], 'by', ['geo 25:20', 'geo_test 14:29'], []],
+        [['geo_test', 14, 29], 'by', ['geo 25:20', 'geo_test 14:29'], []],
     ]) {
         assert.deepStrictEqual(await renamed(at, newName), [[...plain].sort(), [...confirmed].sort()],
             `${at.join(':')} to ${newName}`);
@@ -2153,7 +2191,8 @@ early.then(async () => {
     fs.writeFileSync(`${sig}/source/geo.cove`, sigGeo.join('\n'));
     fs.writeFileSync(`${sig}/source/main.cove`, sigMain.join('\n'));
     fs.writeFileSync(`${sig}/source/geo_test.cove`, 'import geo;\nimport std::test;\nimport relay;\n\n' +
-        '[[test]] void mixes() {\n    test::check(geo::mix(1, 2, 3) == 123);\n}\n');
+        '[[test]] void mixes() {\n    test::check(geo::mix(1, 2, 3) == 123);\n' +
+        '    test::check(geo::mix(1, /* b */ .b = 2, .c = 3) == 123);\n}\n');
     // relay passes twice on: its export list's `twice` is no use to rewrite or note (spec 2.2).
     fs.writeFileSync(`${sig}/source/relay.cove`, 'import geo { twice };\nexport { twice };\n');
     vscode.workspace.textDocuments = [];
@@ -2202,7 +2241,16 @@ early.then(async () => {
     for (const [at, shown, box, lines, notes] of [
         [['geo', 22, 23], 'int a, int b, int c', 'int c, int a, int b', ['geo 22 [[export("mix")]] int mix(int c, int a, int b) {',
             'geo_test 6     test::check(geo::mix(3, 1, 2) == 123);',
+            'geo_test 7     test::check(geo::mix(.c = 3, .a = 1, /* b */ .b = 2) == 123);',
             `main 14 ${tLine.replace('mix(1, mix(2, 3, 4), next(&n))', 'mix(next(&n), 1, mix(4, 2, 3))')}`],
+            ['source/main.cove:4:8: a preprocessor line, which cove does not read\n' +
+                'source/geo.cove:22:23: exported to C with [[export]], so C callers keep the old parameters']],
+        // A new parameter after a named argument is named too (spec 7.16).
+        [['geo', 22, 23], 'int a, int b, int c', 'int a, int b, int c, int d = 0',
+            ['geo 22 [[export("mix")]] int mix(int a, int b, int c, int d) {',
+                'geo_test 6     test::check(geo::mix(1, 2, 3, 0) == 123);',
+                'geo_test 7     test::check(geo::mix(1, /* b */ .b = 2, .c = 3, .d = 0) == 123);',
+                `main 14 ${tLine.replace('mix(1, mix(2, 3, 4), next(&n))', 'mix(1, mix(2, 3, 4, 0), next(&n), 0)')}`],
             ['source/main.cove:4:8: a preprocessor line, which cove does not read\n' +
                 'source/geo.cove:22:23: exported to C with [[export]], so C callers keep the old parameters']],
         [['main', 14, 13], 'int v', 'int v, int k = 1', ['geo 18 int twice(int v, int k) {', `main 14 ${tLine.replace('dbl(1)', 'dbl(1, 1)')}`],
@@ -2242,7 +2290,7 @@ early.then(async () => {
         'one, use Rename Symbol (F2).');
     assert.ok(!boxes.at(-1).validateInput('int by, const T *shape'));
     const reordered = await changed('geo', 22, 23, 'int c, int a, int b');
-    assert.strictEqual(reordered.edit.replaced.length, 3);
+    assert.strictEqual(reordered.edit.replaced.length, 4);
     assert.strictEqual(dialogs.at(-1).message, "Change the parameters of 'mix'? Check these places:");
     // Escape at the dialog or the box, or a box left as it was, applies nothing, and the last shows no dialog.
     for (const [box, answer, dialogCount] of [['int c, int a, int b', undefined, 1], [undefined, 'Change Signature', 0],
@@ -2266,7 +2314,7 @@ early.then(async () => {
         [['main', 4, 2], 'int a', 'Nothing cove indexed is here'],
         [['geo', 38, 5], 'int a', "Parameter 1 of 'nameless' has no name; name it first."],
         [['geo', 74, 5], 'int a', "'defaulted' has default arguments; change its signature by hand."],
-        [['geo', 22, 23], 'int a, int b, int c, int d = 1 +', /source\/(main\.cove:14|geo_test\.cove:6):/],
+        [['geo', 22, 23], 'int a, int b, int c, int d = 1 +', /source\/(main\.cove:14|geo_test\.cove:[67]):/],
     ]) {
         const result = await changed(...at, box);
         assert.strictEqual(result.edit, undefined, `${at.join(' ')}`);

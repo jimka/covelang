@@ -322,9 +322,18 @@ Expr *Parser::parse_postfix_tail(Expr *expr) {
             }
 
             while (!pieces && !at(")")) {
+                // Positional arguments come first; `.name = value` names its parameter (spec 7.16).
+                if (!call->arg_names.empty() && !at(".")) {
+                    fail_here("a positional argument cannot follow a named one; name it, or move it before them (spec "
+                              "7.16)");
+                }
+
                 // `...e` forwards the va_list e, and ends the list (spec 7.6).
                 call->forwards_va = accept("...");
-                call->args.push_back(call->forwards_va ? parse_assignment() : parse_call_argument());
+
+                if (call->forwards_va || !at(".") || parse_argument_name(call)) {
+                    call->args.push_back(call->forwards_va ? parse_assignment() : parse_call_argument());
+                }
 
                 if (call->forwards_va || !at(",")) {
                     break;
@@ -414,6 +423,29 @@ Expr *Parser::parse_call_argument() {
     arg->type = parse_type_name(false);
 
     return arg;
+}
+
+/**
+ * Read a named argument's `.name =` into `call` (spec 7.16), and return true when its value follows. One not finished,
+ * with no name or no `=` before `)` or `,`, as while it is typed, is reported and kept with an empty MacroTokens value,
+ * for completion, and it returns false.
+ */
+bool Parser::parse_argument_name(Expr *call) {
+    Loc dot = advance().loc;
+    auto unfinished = [this] { return at(")") || at(","); };
+    Ident name = unfinished() ? Ident{"", dot} : expect_identifier("a parameter's name");
+    call->arg_names.push_back(ArgName{dot, name, !unfinished(), nullptr, {}, nullptr, {}});
+
+    if (call->arg_names.back().finished) {
+        expect("=", "after the parameter's name");
+
+        return true;
+    }
+
+    report_missing(name.name.empty() ? "a parameter's name" : "'=' after the parameter's name");
+    call->args.push_back(_ast.make<Expr>(ExprKind::MacroTokens, peek().loc));
+
+    return false;
 }
 
 /**

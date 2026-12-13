@@ -182,6 +182,7 @@ public:
         _lines.clear();
         blocks();
         dots();
+        arguments();
         bindings();
         tags();
         hidden();
@@ -383,6 +384,20 @@ private:
             if (type != nullptr && type->kind != SemKind::Unknown && expr.op_loc.file == _module->file.get()) {
                 _out << "dot\t" << _module->file->path << '\t' << expr.op_loc.line << '\t' << expr.op_loc.col << '\t'
                      << type_number(type) << '\n';
+            }
+        }
+    }
+
+    /** The parameters a named argument not finished may name, at its `.`, in order, for completion (spec 7.16). */
+    void arguments() {
+        for (const Expr &expr : _module->ast.all<Expr>()) {
+            for (const ArgName &named : expr.arg_names) {
+                for (size_t k = 0; k < named.offered.size(); k++) {
+                    if (!named.offered[k].name.name.empty() && named.dot.file == _module->file.get()) {
+                        _out << "argument\t" << _module->file->path << '\t' << named.dot.line << '\t' << named.dot.col
+                             << '\t' << named.offered[k].name.name << '\t' << described(named.offered_types[k]) << '\n';
+                    }
+                }
             }
         }
     }
@@ -1040,8 +1055,8 @@ private:
     /**
      * Fill `_access` with how each name of an expression is used (docs/build/editor-index.md, The editor index): an
      * argument of a function-like macro's call, as its expansion uses it (macro_arguments), then the name a store
-     * writes, or a designator, then a call's callee, then the operand of `&`, after parentheses, a name's last segment
-     * or a member's name; then every other name of an expression, which is read.
+     * writes, a designator or a named argument's name, then a call's callee, then the operand of `&`, after
+     * parentheses, a name's last segment or a member's name; then every other name of an expression, which is read.
      */
     void accesses() {
         _access.clear();
@@ -1074,6 +1089,13 @@ private:
                     }
                 });
             }
+        }
+
+        // A named argument gives its parameter a value, as a designator gives a field one (spec 7.16).
+        for (const Expr &e : exprs) {
+            std::ranges::for_each(e.arg_names, [this](const ArgName &named) {
+                _access.try_emplace(named.name.loc.offset, "write");
+            });
         }
 
         std::ranges::for_each(exprs, [&](const Expr &e) {
@@ -1200,6 +1222,12 @@ private:
                 path(expr.name, expr.sem, false);
             } else if (expr.kind == ExprKind::Member) {
                 field(expr.member, expr.field);
+            }
+
+            for (const ArgName &named : expr.arg_names) {
+                if (named.param != nullptr) {
+                    record("use", named.name, "parameter", target_of(named.param->name.loc), described(named.type));
+                }
             }
         }
 

@@ -485,7 +485,7 @@ std::string call_text(const Expr *expr) {
     const Expr *named = strip_parens(expr->lhs);
     const Symbol *function = method != nullptr ? method : named->kind == ExprKind::Name ? named->name.sym : nullptr;
     size_t skipped = receiver.empty() ? 0 : 1;
-    std::vector<std::string> functions = active_instances().called_functions(function, expr->args, skipped);
+    std::vector<std::string> functions = active_instances().called_functions(function, *expr, skipped);
     std::string callee =
         expr->bound_trait != nullptr ? active_instances().bound_callee(expr->receiver_type, *expr->bound_trait,
                                                                        expr->lhs->member.name,

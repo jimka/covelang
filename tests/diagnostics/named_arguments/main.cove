@@ -1,0 +1,59 @@
+// Named arguments (spec 7.16): a name no parameter has, a parameter given twice or out of order, a parameter left out
+// without a default, a miscounted call, calls that take no names, a callee with an error of its own, which gets no
+// more, and an [[exact]] parameter's argument, named by its parameter.
+import c "stdlib.h";
+
+int indent(int depth, int width = 8, bool tabs = false) {
+    return tabs ? depth : depth * width;
+}
+
+int gap(int a = 10, int b) {
+    return a + b;
+}
+
+int pad(int left = 0, int width, int fill = 32) {
+    return left + width + fill;
+}
+
+int mix(int a, int b, int c) {
+    return a * 100 + b * 10 + c;
+}
+
+struct Box {
+    int w;
+}
+
+trait Scale {
+    int scaled(int factor) const;
+}
+
+impl Scale for Box {
+    int scaled(int k) const {
+        return self.w * k;
+    }
+}
+
+int main(void) {
+    Box b = { .w = 2 };
+    int (*fp)(int, int, bool) = indent;
+
+    (void)indent(2, .depht = 1);
+    (void)b.scaled(.k = 2);
+    (void)indent(2, .depth = 3);
+    (void)indent(2, .tabs = true, .width = 3);
+    (void)gap(5);
+    (void)pad(.fill = 1);
+    (void)mix(1, .c = 3);
+    (void)gap();
+    (void)fp(1, .width = 2, .tabs = true);
+    (void)abs(.x = 1);
+    (void)nosuch(.x = 1);
+    (void)b.nope(.x = 1);
+    (void)same(.b = b.w);
+
+    return 0;
+}
+
+int same(int a = 0, [[exact]] long b) {
+    return a + (int)b;
+}
