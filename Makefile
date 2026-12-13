@@ -4,8 +4,8 @@
 
 # Builds the cove compiler.
 #
-# Adapted from the shared ~/cpp/_helper/Makefile template (same profiles, warning set and clang-tidy gate),
-# copied in-repo so the repository builds on its own after a fresh clone.
+# Adapted from the shared ~/cpp/_helper/Makefile template (same profiles, warning set and clang-tidy gate, which here
+# runs in `make lint`, not in the build), copied in-repo so the repository builds on its own after a fresh clone.
 
 verbose ?= 0
 
@@ -104,8 +104,6 @@ $(ROOT_BUILDDIR)/lib/cove:
 
 $(BUILDDIR)/%.o: %.cpp
 	@mkdir -p $(dir $@)
-	@echo "  $(CXXTIDY) $<"
-	$(Q)$(CXXTIDY) --quiet --warnings-as-errors='*' $< -- $(filter-out -MMD -MP,$(CXXFLAGS)) $(INCS)
 	@echo "  $(CXX) $<"
 	$(Q)$(CXX) $(CXXFLAGS) $(INCS) -c $< -o $@
 
@@ -132,9 +130,18 @@ install: $(TARGET)
 	rm -rf $(DESTDIR)$(PREFIX)/lib/cove
 	cp -R $(LIBDIR) $(DESTDIR)$(PREFIX)/lib/cove
 
-lint:
-	@echo "  $(CXXTIDY) $(SRCS)"
-	$(Q)$(CXXTIDY) --quiet --warnings-as-errors='*' $(SRCS) -- $(filter-out -MMD -MP,$(CXXFLAGS)) $(INCS)
+# clang-tidy, with no .clang-tidy its default checks, the Clang Static Analyzer's, as an error gate, run by `make lint`
+# and kept out of the build, where it took 84% of a clean build's CPU time (2026-12-13). Each source's stamp depends on
+# its object, which its dependency file rebuilds when the source or a header it includes changes, so `make lint -j`
+# checks in parallel and checks again only what changed since its last pass.
+TIDYS := $(OBJS:.o=.tidy)
+
+$(BUILDDIR)/%.tidy: %.cpp $(BUILDDIR)/%.o
+	@echo "  $(CXXTIDY) $<"
+	$(Q)$(CXXTIDY) --quiet --warnings-as-errors='*' $< -- $(filter-out -MMD -MP,$(CXXFLAGS)) $(INCS)
+	$(Q)touch $@
+
+lint: $(TIDYS)
 
 $(DOCS_STAMP): tools/mkdocs/requirements.txt
 	python3 -m venv $(DOCS_VENV)

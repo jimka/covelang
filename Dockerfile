@@ -25,7 +25,8 @@ COPY Makefile ./
 COPY src ./src
 COPY lib ./lib
 COPY tools ./tools
-RUN make -j"$(nproc)" PROFILE=release && make PROFILE=release DESTDIR=/out install \
+RUN make -j"$(nproc)" PROFILE=release && make -j"$(nproc)" PROFILE=release lint \
+    && make PROFILE=release DESTDIR=/out install \
     && make simdutf SIMDUTF_PREFIX=/usr/local DESTDIR=/out
 
 # What cove needs to run: clang 20, which brings libclang 20, clang's built-in headers, which libclang reads, the linker
