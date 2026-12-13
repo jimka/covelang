@@ -537,9 +537,9 @@ private:
     void record(CXCursor cursor, CXCursorKind kind, const std::string &name, CDeclarations &out,
                 const MacroProbes *probes = nullptr, const MacroShape *shape = nullptr);
     const SemType *convert(CXType type);
-    const SemType *convert_unqualified(CXType type);
+    const SemType *convert_unqualified(CXType type, CXType parts);
     const SemType *convert_function(CXType type);
-    TagInfo &tag_of(CXCursor declaration);
+    TagInfo &tag_of(CXCursor declaration, const std::string &implicit_name = "");
     TagInfo &register_tag(const MetTag &met);
     void collect_fields(CXType record, std::vector<Field> &out);
     std::string assert_file();
@@ -2050,21 +2050,51 @@ const SemType *HeaderReader::expansion_type(CXCursor probe) {
     return type.kind != CXType_Invalid ? convert(type) : nullptr;
 }
 
-/** The semantic type of a C type: its canonical type (typedefs resolved), with its qualifiers. */
+/**
+ * The semantic type of a C type: its canonical type (typedefs resolved), with its qualifiers. Its parts are read as
+ * written, so a record clang declares itself, which C source cannot name, as AArch64's `struct __va_list`, is named by
+ * the implicit typedef the C type reaches it through, `__builtin_va_list`.
+ */
 const SemType *HeaderReader::convert(CXType type) {
     CXType canonical = clang_getCanonicalType(type);
     unsigned quals = (clang_isConstQualifiedType(canonical) != 0 ? QUAL_CONST : 0U) |
                      (clang_isVolatileQualifiedType(canonical) != 0 ? QUAL_VOLATILE : 0U) |
                      (clang_isRestrictQualifiedType(canonical) != 0 ? QUAL_RESTRICT : 0U);
+    CXType written = type;
+    bool implicit = false;  // whether the last typedef on the way is one clang declares itself, which has no file
+    CXCursor typedef_declaration = clang_getNullCursor();
 
-    return _types.with_quals(convert_unqualified(canonical), static_cast<uint8_t>(quals));
+    while (written.kind == CXType_Elaborated || written.kind == CXType_Typedef) {
+        if (written.kind == CXType_Elaborated) {
+            written = clang_Type_getNamedType(written);
+            continue;
+        }
+
+        CXFile file = nullptr;
+        typedef_declaration = clang_getTypeDeclaration(written);
+        clang_getExpansionLocation(clang_getCursorLocation(typedef_declaration), &file, nullptr, nullptr, nullptr);
+        implicit = file == nullptr;
+        written = clang_getTypedefDeclUnderlyingType(typedef_declaration);
+    }
+
+    if (canonical.kind == CXType_Record && implicit) {
+        TagInfo &tag = tag_of(clang_getTypeDeclaration(canonical), take(clang_getCursorSpelling(typedef_declaration)));
+
+        return _types.with_quals(_types.tag_type(tag), static_cast<uint8_t>(quals));
+    }
+
+    // The written type where it has the canonical type's form, so its pointee, elements and parameters keep their
+    // typedefs.
+    CXType parts = written.kind == canonical.kind ? written : canonical;
+
+    return _types.with_quals(convert_unqualified(canonical, parts), static_cast<uint8_t>(quals));
 }
 
 /**
- * The semantic type of a canonical C type, ignoring its qualifiers; for a type Cove does not model, the unknown type of
- * its spelling.
+ * The semantic type of a canonical C type, ignoring its qualifiers, whose pointee, elements and parameters are those of
+ * `parts`, a type of the same form; for a type Cove does not model, the unknown type of its spelling.
  */
-const SemType *HeaderReader::convert_unqualified(CXType type) {
+const SemType *HeaderReader::convert_unqualified(CXType type, CXType parts) {
     auto builtin = std::ranges::find(BUILTIN_KINDS, type.kind, &std::pair<CXTypeKind, BuiltinKind>::first);
 
     if (builtin != BUILTIN_KINDS.end()) {
@@ -2072,7 +2102,7 @@ const SemType *HeaderReader::convert_unqualified(CXType type) {
     }
 
     if (type.kind == CXType_Pointer) {
-        return _types.pointer_to(convert(clang_getPointeeType(type)));
+        return _types.pointer_to(convert(clang_getPointeeType(parts)));
     }
 
     if (type.kind == CXType_ConstantArray || type.kind == CXType_IncompleteArray ||
@@ -2080,15 +2110,15 @@ const SemType *HeaderReader::convert_unqualified(CXType type) {
         long long size = clang_getArraySize(type);  // -1 for `[]` and a variable length
         std::optional<uint64_t> length = size >= 0 ? std::optional(static_cast<uint64_t>(size)) : std::nullopt;
 
-        return _types.array_of(convert(clang_getArrayElementType(type)), length);
+        return _types.array_of(convert(clang_getArrayElementType(parts)), length);
     }
 
     if (type.kind == CXType_FunctionProto || type.kind == CXType_FunctionNoProto) {
-        return convert_function(type);
+        return convert_function(parts);
     }
 
     if (type.kind == CXType_Atomic) {
-        return _types.with_quals(convert(clang_Type_getValueType(type)), QUAL_ATOMIC);
+        return _types.with_quals(convert(clang_Type_getValueType(parts)), QUAL_ATOMIC);
     }
 
     if (type.kind == CXType_NullPtr) {
@@ -2127,7 +2157,7 @@ const SemType *HeaderReader::convert_unqualified(CXType type) {
 
     // gcc's `vector_size` and clang's `ext_vector_type` (spec 7.11).
     if (type.kind == CXType_Vector || type.kind == CXType_ExtVector) {
-        const SemType *lane = _types.without_quals(convert(clang_getElementType(type)));
+        const SemType *lane = _types.without_quals(convert(clang_getElementType(parts)));
         long long lanes = clang_getNumElements(type);
 
         return valid_vector(lane, lanes) ? _types.vector(lane, static_cast<uint8_t>(lanes)) : _types.unknown(spelling);
@@ -2155,9 +2185,10 @@ const SemType *HeaderReader::convert_function(CXType type) {
  * The TagInfo of a C struct, union or enum, as the parse `declaration` is in reads it (spec 2.4): one per definition,
  * by its USR and place, whose members it reads; for a tag with a name of its own, the first definition of its kind
  * and name is the tag Cove source shares (TypeTable::c_tag), and in a parse that only declares it, one tag per USR,
- * declared only, which lists the places of the definitions the program reads (TagInfo::c_definitions).
+ * declared only, which lists the places of the definitions the program reads (TagInfo::c_definitions). A record clang
+ * declares itself is named `implicit_name`, the implicit typedef that names it.
  */
-TagInfo &HeaderReader::tag_of(CXCursor declaration) {
+TagInfo &HeaderReader::tag_of(CXCursor declaration, const std::string &implicit_name) {
     std::string spelling = take(clang_getTypeSpelling(clang_getCursorType(declaration)));
 
     // A Cove tag a question defines or declares is never a C tag (CReader::ask).
@@ -2182,6 +2213,13 @@ TagInfo &HeaderReader::tag_of(CXCursor declaration) {
     // libclang spells an own-named tag `struct tm`, a typedef-named one `div_t`, others `struct (unnamed at …)`.
     met.own_name = spelling == std::string(tag_keyword(met.kind)) + " " + name;
     met.name = met.own_name ? name : spelling.find(' ') == std::string::npos ? spelling : "";
+
+    // A record clang declares itself is named as a typedef names an unnamed one: by the implicit typedef (convert).
+    if (!implicit_name.empty()) {
+        met.own_name = false;
+        met.name = implicit_name;
+    }
+
     std::string key = tag_key(met);
 
     // A context's parse records each tag once, so a struct that points to itself stops here.
