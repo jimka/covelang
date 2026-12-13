@@ -10,13 +10,14 @@
 #
 # Ubuntu 24.04 ships what Cove needs: clang 20 and libclang 20, from noble-updates.
 
-# Compiles cove, and simdutf for std::text::simdutf, which Ubuntu packages without its C API; cmake and git build
-# simdutf, cloned from GitHub. Only the installed files reach the images below.
+# Compiles cove with clang 20 and checks it with clang-tidy 20, the clang++ and clang-tidy of libclang's own LLVM, and
+# builds simdutf for std::text::simdutf, which Ubuntu packages without its C API; cmake and git build simdutf, cloned
+# from GitHub. Only the installed files reach the images below.
 FROM ubuntu:24.04 AS build
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        ca-certificates clang clang-tidy cmake g++ git libclang-20-dev libclang-common-20-dev llvm-20-dev make \
+        ca-certificates clang-20 clang-tidy-20 cmake g++ git libclang-20-dev libclang-common-20-dev llvm-20-dev make \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /src

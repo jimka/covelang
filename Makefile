@@ -16,8 +16,6 @@ else
 endif
 
 PROFILE       ?= debug_checked
-CXX           := clang++
-CXXTIDY       := clang-tidy
 CXXVERSION    := -std=c++20
 SRCDIR        := src
 ROOT_BUILDDIR := build
@@ -53,6 +51,11 @@ endif
 
 LLVM_LIBDIR   := $(shell $(LLVM_CONFIG) --libdir)
 LLVM_BINDIR   := $(shell $(LLVM_CONFIG) --bindir)
+
+# cove is built and checked by the clang++ and clang-tidy of the same installation, so one clang version builds cove and
+# compiles its programs. Taken from LLVM_CONFIG, not LLVM_BINDIR, which bench-compare sets to another C compiler's.
+CXX           := $(shell $(LLVM_CONFIG) --bindir)/clang++
+CXXTIDY       := $(shell $(LLVM_CONFIG) --bindir)/clang-tidy
 
 SRCS := $(shell find $(SRCDIR) -name "*.cpp" -not -path "*.old/*")
 OBJS := $(patsubst %,$(BUILDDIR)/%.o,$(basename $(SRCS)))
