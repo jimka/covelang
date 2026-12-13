@@ -382,20 +382,21 @@ for run in first second; do
     test "$(grep -c 'check failed: ' "$run")" = 6
 done
 
-# A process a test leaves behind holds neither the run nor the lock.
+# A process a test leaves behind holds neither the run nor the lock: a run that waited for it would take 30 s or more.
+# The timeout leaves a run that builds the new file room on a loaded machine.
 cat >source/child_test.cove <<'COVE'
 import std::test;
 import c "unistd.h";
 
 [[test]] void leaves_child() {
     if (fork() == 0) {
-        sleep(8);    // longer than the timeout of the runs below
+        sleep(30);    // longer than the timeout of the runs below
         _exit(0);
     }
 }
 COVE
-timeout 6 "$COVE" test --filter child_test >child
-timeout 6 "$COVE" test --filter child_test >child
+timeout 20 "$COVE" test --filter child_test >child
+timeout 20 "$COVE" test --filter child_test >child
 rm source/child_test.cove
 
 # A timeout so large that it and the child's grace period would wrap around: the test still gets its time.
