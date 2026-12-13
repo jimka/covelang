@@ -123,6 +123,7 @@ clean:
 
 # Once `make simdutf` has run, pkg-config finds its build first, so tests/run.sh runs std::text::simdutf's tests.
 # `make test JOBS=n` runs n of tests/run.sh's checks at once (default: the CPU count, at most 4).
+# `make test FAILURES=now` prints a failing check's output under its line instead of at the end.
 test: $(TARGET)
 	$(Q)MKDOCS=$(if $(wildcard $(DOCS_STAMP)),$(abspath $(DOCS_VENV)/bin/mkdocs)) \
 		PKG_CONFIG_PATH=$(if $(wildcard $(SIMDUTF_STAMP)),$(SIMDUTF_PREFIX)/lib/pkgconfig$${PKG_CONFIG_PATH:+:$$PKG_CONFIG_PATH},$$PKG_CONFIG_PATH) \
