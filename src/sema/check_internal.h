@@ -39,6 +39,9 @@ struct ConstantValue {
     const SemType *type = nullptr;  // Known: its C type, an integer builtin or an enum
 };
 
+/** Names in [[exact]] messages: `argument 2 of 'same'`, `its [[exact]] parameter` and `argument`, or a default's. */
+struct ExactNames { std::string value; std::string parameter; std::string noun; };
+
 /**
  * The byte of a character constant without a prefix that holds one byte or one escape sequence, `'a'`, `'\n'` or
  * `'\xC3'` (C23 6.4.4.5); nullopt for any other, as `'ab'`, `'é'` or `L'a'`.
@@ -62,6 +65,9 @@ struct LengthOperand {
     const Expr *operand = nullptr;  // the first operand that decides it; null for a constant length
     bool cannot_tell = false;       // the operand is one only the C compiler can judge: a macro call, a name it knows
 };
+
+/** Report that `value`, the constant at `leaf`, has no value if C gives one of `state` none (spec 7.13); true if so. */
+bool report_no_value(const Expr *leaf, ConstantValue::State state, const std::string &value);
 
 /** `function`'s one declaration (spec 7.1), or null for a callee that is no Cove function (spec 7.13). */
 const Decl *declaration_of(const Symbol *function);
@@ -314,8 +320,10 @@ private:
     void check_group(DeclGroup *group);
     void check_type_exprs(Type *type);     // mirrors Resolver::resolve_type
     void check_type_args(const std::vector<Type *> &args);
-    void check_derived_exprs(Type *type, bool declares_function = false,
-                             bool splits_copies = false);  // mirrors Resolver::resolve_derived
+    void check_derived_exprs(Type *type, bool declares_function = false, bool splits_copies = false,
+                             bool takes_defaults = false);  // mirrors Resolver::resolve_derived
+    void check_default(Param &param, bool allowed);
+    const Expr *passed_default(Expr *value);
     void check_base_exprs(Type *type);     // mirrors Resolver::resolve_base
     void check_tag(TagDecl *tag);          // member groups and enumerator values
     void check_initializer(Initializer *init, const SemType *target);
@@ -408,6 +416,8 @@ private:
      */
     void note_unknown(const SemType *type, const std::string &use, const Loc &loc);
     const SemType *c_name_type(const NamePath &path);
+    std::optional<CAnswer> c_answer(const NamePath &path);
+    bool holds_undeclared(const Expr *expr);
     const SemType *expansion_type(Expr *expr);
     const SemType *expansion_local_type(const NamePath &path, const std::string &name, const LocalRef &local,
                                         MacroQuestion &question, std::string &locals);
@@ -437,9 +447,9 @@ private:
     void note_slice_refusal(const Expr *value, const SemType *element, const Loc &loc);
     void note_slice_type(const SemType *type, const SemType *element, const Loc &loc);
     void convert_destructured(const SemType *target, const SemType *value, const Loc &loc);
-    void check_call_arguments(const Expr *call, const SemType *function, size_t skipped,
-                              const Decl *declaration);
-    static void report_argument_count(const Expr *call, size_t needed, size_t given, bool at_least);
+    void check_call_arguments(Expr *call, const SemType *function, size_t skipped, const Decl *declaration);
+    bool place_arguments(Expr *call, size_t skipped, const Decl &declaration);
+    static void report_argument_count(const Expr *call, size_t least, size_t needed, size_t given, bool at_least);
     const SemType *integer_literal_type(const std::string &text);
     const SemType *float_literal_type(const std::string &text);
     void convert_to_item(Expr *expr, const SemType *target);
@@ -448,9 +458,9 @@ private:
     std::optional<bool> constant_bounds_within(const Expr *expr, uint64_t length);
 
     // check_exact.cpp: [[exact]] parameters (spec 7.13)
-    void check_exact_argument(const Expr *arg, const SemType *param, size_t position, const std::string &callee);
-    void check_exact_branches(const Expr *leaf, const SemType *param, size_t position, const std::string &callee);
-    bool fits_as_constant(const Expr *leaf, const SemType *to, const std::string &argument);
+    void check_exact_argument(const Expr *arg, const SemType *param, const ExactNames &names);
+    void check_exact_branches(const Expr *leaf, const SemType *param, const ExactNames &names);
+    bool fits_as_constant(const Expr *leaf, const SemType *to, const ExactNames &names);
     const SemType *untold_constant_type(const Expr *name);
 
     // check_constant.cpp: the values of integer constants (spec 7.13), and array lengths (spec 7.1)

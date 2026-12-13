@@ -402,7 +402,8 @@ const SemType *Checker::member_call_type(Expr *call) {
 
     if (found.outcome == MemberLookup::Outcome::Method) {
         const SemType *result = method_call_type(call, *found.function, found.owner);
-        check_call_arguments(call, call->lhs->sem, 1, declaration_of(found.function));
+        // Skip `self`, the one parameter a static function called with `.` (method_call_type's error) does not have.
+        check_call_arguments(call, call->lhs->sem, found.function->decl->has_self, declaration_of(found.function));
 
         return result;
     }
@@ -422,8 +423,11 @@ const SemType *Checker::member_call_type(Expr *call) {
  */
 const SemType *Checker::method_call_type(Expr *call, const Symbol &function, TagInfo *owner) {
     Expr *member = call->lhs;
-    const SemType *type = decl_type(function.decl);
-    member->sem = type;
+    // The function's type with its type arguments, also for a static one, whose arguments are checked; none after an
+    // error in them, as for a call by name (spec 8.6).
+    const SemType *type = generic_call_type(call, member->name, member->member.loc, function,
+                                            owner != nullptr ? _types.tag_type(*owner) : nullptr);
+    member->sem = type != nullptr ? type : _types.unknown();
 
     if (!function.decl->has_self) {
         // A C struct named only by its tag, a built-in type or a pointer type has no `T::f` form outside its impls
@@ -439,14 +443,10 @@ const SemType *Checker::method_call_type(Expr *call, const Symbol &function, Tag
         return _types.unknown();
     }
 
-    type = generic_call_type(call, member->name, member->member.loc, function,
-                             owner != nullptr ? _types.tag_type(*owner) : nullptr);
-
     if (type == nullptr) {
         return _types.unknown();
     }
 
-    member->sem = type;
     call->method = &function;
     note_impl_call(member->member, &function);
     call->receiver = receiver_kind(member);

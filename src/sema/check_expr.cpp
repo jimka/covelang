@@ -7,6 +7,7 @@
 #include <bit>
 #include <cctype>
 #include <optional>
+#include <ranges>
 
 #include "sema/check_internal.h"
 #include "sema/names.h"
@@ -370,12 +371,12 @@ void Checker::note_slice_type(const SemType *type, const SemType *element, const
 
 /**
  * Check the arguments of `call` against `function`, the callee's type, after its first `skipped` parameters, `self`
- * (spec 3.4, 7.6): that none is a type, their number, and where each meets its parameter, its conversion: a string
+ * (spec 3.4, 7.6): that none is a type, their number, which a parameter with a default of `declaration` may lower,
+ * the parameter each takes (place_arguments, spec 7.15), and where each meets its parameter, its conversion: a string
  * literal becomes a `Str` (spec 7.7), then an [[exact]] parameter of `declaration` takes no conversion (spec 7.13) and
  * any other goes to check_conversion. A callee of unknown type, such as a function-like macro, takes any.
  */
-void Checker::check_call_arguments(const Expr *call, const SemType *function, size_t skipped,
-                                   const Decl *declaration) {
+void Checker::check_call_arguments(Expr *call, const SemType *function, size_t skipped, const Decl *declaration) {
     const SemType *pointer = _types.decayed(function);
 
     if (!is_pointer(pointer) || pointer->base->kind != SemKind::Function) {
@@ -396,11 +397,22 @@ void Checker::check_call_arguments(const Expr *call, const SemType *function, si
     // A forwarded va_list stands for the arguments of `...`; check_forwarding reports one passed to a callee without.
     bool variadic = pointer->base->variadic;
     bool at_least = variadic && !call->forwards_va;
-    size_t needed = params.size() - std::min(skipped, params.size());
+    size_t needed = params.size() - skipped;
     size_t given = args.size() - (call->forwards_va ? 1 : 0);
+    // A parameter with a default may be left out (spec 7.15).
+    size_t least = declaration == nullptr ? needed : static_cast<size_t>(std::ranges::count(
+        declaration->type->params | std::views::drop(skipped), nullptr, &Param::default_value));
+    bool miscounted = (variadic || !call->forwards_va) && (given < least || (given > needed && !at_least));
 
-    if ((variadic || !call->forwards_va) && (given < needed || (given > needed && !at_least))) {
-        report_argument_count(call, needed, given, at_least);
+    if (miscounted) {
+        report_argument_count(call, least, needed, given, at_least);
+    }
+
+    // Each written argument's parameter, and the defaults of the parameters left out (spec 7.15).
+    bool placed = miscounted || declaration == nullptr || call->forwards_va || place_arguments(call, skipped, *declaration);
+
+    if (!placed) {
+        return;
     }
 
     for (size_t i = 0; i < args.size() && i + skipped < params.size(); i++) {
@@ -410,7 +422,9 @@ void Checker::check_call_arguments(const Expr *call, const SemType *function, si
                 convert_to_item(args[i], params[i + skipped]);
             }
 
-            check_exact_argument(args[i], params[i + skipped], i + 1, declaration->name.name);
+            check_exact_argument(args[i], params[i + skipped],
+                                 ExactNames{"argument " + std::to_string(i + 1) + " of '" + declaration->name.name + "'",
+                                            "its [[exact]] parameter", "argument"});
         } else {
             convert_value(args[i], params[i + skipped], args[i]->loc);
         }
@@ -418,18 +432,53 @@ void Checker::check_call_arguments(const Expr *call, const SemType *function, si
 }
 
 /**
- * Report that `call` passes `given` arguments where its callee takes `needed`, or with `at_least` that many or more:
- * at the first argument too many, else at the callee.
+ * Report that `call` passes `given` arguments where its callee takes from `least` to `needed`, or with `at_least`
+ * `needed` or more: at the first argument too many, else at the callee.
  */
-void Checker::report_argument_count(const Expr *call, size_t needed, size_t given, bool at_least) {
+void Checker::report_argument_count(const Expr *call, size_t least, size_t needed, size_t given, bool at_least) {
     Ident callee = callee_ident(call);
-    std::string count = std::to_string(needed) + (needed == 1 ? " argument" : " arguments");
+    std::string range = least < needed && !at_least ? std::to_string(least) + " to " : "";
+    std::string count = range + std::to_string(needed) + (needed == 1 && range.empty() ? " argument" : " arguments");
     std::string takes = (at_least ? "at least " : "") + (needed == 0 ? "no arguments" : count);
     std::string forwarded = call->forwards_va ? " before the forwarded va_list" : "";
     std::string message = callee_name(callee) + " takes " + takes + forwarded + ", but " + std::to_string(given) +
                           (given == 1 ? " was" : " were") + " given";
 
     error(given > needed ? call->args[needed]->loc : callee.loc, message + (call->forwards_va ? " (spec 7.6)" : ""));
+}
+
+/**
+ * Place the written arguments of `call` on the parameters of `declaration` after its first `skipped`, `self` (spec
+ * 7.15): each takes the next parameter in order, and each parameter left out must have a default, else it is an error
+ * at the callee. Sets `Expr::filled` when some parameter is left out: one entry per parameter after `self`, null where
+ * the next written argument goes, else the parameter whose default goes there; clears it otherwise.
+ *
+ * @returns false when a parameter without a default is left out.
+ */
+bool Checker::place_arguments(Expr *call, size_t skipped, const Decl &declaration) {
+    const std::vector<Param> &params = declaration.type->params;
+    size_t positional = std::min(skipped + call->args.size(), params.size());
+    std::vector<bool> passed(params.size(), false);
+    std::fill(passed.begin() + static_cast<std::ptrdiff_t>(skipped),
+              passed.begin() + static_cast<std::ptrdiff_t>(positional), true);
+    std::vector<const Param *> filled;
+
+    for (size_t i = skipped; i < params.size(); i++) {
+        if (!passed[i] && params[i].default_value == nullptr) {
+            std::string name = params[i].name.name.empty() ? "parameter " + std::to_string(i - skipped + 1)
+                                                           : "'" + params[i].name.name + "'";
+            error(callee_ident(call).loc, "this call of " + callee_name(callee_ident(call)) + " leaves out " + name +
+                                              ", which has no default (spec 7.15)");
+
+            return false;
+        }
+
+        filled.push_back(passed[i] ? nullptr : &params[i]);
+    }
+
+    call->filled = std::ranges::count(filled, nullptr) == std::ssize(filled) ? std::vector<const Param *>{} : filled;
+
+    return true;
 }
 
 /** An assignment has the unqualified type of its left operand. */
@@ -503,6 +552,38 @@ void Checker::warn_unseen_paste(const NamePath &path) {
     warning(path.loc(), "Cove cannot tell which names '" + body->unseen_paste.name + "' forms with '##' in the " +
                             "expansion of '" + body->unseen_paste_via + "', so a macro of this module's C file " +
                             "spelled so may reach the copy of '" + copy + "' (spec 8.5)");
+}
+
+/** libclang's answer for `path`, a name nothing the frontend declares (spec 2.4); nullopt for any other name. */
+std::optional<CAnswer> Checker::c_answer(const NamePath &path) {
+    auto index = static_cast<size_t>(_module->index);
+    const auto &answers = _program.c_name_answers;
+    auto unknown = [&](const NameFinding &finding) {
+        return finding.path == &path && finding.problem == NameProblem::Unknown;
+    };
+
+    if (std::ranges::none_of(_program.modules.at(index)->name_findings, unknown)) {
+        return std::nullopt;
+    }
+
+    if (index >= answers.size()) {
+        return CAnswer::Unknown;
+    }
+
+    auto found = answers[index].find(path.segments[0].name);
+
+    return found != answers[index].end() ? found->second : CAnswer::Unknown;
+}
+
+/** True if `expr` holds a name nothing declares, which report_names reports as not declared (spec 2.4). */
+bool Checker::holds_undeclared(const Expr *expr) {
+    if (expr == nullptr) {
+        return false;
+    }
+
+    return (expr->kind == ExprKind::Name && c_answer(expr->name) == CAnswer::Unknown) || holds_undeclared(expr->lhs) ||
+           holds_undeclared(expr->rhs) || holds_undeclared(expr->cond) ||
+           std::ranges::any_of(expr->args, [&](const Expr *arg) { return holds_undeclared(arg); });
 }
 
 /** The type of a name from its resolved binding: Cove, local or C header (spec 2.4); unknown for anything else. */
@@ -591,18 +672,8 @@ const SemType *Checker::c_name_type(const NamePath &path) {
                              "(C23 7.1.3)");
     }
 
-    const auto &findings = _program.modules.at(static_cast<size_t>(_module->index))->name_findings;
-    auto unknown = [&](const NameFinding &finding) {
-        return finding.path == &path && finding.problem == NameProblem::Unknown;
-    };
-    const auto &answers = _program.c_name_answers;
-    auto index = static_cast<size_t>(_module->index);
-    CAnswer answer = CAnswer::Unknown;  // the silent unknown: report_names reports it as not declared
-
-    if (std::ranges::any_of(findings, unknown) && index < answers.size()) {
-        auto found = answers[index].find(path.segments[0].name);
-        answer = found != answers[index].end() ? found->second : answer;
-    }
+    // Unknown is the silent unknown: report_names reports it as not declared.
+    CAnswer answer = c_answer(path).value_or(CAnswer::Unknown);
 
     // report_names warns where the compiler cannot tell, so a use does not warn again.
     return answer == CAnswer::Known ? _types.untold("only the C compiler knows '" + name + "', which Cove passes to " +

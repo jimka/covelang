@@ -1,0 +1,31 @@
+// Defaults whose names a caller's C file cannot see: a macro of this module's own header and a static constant. Each
+// call prints the default's value (spec 7.15).
+import c "shapes.h";
+
+static constexpr int STEP = 2;
+
+struct Box { int w; }
+
+/** `x` times `k`. */
+int scaled(int x, int k = SCALE) {
+    return x * k;
+}
+
+/** `from` plus `by`. */
+int step(int from, int by = STEP) {
+    return from + by;
+}
+
+impl Box {
+    /** A box of width `w`. */
+    static Box make(int w = 1) {
+        return (Box){ w };
+    }
+
+    /** Widen the box by `by`, giving the new width. */
+    int grow(int by = 1) {
+        self.w += by;
+
+        return self.w;
+    }
+}

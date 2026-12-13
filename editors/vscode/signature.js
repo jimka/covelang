@@ -227,6 +227,11 @@ function paramName(text, keywords) {
     return m && !keywords.includes(m[1]) ? { name: m[1], offset: m.index + m[0].indexOf(m[1]) } : null;
 }
 
+/** True when a parameter's text, its comments and literals left out, holds a default's `=` (spec 7.15). */
+function hasDefault(text) {
+    return /(?<![=!<>])=(?!=)/.test(text.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\/\*[\s\S]*?\*\/|\/\/.*/g, ''));
+}
+
 /**
  * Read the input box's value against the old parameters: each item is kept when its name is an old one's, with a new
  * type when its text differs but for blanks, else new with the value after its first `=`; variable arguments stay last.
@@ -314,6 +319,7 @@ function planChange(document, position, targets, indexes) {
         [missing, `No parameter list follows '${name}' at ${missing && at(missing.file, missing.line,
             missing.record.start)}.`],
         [unnamed >= 0, `Parameter ${unnamed + 1} of '${name}' has no name; name it first.`],
+        [old.some(hasDefault), `'${name}' has default arguments; change its signature by hand.`],
     ].find(([refused]) => refused);
 
     if (refusal) {

@@ -1,0 +1,77 @@
+// Default arguments (spec 7.15): a call by name leaves out parameters that have a default, and the C call passes each
+// default, a literal as written and any other integer constant as its value.
+import std::io;
+import std::types;
+import std::string { Str };
+import shapes { scaled, step, Box };
+
+constexpr int TAB = 4;
+
+/** `depth` levels of indentation, `width` columns each, or one tab each. */
+static int indent(int depth, int width = TAB * 2, bool tabs = false) {
+    return tabs ? depth : depth * width;
+}
+
+/** The sum of `a` and `b`; `a` has a default before `b`, which has none. */
+static int gap(int a = 1, int b) {
+    return a + b;
+}
+
+/** `b`, or `a` when `b` is null. */
+static T *pick<T>(T *a, T *b = nullptr) {
+    return b != nullptr ? b : a;
+}
+
+/** `u` as given. */
+static uint64_t top(uint64_t u = UINT64_MAX) {
+    return u;
+}
+
+/** `v` as given. */
+static int64_t low(int64_t v = INT64_MIN) {
+    return v;
+}
+
+/** The length of `s`. */
+static int length(Str s = "four") {
+    return (int)s.len;
+}
+
+/** A box in a crate, whose methods the crate takes on. */
+struct Crate {
+    compose Box box;
+}
+
+/** `-v`. */
+static int negate(int v) {
+    return -v;
+}
+
+/** `f(v)`, or `v` when no `f` is given. */
+static T apply<T>(T v, inline T (*f)(T) = nullptr) {
+    return f != nullptr ? f(v) : v;
+}
+
+/** `s` as given. */
+static const char *label(const char *s = "cove") {
+    return s;
+}
+
+int main(void) {
+    io::printf("%d %d %d %d\n", indent(2), indent(2, 3), indent(2, 3, true), (indent)(2));
+
+    Box b = Box::make();
+    io::printf("%d %d\n", b.grow(), Box::make().w);
+
+    int x = 7;
+    io::printf("%d\n", *pick<int>(&x));
+    io::printf("%d %d\n", scaled(2), step(1));
+    io::printf("%llu %lld\n", (unsigned long long)top(), (long long)low());
+    io::printf("%d %s %d\n", length(), label(), gap(5, 6));
+
+    // A promoted method, and an `inline` function-pointer parameter, leave out their defaults too.
+    Crate c = { .box = { 1 } };
+    io::printf("%d %d %d\n", c.grow(), apply<int>(3), apply<int>(3, negate));
+
+    return 0;
+}

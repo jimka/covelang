@@ -278,6 +278,12 @@ struct Param {
 
     /** Type checking: the parameter's type after adjustment, for cove check --index; null until checked. */
     const SemType *sem = nullptr;
+
+    /** Parser: the default's `= value`, its expr parsed in pass 2; null for none (spec 7.15). */
+    Initializer *default_value = nullptr;
+
+    /** Type checking: what a call that leaves the parameter out passes (spec 7.15). */
+    const Expr *default_arg = nullptr;
 };
 
 /** The rule a vector's lane count breaks: the parser reports it for no number, the checker for another (7.11). */
@@ -792,6 +798,12 @@ struct Expr {
 
     /** Type checking: for a string literal converted to std::string's `Str` (spec 7.7), `Str`'s tag symbol. */
     const Symbol *str_literal = nullptr;
+
+    /**
+     * Type checking: the C call's arguments after the receiver, null for the next written one, else the parameter whose
+     * default goes there (spec 7.15); empty when the call leaves none out.
+     */
+    std::vector<const Param *> filled;
 
     /** Type checking: an array or `Slice<T>` converted to std::slice's `Slice` (7.14), its type before, else null. */
     const SemType *converted_from = nullptr;

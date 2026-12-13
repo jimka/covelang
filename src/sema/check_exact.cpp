@@ -45,20 +45,15 @@ bool fits_floating(const std::string &text, const SemType *to) {
     return to->builtin == BuiltinKind::Double || static_cast<double>(static_cast<float>(real)) == real;
 }
 
-/** An argument as the messages name it: `argument 2 of 'same'`. */
-std::string argument_text(size_t position, const std::string &callee) {
-    return "argument " + std::to_string(position) + " of '" + callee + "'";
+/** Report that Cove cannot tell whether the value `names` names, at `leaf`, converts, as it does not know `what`. */
+void report_cannot_tell(const Expr *leaf, const ExactNames &names, const std::string &what) {
+    error(leaf->loc, "cannot tell whether " + names.value + " converts to " + names.parameter + ", since Cove does not "
+                     "know " + what + "; cast the " + names.noun + " to the type it should have (spec 7.13)");
 }
 
-/** Report that Cove cannot tell whether `argument`, at `leaf`, converts, since it does not know `what` (spec 7.13). */
-void report_cannot_tell(const Expr *leaf, const std::string &argument, const std::string &what) {
-    error(leaf->loc, "cannot tell whether " + argument + " converts to its [[exact]] parameter, since Cove does not "
-                     "know " + what + "; cast the argument to the type it should have (spec 7.13)");
-}
-
-/** Report that `argument`, the constant `shown` at `leaf`, is a value that `to` does not hold exactly (spec 7.13). */
-void report_unheld_constant(const Expr *leaf, const SemType *to, const std::string &argument, const std::string &shown) {
-    error(leaf->loc, argument + " is the constant " + shown + ", which its [[exact]] parameter of type '" +
+/** Report that the value `names` names, the constant `shown` at `leaf`, is one `to` does not hold exactly (7.13). */
+void report_unheld_constant(const Expr *leaf, const SemType *to, const ExactNames &names, const std::string &shown) {
+    error(leaf->loc, names.value + " is the constant " + shown + ", which " + names.parameter + " of type '" +
                          describe_type(to) + "' does not hold exactly on every 64-bit target (spec 7.13)");
 }
 
@@ -69,17 +64,32 @@ bool is_object_pointer(const SemType *type) {
 
 } // namespace
 
+bool report_no_value(const Expr *leaf, ConstantValue::State state, const std::string &value) {
+    if (state == ConstantValue::State::Undefined) {
+        error(leaf->loc, value + " has no value: C leaves an overflow, a division by zero and a shift by a negative "
+                                 "count or by the width or more undefined (spec 7.13)");
+    } else if (state == ConstantValue::State::Implementation) {
+        error(leaf->loc, value + " has a value C leaves to the implementation: a conversion to a signed type that does "
+                                 "not hold the value and a right shift of a negative value are implementation-defined "
+                                 "(spec 7.13)");
+    } else {
+        return false;
+    }
+
+    return true;
+}
+
 /**
- * Check `arg`, the argument at `position` of a call of `callee`, against `param`, the type of its [[exact]] parameter
- * (spec 7.13), at each leaf: a constant of the parameter's own kind, a constant its type holds exactly, the same type,
- * or an object pointer for a `void *` pass; anything else converts and is an error, as is a leaf Cove cannot judge.
+ * Check `arg`, the value `names` names, against `param`, the type of its [[exact]] parameter (spec 7.13), or of the
+ * parameter it is the default of (spec 7.15), at each leaf: a constant of the parameter's own kind, a constant its type
+ * holds exactly, the same type, or an object pointer for a `void *` pass; anything else converts and is an error, as is
+ * a leaf Cove cannot judge.
  */
-void Checker::check_exact_argument(const Expr *arg, const SemType *param, size_t position, const std::string &callee) {
+void Checker::check_exact_argument(const Expr *arg, const SemType *param, const ExactNames &names) {
     const Expr *leaf = strip_parens(arg);
-    std::string argument = argument_text(position, callee);
 
     if (leaf->kind == ExprKind::Conditional) {
-        check_exact_branches(leaf, param, position, callee);
+        check_exact_branches(leaf, param, names);
 
         return;
     }
@@ -108,7 +118,7 @@ void Checker::check_exact_argument(const Expr *arg, const SemType *param, size_t
         return;
     }
 
-    if (fits_as_constant(leaf, to, argument)) {
+    if (fits_as_constant(leaf, to, names)) {
         return;
     }
 
@@ -117,8 +127,8 @@ void Checker::check_exact_argument(const Expr *arg, const SemType *param, size_t
 
     if (untold != nullptr) {
         if (!untold->reason.empty()) {
-            report_cannot_tell(leaf, argument, std::string(untold == from ? "the argument's type" : "the parameter's type") +
-                                                   " (" + untold->reason + ")");
+            report_cannot_tell(leaf, names, (untold == from ? "the " + names.noun : std::string("the parameter")) +
+                                                "'s type (" + untold->reason + ")");
         }
 
         return;
@@ -130,7 +140,7 @@ void Checker::check_exact_argument(const Expr *arg, const SemType *param, size_t
 
     // An array does not decay where a slice is the target (spec 7.14), so it is spelled as written there.
     const SemType *spelled = slice_element(to) != nullptr ? _types.without_quals(leaf->sem) : from;
-    error(leaf->loc, argument + " has type '" + describe_type(spelled) + "', and its [[exact]] parameter of type '" +
+    error(leaf->loc, names.value + " has type '" + describe_type(spelled) + "', and " + names.parameter + " of type '" +
                          describe_type(to) + "' takes no conversion (spec 7.13)");
 }
 
@@ -139,8 +149,7 @@ void Checker::check_exact_argument(const Expr *arg, const SemType *param, size_t
  * type (C23 6.5.15) without changing its value: a constant that type holds, or a branch of a type whose every value it
  * holds. The type is C's usual arithmetic type of the branches, an enum computing as its underlying type (spec 7.4).
  */
-void Checker::check_exact_branches(const Expr *leaf, const SemType *param, size_t position, const std::string &callee) {
-    std::string argument = argument_text(position, callee);
+void Checker::check_exact_branches(const Expr *leaf, const SemType *param, const ExactNames &names) {
     const SemType *common = _types.without_quals(_types.decayed(leaf->sem));
 
     for (const Expr *branch : {leaf->lhs, leaf->rhs}) {
@@ -153,12 +162,12 @@ void Checker::check_exact_branches(const Expr *leaf, const SemType *param, size_
                     (known ? holds_integer(common, value.value) : holds_every_value(common, is_unknown(as) ? type : as));
 
         if (kept) {
-            check_exact_argument(branch, param, position, callee);
+            check_exact_argument(branch, param, names);
         } else {
             std::string shown = value.state == ConstantValue::State::Known
                                     ? ", the constant " + decimal_text(value.value) + ","
                                     : " of type '" + describe_type(type) + "'";
-            error(strip_parens(branch)->loc, argument + " has a branch" + shown + " that its '?:' converts to '" +
+            error(strip_parens(branch)->loc, names.value + " has a branch" + shown + " that its '?:' converts to '" +
                                                  describe_type(common) + "' (spec 7.13)");
         }
     }
@@ -173,8 +182,8 @@ const SemType *Checker::untold_constant_type(const Expr *name) {
     const Module *module = spelling_module(name->name);
     std::vector<const SemType *> types{name->sem};
 
-    for (const std::string &key : c != nullptr && module != nullptr ? c->references : std::vector<std::string>{}) {
-        const CDeclarations *entry = find_in_c_file(*module, key).entry;
+    for (const std::string &key : c != nullptr ? c->references : std::vector<std::string>{}) {
+        const CDeclarations *entry = module != nullptr ? find_in_c_file(*module, key).entry : nullptr;
         types.push_back(entry != nullptr && entry->values.contains(key) ? entry->values.at(key).enum_type : nullptr);
     }
 
@@ -187,12 +196,12 @@ const SemType *Checker::untold_constant_type(const Expr *name) {
 /**
  * Judge `leaf` by its value when `to` is an arithmetic built-in type and `leaf` a constant (spec 7.13): a floating
  * literal, under unary `+` and `-`, for a floating `to`, or an integer constant Cove evaluates. Reports a constant `to`
- * does not hold exactly, and one without a value: undefined, implementation-defined, or one Cove cannot tell. `argument`
- * names the argument in messages.
+ * does not hold exactly, and one without a value: undefined, implementation-defined, or one Cove cannot tell. `names`
+ * gives the names the messages print.
  *
  * @returns true when the leaf was judged, so no other rule applies; false for a leaf that is no such constant.
  */
-bool Checker::fits_as_constant(const Expr *leaf, const SemType *to, const std::string &argument) {
+bool Checker::fits_as_constant(const Expr *leaf, const SemType *to, const ExactNames &names) {
     bool real = is_arithmetic(to) && !is_integer(to) && !is_complex(to);
 
     if (to->kind != SemKind::Builtin || (!is_integer(to) && !real)) {
@@ -215,7 +224,7 @@ bool Checker::fits_as_constant(const Expr *leaf, const SemType *to, const std::s
 
     if (literal->kind == ExprKind::FloatLiteral && real && !is_unknown(literal->sem) && !long_double) {
         if (!fits_floating(literal->text, to)) {
-            report_unheld_constant(leaf, to, argument, sign + literal->text);
+            report_unheld_constant(leaf, to, names, sign + literal->text);
         }
 
         return true;
@@ -227,18 +236,13 @@ bool Checker::fits_as_constant(const Expr *leaf, const SemType *to, const std::s
     const SemType *untold = value.state != State::None ? untold_constant_type(literal) : nullptr;
 
     if (untold != nullptr) {
-        report_cannot_tell(leaf, argument, "the argument's type (" + untold->reason + ")");
+        report_cannot_tell(leaf, names, "the " + names.noun + "'s type (" + untold->reason + ")");
     } else if (value.state == State::Unevaluated) {
-        report_cannot_tell(leaf, argument, "the argument's value, which depends on what Cove does not evaluate");
-    } else if (value.state == State::Undefined) {
-        error(leaf->loc, argument + " has no value: C leaves an overflow, a division by zero and a shift by a negative "
-                                    "count or by the width or more undefined (spec 7.13)");
-    } else if (value.state == State::Implementation) {
-        error(leaf->loc, argument + " has a value C leaves to the implementation: a conversion to a signed type that "
-                                    "does not hold the value and a right shift of a negative value are "
-                                    "implementation-defined (spec 7.13)");
+        report_cannot_tell(leaf, names, "the " + names.noun + "'s value, which depends on what Cove does not evaluate");
     } else if (value.state == State::Known && !holds_integer(to, value.value)) {
-        report_unheld_constant(leaf, to, argument, decimal_text(value.value));
+        report_unheld_constant(leaf, to, names, decimal_text(value.value));
+    } else {
+        report_no_value(leaf, value.state, names.value);
     }
 
     return value.state != State::None;

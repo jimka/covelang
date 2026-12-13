@@ -517,8 +517,15 @@ std::string call_text(const Expr *expr) {
     bool outer = std::exchange(active_instances().in_macro_argument, macro);
     out += receiver;
 
-    for (const Expr *arg : expr->args) {
-        out += (first ? "" : ", ") + (expr->in_function != nullptr ? assert_condition_text(*expr) : expr_text(arg));
+    size_t written = 0;
+    size_t count = expr->filled.empty() ? expr->args.size() : expr->filled.size();
+
+    for (size_t i = 0; i < count; i++) {
+        const Param *filled = expr->filled.empty() ? nullptr : expr->filled[i];
+        const Expr *arg = filled != nullptr ? filled->default_arg : expr->args[written++];
+        std::string text = expr->in_function != nullptr ? assert_condition_text(*expr) : expr_text(arg);
+        // A default prints away from its place, so it carries no line mark (spec 7.15).
+        out += (first ? "" : ", ") + (filled != nullptr ? without_marks(text) : text);
         first = false;
     }
 
