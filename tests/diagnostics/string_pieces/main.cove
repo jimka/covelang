@@ -20,7 +20,7 @@ int main() {
     printf("x" u8x);
     printf("%s", __func__ "x");
     printf("x" helper);
-    L"ab".x;
+    U"ab".x;
     ("x" LATE).x;
 
     return 0;
