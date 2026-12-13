@@ -79,6 +79,7 @@ $ cove run counter.cove
 - Target files: `group.x86_64.cove` replaces `group.cove` when the build targets x86-64, so a module can use one architecture's intrinsics and still build elsewhere ([why](docs/rationale/target-files.md)).
 - Inlining: `inline` and `[[inline]]` place bodies for the C compiler to inline ([why](docs/rationale/inlining.md)).
 - Named variadic parameters: `...args` forwards variable arguments without writing a `v` twin ([why](docs/rationale/named-variadic-parameters.md)).
+- Default arguments: `int indent(int depth, int width = 8)` lets a call leave out trailing arguments, filled in where it is compiled, so `String::from("name")` needs no `nullptr` allocator ([why](docs/rationale/default-arguments.md)).
 - String literals as `Str`: `"…"` becomes a pointer and a length where a `Str` is wanted ([why](docs/rationale/string-literals-as-str.md)).
 - Arrays as slices: an array converts to a `Slice<T>` where one is wanted, `x[a:b]` gives a sub-slice, and `s[i]` and `x[a:b]` are checked in every build ([why](docs/rationale/arrays-as-slices.md)).
 - 128-bit integers: `int128_t` and `uint128_t` are built in, and C's `__int128` works, so a 64×64→128-bit multiply is one instruction ([why](docs/rationale/128-bit-integers.md)).

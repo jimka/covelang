@@ -124,7 +124,7 @@ Change Signature reorders, removes, adds or retypes a function's or method's par
 | `int a, int b, int c` | `int a, int b, int c, int d = 0` | `int d` is added, and each call passes `0` |
 | `int a, int b, int c` | `long a, int b, int c` | `a` becomes a `long`; the calls stay |
 
-The box matches parameters by name, so a parameter you keep keeps its arguments wherever you move it, and one whose text you change gets a new type. A new parameter needs `= value`, the expression every call passes for it, inserted as you write it. A renamed parameter would look like a removed one and a new one, so the box refuses it and points you to Rename Symbol (F2). Variable arguments (`...args`, `...`) stay last: you can add parameters before them, not add, remove or move them. The box says what is wrong as you type, such as `'a' appears twice.` or `'int x' is not a parameter of 'mix': a new one needs the value calls pass, as 'int x = 0'; to rename one, use Rename Symbol (F2).`
+The box matches parameters by name, so a parameter you keep keeps its arguments wherever you move it, and one whose text you change gets a new type. A new parameter needs `= value`, the expression every call passes for it, inserted as you write it. A renamed parameter would look like a removed one and a new one, so the box refuses it and points you to Rename Symbol (F2). Variable arguments (`...args`, `...`) stay last: you can add parameters before them, not add, remove or move them. A function with default arguments is refused; change its signature by hand. The box says what is wrong as you type, such as `'a' appears twice.` or `'int x' is not a parameter of 'mix': a new one needs the value calls pass, as 'int x = 0'; to rename one, use Rename Symbol (F2).`
 
 What changes:
 

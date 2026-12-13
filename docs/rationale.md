@@ -28,9 +28,10 @@ Each feature's section is a page of its own, listed here by topic. The principle
     - [No macros of your own](rationale/no-macros-of-your-own.md)
     - [Macros by place](rationale/macros-by-place.md)
     - [Target files](rationale/target-files.md)
-- Inlining and variadic parameters
+- Inlining and parameters
     - [Inlining](rationale/inlining.md)
     - [Named variadic parameters](rationale/named-variadic-parameters.md)
+    - [Default arguments](rationale/default-arguments.md)
 - Types and literals
     - [String literals as Str](rationale/string-literals-as-str.md)
     - [Arrays as slices](rationale/arrays-as-slices.md)
