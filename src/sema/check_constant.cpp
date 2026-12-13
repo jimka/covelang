@@ -106,6 +106,20 @@ ConstantValue shift(const std::string &op, WideInt a, WideInt b, const SemType *
 }
 
 /**
+ * Whether `a * b` overflows a WideInt: whether the product of their magnitudes passes the result's limit, the maximum,
+ * or for unlike signs the minimum's magnitude, one more. Not `__builtin_mul_overflow`, which on two WideInts calls
+ * compiler-rt's `__muloti4` on AArch64 under clang 18, absent from libgcc, as does a check by dividing the wrapped
+ * product, which the optimizer turns back into the builtin; a division of the limit needs only libgcc's `__udivti3`.
+ */
+bool wide_mul_overflows(WideInt a, WideInt b) {
+    WideBits a_magnitude = a < 0 ? -static_cast<WideBits>(a) : static_cast<WideBits>(a);
+    WideBits b_magnitude = b < 0 ? -static_cast<WideBits>(b) : static_cast<WideBits>(b);
+    WideBits limit = static_cast<WideBits>(std::numeric_limits<WideInt>::max()) + ((a < 0) != (b < 0) ? 1 : 0);
+
+    return a_magnitude != 0 && b_magnitude > limit / a_magnitude;
+}
+
+/**
  * `a op b` for `op` one of `* / % + - & ^ |`, both converted to `type`, then the result fitted to it: an unsigned one
  * wraps, computed on the bits, which for an unsigned `type` `a` and `b` are, and a signed one `type` does not hold, or
  * a division by zero, is Undefined.
@@ -117,15 +131,20 @@ ConstantValue arithmetic(const std::string &op, WideInt a, WideInt b, const SemT
     WideInt result = 0;
     bool overflow = false;
 
+    // No `__builtin_*_overflow` on WideInts: clang-tidy 20's analyzer crashes on them. A sum overflows when its sign
+    // differs from both operands', a difference when the operands' signs differ and its sign differs from a's.
     if (op == "*") {
-        overflow = __builtin_mul_overflow(a, b, &result);
+        overflow = wide_mul_overflows(a, b);
         x *= y;
+        result = static_cast<WideInt>(x);
     } else if (op == "+") {
-        overflow = __builtin_add_overflow(a, b, &result);
         x += y;
+        result = static_cast<WideInt>(x);
+        overflow = ((a ^ result) & (b ^ result)) < 0;
     } else if (op == "-") {
-        overflow = __builtin_sub_overflow(a, b, &result);
         x -= y;
+        result = static_cast<WideInt>(x);
+        overflow = ((a ^ b) & (a ^ result)) < 0;
     } else if ((op == "/" || op == "%") && is_unsigned) {
         if (y == 0) {
             return without_value(State::Undefined);
