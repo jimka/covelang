@@ -120,9 +120,9 @@ Early: the first release is 0.1.0, and the language is still changing. Developed
 ## Install
 
 ```sh
-make                          # builds build/debug_checked/cove
+make                          # builds build/debug_checked/cove, nproc / 2 + 1 jobs at a time unless given -j
 make test                     # runs tests/run.sh, JOBS checks at a time (default: CPU count, at most 4)
-make lint -j                  # checks cove's sources with clang-tidy, again only those changed since its last pass
+make lint                     # checks cove's sources with clang-tidy, again only those changed since its last pass
 make PROFILE=release install  # installs /usr/local/bin/cove, cove-perf2cpuprofile, cove-mcp and the standard library; set PREFIX to change
 make docs                     # builds the website into build/site; the first run downloads MkDocs
 make vscode                   # writes build/cove.vsix, the VS Code extension (docs/editors.md)
