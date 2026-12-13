@@ -95,6 +95,7 @@ nav:
           - rationale/inlining.md
           - rationale/named-variadic-parameters.md
           - rationale/default-arguments.md
+          - rationale/named-arguments.md
       - Types and literals:
           - rationale/string-literals-as-str.md
           - rationale/arrays-as-slices.md
@@ -153,6 +154,7 @@ nav:
           - spec/7-13-exact-parameters.md
           - spec/7-14-arrays-as-slices.md
           - spec/7-15-default-arguments.md
+          - spec/7-16-named-arguments.md
       - spec/8-generics.md
       - spec/9-open-questions.md
   - The standard library:

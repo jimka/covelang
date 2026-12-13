@@ -2,7 +2,7 @@
 
 ## Renaming
 
-Rename Symbol (F2) on a name in a `.cove` file renames the declaration it names and every use of it, in the program and in the test build: a local, parameter, field, function, method, type, typedef, enum constant, trait, trait function, type parameter or label. Renaming a trait's function renames the functions of its impls too, and the reverse. A use is renamed where it spells the declaration's name: `n` in `import geo { n as z };`, `geo::n()` and `n()` brought by `import geo { * };`, but not `z`, and not `Self` when you rename a struct. Renaming a struct leaves a typedef of the same name, as in `typedef struct Point Point;`, as it is: they are two declarations, each renamed on its own.
+Rename Symbol (F2) on a name in a `.cove` file renames the declaration it names and every use of it, in the program and in the test build: a local, parameter, field, function, method, type, typedef, enum constant, trait, trait function, type parameter or label. Renaming a trait's function renames the functions of its impls too, and the reverse. A use is renamed where it spells the declaration's name: `n` in `import geo { n as z };`, `geo::n()` and `n()` brought by `import geo { * };`, but not `z`, and not `Self` when you rename a struct. Renaming a struct leaves a typedef of the same name, as in `typedef struct Point Point;`, as it is: they are two declarations, each renamed on its own. Renaming a parameter renames the named arguments that name it, `v` in `twice(.v = 3)`; calls of a trait impl's function name the trait's parameters, so they follow a rename of the trait's parameter, not of the impl's ([spec 7.16](../spec/7-16-named-arguments.md)).
 
 F2 on an import alias renames the alias in its own file only: renaming `z` of `import geo { n as z };` to `w` gives `{ n as w }` and changes each `z` of that file, and nothing in `geo.cove`, since an alias binds only in its file ([spec 2.5](../spec/2-modules.md#25-qualified-names)).
 
@@ -130,7 +130,8 @@ What changes:
 
 - every declaration of the function, its prototype too; for a trait's function, the trait's and every impl's in the project, each keeping its own parameter names, so `int area(int factor) const` of an impl becomes `int area(long factor) const` when you retype the trait's `scale` as `long scale`;
 - every call that the checks of the program and the test build record, in each form: `mix(1, 2, 3)`, `geo::mix(…)`, through an alias as `dbl(1)`, `p.area(2)`, `Point::unit(5)`, `Area::area(&p, 3)`, whose first argument is `self`, `pick<int>(1, 2)` and a call on a type parameter in a generic body;
-- a call inside another's arguments, as in `mix(1, mix(2, 3, 4), next(&n))`, which becomes `mix(next(&n), 1, mix(4, 2, 3))`.
+- a call inside another's arguments, as in `mix(1, mix(2, 3, 4), next(&n))`, which becomes `mix(next(&n), 1, mix(4, 2, 3))`;
+- a named argument and every argument after it, which is written named, so reordering `mix`'s parameters to `int c, int a, int b` turns `mix(1, .b = 2, .c = 3)` into `mix(.c = 3, .a = 1, .b = 2)` ([spec 7.16](../spec/7-16-named-arguments.md)).
 
 The lists, their arguments and parameters, which argument of `Area::area(&p, 3)` is `self` and what each argument may do come from the check, as the index's `list` and `item` lines give them ([the editor index](../build/editor-index.md#the-editor-index)), so a list after a name in brackets, as `int (wrapped)(int v)`, changes too. A changed list is written on one line, its arguments joined by `, `, so a list you wrapped over several lines becomes one line; a block comment in it stays. A list holding a `//` comment would comment out the rest of the line when joined, so the change is refused with the list's place for you to change by hand.
 

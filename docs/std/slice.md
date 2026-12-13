@@ -94,9 +94,11 @@ which the C compiler inlines.
   since C23 leaves `null + 0` undefined.
 - `import std::sort;` adds `s.sort()`, `s.search(key)` and `s.sort_stable()` to every `Slice<T>` whose `T` has
   `ops::Ord`, and `s.sort_stable_with(alloc, compare)` to every `Slice<T>`, with the type argument taken from the
-  slice: `v.as_slice_mut().sort()`. A `Slice` of another type keeps its other methods; `.sort()` on it is Cove's bound
-  error. Sorting a `Slice<const T>` would write through `const T *`, which Cove reports at the call, naming the
-  line of `std::sort` that writes ([spec 8.4](../spec/8-generics.md#84-checking-generic-bodies)).
+  slice: `v.as_slice_mut().sort()`. Its `alloc` defaults to null, `mem::heap`, and a call leaves it out by naming
+  `compare`: `s.sort_stable_with(.compare = by_name)` ([spec 7.16](../spec/7-16-named-arguments.md)). A `Slice` of
+  another type keeps its other methods; `.sort()` on it is Cove's bound error. Sorting a `Slice<const T>` would write
+  through `const T *`, which Cove reports at the call, naming the line of `std::sort` that writes
+  ([spec 8.4](../spec/8-generics.md#84-checking-generic-bodies)).
 - `List<T>::as_slice()`, `SmallList<T, C>::as_slice()` and `Builder<T>::as_slice()` give the elements in use as a
   `Slice<const T>`, and their `as_slice_mut()` as a `Slice<T>`, as their `data()` and `data_mut()` give the elements
   ([the rules](README.md#rules-for-every-module)). So a function that only reads takes `v.as_slice()` with no

@@ -26,7 +26,7 @@ int defaults__indent(int depth, int width, bool tabs) {
     std__io__printf("%d %d %d\n", defaults__indent(2, 8, false), defaults__indent(2, 3, false), defaults__indent(2, 3, true));
 ```
 
-**Why.** Many calls pass the same value for a trailing argument. std's allocators are the common case: null means the heap, and most calls pass `nullptr`, which says nothing at the call. Cove has no overloading (spec 8.1), so without defaults a shorter form needs a second name, as Rust's `new` and `new_in` are. A default lets `String::from("name")` stand for `String::from("name", nullptr)`.
+**Why.** Many calls pass the same value for a trailing argument. std's allocators are the common case: null means the heap, and most calls pass `nullptr`, which says nothing at the call. Cove has no overloading (spec 8.1), so without defaults a shorter form needs a second name, as Rust's `new` and `new_in` are. A default lets `String::from("name")` stand for `String::from("name", nullptr)`. A call can also name an argument and leave out the defaults before it ([named arguments](named-arguments.md)).
 
 A default is a constant, and Cove checks it once, where it is declared, by the rule of `[[exact]]` parameters. A default that C would convert silently, such as `uint8_t b = 300`, is an error at the default, not a warning at every call.
 

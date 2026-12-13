@@ -32,6 +32,7 @@ Each feature's section is a page of its own, listed here by topic. The principle
     - [Inlining](rationale/inlining.md)
     - [Named variadic parameters](rationale/named-variadic-parameters.md)
     - [Default arguments](rationale/default-arguments.md)
+    - [Named arguments](rationale/named-arguments.md)
 - Types and literals
     - [String literals as Str](rationale/string-literals-as-str.md)
     - [Arrays as slices](rationale/arrays-as-slices.md)

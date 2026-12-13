@@ -492,6 +492,10 @@ member whose name starts with `_`.
 - Give a parameter a default when most calls pass the same value, and put it last where you can, as an allocator comes
   last and defaults to `nullptr` ([spec 7.15](spec/7-15-default-arguments.md)). Leave an argument out where a call
   passes its default.
+- A parameter's name is part of the function's API, since a call may name it
+  ([spec 7.16](spec/7-16-named-arguments.md)): renaming a library function's parameter breaks the calls that name it.
+  Name an argument whose value does not say what it is, such as `true`, a number or `nullptr`, and name one to leave
+  out the defaults before it.
 - A function whose first parameter is the type it works on is a method in that type's impl.
 - Check what a caller can get wrong, and do not check what cannot happen. An `assert` states a precondition that debug
   builds check.

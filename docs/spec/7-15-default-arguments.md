@@ -48,7 +48,7 @@ Anything else, `sizeof` included, is an error: `the default of 'n' is no constan
 **Calls.** These calls are calls by name: `f(…)`, `(f)(…)`, `T::f(…)`, `x.m(…)`, `f<int>(…)` and a call of a promoted method (5.3).
 
 - A call by name passes from the number of the callee's parameters without a default up to all of them, `self` aside. Any other count is an error: `'indent' takes 1 to 3 arguments, but 4 were given`.
-- The arguments take the parameters in order. Each parameter after the last argument must have a default. With `int gap(int a = 1, int b)`, `gap(5)` is the error `this call of 'gap' leaves out 'b', which has no default (spec 7.15)`, and a call passes `a` too: `gap(5, 6)`.
+- The arguments take the parameters in order. Each parameter after the last argument must have a default. With `int gap(int a = 1, int b)`, `gap(5)` is the error `this call of 'gap' leaves out 'b', which has no default (spec 7.15)`, and a call passes `a` too: `gap(5, 6)`, or names `b`, leaving `a` out: `gap(.b = 6)` ([7.16](7-16-named-arguments.md)).
 - A call through a pointer, `(*f)(…)` and `(&f)(…)` included, passes every argument, as the function's type carries no defaults.
 
 **Lowering.** The function's definition, prototype and type do not change. The C call passes the default of each parameter left out. A literal prints as written. Any other integer constant prints as its value, so the caller's C file never names what it may not see, such as a static constant or a macro of the callee's module. In module `defaults`:

@@ -163,7 +163,9 @@ compiler inlines where it sees its body.
   the same result as `sort` (only `-0.0`, `0.0` and NaNs can tell them apart), and `sort` takes about three quarters
   of its time there.
 - `sort_stable` and `sort_stable_with` with `alloc` null or left out take their scratch from `mem::heap`. On
-  `OUT_OF_MEMORY` the elements are as they were, as a container is after a failed growth.
+  `OUT_OF_MEMORY` the elements are as they were, as a container is after a failed growth. `sort_stable_with` takes
+  `alloc` before `compare`, so a call leaves it out by naming `compare`:
+  `sort::sort_stable_with<Person>(people, n, .compare = by_name)` ([spec 7.16](../spec/7-16-named-arguments.md)).
 - `sort_stable_scratch` needs at least `n - n / 2` and 48 scratch elements, which must not overlap `data`; the size is
   checked only in debug builds; up to `n` is faster. It never allocates, so a caller that sorts often can keep one buffer, or take
   one from an `Arena`.

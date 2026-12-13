@@ -148,7 +148,7 @@ float l2 = Vec2::new(1, 1).length();    // a temporary is made for you
 
 The comments show what each line compiles to. A method call is just a C function call with the receiver's address passed first.
 
-### Default arguments
+### Default and named arguments
 
 A parameter can have a default, which a call that leaves the argument out passes:
 
@@ -162,6 +162,15 @@ int b = indent(2, 3);     // indent(2, 3, false)      6
 ```
 
 Any parameter can have one, and a call fills the parameters in order, so the ones you leave out come after the last argument you write. A default is a constant, checked where you declare it ([spec 7.15](spec/7-15-default-arguments.md)). std's allocator parameters default to `nullptr`, the heap, so `String::from("name")` needs no allocator argument.
+
+An argument can also name its parameter, which skips the defaults before it:
+
+```cove
+indent(2, .tabs = true);   // indent(2, 8, true)
+sort::sort_stable_with<Person>(people, n, .compare = by_name);
+```
+
+Named arguments come after the positional ones, in the order the parameters are declared ([spec 7.16](spec/7-16-named-arguments.md)).
 
 ### Dot works on pointers
 
