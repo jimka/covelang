@@ -42,10 +42,12 @@
 #   mkdocs.yml   with MKDOCS set, `mkdocs build --strict` must succeed (make test sets it once `make docs` has run)
 #
 # The checks run JOBS at a time (default: the CPU count, at most 4), each in a background shell with a directory of its
-# own, $work. Each prints its PASS, FAIL and SKIP lines into a report, and the reports are printed in the order the
-# checks start, PASS lines left out, so the output is the same for every JOBS. std's runs are one check, started first,
-# as they take longest, and printed last, so that the others' failures show while it runs. On a terminal, a line on
-# standard error counts the checks done as they end.
+# own, $work. Each check appends a line per result to one file, which the run prints as the lines come, so they are in
+# the order the results end: `ok   <name> (<time>)`, `FAIL <name> (<time>)` or `SKIP <name> (<time>): <reason>`.
+# A result's time runs from its check's start or its previous result, so the wait for a free slot is left out, and
+# each of std's runs, one check started first, shows its own. A failure's output is printed at the end, in a Failures
+# section before the totals, or under its line with FAILURES=now. The last line gives the counts and the run's time;
+# a run ended early, by Ctrl-C for one, still prints the failures and counts it has, and says that it ended early.
 #
 # A report of the AddressSanitizer that a debug_checked cove is built with ends cove by a signal, which every check here
 # counts as a failure, so an error test or a skip no longer takes ASan's exit status 1 for the failure it expects;
@@ -76,6 +78,28 @@ fi
 
 JOBS=$((10#$JOBS))
 
+# Where a failing check's output goes: at the end, in a Failures section before the totals, or now, under its line.
+FAILURES=${FAILURES:-end}
+
+if [ "$FAILURES" != end ] && [ "$FAILURES" != now ]; then
+    echo "tests/run.sh: FAILURES must be end or now, not '$FAILURES'" >&2
+    exit 2
+fi
+
+# Prints the time since the machine started in hundredths of a second, /proc/uptime's first field without its point
+# (10# reads the leading zeros of the first second as decimal): a clock that a change of the date cannot move, unlike
+# EPOCHREALTIME, which WSL steps back by a second at a time.
+clock() {
+    local uptime _
+
+    read -r uptime _ </proc/uptime
+    echo $((10#${uptime/./}))
+}
+
+run_start=$(clock)    # the time the run started
+# 1 once every check has reported, so the totals can say when the run ended early.
+finished=0
+
 # Ends the process $1 and every process under it: a check's shell, its cove and what cove runs.
 end_tree() {
     local children child
@@ -87,9 +111,8 @@ end_tree() {
     done
 }
 
-# A run that ends early, by a signal to this shell alone (`make test | head`, for one), ends its checks too.
 TMP=$(mktemp -d)
-trap 'for job in $(jobs -p); do end_tree "$job"; done; rm -rf "$TMP"' EXIT
+: >"$TMP/results"
 
 # cove run keeps its builds under XDG_CACHE_HOME; the tests must not read or fill the developer's. It is the one
 # directory the checks share: cove run keeps a build directory per entry file, and no two checks run the same one.
@@ -106,22 +129,50 @@ STRICT_C=(--cflag -pedantic-errors --cflag -Werror --cflag -Wall --cflag -Wextra
 # abort or a crash in cove follows the diagnostic it expects.
 FIRST_SIGNAL_STATUS=128
 
-# A check reports by printing lines into its report, never by counting, as it runs in a shell of its own; print_reports
-# counts them. $1 is the passing check's name.
-report_pass() {
-    echo "PASS $1"
+# Prints $1, a time in hundredths of a second, as a result line shows it: tenths of a second under a minute, else
+# minutes and seconds, each rounded to the nearest. 600 tenths are a minute.
+format_time() {
+    local tenths=$((($1 + 5) / 10)) seconds=$((($1 + 50) / 100))
+
+    if ((tenths < 600)); then
+        printf '%d.%d s' $((tenths / 10)) $((tenths % 10))
+    else
+        printf '%d min %d s' $((seconds / 60)) $((seconds % 60))
+    fi
 }
 
-# Prints the failing check's name, $1, and then $work/stderr, indented, which print_reports does not count. The output
-# ends with a newline even where $work/stderr does not ($a\), so the next result starts a line of its own.
+# Sets $took to the time since $mark, when the running check started or gave its previous result, and moves $mark to
+# now, so each result of a check of several gets the time of its own piece.
+take_time() {
+    local now=$(clock)
+
+    took=$(format_time $((now - mark)))
+    mark=$now
+}
+
+# A check reports by printing a line per result, never by counting, as it runs in a shell of its own; print_results
+# counts them. $1 is the passing check's name.
+report_pass() {
+    take_time
+    echo "ok   $1 ($took)"
+}
+
+# Prints the failing check's name, $1, with its time and, after a tab, the file holding $work/stderr, indented, which
+# print_results prints at the end or under the line. The file ends with a newline even where $work/stderr does not
+# ($a\), so the next result starts a line of its own.
 report_failure() {
-    echo "FAIL $1"
-    sed -e 's/^/    /' -e '$a\' "$work/stderr"
+    local output
+
+    take_time
+    output=$(mktemp "$TMP/failure.XXXXXX")
+    sed -e 's/^/    /' -e '$a\' "$work/stderr" >"$output"
+    printf 'FAIL %s (%s)\t%s\n' "$1" "$took" "$output"
 }
 
 # A check this machine cannot run is said, with why, and counted, never silent. $1 is its name, $2 the reason.
 report_skip() {
-    echo "SKIP $1: $2"
+    take_time
+    echo "SKIP $1 ($took): $2"
 }
 
 # Prints "<line> <path>" per whole file of a Markdown document: a ```cove block starting `// <path>.cove`.
@@ -599,55 +650,96 @@ check_site() {
     fi
 }
 
-started=0    # checks started; check <n> has the directory $TMP/check<n> until its report is printed
-printed=0    # checks whose report is printed, the first ones started after std's
+# Check <n> has the directory $TMP/check<n> and, until its function returns, $TMP/check<n>.running.
+started=0    # checks started
+printed=0    # lines of $TMP/results printed
 pass=0
 fail=0
 skip=0
 
 # Starts a check once fewer than JOBS run: the function $1 with the arguments after it, in a background shell with the
-# directory $work, its output going to $work/report. $work/done says that the function returned. The shell takes
-# SIGINT's default action back, which bash sets to ignored in a background shell, so Ctrl-C ends every check.
+# directory $work, its output appended to $TMP/results, which every check shares. Each line is one write, so lines of
+# checks running at once never mix, and they come in the order the results end. $work.running goes when the function
+# returns, and $work after it. The shell takes SIGINT's default action back, which bash sets to ignored in a background
+# shell, so Ctrl-C ends every check.
 start_check() {
     while (($(jobs -rp | wc -l) >= JOBS)); do
         wait -n
     done
 
-    print_reports
+    print_results
     started=$((started + 1))
     work="$TMP/check$started"
     mkdir "$work"
-    echo "$*" >"$work/check"
-    { trap - INT; "$@" >"$work/report" 2>&1 </dev/null; : >"$work/done"; } &
+    echo "$*" >"$work.running"
+    { trap - INT; mark=$(clock); "$@" >>"$TMP/results" 2>&1 </dev/null; rm "$work.running"; rm -rf "$work"; } &
 }
 
-# Prints the report of the check whose directory is $1, every line but the PASS lines, counting the PASS, FAIL and SKIP
-# lines, then removes the directory. A failure's output is indented, so never counted.
-print_report() {
-    local line
+# Prints the lines of $TMP/results after the last one printed, counting the ok, FAIL and SKIP lines. A FAIL line's
+# output, the file named after its tab, is kept for the Failures section, or printed under it with FAILURES=now. Other
+# lines, such as an error of a check's cp, are printed as they are and not counted. read returns false for a last line
+# without its newline, so a line still being written is left for the next call.
+print_results() {
+    local line output
 
-    [ -t 2 ] && printf '\r\033[K' >&2    # clears the progress line
-    # The || reads a last line without a newline too.
-    while IFS= read -r line || [ -n "$line" ]; do
-        case $line in
-            "PASS "*) pass=$((pass + 1)) ;;
-            "FAIL "*) fail=$((fail + 1)) && echo "$line" ;;
-            "SKIP "*) skip=$((skip + 1)) && echo "$line" ;;
-            *) echo "$line" ;;
-        esac
-    done <"$1/report"
-    rm -rf "$1"
-}
-
-# Prints the reports of the checks that ended, in the order they started, up to the first that has not ended, all but
-# std's, check 1, which comes last. Then, on a terminal, a progress line with the counts so far.
-print_reports() {
-    while ((printed + 1 < started)) && [ -e "$TMP/check$((printed + 2))/done" ]; do
+    while IFS= read -r line; do
         printed=$((printed + 1))
-        print_report "$TMP/check$((printed + 1))"
-    done
-    [ -t 2 ] && printf '\r\033[K%d passed, %d failed, %d skipped so far' "$pass" "$fail" "$skip" >&2
+        output=""
+
+        if [[ $line == "FAIL "*$'\t'* ]]; then
+            output=${line#*$'\t'}
+            line=${line%%$'\t'*}
+        fi
+
+        echo "$line"
+        case $line in
+            "ok   "*) pass=$((pass + 1)) ;;
+            "SKIP "*) skip=$((skip + 1)) ;;
+            "FAIL "*)
+                fail=$((fail + 1))
+                if [ "$FAILURES" == end ]; then
+                    echo "$line" >>"$TMP/failures"
+                    [ -n "$output" ] && cat "$output" >>"$TMP/failures"
+                elif [ -n "$output" ]; then
+                    cat "$output"
+                fi
+                ;;
+        esac
+    done < <(tail -n "+$((printed + 1))" "$TMP/results")
 }
+
+# Prints the Failures section, when a check failed, then the counts and the run's time, saying when the run ended
+# before every check reported.
+print_summary() {
+    if [ -s "$TMP/failures" ]; then
+        printf '\nFailures:\n'
+        cat "$TMP/failures"
+    fi
+
+    printf '%d passed, %d failed, %d skipped in %s' "$pass" "$fail" "$skip" "$(format_time $(($(clock) - run_start)))"
+    if ((!finished)); then
+        printf '; the run ended early, so not every check reported'
+    fi
+
+    echo
+}
+
+# Runs at every exit, whole or early (Ctrl-C, or a signal to this shell alone such as `make test | head`'s): ends the
+# checks still running and the processes under them, prints what they reported and the summary, then removes $TMP. The
+# printing is a subshell, so a reader that has gone ends only it.
+finish() {
+    trap '' INT TERM
+    for job in $(jobs -p); do
+        end_tree "$job"
+    done
+    (print_results; print_summary)
+    rm -rf "$TMP"
+}
+
+# A signal makes a normal exit with status 130, ignoring the same signals while the run ends, so a second Ctrl-C cannot
+# cut the summary short.
+trap 'trap "" INT TERM; exit 130' INT TERM
+trap finish EXIT
 
 # std's check first, check 1, as it takes longest, and simdutf's, the API reference's and lib/'s examples', the next
 # longest of one piece, after it.
@@ -684,23 +776,22 @@ done
 command -v python3 >/dev/null && start_check check_profile
 [ -n "${MKDOCS:-}" ] && start_check check_site
 
-# The last checks' reports as they end, too, not only once std's has.
+# The last checks' results as they end. std's runs, the longest, go on alone at the end, so the results are read
+# each second, not only when a check ends.
 while (($(jobs -rp | wc -l) > 0)); do
-    wait -n
-    print_reports
+    sleep 1
+    print_results
 done
 wait
 
 # A check whose shell ended before its function returned, killed by the out-of-memory killer for one, is a failure,
 # never nothing.
-for ((n = 1; n <= started; n++)); do
-    if [ -d "$TMP/check$n" ] && ! [ -e "$TMP/check$n/done" ]; then
-        echo "FAIL $(cat "$TMP/check$n/check"): its shell ended before its result" >>"$TMP/check$n/report"
-        : >"$TMP/check$n/done"
+for running in "$TMP"/check*.running; do
+    if [ -e "$running" ]; then
+        echo "FAIL $(cat "$running"): its shell ended before its result" >>"$TMP/results"
     fi
 done
 
-print_reports
-print_report "$TMP/check1"
-echo "$pass passed, $fail failed, $skip skipped"
-[ "$fail" -eq 0 ]
+print_results
+finished=1
+exit $((fail > 0))
