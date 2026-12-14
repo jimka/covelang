@@ -219,20 +219,29 @@ function listAt(text, offset) {
 }
 
 /**
- * A parameter's name, by NAMES.
+ * A parameter's name, by NAMES, its comments and literals left out.
  *
  * @param keywords - the index's keywords, which no name is.
  * @returns `{ name, offset }`, the offset in `text`; null when it has none.
  */
 function paramName(text, keywords) {
-    const m = NAMES[0].exec(text) ?? NAMES[1].exec(text);
+    const blank = blanked(text);
+    const m = NAMES[0].exec(blank) ?? NAMES[1].exec(blank);
 
     return m && !keywords.includes(m[1]) ? { name: m[1], offset: m.index + m[0].indexOf(m[1]) } : null;
 }
 
+/** `text` with its string and character literals and its comments blanked, each character a space. */
+function blanked(text) {
+    return text.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\/\*[\s\S]*?\*\/|\/\/.*/g, s => ' '.repeat(s.length));
+}
+
+/** A default's `=` in a parameter's text, its comments and literals blanked (spec 7.15). */
+const DEFAULT = /(?<![=!<>])=(?!=)/;
+
 /** True when a parameter's text, its comments and literals left out, holds a default's `=` (spec 7.15). */
 function hasDefault(text) {
-    return /(?<![=!<>])=(?!=)/.test(text.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\/\*[\s\S]*?\*\/|\/\/.*/g, ''));
+    return DEFAULT.test(blanked(text));
 }
 
 /**
@@ -264,8 +273,8 @@ function parseParameters(value, old, name, keywords) {
     }
 
     for (const item of items.slice(0, items.length - dots.length)) {
-        const [text, ...after] = item.split('=');
-        const [typed, given] = [text.trim(), after.length ? after.join('=').trim() : null];
+        const at = blanked(item).search(DEFAULT);
+        const [typed, given] = at < 0 ? [item.trim(), null] : [item.slice(0, at).trim(), item.slice(at + 1).trim()];
         const p = paramName(typed, keywords);
         const k = names.indexOf(p?.name);
         const error = !p ? `'${typed}' has no name.` : [
