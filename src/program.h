@@ -108,7 +108,7 @@ struct Module {
     /** The `import c` lines of its C file in the order its generated C includes them (Program::c_headers). */
     std::vector<CHeaderLine> c_file_lines;
 
-    /** The parse of its C file, in Program::c_contexts; null when that file is empty. Set by CReader::read. */
+    /** The parse of its C file, in Program::c_contexts. Set by CReader::read. */
     const Context *c_context = nullptr;
 
     /**
@@ -355,8 +355,7 @@ struct Program {
 
     /**
      * The header cache's key: libclang's version, the cove executable and libclang's flags, which the answers cache
-     * depends on besides each C file's own digest; `none` when no module has a C file to read, empty when the header
-     * cache is off.
+     * depends on besides each C file's own digest; empty when the header cache is off.
      */
     std::string c_headers_digest;
 

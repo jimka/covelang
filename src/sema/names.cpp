@@ -163,7 +163,7 @@ void report_unknown(const Program &program, const Module &module, const NameFind
  * Cove cannot tell what it would make visible; `c_file_lines.size()` for none.
  */
 size_t unreadable_own_line(const Module &module) {
-    for (size_t i = 0; module.c_context != nullptr && i < module.c_file_lines.size(); ++i) {
+    for (size_t i = 0; i < module.c_file_lines.size(); ++i) {
         if (!module.c_context->unreadable[i].empty() && own_import(module, module.c_file_lines[i]) != nullptr) {
             return i;
         }

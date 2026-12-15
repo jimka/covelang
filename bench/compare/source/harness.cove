@@ -35,7 +35,7 @@ constexpr uint64_t UNSET = 0xBADC0FFEE0DDF00D;
 
 /**
  * The first start of the needle_len bytes at needle in the haystack_len bytes at haystack, or a null pointer: glibc's
- * memmem, a GNU extension that -std=c2x hides, declared with its signature as std::posix::io declares POSIX's names.
+ * memmem, a GNU extension that `_DEFAULT_SOURCE` leaves hidden, declared with its signature as std declares `memrchr`.
  */
 [[export("memmem")]] void *memmem(const void *haystack, size_t haystack_len, const void *needle, size_t needle_len);
 

@@ -72,7 +72,7 @@ const void *volatile _sink;
  * C's `timespec_get`, whose cost the C library and the kernel decide, then a multiply and an add.
  */
 static int64_t now_ns() {
-    // C11's TIME_UTC, since -std=c2x hides clock_gettime and CLOCK_MONOTONIC.
+    // C11's TIME_UTC: the wall clock, as the bench guide's Limits say.
     struct timespec t = {};
     (void)timespec_get(&t, TIME_UTC);    // on failure t stays zero, so this returns 0, as documented
 

@@ -32,13 +32,12 @@
 // is read from errno only when the C call failed. FileWriter drains its buffer with write(2) on the stream's
 // descriptor. Its functions are `inline`, all but the printfs, open_file and FileWriter's flush, _flush_and_write and
 // writer, so their calls can be inlined (spec 7.5).
-import std::libc::io { FILE, stdin, stdout, stderr, EOF, size_t };
+import std::libc::io { FILE, stdin, stdout, stderr, EOF, size_t, fileno, flockfile, funlockfile };
 import std::libc::assert;
 import std::libc::limits { INT_MAX };
 import std::libc::string as cstring;    // strlen, memchr and memcpy; `as`, since std::string binds `string`
 import std::error { Error };
 import std::libc::errno { ENAMETOOLONG, EINTR };
-import std::posix::io as posix_io;    // fileno, flockfile and funlockfile, for FileWriter's drains
 import std::posix::unistd;            // write(2) and ssize_t; std::io's own write hides C's, so unistd::write
 import std::string { Str, Writer, WriterFunctions };
 import std::slice { Slice };
@@ -179,9 +178,9 @@ static Error fail(FileWriter *w) {
 static Error write_out(FileWriter *w, const char *data, size_t len) {
     int saved_errno = errno;    // given back after each write that succeeds, which may not leave 0 (C 7.5)
     File *file = w._file;
-    posix_io::flockfile(file);
-    defer posix_io::funlockfile(file);
-    int fd = posix_io::fileno(file);    // -1, setting errno, for a stream with no descriptor
+    flockfile(file);
+    defer funlockfile(file);
+    int fd = fileno(file);    // -1, setting errno, for a stream with no descriptor
 
     if (fflush(file) == EOF) {
         return fail(w);

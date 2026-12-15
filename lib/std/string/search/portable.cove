@@ -258,8 +258,7 @@ size_t find_pair(const char *text, size_t len, const char *needle, size_t k, siz
  * Cost:
  * C's `memrchr`, whose cost the C library decides.
  *
- * A GNU and BSD extension, which glibc and musl have and which `-std=c23` hides, so it is declared here, as
- * `std::posix::io` declares `fileno`.
+ * A GNU and BSD extension, which glibc and musl have and which `_DEFAULT_SOURCE` leaves hidden, so it is declared here.
  */
 [[export("memrchr")]] void *memrchr(const void *s, int c, size_t n);
 

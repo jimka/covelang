@@ -6,10 +6,11 @@ source "$(dirname "$0")/lib.sh"
 
 cache=build/debug/c/cove-c-headers.cache
 
-# A program whose modules import no header writes no cache (the fixture's own modules import stdio.h).
+# A program whose modules import no header writes the cache too: Cove's -D_DEFAULT_SOURCE is a C name of every module,
+# so they share a C file (spec 2.4).
 printf 'int main() { return 0; }\n' >source/main.cove
 "$COVE" emit
-test ! -e "$cache"
+test -s "$cache"
 
 # cfg.h includes its private _cfg.h, whose function's result must be used (spec 6.1), and the public other.h.
 printf '#include "_cfg.h"\n#include "other.h"\n' >source/cfg.h

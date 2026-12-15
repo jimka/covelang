@@ -2627,12 +2627,6 @@ bool HeaderReader::read_exports(Module &module) {
     std::string key;
     module.c_file_lines = context(module, key);
     const std::vector<CHeaderLine> &lines = module.c_file_lines;
-
-    // With an empty C file, the module sees only what its imports export.
-    if (key.empty()) {
-        return true;
-    }
-
     auto [entry, is_new] = _program.c_contexts.try_emplace(key);
 
     if (is_new) {
@@ -2679,15 +2673,11 @@ bool HeaderReader::read_exports(Module &module) {
 
 /**
  * The `import c` lines of `module`'s C file (Program::c_headers), with in `key` the text that tells that file from
- * others: its headers, then the command-line lines; an empty key when the file has neither a header nor a
- * command-line line. A module's own preprocessor lines are no part of it (spec 2.4).
+ * others: its headers, then the command-line lines, which Cove's `-D_DEFAULT_SOURCE` gives every file. A
+ * module's own preprocessor lines are no part of it (spec 2.4).
  */
 std::vector<CHeaderLine> HeaderReader::context(const Module &module, std::string &key) const {
     std::vector<CHeaderLine> lines = _program.c_headers(module.component);
-
-    if (lines.empty() && _command_line.empty()) {
-        return lines;
-    }
 
     // Strict visibility applies to the source root's modules only, so a library reads its headers the same way in
     // every program (spec 2.4). No header name is empty, so a key starting with an empty line is a strict parse's.
@@ -3010,17 +3000,8 @@ std::string HeaderReader::cache_key() const {
  * whole and was written with this run's key; set `program.c_headers_digest`.
  */
 void HeaderReader::load_cache() {
-    auto has_c_file = [this](const std::unique_ptr<Module> &module) {
-        std::string key;
-        context(*module, key);
-
-        return !key.empty();
-    };
-
-    // A program with no C file never calls libclang, which cache_key asks for its version.
-    bool any = std::ranges::any_of(_program.modules, has_c_file);
-    _key = any ? cache_key() : "";
-    _program.c_headers_digest = any ? _key : "none";
+    _key = cache_key();
+    _program.c_headers_digest = _key;
 
     if (_key.empty() || !read_file(_cache_path, _cache_text)) {
         return;
@@ -3888,8 +3869,7 @@ const MacroAnswer &HeaderReader::ask(const Module &module, const std::string &sn
                                      const std::vector<TagInfo *> &cove_tags, const RoleProbe *probe, bool warnings) {
     std::string key;
     std::vector<CHeaderLine> lines = context(module, key);
-    static const ContextRecord no_record;  // a module whose C file is empty
-    const ContextRecord &record = module.c_context != nullptr ? _records.at(module.c_context) : no_record;
+    const ContextRecord &record = _records.at(module.c_context);
 
     // The answer holds while the C file reads the same files (ContextRecord::digest); the key tells C files apart also
     // when the cache is off and every digest is empty.
@@ -4140,10 +4120,6 @@ CFileDeclaration find_in_c_file(const Module &module, const std::string &key) {
     const Context *context = module.c_context;
     size_t headers = module.c_file_lines.size();
 
-    if (context == nullptr) {
-        return {};
-    }
-
     // The module's own lines first, so a name its own header reaches is said to come from that header, and removing
     // an import does not drop it.
     for (bool own : {true, false}) {
@@ -4179,14 +4155,12 @@ const CName *macro_at(const Program &program, const Module &module, const std::s
     };
 
     // The headers leave a macro in the entry of each line that reaches its file, names or hidden, the same in each.
-    for (size_t i = 0; context != nullptr && i < headers; ++i) {
+    for (size_t i = 0; i < headers; ++i) {
         take_first(context->names[i]);
         take_first(context->hidden[i]);
     }
 
-    if (context != nullptr) {
-        take_first(context->names[headers + COMMAND_LINE]);
-    }
+    take_first(context->names[headers + COMMAND_LINE]);
 
     take_first(program.predefined_macros);
 
@@ -4283,7 +4257,7 @@ void close_written_names(Program &program) {
         const Context *context = module->c_context;
         std::vector<std::string> pending(module->written_names.begin(), module->written_names.end());
 
-        while (context != nullptr && !pending.empty()) {
+        while (!pending.empty()) {
             std::string name = std::move(pending.back());
             pending.pop_back();
 
@@ -4457,11 +4431,9 @@ bool CReader::read() {
         }
 
         // Last, as a header's definition of a name follows the command line's in the module's C file (spec 2.4).
-        if (module->c_context != nullptr) {
-            CDeclarations command_line = module->c_context->names[module->c_file_lines.size() + COMMAND_LINE];
-            erase_names(command_line, is_reserved_c_name);
-            merge(module->c_visible, command_line);
-        }
+        CDeclarations command_line = module->c_context->names[module->c_file_lines.size() + COMMAND_LINE];
+        erase_names(command_line, is_reserved_c_name);
+        merge(module->c_visible, command_line);
 
         drop_macros(module->c_visible, module->c_visible_hidden);
     }

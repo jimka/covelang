@@ -1,0 +1,10 @@
+// A -U_DEFAULT_SOURCE flag comes after Cove's -D_DEFAULT_SOURCE and removes it, so the headers declare only ISO C's
+// names, for libclang as for the C compiler (spec 2.4).
+import c "time.h";
+import c "fcntl.h";
+
+int main(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return O_CLOEXEC != 0 ? 0 : 1;
+}
