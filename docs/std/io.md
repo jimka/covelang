@@ -212,6 +212,25 @@ int main() {
   more libc topics (`std::libc::stdint`, `errno` and `string`). It imports `std::string` for `Str` and `Writer`, so
   such a program also holds `std::string`'s C file.
 
+## Descriptors: Fd
+
+`io::Fd` is a file descriptor, which holds the descriptor plus one, so the zero `Fd`, `{}`, is no descriptor rather
+than standard input. `io::Fd::from_raw(fd)` makes one of a C descriptor, and `fd.raw()` gives C's descriptor back, -1
+for none, for a C call that takes one. [`fs::open`](fs.md#descriptors) and `fs::make_temp_file` make one, close-on-exec.
+
+The code that opened a descriptor, or received one as a result, owns it and closes it once with `close()`, whose
+`Error` it must use; the descriptor is closed either way, as on Linux. A function that takes an `Fd` borrows it. Its
+two methods for bytes keep the rules of `File`'s methods of the same names:
+
+| Method | What it does |
+| --- | --- |
+| `fd.read_bytes(buffer, size)` | reads until `size` bytes or the end, and returns the count and an `Error` only for a read error: end of file is not one |
+| `fd.write_bytes(data, size)` | writes every byte or fails; its result may be dropped, as `File`'s writes' may |
+
+Both repeat a call that returns fewer bytes than asked, and one that a signal interrupts (`EINTR`), so a write to a
+regular file takes one system call, and a read one too when the file holds `size` bytes more, else a second that finds
+the end.
+
 ## Paths
 
 A path is a `Str` of bytes, as the file system takes it: std never requires a path to be UTF-8 and never checks that it

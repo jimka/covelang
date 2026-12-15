@@ -8,6 +8,8 @@ submodules (spec 2.6). They are POSIX only, and tested on Linux.
 
 | Module | Header |
 | --- | --- |
+| `std::posix::dirent` | `dirent.h` |
+| `std::posix::fcntl` | `fcntl.h` |
 | `std::posix::mman` | `sys/mman.h` |
 | `std::posix::signal` | `signal.h` |
 | `std::posix::stat` | `sys/stat.h` |
