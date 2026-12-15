@@ -33,7 +33,7 @@ void uses(struct hs *hp, enum Sized sz) {
     (void)(lone + 0).x;
 }
 
-// `?:` has C's types (C23 6.5.15).
+// `?:` has C's types (C23 6.5.16).
 struct T { int x; }
 enum Color { RED }
 
@@ -67,7 +67,7 @@ void expand<T>(T t) {
     (void)T_LOCAL.x;
 }
 
-// `_BitInt` literals and prefixed character constants have C's types (C23 6.4.4.1, 6.4.4.5).
+// `_BitInt` literals and prefixed character constants have C's types (C23 6.4.4.2, 6.4.4.5).
 void literals(void) {
     (void)(5wb).x;
     (void)(5uwb).x;

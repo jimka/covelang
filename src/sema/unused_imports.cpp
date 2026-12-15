@@ -442,7 +442,7 @@ private:
     /**
      * The words of each line the build skips, and of each decided conditional (Module::skipped_tokens), which another
      * build may compile and nothing resolves; the C names of each kept `#pragma` line, whose tokens C23 macro-replaces
-     * (6.10.6). A kept `#error` or `#warning` marks nothing.
+     * (6.10.8). A kept `#error` or `#warning` marks nothing.
      */
     void directive_words() {
         for (const Token &token : _module.skipped_tokens) {

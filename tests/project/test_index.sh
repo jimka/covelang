@@ -1421,7 +1421,7 @@ grep -qxF "value|source/main.cove|11|5|source/main.cove|9|6|-|Cove does not eval
 grep -qxF 'value|source/main.cove|15|5||0|0|256|' <<<"$out"
 
 # A field's container is the name it is reached by: its struct's; for an anonymous struct or union without a
-# declarator, whose fields are its enclosing one's (C23 6.7.2.1), the enclosing one's; for an anonymous struct a
+# declarator, whose fields are its enclosing one's (C23 6.7.3.2), the enclosing one's; for an anonymous struct a
 # typedef names, the typedef's; none for one with a declarator. A comment documents one declaration, the one that
 # starts first, so a one-line enum's, struct's or typedef's comment is not its members'.
 mkdir -p owners/source

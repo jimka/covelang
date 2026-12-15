@@ -290,9 +290,9 @@ void Checker::check_type_parameter_conversion(const SemType *target, const SemTy
 
 /**
  * Check converting `value`, after convert_to_item, to `target` as if by assignment, an error at `loc`: spec
- * 8.4's and 7.11's rules, then C23 6.5.16.1's, where a structure or union converts only to and from a compatible one; a
+ * 8.4's and 7.11's rules, then C23 6.5.17.2's, where a structure or union converts only to and from a compatible one; a
  * type Cove cannot tell gives the value's reason, and a `void` target is the C compiler's. True if it reported C23
- * 6.5.16.1's error, which spells an array as itself for a slice target, since an array to a slice does not decay.
+ * 6.5.17.2's error, which spells an array as itself for a slice target, since an array to a slice does not decay.
  */
 bool Checker::check_conversion(const SemType *target, const SemType *value, const Loc &loc) {
     check_type_parameter_conversion(target, value, loc);
@@ -314,7 +314,7 @@ bool Checker::check_conversion(const SemType *target, const SemType *value, cons
 
     const SemType *spelled = slice_element(to) != nullptr ? value : _types.decayed(value);
     error(loc, "cannot convert '" + describe_type(spelled) + "' to '" + describe_type(target) +
-                   "': a structure or union converts only to and from a compatible structure or union (C23 6.5.16.1)");
+                   "': a structure or union converts only to and from a compatible structure or union (C23 6.5.17.2)");
 
     // std::string's `to_str()` views a `char *` or `const char *`; out of scope, the note names its module (spec 3.5).
     MemberLookup found = is_std_str(to) ? lookup_impl_member(_types.without_quals(value), "to_str") : MemberLookup{};
@@ -812,7 +812,7 @@ const SemType *Checker::generic_function_type(NamePath &path) {
 }
 
 /**
- * The type of an integer literal (C23 6.4.4.1): the first of `int`, `unsigned int`, `long`, `unsigned long`, `long
+ * The type of an integer literal (C23 6.4.4.2): the first of `int`, `unsigned int`, `long`, `unsigned long`, `long
  * long` and `unsigned long long` that holds its value, skipping those of lower rank than its `l` or `ll` suffix, the
  * signed ones for a `u` suffix, and the unsigned ones for a decimal literal without `u`; a `_BitInt` literal's least
  * width. Unknown, with the reason, for one no standard type holds, whose type the implementation chooses, and a
@@ -823,7 +823,7 @@ const SemType *Checker::integer_literal_type(const std::string &text) {
     std::optional<uint64_t> value = integer_literal_value(text);
 
     // `5wb` is `_BitInt(N)` with the least N of at least 2 that holds the value, `5uwb` `unsigned _BitInt(N)` with N
-    // at least 1 (C23 6.4.4.1).
+    // at least 1 (C23 6.4.4.2).
     if (lower.find("wb") != std::string::npos) {
         bool is_unsigned = lower.find('u') != std::string::npos;
         auto width = static_cast<uint32_t>(std::bit_width(value.value_or(0)));
@@ -859,7 +859,7 @@ const SemType *Checker::integer_literal_type(const std::string &text) {
     }
 
     return _types.untold("the implementation chooses the type of '" + text + "', which no standard " +
-                         (decimal && !is_unsigned ? "signed " : "") + "type holds (C23 6.4.4.1)");
+                         (decimal && !is_unsigned ? "signed " : "") + "type holds (C23 6.4.4.2)");
 }
 
 /**
@@ -918,7 +918,7 @@ const SemType *Checker::unary_type(Expr *expr) {
     }
 
     if (op == "!") {
-        reject_record_operand(expr->lhs, "the operand of '!'", "C23 6.5.3.3");
+        reject_record_operand(expr->lhs, "the operand of '!'", "C23 6.5.4.3");
 
         return _types.builtin(BuiltinKind::Int);
     }
@@ -1030,8 +1030,8 @@ const SemType *Checker::binary_type(Expr *expr) {
     }
 
     if (op == "&&" || op == "||") {
-        reject_record_operand(expr->lhs, "an operand of '" + op + "'", op == "&&" ? "C23 6.5.13" : "C23 6.5.14");
-        reject_record_operand(expr->rhs, "an operand of '" + op + "'", op == "&&" ? "C23 6.5.13" : "C23 6.5.14");
+        reject_record_operand(expr->lhs, "an operand of '" + op + "'", op == "&&" ? "C23 6.5.14" : "C23 6.5.15");
+        reject_record_operand(expr->rhs, "an operand of '" + op + "'", op == "&&" ? "C23 6.5.14" : "C23 6.5.15");
     }
 
     // Comparisons and logical operators.
@@ -1068,7 +1068,7 @@ const SemType *Checker::vector_operator_type(Expr *expr, const SemType *left, co
 /** The type of `cond ? lhs : rhs`. */
 const SemType *Checker::conditional_type(Expr *expr) {
     reject_type_parameter(check_expr(expr->cond), nullptr, expr->cond->loc, "a condition");
-    reject_record_operand(expr->cond, "the condition of '?:'", "C23 6.5.15");
+    reject_record_operand(expr->cond, "the condition of '?:'", "C23 6.5.16");
     check_expr(expr->lhs);
     check_expr(expr->rhs);
 
@@ -1096,7 +1096,7 @@ bool Checker::literal_beside_str(const Expr *a, const Expr *b) {
 
 /**
  * Report each `?:` of the group checked last whose string literal beside a `Str` no `Str` target converted, which C23
- * 6.5.15 does not allow beside a structure (spec 7.7).
+ * 6.5.16 does not allow beside a structure (spec 7.7).
  */
 void Checker::report_literals_beside_str() {
     for (const Expr *expr : std::exchange(_literal_beside_str, {})) {
@@ -1110,7 +1110,7 @@ void Checker::report_literals_beside_str() {
 
 /**
  * Convert each `?:` of the group checked last with a slice branch that no target met, front to back, to the slice
- * common_slice gives, with the `?:`s in its branches, which are not settled again, or report C23 6.5.15's error where
+ * common_slice gives, with the `?:`s in its branches, which are not settled again, or report C23 6.5.16's error where
  * it gives none (spec 7.14).
  */
 void Checker::settle_slice_conditionals() {
@@ -1134,7 +1134,7 @@ void Checker::settle_slice_conditionals() {
 }
 
 /**
- * The type of `?:` with the checked branches `a_expr` and `b_expr`, after decay, at `loc`, as C23 6.5.15 gives it; `??`
+ * The type of `?:` with the checked branches `a_expr` and `b_expr`, after decay, at `loc`, as C23 6.5.16 gives it; `??`
  * uses it too, `op` naming the operator (spec 4.1, 4.4, 8.4): an unknown branch's type; the usual arithmetic
  * conversions; the one type both have, for two compatible branches that are no pointers, which are an error else; a
  * string literal beside a `Str` waits for a `Str` target in `?:` and is an error in `??` (spec 7.7); a pointer beside
@@ -1167,7 +1167,7 @@ const SemType *Checker::branches_type(Expr *a_expr, Expr *b_expr, const Loc &loc
         // A type parameter beside another type is the conversion error of spec 8.4, reported above.
         if (compatibility == Compatibility::No && left->kind != SemKind::Param && right->kind != SemKind::Param) {
             error(loc, "the branches of this " + op + " have the types '" + describe_type(left) + "' and '" +
-                           describe_type(right) + "', which C23 6.5.15 does not allow together");
+                           describe_type(right) + "', which C23 6.5.16 does not allow together");
         }
 
         return compatibility == Compatibility::Yes ? left : _types.unknown();
@@ -1207,7 +1207,7 @@ const SemType *Checker::branches_type(Expr *a_expr, Expr *b_expr, const Loc &loc
     const SemType *pointer = is_pointer(a) ? a : b;
 
     error(loc, "a branch of this " + op + " is the pointer '" + describe_type(pointer) + "' and the other has type '" +
-                   describe_type(pointer == a ? b : a) + "', which is no null pointer constant (C23 6.5.15)");
+                   describe_type(pointer == a ? b : a) + "', which is no null pointer constant (C23 6.5.16)");
 
     return _types.unknown();
 }
@@ -1215,7 +1215,7 @@ const SemType *Checker::branches_type(Expr *a_expr, Expr *b_expr, const Loc &loc
 /**
  * The slice both branches of a `?:`, of types `a` and `b`, convert to when one is std::slice's `Slice` and the other an
  * array or a slice: of the slice's element, with the other's qualifiers but `_Atomic` too when the other has the same
- * element type, as C23 6.5.15 gives two pointers; null otherwise (spec 7.14).
+ * element type, as C23 6.5.16 gives two pointers; null otherwise (spec 7.14).
  */
 const SemType *Checker::common_slice(const SemType *a, const SemType *b) {
     if (a == nullptr || b == nullptr) {
@@ -1238,7 +1238,7 @@ const SemType *Checker::common_slice(const SemType *a, const SemType *b) {
 }
 
 /**
- * The type of `?:` with the pointer branches `a` and `b` (C23 6.5.15): `void *` beside a pointer to `void`, else `a`
+ * The type of `?:` with the pointer branches `a` and `b` (C23 6.5.16): `void *` beside a pointer to `void`, else `a`
  * when the pointees are compatible, each pointing to both pointees' qualifiers. Pointers to incompatible types are an
  * error; where Cove cannot tell whether they are compatible, the type is a pointer to the pointee it cannot tell, or
  * one it cannot tell.
@@ -1257,7 +1257,7 @@ const SemType *Checker::pointer_branches_type(const SemType *a, const SemType *b
 
     if (compatibility == Compatibility::No) {
         error(loc, "the branches of this " + op + " point to the incompatible types '" + describe_type(left) + "' and '" +
-                       describe_type(right) + "' (C23 6.5.15)");
+                       describe_type(right) + "' (C23 6.5.16)");
 
         return _types.unknown();
     }
@@ -1596,7 +1596,7 @@ void Checker::check_slice_position(const Expr *position, const std::string &what
 /**
  * End the wait of the slice `?:` `expr`, parentheses aside, for `target`, which is no slice, and convert its branches
  * to it, which ends the wait of each `?:` inside: one with a slice type keeps it, which check_conversion reports, one
- * without gets C23 6.5.15's error; false if `expr` waited for none (spec 7.14).
+ * without gets C23 6.5.16's error; false if `expr` waited for none (spec 7.14).
  */
 bool Checker::end_slice_wait(Expr *expr, const SemType *target) {
     if (expr->kind == ExprKind::Paren) {
@@ -2180,7 +2180,7 @@ const SemType *Checker::cast_type(Expr *expr) {
 }
 
 /**
- * Report `cast`, at its `(`, when C23 6.5.4 rejects it for a structure or union as its `type` or `operand`'s type,
+ * Report `cast`, at its `(`, when C23 6.5.5 rejects it for a structure or union as its `type` or `operand`'s type,
  * `void` and clang's GNU cast to a union from a member's type aside; where Cove cannot tell, the operand's or the
  * type's reason, and nothing for an operand an earlier error left untold.
  */
@@ -2212,7 +2212,7 @@ void Checker::check_record_cast(const Expr *cast, const SemType *operand, const 
         error(cast->loc, "cannot cast " + value + " to '" + describe_type(type) +
                              "': a cast converts a scalar to a scalar type, anything to 'void', or, as a GNU "
                              "extension clang accepts, a value of one of a union's member types to the union (C23 "
-                             "6.5.4)");
+                             "6.5.5)");
     }
 }
 

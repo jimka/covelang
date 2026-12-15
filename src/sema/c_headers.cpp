@@ -1147,7 +1147,7 @@ void HeaderReader::note_inclusion(CXFile file, unsigned line) {
 }
 
 /**
- * Whether the enum `declaration` has a fixed underlying type (C23 6.7.2.2), which libclang's C API does not say: a `:`
+ * Whether the enum `declaration` has a fixed underlying type (C23 6.7.3.3), which libclang's C API does not say: a `:`
  * token before its first `{`, or in a declaration without one.
  */
 bool enum_is_fixed(CXCursor declaration) {
@@ -1270,7 +1270,7 @@ void HeaderReader::record(CXCursor cursor, CXCursorKind kind, const std::string 
         c->type_place = type_place_of(function ? clang_getResultType(type) : type);
         c->internal = kind != CXCursor_EnumConstantDecl && clang_getCursorLinkage(cursor) == CXLinkage_Internal;
 
-        // C23 6.7.2.2: a constant has its enum's type when the enum has a fixed one or a value outside `int`, for
+        // C23 6.7.3.3: a constant has its enum's type when the enum has a fixed one or a value outside `int`, for
         // which libclang gives it the underlying type, else `int`.
         if (kind == CXCursor_EnumConstantDecl) {
             c->constant = enum_constant_value(cursor);
@@ -1429,8 +1429,8 @@ bool probe_only(CXCursor cursor) {
  * True if evaluating the expression under `cursor` may do more than give its value, an `item` line's `effect`: a call,
  * an assignment, `++`, `--` or a read of a volatile object, a name's, a member's, an element's or a dereference's, not
  * `addressed`, past parentheses and `.`. C evaluates no operand of `alignof`, nor one of `sizeof` but a variable-length
- * array's, which alone makes it no integer constant, nor a `_Generic`'s controlling expression (C23 6.5.1.1,
- * 6.5.3.4), which are left out, as are a value question's own probes (probe_only); a `_Generic`'s associations all
+ * array's, which alone makes it no integer constant, nor a `_Generic`'s controlling expression (C23 6.5.2.1,
+ * 6.5.4.4), which are left out, as are a value question's own probes (probe_only); a `_Generic`'s associations all
  * count, as libclang's cursors do not say which it selects.
  */
 bool has_effects(CXCursor cursor, bool addressed = false) {
@@ -1823,7 +1823,7 @@ bool role_probed(const ProbedMacro &macro, const MacroShape &shape) {
 /**
  * The C file `source` with a batch of probes after it, for each macro of `batch`, under `#ifdef`: for an object-like
  * one, `static __auto_type __cove_macro_EOF = (EOF);`, `static __typeof__(&(EOF)) __cove_addr_EOF;`, which C's `&`
- * makes valid exactly for a function designator or an lvalue that is no bit-field (C23 6.5.3.2), and `typedef EOF
+ * makes valid exactly for a function designator or an lvalue that is no bit-field (C23 6.5.4.2), and `typedef EOF
  * __cove_type_EOF;`; for a function-like one with parameters whose name does not start with `__`, a role probe
  * (role_probes), numbered across the batch, after the marker structs. A replacement list that does not balance its
  * brackets gets neither, as it would swallow the probes after it. Under `#else`, a gone probe, `static int

@@ -10,4 +10,4 @@ main.cove:19:3: error: '[[gnu::vector_size]]' makes a vector type only after a t
 main.cove:29:1: error: a '#pragma' outside a function body cannot be used in a Cove file, as it does not reach the type definitions, declarations and copies Cove prints into headers: write '[[gnu::packed]]' or '[[gnu::aligned(n)]]' for a layout, and a flag in 'cflags' for a diagnostic (spec 7.1)
 main.cove:22:30: error: a struct, union or enum defined in a type name or a parameter list is not Cove: define it before, and name it here (spec 7.1)
 main.cove:23:7: error: '[[gnu::cleanup]]' is not Cove: write 'defer f(&x);' after the declaration (spec 7.12)
-main.cove:13:18: error: 'alignas' cannot apply to a function (C23 6.7.5), and has no Cove form: align an object (spec 7.1)
+main.cove:13:18: error: 'alignas' cannot apply to a function (C23 6.7.6), and has no Cove form: align an object (spec 7.1)

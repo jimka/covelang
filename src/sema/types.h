@@ -278,7 +278,7 @@ bool is_record(const SemType *type);      // struct or union
 TagInfo *composable_struct(const SemType *type);
 
 /**
- * The integer type a value of `type` computes as (C23 6.7.2.2): an enum's underlying type, an unknown type where Cove
+ * The integer type a value of `type` computes as (C23 6.7.3.3): an enum's underlying type, an unknown type where Cove
  * cannot tell it; any other type itself.
  */
 const SemType *integer_type_of(const SemType *type);
@@ -290,7 +290,7 @@ const SemType *slice_element(const SemType *type);
 
 /**
  * True if `element` is the element type `from` with qualifiers added or none, `_Atomic` the same in both, as C23
- * 6.5.16.1 converts pointers: an atomic type is no qualified version of its type (C23 6.2.5) and may differ in size.
+ * 6.5.17.2 converts pointers: an atomic type is no qualified version of its type (C23 6.2.5) and may differ in size.
  */
 bool adds_qualifiers(const SemType *from, const SemType *element);
 
@@ -298,7 +298,7 @@ bool adds_qualifiers(const SemType *from, const SemType *element);
 enum class Compatibility : uint8_t { No, Unknown, Yes };
 
 /**
- * Whether `a` and `b` are compatible, as `?:` compares them (C23 6.2.7, 6.5.15): the same type,
+ * Whether `a` and `b` are compatible, as `?:` compares them (C23 6.2.7, 6.5.16): the same type,
  * qualifiers included at every level; an enum and its underlying type; arrays and pointers by their elements, arrays
  * of two known lengths only of one; functions by their results, parameters without their top-level qualifiers and
  * `...`. Unknown for an unknown type without a spelling, or an enum whose underlying type Cove cannot tell; two

@@ -1,4 +1,4 @@
-// Conversions as if by assignment that C23 6.5.16.1 allows for structures and unions stay valid in each position: a
+// Conversions as if by assignment that C23 6.5.17.2 allows for structures and unions stay valid in each position: a
 // compatible structure or union, qualifiers aside, through a typedef, from a C header, across a re-export and as a
 // generic instance (spec 7.1).
 import c "stdlib.h";

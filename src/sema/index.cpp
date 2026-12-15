@@ -893,7 +893,7 @@ private:
      */
     void declarations() {
         // The name each struct's or union's fields are reached by: its own, or, for an anonymous one, the typedef's that
-        // names it, and for one with no declarator in another, whose fields are the other's (C23 6.7.2.1), the other's.
+        // names it, and for one with no declarator in another, whose fields are the other's (C23 6.7.3.2), the other's.
         std::unordered_map<const TagDecl *, std::string> reached;
         auto reach = [&reached](auto &self, const TagDecl &tag, const std::string &name) -> void {
             reached[&tag] = name;
@@ -1325,7 +1325,7 @@ private:
 
     /**
      * The expression a call calls, after parentheses, each `*` and each subscript's array or pointer operand, as
-     * `(*fp)(1)`, `(**pp)(1)` and `fps[0](1)` call `fp`, `pp` and `fps` (C23 6.5.2.1, 6.5.3.2).
+     * `(*fp)(1)`, `(**pp)(1)` and `fps[0](1)` call `fp`, `pp` and `fps` (C23 6.5.3.2, 6.5.4.2).
      */
     static const Expr *callee_of(const Expr *callee) {
         auto indexed = [](const Expr *operand) {
@@ -1610,7 +1610,7 @@ private:
      * What evaluating an argument `e` may do beyond giving its value, as an index into EFFECTS: an `effect` for a
      * call, a store, `++`, `--` or a read of a volatile object, not `addressed`; a macro's or a function-like macro
      * call's own as libclang reads it (macro_effect); else the strongest of what it evaluates. C evaluates no operand
-     * of `alignof`, nor one of `sizeof` but a variable-length array's (C23 6.5.3.4), so a `sizeof` operand counts only
+     * of `alignof`, nor one of `sizeof` but a variable-length array's (C23 6.5.4.4), so a `sizeof` operand counts only
      * where its type may be such an array, a length Cove does not compute, and a type name after `sizeof` by its
      * arrays' sizes.
      */

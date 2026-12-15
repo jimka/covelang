@@ -411,7 +411,7 @@ Decl *Parser::parse_init_declarator(DeclGroup *group, DeclContext ctx) {
     Decl *decl = _ast.make<Decl>();
     decl->group = group;
     // A member declares a name, except an unnamed bit-field, which has no declarator: a member's `( name` holds the
-    // name, as C23 6.7.7.3's reading of a type name there holds for parameters only.
+    // name, as C23 6.7.7.4's reading of a type name there holds for parameters only.
     bool unnamed = ctx == DeclContext::Member && at(":");
     decl->type = parse_declarator(group->base, unnamed ? DeclaratorMode::Either : DeclaratorMode::Named, name);
     decl->name = name.name;
@@ -952,11 +952,11 @@ void Parser::check_specifiers_allowed(const DeclGroup &spec, DeclContext ctx) co
         fatal(spec.loc, "storage-class or function specifier not allowed here");
     }
 
-    // A parameter or a type name keeps no alignment, and C allows one only on a compound literal's type (C23 6.7.5).
+    // A parameter or a type name keeps no alignment, and C allows one only on a compound literal's type (C23 6.7.6).
     bool aligned = spec.align_type != nullptr || spec.align_expr != nullptr;
 
     if (aligned && ctx == DeclContext::Param) {
-        fatal(spec.loc, "'alignas' cannot apply to a parameter (C23 6.7.5)");
+        fatal(spec.loc, "'alignas' cannot apply to a parameter (C23 6.7.6)");
     }
 
     if (aligned && ctx == DeclContext::TypeName) {
@@ -1094,7 +1094,7 @@ Type *Parser::parse_tag_specifier(DeclContext ctx) {
         }
     }
 
-    // C23 6.7.2.2: an enum with a fixed type is a definition or `enum E : T;`. A member declaration must declare a
+    // C23 6.7.3.3: an enum with a fixed type is a definition or `enum E : T;`. A member declaration must declare a
     // member, so there a `:` with no body after it is not the type's but an unnamed bit-field's width. The shape
     // decides, so no type knowledge is needed.
     if (tag->kind == TagKind::Enum && at(":") && (ctx != DeclContext::Member || at_enum_body_after_base())) {

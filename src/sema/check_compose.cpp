@@ -21,7 +21,7 @@ bool finished(const InitFrame &frame) {
     return frame.count.has_value() && frame.next >= *frame.count;
 }
 
-/** Move `frame` past the member or element an item filled; a union's items fill one member (C23 6.7.10p17). */
+/** Move `frame` past the member or element an item filled; a union's items fill one member (C23 6.7.11p18). */
 void advance(InitFrame &frame) {
     bool is_union = frame.type->kind == SemKind::Tag && frame.type->tag->kind == TagKind::Union;
     frame.next = is_union ? *frame.count : frame.next + 1;
@@ -49,7 +49,7 @@ bool is_aggregate(const SemType *type) {
  * True if the expression `value`, checked, initializes an object of the aggregate type `aggregate` whole, without
  * braces and without brace elision: a value of its type, a string literal for a `Str` (spec 7.7), what converts to a
  * slice, or a `?:` for a slice, which convert_to_item converts branch by branch (7.14), or for an array a string
- * literal of its element type, or of a character type for an array of one (C23 6.7.10p15, p20).
+ * literal of its element type, or of a character type for an array of one (C23 6.7.11p15, p21).
  */
 bool fills_whole(const SemType *aggregate, const Expr *value) {
     const SemType *element = slice_element(aggregate);
@@ -103,7 +103,7 @@ std::string written(const Initializer &item) {
     return item.loc.file->text.substr(item.loc.offset, item.end - item.loc.offset);
 }
 
-/** True for `{0}`, a list of the one item `0`, C's zero initializer for any object (C23 6.7.10). */
+/** True for `{0}`, a list of the one item `0`, C's zero initializer for any object (C23 6.7.11). */
 bool is_zero_list(const Initializer &list) {
     const InitItem *only = list.items.size() == 1 ? &list.items.front() : nullptr;
     const Expr *value = only != nullptr && only->designators.empty() ? only->value->expr : nullptr;
@@ -251,7 +251,7 @@ InitCursor Checker::start_cursor(const SemType *target, const TagInfo *instance)
 
 /**
  * The members of `tag` that positional items fill, in order, as the module views them: each field, and for a run of
- * fields one anonymous member gives, that member (C23 6.7.2.1p15).
+ * fields one anonymous member gives, that member (C23 6.7.3.2p15).
  */
 std::vector<InitMember> Checker::init_members(TagInfo &tag) {
     std::vector<InitMember> members;
@@ -277,7 +277,7 @@ std::vector<InitMember> Checker::init_members(TagInfo &tag) {
 
 /**
  * The frame of an object of type `type` that a brace list fills: an array's elements, a struct's or union's members,
- * or a scalar in braces as its one element (C23 6.7.10p12). `instance` is the instance whose struct holds the object,
+ * or a scalar in braces as its one element (C23 6.7.11p12). `instance` is the instance whose struct holds the object,
  * whose arguments an anonymous member's types, written with the generic's parameters, take (spec 8.5).
  */
 InitFrame Checker::frame_for(const SemType *type, const TagInfo *instance) {
@@ -325,7 +325,7 @@ bool Checker::push_frame(InitCursor &cursor, const SemType *type, const std::str
 }
 
 /**
- * Place item `index` of `list` at the top frame's next member or element, and move past it (C23 6.7.10p17); the type it
+ * Place item `index` of `list` at the top frame's next member or element, and move past it (C23 6.7.11p18); the type it
  * initializes, or null past the end, which the C compiler reports, or where Cove stops following the list. An item
  * without braces for an aggregate is an error unless it fills it whole, as Cove rejects brace elision, except in `{0}`;
  * where Cove cannot tell whether it needs braces it says so, and the rest of the list is passed to C as written.
@@ -367,7 +367,7 @@ const SemType *Checker::place_value(InitCursor &cursor, Initializer &list, size_
 
     if (unseen == nullptr) {
         error(value.loc, place_name(cursor) + " needs braces of its own, as Cove rejects C's brace elision (C23 "
-                                              "6.7.10): write '" + fix + "' for it (spec 5.5)");
+                                              "6.7.11): write '" + fix + "' for it (spec 5.5)");
     }
 
     return nullptr;
@@ -375,7 +375,7 @@ const SemType *Checker::place_value(InitCursor &cursor, Initializer &list, size_
 
 /**
  * Append to `text` the items C's brace elision gives an object of type `type`, from item `at` on, the item that starts
- * it and the positional items after it (C23 6.7.10p20), with braces around each aggregate they fill, and move `at` past
+ * it and the positional items after it (C23 6.7.11p21), with braces around each aggregate they fill, and move `at` past
  * them; false when Cove cannot count them. `instance` is as frame_for's.
  */
 bool Checker::braced_fix(const SemType *type, const TagInfo *instance, const Initializer &list, size_t &at,
@@ -417,7 +417,7 @@ bool Checker::braced_fix(const SemType *type, const TagInfo *instance, const Ini
 }
 
 /**
- * The type a positional item, item `index` of `list`, initializes, moving the cursor past it (C23 6.7.10p17); null
+ * The type a positional item, item `index` of `list`, initializes, moving the cursor past it (C23 6.7.11p18); null
  * when unknown. An item right after a promoted designator is an error, because C would continue inside the composed
  * field (spec 5.5). Where the place is unknown for a reason, the first item whose meaning depends on it, a literal
  * that would become a Str or a brace list, is warned about.
@@ -448,7 +448,7 @@ const SemType *Checker::positional_type(InitCursor &cursor, Initializer &list, s
 }
 
 /**
- * Point `cursor` at the place a designated item's resolved `steps` name, from the list's own object (C23 6.7.10p18);
+ * Point `cursor` at the place a designated item's resolved `steps` name, from the list's own object (C23 6.7.11p19);
  * false, with `cursor.lost` set, when it cannot: empty where the C compiler reports the designator, else the reason.
  * `loc` is the first designator's.
  */
@@ -477,7 +477,7 @@ bool Checker::follow_steps(InitCursor &cursor, const Loc &loc, const std::vector
 
 /**
  * Point the top frame of `cursor` at its member `name`, entering the anonymous member that holds it, as C names an
- * anonymous member's members as its own (C23 6.7.2.1p15); false if no member has it.
+ * anonymous member's members as its own (C23 6.7.3.2p15); false if no member has it.
  */
 bool Checker::enter_member(InitCursor &cursor, const std::string &name) {
     auto holds = [&](const InitMember &member) {
@@ -535,7 +535,7 @@ void Checker::check_initializer_list(Initializer &list, const SemType *target, c
             type = designated_type(item, target, resolved);
 
             // A designator starts from the list's own object, and the items after it continue from its place (C23
-            // 6.7.10p18).
+            // 6.7.11p19).
             if (!cursor.frames.empty()) {
                 cursor.lost = resolved.lost;
 
@@ -551,7 +551,7 @@ void Checker::check_initializer_list(Initializer &list, const SemType *target, c
         if (item.value->is_list) {
             check_initializer_list(*item.value, type, cursor.frames.empty() ? nullptr : cursor.frames.back().instance);
         } else {
-            // `{0}`'s 0 fills the first scalar of any object, wherever C's elision takes it (C23 6.7.10).
+            // `{0}`'s 0 fills the first scalar of any object, wherever C's elision takes it (C23 6.7.11).
             check_initializer(item.value, is_zero_list(list) ? nullptr : type);
         }
     }

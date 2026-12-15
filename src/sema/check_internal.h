@@ -181,7 +181,7 @@ struct InitMember {
     const SemType *type = nullptr;
 };
 
-/** One object a brace list is filling (C23 6.7.10p17): its type, the members or elements items fill, and the next. */
+/** One object a brace list is filling (C23 6.7.11p18): its type, the members or elements items fill, and the next. */
 struct InitFrame {
     const SemType *type = nullptr;
     std::vector<InitMember> members;      // a struct's or union's members, an anonymous one as one member
@@ -191,7 +191,7 @@ struct InitFrame {
     const TagInfo *instance = nullptr;    // the instance whose generic's types an anonymous member is written in
 };
 
-/** Where the next positional item of a brace list goes (C23 6.7.10p17-20). */
+/** Where the next positional item of a brace list goes (C23 6.7.11p18-21). */
 struct InitCursor {
     std::vector<InitFrame> frames;          // the list's own object first; empty when its type is unknown
     std::optional<std::string> lost;        // why the place is unknown: a reason to warn with, or empty for none
@@ -484,7 +484,7 @@ private:
     void keep_enum_values(const TagDecl &decl);
     const SemType *enum_constants_type(const TagDecl &tag);
     const SemType *c_value_type(const NamePath &path);
-    /** The type an enumerator has outside its enum's list (C23 6.7.2.2), unknown when Cove cannot tell it (spec 7.4). */
+    /** The type an enumerator has outside its enum's list (C23 6.7.3.3), unknown when Cove cannot tell it (spec 7.4). */
     const SemType *enumerator_type(const Enumerator &enumerator);
     ConstantValue enumerator_value(const Enumerator &enumerator);
 

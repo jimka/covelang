@@ -1,4 +1,4 @@
-// A name declared twice in one block is an error (C23 6.7), unless both have linkage; parameters are in the body's block.
+// A name declared twice in one block is an error (C23 6.7.1), unless both have linkage; parameters are in the body's block.
 int twice(int a) {
     int b = 1;
     int b = 2;

@@ -62,7 +62,7 @@ void Checker::check_statement_expr(Stmt *stmt) {
     check_condition(stmt, type);
 }
 
-/** Report a condition that is a type parameter (spec 8.4) or a structure or union (C23 6.8.4, 6.8.5). */
+/** Report a condition that is a type parameter (spec 8.4) or a structure or union (C23 6.8.5, 6.8.6). */
 void Checker::check_condition(const Stmt *stmt, const SemType *type) {
     bool is_condition = stmt->kind == StmtKind::If || stmt->kind == StmtKind::While ||
                         stmt->kind == StmtKind::DoWhile || stmt->kind == StmtKind::For ||
@@ -70,7 +70,7 @@ void Checker::check_condition(const Stmt *stmt, const SemType *type) {
 
     if (is_condition && stmt->expr != nullptr) {
         reject_type_parameter(type, nullptr, stmt->expr->loc, "a condition");
-        reject_record_operand(stmt->expr, "a condition", "C23 6.8.4, 6.8.5");
+        reject_record_operand(stmt->expr, "a condition", "C23 6.8.5, 6.8.6");
     }
 }
 

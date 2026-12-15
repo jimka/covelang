@@ -161,7 +161,7 @@ void drop_skipped_lines(Module &module, const std::vector<bool> &kept) {
 
 /**
  * The tokens from `begin` up to `end`, indexes into the module's tokens, with one space where the source has
- * whitespace or a comment between two, as C's preprocessor keeps them for `#` (C23 6.10.4.2).
+ * whitespace or a comment between two, as C's preprocessor keeps them for `#` (C23 6.10.5.2).
  */
 std::string Parser::tokens_text(size_t begin, size_t end) const {
     std::string text;

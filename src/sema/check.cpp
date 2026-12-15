@@ -129,7 +129,7 @@ void Checker::check_group(DeclGroup *group) {
 
     for (Decl *decl : group->decls) {
         if (decl->is_function() && (group->align_type != nullptr || group->align_expr != nullptr)) {
-            error(decl->name.loc, "'alignas' cannot apply to a function (C23 6.7.5), and has no Cove form: align an "
+            error(decl->name.loc, "'alignas' cannot apply to a function (C23 6.7.6), and has no Cove form: align an "
                                   "object (spec 7.1)");
         }
 
@@ -415,7 +415,7 @@ void Checker::check_tag(TagDecl *tag) {
         check_expr(enumerator.value);
     }
 
-    // A fixed underlying type holds every value of its enum (C23 6.7.2.2).
+    // A fixed underlying type holds every value of its enum (C23 6.7.3.3).
     const SemType *underlying = tag->has_body && tag->enum_base != nullptr ? lower_tag(tag)->tag->underlying : nullptr;
     const SemType *fixed = underlying != nullptr && is_integer(underlying) ? underlying : nullptr;
     const std::vector<ConstantValue> *values = fixed != nullptr ? &enum_values(*tag) : nullptr;
@@ -427,7 +427,7 @@ void Checker::check_tag(TagDecl *tag) {
         if (value.state == ConstantValue::State::Known && !holds_integer(fixed, value.value)) {
             error(name.loc, "enumerator '" + name.name + "' has the value " + decimal_text(value.value) +
                                 ", which the fixed underlying type '" + describe_type(fixed) +
-                                "' of its enum does not hold (C23 6.7.2.2)");
+                                "' of its enum does not hold (C23 6.7.3.3)");
         }
     }
 

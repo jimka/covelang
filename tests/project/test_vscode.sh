@@ -1938,7 +1938,7 @@ early.then(async () => {
     assert.strictEqual((await renamer.provideRenameEdits(...renAt('main', 8, 17), 'twice')).replaced.length, 0);
     for (const [at, newName, ...texts] of [
         [['main', 10, 13], 'total', 'main.cove', 'would name'],
-        [['main', 7, 7], 'total', "main.cove:8: 'total' is already declared in this block, on line 7 (C23 6.7)"],
+        [['main', 7, 7], 'total', "main.cove:8: 'total' is already declared in this block, on line 7 (C23 6.7.1)"],
         [['main', 8, 9], 'inner', 'main.cove', 'would name'],
         [['geo', 16, 5], 'thrice', "redefinition of 'thrice'"],
         [['geo', 6, 9], 'area', 'has the same name as a field'],

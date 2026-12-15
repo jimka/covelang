@@ -1,5 +1,5 @@
 // `return a, b;`, destructuring declarations and destructuring assignments convert each value as if by assignment
-// (spec 6.2, 6.3), so each case C23 6.5.16.1 allows for simple assignment works in each position.
+// (spec 6.2, 6.3), so each case C23 6.5.17.2 allows for simple assignment works in each position.
 import std::io;
 
 struct Flags { unsigned bits : 3; unsigned more : 5; }

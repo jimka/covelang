@@ -1,4 +1,4 @@
-// Enum types (spec 7.4): a fixed underlying type holds every value of its enum (C23 6.7.2.2); an enum whose value
+// Enum types (spec 7.4): a fixed underlying type holds every value of its enum (C23 6.7.3.3); an enum whose value
 // needs another enum's type is asked once that type is known, through a `constexpr` object too; values beyond `long`;
 // a header enum without a name, asked through one of its constants; types written through `typeof`.
 import c "flags.h";

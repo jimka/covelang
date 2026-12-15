@@ -1,6 +1,6 @@
 // A cast to or from a structure and a C type Cove does not model but knows by its spelling is an error that names the
 // type, and a cast to a structure from a value Cove cannot tell the type of is one too; such a type cast to a union with
-// a member of it is allowed, and a structure cast to a type Cove cannot tell warns why, once (spec 7.1, C23 6.5.4).
+// a member of it is allowed, and a structure cast to a type Cove cannot tell warns why, once (spec 7.1, C23 6.5.5).
 import c "half.h";
 
 struct A { int x; }

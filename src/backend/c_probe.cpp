@@ -282,7 +282,7 @@ const SemType *enum_underlying(Program &program, const EnumQuestion &question) {
     }
 
     // A pointer to an enum is compatible only with a pointer to its underlying type, one of the integer types C23
-    // 6.7.2.2 lets an enum be compatible with that are not bit-precise, from `bool` to `unsigned __int128`.
+    // 6.7.3.3 lets an enum be compatible with that are not bit-precise, from `bool` to `unsigned __int128`.
     text += " } __cove_enum__;\nvoid __cove_value__(void) { __typeof__((_Generic((__cove_enum__ *)0";
 
     for (auto kind = static_cast<int>(BuiltinKind::Bool); kind <= static_cast<int>(BuiltinKind::UnsignedInt128);

@@ -814,7 +814,7 @@ impl ops::Ord for String {
     inline int compare(const Self *other) const {
         uintptr_t ha = -(self._alloc & 1);    // all ones in the heap layout, else 0
         uintptr_t hb = -(other._alloc & 1);
-        // The other layout's fields are read through the union too (C23 6.5.2.3), and masked away.
+        // The other layout's fields are read through the union too (C23 6.5.3.4), and masked away.
         const char *pa = (const char *)(((uintptr_t)self._ptr & ha) | ((uintptr_t)self._small & ~ha));
         const char *pb = (const char *)(((uintptr_t)other._ptr & hb) | ((uintptr_t)other._small & ~hb));
         size_t la = (self._len & ha) | ((size_t)self._tag & ~ha);

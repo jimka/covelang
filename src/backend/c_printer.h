@@ -143,7 +143,7 @@ std::string expr_text(const Expr *expr);
 
 /**
  * `object`, a slice of type `from`, read as the slice `to` of its element type with qualifiers added, through a union
- * of the two (spec 7.14; C23 6.2.5, 6.5.2.3).
+ * of the two (spec 7.14; C23 6.2.5, 6.5.3.4).
  */
 std::string slice_union_text(const SemType *from, const SemType *to, const std::string &object);
 

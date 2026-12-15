@@ -228,7 +228,7 @@ bool imported_by_tests(const Program &program, const Module &module) {
 constexpr auto BLOCKING_ATTRIBUTES = std::to_array<std::string_view>({"const", "pure", "malloc", "noreturn",
     "returns_nonnull", "unsequenced", "reproducible", "leaf", "alloc_size", "assume_aligned"});
 
-/** True if `attrs` hold one of BLOCKING_ATTRIBUTES, with any prefix and also spelled `__name__` (C23 6.7.12.1). */
+/** True if `attrs` hold one of BLOCKING_ATTRIBUTES, with any prefix and also spelled `__name__` (C23 6.7.13.1). */
 bool has_blocking(const Attributes &attrs) {
     auto blocking = [](const Attribute &attr) { return std::ranges::count(BLOCKING_ATTRIBUTES, attr.name) > 0; };
 
