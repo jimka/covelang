@@ -38,6 +38,9 @@ struct Group {
  *
  * Returns:
  * - `Group`: the `WIDTH` bytes at `ctrl`.
+ *
+ * Cost:
+ * An unaligned 16-byte SSE2 load.
  */
 inline Group load(const uint8_t *ctrl) {
     return (Group){ _mm_loadu_si128((const __m128i *)(const void *)ctrl) };
@@ -52,6 +55,9 @@ inline Group load(const uint8_t *ctrl) {
  *
  * Returns:
  * - `uint64_t`: a mask of the slots whose byte equals `tag`.
+ *
+ * Cost:
+ * A broadcast of `tag`, a byte compare and a `movemask`.
  */
 inline uint64_t match(Group g, uint8_t tag) {
     // One bit per slot: bit 7 of each byte of the comparison, slot i in bit i.
@@ -66,6 +72,9 @@ inline uint64_t match(Group g, uint8_t tag) {
  *
  * Returns:
  * - `uint64_t`: a mask of the `EMPTY` slots.
+ *
+ * Cost:
+ * What `match` costs.
  */
 inline uint64_t match_empty(Group g) {
     return match(g, EMPTY);
@@ -79,6 +88,9 @@ inline uint64_t match_empty(Group g) {
  *
  * Returns:
  * - `uint64_t`: a mask of the `EMPTY` and `DELETED` slots, the bytes with bit 7 set.
+ *
+ * Cost:
+ * A `movemask`.
  */
 inline uint64_t match_free(Group g) {
     return (uint32_t)_mm_movemask_epi8(g._bytes);
@@ -92,6 +104,9 @@ inline uint64_t match_free(Group g) {
  *
  * Returns:
  * - `uint64_t`: a mask of the full slots, the bytes with bit 7 clear.
+ *
+ * Cost:
+ * A `movemask` and an XOR.
  */
 inline uint64_t match_full(Group g) {
     return match_free(g) ^ 0xFFFF;    // 0xFFFF: a mark for each of the 16 slots
@@ -105,6 +120,9 @@ inline uint64_t match_full(Group g) {
  *
  * Returns:
  * - `size_t`: the slot in the group of `mask`'s lowest mark.
+ *
+ * Cost:
+ * A `ctz`.
  *
  * `mask & (mask - 1)` drops that mark.
  */

@@ -41,6 +41,9 @@ struct Group {
  *
  * Returns:
  * - `Group`: the `WIDTH` bytes at `ctrl`.
+ *
+ * Cost:
+ * An 8-byte Neon load.
  */
 inline Group load(const uint8_t *ctrl) {
     return (Group){ vld1_u8(ctrl) };
@@ -54,6 +57,9 @@ inline Group load(const uint8_t *ctrl) {
  *
  * Returns:
  * - `uint64_t`: bit 7 of each byte of `v`, lane i in bits 8i to 8i + 7, the other bits 0.
+ *
+ * Cost:
+ * A move of the vector's 8 bytes to a general register and an AND.
  */
 inline uint64_t _high_bits(uint8x8_t v) {
     return vget_lane_u64(vreinterpret_u64_u8(v), 0) & HIGH_BITS;
@@ -68,6 +74,9 @@ inline uint64_t _high_bits(uint8x8_t v) {
  *
  * Returns:
  * - `uint64_t`: a mask of the slots whose byte equals `tag`.
+ *
+ * Cost:
+ * A broadcast of `tag`, a byte compare, a move of the vector's 8 bytes to a general register and an AND.
  */
 inline uint64_t match(Group g, uint8_t tag) {
     return _high_bits(vceq_u8(g._bytes, vdup_n_u8(tag)));
@@ -81,6 +90,9 @@ inline uint64_t match(Group g, uint8_t tag) {
  *
  * Returns:
  * - `uint64_t`: a mask of the `EMPTY` slots.
+ *
+ * Cost:
+ * What `match` costs.
  */
 inline uint64_t match_empty(Group g) {
     return match(g, EMPTY);
@@ -94,6 +106,9 @@ inline uint64_t match_empty(Group g) {
  *
  * Returns:
  * - `uint64_t`: a mask of the `EMPTY` and `DELETED` slots.
+ *
+ * Cost:
+ * A move of the vector's 8 bytes to a general register and an AND.
  */
 inline uint64_t match_free(Group g) {
     return _high_bits(g._bytes);
@@ -107,6 +122,9 @@ inline uint64_t match_free(Group g) {
  *
  * Returns:
  * - `uint64_t`: a mask of the full slots, the bytes with bit 7 clear.
+ *
+ * Cost:
+ * A bitwise NOT of the bytes, a move of the vector's 8 bytes to a general register and an AND.
  */
 inline uint64_t match_full(Group g) {
     return _high_bits(vmvn_u8(g._bytes));
@@ -120,6 +138,9 @@ inline uint64_t match_full(Group g) {
  *
  * Returns:
  * - `size_t`: the slot in the group of `mask`'s lowest mark.
+ *
+ * Cost:
+ * A `ctz` and a shift.
  *
  * `mask & (mask - 1)` drops that mark.
  */

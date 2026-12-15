@@ -604,6 +604,9 @@ static constexpr size_t BLOCK = 8 * LANES;    // the bytes of one step of every 
  *
  * Returns:
  * - `uint64_t`: the 4 bytes at `p`, the first the lowest.
+ *
+ * Cost:
+ * Four byte loads, three shifts and three ORs.
  */
 static inline uint64_t read32(const unsigned char *p) {
     return (uint64_t)p[0] | (uint64_t)p[1] << 8 | (uint64_t)p[2] << 16 | (uint64_t)p[3] << 24;
@@ -617,6 +620,9 @@ static inline uint64_t read32(const unsigned char *p) {
  *
  * Returns:
  * - `uint64_t`: the 8 bytes at `p`, the first the lowest.
+ *
+ * Cost:
+ * Two `read32`s, a shift and an OR.
  */
 static inline uint64_t read64(const unsigned char *p) {
     return read32(p) | read32(p + 4) << 32;
@@ -630,6 +636,9 @@ static inline uint64_t read64(const unsigned char *p) {
  *
  * Returns:
  * - `uint32_t`: the raw state after the bytes of `word`.
+ *
+ * Cost:
+ * Eight table loads, each with a shift, a mask and an XOR.
  */
 static inline uint32_t step(uint64_t word) {
     uint32_t crc = 0;
@@ -654,15 +663,16 @@ static inline uint32_t step(uint64_t word) {
  * Returns:
  * - `uint32_t`: the CRC-32 of the bytes before and the `size` bytes at `data`.
  *
- * It costs a call. On x86-64, from 16 bytes, a test of the processor's features, which the runtime library reads once
- * at startup (none when the flags enable VPCLMULQDQ and AVX-512 or the build defines `COVE_STD_NO_RUNTIME_SIMD`, which
- * runs the fold the flags enable), then a carry-less-multiply fold 512, 256 or 128 bits wide, the widest the processor
- * runs (the portable code below 16 bytes or without PCLMULQDQ): two multiply instructions per register of the width,
- * four registers a step once the input is four registers long, a Barrett reduction to 32 bits and the tables for the
- * last 15 bytes at most. On AArch64 built with the CRC extension (`-march=armv8-a+crc`), one CRC32 instruction per 8
- * bytes and per remaining byte. Otherwise, this module's braid: per 24 bytes three 8-byte loads and 24 table loads in
- * three independent chains, then slice-by-8 for the last block and the tail, one table load per remaining byte. The
- * tables take 16 KiB, read-only.
+ * Cost:
+ * A call. On x86-64, from 16 bytes, a test of the processor's features, which the runtime library reads once at startup
+ * (none when the flags enable VPCLMULQDQ and AVX-512 or the build defines `COVE_STD_NO_RUNTIME_SIMD`, which runs the
+ * fold the flags enable), then a carry-less-multiply fold 512, 256 or 128 bits wide, the widest the processor runs (the
+ * portable code below 16 bytes or without PCLMULQDQ): two multiply instructions per register of the width, four
+ * registers a step once the input is four registers long, a Barrett reduction to 32 bits and the tables for the last 15
+ * bytes at most. On AArch64 built with the CRC extension (`-march=armv8-a+crc`), one CRC32 instruction per 8 bytes and
+ * per remaining byte. Otherwise, this module's braid: per 24 bytes three 8-byte loads and 24 table loads in three
+ * independent chains, then slice-by-8 for the last block and the tail, one table load per remaining byte. The tables
+ * take 16 KiB, read-only.
  */
 uint32_t update(uint32_t crc, const void *data, size_t size) {
     const unsigned char *p = data;

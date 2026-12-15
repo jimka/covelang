@@ -76,8 +76,9 @@ impl<E> Iter<E> {
      * Returns:
      * - `E *`: the address of the next full slot, or null after the last.
      *
-     * It costs a mask test and a `ctz`; at each group of 16 slots on x86-64, 8 elsewhere, a load of its control bytes
-     * and a mask.
+     * Cost:
+     * A mask test and a `ctz`; at each group of 16 slots on x86-64, 8 elsewhere, a load of its control bytes and a
+     * mask.
      */
     inline E *next() {
         while (self._full == 0) {
@@ -120,6 +121,9 @@ impl _Table {
      *
      * Returns:
      * - `Iter<E>`: a walk from the first slot, whose `next()` gives each full slot's address, then null.
+     *
+     * Cost:
+     * A copy of six words.
      */
     inline Iter<E> iter<E>() const {
         return (Iter<E>){ (E *)(void *)self.slots, self.ctrl, self.cap, (size_t)0 - group::WIDTH, 0, nullptr };
@@ -130,6 +134,9 @@ impl _Table {
      *
      * Returns:
      * - `size_t`: the full slots, and the `EMPTY` slots an insert may still fill.
+     *
+     * Cost:
+     * An add.
      */
     inline size_t capacity() const {
         return self.len + self.growth_left;
@@ -144,6 +151,9 @@ impl _Table {
      *
      * Returns:
      * - `size_t`: the most full and deleted slots a table of `cap` slots allows.
+     *
+     * Cost:
+     * A shift and a subtract.
      */
     static inline size_t max_len(size_t cap) {
         return cap - cap / 8;
@@ -157,6 +167,10 @@ impl _Table {
      *
      * Returns:
      * - `size_t`: the first `EMPTY` or `DELETED` slot on `hash`'s probe sequence.
+     *
+     * Cost:
+     * A load of a group's control bytes, a `match_free` and a test per group probed until one holds a free slot,
+     * usually the first; then a `lowest` and an add.
      */
     inline size_t free_slot(uint64_t hash) const {
         size_t mask = self.cap - group::WIDTH;    // the first slots of groups: cap is a power of two, at least WIDTH
@@ -185,6 +199,11 @@ impl _Table {
      *
      * Returns:
      * - `size_t`: the slot of the key equal to `*key`, or `_NOT_FOUND`.
+     *
+     * Cost:
+     * A test of the slot count, then per group probed a load of its control bytes, a tag match and an empty match,
+     * until a group holds an `EMPTY` slot, usually the first; a call of `K`'s `ops::Eq` per tag match, usually one for
+     * a hit and none for a miss, whose cost `K`'s impl decides.
      */
     inline size_t find<K: hash::Hash + ops::Eq>(const K *key, uint64_t hash, size_t size) const {
         if (self.cap == 0) {
@@ -230,6 +249,11 @@ impl _Table {
      *   of it the caller's to fill; `_NOT_FOUND` on failure.
      * - `bool`: true when `*key` was there; false when it was added, and on failure.
      * - `Error`: the failure, with the table unchanged.
+     *
+     * Cost:
+     * A call of `K`'s `hash::Hash::hash`, whose cost `K`'s impl decides, and `find`'s work; for a key not there, what
+     * `free_slot` costs, a test of `growth_left`, the stores of the tag and the key, and updates of the two counts;
+     * when the table is full, what `rehash` costs and a second `free_slot`.
      */
     inline (size_t, bool, Error) insert<K: hash::Hash + ops::Eq>(const K *key, size_t size, size_t align) {
         uint64_t hash = key.hash(0);    // seed 0: maps have no seed
@@ -270,6 +294,12 @@ impl _Table {
      *
      * Returns:
      * - `Error`: the failure, with the table unchanged.
+     *
+     * Cost:
+     * O(m) in the new block's slots m, never fewer than the old block's: `Allocator::allocate`, a `memset` of one byte
+     * per new slot, a load and a `match_full` of each group of the old control bytes, and per entry a call of `K`'s
+     * `hash::Hash::hash`, a `free_slot` probe, a store of the tag and a `memcpy` of the slot; then what `free` costs.
+     * The allocator and `K`'s impl decide the cost of their calls.
      */
     [[gnu::noinline]] Error rehash<K: hash::Hash>(size_t n, size_t size, size_t align) {
         // The smallest power of two with room for n is below 16n/7 + 16, so this bound keeps cap * (size + 1) below
@@ -319,6 +349,9 @@ impl _Table {
      *
      * Returns:
      * - `Error`: the failure, with no change.
+     *
+     * Cost:
+     * An add and a compare; when it must grow, what `rehash` costs.
      */
     Error reserve<K: hash::Hash>(size_t n, size_t size, size_t align) {
         if (n <= self.capacity()) {
@@ -334,6 +367,9 @@ impl _Table {
      *
      * Parameters:
      * - `i`: the full slot.
+     *
+     * Cost:
+     * A load of the slot's group, an empty match, a store of the control byte and updates of the two counts.
      */
     inline void erase(size_t i) {
         bool open = group::match_empty(group::load(self.ctrl + i / group::WIDTH * group::WIDTH)) != 0;
@@ -342,7 +378,12 @@ impl _Table {
         self.len--;
     }
 
-    /** Empties every slot, keeping the block. Internal to maps and sets. */
+    /**
+     * Empties every slot, keeping the block. Internal to maps and sets.
+     *
+     * Cost:
+     * A `memset` of one byte per slot, then `max_len` and two stores.
+     */
     void clear() {
         if (self.cap != 0) {
             memset(self.ctrl, group::EMPTY, self.cap);
@@ -358,6 +399,9 @@ impl _Table {
      * Parameters:
      * - `size`: the bytes of a slot.
      * - `align`: the alignment of a slot.
+     *
+     * Cost:
+     * `Allocator::free` when it holds a block, then a few stores.
      */
     void free(size_t size, size_t align) {
         if (self.cap != 0) {
@@ -387,7 +431,8 @@ impl<K: hash::Hash + ops::Eq, V> Map<K, V> {
      * Returns:
      * - `Self`: the empty map.
      *
-     * It costs a few stores.
+     * Cost:
+     * A few stores.
      */
     static Self make(const Allocator *alloc = nullptr) {
         return (Self){ ._table = { .alloc = alloc } };
@@ -399,7 +444,8 @@ impl<K: hash::Hash + ops::Eq, V> Map<K, V> {
      * Returns:
      * - `size_t`: the entries in the map.
      *
-     * It costs a read.
+     * Cost:
+     * A read.
      */
     size_t len() const {
         return self._table.len;
@@ -411,7 +457,8 @@ impl<K: hash::Hash + ops::Eq, V> Map<K, V> {
      * Returns:
      * - `size_t`: the capacity.
      *
-     * It costs an add.
+     * Cost:
+     * An add.
      */
     size_t capacity() const {
         return self._table.capacity();
@@ -427,8 +474,9 @@ impl<K: hash::Hash + ops::Eq, V> Map<K, V> {
      * - `const V *`: the address of `key`'s value, read-only, or null when it is not there; valid until an insert that
      *   allocates, made when `len()` equals `capacity()`, a `reserve`, `clear` or `free`.
      *
-     * It costs a hash, a test of the slot count, then probes of groups until one holds an empty slot, usually one; a
-     * key comparison per tag match, usually one for a hit and none for a miss.
+     * Cost:
+     * A hash, a test of the slot count, then probes of groups until one holds an empty slot, usually one; a key
+     * comparison per tag match, usually one for a hit and none for a miss.
      */
     inline const V *get(K key) const {
         [[inline]] size_t i = self._table.find<K>(&key, key.hash(0), sizeof(Entry<K, V>));
@@ -449,7 +497,8 @@ impl<K: hash::Hash + ops::Eq, V> Map<K, V> {
      * Returns:
      * - `V *`: the address of `key`'s value, writable, or null when it is not there; valid as for `get`.
      *
-     * It costs as much as `get`.
+     * Cost:
+     * As much as `get`.
      */
     inline V *get_mut(K key) {
         [[inline]] size_t i = self._table.find<K>(&key, key.hash(0), sizeof(Entry<K, V>));
@@ -473,8 +522,9 @@ impl<K: hash::Hash + ops::Eq, V> Map<K, V> {
      * - `bool`: whether `key` was there, in which case the key passed was not stored; false on failure.
      * - `Error`: the failure, with the map unchanged.
      *
-     * It costs `get`'s work, then usually one more probe for a free slot and the stores of the tag, the key and the
-     * value; when the table is full, a rebuild, as `reserve` describes.
+     * Cost:
+     * `get`'s work, then usually one more probe for a free slot and the stores of the tag, the key and the value; when
+     * the table is full, a rebuild, as `reserve` describes.
      */
     inline (V *, bool, Error) insert(K key) {
         size_t i, bool found, Error e = self._table.insert<K>(&key, sizeof(Entry<K, V>), alignof(Entry<K, V>));
@@ -504,7 +554,8 @@ impl<K: hash::Hash + ops::Eq, V> Map<K, V> {
      * Returns:
      * - `Error`: the failure, with no change.
      *
-     * It costs `insert`'s work and a store.
+     * Cost:
+     * `insert`'s work and a store.
      */
     inline Error put(K key, V value) {
         V *slot, _, Error e = self.insert(key);
@@ -526,7 +577,8 @@ impl<K: hash::Hash + ops::Eq, V> Map<K, V> {
      * - `Entry<K, V>`: the stored entry, or a zero-initialized entry when `key` is not there.
      * - `bool`: true when `key` was there, false when it is not.
      *
-     * It costs `get`'s work, then one probe and two stores.
+     * Cost:
+     * `get`'s work, then one probe and two stores.
      */
     [[discardable]] (Entry<K, V>, bool) remove(K key) {
         [[inline]] size_t i = self._table.find<K>(&key, key.hash(0), sizeof(Entry<K, V>));
@@ -551,8 +603,9 @@ impl<K: hash::Hash + ops::Eq, V> Map<K, V> {
      * Returns:
      * - `Error`: the failure, with no change.
      *
-     * It costs a compare; when it must grow, a rebuild: a new block with room for at least twice the entries and never
-     * fewer slots, every key hashed again and every slot copied, the old block freed. A rebuild costs
+     * Cost:
+     * An add and a compare; when it must grow, a rebuild: a new block with room for at least twice the entries and
+     * never fewer slots, every key hashed again and every slot copied, the old block freed. A rebuild costs
      * `Allocator::allocate` and `Allocator::free`, a `memset` of one byte per slot, a load of each group of the old
      * control bytes, and per entry a hash, a probe and a copy of the slot.
      */
@@ -566,7 +619,8 @@ impl<K: hash::Hash + ops::Eq, V> Map<K, V> {
      * Returns:
      * - `Iter<const Entry<K, V>>`: a walk whose `next()` gives each entry's address, then null.
      *
-     * It costs a copy of six words.
+     * Cost:
+     * A copy of six words.
      */
     inline Iter<const Entry<K, V>> iter() const {
         return self._table.iter<const Entry<K, V>>();
@@ -579,21 +633,29 @@ impl<K: hash::Hash + ops::Eq, V> Map<K, V> {
      * Returns:
      * - `Iter<Entry<K, V>>`: a walk whose `next()` gives each entry's address, then null.
      *
-     * It costs as much as `iter()`.
+     * Cost:
+     * As much as `iter()`.
      */
     inline Iter<Entry<K, V>> iter_mut() {
         return self._table.iter<Entry<K, V>>();
     }
 
-    /** Removes every entry, keeping the capacity. It costs a `memset` of one byte per slot. */
+    /**
+     * Removes every entry, keeping the capacity.
+     *
+     * Cost:
+     * A `memset` of one byte per slot.
+     */
     void clear() {
         self._table.clear();
     }
 
     /**
      * Gives the block back and leaves the map empty and reusable; a second free does nothing. It frees only the block:
-     * free keys and values that own memory first, through `iter_mut`. It costs `Allocator::free` when it holds a block,
-     * then a few stores.
+     * free keys and values that own memory first, through `iter_mut`.
+     *
+     * Cost:
+     * `Allocator::free` when it holds a block, then a few stores.
      */
     void free() {
         self._table.free(sizeof(Entry<K, V>), alignof(Entry<K, V>));
