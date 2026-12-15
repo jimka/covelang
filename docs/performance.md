@@ -5,8 +5,8 @@
 formatting and parsing numbers, hashing, CRC-32, UTF-8 validation and counting, substring search forwards and backwards,
 finding any of a set of bytes, building strings, arena allocation and string copies, list insert, remove and extend,
 binary heaps, a double-ended queue, bit-set operations, pushing to, indexing and walking a segmented list, writing
-lines to a file, reading a file whole, listing a directory and normalizing paths. Each comparison sets one std function
-against one contender, timed by the same clock on the same
+lines to a file, reading a file whole, listing a directory, normalizing paths and running a program. Each comparison
+sets one std function against one contender, timed by the same clock on the same
 inputs, and the table gives both times and their ratio. The tables of [Results](performance/results.md) are one run of
 it, pasted whole, measured on 2026-12-10 at commit 4794612f, as their header says. The other pages quote that run,
 unless they name another measurement.
