@@ -1,0 +1,18 @@
+// `self` is a keyword, never a named argument's name (spec 7.16).
+struct Box {
+    int w;
+}
+
+impl Box {
+    int grow(int by = 1) {
+        self.w += by;
+
+        return self.w;
+    }
+}
+
+int main(void) {
+    Box b = { .w = 1 };
+
+    return b.grow(.self = &b);
+}

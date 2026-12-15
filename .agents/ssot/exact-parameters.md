@@ -14,6 +14,8 @@ Plan choices, not the user's and open to change (`plans/implemented/checked-test
 
 From plan default-arguments: a parameter's default is checked by the same rule; the messages take their names from `ExactNames`.
 
+From plan named-arguments: a call of a trait impl's function reads the trait's declaration (`declaration_of`), which marks the same parameters.
+
 ## Known gaps
 
 - Exact parameters: a header's object-like macro whose expansion overflows, `#define BAD (INT_MAX + 1)`, has the value clang's evaluator gives it, the wrapped one, while the same expression written in Cove has no value; the C compiler warns about the overflow where the macro is used.

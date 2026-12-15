@@ -193,8 +193,7 @@ std::string Instances::method_copy_name(const Symbol &method, const SemType *rec
     return copy_name(method, std::move(all), inline_call, functions);
 }
 
-std::vector<std::string> Instances::called_functions(const Symbol *callee, const std::vector<Expr *> &args,
-                                                     size_t skipped) {
+std::vector<std::string> Instances::called_functions(const Symbol *callee, const Expr &call, size_t skipped) {
     bool generic = callee != nullptr && callee->kind == SymbolKind::Function && callee->is_generic();
 
     if (!generic || std::ranges::none_of(callee->definition->type->params, &Param::is_inline)) {
@@ -204,9 +203,11 @@ std::vector<std::string> Instances::called_functions(const Symbol *callee, const
     const std::vector<Param> &params = callee->definition->type->params;
     std::vector<std::string> functions(params.size());
 
-    for (size_t i = 0; i < args.size() && i + skipped < params.size(); i++) {
-        if (params[i + skipped].is_inline) {
-            functions[i + skipped] = function_named(args[i]);
+    for (size_t i = 0; i < call.args.size(); i++) {
+        size_t at = skipped + call.argument_position(i);
+
+        if (at < params.size() && params[at].is_inline) {
+            functions[at] = function_named(call.args[i]);
         }
     }
 

@@ -260,6 +260,7 @@ Cove holds a fixed list of C23 ([the rationale](rationale/supported-c.md) explai
 | `__attribute__((always_inline))` | `[[inline]]` before the calling statement, also for a generic's call | [Inlining](rationale/inlining.md) |
 | `va_list` with `va_start` and `va_end` boilerplate | `...args` | [Named variadic parameters](rationale/named-variadic-parameters.md) |
 | A wrapper `f_default(x)` that calls `f(x, 0)`, or a macro that supplies an argument | `int f(int x, int flags = 0)`, called as `f(x)` | [Default arguments](rationale/default-arguments.md) |
+| A `true` or `0` whose meaning the call does not say, `indent(2, 8, true)`, or a comment naming it, `/* tabs */ true` | `indent(2, .tabs = true)`, the arguments between left to their defaults | [Named arguments](rationale/named-arguments.md) |
 | A `main` of `assert`s, or a test framework's `RUN_TEST(f)` list | `[[test]] void f()` in a `*_test.cove` file, run by `cove test` | [Tests](rationale/tests.md) |
 | A link-time `--wrap`, a function pointer kept only for tests, or `#include "x.c"` to reach statics | `test::mock(f, fake)` and `m::name` in a `*_test.cove` file | [Mocks](rationale/mocks.md) |
 | An `ASSERT_EQ` macro with a `_Generic` check of its operands, or `-Wconversion` around tests | `[[exact]]` parameters, as `test::equal` has | [Exact parameters](rationale/exact-parameters.md) |

@@ -1,0 +1,2 @@
+main.cove:8:23: error: expected a parameter's name, found ')'
+main.cove:9:25: error: expected '=' after the parameter's name, found ')'

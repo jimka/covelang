@@ -123,6 +123,16 @@ bool Decl::has_va_param() const {
     return is_function() && !type->va_param.name.name.empty();
 }
 
+size_t Expr::argument_position(size_t written) const {
+    for (size_t i = 0, seen = 0; i < filled.size(); i++) {
+        if (filled[i] == nullptr && seen++ == written) {
+            return i;
+        }
+    }
+
+    return written;
+}
+
 bool ImplDecl::is_trait_impl() const {
     return !trait.segments.empty();
 }

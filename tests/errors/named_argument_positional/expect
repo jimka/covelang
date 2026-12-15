@@ -1,0 +1,1 @@
+main.cove:7:22: error: a positional argument cannot follow a named one; name it, or move it before them (spec 7.16)

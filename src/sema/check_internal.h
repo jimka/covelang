@@ -69,7 +69,11 @@ struct LengthOperand {
 /** Report that `value`, the constant at `leaf`, has no value if C gives one of `state` none (spec 7.13); true if so. */
 bool report_no_value(const Expr *leaf, ConstantValue::State state, const std::string &value);
 
-/** `function`'s one declaration (spec 7.1), or null for a callee that is no Cove function (spec 7.13). */
+/**
+ * The declaration whose parameters a call of `function` names, marks and defaults: a trait impl's function's is its
+ * trait's (spec 3.3, 7.16) where both have `self` or neither and as many parameters, else its own; null for a callee
+ * that is no Cove function (spec 7.13).
+ */
 const Decl *declaration_of(const Symbol *function);
 
 /** Whether parameter `index` of the function `decl` declares, a method's `self` being 0, is [[exact]]. */
@@ -449,6 +453,7 @@ private:
     void convert_destructured(const SemType *target, const SemType *value, const Loc &loc);
     void check_call_arguments(Expr *call, const SemType *function, size_t skipped, const Decl *declaration);
     bool place_arguments(Expr *call, size_t skipped, const Decl &declaration);
+    bool name_arguments(Expr *call, size_t skipped, const Decl &declaration, std::vector<bool> &passed);
     static void report_argument_count(const Expr *call, size_t least, size_t needed, size_t given, bool at_least);
     const SemType *integer_literal_type(const std::string &text);
     const SemType *float_literal_type(const std::string &text);

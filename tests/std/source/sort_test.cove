@@ -772,6 +772,23 @@ static bool quicksort_stable_with_limit_sorts_stably(size_t limit, Pattern patte
     }
 }
 
+// A call that names the comparator leaves out the allocator, null by default (spec 7.16).
+[[test]] void sort_stable_with_defaults_its_allocator_when_compare_is_named() {
+    Pair a[PAIRS];
+    Pair b[PAIRS];
+    Pair c[PAIRS];
+
+    fill_pairs(a);
+    memcpy(b, a, sizeof(a));
+    memcpy(c, a, sizeof(a));
+    Error by_position = sort::sort_stable_with<Pair>(a, PAIRS, nullptr, by_key_descending);
+    Error by_name = sort::sort_stable_with<Pair>(b, PAIRS, .compare = by_key_descending);
+    Error by_slice = (Slice<Pair>){ c, PAIRS }.sort_stable_with(.compare = by_key_descending);
+
+    test::check(!by_position.failed() && !by_name.failed() && !by_slice.failed());
+    test::check(memcmp(a, b, sizeof(a)) == 0 && memcmp(a, c, sizeof(a)) == 0);
+}
+
 /** The calls `counting` has had. */
 static size_t comparisons = 0;
 

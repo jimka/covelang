@@ -99,7 +99,8 @@ function registerCompletion(context) {
  * segments of the file's import paths, and inside `export {` the names an entry can name; nothing in a line the
  * build skips; the receiver's members after `.`, `->` or `?.`; the tags of a keyword after `struct`, `union` or
  * `enum`; after `m::` what it reaches, or after `T::` the static functions of `T`; none after another `:` (a label,
- * `case`) or in a number, else the names in scope.
+ * `case`) or in a number, else the names in scope. After `.` at an argument's start, the parameters a named argument
+ * may name there (membersAt).
  */
 function complete(document, position) {
     const found = entryOf(document);
@@ -448,7 +449,8 @@ function reasonItem(modulePath, position, reason) {
  * The members after the `.`, `->` or `?.` before the word at the cursor: those of the type its `dot` line in the index
  * gives, in rank order, the first of a name winning; a method only when its impl is in the file's scope (spec 3.5),
  * and a member starting with `_`, private by convention, only in the file that declares it. With no `dot` line there,
- * as when the line does not parse or the operand's type is not known, none: the diagnostic there says why.
+ * as when the line does not parse or the operand's type is not known, none: the diagnostic there says why. Or, after
+ * `.` at an argument's start, the parameters a named argument may name there, in their order (spec 7.16).
  *
  * @param found - the document's index entry, from `entryOf`.
  * @param file - the document's file, whose scope decides which impls' methods count.
@@ -460,6 +462,12 @@ function membersAt(found, file, position, before) {
     const op = before.match(/(\?\.|\.|->)\w*$/);
     const at = op && { line: found.mapping.toSaved(position.line), character: position.character - op[0].length };
     const dot = op && (found.index.dots.get(file) ?? []).find(d => d.line === at.line && d.character === at.character);
+    const named = (op && found.index.named.get(placeKey({ file, ...at }))) ?? [];
+
+    if (named.length) {
+        return new Map(named.map((a, rank) => [a.name, { ...a, kind: 'parameter', rank, local: true }]));
+    }
+
     const scope = found.index.scopes.get(file) ?? [];
     const result = new Map();
     const offered = m => (!m.scoped || scope.includes(m.file)) && !(m.name.startsWith('_') && m.file !== file);

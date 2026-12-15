@@ -1,0 +1,12 @@
+// A named argument being typed (spec 7.16): no name, or no `=`, before `)` is reported, and its call gets no count or
+// left-out error.
+int frame(int left, int width = 8) {
+    return left + width;
+}
+
+int main(void) {
+    int a = frame(1, .);
+    int b = frame(1, .wi);
+
+    return a + b;
+}

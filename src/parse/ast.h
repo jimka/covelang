@@ -9,6 +9,7 @@
 #include <deque>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -687,6 +688,19 @@ enum class ReceiverKind : uint8_t {
     Temporary,
 };
 
+/** A named argument's name, `.name = value` in a call (spec 7.16). */
+struct ArgName {
+    Loc dot;                         // Parser: the `.`, where completion offers the names
+    Ident name;                      // Parser: the name after `.`, empty at the `.` while none is typed
+    bool finished = false;           // Parser: `=` follows the name; else the value is an empty MacroTokens
+    const Param *param = nullptr;    // Type checking: the parameter it names, the trait's for a trait impl's function
+    std::span<const Param> offered;  // Type checking: for one not finished, the parameters a name may take there
+    const SemType *type = nullptr;   // Type checking: its parameter's type at the call, `Self` substituted
+
+    /** Type checking: the types of the `offered` parameters at the call, `Self` substituted, for completion. */
+    std::vector<const SemType *> offered_types;
+};
+
 /**
  * An expression.
  *
@@ -723,6 +737,14 @@ struct Expr {
     /** Parser: a call's `)`, and the `,` between each two arguments, unless a macro's are split as C splits them. */
     Loc close;
     std::vector<Loc> commas;
+    std::vector<ArgName> arg_names;  // Parser: the names of a call's last arg_names.size() arguments (spec 7.16)
+
+    /**
+     * The C call's position, after the receiver, of written argument `written`: the written-th null of `filled`, else
+     * `written` (spec 7.16).
+     */
+    size_t argument_position(size_t written) const;
+
     Type *type = nullptr;
     Initializer *init = nullptr;
     Ident member;

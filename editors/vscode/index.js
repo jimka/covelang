@@ -27,7 +27,8 @@ const OUTLINE = { struct: 'Struct', enum: 'Enum', type: 'Class', interface: 'Int
 const FIELDS = { top: 12, decl: 12, use: 12, member: 10, export: 8, import: 8, scope: 3, passes: 3, test: 2,
     keyword: 2, header: 2, partial: 4, skip: 4, binding: 4, block: 7, implements: 7, impl: 10, dot: 5, span: 9,
     type: 7, untyped: 5, tag: 7, hidden: 5, cname: 7, cprivate: 7, static: 9, unused: 5, importstmt: 18, exportstmt: 11, importentry: 9,
-    exported: 5, doc: 8, cdecl: 4, module: 3, list: 10, item: 12, qualifier: 4, callable: 4, importable: 4, value: 9 };
+    exported: 5, doc: 8, cdecl: 4, module: 3, list: 10, item: 12, qualifier: 4, callable: 4, importable: 4, value: 9,
+    argument: 6 };
 
 /** The markers of a comment's lines, which docOf takes off: an opening `/*` or `//`, a leading `*`, the closing one. */
 const MARKERS = /^(?:\/\*+\/?|\/\/+|\*(?!\/))\s?|\s*\*+\/$/g;
@@ -468,7 +469,8 @@ function semanticTokens(document, legend) {
  * name's place or null; `qualifiers`, the placeKeys of the segments before `::`; `callables`, the placeKeys of the
  * values that can be called by their type; `importable`, each module an import could name, `{ file, name, test }`,
  * sorted by name, `test` for a test file of the source root; `values`, from an enum's placeKey to its enumerators in
- * order, each a place with its `value` in decimal, or `-` and the `reason` Cove cannot tell it.
+ * order, each a place with its `value` in decimal, or `-` and the `reason` Cove cannot tell it; `named`, from the
+ * placeKey of a named argument's `.` not finished to the parameters it may name, in order, `{ name, type }`.
  */
 function parseIndex(cwd, text, texts = new Map()) {
     const read = new Map(); // file -> its lines as the check read them
@@ -493,7 +495,7 @@ function parseIndex(cwd, text, texts = new Map()) {
         callables] = [new Map(), new Map(), new Map(), new Map(), new Map(), new Set(), new Map(), new Map(), new Map(),
         new Set(), new Set()];
     const importable = [];
-    const values = new Map();
+    const [values, named] = [new Map(), new Map()];
     let paused = 0;
     const add = (map, key, value) => (map.get(key) ?? map.set(key, []).get(key)).push(value);
     const declared = (f, i) => ({ name: f[i], kind: f[i + 1], ...(placeAt(f, i + 2) ?? { file: '', line: -1 }) });
@@ -532,6 +534,7 @@ function parseIndex(cwd, text, texts = new Map()) {
             const { file, ...at } = placeAt(f, 1);
             add(dots, file, { ...at, type: f[4] });
         },
+        argument: f => add(named, placeKey(placeAt(f, 1)), { name: f[4], type: f[5] }),
         span: f => spans.set(placeKey(placeAt(f, 1)), { first: f[4] - 1, signature: f[5] - 1, last: f[6] - 1,
             start: columnOf(fileOf(f[1]), f[4] - 1, Math.max(f[7] - 1, 0)) }),
         value: f => f[4] && add(values, placeKey(placeAt(f, 4)), { ...placeAt(f, 1), value: f[7], reason: f[8] }),
@@ -602,7 +605,7 @@ function parseIndex(cwd, text, texts = new Map()) {
     Object.assign(files, { members, scopes, exports, passes, tests, imports, bindings, blocks, keywords,
         implements: links, impls, partial, unused, paused, skips, headers, dots, spans, types, untyped, hidden, tags,
         cnames, cprivates, statics, statements, exportStatements, exporteds, docs, cdecls, modules, lists, qualifiers, callables,
-        importable, values });
+        importable, values, named });
 
     return files;
 }

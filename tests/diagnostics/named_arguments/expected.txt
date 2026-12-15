@@ -1,0 +1,15 @@
+main.cove:40:22: error: 'indent' has no parameter 'depht' (spec 7.16)
+main.cove:6:5: note: 'indent' is declared here
+main.cove:41:21: error: 'scaled' has no parameter 'k' (spec 7.16)
+main.cove:27:9: note: 'scaled' is declared here
+main.cove:42:22: error: 'indent' is given 'depth' twice (spec 7.16)
+main.cove:43:36: error: 'width' comes before 'tabs' among the parameters of 'indent', so its argument goes first (spec 7.16)
+main.cove:44:11: error: this call of 'gap' leaves out 'b', which has no default (spec 7.15)
+main.cove:45:11: error: this call of 'pad' leaves out 'width', which has no default (spec 7.15)
+main.cove:46:11: error: this call of 'mix' leaves out 'b', which has no default (spec 7.15)
+main.cove:47:11: error: 'gap' takes 1 to 2 arguments, but 0 were given
+main.cove:48:18: error: 'fp' takes no named arguments: only a call by name of a function Cove declares at file scope, in an impl or in a trait has the parameter names they need (spec 7.16)
+main.cove:49:16: error: 'abs' takes no named arguments: only a call by name of a function Cove declares at file scope, in an impl or in a trait has the parameter names they need (spec 7.16)
+main.cove:51:13: error: 'struct Box' has no member named 'nope'
+main.cove:52:22: error: argument '.b' of 'same' has type 'int', and its [[exact]] parameter of type 'long' takes no conversion (spec 7.13)
+main.cove:50:11: error: 'nosuch' is not declared (spec 2.4)

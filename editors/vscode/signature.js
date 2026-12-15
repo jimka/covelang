@@ -28,6 +28,9 @@ const NAMES = [new RegExp(`\\(\\s*\\*\\s*(${WORD})`, 'u'), new RegExp(`(?<![\\w\
 /** The blanks and comments a text starts with. */
 const GAP = /^(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*)*/;
 
+/** A named argument's `.name =` at an argument's start, after its blanks and comments (spec 7.16). */
+const NAMED = new RegExp(`${GAP.source}\\.\\s*${WORD}\\s*=`, 'u');
+
 /**
  * What can hide a `,` or `)`, starting where `lastIndex` is: a string or character literal, or a comment; and a number,
  * whose C23 digit separators, as in `1'000`, would start a character literal.
@@ -216,20 +219,29 @@ function listAt(text, offset) {
 }
 
 /**
- * A parameter's name, by NAMES.
+ * A parameter's name, by NAMES, its comments and literals left out.
  *
  * @param keywords - the index's keywords, which no name is.
  * @returns `{ name, offset }`, the offset in `text`; null when it has none.
  */
 function paramName(text, keywords) {
-    const m = NAMES[0].exec(text) ?? NAMES[1].exec(text);
+    const blank = blanked(text);
+    const m = NAMES[0].exec(blank) ?? NAMES[1].exec(blank);
 
     return m && !keywords.includes(m[1]) ? { name: m[1], offset: m.index + m[0].indexOf(m[1]) } : null;
 }
 
+/** `text` with its string and character literals and its comments blanked, each character a space. */
+function blanked(text) {
+    return text.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\/\*[\s\S]*?\*\/|\/\/.*/g, s => ' '.repeat(s.length));
+}
+
+/** A default's `=` in a parameter's text, its comments and literals blanked (spec 7.15). */
+const DEFAULT = /(?<![=!<>])=(?!=)/;
+
 /** True when a parameter's text, its comments and literals left out, holds a default's `=` (spec 7.15). */
 function hasDefault(text) {
-    return /(?<![=!<>])=(?!=)/.test(text.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\/\*[\s\S]*?\*\/|\/\/.*/g, ''));
+    return DEFAULT.test(blanked(text));
 }
 
 /**
@@ -261,8 +273,8 @@ function parseParameters(value, old, name, keywords) {
     }
 
     for (const item of items.slice(0, items.length - dots.length)) {
-        const [text, ...after] = item.split('=');
-        const [typed, given] = [text.trim(), after.length ? after.join('=').trim() : null];
+        const at = blanked(item).search(DEFAULT);
+        const [typed, given] = at < 0 ? [item.trim(), null] : [item.slice(0, at).trim(), item.slice(at + 1).trim()];
         const p = paramName(typed, keywords);
         const k = names.indexOf(p?.name);
         const error = !p ? `'${typed}' has no name.` : [
@@ -512,7 +524,7 @@ function declarationItems(plan, change, d) {
 /**
  * A call's new arguments: `self` for `Tr::m(p, …)`, then for each new parameter the argument at its old position or
  * its value, then the variable arguments. Notes each removed argument whose effect (the index's `item` lines) is not
- * `none`.
+ * `none`. An argument after a named one is written named too (spec 7.16).
  *
  * @param u - a use of planChange's, with its list.
  * @returns the function from the list's current item texts to its new ones.
@@ -535,8 +547,18 @@ function callItems(plan, change, u, removed, notes) {
             EFFECT_NOTES[item.effect]);
     }
 
-    return now => [...now.slice(0, self), ...change.map(e => ('old' in e ? now[self + e.old] : e.value)),
-        ...now.slice(self + plan.fixed)];
+    // Once one argument is named, every later one is, so that positional arguments stay first (spec 7.16).
+    return now => {
+        let named = false;
+        const items = change.map(e => {
+            const text = 'old' in e ? now[self + e.old] : e.value;
+            named ||= NAMED.test(text);
+
+            return named && !NAMED.test(text) ? `.${paramName(e.text, plan.keywords).name} = ${text}` : text;
+        });
+
+        return [...now.slice(0, self), ...items, ...now.slice(self + plan.fixed)];
+    };
 }
 
 /**
