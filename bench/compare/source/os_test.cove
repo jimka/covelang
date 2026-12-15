@@ -1,0 +1,85 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::os's run, against C's posix_spawn and waitpid, the C++ compiler's fork, execv and waitpid, Rust's
+// Command::status and Zig's process.spawn and Child.wait (docs/performance.md). Each loop starts /bin/true n times and
+// waits for each; its answer is the children that exited with 0.
+import harness;
+import foreign;
+import std::os;
+import std::string { Str };
+import std::error;
+import std::bench;
+import std::test;
+import std::types;
+import std::libc::io as cio;    // fprintf and stderr; `as`, as the other benchmarks name it
+import std::libc::stdlib;
+import std::libc::errno;
+import std::posix::spawn;
+import std::posix::wait;
+
+/** Ends the process with a message naming what failed, when `e` is a failure: a loop cannot go on without its child. */
+static void ensure(os::Error e, const char *what) {
+    if (e.failed()) {
+        fprintf(stderr, "os_test: cannot %s: %s\n", what, error::message(e));
+        abort();
+    }
+}
+
+/** os::run of /bin/true, n times; the children that exited with 0. */
+static void std_run(Inputs *in, size_t n) {
+    Str args[] = { "/bin/true" };
+    uint64_t succeeded = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        os::Status status, os::Error e = os::run(args);
+        ensure(e, "run /bin/true");
+        succeeded += status.success();
+    }
+
+    in.result = succeeded;
+}
+
+/** posix_spawn of /bin/true with no file actions, then waitpid, as std_run. */
+static void c_posix_spawn(Inputs *in, size_t n) {
+    static char program[] = "/bin/true";
+    char *argv[] = { program, nullptr };
+    uint64_t succeeded = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        pid_t pid = 0;
+        int failed = spawn::posix_spawn(&pid, program, nullptr, nullptr, argv, os::_environ);    // std's environment
+        int status = 0;
+
+        if (failed != 0 || wait::waitpid(pid, &status, 0) != pid) {
+            ensure((os::Error){ failed != 0 ? failed : errno, error::ERRNO }, "run /bin/true");
+        }
+
+        succeeded += WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    }
+
+    in.result = succeeded;
+}
+
+[[bench]] void starts_and_waits() {
+    harness::prepare();
+    harness::measure("os::run, /bin/true", std_run, "posix_spawn and waitpid (C)", c_posix_spawn);
+    harness::measure("os::run, /bin/true", std_run, "fork, execv and waitpid (C++)", cxx_fork_execv);
+    harness::measure("os::run, /bin/true", std_run, "Command::status (Rust)", rust_command_status);
+    harness::measure("os::run, /bin/true", std_run, "process.spawn and wait (Zig)", zig_spawn_wait);
+}
+
+[[test]] void processes_work_alike() {
+    harness::prepare();
+    const char *names[] = { "std-run", "posix_spawn", "fork-execv", "command-status", "zig-spawn" };
+    Loop loops[] = { std_run, c_posix_spawn, cxx_fork_execv, rust_command_status, zig_spawn_wait };
+
+    for (size_t n = 1; n <= 3; n += 2) {
+        for (size_t k = 0; k < sizeof(loops) / sizeof(loops[0]); k++) {
+            harness::run(loops[k], n);
+            test::checkf(harness::inputs.result == n, "%s, n %zu: %llu, not %zu", names[k], n,
+                         (unsigned long long)harness::inputs.result, n);
+        }
+    }
+}

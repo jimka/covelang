@@ -28,6 +28,8 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
+#include <sys/wait.h>
+#include <unistd.h>
 
 #include "absl/container/btree_map.h"
 #include "absl/container/flat_hash_map.h"
@@ -1203,6 +1205,35 @@ extern "C" void cxx_normalize_lexically(Inputs *in, size_t n) {
     }
 
     in->result = total;
+}
+
+/**
+ * fork, execv of /bin/true and waitpid, as the C++ compiler starts its programs, n times; the children that exited
+ * with 0. C++'s standard library has no process API.
+ */
+extern "C" void cxx_fork_execv(Inputs *in, size_t n) {
+    static char program[] = "/bin/true";
+    char *const argv[] = { program, nullptr };
+    uint64_t succeeded = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        pid_t pid = fork();
+
+        if (pid == 0) {
+            execv(program, argv);
+            _exit(127);    // the shell's status for a program that could not be run
+        }
+
+        int status = 0;
+
+        if (pid < 0 || waitpid(pid, &status, 0) != pid) {
+            std::abort();
+        }
+
+        succeeded += WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    }
+
+    in->result = succeeded;
 }
 
 /** The size of Inputs, which must be the Cove side's. */
