@@ -7,6 +7,7 @@
 - `std::io`: files and streams, as methods on `FILE`.
 - `std::fs`: the file system, by path.
 - `std::cli`: command-line arguments.
+- `std::time`: the monotonic clock, lengths of time and sleeping.
 - `std::string`: byte strings.
 - `std::text`: UTF-8 and ASCII over byte strings, with `std::text::simdutf`, the simdutf binding.
 - `std::error`: the error type.
