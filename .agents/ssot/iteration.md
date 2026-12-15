@@ -25,6 +25,7 @@ The containers planned after this one follow these rules. A walk whose elements 
 | segmented list | a walk segment by segment | the same, writable | valid until the next `push`, `pop`, `clear` or `free`; the addresses it gives stay valid as their elements do; built: `list::SegmentedIter`, shelf by shelf (plan std-segmented-list) |
 | ordered map, ordered set | a walk in key order, holding a node and an index | values writable, keys only to free them | as `Map`'s; built: `ordered::Iter`, which climbs through the nodes' parent links, and `iter_from(key)` and `iter_from_mut(key)` start a walk at the first key not less than `key`, which is how a range is read (plan std-ordered-map) |
 | bit set | a walk whose `next(&i)` writes the next set bit's index to `i` and returns true, then false | none | its elements have no address; built: `bitset::Iter`, in `map::Iter`'s shape (plan std-bit-set), `bool next(size_t *out)` since plan std-bitset-walk-speed |
+| directory | `fs::Dir`, its own walk, `bool next(Entry *out)` | none | names valid until the next step; built: plan std-path-and-fs |
 | command-line arguments (`std::cli`) | `Args` itself, from `Args::make(argc, argv)`; `next(&arg)` writes each `Arg` and returns true, then false | none | an `Arg` has no address; `value()` and `rest()` take arguments out of the walk (plan std-cli) |
 
 ## Known gaps
