@@ -29,12 +29,17 @@ a descriptor that C code opened without close-on-exec, which Rust's and Go's chi
 and its zero value is no child, which no call passes to `waitpid` or `kill`, where 0 would mean the whole process
 group.
 
-**Cost.** A spawn costs the search, a `stat` and an `access` per `PATH` candidate, about a microsecond against the
-spawn's 440. Then one allocation, which holds the argument pointers and their bytes with null bytes, an `fflush` of C's
-streams, and `posix_spawn`. `run` adds a `waitpid`. `env` walks the environment with a `strncmp` per entry and copies
-nothing, so a name of any length works. `set_env` and `unset_env` cost one allocation of their texts, then `setenv`'s
-or `unsetenv`'s own. `cpu_count` is a `sysconf`, which reads `/sys/devices/system/cpu/online`. `Status`'s methods are a
-few instructions on the wait status.
+**Cost.** A spawn checks each `PATH` candidate, or the file a name with a `/` gives, with a `stat` and an `access`. For
+the file it runs, that takes about 4 to 8 µs of the 470 µs of starting `/bin/true` and waiting for it. The spawn then
+makes one allocation, which holds the argument pointers and their bytes with null bytes. It flushes C's streams with
+`fflush` and calls `posix_spawn`. The child closes the descriptors from 3 up, which adds at most about 2 µs. The check
+and the closing make up what `os::run` takes beyond Rust's `Command::status`, within the spread
+([Limits](../performance/limits.md)).
+
+`run` adds a `waitpid`. `env` walks the environment with a `strncmp` per entry and copies nothing, so a name of any
+length works. `set_env` and `unset_env` cost one allocation of their texts, then `setenv`'s or `unsetenv`'s own.
+`cpu_count` is a `sysconf`, which reads `/sys/devices/system/cpu/online`. `Status`'s methods are a few instructions on
+the wait status.
 
 **Not chosen.**
 
