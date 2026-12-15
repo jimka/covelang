@@ -860,10 +860,12 @@ private:
             for (const Use &use : order) {
                 const auto &[t, lines] = uses.at(use);
                 std::string head = format(t.at) + ": " + t.kind + ' ' + qualified(t) + ": ";
-                std::string unfollowed = t.kind == "macro" ? "the calls in its expansion are not followed"
-                                                           : "the functions it points to are not followed";
-                std::string through = (t.kind == "macro" ? "calls on " : "calls through it on ") + line_list(lines) +
-                                      ": " + unfollowed;
+                // A macro whose value can be called, as glibc's `sa_handler`, is called through, as a pointer is.
+                bool expanded = t.kind == "macro" && !_index.callable.contains(use.first);
+                std::string unfollowed = expanded ? "the calls in its expansion are not followed"
+                                                  : "the functions it points to are not followed";
+                std::string through =
+                    (expanded ? "calls on " : "calls through it on ") + line_list(lines) + ": " + unfollowed;
                 _out << "  "
                      << (use.second != "call" ? head + use_text(use.second, lines)
                          : is_function(t)     ? declaration_line(t)

@@ -70,6 +70,7 @@ struct Field {
     CPlace c_place{};          // where a header declares a C member, for cove check --index; empty for a Cove one
     CPlace c_type_place{};     // a C member's type's declaration, as CName::type_place
     TagInfo *anonymous = nullptr;  // the C11 anonymous member it was flattened from, the outermost one; else null
+    bool is_macro = false;  // a C member an object-like macro replaces, at the macro's place (Checker::macro_member)
 };
 
 enum class FieldsState : uint8_t { NotBuilt, Building, Built };
@@ -187,6 +188,12 @@ public:
     /** Every tag made so far, Cove's and the headers'. */
     std::deque<TagInfo> &tags() { return _tags; }
 
+    /**
+     * `field`, a member no tag holds (a swizzle's or a member macro's), kept as long as the table, so that Expr::field
+     * still points to it when cove check --index reads it after type checking.
+     */
+    const Field *keep_field(Field field) { return &_fields.emplace_back(std::move(field)); }
+
     /** Make `sym` the symbol of the C tag `tag`, which `tag_for_symbol(sym)` then returns (spec 3.7). */
     void attach_symbol(TagInfo &tag, const Symbol &sym);
 
@@ -226,6 +233,7 @@ private:
 
     std::deque<SemType> _types;
     std::deque<TagInfo> _tags;
+    std::deque<Field> _fields;  // keep_field's, in place
     const SemType *_nullptr = nullptr;
     std::unordered_map<BuiltinKind, const SemType *> _builtins;
     std::map<std::tuple<SemKind, uint8_t, BuiltinKind, const SemType *, std::vector<const SemType *>, bool, TagInfo *,

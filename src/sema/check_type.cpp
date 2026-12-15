@@ -725,7 +725,7 @@ MemberLookup Checker::lookup_unpromoted(TagInfo &tag, const Ident &member, bool 
 
     const CName *macro = tag.def == nullptr ? replacing_macro(_program, *_module, member, called)
                                             : nullptr;
-    const Field *field = macro != nullptr && !macro->function_like ? macro_member(tag, member) : nullptr;
+    const Field *field = macro != nullptr && !macro->function_like ? macro_member(tag, member, *macro) : nullptr;
 
     if (field != nullptr) {
         return MemberLookup{.outcome = MemberLookup::Outcome::Field, .field = field};
@@ -739,11 +739,13 @@ MemberLookup Checker::lookup_unpromoted(TagInfo &tag, const Ident &member, bool 
 }
 
 /**
- * The member `member` of the C struct or union `tag` that a macro replaces, as C types it at the use (spec 2.4):
- * `__typeof__((((struct stat *)0)->st_mtime))`, kept in `_macro_members`, of a type Cove cannot tell, with the reason,
- * when C gives it none; null when libclang cannot be asked.
+ * The member `member` of the C struct or union `tag` that the macro `macro` replaces, as C types it at the use (spec
+ * 2.4): `__typeof__((((struct stat *)0)->st_mtime))`, kept by the type table (keep_field), of a type Cove cannot
+ * tell, with the reason, when C gives it none; null when libclang cannot be asked. It is the macro, at the macro's
+ * place, which the use means, so the index records the use as the macro's, by its name, and hover shows the macro's
+ * doc statement.
  */
-const Field *Checker::macro_member(TagInfo &tag, const Ident &member) {
+const Field *Checker::macro_member(TagInfo &tag, const Ident &member, const CName &macro) {
     std::string record = c_declaration(_types.pointer_to(_types.tag_type(tag)), "");
     std::string snippet = "void __cove_value__(void) {\n    __typeof__((((" + record + ")0)->" + member.name +
                           ")) *__cove_result__;\n}\n";
@@ -759,7 +761,8 @@ const Field *Checker::macro_member(TagInfo &tag, const Ident &member) {
                               : _types.untold("libclang reports \"" + answer->problem + "\" for the member macro '" +
                                               member.name + "' of '" + tag.name + "'");
 
-    return &_macro_members.emplace_back(Field{.name = member.name, .type = type});
+    return _types.keep_field(Field{.name = member.name, .type = type,
+                                   .c_place = {macro.file, macro.line, macro.col, macro.doc}, .is_macro = true});
 }
 
 /**

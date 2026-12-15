@@ -1584,12 +1584,14 @@ vscode.workspace.textDocuments = [];
 // each an item that says why it is not followed; what a body passes on, an item for the function and how.
 const hier = `${process.cwd()}/hier`;
 fs.mkdirSync(hier, { recursive: true });
-fs.writeFileSync(`${hier}/macros.h`, '#define CALL(f) f(1)\n#define BAD(f) (f)->x\n#define CAT(x, y) x##y\n');
+fs.writeFileSync(`${hier}/macros.h`, '#define CALL(f) f(1)\n#define BAD(f) (f)->x\n#define CAT(x, y) x##y\n' +
+    'extern int (*hook)(int);\n#define GP hook\n');
 fs.writeFileSync(`${hier}/calls.cove`, ['import c "macros.h";\n// CALL, BAD and CAT are macros.h\'s.',
     'static int\ntwice(int x) {\n    return 2 * x;\n}\n',
     'int (*g)(int) = twice;\n', 'int main() {\n    int (*fp)(int) = &twice;\n    int n = twice(1);\n\n' +
     '    n = n + fp(1) + CALL(fp) + CALL(twice) + BAD(twice);\n\n    return n + g(0);\n}\n',
-    '// CAT pastes its arguments.\n\nint odd(void) {\n    return CAT(a, b).x;\n}\n'].join('\n'));
+    '// CAT pastes its arguments.\n\nint odd(void) {\n    return CAT(a, b).x;\n}\n',
+    '// GP is macros.h\'s, the pointer `hook`.\n\nint via(void) {\n    return GP(3);\n}\n'].join('\n'));
 const hierFile = `${hier}/calls.cove`;
 const hierStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
 hierStore.update(checkTarget(hierFile), childProcess.execFileSync(process.env.COVE, ['check', '--index', 'calls.cove'],
@@ -1613,6 +1615,10 @@ assert.deepStrictEqual(navigators.calls.provideCallHierarchyOutgoingCalls(naviga
     'twice int (int) [12:13, 14:37]',
     'twice passes it to a macro: what the expansion does with it is not followed [14:50]',
     'twice takes its address: calls through that pointer are not followed [11:23]']);
+// An object-like macro whose value can be called is called through, as a pointer is.
+assert.deepStrictEqual(navigators.calls.provideCallHierarchyOutgoingCalls(navigators.calls.prepareCallHierarchy(
+    ...hierAt(27, 5))).map(c => `${c.to.name} ${c.to.detail} [${ranged(c.fromRanges)}]`), [
+    'GP calls through this pointer: the functions it points to are not followed [28:12]']);
 // Hover shows a declaration's lines from its first to its signature's last, `static int` above the name included;
 // a function-like macro's call its type, or why Cove cannot tell it.
 const hierHover = (line, column) => hoverer.provideHover(...hierAt(line, column)).contents.value;
@@ -1620,6 +1626,8 @@ assert.ok(hierHover(12, 13).startsWith('\n```cove\nstatic int\ntwice(int x)\n```
 assert.ok(hierHover(14, 21).endsWith('Type of this call: `int`'), hierHover(14, 21));
 assert.ok(hierHover(22, 12).endsWith("Cove cannot tell this call's type: libclang reports " +
     '"use of undeclared identifier \'ab\'" for this call of \'CAT\' with stand-ins for its arguments'), hierHover(22, 12));
+// A call through an object-like macro whose value can be called has the value's type, as any other use.
+assert.ok(hierHover(28, 12).endsWith('\n\nType: `int (int) *`'), hierHover(28, 12));
 // Go to Type Definition by a declaration's type line, through a typedef's name, for a macro's call by its type and
 // from `self`, of an impl on a pointer to a typedef, to the typedef the impl's head names, as from `b`; Go to
 // Implementation on a struct finds the impl on a typedef of a pointer to it, and on a function used before its

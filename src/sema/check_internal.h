@@ -516,7 +516,7 @@ private:
     MemberLookup lookup_at_depth(const std::vector<ComposedStruct> &level, const std::string &name);
     std::vector<ComposedStruct> next_depth(const std::vector<ComposedStruct> &level, const TagInfo &root);
     MemberLookup lookup_unpromoted(TagInfo &tag, const Ident &name, bool called, const Symbol *hidden);
-    const Field *macro_member(TagInfo &tag, const Ident &name);
+    const Field *macro_member(TagInfo &tag, const Ident &name, const CName &macro);
 
     // check_compose.cpp: composed fields and designated initializers (spec 5.1, 5.5)
     void check_composed_fields(const TagDecl &tag);
@@ -658,14 +658,8 @@ private:
     /** True while the checker checks the expressions of an `[[inline]]` statement. */
     bool _in_inline_statement = false;
 
-    /** The fields swizzle_member returns, one per swizzle checked; a deque keeps them in place (spec 7.11). */
-    std::deque<Field> _swizzles;
-
     /** The type of each prefix of a character constant in each module, as libclang gives it (prefixed_character_type). */
     std::map<std::pair<const Module *, std::string>, const SemType *> _prefixed_types;
-
-    /** The C members that macros replace, as macro_member types them, one per use; a deque keeps them in place. */
-    std::deque<Field> _macro_members;
 
     /** While decide_enum_types runs, each Cove enum with a body not decided yet, with its module (decide_enum). */
     std::unordered_map<TagInfo *, const Module *> _open_enums;

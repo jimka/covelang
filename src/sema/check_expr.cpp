@@ -1967,9 +1967,7 @@ MemberLookup Checker::swizzle_member(Expr *member, const SemType *vector) {
 
     const SemType *lane = vector->base;
     const SemType *field = letters.size() == 1 ? lane : _types.vector(lane, static_cast<uint8_t>(letters.size()));
-    _swizzles.push_back(Field{letters, field});
-
-    return MemberLookup{.outcome = MemberLookup::Outcome::Field, .field = &_swizzles.back()};
+    return MemberLookup{.outcome = MemberLookup::Outcome::Field, .field = _types.keep_field(Field{letters, field})};
 }
 
 /**

@@ -386,7 +386,11 @@ function hoverAt(document, position) {
         text.appendCodeblock(record.key, 'cove');
     }
 
-    if (record.kind === 'macro' && record.access === 'call') {
+    // A call of a macro whose value can be called, as glibc's `sa_handler`, calls through that value, which `detail`
+    // types, as any other use's; a function-like macro's call has the call's type.
+    const calledThrough = target && found.index.callables.has(placeKey(target));
+
+    if (record.kind === 'macro' && record.access === 'call' && !calledThrough) {
         text.appendMarkdown(why ? `\n\nCove cannot tell this call's type: ${why}`
             : record.detail ? `\n\nType of this call: \`${record.detail}\`` : '');
     } else if (record.detail && record.role === 'use' && record.kind !== 'function' && record.kind !== 'method') {
