@@ -662,7 +662,8 @@ function declarationOf(lines, first, last = first, doc = undefined) {
 /**
  * The text of a doc comment of `lines` at `doc`, its range (parseIndex's `docs`), each line without its markers and
  * indentation, but a line inside a fence, from a line starting with three backticks to the next line of three alone,
- * without only its marker and the space after it, so that code keeps its indentation; '' for none.
+ * without only its marker and the space after it, so that code keeps its indentation; '' for none. A `Cost:` label line
+ * outside a fence ends with two spaces, Markdown's hard line break, so hover shows the label on its own line.
  */
 function docOf(lines, doc) {
     if (!doc) {
@@ -678,9 +679,10 @@ function docOf(lines, doc) {
         const bare = line.trim().replace(MARKERS, '');
         const trimmed = bare.trim();
         const kept = fence && trimmed !== '```' ? bare.trimEnd() : trimmed;
+        const label = !fence && kept === 'Cost:';    // a hard line break follows, so the label stands on its own line
         fence = fence ? trimmed !== '```' : trimmed.startsWith('```');
 
-        return kept;
+        return label ? 'Cost:  ' : kept;
     }).join('\n').trim();
 }
 

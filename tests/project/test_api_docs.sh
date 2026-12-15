@@ -213,6 +213,9 @@ cat >"$root/lib/top.cove" <<'COVE'
  *
  * Returns:
  * - `int`: 1.
+ *
+ * Cost:
+ * A return of 1.
  */
 int one(void) { return 1; }
 COVE
@@ -250,6 +253,8 @@ grep -qxF '    return a < b;    // see `Point::sum`' "$page"
 # is its own, not its values'.
 [ "$(grep -A8 -xF 'A shape.' "$page")" = $'A shape.\n\nFields:\n\n- [`int kind`](#Shape.kind): which\n- [`int radius`](#Shape.radius): round\n- [`int side`](#Shape.side): square\n- [`pair` (`struct <anonymous>`)](#Shape.pair): two' ]
 [ -z "$(grep -F 'Shape.a' "$page")" ]
+# A Cost: label ends with a hard line break, directly above its text, so that it stands on its own line.
+[ "$(grep -A1 -xF 'Cost:  ' "$root/docs/api/top.md")" = $'Cost:  \nA return of 1.' ]
 [ "$(grep -A5 -xF 'which way to turn' "$page")" = $'which way to turn\n\nValues:\n\n- [`LEFT`](#LEFT) = 0\n- [`RIGHT`](#RIGHT) = 1' ]
 [ "$(grep -A2 -xF 'int *p = nullptr;' "$page")" = $'int *p = nullptr;\n\nbool less(int a, int b) {' ]
 # A signature keeps its attributes, a code span may hold `<` across lines, and a page links each name it passes on.

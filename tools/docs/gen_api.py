@@ -61,6 +61,8 @@ NOT_MARKDOWN: re.Pattern[str] = re.compile(r"[<>*]|^(?:#|[-+] |\d+[.)] )", re.MU
 FENCED: re.Pattern[str] = re.compile(r"^```\S.*?^```$", re.MULTILINE | re.DOTALL)
 # The labels of the sections whose paragraph is a list (docs/conventions.md, A function's doc comment).
 SECTIONS: tuple[str, ...] = ("Parameters:", "Returns:")
+# The label of a function's cost, a paragraph directly below it (docs/conventions.md, A function's doc comment).
+COST: str = "Cost:"
 # An item of a section's list: `- `, its label as a code span, then `:`; group 1 is the label.
 ITEM: re.Pattern[str] = re.compile(r"^- `([^`]+)`:")
 # What a function's name line holds before the name besides its return type: attributes and specifiers.
@@ -346,7 +348,8 @@ def with_breaks(text: str) -> str:
     """
     Return a doc text with an empty line before each list and each fence that follows a line of text, which
     Python-Markdown, rendering the site, needs to see them; VS Code's markdown-it does not. A line belongs to a list
-    from a `- ` line to the next empty line.
+    from a `- ` line to the next empty line. A `Cost:` label line outside a fence ends with two spaces, a hard line
+    break, so that the label stands on its own line.
 
     >>> with_breaks("Parameters:\\n- `n`: the bytes\\n- `m`: more")
     'Parameters:\\n\\n- `n`: the bytes\\n- `m`: more'
@@ -356,6 +359,10 @@ def with_breaks(text: str) -> str:
     'Example:\\n\\n```cove\\nx();\\n- y\\n```'
     >>> with_breaks("A point.\\n\\nOn the plane.")
     'A point.\\n\\nOn the plane.'
+    >>> with_breaks("Returns:\\n- `int`: a\\n\\nCost:\\nO(1).")
+    'Returns:\\n\\n- `int`: a\\n\\nCost:  \\nO(1).'
+    >>> with_breaks("Example:\\n```cove\\nCost:\\n```")
+    'Example:\\n\\n```cove\\nCost:\\n```'
     """
     lines: list[str] = []
     fence = in_list = False
@@ -368,7 +375,7 @@ def with_breaks(text: str) -> str:
             fence = line.startswith("```")
 
         in_list = not fence and bool(line) and (in_list or line.startswith("- "))
-        lines.append(line)
+        lines.append(line + "  " if line == COST and not fence else line)  # a hard break, so the label stands alone
 
     return "\n".join(lines)
 

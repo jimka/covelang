@@ -680,6 +680,9 @@ for (const [lines, range, doc] of [
     // A fence's lines lose only their marker and the space after it, so code keeps its indentation; others are trimmed.
     [['/**', ' * Appends a value.', ' *     return false;', ' * ```cove', ' * if (x) {', ' *     return false;', ' * }',
         ' * ```', ' */'], [0, 0, 8, 3], 'Appends a value.\nreturn false;\n```cove\nif (x) {\n    return false;\n}\n```'],
+    // A `Cost:` label outside a fence ends in a hard line break, so hover shows it on its own line; inside one it is code.
+    [['/**', ' * Pops.', ' *', ' * Cost:', ' * O(1).', ' * ```cove', ' * Cost:', ' * ```', ' */'], [0, 0, 8, 3],
+        'Pops.\n\nCost:  \nO(1).\n```cove\nCost:\n```'],
 ]) {
     const [line, character, endLine, end] = range;
     assert.strictEqual(docOf(lines, { line, character, endLine, end }), doc, lines.join(' | '));
