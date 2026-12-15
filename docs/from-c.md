@@ -43,11 +43,11 @@ int main(void) {
 }
 ```
 
-Generate the C, then compile it with your own files. With several modules, run `cove emit` on one that imports the others, directly or not, so that one run writes them all: a run replaces the files the previous run wrote in that directory. The generated C needs C23 and is written for clang's reading of the headers, so compile it with clang 20, `clang -std=c2x`, and `-Wno-psabi` if it passes vectors of 32 bytes or more by value without AVX:
+Generate the C, then compile it with your own files. With several modules, run `cove emit` on one that imports the others, directly or not, so that one run writes them all: a run replaces the files the previous run wrote in that directory. The generated C needs C23 and is written for clang's reading of the headers, so compile it with clang 20, `clang -std=c2x -D_DEFAULT_SOURCE`, and `-Wno-psabi` if it passes vectors of 32 bytes or more by value without AVX:
 
 ```sh
 cove emit geo.cove -d build/cove
-clang -std=c2x -I build/cove main.c build/cove/*.c -o prog
+clang -std=c2x -D_DEFAULT_SOURCE -I build/cove main.c build/cove/*.c -o prog
 ```
 
 **Move the build to Cove.** When most of the code is Cove, run `cove init` to create a project ([building programs](build/projects.md#creating-a-project)) and keep the remaining C as a library. A Cove module reaches it through its header, and `link` names the library:
@@ -164,6 +164,7 @@ Cove holds a fixed list of C23 ([the rationale](rationale/supported-c.md) explai
 | `#define MAX(a, b) ((a) > (b) ? (a) : (b))` | An `inline` function, or a generic for several types | [spec 2.4](spec/2-modules.md#24-c-headers-and-the-preprocessor) |
 | `#define u8 unsigned char` | `typedef unsigned char u8;` | [spec 2.4](spec/2-modules.md#24-c-headers-and-the-preprocessor) |
 | `#define _GNU_SOURCE` at the top of the file, or another feature-test or configuration macro | `-D_GNU_SOURCE` in `cflags` | [spec 2.4](spec/2-modules.md#24-c-headers-and-the-preprocessor) |
+| `#define _DEFAULT_SOURCE` or `#define _POSIX_C_SOURCE 200809L` at the top of the file | Nothing: Cove passes `-D_DEFAULT_SOURCE` | [spec 2.4](spec/2-modules.md#24-c-headers-and-the-preprocessor) |
 | A macro that has to stay a macro, an `#undef`, or `#pragma push_macro` and `pop_macro` | The same lines in a C header, brought in with `import c` | [spec 2.4](spec/2-modules.md#24-c-headers-and-the-preprocessor) |
 | `q.at(1)`, a member call that a header's function-like macro replaces, as `#define at(i) v[i]` | What the macro expands to, `q.v[1]`; or `(q.at)(1)` for a member `at` the macro hides | [spec 2.4](spec/2-modules.md#24-c-headers-and-the-preprocessor) |
 

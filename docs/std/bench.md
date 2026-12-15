@@ -108,8 +108,7 @@ of a comparison adds its median as a multiple of the first's: here `memchr` take
   of count <n> took <t> ns, though a calibration sample of that count took 10 ms or more`. A slow first iteration does
   that: its one-iteration sample ends calibration at a count of 1.
 - In a comparison whose first variant has no time or is too short to time, the second prints no multiple of it.
-- **The clock** is C11's `timespec_get` with `TIME_UTC`, which has nanosecond resolution. Under `-std=c2x` glibc
-  hides `clock_gettime` and `CLOCK_MONOTONIC`.
+- **The clock** is C11's `timespec_get` with `TIME_UTC`, which has nanosecond resolution.
 
 ## Writing a benchmark
 

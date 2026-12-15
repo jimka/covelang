@@ -30,6 +30,8 @@ int main(void) {
 
 **Why.** The point of Cove is that C libraries keep working, so a header has to be usable as it is. Cove reads it with libclang and the C compiler's flags, instead of guessing from the text. That gives the types that `.` and must-use need. A macro that stands for a value has that value's type, so `stdout.x` is `stdout->x`.
 
+Cove compiles with `-D_DEFAULT_SOURCE`. Under `-std=c2x`, glibc declares only ISO C's names, so `clock_gettime`, `O_CLOEXEC` and `fileno` were missing: std declared `fileno`, `flockfile` and `funlockfile` in Cove, and `std::bench` used `timespec_get` in place of `clock_gettime`. A flag reaches libclang and clang alike and comes before the user's, so `-U_DEFAULT_SOURCE` still removes it.
+
 In your own modules, a header makes visible only what it declares, not what it includes: `stdio.h` does not bring `size_t`. So the imports of a file say what it uses. `c_visibility = "transitive"` gives C's meaning back. Every `#include` counts, also one that an include guard skips. So what a header makes visible does not depend on which module included a shared sub-header first. A header may repeat a declaration under its own `#if`, as glibc repeats `off_t`, and that makes the declaration visible too. Cove reads such a header once more alone, so what a header makes visible does not depend on what was read before it.
 
 The generated C of each module holds its own C file only: the headers of its imports at any depth, and its own headers. So the macros of a header reach only the modules that import it, and what Cove reads for a module is exactly what the C compiler sees for it. A name or tag in that C that the module cannot see still works, typed, with a warning that says which module to import.
@@ -40,7 +42,7 @@ A type that Cove does not model keeps its C spelling, so a question can write a 
 
 **Cost.** Reading headers is compile time: about 37 ms for `std::libc` in plan `cold-header-reads`'s measurements (2026-11-19, libclang 18, WSL2 on 10 cores). A cache keeps the result, and the next build reads the cache instead. Each distinct module C file is one more parse when the cache cannot be used; most modules share one. A type definition is in the types header of its import cycle. So changing it compiles again only the modules whose C includes that header.
 
-The address probe adds a line per object-like macro to the probe parse. Each mocked C function costs one question, kept in the answers cache. With `-D` or `-U` flags, every module has a C file, which the modules without headers share. A file's names are kept once per header line that reaches it. That makes the header cache of `tests/std` 8% larger and its warm check about 2% slower. When the files of a header test another header's macro, Cove parses that header twice more, alone, once a run. That adds about 0.2 s, 1.3%, to a cold `cove check --tests` of `tests/std`; a warm build reads the result from the cache.
+The address probe adds a line per object-like macro to the probe parse. Each mocked C function costs one question, kept in the answers cache. Cove's `-D_DEFAULT_SOURCE` gives every module a C file, which the modules without headers share. A file's names are kept once per header line that reaches it. That makes the header cache of `tests/std` 8% larger and its warm check about 2% slower. When the files of a header test another header's macro, Cove parses that header twice more, alone, once a run. That adds about 0.2 s, 1.3%, to a cold `cove check --tests` of `tests/std`; a warm build reads the result from the cache.
 
 **Not chosen.**
 
@@ -50,3 +52,5 @@ The address probe adds a line per object-like macro to the probe parse. Each moc
 - One tag per name for the whole program: a module whose C file only declares a tag would use members its C never sees. With two definitions, Cove would have to guess which one.
 - Supporting gcc as well: two C implementations answer differently (research/c-oracle.md, §3.3), and every answer would need the build's compiler to confirm it.
 - Reading each module's own headers together, without the headers of its imports: every module with the same headers shares one C file. A header read alone answers for every module and C file that includes it, also inside one module, for `export c`.
+- `#define _DEFAULT_SOURCE` first in the generated C: a `-include` flag, or a C file of the user's that includes `stdio.h` before a Cove header, reads the headers before it, and `-U_DEFAULT_SOURCE` could not remove it. The C needs `-std=c2x` on its command anyway.
+- `_GNU_SOURCE` by default: GNU's names go beyond POSIX, and std declares the few it uses (`memrchr`).

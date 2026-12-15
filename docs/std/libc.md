@@ -14,6 +14,10 @@ module hides, such as `libc::remove` (spec 2.5).
   (`asserts`, [building programs](../build/projects.md#coveproject)), and `--cflag -DNDEBUG` does for any build. A failed
   `assert` in Cove code prints its place, the Cove function and the condition as written, then aborts: `v.at(0)` on an
   empty `List` prints `.../std/list.cove:247: at: assertion failed: i < self._len` ([spec 7.4](../spec/7-4-lowering.md)).
+- Cove compiles with `-D_DEFAULT_SOURCE`, so with glibc these headers also declare POSIX's additions, such as
+  `stdio.h`'s `fileno` and `time.h`'s `clock_gettime`
+  ([the compile commands](../build/compiling.md#the-compile-commands)). GNU's own, such as `memrchr`, need
+  `--cflag -D_GNU_SOURCE`.
 
 ## Topics
 

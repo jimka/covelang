@@ -139,10 +139,9 @@ Returns:
 Cost:  
 C's `memrchr`, whose cost the C library decides.
 
-A GNU and BSD extension, which glibc and musl have and which `-std=c23` hides, so it is declared here, as
-[`std::posix::io`](../../posix/io.md) declares `fileno`.
+A GNU and BSD extension, which glibc and musl have and which `_DEFAULT_SOURCE` leaves hidden, so it is declared here.
 
-[lib/std/string/search/portable.cove:264](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L264)
+[lib/std/string/search/portable.cove:263](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L263)
 
 ## <a id="rfind_pair"></a>`rfind_pair`
 
@@ -172,7 +171,7 @@ lane equality tests, a conversion of the lane mask to bits, a shift and an OR, t
 [`same_bytes`](#same_bytes) for each start whose pair matches. Each of the first starts, fewer than 64, costs a byte compare, and
 [`same_bytes`](#same_bytes) where it matches.
 
-[lib/std/string/search/portable.cove:317](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L317)
+[lib/std/string/search/portable.cove:316](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L316)
 
 ## <a id="find_any"></a>`find_any`
 
@@ -200,4 +199,4 @@ lane equality tests and two ORs, then a conversion of the lane mask to bits; bel
 More: a pass over the `n` bytes of `set` that builds a 32-byte bitmap, then a load, two shifts, two masks and a test
 per byte of text.
 
-[lib/std/string/search/portable.cove:394](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L394)
+[lib/std/string/search/portable.cove:393](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L393)
