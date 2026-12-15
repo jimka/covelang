@@ -16,6 +16,7 @@ The user's decisions of 2026-12-03:
 - `??=` is left off the list without deciding it, as spec section 9 keeps it open.
 - `u8` string literals and character constants are on the list with their C23 meaning, `unsigned char` elements and value (user decision, 2026-12-04, replacing the rejection of 2026-12-03, made while clang 18, which typed them otherwise, was a compiler; string-literals-as-str.md).
 - A header macro that folds a `const` variable (`#define N (n + 0)` with `static const int n = 4;`) counts as a constant length, so a VLA made that way is not reported; recorded as a known gap, not fixed.
+- The lexer checks constants by hand-written scanning, not `std::regex`, so the port of the compiler to Cove meets plain code and std gets no regex module for it; once that swap has given every input the old answer, three faults of the old patterns are fixed in a step of their own: a hexadecimal floating constant without a digit, as `0xp1`, is an error, a `\u` or `\U` of too few digits in a character constant is an error, and a backslash-newline in a character constant brings no second error (user decision, 2026-12-15).
 
 ## Plan choices
 
@@ -28,6 +29,7 @@ Not the user's; open to change (`plans/implemented/supported-c.md`, 2026-12-03):
 - An array length is judged by C23 6.6's operand rules in the checker, each name by what resolution bound it to (`length_operand`): a function-like macro's call, a name only the C compiler knows and a header macro Cove has no value for, neither addressable nor with effects, warn that Cove cannot tell.
 - Parentheses around a declarator's name are reported only where the declarator must name, so a parameter's `int (T)` stays a function type.
 - `auto` with a type is an error; after `auto`, a name is the declarator's unless it is a type, which also lets a file-scope `auto x = 1;` parse.
+- A universal character name of too few digits in any character constant, not only a `u8` one, is Cove's own error, checked before the `u8` and several-characters checks, while other invalid escapes, as `'\q'`, `'\8'` and `'\x'`, stay the C compiler's; a character constant is judged, and quoted, with its backslash-newlines joined (`plans/implemented/lexer-constant-scanning.md`, 2026-12-15).
 
 ## Known gaps
 
@@ -39,5 +41,4 @@ Not the user's; open to change (`plans/implemented/supported-c.md`, 2026-12-03):
 - A `#pragma` inside a function body is passed to C unchecked.
 - Where a `#pragma` stands is judged on the lines the build keeps, as the parser decides it, so a file-scope `#pragma` under an `#if` the build skips is not reported until a build keeps it (stopping rule: an exact verdict across configurations needs a brace walk over every line, and cannot tell where conditionals unbalance the braces).
 - An array length that C23 6.6 allows but Cove's operand rules do not follow is a false error: a cast of a floating constant, `int a[(int)(2.5)];`, and a member of a `constexpr` struct, `int a[s.n];` (review of supported-c; rare, left by the 2026-12-03 stopping rule).
-- The lexer's number check accepts some forms C23 6.4.4 does not, as `0xp3`, which the C compiler then rejects (review of supported-c; left by the 2026-12-03 stopping rule).
 - `__complex__` and `__typeof_unqual__` are not in the table of rejected words, so they reach the C compiler as written rather than giving Cove's error (review of supported-c; left by the 2026-12-03 stopping rule).
