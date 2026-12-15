@@ -104,7 +104,7 @@ These are thin wrappers over libc and POSIX in the style of `std::io`. POSIX com
 
 | Module | Contents | Build or bind |
 |---|---|---|
-| `std::fs`, `std::path` | Directories, file metadata, path joining and splitting. Built: `std::path`, and `std::fs`'s metadata, `Dir`, `open` for an `io::Fd`, whole files, `create_dir_all`, `remove_all`, `absolute`, `canonical`, links and temporary files (`plans/implemented/std-path-and-fs.md`), beside `remove` and `rename` (`plans/implemented/std-path-conventions.md`). | Build |
+| `std::fs`, `std::path` | Directories, file metadata, path joining and splitting. Built: `std::path`, and `std::fs`'s metadata, `Dir`, `open` for an `io::Fd`, whole files, `create_dir_all`, `remove_all`, `absolute`, `canonical`, links and temporary files (`plans/implemented/std-path-and-fs.md`); `path::normalize` faster than Zig's `resolveAllocPosix` by the loop of Go's `path.Clean` (`plans/implemented/std-path-normalize-speed.md`), beside `remove` and `rename` (`plans/implemented/std-path-conventions.md`). | Build |
 | `std::os` | Environment variables, process exit, spawning a process (`posix_spawn`). Built: plan std-os (`plans/implemented/std-os.md`): `spawn`, `run`, the waits, signals, `exec`, `fork`, `env`, `set_env`, `find_program` and `cpu_count`. | Build |
 | `std::time` | A monotonic clock, durations, calendar time, ISO 8601 formatting and parsing. `std::time` has the monotonic clock and durations (`plans/implemented/std-time-clock.md`); calendar time and ISO 8601 are to come. | Build |
 | `std::random` | A seedable generator (PCG or xoshiro), operating system entropy (`getrandom`) | Build |
