@@ -41,6 +41,9 @@ impl Point {
      *
      * Returns:
      * - `int`: the sum.
+     *
+     * Cost:
+     * O(1).
      */
     int sum() const { return self.x + self.y; }
 
@@ -52,6 +55,9 @@ impl Point {
      *
      * Returns:
      * - `Point`: the product.
+     *
+     * Cost:
+     * O(1).
      */
     Point scaled(int k) const { return (Point){ self.x * k, self.y * k }; }
 }
@@ -62,6 +68,9 @@ impl Point {
      *
      * Returns:
      * - `int`: the difference.
+     *
+     * Cost:
+     * O(1).
      */
     int diff() const { return self.x - self.y; }
 }
@@ -74,6 +83,9 @@ impl Point {
  *
  * Returns:
  * - `int`: twice its sum.
+ *
+ * Cost:
+ * O(1).
  */
 int twice(Point p) { return 2 * p.sum(); }
 
@@ -87,6 +99,9 @@ int twice(Point p) { return 2 * p.sum(); }
  *
  * Returns:
  * - `Point`: the point reached.
+ *
+ * Cost:
+ * O(1).
  *
  * Example:
  * ```cove
@@ -104,6 +119,9 @@ Point step(Point p, int k) { return (Point){ p.x + k, p.y }; }
  *
  * Returns:
  * - `int`: 0.
+ *
+ * Cost:
+ * O(1).
  */
 static int hidden(void) { return 0; }
 
@@ -112,6 +130,9 @@ static int hidden(void) { return 0; }
  *
  * Returns:
  * - `int`: 0.
+ *
+ * Cost:
+ * O(1).
  */
 int _internal(void) { return hidden(); }
 
@@ -137,6 +158,9 @@ trait Area {
      *
      * Returns:
      * - `int`: the area.
+     *
+     * Cost:
+     * O(1).
      */
     int area() const;
 }
@@ -193,6 +217,9 @@ export { Point };
  *
  * Returns:
  * - `Point`: the origin.
+ *
+ * Cost:
+ * O(1).
  */
 Point origin(void) { return (Point){ 0, 0 }; }
 COVE
@@ -317,12 +344,15 @@ stops "holds '-', a list item outside a Parameters: or Returns: section" 'Return
 stops "holds '#'" 'Example:' '# Example' 'Example:'
 
 # Before it writes or checks a page, it checks the layout of every doc comment of lib/, as --doc-format does, and stops
-# with the faults: a function's missing Returns: section, and a module whose first comment is a declaration's, so that
-# it has no module doc comment.
+# with the faults: a function's missing Returns: or Cost: section, and a module whose first comment is a
+# declaration's, so that it has no module doc comment.
 cp "$root/lib/top.cove" top.cove
 sed -i '/^ \* Returns:$/,/^ \* - `int`: 1\.$/d' "$root/lib/top.cove"
 line=$(grep -n '^int one' "$root/lib/top.cove" | cut -d: -f1)
 fails "lib/top.cove:$line: one: no Returns: section, for int" "${gen[@]}" "$COVE"
+cp top.cove "$root/lib/top.cove"
+sed -i '/^ \* Cost:$/,/^ \* A return of 1\.$/d' "$root/lib/top.cove"
+fails "lib/top.cove:$line: one: no Cost: section" "${gen[@]}" "$COVE"
 cp top.cove "$root/lib/top.cove"
 sed -i '1,/^ \*\/$/d' "$root/lib/std/geo.cove"
 fails 'lib/std/geo.cove:1: std::geo: no module doc comment' "${gen[@]}" --check "$COVE"

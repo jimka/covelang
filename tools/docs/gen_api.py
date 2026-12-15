@@ -63,6 +63,8 @@ FENCED: re.Pattern[str] = re.compile(r"^```\S.*?^```$", re.MULTILINE | re.DOTALL
 SECTIONS: tuple[str, ...] = ("Parameters:", "Returns:")
 # The label of a function's cost, a paragraph directly below it (docs/conventions.md, A function's doc comment).
 COST: str = "Cost:"
+# The labels of the function layout's sections, in their order.
+ORDER: tuple[str, ...] = (*SECTIONS, COST)
 # An item of a section's list: `- `, its label as a code span, then `:`; group 1 is the label.
 ITEM: re.Pattern[str] = re.compile(r"^- `([^`]+)`:")
 # What a function's name line holds before the name besides its return type: attributes and specifiers.
@@ -403,8 +405,8 @@ def paragraphs(text: str) -> list[list[str]]:
 
 def labelled_paragraphs(text: str) -> tuple[list[list[str]], list[str]]:
     """
-    Return a doc text's paragraphs, a label line alone, `Parameters:`, `Returns:` or `Example:`, joined to the list or
-    the fence of the paragraph after it, and a fault for each blank line between a label and what it labels.
+    Return a doc text's paragraphs, a label line alone, `Parameters:`, `Returns:`, `Cost:` or `Example:`, joined to the
+    list, the paragraph or the fence after it, and a fault for each blank line between a label and what it labels.
 
     >>> labelled_paragraphs("Example:\\n\\n```cove\\nx();\\n```")
     ([['Example:', '```cove', 'x();', '```']], ['a blank line between Example: and its fence'])
@@ -414,10 +416,12 @@ def labelled_paragraphs(text: str) -> tuple[list[list[str]], list[str]]:
 
     for lines in paragraphs(text):
         label = found[-1][0] if found and len(found[-1]) == 1 else ""
-        joined = label in SECTIONS and lines[0].startswith("- ") or label == "Example:" and lines[0].startswith("```")
+        joined = label in SECTIONS and lines[0].startswith("- ") or label == "Example:" and lines[0].startswith("```") \
+            or label == COST
 
         if joined:
-            faults.append(f"a blank line between {label} and its {'fence' if label == 'Example:' else 'list'}")
+            what = {"Example:": "fence", COST: "text"}.get(label, "list")
+            faults.append(f"a blank line between {label} and its {what}")
             found[-1] += lines
         else:
             found.append(lines)
@@ -534,35 +538,53 @@ def layout_faults(text: str, parameters: list[str], results: list[str], partial:
     for a variadic one, and `Returns:` with an item per result, labelled by its type as the signature writes it. A
     section is a paragraph whose first line is its label; its items are its lines that start with `- `. `partial` is
     for a function of a trait impl, whose doc comment is optional and says only what differs, so each section holds
-    some of the items, in order.
+    some of the items, in order. Then `Cost:`, a label line with a paragraph directly below it, required but for a trait
+    impl's function, after the other sections and before any note.
 
-    >>> append = "Appends `text`.\\n\\nParameters:\\n- `text`: the bytes;\\nmay be empty.\\n\\nReturns:\\n- `Error`: a failure."
+    >>> cost = "\\n\\nCost:\\nO(1)."
+    >>> append = "Appends `text`.\\n\\nParameters:\\n- `text`: the bytes;\\nmay be empty.\\n\\nReturns:\\n- `Error`: a failure." + cost
     >>> layout_faults(append + "\\n\\nSee: [std::string](https://covelang.org/std/string/).", ["text"], ["Error"], False)
     []
-    >>> layout_faults("Removes every element.", [], [], False)
+    >>> layout_faults("Removes every element." + cost, [], [], False)
     []
-    >>> layout_faults("Removes every element.", ["n"], ["Error"], False)
+    >>> layout_faults("Removes every element." + cost, ["n"], ["Error"], False)
     ['no Parameters: section, for n', 'no Returns: section, for Error']
-    >>> layout_faults("F.\\n\\nParameters:\\n- `b`: one\\n- `a`: two", ["a", "b"], [], False)
+    >>> layout_faults("F.\\n\\nParameters:\\n- `b`: one\\n- `a`: two" + cost, ["a", "b"], [], False)
     ['Parameters: names b, a; the function takes a, b']
-    >>> layout_faults("Finds.\\n\\nReturns:\\n- `size_t`: where", [], ["size_t", "bool"], False)
+    >>> layout_faults("Finds.\\n\\nReturns:\\n- `size_t`: where" + cost, [], ["size_t", "bool"], False)
     ['Returns: labels size_t; the signature returns size_t, bool']
-    >>> layout_faults("Adds.\\n\\nReturns:\\n- `Error`: a failure", [], ["error::Error"], False)
+    >>> layout_faults("Adds.\\n\\nReturns:\\n- `Error`: a failure" + cost, [], ["error::Error"], False)
     ['Returns: labels Error; the signature returns error::Error']
-    >>> layout_faults("The element.\\n\\nParameters:\\n- `i`: its index\\n\\nReturns:\\n- `const T *`: it", ["i"], ["const T *"], False)
+    >>> layout_faults("The element.\\n\\nParameters:\\n- `i`: its index\\n\\nReturns:\\n- `const T *`: it" + cost, ["i"], ["const T *"], False)
     []
-    >>> layout_faults("F.\\n\\nParameters:\\n\\n- `n`: the count", ["n"], [], False)
+    >>> layout_faults("F.\\n\\nParameters:\\n\\n- `n`: the count" + cost, ["n"], [], False)
     ['a blank line between Parameters: and its list']
-    >>> layout_faults("F.\\n\\nReturns:\\n- `int`: a\\n\\nParameters:\\n- `n`: b", ["n"], ["int"], False)
+    >>> layout_faults("F.\\n\\nReturns:\\n- `int`: a\\n\\nParameters:\\n- `n`: b" + cost, ["n"], ["int"], False)
     ['Returns: comes before Parameters:']
-    >>> layout_faults("The length.\\n\\nParameters:", [], ["size_t"], False)
+    >>> layout_faults("The length.\\n\\nParameters:" + cost, [], ["size_t"], False)
     ['Parameters: section, but the function takes none', 'no Returns: section, for size_t']
-    >>> layout_faults("Parameters:\\n- `n`: the count", ["n"], [], False)
+    >>> layout_faults("Parameters:\\n- `n`: the count" + cost, ["n"], [], False)
     ['the description is missing']
-    >>> layout_faults("Prints.\\n\\nParameters:\\n- `...args`: the values\\n- `format`: how", ["format", "...args"], [], False)
+    >>> layout_faults("Prints.\\n\\nParameters:\\n- `...args`: the values\\n- `format`: how" + cost, ["format", "...args"], [], False)
     ['Parameters: names ...args, format; the function takes format, ...args']
     >>> layout_faults("", ["n"], [], False)
     ['no doc comment']
+    >>> layout_faults("Removes every element.", [], [], False)
+    ['no Cost: section']
+    >>> layout_faults("Removes every element.\\n\\nCost:\\nA store.", [], [], False)
+    []
+    >>> layout_faults("F.\\n\\nCost:\\n\\nA store.", [], [], False)
+    ['a blank line between Cost: and its text']
+    >>> layout_faults("F.\\n\\nCost: A store.", [], [], False)
+    ['Cost: is a label line, with its text on the line below']
+    >>> layout_faults("F.\\n\\nCost:", [], [], False)
+    ['Cost: has no text']
+    >>> layout_faults("F.\\n\\nCost:\\nA.\\n\\nCost:\\nB.", [], [], False)
+    ['Cost: comes twice']
+    >>> layout_faults("F.\\n\\nCost:\\nO(1).\\n\\nReturns:\\n- `int`: a", [], ["int"], False)
+    ['Cost: comes before Returns:']
+    >>> layout_faults("F.\\n\\nReturns:\\n- `int`: a\\n\\nA note.\\n\\nCost:\\nO(1).", [], ["int"], False)
+    ['a note comes before Cost:']
 
     A function of a trait impl:
 
@@ -576,6 +598,8 @@ def layout_faults(text: str, parameters: list[str], results: list[str], partial:
     ['Parameters: names that; the function takes other']
     >>> layout_faults("Returns:\\n- `int`: a\\n\\nParameters:\\n- `other`: b", ["other"], ["int"], True)
     ['Returns: comes before Parameters:']
+    >>> layout_faults("Cost:\\nA `memcmp`.", ["other"], ["int"], True)
+    []
     """
     if not text:
         return [] if partial else ["no doc comment"]
@@ -585,14 +609,25 @@ def layout_faults(text: str, parameters: list[str], results: list[str], partial:
     items: dict[str, list[str]] = {}
 
     for n, lines in enumerate(found):
-        if lines[0] in SECTIONS:
-            listed = [line for line in lines[1:] if line.startswith("- ")]
-            faults += ["the description is missing"] if n == 0 and not partial else []
-            faults += [f"{lines[0]} comes twice"] if lines[0] in items else []
-            faults += [f"{lines[0]} holds an item with no `label`: {line}" for line in listed if not ITEM.match(line)]
-            items[lines[0]] = [" ".join(match[1].split()) for line in listed if (match := ITEM.match(line))]
+        label = COST if lines[0].startswith(COST) else lines[0]
 
-    faults += ["Returns: comes before Parameters:"] if list(items) == ["Returns:", "Parameters:"] else []
+        if label in ORDER:
+            faults += ["the description is missing"] if n == 0 and not partial else []
+            faults += [f"{label} comes twice"] if label in items else []
+
+        if label in SECTIONS:
+            listed = [line for line in lines[1:] if line.startswith("- ")]
+            faults += [f"{label} holds an item with no `label`: {line}" for line in listed if not ITEM.match(line)]
+            items[label] = [" ".join(match[1].split()) for line in listed if (match := ITEM.match(line))]
+        elif label == COST:
+            faults += [f"{COST} is a label line, with its text on the line below"] if lines[0] != COST else []
+            faults += [f"{COST} has no text"] if lines == [COST] else []
+            after_sections = any(section in items for section in SECTIONS)
+            faults += [f"a note comes before {COST}"] if after_sections and found[n - 1][0] not in SECTIONS else []
+            items[COST] = lines[1:]
+
+    order = list(items)
+    faults += [f"{a} comes before {b}" for a, b in zip(order, order[1:]) if ORDER.index(a) > ORDER.index(b)]
     checks = (("Parameters:", parameters, "names", "the function takes", "the function takes none"),
               ("Returns:", results, "labels", "the signature returns", "the function returns nothing"))
 
@@ -607,6 +642,8 @@ def layout_faults(text: str, parameters: list[str], results: list[str], partial:
             faults.append(f"{label} section, but {empty}")
         elif not (all(item in rest for item in given) if partial else given == wanted):
             faults.append(f"{label} {verb} {', '.join(given) or 'nothing'}; {owner} {', '.join(wanted)}")
+
+    faults += [f"no {COST} section"] if COST not in items and not partial else []
 
     return faults
 
@@ -677,6 +714,8 @@ def part_faults(text: str, kind: str) -> list[str]:
     ['Values: is written by hand; hover lists the values from their comments']
     >>> part_faults("A string.\\n\\nParameters:\\n- `n`: a count", "type")
     ["Parameters: is not a section of a type's doc comment"]
+    >>> part_faults("A string.\\n\\nCost:\\nO(1).", "type")
+    ["Cost: is not a section of a type's doc comment"]
     >>> part_faults("A string.\\n\\nSee: [it](https://covelang.org/std/string/)\\n\\nExample:\\n```cove\\nx();\\n```", "type")
     ['See: comes before Example:']
     >>> part_faults("", "type")
@@ -703,7 +742,7 @@ def part_faults(text: str, kind: str) -> list[str]:
         elif lines[0] in ("Fields:", "Values:"):
             what = lines[0][:-1].lower()
             faults.append(f"{lines[0]} is written by hand; hover lists the {what} from their comments")
-        elif lines[0] in SECTIONS:
+        elif lines[0] in ORDER:
             faults.append(f"{lines[0]} is not a section of a {'module' if module else kind}'s doc comment")
         elif not parts:
             description += lines
