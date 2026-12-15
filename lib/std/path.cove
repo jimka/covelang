@@ -1,0 +1,380 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * Paths as text, with no system call: `file_name`, `parent`, `stem`, `extension` and `without_extension` split a
+ * `Str` into views of it, `strip_prefix` takes a leading directory off, `join` appends a part to a `String`, and
+ * `normalize` removes `.`, `..` and repeated `/` into a new `String`.
+ *
+ * Example:
+ * ```cove
+ * import std::path;
+ *
+ * path::Error object_of(path::String *out, path::Str source) {
+ *     path::Error e = path::join(out, "build");
+ *
+ *     if (!e.failed()) {
+ *         e = path::join(out, path::stem(source));
+ *     }
+ *
+ *     return e.failed() ? e : out.append(".o");
+ * }
+ * ```
+ *
+ * See: [the std::path guide](https://covelang.org/std/path/), [std::path](https://covelang.org/api/std/path/).
+ */
+
+// A path is bytes, split at '/'; nothing here checks that it is UTF-8 or asks the system about it.
+import std::error { Error };
+import std::string { Str, String, NOT_FOUND };
+import std::mem { Allocator };
+import std::libc::stddef { size_t };
+
+// Importers get path::Error, the result of join and normalize, path::Str, the type of every path, and path::String,
+// which join and normalize write.
+export { Error, Str, String };
+
+/**
+ * Takes the next component off the front of a path: leading `/` are dropped, then the bytes up to the next `/` are
+ * the component. A `.` component is skipped, as it names the directory it is in.
+ *
+ * Parameters:
+ * - `rest`: the path not walked yet; it is left starting after the component.
+ *
+ * Returns:
+ * - `Str`: the component, a view of `rest`'s bytes; empty at the end.
+ *
+ * Cost:
+ * O(n) in the bytes taken off `rest`: a compare per byte.
+ */
+static Str next_component(Str *rest) {
+    while (true) {
+        size_t i = 0;
+
+        while (i < rest.len && rest.data[i] == '/') {
+            i++;
+        }
+
+        size_t start = i;
+
+        while (i < rest.len && rest.data[i] != '/') {
+            i++;
+        }
+
+        Str component = rest.slice(start, i);
+        *rest = rest.slice(i, rest.len);
+
+        if (component.len != 1 || component.data[0] != '.') {
+            return component;
+        }
+    }
+}
+
+/**
+ * A path without its trailing `/`, keeping a lone `"/"`, which names the root. Named with '_', since the inline
+ * splitting functions, copied into other modules, call it.
+ *
+ * Parameters:
+ * - `path`: the path.
+ *
+ * Returns:
+ * - `Str`: a view of `path`'s bytes.
+ *
+ * Cost:
+ * O(n) in the trailing `/`: a compare per byte.
+ */
+inline Str _trim_end(Str path) {
+    size_t len = path.len;
+
+    while (len > 1 && path.data[len - 1] == '/') {
+        len--;
+    }
+
+    return path.slice(0, len);
+}
+
+/**
+ * Whether a path starts at the root, with `/`.
+ *
+ * Parameters:
+ * - `path`: the path.
+ *
+ * Returns:
+ * - `bool`: true when its first byte is `/`; false for an empty path.
+ *
+ * Cost:
+ * A compare and a load.
+ */
+inline bool is_absolute(Str path) {
+    return path.len != 0 && path.data[0] == '/';
+}
+
+/**
+ * The last component of a path, after its trailing `/` are trimmed: `"main.cove"` for `"src/main.cove"` and `"b"`
+ * for `"a/b/"`.
+ *
+ * Parameters:
+ * - `path`: the path.
+ *
+ * Returns:
+ * - `Str`: a view of `path`'s bytes; empty for `"/"` and `""`.
+ *
+ * Cost:
+ * An `rfind_byte` over `path`, after the trailing `/` are trimmed.
+ */
+inline Str file_name(Str path) {
+    Str trimmed = _trim_end(path);
+    size_t slash = trimmed.rfind_byte('/');
+
+    return slash == NOT_FOUND ? trimmed : trimmed.slice(slash + 1, trimmed.len);
+}
+
+/**
+ * A path without its last component and the `/` before it: `"src"` for `"src/main.cove"`, `"/"` for `"/a"`. A loop
+ * that climbs to the root ends at `""`.
+ *
+ * Parameters:
+ * - `path`: the path.
+ *
+ * Returns:
+ * - `Str`: a view of `path`'s bytes; empty when there is no parent part, for `"a"` and for `"/"` alike.
+ *
+ * Cost:
+ * An `rfind_byte` over `path`, after the trailing `/` are trimmed, and a pass over the `/` before the last component.
+ */
+Str parent(Str path) {
+    Str trimmed = _trim_end(path);
+    size_t slash = trimmed.rfind_byte('/');
+
+    if (slash == NOT_FOUND || trimmed.len == 1) {    // no '/', or the root itself
+        return (Str){};
+    }
+
+    return slash == 0 ? trimmed.slice(0, 1) : _trim_end(trimmed.slice(0, slash));
+}
+
+/**
+ * The extension of a path's file name: the bytes after its last `.`, when that `.` is neither the name's first byte
+ * nor its last. `"cove"` for `"lib/x.x86_64.cove"`; none for `".bashrc"`, `"a."` and `".."`.
+ *
+ * Parameters:
+ * - `path`: the path.
+ *
+ * Returns:
+ * - `Str`: a view of `path`'s bytes, without the `.`; empty when the name has no extension.
+ *
+ * Cost:
+ * What `file_name` costs, then an `rfind_byte` over the name.
+ */
+inline Str extension(Str path) {
+    Str name = file_name(path);
+    size_t dot = name.rfind_byte('.');
+
+    return dot == NOT_FOUND || dot == 0 || dot + 1 == name.len ? (Str){} : name.slice(dot + 1, name.len);
+}
+
+/**
+ * A path's file name without its extension and the `.` before it: `"main"` for `"src/main.cove"`. A name with no
+ * extension, as `extension` decides, is the whole name.
+ *
+ * Parameters:
+ * - `path`: the path.
+ *
+ * Returns:
+ * - `Str`: a view of `path`'s bytes; empty for `"/"` and `""`.
+ *
+ * Cost:
+ * What `extension` costs.
+ */
+inline Str stem(Str path) {
+    Str name = file_name(path);
+    Str ext = extension(name);
+
+    return ext.len == 0 ? name : name.slice(0, name.len - ext.len - 1);
+}
+
+/**
+ * A path without its file name's extension and the `.` before it: `"src/main"` for `"src/main.cove"`. A path whose
+ * name has no extension, as `extension` decides, is returned whole, trailing `/` included.
+ *
+ * Parameters:
+ * - `path`: the path.
+ *
+ * Returns:
+ * - `Str`: a view of `path`'s bytes, also without trailing `/` when an extension was removed.
+ *
+ * Cost:
+ * What `extension` costs.
+ */
+inline Str without_extension(Str path) {
+    Str ext = extension(path);
+
+    if (ext.len == 0) {
+        return path;
+    }
+
+    Str trimmed = _trim_end(path);
+
+    return trimmed.slice(0, trimmed.len - ext.len - 1);
+}
+
+/**
+ * The rest of a path after a leading directory, compared component by component, ignoring repeated `/` and `.`
+ * components: `"c"` for `"/a/b/c"` under `"/a/b"`. It does not resolve `..`, so normalize or canonicalize both paths
+ * first.
+ *
+ * Parameters:
+ * - `path`: the path.
+ * - `base`: the directory that should lead it; both are absolute, or neither is.
+ *
+ * Returns:
+ * - `Str`: the rest, a view of `path`'s bytes from its next component; empty when nothing follows, or on false.
+ * - `bool`: whether `base`'s components lead `path`'s; false when only one of the two is absolute.
+ *
+ * Cost:
+ * O(n) in the bytes of `base` and the part of `path` it covers: a pass over each, and a `memcmp` per component.
+ */
+(Str, bool) strip_prefix(Str path, Str base) {
+    if (is_absolute(path) != is_absolute(base)) {
+        return (Str){}, false;
+    }
+
+    Str rest = path;
+
+    for (Str want = next_component(&base); want.len != 0; want = next_component(&base)) {
+        if (!next_component(&rest).equals(want)) {
+            return (Str){}, false;
+        }
+    }
+
+    Str after = rest;
+    Str next = next_component(&after);
+
+    return next.len == 0 ? (Str){} : rest.slice((size_t)(next.data - rest.data), rest.len), true;
+}
+
+/**
+ * Appends a part to a path, with one `/` between them: `"a/b"` from `"a"` and `"b"`, or from `"a/"` and `"b"`. An
+ * absolute `part` replaces the path, and an empty one changes nothing. It does not normalize.
+ *
+ * Parameters:
+ * - `out`: the path to extend.
+ * - `part`: the part to append; it must not view `out`'s bytes.
+ *
+ * Returns:
+ * - `Error`: `OUT_OF_MEMORY`, with `out` unchanged, when it must grow and cannot; or success.
+ *
+ * Cost:
+ * A load and a compare, then `String::append_byte` and `String::append` of `part`, which grow as they do.
+ */
+Error join(String *out, Str part) {
+    if (part.len == 0) {
+        return (Error){};
+    }
+
+    if (is_absolute(part)) {
+        Error e = out.reserve(part.len);    // first, so a failure leaves out unchanged
+
+        if (e.failed()) {
+            return e;
+        }
+
+        out.clear();
+
+        return out.append(part);
+    }
+
+    size_t len = out.len();
+    Error e = len != 0 && out.data()[len - 1] != '/' ? out.append_byte('/') : (Error){};
+
+    if (!e.failed()) {
+        e = out.append(part);
+    }
+
+    if (e.failed()) {
+        out.set_len(len);
+    }
+
+    return e;
+}
+
+/**
+ * Appends a path's components to a normalized path, as `normalize` does: a `..` removes the last component of `out`,
+ * or is kept where `out` has none to remove. An absolute `path` first makes `out` `"/"`. `std::fs` calls it to append
+ * a relative path to a directory it got from the system.
+ *
+ * Parameters:
+ * - `out`: a normalized path, or empty; it must not view `path`'s bytes.
+ * - `path`: the path to append.
+ *
+ * Returns:
+ * - `Error`: `OUT_OF_MEMORY` when `out` must grow and cannot, with the components appended so far kept; or success.
+ *
+ * Cost:
+ * O(n) in `path`'s bytes: a pass over them, and a `join` or an `rfind_byte` over `out` per component.
+ */
+Error _normalize_onto(String *out, Str path) {
+    if (is_absolute(path)) {
+        out.set_len(0);
+
+        Error e = out.append_byte('/');
+
+        if (e.failed()) {
+            return e;
+        }
+    }
+
+    for (Str component = next_component(&path); component.len != 0; component = next_component(&path)) {
+        Str done = out.as_str();
+
+        if (!component.equals("..") || done.len == 0 || done.equals("..") || done.ends_with("/..")) {
+            Error e = join(out, component);
+
+            if (e.failed()) {
+                return e;
+            }
+        } else if (!done.equals("/")) {    // a ".." at the root is dropped
+            size_t slash = done.rfind_byte('/');
+
+            out.set_len(slash == NOT_FOUND ? 0 : slash == 0 ? 1 : slash);
+        }
+    }
+
+    return (Error){};
+}
+
+/**
+ * A path with its `.` components, `..` components that follow a name, repeated `/` and trailing `/` removed, by Go's
+ * `path.Clean`: `"a/b/c"` for `"a/./b//c/"`, `"/a"` for `"/../a"`. It is lexical: `link/..` is `"."` whatever
+ * `link` points to. An empty result is `"."`.
+ *
+ * Parameters:
+ * - `path`: the path.
+ * - `alloc`: the allocator, null, its default, meaning `mem::heap`.
+ *
+ * Returns:
+ * - `String`: the normalized path; empty and holding no block on failure.
+ * - `Error`: `OUT_OF_MEMORY` when the allocation fails; or success.
+ *
+ * Cost:
+ * A pass over `path`, and one exact allocation of its length past 22 bytes.
+ */
+(String, Error) normalize(Str path, const Allocator *alloc = nullptr) {
+    String out = String::make(alloc);
+    Error e = out.reserve(path.len);    // the result is never longer than path, but for "" giving "."
+
+    if (!e.failed()) {
+        e = _normalize_onto(&out, path);
+    }
+
+    if (!e.failed() && out.len() == 0) {
+        e = out.append_byte('.');
+    }
+
+    if (e.failed()) {
+        out.free();
+    }
+
+    return out, e;
+}

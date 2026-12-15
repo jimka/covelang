@@ -1,0 +1,149 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::path's API (docs/std/path.md): paths as text, split into views, joined onto a String and normalized as Go's
+// path.Clean does, with no system call. Each table is one of the plan's.
+import std::types { size_t };
+import std::error;
+import std::mem;
+import std::path { Str, String };
+import std::test;
+
+/** A path and what each splitting function gives for it. */
+struct Split {
+    Str path;
+    Str file_name;
+    Str parent;
+    Str stem;
+    Str extension;
+    Str without_extension;
+}
+
+[[test]] void splitting_gives_views_by_the_last_component() {
+    const Split cases[] = {
+        { "src/main.cove", "main.cove", "src", "main", "cove", "src/main" },
+        { "lib/x.x86_64.cove", "x.x86_64.cove", "lib", "x.x86_64", "cove", "lib/x.x86_64" },
+        { "a/b/", "b", "a", "b", "", "a/b/" },
+        { "a//b", "b", "a", "b", "", "a//b" },
+        { "/a", "a", "/", "a", "", "/a" },
+        { "/", "", "", "", "", "/" },
+        { ".bashrc", ".bashrc", "", ".bashrc", "", ".bashrc" },
+        { "a.", "a.", "", "a.", "", "a." },
+        { "..", "..", "", "..", "", ".." },
+        { "name", "name", "", "name", "", "name" },
+        { "", "", "", "", "", "" },
+    };
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        const Split *c = &cases[i];
+        const char *p = c.path.data;
+
+        test::checkf(path::file_name(c.path).equals(c.file_name), "file_name(\"%s\")", p);
+        test::checkf(path::parent(c.path).equals(c.parent), "parent(\"%s\")", p);
+        test::checkf(path::stem(c.path).equals(c.stem), "stem(\"%s\")", p);
+        test::checkf(path::extension(c.path).equals(c.extension), "extension(\"%s\")", p);
+        test::checkf(path::without_extension(c.path).equals(c.without_extension), "without_extension(\"%s\")", p);
+    }
+}
+
+[[test]] void only_a_leading_slash_makes_a_path_absolute() {
+    test::check(path::is_absolute("/a"));
+    test::check(!path::is_absolute("a"));
+    test::check(!path::is_absolute(""));
+}
+
+/** A path and what `normalize` gives for it. */
+struct Normalized {
+    Str path;
+    Str result;
+}
+
+[[test]] void normalize_cleans_as_go_does() {
+    const Normalized cases[] = {
+        { "a/./b//c/", "a/b/c" },
+        { "a/../..", ".." },
+        { "../a/../b", "../b" },
+        { "/../a", "/a" },
+        { "//a", "/a" },
+        { "", "." },
+        { "./", "." },
+        { "a/..", "." },
+    };
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        String out, path::Error e = path::normalize(cases[i].path);
+        test::succeeded(e);
+        test::checkf(out.as_str().equals(cases[i].result), "normalize(\"%s\") gave \"%s\"", cases[i].path.data,
+                     out.data());
+        out.free();
+    }
+}
+
+static constexpr size_t INLINE_CAPACITY = 22;    // the bytes a String holds without allocating, its null byte apart
+
+[[test]] void normalize_without_memory_returns_an_empty_string() {
+    String out, path::Error e = path::normalize("source/net/../lib/./main.cove.x.y.z", &mem::failing);
+    test::check(e.is(error::OUT_OF_MEMORY, error::STD));
+    test::equal<size_t>(out.len(), 0);
+    test::equal<size_t>(out.capacity(), INLINE_CAPACITY);
+}
+
+/** What `join` makes of a path and a part. */
+struct Joined {
+    Str before;
+    Str part;
+    Str after;
+}
+
+[[test]] void join_puts_one_slash_between_and_an_absolute_part_replaces() {
+    const Joined cases[] = {
+        { "a", "b", "a/b" },
+        { "a/", "b", "a/b" },
+        { "", "b", "b" },
+        { "a", "/b", "/b" },
+        { "a", "", "a" },
+    };
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        String out, path::Error made = String::from(cases[i].before);
+        test::succeeded(made);
+        test::succeeded(path::join(&out, cases[i].part));
+        test::checkf(out.as_str().equals(cases[i].after), "join(\"%s\", \"%s\") gave \"%s\"", cases[i].before.data,
+                     cases[i].part.data, out.data());
+        out.free();
+    }
+}
+
+[[test]] void join_without_memory_leaves_the_path_unchanged() {
+    String out = String::make(&mem::failing);
+    test::succeeded(path::join(&out, "source/lib"));
+    test::check(path::join(&out, "a-name-past-the-inline-bytes").is(error::OUT_OF_MEMORY, error::STD));
+    test::equal_text(out.as_str(), "source/lib");
+    test::check(path::join(&out, "/an/absolute/path/past/the/inline/bytes").is(error::OUT_OF_MEMORY, error::STD));
+    test::equal_text(out.as_str(), "source/lib");
+}
+
+/** A path, a leading directory, and what `strip_prefix` gives. */
+struct Stripped {
+    Str path;
+    Str base;
+    Str rest;
+    bool under;
+}
+
+[[test]] void strip_prefix_compares_components() {
+    const Stripped cases[] = {
+        { "/a/b/c", "/a/b", "c", true },
+        { "/a/b", "/a/b/", "", true },
+        { "a/./b/c", "a/b", "c", true },
+        { "/a/bc", "/a/b", "", false },
+        { "a/b", "/a", "", false },
+    };
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        Str rest, bool under = path::strip_prefix(cases[i].path, cases[i].base);
+        test::checkf(under == cases[i].under && rest.equals(cases[i].rest), "strip_prefix(\"%s\", \"%s\")",
+                     cases[i].path.data, cases[i].base.data);
+    }
+}

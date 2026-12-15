@@ -1,0 +1,25 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * `fcntl.h`, one POSIX header, for opening files by descriptor: it passes on every name the header makes visible, such
+ * as `open`, `openat`, `fcntl`, the `O_` flags and `AT_FDCWD`. The POSIX manuals describe them.
+ *
+ * Example:
+ * ```cove
+ * import std::posix::fcntl;
+ *
+ * int open_for_reading(const char *path) {
+ *     return fcntl::open(path, O_RDONLY | O_CLOEXEC);
+ * }
+ * ```
+ *
+ * See: [the std::posix guide](https://covelang.org/std/posix/),
+ * [std::posix::fcntl](https://covelang.org/api/std/posix/fcntl/).
+ */
+
+import c "fcntl.h";
+
+// Importers get every name its header makes visible here.
+export c "fcntl.h";
