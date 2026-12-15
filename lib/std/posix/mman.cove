@@ -3,8 +3,9 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 /**
- * `sys/mman.h`, one POSIX header, for memory maps: it passes on every name the header makes visible, such as
- * `mmap`, `munmap`, `mprotect` and their flags. The POSIX manuals describe them.
+ * `sys/mman.h`, one POSIX header, for memory maps: it passes on every name the header makes visible, such as `mmap`,
+ * `munmap`, `mprotect` and their flags. Cove documents each name; an entry says which feature-test macros declare a
+ * name that Cove's default flags hide.
  *
  * Example:
  * ```cove
@@ -27,3 +28,833 @@ import c "sys/mman.h";
 
 // Importers get every name its header makes visible here.
 export c "sys/mman.h";
+
+/**
+ * A buffer as an address and a length in bytes. `sys/mman.h` only declares the tag, for the parameter of
+ * `process_madvise`; `sys/uio.h` defines it with its members `iov_base` and `iov_len`.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `process_madvise(2)`.
+ */
+[[doc(struct iovec), optional]];
+
+/**
+ * Locks the pages of a range in memory, so that they stay in physical memory until they are unlocked. Each page is
+ * faulted in, if it is not yet present, before the call returns.
+ *
+ * Parameters:
+ * - `addr`: the start of the range; Linux rounds it down to a page boundary.
+ * - `len`: the length of the range in bytes.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set, as `ENOMEM` past the limit of locked memory.
+ *
+ * Cost:
+ * One system call. The kernel's work grows with the size of the range.
+ *
+ * See: POSIX `mlock`.
+ */
+[[doc(mlock)]];
+
+/**
+ * Locks every page of the process in memory: those mapped now, those mapped later, or both, as `flags` asks.
+ *
+ * Parameters:
+ * - `flags`: `MCL_CURRENT`, `MCL_FUTURE` or both, joined with `|`; Linux also takes `MCL_ONFAULT`.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call. The kernel's work grows with the size of the process's memory.
+ *
+ * See: POSIX `mlockall`.
+ */
+[[doc(mlockall)]];
+
+/**
+ * Maps a file, or anonymous memory, at an address of the calling process. A mapping of a file shows its bytes from
+ * `off` on; an anonymous one starts filled with zeros. The mapping lasts until `munmap` removes it, even after `fildes`
+ * is closed.
+ *
+ * Parameters:
+ * - `addr`: null to let the kernel choose the address, else a hint, or the exact address under `MAP_FIXED`.
+ * - `len`: the length in bytes; the mapping covers whole pages.
+ * - `prot`: `PROT_NONE`, or `PROT_READ`, `PROT_WRITE` and `PROT_EXEC` joined with `|`.
+ * - `flags`: `MAP_SHARED` or `MAP_PRIVATE`, joined with `|` to other `MAP_` flags, such as `MAP_ANONYMOUS`.
+ * - `fildes`: the open file to map, or -1 with `MAP_ANONYMOUS`.
+ * - `off`: the offset in the file where the mapping starts, a multiple of the page size.
+ *
+ * Returns:
+ * - `void *`: the address of the mapping; `MAP_FAILED`, not null, on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call. The kernel's work grows with the size of the range; pages are filled when first touched, unless
+ * `MAP_POPULATE` asks for all of them at once.
+ *
+ * See: POSIX `mmap`.
+ */
+[[doc(mmap)]];
+
+/**
+ * Changes the access allowed to the pages of a range. An access that the new protection forbids raises `SIGSEGV`.
+ *
+ * Parameters:
+ * - `addr`: the start of the range, aligned to a page.
+ * - `len`: the length of the range in bytes.
+ * - `prot`: `PROT_NONE`, or `PROT_READ`, `PROT_WRITE` and `PROT_EXEC` joined with `|`.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call. The kernel's work grows with the size of the range.
+ *
+ * See: POSIX `mprotect`.
+ */
+[[doc(mprotect)]];
+
+/**
+ * Writes the changed pages of a shared file mapping back to the file, so that the file holds what the memory holds.
+ *
+ * Parameters:
+ * - `addr`: the start of the range, aligned to a page.
+ * - `len`: the length of the range in bytes.
+ * - `flags`: `MS_SYNC` or `MS_ASYNC`, optionally joined with `|` to `MS_INVALIDATE`.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call. With `MS_SYNC` it waits for the device, so the time depends on how much data changed; with
+ * `MS_ASYNC` it does not wait.
+ *
+ * See: POSIX `msync`.
+ */
+[[doc(msync)]];
+
+/**
+ * Unlocks the pages of a range that `mlock` locked, so the kernel may page them out again.
+ *
+ * Parameters:
+ * - `addr`: the start of the range.
+ * - `len`: the length of the range in bytes.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call. The kernel's work grows with the size of the range.
+ *
+ * See: POSIX `munlock`.
+ */
+[[doc(munlock)]];
+
+/**
+ * Unlocks every page of the process, and ends what `mlockall` asked for future mappings.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call. The kernel's work grows with the size of the process's memory.
+ *
+ * See: POSIX `munlockall`.
+ */
+[[doc(munlockall)]];
+
+/**
+ * Removes the mappings of a range. A later access to the range raises `SIGSEGV`, unless something is mapped there
+ * again. Removing a range that holds no mapping is not an error.
+ *
+ * Parameters:
+ * - `addr`: the start of the range, aligned to a page.
+ * - `len`: the length of the range in bytes.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call. The kernel's work grows with the size of the range.
+ *
+ * See: POSIX `munmap`.
+ */
+[[doc(munmap)]];
+
+/**
+ * Tells the system how the program will use a range of memory, so that it can read ahead or free pages to suit. The
+ * advice never changes what the program reads from the range.
+ *
+ * Parameters:
+ * - `addr`: the start of the range, aligned to a page.
+ * - `len`: the length of the range in bytes.
+ * - `advice`: one of the `POSIX_MADV_` values.
+ *
+ * Returns:
+ * - `int`: 0 on success, else the error number; unlike most calls, it does not set `errno`.
+ *
+ * Cost:
+ * One system call, except for `POSIX_MADV_DONTNEED`, which glibc 2.39 ignores without one, since Linux's
+ * `MADV_DONTNEED` would discard data.
+ *
+ * See: POSIX `posix_madvise`.
+ */
+[[doc(posix_madvise)]];
+
+/**
+ * Opens a shared memory object by name, creating it if `oflag` asks, and returns a descriptor of it. Processes that
+ * open the same name and map the descriptor with `MAP_SHARED` share its memory. A new object is empty: give it a size
+ * with `ftruncate`.
+ *
+ * Parameters:
+ * - `name`: the object's name, which starts with `/` and holds no other `/`.
+ * - `oflag`: `O_RDONLY` or `O_RDWR`, joined with `|` to `O_CREAT`, `O_EXCL` or `O_TRUNC`.
+ * - `mode`: the permission bits of an object that `O_CREAT` creates.
+ *
+ * Returns:
+ * - `int`: the new descriptor, with `FD_CLOEXEC` set; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * In glibc, one `open` system call of a file under `/dev/shm`.
+ *
+ * See: POSIX `shm_open`.
+ */
+[[doc(shm_open)]];
+
+/**
+ * Removes the name of a shared memory object. The object's memory lasts until every descriptor and mapping of it is
+ * gone.
+ *
+ * Parameters:
+ * - `name`: the name `shm_open` was given.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `shm_unlink`.
+ */
+[[doc(shm_unlink)]];
+
+/**
+ * Tells the kernel how the program will use a range of memory, with Linux's `MADV_` values. Some values only tune the
+ * kernel's work; others, such as `MADV_DONTNEED` and `MADV_REMOVE`, change what the range holds.
+ *
+ * Parameters:
+ * - `addr`: the start of the range, aligned to a page.
+ * - `length`: the length of the range in bytes.
+ * - `advice`: one of the `MADV_` values.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call. The kernel's work grows with the size of the range.
+ *
+ * See: Linux `madvise(2)`.
+ */
+[[doc(madvise)]];
+
+/**
+ * Creates an anonymous file that lives in memory, and returns a descriptor of it. It acts as a regular file does:
+ * size it with `ftruncate`, then map it or write to it. It is freed once nothing refers to it.
+ *
+ * Parameters:
+ * - `name`: a name for debugging, shown under `/proc`; several files may share it.
+ * - `flags`: 0, or `MFD_` flags joined with `|`.
+ *
+ * Returns:
+ * - `int`: the new descriptor; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `memfd_create(2)`.
+ */
+[[doc(memfd_create), optional]];
+
+/**
+ * Reports which pages of a range are resident in physical memory, one byte per page.
+ *
+ * Parameters:
+ * - `addr`: the start of the range, aligned to a page.
+ * - `length`: the length of the range in bytes.
+ * - `vec`: room for one byte per page of the range; the lowest bit of each byte is set when its page is resident.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call. The kernel's work grows with the size of the range.
+ *
+ * See: Linux `mincore(2)`.
+ */
+[[doc(mincore)]];
+
+/**
+ * Locks the pages of a range in memory, as `mlock` does, with flags. With `MLOCK_ONFAULT`, each page is locked when
+ * it is first touched rather than all at once.
+ *
+ * Parameters:
+ * - `addr`: the start of the range.
+ * - `len`: the length of the range in bytes.
+ * - `flags`: 0, or `MLOCK_ONFAULT`.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call. The kernel's work grows with the size of the range.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `mlock2(2)`.
+ */
+[[doc(mlock2), optional]];
+
+/**
+ * The same as `mmap`, with an `off64_t` offset. On a 64-bit target it acts exactly as `mmap`.
+ *
+ * Parameters:
+ * - `addr`: null, or the address hint, as for `mmap`.
+ * - `len`: the length in bytes.
+ * - `prot`: the access allowed, as for `mmap`.
+ * - `flags`: the `MAP_` flags, as for `mmap`.
+ * - `fildes`: the open file to map, or -1 with `MAP_ANONYMOUS`.
+ * - `off`: the offset in the file, a multiple of the page size.
+ *
+ * Returns:
+ * - `void *`: the address of the mapping; `MAP_FAILED` on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call. The kernel's work grows with the size of the range.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_LARGEFILE64_SOURCE` or
+ * `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell what another C library declares.
+ *
+ * See: Linux `mmap(2)`.
+ */
+[[doc(mmap64), optional]];
+
+/**
+ * Grows or shrinks a mapping, moving it to a new address if `flags` allows. The pages keep their contents.
+ *
+ * Parameters:
+ * - `old_address`: the start of the mapping, aligned to a page.
+ * - `old_size`: its length in bytes.
+ * - `new_size`: the length it should have.
+ * - `flags`: 0, or `MREMAP_` flags joined with `|`.
+ * - `...`: with `MREMAP_FIXED`, a `void *`: the address to move the mapping to.
+ *
+ * Returns:
+ * - `void *`: the new address of the mapping; `MAP_FAILED` on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call. A move updates page tables rather than copying the bytes.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `mremap(2)`.
+ */
+[[doc(mremap), optional]];
+
+/**
+ * Allocates a memory protection key, which `pkey_mprotect` attaches to pages. Each thread then controls its own access
+ * to those pages through the key's rights, with `pkey_set`, and no system call. Where the processor or the kernel has
+ * no protection keys, it fails with `ENOSPC`.
+ *
+ * Parameters:
+ * - `flags`: 0.
+ * - `access_rights`: the calling thread's initial rights for the key: 0, or `PKEY_` flags joined with `|`.
+ *
+ * Returns:
+ * - `int`: the new key; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `pkey_alloc(2)`.
+ */
+[[doc(pkey_alloc), optional]];
+
+/**
+ * Frees a protection key that `pkey_alloc` gave. Pages that still carry the key keep it.
+ *
+ * Parameters:
+ * - `pkey`: the key.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `pkey_alloc(2)`.
+ */
+[[doc(pkey_free), optional]];
+
+/**
+ * Gives the calling thread's access rights for a protection key.
+ *
+ * Parameters:
+ * - `pkey`: a key that `pkey_alloc` gave.
+ *
+ * Returns:
+ * - `int`: the rights, 0 or `PKEY_` flags joined with `|`; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * No system call. On x86-64, glibc 2.39 reads the thread's rights register with one instruction, which faults with
+ * `SIGILL` where the processor or the kernel has no protection keys; call it only with a key `pkey_alloc` gave. On
+ * AArch64 and RISC-V 64, glibc 2.39 fails with `ENOSYS`.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `pkey_get(3)`.
+ */
+[[doc(pkey_get), optional]];
+
+/**
+ * Sets the access protection of a range, as `mprotect` does, and attaches a protection key to its pages.
+ *
+ * Parameters:
+ * - `addr`: the start of the range, aligned to a page.
+ * - `len`: the length of the range in bytes.
+ * - `prot`: `PROT_NONE`, or `PROT_READ`, `PROT_WRITE` and `PROT_EXEC` joined with `|`.
+ * - `pkey`: a key that `pkey_alloc` gave, or -1 to act as `mprotect`.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call. The kernel's work grows with the size of the range.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `pkey_mprotect(2)`.
+ */
+[[doc(pkey_mprotect), optional]];
+
+/**
+ * Sets the calling thread's access rights for a protection key. The rights apply on top of each page's protection, to
+ * this thread only.
+ *
+ * Parameters:
+ * - `pkey`: a key that `pkey_alloc` gave.
+ * - `access_rights`: 0 to allow every access, or `PKEY_` flags joined with `|`.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * No system call. On x86-64, glibc 2.39 writes the thread's rights register with one instruction, which faults with
+ * `SIGILL` where the processor or the kernel has no protection keys; call it only with a key `pkey_alloc` gave. On
+ * AArch64 and RISC-V 64, glibc 2.39 fails with `ENOSYS`.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `pkey_set(3)`.
+ */
+[[doc(pkey_set), optional]];
+
+/**
+ * Gives the kernel advice about the memory of another process, named by a pidfd, over several ranges at once.
+ *
+ * Parameters:
+ * - `pidfd`: a descriptor of the process, from `pidfd_open`.
+ * - `iovec`: the ranges, each an address and a length.
+ * - `n`: the count of ranges.
+ * - `advice`: an `MADV_` value that Linux allows here, such as `MADV_COLD` or `MADV_PAGEOUT`.
+ * - `flags`: 0.
+ *
+ * Returns:
+ * - `ssize_t`: the bytes advised, which may be fewer than asked; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call. The kernel's work grows with the size of the ranges.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `process_madvise(2)`.
+ */
+[[doc(process_madvise), optional]];
+
+/**
+ * Frees the memory of a process that is being killed, without waiting for it to exit.
+ *
+ * Parameters:
+ * - `pidfd`: a descriptor of the process, from `pidfd_open`; the process must have received `SIGKILL`.
+ * - `flags`: 0.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call. The kernel's work grows with the size of the process's memory.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `process_mrelease(2)`.
+ */
+[[doc(process_mrelease), optional]];
+
+/**
+ * Rearranges which pages of a file a shared mapping shows, without a new mapping. Linux marked it deprecated in 3.16,
+ * and since Linux 4.0 the kernel emulates it, more slowly than before.
+ *
+ * Parameters:
+ * - `addr`: the start of the range within the mapping, aligned to a page.
+ * - `size`: the length of the range in bytes.
+ * - `prot`: 0.
+ * - `pgoff`: the offset in the file, in pages, that the range should show.
+ * - `flags`: 0.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call. The kernel's work grows with the size of the range.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `remap_file_pages(2)`.
+ */
+[[doc(remap_file_pages), optional]];
+
+/**
+ * The flags of a mapping, for `mmap`'s `flags`. Exactly one of `MAP_SHARED` and `MAP_PRIVATE` is required; join the
+ * others to it with `|`.
+ *
+ * `MAP_SHARED`: writes to the mapping reach the file and every other mapping of it.
+ *
+ * `MAP_PRIVATE`: writes to the mapping stay in this process, on copies of the pages.
+ *
+ * `MAP_FIXED`: the mapping goes exactly at `addr`, replacing any mapping there.
+ *
+ * `MAP_ANONYMOUS`: the mapping holds no file; it starts filled with zeros, and `fildes` is -1.
+ *
+ * `MAP_ANON`: the same as `MAP_ANONYMOUS`.
+ *
+ * See: POSIX `mmap`.
+ */
+[[doc(MAP_SHARED, MAP_PRIVATE, MAP_FIXED, MAP_ANONYMOUS, MAP_ANON)]];
+
+/**
+ * The value `mmap` returns when it fails: `(void *)-1`, not null, since null may be a valid address of a mapping.
+ *
+ * See: POSIX `<sys/mman.h>`.
+ */
+[[doc(MAP_FAILED)]];
+
+/**
+ * The flags of `mlockall`. Join them with `|`.
+ *
+ * `MCL_CURRENT`: lock every page mapped now.
+ *
+ * `MCL_FUTURE`: lock every page mapped from now on, as it is mapped.
+ *
+ * See: POSIX `mlockall`.
+ */
+[[doc(MCL_CURRENT, MCL_FUTURE)]];
+
+/**
+ * The flags of `msync`.
+ *
+ * `MS_ASYNC`: start the writes back and return without waiting for them.
+ *
+ * `MS_SYNC`: return once the writes back are done.
+ *
+ * `MS_INVALIDATE`: also make other mappings of the file show what it holds.
+ *
+ * See: POSIX `msync`.
+ */
+[[doc(MS_ASYNC, MS_SYNC, MS_INVALIDATE)]];
+
+/**
+ * The advice values of `posix_madvise`, which say how the program will use a range.
+ *
+ * `POSIX_MADV_NORMAL`: no particular use; the default.
+ *
+ * `POSIX_MADV_SEQUENTIAL`: the program will read the range from start to end, so reading ahead pays.
+ *
+ * `POSIX_MADV_RANDOM`: the program will read the range in no particular order, so reading ahead does not pay.
+ *
+ * `POSIX_MADV_WILLNEED`: the program will use the range soon.
+ *
+ * `POSIX_MADV_DONTNEED`: the program will not use the range soon. glibc 2.39 ignores it.
+ *
+ * See: POSIX `posix_madvise`.
+ */
+[[doc(POSIX_MADV_NORMAL, POSIX_MADV_SEQUENTIAL, POSIX_MADV_RANDOM, POSIX_MADV_WILLNEED, POSIX_MADV_DONTNEED)]];
+
+/**
+ * The access a mapping allows, for `mmap`'s and `mprotect`'s `prot`. Join `PROT_READ`, `PROT_WRITE` and `PROT_EXEC`
+ * with `|`; `PROT_NONE` stands alone.
+ *
+ * `PROT_READ`: the pages may be read.
+ *
+ * `PROT_WRITE`: the pages may be written.
+ *
+ * `PROT_EXEC`: the pages may be executed.
+ *
+ * `PROT_NONE`: the pages may not be accessed at all.
+ *
+ * A system may allow more than `prot` asks, such as reads of a page that may only be written.
+ *
+ * See: POSIX `mmap`.
+ */
+[[doc(PROT_READ, PROT_WRITE, PROT_EXEC, PROT_NONE)]];
+
+/**
+ * Linux's advice values for `madvise`. Some only tune the kernel's work; others change what a range holds or how it
+ * behaves.
+ *
+ * `MADV_NORMAL`: no particular use; the default.
+ *
+ * `MADV_RANDOM`: pages will be read in no particular order, so reading ahead does not pay.
+ *
+ * `MADV_SEQUENTIAL`: pages will be read from start to end, so reading ahead pays.
+ *
+ * `MADV_WILLNEED`: the pages will be used soon, so the kernel may read them in now.
+ *
+ * `MADV_DONTNEED`: the pages are not needed. A private anonymous page reads as zeros afterwards, and a private file
+ * page shows the file again.
+ *
+ * `MADV_REMOVE`: frees the pages and the file's storage behind them, so the range reads as zeros. It needs a shared,
+ * writable mapping.
+ *
+ * `MADV_DONTFORK`: a child made by `fork` does not get the range.
+ *
+ * `MADV_DOFORK`: undoes `MADV_DONTFORK`.
+ *
+ * `MADV_HWPOISON`: treats the pages as if their memory had failed, for testing; it needs privilege.
+ *
+ * `MADV_MERGEABLE`: the kernel may merge pages of the range with identical pages elsewhere.
+ *
+ * `MADV_UNMERGEABLE`: undoes `MADV_MERGEABLE`, unmerging pages it merged.
+ *
+ * `MADV_HUGEPAGE`: the kernel should back the range with transparent huge pages where it can.
+ *
+ * `MADV_NOHUGEPAGE`: the kernel should not back the range with transparent huge pages.
+ *
+ * `MADV_COLLAPSE`: replaces the range's pages with transparent huge pages now, where it can.
+ *
+ * `MADV_DONTDUMP`: a core dump leaves the range out.
+ *
+ * `MADV_DODUMP`: undoes `MADV_DONTDUMP`.
+ *
+ * `MADV_FREE`: the pages are not needed, but the kernel frees them only when memory runs short. A page written before
+ * then keeps its new contents.
+ *
+ * `MADV_WIPEONFORK`: a child made by `fork` sees the range filled with zeros.
+ *
+ * `MADV_KEEPONFORK`: undoes `MADV_WIPEONFORK`.
+ *
+ * `MADV_COLD`: the pages are good candidates to reclaim; their contents stay.
+ *
+ * `MADV_PAGEOUT`: reclaims the pages now, writing them to swap or to their file as needed.
+ *
+ * `MADV_POPULATE_READ`: faults every page of the range in for reading, without reading the memory.
+ *
+ * `MADV_POPULATE_WRITE`: faults every page of the range in for writing, without writing the memory.
+ *
+ * `MADV_DONTNEED_LOCKED`: as `MADV_DONTNEED`, and also for pages that `mlock` locked.
+ *
+ * See: Linux `madvise(2)`.
+ */
+[[doc(MADV_NORMAL, MADV_RANDOM, MADV_SEQUENTIAL, MADV_WILLNEED, MADV_DONTNEED, MADV_REMOVE, MADV_DONTFORK,
+    MADV_DOFORK, MADV_HWPOISON, MADV_MERGEABLE, MADV_UNMERGEABLE, MADV_HUGEPAGE, MADV_NOHUGEPAGE, MADV_COLLAPSE,
+    MADV_DONTDUMP, MADV_DODUMP, MADV_FREE, MADV_WIPEONFORK, MADV_KEEPONFORK, MADV_COLD, MADV_PAGEOUT,
+    MADV_POPULATE_READ, MADV_POPULATE_WRITE, MADV_DONTNEED_LOCKED)]];
+
+/**
+ * Linux's own flags for `mmap`'s `flags`, beside POSIX's. Join them with `|`.
+ *
+ * `MAP_SHARED_VALIDATE`: shares the mapping as `MAP_SHARED` does, but fails with `EOPNOTSUPP` on any flag the kernel
+ * does not know, where `MAP_SHARED` ignores it.
+ *
+ * `MAP_DENYWRITE`: ignored by Linux.
+ *
+ * `MAP_EXECUTABLE`: ignored by Linux.
+ *
+ * `MAP_FILE`: 0, for older code; a mapping of a file needs no flag.
+ *
+ * `MAP_FIXED_NOREPLACE`: maps exactly at `addr`, as `MAP_FIXED` does, but fails with `EEXIST` instead of replacing a
+ * mapping there.
+ *
+ * `MAP_GROWSDOWN`: makes a stack that the kernel extends downward when an access touches the page below it.
+ *
+ * `MAP_HUGETLB`: backs the mapping with huge pages, of the size that the bits under `MAP_HUGE_SHIFT` give, or the
+ * system's default.
+ *
+ * `MAP_LOCKED`: locks the mapping's pages in memory, as `mlock` does. Unlike `mlock`, `mmap` does not fail when it
+ * cannot fault every page in, so a page may still be read from the disk later.
+ *
+ * `MAP_NONBLOCK`: with `MAP_POPULATE`, read nothing ahead. Linux now treats the pair as no `MAP_POPULATE`.
+ *
+ * `MAP_NORESERVE`: reserves no swap space, so a write may raise `SIGSEGV` when memory runs out.
+ *
+ * `MAP_POPULATE`: faults the whole mapping in before `mmap` returns.
+ *
+ * `MAP_STACK`: marks the mapping as a stack. Since Linux 6.8, and 6.7.6 in the stable series, the kernel backs such a
+ * mapping with no transparent huge pages, as `MADV_NOHUGEPAGE` asks; before, the flag had no effect.
+ *
+ * `MAP_SYNC`: with `MAP_SHARED_VALIDATE`, on a file of persistent memory mapped directly, keeps the file's metadata
+ * durable. Data written through the mapping and flushed from the processor's caches then survives a crash. On other
+ * files `mmap` fails with `EOPNOTSUPP`.
+ *
+ * See: Linux `mmap(2)`.
+ */
+[[doc(MAP_SHARED_VALIDATE, MAP_DENYWRITE, MAP_EXECUTABLE, MAP_FILE, MAP_FIXED_NOREPLACE, MAP_GROWSDOWN, MAP_HUGETLB,
+    MAP_LOCKED, MAP_NONBLOCK, MAP_NORESERVE, MAP_POPULATE, MAP_STACK, MAP_SYNC)]];
+
+/**
+ * Masks and shifts that give a mapping's huge page size and its type in `mmap`'s `flags`.
+ *
+ * `MAP_HUGE_SHIFT`: the shift of the field that holds log2 of the huge page size for `MAP_HUGETLB`.
+ * Write `(n << MAP_HUGE_SHIFT)` for pages of 2 to the power `n` bytes.
+ *
+ * `MAP_HUGE_MASK`: the mask of that field, after the shift.
+ *
+ * `MAP_TYPE`: the mask of the bits that hold `MAP_SHARED`, `MAP_PRIVATE` or `MAP_SHARED_VALIDATE`.
+ *
+ * See: Linux `mmap(2)`.
+ */
+[[doc(MAP_HUGE_SHIFT, MAP_HUGE_MASK, MAP_TYPE)]];
+
+/**
+ * x86-64's own flags for `mmap`'s `flags`.
+ *
+ * `MAP_32BIT`: places the mapping in the first 2 GiB of the address space. It is ignored with `MAP_FIXED`.
+ *
+ * `MAP_ABOVE4G`: places the mapping at or above 4 GiB.
+ *
+ * glibc 2.39 declares them on x86-64 only. Cove cannot tell what another C library declares.
+ *
+ * See: Linux `mmap(2)`.
+ */
+[[doc(MAP_32BIT, MAP_ABOVE4G), optional]];
+
+/**
+ * A flag of `mlockall`, joined with `|` to `MCL_CURRENT` or `MCL_FUTURE`: each page is locked when it is first
+ * touched, rather than all at once.
+ *
+ * See: Linux `mlockall(2)`.
+ */
+[[doc(MCL_ONFAULT)]];
+
+/**
+ * The flags of `memfd_create`. Join them with `|`.
+ *
+ * `MFD_CLOEXEC`: sets `FD_CLOEXEC` on the new descriptor.
+ *
+ * `MFD_ALLOW_SEALING`: allows seals on the file, which `fcntl` adds to forbid later changes.
+ *
+ * `MFD_HUGETLB`: backs the file with huge pages.
+ *
+ * `MFD_NOEXEC_SEAL`: makes the file not executable and seals it so; it also allows sealing.
+ *
+ * `MFD_EXEC`: makes the file executable.
+ *
+ * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares them. Cove cannot
+ * tell what another C library declares.
+ *
+ * See: Linux `memfd_create(2)`.
+ */
+[[doc(MFD_CLOEXEC, MFD_ALLOW_SEALING, MFD_HUGETLB, MFD_NOEXEC_SEAL, MFD_EXEC), optional]];
+
+/**
+ * A flag of `mlock2`: each page is locked when it is first touched, rather than all at once.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `mlock2(2)`.
+ */
+[[doc(MLOCK_ONFAULT), optional]];
+
+/**
+ * The flags of `mremap`. Join them with `|`.
+ *
+ * `MREMAP_MAYMOVE`: the mapping may move to a new address when it cannot grow where it is.
+ *
+ * `MREMAP_FIXED`: moves the mapping to the address that the fifth argument gives; it needs `MREMAP_MAYMOVE`.
+ *
+ * `MREMAP_DONTUNMAP`: moves the pages and leaves the old range mapped but empty; it needs `MREMAP_MAYMOVE`.
+ *
+ * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares them. Cove cannot
+ * tell what another C library declares.
+ *
+ * See: Linux `mremap(2)`.
+ */
+[[doc(MREMAP_MAYMOVE, MREMAP_FIXED, MREMAP_DONTUNMAP), optional]];
+
+/**
+ * The access rights of a protection key, for `pkey_alloc` and `pkey_set`. Join them with `|`; 0 allows every access.
+ *
+ * `PKEY_DISABLE_ACCESS`: the thread may neither read nor write the pages that carry the key.
+ *
+ * `PKEY_DISABLE_WRITE`: the thread may not write the pages that carry the key.
+ *
+ * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares them. Cove cannot
+ * tell what another C library declares.
+ *
+ * See: Linux `pkey_alloc(2)`.
+ */
+[[doc(PKEY_DISABLE_ACCESS, PKEY_DISABLE_WRITE), optional]];
+
+/**
+ * Linux's own flags for `mprotect`'s `prot`, for a mapping that grows, such as a stack made with `MAP_GROWSDOWN`. Pass
+ * at most one.
+ *
+ * `PROT_GROWSDOWN`: the change reaches down to the start of the mapping.
+ *
+ * `PROT_GROWSUP`: the change reaches up to the end of the mapping, on architectures whose stack grows upward.
+ *
+ * See: Linux `mprotect(2)`.
+ */
+[[doc(PROT_GROWSDOWN, PROT_GROWSUP)]];
+
+/**
+ * AArch64's own flags for `mmap`'s and `mprotect`'s `prot`.
+ *
+ * `PROT_BTI`: marks the pages as guarded for Branch Target Identification: an indirect branch into them must land on a
+ * landing instruction.
+ *
+ * `PROT_MTE`: enables Memory Tagging on the pages, so that each access is checked against the tag of its memory.
+ *
+ * glibc 2.39 declares them on AArch64 only. Cove cannot tell what another C library declares.
+ *
+ * See: Linux `mprotect(2)`.
+ */
+[[doc(PROT_BTI, PROT_MTE), optional]];
+
+/**
+ * A flag of Linux's `map_shadow_stack` system call, which glibc 2.39 does not wrap: put a restore token at the top of
+ * the new shadow stack.
+ *
+ * glibc 2.39 declares it on x86-64 only. Cove cannot tell what another C library declares.
+ *
+ * See: glibc's `bits/mman.h`.
+ */
+[[doc(SHADOW_STACK_SET_TOKEN), optional]];

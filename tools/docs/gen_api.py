@@ -7,7 +7,7 @@ Writes the API reference, docs/api/, from the doc comments of lib/: one page per
 
 Usage: gen_api.py COVE
        gen_api.py --check COVE
-       gen_api.py --doc-format COVE [MODULE ...]
+       gen_api.py --doc-format [--cflag FLAG ...] COVE [MODULE ...]
        gen_api.py --doc-dump COVE [MODULE ...]
        gen_api.py --examples COVE DIR
 
@@ -17,10 +17,12 @@ docs/api/ anew; `make test` the second, which exits 1 naming each page that is s
 Both first check the layouts of every doc comment of lib/, as --doc-format does, and stop with its lines on a fault.
 
 --doc-format prints each fault of the doc-comment layouts (docs/conventions.md, Doc comments) in MODULE and its
-submodules, every module of lib/ when none is named, and exits 1 when there is one. --doc-dump prints the doc text of
-each function there, under a heading, for `prose_check.py --before`. --examples writes a Cove project into DIR that
-imports each `Example:` block of lib/'s doc comments as a module of its own, which `make test` builds. These three read
-the files of the host's index, and name on stderr each target file of another architecture that they do not read.
+submodules, every module of lib/ when none is named, and exits 1 when there is one. Each `--cflag FLAG` goes to every
+`cove check --index` it runs, so that a doc statement marked `optional` is checked in a build whose flags declare its
+names, as `-D_GNU_SOURCE` does for std::posix's. --doc-dump prints the doc text of each function there, under a
+heading, for `prose_check.py --before`. --examples writes a Cove project into DIR that imports each `Example:` block of
+lib/'s doc comments as a module of its own, which `make test` builds. These three read the files of the host's index,
+and name on stderr each target file of another architecture that they do not read.
 """
 
 import os
@@ -35,7 +37,7 @@ from pathlib import Path
 
 USAGE: str = """usage: gen_api.py COVE
        gen_api.py --check COVE
-       gen_api.py --doc-format COVE [MODULE ...]
+       gen_api.py --doc-format [--cflag FLAG ...] COVE [MODULE ...]
        gen_api.py --doc-dump COVE [MODULE ...]
        gen_api.py --examples COVE DIR"""
 ROOT: Path = Path(__file__).resolve().parents[2]
@@ -198,9 +200,10 @@ def run_check(cove: str, cwd: str, *args: str) -> str:
     return run.stdout
 
 
-def read_indexes(cove: str, modules: dict[str, tuple[str, list[str]]]) -> dict[str, FileData]:
+def read_indexes(cove: str, modules: dict[str, tuple[str, list[str]]], flags: list[str]) -> dict[str, FileData]:
     """
-    Read the index of a program that imports every module, then that of each base file it lacks, checked alone.
+    Read the index of a program that imports every module, then that of each base file it lacks, checked alone, each
+    check given `flags`, its `--cflag` options.
 
     Returns:
         What the index says of each file, from the first index that holds the file.
@@ -215,7 +218,7 @@ def read_indexes(cove: str, modules: dict[str, tuple[str, list[str]]]) -> dict[s
 
         for base in [None, *(base for base, _ in modules.values())]:
             if base is None or base not in files:
-                index = parse_index(run_check(cove, project, *([base] if base else [])), project)
+                index = parse_index(run_check(cove, project, *flags, *([base] if base else [])), project)
                 files.update({path: data for path, data in index.items() if path not in files})
 
     return files
@@ -1449,6 +1452,11 @@ def main(argv: list[str]) -> int:
     """
     mode = argv[1] if argv[1:2] and argv[1].startswith("--") else ""
     args = argv[2:] if mode else argv[1:]
+    flags = []  # --doc-format's `--cflag FLAG` pairs, before COVE, as `cove check` options
+
+    while mode == "--doc-format" and args[:1] == ["--cflag"] and len(args) > 1:
+        flags += args[:2]
+        args = args[2:]
     fixed = {"": 1, "--check": 1, "--examples": 2}  # the modes with a fixed number of arguments; the others take modules
 
     if not args or mode not in (*fixed, "--doc-format", "--doc-dump") or len(args) != fixed.get(mode, len(args)):
@@ -1465,7 +1473,7 @@ def main(argv: list[str]) -> int:
         if unknown := [name for name in named if not any(f"{m}::".startswith(f"{name}::") for m in modules)]:
             raise GenError(f"no module {unknown[0]} in lib/, nor under it")
 
-        reference = Reference(read_indexes(cove, modules), modules)
+        reference = Reference(read_indexes(cove, modules, flags), modules)
     except GenError as error:
         print(f"gen_api.py: {error}", file=sys.stderr)
 
