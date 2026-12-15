@@ -34,11 +34,17 @@ const Attribute *find_attribute(const Attributes &attrs, std::string_view name) 
     return nullptr;
 }
 
+std::string CDocEntry::key() const {
+    std::string base = keyword.empty() ? name.name : keyword + " " + name.name;
+
+    return member.name.empty() ? base : base + "." + member.name;
+}
+
 bool is_cove_attribute(const Attribute &attr) {
     const std::string &name = attr.spelling;
 
     return name == "export" || name == "discardable" || name == "inline" || name == "test" || name == "bench" ||
-           name == "exact";
+           name == "exact" || name == "doc" || name == "optional";
 }
 
 std::string_view builtin_spelling(BuiltinKind kind) {

@@ -1,0 +1,12 @@
+// Doc statements of C names (spec 2.8): the names they document work as before, in the module and its importers.
+import std::io;
+import bind;
+
+int main() {
+    struct pair p = { 1, SQ(LIMIT) };
+    box_t x = { twice(3) };
+    count_t n = p.b + x.q;
+    io::printf("%ld %d %d\n", n, (int)READ, log_to("a"));
+
+    return 0;
+}

@@ -23,6 +23,19 @@ bool collect_declarations(Program &program);
 /** Every symbol with a C name, traits left out, by module and then source order. */
 std::vector<Symbol *> printed_symbols(const Program &program);
 
+/**
+ * Find a doc statement's entry among `c`, a module's own C names or a C file's (spec 2.8), setting its c_name, tag and
+ * field: a name as a typedef, a value or a macro; a tag by its key; a member among the fields of its tag or of the
+ * struct or union its typedef names.
+ */
+void find_c_doc_entry(const CDeclarations &c, CDocEntry &entry);
+
+/**
+ * The key a `cdoc` line gives a found entry, in its name space of C (C23 6.2.3): a member after the name of its struct
+ * or union (TagInfo::name, `struct pair.b`, `box_t.q`), a tag after its keyword, any other name as it is (spec 2.8).
+ */
+std::string c_doc_key(const CDocEntry &entry);
+
 /** How a symbol is described in diagnostics: "function 'f'", "trait 'Measure'", "function 'Vec2::new'". */
 std::string describe_symbol(const Symbol &sym);
 

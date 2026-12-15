@@ -1,0 +1,1 @@
+main.cove:2:16: error: expected ';' after a doc statement's ']]', as in '[[doc(memcpy)]];' (spec 2.8), found '['

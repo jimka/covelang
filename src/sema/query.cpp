@@ -36,12 +36,13 @@ namespace fs = std::filesystem;
 /**
  * The fields of each kind of index line a query reads (docs/build/editor-index.md, The editor index): a record's
  * twelve, ending in its access and container; a `block`'s and an `implements`' seven; a `span`'s nine, ending in two
- * columns; an `impl`'s ten, ending in its type's declaration; a `doc`'s eight; a `partial`'s, a `callable`'s and a
- * `cdecl`'s four; a `scope`'s and a `module`'s three; a `header`'s two.
+ * columns; an `impl`'s ten, ending in its type's declaration; a `cdoc`'s ten; a `doc`'s eight; a `partial`'s, a
+ * `callable`'s and a `cdecl`'s four; a `scope`'s and a `module`'s three; a `header`'s two.
  */
 const std::map<std::string, size_t> FIELDS = {
-    {"top", 12},     {"decl", 12},     {"use", 12},  {"block", 7}, {"span", 9},   {"impl", 10}, {"implements", 7},
-    {"partial", 4},  {"callable", 4},  {"scope", 3}, {"doc", 8},   {"cdecl", 4},  {"module", 3}, {"header", 2}};
+    {"top", 12},    {"decl", 12},    {"use", 12},  {"block", 7}, {"span", 9},  {"impl", 10},   {"implements", 7},
+    {"partial", 4}, {"callable", 4}, {"scope", 3}, {"doc", 8},   {"cdoc", 10}, {"cdecl", 4},   {"module", 3},
+    {"header", 2}};
 
 /**
  * The source lines `show` prints of one declaration: about one screen, which keeps an answer under about 1,000 tokens;
@@ -67,6 +68,7 @@ struct Record {
     Place target;
     std::string container;  // an impl function's impl, a field's struct or union, a trait function's trait
     std::string access;     // a use of a value: `read`, `write`, `call` or `address`
+    const Record *use = nullptr;  // a C declaration found by a use: that use, whose name tells its `cdoc` line apart
 };
 
 /** A declaration's lines: its first, its signature's last and its last. */
@@ -97,6 +99,12 @@ struct Index {
     std::set<std::string> headers;              // each file the reading of the C headers read
     std::map<Place, TextRange> docs;            // a declaration's name -> its doc comment
     std::set<Place> cdecls;                     // each place of a C declaration a record targets
+
+    /**
+     * A C declaration's place and a name it declares -> the file and range of the comment of the doc statement that
+     * documents the name (spec 2.8).
+     */
+    std::map<std::pair<Place, std::string>, std::pair<std::string, TextRange>> cdocs;
 };
 
 /** Store `text` as a number in `value`; false, leaving it alone, unless `text` is all digits. */
@@ -194,6 +202,12 @@ Index parse_index(const std::string &text) {
             index.headers.insert(f[1]);
         } else if (head == "cdecl") {
             index.cdecls.insert(place_of(f, 1));
+        } else if (head == "cdoc") {
+            auto &[file, doc] = index.cdocs.try_emplace({place_of(f, 1), f[4]}, f[5], TextRange{}).first->second;
+            parse_number(f[6], doc.line);
+            parse_number(f[7], doc.col);
+            parse_number(f[8], doc.end_line);
+            parse_number(f[9], doc.end_col);
         } else if (head == "doc") {
             TextRange &doc = index.docs[place_of(f, 1)];
             parse_number(f[4], doc.line);
@@ -376,24 +390,38 @@ private:
         return std::ranges::any_of(_index.modules, same) || std::ranges::any_of(_index.headers, same);
     }
 
-    /** The record at `place`, else one standing for it, with `hint`'s kind and length, as for a C declaration. */
+    /**
+     * The record at `place`, else one standing for it, with `hint`'s kind and length, as for a C declaration, and
+     * `hint` as its use when it is one, a record of the index.
+     */
     Record record(const Place &place, const Record &hint = {}) {
         auto found = _index.at.find(place);
 
-        Record stand_in{"decl", place, hint.length, hint.kind, place, "", ""};
+        Record stand_in{"decl", place, hint.length, hint.kind, place, "", "", hint.role == "use" ? &hint : nullptr};
 
         return found != _index.at.end() ? _index.records[found->second] : stand_in;
     }
 
-    /** The name a record spells. */
+    /** The name a record spells, or for one standing for a C declaration found by a use, the use's. */
     std::string name(const Record &r) {
+        if (r.use != nullptr) {
+            return name(*r.use);
+        }
+
         std::string_view text = line(r.at.file, r.at.line);
 
         return std::string(text.substr(std::min<size_t>(r.at.col - 1, text.size()), r.length));
     }
 
-    /** A record's name after its container, without type arguments, and `::`, as `Point::Area::area`. */
+    /**
+     * A record's name after its container, without type arguments, and `::`, as `Point::Area::area`; for one standing
+     * for a C member found by a use, its key, as `struct tm.tm_year` (c_doc_keys).
+     */
     std::string qualified(const Record &r) {
+        if (r.use != nullptr && r.kind == "property") {
+            return r.use->container + '.' + name(r);
+        }
+
         std::string scope = r.container.substr(0, r.container.find('<'));
 
         return scope.empty() ? name(r) : scope + "::" + name(r);
@@ -496,13 +524,14 @@ private:
             }
         }
 
-        // A bare name also names the C declarations the records use by that name.
-        std::set<Place> c_declarations;
+        // A bare name also names the C declarations the records use by that name, those one place declares, as a
+        // macro call can, apart by their name spaces (c_doc_keys).
+        std::set<std::pair<Place, std::string>> c_declarations;
 
         for (const Record &r : _index.records) {
             bool bare = r.role == "use" && _index.cdecls.contains(r.target) && subject.find("::") == std::string::npos;
 
-            if (bare && name(r) == subject && c_declarations.insert(r.target).second) {
+            if (bare && name(r) == subject && c_declarations.insert({r.target, c_doc_keys(r)[0]}).second) {
                 found.push_back(record(r.target, r));
             }
         }
@@ -512,6 +541,28 @@ private:
         }
 
         return !found.empty();
+    }
+
+    /**
+     * The declarations whose uses answer for subjects: each place, with the key in C's name spaces of a C declaration
+     * found by a use (c_doc_keys), as one macro call's place declares several, else empty for every use of the place.
+     */
+    using Targets = std::set<std::pair<Place, std::string>>;
+
+    /** Add a subject's places to `keys`, with its key (Targets). */
+    void add_targets(Targets &keys, const Record &subject, const std::set<Place> &places) {
+        std::string key = subject.use != nullptr ? c_doc_keys(*subject.use)[0] : "";
+
+        for (const Place &place : places) {
+            keys.insert({place, key});
+        }
+    }
+
+    /** Whether a use `r` names one of the declarations of `keys` (Targets). */
+    bool targets(const Targets &keys, const Record &r) {
+        bool c = _index.cdecls.contains(r.target);
+
+        return keys.contains({r.target, ""}) || (c && keys.contains({r.target, c_doc_keys(r)[0]}));
     }
 
     /** The places of a declaration's group: a trait's function and the impl functions that define it, else itself. */
@@ -591,7 +642,8 @@ private:
 
     /**
      * `show`: per subject its declaration line, then its doc comment and its lines, at most MAX_SHOW_LINES; for a
-     * function, those of its definition; for a function of a trait impl, then the trait function's doc comment.
+     * function, those of its definition; for a function of a trait impl, then the trait function's doc comment; for a
+     * C declaration, then the comment of the doc statement that documents the name its use spells (spec 2.8).
      */
     void show(const std::vector<Record> &subjects) {
         for (const Record &s : subjects) {
@@ -612,6 +664,51 @@ private:
             }
 
             trait_doc(s.at);
+            c_docs(at, s.use);
+        }
+    }
+
+    /**
+     * The keys a `cdoc` line may give what a use names (spec 2.8), its name in its name space of C (C23 6.2.3), as
+     * hover looks it up (cdocOf in editors/vscode/index.js): a member after its struct's or union's name, its
+     * container, a tag after its keyword, any other name as it is.
+     */
+    std::vector<std::string> c_doc_keys(const Record &use) {
+        std::string n = name(use);
+
+        if (use.kind == "property") {
+            return {use.container + '.' + n};
+        }
+
+        return use.kind == "struct" ? std::vector<std::string>{"struct " + n, "union " + n}
+                                    : std::vector<std::string>{use.kind == "enum" ? "enum " + n : n};
+    }
+
+    /**
+     * For a C declaration found by a use, the comment of the doc statement that documents what the use names (spec
+     * 2.8): `Documented for `name`, … (place):` with each key it documents at the declaration's place, then its lines.
+     */
+    void c_docs(const Place &c_declaration, const Record *use) {
+        std::vector<std::string> keys = use != nullptr ? c_doc_keys(*use) : std::vector<std::string>{};
+
+        for (const auto &[key, text] : _index.cdocs) {
+            if (key.first != c_declaration || std::ranges::find(keys, key.second) == keys.end()) {
+                continue;
+            }
+
+            std::string names;
+
+            for (const auto &[other, same] : _index.cdocs) {
+                if (other.first == c_declaration && same.first == text.first && same.second.line == text.second.line) {
+                    names += (names.empty() ? "`" : ", `") + other.second + '`';
+                }
+            }
+
+            _out << "Documented for " << names << " (" << text.first << ':' << text.second.line << "):\n";
+
+            for (uint32_t n = text.second.line; n <= text.second.end_line; n++) {
+                _out << std::setw(5) << n << " | " << line(text.first, n) << '\n';
+            }
         }
     }
 
@@ -633,15 +730,15 @@ private:
 
     /** `refs`: every use of the subjects' groups, with the function it is in. */
     void refs(const std::vector<Record> &subjects) {
-        std::set<Place> keys;
+        Targets keys;
         bool answered = false;
 
         for (const Record &s : subjects) {
-            keys.merge(group(s.at));
+            add_targets(keys, s, group(s.at));
         }
 
         for (const Record &r : _index.records) {
-            if (r.role != "use" || !keys.contains(r.target)) {
+            if (r.role != "use" || !targets(keys, r)) {
                 continue;
             }
 
@@ -661,14 +758,14 @@ private:
      * name it and of a pointer's value read; such uses outside every function body under their file.
      */
     void callers(const std::vector<Record> &subjects) {
-        std::set<Place> keys;
+        Targets keys;
         std::set<Place> traits;  // the trait functions whose calls may call an impl function among the subjects
         using Use = std::tuple<Place, std::string, std::string>;  // the caller, the access, the trait called through
         std::vector<Use> order;
         std::map<Use, std::vector<uint32_t>> lines;
 
         for (const Record &s : subjects) {
-            keys.merge(call_keys(s.at));
+            add_targets(keys, s, call_keys(s.at));
             auto link = _index.implements.find(s.at);
 
             if (link != _index.implements.end()) {
@@ -684,7 +781,7 @@ private:
             bool passed = r.access == "address" || r.access == "macro" || r.access == "read";
             bool as_function = r.access == "call" || (callable && passed);
 
-            if (r.role != "use" || !as_function || !keys.contains(r.target)) {
+            if (r.role != "use" || !as_function || !targets(keys, r)) {
                 continue;
             }
 

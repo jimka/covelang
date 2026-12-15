@@ -200,6 +200,13 @@ struct LinkItem {
     bool is_package = false;
 };
 
+/** A C name a doc statement documents (spec 2.8). */
+struct DocumentedC {
+    const Module *module = nullptr;
+    const CDoc *statement = nullptr;
+    const CDocEntry *entry = nullptr;
+};
+
 /** What the tests of a test build mock (spec 7.9), and the hooks the printed C uses. */
 struct Mocks {
     /** Mocks have hooks: cove test without --release, set by the driver. */
@@ -310,6 +317,13 @@ struct Program {
 
     /** Every parse of a module's C file, by its key (HeaderReader::context); filled by CReader::read. */
     std::map<std::string, Context> c_contexts;
+
+    /**
+     * Each C name, tag or member a doc statement documents: a name or tag by its key (CDocEntry::key), a member by
+     * its declaration's place and its struct's or union's name, `file:line:col.struct pair.b` (c_doc_key), which every
+     * name of its struct or union shares, as a `cdoc` line keys it; filled by declaration collection (spec 2.8).
+     */
+    std::map<std::string, DocumentedC> documented_c;
 
     /**
      * Per module, by Module::index, libclang's answer for each query unknown_names gave, asked before type checking

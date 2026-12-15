@@ -1032,6 +1032,13 @@ Attribute Parser::parse_attribute(AttributePlace place) {
                         "v4 [[gnu::vector_size(16)]];'; write 'float<4>' elsewhere (spec 7.11)");
     }
 
+    if (attr.spelling == "doc" || attr.spelling == "optional") {
+        error(attr.loc, attr.spelling == "doc" ? "'doc' documents C names in a statement of its own at file scope, as "
+                                                 "'[[doc(memcpy)]];' (spec 2.8)"
+                                               : "'optional' follows 'doc(…)' in a doc statement at file scope, as "
+                                                 "'[[doc(FP_FAST_FMA), optional]];' (spec 2.8)");
+    }
+
     // A C compiler ignores an unknown attribute with a warning, so a misspelled [[tset]] would be silent.
     if (attr.prefix.empty() && !is_cove_attribute(attr) && !contains(C23_ATTRIBUTES, attr.name)) {
         error(attr.loc, "unknown attribute '" + attr.spelling + "': Cove's are export, discardable, inline, test, bench "

@@ -16,6 +16,7 @@
 
 #include "lex/lexer.h"
 #include "modules/module_graph.h"
+#include "sema/collect.h"
 #include "sema/impls.h"
 #include "sema/lookup.h"
 #include "sema/names.h"
@@ -101,6 +102,24 @@ std::optional<std::pair<const char *, const CName *>> c_declared(const CDeclarat
     return std::pair{c_kind(decl->second, names == &c.typedefs), &decl->second};
 }
 
+/**
+ * Where a C file declares a doc statement's entry, as find_c_doc_entry found it there (spec 2.8): its member's place,
+ * its tag's, or its name's, which has no file for a `-D` flag's macro; nothing where it found none.
+ */
+std::optional<CPlace> documented_place(const CDocEntry &entry) {
+    if (!entry.member.name.empty()) {
+        return entry.field != nullptr ? std::optional(entry.field->c_place) : std::nullopt;
+    }
+
+    if (!entry.keyword.empty()) {
+        return entry.tag != nullptr ? std::optional(entry.tag->c_place) : std::nullopt;
+    }
+
+    const CName *c = entry.c_name;
+
+    return c != nullptr ? std::optional(CPlace{c->file, c->line, c->col}) : std::nullopt;
+}
+
 /** How an export or import line ends for a symbol: its kind, where it is declared, and 1 if static, else 0. */
 std::string declared(const Symbol &sym) {
     return std::string(symbol_kind(sym)) + '\t' + target_of(declared_at(sym)) + '\t' + (sym.is_static ? "1" : "0");
@@ -169,6 +188,7 @@ public:
         accesses();
         imports();
         export_lines();
+        c_doc_statements();
         declarations();
         uses();
         labels();
@@ -432,10 +452,10 @@ private:
 
                 for (const SemType *each : depth) {
                     own_members(each, [&](const std::string &name, const char *kind, const std::string &at,
-                                          const SemType *member_type, bool scoped) {
+                                          const SemType *member_type, bool scoped, const std::string &owner) {
                         lines.insert("member\t" + std::to_string(number) + '\t' + name + '\t' + kind + '\t' + at +
                                      '\t' + described(member_type) + '\t' + std::to_string(rank) + '\t' +
-                                     (scoped ? "1" : "0") + '\n');
+                                     (scoped ? "1" : "0") + '\t' + owner + '\n');
                         const SemType *held = _program.types.without_quals(member_type);
 
                         if (std::string_view(kind) == "composed" && seen.insert(held).second) {
@@ -455,8 +475,12 @@ private:
         return type->kind == SemKind::Pointer ? _program.types.without_quals(type->base) : nullptr;
     }
 
-    /** A member's name, kind, place as a target, type, and whether the impl-scope rule decides it (spec 3.5). */
-    using MemberSink = std::function<void(const std::string &, const char *, const std::string &, const SemType *, bool)>;
+    /**
+     * A member's name, kind, place as a target, type, whether the impl-scope rule decides it (spec 3.5), and for a C
+     * member its struct's or union's name (owner_of).
+     */
+    using MemberSink = std::function<void(const std::string &, const char *, const std::string &, const SemType *, bool,
+                                          const std::string &)>;
 
     /**
      * Give `sink` the members of `type` itself: the fields of a struct, union or instance; the methods of its impls and
@@ -471,7 +495,8 @@ private:
 
         for (size_t i = 0; fields != nullptr && i < fields->size(); i++) {
             const Field &field = (*fields)[i];
-            sink(field.name, field.is_composed ? "composed" : "property", field_target(field), field.type, false);
+            sink(field.name, field.is_composed ? "composed" : "property", field_target(field), field.type, false,
+                 owner_of(field));
         }
 
         // Only a struct, union, built-in, vector or pointer type has impls (spec 3.8), as the checker asks for them.
@@ -492,7 +517,7 @@ private:
 
                 if (applies && function->decl->has_self && !hidden) {
                     sink(name, "method", target_of(function->loc),
-                         _program.types.substitute(function->decl->sem, substitution), true);
+                         _program.types.substitute(function->decl->sem, substitution), true, "");
                 }
             }
         }
@@ -513,7 +538,7 @@ private:
                 for (const Decl *decl : group->decls) {
                     if (decl->has_self) {
                         sink(decl->name.name, "method", target_of(decl->name.loc),
-                             _program.types.substitute(decl->sem, self), false);
+                             _program.types.substitute(decl->sem, self), false, "");
                     }
                 }
             }
@@ -644,6 +669,62 @@ private:
                 exported_entry(entry);
             }
         }
+    }
+
+    /**
+     * Keep, for each doc statement of the module (spec 2.8), a `span` line from its first `[` to after its `;` and a
+     * `doc` line of its comment, both at its first entry's place, which no record targets; and for each entry a
+     * `cdocentry` line, and a `use` record at its name, or its member's, to the C declaration the build has.
+     */
+    void c_doc_statements() {
+        for (const CDoc &statement : _module->ast.c_docs) {
+            std::string at = target_of(statement.entries[0].loc);
+            _sorted.push_back(span_line(at, statement.loc, statement.end, statement.end.line));
+            doc_line(at, statement.doc);
+
+            for (const CDocEntry &entry : statement.entries) {
+                const Ident &last = entry.member.name.empty() ? entry.name : entry.member;
+                size_t length = last.loc.offset + last.name.size() - entry.loc.offset;
+                _sorted.push_back("cdocentry\t" + target_of(entry.loc) + '\t' + std::to_string(length) + '\t' +
+                                  c_doc_shape(entry) + '\n');
+
+                if (entry.field != nullptr) {
+                    record("use", entry.member, "property", c_place_target(entry.field->c_place), "", entry.tag->name);
+                } else if (!entry.keyword.empty() && entry.member.name.empty() && entry.tag != nullptr) {
+                    const char *kind = entry.tag->kind == TagKind::Enum ? "enum" : "struct";
+                    record("use", entry.name, kind, c_place_target(entry.tag->c_place));
+                } else if (entry.keyword.empty() && entry.member.name.empty() && entry.c_name != nullptr) {
+                    const CName &c = *entry.c_name;
+                    record("use", entry.name, c_kind(c, c.kind == CKind::Typedef), c_target(c));
+                }
+            }
+        }
+    }
+
+    /**
+     * A `cdocentry` line's last two fields: for a C function, its named parameters, with `...` after them for a
+     * variadic one, and its results, 0 or 1; for a function-like macro, its parameters so and `-`, as a call's type
+     * depends on its arguments; `-` and `-` for anything else; `?` and `?` for an entry the build does not declare.
+     */
+    static std::string c_doc_shape(const CDocEntry &entry) {
+        const CName *c = entry.keyword.empty() && entry.member.name.empty() ? entry.c_name : nullptr;
+        const SemType *type = c != nullptr && c->kind == CKind::Function ? c->type : nullptr;
+
+        if (!documented_place(entry)) {
+            return "?\t?";
+        }
+
+        if (type != nullptr && type->kind == SemKind::Function) {
+            std::string variadic = type->variadic ? "..." : "";
+
+            return std::to_string(type->params.size()) + variadic + '\t' + (is_void(type->base) ? "0" : "1");
+        }
+
+        if (c != nullptr && c->function_like) {
+            return std::to_string(c->params) + (c->variadic ? "..." : "") + "\t-";
+        }
+
+        return "-\t-";
     }
 
     /**
@@ -1240,6 +1321,22 @@ private:
         }
     }
 
+    /**
+     * For a C member, the name of the struct or union whose fields hold it, as its `cdoc` line names it (c_doc_key);
+     * empty for a Cove field.
+     */
+    std::string owner_of(const Field &field) {
+        if (_owners.empty()) {
+            for (const TagInfo &tag : _program.types.tags()) {
+                std::ranges::for_each(tag.fields, [&](const Field &each) { _owners.emplace(&each, &tag); });
+            }
+        }
+
+        auto owner = field.loc.file == nullptr ? _owners.find(&field) : _owners.end();
+
+        return owner != _owners.end() ? owner->second->name : "";
+    }
+
     /** Where a field is declared: in a Cove struct, else in a C header (c_place_target). */
     std::string field_target(const Field &field) {
         return field.loc.file != nullptr ? target_of(field.loc) : c_place_target(field.c_place);
@@ -1264,7 +1361,7 @@ private:
      */
     void field(const Ident &name, const Field *found) {
         record("use", name, "property", found != nullptr ? field_target(*found) : target_of(Loc{}),
-               found != nullptr ? described(found->type) : "");
+               found != nullptr ? described(found->type) : "", found != nullptr ? owner_of(*found) : "");
 
         if (found != nullptr) {
             callable_line(field_target(*found), found->type);
@@ -1737,6 +1834,9 @@ private:
     /** How the current module's expressions use each name, by its offset (accesses). */
     std::unordered_map<uint32_t, const char *> _access;
 
+    /** The struct or union whose fields hold each field, built on owner_of's first call. */
+    std::unordered_map<const Field *, const TagInfo *> _owners;
+
     /** What each impl's head names (head_target). */
     std::unordered_map<const ImplDecl *, std::pair<const char *, std::string>> _heads;
 
@@ -1776,6 +1876,33 @@ void write_index(Program &program, std::ostream &out, const std::vector<UnusedIm
                 out << "scope\t" << from->file->path << '\t' << to->file->path << '\n';
             }
         }
+    }
+
+    // Each documented C name, tag or member (spec 2.8), at each place a parse of a C file of the program declares it,
+    // with its key (c_doc_key), which tells apart what one place declares, and its doc comment's place.
+    std::set<std::string> c_docs;
+
+    for (const auto &[key, documented] : program.documented_c) {
+        CDocEntry entry = *documented.entry;
+        const TextRange &doc = documented.statement->doc;
+        std::string text = documented.module->file->path + '\t' + std::to_string(doc.line) + '\t' +
+                           std::to_string(doc.col) + '\t' + std::to_string(doc.end_line) + '\t' +
+                           std::to_string(doc.end_col) + '\n';
+
+        for (const Context &context : program.c_contexts | std::views::values) {
+            for (size_t i = 0; i < context.entries(); i++) {
+                find_c_doc_entry(context.entry(i), entry);
+                std::optional<CPlace> place = documented_place(entry);
+
+                if (place && !place->file.empty()) {
+                    c_docs.insert("cdoc\t" + target_of(*place) + '\t' + c_doc_key(entry) + '\t' + text);
+                }
+            }
+        }
+    }
+
+    for (const std::string &line : c_docs) {
+        out << line;
     }
 
     // Each file the headers' reading read, so that an editor checks again when one of them changes.

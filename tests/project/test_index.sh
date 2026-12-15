@@ -152,14 +152,14 @@ type|source/geo.cove|12|12|source/geo.cove|2|8
 type|source/geo.cove|18|13|source/geo.cove|2|8
 type|source/geo.cove|8|13|source/geo.cove|7|7
 type|source/main.cove|5|11|source/geo.cove|2|8
-member|0|area|method|source/geo.cove|18|9|int (const struct Point *)|0|1
-member|0|sum|method|source/geo.cove|12|9|int (const struct Point *)|0|1
-member|0|x|property|source/geo.cove|3|9|int|0|0
-member|0|y|property|source/geo.cove|4|9|int|0|0
-member|1|area|method|source/geo.cove|18|9|int (const struct Point *)|1|1
-member|1|sum|method|source/geo.cove|12|9|int (const struct Point *)|1|1
-member|1|x|property|source/geo.cove|3|9|int|1|0
-member|1|y|property|source/geo.cove|4|9|int|1|0
+member|0|area|method|source/geo.cove|18|9|int (const struct Point *)|0|1|
+member|0|sum|method|source/geo.cove|12|9|int (const struct Point *)|0|1|
+member|0|x|property|source/geo.cove|3|9|int|0|0|
+member|0|y|property|source/geo.cove|4|9|int|0|0|
+member|1|area|method|source/geo.cove|18|9|int (const struct Point *)|1|1|
+member|1|sum|method|source/geo.cove|12|9|int (const struct Point *)|1|1|
+member|1|x|property|source/geo.cove|3|9|int|1|0|
+member|1|y|property|source/geo.cove|4|9|int|1|0|
 scope|source/main.cove|source/main.cove
 scope|source/main.cove|source/geo.cove
 scope|source/geo.cove|source/geo.cove
@@ -339,16 +339,16 @@ members() {
     grep "^member|$(grep -oP "^dot\|source/main.cove\|$1\|$2\|\K\d+$" <<<"$out")|" <<<"$out" | cut -d'|' -f3-
 }
 
-[ "$(members 6 14)" = 'base|composed|source/shapes.cove|12|18|struct Base|1|0
-r|property|source/shapes.cove|13|9|int|1|0
-hidden|method|source/hidden.cove|4|9|int (const struct Base *)|2|1
-id|property|source/shapes.cove|2|9|int|2|0
-ident|method|source/shapes.cove|6|9|int (const struct Base *)|2|1
-passed|method|source/passed.cove|4|9|int (const struct Base *)|2|1' ]
-[ "$(members 6 23)" = 'first|property|source/shapes.cove|17|7|int|0|0
-left|method|source/shapes.cove|22|8|int * (struct Pair<int> *)|0|1
-second|property|source/shapes.cove|18|7|int|0|0' ]
-[ "$(members 6 36)" = 'head|method|source/shapes.cove|28|10|char (char *const *)|0|1' ]
+[ "$(members 6 14)" = 'base|composed|source/shapes.cove|12|18|struct Base|1|0|
+r|property|source/shapes.cove|13|9|int|1|0|
+hidden|method|source/hidden.cove|4|9|int (const struct Base *)|2|1|
+id|property|source/shapes.cove|2|9|int|2|0|
+ident|method|source/shapes.cove|6|9|int (const struct Base *)|2|1|
+passed|method|source/passed.cove|4|9|int (const struct Base *)|2|1|' ]
+[ "$(members 6 23)" = 'first|property|source/shapes.cove|17|7|int|0|0|
+left|method|source/shapes.cove|22|8|int * (struct Pair<int> *)|0|1|
+second|property|source/shapes.cove|18|7|int|0|0|' ]
+[ "$(members 6 36)" = 'head|method|source/shapes.cove|28|10|char (char *const *)|0|1|' ]
 
 for line in 'decl|source/main.cove|4|24|1|parameter|source/main.cove|4|24|const struct Circle *||' \
     'decl|source/main.cove|4|33|4|parameter|source/main.cove|4|33|char *||' \
@@ -796,7 +796,7 @@ for run in libclang cache; do
         'use|source/main.cove|9|13|4|type|source/main.cove|7|17|||' \
         'use|source/main.cove|13|13|3|struct|source/box.h|1|8|||' \
         'use|source/main.cove|15|16|4|parameter|source/main.cove|14|14|const struct box *|read|' \
-        'use|source/main.cove|15|21|1|property|source/box.h|2|9|int|read|' \
+        'use|source/main.cove|15|21|1|property|source/box.h|2|9|int|read|struct box' \
         'use|source/main.cove|19|6|5|type|source/box.h|5|20|||' \
         'use|source/main.cove|29|6|4|struct|source/main.cove|25|8|||' \
         'use|source/main.cove|36|12|3|struct|source/box.h|1|8|||' \
@@ -823,7 +823,7 @@ for run in libclang cache; do
     done
 
     grep -q '^use|source/main.cove|37|5|2|namespace|.*std/libc/io.cove|1|1|||$' <<<"$out"
-    grep -qxF "member|$(grep -oP '^dot\|source/main.cove\|37\|25\|\K\d+$' <<<"$out")|w|property|source/box.h|2|9|int|0|0" \
+    grep -qxF "member|$(grep -oP '^dot\|source/main.cove\|37\|25\|\K\d+$' <<<"$out")|w|property|source/box.h|2|9|int|0|0|struct box" \
         <<<"$out"
     test -s g/build/debug/c/cove-c-headers.cache
 done
@@ -1003,15 +1003,15 @@ grep -qxF 'span|source/shapes.cove|13|7|13|13|15|1|11' <<<"$out"
 # An object-like macro's use has the type of its own, which its declaration cannot give.
 grep -qxP 'type\|source/main.cove\|35\|12\|/.+/bits/types/struct_tm\.h\|7\|8' <<<"$out"
 [ "$(number main.cove 27 10)" != "$(number main.cove 27 16)" ]
-[ "$(members main.cove 27 10)" = 'x|property|source/a.cove|2|9|int|0|0' ]
-[ "$(members main.cove 27 16)" = 'y|property|source/b.cove|2|9|int|0|0' ]
-[ "$(members main.cove 27 22)" = 'at|method|source/shapes.cove|8|7|int (const struct Vec<int> *, unsigned long)|0|1
-data|property|source/shapes.cove|4|8|int *|0|0' ]
-[ "$(members main.cove 27 32)" = 'base|composed|source/shapes.cove|32|19|struct Shape|0|0
-r|property|source/shapes.cove|33|9|int|0|0
-id|property|source/shapes.cove|18|9|int|1|0
-ident|method|source/shapes.cove|22|9|int (const struct Shape *)|1|1' ]
-[ "$(members shapes.cove 49 13)" = 'area|method|source/shapes.cove|14|12|double (const T *)|0|0' ]
+[ "$(members main.cove 27 10)" = 'x|property|source/a.cove|2|9|int|0|0|' ]
+[ "$(members main.cove 27 16)" = 'y|property|source/b.cove|2|9|int|0|0|' ]
+[ "$(members main.cove 27 22)" = 'at|method|source/shapes.cove|8|7|int (const struct Vec<int> *, unsigned long)|0|1|
+data|property|source/shapes.cove|4|8|int *|0|0|' ]
+[ "$(members main.cove 27 32)" = 'base|composed|source/shapes.cove|32|19|struct Shape|0|0|
+r|property|source/shapes.cove|33|9|int|0|0|
+id|property|source/shapes.cove|18|9|int|1|0|
+ident|method|source/shapes.cove|22|9|int (const struct Shape *)|1|1|' ]
+[ "$(members shapes.cove 49 13)" = 'area|method|source/shapes.cove|14|12|double (const T *)|0|0|' ]
 grep -qxF 'untyped|source/main.cove|27|72|libclang reports "use of undeclared identifier '\''ab'\''" for this call of '\''CAT'\'' with stand-ins for its arguments' \
     <<<"$out"
 
@@ -1613,3 +1613,111 @@ printf '\nBox statically(Box *a) {\n    return a.made(.);\n}\n' >>named/source/m
 out=$(cd named && index 2>/dev/null)
 [ "$(grep -c '^argument|source/main.cove|50|19|' <<<"$out")" = 1 ]
 grep -qxF 'argument|source/main.cove|50|19|w|int' <<<"$out"
+
+# Doc statements (spec 2.8): at a statement's first entry, a span line from its `[` to after its `;` and a doc line of
+# its comment; per entry a cdocentry line with its length, its parameters and results, `?` for what the build does not
+# declare, and a use record at a found entry's name, at the member for a member; and a cdoc line at each place the
+# header declares a documented name, tag or member, with the name and the comment's place, none for what is not found.
+mkdir -p cdocs/source
+printf '[project]\nname = "cdocs"\n' >cdocs/cove.project
+cat >cdocs/source/dt.h <<'C'
+int twice(int x);
+int log_to(const char *format, ...);
+void reset(void);
+struct pair { int a; int b; };
+typedef struct { long q; } box_t;
+#define SQ(x) ((x) * (x))
+#define LIMIT 4
+C
+cat >cdocs/source/main.cove <<'COVE'
+import c "dt.h";
+
+/** Doubles. */
+[[doc(twice, log_to, reset)]];
+
+[[doc(SQ, LIMIT)]];  // Macros.
+
+/** A pair and its second. */
+[[doc(struct pair, struct pair.b, box_t.q)]];
+
+/** What another build has. */
+[[doc(NOT_HERE, struct pair.c, box_t.c), optional]];
+
+int main() {
+    return 0;
+}
+COVE
+out=$(cd cdocs && index)
+while read -r line; do
+    grep -qxF "$line" <<<"$out" || { echo "missing: $line" >&2; false; }
+done <<'INDEX'
+span|source/main.cove|4|7|4|4|4|1|31
+doc|source/main.cove|4|7|3|1|3|16
+cdocentry|source/main.cove|4|7|5|1|1
+cdocentry|source/main.cove|4|14|6|1...|1
+cdocentry|source/main.cove|4|22|5|0|0
+use|source/main.cove|4|7|5|function|source/dt.h|1|5|||
+use|source/main.cove|4|14|6|function|source/dt.h|2|5|||
+use|source/main.cove|4|22|5|function|source/dt.h|3|6|||
+span|source/main.cove|6|7|6|6|6|1|20
+doc|source/main.cove|6|7|6|22|6|32
+cdocentry|source/main.cove|6|7|2|1|-
+cdocentry|source/main.cove|6|11|5|-|-
+use|source/main.cove|6|7|2|macro|source/dt.h|6|9|||
+use|source/main.cove|6|11|5|macro|source/dt.h|7|9|||
+span|source/main.cove|9|7|9|9|9|1|46
+doc|source/main.cove|9|7|8|1|8|30
+cdocentry|source/main.cove|9|7|11|-|-
+cdocentry|source/main.cove|9|20|13|-|-
+cdocentry|source/main.cove|9|35|7|-|-
+use|source/main.cove|9|14|4|struct|source/dt.h|4|8|||
+use|source/main.cove|9|32|1|property|source/dt.h|4|26|||struct pair
+use|source/main.cove|9|41|1|property|source/dt.h|5|23|||box_t
+span|source/main.cove|12|7|12|12|12|1|53
+doc|source/main.cove|12|7|11|1|11|31
+cdocentry|source/main.cove|12|7|8|?|?
+cdocentry|source/main.cove|12|17|13|?|?
+cdocentry|source/main.cove|12|32|7|?|?
+INDEX
+cdocs=$(grep '^cdoc|' <<<"$out")
+[ "$cdocs" == "$(cat <<'INDEX'
+cdoc|source/dt.h|1|5|twice|source/main.cove|3|1|3|16
+cdoc|source/dt.h|2|5|log_to|source/main.cove|3|1|3|16
+cdoc|source/dt.h|3|6|reset|source/main.cove|3|1|3|16
+cdoc|source/dt.h|4|26|struct pair.b|source/main.cove|8|1|8|30
+cdoc|source/dt.h|4|8|struct pair|source/main.cove|8|1|8|30
+cdoc|source/dt.h|5|23|box_t.q|source/main.cove|8|1|8|30
+cdoc|source/dt.h|6|9|SQ|source/main.cove|6|22|6|32
+cdoc|source/dt.h|7|9|LIMIT|source/main.cove|6|22|6|32
+INDEX
+)" ]
+# No record at the statements' entries that the build does not declare.
+[ -z "$(grep '^use|source/main.cove|12|' <<<"$out")" ]
+# One macro call declares two structs' `len` members, a function `len` and a tag at one place: each documented one
+# has a cdoc line of its own, its key in its name space of C (C23 6.2.3), a member's after its struct's name, which a
+# C member's use record carries as its container.
+mkdir -p cdoclens/source
+printf '[project]\nname = "cdoclens"\n' >cdoclens/cove.project
+printf '#define LENS struct sized { int len; }; struct other { int len; }; int len(const struct sized *s);\nLENS\n' \
+    >cdoclens/source/lens.h
+cat >cdoclens/source/main.cove <<'COVE'
+import c "lens.h";
+
+[[doc(struct sized.len)]];  // The size.
+[[doc(struct other.len)]];  // The other size.
+[[doc(len, struct sized)]];  // Measures.
+
+int main() {
+    struct sized s = { 1 };
+    return s.len;
+}
+COVE
+out=$(cd cdoclens && index)
+[ "$(grep '^cdoc|' <<<"$out")" == "$(cat <<'INDEX'
+cdoc|source/lens.h|2|1|len|source/main.cove|5|30|5|42
+cdoc|source/lens.h|2|1|struct other.len|source/main.cove|4|29|4|47
+cdoc|source/lens.h|2|1|struct sized|source/main.cove|5|30|5|42
+cdoc|source/lens.h|2|1|struct sized.len|source/main.cove|3|29|3|41
+INDEX
+)" ]
+grep -qxF 'use|source/main.cove|9|14|3|property|source/lens.h|2|1|int|read|struct sized' <<<"$out"

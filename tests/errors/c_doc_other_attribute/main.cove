@@ -1,0 +1,4 @@
+// Only 'optional' may follow doc(…) in a doc statement's brackets (spec 2.8).
+[[doc(twice), cold]];
+
+int main() { return 0; }

@@ -178,6 +178,13 @@ DeclGroup *Parser::parse_top_level_item() {
         return nullptr;
     }
 
+    // A doc statement declares nothing that a later stage than collection reads (spec 2.8).
+    if (at_c_doc()) {
+        parse_c_doc();
+
+        return nullptr;
+    }
+
     if (at("impl")) {
         return parse_impl();
     }
@@ -265,6 +272,54 @@ DeclGroup *Parser::parse_static_assert() {
     expect(";", "after static_assert");
 
     return group;
+}
+
+/**
+ * Whether a doc statement starts here (spec 2.8): `[[doc(`, with `;` after its attribute specifiers. Without the `;`,
+ * C23 reads the attribute as one of the declaration after it, where parse_attribute reports `doc`.
+ */
+bool Parser::at_c_doc() const {
+    return at_attribute_start() && peek(2).text == "doc" && at("(", 3) && at(";", skip_attribute_tokens(0));
+}
+
+/**
+ * Parse a doc statement (spec 2.8) into Ast::c_docs: `[[doc(`, its entries, each a name, a tag with its keyword or a
+ * member after `.`, then `)`, an optional `, optional`, and `]];`. Its entries are names, not an attribute's free
+ * arguments, so each keeps its tokens' places.
+ */
+void Parser::parse_c_doc() {
+    CDoc &statement = _ast.c_docs.emplace_back();
+    statement.loc = advance().loc;
+    _pos += 3;  // the second `[`, `doc` and `(`, which at_c_doc saw
+
+    do {
+        CDocEntry &entry = statement.entries.emplace_back();
+        entry.loc = peek().loc;
+
+        if (at("struct") || at("union") || at("enum")) {
+            entry.keyword = std::string(advance().text);
+        }
+
+        entry.name = expect_identifier("a C name");
+
+        if (accept(".")) {
+            entry.member = expect_identifier("a member's name");
+        }
+    } while (accept(","));
+
+    expect(")", "to close the names of a doc statement");
+
+    statement.optional = accept(",");
+
+    if (statement.optional && advance().text != "optional") {
+        fatal(previous_loc(), "only 'optional' may follow 'doc(…)' in a doc statement (spec 2.8)");
+    }
+
+    expect("]", "to close the doc statement");
+    expect("]", "to close the doc statement");
+
+    const Token &semicolon = expect(";", "after a doc statement's ']]', as in '[[doc(memcpy)]];' (spec 2.8)");
+    statement.end = loc_at(*semicolon.loc.file, semicolon.loc.offset + 1);
 }
 
 /**

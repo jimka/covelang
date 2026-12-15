@@ -1,0 +1,1 @@
+main.cove:2:15: error: only 'optional' may follow 'doc(…)' in a doc statement (spec 2.8)

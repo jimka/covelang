@@ -1,0 +1,4 @@
+// A doc statement's entries are names: a ',' with no entry after it is an error (spec 2.8).
+[[doc(twice, )]];
+
+int main() { return 0; }

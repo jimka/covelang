@@ -1,0 +1,4 @@
+// 'doc' stands only in a doc statement at file scope (spec 2.8), not on a declaration.
+[[doc(twice)]] int x;
+
+int main() { return x; }

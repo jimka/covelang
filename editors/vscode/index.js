@@ -24,10 +24,10 @@ const OUTLINE = { struct: 'Struct', enum: 'Enum', type: 'Class', interface: 'Int
  * twelve, role, file, line, column, length, kind, target file, line and column, detail, access and container; a line of
  * another count is not read; `unused` has two, the error count of a check that judged no import, or five.
  */
-const FIELDS = { top: 12, decl: 12, use: 12, member: 10, export: 8, import: 8, scope: 3, passes: 3, test: 2,
+const FIELDS = { top: 12, decl: 12, use: 12, member: 11, export: 8, import: 8, scope: 3, passes: 3, test: 2,
     keyword: 2, header: 2, partial: 4, skip: 4, binding: 4, block: 7, implements: 7, impl: 10, dot: 5, span: 9,
     type: 7, untyped: 5, tag: 7, hidden: 5, cname: 7, cprivate: 7, static: 9, unused: 5, importstmt: 18, exportstmt: 11, importentry: 9,
-    exported: 5, doc: 8, cdecl: 4, module: 3, list: 10, item: 12, qualifier: 4, callable: 4, importable: 4, value: 9,
+    exported: 5, doc: 8, cdoc: 10, cdecl: 4, module: 3, list: 10, item: 12, qualifier: 4, callable: 4, importable: 4, value: 9,
     argument: 6 };
 
 /** The markers of a comment's lines, which docOf takes off: an opening `/*` or `//`, a leading `*`, the closing one. */
@@ -339,8 +339,8 @@ function related(key, now) {
 /**
  * The declaration's signature, from its first line to its signature's last, or `module <name>` for a module, for a
  * use of a value its type, for a call of a function-like macro the call's type or why Cove cannot tell it, and the
- * declaration's doc comment, a C header's as plain text, or the module's doc comment; from a kept index, a last line
- * saying why it is kept.
+ * declaration's doc comment, a C header's as plain text unless a doc statement gives its own Markdown, or the module's
+ * doc comment; from a kept index, a last line saying why it is kept.
  */
 function hover(document, position) {
     return ready(document, false, () => hoverAt(document, position));
@@ -361,6 +361,7 @@ function hoverAt(document, position) {
     const why = found.index.untyped.get(placeKey({ file: document.uri.fsPath, line: record.line,
         character: record.start }));
     const linesOf = file => found.index.get(file)?.lines ?? readLines(file);
+    const name = found.entry.lines[record.line].slice(record.start, record.end);
     let doc = '';
 
     if (target) {
@@ -368,7 +369,7 @@ function hoverAt(document, position) {
         const range = found.index.docs.get(placeKey(target));
         text.appendCodeblock(record.kind === 'namespace' ? `module ${found.index.modules.get(target.file)}`
             : declarationOf(linesOf(target.file), first, signature, range), inCove ? 'cove' : 'c');
-        doc = docTextOf(found.index, target, linesOf);
+        doc = docTextOf(found.index, target, linesOf, { ...record, name });
     }
 
     if (record.kind === 'macro' && record.access === 'call') {
@@ -378,7 +379,7 @@ function hoverAt(document, position) {
         text.appendMarkdown(`\n\nType: \`${record.detail}\``);
     }
 
-    if (doc && inCove) {
+    if (doc && (inCove || cdocOf(found.index, target, { ...record, name }))) {
         text.appendMarkdown(`\n\n${doc}`);
     } else if (doc) {
         text.appendMarkdown('\n\n');
@@ -432,13 +433,15 @@ function semanticTokens(document, legend) {
 /**
  * Read an index: the records of each Cove file, with places in VS Code's UTF-16 units from 0, converted from cove's
  * byte columns from 1 through each file's lines as the check read them; a record's `access` says how a use uses its
- * value, its `container` is an impl function's impl, a field's struct or union or a trait function's trait.
+ * value, its `container` is an impl function's impl, a field's struct or union or a trait function's trait, and for
+ * a use of a C member the name of its struct or union, as a `cdoc` line names it.
  *
  * @param cwd - the directory relative paths start from.
  * @param text - the index cove printed.
  * @param texts - the unsaved text the check read of each file it was given, which the others have as saved now.
  * @returns a Map from each Cove file to `{ lines, records }`, with properties: `members`, a Map from each type number
- * to its members in rank order, `{ name, kind, file, line, character, type, rank, scoped }`; `dots`, from a file to its
+ * to its members in rank order, `{ name, kind, file, line, character, type, rank, scoped, container }`, `container`
+ * a C member's struct or union, as for a record; `dots`, from a file to its
  * `.`, `->` and `?.` with the number of their receiver's type, `{ line, character, type }`; `spans`, from a
  * declaration's placeKey to its lines and its first token's character, `{ first, signature, last, start }`; `types`,
  * from a declaration's placeKey to its type's declaration's place; `untyped` and `hidden`, from a use's placeKey to why
@@ -495,12 +498,13 @@ function parseIndex(cwd, text, texts = new Map()) {
         callables] = [new Map(), new Map(), new Map(), new Map(), new Map(), new Set(), new Map(), new Map(), new Map(),
         new Set(), new Set()];
     const importable = [];
-    const [values, named] = [new Map(), new Map()];
+    const [values, named, cdocs] = [new Map(), new Map(), new Map()];
     let paused = 0;
     const add = (map, key, value) => (map.get(key) ?? map.set(key, []).get(key)).push(value);
     const declared = (f, i) => ({ name: f[i], kind: f[i + 1], ...(placeAt(f, i + 2) ?? { file: '', line: -1 }) });
     const lines = {
-        member: f => add(members, f[1], { ...declared(f, 2), type: f[7], rank: Number(f[8]), scoped: f[9] === '1' }),
+        member: f => add(members, f[1], { ...declared(f, 2), type: f[7], rank: Number(f[8]), scoped: f[9] === '1',
+            container: f[10] }),
         export: f => add(exports, fileOf(f[1]), { ...declared(f, 2), isStatic: f[7] === '1' }),
         import: f => add(imports, fileOf(f[1]), { ...declared(f, 2), isStatic: f[7] === '1' }),
         cname: f => add(cnames, fileOf(f[1]), declared(f, 2)),
@@ -562,6 +566,10 @@ function parseIndex(cwd, text, texts = new Map()) {
             docs.set(placeKey(placeAt(f, 1)), { line: from.line, character: from.character, endLine: to.line,
                 end: to.character });
         },
+        cdoc: f => {
+            const [from, to] = [placeOf(f[5], f[6], f[7]), placeOf(f[5], f[8], f[9])];
+            cdocs.set(`${placeKey(placeAt(f, 1))}\t${f[4]}`, { ...from, endLine: to.line, end: to.character });
+        },
         cdecl: f => cdecls.add(placeKey(placeAt(f, 1))),
         module: f => modules.set(fileOf(f[1]), f[2]),
         list: f => lists.set(placeKey(placeAt(f, 1)), { open: spot(f[1], f[4], f[5]), close: spot(f[1], f[6], f[7]),
@@ -605,7 +613,7 @@ function parseIndex(cwd, text, texts = new Map()) {
     Object.assign(files, { members, scopes, exports, passes, tests, imports, bindings, blocks, keywords,
         implements: links, impls, partial, unused, paused, skips, headers, dots, spans, types, untyped, hidden, tags,
         cnames, cprivates, statics, statements, exportStatements, exporteds, docs, cdecls, modules, lists, qualifiers, callables,
-        importable, values, named });
+        importable, values, named, cdocs });
 
     return files;
 }
@@ -693,19 +701,35 @@ function declaredAt(index, place) {
 }
 
 /**
- * The text hover and completion show for the declaration at `place`, a target: its doc comment (docOf); for a function
- * of a trait impl, then a line "From `<trait>::<name>`:" and the trait function's doc comment, when it has one (its
- * `implements` pair); for a struct, union or enum of a Cove file, then the list of its members (memberList).
+ * The `cdoc` line of the C declaration at `place` that documents what a record or an item names (spec 2.8), by its
+ * key, its name in its name space of C (C23 6.2.3): a member after its struct's or union's name, its `container`, a
+ * tag after its keyword, any other name as it is; undefined for none.
+ */
+function cdocOf(index, place, { name, kind, container }) {
+    const keys = kind === 'property' ? [`${container}.${name}`]
+        : kind === 'struct' ? [`struct ${name}`, `union ${name}`] : kind === 'enum' ? [`enum ${name}`] : [name];
+
+    return keys.map(key => index.cdocs.get(`${placeKey(place)}\t${key}`)).find(Boolean);
+}
+
+/**
+ * The text hover and completion show for the declaration at `place`, a target: its doc comment (docOf), or for a C
+ * declaration that a doc statement documents (spec 2.8), that statement's comment (cdocOf); for a function of a trait
+ * impl, then a line "From `<trait>::<name>`:" and the trait function's doc comment, when it has one (its `implements`
+ * pair); for a struct, union or enum of a Cove file, then the list of its members (memberList).
  *
  * @param linesOf - gives a file's lines.
+ * @param named - the use or the item, `{ name, kind, container }`, its name as spelled, which with its kind and
+ * container tells apart the C declarations one place declares.
  */
-function docTextOf(index, place, linesOf) {
-    const own = docOf(linesOf(place.file), index.docs.get(placeKey(place)));
+function docTextOf(index, place, linesOf, named) {
+    const cdoc = cdocOf(index, place, named);
+    const own = cdoc ? docOf(linesOf(cdoc.file), cdoc) : docOf(linesOf(place.file), index.docs.get(placeKey(place)));
     const trait = index.implements.find(([impl]) => placeKey(impl) === placeKey(place))?.[1];
     const inherited = trait ? docOf(linesOf(trait.file), index.docs.get(placeKey(trait))) : '';
     const record = inherited && declaredAt(index, trait);
-    const name = record && linesOf(trait.file)[record.line].slice(record.start, record.end);
-    const from = inherited && `From \`${record?.container}::${name}\`:\n\n${inherited}`;
+    const traitName = record && linesOf(trait.file)[record.line].slice(record.start, record.end);
+    const from = inherited && `From \`${record?.container}::${traitName}\`:\n\n${inherited}`;
 
     return [own, from, memberList(index, place, linesOf)].filter(Boolean).join('\n\n');
 }
