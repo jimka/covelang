@@ -25,3 +25,47 @@ It passes on:
 ```cove
 export c "unistd.h";
 ```
+
+## <a id="pid_t-uid_t-gid_t"></a>`pid_t, uid_t, gid_t`
+
+```cove
+[[doc(pid_t, uid_t, gid_t)]];
+```
+
+Integer types for the IDs of processes, users and groups. Each is an integer type, signed for `pid_t`.
+
+`pid_t`: a process or process group ID, as `getpid` and `fork` return.
+
+`uid_t`: a user ID, as `getuid` returns.
+
+`gid_t`: a group ID, as `getgid` returns.
+
+See: POSIX `<sys/types.h>`.
+
+[lib/std/posix/unistd.cove:38](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L38)
+
+## <a id="off_t"></a>`off_t`
+
+```cove
+[[doc(off_t)]];
+```
+
+A signed integer type for sizes of files and offsets into them, as `lseek` and `fseeko` take. Its width is the
+target's.
+
+See: POSIX `<sys/types.h>`.
+
+[lib/std/posix/unistd.cove:46](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L46)
+
+## <a id="ssize_t"></a>`ssize_t`
+
+```cove
+[[doc(ssize_t)]];
+```
+
+A signed integer type for byte counts that may also report an error as -1, as `read` and `write` return. Its range
+reaches at least `SSIZE_MAX`.
+
+See: POSIX `<sys/types.h>`.
+
+[lib/std/posix/unistd.cove:54](https://github.com/jimka/covelang/blob/main/lib/std/posix/unistd.cove#L54)

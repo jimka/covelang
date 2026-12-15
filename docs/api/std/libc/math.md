@@ -24,3 +24,2973 @@ It passes on:
 ```cove
 export c "math.h";
 ```
+
+## <a id="acos-acosf-acosl"></a>`acos, acosf, acosl`
+
+```cove
+[[doc(acos, acosf, acosl)]];
+```
+
+Computes the arc cosine of `x`: the angle, in radians, whose cosine is `x`. `acosf` and `acosl` do the same for
+`float` and `long double`.
+
+Parameters:
+
+- `x`: the cosine, from -1 to 1.
+
+Returns:
+
+- `double`, `float`, `long double`: the angle, from 0 to π. An `x` outside [-1, 1] is a domain error: the result is a
+NaN, and `errno` becomes `EDOM` (see `math_errhandling`).
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.4.1.
+
+[lib/std/libc/math.cove:42](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L42)
+
+## <a id="asin-asinf-asinl"></a>`asin, asinf, asinl`
+
+```cove
+[[doc(asin, asinf, asinl)]];
+```
+
+Computes the arc sine of `x`: the angle, in radians, whose sine is `x`. `asinf` and `asinl` do the same for `float`
+and `long double`.
+
+Parameters:
+
+- `x`: the sine, from -1 to 1.
+
+Returns:
+
+- `double`, `float`, `long double`: the angle, from -π/2 to π/2. An `x` outside [-1, 1] is a domain error: the result
+is a NaN, and `errno` becomes `EDOM` (see `math_errhandling`).
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.4.2.
+
+[lib/std/libc/math.cove:60](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L60)
+
+## <a id="atan-atanf-atanl"></a>`atan, atanf, atanl`
+
+```cove
+[[doc(atan, atanf, atanl)]];
+```
+
+Computes the arc tangent of `x`: the angle, in radians, whose tangent is `x`. `atanf` and `atanl` do the same for
+`float` and `long double`.
+
+Parameters:
+
+- `x`: the tangent.
+
+Returns:
+
+- `double`, `float`, `long double`: the angle, from -π/2 to π/2.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.4.3.
+
+[lib/std/libc/math.cove:77](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L77)
+
+## <a id="atan2-atan2f-atan2l"></a>`atan2, atan2f, atan2l`
+
+```cove
+[[doc(atan2, atan2f, atan2l)]];
+```
+
+Computes the angle, in radians, from the positive x axis to the point (`x`, `y`). The signs of both arguments pick
+the quadrant, which `atan(y / x)` cannot. C23 allows a domain error when both are 0; glibc gives a zero or ±π
+instead. `atan2f` and `atan2l` do the same for `float` and `long double`.
+
+Parameters:
+
+- `y`: the point's y coordinate.
+- `x`: the point's x coordinate.
+
+Returns:
+
+- `double`, `float`, `long double`: the angle, from -π to π.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.4.4.
+
+[lib/std/libc/math.cove:96](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L96)
+
+## <a id="cos-cosf-cosl"></a>`cos, cosf, cosl`
+
+```cove
+[[doc(cos, cosf, cosl)]];
+```
+
+Computes the cosine of `x`, an angle in radians. `cosf` and `cosl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the angle, in radians.
+
+Returns:
+
+- `double`, `float`, `long double`: the cosine, from -1 to 1.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.4.5.
+
+[lib/std/libc/math.cove:112](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L112)
+
+## <a id="sin-sinf-sinl"></a>`sin, sinf, sinl`
+
+```cove
+[[doc(sin, sinf, sinl)]];
+```
+
+Computes the sine of `x`, an angle in radians. `sinf` and `sinl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the angle, in radians.
+
+Returns:
+
+- `double`, `float`, `long double`: the sine, from -1 to 1.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.4.6.
+
+[lib/std/libc/math.cove:128](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L128)
+
+## <a id="tan-tanf-tanl"></a>`tan, tanf, tanl`
+
+```cove
+[[doc(tan, tanf, tanl)]];
+```
+
+Computes the tangent of `x`, an angle in radians. `tanf` and `tanl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the angle, in radians.
+
+Returns:
+
+- `double`, `float`, `long double`: the tangent.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.4.7.
+
+[lib/std/libc/math.cove:144](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L144)
+
+## <a id="acosh-acoshf-acoshl"></a>`acosh, acoshf, acoshl`
+
+```cove
+[[doc(acosh, acoshf, acoshl)]];
+```
+
+Computes the inverse hyperbolic cosine of `x`. `acoshf` and `acoshl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the hyperbolic cosine, 1 or more.
+
+Returns:
+
+- `double`, `float`, `long double`: the value, 0 or more. An `x` below 1 is a domain error: the result is a NaN, and
+`errno` becomes `EDOM` (see `math_errhandling`).
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.5.1.
+
+[lib/std/libc/math.cove:161](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L161)
+
+## <a id="asinh-asinhf-asinhl"></a>`asinh, asinhf, asinhl`
+
+```cove
+[[doc(asinh, asinhf, asinhl)]];
+```
+
+Computes the inverse hyperbolic sine of `x`. `asinhf` and `asinhl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the hyperbolic sine.
+
+Returns:
+
+- `double`, `float`, `long double`: the value.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.5.2.
+
+[lib/std/libc/math.cove:177](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L177)
+
+## <a id="atanh-atanhf-atanhl"></a>`atanh, atanhf, atanhl`
+
+```cove
+[[doc(atanh, atanhf, atanhl)]];
+```
+
+Computes the inverse hyperbolic tangent of `x`. `atanhf` and `atanhl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the hyperbolic tangent, from -1 to 1.
+
+Returns:
+
+- `double`, `float`, `long double`: the value. An `x` outside [-1, 1] is a domain error, giving a NaN, and `errno`
+becomes `EDOM` (see `math_errhandling`); an `x` of ±1 is a pole error, giving an infinity, and `errno` becomes
+`ERANGE` (see `math_errhandling`).
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.5.3.
+
+[lib/std/libc/math.cove:195](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L195)
+
+## <a id="cosh-coshf-coshl"></a>`cosh, coshf, coshl`
+
+```cove
+[[doc(cosh, coshf, coshl)]];
+```
+
+Computes the hyperbolic cosine of `x`. `coshf` and `coshl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the argument.
+
+Returns:
+
+- `double`, `float`, `long double`: the value, 1 or more. A result too large for the type is a range error: the
+result is an infinity, and `errno` becomes `ERANGE` (see `math_errhandling`).
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.5.4.
+
+[lib/std/libc/math.cove:212](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L212)
+
+## <a id="sinh-sinhf-sinhl"></a>`sinh, sinhf, sinhl`
+
+```cove
+[[doc(sinh, sinhf, sinhl)]];
+```
+
+Computes the hyperbolic sine of `x`. `sinhf` and `sinhl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the argument.
+
+Returns:
+
+- `double`, `float`, `long double`: the value. A result too large for the type is a range error: the result is an
+infinity, and `errno` becomes `ERANGE` (see `math_errhandling`).
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.5.5.
+
+[lib/std/libc/math.cove:229](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L229)
+
+## <a id="tanh-tanhf-tanhl"></a>`tanh, tanhf, tanhl`
+
+```cove
+[[doc(tanh, tanhf, tanhl)]];
+```
+
+Computes the hyperbolic tangent of `x`. `tanhf` and `tanhl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the argument.
+
+Returns:
+
+- `double`, `float`, `long double`: the value, from -1 to 1.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.5.6.
+
+[lib/std/libc/math.cove:245](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L245)
+
+## <a id="exp-expf-expl"></a>`exp, expf, expl`
+
+```cove
+[[doc(exp, expf, expl)]];
+```
+
+Computes e, the base of natural logarithms, to the power `x`. `expf` and `expl` do the same for `float` and
+`long double`.
+
+Parameters:
+
+- `x`: the exponent.
+
+Returns:
+
+- `double`, `float`, `long double`: e to the power `x`. A result too large for the type is a range error: the result
+is an infinity, and `errno` becomes `ERANGE` (see `math_errhandling`).
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.6.1.
+
+[lib/std/libc/math.cove:263](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L263)
+
+## <a id="exp10-exp10f-exp10l"></a>`exp10, exp10f, exp10l`
+
+```cove
+[[doc(exp10, exp10f, exp10l)]];
+```
+
+Computes 10 to the power `x`. `exp10f` and `exp10l` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the exponent.
+
+Returns:
+
+- `double`, `float`, `long double`: 10 to the power `x`. A result too large for the type is a range error: the result
+is an infinity, and `errno` becomes `ERANGE` (see `math_errhandling`).
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.6.2.
+
+[lib/std/libc/math.cove:280](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L280)
+
+## <a id="exp2-exp2f-exp2l"></a>`exp2, exp2f, exp2l`
+
+```cove
+[[doc(exp2, exp2f, exp2l)]];
+```
+
+Computes 2 to the power `x`. `exp2f` and `exp2l` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the exponent.
+
+Returns:
+
+- `double`, `float`, `long double`: 2 to the power `x`. A result too large for the type is a range error: the result
+is an infinity, and `errno` becomes `ERANGE` (see `math_errhandling`).
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.6.4.
+
+[lib/std/libc/math.cove:297](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L297)
+
+## <a id="expm1-expm1f-expm1l"></a>`expm1, expm1f, expm1l`
+
+```cove
+[[doc(expm1, expm1f, expm1l)]];
+```
+
+Computes e to the power `x`, minus 1. For an `x` near 0 it keeps the digits that `exp(x) - 1` loses. `expm1f` and
+`expm1l` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the exponent.
+
+Returns:
+
+- `double`, `float`, `long double`: e to the power `x`, minus 1. A result too large for the type is a range error:
+the result is an infinity, and `errno` becomes `ERANGE` (see `math_errhandling`).
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.6.6.
+
+[lib/std/libc/math.cove:315](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L315)
+
+## <a id="frexp-frexpf-frexpl"></a>`frexp, frexpf, frexpl`
+
+```cove
+[[doc(frexp, frexpf, frexpl)]];
+```
+
+Splits a number into a fraction and a power of 2, so that `value` is the fraction times 2 to the power `*p`. `frexpf`
+and `frexpl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `value`: the number.
+- `p`: where to store the power of 2.
+
+Returns:
+
+- `double`, `float`, `long double`: the fraction, from 1/2 up to but not including 1, with the sign of `value`. A
+`value` of 0 gives 0 and stores 0; for an infinity or a NaN the result is `value`, and what is stored is
+unspecified.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.6.7.
+
+[lib/std/libc/math.cove:335](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L335)
+
+## <a id="ilogb-ilogbf-ilogbl"></a>`ilogb, ilogbf, ilogbl`
+
+```cove
+[[doc(ilogb, ilogbf, ilogbl)]];
+```
+
+Gives the exponent of `x` as an `int`, as `logb` computes it. `ilogbf` and `ilogbl` do the same for `float` and
+`long double`.
+
+Parameters:
+
+- `x`: the argument.
+
+Returns:
+
+- `int`, `int`, `int`: the exponent. An `x` of 0 gives `FP_ILOGB0`, a NaN `FP_ILOGBNAN` and an infinity `INT_MAX`;
+each may be a domain error, which glibc reports by setting `errno` to `EDOM`.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.6.8.
+
+[lib/std/libc/math.cove:353](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L353)
+
+## <a id="ldexp-ldexpf-ldexpl"></a>`ldexp, ldexpf, ldexpl`
+
+```cove
+[[doc(ldexp, ldexpf, ldexpl)]];
+```
+
+Multiplies `x` by 2 to the power `p`, without computing the power. `ldexpf` and `ldexpl` do the same for `float` and
+`long double`.
+
+Parameters:
+
+- `x`: the number.
+- `p`: the power of 2.
+
+Returns:
+
+- `double`, `float`, `long double`: `x` times 2 to the power `p`. A result too large for the type is a range error:
+the result is an infinity, and `errno` becomes `ERANGE` (see `math_errhandling`).
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.6.9.
+
+[lib/std/libc/math.cove:372](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L372)
+
+## <a id="llogb-llogbf-llogbl"></a>`llogb, llogbf, llogbl`
+
+```cove
+[[doc(llogb, llogbf, llogbl)]];
+```
+
+Gives the exponent of `x` as a `long`, as `logb` computes it. `llogbf` and `llogbl` do the same for `float` and
+`long double`.
+
+Parameters:
+
+- `x`: the argument.
+
+Returns:
+
+- `long`, `long`, `long`: the exponent. An `x` of 0 gives `FP_LLOGB0`, a NaN `FP_LLOGBNAN` and an infinity
+`LONG_MAX`; each may be a domain error, which glibc reports by setting `errno` to `EDOM`.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.6.10.
+
+[lib/std/libc/math.cove:390](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L390)
+
+## <a id="log-logf-logl"></a>`log, logf, logl`
+
+```cove
+[[doc(log, logf, logl)]];
+```
+
+Computes the natural logarithm of `x`, to base e. `logf` and `logl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the number, 0 or more.
+
+Returns:
+
+- `double`, `float`, `long double`: the logarithm. A negative `x` is a domain error, giving a NaN, and `errno`
+becomes `EDOM` (see `math_errhandling`); an `x` of 0 is a pole error, giving negative infinity, and `errno` becomes
+`ERANGE` (see `math_errhandling`).
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.6.11.
+
+[lib/std/libc/math.cove:408](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L408)
+
+## <a id="log10-log10f-log10l"></a>`log10, log10f, log10l`
+
+```cove
+[[doc(log10, log10f, log10l)]];
+```
+
+Computes the logarithm of `x` to base 10. `log10f` and `log10l` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the number, 0 or more.
+
+Returns:
+
+- `double`, `float`, `long double`: the logarithm. A negative `x` is a domain error, giving a NaN, and `errno`
+becomes `EDOM` (see `math_errhandling`); an `x` of 0 is a pole error, giving negative infinity, and `errno` becomes
+`ERANGE` (see `math_errhandling`).
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.6.12.
+
+[lib/std/libc/math.cove:426](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L426)
+
+## <a id="log1p-log1pf-log1pl"></a>`log1p, log1pf, log1pl`
+
+```cove
+[[doc(log1p, log1pf, log1pl)]];
+```
+
+Computes the natural logarithm of 1 plus `x`. For an `x` near 0 it keeps the digits that `log(1 + x)` loses. `log1pf`
+and `log1pl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the number, -1 or more.
+
+Returns:
+
+- `double`, `float`, `long double`: the logarithm. An `x` below -1 is a domain error, giving a NaN, and `errno`
+becomes `EDOM` (see `math_errhandling`); an `x` of -1 is a pole error, giving negative infinity, and `errno`
+becomes `ERANGE` (see `math_errhandling`).
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.6.14.
+
+[lib/std/libc/math.cove:445](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L445)
+
+## <a id="log2-log2f-log2l"></a>`log2, log2f, log2l`
+
+```cove
+[[doc(log2, log2f, log2l)]];
+```
+
+Computes the logarithm of `x` to base 2. `log2f` and `log2l` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the number, 0 or more.
+
+Returns:
+
+- `double`, `float`, `long double`: the logarithm. A negative `x` is a domain error, giving a NaN, and `errno`
+becomes `EDOM` (see `math_errhandling`); an `x` of 0 is a pole error, giving negative infinity, and `errno` becomes
+`ERANGE` (see `math_errhandling`).
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.6.15.
+
+[lib/std/libc/math.cove:463](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L463)
+
+## <a id="logb-logbf-logbl"></a>`logb, logbf, logbl`
+
+```cove
+[[doc(logb, logbf, logbl)]];
+```
+
+Gives the exponent of `x`, as a floating value: the integer e for which the magnitude of `x` divided by 2 to the
+power e lies from 1 up to but not including 2. A subnormal `x` is treated as normalized. `logbf` and `logbl` do the
+same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the argument.
+
+Returns:
+
+- `double`, `float`, `long double`: the exponent. An `x` of 0 gives negative infinity and may be a domain or pole
+error; an infinity gives positive infinity.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.6.17.
+
+[lib/std/libc/math.cove:482](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L482)
+
+## <a id="modf-modff-modfl"></a>`modf, modff, modfl`
+
+```cove
+[[doc(modf, modff, modfl)]];
+```
+
+Splits a number into its integer part and its fraction, both with the sign of `value`. `modff` and `modfl` do the
+same for `float` and `long double`.
+
+Parameters:
+
+- `value`: the number.
+- `iptr`: where to store the integer part.
+
+Returns:
+
+- `double`, `float`, `long double`: the fraction.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.6.18.
+
+[lib/std/libc/math.cove:500](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L500)
+
+## <a id="scalbn-scalbnf-scalbnl"></a>`scalbn, scalbnf, scalbnl`
+
+```cove
+[[doc(scalbn, scalbnf, scalbnl)]];
+```
+
+Multiplies `x` by `FLT_RADIX` to the power `n`, without computing the power. `FLT_RADIX` is 2 for IEC 60559's binary
+types, which glibc's targets use. `scalbnf` and `scalbnl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the number.
+- `n`: the power.
+
+Returns:
+
+- `double`, `float`, `long double`: `x` times `FLT_RADIX` to the power `n`. A result too large for the type is a
+range error: the result is an infinity, and `errno` becomes `ERANGE` (see `math_errhandling`).
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.6.19.
+
+[lib/std/libc/math.cove:519](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L519)
+
+## <a id="scalbln-scalblnf-scalblnl"></a>`scalbln, scalblnf, scalblnl`
+
+```cove
+[[doc(scalbln, scalblnf, scalblnl)]];
+```
+
+Multiplies `x` by `FLT_RADIX` to the power `n`, a `long`, without computing the power. `FLT_RADIX` is 2 for IEC
+60559's binary types, which glibc's targets use. `scalblnf` and `scalblnl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the number.
+- `n`: the power.
+
+Returns:
+
+- `double`, `float`, `long double`: `x` times `FLT_RADIX` to the power `n`. A result too large for the type is a
+range error: the result is an infinity, and `errno` becomes `ERANGE` (see `math_errhandling`).
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.6.19.
+
+[lib/std/libc/math.cove:538](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L538)
+
+## <a id="cbrt-cbrtf-cbrtl"></a>`cbrt, cbrtf, cbrtl`
+
+```cove
+[[doc(cbrt, cbrtf, cbrtl)]];
+```
+
+Computes the cube root of `x`. `cbrtf` and `cbrtl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the argument.
+
+Returns:
+
+- `double`, `float`, `long double`: the cube root, with the sign of `x`.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.7.1.
+
+[lib/std/libc/math.cove:554](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L554)
+
+## <a id="fabs-fabsf-fabsl"></a>`fabs, fabsf, fabsl`
+
+```cove
+[[doc(fabs, fabsf, fabsl)]];
+```
+
+Gives the absolute value of `x`. `fabsf` and `fabsl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the argument.
+
+Returns:
+
+- `double`, `float`, `long double`: the absolute value; a NaN stays a NaN.
+
+Cost:  
+A few instructions.
+
+See: C23 7.12.7.3.
+
+[lib/std/libc/math.cove:570](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L570)
+
+## <a id="hypot-hypotf-hypotl"></a>`hypot, hypotf, hypotl`
+
+```cove
+[[doc(hypot, hypotf, hypotl)]];
+```
+
+Computes the square root of the sum of the squares of `x` and `y`, the length of the hypotenuse, without overflowing
+or underflowing in the squares. `hypotf` and `hypotl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: one side.
+- `y`: the other side.
+
+Returns:
+
+- `double`, `float`, `long double`: the length. A result too large for the type is a range error: the result is an
+infinity, and `errno` becomes `ERANGE` (see `math_errhandling`).
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.7.4.
+
+[lib/std/libc/math.cove:589](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L589)
+
+## <a id="pow-powf-powl"></a>`pow, powf, powl`
+
+```cove
+[[doc(pow, powf, powl)]];
+```
+
+Computes `x` to the power `y`. `powf` and `powl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the base.
+- `y`: the exponent.
+
+Returns:
+
+- `double`, `float`, `long double`: the power. A negative finite `x` with a `y` that is not an integer is a domain
+error, giving a NaN, and `errno` becomes `EDOM` (see `math_errhandling`). An `x` of 0 with a negative `y` is a pole
+error, giving an infinity, and `errno` becomes `ERANGE` (see `math_errhandling`). A result too large for the type
+is a range error: the result is an infinity, and `errno` becomes `ERANGE` (see `math_errhandling`).
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.7.5.
+
+[lib/std/libc/math.cove:609](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L609)
+
+## <a id="sqrt-sqrtf-sqrtl"></a>`sqrt, sqrtf, sqrtl`
+
+```cove
+[[doc(sqrt, sqrtf, sqrtl)]];
+```
+
+Computes the square root of `x`. `sqrtf` and `sqrtl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the number, 0 or more.
+
+Returns:
+
+- `double`, `float`, `long double`: the square root; -0 gives -0. A negative `x` is a domain error: the result is a
+NaN, and `errno` becomes `EDOM` (see `math_errhandling`).
+
+Cost:  
+The target's square-root instruction, and a call to set `errno` for a negative `x`.
+
+See: C23 7.12.7.10.
+
+[lib/std/libc/math.cove:626](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L626)
+
+## <a id="erf-erff-erfl"></a>`erf, erff, erfl`
+
+```cove
+[[doc(erf, erff, erfl)]];
+```
+
+Computes the error function of `x`: 2 divided by the square root of π, times the integral of e to the power -t² for t
+from 0 to `x`. `erff` and `erfl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the argument.
+
+Returns:
+
+- `double`, `float`, `long double`: the value, from -1 to 1.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.8.1.
+
+[lib/std/libc/math.cove:643](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L643)
+
+## <a id="erfc-erfcf-erfcl"></a>`erfc, erfcf, erfcl`
+
+```cove
+[[doc(erfc, erfcf, erfcl)]];
+```
+
+Computes the complementary error function of `x`, 1 minus `erf(x)`. For a large `x` it keeps the digits that
+`1 - erf(x)` loses. `erfcf` and `erfcl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the argument.
+
+Returns:
+
+- `double`, `float`, `long double`: the value, from 0 to 2.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.8.2.
+
+[lib/std/libc/math.cove:660](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L660)
+
+## <a id="lgamma-lgammaf-lgammal"></a>`lgamma, lgammaf, lgammal`
+
+```cove
+[[doc(lgamma, lgammaf, lgammal)]];
+```
+
+Computes the natural logarithm of the absolute value of the gamma function of `x`. glibc also stores the sign of the
+gamma function in `signgam`, so two threads must not call it at once; `lgamma_r` returns the sign instead. `lgammaf`
+and `lgammal` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the argument.
+
+Returns:
+
+- `double`, `float`, `long double`: the logarithm. An `x` of 0 or a negative integer is a pole error, giving positive
+infinity, and `errno` becomes `ERANGE` (see `math_errhandling`). A result too large for the type is a range error:
+the result is an infinity, and `errno` becomes `ERANGE` (see `math_errhandling`).
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.8.3.
+
+[lib/std/libc/math.cove:680](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L680)
+
+## <a id="tgamma-tgammaf-tgammal"></a>`tgamma, tgammaf, tgammal`
+
+```cove
+[[doc(tgamma, tgammaf, tgammal)]];
+```
+
+Computes the gamma function of `x`, which is (n - 1)! for a positive integer n. `tgammaf` and `tgammal` do the same
+for `float` and `long double`.
+
+Parameters:
+
+- `x`: the argument.
+
+Returns:
+
+- `double`, `float`, `long double`: the value. C23 allows a domain or pole error for an `x` of 0 or a negative
+integer: glibc gives a NaN and `EDOM` for a negative integer, and for 0 an infinity with the sign of the 0 and
+`ERANGE`. A result too large for the type is a range error: the result is an infinity, and `errno` becomes `ERANGE`
+(see `math_errhandling`).
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.8.4.
+
+[lib/std/libc/math.cove:700](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L700)
+
+## <a id="ceil-ceilf-ceill"></a>`ceil, ceilf, ceill`
+
+```cove
+[[doc(ceil, ceilf, ceill)]];
+```
+
+Rounds `x` up to an integer. `ceilf` and `ceill` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the argument.
+
+Returns:
+
+- `double`, `float`, `long double`: the least integer that is not below `x`, in the floating type.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.9.1.
+
+[lib/std/libc/math.cove:716](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L716)
+
+## <a id="floor-floorf-floorl"></a>`floor, floorf, floorl`
+
+```cove
+[[doc(floor, floorf, floorl)]];
+```
+
+Rounds `x` down to an integer. `floorf` and `floorl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the argument.
+
+Returns:
+
+- `double`, `float`, `long double`: the greatest integer that is not above `x`, in the floating type.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.9.2.
+
+[lib/std/libc/math.cove:732](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L732)
+
+## <a id="nearbyint-nearbyintf-nearbyintl"></a>`nearbyint, nearbyintf, nearbyintl`
+
+```cove
+[[doc(nearbyint, nearbyintf, nearbyintl)]];
+```
+
+Rounds `x` to an integer in the current rounding direction, which `fesetround` sets and which is to nearest, ties to
+even, unless a program changes it. It raises no inexact exception. `nearbyintf` and `nearbyintl` do the same for
+`float` and `long double`.
+
+Parameters:
+
+- `x`: the argument.
+
+Returns:
+
+- `double`, `float`, `long double`: the integer, in the floating type.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.9.3.
+
+[lib/std/libc/math.cove:750](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L750)
+
+## <a id="rint-rintf-rintl"></a>`rint, rintf, rintl`
+
+```cove
+[[doc(rint, rintf, rintl)]];
+```
+
+Rounds `x` to an integer in the current rounding direction, as `nearbyint` does, but may raise the inexact exception
+when the value changes. `rintf` and `rintl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the argument.
+
+Returns:
+
+- `double`, `float`, `long double`: the integer, in the floating type.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.9.4.
+
+[lib/std/libc/math.cove:767](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L767)
+
+## <a id="lrint-lrintf-lrintl"></a>`lrint, lrintf, lrintl`
+
+```cove
+[[doc(lrint, lrintf, lrintl)]];
+```
+
+Rounds `x` to an integer in the current rounding direction and converts it to `long`. `lrintf` and `lrintl` do the
+same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the argument.
+
+Returns:
+
+- `long`, `long`, `long`: the integer. A value that does not fit gives an unspecified result and may be a domain or
+range error.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.9.5.
+
+[lib/std/libc/math.cove:785](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L785)
+
+## <a id="llrint-llrintf-llrintl"></a>`llrint, llrintf, llrintl`
+
+```cove
+[[doc(llrint, llrintf, llrintl)]];
+```
+
+Rounds `x` to an integer in the current rounding direction and converts it to `long long`. `llrintf` and `llrintl` do
+the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the argument.
+
+Returns:
+
+- `long long`, `long long`, `long long`: the integer. A value that does not fit gives an unspecified result and may
+be a domain or range error.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.9.5.
+
+[lib/std/libc/math.cove:803](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L803)
+
+## <a id="round-roundf-roundl"></a>`round, roundf, roundl`
+
+```cove
+[[doc(round, roundf, roundl)]];
+```
+
+Rounds `x` to the nearest integer, halfway cases away from zero, whatever the current rounding direction. `roundf`
+and `roundl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the argument.
+
+Returns:
+
+- `double`, `float`, `long double`: the integer, in the floating type.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.9.6.
+
+[lib/std/libc/math.cove:820](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L820)
+
+## <a id="lround-lroundf-lroundl"></a>`lround, lroundf, lroundl`
+
+```cove
+[[doc(lround, lroundf, lroundl)]];
+```
+
+Rounds `x` to the nearest integer, halfway cases away from zero, and converts it to `long`. `lroundf` and `lroundl`
+do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the argument.
+
+Returns:
+
+- `long`, `long`, `long`: the integer. A value that does not fit gives an unspecified result and may be a domain or
+range error.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.9.7.
+
+[lib/std/libc/math.cove:838](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L838)
+
+## <a id="llround-llroundf-llroundl"></a>`llround, llroundf, llroundl`
+
+```cove
+[[doc(llround, llroundf, llroundl)]];
+```
+
+Rounds `x` to the nearest integer, halfway cases away from zero, and converts it to `long long`. `llroundf` and
+`llroundl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the argument.
+
+Returns:
+
+- `long long`, `long long`, `long long`: the integer. A value that does not fit gives an unspecified result and may
+be a domain or range error.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.9.7.
+
+[lib/std/libc/math.cove:856](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L856)
+
+## <a id="roundeven-roundevenf-roundevenl"></a>`roundeven, roundevenf, roundevenl`
+
+```cove
+[[doc(roundeven, roundevenf, roundevenl)]];
+```
+
+Rounds `x` to the nearest integer, halfway cases to the even one, whatever the current rounding direction.
+`roundevenf` and `roundevenl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the argument.
+
+Returns:
+
+- `double`, `float`, `long double`: the integer, in the floating type.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.9.8.
+
+[lib/std/libc/math.cove:873](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L873)
+
+## <a id="trunc-truncf-truncl"></a>`trunc, truncf, truncl`
+
+```cove
+[[doc(trunc, truncf, truncl)]];
+```
+
+Rounds `x` toward zero to an integer, dropping its fraction. `truncf` and `truncl` do the same for `float` and
+`long double`.
+
+Parameters:
+
+- `x`: the argument.
+
+Returns:
+
+- `double`, `float`, `long double`: the integer, in the floating type.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.9.9.
+
+[lib/std/libc/math.cove:890](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L890)
+
+## <a id="fromfp-fromfpf-fromfpl"></a>`fromfp, fromfpf, fromfpl`
+
+```cove
+[[doc(fromfp, fromfpf, fromfpl)]];
+```
+
+Rounds `x` to a signed integer of `width` bits, in the direction `rnd` gives, without raising the inexact exception.
+`fromfpf` and `fromfpl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the number.
+- `rnd`: the rounding direction, one of the `FP_INT_` macros.
+- `width`: the bits of the integer, sign included for the signed versions.
+
+Returns:
+
+- `intmax_t`, `intmax_t`, `intmax_t`: the integer, as glibc 2.39 declares it after ISO/IEC TS 18661-1; C23 gives the
+result the floating type of `x` instead, and the declaration above shows which this C library uses. An `x` that is
+not finite, a result that does not fit, or a `width` of 0 is a domain error.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.9.10.
+
+[lib/std/libc/math.cove:911](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L911)
+
+## <a id="ufromfp-ufromfpf-ufromfpl"></a>`ufromfp, ufromfpf, ufromfpl`
+
+```cove
+[[doc(ufromfp, ufromfpf, ufromfpl)]];
+```
+
+Rounds `x` to an unsigned integer of `width` bits, in the direction `rnd` gives, without raising the inexact
+exception. `ufromfpf` and `ufromfpl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the number.
+- `rnd`: the rounding direction, one of the `FP_INT_` macros.
+- `width`: the bits of the integer, sign included for the signed versions.
+
+Returns:
+
+- `uintmax_t`, `uintmax_t`, `uintmax_t`: the integer, as glibc 2.39 declares it after ISO/IEC TS 18661-1; C23 gives
+the result the floating type of `x` instead, and the declaration above shows which this C library uses. An `x` that
+is not finite, a result that does not fit, or a `width` of 0 is a domain error.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.9.10.
+
+[lib/std/libc/math.cove:932](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L932)
+
+## <a id="fromfpx-fromfpxf-fromfpxl"></a>`fromfpx, fromfpxf, fromfpxl`
+
+```cove
+[[doc(fromfpx, fromfpxf, fromfpxl)]];
+```
+
+Rounds `x` to a signed integer of `width` bits, in the direction `rnd` gives, as `fromfp` does, but raises the
+inexact exception when the value changes. `fromfpxf` and `fromfpxl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the number.
+- `rnd`: the rounding direction, one of the `FP_INT_` macros.
+- `width`: the bits of the integer, sign included for the signed versions.
+
+Returns:
+
+- `intmax_t`, `intmax_t`, `intmax_t`: the integer, as glibc 2.39 declares it after ISO/IEC TS 18661-1; C23 gives the
+result the floating type of `x` instead, and the declaration above shows which this C library uses. An `x` that is
+not finite, a result that does not fit, or a `width` of 0 is a domain error.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.9.11.
+
+[lib/std/libc/math.cove:953](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L953)
+
+## <a id="ufromfpx-ufromfpxf-ufromfpxl"></a>`ufromfpx, ufromfpxf, ufromfpxl`
+
+```cove
+[[doc(ufromfpx, ufromfpxf, ufromfpxl)]];
+```
+
+Rounds `x` to an unsigned integer of `width` bits, in the direction `rnd` gives, as `ufromfp` does, but raises the
+inexact exception when the value changes. `ufromfpxf` and `ufromfpxl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the number.
+- `rnd`: the rounding direction, one of the `FP_INT_` macros.
+- `width`: the bits of the integer, sign included for the signed versions.
+
+Returns:
+
+- `uintmax_t`, `uintmax_t`, `uintmax_t`: the integer, as glibc 2.39 declares it after ISO/IEC TS 18661-1; C23 gives
+the result the floating type of `x` instead, and the declaration above shows which this C library uses. An `x` that
+is not finite, a result that does not fit, or a `width` of 0 is a domain error.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.9.11.
+
+[lib/std/libc/math.cove:974](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L974)
+
+## <a id="fmod-fmodf-fmodl"></a>`fmod, fmodf, fmodl`
+
+```cove
+[[doc(fmod, fmodf, fmodl)]];
+```
+
+Computes the remainder of `x` divided by `y`, with the quotient rounded toward zero: `x` minus n times `y` for that
+integer n, so the result has the sign of `x` and is smaller than `y` in magnitude. `fmodf` and `fmodl` do the same
+for `float` and `long double`.
+
+Parameters:
+
+- `x`: the dividend.
+- `y`: the divisor.
+
+Returns:
+
+- `double`, `float`, `long double`: the remainder, exact. C23 lets a `y` of 0 be a domain error or give 0; glibc
+gives a NaN, and `errno` becomes `EDOM` (see `math_errhandling`).
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.10.1.
+
+[lib/std/libc/math.cove:994](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L994)
+
+## <a id="remainder-remainderf-remainderl"></a>`remainder, remainderf, remainderl`
+
+```cove
+[[doc(remainder, remainderf, remainderl)]];
+```
+
+Computes the remainder of `x` divided by `y` as IEC 60559 defines it: `x` minus n times `y`, with n the quotient
+rounded to the nearest integer, ties to even. The result is at most half of `y` in magnitude. `remainderf` and
+`remainderl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the dividend.
+- `y`: the divisor.
+
+Returns:
+
+- `double`, `float`, `long double`: the remainder, exact. C23 lets a `y` of 0 be a domain error or give 0; glibc
+gives a NaN, and `errno` becomes `EDOM` (see `math_errhandling`).
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.10.2.
+
+[lib/std/libc/math.cove:1014](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1014)
+
+## <a id="remquo-remquof-remquol"></a>`remquo, remquof, remquol`
+
+```cove
+[[doc(remquo, remquof, remquol)]];
+```
+
+Computes the remainder as `remainder` does, and stores part of the quotient: its sign and at least its 3 lowest bits,
+enough to reduce an angle by a fraction of π. `remquof` and `remquol` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the dividend.
+- `y`: the divisor.
+- `quo`: where to store the part of the quotient.
+
+Returns:
+
+- `double`, `float`, `long double`: the remainder. C23 lets a `y` of 0 be a domain error or give 0; glibc gives a NaN
+without setting `errno`.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.10.3.
+
+[lib/std/libc/math.cove:1034](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1034)
+
+## <a id="copysign-copysignf-copysignl"></a>`copysign, copysignf, copysignl`
+
+```cove
+[[doc(copysign, copysignf, copysignl)]];
+```
+
+Gives the magnitude of `x` with the sign of `y`, also for zeros and NaNs. `copysignf` and `copysignl` do the same for
+`float` and `long double`.
+
+Parameters:
+
+- `x`: the magnitude.
+- `y`: the sign.
+
+Returns:
+
+- `double`, `float`, `long double`: the value.
+
+Cost:  
+A few instructions.
+
+See: C23 7.12.11.1.
+
+[lib/std/libc/math.cove:1052](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1052)
+
+## <a id="nan-nanf-nanl"></a>`nan, nanf, nanl`
+
+```cove
+[[doc(nan, nanf, nanl)]];
+```
+
+Makes a quiet NaN. The string chooses its payload, as `strtod` reads `"NAN(tagp)"`; an empty string gives the default
+NaN. `nanf` and `nanl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `tagp`: the payload's digits, or an empty string.
+
+Returns:
+
+- `double`, `float`, `long double`: the NaN.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.11.2.
+
+[lib/std/libc/math.cove:1069](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1069)
+
+## <a id="nextafter-nextafterf-nextafterl"></a>`nextafter, nextafterf, nextafterl`
+
+```cove
+[[doc(nextafter, nextafterf, nextafterl)]];
+```
+
+Gives the next value of the type after `x` in the direction of `y`. `nextafterf` and `nextafterl` do the same for
+`float` and `long double`.
+
+Parameters:
+
+- `x`: the start.
+- `y`: the direction.
+
+Returns:
+
+- `double`, `float`, `long double`: the next value, or `y` when the two are equal. Stepping past the largest finite
+value is a range error, giving an infinity, and `errno` becomes `ERANGE` (see `math_errhandling`).
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.11.3.
+
+[lib/std/libc/math.cove:1088](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1088)
+
+## <a id="nexttoward-nexttowardf-nexttowardl"></a>`nexttoward, nexttowardf, nexttowardl`
+
+```cove
+[[doc(nexttoward, nexttowardf, nexttowardl)]];
+```
+
+Gives the next value of the type after `x` in the direction of `y`, as `nextafter` does, with `y` a `long double`.
+`nexttowardf` and `nexttowardl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the start.
+- `y`: the direction.
+
+Returns:
+
+- `double`, `float`, `long double`: the next value, or `y` converted when the two are equal. Stepping past the
+largest finite value is a range error, giving an infinity, and `errno` becomes `ERANGE` (see `math_errhandling`).
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.11.4.
+
+[lib/std/libc/math.cove:1107](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1107)
+
+## <a id="nextup-nextupf-nextupl"></a>`nextup, nextupf, nextupl`
+
+```cove
+[[doc(nextup, nextupf, nextupl)]];
+```
+
+Gives the least value of the type above `x`, with no error: the largest finite value steps to positive infinity,
+which stays. `nextupf` and `nextupl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the argument.
+
+Returns:
+
+- `double`, `float`, `long double`: the next value up.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.11.5.
+
+[lib/std/libc/math.cove:1124](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1124)
+
+## <a id="nextdown-nextdownf-nextdownl"></a>`nextdown, nextdownf, nextdownl`
+
+```cove
+[[doc(nextdown, nextdownf, nextdownl)]];
+```
+
+Gives the greatest value of the type below `x`, with no error: the most negative finite value steps to negative
+infinity, which stays. `nextdownf` and `nextdownl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the argument.
+
+Returns:
+
+- `double`, `float`, `long double`: the next value down.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.11.6.
+
+[lib/std/libc/math.cove:1141](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1141)
+
+## <a id="canonicalize-canonicalizef-canonicalizel"></a>`canonicalize, canonicalizef, canonicalizel`
+
+```cove
+[[doc(canonicalize, canonicalizef, canonicalizel)]];
+```
+
+Stores the canonical encoding of the value at `x` at `cx`. Every encoding of `float` and `double` is canonical; x86's
+80-bit `long double` has encodings that are not. `canonicalizef` and `canonicalizel` do the same for `float` and
+`long double`.
+
+Parameters:
+
+- `cx`: where to store the value.
+- `x`: the value.
+
+Returns:
+
+- `int`, `int`, `int`: 0 when it stored the value, else not 0.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.11.7.
+
+[lib/std/libc/math.cove:1160](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1160)
+
+## <a id="fdim-fdimf-fdiml"></a>`fdim, fdimf, fdiml`
+
+```cove
+[[doc(fdim, fdimf, fdiml)]];
+```
+
+Gives the positive difference of `x` and `y`: `x` minus `y` when `x` is greater, else +0. `fdimf` and `fdiml` do the
+same for `float` and `long double`.
+
+Parameters:
+
+- `x`: one value.
+- `y`: the other.
+
+Returns:
+
+- `double`, `float`, `long double`: the difference. A result too large for the type is a range error: the result is
+an infinity, and `errno` becomes `ERANGE` (see `math_errhandling`).
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.12.1.
+
+[lib/std/libc/math.cove:1179](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1179)
+
+## <a id="fmax-fmaxf-fmaxl"></a>`fmax, fmaxf, fmaxl`
+
+```cove
+[[doc(fmax, fmaxf, fmaxl)]];
+```
+
+Gives the greater of `x` and `y`. A NaN counts as missing: with one NaN the other value is the result. Which zero
+`fmax(-0.0, 0.0)` gives is not fixed. `fmaxf` and `fmaxl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: one value.
+- `y`: the other.
+
+Returns:
+
+- `double`, `float`, `long double`: the greater value.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.12.2.
+
+[lib/std/libc/math.cove:1197](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1197)
+
+## <a id="fmin-fminf-fminl"></a>`fmin, fminf, fminl`
+
+```cove
+[[doc(fmin, fminf, fminl)]];
+```
+
+Gives the lesser of `x` and `y`. A NaN counts as missing: with one NaN the other value is the result. Which zero
+`fmin(-0.0, 0.0)` gives is not fixed. `fminf` and `fminl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: one value.
+- `y`: the other.
+
+Returns:
+
+- `double`, `float`, `long double`: the lesser value.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.12.3.
+
+[lib/std/libc/math.cove:1215](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1215)
+
+## <a id="fmaximum-fmaximumf-fmaximuml"></a>`fmaximum, fmaximumf, fmaximuml`
+
+```cove
+[[doc(fmaximum, fmaximumf, fmaximuml)]];
+```
+
+Gives the greater of `x` and `y`, IEC 60559's maximum. A NaN argument gives a NaN, and -0 counts as less than +0.
+`fmaximumf` and `fmaximuml` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: one value.
+- `y`: the other.
+
+Returns:
+
+- `double`, `float`, `long double`: the greater value.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.12.4.
+
+[lib/std/libc/math.cove:1233](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1233)
+
+## <a id="fminimum-fminimumf-fminimuml"></a>`fminimum, fminimumf, fminimuml`
+
+```cove
+[[doc(fminimum, fminimumf, fminimuml)]];
+```
+
+Gives the lesser of `x` and `y`, IEC 60559's minimum. A NaN argument gives a NaN, and -0 counts as less than +0.
+`fminimumf` and `fminimuml` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: one value.
+- `y`: the other.
+
+Returns:
+
+- `double`, `float`, `long double`: the lesser value.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.12.5.
+
+[lib/std/libc/math.cove:1251](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1251)
+
+## <a id="fmaximum_mag-fmaximum_magf-fmaximum_magl"></a>`fmaximum_mag, fmaximum_magf, fmaximum_magl`
+
+```cove
+[[doc(fmaximum_mag, fmaximum_magf, fmaximum_magl)]];
+```
+
+Gives whichever of `x` and `y` has the greater magnitude, as `fmaximum` does when the magnitudes are equal. A NaN
+argument gives a NaN. `fmaximum_magf` and `fmaximum_magl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: one value.
+- `y`: the other.
+
+Returns:
+
+- `double`, `float`, `long double`: that value.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.12.6.
+
+[lib/std/libc/math.cove:1269](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1269)
+
+## <a id="fminimum_mag-fminimum_magf-fminimum_magl"></a>`fminimum_mag, fminimum_magf, fminimum_magl`
+
+```cove
+[[doc(fminimum_mag, fminimum_magf, fminimum_magl)]];
+```
+
+Gives whichever of `x` and `y` has the lesser magnitude, as `fminimum` does when the magnitudes are equal. A NaN
+argument gives a NaN. `fminimum_magf` and `fminimum_magl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: one value.
+- `y`: the other.
+
+Returns:
+
+- `double`, `float`, `long double`: that value.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.12.7.
+
+[lib/std/libc/math.cove:1287](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1287)
+
+## <a id="fmaximum_num-fmaximum_numf-fmaximum_numl"></a>`fmaximum_num, fmaximum_numf, fmaximum_numl`
+
+```cove
+[[doc(fmaximum_num, fmaximum_numf, fmaximum_numl)]];
+```
+
+Gives the greater of `x` and `y`, IEC 60559's maximumNumber. A NaN counts as missing, as in `fmax`, and -0 counts as
+less than +0. `fmaximum_numf` and `fmaximum_numl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: one value.
+- `y`: the other.
+
+Returns:
+
+- `double`, `float`, `long double`: the greater value.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.12.8.
+
+[lib/std/libc/math.cove:1305](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1305)
+
+## <a id="fminimum_num-fminimum_numf-fminimum_numl"></a>`fminimum_num, fminimum_numf, fminimum_numl`
+
+```cove
+[[doc(fminimum_num, fminimum_numf, fminimum_numl)]];
+```
+
+Gives the lesser of `x` and `y`, IEC 60559's minimumNumber. A NaN counts as missing, as in `fmax`, and -0 counts as
+less than +0. `fminimum_numf` and `fminimum_numl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: one value.
+- `y`: the other.
+
+Returns:
+
+- `double`, `float`, `long double`: the lesser value.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.12.9.
+
+[lib/std/libc/math.cove:1323](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1323)
+
+## <a id="fmaximum_mag_num-fmaximum_mag_numf-fmaximum_mag_numl"></a>`fmaximum_mag_num, fmaximum_mag_numf, fmaximum_mag_numl`
+
+```cove
+[[doc(fmaximum_mag_num, fmaximum_mag_numf, fmaximum_mag_numl)]];
+```
+
+Gives whichever of `x` and `y` has the greater magnitude, as `fmaximum_num` does when the magnitudes are equal. A NaN
+counts as missing. `fmaximum_mag_numf` and `fmaximum_mag_numl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: one value.
+- `y`: the other.
+
+Returns:
+
+- `double`, `float`, `long double`: that value.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.12.10.
+
+[lib/std/libc/math.cove:1341](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1341)
+
+## <a id="fminimum_mag_num-fminimum_mag_numf-fminimum_mag_numl"></a>`fminimum_mag_num, fminimum_mag_numf, fminimum_mag_numl`
+
+```cove
+[[doc(fminimum_mag_num, fminimum_mag_numf, fminimum_mag_numl)]];
+```
+
+Gives whichever of `x` and `y` has the lesser magnitude, as `fminimum_num` does when the magnitudes are equal. A NaN
+counts as missing. `fminimum_mag_numf` and `fminimum_mag_numl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: one value.
+- `y`: the other.
+
+Returns:
+
+- `double`, `float`, `long double`: that value.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.12.11.
+
+[lib/std/libc/math.cove:1359](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1359)
+
+## <a id="fma-fmaf-fmal"></a>`fma, fmaf, fmal`
+
+```cove
+[[doc(fma, fmaf, fmal)]];
+```
+
+Computes `x` times `y` plus `z` with one rounding, as if to infinite precision first. `fmaf` and `fmal` do the same
+for `float` and `long double`.
+
+Parameters:
+
+- `x`: a factor.
+- `y`: the other factor.
+- `z`: the addend.
+
+Returns:
+
+- `double`, `float`, `long double`: the result. A result too large for the type is a range error: the result is an
+infinity, and `errno` becomes `ERANGE` (see `math_errhandling`).
+
+Cost:  
+One instruction where the build's flags enable a fused multiply-add instruction; else a call to a slower exact
+computation in the C library.
+
+See: C23 7.12.13.1.
+
+[lib/std/libc/math.cove:1380](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1380)
+
+## <a id="fadd-faddl-daddl"></a>`fadd, faddl, daddl`
+
+```cove
+[[doc(fadd, faddl, daddl)]];
+```
+
+Computes `x` plus `y` and rounds it once to a narrower type: `fadd` takes `double` and gives `float`, `faddl` takes
+`long double` and gives `float`, and `daddl` takes `long double` and gives `double`.
+
+Parameters:
+
+- `x`: one addend.
+- `y`: the other.
+
+Returns:
+
+- `float`, `float`, `double`: the result. A result too large for the type is a range error: the result is an
+infinity, and `errno` becomes `ERANGE` (see `math_errhandling`).
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.14.1.
+
+[lib/std/libc/math.cove:1399](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1399)
+
+## <a id="fsub-fsubl-dsubl"></a>`fsub, fsubl, dsubl`
+
+```cove
+[[doc(fsub, fsubl, dsubl)]];
+```
+
+Computes `x` minus `y` and rounds it once to a narrower type: `fsub` takes `double` and gives `float`, `fsubl` takes
+`long double` and gives `float`, and `dsubl` takes `long double` and gives `double`.
+
+Parameters:
+
+- `x`: the minuend.
+- `y`: the subtrahend.
+
+Returns:
+
+- `float`, `float`, `double`: the result. A result too large for the type is a range error: the result is an
+infinity, and `errno` becomes `ERANGE` (see `math_errhandling`).
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.14.2.
+
+[lib/std/libc/math.cove:1418](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1418)
+
+## <a id="fmul-fmull-dmull"></a>`fmul, fmull, dmull`
+
+```cove
+[[doc(fmul, fmull, dmull)]];
+```
+
+Computes `x` times `y` and rounds it once to a narrower type: `fmul` takes `double` and gives `float`, `fmull` takes
+`long double` and gives `float`, and `dmull` takes `long double` and gives `double`.
+
+Parameters:
+
+- `x`: a factor.
+- `y`: the other.
+
+Returns:
+
+- `float`, `float`, `double`: the result. A result too large for the type is a range error: the result is an
+infinity, and `errno` becomes `ERANGE` (see `math_errhandling`).
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.14.3.
+
+[lib/std/libc/math.cove:1437](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1437)
+
+## <a id="fdiv-fdivl-ddivl"></a>`fdiv, fdivl, ddivl`
+
+```cove
+[[doc(fdiv, fdivl, ddivl)]];
+```
+
+Computes `x` divided by `y` and rounds it once to a narrower type: `fdiv` takes `double` and gives `float`, `fdivl`
+takes `long double` and gives `float`, and `ddivl` takes `long double` and gives `double`.
+
+Parameters:
+
+- `x`: the dividend.
+- `y`: the divisor.
+
+Returns:
+
+- `float`, `float`, `double`: the result. A result too large for the type is a range error: the result is an
+infinity, and `errno` becomes `ERANGE` (see `math_errhandling`).
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.14.4.
+
+[lib/std/libc/math.cove:1456](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1456)
+
+## <a id="ffma-ffmal-dfmal"></a>`ffma, ffmal, dfmal`
+
+```cove
+[[doc(ffma, ffmal, dfmal)]];
+```
+
+Computes `x` times `y` plus `z` and rounds it once to a narrower type: `ffma` takes `double` and gives `float`,
+`ffmal` takes `long double` and gives `float`, and `dfmal` takes `long double` and gives `double`.
+
+Parameters:
+
+- `x`: a factor.
+- `y`: the other factor.
+- `z`: the addend.
+
+Returns:
+
+- `float`, `float`, `double`: the result. A result too large for the type is a range error: the result is an
+infinity, and `errno` becomes `ERANGE` (see `math_errhandling`).
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.14.5.
+
+[lib/std/libc/math.cove:1476](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1476)
+
+## <a id="fsqrt-fsqrtl-dsqrtl"></a>`fsqrt, fsqrtl, dsqrtl`
+
+```cove
+[[doc(fsqrt, fsqrtl, dsqrtl)]];
+```
+
+Computes the square root of `x` and rounds it once to a narrower type: `fsqrt` takes `double` and gives `float`,
+`fsqrtl` takes `long double` and gives `float`, and `dsqrtl` takes `long double` and gives `double`.
+
+Parameters:
+
+- `x`: the number, 0 or more.
+
+Returns:
+
+- `float`, `float`, `double`: the square root. A negative `x` is a domain error: the result is a NaN, and `errno`
+becomes `EDOM` (see `math_errhandling`).
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.12.14.6.
+
+[lib/std/libc/math.cove:1494](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1494)
+
+## <a id="fpclassify"></a>`fpclassify`
+
+```cove
+[[doc(fpclassify)]];
+```
+
+Classifies `x` as an infinity, a NaN, a normal number, a subnormal number or a zero.
+
+Parameters:
+
+- `x`: a value of any real floating type, classified in its own type.
+
+Returns:
+
+- `int`: `FP_INFINITE`, `FP_NAN`, `FP_NORMAL`, `FP_SUBNORMAL` or `FP_ZERO`.
+
+Cost:  
+A few instructions.
+
+See: C23 7.12.3.1.
+
+[lib/std/libc/math.cove:1510](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1510)
+
+## <a id="iscanonical"></a>`iscanonical`
+
+```cove
+[[doc(iscanonical)]];
+```
+
+Tells whether `x` has a canonical encoding. Every `float` and `double` does.
+
+Parameters:
+
+- `x`: a value of any real floating type, classified in its own type.
+
+Returns:
+
+- `int`: not 0 when it is canonical, else 0.
+
+Cost:  
+A few instructions.
+
+See: C23 7.12.3.2.
+
+[lib/std/libc/math.cove:1526](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1526)
+
+## <a id="isfinite"></a>`isfinite`
+
+```cove
+[[doc(isfinite)]];
+```
+
+Tells whether `x` is finite: a zero, a subnormal or a normal number, not an infinity or a NaN.
+
+Parameters:
+
+- `x`: a value of any real floating type, classified in its own type.
+
+Returns:
+
+- `int`: not 0 when it is finite, else 0.
+
+Cost:  
+A few instructions.
+
+See: C23 7.12.3.3.
+
+[lib/std/libc/math.cove:1542](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1542)
+
+## <a id="isinf"></a>`isinf`
+
+```cove
+[[doc(isinf)]];
+```
+
+Tells whether `x` is an infinity, of either sign.
+
+Parameters:
+
+- `x`: a value of any real floating type, classified in its own type.
+
+Returns:
+
+- `int`: not 0 when it is an infinity, else 0; glibc gives -1 for negative infinity.
+
+Cost:  
+A few instructions.
+
+See: C23 7.12.3.4.
+
+[lib/std/libc/math.cove:1558](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1558)
+
+## <a id="isnan"></a>`isnan`
+
+```cove
+[[doc(isnan)]];
+```
+
+Tells whether `x` is a NaN, quiet or signaling.
+
+Parameters:
+
+- `x`: a value of any real floating type, classified in its own type.
+
+Returns:
+
+- `int`: not 0 when it is a NaN, else 0.
+
+Cost:  
+A few instructions.
+
+See: C23 7.12.3.5.
+
+[lib/std/libc/math.cove:1574](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1574)
+
+## <a id="isnormal"></a>`isnormal`
+
+```cove
+[[doc(isnormal)]];
+```
+
+Tells whether `x` is a normal number: not a zero, a subnormal, an infinity or a NaN.
+
+Parameters:
+
+- `x`: a value of any real floating type, classified in its own type.
+
+Returns:
+
+- `int`: not 0 when it is normal, else 0.
+
+Cost:  
+A few instructions.
+
+See: C23 7.12.3.6.
+
+[lib/std/libc/math.cove:1590](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1590)
+
+## <a id="signbit"></a>`signbit`
+
+```cove
+[[doc(signbit)]];
+```
+
+Tells whether the sign bit of `x` is set, also for -0, a negative infinity and a NaN with its sign bit set.
+
+Parameters:
+
+- `x`: a value of any real floating type, classified in its own type.
+
+Returns:
+
+- `int`: not 0 when the sign bit is set, else 0.
+
+Cost:  
+A few instructions.
+
+See: C23 7.12.3.7.
+
+[lib/std/libc/math.cove:1606](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1606)
+
+## <a id="issignaling"></a>`issignaling`
+
+```cove
+[[doc(issignaling)]];
+```
+
+Tells whether `x` is a signaling NaN, without raising an exception for it.
+
+Parameters:
+
+- `x`: a value of any real floating type, classified in its own type.
+
+Returns:
+
+- `int`: not 0 when it is a signaling NaN, else 0.
+
+Cost:  
+A few instructions.
+
+See: C23 7.12.3.8.
+
+[lib/std/libc/math.cove:1622](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1622)
+
+## <a id="issubnormal"></a>`issubnormal`
+
+```cove
+[[doc(issubnormal)]];
+```
+
+Tells whether `x` is subnormal: not zero, but smaller in magnitude than the least normal number.
+
+Parameters:
+
+- `x`: a value of any real floating type, classified in its own type.
+
+Returns:
+
+- `int`: not 0 when it is subnormal, else 0.
+
+Cost:  
+A few instructions.
+
+See: C23 7.12.3.9.
+
+[lib/std/libc/math.cove:1638](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1638)
+
+## <a id="iszero"></a>`iszero`
+
+```cove
+[[doc(iszero)]];
+```
+
+Tells whether `x` is a zero, of either sign.
+
+Parameters:
+
+- `x`: a value of any real floating type, classified in its own type.
+
+Returns:
+
+- `int`: not 0 when it is a zero, else 0.
+
+Cost:  
+A few instructions.
+
+See: C23 7.12.3.10.
+
+[lib/std/libc/math.cove:1654](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1654)
+
+## <a id="iseqsig"></a>`iseqsig`
+
+```cove
+[[doc(iseqsig)]];
+```
+
+Tells whether `x` equals `y`, as `==` does, but a NaN argument, quiet or not, is a domain error: the invalid
+exception is raised, and `errno` becomes `EDOM` (see `math_errhandling`).
+
+Parameters:
+
+- `x`: a value of any real floating type.
+- `y`: a value of any real floating type.
+
+Returns:
+
+- `int`: 1 when they are equal, else 0.
+
+Cost:  
+A few instructions.
+
+See: C23 7.12.17.7.
+
+[lib/std/libc/math.cove:1672](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1672)
+
+## <a id="isgreater"></a>`isgreater`
+
+```cove
+[[doc(isgreater)]];
+```
+
+Tells whether `x` is greater than `y`, as `x > y` does, but without raising the invalid exception when an argument is
+a quiet NaN.
+
+Parameters:
+
+- `x`: a value of any real floating type.
+- `y`: a value of any real floating type.
+
+Returns:
+
+- `int`: 1 when it holds, else 0, also when the two are unordered.
+
+Cost:  
+A few instructions.
+
+See: C23 7.12.17.1.
+
+[lib/std/libc/math.cove:1690](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1690)
+
+## <a id="isgreaterequal"></a>`isgreaterequal`
+
+```cove
+[[doc(isgreaterequal)]];
+```
+
+Tells whether `x` is greater than or equal to `y`, as `x >= y` does, but without raising the invalid exception when
+an argument is a quiet NaN.
+
+Parameters:
+
+- `x`: a value of any real floating type.
+- `y`: a value of any real floating type.
+
+Returns:
+
+- `int`: 1 when it holds, else 0, also when the two are unordered.
+
+Cost:  
+A few instructions.
+
+See: C23 7.12.17.2.
+
+[lib/std/libc/math.cove:1708](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1708)
+
+## <a id="isless"></a>`isless`
+
+```cove
+[[doc(isless)]];
+```
+
+Tells whether `x` is less than `y`, as `x < y` does, but without raising the invalid exception when an argument is a
+quiet NaN.
+
+Parameters:
+
+- `x`: a value of any real floating type.
+- `y`: a value of any real floating type.
+
+Returns:
+
+- `int`: 1 when it holds, else 0, also when the two are unordered.
+
+Cost:  
+A few instructions.
+
+See: C23 7.12.17.3.
+
+[lib/std/libc/math.cove:1726](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1726)
+
+## <a id="islessequal"></a>`islessequal`
+
+```cove
+[[doc(islessequal)]];
+```
+
+Tells whether `x` is less than or equal to `y`, as `x <= y` does, but without raising the invalid exception when an
+argument is a quiet NaN.
+
+Parameters:
+
+- `x`: a value of any real floating type.
+- `y`: a value of any real floating type.
+
+Returns:
+
+- `int`: 1 when it holds, else 0, also when the two are unordered.
+
+Cost:  
+A few instructions.
+
+See: C23 7.12.17.4.
+
+[lib/std/libc/math.cove:1744](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1744)
+
+## <a id="islessgreater"></a>`islessgreater`
+
+```cove
+[[doc(islessgreater)]];
+```
+
+Tells whether `x` is less than or greater than `y`, as `x < y || x > y` does, but without raising the invalid
+exception when an argument is a quiet NaN.
+
+Parameters:
+
+- `x`: a value of any real floating type.
+- `y`: a value of any real floating type.
+
+Returns:
+
+- `int`: 1 when it holds, else 0, also when the two are unordered.
+
+Cost:  
+A few instructions.
+
+See: C23 7.12.17.5.
+
+[lib/std/libc/math.cove:1762](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1762)
+
+## <a id="isunordered"></a>`isunordered`
+
+```cove
+[[doc(isunordered)]];
+```
+
+Tells whether `x` and `y` are unordered, which means that at least one is a NaN.
+
+Parameters:
+
+- `x`: a value of any real floating type.
+- `y`: a value of any real floating type.
+
+Returns:
+
+- `int`: 1 when they are unordered, else 0.
+
+Cost:  
+A few instructions.
+
+See: C23 7.12.17.6.
+
+[lib/std/libc/math.cove:1779](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1779)
+
+## <a id="FP_INFINITE-FP_NAN-FP_NORMAL-FP_SUBNORMAL-FP_ZERO"></a>`FP_INFINITE, FP_NAN, FP_NORMAL, FP_SUBNORMAL, FP_ZERO`
+
+```cove
+[[doc(FP_INFINITE, FP_NAN, FP_NORMAL, FP_SUBNORMAL, FP_ZERO)]];
+```
+
+The classes `fpclassify` returns: an infinity, a NaN, a normal number, a subnormal number and a zero. Each is an
+`int` constant, distinct from the others.
+
+See: C23 7.12.
+
+[lib/std/libc/math.cove:1787](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1787)
+
+## <a id="FP_ILOGB0-FP_ILOGBNAN"></a>`FP_ILOGB0, FP_ILOGBNAN`
+
+```cove
+[[doc(FP_ILOGB0, FP_ILOGBNAN)]];
+```
+
+What `ilogb` returns for a zero and for a NaN. C23 lets `FP_ILOGB0` be `INT_MIN` or `-INT_MAX`, and `FP_ILOGBNAN`
+`INT_MAX` or `INT_MIN`; the definition above shows the target's.
+
+See: C23 7.12.
+
+[lib/std/libc/math.cove:1795](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1795)
+
+## <a id="FP_LLOGB0-FP_LLOGBNAN"></a>`FP_LLOGB0, FP_LLOGBNAN`
+
+```cove
+[[doc(FP_LLOGB0, FP_LLOGBNAN)]];
+```
+
+What `llogb` returns for a zero and for a NaN: the `long` counterparts of `FP_ILOGB0` and `FP_ILOGBNAN`, `LONG_MIN`
+where those are `INT_MIN`, `-LONG_MAX` for `-INT_MAX` and `LONG_MAX` for `INT_MAX`.
+
+See: C23 7.12.
+
+[lib/std/libc/math.cove:1803](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1803)
+
+## <a id="FP_INT_UPWARD-FP_INT_DOWNWARD-FP_INT_TOWARDZERO-FP_INT_TONEARESTFROMZERO-FP_INT_TONEAREST"></a>`FP_INT_UPWARD, FP_INT_DOWNWARD, FP_INT_TOWARDZERO, FP_INT_TONEARESTFROMZERO, FP_INT_TONEAREST`
+
+```cove
+[[doc(FP_INT_UPWARD, FP_INT_DOWNWARD, FP_INT_TOWARDZERO, FP_INT_TONEARESTFROMZERO, FP_INT_TONEAREST)]];
+```
+
+The rounding directions for the `rnd` argument of `fromfp`, `ufromfp`, `fromfpx` and `ufromfpx`. They round up, as
+`ceil` does; down, as `floor`; toward zero, as `trunc`; to nearest with ties away from zero, as `round`; and to
+nearest with ties to even, as `roundeven`.
+
+See: C23 7.12.
+
+[lib/std/libc/math.cove:1812](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1812)
+
+## <a id="HUGE_VAL-HUGE_VALF-HUGE_VALL"></a>`HUGE_VAL, HUGE_VALF, HUGE_VALL`
+
+```cove
+[[doc(HUGE_VAL, HUGE_VALF, HUGE_VALL)]];
+```
+
+The positive value of type `double`, `float` and `long double` that a function returns on overflow, with the sign of
+the true result. Where the type has infinities, as IEC 60559's types do, it is positive infinity.
+
+See: C23 7.12.
+
+[lib/std/libc/math.cove:1820](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1820)
+
+## <a id="INFINITY"></a>`INFINITY`
+
+```cove
+[[doc(INFINITY)]];
+```
+
+Positive infinity, a constant expression of type `float`, defined where `float` has an infinity, as IEC 60559's
+`float` does. C23 defines it in `float.h` too, which [`std::libc::limits`](limits.md) imports, and marks its use from `math.h`
+obsolescent.
+
+See: C23 5.2.5.3.3, 7.12, 7.33.8.
+
+[lib/std/libc/math.cove:1829](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1829)
+
+## <a id="NAN"></a>`NAN`
+
+```cove
+[[doc(NAN)]];
+```
+
+A quiet NaN, a constant expression of type `float`, defined where `float` has quiet NaNs, as IEC 60559's `float`
+does. C23 defines it in `float.h` too, which [`std::libc::limits`](limits.md) imports, and marks its use from `math.h`
+obsolescent.
+
+See: C23 5.2.5.3.3, 7.12, 7.33.8.
+
+[lib/std/libc/math.cove:1838](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1838)
+
+## <a id="MATH_ERRNO-MATH_ERREXCEPT-math_errhandling"></a>`MATH_ERRNO, MATH_ERREXCEPT, math_errhandling`
+
+```cove
+[[doc(MATH_ERRNO, MATH_ERREXCEPT, math_errhandling)]];
+```
+
+How the functions of `math.h` report an error. `math_errhandling` is an `int` expression holding `MATH_ERRNO`, 1,
+when an error sets `errno`, and `MATH_ERREXCEPT`, 2, when it raises a floating-point exception. glibc reports both by
+default, only exceptions under `-fno-math-errno`, and gives 0 under `-ffast-math`.
+
+See: C23 7.12, 7.12.1.
+
+[lib/std/libc/math.cove:1847](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1847)
+
+## <a id="FP_FAST_FMA-FP_FAST_FMAF-FP_FAST_FMAL"></a>`FP_FAST_FMA, FP_FAST_FMAF, FP_FAST_FMAL`
+
+```cove
+[[doc(FP_FAST_FMA, FP_FAST_FMAF, FP_FAST_FMAL), optional]];
+```
+
+Defined as 1 when `fma`, `fmaf` or `fmal` is about as fast as a multiply and an add. glibc defines them where the
+compiler predefines `__FP_FAST_FMA` and its kin. Clang does so for some targets only, not wherever the flags enable a
+fused multiply-add instruction, so `#ifdef FP_FAST_FMA` tells what the build has.
+
+See: C23 7.12.
+
+[lib/std/libc/math.cove:1856](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1856)
+
+## <a id="float_t-double_t"></a>`float_t, double_t`
+
+```cove
+[[doc(float_t, double_t)]];
+```
+
+The types the target evaluates `float` and `double` expressions in, at least as wide as those. Where
+`FLT_EVAL_METHOD` is 0 they are `float` and `double`.
+
+See: C23 7.12.
+
+[lib/std/libc/math.cove:1864](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1864)
+
+## <a id="_Float32-_Float64-_Float32x-_Float64x-_Float128"></a>`_Float32, _Float64, _Float32x, _Float64x, _Float128`
+
+```cove
+[[doc(_Float32, _Float64, _Float32x, _Float64x, _Float128), optional]];
+```
+
+The interchange and extended floating types of C23's Annex H, which have ISO/IEC 60559's formats. For a compiler
+that does not provide them, clang among them, glibc declares each as a typedef of the standard floating type of its
+format, which the definition above shows. `_Float32` and `_Float64` have the binary32 and binary64 formats.
+`_Float32x` and `_Float64x` are extended types with at least the range and precision of `_Float32` and `_Float64`.
+`_Float128`, of the binary128 format, is declared only where `long double` has that format.
+
+See: C23 H.2.2, H.2.4.
+
+[lib/std/libc/math.cove:1875](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1875)
+
+## <a id="M_E-M_LOG2E-M_LOG10E-M_LN2-M_LN10-M_PI-M_PI_2-M_PI_4-M_1_PI-M_2_PI-M_2_SQRTPI-M_SQRT2-M_SQRT1_2"></a>`M_E, M_LOG2E, M_LOG10E, M_LN2, M_LN10, M_PI, M_PI_2, M_PI_4, M_1_PI, M_2_PI, M_2_SQRTPI, M_SQRT2, M_SQRT1_2`
+
+```cove
+[[doc(M_E, M_LOG2E, M_LOG10E, M_LN2, M_LN10, M_PI, M_PI_2, M_PI_4, M_1_PI, M_2_PI, M_2_SQRTPI, M_SQRT2,
+      M_SQRT1_2), optional]];
+```
+
+Mathematical constants of type `double`: e, log2(e), log10(e), ln(2), ln(10), π, π/2, π/4, 1/π, 2/π, 2/√π, √2 and
+1/√2. POSIX defines them with XSI; ISO C does not.
+
+See: POSIX.1-2024, math.h.
+
+[lib/std/libc/math.cove:1883](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1883)
+
+## <a id="drem-dremf-dreml"></a>`drem, dremf, dreml`
+
+```cove
+[[doc(drem, dremf, dreml), optional]];
+```
+
+Computes the remainder of `x` divided by `y`, as `remainder` does; BSD's older name, which glibc keeps. `dremf` and
+`dreml` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the dividend.
+- `y`: the divisor.
+
+Returns:
+
+- `double`, `float`, `long double`: the remainder.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: `remainder`, C23 7.12.10.2.
+
+[lib/std/libc/math.cove:1902](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1902)
+
+## <a id="finite-finitef-finitel"></a>`finite, finitef, finitel`
+
+```cove
+[[doc(finite, finitef, finitel), optional]];
+```
+
+Tells whether `x` is finite, as the `isfinite` macro does, for one type; BSD's function, which glibc keeps. `finitef`
+and `finitel` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the argument.
+
+Returns:
+
+- `int`, `int`, `int`: not 0 when it is finite, else 0.
+
+Cost:  
+A few instructions.
+
+See: `isfinite`, C23 7.12.3.3.
+
+[lib/std/libc/math.cove:1919](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1919)
+
+## <a id="gamma-gammaf-gammal"></a>`gamma, gammaf, gammal`
+
+```cove
+[[doc(gamma, gammaf, gammal), optional]];
+```
+
+Computes the natural logarithm of the absolute value of the gamma function of `x`, as `lgamma` does, and stores its
+sign in `signgam`. The name is an old one that glibc keeps; `tgamma` computes the gamma function itself. `gammaf` and
+`gammal` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the argument.
+
+Returns:
+
+- `double`, `float`, `long double`: the logarithm.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: `lgamma`, C23 7.12.8.3.
+
+[lib/std/libc/math.cove:1937](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1937)
+
+## <a id="isinff-isinfl"></a>`isinff, isinfl`
+
+```cove
+[[doc(isinff, isinfl), optional]];
+```
+
+Tells whether `x` is an infinity, as the `isinf` macro does, for `float` and `long double`; BSD's functions, which
+glibc keeps.
+
+Parameters:
+
+- `x`: the argument.
+
+Returns:
+
+- `int`, `int`: 1 for positive infinity, -1 for negative infinity, else 0.
+
+Cost:  
+A few instructions.
+
+See: `isinf`, C23 7.12.3.4.
+
+[lib/std/libc/math.cove:1954](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1954)
+
+## <a id="isnanf-isnanl"></a>`isnanf, isnanl`
+
+```cove
+[[doc(isnanf, isnanl), optional]];
+```
+
+Tells whether `x` is a NaN, as the `isnan` macro does, for `float` and `long double`; BSD's functions, which glibc
+keeps.
+
+Parameters:
+
+- `x`: the argument.
+
+Returns:
+
+- `int`, `int`: not 0 when it is a NaN, else 0.
+
+Cost:  
+A few instructions.
+
+See: `isnan`, C23 7.12.3.5.
+
+[lib/std/libc/math.cove:1971](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1971)
+
+## <a id="j0-j0f-j0l"></a>`j0, j0f, j0l`
+
+```cove
+[[doc(j0, j0f, j0l), optional]];
+```
+
+Computes the Bessel function of the first kind, of order 0, at `x`. POSIX defines `j0` with XSI; `j0f` and `j0l` are
+glibc's. `j0f` and `j0l` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the argument.
+
+Returns:
+
+- `double`, `float`, `long double`: the value.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: POSIX.1-2024, j0.
+
+[lib/std/libc/math.cove:1988](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L1988)
+
+## <a id="j1-j1f-j1l"></a>`j1, j1f, j1l`
+
+```cove
+[[doc(j1, j1f, j1l), optional]];
+```
+
+Computes the Bessel function of the first kind, of order 1, at `x`. POSIX defines `j1` with XSI; `j1f` and `j1l` are
+glibc's. `j1f` and `j1l` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the argument.
+
+Returns:
+
+- `double`, `float`, `long double`: the value.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: POSIX.1-2024, j0.
+
+[lib/std/libc/math.cove:2005](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2005)
+
+## <a id="jn-jnf-jnl"></a>`jn, jnf, jnl`
+
+```cove
+[[doc(jn, jnf, jnl), optional]];
+```
+
+Computes the Bessel function of the first kind, of order `n`, at `x`. POSIX defines `jn` with XSI; `jnf` and `jnl`
+are glibc's. `jnf` and `jnl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `n`: the order.
+- `x`: the argument.
+
+Returns:
+
+- `double`, `float`, `long double`: the value.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: POSIX.1-2024, j0.
+
+[lib/std/libc/math.cove:2023](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2023)
+
+## <a id="y0-y0f-y0l"></a>`y0, y0f, y0l`
+
+```cove
+[[doc(y0, y0f, y0l), optional]];
+```
+
+Computes the Bessel function of the second kind, of order 0, at `x`. POSIX defines `y0` with XSI; `y0f` and `y0l` are
+glibc's. `y0f` and `y0l` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the argument, above 0.
+
+Returns:
+
+- `double`, `float`, `long double`: the value. An `x` of 0 is a pole error, giving negative infinity, and `errno`
+becomes `ERANGE` (see `math_errhandling`); a negative `x` is a domain error, giving a NaN, and `errno` becomes
+`EDOM` (see `math_errhandling`).
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: POSIX.1-2024, y0.
+
+[lib/std/libc/math.cove:2042](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2042)
+
+## <a id="y1-y1f-y1l"></a>`y1, y1f, y1l`
+
+```cove
+[[doc(y1, y1f, y1l), optional]];
+```
+
+Computes the Bessel function of the second kind, of order 1, at `x`. POSIX defines `y1` with XSI; `y1f` and `y1l` are
+glibc's. `y1f` and `y1l` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the argument, above 0.
+
+Returns:
+
+- `double`, `float`, `long double`: the value. An `x` of 0 is a pole error, giving negative infinity, and `errno`
+becomes `ERANGE` (see `math_errhandling`); a negative `x` is a domain error, giving a NaN, and `errno` becomes
+`EDOM` (see `math_errhandling`).
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: POSIX.1-2024, y0.
+
+[lib/std/libc/math.cove:2061](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2061)
+
+## <a id="yn-ynf-ynl"></a>`yn, ynf, ynl`
+
+```cove
+[[doc(yn, ynf, ynl), optional]];
+```
+
+Computes the Bessel function of the second kind, of order `n`, at `x`. POSIX defines `yn` with XSI; `ynf` and `ynl`
+are glibc's. `ynf` and `ynl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `n`: the order.
+- `x`: the argument, above 0.
+
+Returns:
+
+- `double`, `float`, `long double`: the value. An `x` of 0 is a pole error, giving negative infinity, and `errno`
+becomes `ERANGE` (see `math_errhandling`); a negative `x` is a domain error, giving a NaN, and `errno` becomes
+`EDOM` (see `math_errhandling`).
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: POSIX.1-2024, y0.
+
+[lib/std/libc/math.cove:2081](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2081)
+
+## <a id="lgamma_r-lgammaf_r-lgammal_r"></a>`lgamma_r, lgammaf_r, lgammal_r`
+
+```cove
+[[doc(lgamma_r, lgammaf_r, lgammal_r), optional]];
+```
+
+Computes the natural logarithm of the absolute value of the gamma function of `x`, as `lgamma` does, but stores the
+sign of the gamma function at `signp` instead of in `signgam`, so threads may call it at once. `lgammaf_r` and
+`lgammal_r` do the same for `float` and `long double`; all three are glibc's.
+
+Parameters:
+
+- `x`: the argument.
+- `signp`: where to store the sign, 1 or -1.
+
+Returns:
+
+- `double`, `float`, `long double`: the logarithm.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: `lgamma`, C23 7.12.8.3.
+
+[lib/std/libc/math.cove:2100](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2100)
+
+## <a id="scalb-scalbf-scalbl"></a>`scalb, scalbf, scalbl`
+
+```cove
+[[doc(scalb, scalbf, scalbl), optional]];
+```
+
+Multiplies `x` by 2 to the power `exp`, a floating value that must be an integer; a `scalbn` from before C99, which
+POSIX dropped in 2008 and glibc keeps. `scalbf` and `scalbl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the number.
+- `exp`: the power, an integer in a floating type.
+
+Returns:
+
+- `double`, `float`, `long double`: the product. An `exp` that is not an integer is a domain error, giving a NaN, and
+`errno` becomes `EDOM` (see `math_errhandling`).
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: `scalbn`, C23 7.12.6.19.
+
+[lib/std/libc/math.cove:2119](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2119)
+
+## <a id="signgam"></a>`signgam`
+
+```cove
+[[doc(signgam), optional]];
+```
+
+The sign of the gamma function, 1 or -1, of the last `lgamma` or `gamma` call's argument. POSIX defines it with XSI;
+it is one `int` for the whole program, so `lgamma_r` suits threads.
+
+See: POSIX.1-2024, lgamma.
+
+[lib/std/libc/math.cove:2127](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2127)
+
+## <a id="significand-significandf-significandl"></a>`significand, significandf, significandl`
+
+```cove
+[[doc(significand, significandf, significandl), optional]];
+```
+
+Gives the significand of `x`, scaled to lie from 1 up to but not including 2, as `scalb(x, -ilogb(x))` does; glibc's.
+`significandf` and `significandl` do the same for `float` and `long double`.
+
+Parameters:
+
+- `x`: the argument.
+
+Returns:
+
+- `double`, `float`, `long double`: the significand. An `x` of 0 gives 0, and `errno` becomes `EDOM` (see
+`math_errhandling`).
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: `logb`, C23 7.12.6.17.
+
+[lib/std/libc/math.cove:2145](https://github.com/jimka/covelang/blob/main/lib/std/libc/math.cove#L2145)

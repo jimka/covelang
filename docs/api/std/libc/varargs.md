@@ -31,3 +31,106 @@ It passes on:
 ```cove
 export c "stdarg.h";
 ```
+
+## <a id="va_list"></a>`va_list`
+
+```cove
+[[doc(va_list)]];
+```
+
+The type that walks the arguments a variadic function received in place of its `...`. `va_start` starts a walk,
+`va_arg` takes the next argument and `va_end` ends the walk. A function such as `vprintf` takes a started `va_list`.
+If that function reads it with `va_arg`, the caller may only pass it to `va_end` afterwards. A Cove function writes
+`...args` instead (spec 7.6).
+
+See: C23 7.16.
+
+[lib/std/libc/varargs.cove:41](https://github.com/jimka/covelang/blob/main/lib/std/libc/varargs.cove#L41)
+
+## <a id="va_start"></a>`va_start`
+
+```cove
+[[doc(va_start)]];
+```
+
+Starts a walk over the arguments in place of the enclosing function's `...`. Each `va_start` needs a matching
+`va_end` in the same function.
+
+Parameters:
+
+- `ap`: the `va_list` to start.
+- `...`: in C23, nothing is needed here; older C named the last parameter before `...`, and C23 accepts and ignores
+that.
+
+Cost:  
+A few stores, which the compiler writes in place.
+
+See: C23 7.16.1.4.
+
+[lib/std/libc/varargs.cove:57](https://github.com/jimka/covelang/blob/main/lib/std/libc/varargs.cove#L57)
+
+## <a id="va_arg"></a>`va_arg`
+
+```cove
+[[doc(va_arg)]];
+```
+
+Takes the next argument of a walk, as a value of the type given, and moves the walk past it. The type must be the
+argument's type after the default argument promotions: an argument of type `char`, `short` or `float` arrives as
+`int` or `double`. Reading past the last argument, or with an incompatible type, is undefined behavior.
+
+Parameters:
+
+- `ap`: a `va_list` that `va_start` or `va_copy` started.
+- `type`: the argument's type, as a type name.
+
+Returns:
+
+- `type`: the argument's value.
+
+Cost:  
+A few loads and an add, which the compiler writes in place.
+
+See: C23 7.16.1.1.
+
+[lib/std/libc/varargs.cove:76](https://github.com/jimka/covelang/blob/main/lib/std/libc/varargs.cove#L76)
+
+## <a id="va_end"></a>`va_end`
+
+```cove
+[[doc(va_end)]];
+```
+
+Ends a walk that `va_start` or `va_copy` started. After it, `ap` may be started again but not read.
+
+Parameters:
+
+- `ap`: the `va_list` to end.
+
+Cost:  
+Nothing or a few instructions, which the compiler writes in place.
+
+See: C23 7.16.1.3.
+
+[lib/std/libc/varargs.cove:89](https://github.com/jimka/covelang/blob/main/lib/std/libc/varargs.cove#L89)
+
+## <a id="va_copy"></a>`va_copy`
+
+```cove
+[[doc(va_copy)]];
+```
+
+Copies a walk in its current state, so that the copy can read the remaining arguments again. The copy needs its own
+`va_end`.
+
+Parameters:
+
+- `dest`: the `va_list` to start as the copy.
+- `src`: a started `va_list`.
+
+Cost:  
+A copy of the walk's state, which the compiler writes in place.
+
+See: C23 7.16.1.2.
+
+[lib/std/libc/varargs.cove:104](https://github.com/jimka/covelang/blob/main/lib/std/libc/varargs.cove#L104)

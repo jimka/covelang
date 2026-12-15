@@ -24,3 +24,417 @@ It passes on:
 ```cove
 export c "errno.h";
 ```
+
+## <a id="errno"></a>`errno`
+
+```cove
+[[doc(errno)]];
+```
+
+The error number of the current thread, an `int` lvalue that functions of the C library set when they fail. The
+program may read it and assign it. No function of the C library sets it to 0, and a function may change it even when
+it succeeds, unless its description says otherwise. So read it only after a call reports a failure, or set it to 0
+before a call whose failure only `errno` shows, as for `strtol`. Each thread has its own `errno`.
+
+See: C23 7.5.
+
+[lib/std/libc/errno.cove:34](https://github.com/jimka/covelang/blob/main/lib/std/libc/errno.cove#L34)
+
+## <a id="EDOM-ERANGE-EILSEQ"></a>`EDOM, ERANGE, EILSEQ`
+
+```cove
+[[doc(EDOM, ERANGE, EILSEQ)]];
+```
+
+The three error codes that C23 itself defines. A function of the C library stores one in `errno` when it fails for
+that reason. Each is a positive `int` constant; the definition above shows the target's value.
+
+`EDOM`: an argument lies outside the values a mathematical function accepts, as for `sqrt(-1.0)`.
+
+`ERANGE`: a result is too large or too small for its type, as from `strtol` or `exp`.
+
+`EILSEQ`: bytes do not form a valid multibyte character.
+
+See: C23 7.5.
+
+[lib/std/libc/errno.cove:48](https://github.com/jimka/covelang/blob/main/lib/std/libc/errno.cove#L48)
+
+## <a id="EACCES-EBADF-EBUSY-EDQUOT-EEXIST-EFBIG-EISDIR-ELOOP-EMFILE-EMLINK-ENAMETOOLONG-ENFILE-ENODEV-ENOENT-ENOSPC-ENOTBLK-ENOTDIR-ENOTEMPTY-ENXIO-EOVERFLOW-EROFS-ESPIPE-ESTALE-ETXTBSY-EXDEV"></a>`EACCES, EBADF, EBUSY, EDQUOT, EEXIST, EFBIG, EISDIR, ELOOP, EMFILE, EMLINK, ENAMETOOLONG, ENFILE, ENODEV, ENOENT, ENOSPC, ENOTBLK, ENOTDIR, ENOTEMPTY, ENXIO, EOVERFLOW, EROFS, ESPIPE, ESTALE, ETXTBSY, EXDEV`
+
+```cove
+[[doc(EACCES, EBADF, EBUSY, EDQUOT, EEXIST, EFBIG, EISDIR, ELOOP, EMFILE, EMLINK, ENAMETOOLONG, ENFILE, ENODEV, ENOENT,
+      ENOSPC, ENOTBLK, ENOTDIR, ENOTEMPTY, ENXIO, EOVERFLOW, EROFS, ESPIPE, ESTALE, ETXTBSY, EXDEV), optional]];
+```
+
+Error codes for files, paths and file systems, which calls such as `open`, `rename` and `write` store in `errno`.
+Each is a positive `int` constant; the definition above shows the target's value. `ENOTBLK` is Linux's; POSIX defines
+the others.
+
+`EACCES`: permission is denied, by a file's mode or by a directory on the path.
+
+`EBADF`: a file descriptor is not open, or not open for the access asked.
+
+`EBUSY`: a device or resource is in use, as a mounted file system that cannot be unmounted.
+
+`EDQUOT`: the user's disk quota is used up.
+
+`EEXIST`: the file exists already, as for `O_CREAT | O_EXCL` or `mkdir`.
+
+`EFBIG`: the file would grow beyond the largest size the system or the process allows.
+
+`EISDIR`: the call needs a file other than a directory, and the path names a directory.
+
+`ELOOP`: resolving the path follows too many symbolic links, or meets a link where none may be.
+
+`EMFILE`: the process has as many open file descriptors as it may.
+
+`EMLINK`: the file has as many hard links as it may.
+
+`ENAMETOOLONG`: the path, or one of its components, is longer than the system allows.
+
+`ENFILE`: the whole system has as many open files as it may.
+
+`ENODEV`: no such device, or the device does not do the operation asked.
+
+`ENOENT`: no file or directory has that path, or the path is empty.
+
+`ENOSPC`: the device has no room left.
+
+`ENOTBLK`: the call needs a block device, and the file is not one.
+
+`ENOTDIR`: a component of the path that must be a directory is not one.
+
+`ENOTEMPTY`: the directory still holds entries, as for `rmdir`.
+
+`ENXIO`: the device or address does not exist, as a device file with no driver behind it.
+
+`EOVERFLOW`: a value, such as a file's size or offset, does not fit in the type that should hold it.
+
+`EROFS`: the file system is mounted read-only.
+
+`ESPIPE`: the descriptor is a pipe, socket or FIFO, which cannot seek.
+
+`ESTALE`: the file handle is stale, as when a file on an NFS server went away.
+
+`ETXTBSY`: the file is a program that is running, and the call would write to it.
+
+`EXDEV`: the call cannot work across two file systems, as `rename` to another mount.
+
+See: POSIX.1-2024, errno.h; Linux's asm-generic/errno-base.h.
+
+[lib/std/libc/errno.cove:107](https://github.com/jimka/covelang/blob/main/lib/std/libc/errno.cove#L107)
+
+## <a id="E2BIG-EAGAIN-ECANCELED-ECHILD-EFAULT-EINTR-EINVAL-EIO-ENOEXEC-ENOMEM-ENOSYS-ENOTSUP-ENOTTY-EOPNOTSUPP-EPERM-EPIPE-ERESTART-ESRCH-EWOULDBLOCK"></a>`E2BIG, EAGAIN, ECANCELED, ECHILD, EFAULT, EINTR, EINVAL, EIO, ENOEXEC, ENOMEM, ENOSYS, ENOTSUP, ENOTTY, EOPNOTSUPP, EPERM, EPIPE, ERESTART, ESRCH, EWOULDBLOCK`
+
+```cove
+[[doc(E2BIG, EAGAIN, ECANCELED, ECHILD, EFAULT, EINTR, EINVAL, EIO, ENOEXEC, ENOMEM, ENOSYS, ENOTSUP, ENOTTY,
+      EOPNOTSUPP, EPERM, EPIPE, ERESTART, ESRCH, EWOULDBLOCK), optional]];
+```
+
+Error codes for processes, calls and resources. Each is a positive `int` constant; the definition above shows the
+target's value. `ERESTART` is Linux's; POSIX defines the others.
+
+`E2BIG`: the arguments and environment given to an `exec` function are too long together.
+
+`EAGAIN`: the resource is not available now, and trying again later may succeed, as for a read that would block on a
+descriptor in non-blocking mode.
+
+`ECANCELED`: the operation was canceled.
+
+`ECHILD`: the process has no child to wait for.
+
+`EFAULT`: a pointer argument points outside the process's address space.
+
+`EINTR`: a signal arrived before the call finished; calling again may succeed.
+
+`EINVAL`: an argument is not valid for the call.
+
+`EIO`: a low-level input or output error, as a device that failed.
+
+`ENOEXEC`: the file to execute is not in a format the system runs.
+
+`ENOMEM`: there is not enough memory.
+
+`ENOSYS`: the system does not provide the function.
+
+`ENOTSUP`: the operation is not supported. On Linux it has the same value as `EOPNOTSUPP`.
+
+`ENOTTY`: the control operation does not apply to the descriptor, as a terminal call on a file that is not a
+terminal.
+
+`EOPNOTSUPP`: the operation is not supported on the socket. On Linux it has the same value as `ENOTSUP`.
+
+`EPERM`: the operation needs privileges or an ownership that the process lacks.
+
+`EPIPE`: a write to a pipe or socket that no process reads any more.
+
+`ERESTART`: the kernel's code for a call that should be restarted after a signal.
+
+`ESRCH`: no process or thread has that ID.
+
+`EWOULDBLOCK`: the operation would block. On Linux it has the same value as `EAGAIN`.
+
+See: POSIX.1-2024, errno.h; Linux's asm-generic/errno.h.
+
+[lib/std/libc/errno.cove:156](https://github.com/jimka/covelang/blob/main/lib/std/libc/errno.cove#L156)
+
+## <a id="EDEADLK-EDEADLOCK-ENOLCK-EOWNERDEAD-ENOTRECOVERABLE"></a>`EDEADLK, EDEADLOCK, ENOLCK, EOWNERDEAD, ENOTRECOVERABLE`
+
+```cove
+[[doc(EDEADLK, EDEADLOCK, ENOLCK, EOWNERDEAD, ENOTRECOVERABLE), optional]];
+```
+
+Error codes for locks and robust mutexes. Each is a positive `int` constant; the definition above shows the target's
+value. `EDEADLOCK` is Linux's; POSIX defines the others.
+
+`EDEADLK`: taking the lock would deadlock, as a thread locking a mutex it holds already.
+
+`EDEADLOCK`: another name for a deadlock. On Linux it has the same value as `EDEADLK`.
+
+`ENOLCK`: the system has no lock left to give.
+
+`EOWNERDEAD`: the owner of a robust mutex died while holding it; the caller now holds it, and the state it guards may
+need repair.
+
+`ENOTRECOVERABLE`: the state a robust mutex guards cannot be recovered, since it was unlocked without being made
+consistent after its owner died.
+
+See: POSIX.1-2024, errno.h; Linux's asm-generic/errno.h.
+
+[lib/std/libc/errno.cove:177](https://github.com/jimka/covelang/blob/main/lib/std/libc/errno.cove#L177)
+
+## <a id="EBADMSG-EIDRM-EMULTIHOP-ENODATA-ENOLINK-ENOMSG-ENOSR-ENOSTR-EPROTO-ESTRPIPE-ETIME"></a>`EBADMSG, EIDRM, EMULTIHOP, ENODATA, ENOLINK, ENOMSG, ENOSR, ENOSTR, EPROTO, ESTRPIPE, ETIME`
+
+```cove
+[[doc(EBADMSG, EIDRM, EMULTIHOP, ENODATA, ENOLINK, ENOMSG, ENOSR, ENOSTR, EPROTO, ESTRPIPE, ETIME), optional]];
+```
+
+Error codes for messages, message queues and STREAMS. Each is a positive `int` constant; the definition above shows
+the target's value. POSIX defines `EBADMSG`, `EIDRM`, `EMULTIHOP`, `ENOLINK`, `ENOMSG` and `EPROTO`; the others are
+Linux's.
+
+`EBADMSG`: a message is malformed.
+
+`EIDRM`: the message queue, semaphore set or shared memory segment was removed.
+
+`EMULTIHOP`: the path would cross several remote machines, which the protocol does not allow.
+
+`ENODATA`: no message is available on the STREAM head's read queue; Linux also uses it for an extended attribute that
+does not exist.
+
+`ENOLINK`: the link to a remote machine is gone.
+
+`ENOMSG`: no message of the type asked is in the queue.
+
+`ENOSR`: no STREAMS resources are left.
+
+`ENOSTR`: the descriptor is not a STREAM.
+
+`EPROTO`: a protocol error.
+
+`ESTRPIPE`: a STREAMS pipe error.
+
+`ETIME`: a STREAMS timer expired.
+
+See: POSIX.1-2024, errno.h; Linux's asm-generic/errno.h.
+
+[lib/std/libc/errno.cove:209](https://github.com/jimka/covelang/blob/main/lib/std/libc/errno.cove#L209)
+
+## <a id="EADDRINUSE-EADDRNOTAVAIL-EAFNOSUPPORT-EALREADY-ECONNABORTED-ECONNREFUSED-ECONNRESET-EDESTADDRREQ-EHOSTDOWN-EHOSTUNREACH-EINPROGRESS-EISCONN-EMSGSIZE-ENETDOWN-ENETRESET-ENETUNREACH-ENOBUFS-ENOPROTOOPT-ENOTCONN-ENOTSOCK-EPFNOSUPPORT-EPROTONOSUPPORT-EPROTOTYPE-ESHUTDOWN-ESOCKTNOSUPPORT-ETIMEDOUT-ETOOMANYREFS"></a>`EADDRINUSE, EADDRNOTAVAIL, EAFNOSUPPORT, EALREADY, ECONNABORTED, ECONNREFUSED, ECONNRESET, EDESTADDRREQ, EHOSTDOWN, EHOSTUNREACH, EINPROGRESS, EISCONN, EMSGSIZE, ENETDOWN, ENETRESET, ENETUNREACH, ENOBUFS, ENOPROTOOPT, ENOTCONN, ENOTSOCK, EPFNOSUPPORT, EPROTONOSUPPORT, EPROTOTYPE, ESHUTDOWN, ESOCKTNOSUPPORT, ETIMEDOUT, ETOOMANYREFS`
+
+```cove
+[[doc(EADDRINUSE, EADDRNOTAVAIL, EAFNOSUPPORT, EALREADY, ECONNABORTED, ECONNREFUSED, ECONNRESET, EDESTADDRREQ,
+      EHOSTDOWN, EHOSTUNREACH, EINPROGRESS, EISCONN, EMSGSIZE, ENETDOWN, ENETRESET, ENETUNREACH, ENOBUFS, ENOPROTOOPT,
+      ENOTCONN, ENOTSOCK, EPFNOSUPPORT, EPROTONOSUPPORT, EPROTOTYPE, ESHUTDOWN, ESOCKTNOSUPPORT, ETIMEDOUT,
+      ETOOMANYREFS), optional]];
+```
+
+Error codes for sockets and networks. Each is a positive `int` constant; the definition above shows the target's
+value. `EHOSTDOWN`, `EPFNOSUPPORT`, `ESHUTDOWN` and `ETOOMANYREFS` are Linux's; POSIX defines the others.
+
+`EADDRINUSE`: the address is in use already, as a port another socket is bound to.
+
+`EADDRNOTAVAIL`: the address is not one of this machine's, or no port is free.
+
+`EAFNOSUPPORT`: the address family is not supported, or does not match the socket.
+
+`EALREADY`: a connection on the non-blocking socket is in progress already.
+
+`ECONNABORTED`: the connection was aborted on this side.
+
+`ECONNREFUSED`: the other side refused the connection, as when nothing listens on the port.
+
+`ECONNRESET`: the other side reset the connection.
+
+`EDESTADDRREQ`: the socket has no destination address, and the call needs one.
+
+`EHOSTDOWN`: the host is down.
+
+`EHOSTUNREACH`: no route leads to the host.
+
+`EINPROGRESS`: the non-blocking connection has started and is not complete yet.
+
+`EISCONN`: the socket is connected already.
+
+`EMSGSIZE`: the message is too large for the socket to send at once.
+
+`ENETDOWN`: the network is down.
+
+`ENETRESET`: the network dropped the connection.
+
+`ENETUNREACH`: no route leads to the network.
+
+`ENOBUFS`: no buffer space is left.
+
+`ENOPROTOOPT`: the protocol does not have the option asked.
+
+`ENOTCONN`: the socket is not connected.
+
+`ENOTSOCK`: the descriptor is not a socket.
+
+`EPFNOSUPPORT`: the protocol family is not supported.
+
+`EPROTONOSUPPORT`: the protocol is not supported.
+
+`EPROTOTYPE`: the protocol does not fit the socket's type.
+
+`ESHUTDOWN`: the socket was shut down for sending.
+
+`ESOCKTNOSUPPORT`: the socket type is not supported.
+
+`ETIMEDOUT`: the connection, or another operation, timed out.
+
+`ETOOMANYREFS`: too many references to a kernel object, such as descriptors in flight over a Unix socket.
+
+See: POSIX.1-2024, errno.h; Linux's asm-generic/errno.h.
+
+[lib/std/libc/errno.cove:271](https://github.com/jimka/covelang/blob/main/lib/std/libc/errno.cove#L271)
+
+## <a id="EHWPOISON-EISNAM-EKEYEXPIRED-EKEYREJECTED-EKEYREVOKED-EMEDIUMTYPE-ENAVAIL-ENOKEY-ENOMEDIUM-ENOTNAM-EREMOTEIO-ERFKILL-EUCLEAN"></a>`EHWPOISON, EISNAM, EKEYEXPIRED, EKEYREJECTED, EKEYREVOKED, EMEDIUMTYPE, ENAVAIL, ENOKEY, ENOMEDIUM, ENOTNAM, EREMOTEIO, ERFKILL, EUCLEAN`
+
+```cove
+[[doc(EHWPOISON, EISNAM, EKEYEXPIRED, EKEYREJECTED, EKEYREVOKED, EMEDIUMTYPE, ENAVAIL, ENOKEY, ENOMEDIUM, ENOTNAM,
+      EREMOTEIO, ERFKILL, EUCLEAN), optional]];
+```
+
+Linux's error codes for keys, media and devices, which POSIX does not define. Each is a positive `int` constant; the
+definition above shows the target's value.
+
+`EHWPOISON`: a memory page has a hardware error.
+
+`EISNAM`: the file is a named type file of XENIX.
+
+`EKEYEXPIRED`: the key in the kernel's key store has expired.
+
+`EKEYREJECTED`: the service rejected the key.
+
+`EKEYREVOKED`: the key was revoked.
+
+`EMEDIUMTYPE`: the medium in the drive is of the wrong type.
+
+`ENAVAIL`: no XENIX semaphores are available.
+
+`ENOKEY`: the key needed is not available.
+
+`ENOMEDIUM`: no medium is in the drive.
+
+`ENOTNAM`: the file is not of XENIX's named type.
+
+`EREMOTEIO`: a remote input or output error.
+
+`ERFKILL`: a radio switch, the rfkill switch, blocks the operation.
+
+`EUCLEAN`: the file system's structure needs cleaning, as by a check that repairs it.
+
+See: Linux's asm-generic/errno.h.
+
+[lib/std/libc/errno.cove:308](https://github.com/jimka/covelang/blob/main/lib/std/libc/errno.cove#L308)
+
+## <a id="ELIBACC-ELIBBAD-ELIBEXEC-ELIBMAX-ELIBSCN"></a>`ELIBACC, ELIBBAD, ELIBEXEC, ELIBMAX, ELIBSCN`
+
+```cove
+[[doc(ELIBACC, ELIBBAD, ELIBEXEC, ELIBMAX, ELIBSCN), optional]];
+```
+
+Linux's error codes for loading shared libraries, which POSIX does not define. Each is a positive `int` constant; the
+definition above shows the target's value.
+
+`ELIBACC`: a shared library that the program needs cannot be accessed.
+
+`ELIBBAD`: a shared library is damaged.
+
+`ELIBEXEC`: the call tried to run a shared library as a program.
+
+`ELIBMAX`: the program would link more shared libraries than the system allows.
+
+`ELIBSCN`: the program's section of shared libraries is damaged.
+
+See: Linux's asm-generic/errno.h.
+
+[lib/std/libc/errno.cove:327](https://github.com/jimka/covelang/blob/main/lib/std/libc/errno.cove#L327)
+
+## <a id="EADV-EBADE-EBADFD-EBADR-EBADRQC-EBADSLT-EBFONT-ECHRNG-ECOMM-EDOTDOT-EL2HLT-EL2NSYNC-EL3HLT-EL3RST-ELNRNG-ENOANO-ENOCSI-ENONET-ENOPKG-ENOTUNIQ-EREMCHG-EREMOTE-ESRMNT-EUNATCH-EUSERS-EXFULL"></a>`EADV, EBADE, EBADFD, EBADR, EBADRQC, EBADSLT, EBFONT, ECHRNG, ECOMM, EDOTDOT, EL2HLT, EL2NSYNC, EL3HLT, EL3RST, ELNRNG, ENOANO, ENOCSI, ENONET, ENOPKG, ENOTUNIQ, EREMCHG, EREMOTE, ESRMNT, EUNATCH, EUSERS, EXFULL`
+
+```cove
+[[doc(EADV, EBADE, EBADFD, EBADR, EBADRQC, EBADSLT, EBFONT, ECHRNG, ECOMM, EDOTDOT, EL2HLT, EL2NSYNC, EL3HLT, EL3RST,
+      ELNRNG, ENOANO, ENOCSI, ENONET, ENOPKG, ENOTUNIQ, EREMCHG, EREMOTE, ESRMNT, EUNATCH, EUSERS, EXFULL), optional]];
+```
+
+Linux's other error codes, which POSIX does not define. Many come from older Unix systems and their drivers. Each is
+a positive `int` constant; the definition above shows the target's value.
+
+`EADV`: an advertise error, of the Remote File Sharing system.
+
+`EBADE`: an exchange is not valid.
+
+`EBADFD`: the file descriptor is in a bad state.
+
+`EBADR`: a request descriptor is not valid.
+
+`EBADRQC`: a request code is not valid.
+
+`EBADSLT`: a slot is not valid.
+
+`EBFONT`: a font file has a bad format.
+
+`ECHRNG`: a channel number is out of range.
+
+`ECOMM`: a send failed on the communication path.
+
+`EDOTDOT`: an error specific to the Remote File Sharing system.
+
+`EL2HLT`: level 2 is halted.
+
+`EL2NSYNC`: level 2 is not synchronized.
+
+`EL3HLT`: level 3 is halted.
+
+`EL3RST`: level 3 was reset.
+
+`ELNRNG`: a link number is out of range.
+
+`ENOANO`: no anode.
+
+`ENOCSI`: no CSI structure is available.
+
+`ENONET`: this host has no connection to the network.
+
+`ENOPKG`: a package is not installed.
+
+`ENOTUNIQ`: a name is not unique on the network.
+
+`EREMCHG`: a remote address changed.
+
+`EREMOTE`: the object is remote.
+
+`ESRMNT`: a mount error of the Remote File Sharing system.
+
+`EUNATCH`: no protocol driver is attached.
+
+`EUSERS`: there are too many users.
+
+`EXFULL`: an exchange is full.
+
+See: Linux's asm-generic/errno.h.
+
+[lib/std/libc/errno.cove:387](https://github.com/jimka/covelang/blob/main/lib/std/libc/errno.cove#L387)

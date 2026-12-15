@@ -27,3 +27,23 @@ It passes on:
 ```cove
 export c "sys/stat.h";
 ```
+
+## <a id="dev_t-ino_t-mode_t-nlink_t"></a>`dev_t, ino_t, mode_t, nlink_t`
+
+```cove
+[[doc(dev_t, ino_t, mode_t, nlink_t)]];
+```
+
+Integer types of a file's metadata, as `struct stat` holds it.
+
+`dev_t`: a device number.
+
+`ino_t`: a file's serial number, its inode number, unsigned.
+
+`mode_t`: a file's type and permission bits.
+
+`nlink_t`: a count of hard links.
+
+See: POSIX `<sys/types.h>`.
+
+[lib/std/posix/stat.cove:42](https://github.com/jimka/covelang/blob/main/lib/std/posix/stat.cove#L42)

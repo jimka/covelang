@@ -28,3 +28,784 @@ It passes on:
 export c "stdint.h";
 export c "inttypes.h";
 ```
+
+## <a id="int8_t-int16_t-int32_t-int64_t"></a>`int8_t, int16_t, int32_t, int64_t`
+
+```cove
+[[doc(int8_t, int16_t, int32_t, int64_t)]];
+```
+
+Signed integers of exactly 8, 16, 32 and 64 bits, in two's complement with no padding bits. C23 makes them optional;
+glibc declares all four.
+
+See: C23 7.22.1.1.
+
+[lib/std/libc/stdint.cove:37](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L37)
+
+## <a id="uint8_t-uint16_t-uint32_t-uint64_t"></a>`uint8_t, uint16_t, uint32_t, uint64_t`
+
+```cove
+[[doc(uint8_t, uint16_t, uint32_t, uint64_t)]];
+```
+
+Unsigned integers of exactly 8, 16, 32 and 64 bits, with no padding bits. C23 makes them optional; glibc declares all
+four.
+
+See: C23 7.22.1.1.
+
+[lib/std/libc/stdint.cove:45](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L45)
+
+## <a id="int_least8_t-int_least16_t-int_least32_t-int_least64_t"></a>`int_least8_t, int_least16_t, int_least32_t, int_least64_t`
+
+```cove
+[[doc(int_least8_t, int_least16_t, int_least32_t, int_least64_t)]];
+```
+
+The smallest signed integer types of at least 8, 16, 32 and 64 bits. C23 requires them; glibc makes each the
+exact-width type of its size.
+
+See: C23 7.22.1.2.
+
+[lib/std/libc/stdint.cove:53](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L53)
+
+## <a id="uint_least8_t-uint_least16_t-uint_least32_t-uint_least64_t"></a>`uint_least8_t, uint_least16_t, uint_least32_t, uint_least64_t`
+
+```cove
+[[doc(uint_least8_t, uint_least16_t, uint_least32_t, uint_least64_t)]];
+```
+
+The smallest unsigned integer types of at least 8, 16, 32 and 64 bits. C23 requires them; glibc makes each the
+exact-width type of its size.
+
+See: C23 7.22.1.2.
+
+[lib/std/libc/stdint.cove:61](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L61)
+
+## <a id="int_fast8_t-int_fast16_t-int_fast32_t-int_fast64_t"></a>`int_fast8_t, int_fast16_t, int_fast32_t, int_fast64_t`
+
+```cove
+[[doc(int_fast8_t, int_fast16_t, int_fast32_t, int_fast64_t)]];
+```
+
+Signed integer types of at least 8, 16, 32 and 64 bits that the C library judges fastest. glibc on a 64-bit target
+makes `int_fast8_t` a `signed char` and the other three `long`, so `int_fast16_t` is as wide as `long`.
+
+See: C23 7.22.1.3.
+
+[lib/std/libc/stdint.cove:69](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L69)
+
+## <a id="uint_fast8_t-uint_fast16_t-uint_fast32_t-uint_fast64_t"></a>`uint_fast8_t, uint_fast16_t, uint_fast32_t, uint_fast64_t`
+
+```cove
+[[doc(uint_fast8_t, uint_fast16_t, uint_fast32_t, uint_fast64_t)]];
+```
+
+Unsigned integer types of at least 8, 16, 32 and 64 bits that the C library judges fastest. glibc on a 64-bit target
+makes `uint_fast8_t` an `unsigned char` and the other three `unsigned long`.
+
+See: C23 7.22.1.3.
+
+[lib/std/libc/stdint.cove:77](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L77)
+
+## <a id="intptr_t"></a>`intptr_t`
+
+```cove
+[[doc(intptr_t)]];
+```
+
+A signed integer type that holds a pointer: a `void *` converted to it and back compares equal to the original. C23
+makes it optional; glibc makes it `long`.
+
+See: C23 7.22.1.4.
+
+[lib/std/libc/stdint.cove:85](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L85)
+
+## <a id="uintptr_t"></a>`uintptr_t`
+
+```cove
+[[doc(uintptr_t)]];
+```
+
+An unsigned integer type that holds a pointer: a `void *` converted to it and back compares equal to the original.
+C23 makes it optional; glibc makes it `unsigned long`.
+
+See: C23 7.22.1.4.
+
+[lib/std/libc/stdint.cove:93](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L93)
+
+## <a id="intmax_t"></a>`intmax_t`
+
+```cove
+[[doc(intmax_t)]];
+```
+
+The widest signed integer type, apart from bit-precise types and extended types wider than `long long`. glibc makes
+it `long`, so an `int128_t` or a wide `_BitInt` value may not fit; `INTMAX_WIDTH` gives its width.
+
+See: C23 7.22.1.5.
+
+[lib/std/libc/stdint.cove:101](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L101)
+
+## <a id="uintmax_t"></a>`uintmax_t`
+
+```cove
+[[doc(uintmax_t)]];
+```
+
+The widest unsigned integer type, apart from bit-precise types and extended types wider than `unsigned long long`.
+glibc makes it `unsigned long`, so a `uint128_t` value may not fit; `UINTMAX_WIDTH` gives its width.
+
+See: C23 7.22.1.5.
+
+[lib/std/libc/stdint.cove:109](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L109)
+
+## <a id="imaxdiv_t"></a>`imaxdiv_t`
+
+```cove
+[[doc(imaxdiv_t)]];
+```
+
+The result of `imaxdiv`: a quotient and a remainder, both `intmax_t`. C23 leaves the order of the two members to the
+implementation.
+
+See: C23 7.8.
+
+[lib/std/libc/stdint.cove:117](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L117)
+
+## <a id="imaxdiv_t.quot"></a>`imaxdiv_t.quot`
+
+```cove
+[[doc(imaxdiv_t.quot)]];
+```
+
+The quotient, rounded toward zero. See: C23 7.8.2.2.
+
+[lib/std/libc/stdint.cove:119](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L119)
+
+## <a id="imaxdiv_t.rem"></a>`imaxdiv_t.rem`
+
+```cove
+[[doc(imaxdiv_t.rem)]];
+```
+
+The remainder, with the sign of the dividend. See: C23 7.8.2.2.
+
+[lib/std/libc/stdint.cove:121](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L121)
+
+## <a id="INT8_MIN-INT8_MAX-INT8_WIDTH-INT16_MIN-INT16_MAX-INT16_WIDTH-INT32_MIN-INT32_MAX-INT32_WIDTH-INT64_MIN-INT64_MAX-INT64_WIDTH"></a>`INT8_MIN, INT8_MAX, INT8_WIDTH, INT16_MIN, INT16_MAX, INT16_WIDTH, INT32_MIN, INT32_MAX, INT32_WIDTH, INT64_MIN, INT64_MAX, INT64_WIDTH`
+
+```cove
+[[doc(INT8_MIN, INT8_MAX, INT8_WIDTH, INT16_MIN, INT16_MAX, INT16_WIDTH, INT32_MIN, INT32_MAX, INT32_WIDTH,
+      INT64_MIN, INT64_MAX, INT64_WIDTH)]];
+```
+
+The ranges and widths of the exact-width signed types: `INT8_MIN` is -2 to the power 7, `INT8_MAX` 2 to the power 7
+minus 1 and `INT8_WIDTH` 8, and likewise for 16, 32 and 64 bits.
+
+See: C23 7.22.2.1, 7.22.5.
+
+[lib/std/libc/stdint.cove:129](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L129)
+
+## <a id="UINT8_MAX-UINT8_WIDTH-UINT16_MAX-UINT16_WIDTH-UINT32_MAX-UINT32_WIDTH-UINT64_MAX-UINT64_WIDTH"></a>`UINT8_MAX, UINT8_WIDTH, UINT16_MAX, UINT16_WIDTH, UINT32_MAX, UINT32_WIDTH, UINT64_MAX, UINT64_WIDTH`
+
+```cove
+[[doc(UINT8_MAX, UINT8_WIDTH, UINT16_MAX, UINT16_WIDTH, UINT32_MAX, UINT32_WIDTH, UINT64_MAX, UINT64_WIDTH)]];
+```
+
+The ranges and widths of the exact-width unsigned types: `UINT8_MAX` is 2 to the power 8 minus 1 and `UINT8_WIDTH` 8,
+and likewise for 16, 32 and 64 bits.
+
+See: C23 7.22.2.1, 7.22.5.
+
+[lib/std/libc/stdint.cove:138](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L138)
+
+## <a id="INT_LEAST8_MIN-INT_LEAST8_MAX-INT_LEAST8_WIDTH-INT_LEAST16_MIN-INT_LEAST16_MAX-INT_LEAST16_WIDTH-INT_LEAST32_MIN-INT_LEAST32_MAX-INT_LEAST32_WIDTH-INT_LEAST64_MIN-INT_LEAST64_MAX-INT_LEAST64_WIDTH"></a>`INT_LEAST8_MIN, INT_LEAST8_MAX, INT_LEAST8_WIDTH, INT_LEAST16_MIN, INT_LEAST16_MAX, INT_LEAST16_WIDTH, INT_LEAST32_MIN, INT_LEAST32_MAX, INT_LEAST32_WIDTH, INT_LEAST64_MIN, INT_LEAST64_MAX, INT_LEAST64_WIDTH`
+
+```cove
+[[doc(INT_LEAST8_MIN, INT_LEAST8_MAX, INT_LEAST8_WIDTH, INT_LEAST16_MIN, INT_LEAST16_MAX, INT_LEAST16_WIDTH,
+      INT_LEAST32_MIN, INT_LEAST32_MAX, INT_LEAST32_WIDTH, INT_LEAST64_MIN, INT_LEAST64_MAX, INT_LEAST64_WIDTH)]];
+```
+
+The ranges and widths of the `int_least` types: the smallest value, the largest and the bits of each. With glibc they
+equal those of the exact-width types.
+
+See: C23 7.22.2.2, 7.22.5.
+
+[lib/std/libc/stdint.cove:146](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L146)
+
+## <a id="UINT_LEAST8_MAX-UINT_LEAST8_WIDTH-UINT_LEAST16_MAX-UINT_LEAST16_WIDTH-UINT_LEAST32_MAX-UINT_LEAST32_WIDTH-UINT_LEAST64_MAX-UINT_LEAST64_WIDTH"></a>`UINT_LEAST8_MAX, UINT_LEAST8_WIDTH, UINT_LEAST16_MAX, UINT_LEAST16_WIDTH, UINT_LEAST32_MAX, UINT_LEAST32_WIDTH, UINT_LEAST64_MAX, UINT_LEAST64_WIDTH`
+
+```cove
+[[doc(UINT_LEAST8_MAX, UINT_LEAST8_WIDTH, UINT_LEAST16_MAX, UINT_LEAST16_WIDTH, UINT_LEAST32_MAX, UINT_LEAST32_WIDTH,
+      UINT_LEAST64_MAX, UINT_LEAST64_WIDTH)]];
+```
+
+The ranges and widths of the `uint_least` types: the largest value and the bits of each. With glibc they equal those
+of the exact-width types.
+
+See: C23 7.22.2.2, 7.22.5.
+
+[lib/std/libc/stdint.cove:155](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L155)
+
+## <a id="INT_FAST8_MIN-INT_FAST8_MAX-INT_FAST8_WIDTH-INT_FAST16_MIN-INT_FAST16_MAX-INT_FAST16_WIDTH-INT_FAST32_MIN-INT_FAST32_MAX-INT_FAST32_WIDTH-INT_FAST64_MIN-INT_FAST64_MAX-INT_FAST64_WIDTH"></a>`INT_FAST8_MIN, INT_FAST8_MAX, INT_FAST8_WIDTH, INT_FAST16_MIN, INT_FAST16_MAX, INT_FAST16_WIDTH, INT_FAST32_MIN, INT_FAST32_MAX, INT_FAST32_WIDTH, INT_FAST64_MIN, INT_FAST64_MAX, INT_FAST64_WIDTH`
+
+```cove
+[[doc(INT_FAST8_MIN, INT_FAST8_MAX, INT_FAST8_WIDTH, INT_FAST16_MIN, INT_FAST16_MAX, INT_FAST16_WIDTH,
+      INT_FAST32_MIN, INT_FAST32_MAX, INT_FAST32_WIDTH, INT_FAST64_MIN, INT_FAST64_MAX, INT_FAST64_WIDTH)]];
+```
+
+The ranges and widths of the `int_fast` types: the smallest value, the largest and the bits of each, which follow the
+types the C library chose. With glibc on a 64-bit target `INT_FAST16_WIDTH` equals `LONG_WIDTH`.
+
+See: C23 7.22.2.3, 7.22.5.
+
+[lib/std/libc/stdint.cove:164](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L164)
+
+## <a id="UINT_FAST8_MAX-UINT_FAST8_WIDTH-UINT_FAST16_MAX-UINT_FAST16_WIDTH-UINT_FAST32_MAX-UINT_FAST32_WIDTH-UINT_FAST64_MAX-UINT_FAST64_WIDTH"></a>`UINT_FAST8_MAX, UINT_FAST8_WIDTH, UINT_FAST16_MAX, UINT_FAST16_WIDTH, UINT_FAST32_MAX, UINT_FAST32_WIDTH, UINT_FAST64_MAX, UINT_FAST64_WIDTH`
+
+```cove
+[[doc(UINT_FAST8_MAX, UINT_FAST8_WIDTH, UINT_FAST16_MAX, UINT_FAST16_WIDTH, UINT_FAST32_MAX, UINT_FAST32_WIDTH,
+      UINT_FAST64_MAX, UINT_FAST64_WIDTH)]];
+```
+
+The ranges and widths of the `uint_fast` types: the largest value and the bits of each, which follow the types the C
+library chose. With glibc on a 64-bit target `UINT_FAST16_WIDTH` equals `ULONG_WIDTH`.
+
+See: C23 7.22.2.3, 7.22.5.
+
+[lib/std/libc/stdint.cove:173](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L173)
+
+## <a id="INTPTR_MIN-INTPTR_MAX-INTPTR_WIDTH"></a>`INTPTR_MIN, INTPTR_MAX, INTPTR_WIDTH`
+
+```cove
+[[doc(INTPTR_MIN, INTPTR_MAX, INTPTR_WIDTH)]];
+```
+
+The range and width of `intptr_t`: its smallest value, its largest and its bits.
+
+See: C23 7.22.2.4, 7.22.5.
+
+[lib/std/libc/stdint.cove:181](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L181)
+
+## <a id="UINTPTR_MAX-UINTPTR_WIDTH"></a>`UINTPTR_MAX, UINTPTR_WIDTH`
+
+```cove
+[[doc(UINTPTR_MAX, UINTPTR_WIDTH)]];
+```
+
+The range and width of `uintptr_t`: its largest value and its bits.
+
+See: C23 7.22.2.4, 7.22.5.
+
+[lib/std/libc/stdint.cove:188](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L188)
+
+## <a id="INTMAX_MIN-INTMAX_MAX-INTMAX_WIDTH"></a>`INTMAX_MIN, INTMAX_MAX, INTMAX_WIDTH`
+
+```cove
+[[doc(INTMAX_MIN, INTMAX_MAX, INTMAX_WIDTH)]];
+```
+
+The range and width of `intmax_t`: its smallest value, its largest and its bits.
+
+See: C23 7.22.2.5, 7.22.5.
+
+[lib/std/libc/stdint.cove:195](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L195)
+
+## <a id="UINTMAX_MAX-UINTMAX_WIDTH"></a>`UINTMAX_MAX, UINTMAX_WIDTH`
+
+```cove
+[[doc(UINTMAX_MAX, UINTMAX_WIDTH)]];
+```
+
+The range and width of `uintmax_t`: its largest value and its bits.
+
+See: C23 7.22.2.5, 7.22.5.
+
+[lib/std/libc/stdint.cove:202](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L202)
+
+## <a id="PTRDIFF_MIN-PTRDIFF_MAX-PTRDIFF_WIDTH"></a>`PTRDIFF_MIN, PTRDIFF_MAX, PTRDIFF_WIDTH`
+
+```cove
+[[doc(PTRDIFF_MIN, PTRDIFF_MAX, PTRDIFF_WIDTH)]];
+```
+
+The range and width of `ptrdiff_t`, the type of the difference of two pointers: its smallest value, its largest and
+its bits.
+
+See: C23 7.22.3.1, 7.22.5.
+
+[lib/std/libc/stdint.cove:210](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L210)
+
+## <a id="SIG_ATOMIC_MIN-SIG_ATOMIC_MAX-SIG_ATOMIC_WIDTH"></a>`SIG_ATOMIC_MIN, SIG_ATOMIC_MAX, SIG_ATOMIC_WIDTH`
+
+```cove
+[[doc(SIG_ATOMIC_MIN, SIG_ATOMIC_MAX, SIG_ATOMIC_WIDTH)]];
+```
+
+The range and width of `sig_atomic_t`, the type a signal handler may write: its smallest value, its largest and its
+bits. glibc makes it `int`.
+
+See: C23 7.22.3.2, 7.22.5.
+
+[lib/std/libc/stdint.cove:218](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L218)
+
+## <a id="SIZE_MAX-SIZE_WIDTH"></a>`SIZE_MAX, SIZE_WIDTH`
+
+```cove
+[[doc(SIZE_MAX, SIZE_WIDTH)]];
+```
+
+The range and width of `size_t`: its largest value and its bits.
+
+See: C23 7.22.3.3, 7.22.5.
+
+[lib/std/libc/stdint.cove:225](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L225)
+
+## <a id="WCHAR_MIN-WCHAR_MAX-WCHAR_WIDTH"></a>`WCHAR_MIN, WCHAR_MAX, WCHAR_WIDTH`
+
+```cove
+[[doc(WCHAR_MIN, WCHAR_MAX, WCHAR_WIDTH)]];
+```
+
+The range and width of `wchar_t`: its smallest value, its largest and its bits. Whether `wchar_t` is signed is the
+target's: `WCHAR_MIN` is 0 where it is unsigned.
+
+See: C23 7.22.3.4, 7.22.5.
+
+[lib/std/libc/stdint.cove:233](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L233)
+
+## <a id="WINT_MIN-WINT_MAX-WINT_WIDTH"></a>`WINT_MIN, WINT_MAX, WINT_WIDTH`
+
+```cove
+[[doc(WINT_MIN, WINT_MAX, WINT_WIDTH)]];
+```
+
+The range and width of `wint_t`, which holds any `wchar_t` value and `WEOF`: its smallest value, its largest and its
+bits. glibc makes it `unsigned int`, so `WINT_MIN` is 0.
+
+See: C23 7.22.3.5, 7.22.5.
+
+[lib/std/libc/stdint.cove:241](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L241)
+
+## <a id="INT8_C-INT16_C-INT32_C-INT64_C"></a>`INT8_C, INT16_C, INT32_C, INT64_C`
+
+```cove
+[[doc(INT8_C, INT16_C, INT32_C, INT64_C)]];
+```
+
+Writes an integer constant of an `int_least` type, such as `INT64_C(1) << 40`, where `1 << 40` would shift an `int`
+past its width, which is undefined behavior. The result has the type that `int_leastN_t` promotes to.
+
+Parameters:
+
+- `value`: an integer constant without a suffix, in the type's range.
+
+Returns:
+
+- `int`, `int`, `int_least32_t`, `int_least64_t`: the value, as an integer constant expression; the 8- and 16-bit
+types promote to `int`.
+
+Cost:  
+A constant; nothing at run time.
+
+See: C23 7.22.4.1.
+
+[lib/std/libc/stdint.cove:259](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L259)
+
+## <a id="UINT8_C-UINT16_C-UINT32_C-UINT64_C"></a>`UINT8_C, UINT16_C, UINT32_C, UINT64_C`
+
+```cove
+[[doc(UINT8_C, UINT16_C, UINT32_C, UINT64_C)]];
+```
+
+Writes an integer constant of a `uint_least` type, such as `UINT64_C(1) << 63`. The result has the type that
+`uint_leastN_t` promotes to, so `UINT8_C(1)` is an `int`.
+
+Parameters:
+
+- `value`: an integer constant without a suffix, in the type's range.
+
+Returns:
+
+- `int`, `int`, `uint_least32_t`, `uint_least64_t`: the value, as an integer constant expression; the 8- and 16-bit
+types promote to `int`, which POSIX makes at least 32 bits wide.
+
+Cost:  
+A constant; nothing at run time.
+
+See: C23 7.22.4.1.
+
+[lib/std/libc/stdint.cove:277](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L277)
+
+## <a id="INTMAX_C"></a>`INTMAX_C`
+
+```cove
+[[doc(INTMAX_C)]];
+```
+
+Writes an integer constant of type `intmax_t`.
+
+Parameters:
+
+- `value`: an integer constant without a suffix, in the range of `intmax_t`.
+
+Returns:
+
+- `intmax_t`: the value, as an integer constant expression.
+
+Cost:  
+A constant; nothing at run time.
+
+See: C23 7.22.4.2.
+
+[lib/std/libc/stdint.cove:293](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L293)
+
+## <a id="UINTMAX_C"></a>`UINTMAX_C`
+
+```cove
+[[doc(UINTMAX_C)]];
+```
+
+Writes an integer constant of type `uintmax_t`.
+
+Parameters:
+
+- `value`: an integer constant without a suffix, in the range of `uintmax_t`.
+
+Returns:
+
+- `uintmax_t`: the value, as an integer constant expression.
+
+Cost:  
+A constant; nothing at run time.
+
+See: C23 7.22.4.2.
+
+[lib/std/libc/stdint.cove:309](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L309)
+
+## <a id="PRId8-PRId16-PRId32-PRId64-PRIdLEAST8-PRIdLEAST16-PRIdLEAST32-PRIdLEAST64-PRIdFAST8-PRIdFAST16-PRIdFAST32-PRIdFAST64-PRIdMAX-PRIdPTR"></a>`PRId8, PRId16, PRId32, PRId64, PRIdLEAST8, PRIdLEAST16, PRIdLEAST32, PRIdLEAST64, PRIdFAST8, PRIdFAST16, PRIdFAST32, PRIdFAST64, PRIdMAX, PRIdPTR`
+
+```cove
+[[doc(PRId8, PRId16, PRId32, PRId64, PRIdLEAST8, PRIdLEAST16, PRIdLEAST32, PRIdLEAST64, PRIdFAST8, PRIdFAST16,
+      PRIdFAST32, PRIdFAST64, PRIdMAX, PRIdPTR)]];
+```
+
+The `printf` conversions, as string literals, that print a signed type in decimal. `PRId8` to `PRId64` serve the
+exact-width types, `PRIdLEAST8` to `PRIdLEAST64` and `PRIdFAST8` to `PRIdFAST64` the `least` and `fast` ones,
+`PRIdMAX` `intmax_t` and `PRIdPTR` `intptr_t`. Each goes after a `%`, as `"%" PRId64`; with glibc on a 64-bit target
+`PRId64` is `"ld"`.
+
+See: C23 7.8.1.
+
+[lib/std/libc/stdint.cove:319](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L319)
+
+## <a id="PRIi8-PRIi16-PRIi32-PRIi64-PRIiLEAST8-PRIiLEAST16-PRIiLEAST32-PRIiLEAST64-PRIiFAST8-PRIiFAST16-PRIiFAST32-PRIiFAST64-PRIiMAX-PRIiPTR"></a>`PRIi8, PRIi16, PRIi32, PRIi64, PRIiLEAST8, PRIiLEAST16, PRIiLEAST32, PRIiLEAST64, PRIiFAST8, PRIiFAST16, PRIiFAST32, PRIiFAST64, PRIiMAX, PRIiPTR`
+
+```cove
+[[doc(PRIi8, PRIi16, PRIi32, PRIi64, PRIiLEAST8, PRIiLEAST16, PRIiLEAST32, PRIiLEAST64, PRIiFAST8, PRIiFAST16,
+      PRIiFAST32, PRIiFAST64, PRIiMAX, PRIiPTR)]];
+```
+
+The `printf` conversions, as string literals, that print a signed type in decimal, as the `d` ones do. `PRIi8` to
+`PRIi64` serve the exact-width types, `PRIiLEAST8` to `PRIiLEAST64` and `PRIiFAST8` to `PRIiFAST64` the `least` and
+`fast` ones, `PRIiMAX` `intmax_t` and `PRIiPTR` `intptr_t`. Each goes after a `%`, as `"%" PRIi64`; with glibc on a
+64-bit target `PRIi64` is `"li"`.
+
+See: C23 7.8.1.
+
+[lib/std/libc/stdint.cove:330](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L330)
+
+## <a id="PRIo8-PRIo16-PRIo32-PRIo64-PRIoLEAST8-PRIoLEAST16-PRIoLEAST32-PRIoLEAST64-PRIoFAST8-PRIoFAST16-PRIoFAST32-PRIoFAST64-PRIoMAX-PRIoPTR"></a>`PRIo8, PRIo16, PRIo32, PRIo64, PRIoLEAST8, PRIoLEAST16, PRIoLEAST32, PRIoLEAST64, PRIoFAST8, PRIoFAST16, PRIoFAST32, PRIoFAST64, PRIoMAX, PRIoPTR`
+
+```cove
+[[doc(PRIo8, PRIo16, PRIo32, PRIo64, PRIoLEAST8, PRIoLEAST16, PRIoLEAST32, PRIoLEAST64, PRIoFAST8, PRIoFAST16,
+      PRIoFAST32, PRIoFAST64, PRIoMAX, PRIoPTR)]];
+```
+
+The `printf` conversions, as string literals, that print an unsigned type in octal. `PRIo8` to `PRIo64` serve the
+exact-width types, `PRIoLEAST8` to `PRIoLEAST64` and `PRIoFAST8` to `PRIoFAST64` the `least` and `fast` ones,
+`PRIoMAX` `uintmax_t` and `PRIoPTR` `uintptr_t`. Each goes after a `%`, as `"%" PRIo64`; with glibc on a 64-bit
+target `PRIo64` is `"lo"`.
+
+See: C23 7.8.1.
+
+[lib/std/libc/stdint.cove:341](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L341)
+
+## <a id="PRIu8-PRIu16-PRIu32-PRIu64-PRIuLEAST8-PRIuLEAST16-PRIuLEAST32-PRIuLEAST64-PRIuFAST8-PRIuFAST16-PRIuFAST32-PRIuFAST64-PRIuMAX-PRIuPTR"></a>`PRIu8, PRIu16, PRIu32, PRIu64, PRIuLEAST8, PRIuLEAST16, PRIuLEAST32, PRIuLEAST64, PRIuFAST8, PRIuFAST16, PRIuFAST32, PRIuFAST64, PRIuMAX, PRIuPTR`
+
+```cove
+[[doc(PRIu8, PRIu16, PRIu32, PRIu64, PRIuLEAST8, PRIuLEAST16, PRIuLEAST32, PRIuLEAST64, PRIuFAST8, PRIuFAST16,
+      PRIuFAST32, PRIuFAST64, PRIuMAX, PRIuPTR)]];
+```
+
+The `printf` conversions, as string literals, that print an unsigned type in decimal. `PRIu8` to `PRIu64` serve the
+exact-width types, `PRIuLEAST8` to `PRIuLEAST64` and `PRIuFAST8` to `PRIuFAST64` the `least` and `fast` ones,
+`PRIuMAX` `uintmax_t` and `PRIuPTR` `uintptr_t`. Each goes after a `%`, as `"%" PRIu64`; with glibc on a 64-bit
+target `PRIu64` is `"lu"`.
+
+See: C23 7.8.1.
+
+[lib/std/libc/stdint.cove:352](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L352)
+
+## <a id="PRIx8-PRIx16-PRIx32-PRIx64-PRIxLEAST8-PRIxLEAST16-PRIxLEAST32-PRIxLEAST64-PRIxFAST8-PRIxFAST16-PRIxFAST32-PRIxFAST64-PRIxMAX-PRIxPTR"></a>`PRIx8, PRIx16, PRIx32, PRIx64, PRIxLEAST8, PRIxLEAST16, PRIxLEAST32, PRIxLEAST64, PRIxFAST8, PRIxFAST16, PRIxFAST32, PRIxFAST64, PRIxMAX, PRIxPTR`
+
+```cove
+[[doc(PRIx8, PRIx16, PRIx32, PRIx64, PRIxLEAST8, PRIxLEAST16, PRIxLEAST32, PRIxLEAST64, PRIxFAST8, PRIxFAST16,
+      PRIxFAST32, PRIxFAST64, PRIxMAX, PRIxPTR)]];
+```
+
+The `printf` conversions, as string literals, that print an unsigned type in hexadecimal with lowercase digits.
+`PRIx8` to `PRIx64` serve the exact-width types, `PRIxLEAST8` to `PRIxLEAST64` and `PRIxFAST8` to `PRIxFAST64` the
+`least` and `fast` ones, `PRIxMAX` `uintmax_t` and `PRIxPTR` `uintptr_t`. Each goes after a `%`, as `"%" PRIx64`;
+with glibc on a 64-bit target `PRIx64` is `"lx"`.
+
+See: C23 7.8.1.
+
+[lib/std/libc/stdint.cove:363](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L363)
+
+## <a id="PRIX8-PRIX16-PRIX32-PRIX64-PRIXLEAST8-PRIXLEAST16-PRIXLEAST32-PRIXLEAST64-PRIXFAST8-PRIXFAST16-PRIXFAST32-PRIXFAST64-PRIXMAX-PRIXPTR"></a>`PRIX8, PRIX16, PRIX32, PRIX64, PRIXLEAST8, PRIXLEAST16, PRIXLEAST32, PRIXLEAST64, PRIXFAST8, PRIXFAST16, PRIXFAST32, PRIXFAST64, PRIXMAX, PRIXPTR`
+
+```cove
+[[doc(PRIX8, PRIX16, PRIX32, PRIX64, PRIXLEAST8, PRIXLEAST16, PRIXLEAST32, PRIXLEAST64, PRIXFAST8, PRIXFAST16,
+      PRIXFAST32, PRIXFAST64, PRIXMAX, PRIXPTR)]];
+```
+
+The `printf` conversions, as string literals, that print an unsigned type in hexadecimal with uppercase digits.
+`PRIX8` to `PRIX64` serve the exact-width types, `PRIXLEAST8` to `PRIXLEAST64` and `PRIXFAST8` to `PRIXFAST64` the
+`least` and `fast` ones, `PRIXMAX` `uintmax_t` and `PRIXPTR` `uintptr_t`. Each goes after a `%`, as `"%" PRIX64`;
+with glibc on a 64-bit target `PRIX64` is `"lX"`.
+
+See: C23 7.8.1.
+
+[lib/std/libc/stdint.cove:374](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L374)
+
+## <a id="PRIb8-PRIb16-PRIb32-PRIb64-PRIbLEAST8-PRIbLEAST16-PRIbLEAST32-PRIbLEAST64-PRIbFAST8-PRIbFAST16-PRIbFAST32-PRIbFAST64-PRIbMAX-PRIbPTR"></a>`PRIb8, PRIb16, PRIb32, PRIb64, PRIbLEAST8, PRIbLEAST16, PRIbLEAST32, PRIbLEAST64, PRIbFAST8, PRIbFAST16, PRIbFAST32, PRIbFAST64, PRIbMAX, PRIbPTR`
+
+```cove
+[[doc(PRIb8, PRIb16, PRIb32, PRIb64, PRIbLEAST8, PRIbLEAST16, PRIbLEAST32, PRIbLEAST64, PRIbFAST8, PRIbFAST16,
+      PRIbFAST32, PRIbFAST64, PRIbMAX, PRIbPTR)]];
+```
+
+The `printf` conversions, as string literals, that print an unsigned type in binary, new in C23. `PRIb8` to `PRIb64`
+serve the exact-width types, `PRIbLEAST8` to `PRIbLEAST64` and `PRIbFAST8` to `PRIbFAST64` the `least` and `fast`
+ones, `PRIbMAX` `uintmax_t` and `PRIbPTR` `uintptr_t`. Each goes after a `%`, as `"%" PRIb64`; with glibc on a 64-bit
+target `PRIb64` is `"lb"`.
+
+See: C23 7.8.1.
+
+[lib/std/libc/stdint.cove:385](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L385)
+
+## <a id="PRIB8-PRIB16-PRIB32-PRIB64-PRIBLEAST8-PRIBLEAST16-PRIBLEAST32-PRIBLEAST64-PRIBFAST8-PRIBFAST16-PRIBFAST32-PRIBFAST64-PRIBMAX-PRIBPTR"></a>`PRIB8, PRIB16, PRIB32, PRIB64, PRIBLEAST8, PRIBLEAST16, PRIBLEAST32, PRIBLEAST64, PRIBFAST8, PRIBFAST16, PRIBFAST32, PRIBFAST64, PRIBMAX, PRIBPTR`
+
+```cove
+[[doc(PRIB8, PRIB16, PRIB32, PRIB64, PRIBLEAST8, PRIBLEAST16, PRIBLEAST32, PRIBLEAST64, PRIBFAST8, PRIBFAST16,
+      PRIBFAST32, PRIBFAST64, PRIBMAX, PRIBPTR), optional]];
+```
+
+The `printf` conversions, as string literals, that print an unsigned type in binary, as the `b` ones do but with a
+`0B` prefix under the `#` flag. `PRIB8` to `PRIB64` serve the exact-width types, `PRIBLEAST8` to `PRIBLEAST64` and
+`PRIBFAST8` to `PRIBFAST64` the `least` and `fast` ones, `PRIBMAX` `uintmax_t` and `PRIBPTR` `uintptr_t`. Each goes
+after a `%`, as `"%" PRIB64`; with glibc on a 64-bit target `PRIB64` is `"lB"`. C23 makes them optional; glibc has
+them.
+
+See: C23 7.8.1.
+
+[lib/std/libc/stdint.cove:397](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L397)
+
+## <a id="SCNd8-SCNd16-SCNd32-SCNd64-SCNdLEAST8-SCNdLEAST16-SCNdLEAST32-SCNdLEAST64-SCNdFAST8-SCNdFAST16-SCNdFAST32-SCNdFAST64-SCNdMAX-SCNdPTR"></a>`SCNd8, SCNd16, SCNd32, SCNd64, SCNdLEAST8, SCNdLEAST16, SCNdLEAST32, SCNdLEAST64, SCNdFAST8, SCNdFAST16, SCNdFAST32, SCNdFAST64, SCNdMAX, SCNdPTR`
+
+```cove
+[[doc(SCNd8, SCNd16, SCNd32, SCNd64, SCNdLEAST8, SCNdLEAST16, SCNdLEAST32, SCNdLEAST64, SCNdFAST8, SCNdFAST16,
+      SCNdFAST32, SCNdFAST64, SCNdMAX, SCNdPTR)]];
+```
+
+The `scanf` conversions, as string literals, that read a signed type in decimal. `SCNd8` to `SCNd64` serve the
+exact-width types, `SCNdLEAST8` to `SCNdLEAST64` and `SCNdFAST8` to `SCNdFAST64` the `least` and `fast` ones,
+`SCNdMAX` `intmax_t` and `SCNdPTR` `intptr_t`. Each goes after a `%`, as `"%" SCNd64`; with glibc on a 64-bit target
+`SCNd64` is `"ld"`.
+
+See: C23 7.8.1.
+
+[lib/std/libc/stdint.cove:408](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L408)
+
+## <a id="SCNi8-SCNi16-SCNi32-SCNi64-SCNiLEAST8-SCNiLEAST16-SCNiLEAST32-SCNiLEAST64-SCNiFAST8-SCNiFAST16-SCNiFAST32-SCNiFAST64-SCNiMAX-SCNiPTR"></a>`SCNi8, SCNi16, SCNi32, SCNi64, SCNiLEAST8, SCNiLEAST16, SCNiLEAST32, SCNiLEAST64, SCNiFAST8, SCNiFAST16, SCNiFAST32, SCNiFAST64, SCNiMAX, SCNiPTR`
+
+```cove
+[[doc(SCNi8, SCNi16, SCNi32, SCNi64, SCNiLEAST8, SCNiLEAST16, SCNiLEAST32, SCNiLEAST64, SCNiFAST8, SCNiFAST16,
+      SCNiFAST32, SCNiFAST64, SCNiMAX, SCNiPTR)]];
+```
+
+The `scanf` conversions, as string literals, that read a signed type in the base its prefix gives, as `strtol` with
+base 0 does. `SCNi8` to `SCNi64` serve the exact-width types, `SCNiLEAST8` to `SCNiLEAST64` and `SCNiFAST8` to
+`SCNiFAST64` the `least` and `fast` ones, `SCNiMAX` `intmax_t` and `SCNiPTR` `intptr_t`. Each goes after a `%`, as
+`"%" SCNi64`; with glibc on a 64-bit target `SCNi64` is `"li"`.
+
+See: C23 7.8.1.
+
+[lib/std/libc/stdint.cove:419](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L419)
+
+## <a id="SCNo8-SCNo16-SCNo32-SCNo64-SCNoLEAST8-SCNoLEAST16-SCNoLEAST32-SCNoLEAST64-SCNoFAST8-SCNoFAST16-SCNoFAST32-SCNoFAST64-SCNoMAX-SCNoPTR"></a>`SCNo8, SCNo16, SCNo32, SCNo64, SCNoLEAST8, SCNoLEAST16, SCNoLEAST32, SCNoLEAST64, SCNoFAST8, SCNoFAST16, SCNoFAST32, SCNoFAST64, SCNoMAX, SCNoPTR`
+
+```cove
+[[doc(SCNo8, SCNo16, SCNo32, SCNo64, SCNoLEAST8, SCNoLEAST16, SCNoLEAST32, SCNoLEAST64, SCNoFAST8, SCNoFAST16,
+      SCNoFAST32, SCNoFAST64, SCNoMAX, SCNoPTR)]];
+```
+
+The `scanf` conversions, as string literals, that read an unsigned type in octal. `SCNo8` to `SCNo64` serve the
+exact-width types, `SCNoLEAST8` to `SCNoLEAST64` and `SCNoFAST8` to `SCNoFAST64` the `least` and `fast` ones,
+`SCNoMAX` `uintmax_t` and `SCNoPTR` `uintptr_t`. Each goes after a `%`, as `"%" SCNo64`; with glibc on a 64-bit
+target `SCNo64` is `"lo"`.
+
+See: C23 7.8.1.
+
+[lib/std/libc/stdint.cove:430](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L430)
+
+## <a id="SCNu8-SCNu16-SCNu32-SCNu64-SCNuLEAST8-SCNuLEAST16-SCNuLEAST32-SCNuLEAST64-SCNuFAST8-SCNuFAST16-SCNuFAST32-SCNuFAST64-SCNuMAX-SCNuPTR"></a>`SCNu8, SCNu16, SCNu32, SCNu64, SCNuLEAST8, SCNuLEAST16, SCNuLEAST32, SCNuLEAST64, SCNuFAST8, SCNuFAST16, SCNuFAST32, SCNuFAST64, SCNuMAX, SCNuPTR`
+
+```cove
+[[doc(SCNu8, SCNu16, SCNu32, SCNu64, SCNuLEAST8, SCNuLEAST16, SCNuLEAST32, SCNuLEAST64, SCNuFAST8, SCNuFAST16,
+      SCNuFAST32, SCNuFAST64, SCNuMAX, SCNuPTR)]];
+```
+
+The `scanf` conversions, as string literals, that read an unsigned type in decimal. `SCNu8` to `SCNu64` serve the
+exact-width types, `SCNuLEAST8` to `SCNuLEAST64` and `SCNuFAST8` to `SCNuFAST64` the `least` and `fast` ones,
+`SCNuMAX` `uintmax_t` and `SCNuPTR` `uintptr_t`. Each goes after a `%`, as `"%" SCNu64`; with glibc on a 64-bit
+target `SCNu64` is `"lu"`.
+
+See: C23 7.8.1.
+
+[lib/std/libc/stdint.cove:441](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L441)
+
+## <a id="SCNx8-SCNx16-SCNx32-SCNx64-SCNxLEAST8-SCNxLEAST16-SCNxLEAST32-SCNxLEAST64-SCNxFAST8-SCNxFAST16-SCNxFAST32-SCNxFAST64-SCNxMAX-SCNxPTR"></a>`SCNx8, SCNx16, SCNx32, SCNx64, SCNxLEAST8, SCNxLEAST16, SCNxLEAST32, SCNxLEAST64, SCNxFAST8, SCNxFAST16, SCNxFAST32, SCNxFAST64, SCNxMAX, SCNxPTR`
+
+```cove
+[[doc(SCNx8, SCNx16, SCNx32, SCNx64, SCNxLEAST8, SCNxLEAST16, SCNxLEAST32, SCNxLEAST64, SCNxFAST8, SCNxFAST16,
+      SCNxFAST32, SCNxFAST64, SCNxMAX, SCNxPTR)]];
+```
+
+The `scanf` conversions, as string literals, that read an unsigned type in hexadecimal. `SCNx8` to `SCNx64` serve the
+exact-width types, `SCNxLEAST8` to `SCNxLEAST64` and `SCNxFAST8` to `SCNxFAST64` the `least` and `fast` ones,
+`SCNxMAX` `uintmax_t` and `SCNxPTR` `uintptr_t`. Each goes after a `%`, as `"%" SCNx64`; with glibc on a 64-bit
+target `SCNx64` is `"lx"`.
+
+See: C23 7.8.1.
+
+[lib/std/libc/stdint.cove:452](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L452)
+
+## <a id="SCNb8-SCNb16-SCNb32-SCNb64-SCNbLEAST8-SCNbLEAST16-SCNbLEAST32-SCNbLEAST64-SCNbFAST8-SCNbFAST16-SCNbFAST32-SCNbFAST64-SCNbMAX-SCNbPTR"></a>`SCNb8, SCNb16, SCNb32, SCNb64, SCNbLEAST8, SCNbLEAST16, SCNbLEAST32, SCNbLEAST64, SCNbFAST8, SCNbFAST16, SCNbFAST32, SCNbFAST64, SCNbMAX, SCNbPTR`
+
+```cove
+[[doc(SCNb8, SCNb16, SCNb32, SCNb64, SCNbLEAST8, SCNbLEAST16, SCNbLEAST32, SCNbLEAST64, SCNbFAST8, SCNbFAST16,
+      SCNbFAST32, SCNbFAST64, SCNbMAX, SCNbPTR)]];
+```
+
+The `scanf` conversions, as string literals, that read an unsigned type in binary, new in C23. `SCNb8` to `SCNb64`
+serve the exact-width types, `SCNbLEAST8` to `SCNbLEAST64` and `SCNbFAST8` to `SCNbFAST64` the `least` and `fast`
+ones, `SCNbMAX` `uintmax_t` and `SCNbPTR` `uintptr_t`. Each goes after a `%`, as `"%" SCNb64`; with glibc on a 64-bit
+target `SCNb64` is `"lb"`.
+
+See: C23 7.8.1.
+
+[lib/std/libc/stdint.cove:463](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L463)
+
+## <a id="imaxabs"></a>`imaxabs`
+
+```cove
+[[doc(imaxabs)]];
+```
+
+Gives the absolute value of an `intmax_t`. The absolute value of `INTMAX_MIN` does not fit, and that is undefined
+behavior.
+
+Parameters:
+
+- `j`: the value.
+
+Returns:
+
+- `intmax_t`: its absolute value.
+
+Cost:  
+A few instructions.
+
+See: C23 7.8.2.1.
+
+[lib/std/libc/stdint.cove:481](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L481)
+
+## <a id="imaxdiv"></a>`imaxdiv`
+
+```cove
+[[doc(imaxdiv)]];
+```
+
+Divides two `intmax_t` values and gives the quotient and the remainder together, as `lldiv` does. The quotient is
+rounded toward zero. A result that does not fit, as for a division by 0, is undefined behavior.
+
+Parameters:
+
+- `numer`: the dividend.
+- `denom`: the divisor.
+
+Returns:
+
+- `imaxdiv_t`: the quotient and the remainder.
+
+Cost:  
+One division.
+
+See: C23 7.8.2.2.
+
+[lib/std/libc/stdint.cove:499](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L499)
+
+## <a id="strtoimax-strtoumax"></a>`strtoimax, strtoumax`
+
+```cove
+[[doc(strtoimax, strtoumax)]];
+```
+
+Converts the start of a string to an `intmax_t`, or a `uintmax_t` for `strtoumax`, as `strtoll` and `strtoull` do.
+
+Parameters:
+
+- `nptr`: the string.
+- `endptr`: where to store the first byte after the number, or `nptr` when there is none; may be null.
+- `base`: 2 to 36, or 0 for the prefix's base.
+
+Returns:
+
+- `intmax_t`, `uintmax_t`: the value; 0 when no number is there. A value that does not fit gives `INTMAX_MAX`,
+`INTMAX_MIN` or `UINTMAX_MAX` and sets `errno` to `ERANGE`.
+
+Cost:  
+O(n) in the bytes read.
+
+See: C23 7.8.2.3.
+
+[lib/std/libc/stdint.cove:518](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L518)
+
+## <a id="wcstoimax-wcstoumax"></a>`wcstoimax, wcstoumax`
+
+```cove
+[[doc(wcstoimax, wcstoumax)]];
+```
+
+Converts the start of a wide string to an `intmax_t`, or a `uintmax_t` for `wcstoumax`, as `strtoimax` and
+`strtoumax` do for bytes.
+
+Parameters:
+
+- `nptr`: the wide string.
+- `endptr`: where to store the first wide character after the number, or `nptr` when there is none; may be null.
+- `base`: 2 to 36, or 0 for the prefix's base.
+
+Returns:
+
+- `intmax_t`, `uintmax_t`: the value; 0 when no number is there. A value that does not fit gives `INTMAX_MAX`,
+`INTMAX_MIN` or `UINTMAX_MAX` and sets `errno` to `ERANGE`.
+
+Cost:  
+O(n) in the wide characters read.
+
+See: C23 7.8.2.4.
+
+[lib/std/libc/stdint.cove:538](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdint.cove#L538)

@@ -24,3 +24,1885 @@ It passes on:
 ```cove
 export c "stdio.h";
 ```
+
+## <a id="FILE"></a>`FILE`
+
+```cove
+[[doc(FILE)]];
+```
+
+A stream: an open file, or a device such as a terminal, with its buffer, its position and its end-of-file and error
+indicators. `fopen` gives one; use it only through a `FILE *` and the functions of `stdio.h`. [`std::io`](../io.md) wraps it with
+readable names.
+
+See: C23 7.23.1.
+
+[lib/std/libc/io.cove:33](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L33)
+
+## <a id="fpos_t"></a>`fpos_t`
+
+```cove
+[[doc(fpos_t)]];
+```
+
+A stream's position, with any state of its multibyte encoding, as `fgetpos` stores it and `fsetpos` restores it. It
+is not an integer.
+
+See: C23 7.23.1.
+
+[lib/std/libc/io.cove:41](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L41)
+
+## <a id="stdin-stdout-stderr"></a>`stdin, stdout, stderr`
+
+```cove
+[[doc(stdin, stdout, stderr)]];
+```
+
+The three streams open when the program starts, each a `FILE *`. `stdin` and `stdout` are fully buffered unless they
+are an interactive device, such as a terminal. `stderr` is not fully buffered.
+
+`stdin`: standard input.
+
+`stdout`: standard output.
+
+`stderr`: standard error, for diagnostics.
+
+See: C23 7.23.1.
+
+[lib/std/libc/io.cove:55](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L55)
+
+## <a id="EOF"></a>`EOF`
+
+```cove
+[[doc(EOF)]];
+```
+
+A negative `int` constant that functions return at the end of a file, or on an error: `getc`, `fgetc` and `getchar`
+among them. Test `feof` or `ferror` to tell the two apart.
+
+See: C23 7.23.1.
+
+[lib/std/libc/io.cove:63](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L63)
+
+## <a id="BUFSIZ"></a>`BUFSIZ`
+
+```cove
+[[doc(BUFSIZ)]];
+```
+
+The size of the buffer that `setbuf` takes, at least 256. See: C23 7.23.1.
+
+[lib/std/libc/io.cove:65](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L65)
+
+## <a id="FILENAME_MAX"></a>`FILENAME_MAX`
+
+```cove
+[[doc(FILENAME_MAX)]];
+```
+
+The size of an array of `char` that holds the longest file name the C library can open, or a recommended size when it
+sets no limit. Under POSIX a path may be longer; see `PATH_MAX`.
+
+See: C23 7.23.1.
+
+[lib/std/libc/io.cove:73](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L73)
+
+## <a id="FOPEN_MAX"></a>`FOPEN_MAX`
+
+```cove
+[[doc(FOPEN_MAX)]];
+```
+
+The least number of streams that can be open at once, at least 8. See: C23 7.23.1.
+
+[lib/std/libc/io.cove:75](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L75)
+
+## <a id="L_tmpnam"></a>`L_tmpnam`
+
+```cove
+[[doc(L_tmpnam)]];
+```
+
+The size of an array of `char` that holds a name that `tmpnam` makes, its null byte included.
+
+See: C23 7.23.1.
+
+[lib/std/libc/io.cove:82](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L82)
+
+## <a id="TMP_MAX"></a>`TMP_MAX`
+
+```cove
+[[doc(TMP_MAX)]];
+```
+
+The least number of unique names that `tmpnam` makes, at least 25.
+
+See: C23 7.23.1.
+
+[lib/std/libc/io.cove:89](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L89)
+
+## <a id="SEEK_SET-SEEK_CUR-SEEK_END"></a>`SEEK_SET, SEEK_CUR, SEEK_END`
+
+```cove
+[[doc(SEEK_SET, SEEK_CUR, SEEK_END)]];
+```
+
+The origins of an offset for `fseek` and `fseeko`, and for `lseek`, each an `int` constant.
+
+`SEEK_SET`: from the start of the file.
+
+`SEEK_CUR`: from the current position.
+
+`SEEK_END`: from the end of the file.
+
+See: C23 7.23.1.
+
+[lib/std/libc/io.cove:102](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L102)
+
+## <a id="_IOFBF-_IOLBF-_IONBF"></a>`_IOFBF, _IOLBF, _IONBF`
+
+```cove
+[[doc(_IOFBF, _IOLBF, _IONBF)]];
+```
+
+The buffering modes that `setvbuf` takes, each an `int` constant.
+
+`_IOFBF`: full buffering: the stream writes when its buffer is full.
+
+`_IOLBF`: line buffering: the stream writes at each newline, and when its buffer is full.
+
+`_IONBF`: no buffering: the stream writes each byte as soon as it can.
+
+See: C23 7.23.1.
+
+[lib/std/libc/io.cove:115](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L115)
+
+## <a id="_PRINTF_NAN_LEN_MAX"></a>`_PRINTF_NAN_LEN_MAX`
+
+```cove
+[[doc(_PRINTF_NAN_LEN_MAX)]];
+```
+
+The most characters that the `printf` functions write for a NaN, as `NAN(…)` with its payload and sign. It is below
+64, and 0 where the C library has no NaN.
+
+See: C23 7.23.1.
+
+[lib/std/libc/io.cove:123](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L123)
+
+## <a id="L_ctermid"></a>`L_ctermid`
+
+```cove
+[[doc(L_ctermid), optional]];
+```
+
+The size of an array of `char` that holds the name `ctermid` gives, its null byte included.
+
+See: POSIX.1-2024, stdio.h.
+
+[lib/std/libc/io.cove:130](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L130)
+
+## <a id="P_tmpdir"></a>`P_tmpdir`
+
+```cove
+[[doc(P_tmpdir), optional]];
+```
+
+The directory for temporary files that `tempnam` falls back to, as a string such as `"/tmp"`.
+
+See: glibc's stdio.h.
+
+[lib/std/libc/io.cove:137](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L137)
+
+## <a id="fopen"></a>`fopen`
+
+```cove
+[[doc(fopen)]];
+```
+
+Opens a file as a stream. The mode is a string: `"r"` reads, `"w"` truncates or creates and writes, `"a"` appends; a
+`+` after the letter also allows the other direction. A `b` asks for binary mode, which on POSIX systems is the same
+as text. A final `x` with `"w"` fails when the file exists.
+
+Parameters:
+
+- `filename`: the file's path.
+- `mode`: the mode, as above.
+
+Returns:
+
+- `FILE *`: the stream, or null with `errno` set, as `ENOENT` for `"r"` on a missing file.
+
+Cost:  
+A system call to open the file, which the kernel decides, and an allocation for the stream.
+
+See: C23 7.23.5.3.
+
+[lib/std/libc/io.cove:156](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L156)
+
+## <a id="freopen"></a>`freopen`
+
+```cove
+[[doc(freopen)]];
+```
+
+Closes a stream's file and opens another file on the same stream, as `fopen` does. It changes where `stdin`, `stdout`
+or `stderr` read or write. With a null `filename`, it changes the mode of the open file where it can.
+
+Parameters:
+
+- `filename`: the file to open, or null.
+- `mode`: the mode, as for `fopen`.
+- `stream`: the stream.
+
+Returns:
+
+- `FILE *`: `stream`, or null when the open fails; the old file is closed either way.
+
+Cost:  
+What `fclose` and `fopen` cost.
+
+See: C23 7.23.5.4.
+
+[lib/std/libc/io.cove:175](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L175)
+
+## <a id="fclose"></a>`fclose`
+
+```cove
+[[doc(fclose)]];
+```
+
+Flushes a stream's buffered output, closes its file and frees the stream. The stream must not be used after it, even
+when it fails.
+
+Parameters:
+
+- `stream`: the stream.
+
+Returns:
+
+- `int`: 0, or `EOF` when the flush or the close fails.
+
+Cost:  
+The flush's write, a system call to close the file, and freeing the stream.
+
+See: C23 7.23.5.1.
+
+[lib/std/libc/io.cove:192](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L192)
+
+## <a id="fflush"></a>`fflush`
+
+```cove
+[[doc(fflush)]];
+```
+
+Writes a stream's buffered output to its file.
+
+Parameters:
+
+- `stream`: an output stream, or null to flush every output stream.
+
+Returns:
+
+- `int`: 0, or `EOF` with the stream's error indicator set on a write error.
+
+Cost:  
+A write system call when the buffer holds bytes; nothing otherwise.
+
+See: C23 7.23.5.2.
+
+[lib/std/libc/io.cove:208](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L208)
+
+## <a id="fflush_unlocked"></a>`fflush_unlocked`
+
+```cove
+[[doc(fflush_unlocked), optional]];
+```
+
+Writes a stream's buffered output to its file, as `fflush` does, without taking the stream's lock: the caller holds
+it, as `flockfile` takes it, or no other thread uses the stream.
+
+Parameters:
+
+- `stream`: an output stream, or null to flush every output stream.
+
+Returns:
+
+- `int`: 0, or `EOF` with the stream's error indicator set on a write error.
+
+Cost:  
+A write system call when the buffer holds bytes; nothing otherwise.
+
+See: glibc's stdio.h.
+
+[lib/std/libc/io.cove:225](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L225)
+
+## <a id="setbuf"></a>`setbuf`
+
+```cove
+[[doc(setbuf)]];
+```
+
+Gives a stream a buffer of `BUFSIZ` bytes, or turns its buffering off, before any other operation on it.
+`setbuf(stream, buf)` is `setvbuf` with `_IOFBF` and `BUFSIZ`, or with `_IONBF` when `buf` is null.
+
+Parameters:
+
+- `stream`: the stream, with nothing done on it yet.
+- `buf`: the buffer, of `BUFSIZ` bytes, which must outlive the stream; or null for no buffering.
+
+Cost:  
+Constant.
+
+See: C23 7.23.5.5.
+
+[lib/std/libc/io.cove:240](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L240)
+
+## <a id="setvbuf"></a>`setvbuf`
+
+```cove
+[[doc(setvbuf)]];
+```
+
+Sets a stream's buffering mode and buffer, before any other operation on it.
+
+Parameters:
+
+- `stream`: the stream, with nothing done on it yet.
+- `buf`: a buffer of `size` bytes, which must outlive the stream; or null to let the C library allocate one.
+- `mode`: `_IOFBF`, `_IOLBF` or `_IONBF`.
+- `size`: the bytes of the buffer.
+
+Returns:
+
+- `int`: 0, or nonzero for a bad mode or a request it cannot meet.
+
+Cost:  
+Constant.
+
+See: C23 7.23.5.6.
+
+[lib/std/libc/io.cove:259](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L259)
+
+## <a id="setbuffer"></a>`setbuffer`
+
+```cove
+[[doc(setbuffer), optional]];
+```
+
+Gives a stream a buffer of `size` bytes, or no buffering when `buf` is null. It is glibc's, after BSD's; use
+`setvbuf`.
+
+Parameters:
+
+- `stream`: the stream.
+- `buf`: the buffer, or null.
+- `size`: the bytes of the buffer.
+
+Cost:  
+Constant.
+
+See: glibc's stdio.h.
+
+[lib/std/libc/io.cove:275](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L275)
+
+## <a id="setlinebuf"></a>`setlinebuf`
+
+```cove
+[[doc(setlinebuf), optional]];
+```
+
+Makes a stream line-buffered, as `setvbuf` with `_IOLBF` does. It is glibc's, after BSD's.
+
+Parameters:
+
+- `stream`: the stream.
+
+Cost:  
+Constant.
+
+See: glibc's stdio.h.
+
+[lib/std/libc/io.cove:288](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L288)
+
+## <a id="fread"></a>`fread`
+
+```cove
+[[doc(fread)]];
+```
+
+Reads up to `nmemb` elements, each `size` bytes long, from a stream into an array. A short count means the end of the
+file or an error; `feof` and `ferror` tell which.
+
+Parameters:
+
+- `ptr`: where the elements go.
+- `size`: the bytes of each element.
+- `nmemb`: the most elements to read.
+- `stream`: the stream.
+
+Returns:
+
+- `size_t`: the whole elements read.
+
+Cost:  
+O(n) in the bytes read, copied from the stream's buffer; a read system call each time the buffer runs dry, and one
+straight into `ptr` for a large read.
+
+See: C23 7.23.8.1.
+
+[lib/std/libc/io.cove:309](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L309)
+
+## <a id="fread_unlocked"></a>`fread_unlocked`
+
+```cove
+[[doc(fread_unlocked), optional]];
+```
+
+Reads up to `nmemb` elements, each `size` bytes long, from a stream into an array, as `fread` does, without taking
+the stream's lock: the caller holds it, as `flockfile` takes it, or no other thread uses the stream.
+
+Parameters:
+
+- `ptr`: where the elements go.
+- `size`: the bytes of each element.
+- `nmemb`: the most elements to read.
+- `stream`: the stream.
+
+Returns:
+
+- `size_t`: the whole elements read.
+
+Cost:  
+What `fread` costs, without the lock.
+
+See: glibc's stdio.h.
+
+[lib/std/libc/io.cove:329](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L329)
+
+## <a id="fwrite"></a>`fwrite`
+
+```cove
+[[doc(fwrite)]];
+```
+
+Writes `nmemb` elements, each `size` bytes long, from an array to a stream. A short count means an error.
+
+Parameters:
+
+- `ptr`: the elements.
+- `size`: the bytes of each element.
+- `nmemb`: the elements to write.
+- `stream`: the stream.
+
+Returns:
+
+- `size_t`: the whole elements written.
+
+Cost:  
+O(n) in the bytes written, copied into the stream's buffer; a write system call each time the buffer fills.
+
+See: C23 7.23.8.2.
+
+[lib/std/libc/io.cove:348](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L348)
+
+## <a id="fwrite_unlocked"></a>`fwrite_unlocked`
+
+```cove
+[[doc(fwrite_unlocked), optional]];
+```
+
+Writes `nmemb` elements, each `size` bytes long, from an array to a stream, as `fwrite` does, without taking the
+stream's lock: the caller holds it, as `flockfile` takes it, or no other thread uses the stream.
+
+Parameters:
+
+- `ptr`: the elements.
+- `size`: the bytes of each element.
+- `nmemb`: the elements to write.
+- `stream`: the stream.
+
+Returns:
+
+- `size_t`: the whole elements written.
+
+Cost:  
+What `fwrite` costs, without the lock.
+
+See: glibc's stdio.h.
+
+[lib/std/libc/io.cove:368](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L368)
+
+## <a id="fgets"></a>`fgets`
+
+```cove
+[[doc(fgets)]];
+```
+
+Reads a line from a stream into an array: up to `n - 1` bytes, stopping after a newline, which it keeps, then a null
+byte.
+
+Parameters:
+
+- `s`: where the line goes, with room for `n` bytes.
+- `n`: the room at `s`.
+- `stream`: the stream.
+
+Returns:
+
+- `char *`: `s`, or null at the end of the file with nothing read, or on an error.
+
+Cost:  
+O(n) in the bytes read, and a read system call each time the stream's buffer runs dry.
+
+See: C23 7.23.7.2.
+
+[lib/std/libc/io.cove:387](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L387)
+
+## <a id="getline-getdelim"></a>`getline, getdelim`
+
+```cove
+[[doc(getline, getdelim), optional]];
+```
+
+Reads a whole line from a stream, however long, into a block from `malloc` that grows as needed. `getline` stops
+after a newline; `getdelim` stops after the byte `delimiter`. Free the block with `free`.
+
+Parameters:
+
+- `lineptr`: the block, or null at first; it may be moved.
+- `n`: the block's size; it is updated.
+- `delimiter`: in `getdelim`, the byte that ends the line.
+- `stream`: the stream.
+
+Returns:
+
+- `ssize_t`, `ssize_t`: the bytes read, the newline included and the null byte not; -1 at the end of the file or on
+an error, with `errno` set on an error.
+
+Cost:  
+O(n) in the bytes read, and an allocation each time the block grows.
+
+See: POSIX.1-2024, getdelim.
+
+[lib/std/libc/io.cove:408](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L408)
+
+## <a id="fputs"></a>`fputs`
+
+```cove
+[[doc(fputs)]];
+```
+
+Writes a string, without its null byte, to a stream. Unlike `puts`, it adds no newline.
+
+Parameters:
+
+- `s`: the string.
+- `stream`: the stream.
+
+Returns:
+
+- `int`: a non-negative value, or `EOF` on an error.
+
+Cost:  
+O(n) in the string's length, and a write system call each time the stream's buffer fills.
+
+See: C23 7.23.7.4.
+
+[lib/std/libc/io.cove:425](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L425)
+
+## <a id="puts"></a>`puts`
+
+```cove
+[[doc(puts)]];
+```
+
+Writes a string and a newline to `stdout`.
+
+Parameters:
+
+- `s`: the string.
+
+Returns:
+
+- `int`: a non-negative value, or `EOF` on an error.
+
+Cost:  
+O(n) in the string's length, and a write system call each time the stream's buffer fills or, for a terminal, at the
+newline.
+
+See: C23 7.23.7.9.
+
+[lib/std/libc/io.cove:442](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L442)
+
+## <a id="getc-fgetc"></a>`getc, fgetc`
+
+```cove
+[[doc(getc, fgetc)]];
+```
+
+Reads the next byte of a stream. `getc` may be a macro that evaluates `stream` more than once; `fgetc` is always a
+function.
+
+Parameters:
+
+- `stream`: the stream.
+
+Returns:
+
+- `int`, `int`: the byte as an `unsigned char` value, or `EOF` at the end of the file or on an error.
+
+Cost:  
+Constant from the stream's buffer, with a lock; a read system call when the buffer runs dry.
+
+See: C23 7.23.7.1, 7.23.7.5.
+
+[lib/std/libc/io.cove:459](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L459)
+
+## <a id="getc_unlocked-fgetc_unlocked"></a>`getc_unlocked, fgetc_unlocked`
+
+```cove
+[[doc(getc_unlocked, fgetc_unlocked), optional]];
+```
+
+Reads the next byte of a stream, as `getc` and `fgetc` do, without taking the stream's lock: the caller holds it, as
+`flockfile` takes it, or no other thread uses the stream. POSIX defines `getc_unlocked`; `fgetc_unlocked` is glibc's.
+
+Parameters:
+
+- `stream`: the stream.
+
+Returns:
+
+- `int`, `int`: the byte as an `unsigned char` value, or `EOF` at the end of the file or on an error.
+
+Cost:  
+Constant from the stream's buffer; a read system call when the buffer runs dry.
+
+See: POSIX.1-2024, getc_unlocked.
+
+[lib/std/libc/io.cove:476](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L476)
+
+## <a id="getchar"></a>`getchar`
+
+```cove
+[[doc(getchar)]];
+```
+
+Reads the next byte of `stdin`, as `getc(stdin)` does.
+
+Returns:
+
+- `int`: the byte as an `unsigned char` value, or `EOF` at the end of the file or on an error.
+
+Cost:  
+What `getc` costs.
+
+See: C23 7.23.7.6.
+
+[lib/std/libc/io.cove:489](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L489)
+
+## <a id="getchar_unlocked"></a>`getchar_unlocked`
+
+```cove
+[[doc(getchar_unlocked), optional]];
+```
+
+Reads the next byte of `stdin`, as `getc_unlocked(stdin)` does, without taking the stream's lock.
+
+Returns:
+
+- `int`: the byte as an `unsigned char` value, or `EOF` at the end of the file or on an error.
+
+Cost:  
+What `getc_unlocked` costs.
+
+See: POSIX.1-2024, getc_unlocked.
+
+[lib/std/libc/io.cove:502](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L502)
+
+## <a id="putc-fputc"></a>`putc, fputc`
+
+```cove
+[[doc(putc, fputc)]];
+```
+
+Writes a byte to a stream. `putc` may be a macro that evaluates `stream` more than once; `fputc` is always a
+function.
+
+Parameters:
+
+- `c`: the byte, converted to `unsigned char`.
+- `stream`: the stream.
+
+Returns:
+
+- `int`, `int`: the byte written, or `EOF` on an error.
+
+Cost:  
+Constant into the stream's buffer, with a lock; a write system call when the buffer fills.
+
+See: C23 7.23.7.3, 7.23.7.7.
+
+[lib/std/libc/io.cove:520](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L520)
+
+## <a id="putc_unlocked-fputc_unlocked"></a>`putc_unlocked, fputc_unlocked`
+
+```cove
+[[doc(putc_unlocked, fputc_unlocked), optional]];
+```
+
+Writes a byte to a stream, as `putc` and `fputc` do, without taking the stream's lock: the caller holds it, as
+`flockfile` takes it, or no other thread uses the stream. POSIX defines `putc_unlocked`; `fputc_unlocked` is glibc's.
+
+Parameters:
+
+- `c`: the byte, converted to `unsigned char`.
+- `stream`: the stream.
+
+Returns:
+
+- `int`, `int`: the byte written, or `EOF` on an error.
+
+Cost:  
+Constant into the stream's buffer; a write system call when the buffer fills.
+
+See: POSIX.1-2024, getc_unlocked.
+
+[lib/std/libc/io.cove:538](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L538)
+
+## <a id="putchar"></a>`putchar`
+
+```cove
+[[doc(putchar)]];
+```
+
+Writes a byte to `stdout`, as `putc(c, stdout)` does.
+
+Parameters:
+
+- `c`: the byte, converted to `unsigned char`.
+
+Returns:
+
+- `int`: the byte written, or `EOF` on an error.
+
+Cost:  
+What `putc` costs.
+
+See: C23 7.23.7.8.
+
+[lib/std/libc/io.cove:554](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L554)
+
+## <a id="putchar_unlocked"></a>`putchar_unlocked`
+
+```cove
+[[doc(putchar_unlocked), optional]];
+```
+
+Writes a byte to `stdout`, as `putc_unlocked(c, stdout)` does, without taking the stream's lock.
+
+Parameters:
+
+- `c`: the byte, converted to `unsigned char`.
+
+Returns:
+
+- `int`: the byte written, or `EOF` on an error.
+
+Cost:  
+What `putc_unlocked` costs.
+
+See: POSIX.1-2024, getc_unlocked.
+
+[lib/std/libc/io.cove:570](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L570)
+
+## <a id="ungetc"></a>`ungetc`
+
+```cove
+[[doc(ungetc)]];
+```
+
+Pushes a byte back onto an input stream, so that the next read gives it. One byte of push-back is promised; more may
+fail. A seek drops what was pushed back.
+
+Parameters:
+
+- `c`: the byte, converted to `unsigned char`; `EOF` pushes nothing back.
+- `stream`: the stream.
+
+Returns:
+
+- `int`: the byte pushed back, or `EOF` on failure.
+
+Cost:  
+Constant.
+
+See: C23 7.23.7.10.
+
+[lib/std/libc/io.cove:588](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L588)
+
+## <a id="getw"></a>`getw`
+
+```cove
+[[doc(getw), optional]];
+```
+
+Reads an `int` from a stream as its bytes in memory. It is glibc's, and POSIX.1-2024 no longer defines it.
+
+Parameters:
+
+- `stream`: the stream.
+
+Returns:
+
+- `int`: the value, or `EOF` at the end of the file or on an error, which `feof` and `ferror` tell from a value of
+`EOF`.
+
+Cost:  
+What `fread` of one `int` costs.
+
+See: glibc's stdio.h.
+
+[lib/std/libc/io.cove:605](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L605)
+
+## <a id="putw"></a>`putw`
+
+```cove
+[[doc(putw), optional]];
+```
+
+Writes an `int` to a stream as its bytes in memory. It is glibc's, and POSIX.1-2024 no longer defines it.
+
+Parameters:
+
+- `w`: the value.
+- `stream`: the stream.
+
+Returns:
+
+- `int`: 0, or `EOF` on an error.
+
+Cost:  
+What `fwrite` of one `int` costs.
+
+See: glibc's stdio.h.
+
+[lib/std/libc/io.cove:622](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L622)
+
+## <a id="fseek"></a>`fseek`
+
+```cove
+[[doc(fseek)]];
+```
+
+Moves a stream's position, which drops what `ungetc` pushed back and clears the end-of-file indicator.
+
+Parameters:
+
+- `stream`: the stream.
+- `offset`: the offset in bytes, from `whence`. A text stream on a system other than POSIX allows only 0 or a value
+from `ftell`.
+- `whence`: `SEEK_SET`, `SEEK_CUR` or `SEEK_END`.
+
+Returns:
+
+- `int`: 0, or nonzero on failure, as on a pipe.
+
+Cost:  
+A flush of buffered output, and a system call to move the file's offset.
+
+See: C23 7.23.9.2.
+
+[lib/std/libc/io.cove:641](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L641)
+
+## <a id="fseeko"></a>`fseeko`
+
+```cove
+[[doc(fseeko), optional]];
+```
+
+Moves a stream's position, as `fseek` does, by an `off_t` offset, which can reach beyond `LONG_MAX` where `long`
+cannot.
+
+Parameters:
+
+- `stream`: the stream.
+- `offset`: the offset in bytes, from `whence`.
+- `whence`: `SEEK_SET`, `SEEK_CUR` or `SEEK_END`.
+
+Returns:
+
+- `int`: 0, or -1 with `errno` set on failure, as `ESPIPE` on a pipe.
+
+Cost:  
+A flush of buffered output, and a system call to move the file's offset.
+
+See: POSIX.1-2024, fseeko.
+
+[lib/std/libc/io.cove:660](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L660)
+
+## <a id="ftell"></a>`ftell`
+
+```cove
+[[doc(ftell)]];
+```
+
+Gives a stream's position, in bytes from the start of the file.
+
+Parameters:
+
+- `stream`: the stream.
+
+Returns:
+
+- `long`: the position, or -1 with `errno` set on failure.
+
+Cost:  
+Constant, apart from a system call to read the file's offset when the C library does not know it.
+
+See: C23 7.23.9.4.
+
+[lib/std/libc/io.cove:676](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L676)
+
+## <a id="ftello"></a>`ftello`
+
+```cove
+[[doc(ftello), optional]];
+```
+
+Gives a stream's position, as `ftell` does, as an `off_t`, which can reach beyond `LONG_MAX` where `long` cannot.
+
+Parameters:
+
+- `stream`: the stream.
+
+Returns:
+
+- `off_t`: the position, or -1 with `errno` set on failure.
+
+Cost:  
+Constant, apart from a system call to read the file's offset when the C library does not know it.
+
+See: POSIX.1-2024, fseeko.
+
+[lib/std/libc/io.cove:692](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L692)
+
+## <a id="rewind"></a>`rewind`
+
+```cove
+[[doc(rewind)]];
+```
+
+Moves a stream to the start of its file and clears its error indicator, as `fseek(stream, 0, SEEK_SET)` does.
+
+Parameters:
+
+- `stream`: the stream.
+
+Cost:  
+What `fseek` costs.
+
+See: C23 7.23.9.5.
+
+[lib/std/libc/io.cove:705](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L705)
+
+## <a id="fgetpos"></a>`fgetpos`
+
+```cove
+[[doc(fgetpos)]];
+```
+
+Stores a stream's position for `fsetpos`.
+
+Parameters:
+
+- `stream`: the stream.
+- `pos`: where the position goes.
+
+Returns:
+
+- `int`: 0, or nonzero with `errno` set.
+
+Cost:  
+What `ftell` costs.
+
+See: C23 7.23.9.1.
+
+[lib/std/libc/io.cove:722](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L722)
+
+## <a id="fsetpos"></a>`fsetpos`
+
+```cove
+[[doc(fsetpos)]];
+```
+
+Restores a stream's position that `fgetpos` stored.
+
+Parameters:
+
+- `stream`: the stream.
+- `pos`: the position, from `fgetpos` on the same stream.
+
+Returns:
+
+- `int`: 0, or nonzero with `errno` set.
+
+Cost:  
+What `fseek` costs.
+
+See: C23 7.23.9.3.
+
+[lib/std/libc/io.cove:739](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L739)
+
+## <a id="clearerr"></a>`clearerr`
+
+```cove
+[[doc(clearerr)]];
+```
+
+Clears a stream's end-of-file and error indicators.
+
+Parameters:
+
+- `stream`: the stream.
+
+Cost:  
+Constant.
+
+See: C23 7.23.10.1.
+
+[lib/std/libc/io.cove:752](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L752)
+
+## <a id="clearerr_unlocked"></a>`clearerr_unlocked`
+
+```cove
+[[doc(clearerr_unlocked), optional]];
+```
+
+Clears a stream's end-of-file and error indicators, as `clearerr` does, without taking the stream's lock.
+
+Parameters:
+
+- `stream`: the stream.
+
+Cost:  
+Constant.
+
+See: glibc's stdio.h.
+
+[lib/std/libc/io.cove:765](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L765)
+
+## <a id="feof"></a>`feof`
+
+```cove
+[[doc(feof)]];
+```
+
+Tests a stream's end-of-file indicator, which a read sets when it reaches the end.
+
+Parameters:
+
+- `stream`: the stream.
+
+Returns:
+
+- `int`: nonzero when the indicator is set.
+
+Cost:  
+Constant.
+
+See: C23 7.23.10.2.
+
+[lib/std/libc/io.cove:781](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L781)
+
+## <a id="feof_unlocked"></a>`feof_unlocked`
+
+```cove
+[[doc(feof_unlocked), optional]];
+```
+
+Tests a stream's end-of-file indicator, as `feof` does, without taking the stream's lock.
+
+Parameters:
+
+- `stream`: the stream.
+
+Returns:
+
+- `int`: nonzero when the indicator is set.
+
+Cost:  
+Constant.
+
+See: glibc's stdio.h.
+
+[lib/std/libc/io.cove:797](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L797)
+
+## <a id="ferror"></a>`ferror`
+
+```cove
+[[doc(ferror)]];
+```
+
+Tests a stream's error indicator, which a failed read or write sets.
+
+Parameters:
+
+- `stream`: the stream.
+
+Returns:
+
+- `int`: nonzero when the indicator is set.
+
+Cost:  
+Constant.
+
+See: C23 7.23.10.3.
+
+[lib/std/libc/io.cove:813](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L813)
+
+## <a id="ferror_unlocked"></a>`ferror_unlocked`
+
+```cove
+[[doc(ferror_unlocked), optional]];
+```
+
+Tests a stream's error indicator, as `ferror` does, without taking the stream's lock.
+
+Parameters:
+
+- `stream`: the stream.
+
+Returns:
+
+- `int`: nonzero when the indicator is set.
+
+Cost:  
+Constant.
+
+See: glibc's stdio.h.
+
+[lib/std/libc/io.cove:829](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L829)
+
+## <a id="perror"></a>`perror`
+
+```cove
+[[doc(perror)]];
+```
+
+Writes the message of `errno` to `stderr`: the string, a colon and a space, then the message and a newline, as in
+`"open: No such file or directory"`.
+
+Parameters:
+
+- `s`: the text before the message, or null or empty for the message alone.
+
+Cost:  
+One write to `stderr`, which is not buffered.
+
+See: C23 7.23.10.4.
+
+[lib/std/libc/io.cove:843](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L843)
+
+## <a id="remove"></a>`remove`
+
+```cove
+[[doc(remove)]];
+```
+
+Removes a file, or under POSIX an empty directory too. An open file stays usable by those who have it open.
+
+Parameters:
+
+- `filename`: the path.
+
+Returns:
+
+- `int`: 0, or nonzero with `errno` set.
+
+Cost:  
+A system call, which the kernel decides.
+
+See: C23 7.23.4.1.
+
+[lib/std/libc/io.cove:859](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L859)
+
+## <a id="rename"></a>`rename`
+
+```cove
+[[doc(rename)]];
+```
+
+Renames a file. Under POSIX, a file at the new path is replaced at once, and both paths must be on one file system.
+
+Parameters:
+
+- `old`: the file's path.
+- `new`: its new path.
+
+Returns:
+
+- `int`: 0, or nonzero with `errno` set, as `EXDEV` across file systems.
+
+Cost:  
+A system call, which the kernel decides.
+
+See: C23 7.23.4.2.
+
+[lib/std/libc/io.cove:876](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L876)
+
+## <a id="renameat"></a>`renameat`
+
+```cove
+[[doc(renameat), optional]];
+```
+
+Renames a file as `rename` does, with each path relative to a directory descriptor when it is relative.
+
+Parameters:
+
+- `oldfd`: the directory for `old`, or `AT_FDCWD` for the current one.
+- `old`: the file's path.
+- `newfd`: the directory for `new`, or `AT_FDCWD`.
+- `new`: its new path.
+
+Returns:
+
+- `int`: 0, or -1 with `errno` set.
+
+Cost:  
+A system call, which the kernel decides.
+
+See: POSIX.1-2024, renameat.
+
+[lib/std/libc/io.cove:895](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L895)
+
+## <a id="tmpfile"></a>`tmpfile`
+
+```cove
+[[doc(tmpfile)]];
+```
+
+Creates a temporary file, opened with mode `"wb+"`, that is removed when it is closed or the program ends normally.
+
+Returns:
+
+- `FILE *`: the stream, or null on failure.
+
+Cost:  
+System calls to create and open the file, and an allocation for the stream.
+
+See: C23 7.23.4.3.
+
+[lib/std/libc/io.cove:908](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L908)
+
+## <a id="tmpnam"></a>`tmpnam`
+
+```cove
+[[doc(tmpnam)]];
+```
+
+Makes a name that no file has now. Another process can create that file before the caller does, so prefer `tmpfile`
+or `mkstemp`. With a null argument it uses a static buffer.
+
+Parameters:
+
+- `s`: where the name goes, with room for `L_tmpnam` bytes, or null.
+
+Returns:
+
+- `char *`: the name, or null on failure.
+
+Cost:  
+A system call or more to test names, which the kernel decides.
+
+See: C23 7.23.4.4.
+
+[lib/std/libc/io.cove:925](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L925)
+
+## <a id="tmpnam_r"></a>`tmpnam_r`
+
+```cove
+[[doc(tmpnam_r), optional]];
+```
+
+Makes a name that no file has now, as `tmpnam` does, but fails for a null argument instead of using a static buffer.
+Another process can create that file before the caller does, so prefer `tmpfile` or `mkstemp`.
+
+Parameters:
+
+- `s`: where the name goes, with room for `L_tmpnam` bytes.
+
+Returns:
+
+- `char *`: the name, or null on failure.
+
+Cost:  
+A system call or more to test names, which the kernel decides.
+
+See: glibc's stdio.h.
+
+[lib/std/libc/io.cove:942](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L942)
+
+## <a id="tempnam"></a>`tempnam`
+
+```cove
+[[doc(tempnam), optional]];
+```
+
+Makes a name for a temporary file in a directory, with a prefix of up to five bytes, as `tmpnam` does. The name is in
+a block from `malloc`, which the caller frees. POSIX.1-2024 no longer defines it; use `mkstemp`.
+
+Parameters:
+
+- `dir`: the directory, used when `TMPDIR` is not set; or null.
+- `pfx`: the prefix, or null.
+
+Returns:
+
+- `char *`: the name, or null on failure.
+
+Cost:  
+A system call or more to test names, and an allocation.
+
+See: glibc's stdio.h.
+
+[lib/std/libc/io.cove:960](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L960)
+
+## <a id="ctermid"></a>`ctermid`
+
+```cove
+[[doc(ctermid), optional]];
+```
+
+Writes the path of the process's controlling terminal, such as `"/dev/tty"`.
+
+Parameters:
+
+- `s`: where the path goes, with room for `L_ctermid` bytes; or null for a static buffer.
+
+Returns:
+
+- `char *`: the path, or an empty string when none can be given.
+
+Cost:  
+Constant: glibc writes `"/dev/tty"`.
+
+See: POSIX.1-2024, ctermid.
+
+[lib/std/libc/io.cove:976](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L976)
+
+## <a id="fdopen"></a>`fdopen`
+
+```cove
+[[doc(fdopen), optional]];
+```
+
+Opens a stream on a file descriptor that is open already. Closing the stream closes the descriptor.
+
+Parameters:
+
+- `fildes`: the descriptor.
+- `mode`: as for `fopen`, and allowed by the descriptor's own mode; `"w"` does not truncate.
+
+Returns:
+
+- `FILE *`: the stream, or null with `errno` set.
+
+Cost:  
+An allocation for the stream, and a system call to check the descriptor.
+
+See: POSIX.1-2024, fdopen.
+
+[lib/std/libc/io.cove:993](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L993)
+
+## <a id="fileno-fileno_unlocked"></a>`fileno, fileno_unlocked`
+
+```cove
+[[doc(fileno, fileno_unlocked), optional]];
+```
+
+Gives the file descriptor under a stream. `fileno_unlocked`, glibc's, does not take the stream's lock.
+
+Parameters:
+
+- `stream`: the stream.
+
+Returns:
+
+- `int`, `int`: the descriptor, or -1 with `errno` set when the stream has none, as one of `fmemopen`.
+
+Cost:  
+Constant.
+
+See: POSIX.1-2024, fileno.
+
+[lib/std/libc/io.cove:1009](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1009)
+
+## <a id="flockfile-ftrylockfile-funlockfile"></a>`flockfile, ftrylockfile, funlockfile`
+
+```cove
+[[doc(flockfile, ftrylockfile, funlockfile), optional]];
+```
+
+Take and release a stream's lock, so that several calls of one thread run together, as the `_unlocked` functions
+need. `flockfile` waits for the lock; `ftrylockfile` does not wait; `funlockfile` releases it. The lock counts, so a
+thread may take it again.
+
+Parameters:
+
+- `file`: the stream.
+
+Returns:
+
+- `void`, `int`, `void`: for `ftrylockfile`, 0 when it took the lock, nonzero when another thread holds it.
+
+Cost:  
+Constant when no other thread holds the lock; `flockfile` otherwise waits.
+
+See: POSIX.1-2024, flockfile.
+
+[lib/std/libc/io.cove:1027](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1027)
+
+## <a id="fmemopen"></a>`fmemopen`
+
+```cove
+[[doc(fmemopen), optional]];
+```
+
+Opens a stream on a buffer of the caller's instead of a file.
+
+Parameters:
+
+- `buf`: the buffer, of `size` bytes; or null to let the C library allocate one, freed by `fclose`.
+- `size`: the bytes of the buffer.
+- `mode`: as for `fopen`.
+
+Returns:
+
+- `FILE *`: the stream, or null with `errno` set.
+
+Cost:  
+An allocation for the stream.
+
+See: POSIX.1-2024, fmemopen.
+
+[lib/std/libc/io.cove:1045](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1045)
+
+## <a id="open_memstream"></a>`open_memstream`
+
+```cove
+[[doc(open_memstream), optional]];
+```
+
+Opens a stream for writing into a block from `malloc` that grows as needed. Each `fflush` and `fclose` stores the
+block's address and its length, the null byte not counted. After `fclose` the caller frees the block.
+
+Parameters:
+
+- `bufp`: where the block's address goes.
+- `sizep`: where the length goes.
+
+Returns:
+
+- `FILE *`: the stream, or null with `errno` set.
+
+Cost:  
+An allocation for the stream, and one each time the block grows.
+
+See: POSIX.1-2024, open_memstream.
+
+[lib/std/libc/io.cove:1063](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1063)
+
+## <a id="popen"></a>`popen`
+
+```cove
+[[doc(popen), optional]];
+```
+
+Runs a command through `/bin/sh -c` and opens a pipe to it: `"r"` reads its standard output, `"w"` writes its
+standard input. Close the stream with `pclose`, not `fclose`.
+
+Parameters:
+
+- `command`: the command.
+- `mode`: `"r"` or `"w"`.
+
+Returns:
+
+- `FILE *`: the stream, or null with `errno` set.
+
+Cost:  
+A new process for the shell, and a pipe.
+
+See: POSIX.1-2024, popen.
+
+[lib/std/libc/io.cove:1081](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1081)
+
+## <a id="pclose"></a>`pclose`
+
+```cove
+[[doc(pclose), optional]];
+```
+
+Closes a stream from `popen` and waits for its command to end.
+
+Parameters:
+
+- `stream`: the stream.
+
+Returns:
+
+- `int`: the command's status, as `waitpid` reports it and `WEXITSTATUS` reads it, or -1 with `errno` set.
+
+Cost:  
+What `fclose` costs, then the wait for the command.
+
+See: POSIX.1-2024, pclose.
+
+[lib/std/libc/io.cove:1097](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1097)
+
+## <a id="fopencookie"></a>`fopencookie`
+
+```cove
+[[doc(fopencookie), optional]];
+```
+
+Opens a stream whose reads, writes, seeks and close call the caller's functions. It is glibc's.
+
+Parameters:
+
+- `cookie`: the caller's data, passed to each function.
+- `mode`: as for `fopen`.
+- `io_funcs`: the four functions; a null one makes that operation fail, or for close do nothing.
+
+Returns:
+
+- `FILE *`: the stream, or null on failure.
+
+Cost:  
+An allocation for the stream; then the caller's functions decide.
+
+See: glibc's stdio.h.
+
+[lib/std/libc/io.cove:1115](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1115)
+
+## <a id="cookie_io_functions_t-cookie_read_function_t-cookie_write_function_t-cookie_seek_function_t-cookie_close_function_t"></a>`cookie_io_functions_t, cookie_read_function_t, cookie_write_function_t, cookie_seek_function_t, cookie_close_function_t`
+
+```cove
+[[doc(cookie_io_functions_t, cookie_read_function_t, cookie_write_function_t, cookie_seek_function_t,
+      cookie_close_function_t), optional]];
+```
+
+The functions of a stream from `fopencookie`, glibc's, each given the cookie first.
+
+`cookie_io_functions_t`: the struct of the four, `read`, `write`, `seek` and `close`.
+
+`cookie_read_function_t`: reads up to a count of bytes into a buffer and returns how many, 0 at the end, or -1.
+
+`cookie_write_function_t`: writes a count of bytes from a buffer and returns how many, or 0 on an error.
+
+`cookie_seek_function_t`: moves the position by an offset from a `whence`, stores the new position, and returns 0, or
+-1.
+
+`cookie_close_function_t`: frees what the cookie holds and returns 0, or `EOF`.
+
+See: glibc's stdio.h.
+
+[lib/std/libc/io.cove:1133](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1133)
+
+## <a id="cookie_io_functions_t.read"></a>`cookie_io_functions_t.read`
+
+```cove
+[[doc(cookie_io_functions_t.read), optional]];
+```
+
+Reads from the cookie; null gives end of file. See: glibc's stdio.h.
+
+[lib/std/libc/io.cove:1139](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1139)
+
+## <a id="cookie_io_functions_t.write"></a>`cookie_io_functions_t.write`
+
+```cove
+[[doc(cookie_io_functions_t.write), optional]];
+```
+
+Writes to the cookie; null discards what is written. See: glibc's stdio.h.
+
+[lib/std/libc/io.cove:1144](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1144)
+
+## <a id="cookie_io_functions_t.seek"></a>`cookie_io_functions_t.seek`
+
+```cove
+[[doc(cookie_io_functions_t.seek), optional]];
+```
+
+Seeks; null allows seeks within the buffer only. See: glibc's stdio.h.
+
+[lib/std/libc/io.cove:1149](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1149)
+
+## <a id="cookie_io_functions_t.close"></a>`cookie_io_functions_t.close`
+
+```cove
+[[doc(cookie_io_functions_t.close), optional]];
+```
+
+Called when the stream closes; may be null. See: glibc's stdio.h.
+
+[lib/std/libc/io.cove:1151](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1151)
+
+## <a id="printf-vprintf"></a>`printf, vprintf`
+
+```cove
+[[doc(printf, vprintf)]];
+```
+
+Writes formatted text to `stdout`. Each conversion of the format, such as `%d` for an `int` or `%s` for a string,
+takes the next argument; other bytes are copied. `vprintf` takes the arguments as a `va_list` that `va_start`
+started.
+
+Parameters:
+
+- `format`: the format. Each conversion must match its argument's type, or the behavior is undefined.
+- `...`: in `printf`, the arguments of the conversions.
+- `arg`: in `vprintf`, the arguments as a started `va_list`.
+
+Returns:
+
+- `int`, `int`: the bytes written, or a negative value on an error.
+
+Cost:  
+O(n) in the bytes written, by the C library; a write system call each time the stream's buffer fills.
+
+See: C23 7.23.6.3, 7.23.6.10.
+
+[lib/std/libc/io.cove:1171](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1171)
+
+## <a id="fprintf-vfprintf"></a>`fprintf, vfprintf`
+
+```cove
+[[doc(fprintf, vfprintf)]];
+```
+
+Writes formatted text to a stream. Each conversion of the format, such as `%d` for an `int` or `%s` for a string,
+takes the next argument; other bytes are copied. `vfprintf` takes the arguments as a `va_list` that `va_start`
+started.
+
+Parameters:
+
+- `stream`: the stream.
+- `format`: the format. Each conversion must match its argument's type, or the behavior is undefined.
+- `...`: in `fprintf`, the arguments of the conversions.
+- `arg`: in `vfprintf`, the arguments as a started `va_list`.
+
+Returns:
+
+- `int`, `int`: the bytes written, or a negative value on an error.
+
+Cost:  
+O(n) in the bytes written, by the C library; a write system call each time the stream's buffer fills.
+
+See: C23 7.23.6.1, 7.23.6.8.
+
+[lib/std/libc/io.cove:1192](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1192)
+
+## <a id="sprintf-vsprintf"></a>`sprintf, vsprintf`
+
+```cove
+[[doc(sprintf, vsprintf)]];
+```
+
+Writes formatted text and a null byte into an array, with no limit on its length: a text longer than the array
+overruns it. Use `snprintf`. Each conversion of the format, such as `%d` for an `int` or `%s` for a string, takes the
+next argument; other bytes are copied. `vsprintf` takes the arguments as a `va_list` that `va_start` started.
+
+Parameters:
+
+- `s`: where the text goes, with room for it.
+- `format`: the format. Each conversion must match its argument's type, or the behavior is undefined.
+- `...`: in `sprintf`, the arguments of the conversions.
+- `arg`: in `vsprintf`, the arguments as a started `va_list`.
+
+Returns:
+
+- `int`, `int`: the bytes written, the null byte not counted, or a negative value on an error.
+
+Cost:  
+O(n) in the bytes written, by the C library.
+
+See: C23 7.23.6.6, 7.23.6.13.
+
+[lib/std/libc/io.cove:1213](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1213)
+
+## <a id="snprintf-vsnprintf"></a>`snprintf, vsnprintf`
+
+```cove
+[[doc(snprintf, vsnprintf)]];
+```
+
+Writes formatted text into an array, at most `n - 1` bytes and a null byte, cutting the text to fit. Each conversion
+of the format, such as `%d` for an `int` or `%s` for a string, takes the next argument; other bytes are copied.
+`vsnprintf` takes the arguments as a `va_list` that `va_start` started.
+
+Parameters:
+
+- `s`: where the text goes; may be null when `n` is 0.
+- `n`: the room at `s`, the null byte included.
+- `format`: the format. Each conversion must match its argument's type, or the behavior is undefined.
+- `...`: in `snprintf`, the arguments of the conversions.
+- `arg`: in `vsnprintf`, the arguments as a started `va_list`.
+
+Returns:
+
+- `int`, `int`: the length the whole text has, the null byte not counted, even when it was cut; a result of `n` or
+more means it was. A negative value means an error.
+
+Cost:  
+O(n) in the length of the whole text, by the C library.
+
+See: C23 7.23.6.5, 7.23.6.12.
+
+[lib/std/libc/io.cove:1236](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1236)
+
+## <a id="asprintf-vasprintf"></a>`asprintf, vasprintf`
+
+```cove
+[[doc(asprintf, vasprintf), optional]];
+```
+
+Writes formatted text into a new block from `malloc` that fits it, which the caller frees with `free`. Each
+conversion of the format, such as `%d` for an `int` or `%s` for a string, takes the next argument; other bytes are
+copied. `vasprintf` takes the arguments as a `va_list` that `va_start` started.
+
+Parameters:
+
+- `strp`: where the block's address goes; on an error, its value is undefined.
+- `format`: the format. Each conversion must match its argument's type, or the behavior is undefined.
+- `...`: in `asprintf`, the arguments of the conversions.
+- `arg`: in `vasprintf`, the arguments as a started `va_list`.
+
+Returns:
+
+- `int`, `int`: the bytes written, the null byte not counted, or -1 on an error.
+
+Cost:  
+O(n) in the bytes written, and an allocation or more.
+
+See: POSIX.1-2024, asprintf.
+
+[lib/std/libc/io.cove:1257](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1257)
+
+## <a id="dprintf-vdprintf"></a>`dprintf, vdprintf`
+
+```cove
+[[doc(dprintf, vdprintf), optional]];
+```
+
+Writes formatted text to a file descriptor, with no stream. Each conversion of the format, such as `%d` for an `int`
+or `%s` for a string, takes the next argument; other bytes are copied. `vdprintf` takes the arguments as a `va_list`
+that `va_start` started.
+
+Parameters:
+
+- `fildes`: the file descriptor.
+- `format`: the format. Each conversion must match its argument's type, or the behavior is undefined.
+- `...`: in `dprintf`, the arguments of the conversions.
+- `arg`: in `vdprintf`, the arguments as a started `va_list`.
+
+Returns:
+
+- `int`, `int`: the bytes written, or a negative value on an error.
+
+Cost:  
+O(n) in the bytes written, and the write system calls, which the kernel decides.
+
+See: POSIX.1-2024, dprintf.
+
+[lib/std/libc/io.cove:1278](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1278)
+
+## <a id="scanf-vscanf"></a>`scanf, vscanf`
+
+```cove
+[[doc(scanf, vscanf)]];
+```
+
+Reads formatted text from `stdin`. Each conversion of the format, such as `%d`, reads a field and stores it through
+the next argument, a pointer; white space in the format skips white space in the input, and other bytes must match.
+`vscanf` takes the arguments as a `va_list`. A `%s` or `%[` without a width can overrun its array.
+
+Parameters:
+
+- `format`: the format. Each conversion must match its pointer's type, or the behavior is undefined.
+- `...`: in `scanf`, the pointers for the conversions.
+- `arg`: in `vscanf`, the pointers as a started `va_list`.
+
+Returns:
+
+- `int`, `int`: the fields stored, which may be fewer than asked; `EOF` when the input ended, or an error came,
+before the first conversion.
+
+Cost:  
+O(n) in the bytes read, by the C library.
+
+See: C23 7.23.6.4, 7.23.6.11.
+
+[lib/std/libc/io.cove:1299](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1299)
+
+## <a id="fscanf-vfscanf"></a>`fscanf, vfscanf`
+
+```cove
+[[doc(fscanf, vfscanf)]];
+```
+
+Reads formatted text from a stream. Each conversion of the format, such as `%d`, reads a field and stores it through
+the next argument, a pointer; white space in the format skips white space in the input, and other bytes must match.
+`vfscanf` takes the arguments as a `va_list`. A `%s` or `%[` without a width can overrun its array.
+
+Parameters:
+
+- `stream`: the stream.
+- `format`: the format. Each conversion must match its pointer's type, or the behavior is undefined.
+- `...`: in `fscanf`, the pointers for the conversions.
+- `arg`: in `vfscanf`, the pointers as a started `va_list`.
+
+Returns:
+
+- `int`, `int`: the fields stored, which may be fewer than asked; `EOF` when the input ended, or an error came,
+before the first conversion.
+
+Cost:  
+O(n) in the bytes read, by the C library.
+
+See: C23 7.23.6.2, 7.23.6.9.
+
+[lib/std/libc/io.cove:1321](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1321)
+
+## <a id="sscanf-vsscanf"></a>`sscanf, vsscanf`
+
+```cove
+[[doc(sscanf, vsscanf)]];
+```
+
+Reads formatted text from a string. Each conversion of the format, such as `%d`, reads a field and stores it through
+the next argument, a pointer; white space in the format skips white space in the input, and other bytes must match.
+`vsscanf` takes the arguments as a `va_list`. A `%s` or `%[` without a width can overrun its array.
+
+Parameters:
+
+- `s`: the string.
+- `format`: the format. Each conversion must match its pointer's type, or the behavior is undefined.
+- `...`: in `sscanf`, the pointers for the conversions.
+- `arg`: in `vsscanf`, the pointers as a started `va_list`.
+
+Returns:
+
+- `int`, `int`: the fields stored, which may be fewer than asked; `EOF` when the input ended, or an error came,
+before the first conversion.
+
+Cost:  
+O(n) in the bytes read, by the C library.
+
+See: C23 7.23.6.7, 7.23.6.14.
+
+[lib/std/libc/io.cove:1343](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1343)

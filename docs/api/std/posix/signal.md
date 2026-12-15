@@ -25,3 +25,61 @@ It passes on:
 ```cove
 export c "signal.h";
 ```
+
+## <a id="sigset_t"></a>`sigset_t`
+
+```cove
+[[doc(sigset_t)]];
+```
+
+A set of signals, as `sigprocmask` and `pselect` take one. `sigemptyset`, `sigaddset` and their kin change it.
+
+See: POSIX `<signal.h>`.
+
+[lib/std/posix/signal.cove:32](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L32)
+
+## <a id="pthread_t-pthread_attr_t-union-pthread_attr_t-pthread_mutex_t-pthread_mutexattr_t-pthread_cond_t-pthread_condattr_t-pthread_rwlock_t-pthread_rwlockattr_t-pthread_barrier_t-pthread_barrierattr_t-pthread_spinlock_t-pthread_key_t-pthread_once_t"></a>`pthread_t, pthread_attr_t, union pthread_attr_t, pthread_mutex_t, pthread_mutexattr_t, pthread_cond_t, pthread_condattr_t, pthread_rwlock_t, pthread_rwlockattr_t, pthread_barrier_t, pthread_barrierattr_t, pthread_spinlock_t, pthread_key_t, pthread_once_t`
+
+```cove
+[[doc(pthread_t, pthread_attr_t, union pthread_attr_t, pthread_mutex_t, pthread_mutexattr_t, pthread_cond_t,
+      pthread_condattr_t, pthread_rwlock_t, pthread_rwlockattr_t, pthread_barrier_t, pthread_barrierattr_t,
+      pthread_spinlock_t, pthread_key_t, pthread_once_t)]];
+```
+
+The types of POSIX threads, which `pthread.h` works with. Each is opaque: use it only through the functions of
+`pthread.h`. glibc's `signal.h` declares them through `bits/pthreadtypes.h`; their layout is glibc's.
+
+`pthread_t`: a thread's ID.
+
+`pthread_attr_t`: the attributes of a thread to create, and `union pthread_attr_t` the union it names.
+
+`pthread_mutex_t` and `pthread_mutexattr_t`: a mutex and its attributes.
+
+`pthread_cond_t` and `pthread_condattr_t`: a condition variable and its attributes.
+
+`pthread_rwlock_t` and `pthread_rwlockattr_t`: a read-write lock and its attributes.
+
+`pthread_barrier_t` and `pthread_barrierattr_t`: a barrier and its attributes.
+
+`pthread_spinlock_t`: a spin lock.
+
+`pthread_key_t`: a key of thread-specific data.
+
+`pthread_once_t`: the state of a function that `pthread_once` runs once.
+
+See: POSIX `<sys/types.h>`.
+
+[lib/std/posix/signal.cove:58](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L58)
+
+## <a id="struct-sigevent"></a>`struct sigevent`
+
+```cove
+[[doc(struct sigevent)]];
+```
+
+How a timer from `timer_create`, an asynchronous I/O request or a message queue notifies the program: by a signal,
+by a new thread or not at all.
+
+See: POSIX `<signal.h>`.
+
+[lib/std/posix/signal.cove:68](https://github.com/jimka/covelang/blob/main/lib/std/posix/signal.cove#L68)

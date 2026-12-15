@@ -23,3 +23,79 @@ import c "stddef.h";
 
 // Importers get every name its header makes visible here.
 export c "stddef.h";
+
+/**
+ * The unsigned integer type of `sizeof`, and of sizes and counts in the C library. Its width is the target's:
+ * `SIZE_WIDTH` gives it in bits, and `SIZE_MAX` its largest value.
+ *
+ * See: C23 7.21.
+ */
+[[doc(size_t)]];
+
+/**
+ * The signed integer type of the difference of two pointers into one array. `PTRDIFF_MIN` and `PTRDIFF_MAX` give its
+ * range.
+ *
+ * See: C23 7.21.
+ */
+[[doc(ptrdiff_t)]];
+
+/**
+ * An object type whose alignment is the greatest fundamental alignment, which covers every scalar type. `malloc`
+ * returns memory aligned for it, and `alignof(max_align_t)` gives that alignment.
+ *
+ * See: C23 7.21.
+ */
+[[doc(max_align_t)]];
+
+/**
+ * The type of `nullptr`, `typeof(nullptr)`. Its only value is the null pointer constant `nullptr`, which converts to
+ * any pointer type and to `bool`.
+ *
+ * See: C23 7.21.2.
+ */
+[[doc(nullptr_t)]];
+
+/**
+ * The integer type whose range holds every code of the largest extended character set among the supported locales. Its
+ * width and sign are the target's: `WCHAR_MIN` and `WCHAR_MAX` give its range.
+ *
+ * See: C23 7.21.
+ */
+[[doc(wchar_t)]];
+
+/**
+ * A null pointer constant. C23 leaves its spelling to the implementation, such as `((void *)0)`; Cove code writes
+ * `nullptr`, which has a type of its own.
+ *
+ * See: C23 7.21.
+ */
+[[doc(NULL)]];
+
+/**
+ * The offset in bytes of a member from the start of its structure or union, as a constant of type `size_t`.
+ *
+ * Parameters:
+ * - `t`: the structure or union type.
+ * - `d`: the member, which may be a nested member or an array element with a constant index.
+ *
+ * Returns:
+ * - `size_t`: the offset.
+ *
+ * Cost:
+ * A constant; nothing at run time.
+ *
+ * See: C23 7.21.
+ */
+[[doc(offsetof)]];
+
+/**
+ * Marks a point that the program never reaches. Reaching it is undefined behavior, so the compiler may remove the code
+ * that leads to it and the tests that guard it.
+ *
+ * Cost:
+ * Nothing at run time.
+ *
+ * See: C23 7.21.1.
+ */
+[[doc(unreachable)]];

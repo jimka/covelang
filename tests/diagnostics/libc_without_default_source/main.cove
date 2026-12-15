@@ -1,0 +1,7 @@
+// std::libc documents C23's names in plain doc statements and every other name in `optional` ones, so it compiles where
+// the headers declare only ISO C's names, as with -U_DEFAULT_SOURCE (spec 2.8).
+import std::libc;
+
+int main(void) {
+    return EXIT_SUCCESS;
+}

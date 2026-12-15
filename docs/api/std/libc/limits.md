@@ -26,3 +26,577 @@ It passes on:
 export c "limits.h";
 export c "float.h";
 ```
+
+## <a id="CHAR_BIT"></a>`CHAR_BIT`
+
+```cove
+[[doc(CHAR_BIT)]];
+```
+
+The bits of the smallest object that is not a bit-field, a byte, and so of `char`. C23 requires at least 8; POSIX
+requires exactly 8.
+
+See: C23 5.2.5.3.2.
+
+[lib/std/libc/limits.cove:35](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L35)
+
+## <a id="CHAR_MIN-CHAR_MAX-CHAR_WIDTH"></a>`CHAR_MIN, CHAR_MAX, CHAR_WIDTH`
+
+```cove
+[[doc(CHAR_MIN, CHAR_MAX, CHAR_WIDTH)]];
+```
+
+The range and width of `char`. Whether `char` is signed is the target's: `CHAR_MIN` is 0 where it is unsigned, and
+equals `SCHAR_MIN` where it is signed. `CHAR_MAX` equals `UCHAR_MAX` or `SCHAR_MAX` likewise, and `CHAR_WIDTH` is
+`CHAR_BIT`.
+
+See: C23 5.2.5.3.2.
+
+[lib/std/libc/limits.cove:44](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L44)
+
+## <a id="SCHAR_MIN-SCHAR_MAX-SCHAR_WIDTH"></a>`SCHAR_MIN, SCHAR_MAX, SCHAR_WIDTH`
+
+```cove
+[[doc(SCHAR_MIN, SCHAR_MAX, SCHAR_WIDTH)]];
+```
+
+The range and width of `signed char`: `SCHAR_MIN` is its smallest value, `SCHAR_MAX` its largest, and `SCHAR_WIDTH`
+its bits, the sign bit included. C23 requires two's complement, so `SCHAR_MIN` is `-SCHAR_MAX - 1`. The values are
+the target's.
+
+See: C23 5.2.5.3.2.
+
+[lib/std/libc/limits.cove:53](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L53)
+
+## <a id="UCHAR_MAX-UCHAR_WIDTH"></a>`UCHAR_MAX, UCHAR_WIDTH`
+
+```cove
+[[doc(UCHAR_MAX, UCHAR_WIDTH)]];
+```
+
+The range and width of `unsigned char`: `UCHAR_MAX` is its largest value, 2 to the power `UCHAR_WIDTH` minus 1, and
+`UCHAR_WIDTH` its bits. The values are the target's.
+
+See: C23 5.2.5.3.2.
+
+[lib/std/libc/limits.cove:61](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L61)
+
+## <a id="SHRT_MIN-SHRT_MAX-SHRT_WIDTH"></a>`SHRT_MIN, SHRT_MAX, SHRT_WIDTH`
+
+```cove
+[[doc(SHRT_MIN, SHRT_MAX, SHRT_WIDTH)]];
+```
+
+The range and width of `short`: `SHRT_MIN` is its smallest value, `SHRT_MAX` its largest, and `SHRT_WIDTH` its bits,
+the sign bit included. C23 requires two's complement, so `SHRT_MIN` is `-SHRT_MAX - 1`. The values are the target's.
+
+See: C23 5.2.5.3.2.
+
+[lib/std/libc/limits.cove:69](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L69)
+
+## <a id="USHRT_MAX-USHRT_WIDTH"></a>`USHRT_MAX, USHRT_WIDTH`
+
+```cove
+[[doc(USHRT_MAX, USHRT_WIDTH)]];
+```
+
+The range and width of `unsigned short`: `USHRT_MAX` is its largest value, 2 to the power `USHRT_WIDTH` minus 1, and
+`USHRT_WIDTH` its bits. The values are the target's.
+
+See: C23 5.2.5.3.2.
+
+[lib/std/libc/limits.cove:77](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L77)
+
+## <a id="INT_MIN-INT_MAX-INT_WIDTH"></a>`INT_MIN, INT_MAX, INT_WIDTH`
+
+```cove
+[[doc(INT_MIN, INT_MAX, INT_WIDTH)]];
+```
+
+The range and width of `int`: `INT_MIN` is its smallest value, `INT_MAX` its largest, and `INT_WIDTH` its bits, the
+sign bit included. C23 requires two's complement, so `INT_MIN` is `-INT_MAX - 1`. The values are the target's.
+
+See: C23 5.2.5.3.2.
+
+[lib/std/libc/limits.cove:85](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L85)
+
+## <a id="UINT_MAX-UINT_WIDTH"></a>`UINT_MAX, UINT_WIDTH`
+
+```cove
+[[doc(UINT_MAX, UINT_WIDTH)]];
+```
+
+The range and width of `unsigned int`: `UINT_MAX` is its largest value, 2 to the power `UINT_WIDTH` minus 1, and
+`UINT_WIDTH` its bits. The values are the target's.
+
+See: C23 5.2.5.3.2.
+
+[lib/std/libc/limits.cove:93](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L93)
+
+## <a id="LONG_MIN-LONG_MAX-LONG_WIDTH"></a>`LONG_MIN, LONG_MAX, LONG_WIDTH`
+
+```cove
+[[doc(LONG_MIN, LONG_MAX, LONG_WIDTH)]];
+```
+
+The range and width of `long`: `LONG_MIN` is its smallest value, `LONG_MAX` its largest, and `LONG_WIDTH` its bits,
+the sign bit included. C23 requires two's complement, so `LONG_MIN` is `-LONG_MAX - 1`. The values are the target's.
+
+See: C23 5.2.5.3.2.
+
+[lib/std/libc/limits.cove:101](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L101)
+
+## <a id="ULONG_MAX-ULONG_WIDTH"></a>`ULONG_MAX, ULONG_WIDTH`
+
+```cove
+[[doc(ULONG_MAX, ULONG_WIDTH)]];
+```
+
+The range and width of `unsigned long`: `ULONG_MAX` is its largest value, 2 to the power `ULONG_WIDTH` minus 1, and
+`ULONG_WIDTH` its bits. The values are the target's.
+
+See: C23 5.2.5.3.2.
+
+[lib/std/libc/limits.cove:109](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L109)
+
+## <a id="LLONG_MIN-LLONG_MAX-LLONG_WIDTH"></a>`LLONG_MIN, LLONG_MAX, LLONG_WIDTH`
+
+```cove
+[[doc(LLONG_MIN, LLONG_MAX, LLONG_WIDTH)]];
+```
+
+The range and width of `long long`: `LLONG_MIN` is its smallest value, `LLONG_MAX` its largest, and `LLONG_WIDTH` its
+bits, the sign bit included. C23 requires two's complement, so `LLONG_MIN` is `-LLONG_MAX - 1`. The values are the
+target's.
+
+See: C23 5.2.5.3.2.
+
+[lib/std/libc/limits.cove:118](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L118)
+
+## <a id="ULLONG_MAX-ULLONG_WIDTH"></a>`ULLONG_MAX, ULLONG_WIDTH`
+
+```cove
+[[doc(ULLONG_MAX, ULLONG_WIDTH)]];
+```
+
+The range and width of `unsigned long long`: `ULLONG_MAX` is its largest value, 2 to the power `ULLONG_WIDTH` minus
+1, and `ULLONG_WIDTH` its bits. The values are the target's.
+
+See: C23 5.2.5.3.2.
+
+[lib/std/libc/limits.cove:126](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L126)
+
+## <a id="FLT_MANT_DIG-DBL_MANT_DIG-LDBL_MANT_DIG"></a>`FLT_MANT_DIG, DBL_MANT_DIG, LDBL_MANT_DIG`
+
+```cove
+[[doc(FLT_MANT_DIG, DBL_MANT_DIG, LDBL_MANT_DIG)]];
+```
+
+For `float`, `double` and `long double`: the digits of the significand, in base `FLT_RADIX`. The values are the
+target's.
+
+See: C23 5.2.5.3.3.
+
+[lib/std/libc/limits.cove:134](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L134)
+
+## <a id="FLT_DIG-DBL_DIG-LDBL_DIG"></a>`FLT_DIG, DBL_DIG, LDBL_DIG`
+
+```cove
+[[doc(FLT_DIG, DBL_DIG, LDBL_DIG)]];
+```
+
+For `float`, `double` and `long double`: the decimal digits that survive a round trip from decimal text to the type
+and back. The values are the target's.
+
+See: C23 5.2.5.3.3.
+
+[lib/std/libc/limits.cove:142](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L142)
+
+## <a id="FLT_DECIMAL_DIG-DBL_DECIMAL_DIG-LDBL_DECIMAL_DIG"></a>`FLT_DECIMAL_DIG, DBL_DECIMAL_DIG, LDBL_DECIMAL_DIG`
+
+```cove
+[[doc(FLT_DECIMAL_DIG, DBL_DECIMAL_DIG, LDBL_DECIMAL_DIG)]];
+```
+
+For `float`, `double` and `long double`: the decimal digits that a value of the type needs to survive a round trip to
+decimal text and back. The values are the target's.
+
+See: C23 5.2.5.3.3.
+
+[lib/std/libc/limits.cove:150](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L150)
+
+## <a id="FLT_EPSILON-DBL_EPSILON-LDBL_EPSILON"></a>`FLT_EPSILON, DBL_EPSILON, LDBL_EPSILON`
+
+```cove
+[[doc(FLT_EPSILON, DBL_EPSILON, LDBL_EPSILON)]];
+```
+
+For `float`, `double` and `long double`: the difference between 1 and the next larger value of the type. The values
+are the target's.
+
+See: C23 5.2.5.3.3.
+
+[lib/std/libc/limits.cove:158](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L158)
+
+## <a id="FLT_MAX-DBL_MAX-LDBL_MAX"></a>`FLT_MAX, DBL_MAX, LDBL_MAX`
+
+```cove
+[[doc(FLT_MAX, DBL_MAX, LDBL_MAX)]];
+```
+
+For `float`, `double` and `long double`: the largest finite value of the type. The values are the target's.
+
+See: C23 5.2.5.3.3.
+
+[lib/std/libc/limits.cove:165](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L165)
+
+## <a id="FLT_MIN-DBL_MIN-LDBL_MIN"></a>`FLT_MIN, DBL_MIN, LDBL_MIN`
+
+```cove
+[[doc(FLT_MIN, DBL_MIN, LDBL_MIN)]];
+```
+
+For `float`, `double` and `long double`: the smallest positive normalized value of the type. The values are the
+target's.
+
+See: C23 5.2.5.3.3.
+
+[lib/std/libc/limits.cove:173](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L173)
+
+## <a id="FLT_TRUE_MIN-DBL_TRUE_MIN-LDBL_TRUE_MIN"></a>`FLT_TRUE_MIN, DBL_TRUE_MIN, LDBL_TRUE_MIN`
+
+```cove
+[[doc(FLT_TRUE_MIN, DBL_TRUE_MIN, LDBL_TRUE_MIN)]];
+```
+
+For `float`, `double` and `long double`: the smallest positive value of the type, subnormal where the type has
+subnormal values. The values are the target's.
+
+See: C23 5.2.5.3.3.
+
+[lib/std/libc/limits.cove:181](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L181)
+
+## <a id="FLT_NORM_MAX-DBL_NORM_MAX-LDBL_NORM_MAX"></a>`FLT_NORM_MAX, DBL_NORM_MAX, LDBL_NORM_MAX`
+
+```cove
+[[doc(FLT_NORM_MAX, DBL_NORM_MAX, LDBL_NORM_MAX)]];
+```
+
+For `float`, `double` and `long double`: the largest normalized value of the type, which equals the `_MAX` macro
+unless the format holds larger values that are not normalized. The values are the target's.
+
+See: C23 5.2.5.3.3.
+
+[lib/std/libc/limits.cove:189](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L189)
+
+## <a id="FLT_MAX_EXP-DBL_MAX_EXP-LDBL_MAX_EXP"></a>`FLT_MAX_EXP, DBL_MAX_EXP, LDBL_MAX_EXP`
+
+```cove
+[[doc(FLT_MAX_EXP, DBL_MAX_EXP, LDBL_MAX_EXP)]];
+```
+
+For `float`, `double` and `long double`: the largest exponent `e` such that `FLT_RADIX` to the power `e - 1` is a
+finite value of the type. The values are the target's.
+
+See: C23 5.2.5.3.3.
+
+[lib/std/libc/limits.cove:197](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L197)
+
+## <a id="FLT_MIN_EXP-DBL_MIN_EXP-LDBL_MIN_EXP"></a>`FLT_MIN_EXP, DBL_MIN_EXP, LDBL_MIN_EXP`
+
+```cove
+[[doc(FLT_MIN_EXP, DBL_MIN_EXP, LDBL_MIN_EXP)]];
+```
+
+For `float`, `double` and `long double`: the smallest exponent `e` such that `FLT_RADIX` to the power `e - 1` is a
+normalized value of the type. The values are the target's.
+
+See: C23 5.2.5.3.3.
+
+[lib/std/libc/limits.cove:205](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L205)
+
+## <a id="FLT_MAX_10_EXP-DBL_MAX_10_EXP-LDBL_MAX_10_EXP"></a>`FLT_MAX_10_EXP, DBL_MAX_10_EXP, LDBL_MAX_10_EXP`
+
+```cove
+[[doc(FLT_MAX_10_EXP, DBL_MAX_10_EXP, LDBL_MAX_10_EXP)]];
+```
+
+For `float`, `double` and `long double`: the largest exponent `e` such that 10 to the power `e` is a finite value of
+the type. The values are the target's.
+
+See: C23 5.2.5.3.3.
+
+[lib/std/libc/limits.cove:213](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L213)
+
+## <a id="FLT_MIN_10_EXP-DBL_MIN_10_EXP-LDBL_MIN_10_EXP"></a>`FLT_MIN_10_EXP, DBL_MIN_10_EXP, LDBL_MIN_10_EXP`
+
+```cove
+[[doc(FLT_MIN_10_EXP, DBL_MIN_10_EXP, LDBL_MIN_10_EXP)]];
+```
+
+For `float`, `double` and `long double`: the smallest exponent `e` such that 10 to the power `e` is a normalized
+value of the type. The values are the target's.
+
+See: C23 5.2.5.3.3.
+
+[lib/std/libc/limits.cove:221](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L221)
+
+## <a id="FLT_HAS_SUBNORM-DBL_HAS_SUBNORM-LDBL_HAS_SUBNORM"></a>`FLT_HAS_SUBNORM, DBL_HAS_SUBNORM, LDBL_HAS_SUBNORM`
+
+```cove
+[[doc(FLT_HAS_SUBNORM, DBL_HAS_SUBNORM, LDBL_HAS_SUBNORM)]];
+```
+
+For `float`, `double` and `long double`: whether the type has subnormal values: 1 when it has, 0 when it has not, -1
+when it cannot be told. C23 marks these obsolescent. The values are the target's.
+
+See: C23 5.2.5.3.3.
+
+[lib/std/libc/limits.cove:229](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L229)
+
+## <a id="BOOL_MAX-BOOL_WIDTH"></a>`BOOL_MAX, BOOL_WIDTH`
+
+```cove
+[[doc(BOOL_MAX, BOOL_WIDTH)]];
+```
+
+The range and width of `bool`: `BOOL_MAX` is 1, its largest value, and `BOOL_WIDTH` is 1, the bits that hold its
+value.
+
+See: C23 5.2.5.3.2.
+
+[lib/std/libc/limits.cove:237](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L237)
+
+## <a id="MB_LEN_MAX"></a>`MB_LEN_MAX`
+
+```cove
+[[doc(MB_LEN_MAX)]];
+```
+
+The most bytes one multibyte character takes, in any locale the C library supports; `MB_CUR_MAX` gives the current
+locale's.
+
+See: C23 5.2.5.3.2.
+
+[lib/std/libc/limits.cove:245](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L245)
+
+## <a id="BITINT_MAXWIDTH"></a>`BITINT_MAXWIDTH`
+
+```cove
+[[doc(BITINT_MAXWIDTH)]];
+```
+
+The largest width `N` that `_BitInt(N)` may have, at least `ULLONG_WIDTH`. The value is the compiler's.
+
+See: C23 5.2.5.3.2.
+
+[lib/std/libc/limits.cove:252](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L252)
+
+## <a id="FLT_RADIX"></a>`FLT_RADIX`
+
+```cove
+[[doc(FLT_RADIX)]];
+```
+
+The base of the exponent of the floating types. The value is the target's.
+
+See: C23 5.2.5.3.3.
+
+[lib/std/libc/limits.cove:259](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L259)
+
+## <a id="FLT_ROUNDS"></a>`FLT_ROUNDS`
+
+```cove
+[[doc(FLT_ROUNDS)]];
+```
+
+The current rounding direction of floating addition: -1 when it cannot be told, 0 toward zero, 1 to nearest, 2 toward
+positive infinity, 3 toward negative infinity. It follows `fesetround`, so it is not a constant.
+
+See: C23 5.2.5.3.3.
+
+[lib/std/libc/limits.cove:267](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L267)
+
+## <a id="FLT_EVAL_METHOD"></a>`FLT_EVAL_METHOD`
+
+```cove
+[[doc(FLT_EVAL_METHOD)]];
+```
+
+How floating operations evaluate: 0 in their own type, 1 `float` and `double` in `double`, 2 every type in
+`long double`, -1 when it cannot be told. The value is the compiler's for the target.
+
+See: C23 5.2.5.3.3.
+
+[lib/std/libc/limits.cove:275](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L275)
+
+## <a id="DECIMAL_DIG"></a>`DECIMAL_DIG`
+
+```cove
+[[doc(DECIMAL_DIG)]];
+```
+
+The decimal digits that a value of the widest floating type needs to survive a round trip to decimal text and back.
+C23 marks it obsolescent: use `LDBL_DECIMAL_DIG`.
+
+See: C23 5.2.5.3.3.
+
+[lib/std/libc/limits.cove:283](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L283)
+
+## <a id="PATH_MAX-NAME_MAX-PIPE_BUF-MAX_CANON-MAX_INPUT"></a>`PATH_MAX, NAME_MAX, PIPE_BUF, MAX_CANON, MAX_INPUT`
+
+```cove
+[[doc(PATH_MAX, NAME_MAX, PIPE_BUF, MAX_CANON, MAX_INPUT), optional]];
+```
+
+POSIX's limits of paths and files. Each is the system's limit where it is the same for every file system; else
+`pathconf` gives a file's.
+
+`PATH_MAX`: the bytes of the longest path a call accepts, its null byte included.
+
+`NAME_MAX`: the bytes of the longest file name, one component of a path, without a null byte.
+
+`PIPE_BUF`: the most bytes that one write to a pipe writes at once, never mixed with other writers' bytes.
+
+`MAX_CANON`: the bytes of the longest line a terminal in canonical mode holds.
+
+`MAX_INPUT`: the bytes a terminal's input queue holds.
+
+See: POSIX.1-2024, limits.h.
+
+[lib/std/libc/limits.cove:301](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L301)
+
+## <a id="HOST_NAME_MAX-LOGIN_NAME_MAX-TTY_NAME_MAX"></a>`HOST_NAME_MAX, LOGIN_NAME_MAX, TTY_NAME_MAX`
+
+```cove
+[[doc(HOST_NAME_MAX, LOGIN_NAME_MAX, TTY_NAME_MAX), optional]];
+```
+
+POSIX's limits of names.
+
+`HOST_NAME_MAX`: the bytes of the longest host name that `gethostname` gives, without its null byte.
+
+`LOGIN_NAME_MAX`: the bytes of the longest login name, its null byte included.
+
+`TTY_NAME_MAX`: the bytes of the longest terminal device name, its null byte included.
+
+See: POSIX.1-2024, limits.h.
+
+[lib/std/libc/limits.cove:314](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L314)
+
+## <a id="NGROUPS_MAX-RTSIG_MAX-SEM_VALUE_MAX-MQ_PRIO_MAX-AIO_PRIO_DELTA_MAX-DELAYTIMER_MAX-PTHREAD_KEYS_MAX-PTHREAD_DESTRUCTOR_ITERATIONS-PTHREAD_STACK_MIN"></a>`NGROUPS_MAX, RTSIG_MAX, SEM_VALUE_MAX, MQ_PRIO_MAX, AIO_PRIO_DELTA_MAX, DELAYTIMER_MAX, PTHREAD_KEYS_MAX, PTHREAD_DESTRUCTOR_ITERATIONS, PTHREAD_STACK_MIN`
+
+```cove
+[[doc(NGROUPS_MAX, RTSIG_MAX, SEM_VALUE_MAX, MQ_PRIO_MAX, AIO_PRIO_DELTA_MAX, DELAYTIMER_MAX, PTHREAD_KEYS_MAX,
+      PTHREAD_DESTRUCTOR_ITERATIONS, PTHREAD_STACK_MIN), optional]];
+```
+
+POSIX's limits of the system's resources. Where glibc defines one, it holds on every Linux system; `sysconf` gives
+the running system's.
+
+`NGROUPS_MAX`: the supplementary group IDs a process may have at once.
+
+`RTSIG_MAX`: the real-time signals, from `SIGRTMIN` to `SIGRTMAX`.
+
+`SEM_VALUE_MAX`: the largest value of a semaphore.
+
+`MQ_PRIO_MAX`: the number of message priorities of a message queue.
+
+`AIO_PRIO_DELTA_MAX`: how far below its own priority a process may lower an asynchronous input or output request.
+
+`DELAYTIMER_MAX`: the most expiries a timer counts for `timer_getoverrun`.
+
+`PTHREAD_KEYS_MAX`: the keys of thread-specific data a process may create.
+
+`PTHREAD_DESTRUCTOR_ITERATIONS`: how often a thread's exit runs the destructors of its thread-specific data again
+when they set new values.
+
+`PTHREAD_STACK_MIN`: the smallest stack, in bytes, that a thread may be given.
+
+See: POSIX.1-2024, limits.h.
+
+[lib/std/libc/limits.cove:341](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L341)
+
+## <a id="BC_BASE_MAX-BC_DIM_MAX-BC_SCALE_MAX-BC_STRING_MAX-CHARCLASS_NAME_MAX-COLL_WEIGHTS_MAX-EXPR_NEST_MAX-LINE_MAX-RE_DUP_MAX"></a>`BC_BASE_MAX, BC_DIM_MAX, BC_SCALE_MAX, BC_STRING_MAX, CHARCLASS_NAME_MAX, COLL_WEIGHTS_MAX, EXPR_NEST_MAX, LINE_MAX, RE_DUP_MAX`
+
+```cove
+[[doc(BC_BASE_MAX, BC_DIM_MAX, BC_SCALE_MAX, BC_STRING_MAX, CHARCLASS_NAME_MAX, COLL_WEIGHTS_MAX, EXPR_NEST_MAX,
+      LINE_MAX, RE_DUP_MAX), optional]];
+```
+
+POSIX's limits of its utilities, as `bc`, `expr`, the text utilities and regular expressions meet them.
+
+`BC_BASE_MAX`: the largest output base of `bc`.
+
+`BC_DIM_MAX`: the elements of an array of `bc`.
+
+`BC_SCALE_MAX`: the largest scale of `bc`.
+
+`BC_STRING_MAX`: the bytes of a string of `bc`.
+
+`CHARCLASS_NAME_MAX`: the bytes of a character class's name.
+
+`COLL_WEIGHTS_MAX`: the weights a collation element may have in a locale.
+
+`EXPR_NEST_MAX`: the parentheses `expr` may nest.
+
+`LINE_MAX`: the bytes of an input line a text utility reads, its newline included.
+
+`RE_DUP_MAX`: the largest count in an interval of a regular expression, as in `a{1,5}`.
+
+See: POSIX.1-2024, limits.h.
+
+[lib/std/libc/limits.cove:367](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L367)
+
+## <a id="SSIZE_MAX"></a>`SSIZE_MAX`
+
+```cove
+[[doc(SSIZE_MAX), optional]];
+```
+
+The largest value of `ssize_t`. See: POSIX.1-2024, limits.h.
+
+[lib/std/libc/limits.cove:370](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L370)
+
+## <a id="XATTR_NAME_MAX-XATTR_SIZE_MAX-XATTR_LIST_MAX"></a>`XATTR_NAME_MAX, XATTR_SIZE_MAX, XATTR_LIST_MAX`
+
+```cove
+[[doc(XATTR_NAME_MAX, XATTR_SIZE_MAX, XATTR_LIST_MAX), optional]];
+```
+
+Linux's limits of extended attributes, in bytes.
+
+`XATTR_NAME_MAX`: the longest name of an attribute.
+
+`XATTR_SIZE_MAX`: the largest value of an attribute.
+
+`XATTR_LIST_MAX`: the longest list of names that `listxattr` gives.
+
+See: Linux's linux/limits.h.
+
+[lib/std/libc/limits.cove:383](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L383)
+
+## <a id="_POSIX_AIO_LISTIO_MAX-_POSIX_AIO_MAX-_POSIX_ARG_MAX-_POSIX_CHILD_MAX-_POSIX_CLOCKRES_MIN-_POSIX_DELAYTIMER_MAX-_POSIX_HOST_NAME_MAX-_POSIX_LINK_MAX-_POSIX_LOGIN_NAME_MAX-_POSIX_MAX_CANON-_POSIX_MAX_INPUT-_POSIX_MQ_OPEN_MAX-_POSIX_MQ_PRIO_MAX-_POSIX_NAME_MAX-_POSIX_NGROUPS_MAX-_POSIX_OPEN_MAX-_POSIX_PATH_MAX-_POSIX_PIPE_BUF-_POSIX_RE_DUP_MAX-_POSIX_RTSIG_MAX-_POSIX_SEM_NSEMS_MAX-_POSIX_SEM_VALUE_MAX-_POSIX_SIGQUEUE_MAX-_POSIX_SSIZE_MAX-_POSIX_STREAM_MAX-_POSIX_SYMLINK_MAX-_POSIX_SYMLOOP_MAX-_POSIX_THREAD_DESTRUCTOR_ITERATIONS-_POSIX_THREAD_KEYS_MAX-_POSIX_THREAD_THREADS_MAX-_POSIX_TIMER_MAX-_POSIX_TTY_NAME_MAX-_POSIX_TZNAME_MAX-_POSIX2_BC_BASE_MAX-_POSIX2_BC_DIM_MAX-_POSIX2_BC_SCALE_MAX-_POSIX2_BC_STRING_MAX-_POSIX2_CHARCLASS_NAME_MAX-_POSIX2_COLL_WEIGHTS_MAX-_POSIX2_EXPR_NEST_MAX-_POSIX2_LINE_MAX-_POSIX2_RE_DUP_MAX"></a>`_POSIX_AIO_LISTIO_MAX, _POSIX_AIO_MAX, _POSIX_ARG_MAX, _POSIX_CHILD_MAX, _POSIX_CLOCKRES_MIN, _POSIX_DELAYTIMER_MAX, _POSIX_HOST_NAME_MAX, _POSIX_LINK_MAX, _POSIX_LOGIN_NAME_MAX, _POSIX_MAX_CANON, _POSIX_MAX_INPUT, _POSIX_MQ_OPEN_MAX, _POSIX_MQ_PRIO_MAX, _POSIX_NAME_MAX, _POSIX_NGROUPS_MAX, _POSIX_OPEN_MAX, _POSIX_PATH_MAX, _POSIX_PIPE_BUF, _POSIX_RE_DUP_MAX, _POSIX_RTSIG_MAX, _POSIX_SEM_NSEMS_MAX, _POSIX_SEM_VALUE_MAX, _POSIX_SIGQUEUE_MAX, _POSIX_SSIZE_MAX, _POSIX_STREAM_MAX, _POSIX_SYMLINK_MAX, _POSIX_SYMLOOP_MAX, _POSIX_THREAD_DESTRUCTOR_ITERATIONS, _POSIX_THREAD_KEYS_MAX, _POSIX_THREAD_THREADS_MAX, _POSIX_TIMER_MAX, _POSIX_TTY_NAME_MAX, _POSIX_TZNAME_MAX, _POSIX2_BC_BASE_MAX, _POSIX2_BC_DIM_MAX, _POSIX2_BC_SCALE_MAX, _POSIX2_BC_STRING_MAX, _POSIX2_CHARCLASS_NAME_MAX, _POSIX2_COLL_WEIGHTS_MAX, _POSIX2_EXPR_NEST_MAX, _POSIX2_LINE_MAX, _POSIX2_RE_DUP_MAX`
+
+```cove
+[[doc(_POSIX_AIO_LISTIO_MAX, _POSIX_AIO_MAX, _POSIX_ARG_MAX, _POSIX_CHILD_MAX, _POSIX_CLOCKRES_MIN,
+      _POSIX_DELAYTIMER_MAX, _POSIX_HOST_NAME_MAX, _POSIX_LINK_MAX, _POSIX_LOGIN_NAME_MAX, _POSIX_MAX_CANON,
+      _POSIX_MAX_INPUT, _POSIX_MQ_OPEN_MAX, _POSIX_MQ_PRIO_MAX, _POSIX_NAME_MAX, _POSIX_NGROUPS_MAX, _POSIX_OPEN_MAX,
+      _POSIX_PATH_MAX, _POSIX_PIPE_BUF, _POSIX_RE_DUP_MAX, _POSIX_RTSIG_MAX, _POSIX_SEM_NSEMS_MAX, _POSIX_SEM_VALUE_MAX,
+      _POSIX_SIGQUEUE_MAX, _POSIX_SSIZE_MAX, _POSIX_STREAM_MAX, _POSIX_SYMLINK_MAX, _POSIX_SYMLOOP_MAX,
+      _POSIX_THREAD_DESTRUCTOR_ITERATIONS, _POSIX_THREAD_KEYS_MAX, _POSIX_THREAD_THREADS_MAX, _POSIX_TIMER_MAX,
+      _POSIX_TTY_NAME_MAX, _POSIX_TZNAME_MAX, _POSIX2_BC_BASE_MAX, _POSIX2_BC_DIM_MAX, _POSIX2_BC_SCALE_MAX,
+      _POSIX2_BC_STRING_MAX, _POSIX2_CHARCLASS_NAME_MAX, _POSIX2_COLL_WEIGHTS_MAX, _POSIX2_EXPR_NEST_MAX,
+      _POSIX2_LINE_MAX, _POSIX2_RE_DUP_MAX), optional]];
+```
+
+The least values POSIX.1-2024 lets a system give its limits. Each is the smallest value that its limit may have on
+any conforming system, so a program that stays within it is portable: `PATH_MAX` is at least `_POSIX_PATH_MAX`,
+256, and `LINE_MAX` at least `_POSIX2_LINE_MAX`, 2048. The limit is mostly the name without its prefix, with
+`PTHREAD_` for the thread ones; the system's own value, often larger, is that macro or `sysconf`'s answer.
+`_POSIX_CLOCKRES_MIN` is the other way round: the coarsest resolution, 20,000,000 nanoseconds, that `CLOCK_REALTIME`
+may have.
+
+See: POSIX.1-2024, limits.h.
+
+[lib/std/libc/limits.cove:395](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L395)

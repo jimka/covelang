@@ -26,3 +26,26 @@ It passes on:
 ```cove
 export c "assert.h";
 ```
+
+## <a id="assert"></a>`assert`
+
+```cove
+[[doc(assert)]];
+```
+
+Checks a condition that the program relies on. When `expression` compares equal to 0, it writes a message to `stderr`
+and calls `abort`. The message names the expression, the source file, the line and the function. When the macro
+`NDEBUG` is defined where the header is read, `assert` checks nothing and does not evaluate its argument. A project's
+release build defines `NDEBUG` by default.
+
+Parameters:
+
+- `expression`: a scalar expression that should not be 0. Without `NDEBUG` it is evaluated once, so a side effect in
+it happens only in debug builds.
+
+Cost:  
+One test and a branch without `NDEBUG`; nothing with it. A failure costs the write and the abort.
+
+See: C23 7.2.2.1.
+
+[lib/std/libc/assert.cove:43](https://github.com/jimka/covelang/blob/main/lib/std/libc/assert.cove#L43)
