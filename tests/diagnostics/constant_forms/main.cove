@@ -60,3 +60,17 @@ int c18 = 'é';
 int c19 = u8'\u0080';
 int c20 = u8'\U00000080';
 int c21 = u8'ab';
+double f21 = 0xp1;
+double f22 = 0x.p1;
+int c22 = u8'\u';
+int c23 = '\u';
+int c24 = u8'\U12';
+int c25 = '\\u';
+int c26 = '\
+';
+int c27 = 'a\
+';
+int c28 = 'a\
+b';
+int c29 = '\u00e';
+int c30 = u8'\U0000004';

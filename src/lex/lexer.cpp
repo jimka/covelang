@@ -589,7 +589,7 @@ bool integer_constant(std::string_view text) {
 /**
  * True for C23 6.4.4.2's floating constants, `text` being a number token: decimal digits with a `.` or an `e`
  * exponent, or hexadecimal ones with a `p` exponent, `'` between two digits, then `f` or `l` in either case. An
- * exponent has decimal digits after an optional sign; a decimal constant needs a digit before or after its `.`.
+ * exponent has decimal digits after an optional sign; a constant of either base needs a digit before or after `.`.
  */
 bool floating_constant(std::string_view text) {
     bool hex = hexadecimal(text);
@@ -612,7 +612,7 @@ bool floating_constant(std::string_view text) {
     }
 
     std::string_view suffix = text.substr(end);
-    bool form = hex ? exponent : significand && (point || exponent);
+    bool form = significand && (hex ? exponent : point || exponent);
 
     return form && (suffix.empty() || (suffix.size() == 1 && suffix.find_first_of("fFlL") == 0));
 }
@@ -627,7 +627,7 @@ constexpr size_t LONG_NAME_DIGITS = 8;
 /**
  * True if `body`, the text between a character constant's quotes, never empty, is one character: a byte other than
  * `\`, or `\` and one of C23's escape sequences (6.4.4.5): up to three octal digits, `x` and hexadecimal digits, `u`
- * and four hexadecimal digits, `U` and eight, or one byte that is not a newline.
+ * and four hexadecimal digits, `U` and eight, or one other byte.
  */
 bool one_character(std::string_view body) {
     if (body[0] != '\\') {
@@ -637,7 +637,7 @@ bool one_character(std::string_view body) {
     std::string_view escape = body.substr(1);  // after the backslash
 
     if (escape.size() <= 1) {
-        return escape.size() == 1 && escape[0] != '\n';
+        return escape.size() == 1;
     }
 
     std::string_view digits = escape.substr(1);
@@ -691,9 +691,33 @@ bool beyond_ascii(std::string_view text) {
     return false;
 }
 
+/**
+ * True if the character constant `text` holds a universal character name of too few digits, a `\u` with fewer than
+ * four hexadecimal digits or a `\U` with fewer than eight (C23 6.4.3). The search goes on two bytes past each
+ * backslash, so the escaped byte of `\\` is never read as one.
+ */
+bool short_universal_name(std::string_view text) {
+    for (size_t at = text.find('\\'); at != std::string_view::npos; at = text.find('\\', at + 2)) {
+        char letter = text[at + 1];  // a token never ends in a backslash: the closing `'` follows
+        size_t count = letter == 'u' ? SHORT_NAME_DIGITS : letter == 'U' ? LONG_NAME_DIGITS : 0;
+        std::string_view digits = text.substr(at + 2, count);  // a short name's run into the closing `'`
+
+        if (digits.size() < count || !std::ranges::all_of(digits, is_hex_digit)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 /** The error for a literal token that the supported C leaves out, else "" (spec 2.4, 7.1). */
 std::string literal_error(const Token &token) {
     std::string text(token.text);
+
+    // C joins a backslash-newline's lines before anything else (C23 5.1.1.2); `lex_quoted` has reported it.
+    for (size_t at = text.find("\\\n"); at != std::string::npos; at = text.find("\\\n", at)) {
+        text.erase(at, 2);
+    }
 
     if (token.kind == TokenKind::Number) {
         bool floating = is_floating_constant(text);
@@ -708,6 +732,11 @@ std::string literal_error(const Token &token) {
                                        "'(_Float16)1.0' (spec 7.1)"
                         : "'" + text + "' is not an integer constant Cove reads: the digits of its base, then a suffix "
                                        "'u', 'l', 'll', 'wb' or 'uwb' in either case (spec 7.1)";
+    }
+
+    if (token.kind == TokenKind::CharLiteral && short_universal_name(text)) {
+        return "'" + text + "' has a universal character name of too few digits: write 4 hexadecimal digits after "
+                            "'\\u' and 8 after '\\U' (spec 7.1)";
     }
 
     // C23 6.4.4.5: a `u8` character constant holds one UTF-8 code unit.
