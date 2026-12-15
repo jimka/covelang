@@ -1,0 +1,728 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::os's API (docs/std/os.md): starting programs, waiting for them, signals, exec and fork, the environment and
+// the processor count. The programs are /bin/sh and sleep, which run natively under QEMU too; never the test binary,
+// which would need binfmt_misc there. Each test runs in a process of its own, so its children, its environment and
+// its current directory are its own. Files live in a directory from make_temp_dir, which remove_all removes.
+import std::types { size_t };
+import std::os { Str, String };
+import std::io;
+import std::fs;
+import std::path;
+import std::error;
+import std::mem;
+import std::string;
+import std::slice { Slice };
+import std::libc::errno;
+import std::libc::io as cio;    // snprintf; `as`, since std::io binds `io`
+import std::posix::unistd;
+import std::posix::stat;
+import std::posix::fcntl;
+import std::test;
+
+/**
+ * A new temporary directory for one test; the test stops if it cannot be made. The caller removes it and frees the
+ * path.
+ *
+ * Returns:
+ * - `String`: the directory's path.
+ */
+static String test_dir() {
+    String d, os::Error e = fs::make_temp_dir("cove-os-test-");
+    test::succeeded(e);
+
+    return d;
+}
+
+/**
+ * A path under a directory: `dir`, a `/` and `name`; the test stops if it cannot be made. The caller frees it.
+ *
+ * Parameters:
+ * - `dir`: the directory.
+ * - `name`: the relative path under it.
+ *
+ * Returns:
+ * - `String`: the joined path.
+ */
+static String under(Str dir, Str name) {
+    String out, os::Error e = String::from(dir);
+    test::succeeded(e);
+    test::succeeded(path::join(&out, name));
+
+    return out;
+}
+
+/**
+ * Writes a file under a directory with the given permission bits; the test stops if it cannot. The caller frees the
+ * path.
+ *
+ * Parameters:
+ * - `dir`: the directory.
+ * - `name`: the file's name.
+ * - `bytes`: its contents.
+ * - `mode`: its permission bits, such as 0755 for a program.
+ *
+ * Returns:
+ * - `String`: the file's path.
+ */
+static String file_under(Str dir, Str name, Str bytes, int mode) {
+    String file = under(dir, name);
+    test::succeeded(fs::write_file(file.as_str(), bytes));
+    test::require(stat::chmod(file.data(), (mode_t)mode) == 0);
+
+    return file;
+}
+
+/**
+ * Makes a directory under another; the test stops if it cannot. The caller frees the path.
+ *
+ * Parameters:
+ * - `dir`: the directory.
+ * - `name`: the new directory's name.
+ *
+ * Returns:
+ * - `String`: the new directory's path.
+ */
+static String dir_under(Str dir, Str name) {
+    String made = under(dir, name);
+    test::succeeded(fs::create_dir(made.as_str()));
+
+    return made;
+}
+
+/**
+ * Runs a shell command and returns how it ended; the test stops if it cannot be run.
+ *
+ * Parameters:
+ * - `command`: the command, for `/bin/sh -c`.
+ * - `redirects`: the child's redirections, or null.
+ *
+ * Returns:
+ * - `os::Status`: how the shell ended.
+ */
+static os::Status shell(Str command, const os::Redirects *redirects) {
+    Str args[] = { "/bin/sh", "-c", command };
+    os::Status status, os::Error e = os::run(args, redirects);
+    test::succeeded(e);
+
+    return status;
+}
+
+/**
+ * Whether a descriptor is close-on-exec.
+ *
+ * Parameters:
+ * - `fd`: the descriptor.
+ *
+ * Returns:
+ * - `bool`: true when `FD_CLOEXEC` is set.
+ */
+static bool closes_on_exec(int fd) {
+    int flags = fcntl::fcntl(fd, F_GETFD);
+
+    return flags >= 0 && (flags & FD_CLOEXEC) != 0;
+}
+
+[[test]] void zero_values_are_no_child_and_an_exit_with_0() {
+    os::Status status = {};
+    test::check(status.success());
+    test::equal<int>(status.code(), 0);
+    test::equal<int>(status.signal(), 0);
+
+    os::Child none = {};
+    test::equal<int>(none.id(), 0);
+    _, os::Error e = none.wait();
+    test::check(e.is(ECHILD, error::ERRNO));
+    _, bool ended, os::Error try_e = none.try_wait();
+    test::check(!ended);
+    test::check(try_e.is(ECHILD, error::ERRNO));
+    test::check(none.send_signal(os::SIGTERM).is(ESRCH, error::ERRNO));
+}
+
+[[test]] void run_reports_exit_codes() {
+    Str failing[] = { "sh", "-c", "exit 3" };
+    os::Status status, os::Error e = os::run(failing);
+    test::succeeded(e);
+    test::equal<int>(status.code(), 3);
+    test::check(!status.success());
+    test::equal<int>(status.signal(), 0);
+
+    test::check(shell("exit 0", nullptr).success());
+}
+
+[[test]] void run_reports_signals_as_the_shell_does() {
+    os::Status killed = shell("kill -KILL $$", nullptr);
+    test::equal<int>(killed.signal(), os::SIGKILL);
+    test::equal<int>(killed.code(), 137);
+    test::check(!killed.success());
+
+    os::Status aborted = shell("kill -ABRT $$", nullptr);
+    test::equal<int>(aborted.signal(), os::SIGABRT);
+    test::equal<int>(aborted.code(), 134);
+}
+
+[[test]] void redirects_act_in_order() {
+    String d = test_dir();
+    defer d.free();
+    defer (void)fs::remove_all(d.as_str());    // a test directory left behind fails no test
+    Str both = "echo out; echo err >&2";
+
+    struct {
+        Str name;          // the file's name in the test directory
+        bool errors;       // whether errors go to the file too
+        bool to_output;    // whether errors go to descriptor 1, after output went to the file
+        Str expected;      // what the file holds
+    } cases[] = {
+        { "both", true, false, "out\nerr\n" },
+        { "output", false, false, "out\n" },
+        { "dup", false, true, "out\nerr\n" },
+    };
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        String file = under(d.as_str(), cases[i].name);
+        defer file.free();
+        io::Fd fd, os::Error e = fs::open(file.as_str(), io::WRITE);
+        test::succeeded(e);
+        defer (void)fd.close();    // a descriptor left open fails no test
+
+        os::Redirects to = { .output = fd };
+        to.errors = cases[i].errors ? fd : cases[i].to_output ? io::Fd::from_raw(1) : (io::Fd){};
+        test::check(shell(both, &to).success());
+
+        String text, os::Error read_e = fs::read_file(file.as_str());
+        defer text.free();
+        test::succeeded(read_e);
+        test::equal_text(text.as_str(), cases[i].expected);
+    }
+}
+
+[[test]] void input_comes_from_its_redirect() {
+    String d = test_dir();
+    defer d.free();
+    defer (void)fs::remove_all(d.as_str());    // a test directory left behind fails no test
+    String file = file_under(d.as_str(), "in", "abc\n", 0644);
+    defer file.free();
+    io::Fd fd, os::Error e = fs::open(file.as_str(), io::READ);
+    test::succeeded(e);
+    defer (void)fd.close();    // a descriptor left open fails no test
+
+    os::Redirects from = { .input = fd };
+    test::equal<int>(shell("read x; [ \"$x\" = abc ]", &from).code(), 0);
+}
+
+[[test]] void only_descriptors_0_1_and_2_reach_the_child() {
+    int n = fcntl::open("/dev/null", O_RDONLY);    // not close-on-exec
+    test::require(n > 2);
+    defer (void)unistd::close(n);    // a descriptor left open fails no test
+    test::check(!closes_on_exec(n));
+
+    char script[64];    // room for the command and a descriptor's digits
+    cio::snprintf(script, sizeof(script), "[ ! -e /dev/fd/%d ]", n);
+    test::equal<int>(shell(string::view(script), nullptr).code(), 0);
+    test::equal<int>(shell("[ -e /dev/fd/2 ]", nullptr).code(), 0);    // the shell sees its open descriptors
+}
+
+[[test]] void spawn_rejects_what_it_cannot_run_and_starts_nothing() {
+    os::Child none, os::Error e = os::spawn((Slice<const Str>){});
+    test::check(e.is(EINVAL, error::ERRNO));
+    test::equal<int>(none.id(), 0);
+
+    Str null_arg[] = { "sh", "a\0b" };
+    os::Child c1, os::Error e1 = os::spawn(null_arg);
+    test::check(e1.is(error::NULL_BYTE, error::STD));
+    test::equal<int>(c1.id(), 0);
+
+    Str null_name[] = { "a\0b" };
+    os::Child c2, os::Error e2 = os::spawn(null_name);
+    test::check(e2.is(error::INVALID_PATH, error::STD));
+    test::equal<int>(c2.id(), 0);
+
+    Str sh[] = { "sh" };
+    os::Child c3, os::Error e3 = os::spawn(sh, .alloc = &mem::failing);
+    test::check(e3.is(error::OUT_OF_MEMORY, error::STD));
+    test::equal<int>(c3.id(), 0);
+
+    _, _, _, os::Error none_left = os::try_wait_any();
+    test::check(none_left.is(ECHILD, error::ERRNO));
+}
+
+[[test]] void spawn_reports_missing_and_forbidden_programs() {
+    String d = test_dir();
+    defer d.free();
+    defer (void)fs::remove_all(d.as_str());    // a test directory left behind fails no test
+    String plain = file_under(d.as_str(), "plain", "exit 0\n", 0644);
+    defer plain.free();
+
+    Str missing[] = { "cove-no-such-program" };
+    os::Child c1, os::Error e1 = os::spawn(missing);
+    test::check(e1.is(ENOENT, error::ERRNO));
+    test::equal<int>(c1.id(), 0);
+
+    Str missing_path[] = { "/nonexistent/x" };
+    _, os::Error e2 = os::spawn(missing_path);
+    test::check(e2.is(ENOENT, error::ERRNO));
+
+    Str not_executable[] = { plain.as_str() };
+    _, os::Error e3 = os::spawn(not_executable);
+    test::check(e3.is(EACCES, error::ERRNO));
+
+    Str directory[] = { "/" };
+    _, os::Error e4 = os::spawn(directory);
+    test::check(e4.is(EACCES, error::ERRNO));
+
+    Str empty[] = { "" };
+    _, os::Error e5 = os::spawn(empty);
+    test::check(e5.is(ENOENT, error::ERRNO));
+}
+
+[[test]] void a_script_runs_by_its_path() {
+    String d = test_dir();
+    defer d.free();
+    defer (void)fs::remove_all(d.as_str());    // a test directory left behind fails no test
+    String script = file_under(d.as_str(), "script", "#!/bin/sh\nexit 6\n", 0755);
+    defer script.free();
+
+    Str args[] = { script.as_str() };
+    os::Status status, os::Error e = os::run(args);
+    test::succeeded(e);
+    test::equal<int>(status.code(), 6);
+}
+
+[[test]] void find_program_searches_path() {
+    String sh, os::Error e = os::find_program("sh");
+    defer sh.free();
+    test::succeeded(e);
+    test::check(sh.as_str().ends_with("/sh"));
+
+    String d = test_dir();
+    defer d.free();
+    defer (void)fs::remove_all(d.as_str());    // a test directory left behind fails no test
+    String d1 = dir_under(d.as_str(), "d1");
+    defer d1.free();
+    String d2 = dir_under(d.as_str(), "d2");
+    defer d2.free();
+    String denied = file_under(d1.as_str(), "prog", "#!/bin/sh\nexit 0\n", 0644);
+    defer denied.free();
+    String prog = file_under(d2.as_str(), "prog", "#!/bin/sh\nexit 5\n", 0755);
+    defer prog.free();
+
+    String both, os::Error both_e = String::from(d1.as_str());
+    defer both.free();
+    test::succeeded(both_e);
+    test::succeeded(both.append(":"));
+    test::succeeded(both.append(d2.as_str()));
+    test::succeeded(os::set_env("PATH", both.as_str()));
+    String found, os::Error found_e = os::find_program("prog");
+    defer found.free();
+    test::succeeded(found_e);
+    test::equal_text(found.as_str(), prog.as_str());
+    Str args[] = { "prog" };
+    os::Status status, os::Error run_e = os::run(args);
+    test::succeeded(run_e);
+    test::equal<int>(status.code(), 5);
+
+    test::succeeded(os::set_env("PATH", d1.as_str()));
+    String none, os::Error denied_e = os::find_program("prog");
+    test::check(denied_e.is(EACCES, error::ERRNO));
+    test::equal<size_t>(none.len(), 0);
+
+    String gone = under(d2.as_str(), "missing");
+    defer gone.free();
+    test::succeeded(os::set_env("PATH", gone.as_str()));
+    _, os::Error missing_e = os::find_program("prog");
+    test::check(missing_e.is(ENOENT, error::ERRNO));
+}
+
+/**
+ * Sets `PATH` to two entries; the test stops if it cannot.
+ *
+ * Parameters:
+ * - `first`: the first entry.
+ * - `second`: the second entry.
+ */
+static void set_path(Str first, Str second) {
+    String both, os::Error e = String::from(first);
+    defer both.free();
+    test::succeeded(e);
+    test::succeeded(both.append(":"));
+    test::succeeded(both.append(second));
+    test::succeeded(os::set_env("PATH", both.as_str()));
+}
+
+[[test]] void the_search_goes_on_past_enotdir_and_stops_at_eloop() {
+    String d = test_dir();
+    defer d.free();
+    defer (void)fs::remove_all(d.as_str());    // a test directory left behind fails no test
+    String file = file_under(d.as_str(), "file", "", 0644);
+    defer file.free();
+    String looped = dir_under(d.as_str(), "looped");
+    defer looped.free();
+    String loop = under(looped.as_str(), "prog");
+    defer loop.free();
+    test::require(unistd::symlink("prog", loop.data()) == 0);    // a link to itself: ELOOP
+    String bin = dir_under(d.as_str(), "bin");
+    defer bin.free();
+    String prog = file_under(bin.as_str(), "prog", "#!/bin/sh\nexit 0\n", 0755);
+    defer prog.free();
+
+    set_path(file.as_str(), bin.as_str());    // file/prog is ENOTDIR, which the search goes past
+    String found, os::Error e = os::find_program("prog");
+    defer found.free();
+    test::succeeded(e);
+    test::equal_text(found.as_str(), prog.as_str());
+
+    set_path(looped.as_str(), bin.as_str());    // looped/prog is ELOOP, which ends the search
+    String none, os::Error loop_e = os::find_program("prog");
+    test::check(loop_e.is(ELOOP, error::ERRNO));
+    test::equal<size_t>(none.len(), 0);
+}
+
+[[test]] void an_empty_path_entry_is_the_current_directory() {
+    String d = test_dir();
+    defer d.free();
+    defer (void)fs::remove_all(d.as_str());    // a test directory left behind fails no test
+    String prog = file_under(d.as_str(), "prog", "#!/bin/sh\nexit 0\n", 0755);
+    defer prog.free();
+    String back, os::Error cwd_e = fs::current_dir();
+    defer back.free();
+    test::succeeded(cwd_e);
+    test::succeeded(fs::set_current_dir(d.as_str()));
+    defer (void)fs::set_current_dir(back.as_str());    // the test's own process; restored for the tests' shape
+
+    Str paths[] = { "", ":/nonexistent" };
+
+    for (size_t i = 0; i < sizeof(paths) / sizeof(paths[0]); i++) {
+        test::succeeded(os::set_env("PATH", paths[i]));
+        String found, os::Error e = os::find_program("prog");
+        defer found.free();
+        test::succeeded(e);
+        test::equal_text(found.as_str(), "./prog");
+    }
+}
+
+[[test]] void an_unset_path_searches_bin_and_usr_bin() {
+    test::succeeded(os::unset_env("PATH"));
+    String found, os::Error e = os::find_program("sh");
+    defer found.free();
+    test::succeeded(e);
+    test::equal_text(found.as_str(), "/bin/sh");
+}
+
+[[test]] void find_program_fails_without_memory_for_a_long_path() {
+    String d = test_dir();
+    defer d.free();
+    defer (void)fs::remove_all(d.as_str());    // a test directory left behind fails no test
+    String prog = file_under(d.as_str(), "a-program-with-a-long-name", "#!/bin/sh\n", 0755);
+    defer prog.free();
+
+    String found, os::Error e = os::find_program(prog.as_str(), &mem::failing);
+    test::check(e.is(error::OUT_OF_MEMORY, error::STD));
+    test::equal<size_t>(found.len(), 0);
+}
+
+[[test]] void try_wait_any_without_children_is_echild() {
+    os::Child child, os::Status status, bool ended, os::Error e = os::try_wait_any();
+    test::check(!ended);
+    test::check(e.is(ECHILD, error::ERRNO));
+    test::equal<int>(child.id(), 0);
+    test::check(status.success());
+}
+
+[[test]] void wait_any_gives_each_child_once() {
+    Str four[] = { "sh", "-c", "exit 4" };
+    Str five[] = { "sh", "-c", "exit 5" };
+    os::Child c4, os::Error e4 = os::spawn(four);
+    test::succeeded(e4);
+    os::Child c5, os::Error e5 = os::spawn(five);
+    test::succeeded(e5);
+
+    int seen = 0;    // the children waited for, as the bits 1 for c4 and 2 for c5
+
+    for (int i = 0; i < 2; i++) {
+        os::Child child, os::Status status, os::Error e = os::wait_any();
+        test::succeeded(e);
+        test::check(child.id() == c4.id() || child.id() == c5.id());
+        test::equal<int>(status.code(), child.id() == c4.id() ? 4 : 5);
+        seen |= child.id() == c4.id() ? 1 : 2;
+    }
+
+    test::equal<int>(seen, 3);
+
+    _, _, os::Error none = os::wait_any();
+    test::check(none.is(ECHILD, error::ERRNO));
+}
+
+[[test]] void a_running_child_is_signalled_and_waited_for() {
+    Str args[] = { "sleep", "60" };
+    os::Child sleeper, os::Error e = os::spawn(args);
+    test::succeeded(e);
+    // Stop the sleeper on every path the test returns by: the checks below use check, not succeeded or require,
+    // which end the test's process at once. Once waited for, it is {}, so that no reused process id gets the signal.
+    defer (void)sleeper.wait();
+    defer (void)sleeper.send_signal(os::SIGKILL);
+
+    _, bool ended, os::Error try_e = sleeper.try_wait();
+    test::check(!try_e.failed());
+    test::check(!ended);
+    _, _, bool any_ended, os::Error any_e = os::try_wait_any();
+    test::check(!any_e.failed());
+    test::check(!any_ended);
+
+    test::check(!sleeper.send_signal(os::SIGTERM).failed());
+    os::Status status, os::Error wait_e = sleeper.wait();
+    test::check(!wait_e.failed());
+    test::equal<int>(status.signal(), os::SIGTERM);
+    os::Child waited = sleeper;
+    sleeper = (os::Child){};
+    _, os::Error again = waited.wait();
+    test::check(again.is(ECHILD, error::ERRNO));
+}
+
+[[test]] void signal_text_is_strsignal_s() {
+    test::equal_text(os::signal_text(os::SIGKILL), "Killed");
+}
+
+[[test]] void fork_gives_the_new_process_no_child() {
+    os::Child child, os::Error e = os::fork();
+    test::succeeded(e);
+
+    if (child.id() == 0) {
+        unistd::_exit(3);
+    }
+
+    os::Status status, os::Error wait_e = child.wait();
+    test::succeeded(wait_e);
+    test::equal<int>(status.code(), 3);
+
+    os::Child exiting, os::Error exiting_e = os::fork();
+    test::succeeded(exiting_e);
+
+    if (exiting.id() == 0) {
+        os::exit(4);
+    }
+
+    os::Status exited, os::Error exited_e = exiting.wait();
+    test::succeeded(exited_e);
+    test::equal<int>(exited.code(), 4);
+}
+
+/**
+ * Forks a child that runs a program by its descriptor with `os::exec`, and waits for it; the child exits with 100 if
+ * `exec` fails.
+ *
+ * Parameters:
+ * - `program`: the program's path, opened with `fs::open`, close-on-exec.
+ * - `args`: the program's arguments.
+ *
+ * Returns:
+ * - `os::Status`: how the child ended.
+ */
+static os::Status exec_in_child(Str program, Slice<const Str> args) {
+    io::Fd fd, os::Error e = fs::open(program, io::READ);
+    test::succeeded(e);
+    defer (void)fd.close();    // a descriptor left open fails no test
+    test::check(closes_on_exec(fd.raw()));
+    os::Child child, os::Error fork_e = os::fork();
+    test::succeeded(fork_e);
+
+    if (child.id() == 0) {
+        (void)os::exec(fd, args);    // returns only on failure, which the exit code reports
+        unistd::_exit(100);
+    }
+
+    os::Status status, os::Error wait_e = child.wait();
+    test::succeeded(wait_e);
+
+    return status;
+}
+
+/**
+ * Opens a file under a directory for writing through C's stream, which buffers what is written; the test stops if it
+ * cannot. The caller closes the stream and frees the path.
+ *
+ * Parameters:
+ * - `dir`: the directory.
+ * - `name`: the file's name.
+ *
+ * Returns:
+ * - `io::File *`: the stream.
+ * - `String`: the file's path.
+ */
+static (io::File *, String) buffered_file(Str dir, Str name) {
+    String file = under(dir, name);
+    io::File *stream, os::Error e = io::open_file(file.as_str(), io::WRITE);
+    test::succeeded(e);
+
+    return stream, file;
+}
+
+/**
+ * Reads a file and compares it with what it should hold; the test stops if it cannot be read.
+ *
+ * Parameters:
+ * - `path`: the file's path.
+ * - `expected`: what it should hold.
+ */
+static void holds(Str path, Str expected) {
+    String text, os::Error e = fs::read_file(path);
+    defer text.free();
+    test::succeeded(e);
+    test::equal_text(text.as_str(), expected);
+}
+
+[[test]] void spawn_fork_and_exec_flush_c_streams_first() {
+    String d = test_dir();
+    defer d.free();
+    defer (void)fs::remove_all(d.as_str());    // a test directory left behind fails no test
+
+    // spawn: the child appends after the bytes this process wrote; unflushed, they would land on top of its line.
+    io::File *spawned, String spawned_path = buffered_file(d.as_str(), "spawned");
+    defer spawned_path.free();
+    spawned.write("a");
+    Str append[] = { "sh", "-c", "echo b >> \"$0\"", spawned_path.as_str() };
+    os::Status status, os::Error e = os::run(append);
+    test::succeeded(e);
+    test::check(status.success());
+    test::succeeded(spawned.close());
+    holds(spawned_path.as_str(), "ab\n");
+
+    // fork: a child that ends with exit flushes its copy of the stream; unflushed, the bytes would be written twice.
+    io::File *forked, String forked_path = buffered_file(d.as_str(), "forked");
+    defer forked_path.free();
+    forked.write("a");
+    os::Child child, os::Error fork_e = os::fork();
+    test::succeeded(fork_e);
+
+    if (child.id() == 0) {
+        os::exit(0);
+    }
+
+    _, os::Error wait_e = child.wait();
+    test::succeeded(wait_e);
+    test::succeeded(forked.close());
+    holds(forked_path.as_str(), "a");
+
+    // exec: what a child wrote before replacing itself reaches the file; unflushed, it would be lost.
+    io::File *execed, String execed_path = buffered_file(d.as_str(), "execed");
+    defer execed_path.free();
+    io::Fd sh, os::Error open_e = fs::open("/bin/sh", io::READ);
+    test::succeeded(open_e);
+    defer (void)sh.close();    // a descriptor left open fails no test
+    os::Child replaced, os::Error replace_e = os::fork();
+    test::succeeded(replace_e);
+
+    if (replaced.id() == 0) {
+        execed.write("a");
+        Str args[] = { "sh", "-c", "exit 0" };
+        (void)os::exec(sh, args);    // returns only on failure, which the exit code reports
+        unistd::_exit(100);
+    }
+
+    os::Status replaced_status, os::Error replaced_e = replaced.wait();
+    test::succeeded(replaced_e);
+    test::equal<int>(replaced_status.code(), 0);
+    test::succeeded(execed.close());
+    holds(execed_path.as_str(), "a");
+}
+
+[[test]] void exec_runs_a_program_by_its_descriptor() {
+    Str args[] = { "sh", "-c", "exit 7" };
+    test::equal<int>(exec_in_child("/bin/sh", args).code(), 7);
+}
+
+[[test]] void exec_runs_a_close_on_exec_script_through_its_interpreter() {
+    String d = test_dir();
+    defer d.free();
+    defer (void)fs::remove_all(d.as_str());    // a test directory left behind fails no test
+    String script = file_under(d.as_str(), "script", "#!/bin/sh\nexit 9\n", 0755);
+    defer script.free();
+
+    Str args[] = { "script" };
+    test::equal<int>(exec_in_child(script.as_str(), args).code(), 9);
+}
+
+[[test]] void exec_failures_return_and_keep_close_on_exec() {
+    String d = test_dir();
+    defer d.free();
+    defer (void)fs::remove_all(d.as_str());    // a test directory left behind fails no test
+    String plain = file_under(d.as_str(), "plain", "exit 0\n", 0644);
+    defer plain.free();
+    String orphan = file_under(d.as_str(), "orphan", "#!/nonexistent/interpreter\n", 0755);
+    defer orphan.free();
+
+    io::Fd fd, os::Error e = fs::open(plain.as_str(), io::READ);
+    test::succeeded(e);
+    defer (void)fd.close();    // a descriptor left open fails no test
+    Str args[] = { "plain" };
+    test::check(os::exec(fd, args).is(EACCES, error::ERRNO));
+    test::check(os::exec(fd, (Slice<const Str>){}).is(EINVAL, error::ERRNO));
+
+    // The interpreter is missing, so both tries fail with ENOENT, and the flag the retry cleared comes back.
+    io::Fd script, os::Error script_e = fs::open(orphan.as_str(), io::READ);
+    test::succeeded(script_e);
+    defer (void)script.close();    // a descriptor left open fails no test
+    test::check(os::exec(script, args).is(ENOENT, error::ERRNO));
+    test::check(closes_on_exec(script.raw()));
+}
+
+[[test]] void env_reads_variables_in_place() {
+    test::succeeded(os::set_env("COVE_OS_TEST", "/home/a"));
+    test::succeeded(os::set_env("COVE_OS_EMPTY", ""));
+
+    struct {
+        Str name;        // the variable asked for
+        Str value;       // the value env gives
+        bool set;        // whether env finds it
+    } cases[] = {
+        { "COVE_OS_TEST", "/home/a", true },
+        { "COVE_OS_EMPTY", "", true },
+        { "COVE_OS_UNSET", "", false },
+        { "COVE_OS", "", false },
+        { "", "", false },
+        { "COVE_OS_TEST=/home", "", false },
+        { "COVE_OS_TEST\0", "", false },
+    };
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        Str value, bool set = os::env(cases[i].name);
+        test::checkf(set == cases[i].set, "case %zu", i);
+        test::equal_text(value, cases[i].value);
+    }
+
+    test::succeeded(os::set_env("COVE_OS_TEST", "a=b"));
+    Str changed, bool still = os::env("COVE_OS_TEST");
+    test::check(still);
+    test::equal_text(changed, "a=b");
+    _, bool through = os::env("COVE_OS_TEST=a");    // the entry COVE_OS_TEST=a=b holds no variable of that name
+    test::check(!through);
+
+    test::succeeded(os::unset_env("COVE_OS_TEST"));
+    _, bool gone = os::env("COVE_OS_TEST");
+    test::check(!gone);
+}
+
+[[test]] void set_env_rejects_bad_names_and_null_bytes() {
+    test::check(os::set_env("", "x").is(EINVAL, error::ERRNO));
+    test::check(os::set_env("A=B", "x").is(EINVAL, error::ERRNO));
+    test::check(os::set_env("A\0B", "x").is(error::NULL_BYTE, error::STD));
+    test::check(os::set_env("COVE_OS_TEST", "x\0y").is(error::NULL_BYTE, error::STD));
+    test::check(os::unset_env("A=B").is(EINVAL, error::ERRNO));
+    test::check(os::unset_env("A\0B").is(error::NULL_BYTE, error::STD));
+}
+
+[[test]] void set_env_without_memory_changes_nothing() {
+    test::succeeded(os::set_env("COVE_OS_TEST", "kept"));
+    test::check(os::set_env("COVE_OS_TEST", "x", &mem::failing).is(error::OUT_OF_MEMORY, error::STD));
+    test::check(os::unset_env("COVE_OS_TEST", &mem::failing).is(error::OUT_OF_MEMORY, error::STD));
+    Str value, bool set = os::env("COVE_OS_TEST");
+    test::check(set);
+    test::equal_text(value, "kept");
+}
+
+[[test]] void cpu_count_is_the_processors_online() {
+    long online = unistd::sysconf(_SC_NPROCESSORS_ONLN);
+    test::check(os::cpu_count() >= 1);
+    test::equal<size_t>(os::cpu_count(), online > 0 ? (size_t)online : 1);
+}

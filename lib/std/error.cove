@@ -60,6 +60,7 @@ enum : int32_t {
     OUT_OF_RANGE = 7,        // a number the type cannot hold; `std::fmt`'s parsing gives it
     INVALID_RADIX = 8,       // a number base (radix) outside the ones the function reads; `std::fmt` gives it
     INVALID_PATH = 9,        // a path the system cannot take: it holds a null byte; std's path functions give it
+    NULL_BYTE = 10,          // a text for C that holds a null byte, which C would read cut short; std::os gives it
 };
 
 /**
@@ -80,7 +81,8 @@ inline Error from_errno() {
 
 /**
  * The text of an error. std's texts are `"end of file"`, `"out of memory"`, `"unknown error"`, `"invalid encoding"`,
- * `"invalid base64"`, `"invalid number"`, `"out of range"`, `"invalid radix"` and `"null byte in path"`.
+ * `"invalid base64"`, `"invalid number"`, `"out of range"`, `"invalid radix"`, `"null byte in path"` and
+ * `"text holds a null byte"`.
  *
  * Parameters:
  * - `e`: the error.
@@ -103,6 +105,7 @@ const char *message(Error e) {
         [OUT_OF_RANGE] = "out of range",
         [INVALID_RADIX] = "invalid radix",
         [INVALID_PATH] = "null byte in path",
+        [NULL_BYTE] = "text holds a null byte",
     };
 
     // The longest text the format below can give, so that snprintf never truncates.

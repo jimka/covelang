@@ -1,0 +1,28 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * `sys/wait.h`, one POSIX header, for waiting for child processes: it passes on every name the header makes visible,
+ * such as `waitpid`, `WNOHANG` and the status macros `WIFEXITED` and `WEXITSTATUS`. The POSIX manuals describe them.
+ *
+ * Example:
+ * ```cove
+ * import std::posix::wait;
+ *
+ * int reap_one() {
+ *     int status = 0;
+ *     int pid = wait::waitpid(-1, &status, WNOHANG);
+ *
+ *     return pid > 0 && WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+ * }
+ * ```
+ *
+ * See: [the std::posix guide](https://covelang.org/std/posix/),
+ * [std::posix::wait](https://covelang.org/api/std/posix/wait/).
+ */
+
+import c "sys/wait.h";
+
+// Importers get every name its header makes visible here.
+export c "sys/wait.h";
