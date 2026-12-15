@@ -102,10 +102,11 @@ Returns:
 
 - `E *`: the address of the next full slot, or null after the last.
 
-It costs a mask test and a `ctz`; at each group of 16 slots on x86-64, 8 elsewhere, a load of its control bytes
-and a mask.
+Cost:  
+A mask test and a `ctz`; at each group of 16 slots on x86-64, 8 elsewhere, a load of its control bytes and a
+mask.
 
-[lib/std/map.cove:82](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L82)
+[lib/std/map.cove:83](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L83)
 
 ## <a id="Map"></a>`Map`
 
@@ -119,11 +120,11 @@ field is private.
 
 Impls: [`impl<K: hash::Hash + ops::Eq, V> Map<K, V>`](#impl-K-hash.Hash-ops.Eq-V-Map-K-V).
 
-[lib/std/map.cove:376](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L376)
+[lib/std/map.cove:420](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L420)
 
 ## <a id="impl-K-hash.Hash-ops.Eq-V-Map-K-V"></a>`impl<K: hash::Hash + ops::Eq, V> Map<K, V>`
 
-[lib/std/map.cove:380](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L380)
+[lib/std/map.cove:424](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L424)
 
 ### <a id="Map.make"></a>`Map::make`
 
@@ -141,9 +142,10 @@ Returns:
 
 - `Self`: the empty map.
 
-It costs a few stores.
+Cost:  
+A few stores.
 
-[lib/std/map.cove:392](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L392)
+[lib/std/map.cove:437](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L437)
 
 ### <a id="Map.len"></a>`Map::len`
 
@@ -157,9 +159,10 @@ Returns:
 
 - `size_t`: the entries in the map.
 
-It costs a read.
+Cost:  
+A read.
 
-[lib/std/map.cove:404](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L404)
+[lib/std/map.cove:450](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L450)
 
 ### <a id="Map.capacity"></a>`Map::capacity`
 
@@ -173,9 +176,10 @@ Returns:
 
 - `size_t`: the capacity.
 
-It costs an add.
+Cost:  
+An add.
 
-[lib/std/map.cove:416](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L416)
+[lib/std/map.cove:463](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L463)
 
 ### <a id="Map.get"></a>`Map::get`
 
@@ -194,10 +198,11 @@ Returns:
 - `const V *`: the address of `key`'s value, read-only, or null when it is not there; valid until an insert that
 allocates, made when [`len()`](#Map.len) equals [`capacity()`](#Map.capacity), a [`reserve`](#Map.reserve), [`clear`](#Map.clear) or [`free`](#Map.free).
 
-It costs a hash, a test of the slot count, then probes of groups until one holds an empty slot, usually one; a
-key comparison per tag match, usually one for a hit and none for a miss.
+Cost:  
+A hash, a test of the slot count, then probes of groups until one holds an empty slot, usually one; a key
+comparison per tag match, usually one for a hit and none for a miss.
 
-[lib/std/map.cove:433](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L433)
+[lib/std/map.cove:481](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L481)
 
 ### <a id="Map.get_mut"></a>`Map::get_mut`
 
@@ -215,9 +220,10 @@ Returns:
 
 - `V *`: the address of `key`'s value, writable, or null when it is not there; valid as for [`get`](#Map.get).
 
-It costs as much as [`get`](#Map.get).
+Cost:  
+As much as [`get`](#Map.get).
 
-[lib/std/map.cove:454](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L454)
+[lib/std/map.cove:503](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L503)
 
 ### <a id="Map.insert"></a>`Map::insert`
 
@@ -238,10 +244,11 @@ Returns:
 - `bool`: whether `key` was there, in which case the key passed was not stored; false on failure.
 - [`Error`](error.md#Error): the failure, with the map unchanged.
 
-It costs [`get`](#Map.get)'s work, then usually one more probe for a free slot and the stores of the tag, the key and the
-value; when the table is full, a rebuild, as [`reserve`](#Map.reserve) describes.
+Cost:  
+[`get`](#Map.get)'s work, then usually one more probe for a free slot and the stores of the tag, the key and the value; when
+the table is full, a rebuild, as [`reserve`](#Map.reserve) describes.
 
-[lib/std/map.cove:479](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L479)
+[lib/std/map.cove:529](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L529)
 
 ### <a id="Map.put"></a>`Map::put`
 
@@ -261,9 +268,10 @@ Returns:
 
 - [`Error`](error.md#Error): the failure, with no change.
 
-It costs [`insert`](#Map.insert)'s work and a store.
+Cost:  
+[`insert`](#Map.insert)'s work and a store.
 
-[lib/std/map.cove:509](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L509)
+[lib/std/map.cove:560](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L560)
 
 ### <a id="Map.remove"></a>`Map::remove`
 
@@ -282,9 +290,10 @@ Returns:
 - `Entry<K, V>`: the stored entry, or a zero-initialized entry when `key` is not there.
 - `bool`: true when `key` was there, false when it is not.
 
-It costs [`get`](#Map.get)'s work, then one probe and two stores.
+Cost:  
+[`get`](#Map.get)'s work, then one probe and two stores.
 
-[lib/std/map.cove:531](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L531)
+[lib/std/map.cove:583](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L583)
 
 ### <a id="Map.reserve"></a>`Map::reserve`
 
@@ -302,12 +311,13 @@ Returns:
 
 - [`Error`](error.md#Error): the failure, with no change.
 
-It costs a compare; when it must grow, a rebuild: a new block with room for at least twice the entries and never
-fewer slots, every key hashed again and every slot copied, the old block freed. A rebuild costs
+Cost:  
+An add and a compare; when it must grow, a rebuild: a new block with room for at least twice the entries and
+never fewer slots, every key hashed again and every slot copied, the old block freed. A rebuild costs
 [`Allocator::allocate`](mem.md#Allocator.allocate) and [`Allocator::free`](mem.md#Allocator.free), a `memset` of one byte per slot, a load of each group of the old
 control bytes, and per entry a hash, a probe and a copy of the slot.
 
-[lib/std/map.cove:559](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L559)
+[lib/std/map.cove:612](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L612)
 
 ### <a id="Map.iter"></a>`Map::iter`
 
@@ -321,9 +331,10 @@ Returns:
 
 - `Iter<const Entry<K, V>>`: a walk whose `next()` gives each entry's address, then null.
 
-It costs a copy of six words.
+Cost:  
+A copy of six words.
 
-[lib/std/map.cove:571](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L571)
+[lib/std/map.cove:625](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L625)
 
 ### <a id="Map.iter_mut"></a>`Map::iter_mut`
 
@@ -338,9 +349,10 @@ Returns:
 
 - `Iter<Entry<K, V>>`: a walk whose `next()` gives each entry's address, then null.
 
-It costs as much as [`iter()`](#Map.iter).
+Cost:  
+As much as [`iter()`](#Map.iter).
 
-[lib/std/map.cove:584](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L584)
+[lib/std/map.cove:639](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L639)
 
 ### <a id="Map.clear"></a>`Map::clear`
 
@@ -348,9 +360,12 @@ It costs as much as [`iter()`](#Map.iter).
 void clear()
 ```
 
-Removes every entry, keeping the capacity. It costs a `memset` of one byte per slot.
+Removes every entry, keeping the capacity.
 
-[lib/std/map.cove:589](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L589)
+Cost:  
+A `memset` of one byte per slot.
+
+[lib/std/map.cove:649](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L649)
 
 ### <a id="Map.free"></a>`Map::free`
 
@@ -359,7 +374,9 @@ void free()
 ```
 
 Gives the block back and leaves the map empty and reusable; a second free does nothing. It frees only the block:
-free keys and values that own memory first, through [`iter_mut`](#Map.iter_mut). It costs [`Allocator::free`](mem.md#Allocator.free) when it holds a block,
-then a few stores.
+free keys and values that own memory first, through [`iter_mut`](#Map.iter_mut).
 
-[lib/std/map.cove:598](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L598)
+Cost:  
+[`Allocator::free`](mem.md#Allocator.free) when it holds a block, then a few stores.
+
+[lib/std/map.cove:660](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L660)

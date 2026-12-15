@@ -190,9 +190,10 @@ Returns:
 - [`Error`](#Error): [`ERRNO`](#ERRNO) and `errno`, or [`UNKNOWN`](#UNKNOWN) in [`STD`](#STD) when the call left `errno` at 0, so that a failure never reads
 as success.
 
-It costs one read of `errno` and one compare.
+Cost:  
+One read of `errno` and one compare.
 
-[lib/std/error.cove:74](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L74)
+[lib/std/error.cove:75](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L75)
 
 ## <a id="message"></a>`message`
 
@@ -212,13 +213,14 @@ Returns:
 - `const char *`: `"no error"` for code 0, `strerror`'s for [`ERRNO`](#ERRNO), std's own for [`STD`](#STD), else
 `error <code> in domain <domain>`, which stays valid until the next such text on the same thread.
 
-It costs a call, then `strerror`, a table read, or `snprintf` into a thread-local buffer.
+Cost:  
+A call, then `strerror`, a table read, or `snprintf` into a thread-local buffer.
 
-[lib/std/error.cove:93](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L93)
+[lib/std/error.cove:95](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L95)
 
 ## <a id="impl-Error"></a>`impl Error`
 
-[lib/std/error.cove:126](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L126)
+[lib/std/error.cove:128](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L128)
 
 ### <a id="Error.failed"></a>`Error::failed`
 
@@ -232,9 +234,10 @@ Returns:
 
 - `bool`: true for a failure, false for success.
 
-It costs one compare.
+Cost:  
+One compare.
 
-[lib/std/error.cove:135](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L135)
+[lib/std/error.cove:138](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L138)
 
 ### <a id="Error.is"></a>`Error::is`
 
@@ -253,6 +256,7 @@ Returns:
 
 - `bool`: true when both fields equal them.
 
-It costs two compares, which the C compiler may merge into one.
+Cost:  
+Two compares, which the C compiler may merge into one.
 
-[lib/std/error.cove:151](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L151)
+[lib/std/error.cove:155](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L155)

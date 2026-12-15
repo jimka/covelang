@@ -52,14 +52,15 @@ Returns:
 
 - `uint32_t`: the CRC-32 of the bytes before and the `size` bytes at `data`.
 
-It costs a call. On x86-64, from 16 bytes, a test of the processor's features, which the runtime library reads once
-at startup (none when the flags enable VPCLMULQDQ and AVX-512 or the build defines `COVE_STD_NO_RUNTIME_SIMD`, which
-runs the fold the flags enable), then a carry-less-multiply fold 512, 256 or 128 bits wide, the widest the processor
-runs (the portable code below 16 bytes or without PCLMULQDQ): two multiply instructions per register of the width,
-four registers a step once the input is four registers long, a Barrett reduction to 32 bits and the tables for the
-last 15 bytes at most. On AArch64 built with the CRC extension (`-march=armv8-a+crc`), one CRC32 instruction per 8
-bytes and per remaining byte. Otherwise, this module's braid: per 24 bytes three 8-byte loads and 24 table loads in
-three independent chains, then slice-by-8 for the last block and the tail, one table load per remaining byte. The
-tables take 16 KiB, read-only.
+Cost:  
+A call. On x86-64, from 16 bytes, a test of the processor's features, which the runtime library reads once at startup
+(none when the flags enable VPCLMULQDQ and AVX-512 or the build defines `COVE_STD_NO_RUNTIME_SIMD`, which runs the
+fold the flags enable), then a carry-less-multiply fold 512, 256 or 128 bits wide, the widest the processor runs (the
+portable code below 16 bytes or without PCLMULQDQ): two multiply instructions per register of the width, four
+registers a step once the input is four registers long, a Barrett reduction to 32 bits and the tables for the last 15
+bytes at most. On AArch64 built with the CRC extension (`-march=armv8-a+crc`), one CRC32 instruction per 8 bytes and
+per remaining byte. Otherwise, this module's braid: per 24 bytes three 8-byte loads and 24 table loads in three
+independent chains, then slice-by-8 for the last block and the tail, one table load per remaining byte. The tables
+take 16 KiB, read-only.
 
-[lib/std/hash/crc32/portable.cove:667](https://github.com/jimka/covelang/blob/main/lib/std/hash/crc32/portable.cove#L667)
+[lib/std/hash/crc32/portable.cove:677](https://github.com/jimka/covelang/blob/main/lib/std/hash/crc32/portable.cove#L677)

@@ -53,9 +53,13 @@ Returns:
 - `size_t`: `i2`, the position of the lowest-ranked of the rest whose value differs from byte `i1`'s, or the next
 lowest position if none differs.
 
+Cost:  
+O(n) in `k`, at most 255 bytes: a load of each byte's rank and up to three compares with the ranks and byte of
+`i1` and `i2`.
+
 See: follows memchr's `Pair::with_ranker`.
 
-[lib/std/string/search/portable.cove:85](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L85)
+[lib/std/string/search/portable.cove:89](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L89)
 
 ## <a id="same_bytes"></a>`same_bytes`
 
@@ -75,10 +79,14 @@ Returns:
 
 - `bool`: whether the `n` bytes at `a` and `b` are equal.
 
+Cost:  
+O(n) in `n`, up to the first difference: two 8-byte loads and a compare per 8 bytes from 8 bytes, else a compare
+per byte.
+
 Internal to the kernels, exported for the target files: a call of `memcmp` inside a vector loop makes the loop keep
 its vectors in memory, since the calling convention keeps no vector register across a call.
 
-[lib/std/string/search/portable.cove:141](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L141)
+[lib/std/string/search/portable.cove:152](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L152)
 
 ## <a id="find_pair"></a>`find_pair`
 
@@ -102,7 +110,13 @@ Returns:
 
 - `size_t`: the first start in the `len` bytes at `text` where the `k` bytes at `needle` occur, or `SIZE_MAX`.
 
-[lib/std/string/search/portable.cove:186](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L186)
+Cost:  
+O(n) in `len` while the pair is rare, `len` times `k` at worst: per 64 starts, eight 16-byte loads, their lane
+equality tests and one test; where any start matches, four conversions of a lane mask to bits, each a 16-byte AND,
+two multiplies, three shifts and an OR, and [`same_bytes`](#same_bytes) for each start whose pair matches. Each of the last starts,
+fewer than 64, costs a byte compare, and [`same_bytes`](#same_bytes) where it matches.
+
+[lib/std/string/search/portable.cove:203](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L203)
 
 ## <a id="memrchr"></a>`memrchr`
 
@@ -122,10 +136,13 @@ Returns:
 
 - `void *`: the last of the `n` bytes at `s` equal to `c`, or null.
 
+Cost:  
+C's `memrchr`, whose cost the C library decides.
+
 A GNU and BSD extension, which glibc and musl have and which `-std=c23` hides, so it is declared here, as
 [`std::posix::io`](../../posix/io.md) declares `fileno`.
 
-[lib/std/string/search/portable.cove:244](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L244)
+[lib/std/string/search/portable.cove:264](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L264)
 
 ## <a id="rfind_pair"></a>`rfind_pair`
 
@@ -149,7 +166,13 @@ Returns:
 
 - `size_t`: the last start in the `len` bytes at `text` where the `k` bytes at `needle` occur, or `SIZE_MAX`.
 
-[lib/std/string/search/portable.cove:288](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L288)
+Cost:  
+O(n) in `len` while the pair is rare, `len` times `k` at worst: per 64 starts, four steps of two 16-byte loads, their
+lane equality tests, a conversion of the lane mask to bits, a shift and an OR, then a test; then, the highest first,
+[`same_bytes`](#same_bytes) for each start whose pair matches. Each of the first starts, fewer than 64, costs a byte compare, and
+[`same_bytes`](#same_bytes) where it matches.
+
+[lib/std/string/search/portable.cove:317](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L317)
 
 ## <a id="find_any"></a>`find_any`
 
@@ -171,4 +194,10 @@ Returns:
 
 - `size_t`: the first index in the `len` bytes at `text` whose byte is any of the `n` bytes at `set`, or `SIZE_MAX`.
 
-[lib/std/string/search/portable.cove:356](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L356)
+Cost:  
+O(`len`). Up to 3 bytes of set: from 16 bytes of text, per 16 bytes and once more for the last, a 16-byte load, three
+lane equality tests and two ORs, then a conversion of the lane mask to bits; below 16, up to three compares per byte.
+More: a pass over the `n` bytes of `set` that builds a 32-byte bitmap, then a load, two shifts, two masks and a test
+per byte of text.
+
+[lib/std/string/search/portable.cove:394](https://github.com/jimka/covelang/blob/main/lib/std/string/search/portable.cove#L394)

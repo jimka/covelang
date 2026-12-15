@@ -72,7 +72,7 @@ the number of elements at [`data`](#Slice.data)
 
 ## <a id="impl-T-Slice-T"></a>`impl<T> Slice<T>`
 
-[lib/std/slice.cove:72](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L72)
+[lib/std/slice.cove:78](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L78)
 
 ### <a id="Slice.at"></a>`Slice::at`
 
@@ -92,9 +92,10 @@ Returns:
 
 - `T *`: the element's address.
 
-It costs an add and a compare, which clang removes in a loop up to [`len`](#Slice.len).
+Cost:  
+An add and a compare, which clang removes in a loop up to [`len`](#Slice.len).
 
-[lib/std/slice.cove:86](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L86)
+[lib/std/slice.cove:93](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L93)
 
 ### <a id="Slice.slice"></a>`Slice::slice`
 
@@ -115,10 +116,11 @@ Returns:
 
 - `Slice<T>`: the elements from `start` up to `end`.
 
-It costs an add, a subtract and a select that clang folds into the add, and two compares that clang removes when
-it can prove the bounds.
+Cost:  
+An add, a subtract and a select that clang folds into the add, and two compares that clang removes when it can
+prove the bounds.
 
-[lib/std/slice.cove:124](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L124)
+[lib/std/slice.cove:135](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L135)
 
 ### <a id="Slice.slice_from"></a>`Slice::slice_from`
 
@@ -136,9 +138,10 @@ Returns:
 
 - `Slice<T>`: the elements from `start` to the end.
 
-It costs as much as [`slice`](#Slice.slice).
+Cost:  
+As much as [`slice`](#Slice.slice).
 
-[lib/std/slice.cove:139](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L139)
+[lib/std/slice.cove:151](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L151)
 
 ### <a id="Slice.as_const"></a>`Slice::as_const`
 
@@ -152,9 +155,10 @@ Returns:
 
 - `Slice<const T>`: the elements.
 
-It costs a two-word copy, which the C compiler removes.
+Cost:  
+A two-word copy, which the C compiler removes.
 
-[lib/std/slice.cove:187](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L187)
+[lib/std/slice.cove:207](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L207)
 
 ### <a id="Slice.iter"></a>`Slice::iter`
 
@@ -168,9 +172,10 @@ Returns:
 
 - `Slice<T>`: a copy of this slice, to walk with [`next()`](#Slice.next).
 
-It costs a copy of two words.
+Cost:  
+A copy of two words.
 
-[lib/std/slice.cove:199](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L199)
+[lib/std/slice.cove:220](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L220)
 
 ### <a id="Slice.next"></a>`Slice::next`
 
@@ -185,6 +190,7 @@ Returns:
 
 - `T *`: the first element's address, or null when the slice is empty.
 
-It costs a test, an add and a subtract.
+Cost:  
+A test, an add and a subtract.
 
-[lib/std/slice.cove:212](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L212)
+[lib/std/slice.cove:234](https://github.com/jimka/covelang/blob/main/lib/std/slice.cove#L234)

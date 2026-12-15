@@ -86,9 +86,11 @@ Returns:
 - `size_t`: the code point's length in bytes; 1 for an invalid or truncated sequence, and 0 for an empty `s`. A
 real U+FFFD in `s` gives `0xFFFD` and 3, so the length tells them apart.
 
-It reads at most 4 bytes.
+Cost:  
+It reads at most 4 bytes: compares of the first two that pick the sequence's length and range, then a mask test, a
+shift and an or per later byte.
 
-[lib/std/text/utf8.cove:62](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L62)
+[lib/std/text/utf8.cove:64](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L64)
 
 ## <a id="validate"></a>`validate`
 
@@ -108,15 +110,14 @@ Returns:
 the first invalid byte.
 - `bool`: whether the prefix is all of `s`.
 
-It reads 64-byte blocks. On x86-64, it tests ASCII with SSE2 and runs Keiser–Lemire with SSSE3 or AVX2, the widest
-the processor runs: a test of its features, which the runtime library reads once at startup, per call of the
-kernel. When the flags enable AVX2 or the build defines `COVE_STD_NO_RUNTIME_SIMD`, the kernel is the widest the
-flags enable. On AArch64, it runs Neon. Elsewhere it tests ASCII in 8-byte words, 32 bytes a step. The decoder
-takes the rest.
+Cost:  
+One pass over `s` and no allocation. It reads 64-byte blocks. On x86-64, it tests ASCII with SSE2 and runs
+Keiser–Lemire with SSSE3 or AVX2, the widest the processor runs: a test of its features, which the runtime library
+reads once at startup, per call of the kernel. When the flags enable AVX2 or the build defines
+`COVE_STD_NO_RUNTIME_SIMD`, the kernel is the widest the flags enable. On AArch64, it runs Neon. Elsewhere it tests
+ASCII in 8-byte words, 32 bytes a step. The decoder takes the rest.
 
-It costs one pass over `s` and no allocation.
-
-[lib/std/text/utf8.cove:126](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L126)
+[lib/std/text/utf8.cove:127](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L127)
 
 ## <a id="count"></a>`count`
 
@@ -135,12 +136,11 @@ Returns:
 - `size_t`: the number of code points in `text`: the bytes that do not continue a sequence, which is right only
 for valid text.
 
-On x86-64, from 32 bytes, it counts 128 bytes a step in AVX2 where the flags enable it. Unless the build defines
-`COVE_STD_NO_RUNTIME_SIMD`, it does so also where the processor has AVX2, at a test of its features per call, which
-the runtime library reads once at startup. Otherwise it counts 16 bytes a step in portable vectors, then 8-byte
+Cost:  
+One pass. On x86-64, from 32 bytes, it counts 128 bytes a step in AVX2 where the flags enable it. Unless the build
+defines `COVE_STD_NO_RUNTIME_SIMD`, it does so also where the processor has AVX2, at a test of its features per call,
+which the runtime library reads once at startup. Otherwise it counts 16 bytes a step in portable vectors, then 8-byte
 words.
-
-It costs one pass.
 
 [lib/std/text/utf8.cove:167](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L167)
 
@@ -161,6 +161,7 @@ Returns:
 
 - `size_t`: how many bytes it wrote, 1 to 4.
 
-It costs at most 4 stores.
+Cost:  
+At most 4 stores.
 
-[lib/std/text/utf8.cove:183](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L183)
+[lib/std/text/utf8.cove:184](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L184)

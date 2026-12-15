@@ -163,11 +163,11 @@ A growable array of `T` from an allocator. A zero-initialized `List` is empty an
 
 Impls: [`impl<T> List<T>`](#impl-T-List-T).
 
-[lib/std/list.cove:116](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L116)
+[lib/std/list.cove:121](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L121)
 
 ## <a id="impl-T-List-T"></a>`impl<T> List<T>`
 
-[lib/std/list.cove:123](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L123)
+[lib/std/list.cove:128](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L128)
 
 ### <a id="List.make"></a>`List::make`
 
@@ -185,9 +185,10 @@ Returns:
 
 - `Self`: the empty list.
 
-It costs a copy and a few stores.
+Cost:  
+A copy and a few stores.
 
-[lib/std/list.cove:135](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L135)
+[lib/std/list.cove:141](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L141)
 
 ### <a id="List.len"></a>`List::len`
 
@@ -201,9 +202,10 @@ Returns:
 
 - `size_t`: the length.
 
-It costs a read of the length.
+Cost:  
+A read of the length.
 
-[lib/std/list.cove:147](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L147)
+[lib/std/list.cove:154](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L154)
 
 ### <a id="List.capacity"></a>`List::capacity`
 
@@ -217,9 +219,10 @@ Returns:
 
 - `size_t`: the capacity.
 
-It costs a read of the capacity.
+Cost:  
+A read of the capacity.
 
-[lib/std/list.cove:159](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L159)
+[lib/std/list.cove:167](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L167)
 
 ### <a id="List.data"></a>`List::data`
 
@@ -233,9 +236,10 @@ Returns:
 
 - `const T *`: the first element, null before the first growth; valid until the list grows or is freed.
 
-It costs a read of the pointer.
+Cost:  
+A read of the pointer.
 
-[lib/std/list.cove:171](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L171)
+[lib/std/list.cove:180](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L180)
 
 ### <a id="List.data_mut"></a>`List::data_mut`
 
@@ -249,9 +253,10 @@ Returns:
 
 - `T *`: the first element; valid as [`data()`](#List.data) is.
 
-It costs as much as [`data()`](#List.data).
+Cost:  
+As much as [`data()`](#List.data).
 
-[lib/std/list.cove:183](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L183)
+[lib/std/list.cove:193](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L193)
 
 ### <a id="List.as_slice"></a>`List::as_slice`
 
@@ -265,9 +270,10 @@ Returns:
 
 - `Slice<const T>`: the elements in use; valid as [`data()`](#List.data) is.
 
-It costs as much as [`data()`](#List.data) and a read of the length.
+Cost:  
+As much as [`data()`](#List.data) and a read of the length.
 
-[lib/std/list.cove:195](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L195)
+[lib/std/list.cove:206](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L206)
 
 ### <a id="List.as_slice_mut"></a>`List::as_slice_mut`
 
@@ -281,9 +287,10 @@ Returns:
 
 - `Slice<T>`: the elements in use; valid as [`data()`](#List.data) is.
 
-It costs as much as [`as_slice()`](#List.as_slice).
+Cost:  
+As much as [`as_slice()`](#List.as_slice).
 
-[lib/std/list.cove:207](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L207)
+[lib/std/list.cove:219](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L219)
 
 ### <a id="List.iter"></a>`List::iter`
 
@@ -297,9 +304,10 @@ Returns:
 
 - `Slice<const T>`: the walk, whose `next()` gives each element's address, then null.
 
-It costs as much as [`as_slice()`](#List.as_slice).
+Cost:  
+As much as [`as_slice()`](#List.as_slice).
 
-[lib/std/list.cove:219](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L219)
+[lib/std/list.cove:232](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L232)
 
 ### <a id="List.iter_mut"></a>`List::iter_mut`
 
@@ -313,9 +321,10 @@ Returns:
 
 - `Slice<T>`: the walk.
 
-It costs as much as [`as_slice_mut()`](#List.as_slice_mut).
+Cost:  
+As much as [`as_slice_mut()`](#List.as_slice_mut).
 
-[lib/std/list.cove:231](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L231)
+[lib/std/list.cove:245](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L245)
 
 ### <a id="List.at"></a>`List::at`
 
@@ -333,9 +342,10 @@ Returns:
 
 - `const T *`: the element's address.
 
-It costs as much as [`data()`](#List.data) and an add; debug builds add a compare.
+Cost:  
+As much as [`data()`](#List.data) and an add; debug builds add a compare.
 
-[lib/std/list.cove:246](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L246)
+[lib/std/list.cove:261](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L261)
 
 ### <a id="List.at_mut"></a>`List::at_mut`
 
@@ -353,9 +363,10 @@ Returns:
 
 - `T *`: the element's address.
 
-It costs as much as [`at()`](#List.at).
+Cost:  
+As much as [`at()`](#List.at).
 
-[lib/std/list.cove:263](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L263)
+[lib/std/list.cove:279](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L279)
 
 ### <a id="List.reserve"></a>`List::reserve`
 
@@ -373,9 +384,10 @@ Returns:
 
 - [`Error`](error.md#Error): the failure to grow, with the list unchanged.
 
-It costs a compare with [`capacity()`](#List.capacity) when it fits, else a call of the shared growth function.
+Cost:  
+A compare with [`capacity()`](#List.capacity) when it fits, else a call of the shared growth function.
 
-[lib/std/list.cove:280](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L280)
+[lib/std/list.cove:297](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L297)
 
 ### <a id="List.grow_for"></a>`List::grow_for`
 
@@ -394,9 +406,10 @@ Returns:
 
 - [`Error`](error.md#Error): the failure to grow, with the list unchanged.
 
-It costs a compare with [`capacity()`](#List.capacity) when it fits, else two selects and [`reserve`](#List.reserve).
+Cost:  
+A compare with [`capacity()`](#List.capacity) when it fits, else two selects and [`reserve`](#List.reserve).
 
-[lib/std/list.cove:309](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L309)
+[lib/std/list.cove:327](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L327)
 
 ### <a id="List.push"></a>`List::push`
 
@@ -414,9 +427,10 @@ Returns:
 
 - [`Error`](error.md#Error): the failure to grow, with the list unchanged.
 
-It costs a compare with [`capacity()`](#List.capacity), a store of `x` and an increment of the length; when full, [`grow_for`](#List.grow_for).
+Cost:  
+A compare with [`capacity()`](#List.capacity), a store of `x` and an increment of the length; when full, [`grow_for`](#List.grow_for).
 
-[lib/std/list.cove:330](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L330)
+[lib/std/list.cove:349](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L349)
 
 ### <a id="List.extend"></a>`List::extend`
 
@@ -434,10 +448,11 @@ Returns:
 
 - [`Error`](error.md#Error): the failure to grow, with the list unchanged.
 
-It costs a compare with the room, a `memcpy` of `items.len` elements and an add; when they do not fit,
-[`grow_for`](#List.grow_for) and a compare.
+Cost:  
+A compare with the room, a `memcpy` of `items.len` elements and an add; when they do not fit, [`grow_for`](#List.grow_for) and a
+compare.
 
-[lib/std/list.cove:356](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L356)
+[lib/std/list.cove:376](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L376)
 
 ### <a id="List.insert"></a>`List::insert`
 
@@ -456,10 +471,10 @@ Returns:
 
 - [`Error`](error.md#Error): the failure to grow, with the list unchanged.
 
-It costs a compare, a `memmove` of the `len() - i` elements from `i`, a store and an increment; when full,
-[`grow_for`](#List.grow_for).
+Cost:  
+A compare, a `memmove` of the `len() - i` elements from `i`, a store and an increment; when full, [`grow_for`](#List.grow_for).
 
-[lib/std/list.cove:392](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L392)
+[lib/std/list.cove:412](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L412)
 
 ### <a id="List.pop"></a>`List::pop`
 
@@ -474,9 +489,10 @@ Returns:
 - `T`: the element, or a zero-initialized `T` when empty.
 - `bool`: true, or false when empty.
 
-It costs a test of the length, a decrement and a read of the last element.
+Cost:  
+A test of the length, a decrement and a read of the last element.
 
-[lib/std/list.cove:419](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L419)
+[lib/std/list.cove:440](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L440)
 
 ### <a id="List.remove"></a>`List::remove`
 
@@ -494,9 +510,10 @@ Returns:
 
 - `T`: the element removed.
 
-It costs a read, a decrement and a `memmove` of the `len() - i - 1` elements after `i`.
+Cost:  
+A read, a decrement and a `memmove` of the `len() - i - 1` elements after `i`.
 
-[lib/std/list.cove:442](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L442)
+[lib/std/list.cove:464](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L464)
 
 ### <a id="List.swap_remove"></a>`List::swap_remove`
 
@@ -514,9 +531,10 @@ Returns:
 
 - `T`: the element removed.
 
-It costs a read, a decrement and a copy of one element.
+Cost:  
+A read, a decrement and a copy of one element.
 
-[lib/std/list.cove:463](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L463)
+[lib/std/list.cove:486](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L486)
 
 ### <a id="List.last"></a>`List::last`
 
@@ -530,9 +548,10 @@ Returns:
 
 - `const T *`: the last element, or null when empty; valid as [`data()`](#List.data) is.
 
-It costs a test of the length and an add.
+Cost:  
+A test of the length and an add.
 
-[lib/std/list.cove:481](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L481)
+[lib/std/list.cove:505](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L505)
 
 ### <a id="List.last_mut"></a>`List::last_mut`
 
@@ -546,9 +565,10 @@ Returns:
 
 - `T *`: the last element, or null when empty; valid as [`data()`](#List.data) is.
 
-It costs as much as [`last()`](#List.last).
+Cost:  
+As much as [`last()`](#List.last).
 
-[lib/std/list.cove:493](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L493)
+[lib/std/list.cove:518](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L518)
 
 ### <a id="List.truncate"></a>`List::truncate`
 
@@ -562,9 +582,10 @@ Parameters:
 
 - `n`: the length to keep; nothing changes when it is [`len()`](#List.len) or more.
 
-It costs a compare and a store.
+Cost:  
+A compare and a store.
 
-[lib/std/list.cove:505](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L505)
+[lib/std/list.cove:531](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L531)
 
 ### <a id="List.resize"></a>`List::resize`
 
@@ -583,10 +604,10 @@ Returns:
 
 - [`Error`](error.md#Error): the failure to grow, with the list unchanged.
 
-It costs a compare and a store; when longer, [`grow_for`](#List.grow_for) and a store per new element, which clang turns into
-vector stores.
+Cost:  
+A compare and a store; when longer, [`grow_for`](#List.grow_for) and a store per new element, which clang turns into vector stores.
 
-[lib/std/list.cove:524](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L524)
+[lib/std/list.cove:550](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L550)
 
 ### <a id="List.clear"></a>`List::clear`
 
@@ -594,9 +615,12 @@ vector stores.
 void clear()
 ```
 
-Empties the list, keeping its capacity. It costs a store.
+Empties the list, keeping its capacity.
 
-[lib/std/list.cove:543](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L543)
+Cost:  
+A store.
+
+[lib/std/list.cove:574](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L574)
 
 ### <a id="List.free"></a>`List::free`
 
@@ -606,9 +630,10 @@ void free()
 
 Gives the block back to the allocator and leaves the list empty and reusable; a second free does nothing.
 
-It costs [`Allocator::free`](mem.md#Allocator.free) when it holds a block, then two or three stores.
+Cost:  
+[`Allocator::free`](mem.md#Allocator.free) when it holds a block, then two or three stores.
 
-[lib/std/list.cove:552](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L552)
+[lib/std/list.cove:584](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L584)
 
 ## <a id="SmallList"></a>`SmallList`
 
@@ -622,11 +647,11 @@ are private.
 
 Impls: [`impl<T, C> SmallList<T, C>`](#impl-T-C-SmallList-T-C).
 
-[lib/std/list.cove:568](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L568)
+[lib/std/list.cove:600](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L600)
 
 ## <a id="impl-T-C-SmallList-T-C"></a>`impl<T, C> SmallList<T, C>`
 
-[lib/std/list.cove:578](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L578)
+[lib/std/list.cove:610](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L610)
 
 ### <a id="SmallList.make"></a>`SmallList::make`
 
@@ -644,9 +669,10 @@ Returns:
 
 - `Self`: the empty list.
 
-It costs a copy and a few stores, and zeroes the inline storage.
+Cost:  
+A copy and a few stores, and zeroes the inline storage.
 
-[lib/std/list.cove:590](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L590)
+[lib/std/list.cove:623](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L623)
 
 ### <a id="SmallList.len"></a>`SmallList::len`
 
@@ -660,9 +686,10 @@ Returns:
 
 - `size_t`: the length.
 
-It costs a read of the length.
+Cost:  
+A read of the length.
 
-[lib/std/list.cove:602](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L602)
+[lib/std/list.cove:636](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L636)
 
 ### <a id="SmallList.capacity"></a>`SmallList::capacity`
 
@@ -676,9 +703,10 @@ Returns:
 
 - `size_t`: the capacity, `sizeof(C)` while inline.
 
-It costs a read of the capacity and a test.
+Cost:  
+A read of the capacity and a test.
 
-[lib/std/list.cove:614](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L614)
+[lib/std/list.cove:649](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L649)
 
 ### <a id="SmallList.data"></a>`SmallList::data`
 
@@ -692,9 +720,10 @@ Returns:
 
 - `const T *`: the first element; valid until the list grows, is freed or, while inline, is moved.
 
-It costs a test, and a read of the pointer once on the heap.
+Cost:  
+A test, and a read of the pointer once on the heap.
 
-[lib/std/list.cove:626](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L626)
+[lib/std/list.cove:662](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L662)
 
 ### <a id="SmallList.data_mut"></a>`SmallList::data_mut`
 
@@ -708,9 +737,10 @@ Returns:
 
 - `T *`: the first element; valid as [`data()`](#SmallList.data) is.
 
-It costs as much as [`data()`](#SmallList.data).
+Cost:  
+As much as [`data()`](#SmallList.data).
 
-[lib/std/list.cove:638](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L638)
+[lib/std/list.cove:675](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L675)
 
 ### <a id="SmallList.as_slice"></a>`SmallList::as_slice`
 
@@ -724,9 +754,10 @@ Returns:
 
 - `Slice<const T>`: the elements in use; valid as [`data()`](#SmallList.data) is.
 
-It costs as much as [`data()`](#SmallList.data) and a read of the length.
+Cost:  
+As much as [`data()`](#SmallList.data) and a read of the length.
 
-[lib/std/list.cove:650](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L650)
+[lib/std/list.cove:688](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L688)
 
 ### <a id="SmallList.as_slice_mut"></a>`SmallList::as_slice_mut`
 
@@ -740,9 +771,10 @@ Returns:
 
 - `Slice<T>`: the elements in use; valid as [`data()`](#SmallList.data) is.
 
-It costs as much as [`as_slice()`](#SmallList.as_slice).
+Cost:  
+As much as [`as_slice()`](#SmallList.as_slice).
 
-[lib/std/list.cove:662](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L662)
+[lib/std/list.cove:701](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L701)
 
 ### <a id="SmallList.iter"></a>`SmallList::iter`
 
@@ -756,9 +788,10 @@ Returns:
 
 - `Slice<const T>`: the walk, whose `next()` gives each element's address, then null.
 
-It costs as much as [`as_slice()`](#SmallList.as_slice).
+Cost:  
+As much as [`as_slice()`](#SmallList.as_slice).
 
-[lib/std/list.cove:674](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L674)
+[lib/std/list.cove:714](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L714)
 
 ### <a id="SmallList.iter_mut"></a>`SmallList::iter_mut`
 
@@ -772,9 +805,10 @@ Returns:
 
 - `Slice<T>`: the walk.
 
-It costs as much as [`as_slice_mut()`](#SmallList.as_slice_mut).
+Cost:  
+As much as [`as_slice_mut()`](#SmallList.as_slice_mut).
 
-[lib/std/list.cove:686](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L686)
+[lib/std/list.cove:727](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L727)
 
 ### <a id="SmallList.at"></a>`SmallList::at`
 
@@ -792,9 +826,10 @@ Returns:
 
 - `const T *`: the element's address.
 
-It costs as much as [`data()`](#SmallList.data) and an add; debug builds add a compare.
+Cost:  
+As much as [`data()`](#SmallList.data) and an add; debug builds add a compare.
 
-[lib/std/list.cove:701](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L701)
+[lib/std/list.cove:743](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L743)
 
 ### <a id="SmallList.at_mut"></a>`SmallList::at_mut`
 
@@ -812,9 +847,10 @@ Returns:
 
 - `T *`: the element's address.
 
-It costs as much as [`at()`](#SmallList.at).
+Cost:  
+As much as [`at()`](#SmallList.at).
 
-[lib/std/list.cove:718](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L718)
+[lib/std/list.cove:761](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L761)
 
 ### <a id="SmallList.reserve"></a>`SmallList::reserve`
 
@@ -832,9 +868,10 @@ Returns:
 
 - [`Error`](error.md#Error): the failure to grow, also for more than `UINT32_MAX` elements, with the list unchanged.
 
-It costs a compare with [`capacity()`](#SmallList.capacity) when it fits, else a call of the shared growth function.
+Cost:  
+A compare with [`capacity()`](#SmallList.capacity) when it fits, else a call of the shared growth function.
 
-[lib/std/list.cove:735](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L735)
+[lib/std/list.cove:779](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L779)
 
 ### <a id="SmallList.grow_for"></a>`SmallList::grow_for`
 
@@ -853,9 +890,10 @@ Returns:
 
 - [`Error`](error.md#Error): the failure to grow, also for more than `UINT32_MAX` elements, with the list unchanged.
 
-It costs a compare with [`capacity()`](#SmallList.capacity) when it fits, else two selects and [`reserve`](#SmallList.reserve).
+Cost:  
+A compare with [`capacity()`](#SmallList.capacity) when it fits, else two selects and [`reserve`](#SmallList.reserve).
 
-[lib/std/list.cove:768](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L768)
+[lib/std/list.cove:813](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L813)
 
 ### <a id="SmallList.push"></a>`SmallList::push`
 
@@ -873,9 +911,10 @@ Returns:
 
 - [`Error`](error.md#Error): the failure to grow, with the list unchanged.
 
-It costs a compare with [`capacity()`](#SmallList.capacity), a store of `x` and an increment of the length; when full, [`grow_for`](#SmallList.grow_for).
+Cost:  
+A compare with [`capacity()`](#SmallList.capacity), a store of `x` and an increment of the length; when full, [`grow_for`](#SmallList.grow_for).
 
-[lib/std/list.cove:791](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L791)
+[lib/std/list.cove:837](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L837)
 
 ### <a id="SmallList.extend"></a>`SmallList::extend`
 
@@ -893,10 +932,11 @@ Returns:
 
 - [`Error`](error.md#Error): the failure to grow, with the list unchanged.
 
-It costs a compare with the room, a `memcpy` of `items.len` elements and an add; when they do not fit,
-[`grow_for`](#SmallList.grow_for) and a compare.
+Cost:  
+A compare with the room, a `memcpy` of `items.len` elements and an add; when they do not fit, [`grow_for`](#SmallList.grow_for) and a
+compare.
 
-[lib/std/list.cove:817](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L817)
+[lib/std/list.cove:864](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L864)
 
 ### <a id="SmallList.insert"></a>`SmallList::insert`
 
@@ -915,10 +955,10 @@ Returns:
 
 - [`Error`](error.md#Error): the failure to grow, with the list unchanged.
 
-It costs a compare, a `memmove` of the `len() - i` elements from `i`, a store and an increment; when full,
-[`grow_for`](#SmallList.grow_for).
+Cost:  
+A compare, a `memmove` of the `len() - i` elements from `i`, a store and an increment; when full, [`grow_for`](#SmallList.grow_for).
 
-[lib/std/list.cove:853](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L853)
+[lib/std/list.cove:900](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L900)
 
 ### <a id="SmallList.pop"></a>`SmallList::pop`
 
@@ -933,9 +973,10 @@ Returns:
 - `T`: the element, or a zero-initialized `T` when empty.
 - `bool`: true, or false when empty.
 
-It costs a test of the length, a decrement and a read of the last element.
+Cost:  
+A test of the length, a decrement and a read of the last element.
 
-[lib/std/list.cove:881](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L881)
+[lib/std/list.cove:929](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L929)
 
 ### <a id="SmallList.remove"></a>`SmallList::remove`
 
@@ -953,9 +994,10 @@ Returns:
 
 - `T`: the element removed.
 
-It costs a read, a decrement and a `memmove` of the `len() - i - 1` elements after `i`.
+Cost:  
+A read, a decrement and a `memmove` of the `len() - i - 1` elements after `i`.
 
-[lib/std/list.cove:904](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L904)
+[lib/std/list.cove:953](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L953)
 
 ### <a id="SmallList.swap_remove"></a>`SmallList::swap_remove`
 
@@ -973,9 +1015,10 @@ Returns:
 
 - `T`: the element removed.
 
-It costs a read, a decrement and a copy of one element.
+Cost:  
+A read, a decrement and a copy of one element.
 
-[lib/std/list.cove:926](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L926)
+[lib/std/list.cove:976](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L976)
 
 ### <a id="SmallList.last"></a>`SmallList::last`
 
@@ -989,9 +1032,10 @@ Returns:
 
 - `const T *`: the last element, or null when empty; valid as [`data()`](#SmallList.data) is.
 
-It costs a test of the length and an add.
+Cost:  
+A test of the length and an add.
 
-[lib/std/list.cove:945](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L945)
+[lib/std/list.cove:996](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L996)
 
 ### <a id="SmallList.last_mut"></a>`SmallList::last_mut`
 
@@ -1005,9 +1049,10 @@ Returns:
 
 - `T *`: the last element, or null when empty; valid as [`data()`](#SmallList.data) is.
 
-It costs as much as [`last()`](#SmallList.last).
+Cost:  
+As much as [`last()`](#SmallList.last).
 
-[lib/std/list.cove:957](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L957)
+[lib/std/list.cove:1009](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1009)
 
 ### <a id="SmallList.truncate"></a>`SmallList::truncate`
 
@@ -1021,9 +1066,10 @@ Parameters:
 
 - `n`: the length to keep; nothing changes when it is [`len()`](#SmallList.len) or more.
 
-It costs a compare and a store.
+Cost:  
+A compare and a store.
 
-[lib/std/list.cove:969](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L969)
+[lib/std/list.cove:1022](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1022)
 
 ### <a id="SmallList.resize"></a>`SmallList::resize`
 
@@ -1042,10 +1088,10 @@ Returns:
 
 - [`Error`](error.md#Error): the failure to grow, with the list unchanged.
 
-It costs a compare and a store; when longer, [`grow_for`](#SmallList.grow_for) and a store per new element, which clang turns into
-vector stores.
+Cost:  
+A compare and a store; when longer, [`grow_for`](#SmallList.grow_for) and a store per new element, which clang turns into vector stores.
 
-[lib/std/list.cove:988](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L988)
+[lib/std/list.cove:1041](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1041)
 
 ### <a id="SmallList.clear"></a>`SmallList::clear`
 
@@ -1053,9 +1099,12 @@ vector stores.
 void clear()
 ```
 
-Empties the list, keeping its capacity. It costs a store.
+Empties the list, keeping its capacity.
 
-[lib/std/list.cove:1009](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1009)
+Cost:  
+A store.
+
+[lib/std/list.cove:1067](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1067)
 
 ### <a id="SmallList.free"></a>`SmallList::free`
 
@@ -1066,9 +1115,10 @@ void free()
 Gives the block, if any, back to the allocator and leaves the list empty, inline and reusable; a second free
 does nothing.
 
-It costs [`Allocator::free`](mem.md#Allocator.free) when it holds a block, then two or three stores.
+Cost:  
+[`Allocator::free`](mem.md#Allocator.free) when it holds a block, then two or three stores.
 
-[lib/std/list.cove:1019](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1019)
+[lib/std/list.cove:1078](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1078)
 
 ## <a id="SegmentedList"></a>`SegmentedList`
 
@@ -1085,7 +1135,7 @@ fields are private.
 
 Impls: [`impl<T> SegmentedList<T>`](#impl-T-SegmentedList-T).
 
-[lib/std/list.cove:1137](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1137)
+[lib/std/list.cove:1213](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1213)
 
 ## <a id="SegmentedIter"></a>`SegmentedIter`
 
@@ -1098,11 +1148,11 @@ A walk over a [`SegmentedList`](#SegmentedList)'s elements, first to last, shelf
 
 Impls: [`impl<E> SegmentedIter<E>`](#impl-E-SegmentedIter-E).
 
-[lib/std/list.cove:1148](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1148)
+[lib/std/list.cove:1224](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1224)
 
 ## <a id="impl-E-SegmentedIter-E"></a>`impl<E> SegmentedIter<E>`
 
-[lib/std/list.cove:1156](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1156)
+[lib/std/list.cove:1232](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1232)
 
 ### <a id="SegmentedIter.next"></a>`SegmentedIter::next`
 
@@ -1116,11 +1166,15 @@ Returns:
 
 - `E *`: the next element's address, or null after the last.
 
-[lib/std/list.cove:1163](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1163)
+Cost:  
+A compare, a read and an increment; at the end of a shelf, a test of the elements left, a load of the next shelf
+from the table, a select and five field updates.
+
+[lib/std/list.cove:1243](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1243)
 
 ## <a id="impl-T-SegmentedList-T"></a>`impl<T> SegmentedList<T>`
 
-[lib/std/list.cove:1186](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1186)
+[lib/std/list.cove:1266](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1266)
 
 ### <a id="SegmentedList.make"></a>`SegmentedList::make`
 
@@ -1138,9 +1192,10 @@ Returns:
 
 - `Self`: the empty list.
 
-It costs a few stores.
+Cost:  
+A few stores.
 
-[lib/std/list.cove:1198](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1198)
+[lib/std/list.cove:1279](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1279)
 
 ### <a id="SegmentedList.len"></a>`SegmentedList::len`
 
@@ -1154,9 +1209,10 @@ Returns:
 
 - `size_t`: the length.
 
-It costs a read of the length.
+Cost:  
+A read of the length.
 
-[lib/std/list.cove:1210](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1210)
+[lib/std/list.cove:1292](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1292)
 
 ### <a id="SegmentedList.capacity"></a>`SegmentedList::capacity`
 
@@ -1170,9 +1226,10 @@ Returns:
 
 - `size_t`: the capacity.
 
-It costs a read of the table's length and a shift.
+Cost:  
+A read of the table's length and a shift.
 
-[lib/std/list.cove:1222](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1222)
+[lib/std/list.cove:1305](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1305)
 
 ### <a id="SegmentedList.at"></a>`SegmentedList::at`
 
@@ -1190,10 +1247,10 @@ Returns:
 
 - `const T *`: the element's address.
 
-It costs an add, a count of leading zeros, a load from the table, a subtract and a multiply; debug builds add a
-compare.
+Cost:  
+An add, a count of leading zeros, a load from the table, a subtract and a multiply; debug builds add a compare.
 
-[lib/std/list.cove:1240](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1240)
+[lib/std/list.cove:1323](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1323)
 
 ### <a id="SegmentedList.at_mut"></a>`SegmentedList::at_mut`
 
@@ -1211,9 +1268,10 @@ Returns:
 
 - `T *`: the element's address.
 
-It costs as much as [`at()`](#SegmentedList.at).
+Cost:  
+As much as [`at()`](#SegmentedList.at).
 
-[lib/std/list.cove:1258](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1258)
+[lib/std/list.cove:1342](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1342)
 
 ### <a id="SegmentedList.push"></a>`SegmentedList::push`
 
@@ -1233,10 +1291,11 @@ Returns:
 null on failure.
 - [`Error`](error.md#Error): the failure to add a shelf, with the list unchanged.
 
-It costs a compare, a store of `x` and two increments; at the end of a shelf, a lookup of the next, and on a new
-shelf a call, never inlined, that adds one: [`Allocator::allocate`](mem.md#Allocator.allocate) and [`List::push`](#List.push) on the table.
+Cost:  
+A compare, a store of `x` and two increments; at the end of a shelf, a lookup of the next, and on a new shelf a
+call, never inlined, that adds one: [`Allocator::allocate`](mem.md#Allocator.allocate) and [`List::push`](#List.push) on the table.
 
-[lib/std/list.cove:1279](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1279)
+[lib/std/list.cove:1364](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1364)
 
 ### <a id="SegmentedList.pop"></a>`SegmentedList::pop`
 
@@ -1251,9 +1310,10 @@ Returns:
 - `T`: the element, or a zero-initialized `T` when empty.
 - `bool`: true, or false when empty.
 
-It costs a test of the length, a decrement, a lookup of the shelf and a read.
+Cost:  
+A test of the length, a decrement, a lookup of the shelf and a read.
 
-[lib/std/list.cove:1314](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1314)
+[lib/std/list.cove:1400](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1400)
 
 ### <a id="SegmentedList.clear"></a>`SegmentedList::clear`
 
@@ -1261,9 +1321,12 @@ It costs a test of the length, a decrement, a lookup of the shelf and a read.
 void clear()
 ```
 
-Empties the list, keeping its shelves. It costs three stores.
+Empties the list, keeping its shelves.
 
-[lib/std/list.cove:1330](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1330)
+Cost:  
+Three stores.
+
+[lib/std/list.cove:1421](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1421)
 
 ### <a id="SegmentedList.free"></a>`SegmentedList::free`
 
@@ -1274,9 +1337,10 @@ void free()
 Gives the shelves and the table back and leaves the list empty and reusable; a second free does nothing. The list
 stays on the same allocator.
 
-It costs a call, never inlined: [`Allocator::free`](mem.md#Allocator.free) per shelf, last first, then the table's; then a few stores.
+Cost:  
+A call, never inlined: [`Allocator::free`](mem.md#Allocator.free) per shelf, last first, then the table's; then a few stores.
 
-[lib/std/list.cove:1342](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1342)
+[lib/std/list.cove:1434](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1434)
 
 ### <a id="SegmentedList.iter"></a>`SegmentedList::iter`
 
@@ -1291,9 +1355,10 @@ Returns:
 - `SegmentedIter<const T>`: the walk, whose `next()` gives each element's address, then null; valid until the
 next [`push`](#SegmentedList.push), [`pop`](#SegmentedList.pop), [`clear`](#SegmentedList.clear) or [`free`](#SegmentedList.free).
 
-It costs a few stores; each `next()` a compare and an increment, and a few stores per shelf.
+Cost:  
+A few stores; each `next()` a compare and an increment, and a few stores per shelf.
 
-[lib/std/list.cove:1357](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1357)
+[lib/std/list.cove:1450](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1450)
 
 ### <a id="SegmentedList.iter_mut"></a>`SegmentedList::iter_mut`
 
@@ -1307,6 +1372,7 @@ Returns:
 
 - `SegmentedIter<T>`: the walk; valid as [`iter()`](#SegmentedList.iter)'s is.
 
-It costs as much as [`iter()`](#SegmentedList.iter).
+Cost:  
+As much as [`iter()`](#SegmentedList.iter).
 
-[lib/std/list.cove:1370](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1370)
+[lib/std/list.cove:1464](https://github.com/jimka/covelang/blob/main/lib/std/list.cove#L1464)

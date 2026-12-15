@@ -88,7 +88,10 @@ Returns:
 
 - [`Group`](#Group): the [`WIDTH`](#WIDTH) bytes at `ctrl`.
 
-[lib/std/map/group/portable.cove:64](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L64)
+Cost:  
+Eight byte loads, shifts and ORs, which clang compiles to one 8-byte load.
+
+[lib/std/map/group/portable.cove:67](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L67)
 
 ## <a id="match"></a>`match`
 
@@ -108,7 +111,10 @@ Returns:
 
 - `uint64_t`: a mask of the slots whose byte equals `tag`.
 
-[lib/std/map/group/portable.cove:86](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L86)
+Cost:  
+A multiply, an XOR, a subtract, a NOT and two ANDs.
+
+[lib/std/map/group/portable.cove:92](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L92)
 
 ## <a id="match_empty"></a>`match_empty`
 
@@ -126,7 +132,10 @@ Returns:
 
 - `uint64_t`: a mask of the [`EMPTY`](#EMPTY) slots.
 
-[lib/std/map/group/portable.cove:101](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L101)
+Cost:  
+A shift, a NOT and two ANDs.
+
+[lib/std/map/group/portable.cove:110](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L110)
 
 ## <a id="match_free"></a>`match_free`
 
@@ -144,7 +153,10 @@ Returns:
 
 - `uint64_t`: a mask of the [`EMPTY`](#EMPTY) and [`DELETED`](#DELETED) slots.
 
-[lib/std/map/group/portable.cove:115](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L115)
+Cost:  
+An AND.
+
+[lib/std/map/group/portable.cove:127](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L127)
 
 ## <a id="match_full"></a>`match_full`
 
@@ -162,7 +174,10 @@ Returns:
 
 - `uint64_t`: a mask of the full slots, the bytes with bit 7 clear.
 
-[lib/std/map/group/portable.cove:128](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L128)
+Cost:  
+A NOT and an AND.
+
+[lib/std/map/group/portable.cove:143](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L143)
 
 ## <a id="lowest"></a>`lowest`
 
@@ -180,6 +195,9 @@ Returns:
 
 - `size_t`: the slot in the group of `mask`'s lowest mark.
 
+Cost:  
+A `ctz` and a shift.
+
 `mask & (mask - 1)` drops that mark.
 
-[lib/std/map/group/portable.cove:143](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L143)
+[lib/std/map/group/portable.cove:161](https://github.com/jimka/covelang/blob/main/lib/std/map/group/portable.cove#L161)

@@ -48,4 +48,7 @@ Returns:
 
 - `size_t`: the set bits of `words`.
 
-[lib/std/bitset/popcount/portable.cove:42](https://github.com/jimka/covelang/blob/main/lib/std/bitset/popcount/portable.cove#L42)
+Cost:  
+O(n) in `words.len`: a `__builtin_popcountll` and an add per word.
+
+[lib/std/bitset/popcount/portable.cove:45](https://github.com/jimka/covelang/blob/main/lib/std/bitset/popcount/portable.cove#L45)

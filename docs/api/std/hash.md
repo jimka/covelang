@@ -45,8 +45,7 @@ to store and look them up. A typedef of a built-in type, such as `size_t`, has i
 for memory only and may change between Cove versions.
 
 Integers up to 64 bits, `bool` and pointers hash with [`word`](#word), as C converts them to `uint64_t`: a `bool` as 0 or 1, a
-negative value as C converts it, so -1 hashes as `UINT64_MAX`, a pointer by its address. Such an impl costs what
-[`word`](#word) costs.
+negative value as C converts it, so -1 hashes as `UINT64_MAX`, a pointer by its address.
 
 Example:
 
@@ -68,7 +67,7 @@ impl hash::Hash for Point {
 
 Impls: [`impl Hash for bool`](#impl-Hash-for-bool), [`impl Hash for char`](#impl-Hash-for-char), [`impl Hash for signed char`](#impl-Hash-for-signed-char), [`impl Hash for unsigned char`](#impl-Hash-for-unsigned-char), [`impl Hash for short`](#impl-Hash-for-short), [`impl Hash for unsigned short`](#impl-Hash-for-unsigned-short), [`impl Hash for int`](#impl-Hash-for-int), [`impl Hash for unsigned int`](#impl-Hash-for-unsigned-int), [`impl Hash for long`](#impl-Hash-for-long), [`impl Hash for unsigned long`](#impl-Hash-for-unsigned-long), [`impl Hash for long long`](#impl-Hash-for-long-long), [`impl Hash for unsigned long long`](#impl-Hash-for-unsigned-long-long), [`impl Hash for uint128_t`](#impl-Hash-for-uint128_t), [`impl Hash for int128_t`](#impl-Hash-for-int128_t), [`impl Hash for void *`](#impl-Hash-for-void-ptr), [`impl Hash for const void *`](#impl-Hash-for-const-void-ptr), [`impl Hash for Str`](#impl-Hash-for-Str), [`impl Hash for String`](#impl-Hash-for-String).
 
-[lib/std/hash.cove:67](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L67)
+[lib/std/hash.cove:66](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L66)
 
 ### <a id="Hash.hash"></a>`Hash::hash`
 
@@ -88,7 +87,10 @@ Returns:
 
 - `uint64_t`: the hash of this value under `seed`.
 
-[lib/std/hash.cove:79](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L79)
+Cost:  
+An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what [`word`](#word) costs.
+
+[lib/std/hash.cove:81](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L81)
 
 ## <a id="FOLD_LOW"></a>`FOLD_LOW`
 
@@ -98,7 +100,7 @@ FOLD_LOW = 0x2D358DCCAA6C78A5
 
 Xored into [`word`](#word)'s low operand, so a zero key does not give a zero product; rapidhash's first secret.
 
-[lib/std/hash.cove:87](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L87)
+[lib/std/hash.cove:89](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L89)
 
 ## <a id="FOLD_HIGH"></a>`FOLD_HIGH`
 
@@ -108,7 +110,7 @@ FOLD_HIGH = 0x8BB84B93962EACC9
 
 The multiplier of [`word`](#word), xored into the high half of a 128-bit key; rapidhash's second secret.
 
-[lib/std/hash.cove:89](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L89)
+[lib/std/hash.cove:91](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L91)
 
 ## <a id="folded_multiply"></a>`folded_multiply`
 
@@ -127,9 +129,10 @@ Returns:
 
 - `uint64_t`: the low and the high half of the 128-bit product `a * b`, xored.
 
-It costs one 64×64→128-bit multiply and an XOR.
+Cost:  
+One 64×64→128-bit multiply and an XOR.
 
-[lib/std/hash.cove:107](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L107)
+[lib/std/hash.cove:110](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L110)
 
 ## <a id="word"></a>`word`
 
@@ -149,13 +152,14 @@ Returns:
 
 - `uint64_t`: the hash of `x` under `seed`.
 
-It costs two XORs and a folded multiply.
+Cost:  
+Two XORs and a folded multiply.
 
-[lib/std/hash.cove:126](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L126)
+[lib/std/hash.cove:130](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L130)
 
 ## <a id="impl-Hash-for-bool"></a>`impl Hash for bool`
 
-[lib/std/hash.cove:130](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L130)
+[lib/std/hash.cove:134](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L134)
 
 ### <a id="bool.Hash.hash"></a>`bool::Hash::hash`
 
@@ -177,11 +181,14 @@ Returns:
 
 - `uint64_t`: the hash of this value under `seed`.
 
-[lib/std/hash.cove:131](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L131)
+Cost:  
+An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what [`word`](#word) costs.
+
+[lib/std/hash.cove:135](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L135)
 
 ## <a id="impl-Hash-for-char"></a>`impl Hash for char`
 
-[lib/std/hash.cove:136](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L136)
+[lib/std/hash.cove:140](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L140)
 
 ### <a id="char.Hash.hash"></a>`char::Hash::hash`
 
@@ -203,11 +210,14 @@ Returns:
 
 - `uint64_t`: the hash of this value under `seed`.
 
-[lib/std/hash.cove:137](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L137)
+Cost:  
+An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what [`word`](#word) costs.
+
+[lib/std/hash.cove:141](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L141)
 
 ## <a id="impl-Hash-for-signed-char"></a>`impl Hash for signed char`
 
-[lib/std/hash.cove:142](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L142)
+[lib/std/hash.cove:146](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L146)
 
 ### <a id="signed-char.Hash.hash"></a>`signed char::Hash::hash`
 
@@ -229,11 +239,14 @@ Returns:
 
 - `uint64_t`: the hash of this value under `seed`.
 
-[lib/std/hash.cove:143](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L143)
+Cost:  
+An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what [`word`](#word) costs.
+
+[lib/std/hash.cove:147](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L147)
 
 ## <a id="impl-Hash-for-unsigned-char"></a>`impl Hash for unsigned char`
 
-[lib/std/hash.cove:148](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L148)
+[lib/std/hash.cove:152](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L152)
 
 ### <a id="unsigned-char.Hash.hash"></a>`unsigned char::Hash::hash`
 
@@ -255,11 +268,14 @@ Returns:
 
 - `uint64_t`: the hash of this value under `seed`.
 
-[lib/std/hash.cove:149](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L149)
+Cost:  
+An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what [`word`](#word) costs.
+
+[lib/std/hash.cove:153](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L153)
 
 ## <a id="impl-Hash-for-short"></a>`impl Hash for short`
 
-[lib/std/hash.cove:154](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L154)
+[lib/std/hash.cove:158](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L158)
 
 ### <a id="short.Hash.hash"></a>`short::Hash::hash`
 
@@ -281,11 +297,14 @@ Returns:
 
 - `uint64_t`: the hash of this value under `seed`.
 
-[lib/std/hash.cove:155](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L155)
+Cost:  
+An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what [`word`](#word) costs.
+
+[lib/std/hash.cove:159](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L159)
 
 ## <a id="impl-Hash-for-unsigned-short"></a>`impl Hash for unsigned short`
 
-[lib/std/hash.cove:160](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L160)
+[lib/std/hash.cove:164](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L164)
 
 ### <a id="unsigned-short.Hash.hash"></a>`unsigned short::Hash::hash`
 
@@ -307,11 +326,14 @@ Returns:
 
 - `uint64_t`: the hash of this value under `seed`.
 
-[lib/std/hash.cove:161](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L161)
+Cost:  
+An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what [`word`](#word) costs.
+
+[lib/std/hash.cove:165](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L165)
 
 ## <a id="impl-Hash-for-int"></a>`impl Hash for int`
 
-[lib/std/hash.cove:166](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L166)
+[lib/std/hash.cove:170](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L170)
 
 ### <a id="int.Hash.hash"></a>`int::Hash::hash`
 
@@ -333,11 +355,14 @@ Returns:
 
 - `uint64_t`: the hash of this value under `seed`.
 
-[lib/std/hash.cove:167](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L167)
+Cost:  
+An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what [`word`](#word) costs.
+
+[lib/std/hash.cove:171](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L171)
 
 ## <a id="impl-Hash-for-unsigned-int"></a>`impl Hash for unsigned int`
 
-[lib/std/hash.cove:172](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L172)
+[lib/std/hash.cove:176](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L176)
 
 ### <a id="unsigned-int.Hash.hash"></a>`unsigned int::Hash::hash`
 
@@ -359,11 +384,14 @@ Returns:
 
 - `uint64_t`: the hash of this value under `seed`.
 
-[lib/std/hash.cove:173](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L173)
+Cost:  
+An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what [`word`](#word) costs.
+
+[lib/std/hash.cove:177](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L177)
 
 ## <a id="impl-Hash-for-long"></a>`impl Hash for long`
 
-[lib/std/hash.cove:178](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L178)
+[lib/std/hash.cove:182](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L182)
 
 ### <a id="long.Hash.hash"></a>`long::Hash::hash`
 
@@ -385,11 +413,14 @@ Returns:
 
 - `uint64_t`: the hash of this value under `seed`.
 
-[lib/std/hash.cove:179](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L179)
+Cost:  
+An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what [`word`](#word) costs.
+
+[lib/std/hash.cove:183](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L183)
 
 ## <a id="impl-Hash-for-unsigned-long"></a>`impl Hash for unsigned long`
 
-[lib/std/hash.cove:184](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L184)
+[lib/std/hash.cove:188](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L188)
 
 ### <a id="unsigned-long.Hash.hash"></a>`unsigned long::Hash::hash`
 
@@ -411,11 +442,14 @@ Returns:
 
 - `uint64_t`: the hash of this value under `seed`.
 
-[lib/std/hash.cove:185](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L185)
+Cost:  
+An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what [`word`](#word) costs.
+
+[lib/std/hash.cove:189](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L189)
 
 ## <a id="impl-Hash-for-long-long"></a>`impl Hash for long long`
 
-[lib/std/hash.cove:190](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L190)
+[lib/std/hash.cove:194](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L194)
 
 ### <a id="long-long.Hash.hash"></a>`long long::Hash::hash`
 
@@ -437,11 +471,14 @@ Returns:
 
 - `uint64_t`: the hash of this value under `seed`.
 
-[lib/std/hash.cove:191](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L191)
+Cost:  
+An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what [`word`](#word) costs.
+
+[lib/std/hash.cove:195](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L195)
 
 ## <a id="impl-Hash-for-unsigned-long-long"></a>`impl Hash for unsigned long long`
 
-[lib/std/hash.cove:196](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L196)
+[lib/std/hash.cove:200](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L200)
 
 ### <a id="unsigned-long-long.Hash.hash"></a>`unsigned long long::Hash::hash`
 
@@ -463,11 +500,14 @@ Returns:
 
 - `uint64_t`: the hash of this value under `seed`.
 
-[lib/std/hash.cove:197](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L197)
+Cost:  
+An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what [`word`](#word) costs.
+
+[lib/std/hash.cove:201](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L201)
 
 ## <a id="impl-Hash-for-uint128_t"></a>`impl Hash for uint128_t`
 
-[lib/std/hash.cove:202](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L202)
+[lib/std/hash.cove:206](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L206)
 
 ### <a id="uint128_t.Hash.hash"></a>`uint128_t::Hash::hash`
 
@@ -477,7 +517,8 @@ inline uint64_t hash(uint64_t seed) const
 
 One folded multiply of the halves, so a value below 2⁶⁴ hashes as [`word`](#word) of it.
 
-It costs one more XOR than [`word`](#word).
+Cost:  
+One more XOR than [`word`](#word).
 
 From [`Hash::hash`](#Hash.hash):
 
@@ -493,11 +534,14 @@ Returns:
 
 - `uint64_t`: the hash of this value under `seed`.
 
-[lib/std/hash.cove:208](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L208)
+Cost:  
+An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what [`word`](#word) costs.
+
+[lib/std/hash.cove:213](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L213)
 
 ## <a id="impl-Hash-for-int128_t"></a>`impl Hash for int128_t`
 
-[lib/std/hash.cove:215](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L215)
+[lib/std/hash.cove:220](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L220)
 
 ### <a id="int128_t.Hash.hash"></a>`int128_t::Hash::hash`
 
@@ -507,6 +551,9 @@ inline uint64_t hash(uint64_t seed) const
 
 Hashed as the `uint128_t` C converts it to.
 
+Cost:  
+What `uint128_t`'s `hash` costs, after a conversion that keeps the bits.
+
 From [`Hash::hash`](#Hash.hash):
 
 This value's hash. Two values that `ops::Eq` finds equal hash equally under the same seed, and the result has
@@ -521,11 +568,14 @@ Returns:
 
 - `uint64_t`: the hash of this value under `seed`.
 
-[lib/std/hash.cove:217](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L217)
+Cost:  
+An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what [`word`](#word) costs.
+
+[lib/std/hash.cove:227](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L227)
 
 ## <a id="impl-Hash-for-void-ptr"></a>`impl Hash for void *`
 
-[lib/std/hash.cove:224](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L224)
+[lib/std/hash.cove:234](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L234)
 
 ### <a id="void-ptr.Hash.hash"></a>`void *::Hash::hash`
 
@@ -550,11 +600,14 @@ Returns:
 
 - `uint64_t`: the hash of this value under `seed`.
 
-[lib/std/hash.cove:229](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L229)
+Cost:  
+An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what [`word`](#word) costs.
+
+[lib/std/hash.cove:239](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L239)
 
 ## <a id="impl-Hash-for-const-void-ptr"></a>`impl Hash for const void *`
 
-[lib/std/hash.cove:234](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L234)
+[lib/std/hash.cove:244](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L244)
 
 ### <a id="const-void-ptr.Hash.hash"></a>`const void *::Hash::hash`
 
@@ -576,7 +629,10 @@ Returns:
 
 - `uint64_t`: the hash of this value under `seed`.
 
-[lib/std/hash.cove:235](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L235)
+Cost:  
+An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what [`word`](#word) costs.
+
+[lib/std/hash.cove:245](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L245)
 
 ## <a id="rapidhash"></a>`rapidhash`
 
@@ -598,14 +654,15 @@ Returns:
 
 - `uint64_t`: the hash of the `size` bytes at `data` under `seed`.
 
-It costs, up to 16 bytes, two multiplies when the seed is a constant, else three, and two loads, or three byte loads
-under 4 bytes; above 16 bytes, a call and one more multiply per 16 bytes.
+Cost:  
+Up to 16 bytes, two multiplies when the seed is a constant, else three, and two loads, or three byte loads under 4
+bytes; above 16 bytes, a call and one more multiply per 16 bytes.
 
-[lib/std/hash.cove:399](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L399)
+[lib/std/hash.cove:430](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L430)
 
 ## <a id="impl-Hash-for-Str"></a>`impl Hash for Str`
 
-[lib/std/hash.cove:511](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L511)
+[lib/std/hash.cove:547](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L547)
 
 ### <a id="Str.Hash.hash"></a>`Str::Hash::hash`
 
@@ -617,9 +674,10 @@ The bytes hash as foldhash hashes them, with std's constants: up to 16 bytes wit
 foldhash's long path; then the top 16 bits are xored into the low 16. A [`String`](string.md#String) of the same bytes hashes the
 same. Up to 16 bytes the multiply takes two reads and the seed rotated by the length.
 
-It costs, up to 16 bytes, two to four compares, two loads or three byte loads, a rotate, a shift, three XORs
-(four when the seed is not a constant) and a folded multiply; above, a call, one multiply per 16 bytes, two lanes
-up to 128 bytes, four up to 256 and six above.
+Cost:  
+Up to 16 bytes, two to four compares, two loads or three byte loads, a rotate, a shift, three XORs (four when the
+seed is not a constant) and a folded multiply; above, a call, one multiply per 16 bytes, two lanes up to 128
+bytes, four up to 256 and six above.
 
 From [`Hash::hash`](#Hash.hash):
 
@@ -635,11 +693,14 @@ Returns:
 
 - `uint64_t`: the hash of this value under `seed`.
 
-[lib/std/hash.cove:521](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L521)
+Cost:  
+An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what [`word`](#word) costs.
+
+[lib/std/hash.cove:558](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L558)
 
 ## <a id="impl-Hash-for-String"></a>`impl Hash for String`
 
-[lib/std/hash.cove:559](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L559)
+[lib/std/hash.cove:596](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L596)
 
 ### <a id="String.Hash.hash"></a>`String::Hash::hash`
 
@@ -649,7 +710,8 @@ inline uint64_t hash(uint64_t seed) const
 
 Hashed as the [`Str`](string.md#Str) of its bytes.
 
-It costs what a [`Str`](string.md#Str)'s hash costs, plus a test of whether the bytes are inline or on the heap.
+Cost:  
+What a [`Str`](string.md#Str)'s hash costs, plus a test of whether the bytes are inline or on the heap.
 
 From [`Hash::hash`](#Hash.hash):
 
@@ -665,7 +727,10 @@ Returns:
 
 - `uint64_t`: the hash of this value under `seed`.
 
-[lib/std/hash.cove:565](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L565)
+Cost:  
+An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what [`word`](#word) costs.
+
+[lib/std/hash.cove:603](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L603)
 
 ## <a id="SipKey"></a>`SipKey`
 
@@ -680,7 +745,7 @@ Fields:
 - [`uint64_t k0`](#SipKey.k0): the key's bytes 0 to 7, little-endian
 - [`uint64_t k1`](#SipKey.k1): the key's bytes 8 to 15, little-endian
 
-[lib/std/hash.cove:571](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L571)
+[lib/std/hash.cove:609](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L609)
 
 ### <a id="SipKey.k0"></a>`SipKey.k0`
 
@@ -690,7 +755,7 @@ uint64_t k0
 
 the key's bytes 0 to 7, little-endian
 
-[lib/std/hash.cove:572](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L572)
+[lib/std/hash.cove:610](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L610)
 
 ### <a id="SipKey.k1"></a>`SipKey.k1`
 
@@ -700,7 +765,7 @@ uint64_t k1
 
 the key's bytes 8 to 15, little-endian
 
-[lib/std/hash.cove:573](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L573)
+[lib/std/hash.cove:611](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L611)
 
 ## <a id="siphash13"></a>`siphash13`
 
@@ -721,6 +786,7 @@ Returns:
 
 - `uint64_t`: the hash of the `size` bytes at `data` under `key`.
 
-It costs a call, one SipRound per 8 bytes, then four.
+Cost:  
+A call, one SipRound per 8 bytes, then four.
 
-[lib/std/hash.cove:675](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L675)
+[lib/std/hash.cove:725](https://github.com/jimka/covelang/blob/main/lib/std/hash.cove#L725)
