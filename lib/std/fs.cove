@@ -40,6 +40,10 @@ export { Error };
  *
  * Returns:
  * - `Error`: `to_c_path`'s failures, or errno's `Error` when it fails, or success.
+ *
+ * Cost:
+ * O(n) in `path`'s bytes, for `to_c_path`'s `memchr` and `memcpy`; then C's `remove`, whose cost the C library and
+ * the kernel decide.
  */
 Error remove(Str path) {
     io::PathBuffer name;
@@ -61,6 +65,10 @@ Error remove(Str path) {
  *
  * Returns:
  * - `Error`: `to_c_path`'s failure for either path, or errno's `Error` when it fails, or success.
+ *
+ * Cost:
+ * O(n) in the bytes of `old_path` and `new_path`, for `to_c_path`'s `memchr` and `memcpy`; then C's `rename`, whose
+ * cost the C library and the kernel decide.
  */
 Error rename(Str old_path, Str new_path) {
     io::PathBuffer old_name;

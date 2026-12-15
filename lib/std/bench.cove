@@ -67,6 +67,9 @@ const void *volatile _sink;
  *
  * Returns:
  * - `int64_t`: the time in ns, or 0 if the clock fails.
+ *
+ * Cost:
+ * C's `timespec_get`, whose cost the C library and the kernel decide, then a multiply and an add.
  */
 static int64_t now_ns() {
     // C11's TIME_UTC, since -std=c2x hides clock_gettime and CLOCK_MONOTONIC.
@@ -85,6 +88,9 @@ static int64_t now_ns() {
  *
  * Returns:
  * - `int`: negative, zero or positive as `*a` is below, equal to or above `*b`.
+ *
+ * Cost:
+ * Two loads, two compares and a subtract.
  */
 static int by_value(const void *a, const void *b) {
     double x = *(const double *)a;
@@ -102,6 +108,10 @@ static int by_value(const void *a, const void *b) {
  * Returns:
  * - `double`: their median.
  * - `double`: half their interquartile range as a percentage of the median.
+ *
+ * Cost:
+ * C's `qsort` of the `SAMPLES` values by `by_value`, whose cost the C library decides; then a compare, a subtract,
+ * two divisions and a multiply.
  */
 static (double, double) median_and_spread(double *times) {
     qsort(times, SAMPLES, sizeof(double), by_value);
@@ -119,6 +129,10 @@ static (double, double) median_and_spread(double *times) {
  *
  * Parameters:
  * - `b`: the measurement, all its samples taken.
+ *
+ * Cost:
+ * Per variant, what `median_and_spread` costs, a multiply and one to three of C's `printf`s, whose cost the C library
+ * decides.
  */
 static void print_result(Bench *b) {
     double first = 0;
@@ -163,6 +177,10 @@ static void print_result(Bench *b) {
  *
  * Returns:
  * - `Bench`: the measurement.
+ *
+ * Cost:
+ * Initializing a `Bench`: four fields, and zeroes for the rest, which hold room for 21 sample times for each of two
+ * variants.
  */
 Bench start(const char *name) {
     return (Bench){ ._names = { name }, ._variants = 1, ._variant = -1, ._n = { 1, 1 } };
@@ -178,6 +196,10 @@ Bench start(const char *name) {
  *
  * Returns:
  * - `Bench`: the comparison.
+ *
+ * Cost:
+ * Initializing a `Bench`: four fields, and zeroes for the rest, which hold room for 21 sample times for each of two
+ * variants.
  */
 Bench compare(const char *first, const char *second) {
     return (Bench){ ._names = { first, second }, ._variants = 2, ._variant = -1, ._n = { 1, 1 } };
@@ -189,6 +211,12 @@ impl Bench {
      *
      * Returns:
      * - `size_t`: the iterations the next sample runs, or 0 once the result is printed.
+     *
+     * Cost:
+     * A call and one or two reads of the clock, each C's `timespec_get`, whose cost the C library and the kernel
+     * decide; then compares, multiplies, a shift, at most two divisions and a remainder, and loads and stores. The call
+     * that takes the last sample adds the printing of the results: per variant, C's `qsort` of its 21 sample times, a
+     * few arithmetic operations and one to three of C's `printf`s, whose costs the C library decides.
      *
      * It is never inlined, so it does not change the timed loop.
      */
@@ -234,6 +262,9 @@ impl Bench {
      *
      * Returns:
      * - `int`: 0, or 1 for the second of a comparison.
+     *
+     * Cost:
+     * A load.
      */
     inline int variant() const {
         return self._variant;
@@ -247,7 +278,8 @@ impl Bench {
  * Parameters:
  * - `p`: the pointer.
  *
- * It costs one store.
+ * Cost:
+ * One store.
  */
 inline void keep(const void *p) {
     _sink = p;
