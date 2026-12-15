@@ -13,6 +13,8 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
 - [`std::io`](io.md), files and the standard streams, a readable API of its own over `stdio.h` that takes text as a
   `Str` and returns `std::error`'s `Error`, and `FileWriter`, many small writes through a buffer of the caller's.
 - [`std::fs`](fs.md), the file system by path: removing and renaming files.
+- [`std::cli`](cli.md), command-line arguments: `Args`, a walk over `main`'s `argv` that tells options from other
+  arguments and takes their values.
 - [`std::ops`](ops.md), the operator traits `Eq`, `Ord`, `Add`, `Sub`, `Mul` and `Div` for bounds and structs.
 - [`std::string`](string.md), byte strings: the view `Str`, the owning, null-terminated `String`, `Builder`, text
   built by appending that keeps its first failure, and `Writer`, the interface bytes are written through.
