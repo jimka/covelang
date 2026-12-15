@@ -4,6 +4,8 @@
 
 #include "parse/ast.h"
 
+#include "lex/words.h"
+
 namespace cove {
 
 Loc NamePath::loc() const {
@@ -41,10 +43,14 @@ std::string CDocEntry::key() const {
 }
 
 bool is_cove_attribute(const Attribute &attr) {
-    const std::string &name = attr.spelling;
+    return find_word(WordKind::CoveAttribute, attr.spelling) != nullptr;
+}
 
-    return name == "export" || name == "discardable" || name == "inline" || name == "test" || name == "bench" ||
-           name == "exact" || name == "doc" || name == "optional";
+std::string canonical_attribute_name(std::string_view name) {
+    // `__name__` has two underscores on each side
+    bool wrapped = name.size() > 4 && name.starts_with("__") && name.ends_with("__");
+
+    return std::string(wrapped ? name.substr(2, name.size() - 4) : name);
 }
 
 std::string_view builtin_spelling(BuiltinKind kind) {

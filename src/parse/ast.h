@@ -178,6 +178,9 @@ const Attribute *find_attribute(const Attributes &attrs, std::string_view name);
  */
 bool is_cove_attribute(const Attribute &attr);
 
+/** An attribute name or prefix as C23 6.7.13.1 reads it: `format` for `__format__`, `gnu` for `__gnu__`. */
+std::string canonical_attribute_name(std::string_view name);
+
 enum class BuiltinKind : uint8_t {
     Void,
     Bool,

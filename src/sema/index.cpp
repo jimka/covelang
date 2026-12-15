@@ -15,6 +15,7 @@
 #include <unordered_map>
 
 #include "lex/lexer.h"
+#include "lex/words.h"
 #include "modules/module_graph.h"
 #include "sema/collect.h"
 #include "sema/impls.h"
@@ -203,6 +204,7 @@ public:
         blocks();
         dots();
         arguments();
+        words();
         bindings();
         tags();
         hidden();
@@ -212,6 +214,29 @@ public:
         // A test file reaches the statics of the modules it names (spec 7.9).
         if (module.is_test_file) {
             _sorted.push_back("test\t" + module.file->path + '\n');
+        }
+    }
+
+    /**
+     * Write the `worddoc` lines: each paragraph of the text of every entry of WORDS but the shared one, under its key,
+     * then of the shared text under each key of `_unlisted`.
+     */
+    void word_docs() {
+        auto write = [this](const std::string &key, std::string_view text) {
+            for (const auto &paragraph : std::views::split(text, '\n')) {
+                _out << "worddoc\t" << key << '\t' << std::string_view(paragraph.begin(), paragraph.end()) << '\n';
+            }
+        };
+        const Word &shared = *find_word(WordKind::CompilerAttribute, "");
+
+        for (const Word &entry : WORDS) {
+            if (&entry != &shared) {
+                write(word_key(entry), entry.text);
+            }
+        }
+
+        for (const std::string &key : _unlisted) {
+            write(key, shared.text);
         }
     }
 
@@ -420,6 +445,80 @@ private:
                 }
             }
         }
+    }
+
+    /**
+     * The `word` line of each keyword token, attribute name token and word of the import section, in order: an
+     * attribute's name follows `[[` or a `,` of its list, with its `:: name`, and a `(`, `,` or `]` follows it (C23
+     * 6.7.13.2); a list ends at its `]` or at a token its grammar does not allow there, as the parser stops; and a
+     * keyword anywhere else is one, also among an attribute's arguments.
+     */
+    void words() {
+        for (const Token &t : _module->imports.words) {
+            word(t, std::string(t.text));
+        }
+
+        const std::vector<Token> &tokens = _module->tokens;
+        auto is_name = [](const Token &t) {
+            return t.kind == TokenKind::Identifier || t.kind == TokenKind::Keyword;
+        };
+        bool list = false;
+        bool name = false;
+        int depth = 0;
+
+        // Every `[` and `]` is followed by a token, at least the closing Eof, and every name and `::` by one.
+        for (size_t i = 0; i < tokens.size(); i++) {
+            const Token &t = tokens[i];
+            bool top = list && depth == 0;
+            bool named = top && name && is_name(t);
+            bool prefixed = named && tokens[i + 1].is("::") && is_name(tokens[i + 2]);
+            const Token &after = tokens[named ? i + (prefixed ? 3 : 1) : i];
+
+            if (!list && t.is("[") && tokens[i + 1].is("[")) {
+                list = name = true;
+                i++;
+            } else if (top && t.is("]")) {
+                list = false;
+                i += tokens[i + 1].is("]");
+            } else if (top && t.is(",")) {
+                name = true;
+            } else if (named && (after.is("(") || after.is(",") || after.is("]"))) {
+                const Token &last = prefixed ? tokens[i + 2] : t;
+                std::string attribute =
+                    (prefixed ? canonical_attribute_name(t.text) + "::" : "") + canonical_attribute_name(last.text);
+                std::string key = "[[" + attribute + "]]";
+
+                // An unknown attribute is the parser's error, with no text, unless prefixed: it shares one text.
+                if (prefixed || find_word(WordKind::Attribute, attribute) != nullptr ||
+                    find_word(WordKind::CoveAttribute, last.text) != nullptr) {
+                    word(t, key);
+                }
+
+                if (prefixed) {
+                    word(last, key);
+                    i += 2;
+
+                    if (find_word(WordKind::CompilerAttribute, attribute) == nullptr) {
+                        _unlisted.insert(key);
+                    }
+                }
+
+                name = false;
+            } else {
+                list = list && (!top || (!name && t.is("(")));
+                depth += list ? int(t.is("(")) - int(t.is(")")) : 0;
+
+                if (t.kind == TokenKind::Keyword) {
+                    word(t, std::string(t.text));
+                }
+            }
+        }
+    }
+
+    /** Write the `word` line of `token`, under `key`, which word_docs gives a text. */
+    void word(const Token &token, const std::string &key) {
+        _out << "word\t" << _module->file->path << '\t' << token.loc.line << '\t' << token.loc.col << '\t'
+             << token.text.size() << '\t' << key << '\n';
     }
 
     /** The number of `type` without its qualifiers, numbered on first use, whose members `members` writes. */
@@ -1855,6 +1954,9 @@ private:
 
     /** The lines of `members`, which sorts them and keeps each once: `export`, `impl`, `implements`, `span`, `type`… */
     std::vector<std::string> _sorted;
+
+    /** The keys of the prefixed attributes `word` lines name that WORDS has no entry for (word_docs). */
+    std::set<std::string> _unlisted;
 };
 
 } // namespace
@@ -1935,6 +2037,8 @@ void write_index(Program &program, std::ostream &out, const std::vector<UnusedIm
     for (std::string_view word : keywords()) {
         out << "keyword\t" << word << '\n';
     }
+
+    indexer.word_docs();
 }
 
 } // namespace cove

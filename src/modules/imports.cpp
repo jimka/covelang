@@ -79,6 +79,8 @@ public:
             out.imports.push_back(parse_import());
             out.end = out.imports.back().end.offset + 1;
         }
+
+        out.words = std::move(_words);
     }
 
 private:
@@ -91,6 +93,7 @@ private:
             advance();
         }
 
+        _words.push_back(_tok);
         advance();
 
         if (at_c_header()) {
@@ -135,10 +138,12 @@ private:
     Export parse_export() {
         Export line;
         line.loc = _tok.loc;
+        _words.push_back(_tok);
         advance();
 
         if (at_c_header()) {
             line.kind = ExportKind::CHeader;
+            _words.push_back(_tok);
             advance();
             line.header = expect_plain_string("a plain \"header.h\" string after 'export c'");
             reject_import_clause("link");
@@ -238,6 +243,7 @@ private:
 
     void parse_c_header(Import &import) {
         import.kind = ImportKind::CHeader;
+        _words.push_back(_tok);
         advance();
         import.header = expect_plain_string("a plain \"header.h\" string after 'import c'");
 
@@ -342,6 +348,7 @@ private:
     /** Parse an optional `as alias`, which replaces `binding` and `binding_loc` (spec 2.5). */
     void parse_alias(std::string &binding, Loc &binding_loc) {
         if (_tok.kind == TokenKind::Identifier && _tok.text == "as") {
+            _words.push_back(_tok);
             advance();
             binding_loc = _tok.loc;
             binding = expect_identifier("alias", true);
@@ -357,6 +364,8 @@ private:
         if (_tok.kind != TokenKind::Identifier || _tok.text != keyword) {
             return;
         }
+
+        _words.push_back(_tok);
 
         do {
             advance();
@@ -415,6 +424,7 @@ private:
 
     Lexer _lexer;
     Token _tok;
+    std::vector<Token> _words;  // ImportSection::words, kept as the scan reads them
 };
 
 /** The import line of `section` that `matches` accepts, or null. */

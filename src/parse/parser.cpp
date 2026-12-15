@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 
+#include "lex/words.h"
 #include "parse/parser_internal.h"
 #include "support/diag.h"
 
@@ -27,11 +28,6 @@ constexpr auto OPERAND_KEYWORDS = std::to_array<std::string_view>({"sizeof", "al
 /** Keywords that can begin a declaration but not a type name. */
 constexpr auto DECLARATION_START_KEYWORDS = std::to_array<std::string_view>({
     "typedef", "extern", "static", "auto", "thread_local", "constexpr", "inline", "static_assert",
-});
-
-/** The attributes C23 defines without a prefix (6.7.13), each also spelled `__name__`; any other is Cove's or an error. */
-constexpr auto C23_ATTRIBUTES = std::to_array<std::string_view>({
-    "deprecated", "fallthrough", "maybe_unused", "nodiscard", "noreturn", "unsequenced", "reproducible",
 });
 
 /** Describe a token for "expected X, found Y" messages. */
@@ -981,23 +977,17 @@ Attribute Parser::parse_attribute(AttributePlace place) {
 
         return std::string(advance().text);
     };
-    auto unwrapped = [](const std::string &name) {
-        // `__name__` has two underscores on each side
-        bool wrapped = name.size() > 4 && name.starts_with("__") && name.ends_with("__");
-
-        return wrapped ? name.substr(2, name.size() - 4) : name;
-    };
 
     Attribute attr;
     attr.loc = peek().loc;
     attr.spelling = take_name();
-    attr.name = unwrapped(attr.spelling);
+    attr.name = canonical_attribute_name(attr.spelling);
 
     if (accept("::")) {
         std::string second = take_name();
         attr.prefix = attr.name;
         attr.spelling += "::" + second;
-        attr.name = unwrapped(second);
+        attr.name = canonical_attribute_name(second);
     }
 
     if (attr.spelling == "vector") {
@@ -1040,7 +1030,7 @@ Attribute Parser::parse_attribute(AttributePlace place) {
     }
 
     // A C compiler ignores an unknown attribute with a warning, so a misspelled [[tset]] would be silent.
-    if (attr.prefix.empty() && !is_cove_attribute(attr) && !contains(C23_ATTRIBUTES, attr.name)) {
+    if (attr.prefix.empty() && !is_cove_attribute(attr) && find_word(WordKind::Attribute, attr.name) == nullptr) {
         error(attr.loc, "unknown attribute '" + attr.spelling + "': Cove's are export, discardable, inline, test, bench "
                         "and exact, C23's deprecated, fallthrough, maybe_unused, nodiscard, noreturn, unsequenced and "
                         "reproducible; a compiler's own takes its prefix, as gnu::cold does (spec 7.1)");

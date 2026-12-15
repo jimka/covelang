@@ -9,6 +9,7 @@
 #include <cctype>
 #include <string>
 
+#include "lex/words.h"
 #include "support/diag.h"
 
 namespace cove {
@@ -31,6 +32,8 @@ constexpr auto KEYWORDS = std::to_array<std::string_view>({
     "impl",           "trait",          "compose",        "self",           "Self",           "__int128",
     "int128_t",       "uint128_t",      "defer",          "export",
 });
+
+static_assert(names_exactly(WordKind::Keyword, KEYWORDS), "every keyword needs its entry in WORDS (src/lex/words.h)");
 
 /** A word the supported C leaves out (spec 7.1): its message's index in UNSUPPORTED_MESSAGES, and the form to write. */
 struct UnsupportedWord {
