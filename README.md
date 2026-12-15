@@ -77,6 +77,7 @@ $ cove run counter.cove
 - No macros of your own: a Cove file has no `#define`; `constexpr`, `enum`, `inline` functions, generics and `typedef` do its jobs, and a macro that has to stay one lives in a C header ([why](docs/rationale/no-macros-of-your-own.md)).
 - Checked names and calls: `cove check`, and so the editor, reports a name nothing declares and a wrong number of arguments, asking the C compiler about builtins such as `__builtin_expect` ([why](docs/rationale/checked-names-and-calls.md)).
 - Target files: `group.x86_64.cove` replaces `group.cove` when the build targets x86-64, so a module can use one architecture's intrinsics and still build elsewhere ([why](docs/rationale/target-files.md)).
+- Documented C names: `[[doc(memcpy)]];` under a doc comment gives a C name Cove's own text in hover and the API reference ([why](docs/rationale/documenting-c-names.md)).
 - Inlining: `inline` and `[[inline]]` place bodies for the C compiler to inline ([why](docs/rationale/inlining.md)).
 - Named variadic parameters: `...args` forwards variable arguments without writing a `v` twin ([why](docs/rationale/named-variadic-parameters.md)).
 - Default arguments: `int indent(int depth, int width = 8)` lets a call leave out trailing arguments, filled in where it is compiled, so `String::from("name")` needs no `nullptr` allocator ([why](docs/rationale/default-arguments.md)).

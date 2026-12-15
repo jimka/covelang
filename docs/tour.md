@@ -550,6 +550,30 @@ impl FILE {
 stdout.line("hello");    // calls FILE's method: stdout is a FILE *
 ```
 
+- **Documenting C names:** a module that imports a header can give its names your own text, which hover, completion and the API reference then show in place of the header's comment. Write a doc comment, then `[[doc(…)]];` naming them ([spec 2.8](spec/2-modules.md#28-documenting-c-names)):
+
+```cove
+import c "kit.h";
+
+export c "kit.h";
+
+/**
+ * Doubles `x`.
+ *
+ * Parameters:
+ * - `x`: the number.
+ *
+ * Returns:
+ * - `int`: twice `x`.
+ *
+ * Cost:
+ * One addition.
+ *
+ * See: kit.h.
+ */
+[[doc(kit_twice)]];
+```
+
 - **The C standard library:** `import std::libc;` imports the common headers (`stdio.h`, `stdlib.h`, `string.h`, `math.h` and the rest listed on [its page](std/libc.md)) and links `libm`. Write it in each module that calls libc. For fewer names, import a topic instead, such as `import std::libc::io;` for `stdio.h` or `import std::libc::string;` for `string.h`; its names are then also reachable as `io::printf`.
 - **Cove-shaped I/O:** `import std::io;` gives files and the standard streams with readable names, `io::File` and methods on it, and the modes of `io::open_file` as an enum, so a typo in a mode is a compile error. Its own functions and types are `io::name`, and [its reference](std/io.md) lists them and the `stdio.h` names it passes on:
 

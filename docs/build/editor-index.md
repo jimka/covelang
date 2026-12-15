@@ -25,7 +25,7 @@ Each line of a name holds twelve fields, separated by tabs:
 | target file, line, column | where the name is declared, written the same way, and a declaration's own place for a declaration; for `self`, which Cove declares ([spec 3.1](../spec/3-impl-blocks-and-traits.md#31-methods-and-static-functions)), the `(` of its method's parameter list; an empty file and `0` and `0` when the place is not known |
 | detail | for a `use`, the type of what it names, also a method a call calls, as cove's messages spell it, such as `struct Point` or `int (int)`, when it is known; for the name of a function-like macro at its call, the call's type; for a `decl`, the type it declares; for the `top` line of a function, its function type, spelled the same way, with a method's `self` as its first parameter; otherwise empty |
 | access | for a `use` of a value (a variable, parameter, field, enumeration constant, function, method or macro), how it is used, by the first row of the table below that applies; otherwise empty |
-| container | an impl's function's impl on its `top` line, such as `Point` or `Point::Area`; a field's struct or union, such as `Point`, the enclosing one's for a field of an anonymous struct or union without a declarator and the typedef's for one a typedef names, empty for one with a declarator, or a trait function's trait, such as `Area`, on its `decl` line; otherwise empty |
+| container | an impl's function's impl on its `top` line, such as `Point` or `Point::Area`; a field's struct or union, such as `Point`, the enclosing one's for a field of an anonymous struct or union without a declarator and the typedef's for one a typedef names, empty for one with a declarator, or a trait function's trait, such as `Area`, on its `decl` line; on the `use` line of a member of a C struct or union, the struct's or union's name, as a `cdoc` line names the member after it: `struct tm`, or for one without a tag the typedef's, as `div_t`, and `struct <anonymous>` for one with neither; otherwise empty |
 
 | The name is | Access | Example |
 |---|---|---|
@@ -83,7 +83,7 @@ use|source/main.cove|6|27|5|function|source/calc.h|1|5|int (int)|call|
 
 The lines come file by file, in the order `cove deps` lists the modules, and within a file in the order of the names; a place has at most one line. A module's file is named as in diagnostics: relative to the project directory in a project, as the command line names it for a single file, and absolute for a module found in `COVE_PATH` or the system directory. A C declaration's file is named as libclang named it when it read the headers, absolute for a system header. Its place is where the header declares the name, or, for a declaration a macro writes, as glibc declares `sqrt` through `__MATHCALL`, where that macro is used. A C struct's members and a C tag have the places their header declares them at, a tag's definition when the headers define it. The header cache keeps these places. Every line starts with its kind, and each kind has the number of fields given here; a reader takes the lines of the kinds below by that first field and skips a line of another kind or another number of fields, which a later version may add.
 
-Each file's names are followed by its `block` lines, a `partial` line for each of its function bodies with a syntax error, its `dot` lines and its `argument` lines. After the names of every file come the `binding`, `callable`, `cdecl`, `cname`, `cprivate`, `doc`, `export`, `exported`, `exportstmt`, `hidden`, `impl`, `implements`, `import`, `importentry`, `importstmt`, `item`, `list`, `module`, `qualifier`, `span`, `static`, `tag`, `test`, `type`, `untyped`, `unused` and `value` lines below, sorted, then the `member` lines, then the `scope` lines, the `header` lines, the `skip` lines, the `importable` lines, and last the `keyword` lines. An editor reads these lines in place of the text: it parses no source for structure.
+Each file's names are followed by its `block` lines, a `partial` line for each of its function bodies with a syntax error, its `dot` lines and its `argument` lines. After the names of every file come the `binding`, `callable`, `cdecl`, `cdocentry`, `cname`, `cprivate`, `doc`, `export`, `exported`, `exportstmt`, `hidden`, `impl`, `implements`, `import`, `importentry`, `importstmt`, `item`, `list`, `module`, `qualifier`, `span`, `static`, `tag`, `test`, `type`, `untyped`, `unused` and `value` lines below, sorted, then the `member` lines, then the `scope` lines, the `cdoc` lines, the `header` lines, the `skip` lines, the `importable` lines, and last the `keyword` lines. An editor reads these lines in place of the text: it parses no source for structure.
 
 A `span` line, nine fields, gives the lines of a declaration: `span`, the place of its name (for an impl block, of its head's last name segment, or its `impl` keyword in `impl int`, as its `impl` line's), its first line, the last line of its signature, its last line, the column of its first token and the column just after its signature's last token. A function's first line is that of its declaration's first token, an attribute or `static` included, its signature ends at its declarator's last token, its `)` or `const`, and it ends at its `;` or its body's `}`; a variable's signature ends before its `=`; a struct, union, enum, trait or impl block ends at its `}`, its signature before its `{`; an enumerator's signature ends after its value, or after its name when it has none; a parameter starts at its type. A C declaration that a line names has one from the extent libclang gives it, its signature as long as it is, and `0` for both columns. An editor shows a declaration from its first line to its signature's last, cut where its doc comment, the `doc` line's, starts on that line. For `sum`, with `inline` on the line above its name and its body's `}` two lines below it:
 
@@ -103,7 +103,7 @@ A `callable` line, four fields, gives each value that a use names and that can b
 callable|source/main.cove|7|11
 ```
 
-A `dot` line, five fields, gives the receiver of each `.`, `->` and `?.` whose operand's type is known, a member name not yet typed included: `dot`, the file, the line and column of the operator, and the number of the type whose members it reaches, the operand's for `.` and `?.`, what it points to for `->`. The number stands for one type, without its qualifiers, in this index only: two structs named alike in two modules get two. A `member` line, ten fields, gives a member of a numbered type, in the order completion offers them:
+A `dot` line, five fields, gives the receiver of each `.`, `->` and `?.` whose operand's type is known, a member name not yet typed included: `dot`, the file, the line and column of the operator, and the number of the type whose members it reaches, the operand's for `.` and `?.`, what it points to for `->`. The number stands for one type, without its qualifiers, in this index only: two structs named alike in two modules get two. A `member` line, eleven fields, gives a member of a numbered type, in the order completion offers them:
 
 | Field | Meaning |
 |---|---|
@@ -115,13 +115,14 @@ A `dot` line, five fields, gives the receiver of each `.`, `->` and `?.` whose o
 | member type | a field's type, or a method's function type with `self` as its first parameter, as cove's messages spell it |
 | rank | how far the member is from the type: at each pointer level, outermost first, one for the level's own members, then one for each depth of composed members (spec 5.2), each struct once |
 | scoped | `1` when the impl-scope rule ([spec 3.5](../spec/3-impl-blocks-and-traits.md#35-impls-across-modules)) decides whether a file can call the method, else `0` |
+| container | for a member of a C struct or union, the struct's or union's name, as a record's container; else empty |
 
 A type's own members are its fields when it is a struct, union or instance, and the methods of every impl on it in any module, inherent or trait, and for an instance of a generic struct those of the generic's impls but the ones an impl on the instance hides, with the instance's types; for a type parameter, the methods its bounds declare, with the parameter for `Self`. Static functions are left out. A method's file is its impl's module. For `p.x` with `a::Point p`, `struct Point` declaring `x` and its impl `sum`:
 
 ```text
 dot|source/main.cove|9|6|3
-member|3|sum|method|source/a.cove|4|9|int (const struct Point *)|0|1
-member|3|x|property|source/a.cove|1|20|int|0|0
+member|3|sum|method|source/a.cove|4|9|int (const struct Point *)|0|1|
+member|3|x|property|source/a.cove|1|20|int|0|0|
 ```
 
 An `argument` line, six fields, gives a parameter that a named argument not finished may name, one line per parameter in the order they are declared: `argument`, the file, the line and column of the argument's `.`, the parameter's name and its type at the call, as `const struct Box *` for a trait's `const Self *` in a call of a trait impl's function. A call being typed, `frame(1, .)`, gets one for each parameter after those its arguments give, up to the first without a default, and before the next named argument's, a name in error giving none ([spec 7.16](../spec/7-16-named-arguments.md)). For `    frame(1, .);` on line 7, with `int frame(int left, int width = 8)`:
@@ -176,6 +177,17 @@ A `doc` line, eight fields, gives the doc comment of a declaration: `doc`, the p
 doc|source/geo.cove|1|1|1|1|3|4
 doc|source/main.cove|3|5|3|16|3|27
 doc|source/main.cove|5|8|4|1|4|16
+```
+
+A doc statement, `[[doc(…)]];` under a doc comment ([spec 2.8](../spec/2-modules.md#28-documenting-c-names)), has a `span` line from its first `[` to after its `;` and a `doc` line of its comment, both at its first entry's place, which no record targets. Each of its entries has a `cdocentry` line, seven fields: `cdocentry`, the place of the entry's first token, its length to the end of its last name, then its parameters and its results. For a C function the parameters are the count of its named ones, followed by `...` for a variadic one, as `1...` for `printf`, and the results `0` for a `void` result, else `1`; for a function-like macro the parameters are counted so and the results are `-`, as a call's type depends on its arguments; anything else has `-` and `-`; an entry of an `optional` statement that the build does not declare has `?` and `?`. An entry the build declares has a `use` record at its name, at the member's for a member, to the C declaration.
+
+A `cdoc` line, ten fields, gives the comment of a doc statement at a C declaration it documents: `cdoc`, the declaration's place, the key it documents there, then the comment's file, its first line and column, and its last line and the column after its last byte. The key is the name in its name space of C (C23 6.2.3): a member's after its struct's or union's name and a `.`, as `struct tm.tm_year` or `div_t.quot`, a tag's after its keyword, as `struct tm`, and any other name as it is. Each parse of a C file of the program that declares the name gets one, so a typedef that two headers declare has two. A reader looks the comment up by the place and the key of what a use names, its spelling with, for a member, its record's container, and for a tag, `struct`, `union` or `enum`, since one place can declare several names, as glibc's `math.h` declares `sin` and `sinf32`, and one macro call can declare a member, a tag and a function of one name. For `[[doc(twice)]];` on line 4 of `main.cove`, under a `/** Doubles. */` on line 3:
+
+```text
+span|source/main.cove|4|7|4|4|4|1|16
+doc|source/main.cove|4|7|3|1|3|16
+cdocentry|source/main.cove|4|7|5|1|1
+cdoc|source/calc.h|1|5|twice|source/main.cove|3|1|3|16
 ```
 
 A `cdecl` line, four fields, marks the place of a C declaration that a line targets, a header's: `cdecl` and its place. A reader tells a C declaration from a Cove one by these lines, not by its file's name. A `module` line, three fields, gives each module's name: `module`, its file and its name, as in `module|source/geo.cove|geo` and `module|/usr/local/lib/cove/std/io.cove|std::io`.

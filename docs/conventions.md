@@ -472,6 +472,46 @@ Fields:
 For an enum, the list is "Values:", with each enumerator's name and value, then its comment. Neither list shows a
 member whose name starts with `_`.
 
+### C names
+
+A module that imports a C header documents the names it brings with a doc statement: a doc comment, then
+`[[doc(name)]];` ([spec 2.8](spec/2-modules.md#28-documenting-c-names)). The comment follows the layouts above.
+
+```cove
+/**
+ * The sine of `x`, in radians. `sinf` and `sinl` do the same for `float` and `long double`.
+ *
+ * Parameters:
+ * - `x`: the angle.
+ *
+ * Returns:
+ * - `double`, `float`, `long double`: its sine.
+ *
+ * Cost:
+ * One call of the C library, which decides its cost.
+ *
+ * See: C23 7.12.4.6.
+ */
+[[doc(sin, sinf, sinl)]];
+
+[[doc(LIMIT)]];  // The largest count. See: kit.h.
+```
+
+- **A function or a function-like macro** takes a function's layout. Name the parameters as C23 does, or as the
+  header's documentation does: a header writes `__dest` or no name, so the check counts the items and does not
+  compare their names. A function-like macro's `Returns:` is optional, since its call's type depends on its arguments.
+- **A family** of names that differ only in type, as `sin`, `sinf` and `sinl`, takes one statement. Its `Returns:`
+  item lists the family's types, one per member, as `` - `double`, `float`, `long double`: ``.
+- **A type, a tag, a member, a variable, a constant or an object-like macro** takes a type's prose: what it is, then
+  its contract, in one `//` line or a `/** … */` block.
+- `Cost:` stands on its own line with its paragraph below it, as in any function's doc comment.
+- Every statement's comment ends with a `See:` reference, as its last paragraph or its last sentence: the C23 clause,
+  the POSIX page or the header.
+- Mark a statement `optional` only for names that some target lacks, as `[[doc(FP_FAST_FMA), optional]];`: a typo in
+  it is not reported where no header declares the name.
+- Document each C name once, in the module that brings its header. A second documentation in the program is an
+  error.
+
 ### Examples and Markdown
 
 - **An `Example:` block** is a whole file: its imports, then declarations, with any statements inside a function the

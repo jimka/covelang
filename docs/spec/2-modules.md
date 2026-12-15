@@ -237,3 +237,63 @@ A module may have a version for one architecture in a target file beside its fil
 | `source/group.cove`, `source/group.x86_64.cove` | `aarch64` | `source/group.cove` |
 | `source/group.x86_64.cove` only | `aarch64` | error: cannot find module |
 | `source/group.cove`, `lib/group.x86_64.cove` with `lib` on `COVE_PATH` | `x86_64` | `source/group.cove`: the source root comes first |
+
+## 2.8 Documenting C names
+
+A module documents the C names that its own `import c` headers bring with a doc statement: a doc comment, then `[[doc(…)]];` at file scope, naming them. Hover, completion, `cove query show` and the API reference then show that comment for the names, in place of the header's comment.
+
+```cove
+import c "math.h";
+import c "time.h";
+
+export c "math.h";
+export c "time.h";
+
+/**
+ * The sine of `x`, in radians. `sinf` and `sinl` do the same for `float` and `long double`.
+ *
+ * Parameters:
+ * - `x`: the angle.
+ *
+ * Returns:
+ * - `double`, `float`, `long double`: its sine.
+ *
+ * Cost:
+ * One call of the C library.
+ *
+ * See: C23 7.12.4.6.
+ */
+[[doc(sin, sinf, sinl)]];
+
+[[doc(struct tm)]];          // A broken-down calendar time. See: C23 7.29.1.
+[[doc(struct tm.tm_year)]];  // The years since 1900. See: C23 7.29.1.
+```
+
+The grammar:
+
+```text
+doc-statement:  '[' '[' 'doc' '(' entry (',' entry)* ')' (',' 'optional')? ']' ']' ';'      at file scope only
+entry:          tag-keyword? identifier ('.' identifier)?
+tag-keyword:    'struct' | 'union' | 'enum'
+```
+
+- The statement is C23's attribute declaration (C23 6.7), which declares nothing. Cove gives the attribute `doc` its meaning and prints no C for the statement, as for its other attributes. A `[[` followed by `doc(` starts a doc statement when `;` follows its attribute specifiers.
+- `doc` and `optional` are attributes of the doc statement only. Elsewhere, as on a declaration, a struct member or a statement in a function body, each is an error that shows the statement's form. Attribute names are not keywords, so an identifier `doc` keeps its meaning.
+- An entry is a name, a tag with its keyword, or a member after `.`, named by its tag or by a typedef of its struct or union: `memcpy`, `struct tm`, `struct tm.tm_year`, `div_t.quot`. A member of an anonymous member counts as a member of the enclosing struct or union.
+- Each entry names a C name or tag that the module's own `import c` headers make visible to it (2.4), after their `__` lists, as a bare entry of an export list does (2.2). A member entry needs its struct or union there and the member among its fields. Anything else is an error, such as a name that only an imported module's headers bring.
+- A statement needs a doc comment, found as a declaration's is: a comment at the end of its last line, else a comment alone on the lines directly above its first line. A statement without one is an error.
+- A name, tag or member is documented once in a program; a member is one member whether an entry names its struct or union by its tag or by a typedef. A second entry of it, in the same statement, another statement or another module, is an error at the later one, in the order the program loads its modules, with a note at the first.
+- `optional` after `doc(…)`, in the same brackets, allows names that a target lacks. An entry that the module's C file does not declare documents nothing, and so does a member that the build's struct or union lacks. An entry that the C file declares is checked as in a plain statement. No other attribute may follow `doc(…)`.
+
+| Module | Statement | Result |
+|---|---|---|
+| `import c "string.h";` | `[[doc(memcpy)]];` under a doc comment | documented |
+| `import std::libc::string;` only | `[[doc(memcpy)]];` | error: not a C name of this module's own headers |
+| `import c "time.h";` | `[[doc(struct tm.tm_yaer)]];` | error: `struct tm` has no member `tm_yaer` |
+| `import c "math.h";` | `[[doc(FP_FAST_FMA, FP_FAST_FMAL), optional]];` | each documented where the build defines it, else nothing |
+| `import c "string.h";` | `[[doc(memcpy)]];` with no comment | error: no doc comment |
+| `import c "string.h";` | `[[doc(memcpy)]] int x;` | error: `doc` stands in a statement of its own |
+
+The comment documents each name at every place a C file of the program declares it, in each program that loads the documenting module. Hover shows the header's declaration, then the comment, as Markdown. The comment is looked up by the place and the name in its name space of C (C23 6.2.3), a member's within its struct or union and a tag's apart from other names, so of the names one place declares, as `sin` and `sinf32` in glibc's `math.h`, only those a statement names show it, and a member, a tag and a function of one name that one macro call declares each show their own comment. Two different declarations of one macro, typedef or tag name in one program share the comment.
+
+The comment follows the layouts of [the code conventions](../conventions.md#c-names): the layout of a function where a function or function-like macro is among the entries, else a type's prose; both end with a `See:` reference.

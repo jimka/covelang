@@ -1,0 +1,49 @@
+# Documenting C names
+
+A module that imports a C header can give the header's names Cove's own text: a doc comment, then `[[doc(name)]];`. Hover, completion, `cove query show` and the API reference show that text in place of the header's comment. Rules: [spec 2.8](../spec/2-modules.md#28-documenting-c-names).
+
+```cove
+// string.cove: a binding module that passes on string.h
+import c "string.h";
+
+export c "string.h";
+
+/**
+ * Copies `n` bytes from `src` to `dest`. The two ranges must not overlap; `memmove` allows that.
+ *
+ * Parameters:
+ * - `dest`: where the bytes go; at least `n` bytes.
+ * - `src`: where they come from; at least `n` bytes.
+ * - `n`: how many bytes.
+ *
+ * Returns:
+ * - `void *`: `dest`.
+ *
+ * Cost:
+ * O(n), vectorized by the C library.
+ *
+ * See: C23 7.26.2.1.
+ */
+[[doc(memcpy)]];
+```
+```c
+// generated C, abridged: string.c holds nothing for the statement
+#include <string.h>
+```
+
+**What.** The statement names C names, tags such as `struct tm`, and members such as `struct tm.tm_year`. One statement documents a family under one comment: `[[doc(sin, sinf, sinl)]];`. A name that a target lacks goes in a statement marked `optional`, which documents it where the build declares it.
+
+**Why.** Hover on a C name shows the header's comment, which glibc mostly leaves out, or writes for its own maintainers. A binding module, such as `std::libc::string`, is where a reader looks for what a name does, so the text lives there. A statement of its own keeps the text apart from the import and export lines, which stay short. The form is C23's attribute declaration, which declares nothing, so Cove adds no keyword and no identifier `doc` changes meaning. Cove prints no C for it, as for its other attributes.
+
+The text is checked like std's own doc comments: a function's layout with `Parameters:`, `Returns:` and `Cost:`, a constant's or a type's prose, and a closing `See:` reference. A typo in a plain statement is an error. A name documented twice is an error too, since a name has one meaning.
+
+**Cost.** None at run time: the statement prints no C. `cove check --index` looks each documented name up in each parse of the program's C files, a hash lookup per name and parse, and writes a line for each place it finds.
+
+**Not chosen.**
+
+- Doc comments on import or export lines: an import line would carry a long list, and a name a module only uses could not be documented.
+- A keyword, `doc memcpy;`: it would break every identifier `doc`, such as libxml2's `xmlNode.doc` member.
+- `extern memcpy;`: `extern struct X;` would change meaning, and `extern` means something else already.
+- Restating the prototype: it cannot cover macros, platform typedefs, tags or members, and it repeats the header.
+- `#ifdef` around a statement for a name a target lacks: the API pages would then differ between x86-64 and AArch64, and `FP_FAST_FMAL`, which no target defines, could not be documented.
+- Showing both texts when two modules document one name: it costs every reader code for a case only a mistake creates.

@@ -28,6 +28,7 @@ Each feature's section is a page of its own, listed here by topic. The principle
     - [No macros of your own](rationale/no-macros-of-your-own.md)
     - [Macros by place](rationale/macros-by-place.md)
     - [Target files](rationale/target-files.md)
+    - [Documenting C names](rationale/documenting-c-names.md)
 - Inlining and parameters
     - [Inlining](rationale/inlining.md)
     - [Named variadic parameters](rationale/named-variadic-parameters.md)

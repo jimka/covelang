@@ -91,6 +91,7 @@ nav:
           - rationale/no-macros-of-your-own.md
           - rationale/macros-by-place.md
           - rationale/target-files.md
+          - rationale/documenting-c-names.md
       - Inlining and parameters:
           - rationale/inlining.md
           - rationale/named-variadic-parameters.md
