@@ -14,6 +14,7 @@ The guide is [std](../std/README.md).
 - [`std::bitset`](std/bitset.md)
 - [`std::bitset::popcount`](std/bitset/popcount.md)
 - [`std::bitset::popcount::portable`](std/bitset/popcount/portable.md)
+- [`std::cli`](std/cli.md)
 - [`std::deque`](std/deque.md)
 - [`std::error`](std/error.md)
 - [`std::fmt`](std/fmt.md)
