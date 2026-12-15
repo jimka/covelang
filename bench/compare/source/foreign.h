@@ -64,6 +64,7 @@ typedef struct Inputs {
     const char *diagnostics;          // io: item k's line with no newline, null-terminated, at k * DIAGNOSTIC_STRIDE
     const size_t *diagnostic_lengths;
     const char *sink;                 // io: the file every write loop opens, /dev/null when timed
+    const char *fs_dir;               // fs: a directory holding `file`, 65,536 bytes, and `list/` of 1,000 empty files
     const unsigned char *bytes;       // hashes and crc32: 4 KiB of random bytes
     const uint32_t *indexes;          // deque: index_count random indexes below 100,000
     size_t index_count;               // a power of two
@@ -157,6 +158,9 @@ void cxx_absl_ordered_get_str(Inputs *in, size_t n);
 void cxx_pieces_ofstream(Inputs *in, size_t n);
 void cxx_lines_ofstream(Inputs *in, size_t n);
 void cxx_format_fmt_print(Inputs *in, size_t n);
+void cxx_read_file_ifstream(Inputs *in, size_t n);
+void cxx_list_directory_iterator(Inputs *in, size_t n);
+void cxx_normalize_lexically(Inputs *in, size_t n);
 void rust_sort(Inputs *in, size_t n);
 void rust_sort_by(Inputs *in, size_t n);
 void rust_stable_sort(Inputs *in, size_t n);
@@ -218,6 +222,8 @@ void rust_ordered_get_str(Inputs *in, size_t n);
 void rust_pieces_bufwriter(Inputs *in, size_t n);
 void rust_lines_bufwriter(Inputs *in, size_t n);
 void rust_format_bufwriter(Inputs *in, size_t n);
+void rust_read_file(Inputs *in, size_t n);
+void rust_list_read_dir(Inputs *in, size_t n);
 void zig_sort(Inputs *in, size_t n);
 void zig_sort_by(Inputs *in, size_t n);
 void zig_stable_sort(Inputs *in, size_t n);
@@ -267,6 +273,9 @@ void zig_ordered_get_str(Inputs *in, size_t n);
 void zig_pieces_writer(Inputs *in, size_t n);
 void zig_lines_writer(Inputs *in, size_t n);
 void zig_format_writer(Inputs *in, size_t n);
+void zig_read_file_alloc(Inputs *in, size_t n);
+void zig_list_iterate(Inputs *in, size_t n);
+void zig_normalize_resolve(Inputs *in, size_t n);
 
 // The maps of the get loops, built from in's keys before a comparison and freed after it.
 void *cxx_map_new(const Inputs *in);

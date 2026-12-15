@@ -84,6 +84,7 @@ pub struct Inputs {
     diagnostics: *const u8,
     diagnostic_lengths: *const usize,
     sink: *const c_char,
+    fs_dir: *const c_char,
     bytes: *const u8,
     indexes: *const u32,
     index_count: usize,
@@ -1476,6 +1477,45 @@ pub unsafe extern "C" fn rust_arena_copy(inp: *mut Inputs, n: usize) {
         bump.reset();
         sum
     });
+}
+
+/// in.fs_dir joined with a name, as a path for std::fs.
+unsafe fn fs_path(inp: &Inputs, name: &str) -> std::path::PathBuf {
+    std::path::Path::new(CStr::from_ptr(inp.fs_dir).to_str().unwrap_unchecked()).join(name)
+}
+
+/// std::fs::read of in.fs_dir's `file`, n times; the bytes read.
+#[no_mangle]
+pub unsafe extern "C" fn rust_read_file(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let path = fs_path(inp, "file");
+    let mut total: u64 = 0;
+
+    for _ in 0..n {
+        let bytes = std::fs::read(&path).expect("the file reads");
+        keep(bytes.as_ptr());
+        total += bytes.len() as u64;
+    }
+
+    inp.result = total;
+}
+
+/// read_dir of in.fs_dir's `list`, with each entry's file_type, n times; the regular files seen.
+#[no_mangle]
+pub unsafe extern "C" fn rust_list_read_dir(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let path = fs_path(inp, "list");
+    let mut files: u64 = 0;
+
+    for _ in 0..n {
+        for entry in std::fs::read_dir(&path).expect("the directory opens") {
+            let entry = entry.expect("the directory reads");
+            keep(&entry);
+            files += entry.file_type().expect("the kind is known").is_file() as u64;
+        }
+    }
+
+    inp.result = files;
 }
 
 /// The size of Inputs, which must be foreign.h's.

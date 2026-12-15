@@ -53,6 +53,7 @@ const Inputs = extern struct {
     diagnostics: [*c]const u8,
     diagnostic_lengths: [*c]const usize,
     sink: [*c]const u8,
+    fs_dir: [*c]const u8,
     bytes: [*c]const u8,
     indexes: [*c]const u32,
     index_count: usize,
@@ -1257,6 +1258,77 @@ export fn zig_lines_writer(in: *Inputs, n: usize) void {
 export fn zig_format_writer(in: *Inputs, n: usize) void {
     writeLoop(in, n, printLine);
 }
+
+/// in.fs_dir joined with a name, null-terminated, in a buffer of the caller's.
+fn fsPath(in: *const Inputs, name: []const u8, buffer: []u8) []const u8 {
+    return std.fmt.bufPrint(buffer, "{s}/{s}", .{ std.mem.span(in.fs_dir), name }) catch @panic("the path fits");
+}
+
+/// Dir.readFileAlloc of in.fs_dir's `file` with c_allocator, n times; the bytes read.
+export fn zig_read_file_alloc(in: *Inputs, n: usize) void {
+    const io = std.Io.Threaded.global_single_threaded.io();
+    var buffer: [4096]u8 = undefined;
+    const path = fsPath(in, "file", &buffer);
+    var total: u64 = 0;
+
+    for (0..n) |_| {
+        const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, c_allocator, .unlimited) catch @panic("the file reads");
+        keep(bytes.ptr);
+        total += bytes.len;
+        c_allocator.free(bytes);
+    }
+
+    in.result = total;
+}
+
+/// Dir.iterate over in.fs_dir's `list`, with each entry's kind, n times; the regular files seen.
+export fn zig_list_iterate(in: *Inputs, n: usize) void {
+    const io = std.Io.Threaded.global_single_threaded.io();
+    var buffer: [4096]u8 = undefined;
+    const path = fsPath(in, "list", &buffer);
+    var files: u64 = 0;
+
+    for (0..n) |_| {
+        var dir = std.Io.Dir.cwd().openDir(io, path, .{ .iterate = true }) catch @panic("the directory opens");
+        defer dir.close(io);
+        var it = dir.iterate();
+
+        while (it.next(io) catch @panic("the directory reads")) |entry| {
+            keep(entry.name.ptr);
+            files += @intFromBool(entry.kind == .file);
+        }
+    }
+
+    in.result = files;
+}
+
+/// fs.path.resolveAllocPosix of each of NORMALIZE_PATHS with c_allocator, n times; the bytes of the results.
+export fn zig_normalize_resolve(in: *Inputs, n: usize) void {
+    var total: u64 = 0;
+
+    for (0..n) |_| {
+        for (NORMALIZE_PATHS) |p| {
+            const clean = std.fs.path.resolveAllocPosix(c_allocator, &.{p}) catch @panic("the path fits");
+            keep(clean.ptr);
+            total += clean.len;
+            c_allocator.free(clean);
+        }
+    }
+
+    in.result = total;
+}
+
+/// The paths of the normalize work, of the compiler's shapes, as fs_test.cove's NORMALIZE_PATHS.
+const NORMALIZE_PATHS = [_][]const u8{
+    "source/net/../lib/./x.cove",
+    "/usr/lib/cove/std/../std/io.cove",
+    "build/obj/../obj/lib/x.o",
+    "./source/main.cove",
+    "/home/user/project/source/../build/cache/x.cove.h",
+    "lib//std/./string/search.x86_64.cove",
+    "../covelang/lib/std/fs.cove",
+    "/tmp/cove-build-ab12cd/obj/./main.o",
+};
 
 /// The size of Inputs, which must be foreign.h's.
 export fn zig_inputs_size() usize {
