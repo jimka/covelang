@@ -1,12 +1,12 @@
 # Type names and the C library
 
-**Why.** `std::libc` is the C headers in one import, or in twelve topic modules by header. A few topics cost less to read than `std::libc`, but all twelve cost more, so a module that needs most of libc imports `std::libc`. Plan `cold-header-reads` measured the reads when the header cache misses (2026-11-19, libclang 18, WSL2 on 10 cores):
+**Why.** `std::libc` is the C headers in one import, or in twelve topic modules by header. `std::libc` imports the twelve topics and passes each on, so each C name's documentation is written once, in its topic. A few topics cost less to read than `std::libc`, and so do all twelve imported directly, since `std::libc` reads their headers once more together. These are the reads when the header cache misses, measured on 2026-12-15 with libclang 20 on WSL2 with 24 threads, cold `cove emit` minus warm:
 
 | Import | Time to read |
 | --- | --- |
-| `std::libc::io` | about 13 ms |
-| `std::libc` | 37 ms |
-| all twelve topic modules | 78 ms |
+| `std::libc::io` | about 33 ms |
+| `std::libc` | about 350 ms |
+| all twelve topic modules | about 270 ms |
 
 `std::types` gathers the type names, their limits and the common vector types in one import. Typedefs are transparent, so its `Vec4f` is the same type as a user's own or a header's `__m128`.
 
