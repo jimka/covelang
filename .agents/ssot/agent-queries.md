@@ -10,6 +10,7 @@
 - 2026-11-30, user decision: a file in an MCP subject stays relative to `path`, as the answers spell it (a plan choice the user kept).
 - 2026-11-29, accepted the recommendation: this repository's own agents use `cove-mcp`, through a `.mcp.json` at the repository root and a section of `CLAUDE.md` telling them to use the `cove_*` tools for `.cove` files instead of grep and reading files.
 - 2026-12-03, user decision (kept 2026-12-04): four cheap speed-ups of `cove check`, `--index` and `cove query` in one plan (check-speed-ups), with a hard size budget of 80 code lines in `src/` and 25 in `tools/cove_mcp.py`. The items themselves (this repository's agents on a release build, the program not freed at exit, a faster index writer, a query's two checks side by side) are plan choices from the requester's design.
+- 2026-12-15, applying the user decision of 2026-11-30 (exact answers) in plan c-name-doc-statement: a C declaration a subject names is told apart by its key in C's name spaces (`struct tm.tm_year`, `struct tm`, `sin`), so where one macro call declares several things at one place, each is a subject of its own, `refs` and `callers` list only the uses of its key, and `def` and `show` name a C member by its key.
 
 ## Plan choices
 
