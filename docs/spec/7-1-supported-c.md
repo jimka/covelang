@@ -91,7 +91,8 @@ A file-scope name is declared once in its module: a prototype before the definit
 | a brace list that leaves out a nested aggregate's braces | its braces, `{ { "one", 1 }, 2 }` (5.5) |
 | `(alignas(16) int[4]){ … }` | a declared object, `alignas(16) int a[4] = { … };` |
 | `'ab'`, `L'ab'`, a plain `'é'` | one character, a string, or `U'é'` |
-| a number with another suffix or form, as `1.0f16`, `2.0i`, `1q`, `09`, `0x1.0` | a cast, as `(_Float16)1.0`, or the number in C23's form |
+| a universal character name of too few digits, as `'\u12'` | 4 hexadecimal digits after `\u`, 8 after `\U` |
+| a number with another suffix or form, as `1.0f16`, `2.0i`, `1q`, `09`, `0x1.0`, `0xp1` | a cast, as `(_Float16)1.0`, or the number in C23's form |
 | a digraph | the plain token |
 | a character beyond ASCII or a universal character name in a name | an ASCII name |
 | a backslash-newline outside a preprocessor line, a `//` comment ending in `\` | one line; no `\` |
