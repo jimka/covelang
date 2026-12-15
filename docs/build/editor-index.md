@@ -81,9 +81,9 @@ use|source/main.cove|6|19|3|method|source/geo.cove|14|9|int (const struct Point 
 use|source/main.cove|6|27|5|function|source/calc.h|1|5|int (int)|call|
 ```
 
-The lines come file by file, in the order `cove deps` lists the modules, and within a file in the order of the names; a place has at most one line. A module's file is named as in diagnostics: relative to the project directory in a project, as the command line names it for a single file, and absolute for a module found in `COVE_PATH` or the system directory. A C declaration's file is named as libclang named it when it read the headers, absolute for a system header. Its place is where the header declares the name, or, for a declaration a macro writes, as glibc declares `sqrt` through `__MATHCALL`, where that macro is used. A C struct's members and a C tag have the places their header declares them at, a tag's definition when the headers define it. The header cache keeps these places. Every line starts with its kind, and each kind has the number of fields given here; a reader takes the lines of the kinds below by that first field and skips a line of another kind or another number of fields, which a later version may add.
+The lines come file by file, in the order `cove deps` lists the modules, and within a file in the order of the names; a place has at most one name line. A module's file is named as in diagnostics: relative to the project directory in a project, as the command line names it for a single file, and absolute for a module found in `COVE_PATH` or the system directory. A C declaration's file is named as libclang named it when it read the headers, absolute for a system header. Its place is where the header declares the name, or, for a declaration a macro writes, as glibc declares `sqrt` through `__MATHCALL`, where that macro is used. A C struct's members and a C tag have the places their header declares them at, a tag's definition when the headers define it. The header cache keeps these places. Every line starts with its kind, and each kind has the number of fields given here; a reader takes the lines of the kinds below by that first field and skips a line of another kind or another number of fields, which a later version may add.
 
-Each file's names are followed by its `block` lines, a `partial` line for each of its function bodies with a syntax error, its `dot` lines and its `argument` lines. After the names of every file come the `binding`, `callable`, `cdecl`, `cdocentry`, `cname`, `cprivate`, `doc`, `export`, `exported`, `exportstmt`, `hidden`, `impl`, `implements`, `import`, `importentry`, `importstmt`, `item`, `list`, `module`, `qualifier`, `span`, `static`, `tag`, `test`, `type`, `untyped`, `unused` and `value` lines below, sorted, then the `member` lines, then the `scope` lines, the `cdoc` lines, the `header` lines, the `skip` lines, the `importable` lines, and last the `keyword` lines. An editor reads these lines in place of the text: it parses no source for structure.
+Each file's names are followed by its `block` lines, a `partial` line for each of its function bodies with a syntax error, its `dot` lines, its `argument` lines and its `word` lines. After the names of every file come the `binding`, `callable`, `cdecl`, `cdocentry`, `cname`, `cprivate`, `doc`, `export`, `exported`, `exportstmt`, `hidden`, `impl`, `implements`, `import`, `importentry`, `importstmt`, `item`, `list`, `module`, `qualifier`, `span`, `static`, `tag`, `test`, `type`, `untyped`, `unused` and `value` lines below, sorted, then the `member` lines, then the `scope` lines, the `cdoc` lines, the `header` lines, the `skip` lines, the `importable` lines, then the `keyword` lines, and last the `worddoc` lines. An editor reads these lines in place of the text: it parses no source for structure.
 
 A `span` line, nine fields, gives the lines of a declaration: `span`, the place of its name (for an impl block, of its head's last name segment, or its `impl` keyword in `impl int`, as its `impl` line's), its first line, the last line of its signature, its last line, the column of its first token and the column just after its signature's last token. A function's first line is that of its declaration's first token, an attribute or `static` included, its signature ends at its declarator's last token, its `)` or `const`, and it ends at its `;` or its body's `}`; a variable's signature ends before its `=`; a struct, union, enum, trait or impl block ends at its `}`, its signature before its `{`; an enumerator's signature ends after its value, or after its name when it has none; a parameter starts at its type. A C declaration that a line names has one from the extent libclang gives it, its signature as long as it is, and `0` for both columns. An editor shows a declaration from its first line to its signature's last, cut where its doc comment, the `doc` line's, starts on that line. For `sum`, with `inline` on the line above its name and its body's `}` two lines below it:
 
@@ -129,6 +129,14 @@ An `argument` line, six fields, gives a parameter that a named argument not fini
 
 ```text
 argument|source/main.cove|7|14|width|int
+```
+
+A `word` line, six fields, gives a word that hover explains: `word`, the file, the line and column of the word, its length in bytes, and its key. There is one for each keyword token of the file, for each attribute name of a list up to its end or its first syntax error but an unknown one without a prefix, which is an error, and for each word that the import section's grammar reads there: the `import` and `export` that start a line, `c` before a header, `as` before an alias, and `link` and `pkg` before their strings. They come in the order of the file, and none stands in a comment, a literal or a line the build skips, nor at a name `c` or `as`. A keyword's or an import line word's key is the word as written. An attribute's key is its name in brackets, without C23's `__name__` wrapping, as `[[nodiscard]]` or `[[gnu::format]]`, and its line stands at each token of the name, the prefix's too. Keywords among an attribute's arguments are keywords. For `[[gnu::cold]] static int count(void)` on line 4:
+
+```text
+word|source/main.cove|4|3|3|[[gnu::cold]]
+word|source/main.cove|4|8|4|[[gnu::cold]]
+word|source/main.cove|4|15|6|static
 ```
 
 An `implements` line, seven fields, links each function of a trait impl to the trait's declaration of it, static functions included: `implements`, the place of the impl's function (file, line and column), then the place of the trait's function. A use of a trait's method through a call points to the impl the call calls, so an editor that looks for the references of the trait's function follows these lines to its impls' functions and their uses. For `area` of `impl Area for Point`, declared by `trait Area` at line 8:
@@ -282,11 +290,17 @@ importable|source/net/http.cove|net::http|0
 importable|/usr/local/lib/cove/std/io.cove|std::io|0
 ```
 
-Last comes a `keyword` line, two fields, for each keyword of the language, such as `keyword|return`.
+Then comes a `keyword` line, two fields, for each keyword of the language, such as `keyword|return`.
+
+Last come the `worddoc` lines, three fields: `worddoc`, a key and one paragraph of the key's text, a line per paragraph, in order. Every key that a `word` or `keyword` line names has its text: each keyword, import line word and attribute that the compiler explains, and each other prefixed attribute that a `word` line names, which shares one text about a compiler's own attributes. The text is Markdown, and its last paragraph starts with `See:` and names the specification's section, the C23 clause, or both:
+
+```text
+worddoc|break|`break` ends the innermost `while`, `do`, `for` or `switch` that holds it, and control goes on after that statement.
+```
 
 Each segment of an import path is a `namespace` name, pointing to the module the path up to it names when the program loads one: `std` in `import std::string;` points nowhere, as `std` is no module. So is the module before `::` of a C name (`io` in `io::printf`, with `std::libc::io` imported as `io`), and a C name in an import's list points to its header, as `m::name` would. A label has a `decl` line and each `goto` a `use` line pointing to the label of that name in the same function.
 
-What the index leaves out: attributes and their arguments, which name no Cove declaration, string pieces a `.cove` file defines, and compiler built-ins such as `__builtin_expect`. The type of an impl on a built-in type or a pointer to one, such as `int` in `impl int`, has a keyword, not a declaration, and so no target.
+What the index leaves out: attribute arguments, which name no Cove declaration, though their keywords have `word` lines, string pieces a `.cove` file defines, and compiler built-ins such as `__builtin_expect`. The type of an impl on a built-in type or a pointer to one, such as `int` in `impl int`, has a keyword, not a declaration, and so no target.
 
 ## The extract query
 
