@@ -30,6 +30,7 @@ Not the user's; open to change (`plans/implemented/supported-c.md`, 2026-12-03):
 - Parentheses around a declarator's name are reported only where the declarator must name, so a parameter's `int (T)` stays a function type.
 - `auto` with a type is an error; after `auto`, a name is the declarator's unless it is a type, which also lets a file-scope `auto x = 1;` parse.
 - A universal character name of too few digits in any character constant, not only a `u8` one, is Cove's own error, checked before the `u8` and several-characters checks, while other invalid escapes, as `'\q'`, `'\8'` and `'\x'`, stay the C compiler's; a character constant is judged, and quoted, with its backslash-newlines joined (`plans/implemented/lexer-constant-scanning.md`, 2026-12-15).
+- The attributes accepted without a prefix are the `Attribute` and `CoveAttribute` entries of `WORDS` (`src/lex/words.h`), the table hover explains them from, so the parser keeps no list of its own (plan keyword-hover-docs, 2026-12-15).
 
 ## Known gaps
 
