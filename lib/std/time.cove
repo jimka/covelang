@@ -1,0 +1,123 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * The monotonic clock and lengths of time: `Instant`, a reading of the clock, `Duration`, a count of nanoseconds, with
+ * its units `NANOSECOND` to `SECOND`, and `sleep`.
+ *
+ * Example:
+ * ```cove
+ * import std::time;
+ *
+ * time::Duration time_it(void (*work)()) {
+ *     time::Instant start = time::Instant::now();
+ *
+ *     work();
+ *
+ *     return start.elapsed();
+ * }
+ * ```
+ *
+ * See: [the std::time guide](https://covelang.org/std/time/), [std::time](https://covelang.org/api/std/time/).
+ */
+
+import std::libc::stdint;    // int64_t
+import std::libc::time;      // struct timespec, clock_gettime, nanosleep and CLOCK_MONOTONIC
+import std::libc::errno;     // errno and EINTR
+
+/**
+ * A length of time in nanoseconds. It is signed, so a difference of two instants may be negative, and it spans ±292
+ * years. A duration is built and converted with C's operators and the units: `250 * MILLISECOND`, and
+ * `d / MILLISECOND` for whole milliseconds, since division truncates toward zero. Overflow is undefined behaviour.
+ */
+typedef int64_t Duration;
+
+/** The units of a `Duration`, each in nanoseconds. */
+enum : int64_t {
+    NANOSECOND = 1,           // one nanosecond
+    MICROSECOND = 1000,       // 1,000 nanoseconds
+    MILLISECOND = 1000000,    // 1,000,000 nanoseconds
+    SECOND = 1000000000,      // 1,000,000,000 nanoseconds
+};
+
+/**
+ * A reading of the monotonic clock, which never steps back and, on Linux, does not count time suspended. The clock's
+ * start is unspecified, the boot on Linux, so a reading means nothing in another process or after a reboot. The zero
+ * value, `{}`, is the clock's start, before every reading.
+ */
+struct Instant {
+    int64_t _ns;    // nanoseconds since the clock's start
+}
+
+impl Instant {
+    /**
+     * Reads the clock.
+     *
+     * Returns:
+     * - `Instant`: the clock now.
+     *
+     * Cost:
+     * One `clock_gettime` call, which Linux usually answers in user space through the vDSO, without a system call; the
+     * C library and the kernel decide its cost. Then a multiply and an add.
+     */
+    static inline Instant now() {
+        struct timespec t = {};
+
+        // CLOCK_MONOTONIC cannot fail: EINVAL is for a clock the system lacks, EFAULT for a bad address.
+        (void)clock_gettime(CLOCK_MONOTONIC, &t);
+
+        return (Instant){ (int64_t)t.tv_sec * SECOND + t.tv_nsec };
+    }
+
+    /**
+     * The time from another reading to this one.
+     *
+     * Parameters:
+     * - `earlier`: the other reading.
+     *
+     * Returns:
+     * - `Duration`: this reading less `earlier`, negative when `earlier` is the later one.
+     *
+     * Cost:
+     * A subtraction.
+     */
+    inline Duration since(Instant earlier) const {
+        return self._ns - earlier._ns;
+    }
+
+    /**
+     * The time since this reading.
+     *
+     * Returns:
+     * - `Duration`: the time from this reading to now, never negative for a reading of `now`.
+     *
+     * Cost:
+     * What `now` costs, then a subtraction.
+     */
+    inline Duration elapsed() const {
+        return Instant::now().since(*self);
+    }
+}
+
+/**
+ * Suspends the calling thread for at least a duration. After a signal handler runs, it sleeps for the rest.
+ *
+ * Parameters:
+ * - `duration`: how long to sleep; zero or less returns at once.
+ *
+ * Cost:
+ * One `nanosleep` system call, and one more after each signal handler that interrupts it; none for zero or less. The
+ * kernel decides how long past `duration` the thread wakes.
+ */
+void sleep(Duration duration) {
+    if (duration <= 0) {
+        return;
+    }
+
+    struct timespec left = { duration / SECOND, duration % SECOND };
+
+    // After a signal handler, nanosleep fails with EINTR and writes the time left, which the next call sleeps.
+    while (nanosleep(&left, &left) != 0 && errno == EINTR) {
+    }
+}

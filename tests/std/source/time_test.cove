@@ -1,0 +1,95 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::time's API (docs/std/time.md): Duration's units, Instant and sleep.
+import std::time;
+import std::libc::time as libc_time;    // timespec_get and TIME_UTC; `as`, since std::time binds `time`
+import std::posix::unistd;              // alarm
+import std::posix::signal;              // signal, SIGALRM and sig_atomic_t
+import std::types;
+import std::test;
+
+/** Set by `note_alarm` when `SIGALRM` arrives. */
+static volatile sig_atomic_t alarmed;
+
+/** The `SIGALRM` handler of `sleep_resumes_after_a_signal`: notes that the signal arrived. */
+static void note_alarm([[maybe_unused]] int signal_number) {
+    alarmed = 1;
+}
+
+[[test]] void units_step_by_a_thousand() {
+    test::equal<int64_t>(time::NANOSECOND, 1);
+    test::equal<int64_t>(time::MICROSECOND, 1000);
+    test::equal<int64_t>(time::MILLISECOND, 1000000);
+    test::equal<int64_t>(time::SECOND, 1000000000);
+    test::equal<int64_t>(time::SECOND / time::MILLISECOND, 1000);
+}
+
+[[test]] void readings_never_go_back() {
+    time::Instant before = time::Instant::now();
+
+    // 1,000 readings: enough to cross a clock tick many times over, still well under a millisecond.
+    for (int i = 0; i < 1000; i++) {
+        time::Instant after = time::Instant::now();
+
+        test::check(after.since(before) >= 0);
+        before = after;
+    }
+}
+
+[[test]] void since_is_the_difference_both_ways() {
+    time::Instant a = time::Instant::now();
+
+    time::sleep(time::MILLISECOND);
+    time::Instant b = time::Instant::now();
+
+    test::check(b.since(a) >= time::MILLISECOND);
+    test::equal<int64_t>(a.since(b), -b.since(a));
+}
+
+[[test]] void sleep_waits_at_least_its_duration() {
+    time::Instant start = time::Instant::now();
+
+    // 20 ms: long beside the clock's resolution, short beside the test's time limit.
+    time::sleep(20 * time::MILLISECOND);
+
+    test::check(start.elapsed() >= 20 * time::MILLISECOND);
+}
+
+[[test]] void sleep_of_zero_or_less_returns_at_once() {
+    time::Instant start = time::Instant::now();
+
+    time::sleep(0);
+    time::sleep(-time::SECOND);
+
+    test::check(start.elapsed() < time::SECOND);
+}
+
+[[test]] void clock_is_not_the_wall_clock() {
+    struct timespec wall = {};
+
+    // TIME_UTC cannot fail on Linux; a zero would fail the check below rather than pass it.
+    (void)timespec_get(&wall, TIME_UTC);
+    int64_t wall_ns = (int64_t)wall.tv_sec * time::SECOND + wall.tv_nsec;
+
+    // The wall clock counts from 1970, the monotonic clock from the boot: far less than half of it.
+    test::check(time::Instant::now().since((time::Instant){}) < wall_ns / 2);
+}
+
+[[test]] void sleep_resumes_after_a_signal() {
+    alarmed = 0;
+    void (*previous)(int) = signal(SIGALRM, note_alarm);
+    unsigned int left = alarm(1);    // the runner's own alarm, given back below
+    time::Instant start = time::Instant::now();
+
+    // 1,100 ms: the alarm interrupts the sleep after 1 s, so the sleep must go on for the rest.
+    time::sleep(1100 * time::MILLISECOND);
+    time::Duration slept = start.elapsed();
+
+    (void)signal(SIGALRM, previous);    // the handler it replaced, whatever it was
+    (void)alarm(left);                  // no alarm of ours is left: it went off during the sleep
+
+    test::equal<int>(alarmed, 1);
+    test::check(slept >= 1100 * time::MILLISECOND);
+}
