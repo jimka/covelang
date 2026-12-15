@@ -27,8 +27,8 @@ Plan choices, not the user's and open to change (`plans/implemented/c-name-doc-s
 ## Known gaps
 
 - The label check cannot type five macro calls, which its table names with the reason and which it confirms the index cannot type: `FD_ZERO`, a `do … while (0)` statement, and `va_start`, `va_arg`, `va_copy` and `va_end`, whose `va_list` stand-in libclang's question declares as an incomplete `struct __va_list_tag`; `va_arg`'s label, `type`, rests on review (pending user review).
-- Two different declarations of one macro, typedef or tag name in one program share the text (user decision 4): the text is keyed by name, so each place that declares the name gets it.
+- Two different declarations of one macro, typedef or tag name in one program share the text (user decision 4): the text is keyed by the name in its name space of C, so each place that declares that name gets it.
 - Hover's declaration lines stay the header's, with glibc's `__dest` names and `__THROW`; the statement's names are on the API page instead.
 - A text reaches only programs that load its documenting module: `import std::libc::io;` alone shows the header's text for `size_t`, documented in `std::libc::stddef`.
 - A typo in an `optional` statement is unchecked where no header declares the name, or where its struct or union lacks the member.
-- A member that a macro gives, as glibc's `st_mtime` under Cove's `-D_DEFAULT_SOURCE`, is not among the tag's fields, so a member entry never names it; its macro entry documents it. A use of such a member targets the wrong place in the index today (`use … property …/bits/struct_stat.h 83`, the `#else` branch's member, where the macro is at line 78), so hover there shows neither text until that target is fixed.
+- A member that a macro gives, as glibc's `st_mtime` under Cove's `-D_DEFAULT_SOURCE`, is not among the tag's fields, so a member entry never names it; its macro entry documents it. A use of such a member is the macro's use, as C's tools have it, targeting the macro's `#define` by the macro's bare name, so hover and `cove query` there show that entry (plan posix-hover-docs, 2026-12-15).
