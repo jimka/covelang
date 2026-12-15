@@ -60,7 +60,8 @@ enum Base64 {
  * - `Utf8`: the longest valid prefix of `s`. On failure, the prefix's length is the offset of the first invalid byte.
  * - `bool`: whether the prefix is all of `s`.
  *
- * It costs one call of `simdutf_validate_utf8_with_errors`, one pass over `s`.
+ * Cost:
+ * One call of `simdutf_validate_utf8_with_errors`, one pass over `s`.
  */
 inline (Utf8, bool) validate(Str s) {
     simdutf_result r = s.len == 0 ? (simdutf_result){} : simdutf_validate_utf8_with_errors(s.data, s.len);
@@ -78,7 +79,8 @@ inline (Utf8, bool) validate(Str s) {
  * Returns:
  * - `size_t`: the number of code points in `text`.
  *
- * It costs one call of `simdutf_count_utf8`, one pass over `text`.
+ * Cost:
+ * One call of `simdutf_count_utf8`, one pass over `text`.
  */
 inline size_t count(Utf8 text) {
     return text.len == 0 ? 0 : simdutf_count_utf8(text.data, text.len);
@@ -93,7 +95,8 @@ inline size_t count(Utf8 text) {
  * Returns:
  * - `size_t`: the number of UTF-16 code units `to_utf16` writes for `text`.
  *
- * It costs one call of `simdutf_utf16_length_from_utf8`, one pass.
+ * Cost:
+ * One call of `simdutf_utf16_length_from_utf8`, one pass.
  */
 inline size_t to_utf16_length(Utf8 text) {
     return text.len == 0 ? 0 : simdutf_utf16_length_from_utf8(text.data, text.len);
@@ -109,7 +112,8 @@ inline size_t to_utf16_length(Utf8 text) {
  * Returns:
  * - `size_t`: the number of code units written.
  *
- * It costs one call of `simdutf_convert_valid_utf8_to_utf16le`, one pass over `text`.
+ * Cost:
+ * One call of `simdutf_convert_valid_utf8_to_utf16le`, one pass over `text`.
  */
 inline size_t to_utf16(Utf8 text, uint16_t *out) {
     return text.len == 0 ? 0 : simdutf_convert_valid_utf8_to_utf16le(text.data, text.len, out);
@@ -125,7 +129,8 @@ inline size_t to_utf16(Utf8 text, uint16_t *out) {
  * Returns:
  * - `size_t`: the number of code points written.
  *
- * It costs one call of `simdutf_convert_valid_utf8_to_utf32`, one pass over `text`.
+ * Cost:
+ * One call of `simdutf_convert_valid_utf8_to_utf32`, one pass over `text`.
  */
 inline size_t to_utf32(Utf8 text, uint32_t *out) {
     return text.len == 0 ? 0 : simdutf_convert_valid_utf8_to_utf32(text.data, text.len, out);
@@ -141,7 +146,8 @@ inline size_t to_utf32(Utf8 text, uint32_t *out) {
  * Returns:
  * - `size_t`: room enough in bytes for `from_utf16` of the units, exact when they are well formed.
  *
- * It costs one call of `simdutf_utf8_length_from_utf16`, one pass over the units.
+ * Cost:
+ * One call of `simdutf_utf8_length_from_utf16`, one pass over the units.
  */
 inline size_t from_utf16_length(const uint16_t *units, size_t n) {
     return simdutf_utf8_length_from_utf16(units, n);
@@ -159,7 +165,8 @@ inline size_t from_utf16_length(const uint16_t *units, size_t n) {
  * - `Utf8`: the text written, at `out`; an empty `Utf8` at `out` for input that is not well formed.
  * - `Error`: `INVALID_ENCODING` for input that is not well formed, such as an unpaired surrogate.
  *
- * It costs one call of `simdutf_convert_utf16_to_utf8_with_errors`, one pass over the units.
+ * Cost:
+ * One call of `simdutf_convert_utf16_to_utf8_with_errors`, one pass over the units.
  */
 inline (Utf8, Error) from_utf16(const uint16_t *units, size_t n, char *out) {
     simdutf_result r = simdutf_convert_utf16_to_utf8_with_errors(units, n, out);
@@ -183,7 +190,8 @@ inline (Utf8, Error) from_utf16(const uint16_t *units, size_t n, char *out) {
  * - `Utf8`: the text written, at `out`; an empty `Utf8` at `out` for a surrogate or a value above U+10FFFF.
  * - `Error`: `INVALID_ENCODING` for a surrogate or a value above U+10FFFF.
  *
- * It costs one call of `simdutf_convert_utf32_to_utf8_with_errors`, one pass over the units.
+ * Cost:
+ * One call of `simdutf_convert_utf32_to_utf8_with_errors`, one pass over the units.
  */
 inline (Utf8, Error) from_utf32(const uint32_t *units, size_t n, char *out) {
     // simdutf does not promise utf8_length_from_utf32 as a bound for invalid input, as it does for UTF-16, so the room
@@ -206,7 +214,8 @@ inline (Utf8, Error) from_utf32(const uint32_t *units, size_t n, char *out) {
  * Returns:
  * - `size_t`: room enough in bytes for `from_utf16` of the units, as `from_utf16_length` gives it.
  *
- * It costs as much as `from_utf16_length`.
+ * Cost:
+ * As much as `from_utf16_length`.
  */
 inline size_t from_utf16_length_slice(Slice<const uint16_t> units) {
     return from_utf16_length(units.data, units.len);
@@ -223,7 +232,8 @@ inline size_t from_utf16_length_slice(Slice<const uint16_t> units) {
  * - `Utf8`: the text written, at `out`, as `from_utf16` gives it.
  * - `Error`: `INVALID_ENCODING` for input that is not well formed, as `from_utf16` gives it.
  *
- * It costs as much as `from_utf16`.
+ * Cost:
+ * As much as `from_utf16`.
  */
 inline (Utf8, Error) from_utf16_slice(Slice<const uint16_t> units, char *out) {
     return from_utf16(units.data, units.len, out);
@@ -240,7 +250,8 @@ inline (Utf8, Error) from_utf16_slice(Slice<const uint16_t> units, char *out) {
  * - `Utf8`: the text written, at `out`, as `from_utf32` gives it.
  * - `Error`: `INVALID_ENCODING` for a surrogate or a value above U+10FFFF, as `from_utf32` gives it.
  *
- * It costs as much as `from_utf32`.
+ * Cost:
+ * As much as `from_utf32`.
  */
 inline (Utf8, Error) from_utf32_slice(Slice<const uint32_t> units, char *out) {
     return from_utf32(units.data, units.len, out);
@@ -256,7 +267,8 @@ inline (Utf8, Error) from_utf32_slice(Slice<const uint32_t> units, char *out) {
  * Returns:
  * - `size_t`: the number of bytes `to_base64` writes for `n` bytes in `alphabet`.
  *
- * It takes constant time: `simdutf_base64_length_from_binary`.
+ * Cost:
+ * Constant time: `simdutf_base64_length_from_binary`.
  */
 inline size_t to_base64_length(size_t n, Base64 alphabet) {
     return simdutf_base64_length_from_binary(n, (simdutf_base64_options)alphabet);
@@ -273,7 +285,8 @@ inline size_t to_base64_length(size_t n, Base64 alphabet) {
  * Returns:
  * - `size_t`: the number of bytes written.
  *
- * It costs one call of `simdutf_binary_to_base64`, one pass over `data`.
+ * Cost:
+ * One call of `simdutf_binary_to_base64`, one pass over `data`.
  */
 inline size_t to_base64(Str data, char *out, Base64 alphabet) {
     return data.len == 0 ? 0 : simdutf_binary_to_base64(data.data, data.len, out, (simdutf_base64_options)alphabet);
@@ -288,7 +301,8 @@ inline size_t to_base64(Str data, char *out, Base64 alphabet) {
  * Returns:
  * - `size_t`: room enough in bytes for `from_base64` of `text`.
  *
- * It takes constant time: `simdutf_maximal_binary_length_from_base64`, which reads at most the last two bytes.
+ * Cost:
+ * Constant time: `simdutf_maximal_binary_length_from_base64`, which reads at most the last two bytes.
  */
 inline size_t from_base64_length(Str text) {
     return text.len == 0 ? 0 : simdutf_maximal_binary_length_from_base64(text.data, text.len);
@@ -308,7 +322,8 @@ inline size_t from_base64_length(Str text) {
  * - `Error`: `INVALID_BASE64` for any other character outside `alphabet`, a misplaced `=`, or one character left
  *   over, with `out` written only within its room.
  *
- * It costs one call of `simdutf_base64_to_binary`, one pass over `text`.
+ * Cost:
+ * One call of `simdutf_base64_to_binary`, one pass over `text`.
  */
 inline (size_t, Error) from_base64(Str text, char *out, Base64 alphabet) {
     simdutf_result r = text.len == 0 ? (simdutf_result){} :

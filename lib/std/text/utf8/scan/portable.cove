@@ -115,6 +115,9 @@ const uint8_t SECOND_HIGH[16] = {
  * Returns:
  * - `size_t`: `i`, or the start of the sequence that begins in the 3 bytes before `i` and does not end by `i`. A lead
  *   byte that is invalid in itself, such as F8, also moves it back, for `utf8::decode` to report.
+ *
+ * Cost:
+ * At most three compares of `i`, and three loads and compares of a byte.
  */
 inline size_t boundary(Str s, size_t i) {
     const unsigned char *b = (const unsigned char *)s.data;
@@ -138,8 +141,8 @@ inline size_t boundary(Str s, size_t i) {
 
 /**
  * Finds a prefix of a text that is valid UTF-8 and ends at a character boundary: here its leading 8-byte words that
- * are all ASCII, 32 bytes a step, then the last 8 bytes of the text, which may overlap words already tested, so an
- * ASCII text of 8 bytes or more is valid whole.
+ * are all ASCII, then the last 8 bytes of the text, which may overlap words already tested, so an ASCII text of 8 bytes
+ * or more is valid whole.
  *
  * Parameters:
  * - `s`: the text to scan.
@@ -147,6 +150,11 @@ inline size_t boundary(Str s, size_t i) {
  * Returns:
  * - `size_t`: the length of the prefix. It may stop early anywhere, at 0 too, as it does below 8 bytes;
  *   `utf8::validate` decodes from there.
+ *
+ * Cost:
+ * O(n) in the ASCII bytes at the start of `s`: an 8-byte `memcpy` and a mask test for the first word, then 32 bytes a
+ * step, four words ORed and one test, then per 8-byte word a `memcpy` and a test, and one more for the last 8 bytes of
+ * `s`. Below 8 bytes, a compare.
  */
 inline size_t valid_prefix(Str s) {
     // 8: the bytes of a uint64_t. The mask holds bit 7 of each byte, which only a byte outside ASCII sets.
@@ -192,14 +200,19 @@ inline size_t valid_prefix(Str s) {
 static const unsigned char LAST_BYTES[16] = { 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255 };
 
 /**
- * Counts the code points of a text: 16 bytes a step in portable vectors, then 8-byte words, the last of them
- * overlapping the ones before and masked to the bytes they left.
+ * Counts the code points of a text.
  *
  * Parameters:
  * - `text`: the text to count.
  *
  * Returns:
  * - `size_t`: the code points of `text`: its bytes that are not `10xxxxxx`, right only for valid UTF-8.
+ *
+ * Cost:
+ * O(n) in `text`'s bytes: 16 bytes a step in portable vectors, a `memcpy`, a compare and a subtract each, with a sum of
+ * the 16 lanes, by masks, shifts, adds and two multiplies, every 255 steps and after the last; then 8-byte words, a
+ * `memcpy`, shifts, masks and a multiply each, the last of them overlapping the ones before and masked to the bytes
+ * they left. A text below 8 bytes costs a test and an add per byte instead of the words.
  */
 size_t count(Str text) {
     size_t points = 0;

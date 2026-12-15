@@ -57,7 +57,9 @@ enum : uint32_t {
  * - `size_t`: the code point's length in bytes; 1 for an invalid or truncated sequence, and 0 for an empty `s`. A
  *   real U+FFFD in `s` gives `0xFFFD` and 3, so the length tells them apart.
  *
- * It reads at most 4 bytes.
+ * Cost:
+ * It reads at most 4 bytes: compares of the first two that pick the sequence's length and range, then a mask test, a
+ * shift and an or per later byte.
  */
 inline (uint32_t, size_t) decode(Str s) {
     const unsigned char *b = (const unsigned char *)s.data;
@@ -115,13 +117,12 @@ inline (uint32_t, size_t) decode(Str s) {
  *   the first invalid byte.
  * - `bool`: whether the prefix is all of `s`.
  *
- * It reads 64-byte blocks. On x86-64, it tests ASCII with SSE2 and runs Keiser–Lemire with SSSE3 or AVX2, the widest
- * the processor runs: a test of its features, which the runtime library reads once at startup, per call of the
- * kernel. When the flags enable AVX2 or the build defines `COVE_STD_NO_RUNTIME_SIMD`, the kernel is the widest the
- * flags enable. On AArch64, it runs Neon. Elsewhere it tests ASCII in 8-byte words, 32 bytes a step. The decoder
- * takes the rest.
- *
- * It costs one pass over `s` and no allocation.
+ * Cost:
+ * One pass over `s` and no allocation. It reads 64-byte blocks. On x86-64, it tests ASCII with SSE2 and runs
+ * Keiser–Lemire with SSSE3 or AVX2, the widest the processor runs: a test of its features, which the runtime library
+ * reads once at startup, per call of the kernel. When the flags enable AVX2 or the build defines
+ * `COVE_STD_NO_RUNTIME_SIMD`, the kernel is the widest the flags enable. On AArch64, it runs Neon. Elsewhere it tests
+ * ASCII in 8-byte words, 32 bytes a step. The decoder takes the rest.
  */
 (Utf8, bool) validate(Str s) {
     // The leaf knows a prefix valid, by its blocks and kernel or its ASCII words, as docs/std/text.md says; the loop
@@ -157,12 +158,11 @@ inline (uint32_t, size_t) decode(Str s) {
  * - `size_t`: the number of code points in `text`: the bytes that do not continue a sequence, which is right only
  *   for valid text.
  *
- * On x86-64, from 32 bytes, it counts 128 bytes a step in AVX2 where the flags enable it. Unless the build defines
- * `COVE_STD_NO_RUNTIME_SIMD`, it does so also where the processor has AVX2, at a test of its features per call, which
- * the runtime library reads once at startup. Otherwise it counts 16 bytes a step in portable vectors, then 8-byte
+ * Cost:
+ * One pass. On x86-64, from 32 bytes, it counts 128 bytes a step in AVX2 where the flags enable it. Unless the build
+ * defines `COVE_STD_NO_RUNTIME_SIMD`, it does so also where the processor has AVX2, at a test of its features per call,
+ * which the runtime library reads once at startup. Otherwise it counts 16 bytes a step in portable vectors, then 8-byte
  * words.
- *
- * It costs one pass.
  */
 size_t count(Utf8 text) {
     return scan::count(text.bytes);
@@ -178,7 +178,8 @@ size_t count(Utf8 text) {
  * Returns:
  * - `size_t`: how many bytes it wrote, 1 to 4.
  *
- * It costs at most 4 stores.
+ * Cost:
+ * At most 4 stores.
  */
 inline size_t encode(uint32_t c, char *out) {
     if ((c >= 0xD800 && c <= 0xDFFF) || c > 0x10FFFF) {    // the surrogates, and the end of Unicode
