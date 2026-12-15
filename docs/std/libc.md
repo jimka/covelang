@@ -50,3 +50,18 @@ import the topic under another: `import std::libc::io as cio;`.
   (2026-12-15, libclang 20, WSL2 on 24 threads). A topic has no C file, so it adds no compile. `cove run` keeps the
   cache across runs, so only the first run pays. A few topics are lighter than `std::libc`.
 - A topic imports no other module. `std::libc` imports the twelve topics and passes each on.
+
+Hover, completion and the [API reference](../api/std/libc.md) show Cove's own text for every name these headers bring
+under Cove's flags: C23's, POSIX's and glibc's additions, and the `E…` codes, each ending with what it follows: a C23
+clause, a POSIX page, or the glibc or Linux header for their own names. The definition above the text shows the target's
+values. A name that several headers declare, such as `size_t` or `INFINITY`, has its text in one topic, its home:
+`stddef`, `stdint`, `stdlib`, `time`, `ctype`, `varargs` or `math`. A program that imports a topic but not that name's
+home sees the header's comment for it instead; `std::libc` imports every home.
+
+`std::libc` stays portable C: only C23's names are documented by plain doc statements, which fail where a header lacks a
+name. Every other name, such as `fileno`, `clock_gettime` or `M_PI`, is documented in an `optional` one ([spec
+2.8](../spec/2-modules.md#28-documenting-c-names)), so `std::libc` compiles on a C library that declares only C23's
+names, as glibc does under `--cflag -U_DEFAULT_SOURCE`. So are the names that C23 itself makes optional: `FP_FAST_FMA`
+and its kin, Annex H's `_FloatN` types and the `PRIB…` macros. The POSIX types that a [`std::posix`](posix.md) header
+declares too, such as `pid_t`, `off_t`, `ssize_t`, `mode_t`, `sigset_t` and the `pthread_` types, have their text there;
+a program that imports `std::libc` without that module sees glibc's comment for them.

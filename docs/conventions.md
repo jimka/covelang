@@ -499,7 +499,8 @@ A module that imports a C header documents the names it brings with a doc statem
 
 - **A function or a function-like macro** takes a function's layout. Name the parameters as C23 does, or as the
   header's documentation does: a header writes `__dest` or no name, so the check counts the items and does not
-  compare their names. A function-like macro's `Returns:` is optional, since its call's type depends on its arguments.
+  compare their names. A function-like macro's `Returns:` follows a function's: it labels the type of a call with the
+  arguments the parameters describe, and a macro whose call has no value has none.
 - **A family** of names that differ only in type, as `sin`, `sinf` and `sinl`, takes one statement. Its `Returns:`
   item lists the family's types, one per member, as `` - `double`, `float`, `long double`: ``.
 - **A type, a tag, a member, a variable, a constant or an object-like macro** takes a type's prose: what it is, then
@@ -507,8 +508,9 @@ A module that imports a C header documents the names it brings with a doc statem
 - `Cost:` stands on its own line with its paragraph below it, as in any function's doc comment.
 - Every statement's comment ends with a `See:` reference, as its last paragraph or its last sentence: the C23 clause,
   the POSIX page or the header.
-- Mark a statement `optional` only for names that some target lacks, as `[[doc(FP_FAST_FMA), optional]];`: a typo in
-  it is not reported where no header declares the name.
+- Mark a statement `optional` only for names that some target or C library may lack, as
+  `[[doc(FP_FAST_FMA), optional]];` or, in `std::libc`, every name that is not C23's: a typo in it is not reported
+  where no header declares the name.
 - Document each C name once, in the module that brings its header. A second documentation in the program is an
   error.
 
