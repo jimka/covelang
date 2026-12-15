@@ -108,7 +108,7 @@ of a comparison adds its median as a multiple of the first's: here `memchr` take
   of count <n> took <t> ns, though a calibration sample of that count took 10 ms or more`. A slow first iteration does
   that: its one-iteration sample ends calibration at a count of 1.
 - In a comparison whose first variant has no time or is too short to time, the second prints no multiple of it.
-- **The clock** is C11's `timespec_get` with `TIME_UTC`, which has nanosecond resolution.
+- **The clock** is [std::time](time.md)'s `Instant`, `CLOCK_MONOTONIC`, which a change of the date never steps.
 
 ## Writing a benchmark
 
@@ -123,7 +123,5 @@ of a comparison adds its median as a multiple of the first's: here `memchr` take
 - Run on a quiet machine, and set `-march` flags in the release profile's `cflags` to compare instruction sets
   ([Benchmarks](../build/testing.md#benchmarks)).
 
-Limits: the clock is the wall clock, which an adjustment can step during a run; the median ignores a step in a few
-samples, and the spread shows it. A comparison takes two variants; compare three in pairs. There is no significance
-test, and times are nanoseconds per iteration only: divide by a byte count for a rate. A call of `next()` after the
-end returns 0 again.
+Limits: a comparison takes two variants; compare three in pairs. There is no significance test, and times are
+nanoseconds per iteration only: divide by a byte count for a rate. A call of `next()` after the end returns 0 again.
