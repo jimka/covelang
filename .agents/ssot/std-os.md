@@ -1,0 +1,32 @@
+# Processes and the environment
+
+`std::os`: programs start through `posix_spawn` after std's own `PATH` search, with only 0, 1 and 2 open in the child; `Child` and `Status`, four waits; `exec` by descriptor with a retry; `fork`; `env` reads `environ` in place; `cpu_count` as `hardware_concurrency`; no pipes.
+
+## Decisions
+
+The user's decisions of 2026-12-15, recorded in `plans/implemented/std-os.md` (Decisions Made by the User): the tier 2 modules the compiler port needs, `std::os` among them, are written before the port and designed against the C++ compiler's uses, and `std::thread` is not needed; one arena per process, allocating APIs take `const Allocator *alloc = nullptr`, destructor functions plus `defer`, and an optional value is a `(T, bool)` result or a nullable pointer; std uses the real POSIX headers under `-D_DEFAULT_SOURCE` ([Paths and files](paths-and-files.md)), a GNU-only name declared in Cove only where needed, by the `memrchr` precedent; every descriptor std opens is close-on-exec, and `std::os`'s spawn passes a child only the descriptors it is given (rule 6 of [Paths and files](paths-and-files.md)). The plan's questions were decided as recommended (2026-12-15): the test runner's `alarm` and core-file limit, which `posix_spawn` cannot set in the child, belong to the port, which can use `os::fork` and `os::exec`; `std::os` has no pipes. `Child::wait` stays `const` and the caller resets the `Child` (user decision 2026-12-15): once a wait reports that a child ended, by `wait`, a `try_wait` that returns true, or `wait_any` or `try_wait_any` returning it, its process id is freed and the kernel may reuse it, so the caller sets the `Child` to `{}`, and every other copy of it, such as the one `spawn` or `fork` gave when one of the `_any` waits returned it, as `Child`'s doc comment and the guide say; `wait` does not take a non-const receiver to clear the id, as `io::Fd::close` does not (recorded in the plan's Implementation Notes, audit round 3).
+
+## Plan choices
+
+Plan choices of `plans/implemented/std-os.md` (2026-12-15), not the user's and open to change:
+
+- `std::os` is free functions and two 4-byte handle types, as `std::fs` and `io::Fd`: `Child` holds the process id and `Status` the wait status, each with `{}` meaning no child and an exit with 0; the C names come from two raw modules, `std::posix::wait` (`sys/wait.h`) and `std::posix::spawn` (`spawn.h`), shaped as `std::posix::stat`.
+- Programs start through `posix_spawn`, whose cost does not grow with the parent's memory, where `fork` and `exec` cost 8 ms at 512 MiB; glibc reports the exec's own failure as its result, so no report pipe.
+- std searches `PATH` itself, in the parent, before every spawn, by glibc 2.39's `execvp` rules (`/bin:/usr/bin` when unset, an empty entry the current directory, past `ENOENT`, `ENOTDIR`, `ESTALE`, `ENODEV` and `ETIMEDOUT`, `EACCES` remembered); a candidate is a regular file that `access(X_OK)` allows, a directory `EACCES`; `find_program` gives the same answer; no `/bin/sh` fallback for `ENOEXEC`.
+- Each spawn: `adddup2` for each of `Redirects`' three descriptors that is not `{}`, in the order input, output, errors, as a shell's redirections; then `addclosefrom_np(3)`, glibc 2.34's, so that only 0, 1 and 2 reach the child; the arguments copied with null bytes into one block from the caller's allocator.
+- Four waits on one internal `waitpid` loop that retries `EINTR`: `child.wait()`, `child.try_wait()`, `os::wait_any()`, `os::try_wait_any()`; `wait`, `try_wait` and `send_signal` on `{}` make no call (`ECHILD`, `ESRCH`), since 0 would name the process group.
+- `Status::code()` is the shell's `$?`, 128 plus the signal for a signal; `signal()` tells the two apart; `signal_text` is `strsignal`'s.
+- `std::os` passes on four signals, `SIGABRT`, `SIGINT`, `SIGKILL` and `SIGTERM`, and C's `exit`; it installs no handler.
+- `exec` is `fexecve` on an `io::Fd`; on `ENOENT` of a close-on-exec descriptor it clears the flag and tries once more, for a program started through an interpreter, and sets the flag again when the second try fails too.
+- `spawn`, `exec` and `fork` flush C's output streams first.
+- `env` walks `environ` in place, declared in Cove as `[[export("environ")]] extern char **_environ;`, since glibc's `unistd.h` declares it only with `_GNU_SOURCE`; a name that is empty or holds `=` or a null byte is never set; `set_env` and `unset_env` copy their texts through the same block as spawn's arguments.
+- `error::NULL_BYTE` (10) for a text other than a path that holds a null byte ([Errors](errors.md)).
+- `cpu_count` is `sysconf(_SC_NPROCESSORS_ONLN)`, as libstdc++'s `hardware_concurrency`, not the affinity mask.
+- No pipes, no grace-period helper (the guide's `stop.cove` shows the loop), no per-child working directory or environment.
+
+## Known gaps
+
+- Under QEMU's user mode, which turns `CLONE_VM | CLONE_VFORK` into a `fork`, a failure inside `execve` itself, such as a missing dynamic loader or `ENOEXEC`, reads as the child exiting with 127; the search runs in the parent, so a missing or forbidden program is still `ENOENT` or `EACCES`. No test covers the 127.
+- The search uses `access`, which checks the real user and group ids, where `execve` uses the effective ones; they differ only in a set-user-ID or set-group-ID program.
+- The environment is not thread-safe, as in C: `env`'s view, `set_env` and `unset_env` race another thread's change.
+- `std::posix::wait` and `std::posix::spawn` pass on their headers' names without doc statements, as `std::posix::fcntl` and `std::posix::dirent` do; plan `posix-hover-docs` documents `unistd`, `stat`, `mman` and `signal` only.
