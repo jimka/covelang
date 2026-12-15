@@ -992,6 +992,23 @@ static int never_called_pairs([[maybe_unused]] const Pair *a, [[maybe_unused]] c
     test::succeeded(none.sort_stable(nullptr));
 }
 
+[[test]] void sort_stable_defaults_to_the_heap() {
+    int a[] = { 3, 1, 2, 1 };
+    test::succeeded(sort::sort_stable<int>(a, 4));
+    test::check(a[0] == 1 && a[1] == 1 && a[2] == 2 && a[3] == 3);
+
+    List<int> v = {};
+
+    for (int i = 0; i < 50; i++) {
+        test::succeeded(v.push(50 - i));
+    }
+
+    test::succeeded(v.as_slice_mut().sort_stable());
+    test::equal<int>(*v.at(0), 1);
+    test::equal<int>(*v.at(49), 50);
+    v.free();
+}
+
 /** The ascending order of two `int`s for `search_with`: negative, 0 or positive as `*a` is below, at or above `*k`. */
 static int ascending(const int *a, const int *k) {
     return (*a > *k) - (*a < *k);

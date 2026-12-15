@@ -403,7 +403,7 @@ It costs [`format_float`](#format_float) into a buffer on the stack, then one wr
 ## <a id="parse_uint"></a>`parse_uint`
 
 ```cove
-(uint64_t, Error) parse_uint(Str text, int base)
+(uint64_t, Error) parse_uint(Str text, int base = 10)
 ```
 
 The integer that all of a text spells in a base, with no sign and no prefix.
@@ -411,8 +411,8 @@ The integer that all of a text spells in a base, with no sign and no prefix.
 Parameters:
 
 - `text`: the digits, those past 9 letters in either case.
-- `base`: the base, 2 to 36. A base outside 2 to 36 fails an assert; without asserts it gives `INVALID_RADIX` (the
-radix is the base), whatever the text.
+- `base`: the base, 2 to 36, 10 by default. A base outside 2 to 36 fails an assert; without asserts it gives
+`INVALID_RADIX` (the radix is the base), whatever the text.
 
 Returns:
 
@@ -430,7 +430,7 @@ locale; a compare of the base, and the base `assert` in builds with asserts.
 ## <a id="parse_int"></a>`parse_int`
 
 ```cove
-(int64_t, Error) parse_int(Str text, int base)
+(int64_t, Error) parse_int(Str text, int base = 10)
 ```
 
 The integer that all of a text spells in a base: an optional `-`, then digits, the letters in either case.
@@ -438,7 +438,7 @@ The integer that all of a text spells in a base: an optional `-`, then digits, t
 Parameters:
 
 - `text`: the text.
-- `base`: the base, 2 to 36; a base outside 2 to 36 is as for [`parse_uint`](#parse_uint).
+- `base`: the base, 2 to 36, 10 by default; a base outside 2 to 36 is as for [`parse_uint`](#parse_uint).
 
 Returns:
 

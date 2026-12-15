@@ -91,9 +91,10 @@ nav:
           - rationale/no-macros-of-your-own.md
           - rationale/macros-by-place.md
           - rationale/target-files.md
-      - Inlining and variadic parameters:
+      - Inlining and parameters:
           - rationale/inlining.md
           - rationale/named-variadic-parameters.md
+          - rationale/default-arguments.md
       - Types and literals:
           - rationale/string-literals-as-str.md
           - rationale/arrays-as-slices.md
@@ -151,6 +152,7 @@ nav:
           - spec/7-12-deferred-statements.md
           - spec/7-13-exact-parameters.md
           - spec/7-14-arrays-as-slices.md
+          - spec/7-15-default-arguments.md
       - spec/8-generics.md
       - spec/9-open-questions.md
   - The standard library:

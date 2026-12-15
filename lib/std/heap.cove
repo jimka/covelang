@@ -214,14 +214,14 @@ impl<T: ops::Ord> Heap<T> {
      * An empty heap that allocates from an allocator.
      *
      * Parameters:
-     * - `alloc`: the allocator, null meaning `mem::heap`; it must outlive the heap.
+     * - `alloc`: the allocator, null, its default, meaning `mem::heap`; it must outlive the heap.
      *
      * Returns:
      * - `Self`: the empty heap.
      *
      * It costs a copy and a few stores.
      */
-    static Self make(const Allocator *alloc) {
+    static Self make(const Allocator *alloc = nullptr) {
         return (Self){ ._items = List<T>::make(alloc) };
     }
 

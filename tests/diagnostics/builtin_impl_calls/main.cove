@@ -1,4 +1,6 @@
-// Every way an impl may name a built-in or pointer type, and calls of their functions that are errors (spec 3.8).
+// Every way an impl may name a built-in or pointer type, and calls of their functions that are errors (spec 3.8); a
+// struct's static function called with `.`, whose arguments are counted and converted without `self`, as a generic
+// one's against its type arguments, and not at all after a type-argument error (spec 3.1, 8.6).
 import std::ops;
 import std::types;
 import c "stdio.h";
@@ -35,6 +37,37 @@ int main(void) {
 }
 
 impl int * { int deref() { return **self; } }
+
+impl Point {
+    static Point at(int x) {
+        return (Point){ x, 0 };
+    }
+    static Point conv<U>(U u, int n = 1) {
+        return (Point){ n, 0 };
+    }
+    Point meth<U>(U u, int n = 1) {
+        return (Point){ n, 0 };
+    }
+}
+
+impl<T> Box<T> {
+    static Box<T> mk(T v, int n = 2) {
+        return (Box<T>){ v };
+    }
+}
+
+void statics(void) {
+    Point p = { 1, 2 };
+    Box<int> q = { 1 };
+
+    (void)p.at();
+    (void)p.at(1);
+    (void)p.at(1, 2);
+    (void)p.conv<int>(1);
+    (void)p.conv<int, int>(1);
+    (void)p.meth<int, int>(1);
+    (void)q.mk(1);
+}
 
 int arrays(void) {
     int numbers[3] = { 1, 2, 3 };

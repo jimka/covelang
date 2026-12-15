@@ -458,14 +458,14 @@ Returns:
 ### <a id="String.make"></a>`String::make`
 
 ```cove
-static inline Self make(const Allocator *alloc)
+static inline Self make(const Allocator *alloc = nullptr)
 ```
 
 An empty string that allocates from an allocator.
 
 Parameters:
 
-- `alloc`: the allocator, null meaning [`mem::heap`](mem.md#heap); it must outlive the string.
+- `alloc`: the allocator, null, its default, meaning [`mem::heap`](mem.md#heap); it must outlive the string.
 
 Returns:
 
@@ -478,7 +478,7 @@ It costs a copy and a 32-byte store.
 ### <a id="String.from"></a>`String::from`
 
 ```cove
-static inline (Self, Error) from(Str text, const Allocator *alloc)
+static inline (Self, Error) from(Str text, const Allocator *alloc = nullptr)
 ```
 
 A string holding a copy of `text`.
@@ -486,8 +486,8 @@ A string holding a copy of `text`.
 Parameters:
 
 - `text`: the bytes to copy.
-- `alloc`: the allocator, null meaning [`mem::heap`](mem.md#heap), allocated from only past [`INLINE_CAPACITY`](#INLINE_CAPACITY) bytes, and then
-exactly.
+- `alloc`: the allocator, null, its default, meaning [`mem::heap`](mem.md#heap), allocated from only past [`INLINE_CAPACITY`](#INLINE_CAPACITY)
+bytes, and then exactly.
 
 Returns:
 
@@ -915,14 +915,14 @@ Impls: [`impl Builder`](fmt.md#impl-Builder), [`impl Builder`](#impl-Builder).
 ### <a id="Builder.make"></a>`Builder::make`
 
 ```cove
-static inline Self make(const Allocator *alloc)
+static inline Self make(const Allocator *alloc = nullptr)
 ```
 
 An empty builder that allocates from an allocator.
 
 Parameters:
 
-- `alloc`: the allocator, null meaning [`mem::heap`](mem.md#heap); it must outlive the builder.
+- `alloc`: the allocator, null, its default, meaning [`mem::heap`](mem.md#heap); it must outlive the builder.
 
 Returns:
 
@@ -935,7 +935,7 @@ It costs a 40-byte store.
 ### <a id="Builder.over"></a>`Builder::over`
 
 ```cove
-static inline Self over(char *buffer, size_t size, const Allocator *alloc)
+static inline Self over(char *buffer, size_t size, const Allocator *alloc = nullptr)
 ```
 
 An empty builder over a caller's buffer, which it fills before it allocates. One byte of the buffer is kept for
@@ -946,7 +946,7 @@ Parameters:
 
 - `buffer`: the bytes to fill first; the buffer is never freed.
 - `size`: the bytes at `buffer`; a size of 0 is `make(alloc)`.
-- `alloc`: the allocator once the buffer is full, null meaning [`mem::heap`](mem.md#heap).
+- `alloc`: the allocator once the buffer is full, null, its default, meaning [`mem::heap`](mem.md#heap).
 
 Returns:
 
@@ -959,7 +959,7 @@ It costs a 40-byte store.
 ### <a id="Builder.over_slice"></a>`Builder::over_slice`
 
 ```cove
-static inline Self over_slice(Slice<char> buffer, const Allocator *alloc)
+static inline Self over_slice(Slice<char> buffer, const Allocator *alloc = nullptr)
 ```
 
 [`over`](#Builder.over) the caller's array, its length the size: `Builder::over_slice(local, alloc)`.
@@ -967,7 +967,7 @@ static inline Self over_slice(Slice<char> buffer, const Allocator *alloc)
 Parameters:
 
 - `buffer`: the caller's array, filled first.
-- `alloc`: the allocator once the array is full, as for [`over`](#Builder.over).
+- `alloc`: the allocator once the array is full, null by default, as for [`over`](#Builder.over).
 
 Returns:
 

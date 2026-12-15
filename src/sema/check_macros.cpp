@@ -323,7 +323,7 @@ bool Checker::check_macro_call(Expr *call) {
 
     if (macro != nullptr && macro->function_like && call->preprocessor_split &&
         (given < macro->params || (given > macro->params && !macro->variadic))) {
-        report_argument_count(call, macro->params, given, macro->variadic);
+        report_argument_count(call, macro->params, macro->params, given, macro->variadic);
 
         return false;
     }

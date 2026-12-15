@@ -2139,7 +2139,8 @@ early.then(async () => {
         '    return v;', '}', '', 'int none(void) {', '    return 1;', '}', '', 'int third(int a) {', '    return a;', '}',
         '', 'int uses() {', '    return none() + exported(1) + third(1);', '}', '', 'int wrapped(int v) {',
         '    return v;', '}', '', 'int retyped(int v) {', '    return v;', '}', '', 'int noted() {',
-        '    return retyped(1 // one', '    );', '}', ''];
+        '    return retyped(1 // one', '    );', '}', '', 'int defaulted(int a, int b = 2) {', '    return a + b;', '}', '',
+        'int commented(int /* default=8 */ w) {', '    return w;', '}', ''];
     // `mix` has the C name it is spelled with, so the expansion of mix.h's MIX1 reaches it (spec 2.4); the word in the
     // `#ifdef mix` line, which cove does not read, is noted.
     fs.writeFileSync(`${sig}/source/mix.h`, '#define MIX1(x) mix(x, 0, 0)\n');
@@ -2223,6 +2224,8 @@ early.then(async () => {
         [['geo', 45, 5], 'int v', 'int v, int w = 0', ['geo 45 int exported(int v, int w) {',
             'geo 58     return none() + exported(1, 0) + third(1);'],
             ['source/geo.cove:45:5: exported to C with [[export]], so C callers keep the old parameters']],
+        // A `=` in a parameter's comment is no default (spec 7.15).
+        [['geo', 78, 5], 'int /* default=8 */ w', 'long w', ['geo 78 int commented(long w) {'], []],
         // A call holding a `//` comment that the change leaves as it is stays as it is in the checked text too.
         [['geo', 65, 5], 'int v', 'long v', ['geo 65 int retyped(long v) {'], []],
         [['geo', 34, 5], 'const T *shape, int by', 'const T *shape, int by, int off = 0',
@@ -2262,6 +2265,7 @@ early.then(async () => {
         [['main', 10, 5], '', 'entry point'],
         [['main', 4, 2], 'int a', 'Nothing cove indexed is here'],
         [['geo', 38, 5], 'int a', "Parameter 1 of 'nameless' has no name; name it first."],
+        [['geo', 74, 5], 'int a', "'defaulted' has default arguments; change its signature by hand."],
         [['geo', 22, 23], 'int a, int b, int c, int d = 1 +', /source\/(main\.cove:14|geo_test\.cove:6):/],
     ]) {
         const result = await changed(...at, box);

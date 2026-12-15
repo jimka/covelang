@@ -1398,6 +1398,14 @@ void Parser::parse_parameter_list(Type *function) {
 
         function->params.push_back(std::move(param));
 
+        // A default (spec 7.15), in an Initializer, which stays put as parameters and a method's `self` are added.
+        if (accept("=")) {
+            Initializer *value = _ast.make<Initializer>(peek().loc);
+            function->params.back().default_value = value;
+            parse_or_defer(")", "to close the parameter list", true,
+                           [value](Parser &p) { value->expr = p.parse_assignment(); });
+        }
+
         if (!at(",")) {
             break;
         }

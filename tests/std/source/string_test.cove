@@ -608,6 +608,19 @@ static void bench_find(const char *name, Str needle) {
     inline_one.free();
 }
 
+[[test]] void strings_and_builders_default_to_the_heap() {
+    String s, Error e = String::from("abc");
+    test::succeeded(e);
+    test::succeeded(s.append(" and 27 more bytes, on the heap"));
+    test::equal_c_text(s.data(), "abc and 27 more bytes, on the heap");
+    s.free();
+
+    Builder b = Builder::make();
+    b.append("0123456789012345678901234567890123456789");
+    test::equal_text(b.as_str(), "0123456789012345678901234567890123456789");
+    b.free();
+}
+
 [[test]] void strings_order_with_operators() {
     String a, Error e6 = String::from("abc", nullptr);
     String b, Error e7 = String::from("abd", nullptr);

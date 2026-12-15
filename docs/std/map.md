@@ -7,9 +7,10 @@ style, the layout of Abseil's `flat_hash_map` and Rust's `hashbrown`: a lookup i
 of control bytes and one key comparison. Keys need [`hash::Hash`](hash.md) and [`ops::Eq`](ops.md), which the integer
 types, `void *`, `const void *`, `Str` and `String` have, and which a struct gets with two short impls. The map is
 generic, so each key type's hash and `==` are inlined into its copy of the lookup. A zero-initialized map is empty and
-allocates from `mem::heap`, or `Map<K, V>::make(alloc)` takes a `const Allocator *` from [std::mem](mem.md); growth
-returns an `Error` from [std::error](error.md) that the caller must use. `import std::map;` gives these names as
-`map::name`, and passes on `size_t` and `Error`, so `map::Error` and `e.failed()` need no other import.
+allocates from `mem::heap`, as `Map<K, V>::make()` does, or `make(alloc)` takes a `const Allocator *` from
+[std::mem](mem.md); growth returns an `Error` from [std::error](error.md) that the caller must use. `import std::map;`
+gives these names as `map::name`, and passes on `size_t` and `Error`, so `map::Error` and `e.failed()` need no other
+import.
 
 ```cove
 // words.cove

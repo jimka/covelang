@@ -284,6 +284,7 @@ private:
 
         for (Param &param : function->params) {
             resolve_type(param.type);
+            resolve_initializer(param.default_value);  // a default sees the parameters before it (spec 7.15)
 
             declare_local(param.name, LocalRef{.param = &param});
         }

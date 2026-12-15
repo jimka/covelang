@@ -131,14 +131,14 @@ Impls: [`impl<T> Pool<T>`](#impl-T-Pool-T).
 ### <a id="Pool.make"></a>`Pool::make`
 
 ```cove
-static Self make(const Allocator *alloc)
+static Self make(const Allocator *alloc = nullptr)
 ```
 
 An empty pool that allocates from an allocator.
 
 Parameters:
 
-- `alloc`: the allocator, null meaning [`mem::heap`](mem.md#heap); it must outlive the pool.
+- `alloc`: the allocator, null, its default, meaning [`mem::heap`](mem.md#heap); it must outlive the pool.
 
 Returns:
 

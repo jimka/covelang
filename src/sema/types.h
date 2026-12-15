@@ -351,6 +351,12 @@ bool holds_every_value(const SemType *to, const SemType *from);
 std::string decimal_text(WideInt value);
 
 /**
+ * `v` as a C expression of the same value: a decimal literal, with `u` above the greatest `long`; the least `long`, which
+ * no literal spells, as `(-greatest - 1)`; and beyond 64 bits `high * 2^64 + low` in `int128_t`.
+ */
+std::string c_integer_text(WideInt v);
+
+/**
  * The value of an integer literal's text, its digit separators and suffix ignored, `wb` included, or nullopt if it
  * does not fit 64 bits or is no integer.
  */

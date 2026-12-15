@@ -1396,8 +1396,8 @@ static (uint64_t, Error) parse_digits(Str text, int base, uint64_t limit) {
  *
  * Parameters:
  * - `text`: the digits, those past 9 letters in either case.
- * - `base`: the base, 2 to 36. A base outside 2 to 36 fails an assert; without asserts it gives `INVALID_RADIX` (the
- *   radix is the base), whatever the text.
+ * - `base`: the base, 2 to 36, 10 by default. A base outside 2 to 36 fails an assert; without asserts it gives
+ *   `INVALID_RADIX` (the radix is the base), whatever the text.
  *
  * Returns:
  * - `uint64_t`: the integer; 0 on failure.
@@ -1409,7 +1409,7 @@ static (uint64_t, Error) parse_digits(Str text, int base, uint64_t limit) {
  * the end; in other bases and longer texts, per digit a digit test and a 64×64→128-bit multiply-add; no allocation or
  * locale; a compare of the base, and the base `assert` in builds with asserts.
  */
-(uint64_t, Error) parse_uint(Str text, int base) {
+(uint64_t, Error) parse_uint(Str text, int base = 10) {
     assert(base >= 2 && base <= 36);    // debug builds only; 36: ten digits and 26 letters
 
     return parse_digits(text, base, UINT64_MAX);
@@ -1420,7 +1420,7 @@ static (uint64_t, Error) parse_digits(Str text, int base, uint64_t limit) {
  *
  * Parameters:
  * - `text`: the text.
- * - `base`: the base, 2 to 36; a base outside 2 to 36 is as for `parse_uint`.
+ * - `base`: the base, 2 to 36, 10 by default; a base outside 2 to 36 is as for `parse_uint`.
  *
  * Returns:
  * - `int64_t`: the integer; 0 on failure.
@@ -1428,7 +1428,7 @@ static (uint64_t, Error) parse_digits(Str text, int base, uint64_t limit) {
  *
  * It costs `parse_uint`'s work plus a sign test.
  */
-(int64_t, Error) parse_int(Str text, int base) {
+(int64_t, Error) parse_int(Str text, int base = 10) {
     assert(base >= 2 && base <= 36);    // debug builds only; 36: ten digits and 26 letters
     bool negative = text.len > 0 && text.data[0] == '-';
     uint64_t limit = (uint64_t)INT64_MAX + negative;    // INT64_MIN's magnitude is one more than INT64_MAX

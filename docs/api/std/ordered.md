@@ -130,14 +130,14 @@ Impls: [`impl<K: ops::Ord, V> OrderedMap<K, V>`](#impl-K-ops.Ord-V-OrderedMap-K-
 ### <a id="OrderedMap.make"></a>`OrderedMap::make`
 
 ```cove
-static Self make(const Allocator *alloc)
+static Self make(const Allocator *alloc = nullptr)
 ```
 
 An empty map that allocates from an allocator.
 
 Parameters:
 
-- `alloc`: the allocator, or null for [`mem::heap`](mem.md#heap); it must outlive the map.
+- `alloc`: the allocator, or null, its default, for [`mem::heap`](mem.md#heap); it must outlive the map.
 
 Returns:
 
@@ -413,14 +413,14 @@ Impls: [`impl<K: ops::Ord> OrderedSet<K>`](#impl-K-ops.Ord-OrderedSet-K).
 ### <a id="OrderedSet.make"></a>`OrderedSet::make`
 
 ```cove
-static Self make(const Allocator *alloc)
+static Self make(const Allocator *alloc = nullptr)
 ```
 
 An empty set that allocates from an allocator.
 
 Parameters:
 
-- `alloc`: the allocator, or null for [`mem::heap`](mem.md#heap); it must outlive the set.
+- `alloc`: the allocator, or null, its default, for [`mem::heap`](mem.md#heap); it must outlive the set.
 
 Returns:
 

@@ -7,10 +7,10 @@ keys in order, and `OrderedSet<K>` is the same tree with keys and no values. Bot
 `BTreeMap` and Abseil's `btree_map`: each node holds many keys side by side, so a lookup among a million keys reads four
 or five nodes, and a walk reads the entries in key order from memory. Keys need [`ops::Ord`](ops.md), which the integer
 and floating types, `Str` and `String` have, and which a struct gets with one short impl; each key type's `compare` is
-inlined into its copy of the search. A zero-initialized map or set is empty and allocates from `mem::heap`, or
-`OrderedMap<K, V>::make(alloc)` takes a `const Allocator *` from [std::mem](mem.md); an insert returns an `Error` from
-[std::error](error.md) that the caller must use. `import std::ordered;` gives these names as `ordered::name`, and passes
-on `size_t` and `Error`, so `ordered::Error` and `e.failed()` need no other import.
+inlined into its copy of the search. A zero-initialized map or set is empty and allocates from `mem::heap`, as
+`OrderedMap<K, V>::make()` does, or `make(alloc)` takes a `const Allocator *` from [std::mem](mem.md); an insert returns
+an `Error` from [std::error](error.md) that the caller must use. `import std::ordered;` gives these names as
+`ordered::name`, and passes on `size_t` and `Error`, so `ordered::Error` and `e.failed()` need no other import.
 
 ```cove
 // scores.cove

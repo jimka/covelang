@@ -161,3 +161,28 @@ mkdir system
 printf '#line 40 "renamed.h"\n' | cat - source/wide.h >system/wide.h
 rm source/wide.h
 [ "$(check --cflag -isystem --cflag system)" == "$expected" ]
+
+# The least `long`, which no literal spells, as `(-9223372036854775807 - 1)`: in the probe that asks the type of an enum
+# with it as a value, which is `long`, and in a call that leaves out a default of it (spec 7.15).
+cat >source/main.cove <<'COVE'
+enum Low { LOW = -9223372036854775807 - 1, HIGH = 1 }
+
+static long low(long v = -9223372036854775807 - 1) {
+    return v;
+}
+
+static void take_int([[exact]] int v) {
+    (void)v;
+}
+
+int main() {
+    enum Low l = LOW;
+    take_int(l + 0);
+    return low() == LOW ? 0 : 1;
+}
+COVE
+[ "$(check)" == "source/main.cove:13:16: error: argument 1 of 'take_int' has type 'long', and its [[exact]] parameter \
+of type 'int' takes no conversion (spec 7.13)" ]
+sed -i '/take_int(l + 0);/d' source/main.cove
+"$COVE" run
+grep -qF 'main__low((-9223372036854775807 - 1))' build/debug/c/main.c

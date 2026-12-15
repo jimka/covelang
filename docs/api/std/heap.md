@@ -155,14 +155,14 @@ Impls: [`impl<T: ops::Ord> Heap<T>`](#impl-T-ops.Ord-Heap-T).
 ### <a id="Heap.make"></a>`Heap::make`
 
 ```cove
-static Self make(const Allocator *alloc)
+static Self make(const Allocator *alloc = nullptr)
 ```
 
 An empty heap that allocates from an allocator.
 
 Parameters:
 
-- `alloc`: the allocator, null meaning [`mem::heap`](mem.md#heap); it must outlive the heap.
+- `alloc`: the allocator, null, its default, meaning [`mem::heap`](mem.md#heap); it must outlive the heap.
 
 Returns:
 

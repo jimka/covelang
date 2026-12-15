@@ -359,7 +359,8 @@ let a reader find a parameter or a result at a glance, without reading the signa
 
 1. **Description.** One or more paragraphs: what the function does for its caller, and what it does to `self`.
 2. **`Parameters:`** A label line, then directly below it one item per parameter, in the signature's order. Each item
-   is `` - `name`: ``, followed by what the parameter means and what values it takes.
+   is `` - `name`: ``, followed by what the parameter means and what values it takes. A parameter with a default
+   says so in its item, as in "null, its default, meaning `mem::heap`".
 3. **`Returns:`** A label line, then directly below it one item per returned value, in order. Each item is labelled
    with the value's type exactly as the signature writes it: `` - `size_t`: ``, `` - `const T *`: ``,
    `` - `error::Error`: ``. A return type list `(size_t, bool)` gets two items, `` `size_t` `` and `` `bool` ``.
@@ -488,6 +489,9 @@ member whose name starts with `_`.
 - Return several results as a return type list, `(T, Error)`, not through out-parameters
   ([spec 6.2](spec/6-return-values.md#62-multiple-return-values)).
 - Release what a function holds on every exit with `defer` ([spec 7.12](spec/7-12-deferred-statements.md)).
+- Give a parameter a default when most calls pass the same value, and put it last where you can, as an allocator comes
+  last and defaults to `nullptr` ([spec 7.15](spec/7-15-default-arguments.md)). Leave an argument out where a call
+  passes its default.
 - A function whose first parameter is the type it works on is a method in that type's impl.
 - Check what a caller can get wrong, and do not check what cannot happen. An `assert` states a precondition that debug
   builds check.

@@ -6,7 +6,6 @@
 
 #include <algorithm>
 #include <filesystem>
-#include <limits>
 #include <map>
 #include <set>
 #include <sstream>
@@ -202,24 +201,6 @@ void write_kept(const std::string &path, const std::string &key, const std::vect
     }
 
     write_cache(path, key, lines);
-}
-
-/**
- * `v` as a C expression of the same value: a decimal literal, with `u` above the greatest `long`, and below the least
- * `long` but one, as no literal spells the least, or beyond 64 bits, `high * 2^64 + low` in `int128_t`.
- */
-std::string c_integer_text(WideInt v) {
-    constexpr WideInt LONG_GREATEST = std::numeric_limits<int64_t>::max();
-    constexpr WideInt ULONG_GREATEST = std::numeric_limits<uint64_t>::max();
-    constexpr int LONG_BITS = 64;
-
-    if (v >= -LONG_GREATEST && v <= ULONG_GREATEST) {
-        return decimal_text(v) + (v > LONG_GREATEST ? "u" : "");
-    }
-
-    // 2 to the 64 as two factors of 2 to the 32, each of which a `long` holds.
-    return "((int128_t)" + c_integer_text(v >> LONG_BITS) + " * 4294967296 * 4294967296 + " +
-           decimal_text(v & ULONG_GREATEST) + "u)";
 }
 
 /**

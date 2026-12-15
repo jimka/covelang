@@ -53,6 +53,7 @@ The specification has nine numbered sections. Section 1 and the introduction of 
     - [7.12 Deferred statements](spec/7-12-deferred-statements.md)
     - [7.13 Exact parameters](spec/7-13-exact-parameters.md)
     - [7.14 Arrays as slices](spec/7-14-arrays-as-slices.md)
+    - [7.15 Default arguments](spec/7-15-default-arguments.md)
 - [8. Generics](spec/8-generics.md)
     - [8.1 Generic functions](spec/8-generics.md#81-generic-functions)
     - [8.2 Generic structs](spec/8-generics.md#82-generic-structs)

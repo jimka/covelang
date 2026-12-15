@@ -100,14 +100,14 @@ Impls: [`impl<T> Deque<T>`](#impl-T-Deque-T).
 ### <a id="Deque.make"></a>`Deque::make`
 
 ```cove
-static Self make(const Allocator *alloc)
+static Self make(const Allocator *alloc = nullptr)
 ```
 
 An empty deque that allocates from an allocator.
 
 Parameters:
 
-- `alloc`: the allocator, null meaning [`mem::heap`](mem.md#heap); it must outlive the deque.
+- `alloc`: the allocator, null, its default, meaning [`mem::heap`](mem.md#heap); it must outlive the deque.
 
 Returns:
 

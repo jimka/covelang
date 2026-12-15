@@ -204,7 +204,7 @@ Cove holds a fixed list of C23 ([the rationale](rationale/supported-c.md) explai
 | `strncmp(s, p, strlen(p)) == 0` | `s.starts_with(p)` on a `Str` | [The standard library](rationale/the-standard-library.md) |
 | `strrchr(s, c)` or `memrchr(s, c, n)` | `s.rfind_byte(c)` on a `Str` | [The standard library](rationale/the-standard-library.md) |
 | `strpbrk(s, set)` or `strcspn(s, set)` | `s.find_any(set)` on a `Str` | [The standard library](rationale/the-standard-library.md) |
-| `strdup(s)` | `String t, Error e = String::from(s.to_str(), nullptr);` | [The standard library](rationale/the-standard-library.md) |
+| `strdup(s)` | `String t, Error e = String::from(s.to_str());` | [The standard library](rationale/the-standard-library.md) |
 | `strlen(p)` to view a C string | `p.to_str()` | [The standard library](rationale/the-standard-library.md) |
 | A C file run with `tcc -run`, or a shell script that compiles and runs one | `#!/usr/bin/env -S cove run` as its first line, and `chmod +x` | [Scripts](rationale/scripts.md) |
 | `isdigit((unsigned char)c)` | `ascii::is_digit(c)`, `import std::text::ascii;` | [The standard library](rationale/the-standard-library.md) |
@@ -224,7 +224,7 @@ Cove holds a fixed list of C23 ([the rationale](rationale/supported-c.md) explai
 | `qsort(a, n, sizeof a[0], cmp)` and `bsearch` | `sort::sort<int>(a, n)`, or, on an array, `a[:].sort()`, or `v.as_slice_mut().sort()`, and `size_t i, bool found = sort::search<int>(a, n, key);`, or by a comparator, inlined in its own module or with link-time optimization, `sort::sort_with<Person>(a, n, by_age)` and `sort::search_with<Person, int>(a, n, 42, age_is)`, `import std::sort;` | [The standard library](rationale/the-standard-library.md) |
 | A hand-written binary heap over an array, with sift-up and sift-down | `Heap<Node>` with `push` and `pop`, `import std::heap;`, or `heap::push_last_with` and `heap::pop_to_last_with` by a comparator over your own array | [The standard library](rationale/the-standard-library.md) |
 | `int *buf; size_t head, tail, mask;` grown with `realloc`, a ring buffer used as a queue | `Deque<int>` with `push_back` and `pop_front`, `import std::deque;` | [The standard library](rationale/the-standard-library.md) |
-| `qsort` where equal elements must keep their order, which C does not promise and glibc's merge sort happens to give | `sort::Error e = sort::sort_stable<T>(a, n, nullptr);`, `import std::sort;` | [The standard library](rationale/the-standard-library.md) |
+| `qsort` where equal elements must keep their order, which C does not promise and glibc's merge sort happens to give | `sort::Error e = sort::sort_stable<T>(a, n);`, `import std::sort;` | [The standard library](rationale/the-standard-library.md) |
 | `hsearch`, khash's `kh_put`, or a hand-written open-addressing table | `Map<Str, int>` with `m.insert(key)` and `m.get(key)`, `import std::map;` | [The standard library](rationale/the-standard-library.md) |
 | `tsearch` and `tfind`, BSD `tree.h`'s `RB_INSERT`, or a hand-written balanced tree | `OrderedMap<Str, int>` with `m.put(key, v)`, `m.get(key)` and `m.iter_from(key)`, `import std::ordered;` | [The standard library](rationale/the-standard-library.md) |
 | khash's `for (k = kh_begin(h); k != kh_end(h); ++k) if (kh_exist(h, k))`, or glib's `GHashTableIter` | `auto it = m.iter(); for (const Entry<K, V> *e = it.next(); e != nullptr; e = it.next())` | [The standard library](rationale/the-standard-library.md) |
@@ -259,6 +259,7 @@ Cove holds a fixed list of C23 ([the rationale](rationale/supported-c.md) explai
 | `static inline` function in a header | `inline` on the function, in any module | [Inlining](rationale/inlining.md) |
 | `__attribute__((always_inline))` | `[[inline]]` before the calling statement, also for a generic's call | [Inlining](rationale/inlining.md) |
 | `va_list` with `va_start` and `va_end` boilerplate | `...args` | [Named variadic parameters](rationale/named-variadic-parameters.md) |
+| A wrapper `f_default(x)` that calls `f(x, 0)`, or a macro that supplies an argument | `int f(int x, int flags = 0)`, called as `f(x)` | [Default arguments](rationale/default-arguments.md) |
 | A `main` of `assert`s, or a test framework's `RUN_TEST(f)` list | `[[test]] void f()` in a `*_test.cove` file, run by `cove test` | [Tests](rationale/tests.md) |
 | A link-time `--wrap`, a function pointer kept only for tests, or `#include "x.c"` to reach statics | `test::mock(f, fake)` and `m::name` in a `*_test.cove` file | [Mocks](rationale/mocks.md) |
 | An `ASSERT_EQ` macro with a `_Generic` check of its operands, or `-Wconversion` around tests | `[[exact]]` parameters, as `test::equal` has | [Exact parameters](rationale/exact-parameters.md) |

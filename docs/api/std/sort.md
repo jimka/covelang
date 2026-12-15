@@ -221,7 +221,7 @@ copy.
 ## <a id="sort_stable"></a>`sort_stable`
 
 ```cove
-Error sort_stable<T: ops::Ord>(T *data, size_t n, const Allocator *alloc)
+Error sort_stable<T: ops::Ord>(T *data, size_t n, const Allocator *alloc = nullptr)
 ```
 
 Sorts elements ascending by `<`, keeping equal elements in their input order: [`sort_stable_with`](#sort_stable_with) by `less<T>`, with
@@ -231,7 +231,7 @@ Parameters:
 
 - `data`: the elements; may be null when `n` is 0.
 - `n`: the elements at `data`.
-- `alloc`: the allocator of the scratch's block, null meaning [`mem::heap`](mem.md#heap).
+- `alloc`: the allocator of the scratch's block, null, its default, meaning [`mem::heap`](mem.md#heap).
 
 Returns:
 
@@ -301,14 +301,14 @@ It costs an inline call of it.
 ### <a id="Slice.sort_stable"></a>`Slice::sort_stable`
 
 ```cove
-inline Error sort_stable(const Allocator *alloc) const
+inline Error sort_stable(const Allocator *alloc = nullptr) const
 ```
 
 Sorts the elements ascending by `<`, keeping equal ones in order, as `sort::sort_stable` does.
 
 Parameters:
 
-- `alloc`: the allocator of the scratch's block, null meaning [`mem::heap`](mem.md#heap).
+- `alloc`: the allocator of the scratch's block, null, its default, meaning [`mem::heap`](mem.md#heap).
 
 Returns:
 

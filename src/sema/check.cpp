@@ -133,13 +133,13 @@ void Checker::check_group(DeclGroup *group) {
                                   "object (spec 7.1)");
         }
 
-        // Only the parameters of a function declared at file scope, in an impl or in a trait may be [[exact]], and of
-        // one of them that is generic, outside a trait and a trait impl, `inline`.
+        // Only the parameters of a function declared at file scope, in an impl or in a trait may be [[exact]]; of one
+        // of them outside a trait and a trait impl have a default, and of such a one that is generic be `inline`.
         bool declares = decl->is_function() && (group->storage & STORAGE_TYPEDEF) == 0 && _function == nullptr;
         const Symbol *sym = decl->sym;
-        bool splits = declares && sym != nullptr && sym->is_generic() &&
-                      (sym->impl == nullptr || sym->impl->trait == nullptr);
-        check_derived_exprs(decl->type, declares, splits);
+        bool plain = declares && sym != nullptr && (sym->impl == nullptr || sym->impl->trait == nullptr);
+        bool splits = plain && sym->is_generic();
+        check_derived_exprs(decl->type, declares, splits, plain);
         check_expr(decl->bit_width);
         // Also reports a vector typedef's problems when nothing uses it (spec 7.11).
         decl->sem = decl_type(decl);
@@ -218,12 +218,13 @@ void Checker::check_type_args(const std::vector<Type *> &args) {
 }
 
 /**
- * Check the expressions inside the layers a declarator added: array sizes and parameter types. A parameter marked
- * [[exact]] is an error but in the first layer of a function's own declaration, `declares_function` (spec 7.13), as
- * the rule sees only the calls of a declared function; one marked `inline` but there in a generic function whose copies
- * the mark may split, `splits_copies`, and of a pointer-to-function type (spec 8.1).
+ * Check the expressions inside the layers a declarator added: array sizes, parameter types and defaults. A parameter
+ * marked [[exact]] is an error but in the first layer of a function's own declaration, `declares_function` (spec 7.13),
+ * as the rule sees only the calls of a declared function; one marked `inline` but there in a generic function whose
+ * copies the mark may split, `splits_copies`, and of a pointer-to-function type (spec 8.1); a default but there in a
+ * function that `takes_defaults`, without `...` (spec 7.15).
  */
-void Checker::check_derived_exprs(Type *type, bool declares_function, bool splits_copies) {
+void Checker::check_derived_exprs(Type *type, bool declares_function, bool splits_copies, bool takes_defaults) {
     for (bool own = declares_function; type != nullptr && is_derived(type->kind); type = type->base, own = false) {
         if (type->kind == TypeKind::Array) {
             check_expr(type->array_size);
@@ -250,9 +251,104 @@ void Checker::check_derived_exprs(Type *type, bool declares_function, bool split
                     error(param.inline_loc, "'inline' marks a parameter whose type is a pointer to a function, so "
                                             "that each function passed gets its own copy (spec 8.1)");
                 }
+
+                check_default(param, own && takes_defaults && !type->variadic);
             }
         }
     }
+}
+
+/**
+ * Check `param`'s default, if it has one, where it is declared (spec 7.15): an error unless `allowed`, else a constant
+ * judged as the argument of an [[exact]] parameter (spec 7.13), and for a string literal a `Str` or pointer-to-const
+ * parameter. Sets `Param::default_arg`, what a call that leaves the parameter out passes.
+ */
+void Checker::check_default(Param &param, bool allowed) {
+    Expr *value = param.default_value != nullptr ? param.default_value->expr : nullptr;
+
+    if (value == nullptr) {
+        return;
+    }
+
+    if (!allowed) {
+        error(value->loc, "a default is given only to a parameter of a function declared at file scope or in an "
+                          "inherent impl, and without '...'; a trait's or trait impl's function, a function pointer, "
+                          "a typedef, a type name or a block-scope declaration takes none (spec 7.15)");
+
+        return;
+    }
+
+    // Calls print the default's value, never the module's header, so a static it names is no error there.
+    const Decl *header = std::exchange(_in_header, nullptr);
+    check_expr(value);
+    _in_header = header;
+
+    // A default that names what nothing declares gets that error only (spec 2.4).
+    if (holds_undeclared(value)) {
+        return;
+    }
+
+    const SemType *type = param_type(param);
+    convert_to_item(value, type);
+    std::string named = "the default" + (param.name.name.empty() ? "" : " of '" + param.name.name + "'");
+    param.default_arg = passed_default(value);
+    bool readable = is_std_str(type) || (type->kind == SemKind::Pointer && (type->base->quals & QUAL_CONST) != 0);
+    ConstantValue::State state = constant_value(value).state;
+
+    // A constant C gives no value gets 7.13's message, which says why.
+    if (report_no_value(value, state, named)) {
+        return;
+    }
+
+    // Any other null is no constant, with the reason Cove cannot tell its type, if it has one.
+    if (param.default_arg == nullptr) {
+        const SemType *untold =
+            state == ConstantValue::State::None ? nullptr : untold_constant_type(strip_parens(value));
+        std::string why = untold != nullptr ? " (" + untold->reason + ")" : "";
+        error(value->loc, named + " is no constant whose value Cove knows" + why + ": a default is a literal, a string "
+                                  "literal without macro names, 'nullptr', or an integer constant expression Cove "
+                                  "evaluates (spec 7.13, 7.15)");
+    } else if (strip_parens(value)->kind == ExprKind::StringLiteral && !readable) {
+        error(value->loc, named + " is a string literal, which a parameter takes only as a 'Str' or a pointer to "
+                                  "const, since writing to a literal is undefined (spec 7.15)");
+    } else {
+        check_exact_argument(value, type, ExactNames{named, "its parameter", "default"});
+    }
+}
+
+/**
+ * What a call that leaves out the parameter whose checked default is `value` passes (spec 7.15): a literal, under
+ * parentheses and unary `+` and `-`, `nullptr` or a string literal whose pieces are all string literals, as written;
+ * any other integer constant Cove evaluates as an integer literal of its value, which every module's C can spell; null
+ * for anything else.
+ */
+const Expr *Checker::passed_default(Expr *value) {
+    const Expr *leaf = strip_parens(value);
+    const Expr *number = leaf;
+
+    while (number->kind == ExprKind::Unary && (number->op == "-" || number->op == "+")) {
+        number = strip_parens(number->lhs);
+    }
+
+    bool names = std::ranges::any_of(leaf->args, [](const Expr *piece) { return piece->kind == ExprKind::Name; });
+    bool literal = number->kind == ExprKind::IntLiteral || number->kind == ExprKind::FloatLiteral ||
+                   number->kind == ExprKind::CharLiteral || number->kind == ExprKind::BoolLiteral ||
+                   leaf->kind == ExprKind::NullptrLiteral || (leaf->kind == ExprKind::StringLiteral && !names);
+
+    if (literal) {
+        return value;
+    }
+
+    ConstantValue constant = constant_value(value);
+
+    if (constant.state != ConstantValue::State::Known) {
+        return nullptr;
+    }
+
+    Expr *made = made_expr(ExprKind::IntLiteral, value->loc);
+    made->text = c_integer_text(constant.value);
+
+    return made;
 }
 
 /** Check the expressions inside a base type: `_BitInt` widths, `typeof` operands, tag bodies, lane counts. */

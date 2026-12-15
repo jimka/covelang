@@ -1,0 +1,76 @@
+// Default arguments (spec 7.15): where a default may stand, also not with `...args`, in a type name or at block scope,
+// what it may be, one error for a name nothing declares, the reason a default's type is not known, and the calls that
+// leave out too many arguments or a parameter without a default.
+import std::ops;
+import c "stdint.h";
+import c "limits.h";
+
+int counter = 0;
+
+struct Box { int w; }
+enum Color { RED, GREEN }
+enum Size { SMALL = sizeof(int), LARGE }
+
+trait Area {
+    int area(int scale = 1) const;
+}
+
+impl Area for Box {
+    int area(int scale = 1) const { return self.w * scale; }
+}
+
+typedef int Op(int a, int b = 1);
+
+int sum(int n, int first = 0, ...);
+
+int narrow(uint8_t b = 300);
+int null_pointer(int *p = 0);
+float inexact(float x = 0.1);
+int variable(int n = counter);
+int overflow(int n = INT_MAX + 1);
+int writable(char *s = "x");
+int typed<T: ops::Ord>(T x, T y = 0) {
+    return x < y;
+}
+int unnamed(int = 2);
+int shifted(int n = -1 >> 1);
+int unnamed_narrow(uint8_t = 300);
+int holes(int = 1, int);
+int wrapped(enum Color c = (enum Color)(INT_MAX + 1));
+int sized(enum Size s = LARGE);
+int cast_size(enum Size s = (enum Size)1);
+enum Wide { W = (int128_t)1 << 70, W_ONE = 1 }
+int wide(int n = W_ONE);
+int big(unsigned long n = 9223372036854775808);
+int big_pointer(void *p = 9223372036854775808);
+int undeclared(int n = nosuch);
+int cast_undeclared(int n = (int)nosuch);
+int dereferenced(int n = *5);
+int called(int n = 5());
+int indexed(int n = 5[0]);
+
+int indent(int depth, int width = 8, bool tabs = false) {
+    return tabs ? depth : depth * width;
+}
+
+int gap(int a = 1, int b) {
+    return a + b;
+}
+
+int forwarded(int n = 1, ...args);
+
+int main(void) {
+    int (*local)(int a = 1) = nullptr;
+    int g(int x = 1);
+    int (*fp)(int, int, bool) = indent;
+
+    (void)indent();
+    (void)indent(1, 2, true, 4);
+    (void)fp(2);
+    (void)gap(5);
+    (void)gap();
+    (void)holes(5);
+    (void)sizeof(int (*)(int = 1));
+
+    return local != nullptr ? 1 : 0;
+}

@@ -8,7 +8,7 @@ read-only form, a type of its own whose `data` is a `const T *`, to which a `Sli
 An array converts to a slice where one is wanted, `Slice<int> s = a;` ([spec 7.14](../spec/7-14-arrays-as-slices.md)),
 `a[1:3]` is a sub-slice of an array or a slice, a slice is written as a brace list, `Slice<int> s = { p, n };`, or taken from a [`List`](list.md), a `SmallList` or an arena's
 [`Builder`](mem.md) with `as_slice()`, read-only, or `as_slice_mut()`, and [std::sort](sort.md) sorts and searches one with `s.sort()`,
-`s.search(key)`, `s.sort_stable(alloc)`, `s.sort_stable_with(alloc, compare)`, `s.sort_with(compare)`,
+`s.search(key)`, `s.sort_stable()`, `s.sort_stable_with(alloc, compare)`, `s.sort_with(compare)`,
 `s.search_with<K>(key, compare)`, `s.sort_stable_scratch(scratch, compare)`, `s.heapsort(compare)` and
 `s.small_sort(compare)`. `import std::slice;` gives `slice::Slice`, and passes on `size_t`.
 
@@ -92,7 +92,7 @@ which the C compiler inlines.
   and on a `Slice<const int>` gives a `Slice<const int>` again.
 - `slice(0, 0)` on an empty slice whose `data` is null gives null and 0: it adds `start` only when `start` is not 0,
   since C23 leaves `null + 0` undefined.
-- `import std::sort;` adds `s.sort()`, `s.search(key)` and `s.sort_stable(alloc)` to every `Slice<T>` whose `T` has
+- `import std::sort;` adds `s.sort()`, `s.search(key)` and `s.sort_stable()` to every `Slice<T>` whose `T` has
   `ops::Ord`, and `s.sort_stable_with(alloc, compare)` to every `Slice<T>`, with the type argument taken from the
   slice: `v.as_slice_mut().sort()`. A `Slice` of another type keeps its other methods; `.sort()` on it is Cove's bound
   error. Sorting a `Slice<const T>` would write through `const T *`, which Cove reports at the call, naming the

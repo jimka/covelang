@@ -17,7 +17,7 @@ the stack when that holds it, else from an [`Allocator`](mem.md), so it returns 
 and a length, as `qsort` and `bsearch` do. `import std::sort;` gives `sort::sort`, `sort::sort_with`, `sort::search`,
 `sort::search_with`, `sort::sort_stable`, `sort::sort_stable_with`, `sort::sort_stable_scratch`, `sort::heapsort`,
 `sort::small_sort` and `sort::less`, and passes on `size_t` and `Error`. It also gives `s.sort()`, `s.search(key)`,
-`s.sort_stable(alloc)`, `s.sort_stable_with(alloc, compare)`, `s.sort_with(compare)`,
+`s.sort_stable()`, `s.sort_stable_with(alloc, compare)`, `s.sort_with(compare)`,
 `s.search_with<K>(key, compare)`, `s.sort_stable_scratch(scratch, compare)`, `s.heapsort(compare)` and
 `s.small_sort(compare)` on a [`Slice<T>`](slice.md), with the type argument taken from the slice; an array reaches them
 through its slice `a[:]`, as in `a[:].sort()`, since a receiver does not convert.
@@ -77,7 +77,7 @@ impl ops::Ord for Person {
 int main() {
     Person people[] = { { "Ada", 36 }, { "Bo", 25 }, { "Cy", 36 }, { "Di", 25 } };
     size_t n = sizeof(people) / sizeof(people[0]);
-    sort::Error e = sort::sort_stable<Person>(people, n, nullptr);
+    sort::Error e = sort::sort_stable<Person>(people, n);
 
     if (e.failed()) {
         return 1;
@@ -162,8 +162,8 @@ compiler inlines where it sees its body.
 - Stable means that elements `compare` finds equal keep their input order. A stable sort of an arithmetic type gives
   the same result as `sort` (only `-0.0`, `0.0` and NaNs can tell them apart), and `sort` takes about three quarters
   of its time there.
-- `sort_stable` and `sort_stable_with` with a null `alloc` take their scratch from `mem::heap`. On `OUT_OF_MEMORY` the
-  elements are as they were, as a container is after a failed growth.
+- `sort_stable` and `sort_stable_with` with `alloc` null or left out take their scratch from `mem::heap`. On
+  `OUT_OF_MEMORY` the elements are as they were, as a container is after a failed growth.
 - `sort_stable_scratch` needs at least `n - n / 2` and 48 scratch elements, which must not overlap `data`; the size is
   checked only in debug builds; up to `n` is faster. It never allocates, so a caller that sorts often can keep one buffer, or take
   one from an `Arena`.

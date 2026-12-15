@@ -148,6 +148,21 @@ float l2 = Vec2::new(1, 1).length();    // a temporary is made for you
 
 The comments show what each line compiles to. A method call is just a C function call with the receiver's address passed first.
 
+### Default arguments
+
+A parameter can have a default, which a call that leaves the argument out passes:
+
+```cove
+int indent(int depth, int width = 8, bool tabs = false) {
+    return tabs ? depth : depth * width;
+}
+
+int a = indent(2);        // indent(2, 8, false)      16
+int b = indent(2, 3);     // indent(2, 3, false)      6
+```
+
+Any parameter can have one, and a call fills the parameters in order, so the ones you leave out come after the last argument you write. A default is a constant, checked where you declare it ([spec 7.15](spec/7-15-default-arguments.md)). std's allocator parameters default to `nullptr`, the heap, so `String::from("name")` needs no allocator argument.
+
 ### Dot works on pointers
 
 In Cove you can use `.` on pointers as well as values; the compiler dereferences for you. That is why `self.x` works above even though `self` is a pointer. It also tidies up pointer-heavy code:
@@ -560,10 +575,10 @@ Each function that can fail returns its values, then an `io::Error` ([std::error
 - **Priority queues:** `import std::heap;` gives `Heap<T>`, which gives the least element first by the element's `ops::Ord`: `Heap<int> h = {};` is empty, `h.push(x)` returns an `Error` you must use, `int x, bool any = h.pop();` takes the least element out, and `h.peek()` reads it, null when the heap is empty. `Heap<heap::Reverse<int>>` gives the greatest first. [The reference](std/heap.md) has the details.
 - **Deques:** `import std::deque;` gives `Deque<T>`, a double-ended queue in one ring buffer: `q.push_back(x)` and `q.push_front(x)` return an `Error` you must use, `int x, bool any = q.pop_front();` takes the front off, and `q.at(i)` is an element counted from the front. [The reference](std/deque.md) has the details.
 - **Hashing:** `import std::hash;` gives the trait `Hash`, which the integer types, `void *`, `Str` and `String` have, so `s.hash(0)` hashes a string's bytes and a map's generic code hashes any key bounded on `hash::Hash`. `hash::rapidhash(data, size, seed)` hashes bytes, and `crc32::update(crc, data, size)`, from `import std::hash::crc32;`, is zlib's CRC-32. [The reference](std/hash.md) has the details.
-- **Sorting:** `import std::sort;` gives `sort::sort<int>(a, n)`, which sorts any type with `<` (a struct through its `impl ops::Ord`) with the comparison inlined, and `size_t i, bool found = sort::search<int>(a, n, key);`, or `v.as_slice_mut().sort()` with no type argument. `sort::sort_with<Person>(people, n, by_age)` sorts by a comparator, inlined too where the C compiler sees its body (in the calling module, or with link-time optimization, the release default), and `sort::search_with<Person, int>(people, n, 42, age_is)` searches by a key of any type, such as a field. `sort::sort_stable<int>(a, n, nullptr)` keeps equal elements in order, taking its buffer from an allocator, and returns an `Error`. [The reference](std/sort.md) has the details.
+- **Sorting:** `import std::sort;` gives `sort::sort<int>(a, n)`, which sorts any type with `<` (a struct through its `impl ops::Ord`) with the comparison inlined, and `size_t i, bool found = sort::search<int>(a, n, key);`, or `v.as_slice_mut().sort()` with no type argument. `sort::sort_with<Person>(people, n, by_age)` sorts by a comparator, inlined too where the C compiler sees its body (in the calling module, or with link-time optimization, the release default), and `sort::search_with<Person, int>(people, n, 42, age_is)` searches by a key of any type, such as a field. `sort::sort_stable<int>(a, n)` keeps equal elements in order, taking its buffer from the heap, or from an allocator passed last, and returns an `Error`. [The reference](std/sort.md) has the details.
 - **Maps:** `import std::map;` gives the hash map `Map<K, V>` for keys with `hash::Hash` and `ops::Eq`, which integers, `Str` and `String` have. `Map<Str, int> m = {};` is empty; `Error e = m.put("x", 1);` sets a value, `const int *v = m.get("x");` finds it (null when absent), `m.get_mut("x")` gives a value to change, `int *v, bool found, Error e = m.insert("x");` finds or adds it with one hash, and `m.remove("x");` removes it. `std::set`'s `Set<K>` is the same table with keys only. `auto it = m.iter();` walks the entries: `it.next()` gives each one's address, then null. [The reference](std/map.md) has the details. `std::ordered`'s `OrderedMap<K, V>` and `OrderedSet<K>` keep their keys in order, for keys with `ops::Ord`: `m.iter()` walks them in order and `m.iter_from(k)` from the first key not less than `k`. [The reference](std/ordered.md) has the details.
 - **Bit sets:** `import std::bitset;` gives `BitSet`, a set of the integers below its size. `s.resize(n)` returns an `Error` you must use; `s.insert(i)`, `s.contains(i)` and `s.count()` work on it, and `auto it = s.iter(); size_t i; while (it.next(&i))` walks its elements. [The reference](std/bitset.md) has the details.
-- **Numbers as text:** `import std::fmt;` gives `fmt::format_double(buf, x)`, which writes the shortest text that reads back as `x` into a `char buf[fmt::BUFFER_SIZE]`, null-terminated, and returns its length: `0.30000000000000004` for `0.1 + 0.2`, `100` for `100.0`. `fmt::format_int` and `fmt::format_uint` write integers, and `fmt::append_double(&s, x)` and its siblings append to a `String`. On a `Builder`, `b.append_int(n)` appends a number and `b.printf("%s:%d\n", path, line)` a formatted line, reading the common conversions itself and leaving the rest to `vsnprintf`. `double x, fmt::Error e = fmt::parse_double(text);` reads a `Str` back, correctly rounded, and `fmt::parse_int(text, 10)` an integer. [The reference](std/fmt.md) has the details.
+- **Numbers as text:** `import std::fmt;` gives `fmt::format_double(buf, x)`, which writes the shortest text that reads back as `x` into a `char buf[fmt::BUFFER_SIZE]`, null-terminated, and returns its length: `0.30000000000000004` for `0.1 + 0.2`, `100` for `100.0`. `fmt::format_int` and `fmt::format_uint` write integers, and `fmt::append_double(&s, x)` and its siblings append to a `String`. On a `Builder`, `b.append_int(n)` appends a number and `b.printf("%s:%d\n", path, line)` a formatted line, reading the common conversions itself and leaving the rest to `vsnprintf`. `double x, fmt::Error e = fmt::parse_double(text);` reads a `Str` back, correctly rounded, and `fmt::parse_int(text)` an integer, in base 10 unless you pass another. [The reference](std/fmt.md) has the details.
 
 - **Variadic functions:** name the variable arguments, and Cove calls `va_start` and `va_end` for you. Inside, `args` is a `va_list`, which `vprintf` takes and `va_arg` reads, and `...args` as the last argument passes it on to another Cove function that names its own:
 
