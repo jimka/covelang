@@ -206,7 +206,7 @@ cat >"$root/lib/std/shape.cove" <<'COVE'
  * import std::shape { origin };
  * ```
  *
- * See: spec 2.1.
+ * See: [its API](https://covelang.org/api/std/shape/).
  */
 import std::geo { Point };
 
@@ -343,6 +343,7 @@ export c "dt.h";
 /** Nothing in this build. */
 [[doc(NOT_HERE), optional]];
 COVE
+# The first run writes the page that std::shape's See: line links, which docs/ does not hold yet.
 "${gen[@]}" "$COVE"
 page=$root/docs/api/std/geo.md
 
@@ -390,6 +391,13 @@ grep -qxF 'The names it passes on from other modules: [`Point`](geo.md#Point).' 
 grep -qxF '## <a id="one"></a>`one`' "$root/docs/api/top.md"
 grep -qF '[`std::geo`](std/geo.md)' "$root/docs/api/README.md"
 "${gen[@]}" --check "$COVE"
+
+# A See: link to a page of docs/api/ that no run writes stays a fault, which --check names.
+cp "$root/lib/std/shape.cove" shape.cove
+sed -i 's|api/std/shape/|api/std/nowhere/|' "$root/lib/std/shape.cove"
+fails 'lib/std/shape.cove:1: std::shape: See: links https://covelang.org/api/std/nowhere/, which is no page of docs/' \
+    "${gen[@]}" --check "$COVE"
+cp shape.cove "$root/lib/std/shape.cove"
 
 # A doc statement is an entry headed by its names as written, with the statement as its signature, its doc comment and
 # a link to its line, `_` names included (spec 2.8).

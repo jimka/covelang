@@ -25,6 +25,7 @@ lib/'s doc comments as a module of its own, which `make test` builds. These thre
 and name on stderr each target file of another architecture that they do not read.
 """
 
+import functools
 import os
 import re
 import shutil
@@ -514,25 +515,45 @@ def type_counts(detail: str) -> tuple[int, int, bool] | None:
     return len(parameters), results, parameters[-1:] == ["..."]
 
 
+def module_page(name: str) -> str:
+    """
+    Return the page of docs/api/ that documents a module, relative to docs/api/: `std/string.md` for `std::string`.
+    """
+    return name.replace("::", "/") + ".md"
+
+
+@functools.cache
+def api_pages() -> frozenset[str]:
+    """
+    Return the pages a run writes, relative to docs/: `api/README.md` and each module's page.
+    """
+    return frozenset(["api/README.md", *(f"api/{module_page(name)}" for name in find_modules())])
+
+
 def site_faults(found: list[list[str]]) -> list[str]:
     """
     Return a fault for each link of a `See:` paragraph to the website that names no page of docs/: one whose address's
-    path `p`, without its `#` part, names neither `docs/<p>.md` nor `docs/<p>/README.md` nor `docs/<p>/index.md`. The
-    website's strict build checks relative links only, and hover needs these absolute.
+    path `p`, without its `#` part, names neither `docs/<p>.md` nor `docs/<p>/README.md` nor `docs/<p>/index.md`,
+    each judged under docs/api/ by the pages a run writes there (api_pages), so that a new module's doc comment may
+    link its own page before the first run writes it. The website's strict build checks relative links only, and
+    hover needs these absolute.
 
     >>> site_faults([["See: [std::string](https://covelang.org/std/string/),"], ["[its API](https://covelang.org/api/std/fmt/#std.fmt.format)."]])
     []
     >>> site_faults([["See: [the guide](https://covelang.org/std/strng/)."]])
     ['See: links https://covelang.org/std/strng/, which is no page of docs/']
+    >>> site_faults([["See: [its API](https://covelang.org/api/std/strng/)."]])
+    ['See: links https://covelang.org/api/std/strng/, which is no page of docs/']
     """
     faults: list[str] = []
+    present = lambda name: name in api_pages() if name.startswith("api/") else (ROOT / "docs" / name).is_file()
 
     for lines in (lines for lines in found if lines[0].startswith("See:")):
         for address in re.findall(r"\]\((" + re.escape(SITE) + r"[^)\s]*)\)", "\n".join(lines)):
             page = address.removeprefix(SITE).split("#")[0].strip("/")
             pages = (f"{page}.md", f"{page}/README.md", f"{page}/index.md")
 
-            if not any((ROOT / "docs" / name).is_file() for name in pages):
+            if not any(map(present, pages)):
                 faults.append(f"See: links {address}, which is no page of docs/")
 
     return faults
@@ -796,7 +817,7 @@ class Reference:
         """
         self.files: dict[str, FileData] = files
         self.modules: dict[str, tuple[str, list[str]]] = modules
-        self.module_pages: dict[str, str] = {name: name.replace("::", "/") + ".md" for name in modules}
+        self.module_pages: dict[str, str] = {name: module_page(name) for name in modules}
         self.module_of: dict[str, str] = {path: name for name, (base, targets) in modules.items()
                                           for path in [base, *targets]}
         self.sources: dict[str, list[bytes]] = {}
@@ -1345,6 +1366,7 @@ class Reference:
 
             for at, places, heading in self.c_doc_statements(path):
                 faults += [f"{relative}:{at[0]}: {heading}: {fault}" for fault in self.c_doc_faults(path, at, places)]
+
 
         return faults
 
