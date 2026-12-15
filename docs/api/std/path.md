@@ -236,4 +236,4 @@ Returns:
 Cost:  
 A pass over `path`, and one exact allocation of its length past 22 bytes.
 
-[lib/std/path.cove:363](https://github.com/jimka/covelang/blob/main/lib/std/path.cove#L363)
+[lib/std/path.cove:449](https://github.com/jimka/covelang/blob/main/lib/std/path.cove#L449)

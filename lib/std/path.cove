@@ -300,46 +300,132 @@ Error join(String *out, Str part) {
 }
 
 /**
- * Appends a path's components to a normalized path, as `normalize` does: a `..` removes the last component of `out`,
- * or is kept where `out` has none to remove. An absolute `path` first makes `out` `"/"`. `std::fs` calls it to append
- * a relative path to a directory it got from the system.
+ * The bytes at the start of a normalized path that a `..` appended to it cannot remove: the `/` of an absolute path,
+ * else its leading `..` components and the `/` between them, `"../.."` of `"../../a"`.
+ *
+ * Parameters:
+ * - `done`: a normalized path, or empty.
+ *
+ * Returns:
+ * - `size_t`: their length; 0 for an empty path or one that starts with a name.
+ *
+ * Cost:
+ * A compare per byte of the leading `..` components.
+ */
+static size_t fixed_prefix(Str done) {
+    if (is_absolute(done)) {
+        return 1;
+    }
+
+    size_t next = 0;    // where the next component would start
+
+    while (next + 2 <= done.len && done.data[next] == '.' && done.data[next + 1] == '.' &&
+           (next + 2 == done.len || done.data[next + 2] == '/')) {
+        next += 3;
+    }
+
+    return next == 0 ? 0 : next - 1;
+}
+
+/**
+ * Writes a path's components after the first `len` bytes of `p`, by the loop of Go's `path.Clean`: repeated `/` and
+ * `.` components are skipped, a `..` takes the last component back off past `fixed`, or is written where nothing
+ * can be taken off and the path is relative.
+ *
+ * Parameters:
+ * - `p`: a normalized path's bytes, with room for the result: `path.len` bytes when `len` is 0 or `path` is absolute,
+ *   else `len + path.len`, plus 1 when `path` is not empty and `p` is not `"/"`.
+ * - `len`: the bytes of `p` in use, which are not `"."`; 1, its `/`, when `path` is absolute.
+ * - `fixed`: the bytes of `p` that a `..` cannot remove, as `fixed_prefix` gives them.
+ * - `path`: the path to write; it must not view `p`'s bytes.
+ *
+ * Returns:
+ * - `size_t`: the bytes of `p` in use after.
+ *
+ * Cost:
+ * A pass over `path`'s bytes, storing each byte kept, and a pass back over the bytes a `..` takes off.
+ */
+static inline size_t clean_onto(char *p, size_t len, size_t fixed, Str path) {
+    const char *s = path.data;
+    size_t n = path.len;
+    size_t r = 0;
+    size_t w = len;
+    bool rooted = is_absolute((Str){ p, len });    // a ".." at the root is dropped
+    size_t start = rooted ? 1 : 0;    // where a component goes with no '/' before it
+
+    while (r < n) {
+        if (s[r] == '/') {
+            r++;
+        } else if (s[r] == '.' && (r + 1 == n || s[r + 1] == '/')) {
+            r++;
+        } else if (s[r] == '.' && s[r + 1] == '.' && (r + 2 == n || s[r + 2] == '/')) {
+            r += 2;
+
+            if (w > fixed) {
+                w--;
+
+                while (w > fixed && p[w] != '/') {
+                    w--;
+                }
+            } else if (!rooted) {
+                if (w != 0) {
+                    p[w++] = '/';
+                }
+
+                p[w++] = '.';
+                p[w++] = '.';
+                fixed = w;
+            }
+        } else {
+            if (w != start) {
+                p[w++] = '/';
+            }
+
+            while (r < n && s[r] != '/') {
+                p[w++] = s[r++];
+            }
+        }
+    }
+
+    return w;
+}
+
+/**
+ * Appends a path's components to a normalized path, as `normalize` does: `out` becomes Go's `path.Clean` of `out`, a
+ * `/` and `path`, or of `path` alone when `out` is empty or `"."` or `path` is absolute, but empty where that is `"."`.
+ * A `..` removes the last component of `out`, is dropped at the root `/`, or is kept where `out` has none to remove.
+ * `std::fs` calls it to append a relative path to a directory it got from the system.
  *
  * Parameters:
  * - `out`: a normalized path, or empty; it must not view `path`'s bytes.
  * - `path`: the path to append.
  *
  * Returns:
- * - `Error`: `OUT_OF_MEMORY` when `out` must grow and cannot, with the components appended so far kept; or success.
+ * - `Error`: `OUT_OF_MEMORY` when `out` must grow and cannot, with `out` unchanged; or success.
  *
  * Cost:
- * O(n) in `path`'s bytes: a pass over them, and a `join` or an `rfind_byte` over `out` per component.
+ * A `String::reserve` of `path`'s length when `out` is empty or `"."` or `path` is absolute, else of `out`'s length and
+ * `path`'s length, plus 1 for a `/` when `path` is not empty and `out` is not `"/"`; for a relative `path`, a compare
+ * of `out` with `"."` and one per byte of `out`'s leading `..` components; then a pass over `path`'s bytes, storing
+ * each byte kept, and a pass back over the bytes a `..` takes off.
  */
 Error _normalize_onto(String *out, Str path) {
+    size_t len = is_absolute(path) || out.as_str().equals(".") ? 0 : out.len();    // "." adds nothing, as "" does
+    size_t slash = len != 0 && path.len != 0 && out.data()[len - 1] != '/' ? 1 : 0;    // before path's first component
+    Error e = out.reserve(len + slash + path.len);    // normalizing only shortens path
+
+    if (e.failed()) {
+        return e;
+    }
+
+    char *p = out.data_mut();
+
     if (is_absolute(path)) {
-        out.set_len(0);
-
-        Error e = out.append_byte('/');
-
-        if (e.failed()) {
-            return e;
-        }
+        p[0] = '/';
+        len = 1;
     }
 
-    for (Str component = next_component(&path); component.len != 0; component = next_component(&path)) {
-        Str done = out.as_str();
-
-        if (!component.equals("..") || done.len == 0 || done.equals("..") || done.ends_with("/..")) {
-            Error e = join(out, component);
-
-            if (e.failed()) {
-                return e;
-            }
-        } else if (!done.equals("/")) {    // a ".." at the root is dropped
-            size_t slash = done.rfind_byte('/');
-
-            out.set_len(slash == NOT_FOUND ? 0 : slash == 0 ? 1 : slash);
-        }
-    }
+    out.set_len(clean_onto(p, len, fixed_prefix((Str){ p, len }), path));
 
     return (Error){};
 }

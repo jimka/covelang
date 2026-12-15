@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::path's API (docs/std/path.md): paths as text, split into views, joined onto a String and normalized as Go's
-// path.Clean does, with no system call. Each table is one of the plan's.
+// path.Clean does, with no system call. Each table is one of the plans' (std-path-and-fs, std-path-normalize-speed).
 import std::types { size_t };
 import std::error;
 import std::mem;
@@ -69,6 +69,17 @@ struct Normalized {
         { "", "." },
         { "./", "." },
         { "a/..", "." },
+        { "..", ".." },
+        { "/", "/" },
+        { "//", "/" },
+        { "/..", "/" },
+        { "a/b/../../..", ".." },
+        { ".a/..b/c..", ".a/..b/c.." },
+        { "...", "..." },
+        { "/a/b/c/../../d", "/a/d" },
+        { "abc/./../def", "def" },
+        { "/home/user/project/source/../build/cache/x.cove.h", "/home/user/project/build/cache/x.cove.h" },
+        { "lib//std/./string/search.x86_64.cove", "lib/std/string/search.x86_64.cove" },
     };
 
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
@@ -87,6 +98,67 @@ static constexpr size_t INLINE_CAPACITY = 22;    // the bytes a String holds wit
     test::check(e.is(error::OUT_OF_MEMORY, error::STD));
     test::equal<size_t>(out.len(), 0);
     test::equal<size_t>(out.capacity(), INLINE_CAPACITY);
+}
+
+/**
+ * A normalized path, a path appended to it and what `_normalize_onto` makes of them: Go's `path.Clean` of the two
+ * joined, or of the path alone when it is absolute or the first is empty or `"."`, but empty where that is `"."`.
+ */
+struct Appended {
+    Str out;
+    Str path;
+    Str result;
+}
+
+[[test]] void normalize_onto_appends_to_a_normalized_path() {
+    const Appended cases[] = {
+        { "/home/u", "a/../b", "/home/u/b" },
+        { "/home/u", "../../..", "/" },
+        { "/", "a", "/a" },
+        { "/home/u", "/x/./y", "/x/y" },
+        { "..", "../a", "../../a" },
+        { "../a", "../..", "../.." },
+        { "../..", "..", "../../.." },
+        { "../..", "a/..", "../.." },
+        { "../..", "a", "../../a" },
+        { ".", "a", "a" },
+        { ".", "..", ".." },
+        { ".", "../a", "../a" },
+        { ".", "./.", "" },
+        { ".", "", "" },
+        { "a/b", "..", "a" },
+        { "a", "..", "" },
+        { "", "", "" },
+        { "/home/user/project", "source/../build/cache/x.cove.h", "/home/user/project/build/cache/x.cove.h" },
+    };
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        String out, path::Error made = String::from(cases[i].out);
+        test::succeeded(made);
+        test::succeeded(path::_normalize_onto(&out, cases[i].path));
+        test::checkf(out.as_str().equals(cases[i].result), "_normalize_onto(\"%s\", \"%s\") gave \"%s\"",
+                     cases[i].out.data, cases[i].path.data, out.data());
+        out.free();
+    }
+}
+
+[[test]] void normalize_onto_without_memory_leaves_the_path_unchanged() {
+    String out = String::make(&mem::failing);
+    test::succeeded(path::join(&out, "/a"));
+    test::check(path::_normalize_onto(&out, "b/cdefghijklmnopqrstuvwxyz").is(error::OUT_OF_MEMORY, error::STD));
+    test::equal_text(out.as_str(), "/a");
+}
+
+[[test]] void normalize_onto_reserves_no_slash_it_does_not_write() {
+    String full = String::make(&mem::failing);
+    test::succeeded(path::join(&full, "/abcdefghijklmnopqrstu"));    // INLINE_CAPACITY bytes
+    test::succeeded(path::_normalize_onto(&full, ""));
+    test::equal_text(full.as_str(), "/abcdefghijklmnopqrstu");
+
+    String root = String::make(&mem::failing);
+    test::succeeded(path::join(&root, "/"));
+    test::succeeded(path::_normalize_onto(&root, "abcdefghijklmnopqrstu"));
+    test::equal_text(root.as_str(), "/abcdefghijklmnopqrstu");
 }
 
 /** What `join` makes of a path and a part. */
