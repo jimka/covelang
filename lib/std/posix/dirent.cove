@@ -4,7 +4,8 @@
 
 /**
  * `dirent.h`, one POSIX header, for reading directories: it passes on every name the header makes visible, such as
- * `DIR`, `struct dirent`, `opendir`, `readdir`, `closedir` and the `DT_` kinds. The POSIX manuals describe them.
+ * `DIR`, `struct dirent`, `opendir`, `readdir`, `closedir` and the `DT_` kinds. Cove documents each name; an entry
+ * says which feature-test macros declare a name that Cove's default flags hide.
  *
  * Example:
  * ```cove
@@ -30,3 +31,481 @@ import c "dirent.h";
 
 // Importers get every name its header makes visible here.
 export c "dirent.h";
+
+/**
+ * A directory stream: an open directory and the place reached in its entries. `opendir` or `fdopendir` gives one,
+ * `readdir` reads it, and `closedir` frees it. glibc leaves it incomplete, so a program holds only pointers to it.
+ *
+ * See: POSIX `<dirent.h>`.
+ */
+[[doc(DIR)]];
+
+/**
+ * An unsigned integer type of file serial numbers that is always 64 bits wide, as `struct dirent64` holds them. glibc
+ * makes `ino_t` 64 bits wide on 64-bit targets, so there the two types hold the same values.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: glibc's `dirent.h`.
+ */
+[[doc(ino64_t), optional]];
+
+/**
+ * One entry of a directory, as `readdir` gives it: a name and the serial number of the file it names. The entry lives
+ * in the stream's memory: a later `readdir` or `closedir` of the same stream may overwrite it, so copy what you keep.
+ *
+ * See: POSIX `<dirent.h>`.
+ */
+[[doc(struct dirent)]];
+
+[[doc(struct dirent.d_ino)]];    // The serial number of the file that the entry names. See: POSIX `<dirent.h>`.
+
+/**
+ * The entry's name, a string ending with a null byte, at most `NAME_MAX` bytes before it. On Linux, `readdir` also
+ * gives the entries `.` and `..`.
+ *
+ * See: POSIX `<dirent.h>`.
+ */
+[[doc(struct dirent.d_name)]];
+
+/**
+ * A value of the stream's place after this entry, the same as `telldir` would give there. It is seldom an offset in
+ * bytes: treat it as opaque.
+ *
+ * See: Linux `readdir(3)`.
+ */
+[[doc(struct dirent.d_off)]];
+
+/**
+ * The length in bytes of this record in the stream's buffer, which may differ from `sizeof(struct dirent)`.
+ *
+ * See: Linux `readdir(3)`.
+ */
+[[doc(struct dirent.d_reclen)]];
+
+/**
+ * The type of the file that the entry names, a `DT_` value, so that a program can skip an `fstatat`. A file system that
+ * cannot tell gives `DT_UNKNOWN`, which a program must handle by asking `fstatat`.
+ *
+ * See: Linux `readdir(3)`.
+ */
+[[doc(struct dirent.d_type)]];
+
+/**
+ * BSD's name for `struct dirent`'s `d_ino`, the file's serial number: a macro that stands for `d_ino`.
+ *
+ * See: glibc's `bits/dirent.h`.
+ */
+[[doc(d_fileno)]];
+
+/**
+ * One entry of a directory, as `readdir64` gives it: the members of `struct dirent`, with a 64-bit serial number and
+ * offset on every target. On a 64-bit target the two structures hold the same.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_LARGEFILE64_SOURCE` or
+ * `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell what another C library declares.
+ *
+ * See: Linux `readdir(3)`.
+ */
+[[doc(struct dirent64), optional]];
+
+/**
+ * The member of the same name in `struct dirent`: each holds what that member holds, with `d_ino` and `d_off` 64 bits
+ * wide on every target.
+ *
+ * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_LARGEFILE64_SOURCE` or
+ * `--cflag -D_GNU_SOURCE` declares them. Cove cannot tell what another C library declares.
+ *
+ * See: Linux `readdir(3)`.
+ */
+[[doc(struct dirent64.d_ino, struct dirent64.d_name, struct dirent64.d_off, struct dirent64.d_reclen,
+    struct dirent64.d_type), optional]];
+
+/**
+ * Compares two directory entries by name, in the order of the locale's collation, as `strcoll` does. Pass it to
+ * `scandir` to sort the names.
+ *
+ * Parameters:
+ * - `d1`: the address of a pointer to the first entry.
+ * - `d2`: the address of a pointer to the second entry.
+ *
+ * Returns:
+ * - `int`: less than 0 when the first name sorts first, 0 when they sort alike, more than 0 otherwise.
+ *
+ * Cost:
+ * No system call: one `strcoll` of the two names.
+ *
+ * See: POSIX `alphasort`.
+ */
+[[doc(alphasort)]];
+
+/**
+ * Closes a directory stream: it closes the stream's descriptor and frees its memory. The `DIR *` and the entries read
+ * from it are invalid afterwards.
+ *
+ * Parameters:
+ * - `dirp`: the stream.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call, `close`, and the stream's memory freed.
+ *
+ * See: POSIX `closedir`.
+ */
+[[doc(closedir)]];
+
+/**
+ * Gives the descriptor that a directory stream reads, for the `*at` functions or `fstat`. The stream keeps it: do not
+ * close it, nor read or seek it.
+ *
+ * Parameters:
+ * - `dirp`: the stream.
+ *
+ * Returns:
+ * - `int`: the descriptor; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * No system call.
+ *
+ * See: POSIX `dirfd`.
+ */
+[[doc(dirfd)]];
+
+/**
+ * Opens a directory stream on a descriptor of a directory, which a program opened with `open` or `openat`. Reading
+ * starts at the descriptor's offset. The stream then owns the descriptor: `closedir` closes it.
+ *
+ * Parameters:
+ * - `fd`: an open descriptor of a directory that allows reading.
+ *
+ * Returns:
+ * - `DIR *`: the stream; null on failure, with `errno` set, as `ENOTDIR` when `fd` names no directory.
+ *
+ * Cost:
+ * Three system calls in glibc 2.39: `fstat`, and two `fcntl`, the second setting `FD_CLOEXEC` on `fd`; and one
+ * allocation for the stream.
+ *
+ * See: POSIX `fdopendir`.
+ */
+[[doc(fdopendir)]];
+
+/**
+ * Opens a directory stream on the directory at a path, placed at its first entry.
+ *
+ * Parameters:
+ * - `dirname`: the directory's path.
+ *
+ * Returns:
+ * - `DIR *`: the stream; null on failure, with `errno` set, as `ENOENT` or `ENOTDIR`.
+ *
+ * Cost:
+ * Two system calls in glibc 2.39, `openat` and `fstat`, and one allocation for the stream and its buffer. The
+ * descriptor it opens has `FD_CLOEXEC` set.
+ *
+ * See: POSIX `opendir`.
+ */
+[[doc(opendir)]];
+
+/**
+ * Reads the next entry of a directory stream. The entries come in no particular order, `.` and `..` among them.
+ *
+ * Parameters:
+ * - `dirp`: the stream.
+ *
+ * Returns:
+ * - `struct dirent *`: the entry, in the stream's memory; null at the end, leaving `errno` as it was, or on failure,
+ *   with `errno` set. To tell the two apart, set `errno` to 0 before the call.
+ *
+ * Cost:
+ * No system call while the stream's buffer holds entries; else one, `getdents64`, which refills it. glibc 2.39's
+ * buffer holds at least 32 KiB.
+ *
+ * See: POSIX `readdir`.
+ */
+[[doc(readdir)]];
+
+/**
+ * Reads the next entry of a directory stream into the caller's memory. POSIX.1-2024 marks it obsolescent, and glibc
+ * deprecates it: `readdir` is safe wherever threads read different streams, and `entry` may be too small for a name of
+ * some file systems.
+ *
+ * Parameters:
+ * - `dirp`: the stream.
+ * - `entry`: where the entry goes.
+ * - `result`: where a pointer goes: `entry` when there was one, null at the end.
+ *
+ * Returns:
+ * - `int`: 0 on success, also at the end; else an error number.
+ *
+ * Cost:
+ * As `readdir`, and a copy of the entry.
+ *
+ * See: POSIX `readdir_r`.
+ */
+[[doc(readdir_r)]];
+
+/**
+ * Places a directory stream back at its first entry. Entries added or removed since the stream was opened show from
+ * then on.
+ *
+ * Parameters:
+ * - `dirp`: the stream.
+ *
+ * Cost:
+ * One system call, `lseek`.
+ *
+ * See: POSIX `rewinddir`.
+ */
+[[doc(rewinddir)]];
+
+/**
+ * Reads the entries of a directory into a new array, keeping those `sel` accepts, sorted by `compar`. The caller frees
+ * each entry, then the array, with `free`.
+ *
+ * Parameters:
+ * - `dir`: the directory's path.
+ * - `namelist`: where the address of the array goes.
+ * - `sel`: null to keep every entry, or a function that returns nonzero for each entry to keep.
+ * - `compar`: null to leave the order as read, or a function that orders two entries, such as `alphasort`.
+ *
+ * Returns:
+ * - `int`: the count of entries kept; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * The calls of `opendir`, one `getdents64` per buffer of entries and one more at the end, and `close`. One allocation
+ * per entry kept, the array's growth, and a sort of the kept entries.
+ *
+ * See: POSIX `scandir`.
+ */
+[[doc(scandir)]];
+
+/**
+ * Places a directory stream back at a place that `telldir` gave for the same stream.
+ *
+ * Parameters:
+ * - `dirp`: the stream.
+ * - `loc`: the place, from `telldir`.
+ *
+ * Cost:
+ * One system call, `lseek`.
+ *
+ * See: POSIX `seekdir`.
+ */
+[[doc(seekdir)]];
+
+/**
+ * Gives the place a directory stream has reached, which `seekdir` takes to come back to it. The value is opaque: it
+ * need not grow from entry to entry.
+ *
+ * Parameters:
+ * - `dirp`: the stream.
+ *
+ * Returns:
+ * - `long`: the place; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * No system call.
+ *
+ * See: POSIX `telldir`.
+ */
+[[doc(telldir)]];
+
+/**
+ * Convert between a file type of `struct stat`'s `st_mode` and a `d_type` value.
+ *
+ * `IFTODT`: the `DT_` value of the type in `mode`, such as `DT_DIR` for `S_IFDIR`.
+ *
+ * `DTTOIF`: the `S_IF` type bits of a `DT_` value, such as `S_IFREG` for `DT_REG`.
+ *
+ * Parameters:
+ * - `mode`, `dirtype`: in `IFTODT`, a mode, of which only the type bits count; in `DTTOIF`, a `DT_` value.
+ *
+ * Returns:
+ * - `unsigned int`, `int`: the converted value.
+ *
+ * Cost:
+ * No call: a few operations, which the C compiler inlines.
+ *
+ * See: glibc's `dirent.h`.
+ */
+[[doc(IFTODT, DTTOIF)]];
+
+/**
+ * Reads entries of a directory in the kernel's format into a buffer, starting at the descriptor's offset. `getdents64`
+ * gives the same with no `basep`.
+ *
+ * Parameters:
+ * - `fd`: an open descriptor of the directory.
+ * - `buf`: where the entries go.
+ * - `nbytes`: the size of `buf` in bytes.
+ * - `basep`: where the offset before the read goes.
+ *
+ * Returns:
+ * - `ssize_t`: the bytes read; 0 at the end of the directory; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * Two system calls in glibc 2.39: `lseek` for the offset, and `getdents64`.
+ *
+ * See: Linux `getdirentries(3)`.
+ */
+[[doc(getdirentries)]];
+
+/**
+ * Reads entries of a directory into a buffer, each a `struct dirent64` of its own length, `d_reclen`, starting at the
+ * descriptor's offset. It is the system call under `readdir`, which most programs use instead.
+ *
+ * Parameters:
+ * - `fd`: an open descriptor of the directory.
+ * - `dirp`: where the entries go.
+ * - `count`: the size of `dirp` in bytes.
+ *
+ * Returns:
+ * - `ssize_t`: the bytes read; 0 at the end of the directory; -1 on failure, with `errno` set, as `EINVAL` when the
+ *   buffer cannot hold the next entry.
+ *
+ * Cost:
+ * One system call.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `getdents64(2)`.
+ */
+[[doc(getdents64), optional]];
+
+/**
+ * Reads the entries of a directory into a new array, as `scandir` does, with a relative `dirp` starting from the
+ * directory that `dirfd` names.
+ *
+ * Parameters:
+ * - `dirfd`: an open descriptor of a directory, or `AT_FDCWD`; ignored for an absolute `dirp`.
+ * - `dirp`: the directory's path.
+ * - `namelist`: where the address of the array goes.
+ * - `filter`: null to keep every entry, or a function that returns nonzero for each entry to keep.
+ * - `compar`: null to leave the order as read, or a function that orders two entries.
+ *
+ * Returns:
+ * - `int`: the count of entries kept; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * As `scandir`.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `scandirat(3)`.
+ */
+[[doc(scandirat), optional]];
+
+/**
+ * Compares two directory entries by name as `strverscmp` does: runs of digits compare as numbers, so `file9` sorts
+ * before `file10`. Pass it to `scandir`.
+ *
+ * Parameters:
+ * - `a`: the address of a pointer to the first entry.
+ * - `b`: the address of a pointer to the second entry.
+ *
+ * Returns:
+ * - `int`: less than 0 when the first name sorts first, 0 when they are equal, more than 0 otherwise.
+ *
+ * Cost:
+ * No system call: one `strverscmp` of the two names.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `versionsort(3)`.
+ */
+[[doc(versionsort), optional]];
+
+/**
+ * The same as `readdir`, `readdir_r` and `getdirentries`, giving `struct dirent64` entries and an `off64_t` offset.
+ * On a 64-bit target each acts exactly as the function without `64`.
+ *
+ * Parameters:
+ * - `dirp`: in `readdir64` and `readdir64_r`, the stream.
+ * - `entry`: in `readdir64_r`, where the entry goes.
+ * - `result`: in `readdir64_r`, where a pointer to the entry, or null at the end, goes.
+ * - `fd`: in `getdirentries64`, an open descriptor of the directory.
+ * - `buf`: in `getdirentries64`, where the entries go.
+ * - `nbytes`: in `getdirentries64`, the size of `buf` in bytes.
+ * - `basep`: in `getdirentries64`, where the offset before the read goes.
+ *
+ * Returns:
+ * - `struct dirent64 *`, `int`, `ssize_t`: as the function without `64` returns.
+ *
+ * Cost:
+ * As the function without `64`.
+ *
+ * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_LARGEFILE64_SOURCE` or
+ * `--cflag -D_GNU_SOURCE` declares them. Cove cannot tell what another C library declares.
+ *
+ * See: Linux `readdir(3)`.
+ */
+[[doc(readdir64, readdir64_r, getdirentries64), optional]];
+
+/**
+ * The same as `alphasort`, `scandir`, `scandirat` and `versionsort`, for `struct dirent64` entries. On a 64-bit target
+ * each acts exactly as the function without `64`.
+ *
+ * Parameters:
+ * - `dirfd`: in `scandirat64`, an open descriptor of a directory, or `AT_FDCWD`.
+ * - `dir`: in `scandir64` and `scandirat64`, the directory's path.
+ * - `namelist`: in `scandir64` and `scandirat64`, where the address of the array goes.
+ * - `selector`: in `scandir64` and `scandirat64`, null, or a function that returns nonzero for each entry to keep.
+ * - `cmp`: in `scandir64` and `scandirat64`, null, or a function that orders two entries.
+ * - `e1`: in `alphasort64` and `versionsort64`, the address of a pointer to the first entry.
+ * - `e2`: in `alphasort64` and `versionsort64`, the address of a pointer to the second entry.
+ *
+ * Returns:
+ * - `int`, `int`, `int`, `int`: as the function without `64` returns.
+ *
+ * Cost:
+ * As the function without `64`.
+ *
+ * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares them. Cove cannot
+ * tell what another C library declares.
+ *
+ * See: Linux `scandir(3)`.
+ */
+[[doc(alphasort64, scandir64, scandirat64, versionsort64), optional]];
+
+/**
+ * The file types of `struct dirent`'s `d_type`.
+ *
+ * `DT_BLK`: a block special file.
+ *
+ * `DT_CHR`: a character special file.
+ *
+ * `DT_DIR`: a directory.
+ *
+ * `DT_FIFO`: a FIFO.
+ *
+ * `DT_LNK`: a symbolic link.
+ *
+ * `DT_REG`: a regular file.
+ *
+ * `DT_SOCK`: a socket.
+ *
+ * `DT_UNKNOWN`: the file system did not say; ask `fstatat`.
+ *
+ * See: POSIX `<dirent.h>`.
+ */
+[[doc(DT_BLK, DT_CHR, DT_DIR, DT_FIFO, DT_LNK, DT_REG, DT_SOCK, DT_UNKNOWN)]];
+
+/**
+ * A file type of `d_type` from BSD: a whiteout, which hides a file of a lower layer of a union mount.
+ *
+ * See: glibc's `dirent.h`.
+ */
+[[doc(DT_WHT)]];
+
+/**
+ * BSD's name for `NAME_MAX`, the longest name of a directory entry in bytes.
+ *
+ * See: glibc's `dirent.h`.
+ */
+[[doc(MAXNAMLEN)]];

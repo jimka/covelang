@@ -1408,50 +1408,6 @@ export c "stdlib.h";
 [[doc(select, pselect), optional]];
 
 /**
- * Read a status that `wait`, `waitpid` and `system` report. Each takes the status as an `int`.
- *
- * `WIFEXITED`: nonzero when the child exited normally; `WEXITSTATUS` then gives its exit status, the low 8 bits of what
- * it passed to `exit`.
- *
- * `WIFSIGNALED`: nonzero when a signal ended the child; `WTERMSIG` then gives the signal.
- *
- * `WIFSTOPPED`: nonzero when the child is stopped; `WSTOPSIG` then gives the signal that stopped it.
- *
- * `WIFCONTINUED`: nonzero when the child continued after a stop.
- *
- * Parameters:
- * - `status`: the status.
- *
- * Returns:
- * - `int`, `int`, `int`, `int`, `int`, `int`, `int`: a truth value or a number.
- *
- * Cost:
- * A mask and a shift.
- *
- * See: POSIX.1-2024, sys/wait.h.
- */
-[[doc(WIFEXITED, WEXITSTATUS, WIFSIGNALED, WTERMSIG, WIFSTOPPED, WSTOPSIG, WIFCONTINUED), optional]];
-
-/**
- * Flags of `waitpid` and `waitid`, combined with `|`.
- *
- * `WNOHANG`: return at once when no child has a status to report.
- *
- * `WUNTRACED`: report a child that stopped, too.
- *
- * `WCONTINUED`: report a child that continued after a stop, too.
- *
- * `WEXITED`: for `waitid`, report children that ended.
- *
- * `WSTOPPED`: for `waitid`, report children that stopped.
- *
- * `WNOWAIT`: for `waitid`, leave the child waitable, so a later call can report it again.
- *
- * See: POSIX.1-2024, sys/wait.h.
- */
-[[doc(WNOHANG, WUNTRACED, WCONTINUED, WEXITED, WSTOPPED, WNOWAIT), optional]];
-
-/**
  * The byte orders, for preprocessor tests such as `#if BYTE_ORDER == LITTLE_ENDIAN`. `BYTE_ORDER` equals the one of the
  * target. `PDP_ENDIAN`, an order of old machines, is glibc's.
  *

@@ -4,7 +4,8 @@
 
 /**
  * `sys/wait.h`, one POSIX header, for waiting for child processes: it passes on every name the header makes visible,
- * such as `waitpid`, `WNOHANG` and the status macros `WIFEXITED` and `WEXITSTATUS`. The POSIX manuals describe them.
+ * such as `waitpid`, `WNOHANG` and the status macros `WIFEXITED` and `WEXITSTATUS`. Cove documents each name; an
+ * entry says which feature-test macros declare a name that Cove's default flags hide.
  *
  * Example:
  * ```cove
@@ -26,3 +27,238 @@ import c "sys/wait.h";
 
 // Importers get every name its header makes visible here.
 export c "sys/wait.h";
+
+/**
+ * An enumeration of the kinds of ID that `waitid` takes: its `idtype` says how `id` selects the children to wait for.
+ * Its values are `P_ALL`, `P_PID` and `P_PGID`, and Linux's `P_PIDFD`.
+ *
+ * See: POSIX `<sys/wait.h>`.
+ */
+[[doc(idtype_t)]];
+
+/**
+ * The resource usage of a child, which `wait3` and `wait4` fill in. `sys/wait.h` only declares the tag, for their
+ * parameters; `sys/resource.h` defines it with its members: POSIX's `ru_utime` and `ru_stime`, and Linux's own, such as
+ * `ru_maxrss`.
+ *
+ * See: POSIX `<sys/resource.h>`.
+ */
+[[doc(struct rusage)]];
+
+/**
+ * Waits until any child of the calling process ends, and reports how it ended. A child that ended before the call is
+ * reported at once. Reporting the child frees what the system kept of it, so it no longer counts as a zombie. The same
+ * as `waitpid(-1, stat_loc, 0)`.
+ *
+ * Parameters:
+ * - `stat_loc`: where the child's status goes, which `WIFEXITED` and its siblings read; or null.
+ *
+ * Returns:
+ * - `pid_t`: the process ID of the child; -1 on failure, with `errno` set, as `ECHILD` when the process has no child
+ *   left to wait for, or `EINTR` when a signal interrupted the wait.
+ *
+ * Cost:
+ * One system call, `wait4`, which waits for a child to end.
+ *
+ * See: POSIX `wait`.
+ */
+[[doc(wait)]];
+
+/**
+ * Waits for a child that `idtype` and `id` select to change state, and writes what happened into `infop`. Unlike
+ * `waitpid`, it says which changes to report: the caller lists them in `options`, and may ask to leave the child
+ * waitable.
+ *
+ * Parameters:
+ * - `idtype`: `P_PID` for one child, `P_PGID` for the children of a process group, `P_ALL` for any child, or on Linux
+ *   `P_PIDFD` for the child a pidfd names.
+ * - `id`: the process ID, process group ID or pidfd that `idtype` asks for; ignored with `P_ALL`.
+ * - `infop`: where the report goes: `si_pid` holds the child, `si_code` the kind of change, such as `CLD_EXITED`, and
+ *   `si_status` the exit status or the signal.
+ * - `options`: at least one of `WEXITED`, `WSTOPPED` and `WCONTINUED`, optionally joined with `|` to `WNOHANG` and
+ *   `WNOWAIT`.
+ *
+ * Returns:
+ * - `int`: 0 on success, also when `WNOHANG` found no child to report, which leaves `si_pid` 0 on Linux; -1 on failure,
+ *   with `errno` set.
+ *
+ * Cost:
+ * One system call, `waitid`, which waits for a change unless `WNOHANG` is given.
+ *
+ * See: POSIX `waitid`.
+ */
+[[doc(waitid)]];
+
+/**
+ * Waits for a child that `pid` selects to end, and reports how it ended. With flags in `options`, it also reports
+ * children that stopped or continued, or returns at once when none has anything to report.
+ *
+ * Parameters:
+ * - `pid`: the children to wait for: a positive value names one child; -1 means any child; 0 means any child in the
+ *   caller's process group; a value below -1 means any child in the process group whose ID is `-pid`.
+ * - `stat_loc`: where the child's status goes, which `WIFEXITED` and its siblings read; or null.
+ * - `options`: 0, or `WNOHANG`, `WUNTRACED` and `WCONTINUED` joined with `|`.
+ *
+ * Returns:
+ * - `pid_t`: the process ID of the child reported; 0 when `WNOHANG` is given and no selected child has anything to
+ *   report; -1 on failure, with `errno` set, as `ECHILD` when no such child exists.
+ *
+ * Cost:
+ * One system call, `wait4`, which waits for a child unless `WNOHANG` is given.
+ *
+ * See: POSIX `waitpid`.
+ */
+[[doc(waitpid)]];
+
+/**
+ * Read a status that `wait`, `waitpid` and `system` report. Each takes the status itself, an `int`, not its address.
+ *
+ * `WIFEXITED`: nonzero when the child ended normally, by `exit`, `_exit` or a return from `main`.
+ *
+ * `WEXITSTATUS`: after `WIFEXITED`, the exit status: the low 8 bits of what the child gave to `exit`.
+ *
+ * `WIFSIGNALED`: nonzero when a signal that the child did not catch ended it.
+ *
+ * `WTERMSIG`: after `WIFSIGNALED`, the number of that signal.
+ *
+ * `WCOREDUMP`: after `WIFSIGNALED`, nonzero when the system tried to write a core image of the child. Some systems set
+ * it only when a core image was written.
+ *
+ * `WIFSTOPPED`: nonzero when a signal stopped the child, which `waitpid` reports with `WUNTRACED`.
+ *
+ * `WSTOPSIG`: after `WIFSTOPPED`, the number of the signal that stopped the child.
+ *
+ * `WIFCONTINUED`: nonzero when the child went on after a stop, which `waitpid` reports with `WCONTINUED`.
+ *
+ * Parameters:
+ * - `status`: the status.
+ *
+ * Returns:
+ * - `int`, `int`, `int`, `int`, `int`, `int`, `int`, `int`: a truth value or a number.
+ *
+ * Cost:
+ * No call: a few operations, which the C compiler inlines.
+ *
+ * See: POSIX `<sys/wait.h>`.
+ */
+[[doc(WIFEXITED, WEXITSTATUS, WIFSIGNALED, WTERMSIG, WCOREDUMP, WIFSTOPPED, WSTOPSIG, WIFCONTINUED)]];
+
+/**
+ * Waits for any child to change state, as `waitpid(-1, wstatus, options)` does, and also fills in the resource usage of
+ * the child reported. POSIX removed it in its 2001 edition; `waitpid` or `wait4` do the same.
+ *
+ * Parameters:
+ * - `wstatus`: where the child's status goes, or null.
+ * - `options`: as for `waitpid`.
+ * - `rusage`: where the child's resource usage goes, a `struct rusage` of `sys/resource.h`; or null.
+ *
+ * Returns:
+ * - `pid_t`: as `waitpid` returns.
+ *
+ * Cost:
+ * One system call, `wait4`, which waits for a child unless `WNOHANG` is given.
+ *
+ * See: Linux `wait3(2)`.
+ */
+[[doc(wait3)]];
+
+/**
+ * Waits for a child that `pid` selects to change state, as `waitpid` does, and also fills in the resource usage of the
+ * child reported.
+ *
+ * Parameters:
+ * - `pid`: the children to wait for, as for `waitpid`.
+ * - `wstatus`: where the child's status goes, or null.
+ * - `options`: as for `waitpid`.
+ * - `rusage`: where the child's resource usage goes, a `struct rusage` of `sys/resource.h`; or null.
+ *
+ * Returns:
+ * - `pid_t`: as `waitpid` returns.
+ *
+ * Cost:
+ * One system call, `wait4`, which waits for a child unless `WNOHANG` is given.
+ *
+ * See: Linux `wait4(2)`.
+ */
+[[doc(wait4)]];
+
+/**
+ * Build a status as `wait` would report it, for code that fakes or forwards one.
+ *
+ * `W_EXITCODE`: the status of a child that exited with `ret`, when `sig` is 0, or that the signal `sig` ended, when
+ * `ret` is 0.
+ *
+ * `W_STOPCODE`: the status of a child that the signal `sig` stopped.
+ *
+ * Parameters:
+ * - `ret`: in `W_EXITCODE`, the exit status, 0 to 255.
+ * - `sig`: the signal number, or 0 in `W_EXITCODE` for a normal exit.
+ *
+ * Returns:
+ * - `int`, `int`: the status.
+ *
+ * Cost:
+ * No call: a few operations, which the C compiler inlines.
+ *
+ * See: glibc's `sys/wait.h`.
+ */
+[[doc(W_EXITCODE, W_STOPCODE)]];
+
+/**
+ * The values of `waitid`'s `idtype`, which say what its `id` names.
+ *
+ * `P_ALL`: any child; `id` is ignored.
+ *
+ * `P_PID`: the child whose process ID is `id`.
+ *
+ * `P_PGID`: any child whose process group ID is `id`.
+ *
+ * See: POSIX `<sys/wait.h>`.
+ */
+[[doc(P_ALL, P_PID, P_PGID)]];
+
+/**
+ * The flags of `waitpid` and `waitid`. Join them with `|`.
+ *
+ * `WNOHANG`: return at once when no selected child has anything to report.
+ *
+ * `WUNTRACED`: for `waitpid`, also report a child that a signal stopped.
+ *
+ * `WCONTINUED`: also report a stopped child that went on after `SIGCONT`.
+ *
+ * `WEXITED`: for `waitid`, report children that ended.
+ *
+ * `WSTOPPED`: for `waitid`, report children that a signal stopped.
+ *
+ * `WNOWAIT`: for `waitid`, leave the child waitable, so that a later call reports it again.
+ *
+ * See: POSIX `<sys/wait.h>`.
+ */
+[[doc(WNOHANG, WUNTRACED, WCONTINUED, WEXITED, WSTOPPED, WNOWAIT)]];
+
+/**
+ * A value of `waitid`'s `idtype`, since Linux 5.4: `id` is a pidfd, from `pidfd_open` or `pidfd_spawn`, and the call
+ * waits for the child it names.
+ *
+ * See: Linux `waitid(2)`.
+ */
+[[doc(P_PIDFD)]];
+
+/**
+ * Names for two values of `waitpid`'s and `wait4`'s `pid`.
+ *
+ * `WAIT_ANY`: -1, any child.
+ *
+ * `WAIT_MYPGRP`: 0, any child in the caller's process group.
+ *
+ * See: glibc's `sys/wait.h`.
+ */
+[[doc(WAIT_ANY, WAIT_MYPGRP)]];
+
+/**
+ * The bit of a status that `WCOREDUMP` tests. Linux sets it when it wrote a core image of the child that a signal
+ * ended.
+ *
+ * See: glibc's `sys/wait.h`.
+ */
+[[doc(WCOREFLAG)]];

@@ -2005,62 +2005,6 @@ See: POSIX.1-2024, select.
 
 [lib/std/libc/stdlib.cove:1408](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1408)
 
-## <a id="WIFEXITED-WEXITSTATUS-WIFSIGNALED-WTERMSIG-WIFSTOPPED-WSTOPSIG-WIFCONTINUED"></a>`WIFEXITED, WEXITSTATUS, WIFSIGNALED, WTERMSIG, WIFSTOPPED, WSTOPSIG, WIFCONTINUED`
-
-```cove
-[[doc(WIFEXITED, WEXITSTATUS, WIFSIGNALED, WTERMSIG, WIFSTOPPED, WSTOPSIG, WIFCONTINUED), optional]];
-```
-
-Read a status that `wait`, `waitpid` and `system` report. Each takes the status as an `int`.
-
-`WIFEXITED`: nonzero when the child exited normally; `WEXITSTATUS` then gives its exit status, the low 8 bits of what
-it passed to `exit`.
-
-`WIFSIGNALED`: nonzero when a signal ended the child; `WTERMSIG` then gives the signal.
-
-`WIFSTOPPED`: nonzero when the child is stopped; `WSTOPSIG` then gives the signal that stopped it.
-
-`WIFCONTINUED`: nonzero when the child continued after a stop.
-
-Parameters:
-
-- `status`: the status.
-
-Returns:
-
-- `int`, `int`, `int`, `int`, `int`, `int`, `int`: a truth value or a number.
-
-Cost:  
-A mask and a shift.
-
-See: POSIX.1-2024, sys/wait.h.
-
-[lib/std/libc/stdlib.cove:1433](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1433)
-
-## <a id="WNOHANG-WUNTRACED-WCONTINUED-WEXITED-WSTOPPED-WNOWAIT"></a>`WNOHANG, WUNTRACED, WCONTINUED, WEXITED, WSTOPPED, WNOWAIT`
-
-```cove
-[[doc(WNOHANG, WUNTRACED, WCONTINUED, WEXITED, WSTOPPED, WNOWAIT), optional]];
-```
-
-Flags of `waitpid` and `waitid`, combined with `|`.
-
-`WNOHANG`: return at once when no child has a status to report.
-
-`WUNTRACED`: report a child that stopped, too.
-
-`WCONTINUED`: report a child that continued after a stop, too.
-
-`WEXITED`: for `waitid`, report children that ended.
-
-`WSTOPPED`: for `waitid`, report children that stopped.
-
-`WNOWAIT`: for `waitid`, leave the child waitable, so a later call can report it again.
-
-See: POSIX.1-2024, sys/wait.h.
-
-[lib/std/libc/stdlib.cove:1452](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1452)
-
 ## <a id="BYTE_ORDER-LITTLE_ENDIAN-BIG_ENDIAN-PDP_ENDIAN"></a>`BYTE_ORDER, LITTLE_ENDIAN, BIG_ENDIAN, PDP_ENDIAN`
 
 ```cove
@@ -2076,7 +2020,7 @@ target. `PDP_ENDIAN`, an order of old machines, is glibc's.
 
 See: POSIX.1-2024, endian.h.
 
-[lib/std/libc/stdlib.cove:1464](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1464)
+[lib/std/libc/stdlib.cove:1420](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1420)
 
 ## <a id="htobe16-htobe32-htobe64-htole16-htole32-htole64"></a>`htobe16, htobe32, htobe64, htole16, htole32, htole64`
 
@@ -2100,7 +2044,7 @@ Nothing, or one byte-swap instruction.
 
 See: POSIX.1-2024, endian.h.
 
-[lib/std/libc/stdlib.cove:1481](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1481)
+[lib/std/libc/stdlib.cove:1437](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1437)
 
 ## <a id="be16toh-be32toh-be64toh-le16toh-le32toh-le64toh"></a>`be16toh, be32toh, be64toh, le16toh, le32toh, le64toh`
 
@@ -2124,4 +2068,4 @@ Nothing, or one byte-swap instruction.
 
 See: POSIX.1-2024, endian.h.
 
-[lib/std/libc/stdlib.cove:1498](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1498)
+[lib/std/libc/stdlib.cove:1454](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1454)

@@ -5,7 +5,8 @@
 /**
  * `spawn.h`, one POSIX header, for starting programs: it passes on every name the header makes visible, such as
  * `posix_spawn`, `posix_spawnp` and the file actions, `posix_spawn_file_actions_t` with its `init`, `adddup2` and
- * `destroy`. The POSIX manuals describe them.
+ * `destroy`. Cove documents each name; an entry says which feature-test macros declare a name that Cove's default
+ * flags hide.
  *
  * Example:
  * ```cove
@@ -30,3 +31,619 @@ import c "spawn.h";
 
 // Importers get every name its header makes visible here.
 export c "spawn.h";
+
+/**
+ * A list of actions on descriptors that the child of `posix_spawn` performs, in the order of the calls that added them,
+ * before it runs the new program: opening, closing and duplicating descriptors. Treat it as opaque: give it to
+ * `posix_spawn_file_actions_init` first, fill it with the `posix_spawn_file_actions_add` functions, and free it with
+ * `posix_spawn_file_actions_destroy`. Its members are the C library's.
+ *
+ * See: POSIX `<spawn.h>`.
+ */
+[[doc(posix_spawn_file_actions_t)]];
+
+/**
+ * The attributes of a process that `posix_spawn` starts: its flags, its process group, the signals to reset and the
+ * signal mask, and its scheduling policy and parameters. A flag of `posix_spawnattr_setflags` makes each attribute
+ * apply. Treat it as opaque: give it to `posix_spawnattr_init` first, set it with the `posix_spawnattr_set` functions,
+ * and free it with `posix_spawnattr_destroy`. Its members are the C library's.
+ *
+ * See: POSIX `<spawn.h>`.
+ */
+[[doc(posix_spawnattr_t)]];
+
+/**
+ * Starts a new process that runs the program at `path`, as `fork` and then `execve` would, without copying the
+ * caller's memory. Before the program starts, the child applies the attributes of `attrp`, then the file actions of
+ * `file_actions`, in order. Descriptors with `FD_CLOEXEC` set are then closed, as `execve` closes them.
+ *
+ * Parameters:
+ * - `pid`: where the child's process ID goes, or null.
+ * - `path`: the path of the program to run; it is not searched for in `PATH`.
+ * - `file_actions`: the actions on descriptors for the child, or null for none.
+ * - `attrp`: the attributes of the child, or null for the defaults.
+ * - `argv`: the new program's arguments, ending with a null pointer.
+ * - `envp`: the new program's environment, strings `name=value` ending with a null pointer, such as `environ`.
+ *
+ * Returns:
+ * - `int`: 0 on success; else an error number, and no child is left running. It does not set `errno`. glibc 2.39 also
+ *   returns the error when the child fails before or in `execve`, as `ENOENT` for a missing program; POSIX allows a C
+ *   library to report that only as the child's exit status, 127.
+ *
+ * Cost:
+ * Five system calls in glibc 2.39's parent: `mmap` and `munmap` of a stack for the child, two `rt_sigprocmask`, and
+ * `clone3`, which returns once the child has called `execve` or failed; and a `wait4` that reaps a child that failed.
+ * In the child, two `rt_sigprocmask` for the signal mask, a system call or more for each attribute and file action, and
+ * `execve`.
+ *
+ * See: POSIX `posix_spawn`.
+ */
+[[doc(posix_spawn)]];
+
+/**
+ * Adds to `file_actions` an action that closes `fildes` in the child.
+ *
+ * Parameters:
+ * - `file_actions`: an object that `posix_spawn_file_actions_init` initialized.
+ * - `fildes`: the descriptor to close.
+ *
+ * Returns:
+ * - `int`: 0 on success, else an error number, as `EBADF` for a negative `fildes` or one at or above the process's
+ *   limit, or `ENOMEM`; it does not set `errno`.
+ *
+ * Cost:
+ * One system call in glibc 2.39, which reads the limit on descriptors to check `fildes`. The list grows by an
+ * allocation every eighth action.
+ *
+ * See: POSIX `posix_spawn_file_actions_addclose`.
+ */
+[[doc(posix_spawn_file_actions_addclose)]];
+
+/**
+ * Adds to `file_actions` an action that duplicates `fildes` onto `newfildes` in the child, as `dup2` does. When the two
+ * are the same descriptor, the action clears its `FD_CLOEXEC` flag instead, so that the new program keeps it.
+ *
+ * Parameters:
+ * - `file_actions`: an object that `posix_spawn_file_actions_init` initialized.
+ * - `fildes`: the descriptor to duplicate.
+ * - `newfildes`: the descriptor number it gets in the child.
+ *
+ * Returns:
+ * - `int`: 0 on success, else an error number, as `EBADF` for a negative descriptor or one at or above the process's
+ *   limit, or `ENOMEM`; it does not set `errno`.
+ *
+ * Cost:
+ * Two system calls in glibc 2.39, which read the limit on descriptors to check both. The list grows by an allocation
+ * every eighth action.
+ *
+ * See: POSIX `posix_spawn_file_actions_adddup2`.
+ */
+[[doc(posix_spawn_file_actions_adddup2)]];
+
+/**
+ * Adds to `file_actions` an action that opens `path` in the child, as `open` with `oflag` and `mode` would, and gives
+ * the result the number `fildes`. A descriptor already open as `fildes` is closed first.
+ *
+ * Parameters:
+ * - `file_actions`: an object that `posix_spawn_file_actions_init` initialized.
+ * - `fildes`: the descriptor number the opened file gets in the child.
+ * - `path`: the file to open; glibc copies it, so the caller may reuse it at once.
+ * - `oflag`: the flags of `open`, such as `O_RDONLY` or `O_WRONLY | O_CREAT | O_TRUNC`.
+ * - `mode`: the permission bits of a file that `O_CREAT` creates.
+ *
+ * Returns:
+ * - `int`: 0 on success, else an error number, as `EBADF` for a negative `fildes` or one at or above the process's
+ *   limit, or `ENOMEM`; it does not set `errno`.
+ *
+ * Cost:
+ * One system call in glibc 2.39, which reads the limit on descriptors to check `fildes`, and an allocation for the copy
+ * of `path`. The list grows by an allocation every eighth action.
+ *
+ * See: POSIX `posix_spawn_file_actions_addopen`.
+ */
+[[doc(posix_spawn_file_actions_addopen)]];
+
+/**
+ * Frees what a file actions object holds, and leaves it uninitialized. Give it to `posix_spawn_file_actions_init`
+ * again before another use.
+ *
+ * Parameters:
+ * - `file_actions`: an object that `posix_spawn_file_actions_init` initialized.
+ *
+ * Returns:
+ * - `int`: 0 on success, else an error number; it does not set `errno`.
+ *
+ * Cost:
+ * No system call. It frees the list and each path that `posix_spawn_file_actions_addopen` or
+ * `posix_spawn_file_actions_addchdir_np` copied.
+ *
+ * See: POSIX `posix_spawn_file_actions_destroy`.
+ */
+[[doc(posix_spawn_file_actions_destroy)]];
+
+/**
+ * Initializes a file actions object to an empty list, which asks the child for no action.
+ *
+ * Parameters:
+ * - `file_actions`: the object to initialize.
+ *
+ * Returns:
+ * - `int`: 0 on success, else an error number, as `ENOMEM`; it does not set `errno`.
+ *
+ * Cost:
+ * No system call and, in glibc 2.39, no allocation: the list is allocated when the first action is added.
+ *
+ * See: POSIX `posix_spawn_file_actions_init`.
+ */
+[[doc(posix_spawn_file_actions_init)]];
+
+/**
+ * Leaves a spawn attributes object uninitialized. Give it to `posix_spawnattr_init` again before another use.
+ *
+ * Parameters:
+ * - `attr`: an object that `posix_spawnattr_init` initialized.
+ *
+ * Returns:
+ * - `int`: 0 on success, else an error number; it does not set `errno`.
+ *
+ * Cost:
+ * No system call; glibc 2.39 frees nothing.
+ *
+ * See: POSIX `posix_spawnattr_destroy`.
+ */
+[[doc(posix_spawnattr_destroy)]];
+
+/**
+ * Reads the flags, which say which attributes apply, from a spawn attributes object.
+ *
+ * Parameters:
+ * - `attr`: an object that `posix_spawnattr_init` initialized.
+ * - `flags`: where the value goes.
+ *
+ * Returns:
+ * - `int`: 0 on success, else an error number; it does not set `errno`.
+ *
+ * Cost:
+ * No system call: it copies a field of the object.
+ *
+ * See: POSIX `posix_spawnattr_getflags`.
+ */
+[[doc(posix_spawnattr_getflags)]];
+
+/**
+ * Reads the process group that `POSIX_SPAWN_SETPGROUP` puts the child in, from a spawn attributes object.
+ *
+ * Parameters:
+ * - `attr`: an object that `posix_spawnattr_init` initialized.
+ * - `pgroup`: where the value goes.
+ *
+ * Returns:
+ * - `int`: 0 on success, else an error number; it does not set `errno`.
+ *
+ * Cost:
+ * No system call: it copies a field of the object.
+ *
+ * See: POSIX `posix_spawnattr_getpgroup`.
+ */
+[[doc(posix_spawnattr_getpgroup)]];
+
+/**
+ * Reads the scheduling parameters that `POSIX_SPAWN_SETSCHEDPARAM` or `POSIX_SPAWN_SETSCHEDULER` give the child, from a
+ * spawn attributes object.
+ *
+ * Parameters:
+ * - `attr`: an object that `posix_spawnattr_init` initialized.
+ * - `schedparam`: where the value goes.
+ *
+ * Returns:
+ * - `int`: 0 on success, else an error number; it does not set `errno`.
+ *
+ * Cost:
+ * No system call: it copies a field of the object.
+ *
+ * See: POSIX `posix_spawnattr_getschedparam`.
+ */
+[[doc(posix_spawnattr_getschedparam)]];
+
+/**
+ * Reads the scheduling policy that `POSIX_SPAWN_SETSCHEDULER` gives the child, from a spawn attributes object.
+ *
+ * Parameters:
+ * - `attr`: an object that `posix_spawnattr_init` initialized.
+ * - `schedpolicy`: where the value goes.
+ *
+ * Returns:
+ * - `int`: 0 on success, else an error number; it does not set `errno`.
+ *
+ * Cost:
+ * No system call: it copies a field of the object.
+ *
+ * See: POSIX `posix_spawnattr_getschedpolicy`.
+ */
+[[doc(posix_spawnattr_getschedpolicy)]];
+
+/**
+ * Reads the set of signals that `POSIX_SPAWN_SETSIGDEF` resets to their default action in the child, from a spawn
+ * attributes object.
+ *
+ * Parameters:
+ * - `attr`: an object that `posix_spawnattr_init` initialized.
+ * - `sigdefault`: where the value goes.
+ *
+ * Returns:
+ * - `int`: 0 on success, else an error number; it does not set `errno`.
+ *
+ * Cost:
+ * No system call: it copies a field of the object.
+ *
+ * See: POSIX `posix_spawnattr_getsigdefault`.
+ */
+[[doc(posix_spawnattr_getsigdefault)]];
+
+/**
+ * Reads the signal mask that `POSIX_SPAWN_SETSIGMASK` gives the child, from a spawn attributes object.
+ *
+ * Parameters:
+ * - `attr`: an object that `posix_spawnattr_init` initialized.
+ * - `sigmask`: where the value goes.
+ *
+ * Returns:
+ * - `int`: 0 on success, else an error number; it does not set `errno`.
+ *
+ * Cost:
+ * No system call: it copies a field of the object.
+ *
+ * See: POSIX `posix_spawnattr_getsigmask`.
+ */
+[[doc(posix_spawnattr_getsigmask)]];
+
+/**
+ * Initializes a spawn attributes object with the defaults: no flags set, so the child keeps the caller's process
+ * group, signal mask and scheduling, as a child of `fork` would.
+ *
+ * Parameters:
+ * - `attr`: the object to initialize.
+ *
+ * Returns:
+ * - `int`: 0 on success, else an error number, as `ENOMEM`; it does not set `errno`.
+ *
+ * Cost:
+ * No system call and no allocation in glibc 2.39.
+ *
+ * See: POSIX `posix_spawnattr_init`.
+ */
+[[doc(posix_spawnattr_init)]];
+
+/**
+ * Sets the flags of a spawn attributes object, which say which of its attributes the child applies.
+ *
+ * Parameters:
+ * - `attr`: an object that `posix_spawnattr_init` initialized.
+ * - `flags`: 0, or `POSIX_SPAWN_` flags joined with `|`.
+ *
+ * Returns:
+ * - `int`: 0 on success, else an error number, as `EINVAL` for a bit that names no flag; it does not set `errno`.
+ *
+ * Cost:
+ * No system call: it stores a field of the object.
+ *
+ * See: POSIX `posix_spawnattr_setflags`.
+ */
+[[doc(posix_spawnattr_setflags)]];
+
+/**
+ * Sets the process group that `POSIX_SPAWN_SETPGROUP` puts the child in, in a spawn attributes object.
+ *
+ * Parameters:
+ * - `attr`: an object that `posix_spawnattr_init` initialized.
+ * - `pgroup`: the ID of the process group to join, or 0 to start a new group whose ID is the child's process ID.
+ *
+ * Returns:
+ * - `int`: 0 on success, else an error number; it does not set `errno`.
+ *
+ * Cost:
+ * No system call: it stores a field of the object.
+ *
+ * See: POSIX `posix_spawnattr_setpgroup`.
+ */
+[[doc(posix_spawnattr_setpgroup)]];
+
+/**
+ * Sets the scheduling parameters that `POSIX_SPAWN_SETSCHEDPARAM` or `POSIX_SPAWN_SETSCHEDULER` give the child, in a
+ * spawn attributes object.
+ *
+ * Parameters:
+ * - `attr`: an object that `posix_spawnattr_init` initialized.
+ * - `schedparam`: the parameters, a `struct sched_param` of `sched.h`, such as its priority.
+ *
+ * Returns:
+ * - `int`: 0 on success, else an error number; it does not set `errno`.
+ *
+ * Cost:
+ * No system call: it stores a field of the object.
+ *
+ * See: POSIX `posix_spawnattr_setschedparam`.
+ */
+[[doc(posix_spawnattr_setschedparam)]];
+
+/**
+ * Sets the scheduling policy that `POSIX_SPAWN_SETSCHEDULER` gives the child, in a spawn attributes object.
+ *
+ * Parameters:
+ * - `attr`: an object that `posix_spawnattr_init` initialized.
+ * - `schedpolicy`: a policy of `sched.h`, such as `SCHED_OTHER` or `SCHED_FIFO`.
+ *
+ * Returns:
+ * - `int`: 0 on success, else an error number; it does not set `errno`.
+ *
+ * Cost:
+ * No system call: it stores a field of the object.
+ *
+ * See: POSIX `posix_spawnattr_setschedpolicy`.
+ */
+[[doc(posix_spawnattr_setschedpolicy)]];
+
+/**
+ * Sets the set of signals that `POSIX_SPAWN_SETSIGDEF` resets to their default action in the child, in a spawn
+ * attributes object. Without the flag, a signal the caller catches is reset anyway, as `execve` resets it, and the
+ * others keep their actions.
+ *
+ * Parameters:
+ * - `attr`: an object that `posix_spawnattr_init` initialized.
+ * - `sigdefault`: the signals, a set that `sigemptyset` and `sigaddset` built.
+ *
+ * Returns:
+ * - `int`: 0 on success, else an error number; it does not set `errno`.
+ *
+ * Cost:
+ * No system call: it stores a field of the object.
+ *
+ * See: POSIX `posix_spawnattr_setsigdefault`.
+ */
+[[doc(posix_spawnattr_setsigdefault)]];
+
+/**
+ * Sets the signal mask that `POSIX_SPAWN_SETSIGMASK` gives the child, in a spawn attributes object. Without the flag,
+ * the child keeps the caller's mask.
+ *
+ * Parameters:
+ * - `attr`: an object that `posix_spawnattr_init` initialized.
+ * - `sigmask`: the signals to block in the child.
+ *
+ * Returns:
+ * - `int`: 0 on success, else an error number; it does not set `errno`.
+ *
+ * Cost:
+ * No system call: it stores a field of the object.
+ *
+ * See: POSIX `posix_spawnattr_setsigmask`.
+ */
+[[doc(posix_spawnattr_setsigmask)]];
+
+/**
+ * Starts a new process that runs a program, as `posix_spawn` does, but finds the program as `execvp` would: a `file`
+ * without a `/` is searched for in the directories of `PATH`.
+ *
+ * Parameters:
+ * - `pid`: where the child's process ID goes, or null.
+ * - `file`: the program to run: a path, or a name to find in `PATH`.
+ * - `file_actions`: the actions on descriptors for the child, or null for none.
+ * - `attrp`: the attributes of the child, or null for the defaults.
+ * - `argv`: the new program's arguments, ending with a null pointer.
+ * - `envp`: the new program's environment, strings `name=value` ending with a null pointer.
+ *
+ * Returns:
+ * - `int`: 0 on success; else an error number, and no child is left running. It does not set `errno`. glibc 2.39 also
+ *   returns the error when no directory of `PATH` holds a program it can run, as `ENOENT`.
+ *
+ * Cost:
+ * As `posix_spawn`, with one `execve` in the child for each directory of `PATH` tried, until one succeeds.
+ *
+ * See: POSIX `posix_spawnp`.
+ */
+[[doc(posix_spawnp)]];
+
+/**
+ * Starts a new process that runs the program at `path`, as `posix_spawn` does, and gives a pidfd of the child instead
+ * of its process ID. The pidfd names the child for as long as it is open, so a signal sent or a wait made through it
+ * cannot reach another process that reuses the ID. `pidfd_getpid` gives the ID.
+ *
+ * Parameters:
+ * - `pidfd`: where the pidfd goes; it has `FD_CLOEXEC` set. It may be null, as glibc's header allows, but glibc 2.39
+ *   then still opens the pidfd and leaves it open without giving it to the caller.
+ * - `path`: the path of the program to run.
+ * - `facts`: the actions on descriptors for the child, or null for none.
+ * - `attrp`: the attributes of the child, or null for the defaults.
+ * - `argv`: the new program's arguments, ending with a null pointer.
+ * - `envp`: the new program's environment, ending with a null pointer.
+ *
+ * Returns:
+ * - `int`: 0 on success, else an error number, as `posix_spawn` returns it; it does not set `errno`.
+ *
+ * Cost:
+ * As `posix_spawn`, with `clone3` asked for the pidfd. The first call in a process also makes one `waitid` system call,
+ * which tells glibc whether the kernel takes pidfds.
+ *
+ * See: glibc's `bits/spawn_ext.h`.
+ */
+[[doc(pidfd_spawn)]];
+
+/**
+ * Starts a new process as `pidfd_spawn` does, but finds the program as `posix_spawnp` does: a `file` without a `/` is
+ * searched for in the directories of `PATH`.
+ *
+ * Parameters:
+ * - `pidfd`: where the pidfd goes; it has `FD_CLOEXEC` set.
+ * - `file`: the program to run: a path, or a name to find in `PATH`.
+ * - `facts`: the actions on descriptors for the child, or null for none.
+ * - `attrp`: the attributes of the child, or null for the defaults.
+ * - `argv`: the new program's arguments, ending with a null pointer.
+ * - `envp`: the new program's environment, ending with a null pointer.
+ *
+ * Returns:
+ * - `int`: 0 on success, else an error number, as `pidfd_spawn` returns it; it does not set `errno`.
+ *
+ * Cost:
+ * As `pidfd_spawn`, with one `execve` in the child for each directory of `PATH` tried, until one succeeds.
+ *
+ * See: glibc's `bits/spawn_ext.h`.
+ */
+[[doc(pidfd_spawnp)]];
+
+/**
+ * Adds to `file_actions` an action that changes the child's working directory to `path`, as `chdir` would. A later
+ * action with a relative path, and the program's own path when it is relative, start from there. POSIX.1-2024 names it
+ * `posix_spawn_file_actions_addchdir`, a name that glibc 2.39 does not declare.
+ *
+ * Parameters:
+ * - `file_actions`: an object that `posix_spawn_file_actions_init` initialized.
+ * - `path`: the new working directory; glibc copies it.
+ *
+ * Returns:
+ * - `int`: 0 on success, else an error number, as `ENOMEM`; it does not set `errno`.
+ *
+ * Cost:
+ * No system call; an allocation for the copy of `path`. The list grows by an allocation every eighth action.
+ *
+ * See: glibc's `spawn.h`.
+ */
+[[doc(posix_spawn_file_actions_addchdir_np)]];
+
+/**
+ * Adds to `file_actions` an action that closes, in the child, every descriptor from `from` up.
+ *
+ * Parameters:
+ * - `file_actions`: an object that `posix_spawn_file_actions_init` initialized.
+ * - `from`: the lowest descriptor to close.
+ *
+ * Returns:
+ * - `int`: 0 on success, else an error number, as `EBADF` for a negative `from` or one at or above the process's limit,
+ *   or `ENOMEM`; it does not set `errno`.
+ *
+ * Cost:
+ * One system call in glibc 2.39, which reads the limit on descriptors to check `from`. The list grows by an allocation
+ * every eighth action.
+ *
+ * See: glibc's `spawn.h`.
+ */
+[[doc(posix_spawn_file_actions_addclosefrom_np)]];
+
+/**
+ * Adds to `file_actions` an action that changes the child's working directory to the directory that `fd` names, as
+ * `fchdir` would. POSIX.1-2024 names it `posix_spawn_file_actions_addfchdir`, a name that glibc 2.39 does not declare.
+ *
+ * Parameters:
+ * - `file_actions`: an object that `posix_spawn_file_actions_init` initialized.
+ * - `fd`: an open descriptor of the directory; it must still be open in the child when the action runs.
+ *
+ * Returns:
+ * - `int`: 0 on success, else an error number, as `ENOMEM`; it does not set `errno`.
+ *
+ * Cost:
+ * No system call. The list grows by an allocation every eighth action.
+ *
+ * See: glibc's `spawn.h`.
+ */
+[[doc(posix_spawn_file_actions_addfchdir_np)]];
+
+/**
+ * Adds to `file_actions` an action that makes the child's process group the foreground group of the terminal that
+ * `tcfd` names, as `tcsetpgrp` would. A shell gives it to a job that it starts in the foreground.
+ *
+ * Parameters:
+ * - `file_actions`: an object that `posix_spawn_file_actions_init` initialized.
+ * - `tcfd`: an open descriptor of the terminal.
+ *
+ * Returns:
+ * - `int`: 0 on success, else an error number, as `EBADF` for a negative `tcfd` or one at or above the process's limit,
+ *   or `ENOMEM`; it does not set `errno`.
+ *
+ * Cost:
+ * One system call in glibc 2.39, which reads the limit on descriptors to check `tcfd`. The list grows by an allocation
+ * every eighth action.
+ *
+ * See: glibc's `spawn.h`.
+ */
+[[doc(posix_spawn_file_actions_addtcsetpgrp_np)]];
+
+/**
+ * Reads the cgroup that `POSIX_SPAWN_SETCGROUP` puts the child in, from a spawn attributes object.
+ *
+ * Parameters:
+ * - `attr`: an object that `posix_spawnattr_init` initialized.
+ * - `cgroup`: where the descriptor of the cgroup's directory goes.
+ *
+ * Returns:
+ * - `int`: 0 on success, else an error number; it does not set `errno`.
+ *
+ * Cost:
+ * No system call: it copies a field of the object.
+ *
+ * See: glibc's `bits/spawn_ext.h`.
+ */
+[[doc(posix_spawnattr_getcgroup_np)]];
+
+/**
+ * Sets the cgroup that `POSIX_SPAWN_SETCGROUP` puts the child in, in a spawn attributes object. The child starts in it,
+ * rather than moving there after it starts.
+ *
+ * Parameters:
+ * - `attr`: an object that `posix_spawnattr_init` initialized.
+ * - `cgroup`: an open descriptor of a directory of the cgroup version 2 file system.
+ *
+ * Returns:
+ * - `int`: 0 on success, else an error number; it does not set `errno`.
+ *
+ * Cost:
+ * No system call: it stores a field of the object.
+ *
+ * See: glibc's `bits/spawn_ext.h`.
+ */
+[[doc(posix_spawnattr_setcgroup_np)]];
+
+/**
+ * The flags of `posix_spawnattr_setflags`, which say which attributes the child applies. Join them with `|`.
+ *
+ * `POSIX_SPAWN_RESETIDS`: the child's effective user and group IDs become the caller's real ones. A set-user-ID or
+ * set-group-ID program still sets its own.
+ *
+ * `POSIX_SPAWN_SETPGROUP`: the child joins the process group of `posix_spawnattr_setpgroup`, or starts a new one.
+ *
+ * `POSIX_SPAWN_SETSCHEDPARAM`: the child gets the scheduling parameters of `posix_spawnattr_setschedparam`.
+ *
+ * `POSIX_SPAWN_SETSCHEDULER`: the child gets the policy of `posix_spawnattr_setschedpolicy` and the parameters of
+ * `posix_spawnattr_setschedparam`, whatever `POSIX_SPAWN_SETSCHEDPARAM` says.
+ *
+ * `POSIX_SPAWN_SETSIGDEF`: the signals of `posix_spawnattr_setsigdefault` get their default action in the child.
+ *
+ * `POSIX_SPAWN_SETSIGMASK`: the child gets the signal mask of `posix_spawnattr_setsigmask`.
+ *
+ * See: POSIX `<spawn.h>`.
+ */
+[[doc(POSIX_SPAWN_RESETIDS, POSIX_SPAWN_SETPGROUP, POSIX_SPAWN_SETSCHEDPARAM, POSIX_SPAWN_SETSCHEDULER,
+    POSIX_SPAWN_SETSIGDEF, POSIX_SPAWN_SETSIGMASK)]];
+
+/**
+ * A flag of `posix_spawnattr_setflags`, added in POSIX.1-2024: the child starts a new session, as `setsid` would, and
+ * leads it and its new process group.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: POSIX `<spawn.h>`.
+ */
+[[doc(POSIX_SPAWN_SETSID), optional]];
+
+/**
+ * glibc's own flags of `posix_spawnattr_setflags`. Join them with `|`.
+ *
+ * `POSIX_SPAWN_USEVFORK`: ignored since glibc 2.24, which always starts the child without copying memory.
+ *
+ * `POSIX_SPAWN_SETCGROUP`: the child starts in the cgroup of `posix_spawnattr_setcgroup_np`.
+ *
+ * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares them. Cove cannot
+ * tell what another C library declares.
+ *
+ * See: glibc's `spawn.h`.
+ */
+[[doc(POSIX_SPAWN_USEVFORK, POSIX_SPAWN_SETCGROUP), optional]];

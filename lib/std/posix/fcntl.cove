@@ -4,7 +4,8 @@
 
 /**
  * `fcntl.h`, one POSIX header, for opening files by descriptor: it passes on every name the header makes visible, such
- * as `open`, `openat`, `fcntl`, the `O_` flags and `AT_FDCWD`. The POSIX manuals describe them.
+ * as `open`, `openat`, `fcntl`, the `O_` flags and `AT_FDCWD`. Cove documents each name; an entry says which
+ * feature-test macros declare a name that Cove's default flags hide.
  *
  * Example:
  * ```cove
@@ -23,3 +24,1035 @@ import c "fcntl.h";
 
 // Importers get every name its header makes visible here.
 export c "fcntl.h";
+
+/**
+ * A byte range of a file and a lock on it, for `fcntl`'s lock commands, `F_GETLK`, `F_SETLK` and `F_SETLKW`, and their
+ * `F_OFD_` forms. A lock is advisory: it stops only other locks, not reads or writes. The order of the members and any
+ * others are the C library's.
+ *
+ * See: POSIX `<fcntl.h>`.
+ */
+[[doc(struct flock)]];
+
+[[doc(struct flock.l_type)]];    // The kind of lock: `F_RDLCK`, `F_WRLCK` or `F_UNLCK`. See: POSIX `<fcntl.h>`.
+
+/**
+ * Where `l_start` counts from: `SEEK_SET` for the start of the file, `SEEK_CUR` for the descriptor's offset, or
+ * `SEEK_END` for the end of the file.
+ *
+ * See: POSIX `<fcntl.h>`.
+ */
+[[doc(struct flock.l_whence)]];
+
+[[doc(struct flock.l_start)]];    // The first byte of the range, counted from `l_whence`. See: POSIX `<fcntl.h>`.
+
+/**
+ * The length of the range in bytes. 0 means up to the end of the file, however far the file grows; a negative length
+ * means the bytes before `l_start`.
+ *
+ * See: POSIX `<fcntl.h>`.
+ */
+[[doc(struct flock.l_len)]];
+
+/**
+ * The process that holds a lock. `F_GETLK` writes the process ID of the holder of a conflicting lock here; the `F_OFD_`
+ * commands want it 0 on input, and write -1 for a lock that an open file description holds.
+ *
+ * See: POSIX `<fcntl.h>`.
+ */
+[[doc(struct flock.l_pid)]];
+
+/**
+ * A byte range and a lock on it, as `struct flock` holds them, with 64-bit offsets on every target, for `fcntl64` and
+ * the commands `F_GETLK64`, `F_SETLK64` and `F_SETLKW64`. On a 64-bit target it holds the same as `struct flock`.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_LARGEFILE64_SOURCE` or
+ * `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell what another C library declares.
+ *
+ * See: Linux `fcntl(2)`.
+ */
+[[doc(struct flock64), optional]];
+
+/**
+ * The member of the same name in `struct flock`: each holds what that member holds, with `l_start` and `l_len` 64 bits
+ * wide on every target.
+ *
+ * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_LARGEFILE64_SOURCE` or
+ * `--cflag -D_GNU_SOURCE` declares them. Cove cannot tell what another C library declares.
+ *
+ * See: Linux `fcntl(2)`.
+ */
+[[doc(struct flock64.l_type, struct flock64.l_whence, struct flock64.l_start, struct flock64.l_len,
+    struct flock64.l_pid), optional]];
+
+/**
+ * The owner of a descriptor's signals, for `fcntl`'s `F_GETOWN_EX` and `F_SETOWN_EX`: a kind of ID and the ID. Unlike
+ * the `int` of `F_GETOWN`, it tells a process group from a process without a negative number.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: POSIX `<fcntl.h>`.
+ */
+[[doc(struct f_owner_ex), optional]];
+
+/**
+ * What `pid` holds: `F_OWNER_PID` for a process ID, `F_OWNER_PGRP` for a process group ID, or on Linux `F_OWNER_TID`
+ * for a thread ID.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: POSIX `<fcntl.h>`.
+ */
+[[doc(struct f_owner_ex.type), optional]];
+
+/**
+ * The process, process group or thread that gets the signals, as `type` says.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: POSIX `<fcntl.h>`.
+ */
+[[doc(struct f_owner_ex.pid), optional]];
+
+/**
+ * A handle of a file, which `name_to_handle_at` gives and `open_by_handle_at` opens again. The handle stays valid while
+ * the file exists, across processes and restarts of the program. Its `f_handle` is a flexible array: allocate
+ * `sizeof(struct file_handle) + MAX_HANDLE_SZ` bytes.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `name_to_handle_at(2)`.
+ */
+[[doc(struct file_handle), optional]];
+
+/**
+ * The size of `f_handle` in bytes. Before `name_to_handle_at`, the caller sets the room it allocated; the call writes
+ * the size the handle needs, also when it fails with `EOVERFLOW` because the room was too small.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `name_to_handle_at(2)`.
+ */
+[[doc(struct file_handle.handle_bytes), optional]];
+
+/**
+ * The kind of handle, which the file system chooses. Keep it with the handle; its values mean nothing to a program.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `name_to_handle_at(2)`.
+ */
+[[doc(struct file_handle.handle_type), optional]];
+
+/**
+ * The bytes of the handle, `handle_bytes` of them, which only the file system reads.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `name_to_handle_at(2)`.
+ */
+[[doc(struct file_handle.f_handle), optional]];
+
+/**
+ * The members of `struct iovec`, a buffer, which `fcntl.h` defines for `vmsplice`. `std::posix::mman` documents the
+ * tag.
+ *
+ * `iov_base`: the address of the buffer.
+ *
+ * `iov_len`: the length of the buffer in bytes.
+ *
+ * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares them. Cove cannot
+ * tell what another C library declares.
+ *
+ * See: Linux `vmsplice(2)`.
+ */
+[[doc(struct iovec.iov_base, struct iovec.iov_len), optional]];
+
+/**
+ * Creates a file, or truncates an existing one, and opens it for writing: the same as
+ * `open(path, O_WRONLY | O_CREAT | O_TRUNC, mode)`.
+ *
+ * Parameters:
+ * - `path`: the file to create.
+ * - `mode`: the permission bits of a new file, which the process's umask clears bits of.
+ *
+ * Returns:
+ * - `int`: the new descriptor, the lowest one not open; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `creat`.
+ */
+[[doc(creat)]];
+
+/**
+ * Asks for or changes a property of an open descriptor, as `cmd` says: its descriptor flags, its file status flags, a
+ * lock on a byte range, a copy of it, or the owner of its signals.
+ *
+ * Parameters:
+ * - `fildes`: an open descriptor.
+ * - `cmd`: an `F_` command, such as `F_GETFL`, `F_SETFD` or `F_SETLK`.
+ * - `...`: what `cmd` takes: nothing, an `int`, or a pointer, such as a `struct flock *` for the lock commands.
+ *
+ * Returns:
+ * - `int`: what `cmd` asks for, such as a new descriptor or the flags, or a value other than -1 for a change; -1 on
+ *   failure, with `errno` set.
+ *
+ * Cost:
+ * One system call. `F_SETLKW` and `F_OFD_SETLKW` wait for a conflicting lock to go.
+ *
+ * See: POSIX `fcntl`.
+ */
+[[doc(fcntl)]];
+
+/**
+ * Opens a file and returns a new descriptor of it, which refers to a new open file description: the file's offset and
+ * its status flags. `oflag` says how: an access mode, and creation and status flags joined with `|`.
+ *
+ * Parameters:
+ * - `path`: the file to open; a relative path starts from the working directory.
+ * - `oflag`: one of `O_RDONLY`, `O_WRONLY` and `O_RDWR`, joined with `|` to flags such as `O_CREAT` and `O_CLOEXEC`.
+ * - `...`: with `O_CREAT` or `O_TMPFILE`, a `mode_t`: the permission bits of a new file, which the process's umask
+ *   clears bits of.
+ *
+ * Returns:
+ * - `int`: the new descriptor, the lowest one not open; -1 on failure, with `errno` set, as `ENOENT` for a missing file
+ *   without `O_CREAT`.
+ *
+ * Cost:
+ * One system call; glibc 2.39 makes it `openat` with `AT_FDCWD`.
+ *
+ * See: POSIX `open`.
+ */
+[[doc(open)]];
+
+/**
+ * Opens a file as `open` does, with a relative `path` starting from the directory that `fd` names. A program that
+ * holds a descriptor of a directory can so open the files in it, even after the directory is renamed.
+ *
+ * Parameters:
+ * - `fd`: an open descriptor of a directory, or `AT_FDCWD` for the working directory; ignored for an absolute `path`.
+ * - `path`: the file to open.
+ * - `oflag`: the access mode and flags, as for `open`.
+ * - `...`: with `O_CREAT` or `O_TMPFILE`, a `mode_t`: the permission bits of a new file.
+ *
+ * Returns:
+ * - `int`: the new descriptor, the lowest one not open; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `openat`.
+ */
+[[doc(openat)]];
+
+/**
+ * Tells the system how the program will read a range of an open file, so that it can read ahead or drop cached pages
+ * to suit. The advice never changes what a read gives.
+ *
+ * Parameters:
+ * - `fd`: an open descriptor of the file.
+ * - `offset`: the first byte of the range.
+ * - `len`: the length of the range in bytes, or 0 for up to the end of the file.
+ * - `advice`: one of the `POSIX_FADV_` values.
+ *
+ * Returns:
+ * - `int`: 0 on success, else the error number, as `ESPIPE` for a pipe; unlike most calls, it does not set `errno`.
+ *
+ * Cost:
+ * One system call, `fadvise64`.
+ *
+ * See: POSIX `posix_fadvise`.
+ */
+[[doc(posix_fadvise)]];
+
+/**
+ * Reserves storage for a range of an open file, so that later writes to it cannot fail for lack of space. A range past
+ * the end makes the file longer; the bytes it adds read as zeros.
+ *
+ * Parameters:
+ * - `fd`: an open descriptor of a regular file that allows writing.
+ * - `offset`: the first byte of the range.
+ * - `len`: the length of the range in bytes, more than 0.
+ *
+ * Returns:
+ * - `int`: 0 on success, else the error number, as `ENOSPC`; unlike most calls, it does not set `errno`.
+ *
+ * Cost:
+ * One system call, `fallocate`. Where the file system refuses it with `EOPNOTSUPP`, glibc 2.39 reserves the range
+ * itself: after `fcntl`, `fstat` and `fstatfs`, it steps through the range by the file system's block size, at most
+ * 4,096 bytes. Before the file's end it reads one byte of each step and writes a zero byte there only when that byte is
+ * 0; past the end it writes a zero byte at once. That is one or two system calls per step.
+ *
+ * See: POSIX `posix_fallocate`.
+ */
+[[doc(posix_fallocate)]];
+
+/**
+ * Changes the storage of a range of an open file, as `mode` asks: with 0 it reserves the range as `posix_fallocate`
+ * does; the `FALLOC_FL_` flags of `linux/falloc.h` keep the size, free the range's storage or zero it instead.
+ *
+ * Parameters:
+ * - `fd`: an open descriptor of the file that allows writing.
+ * - `mode`: 0, or `FALLOC_FL_` flags joined with `|`.
+ * - `offset`: the first byte of the range.
+ * - `len`: the length of the range in bytes, more than 0.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set, as `EOPNOTSUPP` where the file system cannot do it.
+ *
+ * Cost:
+ * One system call. Unlike `posix_fallocate`, glibc never writes the range itself.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `fallocate(2)`.
+ */
+[[doc(fallocate), optional]];
+
+/**
+ * Gives a handle of a file, which `open_by_handle_at` can open later, also in another process, while the file exists.
+ * A file server can hand out such handles instead of paths.
+ *
+ * Parameters:
+ * - `dirfd`: the directory that a relative `pathname` starts from, or `AT_FDCWD`; with `AT_EMPTY_PATH`, the file
+ *   itself.
+ * - `pathname`: the file.
+ * - `handle`: where the handle goes; its `handle_bytes` gives the room for `f_handle`.
+ * - `mount_id`: where the ID of the mount holding the file goes.
+ * - `flags`: 0, or `AT_EMPTY_PATH`, `AT_SYMLINK_FOLLOW` and `AT_HANDLE_FID` joined with `|`.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set, as `EOVERFLOW` when `handle_bytes` was too small, after which
+ *   it holds the size needed.
+ *
+ * Cost:
+ * One system call.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `name_to_handle_at(2)`.
+ */
+[[doc(name_to_handle_at), optional]];
+
+/**
+ * Opens the file that a handle from `name_to_handle_at` names, and returns a new descriptor of it. It needs the
+ * `CAP_DAC_READ_SEARCH` capability, and fails with `EPERM` without it.
+ *
+ * Parameters:
+ * - `mount_fd`: an open descriptor of any file on the mount that holds the file.
+ * - `handle`: the handle.
+ * - `flags`: the access mode and flags, as for `open`.
+ *
+ * Returns:
+ * - `int`: the new descriptor; -1 on failure, with `errno` set, as `ESTALE` when the file no longer exists.
+ *
+ * Cost:
+ * One system call.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `open_by_handle_at(2)`.
+ */
+[[doc(open_by_handle_at), optional]];
+
+/**
+ * Reads a range of a file into the page cache, so that later reads of it need not wait for the device.
+ *
+ * Parameters:
+ * - `fd`: an open descriptor of the file that allows reading.
+ * - `offset`: the first byte of the range.
+ * - `count`: the length of the range in bytes.
+ *
+ * Returns:
+ * - `ssize_t`: 0 on success; -1 on failure, with `errno` set, as `EINVAL` for a file that has no page cache.
+ *
+ * Cost:
+ * One system call.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `readahead(2)`.
+ */
+[[doc(readahead), optional]];
+
+/**
+ * Moves bytes from one descriptor to another inside the kernel, without copying them through the program's memory.
+ * One of the two descriptors must be a pipe.
+ *
+ * Parameters:
+ * - `fd_in`: the descriptor to read from.
+ * - `off_in`: null for a pipe, or to read from `fd_in`'s offset and advance it; else the offset to read from, which the
+ *   call advances instead.
+ * - `fd_out`: the descriptor to write to.
+ * - `off_out`: null, or the offset to write at, as `off_in` is for reading.
+ * - `len`: the most bytes to move.
+ * - `flags`: 0, or `SPLICE_F_` flags joined with `|`.
+ *
+ * Returns:
+ * - `ssize_t`: the bytes moved, which may be fewer than `len`; 0 at the end of the input; -1 on failure, with `errno`
+ *   set.
+ *
+ * Cost:
+ * One system call. The kernel moves references to pages where it can, rather than the bytes.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `splice(2)`.
+ */
+[[doc(splice), optional]];
+
+/**
+ * Starts writing the changed pages of a range of a file to its device, or waits for writes already started, as `flags`
+ * asks. It writes no metadata, so the data may not survive a crash even after it returns; use `fdatasync` for that.
+ *
+ * Parameters:
+ * - `fd`: an open descriptor of the file.
+ * - `offset`: the first byte of the range.
+ * - `nbytes`: the length of the range in bytes, or 0 for up to the end of the file.
+ * - `flags`: `SYNC_FILE_RANGE_` flags joined with `|`.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call, which waits for the device only as `flags` asks.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `sync_file_range(2)`.
+ */
+[[doc(sync_file_range), optional]];
+
+/**
+ * Copies bytes from one pipe to another without taking them out of the first, so that both can be read. It copies
+ * references to pages, not the bytes.
+ *
+ * Parameters:
+ * - `fd_in`: the pipe to copy from.
+ * - `fd_out`: the pipe to copy to.
+ * - `len`: the most bytes to copy.
+ * - `flags`: 0, or `SPLICE_F_` flags joined with `|`.
+ *
+ * Returns:
+ * - `ssize_t`: the bytes copied; 0 when `fd_in` holds none and no writer is left; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `tee(2)`.
+ */
+[[doc(tee), optional]];
+
+/**
+ * Moves the bytes of buffers in the program's memory into a pipe, or out of a pipe into them. With `SPLICE_F_GIFT`,
+ * the kernel takes the pages themselves into the pipe.
+ *
+ * Parameters:
+ * - `fd`: a pipe: its end to write to put bytes in, its end to read from to take them out.
+ * - `iov`: the buffers.
+ * - `nr_segs`: the count of buffers.
+ * - `flags`: 0, or `SPLICE_F_` flags joined with `|`.
+ *
+ * Returns:
+ * - `ssize_t`: the bytes moved; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `vmsplice(2)`.
+ */
+[[doc(vmsplice), optional]];
+
+/**
+ * The same as `creat`, `fcntl`, `open`, `openat`, `posix_fadvise` and `posix_fallocate`, with `off64_t` offsets and,
+ * for `fcntl64`, the `struct flock64` lock commands. On a 64-bit target each acts exactly as the function without `64`.
+ *
+ * Parameters:
+ * - `fd`: in `fcntl64`, `openat64`, `posix_fadvise64` and `posix_fallocate64`, the open descriptor, or the directory as
+ *   for `openat`.
+ * - `file`: in `creat64`, `open64` and `openat64`, the file's path.
+ * - `cmd`: in `fcntl64`, the command.
+ * - `oflag`: in `open64` and `openat64`, the access mode and flags.
+ * - `mode`: in `creat64`, the permission bits of a new file.
+ * - `offset`: in `posix_fadvise64` and `posix_fallocate64`, the first byte of the range.
+ * - `len`: in `posix_fadvise64` and `posix_fallocate64`, the length of the range.
+ * - `advice`: in `posix_fadvise64`, a `POSIX_FADV_` value.
+ * - `...`: in `fcntl64`, what `cmd` takes; in `open64` and `openat64`, the mode with `O_CREAT` or `O_TMPFILE`.
+ *
+ * Returns:
+ * - `int`, `int`, `int`, `int`, `int`, `int`: as the function without `64` returns.
+ *
+ * Cost:
+ * As the function without `64`: one system call, except where `posix_fallocate64` writes the range itself.
+ *
+ * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_LARGEFILE64_SOURCE` or
+ * `--cflag -D_GNU_SOURCE` declares them. Cove cannot tell what another C library declares.
+ *
+ * See: Linux `open(2)`.
+ */
+[[doc(creat64, fcntl64, open64, openat64, posix_fadvise64, posix_fallocate64), optional]];
+
+/**
+ * The same as `fallocate`, with `off64_t` offsets. On a 64-bit target it acts exactly as `fallocate`.
+ *
+ * Parameters:
+ * - `fd`: an open descriptor of the file that allows writing.
+ * - `mode`: 0, or `FALLOC_FL_` flags joined with `|`.
+ * - `offset`: the first byte of the range.
+ * - `len`: the length of the range in bytes.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `fallocate(2)`.
+ */
+[[doc(fallocate64), optional]];
+
+/**
+ * Values and flags of the functions that take a directory descriptor and a path, such as `openat`, `fstatat` and
+ * `unlinkat`.
+ *
+ * `AT_FDCWD`: a value for the directory descriptor: a relative path starts from the working directory.
+ *
+ * `AT_EACCESS`: a flag of `faccessat`: check with the effective user and group IDs, not the real ones.
+ *
+ * `AT_SYMLINK_NOFOLLOW`: a flag of `fstatat`, `fchmodat`, `fchownat` and `utimensat`: act on a symbolic link itself,
+ * not on what it points to.
+ *
+ * `AT_SYMLINK_FOLLOW`: a flag of `linkat`: when the source is a symbolic link, link what it points to.
+ *
+ * `AT_REMOVEDIR`: a flag of `unlinkat`: remove an empty directory, as `rmdir` does.
+ *
+ * See: POSIX `<fcntl.h>`.
+ */
+[[doc(AT_FDCWD, AT_EACCESS, AT_SYMLINK_NOFOLLOW, AT_SYMLINK_FOLLOW, AT_REMOVEDIR)]];
+
+/**
+ * A descriptor flag, for `fcntl`'s `F_GETFD` and `F_SETFD`: the descriptor is closed when the process runs a new
+ * program, by an `exec` function or in the child of `posix_spawn`. `O_CLOEXEC` sets it when a file is opened. It is the
+ * only descriptor flag that glibc 2.39 declares; POSIX.1-2024 adds `FD_CLOFORK`.
+ *
+ * See: POSIX `<fcntl.h>`.
+ */
+[[doc(FD_CLOEXEC)]];
+
+/**
+ * The commands of `fcntl`, its `cmd`.
+ *
+ * `F_DUPFD`: returns a new descriptor of the same open file description, the lowest one not open that is at least the
+ * `int` third argument. Its `FD_CLOEXEC` is clear.
+ *
+ * `F_DUPFD_CLOEXEC`: the same, with `FD_CLOEXEC` set on the new descriptor.
+ *
+ * `F_GETFD`: returns the descriptor flags; on Linux, `FD_CLOEXEC` or 0.
+ *
+ * `F_SETFD`: sets the descriptor flags to the `int` third argument.
+ *
+ * `F_GETFL`: returns the file status flags and the access mode, which `& O_ACCMODE` extracts.
+ *
+ * `F_SETFL`: sets the file status flags to the `int` third argument. Linux changes only `O_APPEND`, `O_ASYNC`,
+ * `O_DIRECT`, `O_NOATIME` and `O_NONBLOCK`, and ignores the access mode and the creation flags.
+ *
+ * `F_GETLK`: the third argument is a `struct flock *` describing a lock. When a lock of another process would conflict
+ * with it, the call writes that lock there; otherwise it sets `l_type` to `F_UNLCK`.
+ *
+ * `F_SETLK`: sets or removes the lock that the `struct flock *` describes. It fails at once, with `EACCES` or `EAGAIN`,
+ * when another process holds a conflicting lock.
+ *
+ * `F_SETLKW`: the same, but waits for a conflicting lock to go; a signal ends the wait with `EINTR`.
+ *
+ * `F_GETOWN`: returns the process that gets `SIGURG`, and on Linux `SIGIO`, for the descriptor: a process ID, or a
+ * process group ID as a negative number.
+ *
+ * `F_SETOWN`: sets that process or process group from the `int` third argument, negative for a group.
+ *
+ * The locks of `F_SETLK` and `F_SETLKW` belong to the process: closing any descriptor of the file releases them all,
+ * and a child of `fork` does not get them.
+ *
+ * See: POSIX `fcntl`.
+ */
+[[doc(F_DUPFD, F_DUPFD_CLOEXEC, F_GETFD, F_SETFD, F_GETFL, F_SETFL, F_GETLK, F_SETLK, F_SETLKW, F_GETOWN, F_SETOWN)]];
+
+/**
+ * The kinds of lock, for `struct flock`'s `l_type`.
+ *
+ * `F_RDLCK`: a shared lock, for reading: several processes may hold one on the same bytes. The descriptor must allow
+ * reading.
+ *
+ * `F_WRLCK`: an exclusive lock, for writing: no other lock may cover the same bytes. The descriptor must allow writing.
+ *
+ * `F_UNLCK`: no lock: `F_SETLK` with it removes a lock, and `F_GETLK` writes it when nothing conflicts.
+ *
+ * See: POSIX `<fcntl.h>`.
+ */
+[[doc(F_RDLCK, F_WRLCK, F_UNLCK)]];
+
+/**
+ * The access modes of `open`'s `oflag`. Give exactly one; `F_GETFL`'s result `& O_ACCMODE` gives it back. POSIX.1-2024
+ * defines two more, `O_EXEC` and `O_SEARCH`, which glibc 2.39 does not declare.
+ *
+ * `O_RDONLY`: the descriptor allows reads only.
+ *
+ * `O_WRONLY`: the descriptor allows writes only.
+ *
+ * `O_RDWR`: the descriptor allows both.
+ *
+ * `O_ACCMODE`: not a mode but the mask of the bits that hold one.
+ *
+ * See: POSIX `<fcntl.h>`.
+ */
+[[doc(O_RDONLY, O_WRONLY, O_RDWR, O_ACCMODE)]];
+
+/**
+ * The flags of `open` and `openat` that act while the file is opened. Join them with `|` to the access mode.
+ *
+ * `O_CLOEXEC`: sets `FD_CLOEXEC` on the new descriptor in the same step, so that no other thread can run a program
+ * between the open and a later `fcntl`.
+ *
+ * `O_CREAT`: creates the file when it does not exist, with the permission bits of `open`'s third argument.
+ *
+ * `O_DIRECTORY`: fails with `ENOTDIR` unless the path names a directory.
+ *
+ * `O_EXCL`: with `O_CREAT`, fails with `EEXIST` when the file exists, even as a symbolic link, so that the caller knows
+ * it created the file.
+ *
+ * `O_NOCTTY`: opening a terminal does not make it the controlling terminal of the process.
+ *
+ * `O_NOFOLLOW`: fails with `ELOOP` when the last part of the path is a symbolic link.
+ *
+ * `O_TRUNC`: cuts a regular file opened for writing to length 0.
+ *
+ * See: POSIX `<fcntl.h>`.
+ */
+[[doc(O_CLOEXEC, O_CREAT, O_DIRECTORY, O_EXCL, O_NOCTTY, O_NOFOLLOW, O_TRUNC)]];
+
+/**
+ * The file status flags, for `open`, `F_GETFL` and `F_SETFL`. They belong to the open file description, so every
+ * descriptor of it shares them.
+ *
+ * `O_APPEND`: each write goes to the end of the file, whatever the offset was.
+ *
+ * `O_DSYNC`: each write returns once its data, and the metadata needed to read it back, is on the device.
+ *
+ * `O_NONBLOCK`: a read or write that would wait fails with `EAGAIN` instead; an open of a FIFO does not wait for the
+ * other end.
+ *
+ * `O_RSYNC`: each read waits for writes of the same data to reach the device, as `O_SYNC` or `O_DSYNC` would. glibc
+ * gives it the value of `O_SYNC`.
+ *
+ * `O_SYNC`: each write returns once its data and all of the file's metadata are on the device.
+ *
+ * See: POSIX `<fcntl.h>`.
+ */
+[[doc(O_APPEND, O_DSYNC, O_NONBLOCK, O_RSYNC, O_SYNC)]];
+
+/**
+ * The advice values of `posix_fadvise`, which say how the program will read a range of a file.
+ *
+ * `POSIX_FADV_NORMAL`: no particular use; the default.
+ *
+ * `POSIX_FADV_SEQUENTIAL`: the program will read the range from start to end, so reading further ahead pays.
+ *
+ * `POSIX_FADV_RANDOM`: the program will read the range in no particular order, so reading ahead does not pay.
+ *
+ * `POSIX_FADV_WILLNEED`: the program will read the range soon; Linux starts reading it into the page cache.
+ *
+ * `POSIX_FADV_DONTNEED`: the program will not read the range soon; Linux drops its cached pages that hold no unwritten
+ * data.
+ *
+ * `POSIX_FADV_NOREUSE`: the program will read the range once.
+ *
+ * See: POSIX `posix_fadvise`.
+ */
+[[doc(POSIX_FADV_NORMAL, POSIX_FADV_SEQUENTIAL, POSIX_FADV_RANDOM, POSIX_FADV_WILLNEED, POSIX_FADV_DONTNEED,
+    POSIX_FADV_NOREUSE)]];
+
+/**
+ * Commands of `fcntl` added in POSIX.1-2024.
+ *
+ * `F_OFD_GETLK`, `F_OFD_SETLK` and `F_OFD_SETLKW`: as `F_GETLK`, `F_SETLK` and `F_SETLKW`, for locks that the open file
+ * description holds, not the process. Such a lock lasts until the last descriptor of the description is closed; a child
+ * of `fork` shares it; and two descriptions conflict even in one process, so threads that each open the file can lock
+ * against each other. Set `l_pid` to 0.
+ *
+ * `F_GETOWN_EX`: writes the owner of the descriptor's signals into the `struct f_owner_ex *` third argument.
+ *
+ * `F_SETOWN_EX`: sets the owner from the `struct f_owner_ex *` third argument.
+ *
+ * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares them. Cove cannot
+ * tell what another C library declares.
+ *
+ * See: POSIX `fcntl`.
+ */
+[[doc(F_OFD_GETLK, F_OFD_SETLK, F_OFD_SETLKW, F_GETOWN_EX, F_SETOWN_EX), optional]];
+
+/**
+ * The kinds of ID of `struct f_owner_ex`'s `type`.
+ *
+ * `F_OWNER_PID`: `pid` holds a process ID.
+ *
+ * `F_OWNER_PGRP`: `pid` holds a process group ID.
+ *
+ * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares them. Cove cannot
+ * tell what another C library declares.
+ *
+ * See: POSIX `<fcntl.h>`.
+ */
+[[doc(F_OWNER_PID, F_OWNER_PGRP), optional]];
+
+/**
+ * Linux's own file status flags, for `open`, `F_GETFL` and `F_SETFL`.
+ *
+ * `O_ASYNC`: the owner that `F_SETOWN` set gets `SIGIO` when the descriptor becomes ready for reading or writing.
+ * Linux takes it only from `F_SETFL`, and only for terminals, pseudoterminals, sockets, pipes and FIFOs.
+ *
+ * `O_FSYNC`: the same as `O_SYNC`.
+ *
+ * `O_NDELAY`: the same as `O_NONBLOCK`.
+ *
+ * See: Linux `open(2)`.
+ */
+[[doc(O_ASYNC, O_FSYNC, O_NDELAY)]];
+
+/**
+ * BSD's names for file status flags, kept for old code.
+ *
+ * `FAPPEND`: the same as `O_APPEND`.
+ *
+ * `FASYNC`: the same as `O_ASYNC`.
+ *
+ * `FFSYNC`: the same as `O_FSYNC`.
+ *
+ * `FNONBLOCK`: the same as `O_NONBLOCK`.
+ *
+ * `FNDELAY`: the same as `O_NDELAY`.
+ *
+ * See: glibc's `bits/fcntl-linux.h`.
+ */
+[[doc(FAPPEND, FASYNC, FFSYNC, FNONBLOCK, FNDELAY)]];
+
+/**
+ * Old kinds of lock, kept for old code. Linux's `fcntl` refuses them in `l_type` with `EINVAL`.
+ *
+ * `F_EXLCK`: an exclusive lock.
+ *
+ * `F_SHLCK`: a shared lock.
+ *
+ * See: glibc's `bits/fcntl-linux.h`.
+ */
+[[doc(F_EXLCK, F_SHLCK)]];
+
+/**
+ * The lock commands of `fcntl` for a `struct flock64`, with 64-bit offsets on every target. On a 64-bit target they act
+ * as `F_GETLK`, `F_SETLK` and `F_SETLKW`.
+ *
+ * `F_GETLK64`: as `F_GETLK`.
+ *
+ * `F_SETLK64`: as `F_SETLK`.
+ *
+ * `F_SETLKW64`: as `F_SETLKW`.
+ *
+ * See: Linux `fcntl(2)`.
+ */
+[[doc(F_GETLK64, F_SETLK64, F_SETLKW64)]];
+
+/**
+ * The operations of `flock`, which `sys/file.h` declares. A lock of `flock` covers the whole file and belongs to the
+ * open file description.
+ *
+ * `LOCK_SH`: take a shared lock, which several holders may have at once.
+ *
+ * `LOCK_EX`: take an exclusive lock.
+ *
+ * `LOCK_UN`: release the lock.
+ *
+ * `LOCK_NB`: joined with `|` to `LOCK_SH` or `LOCK_EX`: fail with `EWOULDBLOCK` instead of waiting.
+ *
+ * See: Linux `flock(2)`.
+ */
+[[doc(LOCK_SH, LOCK_EX, LOCK_UN, LOCK_NB)]];
+
+/**
+ * Linux's own flags of the functions that take a directory descriptor and a path.
+ *
+ * `AT_EMPTY_PATH`: with an empty path, act on the file that the descriptor names, which need not be a directory.
+ *
+ * `AT_NO_AUTOMOUNT`: do not mount an automount point that the last part of the path names; act on the point itself.
+ *
+ * `AT_STATX_SYNC_TYPE`: the mask of the bits of `statx`'s flags that say how to treat a remote file system's
+ * attributes.
+ *
+ * `AT_STATX_SYNC_AS_STAT`: `statx` treats them as `stat` would; the default.
+ *
+ * `AT_STATX_FORCE_SYNC`: `statx` first fetches the attributes from the server.
+ *
+ * `AT_STATX_DONT_SYNC`: `statx` gives the attributes it has cached, without asking the server.
+ *
+ * `AT_RECURSIVE`: `open_tree` and `mount_setattr` act on the whole tree of mounts below the path.
+ *
+ * `AT_HANDLE_FID`: `name_to_handle_at` gives a handle that tells files apart, which `open_by_handle_at` may refuse.
+ *
+ * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares them. Cove cannot
+ * tell what another C library declares.
+ *
+ * See: Linux `openat(2)`.
+ */
+[[doc(AT_EMPTY_PATH, AT_NO_AUTOMOUNT, AT_STATX_SYNC_TYPE, AT_STATX_SYNC_AS_STAT, AT_STATX_FORCE_SYNC,
+    AT_STATX_DONT_SYNC, AT_RECURSIVE, AT_HANDLE_FID), optional]];
+
+/**
+ * The events of a directory that `fcntl`'s `F_NOTIFY` reports by a signal, `SIGIO` unless `F_SETSIG` chose another.
+ * Join them with `|`. `inotify` reports the same events, and more.
+ *
+ * `DN_ACCESS`: a file in the directory was read.
+ *
+ * `DN_MODIFY`: a file was written or truncated.
+ *
+ * `DN_CREATE`: a file was created.
+ *
+ * `DN_DELETE`: a file was removed.
+ *
+ * `DN_RENAME`: a file got a new name inside the directory.
+ *
+ * `DN_ATTRIB`: a file's attributes, such as its mode or owner, changed.
+ *
+ * `DN_MULTISHOT`: keep reporting; without it, the first report ends the request.
+ *
+ * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares them. Cove cannot
+ * tell what another C library declares.
+ *
+ * See: Linux `fcntl(2)`.
+ */
+[[doc(DN_ACCESS, DN_MODIFY, DN_CREATE, DN_DELETE, DN_RENAME, DN_ATTRIB, DN_MULTISHOT), optional]];
+
+/**
+ * Linux's own commands of `fcntl`.
+ *
+ * `F_SETLEASE`: takes a lease of type `F_RDLCK` or `F_WRLCK`, or with `F_UNLCK` gives it up. When another process opens
+ * or truncates the file in a way the lease forbids, the kernel signals the holder and holds the other process back for
+ * a while.
+ *
+ * `F_GETLEASE`: returns the lease held: `F_RDLCK`, `F_WRLCK` or `F_UNLCK`.
+ *
+ * `F_NOTIFY`: asks for a signal when the directory changes, as the `DN_` flags of the `int` third argument say.
+ *
+ * `F_SETPIPE_SZ`: sets a pipe's capacity to at least the `int` third argument, in bytes, and returns the capacity set.
+ *
+ * `F_GETPIPE_SZ`: returns a pipe's capacity in bytes.
+ *
+ * `F_SETSIG`: sets the signal that tells of readiness, instead of `SIGIO`; 0 restores `SIGIO`.
+ *
+ * `F_GETSIG`: returns that signal, or 0 for `SIGIO`.
+ *
+ * `F_ADD_SEALS`: adds the `F_SEAL_` seals of the `int` third argument to a file that allows sealing, such as one from
+ * `memfd_create` with `MFD_ALLOW_SEALING`.
+ *
+ * `F_GET_SEALS`: returns the file's seals.
+ *
+ * `F_GET_RW_HINT`: writes the file's write lifetime hint, an `RWH_WRITE_LIFE_` value, into the `uint64_t *` third
+ * argument.
+ *
+ * `F_SET_RW_HINT`: sets the file's write lifetime hint from the `uint64_t *` third argument.
+ *
+ * `F_GET_FILE_RW_HINT`: as `F_GET_RW_HINT`, for the open file description. Linux 5.18 removed it, and it fails with
+ * `EINVAL`.
+ *
+ * `F_SET_FILE_RW_HINT`: as `F_SET_RW_HINT`, for the open file description; removed with `F_GET_FILE_RW_HINT`.
+ *
+ * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares them. Cove cannot
+ * tell what another C library declares.
+ *
+ * See: Linux `fcntl(2)`.
+ */
+[[doc(F_SETLEASE, F_GETLEASE, F_NOTIFY, F_SETPIPE_SZ, F_GETPIPE_SZ, F_SETSIG, F_GETSIG, F_ADD_SEALS, F_GET_SEALS,
+    F_GET_RW_HINT, F_SET_RW_HINT, F_GET_FILE_RW_HINT, F_SET_FILE_RW_HINT), optional]];
+
+/**
+ * The seals of a file, for `fcntl`'s `F_ADD_SEALS` and `F_GET_SEALS`. Join them with `|`. A seal, once added, stays
+ * until the file is gone.
+ *
+ * `F_SEAL_SEAL`: no more seals may be added.
+ *
+ * `F_SEAL_SHRINK`: the file may not shrink.
+ *
+ * `F_SEAL_GROW`: the file may not grow.
+ *
+ * `F_SEAL_WRITE`: the file's contents may not change, also through a shared mapping. Adding it fails while a writable
+ * shared mapping exists.
+ *
+ * `F_SEAL_FUTURE_WRITE`: no new write may change the contents, but writable mappings made before it keep working.
+ *
+ * `F_SEAL_EXEC`: the file's execute permission bits may not change.
+ *
+ * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares them. Cove cannot
+ * tell what another C library declares.
+ *
+ * See: Linux `memfd_create(2)`.
+ */
+[[doc(F_SEAL_SEAL, F_SEAL_SHRINK, F_SEAL_GROW, F_SEAL_WRITE, F_SEAL_FUTURE_WRITE, F_SEAL_EXEC), optional]];
+
+/**
+ * Linux's own kinds of ID of `struct f_owner_ex`'s `type`.
+ *
+ * `F_OWNER_TID`: `pid` holds a thread ID, so that one thread gets the signals.
+ *
+ * `F_OWNER_GID`: an old name of `F_OWNER_PGRP`.
+ *
+ * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares them. Cove cannot
+ * tell what another C library declares.
+ *
+ * See: Linux `fcntl(2)`.
+ */
+[[doc(F_OWNER_TID, F_OWNER_GID), optional]];
+
+/**
+ * The write lifetime hints of `fcntl`'s `F_SET_RW_HINT`, which say how long the data written to a file will live
+ * before it is written again or removed. A device may use them to group data; they never change what reads give.
+ *
+ * `RWH_WRITE_LIFE_NOT_SET`: no hint; the default.
+ *
+ * `RWF_WRITE_LIFE_NOT_SET`: the same as `RWH_WRITE_LIFE_NOT_SET`.
+ *
+ * `RWH_WRITE_LIFE_NONE`: the data has no particular lifetime.
+ *
+ * `RWH_WRITE_LIFE_SHORT`: the data lives a short time.
+ *
+ * `RWH_WRITE_LIFE_MEDIUM`: the data lives longer than with `RWH_WRITE_LIFE_SHORT`.
+ *
+ * `RWH_WRITE_LIFE_LONG`: the data lives longer than with `RWH_WRITE_LIFE_MEDIUM`.
+ *
+ * `RWH_WRITE_LIFE_EXTREME`: the data lives longer than with `RWH_WRITE_LIFE_LONG`.
+ *
+ * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares them. Cove cannot
+ * tell what another C library declares.
+ *
+ * See: Linux `fcntl(2)`.
+ */
+[[doc(RWH_WRITE_LIFE_NOT_SET, RWF_WRITE_LIFE_NOT_SET, RWH_WRITE_LIFE_NONE, RWH_WRITE_LIFE_SHORT,
+    RWH_WRITE_LIFE_MEDIUM, RWH_WRITE_LIFE_LONG, RWH_WRITE_LIFE_EXTREME), optional]];
+
+/**
+ * Old flags of `flock` for Samba's share modes. Linux no longer supports them: a request with `LOCK_MAND` takes no
+ * lock, and succeeds.
+ *
+ * `LOCK_MAND`: the request is for a share mode.
+ *
+ * `LOCK_READ`: others may read the file.
+ *
+ * `LOCK_WRITE`: others may write the file.
+ *
+ * `LOCK_RW`: others may read and write the file.
+ *
+ * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares them. Cove cannot
+ * tell what another C library declares.
+ *
+ * See: glibc's `bits/fcntl-linux.h`.
+ */
+[[doc(LOCK_MAND, LOCK_READ, LOCK_WRITE, LOCK_RW), optional]];
+
+/**
+ * The most bytes a handle of `name_to_handle_at` needs in `struct file_handle`'s `f_handle`.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `name_to_handle_at(2)`.
+ */
+[[doc(MAX_HANDLE_SZ), optional]];
+
+/**
+ * Linux's own flags of `open` and `openat`.
+ *
+ * `O_DIRECT`: reads and writes bypass the page cache where they can. The buffer, the offset and the length must then
+ * be aligned as the file system requires, often to its block size.
+ *
+ * `O_NOATIME`: reads do not update the file's access time. Only the file's owner, or a privileged process, may give it.
+ *
+ * `O_PATH`: the descriptor only names the file: it works with the `*at` functions, `fstat`, `fchdir`, `dup` and
+ * `close`, but a read or write fails with `EBADF`.
+ *
+ * `O_TMPFILE`: the path names a directory, and the call creates a file without a name there, which goes away when it
+ * is closed unless `linkat` names it. It needs `O_WRONLY` or `O_RDWR`.
+ *
+ * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares them. Cove cannot
+ * tell what another C library declares.
+ *
+ * See: Linux `open(2)`.
+ */
+[[doc(O_DIRECT, O_NOATIME, O_PATH, O_TMPFILE), optional]];
+
+/**
+ * The flags of `splice`, `tee` and `vmsplice`. Join them with `|`.
+ *
+ * `SPLICE_F_MOVE`: move pages rather than copy them; a hint that Linux has ignored since 2.6.21.
+ *
+ * `SPLICE_F_NONBLOCK`: do not wait on the pipes; the other descriptor may still wait.
+ *
+ * `SPLICE_F_MORE`: more data will follow, so a socket may hold this data back to send it with the rest.
+ *
+ * `SPLICE_F_GIFT`: for `vmsplice`, the kernel may take the pages themselves; the program must not change them later.
+ *
+ * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares them. Cove cannot
+ * tell what another C library declares.
+ *
+ * See: Linux `splice(2)`.
+ */
+[[doc(SPLICE_F_MOVE, SPLICE_F_NONBLOCK, SPLICE_F_MORE, SPLICE_F_GIFT), optional]];
+
+/**
+ * The flags of `sync_file_range`. Join them with `|`.
+ *
+ * `SYNC_FILE_RANGE_WAIT_BEFORE`: first wait for writes of the range that are already under way.
+ *
+ * `SYNC_FILE_RANGE_WRITE`: start writing the range's changed pages that no write is under way for.
+ *
+ * `SYNC_FILE_RANGE_WAIT_AFTER`: then wait for the range's writes to finish.
+ *
+ * `SYNC_FILE_RANGE_WRITE_AND_WAIT`: the three together.
+ *
+ * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares them. Cove cannot
+ * tell what another C library declares.
+ *
+ * See: Linux `sync_file_range(2)`.
+ */
+[[doc(SYNC_FILE_RANGE_WAIT_BEFORE, SYNC_FILE_RANGE_WRITE, SYNC_FILE_RANGE_WAIT_AFTER, SYNC_FILE_RANGE_WRITE_AND_WAIT),
+    optional]];
+
+/**
+ * A flag of `open` that allows a file larger than `off_t` can describe, on a target where `off_t` is 32 bits wide. On a
+ * 64-bit target, Linux treats every open file as if it had the flag. glibc 2.39 defines it as 0 on x86-64, AArch64 and
+ * RISC-V 64, so there it changes nothing in `oflag`, and no bit of `F_GETFL`'s result matches it.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_LARGEFILE64_SOURCE` or
+ * `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell what another C library declares.
+ *
+ * See: Linux `open(2)`.
+ */
+[[doc(O_LARGEFILE), optional]];

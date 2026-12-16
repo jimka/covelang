@@ -38,14 +38,15 @@ export c "sys/mman.h";
 ```
 
 A buffer as an address and a length in bytes. `sys/mman.h` only declares the tag, for the parameter of
-`process_madvise`; `sys/uio.h` defines it with its members `iov_base` and `iov_len`.
+`process_madvise`; `fcntl.h` defines it with its members `iov_base` and `iov_len`, for `vmsplice`, and so does
+`sys/uio.h`.
 
 Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
 what another C library declares.
 
 See: Linux `process_madvise(2)`.
 
-[lib/std/posix/mman.cove:41](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L41)
+[lib/std/posix/mman.cove:42](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L42)
 
 ## <a id="mlock"></a>`mlock`
 
@@ -70,7 +71,7 @@ One system call. The kernel's work grows with the size of the range.
 
 See: POSIX `mlock`.
 
-[lib/std/posix/mman.cove:59](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L59)
+[lib/std/posix/mman.cove:60](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L60)
 
 ## <a id="mlockall"></a>`mlockall`
 
@@ -93,7 +94,7 @@ One system call. The kernel's work grows with the size of the process's memory.
 
 See: POSIX `mlockall`.
 
-[lib/std/posix/mman.cove:75](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L75)
+[lib/std/posix/mman.cove:76](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L76)
 
 ## <a id="mmap"></a>`mmap`
 
@@ -124,7 +125,7 @@ One system call. The kernel's work grows with the size of the range; pages are f
 
 See: POSIX `mmap`.
 
-[lib/std/posix/mman.cove:99](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L99)
+[lib/std/posix/mman.cove:100](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L100)
 
 ## <a id="mprotect"></a>`mprotect`
 
@@ -149,7 +150,7 @@ One system call. The kernel's work grows with the size of the range.
 
 See: POSIX `mprotect`.
 
-[lib/std/posix/mman.cove:117](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L117)
+[lib/std/posix/mman.cove:118](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L118)
 
 ## <a id="msync"></a>`msync`
 
@@ -175,7 +176,7 @@ One system call. With `MS_SYNC` it waits for the device, so the time depends on 
 
 See: POSIX `msync`.
 
-[lib/std/posix/mman.cove:136](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L136)
+[lib/std/posix/mman.cove:137](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L137)
 
 ## <a id="munlock"></a>`munlock`
 
@@ -199,7 +200,7 @@ One system call. The kernel's work grows with the size of the range.
 
 See: POSIX `munlock`.
 
-[lib/std/posix/mman.cove:153](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L153)
+[lib/std/posix/mman.cove:154](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L154)
 
 ## <a id="munlockall"></a>`munlockall`
 
@@ -218,7 +219,7 @@ One system call. The kernel's work grows with the size of the process's memory.
 
 See: POSIX `munlockall`.
 
-[lib/std/posix/mman.cove:166](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L166)
+[lib/std/posix/mman.cove:167](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L167)
 
 ## <a id="munmap"></a>`munmap`
 
@@ -243,7 +244,7 @@ One system call. The kernel's work grows with the size of the range.
 
 See: POSIX `munmap`.
 
-[lib/std/posix/mman.cove:184](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L184)
+[lib/std/posix/mman.cove:185](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L185)
 
 ## <a id="posix_madvise"></a>`posix_madvise`
 
@@ -270,7 +271,7 @@ One system call, except for `POSIX_MADV_DONTNEED`, which glibc 2.39 ignores with
 
 See: POSIX `posix_madvise`.
 
-[lib/std/posix/mman.cove:204](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L204)
+[lib/std/posix/mman.cove:205](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L205)
 
 ## <a id="shm_open"></a>`shm_open`
 
@@ -297,7 +298,7 @@ In glibc, one `open` system call of a file under `/dev/shm`.
 
 See: POSIX `shm_open`.
 
-[lib/std/posix/mman.cove:224](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L224)
+[lib/std/posix/mman.cove:225](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L225)
 
 ## <a id="shm_unlink"></a>`shm_unlink`
 
@@ -321,7 +322,7 @@ One system call.
 
 See: POSIX `shm_unlink`.
 
-[lib/std/posix/mman.cove:241](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L241)
+[lib/std/posix/mman.cove:242](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L242)
 
 ## <a id="madvise"></a>`madvise`
 
@@ -347,7 +348,7 @@ One system call. The kernel's work grows with the size of the range.
 
 See: Linux `madvise(2)`.
 
-[lib/std/posix/mman.cove:260](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L260)
+[lib/std/posix/mman.cove:261](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L261)
 
 ## <a id="memfd_create"></a>`memfd_create`
 
@@ -375,7 +376,7 @@ what another C library declares.
 
 See: Linux `memfd_create(2)`.
 
-[lib/std/posix/mman.cove:281](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L281)
+[lib/std/posix/mman.cove:282](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L282)
 
 ## <a id="mincore"></a>`mincore`
 
@@ -400,7 +401,7 @@ One system call. The kernel's work grows with the size of the range.
 
 See: Linux `mincore(2)`.
 
-[lib/std/posix/mman.cove:299](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L299)
+[lib/std/posix/mman.cove:300](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L300)
 
 ## <a id="mlock2"></a>`mlock2`
 
@@ -429,7 +430,7 @@ what another C library declares.
 
 See: Linux `mlock2(2)`.
 
-[lib/std/posix/mman.cove:321](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L321)
+[lib/std/posix/mman.cove:322](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L322)
 
 ## <a id="mmap64"></a>`mmap64`
 
@@ -460,7 +461,7 @@ Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_LARGE
 
 See: Linux `mmap(2)`.
 
-[lib/std/posix/mman.cove:345](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L345)
+[lib/std/posix/mman.cove:346](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L346)
 
 ## <a id="mremap"></a>`mremap`
 
@@ -490,7 +491,7 @@ what another C library declares.
 
 See: Linux `mremap(2)`.
 
-[lib/std/posix/mman.cove:368](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L368)
+[lib/std/posix/mman.cove:369](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L369)
 
 ## <a id="pkey_alloc"></a>`pkey_alloc`
 
@@ -519,7 +520,7 @@ what another C library declares.
 
 See: Linux `pkey_alloc(2)`.
 
-[lib/std/posix/mman.cove:390](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L390)
+[lib/std/posix/mman.cove:391](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L391)
 
 ## <a id="pkey_free"></a>`pkey_free`
 
@@ -545,7 +546,7 @@ what another C library declares.
 
 See: Linux `pkey_alloc(2)`.
 
-[lib/std/posix/mman.cove:409](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L409)
+[lib/std/posix/mman.cove:410](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L410)
 
 ## <a id="pkey_get"></a>`pkey_get`
 
@@ -573,7 +574,7 @@ what another C library declares.
 
 See: Linux `pkey_get(3)`.
 
-[lib/std/posix/mman.cove:430](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L430)
+[lib/std/posix/mman.cove:431](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L431)
 
 ## <a id="pkey_mprotect"></a>`pkey_mprotect`
 
@@ -602,7 +603,7 @@ what another C library declares.
 
 See: Linux `pkey_mprotect(2)`.
 
-[lib/std/posix/mman.cove:452](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L452)
+[lib/std/posix/mman.cove:453](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L453)
 
 ## <a id="pkey_set"></a>`pkey_set`
 
@@ -632,7 +633,7 @@ what another C library declares.
 
 See: Linux `pkey_set(3)`.
 
-[lib/std/posix/mman.cove:475](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L475)
+[lib/std/posix/mman.cove:476](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L476)
 
 ## <a id="process_madvise"></a>`process_madvise`
 
@@ -662,7 +663,7 @@ what another C library declares.
 
 See: Linux `process_madvise(2)`.
 
-[lib/std/posix/mman.cove:498](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L498)
+[lib/std/posix/mman.cove:499](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L499)
 
 ## <a id="process_mrelease"></a>`process_mrelease`
 
@@ -689,7 +690,7 @@ what another C library declares.
 
 See: Linux `process_mrelease(2)`.
 
-[lib/std/posix/mman.cove:518](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L518)
+[lib/std/posix/mman.cove:519](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L519)
 
 ## <a id="remap_file_pages"></a>`remap_file_pages`
 
@@ -720,7 +721,7 @@ what another C library declares.
 
 See: Linux `remap_file_pages(2)`.
 
-[lib/std/posix/mman.cove:542](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L542)
+[lib/std/posix/mman.cove:543](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L543)
 
 ## <a id="MAP_SHARED-MAP_PRIVATE-MAP_FIXED-MAP_ANONYMOUS-MAP_ANON"></a>`MAP_SHARED, MAP_PRIVATE, MAP_FIXED, MAP_ANONYMOUS, MAP_ANON`
 
@@ -743,7 +744,7 @@ others to it with `|`.
 
 See: POSIX `mmap`.
 
-[lib/std/posix/mman.cove:560](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L560)
+[lib/std/posix/mman.cove:561](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L561)
 
 ## <a id="MAP_FAILED"></a>`MAP_FAILED`
 
@@ -755,7 +756,7 @@ The value `mmap` returns when it fails: `(void *)-1`, not null, since null may b
 
 See: POSIX `<sys/mman.h>`.
 
-[lib/std/posix/mman.cove:567](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L567)
+[lib/std/posix/mman.cove:568](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L568)
 
 ## <a id="MCL_CURRENT-MCL_FUTURE"></a>`MCL_CURRENT, MCL_FUTURE`
 
@@ -771,7 +772,7 @@ The flags of `mlockall`. Join them with `|`.
 
 See: POSIX `mlockall`.
 
-[lib/std/posix/mman.cove:578](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L578)
+[lib/std/posix/mman.cove:579](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L579)
 
 ## <a id="MS_ASYNC-MS_SYNC-MS_INVALIDATE"></a>`MS_ASYNC, MS_SYNC, MS_INVALIDATE`
 
@@ -789,7 +790,7 @@ The flags of `msync`.
 
 See: POSIX `msync`.
 
-[lib/std/posix/mman.cove:591](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L591)
+[lib/std/posix/mman.cove:592](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L592)
 
 ## <a id="POSIX_MADV_NORMAL-POSIX_MADV_SEQUENTIAL-POSIX_MADV_RANDOM-POSIX_MADV_WILLNEED-POSIX_MADV_DONTNEED"></a>`POSIX_MADV_NORMAL, POSIX_MADV_SEQUENTIAL, POSIX_MADV_RANDOM, POSIX_MADV_WILLNEED, POSIX_MADV_DONTNEED`
 
@@ -811,7 +812,7 @@ The advice values of `posix_madvise`, which say how the program will use a range
 
 See: POSIX `posix_madvise`.
 
-[lib/std/posix/mman.cove:608](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L608)
+[lib/std/posix/mman.cove:609](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L609)
 
 ## <a id="PROT_READ-PROT_WRITE-PROT_EXEC-PROT_NONE"></a>`PROT_READ, PROT_WRITE, PROT_EXEC, PROT_NONE`
 
@@ -834,7 +835,7 @@ A system may allow more than `prot` asks, such as reads of a page that may only 
 
 See: POSIX `mmap`.
 
-[lib/std/posix/mman.cove:626](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L626)
+[lib/std/posix/mman.cove:627](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L627)
 
 ## <a id="MADV_NORMAL-MADV_RANDOM-MADV_SEQUENTIAL-MADV_WILLNEED-MADV_DONTNEED-MADV_REMOVE-MADV_DONTFORK-MADV_DOFORK-MADV_HWPOISON-MADV_MERGEABLE-MADV_UNMERGEABLE-MADV_HUGEPAGE-MADV_NOHUGEPAGE-MADV_COLLAPSE-MADV_DONTDUMP-MADV_DODUMP-MADV_FREE-MADV_WIPEONFORK-MADV_KEEPONFORK-MADV_COLD-MADV_PAGEOUT-MADV_POPULATE_READ-MADV_POPULATE_WRITE-MADV_DONTNEED_LOCKED"></a>`MADV_NORMAL, MADV_RANDOM, MADV_SEQUENTIAL, MADV_WILLNEED, MADV_DONTNEED, MADV_REMOVE, MADV_DONTFORK, MADV_DOFORK, MADV_HWPOISON, MADV_MERGEABLE, MADV_UNMERGEABLE, MADV_HUGEPAGE, MADV_NOHUGEPAGE, MADV_COLLAPSE, MADV_DONTDUMP, MADV_DODUMP, MADV_FREE, MADV_WIPEONFORK, MADV_KEEPONFORK, MADV_COLD, MADV_PAGEOUT, MADV_POPULATE_READ, MADV_POPULATE_WRITE, MADV_DONTNEED_LOCKED`
 
@@ -901,7 +902,7 @@ then keeps its new contents.
 
 See: Linux `madvise(2)`.
 
-[lib/std/posix/mman.cove:685](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L685)
+[lib/std/posix/mman.cove:686](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L686)
 
 ## <a id="MAP_SHARED_VALIDATE-MAP_DENYWRITE-MAP_EXECUTABLE-MAP_FILE-MAP_FIXED_NOREPLACE-MAP_GROWSDOWN-MAP_HUGETLB-MAP_LOCKED-MAP_NONBLOCK-MAP_NORESERVE-MAP_POPULATE-MAP_STACK-MAP_SYNC"></a>`MAP_SHARED_VALIDATE, MAP_DENYWRITE, MAP_EXECUTABLE, MAP_FILE, MAP_FIXED_NOREPLACE, MAP_GROWSDOWN, MAP_HUGETLB, MAP_LOCKED, MAP_NONBLOCK, MAP_NORESERVE, MAP_POPULATE, MAP_STACK, MAP_SYNC`
 
@@ -947,7 +948,7 @@ files `mmap` fails with `EOPNOTSUPP`.
 
 See: Linux `mmap(2)`.
 
-[lib/std/posix/mman.cove:728](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L728)
+[lib/std/posix/mman.cove:729](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L729)
 
 ## <a id="MAP_HUGE_SHIFT-MAP_HUGE_MASK-MAP_TYPE"></a>`MAP_HUGE_SHIFT, MAP_HUGE_MASK, MAP_TYPE`
 
@@ -966,7 +967,7 @@ Write `(n << MAP_HUGE_SHIFT)` for pages of 2 to the power `n` bytes.
 
 See: Linux `mmap(2)`.
 
-[lib/std/posix/mman.cove:743](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L743)
+[lib/std/posix/mman.cove:744](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L744)
 
 ## <a id="MAP_32BIT-MAP_ABOVE4G"></a>`MAP_32BIT, MAP_ABOVE4G`
 
@@ -984,7 +985,7 @@ glibc 2.39 declares them on x86-64 only. Cove cannot tell what another C library
 
 See: Linux `mmap(2)`.
 
-[lib/std/posix/mman.cove:756](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L756)
+[lib/std/posix/mman.cove:757](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L757)
 
 ## <a id="MCL_ONFAULT"></a>`MCL_ONFAULT`
 
@@ -997,7 +998,7 @@ touched, rather than all at once.
 
 See: Linux `mlockall(2)`.
 
-[lib/std/posix/mman.cove:764](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L764)
+[lib/std/posix/mman.cove:765](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L765)
 
 ## <a id="MFD_CLOEXEC-MFD_ALLOW_SEALING-MFD_HUGETLB-MFD_NOEXEC_SEAL-MFD_EXEC"></a>`MFD_CLOEXEC, MFD_ALLOW_SEALING, MFD_HUGETLB, MFD_NOEXEC_SEAL, MFD_EXEC`
 
@@ -1022,7 +1023,7 @@ tell what another C library declares.
 
 See: Linux `memfd_create(2)`.
 
-[lib/std/posix/mman.cove:784](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L784)
+[lib/std/posix/mman.cove:785](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L785)
 
 ## <a id="MLOCK_ONFAULT"></a>`MLOCK_ONFAULT`
 
@@ -1037,7 +1038,7 @@ what another C library declares.
 
 See: Linux `mlock2(2)`.
 
-[lib/std/posix/mman.cove:794](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L794)
+[lib/std/posix/mman.cove:795](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L795)
 
 ## <a id="MREMAP_MAYMOVE-MREMAP_FIXED-MREMAP_DONTUNMAP"></a>`MREMAP_MAYMOVE, MREMAP_FIXED, MREMAP_DONTUNMAP`
 
@@ -1058,7 +1059,7 @@ tell what another C library declares.
 
 See: Linux `mremap(2)`.
 
-[lib/std/posix/mman.cove:810](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L810)
+[lib/std/posix/mman.cove:811](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L811)
 
 ## <a id="PKEY_DISABLE_ACCESS-PKEY_DISABLE_WRITE"></a>`PKEY_DISABLE_ACCESS, PKEY_DISABLE_WRITE`
 
@@ -1077,7 +1078,7 @@ tell what another C library declares.
 
 See: Linux `pkey_alloc(2)`.
 
-[lib/std/posix/mman.cove:824](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L824)
+[lib/std/posix/mman.cove:825](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L825)
 
 ## <a id="PROT_GROWSDOWN-PROT_GROWSUP"></a>`PROT_GROWSDOWN, PROT_GROWSUP`
 
@@ -1094,7 +1095,7 @@ at most one.
 
 See: Linux `mprotect(2)`.
 
-[lib/std/posix/mman.cove:836](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L836)
+[lib/std/posix/mman.cove:837](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L837)
 
 ## <a id="PROT_BTI-PROT_MTE"></a>`PROT_BTI, PROT_MTE`
 
@@ -1113,7 +1114,7 @@ glibc 2.39 declares them on AArch64 only. Cove cannot tell what another C librar
 
 See: Linux `mprotect(2)`.
 
-[lib/std/posix/mman.cove:850](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L850)
+[lib/std/posix/mman.cove:851](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L851)
 
 ## <a id="SHADOW_STACK_SET_TOKEN"></a>`SHADOW_STACK_SET_TOKEN`
 
@@ -1128,4 +1129,4 @@ glibc 2.39 declares it on x86-64 only. Cove cannot tell what another C library d
 
 See: glibc's `bits/mman.h`.
 
-[lib/std/posix/mman.cove:860](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L860)
+[lib/std/posix/mman.cove:861](https://github.com/jimka/covelang/blob/main/lib/std/posix/mman.cove#L861)
