@@ -4,8 +4,8 @@
 
 The fourteen common headers of the C standard library in one import: `assert.h`, `ctype.h`, `errno.h`, `float.h`,
 `inttypes.h`, `limits.h`, `math.h`, `stdarg.h`, `stddef.h`, `stdint.h`, `stdio.h`, `stdlib.h`, `string.h` and
-`time.h`, linking `libm`. Each `std::libc::<topic>` imports one topic's headers instead; other headers are imported
-directly, with `import c "h";`.
+`time.h`, linking `libm`. It passes on its twelve topics, and each `std::libc::<topic>` holds one topic's headers;
+other headers are imported directly, with `import c "h";`.
 
 Example:
 
@@ -24,18 +24,18 @@ The public declarations of [lib/std/libc.cove](https://github.com/jimka/covelang
 It passes on:
 
 ```cove
-export c "assert.h";
-export c "ctype.h";
-export c "errno.h";
-export c "float.h";
-export c "inttypes.h";
-export c "limits.h";
-export c "math.h";
-export c "stdarg.h";
-export c "stddef.h";
-export c "stdint.h";
-export c "stdio.h";
-export c "stdlib.h";
-export c "string.h";
-export c "time.h";
+export std::libc::assert;
+export std::libc::ctype;
+export std::libc::errno;
+export std::libc::io;
+export std::libc::limits;
+export std::libc::math;
+export std::libc::stddef;
+export std::libc::stdint;
+export std::libc::stdlib;
+export std::libc::string;
+export std::libc::time;
+export std::libc::varargs;
 ```
+
+The modules it passes on whole: [`std::libc::assert`](libc/assert.md), [`std::libc::ctype`](libc/ctype.md), [`std::libc::errno`](libc/errno.md), [`std::libc::io`](libc/io.md), [`std::libc::limits`](libc/limits.md), [`std::libc::math`](libc/math.md), [`std::libc::stddef`](libc/stddef.md), [`std::libc::stdint`](libc/stdint.md), [`std::libc::stdlib`](libc/stdlib.md), [`std::libc::string`](libc/string.md), [`std::libc::time`](libc/time.md), [`std::libc::varargs`](libc/varargs.md).

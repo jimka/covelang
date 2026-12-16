@@ -25,3 +25,1240 @@ It passes on:
 ```cove
 export c "string.h";
 ```
+
+## <a id="memcpy"></a>`memcpy`
+
+```cove
+[[doc(memcpy)]];
+```
+
+Copies `n` bytes from `s2` to `s1`. The two ranges must not overlap; `memmove` copies between ranges that may.
+
+Parameters:
+
+- `s1`: where the bytes go, with room for `n` of them.
+- `s2`: where the bytes come from.
+- `n`: how many bytes to copy.
+
+Returns:
+
+- `void *`: `s1`.
+
+Cost:  
+O(n) in the bytes copied.
+
+See: C23 7.26.2.1.
+
+[lib/std/libc/string.cove:43](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L43)
+
+## <a id="memccpy"></a>`memccpy`
+
+```cove
+[[doc(memccpy)]];
+```
+
+Copies bytes from `s2` to `s1` up to and including the first byte equal to `c`, or `n` bytes when none is. The two
+ranges must not overlap.
+
+Parameters:
+
+- `s1`: where the bytes go, with room for `n` of them.
+- `s2`: where the bytes come from.
+- `c`: the byte to stop after, converted to `unsigned char`.
+- `n`: the most bytes to copy.
+
+Returns:
+
+- `void *`: the byte in `s1` after the copy of `c`, or null when `c` was not among the `n` bytes.
+
+Cost:  
+O(n) in the bytes copied.
+
+See: C23 7.26.2.2.
+
+[lib/std/libc/string.cove:63](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L63)
+
+## <a id="memmove"></a>`memmove`
+
+```cove
+[[doc(memmove)]];
+```
+
+Copies `n` bytes from `s2` to `s1`, as if through a temporary buffer, so the two ranges may overlap.
+
+Parameters:
+
+- `s1`: where the bytes go, with room for `n` of them.
+- `s2`: where the bytes come from.
+- `n`: how many bytes to copy.
+
+Returns:
+
+- `void *`: `s1`.
+
+Cost:  
+O(n) in the bytes copied.
+
+See: C23 7.26.2.3.
+
+[lib/std/libc/string.cove:81](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L81)
+
+## <a id="memchr"></a>`memchr`
+
+```cove
+[[doc(memchr)]];
+```
+
+Finds the first byte equal to `c` among the first `n` bytes at `s`.
+
+Parameters:
+
+- `s`: the bytes to search.
+- `c`: the byte to find, converted to `unsigned char`.
+- `n`: how many bytes to search.
+
+Returns:
+
+- `void *`: the byte found, or null.
+
+Cost:  
+O(n) in the bytes searched, up to the byte found.
+
+See: C23 7.26.5.2.
+
+[lib/std/libc/string.cove:99](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L99)
+
+## <a id="memcmp"></a>`memcmp`
+
+```cove
+[[doc(memcmp)]];
+```
+
+Compares the first `n` bytes at `s1` and `s2`, as `unsigned char` values.
+
+Parameters:
+
+- `s1`: the first bytes.
+- `s2`: the second bytes.
+- `n`: how many bytes to compare.
+
+Returns:
+
+- `int`: 0 when the bytes are equal; else less than 0 when `s1`'s first differing byte is the smaller, greater than 0
+when it is the larger.
+
+Cost:  
+O(n) in the bytes compared, up to the first difference.
+
+See: C23 7.26.4.1.
+
+[lib/std/libc/string.cove:118](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L118)
+
+## <a id="memset"></a>`memset`
+
+```cove
+[[doc(memset)]];
+```
+
+Sets each of the first `n` bytes at `s` to `c`. A store that the program never reads again may be removed by the
+compiler; `explicit_bzero` keeps it.
+
+Parameters:
+
+- `s`: the bytes to set.
+- `c`: the value, converted to `unsigned char`.
+- `n`: how many bytes to set.
+
+Returns:
+
+- `void *`: `s`.
+
+Cost:  
+O(n) in the bytes set.
+
+See: C23 7.26.6.1.
+
+[lib/std/libc/string.cove:137](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L137)
+
+## <a id="strcpy"></a>`strcpy`
+
+```cove
+[[doc(strcpy)]];
+```
+
+Copies the string at `s2`, its null byte included, to `s1`. The two must not overlap, and `s1` needs room for the
+whole string; nothing checks that.
+
+Parameters:
+
+- `s1`: where the string goes.
+- `s2`: the string.
+
+Returns:
+
+- `char *`: `s1`.
+
+Cost:  
+O(n) in the string's length.
+
+See: C23 7.26.2.4.
+
+[lib/std/libc/string.cove:155](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L155)
+
+## <a id="strncpy"></a>`strncpy`
+
+```cove
+[[doc(strncpy)]];
+```
+
+Copies at most `n` bytes of the string at `s2` to `s1`, then fills the rest of the `n` bytes with null bytes. When
+the string has `n` bytes or more, `s1` gets no null byte.
+
+Parameters:
+
+- `s1`: where the bytes go, with room for `n` of them.
+- `s2`: the string.
+- `n`: how many bytes to write.
+
+Returns:
+
+- `char *`: `s1`.
+
+Cost:  
+O(n): it always writes `n` bytes.
+
+See: C23 7.26.2.5.
+
+[lib/std/libc/string.cove:174](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L174)
+
+## <a id="strdup"></a>`strdup`
+
+```cove
+[[doc(strdup)]];
+```
+
+Copies a string into a new block from `malloc`, which the caller frees with `free`.
+
+Parameters:
+
+- `s`: the string.
+
+Returns:
+
+- `char *`: the copy, or null when no memory is left.
+
+Cost:  
+O(n) in the string's length, and an allocation.
+
+See: C23 7.26.2.6.
+
+[lib/std/libc/string.cove:190](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L190)
+
+## <a id="strndup"></a>`strndup`
+
+```cove
+[[doc(strndup)]];
+```
+
+Copies at most `size` bytes of a string into a new block from `malloc`, with a null byte after them. The caller frees
+the copy with `free`.
+
+Parameters:
+
+- `s`: the string, which may lack a null byte within its first `size` bytes.
+- `size`: the most bytes to copy.
+
+Returns:
+
+- `char *`: the copy, or null when no memory is left.
+
+Cost:  
+O(n) in the bytes copied, and an allocation.
+
+See: C23 7.26.2.7.
+
+[lib/std/libc/string.cove:208](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L208)
+
+## <a id="strcat"></a>`strcat`
+
+```cove
+[[doc(strcat)]];
+```
+
+Appends the string at `s2`, its null byte included, to the string at `s1`. The two must not overlap, and `s1` needs
+room for both; nothing checks that.
+
+Parameters:
+
+- `s1`: the string to append to.
+- `s2`: the string to append.
+
+Returns:
+
+- `char *`: `s1`.
+
+Cost:  
+O(n) in the lengths of both strings, since it finds the end of `s1` first.
+
+See: C23 7.26.3.1.
+
+[lib/std/libc/string.cove:226](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L226)
+
+## <a id="strncat"></a>`strncat`
+
+```cove
+[[doc(strncat)]];
+```
+
+Appends at most `n` bytes of the string at `s2` to the string at `s1`, then a null byte. `s1` needs room for its
+string, up to `n` more bytes and the null byte.
+
+Parameters:
+
+- `s1`: the string to append to.
+- `s2`: the string to append.
+- `n`: the most bytes to append, the null byte not counted.
+
+Returns:
+
+- `char *`: `s1`.
+
+Cost:  
+O(n) in the length of `s1` and the bytes appended.
+
+See: C23 7.26.3.2.
+
+[lib/std/libc/string.cove:245](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L245)
+
+## <a id="strcmp"></a>`strcmp`
+
+```cove
+[[doc(strcmp)]];
+```
+
+Compares two strings byte by byte, as `unsigned char` values.
+
+Parameters:
+
+- `s1`: the first string.
+- `s2`: the second string.
+
+Returns:
+
+- `int`: 0 when they are equal; else less than 0 when `s1` sorts first, greater than 0 when it sorts last.
+
+Cost:  
+O(n) in the bytes compared, up to the first difference.
+
+See: C23 7.26.4.2.
+
+[lib/std/libc/string.cove:262](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L262)
+
+## <a id="strncmp"></a>`strncmp`
+
+```cove
+[[doc(strncmp)]];
+```
+
+Compares at most `n` bytes of two strings, as `strcmp` does.
+
+Parameters:
+
+- `s1`: the first string.
+- `s2`: the second string.
+- `n`: the most bytes to compare.
+
+Returns:
+
+- `int`: 0 when they are equal; else less than 0 when `s1` sorts first, greater than 0 when it sorts last.
+
+Cost:  
+O(n) in the bytes compared, up to the first difference.
+
+See: C23 7.26.4.4.
+
+[lib/std/libc/string.cove:280](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L280)
+
+## <a id="strcoll"></a>`strcoll`
+
+```cove
+[[doc(strcoll)]];
+```
+
+Compares two strings by the collation of the current locale's `LC_COLLATE`; in the C locale, as `strcmp` does.
+
+Parameters:
+
+- `s1`: the first string.
+- `s2`: the second string.
+
+Returns:
+
+- `int`: 0 when they collate equal; else less than 0 when `s1` sorts first, greater than 0 when it sorts last.
+
+Cost:  
+C23 sets no bound; the C library and the locale's rules decide.
+
+See: C23 7.26.4.3.
+
+[lib/std/libc/string.cove:297](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L297)
+
+## <a id="strcoll_l"></a>`strcoll_l`
+
+```cove
+[[doc(strcoll_l), optional]];
+```
+
+Compares two strings as `strcoll` does, by the collation of the locale `locale` instead of the current one.
+
+Parameters:
+
+- `s1`: the first string.
+- `s2`: the second string.
+- `locale`: the locale to compare by.
+
+Returns:
+
+- `int`: 0 when they collate equal; else less than 0 when `s1` sorts first, greater than 0 when it sorts last.
+
+Cost:  
+POSIX sets no bound; the C library and the locale's rules decide.
+
+See: POSIX.1-2024, strcoll_l.
+
+[lib/std/libc/string.cove:315](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L315)
+
+## <a id="strxfrm"></a>`strxfrm`
+
+```cove
+[[doc(strxfrm)]];
+```
+
+Transforms a string so that `strcmp` on two results orders them as `strcoll` orders the originals.
+
+Parameters:
+
+- `s1`: where the result goes; may be null when `n` is 0.
+- `s2`: the string.
+- `n`: the room at `s1`, the null byte included.
+
+Returns:
+
+- `size_t`: the length of the whole result, the null byte not counted. When it is `n` or more, `s1` holds no defined
+text; call again with that much room and one more byte.
+
+Cost:  
+C23 sets no bound; the C library and the locale's rules decide.
+
+See: C23 7.26.4.5.
+
+[lib/std/libc/string.cove:334](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L334)
+
+## <a id="strxfrm_l"></a>`strxfrm_l`
+
+```cove
+[[doc(strxfrm_l), optional]];
+```
+
+Transforms a string as `strxfrm` does, by the collation of the locale `locale` instead of the current one.
+
+Parameters:
+
+- `s1`: where the result goes; may be null when `n` is 0.
+- `s2`: the string.
+- `n`: the room at `s1`, the null byte included.
+- `locale`: the locale to transform by.
+
+Returns:
+
+- `size_t`: the length of the whole result, the null byte not counted. When it is `n` or more, `s1` holds no defined
+text; call again with that much room and one more byte.
+
+Cost:  
+POSIX sets no bound; the C library and the locale's rules decide.
+
+See: POSIX.1-2024, strxfrm_l.
+
+[lib/std/libc/string.cove:354](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L354)
+
+## <a id="strchr"></a>`strchr`
+
+```cove
+[[doc(strchr)]];
+```
+
+Finds the first byte equal to `c` in a string. The null byte can be found too, with `c` 0.
+
+Parameters:
+
+- `s`: the string.
+- `c`: the byte to find, converted to `char`.
+
+Returns:
+
+- `char *`: the byte found, or null.
+
+Cost:  
+O(n) in the bytes searched.
+
+See: C23 7.26.5.3.
+
+[lib/std/libc/string.cove:371](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L371)
+
+## <a id="strrchr"></a>`strrchr`
+
+```cove
+[[doc(strrchr)]];
+```
+
+Finds the last byte equal to `c` in a string. The null byte can be found too, with `c` 0.
+
+Parameters:
+
+- `s`: the string.
+- `c`: the byte to find, converted to `char`.
+
+Returns:
+
+- `char *`: the byte found, or null.
+
+Cost:  
+O(n) in the string's length.
+
+See: C23 7.26.5.6.
+
+[lib/std/libc/string.cove:388](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L388)
+
+## <a id="strcspn"></a>`strcspn`
+
+```cove
+[[doc(strcspn)]];
+```
+
+Measures the longest start of a string made of bytes that the string `s2` does not hold.
+
+Parameters:
+
+- `s1`: the string to measure.
+- `s2`: the bytes that end the span.
+
+Returns:
+
+- `size_t`: the span's length.
+
+Cost:  
+O(n) in the span's length; the C library decides what each byte costs against `s2`.
+
+See: C23 7.26.5.4.
+
+[lib/std/libc/string.cove:405](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L405)
+
+## <a id="strspn"></a>`strspn`
+
+```cove
+[[doc(strspn)]];
+```
+
+Measures the longest start of a string made only of bytes that the string `s2` holds.
+
+Parameters:
+
+- `s1`: the string to measure.
+- `s2`: the bytes the span may hold.
+
+Returns:
+
+- `size_t`: the span's length.
+
+Cost:  
+O(n) in the span's length; the C library decides what each byte costs against `s2`.
+
+See: C23 7.26.5.7.
+
+[lib/std/libc/string.cove:422](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L422)
+
+## <a id="strpbrk"></a>`strpbrk`
+
+```cove
+[[doc(strpbrk)]];
+```
+
+Finds the first byte of a string that the string `s2` holds.
+
+Parameters:
+
+- `s1`: the string to search.
+- `s2`: the bytes to look for.
+
+Returns:
+
+- `char *`: the byte found, or null.
+
+Cost:  
+O(n) in the bytes searched; the C library decides what each byte costs against `s2`.
+
+See: C23 7.26.5.5.
+
+[lib/std/libc/string.cove:439](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L439)
+
+## <a id="strstr"></a>`strstr`
+
+```cove
+[[doc(strstr)]];
+```
+
+Finds the first place where the string `s2` occurs in the string `s1`. An empty `s2` is found at the start.
+
+Parameters:
+
+- `s1`: the string to search.
+- `s2`: the string to find.
+
+Returns:
+
+- `char *`: the start of the match in `s1`, or null.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.26.5.8.
+
+[lib/std/libc/string.cove:456](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L456)
+
+## <a id="strtok"></a>`strtok`
+
+```cove
+[[doc(strtok)]];
+```
+
+Splits a string into tokens separated by bytes of `s2`, one token per call. The first call passes the string, and
+later calls pass null to go on. It writes a null byte over the separator after each token. It keeps its place in
+static state, so two splits cannot interleave and it is not safe across threads; `strtok_r` keeps it in the caller's
+pointer.
+
+Parameters:
+
+- `s1`: the string, for the first call; null to go on. The string is changed.
+- `s2`: the separator bytes; may differ from call to call.
+
+Returns:
+
+- `char *`: the next token, or null when no token is left.
+
+Cost:  
+O(n) in the bytes scanned, as `strspn` and `strcspn` cost.
+
+See: C23 7.26.5.9.
+
+[lib/std/libc/string.cove:476](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L476)
+
+## <a id="strtok_r"></a>`strtok_r`
+
+```cove
+[[doc(strtok_r), optional]];
+```
+
+Splits a string into tokens as `strtok` does, but keeps its place in `*saveptr` rather than in static state, so
+splits can interleave and threads can split at once.
+
+Parameters:
+
+- `s1`: the string, for the first call; null to go on. The string is changed.
+- `s2`: the separator bytes; may differ from call to call.
+- `saveptr`: where it keeps its place between calls.
+
+Returns:
+
+- `char *`: the next token, or null when no token is left.
+
+Cost:  
+O(n) in the bytes scanned, as `strspn` and `strcspn` cost.
+
+See: POSIX.1-2024, strtok_r.
+
+[lib/std/libc/string.cove:495](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L495)
+
+## <a id="strerror"></a>`strerror`
+
+```cove
+[[doc(strerror)]];
+```
+
+Gives the message of an error number, such as `"No such file or directory"` for `ENOENT`. The text may be in a buffer
+that a later call overwrites; do not change it.
+
+Parameters:
+
+- `errnum`: the error number, such as `errno`.
+
+Returns:
+
+- `char *`: the message; for an unknown number, a message that says so.
+
+Cost:  
+C23 sets no bound; the C library decides.
+
+See: C23 7.26.6.3.
+
+[lib/std/libc/string.cove:512](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L512)
+
+## <a id="strerror_l"></a>`strerror_l`
+
+```cove
+[[doc(strerror_l), optional]];
+```
+
+Gives the message of an error number, as `strerror` does, in the language of the locale `locale`. The text may be in
+a buffer that a later call overwrites; do not change it.
+
+Parameters:
+
+- `errnum`: the error number, such as `errno`.
+- `locale`: the locale of the message.
+
+Returns:
+
+- `char *`: the message; for an unknown number, a message that says so.
+
+Cost:  
+POSIX sets no bound; the C library decides.
+
+See: POSIX.1-2024, strerror_l.
+
+[lib/std/libc/string.cove:530](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L530)
+
+## <a id="strerror_r"></a>`strerror_r`
+
+```cove
+[[doc(strerror_r), optional]];
+```
+
+Writes the message of an error number into the caller's buffer, POSIX's version, which Cove's default flags give.
+glibc's other version, under `_GNU_SOURCE`, returns a `char *` instead.
+
+Parameters:
+
+- `errnum`: the error number.
+- `buf`: where the message goes.
+- `buflen`: the room at `buf`, the null byte included.
+
+Returns:
+
+- `int`: 0, or an error number: `EINVAL` for an unknown `errnum`, `ERANGE` when the message does not fit.
+
+Cost:  
+O(n) in the message's length.
+
+See: POSIX.1-2024, strerror_r.
+
+[lib/std/libc/string.cove:549](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L549)
+
+## <a id="strlen"></a>`strlen`
+
+```cove
+[[doc(strlen)]];
+```
+
+Counts the bytes of a string before its null byte.
+
+Parameters:
+
+- `s`: the string.
+
+Returns:
+
+- `size_t`: the length.
+
+Cost:  
+O(n) in the length.
+
+See: C23 7.26.6.4.
+
+[lib/std/libc/string.cove:565](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L565)
+
+## <a id="strnlen"></a>`strnlen`
+
+```cove
+[[doc(strnlen), optional]];
+```
+
+Counts the bytes of a string before its null byte, looking at no more than `maxlen` bytes.
+
+Parameters:
+
+- `s`: the string, which may lack a null byte within its first `maxlen` bytes.
+- `maxlen`: the most bytes to look at.
+
+Returns:
+
+- `size_t`: the length, or `maxlen` when no null byte comes before it.
+
+Cost:  
+O(n) in the bytes looked at.
+
+See: POSIX.1-2024, strnlen.
+
+[lib/std/libc/string.cove:582](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L582)
+
+## <a id="mempcpy"></a>`mempcpy`
+
+```cove
+[[doc(mempcpy), optional]];
+```
+
+Copies `n` bytes from `src` to `dest`, as `memcpy` does, and returns the end of the copy instead of its start.
+
+Parameters:
+
+- `dest`: where the bytes go, with room for `n` of them.
+- `src`: where the bytes come from; must not overlap `dest`.
+- `n`: how many bytes to copy.
+
+Returns:
+
+- `void *`: `dest + n`.
+
+Cost:  
+O(n) in the bytes copied.
+
+See: glibc's string.h.
+
+[lib/std/libc/string.cove:600](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L600)
+
+## <a id="memmem"></a>`memmem`
+
+```cove
+[[doc(memmem), optional]];
+```
+
+Finds the first place where the `needlelen` bytes at `needle` occur among the `haystacklen` bytes at `haystack`. An
+empty needle is found at the start.
+
+Parameters:
+
+- `haystack`: the bytes to search.
+- `haystacklen`: how many bytes to search.
+- `needle`: the bytes to find.
+- `needlelen`: how many bytes to find.
+
+Returns:
+
+- `void *`: the start of the match, or null.
+
+Cost:  
+The C library decides.
+
+See: POSIX.1-2024, memmem.
+
+[lib/std/libc/string.cove:620](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L620)
+
+## <a id="stpcpy"></a>`stpcpy`
+
+```cove
+[[doc(stpcpy), optional]];
+```
+
+Copies a string, its null byte included, as `strcpy` does, and returns the end of the copy: its null byte.
+
+Parameters:
+
+- `s1`: where the string goes, with room for it.
+- `s2`: the string; must not overlap `s1`.
+
+Returns:
+
+- `char *`: the null byte written in `s1`.
+
+Cost:  
+O(n) in the string's length.
+
+See: POSIX.1-2024, stpcpy.
+
+[lib/std/libc/string.cove:637](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L637)
+
+## <a id="stpncpy"></a>`stpncpy`
+
+```cove
+[[doc(stpncpy), optional]];
+```
+
+Copies at most `n` bytes of a string, then fills the rest of the `n` bytes with null bytes, as `strncpy` does, and
+returns the end of the copied text.
+
+Parameters:
+
+- `s1`: where the bytes go, with room for `n` of them.
+- `s2`: the string; must not overlap `s1`.
+- `n`: how many bytes to write.
+
+Returns:
+
+- `char *`: the first null byte written, or `s1 + n` when none was.
+
+Cost:  
+O(n): it always writes `n` bytes.
+
+See: POSIX.1-2024, stpncpy.
+
+[lib/std/libc/string.cove:656](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L656)
+
+## <a id="strlcpy"></a>`strlcpy`
+
+```cove
+[[doc(strlcpy), optional]];
+```
+
+Copies a string into a buffer of `dstsize` bytes, cutting it to fit, and always ends the copy with a null byte when
+`dstsize` is not 0.
+
+Parameters:
+
+- `dst`: where the string goes.
+- `src`: the string; must not overlap `dst`.
+- `dstsize`: the room at `dst`, the null byte included.
+
+Returns:
+
+- `size_t`: the length of `src`. A result of `dstsize` or more means the copy was cut.
+
+Cost:  
+O(n) in the length of `src`, which it reads to the end.
+
+See: POSIX.1-2024, strlcpy.
+
+[lib/std/libc/string.cove:675](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L675)
+
+## <a id="strlcat"></a>`strlcat`
+
+```cove
+[[doc(strlcat), optional]];
+```
+
+Appends a string to the string in a buffer of `dstsize` bytes, cutting it to fit, and ends the result with a null
+byte when there is room for one.
+
+Parameters:
+
+- `dst`: the string to append to.
+- `src`: the string to append; must not overlap `dst`.
+- `dstsize`: the room at `dst`, the null byte included.
+
+Returns:
+
+- `size_t`: the length the whole result would have. A result of `dstsize` or more means it was cut.
+
+Cost:  
+O(n) in the lengths of both strings.
+
+See: POSIX.1-2024, strlcat.
+
+[lib/std/libc/string.cove:694](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L694)
+
+## <a id="strcasecmp-strcasecmp_l"></a>`strcasecmp, strcasecmp_l`
+
+```cove
+[[doc(strcasecmp, strcasecmp_l), optional]];
+```
+
+Compares two strings as `strcmp` does, ignoring the case of letters, by the current locale's case mapping.
+`strcasecmp_l` compares by the locale `locale` instead.
+
+Parameters:
+
+- `s1`: the first string.
+- `s2`: the second string.
+- `locale`: in `strcasecmp_l`, the locale to compare by.
+
+Returns:
+
+- `int`, `int`: 0 when they are equal; else less than 0 when `s1` sorts first, greater than 0 when it sorts last.
+
+Cost:  
+O(n) in the bytes compared, up to the first difference.
+
+See: POSIX.1-2024, strcasecmp.
+
+[lib/std/libc/string.cove:713](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L713)
+
+## <a id="strncasecmp-strncasecmp_l"></a>`strncasecmp, strncasecmp_l`
+
+```cove
+[[doc(strncasecmp, strncasecmp_l), optional]];
+```
+
+Compares at most `n` bytes of two strings as `strcasecmp` does. `strncasecmp_l` compares by the locale `locale`
+instead of the current one.
+
+Parameters:
+
+- `s1`: the first string.
+- `s2`: the second string.
+- `n`: the most bytes to compare.
+- `locale`: in `strncasecmp_l`, the locale to compare by.
+
+Returns:
+
+- `int`, `int`: 0 when they are equal; else less than 0 when `s1` sorts first, greater than 0 when it sorts last.
+
+Cost:  
+O(n) in the bytes compared, up to the first difference.
+
+See: POSIX.1-2024, strcasecmp.
+
+[lib/std/libc/string.cove:733](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L733)
+
+## <a id="strcasestr"></a>`strcasestr`
+
+```cove
+[[doc(strcasestr), optional]];
+```
+
+Finds the first place where one string occurs in another, with uppercase and lowercase letters equal.
+
+Parameters:
+
+- `haystack`: the string to search.
+- `needle`: the string to find.
+
+Returns:
+
+- `char *`: the start of the match, or null.
+
+Cost:  
+The C library decides.
+
+See: glibc's string.h.
+
+[lib/std/libc/string.cove:750](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L750)
+
+## <a id="strchrnul"></a>`strchrnul`
+
+```cove
+[[doc(strchrnul), optional]];
+```
+
+Finds the first byte equal to `c` in a string, as `strchr` does, but returns the string's null byte when none is.
+
+Parameters:
+
+- `s`: the string.
+- `c`: the byte to find, converted to `char`.
+
+Returns:
+
+- `char *`: the byte found, or the null byte; never null.
+
+Cost:  
+O(n) in the bytes searched.
+
+See: glibc's string.h.
+
+[lib/std/libc/string.cove:767](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L767)
+
+## <a id="strsep"></a>`strsep`
+
+```cove
+[[doc(strsep), optional]];
+```
+
+Splits off the first token of a string, ending at the first byte of `delim`, which it overwrites with a null byte.
+Unlike `strtok`, it returns empty tokens between adjacent separators and keeps no state of its own.
+
+Parameters:
+
+- `stringp`: the string to split, which moves past the token, or to null after the last one.
+- `delim`: the separator bytes.
+
+Returns:
+
+- `char *`: the token, or null when `*stringp` was null.
+
+Cost:  
+O(n) in the token's length; the C library decides what each byte costs against `delim`.
+
+See: glibc's string.h.
+
+[lib/std/libc/string.cove:785](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L785)
+
+## <a id="strsignal"></a>`strsignal`
+
+```cove
+[[doc(strsignal), optional]];
+```
+
+Gives a description of a signal number, such as `"Segmentation fault"` for `SIGSEGV`. The text may be in a buffer
+that a later call overwrites; do not change it.
+
+Parameters:
+
+- `signum`: the signal number.
+
+Returns:
+
+- `char *`: the description; for an unknown number, a message that says so.
+
+Cost:  
+The C library decides.
+
+See: POSIX.1-2024, strsignal.
+
+[lib/std/libc/string.cove:802](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L802)
+
+## <a id="explicit_bzero"></a>`explicit_bzero`
+
+```cove
+[[doc(explicit_bzero), optional]];
+```
+
+Sets `n` bytes at `s` to 0, as `memset` does, in a way the compiler does not remove even when the program never reads
+them again. It wipes secrets, such as keys, from memory.
+
+Parameters:
+
+- `s`: the bytes to clear.
+- `n`: how many bytes to clear.
+
+Cost:  
+O(n) in the bytes cleared.
+
+See: glibc's string.h.
+
+[lib/std/libc/string.cove:817](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L817)
+
+## <a id="bzero"></a>`bzero`
+
+```cove
+[[doc(bzero), optional]];
+```
+
+Sets `n` bytes at `s` to 0, as `memset(s, 0, n)` does. POSIX.1-2024 no longer defines it; use `memset`.
+
+Parameters:
+
+- `s`: the bytes to clear.
+- `n`: how many bytes to clear.
+
+Cost:  
+O(n) in the bytes cleared.
+
+See: glibc's strings.h.
+
+[lib/std/libc/string.cove:831](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L831)
+
+## <a id="bcopy"></a>`bcopy`
+
+```cove
+[[doc(bcopy), optional]];
+```
+
+Copies `n` bytes from `src` to `dest`, which may overlap, as `memmove(dest, src, n)` does; note the order of its
+arguments. POSIX.1-2024 no longer defines it; use `memmove`.
+
+Parameters:
+
+- `src`: where the bytes come from.
+- `dest`: where the bytes go.
+- `n`: how many bytes to copy.
+
+Cost:  
+O(n) in the bytes copied.
+
+See: glibc's strings.h.
+
+[lib/std/libc/string.cove:847](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L847)
+
+## <a id="bcmp"></a>`bcmp`
+
+```cove
+[[doc(bcmp), optional]];
+```
+
+Compares `n` bytes at `s1` and `s2` for equality only. POSIX.1-2024 no longer defines it; use `memcmp`.
+
+Parameters:
+
+- `s1`: the first bytes.
+- `s2`: the second bytes.
+- `n`: how many bytes to compare.
+
+Returns:
+
+- `int`: 0 when the bytes are equal, else nonzero.
+
+Cost:  
+O(n) in the bytes compared, up to the first difference.
+
+See: glibc's strings.h.
+
+[lib/std/libc/string.cove:865](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L865)
+
+## <a id="index"></a>`index`
+
+```cove
+[[doc(index), optional]];
+```
+
+Finds the first byte equal to `c` in a string, as `strchr` does. POSIX.1-2024 no longer defines it; use `strchr`.
+
+Parameters:
+
+- `s`: the string.
+- `c`: the byte to find, converted to `char`.
+
+Returns:
+
+- `char *`: the byte found, or null.
+
+Cost:  
+O(n) in the bytes searched.
+
+See: glibc's strings.h.
+
+[lib/std/libc/string.cove:882](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L882)
+
+## <a id="rindex"></a>`rindex`
+
+```cove
+[[doc(rindex), optional]];
+```
+
+Finds the last byte equal to `c` in a string, as `strrchr` does. POSIX.1-2024 no longer defines it; use `strrchr`.
+
+Parameters:
+
+- `s`: the string.
+- `c`: the byte to find, converted to `char`.
+
+Returns:
+
+- `char *`: the byte found, or null.
+
+Cost:  
+O(n) in the string's length.
+
+See: glibc's strings.h.
+
+[lib/std/libc/string.cove:899](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L899)
+
+## <a id="ffs-ffsl-ffsll"></a>`ffs, ffsl, ffsll`
+
+```cove
+[[doc(ffs, ffsl, ffsll), optional]];
+```
+
+Finds the lowest set bit of `i`, counting the bits from 1. `ffsl` and `ffsll` do the same for `long` and `long long`.
+
+Parameters:
+
+- `i`: the value.
+
+Returns:
+
+- `int`, `int`, `int`: the position of the lowest set bit, 1 for the lowest bit; 0 when `i` is 0.
+
+Cost:  
+A few instructions.
+
+See: POSIX.1-2024, ffs.
+
+[lib/std/libc/string.cove:915](https://github.com/jimka/covelang/blob/main/lib/std/libc/string.cove#L915)

@@ -25,3 +25,121 @@ It passes on:
 ```cove
 export c "stddef.h";
 ```
+
+## <a id="size_t"></a>`size_t`
+
+```cove
+[[doc(size_t)]];
+```
+
+The unsigned integer type of `sizeof`, and of sizes and counts in the C library. Its width is the target's:
+`SIZE_WIDTH` gives it in bits, and `SIZE_MAX` its largest value.
+
+See: C23 7.21.
+
+[lib/std/libc/stddef.cove:33](https://github.com/jimka/covelang/blob/main/lib/std/libc/stddef.cove#L33)
+
+## <a id="ptrdiff_t"></a>`ptrdiff_t`
+
+```cove
+[[doc(ptrdiff_t)]];
+```
+
+The signed integer type of the difference of two pointers into one array. `PTRDIFF_MIN` and `PTRDIFF_MAX` give its
+range.
+
+See: C23 7.21.
+
+[lib/std/libc/stddef.cove:41](https://github.com/jimka/covelang/blob/main/lib/std/libc/stddef.cove#L41)
+
+## <a id="max_align_t"></a>`max_align_t`
+
+```cove
+[[doc(max_align_t)]];
+```
+
+An object type whose alignment is the greatest fundamental alignment, which covers every scalar type. `malloc`
+returns memory aligned for it, and `alignof(max_align_t)` gives that alignment.
+
+See: C23 7.21.
+
+[lib/std/libc/stddef.cove:49](https://github.com/jimka/covelang/blob/main/lib/std/libc/stddef.cove#L49)
+
+## <a id="nullptr_t"></a>`nullptr_t`
+
+```cove
+[[doc(nullptr_t)]];
+```
+
+The type of `nullptr`, `typeof(nullptr)`. Its only value is the null pointer constant `nullptr`, which converts to
+any pointer type and to `bool`.
+
+See: C23 7.21.2.
+
+[lib/std/libc/stddef.cove:57](https://github.com/jimka/covelang/blob/main/lib/std/libc/stddef.cove#L57)
+
+## <a id="wchar_t"></a>`wchar_t`
+
+```cove
+[[doc(wchar_t)]];
+```
+
+The integer type whose range holds every code of the largest extended character set among the supported locales. Its
+width and sign are the target's: `WCHAR_MIN` and `WCHAR_MAX` give its range.
+
+See: C23 7.21.
+
+[lib/std/libc/stddef.cove:65](https://github.com/jimka/covelang/blob/main/lib/std/libc/stddef.cove#L65)
+
+## <a id="NULL"></a>`NULL`
+
+```cove
+[[doc(NULL)]];
+```
+
+A null pointer constant. C23 leaves its spelling to the implementation, such as `((void *)0)`; Cove code writes
+`nullptr`, which has a type of its own.
+
+See: C23 7.21.
+
+[lib/std/libc/stddef.cove:73](https://github.com/jimka/covelang/blob/main/lib/std/libc/stddef.cove#L73)
+
+## <a id="offsetof"></a>`offsetof`
+
+```cove
+[[doc(offsetof)]];
+```
+
+The offset in bytes of a member from the start of its structure or union, as a constant of type `size_t`.
+
+Parameters:
+
+- `t`: the structure or union type.
+- `d`: the member, which may be a nested member or an array element with a constant index.
+
+Returns:
+
+- `size_t`: the offset.
+
+Cost:  
+A constant; nothing at run time.
+
+See: C23 7.21.
+
+[lib/std/libc/stddef.cove:90](https://github.com/jimka/covelang/blob/main/lib/std/libc/stddef.cove#L90)
+
+## <a id="unreachable"></a>`unreachable`
+
+```cove
+[[doc(unreachable)]];
+```
+
+Marks a point that the program never reaches. Reaching it is undefined behavior, so the compiler may remove the code
+that leads to it and the tests that guard it.
+
+Cost:  
+Nothing at run time.
+
+See: C23 7.21.1.
+
+[lib/std/libc/stddef.cove:101](https://github.com/jimka/covelang/blob/main/lib/std/libc/stddef.cove#L101)

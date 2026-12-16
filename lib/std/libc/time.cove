@@ -23,3 +23,674 @@ import c "time.h";
 
 // Importers get every name its header makes visible here.
 export c "time.h";
+
+/**
+ * The type of a calendar time, as `time` returns it. C23 leaves its encoding to the implementation. POSIX makes it an
+ * integer count of the seconds since the Epoch, 1970-01-01 00:00:00 UTC, without leap seconds.
+ *
+ * See: C23 7.29.1; POSIX.1-2024, time.h.
+ */
+[[doc(time_t)]];
+
+/**
+ * The type of processor time, as `clock` returns it, in ticks of `CLOCKS_PER_SEC` per second.
+ *
+ * See: C23 7.29.1.
+ */
+[[doc(clock_t)]];
+
+/**
+ * The ticks of `clock` per second, as a `clock_t` value: divide a difference of two `clock` results by it to get
+ * seconds. POSIX fixes it at one million on systems that follow its XSI option, as glibc's do.
+ *
+ * See: C23 7.29.1; POSIX.1-2024, time.h.
+ */
+[[doc(CLOCKS_PER_SEC)]];
+
+/**
+ * The time base of UTC for `timespec_get` and `timespec_getres`: a positive integer constant.
+ *
+ * See: C23 7.29.1.
+ */
+[[doc(TIME_UTC)]];
+
+/**
+ * Gives the current calendar time.
+ *
+ * Parameters:
+ * - `timer`: where to store the time as well, or null.
+ *
+ * Returns:
+ * - `time_t`: the current time, or `(time_t)(-1)` when it is not available.
+ *
+ * Cost:
+ * C23 sets no bound; the C library decides. glibc reads the time without entering the kernel where the kernel allows.
+ *
+ * See: C23 7.29.2.5.
+ */
+[[doc(time)]];
+
+/**
+ * Gives the processor time the program has used, from a start that the C library picks. Subtract two results and divide
+ * by `CLOCKS_PER_SEC` to get seconds. On glibc it counts the time of every thread of the process.
+ *
+ * Returns:
+ * - `clock_t`: the processor time in ticks, or `(clock_t)(-1)` when it is not available or does not fit.
+ *
+ * Cost:
+ * C23 sets no bound; the C library and the kernel decide.
+ *
+ * See: C23 7.29.2.1.
+ */
+[[doc(clock)]];
+
+/**
+ * Subtracts one calendar time from another.
+ *
+ * Parameters:
+ * - `time1`: the later time.
+ * - `time0`: the earlier time.
+ *
+ * Returns:
+ * - `double`: `time1 - time0`, in seconds.
+ *
+ * Cost:
+ * A subtraction and a conversion.
+ *
+ * See: C23 7.29.2.2.
+ */
+[[doc(difftime)]];
+
+/**
+ * Converts a broken-down local time to a calendar time. The fields may lie outside their usual ranges: 70 minutes count
+ * as an hour and 10 minutes. On success it rewrites `*timeptr` with the fields brought into range, `tm_wday` and
+ * `tm_yday` set. It ignores those two on input.
+ *
+ * Parameters:
+ * - `timeptr`: the local time. Its `tm_isdst` says whether daylight saving time is in effect: positive for yes, 0 for
+ *   no, negative to let the function find out.
+ *
+ * Returns:
+ * - `time_t`: the calendar time, or `(time_t)(-1)` when it cannot be represented.
+ *
+ * Cost:
+ * C23 sets no bound; the C library decides. glibc reads the time zone's rules, from a file on first use.
+ *
+ * See: C23 7.29.2.3.
+ */
+[[doc(mktime)]];
+
+/**
+ * glibc's other name for `mktime`: converts a broken-down local time to a calendar time, as `mktime` does.
+ *
+ * Parameters:
+ * - `timeptr`: the local time, whose fields it brings into range.
+ *
+ * Returns:
+ * - `time_t`: the calendar time, or `(time_t)(-1)` when it cannot be represented.
+ *
+ * Cost:
+ * What `mktime` costs.
+ *
+ * See: glibc's time.h.
+ */
+[[doc(timelocal), optional]];
+
+/**
+ * Converts a broken-down time in UTC to a calendar time, as `mktime` does for local time. The fields may lie outside
+ * their usual ranges; on success it rewrites `*timeptr` with them brought into range, `tm_wday` and `tm_yday` set.
+ *
+ * Parameters:
+ * - `timeptr`: the time, in UTC.
+ *
+ * Returns:
+ * - `time_t`: the calendar time, or `(time_t)(-1)` when it cannot be represented.
+ *
+ * Cost:
+ * C23 sets no bound; the C library decides. No time zone is read.
+ *
+ * See: C23 7.29.2.4.
+ */
+[[doc(timegm)]];
+
+/**
+ * Gives the current time in a time base, to the nanosecond field of a `struct timespec`.
+ *
+ * Parameters:
+ * - `ts`: where the time goes.
+ * - `base`: the time base; `TIME_UTC` is the one every C library has.
+ *
+ * Returns:
+ * - `int`: `base` on success, else 0.
+ *
+ * Cost:
+ * C23 sets no bound; the C library decides. glibc reads the clock without entering the kernel where the kernel allows.
+ *
+ * See: C23 7.29.2.6.
+ */
+[[doc(timespec_get)]];
+
+/**
+ * Gives the resolution of a time base: the smallest step between two times that `timespec_get` gives.
+ *
+ * Parameters:
+ * - `ts`: where the resolution goes, or null to only test the base.
+ * - `base`: the time base.
+ *
+ * Returns:
+ * - `int`: `base` when the C library has that base, else 0.
+ *
+ * Cost:
+ * C23 sets no bound; the C library decides.
+ *
+ * See: C23 7.29.2.7.
+ */
+[[doc(timespec_getres)]];
+
+/**
+ * Formats a broken-down time as text of 26 bytes, such as `"Sun Sep 16 01:03:52 1973\n"`. C23 marks `asctime`
+ * deprecated: use `strftime`. It writes into one static buffer, which the next call of `asctime` or `ctime`
+ * overwrites.
+ *
+ * Parameters:
+ * - `timeptr`: the time. A field out of its range, or a year before 1000 or after 9999, is undefined behavior.
+ *
+ * Returns:
+ * - `char *`: the text, or null on failure.
+ *
+ * Cost:
+ * O(1): a fixed format of 26 bytes.
+ *
+ * See: C23 7.29.3.1.
+ */
+[[doc(asctime)]];
+
+/**
+ * Formats a broken-down time as `asctime` does, into the caller's buffer instead of a static one. Earlier editions of
+ * POSIX defined it, POSIX.1-2008 marked it obsolescent and POSIX.1-2024 removed it; glibc keeps it. Prefer `strftime`.
+ *
+ * Parameters:
+ * - `timeptr`: the time.
+ * - `buf`: room for at least 26 bytes.
+ *
+ * Returns:
+ * - `char *`: `buf`, or null on failure.
+ *
+ * Cost:
+ * O(1): a fixed format of 26 bytes.
+ *
+ * See: glibc's time.h.
+ */
+[[doc(asctime_r), optional]];
+
+/**
+ * Formats a calendar time as local time, as `asctime(localtime(timer))` does. C23 marks `ctime` deprecated: use
+ * `localtime` and `strftime`. It shares the static buffer of `asctime`.
+ *
+ * Parameters:
+ * - `timer`: the calendar time.
+ *
+ * Returns:
+ * - `char *`: the text, or null on failure.
+ *
+ * Cost:
+ * What `localtime` costs, then the format.
+ *
+ * See: C23 7.29.3.2.
+ */
+[[doc(ctime)]];
+
+/**
+ * Formats a calendar time as local time as `ctime` does, into the caller's buffer instead of a static one. Earlier
+ * editions of POSIX defined it, POSIX.1-2008 marked it obsolescent and POSIX.1-2024 removed it; glibc keeps it. Prefer
+ * `localtime_r` and `strftime`.
+ *
+ * Parameters:
+ * - `timer`: the calendar time.
+ * - `buf`: room for at least 26 bytes.
+ *
+ * Returns:
+ * - `char *`: `buf`, or null on failure.
+ *
+ * Cost:
+ * What `localtime_r` costs, then the format.
+ *
+ * See: glibc's time.h.
+ */
+[[doc(ctime_r), optional]];
+
+/**
+ * Formats a broken-down time as text by a format. Each conversion, such as `%Y` for the year or `%H` for the hour,
+ * becomes its text, by the current locale; other characters are copied.
+ *
+ * Parameters:
+ * - `s`: where the text goes.
+ * - `maxsize`: the room at `s`, in bytes, the null byte included.
+ * - `format`: the format.
+ * - `timeptr`: the time, with the fields that the conversions read in range.
+ *
+ * Returns:
+ * - `size_t`: the bytes written, the null byte not counted; 0 when the text and its null byte do not fit, and then `s`
+ *   holds no defined text.
+ *
+ * Cost:
+ * O(n) in the bytes written, by the C library; a conversion that needs the time zone may read its rules.
+ *
+ * See: C23 7.29.3.5.
+ */
+[[doc(strftime)]];
+
+/**
+ * Formats a broken-down time as `strftime` does, by the locale `locale` instead of the current one.
+ *
+ * Parameters:
+ * - `s`: where the text goes.
+ * - `maxsize`: the room at `s`, in bytes, the null byte included.
+ * - `format`: the format.
+ * - `timeptr`: the time, with the fields that the conversions read in range.
+ * - `locale`: the locale to format by.
+ *
+ * Returns:
+ * - `size_t`: the bytes written, the null byte not counted; 0 when the text and its null byte do not fit, and then `s`
+ *   holds no defined text.
+ *
+ * Cost:
+ * O(n) in the bytes written, by the C library; a conversion that needs the time zone may read its rules.
+ *
+ * See: POSIX.1-2024, strftime_l.
+ */
+[[doc(strftime_l), optional]];
+
+/**
+ * Converts a calendar time to a broken-down time in UTC. `gmtime` returns a static object, which the next call of
+ * `gmtime` or `localtime` may overwrite. `gmtime_r` fills the caller's object instead.
+ *
+ * Parameters:
+ * - `timer`: the calendar time.
+ * - `buf`: in `gmtime_r`, the object to fill.
+ *
+ * Returns:
+ * - `struct tm *`, `struct tm *`: the broken-down time, `buf` for `gmtime_r`; null when the time cannot be converted,
+ *   as when the year does not fit in an `int`.
+ *
+ * Cost:
+ * O(1): arithmetic on the seconds, with no time zone.
+ *
+ * See: C23 7.29.3.3.
+ */
+[[doc(gmtime, gmtime_r)]];
+
+/**
+ * Converts a calendar time to a broken-down local time, by the time zone of `TZ`. `localtime` returns a static object,
+ * which the next call of `gmtime` or `localtime` may overwrite. `localtime_r` fills the caller's object instead.
+ *
+ * Parameters:
+ * - `timer`: the calendar time.
+ * - `buf`: in `localtime_r`, the object to fill.
+ *
+ * Returns:
+ * - `struct tm *`, `struct tm *`: the broken-down time, `buf` for `localtime_r`; null on failure.
+ *
+ * Cost:
+ * C23 sets no bound; the C library decides. glibc reads the time zone's rules, from a file on first use.
+ *
+ * See: C23 7.29.3.4.
+ */
+[[doc(localtime, localtime_r)]];
+
+/**
+ * A broken-down time: a date and a time of day in fields, as `gmtime` and `localtime` fill it and `mktime` reads it.
+ * The fields count from 0, except `tm_mday`, which counts from 1.
+ *
+ * See: C23 7.29.1; POSIX.1-2024, time.h.
+ */
+[[doc(struct tm)]];
+
+[[doc(struct tm.tm_sec)]];    // The seconds after the minute, 0 to 60; 60 allows a leap second. See: C23 7.29.1.
+
+[[doc(struct tm.tm_min)]];    // The minutes after the hour, 0 to 59. See: C23 7.29.1.
+
+[[doc(struct tm.tm_hour)]];    // The hours since midnight, 0 to 23. See: C23 7.29.1.
+
+[[doc(struct tm.tm_mday)]];    // The day of the month, 1 to 31. See: C23 7.29.1.
+
+[[doc(struct tm.tm_mon)]];    // The months since January, 0 to 11. See: C23 7.29.1.
+
+[[doc(struct tm.tm_year)]];    // The years since 1900: 2024 is 124. See: C23 7.29.1.
+
+[[doc(struct tm.tm_wday)]];    // The days since Sunday, 0 to 6. See: C23 7.29.1.
+
+[[doc(struct tm.tm_yday)]];    // The days since January 1, 0 to 365. See: C23 7.29.1.
+
+/**
+ * Whether daylight saving time is in effect: positive for yes, 0 for no. Passed to `mktime`, a negative value asks it
+ * to find out.
+ *
+ * See: C23 7.29.1.
+ */
+[[doc(struct tm.tm_isdst)]];
+
+/**
+ * The offset of the time from UTC, in seconds east of it. See: POSIX.1-2024, time.h.
+ */
+[[doc(struct tm.tm_gmtoff), optional]];
+
+/**
+ * The abbreviation of the time zone, such as `"CET"`. It points into the C library's data, which a later change of `TZ`
+ * may invalidate.
+ *
+ * See: POSIX.1-2024, time.h.
+ */
+[[doc(struct tm.tm_zone), optional]];
+
+/**
+ * A time as whole seconds and nanoseconds: a calendar time from `timespec_get`, or a duration, as `nanosleep` takes
+ * one.
+ *
+ * See: C23 7.29.1.
+ */
+[[doc(struct timespec)]];
+
+[[doc(struct timespec.tv_sec)]];    // The whole seconds, at least 0. See: C23 7.29.1.
+
+[[doc(struct timespec.tv_nsec)]];    // The nanoseconds, 0 to 999,999,999. See: C23 7.29.1.
+
+/**
+ * A timer's setting: when it first expires and the period after that.
+ *
+ * See: POSIX.1-2024, time.h.
+ */
+[[doc(struct itimerspec), optional]];
+
+/**
+ * The period after the first expiry; zero for a timer that fires once. See: POSIX.1-2024, time.h.
+ */
+[[doc(struct itimerspec.it_interval), optional]];
+
+/**
+ * The time until the next expiry; zero for a stopped timer. See: POSIX.1-2024, time.h.
+ */
+[[doc(struct itimerspec.it_value), optional]];
+
+/**
+ * The clocks that `clock_gettime`, `clock_nanosleep` and `timer_create` take, each a `clockid_t` constant. POSIX
+ * defines the first four; the others are Linux's.
+ *
+ * `CLOCK_REALTIME`: the time of day, as seconds since the Epoch. Setting the system time moves it, also backwards.
+ *
+ * `CLOCK_MONOTONIC`: the time since a point in the past; it never jumps backwards, so it measures intervals. On Linux
+ * it stops while the system is suspended.
+ *
+ * `CLOCK_PROCESS_CPUTIME_ID`: the processor time of the calling process.
+ *
+ * `CLOCK_THREAD_CPUTIME_ID`: the processor time of the calling thread.
+ *
+ * `CLOCK_MONOTONIC_RAW`: as `CLOCK_MONOTONIC`, without the adjustments of NTP to its rate.
+ *
+ * `CLOCK_REALTIME_COARSE` and `CLOCK_MONOTONIC_COARSE`: as their plain clocks, faster to read and coarser.
+ *
+ * `CLOCK_BOOTTIME`: as `CLOCK_MONOTONIC`, counting the time the system was suspended too.
+ *
+ * `CLOCK_REALTIME_ALARM` and `CLOCK_BOOTTIME_ALARM`: as their plain clocks, for timers that wake a suspended system.
+ *
+ * `CLOCK_TAI`: International Atomic Time, which counts leap seconds.
+ *
+ * See: POSIX.1-2024, time.h; Linux's clock_gettime.
+ */
+[[doc(CLOCK_REALTIME, CLOCK_MONOTONIC, CLOCK_PROCESS_CPUTIME_ID, CLOCK_THREAD_CPUTIME_ID, CLOCK_MONOTONIC_RAW,
+      CLOCK_REALTIME_COARSE, CLOCK_MONOTONIC_COARSE, CLOCK_BOOTTIME, CLOCK_REALTIME_ALARM, CLOCK_BOOTTIME_ALARM,
+      CLOCK_TAI), optional]];
+
+/**
+ * A flag of `clock_nanosleep` and `timer_settime`: the time given is an absolute time of the clock, not an interval
+ * from now.
+ *
+ * See: POSIX.1-2024, time.h.
+ */
+[[doc(TIMER_ABSTIME), optional]];
+
+[[doc(clockid_t), optional]];    // The type of a clock's ID, as `CLOCK_MONOTONIC`. See: POSIX.1-2024, sys/types.h.
+
+[[doc(timer_t), optional]];    // The type of a timer's ID, as `timer_create` gives it. See: POSIX.1-2024, sys/types.h.
+
+/**
+ * Reads a clock.
+ *
+ * Parameters:
+ * - `clock_id`: the clock, such as `CLOCK_MONOTONIC`.
+ * - `tp`: where the time goes.
+ *
+ * Returns:
+ * - `int`: 0, or -1 with `errno` set: `EINVAL` for a clock the system does not have.
+ *
+ * Cost:
+ * The C library and the kernel decide. glibc reads `CLOCK_REALTIME`, `CLOCK_MONOTONIC` and their kin without entering
+ * the kernel where the kernel allows; the processor-time clocks take a system call.
+ *
+ * See: POSIX.1-2024, clock_gettime.
+ */
+[[doc(clock_gettime), optional]];
+
+/**
+ * Gives the resolution of a clock: the smallest step between two of its times.
+ *
+ * Parameters:
+ * - `clock_id`: the clock.
+ * - `res`: where the resolution goes, or null to only test the clock.
+ *
+ * Returns:
+ * - `int`: 0, or -1 with `errno` set.
+ *
+ * Cost:
+ * The C library and the kernel decide.
+ *
+ * See: POSIX.1-2024, clock_getres.
+ */
+[[doc(clock_getres), optional]];
+
+/**
+ * Sets a clock, which needs privileges. Only some clocks can be set, such as `CLOCK_REALTIME`.
+ *
+ * Parameters:
+ * - `clock_id`: the clock.
+ * - `tp`: the new time.
+ *
+ * Returns:
+ * - `int`: 0, or -1 with `errno` set: `EPERM` without the privilege, `EINVAL` for a clock that cannot be set.
+ *
+ * Cost:
+ * A system call, which the kernel decides.
+ *
+ * See: POSIX.1-2024, clock_settime.
+ */
+[[doc(clock_settime), optional]];
+
+/**
+ * Gives the ID of a process's processor-time clock, for `clock_gettime`.
+ *
+ * Parameters:
+ * - `pid`: the process, or 0 for the calling one.
+ * - `clock_id`: where the ID goes.
+ *
+ * Returns:
+ * - `int`: 0, or an error number, such as `ESRCH` when no process has that ID; it does not set `errno`.
+ *
+ * Cost:
+ * The C library and the kernel decide.
+ *
+ * See: POSIX.1-2024, clock_getcpuclockid.
+ */
+[[doc(clock_getcpuclockid), optional]];
+
+/**
+ * Suspends the calling thread for an interval, or until an absolute time, of a clock.
+ *
+ * Parameters:
+ * - `clock_id`: the clock to measure by.
+ * - `flags`: 0 for an interval, `TIMER_ABSTIME` for an absolute time.
+ * - `rqtp`: the interval or the time.
+ * - `rmtp`: for an interval, where the time left goes when a signal interrupts the sleep; may be null.
+ *
+ * Returns:
+ * - `int`: 0, or an error number, such as `EINTR` when a signal interrupted the sleep; it does not set `errno`.
+ *
+ * Cost:
+ * At least the time asked; the kernel decides how much longer.
+ *
+ * See: POSIX.1-2024, clock_nanosleep.
+ */
+[[doc(clock_nanosleep), optional]];
+
+/**
+ * Suspends the calling thread for an interval.
+ *
+ * Parameters:
+ * - `rqtp`: the interval; its `tv_nsec` must be below one billion.
+ * - `rmtp`: where the time left goes when a signal interrupts the sleep; may be null.
+ *
+ * Returns:
+ * - `int`: 0, or -1 with `errno` set: `EINTR` when a signal interrupted the sleep.
+ *
+ * Cost:
+ * At least the time asked; the kernel decides how much longer.
+ *
+ * See: POSIX.1-2024, nanosleep.
+ */
+[[doc(nanosleep), optional]];
+
+/**
+ * Creates a timer of a clock. The timer starts disarmed; `timer_settime` arms it.
+ *
+ * Parameters:
+ * - `clockid`: the clock it measures by.
+ * - `evp`: how it reports an expiry, or null for the signal `SIGALRM`.
+ * - `timerid`: where its ID goes.
+ *
+ * Returns:
+ * - `int`: 0, or -1 with `errno` set.
+ *
+ * Cost:
+ * A system call, which the kernel decides.
+ *
+ * See: POSIX.1-2024, timer_create.
+ */
+[[doc(timer_create), optional]];
+
+/**
+ * Deletes a timer, disarming it first.
+ *
+ * Parameters:
+ * - `timerid`: the timer.
+ *
+ * Returns:
+ * - `int`: 0, or -1 with `errno` set.
+ *
+ * Cost:
+ * A system call, which the kernel decides.
+ *
+ * See: POSIX.1-2024, timer_delete.
+ */
+[[doc(timer_delete), optional]];
+
+/**
+ * Arms or disarms a timer.
+ *
+ * Parameters:
+ * - `timerid`: the timer.
+ * - `flags`: 0 when `value->it_value` is an interval from now, `TIMER_ABSTIME` when it is a time of the timer's clock.
+ * - `value`: the first expiry, zero to disarm, and the period after it, zero for one expiry.
+ * - `ovalue`: where the previous setting goes, or null.
+ *
+ * Returns:
+ * - `int`: 0, or -1 with `errno` set.
+ *
+ * Cost:
+ * A system call, which the kernel decides.
+ *
+ * See: POSIX.1-2024, timer_settime.
+ */
+[[doc(timer_settime), optional]];
+
+/**
+ * Reads a timer's setting: the time until its next expiry and its period.
+ *
+ * Parameters:
+ * - `timerid`: the timer.
+ * - `value`: where the setting goes.
+ *
+ * Returns:
+ * - `int`: 0, or -1 with `errno` set.
+ *
+ * Cost:
+ * A system call, which the kernel decides.
+ *
+ * See: POSIX.1-2024, timer_gettime.
+ */
+[[doc(timer_gettime), optional]];
+
+/**
+ * Counts the expiries of a timer that its last signal stood for beyond the first, since a timer's pending signal is not
+ * queued again.
+ *
+ * Parameters:
+ * - `timerid`: the timer.
+ *
+ * Returns:
+ * - `int`: the count, or -1 with `errno` set.
+ *
+ * Cost:
+ * A system call, which the kernel decides.
+ *
+ * See: POSIX.1-2024, timer_getoverrun.
+ */
+[[doc(timer_getoverrun), optional]];
+
+/**
+ * Sets `tzname`, `timezone` and `daylight` from the environment variable `TZ`, or from the system's time zone when `TZ`
+ * is not set. `localtime`, `mktime`, `ctime` and `strftime` do this themselves.
+ *
+ * Cost:
+ * The C library decides; glibc reads the time zone's file when `TZ` changed since the last call.
+ *
+ * See: POSIX.1-2024, tzset.
+ */
+[[doc(tzset), optional]];
+
+/**
+ * The abbreviations of the time zone, as `tzset` sets them: `tzname[0]` for standard time and `tzname[1]` for daylight
+ * saving time.
+ *
+ * See: POSIX.1-2024, tzset.
+ */
+[[doc(tzname), optional]];
+
+/**
+ * The offset of the time zone's standard time from UTC, in seconds west of it, as `tzset` sets it.
+ *
+ * See: POSIX.1-2024, tzset.
+ */
+[[doc(timezone), optional]];
+
+/**
+ * Nonzero when the time zone has rules for daylight saving time, as `tzset` sets it; it does not say whether that time
+ * is in effect now.
+ *
+ * See: POSIX.1-2024, tzset.
+ */
+[[doc(daylight), optional]];
+
+/**
+ * Counts the days of a year of the Gregorian calendar: 366 in a leap year, else 365. It is not in POSIX.
+ *
+ * Parameters:
+ * - `year`: the year, as 2024.
+ *
+ * Returns:
+ * - `int`: 365 or 366.
+ *
+ * Cost:
+ * A few divisions.
+ *
+ * See: glibc's time.h.
+ */
+[[doc(dysize), optional]];

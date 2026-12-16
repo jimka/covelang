@@ -25,3 +25,2103 @@ It passes on:
 ```cove
 export c "stdlib.h";
 ```
+
+## <a id="EXIT_SUCCESS-EXIT_FAILURE"></a>`EXIT_SUCCESS, EXIT_FAILURE`
+
+```cove
+[[doc(EXIT_SUCCESS, EXIT_FAILURE)]];
+```
+
+The statuses for `exit`, `quick_exit` and `_Exit`, and for `return` from `main`: `EXIT_SUCCESS` reports success, as 0
+does, and `EXIT_FAILURE` reports failure. Each is an `int` constant.
+
+See: C23 7.24.
+
+[lib/std/libc/stdlib.cove:33](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L33)
+
+## <a id="MB_CUR_MAX"></a>`MB_CUR_MAX`
+
+```cove
+[[doc(MB_CUR_MAX)]];
+```
+
+The most bytes one character takes in the current locale's multibyte encoding, as a `size_t`: 1 in the C locale, and
+more in a UTF-8 locale. It is not a constant: it changes with the locale. It is never more than `MB_LEN_MAX`.
+
+See: C23 7.24.
+
+[lib/std/libc/stdlib.cove:41](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L41)
+
+## <a id="RAND_MAX"></a>`RAND_MAX`
+
+```cove
+[[doc(RAND_MAX)]];
+```
+
+The largest value `rand` returns, an `int` constant of at least 32767. The C library decides its value.
+
+See: C23 7.24.
+
+[lib/std/libc/stdlib.cove:48](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L48)
+
+## <a id="div_t-ldiv_t-lldiv_t"></a>`div_t, ldiv_t, lldiv_t`
+
+```cove
+[[doc(div_t, ldiv_t, lldiv_t)]];
+```
+
+The results of `div`, `ldiv` and `lldiv`: a quotient and a remainder, of `int`, `long` and `long long`. C23 leaves
+the order of the two members to the implementation.
+
+See: C23 7.24.
+
+[lib/std/libc/stdlib.cove:56](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L56)
+
+## <a id="div_t.quot-ldiv_t.quot-lldiv_t.quot"></a>`div_t.quot, ldiv_t.quot, lldiv_t.quot`
+
+```cove
+[[doc(div_t.quot, ldiv_t.quot, lldiv_t.quot)]];
+```
+
+The quotient, rounded toward zero. See: C23 7.24.6.2.
+
+[lib/std/libc/stdlib.cove:58](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L58)
+
+## <a id="div_t.rem-ldiv_t.rem-lldiv_t.rem"></a>`div_t.rem, ldiv_t.rem, lldiv_t.rem`
+
+```cove
+[[doc(div_t.rem, ldiv_t.rem, lldiv_t.rem)]];
+```
+
+The remainder, with the sign of the dividend. See: C23 7.24.6.2.
+
+[lib/std/libc/stdlib.cove:60](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L60)
+
+## <a id="abs-labs-llabs"></a>`abs, labs, llabs`
+
+```cove
+[[doc(abs, labs, llabs)]];
+```
+
+Gives the absolute value of an integer. `labs` and `llabs` do the same for `long` and `long long`. The absolute value
+of the most negative value, as `INT_MIN`, does not fit, and that is undefined behavior.
+
+Parameters:
+
+- `j`: the value.
+
+Returns:
+
+- `int`, `long`, `long long`: its absolute value.
+
+Cost:  
+A few instructions.
+
+See: C23 7.24.6.1.
+
+[lib/std/libc/stdlib.cove:77](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L77)
+
+## <a id="div-ldiv-lldiv"></a>`div, ldiv, lldiv`
+
+```cove
+[[doc(div, ldiv, lldiv)]];
+```
+
+Divides two integers and gives the quotient and the remainder together. The quotient is rounded toward zero, so
+`numer` equals `quot * denom + rem`. `ldiv` and `lldiv` do the same for `long` and `long long`. A result that does
+not fit, as for a division by 0, is undefined behavior.
+
+Parameters:
+
+- `numer`: the dividend.
+- `denom`: the divisor.
+
+Returns:
+
+- `div_t`, `ldiv_t`, `lldiv_t`: the quotient and the remainder.
+
+Cost:  
+One division.
+
+See: C23 7.24.6.2.
+
+[lib/std/libc/stdlib.cove:96](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L96)
+
+## <a id="atoi-atol-atoll"></a>`atoi, atol, atoll`
+
+```cove
+[[doc(atoi, atol, atoll)]];
+```
+
+Converts the start of a string to an integer in base 10, as `strtol` does, but reports no error: a value that does
+not fit is undefined behavior, and text with no number gives 0. `atol` and `atoll` give `long` and `long long`.
+
+Parameters:
+
+- `nptr`: the string.
+
+Returns:
+
+- `int`, `long`, `long long`: the value.
+
+Cost:  
+O(n) in the bytes read.
+
+See: C23 7.24.1.2.
+
+[lib/std/libc/stdlib.cove:113](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L113)
+
+## <a id="atof"></a>`atof`
+
+```cove
+[[doc(atof)]];
+```
+
+Converts the start of a string to a `double`, as `strtod` does, but reports no error: a value that does not fit is
+undefined behavior.
+
+Parameters:
+
+- `nptr`: the string.
+
+Returns:
+
+- `double`: the value.
+
+Cost:  
+O(n) in the bytes read; the C library decides the cost of each.
+
+See: C23 7.24.1.1.
+
+[lib/std/libc/stdlib.cove:130](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L130)
+
+## <a id="strtol-strtoll"></a>`strtol, strtoll`
+
+```cove
+[[doc(strtol, strtoll)]];
+```
+
+Converts the start of a string to a signed integer. It skips white space, takes an optional sign, then the longest
+run of digits in the base. With base 0 the prefix decides: `0x` for 16, `0b` for 2, `0` for 8, else 10. `strtoll`
+gives `long long`.
+
+Parameters:
+
+- `nptr`: the string.
+- `endptr`: where to store the first byte after the number, or `nptr` when there is none; may be null.
+- `base`: 2 to 36, or 0 for the prefix's base.
+
+Returns:
+
+- `long`, `long long`: the value; 0 when no number is there. A value that does not fit gives the type's
+largest or smallest value and sets `errno` to `ERANGE`.
+
+Cost:  
+O(n) in the bytes read.
+
+See: C23 7.24.1.7.
+
+[lib/std/libc/stdlib.cove:151](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L151)
+
+## <a id="strtoq"></a>`strtoq`
+
+```cove
+[[doc(strtoq), optional]];
+```
+
+BSD's name for `strtoll`: converts the start of a string to a `long long`, as `strtoll` does.
+
+Parameters:
+
+- `nptr`: the string.
+- `endptr`: where to store the first byte after the number, or `nptr` when there is none; may be null.
+- `base`: 2 to 36, or 0 for the prefix's base.
+
+Returns:
+
+- `long long`: the value; 0 when no number is there. A value that does not fit gives the type's largest or smallest
+value and sets `errno` to `ERANGE`.
+
+Cost:  
+O(n) in the bytes read.
+
+See: glibc's stdlib.h.
+
+[lib/std/libc/stdlib.cove:170](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L170)
+
+## <a id="strtoul-strtoull"></a>`strtoul, strtoull`
+
+```cove
+[[doc(strtoul, strtoull)]];
+```
+
+Converts the start of a string to an unsigned integer, as `strtol` reads it. A minus sign negates the value in the
+unsigned type, so `"-1"` gives the largest value. `strtoull` gives `unsigned long long`.
+
+Parameters:
+
+- `nptr`: the string.
+- `endptr`: where to store the first byte after the number, or `nptr` when there is none; may be null.
+- `base`: 2 to 36, or 0 for the prefix's base.
+
+Returns:
+
+- `unsigned long`, `unsigned long long`: the value; 0 when no number is there. A value that does not fit gives the
+type's largest value and sets `errno` to `ERANGE`.
+
+Cost:  
+O(n) in the bytes read.
+
+See: C23 7.24.1.7.
+
+[lib/std/libc/stdlib.cove:190](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L190)
+
+## <a id="strtouq"></a>`strtouq`
+
+```cove
+[[doc(strtouq), optional]];
+```
+
+BSD's name for `strtoull`: converts the start of a string to an `unsigned long long`, as `strtoull` does.
+
+Parameters:
+
+- `nptr`: the string.
+- `endptr`: where to store the first byte after the number, or `nptr` when there is none; may be null.
+- `base`: 2 to 36, or 0 for the prefix's base.
+
+Returns:
+
+- `unsigned long long`: the value; 0 when no number is there. A value that does not fit gives the type's largest
+value and sets `errno` to `ERANGE`.
+
+Cost:  
+O(n) in the bytes read.
+
+See: glibc's stdlib.h.
+
+[lib/std/libc/stdlib.cove:209](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L209)
+
+## <a id="strtod-strtof-strtold"></a>`strtod, strtof, strtold`
+
+```cove
+[[doc(strtod, strtof, strtold)]];
+```
+
+Converts the start of a string to a floating value. It skips white space, then reads a decimal or hexadecimal (`0x`)
+number with an optional exponent, or `INF`, `INFINITY` or `NAN`, in any case. The decimal point is the current
+locale's. `strtof` and `strtold` give `float` and `long double`.
+
+Parameters:
+
+- `nptr`: the string.
+- `endptr`: where to store the first byte after the number, or `nptr` when there is none; may be null.
+
+Returns:
+
+- `double`, `float`, `long double`: the value, rounded; 0 when no number is there. A value too large gives
+`HUGE_VAL`, `HUGE_VALF` or `HUGE_VALL` with its sign and sets `errno` to `ERANGE`; a value too small may set it
+too.
+
+Cost:  
+O(n) in the bytes read; the C library decides the cost of each.
+
+See: C23 7.24.1.5.
+
+[lib/std/libc/stdlib.cove:230](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L230)
+
+## <a id="strfromd-strfromf-strfroml"></a>`strfromd, strfromf, strfroml`
+
+```cove
+[[doc(strfromd, strfromf, strfroml)]];
+```
+
+Writes a floating value as text by a format that holds one conversion, as `snprintf` does. `strfromf` and `strfroml`
+take `float` and `long double`.
+
+Parameters:
+
+- `s`: where the text goes; may be null when `n` is 0.
+- `n`: the room at `s`, the null byte included.
+- `format`: `%`, an optional `.` and precision, and one of `a`, `A`, `e`, `E`, `f`, `F`, `g` and `G`.
+- `fp`: the value.
+
+Returns:
+
+- `int`, `int`, `int`: the length of the whole text, the null byte not counted, even when it did not fit.
+
+Cost:  
+O(n) in the bytes written; the C library decides the cost of each.
+
+See: C23 7.24.1.3.
+
+[lib/std/libc/stdlib.cove:250](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L250)
+
+## <a id="malloc"></a>`malloc`
+
+```cove
+[[doc(malloc)]];
+```
+
+Allocates a block of `size` bytes, aligned for any type of that size, and leaves its contents unset. Free it with
+`free`. For a size of 0 the C library decides between null and a block that must not be used; glibc gives a block.
+
+Parameters:
+
+- `size`: the bytes to allocate.
+
+Returns:
+
+- `void *`: the block, or null when no memory is left.
+
+Cost:  
+The C library decides; glibc takes a free block from its lists, or asks the kernel for more memory.
+
+See: C23 7.24.3.6.
+
+[lib/std/libc/stdlib.cove:267](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L267)
+
+## <a id="calloc"></a>`calloc`
+
+```cove
+[[doc(calloc)]];
+```
+
+Allocates a block for an array of `nmemb` elements, each `size` bytes long, with every byte 0. Free it with `free`.
+
+Parameters:
+
+- `nmemb`: the number of elements.
+- `size`: the bytes of each element.
+
+Returns:
+
+- `void *`: the block, or null when no memory is left or `nmemb * size` does not fit in a `size_t`.
+
+Cost:  
+What `malloc` costs, and O(n) to clear the bytes unless the memory came from the kernel already zeroed.
+
+See: C23 7.24.3.2.
+
+[lib/std/libc/stdlib.cove:284](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L284)
+
+## <a id="realloc"></a>`realloc`
+
+```cove
+[[doc(realloc)]];
+```
+
+Changes the size of a block from `malloc`, `calloc` or `realloc`. It keeps the contents up to the smaller of the two
+sizes, and may move the block. On success the old block is freed; on failure it is left as it was. A size of 0 is
+undefined behavior in C23.
+
+Parameters:
+
+- `ptr`: the block, or null to allocate as `malloc` does.
+- `size`: the new size, in bytes.
+
+Returns:
+
+- `void *`: the block, maybe moved, or null when no memory is left.
+
+Cost:  
+The C library decides: in place when the block can grow or shrink there, else an allocation and a copy of the
+contents.
+
+See: C23 7.24.3.7.
+
+[lib/std/libc/stdlib.cove:304](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L304)
+
+## <a id="free"></a>`free`
+
+```cove
+[[doc(free)]];
+```
+
+Frees a block from `malloc`, `calloc`, `realloc` or `aligned_alloc`. The block must not be used, or freed again,
+after this.
+
+Parameters:
+
+- `ptr`: the block, or null, which does nothing.
+
+Cost:  
+The C library decides; glibc puts the block on its lists, and may give memory back to the kernel.
+
+See: C23 7.24.3.3.
+
+[lib/std/libc/stdlib.cove:318](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L318)
+
+## <a id="aligned_alloc"></a>`aligned_alloc`
+
+```cove
+[[doc(aligned_alloc)]];
+```
+
+Allocates a block of `size` bytes aligned to `alignment`, with contents unset. Free it with `free`.
+
+Parameters:
+
+- `alignment`: the alignment, a power of two that the C library supports; another value fails.
+- `size`: the bytes to allocate.
+
+Returns:
+
+- `void *`: the block, or null on failure.
+
+Cost:  
+What `malloc` costs, and some memory lost to the alignment.
+
+See: C23 7.24.3.1.
+
+[lib/std/libc/stdlib.cove:335](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L335)
+
+## <a id="exit"></a>`exit`
+
+```cove
+[[doc(exit)]];
+```
+
+Ends the program normally. It calls the functions that `atexit` registered, the last registered first, flushes and
+closes every stream, and removes the files of `tmpfile`. It does not return.
+
+Parameters:
+
+- `status`: the status for the host: 0 or `EXIT_SUCCESS` for success, `EXIT_FAILURE` for failure. A shell sees its
+low 8 bits.
+
+Cost:  
+The registered functions and the flushes, then the system call that ends the process.
+
+See: C23 7.24.4.4.
+
+[lib/std/libc/stdlib.cove:350](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L350)
+
+## <a id="_Exit"></a>`_Exit`
+
+```cove
+[[doc(_Exit)]];
+```
+
+Ends the program at once: no function of `atexit` or `at_quick_exit` and no signal handler runs. glibc flushes no
+stream, so buffered output is lost. It does not return.
+
+Parameters:
+
+- `status`: the status for the host, as for `exit`.
+
+Cost:  
+The system call that ends the process.
+
+See: C23 7.24.4.5.
+
+[lib/std/libc/stdlib.cove:364](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L364)
+
+## <a id="quick_exit"></a>`quick_exit`
+
+```cove
+[[doc(quick_exit)]];
+```
+
+Ends the program after calling only the functions that `at_quick_exit` registered, the last registered first, then as
+`_Exit` does: streams are not flushed. It does not return.
+
+Parameters:
+
+- `status`: the status for the host, as for `exit`.
+
+Cost:  
+The registered functions, then the system call that ends the process.
+
+See: C23 7.24.4.7.
+
+[lib/std/libc/stdlib.cove:378](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L378)
+
+## <a id="abort"></a>`abort`
+
+```cove
+[[doc(abort)]];
+```
+
+Ends the program abnormally by raising `SIGABRT`, unless a handler catches the signal and does not return. No
+function of `atexit` runs, and glibc flushes no stream. It does not return. A failed `assert` calls it.
+
+Cost:  
+Raising the signal, then the end of the process, which may write a core dump.
+
+See: C23 7.24.4.1.
+
+[lib/std/libc/stdlib.cove:389](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L389)
+
+## <a id="atexit"></a>`atexit`
+
+```cove
+[[doc(atexit)]];
+```
+
+Registers a function for `exit`, and for a return from `main`, to call. They run in the reverse order of
+registration. C23 promises room for at least 32.
+
+Parameters:
+
+- `func`: the function, which takes nothing and returns nothing.
+
+Returns:
+
+- `int`: 0 on success, nonzero when it could not be registered.
+
+Cost:  
+Constant, apart from an allocation when glibc's table is full.
+
+See: C23 7.24.4.2.
+
+[lib/std/libc/stdlib.cove:406](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L406)
+
+## <a id="at_quick_exit"></a>`at_quick_exit`
+
+```cove
+[[doc(at_quick_exit)]];
+```
+
+Registers a function for `quick_exit` to call. They run in the reverse order of registration. C23 promises room for
+at least 32.
+
+Parameters:
+
+- `func`: the function, which takes nothing and returns nothing.
+
+Returns:
+
+- `int`: 0 on success, nonzero when it could not be registered.
+
+Cost:  
+Constant, apart from an allocation when glibc's table is full.
+
+See: C23 7.24.4.3.
+
+[lib/std/libc/stdlib.cove:423](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L423)
+
+## <a id="getenv"></a>`getenv`
+
+```cove
+[[doc(getenv)]];
+```
+
+Looks up a variable of the environment by name, such as `"HOME"`. The text must not be changed, and a later `getenv`,
+`setenv`, `putenv` or `unsetenv` may invalidate it.
+
+Parameters:
+
+- `name`: the variable's name.
+
+Returns:
+
+- `char *`: the variable's value, or null when it is not set.
+
+Cost:  
+O(n) in the size of the environment, which it searches from the start.
+
+See: C23 7.24.4.6.
+
+[lib/std/libc/stdlib.cove:440](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L440)
+
+## <a id="system"></a>`system`
+
+```cove
+[[doc(system)]];
+```
+
+Runs a command through the system's command processor: on POSIX systems, `/bin/sh -c command`, waiting until it ends.
+
+Parameters:
+
+- `string`: the command, or null to ask whether a command processor exists.
+
+Returns:
+
+- `int`: for null, nonzero when a command processor exists. Otherwise, on POSIX systems, the shell's status as
+`waitpid` reports it, which `WIFEXITED` and `WEXITSTATUS` read, or -1 when no process could be started.
+
+Cost:  
+A new process for the shell, and the command's own time.
+
+See: C23 7.24.4.8; POSIX.1-2024, system.
+
+[lib/std/libc/stdlib.cove:457](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L457)
+
+## <a id="rand"></a>`rand`
+
+```cove
+[[doc(rand)]];
+```
+
+Gives the next number of a pseudo-random sequence, from 0 to `RAND_MAX`. The sequence starts as if `srand(1)` was
+called, and the C library decides its quality. It is not for cryptography.
+
+Returns:
+
+- `int`: the number.
+
+Cost:  
+Constant: a few arithmetic steps, and in glibc a lock.
+
+See: C23 7.24.2.1.
+
+[lib/std/libc/stdlib.cove:471](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L471)
+
+## <a id="srand"></a>`srand`
+
+```cove
+[[doc(srand)]];
+```
+
+Starts the sequence of `rand` again from a seed. The same seed gives the same sequence.
+
+Parameters:
+
+- `seed`: the seed.
+
+Cost:  
+The C library decides; glibc fills and stirs a small table of state.
+
+See: C23 7.24.2.2.
+
+[lib/std/libc/stdlib.cove:484](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L484)
+
+## <a id="qsort"></a>`qsort`
+
+```cove
+[[doc(qsort)]];
+```
+
+Sorts an array in place, in the order of a comparison function. The sort is not stable: elements that compare equal
+may end in any order.
+
+Parameters:
+
+- `base`: the first element.
+- `nmemb`: the number of elements.
+- `size`: the bytes of each element.
+- `compar`: returns less than 0, 0 or greater than 0 when its first argument sorts before, with or after its second;
+it must be a consistent order.
+
+Cost:  
+C23 sets no bound; the C library decides. It calls `compar` through a pointer for each comparison.
+
+See: C23 7.24.5.2.
+
+[lib/std/libc/stdlib.cove:502](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L502)
+
+## <a id="bsearch"></a>`bsearch`
+
+```cove
+[[doc(bsearch)]];
+```
+
+Searches a sorted array for an element that compares equal to a key. When several do, the C library decides which one
+it finds.
+
+Parameters:
+
+- `key`: the key, passed to `compar` as its first argument.
+- `base`: the first element of the array, sorted in the order of `compar`.
+- `nmemb`: the number of elements.
+- `size`: the bytes of each element.
+- `compar`: returns less than 0, 0 or greater than 0 when the key sorts before, with or after the element.
+
+Returns:
+
+- `void *`: an element equal to the key, or null.
+
+Cost:  
+C23 sets no bound; the C library decides. glibc's binary search calls `compar` O(log n) times.
+
+See: C23 7.24.5.1.
+
+[lib/std/libc/stdlib.cove:523](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L523)
+
+## <a id="mblen"></a>`mblen`
+
+```cove
+[[doc(mblen)]];
+```
+
+Counts the bytes of the multibyte character at `s`, by the current locale.
+
+Parameters:
+
+- `s`: the character, or null to ask whether the encoding keeps a shift state.
+- `n`: the most bytes to look at.
+
+Returns:
+
+- `int`: the bytes of the character; 0 for the null character; -1 when the bytes are not a valid character. For null
+`s`, nonzero when the encoding keeps a shift state.
+
+Cost:  
+O(n) in the bytes looked at, by the C library.
+
+See: C23 7.24.7.1.
+
+[lib/std/libc/stdlib.cove:541](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L541)
+
+## <a id="mbtowc"></a>`mbtowc`
+
+```cove
+[[doc(mbtowc)]];
+```
+
+Converts the multibyte character at `s` to a wide character, by the current locale.
+
+Parameters:
+
+- `pwc`: where the wide character goes, or null.
+- `s`: the character, or null to ask whether the encoding keeps a shift state.
+- `n`: the most bytes to look at.
+
+Returns:
+
+- `int`: the bytes read; 0 for the null character; -1 when the bytes are not a valid character.
+
+Cost:  
+O(n) in the bytes looked at, by the C library.
+
+See: C23 7.24.7.2.
+
+[lib/std/libc/stdlib.cove:559](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L559)
+
+## <a id="wctomb"></a>`wctomb`
+
+```cove
+[[doc(wctomb)]];
+```
+
+Converts a wide character to its multibyte bytes, by the current locale.
+
+Parameters:
+
+- `s`: where the bytes go, with room for `MB_CUR_MAX` of them; or null to ask whether the encoding keeps a shift
+state.
+- `wc`: the wide character.
+
+Returns:
+
+- `int`: the bytes written, or -1 when `wc` has no multibyte form.
+
+Cost:  
+Constant, by the C library.
+
+See: C23 7.24.7.3.
+
+[lib/std/libc/stdlib.cove:577](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L577)
+
+## <a id="mbstowcs"></a>`mbstowcs`
+
+```cove
+[[doc(mbstowcs)]];
+```
+
+Turns a string of multibyte characters into wide characters, by the current locale, stopping at the null character or
+after `n` wide characters.
+
+Parameters:
+
+- `pwcs`: where the wide characters go, or null to only count them.
+- `s`: the multibyte string.
+- `n`: the most wide characters to write.
+
+Returns:
+
+- `size_t`: the wide characters written, the null not counted, or `(size_t)(-1)` when a byte sequence is not valid.
+
+Cost:  
+O(n) in the bytes converted.
+
+See: C23 7.24.8.1.
+
+[lib/std/libc/stdlib.cove:596](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L596)
+
+## <a id="wcstombs"></a>`wcstombs`
+
+```cove
+[[doc(wcstombs)]];
+```
+
+Converts a wide string to a multibyte string, by the current locale, stopping at the null character or before a
+character that would pass `n` bytes.
+
+Parameters:
+
+- `s`: where the bytes go, or null to only count them.
+- `pwcs`: the wide string.
+- `n`: the most bytes to write.
+
+Returns:
+
+- `size_t`: the bytes written, the null not counted, or `(size_t)(-1)` when a wide character has no multibyte form.
+
+Cost:  
+O(n) in the characters converted.
+
+See: C23 7.24.8.2.
+
+[lib/std/libc/stdlib.cove:615](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L615)
+
+## <a id="setenv"></a>`setenv`
+
+```cove
+[[doc(setenv), optional]];
+```
+
+Sets a variable of the environment, which programs started later inherit.
+
+Parameters:
+
+- `envname`: the variable's name; it must not hold `=`.
+- `envval`: the value, which is copied.
+- `overwrite`: 0 to keep a value the variable has already, nonzero to replace it.
+
+Returns:
+
+- `int`: 0, or -1 with `errno` set: `EINVAL` for a bad name, `ENOMEM` when no memory is left.
+
+Cost:  
+O(n) in the size of the environment, and an allocation.
+
+See: POSIX.1-2024, setenv.
+
+[lib/std/libc/stdlib.cove:633](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L633)
+
+## <a id="unsetenv"></a>`unsetenv`
+
+```cove
+[[doc(unsetenv), optional]];
+```
+
+Removes a variable from the environment; a variable that is not set is not an error.
+
+Parameters:
+
+- `name`: the variable's name; it must not hold `=`.
+
+Returns:
+
+- `int`: 0, or -1 with `errno` set to `EINVAL` for a bad name.
+
+Cost:  
+O(n) in the size of the environment.
+
+See: POSIX.1-2024, unsetenv.
+
+[lib/std/libc/stdlib.cove:649](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L649)
+
+## <a id="putenv"></a>`putenv`
+
+```cove
+[[doc(putenv), optional]];
+```
+
+Adds or changes a variable of the environment from a string `"name=value"`. The string itself becomes part of the
+environment, not a copy, so it must stay valid and a later change to it changes the variable.
+
+Parameters:
+
+- `string`: the `"name=value"` text.
+
+Returns:
+
+- `int`: 0, or nonzero with `errno` set.
+
+Cost:  
+O(n) in the size of the environment.
+
+See: POSIX.1-2024, putenv.
+
+[lib/std/libc/stdlib.cove:666](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L666)
+
+## <a id="clearenv"></a>`clearenv`
+
+```cove
+[[doc(clearenv), optional]];
+```
+
+Removes every variable from the environment. It is glibc's, not POSIX's.
+
+Returns:
+
+- `int`: 0, or nonzero on failure.
+
+Cost:  
+Constant: it drops the whole environment at once.
+
+See: glibc's stdlib.h.
+
+[lib/std/libc/stdlib.cove:679](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L679)
+
+## <a id="posix_memalign"></a>`posix_memalign`
+
+```cove
+[[doc(posix_memalign), optional]];
+```
+
+Allocates a block of `size` bytes aligned to `alignment`, and stores it at `*memptr`. Free it with `free`.
+
+Parameters:
+
+- `memptr`: where the block goes.
+- `alignment`: a power of two that is a multiple of `sizeof(void *)`.
+- `size`: the bytes to allocate.
+
+Returns:
+
+- `int`: 0, or an error number, `EINVAL` for a bad alignment or `ENOMEM`; it does not set `errno`.
+
+Cost:  
+What `malloc` costs, and some memory lost to the alignment.
+
+See: POSIX.1-2024, posix_memalign.
+
+[lib/std/libc/stdlib.cove:697](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L697)
+
+## <a id="valloc"></a>`valloc`
+
+```cove
+[[doc(valloc), optional]];
+```
+
+Allocates a block of `size` bytes aligned to the page size. Free it with `free`. It is glibc's; use `aligned_alloc`
+or `posix_memalign`.
+
+Parameters:
+
+- `size`: the bytes to allocate.
+
+Returns:
+
+- `void *`: the block, or null when no memory is left.
+
+Cost:  
+What `malloc` costs, and up to a page lost to the alignment.
+
+See: glibc's stdlib.h.
+
+[lib/std/libc/stdlib.cove:714](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L714)
+
+## <a id="reallocarray"></a>`reallocarray`
+
+```cove
+[[doc(reallocarray), optional]];
+```
+
+Changes the size of a block to `nmemb` elements of `size` bytes, as `realloc` does, but fails when the product does
+not fit in a `size_t` instead of allocating too little.
+
+Parameters:
+
+- `ptr`: the block, or null to allocate.
+- `nmemb`: the number of elements.
+- `size`: the bytes of each element.
+
+Returns:
+
+- `void *`: the block, maybe moved, or null with `errno` set to `ENOMEM`; the old block is then left as it was.
+
+Cost:  
+What `realloc` costs.
+
+See: POSIX.1-2024, reallocarray.
+
+[lib/std/libc/stdlib.cove:733](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L733)
+
+## <a id="alloca"></a>`alloca`
+
+```cove
+[[doc(alloca), optional]];
+```
+
+Allocates `size` bytes on the stack of the calling function. The memory is freed when that function returns, not
+before. Nothing reports a failure: a size too large for the stack crashes the program or corrupts memory.
+
+Parameters:
+
+- `size`: the bytes to allocate.
+
+Returns:
+
+- `void *`: the memory.
+
+Cost:  
+A few instructions that move the stack pointer.
+
+See: glibc's alloca.h.
+
+[lib/std/libc/stdlib.cove:750](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L750)
+
+## <a id="realpath"></a>`realpath`
+
+```cove
+[[doc(realpath), optional]];
+```
+
+Resolves a path to an absolute path with no `.` or `..` component and no symbolic link.
+
+Parameters:
+
+- `file_name`: the path, which must exist.
+- `resolved_name`: where the result goes, with room for `PATH_MAX` bytes; or null to get a new block from `malloc`,
+which the caller frees.
+
+Returns:
+
+- `char *`: the absolute path, or null with `errno` set, as `ENOENT` when a component does not exist.
+
+Cost:  
+A system call or more for each component, which the kernel decides.
+
+See: POSIX.1-2024, realpath.
+
+[lib/std/libc/stdlib.cove:768](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L768)
+
+## <a id="mkstemp-mkstemps"></a>`mkstemp, mkstemps`
+
+```cove
+[[doc(mkstemp, mkstemps), optional]];
+```
+
+Creates a new file with a unique name and opens it for reading and writing, only for its owner. The template's last
+six bytes, `XXXXXX`, are replaced by the name's unique part. `mkstemps` takes a suffix after them, such as `".txt"`.
+
+Parameters:
+
+- `template`: the path, ending in `XXXXXX`; it is changed in place to the file's name.
+- `suffixlen`: in `mkstemps`, the bytes of the suffix after `XXXXXX`.
+
+Returns:
+
+- `int`, `int`: the open file descriptor, or -1 with `errno` set.
+
+Cost:  
+A system call or more, which the kernel decides.
+
+See: POSIX.1-2024, mkstemp; glibc's stdlib.h for `mkstemps`.
+
+[lib/std/libc/stdlib.cove:786](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L786)
+
+## <a id="mkdtemp"></a>`mkdtemp`
+
+```cove
+[[doc(mkdtemp), optional]];
+```
+
+Creates a new directory with a unique name, only for its owner. The template's last six bytes, `XXXXXX`, are replaced
+by the name's unique part.
+
+Parameters:
+
+- `template`: the path, ending in `XXXXXX`; it is changed in place to the directory's name.
+
+Returns:
+
+- `char *`: `template`, or null with `errno` set.
+
+Cost:  
+A system call or more, which the kernel decides.
+
+See: POSIX.1-2024, mkdtemp.
+
+[lib/std/libc/stdlib.cove:803](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L803)
+
+## <a id="mktemp"></a>`mktemp`
+
+```cove
+[[doc(mktemp), optional]];
+```
+
+Replaces the last six bytes of a template, `XXXXXX`, with a name that no file has now. Another process can create
+that file before the caller does, so use `mkstemp` instead. POSIX.1-2024 no longer defines it.
+
+Parameters:
+
+- `template`: the path, ending in `XXXXXX`; it is changed in place.
+
+Returns:
+
+- `char *`: `template`; on failure its first byte is set to the null byte.
+
+Cost:  
+A system call or more, which the kernel decides.
+
+See: glibc's stdlib.h.
+
+[lib/std/libc/stdlib.cove:820](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L820)
+
+## <a id="on_exit"></a>`on_exit`
+
+```cove
+[[doc(on_exit), optional]];
+```
+
+Registers a function for `exit` to call with the exit status and an argument, as `atexit` does. It is glibc's; use
+`atexit`.
+
+Parameters:
+
+- `func`: the function, given the status and `arg`.
+- `arg`: the argument for `func`.
+
+Returns:
+
+- `int`: 0 on success, nonzero when it could not be registered.
+
+Cost:  
+Constant, apart from an allocation when glibc's table is full.
+
+See: glibc's stdlib.h.
+
+[lib/std/libc/stdlib.cove:838](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L838)
+
+## <a id="random"></a>`random`
+
+```cove
+[[doc(random), optional]];
+```
+
+Gives the next number of a pseudo-random sequence, from 0 to 2^31 - 1. `srandom` seeds it; the sequence starts as if
+`srandom(1)` was called. Its quality is better than `rand`'s in some C libraries; glibc's `rand` is this same
+generator. It is not for cryptography.
+
+Returns:
+
+- `long`: the number.
+
+Cost:  
+Constant: a few arithmetic steps, and in glibc a lock.
+
+See: POSIX.1-2024, random.
+
+[lib/std/libc/stdlib.cove:853](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L853)
+
+## <a id="srandom"></a>`srandom`
+
+```cove
+[[doc(srandom), optional]];
+```
+
+Starts the sequence of `random` again from a seed. The same seed gives the same sequence.
+
+Parameters:
+
+- `seed`: the seed.
+
+Cost:  
+The C library decides; glibc fills and stirs its table of state.
+
+See: POSIX.1-2024, initstate.
+
+[lib/std/libc/stdlib.cove:866](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L866)
+
+## <a id="initstate-setstate"></a>`initstate, setstate`
+
+```cove
+[[doc(initstate, setstate), optional]];
+```
+
+Gives `random` a state array of the caller's: `initstate` seeds a new one, and `setstate` switches back to one used
+before. A larger array gives a longer sequence.
+
+Parameters:
+
+- `seed`: in `initstate`, the seed.
+- `state`: the array, which must stay valid while `random` uses it.
+- `size`: in `initstate`, the bytes of the array; at least 8, and 256 gives the best sequence.
+
+Returns:
+
+- `char *`, `char *`: the state array used before, or null on failure.
+
+Cost:  
+O(n) in the size of the array for `initstate`; constant for `setstate`.
+
+See: POSIX.1-2024, initstate.
+
+[lib/std/libc/stdlib.cove:885](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L885)
+
+## <a id="random_r-srandom_r-initstate_r-setstate_r"></a>`random_r, srandom_r, initstate_r, setstate_r`
+
+```cove
+[[doc(random_r, srandom_r, initstate_r, setstate_r), optional]];
+```
+
+glibc's versions of `random`, `srandom`, `initstate` and `setstate` that keep their state in a `struct random_data`
+of the caller's, so that threads need no lock. The `struct random_data` must be zeroed before `initstate_r`.
+
+Parameters:
+
+- `buf`: the generator's state.
+- `result`: in `random_r`, where the number goes.
+- `seed`: in `srandom_r` and `initstate_r`, the seed.
+- `statebuf`: in `initstate_r` and `setstate_r`, the state array.
+- `statelen`: in `initstate_r`, the bytes of the array.
+
+Returns:
+
+- `int`, `int`, `int`, `int`: 0, or -1 with `errno` set.
+
+Cost:  
+As for the functions they stand for, without a lock.
+
+See: glibc's stdlib.h.
+
+[lib/std/libc/stdlib.cove:906](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L906)
+
+## <a id="struct-random_data"></a>`struct random_data`
+
+```cove
+[[doc(struct random_data), optional]];
+```
+
+The state of glibc's `random_r` family. Zero it before `initstate_r`, which sets its members up.
+
+See: glibc's stdlib.h.
+
+[lib/std/libc/stdlib.cove:913](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L913)
+
+## <a id="struct-random_data.fptr-struct-random_data.rptr-struct-random_data.state-struct-random_data.rand_type-struct-random_data.rand_deg-struct-random_data.rand_sep-struct-random_data.end_ptr"></a>`struct random_data.fptr, struct random_data.rptr, struct random_data.state, struct random_data.rand_type, struct random_data.rand_deg, struct random_data.rand_sep, struct random_data.end_ptr`
+
+```cove
+[[doc(struct random_data.fptr, struct random_data.rptr, struct random_data.state, struct random_data.rand_type,
+      struct random_data.rand_deg, struct random_data.rand_sep, struct random_data.end_ptr), optional]];
+```
+
+The members of `struct random_data`, which `initstate_r` and `setstate_r` set and `random_r` advances; a program
+leaves them to those functions. `state` points into the caller's state array and `end_ptr` just past it. `fptr` and
+`rptr` are the two positions the additive generator combines, `rand_sep` apart. `rand_type` picks the generator, by
+the size of the state, and `rand_deg` is the state's length in 32-bit words.
+
+See: glibc's stdlib.h.
+
+[lib/std/libc/stdlib.cove:923](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L923)
+
+## <a id="drand48-erand48"></a>`drand48, erand48`
+
+```cove
+[[doc(drand48, erand48), optional]];
+```
+
+Gives the next number of a pseudo-random sequence of 48 bits, as a `double` from 0 up to but not including 1.
+`drand48` keeps the sequence in its own state; `erand48` in the caller's three `unsigned short`s, which it updates.
+
+Parameters:
+
+- `xsubi`: in `erand48`, the 48 bits of state.
+
+Returns:
+
+- `double`, `double`: the number.
+
+Cost:  
+Constant: a 48-bit multiply and add.
+
+See: POSIX.1-2024, drand48.
+
+[lib/std/libc/stdlib.cove:941](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L941)
+
+## <a id="lrand48-nrand48"></a>`lrand48, nrand48`
+
+```cove
+[[doc(lrand48, nrand48), optional]];
+```
+
+Gives the next number of a pseudo-random sequence of 48 bits, as a `long` from 0 to 2^31 - 1. `lrand48` keeps the
+sequence in its own state; `nrand48` in the caller's three `unsigned short`s, which it updates.
+
+Parameters:
+
+- `xsubi`: in `nrand48`, the 48 bits of state.
+
+Returns:
+
+- `long`, `long`: the number.
+
+Cost:  
+Constant: a 48-bit multiply and add.
+
+See: POSIX.1-2024, drand48.
+
+[lib/std/libc/stdlib.cove:958](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L958)
+
+## <a id="mrand48-jrand48"></a>`mrand48, jrand48`
+
+```cove
+[[doc(mrand48, jrand48), optional]];
+```
+
+Gives the next number of a pseudo-random sequence of 48 bits, as a `long` from -2^31 to 2^31 - 1. `mrand48` keeps the
+sequence in its own state; `jrand48` in the caller's three `unsigned short`s, which it updates.
+
+Parameters:
+
+- `xsubi`: in `jrand48`, the 48 bits of state.
+
+Returns:
+
+- `long`, `long`: the number.
+
+Cost:  
+Constant: a 48-bit multiply and add.
+
+See: POSIX.1-2024, drand48.
+
+[lib/std/libc/stdlib.cove:975](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L975)
+
+## <a id="srand48"></a>`srand48`
+
+```cove
+[[doc(srand48), optional]];
+```
+
+Seeds the state that `drand48`, `lrand48` and `mrand48` share: its high 32 bits from `seedval`, its low 16 bits a
+fixed value. It also restores the default multiplier and addend.
+
+Parameters:
+
+- `seedval`: the seed.
+
+Cost:  
+Constant.
+
+See: POSIX.1-2024, drand48.
+
+[lib/std/libc/stdlib.cove:989](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L989)
+
+## <a id="seed48"></a>`seed48`
+
+```cove
+[[doc(seed48), optional]];
+```
+
+Sets all 48 bits of the state that `drand48`, `lrand48` and `mrand48` share, and restores the default multiplier and
+addend.
+
+Parameters:
+
+- `seed16v`: three `unsigned short`s of 16 bits each, the low bits first.
+
+Returns:
+
+- `unsigned short *`: the state before, in a static array that the next call overwrites.
+
+Cost:  
+Constant.
+
+See: POSIX.1-2024, drand48.
+
+[lib/std/libc/stdlib.cove:1006](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1006)
+
+## <a id="lcong48"></a>`lcong48`
+
+```cove
+[[doc(lcong48), optional]];
+```
+
+Sets the state that `drand48`, `lrand48` and `mrand48` share, with the multiplier and the addend of the sequence.
+
+Parameters:
+
+- `param`: seven `unsigned short`s: three for the state, three for the multiplier, then the addend.
+
+Cost:  
+Constant.
+
+See: POSIX.1-2024, drand48.
+
+[lib/std/libc/stdlib.cove:1019](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1019)
+
+## <a id="drand48_r-erand48_r-lrand48_r-nrand48_r-mrand48_r-jrand48_r-srand48_r-seed48_r-lcong48_r"></a>`drand48_r, erand48_r, lrand48_r, nrand48_r, mrand48_r, jrand48_r, srand48_r, seed48_r, lcong48_r`
+
+```cove
+[[doc(drand48_r, erand48_r, lrand48_r, nrand48_r, mrand48_r, jrand48_r, srand48_r, seed48_r, lcong48_r), optional]];
+```
+
+glibc's versions of the `drand48` family that keep their state in a `struct drand48_data` of the caller's, so that
+threads need no lock. Each stores its number at `result`.
+
+Parameters:
+
+- `buffer`: the generator's state.
+- `xsubi`: in `erand48_r`, `nrand48_r` and `jrand48_r`, the 48 bits of state to use instead.
+- `result`: in the six that give numbers, where the number goes.
+- `seedval`: in `srand48_r`, the seed.
+- `seed16v`: in `seed48_r`, the 48 bits of the seed.
+- `param`: in `lcong48_r`, the state, the multiplier and the addend.
+
+Returns:
+
+- `int`, `int`, `int`, `int`, `int`, `int`, `int`, `int`, `int`: 0, or -1 on failure.
+
+Cost:  
+Constant: a 48-bit multiply and add.
+
+See: glibc's stdlib.h.
+
+[lib/std/libc/stdlib.cove:1041](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1041)
+
+## <a id="struct-drand48_data"></a>`struct drand48_data`
+
+```cove
+[[doc(struct drand48_data), optional]];
+```
+
+The state of glibc's `drand48_r` family; its members are the C library's own.
+
+See: glibc's stdlib.h.
+
+[lib/std/libc/stdlib.cove:1048](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1048)
+
+## <a id="rand_r"></a>`rand_r`
+
+```cove
+[[doc(rand_r), optional]];
+```
+
+Gives the next number of a pseudo-random sequence whose whole state is the `unsigned int` at `seedp`. So small a
+state gives a poor sequence. POSIX.1-2024 no longer defines it.
+
+Parameters:
+
+- `seedp`: the state, which it updates.
+
+Returns:
+
+- `int`: the number, from 0 to `RAND_MAX`.
+
+Cost:  
+Constant: a few arithmetic steps.
+
+See: glibc's stdlib.h.
+
+[lib/std/libc/stdlib.cove:1065](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1065)
+
+## <a id="arc4random"></a>`arc4random`
+
+```cove
+[[doc(arc4random), optional]];
+```
+
+Gives a random number of 32 bits from a generator that the kernel seeds, fit for keys and tokens. It is glibc's,
+after BSD's.
+
+Returns:
+
+- `uint32_t`: the number.
+
+Cost:  
+The C library decides; glibc asks the kernel for random bytes.
+
+See: glibc's stdlib.h.
+
+[lib/std/libc/stdlib.cove:1079](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1079)
+
+## <a id="arc4random_buf"></a>`arc4random_buf`
+
+```cove
+[[doc(arc4random_buf), optional]];
+```
+
+Fills a buffer with random bytes, as `arc4random` makes them.
+
+Parameters:
+
+- `buf`: where the bytes go.
+- `n`: how many bytes.
+
+Cost:  
+O(n) in the bytes; glibc asks the kernel for them.
+
+See: glibc's stdlib.h.
+
+[lib/std/libc/stdlib.cove:1093](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1093)
+
+## <a id="arc4random_uniform"></a>`arc4random_uniform`
+
+```cove
+[[doc(arc4random_uniform), optional]];
+```
+
+Gives a random number from 0 to `upper_bound - 1`, each equally likely, as `arc4random` makes them.
+
+Parameters:
+
+- `upper_bound`: one more than the largest number to give.
+
+Returns:
+
+- `uint32_t`: the number; 0 when `upper_bound` is below 2.
+
+Cost:  
+What `arc4random` costs, sometimes more than once.
+
+See: glibc's stdlib.h.
+
+[lib/std/libc/stdlib.cove:1109](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1109)
+
+## <a id="a64l"></a>`a64l`
+
+```cove
+[[doc(a64l), optional]];
+```
+
+Reads a `long` from its text in radix 64, up to six characters. The characters are `.`, `/`, the digits, then the
+uppercase and the lowercase letters, for 0 to 63, the least significant digit first.
+
+Parameters:
+
+- `s`: the text.
+
+Returns:
+
+- `long`: the value.
+
+Cost:  
+Constant: at most six characters.
+
+See: POSIX.1-2024, a64l.
+
+[lib/std/libc/stdlib.cove:1126](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1126)
+
+## <a id="l64a"></a>`l64a`
+
+```cove
+[[doc(l64a), optional]];
+```
+
+Writes the low 32 bits of a non-negative `long` as text in radix 64, as `a64l` reads it.
+
+Parameters:
+
+- `value`: the value.
+
+Returns:
+
+- `char *`: the text, in a static buffer that the next call overwrites.
+
+Cost:  
+Constant: at most six characters.
+
+See: POSIX.1-2024, a64l.
+
+[lib/std/libc/stdlib.cove:1142](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1142)
+
+## <a id="ecvt-fcvt-qecvt-qfcvt"></a>`ecvt, fcvt, qecvt, qfcvt`
+
+```cove
+[[doc(ecvt, fcvt, qecvt, qfcvt), optional]];
+```
+
+Format a floating value as digits without a decimal point, in a static buffer that the next call overwrites. `ecvt`
+gives `ndigit` digits in all, `fcvt` `ndigit` digits after the point; the `q` forms take a `long double`. They are
+glibc's; use `snprintf`.
+
+Parameters:
+
+- `value`: the value.
+- `ndigit`: how many digits.
+- `decpt`: where the position of the decimal point goes, counted from the first digit.
+- `sign`: where nonzero goes for a negative value, 0 otherwise.
+
+Returns:
+
+- `char *`, `char *`, `char *`, `char *`: the digits.
+
+Cost:  
+O(n) in the digits, by the C library.
+
+See: glibc's stdlib.h.
+
+[lib/std/libc/stdlib.cove:1163](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1163)
+
+## <a id="ecvt_r-fcvt_r-qecvt_r-qfcvt_r"></a>`ecvt_r, fcvt_r, qecvt_r, qfcvt_r`
+
+```cove
+[[doc(ecvt_r, fcvt_r, qecvt_r, qfcvt_r), optional]];
+```
+
+Format a floating value as `ecvt` and `fcvt` do, into the caller's buffer. They are glibc's.
+
+Parameters:
+
+- `value`: the value.
+- `ndigit`: how many digits.
+- `decpt`: where the position of the decimal point goes.
+- `sign`: where nonzero goes for a negative value.
+- `buf`: where the digits go.
+- `len`: the room at `buf`.
+
+Returns:
+
+- `int`, `int`, `int`, `int`: 0, or -1 on failure.
+
+Cost:  
+O(n) in the digits, by the C library.
+
+See: glibc's stdlib.h.
+
+[lib/std/libc/stdlib.cove:1184](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1184)
+
+## <a id="gcvt-qgcvt"></a>`gcvt, qgcvt`
+
+```cove
+[[doc(gcvt, qgcvt), optional]];
+```
+
+Format a floating value as text with `ndigit` significant digits, as `%g` does, into the caller's buffer. `qgcvt`
+takes a `long double`. They are glibc's; use `snprintf`.
+
+Parameters:
+
+- `value`: the value.
+- `ndigit`: how many significant digits.
+- `buf`: where the text goes, with room for it.
+
+Returns:
+
+- `char *`, `char *`: `buf`.
+
+Cost:  
+O(n) in the digits, by the C library.
+
+See: glibc's stdlib.h.
+
+[lib/std/libc/stdlib.cove:1203](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1203)
+
+## <a id="getloadavg"></a>`getloadavg`
+
+```cove
+[[doc(getloadavg), optional]];
+```
+
+Reads the system's load averages: the mean number of processes ready to run, over 1, 5 and 15 minutes. It is glibc's,
+after BSD's.
+
+Parameters:
+
+- `loadavg`: where the averages go.
+- `nelem`: how many to read, at most 3.
+
+Returns:
+
+- `int`: the averages read, or -1 when they cannot be read.
+
+Cost:  
+glibc reads `/proc/loadavg`: an open, a read and a close.
+
+See: glibc's stdlib.h.
+
+[lib/std/libc/stdlib.cove:1221](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1221)
+
+## <a id="getsubopt"></a>`getsubopt`
+
+```cove
+[[doc(getsubopt), optional]];
+```
+
+Reads the next option of a comma-separated list such as `"ro,size=10"`, as `mount -o` takes them. It splits the text
+in place.
+
+Parameters:
+
+- `optionp`: the list; it moves past the option read.
+- `keylistp`: the known option names, ending with a null pointer.
+- `valuep`: where the option's value after `=` goes, or null when it has none.
+
+Returns:
+
+- `int`: the index of the option in `keylistp`, or -1 for an unknown one.
+
+Cost:  
+O(n) in the option's length and the names compared.
+
+See: POSIX.1-2024, getsubopt.
+
+[lib/std/libc/stdlib.cove:1240](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1240)
+
+## <a id="rpmatch"></a>`rpmatch`
+
+```cove
+[[doc(rpmatch), optional]];
+```
+
+Tests whether an answer is yes or no in the current locale, as `"y"` or `"n"` in English. It is glibc's.
+
+Parameters:
+
+- `response`: the answer.
+
+Returns:
+
+- `int`: 1 for yes, 0 for no, -1 when it is neither.
+
+Cost:  
+A match against the locale's patterns, which the C library decides.
+
+See: glibc's stdlib.h.
+
+[lib/std/libc/stdlib.cove:1256](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1256)
+
+## <a id="loff_t"></a>`loff_t`
+
+```cove
+[[doc(loff_t), optional]];
+```
+
+Linux's signed type of a 64-bit file offset, as `copy_file_range` and `splice` take one. POSIX does not define it;
+`off_t` is POSIX's offset type.
+
+See: glibc's sys/types.h.
+
+[lib/std/libc/stdlib.cove:1264](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1264)
+
+## <a id="id_t"></a>`id_t`
+
+```cove
+[[doc(id_t), optional]];
+```
+
+An integer type that can hold a process ID, a process group ID, a user ID or a group ID, as `getpriority` and
+`waitid` take it.
+
+See: POSIX.1-2024, sys/types.h.
+
+[lib/std/libc/stdlib.cove:1272](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1272)
+
+## <a id="blksize_t-blkcnt_t-fsblkcnt_t-fsfilcnt_t"></a>`blksize_t, blkcnt_t, fsblkcnt_t, fsfilcnt_t`
+
+```cove
+[[doc(blksize_t, blkcnt_t, fsblkcnt_t, fsfilcnt_t), optional]];
+```
+
+Integer types of the sizes in a file's and a file system's metadata, as `struct stat` and `struct statvfs` hold them.
+
+`blksize_t`: a block size, signed.
+
+`blkcnt_t`: a count of blocks, signed.
+
+`fsblkcnt_t`: a count of a file system's blocks, unsigned.
+
+`fsfilcnt_t`: a count of a file system's file serial numbers, unsigned.
+
+See: POSIX.1-2024, sys/types.h.
+
+[lib/std/libc/stdlib.cove:1287](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1287)
+
+## <a id="fsid_t"></a>`fsid_t`
+
+```cove
+[[doc(fsid_t), optional]];
+```
+
+glibc's ID of a file system, as `statfs` gives it: a struct of two `int`s.
+
+See: glibc's sys/types.h.
+
+[lib/std/libc/stdlib.cove:1294](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1294)
+
+## <a id="key_t"></a>`key_t`
+
+```cove
+[[doc(key_t), optional]];
+```
+
+A key for System V message queues, semaphores and shared memory, as `ftok` makes one. See: POSIX.1-2024, sys/types.h.
+
+[lib/std/libc/stdlib.cove:1299](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1299)
+
+## <a id="suseconds_t"></a>`suseconds_t`
+
+```cove
+[[doc(suseconds_t), optional]];
+```
+
+A signed integer type for microseconds, from -1 to at least 1,000,000, as `struct timeval` holds them.
+
+See: POSIX.1-2024, sys/types.h.
+
+[lib/std/libc/stdlib.cove:1306](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1306)
+
+## <a id="caddr_t-daddr_t-quad_t-u_quad_t-register_t-u_char-u_short-u_int-u_long-ushort-uint-ulong-u_int8_t-u_int16_t-u_int32_t-u_int64_t"></a>`caddr_t, daddr_t, quad_t, u_quad_t, register_t, u_char, u_short, u_int, u_long, ushort, uint, ulong, u_int8_t, u_int16_t, u_int32_t, u_int64_t`
+
+```cove
+[[doc(caddr_t, daddr_t, quad_t, u_quad_t, register_t, u_char, u_short, u_int, u_long, ushort, uint, ulong, u_int8_t,
+      u_int16_t, u_int32_t, u_int64_t), optional]];
+```
+
+Older types that glibc's `sys/types.h` keeps for BSD programs. POSIX does not define them; use the types of
+`stdint.h` and `stddef.h`.
+
+`caddr_t`: a `char *`, a core address.
+
+`daddr_t`: a disk address.
+
+`quad_t` and `u_quad_t`: a 64-bit integer, signed and unsigned.
+
+`register_t`: an integer of a machine register's width.
+
+`u_char`, `u_short`, `u_int` and `u_long`: `unsigned char`, `unsigned short`, `unsigned int` and `unsigned long`.
+
+`ushort`, `uint` and `ulong`: the same, from System V.
+
+`u_int8_t`, `u_int16_t`, `u_int32_t` and `u_int64_t`: `uint8_t` to `uint64_t`.
+
+See: glibc's sys/types.h.
+
+[lib/std/libc/stdlib.cove:1328](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1328)
+
+## <a id="struct-timeval"></a>`struct timeval`
+
+```cove
+[[doc(struct timeval), optional]];
+```
+
+A time as seconds and microseconds, as `select` takes a timeout and `gettimeofday` gives the time.
+
+See: POSIX.1-2024, sys/select.h.
+
+[lib/std/libc/stdlib.cove:1336](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1336)
+
+## <a id="struct-timeval.tv_sec"></a>`struct timeval.tv_sec`
+
+```cove
+[[doc(struct timeval.tv_sec), optional]];
+```
+
+The whole seconds. See: POSIX.1-2024, sys/select.h.
+
+[lib/std/libc/stdlib.cove:1338](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1338)
+
+## <a id="struct-timeval.tv_usec"></a>`struct timeval.tv_usec`
+
+```cove
+[[doc(struct timeval.tv_usec), optional]];
+```
+
+The microseconds, 0 to 999,999. See: POSIX.1-2024, sys/select.h.
+
+[lib/std/libc/stdlib.cove:1340](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1340)
+
+## <a id="fd_set"></a>`fd_set`
+
+```cove
+[[doc(fd_set), optional]];
+```
+
+A set of file descriptors for `select` and `pselect`, from 0 to `FD_SETSIZE - 1`. The `FD_` macros change and test
+it.
+
+See: POSIX.1-2024, sys/select.h.
+
+[lib/std/libc/stdlib.cove:1348](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1348)
+
+## <a id="fd_mask-NFDBITS"></a>`fd_mask, NFDBITS`
+
+```cove
+[[doc(fd_mask, NFDBITS), optional]];
+```
+
+The type of one word of an `fd_set`'s bits, and the bits it holds. They are glibc's, for code that reads the set's
+words.
+
+`fd_mask`: the word's type.
+
+`NFDBITS`: the bits of one word.
+
+See: glibc's sys/select.h.
+
+[lib/std/libc/stdlib.cove:1360](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1360)
+
+## <a id="FD_SETSIZE"></a>`FD_SETSIZE`
+
+```cove
+[[doc(FD_SETSIZE), optional]];
+```
+
+One more than the largest descriptor an `fd_set` holds. A descriptor of `FD_SETSIZE` or more cannot be used with
+`select`; `poll` has no such limit.
+
+See: POSIX.1-2024, sys/select.h.
+
+[lib/std/libc/stdlib.cove:1368](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1368)
+
+## <a id="FD_ZERO-FD_SET-FD_CLR-FD_ISSET"></a>`FD_ZERO, FD_SET, FD_CLR, FD_ISSET`
+
+```cove
+[[doc(FD_ZERO, FD_SET, FD_CLR, FD_ISSET), optional]];
+```
+
+Change and test the descriptors of an `fd_set`: `FD_ZERO` empties it, `FD_SET` adds a descriptor, `FD_CLR` removes
+one, and `FD_ISSET` tests for one.
+
+Parameters:
+
+- `fd`: in `FD_SET`, `FD_CLR` and `FD_ISSET`, the descriptor, below `FD_SETSIZE`.
+- `fdsetp`: the set.
+
+Returns:
+
+- `void`, `void`, `void`, `int`: for `FD_ISSET`, nonzero when the set holds the descriptor.
+
+Cost:  
+Constant: a word's bit operation, or clearing the set's words.
+
+See: POSIX.1-2024, FD_CLR.
+
+[lib/std/libc/stdlib.cove:1386](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1386)
+
+## <a id="select-pselect"></a>`select, pselect`
+
+```cove
+[[doc(select, pselect), optional]];
+```
+
+Waits until one of the descriptors in the sets is ready, or until a timeout. On return each set holds only its ready
+descriptors. `pselect` takes a `struct timespec` and a signal mask to hold while it waits.
+
+Parameters:
+
+- `nfds`: one more than the largest descriptor in the sets.
+- `readfds`: the descriptors to wait for reading, or null.
+- `writefds`: the descriptors to wait for writing, or null.
+- `errorfds`: the descriptors to wait for an exceptional condition, or null.
+- `timeout`: the longest wait, or null to wait without limit. Linux's `select` writes the time left into it.
+- `sigmask`: in `pselect`, the signal mask while it waits, or null.
+
+Returns:
+
+- `int`, `int`: the count of ready descriptors, 0 on a timeout, or -1 with `errno` set, as `EINTR` for a signal.
+
+Cost:  
+A system call, which the kernel decides; its work grows with `nfds`.
+
+See: POSIX.1-2024, select.
+
+[lib/std/libc/stdlib.cove:1408](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1408)
+
+## <a id="WIFEXITED-WEXITSTATUS-WIFSIGNALED-WTERMSIG-WIFSTOPPED-WSTOPSIG-WIFCONTINUED"></a>`WIFEXITED, WEXITSTATUS, WIFSIGNALED, WTERMSIG, WIFSTOPPED, WSTOPSIG, WIFCONTINUED`
+
+```cove
+[[doc(WIFEXITED, WEXITSTATUS, WIFSIGNALED, WTERMSIG, WIFSTOPPED, WSTOPSIG, WIFCONTINUED), optional]];
+```
+
+Read a status that `wait`, `waitpid` and `system` report. Each takes the status as an `int`.
+
+`WIFEXITED`: nonzero when the child exited normally; `WEXITSTATUS` then gives its exit status, the low 8 bits of what
+it passed to `exit`.
+
+`WIFSIGNALED`: nonzero when a signal ended the child; `WTERMSIG` then gives the signal.
+
+`WIFSTOPPED`: nonzero when the child is stopped; `WSTOPSIG` then gives the signal that stopped it.
+
+`WIFCONTINUED`: nonzero when the child continued after a stop.
+
+Parameters:
+
+- `status`: the status.
+
+Returns:
+
+- `int`, `int`, `int`, `int`, `int`, `int`, `int`: a truth value or a number.
+
+Cost:  
+A mask and a shift.
+
+See: POSIX.1-2024, sys/wait.h.
+
+[lib/std/libc/stdlib.cove:1433](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1433)
+
+## <a id="WNOHANG-WUNTRACED-WCONTINUED-WEXITED-WSTOPPED-WNOWAIT"></a>`WNOHANG, WUNTRACED, WCONTINUED, WEXITED, WSTOPPED, WNOWAIT`
+
+```cove
+[[doc(WNOHANG, WUNTRACED, WCONTINUED, WEXITED, WSTOPPED, WNOWAIT), optional]];
+```
+
+Flags of `waitpid` and `waitid`, combined with `|`.
+
+`WNOHANG`: return at once when no child has a status to report.
+
+`WUNTRACED`: report a child that stopped, too.
+
+`WCONTINUED`: report a child that continued after a stop, too.
+
+`WEXITED`: for `waitid`, report children that ended.
+
+`WSTOPPED`: for `waitid`, report children that stopped.
+
+`WNOWAIT`: for `waitid`, leave the child waitable, so a later call can report it again.
+
+See: POSIX.1-2024, sys/wait.h.
+
+[lib/std/libc/stdlib.cove:1452](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1452)
+
+## <a id="BYTE_ORDER-LITTLE_ENDIAN-BIG_ENDIAN-PDP_ENDIAN"></a>`BYTE_ORDER, LITTLE_ENDIAN, BIG_ENDIAN, PDP_ENDIAN`
+
+```cove
+[[doc(BYTE_ORDER, LITTLE_ENDIAN, BIG_ENDIAN, PDP_ENDIAN), optional]];
+```
+
+The byte orders, for preprocessor tests such as `#if BYTE_ORDER == LITTLE_ENDIAN`. `BYTE_ORDER` equals the one of the
+target. `PDP_ENDIAN`, an order of old machines, is glibc's.
+
+`LITTLE_ENDIAN`: the least significant byte first.
+
+`BIG_ENDIAN`: the most significant byte first.
+
+See: POSIX.1-2024, endian.h.
+
+[lib/std/libc/stdlib.cove:1464](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1464)
+
+## <a id="htobe16-htobe32-htobe64-htole16-htole32-htole64"></a>`htobe16, htobe32, htobe64, htole16, htole32, htole64`
+
+```cove
+[[doc(htobe16, htobe32, htobe64, htole16, htole32, htole64), optional]];
+```
+
+Convert an integer from the host's byte order to big-endian (`htobe…`) or little-endian (`htole…`) order, of 16, 32
+or 64 bits. On a host of that order they return the value unchanged.
+
+Parameters:
+
+- `x`: the value.
+
+Returns:
+
+- `uint16_t`, `uint32_t`, `uint64_t`, `uint16_t`, `uint32_t`, `uint64_t`: the value in the new order.
+
+Cost:  
+Nothing, or one byte-swap instruction.
+
+See: POSIX.1-2024, endian.h.
+
+[lib/std/libc/stdlib.cove:1481](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1481)
+
+## <a id="be16toh-be32toh-be64toh-le16toh-le32toh-le64toh"></a>`be16toh, be32toh, be64toh, le16toh, le32toh, le64toh`
+
+```cove
+[[doc(be16toh, be32toh, be64toh, le16toh, le32toh, le64toh), optional]];
+```
+
+Convert an integer from big-endian (`be…toh`) or little-endian (`le…toh`) byte order to the host's, of 16, 32 or 64
+bits. On a host of that order they return the value unchanged.
+
+Parameters:
+
+- `x`: the value.
+
+Returns:
+
+- `uint16_t`, `uint32_t`, `uint64_t`, `uint16_t`, `uint32_t`, `uint64_t`: the value in the host's order.
+
+Cost:  
+Nothing, or one byte-swap instruction.
+
+See: POSIX.1-2024, endian.h.
+
+[lib/std/libc/stdlib.cove:1498](https://github.com/jimka/covelang/blob/main/lib/std/libc/stdlib.cove#L1498)

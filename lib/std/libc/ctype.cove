@@ -28,3 +28,354 @@ import c "ctype.h";
 
 // Importers get every name its header makes visible here.
 export c "ctype.h";
+
+/**
+ * Tests whether `c` is a letter or a decimal digit: what `isalpha` or `isdigit` accepts. The current locale decides;
+ * the set given is the C locale's.
+ *
+ * Parameters:
+ * - `c`: a character as an `unsigned char` value, or `EOF`. Any other value is undefined behavior, so convert a `char`
+ *   with `(unsigned char)` first.
+ *
+ * Returns:
+ * - `int`: nonzero when it is, else 0.
+ *
+ * Cost:
+ * Constant: glibc looks the character up in a table of the locale.
+ *
+ * See: C23 7.4.2.1.
+ */
+[[doc(isalnum)]];
+
+/**
+ * Tests whether `c` is a letter: what `isupper` or `islower` accepts. The current locale decides; the set given is the
+ * C locale's. Another locale may add letters for which none of `iscntrl`, `isdigit`, `ispunct` and `isspace` is true.
+ *
+ * Parameters:
+ * - `c`: a character as an `unsigned char` value, or `EOF`. Any other value is undefined behavior, so convert a `char`
+ *   with `(unsigned char)` first.
+ *
+ * Returns:
+ * - `int`: nonzero when it is, else 0.
+ *
+ * Cost:
+ * Constant: glibc looks the character up in a table of the locale.
+ *
+ * See: C23 7.4.2.2.
+ */
+[[doc(isalpha)]];
+
+/**
+ * Tests whether `c` is a blank, one of the characters that separate words on a line: the space and `'\t'`. The current
+ * locale decides; the set given is the C locale's. Another locale may add characters for which `isspace` is true.
+ *
+ * Parameters:
+ * - `c`: a character as an `unsigned char` value, or `EOF`. Any other value is undefined behavior, so convert a `char`
+ *   with `(unsigned char)` first.
+ *
+ * Returns:
+ * - `int`: nonzero when it is, else 0.
+ *
+ * Cost:
+ * Constant: glibc looks the character up in a table of the locale.
+ *
+ * See: C23 7.4.2.3.
+ */
+[[doc(isblank)]];
+
+/**
+ * Tests whether `c` is a control character, one that does not print: in ASCII, the codes 0 to 31 and 127. The current
+ * locale decides; the set given is the C locale's.
+ *
+ * Parameters:
+ * - `c`: a character as an `unsigned char` value, or `EOF`. Any other value is undefined behavior, so convert a `char`
+ *   with `(unsigned char)` first.
+ *
+ * Returns:
+ * - `int`: nonzero when it is, else 0.
+ *
+ * Cost:
+ * Constant: glibc looks the character up in a table of the locale.
+ *
+ * See: C23 7.4.2.4.
+ */
+[[doc(iscntrl)]];
+
+/**
+ * Tests whether `c` is a decimal digit, `'0'` to `'9'`. No locale changes this set.
+ *
+ * Parameters:
+ * - `c`: a character as an `unsigned char` value, or `EOF`. Any other value is undefined behavior, so convert a `char`
+ *   with `(unsigned char)` first.
+ *
+ * Returns:
+ * - `int`: nonzero when it is, else 0.
+ *
+ * Cost:
+ * Constant: glibc looks the character up in a table of the locale.
+ *
+ * See: C23 7.4.2.5.
+ */
+[[doc(isdigit)]];
+
+/**
+ * Tests whether `c` is a printing character other than the space. The current locale decides; the set given is the C
+ * locale's.
+ *
+ * Parameters:
+ * - `c`: a character as an `unsigned char` value, or `EOF`. Any other value is undefined behavior, so convert a `char`
+ *   with `(unsigned char)` first.
+ *
+ * Returns:
+ * - `int`: nonzero when it is, else 0.
+ *
+ * Cost:
+ * Constant: glibc looks the character up in a table of the locale.
+ *
+ * See: C23 7.4.2.6.
+ */
+[[doc(isgraph)]];
+
+/**
+ * Tests whether `c` is a lowercase letter, `'a'` to `'z'`. The current locale decides; the set given is the C locale's.
+ * Another locale may add characters for which none of `iscntrl`, `isdigit`, `ispunct` and `isspace` is true.
+ *
+ * Parameters:
+ * - `c`: a character as an `unsigned char` value, or `EOF`. Any other value is undefined behavior, so convert a `char`
+ *   with `(unsigned char)` first.
+ *
+ * Returns:
+ * - `int`: nonzero when it is, else 0.
+ *
+ * Cost:
+ * Constant: glibc looks the character up in a table of the locale.
+ *
+ * See: C23 7.4.2.7.
+ */
+[[doc(islower)]];
+
+/**
+ * Tests whether `c` is a printing character, the space included. The current locale decides; the set given is the C
+ * locale's.
+ *
+ * Parameters:
+ * - `c`: a character as an `unsigned char` value, or `EOF`. Any other value is undefined behavior, so convert a `char`
+ *   with `(unsigned char)` first.
+ *
+ * Returns:
+ * - `int`: nonzero when it is, else 0.
+ *
+ * Cost:
+ * Constant: glibc looks the character up in a table of the locale.
+ *
+ * See: C23 7.4.2.8.
+ */
+[[doc(isprint)]];
+
+/**
+ * Tests whether `c` is a printing character for which neither `isspace` nor `isalnum` is true. The current locale
+ * decides; the set given is the C locale's.
+ *
+ * Parameters:
+ * - `c`: a character as an `unsigned char` value, or `EOF`. Any other value is undefined behavior, so convert a `char`
+ *   with `(unsigned char)` first.
+ *
+ * Returns:
+ * - `int`: nonzero when it is, else 0.
+ *
+ * Cost:
+ * Constant: glibc looks the character up in a table of the locale.
+ *
+ * See: C23 7.4.2.9.
+ */
+[[doc(ispunct)]];
+
+/**
+ * Tests whether `c` is white space: the space, `'\f'`, `'\n'`, `'\r'`, `'\t'` and `'\v'`. The current locale decides;
+ * the set given is the C locale's. Another locale may add characters for which `isalnum` is false.
+ *
+ * Parameters:
+ * - `c`: a character as an `unsigned char` value, or `EOF`. Any other value is undefined behavior, so convert a `char`
+ *   with `(unsigned char)` first.
+ *
+ * Returns:
+ * - `int`: nonzero when it is, else 0.
+ *
+ * Cost:
+ * Constant: glibc looks the character up in a table of the locale.
+ *
+ * See: C23 7.4.2.10.
+ */
+[[doc(isspace)]];
+
+/**
+ * Tests whether `c` is an uppercase letter, `'A'` to `'Z'`. The current locale decides; the set given is the C
+ * locale's. Another locale may add characters for which none of `iscntrl`, `isdigit`, `ispunct` and `isspace` is true.
+ *
+ * Parameters:
+ * - `c`: a character as an `unsigned char` value, or `EOF`. Any other value is undefined behavior, so convert a `char`
+ *   with `(unsigned char)` first.
+ *
+ * Returns:
+ * - `int`: nonzero when it is, else 0.
+ *
+ * Cost:
+ * Constant: glibc looks the character up in a table of the locale.
+ *
+ * See: C23 7.4.2.11.
+ */
+[[doc(isupper)]];
+
+/**
+ * Tests whether `c` is a hexadecimal digit: `'0'` to `'9'`, `'a'` to `'f'` and `'A'` to `'F'`. No locale changes this
+ * set.
+ *
+ * Parameters:
+ * - `c`: a character as an `unsigned char` value, or `EOF`. Any other value is undefined behavior, so convert a `char`
+ *   with `(unsigned char)` first.
+ *
+ * Returns:
+ * - `int`: nonzero when it is, else 0.
+ *
+ * Cost:
+ * Constant: glibc looks the character up in a table of the locale.
+ *
+ * See: C23 7.4.2.12.
+ */
+[[doc(isxdigit)]];
+
+/**
+ * The classification functions of POSIX that take a locale: each tests `c` as the function of its name without `_l`
+ * does, `isalpha_l` as `isalpha` and so on, but by the locale `locale` instead of the current one.
+ *
+ * Parameters:
+ * - `c`: a character as an `unsigned char` value, or `EOF`. Any other value is undefined behavior, so convert a `char`
+ *   with `(unsigned char)` first.
+ * - `locale`: the locale to classify by.
+ *
+ * Returns:
+ * - `int`, `int`, `int`, `int`, `int`, `int`, `int`, `int`, `int`, `int`, `int`, `int`: nonzero when it is, else 0.
+ *
+ * Cost:
+ * Constant: glibc looks the character up in a table of the locale.
+ *
+ * See: POSIX.1-2024, isalnum_l.
+ */
+[[doc(isalnum_l, isalpha_l, isblank_l, iscntrl_l, isdigit_l, isgraph_l, islower_l, isprint_l, ispunct_l, isspace_l,
+      isupper_l, isxdigit_l), optional]];
+
+/**
+ * Converts an uppercase letter to its lowercase letter: in the C locale, `'A'` to `'Z'` become `'a'` to `'z'`. Any
+ * other value comes back unchanged, `EOF` too.
+ *
+ * Parameters:
+ * - `c`: a character as an `unsigned char` value, or `EOF`. Any other value is undefined behavior.
+ *
+ * Returns:
+ * - `int`: the lowercase letter, or `c`.
+ *
+ * Cost:
+ * Constant: glibc looks the character up in a table of the locale.
+ *
+ * See: C23 7.4.3.1.
+ */
+[[doc(tolower)]];
+
+/**
+ * Converts a lowercase letter to its uppercase letter: in the C locale, `'a'` to `'z'` become `'A'` to `'Z'`. Any other
+ * value comes back unchanged, `EOF` too.
+ *
+ * Parameters:
+ * - `c`: a character as an `unsigned char` value, or `EOF`. Any other value is undefined behavior.
+ *
+ * Returns:
+ * - `int`: the uppercase letter, or `c`.
+ *
+ * Cost:
+ * Constant: glibc looks the character up in a table of the locale.
+ *
+ * See: C23 7.4.3.2.
+ */
+[[doc(toupper)]];
+
+/**
+ * Converts the case of `c` by the locale `locale` instead of the current one: `tolower_l` as `tolower` does,
+ * `toupper_l` as `toupper` does.
+ *
+ * Parameters:
+ * - `c`: a character as an `unsigned char` value, or `EOF`. Any other value is undefined behavior.
+ * - `locale`: the locale to convert by.
+ *
+ * Returns:
+ * - `int`, `int`: the converted letter, or `c` when it has no other case.
+ *
+ * Cost:
+ * Constant: glibc looks the character up in a table of the locale.
+ *
+ * See: POSIX.1-2024, tolower_l.
+ */
+[[doc(tolower_l, toupper_l), optional]];
+
+/**
+ * Tests whether `c` is a 7-bit value, 0 to 127, the range of ASCII. Any `int` may be passed. `isascii_l` takes a locale
+ * too and ignores it. POSIX.1-2024 no longer defines these names.
+ *
+ * Parameters:
+ * - `c`: any `int`.
+ * - `locale`: in `isascii_l`, a locale, which it ignores.
+ *
+ * Returns:
+ * - `int`, `int`: nonzero when it is, else 0.
+ *
+ * Cost:
+ * A mask and a compare.
+ *
+ * See: glibc's ctype.h.
+ */
+[[doc(isascii, isascii_l), optional]];
+
+/**
+ * Keeps the low 7 bits of `c`, which gives a value from 0 to 127. `toascii_l` takes a locale too and ignores it.
+ * POSIX.1-2024 no longer defines these names.
+ *
+ * Parameters:
+ * - `c`: any `int`.
+ * - `locale`: in `toascii_l`, a locale, which it ignores.
+ *
+ * Returns:
+ * - `int`, `int`: `c` with every bit above the low 7 cleared.
+ *
+ * Cost:
+ * A mask.
+ *
+ * See: glibc's ctype.h.
+ */
+[[doc(toascii, toascii_l), optional]];
+
+/**
+ * Converts `c` as `tolower` and `toupper` do, by the current locale, but through the locale's table without checking
+ * the range: `c` must be `EOF` or a value of `unsigned char`, else the behavior is undefined. `_tolower` converts to
+ * lowercase, `_toupper` to uppercase. POSIX.1-2024 no longer defines these names; glibc keeps them, as functions and as
+ * macros over them.
+ *
+ * Parameters:
+ * - `c`: `EOF` or a value of `unsigned char`.
+ *
+ * Returns:
+ * - `int`, `int`: the converted character, or `c` when it has no other case.
+ *
+ * Cost:
+ * A table lookup.
+ *
+ * See: glibc's ctype.h.
+ */
+[[doc(_tolower, _toupper), optional]];
+
+/**
+ * A locale object: the rules for classifying characters, comparing and converting text, and formatting numbers and
+ * times. `newlocale` and `duplocale` make one and `freelocale` frees it; the functions whose names end in `_l` take one
+ * in place of the current locale.
+ *
+ * See: POSIX.1-2024, locale.h.
+ */
+[[doc(locale_t), optional]];

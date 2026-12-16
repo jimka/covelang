@@ -25,3 +25,18 @@ import c "sys/stat.h";
 
 // Importers get every name its header makes visible here.
 export c "sys/stat.h";
+
+/**
+ * Integer types of a file's metadata, as `struct stat` holds it.
+ *
+ * `dev_t`: a device number.
+ *
+ * `ino_t`: a file's serial number, its inode number, unsigned.
+ *
+ * `mode_t`: a file's type and permission bits.
+ *
+ * `nlink_t`: a count of hard links.
+ *
+ * See: POSIX `<sys/types.h>`.
+ */
+[[doc(dev_t, ino_t, mode_t, nlink_t)]];

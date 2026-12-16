@@ -5,8 +5,8 @@
 /**
  * The fourteen common headers of the C standard library in one import: `assert.h`, `ctype.h`, `errno.h`, `float.h`,
  * `inttypes.h`, `limits.h`, `math.h`, `stdarg.h`, `stddef.h`, `stdint.h`, `stdio.h`, `stdlib.h`, `string.h` and
- * `time.h`, linking `libm`. Each `std::libc::<topic>` imports one topic's headers instead; other headers are imported
- * directly, with `import c "h";`.
+ * `time.h`, linking `libm`. It passes on its twelve topics, and each `std::libc::<topic>` holds one topic's headers;
+ * other headers are imported directly, with `import c "h";`.
  *
  * Example:
  * ```cove
@@ -20,33 +20,29 @@
  * See: [the std::libc guide](https://covelang.org/std/libc/), [std::libc](https://covelang.org/api/std/libc/).
  */
 
-import c "assert.h";
-import c "ctype.h";
-import c "errno.h";
-import c "float.h";
-import c "inttypes.h";
-import c "limits.h";
-import c "math.h" link "m";
-import c "stdarg.h";
-import c "stddef.h";
-import c "stdint.h";
-import c "stdio.h";
-import c "stdlib.h";
-import c "string.h";
-import c "time.h";
+import std::libc::assert;
+import std::libc::ctype;
+import std::libc::errno;
+import std::libc::io;
+import std::libc::limits;
+import std::libc::math;
+import std::libc::stddef;
+import std::libc::stdint;
+import std::libc::stdlib;
+import std::libc::string;
+import std::libc::time;
+import std::libc::varargs;
 
-// Importers get every name its headers make visible here.
-export c "assert.h";
-export c "ctype.h";
-export c "errno.h";
-export c "float.h";
-export c "inttypes.h";
-export c "limits.h";
-export c "math.h";
-export c "stdarg.h";
-export c "stddef.h";
-export c "stdint.h";
-export c "stdio.h";
-export c "stdlib.h";
-export c "string.h";
-export c "time.h";
+// Importers get every name of the twelve topics.
+export std::libc::assert;
+export std::libc::ctype;
+export std::libc::errno;
+export std::libc::io;
+export std::libc::limits;
+export std::libc::math;
+export std::libc::stddef;
+export std::libc::stdint;
+export std::libc::stdlib;
+export std::libc::string;
+export std::libc::time;
+export std::libc::varargs;
