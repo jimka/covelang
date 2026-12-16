@@ -1,0 +1,10 @@
+// Records clang declares itself (spec 2.4): on AArch64, `struct __va_list` is named `__builtin_va_list` whichever
+// typedef reaches it, also one through `typeof`.
+import c "va.h";
+
+int main(void) {
+    va_t *vp = nullptr;
+    (void)vp.nothing;
+
+    return 0;
+}

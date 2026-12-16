@@ -52,9 +52,13 @@ int main(void) {
     ID((void)STATEMENT(1));
     va_list ap;
     va_start(ap).x;
-    // A false error, a known gap: only `__va_list_tag` is spelled through typeof (.agents/ssot/macro-calls.md).
+    // clang's own record is written through its typedef, so libclang types each of these as C does.
     ns_tag_t ns = {};
-    (void)ID(ns).length;
+    (void)ID(ns).length.x;
+    (void)NS_LENGTH.x;
+    (void)ns.ns_count.x;
+    (void)ns_named()->length;
+    (void)ns.nothing;
     Wrap<int> w = { bigger<int>(ab, 2) };
 
     return first<int>(w.v, hits) + (q != nullptr);

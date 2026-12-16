@@ -17,4 +17,8 @@ struct vec_int { int n; int *items; };
 #define HALF(x) ((_Float16)(x))
 /* clang declares struct __NSConstantString_tag itself, which C cannot name */
 typedef typeof(*(__NSConstantString *)0) ns_tag_t;
+#define NS_LENGTH (ns.length)
+#define ns_count length
+/* a tag of the record's name written in a header is another, incomplete one, as in C */
+struct __NSConstantString_tag *ns_named(void);
 #endif

@@ -1,0 +1,1 @@
+main.cove:7:14: error: '__builtin_va_list' has no member named 'nothing'
