@@ -10,6 +10,11 @@ struct vec_int { int n; int *items; };
 #define DECLARE_INIT(name, value) int name = (value)
 #define DECLARE_FN(name) int name(void) { return 1; }
 #define STATEMENT(x) do { (void)(x); } while (0)
+#define TAIL(x) ((x) + 1);
+#define RUN(stmt) do { stmt; } while (0)
+#define ID(x) x
 #define CAT(a, b) a##b
 #define HALF(x) ((_Float16)(x))
+/* clang declares struct __NSConstantString_tag itself, which C cannot name */
+typedef typeof(*(__NSConstantString *)0) ns_tag_t;
 #endif

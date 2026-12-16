@@ -88,6 +88,11 @@ void Checker::check_definitions(DeclGroup *group) {
     for (Decl *decl : group->decls) {
         if (decl->body != nullptr) {
             _function = decl;
+
+            if (decl->has_va_param()) {
+                va_param_type(decl->type->va_param);
+            }
+
             const SemType *type = decl_type(decl);
             decl->returns_void = type->kind == SemKind::Function && is_void(type->base);
             check_stmt(decl->body);

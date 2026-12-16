@@ -57,8 +57,9 @@ std::optional<uint32_t> prefixed_character(const std::string &text);
 /** The length of an unprefixed string literal: its pieces' bytes and a null (C23 6.4.5); nullopt for a malformed one. */
 std::optional<uint64_t> string_length(const Expr &literal);
 
-/** value_snippet's question (check_macros.cpp) about `text`, with the stand-in declarations `locals` first. */
-std::string value_snippet(const std::string &text, const std::string &locals = "");
+/** value_snippet's question (check_macros.cpp) about `text`, after the stand-ins `locals`, taking `parameters`. */
+std::string value_snippet(const std::string &text, const std::string &locals = "",
+                          const std::string &parameters = "void");
 
 /** What makes an array length no integer constant expression (C23 6.6), as far as Cove can judge (spec 7.1). */
 struct LengthOperand {
@@ -383,6 +384,7 @@ private:
     bool reject_lane_group_operation(const Expr *operand, const std::string &op);
     const SemType *comma_type(Expr *expr);
     const SemType *call_type(Expr *expr);
+    std::string question_parameters() const;
     const SemType *macro_call_type(Expr *call, bool statement);
     const SemType *string_literal_type(Expr *literal);
 
@@ -506,6 +508,7 @@ private:
     const SemType *completed_array(const SemType *type, const Initializer *init);
     const SemType *decl_type(const Decl *decl);
     const SemType *param_type(Param &param);
+    void va_param_type(Param &param);
     const std::vector<Field> *fields_of(TagInfo &tag);
     void collect_fields(const TagDecl &def, std::vector<Field> &out);
     MemberLookup lookup_member(TagInfo &tag, const Ident &name, bool called);
@@ -642,6 +645,9 @@ private:
 
     /** The statement being checked; `?.` and `??` record their temporaries on it (spec 7.4). Null outside bodies. */
     Stmt *_statement = nullptr;
+
+    /** The whole argument of a function-like macro's call being checked, which the macro places (spec 2.4), or null. */
+    const Expr *_macro_argument = nullptr;
 
     /** How many misplaced multi-value calls were reported, so a later error about the same value can be skipped. */
     int _misplaced_calls = 0;

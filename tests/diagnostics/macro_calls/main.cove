@@ -1,8 +1,9 @@
-// Macro calls (spec 2.4): the types of macro calls, declared names and values, and the warning where a decision needs
-// the type of a call Cove cannot type.
+// Macro calls (spec 2.4): the types of macro calls, declared names and values, the warning where a decision needs
+// the type of a call Cove cannot type, and the error where a statement's call stands for a value.
 import c "shapes.h";
 import c "ctype.h";
 import c "stddef.h";
+import c "stdarg.h";
 
 struct Pair {
     int a;
@@ -44,6 +45,16 @@ int main(void) {
     CAT(a, b).m();
     (void)FIRST(CAT(a, b)).v;
     (void)HALF(1).v;
+    (void)STATEMENT(1);
+    int tail = TAIL(1);
+    RUN(STATEMENT(1));
+    (void)FIRST(STATEMENT(1)).v;
+    ID((void)STATEMENT(1));
+    va_list ap;
+    va_start(ap).x;
+    // A false error, a known gap: only `__va_list_tag` is spelled through typeof (.agents/ssot/macro-calls.md).
+    ns_tag_t ns = {};
+    (void)ID(ns).length;
     Wrap<int> w = { bigger<int>(ab, 2) };
 
     return first<int>(w.v, hits) + (q != nullptr);

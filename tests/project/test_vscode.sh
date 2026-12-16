@@ -1719,14 +1719,15 @@ const posixHeaders = Object.fromEntries(fs.readdirSync(posixDir).filter(name => 
     .map(([name, headers]) => (assert.strictEqual(headers.length, 1, name), [name, headers[0]])));
 const libcImports = ['libc', ...Object.keys(posixHeaders).map(name => `posix::${name}`)]
     .map(name => `import std::${name};\n`).join('');
-// A probe's index, checked with `flags`, with its text, once its check reports no diagnostic but those `expected`
-// matches, so that a probe that cove cannot read in full fails here instead of dropping what it checks.
+// A probe's index, checked with `flags`, with its text and its diagnostics, once its check reports no diagnostic but
+// those `expected` matches, so that a probe that cove cannot read in full fails here instead of dropping what it checks.
 const probeIndex = (expected, flags = []) => {
     const run = childProcess.spawnSync(process.env.COVE, ['check', '--index', ...flags],
         { maxBuffer: indexBytes, cwd: libcProbe });
     assert.deepStrictEqual(run.stderr.toString().split('\n').filter(line => /^\S/.test(line) &&
         !expected?.test(line)), []);
-    return Object.assign(parseIndex(libcProbe, run.stdout.toString()), { text: run.stdout.toString() });
+    return Object.assign(parseIndex(libcProbe, run.stdout.toString()),
+        { text: run.stdout.toString(), errors: run.stderr.toString() });
 };
 const underscored = new Set(['_Exit', '_IOFBF', '_IOLBF', '_IONBF', '_PRINTF_NAN_LEN_MAX', '_tolower', '_toupper']);
 const libcInScope = (index, name) => (!name.startsWith('_') || underscored.has(name) || /^_Float\d+x?$/.test(name) ||
@@ -1774,7 +1775,8 @@ assert.deepStrictEqual([...new Set(libcTags.filter(e => ![libcDocs, posixDocs].s
 assert.deepStrictEqual([...new Set(libcMembers.filter(m => !libcDocs.has(`${placeKey(m)}\t${m.container}.${m.name}`))
     .map(m => `${m.file}:${m.line + 1} ${m.name}`))].sort(), []);
 // The sample arguments of each family of std::libc's function-like macros, by its parameter count, over the locals of
-// the label probe below; a third item says why the index cannot type the family's calls, which the probe confirms.
+// the label probe below; a third item, `'statement'`, marks a family whose calls are statements, `do … while (0)`,
+// which the index types `void` and Cove reports where a value is needed, as in the probe's `typeof`.
 const libcMacroCalls = [
     [/^assert::assert$/, { 1: 'c' }],
     [/^ctype::/, { 1: 'c', 2: 'c, locale' }],
@@ -1782,12 +1784,12 @@ const libcMacroCalls = [
     [/^stddef::offsetof$/, { 2: 'struct tm, tm_year' }],
     [/^stddef::unreachable$/, { 0: '' }],
     [/^stdint::/, { 1: '1' }],
-    [/^stdlib::FD_ZERO$/, { 1: '&set' }, 'a statement, `do … while (0)`, with no value'],
+    [/^stdlib::FD_ZERO$/, { 1: '&set' }, 'statement'],
     [/^stdlib::FD_/, { 2: 'c, &set' }],
     [/^stdlib::(alloca|htobe|htole|be|le)/, { 1: 'c' }],
-    [/^varargs::va_(start|end)$/, { 1: 'ap', '1...': 'ap' }, "a `va_list` argument, which libclang's question lacks"],
-    [/^varargs::va_arg$/, { 2: 'ap, int' }, "a `va_list` argument, which libclang's question lacks"],
-    [/^varargs::va_copy$/, { 2: 'ap, ap' }, "a `va_list` argument, which libclang's question lacks"],
+    [/^varargs::va_(start|end)$/, { 1: 'ap', '1...': 'ap' }],
+    [/^varargs::va_arg$/, { 2: 'ap, int' }],
+    [/^varargs::va_copy$/, { 2: 'ap, ap' }],
 ];
 // Each documented function's and function-like macro's `Returns:` labels, one per name in order, as docs/conventions.md
 // asks of a family, name the type it returns, `void` only beside a label of another name, and no label means no value:
@@ -1830,9 +1832,10 @@ const checkLabels = (index, files, imports, macroCalls, locals, flags = []) => {
     assert.deepStrictEqual(calls.filter(call => !call.fits).map(call => call.name), []);
     for (const call of calls.filter(call => shapes.get(call.name).results === '-')) {
         const key = `${shapes.get(call.name).module.split('::').pop()}::${call.name}`;
-        const [, samples, untyped] = macroCalls.find(([pattern]) => pattern.test(key)) ?? [];
+        const [, samples, kind] = macroCalls.find(([pattern]) => pattern.test(key)) ?? [];
         const samplesOf = samples?.[shapes.get(call.name).parameters];
-        Object.assign(call, { macro: `${call.name}(${samplesOf ?? '?'})`, untyped, sampled: samplesOf !== undefined });
+        Object.assign(call, { macro: `${call.name}(${samplesOf ?? '?'})`, statement: kind === 'statement',
+            sampled: samplesOf !== undefined });
         const at = call.parameters.indexOf(call.label);
         call.label = at < 0 ? call.label : samplesOf.split(', ')[at];
     }
@@ -1841,18 +1844,20 @@ const checkLabels = (index, files, imports, macroCalls, locals, flags = []) => {
         .join('')}${calls.map((call, n) => `    ${call.macro ? `typeof(${call.macro}) *` : 'auto '}f${n}` +
         `${call.macro ? '' : ` = &${call.name}`};\n    ${call.label} *q${n};\n`).join('')}}\n`);
     const first = imports.split('\n').length + 1 + locals.length;
-    const types = new Map(probeIndex(undefined, flags).get(libcMain).records.filter(r => r.role === 'decl')
-        .map(r => [r.line, r.detail]));
+    const statement = /^source\/main\.cove:\d+:\d+: error: '(\w+)' expands to a statement, which has no value/;
+    const probe = probeIndex(statement, flags);
+    assert.deepStrictEqual(probe.errors.split('\n').map(line => line.match(statement)?.[1]).filter(Boolean),
+        calls.filter(call => call.statement).map(call => call.name));
+    const types = new Map(probe.get(libcMain).records.filter(r => r.role === 'decl').map(r => [r.line, r.detail]));
     assert.ok(calls.some(call => call.macro) && calls.some(call => !call.macro));
     // One `decl` record a line: the probe's, each local's, and two for each call.
     assert.strictEqual(types.size, 1 + locals.length + 2 * calls.length);
+    // Every call has a type, so a cove that cannot type one fails here.
+    assert.deepStrictEqual(calls.filter((call, n) => ['<unknown> *', ''].includes(types.get(first + 2 * n) ?? ''))
+        .map(call => call.name), []);
     const calledType = (call, type) => (call.macro ? type.slice(0, -' *'.length) : resultOf(type));
-    assert.deepStrictEqual(calls.filter((call, n) => !call.untyped && calledType(call, types.get(first + 2 * n)) !==
+    assert.deepStrictEqual(calls.filter((call, n) => calledType(call, types.get(first + 2 * n)) !==
         types.get(first + 1 + 2 * n).slice(0, -' *'.length)).map(call => `${call.name}: ${call.label}`), []);
-    // The calls the index cannot type are those `macroCalls` says it cannot, so a newer cove that types one fails
-    // here until its family's line loses the reason and its label gets checked.
-    assert.deepStrictEqual(calls.filter((call, n) => !['<unknown> *', ''].includes(types.get(first + 2 * n)) ===
-        Boolean(call.untyped)).map(call => call.name), []);
 };
 checkLabels(libc, libcFiles, libcImports, libcMacroCalls,
     ['int c = 0;', 'double x = 0;', 'locale_t locale = nullptr;', 'fd_set set = {};', 'va_list ap;']);

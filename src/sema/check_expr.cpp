@@ -1468,18 +1468,21 @@ const SemType *Checker::call_type(Expr *expr) {
         error(local->loc, macro_collision_message("'" + local->name + "'", *replacing, true));
     }
 
+    const CName *macro = callee->kind == ExprKind::Name ? callee->name.c_decl : nullptr;
+
     // A macro's argument C looks nothing up in, a member name and an unknown type name have no type (spec 2.4).
     for (Expr *arg : expr->args) {
         MacroRole::Kind role = arg->macro_role.kind;
 
         if (role == MacroRole::Value || (role == MacroRole::Type && arg->kind != ExprKind::Name)) {
+            const Expr *outer = std::exchange(_macro_argument, macro != nullptr && macro->function_like ? arg : nullptr);
             check_expr(arg);
+            _macro_argument = outer;
         }
     }
 
     // A function-like macro's call has the type C gives it, unless it is a statement, whose value nothing uses: its
     // question then only reads what its expansion references.
-    const CName *macro = callee->kind == ExprKind::Name ? callee->name.c_decl : nullptr;
     auto by_role = [](const Expr *arg) { return arg->macro_role.kind != MacroRole::Value; };
     bool roles = std::ranges::any_of(expr->args, by_role);
 
