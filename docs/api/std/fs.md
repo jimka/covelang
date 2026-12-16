@@ -500,7 +500,7 @@ O(n) in `path`'s bytes, for `to_c_path`; one `fstatat`; then per directory an `o
 `fdopendir` with its `fstat` and two `fcntl` calls, its `readdir`s, `closedir` and an `unlinkat`, and per other
 entry one `unlinkat`. The C library and the kernel decide their cost.
 
-[lib/std/fs.cove:658](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L658)
+[lib/std/fs.cove:665](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L665)
 
 ## <a id="current_dir"></a>`current_dir`
 
@@ -522,7 +522,7 @@ Returns:
 Cost:  
 One `getcwd` system call, whose cost the kernel decides, then a `strlen`, and one exact allocation past 22 bytes.
 
-[lib/std/fs.cove:708](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L708)
+[lib/std/fs.cove:715](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L715)
 
 ## <a id="set_current_dir"></a>`set_current_dir`
 
@@ -544,7 +544,7 @@ Cost:
 O(n) in `path`'s bytes, for `to_c_path`'s `memchr` and `memcpy`; then one `chdir` system call, whose cost the
 kernel decides.
 
-[lib/std/fs.cove:731](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L731)
+[lib/std/fs.cove:738](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L738)
 
 ## <a id="absolute"></a>`absolute`
 
@@ -572,7 +572,7 @@ For a relative `path`, one `getcwd` system call, whose cost the kernel decides, 
 relative `path` the current directory's length and 1 for a `/`, counted when `path` is not empty and the directory
 is not `"/"`.
 
-[lib/std/fs.cove:797](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L797)
+[lib/std/fs.cove:804](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L804)
 
 ## <a id="canonical"></a>`canonical`
 
@@ -601,7 +601,7 @@ cost the C library and the kernel decide; then one allocation when the most the 
 bytes: the resolved part's length, the missing rest's length and 1 for a `/`, counted when the rest is not empty
 and the resolved part is not `"/"`.
 
-[lib/std/fs.cove:831](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L831)
+[lib/std/fs.cove:838](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L838)
 
 ## <a id="read_link"></a>`read_link`
 
@@ -627,7 +627,7 @@ Cost:
 O(n) in `path`'s bytes, for `to_c_path`; one `readlink` system call, whose cost the kernel decides; then one exact
 allocation past 22 bytes.
 
-[lib/std/fs.cove:884](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L884)
+[lib/std/fs.cove:891](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L891)
 
 ## <a id="make_temp_dir"></a>`make_temp_dir`
 
@@ -655,7 +655,7 @@ Cost:
 C's `getenv`, a copy of the name, and `mkdtemp`, whose cost the C library and the kernel decide; then one exact
 allocation past 22 bytes.
 
-[lib/std/fs.cove:986](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L986)
+[lib/std/fs.cove:993](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L993)
 
 ## <a id="make_temp_file"></a>`make_temp_file`
 
@@ -683,7 +683,7 @@ Cost:
 C's `getenv`, a copy of the name, and `mkostemp`, whose cost the C library and the kernel decide; then one exact
 allocation past 22 bytes.
 
-[lib/std/fs.cove:1026](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L1026)
+[lib/std/fs.cove:1033](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L1033)
 
 ## <a id="remove"></a>`remove`
 
@@ -705,7 +705,7 @@ Cost:
 O(n) in `path`'s bytes, for `to_c_path`'s `memchr` and `memcpy`; then C's `remove`, whose cost the C library and
 the kernel decide.
 
-[lib/std/fs.cove:1066](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L1066)
+[lib/std/fs.cove:1073](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L1073)
 
 ## <a id="rename"></a>`rename`
 
@@ -728,4 +728,4 @@ Cost:
 O(n) in the bytes of `old_path` and `new_path`, for `to_c_path`'s `memchr` and `memcpy`; then C's `rename`, whose
 cost the C library and the kernel decide.
 
-[lib/std/fs.cove:1091](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L1091)
+[lib/std/fs.cove:1098](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L1098)

@@ -513,6 +513,67 @@ static void reads_through_a_pipe(Str bytes) {
     test::check(file_e.is(ENOENT, error::ERRNO));
 }
 
+// `remove_at` is handed the kind `DIRECTORY` for an entry that is now a link, a file or gone, the state a directory
+// swapped during `remove_all` leaves.
+[[test]] void remove_at_after_a_swap_to_a_link_file_or_nothing_unlinks_or_gives_enotdir() {
+    String d = test_dir();
+    defer d.free();
+    defer (void)fs::remove_all(d.as_str());    // a test directory left behind fails no test
+
+    dir_under(d.as_str(), "o");
+    write_under(d.as_str(), "o/keep", "kept");
+    String o = under(d.as_str(), "o");
+    defer o.free();
+    link_under(o.data(), d.as_str(), "l");
+    String l = under(d.as_str(), "l");
+    defer l.free();
+    String keep = under(d.as_str(), "o/keep");
+    defer keep.free();
+
+    // Checked at once: a remove_at that followed the link would empty o and still give ENOTDIR from its last unlinkat.
+    test::check(fs::remove_at(AT_FDCWD, l.data(), fs::DIRECTORY, true).is(ENOTDIR, error::ERRNO));
+    String l_target, fs::Error l_e = fs::read_link(l.as_str());
+    defer l_target.free();
+    test::succeeded(l_e);
+    _, fs::Error kept_e = fs::metadata(keep.as_str());
+    test::succeeded(kept_e);
+
+    test::succeeded(fs::remove_at(AT_FDCWD, l.data(), fs::DIRECTORY, false));
+    _, fs::Error link_e = fs::metadata(l.as_str());
+    test::check(link_e.is(ENOENT, error::ERRNO));
+    _, fs::Error still_e = fs::metadata(keep.as_str());
+    test::succeeded(still_e);
+
+    write_under(d.as_str(), "f", "x");
+    String f = under(d.as_str(), "f");
+    defer f.free();
+    test::check(fs::remove_at(AT_FDCWD, f.data(), fs::DIRECTORY, true).is(ENOTDIR, error::ERRNO));
+    _, fs::Error f_e = fs::metadata(f.as_str());
+    test::succeeded(f_e);
+
+    test::succeeded(fs::remove_at(AT_FDCWD, f.data(), fs::DIRECTORY, false));
+    _, fs::Error f_gone_e = fs::metadata(f.as_str());
+    test::check(f_gone_e.is(ENOENT, error::ERRNO));
+
+    String missing = under(d.as_str(), "missing");
+    defer missing.free();
+    test::succeeded(fs::remove_at(AT_FDCWD, missing.data(), fs::DIRECTORY, true));
+}
+
+// Linux gives `ENOTDIR` for a link opened with `O_DIRECTORY | O_NOFOLLOW`, older kernels `ELOOP`. A link that loops,
+// met before the last component, which `O_NOFOLLOW` leaves alone, gives `ELOOP` on every kernel.
+[[test]] void remove_at_gives_enotdir_for_eloop_under_dir_only() {
+    String d = test_dir();
+    defer d.free();
+    defer (void)fs::remove_all(d.as_str());    // a test directory left behind fails no test
+
+    link_under("loop", d.as_str(), "loop");
+    String through = under(d.as_str(), "loop/x");
+    defer through.free();
+
+    test::check(fs::remove_at(AT_FDCWD, through.data(), fs::DIRECTORY, true).is(ENOTDIR, error::ERRNO));
+}
+
 /**
  * The canonical path of a directory, for comparing with paths the system gives; the test stops if it cannot.
  *
