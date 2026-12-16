@@ -574,3 +574,110 @@ Still to measure in step 9: `posix_spawn_file_actions_add*` (allocation by glibc
     `!defined __USE_XOPEN2K || defined __USE_GNU` in `bits/posix1_lim.h`. `std::libc`'s own coverage check runs only
     under Cove's default flags, so it never met them; the `std::posix` check meets them through `dirent.h` under
     `-D_GNU_SOURCE`.
+
+---
+
+## Implementation Notes
+
+- **Inventory (step 1).** The inventory, rerun over the nine builds of Addendum A after the entries were written, gives
+  the counts of its table exactly (wait 52 names and 2 tags, spawn 41, fcntl 194 names and 8 tags, dirent 86 names
+  and 2 tags, besides the reserved names the coverage check leaves out), and every in-scope name and tag has a
+  `[[doc(…)]]` in `lib/std/libc/` or `lib/std/posix/`. No difference to record.
+- **Cost lines measured in step 9** (strace, glibc 2.39, x86-64, `-D_GNU_SOURCE`), where they differ from or add to
+  Addendum C:
+    - `posix_spawn`: five system calls in the parent, not three: `mmap` and `munmap` of the child's stack, two
+      `rt_sigprocmask`, and `clone3` (`CLONE_VM | CLONE_VFORK | CLONE_CLEAR_SIGHAND`); a program that cannot be run
+      returns `ENOENT` after a `wait4` that reaps the child (exit status 127). The entry says so.
+    - `posix_spawn_file_actions_addclose`, `addopen`, `addclosefrom_np` and `addtcsetpgrp_np` make one system call
+      each (`prlimit64`, which reads the descriptor limit), `adddup2` two, `addchdir_np` and `addfchdir_np` none; the
+      list of actions grows by an allocation every eighth action, and `addopen` and `addchdir_np` copy the path.
+      `adddup2` of a descriptor onto itself clears `FD_CLOEXEC` in the child (measured).
+    - `pidfd_spawn`, `pidfd_spawnp`: as `posix_spawn`, with `CLONE_PIDFD`, and on the first call a `waitid` that probes
+      for `P_PIDFD`.
+    - `wait3`, `wait4`: one system call, `wait4`.
+    - `getdirentries`: two system calls, `lseek` (`SEEK_CUR`) and `getdents64`.
+    - `scandirat`: as `scandir`, from `openat` on the directory descriptor.
+    - `posix_fallocate`: on a file system that refuses `fallocate` with `EOPNOTSUPP` (measured on WSL's drvfs),
+      glibc 2.39 falls back to `fcntl`, `fstat` and `fstatfs`, then one `pwrite` of a zero byte per block of the
+      range. The entry says so.
+    - `open64`, `creat64`, `fcntl64`, `posix_fadvise64`: the system calls of the functions without `64`.
+- **Originality (step 10).** The six-word comparison found runs in the access modes, `O_NOCTTY`, `DN_RENAME`, the
+  `F_OFD_*` sentence and the order of `posix_spawn`'s file actions; each was rewritten. The runs left are fixed terms,
+  such as a constant's name with its header's own words for it ("the file descriptor flag").
+- **Facts checked against sources the plan did not name.** `F_GET_FILE_RW_HINT` and `F_SET_FILE_RW_HINT` were removed
+  in Linux 5.18 (commit 7b12e496, checked with GitHub's compare API), and fail with `EINVAL` since; `LOCK_MAND` is
+  ignored by Linux, which returns success; `F_EXLCK` and `F_SHLCK` are refused with `EINVAL` (`assign_type` in Linux's
+  `fs/locks.c`).
+- **Test lines (step 8).** The test diff counts 27 code lines against the budget of 25: reading `posixHeaders` from
+  `lib/std/posix/` takes five, the `W` names one more for each line they start, and `IFTODT`'s own sample one.
+- **Base failures.** At the base `be622773`, `test_vscode.sh` fails in a keyword hover, in the coverage asserts of
+  `std::libc` and `std::posix`, and in `posixhover`'s `st_mtime`, because C-name doc keys now follow C's name spaces;
+  another branch fixes them, and this branch is to be rebased onto it. This branch's checks use the new keys (the hover
+  of `d_type` as `struct dirent.d_type`). Checked by running this branch's `test_vscode.sh` merged with
+  `feature/api-docs-checks`' fix at `e4e0cac9`, `st_mtime`'s hover left out: it passes.
+- **Doc format.** `gen_api.py --doc-format` found one fault, `IFTODT, DTTOIF` naming two parameters where each macro
+  takes one; the family's one item is now labelled `` `mode`, `dirtype` ``, as a family's `Returns:` labels are.
+- **Manual checks of Expected Behaviour**, run on 2026-12-16 with this branch's release cove and `test_vscode.sh`
+  merged with `feature/api-docs-checks`' fix, in scratch copies:
+    - Hover on `struct iovec` under `-D_GNU_SOURCE`, with `fcntl` and `mman` imported, shows mman's entry naming
+      `sys/mman.h`, `fcntl.h` and `sys/uio.h`; on `iov_base` and `iov_len`, fcntl's member entry.
+    - Hover on `readdir64` under `-D_LARGEFILE64_SOURCE` shows the LG `*64` entry with its class sentence; on
+      `splice` under `-D_GNU_SOURCE`, its entry with the G sentence.
+    - Hover on `WNOHANG` in a program importing only `std::libc` shows glibc's comment, "Don't block waiting.", the
+      recorded gap; on `SSIZE_MAX` with `std::libc` and `dirent` loaded, `std::libc::limits`' text.
+    - Step 2's check: with `dirent.cove` as at the base, the coverage check fails naming `dirent.h`'s 26 names.
+      With `waitid`'s entry removed, it fails naming `waitid`. With a new `lib/std/posix/xattr.cove` that imports
+      `sys/xattr.h` and documents nothing, it fails naming the header's 14 names, with no change to the test.
+- **Audit round 1 fixes.**
+    - Text that holds only for glibc 2.39 under a POSIX citation (`FD_CLOEXEC` as "the one descriptor flag",
+      `F_GETFD`'s result, "one of the three" access modes) now says so and names what POSIX.1-2024 adds
+      (`FD_CLOFORK`, `O_EXEC`, `O_SEARCH`). Invariant: an entry citing POSIX states POSIX's facts, and a glibc- or
+      Linux-only fact names glibc or Linux (plan libc-hover-docs' rule); the other `only`/`exactly`/`every` claims of
+      the four modules were read again and hold.
+    - The ssot's user-decision paragraph no longer lists the `W…` names, whose move is a plan choice pending review;
+      the Plan choices bullet says it, and the Known gaps line keeps the gap. Invariant: Decisions hold only the
+      user's decisions.
+    - Facts corrected beside them: glibc's `__spawn_valid_fd` refuses a descriptor at or above the limit, not one past
+      it; `posix_spawn_file_actions_destroy` frees `addchdir_np`'s copy too; `bits/posix1_lim.h` declares the four
+      limits also where no feature-test macro asks for POSIX.1-2001 or later; the posix guide says that a shared
+      name's text shows where its module is loaded; the libc guide names the module its last sentence means.
+- **Factual advisories fixed after the final round** (the coordinator's request), each checked against glibc 2.39's
+  source (tag `glibc-2.39` and the `release/2.39/master` branch), its installed and cross headers, and POSIX.1-2024:
+    - `posix_fallocate`'s fallback (`sysdeps/posix/posix_fallocate.c`) steps by the file system's block size, at most
+      4,096 bytes, and before the file's end reads a byte and writes only where it is 0; the `Cost:` now says so.
+    - `pidfd_spawn`'s `pidfd` may be null (the header's comment and `__nonnull ((2, 5))`); `__spawni` then still opens
+      the pidfd and stores it nowhere (`if ((ec == 0) && (pid != NULL))`), so the descriptor stays open. The entry says
+      so. `pidfd_spawnp`'s header requires `pidfd`, so its entry is unchanged. The failed-`execve` leak of the 2.39
+      tag is fixed on the release branch that distributions ship, so no entry mentions it.
+    - `O_LARGEFILE` is 0 on x86-64, AArch64 (LP64) and RISC-V 64 (`__O_LARGEFILE` in each `bits/fcntl.h`).
+    - `struct rusage` cites POSIX `<sys/resource.h>`, which defines it with `ru_utime` and `ru_stime`; `ru_maxrss` is
+      Linux's.
+    - `F_GETFD`'s result is the kernel's, so its scope is "on Linux".
+- **Documentation and cosmetic fixes** (user decision 2026-12-16: "Fix documentation problems and cosmetic items"):
+    - A family's `Returns:` item labels one type per member, as docs/conventions.md (C names) says and most of
+      `std::libc` and `std::posix` do: `alphasort64`'s and `creat64`'s families no longer give one `int` for all.
+    - The four obsolete `limits.h` names' condition is exact, in the ssot and in their entry: `bits/posix1_lim.h`'s
+      `#if !defined __USE_XOPEN2K || defined __USE_GNU`, reached through `limits.h` only under `__USE_POSIX`: that
+      is `_GNU_SOURCE`, or a POSIX older than POSIX.1-2001 asked for, `_POSIX_C_SOURCE` below 200112L and
+      `_XOPEN_SOURCE`, if set, below 600. Cove's `-D_DEFAULT_SOURCE` makes `_POSIX_C_SOURCE` 200809L, so under
+      Cove's default flags adding `-D_GNU_SOURCE` declares them (checked with clang 20 and glibc 2.39's headers).
+    - Tag entries follow `std::posix::stat`'s order: `struct flock64`'s entries come right after `struct flock`'s, and
+      `struct dirent64`'s members are listed in the order of `struct dirent`'s entries.
+    - `IFTODT`'s `Returns:` label is `unsigned int`, the type of a call with a mode (`mode_t`), as the label of a
+      function-like macro says the type of a call with the arguments its parameters describe; `test_vscode.sh` now
+      calls it with `info.st_mode`, not an `int`, and fails on the old `int` label (seen).
+    - `F_GETFD`'s entry already said "on Linux"; unchanged. The label `` `mode`, `dirtype` `` of `IFTODT, DTTOIF`
+      stays, as `--doc-format` requires.
+- **Pending user review.**
+    - The owner rule for a name that several headers declare — chose the header that owns it (`SSIZE_MAX` in
+      `std::libc::limits`, the `W…` names in `std::posix::wait`) because a program that imports the owner alone then
+      sees Cove's text, and every earlier home is the same under both rules.
+    - Moving `sys/wait.h`'s 13 names from `std::libc::stdlib` to `std::posix::wait` — chose to move them, by the owner
+      rule; a program importing `std::libc` without `std::posix::wait` sees glibc's comment, recorded as a known gap.
+    - The four obsolete `limits.h` names (`_POSIX_FD_SETSIZE`, `_POSIX_HIWAT`, `_POSIX_QLIMIT`, `_POSIX_UIO_MAXIOV`)
+      — chose an `optional` entry in `std::libc::limits` saying POSIX.1-2024 does not define them, because
+      `dirent.h` brings them under `-D_GNU_SOURCE` and the coverage check meets them there.
+    - Splitting `struct iovec` — chose the tag's text in `std::posix::mman` and the members' in `std::posix::fcntl`,
+      which defines them for `vmsplice`, because `sys/mman.h` declares only the tag.
+    - `id_t` — chose to keep its text in `std::libc::stdlib`, its home under decision 17, because `sys/wait.h`
+      declares it itself only on x86-64 and RISC-V 64, while `sys/types.h` declares it in all six builds.
