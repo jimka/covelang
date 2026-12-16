@@ -20,6 +20,19 @@ import std::test;
     heap.free(h, 1024, 1);
 }
 
+[[test]] void a_copy_of_the_heap_allocates_through_its_table() {
+    // Allocator's methods call the heap's functions directly only for &mem::heap; a copy goes through its table.
+    Allocator copy = mem::heap;
+    const Allocator *heap = &copy;
+    char *h, mem::Error e = heap.allocate(16, 1);
+    test::succeeded(e);
+    memcpy(h, "heap", 5);
+    h, e = heap.resize(h, 16, 1024, 1);
+    test::require(!e.failed());
+    test::equal_c_text(h, "heap");
+    heap.free(h, 1024, 1);
+}
+
 [[test]] void an_allocator_is_two_pointers() {
     test::equal<size_t>(sizeof(Allocator), 2 * sizeof(void *));
 }
