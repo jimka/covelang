@@ -201,11 +201,11 @@ function workspaceSymbols(query) {
 
 /**
  * A call hierarchy item for a record of `index` in `file` that names a function, a pointer or a macro: its name as
- * written there, `detail`, by default its type, and the place of its declaration, of the symbol kind `kind`. It keeps
- * the target and its index, which VS Code hands back with the item.
+ * written there, or the record's `name` (called), `detail`, by default its type, and the place of its declaration, of
+ * the symbol kind `kind`. It keeps the target and its index, which VS Code hands back with the item.
  */
 function itemOf(index, file, record, kind = record.kind === 'method' ? 'Method' : 'Function', detail = record.detail) {
-    const name = index.get(file).lines[record.line].slice(record.start, record.end);
+    const name = record.name ?? index.get(file).lines[record.line].slice(record.start, record.end);
     const { file: to, line, character } = record.target;
     const at = locationOf(index, to, line, character, character + name.length);
     const item = new vscode.CallHierarchyItem(vscode.SymbolKind[kind], name, detail, at.uri, at.range, at.range);
@@ -213,27 +213,57 @@ function itemOf(index, file, record, kind = record.kind === 'method' ? 'Method' 
     return Object.assign(item, { target: record.target, index });
 }
 
-/** The item of the function the record at the position names. */
+/** The item of the function the record at the position names, or calls through a macro that designates it. */
 function prepare(document, position) {
     const found = recordAt(document, position);
-    const record = found?.record;
+    const record = found?.record && called(found.index, document.uri.fsPath, found.record);
 
     return record?.target && CALLABLE.has(record.kind) ? itemOf(found.index, document.uri.fsPath, record) : null;
 }
 
 /**
+ * What a use in `file` uses: for a use of an object-like macro whose value designates a function there (a `designates`
+ * line), a use of that function at the macro's name, with the function's `name`, a read taking its address as a
+ * function's does; else the use.
+ */
+function called(index, file, r) {
+    const used = ['call', 'address', 'read', 'macro'].includes(r.access);
+    const designated = used && index.designates.get(placeKey({ file, line: r.line, character: r.start }));
+    const access = r.access === 'read' ? 'address' : r.access;
+
+    return designated ? { ...r, kind: 'function', target: designated.target, name: designated.name, access } : r;
+}
+
+/**
  * The uses of the item's function, by the function that makes them and by how (UNFOLLOWED): each call, taken address
- * and macro argument naming the function or its trait's function, or any of its group for a trait's function; a call
- * of the trait's function from an impl function's hierarchy says it may call another impl; a use outside every
- * function body under an item for its file, its detail prefixed by `file scope: `.
+ * and macro argument naming the function or its trait's function, or any of its group for a trait's function, and
+ * each such use of a macro that designates the function in any index (called); a call of the trait's function from an
+ * impl function's hierarchy says it may call another impl; a use outside every function body under an item for its
+ * file, its detail prefixed by `file scope: `.
  */
 function incoming(item) {
     const now = currentPlaces();
     const here = now(item.index, item.target);
     const trait = here && [...related(placeKey(here), now)][0]; // the trait's function, else the item's own
     const calls = new Map(); // caller's place and how -> its item and the calls' ranges
+    const throughMacros = new Map(); // the placeKey of each use of a macro that designates the function -> the use
 
-    for (const { index, file, record, location } of recordsOf(item.index, item.target, now, { narrow: true })) {
+    for (const index of here ? indexes.values() : []) {
+        for (const { use, target } of index.designates.values()) {
+            const at = placeKey(now(index, target) ?? target) === placeKey(here) && now(index, use);
+            const spelled = r => r.line === use.line && r.start === use.character;
+            const record = at && index.get(use.file)?.records.find(spelled);
+            const range = record && new vscode.Range(at.line, record.start, at.line, record.end);
+
+            if (range && !throughMacros.has(placeKey(at))) {
+                throughMacros.set(placeKey(at), { index, file: use.file, record: called(index, use.file, record),
+                    location: new vscode.Location(vscode.Uri.file(use.file), range) });
+            }
+        }
+    }
+
+    for (const { index, file, record, location } of [...recordsOf(item.index, item.target, now, { narrow: true }),
+        ...throughMacros.values()]) {
         const holding = b => FUNCTION_BLOCKS.has(b.kind) && holds(b, record);
         const used = record.role === 'use' && ['call', 'address', 'macro'].includes(record.access);
         const block = used && index.blocks.get(file)?.find(holding);
@@ -269,10 +299,11 @@ function fileItem(file, detail) {
 }
 
 /**
- * The calls the item's function makes, by callee: each call inside its definition, of a function or method, through a
- * pointer a variable, parameter or field holds, or of a macro, the last two with what they cannot follow (UNFOLLOWED);
- * and by callee and how, each function, method or value that can be called by its type (a `callable` line) whose
- * address it takes, that it passes to a macro or whose value it reads, with what that use cannot follow.
+ * The calls the item's function makes, by callee: each call inside its definition, of a function or method, also
+ * through a macro that designates it (called), through a pointer a variable, parameter or field holds, or of any other
+ * macro, the last two with what they cannot follow (UNFOLLOWED); and by callee and how, each function, method or value
+ * that can be called by its type (a `callable` line) whose address it takes, that it passes to a macro or whose value
+ * it reads, with what that use cannot follow.
  */
 function outgoing(item) {
     const now = currentPlaces();
@@ -283,7 +314,9 @@ function outgoing(item) {
     const passed = r => ['address', 'macro', 'read'].includes(r.access) && callable(r);
     const inside = r => r.role === 'use' && r.target && (r.access === 'call' || passed(r)) && holds(body.block, r);
 
-    for (const r of body ? body.index.get(body.file).records.filter(inside) : []) {
+    const records = body ? body.index.get(body.file).records.map(u => called(body.index, body.file, u)) : [];
+
+    for (const r of records.filter(inside)) {
         const at = now(body.index, { file: body.file, line: r.line }); // none on a line edited since the check
         const kind = CALLABLE.has(r.kind) ? undefined : 'Variable';
         const shown = r.access !== 'call' ? [kind, UNFOLLOWED[r.access]] : CALLABLE.has(r.kind) ? [undefined, r.detail]

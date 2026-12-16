@@ -28,7 +28,7 @@ const FIELDS = { top: 12, decl: 12, use: 12, member: 11, export: 8, import: 8, s
     keyword: 2, header: 2, partial: 4, skip: 4, binding: 4, block: 7, implements: 7, impl: 10, dot: 5, span: 9,
     type: 7, untyped: 5, tag: 7, hidden: 5, cname: 7, cprivate: 7, static: 9, unused: 5, importstmt: 18, exportstmt: 11, importentry: 9,
     exported: 5, doc: 8, cdoc: 10, cdecl: 4, module: 3, list: 10, item: 12, qualifier: 4, callable: 4, importable: 4, value: 9,
-    argument: 6, word: 6, worddoc: 3 };
+    argument: 6, word: 6, worddoc: 3, designates: 8, macrocall: 5 };
 
 /** The markers of a comment's lines, which docOf takes off: an opening `/*` or `//`, a leading `*`, the closing one. */
 const MARKERS = /^(?:\/\*+\/?|\/\/+|\*(?!\/))\s?|\s*\*+\/$/g;
@@ -348,10 +348,10 @@ function related(key, now) {
 
 /**
  * The declaration's signature, from its first line to its signature's last, or `module <name>` for a module, for a
- * use of a value its type, for a call of a function-like macro the call's type or why Cove cannot tell it, and the
- * declaration's doc comment, a C header's as plain text unless a doc statement gives its own Markdown, or the module's
- * doc comment; then a keyword's, attribute's or import line word's text, after its key where no name is; from a kept
- * index, a last line saying why it is kept.
+ * use of a value its type, for a macro's call the call's type or why Cove cannot tell it, and the declaration's doc
+ * comment, a C header's as plain text unless a doc statement gives its own Markdown, or the module's doc comment; then
+ * a keyword's, attribute's or import line word's text, after its key where no name is; from a kept index, a last line
+ * saying why it is kept.
  */
 function hover(document, position) {
     return ready(document, false, () => hoverAt(document, position));
@@ -386,13 +386,15 @@ function hoverAt(document, position) {
         text.appendCodeblock(record.key, 'cove');
     }
 
-    // A call of a macro whose value can be called, as glibc's `sa_handler`, calls through that value, which `detail`
-    // types, as any other use's; a function-like macro's call has the call's type.
-    const calledThrough = target && found.index.callables.has(placeKey(target));
+    // A macro's call (a `macrocall` line), a function-like one's or one through an object-like macro's value, as of
+    // glibc's `sa_handler` or `#define cb real`, has the call's type, as a direct call of a function, or an `untyped`
+    // reason; any other use of a macro its value's, which `detail` gives.
+    const callType = found.index.macroCalls.get(placeKey({ file: document.uri.fsPath, line: record.line,
+        character: record.start }));
 
-    if (record.kind === 'macro' && record.access === 'call' && !calledThrough) {
+    if (callType !== undefined) {
         text.appendMarkdown(why ? `\n\nCove cannot tell this call's type: ${why}`
-            : record.detail ? `\n\nType of this call: \`${record.detail}\`` : '');
+            : callType ? `\n\nType of this call: \`${callType}\`` : '');
     } else if (record.detail && record.role === 'use' && record.kind !== 'function' && record.kind !== 'method') {
         text.appendMarkdown(`\n\nType: \`${record.detail}\``);
     }
@@ -493,11 +495,13 @@ function semanticTokens(document, legend) {
  * to its list, `{ open, close, receiver, comment, items }`, its brackets' places, whether its first item is a receiver
  * and whether a `//` comment is inside, and its items in order, `{ start, end, effect, name }`, `name` a parameter's
  * name's place or null; `qualifiers`, the placeKeys of the segments before `::`; `callables`, the placeKeys of the
- * values that can be called by their type; `importable`, each module an import could name, `{ file, name, test }`,
- * sorted by name, `test` for a test file of the source root; `values`, from an enum's placeKey to its enumerators in
- * order, each a place with its `value` in decimal, or `-` and the `reason` Cove cannot tell it; `named`, from the
- * placeKey of a named argument's `.` not finished to the parameters it may name, in order, `{ name, type }`; `wordDocs`,
- * from a word's key to its text.
+ * values that can be called by their type; `designates`, from the placeKey of an object-like macro's use to the
+ * function its value designates there, `{ use, target, name }`, the use's place and the function's place and name;
+ * `macroCalls`, from the placeKey of a macro's name at a call to the call's type, '' for one Cove cannot tell;
+ * `importable`, each module an import could name, `{ file, name, test }`, sorted by name, `test` for a test file of the
+ * source root; `values`, from an enum's placeKey to its enumerators in order, each a place with its `value` in decimal,
+ * or `-` and the `reason` Cove cannot tell it; `named`, from the placeKey of a named argument's `.` not finished to the
+ * parameters it may name, in order, `{ name, type }`; `wordDocs`, from a word's key to its text.
  */
 function parseIndex(cwd, text, texts = new Map()) {
     const read = new Map(); // file -> its lines as the check read them
@@ -524,7 +528,8 @@ function parseIndex(cwd, text, texts = new Map()) {
         callables] = [new Map(), new Map(), new Map(), new Map(), new Map(), new Set(), new Map(), new Map(), new Map(),
         new Set(), new Set()];
     const importable = [];
-    const [values, named, cdocs, wordDocs] = [new Map(), new Map(), new Map(), new Map()];
+    const [values, named, cdocs, wordDocs, designates, macroCalls] = [new Map(), new Map(), new Map(), new Map(),
+        new Map(), new Map()];
     let paused = 0;
     const add = (map, key, value) => (map.get(key) ?? map.set(key, []).get(key)).push(value);
     const declared = (f, i) => ({ name: f[i], kind: f[i + 1], ...(placeAt(f, i + 2) ?? { file: '', line: -1 }) });
@@ -604,6 +609,9 @@ function parseIndex(cwd, text, texts = new Map()) {
             end: spot(f[1], f[7], f[8]), effect: f[9], name: f[10] === '0' ? null : spot(f[1], f[10], f[11]) }),
         qualifier: f => qualifiers.add(placeKey(placeAt(f, 1))),
         callable: f => callables.add(placeKey(placeAt(f, 1))),
+        designates: f => designates.set(placeKey(placeAt(f, 1)), { use: placeAt(f, 1), target: placeAt(f, 4),
+            name: f[7] }),
+        macrocall: f => macroCalls.set(placeKey(placeAt(f, 1)), f[4]),
         word: f => {
             const [file, line, column] = [fileOf(f[1]), f[2] - 1, f[3] - 1];
             entryFor(file).words.push({ line, start: columnOf(file, line, column),
@@ -641,7 +649,7 @@ function parseIndex(cwd, text, texts = new Map()) {
     Object.assign(files, { members, scopes, exports, passes, tests, imports, bindings, blocks, keywords,
         implements: links, impls, partial, unused, paused, skips, headers, dots, spans, types, untyped, hidden, tags,
         cnames, cprivates, statics, statements, exportStatements, exporteds, docs, cdecls, modules, lists, qualifiers, callables,
-        importable, values, named, cdocs, wordDocs });
+        importable, values, named, cdocs, wordDocs, designates, macroCalls });
 
     return files;
 }

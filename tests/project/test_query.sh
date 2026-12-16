@@ -378,6 +378,34 @@ printf 'import c "act.h";\n\nvoid fire(struct act *a) {\n    a.handler(1);\n}\n'
 prints 'act.cove:3:6: function fire: void fire(struct act *a)
   ./act.h:2:9: macro handler: calls through it on line 4: the functions it points to are not followed' \
     q callees fire act.cove
+# A use of an object-like macro whose value designates a function, as `#define cb real`, is a use of that function, a
+# call a call and a read its address taken, which its callers list, also where nothing else names it, as the macro's
+# list its calls; refs lists the uses of each name. The expansion of one whose value is a function it reaches through
+# a pointer, as `(*hook)`, is not followed.
+printf 'int real(int x);\n#define cb real\nextern int (*hook)(int);\n#define DEREF (*hook)\n' >alias.h
+cat >alias.cove <<'COVE'
+import c "alias.h";
+
+int use(void) {
+    return cb(1) + DEREF(2);
+}
+
+int keep(void) {
+    int (*p)(int) = cb;
+
+    return p(3);
+}
+COVE
+prints 'alias.cove:3:5: function use: int use(void)
+  ./alias.h:1:5: function real: int real(int x);
+  ./alias.h:4:9: macro DEREF: calls on line 4: the calls in its expansion are not followed' q callees use alias.cove
+prints 'alias.cove:3:5: function use: calls on line 4
+alias.cove:7:5: function keep: takes its address on line 8 (calls through that pointer are not followed)' \
+    q callers real alias.cove
+prints 'alias.cove:3:5: function use: calls on line 4' q callers cb alias.cove
+prints '(none)' q refs real alias.cove
+prints 'alias.cove:4:12: in use: return cb(1) + DEREF(2);
+alias.cove:8:21: in keep: int (*p)(int) = cb;' q refs cb alias.cove
 # A variable whose address is taken, as no function is, has no callers.
 printf 'int counter;\n\nint main() {\n    int *p = &counter;\n\n    return *p;\n}\n' >vars.cove
 prints '(none)' q callers counter vars.cove

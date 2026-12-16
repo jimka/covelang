@@ -36,13 +36,14 @@ namespace fs = std::filesystem;
 /**
  * The fields of each kind of index line a query reads (docs/build/editor-index.md, The editor index): a record's
  * twelve, ending in its access and container; a `block`'s and an `implements`' seven; a `span`'s nine, ending in two
- * columns; an `impl`'s ten, ending in its type's declaration; a `cdoc`'s ten; a `doc`'s eight; a `partial`'s, a
- * `callable`'s and a `cdecl`'s four; a `scope`'s and a `module`'s three; a `header`'s two.
+ * columns; an `impl`'s ten, ending in its type's declaration; a `cdoc`'s ten; a `doc`'s and a `designates`' eight, the
+ * latter a macro's use, the function it designates there and its name; a `partial`'s, a `callable`'s and a `cdecl`'s
+ * four; a `scope`'s and a `module`'s three; a `header`'s two.
  */
 const std::map<std::string, size_t> FIELDS = {
     {"top", 12},    {"decl", 12},    {"use", 12},  {"block", 7}, {"span", 9},  {"impl", 10},   {"implements", 7},
     {"partial", 4}, {"callable", 4}, {"scope", 3}, {"doc", 8},   {"cdoc", 10}, {"cdecl", 4},   {"module", 3},
-    {"header", 2}};
+    {"header", 2},  {"designates", 8}};
 
 /**
  * The source lines `show` prints of one declaration: about one screen, which keeps an answer under about 1,000 tokens;
@@ -69,6 +70,8 @@ struct Record {
     std::string container;  // an impl function's impl, a field's struct or union, a trait function's trait
     std::string access;     // a use of a value: `read`, `write`, `call` or `address`
     const Record *use = nullptr;  // a C declaration found by a use: that use, whose name tells its `cdoc` line apart
+    std::string spelled{};        // a name its place may not spell, as a macro can write a declaration: a function's
+                                  // that a `designates` line names; else empty
 };
 
 /** A declaration's lines: its first, its signature's last and its last. */
@@ -94,6 +97,8 @@ struct Index {
     std::map<Place, Span> spans;                // a declaration's name -> its lines
     std::set<Place> partial;                    // the name of each function whose body did not parse
     std::set<Place> callable;                   // each value a use names that can be called by its type
+    std::map<Place, Record> designates;         // a use of an object-like macro -> a record standing for the
+                                                // function its value designates, at the function's declaration
     std::set<std::string> modules;              // the file of each module a build loaded
     std::map<std::string, std::string> module_names;  // a module's file -> its name, `geo`, `std::io`
     std::set<std::string> headers;              // each file the reading of the C headers read
@@ -194,6 +199,11 @@ Index parse_index(const std::string &text) {
             index.partial.insert(place_of(f, 1));
         } else if (head == "callable") {
             index.callable.insert(place_of(f, 1));
+        } else if (head == "designates") {
+            Place function = place_of(f, 4);
+            auto length = static_cast<uint32_t>(f[7].size());
+            index.designates.emplace(place_of(f, 1),
+                                     Record{"decl", function, length, "function", function, "", "", nullptr, f[7]});
         } else if (head == "scope") {
             index.modules.insert(f[1]);
         } else if (head == "module") {
@@ -327,6 +337,30 @@ private:
     std::ostream &_out;
     std::map<std::string, std::unique_ptr<SourceFile>> _sources;
     std::map<std::string, std::string> _canonical;
+    std::map<const Record *, Record> _calls;  // called's records, by the use each stands for
+
+    /**
+     * What a use uses: for a use of an object-like macro whose value designates a function there (a `designates`
+     * line), a use of that function at the macro's name, which names it by the function's record (Record::use), a read
+     * taking its address as a function's does; else the use.
+     */
+    const Record &called(const Record &use) {
+        bool as_function = use.access == "call" || use.access == "address" || use.access == "read" ||
+                           use.access == "macro";
+        auto found = as_function ? _index.designates.find(use.at) : _index.designates.end();
+
+        if (found == _index.designates.end()) {
+            return use;
+        }
+
+        Record call = use;
+        call.kind = "function";
+        call.target = found->second.at;
+        call.access = use.access == "read" ? "address" : use.access;
+        call.use = &found->second;
+
+        return _calls.try_emplace(&use, std::move(call)).first->second;
+    }
 
     /** A file, read once through load_source, so an unsaved text as the check read it; null if it cannot be read. */
     const SourceFile *source(const std::string &file) {
@@ -402,10 +436,17 @@ private:
         return found != _index.at.end() ? _index.records[found->second] : stand_in;
     }
 
-    /** The name a record spells, or for one standing for a C declaration found by a use, the use's. */
+    /**
+     * The name a record spells, or for one standing for a C declaration found by a use, the use's, or for a function a
+     * `designates` line names, its name there.
+     */
     std::string name(const Record &r) {
         if (r.use != nullptr) {
             return name(*r.use);
+        }
+
+        if (!r.spelled.empty()) {
+            return r.spelled;
         }
 
         std::string_view text = line(r.at.file, r.at.line);
@@ -526,13 +567,17 @@ private:
 
         // A bare name also names the C declarations the records use by that name, those one place declares, as a
         // macro call can, apart by their name spaces (c_doc_keys).
+        // A call of a macro that designates a function uses both (called).
         std::set<std::pair<Place, std::string>> c_declarations;
 
-        for (const Record &r : _index.records) {
-            bool bare = r.role == "use" && _index.cdecls.contains(r.target) && subject.find("::") == std::string::npos;
+        for (const Record &each : _index.records) {
+            for (const Record *r : {&each, &called(each)}) {
+                bool bare =
+                    r->role == "use" && _index.cdecls.contains(r->target) && subject.find("::") == std::string::npos;
 
-            if (bare && name(r) == subject && c_declarations.insert({r.target, c_doc_keys(r)[0]}).second) {
-                found.push_back(record(r.target, r));
+                if (bare && name(*r) == subject && c_declarations.insert({r->target, c_doc_keys(*r)[0]}).second) {
+                    found.push_back(record(r->target, *r));
+                }
             }
         }
 
@@ -755,7 +800,8 @@ private:
      * `callers`: each function using a subject as a function, in the order of its first such use, with the lines of its
      * calls, of the calls through the subject's trait from an impl function's, and, for what can be called, a function,
      * a method or a pointer to a function (a `callable` line), of its address taken, of a macro call's arguments that
-     * name it and of a pointer's value read; such uses outside every function body under their file.
+     * name it and of a pointer's value read, a use of a macro that designates it as its own (called); such uses outside
+     * every function body under their file.
      */
     void callers(const std::vector<Record> &subjects) {
         Targets keys;
@@ -773,10 +819,11 @@ private:
             }
         }
 
-        for (const Record &r : _index.records) {
-            // A call of any kind; another use of a value only of what can be called, by its type, as a read of a
-            // pointer passes on what it points to, while a function's is its address (docs/build/editor-index.md, The
-            // editor index).
+        for (const Record &each : _index.records) {
+            // A call of any kind, a macro's also of the function it designates; another use of a value only of what
+            // can be called, by its type, as a read of a pointer passes on what it points to, while a function's is
+            // its address (docs/build/editor-index.md, The editor index).
+            const Record &r = targets(keys, each) ? each : called(each);
             bool callable = is_function(r) || _index.callable.contains(r.target);
             bool passed = r.access == "address" || r.access == "macro" || r.access == "read";
             bool as_function = r.access == "call" || (callable && passed);
@@ -827,9 +874,10 @@ private:
 
     /**
      * `callees`: per subject its declaration line, then a line per callee and use its body makes, in the order of their
-     * first use: a function or method it calls, each once; a pointer and a function-like macro it calls, with the lines
-     * of those calls and what the answer cannot follow; and what can be called, a function, a method or a value of a
-     * `callable` line, whose address it takes, that it passes to a macro or whose value it reads, as `callers` says.
+     * first use: a function or method it calls, each once, a use of a macro that designates it as its own (called); a
+     * pointer and any other macro it calls, with the lines of those calls and what the answer cannot follow; and what
+     * can be called, a function, a method or a value of a `callable` line, whose address it takes, that it passes to a
+     * macro or whose value it reads, as `callers` says.
      */
     void callees(const std::vector<Record> &subjects) {
         for (const Record &s : subjects) {
@@ -839,7 +887,8 @@ private:
             std::map<Use, std::pair<Record, std::vector<uint32_t>>> uses;  // its record and the lines
             _out << declaration_line(s) << '\n';
 
-            for (const Record &r : _index.records) {
+            for (const Record &each : _index.records) {
+                const Record &r = called(each);  // a macro's use, of the function it designates
                 bool inside = body != nullptr && body->from <= r.at && r.at <= body->to;
                 bool callable = is_function(r) || _index.callable.contains(r.target);
                 bool passed = r.access == "address" || r.access == "macro" || r.access == "read";
