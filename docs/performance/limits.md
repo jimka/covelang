@@ -45,5 +45,12 @@
   default flags and in clang 22's run with `x86-64-v3`, so it is not clearly at parity. Plan `generic-ord-compare`
   took one `memcmp` per node visited off it, stopping each node's search at an equal key with one three-way `compare`;
   what remains of the gap is not measured apart.
+- The table's `os::run` rows were measured before `spawn` stopped checking a program named with a `/`. They show
+  `os::run` of `/bin/true` at 1.01 to 1.03 times the time of Rust's `Command::status` (`Ratio` 0.970 to 0.991), level
+  within the spread in three of its eight pairs. The check, a `stat` and an `access`, took about 4 to 8 µs of the 470.
+  `spawn` now passes such a name to `posix_spawn` unchecked, as Rust does. A run of the `os::run` rows alone after
+  that change read `Ratio` 0.983 to 1.01 against `Command::status`, level within the spread in all eight pairs. std's
+  child still closes every descriptor from 3 up, which adds at most about 2 µs; Rust's child resets `SIGPIPE`
+  instead, which takes about as long ([Processes](../rationale/processes.md)).
 - The machine is WSL2 on Windows, whose timer and scheduling add noise; the spread shows how much.
 - The figures are of one machine and one commit, which the header names; a later commit may differ.

@@ -15,11 +15,16 @@ grows. Rust's `Command` takes `posix_spawn` on glibc where it can, and Go uses `
 same reason. `posix_spawn` also reports the failure of the child's `exec` as its own result, so no pipe has to carry it
 back to the parent.
 
-std looks for the program on `PATH` itself, in the parent, before every spawn, by `execvp`'s rules. glibc's
+std looks for a program's name on `PATH` itself, in the parent, before the spawn, by `execvp`'s rules. glibc's
 `posix_spawnp` and `execvp` search in the child, so the parent cannot tell which file ran. One search gives
 `find_program` and `spawn` the same answer, so a program that digests the compiler it runs, as Cove's does to tell
 compilers apart, digests the file `spawn` starts. The search also keeps its answers exact under QEMU's user mode,
 where `posix_spawn` returns success for an `exec` that fails.
+
+A name with a `/` names the file itself, so it needs no search. `spawn` passes it to `posix_spawn` unchecked, as Rust's
+`Command` does, and glibc reports a missing file or one it cannot run as `posix_spawn`'s result. Under QEMU's user
+mode such a file reads as the child exiting with 127. `find_program` still checks the file, for a caller that wants
+the answer before the spawn.
 
 A spawned child gets descriptors 0, 1 and 2 and no other, by a file action that closes the rest. That holds also for
 a descriptor that C code opened without close-on-exec, which Rust's and Go's children inherit.
@@ -29,15 +34,25 @@ a descriptor that C code opened without close-on-exec, which Rust's and Go's chi
 and its zero value is no child, which no call passes to `waitpid` or `kill`, where 0 would mean the whole process
 group.
 
-**Cost.** A spawn costs the search, a `stat` and an `access` per `PATH` candidate, about a microsecond against the
-spawn's 440. Then one allocation, which holds the argument pointers and their bytes with null bytes, an `fflush` of C's
-streams, and `posix_spawn`. `run` adds a `waitpid`. `env` walks the environment with a `strncmp` per entry and copies
-nothing, so a name of any length works. `set_env` and `unset_env` cost one allocation of their texts, then `setenv`'s
-or `unsetenv`'s own. `cpu_count` is a `sysconf`, which reads `/sys/devices/system/cpu/online`. `Status`'s methods are a
-few instructions on the wait status.
+**Cost.** The spawn of a name without a `/` checks each `PATH` candidate with a `stat` and an `access`. For the file
+it runs, that takes about 4 to 8 µs of the 470 µs of starting `/bin/true` and waiting for it. A name with a `/` costs
+no check. The spawn then makes one allocation, which holds the argument pointers and their bytes with null bytes. It
+flushes C's streams with `fflush` and calls `posix_spawn`. The child closes the descriptors from 3 up, which adds at
+most about 2 µs. `os::run` of `/bin/true` takes as long as Rust's `Command::status`, within the spread
+([Limits](../performance/limits.md)).
+
+`run` adds a `waitpid`. `env` walks the environment with a `strncmp` per entry and copies nothing, so a name of any
+length works. `set_env` and `unset_env` cost one allocation of their texts, then `setenv`'s or `unsetenv`'s own.
+`cpu_count` is a `sysconf`, which reads `/sys/devices/system/cpu/online`. `Status`'s methods are a few instructions on
+the wait status.
 
 **Not chosen.**
 
+- Checking a file named with a `/` before the spawn, as the search checks its candidates: it kept `ENOENT` and
+  `EACCES` exact under QEMU's user mode. But it cost about 4 to 8 µs of a 470 µs spawn of `/bin/true`, which left
+  `os::run` behind Rust's `Command::status`, and the user chose parity with Rust (2026-12-16). Asking once per process
+  whether `posix_spawn` reports a failed `exec` would be exact everywhere, but its probe costs about 135 µs, the
+  savings of about 17 to 34 spawns.
 - `spawn` by `fork` and `exec`, as the C++ compiler does: a spawn would cost 8 ms at 512 MiB and need a pipe to report
   a failed `exec`. It would let the child run code before the `exec`, such as setting an alarm or a resource limit for
   a test; a program that needs that uses `os::fork` and `os::exec` instead.

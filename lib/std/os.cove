@@ -511,6 +511,7 @@ static bool search_goes_on(Error e) {
  * Parameters:
  * - `name`: the program's name.
  * - `buffer`: where the found path is written.
+ * - `check_path`: whether the file that a name with a `/` gives is checked too; `spawn` leaves that to `posix_spawn`.
  *
  * Returns:
  * - `const char *`: the found path, in `buffer`; null on failure.
@@ -520,9 +521,10 @@ static bool search_goes_on(Error e) {
  *
  * Cost:
  * A walk of the environment for `PATH`; a `memcpy` of each candidate, and a `stat` and an `access` system call per
- * candidate, whose costs the kernel decides.
+ * candidate, whose costs the kernel decides. A name with a `/` costs its copy into `buffer`, and the two calls only
+ * when `check_path`.
  */
-static (const char *, Error) program_path(Str name, io::PathBuffer *buffer) {
+static (const char *, Error) program_path(Str name, io::PathBuffer *buffer, bool check_path) {
     if (name.len == 0) {
         return nullptr, (Error){ ENOENT, error::ERRNO };
     }
@@ -530,7 +532,7 @@ static (const char *, Error) program_path(Str name, io::PathBuffer *buffer) {
     const char *path, Error e = io::to_c_path(name, buffer);
 
     if (e.failed() || name.find_byte('/') != string::NOT_FOUND) {
-        Error checked = e.failed() ? e : check_program(path);
+        Error checked = e.failed() || !check_path ? e : check_program(path);
 
         return checked.failed() ? nullptr : path, checked;
     }
@@ -570,7 +572,9 @@ static (const char *, Error) program_path(Str name, io::PathBuffer *buffer) {
 }
 
 /**
- * Finds the file that `spawn` runs for a program's name, by the same search.
+ * Finds the file that `spawn` runs for a program's name, by the same search, and checks that it can be run: a regular
+ * file that `access` lets this process execute. `spawn` checks only the files the search finds, and leaves a file
+ * named with a `/` to `posix_spawn`, which reports the same failures natively.
  *
  * Parameters:
  * - `name`: the program's name: with a `/`, the file itself; else looked for in each `PATH` entry, as `execvp`
@@ -582,7 +586,8 @@ static (const char *, Error) program_path(Str name, io::PathBuffer *buffer) {
  * - `Error`: `ENOENT` in `error::ERRNO` for an empty name or none found, `EACCES` when only files this process may not
  *   run were found, `INVALID_PATH` for a name that holds a null byte, `ENAMETOOLONG` for a path of
  *   `io::PATH_BUFFER_SIZE` bytes or more, a candidate's `stat` or `access` failure that ends the search, or
- *   `OUT_OF_MEMORY`; or success.
+ *   `OUT_OF_MEMORY`; or success. For a name with a `/`, the candidate is that file: `ENOENT` when it is missing,
+ *   `EACCES` for a directory or a file this process may not run.
  *
  * Cost:
  * The search: a walk of the environment for `PATH`, and a `stat` and an `access` system call per candidate, whose
@@ -590,7 +595,7 @@ static (const char *, Error) program_path(Str name, io::PathBuffer *buffer) {
  */
 (String, Error) find_program(Str name, const Allocator *alloc = nullptr) {
     io::PathBuffer buffer;
-    const char *path, Error e = program_path(name, &buffer);
+    const char *path, Error e = program_path(name, &buffer, true);
 
     if (e.failed()) {
         return (String){}, e;
@@ -633,24 +638,31 @@ static int add_file_actions(posix_spawn_file_actions_t *actions, const Redirects
  * the child's output comes after what this process printed.
  *
  * Parameters:
- * - `args`: the program's name, then its arguments; the name is found as `find_program` finds it, and the child
- *   gets it as its `argv[0]`.
+ * - `args`: the program's name, then its arguments; the child gets the name as its `argv[0]`. A name with a `/` is
+ *   the file to run, which `posix_spawn` gets unchecked, after the arguments' copy and the flush; any other is
+ *   looked for as `find_program` looks for it, before them.
  * - `redirects`: where the child's descriptors 0, 1 and 2 come from; null, its default, keeps this process's.
  * - `alloc`: the allocator of the arguments' copy, null, its default, meaning `mem::heap`.
  *
  * Returns:
  * - `Child`: the child, which the caller waits for; `{}` on failure.
- * - `Error`: `EINVAL` in `error::ERRNO` for no arguments, `find_program`'s failures but `OUT_OF_MEMORY`, `NULL_BYTE`
- *   in `error::STD` for an argument that holds a null byte, `OUT_OF_MEMORY` when the copy cannot be allocated, else
- *   the error number that `posix_spawn` or the making of its file actions returns, in `error::ERRNO`; or success.
+ * - `Error`: `EINVAL` in `error::ERRNO` for no arguments; `find_program`'s failures but `OUT_OF_MEMORY` for a name
+ *   without a `/`, and for one with a `/`, `INVALID_PATH` in `error::STD` when it holds a null byte or `ENAMETOOLONG`
+ *   in `error::ERRNO` when it has `io::PATH_BUFFER_SIZE` bytes or more; `NULL_BYTE` in `error::STD` for an argument
+ *   that holds a null byte; `OUT_OF_MEMORY` when the copy cannot be allocated; else the error number that
+ *   `posix_spawn` or the making of its file actions returns, in `error::ERRNO`: for a file named with a `/`, `ENOENT`
+ *   when it is missing and `EACCES` for a directory or a file this process may not run, as `find_program` reports
+ *   them; or success.
  *
  * Cost:
- * The search, a `stat` and an `access` system call per candidate; one allocation of the arguments' bytes; an `fflush`
- * of C's streams; the file actions; `posix_spawn`, whose cost does not grow with this process's memory. The C library
- * and the kernel decide the cost of each call.
+ * The search of a name without a `/`, a `stat` and an `access` system call per candidate; then one allocation of the
+ * arguments' bytes; an `fflush` of C's streams; the file actions; `posix_spawn`, whose cost does not grow with this
+ * process's memory. The C library and the kernel decide the cost of each call.
  *
- * Under QEMU's user mode, a failure inside `execve` itself, such as a missing dynamic loader, reads as an exit
- * with 127.
+ * Under QEMU's user mode, `posix_spawn` returns success for an `execve` that fails, and the child exits with 127. So
+ * there a file named with a `/` that is missing or cannot be run, or a failure inside `execve` itself, such as a
+ * missing dynamic loader, reads as an exit with 127; the search of a name without a `/` still reports `ENOENT` and
+ * `EACCES`.
  */
 (Child, Error) spawn(Slice<const Str> args, const Redirects *redirects = nullptr, const Allocator *alloc = nullptr) {
     if (args.len == 0) {
@@ -658,7 +670,7 @@ static int add_file_actions(posix_spawn_file_actions_t *actions, const Redirects
     }
 
     io::PathBuffer buffer;
-    const char *path, Error e = program_path(args.data[0], &buffer);
+    const char *path, Error e = program_path(args.data[0], &buffer, false);
 
     if (e.failed()) {
         return (Child){}, e;
@@ -698,7 +710,8 @@ static int add_file_actions(posix_spawn_file_actions_t *actions, const Redirects
  * - `alloc`: the allocator of the arguments' copy, null, its default, meaning `mem::heap`.
  *
  * Returns:
- * - `Status`: how the program ended; `{}` on failure.
+ * - `Status`: how the program ended; `{}` on failure. Under QEMU's user mode, an exit with 127 for a file named with a
+ *   `/` that cannot be run, as `spawn` says.
  * - `Error`: `spawn`'s failures, or errno's `Error` when `waitpid` fails; or success.
  *
  * Cost:
