@@ -20,6 +20,8 @@ import std::libc::io as cio;    // snprintf; `as`, since std::io binds `io`
 import std::posix::unistd;
 import std::posix::stat;
 import std::posix::fcntl;
+import std::posix::spawn;       // posix_spawn, to tell whether it reports a failed exec
+import std::posix::wait;        // waitpid and the W* macros
 import std::test;
 
 /**
@@ -248,6 +250,64 @@ static bool closes_on_exec(int fd) {
     test::check(none_left.is(ECHILD, error::ERRNO));
 }
 
+/**
+ * Whether `posix_spawn` reports a failed `exec` as its result, as glibc's does natively, found by starting a missing
+ * file with it; under QEMU's user mode it returns success and the child exits with 127. The test stops on any other
+ * answer.
+ *
+ * Returns:
+ * - `bool`: true when `posix_spawn` returned `ENOENT`, false when the child exited with 127.
+ */
+static bool spawn_reports_exec_failures() {
+    char name[] = "/nonexistent/x";
+    char *argv[] = { name, nullptr };
+    char *envp[] = { nullptr };
+    pid_t pid = 0;
+    int failed = spawn::posix_spawn(&pid, name, nullptr, nullptr, argv, envp);
+
+    if (failed != 0) {
+        test::require(failed == ENOENT);
+
+        return true;
+    }
+
+    int raw = 0;
+    test::require(wait::waitpid(pid, &raw, 0) == pid);
+    test::require(WIFEXITED(raw) && WEXITSTATUS(raw) == 127);
+
+    return false;
+}
+
+/**
+ * Starts a program named by a path that cannot be run, which `spawn` leaves to `posix_spawn`: the result is the
+ * failure where `posix_spawn` reports one, else a child that exits with 127. `find_program` checks the file, so it
+ * fails with the same error either way.
+ *
+ * Parameters:
+ * - `path`: the program's path, holding a `/`.
+ * - `code`: the error number expected, in `error::ERRNO`.
+ * - `reported`: whether `posix_spawn` reports a failed `exec`, as `spawn_reports_exec_failures` tells.
+ */
+static void path_fails_with(Str path, int code, bool reported) {
+    Str args[] = { path };
+    os::Child child, os::Error e = os::spawn(args);
+
+    if (reported) {
+        test::check(e.is(code, error::ERRNO));
+        test::equal<int>(child.id(), 0);
+    } else {
+        test::succeeded(e);
+        os::Status status, os::Error waited = child.wait();
+        test::succeeded(waited);
+        test::equal<int>(status.signal(), 0);
+        test::equal<int>(status.code(), 127);
+    }
+
+    String found, os::Error found_e = os::find_program(path);
+    test::check(found_e.is(code, error::ERRNO));
+    test::equal<size_t>(found.len(), 0);
+}
+
 [[test]] void spawn_reports_missing_and_forbidden_programs() {
     String d = test_dir();
     defer d.free();
@@ -255,26 +315,26 @@ static bool closes_on_exec(int fd) {
     String plain = file_under(d.as_str(), "plain", "exit 0\n", 0644);
     defer plain.free();
 
+    // A name without a `/` is searched in this process, so its failures are exact under QEMU too.
     Str missing[] = { "cove-no-such-program" };
     os::Child c1, os::Error e1 = os::spawn(missing);
     test::check(e1.is(ENOENT, error::ERRNO));
     test::equal<int>(c1.id(), 0);
 
-    Str missing_path[] = { "/nonexistent/x" };
-    _, os::Error e2 = os::spawn(missing_path);
-    test::check(e2.is(ENOENT, error::ERRNO));
-
-    Str not_executable[] = { plain.as_str() };
-    _, os::Error e3 = os::spawn(not_executable);
-    test::check(e3.is(EACCES, error::ERRNO));
-
-    Str directory[] = { "/" };
-    _, os::Error e4 = os::spawn(directory);
-    test::check(e4.is(EACCES, error::ERRNO));
-
     Str empty[] = { "" };
     _, os::Error e5 = os::spawn(empty);
     test::check(e5.is(ENOENT, error::ERRNO));
+
+    test::succeeded(os::set_env("PATH", d.as_str()));
+    Str denied[] = { "plain" };
+    os::Child c6, os::Error e6 = os::spawn(denied);
+    test::check(e6.is(EACCES, error::ERRNO));
+    test::equal<int>(c6.id(), 0);
+
+    bool reported = spawn_reports_exec_failures();
+    path_fails_with("/nonexistent/x", ENOENT, reported);
+    path_fails_with(plain.as_str(), EACCES, reported);
+    path_fails_with("/", EACCES, reported);
 }
 
 [[test]] void a_script_runs_by_its_path() {

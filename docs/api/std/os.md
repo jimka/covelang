@@ -416,7 +416,9 @@ Not safe while another thread reads or changes the environment, as in C.
 (String, Error) find_program(Str name, const Allocator *alloc = nullptr)
 ```
 
-Finds the file that [`spawn`](#spawn) runs for a program's name, by the same search.
+Finds the file that [`spawn`](#spawn) runs for a program's name, by the same search, and checks that it can be run: a regular
+file that `access` lets this process execute. [`spawn`](#spawn) checks only the files the search finds, and leaves a file
+named with a `/` to `posix_spawn`, which reports the same failures natively.
 
 Parameters:
 
@@ -430,13 +432,14 @@ Returns:
 - [`Error`](error.md#Error): `ENOENT` in [`error::ERRNO`](error.md#ERRNO) for an empty name or none found, `EACCES` when only files this process may not
 run were found, `INVALID_PATH` for a name that holds a null byte, `ENAMETOOLONG` for a path of
 [`io::PATH_BUFFER_SIZE`](io.md#PATH_BUFFER_SIZE) bytes or more, a candidate's `stat` or `access` failure that ends the search, or
-`OUT_OF_MEMORY`; or success.
+`OUT_OF_MEMORY`; or success. For a name with a `/`, the candidate is that file: `ENOENT` when it is missing,
+`EACCES` for a directory or a file this process may not run.
 
 Cost:  
 The search: a walk of the environment for `PATH`, and a `stat` and an `access` system call per candidate, whose
 costs the kernel decides. Then one allocation, for a path past 22 bytes.
 
-[lib/std/os.cove:591](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L591)
+[lib/std/os.cove:596](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L596)
 
 ## <a id="spawn"></a>`spawn`
 
@@ -450,27 +453,34 @@ the child's output comes after what this process printed.
 
 Parameters:
 
-- `args`: the program's name, then its arguments; the name is found as [`find_program`](#find_program) finds it, and the child
-gets it as its `argv[0]`.
+- `args`: the program's name, then its arguments; the child gets the name as its `argv[0]`. A name with a `/` is
+the file to run, which `posix_spawn` gets unchecked, after the arguments' copy and the flush; any other is
+looked for as [`find_program`](#find_program) looks for it, before them.
 - `redirects`: where the child's descriptors 0, 1 and 2 come from; null, its default, keeps this process's.
 - `alloc`: the allocator of the arguments' copy, null, its default, meaning [`mem::heap`](mem.md#heap).
 
 Returns:
 
 - [`Child`](#Child): the child, which the caller waits for; `{}` on failure.
-- [`Error`](error.md#Error): `EINVAL` in [`error::ERRNO`](error.md#ERRNO) for no arguments, [`find_program`](#find_program)'s failures but `OUT_OF_MEMORY`, `NULL_BYTE`
-in [`error::STD`](error.md#STD) for an argument that holds a null byte, `OUT_OF_MEMORY` when the copy cannot be allocated, else
-the error number that `posix_spawn` or the making of its file actions returns, in [`error::ERRNO`](error.md#ERRNO); or success.
+- [`Error`](error.md#Error): `EINVAL` in [`error::ERRNO`](error.md#ERRNO) for no arguments; [`find_program`](#find_program)'s failures but `OUT_OF_MEMORY` for a name
+without a `/`, and for one with a `/`, `INVALID_PATH` in [`error::STD`](error.md#STD) when it holds a null byte or `ENAMETOOLONG`
+in [`error::ERRNO`](error.md#ERRNO) when it has [`io::PATH_BUFFER_SIZE`](io.md#PATH_BUFFER_SIZE) bytes or more; `NULL_BYTE` in [`error::STD`](error.md#STD) for an argument
+that holds a null byte; `OUT_OF_MEMORY` when the copy cannot be allocated; else the error number that
+`posix_spawn` or the making of its file actions returns, in [`error::ERRNO`](error.md#ERRNO): for a file named with a `/`, `ENOENT`
+when it is missing and `EACCES` for a directory or a file this process may not run, as [`find_program`](#find_program) reports
+them; or success.
 
 Cost:  
-The search, a `stat` and an `access` system call per candidate; one allocation of the arguments' bytes; an `fflush`
-of C's streams; the file actions; `posix_spawn`, whose cost does not grow with this process's memory. The C library
-and the kernel decide the cost of each call.
+The search of a name without a `/`, a `stat` and an `access` system call per candidate; then one allocation of the
+arguments' bytes; an `fflush` of C's streams; the file actions; `posix_spawn`, whose cost does not grow with this
+process's memory. The C library and the kernel decide the cost of each call.
 
-Under QEMU's user mode, a failure inside `execve` itself, such as a missing dynamic loader, reads as an exit
-with 127.
+Under QEMU's user mode, `posix_spawn` returns success for an `execve` that fails, and the child exits with 127. So
+there a file named with a `/` that is missing or cannot be run, or a failure inside `execve` itself, such as a
+missing dynamic loader, reads as an exit with 127; the search of a name without a `/` still reports `ENOENT` and
+`EACCES`.
 
-[lib/std/os.cove:655](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L655)
+[lib/std/os.cove:667](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L667)
 
 ## <a id="run"></a>`run`
 
@@ -488,13 +498,14 @@ Parameters:
 
 Returns:
 
-- [`Status`](#Status): how the program ended; `{}` on failure.
+- [`Status`](#Status): how the program ended; `{}` on failure. Under QEMU's user mode, an exit with 127 for a file named with a
+`/` that cannot be run, as [`spawn`](#spawn) says.
 - [`Error`](error.md#Error): [`spawn`](#spawn)'s failures, or errno's [`Error`](error.md#Error) when `waitpid` fails; or success.
 
 Cost:  
 [`spawn`](#spawn)'s, and a `waitpid`, whose cost the kernel decides; it blocks until the program ends.
 
-[lib/std/os.cove:707](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L707)
+[lib/std/os.cove:720](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L720)
 
 ## <a id="fork"></a>`fork`
 
@@ -514,7 +525,7 @@ Cost:
 An `fflush` and a `fork`, which copies this process's page tables: about 8 ms with 512 MiB in use. The C library
 and the kernel decide their cost.
 
-[lib/std/os.cove:729](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L729)
+[lib/std/os.cove:742](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L742)
 
 ## <a id="exec"></a>`exec`
 
@@ -543,4 +554,4 @@ Cost:
 One allocation of the arguments, an `fflush`, and `fexecve`; after a failure an `fcntl`, and for a program started
 through an interpreter two more and a second `fexecve`. The C library and the kernel decide the cost of each call.
 
-[lib/std/os.cove:756](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L756)
+[lib/std/os.cove:769](https://github.com/jimka/covelang/blob/main/lib/std/os.cove#L769)
