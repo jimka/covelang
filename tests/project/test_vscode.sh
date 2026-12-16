@@ -1584,12 +1584,14 @@ vscode.workspace.textDocuments = [];
 // each an item that says why it is not followed; what a body passes on, an item for the function and how.
 const hier = `${process.cwd()}/hier`;
 fs.mkdirSync(hier, { recursive: true });
-fs.writeFileSync(`${hier}/macros.h`, '#define CALL(f) f(1)\n#define BAD(f) (f)->x\n#define CAT(x, y) x##y\n');
+fs.writeFileSync(`${hier}/macros.h`, '#define CALL(f) f(1)\n#define BAD(f) (f)->x\n#define CAT(x, y) x##y\n' +
+    'extern int (*hook)(int);\n#define GP hook\n');
 fs.writeFileSync(`${hier}/calls.cove`, ['import c "macros.h";\n// CALL, BAD and CAT are macros.h\'s.',
     'static int\ntwice(int x) {\n    return 2 * x;\n}\n',
     'int (*g)(int) = twice;\n', 'int main() {\n    int (*fp)(int) = &twice;\n    int n = twice(1);\n\n' +
     '    n = n + fp(1) + CALL(fp) + CALL(twice) + BAD(twice);\n\n    return n + g(0);\n}\n',
-    '// CAT pastes its arguments.\n\nint odd(void) {\n    return CAT(a, b).x;\n}\n'].join('\n'));
+    '// CAT pastes its arguments.\n\nint odd(void) {\n    return CAT(a, b).x;\n}\n',
+    '// GP is macros.h\'s, the pointer `hook`.\n\nint via(void) {\n    return GP(3);\n}\n'].join('\n'));
 const hierFile = `${hier}/calls.cove`;
 const hierStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
 hierStore.update(checkTarget(hierFile), childProcess.execFileSync(process.env.COVE, ['check', '--index', 'calls.cove'],
@@ -1613,6 +1615,10 @@ assert.deepStrictEqual(navigators.calls.provideCallHierarchyOutgoingCalls(naviga
     'twice int (int) [12:13, 14:37]',
     'twice passes it to a macro: what the expansion does with it is not followed [14:50]',
     'twice takes its address: calls through that pointer are not followed [11:23]']);
+// An object-like macro whose value can be called is called through, as a pointer is.
+assert.deepStrictEqual(navigators.calls.provideCallHierarchyOutgoingCalls(navigators.calls.prepareCallHierarchy(
+    ...hierAt(27, 5))).map(c => `${c.to.name} ${c.to.detail} [${ranged(c.fromRanges)}]`), [
+    'GP calls through this pointer: the functions it points to are not followed [28:12]']);
 // Hover shows a declaration's lines from its first to its signature's last, `static int` above the name included;
 // a function-like macro's call its type, or why Cove cannot tell it.
 const hierHover = (line, column) => hoverer.provideHover(...hierAt(line, column)).contents.value;
@@ -1620,6 +1626,8 @@ assert.ok(hierHover(12, 13).startsWith('\n```cove\nstatic int\ntwice(int x)\n```
 assert.ok(hierHover(14, 21).endsWith('Type of this call: `int`'), hierHover(14, 21));
 assert.ok(hierHover(22, 12).endsWith("Cove cannot tell this call's type: libclang reports " +
     '"use of undeclared identifier \'ab\'" for this call of \'CAT\' with stand-ins for its arguments'), hierHover(22, 12));
+// A call through an object-like macro whose value can be called has the value's type, as any other use.
+assert.ok(hierHover(28, 12).endsWith('\n\nType: `int (int) *`'), hierHover(28, 12));
 // Go to Type Definition by a declaration's type line, through a typedef's name, for a macro's call by its type and
 // from `self`, of an impl on a pointer to a typedef, to the typedef the impl's head names, as from `b`; Go to
 // Implementation on a struct finds the impl on a typedef of a pointer to it, and on a function used before its
@@ -1687,10 +1695,10 @@ fs.writeFileSync(`${libcProbe}/cove.project`, '[project]\nname = "libcprobe"\n')
 const libcMain = `${libcProbe}/source/main.cove`;
 const libcImports = ['libc', 'posix::unistd', 'posix::stat', 'posix::mman', 'posix::signal']
     .map(name => `import std::${name};\n`).join('');
-// A probe's index, with its text, once its check reports no diagnostic but those `expected` matches, so that a probe
-// that cove cannot read in full fails here instead of dropping what it checks.
-const probeIndex = expected => {
-    const run = childProcess.spawnSync(process.env.COVE, ['check', '--index'],
+// A probe's index, checked with `flags`, with its text, once its check reports no diagnostic but those `expected`
+// matches, so that a probe that cove cannot read in full fails here instead of dropping what it checks.
+const probeIndex = (expected, flags = []) => {
+    const run = childProcess.spawnSync(process.env.COVE, ['check', '--index', ...flags],
         { maxBuffer: indexBytes, cwd: libcProbe });
     assert.deepStrictEqual(run.stderr.toString().split('\n').filter(line => /^\S/.test(line) &&
         !expected?.test(line)), []);
@@ -1741,7 +1749,7 @@ assert.deepStrictEqual([...new Set(libcMembers.filter(m => !libcDocs.has(`${plac
     .map(m => `${m.file}:${m.line + 1} ${m.name}`))].sort(), []);
 // The sample arguments of each family of std::libc's function-like macros, by its parameter count, over the locals of
 // the label probe below; a third item says why the index cannot type the family's calls, which the probe confirms.
-const macroCalls = [
+const libcMacroCalls = [
     [/^assert::assert$/, { 1: 'c' }],
     [/^ctype::/, { 1: 'c', 2: 'c, locale' }],
     [/^math::/, { 1: 'x', 2: 'x, x' }],
@@ -1757,84 +1765,171 @@ const macroCalls = [
 ];
 // Each documented function's and function-like macro's `Returns:` labels, one per name in order, as docs/conventions.md
 // asks of a family, name the type it returns, `void` only beside a label of another name, and no label means no value:
-// a probe takes each function's address and the `typeof` of a call of each macro, with its family's sample arguments,
-// and declares a pointer to each label's type, or to `void`, and the index gives the two the same type. A label that
-// names a parameter, as `va_arg`'s `type`, stands for that parameter's sample argument. Each name's shape is its
-// `cdocentry` line's: a parameter count, and a result count for a function only.
+// a probe that imports `imports` takes the address of each function, and the `typeof` of a call of each macro with its
+// family's sample arguments from `macroCalls`, over `locals`, among the names that a doc statement of `files`
+// documents, and declares a pointer to each label's type, or to `void`, and the probe's index, checked with `flags`,
+// gives the two the same type; `index`'s `cdocentry` lines give each name's shape and module. A label that names a
+// parameter, as `va_arg`'s `type`, stands for that parameter's sample argument. Each name's shape is its `cdocentry`
+// line's: a parameter count, and a result count for a function only. A function's address has the type of its result,
+// then its parameter list in parentheses, then ` *`.
+const resultOf = type => {
+    const signature = type.slice(0, -' *'.length);
+
+    for (let at = signature.length - 1, depth = 0; at >= 0; at--) {
+        depth += signature[at] === ')' ? 1 : signature[at] === '(' ? -1 : 0;
+
+        if (depth === 0) {
+            return signature.slice(0, at).trimEnd();
+        }
+    }
+};
 const topicLines = new Map();
 const topicLine = (file, line) => (topicLines.get(file) ??
     topicLines.set(file, fs.readFileSync(file, 'utf8').split('\n')).get(file))[line - 1];
-const libcShapes = new Map(libc.text.split('\n').map(line => line.split('\t')).filter(f => f[0] === 'cdocentry')
-    .map(f => [topicLine(f[1], f[2]).substr(f[3] - 1, f[4]), { module: libc.modules.get(path.resolve(libcProbe, f[1])),
-        parameters: f[5], results: f[6] }]));
-const libcCalls = [...libcFiles].flatMap(file => [...fs.readFileSync(file, 'utf8')
-    .matchAll(/\/\*\*((?:(?!\*\/)[^])*)\*\/\s*\[\[doc\(([^)]*)\)(?:, optional)?\]\];/g)].flatMap(([, doc, list]) => {
-    const labels = [...(doc.match(/Returns:\s*\* - ((?:`[^`]*`(?:, )?)+):/)?.[1] ?? '').matchAll(/`([^`]*)`/g)]
-        .map(([, label]) => label);
-    const parameters = [...(doc.split('Parameters:')[1]?.split(/\n\s*\*\s*\n/)[0] ?? '').matchAll(/- `([^`]*)`:/g)]
-        .map(([, parameter]) => parameter);
-    const names = list.split(',').map(name => name.trim());
-    const fits = labels.length === 0 ||
-        labels.length === names.length && labels.some(label => label !== 'void');
-    return names.map((name, n) => ({ name, label: labels[n] ?? 'void', fits, parameters }));
-})).filter(call => /^\d/.test(libcShapes.get(call.name)?.parameters ?? ''));
-assert.deepStrictEqual(libcCalls.filter(call => !call.fits).map(call => call.name), []);
-for (const call of libcCalls.filter(call => libcShapes.get(call.name).results === '-')) {
-    const key = `${libcShapes.get(call.name).module.split('::').pop()}::${call.name}`;
-    const [, samples, untyped] = macroCalls.find(([pattern]) => pattern.test(key)) ?? [];
-    const samplesOf = samples?.[libcShapes.get(call.name).parameters];
-    Object.assign(call, { macro: `${call.name}(${samplesOf ?? '?'})`, untyped, sampled: samplesOf !== undefined });
-    const at = call.parameters.indexOf(call.label);
-    call.label = at < 0 ? call.label : samplesOf.split(', ')[at];
-}
-assert.deepStrictEqual(libcCalls.filter(call => call.macro && !call.sampled).map(call => call.name), []);
-const probeLocals = ['int c = 0;', 'double x = 0;', 'locale_t locale = nullptr;', 'fd_set set = {};', 'va_list ap;'];
-fs.writeFileSync(libcMain, `${libcImports}\nvoid probe(int n, ...) {\n${probeLocals.map(local => `    ${local}\n`)
-    .join('')}${libcCalls.map((call, n) => `    ${call.macro ? `typeof(${call.macro}) *` : 'auto '}f${n}` +
-    `${call.macro ? '' : ` = &${call.name}`};\n    ${call.label} *q${n};\n`).join('')}}\n`);
-const firstCall = libcImports.split('\n').length + 1 + probeLocals.length;
-const labelTypes = new Map(probeIndex().get(libcMain).records.filter(r => r.role === 'decl')
-    .map(r => [r.line, r.detail]));
-assert.ok(libcCalls.some(call => call.macro) && libcCalls.some(call => !call.macro));
-// One `decl` record a line: the probe's, each local's, and two for each call.
-assert.strictEqual(labelTypes.size, 1 + probeLocals.length + 2 * libcCalls.length);
-const calledType = (call, type) => (call.macro ? type.slice(0, -' *'.length) : type.split(' (')[0]);
-assert.deepStrictEqual(libcCalls.filter((call, n) => !call.untyped && calledType(call,
-    labelTypes.get(firstCall + 2 * n)) !== labelTypes.get(firstCall + 1 + 2 * n).slice(0, -' *'.length))
-    .map(call => `${call.name}: ${call.label}`), []);
-// The calls the index cannot type are those `macroCalls` says it cannot, so a newer cove that types one fails here
-// until its family's line loses the reason and its label gets checked.
-assert.deepStrictEqual(libcCalls.filter((call, n) => !['<unknown> *', ''].includes(labelTypes.get(firstCall + 2 * n))
-    === Boolean(call.untyped)).map(call => call.name), []);
-// Hover on a C name of std::libc shows the first sentence of its Cove text, in a file that imports std::libc.
-const libcHover = `${process.cwd()}/libchover`;
-fs.mkdirSync(`${libcHover}/source`, { recursive: true });
-fs.writeFileSync(`${libcHover}/cove.project`, '[project]\nname = "libchover"\n');
-const libcHoverFile = `${libcHover}/source/main.cove`;
-const libcHoverLines = ['import std::libc;', '', 'int main() {', '    char buffer[8];', '    struct tm when = {};',
-    '    FILE *out = stdout;', '    size_t n = sizeof buffer;', '', '    memcpy(buffer, "1234567", n);',
-    '    printf("%" PRId64 " %d\\n", (int64_t)n, INT_MAX);', '    return EDOM + when.tm_year + (out == nullptr ? 1 : 0);',
-    '}', ''];
-fs.writeFileSync(libcHoverFile, libcHoverLines.join('\n'));
-const libcHoverStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
-libcHoverStore.update(checkTarget(libcHoverFile), childProcess.execFileSync(process.env.COVE, ['check', '--index'],
-    { maxBuffer: indexBytes, cwd: libcHover }).toString());
-const libcHoverAt = name => {
-    const line = libcHoverLines.findIndex(text => new RegExp(`\\b${name}\\b`).test(text));
-    const document = { uri: { fsPath: libcHoverFile }, getText: () => libcHoverLines.join('\n'),
-        lineAt: n => ({ text: libcHoverLines[n] }) };
-    return hoverer.provideHover(document, { line, character: libcHoverLines[line].search(`\\b${name}\\b`) + 1 })
-        .contents.value;
+const checkLabels = (index, files, imports, macroCalls, locals, flags = []) => {
+    const shapes = new Map(index.text.split('\n').map(line => line.split('\t')).filter(f => f[0] === 'cdocentry')
+        .map(f => [topicLine(f[1], f[2]).substr(f[3] - 1, f[4]),
+            { module: index.modules.get(path.resolve(libcProbe, f[1])), parameters: f[5], results: f[6] }]));
+    const statements = file => fs.readFileSync(file, 'utf8')
+        .matchAll(/\/\*\*((?:(?!\*\/)[^])*)\*\/\s*\[\[doc\(([^)]*)\)(?:, optional)?\]\];/g);
+    const calls = [...files].flatMap(file => [...statements(file)].flatMap(([, doc, list]) => {
+        const labels = [...(doc.match(/Returns:\s*\* - ((?:`[^`]*`(?:, )?)+):/)?.[1] ?? '').matchAll(/`([^`]*)`/g)]
+            .map(([, label]) => label);
+        const parameters = [...(doc.split('Parameters:')[1]?.split(/\n\s*\*\s*\n/)[0] ?? '')
+            .matchAll(/- `([^`]*)`:/g)].map(([, parameter]) => parameter);
+        const names = list.split(',').map(name => name.trim());
+        const fits = labels.length === 0 || labels.length === names.length && labels.some(label => label !== 'void');
+        return names.map((name, n) => ({ name, label: labels[n] ?? 'void', fits, parameters }));
+    })).filter(call => /^\d/.test(shapes.get(call.name)?.parameters ?? ''));
+    assert.deepStrictEqual(calls.filter(call => !call.fits).map(call => call.name), []);
+    for (const call of calls.filter(call => shapes.get(call.name).results === '-')) {
+        const key = `${shapes.get(call.name).module.split('::').pop()}::${call.name}`;
+        const [, samples, untyped] = macroCalls.find(([pattern]) => pattern.test(key)) ?? [];
+        const samplesOf = samples?.[shapes.get(call.name).parameters];
+        Object.assign(call, { macro: `${call.name}(${samplesOf ?? '?'})`, untyped, sampled: samplesOf !== undefined });
+        const at = call.parameters.indexOf(call.label);
+        call.label = at < 0 ? call.label : samplesOf.split(', ')[at];
+    }
+    assert.deepStrictEqual(calls.filter(call => call.macro && !call.sampled).map(call => call.name), []);
+    fs.writeFileSync(libcMain, `${imports}\nvoid probe(int n, ...) {\n${locals.map(local => `    ${local}\n`)
+        .join('')}${calls.map((call, n) => `    ${call.macro ? `typeof(${call.macro}) *` : 'auto '}f${n}` +
+        `${call.macro ? '' : ` = &${call.name}`};\n    ${call.label} *q${n};\n`).join('')}}\n`);
+    const first = imports.split('\n').length + 1 + locals.length;
+    const types = new Map(probeIndex(undefined, flags).get(libcMain).records.filter(r => r.role === 'decl')
+        .map(r => [r.line, r.detail]));
+    assert.ok(calls.some(call => call.macro) && calls.some(call => !call.macro));
+    // One `decl` record a line: the probe's, each local's, and two for each call.
+    assert.strictEqual(types.size, 1 + locals.length + 2 * calls.length);
+    const calledType = (call, type) => (call.macro ? type.slice(0, -' *'.length) : resultOf(type));
+    assert.deepStrictEqual(calls.filter((call, n) => !call.untyped && calledType(call, types.get(first + 2 * n)) !==
+        types.get(first + 1 + 2 * n).slice(0, -' *'.length)).map(call => `${call.name}: ${call.label}`), []);
+    // The calls the index cannot type are those `macroCalls` says it cannot, so a newer cove that types one fails
+    // here until its family's line loses the reason and its label gets checked.
+    assert.deepStrictEqual(calls.filter((call, n) => !['<unknown> *', ''].includes(types.get(first + 2 * n)) ===
+        Boolean(call.untyped)).map(call => call.name), []);
 };
-// Each name is its key, which a `cdoc` line gives; hover is on its last word.
-for (const key of ['memcpy', 'printf', 'size_t', 'FILE', 'EDOM', 'INT_MAX', 'PRId64', 'struct tm']) {
-    const name = key.split(' ').pop();
-    const [, at] = [...libc.cdocs].find(([cdoc, doc]) => cdoc.endsWith(`\t${key}`) && libcFiles.has(doc.file)) ??
-        assert.fail(`${key} has no Cove text`);
-    const sentence = docOf(fs.readFileSync(at.file, 'utf8').split('\n'), at).match(/^[^]*?\.(?=\s|$)/)[0]
-        .replace(/\s+/g, ' ');
-    assert.ok(libcHoverAt(name).replace(/\s+/g, ' ').includes(sentence), `${name}: ${libcHoverAt(name)}`);
+checkLabels(libc, libcFiles, libcImports, libcMacroCalls,
+    ['int c = 0;', 'double x = 0;', 'locale_t locale = nullptr;', 'fd_set set = {};', 'va_list ap;']);
+// The sample arguments of each family of std::posix's function-like macros, as `libcMacroCalls` gives std::libc's.
+const posixMacroCalls = [
+    [/^signal::sigmask$/, { 1: 'c' }],
+    [/^stat::S_IS/, { 1: 'c' }],
+    [/^stat::S_TYPEIS/, { 1: '&info' }],
+    [/^unistd::TEMP_FAILURE_RETRY$/, { 1: 'c' }],
+];
+// Every C name that std::posix's modules pass on from their own header has Cove's text, from a std::posix module or a
+// std::libc topic, and none is documented twice when a program loads both: the names, tags and members that a module
+// of the source root holding the header's `import c` and `export c` lines passes on, as strict visibility keeps them to
+// the header and its private files; of the names starting with `_`, POSIX's families and `_exit` and `_Fork`; not the
+// kernel's register layouts of `bits/sigcontext.h`. Checked under Cove's default flags and under `-D_GNU_SOURCE`, which
+// declares what their `optional` statements name, the architectures' own names apart, and there the `Returns:` labels.
+const posixHeaders = { unistd: 'unistd.h', stat: 'sys/stat.h', mman: 'sys/mman.h', signal: 'signal.h' };
+for (const [name, header] of Object.entries(posixHeaders)) {
+    fs.writeFileSync(`${libcProbe}/source/h${name}.cove`, `import c "${header}";\n\nexport c "${header}";\n`);
 }
+const posixImports = ['import std::libc;', ...Object.keys(posixHeaders).flatMap(name =>
+    [`import std::posix::${name};`, `import h${name};`])].join('\n') + '\n';
+const posixInScope = name => (!name.startsWith('_') || /^_(SC|CS|PC|POSIX|XOPEN|XBS5|LFS)/.test(name) ||
+    ['_exit', '_Fork'].includes(name)) && !/^(FP_XSTATE_MAGIC|sigcontext)/.test(name);
+const documentingFiles = index => new Set([...index.modules].filter(([, name]) => /^std::(libc|posix)::/.test(name))
+    .map(([file]) => file));
+const headerProbes = map => [...map].filter(([file]) => file.startsWith(`${libcProbe}/source/h`))
+    .flatMap(([, entries]) => entries).filter(e => posixInScope(e.name));
+for (const flags of [[], ['--cflag', '-D_GNU_SOURCE']]) {
+    fs.writeFileSync(libcMain, posixImports);
+    const plain = probeIndex(undefined, flags);
+    const types = [...new Set([...headerProbes(plain.exports).filter(e => e.kind === 'type').map(e => e.name),
+        ...headerProbes(plain.tags).map(e => `${e.keyword} ${e.name}`)])];
+    fs.writeFileSync(libcMain, `${posixImports}\nvoid probe(${types.map((type, n) => `${type} *p${n}`).join(', ')}) ` +
+        `{\n${types.map((_, n) => `    p${n}.zz;\n`).join('')}}\n`);
+    // Each dot reports that its type has no member `zz` or is no structure, or that `struct iovec` is incomplete.
+    const posix = probeIndex(new RegExp("^source/main\\.cove:\\d+:\\d+: error: ('[^']*' has no member named 'zz'|" +
+        "'\\.zz' needs a struct or union, |'struct iovec' is incomplete here:)"), flags);
+    const files = documentingFiles(posix);
+    const docs = new Set([...posix.cdocs].filter(([, at]) => files.has(at.file)).map(([key]) => key));
+    const names = new Set([...docs].map(key => key.split('\t')[1]));
+    const members = [...posix.members.values()].flat().filter(m => !m.name.startsWith('_'));
+    assert.ok(headerProbes(posix.exports).length && headerProbes(posix.tags).length && members.length);
+    assert.strictEqual(posix.dots.get(libcMain)?.length, types.length);
+    assert.deepStrictEqual([...new Set(headerProbes(posix.exports).map(e => e.name).filter(name => !names.has(name)))]
+        .sort(), []);
+    assert.deepStrictEqual([...new Set(headerProbes(posix.tags).filter(e => !docs.has(`${placeKey(e)}\t${tagKey(e)}`))
+        .map(tagKey))].sort(), []);
+    assert.deepStrictEqual([...new Set(members.filter(m => !docs.has(`${placeKey(m)}\t${m.container}.${m.name}`))
+        .map(m => `${m.file}:${m.line + 1} ${m.name}`))].sort(), []);
+
+    if (flags.length) {
+        const posixFiles = new Set([...files].filter(file => /^std::posix::/.test(posix.modules.get(file))));
+        checkLabels(posix, posixFiles, posixImports, posixMacroCalls, ['int c = 0;', 'struct stat info = {};'], flags);
+    }
+}
+// Hover on each of `keys` in a project whose one file holds `lines` shows the first sentence of its Cove text, a doc
+// statement's comment in a std::libc topic or a std::posix module, which its `cdoc` line's key finds; hover is on the
+// key's last word, `tm` of `struct tm` and `st_mtim` of `struct stat.st_mtim`. Returns each key's hover text.
+const checkHovers = (project, lines, keys) => {
+    const dir = `${process.cwd()}/${project}`;
+    const file = `${dir}/source/main.cove`;
+    fs.mkdirSync(`${dir}/source`, { recursive: true });
+    fs.writeFileSync(`${dir}/cove.project`, `[project]\nname = "${project}"\n`);
+    fs.writeFileSync(file, lines.join('\n'));
+    const text = childProcess.execFileSync(process.env.COVE, ['check', '--index'], { maxBuffer: indexBytes, cwd: dir })
+        .toString();
+    require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] }).update(checkTarget(file), text);
+    const index = parseIndex(dir, text);
+    const files = documentingFiles(index);
+    const document = { uri: { fsPath: file }, getText: () => lines.join('\n'), lineAt: n => ({ text: lines[n] }) };
+    const hovers = new Map();
+
+    for (const key of keys) {
+        const name = key.split(/[ .]/).pop();
+        const line = lines.findIndex(text => new RegExp(`\\b${name}\\b`).test(text));
+        const hover = hoverer.provideHover(document, { line, character: lines[line].search(`\\b${name}\\b`) + 1 })
+            .contents.value;
+        const [, at] = [...index.cdocs].find(([cdoc, doc]) => cdoc.endsWith(`\t${key}`) && files.has(doc.file)) ??
+            assert.fail(`${key} has no Cove text`);
+        const sentence = docOf(fs.readFileSync(at.file, 'utf8').split('\n'), at).match(/^[^]*?\.(?=\s|$)/)[0]
+            .replace(/\s+/g, ' ');
+        assert.ok(hover.replace(/\s+/g, ' ').includes(sentence), `${name}: ${hover}`);
+        hovers.set(key, hover);
+    }
+    return hovers;
+};
+checkHovers('libchover', ['import std::libc;', '', 'int main() {', '    char buffer[8];', '    struct tm when = {};',
+    '    FILE *out = stdout;', '    size_t n = sizeof buffer;', '', '    memcpy(buffer, "1234567", n);',
+    '    printf("%" PRId64 " %d\\n", (int64_t)n, INT_MAX);',
+    '    return EDOM + when.tm_year + (out == nullptr ? 1 : 0);', '}', ''],
+    ['memcpy', 'printf', 'size_t', 'FILE', 'EDOM', 'INT_MAX', 'PRId64', 'struct tm']);
+// The same for std::posix's names, members that a macro gives, as `st_mtime` and `sa_handler`, among them; a call
+// through `sa_handler`, a pointer to a function, has the pointer's type, as a call through any pointer.
+const posixHovers = checkHovers('posixhover', ['import std::posix::unistd;', 'import std::posix::stat;',
+    'import std::posix::mman;', 'import std::posix::signal;', '', 'int main() {', '    struct stat info = {};',
+    '    struct sigaction act = {};', '    char buffer[8];', '', '    read(0, buffer, sizeof buffer);',
+    '    lstat("x", &info);', '    madvise(nullptr, 0, MADV_HUGEPAGE);', '    act.sa_handler(SIGPWR);',
+    '    return (int)(info.st_mtime + info.st_mtim.tv_nsec + sysconf(_SC_PAGESIZE) + SIGPWR);', '}', ''],
+    ['read', 'lstat', 'madvise', 'MADV_HUGEPAGE', 'st_mtime', 'struct stat.st_mtim', '_SC_PAGESIZE', 'SIGPWR',
+        'sa_handler']);
+assert.ok(/\n\nType: `/.test(posixHovers.get('sa_handler')) && !posixHovers.get('sa_handler').includes('this call'),
+    posixHovers.get('sa_handler'));
 // Every enumerator of std has a value Cove computes.
 assert.deepStrictEqual([...all.values.values()].flat().filter(v => v.value === '-'), []);
 // Every keyword and every key of a word line has its text, whose last paragraph is its See: line, and each spec page

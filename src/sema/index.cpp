@@ -1455,11 +1455,13 @@ private:
     }
 
     /**
-     * A member or designator, to the field the checker found, if it found one; for a C member, a `type` line from its
-     * place to its type's declaration, as for any C declaration a record names.
+     * A member or designator, to the field the checker found, if it found one, a macro's use for a member a macro
+     * replaces, as C's tools have it; for a C member, a `type` line from its place to its type's declaration, as for any
+     * C declaration a record names.
      */
     void field(const Ident &name, const Field *found) {
-        record("use", name, "property", found != nullptr ? field_target(*found) : target_of(Loc{}),
+        record("use", name, found != nullptr && found->is_macro ? "macro" : "property",
+               found != nullptr ? field_target(*found) : target_of(Loc{}),
                found != nullptr ? described(found->type) : "", found != nullptr ? owner_of(*found) : "");
 
         if (found != nullptr) {

@@ -1812,3 +1812,21 @@ cdoc|source/lens.h|2|1|struct sized.len|source/main.cove|3|29|3|41
 INDEX
 )" ]
 grep -qxF 'use|source/main.cove|9|14|3|property|source/lens.h|2|1|int|read|struct sized' <<<"$out"
+
+# A member that an object-like macro replaces, as glibc's `st_mtime`, is the macro's: its use is a macro's use, which
+# targets the `#define`, so hover shows the macro's doc statement there, by the macro's bare name.
+mkdir -p mdocs/source
+printf '[project]\nname = "mdocs"\n' >mdocs/cove.project
+printf 'struct when { struct { long sec; } at; };\n#define stamp at.sec\n' >mdocs/source/mm.h
+cat >mdocs/source/main.cove <<'COVE'
+import c "mm.h";
+
+[[doc(stamp)]];    // The seconds. See: mm.h.
+
+long seconds(struct when *w) {
+    return w.stamp;
+}
+COVE
+out=$(cd mdocs && index)
+grep -qxF 'use|source/main.cove|6|14|5|macro|source/mm.h|2|9|long|read|' <<<"$out"
+grep -qxF 'cdoc|source/mm.h|2|9|stamp|source/main.cove|3|20|3|46' <<<"$out"

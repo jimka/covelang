@@ -13,6 +13,14 @@ submodules (spec 2.6). They are POSIX only, and tested on Linux.
 | `std::posix::stat` | `sys/stat.h` |
 | `std::posix::unistd` | `unistd.h` |
 
+Hover, completion and the API reference show Cove's own text for each name that a module's header declares, but not
+for the names the header brings from other headers, such as `sys/select.h`'s `select` under `-D_GNU_SOURCE`. A name
+that Cove's default flags leave undeclared has a sentence naming the macro, such as `-D_GNU_SOURCE`, or the
+architecture that declares it. C23's names that these headers share with `std::libc`, such as `time_t` and
+`struct timespec`, have their text in `std::libc::time`, and `blksize_t` and `blkcnt_t`, which `sys/stat.h` declares
+only under `_XOPEN_SOURCE` or `_GNU_SOURCE`, in `std::libc::stdlib`; a program sees that text where it loads those
+topics, as `import std::libc;` does.
+
 - A module gives every name its header brings, and its last segment qualifies them: `mman::mmap`,
   `mman::PROT_NONE`. Cove compiles with `-D_DEFAULT_SOURCE`
   ([the compile commands](../build/compiling.md#the-compile-commands)), so the headers declare POSIX.1-2008's names

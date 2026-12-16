@@ -622,6 +622,18 @@ check_api_docs() {
     fi
 }
 
+# The doc statements of std::posix marked `optional` hold their layouts in a build whose flags declare their names:
+# `-D_GNU_SOURCE` declares every name that Cove's default flags leave out, those of one architecture apart, which the
+# default build of their own architecture checks.
+check_api_posix_gnu() {
+    if python3 tools/docs/gen_api.py --doc-format --cflag -D_GNU_SOURCE "$COVE" std::posix \
+        </dev/null >"$work/stderr" 2>&1; then
+        report_pass api/posix-gnu
+    else
+        report_gen_api_failure api/posix-gnu "std::posix's optional doc statements are not checked"
+    fi
+}
+
 # Every Example: block of lib/'s doc comments compiles (docs/conventions.md, Examples and Markdown): gen_api.py writes
 # each into a module of one project, built with the strict C flags as a document's whole file with main is. A failure
 # names the doc comment of each example cove's diagnostics name, from the example's first line.
@@ -746,6 +758,7 @@ trap finish EXIT
 start_check check_std
 start_check check_simdutf
 command -v python3 >/dev/null && start_check check_api_docs
+command -v python3 >/dev/null && start_check check_api_posix_gnu
 command -v python3 >/dev/null && start_check check_api_examples
 
 for dir in tests/run/*/; do

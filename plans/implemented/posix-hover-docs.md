@@ -719,6 +719,147 @@ when `strace`, or glibc 2.39's source, shows exactly one. Otherwise it gets the 
 
 ---
 
+## Implementation Notes
+
+- **Decided questions.** The plan's questions were decided as recommended before the run (2026-12-15): the entries
+  whose names Cove's default flags declare on all three architectures are plain, so `std::posix` needs those flags;
+  `struct stat`'s time entries keep both spellings, `st_mtime` with `st_mtimensec` and `st_mtim`.
+- **Drift: the homes moved to `std::libc`.** Plan `libc-hover-docs`, below this branch, documents the `sys/types.h`
+  types that `stdlib.h` brings under `-D_DEFAULT_SOURCE`, and more. So the names it documents are left out here, as a
+  second documentation is an error in a program that loads both: `off_t`, `pid_t`, `uid_t`, `gid_t`, `mode_t`,
+  `ssize_t`, `dev_t`, `ino_t`, `nlink_t`, `blksize_t`, `blkcnt_t`, `time_t`, `intptr_t`, `SEEK_SET`, `SEEK_CUR`,
+  `SEEK_END`, `sigset_t`, the thirteen `pthread_` types, `union pthread_attr_t`, `struct timespec` with its members,
+  and the tag `struct sigevent` (its members are documented in `std::posix::signal`). The plan's "Each name is
+  documented once, in its home module" table is superseded: after those, no name reaches two of the four modules.
+  The guide paragraph of step 18 names `std::libc::stdlib` and `std::libc::time` as their homes instead.
+  `test_vscode.sh`'s coverage probe imports `std::libc` and the four modules and fails on any diagnostic, so a second
+  documentation fails `make test`. Superseded by the user decision of 2026-12-15 below: the POSIX types among these
+  names have their text in this plan's modules again, and only C23's names and `blksize_t` and `blkcnt_t` stay in
+  `std::libc`; the table holds again, and the guide names only `std::libc::time`.
+- **Step 2, the inventory.** Measured again with this branch's compiler by the plan's commands: 919 names in scope
+  (unistd 550, stat 68, mman 104, signal 197), every difference from Addendum A one of the names above, and every
+  class (plain, XG, LG, G, ARCH) the same as Addendum A's. `-U_DEFAULT_SOURCE` adds no name. Tags: `struct stat`,
+  `struct stat64`, `struct iovec`, `struct sigaction`, `union sigval`, `struct sigstack`; members as Addendum A.
+  POSIX.1-2024's pages could not be read offline, so the POSIX or extra class of each name is Addendum A's. After the
+  user decision of 2026-12-15 below: 942 names (unistd 555, stat 72, mman 104, signal 211) and eight tags, with
+  `struct sigevent` and `union pthread_attr_t`.
+- **The coverage check uses modules of the source root.** `lib/` modules always use C's visibility, so the four
+  modules' export lines also hold what their headers pull in from other public headers (`sys/ucontext.h`'s
+  registers, `sys/select.h` under `-D_GNU_SOURCE`). The check therefore writes, per header, a module of the probe's
+  source root holding its `import c` and `export c` lines, whose exports strict visibility keeps to the plan's scope,
+  and requires a `cdoc` line from a `std::libc` or `std::posix` file for each of its names, tags and members (found by
+  dotting each of its types, as libc's check does), under the default flags and under `-D_GNU_SOURCE`. The probe
+  imports `std::libc` too, so names documented there count, as a program that loads both sees them.
+- **The label and hover checks cover `std::posix` too.** The `Returns:` label check of `libc-hover-docs` now also runs
+  on `std::posix`'s doc statements under `-D_GNU_SOURCE`. It read a function's result as the text before its first
+  `" ("`, which is wrong for a function that returns a function pointer (`signal`: `void (int) * (int, void (int) *)
+  *`), so it now takes the text before the last parameter list. Functions that return a handler are labelled
+  `sig_t`, the typedef glibc declares by default for that exact type. The hover check of eight libc names became a
+  function and also runs on eight posix names, `st_mtime` among them.
+- **Deviation: a member macro's use targets its macro.** The plan expects hover on `info.st_mtime` under the default
+  flags to show the `st_mtime` entry. The index wrote that use with an empty target, so hover showed nothing; plan
+  `c-name-doc-statement` recorded this and left it to this plan. `macro_member` now gives the field it makes the macro's
+  place, which `use` records already write as a member's target; go to definition now reaches the `#define` too. The
+  fields `macro_member` makes lived in the checker, which is gone when the index reads `Expr::field`, so the index read
+  freed memory (an empty file before, a garbled path once the field had one); they now live in the type table
+  (`TypeTable::keep_field`), and so do `swizzle_member`'s, which `Expr::field` also points to, though the index writes a
+  swizzle's use without reading it; about 12 lines in `src/sema/` in all. `tests/project/test_index.sh` pins the target,
+  `test_vscode.sh`'s hover check the text, and the gap line in `.agents/ssot/c-name-docs.md` is updated. Pending user
+  review: fixing it here, outside the plan's file list — chose the fix because the plan's expected behaviour needs it
+  and it is the information the index lacked, not a workaround.
+- **`Cost:` lines measured.** strace on glibc 2.39 (x86-64) set each line Addendum C does not list. Where it
+  disagreed with Addendum C, the measurement won: `kill`, `killpg` and `tgkill` make one system call; `raise`,
+  `gsignal`, `pthread_kill`, `sigqueue` and `pthread_sigqueue` three ("a few"); `nice` three; `siginterrupt` two;
+  `getpagesize`, `revoke` and `setlogin` none (the last two are glibc stubs that fail with `ENOSYS`, as is
+  `sigreturn`); `gethostid`, `eaccess`, `euidaccess` and `get_current_dir_name` several. `getumask` is declared under
+  `_GNU_SOURCE` but glibc 2.39 defines no such symbol, so its entry says a call fails to link. `pkey_get` and
+  `pkey_set` were run: on x86-64 glibc reads or writes the register with one instruction (it faults with `SIGILL`
+  without protection keys); under QEMU on AArch64 and RISC-V 64 both fail with `ENOSYS`.
+- **Step 17, originality and prose.** Each module's text was compared, in runs of six words, with the installed man
+  pages (sections 2 and 3) and glibc's headers; POSIX's pages were not available offline. Each run found was
+  rewritten, among them `st_uid`, `st_gid`, `st_nlink`, `mmap`'s first sentence, `memfd_create`, `environ`,
+  `chroot`, `brk`, `sbrk`, `getdomainname`, `setdomainname`, `setpgrp`, `usleep`, `setsid` and ten in the `_SC_` and
+  `_CS_` families. What remains are fixed terms, such as "a multiple of the page size", "-1 on failure, with `errno`
+  set" and "the effective user ID of the calling process". No sentence is over 40 words.
+- **Long name lists** continue four spaces in, as the plan says; `std::libc`'s align with the first name.
+- **Order.** Variables (`optarg`'s family, `environ`) come after the types, as declarations; function-like macros
+  (`sigmask`, `TEMP_FAILURE_RETRY`, the `S_IS` family) stand among the functions or their family as each module reads
+  best.
+- **Budget.** `lib/std/posix/`: 6,458 added lines against at most 5,500; doc comment lines 5,580 against about
+  4,300; declaration lines 473 against at most 550; 405 entries against about 400. The text runs longer than
+  Addendum B's estimate per entry: function entries average about 18 lines, and the families give each member a
+  paragraph. Tooling: 126 code lines added and 50 removed in `gen_api.py`, `tests/run.sh` and `test_vscode.sh`
+  against at most 40, the label and hover checks' extension and their refactoring into functions taking most. `src/`:
+  about 16 lines changed, which the plan did not budget. Pending user review: accept the overrun — chose to keep the
+  text, as each entry follows the layouts and the checks, and trimming would drop facts.
+- **Audit round 1.** One fix: the `sigaction` entry kept the fragment "The actions of" from a rewrite. Invariant: each
+  paragraph of a doc comment is whole sentences; only that entry's text changed, and the reviewer's scan of the four
+  modules for lines ending in a function word before a capitalised line found no other.
+- **Audit round 3 (final).** One fix: `S_TYPEISMQ`'s family returned `int` in its `Returns:` label, but glibc's
+  `((buf)->st_mode - (buf)->st_mode)` has `st_mode`'s type, `unsigned int`. Invariant: a label names the type C gives
+  the expression; `test_vscode.sh`'s label check compares functions only, so the function-like macros' labels
+  (`S_IS*`, `sigmask`, `TEMP_FAILURE_RETRY`, this family) rest on the reviewer's `_Generic` probe, which found the
+  others right. Pending user review: extending the label check to function-like macros — chose not to, as a macro has
+  no address to probe and a call needs arguments per macro, a check larger than the four families it would cover.
+  Superseded by the user decision of 2026-12-15 below: the check covers them.
+
+- **User decision 2026-12-15: the POSIX types `std::libc` shared come here.** Plan `libc-hover-docs`, below this branch,
+  now documents only C23's names in plain statements and the rest in `optional` ones, and the non-C23 names that a
+  `std::posix` header also declares moved to this plan's modules by this plan's rule, the header that declares them
+  under the most builds: `pid_t`, `uid_t`, `gid_t`, `off_t` and `ssize_t` in `unistd`; `dev_t`, `ino_t`, `mode_t`
+  and `nlink_t` in `stat`; `sigset_t`, the thirteen `pthread_` types with `union pthread_attr_t`, and the tag
+  `struct sigevent` in `signal`, 25 names and tags. On rebasing, their entries stand among each module's types in
+  alphabetical order, the tag `struct sigevent` before its members. C23's names (`time_t`, `intptr_t`, the `SEEK_`
+  names, `struct timespec`) and `blksize_t` and `blkcnt_t`, which `sys/stat.h` declares only under `_XOPEN_SOURCE` or
+  `_GNU_SOURCE`, stay in `std::libc`. The guide's paragraph and the ssot file say so.
+- **User decisions 2026-12-15: function-like macros' labels are checked, and the label check has no silent pass.** The
+  label check of `libc-hover-docs` and this plan's are one function, `checkLabels`, run on `std::libc` and, under
+  `-D_GNU_SOURCE`, on `std::posix`: it probes each function's address and the `typeof` of a call of each documented
+  function-like macro with its family's sample arguments, one table line per family (`posixMacroCalls`: `sigmask`, the
+  `S_IS` family, the `S_TYPEIS` family and `TEMP_FAILURE_RETRY`, 4 lines for 12 macros, beside 220 functions), checks a
+  statement without labels against `void`, refuses a statement whose only labels are `void`, and asserts one index
+  record per line of its probe. It found no wrong label.
+- **User decision 2026-12-15: three facts checked against primary sources.**
+    - `MAP_STACK`: the entry said "Since Linux 6.7". The commit that makes `MAP_STACK` set `VM_NOHUGEPAGE` in
+      `calc_vm_flag_bits` (c4608d1bf7c6, "mm: mmap: map MAP_STACK to VM_NOHUGEPAGE") is in mainline v6.8, absent from
+      v6.7 and v6.6, and in the stable series from 6.7.6 (absent from 6.7.5); 6.18 keeps it under
+      `CONFIG_TRANSPARENT_HUGEPAGE`. The entry now says "Since Linux 6.8, and 6.7.6 in the stable series", as
+      `MADV_NOHUGEPAGE` asks.
+    - `sysconf(_SC_LEVEL…)`: the entry said glibc "gives 0 where it cannot tell". glibc 2.39's source says more: on
+      x86-64 `sysconf` routes the cache names to `__cache_sysconf` (`sysdeps/x86/cacheinfo.c`), which returns the values
+      `dl_init_cacheinfo` read from `cpuid` at start-up, initialised to -1, so -1 for an unknown processor maker, 0 for
+      a cache an Intel or AMD processor reports absent (measured here on an AMD Ryzen 9 7900: the fourth level's size is
+      0; a Zhaoxin processor's fourth level stays -1, as that branch never reads it), and -1 for
+      `_SC_LEVEL1_ICACHE_ASSOC`, `_SC_LEVEL4_CACHE_ASSOC` and `_SC_LEVEL4_CACHE_LINESIZE`, which it never reads
+      (`getconf` prints nothing for them); on AArch64 only the two first-level line sizes, from `CTR_EL0`, whose fields
+      give the smallest line, and 0 for the rest through the generic `sysconf`; on RISC-V 64 the first three levels from
+      the auxiliary vector's `AT_L1I_CACHESIZE` and its kin, -1 with `EINVAL` where the kernel passes none, and 0 for
+      the fourth level. The entry now says so.
+    - `crypt`: glibc 2.39's NEWS says libcrypt was removed from glibc, and `unistd.h` still declares `crypt`, marked
+      deprecated; libxcrypt replaces it (Ubuntu 24.04's `libcrypt1` is built from libxcrypt 4.4.36). The entry now
+      says that glibc declares it but no longer defines it.
+- **Audit of the 2026-12-15 rebase (one round).** It found the conflict resolution whole (no name lost or documented
+  twice, the 25 names gained exactly those `std::libc` gave up) and the three facts right. Fixes: the scope counts in
+  the ssot file and Step 2 (942 names, eight tags), "thirteen" `pthread_` types, the ssot's stale "until then" about
+  `struct sigevent`'s members, the label check's comment, the guide's mention of `blksize_t` and `blkcnt_t`, a Zhaoxin
+  processor's fourth level (-1, not 0) in the `_SC_LEVEL` entry, the hover probe's `madvise` advice (`MADV_HUGEPAGE`),
+  and lines over 120 columns in `check_type.cpp`, `gen_api.py` and these notes.
+- **Keys in C's name spaces (user decision 2026-12-15, plan c-name-doc-statement's decision 8).** A `cdoc` line's key
+  is now a name in its name space of C: `struct sigevent` for a tag, `struct stat.st_mtim` for a member, by its
+  struct's or union's name, which the member's `container` gives, any other name bare. The coverage check compares by
+  those keys, and the hover check names each subject by its key. A member macro's use, recorded as a `property` with
+  no struct or union, then got the key `.st_mtime`, which no `cdoc` line has, so hover, `cove query show` and `refs`
+  lost its text and its doc statement; the index now records it as the macro's use (`Field::is_macro`), as C's tools
+  have it, by the macro's bare name. `test_query.sh` checks `show` and `refs` at such a use and by its name. The
+  fold's audit (one round) found that a call through such a macro whose value points to a function, as
+  `act.sa_handler(sig)`, then got hover's "Type of this call" with the pointer's type and the callees' "calls in its
+  expansion" wording; a call of a macro whose value can be called (a `callable` line) is now a call through it, in
+  hover, the call hierarchy and `cove query callees`, which also corrects an object-like macro naming a function
+  pointer, as `#define GP hook`. Still open: a call of an object-like macro that names a function itself, as
+  `#define cb real`, keeps hover's "Type of this call" with the function's type, as before this branch (pending user
+  review: left as it was, since it is no member macro's and older than this plan).
+- **User decision 2026-12-16: a family's `Returns:` labels are one per member.** `docs/conventions.md` lists a family's types one per member, and three families of `std::posix::stat` gave one label for all: `stat64`, `fstat64`, `lstat64` and `fstatat64`, the seven `S_IS…` macros, and the three `S_TYPEIS…` macros. Each now lists one label per name: four `int`, seven `int` and three `unsigned int`. Each type was checked on the machine as the type of a call, with the arguments the parameters describe (a `mode_t`, or a `struct stat *` for `S_TYPEIS…`), with clang 20 and glibc 2.39's `sys/stat.h` under `-D_GNU_SOURCE`, with and without `-O2`: the same types as the old single labels, so no label changed its type. The label check in `test_vscode.sh` no longer takes one label for a whole family; a run with `S_TYPEIS…`'s old line failed it (`[ 'S_TYPEISMQ', 'S_TYPEISSEM', 'S_TYPEISSHM' ]`). No other statement of `std::posix`'s modules has a label count other than its name count. Plan libc-hover-docs, below this branch, fixes `std::libc::ctype`'s two such families and records the rule in `.agents/ssot/c-name-docs.md`; until this branch is chained on that fix, the stricter check fails here on those two families.
+
 ## Notes
 
 [^precedent]: The search for precedent found two kinds of entry. The doc comments of `lib/std/posix/io.cove` were Cove

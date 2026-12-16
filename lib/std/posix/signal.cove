@@ -4,7 +4,8 @@
 
 /**
  * `signal.h`, one POSIX header, for signals: it passes on every name the header makes visible, such as `signal`,
- * `sigaction`, `kill` and the signal numbers. The POSIX manuals describe them.
+ * `sigaction`, `kill` and the signal numbers. Cove documents each name; an entry says which feature-test macros declare
+ * a name that Cove's default flags hide.
  *
  * Example:
  * ```cove
@@ -23,13 +24,6 @@ import c "signal.h";
 
 // Importers get every name its header makes visible here.
 export c "signal.h";
-
-/**
- * A set of signals, as `sigprocmask` and `pselect` take one. `sigemptyset`, `sigaddset` and their kin change it.
- *
- * See: POSIX `<signal.h>`.
- */
-[[doc(sigset_t)]];
 
 /**
  * The types of POSIX threads, which `pthread.h` works with. Each is opaque: use it only through the functions of
@@ -60,9 +54,1741 @@ export c "signal.h";
       pthread_spinlock_t, pthread_key_t, pthread_once_t)]];
 
 /**
+ * An integer type that a signal handler can write and the interrupted code can read safely. A store to an object of
+ * this type is never seen half done, even when a signal arrives in the middle of the program's work. Declare such an
+ * object `volatile sig_atomic_t`, the one kind of object a handler may portably set. `SIG_ATOMIC_MIN` and
+ * `SIG_ATOMIC_MAX` give its range.
+ *
+ * See: C23 7.14; POSIX `<signal.h>`.
+ */
+[[doc(sig_atomic_t)]];
+
+/**
+ * What the system tells a handler about a signal. A handler installed with `SA_SIGINFO` gets a pointer to one, and
+ * `sigwaitinfo`, `sigtimedwait` and `waitid` fill one in. `si_signo`, `si_errno` and `si_code` always hold their
+ * values. The other members, such as `si_pid` and `si_addr`, hold one only for the signals and codes that set them.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(siginfo_t)]];
+
+[[doc(siginfo_t.si_signo)]];    // The number of the signal. See: POSIX `<signal.h>`.
+
+[[doc(siginfo_t.si_errno)]];    // An `errno` code that goes with the signal, or 0. See: POSIX `<signal.h>`.
+
+/**
+ * Why the signal was sent. A negative or zero value names the sender's kind, such as `SI_USER` for `kill` and
+ * `SI_QUEUE` for `sigqueue`. A positive value comes from the kernel, and its meaning depends on the signal. Its
+ * names start with the signal's own prefix: `ILL_` for `SIGILL`, `FPE_`, `SEGV_`, `BUS_` and `TRAP_` for the signals of
+ * those names, and `CLD_` for `SIGCHLD`.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(siginfo_t.si_code)]];
+
+/**
+ * The sender's process ID, for a signal from `kill` or `sigqueue`. For `SIGCHLD`, the ID of the child whose state
+ * changed. glibc defines it as a macro for a member of a union inside `siginfo_t`, so it holds a value only for those
+ * codes.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(si_pid)]];
+
+/**
+ * The sender's real user ID, for a signal from `kill` or `sigqueue`, and of the child for `SIGCHLD`. glibc
+ * defines it as a macro for a member of a union inside `siginfo_t`.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(si_uid)]];
+
+/**
+ * For `SIGILL`, `SIGFPE`, `SIGSEGV` and `SIGBUS`, the address at fault: the instruction, or the memory the program
+ * tried to reach. Its exact meaning depends on the signal and the processor. glibc defines it as a macro for a member
+ * of a union inside `siginfo_t`.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(si_addr)]];
+
+/**
+ * For `SIGCHLD`, what happened to the child: its exit status when `si_code` is `CLD_EXITED`, else the signal that
+ * stopped, continued or ended it. glibc defines it as a macro for a member of a union inside `siginfo_t`.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(si_status)]];
+
+/**
+ * The `union sigval` that came with the signal, for a signal from `sigqueue`, a timer or another notification that
+ * carries one. glibc defines it as a macro for a member of a union inside `siginfo_t`.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(si_value)]];
+
+/**
+ * A set of signals, as `sigprocmask` and `pselect` take one. `sigemptyset`, `sigaddset` and their kin change it.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(sigset_t)]];
+
+/**
+ * Describes an alternate stack for signal handlers, as `sigaltstack` takes and reports one. A handler runs on it when
+ * its action has `SA_ONSTACK`, which keeps a handler working after the normal stack overflows.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(stack_t)]];
+
+[[doc(stack_t.ss_sp)]];    // The start of the stack's memory, its lowest address on Linux. See: POSIX `sigaltstack`.
+
+/**
+ * The stack's state. Give 0 to `sigaltstack` to set the stack, or `SS_DISABLE` to remove it. `sigaltstack` reports
+ * `SS_ONSTACK` while the thread runs on the stack, and `SS_DISABLE` when the thread has none.
+ *
+ * See: POSIX `sigaltstack`.
+ */
+[[doc(stack_t.ss_flags)]];
+
+[[doc(stack_t.ss_size)]];    // The size of the stack's memory, in bytes. See: POSIX `sigaltstack`.
+
+/**
+ * The type of a pointer to a signal handler: a function that takes the signal's number and returns nothing. `signal`
+ * takes and returns one, and `SIG_DFL`, `SIG_IGN` and `SIG_ERR` are values of it. It is glibc's name, from BSD.
+ *
+ * See: Linux `signal(2)`.
+ */
+[[doc(sig_t)]];
+
+/**
+ * Another name for `struct sigevent`, which says how a timer, an asynchronous I/O request or a message queue notifies
+ * the program. It is glibc's name, not POSIX's.
+ *
+ * See: Linux `sigevent(3type)`.
+ */
+[[doc(sigevent_t)]];
+
+/**
+ * Another name for `union sigval`, the value that a queued signal or a notification carries. It is glibc's name, not
+ * POSIX's.
+ *
+ * See: Linux `sigevent(3type)`.
+ */
+[[doc(sigval_t)]];
+
+/**
+ * The type of a pointer to a signal handler, the same type as `sig_t`: a function that takes the signal's number and
+ * returns nothing. It is GNU's name for the type that POSIX spells out in `signal`'s declaration.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `signal(2)`.
+ */
+[[doc(sighandler_t), optional]];
+
+/**
+ * Members of `siginfo_t` that Linux sets for a timer's signal. glibc defines each as a macro for a member of a union
+ * inside `siginfo_t`.
+ *
+ * `si_timerid`: the kernel's ID of the timer that expired.
+ *
+ * `si_overrun`: how many more times the timer expired before the signal was delivered.
+ *
+ * See: Linux `sigaction(2)`.
+ */
+[[doc(si_timerid, si_overrun)]];
+
+/**
+ * The two parts of `si_value`, for a signal that carries a `union sigval`. glibc defines each as a macro for a member
+ * of a union inside `siginfo_t`.
+ *
+ * `si_int`: the value's `sival_int`.
+ *
+ * `si_ptr`: the value's `sival_ptr`.
+ *
+ * See: Linux `sigaction(2)`.
+ */
+[[doc(si_int, si_ptr)]];
+
+/**
+ * Members of `siginfo_t` that Linux sets for `SIGCHLD`. Each is a `clock_t` count of clock ticks, which `sysconf` with
+ * `_SC_CLK_TCK` gives per second. glibc defines each as a macro for a member of a union inside `siginfo_t`.
+ *
+ * `si_utime`: the processor time the child spent in user mode.
+ *
+ * `si_stime`: the processor time the kernel spent on the child's behalf.
+ *
+ * See: Linux `sigaction(2)`.
+ */
+[[doc(si_utime, si_stime)]];
+
+/**
+ * Members of `siginfo_t` that Linux sets for some memory faults, besides `si_addr`. glibc defines each as a macro for
+ * a member of a union inside `siginfo_t`.
+ *
+ * `si_addr_lsb`: for `BUS_MCEERR_AR` and `BUS_MCEERR_AO`, the log base 2 of the size of the memory that failed, so
+ * that the low bits of `si_addr` below it carry no meaning.
+ *
+ * `si_lower`: for `SEGV_BNDERR`, the lowest address of the bounds that the access broke.
+ *
+ * `si_upper`: for `SEGV_BNDERR`, the highest address of those bounds.
+ *
+ * `si_pkey`: for `SEGV_PKUERR`, the protection key of the page the access was refused on.
+ *
+ * See: Linux `sigaction(2)`.
+ */
+[[doc(si_addr_lsb, si_lower, si_upper, si_pkey)]];
+
+/**
+ * Members of `siginfo_t` that Linux sets for `SIGPOLL`, which `SIGIO` names too. glibc defines each as a macro for a
+ * member of a union inside `siginfo_t`.
+ *
+ * `si_band`: the I/O events that happened, as bits of `poll`'s `revents`.
+ *
+ * `si_fd`: the file descriptor the events happened on.
+ *
+ * See: Linux `sigaction(2)`.
+ */
+[[doc(si_band, si_fd)]];
+
+/**
+ * Members of `siginfo_t` that Linux sets for a `SIGSYS` that a seccomp filter raised. glibc defines each as a macro for
+ * a member of a union inside `siginfo_t`.
+ *
+ * `si_call_addr`: the address of the instruction that made the system call.
+ *
+ * `si_syscall`: the number of the system call that was refused.
+ *
+ * `si_arch`: the architecture of that system call, as an `AUDIT_ARCH_` value of the kernel's `linux/audit.h`.
+ *
+ * See: Linux `sigaction(2)`.
+ */
+[[doc(si_call_addr, si_syscall, si_arch)]];
+
+/**
+ * What to do when a signal arrives, as `sigaction` takes and reports it: the handler or disposition in `sa_handler` or
+ * `sa_sigaction`, the signals to block while the handler runs in `sa_mask`, and the options in `sa_flags`.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(struct sigaction)]];
+
+/**
+ * The signals to block while the handler runs, besides those already blocked. The signal being handled is blocked too,
+ * unless `sa_flags` has `SA_NODEFER`. The old mask comes back when the handler returns.
+ *
+ * See: POSIX `sigaction`.
+ */
+[[doc(struct sigaction.sa_mask)]];
+
+[[doc(struct sigaction.sa_flags)]];    // The options, `SA_` flags joined with `|`, or 0. See: POSIX `sigaction`.
+
+/**
+ * The code that a handler returns through, for the kernel's own use. It is Linux's member, not POSIX's: glibc's
+ * `sigaction` fills it in with its own code, so a program leaves it alone.
+ *
+ * See: Linux `sigreturn(2)`.
+ */
+[[doc(struct sigaction.sa_restorer)]];
+
+/**
+ * The action, when `sa_flags` lacks `SA_SIGINFO`: `SIG_DFL`, `SIG_IGN`, or a handler that takes the signal's number.
+ * glibc defines it as a macro for a member of a union that `sa_sigaction` shares, so set one of the two.
+ *
+ * See: POSIX `sigaction`.
+ */
+[[doc(sa_handler)]];
+
+/**
+ * The handler, when `sa_flags` has `SA_SIGINFO`. It takes the signal's number, a pointer to a `siginfo_t` that
+ * describes the signal, and a pointer to the interrupted context as a `ucontext_t`. glibc defines it as a macro for a
+ * member of a union that `sa_handler` shares, so set one of the two.
+ *
+ * See: POSIX `sigaction`.
+ */
+[[doc(sa_sigaction)]];
+
+/**
  * How a timer from `timer_create`, an asynchronous I/O request or a message queue notifies the program: by a signal,
  * by a new thread or not at all.
  *
  * See: POSIX `<signal.h>`.
  */
 [[doc(struct sigevent)]];
+
+[[doc(struct sigevent.sigev_notify)]];    // How to notify, one of the `SIGEV_` values. See: POSIX `<signal.h>`.
+
+[[doc(struct sigevent.sigev_signo)]];    // The signal to send, for `SIGEV_SIGNAL`. See: POSIX `<signal.h>`.
+
+/**
+ * The value that goes with the notification: in the signal's `si_value` for `SIGEV_SIGNAL`, or as the argument of
+ * `sigev_notify_function` for `SIGEV_THREAD`.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(struct sigevent.sigev_value)]];
+
+/**
+ * For `SIGEV_THREAD`, the function that a new thread runs on each notification. It takes `sigev_value` as its
+ * argument. glibc defines it as a macro for a member of a union inside `struct sigevent`.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(sigev_notify_function)]];
+
+/**
+ * For `SIGEV_THREAD`, a pointer to the attributes of the thread that runs `sigev_notify_function`, or null for the
+ * defaults. glibc defines it as a macro for a member of a union inside `struct sigevent`.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(sigev_notify_attributes)]];
+
+/**
+ * A value that travels with a queued signal or a notification: an `int` or a pointer, sharing one place. The sender
+ * picks which member to set, and the receiver reads the same one.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(union sigval)]];
+
+[[doc(union sigval.sival_int)]];    // The value, as an integer. See: POSIX `<signal.h>`.
+
+[[doc(union sigval.sival_ptr)]];    // The value, as a pointer. See: POSIX `<signal.h>`.
+
+/**
+ * Describes an alternate signal stack for `sigstack`, BSD's older form of `stack_t`. It records no size. glibc keeps
+ * it for old code; new code uses `stack_t` and `sigaltstack`.
+ *
+ * See: Linux `sigaltstack(2)`.
+ */
+[[doc(struct sigstack)]];
+
+[[doc(struct sigstack.ss_sp)]];    // The address of the stack's memory. See: Linux `sigaltstack(2)`.
+
+[[doc(struct sigstack.ss_onstack)]];    // Nonzero while the thread runs on the stack. See: Linux `sigaltstack(2)`.
+
+/**
+ * Delivers a signal to one process or to a group of them. The caller needs permission to signal each target: the same
+ * real or effective user ID as the target, or the privilege to signal any process.
+ *
+ * Parameters:
+ * - `pid`: whom to signal. A positive value is one process's ID. 0 means every process in the caller's process group.
+ *   -1 means every process the caller may signal, apart from some system processes; Linux leaves out process 1 and the
+ *   caller. A value below -1 means every process in the group whose ID is `-pid`.
+ * - `sig`: the signal to send, or 0 to send none and only check that the targets exist and may be signaled.
+ *
+ * Returns:
+ * - `int`: 0 when at least one target got the signal; -1 on failure, with `errno` set, as `ESRCH` when no target
+ *   exists or `EPERM` when the caller may signal none of them.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `kill`.
+ */
+[[doc(kill)]];
+
+/**
+ * Sends a signal to every process of a process group, as `kill` does with the group's ID negated.
+ *
+ * Parameters:
+ * - `pgrp`: the group's ID, or 0 for the caller's own group.
+ * - `sig`: the signal to send, or 0 to only check that the group exists and may be signaled.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `killpg`.
+ */
+[[doc(killpg)]];
+
+/**
+ * Writes a line about a signal to `stderr`, as `psignal` does, with what `pinfo` adds: who sent the signal, or the
+ * address at fault, or the child's status.
+ *
+ * Parameters:
+ * - `pinfo`: the signal's description, as a handler with `SA_SIGINFO` or `sigwaitinfo` received it.
+ * - `message`: text to print first, followed by a colon and a space; null or empty prints none.
+ *
+ * Cost:
+ * Depends on the C library: it formats the line, which may allocate memory, and writes it to `stderr`.
+ *
+ * See: POSIX `psiginfo`.
+ */
+[[doc(psiginfo)]];
+
+/**
+ * Writes a line naming a signal to `stderr`, such as the words for `SIGINT`, after a message of the caller's.
+ *
+ * Parameters:
+ * - `signum`: the signal; a number that names no signal prints a line that says so.
+ * - `message`: text to print first, followed by a colon and a space; null or empty prints none.
+ *
+ * Cost:
+ * Depends on the C library: it formats the line and writes it to `stderr`.
+ *
+ * See: POSIX `psignal`.
+ */
+[[doc(psignal)]];
+
+/**
+ * Sends a signal to one thread of the calling process. A handler then runs in that thread; a signal whose action ends
+ * or stops the process still ends or stops all of it.
+ *
+ * Parameters:
+ * - `thread`: the thread, which must still exist or be joinable.
+ * - `sig`: the signal to send, or 0 to only check the thread.
+ *
+ * Returns:
+ * - `int`: 0 on success, else an error number such as `EINVAL`. It does not set `errno`.
+ *
+ * Cost:
+ * A few system calls; how many depends on the C library.
+ *
+ * See: POSIX `pthread_kill`.
+ */
+[[doc(pthread_kill)]];
+
+/**
+ * Reads or changes the calling thread's signal mask, the set of signals the thread blocks. A blocked signal stays
+ * pending until the thread unblocks it. `SIGKILL` and `SIGSTOP` cannot be blocked; the call leaves them out silently.
+ *
+ * Parameters:
+ * - `how`: what to do with `set`: `SIG_BLOCK` adds its signals to the mask, `SIG_UNBLOCK` removes them, and
+ *   `SIG_SETMASK` makes it the mask.
+ * - `set`: the signals, or null to leave the mask as it is and only read it.
+ * - `oset`: where the mask before the call goes, or null.
+ *
+ * Returns:
+ * - `int`: 0 on success, else an error number such as `EINVAL` for a wrong `how`. It does not set `errno`.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `pthread_sigmask`.
+ */
+[[doc(pthread_sigmask)]];
+
+/**
+ * Raises a signal in the calling thread. When the signal has a handler, `raise` returns only after the handler has.
+ *
+ * Parameters:
+ * - `sig`: the signal to send.
+ *
+ * Returns:
+ * - `int`: 0 on success, nonzero on failure.
+ *
+ * Cost:
+ * A few system calls; how many depends on the C library.
+ *
+ * See: C23 7.14.2.1; POSIX `raise`.
+ */
+[[doc(raise)]];
+
+/**
+ * Reads or sets what the process does when a signal arrives. The action holds for every thread, and until it is
+ * changed again or the process calls an `exec` function, which resets handled signals to `SIG_DFL`.
+ * No call can change what `SIGKILL` and `SIGSTOP` do.
+ *
+ * Parameters:
+ * - `sig`: the signal.
+ * - `act`: the new action, or null to leave the action as it is and only read it.
+ * - `oact`: where the action before the call goes, or null.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set, as `EINVAL` for a signal that does not exist or cannot be
+ *   handled.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `sigaction`.
+ */
+[[doc(sigaction)]];
+
+/**
+ * Adds a signal to a signal set.
+ *
+ * Parameters:
+ * - `set`: the set, which `sigemptyset` or `sigfillset` has set up.
+ * - `signo`: the signal to add.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 with `errno` set to `EINVAL` when `signo` names no signal.
+ *
+ * Cost:
+ * No system call: it changes the set in memory.
+ *
+ * See: POSIX `sigaddset`.
+ */
+[[doc(sigaddset)]];
+
+/**
+ * Reads or sets the calling thread's alternate signal stack, the stack that a handler whose action has `SA_ONSTACK`
+ * runs on. Such a stack lets a handler run after the normal stack has overflowed, as for a `SIGSEGV`.
+ *
+ * Parameters:
+ * - `ss`: the new stack, or null to leave it as it is and only read it. Its `ss_size` is at least `MINSIGSTKSZ`.
+ * - `oss`: where the stack before the call goes, or null.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set, as `EPERM` when the thread runs on the stack it would
+ *   change.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `sigaltstack`.
+ */
+[[doc(sigaltstack)]];
+
+/**
+ * Removes a signal from a signal set.
+ *
+ * Parameters:
+ * - `set`: the set, which `sigemptyset` or `sigfillset` has set up.
+ * - `signo`: the signal to remove.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 with `errno` set to `EINVAL` when `signo` names no signal.
+ *
+ * Cost:
+ * No system call: it changes the set in memory.
+ *
+ * See: POSIX `sigdelset`.
+ */
+[[doc(sigdelset)]];
+
+/**
+ * Makes a signal set empty. Set up every `sigset_t` with it or `sigfillset` before any other use.
+ *
+ * Parameters:
+ * - `set`: the set.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * No system call: it changes the set in memory.
+ *
+ * See: POSIX `sigemptyset`.
+ */
+[[doc(sigemptyset)]];
+
+/**
+ * Makes a signal set hold every signal. Set up every `sigset_t` with it or `sigemptyset` before any other use.
+ *
+ * Parameters:
+ * - `set`: the set.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * No system call: it changes the set in memory.
+ *
+ * See: POSIX `sigfillset`.
+ */
+[[doc(sigfillset)]];
+
+/**
+ * Tests whether a signal set holds a signal.
+ *
+ * Parameters:
+ * - `set`: the set, which `sigemptyset` or `sigfillset` has set up.
+ * - `signo`: the signal to look for.
+ *
+ * Returns:
+ * - `int`: 1 when the set holds the signal, 0 when it does not; -1 with `errno` set to `EINVAL` when `signo` names no
+ *   signal.
+ *
+ * Cost:
+ * No system call: it reads the set in memory.
+ *
+ * See: POSIX `sigismember`.
+ */
+[[doc(sigismember)]];
+
+/**
+ * Sets what the process does when a signal arrives: run a handler, take the default action, or ignore the signal.
+ * `sigaction` does the same with every detail stated; prefer it.
+ *
+ * Parameters:
+ * - `sig`: the signal.
+ * - `func`: a handler that takes the signal's number, `SIG_DFL` or `SIG_IGN`.
+ *
+ * Returns:
+ * - `sig_t`: the action before the call, or `SIG_ERR` on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * POSIX leaves it to the C library whether a handler stays installed after a delivery, and whether interrupted calls
+ * restart. Under Cove's default flags, glibc keeps the handler and blocks the signal while it runs. It also restarts
+ * the calls the signal interrupts, unless `siginterrupt` turned that off.
+ *
+ * Under strict C23 (`-U_DEFAULT_SOURCE`), glibc's `signal` is `__sysv_signal`. A delivery then resets the handler to
+ * `SIG_DFL`, and the handler runs with its signal unblocked. The calls the signal interrupts fail with `EINTR`.
+ *
+ * See: C23 7.14.1.1; POSIX `signal`.
+ */
+[[doc(signal)]];
+
+/**
+ * Gives the signals that are pending for the calling thread or its process: raised while blocked, and not yet
+ * delivered.
+ *
+ * Parameters:
+ * - `set`: where the set goes.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `sigpending`.
+ */
+[[doc(sigpending)]];
+
+/**
+ * Reads or changes the signal mask, as `pthread_sigmask` does. POSIX leaves its effect in a process of several threads
+ * unspecified; on Linux it changes the calling thread's mask only. Use `pthread_sigmask` in threaded code.
+ *
+ * Parameters:
+ * - `how`: what to do with `set`: `SIG_BLOCK` adds its signals to the mask, `SIG_UNBLOCK` removes them, and
+ *   `SIG_SETMASK` makes it the mask.
+ * - `set`: the signals, or null to leave the mask as it is and only read it.
+ * - `oset`: where the mask before the call goes, or null.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `sigprocmask`.
+ */
+[[doc(sigprocmask)]];
+
+/**
+ * Queues a signal, with a value, for a process. Being queued, two sent before the first is delivered arrive as two,
+ * where a plain signal may arrive once. A handler with `SA_SIGINFO` finds the value in `si_value` and `SI_QUEUE` in
+ * `si_code`.
+ *
+ * Parameters:
+ * - `pid`: the process.
+ * - `signo`: the signal, or 0 to only check that the process exists and may be signaled.
+ * - `value`: the value to send with it.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set, as `EAGAIN` when the receiver's queue is full.
+ *
+ * Cost:
+ * A few system calls; how many depends on the C library.
+ *
+ * See: POSIX `sigqueue`.
+ */
+[[doc(sigqueue)]];
+
+/**
+ * Replaces the calling thread's signal mask with `sigmask` and waits until a signal arrives that runs a handler or ends
+ * the process. After a handler returns, it puts the old mask back and returns. Blocking a signal, then waiting with it
+ * unblocked here, closes the gap in which it could arrive before the wait.
+ *
+ * Parameters:
+ * - `sigmask`: the mask to hold while waiting.
+ *
+ * Returns:
+ * - `int`: -1, with `errno` set to `EINTR`, once a handler has run. It has no success value.
+ *
+ * Cost:
+ * One system call, which waits until a signal arrives.
+ *
+ * See: POSIX `sigsuspend`.
+ */
+[[doc(sigsuspend)]];
+
+/**
+ * Takes a pending signal of a set off the calling thread, as `sigwaitinfo` does, waiting at most a given time for one
+ * to arrive. The signals of the set are blocked first, or one may run its action instead.
+ *
+ * Parameters:
+ * - `set`: the signals to wait for.
+ * - `info`: where the signal's description goes, or null.
+ * - `timeout`: the longest wait; a zero time only checks for a pending signal.
+ *
+ * Returns:
+ * - `int`: the signal taken; -1 on failure, with `errno` set, as `EAGAIN` when the time ran out.
+ *
+ * Cost:
+ * One system call, which waits until a signal arrives or the time runs out.
+ *
+ * See: POSIX `sigtimedwait`.
+ */
+[[doc(sigtimedwait)]];
+
+/**
+ * Takes a pending signal of a set off the calling thread, waiting until one arrives. No handler runs for it. The
+ * signals of the set are blocked first, or one may run its action instead.
+ *
+ * Parameters:
+ * - `set`: the signals to wait for.
+ * - `sig`: where the signal's number goes.
+ *
+ * Returns:
+ * - `int`: 0 on success, else an error number. It does not set `errno`.
+ *
+ * Cost:
+ * One system call, which waits until a signal arrives.
+ *
+ * See: POSIX `sigwait`.
+ */
+[[doc(sigwait)]];
+
+/**
+ * Takes a pending signal of a set off the calling thread, waiting until one arrives, and describes it. No handler runs
+ * for it. The signals of the set are blocked first, or one may run its action instead.
+ *
+ * Parameters:
+ * - `set`: the signals to wait for.
+ * - `info`: where the signal's description goes, or null.
+ *
+ * Returns:
+ * - `int`: the signal taken; -1 on failure, with `errno` set, as `EINTR` when a signal outside the set ran a handler.
+ *
+ * Cost:
+ * One system call, which waits until a signal arrives.
+ *
+ * See: POSIX `sigwaitinfo`.
+ */
+[[doc(sigwaitinfo)]];
+
+/**
+ * Raises a signal in the calling thread. On Linux, glibc makes it the same function as `raise`; on System V it raised
+ * a software signal of its own. Use `raise`.
+ *
+ * Parameters:
+ * - `signum`: the signal to send.
+ *
+ * Returns:
+ * - `int`: 0 on success, nonzero on failure.
+ *
+ * Cost:
+ * A few system calls; how many depends on the C library.
+ *
+ * See: Linux `gsignal(3)`.
+ */
+[[doc(gsignal)]];
+
+/**
+ * Sends a signal with a value to one thread of the calling process, as `sigqueue` does for a process.
+ *
+ * Parameters:
+ * - `thread`: the thread.
+ * - `sig`: the signal, or 0 to only check the thread.
+ * - `value`: the value to send with it.
+ *
+ * Returns:
+ * - `int`: 0 on success, else an error number such as `EAGAIN` when the queue is full. It does not set `errno`.
+ *
+ * Cost:
+ * A few system calls; how many depends on the C library.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `pthread_sigqueue(3)`.
+ */
+[[doc(pthread_sigqueue), optional]];
+
+/**
+ * Makes a signal set the intersection of two others: the signals that both hold.
+ *
+ * Parameters:
+ * - `dest`: where the result goes; it may be one of the other two.
+ * - `left`: the first set.
+ * - `right`: the second set.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * No system call: it changes the set in memory.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `sigsetops(3)`.
+ */
+[[doc(sigandset), optional]];
+
+/**
+ * Blocks more signals for the process, BSD's form of `sigprocmask` with `SIG_BLOCK`. The mask is an `int` of one
+ * bit per signal, which `sigmask` makes, so it reaches only the lowest signals. glibc keeps it for old code and marks
+ * it deprecated; use `sigprocmask` or `pthread_sigmask`.
+ *
+ * Parameters:
+ * - `mask`: the signals to add.
+ *
+ * Returns:
+ * - `int`: the mask before the call.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: Linux `sigvec(3)`.
+ */
+[[doc(sigblock)]];
+
+/**
+ * Gives the process's signal mask as an `int` of one bit per signal, BSD's form, which reaches only the lowest signals.
+ * glibc keeps it for old code and marks it deprecated; use `sigprocmask` or `pthread_sigmask`.
+ *
+ * Returns:
+ * - `int`: the mask.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: Linux `sigvec(3)`.
+ */
+[[doc(siggetmask)]];
+
+/**
+ * Blocks a signal for the calling process, System V's form of `sigprocmask` with `SIG_BLOCK`. glibc keeps it for old
+ * code; use `sigprocmask` or `pthread_sigmask`.
+ *
+ * Parameters:
+ * - `sig`: the signal to block.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_XOPEN_SOURCE=700` or
+ * `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell what another C library declares.
+ *
+ * See: Linux `sigset(3)`.
+ */
+[[doc(sighold), optional]];
+
+/**
+ * Makes a signal ignored, System V's form of setting its action to `SIG_IGN`. glibc keeps it for old code; use
+ * `sigaction`.
+ *
+ * Parameters:
+ * - `sig`: the signal to ignore.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_XOPEN_SOURCE=700` or
+ * `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell what another C library declares.
+ *
+ * See: Linux `sigset(3)`.
+ */
+[[doc(sigignore), optional]];
+
+/**
+ * Says whether a signal interrupts the calls it arrives in, for a signal that has a handler. With `flag` 0, an
+ * interrupted call restarts, which is glibc's default under Cove's default flags. Otherwise it fails with `EINTR`, or
+ * returns what it had done when it had begun to move data. glibc keeps it for old code; use `sigaction` with or
+ * without `SA_RESTART`.
+ *
+ * Parameters:
+ * - `sig`: the signal.
+ * - `flag`: nonzero to make the calls fail, 0 to make them restart.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 with `errno` set to `EINVAL` when `sig` names no signal.
+ *
+ * Cost:
+ * Two system calls in glibc: one reads the signal's action, the other sets it.
+ *
+ * See: Linux `siginterrupt(3)`.
+ */
+[[doc(siginterrupt)]];
+
+/**
+ * Tests whether a signal set is empty.
+ *
+ * Parameters:
+ * - `set`: the set.
+ *
+ * Returns:
+ * - `int`: 1 when the set holds no signal, 0 when it holds one; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * No system call: it reads the set in memory.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `sigsetops(3)`.
+ */
+[[doc(sigisemptyset), optional]];
+
+/**
+ * Gives the bit of a signal in a mask of BSD's form, the `int` that `sigblock` and `sigsetmask` take. Join several
+ * with `|`. It reaches only the signals whose number is at most the width of `int` in bits.
+ *
+ * Parameters:
+ * - `sig`: the signal.
+ *
+ * Returns:
+ * - `int`: the mask holding that signal alone.
+ *
+ * Cost:
+ * No call: a few operations, which the C compiler inlines.
+ *
+ * See: Linux `sigvec(3)`.
+ */
+[[doc(sigmask)]];
+
+/**
+ * Makes a signal set the union of two others: the signals that either holds.
+ *
+ * Parameters:
+ * - `dest`: where the result goes; it may be one of the other two.
+ * - `left`: the first set.
+ * - `right`: the second set.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * No system call: it changes the set in memory.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `sigsetops(3)`.
+ */
+[[doc(sigorset), optional]];
+
+/**
+ * Unblocks a signal and waits until a signal arrives, System V's form of `sigsuspend`. When a handler returns, it puts
+ * the mask back and returns. glibc's declaration gives this System V form, not BSD's, which took a mask. glibc keeps
+ * it for old code; use `sigsuspend`.
+ *
+ * Parameters:
+ * - `sig`: the signal to unblock while waiting.
+ *
+ * Returns:
+ * - `int`: -1, with `errno` set to `EINTR`, once a handler has run.
+ *
+ * Cost:
+ * A few system calls, then a wait until a signal arrives; how many calls depends on the C library.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_XOPEN_SOURCE=700` or
+ * `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell what another C library declares.
+ *
+ * See: Linux `sigpause(3)`.
+ */
+[[doc(sigpause), optional]];
+
+/**
+ * Unblocks a signal for the calling process, System V's form of `sigprocmask` with `SIG_UNBLOCK`. glibc keeps it for
+ * old code; use `sigprocmask` or `pthread_sigmask`.
+ *
+ * Parameters:
+ * - `sig`: the signal to unblock.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_XOPEN_SOURCE=700` or
+ * `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell what another C library declares.
+ *
+ * See: Linux `sigset(3)`.
+ */
+[[doc(sigrelse), optional]];
+
+/**
+ * The kernel's way back from a signal handler, which restores the interrupted context. Programs never call it: the
+ * code a handler returns through does. glibc's function does nothing and always fails.
+ *
+ * Parameters:
+ * - `scp`: a saved context, which glibc ignores.
+ *
+ * Returns:
+ * - `int`: -1, with `errno` set to `ENOSYS`.
+ *
+ * Cost:
+ * No system call: glibc's function fails at once.
+ *
+ * See: Linux `sigreturn(2)`.
+ */
+[[doc(sigreturn)]];
+
+/**
+ * Sets what the process does when a signal arrives, System V's form, which also blocks and unblocks. With `SIG_HOLD`
+ * it adds the signal to the mask and leaves its action alone. Otherwise it sets the action and removes the signal from
+ * the mask; a handler set so runs with its signal blocked. glibc keeps it for old code; use `sigaction`.
+ *
+ * Parameters:
+ * - `sig`: the signal.
+ * - `disp`: a handler, `SIG_DFL`, `SIG_IGN` or `SIG_HOLD`.
+ *
+ * Returns:
+ * - `sig_t`: `SIG_HOLD` when the signal was blocked before the call, else its action before the call; `SIG_ERR` on
+ *   failure, with `errno` set.
+ *
+ * Cost:
+ * A few system calls, which change the action and the signal mask; how many depends on the C library.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_XOPEN_SOURCE=700` or
+ * `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell what another C library declares.
+ *
+ * See: Linux `sigset(3)`.
+ */
+[[doc(sigset), optional]];
+
+/**
+ * Replaces the process's signal mask with an `int` of one bit per signal, which reaches only the lowest signals. It
+ * is BSD's form of `sigprocmask` with `SIG_SETMASK`. glibc keeps it for old code and marks it deprecated; use
+ * `sigprocmask` or `pthread_sigmask`.
+ *
+ * Parameters:
+ * - `mask`: the new mask, made with `sigmask`.
+ *
+ * Returns:
+ * - `int`: the mask before the call.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: Linux `sigvec(3)`.
+ */
+[[doc(sigsetmask)]];
+
+/**
+ * Reads or sets the alternate signal stack, BSD's older form of `sigaltstack`, which takes no size. glibc carries it
+ * out through `sigaltstack` and warns when a program links it. Use `sigaltstack`.
+ *
+ * Parameters:
+ * - `ss`: the new stack, or null to only read it.
+ * - `oss`: where the stack before the call goes, or null.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: Linux `sigaltstack(2)`.
+ */
+[[doc(sigstack)]];
+
+/**
+ * Sets what the process does when a signal arrives. On Linux, glibc makes it the same function as `signal`; on
+ * System V it set the action of a software signal of its own. Use `sigaction` or `signal`.
+ *
+ * Parameters:
+ * - `signum`: the signal.
+ * - `action`: a handler, `SIG_DFL` or `SIG_IGN`.
+ *
+ * Returns:
+ * - `sig_t`: the action before the call, or `SIG_ERR` on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: Linux `gsignal(3)`.
+ */
+[[doc(ssignal)]];
+
+/**
+ * Sets what the process does when a signal arrives, with System V's behaviour whatever the flags. A delivery resets
+ * the handler to `SIG_DFL`, and the handler runs with its signal unblocked. The calls the signal interrupts fail with
+ * `EINTR`. Use `sigaction`, which states each of these choices.
+ *
+ * Parameters:
+ * - `signum`: the signal.
+ * - `handler`: a handler, `SIG_DFL` or `SIG_IGN`.
+ *
+ * Returns:
+ * - `sig_t`: the action before the call, or `SIG_ERR` on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `sysv_signal(3)`.
+ */
+[[doc(sysv_signal), optional]];
+
+/**
+ * Sends a signal to one thread, named by its kernel thread ID and its process's ID. Checking the process ID guards
+ * against a thread ID that a new thread has taken over since.
+ *
+ * Parameters:
+ * - `tgid`: the process ID of the thread's process.
+ * - `tid`: the thread's ID, as `gettid` gives it.
+ * - `sig`: the signal, or 0 to only check the thread.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set, as `ESRCH` when no such thread exists.
+ *
+ * Cost:
+ * One system call.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `tgkill(2)`.
+ */
+[[doc(tgkill), optional]];
+
+/**
+ * The values of `si_code` for `SIGBUS`, a fault on memory that exists in the address space but cannot be reached.
+ *
+ * `BUS_ADRALN`: the address was not aligned as the access needs.
+ *
+ * `BUS_ADRERR`: no physical memory lies at the address.
+ *
+ * `BUS_OBJERR`: the hardware reported an error that belongs to the object the memory maps.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(BUS_ADRALN, BUS_ADRERR, BUS_OBJERR)]];
+
+/**
+ * The values of `si_code` for `SIGCHLD`, which say what happened to the child; `si_status` holds the details.
+ *
+ * `CLD_EXITED`: the child exited, and `si_status` is its exit status.
+ *
+ * `CLD_KILLED`: a signal ended the child.
+ *
+ * `CLD_DUMPED`: a signal ended the child, and a core dump was written.
+ *
+ * `CLD_TRAPPED`: a child that is being traced stopped at a trap.
+ *
+ * `CLD_STOPPED`: a signal stopped the child.
+ *
+ * `CLD_CONTINUED`: `SIGCONT` made a stopped child run again.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(CLD_EXITED, CLD_KILLED, CLD_DUMPED, CLD_TRAPPED, CLD_STOPPED, CLD_CONTINUED)]];
+
+/**
+ * The values of `si_code` for `SIGFPE`, which say which arithmetic went wrong.
+ *
+ * `FPE_INTDIV`: an integer division by zero.
+ *
+ * `FPE_INTOVF`: an integer result too large for its type, on a processor that traps on it.
+ *
+ * `FPE_FLTDIV`: a floating-point division by zero.
+ *
+ * `FPE_FLTOVF`: a floating-point result too large to represent.
+ *
+ * `FPE_FLTUND`: a floating-point result too small to represent normally.
+ *
+ * `FPE_FLTRES`: a floating-point result that had to be rounded.
+ *
+ * `FPE_FLTINV`: a floating-point operation with no meaningful result, such as zero divided by zero.
+ *
+ * `FPE_FLTSUB`: an index out of range, on a processor that checks one.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(FPE_INTDIV, FPE_INTOVF, FPE_FLTDIV, FPE_FLTOVF, FPE_FLTUND, FPE_FLTRES, FPE_FLTINV, FPE_FLTSUB)]];
+
+/**
+ * The values of `si_code` for `SIGILL`, which say why the processor refused an instruction.
+ *
+ * `ILL_ILLOPC`: the operation code is not a valid one.
+ *
+ * `ILL_ILLOPN`: an operand is not valid.
+ *
+ * `ILL_ILLADR`: the addressing mode is not valid.
+ *
+ * `ILL_ILLTRP`: the trap is not valid.
+ *
+ * `ILL_PRVOPC`: the instruction needs a privilege the program lacks.
+ *
+ * `ILL_PRVREG`: the register needs a privilege the program lacks.
+ *
+ * `ILL_COPROC`: a coprocessor reported an error.
+ *
+ * `ILL_BADSTK`: the processor's internal stack failed.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(ILL_ILLOPC, ILL_ILLOPN, ILL_ILLADR, ILL_ILLTRP, ILL_PRVOPC, ILL_PRVREG, ILL_COPROC, ILL_BADSTK)]];
+
+/**
+ * Sizes for an alternate signal stack, in bytes, for `sigaltstack`'s `ss_size`. `SIGSTKSZ` is enough for a usual
+ * handler, and `MINSIGSTKSZ` the least room that any handler needs.
+ *
+ * Under Cove's default flags, glibc defines them as constants. With `_GNU_SOURCE` or `_DYNAMIC_STACK_SIZE_SOURCE`,
+ * glibc computes them by `sysconf` at run time, as the processor's state may need more room. Neither can then be a
+ * `case` label or an array size. Their values differ between architectures.
+ *
+ * See: POSIX `sigaltstack`.
+ */
+[[doc(MINSIGSTKSZ, SIGSTKSZ)]];
+
+/**
+ * The options of `struct sigaction`'s `sa_flags`. Join them with `|`.
+ *
+ * `SA_NOCLDSTOP`: for `SIGCHLD`, send none when a child stops or continues, only when it ends.
+ *
+ * `SA_ONSTACK`: run the handler on the alternate signal stack that `sigaltstack` set.
+ *
+ * `SA_RESETHAND`: reset the action to `SIG_DFL` as the handler starts, so that the handler runs once.
+ *
+ * `SA_RESTART`: restart a call that the signal interrupts, rather than make it fail with `EINTR`.
+ *
+ * `SA_SIGINFO`: call `sa_sigaction`, with a `siginfo_t` and the context, rather than `sa_handler`.
+ *
+ * `SA_NOCLDWAIT`: for `SIGCHLD`, keep no zombie for an ended child, so that no `wait` needs to collect it.
+ *
+ * `SA_NODEFER`: do not block the signal while its handler runs, so that the handler can be entered again.
+ *
+ * See: POSIX `sigaction`.
+ */
+[[doc(SA_NOCLDSTOP, SA_ONSTACK, SA_RESETHAND, SA_RESTART, SA_SIGINFO, SA_NOCLDWAIT, SA_NODEFER)]];
+
+/**
+ * The values of `si_code` for `SIGSEGV`, an access to memory that the program may not make.
+ *
+ * `SEGV_MAPERR`: no mapping covers the address.
+ *
+ * `SEGV_ACCERR`: a mapping covers the address, but it does not allow the access, as for a write to read-only memory.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(SEGV_MAPERR, SEGV_ACCERR)]];
+
+/**
+ * The signal of an abnormal end, which `abort` raises. By default it ends the process abnormally, which on Linux may
+ * write a core dump.
+ *
+ * See: C23 7.14; POSIX `<signal.h>`.
+ */
+[[doc(SIGABRT)]];
+
+/**
+ * The signal that `alarm` sends when its time is up, also sent by the real-time timer of `setitimer`. By default it
+ * ends the process.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(SIGALRM)]];
+
+/**
+ * The signal of an access to memory that exists in the address space but cannot be reached, as past the end of a
+ * mapped file. `si_code` holds a `BUS_` value. By default it ends the process abnormally, which on Linux may write a
+ * core dump.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(SIGBUS)]];
+
+/**
+ * The signal that tells a parent that a child ended, stopped or continued. `si_code` holds a `CLD_` value. By default
+ * it is ignored.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(SIGCHLD)]];
+
+/**
+ * The signal that makes a stopped process run again. It does so even when it is blocked or has a handler, which then
+ * runs too. Its default action does nothing more.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(SIGCONT)]];
+
+/**
+ * The signal of an arithmetic error, such as an integer division by zero. `si_code` holds an `FPE_` value. By
+ * default it ends the process abnormally, which on Linux may write a core dump.
+ *
+ * See: C23 7.14; POSIX `<signal.h>`.
+ */
+[[doc(SIGFPE)]];
+
+/**
+ * The signal sent when the terminal that controls the process closes, as when its user logs out. Daemons often take
+ * it as a request to read their configuration again. By default it ends the process.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(SIGHUP)]];
+
+/**
+ * The signal of an instruction the processor refuses to run. `si_code` holds an `ILL_` value. By default it ends the
+ * process abnormally, which on Linux may write a core dump.
+ *
+ * See: C23 7.14; POSIX `<signal.h>`.
+ */
+[[doc(SIGILL)]];
+
+/**
+ * The signal that the terminal sends when the user asks to interrupt, usually with Ctrl+C. By default it ends the
+ * process.
+ *
+ * See: C23 7.14; POSIX `<signal.h>`.
+ */
+[[doc(SIGINT)]];
+
+/**
+ * The signal that always ends the process: no handler, mask or `SIG_IGN` can hold it off.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(SIGKILL)]];
+
+/**
+ * The signal sent to a process that writes to a pipe or socket that no process reads any more. By default it ends
+ * the process. When it is ignored, the write fails with `EPIPE` instead.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(SIGPIPE)]];
+
+/**
+ * The signal that the terminal sends when the user asks to quit, usually with `Ctrl+\`. By default it ends the process
+ * abnormally, which on Linux may write a core dump.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(SIGQUIT)]];
+
+/**
+ * The lowest and the highest real-time signal, which the system never sends on its own. A program picks its own
+ * signals between them, as `SIGRTMIN + 1`. Real-time signals queue: each one sent is delivered, lowest number first.
+ *
+ * glibc computes both by a function call at run time, since it keeps some real-time signals for itself. So neither
+ * can be a `case` label or an array size.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(SIGRTMIN, SIGRTMAX)]];
+
+/**
+ * The signal of an access to memory the program may not reach, such as through a null or dangling pointer. `si_code`
+ * holds a `SEGV_` value. By default it ends the process abnormally, which on Linux may write a core dump.
+ *
+ * See: C23 7.14; POSIX `<signal.h>`.
+ */
+[[doc(SIGSEGV)]];
+
+/**
+ * The signal that always stops the process: no handler, mask or `SIG_IGN` can hold it off. `SIGCONT` makes the
+ * process run again.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(SIGSTOP)]];
+
+/**
+ * The signal of a system call that is not valid, or that a seccomp filter refused. By default it ends the process
+ * abnormally, which on Linux may write a core dump.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(SIGSYS)]];
+
+/**
+ * The signal that asks a process to end, as the `kill` command sends it by default. A program may catch it to clean
+ * up first. By default it ends the process.
+ *
+ * See: C23 7.14; POSIX `<signal.h>`.
+ */
+[[doc(SIGTERM)]];
+
+/**
+ * The signal of a breakpoint or a trace step, for debuggers. `si_code` holds a `TRAP_` value. By default it ends the
+ * process abnormally, which on Linux may write a core dump.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(SIGTRAP)]];
+
+/**
+ * The signal that the terminal sends when the user asks to stop, usually with Ctrl+Z. Unlike `SIGSTOP`, a program may
+ * catch or ignore it. By default it stops the process.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(SIGTSTP)]];
+
+/**
+ * The signal sent to a process in the background that reads from its controlling terminal. By default it stops the
+ * process.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(SIGTTIN)]];
+
+/**
+ * The signal sent to a process in the background that writes to its controlling terminal, when the terminal is set to
+ * stop such writes. By default it stops the process.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(SIGTTOU)]];
+
+/**
+ * The signal that urgent, out-of-band data has arrived on a socket. By default it is ignored.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(SIGURG)]];
+
+/**
+ * A signal that the system never sends on its own, for the program's own meaning. By default it ends the process.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(SIGUSR1)]];
+
+/**
+ * A second signal that the system never sends on its own, for the program's own meaning. By default it ends the
+ * process.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(SIGUSR2)]];
+
+/**
+ * The signal that the virtual timer of `setitimer` sends, which counts only the time the process runs in user mode. By
+ * default it ends the process.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(SIGVTALRM)]];
+
+/**
+ * The signal that the size of the controlling terminal's window has changed. By default it is ignored.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(SIGWINCH)]];
+
+/**
+ * The signal that the process has used up its soft limit of processor time, `RLIMIT_CPU`. By default it ends the
+ * process abnormally, which on Linux may write a core dump.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(SIGXCPU)]];
+
+/**
+ * The signal that a write would make a file larger than the process's limit, `RLIMIT_FSIZE`. By default it ends the
+ * process abnormally, which on Linux may write a core dump. When it is ignored, the write fails with `EFBIG` instead.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(SIGXFSZ)]];
+
+/**
+ * The values of `struct sigevent`'s `sigev_notify`, which say how an event, such as a timer's expiry, is reported.
+ *
+ * `SIGEV_NONE`: report nothing; the program asks for the state itself.
+ *
+ * `SIGEV_SIGNAL`: send the signal `sigev_signo` to the process, with `sigev_value` in its `si_value`.
+ *
+ * `SIGEV_THREAD`: call `sigev_notify_function` with `sigev_value`, in a new thread.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(SIGEV_NONE, SIGEV_SIGNAL, SIGEV_THREAD)]];
+
+/**
+ * The values of `how` for `sigprocmask` and `pthread_sigmask`, which say what to do with the set given.
+ *
+ * `SIG_BLOCK`: add the set's signals to the mask.
+ *
+ * `SIG_UNBLOCK`: remove the set's signals from the mask.
+ *
+ * `SIG_SETMASK`: make the set the mask.
+ *
+ * See: POSIX `sigprocmask`.
+ */
+[[doc(SIG_BLOCK, SIG_UNBLOCK, SIG_SETMASK)]];
+
+/**
+ * The two actions that are not handlers, for `signal` and `sa_handler`.
+ *
+ * `SIG_DFL`: take the signal's default action, such as ending the process.
+ *
+ * `SIG_IGN`: ignore the signal. On Linux, a signal that is ignored stays ignored across an `exec` function.
+ *
+ * See: C23 7.14; POSIX `<signal.h>`.
+ */
+[[doc(SIG_DFL, SIG_IGN)]];
+
+/**
+ * What `signal` returns when it fails. It equals no handler's address, nor `SIG_DFL` or `SIG_IGN`.
+ *
+ * See: C23 7.14; POSIX `<signal.h>`.
+ */
+[[doc(SIG_ERR)]];
+
+/**
+ * The values of `si_code` that name who sent a signal, for any signal.
+ *
+ * `SI_USER`: `kill` or `raise` sent it.
+ *
+ * `SI_QUEUE`: `sigqueue` sent it.
+ *
+ * `SI_TIMER`: a timer of `timer_settime` expired.
+ *
+ * `SI_ASYNCIO`: an asynchronous I/O request completed.
+ *
+ * `SI_MESGQ`: a message arrived on an empty message queue that `mq_notify` watches.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(SI_USER, SI_QUEUE, SI_TIMER, SI_ASYNCIO, SI_MESGQ)]];
+
+/**
+ * The states of an alternate signal stack, in `stack_t`'s `ss_flags`.
+ *
+ * `SS_ONSTACK`: the thread is running on the stack now, so it cannot be changed.
+ *
+ * `SS_DISABLE`: the thread has no alternate stack; given to `sigaltstack`, it removes the stack.
+ *
+ * See: POSIX `sigaltstack`.
+ */
+[[doc(SS_ONSTACK, SS_DISABLE)]];
+
+/**
+ * The values of `si_code` for `SIGTRAP`, which say why a debugger's trap fired.
+ *
+ * `TRAP_BRKPT`: the process hit a breakpoint.
+ *
+ * `TRAP_TRACE`: the process finished a step that it was traced through.
+ *
+ * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_XOPEN_SOURCE=700` or
+ * `--cflag -D_GNU_SOURCE` declares them. Cove cannot tell what another C library declares.
+ *
+ * See: POSIX `<signal.h>`.
+ */
+[[doc(TRAP_BRKPT, TRAP_TRACE), optional]];
+
+/**
+ * Linux's values of `si_code` for `SIGBUS` that report a hardware memory error, as a machine check finds it. The bad
+ * memory's address is in `si_addr`, and its size in `si_addr_lsb`.
+ *
+ * `BUS_MCEERR_AR`: the program used the bad memory, and must act on it now.
+ *
+ * `BUS_MCEERR_AO`: the kernel found the bad memory in the program's pages before any use; acting on it is optional.
+ *
+ * See: Linux `sigaction(2)`.
+ */
+[[doc(BUS_MCEERR_AR, BUS_MCEERR_AO)]];
+
+/**
+ * Linux's values of `si_code` for `SIGFPE`, besides POSIX's.
+ *
+ * `FPE_FLTUNK`: a floating-point exception that the kernel could not tell apart.
+ *
+ * `FPE_CONDTRAP`: a trap on a condition, on processors that have such traps.
+ *
+ * See: Linux `sigaction(2)`.
+ */
+[[doc(FPE_FLTUNK, FPE_CONDTRAP)]];
+
+/**
+ * Linux's value of `si_code` for `SIGILL` when an instruction lies at an address the processor does not implement.
+ *
+ * See: glibc's `bits/siginfo-consts.h`.
+ */
+[[doc(ILL_BADIADDR)]];
+
+/**
+ * One more than the highest signal number that glibc knows, real-time signals included: an array indexed by signal
+ * number needs `NSIG` elements. It is glibc's name; POSIX does not define it.
+ *
+ * See: glibc's `signal.h`.
+ */
+[[doc(NSIG)]];
+
+/**
+ * Linux's values of `si_code` for `SIGPOLL`, which `SIGIO` names too, saying what happened on the descriptor in
+ * `si_fd`.
+ *
+ * `POLL_IN`: data can be read.
+ *
+ * `POLL_OUT`: data can be written.
+ *
+ * `POLL_MSG`: a message can be read.
+ *
+ * `POLL_ERR`: an I/O error happened.
+ *
+ * `POLL_PRI`: urgent data can be read.
+ *
+ * `POLL_HUP`: the other end hung up.
+ *
+ * See: Linux `sigaction(2)`.
+ */
+[[doc(POLL_IN, POLL_OUT, POLL_MSG, POLL_ERR, POLL_PRI, POLL_HUP)]];
+
+/**
+ * glibc's other names for flags of `sa_flags`, from older systems.
+ *
+ * `SA_INTERRUPT`: a flag that Linux does not act on; calls the signal interrupts fail with `EINTR` whenever
+ * `SA_RESTART` is absent.
+ *
+ * `SA_NOMASK`: the same flag as `SA_NODEFER`.
+ *
+ * `SA_ONESHOT`: the same flag as `SA_RESETHAND`.
+ *
+ * `SA_STACK`: the same flag as `SA_ONSTACK`.
+ *
+ * See: glibc's `bits/sigaction.h`.
+ */
+[[doc(SA_INTERRUPT, SA_NOMASK, SA_ONESHOT, SA_STACK)]];
+
+/**
+ * Linux's values of `si_code` for `SIGSEGV`, besides POSIX's. Each reports a check by a processor feature that only
+ * some processors have.
+ *
+ * `SEGV_BNDERR`: an address fell outside the bounds that Intel's MPX checks; `si_lower` and `si_upper` give them.
+ *
+ * `SEGV_PKUERR`: a protection key refused the access; `si_pkey` gives the key.
+ *
+ * `SEGV_ACCADI`: SPARC's ADI was not turned on for the memory.
+ *
+ * `SEGV_ADIDERR`: SPARC's ADI found a mismatch and reported it late.
+ *
+ * `SEGV_ADIPERR`: SPARC's ADI found a mismatch and reported it at once.
+ *
+ * `SEGV_MTEAERR`: Arm's MTE found a tag mismatch and reported it late.
+ *
+ * `SEGV_MTESERR`: Arm's MTE found a tag mismatch and reported it at once.
+ *
+ * `SEGV_CPERR`: a control-flow check failed, as a return address that disagrees with the shadow stack.
+ *
+ * See: Linux `sigaction(2)`.
+ */
+[[doc(SEGV_BNDERR, SEGV_PKUERR, SEGV_ACCADI, SEGV_ADIDERR, SEGV_ADIPERR, SEGV_MTEAERR, SEGV_MTESERR, SEGV_CPERR)]];
+
+/**
+ * System V's name for `SIGCHLD`: glibc defines it as the same signal.
+ *
+ * See: Linux `signal(7)`.
+ */
+[[doc(SIGCLD)]];
+
+/**
+ * Linux's value of `sigev_notify` that sends the signal `sigev_signo` to one thread, named by its kernel thread ID,
+ * rather than to the process. glibc 2.39 has no public name for the member of `struct sigevent` that holds the ID.
+ *
+ * See: Linux `sigevent(3type)`.
+ */
+[[doc(SIGEV_THREAD_ID)]];
+
+/**
+ * BSD's name for the signal that I/O is possible on a descriptor set up with `O_ASYNC`. glibc defines it as the same
+ * signal as `SIGPOLL`.
+ *
+ * See: Linux `signal(7)`.
+ */
+[[doc(SIGIO)]];
+
+/**
+ * An old name for `SIGABRT`, from the PDP-11's IOT instruction: glibc defines it as the same signal.
+ *
+ * See: Linux `signal(7)`.
+ */
+[[doc(SIGIOT)]];
+
+/**
+ * System V's signal that an event happened on a descriptor that asked for it. `si_code` holds a `POLL_` value. By
+ * default it ends the process. On Linux, `SIGIO` is the same signal.
+ *
+ * See: Linux `signal(7)`.
+ */
+[[doc(SIGPOLL)]];
+
+/**
+ * The signal that the profiling timer of `setitimer` sends, which counts the time the process runs and the time the
+ * kernel runs for it. By default it ends the process.
+ *
+ * See: Linux `signal(7)`.
+ */
+[[doc(SIGPROF)]];
+
+/**
+ * Linux's signal that the power is failing, which a power monitor may send to give processes a moment to save their
+ * work. By default it ends the process.
+ *
+ * See: Linux `signal(7)`.
+ */
+[[doc(SIGPWR)]];
+
+/**
+ * Linux's signal of a stack fault on a math coprocessor. The kernel does not send it. By default it ends the process.
+ *
+ * See: Linux `signal(7)`.
+ */
+[[doc(SIGSTKFLT)]];
+
+/**
+ * Linux's values of `si_code` that name who sent a signal, besides POSIX's.
+ *
+ * `SI_KERNEL`: the kernel sent it.
+ *
+ * `SI_TKILL`: `tgkill` or `tkill` sent it to one thread.
+ *
+ * `SI_SIGIO`: a queued `SIGIO` was sent.
+ *
+ * `SI_DETHREAD`: an `exec` function in another thread of the process ended this one.
+ *
+ * `SI_ASYNCNL`: an asynchronous name lookup, as of `getaddrinfo_a`, completed.
+ *
+ * See: Linux `sigaction(2)`.
+ */
+[[doc(SI_KERNEL, SI_TKILL, SI_SIGIO, SI_DETHREAD, SI_ASYNCNL)]];
+
+/**
+ * The value for `sigset` that blocks the signal and leaves its action as it is.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_XOPEN_SOURCE=700` or
+ * `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell what another C library declares.
+ *
+ * See: Linux `sigset(3)`.
+ */
+[[doc(SIG_HOLD), optional]];
+
+/**
+ * Linux's values of `si_code` for `SIGTRAP`, besides POSIX's.
+ *
+ * `TRAP_BRANCH`: the process took a branch that it was traced through.
+ *
+ * `TRAP_HWBKPT`: a hardware breakpoint or watchpoint fired.
+ *
+ * `TRAP_UNK`: a trap that the kernel could not tell apart.
+ *
+ * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_XOPEN_SOURCE=700` or
+ * `--cflag -D_GNU_SOURCE` declares them. Cove cannot tell what another C library declares.
+ *
+ * See: Linux `sigaction(2)`.
+ */
+[[doc(TRAP_BRANCH, TRAP_HWBKPT, TRAP_UNK), optional]];

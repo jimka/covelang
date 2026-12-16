@@ -287,8 +287,8 @@ function outgoing(item) {
         const at = now(body.index, { file: body.file, line: r.line }); // none on a line edited since the check
         const kind = CALLABLE.has(r.kind) ? undefined : 'Variable';
         const shown = r.access !== 'call' ? [kind, UNFOLLOWED[r.access]] : CALLABLE.has(r.kind) ? [undefined, r.detail]
-            : r.kind === 'macro' ? ['Constant', UNFOLLOWED.expansion] : POINTERS.has(r.kind)
-                ? ['Variable', UNFOLLOWED.pointer] : null;
+            : r.kind === 'macro' && !callable(r) ? ['Constant', UNFOLLOWED.expansion]
+                : POINTERS.has(r.kind) || r.kind === 'macro' ? ['Variable', UNFOLLOWED.pointer] : null;
 
         if (at && shown) {
             const range = new vscode.Range(at.line, r.start, at.line, r.end);

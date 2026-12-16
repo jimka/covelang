@@ -3,8 +3,9 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 /**
- * `unistd.h`, one POSIX header, for descriptors and processes: it passes on every name the header makes visible,
- * such as `read`, `write`, `close`, `getpid` and `isatty`. The POSIX manuals describe them.
+ * `unistd.h`, one POSIX header, for descriptors and processes: it passes on every name the header makes visible, such
+ * as `read`, `write`, `close`, `getpid` and `isatty`. Cove documents each name; an entry says which feature-test macros
+ * declare a name that Cove's default flags hide.
  *
  * Example:
  * ```cove
@@ -25,6 +26,25 @@ import c "unistd.h";
 export c "unistd.h";
 
 /**
+ * A signed integer type for sizes of files and offsets into them, as `lseek` and `fseeko` take. Its width is the
+ * target's.
+ *
+ * See: POSIX `<sys/types.h>`.
+ */
+[[doc(off_t)]];
+
+/**
+ * A signed integer type of file sizes and offsets that is always 64 bits wide, as the `*64` functions take one. glibc
+ * makes `off_t` 64 bits wide on 64-bit targets, so there the two types hold the same values.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_LARGEFILE64_SOURCE` or
+ * `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell what another C library declares.
+ *
+ * See: Linux `lseek64(3)`.
+ */
+[[doc(off64_t), optional]];
+
+/**
  * Integer types for the IDs of processes, users and groups. Each is an integer type, signed for `pid_t`.
  *
  * `pid_t`: a process or process group ID, as `getpid` and `fork` return.
@@ -38,12 +58,12 @@ export c "unistd.h";
 [[doc(pid_t, uid_t, gid_t)]];
 
 /**
- * A signed integer type for sizes of files and offsets into them, as `lseek` and `fseeko` take. Its width is the
- * target's.
+ * The type of a socket address's length in bytes, as `accept`, `bind` and `getsockopt` take it. POSIX makes it an
+ * integer type of at least 32 bits. Its home is `sys/socket.h`; glibc's `unistd.h` declares it as well.
  *
- * See: POSIX `<sys/types.h>`.
+ * See: POSIX `<sys/socket.h>`.
  */
-[[doc(off_t)]];
+[[doc(socklen_t)]];
 
 /**
  * A signed integer type for byte counts that may also report an error as -1, as `read` and `write` return. Its range
@@ -52,3 +72,3241 @@ export c "unistd.h";
  * See: POSIX `<sys/types.h>`.
  */
 [[doc(ssize_t)]];
+
+/**
+ * An unsigned integer type for a count of microseconds, as `usleep` and `ualarm` take one. POSIX.1-2008 removed it,
+ * together with those two functions.
+ *
+ * See: Linux `usleep(3)`.
+ */
+[[doc(useconds_t)]];
+
+/**
+ * The variables through which `getopt` reports its progress. Each is a single global of the C library, shared by every
+ * caller.
+ *
+ * `optarg`: the argument of the option that `getopt` just returned, or null for an option that takes none.
+ *
+ * `opterr`: nonzero, its start value, to let `getopt` print a message to `stderr` for a bad option; set it to 0 to
+ * stop that.
+ *
+ * `optind`: which element of `argv` `getopt` reads next; it starts at 1. After the loop, the arguments that are
+ * not options start there. Setting it to 0 makes glibc's `getopt` start over.
+ *
+ * `optopt`: the option letter that was not in `optstring`, or whose argument was missing.
+ *
+ * See: POSIX `getopt`.
+ */
+[[doc(optarg, opterr, optind, optopt)]];
+
+/**
+ * The environment of the process: pointers to the strings `name=value`, in an array that a null pointer ends. The
+ * `exec` functions without an `envp` parameter pass it on to the new program. `setenv`, `unsetenv` and `putenv` may
+ * replace the array, so a pointer read from it earlier may be stale.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `environ(7)`.
+ */
+[[doc(environ), optional]];
+
+/**
+ * Tests whether the process may reach a file in the ways `amode` names. The test uses the real user and group IDs, not
+ * the effective ones, so a set-user-ID program can ask what its caller may do. `faccessat` can use the effective IDs.
+ *
+ * Parameters:
+ * - `path`: the file's path.
+ * - `amode`: `F_OK` to test that the file exists, or any of `R_OK`, `W_OK` and `X_OK` joined with `|`.
+ *
+ * Returns:
+ * - `int`: 0 when every access asked for is allowed; -1 otherwise, with `errno` set, as `EACCES` or `ENOENT`.
+ *
+ * Cost:
+ * One system call.
+ *
+ * The answer can change before the process opens the file. To act on a file safely, open it and handle the error.
+ *
+ * See: POSIX `access`.
+ */
+[[doc(access)]];
+
+/**
+ * Arranges for `SIGALRM` to reach the process after `seconds` seconds of real time. A new call replaces the alarm that
+ * is pending, and `alarm(0)` cancels it. The signal's default action ends the process.
+ *
+ * Parameters:
+ * - `seconds`: the delay in seconds, or 0 to cancel the pending alarm.
+ *
+ * Returns:
+ * - `unsigned`: the seconds that were left on the earlier alarm, or 0 when none was pending.
+ *
+ * Cost:
+ * One system call.
+ *
+ * On Linux, `setitimer` with `ITIMER_REAL` uses the same timer. POSIX leaves it unspecified how `alarm` and `sleep`
+ * interact.
+ *
+ * See: POSIX `alarm`.
+ */
+[[doc(alarm)]];
+
+/**
+ * Makes `path` the process's working directory, against which relative paths are resolved.
+ *
+ * Parameters:
+ * - `path`: the new working directory.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set, and the working directory unchanged.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `chdir`.
+ */
+[[doc(chdir)]];
+
+/**
+ * Changes the user and group that own a file. When `path` names a symbolic link, the link's target changes; `lchown`
+ * changes the link itself. Changing the owner needs privilege on Linux. On success the kernel may clear the file's
+ * set-user-ID and set-group-ID bits.
+ *
+ * Parameters:
+ * - `path`: the file's path.
+ * - `owner`: the new owning user, or `(uid_t)-1` to keep it.
+ * - `group`: the new owning group, or `(gid_t)-1` to keep it.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set, as `EPERM`.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `chown`.
+ */
+[[doc(chown)]];
+
+/**
+ * Closes a descriptor, so that its number can be given out again. The open file it refers to stays open while other
+ * descriptors refer to it. Closing any descriptor of a file releases the process's `fcntl` locks on that file.
+ *
+ * Parameters:
+ * - `fildes`: the descriptor to close.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * On Linux the descriptor is closed even when `close` fails with `EINTR` or `EIO`, so calling it again may close a
+ * descriptor that another thread just opened. Do not retry a failed `close`.
+ *
+ * See: POSIX `close`.
+ */
+[[doc(close)]];
+
+/**
+ * Gives the text of a configuration string, chosen by one of the `_CS_*` names, such as `_CS_PATH`: a value of `PATH`
+ * that finds the standard utilities.
+ *
+ * Parameters:
+ * - `name`: the string to give, one of the `_CS_*` names.
+ * - `buf`: where the text goes, with its null byte, cut to `len` bytes; may be null when `len` is 0.
+ * - `len`: the bytes `buf` has room for.
+ *
+ * Returns:
+ * - `size_t`: the bytes the whole text needs, its null byte included; a result above `len` means the text was cut.
+ *   0 when `name` is not valid, with `errno` set to `EINVAL`, or when the string has no value, with `errno` unchanged.
+ *
+ * Cost:
+ * Depends on `name`: some answers are constants of the C library, others need system calls or file reads.
+ *
+ * See: POSIX `confstr`.
+ */
+[[doc(confstr)]];
+
+/**
+ * Hashes a password for storage, or for comparison with a stored hash. `salt` picks the hashing method and holds its
+ * settings; a stored hash serves as `salt` to check a password against it.
+ *
+ * Parameters:
+ * - `key`: the password, a null-terminated string.
+ * - `salt`: the method and its settings, such as a stored hash.
+ *
+ * Returns:
+ * - `char *`: the hash, as text that also names the method and settings; it lives in static storage, which the next
+ *   call overwrites. On failure, null, or a text starting with `*`, as the library that defines `crypt` decides.
+ *
+ * Cost:
+ * Depends on the library that defines `crypt` and on the method `salt` names; methods meant for passwords are slow
+ * on purpose.
+ *
+ * glibc declares `crypt` here, deprecated, but defines it no longer: glibc 2.39 removed its libcrypt, and libxcrypt,
+ * which current distributions ship as libcrypt, defines it, so a program that calls it links with `-lcrypt`. Its static
+ * result makes it unsafe in threads.
+ *
+ * See: POSIX `crypt`.
+ */
+[[doc(crypt)]];
+
+/**
+ * Makes a new descriptor for the open file that `fildes` refers to. The new one is the lowest-numbered descriptor not
+ * in use. Both share the file offset and status flags; the new one does not have `FD_CLOEXEC` set.
+ *
+ * Parameters:
+ * - `fildes`: an open descriptor.
+ *
+ * Returns:
+ * - `int`: the new descriptor; -1 on failure, with `errno` set, as `EMFILE` when the process has no free descriptor.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `dup`.
+ */
+[[doc(dup)]];
+
+/**
+ * Makes `fildes2` refer to the open file that `fildes` refers to. If `fildes2` is open, it is closed first, and no
+ * other thread can take its number in between. The new descriptor does not have `FD_CLOEXEC` set.
+ *
+ * Parameters:
+ * - `fildes`: an open descriptor.
+ * - `fildes2`: the descriptor number to use, below the process's limit.
+ *
+ * Returns:
+ * - `int`: `fildes2`; -1 on failure, with `errno` set. When the two are equal and `fildes` is open, nothing changes.
+ *
+ * Cost:
+ * One system call.
+ *
+ * Shells use it to send a child's output to a file: `dup2(fd, STDOUT_FILENO)`.
+ *
+ * See: POSIX `dup2`.
+ */
+[[doc(dup2)]];
+
+/**
+ * Makes `fildes2` a copy of `fildes`, as `dup2` does, and sets the flags in `flag` on the new descriptor in the same
+ * step. Where `dup2` does nothing for two equal descriptors, `dup3` fails with `EINVAL`.
+ *
+ * Parameters:
+ * - `fildes`: the open descriptor to copy.
+ * - `fildes2`: the number the copy takes. A descriptor open under that number is closed first.
+ * - `flag`: 0, or `O_CLOEXEC` from `fcntl.h`. Linux accepts no other flag.
+ *
+ * Returns:
+ * - `int`: `fildes2` on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: POSIX `dup3`.
+ */
+[[doc(dup3), optional]];
+
+/**
+ * Replaces the process's program with the file at `path`, given its arguments one by one. The list of arguments ends
+ * with a null pointer, `(char *)0`. The new program gets the current environment, `environ`.
+ *
+ * Parameters:
+ * - `path`: the program file's path.
+ * - `arg0`: the first argument, by convention the program's name.
+ * - `...`: the other arguments, each a `char *`, then the null pointer.
+ *
+ * Returns:
+ * - `int`: -1, with `errno` set, as `ENOENT` or `EACCES`; on success it does not return.
+ *
+ * Cost:
+ * One system call, which returns only on failure, after copying the arguments into an array.
+ *
+ * See: POSIX `execl`.
+ */
+[[doc(execl)]];
+
+/**
+ * Replaces the process's program with the file at `path`, given its arguments one by one and then its environment. The
+ * list of arguments ends with a null pointer, `(char *)0`, which the environment array follows.
+ *
+ * Parameters:
+ * - `path`: the program file's path.
+ * - `arg0`: the first argument, by convention the program's name.
+ * - `...`: the other arguments, each a `char *`; then the null pointer; then a `char *const []` of `NAME=value`
+ *   strings that ends with a null pointer, the new program's environment.
+ *
+ * Returns:
+ * - `int`: -1, with `errno` set; on success it does not return.
+ *
+ * Cost:
+ * One system call, which returns only on failure, after copying the arguments into an array.
+ *
+ * See: POSIX `execle`.
+ */
+[[doc(execle)]];
+
+/**
+ * Replaces the process's program with a program found by name, given its arguments one by one. A `file` with no `/` is
+ * looked for in each directory of `PATH`, in order; one with a `/` is used as a path. The list of arguments ends with a
+ * null pointer, `(char *)0`.
+ *
+ * Parameters:
+ * - `file`: the program's name, or a path.
+ * - `arg0`: the first argument, by convention the program's name.
+ * - `...`: the other arguments, each a `char *`, then the null pointer.
+ *
+ * Returns:
+ * - `int`: -1, with `errno` set, when no directory gave a program it could run; on success it does not return.
+ *
+ * Cost:
+ * One system call for each place it tries from the directories of `PATH`, until one succeeds.
+ *
+ * When the file it finds is not an executable format, it runs it as a shell script with `/bin/sh`. When `PATH` is not
+ * set, glibc searches the default path that `confstr(_CS_PATH, …)` gives.
+ *
+ * See: POSIX `execlp`.
+ */
+[[doc(execlp)]];
+
+/**
+ * Replaces the process's program with the file at `path`, given an array of arguments. The new program gets the
+ * current environment, `environ`.
+ *
+ * Parameters:
+ * - `path`: the program file's path.
+ * - `argv`: the arguments, ending with a null pointer; `argv[0]` is by convention the program's name.
+ *
+ * Returns:
+ * - `int`: -1, with `errno` set; on success it does not return.
+ *
+ * Cost:
+ * One system call, which returns only on failure.
+ *
+ * See: POSIX `execv`.
+ */
+[[doc(execv)]];
+
+/**
+ * Replaces the process's program with the file at `path`, given an array of arguments and an environment. The process
+ * keeps its ID and its open descriptors, apart from those with `FD_CLOEXEC` set. Caught signals return to their
+ * default action.
+ *
+ * Parameters:
+ * - `path`: the program file's path.
+ * - `argv`: the arguments, ending with a null pointer; `argv[0]` is by convention the program's name.
+ * - `envp`: the new program's environment, `NAME=value` strings ending with a null pointer.
+ *
+ * Returns:
+ * - `int`: -1, with `errno` set, as `ENOENT`, `EACCES` or `ENOEXEC`; on success it does not return.
+ *
+ * Cost:
+ * One system call, which returns only on failure.
+ *
+ * `execve` is safe to call in a signal handler, and in the child of `fork` in a process with threads.
+ *
+ * See: POSIX `execve`.
+ */
+[[doc(execve)]];
+
+/**
+ * Replaces the process's program with a program found by name, given an array of arguments. A `file` with no `/` is
+ * looked for in each directory of `PATH`, in order; one with a `/` is used as a path.
+ *
+ * Parameters:
+ * - `file`: the program's name, or a path.
+ * - `argv`: the arguments, ending with a null pointer; `argv[0]` is by convention the program's name.
+ *
+ * Returns:
+ * - `int`: -1, with `errno` set, when no directory gave a program it could run; on success it does not return.
+ *
+ * Cost:
+ * One system call for each place it tries from the directories of `PATH`, until one succeeds.
+ *
+ * When the file it finds is not an executable format, it runs it as a shell script with `/bin/sh`. When `PATH` is not
+ * set, glibc searches the default path that `confstr(_CS_PATH, …)` gives.
+ *
+ * See: POSIX `execvp`.
+ */
+[[doc(execvp)]];
+
+/**
+ * Ends the process at once, with `status` as its exit status. Unlike `exit`, it runs no `atexit` handlers and flushes
+ * no `FILE` streams, so data still in their buffers is lost. The kernel closes the process's descriptors, and the
+ * parent can read the status with `wait` or `waitpid`.
+ *
+ * Parameters:
+ * - `status`: the exit status; the parent sees its low 8 bits.
+ *
+ * Cost:
+ * One system call, which does not return.
+ *
+ * `_exit` is safe to call in a signal handler, and in the child of `fork` before an `exec` function.
+ *
+ * See: POSIX `_exit`.
+ */
+[[doc(_exit)]];
+
+/**
+ * Tests whether the process may reach a file in the ways `amode` names, as `access` does, with a path relative to a
+ * directory descriptor and with flags.
+ *
+ * Parameters:
+ * - `fd`: the directory that a relative `path` starts from, or `AT_FDCWD` for the working directory.
+ * - `path`: the file's path.
+ * - `amode`: `F_OK`, or any of `R_OK`, `W_OK` and `X_OK` joined with `|`.
+ * - `flag`: 0 to test with the real user and group IDs, or `AT_EACCESS` to test with the effective ones. Linux also
+ *   takes `AT_SYMLINK_NOFOLLOW`, to test a symbolic link itself.
+ *
+ * Returns:
+ * - `int`: 0 when every access asked for is allowed; -1 otherwise, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `faccessat`.
+ */
+[[doc(faccessat)]];
+
+/**
+ * Makes the directory that an open descriptor refers to the process's working directory.
+ *
+ * Parameters:
+ * - `fildes`: a descriptor of a directory, such as one `open` gave for it with `O_DIRECTORY`.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set, as `ENOTDIR`.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `fchdir`.
+ */
+[[doc(fchdir)]];
+
+/**
+ * Changes the user and group that own an open file, as `chown` does for a path.
+ *
+ * Parameters:
+ * - `fildes`: an open descriptor of the file.
+ * - `owner`: the new owning user, or `(uid_t)-1` to keep it.
+ * - `group`: the new owning group, or `(gid_t)-1` to keep it.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `fchown`.
+ */
+[[doc(fchown)]];
+
+/**
+ * Changes the user and group that own a file, as `chown` does, with a path relative to a directory descriptor and with
+ * flags.
+ *
+ * Parameters:
+ * - `fd`: the directory that a relative `path` starts from, or `AT_FDCWD` for the working directory.
+ * - `path`: the file's path.
+ * - `owner`: the new owning user, or `(uid_t)-1` to keep it.
+ * - `group`: the new owning group, or `(gid_t)-1` to keep it.
+ * - `flag`: 0, or `AT_SYMLINK_NOFOLLOW` to change a symbolic link itself rather than its target.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `fchownat`.
+ */
+[[doc(fchownat)]];
+
+/**
+ * Writes the file's changed data to its storage device and waits until the device reports it stored, as `fsync` does.
+ * It may skip metadata that reading the data back does not need, such as the time of last access.
+ *
+ * Parameters:
+ * - `fildes`: an open descriptor of the file.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set, as `EIO`.
+ *
+ * Cost:
+ * One system call. It waits for the device, so the time depends on how much data changed.
+ *
+ * See: POSIX `fdatasync`.
+ */
+[[doc(fdatasync)]];
+
+/**
+ * Replaces the process's program with the file that an open descriptor refers to, given an array of arguments and an
+ * environment, as `execve` does for a path.
+ *
+ * Parameters:
+ * - `fd`: a descriptor of the program file, opened for reading or with `O_EXEC` where the system has it.
+ * - `argv`: the arguments, ending with a null pointer; `argv[0]` is by convention the program's name.
+ * - `envp`: the new program's environment, `NAME=value` strings ending with a null pointer.
+ *
+ * Returns:
+ * - `int`: -1, with `errno` set; on success it does not return.
+ *
+ * Cost:
+ * One system call, which returns only on failure.
+ *
+ * A script run this way fails when `fd` has `FD_CLOEXEC` set, since the interpreter can no longer open it.
+ *
+ * See: POSIX `fexecve`.
+ */
+[[doc(fexecve)]];
+
+/**
+ * Makes a new process, the child, which runs on from the same point as a copy of the caller, the parent. The child has
+ * its own process ID and copies of the parent's memory and descriptors. In a process with threads, the child holds only
+ * the thread that called `fork`.
+ *
+ * Returns:
+ * - `pid_t`: in the child, 0; in the parent, the child's process ID; -1 on failure, with `errno` set and no child.
+ *
+ * Cost:
+ * One system call. For `fork`, the kernel's work grows with the process's memory, and the C library runs the handlers
+ * that `pthread_atfork` registered.
+ *
+ * After `fork` in a process with threads, the child may call only functions that are safe in a signal handler until it
+ * calls an `exec` function. Another thread may have held a lock at the moment of the copy, and no one releases it.
+ *
+ * See: POSIX `fork`.
+ */
+[[doc(fork)]];
+
+/**
+ * Creates a child process, as `fork` does, but runs no handler that `pthread_atfork` registered. The C library does not
+ * reset its own locks in the child either, so a child of a process with several threads may call only async-signal-safe
+ * functions. Unlike `fork`, `_Fork` is itself async-signal-safe, so a signal handler may call it.
+ *
+ * Returns:
+ * - `pid_t`: in the parent, the child's process ID; in the child, 0; -1 on failure, with `errno` set and no child made.
+ *
+ * Cost:
+ * One system call. The kernel's work grows with the process's memory; no `pthread_atfork` handler runs.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: POSIX `_Fork`.
+ */
+[[doc(_Fork), optional]];
+
+/**
+ * Gives a limit or option of the file that an open descriptor refers to, as `pathconf` does for a path. `name` is one
+ * of the `_PC_*` names, such as `_PC_NAME_MAX` or `_PC_PIPE_BUF`.
+ *
+ * Parameters:
+ * - `fildes`: an open descriptor of the file.
+ * - `name`: the limit or option to give, one of the `_PC_*` names.
+ *
+ * Returns:
+ * - `long`: the value; -1 with `errno` unchanged when the file has no such limit; -1 with `errno` set when `name` is
+ *   not valid or the query fails.
+ *
+ * Cost:
+ * Depends on `name`: some answers are constants of the C library, others need system calls or file reads.
+ *
+ * See: POSIX `fpathconf`.
+ */
+[[doc(fpathconf)]];
+
+/**
+ * Writes the file's changed data and metadata to its storage device and waits until the device reports them stored.
+ * `fdatasync` may skip the metadata that reading the data back does not need.
+ *
+ * Parameters:
+ * - `fildes`: an open descriptor of the file.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set, as `EIO`.
+ *
+ * Cost:
+ * One system call. It waits for the device, so the time depends on how much data changed.
+ *
+ * A new file is reachable after a crash only once its directory is synced too: call `fsync` on the directory's
+ * descriptor as well.
+ *
+ * See: POSIX `fsync`.
+ */
+[[doc(fsync)]];
+
+/**
+ * Sets the size of an open file to `length` bytes. Bytes past the new end are dropped; a file that grows reads as zero
+ * bytes in the new part. The file offset does not move.
+ *
+ * Parameters:
+ * - `fildes`: a descriptor of a regular file, open for writing.
+ * - `length`: the new size in bytes, at least 0.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set, as `EINVAL` or `EFBIG`.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `ftruncate`.
+ */
+[[doc(ftruncate)]];
+
+/**
+ * Writes the absolute path of the process's working directory into `buf`, with its null byte.
+ *
+ * Parameters:
+ * - `buf`: where the path goes.
+ * - `size`: the bytes `buf` has room for, the null byte included.
+ *
+ * Returns:
+ * - `char *`: `buf`; null on failure, with `errno` set, as `ERANGE` when the path does not fit.
+ *
+ * Cost:
+ * One system call.
+ *
+ * glibc also takes a null `buf`. It then allocates the result with `malloc`, of `size` bytes, or of the bytes the path
+ * needs when `size` is 0, and the caller frees it. POSIX leaves a null `buf` unspecified.
+ *
+ * See: POSIX `getcwd`.
+ */
+[[doc(getcwd)]];
+
+/**
+ * Gives the process's effective group ID. With its supplementary group IDs, it decides which files the process may
+ * reach.
+ *
+ * Returns:
+ * - `gid_t`: the effective group ID. It never fails.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `getegid`.
+ */
+[[doc(getegid)]];
+
+/**
+ * Fills a buffer with random bytes from the kernel, fit for keys and seeds.
+ *
+ * Parameters:
+ * - `buffer`: where the bytes go.
+ * - `length`: how many bytes to write; glibc 2.39 refuses more than 256.
+ *
+ * Returns:
+ * - `int`: 0 when every byte was written; -1 on failure, with `errno` set, as `EIO` for a `length` over 256 in
+ *   glibc 2.39.
+ *
+ * Cost:
+ * One system call. Early in boot it may wait until the kernel has gathered enough entropy.
+ *
+ * See: POSIX `getentropy`.
+ */
+[[doc(getentropy)]];
+
+/**
+ * Gives the process's effective user ID, which decides which files the process may reach and what it may do.
+ *
+ * Returns:
+ * - `uid_t`: the effective user ID. It never fails.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `geteuid`.
+ */
+[[doc(geteuid)]];
+
+/**
+ * Gives the process's real group ID: the group of the user who started it.
+ *
+ * Returns:
+ * - `gid_t`: the real group ID. It never fails.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `getgid`.
+ */
+[[doc(getgid)]];
+
+/**
+ * Gives the process's supplementary group IDs, the groups besides the effective one that count for its access to
+ * files.
+ *
+ * Parameters:
+ * - `gidsetsize`: the room in `grouplist`, in IDs; 0 to only count them.
+ * - `grouplist`: where the IDs go; not written when `gidsetsize` is 0.
+ *
+ * Returns:
+ * - `int`: the number of IDs; -1 on failure, with `errno` set, as `EINVAL` when `gidsetsize` is too small.
+ *
+ * Cost:
+ * One system call.
+ *
+ * Whether the effective group ID is among them is left to the system.
+ *
+ * See: POSIX `getgroups`.
+ */
+[[doc(getgroups)]];
+
+/**
+ * Gives a 32-bit identifier meant to tell this host from others. glibc reads it from `/etc/hostid`. Without that file,
+ * it derives the identifier from the IPv4 address that the host's name resolves to.
+ *
+ * Returns:
+ * - `long`: the identifier. Its value is unspecified when the host has none.
+ *
+ * Cost:
+ * Several system calls and file reads; the C library decides which. Without `/etc/hostid`, glibc looks up the host's
+ * name, which may read the resolver's files or ask a name server.
+ *
+ * The identifier is not guaranteed unique: two hosts may give the same one.
+ *
+ * See: POSIX `gethostid`.
+ */
+[[doc(gethostid)]];
+
+/**
+ * Writes the host's name into `name`, with its null byte.
+ *
+ * Parameters:
+ * - `name`: where the name goes.
+ * - `namelen`: the bytes `name` has room for, the null byte included.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set. When the name does not fit, glibc fails with
+ *   `ENAMETOOLONG`, where POSIX lets the name be cut.
+ *
+ * Cost:
+ * One system call.
+ *
+ * `HOST_NAME_MAX` of `limits.h` bounds the name's length, its null byte not counted.
+ *
+ * See: POSIX `gethostname`.
+ */
+[[doc(gethostname)]];
+
+/**
+ * Gives the login name of the user who began the process's login session, as POSIX ties it to the controlling
+ * terminal.
+ *
+ * Returns:
+ * - `char *`: the name, in storage that a later call may overwrite; null when it cannot be found, with `errno` set.
+ *
+ * Cost:
+ * Several system calls and file reads; the C library decides which.
+ *
+ * glibc reads the kernel's login user ID of the process where one is set, else the login records of the controlling
+ * terminal. So the name can be missing for a process with neither. Its static storage makes it unsafe in threads;
+ * `getlogin_r` writes into the caller's buffer.
+ *
+ * See: POSIX `getlogin`.
+ */
+[[doc(getlogin)]];
+
+/**
+ * Writes the login name that `getlogin` gives into `name`, the caller's buffer.
+ *
+ * Parameters:
+ * - `name`: where the name goes, with its null byte.
+ * - `namesize`: the bytes `name` has room for; `LOGIN_NAME_MAX` of `limits.h` always suffices.
+ *
+ * Returns:
+ * - `int`: 0 on success; else an error number, as `ERANGE` when the name does not fit.
+ *
+ * Cost:
+ * Several system calls and file reads; the C library decides which.
+ *
+ * See: POSIX `getlogin_r`.
+ */
+[[doc(getlogin_r)]];
+
+/**
+ * Reads the next option from a program's arguments, by the option letters `optstring` lists. Call it in a loop until
+ * it returns -1. It keeps its place in `optind`, gives an option's argument in `optarg` and a bad letter in `optopt`.
+ *
+ * Parameters:
+ * - `argc`: the number of arguments, as `main` gets it.
+ * - `argv`: the arguments, as `main` gets them.
+ * - `optstring`: the option letters; a letter followed by `:` takes an argument. A leading `:` makes a missing
+ *   argument return `:` and keeps `getopt` from printing a message.
+ *
+ * Returns:
+ * - `int`: the option's letter; `?` for a letter not in `optstring` or a missing argument; -1 when the options end.
+ *
+ * Cost:
+ * No system call. The time grows with the arguments scanned.
+ *
+ * glibc's `getopt`, as Cove's default flags declare it, also finds options after other arguments, and reorders `argv`
+ * to put them first. A leading `+` in `optstring`, or `POSIXLY_CORRECT` in the environment, stops at the first
+ * argument that is not an option, as POSIX does. `getopt` keeps state in its globals, so it is unsafe in threads.
+ *
+ * See: POSIX `getopt`.
+ */
+[[doc(getopt)]];
+
+/**
+ * Gives the ID of the process group that a process belongs to. A process group holds the processes that a terminal's
+ * job control treats as one job.
+ *
+ * Parameters:
+ * - `pid`: the process, or 0 for the caller.
+ *
+ * Returns:
+ * - `pid_t`: the process group ID; -1 on failure, with `errno` set, as `ESRCH` when there is no such process.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `getpgid`.
+ */
+[[doc(getpgid)]];
+
+/**
+ * Gives the ID of the caller's process group, as `getpgid(0)` does.
+ *
+ * Returns:
+ * - `pid_t`: the caller's process group ID. It never fails.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `getpgrp`.
+ */
+[[doc(getpgrp)]];
+
+/**
+ * Gives the caller's process ID, which no other living process has.
+ *
+ * Returns:
+ * - `pid_t`: the process ID. It never fails.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `getpid`.
+ */
+[[doc(getpid)]];
+
+/**
+ * Gives the process ID of the caller's parent. When the parent has ended, the process belongs to a new parent, such as
+ * `init` or a subreaper, and the result is that process's ID.
+ *
+ * Returns:
+ * - `pid_t`: the parent's process ID. It never fails.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `getppid`.
+ */
+[[doc(getppid)]];
+
+/**
+ * Gives the three group IDs of the calling process: the real one, the effective one and the saved set-group-ID.
+ *
+ * Parameters:
+ * - `rgid`: where the real group ID goes.
+ * - `egid`: where the effective group ID goes.
+ * - `sgid`: where the saved set-group-ID goes.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: POSIX `getresgid`.
+ */
+[[doc(getresgid), optional]];
+
+/**
+ * Gives the three user IDs of the calling process: the real one, the effective one and the saved set-user-ID.
+ *
+ * Parameters:
+ * - `ruid`: where the real user ID goes.
+ * - `euid`: where the effective user ID goes.
+ * - `suid`: where the saved set-user-ID goes.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: POSIX `getresuid`.
+ */
+[[doc(getresuid), optional]];
+
+/**
+ * Gives the session ID of a process: the process ID of the session's leader. A session holds the process groups of one
+ * login or terminal.
+ *
+ * Parameters:
+ * - `pid`: the process, or 0 for the caller.
+ *
+ * Returns:
+ * - `pid_t`: the session ID; -1 on failure, with `errno` set, as `ESRCH` when there is no such process.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `getsid`.
+ */
+[[doc(getsid)]];
+
+/**
+ * Gives the real user ID of the calling process: the user who started it, whatever set-user-ID bit its program has. It
+ * cannot fail.
+ *
+ * Returns:
+ * - `uid_t`: the real user ID.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `getuid`.
+ */
+[[doc(getuid)]];
+
+/**
+ * Tells whether a descriptor refers to a terminal.
+ *
+ * Parameters:
+ * - `fildes`: the descriptor to test.
+ *
+ * Returns:
+ * - `int`: 1 for a terminal; 0 otherwise, with `errno` set: `ENOTTY` for an open descriptor of another kind, `EBADF`
+ *   for one that is not open.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `isatty`.
+ */
+[[doc(isatty)]];
+
+/**
+ * Changes who owns a file and which group it belongs to, as `chown` does, except that a symbolic link named by `path`
+ * is changed itself, not the file it points to.
+ *
+ * Parameters:
+ * - `path`: the file's path.
+ * - `owner`: the new owner's user ID, or `(uid_t)-1` to keep it.
+ * - `group`: the new group ID, or `(gid_t)-1` to keep it.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `lchown`.
+ */
+[[doc(lchown)]];
+
+/**
+ * Gives an existing file one more name: a hard link. Both names then lead to one file, and neither is the original. The
+ * two paths must lie on the same file system.
+ *
+ * Parameters:
+ * - `path1`: an existing path of the file.
+ * - `path2`: the new name, which must not exist yet.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `link`.
+ */
+[[doc(link)]];
+
+/**
+ * Makes a hard link, as `link` does, with each path read from a directory descriptor of its own when it is relative.
+ *
+ * Parameters:
+ * - `fd1`: the directory that a relative `path1` starts from, or `AT_FDCWD` for the working directory.
+ * - `path1`: an existing path of the file.
+ * - `fd2`: the directory that a relative `path2` starts from, or `AT_FDCWD`.
+ * - `path2`: the new name, which must not exist yet.
+ * - `flag`: 0, or `AT_SYMLINK_FOLLOW` to link the file that a symbolic link `path1` points to. Without it, Linux links
+ *   the symbolic link itself.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `linkat`.
+ */
+[[doc(linkat)]];
+
+/**
+ * Locks, unlocks or tests a range of bytes of an open file, starting at the descriptor's file offset. The locks are
+ * advisory: they hold off only other processes that take or test locks too. glibc makes them the same locks as
+ * `fcntl`'s.
+ *
+ * Parameters:
+ * - `fildes`: an open descriptor that allows writing.
+ * - `function`: `F_LOCK` to lock and wait for the section; `F_TLOCK` to lock or fail at once; `F_ULOCK` to unlock;
+ *   `F_TEST` to fail when another process holds a lock in the section.
+ * - `size`: the bytes in the section. A positive count runs forward from the offset, a negative one backward, and 0
+ *   reaches the end of the file however far it grows.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set. `F_TLOCK` and `F_TEST` fail with `EACCES` or `EAGAIN` when
+ *   another process holds a lock there.
+ *
+ * Cost:
+ * One system call. `F_LOCK` waits as long as another process holds the lock.
+ *
+ * See: POSIX `lockf`.
+ */
+[[doc(lockf)]];
+
+/**
+ * Moves a descriptor's file offset, where the next `read` or `write` starts. The offset may pass the end of the file; a
+ * later write there leaves a gap that reads as zero bytes.
+ *
+ * Parameters:
+ * - `fildes`: an open descriptor of a file that can seek. A pipe, a socket or a terminal fails with `ESPIPE`.
+ * - `offset`: the move, in bytes, counted from the place `whence` names.
+ * - `whence`: `SEEK_SET` for the start of the file, `SEEK_CUR` for the current offset, `SEEK_END` for the end.
+ *
+ * Returns:
+ * - `off_t`: the new offset, counted from the start of the file; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `lseek`.
+ */
+[[doc(lseek)]];
+
+/**
+ * Adds `incr` to the nice value of the calling process, which lowers its scheduling priority as it grows. Only a
+ * privileged process may lower the value. A result of -1 is also a valid nice value, so clear `errno` before the call
+ * and test it after.
+ *
+ * Parameters:
+ * - `incr`: the change; positive to give way to other processes.
+ *
+ * Returns:
+ * - `int`: the new nice value; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * Three system calls in glibc 2.39: it reads the priority, sets it, and reads it again.
+ *
+ * See: POSIX `nice`.
+ */
+[[doc(nice)]];
+
+/**
+ * Gives a limit or an option of the file system that holds a file, such as the longest name a directory takes.
+ *
+ * Parameters:
+ * - `path`: a path in the file system to ask about.
+ * - `name`: the limit or option, one of the `_PC_` names.
+ *
+ * Returns:
+ * - `long`: the value; -1 with `errno` unchanged when the limit is unbounded or the option absent; -1 with `errno` set
+ *   on failure, `EINVAL` for an unknown `name`.
+ *
+ * Cost:
+ * Depends on `name`: some answers are constants of the C library, others need system calls or file reads.
+ *
+ * See: POSIX `pathconf`.
+ */
+[[doc(pathconf)]];
+
+/**
+ * Suspends the calling thread until a signal arrives that ends the process or runs a handler. It returns only after
+ * such a handler returns.
+ *
+ * Returns:
+ * - `int`: always -1, with `errno` set to `EINTR`.
+ *
+ * Cost:
+ * One system call, which waits for the signal.
+ *
+ * See: POSIX `pause`.
+ */
+[[doc(pause)]];
+
+/**
+ * Makes a pipe: two new descriptors, where the bytes written to one end can be read from the other, in order.
+ *
+ * Parameters:
+ * - `fildes`: where the two descriptors go: `fildes[0]` is the end to read, `fildes[1]` the end to write.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `pipe`.
+ */
+[[doc(pipe)]];
+
+/**
+ * Makes a pipe, as `pipe` does, and gives both new descriptors the flags in `flag` at once.
+ *
+ * Parameters:
+ * - `fildes`: where the two descriptors go: `fildes[0]` is the end to read, `fildes[1]` the end to write.
+ * - `flag`: 0, or flags of `fcntl.h`, such as `O_CLOEXEC` and `O_NONBLOCK`, joined with `|`.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: POSIX `pipe2`.
+ */
+[[doc(pipe2), optional]];
+
+/**
+ * Reads up to `nbyte` bytes from a given place in a file, as `read` does, but leaves the descriptor's file offset where
+ * it was. Threads that share a descriptor can so read from it without a race on the offset.
+ *
+ * Parameters:
+ * - `fildes`: an open descriptor that allows reading, of a file that can seek.
+ * - `buf`: where the bytes go; it has room for at least `nbyte` bytes.
+ * - `nbyte`: the most bytes to read.
+ * - `offset`: where in the file to start, counted from its start.
+ *
+ * Returns:
+ * - `ssize_t`: the number of bytes read, which may be fewer than `nbyte`; 0 at the end of the file; -1 on failure, with
+ *   `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `pread`.
+ */
+[[doc(pread)]];
+
+/**
+ * Writes up to `nbyte` bytes to a given place in a file, as `write` does, but leaves the descriptor's file offset where
+ * it was. On Linux, a descriptor opened with `O_APPEND` writes at the end of the file whatever `offset` says.
+ *
+ * Parameters:
+ * - `fildes`: an open descriptor that allows writing, of a file that can seek.
+ * - `buf`: the bytes to write.
+ * - `nbyte`: how many bytes to write.
+ * - `offset`: where in the file to start, counted from its start.
+ *
+ * Returns:
+ * - `ssize_t`: the number of bytes written, which may be fewer than `nbyte`; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `pwrite`.
+ */
+[[doc(pwrite)]];
+
+/**
+ * Reads up to `nbyte` bytes from a descriptor into `buf`, starting at the descriptor's file offset, and moves the
+ * offset past the bytes read.
+ *
+ * Parameters:
+ * - `fildes`: an open descriptor that allows reading.
+ * - `buf`: where the bytes go; it has room for at least `nbyte` bytes.
+ * - `nbyte`: the most bytes to read.
+ *
+ * Returns:
+ * - `ssize_t`: the number of bytes read, which may be fewer than `nbyte`; 0 at the end of the file; -1 on failure, with
+ *   `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `read`.
+ */
+[[doc(read)]];
+
+/**
+ * Copies the text of a symbolic link, the path it holds, into `buf`. It adds no null byte, and it cuts the text short
+ * when `buf` is too small, so a result equal to `bufsize` may be incomplete.
+ *
+ * Parameters:
+ * - `path`: the symbolic link's path.
+ * - `buf`: where the text goes.
+ * - `bufsize`: the bytes `buf` has room for.
+ *
+ * Returns:
+ * - `ssize_t`: how many bytes it stored in `buf`; -1 on failure, with `errno` set, `EINVAL` when `path` is no symbolic
+ *   link.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `readlink`.
+ */
+[[doc(readlink)]];
+
+/**
+ * Copies the text of a symbolic link into `buf`, as `readlink` does, with a relative `path` read from a directory
+ * descriptor.
+ *
+ * Parameters:
+ * - `fd`: the directory that a relative `path` starts from, or `AT_FDCWD` for the working directory.
+ * - `path`: the symbolic link's path.
+ * - `buf`: where the text goes, with no null byte added.
+ * - `bufsize`: the bytes `buf` has room for.
+ *
+ * Returns:
+ * - `ssize_t`: how many bytes it stored in `buf`; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `readlinkat`.
+ */
+[[doc(readlinkat)]];
+
+/**
+ * Removes an empty directory.
+ *
+ * Parameters:
+ * - `path`: the directory's path.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set, as `ENOTEMPTY` or `EEXIST` for a directory with entries.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `rmdir`.
+ */
+[[doc(rmdir)]];
+
+/**
+ * Sets the effective group ID of the calling process. Without privilege, a process may set it only to its real group ID
+ * or to its saved set-group-ID.
+ *
+ * Parameters:
+ * - `gid`: the new effective group ID.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call for each thread: glibc makes every thread of the process change its IDs.
+ *
+ * See: POSIX `setegid`.
+ */
+[[doc(setegid)]];
+
+/**
+ * Sets the effective user ID of the calling process. Without privilege, a process may set it only to its real user ID
+ * or to its saved set-user-ID.
+ *
+ * Parameters:
+ * - `uid`: the new effective user ID.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call for each thread: glibc makes every thread of the process change its IDs.
+ *
+ * See: POSIX `seteuid`.
+ */
+[[doc(seteuid)]];
+
+/**
+ * Sets the group ID of the calling process. A privileged process sets the real, the effective and the saved
+ * set-group-ID together. Any other process may set only the effective one, and only to its real group ID or its saved
+ * set-group-ID.
+ *
+ * Parameters:
+ * - `gid`: the new group ID.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call for each thread: glibc makes every thread of the process change its IDs.
+ *
+ * See: POSIX `setgid`.
+ */
+[[doc(setgid)]];
+
+/**
+ * Puts a process in a process group, for job control. The group must belong to the caller's session, or be new.
+ *
+ * Parameters:
+ * - `pid`: the process to move, the caller or one of its children; 0 for the caller.
+ * - `pgid`: the group to join; 0 for a new group whose ID is the moved process's own ID.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `setpgid`.
+ */
+[[doc(setpgid)]];
+
+/**
+ * Sets the real and the effective group ID of the calling process. Without privilege, a process may set the real one to
+ * its effective group ID, and the effective one to its real, effective or saved group ID.
+ *
+ * Parameters:
+ * - `rgid`: the new real group ID, or `(gid_t)-1` to keep it.
+ * - `egid`: the new effective group ID, or `(gid_t)-1` to keep it.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call for each thread: glibc makes every thread of the process change its IDs.
+ *
+ * See: POSIX `setregid`.
+ */
+[[doc(setregid)]];
+
+/**
+ * Sets the real, the effective and the saved set-group-ID of the calling process at once. Without privilege, a process
+ * may set each to one of its three current group IDs.
+ *
+ * Parameters:
+ * - `rgid`: the new real group ID, or `(gid_t)-1` to keep it.
+ * - `egid`: the new effective group ID, or `(gid_t)-1` to keep it.
+ * - `sgid`: the new saved set-group-ID, or `(gid_t)-1` to keep it.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call for each thread: glibc makes every thread of the process change its IDs.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: POSIX `setresgid`.
+ */
+[[doc(setresgid), optional]];
+
+/**
+ * Sets the real, the effective and the saved set-user-ID of the calling process at once. Without privilege, a process
+ * may set each to one of its three current user IDs.
+ *
+ * Parameters:
+ * - `ruid`: the new real user ID, or `(uid_t)-1` to keep it.
+ * - `euid`: the new effective user ID, or `(uid_t)-1` to keep it.
+ * - `suid`: the new saved set-user-ID, or `(uid_t)-1` to keep it.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call for each thread: glibc makes every thread of the process change its IDs.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: POSIX `setresuid`.
+ */
+[[doc(setresuid), optional]];
+
+/**
+ * Sets the real and the effective user ID of the calling process. Without privilege, a process may set the real one to
+ * its effective user ID, and the effective one to its real, effective or saved user ID.
+ *
+ * Parameters:
+ * - `ruid`: the new real user ID, or `(uid_t)-1` to keep it.
+ * - `euid`: the new effective user ID, or `(uid_t)-1` to keep it.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call for each thread: glibc makes every thread of the process change its IDs.
+ *
+ * See: POSIX `setreuid`.
+ */
+[[doc(setreuid)]];
+
+/**
+ * Makes the caller the leader of a new session, and of a new process group inside it. The session starts without a
+ * controlling terminal. A process that already leads a process group cannot do this, so a daemon calls it in a child
+ * after `fork`.
+ *
+ * Returns:
+ * - `pid_t`: the new session's ID, the caller's process ID; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `setsid`.
+ */
+[[doc(setsid)]];
+
+/**
+ * Sets the user ID of the calling process. A privileged process sets the real, the effective and the saved set-user-ID
+ * together, and so gives up its privilege for good. Any other process may set only the effective one, and only to its
+ * real user ID or its saved set-user-ID.
+ *
+ * Parameters:
+ * - `uid`: the new user ID.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call for each thread: glibc makes every thread of the process change its IDs.
+ *
+ * See: POSIX `setuid`.
+ */
+[[doc(setuid)]];
+
+/**
+ * Suspends the calling thread for a number of seconds, or until a signal runs a handler or ends the process.
+ *
+ * Parameters:
+ * - `seconds`: how long to wait.
+ *
+ * Returns:
+ * - `unsigned`: 0 after the whole wait; after a signal handler ran, the seconds left, rounded up.
+ *
+ * Cost:
+ * One system call, which waits.
+ *
+ * See: POSIX `sleep`.
+ */
+[[doc(sleep)]];
+
+/**
+ * Copies `nbytes` bytes from `src` to `dest` and swaps each pair of neighbouring bytes on the way, for data written in
+ * the other byte order. The two ranges must not overlap. For an odd `nbytes`, POSIX leaves the last byte's fate open;
+ * glibc 2.39 leaves it unwritten.
+ *
+ * Parameters:
+ * - `src`: the bytes to copy.
+ * - `dest`: where the swapped bytes go, with room for `nbytes` bytes.
+ * - `nbytes`: how many bytes to copy; a negative count copies none.
+ *
+ * Cost:
+ * No system call. The time grows with the bytes swapped.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_XOPEN_SOURCE=700` or `--cflag
+ * -D_GNU_SOURCE` declares it. Cove cannot tell what another C library declares.
+ *
+ * See: POSIX `swab`.
+ */
+[[doc(swab), optional]];
+
+/**
+ * Makes a symbolic link: a new name whose content is the text `path1`. The system reads that text when it resolves a
+ * path through the link. `path1` need not name anything that exists.
+ *
+ * Parameters:
+ * - `path1`: the text the link holds.
+ * - `path2`: the link's own path, which must not exist yet.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `symlink`.
+ */
+[[doc(symlink)]];
+
+/**
+ * Makes a symbolic link, as `symlink` does, with a relative `path2` read from a directory descriptor.
+ *
+ * Parameters:
+ * - `path1`: the text the link holds.
+ * - `fd`: the directory that a relative `path2` starts from, or `AT_FDCWD` for the working directory.
+ * - `path2`: the link's own path, which must not exist yet.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `symlinkat`.
+ */
+[[doc(symlinkat)]];
+
+/**
+ * Asks the system to write every file system's changed data and metadata to their devices. POSIX lets it return once
+ * the writes are scheduled; Linux returns when they are done.
+ *
+ * Cost:
+ * One system call. It waits for the devices, so the time depends on how much data changed.
+ *
+ * See: POSIX `sync`.
+ */
+[[doc(sync)]];
+
+/**
+ * Gives a limit or an option of the system, such as the size of a page or the most files a process may open.
+ *
+ * Parameters:
+ * - `name`: the limit or option, one of the `_SC_` names.
+ *
+ * Returns:
+ * - `long`: the value; -1 with `errno` unchanged when the limit is unbounded or the option absent; -1 with `errno` set
+ *   to `EINVAL` for an unknown `name`.
+ *
+ * Cost:
+ * Depends on `name`: some answers are constants of the C library, others need system calls or file reads.
+ *
+ * See: POSIX `sysconf`.
+ */
+[[doc(sysconf)]];
+
+/**
+ * Gives the foreground process group of a terminal, the group that reads from it and gets the signals its keys send.
+ * The terminal must be the caller's controlling terminal.
+ *
+ * Parameters:
+ * - `fildes`: an open descriptor of the terminal.
+ *
+ * Returns:
+ * - `pid_t`: the foreground group's ID; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `tcgetpgrp`.
+ */
+[[doc(tcgetpgrp)]];
+
+/**
+ * Makes a process group the foreground group of the caller's controlling terminal. A caller in a background group gets
+ * `SIGTTOU` for it, unless it blocks or ignores that signal.
+ *
+ * Parameters:
+ * - `fildes`: an open descriptor of the terminal.
+ * - `pgid_id`: the group, which must belong to the caller's session.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `tcsetpgrp`.
+ */
+[[doc(tcsetpgrp)]];
+
+/**
+ * Sets the size of a file named by a path. A shorter size drops the bytes past it; a longer one adds bytes that read as
+ * zero. The file must allow writing.
+ *
+ * Parameters:
+ * - `path`: the file's path.
+ * - `length`: the new size, in bytes.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `truncate`.
+ */
+[[doc(truncate)]];
+
+/**
+ * Gives the path of the terminal that a descriptor refers to, such as `/dev/pts/3`. The text lives in one static
+ * buffer, which the next call overwrites, so threads use `ttyname_r` instead.
+ *
+ * Parameters:
+ * - `fildes`: an open descriptor.
+ *
+ * Returns:
+ * - `char *`: the path; null on failure, with `errno` set, `ENOTTY` when `fildes` is no terminal.
+ *
+ * Cost:
+ * Several system calls and file reads; the C library decides which.
+ *
+ * See: POSIX `ttyname`.
+ */
+[[doc(ttyname)]];
+
+/**
+ * Writes the path of the terminal that a descriptor refers to into the caller's buffer, as text with a null byte.
+ *
+ * Parameters:
+ * - `fildes`: an open descriptor.
+ * - `name`: where the path goes.
+ * - `namesize`: the bytes `name` has room for, the null byte included.
+ *
+ * Returns:
+ * - `int`: 0 on success; on failure the error number itself, not -1: `ENOTTY` when `fildes` is no terminal, `ERANGE`
+ *   when the path does not fit.
+ *
+ * Cost:
+ * Several system calls and file reads; the C library decides which.
+ *
+ * See: POSIX `ttyname_r`.
+ */
+[[doc(ttyname_r)]];
+
+/**
+ * Removes a name of a file. The file itself goes once no name refers to it and no process holds it open.
+ *
+ * Parameters:
+ * - `path`: the name to remove, which must not be a directory: `rmdir` removes those.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `unlink`.
+ */
+[[doc(unlink)]];
+
+/**
+ * Removes a name, as `unlink` does, or an empty directory, as `rmdir` does, with a relative `path` read from a
+ * directory descriptor.
+ *
+ * Parameters:
+ * - `fd`: the directory that a relative `path` starts from, or `AT_FDCWD` for the working directory.
+ * - `path`: the name to remove.
+ * - `flag`: 0 to remove a name that is no directory; `AT_REMOVEDIR` to remove an empty directory.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `unlinkat`.
+ */
+[[doc(unlinkat)]];
+
+/**
+ * Writes up to `nbyte` bytes from `buf` to a descriptor, at its file offset, and moves the offset past them. A
+ * descriptor opened with `O_APPEND` writes at the end of the file each time.
+ *
+ * Parameters:
+ * - `fildes`: an open descriptor that allows writing.
+ * - `buf`: the bytes to write.
+ * - `nbyte`: how many bytes to write.
+ *
+ * Returns:
+ * - `ssize_t`: the number of bytes written, which may be fewer than `nbyte`, as for a pipe or a socket that is full; -1
+ *   on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: POSIX `write`.
+ */
+[[doc(write)]];
+
+/**
+ * Turns process accounting on or off. While it is on, the kernel appends a record to a file each time a process
+ * ends. The caller needs the `CAP_SYS_PACCT` capability, and the kernel must be built with accounting.
+ *
+ * Parameters:
+ * - `filename`: the path of an existing file to append the records to, or null to turn accounting off.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: Linux `acct(2)`.
+ */
+[[doc(acct)]];
+
+/**
+ * Sets the program break, where the process's data segment ends, to `addr`. Memory between the old and the new break
+ * is added to or taken from the process. glibc's `malloc` moves the break as well, so a program that uses `malloc`
+ * should not move it itself.
+ *
+ * Parameters:
+ * - `addr`: the new end of the data segment.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set to `ENOMEM`.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: Linux `brk(2)`.
+ */
+[[doc(brk)]];
+
+/**
+ * Makes `path` the process's root directory: from then on, each absolute path the process uses starts there. The
+ * working directory stays where it was, so it may lie outside the new root. The caller needs the `CAP_SYS_CHROOT`
+ * capability.
+ *
+ * Parameters:
+ * - `path`: the directory to make the root.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: Linux `chroot(2)`.
+ */
+[[doc(chroot)]];
+
+/**
+ * Closes every open descriptor from `first` to `last`, both included, or marks them close-on-exec. Descriptors in the
+ * range that are not open are skipped.
+ *
+ * Parameters:
+ * - `first`: the lowest descriptor of the range.
+ * - `last`: the highest descriptor of the range; `~0U` reaches every descriptor from `first` up.
+ * - `flags`: 0, or Linux's `CLOSE_RANGE_CLOEXEC` and `CLOSE_RANGE_UNSHARE` joined with `|`.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call. The kernel's work grows with the open descriptors in the range.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `close_range(2)`.
+ */
+[[doc(close_range), optional]];
+
+/**
+ * Closes every open descriptor from `lowfd` up. glibc ends the program with a message when a descriptor cannot be
+ * closed, so the function never reports a failure.
+ *
+ * Parameters:
+ * - `lowfd`: the lowest descriptor to close.
+ *
+ * Cost:
+ * One system call, `close_range`, where the kernel has it; otherwise glibc reads the list of open descriptors from
+ * `/proc/self/fd` and closes each.
+ *
+ * See: Linux `closefrom(3)`.
+ */
+[[doc(closefrom)]];
+
+/**
+ * Copies bytes from one open file to another inside the kernel, without passing them through the caller's memory.
+ * A file system may share the blocks instead of copying them.
+ *
+ * Parameters:
+ * - `fd_in`: the descriptor to read from.
+ * - `off_in`: where to start reading, updated past the bytes copied; null to read at `fd_in`'s file offset and move
+ *   that offset.
+ * - `fd_out`: the descriptor to write to.
+ * - `off_out`: where to start writing, updated likewise; null to write at `fd_out`'s file offset and move it.
+ * - `len`: the most bytes to copy.
+ * - `flags`: 0; no flag is defined.
+ *
+ * Returns:
+ * - `ssize_t`: the bytes copied, which may be fewer than `len`; 0 at the end of the input; -1 on failure, with `errno`
+ *   set.
+ *
+ * Cost:
+ * One system call. The kernel's work grows with the bytes copied.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `copy_file_range(2)`.
+ */
+[[doc(copy_file_range), optional]];
+
+/**
+ * Detaches the process from its terminal to run in the background. It forks; the parent ends at once with `_exit`, and
+ * the child, which carries on, starts a new session. glibc forks only once, so the child could still gain a
+ * controlling terminal by opening one.
+ *
+ * Parameters:
+ * - `nochdir`: 0 to change the working directory to `/`; nonzero to keep it.
+ * - `noclose`: 0 to point descriptors 0, 1 and 2 at `/dev/null`; nonzero to keep them.
+ *
+ * Returns:
+ * - `int`: 0 in the child on success; -1 on failure, with `errno` set by the failed `fork` or `setsid`.
+ *
+ * Cost:
+ * Several system calls and file reads; the C library decides which.
+ *
+ * See: Linux `daemon(3)`.
+ */
+[[doc(daemon)]];
+
+/**
+ * Tests whether the process may access a file, as `access` does, but with its effective user and group IDs in place
+ * of its real ones. glibc's `eaccess` is another name for `euidaccess`.
+ *
+ * Parameters:
+ * - `pathname`: the file to test.
+ * - `mode`: `F_OK` to test only that the file exists, or `R_OK`, `W_OK` and `X_OK` joined with `|`.
+ *
+ * Returns:
+ * - `int`: 0 when every access asked for is allowed; -1 otherwise, with `errno` set.
+ *
+ * Cost:
+ * Several system calls: glibc reads the file's status and the process's IDs, and calls `access` when the real and
+ * effective IDs are the same.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `euidaccess(3)`.
+ */
+[[doc(eaccess), optional]];
+
+/**
+ * Closes the file of permitted shells that `getusershell` opened, and frees what it read. The next `getusershell`
+ * starts at the first shell again.
+ *
+ * Cost:
+ * No system call: glibc closed the file after reading it, and frees the copy it kept.
+ *
+ * See: Linux `getusershell(3)`.
+ */
+[[doc(endusershell)]];
+
+/**
+ * Tests whether the process may access a file, as `access` does, but with its effective user and group IDs in place
+ * of its real ones. A set-user-ID program calls it to test what it may do itself.
+ *
+ * Parameters:
+ * - `pathname`: the file to test.
+ * - `mode`: `F_OK` to test only that the file exists, or `R_OK`, `W_OK` and `X_OK` joined with `|`.
+ *
+ * Returns:
+ * - `int`: 0 when every access asked for is allowed; -1 otherwise, with `errno` set.
+ *
+ * Cost:
+ * Several system calls: glibc reads the file's status and the process's IDs, and calls `access` when the real and
+ * effective IDs are the same.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `euidaccess(3)`.
+ */
+[[doc(euidaccess), optional]];
+
+/**
+ * Replaces the program of the process, as `execve` does, with a file named relative to a directory descriptor. With
+ * `AT_EMPTY_PATH` and an empty `pathname`, it runs the file that `dirfd` itself refers to.
+ *
+ * Parameters:
+ * - `dirfd`: the directory a relative `pathname` starts from, or `AT_FDCWD` for the working directory.
+ * - `pathname`: the file to run.
+ * - `argv`: the new program's arguments, ending with a null pointer.
+ * - `envp`: the new program's environment, strings `name=value` ending with a null pointer.
+ * - `flags`: 0, or `AT_EMPTY_PATH` and `AT_SYMLINK_NOFOLLOW` joined with `|`.
+ *
+ * Returns:
+ * - `int`: -1, with `errno` set; on success it does not return.
+ *
+ * Cost:
+ * One system call, which returns only on failure.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `execveat(2)`.
+ */
+[[doc(execveat), optional]];
+
+/**
+ * Replaces the program of the process, as `execvp` does, and gives the new program the environment `envp`. A `file`
+ * without a `/` is searched for in the directories of `PATH`.
+ *
+ * Parameters:
+ * - `file`: the program to run: a path, or a name to find in `PATH`.
+ * - `argv`: the new program's arguments, ending with a null pointer.
+ * - `envp`: the new program's environment, strings `name=value` ending with a null pointer.
+ *
+ * Returns:
+ * - `int`: -1, with `errno` set; on success it does not return.
+ *
+ * Cost:
+ * One system call for each place it tries from the directories of `PATH`, until one succeeds.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `execvpe(3)`.
+ */
+[[doc(execvpe), optional]];
+
+/**
+ * The same as `ftruncate`, `lockf`, `lseek`, `pread`, `pwrite` and `truncate`, with an `off64_t` length or offset in
+ * place of an `off_t` one. glibc makes `off_t` 64 bits wide on 64-bit targets, so there each is the same function as
+ * its name without `64`.
+ *
+ * Parameters:
+ * - `fildes`: in every function but `truncate64`, the open descriptor.
+ * - `path`: in `truncate64`, the file.
+ * - `buf`: in `pread64` and `pwrite64`, where the bytes go or come from.
+ * - `nbyte`: in `pread64` and `pwrite64`, the most bytes to read or write.
+ * - `offset`: in `lseek64`, `pread64` and `pwrite64`, the position in the file.
+ * - `whence`: in `lseek64`, what `offset` counts from: `SEEK_SET`, `SEEK_CUR` or `SEEK_END`.
+ * - `function`: in `lockf64`, the request: `F_LOCK`, `F_TLOCK`, `F_ULOCK` or `F_TEST`.
+ * - `size`: in `lockf64`, the bytes of the section to lock, or 0 for the rest of the file.
+ * - `length`: in `ftruncate64` and `truncate64`, the new size of the file.
+ *
+ * Returns:
+ * - `int`, `int`, `off64_t`, `ssize_t`, `ssize_t`, `int`: what the function without `64` returns.
+ *
+ * Cost:
+ * One system call.
+ *
+ * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_LARGEFILE64_SOURCE` or
+ * `--cflag -D_GNU_SOURCE` declares them. Cove cannot tell what another C library declares.
+ *
+ * See: Linux `lseek64(3)`.
+ */
+[[doc(ftruncate64, lockf64, lseek64, pread64, pwrite64, truncate64), optional]];
+
+/**
+ * Gives the absolute path of the working directory in memory that it allocates. Where the environment variable `PWD`
+ * names the working directory, glibc gives that path, which may pass through symbolic links.
+ *
+ * Returns:
+ * - `char *`: the path, which the caller frees with `free`; null on failure, with `errno` set.
+ *
+ * Cost:
+ * A few system calls and one allocation: glibc compares `PWD` with the working directory by two status reads, and
+ * calls `getcwd` when they differ or `PWD` is unset.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `getcwd(3)`.
+ */
+[[doc(get_current_dir_name), optional]];
+
+/**
+ * Copies the system's NIS domain name into `name`. It is not the DNS domain of the host's name. When the name
+ * does not fit, glibc 2.39 copies only `len` bytes, without a null byte, and still returns 0.
+ *
+ * Parameters:
+ * - `name`: where the name goes.
+ * - `len`: the bytes `name` has room for.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call, `uname`, and a copy of the name.
+ *
+ * See: Linux `getdomainname(2)`.
+ */
+[[doc(getdomainname)]];
+
+/**
+ * Gives the number of descriptors the process may have open: in glibc, the soft limit of `RLIMIT_NOFILE`. POSIX's way
+ * is `sysconf(_SC_OPEN_MAX)`.
+ *
+ * Returns:
+ * - `int`: one more than the highest descriptor the process may open.
+ *
+ * Cost:
+ * One system call, which reads the limit.
+ *
+ * See: Linux `getdtablesize(3)`.
+ */
+[[doc(getdtablesize)]];
+
+/**
+ * Gives the size of a memory page in bytes, the unit of `mmap` and `mprotect`. POSIX's way is `sysconf(_SC_PAGESIZE)`.
+ *
+ * Returns:
+ * - `int`: the page size in bytes.
+ *
+ * Cost:
+ * No system call: glibc keeps the size that the kernel gave the process at its start.
+ *
+ * See: Linux `getpagesize(2)`.
+ */
+[[doc(getpagesize)]];
+
+/**
+ * Writes `prompt` to the terminal and reads a line from it with echo turned off, as for a password. Where the process
+ * has no terminal, glibc writes to standard error and reads from standard input. The man page calls it obsolete.
+ *
+ * Parameters:
+ * - `prompt`: the text to show.
+ *
+ * Returns:
+ * - `char *`: the line read, without its newline, in a static buffer that the next call overwrites; null on failure.
+ *
+ * Cost:
+ * Several system calls and file reads; the C library decides which.
+ *
+ * See: Linux `getpass(3)`.
+ */
+[[doc(getpass)]];
+
+/**
+ * Gives the ID of the calling thread. In the process's first thread it equals the process ID, `getpid()`. The ID is
+ * Linux's, as `tgkill` takes it, not a `pthread_t`.
+ *
+ * Returns:
+ * - `pid_t`: the thread's ID; the call cannot fail.
+ *
+ * Cost:
+ * One system call.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `gettid(2)`.
+ */
+[[doc(gettid), optional]];
+
+/**
+ * Gives the next shell of the file of permitted login shells, `/etc/shells`, one per call. The first call opens and
+ * reads the file. Where the file cannot be read, glibc gives `/bin/sh` and `/bin/csh`.
+ *
+ * Returns:
+ * - `char *`: the next shell's path, in memory the C library owns; null after the last one.
+ *
+ * Cost:
+ * On the first call, a few system calls that read `/etc/shells` whole; after that, none.
+ *
+ * See: Linux `getusershell(3)`.
+ */
+[[doc(getusershell)]];
+
+/**
+ * Copies the absolute path of the working directory into `buf`, which has no size: the path may be up to `PATH_MAX`
+ * bytes. `getcwd` takes the buffer's size instead.
+ *
+ * Parameters:
+ * - `buf`: where the path goes, with room for `PATH_MAX` bytes.
+ *
+ * Returns:
+ * - `char *`: `buf`; null on failure, with `errno` set to `ENAMETOOLONG` when the path does not fit.
+ *
+ * Cost:
+ * One system call.
+ *
+ * Deprecated: use `getcwd`, which takes the buffer's size. glibc marks `getwd` deprecated.
+ *
+ * See: Linux `getcwd(3)`.
+ */
+[[doc(getwd)]];
+
+/**
+ * Tests whether a group is among the supplementary groups of the process, those `getgroups` gives. It does not look at
+ * the effective group ID.
+ *
+ * Parameters:
+ * - `gid`: the group to look for.
+ *
+ * Returns:
+ * - `int`: nonzero when the process is in the group; 0 when not.
+ *
+ * Cost:
+ * One system call, `getgroups`, and a scan of the groups it gives.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `group_member(3)`.
+ */
+[[doc(group_member), optional]];
+
+/**
+ * Starts or stops a sample of where the program spends its time. On each tick of the process's profiling clock, glibc
+ * adds one to the counter in `buf` that the program counter maps to, through `offset` and `scale`. glibc uses
+ * `SIGPROF` and the profiling timer for it, so the program must not use either itself.
+ *
+ * Parameters:
+ * - `buf`: the counters, or null to stop the sampling.
+ * - `bufsiz`: the bytes of `buf`.
+ * - `offset`: the code address that the first counter stands for.
+ * - `scale`: the factor, in units of 1/65536, that turns a distance from `offset` into a counter's place.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * A few system calls, which install or remove the signal handler and the timer, and then a signal at each tick.
+ *
+ * See: Linux `profil(3)`.
+ */
+[[doc(profil)]];
+
+/**
+ * Would cut every open descriptor of a file off from it, as BSD does. glibc does not implement it on Linux: every call
+ * fails with `ENOSYS`, and the linker warns where a program calls it.
+ *
+ * Parameters:
+ * - `file`: the file.
+ *
+ * Returns:
+ * - `int`: -1, with `errno` set to `ENOSYS`.
+ *
+ * Cost:
+ * No system call.
+ *
+ * See: glibc's `unistd.h`.
+ */
+[[doc(revoke)]];
+
+/**
+ * Moves the program break, where the process's data segment ends, by `increment` bytes. glibc's `malloc` moves the
+ * break as well, so a program that uses `malloc` should not move it itself.
+ *
+ * Parameters:
+ * - `increment`: the bytes to add, negative to give memory back, or 0 to ask where the break is.
+ *
+ * Returns:
+ * - `void *`: the break before the move; `(void *)-1` on failure, with `errno` set to `ENOMEM`.
+ *
+ * Cost:
+ * At most two system calls: glibc moves the break with one `brk` call, after one more on its first use to learn where
+ * the break is. An `increment` of 0 needs none after that.
+ *
+ * See: Linux `brk(2)`.
+ */
+[[doc(sbrk)]];
+
+/**
+ * Sets the system's NIS domain name, which `getdomainname` gives. The caller needs the `CAP_SYS_ADMIN`
+ * capability. The name holds for every process of the same UTS namespace.
+ *
+ * Parameters:
+ * - `name`: the new name; it needs no null byte.
+ * - `len`: the bytes of the name.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: Linux `getdomainname(2)`.
+ */
+[[doc(setdomainname)]];
+
+/**
+ * Sets the host's 32-bit ID, which `gethostid` gives. glibc stores it in the file `/etc/hostid`, which only root may
+ * write.
+ *
+ * Parameters:
+ * - `hostid`: the new ID, which fits in 32 bits.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * A few system calls, which open and write `/etc/hostid`.
+ *
+ * See: Linux `gethostid(3)`.
+ */
+[[doc(sethostid)]];
+
+/**
+ * Sets the host's name, which `gethostname` and `uname` give. The caller needs the `CAP_SYS_ADMIN` capability. The
+ * name holds for every process of the same UTS namespace.
+ *
+ * Parameters:
+ * - `name`: the new name; it needs no null byte.
+ * - `len`: the bytes of the name.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: Linux `gethostname(2)`.
+ */
+[[doc(sethostname)]];
+
+/**
+ * Would set the login name of the session, as BSD does. glibc does not implement it on Linux: every call fails with
+ * `ENOSYS`.
+ *
+ * Parameters:
+ * - `name`: the login name.
+ *
+ * Returns:
+ * - `int`: -1, with `errno` set to `ENOSYS`.
+ *
+ * Cost:
+ * No system call.
+ *
+ * See: glibc's `unistd.h`.
+ */
+[[doc(setlogin)]];
+
+/**
+ * Makes the calling process the leader of a new process group whose ID is its process ID. In glibc it is the System V
+ * form: it does what `setpgid(0, 0)` does.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: Linux `setpgid(2)`.
+ */
+[[doc(setpgrp)]];
+
+/**
+ * Starts the file of permitted shells over, so that the next `getusershell` gives its first shell. glibc reads the file
+ * again.
+ *
+ * Cost:
+ * A few system calls that read `/etc/shells` whole.
+ *
+ * See: Linux `getusershell(3)`.
+ */
+[[doc(setusershell)]];
+
+/**
+ * Writes the data of the whole file system that holds an open file to its device, as `sync` does for every file
+ * system.
+ *
+ * Parameters:
+ * - `fd`: an open descriptor of any file on the file system.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call. It waits for the device, so the time depends on how much data changed.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `syncfs(2)`.
+ */
+[[doc(syncfs), optional]];
+
+/**
+ * Makes the system call that `number` names, with the arguments that follow, for a call the C library has no function
+ * for. The numbers are the `SYS_` macros of `sys/syscall.h`, and they differ between architectures.
+ *
+ * Parameters:
+ * - `number`: the system call.
+ * - `...`: its arguments, each passed as the kernel expects it on the target.
+ *
+ * Returns:
+ * - `long`: what the system call returns; -1 on failure, with `errno` set from the kernel's error.
+ *
+ * Cost:
+ * One system call: the one it names.
+ *
+ * See: Linux `syscall(2)`.
+ */
+[[doc(syscall)]];
+
+/**
+ * Evaluates `expression` again while it gives -1 and `errno` is `EINTR`, as a call that a signal handler interrupted
+ * does. It reads `errno` and `EINTR`, so the module that uses it also imports `std::libc::errno`.
+ *
+ * Parameters:
+ * - `expression`: a call that returns -1 and sets `errno` on failure, such as `read(fd, buf, n)`.
+ *
+ * Returns:
+ * - `long`: the value of the last evaluation.
+ *
+ * Cost:
+ * The cost of its expression, once per try; it tries again while the expression fails with `EINTR`.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: glibc's `unistd.h`.
+ */
+[[doc(TEMP_FAILURE_RETRY), optional]];
+
+/**
+ * Gives the position of the process's terminal in the system's list of terminals. glibc looks up the terminal of
+ * descriptor 0, 1 or 2 in the file `/etc/ttys`, counting from 1.
+ *
+ * Returns:
+ * - `int`: the terminal's position; 0 in glibc when none is found, where some other C libraries give -1.
+ *
+ * Cost:
+ * Several system calls: glibc tests descriptors 0 to 2 for a terminal and reads `/etc/ttys`.
+ *
+ * See: Linux `ttyslot(3)`.
+ */
+[[doc(ttyslot)]];
+
+/**
+ * Sends the process `SIGALRM` after `usecs` microseconds, and then every `interval` microseconds. It uses the same
+ * timer as `alarm`, so each replaces what the other set. POSIX.1-2008 removed it; `setitimer` and `timer_settime`
+ * do the same.
+ *
+ * Parameters:
+ * - `usecs`: the microseconds until the first signal; 0 stops the timer.
+ * - `interval`: the microseconds between later signals; 0 for one signal only.
+ *
+ * Returns:
+ * - `useconds_t`: the microseconds the timer had left before the call; 0 when it was not running.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: Linux `ualarm(3)`.
+ */
+[[doc(ualarm)]];
+
+/**
+ * Puts the calling thread to sleep for `usec` microseconds or more, or until a signal handler runs. POSIX.1-2008
+ * removed it; `nanosleep` does the same.
+ *
+ * Parameters:
+ * - `usec`: the microseconds to sleep.
+ *
+ * Returns:
+ * - `int`: 0 after the whole time; -1 on failure, with `errno` set, as to `EINTR` when a signal handler ran.
+ *
+ * Cost:
+ * One system call, which waits for the time asked.
+ *
+ * See: Linux `usleep(3)`.
+ */
+[[doc(usleep)]];
+
+/**
+ * Creates a child process that shares the parent's memory until it calls `_exit` or an `exec` function. Until then
+ * the parent is suspended. The child should do nothing else: it runs on the parent's memory and stack, so the parent
+ * sees what it changes.
+ *
+ * Returns:
+ * - `pid_t`: in the parent, the child's process ID; in the child, 0; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call. `vfork` suspends the caller until the child calls `_exit` or an `exec` function.
+ *
+ * See: Linux `vfork(2)`.
+ */
+[[doc(vfork)]];
+
+/**
+ * Hangs up the process's controlling terminal: every other process that has it open loses its access, as if the line
+ * had dropped. The caller needs the `CAP_SYS_TTY_CONFIG` capability.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call.
+ *
+ * See: Linux `vhangup(2)`.
+ */
+[[doc(vhangup)]];
+
+/**
+ * The values of `access`'s and `faccessat`'s `amode`. `F_OK` alone asks whether the file exists. `R_OK`, `W_OK` and
+ * `X_OK` ask for permission to read, to write, and to execute a file or search a directory. Join several of the last
+ * three with `|` to ask for each of them at once.
+ *
+ * See: POSIX `access`.
+ */
+[[doc(F_OK, R_OK, W_OK, X_OK)]];
+
+/**
+ * The values of `lockf`'s `function`. Each acts on the `size` bytes of the file that start at its descriptor's
+ * offset. A `size` of 0 covers everything from the offset on, however far the file grows.
+ *
+ * `F_ULOCK`: releases the caller's locks on the section.
+ *
+ * `F_LOCK`: locks the section for the calling process alone. It waits while another process holds a lock on any part
+ * of it.
+ *
+ * `F_TLOCK`: locks the section as `F_LOCK` does, but fails at once with `EACCES` or `EAGAIN` rather than wait.
+ *
+ * `F_TEST`: locks nothing. It fails with `EACCES` or `EAGAIN` when another process holds a lock on part of the
+ * section, and succeeds otherwise.
+ *
+ * See: POSIX `lockf`.
+ */
+[[doc(F_ULOCK, F_LOCK, F_TLOCK, F_TEST)]];
+
+/**
+ * Values of `lseek`'s `whence` that find the data and the holes of a sparse file. A hole is a range that was never
+ * written, which reads as zero bytes.
+ *
+ * `SEEK_DATA`: moves the offset to the first byte of data at or after `offset`. It fails with `ENXIO` when no data
+ * follows.
+ *
+ * `SEEK_HOLE`: moves the offset to the first hole at or after `offset`. The end of the file counts as a hole, so a file
+ * without holes gives its size. It fails with `ENXIO` when `offset` lies at or beyond the file's end.
+ *
+ * On Linux, a file system that keeps no record of holes reports the whole file as data.
+ *
+ * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares them. Cove cannot
+ * tell what another C library declares.
+ *
+ * See: POSIX `lseek`.
+ */
+[[doc(SEEK_DATA, SEEK_HOLE), optional]];
+
+/**
+ * The descriptors of the standard streams. A process usually inherits them open from the program that started it.
+ *
+ * `STDIN_FILENO`: standard input, which `stdin` reads.
+ *
+ * `STDOUT_FILENO`: standard output, which `stdout` writes.
+ *
+ * `STDERR_FILENO`: standard error, which `stderr` writes.
+ *
+ * See: POSIX `<unistd.h>`.
+ */
+[[doc(STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO)]];
+
+/**
+ * The values of `confstr`'s `name` that POSIX defines. Each asks for a string.
+ *
+ * `_CS_PATH`: a `PATH` setting under which every standard utility is found.
+ *
+ * `_CS_POSIX_V7_ILP32_OFF32_CFLAGS`, `_CS_POSIX_V7_ILP32_OFF32_LDFLAGS` and `_CS_POSIX_V7_ILP32_OFF32_LIBS`: the C
+ * compiler's options, the linker's options and the libraries that build a program for the environment where `int`,
+ * `long`, pointers and `off_t` all have 32 bits.
+ *
+ * `_CS_POSIX_V7_ILP32_OFFBIG_CFLAGS`, `_CS_POSIX_V7_ILP32_OFFBIG_LDFLAGS` and `_CS_POSIX_V7_ILP32_OFFBIG_LIBS`: the
+ * same for the environment where `int`, `long` and pointers have 32 bits, and `off_t` at least 64.
+ *
+ * `_CS_POSIX_V7_LP64_OFF64_CFLAGS`, `_CS_POSIX_V7_LP64_OFF64_LDFLAGS` and `_CS_POSIX_V7_LP64_OFF64_LIBS`: the same
+ * for the environment where `int` has 32 bits, and `long`, pointers and `off_t` have 64.
+ *
+ * `_CS_POSIX_V7_LPBIG_OFFBIG_CFLAGS`, `_CS_POSIX_V7_LPBIG_OFFBIG_LDFLAGS` and `_CS_POSIX_V7_LPBIG_OFFBIG_LIBS`: the
+ * same for the environment where `int` has 32 bits, and `long`, pointers and `off_t` at least 64.
+ *
+ * `_CS_POSIX_V7_WIDTH_RESTRICTED_ENVS`: the names of the environments, one per line, in which `size_t`, `ssize_t`,
+ * `pid_t` and POSIX's other such types are no wider than `long`. Each name suits `getconf -v`.
+ *
+ * `_CS_V7_ENV`: the environment variables, besides `PATH`, that a process sets to get the conforming environment.
+ * glibc gives `POSIXLY_CORRECT=1`; Cove cannot tell what another C library gives.
+ *
+ * See: POSIX `confstr`.
+ */
+[[doc(_CS_PATH, _CS_POSIX_V7_ILP32_OFF32_CFLAGS, _CS_POSIX_V7_ILP32_OFF32_LDFLAGS, _CS_POSIX_V7_ILP32_OFF32_LIBS,
+    _CS_POSIX_V7_ILP32_OFFBIG_CFLAGS, _CS_POSIX_V7_ILP32_OFFBIG_LDFLAGS, _CS_POSIX_V7_ILP32_OFFBIG_LIBS,
+    _CS_POSIX_V7_LP64_OFF64_CFLAGS, _CS_POSIX_V7_LP64_OFF64_LDFLAGS, _CS_POSIX_V7_LP64_OFF64_LIBS,
+    _CS_POSIX_V7_LPBIG_OFFBIG_CFLAGS, _CS_POSIX_V7_LPBIG_OFFBIG_LDFLAGS, _CS_POSIX_V7_LPBIG_OFFBIG_LIBS,
+    _CS_POSIX_V7_WIDTH_RESTRICTED_ENVS, _CS_V7_ENV)]];
+
+/**
+ * The values of `pathconf`'s and `fpathconf`'s `name`. Each asks for a limit or an option of one file. Asked of a
+ * directory, some give the limit for the files in it. A limit without a bound gives -1 and leaves `errno` unchanged.
+ *
+ * `_PC_FILESIZEBITS`: the bits of a signed integer that can hold the size of the largest file the directory may hold.
+ *
+ * `_PC_LINK_MAX`: the most links a file may have.
+ *
+ * `_PC_MAX_CANON`: the bytes of the longest line that a terminal holds in canonical mode.
+ *
+ * `_PC_MAX_INPUT`: the bytes that a terminal's input queue holds.
+ *
+ * `_PC_NAME_MAX`: the bytes of the longest file name in the directory, without a null byte.
+ *
+ * `_PC_PATH_MAX`: the bytes of the longest relative path from the directory, its null byte included.
+ *
+ * `_PC_PIPE_BUF`: the most bytes that one write to the pipe or FIFO writes at once, never mixed with other writers'.
+ *
+ * `_PC_2_SYMLINKS`: whether the directory's file system supports symbolic links.
+ *
+ * `_PC_ALLOC_SIZE_MIN`: the fewest bytes of storage that the file system gives any part of a file.
+ *
+ * `_PC_REC_INCR_XFER_SIZE`: the step between the transfer sizes that the file system advises.
+ *
+ * `_PC_REC_MAX_XFER_SIZE`: the largest transfer size that the file system advises.
+ *
+ * `_PC_REC_MIN_XFER_SIZE`: the smallest transfer size that the file system advises.
+ *
+ * `_PC_REC_XFER_ALIGN`: the alignment of a buffer that the file system advises for transfers.
+ *
+ * `_PC_SYMLINK_MAX`: the bytes of the longest text a symbolic link may hold.
+ *
+ * `_PC_CHOWN_RESTRICTED`: whether the file has the restrictions on `chown` that `_POSIX_CHOWN_RESTRICTED` describes.
+ *
+ * `_PC_NO_TRUNC`: whether a file name longer than `NAME_MAX` is an error, as `_POSIX_NO_TRUNC` describes.
+ *
+ * `_PC_VDISABLE`: the value that turns off a special character of the terminal, as `_POSIX_VDISABLE` does.
+ *
+ * `_PC_ASYNC_IO`: whether asynchronous input and output works on the file.
+ *
+ * `_PC_PRIO_IO`: whether prioritized input and output works on the file.
+ *
+ * `_PC_SYNC_IO`: whether synchronized input and output works on the file.
+ *
+ * See: POSIX `fpathconf`.
+ */
+[[doc(_PC_FILESIZEBITS, _PC_LINK_MAX, _PC_MAX_CANON, _PC_MAX_INPUT, _PC_NAME_MAX, _PC_PATH_MAX, _PC_PIPE_BUF,
+    _PC_2_SYMLINKS, _PC_ALLOC_SIZE_MIN, _PC_REC_INCR_XFER_SIZE, _PC_REC_MAX_XFER_SIZE, _PC_REC_MIN_XFER_SIZE,
+    _PC_REC_XFER_ALIGN, _PC_SYMLINK_MAX, _PC_CHOWN_RESTRICTED, _PC_NO_TRUNC, _PC_VDISABLE, _PC_ASYNC_IO, _PC_PRIO_IO,
+    _PC_SYNC_IO)]];
+
+/**
+ * The options of POSIX's shell and utilities, as the system's utilities support them. Each follows POSIX's rule for
+ * an option: -1 means not supported, 0 means `sysconf` tells at run time, and a positive value means always
+ * supported. The definition above gives the value.
+ *
+ * `_POSIX2_C_BIND`: the C language bindings of these utilities.
+ *
+ * `_POSIX2_C_DEV`: the C development utilities, such as `c17`.
+ *
+ * `_POSIX2_CHAR_TERM`: a terminal that is not a block-mode one, for utilities such as `vi`.
+ *
+ * `_POSIX2_LOCALEDEF`: making locales with the `localedef` utility.
+ *
+ * `_POSIX2_SW_DEV`: the software development utilities, such as `make` and `strip`.
+ *
+ * See: POSIX `<unistd.h>`.
+ */
+[[doc(_POSIX2_C_BIND, _POSIX2_C_DEV, _POSIX2_CHAR_TERM, _POSIX2_LOCALEDEF, _POSIX2_SW_DEV)]];
+
+/**
+ * The options of a process, of files and of memory. Each follows POSIX's rule for an option: -1 means not supported,
+ * 0 means `sysconf` tells at run time, and a positive value means always supported. The definition above gives the
+ * value.
+ *
+ * `_POSIX_ADVISORY_INFO`: advice to the system about access patterns, by `posix_fadvise` and `posix_madvise`.
+ *
+ * `_POSIX_FSYNC`: `fsync`.
+ *
+ * `_POSIX_IPV6`: Internet Protocol version 6.
+ *
+ * `_POSIX_JOB_CONTROL`: job control, which stops and resumes groups of processes from a terminal.
+ *
+ * `_POSIX_MAPPED_FILES`: files mapped into memory by `mmap`.
+ *
+ * `_POSIX_MEMLOCK`: locking all of a process's memory, by `mlockall`.
+ *
+ * `_POSIX_MEMLOCK_RANGE`: locking a range of memory, by `mlock`.
+ *
+ * `_POSIX_MEMORY_PROTECTION`: changing the protection of mapped memory, by `mprotect`.
+ *
+ * `_POSIX_RAW_SOCKETS`: raw sockets, which see a protocol's own packets.
+ *
+ * `_POSIX_REGEXP`: regular expressions, by `regcomp` and `regexec`.
+ *
+ * `_POSIX_SAVED_IDS`: the saved set-user-ID and set-group-ID of a process.
+ *
+ * `_POSIX_SHELL`: the shell that `system` and `popen` run.
+ *
+ * `_POSIX_SPAWN`: starting a program in a new process by `posix_spawn`.
+ *
+ * `_POSIX_TYPED_MEMORY_OBJECTS`: typed memory, opened by `posix_typed_mem_open`.
+ *
+ * See: POSIX `<unistd.h>`.
+ */
+[[doc(_POSIX_ADVISORY_INFO, _POSIX_FSYNC, _POSIX_IPV6, _POSIX_JOB_CONTROL, _POSIX_MAPPED_FILES, _POSIX_MEMLOCK,
+    _POSIX_MEMLOCK_RANGE, _POSIX_MEMORY_PROTECTION, _POSIX_RAW_SOCKETS, _POSIX_REGEXP, _POSIX_SAVED_IDS, _POSIX_SHELL,
+    _POSIX_SPAWN, _POSIX_TYPED_MEMORY_OBJECTS)]];
+
+/**
+ * Whether asynchronous input and output works on files: -1 on none, another value on every file. Where it is not
+ * defined, `pathconf` with `_PC_ASYNC_IO` tells for each file.
+ *
+ * See: POSIX `<unistd.h>`.
+ */
+[[doc(_POSIX_ASYNC_IO)]];
+
+/**
+ * The options of files that POSIX requires on every system, so their value is never -1. `pathconf` asks them
+ * of one file.
+ *
+ * `_POSIX_CHOWN_RESTRICTED`: only a process with the right privileges may change a file's owner. Any other process
+ * may change a file's group only to its effective group ID or to one of its supplementary groups.
+ *
+ * `_POSIX_NO_TRUNC`: a file name longer than `NAME_MAX` is an error, `ENAMETOOLONG`, rather than cut short.
+ *
+ * See: POSIX `<unistd.h>`.
+ */
+[[doc(_POSIX_CHOWN_RESTRICTED, _POSIX_NO_TRUNC)]];
+
+/**
+ * The realtime options. Each follows POSIX's rule for an option: -1 means not supported, 0 means `sysconf` tells at
+ * run time, and a positive value means always supported. The definition above gives the value.
+ *
+ * `_POSIX_ASYNCHRONOUS_IO`: asynchronous input and output, by `aio_read`, `aio_write` and their kin.
+ *
+ * `_POSIX_CLOCK_SELECTION`: choosing the clock of a sleep or a condition variable, by `clock_nanosleep` and
+ * `pthread_condattr_setclock`.
+ *
+ * `_POSIX_CPUTIME`: clocks of a process's processor time, from `clock_getcpuclockid`.
+ *
+ * `_POSIX_MESSAGE_PASSING`: message queues, by `mq_open` and its kin.
+ *
+ * `_POSIX_MONOTONIC_CLOCK`: `CLOCK_MONOTONIC`, a clock that never jumps back.
+ *
+ * `_POSIX_PRIORITIZED_IO`: priorities on asynchronous input and output requests.
+ *
+ * `_POSIX_PRIORITY_SCHEDULING`: process priorities and scheduling policies, by `sched_setscheduler` and its kin.
+ *
+ * `_POSIX_REALTIME_SIGNALS`: queued signals with values, by `sigqueue`, and the signals from `SIGRTMIN` to
+ * `SIGRTMAX`.
+ *
+ * `_POSIX_SEMAPHORES`: semaphores, by `sem_open`, `sem_init` and their kin.
+ *
+ * `_POSIX_SHARED_MEMORY_OBJECTS`: shared memory objects, by `shm_open`.
+ *
+ * `_POSIX_SPORADIC_SERVER`: the sporadic server scheduling policy, `SCHED_SPORADIC`, for processes.
+ *
+ * `_POSIX_SYNCHRONIZED_IO`: synchronized input and output, by `fdatasync` and the `O_DSYNC` and `O_SYNC` flags.
+ *
+ * `_POSIX_TIMEOUTS`: waits with a time limit, such as `pthread_mutex_timedlock` and `sem_timedwait`.
+ *
+ * `_POSIX_TIMERS`: clocks and timers, by `clock_gettime`, `timer_create` and their kin.
+ *
+ * See: POSIX `<unistd.h>`.
+ */
+[[doc(_POSIX_ASYNCHRONOUS_IO, _POSIX_CLOCK_SELECTION, _POSIX_CPUTIME, _POSIX_MESSAGE_PASSING, _POSIX_MONOTONIC_CLOCK,
+    _POSIX_PRIORITIZED_IO, _POSIX_PRIORITY_SCHEDULING, _POSIX_REALTIME_SIGNALS, _POSIX_SEMAPHORES,
+    _POSIX_SHARED_MEMORY_OBJECTS, _POSIX_SPORADIC_SERVER, _POSIX_SYNCHRONIZED_IO, _POSIX_TIMEOUTS, _POSIX_TIMERS)]];
+
+/**
+ * The options of threads. Each follows POSIX's rule for an option: -1 means not supported, 0 means `sysconf` tells
+ * at run time, and a positive value means always supported. The definition above gives the value.
+ *
+ * `_POSIX_BARRIERS`: barriers, by `pthread_barrier_init` and its kin.
+ *
+ * `_POSIX_READER_WRITER_LOCKS`: read-write locks, by `pthread_rwlock_init` and its kin.
+ *
+ * `_POSIX_SPIN_LOCKS`: spin locks, by `pthread_spin_init` and its kin.
+ *
+ * `_POSIX_THREADS`: threads, by `pthread_create` and the rest of `pthread.h`.
+ *
+ * `_POSIX_THREAD_ATTR_STACKADDR`: giving a thread a stack of the caller's, by `pthread_attr_setstack`.
+ *
+ * `_POSIX_THREAD_ATTR_STACKSIZE`: choosing the size of a thread's stack, by `pthread_attr_setstacksize`.
+ *
+ * `_POSIX_THREAD_CPUTIME`: clocks of a thread's processor time, from `pthread_getcpuclockid`.
+ *
+ * `_POSIX_THREAD_PRIORITY_SCHEDULING`: thread priorities and scheduling policies, by `pthread_setschedparam`.
+ *
+ * `_POSIX_THREAD_PRIO_INHERIT`: mutexes that raise their owner to the priority of the highest thread waiting.
+ *
+ * `_POSIX_THREAD_PRIO_PROTECT`: mutexes that raise their owner to a priority ceiling set on the mutex.
+ *
+ * `_POSIX_THREAD_PROCESS_SHARED`: mutexes, condition variables and other objects shared between processes.
+ *
+ * `_POSIX_THREAD_ROBUST_PRIO_INHERIT`: robust mutexes, which report an owner's death, with priority inheritance.
+ *
+ * `_POSIX_THREAD_ROBUST_PRIO_PROTECT`: robust mutexes with a priority ceiling.
+ *
+ * `_POSIX_THREAD_SAFE_FUNCTIONS`: the thread-safe functions, such as `strtok_r`, and `flockfile` for streams.
+ *
+ * `_POSIX_THREAD_SPORADIC_SERVER`: the sporadic server scheduling policy, `SCHED_SPORADIC`, for threads.
+ *
+ * See: POSIX `<unistd.h>`.
+ */
+[[doc(_POSIX_BARRIERS, _POSIX_READER_WRITER_LOCKS, _POSIX_SPIN_LOCKS, _POSIX_THREADS, _POSIX_THREAD_ATTR_STACKADDR,
+    _POSIX_THREAD_ATTR_STACKSIZE, _POSIX_THREAD_CPUTIME, _POSIX_THREAD_PRIORITY_SCHEDULING, _POSIX_THREAD_PRIO_INHERIT,
+    _POSIX_THREAD_PRIO_PROTECT, _POSIX_THREAD_PROCESS_SHARED, _POSIX_THREAD_ROBUST_PRIO_INHERIT,
+    _POSIX_THREAD_ROBUST_PRIO_PROTECT, _POSIX_THREAD_SAFE_FUNCTIONS, _POSIX_THREAD_SPORADIC_SERVER)]];
+
+/**
+ * Whether the system offers the programming environments with 32-bit `int`, `long` and pointers: 1 for always, -1
+ * for never. Where one is not defined, `sysconf` tells at run time, with `_SC_V7_ILP32_OFF32` or
+ * `_SC_V7_ILP32_OFFBIG`.
+ *
+ * `_POSIX_V7_ILP32_OFF32`: the environment with a 32-bit `off_t`.
+ *
+ * `_POSIX_V7_ILP32_OFFBIG`: the environment with an `off_t` of at least 64 bits.
+ *
+ * glibc 2.39 declares them on AArch64 and RISC-V 64, not on x86-64. Cove cannot tell what another C library declares.
+ *
+ * See: POSIX `<unistd.h>`.
+ */
+[[doc(_POSIX_V7_ILP32_OFF32, _POSIX_V7_ILP32_OFFBIG), optional]];
+
+/**
+ * Whether the system offers the programming environments with a 32-bit `int` and wide `long`, pointers and `off_t`:
+ * 1 for always, -1 for never. Where one is not defined, `sysconf` tells at run time, with `_SC_V7_LP64_OFF64` or
+ * `_SC_V7_LPBIG_OFFBIG`.
+ *
+ * `_POSIX_V7_LP64_OFF64`: the environment with 64-bit `long`, pointers and `off_t`.
+ *
+ * `_POSIX_V7_LPBIG_OFFBIG`: the environment with `long`, pointers and `off_t` of at least 64 bits.
+ *
+ * See: POSIX `<unistd.h>`.
+ */
+[[doc(_POSIX_V7_LP64_OFF64, _POSIX_V7_LPBIG_OFFBIG)]];
+
+/**
+ * The value that turns off a special character of a terminal. Store it in an element of a `struct termios`'s `c_cc`,
+ * such as the one for `VINTR`, and the terminal no longer treats that character as special.
+ *
+ * See: POSIX `<unistd.h>`.
+ */
+[[doc(_POSIX_VDISABLE)]];
+
+/**
+ * The editions of the standards that the C library and the system follow.
+ *
+ * `_POSIX_VERSION`: the edition of POSIX.1, the system interfaces, as a `long` constant of its year and month.
+ *
+ * `_POSIX2_VERSION`: the edition of POSIX's shell and utilities, in the same form.
+ *
+ * `_XOPEN_VERSION`: the issue of the X/Open System Interfaces, as an `int` constant.
+ *
+ * The values depend on the feature-test macros. Under Cove's default flags, glibc 2.39 gives the edition of
+ * POSIX.1-2008, and Issue 7 for X/Open. Under strict C23, `--cflag -U_DEFAULT_SOURCE`, it gives older editions. Cove
+ * cannot tell what another C library gives.
+ *
+ * See: POSIX `<unistd.h>`.
+ */
+[[doc(_POSIX_VERSION, _POSIX2_VERSION, _XOPEN_VERSION)]];
+
+/**
+ * The values of `sysconf`'s `name` that POSIX defines. A limit's name asks for the running system's value of that
+ * limit; one without a bound gives -1 and leaves `errno` unchanged. An option's name asks whether the option is
+ * supported: -1 for no, a positive value for yes.
+ *
+ * `_SC_AIO_LISTIO_MAX`: the most requests that one `lio_listio` call takes.
+ *
+ * `_SC_AIO_MAX`: the most asynchronous input and output requests that may be outstanding at once.
+ *
+ * `_SC_AIO_PRIO_DELTA_MAX`: how far below its own priority a process may lower an asynchronous request.
+ *
+ * `_SC_ARG_MAX`: the most bytes of arguments and environment that an `exec` function takes.
+ *
+ * `_SC_ATEXIT_MAX`: the most functions that `atexit` registers.
+ *
+ * `_SC_BC_BASE_MAX`, `_SC_BC_DIM_MAX`, `_SC_BC_SCALE_MAX` and `_SC_BC_STRING_MAX`: the limits of `bc`: its largest
+ * output base, the elements of an array, its largest scale and the bytes of a string.
+ *
+ * `_SC_CHILD_MAX`: the most processes that one real user ID may have at once.
+ *
+ * `_SC_CLK_TCK`: the ticks per second of the clock that `times` counts in.
+ *
+ * `_SC_COLL_WEIGHTS_MAX`: the weights that a collation element of a locale may have.
+ *
+ * `_SC_DELAYTIMER_MAX`: the most expiries that a timer counts for `timer_getoverrun`.
+ *
+ * `_SC_EXPR_NEST_MAX`: how deep `expr` may nest parentheses.
+ *
+ * `_SC_GETGR_R_SIZE_MAX`: a size to start with for the buffer of `getgrgid_r` and `getgrnam_r`.
+ *
+ * `_SC_GETPW_R_SIZE_MAX`: a size to start with for the buffer of `getpwuid_r` and `getpwnam_r`.
+ *
+ * `_SC_HOST_NAME_MAX`: the bytes of the longest host name that `gethostname` gives, without its null byte.
+ *
+ * `_SC_IOV_MAX`: the most buffers that one `readv` or `writev` call takes.
+ *
+ * `_SC_LINE_MAX`: the bytes of an input line that a text utility reads, its newline included.
+ *
+ * `_SC_LOGIN_NAME_MAX`: the bytes of the longest login name, its null byte included.
+ *
+ * `_SC_MQ_OPEN_MAX`: the most message queues that one process may have open.
+ *
+ * `_SC_MQ_PRIO_MAX`: the number of priorities that a message may have.
+ *
+ * `_SC_NGROUPS_MAX`: the most supplementary group IDs that a process may have.
+ *
+ * `_SC_NPROCESSORS_CONF`: the processors that the system has configured.
+ *
+ * `_SC_NPROCESSORS_ONLN`: the processors that are online now, which may be fewer.
+ *
+ * `_SC_OPEN_MAX`: one more than the largest descriptor that the process may open.
+ *
+ * `_SC_PAGESIZE` and `_SC_PAGE_SIZE`: the bytes of a memory page, the unit in which `mmap` and `mprotect` work.
+ *
+ * `_SC_RE_DUP_MAX`: the largest count in an interval of a regular expression, as in `a{1,5}`.
+ *
+ * `_SC_RTSIG_MAX`: the number of realtime signals, from `SIGRTMIN` to `SIGRTMAX`.
+ *
+ * `_SC_SEM_NSEMS_MAX`: the most semaphores that one process may have.
+ *
+ * `_SC_SEM_VALUE_MAX`: the largest value of a semaphore.
+ *
+ * `_SC_SIGQUEUE_MAX`: the most signals that a process may have sent with `sigqueue` and not yet delivered.
+ *
+ * `_SC_SS_REPL_MAX`: the most replenishments that the sporadic server policy keeps pending at once.
+ *
+ * `_SC_STREAM_MAX`: the most streams that one process may have open at once.
+ *
+ * `_SC_SYMLOOP_MAX`: the most symbolic links that the resolution of one path follows.
+ *
+ * `_SC_THREAD_DESTRUCTOR_ITERATIONS`: how often a thread's exit runs the destructors of its thread-specific data
+ * again when they set new values.
+ *
+ * `_SC_THREAD_KEYS_MAX`: the most keys of thread-specific data that a process may create.
+ *
+ * `_SC_THREAD_STACK_MIN`: the smallest stack, in bytes, that a thread may be given.
+ *
+ * `_SC_THREAD_THREADS_MAX`: the most threads that one process may create.
+ *
+ * `_SC_TIMER_MAX`: the most timers that one process may have.
+ *
+ * `_SC_TTY_NAME_MAX`: the bytes of the longest terminal device name, its null byte included.
+ *
+ * `_SC_TZNAME_MAX`: the bytes of the longest name of a time zone, such as `CET`.
+ *
+ * The options' names ask for the option macro of the same name, with `_POSIX_` in place of `_SC_`, `_POSIX2_` in
+ * place of `_SC_2_`, and `_XOPEN_` in place of `_SC_XOPEN_`. `_SC_THREADS` asks for `_POSIX_THREADS`, for example.
+ * `_SC_VERSION`, `_SC_2_VERSION` and `_SC_XOPEN_VERSION` give the editions, as `_POSIX_VERSION` and its kin do.
+ *
+ * `_SC_ADVISORY_INFO`, `_SC_FSYNC`, `_SC_IPV6`, `_SC_JOB_CONTROL`, `_SC_MAPPED_FILES`, `_SC_MEMLOCK`,
+ * `_SC_MEMLOCK_RANGE`, `_SC_MEMORY_PROTECTION`, `_SC_RAW_SOCKETS`, `_SC_REGEXP`, `_SC_SAVED_IDS`, `_SC_SHELL`,
+ * `_SC_SPAWN` and `_SC_TYPED_MEMORY_OBJECTS`: the options of a process, of files and of memory.
+ *
+ * `_SC_ASYNCHRONOUS_IO`, `_SC_CLOCK_SELECTION`, `_SC_CPUTIME`, `_SC_MESSAGE_PASSING`, `_SC_MONOTONIC_CLOCK`,
+ * `_SC_PRIORITIZED_IO`, `_SC_PRIORITY_SCHEDULING`, `_SC_REALTIME_SIGNALS`, `_SC_SEMAPHORES`,
+ * `_SC_SHARED_MEMORY_OBJECTS`, `_SC_SPORADIC_SERVER`, `_SC_SYNCHRONIZED_IO`, `_SC_TIMEOUTS` and `_SC_TIMERS`: the
+ * realtime options.
+ *
+ * `_SC_BARRIERS`, `_SC_READER_WRITER_LOCKS`, `_SC_SPIN_LOCKS`, `_SC_THREADS` and the `_SC_THREAD_` names other than
+ * the four limits above: the options of threads.
+ *
+ * `_SC_2_C_BIND`, `_SC_2_C_DEV`, `_SC_2_CHAR_TERM`, `_SC_2_LOCALEDEF` and `_SC_2_SW_DEV`: the options of POSIX's
+ * utilities. `_SC_2_FORT_RUN` asks for the FORTRAN runtime utilities, and `_SC_2_UPE` for the user portability
+ * utilities, such as `vi`; glibc defines no macro for these two.
+ *
+ * `_SC_XOPEN_ENH_I18N`, `_SC_XOPEN_REALTIME`, `_SC_XOPEN_REALTIME_THREADS`, `_SC_XOPEN_SHM` and `_SC_XOPEN_UNIX`:
+ * the X/Open options. `_SC_XOPEN_CRYPT` asks for the encryption functions, such as `crypt`; glibc defines no macro
+ * for it.
+ *
+ * `_SC_V7_ILP32_OFF32`, `_SC_V7_ILP32_OFFBIG`, `_SC_V7_LP64_OFF64` and `_SC_V7_LPBIG_OFFBIG`: whether the system
+ * offers each programming environment, as `_POSIX_V7_ILP32_OFF32` and its kin say.
+ *
+ * See: POSIX `sysconf`.
+ */
+[[doc(_SC_AIO_LISTIO_MAX, _SC_AIO_MAX, _SC_AIO_PRIO_DELTA_MAX, _SC_ARG_MAX, _SC_ATEXIT_MAX, _SC_BC_BASE_MAX,
+    _SC_BC_DIM_MAX, _SC_BC_SCALE_MAX, _SC_BC_STRING_MAX, _SC_CHILD_MAX, _SC_CLK_TCK, _SC_COLL_WEIGHTS_MAX,
+    _SC_DELAYTIMER_MAX, _SC_EXPR_NEST_MAX, _SC_GETGR_R_SIZE_MAX, _SC_GETPW_R_SIZE_MAX, _SC_HOST_NAME_MAX, _SC_IOV_MAX,
+    _SC_LINE_MAX, _SC_LOGIN_NAME_MAX, _SC_MQ_OPEN_MAX, _SC_MQ_PRIO_MAX, _SC_NGROUPS_MAX, _SC_NPROCESSORS_CONF,
+    _SC_NPROCESSORS_ONLN, _SC_OPEN_MAX, _SC_PAGESIZE, _SC_PAGE_SIZE, _SC_RE_DUP_MAX, _SC_RTSIG_MAX, _SC_SEM_NSEMS_MAX,
+    _SC_SEM_VALUE_MAX, _SC_SIGQUEUE_MAX, _SC_SS_REPL_MAX, _SC_STREAM_MAX, _SC_SYMLOOP_MAX,
+    _SC_THREAD_DESTRUCTOR_ITERATIONS, _SC_THREAD_KEYS_MAX, _SC_THREAD_STACK_MIN, _SC_THREAD_THREADS_MAX,
+    _SC_TIMER_MAX, _SC_TTY_NAME_MAX, _SC_TZNAME_MAX, _SC_ADVISORY_INFO, _SC_FSYNC, _SC_IPV6, _SC_JOB_CONTROL,
+    _SC_MAPPED_FILES, _SC_MEMLOCK, _SC_MEMLOCK_RANGE, _SC_MEMORY_PROTECTION, _SC_RAW_SOCKETS, _SC_REGEXP,
+    _SC_SAVED_IDS, _SC_SHELL, _SC_SPAWN, _SC_TYPED_MEMORY_OBJECTS, _SC_ASYNCHRONOUS_IO, _SC_CLOCK_SELECTION,
+    _SC_CPUTIME, _SC_MESSAGE_PASSING, _SC_MONOTONIC_CLOCK, _SC_PRIORITIZED_IO, _SC_PRIORITY_SCHEDULING,
+    _SC_REALTIME_SIGNALS, _SC_SEMAPHORES, _SC_SHARED_MEMORY_OBJECTS, _SC_SPORADIC_SERVER, _SC_SYNCHRONIZED_IO,
+    _SC_TIMEOUTS, _SC_TIMERS, _SC_BARRIERS, _SC_READER_WRITER_LOCKS, _SC_SPIN_LOCKS, _SC_THREADS,
+    _SC_THREAD_ATTR_STACKADDR, _SC_THREAD_ATTR_STACKSIZE, _SC_THREAD_CPUTIME, _SC_THREAD_PRIORITY_SCHEDULING,
+    _SC_THREAD_PRIO_INHERIT, _SC_THREAD_PRIO_PROTECT, _SC_THREAD_PROCESS_SHARED, _SC_THREAD_ROBUST_PRIO_INHERIT,
+    _SC_THREAD_ROBUST_PRIO_PROTECT, _SC_THREAD_SAFE_FUNCTIONS, _SC_THREAD_SPORADIC_SERVER, _SC_2_C_BIND, _SC_2_C_DEV,
+    _SC_2_CHAR_TERM, _SC_2_FORT_RUN, _SC_2_LOCALEDEF, _SC_2_SW_DEV, _SC_2_UPE, _SC_XOPEN_CRYPT, _SC_XOPEN_ENH_I18N,
+    _SC_XOPEN_REALTIME, _SC_XOPEN_REALTIME_THREADS, _SC_XOPEN_SHM, _SC_XOPEN_UNIX, _SC_VERSION, _SC_2_VERSION,
+    _SC_XOPEN_VERSION, _SC_V7_ILP32_OFF32, _SC_V7_ILP32_OFFBIG, _SC_V7_LP64_OFF64, _SC_V7_LPBIG_OFFBIG)]];
+
+/**
+ * The X/Open options. Each is supported when its macro is defined, to any value but -1.
+ *
+ * `_XOPEN_ENH_I18N`: the enhanced internationalization functions, such as those of `wchar.h` and `iconv.h`.
+ *
+ * `_XOPEN_REALTIME`: the X/Open realtime option group, which gathers the realtime options of processes.
+ *
+ * `_XOPEN_REALTIME_THREADS`: the X/Open realtime threads option group, which gathers those of threads.
+ *
+ * `_XOPEN_SHM`: System V's shared memory, by `shmget` and its kin.
+ *
+ * `_XOPEN_UNIX`: the X/Open System Interfaces, POSIX's XSI option, which the Single UNIX Specification requires.
+ *
+ * See: POSIX `<unistd.h>`.
+ */
+[[doc(_XOPEN_ENH_I18N, _XOPEN_REALTIME, _XOPEN_REALTIME_THREADS, _XOPEN_SHM, _XOPEN_UNIX)]];
+
+/**
+ * BSD's old names for the values of `lseek`'s `whence`.
+ *
+ * `L_SET`: the same as `SEEK_SET`.
+ *
+ * `L_INCR`: the same as `SEEK_CUR`.
+ *
+ * `L_XTND`: the same as `SEEK_END`.
+ *
+ * See: glibc's `unistd.h`.
+ */
+[[doc(L_SET, L_INCR, L_XTND)]];
+
+/**
+ * The values of `confstr`'s `name` that name the C library itself, glibc's own.
+ *
+ * `_CS_GNU_LIBC_VERSION`: the name and version of the C library, such as `glibc 2.39`.
+ *
+ * `_CS_GNU_LIBPTHREAD_VERSION`: the name and version of the threads library, which glibc now holds itself.
+ *
+ * See: Linux `confstr(3)`.
+ */
+[[doc(_CS_GNU_LIBC_VERSION, _CS_GNU_LIBPTHREAD_VERSION)]];
+
+/**
+ * Values of `confstr`'s `name` for the large-file interfaces. Each asks for a string of options or libraries.
+ *
+ * `_CS_LFS_CFLAGS`, `_CS_LFS_LDFLAGS` and `_CS_LFS_LIBS`: the C compiler's options, the linker's options and the
+ * libraries that give a program a 64-bit `off_t` through the usual names, such as `lseek`.
+ *
+ * `_CS_LFS64_CFLAGS`, `_CS_LFS64_LDFLAGS` and `_CS_LFS64_LIBS`: the same for a program that calls the `64` names,
+ * such as `lseek64`.
+ *
+ * `_CS_LFS_LINTFLAGS` and `_CS_LFS64_LINTFLAGS`: the options of the `lint` checker for the two kinds of program.
+ *
+ * See: glibc's `bits/confname.h`.
+ */
+[[doc(_CS_LFS_CFLAGS, _CS_LFS_LDFLAGS, _CS_LFS_LIBS, _CS_LFS_LINTFLAGS, _CS_LFS64_CFLAGS, _CS_LFS64_LDFLAGS,
+    _CS_LFS64_LIBS, _CS_LFS64_LINTFLAGS)]];
+
+/**
+ * The options of the `lint` checker for each programming environment of POSIX.1-2008, which POSIX itself does not
+ * define. The environment is the one that `_CS_POSIX_V7_ILP32_OFF32_CFLAGS` and its kin name.
+ *
+ * See: glibc's `bits/confname.h`.
+ */
+[[doc(_CS_POSIX_V7_ILP32_OFF32_LINTFLAGS, _CS_POSIX_V7_ILP32_OFFBIG_LINTFLAGS, _CS_POSIX_V7_LP64_OFF64_LINTFLAGS,
+    _CS_POSIX_V7_LPBIG_OFFBIG_LINTFLAGS)]];
+
+/**
+ * The values of `confstr`'s `name` for the programming environments of older editions: POSIX.1-2001's, named
+ * `_CS_POSIX_V6_`, and X/Open's of 1998, named `_CS_XBS5_`. Each works as the name of POSIX.1-2008 that ends the same
+ * way does, such as `_CS_POSIX_V7_LP64_OFF64_CFLAGS`. A `_LINTFLAGS` name gives the options of the `lint` checker.
+ *
+ * See: glibc's `bits/confname.h`.
+ */
+[[doc(_CS_POSIX_V6_ILP32_OFF32_CFLAGS, _CS_POSIX_V6_ILP32_OFF32_LDFLAGS, _CS_POSIX_V6_ILP32_OFF32_LIBS,
+    _CS_POSIX_V6_ILP32_OFF32_LINTFLAGS, _CS_POSIX_V6_ILP32_OFFBIG_CFLAGS, _CS_POSIX_V6_ILP32_OFFBIG_LDFLAGS,
+    _CS_POSIX_V6_ILP32_OFFBIG_LIBS, _CS_POSIX_V6_ILP32_OFFBIG_LINTFLAGS, _CS_POSIX_V6_LP64_OFF64_CFLAGS,
+    _CS_POSIX_V6_LP64_OFF64_LDFLAGS, _CS_POSIX_V6_LP64_OFF64_LIBS, _CS_POSIX_V6_LP64_OFF64_LINTFLAGS,
+    _CS_POSIX_V6_LPBIG_OFFBIG_CFLAGS, _CS_POSIX_V6_LPBIG_OFFBIG_LDFLAGS, _CS_POSIX_V6_LPBIG_OFFBIG_LIBS,
+    _CS_POSIX_V6_LPBIG_OFFBIG_LINTFLAGS, _CS_XBS5_ILP32_OFF32_CFLAGS, _CS_XBS5_ILP32_OFF32_LDFLAGS,
+    _CS_XBS5_ILP32_OFF32_LIBS, _CS_XBS5_ILP32_OFF32_LINTFLAGS, _CS_XBS5_ILP32_OFFBIG_CFLAGS,
+    _CS_XBS5_ILP32_OFFBIG_LDFLAGS, _CS_XBS5_ILP32_OFFBIG_LIBS, _CS_XBS5_ILP32_OFFBIG_LINTFLAGS,
+    _CS_XBS5_LP64_OFF64_CFLAGS, _CS_XBS5_LP64_OFF64_LDFLAGS, _CS_XBS5_LP64_OFF64_LIBS, _CS_XBS5_LP64_OFF64_LINTFLAGS,
+    _CS_XBS5_LPBIG_OFFBIG_CFLAGS, _CS_XBS5_LPBIG_OFFBIG_LDFLAGS, _CS_XBS5_LPBIG_OFFBIG_LIBS,
+    _CS_XBS5_LPBIG_OFFBIG_LINTFLAGS)]];
+
+/**
+ * Values of `confstr`'s `name` that list programming environments, under glibc's names.
+ *
+ * `_CS_V7_WIDTH_RESTRICTED_ENVS`: the same as `_CS_POSIX_V7_WIDTH_RESTRICTED_ENVS`.
+ *
+ * `_CS_V6_WIDTH_RESTRICTED_ENVS` and `_CS_POSIX_V6_WIDTH_RESTRICTED_ENVS`: the same list, for the environments of
+ * POSIX.1-2001.
+ *
+ * `_CS_V5_WIDTH_RESTRICTED_ENVS` and `_CS_POSIX_V5_WIDTH_RESTRICTED_ENVS`: the same list, for X/Open's environments
+ * of 1998.
+ *
+ * `_CS_V6_ENV`: the environment variables that give POSIX.1-2001's conforming environment, as `_CS_V7_ENV` does for
+ * POSIX.1-2008.
+ *
+ * See: glibc's `bits/confname.h`.
+ */
+[[doc(_CS_V7_WIDTH_RESTRICTED_ENVS, _CS_V6_WIDTH_RESTRICTED_ENVS, _CS_POSIX_V6_WIDTH_RESTRICTED_ENVS,
+    _CS_V5_WIDTH_RESTRICTED_ENVS, _CS_POSIX_V5_WIDTH_RESTRICTED_ENVS, _CS_V6_ENV)]];
+
+/**
+ * The options of the Large File Summit's interfaces, which handle files whose offsets need more than 32 bits. Each
+ * is supported when its macro is defined.
+ *
+ * `_LFS_LARGEFILE`: the usual functions, such as `lseek`, handle such files where `off_t` is 64 bits wide.
+ *
+ * `_LFS_ASYNCHRONOUS_IO`: the same for asynchronous input and output, such as `aio_read`.
+ *
+ * `_LFS64_LARGEFILE`: the `64` functions and types, such as `lseek64` and `off64_t`, exist. `_LARGEFILE64_SOURCE` or
+ * `_GNU_SOURCE` declares them.
+ *
+ * `_LFS64_ASYNCHRONOUS_IO`: the `64` functions of asynchronous input and output, such as `aio_read64`, exist.
+ *
+ * `_LFS64_STDIO`: the stream functions with 64-bit offsets, such as `fopen64` and `fseeko64`, exist.
+ *
+ * See: glibc's `bits/posix_opt.h`.
+ */
+[[doc(_LFS_LARGEFILE, _LFS_ASYNCHRONOUS_IO, _LFS64_LARGEFILE, _LFS64_ASYNCHRONOUS_IO, _LFS64_STDIO)]];
+
+/**
+ * The value of `pathconf`'s `name` that asks for the largest buffer of a socket. It is glibc's name, which
+ * POSIX.1-2024 does not define.
+ *
+ * See: glibc's `bits/confname.h`.
+ */
+[[doc(_PC_SOCK_MAXBUF)]];
+
+/**
+ * Markers of older editions, which glibc keeps for old programs. Each is defined when the system meets that edition.
+ *
+ * `_POSIX2_C_VERSION`: the edition of POSIX.2's C language bindings, which POSIX required until its 2001 edition.
+ *
+ * `_XOPEN_LEGACY`: the legacy interfaces of the Single UNIX Specification are present.
+ *
+ * `_XOPEN_XCU_VERSION`: the issue of X/Open's commands and utilities that the system follows.
+ *
+ * `_XOPEN_XPG2`, `_XOPEN_XPG3` and `_XOPEN_XPG4`: the system meets issues 2, 3 and 4 of the X/Open Portability Guide.
+ *
+ * See: glibc's `unistd.h`.
+ */
+[[doc(_POSIX2_C_VERSION, _XOPEN_LEGACY, _XOPEN_XCU_VERSION, _XOPEN_XPG2, _XOPEN_XPG3, _XOPEN_XPG4)]];
+
+/**
+ * The old name of `_POSIX_THREAD_SAFE_FUNCTIONS`, from a draft of POSIX's threads, with the same meaning: the
+ * thread-safe functions are present.
+ *
+ * See: glibc's `bits/posix_opt.h`.
+ */
+[[doc(_POSIX_REENTRANT_FUNCTIONS)]];
+
+/**
+ * The options of POSIX.1-2008's trace functions, such as `posix_trace_create`, which POSIX.1-2024 no longer defines.
+ * Each follows POSIX's rule for an option: -1 means not supported. glibc has no trace functions.
+ *
+ * `_POSIX_TRACE`: tracing a process's events.
+ *
+ * `_POSIX_TRACE_EVENT_FILTER`: filtering the events a trace records.
+ *
+ * `_POSIX_TRACE_INHERIT`: a child process that inherits its parent's trace.
+ *
+ * `_POSIX_TRACE_LOG`: writing a trace to a log.
+ *
+ * See: glibc's `bits/posix_opt.h`.
+ */
+[[doc(_POSIX_TRACE, _POSIX_TRACE_EVENT_FILTER, _POSIX_TRACE_INHERIT, _POSIX_TRACE_LOG)]];
+
+/**
+ * Whether the system offers the programming environments of older editions with 32-bit `int`, `long` and pointers:
+ * `_POSIX_V6_` for POSIX.1-2001, `_XBS5_` for X/Open's of 1998. Each works as the name of POSIX.1-2008 that ends the
+ * same way does, such as `_POSIX_V7_ILP32_OFF32`: 1 for always, -1 for never.
+ *
+ * glibc 2.39 declares them on AArch64 and RISC-V 64, not on x86-64. Cove cannot tell what another C library declares.
+ *
+ * See: glibc's `bits/environments.h`.
+ */
+[[doc(_POSIX_V6_ILP32_OFF32, _POSIX_V6_ILP32_OFFBIG, _XBS5_ILP32_OFF32, _XBS5_ILP32_OFFBIG), optional]];
+
+/**
+ * Whether the system offers the programming environments of older editions with wide `long`, pointers and `off_t`:
+ * `_POSIX_V6_` for POSIX.1-2001, `_XBS5_` for X/Open's of 1998. Each works as the name of POSIX.1-2008 that ends the
+ * same way does, such as `_POSIX_V7_LP64_OFF64`: 1 for always, -1 for never.
+ *
+ * See: glibc's `bits/environments.h`.
+ */
+[[doc(_POSIX_V6_LP64_OFF64, _POSIX_V6_LPBIG_OFFBIG, _XBS5_LP64_OFF64, _XBS5_LPBIG_OFFBIG)]];
+
+/**
+ * Values of `sysconf`'s `name` for the caches of the processor, glibc's own. Each name holds a level and a cache:
+ * `LEVEL1_ICACHE` and `LEVEL1_DCACHE` for the first level's instruction and data caches, `LEVEL2_CACHE` to
+ * `LEVEL4_CACHE` for the levels beyond. Its end says what it asks:
+ *
+ * `_SIZE`: the cache's size, in bytes.
+ *
+ * `_ASSOC`: its associativity, the places in the cache where a line of memory may go.
+ *
+ * `_LINESIZE`: the size of a cache line, in bytes.
+ *
+ * glibc 2.39 answers as each architecture allows. On x86-64 it reads `cpuid` when the process starts: 0 for a cache an
+ * Intel or AMD processor reports absent, as most have no fourth level, and -1 where it reads nothing: for a processor
+ * maker it does not know, for a Zhaoxin processor's fourth level, and for `_SC_LEVEL1_ICACHE_ASSOC`,
+ * `_SC_LEVEL4_CACHE_ASSOC` and `_SC_LEVEL4_CACHE_LINESIZE`. On AArch64 it gives only the two first-level line sizes,
+ * from the `CTR_EL0` register, which holds the smallest line of all the caches, and 0 for the rest. On RISC-V 64 it
+ * gives the first three levels from what the kernel passes in the auxiliary vector, -1 with `errno` set to `EINVAL`
+ * where the kernel passes nothing, and 0 for the fourth level. Cove cannot tell what another C library gives.
+ *
+ * See: glibc's `bits/confname.h`.
+ */
+[[doc(_SC_LEVEL1_ICACHE_SIZE, _SC_LEVEL1_ICACHE_ASSOC, _SC_LEVEL1_ICACHE_LINESIZE, _SC_LEVEL1_DCACHE_SIZE,
+    _SC_LEVEL1_DCACHE_ASSOC, _SC_LEVEL1_DCACHE_LINESIZE, _SC_LEVEL2_CACHE_SIZE, _SC_LEVEL2_CACHE_ASSOC,
+    _SC_LEVEL2_CACHE_LINESIZE, _SC_LEVEL3_CACHE_SIZE, _SC_LEVEL3_CACHE_ASSOC, _SC_LEVEL3_CACHE_LINESIZE,
+    _SC_LEVEL4_CACHE_SIZE, _SC_LEVEL4_CACHE_ASSOC, _SC_LEVEL4_CACHE_LINESIZE)]];
+
+/**
+ * Values of `sysconf`'s `name` for the machine's memory, glibc's own. Multiply an answer by `sysconf(_SC_PAGESIZE)`
+ * to get bytes.
+ *
+ * `_SC_PHYS_PAGES`: the pages of physical memory.
+ *
+ * `_SC_AVPHYS_PAGES`: the pages of physical memory that are free now.
+ *
+ * See: Linux `sysconf(3)`.
+ */
+[[doc(_SC_PHYS_PAGES, _SC_AVPHYS_PAGES)]];
+
+/**
+ * Values of `sysconf`'s `name` for the stack of a signal handler, which `sigaltstack` installs, glibc's own. The
+ * answers come from the kernel and the processor, so they can differ between machines of one architecture.
+ *
+ * `_SC_MINSIGSTKSZ`: the smallest stack on which the kernel can start a signal handler.
+ *
+ * `_SC_SIGSTKSZ`: a size that suits a usual signal handler, larger than the smallest.
+ *
+ * See: glibc's `bits/confname.h`.
+ */
+[[doc(_SC_MINSIGSTKSZ, _SC_SIGSTKSZ)]];
+
+/**
+ * Values of `sysconf`'s `name` that ask for a constant of `limits.h`, glibc's own. Each gives the value of the
+ * constant whose name is the rest after `_SC_`: `_SC_INT_MAX` gives `INT_MAX`, for example.
+ *
+ * `_SC_CHAR_BIT`, `_SC_CHAR_MAX`, `_SC_CHAR_MIN`, `_SC_SCHAR_MAX`, `_SC_SCHAR_MIN`, `_SC_UCHAR_MAX`, `_SC_SHRT_MAX`,
+ * `_SC_SHRT_MIN`, `_SC_USHRT_MAX`, `_SC_INT_MAX`, `_SC_INT_MIN`, `_SC_UINT_MAX`, `_SC_LONG_BIT`, `_SC_ULONG_MAX`,
+ * `_SC_WORD_BIT`, `_SC_SSIZE_MAX` and `_SC_MB_LEN_MAX`: the limits of C's types. `LONG_BIT` and `WORD_BIT` are the
+ * widths of `long` and `int`.
+ *
+ * `_SC_NZERO`: the nice value that a process starts with, `NZERO`.
+ *
+ * `_SC_NL_ARGMAX`, `_SC_NL_LANGMAX`, `_SC_NL_MSGMAX`, `_SC_NL_NMAX`, `_SC_NL_SETMAX` and `_SC_NL_TEXTMAX`: the limits
+ * of message catalogs and of numbered `printf` arguments, such as `%1$d`.
+ *
+ * `_SC_CHARCLASS_NAME_MAX`: the bytes of a character class's name.
+ *
+ * See: glibc's `bits/confname.h`.
+ */
+[[doc(_SC_CHAR_BIT, _SC_CHAR_MAX, _SC_CHAR_MIN, _SC_SCHAR_MAX, _SC_SCHAR_MIN, _SC_UCHAR_MAX, _SC_SHRT_MAX,
+    _SC_SHRT_MIN, _SC_USHRT_MAX, _SC_INT_MAX, _SC_INT_MIN, _SC_UINT_MAX, _SC_LONG_BIT, _SC_ULONG_MAX, _SC_WORD_BIT,
+    _SC_SSIZE_MAX, _SC_MB_LEN_MAX, _SC_NZERO, _SC_NL_ARGMAX, _SC_NL_LANGMAX, _SC_NL_MSGMAX, _SC_NL_NMAX,
+    _SC_NL_SETMAX, _SC_NL_TEXTMAX, _SC_CHARCLASS_NAME_MAX)]];
+
+/**
+ * Other limits of `sysconf`'s `name`, glibc's own, from older standards and drafts.
+ *
+ * `_SC_EQUIV_CLASS_MAX`: a limit on the equivalence classes of a locale's collation, from a draft of POSIX.2.
+ *
+ * `_SC_PASS_MAX`: the most significant bytes of a password, as `getpass` reads it.
+ *
+ * `_SC_UIO_MAXIOV`: the same as `_SC_IOV_MAX`, under its name from a draft of POSIX's sockets.
+ *
+ * `_SC_T_IOV_MAX`: the most buffers that one call of X/Open's transport interface, XTI, takes.
+ *
+ * See: glibc's `bits/confname.h`.
+ */
+[[doc(_SC_EQUIV_CLASS_MAX, _SC_PASS_MAX, _SC_UIO_MAXIOV, _SC_T_IOV_MAX)]];
+
+/**
+ * Values of `sysconf`'s `name` for options of older editions of POSIX and X/Open, which POSIX.1-2024 does not
+ * define. Each asks whether the option is supported: -1 for no, a positive value for yes.
+ *
+ * `_SC_2_C_VERSION`: the edition of POSIX.2's C language bindings, as `_POSIX2_C_VERSION` gives it.
+ *
+ * `_SC_2_FORT_DEV`: the FORTRAN development utilities.
+ *
+ * `_SC_2_PBS`, `_SC_2_PBS_ACCOUNTING`, `_SC_2_PBS_CHECKPOINT`, `_SC_2_PBS_LOCATE`, `_SC_2_PBS_MESSAGE` and
+ * `_SC_2_PBS_TRACK`: the batch utilities, such as `qsub`, and their parts.
+ *
+ * `_SC_TRACE`, `_SC_TRACE_EVENT_FILTER`, `_SC_TRACE_INHERIT` and `_SC_TRACE_LOG`: the trace options, as
+ * `_POSIX_TRACE` and its kin say.
+ *
+ * `_SC_TRACE_EVENT_NAME_MAX`, `_SC_TRACE_NAME_MAX`, `_SC_TRACE_SYS_MAX` and `_SC_TRACE_USER_EVENT_MAX`: the limits of
+ * those trace functions: the bytes of an event's name and of a trace's name, and the most system and user events.
+ *
+ * `_SC_XOPEN_LEGACY`, `_SC_XOPEN_XCU_VERSION`, `_SC_XOPEN_XPG2`, `_SC_XOPEN_XPG3` and `_SC_XOPEN_XPG4`: the X/Open
+ * markers of the same names with `_XOPEN_` in place of `_SC_XOPEN_`.
+ *
+ * `_SC_XOPEN_STREAMS` and `_SC_STREAMS`: the STREAMS interfaces, such as `putmsg`.
+ *
+ * `_SC_V6_ILP32_OFF32`, `_SC_V6_ILP32_OFFBIG`, `_SC_V6_LP64_OFF64`, `_SC_V6_LPBIG_OFFBIG`, `_SC_XBS5_ILP32_OFF32`,
+ * `_SC_XBS5_ILP32_OFFBIG`, `_SC_XBS5_LP64_OFF64` and `_SC_XBS5_LPBIG_OFFBIG`: whether the system offers each
+ * programming environment of POSIX.1-2001 or of X/Open's of 1998, as `_POSIX_V6_LP64_OFF64` and its kin say.
+ *
+ * See: glibc's `bits/confname.h`.
+ */
+[[doc(_SC_2_C_VERSION, _SC_2_FORT_DEV, _SC_2_PBS, _SC_2_PBS_ACCOUNTING, _SC_2_PBS_CHECKPOINT, _SC_2_PBS_LOCATE,
+    _SC_2_PBS_MESSAGE, _SC_2_PBS_TRACK, _SC_TRACE, _SC_TRACE_EVENT_FILTER, _SC_TRACE_INHERIT, _SC_TRACE_LOG,
+    _SC_TRACE_EVENT_NAME_MAX, _SC_TRACE_NAME_MAX, _SC_TRACE_SYS_MAX, _SC_TRACE_USER_EVENT_MAX, _SC_XOPEN_LEGACY,
+    _SC_XOPEN_XCU_VERSION, _SC_XOPEN_XPG2, _SC_XOPEN_XPG3, _SC_XOPEN_XPG4, _SC_XOPEN_STREAMS, _SC_STREAMS,
+    _SC_V6_ILP32_OFF32, _SC_V6_ILP32_OFFBIG, _SC_V6_LP64_OFF64, _SC_V6_LPBIG_OFFBIG, _SC_XBS5_ILP32_OFF32,
+    _SC_XBS5_ILP32_OFFBIG, _SC_XBS5_LP64_OFF64, _SC_XBS5_LPBIG_OFFBIG)]];
+
+/**
+ * Values of `sysconf`'s `name` for groups of interfaces from POSIX's work on subsets and profiles, glibc's own.
+ * POSIX.1-2024 defines none of them. Each asks whether its group is supported: -1 for no, a positive value for yes.
+ *
+ * `_SC_BASE`: the base group, which the others build on.
+ *
+ * `_SC_C_LANG_SUPPORT` and `_SC_C_LANG_SUPPORT_R`: the C library's functions, and their thread-safe `_r` forms.
+ *
+ * `_SC_DEVICE_IO`, `_SC_DEVICE_SPECIFIC` and `_SC_DEVICE_SPECIFIC_R`: input and output on files and devices, and
+ * the functions of terminals, with their `_r` forms.
+ *
+ * `_SC_FD_MGMT`: managing descriptors, as `dup` and `fcntl` do.
+ *
+ * `_SC_FIFO`: FIFOs, made by `mkfifo`.
+ *
+ * `_SC_FILE_ATTRIBUTES`: changing a file's mode, owner and times.
+ *
+ * `_SC_FILE_LOCKING`: locking files.
+ *
+ * `_SC_FILE_SYSTEM`: directories and the other operations on the file system.
+ *
+ * `_SC_MULTI_PROCESS`: several processes, made by `fork` and run by the `exec` functions.
+ *
+ * `_SC_NETWORKING`: networking interfaces.
+ *
+ * `_SC_PIPE`: pipes.
+ *
+ * `_SC_REGEX_VERSION`: the regular expressions of that group.
+ *
+ * `_SC_SIGNALS`: signals.
+ *
+ * `_SC_SINGLE_PROCESS`: the operations of a single process, such as `sysconf` and `uname`.
+ *
+ * `_SC_SYSTEM_DATABASE` and `_SC_SYSTEM_DATABASE_R`: the user and group databases, and the thread-safe forms
+ * of their functions.
+ *
+ * `_SC_USER_GROUPS` and `_SC_USER_GROUPS_R`: the IDs of users and groups, and the thread-safe forms of their
+ * functions.
+ *
+ * See: glibc's `bits/confname.h`.
+ */
+[[doc(_SC_BASE, _SC_C_LANG_SUPPORT, _SC_C_LANG_SUPPORT_R, _SC_DEVICE_IO, _SC_DEVICE_SPECIFIC, _SC_DEVICE_SPECIFIC_R,
+    _SC_FD_MGMT, _SC_FIFO, _SC_FILE_ATTRIBUTES, _SC_FILE_LOCKING, _SC_FILE_SYSTEM, _SC_MULTI_PROCESS, _SC_NETWORKING,
+    _SC_PIPE, _SC_REGEX_VERSION, _SC_SIGNALS, _SC_SINGLE_PROCESS, _SC_SYSTEM_DATABASE, _SC_SYSTEM_DATABASE_R,
+    _SC_USER_GROUPS, _SC_USER_GROUPS_R)]];
+
+/**
+ * Values of `sysconf`'s `name` for the protocol-independent interfaces of a draft of POSIX's networking, glibc's own.
+ * Each asks whether its interfaces are supported: -1 for no, a positive value for yes.
+ *
+ * `_SC_PII`: the protocol-independent interfaces as a whole.
+ *
+ * `_SC_PII_SOCKET` and `_SC_PII_XTI`: their sockets interface and their XTI interface.
+ *
+ * `_SC_PII_INTERNET`, `_SC_PII_INTERNET_STREAM` and `_SC_PII_INTERNET_DGRAM`: the Internet protocols, and their
+ * stream and datagram kinds.
+ *
+ * `_SC_PII_OSI`, `_SC_PII_OSI_COTS`, `_SC_PII_OSI_CLTS` and `_SC_PII_OSI_M`: the OSI protocols, their services with
+ * and without connections, and their minimal set.
+ *
+ * See: glibc's `bits/confname.h`.
+ */
+[[doc(_SC_PII, _SC_PII_SOCKET, _SC_PII_XTI, _SC_PII_INTERNET, _SC_PII_INTERNET_STREAM, _SC_PII_INTERNET_DGRAM,
+    _SC_PII_OSI, _SC_PII_OSI_COTS, _SC_PII_OSI_CLTS, _SC_PII_OSI_M)]];
+
+/**
+ * Values of `sysconf`'s `name` that ask whether `poll` and `select` exist, glibc's own: -1 for no, a positive value
+ * for yes.
+ *
+ * `_SC_POLL`: `poll`.
+ *
+ * `_SC_SELECT`: `select`.
+ *
+ * See: glibc's `bits/confname.h`.
+ */
+[[doc(_SC_POLL, _SC_SELECT)]];

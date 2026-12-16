@@ -352,6 +352,32 @@ prints 'lens.cove:9:12: in main: struct other o = { 2 };' q refs lens.cove:9:12 
 prints './lens.h:2:1: property struct sized.len: LENS
 ./lens.h:2:1: property struct other.len: LENS
 ./lens.h:2:1: function len: LENS' q def len lens.cove
+# A member that an object-like macro replaces, as glibc's `st_mtime`, is a use of the macro: show and refs, at that use
+# or by its name, answer for the macro, with the text its doc statement gives the bare name (spec 2.8).
+printf 'struct when { struct { long sec; } at; };\n#define stamp at.sec\n' >mm.h
+cat >stamp.cove <<'COVE'
+import c "mm.h";
+
+[[doc(stamp)]];  // The seconds.
+
+long seconds(struct when *w) {
+    return w.stamp;
+}
+COVE
+for subject in stamp.cove:6:14 stamp; do
+    prints './mm.h:2:9: macro stamp: #define stamp at.sec
+    2 | #define stamp at.sec
+Documented for `stamp` (stamp.cove:3):
+    3 | [[doc(stamp)]];  // The seconds.' q show "$subject" stamp.cove
+    prints 'stamp.cove:3:7: [[doc(stamp)]];  // The seconds.
+stamp.cove:6:14: in seconds: return w.stamp;' q refs "$subject" stamp.cove
+done
+# Such a macro whose member points to a function, as glibc's `sa_handler`, is called through, as a pointer is.
+printf 'struct act { union { void (*fn)(int); } u; };\n#define handler u.fn\n' >act.h
+printf 'import c "act.h";\n\nvoid fire(struct act *a) {\n    a.handler(1);\n}\n' >act.cove
+prints 'act.cove:3:6: function fire: void fire(struct act *a)
+  ./act.h:2:9: macro handler: calls through it on line 4: the functions it points to are not followed' \
+    q callees fire act.cove
 # A variable whose address is taken, as no function is, has no callers.
 printf 'int counter;\n\nint main() {\n    int *p = &counter;\n\n    return *p;\n}\n' >vars.cove
 prints '(none)' q callers counter vars.cove
