@@ -20,6 +20,9 @@ target file, and the target is unknown, as libclang cannot parse C with the buil
     "$COVE" deps --cflag --target=nonsense
 rm source/group.aarch64.cove
 [[ $("$COVE" deps --cflag --target=nonsense) == *"group (source/group.cove)"* ]]
+# With flags libclang cannot parse, every module's C file fails to parse, as Cove passes -D_DEFAULT_SOURCE, so
+# the build stops before any name is placed.
+fails "cove: error: libclang cannot parse C with the build's C flags" "$COVE" check --cflag --target=nonsense
 
 # A package's compile flags are known only after the pre-pass; when they change the target, the build stops.
 printf 'import c "stdio.h" pkg "x";\n\nint width() { return 8; }\n' >source/group.cove

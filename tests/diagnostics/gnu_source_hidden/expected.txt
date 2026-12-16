@@ -1,0 +1,1 @@
+main.cove:13:12: error: 'pipe2' is not declared (spec 2.4)

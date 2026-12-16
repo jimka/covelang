@@ -111,6 +111,12 @@ constexpr const char *CLANG = COVE_CLANG;
 constexpr const char *C_STANDARD_FLAG = "-std=c2x";
 
 /**
+ * Makes glibc's headers declare POSIX.1-2008's names and its default BSD and System V additions, which `-std=c2x`
+ * hides, but not GNU's (spec 2.4).
+ */
+constexpr const char *DEFAULT_SOURCE_FLAG = "-D_DEFAULT_SOURCE";
+
+/**
  * Silences the warning that a vector of 32 bytes or more passed by value without AVX changes the ABI, which matters
  * only between objects built with different flags, which one build does not mix (spec 7.11).
  */
@@ -554,8 +560,8 @@ std::string cache_home() {
 }
 
 /**
- * Build the compiler command for generated C, with CLANG: `-std=c2x` and `-Wno-psabi`, then the project's flags, the
- * profile's, then the command line's.
+ * Build the compiler command for generated C, with CLANG: `-std=c2x`, `-D_DEFAULT_SOURCE` and `-Wno-psabi`, then the
+ * project's flags, the profile's, then the command line's.
  *
  * @param opts - the command line; its --no-debug-info wins over the profile's `debug_info`.
  * @param profile - the selected profile's settings, debug or release; with `debug_info`, `-g -gdwarf-4
@@ -572,7 +578,8 @@ std::string cache_home() {
  */
 bool make_cc_command(const Options &opts, const cove::Project &project, const cove::Profile &profile,
                      const std::string &c_dir, const cove::Program &program, cove::CcCommand &cmd) {
-    cmd = {.cc = {CLANG}, .cflags = {C_STANDARD_FLAG, PSABI_FLAG, "-I", c_dir}, .ldflags = {BIND_NOW_FLAG}};
+    cmd = {.cc = {CLANG}, .cflags = {C_STANDARD_FLAG, DEFAULT_SOURCE_FLAG, PSABI_FLAG, "-I", c_dir},
+           .ldflags = {BIND_NOW_FLAG}};
 
     // A single file has no cove.project, and its --cflags reach the link, such as -L or -fsanitize=address.
     const std::vector<std::string> &user_ldflags = opts.entry.empty() ? project.ldflags : opts.cflags;

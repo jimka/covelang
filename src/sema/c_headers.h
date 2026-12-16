@@ -370,9 +370,9 @@ public:
      * `program.c_contexts`, `Module::c_context`, `c_file_lines`, `c_own`, `c_exported` and `c_visible` (spec 2.2, 2.4,
      * 2.5), `program.c_macros` and `c_headers_digest`, and the tags of `program.types`. A module's `c_exported` also
      * holds what the import lines its export lines name pass on. What was read is kept in `cove-c-headers.cache`, a
-     * section per C file, which the next run reads instead of the C files whose files did not change. A program with
-     * no `import c` and no `-D` flag never calls libclang. With `program.strict_c_visibility`, a source-root module's
-     * headers make visible only their own declarations and those of their private files (spec 2.4).
+     * section per C file, which the next run reads instead of the C files whose files did not change. With
+     * `program.strict_c_visibility`, a source-root module's headers make visible only their own declarations and those
+     * of their private files (spec 2.4).
      *
      * @returns false after reporting the libclang errors of the first file that has any, or that the cache cannot be
      * written.

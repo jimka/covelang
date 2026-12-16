@@ -130,8 +130,6 @@ has no asserts.
 - One thread at a time uses an arena; one arena per thread is the pattern.
 - `MAP_NORESERVE` makes a large reservation free until it is touched, except with `vm.overcommit_memory = 2`, where
   the kernel counts it and a large `reserve` can fail with `ENOMEM`.
-- With glibc before 2.37, `-std=c2x` hides `MAP_ANONYMOUS`: pass `--cflag -D_DEFAULT_SOURCE`, or add it to
-  `[build] cflags`.
 
 ## std::mem
 

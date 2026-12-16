@@ -1,0 +1,14 @@
+// Cove compiles with -D_DEFAULT_SOURCE and without _GNU_SOURCE: POSIX's clock_gettime, CLOCK_MONOTONIC and O_CLOEXEC
+// are declared, GNU's pipe2 is not (spec 2.4). O_CLOEXEC is used outside the call of pipe2, as Cove reports a call of
+// an undeclared name but not its arguments.
+import c "time.h";
+import c "fcntl.h";
+import c "unistd.h";
+
+int main(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    int flags = O_CLOEXEC;
+    int fds[2];
+    return pipe2(fds, flags);
+}

@@ -46,7 +46,6 @@ The guide is [std](../std/README.md).
 - [`std::ops`](std/ops.md)
 - [`std::ordered`](std/ordered.md)
 - [`std::pool`](std/pool.md)
-- [`std::posix::io`](std/posix/io.md)
 - [`std::posix::mman`](std/posix/mman.md)
 - [`std::posix::signal`](std/posix/signal.md)
 - [`std::posix::stat`](std/posix/stat.md)

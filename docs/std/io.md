@@ -8,9 +8,10 @@ written with `fwrite` and its length (a `FileWriter` drains its buffer with `wri
 listed names: `import std::io;` gives `stdio.h`'s `FILE`, `stdin`, `stdout`, `stderr`, `EOF` and `size_t`, unqualified
 and as `io::name`, `std::error`'s `Error` as `io::Error`, with its methods, `std::string`'s `Writer` as `io::Writer`,
 the type `FileWriter`'s `writer()` returns, its `Str` as `io::Str`, the type `read_line` returns, and `std::io`'s own
-names below as `io::name`: it imports `std::libc::io { FILE, stdin, stdout, stderr, EOF, size_t }`,
-`std::error { Error }`, `std::string { Str, Writer, WriterFunctions }`, `std::slice { Slice }` and, for
-`FileWriter`'s drains, `std::posix::io` and `std::posix::unistd`, passing on none of their names, and passes nine on
+names below as `io::name`: it imports
+`std::libc::io { FILE, stdin, stdout, stderr, EOF, size_t, fileno, flockfile, funlockfile }` (the last three for
+`FileWriter`'s drains), `std::error { Error }`, `std::string { Str, Writer, WriterFunctions }`, `std::slice { Slice }`
+and, for `FileWriter`'s drains, `std::posix::unistd`, passing on none of its names, and passes nine on
 with `export { FILE, stdin, stdout, stderr, EOF, size_t, Error, Writer, Str };` (spec 2.2). The rest of `stdio.h`
 stays in `std::libc::io` and `std::libc`.
 

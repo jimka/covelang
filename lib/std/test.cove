@@ -31,7 +31,6 @@ import std::string { Str };
 import std::ops;
 import std::posix::stat;
 import std::posix::unistd;
-import std::posix::io as posix_io;
 import std::libc::io;
 import std::libc::stdlib;
 import std::libc::string as cstring;
@@ -85,11 +84,8 @@ static thread_local bool unreported;
 /** The results file cove's runner named with `--results`, unbuffered, or null in a direct run. */
 static FILE *results;
 
-/**
- * The process `run` started the test in; a process the test forks writes no `expect` or `returned` record. Of
- * `getpid`'s type, as `unistd.h` declares `pid_t` only beyond `-std=c2x`.
- */
-static typeof(getpid()) main_process;
+/** The process `run` started the test in; a process the test forks writes no `expect` or `returned` record. */
+static pid_t main_process;
 
 /**
  * `mock(f, fake)`: from here to the test's end or `unmock(f)`, each call of `f` calls `fake`. Cove writes the code of
@@ -688,7 +684,7 @@ void expect_abort(Str text) {
     // The stderr stream must write to descriptor 2, as an abort's text goes through it.
     fflush(nullptr);
 
-    if (posix_io::fileno(stderr) != STDERR_FILENO) {
+    if (fileno(stderr) != STDERR_FILENO) {
         misused("expect_abort cannot tell where the test's output stands: "
                 "the stderr stream does not write to descriptor 2");
     }

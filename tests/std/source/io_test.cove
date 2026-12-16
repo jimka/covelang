@@ -11,12 +11,10 @@ import std::error;
 import std::libc::errno;
 import std::libc::io as cio;
 import std::libc::string as cstring;
-import std::posix::io as posix_io;
 import std::posix::unistd;
 import std::string { Str, String, Writer };
 import std::fmt;
 import std::test;
-import posix_streams;
 import c "fcntl.h";
 
 /** A temporary file holding "first\nsecond", 12 bytes, rewound to its start; the test stops if it cannot be made. */
@@ -85,7 +83,7 @@ static void refused(Str path, int32_t code, uint32_t domain) {
 
 /** Whether the descriptor under `file` is closed when the process runs another program. */
 static bool closes_on_exec(io::File *file) {
-    return (fcntl(posix_io::fileno(file), F_GETFD) & FD_CLOEXEC) != 0;
+    return (fcntl(cio::fileno(file), F_GETFD) & FD_CLOEXEC) != 0;
 }
 
 [[test]] void open_file_takes_a_str() {
@@ -523,9 +521,9 @@ static long reached(io::File *file) {
 
 [[test]] void a_file_writer_over_a_stream_with_no_descriptor_writes_through_the_stream() {
     char memory[16] = {};
-    io::File *file = posix_streams::fmemopen(memory, sizeof memory, "w");
+    io::File *file = cio::fmemopen(memory, sizeof memory, "w");
     test::require(file != nullptr);
-    test::equal<int>(posix_io::fileno(file), -1);
+    test::equal<int>(cio::fileno(file), -1);
     char buffer[4];
     io::FileWriter fw = io::FileWriter::make(file, buffer, sizeof buffer);
     test::succeeded(fw.write("abc"));
@@ -556,7 +554,7 @@ static long reached(io::File *file) {
 
 [[test]] void a_file_writer_over_a_full_stream_with_no_descriptor_keeps_the_failure() {
     char memory[4] = {};
-    io::File *file = posix_streams::fmemopen(memory, sizeof memory, "w");
+    io::File *file = cio::fmemopen(memory, sizeof memory, "w");
     test::require(file != nullptr);
     char buffer[4];
     io::FileWriter fw = io::FileWriter::make(file, buffer, sizeof buffer);
@@ -593,7 +591,7 @@ static long reached(io::File *file) {
         test::require(unistd::write(ends[1], "0", 1) == 1);
     }
 
-    io::File *out = posix_streams::fdopen(ends[1], "w");
+    io::File *out = cio::fdopen(ends[1], "w");
     test::require(out != nullptr);
     char buffer[1];
     io::FileWriter fw = io::FileWriter::make(out, buffer, sizeof buffer);
@@ -625,7 +623,7 @@ static long reached(io::File *file) {
 
     // The same through a stream with no descriptor, whose fileno sets errno before the drain's fwrite.
     char memory[16] = {};
-    io::File *stream = posix_streams::fmemopen(memory, sizeof memory, "w");
+    io::File *stream = cio::fmemopen(memory, sizeof memory, "w");
     test::require(stream != nullptr);
     io::FileWriter mw = io::FileWriter::make(stream, buffer, sizeof buffer);
     test::succeeded(mw.write("abcd"));

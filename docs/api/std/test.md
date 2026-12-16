@@ -47,7 +47,7 @@ Values:
 - [`FAILED`](#FAILED) = 0: a failed check: the test goes on
 - [`PASSED`](#PASSED) = 1: a passed check
 
-[lib/std/test.cove:58](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L58)
+[lib/std/test.cove:57](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L57)
 
 ## <a id="FATAL"></a>`FATAL`
 
@@ -57,7 +57,7 @@ FATAL = -1
 
 a failed [`require`](#require) or [`succeeded`](#succeeded): the test stops
 
-[lib/std/test.cove:59](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L59)
+[lib/std/test.cove:58](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L58)
 
 ## <a id="FAILED"></a>`FAILED`
 
@@ -67,7 +67,7 @@ FAILED = 0
 
 a failed check: the test goes on
 
-[lib/std/test.cove:60](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L60)
+[lib/std/test.cove:59](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L59)
 
 ## <a id="PASSED"></a>`PASSED`
 
@@ -77,7 +77,7 @@ PASSED = 1
 
 a passed check
 
-[lib/std/test.cove:61](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L61)
+[lib/std/test.cove:60](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L60)
 
 ## <a id="Case"></a>`Case`
 
@@ -92,7 +92,7 @@ Fields:
 - [`const char *name`](#Case.name): the test's name, `module::function`, which selects it on the command line
 - [`void (*body)()`](#Case.body): the test's function
 
-[lib/std/test.cove:65](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L65)
+[lib/std/test.cove:64](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L64)
 
 ### <a id="Case.name"></a>`Case.name`
 
@@ -102,7 +102,7 @@ const char *name
 
 the test's name, `module::function`, which selects it on the command line
 
-[lib/std/test.cove:66](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L66)
+[lib/std/test.cove:65](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L65)
 
 ### <a id="Case.body"></a>`Case.body`
 
@@ -112,7 +112,7 @@ void (*body)()
 
 the test's function
 
-[lib/std/test.cove:67](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L67)
+[lib/std/test.cove:66](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L66)
 
 ## <a id="mock"></a>`mock`
 
@@ -130,7 +130,7 @@ Parameters:
 Cost:  
 A hook test per call of a mocked function, in debug test builds only.
 
-[lib/std/test.cove:104](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L104)
+[lib/std/test.cove:100](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L100)
 
 ## <a id="unmock"></a>`unmock`
 
@@ -147,7 +147,7 @@ Parameters:
 Cost:  
 One store, of null to `f`'s hook; under `--release`, what [`skip`](#skip) costs.
 
-[lib/std/test.cove:115](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L115)
+[lib/std/test.cove:111](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L111)
 
 ## <a id="report"></a>`report`
 
@@ -174,7 +174,7 @@ A compare. An outcome other than [`PASSED`](#PASSED) adds C's `fflush` of `stdou
 to four `fprintf`s to `stderr` and, after a failed [`succeeded`](#succeeded), what [`error::message`](error.md#message) costs; for [`FATAL`](#FATAL), `_Exit`.
 The C library decides the costs of `fflush`, `fprintf` and `_Exit`.
 
-[lib/std/test.cove:224](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L224)
+[lib/std/test.cove:220](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L220)
 
 ## <a id="check"></a>`check`
 
@@ -195,7 +195,7 @@ Returns:
 Cost:  
 A pass costs one branch.
 
-[lib/std/test.cove:244](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L244)
+[lib/std/test.cove:240](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L240)
 
 ## <a id="require"></a>`require`
 
@@ -216,7 +216,7 @@ Returns:
 Cost:  
 A pass costs one branch.
 
-[lib/std/test.cove:266](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L266)
+[lib/std/test.cove:262](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L262)
 
 ## <a id="checkf"></a>`checkf`
 
@@ -239,7 +239,7 @@ Returns:
 Cost:  
 A pass costs a call.
 
-[lib/std/test.cove:290](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L290)
+[lib/std/test.cove:286](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L286)
 
 ## <a id="succeeded"></a>`succeeded`
 
@@ -260,7 +260,7 @@ Returns:
 Cost:  
 A pass costs a call.
 
-[lib/std/test.cove:313](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L313)
+[lib/std/test.cove:309](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L309)
 
 ## <a id="Show"></a>`Show`
 
@@ -296,7 +296,7 @@ impl test::Show for Point {
 
 Impls: [`impl Show for bool`](#impl-Show-for-bool), [`impl Show for char`](#impl-Show-for-char), [`impl Show for signed char`](#impl-Show-for-signed-char), [`impl Show for unsigned char`](#impl-Show-for-unsigned-char), [`impl Show for short`](#impl-Show-for-short), [`impl Show for unsigned short`](#impl-Show-for-unsigned-short), [`impl Show for int`](#impl-Show-for-int), [`impl Show for unsigned int`](#impl-Show-for-unsigned-int), [`impl Show for long`](#impl-Show-for-long), [`impl Show for unsigned long`](#impl-Show-for-unsigned-long), [`impl Show for long long`](#impl-Show-for-long-long), [`impl Show for unsigned long long`](#impl-Show-for-unsigned-long-long), [`impl Show for float`](#impl-Show-for-float), [`impl Show for double`](#impl-Show-for-double), [`impl Show for long double`](#impl-Show-for-long-double), [`impl Show for void *`](#impl-Show-for-void-ptr), [`impl Show for const void *`](#impl-Show-for-const-void-ptr).
 
-[lib/std/test.cove:350](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L350)
+[lib/std/test.cove:346](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L346)
 
 ### <a id="Show.show_value"></a>`Show::show_value`
 
@@ -314,11 +314,11 @@ Parameters:
 Cost:  
 An impl's own. std's impls each cost one `snprintf`, whose cost the C library decides.
 
-[lib/std/test.cove:361](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L361)
+[lib/std/test.cove:357](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L357)
 
 ## <a id="impl-Show-for-bool"></a>`impl Show for bool`
 
-[lib/std/test.cove:364](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L364)
+[lib/std/test.cove:360](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L360)
 
 ### <a id="bool.Show.show_value"></a>`bool::Show::show_value`
 
@@ -340,11 +340,11 @@ Parameters:
 Cost:  
 An impl's own. std's impls each cost one `snprintf`, whose cost the C library decides.
 
-[lib/std/test.cove:366](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L366)
+[lib/std/test.cove:362](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L362)
 
 ## <a id="impl-Show-for-char"></a>`impl Show for char`
 
-[lib/std/test.cove:371](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L371)
+[lib/std/test.cove:367](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L367)
 
 ### <a id="char.Show.show_value"></a>`char::Show::show_value`
 
@@ -364,11 +364,11 @@ Parameters:
 Cost:  
 An impl's own. std's impls each cost one `snprintf`, whose cost the C library decides.
 
-[lib/std/test.cove:372](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L372)
+[lib/std/test.cove:368](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L368)
 
 ## <a id="impl-Show-for-signed-char"></a>`impl Show for signed char`
 
-[lib/std/test.cove:377](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L377)
+[lib/std/test.cove:373](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L373)
 
 ### <a id="signed-char.Show.show_value"></a>`signed char::Show::show_value`
 
@@ -388,11 +388,11 @@ Parameters:
 Cost:  
 An impl's own. std's impls each cost one `snprintf`, whose cost the C library decides.
 
-[lib/std/test.cove:378](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L378)
+[lib/std/test.cove:374](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L374)
 
 ## <a id="impl-Show-for-unsigned-char"></a>`impl Show for unsigned char`
 
-[lib/std/test.cove:383](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L383)
+[lib/std/test.cove:379](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L379)
 
 ### <a id="unsigned-char.Show.show_value"></a>`unsigned char::Show::show_value`
 
@@ -412,11 +412,11 @@ Parameters:
 Cost:  
 An impl's own. std's impls each cost one `snprintf`, whose cost the C library decides.
 
-[lib/std/test.cove:384](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L384)
+[lib/std/test.cove:380](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L380)
 
 ## <a id="impl-Show-for-short"></a>`impl Show for short`
 
-[lib/std/test.cove:389](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L389)
+[lib/std/test.cove:385](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L385)
 
 ### <a id="short.Show.show_value"></a>`short::Show::show_value`
 
@@ -436,11 +436,11 @@ Parameters:
 Cost:  
 An impl's own. std's impls each cost one `snprintf`, whose cost the C library decides.
 
-[lib/std/test.cove:390](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L390)
+[lib/std/test.cove:386](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L386)
 
 ## <a id="impl-Show-for-unsigned-short"></a>`impl Show for unsigned short`
 
-[lib/std/test.cove:395](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L395)
+[lib/std/test.cove:391](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L391)
 
 ### <a id="unsigned-short.Show.show_value"></a>`unsigned short::Show::show_value`
 
@@ -460,11 +460,11 @@ Parameters:
 Cost:  
 An impl's own. std's impls each cost one `snprintf`, whose cost the C library decides.
 
-[lib/std/test.cove:396](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L396)
+[lib/std/test.cove:392](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L392)
 
 ## <a id="impl-Show-for-int"></a>`impl Show for int`
 
-[lib/std/test.cove:401](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L401)
+[lib/std/test.cove:397](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L397)
 
 ### <a id="int.Show.show_value"></a>`int::Show::show_value`
 
@@ -484,11 +484,11 @@ Parameters:
 Cost:  
 An impl's own. std's impls each cost one `snprintf`, whose cost the C library decides.
 
-[lib/std/test.cove:402](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L402)
+[lib/std/test.cove:398](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L398)
 
 ## <a id="impl-Show-for-unsigned-int"></a>`impl Show for unsigned int`
 
-[lib/std/test.cove:407](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L407)
+[lib/std/test.cove:403](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L403)
 
 ### <a id="unsigned-int.Show.show_value"></a>`unsigned int::Show::show_value`
 
@@ -508,11 +508,11 @@ Parameters:
 Cost:  
 An impl's own. std's impls each cost one `snprintf`, whose cost the C library decides.
 
-[lib/std/test.cove:408](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L408)
+[lib/std/test.cove:404](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L404)
 
 ## <a id="impl-Show-for-long"></a>`impl Show for long`
 
-[lib/std/test.cove:413](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L413)
+[lib/std/test.cove:409](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L409)
 
 ### <a id="long.Show.show_value"></a>`long::Show::show_value`
 
@@ -532,11 +532,11 @@ Parameters:
 Cost:  
 An impl's own. std's impls each cost one `snprintf`, whose cost the C library decides.
 
-[lib/std/test.cove:414](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L414)
+[lib/std/test.cove:410](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L410)
 
 ## <a id="impl-Show-for-unsigned-long"></a>`impl Show for unsigned long`
 
-[lib/std/test.cove:419](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L419)
+[lib/std/test.cove:415](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L415)
 
 ### <a id="unsigned-long.Show.show_value"></a>`unsigned long::Show::show_value`
 
@@ -556,11 +556,11 @@ Parameters:
 Cost:  
 An impl's own. std's impls each cost one `snprintf`, whose cost the C library decides.
 
-[lib/std/test.cove:420](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L420)
+[lib/std/test.cove:416](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L416)
 
 ## <a id="impl-Show-for-long-long"></a>`impl Show for long long`
 
-[lib/std/test.cove:425](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L425)
+[lib/std/test.cove:421](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L421)
 
 ### <a id="long-long.Show.show_value"></a>`long long::Show::show_value`
 
@@ -580,11 +580,11 @@ Parameters:
 Cost:  
 An impl's own. std's impls each cost one `snprintf`, whose cost the C library decides.
 
-[lib/std/test.cove:426](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L426)
+[lib/std/test.cove:422](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L422)
 
 ## <a id="impl-Show-for-unsigned-long-long"></a>`impl Show for unsigned long long`
 
-[lib/std/test.cove:431](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L431)
+[lib/std/test.cove:427](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L427)
 
 ### <a id="unsigned-long-long.Show.show_value"></a>`unsigned long long::Show::show_value`
 
@@ -604,11 +604,11 @@ Parameters:
 Cost:  
 An impl's own. std's impls each cost one `snprintf`, whose cost the C library decides.
 
-[lib/std/test.cove:432](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L432)
+[lib/std/test.cove:428](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L428)
 
 ## <a id="impl-Show-for-float"></a>`impl Show for float`
 
-[lib/std/test.cove:437](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L437)
+[lib/std/test.cove:433](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L433)
 
 ### <a id="float.Show.show_value"></a>`float::Show::show_value`
 
@@ -630,11 +630,11 @@ Parameters:
 Cost:  
 An impl's own. std's impls each cost one `snprintf`, whose cost the C library decides.
 
-[lib/std/test.cove:439](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L439)
+[lib/std/test.cove:435](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L435)
 
 ## <a id="impl-Show-for-double"></a>`impl Show for double`
 
-[lib/std/test.cove:444](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L444)
+[lib/std/test.cove:440](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L440)
 
 ### <a id="double.Show.show_value"></a>`double::Show::show_value`
 
@@ -656,11 +656,11 @@ Parameters:
 Cost:  
 An impl's own. std's impls each cost one `snprintf`, whose cost the C library decides.
 
-[lib/std/test.cove:446](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L446)
+[lib/std/test.cove:442](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L442)
 
 ## <a id="impl-Show-for-long-double"></a>`impl Show for long double`
 
-[lib/std/test.cove:451](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L451)
+[lib/std/test.cove:447](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L447)
 
 ### <a id="long-double.Show.show_value"></a>`long double::Show::show_value`
 
@@ -682,11 +682,11 @@ Parameters:
 Cost:  
 An impl's own. std's impls each cost one `snprintf`, whose cost the C library decides.
 
-[lib/std/test.cove:453](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L453)
+[lib/std/test.cove:449](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L449)
 
 ## <a id="impl-Show-for-void-ptr"></a>`impl Show for void *`
 
-[lib/std/test.cove:458](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L458)
+[lib/std/test.cove:454](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L454)
 
 ### <a id="void-ptr.Show.show_value"></a>`void *::Show::show_value`
 
@@ -709,11 +709,11 @@ Parameters:
 Cost:  
 An impl's own. std's impls each cost one `snprintf`, whose cost the C library decides.
 
-[lib/std/test.cove:463](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L463)
+[lib/std/test.cove:459](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L459)
 
 ## <a id="impl-Show-for-const-void-ptr"></a>`impl Show for const void *`
 
-[lib/std/test.cove:468](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L468)
+[lib/std/test.cove:464](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L464)
 
 ### <a id="const-void-ptr.Show.show_value"></a>`const void *::Show::show_value`
 
@@ -733,7 +733,7 @@ Parameters:
 Cost:  
 An impl's own. std's impls each cost one `snprintf`, whose cost the C library decides.
 
-[lib/std/test.cove:469](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L469)
+[lib/std/test.cove:465](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L465)
 
 ## <a id="equal"></a>`equal`
 
@@ -756,7 +756,7 @@ Returns:
 Cost:  
 A pass costs a call, inline where the C compiler chooses; the printing is out of line.
 
-[lib/std/test.cove:521](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L521)
+[lib/std/test.cove:517](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L517)
 
 ## <a id="equal_text"></a>`equal_text`
 
@@ -779,7 +779,7 @@ Returns:
 Cost:  
 A pass costs a call.
 
-[lib/std/test.cove:560](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L560)
+[lib/std/test.cove:556](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L556)
 
 ## <a id="equal_c_text"></a>`equal_c_text`
 
@@ -801,7 +801,7 @@ Returns:
 Cost:  
 A pass costs a call.
 
-[lib/std/test.cove:587](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L587)
+[lib/std/test.cove:583](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L583)
 
 ## <a id="opaque"></a>`opaque`
 
@@ -822,7 +822,7 @@ Returns:
 Cost:  
 A volatile store and a volatile load.
 
-[lib/std/test.cove:613](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L613)
+[lib/std/test.cove:609](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L609)
 
 ## <a id="debug_checks"></a>`debug_checks`
 
@@ -839,7 +839,7 @@ Returns:
 Cost:  
 None: an inline function that returns a constant.
 
-[lib/std/test.cove:628](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L628)
+[lib/std/test.cove:624](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L624)
 
 ## <a id="expect_abort"></a>`expect_abort`
 
@@ -862,7 +862,7 @@ process `fflush` of every stream, `fileno`, `fstat`, `lseek`, `snprintf`, a `mem
 `stdout`, `fprintf` to `stderr`, an `fwrite` to the results file under cove's runner, then `_Exit`. The C library
 and the kernel decide the costs of their functions.
 
-[lib/std/test.cove:672](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L672)
+[lib/std/test.cove:668](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L668)
 
 ## <a id="skip"></a>`skip`
 
@@ -880,7 +880,7 @@ Cost:
 C's `printf` and `fflush` of `stdout`; under cove's runner, an `fwrite` of a line to the results file; then C's
 `_Exit`. The C library and the kernel decide the costs of their functions.
 
-[lib/std/test.cove:727](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L727)
+[lib/std/test.cove:723](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L723)
 
 ## <a id="run"></a>`run`
 
@@ -910,4 +910,4 @@ above 3, and under cove's runner `fopen` and `setvbuf` of the results file; then
 results file. A name no test has gives an `fprintf` per test instead. The C library and the kernel decide the costs
 of their functions.
 
-[lib/std/test.cove:755](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L755)
+[lib/std/test.cove:751](https://github.com/jimka/covelang/blob/main/lib/std/test.cove#L751)
