@@ -247,6 +247,102 @@ cat >"$root/lib/top.cove" <<'COVE'
 int one(void) { return 1; }
 COVE
 
+cat >"$root/lib/dt.h" <<'C'
+int twice(int x);
+int log_to(const char *format, ...);
+int thrice(int x);
+long log_more(const char *format, ...);
+struct pair { int a; int b; };
+extern int _exit_code;
+#define LIMIT 4
+#define SQ(x) ((x) * (x))
+C
+cat >"$root/lib/std/bind.cove" <<'COVE'
+/**
+ * The C names of dt.h, documented.
+ *
+ * Example:
+ * ```cove
+ * import std::bind;
+ * ```
+ *
+ * See: spec 2.8.
+ */
+import c "dt.h";
+
+export c "dt.h";
+
+/**
+ * Doubles `x`.
+ *
+ * Parameters:
+ * - `x`: the number.
+ *
+ * Returns:
+ * - `int`: twice `x`.
+ *
+ * Cost:
+ * A shift.
+ *
+ * See: dt.h.
+ */
+[[doc(twice)]];
+
+/**
+ * Logs.
+ *
+ * Parameters:
+ * - `format`: how.
+ * - `...`: the values.
+ *
+ * Returns:
+ * - `int`: the count.
+ *
+ * Cost:
+ * O(n).
+ *
+ * See: dt.h.
+ */
+[[doc(log_to)]];
+
+/**
+ * Triples, or logs.
+ *
+ * Parameters:
+ * - `x`: the number or the format.
+ *
+ * Returns:
+ * - `int`, `long`: the result.
+ *
+ * Cost:
+ * O(n).
+ *
+ * See: dt.h.
+ */
+[[doc(thrice, log_more)]];
+
+/**
+ * Squares.
+ *
+ * Parameters:
+ * - `x`: the number.
+ *
+ * Cost:
+ * A multiply.
+ *
+ * See: dt.h.
+ */
+[[doc(SQ)]];
+
+[[doc(LIMIT)]];  // Four. See: dt.h.
+
+[[doc(struct pair.b)]];  // The second. See: dt.h.
+
+[[doc(_exit_code)]];  // The code. See: dt.h.
+
+/** Nothing in this build. */
+[[doc(NOT_HERE), optional]];
+COVE
 "${gen[@]}" "$COVE"
 page=$root/docs/api/std/geo.md
 
@@ -294,6 +390,35 @@ grep -qxF 'The names it passes on from other modules: [`Point`](geo.md#Point).' 
 grep -qxF '## <a id="one"></a>`one`' "$root/docs/api/top.md"
 grep -qF '[`std::geo`](std/geo.md)' "$root/docs/api/README.md"
 "${gen[@]}" --check "$COVE"
+
+# A doc statement is an entry headed by its names as written, with the statement as its signature, its doc comment and
+# a link to its line, `_` names included (spec 2.8).
+bind=$root/docs/api/std/bind.md
+grep -qxF '## <a id="twice"></a>`twice`' "$bind"
+[ "$(grep -A2 -xF '## <a id="twice"></a>`twice`' "$bind")" = $'## <a id="twice"></a>`twice`\n\n```cove' ]
+grep -qxF '[[doc(twice)]];' "$bind"
+grep -qxF '## <a id="thrice-log_more"></a>`thrice, log_more`' "$bind"
+grep -qxF '## <a id="struct-pair.b"></a>`struct pair.b`' "$bind"
+grep -qxF '## <a id="_exit_code"></a>`_exit_code`' "$bind"
+grep -qF "[lib/std/bind.cove:$(grep -n '^\[\[doc(twice)' "$root/lib/std/bind.cove" | cut -d: -f1)]" "$bind"
+# --doc-format checks a doc statement's comment: the function layout with its items counted, or a prose one, ending
+# with a See: reference; none for a statement whose names this build does not declare.
+cp "$root/lib/std/bind.cove" bind.cove
+# faulted TEXT FROM TO: with the first line FROM of bind.cove replaced by TO, --doc-format fails and prints TEXT, then
+# the file is restored.
+faulted() {
+    sed -i "0,/^$2\$/s//$3/" "$root/lib/std/bind.cove"
+    out=$("${gen[@]}" --doc-format "$COVE" std::bind) && false
+    cp bind.cove "$root/lib/std/bind.cove"
+    [[ $out == *"$1"* ]] || { printf 'expected --doc-format to print "%s", got:\n%s\n' "$1" "$out" >&2; false; }
+}
+at=$(grep -n '^\[\[doc(twice)' bind.cove | cut -d: -f1)
+faulted "lib/std/bind.cove:$at: twice: the doc comment does not end with a See: reference" ' \* See: dt.h.' ' * Seen.'
+faulted "lib/std/bind.cove:$((at + 1)): twice: Parameters: names x, y; the function takes _" ' \* - `x`: the number.' \
+    ' * - `x`: the number.\n * - `y`: another.'
+at=$(grep -n '^\[\[doc(LIMIT)' bind.cove | cut -d: -f1)
+faulted "lib/std/bind.cove:$at: LIMIT: the doc comment does not end with a See: reference" \
+    '\[\[doc(LIMIT)\]\];  \/\/ Four. See: dt.h.' '[[doc(LIMIT)]];  \/\/ Four.'
 
 # --check names each page that is stale, missing or not one the generator writes, and how to write them.
 sed -i 's/A point on the grid/A point on the plane/' "$root/lib/std/geo.cove"

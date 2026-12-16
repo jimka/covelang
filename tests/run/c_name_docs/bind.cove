@@ -1,0 +1,33 @@
+// Doc statements give the C names of the module's own headers Cove's text (spec 2.8); they print no C.
+import c "dt.h";
+
+export c "dt.h";
+
+/**
+ * Doubles `x`.
+ *
+ * Parameters:
+ * - `x`: the number.
+ *
+ * Returns:
+ * - `int`: twice `x`.
+ *
+ * Cost:
+ * A shift.
+ *
+ * See: dt.h.
+ */
+[[doc(twice)]];
+
+/** Writes nothing; returns the format's first byte. See: dt.h. */
+[[doc(log_to)]];
+
+/** A limit, a square, a count and a mode. See: dt.h. */
+[[doc(LIMIT, SQ, count_t, READ)]];
+
+[[doc(struct pair)]];    // Two numbers. See: dt.h.
+[[doc(struct pair.b)]];  // The second number. See: dt.h.
+[[doc(box_t.q)]];        // The quotient. See: dt.h.
+
+/** What another build may declare. See: dt.h. */
+[[doc(NOT_HERE, struct pair.c, box_t.c, struct pear.a), optional]];

@@ -990,10 +990,34 @@ struct PassOneAnswer {
     bool answer = false;              // a type, or a macro
 };
 
+/** An entry of a doc statement (spec 2.8): a C name, a tag, or a member of a struct or union. */
+struct CDocEntry {
+    Loc loc;                         // its first token: the tag keyword, else the name
+    std::string keyword;             // "struct", "union", "enum", or empty
+    Ident name;                      // the name, or the tag's or typedef's name for a member
+    Ident member;                    // the member's name; empty for none
+    const CName *c_name = nullptr;   // Collection: the name in Module::c_own, or the typedef a member is named by
+    const TagInfo *tag = nullptr;    // Collection: the tag, or the struct or union a member belongs to
+    const Field *field = nullptr;    // Collection: the member
+
+    /** How errors and the duplicate check name it: `memcpy`, `struct tm`, `struct tm.tm_year`, `div_t.quot`. */
+    std::string key() const;
+};
+
+/** A doc statement (spec 2.8): `[[doc(a, struct b, c.d), optional]];` and the doc comment that documents them. */
+struct CDoc {
+    Loc loc;                         // its first `[`
+    Loc end;                         // after its `;`
+    bool optional = false;           // `, optional` after `doc(…)`
+    std::vector<CDocEntry> entries;
+    TextRange doc;                   // Collection: its doc comment (doc_comment)
+};
+
 /** Owns all AST nodes of one module and lists its top-level declarations in source order. */
 class Ast {
 public:
     std::vector<DeclGroup *> items;
+    std::vector<CDoc> c_docs;                     // its doc statements, filled by pass 1 and never grown after it
     std::vector<DeferredParse> deferred;          // pass 1's file-scope expressions, in the order it skips them
     std::vector<PassOneAnswer> pass_one_answers;  // pass 1's answers about declarations' forms
 

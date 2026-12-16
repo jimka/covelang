@@ -292,6 +292,66 @@ From `Area::area` (shows.cove:3:9):
 printf 'extern int\nkit_sum (int a,\n         int b);\n' >kit.h
 printf 'import c "kit.h";\n\nint main() {\n    return kit_sum(1, -1);\n}\n' >kit.cove
 [[ $(q def kit_sum kit.cove) == *'kit.h:2:1: function kit_sum: extern int kit_sum (int a, int b);' ]]
+# A C declaration of a name a doc statement documents is shown with the statement's comment after its own lines
+# (spec 2.8).
+printf '/* Twice its argument. */\nint twice(int x);\n' >dt.h
+printf 'import c "dt.h";\n\n/** Doubles `x`. */\n[[doc(twice)]];\n\nint main() {\n    return twice(0);\n}\n' >docs.cove
+prints './dt.h:2:5: function twice: int twice(int x);
+    1 | /* Twice its argument. */
+    2 | int twice(int x);
+Documented for `twice` (docs.cove:3):
+    3 | /** Doubles `x`. */' q show twice docs.cove
+# At a place that declares several names, as a macro call does, show prints the text that documents the name the
+# subject spells, as hover does, headed by every name that text documents there (spec 2.8).
+printf '#define DECLS int f(int); int g(int); int h(int);\nDECLS\n' >decls.h
+printf 'import c "decls.h";\n\n/** Eff and gee. */\n[[doc(f, g)]];\n\n/** Aitch. */\n[[doc(h)]];\n\nint main() {\n    return f(0) + h(0);\n}\n\nint aitch() {\n    return h(1);\n}\n' >decls.cove
+prints './decls.h:2:1: function f: DECLS
+    2 | DECLS
+Documented for `f`, `g` (decls.cove:3):
+    3 | /** Eff and gee. */' q show f decls.cove
+[[ $(q show h decls.cove) == *'
+Documented for `h` (decls.cove:6):
+    6 | /** Aitch. */' ]]
+# Two structs' members and a function of one name that one macro call declares are each a subject of their own, with
+# the text that documents it, by its name space of C: a member by its struct's name (spec 2.8, C23 6.2.3).
+printf '#define LENS struct sized { int len; }; struct other { int len; }; int len(const struct sized *s);\nLENS\n' >lens.h
+cat >lens.cove <<'COVE'
+import c "lens.h";
+
+[[doc(struct sized.len)]];  // The size.
+[[doc(struct other.len)]];  // The other size.
+[[doc(len)]];               // Measures.
+
+int main() {
+    struct sized s = { 1 };
+    struct other o = { 2 };
+
+    return s.len + o.len - len(&s);
+}
+COVE
+shown=$(q show len lens.cove)
+[ "$(grep -c '^Documented for' <<<"$shown")" = 3 ]
+for text in 'Documented for `struct sized.len` (lens.cove:3):' 'Documented for `struct other.len` (lens.cove:4):' \
+    'Documented for `len` (lens.cove:5):'; do
+    grep -qxF "$text" <<<"$shown"
+done
+prints './lens.h:2:1: property struct other.len: LENS
+    2 | LENS
+Documented for `struct other.len` (lens.cove:4):
+    4 | [[doc(struct other.len)]];  // The other size.' q show lens.cove:11:22 lens.cove
+# refs, callers and def of a C declaration at such a place answer for the subject's own name in its name space, not
+# for everything the place declares: a member by its struct, a tag and any other name apart.
+prints 'decls.cove:4:7: [[doc(f, g)]];
+decls.cove:10:12: in main: return f(0) + h(0);' q refs f decls.cove
+prints 'decls.cove:9:5: function main: calls on line 10
+decls.cove:13:5: function aitch: calls on line 14' q callers h decls.cove
+prints 'decls.cove:9:5: function main: calls on line 10' q callers f decls.cove
+prints 'lens.cove:4:20: [[doc(struct other.len)]];  // The other size.
+lens.cove:11:22: in main: return s.len + o.len - len(&s);' q refs lens.cove:11:22 lens.cove
+prints 'lens.cove:9:12: in main: struct other o = { 2 };' q refs lens.cove:9:12 lens.cove
+prints './lens.h:2:1: property struct sized.len: LENS
+./lens.h:2:1: property struct other.len: LENS
+./lens.h:2:1: function len: LENS' q def len lens.cove
 # A variable whose address is taken, as no function is, has no callers.
 printf 'int counter;\n\nint main() {\n    int *p = &counter;\n\n    return *p;\n}\n' >vars.cove
 prints '(none)' q callers counter vars.cove

@@ -169,7 +169,7 @@ function itemsFrom(index, names, space) {
     const text = m => {
         const at = documented(m);
 
-        return at ? () => docTextOf(index, at, linesOf) : undefined;
+        return at ? () => docTextOf(index, at, linesOf, m) : undefined;
     };
 
     return [...names.values()].map(m => item(m, linesOf, span(m), doc(m), space, text(m)));

@@ -813,15 +813,15 @@ const shapes = parseIndex(proj, [
     'top\tsource/shapes.cove\t1\t8\t4\tstruct\tsource/shapes.cove\t1\t8\t\t\t',
     'top\tsource/shapes.cove\t5\t12\t6\tvariable\tsource/shapes.cove\t5\t12\t\t\t',
     'dot\tsource/use.cove\t4\t6\t3',
-    'member\t3\tbase\tcomposed\tsource/shapes.cove\t12\t18\tstruct Base\t1\t0',
-    'member\t3\tr\tproperty\tsource/shapes.cove\t13\t9\tint\t1\t0',
-    'member\t3\t_secret\tproperty\tsource/shapes.cove\t14\t9\tint\t1\t0',
-    'member\t3\tarea\tmethod\tsource/hidden.cove\t8\t9\tint (const T *)\t2\t0',
-    'member\t3\thidden\tmethod\tsource/hidden.cove\t4\t9\tint (const struct Base *)\t2\t1',
-    'member\t3\tid\tproperty\tsource/shapes.cove\t2\t9\tint\t2\t0',
-    'member\t3\tident\tmethod\tsource/shapes.cove\t9\t9\tint (const struct Base *)\t2\t1',
-    'member\t3\tpassed\tmethod\tsource/passed.cove\t4\t9\tint (const struct Base *)\t2\t1',
-    'member\t3\tr\tproperty\tsource/shapes.cove\t20\t9\tlong\t2\t0',
+    'member\t3\tbase\tcomposed\tsource/shapes.cove\t12\t18\tstruct Base\t1\t0\t',
+    'member\t3\tr\tproperty\tsource/shapes.cove\t13\t9\tint\t1\t0\t',
+    'member\t3\t_secret\tproperty\tsource/shapes.cove\t14\t9\tint\t1\t0\t',
+    'member\t3\tarea\tmethod\tsource/hidden.cove\t8\t9\tint (const T *)\t2\t0\t',
+    'member\t3\thidden\tmethod\tsource/hidden.cove\t4\t9\tint (const struct Base *)\t2\t1\t',
+    'member\t3\tid\tproperty\tsource/shapes.cove\t2\t9\tint\t2\t0\t',
+    'member\t3\tident\tmethod\tsource/shapes.cove\t9\t9\tint (const struct Base *)\t2\t1\t',
+    'member\t3\tpassed\tmethod\tsource/passed.cove\t4\t9\tint (const struct Base *)\t2\t1\t',
+    'member\t3\tr\tproperty\tsource/shapes.cove\t20\t9\tlong\t2\t0\t',
     'scope\tsource/use.cove\tsource/use.cove',
     'scope\tsource/use.cove\tsource/shapes.cove',
     'scope\tsource/use.cove\tsource/passed.cove',
@@ -1315,6 +1315,56 @@ const returnAt = line => {
 };
 assert.strictEqual(returnAt(31).insertText, undefined); // after `q.x = 0;` in `Nothing reset`
 assert.strictEqual(returnAt(17).insertText, 'return ');
+// A doc statement's comment (spec 2.8) replaces a C declaration's header comment, in hover as Markdown and in
+// completion, by the name the use or the item spells: `fam.h`, which includes itself, declares `one` and `two` at one
+// place, and only `one` is documented, so `two` keeps the header's comment; `lens.h`'s macro call declares two structs'
+// `len` members and a function `len` at one place, each with its own text, a member by its struct (C23 6.2.3).
+const cdocs = `${process.cwd()}/cdocs`;
+fs.mkdirSync(`${cdocs}/source`, { recursive: true });
+fs.writeFileSync(`${cdocs}/cove.project`, '[project]\nname = "cdocs"\n');
+fs.writeFileSync(`${cdocs}/source/dt.h`, '/* Twice its argument. */\nint twice(int x);\n');
+fs.writeFileSync(`${cdocs}/source/fam.h`, '#ifndef FAM_ONE\n#define FAM_ONE\n#define FAM_NAME one\n' +
+    '#include "fam.h"\n#undef FAM_NAME\n#define FAM_NAME two\n#endif\n/* A family member. */\nint FAM_NAME(int x);\n');
+fs.writeFileSync(`${cdocs}/source/lens.h`, '#define LENS struct sized { int len; }; struct other { int len; }; ' +
+    'int len(const struct sized *s);\nLENS\n');
+const cdocsFile = `${cdocs}/source/main.cove`;
+const cdocsLines = ['import c "dt.h";', 'import c "fam.h";', 'import c "lens.h";', '',
+    '/** Doubles `x`, **exactly**. See: dt.h. */', '[[doc(twice, one)]];', '',
+    '[[doc(struct sized.len)]];  // The size.', '[[doc(struct other.len)]];  // The other size.',
+    '[[doc(len)]];  // Measures.', '', 'int main() {', '    struct sized s = { 1 };', '    struct other o = { 2 };',
+    '    return twice(one(0)) + two(0) + len(&s) + s.len + o.len;', '}', ''];
+fs.writeFileSync(cdocsFile, cdocsLines.join('\n'));
+const cdocsText = childProcess.execFileSync(process.env.COVE, ['check', '--index'], { maxBuffer: indexBytes,
+    cwd: cdocs }).toString();
+const cdocsStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
+cdocsStore.update(checkTarget(cdocsFile), cdocsText);
+const cdocsDocument = current => ({ uri: { fsPath: cdocsFile }, getText: () => current.join('\n'),
+    lineAt: n => ({ text: current[n] }) });
+const cdocHover = (text, offset = 1) => hoverer.provideHover(cdocsDocument(cdocsLines),
+    { line: 14, character: cdocsLines[14].indexOf(text) + offset }).contents;
+const cove = 'Doubles `x`, **exactly**. See: dt.h.';
+assert.ok(order(cdocHover('twice').value, '```c\nint twice(int x);\n```', `\n\n${cove}`));
+assert.deepStrictEqual([cdocHover('twice').value.includes('Twice its argument'), cdocHover('twice').plain],
+    [false, undefined]);
+assert.ok(cdocHover('one').value.endsWith(`\n\n${cove}`));
+assert.deepStrictEqual(cdocHover('two').plain, ['A family member.']);
+assert.deepStrictEqual(['len(', 's.len', 'o.len'].map(text => cdocHover(text, text.indexOf('len') + 1).value
+    .split('\n\n').at(-1).trim()), ['Measures.', 'The size.', 'The other size.']);
+const cdocItems = text => {
+    const current = [...cdocsLines.slice(0, 14), text, ...cdocsLines.slice(14)];
+    const joined = current.join('\n');
+    const run = childProcess.spawnSync(process.env.COVE, ['check', '--index', '--unsaved'], { cwd: cdocs,
+        input: `${Buffer.byteLength(joined)} source/main.cove\n${joined}` });
+    cdocsStore.update(checkTarget(cdocsFile), run.stdout.toString(), new Map([[cdocsFile, joined]]));
+    const items = completer.provideCompletionItems(cdocsDocument(current), { line: 14, character: text.length });
+    cdocsStore.update(checkTarget(cdocsFile), cdocsText);
+    return new Map(items.map(i => [i.label, i]));
+};
+const cdocNames = cdocItems('    t');
+assert.deepStrictEqual(['twice', 'one', 'two', 'len'].map(name => completer.resolveCompletionItem(cdocNames.get(name))
+    .documentation.value), [cove, cove, 'A family member.', 'Measures.']);
+assert.deepStrictEqual(['    s.', '    o.'].map(text => completer.resolveCompletionItem(cdocItems(text).get('len'))
+    .documentation.value), ['The size.', 'The other size.']);
 // Hover and completion show, against a real index: on a module name `module <name>` and its module doc comment; on a
 // function of a trait impl its own doc comment, if any, then its trait function's after a line naming it; on a struct
 // or an enum its doc comment, then its members, each with its comment, an enumerator with its value, an internal one

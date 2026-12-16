@@ -1,0 +1,6 @@
+// 'doc' stands only in a doc statement at file scope (spec 2.8), not in a function body.
+int main() {
+    [[doc(twice)]];
+
+    return 0;
+}

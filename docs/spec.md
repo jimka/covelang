@@ -12,6 +12,7 @@ The specification has nine numbered sections. Section 1 and the introduction of 
     - [2.5 Qualified names](spec/2-modules.md#25-qualified-names)
     - [2.6 Finding modules](spec/2-modules.md#26-finding-modules)
     - [2.7 Target files](spec/2-modules.md#27-target-files)
+    - [2.8 Documenting C names](spec/2-modules.md#28-documenting-c-names)
 - [3. Impl blocks and traits](spec/3-impl-blocks-and-traits.md)
     - [3.1 Methods and static functions](spec/3-impl-blocks-and-traits.md#31-methods-and-static-functions)
     - [3.2 Inherent impls](spec/3-impl-blocks-and-traits.md#32-inherent-impls)

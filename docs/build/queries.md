@@ -13,7 +13,7 @@ The subject is a name or a place:
 
 | Subject | Names |
 |---|---|
-| `twice` | every declaration called `twice` at file scope, a function by its first declaration, every impl function, trait function and field of that name, and the C declarations and macros of that name the program uses |
+| `twice` | every declaration called `twice` at file scope, a function by its first declaration, every impl function, trait function and field of that name, and the C declarations and macros of that name the program uses, each in its name space of C, so a member of each struct or union, a tag and any other name that one macro call declares at one place are subjects of their own |
 | `geo::twice`, `Point::sum` | those whose scope path ends in `geo` or `Point`: the module's name, as its `module` line gives it, `geo` for `source/geo.cove` and `std::io` for std's `io`, then the container the index gives: the impl, `Point::Area` for `impl Area for Point`, the trait of a trait's function, `Area`, or the struct or union a field belongs to |
 | `source/main.cove:10:27` | what the name at line 10, column 27 (in bytes) of that file is declared as |
 | `source/main.cove:10` | the first declaration on line 10, else its first name |
@@ -22,10 +22,10 @@ A local is found by its place only, and so is a C declaration with a qualifier. 
 
 | Kind | Answer |
 |---|---|
-| `def` | a declaration line for each declaration the subject names: its place, its kind as the index gives it, its name after its container, and its lines from its first to its signature's last, as the index's `span` line gives them, on one line, the last cut where its doc comment, the `doc` line's, starts; other comments stay as written |
-| `show` | for each, its declaration line, then its doc comment, as its `doc` line places it, and its lines, at most 50: a function's definition, also of a function declared before it, else the declaration's lines; for a function of a trait impl, then ``From `Area::area` (source/geo.cove:11:9):`` and its trait function's doc comment, when that has one |
-| `refs` | each use of it, with the function it is in: what a change of it can break |
-| `callers` | each function that uses it as a function, with the lines of its calls, of its calls through a trait, of its address taken and of a macro call that names it, each a line of its own; such uses outside every function under their file |
+| `def` | a declaration line for each declaration the subject names: its place, its kind as the index gives it, its name after its container, a C member's after its struct's or union's name, as `struct tm.tm_year`, and its lines from its first to its signature's last, as the index's `span` line gives them, on one line, the last cut where its doc comment, the `doc` line's, starts; other comments stay as written |
+| `show` | for each, its declaration line, then its doc comment, as its `doc` line places it, and its lines, at most 50: a function's definition, also of a function declared before it, else the declaration's lines; for a function of a trait impl, then ``From `Area::area` (source/geo.cove:11:9):`` and its trait function's doc comment, when that has one; for a C declaration, then ``Documented for `twice` (source/kit.cove:3):`` and the lines of the comment of the doc statement that documents the name the subject spells, in its name space of C, as hover shows it, headed by every name that comment documents at the declaration's place, each by its key in C's name spaces, as `struct tm.tm_year` for a member, whatever names its struct, as one place may declare several ([spec 2.8](../spec/2-modules.md#28-documenting-c-names)) |
+| `refs` | each use of it, with the function it is in: what a change of it can break; of a C declaration, the uses of its own name in its name space, not those of other names the same place declares |
+| `callers` | each function that uses it as a function, with the lines of its calls, of its calls through a trait, of its address taken and of a macro call that names it, each a line of its own; such uses outside every function under their file; of a C declaration, as for `refs`, only uses of its own name |
 | `callees` | for each, the functions and methods its body calls, the pointers and function-like macros it calls, with the lines of those calls, and what can be called, a function, a method or a value of a `callable` line, whose address it takes, that it passes to a macro or whose value it reads, as `callers` words them |
 | `impls` | the impls of a trait or on a type, or the impl functions that define a trait's function |
 | `outline` | the declarations of the file the subject names |

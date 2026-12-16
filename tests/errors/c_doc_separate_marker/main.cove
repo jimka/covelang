@@ -1,0 +1,4 @@
+// 'optional' follows doc(…) inside the same brackets; a doc statement ends with ';' after its ']]' (spec 2.8).
+[[doc(twice)]] [[optional]];
+
+int main() { return 0; }

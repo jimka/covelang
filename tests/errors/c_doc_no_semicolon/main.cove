@@ -1,0 +1,5 @@
+// Without its ';' a doc statement is an attribute on the next declaration, where 'doc' cannot stand (spec 2.8).
+[[doc(twice)]]
+int x;
+
+int main() { return x; }

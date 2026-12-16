@@ -189,6 +189,8 @@ private:
     DeclGroup *parse_declaration(DeclContext ctx, bool force_type_name);
     DeclGroup *parse_directive(bool body);
     DeclGroup *parse_static_assert();
+    bool at_c_doc() const;
+    void parse_c_doc();
     void finish_named_tag_definition(const DeclGroup *group, const TagDecl *tag);
     void parse_one_declarator(DeclGroup *group, DeclContext ctx);
     [[noreturn]] void reject_declarator_list(DeclContext ctx) const;

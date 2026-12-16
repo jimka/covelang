@@ -1,0 +1,1 @@
+main.cove:3:7: error: 'doc' documents C names in a statement of its own at file scope, as '[[doc(memcpy)]];' (spec 2.8)

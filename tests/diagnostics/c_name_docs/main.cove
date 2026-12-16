@@ -1,0 +1,55 @@
+// Doc statements (spec 2.8): what an entry may name, the doc comment each needs, and one text per C name.
+import std::libc::io;
+import other;
+import c "dt.h";
+
+/** Doubles. */
+[[doc(twice)]];
+
+[[doc(READ)]];
+
+/** The tag is `struct pair`. */
+[[doc(pair)]];
+
+/** No such member. */
+[[doc(struct pair.c)]];
+
+/** No such member, through a typedef. */
+[[doc(box_t.c)]];
+
+/** Twice in one statement. */
+[[doc(SQ, SQ)]];
+
+/** A C name of an imported module's headers. */
+[[doc(printf)]];
+
+/** Declared nowhere, and not marked. */
+[[doc(NOT_HERE)]];
+
+/** Marked: what the build lacks documents nothing. */
+[[doc(LIMIT, NOT_HERE, LIMTI, struct pair.c, struct pear.a, box_t.c), optional]];
+
+/** One member under two names. */
+[[doc(struct pair.b, pair_t.b)]];
+
+/** Two members one macro call declares, each documented once. */
+[[doc(struct quad.c)]];
+
+/** The second. */
+[[doc(struct quad.d)]];
+
+/** One macro call declares two structs' `len` members and a function `len`: each is documented once. */
+[[doc(struct sized.len)]];
+
+/** The other struct's. */
+[[doc(struct other.len)]];
+
+/** The function. */
+[[doc(len)]];
+
+/** The first member again, under its typedef. */
+[[doc(sized_t.len)]];
+
+int main() {
+    return twice(1) - 2;
+}

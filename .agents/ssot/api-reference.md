@@ -24,6 +24,8 @@ Not the user's; open to change (`plans/implemented/std-api-reference.md`):
 - The website lists only `docs/api/README.md` in its navigation; module pages are `not_in_nav`.
 - `span` lines carry two more fields, the columns of the first token and of the signature's end, `0` for C declarations; enumerators, impl blocks and compose members have spans.
 
+From plan c-name-doc-statement: a doc statement is an entry of its module's page, headed by its names as written, with the statement as its signature, `_` names included ([Doc comments for C names](c-name-docs.md)).
+
 ## Known gaps
 
 - A target file's own doc comments are never shown; the page documents the base file.

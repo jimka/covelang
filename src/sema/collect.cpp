@@ -564,6 +564,59 @@ void check_exported_names(Module &module) {
     }
 }
 
+/**
+ * Check a doc statement's entry and record what it documents in Program::documented_c (spec 2.8): it names a C name,
+ * tag or member of the module's own headers, once in the program, a member once whatever names its struct or union;
+ * in an `optional` statement, one the module's C file does not declare, or a member its struct or union lacks,
+ * documents nothing.
+ */
+void check_c_doc_entry(Program &program, const Module &module, const CDoc &statement, CDocEntry &entry) {
+    find_c_doc_entry(module.c_own, entry);
+    bool member = !entry.member.name.empty();
+    std::string base = entry.keyword.empty() ? entry.name.name : entry.keyword + " " + entry.name.name;
+    bool owner = entry.keyword.empty() ? entry.c_name != nullptr : entry.tag != nullptr;
+
+    if (member ? entry.field != nullptr : owner) {
+        // A member by its declaration's place and key, which a tag and each typedef of it name alike.
+        const CPlace *field = entry.field != nullptr ? &entry.field->c_place : nullptr;
+        std::string documented = field == nullptr ? entry.key()
+                                                  : field->file + ':' + std::to_string(field->line) + ':' +
+                                                        std::to_string(field->col) + '.' + c_doc_key(entry);
+        auto [first, added] = program.documented_c.try_emplace(documented, DocumentedC{&module, &statement, &entry});
+
+        if (!added) {
+            error(entry.loc, "'" + entry.key() + "' is documented already, in module '" + first->second.module->name +
+                                 "' (spec 2.8)");
+            note(first->second.entry->loc, "documented here");
+        }
+    } else if (statement.optional && (owner || find_in_c_file(module, base).entry == nullptr)) {
+        return;
+    } else if (member && owner) {
+        error(entry.loc, "'" + base + "' has no member '" + entry.member.name + "' (spec 2.8)");
+    } else {
+        error(entry.loc, "'" + base + "' is not a C name of this module's own headers: a doc statement documents what "
+                         "its module's 'import c' lines bring (spec 2.8)");
+    }
+}
+
+/** Check each doc statement of `module` (spec 2.8): its doc comment, then each entry (check_c_doc_entry). */
+void check_c_docs(Program &program, Module &module) {
+    for (CDoc &statement : module.ast.c_docs) {
+        statement.doc = doc_comment(module.comments, statement.loc.line, statement.end.line);
+
+        if (statement.doc.line == 0) {
+            error(statement.loc, "this doc statement has no doc comment: write one directly above it, or at the end of "
+                                 "its line (spec 2.8)");
+
+            continue;
+        }
+
+        for (CDocEntry &entry : statement.entries) {
+            check_c_doc_entry(program, module, statement, entry);
+        }
+    }
+}
+
 /** Bind the names the file's imports give, once every module's declarations are collected (bind_import_modules). */
 void bind_imports(Module &module) {
     std::unordered_map<std::string, Loc> imported_names; // where each selectively imported name was bound
@@ -604,6 +657,38 @@ void claim_symbol_names(Program &program) {
 }
 
 } // namespace
+
+void find_c_doc_entry(const CDeclarations &c, CDocEntry &entry) {
+    entry.c_name = nullptr;
+    entry.tag = nullptr;
+    entry.field = nullptr;
+
+    if (entry.keyword.empty()) {
+        for (const auto *names : {&c.typedefs, &c.values, &c.macros}) {
+            auto found = names->find(entry.name.name);
+            entry.c_name = found != names->end() ? &found->second : entry.c_name;
+        }
+
+        bool typedef_name = entry.c_name != nullptr && entry.c_name->kind == CKind::Typedef;
+        const SemType *type = typedef_name ? entry.c_name->type : nullptr;
+        entry.tag = type != nullptr && type->kind == SemKind::Tag ? type->tag : nullptr;
+    } else if (auto tag = c.tags.find(entry.keyword + " " + entry.name.name); tag != c.tags.end()) {
+        entry.tag = tag->second.tag;
+    }
+
+    if (entry.tag != nullptr && !entry.member.name.empty()) {
+        auto field = std::ranges::find(entry.tag->fields, entry.member.name, &Field::name);
+        entry.field = field != entry.tag->fields.end() ? &*field : nullptr;
+    }
+}
+
+std::string c_doc_key(const CDocEntry &entry) {
+    if (entry.field != nullptr) {
+        return entry.tag->name + '.' + entry.member.name;
+    }
+
+    return entry.keyword.empty() ? entry.name.name : entry.keyword + ' ' + entry.name.name;
+}
 
 std::vector<Symbol *> printed_symbols(const Program &program) {
     std::vector<Symbol *> all;
@@ -656,6 +741,10 @@ bool collect_declarations(Program &program) {
 
     for (const auto &module : program.modules) {
         bind_imports(*module);
+    }
+
+    for (const auto &module : program.modules) {
+        check_c_docs(program, *module);
     }
 
     collect_impls(program);

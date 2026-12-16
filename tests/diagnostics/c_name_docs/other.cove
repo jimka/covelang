@@ -1,0 +1,8 @@
+import c "stdio.h";
+import c "dt.h";
+
+/** Doubles, documented in a second module. */
+[[doc(twice)]];
+
+/** Under strict visibility stdio.h does not make size_t visible. */
+[[doc(size_t)]];

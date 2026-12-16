@@ -1,0 +1,15 @@
+main.cove:9:1: error: this doc statement has no doc comment: write one directly above it, or at the end of its line (spec 2.8)
+main.cove:12:7: error: 'pair' is not a C name of this module's own headers: a doc statement documents what its module's 'import c' lines bring (spec 2.8)
+main.cove:15:7: error: 'struct pair' has no member 'c' (spec 2.8)
+main.cove:18:7: error: 'box_t' has no member 'c' (spec 2.8)
+main.cove:21:11: error: 'SQ' is documented already, in module 'main' (spec 2.8)
+main.cove:21:7: note: documented here
+main.cove:24:7: error: 'printf' is not a C name of this module's own headers: a doc statement documents what its module's 'import c' lines bring (spec 2.8)
+main.cove:27:7: error: 'NOT_HERE' is not a C name of this module's own headers: a doc statement documents what its module's 'import c' lines bring (spec 2.8)
+main.cove:33:22: error: 'pair_t.b' is documented already, in module 'main' (spec 2.8)
+main.cove:33:7: note: documented here
+main.cove:51:7: error: 'sized_t.len' is documented already, in module 'main' (spec 2.8)
+main.cove:42:7: note: documented here
+other.cove:5:7: error: 'twice' is documented already, in module 'main' (spec 2.8)
+main.cove:7:7: note: documented here
+other.cove:8:7: error: 'size_t' is not a C name of this module's own headers: a doc statement documents what its module's 'import c' lines bring (spec 2.8)
