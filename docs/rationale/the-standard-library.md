@@ -6,6 +6,7 @@
 - `std::types`: the type names and their limits, with names for vector types.
 - `std::io`: files and streams, as methods on `FILE`.
 - `std::fs`: the file system, by path.
+- `std::cli`: command-line arguments.
 - `std::string`: byte strings.
 - `std::text`: UTF-8 and ASCII over byte strings, with `std::text::simdutf`, the simdutf binding.
 - `std::error`: the error type.
@@ -53,4 +54,5 @@ int main(void) {
 **Not chosen.**
 
 - A runtime with buffering, locking or allocated error objects of its own: it would make every program pay for what some need. `FileWriter`'s buffer is the caller's, used only by a program that asks for it.
+- An option table with callbacks for `std::cli`, as `getopt_long`'s or a declarative parser's: Cove has no closures, and a program's own `if` chain already says which options take a value, so a table would say it twice.
 - A profile key for turning run-time SIMD selection off: std's target files already choose by `#if` on the compiler's macros. A build's `cflags` reach both the C compiler and the `#if` lines, so `-DCOVE_STD_NO_RUNTIME_SIMD` needs no compiler change. A key would add driver code only to pass the same `-D` on.

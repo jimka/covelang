@@ -1,0 +1,213 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::cli's API (docs/std/cli.md): Args walks main's arguments, telling options from other arguments; value() takes
+// the next argument verbatim and rest() the arguments left.
+import std::types { size_t };
+import std::test;
+import std::cli { Args, Arg, Str, Slice };
+
+enum : size_t {
+    MAX_ARGS = 8,    // more than any test's command line
+};
+
+/**
+ * Splits a command line into `argv` as `main` gets it.
+ *
+ * Parameters:
+ * - `words`: the arguments, the program's name first, each ended by a null byte.
+ * - `size`: the bytes of `words`, its last null byte included: `sizeof(words)`.
+ * - `argv`: receives a pointer to each argument, then a null pointer; room for `MAX_ARGS + 1`.
+ *
+ * Returns:
+ * - `int`: the number of arguments, the program's name included.
+ */
+static int split(char *words, size_t size, char **argv) {
+    int argc = 0;
+    size_t start = 0;
+
+    for (size_t i = 0; i < size; i++) {
+        if (words[i] == '\0') {
+            argv[argc] = words + start;
+            argc++;
+            start = i + 1;
+        }
+    }
+
+    argv[argc] = nullptr;
+
+    return argc;
+}
+
+[[test]] void options_and_other_arguments_come_in_order_with_their_indexes() {
+    char words[] = "p\0build\0--release\0-j\0004\0main.cove";
+    char *argv[MAX_ARGS + 1];
+    Args args = Args::make(split(words, sizeof(words), argv), argv);
+    Arg arg;
+
+    test::require(args.next(&arg));
+    test::equal_text(arg.text, "build");
+    test::check(!arg.is_option);
+    test::equal<size_t>(arg.index, 1);
+
+    test::require(args.next(&arg));
+    test::equal_text(arg.text, "--release");
+    test::check(arg.is_option);
+    test::equal<size_t>(arg.index, 2);
+
+    test::require(args.next(&arg));
+    test::equal_text(arg.text, "-j");
+    test::check(arg.is_option);
+    test::equal<size_t>(arg.index, 3);
+
+    Str value, bool given = args.value();
+    test::check(given);
+    test::equal_text(value, "4");
+
+    test::require(args.next(&arg));
+    test::equal_text(arg.text, "main.cove");
+    test::check(!arg.is_option);
+    test::equal<size_t>(arg.index, 5);
+
+    test::check(!args.next(&arg));
+    test::equal<size_t>(args.rest().len, 0);
+}
+
+[[test]] void a_single_dash_word_is_one_option_and_a_lone_dash_is_none() {
+    char words[] = "p\0-Werror\0-\0";
+    char *argv[MAX_ARGS + 1];
+    Args args = Args::make(split(words, sizeof(words), argv), argv);
+    Arg arg;
+
+    test::require(args.next(&arg));
+    test::equal_text(arg.text, "-Werror");
+    test::check(arg.is_option);
+
+    test::require(args.next(&arg));
+    test::equal_text(arg.text, "-");
+    test::check(!arg.is_option);
+
+    test::require(args.next(&arg));
+    test::equal<size_t>(arg.text.len, 0);
+    test::check(!arg.is_option);
+    test::equal<size_t>(arg.index, 3);
+
+    test::check(!args.next(&arg));
+}
+
+[[test]] void a_value_is_the_next_argument_whatever_it_holds() {
+    char words[] = "p\0--cflag\0-O2\0--cflag\0--\0-v";
+    char *argv[MAX_ARGS + 1];
+    Args args = Args::make(split(words, sizeof(words), argv), argv);
+    Arg arg;
+
+    test::require(args.next(&arg));
+    test::equal_text(arg.text, "--cflag");
+    Str first, bool given_first = args.value();
+    test::check(given_first);
+    test::equal_text(first, "-O2");
+
+    test::require(args.next(&arg));
+    test::equal_text(arg.text, "--cflag");
+    Str second, bool given_second = args.value();
+    test::check(given_second);
+    test::equal_text(second, "--");
+
+    test::require(args.next(&arg));
+    test::equal_text(arg.text, "-v");
+    test::check(arg.is_option);
+}
+
+[[test]] void a_missing_value_is_false() {
+    char words[] = "p\0-j";
+    char *argv[MAX_ARGS + 1];
+    Args args = Args::make(split(words, sizeof(words), argv), argv);
+    Arg arg;
+
+    test::require(args.next(&arg));
+    test::equal_text(arg.text, "-j");
+
+    Str value, bool given = args.value();
+    test::check(!given);
+    test::equal<size_t>(value.len, 0);
+
+    test::check(!args.next(&arg));
+}
+
+[[test]] void a_double_dash_is_an_option_and_ends_the_options() {
+    char words[] = "p\0--\0-v\0--";
+    char *argv[MAX_ARGS + 1];
+    Args args = Args::make(split(words, sizeof(words), argv), argv);
+    Arg arg;
+
+    test::require(args.next(&arg));
+    test::equal_text(arg.text, "--");
+    test::check(arg.is_option);
+    test::equal<size_t>(arg.index, 1);
+
+    test::require(args.next(&arg));
+    test::equal_text(arg.text, "-v");
+    test::check(!arg.is_option);
+
+    test::require(args.next(&arg));
+    test::equal_text(arg.text, "--");
+    test::check(!arg.is_option);
+
+    test::check(!args.next(&arg));
+}
+
+[[test]] void rest_gives_the_arguments_left_and_ends_the_walk() {
+    char words[] = "p\0run\0tool.cove\0-v\0--\0x";
+    char *argv[MAX_ARGS + 1];
+    Args args = Args::make(split(words, sizeof(words), argv), argv);
+    Arg arg;
+
+    test::require(args.next(&arg));
+    test::require(args.next(&arg));
+    test::equal_text(arg.text, "tool.cove");
+
+    Slice<char *> rest = args.rest();
+    test::equal<size_t>(rest.len, 3);
+    test::check(rest.data == argv + 3);
+    test::equal_text(rest.data[0].to_str(), "-v");
+
+    test::check(!args.next(&arg));
+
+    Slice<char *> after = args.rest();
+    test::equal<size_t>(after.len, 0);
+    test::check(after.data == nullptr);
+}
+
+/**
+ * Checks that a walk with no arguments left gives nothing from each of its steps.
+ *
+ * Parameters:
+ * - `args`: the walk, which has no argument left.
+ */
+static void check_walks_nothing(Args *args) {
+    Arg arg;
+    test::check(!args.next(&arg));
+
+    Str value, bool given = args.value();
+    test::check(!given);
+    test::equal<size_t>(value.len, 0);
+
+    Slice<char *> rest = args.rest();
+    test::equal<size_t>(rest.len, 0);
+    test::check(rest.data == nullptr);
+}
+
+[[test]] void no_arguments_walk_nothing() {
+    char words[] = "p";
+    char *argv[MAX_ARGS + 1];
+    Args only_the_name = Args::make(split(words, sizeof(words), argv), argv);
+    check_walks_nothing(&only_the_name);
+
+    char *empty[1] = { nullptr };
+    Args no_name = Args::make(0, empty);
+    check_walks_nothing(&no_name);
+
+    Args zero = {};
+    check_walks_nothing(&zero);
+}
