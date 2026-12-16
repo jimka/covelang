@@ -16,7 +16,7 @@ The statement (user decisions, 2026-12-15, `plans/implemented/c-name-doc-stateme
 6. Documented C functions and function-like macros get a `Cost:` section.
 7. `cove query show` picks the doc text by the name the subject spells, as hover does, and gives exactly hover's text for a name, headed by the key in C's name spaces of every name that text documents at the declaration's place, as `struct pair.b` for `pair_t.b` (2026-12-15, after the implementation showed every text at the place).
 8. What one place declares is told apart by C's name spaces (C23 6.2.3): a member by its struct or union, a tag by its keyword, any other name as it is, so one macro call's member, tag and function of one name each keep their own text, and two structs' members of one name that one macro call declares are no second documentation (2026-12-15, closing the gap the implementation's audit found).
-9. std's `Returns:` labels of C functions and function-like macros are machine-checked (2026-12-15): `test_vscode.sh` compares each label with the type the index gives the function's address, or a call of the macro with its family's sample arguments from a table of one line per family, and requires a statement without labels to name things with no value; a `void` label stands only beside other types. A family's labels are one per name, in order, as `docs/conventions.md` lists them, and the check fails a single label for several names (user decision, 2026-12-16).
+9. std's `Returns:` labels of C functions and function-like macros are machine-checked (2026-12-15): `test_vscode.sh` compares each label with the type the index gives the function's address, or a call of the macro with its family's sample arguments from a table of one line per family, and requires a statement without labels to name things with no value; a `void` label stands only beside other types. A family's labels are one per name, in order, as `docs/conventions.md` lists them, and the check fails a single label for several names (user decision, 2026-12-16). Every call has a type since 2026-12-16; `FD_ZERO` is checked as a statement, by Cove's error and its `void` (`plans/implemented/typed-macro-calls.md`).
 
 ## Plan choices
 
@@ -26,7 +26,6 @@ Plan choices, not the user's and open to change (`plans/implemented/c-name-doc-s
 
 ## Known gaps
 
-- The label check cannot type five macro calls, which its table names with the reason and which it confirms the index cannot type: `FD_ZERO`, a `do … while (0)` statement, and `va_start`, `va_arg`, `va_copy` and `va_end`, whose `va_list` stand-in libclang's question declares as an incomplete `struct __va_list_tag`; `va_arg`'s label, `type`, rests on review (pending user review).
 - Two different declarations of one macro, typedef or tag name in one program share the text (user decision 4): the text is keyed by the name in its name space of C, so each place that declares that name gets it.
 - Hover's declaration lines stay the header's, with glibc's `__dest` names and `__THROW`; the statement's names are on the API page instead.
 - A text reaches only programs that load its documenting module: `import std::libc::io;` alone shows the header's text for `size_t`, documented in `std::libc::stddef`.
