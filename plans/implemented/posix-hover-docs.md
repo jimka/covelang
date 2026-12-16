@@ -855,9 +855,10 @@ when `strace`, or glibc 2.39's source, shows exactly one. Otherwise it gets the 
   `act.sa_handler(sig)`, then got hover's "Type of this call" with the pointer's type and the callees' "calls in its
   expansion" wording; a call of a macro whose value can be called (a `callable` line) is now a call through it, in
   hover, the call hierarchy and `cove query callees`, which also corrects an object-like macro naming a function
-  pointer, as `#define GP hook`. Still open: a call of an object-like macro that names a function itself, as
-  `#define cb real`, keeps hover's "Type of this call" with the function's type, as before this branch (pending user
-  review: left as it was, since it is no member macro's and older than this plan).
+  pointer, as `#define GP hook`. A call of an object-like macro that names a function itself, as `#define cb real`,
+  kept hover's "Type of this call" with the function's type, as before this branch (decided 2026-12-16: the user chose
+  to fix it, on branch macro-call-hover, so that hover shows the call's result type, at `sa_handler`'s and `GP`'s calls
+  too, as `.agents/ssot/editor-index.md`, Calls through object-like macros, says).
 - **User decision 2026-12-16: a family's `Returns:` labels are one per member.** `docs/conventions.md` lists a family's types one per member, and three families of `std::posix::stat` gave one label for all: `stat64`, `fstat64`, `lstat64` and `fstatat64`, the seven `S_IS…` macros, and the three `S_TYPEIS…` macros. Each now lists one label per name: four `int`, seven `int` and three `unsigned int`. Each type was checked on the machine as the type of a call, with the arguments the parameters describe (a `mode_t`, or a `struct stat *` for `S_TYPEIS…`), with clang 20 and glibc 2.39's `sys/stat.h` under `-D_GNU_SOURCE`, with and without `-O2`: the same types as the old single labels, so no label changed its type. The label check in `test_vscode.sh` no longer takes one label for a whole family; a run with `S_TYPEIS…`'s old line failed it (`[ 'S_TYPEISMQ', 'S_TYPEISSEM', 'S_TYPEISSHM' ]`). No other statement of `std::posix`'s modules has a label count other than its name count. Plan libc-hover-docs, below this branch, fixes `std::libc::ctype`'s two such families and records the rule in `.agents/ssot/c-name-docs.md`; until this branch is chained on that fix, the stricter check fails here on those two families.
 
 ## Notes
