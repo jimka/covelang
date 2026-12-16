@@ -1,0 +1,11 @@
+main.cove:36:24: error: cannot convert 'struct <anonymous>' to 'int *': a structure or union converts only to and from a compatible structure or union (C23 6.5.17.2)
+main.cove:46:8: error: 'struct <anonymous>' has no member named 'nope'
+main.cove:47:12: error: 'struct <anonymous>' has no member named 'nope'
+main.cove:49:11: error: 'union <anonymous>' has no member named 'nope'
+main.cove:51:11: error: '.x' needs a struct or union, but the operand has type 'enum <anonymous>' (spec 4.1)
+main.cove:53:11: error: '.x' needs a struct or union, but the operand has type 'enum <anonymous>' (spec 4.1)
+main.cove:56:18: error: 'struct <anonymous>' has no member named 'nope'
+main.cove:59:11: error: 'struct <anonymous>' has no member named 'nope'
+main.cove:61:15: error: 'struct <anonymous>' has no member named 'nope'
+main.cove:63:12: error: 'c_pair' has no member named 'nope'
+main.cove:65:14: warning: Cove cannot tell the type of this operand, so '.v' is printed as written: libclang reports "declaration of anonymous struct must be a definition" for this call of 'ID' with stand-ins for its arguments (spec 2.4)

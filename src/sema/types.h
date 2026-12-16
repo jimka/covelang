@@ -93,7 +93,8 @@ struct TagInfo {
     CPlace c_place;                    // where a header defines a C tag, else declares it; empty otherwise
     bool c_declared_only = false;      // a C tag a module's C file declares but does not define (spec 2.4)
     std::vector<CPlace> c_definitions; // for such a tag: each definition of its kind and name the program reads
-    std::string c_spelling;            // how C spells x86-64's `struct __va_list_tag`, which it cannot name
+    std::string c_spelling;            // how C spells a tag it cannot name by a tag: `main__Pair`, x86-64's
+                                       // `struct __va_list_tag`
 
     /**
      * An enum: its underlying type (spec 7.4), fixed or libclang's, an unqualified integer builtin; where Cove cannot

@@ -25,7 +25,9 @@ std::string value_snippet(const std::string &text, const std::string &locals, co
 /**
  * Add to `question` the Cove structs, unions and enums `type` holds, by value when `by_value`, else through a pointer:
  * each declared once, and each struct or union held by value defined after those its own fields hold by value, as C
- * needs a complete type there; a C tag is the module's headers' own.
+ * needs a complete type there; a struct, union or enum without a name, which C cannot declare, defined wherever it is
+ * held, under its C spelling (TagInfo::c_spelling), an enum with its underlying type and one enumerator, and not at all
+ * where Cove cannot tell that type; a C tag is the module's headers' own.
  */
 void Checker::add_cove_tags(const SemType *type, bool by_value, MacroQuestion &question) {
     TagInfo *tag = type->kind == SemKind::Tag && type->tag->def != nullptr ? type->tag : nullptr;
@@ -39,6 +41,7 @@ void Checker::add_cove_tags(const SemType *type, bool by_value, MacroQuestion &q
     }
 
     std::string spelling = c_type_spelling(_types.tag_type(*tag));
+    bool unnamed = !tag->def->has_name();  // C cannot declare it, so a question defines it wherever it is held
 
     if (std::ranges::find(question.tags, tag) == question.tags.end()) {
         question.tags.push_back(tag);
@@ -47,10 +50,14 @@ void Checker::add_cove_tags(const SemType *type, bool by_value, MacroQuestion &q
         // cannot tell either (spec 7.4).
         const SemType *underlying = tag->kind == TagKind::Enum ? tag->underlying : nullptr;
         std::string fixed = underlying != nullptr && is_integer(underlying) ? " : " + c_type_spelling(underlying) : "";
-        question.declarations += spelling + (tag->kind == TagKind::Enum ? fixed : "") + ";\n";
+        std::string enumerator = " { __cove_enumerator_" + std::to_string(question.tags.size()) + " } ";
+        question.declarations += unnamed ? "" : spelling + (tag->kind == TagKind::Enum ? fixed : "") + ";\n";
+        question.definitions += unnamed && tag->kind == TagKind::Enum && !fixed.empty()
+                                    ? "typedef enum" + fixed + enumerator + spelling + ";\n"
+                                    : "";
     }
 
-    const std::vector<Field> *fields = by_value && tag->kind != TagKind::Enum ? fields_of(*tag) : nullptr;
+    const std::vector<Field> *fields = (by_value || unnamed) && tag->kind != TagKind::Enum ? fields_of(*tag) : nullptr;
 
     if (fields == nullptr || std::ranges::find(question.defined, tag) != question.defined.end()) {
         return;
@@ -64,7 +71,9 @@ void Checker::add_cove_tags(const SemType *type, bool by_value, MacroQuestion &q
         members += "    " + c_declaration(field.type, field.name) + ";\n";
     }
 
-    question.definitions += spelling + " {\n" + members + "};\n";
+    question.definitions += unnamed ? "typedef " + std::string(tag_keyword(tag->kind)) + " {\n" + members + "} " +
+                                          spelling + ";\n"
+                                    : spelling + " {\n" + members + "};\n";
 }
 
 namespace {

@@ -718,7 +718,9 @@ const std::vector<Field> *TypeTable::instance_fields(TagInfo &instance) {
     return &instance.fields;
 }
 
-/** The TagInfo of a block-scope or anonymous tag definition. */
+/**
+ * The TagInfo of a block-scope or anonymous tag definition, an anonymous one with its C spelling (TagInfo::c_spelling).
+ */
 TagInfo &TypeTable::tag_for_definition(const TagDecl &def) {
     auto it = _definition_tags.find(&def);
 
@@ -728,6 +730,13 @@ TagInfo &TypeTable::tag_for_definition(const TagDecl &def) {
 
     TagInfo &tag = make_tag(def.kind, def.name.spelling(), &def);
     _definition_tags[&def] = &tag;
+
+    // C knows a tag without a name by the file-scope typedef that declares it, as the generated C names it; any other
+    // only a question names, as it names its stand-ins (spec 2.4).
+    if (!def.has_name()) {
+        tag.c_spelling = def.typedef_sym != nullptr ? def.typedef_sym->c_name
+                                                    : "__cove_anonymous_" + std::to_string(_tags.size());
+    }
 
     return tag;
 }

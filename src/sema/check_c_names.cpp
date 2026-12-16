@@ -139,7 +139,7 @@ void Checker::check_c_name(const Module &module, Symbol &sym, bool printed) {
         return;
     }
 
-    std::string snippet = question.declarations + "#undef " + c_name + "\n" + text;
+    std::string snippet = question.declarations + "#undef " + c_name + "\n" + question.definitions + text;
     const MacroAnswer &answer = _program.c_reader->ask(module, snippet, question.tags);
 
     if (!answer.problem.empty()) {
@@ -159,8 +159,9 @@ void Checker::check_c_name(const Module &module, Symbol &sym, bool printed) {
 
 /**
  * The declaration a question about `sym`'s C name writes, standing for the one the generated C prints, after the Cove
- * tags its type names, which `question` gains; empty when Cove cannot spell it (spellable). A tag with a body defines
- * one member of its own, as only its definition, not its members, can conflict.
+ * tags its type names, which `question` gains, a tag without a name defined under its C spelling; empty when Cove
+ * cannot spell it (spellable). A tag with a body defines one member of its own, as only its definition, not its
+ * members, can conflict.
  */
 std::string Checker::standing_declaration(const Symbol &sym, MacroQuestion &question) {
     if (sym.kind == SymbolKind::Tag) {
