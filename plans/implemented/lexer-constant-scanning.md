@@ -563,3 +563,14 @@ After step 10, `expected.txt` has 37 lines. It starts with the backslash-newline
 [^isxdigit]: glibc's `isxdigit` reads a table that also covers -128 to -1 and answers 0 for those bytes, as it does for their `unsigned char` values, so no answer changes. The cast removes undefined behaviour that the C standard leaves open.
 
 [^carriage-return]: The pattern's `.` (ECMAScript, as libstdc++ implements it) does not match `\n` or `\r`. A module whose text holds a carriage return is rejected before it is lexed ([src/modules/module_graph.cpp:369](../src/modules/module_graph.cpp#L369)), so only the newline can occur. It does occur: `lex_quoted` reports a backslash-newline inside a constant and goes on.
+
+---
+
+## Implementation Notes
+
+- **Test-first for the fixes.** Step 10 has `expected.txt` generated after step 8. To pin the contract first, the lines of `### After the fixes` were appended to `main.cove` and the 37-line `expected.txt` written from the tables, by message kind, before step 8; with the swap's build it failed exactly as the "Before" column says, and with step 8's build it passed. The output of step 2's command with step 8's build is identical to it.
+- **Comparison program** (scratchpad, not committed). Step 5: 15,473,684 number tokens and 4,379,089 character constants, 19,852,773 inputs, 0 differences; with the two faults broken on purpose, 675 differences. Step 9: 675 differences, 524 hexadecimal floats without a digit and 151 bodies of a backslash and a newline, 0 others. Of those 151, 60 are prefixed constants whose body becomes a backslash and a newline only once `several_characters` drops UTF-8 continuation bytes, which the generator's lone `0xA9` bytes give; step 9's classifier judges the body as `several_characters` counts it, so these are the same kind.
+- **Commit layout.** Step 6's ARCHITECTURE.md edit is in the tooling commit with step 11's, beside the ssot change, as the default-arguments branch laid out its architecture and decisions; the swap's code commit holds only `src/lex/lexer.cpp` and the test.
+- **Doc comments** name their parameters in the prose, as the neighbours in `lexer.cpp` do, rather than with `@param` tags.
+- **Size:** 117 code lines added in `src/` (budget 120), 186 lines added in all (about 195), 19 removed.
+- **Audit round 1, test rows beyond the plan's.** The plan's rows reached only the `digits.size() < count` half of `short_universal_name`'s test, each short name running into the closing `'`. Lines 75 and 76 of `constant_forms`, `'\u00e'` and `u8'\U0000004'`, pin the `is_hex_digit` half: a name one digit short, whose fourth or eighth byte is the closing `'`. Invariant: a `\u` or `\U` is a short name unless exactly the next 4 or 8 bytes are hexadecimal digits; without the `is_hex_digit` half `'\u00e'` would fall back to "holds several characters" and `u8'\U0000004'` to "needs several UTF-8 code units", and the test would fail. No code changed; `expected.txt` has 39 lines.

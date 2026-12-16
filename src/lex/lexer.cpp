@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
-#include <regex>
 #include <string>
 
 #include "support/diag.h"
@@ -90,6 +89,21 @@ bool is_digit(char c) {
     return c >= '0' && c <= '9';
 }
 
+/** True for the digits of an octal constant or escape sequence, `0` to `7`. */
+bool is_octal_digit(char c) {
+    return c >= '0' && c <= '7';
+}
+
+/** True for the digits of a binary constant, `0` and `1`. */
+bool is_binary_digit(char c) {
+    return c == '0' || c == '1';
+}
+
+/** True for the digits of a hexadecimal constant or escape sequence, in either case. */
+bool is_hex_digit(char c) {
+    return std::isxdigit(static_cast<unsigned char>(c)) != 0;
+}
+
 /** True for bytes that may start an identifier: a Cove name is ASCII (spec 7.1). */
 bool is_ident_start(char c) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
@@ -136,7 +150,7 @@ Token Lexer::next() {
                                "letters, digits and '_' (spec 7.1)");
         advance(beyond ? 1 : 2);
 
-        while (beyond ? static_cast<unsigned char>(peek()) >= 0x80 : std::isxdigit(peek()) != 0) {
+        while (beyond ? static_cast<unsigned char>(peek()) >= 0x80 : is_hex_digit(peek())) {
             advance();
         }
 
@@ -520,23 +534,126 @@ bool hexadecimal(std::string_view text) {
 }
 
 /**
- * C23 6.4.4.1's integer constants: decimal, octal, `0x` hexadecimal and `0b` binary digits, `'` between two, then a
- * suffix of `u` and `l`, `ll` (one case) or `wb`, in either case.
+ * The end of the run of digits of `text` that starts at `at`, each one a `digit`, with a `'` only between two of them
+ * (C23 6.4.4.1); `at` when no digit stands there. No suffix or exponent letter can continue a run, so the longest run
+ * is the only one a constant can end or go on after.
  */
-const std::regex INTEGER_CONSTANT(R"(([1-9]('?[0-9])*|0('?[0-7])*|0[xX][0-9a-fA-F]('?[0-9a-fA-F])*|0[bB][01]('?[01])*))"
-                                  R"(([uU]?(ll|LL|[lL]|wb|WB)?|(ll|LL|[lL]|wb|WB)[uU]))");
+size_t digits_end(std::string_view text, size_t at, bool (*digit)(char)) {
+    auto digit_at = [&](size_t i) { return i < text.size() && digit(text[i]); };
+
+    while (digit_at(at)) {
+        at += text.substr(at + 1, 1) == "'" && digit_at(at + 2) ? 2 : 1;  // a `'` and the digit after it, or a digit
+    }
+
+    return at;
+}
 
 /**
- * C23 6.4.4.2's floating constants: decimal digits with a `.` or an `e` exponent, or hexadecimal ones with a `p`
- * exponent, `'` between two digits, then `f` or `l` in either case.
+ * True for C23 6.4.4.1's integer suffixes, `suffix` being the text after the digits: none, `u` in either case, a size
+ * (`ll`, `l` or `wb`, all of one case), or `u` and a size in either order.
  */
-const std::regex FLOATING_CONSTANT(R"((([0-9]('?[0-9])*)?\.[0-9]('?[0-9])*([eE][+-]?[0-9]('?[0-9])*)?|)"
-                                   R"([0-9]('?[0-9])*(\.([eE][+-]?[0-9]('?[0-9])*)?|[eE][+-]?[0-9]('?[0-9])*)|)"
-                                   R"(0[xX]([0-9a-fA-F]('?[0-9a-fA-F])*)?\.?([0-9a-fA-F]('?[0-9a-fA-F])*)?)"
-                                   R"([pP][+-]?[0-9]('?[0-9])*)[fFlL]?)");
+bool integer_suffix(std::string_view suffix) {
+    constexpr auto SIZES = std::to_array<std::string_view>({"ll", "LL", "wb", "WB", "l", "L"});  // `ll` before `l`
+    auto is_unsigned = [](std::string_view s) { return s == "u" || s == "U"; };
+    bool unsigned_first = is_unsigned(suffix.substr(0, 1));
+    std::string_view rest = suffix.substr(unsigned_first ? 1 : 0);
 
-/** A character constant of one character, plain or prefixed, with C23's escape sequences (6.4.4.5). */
-const std::regex ONE_CHARACTER(R"((u8|[uUL])?'(\\([0-7]{1,3}|x[0-9a-fA-F]+|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|.)|[^\\'])')");
+    for (std::string_view size : SIZES) {
+        if (rest.starts_with(size)) {
+            std::string_view after = rest.substr(size.size());
+
+            return after.empty() || (!unsigned_first && is_unsigned(after));
+        }
+    }
+
+    return rest.empty();
+}
+
+/**
+ * True for C23 6.4.4.1's integer constants, `text` being a number token: decimal, octal, `0x` hexadecimal and `0b`
+ * binary digits, `'` between two, then a suffix of `u` and `l`, `ll` (one case) or `wb`, in either case. A leading
+ * `0` without `x` or `b` makes the constant octal, the `0` being its first digit.
+ */
+bool integer_constant(std::string_view text) {
+    bool binary = text.size() > 1 && text[0] == '0' && (text[1] == 'b' || text[1] == 'B');
+    size_t start = hexadecimal(text) || binary ? 2 : 0;  // past the prefix `0x` or `0b`
+    bool (*digit)(char) = hexadecimal(text) ? is_hex_digit
+                          : binary          ? is_binary_digit
+                          : text[0] == '0'  ? is_octal_digit
+                                            : is_digit;
+    size_t end = digits_end(text, start, digit);
+
+    return end > start && integer_suffix(text.substr(end));
+}
+
+/**
+ * True for C23 6.4.4.2's floating constants, `text` being a number token: decimal digits with a `.` or an `e`
+ * exponent, or hexadecimal ones with a `p` exponent, `'` between two digits, then `f` or `l` in either case. An
+ * exponent has decimal digits after an optional sign; a constant of either base needs a digit before or after `.`.
+ */
+bool floating_constant(std::string_view text) {
+    bool hex = hexadecimal(text);
+    bool (*digit)(char) = hex ? is_hex_digit : is_digit;
+    size_t start = hex ? 2 : 0;  // past the prefix `0x`
+    size_t whole = digits_end(text, start, digit);
+    bool point = text.substr(whole, 1) == ".";
+    size_t fraction = whole + (point ? 1 : 0);
+    size_t end = digits_end(text, fraction, digit);
+    bool significand = whole > start || end > fraction;
+    bool exponent = text.substr(end, 1).find_first_of(hex ? "pP" : "eE") == 0;
+
+    if (exponent) {
+        size_t sign = text.substr(end + 1, 1).find_first_of("+-") == 0 ? end + 2 : end + 1;
+        end = digits_end(text, sign, is_digit);
+
+        if (end == sign) {
+            return false;
+        }
+    }
+
+    std::string_view suffix = text.substr(end);
+    bool form = significand && (hex ? exponent : point || exponent);
+
+    return form && (suffix.empty() || (suffix.size() == 1 && suffix.find_first_of("fFlL") == 0));
+}
+
+/** The most digits an octal escape sequence has (C23 6.4.4.5). */
+constexpr size_t OCTAL_ESCAPE_DIGITS = 3;
+
+/** The digits a universal character name has after `\u`, and after `\U` (C23 6.4.3). */
+constexpr size_t SHORT_NAME_DIGITS = 4;
+constexpr size_t LONG_NAME_DIGITS = 8;
+
+/**
+ * True if `body`, the text between a character constant's quotes, never empty, is one character: a byte other than
+ * `\`, or `\` and one of C23's escape sequences (6.4.4.5): up to three octal digits, `x` and hexadecimal digits, `u`
+ * and four hexadecimal digits, `U` and eight, or one other byte.
+ */
+bool one_character(std::string_view body) {
+    if (body[0] != '\\') {
+        return body.size() == 1;
+    }
+
+    std::string_view escape = body.substr(1);  // after the backslash
+
+    if (escape.size() <= 1) {
+        return escape.size() == 1;
+    }
+
+    std::string_view digits = escape.substr(1);
+
+    if (escape[0] == 'x') {
+        return std::ranges::all_of(digits, is_hex_digit);
+    }
+
+    if (escape[0] == 'u' || escape[0] == 'U') {
+        size_t count = escape[0] == 'u' ? SHORT_NAME_DIGITS : LONG_NAME_DIGITS;
+
+        return digits.size() == count && std::ranges::all_of(digits, is_hex_digit);
+    }
+
+    return escape.size() <= OCTAL_ESCAPE_DIGITS && std::ranges::all_of(escape, is_octal_digit);
+}
 
 /**
  * True if the character constant `text` holds several characters (spec 7.1): bytes or escape sequences of a plain or
@@ -547,20 +664,65 @@ bool several_characters(std::string text) {
         std::erase_if(text, [](unsigned char c) { return (c & 0xC0) == 0x80; });  // a UTF-8 sequence counts once
     }
 
-    return text.size() > text.find('\'') + 2 && !std::regex_match(text, ONE_CHARACTER);
+    size_t open = text.find('\'');
+    std::string_view body = std::string_view(text).substr(open + 1, text.size() - open - 2);
+
+    return !body.empty() && !one_character(body);
 }
 
-/** A universal character name beyond ASCII, which UTF-8 encodes in several code units. */
-const std::regex BEYOND_ASCII(R"(\\(u(?!00[0-7])|U(?!000000[0-7])))");
+/**
+ * True if `text` holds a universal character name beyond ASCII, which UTF-8 encodes in several code units: a `\u`
+ * not followed by `00` and an octal digit, or a `\U` not followed by `000000` and an octal digit, those two prefixes
+ * spelling the names below U+0080.
+ */
+bool beyond_ascii(std::string_view text) {
+    for (size_t at = text.find('\\'); at != std::string_view::npos; at = text.find('\\', at + 1)) {
+        std::string_view rest = text.substr(at + 1);
+
+        for (std::string_view ascii : {"u00", "U000000"}) {  // below U+0080: these and an octal digit
+            bool below = rest.starts_with(ascii) && rest.size() > ascii.size() && is_octal_digit(rest[ascii.size()]);
+
+            if (rest.starts_with(ascii[0]) && !below) {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+/**
+ * True if the character constant `text` holds a universal character name of too few digits, a `\u` with fewer than
+ * four hexadecimal digits or a `\U` with fewer than eight (C23 6.4.3). The search goes on two bytes past each
+ * backslash, so the escaped byte of `\\` is never read as one.
+ */
+bool short_universal_name(std::string_view text) {
+    for (size_t at = text.find('\\'); at != std::string_view::npos; at = text.find('\\', at + 2)) {
+        char letter = text[at + 1];  // a token never ends in a backslash: the closing `'` follows
+        size_t count = letter == 'u' ? SHORT_NAME_DIGITS : letter == 'U' ? LONG_NAME_DIGITS : 0;
+        std::string_view digits = text.substr(at + 2, count);  // a short name's run into the closing `'`
+
+        if (digits.size() < count || !std::ranges::all_of(digits, is_hex_digit)) {
+            return true;
+        }
+    }
+
+    return false;
+}
 
 /** The error for a literal token that the supported C leaves out, else "" (spec 2.4, 7.1). */
 std::string literal_error(const Token &token) {
     std::string text(token.text);
 
+    // C joins a backslash-newline's lines before anything else (C23 5.1.1.2); `lex_quoted` has reported it.
+    for (size_t at = text.find("\\\n"); at != std::string::npos; at = text.find("\\\n", at)) {
+        text.erase(at, 2);
+    }
+
     if (token.kind == TokenKind::Number) {
         bool floating = is_floating_constant(text);
 
-        if (std::regex_match(text, floating ? FLOATING_CONSTANT : INTEGER_CONSTANT)) {
+        if (floating ? floating_constant(text) : integer_constant(text)) {
             return "";
         }
 
@@ -572,9 +734,14 @@ std::string literal_error(const Token &token) {
                                        "'u', 'l', 'll', 'wb' or 'uwb' in either case (spec 7.1)";
     }
 
+    if (token.kind == TokenKind::CharLiteral && short_universal_name(text)) {
+        return "'" + text + "' has a universal character name of too few digits: write 4 hexadecimal digits after "
+                            "'\\u' and 8 after '\\U' (spec 7.1)";
+    }
+
     // C23 6.4.4.5: a `u8` character constant holds one UTF-8 code unit.
     if (token.kind == TokenKind::CharLiteral && text.starts_with("u8") &&
-        (several_characters(text) || std::regex_search(text, BEYOND_ASCII))) {
+        (several_characters(text) || beyond_ascii(text))) {
         return "'" + text + "' needs several UTF-8 code units, and a 'u8' character constant holds one: write 'U'é'', "
                             "or a string for its UTF-8 (spec 7.1)";
     }
