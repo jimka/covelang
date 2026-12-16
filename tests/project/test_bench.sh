@@ -219,20 +219,13 @@ spin_case() {
     in_case a_test.cove '' >/dev/null
     cat >case/source/a_test.cove <<COVE
 import std::bench;
-import std::libc::time;
+import std::time;
 import std::types;
 
-static int64_t now_ns() {
-    struct timespec t = {};
-    (void)timespec_get(&t, TIME_UTC);
+static void spin(time::Duration duration) {
+    time::Instant start = time::Instant::now();
 
-    return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec;
-}
-
-static void spin(int64_t ns) {
-    int64_t end = now_ns() + ns;
-
-    while (now_ns() < end) {
+    while (start.elapsed() < duration) {
     }
 }
 
