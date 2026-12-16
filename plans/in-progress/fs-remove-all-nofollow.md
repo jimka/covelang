@@ -189,6 +189,14 @@ No case needs manual checking. Which of `ELOOP` and `ENOTDIR` the kernel gives f
 
 ---
 
+## Implementation Notes
+
+- User decision 2026-12-16: add the missing tests and fix the documentation and cosmetic items of the audit.
+    - `remove_at`'s `dir_only` line now says it applies only when `kind` is `DIRECTORY`; with another kind, the entry is unlinked.
+    - The test of step 1 is renamed `remove_at_after_a_swap_to_a_link_file_or_nothing_unlinks_or_gives_enotdir`, since it checks a link, a file and a missing entry, and the file case's `true` and `false` calls are a blank line apart.
+    - The `ELOOP` to `ENOTDIR` mapping has a test, `remove_at_gives_enotdir_for_eloop_under_dir_only`. Linux 6.18 gives `ENOTDIR` for a link opened with `O_DIRECTORY | O_NOFOLLOW` ([^eloop]), so the test opens `<d>/loop/x`, where `loop` is a link to itself: a loop met before the last component, which `O_NOFOLLOW` leaves alone, gives `ELOOP` on every kernel, also under QEMU's user mode, which passes the call to the host. It needs no mock, so `--release` runs it too. With `ELOOP` dropped from `remove_at`'s `errno` test, it fails.
+- User decision 2026-12-16: keep the plan's five choices, which [.agents/ssot/paths-and-files.md](.agents/ssot/paths-and-files.md) now records as decisions rather than plan choices: `remove_at`'s `dir_only` gives `ENOTDIR` for a swapped entry met under a trailing `/`; `ELOOP` gives `ENOTDIR` too; a top path without `/` swapped for a link or a file is unlinked, unlike Rust's `remove_dir_all`; `remove_all` keeps its own early check of the kind; the tests call the static `fs::remove_at` with a kind that is out of date.
+
 ## Notes
 
 [^already-nofollow]: Plan std-path-and-fs chose descriptors and `O_NOFOLLOW` after Rust's fix for CVE-2022-21658 (its footnote `remove-all`), and its table already listed "`t` swapped for a link to `o` after the top `fstatat`: `openat` fails with `ELOOP`; `unlinkat` removes the link `t`; `o` stays". It left the branch untested, verified by reading, because a test seemed to need a hook between `readdir` and `openat`, and its audit round 2 recorded the trailing-`/` case as a gap rather than give `remove_at` a parameter. A prototype of this plan, on `d6afa76a`, with the change of `## Internal Structure` and the test of step 1, passed `cove test --filter fs_test` in `tests/std`; with `O_NOFOLLOW` removed, the new test failed.
