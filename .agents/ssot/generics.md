@@ -1,6 +1,6 @@
 # Generics
 
-Monomorphization, explicit type arguments, bodies checked once, a static copy per module, instances in the files that spell them; inference, integer parameters, specialisation and defaults deferred.
+Monomorphization, explicit type arguments, bodies checked once, a static copy per module, instances in the files that spell them; inference, integer parameters and specialisation deferred; type-parameter defaults decided for std's link types (2026-12-16).
 
 ## Decisions
 
@@ -9,6 +9,8 @@ Generics (spec 8, user decisions 2026-11-12 and 2026-11-21): monomorphization, o
 A qualified type argument given to a generic whose copies need it modifiable or unqualified is an error at the use (spec 8.4; user decision to plan it, 2026-12-06, under accurate developer information): needs inferred from the body rather than written as a bound, a `T *` converted with a qualifier dropped an error rather than C's default warning, and a bound's method that is not const on a qualified argument an error (the user accepted the five recommendations of plan `const-type-arguments`, 2026-12-06).
 
 `inline` on a parameter of a generic function whose type is a pointer to a function gives each function a call passes there a copy of the generic of its own, so the C compiler sees one function per copy and inlines it (spec 8.1, 8.5); spelled as the keyword, without waiting for the `fn R(P)` pointer syntax (user decision, 2026-12-06, approving plan `std-sort-with`'s recommendation).
+
+Type-parameter defaults (user decision, 2026-12-16, [research/relative-pointers.md](../../research/relative-pointers.md) section 8.3): no longer deferred. std's link types need them, so that `Pool<T, I: Index = uint32_t>` keeps `Pool<T>` meaning the 32-bit pool and only a large structure writes `Pool<Item, uint64_t>` ([Pools](pools.md)). Inference, integer parameters and specialisation stay deferred. Not yet planned.
 
 ## Plan choices
 
