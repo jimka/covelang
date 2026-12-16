@@ -1585,13 +1585,15 @@ vscode.workspace.textDocuments = [];
 const hier = `${process.cwd()}/hier`;
 fs.mkdirSync(hier, { recursive: true });
 fs.writeFileSync(`${hier}/macros.h`, '#define CALL(f) f(1)\n#define BAD(f) (f)->x\n#define CAT(x, y) x##y\n' +
-    'extern int (*hook)(int);\n#define GP hook\n');
+    'extern int (*hook)(int);\n#define GP hook\nint real(int x);\n#define cb real\n');
 fs.writeFileSync(`${hier}/calls.cove`, ['import c "macros.h";\n// CALL, BAD and CAT are macros.h\'s.',
     'static int\ntwice(int x) {\n    return 2 * x;\n}\n',
     'int (*g)(int) = twice;\n', 'int main() {\n    int (*fp)(int) = &twice;\n    int n = twice(1);\n\n' +
     '    n = n + fp(1) + CALL(fp) + CALL(twice) + BAD(twice);\n\n    return n + g(0);\n}\n',
     '// CAT pastes its arguments.\n\nint odd(void) {\n    return CAT(a, b).x;\n}\n',
-    '// GP is macros.h\'s, the pointer `hook`.\n\nint via(void) {\n    return GP(3);\n}\n'].join('\n'));
+    '// GP is macros.h\'s, the pointer `hook`, and cb the function `real`.\n\nint via(void) {\n' +
+    '    return GP(3) + cb(4) + real(5);\n}\n', 'int keep(void) {\n    int (*p)(int) = cb;\n\n    return p(1);\n}\n']
+    .join('\n'));
 const hierFile = `${hier}/calls.cove`;
 const hierStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
 hierStore.update(checkTarget(hierFile), childProcess.execFileSync(process.env.COVE, ['check', '--index', 'calls.cove'],
@@ -1615,10 +1617,22 @@ assert.deepStrictEqual(navigators.calls.provideCallHierarchyOutgoingCalls(naviga
     'twice int (int) [12:13, 14:37]',
     'twice passes it to a macro: what the expansion does with it is not followed [14:50]',
     'twice takes its address: calls through that pointer are not followed [11:23]']);
-// An object-like macro whose value can be called is called through, as a pointer is.
+// An object-like macro whose value can be called is called through, as a pointer is; a call of one whose value
+// designates a function is a call of that function, whose incoming calls it is among, and which the hierarchy starts
+// from there; a read of such a macro takes the function's address.
+const viaCalls = navigators.calls.provideCallHierarchyOutgoingCalls(navigators.calls.prepareCallHierarchy(
+    ...hierAt(27, 5)));
+assert.deepStrictEqual(viaCalls.map(c => `${c.to.name} ${c.to.detail} [${ranged(c.fromRanges)}]`), [
+    'GP calls through this pointer: the functions it points to are not followed [28:12]',
+    'real int (int) [28:20, 28:28]']);
+assert.deepStrictEqual(navigators.calls.provideCallHierarchyIncomingCalls(viaCalls[1].to)
+    .map(c => `${c.from.name} ${c.from.detail} [${ranged(c.fromRanges)}]`), ['via int (void) [28:28, 28:20]',
+    'keep takes its address: calls through that pointer are not followed [32:21]']);
 assert.deepStrictEqual(navigators.calls.provideCallHierarchyOutgoingCalls(navigators.calls.prepareCallHierarchy(
-    ...hierAt(27, 5))).map(c => `${c.to.name} ${c.to.detail} [${ranged(c.fromRanges)}]`), [
-    'GP calls through this pointer: the functions it points to are not followed [28:12]']);
+    ...hierAt(31, 5))).map(c => `${c.to.name} ${c.to.detail} [${ranged(c.fromRanges)}]`), [
+    'real takes its address: calls through that pointer are not followed [32:21]',
+    'p calls through this pointer: the functions it points to are not followed [34:12]']);
+assert.strictEqual(navigators.calls.prepareCallHierarchy(...hierAt(28, 20)).name, 'real');
 // Hover shows a declaration's lines from its first to its signature's last, `static int` above the name included;
 // a function-like macro's call its type, or why Cove cannot tell it.
 const hierHover = (line, column) => hoverer.provideHover(...hierAt(line, column)).contents.value;
@@ -1626,8 +1640,11 @@ assert.ok(hierHover(12, 13).startsWith('\n```cove\nstatic int\ntwice(int x)\n```
 assert.ok(hierHover(14, 21).endsWith('Type of this call: `int`'), hierHover(14, 21));
 assert.ok(hierHover(22, 12).endsWith("Cove cannot tell this call's type: libclang reports " +
     '"use of undeclared identifier \'ab\'" for this call of \'CAT\' with stand-ins for its arguments'), hierHover(22, 12));
-// A call through an object-like macro whose value can be called has the value's type, as any other use.
-assert.ok(hierHover(28, 12).endsWith('\n\nType: `int (int) *`'), hierHover(28, 12));
+// A call of an object-like macro whose value can be called, a pointer or a function, has the call's type, as a
+// function-like macro's call has; any other use of it, as a read, its value's type.
+assert.ok(hierHover(28, 12).endsWith('\n\nType of this call: `int`'), hierHover(28, 12));
+assert.ok(hierHover(28, 20).endsWith('\n\nType of this call: `int`'), hierHover(28, 20));
+assert.ok(hierHover(32, 21).endsWith('\n\nType: `int (int)`'), hierHover(32, 21));
 // Go to Type Definition by a declaration's type line, through a typedef's name, for a macro's call by its type and
 // from `self`, of an impl on a pointer to a typedef, to the typedef the impl's head names, as from `b`; Go to
 // Implementation on a struct finds the impl on a typedef of a pointer to it, and on a function used before its
@@ -1931,7 +1948,7 @@ checkHovers('libchover', ['import std::libc;', '', 'int main() {', '    char buf
     '    return EDOM + when.tm_year + (out == nullptr ? 1 : 0);', '}', ''],
     ['memcpy', 'printf', 'size_t', 'FILE', 'EDOM', 'INT_MAX', 'PRId64', 'struct tm']);
 // The same for std::posix's names, members that a macro gives, as `st_mtime` and `sa_handler`, among them; a call
-// through `sa_handler`, a pointer to a function, has the pointer's type, as a call through any pointer.
+// through `sa_handler`, a pointer to a function, has the call's type, as every call of a macro.
 const posixHovers = checkHovers('posixhover', ['import std::posix::unistd;', 'import std::posix::stat;',
     'import std::posix::mman;', 'import std::posix::signal;', '', 'int main() {', '    struct stat info = {};',
     '    struct sigaction act = {};', '    char buffer[8];', '', '    read(0, buffer, sizeof buffer);',
@@ -1939,8 +1956,7 @@ const posixHovers = checkHovers('posixhover', ['import std::posix::unistd;', 'im
     '    return (int)(info.st_mtime + info.st_mtim.tv_nsec + sysconf(_SC_PAGESIZE) + SIGPWR);', '}', ''],
     ['read', 'lstat', 'madvise', 'MADV_HUGEPAGE', 'st_mtime', 'struct stat.st_mtim', '_SC_PAGESIZE', 'SIGPWR',
         'sa_handler']);
-assert.ok(/\n\nType: `/.test(posixHovers.get('sa_handler')) && !posixHovers.get('sa_handler').includes('this call'),
-    posixHovers.get('sa_handler'));
+assert.ok(posixHovers.get('sa_handler').includes('\n\nType of this call: `void`\n\n'), posixHovers.get('sa_handler'));
 // The same for the raw modules' names, of a function, a function-like macro, a flag and a member among them.
 checkHovers('posixrawhover', ['import std::posix::dirent;', 'import std::posix::fcntl;', 'import std::posix::spawn;',
     'import std::posix::wait;', '', 'int main() {', '    int status = 0;', '    DIR *dir = opendir(".");',

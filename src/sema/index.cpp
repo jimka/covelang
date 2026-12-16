@@ -134,10 +134,10 @@ public:
      * Write the sorted lines: an `impl` line for each impl, with the declaration of the type it is on; an `implements`
      * line for each function of a trait impl, to the trait's declaration of it; a `static` line for each impl function
      * without `self`, under that declaration; an `unused` line for each unused import; with them the `binding`,
-     * `callable`, `cdecl`, `cname`, `cprivate`, `doc`, `export`, `exported`, `exportstmt`, `impl`, `import`,
-     * `importentry`, `importstmt`, `item`, `list`, `module`, `qualifier`, `span`, `type`, `tag`, `test` and `value`
-     * lines (docs/build/editor-index.md, The editor index). Then the `member` lines of each type a `dot` line numbered,
-     * in the order completion offers them.
+     * `callable`, `cdecl`, `cname`, `cprivate`, `designates`, `doc`, `export`, `exported`, `exportstmt`, `impl`,
+     * `import`, `importentry`, `importstmt`, `item`, `list`, `macrocall`, `module`, `qualifier`, `span`, `type`, `tag`,
+     * `test` and `value` lines (docs/build/editor-index.md, The editor index). Then the `member` lines of each type a
+     * `dot` line numbered, in the order completion offers them.
      */
     void members(const std::vector<UnusedImport> &unused) {
         for (const ImplInfo &impl : _program.impls.all) {
@@ -1366,6 +1366,59 @@ private:
         }
     }
 
+    /**
+     * Keep a `designates` line from the use `name` of `c`, of type `type`, when `c` is an object-like macro whose value
+     * designates a function in the module's C file, to that function, with its name, so that the use is a use of the
+     * function (`#define cb real`). Its value is of function type and its replacement list names one identifier
+     * (CName::uses, keywords included), so it is that name under parentheses or `*`, as `(real)`, not `(*hook)`, a
+     * cast or `_Generic`; the name is followed through object-like macros as the C compiler rescans the expansion, a
+     * macro's own name in it left as it is, to a function, none where a function-like macro has its name, at a call,
+     * which the macro takes (C23 6.10.4), and at a read alike. The line is the use's, as another module's C file may
+     * give the expansion another meaning.
+     */
+    void designates_line(const Ident &name, const CName *c, const SemType *type) {
+        bool object_like = c != nullptr && c->kind == CKind::Macro && !c->function_like;
+
+        if (!spells(name) || !object_like || type == nullptr || type->kind != SemKind::Function) {
+            return;
+        }
+
+        std::set<std::string> expanding{name.name};  // the macros the expansion is in, whose names it leaves
+
+        for (const CName *macro = c; macro->uses.size() == 1;) {
+            const std::string &next = macro->uses[0];
+            macro = expanding.contains(next) ? nullptr : macro_at(_program, *_module, next);
+
+            if (macro != nullptr && macro->function_like) {
+                return;
+            }
+
+            if (macro == nullptr) {
+                function_line(name, next);
+                return;
+            }
+
+            expanding.insert(next);
+        }
+    }
+
+    /** The `designates` line from the use `name` to the function `key` of the module's C file, if it is one. */
+    void function_line(const Ident &name, const std::string &key) {
+        const CDeclarations *entry = find_in_c_file(*_module, key).entry;
+
+        if (entry == nullptr) {
+            return;
+        }
+
+        auto found = entry->values.find(key);
+        bool function = found != entry->values.end() && found->second.kind == CKind::Function;
+        std::string to = function ? c_target(found->second) : NO_TARGET;
+
+        if (to != NO_TARGET) {
+            _sorted.push_back("designates\t" + target_of(name.loc) + '\t' + to + '\t' + key + '\n');
+        }
+    }
+
     /** Names in types, calls, expressions and designators, and tags named without a body. */
     void uses() {
         // Calls first: the name a method call calls is the method's, which no other record may take.
@@ -1708,6 +1761,9 @@ private:
      */
     void callee(const Expr &call, const Expr &function) {
         const TraitDecl *bound = call.bound_trait != nullptr ? call.bound_trait->trait_def : nullptr;
+        const Expr &bare = *strip_parens(&function);  // `(cb)(1)` calls through `cb`'s value as `cb(1)` does
+        bool object_like = bare.kind == ExprKind::Name && bare.name.c_decl != nullptr &&
+                           bare.name.c_decl->kind == CKind::Macro && !bare.name.c_decl->function_like;
 
         if (function.kind == ExprKind::Member && call.method != nullptr) {
             // `s[i]` calls `at` at its `[`, where the name is not spelled (spec 7.14).
@@ -1725,20 +1781,36 @@ private:
         } else if (function.kind == ExprKind::Name && function.name.c_decl != nullptr &&
                    function.name.c_decl->function_like) {
             macro_call(call, function.name);
+        } else if (object_like) {
+            macrocall_line(bare.name.segments.back(), call.sem);  // through an object-like macro's value
+        } else if (bare.kind == ExprKind::Member && bare.field != nullptr && bare.field->is_macro) {
+            macrocall_line(bare.member, call.sem);  // through a member macro's value, as glibc's `sa_handler`
         }
     }
 
     /**
-     * A function-like macro's name at its call, with the call's type as its detail; and an `untyped` line there with
-     * the reason when Cove cannot tell that type (spec 2.4).
+     * A `macrocall` line at `name`, a macro's name at a call of it, function-like or not, with `type`, the call's type,
+     * which hover gives there, as for a direct call of a function, for an object-like macro in place of its value's;
+     * and an `untyped` line there with the reason when Cove cannot tell that type (spec 2.4).
      */
+    void macrocall_line(const Ident &name, const SemType *type) {
+        if (!spells(name)) {
+            return;
+        }
+
+        _sorted.push_back("macrocall\t" + target_of(name.loc) + '\t' + described(type) + '\n');
+
+        if (type != nullptr && type->kind == SemKind::Unknown && !type->reason.empty()) {
+            _sorted.push_back("untyped\t" + target_of(name.loc) + '\t' + type->reason + '\n');
+        }
+    }
+
+    /** A function-like macro's name at its call, with the call's type as its detail and on a `macrocall` line. */
     void macro_call(const Expr &call, const NamePath &macro) {
         const Ident &last = macro.segments.back();
         record("use", last, "macro", c_target(*macro.c_decl), described(call.sem));
         type_line(last, type_target(nullptr, call.sem));
-        if (call.sem->kind == SemKind::Unknown && !call.sem->reason.empty() && spells(last)) {
-            _sorted.push_back("untyped\t" + target_of(last.loc) + '\t' + call.sem->reason + '\n');
-        }
+        macrocall_line(last, call.sem);
     }
 
     /** A name as written: its qualifiers, then its last segment, by what resolution bound it to. */
@@ -1755,6 +1827,7 @@ private:
         if (kind != nullptr) {
             record("use", name.segments.back(), kind, to, described(type));
             callable_line(to, type);
+            designates_line(name.segments.back(), name.c_decl, type);
         }
 
         // A macro's type is its use's, which no declaration of it gives: a `type` line at the use.

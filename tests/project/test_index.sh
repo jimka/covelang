@@ -1830,3 +1830,78 @@ COVE
 out=$(cd mdocs && index)
 grep -qxF 'use|source/main.cove|6|14|5|macro|source/mm.h|2|9|long|read|' <<<"$out"
 grep -qxF 'cdoc|source/mm.h|2|9|stamp|source/main.cove|3|20|3|46' <<<"$out"
+
+# A use of an object-like macro whose value designates a function, a lone name in its replacement list, as `cb` and
+# `PAREN`, through another macro, as `CHAIN`, or a macro that names itself, as `same`, has a `designates` line to that
+# function, with its name, so that a call of the macro is a call of the function; a macro whose value is a pointer, as
+# `GP` and the member macro `handler`, has a `callable` line. `(*hook)`, a function reached through a pointer,
+# designates none, nor does `OFF`, an address computed from a function's, nor `co`, whose `other` a function-like macro
+# replaces when the expansion is rescanned. Every call of a macro, function-like, object-like or a member macro, its
+# name in parentheses or not, has a `macrocall` line with the call's type, and an `untyped` line where Cove cannot tell
+# that type, as for `CO2(a, b)`.
+mkdir -p alias/source
+printf '[project]\nname = "alias"\n' >alias/cove.project
+cat >alias/source/alias.h <<'C'
+int real(int x);
+#define cb real
+extern int (*hook)(int);
+#define GP hook
+#define DEREF (*hook)
+#define PAREN (real)
+int other(int x);
+#define other(x) real(x)
+#define co other
+#define OFF (*(int (*)(int))((char *)other + 16))
+#define CHAIN cb
+int same(int x);
+#define same same
+#define SAME same
+struct act { union { int (*fn)(int); } u; };
+#define handler u.fn
+#define CAT(x, y) x##y
+#define CO2 CAT
+C
+cat >alias/source/main.cove <<'COVE'
+import c "alias.h";
+
+int use(void) {
+    return cb(1) + GP(2) + DEREF(3) + PAREN(4) + co(5) + other(6);
+}
+
+int more(struct act *a) {
+    return OFF(7) + CHAIN(8) + SAME(9) + a.handler(10);
+}
+
+int paren(void) {
+    int a = 1;
+    int b = 2;
+    return (cb)(11) + (GP)(12) + CO2(a, b);
+}
+COVE
+out=$(cd alias && index)
+grep -qxF 'use|source/main.cove|4|12|2|macro|source/alias.h|2|9|int (int)|call|' <<<"$out"
+[ "$(grep -E '^(callable|designates|macrocall)\|' <<<"$out")" == "$(cat <<'INDEX'
+callable|source/alias.h|16|9
+callable|source/alias.h|4|9
+designates|source/main.cove|14|13|source/alias.h|1|5|real
+designates|source/main.cove|4|12|source/alias.h|1|5|real
+designates|source/main.cove|4|39|source/alias.h|1|5|real
+designates|source/main.cove|8|21|source/alias.h|1|5|real
+designates|source/main.cove|8|32|source/alias.h|12|5|same
+macrocall|source/main.cove|14|13|int
+macrocall|source/main.cove|14|24|int
+macrocall|source/main.cove|14|34|
+macrocall|source/main.cove|4|12|int
+macrocall|source/main.cove|4|20|int
+macrocall|source/main.cove|4|28|int
+macrocall|source/main.cove|4|39|int
+macrocall|source/main.cove|4|50|int
+macrocall|source/main.cove|4|58|int
+macrocall|source/main.cove|8|12|int
+macrocall|source/main.cove|8|21|int
+macrocall|source/main.cove|8|32|int
+macrocall|source/main.cove|8|44|int
+INDEX
+)" ]
+grep -qxF 'untyped|source/main.cove|14|34|libclang reports "use of undeclared identifier '\''CAT'\''" for the expansion of '\''CO2'\'' here' \
+    <<<"$out"
