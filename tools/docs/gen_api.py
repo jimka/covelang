@@ -17,7 +17,8 @@ docs/api/ anew; `make test` the second, which exits 1 naming each page that is s
 Both first check the layouts of every doc comment of lib/, as --doc-format does, and stop with its lines on a fault.
 
 --doc-format prints each fault of the doc-comment layouts (docs/conventions.md, Doc comments) in MODULE and its
-submodules, every module of lib/ when none is named, and exits 1 when there is one. Each `--cflag FLAG` goes to every
+submodules, every module of lib/ when none is named, and each code span of a public doc comment there that names an
+internal declaration, and exits 1 when there is one. Each `--cflag FLAG` goes to every
 `cove check --index` it runs, so that a doc statement marked `optional` is checked in a build whose flags declare its
 names, as `-D_GNU_SOURCE` does for std::posix's. --doc-dump prints the doc text of each function there, under a
 heading, for `prose_check.py --before`. --examples writes a Cove project into DIR that imports each `Example:` block of
@@ -25,6 +26,7 @@ lib/'s doc comments as a module of its own, which `make test` builds. These thre
 and name on stderr each target file of another architecture that they do not read.
 """
 
+import functools
 import os
 import re
 import shutil
@@ -514,25 +516,45 @@ def type_counts(detail: str) -> tuple[int, int, bool] | None:
     return len(parameters), results, parameters[-1:] == ["..."]
 
 
+def module_page(name: str) -> str:
+    """
+    Return the page of docs/api/ that documents a module, relative to docs/api/: `std/string.md` for `std::string`.
+    """
+    return name.replace("::", "/") + ".md"
+
+
+@functools.cache
+def api_pages() -> frozenset[str]:
+    """
+    Return the pages a run writes, relative to docs/: `api/README.md` and each module's page.
+    """
+    return frozenset(["api/README.md", *(f"api/{module_page(name)}" for name in find_modules())])
+
+
 def site_faults(found: list[list[str]]) -> list[str]:
     """
     Return a fault for each link of a `See:` paragraph to the website that names no page of docs/: one whose address's
-    path `p`, without its `#` part, names neither `docs/<p>.md` nor `docs/<p>/README.md` nor `docs/<p>/index.md`. The
-    website's strict build checks relative links only, and hover needs these absolute.
+    path `p`, without its `#` part, names neither `docs/<p>.md` nor `docs/<p>/README.md` nor `docs/<p>/index.md`,
+    each judged under docs/api/ by the pages a run writes there (api_pages), so that a new module's doc comment may
+    link its own page before the first run writes it. The website's strict build checks relative links only, and
+    hover needs these absolute.
 
     >>> site_faults([["See: [std::string](https://covelang.org/std/string/),"], ["[its API](https://covelang.org/api/std/fmt/#std.fmt.format)."]])
     []
     >>> site_faults([["See: [the guide](https://covelang.org/std/strng/)."]])
     ['See: links https://covelang.org/std/strng/, which is no page of docs/']
+    >>> site_faults([["See: [its API](https://covelang.org/api/std/strng/)."]])
+    ['See: links https://covelang.org/api/std/strng/, which is no page of docs/']
     """
     faults: list[str] = []
+    present = lambda name: name in api_pages() if name.startswith("api/") else (ROOT / "docs" / name).is_file()
 
     for lines in (lines for lines in found if lines[0].startswith("See:")):
         for address in re.findall(r"\]\((" + re.escape(SITE) + r"[^)\s]*)\)", "\n".join(lines)):
             page = address.removeprefix(SITE).split("#")[0].strip("/")
             pages = (f"{page}.md", f"{page}/README.md", f"{page}/index.md")
 
-            if not any((ROOT / "docs" / name).is_file() for name in pages):
+            if not any(map(present, pages)):
                 faults.append(f"See: links {address}, which is no page of docs/")
 
     return faults
@@ -796,7 +818,7 @@ class Reference:
         """
         self.files: dict[str, FileData] = files
         self.modules: dict[str, tuple[str, list[str]]] = modules
-        self.module_pages: dict[str, str] = {name: name.replace("::", "/") + ".md" for name in modules}
+        self.module_pages: dict[str, str] = {name: module_page(name) for name in modules}
         self.module_of: dict[str, str] = {path: name for name, (base, targets) in modules.items()
                                           for path in [base, *targets]}
         self.sources: dict[str, list[bytes]] = {}
@@ -1319,8 +1341,9 @@ class Reference:
     def doc_faults(self, names: list[str]) -> list[str]:
         """
         Return each layout fault of the doc comments of the modules named (modules_named), as `<file>:<line>:
-        <name>: <fault>`, by file and line: each module's, each function's, each trait's and each named struct's,
-        union's and enum's, then each doc statement's (c_doc_faults).
+        <name>: <fault>`, by file: each module's, each function's, each trait's and each named struct's, union's and
+        enum's, by line, then each doc statement's (c_doc_faults), then each code span of a public one that names an
+        internal declaration (internal_faults).
         """
         faults: list[str] = []
 
@@ -1345,6 +1368,66 @@ class Reference:
 
             for at, places, heading in self.c_doc_statements(path):
                 faults += [f"{relative}:{at[0]}: {heading}: {fault}" for fault in self.c_doc_faults(path, at, places)]
+
+            faults += self.internal_faults(self.module_of[path]) if base_of(path) == path else []
+
+        return faults
+
+    @functools.cached_property
+    def internal(self) -> tuple[set[str], dict[str, set[str]]]:
+        """
+        Return the names of lib/'s internal declarations: those of the declarations and members whose own name starts
+        with `_`, and those of each module's `static` ones, by module.
+        """
+        files = [(path, data) for path, data in self.files.items() if path in self.module_of]
+        named = {self.name_at((path, int(r[2]), int(r[3])), int(r[4])) for path, data in files for r in data.names
+                 if r[0] == "top" or r[5] in ("property", "enumMember", "method")}
+        statics: dict[str, set[str]] = defaultdict(set)
+
+        for path, data in files:
+            statics[self.module_of[path]] |= {name for name, _, is_static in data.exports if is_static}
+
+        return {name for name in named if name.startswith("_")}, statics
+
+    def internal_faults(self, name: str) -> list[str]:
+        """
+        Return, as `<file>:<line>: <name>: <fault>`, each code span outside the fences of a module's public doc
+        comments, its module doc comment and its entries' own, that names an internal declaration of std, which the
+        reference leaves out (docs/conventions.md, Examples and Markdown): a declaration of lib/ whose own name starts
+        with `_`, or a `static` one of the module, or of the module a qualified span's path names, as the documented
+        file binds the path, else the one module whose name ends with it, as `crc32::fold`. A span names one when it
+        is a name path (NAME_PATH) whose last part does, or, for a `_` name, whose part before it does, as
+        `_Table::find`. A span that names a parameter or a declaration the reference lists (target) names none, nor
+        does a C name, which no file of lib/ declares. Only the files of the host's index are read, so the target files
+        of another architecture are not.
+        """
+        underscored, statics = self.internal
+        base = self.modules[name][0]
+        module = Entry((base, 1, 1), name, 1, "", page=self.module_pages[name])
+        faults: list[str] = []
+
+        for entry in [module, *(entry for entry in self.entries[name] if not entry.impl_of)]:
+            doc = self.files[base].docs.get(entry.place[1:])
+            lines = self.source(base, *doc) if doc else []
+            text = comment_text(lines)
+            outside = FENCED.sub(lambda fence: re.sub(r"[^\n]", " ", fence[0]), text)  # at the same offsets
+
+            for span in CODE_SPAN.finditer(outside):
+                if not (path := NAME_PATH.fullmatch(span[2])) or path[1] in entry.parameters:
+                    continue
+
+                parts = path[1].split("::")
+                owner = "::".join(parts[:-1])
+                bound = self.module_of.get(self.files[base].bindings.get(owner, ""))
+                ending = [m for m in self.modules if f"::{m}".endswith(f"::{owner}")]
+                within = [name] if not owner else [owner] if owner in self.modules else [bound] if bound else \
+                    ending[:1] if len(ending) == 1 else []
+                internal = set(parts[-2:]) & underscored or any(parts[-1] in statics[m] for m in within)
+
+                if internal and self.target(entry, span[2]) is None:
+                    line = text_start(doc, lines) + text.count("\n", 0, span.start())
+                    faults.append(f"{os.path.relpath(base, ROOT)}:{line}: {entry.heading}: names `{span[2]}`, an "
+                                  "internal declaration, which the API reference leaves out")
 
         return faults
 

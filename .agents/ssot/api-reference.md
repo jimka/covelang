@@ -9,6 +9,11 @@ The API reference (user decisions, 2026-12-12, approving `plans/implemented/std-
 - WRITING.md's scope includes the doc comments in `lib/`, since they are user-facing text on the website; the later readability rewrite of `docs/std/` covers them too.
 - Each entry keeps its link to its source line, so any line shift under `lib/` makes the pages stale, and `make api-docs` regenerates them.
 
+Two checks of the generator (user decisions, 2026-12-15, given to the branch `feature/api-docs-checks` without a plan):
+
+- `make api-docs` works the first time for a new module: a `See:` link to a page of `docs/api/` is judged by the pages the run writes, so a new module's doc comment may link its own page, and a link to a page that no run writes stays a fault, which `--check` names.
+- `--doc-format`, and so `make test`'s `api-docs` check, rejects a code span in a public doc comment that names an internal declaration of std, a `static` one or one whose name starts with `_`, which the reference leaves out and a reader cannot look up.
+
 ## Plan choices
 
 Not the user's; open to change (`plans/implemented/std-api-reference.md`):
@@ -22,6 +27,7 @@ Not the user's; open to change (`plans/implemented/std-api-reference.md`):
 - A cut table row's facts about one declaration go into its doc comment, the contract first, then its cost as its own sentence, a function's, since 2026-12-15, in its `Cost:` section; facts about the module stay in the guide.
 - A module page shows its export lines as written, then links each module they pass on whole and each name they pass on from another module to its entry.
 - The website lists only `docs/api/README.md` in its navigation; module pages are `not_in_nav`.
+- What names an internal declaration (2026-12-15): a code span outside fences, in a module doc comment or in a listed entry's own doc comment, whose text is a name path, `()` allowed, whose last part, or the part before it as in `_Table::find`, is the name of a declaration or member of `lib/` that starts with `_`, or whose last part is that of a `static` declaration of the module, base or target file, or of the module a qualified path's leading parts name, as the documented file binds them, else the one module whose name ends with them, as `crc32::fold_512`; the `T::f` form counts for `_` names only. Only the target files of the host's architecture are read, so another architecture's internal names are checked on that architecture, as the layouts are. Never a span naming a parameter or a declaration the reference lists, which holds public fields and the names a module passes on, nor a C name, which no file of `lib/` declares. A span that holds an expression, `_blocks(s)` or `s.len >= 64`, is not looked at, nor a bare name of another module's static, which names nothing where it stands. Each fault names the file, the span's line, the declaration documented and the span.
 - `span` lines carry two more fields, the columns of the first token and of the signature's end, `0` for C declarations; enumerators, impl blocks and compose members have spans.
 
 From plan c-name-doc-statement: a doc statement is an entry of its module's page, headed by its names as written, with the statement as its signature, `_` names included ([Doc comments for C names](c-name-docs.md)).

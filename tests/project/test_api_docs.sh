@@ -126,7 +126,7 @@ Point step(Point p, int k) { return (Point){ p.x + k, p.y }; }
 static int hidden(void) { return 0; }
 
 /**
- * Not listed: an internal name.
+ * Not listed: an internal name, which may name `hidden`.
  *
  * Returns:
  * - `int`: 0.
@@ -135,6 +135,24 @@ static int hidden(void) { return 0; }
  * O(1).
  */
 int _internal(void) { return hidden(); }
+
+/** Not listed: an internal type. */
+struct _Grid {
+    int n;    // its size
+}
+
+impl _Grid {
+    /**
+     * Not listed: a method of an internal type.
+     *
+     * Returns:
+     * - `int`: the size.
+     *
+     * Cost:
+     * O(1).
+     */
+    int size() const { return self.n; }
+}
 
 /**
  * A box as wide as `w <
@@ -206,7 +224,7 @@ cat >"$root/lib/std/shape.cove" <<'COVE'
  * import std::shape { origin };
  * ```
  *
- * See: spec 2.1.
+ * See: [its API](https://covelang.org/api/std/shape/).
  */
 import std::geo { Point };
 
@@ -336,13 +354,14 @@ export c "dt.h";
 
 [[doc(LIMIT)]];  // Four. See: dt.h.
 
-[[doc(struct pair.b)]];  // The second. See: dt.h.
+[[doc(struct pair.b)]];  // The second, beside `_exit_code`. See: dt.h.
 
 [[doc(_exit_code)]];  // The code. See: dt.h.
 
 /** Nothing in this build. */
 [[doc(NOT_HERE), optional]];
 COVE
+# The first run writes the page that std::shape's See: line links, which docs/ does not hold yet.
 "${gen[@]}" "$COVE"
 page=$root/docs/api/std/geo.md
 
@@ -391,6 +410,13 @@ grep -qxF '## <a id="one"></a>`one`' "$root/docs/api/top.md"
 grep -qF '[`std::geo`](std/geo.md)' "$root/docs/api/README.md"
 "${gen[@]}" --check "$COVE"
 
+# A See: link to a page of docs/api/ that no run writes stays a fault, which --check names.
+cp "$root/lib/std/shape.cove" shape.cove
+sed -i 's|api/std/shape/|api/std/nowhere/|' "$root/lib/std/shape.cove"
+fails 'lib/std/shape.cove:1: std::shape: See: links https://covelang.org/api/std/nowhere/, which is no page of docs/' \
+    "${gen[@]}" --check "$COVE"
+cp shape.cove "$root/lib/std/shape.cove"
+
 # A doc statement is an entry headed by its names as written, with the statement as its signature, its doc comment and
 # a link to its line, `_` names included (spec 2.8).
 bind=$root/docs/api/std/bind.md
@@ -419,6 +445,32 @@ faulted "lib/std/bind.cove:$((at + 1)): twice: Parameters: names x, y; the funct
 at=$(grep -n '^\[\[doc(LIMIT)' bind.cove | cut -d: -f1)
 faulted "lib/std/bind.cove:$at: LIMIT: the doc comment does not end with a See: reference" \
     '\[\[doc(LIMIT)\]\];  \/\/ Four. See: dt.h.' '[[doc(LIMIT)]];  \/\/ Four.'
+
+# --doc-format names each code span of a public doc comment that names an internal declaration of std, a static or a
+# `_` name, as the whole span, its path's last part or the type of `T::f`, at the span's line; not a method of that
+# name, a listed declaration, a span in a fence, nor another module's static named bare; a C name, `_exit_code` in
+# bind.cove, never.
+cp "$root/lib/std/geo.cove" geo.cove
+cp "$root/lib/std/shape.cove" shape.cove
+spans=' * Twice the sum of `p`, by `hidden`, `geo::hidden`, `_internal()` and\n * `_Grid::size`, not by `size` or'
+sed -i -e 's|^ \* Points on a grid\.$| * Points on a grid, which `hidden` counts.|' \
+    -e "s|^ \\* Twice the sum of \`p\`, by \`Point::sum\`\\.\$|$spans \`Point::sum\`.|" \
+    -e 's|^    int x;    // across$|    int x;    // across, as `_internal` reads it|' \
+    -e 's|^ \*     return a < b;    // see `Point::sum`$| *     return a < b;    // see `hidden`|' \
+    "$root/lib/std/geo.cove"
+sed -i 's|^ \* Shapes on the grid, from|& `hidden` and|' "$root/lib/std/shape.cove"
+line=$(grep -n '^ \* Twice the sum of `p`, by `hidden`' "$root/lib/std/geo.cove" | cut -d: -f1)
+field=$(grep -n '^    int x;' "$root/lib/std/geo.cove" | cut -d: -f1)
+out=$("${gen[@]}" --doc-format "$COVE" std::geo std::shape) && false
+cp geo.cove "$root/lib/std/geo.cove"
+cp shape.cove "$root/lib/std/shape.cove"
+internal=', an internal declaration, which the API reference leaves out'
+[ "$out" = "lib/std/geo.cove:2: std::geo: names \`hidden\`$internal
+lib/std/geo.cove:$field: Point.x: names \`_internal\`$internal
+lib/std/geo.cove:$line: twice: names \`hidden\`$internal
+lib/std/geo.cove:$line: twice: names \`geo::hidden\`$internal
+lib/std/geo.cove:$line: twice: names \`_internal()\`$internal
+lib/std/geo.cove:$((line + 1)): twice: names \`_Grid::size\`$internal" ] || { printf 'got:\n%s\n' "$out" >&2; false; }
 
 # --check names each page that is stale, missing or not one the generator writes, and how to write them.
 sed -i 's/A point on the grid/A point on the plane/' "$root/lib/std/geo.cove"

@@ -435,7 +435,7 @@ looks for it:
     1. A description of at most 60 words: what the module is for, and its main types and functions as code spans.
     2. `Example:`, a label line followed directly by a fenced `cove` block of at most 12 lines.
     3. `See:` links to the module's guide and API pages, by their site addresses, since a relative link means nothing
-       in hover.
+       in hover. A new module's API page counts before `make api-docs` first writes it.
 - The guide page keeps the long form, read from start to end. The module doc comment is the short form, for a
   glance. A target file has a module doc comment of its own: one sentence on what it adds, and the same `See:` links.
 - A program's modules may have a module doc comment; a library's must.
@@ -622,12 +622,15 @@ from the compiler's index, and compiles every `Example:` block, each as a module
 installed, it also checks that every declaration of `lib/std` but a function of a trait impl has a doc comment. The API
 reference's generator accepts the sections' items and fenced `Example:` blocks. It stops at any fault of the layouts,
 and at a doc comment that holds a heading, a list item outside a `Parameters:` or `Returns:` section, a fence with no
-language or one that does not close, or a `<`, `>` or `*` outside a code span and a fence.
+language or one that does not close, or a `<`, `>` or `*` outside a code span and a fence. It also names each code
+span of a public doc comment that names an internal declaration of std, a `static` one or a `_` name.
 
 `python3 tools/docs/gen_api.py --doc-format build/release/cove [MODULE ...]` checks the doc-comment layouts of a few
-modules alone: a module's functions, its module doc comment, and its traits, structs, unions and enums. It says where it
+modules alone: a module's functions, its module doc comment, and its traits, structs, unions and enums, and the
+internal names of its public doc comments. It says where it
 cannot tell a function's parameters or results. Every std module follows the layouts. The check reads the target files
-of the host's architecture, so `make test` on x86-64 and on AArch64 together check every target file.
+of the host's architecture, and knows only the internal names of those, so `make test` on x86-64 and on AArch64
+together check every target file.
 
 ## Documents
 
