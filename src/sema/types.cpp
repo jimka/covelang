@@ -1235,10 +1235,12 @@ std::string spelled(const SemType *type, const std::string &inner, bool lengths)
     }
 
     std::string lane = type->kind == SemKind::Vector ? std::string(builtin_spelling(type->base->builtin)) : "";
-    std::string base = type->kind == SemKind::Tag       ? tag_spelling(*type->tag)
-                       : type->kind == SemKind::Vector  ? vector_spelling(lane, type->lanes)
-                       : !type->spelling.empty()        ? type->spelling
-                                                        : builtin_text(type);
+    const TagInfo *tag = type->kind == SemKind::Tag ? type->tag : nullptr;
+    std::string base = tag != nullptr && !tag->c_spelling.empty() ? tag->c_spelling
+                       : tag != nullptr                           ? tag_spelling(*tag)
+                       : type->kind == SemKind::Vector            ? vector_spelling(lane, type->lanes)
+                       : !type->spelling.empty()                  ? type->spelling
+                                                                  : builtin_text(type);
 
     return quals + base + (inner.empty() ? "" : " " + inner);
 }

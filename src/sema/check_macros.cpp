@@ -13,11 +13,12 @@ namespace cove {
 /**
  * The function a value question asks about `text` (spec 2.4): the type of its value, whether C takes its address, and
  * whether it is a null pointer constant (C23 6.3.2.3), each on a line of its own after the value's, so that where the
- * value has an error, that is the answer's problem. `locals` are stand-in declarations the function body starts with.
+ * value has an error, that is the answer's problem. `locals` are stand-in declarations the function body starts with,
+ * and `parameters` the function's parameter list (Checker::question_parameters).
  */
-std::string value_snippet(const std::string &text, const std::string &locals) {
-    return "void __cove_value__(void) {\n" + locals + "    __typeof__((" + text + ")) *__cove_result__;\n" +
-           "    __typeof__(&(" + text + ")) *__cove_address__;\n    __typeof__(nullptr) __cove_null__ = (" + text +
+std::string value_snippet(const std::string &text, const std::string &locals, const std::string &parameters) {
+    return "void __cove_value__(" + parameters + ") {\n" + locals + "    __typeof__((" + text + ")) *__cove_result__;" +
+           "\n    __typeof__(&(" + text + ")) *__cove_address__;\n    __typeof__(nullptr) __cove_null__ = (" + text +
            ");\n}\n";
 }
 
@@ -137,9 +138,21 @@ const SemType *Checker::blocked_call_type(const SemType *blocking, const std::st
 }
 
 /**
+ * The parameter list of the function a question about the checked body asks in: `...` where the C function the body is
+ * printed into ends in `...`, so that `va_start` reads as there, else `void`; a body with a named variadic parameter is
+ * printed into its va_list variant, which takes a `va_list` instead (spec 2.4, 7.6).
+ */
+std::string Checker::question_parameters() const {
+    bool variadic = _function != nullptr && _function->type->variadic && !_function->has_va_param();
+
+    return variadic ? "..." : "void";
+}
+
+/**
  * The type C gives the call of a function-like macro `call` (spec 2.4), asked with a stand-in for each argument, as a
  * statement when `statement`, whose value is not used: its value's type, or the unknown type an argument passes on, or
- * why C cannot type it.
+ * why C cannot type it. A call C reads as a statement but not as an expression, as `do … while (0)`, is an error here,
+ * where a value is needed, and has type `void`; as a macro's whole argument, a type Cove cannot tell.
  */
 const SemType *Checker::macro_call_type(Expr *call, bool statement) {
     MacroQuestion question;
@@ -158,9 +171,15 @@ const SemType *Checker::macro_call_type(Expr *call, bool statement) {
     }
 
     std::string text = name + "(" + arguments + ")";
-    std::string probe = statement ? "void __cove_stmt__(void) {\n    " + text + ";\n}\n" : value_snippet(text);
-    std::string snippet = question.declarations + question.definitions + question.stand_ins + probe;
-    const MacroAnswer &answer = _program.c_reader->ask(*_module, snippet, question.tags);
+    std::string parameters = question_parameters();
+    std::string head = question.declarations + question.definitions + question.stand_ins;
+    auto ask_statement = [&](const std::string &body) -> const MacroAnswer & {
+        return _program.c_reader->ask(*_module, head + "void __cove_stmt__(" + parameters + ") {\n    " + body +
+                                                    ";\n}\n", question.tags);
+    };
+    const MacroAnswer &answer = statement ? ask_statement(text)
+                                          : _program.c_reader->ask(*_module, head + value_snippet(text, "", parameters),
+                                                                   question.tags);
     call->macro_answer = &answer;
     call->addressable = blocking == nullptr && answer.addressable;
     call->null_pointer = blocking == nullptr ? question.null_answer(answer.null_pointer) : NullAnswer::CannotTell;
@@ -171,6 +190,21 @@ const SemType *Checker::macro_call_type(Expr *call, bool statement) {
 
     if (blocking != nullptr) {
         return blocked_call_type(blocking, "this call of '" + name + "'");
+    }
+
+    // A call C reads as a statement but not as an expression has no value; `(void)0, call;` tells it from an expression
+    // its expansion ends with `;`, which C takes as a value. A macro's whole argument stands where that macro puts it.
+    if (answer.value == nullptr && ask_statement(text).problem.empty() &&
+        !ask_statement("(void)0, " + text).problem.empty()) {
+        std::string what = "'" + name + "' expands to a statement, which has no value";
+
+        if (call == _macro_argument) {
+            return _types.untold(what + ", and the macro it is passed to decides whether C takes it there");
+        }
+
+        error(call->lhs->loc, what + "; C takes a call of it only as a statement of its own (spec 2.4)");
+
+        return _types.builtin(BuiltinKind::Void);
     }
 
     return answer.value != nullptr ? answer.value
@@ -200,7 +234,8 @@ const SemType *Checker::expansion_type(Expr *expr) {
         return _types.unknown();
     }
 
-    std::string snippet = question.declarations + question.definitions + value_snippet(name, locals);
+    std::string snippet = question.declarations + question.definitions +
+                          value_snippet(name, locals, question_parameters());
     const MacroAnswer &answer = _program.c_reader->ask(*_module, snippet, question.tags);
     expr->macro_answer = &answer;
     expr->addressable = answer.addressable;

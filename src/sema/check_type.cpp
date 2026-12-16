@@ -508,6 +508,17 @@ const SemType *Checker::param_type(Param &param) {
 }
 
 /**
+ * Record the type of `param`, a named variadic parameter, the va_list variant's parameter: the target's `va_list`, as
+ * libclang gives `__builtin_va_list` whatever the module imports, adjusted as a parameter (spec 7.6); unknown without
+ * libclang.
+ */
+void Checker::va_param_type(Param &param) {
+    const char *question = "typedef __builtin_va_list __cove_type__;\n";
+    const SemType *type = _program.c_reader != nullptr ? _program.c_reader->ask(*_module, question, {}).type : nullptr;
+    param.sem = _param_types[&param] = _types.decayed(type != nullptr ? type : _types.unknown());
+}
+
+/**
  * The named members of a tag: read from its C header, or built from its Cove definition on first use; null when they
  * are unknown or being built.
  */

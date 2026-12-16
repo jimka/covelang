@@ -2053,7 +2053,8 @@ const SemType *HeaderReader::expansion_type(CXCursor probe) {
 /**
  * The semantic type of a C type: its canonical type (typedefs resolved), with its qualifiers. Its parts are read as
  * written, so a record clang declares itself, which C source cannot name, as AArch64's `struct __va_list`, is named by
- * the implicit typedef the C type reaches it through, `__builtin_va_list`.
+ * the implicit typedef the C type reaches it through, `__builtin_va_list`; x86-64's `struct __va_list_tag`, the element
+ * of the array that typedef names, keeps its own name and is spelled through `__builtin_va_list` (TagInfo::c_spelling).
  */
 const SemType *HeaderReader::convert(CXType type) {
     CXType canonical = clang_getCanonicalType(type);
@@ -2287,6 +2288,13 @@ TagInfo &HeaderReader::register_tag(const MetTag &met) {
                         : definitions.empty() ? &_types.c_tag(met.kind, met.name)
                                               : &_types.distinct_c_tag(met.kind, met.name);
         entry->second->c_place = met.place;
+
+        // A record clang declares itself under a name of its own has no file, and `struct <name>` in C source would
+        // declare another tag. x86-64's `struct __va_list_tag` is the element of the array `__builtin_va_list` names,
+        // the only way C source can spell it; any other stays `struct <name>`, a known gap (ssot/macro-calls.md). The
+        // cached `tag` line holds `own_name` and the file, so a context read from the header cache gets the same.
+        bool va_list_tag = met.own_name && met.place.file.empty() && met.name == "__va_list_tag";
+        entry->second->c_spelling = va_list_tag ? "typeof(**(__builtin_va_list *)0)" : "";
         entry->second->c_definitions = met.own_name && !met.defined ? definitions : std::vector<CPlace>{};
         entry->second->underlying = met.too_large              ? _types.too_large_enum(entry->second->name)
                                     : met.underlying != nullptr ? met.underlying

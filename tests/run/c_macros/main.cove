@@ -72,12 +72,30 @@ int sum_vecs(int n, ...) {
     return total;
 }
 
+// va_arg's value has its type argument's type, so `.` auto-derefs a pointer, from a `va_list` the function starts and
+// from a named variadic parameter (spec 2.4, 7.6).
+int first_x(...) {
+    va_list args;
+    va_start(args);
+    int x = va_arg(args, Vec *).x;
+    va_end(args);
+
+    return x;
+}
+
+int second_y(...args) {
+    (void)va_arg(args, Vec *);
+
+    return va_arg(args, Vec *).y;
+}
+
 int main() {
     io::printf("%d\n", sum(3, 1, 2, 3));                                        // 6
     io::printf("%d\n", sum_pairs(2, (Pair){ 1, 2 }, (Pair){ 3, 4 }));           // 10
     Vec a = { 1, 2 };
     Vec b = { 3, 4 };
     io::printf("%d\n", sum_vecs(2, &a, &b));                                   // 10
+    io::printf("%d %d\n", first_x(&a), second_y(&a, &b));                       // 1 4
 
     // A C struct's members, read from its header, are designators like a Cove struct's.
     struct tm t = { .tm_year = 70, .tm_mday = 2 };

@@ -1,6 +1,6 @@
 # Macro calls
 
-A call of a function-like macro is what the module's C file makes of it: a type, a statement that declares names, or a value of the type C gives it. Rules: [spec 2.4](../spec/2-modules.md#24-c-headers-and-the-preprocessor).
+A call of a function-like macro is what the module's C file makes of it: a type, a statement, which may declare names, or a value of the type C gives it. Rules: [spec 2.4](../spec/2-modules.md#24-c-headers-and-the-preprocessor).
 
 ```cove
 // with vec.h: struct vec_int { int n; };, #define VEC(T) struct vec_##T and #define FIRST(list) ((list)[0])
@@ -26,7 +26,9 @@ In a statement that declares, only the argument that spells a declared name is C
 
 Where C cannot type a call that way, its type carries C's reason. Wherever a decision needs that type, a warning says that Cove cannot tell the type, and why, rather than printing a guess. Every other type that Cove cannot tell carries its own reason the same way: a C type it does not model as `_Float16`, a name only the C compiler knows, or an enum whose underlying type it cannot ask. What an operator computes from such a type passes the reason on, so one cause gets one warning. It is a warning, not an error, since C judges the code Cove prints there. An `[[exact]]` argument is an error, as its promise is one that C does not check.
 
-**Cost.** One parse of a module's C file per new question, with a precompiled preamble, so that the next question about that file costs less. The answers are kept in `cove-c-macros.cache` until the module's list of headers changes, or a header that its C file reads changes. A macro whose replacement is one parenthesized group, as `MAX` and `assert`, is never asked about as a type. A statement's value is not asked for.
+A call whose expansion is a statement, as `FD_ZERO`'s `do … while (0)`, has no value, so its type is `void`. Cove reports it where a value is needed, which C would report only in the generated C. A question asks in a function whose parameter list ends in `...` exactly when the call's own function's does, so `va_start` reads as in the program. A question also writes the target's `va_list` as C spells it, so `va_arg` has its type argument's type.
+
+**Cost.** One parse of a module's C file per new question, with a precompiled preamble, so that the next question about that file costs less. The answers are kept in `cove-c-macros.cache` until the module's list of headers changes, or a header that its C file reads changes. A macro whose replacement is one parenthesized group, as `MAX` and `assert`, is never asked about as a type. A statement's value is not asked for. A value question that C rejects asks two statement questions more, to tell a statement from an expression that ends in `;`.
 
 **Not chosen.**
 

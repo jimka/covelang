@@ -1002,7 +1002,7 @@ private:
                 }
             }
 
-            declare(type.va_param.name, "parameter", nullptr);
+            declare(type.va_param.name, "parameter", nullptr, type.va_param.sem);
         }
     }
 
