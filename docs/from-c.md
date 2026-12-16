@@ -198,6 +198,9 @@ Cove holds a fixed list of C23 ([the rationale](rationale/supported-c.md) explai
 | `fopen(path, "r")` and a `NULL` test | `io::File *f, io::Error e = io::open_file(path, io::READ);` and `e.failed()`, with `import std::io;`; `path` a `Str`, `p.to_str()` for a C string | [The standard library](rationale/the-standard-library.md) |
 | `remove(path)` and a test of its result | `fs::Error e = fs::remove(path);` and `e.failed()`, with `import std::fs;` | [The standard library](rationale/the-standard-library.md) |
 | `rename(a, b)` and a test of its result | `fs::Error e = fs::rename(a, b);` and `e.failed()`, with `import std::fs;` | [The standard library](rationale/the-standard-library.md) |
+| `fork`, `execvp` and `waitpid` to run a program | `os::Child c, os::Error e = os::spawn(args);`, then `c.wait()`, with `import std::os;` | [Processes](rationale/processes.md) |
+| `waitpid(-1, &status, 0)` and `WIFEXITED`, `WEXITSTATUS` | `os::Child c, os::Status status, os::Error e = os::wait_any();`, then `status.code()` | [Processes](rationale/processes.md) |
+| `getenv(name)` and a `NULL` test | `Str value, bool set = os::env(name);` | [Processes](rationale/processes.md) |
 | `opendir`, a `readdir` loop and `closedir` | `fs::Dir entries, fs::Error e = fs::open_dir(path);`, then `while (entries.next(&entry))` and `entries.close()`, with `import std::fs;` | [The standard library](rationale/the-standard-library.md) |
 | `stat(path, &info)` for a file's size or kind | `fs::Metadata info, fs::Error e = fs::metadata(path);`, then `info.size` and `info.kind` | [The standard library](rationale/the-standard-library.md) |
 | a loop of `mkdir` over each part of a path (`mkdir -p`) | `fs::Error e = fs::create_dir_all(path);` | [The standard library](rationale/the-standard-library.md) |

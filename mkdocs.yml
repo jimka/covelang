@@ -132,6 +132,7 @@ nav:
           - rationale/builders-and-writers.md
           - rationale/the-simdutf-binding.md
           - rationale/files-and-paths.md
+          - rationale/processes.md
   - Language specification:
       - spec.md
       - spec/2-modules.md
@@ -165,6 +166,7 @@ nav:
       - std/io.md
       - std/fs.md
       - std/path.md
+      - std/os.md
       - std/cli.md
       - std/time.md
       - std/ops.md

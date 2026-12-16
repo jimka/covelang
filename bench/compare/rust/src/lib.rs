@@ -1518,6 +1518,20 @@ pub unsafe extern "C" fn rust_list_read_dir(inp: *mut Inputs, n: usize) {
     inp.result = files;
 }
 
+/// Command::status of /bin/true, which starts it and waits, n times; the children that exited with 0.
+#[no_mangle]
+pub unsafe extern "C" fn rust_command_status(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let mut succeeded: u64 = 0;
+
+    for _ in 0..n {
+        let status = std::process::Command::new("/bin/true").status().expect("/bin/true starts");
+        succeeded += status.success() as u64;
+    }
+
+    inp.result = succeeded;
+}
+
 /// The size of Inputs, which must be foreign.h's.
 #[no_mangle]
 pub extern "C" fn rust_inputs_size() -> usize { std::mem::size_of::<Inputs>() }

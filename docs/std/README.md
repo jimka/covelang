@@ -15,6 +15,8 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
 - [`std::fs`](fs.md), the file system by path: metadata, directories, whole files, descriptors, temporary files, and
   removing and renaming.
 - [`std::path`](path.md), paths as text: splitting, joining and normalizing, with no system call.
+- [`std::os`](os.md), processes and the environment: starting programs and waiting for them, signals, environment
+  variables and the processor count.
 - [`std::cli`](cli.md), command-line arguments: `Args`, a walk over `main`'s `argv` that tells options from other
   arguments and takes their values.
 - [`std::time`](time.md), the monotonic clock and lengths of time: `Instant`, `Duration` in nanoseconds, and `sleep`.
@@ -106,7 +108,9 @@ public declaration of each module, with its signature, its doc comment and its c
   own stack for the C call, failing with `ENAMETOOLONG` at 4,096 bytes or more and with `error::INVALID_PATH` for a
   path that holds a null byte ([std::io](io.md#paths)). A path std gives back is a `String` the caller owns, from the
   allocator passed in, or a `Str` view whose lifetime the function states, such as a directory entry's name until the
-  walk's next step.
+  walk's next step. A function that passes other text to C, `std::os`'s arguments and environment variables, copies it
+  with null bytes into one block from the caller's allocator, and fails with `error::NULL_BYTE` for a text that holds
+  one.
 - A method that only reads its receiver is const (spec 3.1), so it works on a `const` value; one that passes `self` to
   a C function taking a pointer to non-const, as `std::io`'s do, is not.
 - A container's accessor that gives the address of its elements is const and returns a read-only pointer under the plain

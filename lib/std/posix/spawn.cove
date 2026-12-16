@@ -1,0 +1,32 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * `spawn.h`, one POSIX header, for starting programs: it passes on every name the header makes visible, such as
+ * `posix_spawn`, `posix_spawnp` and the file actions, `posix_spawn_file_actions_t` with its `init`, `adddup2` and
+ * `destroy`. The POSIX manuals describe them.
+ *
+ * Example:
+ * ```cove
+ * import std::posix::spawn;
+ *
+ * bool can_make_file_actions() {
+ *     posix_spawn_file_actions_t actions;
+ *
+ *     if (spawn::posix_spawn_file_actions_init(&actions) != 0) {
+ *         return false;
+ *     }
+ *
+ *     return spawn::posix_spawn_file_actions_destroy(&actions) == 0;
+ * }
+ * ```
+ *
+ * See: [the std::posix guide](https://covelang.org/std/posix/),
+ * [std::posix::spawn](https://covelang.org/api/std/posix/spawn/).
+ */
+
+import c "spawn.h";
+
+// Importers get every name its header makes visible here.
+export c "spawn.h";

@@ -1330,6 +1330,26 @@ const NORMALIZE_PATHS = [_][]const u8{
     "/tmp/cove-build-ab12cd/obj/./main.o",
 };
 
+/// process.spawn of /bin/true and Child.wait, n times; the children that exited with 0. Spawning allocates and passes
+/// the environment, which the global single-threaded Io has neither of, so the loop makes a Threaded Io over the C
+/// allocator and C's environment, as a program's main is given one.
+export fn zig_spawn_wait(in: *Inputs, n: usize) void {
+    const environ: [*:null]const ?[*:0]const u8 = @ptrCast(std.c.environ);
+    const options: std.Io.Threaded.InitOptions = .{ .environ = .{ .block = .{ .slice = std.mem.span(environ) } } };
+    var threaded: std.Io.Threaded = .init(c_allocator, options);
+    defer threaded.deinit();
+    const io = threaded.io();
+    var succeeded: u64 = 0;
+
+    for (0..n) |_| {
+        var child = std.process.spawn(io, .{ .argv = &.{"/bin/true"} }) catch @panic("/bin/true starts");
+        const term = child.wait(io) catch @panic("/bin/true is waited for");
+        succeeded += @intFromBool(term.success());
+    }
+
+    in.result = succeeded;
+}
+
 /// The size of Inputs, which must be foreign.h's.
 export fn zig_inputs_size() usize {
     return @sizeOf(Inputs);

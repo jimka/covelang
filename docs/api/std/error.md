@@ -177,6 +177,16 @@ a path the system cannot take: it holds a null byte; std's path functions give i
 
 [lib/std/error.cove:62](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L62)
 
+## <a id="NULL_BYTE"></a>`NULL_BYTE`
+
+```cove
+NULL_BYTE = 10
+```
+
+a text for C that holds a null byte, which C would read cut short; std::os gives it
+
+[lib/std/error.cove:63](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L63)
+
 ## <a id="from_errno"></a>`from_errno`
 
 ```cove
@@ -193,7 +203,7 @@ as success.
 Cost:  
 One read of `errno` and one compare.
 
-[lib/std/error.cove:75](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L75)
+[lib/std/error.cove:76](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L76)
 
 ## <a id="message"></a>`message`
 
@@ -202,7 +212,8 @@ const char *message(Error e)
 ```
 
 The text of an error. std's texts are `"end of file"`, `"out of memory"`, `"unknown error"`, `"invalid encoding"`,
-`"invalid base64"`, `"invalid number"`, `"out of range"`, `"invalid radix"` and `"null byte in path"`.
+`"invalid base64"`, `"invalid number"`, `"out of range"`, `"invalid radix"`, `"null byte in path"` and
+`"text holds a null byte"`.
 
 Parameters:
 
@@ -216,11 +227,11 @@ Returns:
 Cost:  
 A call, then `strerror`, a table read, or `snprintf` into a thread-local buffer.
 
-[lib/std/error.cove:95](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L95)
+[lib/std/error.cove:97](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L97)
 
 ## <a id="impl-Error"></a>`impl Error`
 
-[lib/std/error.cove:128](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L128)
+[lib/std/error.cove:131](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L131)
 
 ### <a id="Error.failed"></a>`Error::failed`
 
@@ -237,7 +248,7 @@ Returns:
 Cost:  
 One compare.
 
-[lib/std/error.cove:138](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L138)
+[lib/std/error.cove:141](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L141)
 
 ### <a id="Error.is"></a>`Error::is`
 
@@ -259,4 +270,4 @@ Returns:
 Cost:  
 Two compares, which the C compiler may merge into one.
 
-[lib/std/error.cove:155](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L155)
+[lib/std/error.cove:158](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L158)

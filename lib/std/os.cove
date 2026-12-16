@@ -1,0 +1,782 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * Processes and the environment: `spawn` and `run` start programs through `posix_spawn`, a `Child` is waited for or
+ * sent a signal, a `Status` tells how it ended, `exec` and `fork` replace or copy this process, `env` and `set_env`
+ * read and change environment variables, and `cpu_count` counts the processors.
+ *
+ * Example:
+ * ```cove
+ * import std::os;
+ * import std::string { Str };
+ *
+ * int init_repository(Str dir) {
+ *     Str args[] = { "git", "-C", dir, "init", "--quiet" };
+ *     os::Status status, os::Error e = os::run(args);
+ *
+ *     return e.failed() ? -1 : status.code();
+ * }
+ * ```
+ *
+ * See: [the std::os guide](https://covelang.org/std/os/), [std::os](https://covelang.org/api/std/os/).
+ */
+
+// POSIX names come from the headers, through std::posix's modules; environ, which _DEFAULT_SOURCE leaves hidden, is
+// declared below. os's own fork, exec, spawn and Child::wait sit beside C's names, so every C call is qualified.
+import std::error { Error };
+import std::string { Str, String };
+import std::slice { Slice };
+import std::mem { Allocator };
+import std::io;                            // Fd, PathBuffer and to_c_path
+import std::libc::io as stdio;             // fflush; `as`, since std::io binds `io`
+import std::libc::stdlib { exit };         // setenv and unsetenv too, as stdlib::
+import std::libc::string as cstring;       // memcpy, strncmp, strsignal; `as`, since std::string binds `string`
+import std::libc::errno;
+import std::posix::unistd;                 // fork, fexecve, access, sysconf
+import std::posix::signal { SIGABRT, SIGINT, SIGKILL, SIGTERM };    // kill too, as signal::
+import std::posix::stat;                   // stat and S_ISREG, for the search
+import std::posix::fcntl;                  // fcntl and F_SETFD, for exec's retry
+import std::posix::wait;                   // waitpid and the W* macros
+import std::posix::spawn;                  // posix_spawn and its file actions
+
+// Importers get os::Error with its methods, the text types of the API, C's exit for ending the process, and the
+// signals a program sends or tests for.
+export { Error, Str, String, exit, SIGABRT, SIGINT, SIGKILL, SIGTERM };
+
+/**
+ * The environment: an array of `NAME=value` C strings, ending in a null pointer, which `setenv` and `unsetenv` change.
+ *
+ * POSIX has programs declare it themselves, and glibc's `unistd.h` declares it only with `_GNU_SOURCE`, so it is
+ * declared here, as `std::string::search::portable` declares `memrchr`.
+ */
+[[export("environ")]] extern char **_environ;
+
+/**
+ * Where a started program's descriptors 0, 1 and 2 come from. The zero value, `{}`, keeps this process's three. The
+ * child gets them in the order input, output, errors, as a shell's redirections act: after `output`, an `errors` of
+ * `io::Fd::from_raw(1)` sends errors where output goes, as `>log 2>&1` does. The descriptors are borrowed.
+ */
+struct Redirects {
+    io::Fd input;     // the child's descriptor 0; `{}` keeps this process's
+    io::Fd output;    // the child's descriptor 1; `{}` keeps this process's
+    io::Fd errors;    // the child's descriptor 2; `{}` keeps this process's
+}
+
+/**
+ * How a child ended, as a wait reports it: it exited with a code or was killed by a signal. The zero value, `{}`, is
+ * an exit with 0.
+ */
+struct Status {
+    int _raw;    // the wait status waitpid wrote; 0 for exited with 0
+}
+
+impl Status {
+    /**
+     * Whether the child exited with 0.
+     *
+     * Returns:
+     * - `bool`: true for an exit with 0, false for another code or a signal.
+     *
+     * Cost:
+     * A few instructions.
+     */
+    inline bool success() const {
+        return WIFEXITED(self._raw) && WEXITSTATUS(self._raw) == 0;
+    }
+
+    /**
+     * The shell's `$?` for this ending: the exit code, or 128 plus the signal's number for a child killed by a
+     * signal. A child can exit with such a number itself, so `signal()` tells the two apart.
+     *
+     * Returns:
+     * - `int`: the code, 0 to 255.
+     *
+     * Cost:
+     * A few instructions.
+     */
+    inline int code() const {
+        return WIFSIGNALED(self._raw) ? 128 + WTERMSIG(self._raw) : WEXITSTATUS(self._raw);    // 128: the shell's
+    }
+
+    /**
+     * The signal that killed the child, such as `SIGKILL`.
+     *
+     * Returns:
+     * - `int`: the signal's number, or 0 for a child that exited.
+     *
+     * Cost:
+     * A few instructions.
+     */
+    inline int signal() const {
+        return WIFSIGNALED(self._raw) ? WTERMSIG(self._raw) : 0;
+    }
+}
+
+/**
+ * A child process, by its process id, which `spawn` and `fork` give. The zero value, `{}`, is no child: its waits
+ * fail with `ECHILD` and its signal with `ESRCH`, so they never reach the process group as an id of 0 would. Once a
+ * wait reports that the child ended, by `wait`, a `try_wait` that returns true, or `wait_any` or `try_wait_any`
+ * returning it, its process id is freed, and the kernel may give it to another process; a `try_wait` that returns
+ * false frees nothing. Once a wait has reported the end, set the `Child` to `{}`, and every other copy of it, such as
+ * the one `spawn` or `fork` gave when `wait_any` or `try_wait_any` returned it: a later wait or signal through the old
+ * id could reach that other process.
+ */
+struct Child {
+    int _pid;    // the process id; 0 for no child
+}
+
+/**
+ * Waits for a child with `waitpid`, again when a signal interrupts it.
+ *
+ * Parameters:
+ * - `pid`: the child's process id, or -1 for any child.
+ * - `flags`: `waitpid`'s flags: 0 waits, `WNOHANG` returns at once.
+ *
+ * Returns:
+ * - `Child`: the child that ended; `{}` when none has or on failure.
+ * - `Status`: how it ended; `{}` when none has or on failure.
+ * - `bool`: whether one ended; false under `WNOHANG` when none has yet, and on failure.
+ * - `Error`: errno's `Error` when `waitpid` fails, such as `ECHILD`; or success.
+ *
+ * Cost:
+ * A `waitpid` system call, whose cost the kernel decides, and one more for each interrupting signal.
+ */
+static (Child, Status, bool, Error) wait_for(int pid, int flags) {
+    int raw = 0;
+    pid_t got = wait::waitpid(pid, &raw, flags);
+
+    while (got < 0 && errno == EINTR) {
+        got = wait::waitpid(pid, &raw, flags);
+    }
+
+    if (got < 0) {
+        return (Child){}, (Status){}, false, error::from_errno();
+    }
+
+    return (Child){ got }, (Status){ raw }, got != 0, (Error){};    // got is 0 under WNOHANG when none has ended
+}
+
+impl Child {
+    /**
+     * The child's process id.
+     *
+     * Returns:
+     * - `int`: the id, or 0 for no child, which is what `fork` gives the new process.
+     *
+     * Cost:
+     * A load.
+     */
+    inline int id() const {
+        return self._pid;
+    }
+
+    /**
+     * Waits until the child ends. When it reports the end, the child's process id is freed, so set the `Child` to `{}`.
+     *
+     * Returns:
+     * - `Status`: how it ended; `{}` on failure.
+     * - `Error`: `ECHILD` in `error::ERRNO` for no child, or for one whose end a wait has already reported, unless a
+     *   later child has its id; else errno's `Error` when `waitpid` fails; or success.
+     *
+     * Cost:
+     * A `waitpid`, whose cost the kernel decides; it blocks until the child ends.
+     */
+    (Status, Error) wait() const {
+        if (self._pid == 0) {
+            return (Status){}, (Error){ ECHILD, error::ERRNO };
+        }
+
+        _, Status status, _, Error e = wait_for(self._pid, 0);
+
+        return status, e;
+    }
+
+    /**
+     * Looks whether the child has ended, without waiting. When it returns true, the child's process id is freed, so set
+     * the `Child` to `{}`; when it returns false, nothing is freed.
+     *
+     * Returns:
+     * - `Status`: how it ended; `{}` until it ends, or on failure.
+     * - `bool`: whether it has ended.
+     * - `Error`: `ECHILD` in `error::ERRNO` for no child, or for one whose end a wait has already reported, unless a
+     *   later child has its id; else errno's `Error` when `waitpid` fails; or success.
+     *
+     * Cost:
+     * A `waitpid`, whose cost the kernel decides.
+     */
+    (Status, bool, Error) try_wait() const {
+        if (self._pid == 0) {
+            return (Status){}, false, (Error){ ECHILD, error::ERRNO };
+        }
+
+        _, Status status, bool ended, Error e = wait_for(self._pid, WNOHANG);
+
+        return status, ended, e;
+    }
+
+    /**
+     * Sends the child a signal, as C's `kill` does.
+     *
+     * Parameters:
+     * - `signal`: the signal's number, such as `os::SIGTERM`.
+     *
+     * Returns:
+     * - `Error`: `ESRCH` in `error::ERRNO` for `{}`; else errno's `Error` when `kill` fails; or success. A child that
+     *   ended takes the signal with no effect until a wait reports its end; after that the `Child` must be `{}`, as
+     *   `Child` says.
+     *
+     * Cost:
+     * A `kill` system call, whose cost the kernel decides.
+     */
+    Error send_signal(int signal) const {
+        if (self._pid == 0) {
+            return (Error){ ESRCH, error::ERRNO };
+        }
+
+        return signal::kill(self._pid, signal) != 0 ? error::from_errno() : (Error){};
+    }
+}
+
+/**
+ * Waits until any child of this process ends.
+ *
+ * Returns:
+ * - `Child`: the child that ended, whose process id is now freed, so set the copy `spawn` or `fork` gave to `{}`;
+ *   `{}` on failure.
+ * - `Status`: how it ended; `{}` on failure.
+ * - `Error`: `ECHILD` in `error::ERRNO` when no child is left to wait for, else errno's `Error` when `waitpid` fails;
+ *   or success.
+ *
+ * Cost:
+ * A `waitpid`, whose cost the kernel decides; it blocks until a child ends.
+ */
+(Child, Status, Error) wait_any() {
+    Child child, Status status, _, Error e = wait_for(-1, 0);
+
+    return child, status, e;
+}
+
+/**
+ * Looks whether any child of this process has ended, without waiting.
+ *
+ * Returns:
+ * - `Child`: the child that ended, whose process id is now freed, so set the copy `spawn` or `fork` gave to `{}`;
+ *   `{}` when none has, or on failure.
+ * - `Status`: how it ended; `{}` when none has, or on failure.
+ * - `bool`: whether one ended.
+ * - `Error`: `ECHILD` in `error::ERRNO` when no child is left to wait for, else errno's `Error` when `waitpid` fails;
+ *   or success.
+ *
+ * Cost:
+ * A `waitpid`, whose cost the kernel decides.
+ */
+(Child, Status, bool, Error) try_wait_any() {
+    return wait_for(-1, WNOHANG);
+}
+
+/**
+ * Reads an environment variable in place, as `getenv` does, with no copy of `name`.
+ *
+ * Parameters:
+ * - `name`: the variable's name, of any length.
+ *
+ * Returns:
+ * - `Str`: a view of its value, valid until the environment changes; `""` when it is not set.
+ * - `bool`: whether it is set; false for a name that is empty or holds `=` or a null byte, which is never set.
+ *
+ * Cost:
+ * A walk of the environment with a `strncmp` per entry, and a `strlen` of the value found.
+ *
+ * Not safe while another thread changes the environment, as in C.
+ */
+(Str, bool) env(Str name) {
+    if (name.len == 0 || name.find_any("=\0") != string::NOT_FOUND) {    // never a name: no entry could match it
+        return "", false;
+    }
+
+    for (char **entry = _environ; entry != nullptr && *entry != nullptr; entry++) {
+        if (cstring::strncmp(*entry, name.data, name.len) == 0 && (*entry)[name.len] == '=') {
+            const char *value = *entry + name.len + 1;
+
+            return value.to_str(), true;
+        }
+    }
+
+    return "", false;
+}
+
+/**
+ * The number of processors online, as C++'s `std::thread::hardware_concurrency()` gives it. It counts every processor
+ * online, not only those the process's CPU affinity allows, so under `taskset` it can be more than the process may use.
+ *
+ * Returns:
+ * - `size_t`: the count, at least 1.
+ *
+ * Cost:
+ * A `sysconf`, which reads `/sys/devices/system/cpu/online`; the C library and the kernel decide its cost.
+ */
+size_t cpu_count() {
+    long online = unistd::sysconf(_SC_NPROCESSORS_ONLN);
+
+    return online > 0 ? (size_t)online : 1;
+}
+
+/**
+ * The C library's text for a signal, as C's `strsignal` gives it: `"Killed"` for `SIGKILL`.
+ *
+ * Parameters:
+ * - `signal`: the signal's number.
+ *
+ * Returns:
+ * - `Str`: a view of the text, valid until the next `signal_text` or `strsignal` on any thread.
+ *
+ * Cost:
+ * A `strsignal`, whose cost the C library decides, and a `strlen`.
+ */
+Str signal_text(int signal) {
+    const char *text = cstring::strsignal(signal);
+
+    return text.to_str();
+}
+
+/**
+ * Copies texts with null bytes into one block, as an array of C strings that ends in a null pointer: the pointers
+ * first, then each text's bytes and a null byte.
+ *
+ * Parameters:
+ * - `texts`: the texts.
+ * - `from`: the allocator of the block.
+ *
+ * Returns:
+ * - `char **`: the array, which the caller frees with the size below and `alignof(char *)`; null on failure.
+ * - `size_t`: the block's size in bytes; 0 on failure.
+ * - `Error`: `NULL_BYTE` in `error::STD` for a text that holds a null byte, `OUT_OF_MEMORY` when the block cannot be
+ *   allocated; or success.
+ *
+ * Cost:
+ * O(n) in the texts' bytes, for a `memchr` and a `memcpy` of each; one allocation.
+ */
+static (char **, size_t, Error) c_strings(Slice<const Str> texts, const Allocator *from) {
+    size_t size = (texts.len + 1) * sizeof(char *);
+
+    for (size_t i = 0; i < texts.len; i++) {
+        if (texts.data[i].find_byte('\0') != string::NOT_FOUND) {
+            return nullptr, 0, (Error){ error::NULL_BYTE, error::STD };
+        }
+
+        size += texts.data[i].len + 1;
+    }
+
+    void *block, Error e = from.allocate(size, alignof(char *));
+
+    if (e.failed()) {
+        return nullptr, 0, e;
+    }
+
+    char **pointers = block;
+    char *bytes = (char *)(pointers + texts.len + 1);
+
+    for (size_t i = 0; i < texts.len; i++) {
+        Str text = texts.data[i];
+        pointers[i] = bytes;
+
+        if (text.len != 0) {    // an empty Str's data may be null, which memcpy does not take (C23 7.1.4)
+            cstring::memcpy(bytes, text.data, text.len);
+        }
+
+        bytes[text.len] = '\0';
+        bytes += text.len + 1;
+    }
+
+    pointers[texts.len] = nullptr;
+
+    return pointers, size, (Error){};
+}
+
+/**
+ * Sets an environment variable, replacing its value, as C's `setenv` does.
+ *
+ * Parameters:
+ * - `name`: the variable's name.
+ * - `value`: its new value; may be empty.
+ * - `alloc`: the allocator of the texts' copy, null, its default, meaning `mem::heap`.
+ *
+ * Returns:
+ * - `Error`: `NULL_BYTE` in `error::STD` when either text holds a null byte, `OUT_OF_MEMORY` when the copy cannot be
+ *   allocated, else errno's `Error` when `setenv` fails, `EINVAL` for a name that is empty or holds `=`; or success.
+ *   On failure the variable keeps its value.
+ *
+ * Cost:
+ * One allocation of the texts, and `setenv`, whose cost the C library decides.
+ *
+ * A view from `env` is valid until the environment changes. Not safe while another thread reads or changes the
+ * environment, as in C.
+ */
+Error set_env(Str name, Str value, const Allocator *alloc = nullptr) {
+    const Allocator *from = alloc ?? &mem::heap;
+    Str texts[] = { name, value };
+    char **c_texts, size_t size, Error e = c_strings(texts, from);
+
+    if (e.failed()) {
+        return e;
+    }
+
+    defer from.free(c_texts, size, alignof(char *));
+
+    return stdlib::setenv(c_texts[0], c_texts[1], 1) != 0 ? error::from_errno() : (Error){};
+}
+
+/**
+ * Removes an environment variable, as C's `unsetenv` does; one that is not set is no failure.
+ *
+ * Parameters:
+ * - `name`: the variable's name.
+ * - `alloc`: the allocator of the name's copy, null, its default, meaning `mem::heap`.
+ *
+ * Returns:
+ * - `Error`: `NULL_BYTE` in `error::STD` when the name holds a null byte, `OUT_OF_MEMORY` when the copy cannot be
+ *   allocated, else errno's `Error` when `unsetenv` fails, `EINVAL` for a name that is empty or holds `=`; or success.
+ *
+ * Cost:
+ * One allocation of the name, and `unsetenv`, whose cost the C library decides.
+ *
+ * Not safe while another thread reads or changes the environment, as in C.
+ */
+Error unset_env(Str name, const Allocator *alloc = nullptr) {
+    const Allocator *from = alloc ?? &mem::heap;
+    Str texts[] = { name };
+    char **c_texts, size_t size, Error e = c_strings(texts, from);
+
+    if (e.failed()) {
+        return e;
+    }
+
+    defer from.free(c_texts, size, alignof(char *));
+
+    return stdlib::unsetenv(c_texts[0]) != 0 ? error::from_errno() : (Error){};
+}
+
+/**
+ * Checks that a file can be run: a regular file that `access` lets this process execute.
+ *
+ * Parameters:
+ * - `path`: the file's path, a C string.
+ *
+ * Returns:
+ * - `Error`: errno's `Error` when `stat` or `access` fails, `EACCES` for a file that is not regular, as `execve` gives
+ *   for a directory; or success.
+ *
+ * Cost:
+ * A `stat` and an `access` system call, whose costs the kernel decides.
+ */
+static Error check_program(const char *path) {
+    struct stat info = {};
+
+    if (stat::stat(path, &info) != 0) {
+        return error::from_errno();
+    }
+
+    if (!S_ISREG(info.st_mode)) {
+        return (Error){ EACCES, error::ERRNO };
+    }
+
+    return unistd::access(path, X_OK) != 0 ? error::from_errno() : (Error){};
+}
+
+/**
+ * Whether the search for a program goes on past a candidate that failed this way, as `execvp`'s does in glibc 2.39.
+ *
+ * Parameters:
+ * - `e`: the candidate's failure.
+ *
+ * Returns:
+ * - `bool`: true for `ENOENT`, `ENOTDIR`, `ESTALE`, `ENODEV` and `ETIMEDOUT` in `error::ERRNO`.
+ *
+ * Cost:
+ * A few compares.
+ */
+static bool search_goes_on(Error e) {
+    int c = e.code;
+
+    return e.domain == error::ERRNO && (c == ENOENT || c == ENOTDIR || c == ESTALE || c == ENODEV || c == ETIMEDOUT);
+}
+
+/**
+ * Finds the file to run for a program's name, by `execvp`'s rules: a name with a `/` is the file itself; any other is
+ * looked for in each `PATH` entry in turn, `"/bin:/usr/bin"` when `PATH` is not set, an empty entry being the current
+ * directory.
+ *
+ * Parameters:
+ * - `name`: the program's name.
+ * - `buffer`: where the found path is written.
+ *
+ * Returns:
+ * - `const char *`: the found path, in `buffer`; null on failure.
+ * - `Error`: `ENOENT` in `error::ERRNO` for an empty name or none found, `EACCES` when only files this process may not
+ *   run were found, `to_c_path`'s failures, `ENAMETOOLONG` for a candidate of `io::PATH_BUFFER_SIZE` bytes or more,
+ *   else a candidate's `stat` or `access` failure that ends the search; or success.
+ *
+ * Cost:
+ * A walk of the environment for `PATH`; a `memcpy` of each candidate, and a `stat` and an `access` system call per
+ * candidate, whose costs the kernel decides.
+ */
+static (const char *, Error) program_path(Str name, io::PathBuffer *buffer) {
+    if (name.len == 0) {
+        return nullptr, (Error){ ENOENT, error::ERRNO };
+    }
+
+    const char *path, Error e = io::to_c_path(name, buffer);
+
+    if (e.failed() || name.find_byte('/') != string::NOT_FOUND) {
+        Error checked = e.failed() ? e : check_program(path);
+
+        return checked.failed() ? nullptr : path, checked;
+    }
+
+    Str rest, bool set = env("PATH");
+    rest = set ? rest : "/bin:/usr/bin";    // execvp's default, confstr(_CS_PATH)
+    bool denied = false;
+
+    for (bool more = true; more;) {
+        Str dir, Str after, bool found = rest.cut(":");
+        rest = after;
+        more = found;
+        dir = dir.len == 0 ? "." : dir;    // an empty entry is the current directory
+
+        if (dir.len + 1 + name.len >= io::PATH_BUFFER_SIZE) {
+            return nullptr, (Error){ ENAMETOOLONG, error::ERRNO };
+        }
+
+        cstring::memcpy(buffer._bytes, dir.data, dir.len);
+        buffer._bytes[dir.len] = '/';
+        cstring::memcpy(buffer._bytes + dir.len + 1, name.data, name.len);
+        buffer._bytes[dir.len + 1 + name.len] = '\0';
+        Error candidate = check_program(buffer._bytes);
+
+        if (!candidate.failed()) {
+            return buffer._bytes, candidate;
+        }
+
+        if (candidate.is(EACCES, error::ERRNO)) {
+            denied = true;
+        } else if (!search_goes_on(candidate)) {
+            return nullptr, candidate;
+        }
+    }
+
+    return nullptr, (Error){ denied ? EACCES : ENOENT, error::ERRNO };
+}
+
+/**
+ * Finds the file that `spawn` runs for a program's name, by the same search.
+ *
+ * Parameters:
+ * - `name`: the program's name: with a `/`, the file itself; else looked for in each `PATH` entry, as `execvp`
+ *   does.
+ * - `alloc`: the allocator of the result, null, its default, meaning `mem::heap`.
+ *
+ * Returns:
+ * - `String`: the file's path, which the caller frees; empty, holding no block, on failure.
+ * - `Error`: `ENOENT` in `error::ERRNO` for an empty name or none found, `EACCES` when only files this process may not
+ *   run were found, `INVALID_PATH` for a name that holds a null byte, `ENAMETOOLONG` for a path of
+ *   `io::PATH_BUFFER_SIZE` bytes or more, a candidate's `stat` or `access` failure that ends the search, or
+ *   `OUT_OF_MEMORY`; or success.
+ *
+ * Cost:
+ * The search: a walk of the environment for `PATH`, and a `stat` and an `access` system call per candidate, whose
+ * costs the kernel decides. Then one allocation, for a path past 22 bytes.
+ */
+(String, Error) find_program(Str name, const Allocator *alloc = nullptr) {
+    io::PathBuffer buffer;
+    const char *path, Error e = program_path(name, &buffer);
+
+    if (e.failed()) {
+        return (String){}, e;
+    }
+
+    return String::from(path.to_str(), alloc);
+}
+
+/**
+ * Adds a spawn's file actions: each of the three redirections that is not `{}`, in the order input, output, errors,
+ * then the closing of every descriptor from 3 up.
+ *
+ * Parameters:
+ * - `actions`: the file actions, made by `posix_spawn_file_actions_init`.
+ * - `redirects`: the redirections, or null for none.
+ *
+ * Returns:
+ * - `int`: 0, or the error number of the first action that could not be added.
+ *
+ * Cost:
+ * Up to four calls of the C library, each adding one action, whose cost the C library decides.
+ */
+static int add_file_actions(posix_spawn_file_actions_t *actions, const Redirects *redirects) {
+    Redirects to = redirects != nullptr ? *redirects : (Redirects){};
+    io::Fd streams[] = { to.input, to.output, to.errors };    // to descriptors 0, 1, 2, in this order
+    int failed = 0;
+
+    for (int i = 0; i < 3 && failed == 0; i++) {
+        if (streams[i].raw() >= 0) {
+            failed = spawn::posix_spawn_file_actions_adddup2(actions, streams[i].raw(), i);
+        }
+    }
+
+    return failed != 0 ? failed : spawn::posix_spawn_file_actions_addclosefrom_np(actions, 3);
+}
+
+/**
+ * Starts a program, as a child of this process, through `posix_spawn`. The child gets this process's environment,
+ * its descriptors 0, 1 and 2 by `redirects`, and no other descriptor. C's output streams are flushed first, so that
+ * the child's output comes after what this process printed.
+ *
+ * Parameters:
+ * - `args`: the program's name, then its arguments; the name is found as `find_program` finds it, and the child
+ *   gets it as its `argv[0]`.
+ * - `redirects`: where the child's descriptors 0, 1 and 2 come from; null, its default, keeps this process's.
+ * - `alloc`: the allocator of the arguments' copy, null, its default, meaning `mem::heap`.
+ *
+ * Returns:
+ * - `Child`: the child, which the caller waits for; `{}` on failure.
+ * - `Error`: `EINVAL` in `error::ERRNO` for no arguments, `find_program`'s failures but `OUT_OF_MEMORY`, `NULL_BYTE`
+ *   in `error::STD` for an argument that holds a null byte, `OUT_OF_MEMORY` when the copy cannot be allocated, else
+ *   the error number that `posix_spawn` or the making of its file actions returns, in `error::ERRNO`; or success.
+ *
+ * Cost:
+ * The search, a `stat` and an `access` system call per candidate; one allocation of the arguments' bytes; an `fflush`
+ * of C's streams; the file actions; `posix_spawn`, whose cost does not grow with this process's memory. The C library
+ * and the kernel decide the cost of each call.
+ *
+ * Under QEMU's user mode, a failure inside `execve` itself, such as a missing dynamic loader, reads as an exit
+ * with 127.
+ */
+(Child, Error) spawn(Slice<const Str> args, const Redirects *redirects = nullptr, const Allocator *alloc = nullptr) {
+    if (args.len == 0) {
+        return (Child){}, (Error){ EINVAL, error::ERRNO };
+    }
+
+    io::PathBuffer buffer;
+    const char *path, Error e = program_path(args.data[0], &buffer);
+
+    if (e.failed()) {
+        return (Child){}, e;
+    }
+
+    const Allocator *from = alloc ?? &mem::heap;
+    char **argv, size_t size, Error copied = c_strings(args, from);
+
+    if (copied.failed()) {
+        return (Child){}, copied;
+    }
+
+    defer from.free(argv, size, alignof(char *));
+    posix_spawn_file_actions_t actions = {};
+    int failed = spawn::posix_spawn_file_actions_init(&actions);
+
+    if (failed != 0) {
+        return (Child){}, (Error){ failed, error::ERRNO };
+    }
+
+    // destroy fails only for actions init did not make
+    defer (void)spawn::posix_spawn_file_actions_destroy(&actions);
+    (void)stdio::fflush(nullptr);    // a stream that cannot be flushed loses its bytes either way
+    pid_t pid = 0;
+    failed = add_file_actions(&actions, redirects);
+    failed = failed != 0 ? failed : spawn::posix_spawn(&pid, path, &actions, nullptr, argv, _environ);
+
+    return failed != 0 ? (Child){} : (Child){ pid }, failed != 0 ? (Error){ failed, error::ERRNO } : (Error){};
+}
+
+/**
+ * Starts a program, as `spawn` does, and waits until it ends.
+ *
+ * Parameters:
+ * - `args`: the program's name, then its arguments, as for `spawn`.
+ * - `redirects`: where the child's descriptors 0, 1 and 2 come from; null, its default, keeps this process's.
+ * - `alloc`: the allocator of the arguments' copy, null, its default, meaning `mem::heap`.
+ *
+ * Returns:
+ * - `Status`: how the program ended; `{}` on failure.
+ * - `Error`: `spawn`'s failures, or errno's `Error` when `waitpid` fails; or success.
+ *
+ * Cost:
+ * `spawn`'s, and a `waitpid`, whose cost the kernel decides; it blocks until the program ends.
+ */
+(Status, Error) run(Slice<const Str> args, const Redirects *redirects = nullptr, const Allocator *alloc = nullptr) {
+    Child child, Error e = spawn(args, redirects, alloc);
+
+    if (e.failed()) {
+        return (Status){}, e;
+    }
+
+    return child.wait();
+}
+
+/**
+ * Copies this process into a new child, as C's `fork` does, after flushing C's output streams, so that the child
+ * does not write their bytes a second time. The new process ends with `os::exit` or replaces itself with `exec`.
+ *
+ * Returns:
+ * - `Child`: the new child in this process; `{}` in the new process, and on failure.
+ * - `Error`: errno's `Error` when `fork` fails; or success.
+ *
+ * Cost:
+ * An `fflush` and a `fork`, which copies this process's page tables: about 8 ms with 512 MiB in use. The C library
+ * and the kernel decide their cost.
+ */
+(Child, Error) fork() {
+    (void)stdio::fflush(nullptr);    // a stream that cannot be flushed loses its bytes either way
+    pid_t pid = unistd::fork();
+
+    return pid < 0 ? (Child){} : (Child){ pid }, pid < 0 ? error::from_errno() : (Error){};
+}
+
+/**
+ * Replaces this process with a program opened as a descriptor, through `fexecve`, with this process's environment,
+ * after flushing C's output streams. A program started through an interpreter, by a `#!` line or QEMU's
+ * binfmt_misc, opens the descriptor by its `/proc/self/fd` path, which a close-on-exec descriptor has lost by then:
+ * so when the kernel says `ENOENT`, `exec` clears the descriptor's close-on-exec flag and tries once more.
+ *
+ * Parameters:
+ * - `program`: the program's descriptor, such as `fs::open` gives, borrowed.
+ * - `args`: the arguments, the program's name first, which it gets as its `argv[0]`.
+ * - `alloc`: the allocator of the arguments' copy, null, its default, meaning `mem::heap`.
+ *
+ * Returns:
+ * - `Error`: only on failure: `EINVAL` in `error::ERRNO` for no arguments, `NULL_BYTE` in `error::STD` for an
+ *   argument that holds a null byte, `OUT_OF_MEMORY` when the copy cannot be allocated, else errno's `Error` when
+ *   `fexecve` fails, with the descriptor's close-on-exec flag as it was.
+ *
+ * Cost:
+ * One allocation of the arguments, an `fflush`, and `fexecve`; after a failure an `fcntl`, and for a program started
+ * through an interpreter two more and a second `fexecve`. The C library and the kernel decide the cost of each call.
+ */
+Error exec(io::Fd program, Slice<const Str> args, const Allocator *alloc = nullptr) {
+    if (args.len == 0) {
+        return (Error){ EINVAL, error::ERRNO };
+    }
+
+    const Allocator *from = alloc ?? &mem::heap;
+    char **argv, size_t size, Error e = c_strings(args, from);
+
+    if (e.failed()) {
+        return e;
+    }
+
+    defer from.free(argv, size, alignof(char *));
+    (void)stdio::fflush(nullptr);    // a stream that cannot be flushed loses its bytes either way
+    (void)unistd::fexecve(program.raw(), argv, _environ);    // returns only on failure
+    Error failed = error::from_errno();
+    int flags = fcntl::fcntl(program.raw(), F_GETFD);
+
+    if (failed.is(ENOENT, error::ERRNO) && flags >= 0 && (flags & FD_CLOEXEC) != 0
+        && fcntl::fcntl(program.raw(), F_SETFD, flags & ~FD_CLOEXEC) == 0) {
+        (void)unistd::fexecve(program.raw(), argv, _environ);    // returns only on failure
+        failed = error::from_errno();
+        (void)fcntl::fcntl(program.raw(), F_SETFD, flags);    // restoring a flag just cleared does not fail
+    }
+
+    return failed;
+}
