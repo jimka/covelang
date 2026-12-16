@@ -579,23 +579,26 @@ Error create_dir_all(Str path) {
  * Removes a file, a link or a whole tree relative to a directory's descriptor, never following a link, as Rust's
  * `remove_dir_all` does. A directory is opened with `O_NOFOLLOW`, each entry removed relative to it by name, then the
  * directory itself; a directory swapped for a link or a file since its kind was read fails to open with `ELOOP` or
- * `ENOTDIR`, and is removed as a file, so what a link points to is never entered. An entry already gone is no
- * failure.
+ * `ENOTDIR`, and is removed as a file, or left alone with `ENOTDIR` under `dir_only`, so what a link points to is
+ * never entered. An entry already gone is no failure.
  *
  * Parameters:
  * - `dir`: the directory's descriptor, or `AT_FDCWD`.
  * - `name`: the path to remove, relative to `dir`.
  * - `kind`: its kind, read without following links.
+ * - `dir_only`: true when the entry must be a directory, for a path that ended in `/`; false for an entry of a walk.
+ *   It applies only when `kind` is `DIRECTORY`: with another kind, the entry is unlinked.
  *
  * Returns:
- * - `Error`: the first failure other than `ENOENT`, which stops the removal; or success.
+ * - `Error`: `ENOTDIR` when `dir_only` holds and the entry is no longer a directory; else the first failure other
+ *   than `ENOENT`, which stops the removal; or success.
  *
  * Cost:
  * Per directory, an `openat`, `fdopendir`'s `fstat` and two `fcntl` calls, the walk's `readdir`s, `closedir` and an
  * `unlinkat`; per other entry, one `unlinkat`. The C library and the kernel decide their cost. A level holds one open
  * directory.
  */
-static Error remove_at(int dir, const char *name, Kind kind) {
+static Error remove_at(int dir, const char *name, Kind kind, bool dir_only) {
     if (kind == DIRECTORY) {
         int fd = fcntl::openat(dir, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
 
@@ -613,7 +616,7 @@ static Error remove_at(int dir, const char *name, Kind kind) {
             Entry entry = {};
 
             while (!e.failed() && entries.next(&entry)) {
-                e = remove_at(fd, entry.name.data, entry.kind);    // the name is d_name, which a null byte ends
+                e = remove_at(fd, entry.name.data, entry.kind, false);    // the name is d_name, which a null byte ends
             }
 
             Error closed = entries.close();    // closes fd too
@@ -627,6 +630,10 @@ static Error remove_at(int dir, const char *name, Kind kind) {
 
         if (errno != ELOOP && errno != ENOTDIR) {
             return errno == ENOENT ? (Error){} : error::from_errno();
+        }
+
+        if (dir_only) {
+            return (Error){ ENOTDIR, error::ERRNO };
         }
     }
 
@@ -689,7 +696,7 @@ Error remove_all(Str path) {
         return (Error){ ENOTDIR, error::ERRNO };
     }
 
-    return remove_at(AT_FDCWD, c_name, info.kind);
+    return remove_at(AT_FDCWD, c_name, info.kind, dir_only);
 }
 
 /**
