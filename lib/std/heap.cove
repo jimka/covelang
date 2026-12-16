@@ -55,6 +55,9 @@ enum : size_t {
  *
  * Returns:
  * - `size_t`: the index of the least of the children from `first`, at most `ARITY` of them.
+ *
+ * Cost:
+ * Three compares when all `ARITY` children are there, else one per child after the first, at most two.
  */
 inline size_t _least_child<T>(const T *data, size_t first, size_t n, inline int (*compare)(const T *, const T *)) {
     if (first + ARITY <= n) {
@@ -83,6 +86,10 @@ inline size_t _least_child<T>(const T *data, size_t first, size_t n, inline int 
  * - `hole`: the index of the free place.
  * - `x`: the element to put.
  * - `compare`: negative when its first element orders before its second.
+ *
+ * Cost:
+ * O(log `hole`): a compare and a move per level that `x` rises, one more compare where it stops below `top`, and a
+ * store of `x`.
  */
 void _sift_up<T>(T *data, size_t top, size_t hole, T x, inline int (*compare)(const T *, const T *)) {
     while (hole > top) {
@@ -109,6 +116,10 @@ void _sift_up<T>(T *data, size_t top, size_t hole, T x, inline int (*compare)(co
  * - `hole`: the index of the free place.
  * - `x`: the element to put.
  * - `compare`: negative when its first element orders before its second.
+ *
+ * Cost:
+ * O(log `n`): what `_least_child` costs, three compares at a node with all its children, and a move per level down to
+ * a leaf, then what `_sift_up` costs from there, no higher than `hole`.
  */
 void _sift_down<T>(T *data, size_t n, size_t hole, T x, inline int (*compare)(const T *, const T *)) {
     // Moving x down would compare it at every level as well; it nearly always belongs near a leaf, so this saves a
@@ -125,12 +136,18 @@ void _sift_down<T>(T *data, size_t n, size_t hole, T x, inline int (*compare)(co
 }
 
 /**
- * Orders elements into a heap in place in O(n), first the element that `compare` orders before the others. Each
- * function `compare` names gets its own copy, so the C compiler can inline it.
+ * Orders elements into a heap in place, first the element that `compare` orders before the others. Each function
+ * `compare` names gets its own copy, so the C compiler can inline it.
  *
  * Parameters:
  * - `items`: the elements to order.
  * - `compare`: negative when its first element orders before its second, as `sort::sort_with`'s is.
+ *
+ * Cost:
+ * O(n) in `items.len`: a sift-down from each node that has a child, the last first; nothing below 2 elements. A
+ * sift-down costs, per level down to a leaf, at most three compares of the children and a move, then a compare and a
+ * move per level that the element rises back, one more compare where it stops below where it started, and a store of
+ * the element. Each compare is a call of `compare`, whose cost the caller's function decides.
  */
 void heapify_with<T>(Slice<T> items, inline int (*compare)(const T *, const T *)) {
     if (items.len < 2) {
@@ -143,22 +160,30 @@ void heapify_with<T>(Slice<T> items, inline int (*compare)(const T *, const T *)
 }
 
 /**
- * Orders elements into a heap in place, the least first, in O(n): `heapify_with` by `sort::less`.
+ * Orders elements into a heap in place, the least first: `heapify_with` by `sort::less`.
  *
  * Parameters:
  * - `items`: the elements to order.
+ *
+ * Cost:
+ * O(n): what `heapify_with` costs by `sort::less`.
  */
 void heapify<T: ops::Ord>(Slice<T> items) {
     heapify_with<T>(items, sort::less<T>);
 }
 
 /**
- * Adds the last element of a slice to the heap that the elements before it form by `compare`, in O(log n), as
- * `push_last` does by `<`.
+ * Adds the last element of a slice to the heap that the elements before it form by `compare`, as `push_last` does by
+ * `<`.
  *
  * Parameters:
  * - `items`: the heap and the element after it; must not be empty, which debug builds assert.
  * - `compare`: negative when its first element orders before its second.
+ *
+ * Cost:
+ * O(log n): a compare and a move per level that the last element rises, one more compare where it stops below the
+ * root, and a store; each compare a call of `compare`, whose cost the caller's function decides; debug builds add a
+ * compare.
  */
 void push_last_with<T>(Slice<T> items, inline int (*compare)(const T *, const T *)) {
     assert(items.len > 0);    // debug builds only
@@ -166,22 +191,31 @@ void push_last_with<T>(Slice<T> items, inline int (*compare)(const T *, const T 
 }
 
 /**
- * Adds the last element of a slice to the heap the elements before it form, in O(log n).
+ * Adds the last element of a slice to the heap the elements before it form.
  *
  * Parameters:
  * - `items`: the heap and the element after it; must not be empty, which debug builds assert.
+ *
+ * Cost:
+ * O(log n): what `push_last_with` costs by `sort::less`.
  */
 void push_last<T: ops::Ord>(Slice<T> items) {
     push_last_with<T>(items, sort::less<T>);
 }
 
 /**
- * Moves the first element of a heap by `compare` to its last place, in O(log n), leaving the elements before it a heap
- * by `compare`, as `pop_to_last` does by `<`.
+ * Moves the first element of a heap by `compare` to its last place, leaving the elements before it a heap by
+ * `compare`, as `pop_to_last` does by `<`.
  *
  * Parameters:
  * - `items`: the heap; must not be empty, which debug builds assert.
  * - `compare`: negative when its first element orders before its second.
+ *
+ * Cost:
+ * O(log n): two loads, a sift-down of the last element from the root and a store. The sift-down costs, per level down
+ * to a leaf, at most three compares of the children and a move, then a compare and a move per level that the element
+ * rises back, one more compare where it stops below where it started, and a store of the element. Each compare is a
+ * call of `compare`, whose cost the caller's function decides; debug builds add a compare.
  */
 void pop_to_last_with<T>(Slice<T> items, inline int (*compare)(const T *, const T *)) {
     assert(items.len > 0);    // debug builds only
@@ -191,10 +225,13 @@ void pop_to_last_with<T>(Slice<T> items, inline int (*compare)(const T *, const 
 }
 
 /**
- * Moves the least element of a heap to its last place, in O(log n), leaving the elements before it a heap.
+ * Moves the least element of a heap to its last place, leaving the elements before it a heap.
  *
  * Parameters:
  * - `items`: the heap; must not be empty, which debug builds assert.
+ *
+ * Cost:
+ * O(log n): what `pop_to_last_with` costs by `sort::less`.
  */
 void pop_to_last<T: ops::Ord>(Slice<T> items) {
     pop_to_last_with<T>(items, sort::less<T>);
@@ -219,14 +256,15 @@ impl<T: ops::Ord> Heap<T> {
      * Returns:
      * - `Self`: the empty heap.
      *
-     * It costs a copy and a few stores.
+     * Cost:
+     * A copy and a few stores.
      */
     static Self make(const Allocator *alloc = nullptr) {
         return (Self){ ._items = List<T>::make(alloc) };
     }
 
     /**
-     * A heap of a list's elements, ordered in place in O(n).
+     * A heap of a list's elements, ordered in place.
      *
      * Parameters:
      * - `items`: the list, which the heap takes, block and allocator with it; it must not be used after.
@@ -234,7 +272,8 @@ impl<T: ops::Ord> Heap<T> {
      * Returns:
      * - `Self`: the heap.
      *
-     * It costs `heapify`'s O(n).
+     * Cost:
+     * O(n): `heapify`'s O(n).
      */
     static Self from_list(List<T> items) {
         heapify<T>(items.as_slice_mut());
@@ -248,7 +287,8 @@ impl<T: ops::Ord> Heap<T> {
      * Returns:
      * - `size_t`: the length.
      *
-     * It costs a read of the length.
+     * Cost:
+     * A read of the length.
      */
     size_t len() const {
         return self._items.len();
@@ -260,7 +300,8 @@ impl<T: ops::Ord> Heap<T> {
      * Returns:
      * - `size_t`: the capacity.
      *
-     * It costs a read of the capacity.
+     * Cost:
+     * A read of the capacity.
      */
     size_t capacity() const {
         return self._items.capacity();
@@ -272,7 +313,8 @@ impl<T: ops::Ord> Heap<T> {
      * Returns:
      * - `const T *`: the least element, null when the heap is empty; valid until the heap changes.
      *
-     * It costs a compare and a read of the block's pointer.
+     * Cost:
+     * A compare and a read of the block's pointer.
      */
     const T *peek() const {
         return self._items.len() == 0 ? nullptr : self._items.data();
@@ -284,7 +326,8 @@ impl<T: ops::Ord> Heap<T> {
      * Returns:
      * - `Slice<const T>`: the elements, the least first; valid until the heap changes.
      *
-     * It costs two reads.
+     * Cost:
+     * Two reads.
      */
     Slice<const T> as_slice() const {
         return self._items.as_slice();
@@ -297,7 +340,8 @@ impl<T: ops::Ord> Heap<T> {
      * - `Slice<const T>`: the walk, whose `next()` gives each element's address, then null; valid until the heap
      *   changes.
      *
-     * It costs two reads.
+     * Cost:
+     * Two reads.
      */
     Slice<const T> iter() const {
         return self._items.as_slice();
@@ -312,14 +356,15 @@ impl<T: ops::Ord> Heap<T> {
      * Returns:
      * - `Error`: the failure to grow, with the heap unchanged.
      *
-     * It costs what `List::reserve` costs.
+     * Cost:
+     * What `List::reserve` costs.
      */
     Error reserve(size_t n) {
         return self._items.reserve(n);
     }
 
     /**
-     * Adds an element in O(log n), growing as `List::push` does.
+     * Adds an element, growing as `List::push` does.
      *
      * Parameters:
      * - `x`: the element to add.
@@ -327,7 +372,8 @@ impl<T: ops::Ord> Heap<T> {
      * Returns:
      * - `Error`: the failure to grow, with the heap unchanged.
      *
-     * It costs what `List::push` costs, then a compare and a move per level that `x` rises, usually one or two.
+     * Cost:
+     * O(log n): what `List::push` costs, then a compare and a move per level that `x` rises, usually one or two.
      */
     Error push(T x) {
         Error e = self._items.push(x);
@@ -340,13 +386,15 @@ impl<T: ops::Ord> Heap<T> {
     }
 
     /**
-     * Removes the least element in O(log n).
+     * Removes the least element.
      *
      * Returns:
      * - `T`: the least element, or a zero-initialized `T` when empty.
      * - `bool`: true, or false when empty.
      *
-     * It costs 3 compares and a move per level down to a leaf, then a compare per level back up, usually one or two.
+     * Cost:
+     * O(log n): what `List::pop` costs, then 3 compares and a move per level down to a leaf, then a compare per level
+     * back up, usually one or two.
      */
     (T, bool) pop() {
         T last, bool any = self._items.pop();
@@ -369,7 +417,8 @@ impl<T: ops::Ord> Heap<T> {
      * Returns:
      * - `Slice<const T>`: the sorted elements; valid until the heap changes.
      *
-     * It costs `sort::sort`'s O(n log n).
+     * Cost:
+     * `sort::sort`'s O(n log n).
      */
     Slice<const T> sort() {
         sort::sort<T>(self._items.data_mut(), self._items.len());
@@ -377,7 +426,12 @@ impl<T: ops::Ord> Heap<T> {
         return self._items.as_slice();
     }
 
-    /** Empties the heap, keeping its capacity. It costs a store. */
+    /**
+     * Empties the heap, keeping its capacity.
+     *
+     * Cost:
+     * A store.
+     */
     void clear() {
         self._items.clear();
     }
@@ -385,7 +439,8 @@ impl<T: ops::Ord> Heap<T> {
     /**
      * Gives the block back to the allocator and leaves the heap empty and reusable; a second free does nothing.
      *
-     * It costs what `List::free` costs.
+     * Cost:
+     * What `List::free` costs.
      */
     void free() {
         self._items.free();
@@ -401,6 +456,9 @@ impl<T: ops::Ord> ops::Ord for Reverse<T> {
     /**
      * The opposite of `T`'s order: negative when this value orders after `other` by `T`'s `compare`, positive when
      * before.
+     *
+     * Cost:
+     * What `T`'s `compare` costs.
      */
     int compare(const Self *other) const {
         return other.value.compare(&self.value);

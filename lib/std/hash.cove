@@ -44,8 +44,7 @@ export { size_t, stdint::uint64_t };
  * for memory only and may change between Cove versions.
  *
  * Integers up to 64 bits, `bool` and pointers hash with `word`, as C converts them to `uint64_t`: a `bool` as 0 or 1, a
- * negative value as C converts it, so -1 hashes as `UINT64_MAX`, a pointer by its address. Such an impl costs what
- * `word` costs.
+ * negative value as C converts it, so -1 hashes as `UINT64_MAX`, a pointer by its address.
  *
  * Example:
  * ```cove
@@ -75,6 +74,9 @@ trait Hash {
      *
      * Returns:
      * - `uint64_t`: the hash of this value under `seed`.
+     *
+     * Cost:
+     * An impl's own. The impls for integers up to 64 bits, `bool` and pointers cost what `word` costs.
      */
     uint64_t hash(uint64_t seed) const;
 }
@@ -102,7 +104,8 @@ static constexpr uint64_t RAPID_LAST = 0xAAAAAAAAAAAAAAAA;    // rapidhash's eig
  * Returns:
  * - `uint64_t`: the low and the high half of the 128-bit product `a * b`, xored.
  *
- * It costs one 64×64→128-bit multiply and an XOR.
+ * Cost:
+ * One 64×64→128-bit multiply and an XOR.
  */
 inline uint64_t folded_multiply(uint64_t a, uint64_t b) {
     uint128_t product = (uint128_t)a * b;
@@ -121,7 +124,8 @@ inline uint64_t folded_multiply(uint64_t a, uint64_t b) {
  * Returns:
  * - `uint64_t`: the hash of `x` under `seed`.
  *
- * It costs two XORs and a folded multiply.
+ * Cost:
+ * Two XORs and a folded multiply.
  */
 inline uint64_t word(uint64_t x, uint64_t seed) {
     return folded_multiply(x ^ seed ^ FOLD_LOW, FOLD_HIGH);
@@ -203,7 +207,8 @@ impl Hash for uint128_t {
     /**
      * One folded multiply of the halves, so a value below 2⁶⁴ hashes as `word` of it.
      *
-     * It costs one more XOR than `word`.
+     * Cost:
+     * One more XOR than `word`.
      */
     inline uint64_t hash(uint64_t seed) const {
         uint64_t high = (uint64_t)(*self >> 64);    // the high half
@@ -213,7 +218,12 @@ impl Hash for uint128_t {
 }
 
 impl Hash for int128_t {
-    /** Hashed as the `uint128_t` C converts it to. */
+    /**
+     * Hashed as the `uint128_t` C converts it to.
+     *
+     * Cost:
+     * What `uint128_t`'s `hash` costs, after a conversion that keeps the bits.
+     */
     inline uint64_t hash(uint64_t seed) const {
         uint128_t x = (uint128_t)*self;
 
@@ -245,6 +255,9 @@ impl Hash for const void * {
  *
  * Returns:
  * - `uint64_t`: the 4 bytes at `p`, the first the lowest.
+ *
+ * Cost:
+ * Four byte loads, three shifts and three ORs.
  */
 inline uint64_t _read32(const unsigned char *p) {
     return (uint64_t)p[0] | (uint64_t)p[1] << 8 | (uint64_t)p[2] << 16 | (uint64_t)p[3] << 24;
@@ -258,6 +271,9 @@ inline uint64_t _read32(const unsigned char *p) {
  *
  * Returns:
  * - `uint64_t`: the 8 bytes at `p`, the first the lowest.
+ *
+ * Cost:
+ * Two `_read32`s, a shift and an OR.
  */
 inline uint64_t _read64(const unsigned char *p) {
     return _read32(p) | _read32(p + 4) << 32;
@@ -302,6 +318,9 @@ static const unsigned char TAIL_SECRETS[6] = { 2, 2, 1, 1, 2, 1 };
  *
  * Returns:
  * - `uint64_t`: the hash.
+ *
+ * Cost:
+ * A 64×64→128-bit multiply, then a folded multiply, with five XORs.
  */
 inline uint64_t _rapid_finish(uint64_t a, uint64_t b, uint64_t seed, size_t i) {
     uint128_t product = (uint128_t)(a ^ FOLD_HIGH) * (b ^ seed);
@@ -319,6 +338,9 @@ inline uint64_t _rapid_finish(uint64_t a, uint64_t b, uint64_t seed, size_t i) {
  *
  * Returns:
  * - `uint64_t`: the seed after `blocks` blocks at `p`.
+ *
+ * Cost:
+ * O(n) in `blocks`: per block seven folded multiplies, fourteen 8-byte reads and fourteen XORs; then six XORs.
  */
 static inline uint64_t mix_blocks(const unsigned char *p, size_t blocks, uint64_t seed) {
     uint64_t lanes[7] = { seed, seed, seed, seed, seed, seed, seed };    // the reference's seed and see1 to see6
@@ -344,6 +366,11 @@ static inline uint64_t mix_blocks(const unsigned char *p, size_t blocks, uint64_
  *
  * Returns:
  * - `uint64_t`: the hash of the `size` bytes at `p`.
+ *
+ * Cost:
+ * O(n) in `size`: above 112 bytes, what `mix_blocks` costs for the blocks of 112 bytes before the last 1 to 112; then
+ * a folded multiply, two 8-byte reads and two XORs per further 16 bytes, at most six; then two more reads, an XOR
+ * and what `_rapid_finish` costs.
  */
 static inline uint64_t long_input(const unsigned char *p, size_t size, uint64_t seed) {
     size_t i = size;
@@ -373,6 +400,9 @@ static inline uint64_t long_input(const unsigned char *p, size_t size, uint64_t 
  *
  * Returns:
  * - `uint64_t`: the hash of the `size` bytes at `data` under `seed`.
+ *
+ * Cost:
+ * A folded multiply and two XORs to mix the seed, then what `long_input` costs; debug builds add a compare.
  */
 uint64_t _rapidhash_long(const void *data, size_t size, uint64_t seed) {
     assert(size > 16);    // debug builds only: the short path is rapidhash's, inline
@@ -393,8 +423,9 @@ uint64_t _rapidhash_long(const void *data, size_t size, uint64_t seed) {
  * Returns:
  * - `uint64_t`: the hash of the `size` bytes at `data` under `seed`.
  *
- * It costs, up to 16 bytes, two multiplies when the seed is a constant, else three, and two loads, or three byte loads
- * under 4 bytes; above 16 bytes, a call and one more multiply per 16 bytes.
+ * Cost:
+ * Up to 16 bytes, two multiplies when the seed is a constant, else three, and two loads, or three byte loads under 4
+ * bytes; above 16 bytes, a call and one more multiply per 16 bytes.
  */
 inline uint64_t rapidhash(const void *data, size_t size, uint64_t seed) {
     if (size > 16) {
@@ -456,6 +487,11 @@ inline uint64_t rapidhash(const void *data, size_t size, uint64_t seed) {
  *
  * Returns:
  * - `uint64_t`: the hash of the `size` bytes at `data` under `seed`, before the last xor-shift.
+ *
+ * Cost:
+ * O(n) in `size`: a rotate, an XOR and five adds to start; a folded multiply, two 8-byte reads and two XORs per 16
+ * bytes, in six lanes while more than 256 bytes are left and in four while more than 128 are; then two to eight more
+ * for the last 16 to 128 bytes, read from both ends, with XORs to join the lanes; debug builds add a compare.
  */
 uint64_t _fold_long(const void *data, size_t size, uint64_t seed) {
     assert(size > 16);    // debug builds only: the last steps read 16 bytes from each end
@@ -514,9 +550,10 @@ impl Hash for Str {
      * foldhash's long path; then the top 16 bits are xored into the low 16. A `String` of the same bytes hashes the
      * same. Up to 16 bytes the multiply takes two reads and the seed rotated by the length.
      *
-     * It costs, up to 16 bytes, two to four compares, two loads or three byte loads, a rotate, a shift, three XORs
-     * (four when the seed is not a constant) and a folded multiply; above, a call, one multiply per 16 bytes, two lanes
-     * up to 128 bytes, four up to 256 and six above.
+     * Cost:
+     * Up to 16 bytes, two to four compares, two loads or three byte loads, a rotate, a shift, three XORs (four when the
+     * seed is not a constant) and a folded multiply; above, a call, one multiply per 16 bytes, two lanes up to 128
+     * bytes, four up to 256 and six above.
      */
     inline uint64_t hash(uint64_t seed) const {
         size_t len = self.len;
@@ -560,7 +597,8 @@ impl Hash for String {
     /**
      * Hashed as the `Str` of its bytes.
      *
-     * It costs what a `Str`'s hash costs, plus a test of whether the bytes are inline or on the heap.
+     * Cost:
+     * What a `Str`'s hash costs, plus a test of whether the bytes are inline or on the heap.
      */
     inline uint64_t hash(uint64_t seed) const {
         return self.as_str().hash(seed);
@@ -582,6 +620,9 @@ struct SipKey {
  *
  * Returns:
  * - `uint64_t`: `x` rotated left by `bits`.
+ *
+ * Cost:
+ * Two shifts, a subtract and an OR.
  */
 static inline uint64_t rotate_left(uint64_t x, int bits) {
     return x << bits | x >> (64 - bits);
@@ -593,6 +634,9 @@ static inline uint64_t rotate_left(uint64_t x, int bits) {
  * Parameters:
  * - `v`: the state, four words.
  * - `count`: the rounds.
+ *
+ * Cost:
+ * O(n) in `count`: per round four adds, six rotates and four XORs.
  */
 static inline void sip_rounds(uint64_t *v, int count) {
     for (int r = 0; r < count; r++) {
@@ -625,6 +669,11 @@ static inline void sip_rounds(uint64_t *v, int count) {
  *
  * Returns:
  * - `uint64_t`: the hash of the `size` bytes at `data` under `key`.
+ *
+ * Cost:
+ * O(n) in `size`: four XORs to start; per 8 bytes an 8-byte read, two XORs and what `sip_rounds` costs for
+ * `compression` rounds; then a load, a shift and an OR per byte of the last 0 to 7, three XORs, `compression` more
+ * rounds and `finalization` rounds, and three XORs.
  */
 static inline uint64_t siphash_rounds(const void *data, size_t size, SipKey key, int compression, int finalization) {
     // Callers pass constant round counts, so the loops unroll; the test checks SipHash-2-4's vectors through here.
@@ -670,7 +719,8 @@ static inline uint64_t siphash_rounds(const void *data, size_t size, SipKey key,
  * Returns:
  * - `uint64_t`: the hash of the `size` bytes at `data` under `key`.
  *
- * It costs a call, one SipRound per 8 bytes, then four.
+ * Cost:
+ * A call, one SipRound per 8 bytes, then four.
  */
 uint64_t siphash13(const void *data, size_t size, SipKey key) {
     return siphash_rounds(data, size, key, 1, 3);    // SipHash-1-3: one round per word, three to finish

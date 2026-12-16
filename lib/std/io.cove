@@ -99,7 +99,8 @@ struct PathBuffer {
  *   `error::INVALID_PATH` in `error::STD` for one that holds a null byte, which would reach C cut short and name
  *   another file; else success.
  *
- * It costs a compare, a `memchr` and a `memcpy`.
+ * Cost:
+ * A compare, a `memchr` and a `memcpy`.
  */
 inline (const char *, Error) to_c_path(Str path, PathBuffer *buffer) {
     if (path.len >= PATH_BUFFER_SIZE) {
@@ -144,6 +145,9 @@ struct FileWriter {
  *
  * Returns:
  * - `Error`: the failure kept.
+ *
+ * Cost:
+ * What `error::from_errno` costs, and three stores.
  */
 static Error fail(FileWriter *w) {
     w._error = error::from_errno();
@@ -166,6 +170,11 @@ static Error fail(FileWriter *w) {
  *
  * Returns:
  * - `Error`: the failure, kept, or success.
+ *
+ * Cost:
+ * C's `flockfile`, `fileno` and `fflush`, then `write(2)` until every byte is written, one call unless a write is
+ * short or interrupted, then `funlockfile`; a stream with no descriptor takes `fwrite` in place of `write(2)`, then a
+ * second `fflush`. The C library and the kernel decide their cost.
  */
 static Error write_out(FileWriter *w, const char *data, size_t len) {
     int saved_errno = errno;    // given back after each write that succeeds, which may not leave 0 (C 7.5)
@@ -202,6 +211,9 @@ static Error write_out(FileWriter *w, const char *data, size_t len) {
  *
  * Returns:
  * - `Error`: the failure, kept, or success, as `write_out` gives it.
+ *
+ * Cost:
+ * A load and a store, then what `write_out` costs for the waiting bytes.
  */
 static Error drain(FileWriter *w) {
     size_t len = w._len;
@@ -223,7 +235,8 @@ impl FileWriter {
      * Returns:
      * - `Self`: the writer.
      *
-     * It costs a 40-byte store.
+     * Cost:
+     * A 40-byte store.
      */
     static inline Self make(File *file, char *buffer, size_t size) {
         assert(buffer != nullptr || size == 0);
@@ -241,7 +254,8 @@ impl FileWriter {
      * Returns:
      * - `Self`: the writer.
      *
-     * It costs as much as `make`.
+     * Cost:
+     * As much as `make`.
      */
     static inline Self over(File *file, Slice<char> buffer) {
         return Self::make(file, buffer.data, buffer.len);
@@ -258,7 +272,8 @@ impl FileWriter {
      * - `Error`: the first failure, or success; a failure of the stream shows at the write that drains the buffer, or
      *   at `flush()`.
      *
-     * It costs a compare and a `memcpy`, else a call of its out-of-line slow path.
+     * Cost:
+     * A compare and a `memcpy`, else a call of its out-of-line slow path.
      */
     [[discardable]] inline Error write(Str text) {
         size_t len = self._len;    // read once and stored after the copy, which may alias the fields
@@ -284,7 +299,8 @@ impl FileWriter {
      * Returns:
      * - `Error`: the first failure, or success, as `write` gives it.
      *
-     * It costs a compare and a store.
+     * Cost:
+     * A compare and a store.
      */
     [[discardable]] inline Error write_byte(char c) {
         size_t len = self._len;
@@ -311,6 +327,10 @@ impl FileWriter {
      * Returns:
      * - `Error`: the kept failure, or success for an empty text, which writes nothing; else the first failure of the
      *   writes, or success.
+     *
+     * Cost:
+     * Two compares, then what `drain` costs and a compare; then what `write_out` costs for `text` when it is as long
+     * as the buffer or longer, else a `memcpy` of `text` and a store.
      */
     [[gnu::noinline]] Error _flush_and_write(Str text) {
         if (self._error.failed() || text.len == 0) {
@@ -338,7 +358,8 @@ impl FileWriter {
      * Returns:
      * - `Error`: the first failure, kept, or success.
      *
-     * It costs a call: `fflush` and `write(2)`.
+     * Cost:
+     * A call: `fflush` and `write(2)`.
      */
     Error flush() {
         return self._error.failed() ? self._error : drain(self);
@@ -350,7 +371,8 @@ impl FileWriter {
      * Returns:
      * - `Writer`: the interface over this writer.
      *
-     * It costs a call and returns two words; each write is an indirect call.
+     * Cost:
+     * A call and returns two words; each write is an indirect call.
      */
     Writer writer() {
         return (Writer){ self, &file_functions };
@@ -362,7 +384,8 @@ impl FileWriter {
      * Returns:
      * - `Error`: errno's `Error` from the C call that failed, or success.
      *
-     * It costs a read.
+     * Cost:
+     * A read.
      */
     inline Error error() const {
         return self._error;
@@ -379,6 +402,9 @@ impl FileWriter {
  *
  * Returns:
  * - `Error`: the writer's first failure, or success.
+ *
+ * Cost:
+ * What `FileWriter::write` costs.
  */
 static Error file_write(void *context, const char *data, size_t len) {
     FileWriter *w = context;
@@ -400,6 +426,10 @@ static const WriterFunctions file_functions = { file_write };
  * Returns:
  * - `File *`: the stream; null on failure.
  * - `Error`: `to_c_path`'s failure or errno's `Error`, or success.
+ *
+ * Cost:
+ * O(n) in `path`'s bytes, for `to_c_path`'s `memchr` and `memcpy`; then C's `fopen`, whose cost the C library and
+ * the kernel decide.
  */
 (File *, Error) open_file(Str path, Mode mode) {
     static const char *const modes[] = {
@@ -436,6 +466,9 @@ static const WriterFunctions file_functions = { file_write };
  * Returns:
  * - `File *`: the stream; null on failure.
  * - `Error`: errno's `Error`, or success.
+ *
+ * Cost:
+ * C's `tmpfile`, whose cost the C library and the kernel decide.
  */
 inline (File *, Error) temp_file() {
     File *file = tmpfile();
@@ -454,7 +487,8 @@ inline (File *, Error) temp_file() {
  * Returns:
  * - `Error`: errno's `Error` when it fails, or success.
  *
- * It calls `vprintf`.
+ * Cost:
+ * It calls `vprintf`, whose cost the C library and the kernel decide.
  */
 [[discardable, gnu::format(printf, 1, 2)]] Error printf(const char *format, ...args) {
     return vprintf(format, args) < 0 ? error::from_errno() : (Error){};
@@ -472,7 +506,8 @@ impl File {
      * Returns:
      * - `Error`: errno's `Error` when it fails, or success.
      *
-     * It calls `vfprintf`.
+     * Cost:
+     * It calls `vfprintf`, whose cost the C library and the kernel decide.
      */
     [[discardable, gnu::format(printf, 2, 3)]] Error printf(const char *format, ...args) {
         // The indexes in gnu::format count the hidden self as parameter 1, so the format is 2 and its arguments start
@@ -488,6 +523,9 @@ impl File {
      *
      * Returns:
      * - `Error`: errno's `Error` when not all of them are written, or success.
+     *
+     * Cost:
+     * A compare, then C's `fwrite`, whose cost the C library and the kernel decide.
      */
     [[discardable]] inline Error write(Str text) {
         // An empty Str's data may be null, which fwrite does not take (C23 7.1.4).
@@ -503,6 +541,9 @@ impl File {
      *
      * Returns:
      * - `Error`: errno's `Error` when either write fails, or success.
+     *
+     * Cost:
+     * A compare, then C's `fwrite` and `fputc`, whose cost the C library and the kernel decide.
      */
     [[discardable]] inline Error write_line(Str text) {
         return (text.len != 0 && fwrite(text.data, 1, text.len, self) < text.len) || fputc('\n', self) == EOF
@@ -517,6 +558,9 @@ impl File {
      *
      * Returns:
      * - `Error`: errno's `Error` when it fails, or success.
+     *
+     * Cost:
+     * C's `fputc`, whose cost the C library and the kernel decide.
      */
     [[discardable]] inline Error write_byte(char c) {
         return fputc(c, self) == EOF ? error::from_errno() : (Error){};
@@ -531,6 +575,9 @@ impl File {
      *
      * Returns:
      * - `Error`: errno's `Error` when not all of them are written, or success.
+     *
+     * Cost:
+     * C's `fwrite`, whose cost the C library and the kernel decide.
      */
     [[discardable]] inline Error write_bytes(const void *data, size_t size) {
         return fwrite(data, 1, size, self) < size ? error::from_errno() : (Error){};
@@ -543,7 +590,8 @@ impl File {
      * - `int`: the byte as an `unsigned char` in an `int`, or `EOF` at end of file or on a read error.
      * - `Error`: errno's `Error` for a read error only, else success.
      *
-     * It calls `ferror` after `EOF`.
+     * Cost:
+     * C's `fgetc`, whose cost the C library and the kernel decide. It calls `ferror` after `EOF`.
      */
     inline (int, Error) read_byte() {
         int c = fgetc(self);
@@ -565,7 +613,9 @@ impl File {
      *   first null byte, so data that may hold one is read with `read_bytes`.
      * - `Error`: errno's `Error` for a read error only, else success.
      *
-     * It calls `strlen` after the line, `ferror` after a null result.
+     * Cost:
+     * A compare, then C's `fgets`, whose cost the C library and the kernel decide. It calls `strlen` after the line,
+     * `ferror` after a null result; debug builds add a compare.
      */
     inline (Str, Error) read_line(char *buffer, size_t size) {
         assert(size >= 2);    // fgets reads nothing with 1 or 0, which would look like the end
@@ -588,6 +638,9 @@ impl File {
      * Returns:
      * - `Str`: the line, as `read_line` gives it.
      * - `Error`: as `read_line` gives it.
+     *
+     * Cost:
+     * What `read_line` costs.
      */
     inline (Str, Error) read_line_slice(Slice<char> buffer) {
         return self.read_line(buffer.data, buffer.len);
@@ -604,7 +657,8 @@ impl File {
      * - `size_t`: the number read, less than `size` at end of file or on a read error.
      * - `Error`: errno's `Error` for a read error only, else success.
      *
-     * It calls `ferror` after a short count.
+     * Cost:
+     * C's `fread`, whose cost the C library and the kernel decide. It calls `ferror` after a short count.
      */
     inline (size_t, Error) read_bytes(void *buffer, size_t size) {
         size_t count = fread(buffer, 1, size, self);
@@ -623,7 +677,8 @@ impl File {
      * - `Error`: `error::END_OF_FILE` in `error::STD` when the file ends first, errno's `Error` on a read error, or
      *   success.
      *
-     * It calls `ferror` after a short count.
+     * Cost:
+     * C's `fread`, whose cost the C library and the kernel decide. It calls `ferror` after a short count.
      */
     inline Error read_exact(void *buffer, size_t size) {
         if (fread(buffer, 1, size, self) == size) {
@@ -642,6 +697,9 @@ impl File {
      *
      * Returns:
      * - `Error`: errno's `Error` when it fails, or success.
+     *
+     * Cost:
+     * C's `fseek`, whose cost the C library and the kernel decide.
      */
     inline Error seek(long offset, Origin origin) {
         return fseek(self, offset, origin) != 0 ? error::from_errno() : (Error){};
@@ -653,6 +711,9 @@ impl File {
      * Returns:
      * - `long`: the position, or -1 on failure.
      * - `Error`: errno's `Error` on failure, or success.
+     *
+     * Cost:
+     * C's `ftell`, whose cost the C library and the kernel decide.
      */
     inline (long, Error) tell() {
         long position = ftell(self);
@@ -660,7 +721,12 @@ impl File {
         return position, position == -1 ? error::from_errno() : (Error){};
     }
 
-    /** Moves to the start and clears the end-of-file and error indicators, as C's `rewind` does. */
+    /**
+     * Moves to the start and clears the end-of-file and error indicators, as C's `rewind` does.
+     *
+     * Cost:
+     * C's `rewind`, whose cost the C library and the kernel decide.
+     */
     inline void rewind() {
         rewind(self);
     }
@@ -670,6 +736,9 @@ impl File {
      *
      * Returns:
      * - `Error`: errno's `Error` when it fails, or success.
+     *
+     * Cost:
+     * C's `fflush`, whose cost the C library and the kernel decide.
      */
     inline Error flush() {
         return fflush(self) == EOF ? error::from_errno() : (Error){};
@@ -680,6 +749,9 @@ impl File {
      *
      * Returns:
      * - `Error`: errno's `Error` when it fails, or success.
+     *
+     * Cost:
+     * C's `fclose`, whose cost the C library and the kernel decide.
      */
     inline Error close() {
         return fclose(self) == EOF ? error::from_errno() : (Error){};
@@ -688,6 +760,9 @@ impl File {
     /**
      * Clears the end-of-file and error indicators, as `clearerr` does, so a later end of file is not reported as an
      * error.
+     *
+     * Cost:
+     * C's `clearerr`, whose cost the C library decides.
      */
     inline void clear_error() {
         clearerr(self);
@@ -702,6 +777,9 @@ impl File {
  *
  * Returns:
  * - `Error`: errno's `Error` when not all of them are written, or success.
+ *
+ * Cost:
+ * What `File::write` costs.
  */
 [[discardable]] inline Error write(Str text) {
     return stdout.write(text);
@@ -715,6 +793,9 @@ impl File {
  *
  * Returns:
  * - `Error`: errno's `Error` when either write fails, or success.
+ *
+ * Cost:
+ * What `File::write_line` costs.
  */
 [[discardable]] inline Error write_line(Str text) {
     return stdout.write_line(text);

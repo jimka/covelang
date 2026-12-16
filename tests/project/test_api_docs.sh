@@ -41,6 +41,9 @@ impl Point {
      *
      * Returns:
      * - `int`: the sum.
+     *
+     * Cost:
+     * O(1).
      */
     int sum() const { return self.x + self.y; }
 
@@ -52,6 +55,9 @@ impl Point {
      *
      * Returns:
      * - `Point`: the product.
+     *
+     * Cost:
+     * O(1).
      */
     Point scaled(int k) const { return (Point){ self.x * k, self.y * k }; }
 }
@@ -62,6 +68,9 @@ impl Point {
      *
      * Returns:
      * - `int`: the difference.
+     *
+     * Cost:
+     * O(1).
      */
     int diff() const { return self.x - self.y; }
 }
@@ -74,6 +83,9 @@ impl Point {
  *
  * Returns:
  * - `int`: twice its sum.
+ *
+ * Cost:
+ * O(1).
  */
 int twice(Point p) { return 2 * p.sum(); }
 
@@ -87,6 +99,9 @@ int twice(Point p) { return 2 * p.sum(); }
  *
  * Returns:
  * - `Point`: the point reached.
+ *
+ * Cost:
+ * O(1).
  *
  * Example:
  * ```cove
@@ -104,6 +119,9 @@ Point step(Point p, int k) { return (Point){ p.x + k, p.y }; }
  *
  * Returns:
  * - `int`: 0.
+ *
+ * Cost:
+ * O(1).
  */
 static int hidden(void) { return 0; }
 
@@ -112,6 +130,9 @@ static int hidden(void) { return 0; }
  *
  * Returns:
  * - `int`: 0.
+ *
+ * Cost:
+ * O(1).
  */
 int _internal(void) { return hidden(); }
 
@@ -137,6 +158,9 @@ trait Area {
      *
      * Returns:
      * - `int`: the area.
+     *
+     * Cost:
+     * O(1).
      */
     int area() const;
 }
@@ -193,6 +217,9 @@ export { Point };
  *
  * Returns:
  * - `Point`: the origin.
+ *
+ * Cost:
+ * O(1).
  */
 Point origin(void) { return (Point){ 0, 0 }; }
 COVE
@@ -213,6 +240,9 @@ cat >"$root/lib/top.cove" <<'COVE'
  *
  * Returns:
  * - `int`: 1.
+ *
+ * Cost:
+ * A return of 1.
  */
 int one(void) { return 1; }
 COVE
@@ -250,6 +280,8 @@ grep -qxF '    return a < b;    // see `Point::sum`' "$page"
 # is its own, not its values'.
 [ "$(grep -A8 -xF 'A shape.' "$page")" = $'A shape.\n\nFields:\n\n- [`int kind`](#Shape.kind): which\n- [`int radius`](#Shape.radius): round\n- [`int side`](#Shape.side): square\n- [`pair` (`struct <anonymous>`)](#Shape.pair): two' ]
 [ -z "$(grep -F 'Shape.a' "$page")" ]
+# A Cost: label ends with a hard line break, directly above its text, so that it stands on its own line.
+[ "$(grep -A1 -xF 'Cost:  ' "$root/docs/api/top.md")" = $'Cost:  \nA return of 1.' ]
 [ "$(grep -A5 -xF 'which way to turn' "$page")" = $'which way to turn\n\nValues:\n\n- [`LEFT`](#LEFT) = 0\n- [`RIGHT`](#RIGHT) = 1' ]
 [ "$(grep -A2 -xF 'int *p = nullptr;' "$page")" = $'int *p = nullptr;\n\nbool less(int a, int b) {' ]
 # A signature keeps its attributes, a code span may hold `<` across lines, and a page links each name it passes on.
@@ -312,12 +344,15 @@ stops "holds '-', a list item outside a Parameters: or Returns: section" 'Return
 stops "holds '#'" 'Example:' '# Example' 'Example:'
 
 # Before it writes or checks a page, it checks the layout of every doc comment of lib/, as --doc-format does, and stops
-# with the faults: a function's missing Returns: section, and a module whose first comment is a declaration's, so that
-# it has no module doc comment.
+# with the faults: a function's missing Returns: or Cost: section, and a module whose first comment is a
+# declaration's, so that it has no module doc comment.
 cp "$root/lib/top.cove" top.cove
 sed -i '/^ \* Returns:$/,/^ \* - `int`: 1\.$/d' "$root/lib/top.cove"
 line=$(grep -n '^int one' "$root/lib/top.cove" | cut -d: -f1)
 fails "lib/top.cove:$line: one: no Returns: section, for int" "${gen[@]}" "$COVE"
+cp top.cove "$root/lib/top.cove"
+sed -i '/^ \* Cost:$/,/^ \* A return of 1\.$/d' "$root/lib/top.cove"
+fails "lib/top.cove:$line: one: no Cost: section" "${gen[@]}" "$COVE"
 cp top.cove "$root/lib/top.cove"
 sed -i '1,/^ \*\/$/d' "$root/lib/std/geo.cove"
 fails 'lib/std/geo.cove:1: std::geo: no module doc comment' "${gen[@]}" --check "$COVE"

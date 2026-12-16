@@ -85,6 +85,11 @@ struct Cap32 {
  * Returns:
  * - `void *`: the block, aligned to `align`; null on failure, with `data` unchanged.
  * - `Error`: the allocator's `Error`, or `OUT_OF_MEMORY` when `need` elements would pass `PTRDIFF_MAX` bytes.
+ *
+ * Cost:
+ * A divide, a compare, a null test of `alloc` and the multiplies of the byte counts; then `Allocator::resize` when
+ * `cap` is not 0, else `Allocator::allocate` and a `memcpy` of `len` elements. The allocator's functions decide their
+ * own costs.
  */
 [[gnu::noinline]] (void *, Error) _grow(const Allocator *alloc, void *data, size_t len, size_t cap, size_t need,
                                         size_t size, size_t align) {
@@ -130,7 +135,8 @@ impl<T> List<T> {
      * Returns:
      * - `Self`: the empty list.
      *
-     * It costs a copy and a few stores.
+     * Cost:
+     * A copy and a few stores.
      */
     static Self make(const Allocator *alloc = nullptr) {
         return (Self){ ._alloc = alloc };
@@ -142,7 +148,8 @@ impl<T> List<T> {
      * Returns:
      * - `size_t`: the length.
      *
-     * It costs a read of the length.
+     * Cost:
+     * A read of the length.
      */
     size_t len() const {
         return self._len;
@@ -154,7 +161,8 @@ impl<T> List<T> {
      * Returns:
      * - `size_t`: the capacity.
      *
-     * It costs a read of the capacity.
+     * Cost:
+     * A read of the capacity.
      */
     size_t capacity() const {
         return self._cap;
@@ -166,7 +174,8 @@ impl<T> List<T> {
      * Returns:
      * - `const T *`: the first element, null before the first growth; valid until the list grows or is freed.
      *
-     * It costs a read of the pointer.
+     * Cost:
+     * A read of the pointer.
      */
     const T *data() const {
         return self._data;
@@ -178,7 +187,8 @@ impl<T> List<T> {
      * Returns:
      * - `T *`: the first element; valid as `data()` is.
      *
-     * It costs as much as `data()`.
+     * Cost:
+     * As much as `data()`.
      */
     T *data_mut() {
         return self._data;
@@ -190,7 +200,8 @@ impl<T> List<T> {
      * Returns:
      * - `Slice<const T>`: the elements in use; valid as `data()` is.
      *
-     * It costs as much as `data()` and a read of the length.
+     * Cost:
+     * As much as `data()` and a read of the length.
      */
     Slice<const T> as_slice() const {
         return (Slice<const T>){ self._data, self._len };
@@ -202,7 +213,8 @@ impl<T> List<T> {
      * Returns:
      * - `Slice<T>`: the elements in use; valid as `data()` is.
      *
-     * It costs as much as `as_slice()`.
+     * Cost:
+     * As much as `as_slice()`.
      */
     Slice<T> as_slice_mut() {
         return (Slice<T>){ self._data, self._len };
@@ -214,7 +226,8 @@ impl<T> List<T> {
      * Returns:
      * - `Slice<const T>`: the walk, whose `next()` gives each element's address, then null.
      *
-     * It costs as much as `as_slice()`.
+     * Cost:
+     * As much as `as_slice()`.
      */
     Slice<const T> iter() const {
         return self.as_slice();
@@ -226,7 +239,8 @@ impl<T> List<T> {
      * Returns:
      * - `Slice<T>`: the walk.
      *
-     * It costs as much as `as_slice_mut()`.
+     * Cost:
+     * As much as `as_slice_mut()`.
      */
     Slice<T> iter_mut() {
         return self.as_slice_mut();
@@ -241,7 +255,8 @@ impl<T> List<T> {
      * Returns:
      * - `const T *`: the element's address.
      *
-     * It costs as much as `data()` and an add; debug builds add a compare.
+     * Cost:
+     * As much as `data()` and an add; debug builds add a compare.
      */
     const T *at(size_t i) const {
         assert(i < self._len);    // debug builds only
@@ -258,7 +273,8 @@ impl<T> List<T> {
      * Returns:
      * - `T *`: the element's address.
      *
-     * It costs as much as `at()`.
+     * Cost:
+     * As much as `at()`.
      */
     T *at_mut(size_t i) {
         assert(i < self._len);    // debug builds only
@@ -275,7 +291,8 @@ impl<T> List<T> {
      * Returns:
      * - `Error`: the failure to grow, with the list unchanged.
      *
-     * It costs a compare with `capacity()` when it fits, else a call of the shared growth function.
+     * Cost:
+     * A compare with `capacity()` when it fits, else a call of the shared growth function.
      */
     inline Error reserve(size_t n) {
         if (n <= self._cap) {
@@ -304,7 +321,8 @@ impl<T> List<T> {
      * Returns:
      * - `Error`: the failure to grow, with the list unchanged.
      *
-     * It costs a compare with `capacity()` when it fits, else two selects and `reserve`.
+     * Cost:
+     * A compare with `capacity()` when it fits, else two selects and `reserve`.
      */
     Error grow_for(size_t n) {
         if (n <= self._cap) {
@@ -325,7 +343,8 @@ impl<T> List<T> {
      * Returns:
      * - `Error`: the failure to grow, with the list unchanged.
      *
-     * It costs a compare with `capacity()`, a store of `x` and an increment of the length; when full, `grow_for`.
+     * Cost:
+     * A compare with `capacity()`, a store of `x` and an increment of the length; when full, `grow_for`.
      */
     inline Error push(T x) {
         if (self._len == self._cap) {
@@ -350,8 +369,9 @@ impl<T> List<T> {
      * Returns:
      * - `Error`: the failure to grow, with the list unchanged.
      *
-     * It costs a compare with the room, a `memcpy` of `items.len` elements and an add; when they do not fit,
-     * `grow_for` and a compare.
+     * Cost:
+     * A compare with the room, a `memcpy` of `items.len` elements and an add; when they do not fit, `grow_for` and a
+     * compare.
      */
     inline Error extend(Slice<const T> items) {
         if (items.len > self._cap - self._len) {
@@ -386,8 +406,8 @@ impl<T> List<T> {
      * Returns:
      * - `Error`: the failure to grow, with the list unchanged.
      *
-     * It costs a compare, a `memmove` of the `len() - i` elements from `i`, a store and an increment; when full,
-     * `grow_for`.
+     * Cost:
+     * A compare, a `memmove` of the `len() - i` elements from `i`, a store and an increment; when full, `grow_for`.
      */
     Error insert(size_t i, T x) {
         assert(i <= self._len);    // debug builds only
@@ -414,7 +434,8 @@ impl<T> List<T> {
      * - `T`: the element, or a zero-initialized `T` when empty.
      * - `bool`: true, or false when empty.
      *
-     * It costs a test of the length, a decrement and a read of the last element.
+     * Cost:
+     * A test of the length, a decrement and a read of the last element.
      */
     (T, bool) pop() {
         if (self._len == 0) {
@@ -437,7 +458,8 @@ impl<T> List<T> {
      * Returns:
      * - `T`: the element removed.
      *
-     * It costs a read, a decrement and a `memmove` of the `len() - i - 1` elements after `i`.
+     * Cost:
+     * A read, a decrement and a `memmove` of the `len() - i - 1` elements after `i`.
      */
     [[discardable]] T remove(size_t i) {
         assert(i < self._len);    // debug builds only
@@ -458,7 +480,8 @@ impl<T> List<T> {
      * Returns:
      * - `T`: the element removed.
      *
-     * It costs a read, a decrement and a copy of one element.
+     * Cost:
+     * A read, a decrement and a copy of one element.
      */
     [[discardable]] T swap_remove(size_t i) {
         assert(i < self._len);    // debug builds only
@@ -476,7 +499,8 @@ impl<T> List<T> {
      * Returns:
      * - `const T *`: the last element, or null when empty; valid as `data()` is.
      *
-     * It costs a test of the length and an add.
+     * Cost:
+     * A test of the length and an add.
      */
     const T *last() const {
         return self._len != 0 ? &self._data[self._len - 1] : nullptr;
@@ -488,7 +512,8 @@ impl<T> List<T> {
      * Returns:
      * - `T *`: the last element, or null when empty; valid as `data()` is.
      *
-     * It costs as much as `last()`.
+     * Cost:
+     * As much as `last()`.
      */
     T *last_mut() {
         return self._len != 0 ? &self._data[self._len - 1] : nullptr;
@@ -500,7 +525,8 @@ impl<T> List<T> {
      * Parameters:
      * - `n`: the length to keep; nothing changes when it is `len()` or more.
      *
-     * It costs a compare and a store.
+     * Cost:
+     * A compare and a store.
      */
     void truncate(size_t n) {
         if (n < self._len) {
@@ -518,8 +544,8 @@ impl<T> List<T> {
      * Returns:
      * - `Error`: the failure to grow, with the list unchanged.
      *
-     * It costs a compare and a store; when longer, `grow_for` and a store per new element, which clang turns into
-     * vector stores.
+     * Cost:
+     * A compare and a store; when longer, `grow_for` and a store per new element, which clang turns into vector stores.
      */
     Error resize(size_t n, T value) {
         if (n > self._len) {
@@ -539,7 +565,12 @@ impl<T> List<T> {
         return (Error){};
     }
 
-    /** Empties the list, keeping its capacity. It costs a store. */
+    /**
+     * Empties the list, keeping its capacity.
+     *
+     * Cost:
+     * A store.
+     */
     void clear() {
         self._len = 0;
     }
@@ -547,7 +578,8 @@ impl<T> List<T> {
     /**
      * Gives the block back to the allocator and leaves the list empty and reusable; a second free does nothing.
      *
-     * It costs `Allocator::free` when it holds a block, then two or three stores.
+     * Cost:
+     * `Allocator::free` when it holds a block, then two or three stores.
      */
     void free() {
         if (self._cap != 0) {
@@ -585,7 +617,8 @@ impl<T, C> SmallList<T, C> {
      * Returns:
      * - `Self`: the empty list.
      *
-     * It costs a copy and a few stores, and zeroes the inline storage.
+     * Cost:
+     * A copy and a few stores, and zeroes the inline storage.
      */
     static Self make(const Allocator *alloc = nullptr) {
         return (Self){ ._alloc = alloc };
@@ -597,7 +630,8 @@ impl<T, C> SmallList<T, C> {
      * Returns:
      * - `size_t`: the length.
      *
-     * It costs a read of the length.
+     * Cost:
+     * A read of the length.
      */
     size_t len() const {
         return self._len;
@@ -609,7 +643,8 @@ impl<T, C> SmallList<T, C> {
      * Returns:
      * - `size_t`: the capacity, `sizeof(C)` while inline.
      *
-     * It costs a read of the capacity and a test.
+     * Cost:
+     * A read of the capacity and a test.
      */
     size_t capacity() const {
         return self._cap != 0 ? self._cap : sizeof(C);
@@ -621,7 +656,8 @@ impl<T, C> SmallList<T, C> {
      * Returns:
      * - `const T *`: the first element; valid until the list grows, is freed or, while inline, is moved.
      *
-     * It costs a test, and a read of the pointer once on the heap.
+     * Cost:
+     * A test, and a read of the pointer once on the heap.
      */
     const T *data() const {
         return self._cap != 0 ? self._heap : self._small;
@@ -633,7 +669,8 @@ impl<T, C> SmallList<T, C> {
      * Returns:
      * - `T *`: the first element; valid as `data()` is.
      *
-     * It costs as much as `data()`.
+     * Cost:
+     * As much as `data()`.
      */
     T *data_mut() {
         return self._cap != 0 ? self._heap : self._small;
@@ -645,7 +682,8 @@ impl<T, C> SmallList<T, C> {
      * Returns:
      * - `Slice<const T>`: the elements in use; valid as `data()` is.
      *
-     * It costs as much as `data()` and a read of the length.
+     * Cost:
+     * As much as `data()` and a read of the length.
      */
     Slice<const T> as_slice() const {
         return (Slice<const T>){ self.data(), self._len };
@@ -657,7 +695,8 @@ impl<T, C> SmallList<T, C> {
      * Returns:
      * - `Slice<T>`: the elements in use; valid as `data()` is.
      *
-     * It costs as much as `as_slice()`.
+     * Cost:
+     * As much as `as_slice()`.
      */
     Slice<T> as_slice_mut() {
         return (Slice<T>){ self.data_mut(), self._len };
@@ -669,7 +708,8 @@ impl<T, C> SmallList<T, C> {
      * Returns:
      * - `Slice<const T>`: the walk, whose `next()` gives each element's address, then null.
      *
-     * It costs as much as `as_slice()`.
+     * Cost:
+     * As much as `as_slice()`.
      */
     Slice<const T> iter() const {
         return self.as_slice();
@@ -681,7 +721,8 @@ impl<T, C> SmallList<T, C> {
      * Returns:
      * - `Slice<T>`: the walk.
      *
-     * It costs as much as `as_slice_mut()`.
+     * Cost:
+     * As much as `as_slice_mut()`.
      */
     Slice<T> iter_mut() {
         return self.as_slice_mut();
@@ -696,7 +737,8 @@ impl<T, C> SmallList<T, C> {
      * Returns:
      * - `const T *`: the element's address.
      *
-     * It costs as much as `data()` and an add; debug builds add a compare.
+     * Cost:
+     * As much as `data()` and an add; debug builds add a compare.
      */
     const T *at(size_t i) const {
         assert(i < self._len);    // debug builds only
@@ -713,7 +755,8 @@ impl<T, C> SmallList<T, C> {
      * Returns:
      * - `T *`: the element's address.
      *
-     * It costs as much as `at()`.
+     * Cost:
+     * As much as `at()`.
      */
     T *at_mut(size_t i) {
         assert(i < self._len);    // debug builds only
@@ -730,7 +773,8 @@ impl<T, C> SmallList<T, C> {
      * Returns:
      * - `Error`: the failure to grow, also for more than `UINT32_MAX` elements, with the list unchanged.
      *
-     * It costs a compare with `capacity()` when it fits, else a call of the shared growth function.
+     * Cost:
+     * A compare with `capacity()` when it fits, else a call of the shared growth function.
      */
     inline Error reserve(size_t n) {
         if (n <= self.capacity()) {
@@ -763,7 +807,8 @@ impl<T, C> SmallList<T, C> {
      * Returns:
      * - `Error`: the failure to grow, also for more than `UINT32_MAX` elements, with the list unchanged.
      *
-     * It costs a compare with `capacity()` when it fits, else two selects and `reserve`.
+     * Cost:
+     * A compare with `capacity()` when it fits, else two selects and `reserve`.
      */
     Error grow_for(size_t n) {
         size_t cap = self.capacity();
@@ -786,7 +831,8 @@ impl<T, C> SmallList<T, C> {
      * Returns:
      * - `Error`: the failure to grow, with the list unchanged.
      *
-     * It costs a compare with `capacity()`, a store of `x` and an increment of the length; when full, `grow_for`.
+     * Cost:
+     * A compare with `capacity()`, a store of `x` and an increment of the length; when full, `grow_for`.
      */
     inline Error push(T x) {
         if (self._len == self.capacity()) {
@@ -811,8 +857,9 @@ impl<T, C> SmallList<T, C> {
      * Returns:
      * - `Error`: the failure to grow, with the list unchanged.
      *
-     * It costs a compare with the room, a `memcpy` of `items.len` elements and an add; when they do not fit,
-     * `grow_for` and a compare.
+     * Cost:
+     * A compare with the room, a `memcpy` of `items.len` elements and an add; when they do not fit, `grow_for` and a
+     * compare.
      */
     inline Error extend(Slice<const T> items) {
         if (items.len > self.capacity() - self._len) {
@@ -847,8 +894,8 @@ impl<T, C> SmallList<T, C> {
      * Returns:
      * - `Error`: the failure to grow, with the list unchanged.
      *
-     * It costs a compare, a `memmove` of the `len() - i` elements from `i`, a store and an increment; when full,
-     * `grow_for`.
+     * Cost:
+     * A compare, a `memmove` of the `len() - i` elements from `i`, a store and an increment; when full, `grow_for`.
      */
     Error insert(size_t i, T x) {
         assert(i <= self._len);    // debug builds only
@@ -876,7 +923,8 @@ impl<T, C> SmallList<T, C> {
      * - `T`: the element, or a zero-initialized `T` when empty.
      * - `bool`: true, or false when empty.
      *
-     * It costs a test of the length, a decrement and a read of the last element.
+     * Cost:
+     * A test of the length, a decrement and a read of the last element.
      */
     (T, bool) pop() {
         if (self._len == 0) {
@@ -899,7 +947,8 @@ impl<T, C> SmallList<T, C> {
      * Returns:
      * - `T`: the element removed.
      *
-     * It costs a read, a decrement and a `memmove` of the `len() - i - 1` elements after `i`.
+     * Cost:
+     * A read, a decrement and a `memmove` of the `len() - i - 1` elements after `i`.
      */
     [[discardable]] T remove(size_t i) {
         assert(i < self._len);    // debug builds only
@@ -921,7 +970,8 @@ impl<T, C> SmallList<T, C> {
      * Returns:
      * - `T`: the element removed.
      *
-     * It costs a read, a decrement and a copy of one element.
+     * Cost:
+     * A read, a decrement and a copy of one element.
      */
     [[discardable]] T swap_remove(size_t i) {
         assert(i < self._len);    // debug builds only
@@ -940,7 +990,8 @@ impl<T, C> SmallList<T, C> {
      * Returns:
      * - `const T *`: the last element, or null when empty; valid as `data()` is.
      *
-     * It costs a test of the length and an add.
+     * Cost:
+     * A test of the length and an add.
      */
     const T *last() const {
         return self._len != 0 ? &self.data()[self._len - 1] : nullptr;
@@ -952,7 +1003,8 @@ impl<T, C> SmallList<T, C> {
      * Returns:
      * - `T *`: the last element, or null when empty; valid as `data()` is.
      *
-     * It costs as much as `last()`.
+     * Cost:
+     * As much as `last()`.
      */
     T *last_mut() {
         return self._len != 0 ? &self.data_mut()[self._len - 1] : nullptr;
@@ -964,7 +1016,8 @@ impl<T, C> SmallList<T, C> {
      * Parameters:
      * - `n`: the length to keep; nothing changes when it is `len()` or more.
      *
-     * It costs a compare and a store.
+     * Cost:
+     * A compare and a store.
      */
     void truncate(size_t n) {
         if (n < self._len) {
@@ -982,8 +1035,8 @@ impl<T, C> SmallList<T, C> {
      * Returns:
      * - `Error`: the failure to grow, with the list unchanged.
      *
-     * It costs a compare and a store; when longer, `grow_for` and a store per new element, which clang turns into
-     * vector stores.
+     * Cost:
+     * A compare and a store; when longer, `grow_for` and a store per new element, which clang turns into vector stores.
      */
     Error resize(size_t n, T value) {
         if (n > self._len) {
@@ -1005,7 +1058,12 @@ impl<T, C> SmallList<T, C> {
         return (Error){};
     }
 
-    /** Empties the list, keeping its capacity. It costs a store. */
+    /**
+     * Empties the list, keeping its capacity.
+     *
+     * Cost:
+     * A store.
+     */
     void clear() {
         self._len = 0;
     }
@@ -1014,7 +1072,8 @@ impl<T, C> SmallList<T, C> {
      * Gives the block, if any, back to the allocator and leaves the list empty, inline and reusable; a second free
      * does nothing.
      *
-     * It costs `Allocator::free` when it holds a block, then two or three stores.
+     * Cost:
+     * `Allocator::free` when it holds a block, then two or three stores.
      */
     void free() {
         if (self._cap != 0) {
@@ -1037,6 +1096,10 @@ impl<T, C> SmallList<T, C> {
  *
  * Returns:
  * - `unsigned`: log2 of the elements in the first shelf; a constant for a constant `size`.
+ *
+ * Cost:
+ * A compare, a divide, a count of leading zeros and a subtract, which an optimizing C compiler folds to a constant for
+ * a constant `size`.
  */
 inline unsigned _first_shelf_bits(size_t size) {
     // 63: the highest bit of a 64-bit size_t, so 63 minus the leading zeros is floor(log2) of a value that is not 0.
@@ -1054,6 +1117,10 @@ inline unsigned _first_shelf_bits(size_t size) {
  * Returns:
  * - `void *`: the address of element `i`.
  * - `void *`: the end of its shelf.
+ *
+ * Cost:
+ * What `_first_shelf_bits` costs, then a shift and an add, a count of leading zeros and a subtract, a subtract and a
+ * load from the table, and for the two addresses a shift, a subtract, two multiplies and two adds.
  */
 inline (void *, void *) _locate(void *const *shelves, size_t i, size_t size) {
     unsigned b = _first_shelf_bits(size);
@@ -1078,6 +1145,11 @@ inline (void *, void *) _locate(void *const *shelves, size_t i, size_t size) {
  * Returns:
  * - `List<void *>`: the table with one more shelf; on failure, the table as it was.
  * - `Error`: the failure, `OUT_OF_MEMORY` without allocating when the shelf's bytes would pass `PTRDIFF_MAX`.
+ *
+ * Cost:
+ * What `_first_shelf_bits` costs, an add, two compares, a divide, a shift, a null test of `alloc` and a multiply,
+ * then `Allocator::allocate` and `List::push` on the table, and `Allocator::free` when the push fails. The
+ * allocator's functions decide their own costs.
  */
 [[gnu::noinline]] (List<void *>, Error) _add_shelf(void **data, size_t len, size_t cap, const Allocator *alloc,
                                                  size_t size, size_t align) {
@@ -1114,6 +1186,10 @@ inline (void *, void *) _locate(void *const *shelves, size_t i, size_t size) {
  * - `shelves`: the table of shelves.
  * - `size`: the bytes of one element.
  * - `align`: the elements' alignment.
+ *
+ * Cost:
+ * O(n) in `shelves`' length: a shift, a multiply and `Allocator::free` per shelf; then `List::free` on the table. The
+ * allocator's functions decide their own costs.
  */
 [[gnu::noinline]] void _free_shelves(List<void *> shelves, size_t size, size_t align) {
     const Allocator *from = shelves._alloc ?? &mem::heap;
@@ -1159,6 +1235,10 @@ impl<E> SegmentedIter<E> {
      *
      * Returns:
      * - `E *`: the next element's address, or null after the last.
+     *
+     * Cost:
+     * A compare, a read and an increment; at the end of a shelf, a test of the elements left, a load of the next shelf
+     * from the table, a select and five field updates.
      */
     inline E *next() {
         if (self._next == self._end) {
@@ -1193,7 +1273,8 @@ impl<T> SegmentedList<T> {
      * Returns:
      * - `Self`: the empty list.
      *
-     * It costs a few stores.
+     * Cost:
+     * A few stores.
      */
     static Self make(const Allocator *alloc = nullptr) {
         return (Self){ ._shelves = List<void *>::make(alloc) };
@@ -1205,7 +1286,8 @@ impl<T> SegmentedList<T> {
      * Returns:
      * - `size_t`: the length.
      *
-     * It costs a read of the length.
+     * Cost:
+     * A read of the length.
      */
     size_t len() const {
         return self._len;
@@ -1217,7 +1299,8 @@ impl<T> SegmentedList<T> {
      * Returns:
      * - `size_t`: the capacity.
      *
-     * It costs a read of the table's length and a shift.
+     * Cost:
+     * A read of the table's length and a shift.
      */
     size_t capacity() const {
         size_t first = (size_t)1 << _first_shelf_bits(sizeof(T));
@@ -1234,8 +1317,8 @@ impl<T> SegmentedList<T> {
      * Returns:
      * - `const T *`: the element's address.
      *
-     * It costs an add, a count of leading zeros, a load from the table, a subtract and a multiply; debug builds add a
-     * compare.
+     * Cost:
+     * An add, a count of leading zeros, a load from the table, a subtract and a multiply; debug builds add a compare.
      */
     const T *at(size_t i) const {
         assert(i < self._len);    // debug builds only
@@ -1253,7 +1336,8 @@ impl<T> SegmentedList<T> {
      * Returns:
      * - `T *`: the element's address.
      *
-     * It costs as much as `at()`.
+     * Cost:
+     * As much as `at()`.
      */
     T *at_mut(size_t i) {
         assert(i < self._len);    // debug builds only
@@ -1273,8 +1357,9 @@ impl<T> SegmentedList<T> {
      *   null on failure.
      * - `Error`: the failure to add a shelf, with the list unchanged.
      *
-     * It costs a compare, a store of `x` and two increments; at the end of a shelf, a lookup of the next, and on a new
-     * shelf a call, never inlined, that adds one: `Allocator::allocate` and `List::push` on the table.
+     * Cost:
+     * A compare, a store of `x` and two increments; at the end of a shelf, a lookup of the next, and on a new shelf a
+     * call, never inlined, that adds one: `Allocator::allocate` and `List::push` on the table.
      */
     inline (T *, Error) push(T x) {
         if (self._next == self._end) {
@@ -1309,7 +1394,8 @@ impl<T> SegmentedList<T> {
      * - `T`: the element, or a zero-initialized `T` when empty.
      * - `bool`: true, or false when empty.
      *
-     * It costs a test of the length, a decrement, a lookup of the shelf and a read.
+     * Cost:
+     * A test of the length, a decrement, a lookup of the shelf and a read.
      */
     (T, bool) pop() {
         if (self._len == 0) {
@@ -1326,7 +1412,12 @@ impl<T> SegmentedList<T> {
         return *next, true;
     }
 
-    /** Empties the list, keeping its shelves. It costs three stores. */
+    /**
+     * Empties the list, keeping its shelves.
+     *
+     * Cost:
+     * Three stores.
+     */
     void clear() {
         self._len = 0;
         self._next = nullptr;
@@ -1337,7 +1428,8 @@ impl<T> SegmentedList<T> {
      * Gives the shelves and the table back and leaves the list empty and reusable; a second free does nothing. The list
      * stays on the same allocator.
      *
-     * It costs a call, never inlined: `Allocator::free` per shelf, last first, then the table's; then a few stores.
+     * Cost:
+     * A call, never inlined: `Allocator::free` per shelf, last first, then the table's; then a few stores.
      */
     void free() {
         _free_shelves(self._shelves, sizeof(T), alignof(T));
@@ -1352,7 +1444,8 @@ impl<T> SegmentedList<T> {
      * - `SegmentedIter<const T>`: the walk, whose `next()` gives each element's address, then null; valid until the
      *   next `push`, `pop`, `clear` or `free`.
      *
-     * It costs a few stores; each `next()` a compare and an increment, and a few stores per shelf.
+     * Cost:
+     * A few stores; each `next()` a compare and an increment, and a few stores per shelf.
      */
     SegmentedIter<const T> iter() const {
         return (SegmentedIter<const T>){ ._shelf = self._shelves._data, ._left = self._len,
@@ -1365,7 +1458,8 @@ impl<T> SegmentedList<T> {
      * Returns:
      * - `SegmentedIter<T>`: the walk; valid as `iter()`'s is.
      *
-     * It costs as much as `iter()`.
+     * Cost:
+     * As much as `iter()`.
      */
     SegmentedIter<T> iter_mut() {
         return (SegmentedIter<T>){ ._shelf = self._shelves._data, ._left = self._len,

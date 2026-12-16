@@ -81,7 +81,10 @@ Returns:
 - `size_t`: `i`, or the start of the sequence that begins in the 3 bytes before `i` and does not end by `i`. A lead
 byte that is invalid in itself, such as F8, also moves it back, for `utf8::decode` to report.
 
-[lib/std/text/utf8/scan/portable.cove:119](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8/scan/portable.cove#L119)
+Cost:  
+At most three compares of `i`, and three loads and compares of a byte.
+
+[lib/std/text/utf8/scan/portable.cove:122](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8/scan/portable.cove#L122)
 
 ## <a id="valid_prefix"></a>`valid_prefix`
 
@@ -90,8 +93,8 @@ inline size_t valid_prefix(Str s)
 ```
 
 Finds a prefix of a text that is valid UTF-8 and ends at a character boundary: here its leading 8-byte words that
-are all ASCII, 32 bytes a step, then the last 8 bytes of the text, which may overlap words already tested, so an
-ASCII text of 8 bytes or more is valid whole.
+are all ASCII, then the last 8 bytes of the text, which may overlap words already tested, so an ASCII text of 8 bytes
+or more is valid whole.
 
 Parameters:
 
@@ -102,7 +105,12 @@ Returns:
 - `size_t`: the length of the prefix. It may stop early anywhere, at 0 too, as it does below 8 bytes;
 `utf8::validate` decodes from there.
 
-[lib/std/text/utf8/scan/portable.cove:151](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8/scan/portable.cove#L151)
+Cost:  
+O(n) in the ASCII bytes at the start of `s`: an 8-byte `memcpy` and a mask test for the first word, then 32 bytes a
+step, four words ORed and one test, then per 8-byte word a `memcpy` and a test, and one more for the last 8 bytes of
+`s`. Below 8 bytes, a compare.
+
+[lib/std/text/utf8/scan/portable.cove:159](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8/scan/portable.cove#L159)
 
 ## <a id="count"></a>`count`
 
@@ -110,8 +118,7 @@ Returns:
 size_t count(Str text)
 ```
 
-Counts the code points of a text: 16 bytes a step in portable vectors, then 8-byte words, the last of them
-overlapping the ones before and masked to the bytes they left.
+Counts the code points of a text.
 
 Parameters:
 
@@ -121,4 +128,10 @@ Returns:
 
 - `size_t`: the code points of `text`: its bytes that are not `10xxxxxx`, right only for valid UTF-8.
 
-[lib/std/text/utf8/scan/portable.cove:204](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8/scan/portable.cove#L204)
+Cost:  
+O(n) in `text`'s bytes: 16 bytes a step in portable vectors, a `memcpy`, a compare and a subtract each, with a sum of
+the 16 lanes, by masks, shifts, adds and two multiplies, every 255 steps and after the last; then 8-byte words, a
+`memcpy`, shifts, masks and a multiply each, the last of them overlapping the ones before and masked to the bytes
+they left. A text below 8 bytes costs a test and an add per byte instead of the words.
+
+[lib/std/text/utf8/scan/portable.cove:217](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8/scan/portable.cove#L217)

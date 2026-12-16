@@ -54,6 +54,11 @@ trait Eq {
      *
      * Returns:
      * - `bool`: true when the two are equal.
+     *
+     * Cost:
+     * The impl's function, whose cost the impl decides. `==` calls it directly, and the C compiler can inline it; `!=`
+     * negates its result. Each operand is passed by its address, or copied into a one-element array when it is not an
+     * lvalue qualified at most `const`. A built-in type has no impl: its `==` and `!=` are C's operators.
      */
     bool equals(const Self *other) const;
 }
@@ -92,6 +97,12 @@ trait Ord {
      *
      * Returns:
      * - `int`: a negative number, 0 or a positive number as this value orders before, with or after `other`.
+     *
+     * Cost:
+     * The impl's function, whose cost the impl decides, and a compare of its result with 0. `<`, `<=`, `>` and `>=`
+     * call it directly, and the C compiler can inline it. Each operand is passed by its address, or copied into a
+     * one-element array when it is not an lvalue qualified at most `const`. A built-in type has no impl: its operators
+     * are C's. A bound's `compare` in a copy for one is two copies into temporaries and at most two compares.
      */
     int compare(const Self *other) const;
 }
@@ -124,6 +135,11 @@ trait Add {
      *
      * Returns:
      * - `Self`: the sum.
+     *
+     * Cost:
+     * The impl's function, whose cost the impl decides. `+` calls it directly, and the C compiler can inline it. Each
+     * operand is passed by its address, or copied into a one-element array when it is not an lvalue qualified at most
+     * `const`. A built-in type has no impl: its `+` is C's operator.
      */
     Self add(const Self *other) const;
 }
@@ -156,6 +172,11 @@ trait Sub {
      *
      * Returns:
      * - `Self`: the difference.
+     *
+     * Cost:
+     * The impl's function, whose cost the impl decides. `-` calls it directly, and the C compiler can inline it. Each
+     * operand is passed by its address, or copied into a one-element array when it is not an lvalue qualified at most
+     * `const`. A built-in type has no impl: its `-` is C's operator.
      */
     Self sub(const Self *other) const;
 }
@@ -188,6 +209,11 @@ trait Mul {
      *
      * Returns:
      * - `Self`: the product.
+     *
+     * Cost:
+     * The impl's function, whose cost the impl decides. `*` calls it directly, and the C compiler can inline it. Each
+     * operand is passed by its address, or copied into a one-element array when it is not an lvalue qualified at most
+     * `const`. A built-in type has no impl: its `*` is C's operator.
      */
     Self mul(const Self *other) const;
 }
@@ -220,6 +246,11 @@ trait Div {
      *
      * Returns:
      * - `Self`: the quotient.
+     *
+     * Cost:
+     * The impl's function, whose cost the impl decides. `/` calls it directly, and the C compiler can inline it. Each
+     * operand is passed by its address, or copied into a one-element array when it is not an lvalue qualified at most
+     * `const`. A built-in type has no impl: its `/` is C's operator.
      */
     Self div(const Self *other) const;
 }

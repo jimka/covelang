@@ -51,7 +51,8 @@ impl<K: hash::Hash + ops::Eq> Set<K> {
      * Returns:
      * - `Self`: the empty set.
      *
-     * It costs a few stores.
+     * Cost:
+     * A few stores.
      */
     static Self make(const Allocator *alloc = nullptr) {
         return (Self){ ._table = { .alloc = alloc } };
@@ -63,7 +64,8 @@ impl<K: hash::Hash + ops::Eq> Set<K> {
      * Returns:
      * - `size_t`: the keys in the set.
      *
-     * It costs a read.
+     * Cost:
+     * A read.
      */
     size_t len() const {
         return self._table.len;
@@ -75,7 +77,8 @@ impl<K: hash::Hash + ops::Eq> Set<K> {
      * Returns:
      * - `size_t`: the capacity.
      *
-     * It costs an add.
+     * Cost:
+     * An add.
      */
     size_t capacity() const {
         return self._table.capacity();
@@ -90,7 +93,8 @@ impl<K: hash::Hash + ops::Eq> Set<K> {
      * Returns:
      * - `bool`: true when `key` is in the set.
      *
-     * It costs as much as `map::Map::get`.
+     * Cost:
+     * As much as `map::Map::get`.
      */
     inline bool contains(K key) const {
         [[inline]] return self._table.find<K>(&key, key.hash(0), sizeof(K)) != _NOT_FOUND;
@@ -107,7 +111,8 @@ impl<K: hash::Hash + ops::Eq> Set<K> {
      * - `bool`: whether `key` was there, in which case the key passed was not stored; false on failure.
      * - `Error`: the failure, with the set unchanged.
      *
-     * It costs as much as `map::Map::insert`, without the value.
+     * Cost:
+     * As much as `map::Map::insert`, without the value.
      */
     inline (bool, Error) insert(K key) {
         _, bool found, Error e = self._table.insert<K>(&key, sizeof(K), alignof(K));
@@ -125,7 +130,8 @@ impl<K: hash::Hash + ops::Eq> Set<K> {
      * - `K`: the stored key, or a zero-initialized key when `key` is not there.
      * - `bool`: true when `key` was there, false when it is not.
      *
-     * It costs as much as `map::Map::remove`.
+     * Cost:
+     * As much as `map::Map::remove`.
      */
     [[discardable]] (K, bool) remove(K key) {
         [[inline]] size_t i = self._table.find<K>(&key, key.hash(0), sizeof(K));
@@ -150,7 +156,8 @@ impl<K: hash::Hash + ops::Eq> Set<K> {
      * Returns:
      * - `Error`: the failure, with no change.
      *
-     * It costs a compare; when it must grow, a rebuild, as `map::Map::reserve` describes.
+     * Cost:
+     * An add and a compare; when it must grow, a rebuild, as `map::Map::reserve` describes.
      */
     Error reserve(size_t n) {
         return self._table.reserve<K>(n, sizeof(K), alignof(K));
@@ -162,7 +169,8 @@ impl<K: hash::Hash + ops::Eq> Set<K> {
      * Returns:
      * - `Iter<const K>`: a walk whose `next()` gives each key's address, then null.
      *
-     * It costs a copy of six words.
+     * Cost:
+     * A copy of six words.
      */
     inline Iter<const K> iter() const {
         return self._table.iter<const K>();
@@ -174,21 +182,29 @@ impl<K: hash::Hash + ops::Eq> Set<K> {
      * Returns:
      * - `Iter<K>`: a walk whose `next()` gives each key's address, then null.
      *
-     * It costs as much as `iter()`.
+     * Cost:
+     * As much as `iter()`.
      */
     inline Iter<K> iter_mut() {
         return self._table.iter<K>();
     }
 
-    /** Removes every key, keeping the capacity. It costs a `memset` of one byte per slot. */
+    /**
+     * Removes every key, keeping the capacity.
+     *
+     * Cost:
+     * A `memset` of one byte per slot.
+     */
     void clear() {
         self._table.clear();
     }
 
     /**
      * Gives the block back and leaves the set empty and reusable; a second free does nothing. It frees only the block:
-     * free keys that own memory first, through `iter_mut`. It costs `Allocator::free` when it holds a block, then a few
-     * stores.
+     * free keys that own memory first, through `iter_mut`.
+     *
+     * Cost:
+     * `Allocator::free` when it holds a block, then a few stores.
      */
     void free() {
         self._table.free(sizeof(K), alignof(K));

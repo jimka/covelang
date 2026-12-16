@@ -69,7 +69,8 @@ enum : int32_t {
  * - `Error`: `ERRNO` and `errno`, or `UNKNOWN` in `STD` when the call left `errno` at 0, so that a failure never reads
  *   as success.
  *
- * It costs one read of `errno` and one compare.
+ * Cost:
+ * One read of `errno` and one compare.
  */
 inline Error from_errno() {
     int code = errno;
@@ -88,7 +89,8 @@ inline Error from_errno() {
  * - `const char *`: `"no error"` for code 0, `strerror`'s for `ERRNO`, std's own for `STD`, else
  *   `error <code> in domain <domain>`, which stays valid until the next such text on the same thread.
  *
- * It costs a call, then `strerror`, a table read, or `snprintf` into a thread-local buffer.
+ * Cost:
+ * A call, then `strerror`, a table read, or `snprintf` into a thread-local buffer.
  */
 const char *message(Error e) {
     static const char *const std_messages[] = {
@@ -130,7 +132,8 @@ impl Error {
      * Returns:
      * - `bool`: true for a failure, false for success.
      *
-     * It costs one compare.
+     * Cost:
+     * One compare.
      */
     inline bool failed() const {
         return self.code != 0;
@@ -146,7 +149,8 @@ impl Error {
      * Returns:
      * - `bool`: true when both fields equal them.
      *
-     * It costs two compares, which the C compiler may merge into one.
+     * Cost:
+     * Two compares, which the C compiler may merge into one.
      */
     inline bool is(int32_t code, uint32_t domain) const {
         return self.code == code && self.domain == domain;

@@ -60,6 +60,9 @@ struct Group {
  *
  * Returns:
  * - `Group`: the `WIDTH` bytes at `ctrl`.
+ *
+ * Cost:
+ * Eight byte loads, shifts and ORs, which clang compiles to one 8-byte load.
  */
 inline Group load(const uint8_t *ctrl) {
     // clang compiles the shifts to one 8-byte load.
@@ -82,6 +85,9 @@ inline Group load(const uint8_t *ctrl) {
  *
  * Returns:
  * - `uint64_t`: a mask of the slots whose byte equals `tag`.
+ *
+ * Cost:
+ * A multiply, an XOR, a subtract, a NOT and two ANDs.
  */
 inline uint64_t match(Group g, uint8_t tag) {
     uint64_t x = g._bytes ^ (LOW_BITS * tag);    // 0 in each byte equal to tag
@@ -97,6 +103,9 @@ inline uint64_t match(Group g, uint8_t tag) {
  *
  * Returns:
  * - `uint64_t`: a mask of the `EMPTY` slots.
+ *
+ * Cost:
+ * A shift, a NOT and two ANDs.
  */
 inline uint64_t match_empty(Group g) {
     // Bit 7 set, and bit 1, shifted up 6 to bit 7, clear: 0x80 and not 0xFE.
@@ -111,6 +120,9 @@ inline uint64_t match_empty(Group g) {
  *
  * Returns:
  * - `uint64_t`: a mask of the `EMPTY` and `DELETED` slots.
+ *
+ * Cost:
+ * An AND.
  */
 inline uint64_t match_free(Group g) {
     return g._bytes & HIGH_BITS;
@@ -124,6 +136,9 @@ inline uint64_t match_free(Group g) {
  *
  * Returns:
  * - `uint64_t`: a mask of the full slots, the bytes with bit 7 clear.
+ *
+ * Cost:
+ * A NOT and an AND.
  */
 inline uint64_t match_full(Group g) {
     return ~g._bytes & HIGH_BITS;
@@ -137,6 +152,9 @@ inline uint64_t match_full(Group g) {
  *
  * Returns:
  * - `size_t`: the slot in the group of `mask`'s lowest mark.
+ *
+ * Cost:
+ * A `ctz` and a shift.
  *
  * `mask & (mask - 1)` drops that mark.
  */

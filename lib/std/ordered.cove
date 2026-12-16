@@ -79,6 +79,9 @@ impl _Head {
      *
      * Returns:
      * - `size_t`: the length of `_Node<S>::slots`.
+     *
+     * Cost:
+     * A divide and a compare, of constants: `NODE_BYTES` and the sizes of `_Head` and `S`.
      */
     static inline size_t cap<S>() {
         size_t fit = (NODE_BYTES - sizeof(_Head)) / sizeof(S);
@@ -91,6 +94,9 @@ impl _Head {
      *
      * Returns:
      * - `size_t`: `(cap<S>() - 1) / 2`.
+     *
+     * Cost:
+     * What `cap` costs, then a subtract and a divide by 2, of constants too.
      */
     static inline size_t min_len<S>() {
         return (Self::cap<S>() - 1) / 2;
@@ -101,6 +107,9 @@ impl _Head {
      *
      * Returns:
      * - `S *`: the node's first slot.
+     *
+     * Cost:
+     * An add of the slots' offset to the node's address.
      */
     inline S *slots<S>() {
         return ((_Node<S> *)(void *)self).slots;
@@ -111,6 +120,9 @@ impl _Head {
      *
      * Returns:
      * - `_Head **`: the node's first edge.
+     *
+     * Cost:
+     * An add of the edges' offset to the node's address.
      */
     inline _Head **edges<S>() {
         return ((_Inner<S> *)(void *)self).edges;
@@ -121,6 +133,9 @@ impl _Head {
      *
      * Parameters:
      * - `from`: the first edge to point back; every edge after it, up to the last in use, too.
+     *
+     * Cost:
+     * O(n) in the edges from `from` to the last in use: two stores per edge.
      */
     inline void adopt<S>(size_t from) {
         _Head **e = self.edges<S>();
@@ -141,6 +156,10 @@ impl _Head {
      * Returns:
      * - `size_t`: the first slot whose key is not less than `*key`, or the node's length.
      * - `bool`: whether that slot's key equals `*key`.
+     *
+     * Cost:
+     * O(n) in the node's slots: a call of `K`'s `compare` per slot up to the first key not less than `*key`, whose
+     * cost `K`'s impl decides, and a compare and an increment per slot passed.
      */
     inline (size_t, bool) search<S, K: ops::Ord>(const K *key) {
         const S *s = self.slots<S>();
@@ -162,6 +181,10 @@ impl _Head {
      * - `i`: where the slot goes.
      * - `item`: the slot to copy in.
      * - `edge`: in an inner node, the edge that goes after it; unused in a leaf.
+     *
+     * Cost:
+     * O(n) in the node's slots after `i`: a `memmove` of them by one, a copy of `*item` and an increment; in an inner
+     * node, also a `memmove` of the edges from `i + 1` by one, a store and what `adopt` costs from `i + 1`.
      */
     inline void put<S>(size_t i, const S *item, _Head *edge) {
         S *s = self.slots<S>();
@@ -187,6 +210,11 @@ impl _Head {
      *
      * Returns:
      * - `S`: the slot at `mid`, for the caller to put into the parent.
+     *
+     * Cost:
+     * O(n) in the node's slots: a copy of the slot at `mid`, a `memcpy` of the slots after it into `right` and two
+     * stores; in an inner node, also a `memcpy` of the edges after `mid` and what `adopt` costs for every edge of
+     * `right`.
      */
     S split_into<S>(_Head *right, size_t mid) {
         S *s = self.slots<S>();
@@ -211,6 +239,10 @@ impl _Head {
      *
      * Parameters:
      * - `p`: this node's parent, whose edge before this node's has more than `min_len` slots.
+     *
+     * Cost:
+     * O(n) in this node's slots: a `memmove` of them by one, two slot copies, an increment and a decrement; in an inner
+     * node, also a `memmove` of its edges by one, a store and what `adopt` costs for every edge.
      */
     void take_from_left<S>(_Head *p) {
         size_t at = self.at;
@@ -239,6 +271,11 @@ impl _Head {
      *
      * Parameters:
      * - `p`: this node's parent, whose edge after this node's has more than `min_len` slots.
+     *
+     * Cost:
+     * O(n) in the right sibling's slots: two slot copies, an increment, a decrement and a `memmove` of the sibling's
+     * slots by one; in an inner node, also a store, what `adopt` costs for one edge, a `memmove` of the sibling's edges
+     * by one and what `adopt` costs for every edge of the sibling.
      */
     void take_from_right<S>(_Head *p) {
         size_t at = self.at;
@@ -279,6 +316,7 @@ impl<E> Iter<E> {
      * Returns:
      * - `E *`: the next slot's address, or null after the last.
      *
+     * Cost:
      * O(1) on average, a step up or down the tree at a node's end. In a leaf it costs a compare and an add; past a
      * leaf's last entry, a step up to its parent, and after an entry of an inner node, a walk down to the leftmost leaf
      * of the next edge.
@@ -345,6 +383,10 @@ impl _Tree {
      * Returns:
      * - `_Head *`: the node; null on failure.
      * - `Error`: the allocator's failure.
+     *
+     * Cost:
+     * The allocator's `allocate`, `mem::heap`'s when `alloc` is null, whose cost the allocator decides; then a store
+     * of the head.
      */
     (_Head *, Error) make_node<S>(bool leaf) {
         void *block, Error e =
@@ -365,6 +407,9 @@ impl _Tree {
      *
      * Parameters:
      * - `h`: the node.
+     *
+     * Cost:
+     * The allocator's `free`, `mem::heap`'s when `alloc` is null, whose cost the allocator decides.
      */
     void drop<S>(_Head *h) {
         (self.alloc ?? &mem::heap).free(h, h.leaf ? sizeof(_Node<S>) : sizeof(_Inner<S>), alignof(_Inner<S>));
@@ -378,6 +423,9 @@ impl _Tree {
      *
      * Returns:
      * - `S *`: the slot of the key equal to `*key`, or null.
+     *
+     * Cost:
+     * O(log n): what `_Head::search` costs in each node on the way down.
      */
     inline S *find<S, K: ops::Ord>(const K *key) const {
         _Head *h = self.root;
@@ -403,6 +451,9 @@ impl _Tree {
      *
      * Returns:
      * - `Iter<E>`: a walk from the first slot whose key is not less than `*key`.
+     *
+     * Cost:
+     * As much as `find`.
      */
     inline Iter<E> seek<S, E, K: ops::Ord>(const K *key) const {
         _Head *h = self.root;
@@ -425,6 +476,9 @@ impl _Tree {
      *
      * Returns:
      * - `Iter<E>`: a walk from the first slot.
+     *
+     * Cost:
+     * O(log n): a walk down the left edges, a load per level.
      */
     inline Iter<E> iter<S, E>() const {
         _Head *h = self.root;
@@ -441,6 +495,9 @@ impl _Tree {
      *
      * Returns:
      * - `S *`: the last slot, or null when the tree is empty.
+     *
+     * Cost:
+     * O(log n): a walk down the right edges, a load per level.
      */
     inline S *last<S>() const {
         _Head *h = self.root;
@@ -462,6 +519,10 @@ impl _Tree {
      * - `S *`: the slot of the key equal to `*key`; else the new slot holding `*key`, the rest zero; null on failure.
      * - `bool`: true when the key was there; false when it was added, and on failure.
      * - `Error`: the failure, the tree unchanged.
+     *
+     * Cost:
+     * O(log n) nodes searched as `find` searches them; then, when the leaf has room, a zero slot, a copy of `*key`, an
+     * increment and what `_Head::put` costs; when the tree is empty or the leaf is full, what `grow` costs instead.
      */
     inline (S *, bool, Error) insert<S, K: ops::Ord>(const K *key) {
         _Head *h = self.root;
@@ -506,6 +567,9 @@ impl _Tree {
      *
      * Returns:
      * - `Error`: `e`.
+     *
+     * Cost:
+     * O(n) in `fresh`'s nodes: what `drop` costs for each.
      */
     Error undo<S>(Slice<_Head *> fresh, Error e) {
         for (size_t k = 0; k < fresh.len; k++) {
@@ -525,6 +589,10 @@ impl _Tree {
      *
      * Returns:
      * - `Error`: the allocator's failure, after the nodes allocated so far are given back.
+     *
+     * Cost:
+     * O(log n): what `make_node` costs for each full node from `h` up, once more for a new root when every node up to
+     * the root is full, or once for an empty tree; on failure, also what `undo` costs.
      */
     Error make_split_nodes<S>(_Head *h, _Head **fresh) {
         size_t need = 0;
@@ -578,6 +646,11 @@ impl _Tree {
      * Returns:
      * - `S *`: the new slot holding `*key`, the rest zero; null on failure.
      * - `Error`: the failure, the tree unchanged.
+     *
+     * Cost:
+     * O(log n): what `make_split_nodes` costs; then, for each full node from `h` up, what `_Head::split_into` and
+     * `_Head::put` cost; then what `_Head::put` costs in the first parent with room, or a new root of a few stores and
+     * what `_Head::adopt` costs for its two edges. For an empty tree, what `make_split_nodes` and `_Head::put` cost.
      */
     [[gnu::noinline]] (S *, Error) grow<S, K: ops::Ord>(_Head *h, size_t i, const K *key) {
         _Head *fresh[MAX_HEIGHT + 1];
@@ -645,6 +718,11 @@ impl _Tree {
      * Returns:
      * - `S`: the stored slot of the key equal to `*key`, or a zero slot when it is not there.
      * - `bool`: true when it was there, false when it is not.
+     *
+     * Cost:
+     * O(log n) nodes searched as `find` searches them and a copy of the slot; when the key is in an inner node, a walk
+     * down to its predecessor and a copy of it; a `memmove` of the leaf's later slots and two decrements; when the leaf
+     * falls below `_Head::min_len`, also what `rebalance` costs.
      */
     (S, bool) remove<S, K: ops::Ord>(const K *key) {
         _Head *h = self.root;
@@ -702,6 +780,11 @@ impl _Tree {
      * Parameters:
      * - `p`: the two nodes' parent, which loses slot `k` and edge `k + 1`.
      * - `k`: the left node's edge in `p`.
+     *
+     * Cost:
+     * O(n) in the slots of the two nodes and the parent: a slot copy and a `memcpy` of the right node's slots; in an
+     * inner node, also a `memcpy` of its edges and what `_Head::adopt` costs for them; then a `memmove` of the
+     * parent's later slots and edges, what `_Head::adopt` costs for its later edges, and what `drop` costs.
      */
     void merge_children<S>(_Head *p, size_t k) {
         _Head **pe = p.edges<S>();
@@ -732,6 +815,11 @@ impl _Tree {
      *
      * Parameters:
      * - `h`: the node, below the root and short of `_Head::min_len`.
+     *
+     * Cost:
+     * O(log n): per level, what `merge_children` costs, until what `_Head::take_from_left` or `_Head::take_from_right`
+     * costs ends it or the root is reached; an inner root left without slots then adds a few stores and what `drop`
+     * costs.
      */
     [[gnu::noinline]] void rebalance<S>(_Head *h) {
         size_t min = _Head::min_len<S>();
@@ -770,6 +858,9 @@ impl _Tree {
      *
      * Parameters:
      * - `h`: the node.
+     *
+     * Cost:
+     * O(n) in the nodes under `h`: a call and what `drop` costs for each, `h` included.
      */
     void drop_all<S>(_Head *h) {
         if (!h.leaf) {
@@ -781,7 +872,12 @@ impl _Tree {
         self.drop<S>(h);
     }
 
-    /** Gives every node back and leaves the tree empty. Internal to ordered maps and sets. */
+    /**
+     * Gives every node back and leaves the tree empty. Internal to ordered maps and sets.
+     *
+     * Cost:
+     * O(n) in the nodes: what `drop_all` costs, then a few stores.
+     */
     void free<S>() {
         if (self.root != nullptr) {
             self.drop_all<S>(self.root);
@@ -820,7 +916,8 @@ impl<K: ops::Ord, V> OrderedMap<K, V> {
      * Returns:
      * - `Self`: the empty map.
      *
-     * It costs a few stores.
+     * Cost:
+     * A few stores.
      */
     static Self make(const Allocator *alloc = nullptr) {
         return (Self){ ._tree = { .alloc = alloc } };
@@ -832,7 +929,8 @@ impl<K: ops::Ord, V> OrderedMap<K, V> {
      * Returns:
      * - `size_t`: the entries in the map.
      *
-     * It costs a read.
+     * Cost:
+     * A read.
      */
     size_t len() const {
         return self._tree.len;
@@ -848,7 +946,8 @@ impl<K: ops::Ord, V> OrderedMap<K, V> {
      * - `const V *`: the address of `key`'s value, read-only, or null when it is not there; valid until the next insert
      *   that adds a key, `remove` or `free`.
      *
-     * It costs O(log n) nodes, each searched from the left to the first key not less than `key`.
+     * Cost:
+     * O(log n) nodes, each searched from the left to the first key not less than `key`.
      */
     inline const V *get(K key) const {
         Entry<K, V> *e = self._tree.find<Entry<K, V>, K>(&key);
@@ -865,7 +964,8 @@ impl<K: ops::Ord, V> OrderedMap<K, V> {
      * Returns:
      * - `V *`: the address of `key`'s value, writable, or null when it is not there; valid as for `get`.
      *
-     * It costs as much as `get`.
+     * Cost:
+     * As much as `get`.
      */
     inline V *get_mut(K key) {
         Entry<K, V> *e = self._tree.find<Entry<K, V>, K>(&key);
@@ -885,6 +985,7 @@ impl<K: ops::Ord, V> OrderedMap<K, V> {
      * - `bool`: whether `key` was there, in which case the key passed was not stored; false on failure.
      * - `Error`: the failure, with the map unchanged.
      *
+     * Cost:
      * O(log n), and a node allocated for each node a split adds. It costs `get`'s work, then a move of the leaf's later
      * entries by one; when the leaf is full, a split of it and of each full node above, each allocating a node and
      * moving half of one.
@@ -906,7 +1007,8 @@ impl<K: ops::Ord, V> OrderedMap<K, V> {
      * Returns:
      * - `Error`: the failure, with no change.
      *
-     * It costs `insert`'s work and a store.
+     * Cost:
+     * `insert`'s work and a store.
      */
     inline Error put(K key, V value) {
         V *slot, _, Error e = self.insert(key);
@@ -929,6 +1031,7 @@ impl<K: ops::Ord, V> OrderedMap<K, V> {
      * - `Entry<K, V>`: the stored entry, or a zero-initialized entry when `key` is not there.
      * - `bool`: true when `key` was there, false when it is not.
      *
+     * Cost:
      * O(log n). It costs `get`'s work, a walk down to the predecessor when `key` is in an inner node, and a move of the
      * leaf's later entries; when a node falls below its minimum, a borrow from a sibling or a merge with it, which may
      * repeat up the tree and gives a node back.
@@ -943,7 +1046,8 @@ impl<K: ops::Ord, V> OrderedMap<K, V> {
      * Returns:
      * - `const Entry<K, V> *`: that entry, or null when the map is empty.
      *
-     * It costs a walk down the left edges, O(log n).
+     * Cost:
+     * A walk down the left edges, O(log n).
      */
     inline const Entry<K, V> *first() const {
         Iter<const Entry<K, V>> it = self.iter();
@@ -957,7 +1061,8 @@ impl<K: ops::Ord, V> OrderedMap<K, V> {
      * Returns:
      * - `const Entry<K, V> *`: that entry, or null when the map is empty.
      *
-     * It costs a walk down the right edges, O(log n).
+     * Cost:
+     * A walk down the right edges, O(log n).
      */
     inline const Entry<K, V> *last() const {
         return self._tree.last<Entry<K, V>>();
@@ -969,7 +1074,8 @@ impl<K: ops::Ord, V> OrderedMap<K, V> {
      * Returns:
      * - `Iter<const Entry<K, V>>`: a walk whose `next()` gives each entry's address, then null.
      *
-     * It costs as much as `first()`.
+     * Cost:
+     * As much as `first()`.
      */
     inline Iter<const Entry<K, V>> iter() const {
         return self._tree.iter<Entry<K, V>, const Entry<K, V>>();
@@ -982,7 +1088,8 @@ impl<K: ops::Ord, V> OrderedMap<K, V> {
      * Returns:
      * - `Iter<Entry<K, V>>`: a walk whose `next()` gives each entry's address, then null.
      *
-     * It costs as much as `iter()`.
+     * Cost:
+     * As much as `iter()`.
      */
     inline Iter<Entry<K, V>> iter_mut() {
         return self._tree.iter<Entry<K, V>, Entry<K, V>>();
@@ -997,6 +1104,7 @@ impl<K: ops::Ord, V> OrderedMap<K, V> {
      * Returns:
      * - `Iter<const Entry<K, V>>`: a walk whose `next()` gives each entry's address, then null.
      *
+     * Cost:
      * O(log n) to start. It costs as much as `get`.
      */
     inline Iter<const Entry<K, V>> iter_from(K key) const {
@@ -1012,7 +1120,8 @@ impl<K: ops::Ord, V> OrderedMap<K, V> {
      * Returns:
      * - `Iter<Entry<K, V>>`: a walk whose `next()` gives each entry's address, then null.
      *
-     * It costs as much as `get`.
+     * Cost:
+     * As much as `get`.
      */
     inline Iter<Entry<K, V>> iter_from_mut(K key) {
         return self._tree.seek<Entry<K, V>, Entry<K, V>, K>(&key);
@@ -1020,8 +1129,10 @@ impl<K: ops::Ord, V> OrderedMap<K, V> {
 
     /**
      * Gives the nodes back and leaves the map empty and reusable; a second free does nothing. It frees only the nodes:
-     * free keys and values that own memory first, through `iter_mut`. It costs `Allocator::free` per node, then a few
-     * stores.
+     * free keys and values that own memory first, through `iter_mut`.
+     *
+     * Cost:
+     * `Allocator::free` per node, then a few stores.
      */
     void free() {
         self._tree.free<Entry<K, V>>();
@@ -1046,6 +1157,9 @@ impl<K: ops::Ord> OrderedSet<K> {
      *
      * Returns:
      * - `Self`: the empty set.
+     *
+     * Cost:
+     * A few stores.
      */
     static Self make(const Allocator *alloc = nullptr) {
         return (Self){ ._tree = { .alloc = alloc } };
@@ -1056,6 +1170,9 @@ impl<K: ops::Ord> OrderedSet<K> {
      *
      * Returns:
      * - `size_t`: the keys in the set.
+     *
+     * Cost:
+     * A read.
      */
     size_t len() const {
         return self._tree.len;
@@ -1070,6 +1187,7 @@ impl<K: ops::Ord> OrderedSet<K> {
      * Returns:
      * - `bool`: true when `key` is in the set.
      *
+     * Cost:
      * O(log n).
      */
     inline bool contains(K key) const {
@@ -1087,6 +1205,7 @@ impl<K: ops::Ord> OrderedSet<K> {
      * - `bool`: whether `key` was there, in which case the key passed was not stored; false on failure.
      * - `Error`: the failure, with the set unchanged.
      *
+     * Cost:
      * O(log n), and a node allocated for each node a split adds.
      */
     inline (bool, Error) insert(K key) {
@@ -1106,6 +1225,7 @@ impl<K: ops::Ord> OrderedSet<K> {
      * - `K`: the stored key, or a zero-initialized key when `key` is not there.
      * - `bool`: true when `key` was there, false when it is not.
      *
+     * Cost:
      * O(log n).
      */
     [[discardable]] (K, bool) remove(K key) {
@@ -1117,6 +1237,9 @@ impl<K: ops::Ord> OrderedSet<K> {
      *
      * Returns:
      * - `const K *`: that key, or null when the set is empty.
+     *
+     * Cost:
+     * A walk down the left edges, O(log n).
      */
     inline const K *first() const {
         Iter<const K> it = self.iter();
@@ -1129,6 +1252,9 @@ impl<K: ops::Ord> OrderedSet<K> {
      *
      * Returns:
      * - `const K *`: that key, or null when the set is empty.
+     *
+     * Cost:
+     * A walk down the right edges, O(log n).
      */
     inline const K *last() const {
         return self._tree.last<K>();
@@ -1139,6 +1265,9 @@ impl<K: ops::Ord> OrderedSet<K> {
      *
      * Returns:
      * - `Iter<const K>`: a walk whose `next()` gives each key's address, then null.
+     *
+     * Cost:
+     * As much as `first()`.
      */
     inline Iter<const K> iter() const {
         return self._tree.iter<K, const K>();
@@ -1149,6 +1278,9 @@ impl<K: ops::Ord> OrderedSet<K> {
      *
      * Returns:
      * - `Iter<K>`: a walk whose `next()` gives each key's address, then null.
+     *
+     * Cost:
+     * As much as `iter()`.
      */
     inline Iter<K> iter_mut() {
         return self._tree.iter<K, K>();
@@ -1163,6 +1295,7 @@ impl<K: ops::Ord> OrderedSet<K> {
      * Returns:
      * - `Iter<const K>`: a walk whose `next()` gives each key's address, then null.
      *
+     * Cost:
      * O(log n) to start.
      */
     inline Iter<const K> iter_from(K key) const {
@@ -1177,6 +1310,9 @@ impl<K: ops::Ord> OrderedSet<K> {
      *
      * Returns:
      * - `Iter<K>`: a walk whose `next()` gives each key's address, then null.
+     *
+     * Cost:
+     * As much as `iter_from`.
      */
     inline Iter<K> iter_from_mut(K key) {
         return self._tree.seek<K, K, K>(&key);
@@ -1185,6 +1321,9 @@ impl<K: ops::Ord> OrderedSet<K> {
     /**
      * Gives the nodes back and leaves the set empty and reusable; a second free does nothing. It frees only the nodes:
      * free keys that own memory first, through `iter_mut`.
+     *
+     * Cost:
+     * `Allocator::free` per node, then a few stores.
      */
     void free() {
         self._tree.free<K>();

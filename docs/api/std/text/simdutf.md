@@ -108,9 +108,10 @@ Returns:
 - [`Utf8`](utf8.md#Utf8): the longest valid prefix of `s`. On failure, the prefix's length is the offset of the first invalid byte.
 - `bool`: whether the prefix is all of `s`.
 
-It costs one call of `simdutf_validate_utf8_with_errors`, one pass over `s`.
+Cost:  
+One call of `simdutf_validate_utf8_with_errors`, one pass over `s`.
 
-[lib/std/text/simdutf.cove:65](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L65)
+[lib/std/text/simdutf.cove:66](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L66)
 
 ## <a id="count"></a>`count`
 
@@ -128,9 +129,10 @@ Returns:
 
 - `size_t`: the number of code points in `text`.
 
-It costs one call of `simdutf_count_utf8`, one pass over `text`.
+Cost:  
+One call of `simdutf_count_utf8`, one pass over `text`.
 
-[lib/std/text/simdutf.cove:83](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L83)
+[lib/std/text/simdutf.cove:85](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L85)
 
 ## <a id="to_utf16_length"></a>`to_utf16_length`
 
@@ -148,9 +150,10 @@ Returns:
 
 - `size_t`: the number of UTF-16 code units [`to_utf16`](#to_utf16) writes for `text`.
 
-It costs one call of `simdutf_utf16_length_from_utf8`, one pass.
+Cost:  
+One call of `simdutf_utf16_length_from_utf8`, one pass.
 
-[lib/std/text/simdutf.cove:98](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L98)
+[lib/std/text/simdutf.cove:101](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L101)
 
 ## <a id="to_utf16"></a>`to_utf16`
 
@@ -169,9 +172,10 @@ Returns:
 
 - `size_t`: the number of code units written.
 
-It costs one call of `simdutf_convert_valid_utf8_to_utf16le`, one pass over `text`.
+Cost:  
+One call of `simdutf_convert_valid_utf8_to_utf16le`, one pass over `text`.
 
-[lib/std/text/simdutf.cove:114](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L114)
+[lib/std/text/simdutf.cove:118](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L118)
 
 ## <a id="to_utf32"></a>`to_utf32`
 
@@ -190,9 +194,10 @@ Returns:
 
 - `size_t`: the number of code points written.
 
-It costs one call of `simdutf_convert_valid_utf8_to_utf32`, one pass over `text`.
+Cost:  
+One call of `simdutf_convert_valid_utf8_to_utf32`, one pass over `text`.
 
-[lib/std/text/simdutf.cove:130](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L130)
+[lib/std/text/simdutf.cove:135](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L135)
 
 ## <a id="from_utf16_length"></a>`from_utf16_length`
 
@@ -211,9 +216,10 @@ Returns:
 
 - `size_t`: room enough in bytes for [`from_utf16`](#from_utf16) of the units, exact when they are well formed.
 
-It costs one call of `simdutf_utf8_length_from_utf16`, one pass over the units.
+Cost:  
+One call of `simdutf_utf8_length_from_utf16`, one pass over the units.
 
-[lib/std/text/simdutf.cove:146](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L146)
+[lib/std/text/simdutf.cove:152](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L152)
 
 ## <a id="from_utf16"></a>`from_utf16`
 
@@ -234,9 +240,10 @@ Returns:
 - [`Utf8`](utf8.md#Utf8): the text written, at `out`; an empty [`Utf8`](utf8.md#Utf8) at `out` for input that is not well formed.
 - [`Error`](../error.md#Error): `INVALID_ENCODING` for input that is not well formed, such as an unpaired surrogate.
 
-It costs one call of `simdutf_convert_utf16_to_utf8_with_errors`, one pass over the units.
+Cost:  
+One call of `simdutf_convert_utf16_to_utf8_with_errors`, one pass over the units.
 
-[lib/std/text/simdutf.cove:164](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L164)
+[lib/std/text/simdutf.cove:171](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L171)
 
 ## <a id="from_utf32"></a>`from_utf32`
 
@@ -257,9 +264,10 @@ Returns:
 - [`Utf8`](utf8.md#Utf8): the text written, at `out`; an empty [`Utf8`](utf8.md#Utf8) at `out` for a surrogate or a value above U+10FFFF.
 - [`Error`](../error.md#Error): `INVALID_ENCODING` for a surrogate or a value above U+10FFFF.
 
-It costs one call of `simdutf_convert_utf32_to_utf8_with_errors`, one pass over the units.
+Cost:  
+One call of `simdutf_convert_utf32_to_utf8_with_errors`, one pass over the units.
 
-[lib/std/text/simdutf.cove:188](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L188)
+[lib/std/text/simdutf.cove:196](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L196)
 
 ## <a id="from_utf16_length_slice"></a>`from_utf16_length_slice`
 
@@ -277,9 +285,10 @@ Returns:
 
 - `size_t`: room enough in bytes for [`from_utf16`](#from_utf16) of the units, as [`from_utf16_length`](#from_utf16_length) gives it.
 
-It costs as much as [`from_utf16_length`](#from_utf16_length).
+Cost:  
+As much as [`from_utf16_length`](#from_utf16_length).
 
-[lib/std/text/simdutf.cove:211](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L211)
+[lib/std/text/simdutf.cove:220](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L220)
 
 ## <a id="from_utf16_slice"></a>`from_utf16_slice`
 
@@ -299,9 +308,10 @@ Returns:
 - [`Utf8`](utf8.md#Utf8): the text written, at `out`, as [`from_utf16`](#from_utf16) gives it.
 - [`Error`](../error.md#Error): `INVALID_ENCODING` for input that is not well formed, as [`from_utf16`](#from_utf16) gives it.
 
-It costs as much as [`from_utf16`](#from_utf16).
+Cost:  
+As much as [`from_utf16`](#from_utf16).
 
-[lib/std/text/simdutf.cove:228](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L228)
+[lib/std/text/simdutf.cove:238](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L238)
 
 ## <a id="from_utf32_slice"></a>`from_utf32_slice`
 
@@ -321,9 +331,10 @@ Returns:
 - [`Utf8`](utf8.md#Utf8): the text written, at `out`, as [`from_utf32`](#from_utf32) gives it.
 - [`Error`](../error.md#Error): `INVALID_ENCODING` for a surrogate or a value above U+10FFFF, as [`from_utf32`](#from_utf32) gives it.
 
-It costs as much as [`from_utf32`](#from_utf32).
+Cost:  
+As much as [`from_utf32`](#from_utf32).
 
-[lib/std/text/simdutf.cove:245](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L245)
+[lib/std/text/simdutf.cove:256](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L256)
 
 ## <a id="to_base64_length"></a>`to_base64_length`
 
@@ -342,9 +353,10 @@ Returns:
 
 - `size_t`: the number of bytes [`to_base64`](#to_base64) writes for `n` bytes in `alphabet`.
 
-It takes constant time: `simdutf_base64_length_from_binary`.
+Cost:  
+Constant time: `simdutf_base64_length_from_binary`.
 
-[lib/std/text/simdutf.cove:261](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L261)
+[lib/std/text/simdutf.cove:273](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L273)
 
 ## <a id="to_base64"></a>`to_base64`
 
@@ -364,9 +376,10 @@ Returns:
 
 - `size_t`: the number of bytes written.
 
-It costs one call of `simdutf_binary_to_base64`, one pass over `data`.
+Cost:  
+One call of `simdutf_binary_to_base64`, one pass over `data`.
 
-[lib/std/text/simdutf.cove:278](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L278)
+[lib/std/text/simdutf.cove:291](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L291)
 
 ## <a id="from_base64_length"></a>`from_base64_length`
 
@@ -384,9 +397,10 @@ Returns:
 
 - `size_t`: room enough in bytes for [`from_base64`](#from_base64) of `text`.
 
-It takes constant time: `simdutf_maximal_binary_length_from_base64`, which reads at most the last two bytes.
+Cost:  
+Constant time: `simdutf_maximal_binary_length_from_base64`, which reads at most the last two bytes.
 
-[lib/std/text/simdutf.cove:293](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L293)
+[lib/std/text/simdutf.cove:307](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L307)
 
 ## <a id="from_base64"></a>`from_base64`
 
@@ -409,6 +423,7 @@ Returns:
 - [`Error`](../error.md#Error): `INVALID_BASE64` for any other character outside `alphabet`, a misplaced `=`, or one character left
 over, with `out` written only within its room.
 
-It costs one call of `simdutf_base64_to_binary`, one pass over `text`.
+Cost:  
+One call of `simdutf_base64_to_binary`, one pass over `text`.
 
-[lib/std/text/simdutf.cove:313](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L313)
+[lib/std/text/simdutf.cove:328](https://github.com/jimka/covelang/blob/main/lib/std/text/simdutf.cove#L328)

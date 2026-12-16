@@ -79,6 +79,9 @@ trait Classify {
      *
      * Returns:
      * - `Class`: the same class for equal values.
+     *
+     * Cost:
+     * An impl's own. `char`'s costs up to three tests of `std::text::ascii`.
      */
     Class classify() const;
 }
@@ -102,7 +105,12 @@ impl Classify for char {
 }
 
 impl Classify for Str {
-    /** A view's class is its first byte's; an empty view is `OTHER`. */
+    /**
+     * A view's class is its first byte's; an empty view is `OTHER`.
+     *
+     * Cost:
+     * A test of the length, then `char`'s `classify`.
+     */
     Class classify() const {
         if (self.len == 0) {
             return OTHER;
@@ -127,6 +135,9 @@ impl Tally {
      *
      * Parameters:
      * - `text`: the bytes to count; may be empty.
+     *
+     * Cost:
+     * O(n) in `text`'s bytes: a `classify` and an increment per byte.
      */
     void add(Str text) {
         for (size_t i = 0; i < text.len; i++) {
@@ -141,6 +152,9 @@ impl Tally {
      *
      * Parameters:
      * - `value`: the value to count.
+     *
+     * Cost:
+     * `T`'s `classify`, then two increments.
      */
     void add_one<T: Classify>(const T *value) {
         self.counts[value.classify()]++;
@@ -155,6 +169,9 @@ impl Tally {
      *
      * Returns:
      * - `size_t`: the bytes of `which` counted so far.
+     *
+     * Cost:
+     * A load.
      */
     size_t count(Class which) const {
         return self.counts[which];
@@ -166,6 +183,9 @@ impl Tally {
      * Returns:
      * - `Class`: the class with the most bytes.
      * - `size_t`: the bytes of that class.
+     *
+     * Cost:
+     * A compare of the counts for each of the three classes after `LETTER`.
      */
     (Class, size_t) most() const {
         Class best = LETTER;
@@ -340,8 +360,8 @@ return path.append(".txt");
 
 ### A function's doc comment
 
-A function's doc comment has four parts, in a fixed order. Hover and completion show the comment, so fixed sections
-let a reader find a parameter or a result at a glance, without reading the signature.
+A function's doc comment has five parts, in a fixed order. Hover and completion show the comment, so fixed sections
+let a reader find a parameter, a result or the cost at a glance, without reading the signature.
 
 ```cove
 /**
@@ -352,6 +372,9 @@ let a reader find a parameter or a result at a glance, without reading the signa
  *
  * Returns:
  * - `Error`: `OUT_OF_MEMORY` when the block cannot grow, with the string unchanged.
+ *
+ * Cost:
+ * O(n) in the bytes of `text`, which `memcpy` copies; when the block must grow, also what `reserve` costs.
  *
  * See: [std::string](https://covelang.org/std/string/).
  */
@@ -364,27 +387,34 @@ let a reader find a parameter or a result at a glance, without reading the signa
 3. **`Returns:`** A label line, then directly below it one item per returned value, in order. Each item is labelled
    with the value's type exactly as the signature writes it: `` - `size_t`: ``, `` - `const T *`: ``,
    `` - `error::Error`: ``. A return type list `(size_t, bool)` gets two items, `` `size_t` `` and `` `bool` ``.
-4. **Notes,** optional: paragraphs after the sections. A deprecation comes first and starts with `Deprecated:`,
+4. **`Cost:`** A label line, then directly below it one paragraph: what a call costs. A cost that grows with the input
+   gives its order first, in a size that a parameter or `self` names, as in `O(log n)`, then what dominates it:
+   allocations, copies, calls and system calls. A constant cost names its few operations: "A load, a shift and a
+   store." Where the cost depends on code that Cove does not see, such as the C library, the kernel, a function
+   pointer or a trait impl, the paragraph names that code and says that it decides. A library's functions all have
+   the section; a program's function has it where its cost matters to its caller.
+5. **Notes,** optional: paragraphs after the sections. A deprecation comes first and starts with `Deprecated:`,
    naming what to use instead. References start with `See:`, followed by links or spec sections ("See: spec 7.5.").
-   Any other note is a plain paragraph. The function's cost, where it matters, ends the comment as a sentence of its
-   own, as [std's rules](std/README.md#rules-for-every-module) say.
+   Any other note is a plain paragraph.
 
-A blank comment line separates the parts. A label line is followed directly by its list, with no blank line between
-them. Leave out an empty section: it would add two lines that say what the signature already shows.
+A blank comment line separates the parts. A label line is followed directly by its list, or by its paragraph for
+`Cost:`, with no blank line between them. Leave out an empty section: it would add two lines that say what the
+signature already shows.
 
 | Case | Rule |
 | --- | --- |
 | No parameter, `self` aside | no `Parameters:` section |
 | Returns `void` | no `Returns:` section |
-| Neither section | the description alone, which may be a one-line `/** … */` |
+| Neither section | the description, then `Cost:`; in a program without a cost to state, the description alone, which may be a one-line `/** … */` |
 | `self` | never listed; the description says what happens to "this list" |
 | A static function in an impl | every parameter listed |
 | `...args`, or C's `...` | listed as `` - `...args`: `` or `` - `...`: `` |
 | A function-pointer parameter | listed by its name, saying what it returns for which arguments |
 | A type parameter `T` | no section; the description or an item says what `T` is when that matters |
-| A trait's function | the layout; its description states the contract that every impl keeps |
-| A typedef or field of function-pointer type | the layout, by the parameter names its type writes |
+| A trait's function | the layout; its description states the contract that every impl keeps, and its `Cost:` the cost of each impl of the library that states none |
+| A typedef or field of function-pointer type | the layout, by the parameter names its type writes, without `Cost:`, which the function it points to decides |
 | A precondition on one parameter | in that parameter's item: "below `len()`; debug builds assert it" |
+| A call to code Cove does not see | `Cost:` names the code and says that it decides: "then C's `remove`, whose cost the C library and the kernel decide" |
 
 An item is one paragraph. A long item continues on the next comment line, indented two spaces more than the `-`,
 with no blank line and no nested list.
@@ -420,7 +450,8 @@ looks for it:
   the API reference lists them.
 - **A function of a trait impl** has no doc comment, unless the impl deviates from or adds to the trait function's
   documentation. Its doc comment then says only that, as `Str`'s `classify` does above. It uses the function layout's
-  sections only for the parameters and results it has something to say about.
+  sections only for the parameters, results and cost it has something to say about: a `Cost:` where its cost differs
+  from what the trait function's `Cost:` says.
 - Hover, completion and the API reference show the trait function's doc comment for such a function, after its own
   when it has one.
 
@@ -539,8 +570,8 @@ This section is for contributors to `std`, and to the `ext` libraries that
   adds nothing to its trait's.
 - Every module has a module doc comment, every trait a doc comment with an `Example:`, and every struct, union and
   enum a structured doc comment.
-- Every function's doc comment has the sectioned layout: public or internal, method, static function or trait function
-  alike.
+- Every function's doc comment has the sectioned layout, with its `Cost:` section: public or internal, method, static
+  function or trait function alike.
 - When the compiler or a C library stands in the way, fix it there or record the limit as a known gap. Do not work
   around it inside the library.
 

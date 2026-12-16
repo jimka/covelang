@@ -88,7 +88,8 @@ impl Arena {
      * - `Error`: errno's `Error` on failure: `ENOMEM` above `PTRDIFF_MAX - 2 * GUARD_SIZE`, a size no reservation can
      *   have, else `mmap`'s or `mprotect`'s; or success.
      *
-     * It costs a call: `mmap` and `mprotect`.
+     * Cost:
+     * A call: `mmap` and `mprotect`.
      */
     static (Arena, Error) reserve(size_t bytes) {
         if (bytes > (size_t)PTRDIFF_MAX - 2 * GUARD_SIZE) {
@@ -114,7 +115,12 @@ impl Arena {
         return (Arena){ ._top = base, ._base = base, ._end = base + size }, (Error){};
     }
 
-    /** Unmaps the reservation and zeroes the arena, so a second call does nothing. It costs a call: `munmap`. */
+    /**
+     * Unmaps the reservation and zeroes the arena, so a second call does nothing.
+     *
+     * Cost:
+     * A call: `munmap`.
+     */
     void release() {
         if (self._base != nullptr) {
             munmap(self._base, (size_t)(self._end - self._base) + GUARD_SIZE);
@@ -132,7 +138,8 @@ impl Arena {
      * Returns:
      * - `void *`: the top before the move, 8-aligned.
      *
-     * It costs a subtract, a compare and a branch, an add, a mask and a store.
+     * Cost:
+     * A subtract, a compare and a branch, an add, a mask and a store.
      */
     inline void *alloc(size_t size) {
         char *p = self._top;
@@ -162,8 +169,9 @@ impl Arena {
      * Returns:
      * - `void *`: the allocation, aligned to `align`.
      *
-     * It costs as much as `alloc`, plus, when `align` is above 8, a negate, a mask, a subtract, two compares and
-     * branches and an add; a constant `align` decides at compile time.
+     * Cost:
+     * As much as `alloc`, plus, when `align` is above 8, a negate, a mask, a subtract, two compares and branches and an
+     * add; a constant `align` decides at compile time.
      */
     inline void *alloc_aligned(size_t size, size_t align) {
         if (align > ALIGNMENT) {
@@ -187,7 +195,8 @@ impl Arena {
      * Returns:
      * - `T *`: the room for one `T`.
      *
-     * A `T` aligned to 8 or less costs what `alloc` does.
+     * Cost:
+     * What `alloc_aligned` costs. A `T` aligned to 8 or less costs what `alloc` does.
      */
     T *make<T>() {
         return self.alloc_aligned(sizeof(T), alignof(T));
@@ -203,7 +212,10 @@ impl Arena {
      * Returns:
      * - `T *`: the first value; for `n` of 0, the top, which the next allocation also returns.
      *
-     * It has a copy per type in each module and costs as much as `alloc_aligned`, plus a compare with a constant.
+     * Cost:
+     * As much as `alloc_aligned`, plus a compare with a constant.
+     *
+     * It has a copy per type in each module.
      */
     T *make_n<T>(size_t n) {
         if (n > (size_t)PTRDIFF_MAX / sizeof(T)) {    // a constant per T; above it n * sizeof(T) could wrap
@@ -214,8 +226,7 @@ impl Arena {
     }
 
     /**
-     * Copies a text's bytes into the arena, not null-terminated. 8 to 32 bytes are copied by two loads and stores of 8
-     * or 16 bytes that overlap or meet, which call nothing; other lengths but 0 call `memcpy`.
+     * Copies a text's bytes into the arena, not null-terminated.
      *
      * Parameters:
      * - `s`: the text; an empty one, whose data may be null, gives an empty `Str` at the top.
@@ -223,7 +234,9 @@ impl Arena {
      * Returns:
      * - `Str`: the copy, valid as `alloc`'s memory is.
      *
-     * It costs as much as `alloc`, then the copy.
+     * Cost:
+     * O(n) in `s.len`: as much as `alloc`, then the copy. 8 to 32 bytes are copied by two loads and stores of 8 or 16
+     * bytes that overlap or meet, which call nothing; other lengths but 0 call `memcpy`.
      */
     inline Str copy_str(Str s) {
         char *p = self.alloc(s.len);
@@ -259,6 +272,9 @@ impl Arena {
      * - `count`: the number of values asked for.
      * - `size`: the size of each, in bytes.
      * - `align`: their alignment.
+     *
+     * Cost:
+     * C's `fflush` of `stdout`, two `fprintf`s to `stderr` and `abort`, whose costs the C library decides.
      */
     [[noreturn]] void _overrun(size_t count, size_t size, size_t align) const {
         fflush(stdout);
@@ -282,7 +298,8 @@ impl Arena {
      * - `p`: the allocation, which must be the latest one, the one since the last `reset`; debug builds assert it.
      * - `size`: its new size in bytes.
      *
-     * It costs as much as `alloc`.
+     * Cost:
+     * As much as `alloc`.
      */
     inline void grow_top(void *p, size_t size) {
         assert((char *)p == self._last);    // only the latest allocation may grow; debug builds only
@@ -296,17 +313,21 @@ impl Arena {
      * Returns:
      * - `char *`: the top.
      *
-     * It costs a load.
+     * Cost:
+     * A load.
      */
     inline char *mark() const {
         return self._top;
     }
 
     /**
-     * Sets the top back to a mark, freeing everything allocated after it in one store.
+     * Sets the top back to a mark, freeing everything allocated after it.
      *
      * Parameters:
      * - `m`: the mark, from `mark`.
+     *
+     * Cost:
+     * One store; debug builds add a second.
      */
     inline void reset(char *m) {
         self._top = m;
@@ -321,7 +342,8 @@ impl Arena {
      * Returns:
      * - `Allocator`: the interface over this arena.
      *
-     * It costs a call and returns two words.
+     * Cost:
+     * A call and returns two words.
      */
     Allocator allocator() {
         return (Allocator){ self, &arena_functions };
@@ -338,6 +360,9 @@ impl Arena {
  *
  * Returns:
  * - `void *`: the block; null when the alignment and size do not fit.
+ *
+ * Cost:
+ * A negate, a mask, and the subtracts and compares that check the room, then what `Arena::alloc_aligned` costs.
  */
 static void *arena_allocate(void *context, size_t size, size_t align) {
     Arena *arena = context;
@@ -364,6 +389,11 @@ static void *arena_allocate(void *context, size_t size, size_t align) {
  *
  * Returns:
  * - `void *`: the block, possibly moved; null when a new block does not fit.
+ *
+ * Cost:
+ * An add, a mask, an add and a compare with the top to tell the topmost block, and for it a subtract and a compare.
+ * In place, then a store and what `Arena::alloc` costs. Moved, what `arena_allocate` costs, then a `memcpy` of the
+ * smaller of `old_size` and `new_size`, O(n) in those bytes.
  */
 static void *arena_resize(void *context, void *p, size_t old_size, size_t new_size, size_t align) {
     Arena *arena = context;
@@ -394,6 +424,9 @@ static void *arena_resize(void *context, void *p, size_t old_size, size_t new_si
  * - `p`: the block; null does nothing.
  * - `size`: its size in bytes.
  * - `align`: unused.
+ *
+ * Cost:
+ * A null test, an add, a mask, an add and a compare with the top; for the topmost block, a store.
  */
 static void arena_free(void *context, void *p, size_t size, [[maybe_unused]] size_t align) {
     Arena *arena = context;
@@ -429,7 +462,8 @@ impl<T> Builder<T> {
      * Returns:
      * - `Builder<T>`: the builder.
      *
-     * It costs as much as `alloc_aligned(0, alignof(T))`, plus a subtract and a division by `sizeof(T)`, a constant.
+     * Cost:
+     * As much as `alloc_aligned(0, alignof(T))`, plus a subtract and a division by `sizeof(T)`, a constant.
      */
     static Builder<T> start(Arena *arena) {
         T *data = arena.alloc_aligned(0, alignof(T));
@@ -443,7 +477,8 @@ impl<T> Builder<T> {
      * Returns:
      * - `const T *`: the elements, valid until a reset to a mark from before `start`, or `release`.
      *
-     * It costs a load.
+     * Cost:
+     * A load.
      */
     const T *data() const {
         return self._data;
@@ -455,7 +490,8 @@ impl<T> Builder<T> {
      * Returns:
      * - `T *`: the elements; valid as `data()` is.
      *
-     * It costs a load.
+     * Cost:
+     * A load.
      */
     T *data_mut() {
         return self._data;
@@ -467,7 +503,8 @@ impl<T> Builder<T> {
      * Returns:
      * - `Slice<const T>`: the elements; valid as `data()` is.
      *
-     * It costs two loads.
+     * Cost:
+     * Two loads.
      */
     Slice<const T> as_slice() const {
         return (Slice<const T>){ self._data, self._len };
@@ -479,7 +516,8 @@ impl<T> Builder<T> {
      * Returns:
      * - `Slice<T>`: the elements; valid as `data()` is.
      *
-     * It costs two loads.
+     * Cost:
+     * Two loads.
      */
     Slice<T> as_slice_mut() {
         return (Slice<T>){ self._data, self._len };
@@ -491,7 +529,8 @@ impl<T> Builder<T> {
      * Returns:
      * - `size_t`: the number.
      *
-     * It costs a load.
+     * Cost:
+     * A load.
      */
     size_t len() const {
         return self._len;
@@ -503,7 +542,8 @@ impl<T> Builder<T> {
      * Parameters:
      * - `x`: the element; when it does not fit, it prints the request and the room left, then aborts.
      *
-     * It costs a compare, a store and an increment.
+     * Cost:
+     * A compare, a store and an increment.
      */
     void push(T x) {
         assert(self._arena._top == (char *)self._data);    // nothing else allocated since start; debug builds only
@@ -515,7 +555,12 @@ impl<T> Builder<T> {
         self._data[self._len++] = x;
     }
 
-    /** Commits the elements to the arena: its top moves past them. It costs as much as `grow_top`. */
+    /**
+     * Commits the elements to the arena: its top moves past them.
+     *
+     * Cost:
+     * As much as `grow_top`.
+     */
     void finish() {
         self._arena.grow_top(self._data, self._len * sizeof(T));
     }

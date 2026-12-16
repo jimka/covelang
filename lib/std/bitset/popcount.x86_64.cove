@@ -61,6 +61,8 @@ static constexpr _Kernel FLAGS_KERNEL = _KERNEL_SSE2;
  *   `COVE_STD_NO_RUNTIME_SIMD`; else the widest this processor runs, read from the features the runtime library reads
  *   once at startup.
  *
+ * Cost:
+ * None where the flags enable VPOPCNTDQ or the build defines `COVE_STD_NO_RUNTIME_SIMD`: the result is a constant.
  * Where the processor decides, each call costs a few loads and tests.
  */
 static inline _Kernel kernel_kind() {
@@ -84,6 +86,9 @@ static inline _Kernel kernel_kind() {
  * - `sum`: the sum, which receives the sum bits.
  * - `b`: one vector to add.
  * - `c`: the other.
+ *
+ * Cost:
+ * Two XORs, two ANDs and an OR of 32-byte vectors, each one AVX2 instruction or two SSE2 ones.
  */
 static inline void add(Vec4u64 *carry, Vec4u64 *sum, const Vec4u64 *b, const Vec4u64 *c) {
     Vec4u64 half = *sum ^ *b;
@@ -98,6 +103,9 @@ static inline void add(Vec4u64 *carry, Vec4u64 *sum, const Vec4u64 *b, const Vec
  * - `carry`: receives the carries.
  * - `sum`: the sum, which receives the sum bits.
  * - `words`: the two vectors' words, which need only `uint64_t`'s alignment.
+ *
+ * Cost:
+ * Two 32-byte loads, then what `add` costs.
  */
 static inline void add_words(Vec4u64 *carry, Vec4u64 *sum, const uint64_t *words) {
     Vec4u64 b;
@@ -115,6 +123,10 @@ static inline void add_words(Vec4u64 *carry, Vec4u64 *sum, const uint64_t *words
  *
  * Returns:
  * - `size_t`: the set bits of the four words of `*v`.
+ *
+ * Cost:
+ * Four lane extracts, four `__builtin_popcountll` and three adds; each `__builtin_popcountll` is one `popcnt` where the
+ * instructions it is compiled for include it, else a short sequence of integer operations.
  */
 static inline size_t lanes(const Vec4u64 *v) {
     Vec4u64 w = *v;
@@ -134,6 +146,9 @@ static inline size_t lanes(const Vec4u64 *v) {
  * - `eights`: the bits of weight 8 so far.
  * - `sixteens`: receives the block's bits of weight 16, for the caller to count.
  * - `p`: the block's first word, which needs only `uint64_t`'s alignment.
+ *
+ * Cost:
+ * Eight calls of `add_words` and seven of `add`: 16 loads of 32 bytes and 75 bitwise operations on 32-byte vectors.
  */
 static inline void add_block(Vec4u64 *ones, Vec4u64 *twos, Vec4u64 *fours, Vec4u64 *eights, Vec4u64 *sixteens,
                              const uint64_t *p) {
@@ -169,6 +184,10 @@ static inline void add_block(Vec4u64 *ones, Vec4u64 *twos, Vec4u64 *fours, Vec4u
  *
  * Returns:
  * - `size_t`: the set bits of the `n` words at `words`.
+ *
+ * Cost:
+ * O(n) in `n`: what `add_block` and `lanes` cost per block of `BLOCK` words, 64; then four `lanes`, and a
+ * `__builtin_popcountll` and an add per word after the last block.
  */
 static inline size_t harley_seal(const uint64_t *words, size_t n) {
     Vec4u64 ones = {};
@@ -203,6 +222,9 @@ static inline size_t harley_seal(const uint64_t *words, size_t n) {
  *
  * Returns:
  * - `size_t`: the set bits of the `n` words at `words`.
+ *
+ * Cost:
+ * What `harley_seal` costs, in SSE2 instructions.
  */
 static size_t count_sse2(const uint64_t *words, size_t n) {
     return harley_seal(words, n);
@@ -217,6 +239,9 @@ static size_t count_sse2(const uint64_t *words, size_t n) {
  *
  * Returns:
  * - `size_t`: the set bits of the `n` words at `words`.
+ *
+ * Cost:
+ * What `harley_seal` costs, in AVX2 instructions.
  */
 [[gnu::target("avx2")]] static size_t count_avx2(const uint64_t *words, size_t n) {
     return harley_seal(words, n);
@@ -231,6 +256,10 @@ static size_t count_sse2(const uint64_t *words, size_t n) {
  *
  * Returns:
  * - `size_t`: the set bits of the `n` words at `words`.
+ *
+ * Cost:
+ * O(n) in `n`: per 16 words, two 64-byte loads, two `vpopcntq` and two adds; then a reduction of the two sums, and a
+ * `__builtin_popcountll` and an add per word after the last 16.
  */
 [[gnu::target("avx512f,avx512vpopcntdq")]] static size_t count_vpopcntdq(const uint64_t *words, size_t n) {
     __m512i even = _mm512_setzero_si512();    // two sums, so one add does not wait on the other
@@ -260,6 +289,12 @@ static size_t count_sse2(const uint64_t *words, size_t n) {
  *
  * Returns:
  * - `size_t`: the set bits of `words`.
+ *
+ * Cost:
+ * O(n) in `words.len`: the choice of a kernel, none where the flags enable VPOPCNTDQ or the build defines
+ * `COVE_STD_NO_RUNTIME_SIMD`, else a few loads and tests; then the chosen kernel's: VPOPCNTDQ where the flags enable it
+ * or, unless the build defines `COVE_STD_NO_RUNTIME_SIMD`, the processor runs it; else AVX2 where the flags enable it
+ * or, under the same condition, the processor runs it; else SSE2.
  */
 size_t count(Slice<const uint64_t> words) {
     switch (kernel_kind()) {

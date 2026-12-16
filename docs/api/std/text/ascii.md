@@ -44,9 +44,10 @@ Returns:
 
 - `bool`: true when `c` is `'0'` to `'9'`.
 
-It costs at most four compares.
+Cost:  
+At most four compares.
 
-[lib/std/text/ascii.cove:41](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L41)
+[lib/std/text/ascii.cove:42](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L42)
 
 ## <a id="is_upper"></a>`is_upper`
 
@@ -64,9 +65,10 @@ Returns:
 
 - `bool`: true when `c` is `'A'` to `'Z'`.
 
-It costs at most four compares.
+Cost:  
+At most four compares.
 
-[lib/std/text/ascii.cove:56](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L56)
+[lib/std/text/ascii.cove:58](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L58)
 
 ## <a id="is_lower"></a>`is_lower`
 
@@ -84,9 +86,10 @@ Returns:
 
 - `bool`: true when `c` is `'a'` to `'z'`.
 
-It costs at most four compares.
+Cost:  
+At most four compares.
 
-[lib/std/text/ascii.cove:71](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L71)
+[lib/std/text/ascii.cove:74](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L74)
 
 ## <a id="is_alpha"></a>`is_alpha`
 
@@ -104,9 +107,10 @@ Returns:
 
 - `bool`: true when `c` is an ASCII letter.
 
-It costs at most four compares.
+Cost:  
+At most four compares.
 
-[lib/std/text/ascii.cove:86](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L86)
+[lib/std/text/ascii.cove:90](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L90)
 
 ## <a id="is_alnum"></a>`is_alnum`
 
@@ -124,9 +128,10 @@ Returns:
 
 - `bool`: true when `c` is an ASCII letter or digit.
 
-It costs at most four compares.
+Cost:  
+At most four compares.
 
-[lib/std/text/ascii.cove:101](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L101)
+[lib/std/text/ascii.cove:106](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L106)
 
 ## <a id="is_hex_digit"></a>`is_hex_digit`
 
@@ -144,9 +149,10 @@ Returns:
 
 - `bool`: true when `c` is a digit or `'A'` to `'F'` or `'a'` to `'f'`.
 
-It costs at most four compares.
+Cost:  
+At most four compares.
 
-[lib/std/text/ascii.cove:116](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L116)
+[lib/std/text/ascii.cove:122](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L122)
 
 ## <a id="is_space"></a>`is_space`
 
@@ -164,9 +170,10 @@ Returns:
 
 - `bool`: true when `c` is a space or one of `\t` `\n` `\v` `\f` `\r`.
 
-It costs two compares.
+Cost:  
+Two compares.
 
-[lib/std/text/ascii.cove:131](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L131)
+[lib/std/text/ascii.cove:138](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L138)
 
 ## <a id="to_upper"></a>`to_upper`
 
@@ -184,9 +191,10 @@ Returns:
 
 - `char`: `c` as an upper-case letter if it is a lower-case ASCII letter, else `c`.
 
-It costs one or two compares.
+Cost:  
+One or two compares.
 
-[lib/std/text/ascii.cove:146](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L146)
+[lib/std/text/ascii.cove:154](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L154)
 
 ## <a id="to_lower"></a>`to_lower`
 
@@ -204,9 +212,10 @@ Returns:
 
 - `char`: `c` as a lower-case letter if it is an upper-case ASCII letter, else `c`.
 
-It costs one or two compares.
+Cost:  
+One or two compares.
 
-[lib/std/text/ascii.cove:161](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L161)
+[lib/std/text/ascii.cove:170](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L170)
 
 ## <a id="equals_ignore_case"></a>`equals_ignore_case`
 
@@ -214,7 +223,7 @@ It costs one or two compares.
 bool equals_ignore_case(Str a, Str b)
 ```
 
-Compares two texts, ignoring ASCII case, 16 bytes a step in vectors.
+Compares two texts, ignoring ASCII case.
 
 Parameters:
 
@@ -225,9 +234,10 @@ Returns:
 
 - `bool`: whether `a` and `b` have the same length and the same bytes, ignoring ASCII case.
 
-It costs one pass, in portable vectors, and no allocation.
+Cost:  
+One pass, 16 bytes a step in portable vectors, and no allocation.
 
-[lib/std/text/ascii.cove:194](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L194)
+[lib/std/text/ascii.cove:207](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L207)
 
 ## <a id="trim"></a>`trim`
 
@@ -245,6 +255,7 @@ Returns:
 
 - [`Str`](../string.md#Str): `s` without its leading and trailing ASCII whitespace, a view of `s`'s bytes.
 
-It costs one scan from each end.
+Cost:  
+One scan from each end.
 
-[lib/std/text/ascii.cove:227](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L227)
+[lib/std/text/ascii.cove:241](https://github.com/jimka/covelang/blob/main/lib/std/text/ascii.cove#L241)

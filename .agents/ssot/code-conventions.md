@@ -26,6 +26,7 @@ Code conventions (user decisions, 2026-12-12, on `plans/implemented/cove-code-co
 - Indentation is four spaces per level, never tabs.
 - At the review (2026-12-12, "all as recommended"): `docs/std/README.md` says an enumerator or `constexpr` constant is uppercase and no longer names a one-line struct or impl, so it agrees with the page until plan std-code-conventions shortens its bullets; the review's advisory findings were all applied.
 - Integer types (user decision, 2026-12-12): import `int32_t`, `uint64_t`, `size_t` and their limits from `std::types`; `std::libc` exists mostly for std's own modules and for porting C code. std's own imports from `std::libc::stdint` and `std::libc::stddef` stay internal use.
+- Cost section (user decisions, 2026-12-15, on `plans/implemented/doc-cost-section.md`): a function's cost gets its own labelled section, `Cost:`, so that hover and the API reference show it clearly. It comes after `Returns:` and before the notes and `See:`: description, `Parameters:`, `Returns:`, `Cost:`, notes, `See:`. `Cost:` is a label line with a paragraph directly below it, no blank line between, like the list sections' labels. It is required for every function and method of `lib/std`, trait functions included, and `gen_api.py --doc-format` checks it; a function of a trait impl without its own doc comment shows its trait function's, as before, and one with its own doc comment repeats `Cost:` only where its cost differs, the trait function's `Cost:` standing for it otherwise. Hover, completion and the API reference show `Cost:` on its own line, like `Parameters:` and `Returns:`, by a hard line break after the label. Trivial cases state it too, such as `O(1).` or a single C call. std's doc comments are rewritten to it: each existing cost statement moves into the section, and one is written where a function had none, stating facts the code shows.
 
 ## Plan choices
 
@@ -40,7 +41,7 @@ Not the user's; open to change (`plans/implemented/cove-code-conventions.md`):
 - A trait impl function's own doc comment shown before the trait function's, after a line naming it, in hover, completion, `cove query show` and the API pages; its sections optional, holding only what it has to say.
 - The module doc comment's parts and limits (60 words, 12 lines of example, `See:` by site address), its place before the imports, and a module doc comment in each target file.
 - A trait's doc comment with `Example:`, and its impls listed by the API page, not by hand.
-- Notes after the sections, with `Deprecated:` first and `See:` for references, and the function's cost ending the comment as a sentence of its own, as `docs/std/README.md` says for every std declaration.
+- Notes after the sections, with `Deprecated:` first and `See:` for references, and the function's cost ending the comment as a sentence of its own, as `docs/std/README.md` says for every std declaration; since 2026-12-15 the cost is the `Cost:` section (Decisions).
 - An item as one paragraph, with no nested list.
 - Empty bodies `{}` allowed; brace lists not blocks; a compound literal's `{` directly after its `)`.
 - Continuation lines free, `case` labels at the `switch`'s indentation and on their own line, preprocessor lines in column 1.
@@ -67,6 +68,15 @@ Not the user's; open to change (`plans/implemented/std-doc-format-system.md`, fo
 - The check lives in `gen_api.py`: parameters from the index, return labels from the signature's text, and a "cannot tell" fault where they disagree with the index's function type; a trait impl function's sections optional, each a subsequence of the function's; a module's, trait's and type's parts; `See:` links to the website looked up as pages of `docs/`. Every `Example:` is built as a module of one project by `api/examples`. Each rewrite kept its facts by comparing two `--doc-dump`s with `prose_check.py --before` and reading their word diff; function-pointer fields and the documents' examples are checked by reading. std was rewritten in four groups: the text modules, the containers, the tables, then the system, test and header modules.
 - Writing the API reference and its `--check` first run the layout check over all of `lib/`, as `--doc-format` does, and stop with its lines on a fault, so `make api-docs` and `make test`'s `api-docs` check fail until a new declaration is laid out; `--doc-format` stays for a few modules at a time. Every mode names on stderr the target files of another architecture that it does not read; CI's `make test` on x86-64 and on AArch64 together check every target file. `tests/project/test_api_docs.sh`'s fixture follows the layouts, and checks the stop for a missing `Returns:` section and a module without a module doc comment.
 - A trait states its contract once, with an example impl for a small struct; an impl function that only says the trait's words for one more type has no doc comment, its facts in a note of the trait's (`Show`'s twelve, as `Hash`'s thirteen).
+
+Not the user's; open to change (`plans/implemented/doc-cost-section.md`):
+
+- A program's function has `Cost:` where its cost matters to its caller, a library's always; a trait function's `Cost:` states the cost of each impl of the library that states none.
+- The paragraph's forms: an order in a size a parameter or `self` names, then what dominates; a constant cost's few operations; another function's cost by its name; code Cove does not see (the C library, the kernel, a function pointer, a trait impl) named, with the statement that it decides; each choice of the flags or the processor with its condition; a debug build's added check last. A moved paragraph drops a leading "It costs" and keeps its facts.
+- The hard line break as two trailing spaces, added by `with_breaks` (the API pages) and `docOf` (hover and completion) to a `Cost:` line outside a fence; the source keeps the label alone on its line.
+- No `Cost:` on function-pointer typedefs and fields, which the function pointed to decides.
+- The check's faults: a blank line between the label and its text, a label with its text on its line, no text, the section twice, out of order, a note before it, and a missing section, except in a trait impl's function; `Cost:` in a module's, trait's or type's doc comment is a fault too.
+- The rewrite in the four groups of the std-doc-format plans, the check last.
 
 ## Open questions
 

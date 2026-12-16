@@ -34,6 +34,10 @@ static constexpr size_t WORD = 8;    // the bytes one `__crc32d` reads; this bra
  *
  * Returns:
  * - `uint32_t`: the CRC-32 of the bytes before and the `size` bytes at `data`.
+ *
+ * Cost:
+ * O(n) in `size`: an 8-byte load and one CRC32 instruction, `__crc32d`, per 8 bytes, then one `__crc32b` per
+ * remaining byte, at most 7.
  */
 uint32_t update(uint32_t crc, const void *data, size_t size) {
     const unsigned char *p = data;
@@ -64,6 +68,10 @@ uint32_t update(uint32_t crc, const void *data, size_t size) {
  *
  * Returns:
  * - `uint32_t`: the CRC-32 of the bytes before and the `size` bytes at `data`.
+ *
+ * Cost:
+ * What `portable::update` costs: per 24 bytes three 8-byte loads and 24 table loads in three independent chains,
+ * then slice-by-8 for the last block and the tail, one table load per remaining byte.
  */
 uint32_t update(uint32_t crc, const void *data, size_t size) {
     return portable::update(crc, data, size);

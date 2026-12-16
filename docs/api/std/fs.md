@@ -49,7 +49,11 @@ Returns:
 
 - [`Error`](error.md#Error): `to_c_path`'s failures, or errno's [`Error`](error.md#Error) when it fails, or success.
 
-[lib/std/fs.cove:44](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L44)
+Cost:  
+O(n) in `path`'s bytes, for `to_c_path`'s `memchr` and `memcpy`; then C's `remove`, whose cost the C library and
+the kernel decide.
+
+[lib/std/fs.cove:48](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L48)
 
 ## <a id="rename"></a>`rename`
 
@@ -68,4 +72,8 @@ Returns:
 
 - [`Error`](error.md#Error): `to_c_path`'s failure for either path, or errno's [`Error`](error.md#Error) when it fails, or success.
 
-[lib/std/fs.cove:65](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L65)
+Cost:  
+O(n) in the bytes of `old_path` and `new_path`, for `to_c_path`'s `memchr` and `memcpy`; then C's `rename`, whose
+cost the C library and the kernel decide.
+
+[lib/std/fs.cove:73](https://github.com/jimka/covelang/blob/main/lib/std/fs.cove#L73)

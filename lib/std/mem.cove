@@ -95,6 +95,9 @@ struct Allocator {
  *
  * Returns:
  * - `void *`: the block; null on failure.
+ *
+ * Cost:
+ * A compare, then C's `malloc` or `aligned_alloc`, whose cost the C library decides.
  */
 static void *heap_allocate([[maybe_unused]] void *context, size_t size, size_t align) {
     if (align <= alignof(max_align_t)) {
@@ -117,6 +120,10 @@ static void *heap_allocate([[maybe_unused]] void *context, size_t size, size_t a
  *
  * Returns:
  * - `void *`: the block, possibly moved; null on failure, which leaves `p` valid.
+ *
+ * Cost:
+ * A compare, then C's `realloc`; above `malloc`'s alignment, C's `aligned_alloc`, a `memcpy` of the smaller of
+ * `old_size` and `new_size` and C's `free`. The C library decides the cost of each.
  */
 static void *heap_resize([[maybe_unused]] void *context, void *p, size_t old_size, size_t new_size, size_t align) {
     if (align <= alignof(max_align_t)) {
@@ -141,6 +148,9 @@ static void *heap_resize([[maybe_unused]] void *context, void *p, size_t old_siz
  * - `p`: the block; null does nothing.
  * - `size`: unused; the heap needs neither size nor alignment.
  * - `align`: unused.
+ *
+ * Cost:
+ * C's `free`, whose cost the C library decides.
  */
 static void heap_free([[maybe_unused]] void *context, void *p, [[maybe_unused]] size_t size,
                       [[maybe_unused]] size_t align) {
@@ -166,6 +176,9 @@ const Allocator heap = { nullptr, &heap_functions };
  *
  * Returns:
  * - `void *`: null.
+ *
+ * Cost:
+ * None but the call: it returns null.
  */
 static void *failing_allocate([[maybe_unused]] void *context, [[maybe_unused]] size_t size,
                               [[maybe_unused]] size_t align) {
@@ -184,6 +197,9 @@ static void *failing_allocate([[maybe_unused]] void *context, [[maybe_unused]] s
  *
  * Returns:
  * - `void *`: null.
+ *
+ * Cost:
+ * None but the call: it returns null.
  */
 static void *failing_resize([[maybe_unused]] void *context, [[maybe_unused]] void *p, [[maybe_unused]] size_t old_size,
                             [[maybe_unused]] size_t new_size, [[maybe_unused]] size_t align) {
@@ -198,6 +214,9 @@ static void *failing_resize([[maybe_unused]] void *context, [[maybe_unused]] voi
  * - `p`: unused.
  * - `size`: unused.
  * - `align`: unused.
+ *
+ * Cost:
+ * None but the call: its body is empty.
  */
 static void failing_free([[maybe_unused]] void *context, [[maybe_unused]] void *p, [[maybe_unused]] size_t size,
                          [[maybe_unused]] size_t align) {}
@@ -224,7 +243,8 @@ impl Allocator {
      * - `void *`: the block, aligned to `align`; null when none is left.
      * - `Error`: `OUT_OF_MEMORY` when none is left, or success.
      *
-     * It costs an indirect call and a test, and a debug `assert` of the power of two.
+     * Cost:
+     * An indirect call and a test, and a debug `assert` of the power of two.
      */
     inline (void *, Error) allocate(size_t size, size_t align) const {
         assert(align != 0 && (align & (align - 1)) == 0);    // a power of two; debug builds only
@@ -250,7 +270,8 @@ impl Allocator {
      * - `void *`: the block, possibly moved; null when none is left, and then `p` is still valid.
      * - `Error`: `OUT_OF_MEMORY` when none is left, or success.
      *
-     * It costs an indirect call and a test, and a debug `assert` of the power of two.
+     * Cost:
+     * An indirect call and a test, and a debug `assert` of the power of two.
      */
     inline (void *, Error) resize(void *p, size_t old_size, size_t new_size, size_t align) const {
         assert(align != 0 && (align & (align - 1)) == 0);    // a power of two; debug builds only
@@ -271,7 +292,8 @@ impl Allocator {
      * - `size`: its size in bytes, as allocated or last resized.
      * - `align`: its alignment, as allocated.
      *
-     * It costs an indirect call.
+     * Cost:
+     * An indirect call.
      */
     inline void free(void *p, size_t size, size_t align) const {
         self.functions.free(self.context, p, size, align);

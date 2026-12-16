@@ -57,7 +57,9 @@ static constexpr _Kernel FLAGS_KERNEL = _NO_KERNEL;
  *   else the widest this processor runs, read from the features the runtime library reads once at startup. A
  *   processor that runs the build has at least the flags' kernel.
  *
- * Where the processor decides, each call costs a few loads and tests.
+ * Cost:
+ * None where the flags decide: it returns `FLAGS_KERNEL`, a constant. Where the processor decides, each call costs a
+ * few loads and tests.
  */
 static inline _Kernel kernel_kind() {
 #if defined(__AVX2__) || defined(COVE_STD_NO_RUNTIME_SIMD)
@@ -80,6 +82,9 @@ static inline _Kernel kernel_kind() {
  *
  * Returns:
  * - `__m256i`: the table in both 16-byte lanes.
+ *
+ * Cost:
+ * A 16-byte load and a broadcast.
  */
 [[gnu::target("avx2")]] static inline __m256i table(const void *t) {
     return _mm256_broadcastsi128_si256(_mm_loadu_si128((const __m128i *)t));
@@ -96,6 +101,10 @@ static inline _Kernel kernel_kind() {
  * - `__m256i`: per byte of `input`, the bits the three tables share for it and its predecessor, xored with `0x80`
  *   where it is the second or third byte after a 3- or 4-byte lead and so must continue a sequence. All 0 when every
  *   sequence that ends in `input` is valid so far.
+ *
+ * Cost:
+ * Three `table` loads, three byte shuffles, a lane permute, three byte aligns, two shifts, two saturating subtracts,
+ * six ands, an or and an xor, each on a 32-byte register.
  */
 [[gnu::target("avx2")]] static inline __m256i check32(__m256i input, __m256i prev) {
     __m256i nibble = _mm256_set1_epi8(0x0F);    // a byte's low 4 bits; a shift by 4 gives its high 4, the tables' index
@@ -127,6 +136,9 @@ static inline _Kernel kernel_kind() {
  *
  * Returns:
  * - `__m128i`: the 16 bytes at `p`.
+ *
+ * Cost:
+ * One unaligned 16-byte load.
  */
 [[gnu::target("ssse3")]] static inline __m128i load(const void *p) {
     return _mm_loadu_si128((const __m128i *)p);
@@ -141,6 +153,10 @@ static inline _Kernel kernel_kind() {
  *
  * Returns:
  * - `__m128i`: the error bits of `input`, all 0 when every sequence that ends in `input` is valid so far.
+ *
+ * Cost:
+ * Three `load`s of a table, three byte shuffles, three byte aligns, two shifts, two saturating subtracts, six ands, an
+ * or and an xor, each on a 16-byte register.
  */
 [[gnu::target("ssse3")]] static inline __m128i check16(__m128i input, __m128i prev) {
     __m128i nibble = _mm_set1_epi8(0x0F);    // a byte's low 4 bits; a shift by 4 gives its high 4, the tables' index
@@ -170,6 +186,11 @@ static inline _Kernel kernel_kind() {
  * Returns:
  * - `size_t`: the length of the prefix of `s` that Keiser–Lemire finds valid in whole 64-byte blocks, moved back to a
  *   character boundary: up to the first block with an error, else up to the last whole block.
+ *
+ * Cost:
+ * O(n) in the bytes it accepts: per 64-byte block, two 32-byte loads, an or and a movemask; a block not all ASCII adds
+ * two `check32`s, an or and a test; an ASCII block after one that was not adds `portable::boundary`; the rest of an
+ * ASCII run costs two loads, an or and a movemask per 64 bytes. Then `portable::boundary` once.
  */
 [[gnu::target("avx2")]] static size_t blocks_avx2(Str s) {
     const char *p = s.data;
@@ -220,13 +241,18 @@ static inline _Kernel kernel_kind() {
 }
 
 /**
- * `blocks_avx2` with SSSE3, four 16-byte registers a block. It needs a processor with SSSE3.
+ * `blocks_avx2` with SSSE3. It needs a processor with SSSE3.
  *
  * Parameters:
  * - `s`: the text to validate; needs `s.len >= 64`, as for `blocks_avx2`.
  *
  * Returns:
  * - `size_t`: the length of the valid prefix, as `blocks_avx2` gives it.
+ *
+ * Cost:
+ * As `blocks_avx2`, with four 16-byte registers a block: four 16-byte loads, three ors and a movemask per block, and
+ * for a block not all ASCII four `check16`s, three ors, a compare with zero and a movemask in place of the two
+ * `check32`s.
  */
 [[gnu::target("ssse3")]] static size_t blocks_ssse3(Str s) {
     const char *p = s.data;
@@ -287,6 +313,10 @@ static inline _Kernel kernel_kind() {
  * Returns:
  * - `size_t`: the length of the prefix of `s` that the kernel finds valid in whole 64-byte blocks, at a character
  *   boundary, or 0 without a kernel.
+ *
+ * Cost:
+ * What `kernel_kind` costs and a switch, then what `blocks_avx2` or `blocks_ssse3` costs; without a kernel, nothing
+ * more.
  */
 size_t _blocks(Str s) {
     switch (kernel_kind()) {
@@ -316,6 +346,9 @@ static const char TAIL_MASK[64] = {
  *
  * Returns:
  * - `size_t`: the sum of the 32 byte lanes of `sums`.
+ *
+ * Cost:
+ * A sum of absolute differences, four 64-bit extracts and three adds.
  */
 [[gnu::target("avx2")]] static inline size_t lane_total(__m256i sums) {
     __m256i t = _mm256_sad_epu8(sums, _mm256_setzero_si256());
@@ -325,14 +358,18 @@ static const char TAIL_MASK[64] = {
 }
 
 /**
- * Counts the code points of a text with AVX2: 128 bytes a step, then 32, then the register that ends at the text's
- * end, masked to the lanes the steps left. It needs a processor with AVX2.
+ * Counts the code points of a text with AVX2. It needs a processor with AVX2.
  *
  * Parameters:
  * - `s`: the text to count; needs `s.len >= 32`.
  *
  * Returns:
  * - `size_t`: the code points of `s`, its bytes that are not `10xxxxxx`.
+ *
+ * Cost:
+ * O(n) in `s`'s bytes: 128 bytes a step, four loads, four compares, three adds and a subtract each, with a `lane_total`
+ * every 63 steps and after the last; then 32, a load, a compare and a subtract each; then the register that ends at the
+ * text's end, masked to the lanes the steps left, and a last `lane_total`.
  */
 [[gnu::target("avx2")]] static size_t count_avx2(Str s) {
     const char *p = s.data;
@@ -377,15 +414,22 @@ static const char TAIL_MASK[64] = {
 }
 
 /**
- * Counts the code points of a text. From 32 bytes, it counts in AVX2 where the build's flags enable AVX2 or, unless the
- * build defines `COVE_STD_NO_RUNTIME_SIMD`, where the processor runs it. Otherwise it counts in
- * `std::text::utf8::scan::portable`'s vectors and words, which SSSE3 would not speed up.
+ * Counts the code points of a text.
  *
  * Parameters:
  * - `s`: the text to count.
  *
  * Returns:
  * - `size_t`: the code points of `s`, its bytes that are not `10xxxxxx`, right only for valid UTF-8.
+ *
+ * Cost:
+ * O(n) in `s`'s bytes. From 32 bytes, it counts in AVX2 where the build's flags enable AVX2 or, unless the build
+ * defines `COVE_STD_NO_RUNTIME_SIMD`, where the processor runs it: 128 bytes a step, four loads, four compares, three
+ * adds and a subtract each, with a sum of the lanes every 63 steps and after the last; then 32 bytes a step, a load, a
+ * compare and a subtract each; then the register that ends at the text's end, masked to the lanes the steps left, and a
+ * last sum of the lanes. From 32 bytes, a choice of the kernel comes first, which costs nothing where the flags decide,
+ * else a few loads and tests. Otherwise it counts in `std::text::utf8::scan::portable`'s vectors and words, which SSSE3
+ * would not speed up: what `portable::count` costs.
  */
 size_t count(Str s) {
     // 32: one register, the least count_avx2 takes; below it, its last register would start before the text.
@@ -402,6 +446,13 @@ size_t count(Str s) {
  *
  * Returns:
  * - `size_t`: the length of the prefix. It may stop early anywhere, at 0 too; `utf8::validate` decodes from there.
+ *
+ * Cost:
+ * O(n) in the bytes of the prefix: per 64-byte block of ASCII, four SSE2 loads, three ors and a movemask; from the
+ * first block that is not, a choice of the kernel, which costs nothing where the flags decide, else a few loads and
+ * tests, then Keiser–Lemire's validation of the whole 64-byte blocks in AVX2 or SSSE3, the widest the build's flags
+ * enable or, unless the build defines `COVE_STD_NO_RUNTIME_SIMD`, the processor runs; with neither, no blocks are
+ * validated there. Then what `portable::valid_prefix` costs on the rest.
  */
 inline size_t valid_prefix(Str s) {
     size_t i = 0;

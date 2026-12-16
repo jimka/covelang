@@ -31,6 +31,9 @@ import std::libc::io;
  *
  * Returns:
  * - `int`: the descriptor; -1, with `errno` set, when it has none.
+ *
+ * Cost:
+ * C's `fileno`, whose cost the C library decides.
  */
 [[export("fileno")]] int fileno(FILE *stream);
 
@@ -39,6 +42,9 @@ import std::libc::io;
  *
  * Parameters:
  * - `stream`: the stream to lock.
+ *
+ * Cost:
+ * C's `flockfile`, whose cost the C library decides; it waits while another thread holds the lock.
  */
 [[export("flockfile")]] void flockfile(FILE *stream);
 
@@ -47,5 +53,8 @@ import std::libc::io;
  *
  * Parameters:
  * - `stream`: the stream to unlock.
+ *
+ * Cost:
+ * C's `funlockfile`, whose cost the C library decides.
  */
 [[export("funlockfile")]] void funlockfile(FILE *stream);

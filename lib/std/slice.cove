@@ -48,6 +48,9 @@ struct Slice<T> {
  * - `len`: the slice's length.
  * - `file`: the file of the call.
  * - `line`: the line of the call.
+ *
+ * Cost:
+ * C's `fprintf` to `stderr`, then C's `abort`, whose costs the C library and the kernel decide.
  */
 [[noreturn, gnu::cold]] void _index_failed(size_t i, size_t len, const char *file, int line) {
     fprintf(stderr, "%s:%d: index %zu is past the end of a slice of length %zu\n", file, line, i, len);
@@ -63,6 +66,9 @@ struct Slice<T> {
  * - `len`: the slice's length.
  * - `file`: the file of the call.
  * - `line`: the line of the call.
+ *
+ * Cost:
+ * C's `fprintf` to `stderr`, then C's `abort`, whose costs the C library and the kernel decide.
  */
 [[noreturn, gnu::cold]] void _range_failed(size_t start, size_t end, size_t len, const char *file, int line) {
     fprintf(stderr, "%s:%d: range %zu:%zu is not within a slice of length %zu\n", file, line, start, end, len);
@@ -81,7 +87,8 @@ impl<T> Slice<T> {
      * Returns:
      * - `T *`: the element's address.
      *
-     * It costs an add and a compare, which clang removes in a loop up to `len`.
+     * Cost:
+     * An add and a compare, which clang removes in a loop up to `len`.
      */
     inline T *at(size_t i) const {
         return self._at(i, "", 0);
@@ -97,6 +104,9 @@ impl<T> Slice<T> {
      *
      * Returns:
      * - `T *`: the element's address.
+     *
+     * Cost:
+     * A compare and an add; an index past the end adds what `_index_failed` costs.
      */
     inline T *_at(size_t i, const char *file, int line) const {
         if (i >= self.len) {
@@ -118,8 +128,9 @@ impl<T> Slice<T> {
      * Returns:
      * - `Slice<T>`: the elements from `start` up to `end`.
      *
-     * It costs an add, a subtract and a select that clang folds into the add, and two compares that clang removes when
-     * it can prove the bounds.
+     * Cost:
+     * An add, a subtract and a select that clang folds into the add, and two compares that clang removes when it can
+     * prove the bounds.
      */
     inline Slice<T> slice(size_t start, size_t end) const {
         return self._slice(start, end, "", 0);
@@ -134,7 +145,8 @@ impl<T> Slice<T> {
      * Returns:
      * - `Slice<T>`: the elements from `start` to the end.
      *
-     * It costs as much as `slice`.
+     * Cost:
+     * As much as `slice`.
      */
     inline Slice<T> slice_from(size_t start) const {
         return self._slice(start, self.len, "", 0);
@@ -151,6 +163,10 @@ impl<T> Slice<T> {
      *
      * Returns:
      * - `Slice<T>`: the elements from `start` up to `end`.
+     *
+     * Cost:
+     * Two compares, a subtract, and an add with a select that clang folds into the add; bounds that cross or pass the
+     * end add what `_range_failed` costs.
      */
     inline Slice<T> _slice(size_t start, size_t end, const char *file, int line) const {
         if (start > end || end > self.len) {
@@ -171,6 +187,9 @@ impl<T> Slice<T> {
      *
      * Returns:
      * - `Slice<T>`: the elements from `start` to the end.
+     *
+     * Cost:
+     * What `_slice` costs.
      */
     inline Slice<T> _slice_from(size_t start, const char *file, int line) const {
         return self._slice(start, self.len, file, line);
@@ -182,7 +201,8 @@ impl<T> Slice<T> {
      * Returns:
      * - `Slice<const T>`: the elements.
      *
-     * It costs a two-word copy, which the C compiler removes.
+     * Cost:
+     * A two-word copy, which the C compiler removes.
      */
     inline Slice<const T> as_const() const {
         return (Slice<const T>){ self.data, self.len };
@@ -194,7 +214,8 @@ impl<T> Slice<T> {
      * Returns:
      * - `Slice<T>`: a copy of this slice, to walk with `next()`.
      *
-     * It costs a copy of two words.
+     * Cost:
+     * A copy of two words.
      */
     inline Slice<T> iter() const {
         return *self;
@@ -207,7 +228,8 @@ impl<T> Slice<T> {
      * Returns:
      * - `T *`: the first element's address, or null when the slice is empty.
      *
-     * It costs a test, an add and a subtract.
+     * Cost:
+     * A test, an add and a subtract.
      */
     inline T *next() {
         if (self.len == 0) {

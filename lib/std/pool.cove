@@ -50,7 +50,8 @@ impl<T> Handle<T> {
      * Returns:
      * - `bool`: true for the null handle.
      *
-     * It costs a compare.
+     * Cost:
+     * A compare.
      */
     bool is_null() const {
         return self._id == 0;
@@ -62,7 +63,8 @@ impl<T> Handle<T> {
      * Returns:
      * - `uint32_t`: the index; `UINT32_MAX` for the null handle.
      *
-     * It costs a subtraction.
+     * Cost:
+     * A subtraction.
      */
     uint32_t index() const {
         return self._id - 1;
@@ -70,7 +72,12 @@ impl<T> Handle<T> {
 }
 
 impl<T> ops::Eq for Handle<T> {
-    /** Equal when both name the same slot, or both are null. It costs a compare. */
+    /**
+     * Equal when both name the same slot, or both are null.
+     *
+     * Cost:
+     * A compare.
+     */
     bool equals(const Self *other) const {
         return self._id == other._id;
     }
@@ -105,7 +112,8 @@ impl<T> Pool<T> {
      * Returns:
      * - `Self`: the empty pool.
      *
-     * It costs a copy and a few stores.
+     * Cost:
+     * A copy and a few stores.
      */
     static Self make(const Allocator *alloc = nullptr) {
         return (Self){ ._slots = List<_Slot<T>>::make(alloc) };
@@ -117,7 +125,8 @@ impl<T> Pool<T> {
      * Returns:
      * - `size_t`: the count.
      *
-     * It costs a read of the count.
+     * Cost:
+     * A read of the count.
      */
     size_t len() const {
         return self._len;
@@ -133,7 +142,8 @@ impl<T> Pool<T> {
      * Returns:
      * - `const T *`: the item's address; valid until an add grows the slots or the pool is freed.
      *
-     * It costs a read of the slots' pointer and an address computation; debug builds add a compare.
+     * Cost:
+     * A read of the slots' pointer and an address computation; debug builds add a compare.
      */
     const T *at(Handle<T> h) const {
         return &self._slots.at((size_t)h._id - 1)._item;
@@ -148,7 +158,8 @@ impl<T> Pool<T> {
      * Returns:
      * - `T *`: the item's address; valid as for `at`.
      *
-     * It costs as much as `at`.
+     * Cost:
+     * As much as `at`.
      */
     T *at_mut(Handle<T> h) {
         return &self._slots.at_mut((size_t)h._id - 1)._item;
@@ -164,8 +175,9 @@ impl<T> Pool<T> {
      * - `Handle<T>`: the item's handle, or the null handle on failure.
      * - `Error`: the failure, with the pool unchanged, when it cannot grow or already has `UINT32_MAX` slots.
      *
-     * It costs a compare; reusing a slot, a read of the free link, a store of `x` and two field updates; a new slot, a
-     * compare with `UINT32_MAX`, `List::push` and a field update.
+     * Cost:
+     * A compare; reusing a slot, a read of the free link, a store of `x` and two field updates; a new slot, a compare
+     * with `UINT32_MAX`, `List::push` and a field update.
      */
     inline (Handle<T>, Error) add(T x) {
         uint32_t id = self._free;
@@ -201,7 +213,8 @@ impl<T> Pool<T> {
      * Parameters:
      * - `h`: the item's handle, which with its copies is stale after; only debug builds check its range.
      *
-     * It costs a store of the link and two field updates; debug builds add a compare.
+     * Cost:
+     * A store of the link and two field updates; debug builds add a compare.
      */
     void remove(Handle<T> h) {
         self._slots.at_mut((size_t)h._id - 1)._next = self._free;
@@ -212,7 +225,8 @@ impl<T> Pool<T> {
     /**
      * Gives the slots back to the allocator and leaves the pool empty and reusable; a second free does nothing.
      *
-     * It costs what `List::free` costs, then two stores.
+     * Cost:
+     * What `List::free` costs, then two stores.
      */
     void free() {
         self._slots.free();

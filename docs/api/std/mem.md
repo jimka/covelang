@@ -153,7 +153,7 @@ const Allocator heap
 The allocator over `malloc`, `realloc` and `free`: a container takes `&mem::heap`. Above `malloc`'s alignment it
 calls `aligned_alloc`.
 
-[lib/std/mem.cove:157](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L157)
+[lib/std/mem.cove:167](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L167)
 
 ## <a id="failing"></a>`failing`
 
@@ -165,11 +165,11 @@ The allocator with no memory: `allocate` and `resize` return null, `free` does n
 caller's array with it is a fixed buffer, and a container given it tests its failure paths. Its methods give
 `OUT_OF_MEMORY`.
 
-[lib/std/mem.cove:213](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L213)
+[lib/std/mem.cove:232](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L232)
 
 ## <a id="impl-Allocator"></a>`impl Allocator`
 
-[lib/std/mem.cove:215](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L215)
+[lib/std/mem.cove:234](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L234)
 
 ### <a id="Allocator.allocate"></a>`Allocator::allocate`
 
@@ -189,9 +189,10 @@ Returns:
 - `void *`: the block, aligned to `align`; null when none is left.
 - [`Error`](error.md#Error): `OUT_OF_MEMORY` when none is left, or success.
 
-It costs an indirect call and a test, and a debug `assert` of the power of two.
+Cost:  
+An indirect call and a test, and a debug `assert` of the power of two.
 
-[lib/std/mem.cove:229](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L229)
+[lib/std/mem.cove:249](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L249)
 
 ### <a id="Allocator.resize"></a>`Allocator::resize`
 
@@ -213,9 +214,10 @@ Returns:
 - `void *`: the block, possibly moved; null when none is left, and then `p` is still valid.
 - [`Error`](error.md#Error): `OUT_OF_MEMORY` when none is left, or success.
 
-It costs an indirect call and a test, and a debug `assert` of the power of two.
+Cost:  
+An indirect call and a test, and a debug `assert` of the power of two.
 
-[lib/std/mem.cove:255](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L255)
+[lib/std/mem.cove:276](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L276)
 
 ### <a id="Allocator.free"></a>`Allocator::free`
 
@@ -231,6 +233,7 @@ Parameters:
 - `size`: its size in bytes, as allocated or last resized.
 - `align`: its alignment, as allocated.
 
-It costs an indirect call.
+Cost:  
+An indirect call.
 
-[lib/std/mem.cove:276](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L276)
+[lib/std/mem.cove:298](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L298)

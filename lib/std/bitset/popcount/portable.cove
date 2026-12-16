@@ -38,6 +38,9 @@ export { size_t, stdint::uint64_t, Slice };
  *
  * Returns:
  * - `size_t`: the set bits of `words`.
+ *
+ * Cost:
+ * O(n) in `words.len`: a `__builtin_popcountll` and an add per word.
  */
 size_t count(Slice<const uint64_t> words) {
     size_t bits = 0;

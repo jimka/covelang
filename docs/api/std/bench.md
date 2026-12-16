@@ -61,7 +61,11 @@ Returns:
 
 - [`Bench`](#Bench): the measurement.
 
-[lib/std/bench.cove:167](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L167)
+Cost:  
+Initializing a [`Bench`](#Bench): four fields, and zeroes for the rest, which hold room for 21 sample times for each of two
+variants.
+
+[lib/std/bench.cove:185](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L185)
 
 ## <a id="compare"></a>`compare`
 
@@ -81,11 +85,15 @@ Returns:
 
 - [`Bench`](#Bench): the comparison.
 
-[lib/std/bench.cove:182](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L182)
+Cost:  
+Initializing a [`Bench`](#Bench): four fields, and zeroes for the rest, which hold room for 21 sample times for each of two
+variants.
+
+[lib/std/bench.cove:204](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L204)
 
 ## <a id="impl-Bench"></a>`impl Bench`
 
-[lib/std/bench.cove:186](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L186)
+[lib/std/bench.cove:208](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L208)
 
 ### <a id="Bench.next"></a>`Bench::next`
 
@@ -99,9 +107,15 @@ Returns:
 
 - `size_t`: the iterations the next sample runs, or 0 once the result is printed.
 
+Cost:  
+A call and one or two reads of the clock, each C's `timespec_get`, whose cost the C library and the kernel
+decide; then compares, multiplies, a shift, at most two divisions and a remainder, and loads and stores. The call
+that takes the last sample adds the printing of the results: per variant, C's `qsort` of its 21 sample times, a
+few arithmetic operations and one to three of C's `printf`s, whose costs the C library decides.
+
 It is never inlined, so it does not change the timed loop.
 
-[lib/std/bench.cove:195](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L195)
+[lib/std/bench.cove:223](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L223)
 
 ### <a id="Bench.variant"></a>`Bench::variant`
 
@@ -115,7 +129,10 @@ Returns:
 
 - `int`: 0, or 1 for the second of a comparison.
 
-[lib/std/bench.cove:238](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L238)
+Cost:  
+A load.
+
+[lib/std/bench.cove:269](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L269)
 
 ## <a id="keep"></a>`keep`
 
@@ -130,6 +147,7 @@ Parameters:
 
 - `p`: the pointer.
 
-It costs one store.
+Cost:  
+One store.
 
-[lib/std/bench.cove:252](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L252)
+[lib/std/bench.cove:284](https://github.com/jimka/covelang/blob/main/lib/std/bench.cove#L284)

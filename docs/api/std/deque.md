@@ -55,11 +55,11 @@ valid, as the runs of `as_slices` are, until the deque is changed or freed. Its 
 
 Impls: [`impl<E> Iter<E>`](#impl-E-Iter-E).
 
-[lib/std/deque.cove:153](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L153)
+[lib/std/deque.cove:162](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L162)
 
 ## <a id="impl-E-Iter-E"></a>`impl<E> Iter<E>`
 
-[lib/std/deque.cove:158](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L158)
+[lib/std/deque.cove:167](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L167)
 
 ### <a id="Iter.next"></a>`Iter::next`
 
@@ -73,10 +73,10 @@ Returns:
 
 - `E *`: the next element's address, or null after the last.
 
-It costs a test; at the end of the front run, a copy of the back run; then the test, add and subtract of
-[`Slice::next()`](slice.md#Slice.next).
+Cost:  
+A test; at the end of the front run, a copy of the back run; then the test, add and subtract of [`Slice::next()`](slice.md#Slice.next).
 
-[lib/std/deque.cove:168](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L168)
+[lib/std/deque.cove:177](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L177)
 
 ## <a id="Deque"></a>`Deque`
 
@@ -91,11 +91,11 @@ its fields are private.
 
 Impls: [`impl<T> Deque<T>`](#impl-T-Deque-T).
 
-[lib/std/deque.cove:184](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L184)
+[lib/std/deque.cove:193](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L193)
 
 ## <a id="impl-T-Deque-T"></a>`impl<T> Deque<T>`
 
-[lib/std/deque.cove:192](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L192)
+[lib/std/deque.cove:201](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L201)
 
 ### <a id="Deque.make"></a>`Deque::make`
 
@@ -113,9 +113,10 @@ Returns:
 
 - `Self`: the empty deque.
 
-It costs a copy and a few stores.
+Cost:  
+A copy and a few stores.
 
-[lib/std/deque.cove:204](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L204)
+[lib/std/deque.cove:214](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L214)
 
 ### <a id="Deque.len"></a>`Deque::len`
 
@@ -129,9 +130,10 @@ Returns:
 
 - `size_t`: the length.
 
-It costs a read of the length.
+Cost:  
+A read of the length.
 
-[lib/std/deque.cove:216](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L216)
+[lib/std/deque.cove:227](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L227)
 
 ### <a id="Deque.capacity"></a>`Deque::capacity`
 
@@ -145,9 +147,10 @@ Returns:
 
 - `size_t`: the capacity: 0, or a power of two.
 
-It costs a read of the capacity.
+Cost:  
+A read of the capacity.
 
-[lib/std/deque.cove:228](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L228)
+[lib/std/deque.cove:240](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L240)
 
 ### <a id="Deque.at"></a>`Deque::at`
 
@@ -165,9 +168,10 @@ Returns:
 
 - `const T *`: the element's address.
 
-It costs an add, a mask and an address computation; debug builds add a compare.
+Cost:  
+An add, a mask and an address computation; debug builds add a compare.
 
-[lib/std/deque.cove:243](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L243)
+[lib/std/deque.cove:256](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L256)
 
 ### <a id="Deque.at_mut"></a>`Deque::at_mut`
 
@@ -185,9 +189,10 @@ Returns:
 
 - `T *`: the element's address.
 
-It costs as much as [`at()`](#Deque.at).
+Cost:  
+As much as [`at()`](#Deque.at).
 
-[lib/std/deque.cove:260](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L260)
+[lib/std/deque.cove:274](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L274)
 
 ### <a id="Deque.reserve"></a>`Deque::reserve`
 
@@ -205,9 +210,10 @@ Returns:
 
 - [`Error`](error.md#Error): the failure to grow, with the deque unchanged.
 
-It costs a compare, and when it grows, as much as a push.
+Cost:  
+A compare, and when it grows, as much as a push.
 
-[lib/std/deque.cove:277](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L277)
+[lib/std/deque.cove:292](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L292)
 
 ### <a id="Deque.push_back"></a>`Deque::push_back`
 
@@ -225,10 +231,11 @@ Returns:
 
 - [`Error`](error.md#Error): the failure to grow, with the deque unchanged.
 
-It costs a compare, a store and two field updates; when full, a call of the growth function: the allocator's
-`resize`, then a copy of the shorter run if the elements wrap.
+Cost:  
+A compare, a store and two field updates; when full, a call of the growth function: the allocator's `resize`,
+then a copy of the shorter run if the elements wrap.
 
-[lib/std/deque.cove:308](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L308)
+[lib/std/deque.cove:324](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L324)
 
 ### <a id="Deque.push_front"></a>`Deque::push_front`
 
@@ -246,9 +253,10 @@ Returns:
 
 - [`Error`](error.md#Error): the failure to grow, with the deque unchanged.
 
-It costs as much as [`push_back()`](#Deque.push_back).
+Cost:  
+As much as [`push_back()`](#Deque.push_back).
 
-[lib/std/deque.cove:334](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L334)
+[lib/std/deque.cove:351](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L351)
 
 ### <a id="Deque.pop_back"></a>`Deque::pop_back`
 
@@ -263,9 +271,10 @@ Returns:
 - `T`: the element, or a zero-initialized `T` when empty.
 - `bool`: true, or false when empty.
 
-It costs a compare, a load and two field updates.
+Cost:  
+A compare, a load and two field updates.
 
-[lib/std/deque.cove:359](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L359)
+[lib/std/deque.cove:377](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L377)
 
 ### <a id="Deque.pop_front"></a>`Deque::pop_front`
 
@@ -280,9 +289,10 @@ Returns:
 - `T`: the element, or a zero-initialized `T` when empty.
 - `bool`: true, or false when empty.
 
-It costs as much as [`pop_back()`](#Deque.pop_back).
+Cost:  
+As much as [`pop_back()`](#Deque.pop_back).
 
-[lib/std/deque.cove:380](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L380)
+[lib/std/deque.cove:399](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L399)
 
 ### <a id="Deque.runs"></a>`Deque::runs`
 
@@ -297,9 +307,10 @@ Returns:
 - `size_t`: the front run's, from the front element to the end of the block.
 - `size_t`: the back run's, after it, from the start of the block.
 
-It costs a few compares and subtractions.
+Cost:  
+A few compares and subtractions.
 
-[lib/std/deque.cove:403](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L403)
+[lib/std/deque.cove:423](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L423)
 
 ### <a id="Deque.as_slices"></a>`Deque::as_slices`
 
@@ -314,9 +325,10 @@ Returns:
 - `Slice<const T>`: the first run, from the front element.
 - `Slice<const T>`: the second run, empty unless the elements wrap, from the start of the block.
 
-It costs as much as [`runs()`](#Deque.runs).
+Cost:  
+As much as [`runs()`](#Deque.runs).
 
-[lib/std/deque.cove:418](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L418)
+[lib/std/deque.cove:439](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L439)
 
 ### <a id="Deque.as_slices_mut"></a>`Deque::as_slices_mut`
 
@@ -331,9 +343,10 @@ Returns:
 - `Slice<T>`: the first run, from the front element.
 - `Slice<T>`: the second run, empty unless the elements wrap.
 
-It costs as much as [`runs()`](#Deque.runs).
+Cost:  
+As much as [`runs()`](#Deque.runs).
 
-[lib/std/deque.cove:434](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L434)
+[lib/std/deque.cove:456](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L456)
 
 ### <a id="Deque.iter"></a>`Deque::iter`
 
@@ -347,9 +360,10 @@ Returns:
 
 - `Iter<const T>`: the walk, whose `next()` gives each element's address, then null.
 
-It costs as much as [`runs()`](#Deque.runs).
+Cost:  
+As much as [`runs()`](#Deque.runs).
 
-[lib/std/deque.cove:449](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L449)
+[lib/std/deque.cove:472](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L472)
 
 ### <a id="Deque.iter_mut"></a>`Deque::iter_mut`
 
@@ -363,9 +377,10 @@ Returns:
 
 - `Iter<T>`: the walk.
 
-It costs as much as [`runs()`](#Deque.runs).
+Cost:  
+As much as [`runs()`](#Deque.runs).
 
-[lib/std/deque.cove:463](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L463)
+[lib/std/deque.cove:487](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L487)
 
 ### <a id="Deque.make_contiguous"></a>`Deque::make_contiguous`
 
@@ -373,17 +388,17 @@ It costs as much as [`runs()`](#Deque.runs).
 Slice<T> make_contiguous()
 ```
 
-Moves the elements so that they are one run, in order, without allocating, in O([`len()`](#Deque.len)); nothing moves when they
-already are.
+Moves the elements so that they are one run, in order; nothing moves when they already are.
 
 Returns:
 
 - `Slice<T>`: the run, writable.
 
-It costs nothing if the elements are one run; else two `memcpy` or `memmove` calls, or one and a byte swap over
-the elements when fewer slots are free than either run holds.
+Cost:  
+O([`len()`](#Deque.len)), without allocating. Nothing if the elements are one run; else two `memcpy` or `memmove` calls, or one
+and a byte swap over the elements when fewer slots are free than either run holds.
 
-[lib/std/deque.cove:479](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L479)
+[lib/std/deque.cove:503](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L503)
 
 ### <a id="Deque.clear"></a>`Deque::clear`
 
@@ -391,9 +406,12 @@ the elements when fewer slots are free than either run holds.
 void clear()
 ```
 
-Empties the deque, keeping its capacity. It costs two stores.
+Empties the deque, keeping its capacity.
 
-[lib/std/deque.cove:508](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L508)
+Cost:  
+Two stores.
+
+[lib/std/deque.cove:537](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L537)
 
 ### <a id="Deque.free"></a>`Deque::free`
 
@@ -403,6 +421,7 @@ void free()
 
 Gives the block back to the allocator and leaves the deque empty and reusable; a second free does nothing.
 
-It costs [`Allocator::free`](mem.md#Allocator.free), then four stores.
+Cost:  
+[`Allocator::free`](mem.md#Allocator.free), then four stores.
 
-[lib/std/deque.cove:518](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L518)
+[lib/std/deque.cove:548](https://github.com/jimka/covelang/blob/main/lib/std/deque.cove#L548)

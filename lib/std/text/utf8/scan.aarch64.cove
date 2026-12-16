@@ -34,6 +34,10 @@ export { size_t, Str, portable::count };
  * - `uint8x16_t`: per byte of `input`, the bits the three tables share for it and its predecessor, xored with `0x80`
  *   where it is the second or third byte after a 3- or 4-byte lead and so must continue a sequence. All 0 when every
  *   sequence that ends in `input` is valid so far.
+ *
+ * Cost:
+ * Three table loads, three table lookups, three byte extracts, two shifts, two saturating subtracts, four ands, an or
+ * and an xor, each on a 16-byte register.
  */
 static inline uint8x16_t check(uint8x16_t input, uint8x16_t prev) {
     uint8x16_t prev1 = vextq_u8(prev, input, 15);    // 15: each byte's predecessor
@@ -62,6 +66,11 @@ static inline uint8x16_t check(uint8x16_t input, uint8x16_t prev) {
  * Returns:
  * - `size_t`: the length of the prefix of `s` that Keiser–Lemire finds valid in whole 64-byte blocks, moved back to a
  *   character boundary: up to the first block with an error, else up to the last whole block.
+ *
+ * Cost:
+ * O(n) in the bytes it accepts: per 64-byte block, four 16-byte loads, three ors and a `vmaxvq_u8`; a block not all
+ * ASCII adds four `check`s, three ors and a `vmaxvq_u8`; an ASCII block after one that was not adds
+ * `portable::boundary`. Then `portable::boundary` once.
  */
 size_t _blocks(Str s) {
     const uint8_t *p = (const uint8_t *)s.data;
@@ -109,6 +118,12 @@ size_t _blocks(Str s) {
  *
  * Returns:
  * - `size_t`: the length of the prefix. It may stop early anywhere, at 0 too; `utf8::validate` decodes from there.
+ *
+ * Cost:
+ * A compare of the length; from 64 bytes, Keiser–Lemire's validation of the whole 64-byte blocks in Neon: per block,
+ * four 16-byte loads, three ors and a `vmaxvq_u8`, and for a block not all ASCII four checks, three ors and a
+ * `vmaxvq_u8` more, and `portable::boundary` after an ASCII block that follows one that was not and once after the
+ * blocks; then what `portable::valid_prefix` costs on the rest.
  */
 inline size_t valid_prefix(Str s) {
     // 64: _blocks reads whole blocks, and a shorter text costs only this comparison.

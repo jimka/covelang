@@ -98,7 +98,8 @@ static typeof(getpid()) main_process;
  * Parameters:
  * - `...`: `f`, a function's name, `T::m` for a method, then `fake`, a function of `f`'s type.
  *
- * It costs a hook test per call of a mocked function, in debug test builds only.
+ * Cost:
+ * A hook test per call of a mocked function, in debug test builds only.
  */
 void mock(...);
 
@@ -107,6 +108,9 @@ void mock(...);
  *
  * Parameters:
  * - `...`: `f`, the mocked function's name.
+ *
+ * Cost:
+ * One store, of null to `f`'s hook; under `--release`, what `skip` costs.
  */
 void unmock(...);
 
@@ -119,6 +123,10 @@ void unmock(...);
  *
  * Returns:
  * - `bool`: true when the lengths and the bytes are the same.
+ *
+ * Cost:
+ * A compare of the lengths; when they match and are not 0, C's `memcmp` of `a.len` bytes, whose cost the C library
+ * decides.
  */
 static bool same_bytes(Str a, Str b) {
     return a.len == b.len && (a.len == 0 || memcmp(a.data, b.data, a.len) == 0);
@@ -130,6 +138,9 @@ static bool same_bytes(Str a, Str b) {
  *
  * Parameters:
  * - `line`: one or more whole records.
+ *
+ * Cost:
+ * A test; under cove's runner, C's `fwrite` of `line`'s bytes, whose cost the C library and the kernel decide.
  */
 static void record(Str line) {
     if (results != nullptr) {
@@ -137,7 +148,12 @@ static void record(Str line) {
     }
 }
 
-/** Counts a failed check, which waits to be printed, and records the first of this process; for the checks. */
+/**
+ * Counts a failed check, which waits to be printed, and records the first of this process; for the checks.
+ *
+ * Cost:
+ * A store, an atomic increment and a compare; the process's first failure adds what `record` costs.
+ */
 [[gnu::cold]] void _count_failure() {
     unreported = true;
 
@@ -156,6 +172,11 @@ static void record(Str line) {
  * - `file`: the call's file.
  * - `line`: the call's line.
  * - `text`: the call's text.
+ *
+ * Cost:
+ * C's `fflush` of `stdout`; for a failure no report printed yet, one to four `fprintf`s to `stderr` and, after a
+ * failed `succeeded`, what `error::message` costs; for `FATAL`, `_Exit`. The C library decides the costs of `fflush`,
+ * `fprintf` and `_Exit`.
  */
 [[gnu::cold, gnu::noinline]] void _print_failure(Outcome outcome, const char *file, int line, const char *text) {
     fflush(stdout);
@@ -194,6 +215,11 @@ static void record(Str line) {
  *
  * Returns:
  * - `Outcome`: `outcome`.
+ *
+ * Cost:
+ * A compare. An outcome other than `PASSED` adds C's `fflush` of `stdout`; for a failure no report printed yet, one
+ * to four `fprintf`s to `stderr` and, after a failed `succeeded`, what `error::message` costs; for `FATAL`, `_Exit`.
+ * The C library decides the costs of `fflush`, `fprintf` and `_Exit`.
  */
 [[discardable]] inline Outcome report(Outcome outcome, const char *file, int line, const char *text) {
     if (outcome != PASSED) {
@@ -212,6 +238,7 @@ static void record(Str line) {
  * Returns:
  * - `Outcome`: `PASSED`, or `FAILED`.
  *
+ * Cost:
  * A pass costs one branch.
  */
 [[discardable]] inline Outcome check(bool ok) {
@@ -233,6 +260,7 @@ static void record(Str line) {
  * Returns:
  * - `Outcome`: `PASSED`, or `FATAL`, which stops the test.
  *
+ * Cost:
  * A pass costs one branch.
  */
 [[discardable]] inline Outcome require(bool ok) {
@@ -256,6 +284,7 @@ static void record(Str line) {
  * Returns:
  * - `Outcome`: `PASSED`, or `FAILED`.
  *
+ * Cost:
  * A pass costs a call.
  */
 [[discardable, gnu::format(printf, 2, 3)]] Outcome checkf(bool ok, const char *format, ...args) {
@@ -278,6 +307,7 @@ static void record(Str line) {
  * Returns:
  * - `Outcome`: `PASSED`, or `FATAL`, which stops the test.
  *
+ * Cost:
  * A pass costs a call.
  */
 [[discardable]] Outcome succeeded(Error e) {
@@ -324,6 +354,9 @@ trait Show {
      * Parameters:
      * - `out`: an array of `size` bytes, which takes the text.
      * - `size`: the array's size.
+     *
+     * Cost:
+     * An impl's own. std's impls each cost one `snprintf`, whose cost the C library decides.
      */
     void show_value(char *out, size_t size) const;
 }
@@ -444,6 +477,9 @@ impl Show for const void * {
  * Parameters:
  * - `got`: the value the test got, as text.
  * - `expected`: the value it expects, as text.
+ *
+ * Cost:
+ * C's `snprintf` of both texts into the details, whose cost the C library decides, then what `_count_failure` costs.
  */
 [[gnu::cold]] void _unequal(const char *got, const char *expected) {
     snprintf(details, sizeof(details), "       got: %s\n  expected: %s", got, expected);
@@ -456,6 +492,9 @@ impl Show for const void * {
  * Parameters:
  * - `got`: the value the test got.
  * - `expected`: the value it expects.
+ *
+ * Cost:
+ * Two calls of `T`'s `show_value`, whose cost its impl decides, then what `_unequal` costs.
  */
 [[gnu::cold, gnu::noinline]] void _unequal_values<T: Show>(T got, T expected) {
     char shown_got[SHOWN_MAX];
@@ -476,6 +515,7 @@ impl Show for const void * {
  * Returns:
  * - `Outcome`: `PASSED`, or `FAILED`.
  *
+ * Cost:
  * A pass costs a call, inline where the C compiler chooses; the printing is out of line.
  */
 [[discardable]] Outcome equal<T: ops::Eq + Show>([[exact]] T got, [[exact]] T expected) {
@@ -494,6 +534,9 @@ impl Show for const void * {
  * Parameters:
  * - `out`: an array of `SHOWN_MAX` bytes, which takes them.
  * - `text`: the text.
+ *
+ * Cost:
+ * A compare, then C's `snprintf` of at most `QUOTED_MAX` bytes of `text`, whose cost the C library decides.
  */
 static void quote(char *out, Str text) {
     int shown = text.len < QUOTED_MAX ? (int)text.len : QUOTED_MAX;
@@ -511,6 +554,7 @@ static void quote(char *out, Str text) {
  * Returns:
  * - `Outcome`: `PASSED`, or `FAILED`.
  *
+ * Cost:
  * A pass costs a call.
  */
 [[discardable]] Outcome equal_text([[exact]] Str got, [[exact]] Str expected) {
@@ -537,6 +581,7 @@ static void quote(char *out, Str text) {
  * Returns:
  * - `Outcome`: `PASSED`, or `FAILED`.
  *
+ * Cost:
  * A pass costs a call.
  */
 [[discardable]] Outcome equal_c_text([[exact]] const char *got, [[exact]] const char *expected) {
@@ -561,6 +606,9 @@ static void quote(char *out, Str text) {
  *
  * Returns:
  * - `T`: `x`, which the optimizer cannot see.
+ *
+ * Cost:
+ * A volatile store and a volatile load.
  */
 T opaque<T>(T x) {
     volatile T hidden = x;
@@ -573,6 +621,9 @@ T opaque<T>(T x) {
  *
  * Returns:
  * - `bool`: true, or false with `NDEBUG`.
+ *
+ * Cost:
+ * None: an inline function that returns a constant.
  */
 inline bool debug_checks() {
 #ifdef NDEBUG
@@ -588,6 +639,10 @@ inline bool debug_checks() {
  *
  * Parameters:
  * - `reason`: why the test cannot be judged.
+ *
+ * Cost:
+ * C's `snprintf`, `fflush` of `stdout` and `fprintf` to `stderr`, what `record` costs, then C's `_Exit`. The C library
+ * decides the costs of its functions.
  */
 [[noreturn]] static void misused(const char *reason) {
     char line[RECORD_MAX];
@@ -606,6 +661,13 @@ inline bool debug_checks() {
  *
  * Parameters:
  * - `text`: the text the abort prints; `""` accepts any abort. A text over 256 bytes fails the test with that reason.
+ *
+ * Cost:
+ * C's `fflush` of `stdout`, a store and a compare. Under cove's runner, also C's `getpid`, and in the test's own
+ * process `fflush` of every stream, `fileno`, `fstat`, `lseek`, `snprintf`, a `memcpy` of `text`'s bytes and an
+ * `fwrite` of a line to the results file. A misuse, such as a text over 256 bytes, adds `snprintf`, `fflush` of
+ * `stdout`, `fprintf` to `stderr`, an `fwrite` to the results file under cove's runner, then `_Exit`. The C library
+ * and the kernel decide the costs of their functions.
  */
 void expect_abort(Str text) {
     fflush(stdout);
@@ -657,6 +719,10 @@ void expect_abort(Str text) {
  *
  * Parameters:
  * - `reason`: why the test is skipped, printed with the report.
+ *
+ * Cost:
+ * C's `printf` and `fflush` of `stdout`; under cove's runner, an `fwrite` of a line to the results file; then C's
+ * `_Exit`. The C library and the kernel decide the costs of their functions.
  */
 [[noreturn]] void skip(const char *reason) {
     printf("skipped: %s\n", reason);
@@ -678,6 +744,13 @@ void expect_abort(Str text) {
  * Returns:
  * - `int`: the exit status: `EXIT_SUCCESS` when the test passed, `EXIT_FAILURE` when it failed, or 2, `getopt`'s
  *   status for misuse, when no test has the name given or the results file cannot be opened.
+ *
+ * Cost:
+ * O(n) in `count`: a `strcmp` per test until the name matches. For that test, a `strcmp` of `argv[2]` when `argc` is
+ * above 3, and under cove's runner `fopen` and `setvbuf` of the results file; then two `getpid`s, `setvbuf` of
+ * `stdout`, the test's function, whose cost the test decides, and, under cove's runner, an `fwrite` of a line to the
+ * results file. A name no test has gives an `fprintf` per test instead. The C library and the kernel decide the costs
+ * of their functions.
  */
 int run(int argc, char **argv, const Case *cases, size_t count) {
     for (size_t i = 0; argc > 1 && i < count; i++) {

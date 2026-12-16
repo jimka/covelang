@@ -37,7 +37,10 @@ Returns:
 
 - `int`: the descriptor; -1, with `errno` set, when it has none.
 
-[lib/std/posix/io.cove:35](https://github.com/jimka/covelang/blob/main/lib/std/posix/io.cove#L35)
+Cost:  
+C's `fileno`, whose cost the C library decides.
+
+[lib/std/posix/io.cove:38](https://github.com/jimka/covelang/blob/main/lib/std/posix/io.cove#L38)
 
 ## <a id="flockfile"></a>`flockfile`
 
@@ -51,7 +54,10 @@ Parameters:
 
 - `stream`: the stream to lock.
 
-[lib/std/posix/io.cove:43](https://github.com/jimka/covelang/blob/main/lib/std/posix/io.cove#L43)
+Cost:  
+C's `flockfile`, whose cost the C library decides; it waits while another thread holds the lock.
+
+[lib/std/posix/io.cove:49](https://github.com/jimka/covelang/blob/main/lib/std/posix/io.cove#L49)
 
 ## <a id="funlockfile"></a>`funlockfile`
 
@@ -65,4 +71,7 @@ Parameters:
 
 - `stream`: the stream to unlock.
 
-[lib/std/posix/io.cove:51](https://github.com/jimka/covelang/blob/main/lib/std/posix/io.cove#L51)
+Cost:  
+C's `funlockfile`, whose cost the C library decides.
+
+[lib/std/posix/io.cove:60](https://github.com/jimka/covelang/blob/main/lib/std/posix/io.cove#L60)
