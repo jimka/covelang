@@ -164,6 +164,7 @@ nav:
       - std/types.md
       - std/io.md
       - std/fs.md
+      - std/path.md
       - std/cli.md
       - std/time.md
       - std/ops.md

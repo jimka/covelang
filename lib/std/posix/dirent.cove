@@ -1,0 +1,32 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * `dirent.h`, one POSIX header, for reading directories: it passes on every name the header makes visible, such as
+ * `DIR`, `struct dirent`, `opendir`, `readdir`, `closedir` and the `DT_` kinds. The POSIX manuals describe them.
+ *
+ * Example:
+ * ```cove
+ * import std::posix::dirent;
+ *
+ * int count_entries(const char *path) {
+ *     DIR *dir = dirent::opendir(path);
+ *     int count = 0;
+ *
+ *     while (dir != nullptr && dirent::readdir(dir) != nullptr) {
+ *         count++;
+ *     }
+ *
+ *     return dir == nullptr || dirent::closedir(dir) != 0 ? -1 : count;
+ * }
+ * ```
+ *
+ * See: [the std::posix guide](https://covelang.org/std/posix/),
+ * [std::posix::dirent](https://covelang.org/api/std/posix/dirent/).
+ */
+
+import c "dirent.h";
+
+// Importers get every name its header makes visible here.
+export c "dirent.h";

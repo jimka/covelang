@@ -4,9 +4,9 @@
 
 /**
  * Files and the standard streams over `stdio.h`, as an API of its own: `File`, C's stream, whose methods write and read
- * `Str` text; `open_file`, `temp_file`, `printf`, `write` and `write_line`; and `FileWriter`, a buffered
- * `string::Writer` over a stream. Paths are `Str`, copied for C by `to_c_path`. Every function that can fail returns
- * its values, then an `Error`.
+ * `Str` text; `open_file`, `temp_file`, `printf`, `write` and `write_line`; `FileWriter`, a buffered
+ * `string::Writer` over a stream; and `Fd`, a descriptor. Paths are `Str`, copied for C by `to_c_path`. Every
+ * function that can fail returns its values, then an `Error`.
  *
  * Example:
  * ```cove
@@ -30,15 +30,15 @@
 // It passes on only the stdio.h names it lists. Text is a Str (std::string), written with its length; formats stay C
 // strings. Paths go to C through to_c_path, which copies one with a null byte into a PathBuffer. An Error (std::error)
 // is read from errno only when the C call failed. FileWriter drains its buffer with write(2) on the stream's
-// descriptor. Its functions are `inline`, all but the printfs, open_file and FileWriter's flush, _flush_and_write and
-// writer, so their calls can be inlined (spec 7.5).
+// descriptor. Its functions are `inline`, all but the printfs, open_file, FileWriter's flush, _flush_and_write and
+// writer, and Fd's two loops, so their calls can be inlined (spec 7.5).
 import std::libc::io { FILE, stdin, stdout, stderr, EOF, size_t, fileno, flockfile, funlockfile };
 import std::libc::assert;
 import std::libc::limits { INT_MAX };
 import std::libc::string as cstring;    // strlen, memchr and memcpy; `as`, since std::string binds `string`
 import std::error { Error };
 import std::libc::errno { ENAMETOOLONG, EINTR };
-import std::posix::unistd;            // write(2) and ssize_t; std::io's own write hides C's, so unistd::write
+import std::posix::unistd;            // read, write, close and ssize_t; io's write and Fd's close hide C's, so unistd::
 import std::string { Str, Writer, WriterFunctions };
 import std::slice { Slice };
 
@@ -413,6 +413,129 @@ static Error file_write(void *context, const char *data, size_t len) {
 
 /** A file writer's `Writer` table, which `writer()` points to. */
 static const WriterFunctions file_functions = { file_write };
+
+/**
+ * A file descriptor. The code that opened it, or received it as a result, owns it and closes it once with `close()`;
+ * a function that takes an `Fd` borrows it. It holds the descriptor plus one, so the zero `Fd`, `{}`, is no
+ * descriptor rather than standard input. `fs::open` makes one.
+ */
+struct Fd {
+    int _plus_one;    // the descriptor plus one; 0 for none
+}
+
+impl Fd {
+    /**
+     * The `Fd` of a C descriptor, which it does not check.
+     *
+     * Parameters:
+     * - `raw`: C's descriptor, or -1 for none.
+     *
+     * Returns:
+     * - `Self`: the `Fd`, which owns the descriptor as the caller did.
+     *
+     * Cost:
+     * An add.
+     */
+    static inline Self from_raw(int raw) {
+        return (Self){ raw + 1 };
+    }
+
+    /**
+     * C's descriptor, for a C call that takes one; this `Fd` still owns it.
+     *
+     * Returns:
+     * - `int`: the descriptor, or -1 for none.
+     *
+     * Cost:
+     * A subtract.
+     */
+    inline int raw() const {
+        return self._plus_one - 1;
+    }
+
+    /**
+     * Closes the descriptor, as C's `close` does. The descriptor is closed either way, as on Linux, so it is never
+     * closed twice.
+     *
+     * Returns:
+     * - `Error`: errno's `Error` when it fails, `EBADF` for no descriptor; or success.
+     *
+     * Cost:
+     * One `close` system call, whose cost the kernel decides.
+     */
+    inline Error close() const {
+        return unistd::close(self.raw()) != 0 ? error::from_errno() : (Error){};
+    }
+
+    /**
+     * Reads bytes until `size` of them or the end, as `File::read_bytes` does: a read that returns fewer bytes is
+     * repeated, as is one that `EINTR` interrupts.
+     *
+     * Parameters:
+     * - `buffer`: where the bytes go.
+     * - `size`: the most bytes to read; 0 makes no call.
+     *
+     * Returns:
+     * - `size_t`: the number read, less than `size` at end of file or on a read error.
+     * - `Error`: errno's `Error` for a read error only, else success.
+     *
+     * Cost:
+     * One `read` system call per short read, whose cost the kernel decides; one for a regular file that holds `size`
+     * bytes, and one more that finds the end when it holds fewer.
+     */
+    (size_t, Error) read_bytes(void *buffer, size_t size) const {
+        char *bytes = buffer;
+        size_t done = 0;
+
+        while (done < size) {
+            ssize_t n = unistd::read(self.raw(), bytes + done, size - done);
+
+            if (n > 0) {
+                done += (size_t)n;
+            } else if (n == 0) {
+                break;
+            } else if (errno != EINTR) {
+                return done, error::from_errno();
+            }
+        }
+
+        return done, (Error){};
+    }
+
+    /**
+     * Writes every byte, as `File::write_bytes` does: a write that takes fewer bytes is repeated with the rest, as is
+     * one that `EINTR` interrupts.
+     *
+     * Parameters:
+     * - `data`: the bytes.
+     * - `size`: the number of bytes at `data`; 0 makes no call.
+     *
+     * Returns:
+     * - `Error`: errno's `Error` when a write fails, `error::UNKNOWN` in `error::STD` when one takes no byte and
+     *   reports nothing, or success.
+     *
+     * Cost:
+     * One `write` system call per short write, whose cost the kernel decides; one when the kernel takes every byte.
+     */
+    [[discardable]] Error write_bytes(const void *data, size_t size) const {
+        const char *bytes = data;
+
+        while (size != 0) {
+            ssize_t n = unistd::write(self.raw(), bytes, size);
+
+            if (n > 0) {
+                bytes += n;
+                size -= (size_t)n;
+            } else if (n == 0) {
+                return (Error){ error::UNKNOWN, error::STD };
+            } else if (errno != EINTR) {
+                return error::from_errno();
+            }
+        }
+
+        return (Error){};
+    }
+}
 
 /**
  * Opens a file, close-on-exec, as `fopen` does. It is not `inline`, so the path's buffer is in its frame, not in each

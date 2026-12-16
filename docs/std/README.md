@@ -12,7 +12,9 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
   names for the common vector types.
 - [`std::io`](io.md), files and the standard streams, a readable API of its own over `stdio.h` that takes text as a
   `Str` and returns `std::error`'s `Error`, and `FileWriter`, many small writes through a buffer of the caller's.
-- [`std::fs`](fs.md), the file system by path: removing and renaming files.
+- [`std::fs`](fs.md), the file system by path: metadata, directories, whole files, descriptors, temporary files, and
+  removing and renaming.
+- [`std::path`](path.md), paths as text: splitting, joining and normalizing, with no system call.
 - [`std::cli`](cli.md), command-line arguments: `Args`, a walk over `main`'s `argv` that tells options from other
   arguments and takes their values.
 - [`std::time`](time.md), the monotonic clock and lengths of time: `Instant`, `Duration` in nanoseconds, and `sleep`.
@@ -91,7 +93,9 @@ public declaration of each module, with its signature, its doc comment and its c
   in heap order and has no `iter_mut()`, since a write could break its order. `Deque` gives a walk over its two runs,
   front to back. `OrderedMap` and `OrderedSet` walk in key order, and their `iter_from(k)` starts at the first key not
   less than `k`. A `BitSet`'s elements are integers with no address, so its walk's `next(&i)` writes each one to `i` and
-  returns true, then false: `size_t i; while (it.next(&i))`, and it has no `iter_mut()`. `Pool` has none.
+  returns true, then false: `size_t i; while (it.next(&i))`, and it has no `iter_mut()`. `Pool` has none. `fs::Dir` is
+  its own walk: `next(&entry)` writes each entry and returns true, then false, and `close()` gives a failure that ended
+  it.
 - Typed arrays: a function that takes or gives an array of `T` uses [`Slice<T>`](slice.md), or `Slice<const T>`
   when it only reads; bytes stay `const void *` and a size, and text stays `Str`. `std::sort`'s functions also keep a
   pointer and a length, for C arrays, and so do the simdutf binding's UTF-16 and UTF-32 functions, after simdutf's C
@@ -100,7 +104,9 @@ public declaration of each module, with its signature, its doc comment and its c
   std function that takes one accepts it ([std::string](string.md)).
 - Paths: a function that takes a path takes a `Str` and copies it with a null byte into an `io::PathBuffer` on its
   own stack for the C call, failing with `ENAMETOOLONG` at 4,096 bytes or more and with `error::INVALID_PATH` for a
-  path that holds a null byte ([std::io](io.md#paths)).
+  path that holds a null byte ([std::io](io.md#paths)). A path std gives back is a `String` the caller owns, from the
+  allocator passed in, or a `Str` view whose lifetime the function states, such as a directory entry's name until the
+  walk's next step.
 - A method that only reads its receiver is const (spec 3.1), so it works on a `const` value; one that passes `self` to
   a C function taking a pointer to non-const, as `std::io`'s do, is not.
 - A container's accessor that gives the address of its elements is const and returns a read-only pointer under the plain

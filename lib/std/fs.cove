@@ -3,34 +3,1052 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 /**
- * The file system by path: `remove` and `rename`. Paths are `Str`, passed to C through `io::to_c_path`, and every
- * function returns an `Error`.
+ * The file system by path: `metadata`, the directory walk `Dir`, `open` for an `io::Fd`, whole files by `read_file`
+ * and `write_file`, directories made and removed, the current directory, `absolute` and `canonical` paths, symbolic
+ * links, temporary files, `remove` and `rename`. Paths are `Str`, passed to C through `io::to_c_path`, and every
+ * function returns an `Error` last.
  *
  * Example:
  * ```cove
  * import std::fs;
  *
- * fs::Error publish_draft() {
- *     fs::Error e = fs::rename("notes.txt", "notes.bak");
+ * bool mentions(fs::Str path, fs::Str word) {
+ *     fs::String text, fs::Error e = fs::read_file(path);
+ *     defer text.free();
  *
- *     if (e.failed()) {
- *         return e;
- *     }
- *
- *     return fs::rename("draft.txt", "notes.txt");
+ *     return !e.failed() && text.as_str().contains(word);
  * }
  * ```
  *
  * See: [the std::fs guide](https://covelang.org/std/fs/), [std::fs](https://covelang.org/api/std/fs/).
  */
 
+// POSIX names come from the headers, through std::posix's modules, so each system's values hold; mkostemp, which
+// _DEFAULT_SOURCE leaves hidden, is declared below. Every descriptor opened here is close-on-exec.
 import std::error { Error };
-import std::string { Str };
-import std::io;                   // to_c_path and PathBuffer
-import std::libc::io as stdio;    // C's remove and rename, which fs's own names hide
+import std::string { Str, String };
+import std::mem { Allocator };
+import std::io;                         // to_c_path, PathBuffer, Fd and Mode
+import std::path;                       // is_absolute, normalize and _normalize_onto, for absolute and canonical
+import std::libc::io as stdio;          // C's remove and rename, which fs's own names hide
+import std::libc::errno;
+import std::libc::limits { PATH_MAX };
+import std::libc::stdint { uint64_t };
+import std::libc::stdlib;               // realpath, mkdtemp and getenv
+import std::libc::string as cstring;    // strlen, memchr and memcpy; `as`, since std::string binds `string`
+import std::posix::stat;                // fstatat, fstat and mkdir
+import std::posix::unistd;              // read, close, unlinkat, rmdir, getcwd, chdir and readlink
+import std::posix::fcntl;               // open, openat, the O_ flags and the AT_ constants
+import std::posix::dirent;              // DIR, readdir and the DT_ kinds
 
-// Importers get fs::Error, the result of every function, with its methods.
-export { Error };
+// Importers get fs::Error, the result of every function, with its methods, fs::Str, the type of every path, and
+// fs::String and fs::Fd, the paths, texts and descriptors functions give back.
+export { Error, Str, String, io::Fd };
+
+/**
+ * The C library's `mkostemp`: makes and opens a new file named by a pattern whose last six bytes, `XXXXXX`, it
+ * replaces.
+ *
+ * Parameters:
+ * - `pattern`: the path, ending in `XXXXXX`, which it rewrites into the new file's name.
+ * - `flags`: `open` flags to add, such as `O_CLOEXEC`.
+ *
+ * Returns:
+ * - `int`: the new file's descriptor, open for reading and writing; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * C's `mkostemp`, whose cost the C library and the kernel decide.
+ *
+ * A GNU extension, which glibc and musl have and which `_DEFAULT_SOURCE` leaves hidden, so it is declared here, as
+ * `std::string::search::portable` declares `memrchr`.
+ */
+[[export("mkostemp")]] int _mkostemp(char *pattern, int flags);
+
+static constexpr size_t PROBE_SIZE = 32;    // read_file's read past an exact reservation, Rust's PROBE_SIZE
+
+/**
+ * The kind of a file, as `metadata` and a `Dir` entry report it. The values are `dirent.h`'s `DT_` constants, so an
+ * entry's kind is `readdir`'s as it is.
+ */
+enum Kind {
+    FIFO = DT_FIFO,            // a named pipe
+    CHAR_DEVICE = DT_CHR,      // a character device, such as a terminal
+    DIRECTORY = DT_DIR,        // a directory
+    BLOCK_DEVICE = DT_BLK,     // a block device, such as a disk
+    REGULAR = DT_REG,          // a regular file
+    SYMLINK = DT_LNK,          // a symbolic link
+    SOCKET = DT_SOCK,          // a socket
+}
+
+/**
+ * A file's metadata, as `metadata` reads it. The zero value, `{}`, is what a failed call gives. The device and the
+ * inode together name one file, whatever path reaches it.
+ */
+struct Metadata {
+    uint64_t size;      // the size in bytes
+    uint64_t device;    // the device that holds the file
+    uint64_t inode;     // the file's number on its device
+    Kind kind;          // the file's kind
+}
+
+impl Metadata {
+    /**
+     * Whether two metadata name the same file, by device and inode, as C++'s `equivalent` decides: a hard link and its
+     * file are the same file.
+     *
+     * Parameters:
+     * - `other`: the other file's metadata; both from calls that succeeded.
+     *
+     * Returns:
+     * - `bool`: true when the devices and the inodes are equal.
+     *
+     * Cost:
+     * Two compares.
+     */
+    inline bool is_same_file(const Metadata *other) const {
+        return self.device == other.device && self.inode == other.inode;
+    }
+}
+
+/**
+ * Reads a file's metadata by `fstatat`, relative to a directory's descriptor.
+ *
+ * Parameters:
+ * - `dir`: the directory's descriptor, or `AT_FDCWD` for the current directory.
+ * - `name`: the file's path, relative to `dir`.
+ * - `flags`: `fstatat`'s flags: 0 follows a symbolic link, `AT_SYMLINK_NOFOLLOW` reads the link itself.
+ *
+ * Returns:
+ * - `Metadata`: the file's metadata; zero on failure.
+ * - `Error`: errno's `Error` when `fstatat` fails, or success.
+ *
+ * Cost:
+ * One `fstatat` system call, whose cost the kernel decides.
+ */
+static (Metadata, Error) metadata_at(int dir, const char *name, int flags) {
+    struct stat info = {};
+
+    if (stat::fstatat(dir, name, &info, flags) != 0) {
+        return (Metadata){}, error::from_errno();
+    }
+
+    Metadata data = {
+        .size = (uint64_t)info.st_size,
+        .device = (uint64_t)info.st_dev,
+        .inode = (uint64_t)info.st_ino,
+        .kind = (Kind)IFTODT(info.st_mode),    // dirent.h's map from st_mode's file type to d_type's
+    };
+
+    return data, (Error){};
+}
+
+/**
+ * Reads a file's metadata, following symbolic links. There is no `exists`: a missing file is the `Error` `ENOENT`.
+ *
+ * Parameters:
+ * - `path`: the file's path.
+ *
+ * Returns:
+ * - `Metadata`: the file's size, device, inode and kind; zero on failure.
+ * - `Error`: `to_c_path`'s failures, or errno's `Error` when `fstatat` fails, `ENOENT` for a path that does not
+ *   exist; or success.
+ *
+ * Cost:
+ * O(n) in `path`'s bytes, for `to_c_path`'s `memchr` and `memcpy`; then one `fstatat` system call, whose cost the
+ * kernel decides.
+ */
+(Metadata, Error) metadata(Str path) {
+    io::PathBuffer name;
+    const char *c_name, Error e = io::to_c_path(path, &name);
+
+    if (e.failed()) {
+        return (Metadata){}, e;
+    }
+
+    return metadata_at(AT_FDCWD, c_name, 0);
+}
+
+/** One entry of a directory, as `Dir::next` writes it. */
+struct Entry {
+    Str name;     // the entry's name, valid until the walk's next step or `close`; a null byte follows it
+    Kind kind;    // its kind; a symbolic link is `SYMLINK`, not followed
+}
+
+/**
+ * A walk over one directory's entries, from `open_dir`, in the order the system lists them, `.` and `..` left out.
+ * It is its own walk: `next` writes each entry. A failure ends the walk and stays until `close`, which returns it, so
+ * one check after the loop covers the whole walk. Its owner calls `close` once.
+ */
+struct Dir {
+    DIR *_dir;       // the C library's directory stream, open until `close`
+    Error _error;    // the failure that ended the walk, or success
+}
+
+impl Dir {
+    /**
+     * Writes the next entry, with its kind from `readdir`, or from `fstatat` without following links where the file
+     * system leaves the kind unknown. An entry gone before that `fstatat` is skipped.
+     *
+     * Parameters:
+     * - `out`: where the entry goes; left alone at the end.
+     *
+     * Returns:
+     * - `bool`: true when an entry was written; false after the last, or once the walk has failed, which `close`
+     *   then reports.
+     *
+     * Cost:
+     * One `readdir` per entry, which reads many entries per `getdents64` system call, and one `fstatat` more for an
+     * entry whose kind `readdir` leaves unknown; the C library and the kernel decide their cost.
+     */
+    bool next(Entry *out) {
+        while (!self._error.failed()) {
+            errno = 0;    // readdir leaves it unchanged at the end and sets it on a failure
+            struct dirent *entry = dirent::readdir(self._dir);
+
+            if (entry == nullptr) {
+                self._error = errno != 0 ? error::from_errno() : (Error){};
+
+                return false;
+            }
+
+            const char *name = entry.d_name;
+
+            if (name[0] == '.' && (name[1] == '\0' || (name[1] == '.' && name[2] == '\0'))) {
+                continue;
+            }
+
+            Kind kind = (Kind)entry.d_type;
+
+            if (entry.d_type == DT_UNKNOWN) {
+                Metadata info, Error e = metadata_at(dirent::dirfd(self._dir), name, AT_SYMLINK_NOFOLLOW);
+
+                if (e.is(ENOENT, error::ERRNO)) {    // removed since readdir listed it
+                    continue;
+                }
+
+                self._error = e;
+                kind = info.kind;
+            }
+
+            if (!self._error.failed()) {
+                *out = (Entry){ name.to_str(), kind };
+
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Ends the walk and closes its directory, as C's `closedir` does.
+     *
+     * Returns:
+     * - `Error`: the failure that ended the walk, else errno's `Error` when `closedir` fails, else success.
+     *
+     * Cost:
+     * C's `closedir`, whose cost the C library and the kernel decide.
+     */
+    Error close() const {
+        int closed = dirent::closedir(self._dir);
+
+        if (self._error.failed()) {
+            return self._error;
+        }
+
+        return closed != 0 ? error::from_errno() : (Error){};
+    }
+}
+
+/**
+ * Opens a directory for a walk over its entries, as C's `opendir` does, close-on-exec as glibc's and musl's open it.
+ *
+ * Parameters:
+ * - `path`: the directory's path.
+ *
+ * Returns:
+ * - `Dir`: the walk, which the caller closes; zero on failure.
+ * - `Error`: `to_c_path`'s failures, or errno's `Error` when `opendir` fails, such as `ENOTDIR` for a file; or
+ *   success.
+ *
+ * Cost:
+ * O(n) in `path`'s bytes, for `to_c_path`'s `memchr` and `memcpy`; then C's `opendir`, whose cost the C library and
+ * the kernel decide.
+ */
+(Dir, Error) open_dir(Str path) {
+    io::PathBuffer name;
+    const char *c_name, Error e = io::to_c_path(path, &name);
+
+    if (e.failed()) {
+        return (Dir){}, e;
+    }
+
+    DIR *dir = dirent::opendir(c_name);
+
+    return (Dir){ dir, (Error){} }, dir == nullptr ? error::from_errno() : (Error){};
+}
+
+/**
+ * Opens a file as a descriptor, close-on-exec, with the `open` flags of `mode`'s `fopen` mode, as POSIX maps them. A
+ * file it creates gets read and write permission for all, less the umask, as `fopen` gives it.
+ *
+ * Parameters:
+ * - `path`: the file's path.
+ * - `mode`: how to open it, as for `io::open_file`; a `_BINARY` mode is its twin.
+ *
+ * Returns:
+ * - `io::Fd`: the descriptor, which the caller closes; zero on failure.
+ * - `Error`: `to_c_path`'s failures, or errno's `Error` when `open` fails; or success.
+ *
+ * Cost:
+ * O(n) in `path`'s bytes, for `to_c_path`'s `memchr` and `memcpy`; then one `open` system call, whose cost the
+ * kernel decides.
+ */
+(io::Fd, Error) open(Str path, io::Mode mode) {
+    static const int flags[] = {
+        [io::READ] = O_RDONLY | O_CLOEXEC,
+        [io::WRITE] = O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC,
+        [io::APPEND] = O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC,
+        [io::READ_UPDATE] = O_RDWR | O_CLOEXEC,
+        [io::WRITE_UPDATE] = O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC,
+        [io::APPEND_UPDATE] = O_RDWR | O_CREAT | O_APPEND | O_CLOEXEC,
+        [io::READ_BINARY] = O_RDONLY | O_CLOEXEC,
+        [io::WRITE_BINARY] = O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC,
+        [io::APPEND_BINARY] = O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC,
+        [io::READ_UPDATE_BINARY] = O_RDWR | O_CLOEXEC,
+        [io::WRITE_UPDATE_BINARY] = O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC,
+        [io::APPEND_UPDATE_BINARY] = O_RDWR | O_CREAT | O_APPEND | O_CLOEXEC,
+    };
+
+    io::PathBuffer name;
+    const char *c_name, Error e = io::to_c_path(path, &name);
+
+    if (e.failed()) {
+        return (io::Fd){}, e;
+    }
+
+    int fd = fcntl::open(c_name, flags[mode], 0666);    // read and write for all, less the umask, as fopen creates
+
+    return io::Fd::from_raw(fd), fd < 0 ? error::from_errno() : (Error){};
+}
+
+/**
+ * Reads the rest of a descriptor's file into a string: it reserves the size `fstat` reports, fills it, then reads up
+ * to `PROBE_SIZE` bytes into a stack array to tell whether the file ended. Only when it did not does the string grow,
+ * doubling, as for a pipe, whose size `fstat` reports as 0.
+ *
+ * Parameters:
+ * - `fd`: the descriptor, borrowed.
+ * - `text`: the string the bytes are appended to; empty.
+ *
+ * Returns:
+ * - `Error`: errno's `Error` when `fstat` or a read fails, `OUT_OF_MEMORY` when the string cannot grow; or success.
+ *
+ * Cost:
+ * One `fstat`, one exact allocation for a regular file past 22 bytes, and two `read` system calls when the file
+ * holds what `fstat` reported; a file that grows costs a `read` per short read and a doubling per full string.
+ */
+static Error read_rest(io::Fd fd, String *text) {
+    struct stat info = {};
+
+    if (stat::fstat(fd.raw(), &info) != 0) {
+        return error::from_errno();
+    }
+
+    Error e = text.reserve((size_t)info.st_size);
+
+    while (!e.failed()) {
+        size_t len = text.len();
+        size_t room = text.capacity() - len;
+
+        if (room == 0) {    // full: grow only when the probe finds more bytes
+            char probe[PROBE_SIZE];
+            size_t n, Error read_e = fd.read_bytes(probe, sizeof probe);
+
+            if (read_e.failed() || n == 0) {
+                return read_e;
+            }
+
+            e = text.append((Str){ probe, n });
+        } else {
+            size_t n, Error read_e = fd.read_bytes(text.data_mut() + len, room);
+            text.set_len(len + n);
+
+            if (read_e.failed() || n < room) {
+                return read_e;
+            }
+        }
+    }
+
+    return e;
+}
+
+/**
+ * Reads a whole file into a new string. A regular file is read with one exact allocation; a file whose size the
+ * system does not report, such as a pipe behind `/dev/fd/N`, grows its string by doubling.
+ *
+ * Parameters:
+ * - `path`: the file's path.
+ * - `alloc`: the allocator, null, its default, meaning `mem::heap`.
+ *
+ * Returns:
+ * - `String`: the file's bytes; empty and holding no block on failure.
+ * - `Error`: `open`'s failures, errno's `Error` when a read fails, `OUT_OF_MEMORY` when the string cannot grow; or
+ *   success.
+ *
+ * Cost:
+ * What `open` costs, one `fstat`, two `read` system calls and one `close` for a regular file, with one exact
+ * allocation past 22 bytes; the kernel decides the system calls' cost.
+ */
+(String, Error) read_file(Str path, const Allocator *alloc = nullptr) {
+    String text = String::make(alloc);
+    io::Fd fd, Error e = open(path, io::READ);
+
+    if (e.failed()) {
+        return text, e;
+    }
+
+    e = read_rest(fd, &text);
+    (void)fd.close();    // a descriptor only read from loses nothing at close
+
+    if (e.failed()) {
+        text.free();
+    }
+
+    return text, e;
+}
+
+/**
+ * Writes a whole file: it creates or truncates the file, writes every byte and closes it.
+ *
+ * Parameters:
+ * - `path`: the file's path.
+ * - `bytes`: the file's new contents; may be empty.
+ *
+ * Returns:
+ * - `Error`: `open`'s failures, else the first failure of the writes, else the close's; or success.
+ *
+ * Cost:
+ * What `open` costs, one `write` system call per short write and one `close`, whose cost the kernel decides.
+ */
+Error write_file(Str path, Str bytes) {
+    io::Fd fd, Error e = open(path, io::WRITE);
+
+    if (e.failed()) {
+        return e;
+    }
+
+    Error written = fd.write_bytes(bytes.data, bytes.len);
+    Error closed = fd.close();
+
+    return written.failed() ? written : closed;
+}
+
+/**
+ * Makes a directory, as C's `mkdir` does, with read, write and search permission for all, less the umask.
+ *
+ * Parameters:
+ * - `path`: the new directory's path; its parent must exist.
+ *
+ * Returns:
+ * - `Error`: `to_c_path`'s failures, or errno's `Error` when `mkdir` fails, `EEXIST` when the path exists; or success.
+ *
+ * Cost:
+ * O(n) in `path`'s bytes, for `to_c_path`'s `memchr` and `memcpy`; then one `mkdir` system call, whose cost the
+ * kernel decides.
+ */
+Error create_dir(Str path) {
+    io::PathBuffer name;
+    const char *c_name, Error e = io::to_c_path(path, &name);
+
+    if (e.failed()) {
+        return e;
+    }
+
+    return stat::mkdir(c_name, 0777) != 0 ? error::from_errno() : (Error){};    // all, less the umask, as mkdir(1)
+}
+
+/**
+ * Makes a directory, or finds one already there, following links.
+ *
+ * Parameters:
+ * - `name`: the directory's path, as a C string.
+ *
+ * Returns:
+ * - `Error`: success when `mkdir` makes it or the path is a directory; else errno's `Error` from `mkdir`, `EEXIST`
+ *   for a path that is not a directory.
+ *
+ * Cost:
+ * One `mkdir` system call, and one `fstatat` when the path exists; the kernel decides their cost.
+ */
+static Error ensure_dir(const char *name) {
+    if (stat::mkdir(name, 0777) == 0) {    // all, less the umask, as mkdir(1)
+        return (Error){};
+    }
+
+    Error e = error::from_errno();
+
+    if (e.is(EEXIST, error::ERRNO)) {
+        Metadata info, Error found = metadata_at(AT_FDCWD, name, 0);
+
+        if (!found.failed() && info.kind == DIRECTORY) {
+            return (Error){};
+        }
+    }
+
+    return e;
+}
+
+/**
+ * The end of a path's parent part: where its last component's leading `/` start, after trailing `/` are skipped.
+ *
+ * Parameters:
+ * - `bytes`: the path.
+ * - `end`: the path's length.
+ *
+ * Returns:
+ * - `size_t`: the parent part's length; 0 when there is none, or when it is the root.
+ *
+ * Cost:
+ * O(n) in the bytes skipped: a compare per byte.
+ */
+static size_t parent_end(const char *bytes, size_t end) {
+    while (end > 0 && bytes[end - 1] == '/') {
+        end--;
+    }
+
+    while (end > 0 && bytes[end - 1] != '/') {
+        end--;
+    }
+
+    while (end > 0 && bytes[end - 1] == '/') {
+        end--;
+    }
+
+    return end;
+}
+
+/**
+ * Makes a directory and every missing parent of it, as `mkdir -p` does, and as Rust's `create_dir_all`: it tries the
+ * whole path first, then on `ENOENT` walks back to the deepest part that exists or can be made, then forward, making
+ * each. A part that exists counts only where it is a directory.
+ *
+ * Parameters:
+ * - `path`: the directory's path.
+ *
+ * Returns:
+ * - `Error`: `to_c_path`'s failures, or errno's `Error` from the `mkdir` that failed, such as `ENOTDIR` when a part
+ *   is a file and `EEXIST` when the whole path is; or success, also when the directory exists.
+ *
+ * Cost:
+ * O(n) in `path`'s bytes, for `to_c_path` and the walk; then one `mkdir` system call when the parent exists, and two
+ * per missing part more; one `fstatat` for a part that exists. The kernel decides their cost.
+ */
+Error create_dir_all(Str path) {
+    io::PathBuffer name;
+    const char *c_name, Error e = io::to_c_path(path, &name);
+
+    if (e.failed()) {
+        return e;
+    }
+
+    // Back: cut the last component off until a mkdir does more than find no parent. Each cut puts a null byte over a
+    // '/', which the walk forward puts back.
+    size_t end = path.len;
+
+    for (e = ensure_dir(c_name); e.is(ENOENT, error::ERRNO); e = ensure_dir(c_name)) {
+        end = parent_end(c_name, end);
+
+        if (end == 0) {
+            return e;
+        }
+
+        name._bytes[end] = '\0';
+    }
+
+    while (!e.failed() && end < path.len) {
+        name._bytes[end] = '/';
+        end += strlen(c_name + end);
+        e = ensure_dir(c_name);
+    }
+
+    return e;
+}
+
+/**
+ * Removes a file, a link or a whole tree relative to a directory's descriptor, never following a link, as Rust's
+ * `remove_dir_all` does. A directory is opened with `O_NOFOLLOW`, each entry removed relative to it by name, then the
+ * directory itself; a directory swapped for a link or a file since its kind was read fails to open with `ELOOP` or
+ * `ENOTDIR`, and is removed as a file, so what a link points to is never entered. An entry already gone is no
+ * failure.
+ *
+ * Parameters:
+ * - `dir`: the directory's descriptor, or `AT_FDCWD`.
+ * - `name`: the path to remove, relative to `dir`.
+ * - `kind`: its kind, read without following links.
+ *
+ * Returns:
+ * - `Error`: the first failure other than `ENOENT`, which stops the removal; or success.
+ *
+ * Cost:
+ * Per directory, an `openat`, `fdopendir`'s `fstat` and two `fcntl` calls, the walk's `readdir`s, `closedir` and an
+ * `unlinkat`; per other entry, one `unlinkat`. The C library and the kernel decide their cost. A level holds one open
+ * directory.
+ */
+static Error remove_at(int dir, const char *name, Kind kind) {
+    if (kind == DIRECTORY) {
+        int fd = fcntl::openat(dir, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+
+        if (fd >= 0) {
+            Dir entries = { dirent::fdopendir(fd), (Error){} };
+
+            if (entries._dir == nullptr) {
+                Error e = error::from_errno();
+                unistd::close(fd);    // the failure to report is fdopendir's
+
+                return e;
+            }
+
+            Error e = {};
+            Entry entry = {};
+
+            while (!e.failed() && entries.next(&entry)) {
+                e = remove_at(fd, entry.name.data, entry.kind);    // the name is d_name, which a null byte ends
+            }
+
+            Error closed = entries.close();    // closes fd too
+
+            if (e.failed() || closed.failed()) {
+                return e.failed() ? e : closed;
+            }
+
+            return unistd::unlinkat(dir, name, AT_REMOVEDIR) != 0 && errno != ENOENT ? error::from_errno() : (Error){};
+        }
+
+        if (errno != ELOOP && errno != ENOTDIR) {
+            return errno == ENOENT ? (Error){} : error::from_errno();
+        }
+    }
+
+    return unistd::unlinkat(dir, name, 0) != 0 && errno != ENOENT ? error::from_errno() : (Error){};
+}
+
+/**
+ * Removes a file, a symbolic link or a whole directory tree, never following a link: a link is removed, and what it
+ * points to stays. It works through directories' descriptors, so a directory swapped for a link during the removal
+ * is not entered. A tree deeper than the process's limit of open descriptors fails with `EMFILE`. A path ending in
+ * `/` must name a directory itself, as C's calls and Rust's `remove_dir_all` require of a file: `f/` for a regular
+ * file `f` and `l/` for any link `l` fail with `ENOTDIR` and remove nothing, where C and Rust would follow a link to a
+ * directory. A path whose last component is `.` or `..` is refused with `EINVAL` before any system call, as GNU `rm`
+ * refuses both and Go's `os.RemoveAll` a last `.`.
+ *
+ * Parameters:
+ * - `path`: the path to remove.
+ *
+ * Returns:
+ * - `Error`: `EINVAL` for a last component `.` or `..`, `to_c_path`'s failures, `ENOTDIR` for a path ending in `/`
+ *   that names no directory, or the first failure of a system call other than `ENOENT`, which stops the removal; or
+ *   success, also when `path` does not exist.
+ *
+ * Cost:
+ * O(n) in `path`'s bytes, for `to_c_path`; one `fstatat`; then per directory an `openat`, the C library's
+ * `fdopendir` with its `fstat` and two `fcntl` calls, its `readdir`s, `closedir` and an `unlinkat`, and per other
+ * entry one `unlinkat`. The C library and the kernel decide their cost.
+ */
+Error remove_all(Str path) {
+    Str last = path::file_name(path);
+
+    // The kernel resolves every component before a last `.` or `..`, links included, and that would empty the
+    // directory a link points to, or the path's parent; GNU rm refuses both, Go's os.RemoveAll a last `.`.
+    if (last.equals(".") || last.equals("..")) {
+        return (Error){ EINVAL, error::ERRNO };
+    }
+
+    // Without trailing '/', which would make the kernel follow a link named by path despite AT_SYMLINK_NOFOLLOW and
+    // O_NOFOLLOW; a trailing '/' still asks for a directory, as it does of C's calls.
+    Str entry = path::_trim_end(path);
+    bool dir_only = entry.len < path.len;
+    io::PathBuffer name;
+    const char *c_name, Error e = io::to_c_path(entry, &name);
+
+    if (e.failed()) {
+        return e;
+    }
+
+    Metadata info, Error found = metadata_at(AT_FDCWD, c_name, AT_SYMLINK_NOFOLLOW);
+
+    if (found.is(ENOENT, error::ERRNO)) {
+        return (Error){};
+    }
+
+    if (found.failed()) {
+        return found;
+    }
+
+    if (dir_only && info.kind != DIRECTORY) {
+        return (Error){ ENOTDIR, error::ERRNO };
+    }
+
+    return remove_at(AT_FDCWD, c_name, info.kind);
+}
+
+/**
+ * The current directory, as C's `getcwd` gives it: absolute, with no link, `.` or `..` in it.
+ *
+ * Parameters:
+ * - `alloc`: the allocator, null, its default, meaning `mem::heap`.
+ *
+ * Returns:
+ * - `String`: the directory's path; empty and holding no block on failure.
+ * - `Error`: errno's `Error` when `getcwd` fails, `OUT_OF_MEMORY` when the string cannot be allocated; or success.
+ *
+ * Cost:
+ * One `getcwd` system call, whose cost the kernel decides, then a `strlen`, and one exact allocation past 22 bytes.
+ */
+(String, Error) current_dir(const Allocator *alloc = nullptr) {
+    char buffer[io::PATH_BUFFER_SIZE];
+
+    if (unistd::getcwd(buffer, sizeof buffer) == nullptr) {
+        return String::make(alloc), error::from_errno();
+    }
+
+    return String::from((Str){ buffer, strlen(buffer) }, alloc);
+}
+
+/**
+ * Makes a directory the current one, as C's `chdir` does.
+ *
+ * Parameters:
+ * - `path`: the directory's path.
+ *
+ * Returns:
+ * - `Error`: `to_c_path`'s failures, or errno's `Error` when `chdir` fails; or success.
+ *
+ * Cost:
+ * O(n) in `path`'s bytes, for `to_c_path`'s `memchr` and `memcpy`; then one `chdir` system call, whose cost the
+ * kernel decides.
+ */
+Error set_current_dir(Str path) {
+    io::PathBuffer name;
+    const char *c_name, Error e = io::to_c_path(path, &name);
+
+    if (e.failed()) {
+        return e;
+    }
+
+    return unistd::chdir(c_name) != 0 ? error::from_errno() : (Error){};
+}
+
+/**
+ * A directory the system gave, with a relative path normalized onto it, in one new string reserved for both.
+ *
+ * Parameters:
+ * - `dir`: an absolute path with no `.` or `..`, from `getcwd` or `realpath`.
+ * - `rest`: the path to append, relative.
+ * - `alloc`: the allocator, null meaning `mem::heap`.
+ *
+ * Returns:
+ * - `String`: the path; empty and holding no block on failure.
+ * - `Error`: `OUT_OF_MEMORY` when the string cannot be allocated; or success.
+ *
+ * Cost:
+ * One allocation, when `dir`'s length, `rest`'s length and a `/`, counted only when `rest` is not empty and `dir` is
+ * not `"/"`, come past 22 bytes; a `memcpy` of `dir`; and what `path::_normalize_onto` costs over `rest`.
+ */
+static (String, Error) normalized_under(Str dir, Str rest, const Allocator *alloc) {
+    String out = String::make(alloc);
+    size_t slash = rest.len != 0 && !dir.equals("/") ? 1 : 0;    // the '/' written before rest's first component
+    Error e = out.reserve(dir.len + slash + rest.len);    // normalizing only shortens rest
+
+    if (!e.failed()) {
+        e = out.append(dir);
+    }
+
+    if (!e.failed()) {
+        e = path::_normalize_onto(&out, rest);
+    }
+
+    if (e.failed()) {
+        out.free();
+    }
+
+    return out, e;
+}
+
+/**
+ * A path made absolute and normalized: an absolute `path` is normalized, a relative one appended to the current
+ * directory, then normalized. It is lexical, so `link/..` is the current directory whatever `link` points to;
+ * `canonical` resolves links.
+ *
+ * Parameters:
+ * - `path`: the path.
+ * - `alloc`: the allocator, null, its default, meaning `mem::heap`.
+ *
+ * Returns:
+ * - `String`: the absolute path; empty and holding no block on failure.
+ * - `Error`: errno's `Error` when `getcwd` fails, `OUT_OF_MEMORY` when the string cannot be allocated; or success.
+ *
+ * Cost:
+ * For a relative `path`, one `getcwd` system call, whose cost the kernel decides, and a `strlen`; then a pass over
+ * `path`, and one allocation when the most the result can take comes past 22 bytes: `path`'s length, and for a
+ * relative `path` the current directory's length and 1 for a `/`, counted when `path` is not empty and the directory
+ * is not `"/"`.
+ */
+(String, Error) absolute(Str path, const Allocator *alloc = nullptr) {
+    if (path::is_absolute(path)) {
+        return path::normalize(path, alloc);
+    }
+
+    char buffer[io::PATH_BUFFER_SIZE];
+
+    if (unistd::getcwd(buffer, sizeof buffer) == nullptr) {
+        return String::make(alloc), error::from_errno();
+    }
+
+    return normalized_under((Str){ buffer, strlen(buffer) }, path, alloc);
+}
+
+/**
+ * A path resolved by the system, as C++'s `weakly_canonical`: absolute, with every link, `.` and `..` resolved. A
+ * path that does not exist yet keeps its missing part: the longest leading part that exists is resolved by
+ * `realpath`, and the rest is appended and normalized.
+ *
+ * Parameters:
+ * - `path`: the path.
+ * - `alloc`: the allocator, null, its default, meaning `mem::heap`.
+ *
+ * Returns:
+ * - `String`: the resolved path; empty and holding no block on failure.
+ * - `Error`: `to_c_path`'s failures, errno's `Error` when `realpath` fails other than with `ENOENT`, such as
+ *   `ENOTDIR`, `EACCES` or `ELOOP`; `OUT_OF_MEMORY` when the string cannot be allocated; or success.
+ *
+ * Cost:
+ * O(n) in `path`'s bytes, for `to_c_path`; one `realpath` for each missing component at the end, and one more, whose
+ * cost the C library and the kernel decide; then one allocation when the most the result can take comes past 22
+ * bytes: the resolved part's length, the missing rest's length and 1 for a `/`, counted when the rest is not empty
+ * and the resolved part is not `"/"`.
+ */
+(String, Error) canonical(Str path, const Allocator *alloc = nullptr) {
+    io::PathBuffer name;
+    const char *c_name, Error e = io::to_c_path(path, &name);
+
+    if (e.failed()) {
+        return String::make(alloc), e;
+    }
+
+    char resolved[PATH_MAX];    // the size realpath writes to
+    size_t end = path.len;
+
+    // Only ENOENT, a part that does not exist yet, cuts; a cut to nothing leaves the root or the current directory,
+    // and ENOENT for that ends it.
+    while (stdlib::realpath(c_name, resolved) == nullptr) {
+        if (errno != ENOENT || end == 0) {
+            return String::make(alloc), error::from_errno();
+        }
+
+        end = parent_end(c_name, end);
+
+        if (end == 0) {
+            name._bytes[0] = path::is_absolute(path) ? '/' : '.';
+        }
+
+        name._bytes[end == 0 ? 1 : end] = '\0';
+    }
+
+    Str rest = path.slice(end, path.len);
+
+    while (rest.len != 0 && rest.data[0] == '/') {    // so the rest is relative to what resolved
+        rest = rest.slice(1, rest.len);
+    }
+
+    return normalized_under((Str){ resolved, strlen(resolved) }, rest, alloc);
+}
+
+/**
+ * The target of a symbolic link, as C's `readlink` reads it: the text the link holds, not resolved.
+ *
+ * Parameters:
+ * - `path`: the link's path.
+ * - `alloc`: the allocator, null, its default, meaning `mem::heap`.
+ *
+ * Returns:
+ * - `String`: the target; empty and holding no block on failure.
+ * - `Error`: `to_c_path`'s failures, errno's `Error` when `readlink` fails, `EINVAL` for a path that is not a link;
+ *   `ENAMETOOLONG` for a target of `io::PATH_BUFFER_SIZE` bytes or more; `OUT_OF_MEMORY` when the string cannot be
+ *   allocated; or success.
+ *
+ * Cost:
+ * O(n) in `path`'s bytes, for `to_c_path`; one `readlink` system call, whose cost the kernel decides; then one exact
+ * allocation past 22 bytes.
+ */
+(String, Error) read_link(Str path, const Allocator *alloc = nullptr) {
+    io::PathBuffer name;
+    const char *c_name, Error e = io::to_c_path(path, &name);
+
+    if (e.failed()) {
+        return String::make(alloc), e;
+    }
+
+    char target[io::PATH_BUFFER_SIZE];
+    ssize_t len = unistd::readlink(c_name, target, sizeof target);
+
+    if (len < 0) {
+        return String::make(alloc), error::from_errno();
+    }
+
+    if ((size_t)len == sizeof target) {    // readlink cut the target short
+        return String::make(alloc), (Error){ ENAMETOOLONG, error::ERRNO };
+    }
+
+    return String::from((Str){ target, (size_t)len }, alloc);
+}
+
+/**
+ * The directory for temporary files: `TMPDIR` when it is set and not empty, else `/tmp`, as Go's `os.TempDir`.
+ *
+ * Returns:
+ * - `Str`: the directory's path, valid until the environment changes.
+ *
+ * Cost:
+ * C's `getenv`, which scans the environment, and a `strlen`.
+ */
+static Str temp_root() {
+    const char *dir = stdlib::getenv("TMPDIR");
+
+    if (dir == nullptr || dir[0] == '\0') {
+        return "/tmp";
+    }
+
+    return dir.to_str();
+}
+
+/**
+ * Writes a temporary name's pattern, `<root>/<prefix>XXXXXX`, into a buffer, for `mkdtemp` or `mkostemp`.
+ *
+ * Parameters:
+ * - `prefix`: the start of the name's last component.
+ * - `name`: where the pattern goes.
+ *
+ * Returns:
+ * - `char *`: the pattern, in `name`; null on failure.
+ * - `Error`: `error::INVALID_PATH` for a `prefix` holding a null byte, `ENAMETOOLONG` for a pattern of
+ *   `io::PATH_BUFFER_SIZE` bytes or more; or success.
+ *
+ * Cost:
+ * What `temp_root` costs, a `memchr` of `prefix`, and three `memcpy`.
+ */
+static (char *, Error) temp_pattern(Str prefix, io::PathBuffer *name) {
+    static constexpr char RANDOM[] = "XXXXXX";    // the six bytes mkdtemp and mkostemp replace
+    Str root = temp_root();
+    size_t start = root.ends_with("/") ? root.len : root.len + 1;    // one '/' between, as path::join puts it
+    size_t len = start + prefix.len + sizeof RANDOM - 1;
+
+    if (prefix.len != 0 && memchr(prefix.data, '\0', prefix.len) != nullptr) {
+        return nullptr, (Error){ error::INVALID_PATH, error::STD };
+    }
+
+    if (len >= io::PATH_BUFFER_SIZE) {
+        return nullptr, (Error){ ENAMETOOLONG, error::ERRNO };
+    }
+
+    char *bytes = name._bytes;
+    memcpy(bytes, root.data, root.len);
+    bytes[start - 1] = '/';    // root's own last byte when it ends in one
+
+    if (prefix.len != 0) {    // an empty Str's data may be null, which memcpy does not take
+        memcpy(bytes + start, prefix.data, prefix.len);
+    }
+
+    memcpy(bytes + len - (sizeof RANDOM - 1), RANDOM, sizeof RANDOM);    // its null byte too
+
+    return bytes, (Error){};
+}
+
+/**
+ * Makes a new directory with a name no other has, `<root>/<prefix>XXXXXX` with the `X` replaced, readable, writable
+ * and searchable by its owner only, as C's `mkdtemp` does. The root is `TMPDIR` when it is set and not empty, else
+ * `/tmp`. The caller removes it, as with `remove_all`.
+ *
+ * Parameters:
+ * - `prefix`: the start of the directory's name.
+ * - `alloc`: the allocator, null, its default, meaning `mem::heap`.
+ *
+ * Returns:
+ * - `String`: the directory's path; empty and holding no block on failure.
+ * - `Error`: `error::INVALID_PATH` for a `prefix` holding a null byte, `ENAMETOOLONG` for a path of
+ *   `io::PATH_BUFFER_SIZE` bytes or more, errno's `Error` when `mkdtemp` fails, `OUT_OF_MEMORY` when the string
+ *   cannot be allocated, after the directory is removed again; or success.
+ *
+ * Cost:
+ * C's `getenv`, a copy of the name, and `mkdtemp`, whose cost the C library and the kernel decide; then one exact
+ * allocation past 22 bytes.
+ */
+(String, Error) make_temp_dir(Str prefix, const Allocator *alloc = nullptr) {
+    io::PathBuffer name;
+    char *pattern, Error e = temp_pattern(prefix, &name);
+
+    if (e.failed()) {
+        return String::make(alloc), e;
+    }
+
+    if (stdlib::mkdtemp(pattern) == nullptr) {
+        return String::make(alloc), error::from_errno();
+    }
+
+    String dir, Error copied = String::from(pattern.to_str(), alloc);
+
+    if (copied.failed()) {
+        unistd::rmdir(pattern);    // the caller gets no path to remove it by; the failure to report is the copy's
+    }
+
+    return dir, copied;
+}
+
+/**
+ * Makes and opens a new file with a name no other has, `<root>/<prefix>XXXXXX` with the `X` replaced, for reading and
+ * writing, close-on-exec, readable and writable by its owner only, as C's `mkostemp` does. The root is that of
+ * `make_temp_dir`. The caller closes the file and removes it.
+ *
+ * Parameters:
+ * - `prefix`: the start of the file's name.
+ * - `alloc`: the allocator, null, its default, meaning `mem::heap`.
+ *
+ * Returns:
+ * - `io::Fd`: the open file, which the caller closes; zero on failure.
+ * - `String`: the file's path; empty and holding no block on failure.
+ * - `Error`: as `make_temp_dir`'s, with errno's `Error` when `mkostemp` fails, and `OUT_OF_MEMORY` after the file is
+ *   closed and removed again; or success.
+ *
+ * Cost:
+ * C's `getenv`, a copy of the name, and `mkostemp`, whose cost the C library and the kernel decide; then one exact
+ * allocation past 22 bytes.
+ */
+(io::Fd, String, Error) make_temp_file(Str prefix, const Allocator *alloc = nullptr) {
+    io::PathBuffer name;
+    char *pattern, Error e = temp_pattern(prefix, &name);
+
+    if (e.failed()) {
+        return (io::Fd){}, String::make(alloc), e;
+    }
+
+    int fd = _mkostemp(pattern, O_CLOEXEC);
+
+    if (fd < 0) {
+        return (io::Fd){}, String::make(alloc), error::from_errno();
+    }
+
+    String file, Error copied = String::from(pattern.to_str(), alloc);
+
+    if (copied.failed()) {
+        // The caller gets neither, so neither stays; the failure to report is the copy's.
+        unistd::close(fd);
+        unistd::unlink(pattern);
+
+        return (io::Fd){}, file, copied;
+    }
+
+    return io::Fd::from_raw(fd), file, copied;
+}
 
 /**
  * Removes a file or an empty directory, as C's `remove` does.

@@ -1,0 +1,281 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::fs's read_file and Dir and std::path's normalize, against C's open, fstat and read and its readdir, C++'s
+// ifstream with rdbuf, directory_iterator and lexically_normal, Rust's fs::read and read_dir, and Zig's
+// readFileAlloc, Dir.iterate and resolveAllocPosix (docs/performance.md). The fixtures are made once per benchmark in
+// a directory from fs::make_temp_dir, which every side reads from in.fs_dir, and removed at its end. C and Rust have
+// no lexical normalization, so the third work has no C or Rust contender.
+import harness;
+import foreign;
+import std::fs;
+import std::path;
+import std::string { Str, String };
+import std::error;
+import std::bench;
+import std::test;
+import std::types;
+import std::libc::io as cio;    // fprintf, snprintf and stderr; `as`, as the other benchmarks name it
+import std::libc::stdlib;
+import std::posix::unistd;
+import std::posix::fcntl;
+import std::posix::stat;
+import std::posix::dirent;
+
+enum : size_t {
+    FILE_SIZE = 65536,    // the read file's bytes: 64 KiB, a large source file
+    LIST_COUNT = 1000,    // the listed directory's files, a large source tree's
+};
+
+/** The paths of the normalize work, of the compiler's shapes; the C++ and Zig sides hold the same list. */
+static const Str NORMALIZE_PATHS[] = {
+    "source/net/../lib/./x.cove",
+    "/usr/lib/cove/std/../std/io.cove",
+    "build/obj/../obj/lib/x.o",
+    "./source/main.cove",
+    "/home/user/project/source/../build/cache/x.cove.h",
+    "lib//std/./string/search.x86_64.cove",
+    "../covelang/lib/std/fs.cove",
+    "/tmp/cove-build-ab12cd/obj/./main.o",
+};
+
+/** The bytes of the normalized NORMALIZE_PATHS together: the normalize work's answer for one iteration. */
+static constexpr uint64_t NORMALIZED_BYTES = 17 + 25 + 17 + 16 + 39 + 33 + 27 + 33;
+
+/** Ends the process with a message naming what failed, when `e` is a failure: a loop cannot go on without its files. */
+static void ensure(fs::Error e, const char *what) {
+    if (e.failed()) {
+        fprintf(stderr, "fs_test: cannot %s: %s\n", what, error::message(e));
+        abort();
+    }
+}
+
+/** The path of `name` under in.fs_dir, which the caller frees. */
+static String fixture(const Inputs *in, Str name) {
+    String out, fs::Error e = String::from(in.fs_dir.to_str());
+
+    if (!e.failed()) {
+        e = path::join(&out, name);
+    }
+
+    ensure(e, "build a fixture's path");
+
+    return out;
+}
+
+/**
+ * Makes the fixtures in a new temporary directory and points harness::inputs.fs_dir at it: `file`, FILE_SIZE bytes of
+ * letters, and `list/` with LIST_COUNT empty files named `f0000` to `f0999`. The caller removes the directory and frees
+ * the path.
+ */
+static String make_fixtures() {
+    harness::prepare();
+
+    String dir, fs::Error e = fs::make_temp_dir("cove-bench-fs-");
+    ensure(e, "make the fixtures' directory");
+    harness::inputs.fs_dir = dir.data();
+
+    static char bytes[FILE_SIZE];
+
+    for (size_t i = 0; i < FILE_SIZE; i++) {
+        bytes[i] = (char)('a' + i % 26);
+    }
+
+    String file = fixture(&harness::inputs, "file");
+    ensure(fs::write_file(file.as_str(), (Str){ bytes, FILE_SIZE }), "write the file");
+    file.free();
+
+    String list = fixture(&harness::inputs, "list");
+    ensure(fs::create_dir(list.as_str()), "make the list");
+    size_t len = list.len();
+
+    for (size_t i = 0; i < LIST_COUNT; i++) {
+        char name[8];    // "f0999" and a null byte
+        int name_len = snprintf(name, sizeof name, "f%04zu", i);
+        ensure(path::join(&list, (Str){ name, (size_t)name_len }), "build a listed file's path");
+        ensure(fs::write_file(list.as_str(), ""), "write a listed file");
+        list.set_len(len);
+    }
+
+    list.free();
+
+    return dir;
+}
+
+/** Removes the fixtures' directory and frees its path; harness::inputs.fs_dir is null after it. */
+static void remove_fixtures(String *dir) {
+    ensure(fs::remove_all(dir.as_str()), "remove the fixtures");
+    dir.free();
+    harness::inputs.fs_dir = nullptr;
+}
+
+/** fs::read_file of in.fs_dir's file, n times; the bytes read. */
+static void std_read_file(Inputs *in, size_t n) {
+    String file = fixture(in, "file");
+    uint64_t total = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        String text, fs::Error e = fs::read_file(file.as_str());
+        ensure(e, "read the file");
+        bench::keep(text.data());
+        total += text.len();
+        text.free();
+    }
+
+    file.free();
+    in.result = total;
+}
+
+/** open, fstat, malloc of the size, read until the end and close, as std_read_file. */
+static void c_read_file(Inputs *in, size_t n) {
+    String file = fixture(in, "file");
+    uint64_t total = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        int fd = fcntl::open(file.data(), O_RDONLY | O_CLOEXEC);
+        struct stat info = {};
+
+        if (fd < 0 || stat::fstat(fd, &info) != 0) {
+            ensure(error::from_errno(), "open the file");
+        }
+
+        size_t size = (size_t)info.st_size;
+        char *bytes = malloc(size + 1);    // one more, so that the read that finds the end has room
+        size_t len = 0;
+
+        for (ssize_t got = 1; got > 0; len += (size_t)got) {
+            got = unistd::read(fd, bytes + len, size + 1 - len);
+
+            if (got < 0) {
+                ensure(error::from_errno(), "read the file");
+            }
+        }
+
+        unistd::close(fd);
+        bench::keep(bytes);
+        total += len;
+        free(bytes);
+    }
+
+    file.free();
+    in.result = total;
+}
+
+/** fs::open_dir of in.fs_dir's list and next until the end, n times; the regular files seen. */
+static void std_list(Inputs *in, size_t n) {
+    String list = fixture(in, "list");
+    uint64_t files = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        fs::Dir entries, fs::Error e = fs::open_dir(list.as_str());
+        ensure(e, "open the list");
+        fs::Entry entry = {};
+
+        while (entries.next(&entry)) {
+            bench::keep(entry.name.data);
+            files += entry.kind == fs::REGULAR;
+        }
+
+        ensure(entries.close(), "read the list");
+    }
+
+    list.free();
+    in.result = files;
+}
+
+/** opendir, readdir until the end, each entry's d_type, and closedir, as std_list. */
+static void c_list_readdir(Inputs *in, size_t n) {
+    String list = fixture(in, "list");
+    uint64_t files = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        DIR *dir = dirent::opendir(list.data());
+
+        if (dir == nullptr) {
+            ensure(error::from_errno(), "open the list");
+        }
+
+        for (struct dirent *entry = dirent::readdir(dir); entry != nullptr; entry = dirent::readdir(dir)) {
+            bench::keep(entry.d_name);
+            files += entry.d_type == DT_REG;
+        }
+
+        dirent::closedir(dir);
+    }
+
+    list.free();
+    in.result = files;
+}
+
+/** path::normalize of each of NORMALIZE_PATHS, n times; the bytes of the results. */
+static void std_normalize(Inputs *in, size_t n) {
+    uint64_t total = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        for (size_t k = 0; k < sizeof(NORMALIZE_PATHS) / sizeof(NORMALIZE_PATHS[0]); k++) {
+            String clean, path::Error e = path::normalize(NORMALIZE_PATHS[k]);
+            ensure(e, "normalize a path");
+            bench::keep(clean.data());
+            total += clean.len();
+            clean.free();
+        }
+    }
+
+    in.result = total;
+}
+
+[[bench]] void reads_a_whole_file() {
+    String dir = make_fixtures();
+    harness::measure("fs::read_file, 64 KiB", std_read_file, "std::fs::read (Rust)", rust_read_file);
+    harness::measure("fs::read_file, 64 KiB", std_read_file, "ifstream and rdbuf (C++)", cxx_read_file_ifstream);
+    harness::measure("fs::read_file, 64 KiB", std_read_file, "open, fstat, read (C)", c_read_file);
+    harness::measure("fs::read_file, 64 KiB", std_read_file, "Dir.readFileAlloc (Zig)", zig_read_file_alloc);
+    remove_fixtures(&dir);
+}
+
+[[bench]] void lists_a_directory() {
+    String dir = make_fixtures();
+    harness::measure("fs::Dir, 1,000 entries", std_list, "read_dir and file_type (Rust)", rust_list_read_dir);
+    harness::measure("fs::Dir, 1,000 entries", std_list, "directory_iterator (C++)", cxx_list_directory_iterator);
+    harness::measure("fs::Dir, 1,000 entries", std_list, "readdir (C)", c_list_readdir);
+    harness::measure("fs::Dir, 1,000 entries", std_list, "Dir.iterate (Zig)", zig_list_iterate);
+    remove_fixtures(&dir);
+}
+
+[[bench]] void normalizes_paths() {
+    harness::prepare();
+    harness::measure("path::normalize, 8 paths", std_normalize, "lexically_normal (C++)", cxx_normalize_lexically);
+    harness::measure("path::normalize, 8 paths", std_normalize, "fs.path.resolveAllocPosix (Zig)",
+                     zig_normalize_resolve);
+}
+
+/**
+ * Runs each of the `count` loops, named by `names`, with n of 1 and 3, and checks that each gives `per_iteration`
+ * times n.
+ */
+static void check_totals(const char *const *names, const Loop *loops, size_t count, uint64_t per_iteration) {
+    for (size_t n = 1; n <= 3; n += 2) {
+        for (size_t k = 0; k < count; k++) {
+            harness::run(loops[k], n);
+            test::checkf(harness::inputs.result == per_iteration * n, "%s, n %zu: %llu, not %llu", names[k], n,
+                         (unsigned long long)harness::inputs.result, (unsigned long long)(per_iteration * n));
+        }
+    }
+}
+
+[[test]] void file_system_works_alike() {
+    String dir = make_fixtures();
+    const char *read_names[] = { "std-read", "c-read", "ifstream", "rust-read", "zig-read" };
+    Loop read_loops[] = { std_read_file, c_read_file, cxx_read_file_ifstream, rust_read_file, zig_read_file_alloc };
+    const char *list_names[] = { "std-list", "readdir", "directory_iterator", "read_dir", "zig-iterate" };
+    Loop list_loops[] = { std_list, c_list_readdir, cxx_list_directory_iterator, rust_list_read_dir, zig_list_iterate };
+    const char *normalize_names[] = { "std-normalize", "lexically_normal", "resolveAllocPosix" };
+    Loop normalize_loops[] = { std_normalize, cxx_normalize_lexically, zig_normalize_resolve };
+
+    check_totals(read_names, read_loops, sizeof(read_loops) / sizeof(read_loops[0]), FILE_SIZE);
+    check_totals(list_names, list_loops, sizeof(list_loops) / sizeof(list_loops[0]), LIST_COUNT);
+    check_totals(normalize_names, normalize_loops, sizeof(normalize_loops) / sizeof(normalize_loops[0]),
+                 NORMALIZED_BYTES);
+    remove_fixtures(&dir);
+}

@@ -15,12 +15,14 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <filesystem>
 #include <fstream>
 #include <functional>
 #include <iterator>
 #include <map>
 #include <memory_resource>
 #include <queue>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -1142,6 +1144,65 @@ extern "C" void cxx_format_fmt_print(Inputs *in, size_t n) {
 
     std::fclose(out);
     in->result = written;
+}
+
+/** std::ifstream and rdbuf into a std::ostringstream, the compiler's read of a whole file, n times; the bytes read. */
+extern "C" void cxx_read_file_ifstream(Inputs *in, size_t n) {
+    std::string path = std::string(in->fs_dir) + "/file";
+    uint64_t total = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        std::ifstream file(path, std::ios::binary);
+        std::ostringstream text;
+        text << file.rdbuf();
+        std::string bytes = text.str();
+        keep(bytes.data());
+        total += bytes.size();
+    }
+
+    in->result = total;
+}
+
+/** std::filesystem::directory_iterator over in->fs_dir's list, with each entry's kind, n times; the files seen. */
+extern "C" void cxx_list_directory_iterator(Inputs *in, size_t n) {
+    std::filesystem::path path = std::filesystem::path(in->fs_dir) / "list";
+    uint64_t files = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        for (const std::filesystem::directory_entry &entry : std::filesystem::directory_iterator(path)) {
+            keep(entry.path().c_str());
+            files += entry.is_regular_file();
+        }
+    }
+
+    in->result = files;
+}
+
+/** The paths of the normalize work, of the compiler's shapes, as fs_test.cove's NORMALIZE_PATHS. */
+const char *const normalize_paths[] = {
+    "source/net/../lib/./x.cove",
+    "/usr/lib/cove/std/../std/io.cove",
+    "build/obj/../obj/lib/x.o",
+    "./source/main.cove",
+    "/home/user/project/source/../build/cache/x.cove.h",
+    "lib//std/./string/search.x86_64.cove",
+    "../covelang/lib/std/fs.cove",
+    "/tmp/cove-build-ab12cd/obj/./main.o",
+};
+
+/** lexically_normal of each of normalize_paths, n times; the bytes of the results. */
+extern "C" void cxx_normalize_lexically(Inputs *in, size_t n) {
+    uint64_t total = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        for (const char *p : normalize_paths) {
+            std::filesystem::path clean = std::filesystem::path(p).lexically_normal();
+            keep(clean.c_str());
+            total += clean.native().size();
+        }
+    }
+
+    in->result = total;
 }
 
 /** The size of Inputs, which must be the Cove side's. */

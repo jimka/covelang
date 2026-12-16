@@ -634,3 +634,34 @@ static long reached(io::File *file) {
     test::equal<int>(after_drain, EDOM);
     test::succeeded(stream.close());
 }
+
+[[test]] void a_zero_fd_is_none_and_from_raw_keeps_the_descriptor() {
+    test::equal<int>((io::Fd){}.raw(), -1);
+    test::equal<int>(io::Fd::from_raw(5).raw(), 5);
+    test::equal<int>(io::Fd::from_raw(-1).raw(), -1);
+}
+
+[[test]] void fd_bytes_go_through_a_pipe_until_its_end() {
+    int ends[2];
+    test::require(unistd::pipe(ends) == 0);
+    io::Fd reader = io::Fd::from_raw(ends[0]);
+    io::Fd writer = io::Fd::from_raw(ends[1]);
+    defer (void)reader.close();    // a descriptor only read from loses nothing at close
+
+    test::succeeded(writer.write_bytes("abc", 3));
+    test::succeeded(writer.close());
+
+    char buffer[10];
+    size_t n, io::Error e = reader.read_bytes(buffer, sizeof buffer);
+    test::succeeded(e);
+    test::equal<size_t>(n, 3);
+    test::equal_text((Str){ buffer, n }, "abc");
+
+    size_t at_end, io::Error end_e = reader.read_bytes(buffer, sizeof buffer);
+    test::succeeded(end_e);
+    test::equal<size_t>(at_end, 0);
+}
+
+[[test]] void closing_no_descriptor_is_ebadf() {
+    test::check((io::Fd){}.close().is(EBADF, error::ERRNO));
+}
