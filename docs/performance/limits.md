@@ -45,13 +45,12 @@
   default flags and in clang 22's run with `x86-64-v3`, so it is not clearly at parity. Plan `generic-ord-compare`
   took one `memcmp` per node visited off it, stopping each node's search at an equal key with one three-way `compare`;
   what remains of the gap is not measured apart.
-- `os::run` of `/bin/true` took 1.01 to 1.03 times the time of Rust's `Command::status` (`Ratio` 0.970 to 0.991). It was
-  level within the spread the table prints in three of its eight pairs. Rust checks no file in the parent and closes no
-  descriptor in the child. std's `spawn` first checks the program's file with a `stat` and an `access`, which takes
-  about 4 to 8 µs of the 470. Its child also closes every descriptor from 3 up, which adds at most about 2 µs. A C loop
-  doing those steps on `posix_spawn` took as long as `os::run`, within the spread. The check keeps a missing or
-  forbidden program's `ENOENT` and `EACCES` exact under QEMU's user mode, where `posix_spawn` reports a failed `exec` as
-  success. The closing keeps a descriptor that C code opened without close-on-exec out of the child
-  ([Processes](../rationale/processes.md)). Plan `std-os-run-speed` measured both and kept both.
+- The table's `os::run` rows were measured before `spawn` stopped checking a program named with a `/`. They show
+  `os::run` of `/bin/true` at 1.01 to 1.03 times the time of Rust's `Command::status` (`Ratio` 0.970 to 0.991), level
+  within the spread in three of its eight pairs. The check, a `stat` and an `access`, took about 4 to 8 µs of the 470.
+  `spawn` now passes such a name to `posix_spawn` unchecked, as Rust does. A run of the `os::run` rows alone after
+  that change read `Ratio` 0.983 to 1.01 against `Command::status`, level within the spread in all eight pairs. std's
+  child still closes every descriptor from 3 up, which adds at most about 2 µs; Rust's child resets `SIGPIPE`
+  instead, which takes about as long ([Processes](../rationale/processes.md)).
 - The machine is WSL2 on Windows, whose timer and scheduling add noise; the spread shows how much.
 - The figures are of one machine and one commit, which the header names; a later commit may differ.

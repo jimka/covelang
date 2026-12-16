@@ -114,11 +114,12 @@ Only those three descriptors reach the child: every other one is closed in it, w
 close-on-exec or not. Before starting the child, `spawn` flushes C's output streams, so that what this process printed
 comes before the child's output.
 
-A name with a `/` is the file itself. Any other name is looked for in each `PATH` entry in turn, by `execvp`'s rules,
-and `os::find_program(name)` gives the file `spawn` would run. A candidate is found when it is a regular file that
-this process may execute; a directory counts as `EACCES`, as `execve` gives for one. The search goes on past a
-candidate that is missing, and past one it may not run, which it reports only when nothing else is found; any other
-failure, such as `ELOOP`, ends it:
+A name with a `/` is the file itself, which `spawn` passes to `posix_spawn` as it is, so that the C library reports a
+file it cannot run. Any other name is looked for in each `PATH` entry in turn, by `execvp`'s rules, and
+`os::find_program(name)` gives the file `spawn` would run, checking a name with a `/` too. A candidate is found when it
+is a regular file that this process may execute; a directory counts as `EACCES`, as `execve` gives for one. The search
+goes on past a candidate that is missing, and past one it may not run, which it reports only when nothing else is
+found; any other failure, such as `ELOOP`, ends it:
 
 | Name | `PATH` | Result |
 | --- | --- | --- |
@@ -136,9 +137,11 @@ An argument that holds a null byte, which C would read cut short, is `error::NUL
 null bytes into one block from the allocator `spawn` takes last, null meaning the heap. A file that is not a program
 and has no `#!` line fails with `ENOEXEC`: unlike `execvp`, `spawn` does not run it through `/bin/sh`.
 
-Under QEMU's user mode, which runs a program built for another architecture, a failure inside `execve` itself, such
-as a missing dynamic loader, reads as the child exiting with 127. A missing program or one this process may not run
-is still `ENOENT` or `EACCES`, since the search runs in this process.
+Under QEMU's user mode, which runs a program built for another architecture, `posix_spawn` returns success for an
+`exec` that fails, and the child exits with 127. So there a file named with a `/` that is missing or cannot be run, or
+a failure inside `execve` itself, such as a missing dynamic loader, reads as an exit with 127. A name without a `/` is
+still `ENOENT` or `EACCES` when the search finds nothing to run, since the search runs in this process, and
+`find_program` reports the same for a name with a `/`.
 
 ## Waiting
 
