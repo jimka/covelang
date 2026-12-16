@@ -146,7 +146,7 @@ void Checker::check_exact_argument(const Expr *arg, const SemType *param, const 
 
 /**
  * Check each branch of the `?:` `leaf` as its own leaf (check_exact_argument), once the `?:` has converted it to its own
- * type (C23 6.5.15) without changing its value: a constant that type holds, or a branch of a type whose every value it
+ * type (C23 6.5.16) without changing its value: a constant that type holds, or a branch of a type whose every value it
  * holds. The type is C's usual arithmetic type of the branches, an enum computing as its underlying type (spec 7.4).
  */
 void Checker::check_exact_branches(const Expr *leaf, const SemType *param, const ExactNames &names) {

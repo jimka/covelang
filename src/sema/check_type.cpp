@@ -359,7 +359,7 @@ const SemType *Checker::lower_tag(const TagDecl *tag) {
 }
 
 /**
- * `type`, or for an array of no length that `init` completes, the array of the length it gives (C23 6.7.10p22): a
+ * `type`, or for an array of no length that `init` completes, the array of the length it gives (C23 6.7.11p23): a
  * string's, for an integer element, else one past the last element a brace list fills, each item one, as Cove rejects
  * brace elision (spec 5.5); untold when a designator's index is, or an item continues inside an element.
  */

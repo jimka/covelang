@@ -64,7 +64,7 @@ std::string str_literal_text(const Expr *literal, bool whole_initializer) {
  * An array or slice, of text `object`, converted to std::slice's `Slice` (spec 7.14): an array as `{ a, sizeof (a) /
  * sizeof (a)[0] }` or `x[a:b]` as `{ x + a, b - a }`, a compound literal unless a whole initializer, in parentheses
  * inside a macro's argument (C23 6.10.5), where a whole initializer is one too; a slice by a union (C23 6.2.5,
- * 6.5.2.3), a comma expression in parentheses, which the union's brace list would take as two items.
+ * 6.5.3.4), a comma expression in parentheses, which the union's brace list would take as two items.
  */
 std::string converted_slice_text(const Expr *expr, const std::string &object, bool whole_initializer) {
     std::string slice = active_instances().spelled_type(expr->sem);
@@ -930,7 +930,7 @@ std::string function_base_text(const Decl &function) {
     }
 
     // In a copy, a result `T` whose argument is qualified (`const Point`) would have a qualified return type, which C
-    // ignores and warns about (C23 6.7.4.1); typeof_unqual drops the qualifiers.
+    // ignores and warns about (C23 6.7.7.4); typeof_unqual drops the qualifiers.
     const TypeParam *param = base->kind == TypeKind::Named ? base->name.local.type_param : nullptr;
     const SemType *argument = param != nullptr ? active_instances().type_argument(*param) : nullptr;
 
@@ -1099,7 +1099,7 @@ std::string initializer_text(const Initializer *init) {
         }
     }
 
-    // C leaves the order of a list's items unspecified (C23 6.7.10), so temporaries are assigned before it, and a
+    // C leaves the order of a list's items unspecified (C23 6.7.11), so temporaries are assigned before it, and a
     // spread list inside a macro's argument is one expression in parentheses (C23 6.10.5).
     if (prefixes.empty() && !(spread && active_instances().in_macro_argument)) {
         return out + "}";

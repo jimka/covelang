@@ -358,7 +358,7 @@ struct Local {
     uint32_t first = 0;  // the offset of its declaration's first token
     uint32_t at = 0;     // the offset of its name there
     bool array = false;
-    bool adjusted = false;  // a parameter declared as an array, so a pointer to its element type (C23 6.7.6.3)
+    bool adjusted = false;  // a parameter declared as an array, so a pointer to its element type (C23 6.7.7.4)
     bool pointer = false;
     std::vector<uint32_t> uses;  // the offsets of its names in the selection
 };

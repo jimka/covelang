@@ -125,7 +125,7 @@ int main() {
     int off = 0;
     io::printf("%d %d %d\n", (off ? pc : none ?? pa).value, (on ? none ?? pc : pa).value, none ?? pa ? 7 : 8);
 
-    // An expression statement's temporaries are not braced, so a compound literal in it lives on (C23 6.5.2.5).
+    // An expression statement's temporaries are not braced, so a compound literal in it lives on (C23 6.5.3.6).
     Limits *absent = nullptr;
     Limits *chosen;
     chosen = absent ?? &(Limits){ 77 };

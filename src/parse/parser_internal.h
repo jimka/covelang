@@ -33,7 +33,7 @@ inline constexpr std::string_view NULL_SAFE_PLACEMENT =
 enum class DeclContext : uint8_t {
     TopLevel,
     Block,
-    /** The declaration in the first clause of a `for` (C23 6.8.5.3). */
+    /** The declaration in the first clause of a `for` (C23 6.8.6.4). */
     ForInit,
     Member,
     Param,

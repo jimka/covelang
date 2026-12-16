@@ -87,8 +87,8 @@ std::string returned_results(const Decl &function) {
  * The two parts of a `return` in a function with a return type list (spec 7.4): the declarations of its temporaries,
  * `T0 v0 = a; …` or `auto t = f(); `, and `return (struct f__ret){ v0, … };`.
  *
- * Each value initializes a temporary of its element type, which converts it as if by assignment (C23 6.7.10), as
- * `return` converts to a function's return type (C23 6.8.6.4); the declarations run in order, so the values are
+ * Each value initializes a temporary of its element type, which converts it as if by assignment (C23 6.7.11), as
+ * `return` converts to a function's return type (C23 6.8.7.5); the declarations run in order, so the values are
  * evaluated left to right. A forwarded call has the callee's struct type, which `auto` keeps without conversion.
  */
 std::pair<std::string, std::string> results_return_parts(const Stmt *stmt) {
@@ -235,7 +235,7 @@ std::pair<std::string, std::string> exit_parts(const Stmt *stmt) {
         return {expr_text(stmt->expr) + ";", "return;"};
     }
 
-    // Initialization converts as `return` does (C23 6.7.10, 6.8.6.4), before the deferred statements run.
+    // Initialization converts as `return` does (C23 6.7.11, 6.8.7.5), before the deferred statements run.
     std::string temporary = function_base_text(function) + " " + declarator_text(function.type->base, RESULTS_TEMPORARY);
 
     return {temporary + " = " + expr_text(stmt->expr) + ";", std::string("return ") + RESULTS_TEMPORARY + ";"};
@@ -387,7 +387,7 @@ void emit_statement(CWriter &out, const Stmt *stmt, int indent, bool block_item)
     std::string temporaries = statement_temporaries(stmt);
 
     // A declaration's names stay in scope, and so does a compound literal in an expression statement, which lives to
-    // the end of its block (C23 6.5.2.5), so a block item declares its temporaries and a destructuring assignment's
+    // the end of its block (C23 6.5.3.6), so a block item declares its temporaries and a destructuring assignment's
     // result unbraced. Other statements are wrapped in braces with them.
     bool braced = (declares_first(stmt) && stmt->kind != StmtKind::Decl && stmt->kind != StmtKind::Destructure &&
                    !(block_item && stmt->kind == StmtKind::Expr)) ||
@@ -579,7 +579,7 @@ void emit_function_definition(CWriter &out, const Decl &function, const std::str
     out.sync(function.group->loc);
     out.write(head + " ");
 
-    // Reaching the `}` of main returns 0, which its renamed copy in a test build keeps (C23 5.1.2.2.3, spec 7.9).
+    // Reaching the `}` of main returns 0, which its renamed copy in a test build keeps (C23 5.1.2.3.4, spec 7.9).
     std::string last = function.sym != nullptr && function.sym->was_main ? "return 0; " : "";
     emit_compound(out, function.body, 0, hook_prologue(function), last);
 }

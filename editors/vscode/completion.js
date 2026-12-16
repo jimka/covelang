@@ -147,8 +147,8 @@ function complete(document, position) {
 
 /**
  * The items of `names`, a Map of members by name, each with its declaration's lines as `index` gives them and the text
- * hover shows for it (docTextOf), a module's at its file's start, its module doc comment, the lines of a file the index
- * does not hold read from disk.
+ * hover shows for it (docTextOf), a module's at its file's start, its module doc comment, a keyword's, `self`'s and
+ * `Self`'s its text, the lines of a file the index does not hold read from disk.
  *
  * @param space - what `item` inserts after a type or a spaced keyword.
  */
@@ -166,10 +166,12 @@ function itemsFrom(index, names, space) {
     const documented = m => (m.kind === 'namespace' || m.kind === 'module' ? m.type && { file: m.type, line: 0,
         character: 0 } : m.file && m.character !== undefined && m);
 
+    // A keyword, `self` or `Self` (`word`), which no file declares, has its text in the index (`worddoc` lines).
+    const word = m => m.word && index.wordDocs.get(m.name);
     const text = m => {
         const at = documented(m);
 
-        return at ? () => docTextOf(index, at, linesOf, m) : undefined;
+        return at ? () => docTextOf(index, at, linesOf, m) : word(m) && (() => word(m));
     };
 
     return [...names.values()].map(m => item(m, linesOf, span(m), doc(m), space, text(m)));
@@ -583,7 +585,7 @@ function scopeNames(found, file, position) {
     const definition = chain.find(b => FUNCTION_BLOCKS.has(b.kind)); // the function the cursor is in
     [definition?.kind === 'method' && 'self', ['method', 'impl'].includes(definition?.kind) && 'Self']
         .filter(Boolean).forEach(name => add(depth - 1)({ name, kind: name === 'self' ? 'parameter' : 'struct',
-            file: '' }));
+            file: '', word: true }));
 
     const done = new Map();
     const bound = index.bindings.get(file) ?? [];
@@ -601,7 +603,7 @@ function scopeNames(found, file, position) {
     const returnsVoid = /^void \(/.test(enclosing?.detail ?? '');
     const spaced = name => SPACED_KEYWORDS.has(name) || (name === 'return' && !returnsVoid);
     index.keywords.filter(k => k !== 'self' && k !== 'Self')
-        .forEach(name => add(depth + 4)({ name, kind: 'keyword', file: '', spaced: spaced(name) }));
+        .forEach(name => add(depth + 4)({ name, kind: 'keyword', file: '', spaced: spaced(name), word: true }));
 
     return result;
 }
@@ -635,7 +637,7 @@ function exportsOf(index, module, done) {
  * takes arguments, a type with `space`, a generic one or a generic function with `<>` and a stop per type parameter
  * first, a keyword always followed by more with `space` (`member.spaced`), and anything else as named; `space` is a
  * space where nothing follows on the line, else empty. An item with `text`, which gives its declaration's doc
- * comment or its module's, gets that as its documentation when VS Code resolves it (`resolve`).
+ * comment, its module's or a keyword's text, gets that as its documentation when VS Code resolves it (`resolve`).
  */
 function item(member, linesOf, span, doc, space, text) {
     const result = new vscode.CompletionItem(member.name, vscode.CompletionItemKind[ITEM_KINDS[member.kind]]);

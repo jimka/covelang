@@ -1,6 +1,6 @@
 // Declaration forms pass 1 reads from their shape, before the module's declarations and imports, as C reads them: a
 // member named like a later type is the name it declares, and a `:` after an enum with no body after it in a member is
-// an unnamed bit-field's width (C23 6.7.2.2, 6.7.7.3).
+// an unnamed bit-field's width (C23 6.7.3.3, 6.7.7.4).
 typedef int Paren;
 
 enum Color { RED, GREEN }

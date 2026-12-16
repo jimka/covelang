@@ -1,4 +1,4 @@
-// Each conversion as if by assignment (C23 6.5.16.1) and each cast (6.5.4) that a structure or union makes invalid,
+// Each conversion as if by assignment (C23 6.5.17.2) and each cast (6.5.5) that a structure or union makes invalid,
 // and each structure or union where C requires a scalar, is an error at the Cove expression; a C string meeting 'Str'
 // gets a note, and the GNU cast to a union from a member's type stays allowed, with a warning where Cove cannot compare
 // a member's type with the operand's (spec 7.1, 7.7, 8.4).

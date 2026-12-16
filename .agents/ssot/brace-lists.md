@@ -4,7 +4,7 @@ Each nested aggregate has its own braces: brace elision is an error that names t
 
 ## Decisions
 
-Brace elision is rejected, inner braces are required (spec 5.5, user decision, 2026-12-03): in a Cove file's brace list, an item for a struct, union, array or vector member or element is a brace list or an expression that initializes it whole, a value of its type, a string literal for an array of characters or a literal for a `Str`. Anything else, which C23 6.7.10 fills by brace elision, is an error that names the member or element, shows its braces with the items C would have given it, and cites C23 6.7.10. A vector's own list and a designator that names a nested member are not elision.
+Brace elision is rejected, inner braces are required (spec 5.5, user decision, 2026-12-03): in a Cove file's brace list, an item for a struct, union, array or vector member or element is a brace list or an expression that initializes it whole, a value of its type, a string literal for an array of characters or a literal for a `Str`. Anything else, which C23 6.7.11 fills by brace elision, is an error that names the member or element, shows its braces with the items C would have given it, and cites C23 6.7.11. A vector's own list and a designator that names a nested member are not elision.
 
 ## Plan choices
 

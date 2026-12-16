@@ -16,6 +16,8 @@ A finer split (user decisions, 2026-12-12, at the split's review): one topic per
 
 Doc comments in scope (user decision, 2026-12-12, on plan std-api-reference): WRITING.md's scope includes the doc comments in `lib/`, user-facing text on the website through the API reference; the later readability rewrite of `docs/std/` covers them too.
 
+C23 citations (user decisions, 2026-12-15): every C23 clause the repository cites is numbered as N3220 numbers it, the public draft of ISO/IEC 9899:2024 on open-std.org, checked against its text; the plan keyword-hover-docs corrected the existing citations that differed. A citation names the narrowest subclause that holds what it cites: two declarations of one name in one block break C23 6.7.1 (General, paragraph 4), while 6.7 stays for the Declarations clause as a whole, such as an attribute declaration (user decision, 2026-12-15).
+
 ## Plan choices
 
 Plan choices of `plans/implemented/docs-writing-guide-pilot.md`, not the user's and open to change: prose_check's measure of paragraphs, sentences and words, and its `--before` check of headings, code blocks, link targets, code spans and numbers; its test in `make test` on fixtures in `tests/docs/`; the rationale's standard library section split into sixteen subsections, each with its Why, figures table, Cost and Not chosen; the rationale rewrite committed in five groups of sections.
@@ -23,3 +25,5 @@ Plan choices of `plans/implemented/docs-writing-guide-pilot.md`, not the user's 
 Plan choices of `plans/implemented/docs-split-into-index-pages.md`, not the user's and open to change: each index at the old path, its pages in the directory of the same name, named after their headings; the build reference, the editors guide and How std compares in pages of whole `##` sections, small ones grouped; section 7's heading and introduction on the spec's index, with section 1; the standard library's own text on a page of its own, `rationale/the-standard-library.md`; the rationale's pages listed on its index, and grouped in the site's navigation, under eleven topics, section 7's pages under its heading; sections that frame a document (the spec's overview, the rationale's principles and what Cove leaves out, the comparison's Running it, the editors' installing, settings and other editors) stay on its index; headings move up so that each page starts with one `#` title, so anchors stay; links updated in place, no redirects, `research/` and `plans/` left as written; a mention naming a section names its page, a plain mention stays.
 
 Plan choice of `plans/implemented/std-api-reference.md`, not the user's and open to change: `prose_check.py` does not read the generated `docs/api/`.
+
+Plan choice of `plans/implemented/keyword-hover-docs.md`, not the user's and open to change: WRITING.md covers the texts of `WORDS` (`src/lex/words.h`), which hover shows; `prose_check.py` does not read them.

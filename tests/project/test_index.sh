@@ -13,9 +13,9 @@ source "$(dirname "$0")/lib.sh"
 # build's files with --tests.
 
 # index ARGS...: cove check --index ARGS, with `|` for each tab, as the expected lines below are written, without the
-# keyword lines and the importable lines, which their own parts check.
+# keyword, importable, word and worddoc lines, which their own parts check.
 index() {
-    "$COVE" check --index "$@" | tr '\t' '|' | sed '/^keyword|/d; /^importable|/d'
+    "$COVE" check --index "$@" | tr '\t' '|' | sed '/^keyword|/d; /^importable|/d; /^word|/d; /^worddoc|/d'
 }
 
 printf 'int twice(int x);\n#define LIMIT 10\n' >source/calc.h
@@ -681,6 +681,95 @@ grep -qx 'keyword|int128_t' <<<"$keywords"
 grep -qx 'keyword|self' <<<"$keywords"
 grep -qx 'keyword|defer' <<<"$keywords"
 
+# A word line at each keyword token, attribute name and word of an import or export line, in order, none in a comment,
+# a literal or a skipped line; an attribute's key canonical, its arguments' keywords their own; a worddoc line for each
+# paragraph of every key's text, the shared text for a prefixed attribute without an entry; no word line at a name `c`
+# or `as`.
+mkdir -p words/source
+printf '[project]\nname = "words"\n' >words/cove.project
+cat >words/source/main.cove <<'COVE'
+import std::io as out;
+import c "math.h" link "m";
+export c "math.h"; // struct in a comment
+[[__nodiscard__, gnu::cold]] static int count(void) {
+    return (int)sizeof("int");
+}
+
+[[gnu::const]] int twice(int x) {
+    return x * 2;
+}
+
+[[gnu::aligned(alignof(long))]] static int slot = 0;
+
+int main() {
+#if 0
+    int skipped = 0;
+#endif
+    return count() + twice(slot) - 4;
+}
+COVE
+words=$(cd words && "$COVE" check --index | tr '\t' '|')
+[[ $(grep '^word|source/main.cove|' <<<"$words") == 'word|source/main.cove|1|1|6|import
+word|source/main.cove|1|16|2|as
+word|source/main.cove|2|1|6|import
+word|source/main.cove|2|8|1|c
+word|source/main.cove|2|19|4|link
+word|source/main.cove|3|1|6|export
+word|source/main.cove|3|8|1|c
+word|source/main.cove|4|3|13|[[nodiscard]]
+word|source/main.cove|4|18|3|[[gnu::cold]]
+word|source/main.cove|4|23|4|[[gnu::cold]]
+word|source/main.cove|4|30|6|static
+word|source/main.cove|4|37|3|int
+word|source/main.cove|4|47|4|void
+word|source/main.cove|5|5|6|return
+word|source/main.cove|5|13|3|int
+word|source/main.cove|5|17|6|sizeof
+word|source/main.cove|8|3|3|[[gnu::const]]
+word|source/main.cove|8|8|5|[[gnu::const]]
+word|source/main.cove|8|16|3|int
+word|source/main.cove|8|26|3|int
+word|source/main.cove|9|5|6|return
+word|source/main.cove|12|3|3|[[gnu::aligned]]
+word|source/main.cove|12|8|7|[[gnu::aligned]]
+word|source/main.cove|12|16|7|alignof
+word|source/main.cove|12|24|4|long
+word|source/main.cove|12|33|6|static
+word|source/main.cove|12|40|3|int
+word|source/main.cove|14|1|3|int
+word|source/main.cove|18|5|6|return' ]]
+# `c` and `as` as names, outside an import line, are no words.
+mkdir names
+printf 'int names(void) {\n    int c = 0;\n    int as = 1;\n\n    return c + as;\n}\n' >names/names.cove
+[[ $(cd names && "$COVE" check --index names.cove | awk -F'\t' '$1 == "word" { print $6 }' | tr '\n' ' ') == 'int void int int return ' ]]
+# Every key a word or keyword line names, and each import line word, has its text, whose last paragraph is its See:.
+texts() {
+    awk -F'|' -v key="$1" '$1 == "worddoc" && $2 == key' <<<"$words" | cut -d'|' -f3-
+}
+while read -r key; do
+    texts "$key" | tail -n 1 | grep -q '^See: '
+done < <(grep -E '^(word|keyword)\|' <<<"$words" | awk -F'|' '{ print $NF }' | sort -u; printf 'c\nas\npkg\nlink\n')
+shared=$(texts '[[gnu::cold]]')
+[[ $(texts '[[gnu::const]]') == "$shared" && $(texts '[[gnu::aligned]]') == "$shared" ]]
+[[ $(texts '[[nodiscard]]') != "$shared" && $(texts '[[gnu::format]]') != "$shared" ]]
+# An index written beside errors: a prefixed attribute Cove rejects has the shared text, which says so; an unknown one
+# without a prefix, which has no text, has no word line.
+printf 'void done(int *p) {\n    *p = 0;\n}\n\nint main() {\n    [[gnu::cleanup(done)]] int x = 1;\n    [[fallthrugh]] int y = 2;\n\n    return x + y;\n}\n' >names/rejected.cove
+rejected=$(cd names && "$COVE" check --index rejected.cove 2>/dev/null | tr '\t' '|' || true)
+attributes=$(awk -F'|' '$1 == "word" && $6 ~ /^\[\[/ { print $3 ":" $4 " " $6 }' <<<"$rejected" | tr '\n' ' ')
+[[ $attributes == '6:7 [[gnu::cleanup]] 6:12 [[gnu::cleanup]] ' ]]
+[[ $(awk -F'|' '$1 == "worddoc" && $2 == "[[gnu::cleanup]]"' <<<"$rejected" | cut -d'|' -f3-) == "$shared" ]]
+grep -q 'Cove rejects .*`gnu::cleanup`' <<<"$shared"
+# A prefix with no name after its `::`, the parser's error, has no word line, and the keyword after the list keeps its.
+printf 'int main() {\n    [[gnu::]] int z = 3;\n\n    return z;\n}\n' >names/prefix.cove
+prefix=$(cd names && "$COVE" check --index prefix.cove 2>/dev/null | tr '\t' '|' || true)
+[[ $(awk -F'|' '$1 == "word" { print $3 ":" $4 " " $6 }' <<<"$prefix" | tr '\n' ' ') == '1:1 int 2:15 int 4:5 return ' ]]
+# A list closed by one `]` skips nothing after it; a token its grammar does not allow ends it, and a name that no `(`,
+# `,` or `]` follows is no attribute's.
+printf 'int one() {\n    [[maybe_unused] int a = 1;\n\n    return a;\n}\n\nint two() {\n    [[::maybe_unused]] int b = 2;\n\n    return b;\n}\n\nint three() {\n    [[gnu:: int c = 3;\n\n    return c;\n}\n' >names/forms.cove
+forms=$(cd names && "$COVE" check --index forms.cove 2>/dev/null | tr '\t' '|' || true)
+[[ $(awk -F'|' '$1 == "word" { print $3 ":" $4 " " $6 }' <<<"$forms" | tr '\n' ' ') == '1:1 int 2:7 [[maybe_unused]] 2:21 int 4:5 return 7:1 int 8:24 int 10:5 return 13:1 int 14:13 int 16:5 return ' ]]
+
 # The names the first index left without a record or a target: import path segments, before a module that was not
 # loaded too, and a module renamed by `as`; a C name in a module import's list and in a C header's; an enum's underlying
 # Cove typedef; the heads of impls on a C struct tag, a C typedef's pointer, an instance and a C typedef through `m::`;
@@ -1332,7 +1421,7 @@ grep -qxF "value|source/main.cove|11|5|source/main.cove|9|6|-|Cove does not eval
 grep -qxF 'value|source/main.cove|15|5||0|0|256|' <<<"$out"
 
 # A field's container is the name it is reached by: its struct's; for an anonymous struct or union without a
-# declarator, whose fields are its enclosing one's (C23 6.7.2.1), the enclosing one's; for an anonymous struct a
+# declarator, whose fields are its enclosing one's (C23 6.7.3.2), the enclosing one's; for an anonymous struct a
 # typedef names, the typedef's; none for one with a declarator. A comment documents one declaration, the one that
 # starts first, so a one-line enum's, struct's or typedef's comment is not its members'.
 mkdir -p owners/source

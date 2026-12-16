@@ -39,11 +39,11 @@ int main() {
     printf(format).x;        // int, from printf's declaration in stdio.h
     stdout.x;                // a pointer macro: auto-derefs, and FILE has no member x
     (sizeof i).x;            // unsigned long, LP64's size_t
-    (4294967296).x;          // long: the first type of C23 6.4.4.1 that holds it
+    (4294967296).x;          // long: the first type of C23 6.4.4.2 that holds it
     (0xFFFFFFFF).x;          // unsigned int: a hexadecimal literal may take an unsigned type
     (ip - ip).x;             // long, LP64's ptrdiff_t
     B.x;                     // enum F: an enum with a fixed underlying type gives its constants its type
-    SMALL.x;                 // enum Big: a value of the enum does not fit int (C23 6.7.2.2)
+    SMALL.x;                 // enum Big: a value of the enum does not fit int (C23 6.7.3.3)
     enum E e = A;
     (e + 0).x;               // unsigned int: the underlying type the C compiler chooses for enum E (spec 7.4)
     (B + 0).x;               // int: enum F's fixed type, unsigned char, promotes to int

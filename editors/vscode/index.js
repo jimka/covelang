@@ -28,7 +28,7 @@ const FIELDS = { top: 12, decl: 12, use: 12, member: 11, export: 8, import: 8, s
     keyword: 2, header: 2, partial: 4, skip: 4, binding: 4, block: 7, implements: 7, impl: 10, dot: 5, span: 9,
     type: 7, untyped: 5, tag: 7, hidden: 5, cname: 7, cprivate: 7, static: 9, unused: 5, importstmt: 18, exportstmt: 11, importentry: 9,
     exported: 5, doc: 8, cdoc: 10, cdecl: 4, module: 3, list: 10, item: 12, qualifier: 4, callable: 4, importable: 4, value: 9,
-    argument: 6 };
+    argument: 6, word: 6, worddoc: 3 };
 
 /** The markers of a comment's lines, which docOf takes off: an opening `/*` or `//`, a leading `*`, the closing one. */
 const MARKERS = /^(?:\/\*+\/?|\/\/+|\*(?!\/))\s?|\s*\*+\/$/g;
@@ -216,6 +216,16 @@ function recordAt(document, position) {
     return record ? { ...found, record } : null;
 }
 
+/** The keyword, attribute name or import line word at a position of a document, with its entry and text; or null. */
+function wordAt(document, position) {
+    const found = entryOf(document);
+    const line = found ? found.mapping.toSaved(position.line) : -1;
+    const word = found?.entry.words.find(w => w.line === line && w.start <= position.character &&
+        position.character <= w.end);
+
+    return word ? { ...found, word, text: found.index.wordDocs.get(word.key) ?? '' } : null;
+}
+
 /**
  * A place of an index as a Location in the file as it is now (currentLines): a line outside those edited since the
  * index read the file, in an unsaved document or by a later save, follows the edits.
@@ -340,7 +350,8 @@ function related(key, now) {
  * The declaration's signature, from its first line to its signature's last, or `module <name>` for a module, for a
  * use of a value its type, for a call of a function-like macro the call's type or why Cove cannot tell it, and the
  * declaration's doc comment, a C header's as plain text unless a doc statement gives its own Markdown, or the module's
- * doc comment; from a kept index, a last line saying why it is kept.
+ * doc comment; then a keyword's, attribute's or import line word's text, after its key where no name is; from a kept
+ * index, a last line saying why it is kept.
  */
 function hover(document, position) {
     return ready(document, false, () => hoverAt(document, position));
@@ -348,7 +359,8 @@ function hover(document, position) {
 
 /** hover's answer, from the index as it is. */
 function hoverAt(document, position) {
-    const found = recordAt(document, position);
+    const words = wordAt(document, position);
+    const found = recordAt(document, position) ?? (words && { ...words, record: words.word });
 
     if (!found) {
         return null;
@@ -370,6 +382,8 @@ function hoverAt(document, position) {
         text.appendCodeblock(record.kind === 'namespace' ? `module ${found.index.modules.get(target.file)}`
             : declarationOf(linesOf(target.file), first, signature, range), inCove ? 'cove' : 'c');
         doc = docTextOf(found.index, target, linesOf, { ...record, name });
+    } else if (found.word) {
+        text.appendCodeblock(record.key, 'cove');
     }
 
     if (record.kind === 'macro' && record.access === 'call') {
@@ -384,6 +398,10 @@ function hoverAt(document, position) {
     } else if (doc) {
         text.appendMarkdown('\n\n');
         text.appendText(doc);
+    }
+
+    if (words?.text) {
+        text.appendMarkdown(`\n\n${words.text}`);
     }
 
     const { kept } = found.index;
@@ -439,7 +457,8 @@ function semanticTokens(document, legend) {
  * @param cwd - the directory relative paths start from.
  * @param text - the index cove printed.
  * @param texts - the unsaved text the check read of each file it was given, which the others have as saved now.
- * @returns a Map from each Cove file to `{ lines, records }`, with properties: `members`, a Map from each type number
+ * @returns a Map from each Cove file to `{ lines, records, words }`, `words` its keywords, attribute names and import
+ * line words, `{ line, start, end, key }`, with properties: `members`, a Map from each type number
  * to its members in rank order, `{ name, kind, file, line, character, type, rank, scoped, container }`, `container`
  * a C member's struct or union, as for a record; `dots`, from a file to its
  * `.`, `->` and `?.` with the number of their receiver's type, `{ line, character, type }`; `spans`, from a
@@ -473,7 +492,8 @@ function semanticTokens(document, legend) {
  * values that can be called by their type; `importable`, each module an import could name, `{ file, name, test }`,
  * sorted by name, `test` for a test file of the source root; `values`, from an enum's placeKey to its enumerators in
  * order, each a place with its `value` in decimal, or `-` and the `reason` Cove cannot tell it; `named`, from the
- * placeKey of a named argument's `.` not finished to the parameters it may name, in order, `{ name, type }`.
+ * placeKey of a named argument's `.` not finished to the parameters it may name, in order, `{ name, type }`; `wordDocs`,
+ * from a word's key to its text.
  */
 function parseIndex(cwd, text, texts = new Map()) {
     const read = new Map(); // file -> its lines as the check read them
@@ -488,6 +508,8 @@ function parseIndex(cwd, text, texts = new Map()) {
     // A place in a line's own file, `{ line, character }`.
     const spot = (name, line, column) => ({ line: line - 1, character: columnOf(fileOf(name), line - 1, column - 1) });
     const files = new Map();
+    const entryFor = file => files.get(file) ?? files.set(file, { lines: linesOf(file), records: [], words: [] })
+        .get(file);
     const [members, scopes, exports, passes, tests, imports, bindings] = [new Map(), new Map(), new Map(), new Map(),
         new Set(), new Map(), new Map()];
     const [blocks, keywords, links, partial, impls, unused, skips] = [new Map(), [], [], new Map(), [], new Map(),
@@ -498,7 +520,7 @@ function parseIndex(cwd, text, texts = new Map()) {
         callables] = [new Map(), new Map(), new Map(), new Map(), new Map(), new Set(), new Map(), new Map(), new Map(),
         new Set(), new Set()];
     const importable = [];
-    const [values, named, cdocs] = [new Map(), new Map(), new Map()];
+    const [values, named, cdocs, wordDocs] = [new Map(), new Map(), new Map(), new Map()];
     let paused = 0;
     const add = (map, key, value) => (map.get(key) ?? map.set(key, []).get(key)).push(value);
     const declared = (f, i) => ({ name: f[i], kind: f[i + 1], ...(placeAt(f, i + 2) ?? { file: '', line: -1 }) });
@@ -578,6 +600,12 @@ function parseIndex(cwd, text, texts = new Map()) {
             end: spot(f[1], f[7], f[8]), effect: f[9], name: f[10] === '0' ? null : spot(f[1], f[10], f[11]) }),
         qualifier: f => qualifiers.add(placeKey(placeAt(f, 1))),
         callable: f => callables.add(placeKey(placeAt(f, 1))),
+        word: f => {
+            const [file, line, column] = [fileOf(f[1]), f[2] - 1, f[3] - 1];
+            entryFor(file).words.push({ line, start: columnOf(file, line, column),
+                end: columnOf(file, line, column + Number(f[4])), key: f[5] });
+        },
+        worddoc: f => wordDocs.set(f[1], wordDocs.has(f[1]) ? `${wordDocs.get(f[1])}\n\n${f[2]}` : f[2]),
     };
 
     for (const f of text.split('\n').map(row => row.split('\t'))) {
@@ -589,11 +617,7 @@ function parseIndex(cwd, text, texts = new Map()) {
             const file = fileOf(f[1]);
             const [line, column, length] = [f[2] - 1, f[3] - 1, Number(f[4])];
 
-            if (!files.has(file)) {
-                files.set(file, { lines: linesOf(file), records: [] });
-            }
-
-            files.get(file).records.push({ role: f[0], line, start: columnOf(file, line, column),
+            entryFor(file).records.push({ role: f[0], line, start: columnOf(file, line, column),
                 end: columnOf(file, line, column + length), kind: f[5], target: placeAt(f, 6), detail: f[9],
                 access: f[10], container: f[11] });
         }
@@ -613,7 +637,7 @@ function parseIndex(cwd, text, texts = new Map()) {
     Object.assign(files, { members, scopes, exports, passes, tests, imports, bindings, blocks, keywords,
         implements: links, impls, partial, unused, paused, skips, headers, dots, spans, types, untyped, hidden, tags,
         cnames, cprivates, statics, statements, exportStatements, exporteds, docs, cdecls, modules, lists, qualifiers, callables,
-        importable, values, named, cdocs });
+        importable, values, named, cdocs, wordDocs });
 
     return files;
 }

@@ -78,7 +78,7 @@ ConstantValue fit(WideInt value, const SemType *type, const SemType *as) {
 }
 
 /**
- * `a << b` or `a >> b` in `type`, `a`'s promoted type (C23 6.5.7): Undefined for a count that is negative or not below
+ * `a << b` or `a >> b` in `type`, `a`'s promoted type (C23 6.5.8): Undefined for a count that is negative or not below
  * the width, a left shift of a negative value, and one whose result a signed `type` does not hold; Implementation for
  * a right shift of a negative value.
  */
@@ -152,7 +152,7 @@ ConstantValue arithmetic(const std::string &op, WideInt a, WideInt b, const SemT
 
         x = op == "/" ? x / y : x % y;
     } else if (op == "/" || op == "%") {
-        // A quotient a signed type does not hold, as INT_MIN / -1, is undefined, for `%` too (C23 6.5.5).
+        // A quotient a signed type does not hold, as INT_MIN / -1, is undefined, for `%` too (C23 6.5.6).
         bool unheld = b == -1 && (a == std::numeric_limits<WideInt>::min() || !holds_integer(type, -a));
 
         if (b == 0 || unheld) {
@@ -540,7 +540,7 @@ ConstantValue Checker::cast_constant(const Expr *expr) {
     return cast.state == State::Unevaluated && !is_unknown(integer_type_of(type)) ? ConstantValue{} : cast;
 }
 
-/** `+e`, `-e` or `~e` on e's promoted type, `!e` on whether e is 0 (C23 6.5.3.3); None for any other prefix. */
+/** `+e`, `-e` or `~e` on e's promoted type, `!e` on whether e is 0 (C23 6.5.4.3); None for any other prefix. */
 ConstantValue Checker::unary_constant(const Expr *expr) {
     const std::string &op = expr->op;
 
@@ -548,7 +548,7 @@ ConstantValue Checker::unary_constant(const Expr *expr) {
         return {};
     }
 
-    // `!e` asks only whether e is 0 (C23 6.5.3.3), so it takes e's value as it is, whatever type e computes as.
+    // `!e` asks only whether e is 0 (C23 6.5.4.3), so it takes e's value as it is, whatever type e computes as.
     ConstantValue operand = op == "!" ? constant_value(expr->lhs) : computing(constant_value(expr->lhs));
 
     if (operand.state != State::Known) {
@@ -573,7 +573,7 @@ ConstantValue Checker::unary_constant(const Expr *expr) {
 }
 
 /**
- * `a && b` or `a || b`, on whether each value is 0, whatever type it computes as (C23 6.5.13, 6.5.14): `0 && e` and
+ * `a && b` or `a || b`, on whether each value is 0, whatever type it computes as (C23 6.5.14, 6.5.15): `0 && e` and
  * `1 || e` do not evaluate `e`, which may then lack a value (C23 6.6), but not be no constant.
  */
 ConstantValue Checker::logical_constant(const Expr *expr) {
@@ -597,7 +597,7 @@ ConstantValue Checker::logical_constant(const Expr *expr) {
 }
 
 /**
- * `a op b` on the usual arithmetic type of both, or `a`'s promoted type for a shift (C23 6.5.5 to 6.5.14), `&&` and
+ * `a op b` on the usual arithmetic type of both, or `a`'s promoted type for a shift (C23 6.5.6 to 6.5.15), `&&` and
  * `||` by logical_constant; None for a floating operand or any other operator.
  */
 ConstantValue Checker::binary_constant(const Expr *expr) {
@@ -697,7 +697,7 @@ const std::vector<ConstantValue> &Checker::enum_values(const TagDecl &tag) {
 }
 
 /**
- * The type of an enum's constants (C23 6.7.2.2): the enum's for one with a fixed underlying type, else `int` when every
+ * The type of an enum's constants (C23 6.7.3.3): the enum's for one with a fixed underlying type, else `int` when every
  * value is known and fits it, the enum's when a known value does not; null when an unknown value leaves it open.
  */
 const SemType *Checker::enum_constants_type(const TagDecl &tag) {
@@ -739,7 +739,7 @@ const SemType *Checker::c_value_type(const NamePath &path) {
 /**
  * The value of `enumerator` with its type (spec 7.13): None when it comes after the enumerator whose value is being
  * built; its value's reason when it has none; Unevaluated when its enum's type is not known. While its enum is being
- * built, its type is `int` when it fits, as C23 6.7.2.2 gives it there, or its enum's fixed one.
+ * built, its type is `int` when it fits, as C23 6.7.3.3 gives it there, or its enum's fixed one.
  */
 ConstantValue Checker::enumerator_value(const Enumerator &enumerator) {
     const TagDecl &tag = *enumerator.owner;
@@ -832,7 +832,7 @@ void Checker::decide_enum(TagInfo &tag) {
     const Module *outer = std::exchange(_module, module);
     const TagDecl &decl = *tag.def;
 
-    // C23 6.7.2.2 allows a fixed type that is an integer type but not bit-precise, and clang reports any other.
+    // C23 6.7.3.3 allows a fixed type that is an integer type but not bit-precise, and clang reports any other.
     if (decl.enum_base != nullptr) {
         const SemType *base = _types.without_quals(lower_type(decl.enum_base));
         bool integer = base->kind == SemKind::Builtin && is_integer(base) && !is_bit_int(base);

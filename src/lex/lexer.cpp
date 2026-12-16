@@ -9,6 +9,7 @@
 #include <cctype>
 #include <string>
 
+#include "lex/words.h"
 #include "support/diag.h"
 
 namespace cove {
@@ -31,6 +32,8 @@ constexpr auto KEYWORDS = std::to_array<std::string_view>({
     "impl",           "trait",          "compose",        "self",           "Self",           "__int128",
     "int128_t",       "uint128_t",      "defer",          "export",
 });
+
+static_assert(names_exactly(WordKind::Keyword, KEYWORDS), "every keyword needs its entry in WORDS (src/lex/words.h)");
 
 /** A word the supported C leaves out (spec 7.1): its message's index in UNSUPPORTED_MESSAGES, and the form to write. */
 struct UnsupportedWord {
@@ -535,7 +538,7 @@ bool hexadecimal(std::string_view text) {
 
 /**
  * The end of the run of digits of `text` that starts at `at`, each one a `digit`, with a `'` only between two of them
- * (C23 6.4.4.1); `at` when no digit stands there. No suffix or exponent letter can continue a run, so the longest run
+ * (C23 6.4.4.2); `at` when no digit stands there. No suffix or exponent letter can continue a run, so the longest run
  * is the only one a constant can end or go on after.
  */
 size_t digits_end(std::string_view text, size_t at, bool (*digit)(char)) {
@@ -549,7 +552,7 @@ size_t digits_end(std::string_view text, size_t at, bool (*digit)(char)) {
 }
 
 /**
- * True for C23 6.4.4.1's integer suffixes, `suffix` being the text after the digits: none, `u` in either case, a size
+ * True for C23 6.4.4.2's integer suffixes, `suffix` being the text after the digits: none, `u` in either case, a size
  * (`ll`, `l` or `wb`, all of one case), or `u` and a size in either order.
  */
 bool integer_suffix(std::string_view suffix) {
@@ -570,7 +573,7 @@ bool integer_suffix(std::string_view suffix) {
 }
 
 /**
- * True for C23 6.4.4.1's integer constants, `text` being a number token: decimal, octal, `0x` hexadecimal and `0b`
+ * True for C23 6.4.4.2's integer constants, `text` being a number token: decimal, octal, `0x` hexadecimal and `0b`
  * binary digits, `'` between two, then a suffix of `u` and `l`, `ll` (one case) or `wb`, in either case. A leading
  * `0` without `x` or `b` makes the constant octal, the `0` being its first digit.
  */
@@ -587,7 +590,7 @@ bool integer_constant(std::string_view text) {
 }
 
 /**
- * True for C23 6.4.4.2's floating constants, `text` being a number token: decimal digits with a `.` or an `e`
+ * True for C23 6.4.4.3's floating constants, `text` being a number token: decimal digits with a `.` or an `e`
  * exponent, or hexadecimal ones with a `p` exponent, `'` between two digits, then `f` or `l` in either case. An
  * exponent has decimal digits after an optional sign; a constant of either base needs a digit before or after `.`.
  */

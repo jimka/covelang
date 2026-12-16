@@ -219,7 +219,7 @@ Expr *Parser::parse_unary() {
         expr->op = std::string(op.text);
 
         // The operand of `++` and `--` is a unary expression, that of the other operators a cast expression
-        // (C23 6.5.3).
+        // (C23 6.5.4).
         expr->lhs = increment ? parse_unary() : parse_cast();
         expr->lhs->any_chain_value = expr->op == "&";
 

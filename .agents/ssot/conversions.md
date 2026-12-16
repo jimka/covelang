@@ -1,12 +1,12 @@
 # Conversions
 
-A structure or union converts only to and from a compatible one, reported by Cove at the value (C23 6.5.16.1), a C string meeting `Str` with a note naming `to_str()`; a cast to or from one only to `void` or by the GNU cast to a union (C23 6.5.4); none where C requires a scalar; scalar and pointer conversions stay the C compiler's.
+A structure or union converts only to and from a compatible one, reported by Cove at the value (C23 6.5.17.2), a C string meeting `Str` with a note naming `to_str()`; a cast to or from one only to `void` or by the GNU cast to a union (C23 6.5.5); none where C requires a scalar; scalar and pointer conversions stay the C compiler's.
 
 ## Decisions
 
 Fix now (user decision, 2026-12-09): a `char *` passed where std's `Str` is expected is reported by Cove's checker, at the Cove expression, rather than by the C compiler, whose error carries the generated C's column and C's names.
 
-Casts and scalar operands (user decision, 2026-12-09, "Include them"): Cove also reports a cast whose operand or type is a structure or union, C23 6.5.4 requiring both scalar or the type `void`, with clang's GNU cast to a union from one of its member types staying allowed and vector casts keeping their own rules, and a structure or union as the condition of `if`, `while`, `for` or `do`, the first operand of `?:` or an operand of `!`, `&&` or `||`, each at the Cove expression.
+Casts and scalar operands (user decision, 2026-12-09, "Include them"): Cove also reports a cast whose operand or type is a structure or union, C23 6.5.5 requiring both scalar or the type `void`, with clang's GNU cast to a union from one of its member types staying allowed and vector casts keeping their own rules, and a structure or union as the condition of `if`, `while`, `for` or `do`, the first operand of `?:` or an operand of `!`, `&&` or `||`, each at the Cove expression.
 
 ## Plan choices
 

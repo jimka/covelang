@@ -1320,7 +1320,7 @@ private:
             bool param = earlier->second.param != nullptr;
             std::string what = param ? "a parameter of this function" : "declared in this block";
             error(name.loc, "'" + name.name + "' is already " + what + ", on line " +
-                                std::to_string(declared_line(earlier->second)) + " (C23 6.7)");
+                                std::to_string(declared_line(earlier->second)) + " (C23 6.7.1)");
         } else if (!added) {
             earlier->second = ref;
         }
@@ -1334,7 +1334,7 @@ private:
     }
 
     /**
-     * Whether two declarations of one name in one block break C23 6.7's constraint: both are ordinary identifiers, a
+     * Whether two declarations of one name in one block break C23 6.7.1's constraint: both are ordinary identifiers, a
      * variable, function, typedef, parameter or enumeration constant, and not both declarations with linkage, an
      * `extern` or a function's, nor both typedefs, which C allows when they name the same type and the C compiler
      * judges. A function's parameters and its body's outermost block are one block (C23 6.2.1).

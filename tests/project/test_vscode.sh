@@ -1249,12 +1249,15 @@ fs.mkdirSync(`${docs}/source`, { recursive: true });
 fs.writeFileSync(`${docs}/cove.project`, '[project]\nname = "docs"\n');
 fs.writeFileSync(`${docs}/source/kit.h`, '/* Doubles x.\n\n   Never fails. */\nint kit_twice(int x);\n\n/* Halves x. */\n' +
     'int kit_half(int x); // the half\n');
-fs.writeFileSync(`${docs}/source/main.cove`, ['import c "kit.h";\nimport std::list;\n',
+fs.writeFileSync(`${docs}/source/main.cove`, ['import c "kit.h";\nimport std::list as list;\n',
     '/** A point on the plane, in pixels. */\nstruct Point {\n    int x;    // the column, from the left\n    int y;\n}\n',
     'enum Shade {\n    DARK,     // "d": no light\n    LIGHT,\n}\n',
     'int main() {\n    list::List<int> v = {};\n    Point p = { 1, 2 };\n\n    if (v.push(kit_twice(kit_half(p.x))).failed()) {\n' +
     '        return 1;\n    }\n\n    v.free();\n\n    return LIGHT - DARK - 1 + p.y;\n}\n',
-    'typedef void Nothing;\n', 'Nothing reset(Point *q) {\n    q.x = 0;\n}\n', 'typedef int Twice(int);\n'].join('\n'));
+    'typedef void Nothing;\n', 'Nothing reset(Point *q) {\n    q.x = 0;\n}\n', 'typedef int Twice(int);\n',
+    '[[gnu::const]] int square(int n) { // int in a comment\n    const char *name = "struct";\n    int c = 0;\n\n' +
+    '    return n * n + c + (int)sizeof(name);\n}\n', '[[gnu::aligned(alignof(long))]] static int slot = 0;\n',
+    'struct Pair {\n    int a;\n}\n', 'impl Pair {\n    int first() const {\n        return self.a;\n    }\n}\n'].join('\n'));
 const docsFile = `${docs}/source/main.cove`;
 const docsText = childProcess.execFileSync(process.env.COVE, ['check', '--index'],
     { maxBuffer: indexBytes, cwd: docs }).toString();
@@ -1279,6 +1282,25 @@ const plainOf = (line, name) => hoverer.provideHover(docsDocument(docsLines),
     { line, character: docsLines[line].indexOf(name) + 1 }).contents.plain;
 assert.deepStrictEqual([plainOf(18, 'kit_twice'), plainOf(16, 'Point')], [['Doubles x.\n\nNever fails.'], undefined]);
 assert.ok(hovered(18, 'push').includes('Appends'));
+// A keyword, an attribute's name or an import line word shows its key and its text from the index, after a name's
+// hover where one is there too, as for `self`; nothing in a comment, a literal, a name `c` or a line typed since.
+const wordDocs = parseIndex(docs, docsText).wordDocs;
+const docsLineOf = text => docsLines.findIndex(line => line.includes(text));
+const hoverOf = (line, name, from = 0, current = docsLines) => hoverer.provideHover(docsDocument(current),
+    { line, character: current[line].indexOf(name, from) + 1 })?.contents.value;
+const square = docsLineOf('int square');
+assert.ok(order(hovered(docsLineOf('struct Point {'), 'struct'), '```cove\nstruct\n```', wordDocs.get('struct')));
+assert.ok(order(hovered(square, 'const'), '```cove\n[[gnu::const]]\n```', wordDocs.get('[[gnu::const]]')));
+assert.ok(order(hovered(square, 'gnu'), '```cove\n[[gnu::const]]\n```', wordDocs.get('[[gnu::const]]')));
+assert.deepStrictEqual([hoverOf(square, 'int', 30), hoverOf(square + 1, 'struct')], [undefined, undefined]);
+assert.ok(order(hovered(docsLineOf('alignof'), 'alignof'), '```cove\nalignof\n```', wordDocs.get('alignof')));
+assert.ok(order(hovered(0, 'c'), '```cove\nc\n```', wordDocs.get('c')));
+assert.ok(order(hovered(1, 'as'), '```cove\nas\n```', wordDocs.get('as')));
+assert.ok(!hovered(docsLineOf('int c = 0'), 'c =').includes(wordDocs.get('c')));
+assert.ok(order(hovered(docsLineOf('self.a'), 'self'), '```cove\n', 'Type: ', wordDocs.get('self')));
+assert.ok(!hovered(docsLineOf('self.a'), 'self').includes('```cove\nself\n```'));
+const typedLines = [...docsLines.slice(0, square + 2), '    return 0;', ...docsLines.slice(square + 2)];
+assert.strictEqual(hoverOf(square + 2, 'return', 0, typedLines), undefined);
 // Completion answers from a check of the text with the line being typed, as it waits for one.
 const docItems = text => {
     const current = [...docsLines.slice(0, 17), text, ...docsLines.slice(17)];
@@ -1315,6 +1337,12 @@ const returnAt = line => {
 };
 assert.strictEqual(returnAt(31).insertText, undefined); // after `q.x = 0;` in `Nothing reset`
 assert.strictEqual(returnAt(17).insertText, 'return ');
+// A keyword's item, and `self`'s and `Self`'s, show the word's text.
+const selfAt = docsLineOf('self.a');
+const methodItems = completer.provideCompletionItems(docsDocument([...docsLines.slice(0, selfAt), '        ',
+    ...docsLines.slice(selfAt)]), { line: selfAt, character: 8 });
+assert.deepStrictEqual(['return', 'self', 'Self'].map(label => completer.resolveCompletionItem(methodItems
+    .find(i => i.label === label)).documentation?.value), ['return', 'self', 'Self'].map(key => wordDocs.get(key)));
 // A doc statement's comment (spec 2.8) replaces a C declaration's header comment, in hover as Markdown and in
 // completion, by the name the use or the item spells: `fam.h`, which includes itself, declares `one` and `two` at one
 // place, and only `one` is documented, so `two` keeps the header's comment; `lens.h`'s macro call declares two structs'
@@ -1365,6 +1393,10 @@ assert.deepStrictEqual(['twice', 'one', 'two', 'len'].map(name => completer.reso
     .documentation.value), [cove, cove, 'A family member.', 'Measures.']);
 assert.deepStrictEqual(['    s.', '    o.'].map(text => completer.resolveCompletionItem(cdocItems(text).get('len'))
     .documentation.value), ['The size.', 'The other size.']);
+// The doc statement's `doc` is an attribute name, which shows its text; `optional` has one too.
+const docWord = hoverer.provideHover(cdocsDocument(cdocsLines), { line: cdocsLines.indexOf('[[doc(twice, one)]];'), character: 3 }).contents.value;
+assert.ok(order(docWord, '```cove\n[[doc]]\n```', wordDocs.get('[[doc]]')));
+assert.match(wordDocs.get('[[optional]]'), /\n\nSee: \[spec 2\.8\]/);
 // Hover and completion show, against a real index: on a module name `module <name>` and its module doc comment; on a
 // function of a trait impl its own doc comment, if any, then its trait function's after a line naming it; on a struct
 // or an enum its doc comment, then its members, each with its comment, an enumerator with its value, an internal one
@@ -1641,6 +1673,17 @@ const undocumented = [...all].filter(([file]) => !file.startsWith(everything)).f
 assert.deepStrictEqual([...new Set(undocumented)], []);
 // Every enumerator of std has a value Cove computes.
 assert.deepStrictEqual([...all.values.values()].flat().filter(v => v.value === '-'), []);
+// Every keyword and every key of a word line has its text, whose last paragraph is its See: line, and each spec page
+// and heading the texts link names one of docs/spec, by MkDocs' anchors: a heading's words, lowercase, joined by '-'.
+const wordKeys = new Set([...all.keywords, ...[...all].flatMap(([, entry]) => entry.words.map(w => w.key))]);
+assert.deepStrictEqual([...wordKeys].filter(key => !/(?:^|\n\n)See: [^\n]*$/.test(all.wordDocs.get(key) ?? '')), []);
+const anchorsOf = page => fs.readFileSync(path.resolve(process.env.EXT, `../../docs/spec/${page}.md`), 'utf8')
+    .split('\n').filter(line => line.startsWith('#')).map(line => line.replace(/^#+\s*/, '').toLowerCase()
+        .replace(/[^\w\s-]/g, '').trim().replace(/[-\s]+/g, '-'));
+const specLinks = [...all.wordDocs.values()].flatMap(text => [...text
+    .matchAll(/covelang\.org\/spec\/([\w-]+)\/(?:#([\w-]+))?/g)]);
+assert.deepStrictEqual(specLinks.filter(([, page, anchor]) => !fs.existsSync(path.resolve(process.env.EXT,
+    `../../docs/spec/${page}.md`)) || (anchor && !anchorsOf(page).includes(anchor))).map(([link]) => link), []);
 // Where nothing fits, VS Code's word list stays off in Cove files too.
 const manifest = JSON.parse(fs.readFileSync(`${process.env.EXT}/package.json`));
 assert.strictEqual(manifest.contributes.configurationDefaults['[cove]']['editor.wordBasedSuggestions'], 'off');
@@ -1895,7 +1938,7 @@ early.then(async () => {
     assert.strictEqual((await renamer.provideRenameEdits(...renAt('main', 8, 17), 'twice')).replaced.length, 0);
     for (const [at, newName, ...texts] of [
         [['main', 10, 13], 'total', 'main.cove', 'would name'],
-        [['main', 7, 7], 'total', "main.cove:8: 'total' is already declared in this block, on line 7 (C23 6.7)"],
+        [['main', 7, 7], 'total', "main.cove:8: 'total' is already declared in this block, on line 7 (C23 6.7.1)"],
         [['main', 8, 9], 'inner', 'main.cove', 'would name'],
         [['geo', 16, 5], 'thrice', "redefinition of 'thrice'"],
         [['geo', 6, 9], 'area', 'has the same name as a field'],

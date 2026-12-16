@@ -1,4 +1,4 @@
-// C's types for `?:` (C23 6.5.15): a pointer beside a null pointer constant; an object-like macro typed with the locals it names (spec 2.4); prefixed
+// C's types for `?:` (C23 6.5.16): a pointer beside a null pointer constant; an object-like macro typed with the locals it names (spec 2.4); prefixed
 // character constants of the types C gives them.
 import std::io;
 import c "stddef.h";

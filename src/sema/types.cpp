@@ -390,7 +390,7 @@ std::optional<uint64_t> integer_literal_value(const std::string &written) {
         strip_suffix();
     }
 
-    // C's integer literal prefixes (C23 6.4.4.1): `0x` hexadecimal, `0b` binary, a leading `0` octal.
+    // C's integer literal prefixes (C23 6.4.4.2): `0x` hexadecimal, `0b` binary, a leading `0` octal.
     constexpr size_t PREFIX_LENGTH = 2;  // `0x` and `0b` are two characters
     constexpr int DECIMAL = 10;
     constexpr int HEXADECIMAL = 16;
@@ -556,7 +556,7 @@ const SemType *TypeTable::array_of(const SemType *element, std::optional<uint64_
 }
 
 /**
- * A function type. The qualifiers of its result and of each parameter are not part of it (C23 6.7.6.3), so equal types
+ * A function type. The qualifiers of its result and of each parameter are not part of it (C23 6.7.7.4), so equal types
  * intern as one.
  */
 const SemType *TypeTable::function(const SemType *result, std::vector<const SemType *> params, bool variadic) {
@@ -1040,7 +1040,7 @@ Compatibility compatible_as(const SemType *a, const SemType *b, bool quals, bool
         return unspelled(a) || unspelled(b) ? Compatibility::Unknown : one ? Compatibility::Yes : Compatibility::No;
     }
 
-    // An enum is compatible with its underlying type (C23 6.7.2.2), at any pointer level.
+    // An enum is compatible with its underlying type (C23 6.7.3.3), at any pointer level.
     for (auto [one, other] : {std::pair{a, b}, std::pair{b, a}}) {
         if (!exact && is_enum(one) && other->kind == SemKind::Builtin && same_quals) {
             const SemType *underlying = one->tag->underlying;

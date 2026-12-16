@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "lex/lexer.h"
 #include "support/source.h"
 
 namespace cove {
@@ -148,6 +149,12 @@ struct ImportSection {
 
     /** The offset after the section's last `;`, its export lines' included; 0 for a file with neither. */
     uint32_t end = 0;
+
+    /**
+     * The scanner's words of the import section's grammar, in order, for cove check --index: the `import` and `export`
+     * that start a line, `c` before a header, `as` before an alias, `link` and `pkg` before their strings.
+     */
+    std::vector<Token> words;
 };
 
 /**
