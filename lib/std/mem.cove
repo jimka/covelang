@@ -98,8 +98,10 @@ struct Allocator {
  *
  * Cost:
  * A compare, then C's `malloc` or `aligned_alloc`, whose cost the C library decides.
+ *
+ * Named with '_', since `Allocator`'s methods, inline in other modules, call it for `mem::heap`.
  */
-static void *heap_allocate([[maybe_unused]] void *context, size_t size, size_t align) {
+void *_heap_allocate([[maybe_unused]] void *context, size_t size, size_t align) {
     if (align <= alignof(max_align_t)) {
         return malloc(size);
     }
@@ -124,8 +126,10 @@ static void *heap_allocate([[maybe_unused]] void *context, size_t size, size_t a
  * Cost:
  * A compare, then C's `realloc`; above `malloc`'s alignment, C's `aligned_alloc`, a `memcpy` of the smaller of
  * `old_size` and `new_size` and C's `free`. The C library decides the cost of each.
+ *
+ * Named with '_', since `Allocator`'s methods, inline in other modules, call it for `mem::heap`.
  */
-static void *heap_resize([[maybe_unused]] void *context, void *p, size_t old_size, size_t new_size, size_t align) {
+void *_heap_resize([[maybe_unused]] void *context, void *p, size_t old_size, size_t new_size, size_t align) {
     if (align <= alignof(max_align_t)) {
         return realloc(p, new_size);
     }
@@ -151,14 +155,16 @@ static void *heap_resize([[maybe_unused]] void *context, void *p, size_t old_siz
  *
  * Cost:
  * C's `free`, whose cost the C library decides.
+ *
+ * Named with '_', since `Allocator`'s methods, inline in other modules, call it for `mem::heap`.
  */
-static void heap_free([[maybe_unused]] void *context, void *p, [[maybe_unused]] size_t size,
-                      [[maybe_unused]] size_t align) {
+void _heap_free([[maybe_unused]] void *context, void *p, [[maybe_unused]] size_t size,
+                [[maybe_unused]] size_t align) {
     free(p);
 }
 
 /** The heap's functions, which `mem::heap` points to. */
-static const AllocatorFunctions heap_functions = { heap_allocate, heap_resize, heap_free };
+static const AllocatorFunctions heap_functions = { _heap_allocate, _heap_resize, _heap_free };
 
 /**
  * The allocator over `malloc`, `realloc` and `free`: a container takes `&mem::heap`. Above `malloc`'s alignment it
@@ -244,11 +250,14 @@ impl Allocator {
      * - `Error`: `OUT_OF_MEMORY` when none is left, or success.
      *
      * Cost:
-     * An indirect call and a test, and a debug `assert` of the power of two.
+     * A compare and a call, direct for `mem::heap` and indirect for any other allocator, then a test, and a debug
+     * `assert` of the power of two.
      */
     inline (void *, Error) allocate(size_t size, size_t align) const {
         assert(align != 0 && (align & (align - 1)) == 0);    // a power of two; debug builds only
-        void *p = self.functions.allocate(self.context, size, align);
+
+        void *p = self == &heap ? _heap_allocate(nullptr, size, align)
+                                : self.functions.allocate(self.context, size, align);
 
         if (p == nullptr) {
             return nullptr, (Error){ error::OUT_OF_MEMORY, error::STD };
@@ -271,11 +280,14 @@ impl Allocator {
      * - `Error`: `OUT_OF_MEMORY` when none is left, or success.
      *
      * Cost:
-     * An indirect call and a test, and a debug `assert` of the power of two.
+     * A compare and a call, direct for `mem::heap` and indirect for any other allocator, then a test, and a debug
+     * `assert` of the power of two.
      */
     inline (void *, Error) resize(void *p, size_t old_size, size_t new_size, size_t align) const {
         assert(align != 0 && (align & (align - 1)) == 0);    // a power of two; debug builds only
-        void *resized = self.functions.resize(self.context, p, old_size, new_size, align);
+
+        void *resized = self == &heap ? _heap_resize(nullptr, p, old_size, new_size, align)
+                                      : self.functions.resize(self.context, p, old_size, new_size, align);
 
         if (resized == nullptr) {
             return nullptr, (Error){ error::OUT_OF_MEMORY, error::STD };
@@ -293,9 +305,13 @@ impl Allocator {
      * - `align`: its alignment, as allocated.
      *
      * Cost:
-     * An indirect call.
+     * A compare and a call, direct for `mem::heap` and indirect for any other allocator.
      */
     inline void free(void *p, size_t size, size_t align) const {
-        self.functions.free(self.context, p, size, align);
+        if (self == &heap) {
+            _heap_free(nullptr, p, size, align);
+        } else {
+            self.functions.free(self.context, p, size, align);
+        }
     }
 }

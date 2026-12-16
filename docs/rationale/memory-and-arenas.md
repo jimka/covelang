@@ -22,7 +22,7 @@ The compare costs nothing measurable on `make`. `make_n<T>(n)` gives room for `n
 
 The 0.73 ns and 0.70 ns of `make` on a 16-byte node are a high reading: std took 0.61 to 0.64 ns in the page's other runs ([Limits](../performance/limits.md)).
 
-`Allocator` is a context and a table of functions, called only when a container grows or is freed, so its indirect call costs nothing measurable. Its functions take each block's alignment, so a container of 32-byte vectors or cache-line structs gets blocks aligned for them. `free` takes the block's size too, so an allocator with size classes needs no header. `mem::heap` calls `malloc` up to `malloc`'s alignment and `aligned_alloc` above it, one compare on the common path.
+`Allocator` is a context and a table of functions, called only when a container grows or is freed. Its methods call `mem::heap`, every container's default, directly, and any other allocator through its table after one compare ([std::mem](../std/mem.md)). Its functions take each block's alignment, so a container of 32-byte vectors or cache-line structs gets blocks aligned for them. `free` takes the block's size too, so an allocator with size classes needs no header. `mem::heap` calls `malloc` up to `malloc`'s alignment and `aligned_alloc` above it, one compare on the common path.
 
 **Cost.** An arena allocation calls nothing: it is a subtract, a compare and a branch, an add, a mask and a store. A debug build adds a store and an `assert` that the top is not past the end. `make_n` adds a compare with a constant, and a builder's `push` a compare with the room it found at `start`.
 

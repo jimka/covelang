@@ -83,16 +83,16 @@ through `impl ops::Ord for String`, so `sort::sort<String>` sorts them as their 
 - Every method of `Str`, and `len()`, `capacity()`, `data()` and `as_str()` of `String`, is const (spec 3.1), so it
   works on a `const Str` or a `const String`. `data_mut()` is not, since it returns a `char *` through which the bytes
   can change, nor are the methods that change the `String` ([the rules](README.md#rules-for-every-module)).
-- The first word, `_alloc`, holds the allocator pointer as a `uintptr_t`, with bit 0 set once the bytes are on the
-  heap; the other three hold the bytes inline, with the length in `_tag`, the last byte, or `_ptr`, `_len` and `_cap`.
-  The `_` fields are private by convention: do not touch them.
+- The first word holds the allocator pointer as a `uintptr_t`, with bit 0 set once the bytes are on the heap. The other
+  three words hold either the bytes inline, with the length in the last byte, or the block's pointer, the length and the
+  capacity. The fields are private by convention: do not touch them.
 
-    | Contents | `_alloc` | Last byte, `_tag` | The three words after `_alloc` |
+    | Contents | First word | Last byte | The three words after the first |
     | --- | --- | --- | --- |
-    | zero-initialized (`String s = {};`) | 0 | 0 | all zero, so byte 0 of `_small` is the terminator |
+    | zero-initialized (`String s = {};`) | 0 | 0 | all zero, so the first inline byte is the terminator |
     | `String::make(&al)`, then `"hi"` appended | `&al` | 2 | `h`, `i`, `\0`, then whatever was there |
     | 22 bytes | the allocator | 22 | the 22 bytes, then `\0` at index 22 |
-    | 23 bytes or more, or after `reserve` beyond 22 | the allocator, plus 1 | part of `_cap` | `_ptr`, `_len`, `_cap` |
+    | 23 bytes or more, or after `reserve` beyond 22 | the allocator, plus 1 | part of the capacity | the pointer, length and capacity |
 
 - A `String` has one owner. Copying the struct copies the block pointer, so only one copy may be changed or freed.
   `free()` leaves the `String` empty, so it can be reused, and a second `free()` does nothing.
@@ -114,16 +114,16 @@ through `impl ops::Ord for String`, so `sort::sort<String>` sorts them as their 
   plan `string-update`'s measurements (2026-11-23, gcc 13.3 and clang 18.1). A larger
   `String` was measured and not chosen ([rationale](../rationale/the-standard-library.md)).
 - `len()`, `capacity()`, `data()`, `data_mut()`, `as_str()`, `set_len()`, `append()` and `append_byte()` test bit 0 of
-  `_alloc` with `__builtin_expect`, which hints that the bytes are inline: without the hint, clang made the test a
+  the first word with `__builtin_expect`, which hints that the bytes are inline: without the hint, clang made the test a
   conditional move that read the heap fields over inline bytes just written, 1.5 to 4 times slower on short strings in
   plan `string-update`'s measurements (2026-11-23, gcc 13.3 and clang 18.1).
-- `append` reads bit 0 once and stores the terminator before `memcpy`, and `append_byte` writes each layout's own
-  fields after one test of the bit. A `char` store may change `_alloc` as far as the C compiler knows, so it otherwise
+- `append` reads bit 0 once and stores the terminator before `memcpy`, and `append_byte` writes each layout's own fields
+  after one test of the bit. A `char` store may change the first word as far as the C compiler knows, so it otherwise
   tests the bit again after each store, and a terminator stored after `memcpy` had its address loaded again after the
-  call, which held back the next `append`. With gcc 13 and clang 18 at `-O2`, building a long string from short
-  pieces got 1.5 times faster, `append_byte` into a long string 1.8 times, and short appends with clang 1.25 to 1.55
-  times, in the research report `string-performance` (2026-11-23, Ryzen 9 7900); no row measured got more than 6%
-  slower in plan `string-append`'s measurements (2026-11-24, Ryzen 9 7900).
+  call, which held back the next `append`. With gcc 13 and clang 18 at `-O2`, building a long string from short pieces
+  got 1.5 times faster, `append_byte` into a long string 1.8 times, and short appends with clang 1.25 to 1.55 times, in
+  the research report `string-performance` (2026-11-23, Ryzen 9 7900); no row measured got more than 6% slower in plan
+  `string-append`'s measurements (2026-11-24, Ryzen 9 7900).
 - When `append` grows, it rounds the capacity up so that the block, with its terminator, is 8 bytes short of a
   multiple of 16 on 64-bit targets: from its inline bytes a `String` grows to 55, then 119, 247 and so on, rather than
   44, 88, 176. glibc's `malloc` gives a request a chunk of a multiple of 16 bytes and keeps 8 of it, so it would give
@@ -132,6 +132,17 @@ through `impl ops::Ord for String`, so `sort::sort<String>` sorts them as their 
   string that grows once takes the same memory, and strings built from pieces take 4 to 9% less. The rounding is a
   constant, not a question to the allocator, so with another allocator it only adds up to 15 bytes. `reserve(n)` stays
   exact.
+- `reserve` and `Builder::reserve` write the word that holds the allocator as one 8-byte store. Written as a `|= 1` that
+  sets its bit 0, the store could become a 1-byte `or`, as it did in a loop of `path::normalize` calls. The next 8-byte
+  read of the word, in `len()` or `free()`, then had to wait until that byte reached the cache, since the processor
+  cannot pass a narrower store's bytes to a wider read. `String::reserve` also copies only the bytes in use out of the
+  inline buffer and writes the terminator itself, so reserving on an empty string calls no `memcpy`. With `mem::heap`
+  called directly ([std::mem](mem.md)), `path::normalize` of `bench/compare`'s eight paths took about 15% less time: 220
+  against 187 ns, measured side by side (plan `string-return-copy`, 2026-12-16, Ryzen 9 7900).
+- A `String` returned with other values, as in `(String, Error)`, is copied on its way to the caller. Clang's x86
+  backend splits that copy around the string's last 1- and 2-byte stores, so the caller's first 8-byte reads of it
+  wait for those stores. A prototype without the copy removed most of these waits but no measurable time, so the
+  lowering stays (plan `string-return-copy`).
 - `std::string` has no `import c` line of its own: its headers come through `std::libc::<topic>` modules, as for
   [std::io](io.md). It imports `std::error`, whose `Error` it passes on, `std::mem`, `std::list`, whose growth function
   `reserve` calls, `std::slice`, for `Builder::over_slice`, and its leaf `std::string::search`. On x86-64 that leaf
@@ -188,9 +199,10 @@ How a failure is kept, on `Builder b = Builder::make(&mem::failing);`, whose fir
 - A builder has one owner: a copy of the struct shares its block. The buffer of `over` must outlive the builder, and
   `free()` never gives it back. `free()` and `finish()` leave a builder made `over` a buffer as `make(alloc)` would.
 - `spare(n)` and `commit(n)` let code write straight into the builder: `std::fmt` formats numbers there.
-- The fields are private by convention, as `String`'s are: `_ptr`, `_len` and `_cap`, then `_alloc`, the allocator
-  with bit 0 set while `_ptr` is its block, then `_error`. Since both types mark the allocator's block with bit 0 and
-  free `_cap + 1` bytes with alignment 1, `finish()` stores the builder's four words in the `String`'s heap layout.
+- The fields are private by convention, as `String`'s are: the text's pointer, its length and the capacity, then the
+  allocator with bit 0 set while the pointer is the allocator's block, then the first failure. Both types mark the
+  allocator's block with bit 0, and both free the capacity plus 1 bytes with alignment 1. So `finish()` stores the
+  builder's four words in the `String`'s heap layout.
 - `std::mem::arena`'s `Builder<T>` ([std::mem](mem.md#stdmemarena)) is another type: a vector built at an arena's top.
 
 ## Writer

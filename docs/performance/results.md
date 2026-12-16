@@ -3,7 +3,7 @@
 - Measured 2026-12-10 at commit 4794612f on AMD Ryzen 9 7900 12-Core Processor, Linux 6.18.58.1-microsoft-standard-WSL2.
 - The `fs::read_file`, `fs::Dir` and `os::run` rows come from later runs of their own, on 2026-12-15, with the same
   machine and tools.
-- The `path::normalize` rows come from a later run of their own, on 2026-12-15, with the same machine and tools.
+- The `path::normalize` rows come from a later run of their own, on 2026-12-16, with the same machine and tools.
 - Cove: release profile (-O2, LTO, no asserts), and again compiled and linked at -O3 (the std -O3 columns), Ubuntu clang
   version 20.1.2 (0ubuntu1~24.04.3); and compiled by Ubuntu clang version 22.1.8
   (++20260714014902+ca7933e47d3a-1~exp1~20260714135019.80) (the std clang 22 columns). C++: Ubuntu clang version 20.1.2
@@ -109,8 +109,8 @@ default
 | fs::Dir, 1,000 entries | directory_iterator (C++) | 177436.48 ±2.4% | 171451.42 ±0.5% | 179137.22 ±2.8% | 369739.84 ±2.9% | – | 2.08 | 2.1 | 2.08 | – |
 | fs::Dir, 1,000 entries | readdir (C) | 182714.47 ±2.6% | 171116.73 ±0.6% | 178079.97 ±1.8% | 178684.94 ±3.7% | – | 0.978 | 1 | 0.978 | – |
 | fs::Dir, 1,000 entries | Dir.iterate (Zig) | 181677.30 ±1.2% | 171979.78 ±1.6% | 178815.75 ±0.5% | 190368.34 ±1.1% | – | 1.05 | 1.06 | 1.05 | – |
-| path::normalize, 8 paths | lexically_normal (C++) | 231.21 ±0.5% | 196.34 ±0.5% | 208.82 ±0.7% | 2388.62 ±0.3% | – | 10.3 | 12.2 | 11.5 | – |
-| path::normalize, 8 paths | fs.path.resolveAllocPosix (Zig) | 231.44 ±0.5% | 196.42 ±1.2% | 208.40 ±0.6% | 283.81 ±1.2% | – | 1.23 | 1.45 | 1.45 | – |
+| path::normalize, 8 paths | lexically_normal (C++) | 211.25 ±0.8% | 195.84 ±0.5% | 188.41 ±0.7% | 2308.34 ±0.7% | – | 10.9 | 11.8 | 12.1 | – |
+| path::normalize, 8 paths | fs.path.resolveAllocPosix (Zig) | 210.73 ±1.3% | 193.19 ±1.0% | 189.59 ±1.3% | 278.49 ±1.4% | – | 1.32 | 1.44 | 1.48 | – |
 | rapidhash 16 bytes | rapidhash.h (C) | 0.94 ±2.2% | 0.95 ±1.3% | 0.95 ±1.0% | 1.01 ±1.8% | – | 1.08 | 1.06 | 1.07 | – |
 | rapidhash 16 bytes | std::hash (C++) | 0.95 ±0.8% | 0.95 ±0.9% | 0.96 ±1.6% | 2.43 ±1.4% | – | 2.56 | 2.59 | 2.54 | – |
 | rapidhash 16 bytes | foldhash (Rust) | 0.95 ±1.9% | 0.96 ±2.3% | 0.95 ±2.3% | 0.72 ±1.7% | 0.70 ±1.1% | 0.759 | 0.744 | 0.737 | 0.738 |
@@ -370,8 +370,8 @@ x86-64-v3
 | fs::Dir, 1,000 entries | directory_iterator (C++) | 179090.14 ±0.6% | 173303.58 ±1.2% | 178518.05 ±0.4% | 368143.91 ±1.5% | – | 2.06 | 2.09 | 2.05 | – |
 | fs::Dir, 1,000 entries | readdir (C) | 179631.53 ±0.7% | 172990.67 ±2.1% | 179045.86 ±0.6% | 176010.12 ±1.2% | – | 0.98 | 0.995 | 0.98 | – |
 | fs::Dir, 1,000 entries | Dir.iterate (Zig) | 179106.83 ±0.5% | 172299.30 ±0.4% | 178585.55 ±0.7% | 189836.41 ±0.7% | – | 1.06 | 1.08 | 1.06 | – |
-| path::normalize, 8 paths | lexically_normal (C++) | 232.36 ±0.2% | 201.49 ±1.8% | 200.13 ±0.6% | 2388.98 ±0.2% | – | 10.3 | 12 | 11.9 | – |
-| path::normalize, 8 paths | fs.path.resolveAllocPosix (Zig) | 233.52 ±1.9% | 195.99 ±1.4% | 202.53 ±0.7% | 392.35 ±0.4% | – | 1.68 | 1.87 | 1.86 | – |
+| path::normalize, 8 paths | lexically_normal (C++) | 216.97 ±0.3% | 181.77 ±0.8% | 212.33 ±0.8% | 2337.83 ±0.3% | – | 10.8 | 13 | 10.9 | – |
+| path::normalize, 8 paths | fs.path.resolveAllocPosix (Zig) | 211.87 ±0.6% | 177.20 ±1.4% | 213.18 ±1.8% | 395.30 ±1.3% | – | 1.87 | 1.94 | 1.83 | – |
 | rapidhash 16 bytes | rapidhash.h (C) | 0.93 ±2.2% | 0.93 ±2.0% | 0.94 ±1.8% | 0.96 ±2.1% | – | 1.04 | 1.11 | 1.03 | – |
 | rapidhash 16 bytes | std::hash (C++) | 0.93 ±2.5% | 0.92 ±2.6% | 0.93 ±3.6% | 2.43 ±1.8% | – | 2.61 | 2.86 | 2.65 | – |
 | rapidhash 16 bytes | foldhash (Rust) | 0.93 ±2.2% | 0.93 ±2.3% | 0.92 ±1.3% | 0.72 ±2.3% | 0.71 ±1.8% | 0.781 | 0.749 | 0.766 | 0.748 |

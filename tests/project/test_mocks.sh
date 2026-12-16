@@ -362,7 +362,8 @@ import std::test;
     test::check(!dep::in_limit(2));
     test::equal<int>(untouched::untouched(1), 4);
     test::equal<int>(names::same_names(), 15);
-    test::check(mem::heap_functions.allocate == mem::heap_allocate);
+    test::check(mem::heap_functions.allocate == mem::_heap_allocate);
+    test::check(mem::failing_functions.allocate == mem::failing_allocate);
 }
 
 [[test]] void nothing_leaks() {

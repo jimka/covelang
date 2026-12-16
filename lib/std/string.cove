@@ -584,8 +584,9 @@ impl String {
      *   or more.
      *
      * Cost:
-     * A call, a test and a compare when it fits; else a call of `std::list`'s growth function: `Allocator::allocate` of
-     * `capacity + 1` bytes and a copy of the inline bytes when leaving inline, or `Allocator::resize`.
+     * A call, a test and a compare when it fits; else a compare and a call of `std::list`'s growth function:
+     * `Allocator::allocate` of `capacity + 1` bytes and a copy of the bytes in use when leaving inline, or
+     * `Allocator::resize`; after a growth that succeeds, a store of the terminator and one of each of the four fields.
      */
     Error reserve(size_t capacity) {
         if (capacity <= self.capacity()) {
@@ -598,21 +599,24 @@ impl String {
 
         size_t len = self.len();
         size_t held = (self._alloc & 1) != 0 ? self._cap + 1 : 0;
+        uintptr_t alloc = self._alloc & ~(uintptr_t)1;
 
-        // Inline (held 0), _grow copies the bytes and their terminator into a new block; on the heap, it resizes it.
-        char *block, Error e = list::_grow((const Allocator *)(self._alloc & ~(uintptr_t)1), self.data_mut(), len + 1,
-                                           held, capacity + 1, sizeof(char), alignof(char));
+        // Inline (held 0), _grow copies the bytes into a new block; on the heap, it resizes it, terminator and all.
+        char *block, Error e = list::_grow((const Allocator *)alloc, self.data_mut(), len, held, capacity + 1,
+                                           sizeof(char), alignof(char));
 
         if (e.failed()) {
             return e;
         }
+
+        block[len] = '\0';
 
         // Stored after _grow has copied the inline bytes, which _ptr, _len and _cap overwrite. The block holds more
         // than INLINE_CAPACITY bytes, as every block a String holds must, since compare reads 8 bytes of any string.
         self._ptr = block;
         self._len = len;
         self._cap = capacity;
-        self._alloc |= 1;
+        self._alloc = alloc | 1;    // one 8-byte store: a 1-byte `or` would hold up the next 8-byte read of _alloc
 
         return (Error){};
     }
@@ -1181,9 +1185,10 @@ impl Builder {
 
         // A held size of 0 makes _grow allocate and copy the text: from no block, or from a caller's buffer.
         size_t held = (self._alloc & 1) != 0 ? self._cap + 1 : 0;
+        uintptr_t alloc = self._alloc & ~(uintptr_t)1;
 
-        char *block, Error e = list::_grow((const Allocator *)(self._alloc & ~(uintptr_t)1), self._ptr, self._len, held,
-                                           capacity + 1, sizeof(char), alignof(char));
+        char *block, Error e = list::_grow((const Allocator *)alloc, self._ptr, self._len, held, capacity + 1,
+                                           sizeof(char), alignof(char));
 
         if (e.failed()) {
             self._error = e;
@@ -1193,7 +1198,7 @@ impl Builder {
 
         self._ptr = block;
         self._cap = capacity;
-        self._alloc |= 1;
+        self._alloc = alloc | 1;    // one 8-byte store, as in String::reserve
     }
 
     /**

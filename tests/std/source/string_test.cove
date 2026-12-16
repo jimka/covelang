@@ -452,6 +452,36 @@ static void bench_find(const char *name, Str needle) {
 
 [[bench]] void finds_a_rare_first_byte_in_64_kib() { bench_find("find \"zebra\" 64 KiB", "zebra"); }
 
+// A String's reserve and free of eight lengths, seven past the inline bytes, against malloc and free of the same sizes:
+// what std's allocation path adds to C's. The lengths are those of bench/compare's normalize paths.
+[[bench]] void reserves_and_frees_against_malloc() {
+    size_t lengths[8] = { 26, 32, 24, 18, 49, 36, 27, 35 };
+    bench::keep(lengths);
+    bench::Bench b = bench::compare("String reserve and free, 8 lengths", "malloc and free, 8 lengths");
+
+    for (size_t n = b.next(); n > 0; n = b.next()) {
+        if (b.variant() == 0) {
+            for (size_t i = 0; i < n; i++) {
+                for (size_t k = 0; k < 8; k++) {
+                    String s = {};
+                    Error e = s.reserve(lengths[k]);
+                    bench::keep(s.data());
+                    bench::keep(&e);
+                    s.free();
+                }
+            }
+        } else {
+            for (size_t i = 0; i < n; i++) {
+                for (size_t k = 0; k < 8; k++) {
+                    char *p = (char *)malloc(lengths[k] + 1);
+                    bench::keep(p);
+                    free(p);
+                }
+            }
+        }
+    }
+}
+
 [[test]] void views_cut() {
     Str key, Str value, bool found = view("key=value").cut(view("="));
     test::equal_text(key, "key");
@@ -500,6 +530,20 @@ static void bench_find(const char *name, Str needle) {
     test::succeeded(s.reserve(100));
     test::equal<size_t>(s.capacity(), 100);
     test::equal_c_text(s.data(), "abc");
+    s.free();
+}
+
+[[test]] void reserve_terminates_an_empty_string() {
+    // Leaving the inline bytes, reserve copies only the bytes in use, none here, and writes the terminator itself into
+    // the counting allocator's block, which holds '#' bytes.
+    Counter counter = {};
+    Allocator counted = { &counter, &counted_functions };
+    String s = String::make(&counted);
+    test::succeeded(s.reserve(30));
+    test::equal<size_t>(counter.asked, 31);
+    test::equal<size_t>(s.len(), 0);
+    test::equal<size_t>(s.capacity(), 30);
+    test::equal_c_text(s.data(), "");
     s.free();
 }
 
@@ -820,7 +864,7 @@ static Arena fresh_arena() {
     String s = String::make(&counted);
     test::succeeded(s.append("0123456789012345678901"));
 
-    // The bytes and terminator are copied to the block.
+    // The bytes are copied to the block, and the terminator written after them.
     test::succeeded(s.reserve(30));
     test::equal<int>(counter.calls, 1);
     test::equal<size_t>(counter.asked, 31);
