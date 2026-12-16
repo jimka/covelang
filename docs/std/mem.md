@@ -148,6 +148,12 @@ has no asserts.
 Up to `alignof(max_align_t)` this costs one compare more than `malloc` alone; above it, every growth of a container
 copies, since `realloc` keeps only `malloc`'s alignment.
 
+When the allocator is `&mem::heap`, `Allocator`'s methods call the heap's functions directly, not through its table. So
+the heap, every container's default, costs no indirect call. In the release profile, LTO inlines its functions. Any
+other allocator, a copy of `mem::heap` among them, pays one compare before its indirect call. Together with the changes
+to `String::reserve` in [std::string](string.md), this took `reserve` and `free` of a `String` at eight lengths from 89
+to 65 ns, against 45 ns for `malloc` and `free` (plan `string-return-copy`, 2026-12-16, Ryzen 9 7900).
+
 `a.allocator()` checks capacity, so a full arena reports `OUT_OF_MEMORY` instead of aborting; its `free` takes back
 the topmost block and leaves any other until `reset`, and `resize` grows or shrinks the topmost block in place:
 
