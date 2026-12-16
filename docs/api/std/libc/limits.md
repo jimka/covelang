@@ -600,3 +600,26 @@ may have.
 See: POSIX.1-2024, limits.h.
 
 [lib/std/libc/limits.cove:395](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L395)
+
+## <a id="_POSIX_FD_SETSIZE-_POSIX_HIWAT-_POSIX_QLIMIT-_POSIX_UIO_MAXIOV"></a>`_POSIX_FD_SETSIZE, _POSIX_HIWAT, _POSIX_QLIMIT, _POSIX_UIO_MAXIOV`
+
+```cove
+[[doc(_POSIX_FD_SETSIZE, _POSIX_HIWAT, _POSIX_QLIMIT, _POSIX_UIO_MAXIOV), optional]];
+```
+
+glibc's own least values for four limits, which POSIX.1-2024's `limits.h` does not define. glibc declares them, for
+old code, with `_GNU_SOURCE`, or when a program asks for a POSIX older than POSIX.1-2001: `_POSIX_C_SOURCE` below
+200112L and `_XOPEN_SOURCE`, if set, below 600. Cove's default flags make `_POSIX_C_SOURCE` 200809L, through
+`_DEFAULT_SOURCE`, so adding `--cflag -D_GNU_SOURCE` declares them.
+
+`_POSIX_FD_SETSIZE`: the least count of descriptors that `select` and `pselect` can examine, `_POSIX_OPEN_MAX`.
+
+`_POSIX_HIWAT`: the least count of bytes that a socket can hold to send or receive, `_POSIX_PIPE_BUF`.
+
+`_POSIX_QLIMIT`: the least count of connections that a socket can queue, 1.
+
+`_POSIX_UIO_MAXIOV`: the least count of buffers that one `readv` or `writev` takes, 16.
+
+See: glibc's bits/posix1_lim.h.
+
+[lib/std/libc/limits.cove:421](https://github.com/jimka/covelang/blob/main/lib/std/libc/limits.cove#L421)

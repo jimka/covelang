@@ -1,6 +1,6 @@
 # C standard library
 
-`std::libc` imports and passes on its twelve topics, `std::libc::<topic>`, each of which imports one topic's headers and no other module; every C name they bring has Cove's own text, written once, in its home topic, C23's names in plain doc statements and the others in `optional` ones, the POSIX types a `std::posix` header shares in `std::posix`; `std::posix`'s modules document their own headers' names the same way.
+`std::libc` imports and passes on its twelve topics, `std::libc::<topic>`, each of which imports one topic's headers and no other module; every C name they bring has Cove's own text, written once, in its home topic, C23's names in plain doc statements and the others in `optional` ones, the POSIX names a `std::posix` header shares in `std::posix`; `std::posix`'s modules document their own headers' names the same way.
 
 ## Decisions
 
@@ -35,8 +35,18 @@ Plan choices of `plans/implemented/posix-hover-docs.md`, not the user's and open
 - `gen_api.py --doc-format --cflag -D_GNU_SOURCE` checks the optional entries' layouts as `make test`'s `api/posix-gnu`; each architecture's own names are checked by its default build in CI. `test_vscode.sh` checks the coverage under both flag sets, through a module of the source root per header, and the `Returns:` labels under `-D_GNU_SOURCE`.
 - A `Cost:` says "One system call." only where strace on glibc 2.39 showed one; `Parameters:` items use POSIX's synopsis names, or the Linux man page's for an extra.
 
+Plan choices of `plans/implemented/posix-raw-hover-docs.md`, not the user's and open to change (each pending user review):
+
+- A shared name's home goes by owner first: C23's names stay in `std::libc`; a name that one public header declares itself belongs to it; a name in a private file of glibc belongs to the header that the file's "Never include" line names, or, for a file without that line that one private file includes, to that file's owner; only otherwise does the count of builds above decide, ties to `std::posix` in the order unistd, stat, mman, signal, dirent, fcntl, spawn, wait. Every earlier home stays; `limits.h`'s names that `dirent.h` brings stay in `std::libc::limits`, and `id_t` in `stdlib`; the thirteen status macros and flags of `sys/wait.h` that `stdlib.h` declares too, such as `WIFEXITED` and `WNOHANG`, move from `std::libc::stdlib` to `std::posix::wait`.
+- `std::posix::wait`, `spawn`, `fcntl` and `dirent` document what their header declares itself, as strict visibility keeps it, under Cove's default flags or `-D_GNU_SOURCE`, on the three architectures, apart from the exclusions above and members starting with `_`, so `posix_spawnattr_t` and `posix_spawn_file_actions_t` have no member entries.
+- `struct iovec`'s tag has its text in `mman`, which names both headers; `fcntl.h` defines its members under `-D_GNU_SOURCE`, so their text is in `fcntl`.
+- `_POSIX_FD_SETSIZE`, `_POSIX_HIWAT`, `_POSIX_QLIMIT` and `_POSIX_UIO_MAXIOV`, which `bits/posix1_lim.h` declares under `#if !defined __USE_XOPEN2K || defined __USE_GNU`, and POSIX.1-2024 does not define, have an `optional` entry in `std::libc::limits`. In glibc 2.39, `limits.h` includes that file only under `__USE_POSIX`, so they are declared with `_GNU_SOURCE`, or when a program asks for a POSIX older than POSIX.1-2001: `_POSIX_C_SOURCE` below 200112L and `_XOPEN_SOURCE`, if set, below 600. Cove's `-D_DEFAULT_SOURCE` makes `_POSIX_C_SOURCE` 200809L, so under Cove's default flags adding `-D_GNU_SOURCE` declares them.
+- `test_vscode.sh` reads its list of `std::posix` modules from `lib/std/posix/`, each with the header of its one `import c` line, so a new module there is checked without a change to the test.
+
 ## Known gaps
 
 - The POSIX types documented in `std::posix` show glibc's text in a program that imports `std::libc` but not their `std::posix` module.
 - `std::posix`'s headers bring names of other public headers, such as `sys/select.h`'s `select` and `sys/ucontext.h`'s registers under some flags; they keep the header's comment until a module for their own header documents them. The kernel's register layouts in `bits/sigcontext.h` are not documented.
 - A name several headers declare shows its text only where its home topic is loaded: a program that imports `std::libc::io` alone sees the header's comment for `size_t`, whose text is in `std::libc::stddef`. `import std::libc;` loads every home.
+- A program that imports `std::libc` without `std::posix::wait` sees glibc's comment for the status macros and flags of `sys/wait.h`, such as `WNOHANG`, whose text is in `wait`.
+- `sys/resource.h`'s members of `struct rusage`, whose tag `std::posix::wait` documents, and `sched.h`'s names that `spawn.h` brings, such as `struct sched_param`, keep the header's comment until a module for their own header documents them.

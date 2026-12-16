@@ -31,7 +31,8 @@ export c "sys/mman.h";
 
 /**
  * A buffer as an address and a length in bytes. `sys/mman.h` only declares the tag, for the parameter of
- * `process_madvise`; `sys/uio.h` defines it with its members `iov_base` and `iov_len`.
+ * `process_madvise`; `fcntl.h` defines it with its members `iov_base` and `iov_len`, for `vmsplice`, and so does
+ * `sys/uio.h`.
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.

@@ -63,5 +63,6 @@ name. Every other name, such as `fileno`, `clock_gettime` or `M_PI`, is document
 2.8](../spec/2-modules.md#28-documenting-c-names)), so `std::libc` compiles on a C library that declares only C23's
 names, as glibc does under `--cflag -U_DEFAULT_SOURCE`. So are the names that C23 itself makes optional: `FP_FAST_FMA`
 and its kin, Annex H's `_FloatN` types and the `PRIB…` macros. The POSIX types that a [`std::posix`](posix.md) header
-declares too, such as `pid_t`, `off_t`, `ssize_t`, `mode_t`, `sigset_t` and the `pthread_` types, have their text there;
-a program that imports `std::libc` without that module sees glibc's comment for them.
+declares too, such as `pid_t`, `off_t`, `ssize_t`, `mode_t`, `sigset_t` and the `pthread_` types, have their text there.
+So do the status macros and flags of `sys/wait.h`, such as `WIFEXITED` and `WNOHANG`. A program that imports `std::libc`
+without the `std::posix` module that holds their text sees glibc's comment for them.

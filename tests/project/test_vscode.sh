@@ -1693,7 +1693,14 @@ const libcProbe = `${process.cwd()}/libcprobe`;
 fs.mkdirSync(`${libcProbe}/source`, { recursive: true });
 fs.writeFileSync(`${libcProbe}/cove.project`, '[project]\nname = "libcprobe"\n');
 const libcMain = `${libcProbe}/source/main.cove`;
-const libcImports = ['libc', 'posix::unistd', 'posix::stat', 'posix::mman', 'posix::signal']
+// Each module of lib/std/posix, target files apart, with the header of its one `import c` line, so that a new module
+// there is checked below without a change here.
+const posixDir = path.resolve(process.env.EXT, '../../lib/std/posix');
+const posixHeaders = Object.fromEntries(fs.readdirSync(posixDir).filter(name => /^[^.]+\.cove$/.test(name))
+    .map(name => [name.slice(0, -'.cove'.length), [...fs.readFileSync(`${posixDir}/${name}`, 'utf8')
+        .matchAll(/^import c "([^"]+)";$/gm)].map(([, header]) => header)])
+    .map(([name, headers]) => (assert.strictEqual(headers.length, 1, name), [name, headers[0]])));
+const libcImports = ['libc', ...Object.keys(posixHeaders).map(name => `posix::${name}`)]
     .map(name => `import std::${name};\n`).join('');
 // A probe's index, checked with `flags`, with its text, once its check reports no diagnostic but those `expected`
 // matches, so that a probe that cove cannot read in full fails here instead of dropping what it checks.
@@ -1737,7 +1744,9 @@ const libcMembers = [...libc.members].filter(([type]) => !posixTypes.has(type))
 assert.ok(libcExports.length && libcTags.length && libcMembers.length && posixTypes.size);
 // The names whose text std::posix holds are those the user moved there, which no C23 name is among.
 assert.deepStrictEqual([...new Set([...libcExports.map(e => e.name), ...libcTags.map(tagKey)]
-    .filter(key => posixNames.has(key)))].sort(), ['dev_t', 'gid_t', 'ino_t', 'mode_t', 'nlink_t', 'off_t', 'pid_t',
+    .filter(key => posixNames.has(key)))].sort(), ['WCONTINUED', 'WEXITED', 'WEXITSTATUS', 'WIFCONTINUED', 'WIFEXITED',
+    'WIFSIGNALED', 'WIFSTOPPED', 'WNOHANG', 'WNOWAIT', 'WSTOPPED', 'WSTOPSIG', 'WTERMSIG', 'WUNTRACED',
+    'dev_t', 'gid_t', 'ino_t', 'mode_t', 'nlink_t', 'off_t', 'pid_t',
     'pthread_attr_t', 'pthread_barrier_t', 'pthread_barrierattr_t', 'pthread_cond_t', 'pthread_condattr_t',
     'pthread_key_t', 'pthread_mutex_t', 'pthread_mutexattr_t', 'pthread_once_t', 'pthread_rwlock_t',
     'pthread_rwlockattr_t', 'pthread_spinlock_t', 'pthread_t', 'sigset_t', 'ssize_t', 'struct sigevent', 'uid_t',
@@ -1758,7 +1767,7 @@ const libcMacroCalls = [
     [/^stdint::/, { 1: '1' }],
     [/^stdlib::FD_ZERO$/, { 1: '&set' }, 'a statement, `do … while (0)`, with no value'],
     [/^stdlib::FD_/, { 2: 'c, &set' }],
-    [/^stdlib::(alloca|W|htobe|htole|be|le)/, { 1: 'c' }],
+    [/^stdlib::(alloca|htobe|htole|be|le)/, { 1: 'c' }],
     [/^varargs::va_(start|end)$/, { 1: 'ap', '1...': 'ap' }, "a `va_list` argument, which libclang's question lacks"],
     [/^varargs::va_arg$/, { 2: 'ap, int' }, "a `va_list` argument, which libclang's question lacks"],
     [/^varargs::va_copy$/, { 2: 'ap, ap' }, "a `va_list` argument, which libclang's question lacks"],
@@ -1836,6 +1845,9 @@ const posixMacroCalls = [
     [/^stat::S_IS/, { 1: 'c' }],
     [/^stat::S_TYPEIS/, { 1: '&info' }],
     [/^unistd::TEMP_FAILURE_RETRY$/, { 1: 'c' }],
+    [/^wait::W/, { 1: 'c', 2: 'c, c' }],
+    [/^dirent::IFTODT$/, { 1: 'info.st_mode' }],
+    [/^dirent::DTTOIF$/, { 1: 'c' }],
 ];
 // Every C name that std::posix's modules pass on from their own header has Cove's text, from a std::posix module or a
 // std::libc topic, and none is documented twice when a program loads both: the names, tags and members that a module
@@ -1843,7 +1855,6 @@ const posixMacroCalls = [
 // the header and its private files; of the names starting with `_`, POSIX's families and `_exit` and `_Fork`; not the
 // kernel's register layouts of `bits/sigcontext.h`. Checked under Cove's default flags and under `-D_GNU_SOURCE`, which
 // declares what their `optional` statements name, the architectures' own names apart, and there the `Returns:` labels.
-const posixHeaders = { unistd: 'unistd.h', stat: 'sys/stat.h', mman: 'sys/mman.h', signal: 'signal.h' };
 for (const [name, header] of Object.entries(posixHeaders)) {
     fs.writeFileSync(`${libcProbe}/source/h${name}.cove`, `import c "${header}";\n\nexport c "${header}";\n`);
 }
@@ -1862,9 +1873,9 @@ for (const flags of [[], ['--cflag', '-D_GNU_SOURCE']]) {
         ...headerProbes(plain.tags).map(e => `${e.keyword} ${e.name}`)])];
     fs.writeFileSync(libcMain, `${posixImports}\nvoid probe(${types.map((type, n) => `${type} *p${n}`).join(', ')}) ` +
         `{\n${types.map((_, n) => `    p${n}.zz;\n`).join('')}}\n`);
-    // Each dot reports that its type has no member `zz` or is no structure, or that `struct iovec` is incomplete.
+    // Each dot reports that its type has no member `zz` or is no structure, or that it is incomplete, as `DIR` is.
     const posix = probeIndex(new RegExp("^source/main\\.cove:\\d+:\\d+: error: ('[^']*' has no member named 'zz'|" +
-        "'\\.zz' needs a struct or union, |'struct iovec' is incomplete here:)"), flags);
+        "'\\.zz' needs a struct or union, |'[^']*' is incomplete here:)"), flags);
     const files = documentingFiles(posix);
     const docs = new Set([...posix.cdocs].filter(([, at]) => files.has(at.file)).map(([key]) => key));
     const names = new Set([...docs].map(key => key.split('\t')[1]));
@@ -1930,6 +1941,15 @@ const posixHovers = checkHovers('posixhover', ['import std::posix::unistd;', 'im
         'sa_handler']);
 assert.ok(/\n\nType: `/.test(posixHovers.get('sa_handler')) && !posixHovers.get('sa_handler').includes('this call'),
     posixHovers.get('sa_handler'));
+// The same for the raw modules' names, of a function, a function-like macro, a flag and a member among them.
+checkHovers('posixrawhover', ['import std::posix::dirent;', 'import std::posix::fcntl;', 'import std::posix::spawn;',
+    'import std::posix::wait;', '', 'int main() {', '    int status = 0;', '    DIR *dir = opendir(".");',
+    '    struct dirent *entry = dir == nullptr ? nullptr : readdir(dir);',
+    '    int fd = open(".", O_RDONLY | O_CLOEXEC);', '    posix_spawn_file_actions_t actions;', '',
+    '    posix_spawn_file_actions_init(&actions);', '    waitpid(-1, &status, WNOHANG);',
+    '    return WEXITSTATUS(status) + fd + (entry == nullptr ? 0 : entry->d_type);', '}', ''],
+    ['opendir', 'readdir', 'O_CLOEXEC', 'posix_spawn_file_actions_init', 'waitpid', 'WNOHANG', 'WEXITSTATUS',
+    'struct dirent.d_type']);
 // Every enumerator of std has a value Cove computes.
 assert.deepStrictEqual([...all.values.values()].flat().filter(v => v.value === '-'), []);
 // Every keyword and every key of a word line has its text, whose last paragraph is its See: line, and each spec page
