@@ -405,6 +405,12 @@ struct TagDecl {
     /** C23 fixed underlying type, `enum E : unsigned char { ... }`. */
     Type *enum_base = nullptr;
 
+    /**
+     * Collection: for a definition without a tag at file scope, the typedef that declares it as itself, as `Pair` of
+     * `typedef struct { … } Pair;`, whose C name C knows it by (TagInfo::c_spelling); else null.
+     */
+    const Symbol *typedef_sym = nullptr;
+
     bool has_name() const;
 };
 

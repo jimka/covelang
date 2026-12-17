@@ -2,6 +2,7 @@ import c "stdio.h";
 import c "time.h";
 import c "events.h";
 import c "twice.h";
+import c "tagless.h";
 import lib;
 import reader;
 
@@ -22,6 +23,17 @@ struct [[export("tm")]] Moment {
 struct [[export("handle_s")]] Handle {
     int fd;
 }
+
+// A struct without a tag is known to C by the C name of its typedef, which it defines in a question (spec 3.6).
+typedef struct {
+    int a;
+} Pair;
+
+typedef struct {
+    int b;
+} Cell;
+
+[[export("counter")]] Cell counter;
 
 int main(void) {
     return lib::g(1) + (int)reader::h();

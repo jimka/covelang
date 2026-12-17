@@ -323,6 +323,12 @@ private:
             sym->type_group = group;
         }
 
+        // A typedef that declares a tag without a name as itself gives the tag its C name (TagInfo::c_spelling).
+        if (TagDecl *tag = group->defined_tag(); kind == SymbolKind::Typedef && tag != nullptr && !tag->has_name() &&
+                                                 decl->type == group->base) {
+            tag->typedef_sym = sym;
+        }
+
         if (decl->has_body || decl->has_init) {
             sym->definition = decl;
         }

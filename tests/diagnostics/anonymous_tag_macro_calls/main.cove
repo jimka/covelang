@@ -1,0 +1,68 @@
+// Macro calls whose arguments have a struct, union or enum without a tag have the type C gives them (spec 2.4).
+import c "stdarg.h";
+import c "tags.h";
+
+typedef struct {
+    int a;
+    int b;
+} Pair;
+
+typedef union {
+    int i;
+    float f;
+} Num;
+
+typedef enum {
+    RED,
+    GREEN,
+} Color;
+
+typedef enum : unsigned char {
+    LOW,
+} Small;
+
+struct Config {
+    struct {
+        int w;
+        int h;
+    } size;
+    int depth;
+}
+
+int first_a(int n, ...) {
+    va_list args;
+    va_start(args, n);
+    Pair p = va_arg(args, Pair);
+    int *wrong = va_arg(args, Pair);
+    va_end(args);
+
+    return p.a + *wrong;
+}
+
+int main(void) {
+    Pair p = {};
+    Pair *pp = &p;
+    int a = ID(pp).a;
+    PV.nope;
+    ID(pp).nope;
+    Num u = {};
+    ID(u).nope;
+    Color c = RED;
+    ID(c).x;
+    Small s = LOW;
+    ID(s).x;
+    struct Config cfg = {};
+    int w = ID(cfg.size).w + ID(cfg).depth;
+    ID(cfg.size).nope;
+    typedef struct { int x; } Local;
+    Local l = {};
+    ID(l).nope;
+    struct { int q; } loose = {};
+    ID(loose).nope;
+    c_pair cp = {};
+    ID(cp).nope;
+    struct holder h = {};
+    ID(h.in).v;
+
+    return a + w;
+}

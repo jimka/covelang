@@ -98,9 +98,10 @@ bool is_lvalue(const Expr *expr);
 /** The C a value question about a macro call writes before its probe (Checker::macro_call_type, spec 2.4). */
 struct MacroQuestion {
     std::vector<TagInfo *> tags;     // the Cove tags its arguments reach, as CReader::ask takes them
-    std::vector<TagInfo *> defined;  // those it defines, which they hold by value
-    std::string declarations;        // `struct main__Node;` per tag
-    std::string definitions;         // `struct main__Node { … };` per defined tag, inner ones first
+    std::vector<TagInfo *> defined;  // those it defines: held by value, or without a name
+    std::string declarations;        // `struct main__Node;` per tag with a name
+    std::string definitions;         // `struct main__Node { … };` or `typedef struct { … } main__Pair;` per defined
+                                     // tag, inner ones first
     std::string stand_ins;           // `typedef struct vec_point __cove_arg_0;` per stand-in, after the definitions
     bool for_constant = false;       // a stand-in took the place of an operand that may be a constant
 
