@@ -289,3 +289,16 @@ printf '// edited\n' >>mixed/b.h
 same_as_cold
 sed -i '1i // edited' mixed/a.h
 same_as_cold
+
+# clang's own typedefs come back from the cache typed: a listed one and a named variadic parameter's (spec 2.4, 7.6).
+mkdir va
+printf 'import c "stdarg.h" { __builtin_va_list };\n' >va/main.cove
+printf 'void f(int n, ...args) { __builtin_va_list ap; (void)ap.x; (void)args.x; }\nint main(void) { return 0; }\n' \
+    >>va/main.cove
+
+for run in read cached; do
+    fails "'struct __va_list_tag' has no member named 'x'" \
+        "$COVE" emit va/main.cove -d va/c --cflag --target=x86_64-linux-gnu
+    [[ $stderr == *"operand has type 'struct __va_list_tag[1]'"* ]]
+    test -s va/c/cove-c-headers.cache
+done

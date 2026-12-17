@@ -8,7 +8,7 @@ main.cove:22:9: error: '_Float16' cannot be a type argument: Cove cannot tell it
 main.cove:23:16: warning: Cove cannot tell the type of this operand, so the chain's value stands where only a pointer may: the C type '_Float16' is one Cove does not model (spec 2.4)
 main.cove:24:18: warning: Cove cannot tell the type of this operand, so '??' tests only the chain, not its value: the C type '_Float16' is one Cove does not model (spec 2.4)
 main.cove:25:20: warning: Cove cannot tell the type of this operand, so '.x' is printed as written: libclang gives no underlying type of 'enum Sized': expression is not an integer constant expression (spec 2.4)
-main.cove:27:13: warning: Cove cannot tell the type of this operand, so '.y' is printed as written: '__off_t' starts with '__', a name C reserves, which Cove leaves to the C compiler (C23 7.1.3) (spec 2.4)
+main.cove:27:13: warning: Cove cannot tell the type of this operand, so '.y' is printed as written: '__off_t' starts with '__', a name C reserves, which Cove leaves to the C compiler unless an 'import c' line of the module lists it (C23 7.1.3) (spec 2.4)
 main.cove:28:33: warning: Cove cannot tell the type of this operand, so '.x' is printed as written: the implementation chooses the type of '9223372036854775808', which no standard signed type holds (C23 6.4.4.2) (spec 2.4)
 main.cove:30:20: warning: Cove cannot tell the type of this operand, so '.y' is printed as written: libclang reports "member reference base type 'int' is not a structure or union" for the member macro 'broken' of 'struct mm' (spec 2.4)
 main.cove:32:25: error: '.x' needs a struct or union, but the operand has type 'unsigned int' (spec 4.1)

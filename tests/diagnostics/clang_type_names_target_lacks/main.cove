@@ -1,0 +1,7 @@
+// A typedef clang declares only on other targets cannot be listed, nor a macro it predefines only for others (spec 2.4):
+// RISC-V 64 has no __builtin_ms_va_list and no __x86_64__.
+import c "stdarg.h" { __builtin_ms_va_list, __x86_64__ };
+
+int main(void) {
+    return 0;
+}

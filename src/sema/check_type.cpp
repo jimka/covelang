@@ -523,14 +523,15 @@ const SemType *Checker::param_type(Param &param) {
 }
 
 /**
- * Record the type of `param`, a named variadic parameter, the va_list variant's parameter: the target's `va_list`, as
- * libclang gives `__builtin_va_list` whatever the module imports, adjusted as a parameter (spec 7.6); unknown without
- * libclang.
+ * Record the type of `param`, a named variadic parameter, the va_list variant's parameter: the target's `va_list`,
+ * clang's own `__builtin_va_list`, which the module's C file declares (CLANG_OWN) whatever the module lists or imports,
+ * adjusted as a parameter (spec 7.6); unknown where libclang could not read the C file.
  */
 void Checker::va_param_type(Param &param) {
-    const char *question = "typedef __builtin_va_list __cove_type__;\n";
-    const SemType *type = _program.c_reader != nullptr ? _program.c_reader->ask(*_module, question, {}).type : nullptr;
-    param.sem = _param_types[&param] = _types.decayed(type != nullptr ? type : _types.unknown());
+    const CDeclarations &clang_own = _module->c_context->names[_module->c_file_lines.size() + CLANG_OWN];
+    auto found = clang_own.typedefs.find("__builtin_va_list");
+    const SemType *type = found != clang_own.typedefs.end() ? found->second.type : _types.unknown();
+    param.sem = _param_types[&param] = _types.decayed(type);
 }
 
 /**

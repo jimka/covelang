@@ -816,7 +816,7 @@ const SemType *Checker::c_name_type(const NamePath &path) {
 
     if (path.left_to_c) {
         return _types.untold("'" + name + "' starts with '__', a name C reserves, which Cove leaves to the C compiler " +
-                             "(C23 7.1.3)");
+                             "unless an 'import c' line of the module lists it (C23 7.1.3)");
     }
 
     // Unknown is the silent unknown: report_names reports it as not declared.

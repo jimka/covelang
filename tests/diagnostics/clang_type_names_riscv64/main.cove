@@ -1,0 +1,14 @@
+// The typedefs clang declares itself are type names where an 'import c' line lists them, any line (spec 2.4):
+// RISC-V 64's, typed as a header's typedef of them is; one the target lacks is not declared.
+import c "stdarg.h" { __builtin_va_list, __rvv_int8m1_t };
+
+int main(void) {
+    __builtin_va_list ap = nullptr;
+    (void)ap.nothing;
+    __rvv_int8m1_t *v = nullptr;
+    (void)v.nothing;
+    __builtin_ms_va_list m = nullptr;
+    (void)m;
+
+    return 0;
+}

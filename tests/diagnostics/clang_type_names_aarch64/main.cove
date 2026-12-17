@@ -1,0 +1,14 @@
+// The typedefs clang declares itself are type names where an 'import c' line lists them, any line (spec 2.4):
+// AArch64's, typed as a header's typedef of them is.
+import c "stdarg.h" { __builtin_va_list, __SVInt8_t, __builtin_ms_va_list };
+
+int main(void) {
+    __builtin_va_list *ap = nullptr;
+    (void)ap.nothing;
+    __SVInt8_t *v = nullptr;
+    (void)v.nothing;
+    __builtin_ms_va_list m = nullptr;
+    (void)m.nothing;
+
+    return 0;
+}

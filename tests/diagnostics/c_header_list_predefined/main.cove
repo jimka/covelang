@@ -1,0 +1,11 @@
+// An 'import c' list may name a '__' macro clang predefines for the build's target and flags, as it may a -D flag's,
+// which then has its type; an unlisted one is left to C (spec 2.4).
+import c "stddef.h" { __STDC_VERSION__, __CHAR_BIT__ };
+
+int main(void) {
+    (void)__STDC_VERSION__.x;
+    (void)__CHAR_BIT__.x;
+    (void)__SIZE_WIDTH__.x;
+
+    return 0;
+}

@@ -1,0 +1,17 @@
+// The typedefs clang declares itself are type names where an 'import c' line lists them, any line (spec 2.4):
+// x86-64's, typed as a header's typedef of them is; an unlisted one is left to C. A macro x86-64 predefines may be
+// listed too.
+import c "stdarg.h" { __builtin_va_list, __NSConstantString, __x86_64__ };
+
+int main(void) {
+    __NSConstantString *p = nullptr;
+    (void)p.nothing;
+    __builtin_va_list ap;
+    (void)ap.nothing;
+    __builtin_ms_va_list m = nullptr;
+    (void)m.nothing;
+    (void)__builtin_va_list;
+    (void)__x86_64__.x;
+
+    return 0;
+}

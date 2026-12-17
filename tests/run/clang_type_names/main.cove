@@ -1,0 +1,31 @@
+// The typedefs clang declares itself, listed and passed on by module va: as a parameter's type, a local's, a
+// pointer's, a cast's and sizeof's operand, unqualified and as va::name (spec 2.4).
+import std::io;
+import va;
+
+/** The sum of the `count` ints that `args` holds, read through clang's own `__builtin_va_list`. */
+int sum_of(int count, __builtin_va_list args) {
+    int total = 0;
+
+    for (int i = 0; i < count; i++) {
+        total += va_arg(args, int);
+    }
+
+    return total;
+}
+
+/** The sum of the `count` ints after `count`. */
+int sum(int count, ...args) {
+    return sum_of(count, args);
+}
+
+int main(void) {
+    va::__NSConstantString text = {};
+    __NSConstantString *p = &text;
+    p.length = 3;
+    __builtin_va_list *none = (__builtin_va_list *)nullptr;
+    io::printf("%d %ld %d %d\n", sum(2, 4, 5), text.length, none == nullptr,
+               sizeof(__builtin_va_list) == sizeof(va_list));
+
+    return 0;
+}

@@ -1,0 +1,5 @@
+// Lists two typedefs clang declares itself, which stdarg.h does not declare, and passes them on with the header
+// (spec 2.4).
+import c "stdarg.h" { __builtin_va_list, __NSConstantString };
+
+export c "stdarg.h";

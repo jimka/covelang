@@ -1,0 +1,1 @@
+main.cove:2:23: error: C header 'stddef.h' has no declaration named '__CHAR_BIT__'

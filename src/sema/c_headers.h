@@ -163,6 +163,8 @@ struct CDeclarations {
 /** The entries a context has after its header lines, as offsets from their number. */
 enum ExtraEntry : uint8_t {
     COMMAND_LINE,  // the `-D` flags' macros and the `-include` flags' names, before the headers, in the module only
+    CLANG_OWN,     // the typedefs clang declares itself that the build's target has (CLANG_TYPEDEFS), each starting
+                   // with `__`, visible only where a list names it
     EXTRA_ENTRIES,
 };
 
@@ -201,13 +203,14 @@ struct Import;
 struct CFileDeclaration {
     const CDeclarations *entry = nullptr;  // null when its C file does not declare it
     const CHeaderLine *line = nullptr;     // a header line whose header reaches the declaring file, the module's own
-                                           // first; null for the command line
+                                           // first; null for the command line and clang's own typedefs
     bool hidden = false;                   // that line brings the file but does not make it visible to the module
 };
 
 /**
  * `key`, a name or a tag as `struct tm`, in `module`'s C file: the module's own header lines first, then the others,
- * each group's names before its hidden names, then the `-D` flags' macros (spec 2.4).
+ * each group's names before its hidden names, then the `-D` flags' macros, then the typedefs clang declares itself
+ * (spec 2.4).
  */
 CFileDeclaration find_in_c_file(const Module &module, const std::string &key);
 

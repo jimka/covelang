@@ -757,8 +757,9 @@ std::string literal_error(const Token &token) {
     return "";
 }
 
-/** The error for a word that the supported C leaves out, else "" (UNSUPPORTED_WORDS). */
-std::string word_error(std::string_view word) {
+} // namespace
+
+std::string unsupported_word_error(std::string_view word) {
     for (const UnsupportedWord &unsupported : UNSUPPORTED_WORDS) {
         if (unsupported.word == word) {
             std::string message(UNSUPPORTED_MESSAGES.at(unsupported.message));
@@ -774,8 +775,6 @@ std::string word_error(std::string_view word) {
 
     return "";
 }
-
-} // namespace
 
 std::string directive_name(std::string_view directive) {
     return std::string(word_at(directive, after_gap(directive, 1)));
@@ -794,7 +793,7 @@ bool report_unsupported_tokens(const std::vector<Token> &tokens) {
         // A word next to `::` is a module's name or part of an attribute's, as C23's `[[__gnu__::__const__]]`.
         bool qualified = (i > 0 && tokens[i - 1].is("::")) || (i + 1 < tokens.size() && tokens[i + 1].is("::"));
         std::string message = token.kind == TokenKind::Directive ? directive_error(token.text)
-                              : word                             ? (qualified ? "" : word_error(token.text))
+                              : word                             ? (qualified ? "" : unsupported_word_error(token.text))
                                                                  : literal_error(token);
 
         if (!message.empty()) {
