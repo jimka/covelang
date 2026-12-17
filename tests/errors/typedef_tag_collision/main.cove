@@ -1,0 +1,11 @@
+struct [[export("shape")]] Circle {
+    int r;
+}
+
+[[export("shape")]] typedef struct {
+    int side;
+} Square;
+
+int main(void) {
+    return 0;
+}

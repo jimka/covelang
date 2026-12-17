@@ -25,9 +25,11 @@ std::string value_snippet(const std::string &text, const std::string &locals, co
 /**
  * Add to `question` the Cove structs, unions and enums `type` holds, by value when `by_value`, else through a pointer:
  * each declared once, and each struct or union held by value defined after those its own fields hold by value, as C
- * needs a complete type there; a struct, union or enum without a name, which C cannot declare, defined wherever it is
- * held, under its C spelling (TagInfo::c_spelling), an enum with its underlying type and one enumerator, and not at all
- * where Cove cannot tell that type; a C tag is the module's headers' own.
+ * needs a complete type there; a struct, union or enum without a name that a file-scope typedef declares, as itself or
+ * through pointers, by the tag the generated C gives it, the typedef's C name (c_tag_spelling), with that typedef where
+ * C spells the type by it; any other without a name, which C cannot declare, defined wherever it is held, under its C
+ * spelling (TagInfo::c_spelling), an enum with its underlying type and one enumerator, and not at all where Cove cannot
+ * tell that type; a C tag is the module's headers' own.
  */
 void Checker::add_cove_tags(const SemType *type, bool by_value, MacroQuestion &question) {
     TagInfo *tag = type->kind == SemKind::Tag && type->tag->def != nullptr ? type->tag : nullptr;
@@ -41,7 +43,9 @@ void Checker::add_cove_tags(const SemType *type, bool by_value, MacroQuestion &q
     }
 
     std::string spelling = c_type_spelling(_types.tag_type(*tag));
-    bool unnamed = !tag->def->has_name();  // C cannot declare it, so a question defines it wherever it is held
+    std::string own = c_tag_spelling(*tag);  // `struct main__Pair` where the type is spelled `main__Pair`
+    bool unnamed = !tag->def->has_name() && tag->def->typedef_sym == nullptr;  // C has no tag for it, so a question
+                                                                                // defines it wherever it is held
 
     if (std::ranges::find(question.tags, tag) == question.tags.end()) {
         question.tags.push_back(tag);
@@ -51,7 +55,8 @@ void Checker::add_cove_tags(const SemType *type, bool by_value, MacroQuestion &q
         const SemType *underlying = tag->kind == TagKind::Enum ? tag->underlying : nullptr;
         std::string fixed = underlying != nullptr && is_integer(underlying) ? " : " + c_type_spelling(underlying) : "";
         std::string enumerator = " { __cove_enumerator_" + std::to_string(question.tags.size()) + " } ";
-        question.declarations += unnamed ? "" : spelling + (tag->kind == TagKind::Enum ? fixed : "") + ";\n";
+        std::string typedef_line = own != spelling ? "typedef " + own + " " + spelling + ";\n" : "";
+        question.declarations += unnamed ? "" : own + (tag->kind == TagKind::Enum ? fixed : "") + ";\n" + typedef_line;
         question.definitions += unnamed && tag->kind == TagKind::Enum && !fixed.empty()
                                     ? "typedef enum" + fixed + enumerator + spelling + ";\n"
                                     : "";
@@ -73,7 +78,7 @@ void Checker::add_cove_tags(const SemType *type, bool by_value, MacroQuestion &q
 
     question.definitions += unnamed ? "typedef " + std::string(tag_keyword(tag->kind)) + " {\n" + members + "} " +
                                           spelling + ";\n"
-                                    : spelling + " {\n" + members + "};\n";
+                                    : own + " {\n" + members + "};\n";
 }
 
 namespace {

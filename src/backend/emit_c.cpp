@@ -63,6 +63,36 @@ bool in_types_header(const DeclGroup *group) {
     return group->decls.empty() && group->defined_tag() != nullptr && group->defined_tag()->type_params.empty();
 }
 
+/**
+ * The number of typedef names between `sym` and the struct or union it names, as itself or through pointers, if `sym`
+ * is a typedef C can declare while that struct is incomplete: 0 for `typedef struct Item Alias;`, `typedef Item
+ * *ItemPtr;` and `typedef struct { Me2 *next; } Me;`, 1 for `typedef Me Me2;`, 2 for `typedef Me2 *Me3;`. Its types
+ * header declares such a typedef after the tags, before any definition, after the typedef it names, and a use of it
+ * through a pointer needs no order (spec 7.4). Else -1: for a tag, an enum, any other type, and a loop of typedefs,
+ * which TypeOrder reports.
+ */
+int ahead_depth(const Symbol &sym) {
+    std::vector<const Symbol *> chain;  // the typedefs followed, so a loop of them ends
+    const Symbol *at = &sym;
+
+    while (at != nullptr && at->kind == SymbolKind::Typedef && at->decl != nullptr &&
+           std::ranges::find(chain, at) == chain.end()) {
+        chain.push_back(at);
+        const Type *held = under_pointers(at->decl->type);
+
+        if (held->kind == TypeKind::Tag) {
+            return held->tag->kind != TagKind::Enum ? static_cast<int>(chain.size()) - 1 : -1;
+        }
+
+        at = held->kind == TypeKind::Named && held->name.type_arg_types.empty() ? held->name.sym : nullptr;
+    }
+
+    // A struct or union named by its tag; `sym` itself a tag leaves `chain` empty, so -1.
+    bool record = at != nullptr && at->kind == SymbolKind::Tag && at->tag_kind != TagKind::Enum;
+
+    return record ? static_cast<int>(chain.size()) - 1 : -1;
+}
+
 /** The error for `name`, whose declaration is met again while the declarations it names are ordered (spec 7.4). */
 std::string cycle_message(const std::string &name) {
     return "'" + name + "' cannot be declared: Cove cannot order it before the declarations its type or initializer "
@@ -110,10 +140,12 @@ std::vector<const Symbol *> sorted_symbols(const Module &module) {
  * Orders the definitions of the types headers, type definitions and the constants that need nothing else, so each one
  * follows every definition it needs complete or defined.
  *
- * Struct and union tags are all forward-declared first, so a definition only depends on what it uses by value: a
- * member of struct type, an array of one, an enum (which cannot be forward-declared), a typedef name, an enum constant
- * in an array size, or a constexpr object in an expression, an initializer's designators included. Uses through
- * pointers and in function types need no ordering.
+ * Struct and union tags are all forward-declared first, and so are the typedefs that name a struct or union as itself
+ * or through pointers, and the typedefs of such typedefs (ahead_depth), so a definition only depends on what it uses by
+ * value: a member of struct type, an array of one, an enum (which cannot be forward-declared), a typedef name, an enum
+ * constant in an array size, or a constexpr object in an expression, an initializer's designators included. Uses
+ * through pointers and in function types need no ordering. A use of such a typedef through a pointer, or by value
+ * where its own declarator is a pointer, needs no ordering either.
  */
 class TypeOrder {
 public:
@@ -172,7 +204,8 @@ private:
     /**
      * Start visiting a group or an instance at `loc`, which defines `constant`, a file-scope constexpr object, or null;
      * false if it is done, or being visited, a cycle: through a constant, reported at the first one on the path from
-     * the definition met again, else of definitions by value.
+     * the definition met again, else of definitions that hold each other by value, or need each other complete where
+     * an expression makes an edge of it (_held).
      */
     bool enter(const void *definition, const Loc &loc, const Symbol *constant = nullptr) {
         State &state = _state[definition];
@@ -181,8 +214,16 @@ private:
             auto met = std::ranges::find(_path, definition, &Visiting::first);
             auto through = std::find_if(met, _path.end(), [](const Visiting &entry) { return entry.second != nullptr; });
             bool named = through != _path.end();
+            bool held = true;
+
+            for (auto entry = met; entry != _path.end(); entry++) {
+                const void *next = entry + 1 == _path.end() ? definition : (entry + 1)->first;
+                held = held && std::ranges::count(_held, Edge(entry->first, next)) != 0;
+            }
+
+            std::string words = held ? "contain each other by value" : "need each other complete";
             error(named ? through->second->decl->group->loc : loc,
-                  named ? cycle_message(through->second->name) : "type definitions contain each other by value");
+                  named ? cycle_message(through->second->name) : "type definitions " + words);
         }
 
         bool unvisited = state == State::Unvisited;
@@ -240,7 +281,10 @@ private:
         _order.push_back({nullptr, instance});
     }
 
-    /** Add the tag or instance `type` holds by value, through arrays, to what its user needs complete. */
+    /**
+     * Add the tag or instance `type` holds by value, through arrays, to what its user needs complete: a tag by its
+     * symbol, or by the typedef that declares it without a name (TagDecl::typedef_sym).
+     */
     void add_value_deps(const SemType *type, std::vector<const Symbol *> &deps) {
         while (type->kind == SemKind::Array) {
             type = type->base;
@@ -251,22 +295,38 @@ private:
         }
 
         bool is_instance = !type->tag->type_args.empty();
+        const TagDecl *def = type->tag->def;
+        const Symbol *sym = type->tag->sym != nullptr ? type->tag->sym : def != nullptr ? def->typedef_sym : nullptr;
 
         if (is_instance && _instances.register_instance(*type->tag)) {
             _instance_deps.push_back(type->tag);
-        } else if (!is_instance && type->tag->sym != nullptr && type->tag->sym->type_group != nullptr) {
-            deps.push_back(type->tag->sym);
+            note_held(type->tag);
+        } else if (!is_instance && sym != nullptr && sym->type_group != nullptr) {
+            deps.push_back(sym);
+            note_held(sym->type_group);
         }
     }
 
-    /** Report a struct or union that has itself as a by-value member, a cycle of one definition. */
-    static void report_self_containment(const DeclGroup *group, const std::vector<const Symbol *> &deps) {
+    /** Note that the definition being visited holds `dep`, a group or an instance, by value, outside an expression. */
+    void note_held(const void *dep) {
+        if (!_in_expression) {
+            _held.emplace_back(_path.back().first, dep);
+        }
+    }
+
+    /**
+     * Report a struct or union that has itself as a by-value member, or needs itself complete in an expression, a cycle
+     * of one definition, named by its tag or by the typedef that declares it.
+     */
+    void report_self_containment(const DeclGroup *group, const std::vector<const Symbol *> &deps) {
         for (const Symbol *dep : deps) {
             bool is_record_tag = dep->kind == SymbolKind::Tag && dep->tag_kind != TagKind::Enum;
 
-            if (is_record_tag && dep->type_group == group) {
-                error(group->loc, "'" + std::string(tag_keyword(dep->tag_kind)) + " " + dep->name +
-                                      "' contains itself by value");
+            if ((is_record_tag || ahead_depth(*dep) >= 0) && dep->type_group == group) {
+                std::string keyword = is_record_tag ? std::string(tag_keyword(dep->tag_kind)) + " " : "";
+                bool held = std::ranges::count(_held, Edge(group, group)) != 0;
+                std::string words = held ? "' contains itself by value" : "' needs itself complete";
+                error(group->loc, "'" + keyword + dep->name + words);
 
                 return;
             }
@@ -290,7 +350,9 @@ private:
             collect_type_deps(group->base, false, deps);
         }
 
+        bool outer = std::exchange(_in_expression, true);  // `alignas(T)` is `alignas(alignof(T))`, which holds no T
         collect_type_deps(group->align_type, false, deps);
+        _in_expression = outer;
         collect_expr_deps(group->align_expr, deps);
 
         for (const Decl *decl : group->decls) {
@@ -318,7 +380,8 @@ private:
             break;
         case TypeKind::Typeof:
             collect_expr_deps(type->typeof_expr, deps);
-            collect_type_deps(type->typeof_type, false, deps);
+            collect_type_deps(type->typeof_type, through_pointer, deps);
+            add_checked_deps(through_pointer || type->typeof_expr == nullptr ? nullptr : type->typeof_expr->sem, deps);
             break;
         case TypeKind::AtomicSpecifier:
             collect_type_deps(type->base, through_pointer, deps);
@@ -357,19 +420,31 @@ private:
 
         if (registered && !through_pointer) {
             _instance_deps.push_back(&instance);
+            note_held(&instance);
         }
     }
 
-    /** A typedef name always needs its typedef first; a tag needs its definition only when used by value. */
-    static void add_named_dep(const Symbol *sym, bool through_pointer, std::vector<const Symbol *> &deps) {
+    /**
+     * A typedef name needs its typedef first, unless its types header declares it ahead (ahead_depth), when it needs
+     * its definition only where it is used by value and its own declarator is not a pointer; a tag needs its
+     * definition only when used by value; an enum always.
+     */
+    void add_named_dep(const Symbol *sym, bool through_pointer, std::vector<const Symbol *> &deps) {
         if (sym == nullptr) {
             return;
         }
 
-        bool needs_complete = !through_pointer || sym->kind == SymbolKind::Typedef || sym->tag_kind == TagKind::Enum;
+        bool ahead = ahead_depth(*sym) >= 0;
+        bool by_value = !through_pointer && !(ahead && sym->decl->type->kind == TypeKind::Pointer);
+        bool needs_complete =
+            by_value || (sym->kind == SymbolKind::Typedef && !ahead) || sym->tag_kind == TagKind::Enum;
 
         if (needs_complete) {
             deps.push_back(sym);
+        }
+
+        if (by_value) {
+            note_held(sym->type_group);
         }
     }
 
@@ -391,10 +466,43 @@ private:
         collect_type_deps(tag->enum_base, false, deps);
     }
 
+    /**
+     * Add the struct or union C needs complete where `expr` reads one, by its checked type, which its spelled types may
+     * name only through a pointer: the one whose member it names through any pointers, `((Person *)nullptr)->name`,
+     * the one `sizeof` measures, `sizeof(*p)`, the element a subscript reads and the one a pointer that `+` or `-`
+     * moves points to (C23 6.5.2.1, 6.5.2.3, 6.5.3.4, 6.5.6); `typeof` by value adds its own (collect_type_deps).
+     */
+    void collect_value_deps(const Expr &expr, std::vector<const Symbol *> &deps) {
+        const SemType *object = expr.kind == ExprKind::Member ? expr.lhs->sem : nullptr;
+
+        while (object != nullptr && object->kind == SemKind::Pointer) {
+            object = object->base;
+        }
+
+        add_checked_deps(object, deps);
+        add_checked_deps(expr.kind == ExprKind::SizeofExpr ? expr.lhs->sem : nullptr, deps);
+        add_checked_deps(expr.kind == ExprKind::Index ? expr.sem : nullptr, deps);
+        bool additive = expr.kind == ExprKind::Binary && (expr.op == "+" || expr.op == "-");
+
+        for (const Expr *operand : {expr.lhs, expr.rhs}) {
+            bool pointer = additive && operand->sem != nullptr && operand->sem->kind == SemKind::Pointer;
+            add_checked_deps(pointer ? operand->sem->base : nullptr, deps);
+        }
+    }
+
+    /** Add what `type`, a checked type or null, holds by value, an instance's arguments put in (add_value_deps). */
+    void add_checked_deps(const SemType *type, std::vector<const Symbol *> &deps) {
+        if (type != nullptr) {
+            add_value_deps(_instances.substituted(type), deps);
+        }
+    }
+
     void collect_expr_deps(const Expr *expr, std::vector<const Symbol *> &deps) {
         if (expr == nullptr) {
             return;
         }
+
+        bool outer = std::exchange(_in_expression, true);
 
         if (expr->name.sym != nullptr) {
             report_use(*expr->name.sym, expr->loc, expr->name.spelling());
@@ -412,6 +520,7 @@ private:
         }
 
         collect_type_deps(expr->type, false, deps);
+        collect_value_deps(*expr, deps);
         collect_expr_deps(expr->lhs, deps);
         collect_expr_deps(expr->rhs, deps);
         collect_expr_deps(expr->cond, deps);
@@ -421,6 +530,7 @@ private:
         }
 
         collect_init_deps(expr->init, deps);
+        _in_expression = outer;
     }
 
     /**
@@ -500,6 +610,15 @@ private:
 
     /** The definitions being visited, outermost first, the path a cycle closes. */
     std::vector<Visiting> _path;
+
+    /** A definition and one it needs complete, a group or an instance each. */
+    using Edge = std::pair<const void *, const void *>;
+
+    /** The edges of definitions that hold the other by value, not only need it complete in an expression. */
+    std::vector<Edge> _held;
+
+    /** Whether the deps being collected come from an expression. */
+    bool _in_expression = false;
 
     /** The module of each top-level group. */
     std::unordered_map<const DeclGroup *, const Module *> _module_of;
@@ -691,8 +810,9 @@ std::string cycle_types_header(const Program &program, size_t component) {
 
 /**
  * The types header of import cycle `component`: cove_types.h, the types headers of the cycles it imports, its own
- * modules' `import c` headers, its Cove tags declared, then its type groups, its modules' types-header constants and
- * the instances they spell, in the order `order` gives (spec 7.4, 8.5).
+ * modules' `import c` headers, its Cove tags declared, then the typedefs of structs and unions and of such typedefs,
+ * each after the one it names (ahead_depth), then its type groups, its modules' types-header constants and the
+ * instances they spell, in the order `order` gives (spec 7.4, 8.5).
  */
 std::string emit_cycle_types_header(const Program &program, size_t component, const std::vector<TypeDefinition> &order,
                                     const InstanceDefinitions &definitions, Instances &instances) {
@@ -727,6 +847,27 @@ std::string emit_cycle_types_header(const Program &program, size_t component, co
                 text += std::string(tag_keyword(sym->tag_kind)) + " " + sym->c_name + ";\n";
             }
         }
+    }
+
+    // Then each typedef of a struct or union, or of such a typedef, after the one it names, so a use of it through a
+    // pointer needs no order (ahead_depth).
+    std::vector<std::pair<int, std::string>> ahead;
+
+    for (const Module *module : modules) {
+        for (const Symbol *sym : sorted_symbols(*module)) {
+            int depth = ahead_depth(*sym);
+
+            if (depth >= 0) {
+                std::string line = typedef_ahead_text(*sym->decl->group) + "\n";
+                ahead.emplace_back(depth, guarded(program, *module, nullptr, line));
+            }
+        }
+    }
+
+    std::ranges::stable_sort(ahead, {}, &std::pair<int, std::string>::first);
+
+    for (const auto &[depth, line] : ahead) {
+        text += line;
     }
 
     std::unordered_set<const TagInfo *> needed = definitions.reached(instances.file_structs());

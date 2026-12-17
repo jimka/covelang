@@ -1,0 +1,2 @@
+main.cove:3:1: error: type definitions contain each other by value
+main.cove:6:1: error: type definitions contain each other by value

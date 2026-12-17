@@ -130,11 +130,17 @@ std::string enumerators_text(const TagDecl *tag, int indent) {
     return out;
 }
 
+/** The name C knows a tag by: its own, else that of the typedef that declares it (TagDecl::typedef_sym, spec 7.4). */
+std::string tag_name_text(const TagDecl *tag) {
+    return tag->has_name() ? name_text(tag->name, false) : tag->typedef_sym != nullptr ? tag->typedef_sym->c_name : "";
+}
+
 std::string tag_text(const TagDecl *tag, int indent) {
     std::string attrs = attributes_text(tag->attrs);
+    std::string name = tag_name_text(tag);
     std::string out(tag_keyword(tag->kind));
     out += attrs.empty() ? "" : " " + attrs;
-    out += tag->has_name() ? " " + name_text(tag->name, false) : "";
+    out += name.empty() ? "" : " " + name;
 
     if (!tag->has_body) {
         return out;
@@ -852,6 +858,15 @@ std::string type_text(const Type *type, const std::string &name) {
     }
 
     return base + " " + declarator;
+}
+
+std::string typedef_ahead_text(const DeclGroup &group) {
+    const TagDecl *tag = group.defined_tag();  // has no name, as Cove takes no typedef of a named definition (7.2)
+    std::string type = tag != nullptr ? qualifiers_text(group.base->quals) + std::string(tag_keyword(tag->kind)) + " " +
+                                            tag_name_text(tag)
+                                      : base_type_text(group.base, 0);
+
+    return storage_text(group, false) + type + " " + named_declarator_text(*group.decls.front()) + ";";
 }
 
 std::string results_struct_type(const Decl &function) {

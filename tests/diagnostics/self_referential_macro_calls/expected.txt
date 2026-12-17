@@ -1,0 +1,4 @@
+main.cove:28:11: error: 'struct <anonymous>' has no member named 'nope'
+main.cove:31:11: error: 'struct <anonymous>' has no member named 'nope'
+main.cove:34:13: error: 'struct <anonymous>' has no member named 'nope'
+main.cove:37:12: error: 'struct <anonymous>' has no member named 'nope'

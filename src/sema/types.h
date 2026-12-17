@@ -94,7 +94,8 @@ struct TagInfo {
     CPlace c_place;                    // where a header defines a C tag, else declares it; empty otherwise
     bool c_declared_only = false;      // a C tag a module's C file declares but does not define (spec 2.4)
     std::vector<CPlace> c_definitions; // for such a tag: each definition of its kind and name the program reads
-    std::string c_spelling;            // how C spells a tag it cannot name by a tag: `main__Pair`; a record clang
+    std::string c_spelling;            // how C spells a tag it cannot name by a tag: `main__Pair`, or
+                                       // `struct main__NodePtr` for one a pointer typedef names; a record clang
                                        // declares itself as an array's element, x86-64's `struct __va_list_tag`,
                                        // through clang's typedef; empty for any other tag
 
@@ -418,6 +419,13 @@ std::string copy_c_name(const Symbol &generic, const std::vector<const SemType *
  * else through `typeof` (spec 7.11, 8.5).
  */
 std::string c_type_spelling(const SemType *type);
+
+/**
+ * How C spells `tag`'s own tag, a Cove tag a question writes, as libclang spells its record: `struct main__Pair` for a
+ * tag without a name that a file-scope typedef declares (TagDecl::typedef_sym), whose type C may spell `main__Pair`;
+ * else as C spells its type (spec 7.4).
+ */
+std::string c_tag_spelling(const TagInfo &tag);
 
 /**
  * A declaration of `name` with semantic type `type` as C spells it, for a question's definitions (CReader::ask): an

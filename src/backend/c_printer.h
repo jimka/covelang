@@ -181,6 +181,12 @@ std::string temporary_declarations(const std::vector<const Expr *> &exprs);
 std::string group_text(const DeclGroup &group, int indent);
 
 /**
+ * The declaration of `group`, a typedef its types header declares ahead (spec 7.4), without its tag's body:
+ * `typedef struct main__Me main__Me;`, `typedef struct main__Item *main__ItemPtr;`, `typedef main__Me main__Me2;`.
+ */
+std::string typedef_ahead_text(const DeclGroup &group);
+
+/**
  * Emit a function definition under `head`, everything before its body, with `#line` mapping for its body, and list it
  * in the names file under `c_name`, the C name `head` prints.
  */

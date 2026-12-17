@@ -110,6 +110,14 @@ bool is_derived(TypeKind kind) {
     return kind == TypeKind::Pointer || kind == TypeKind::Array || kind == TypeKind::Function;
 }
 
+const Type *under_pointers(const Type *type) {
+    while (type->kind == TypeKind::Pointer) {
+        type = type->base;
+    }
+
+    return type;
+}
+
 std::string_view tag_keyword(TagKind kind) {
     switch (kind) {
     case TagKind::Struct:

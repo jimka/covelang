@@ -1,0 +1,110 @@
+// Structs and unions without a tag that name their own typedef, one declared below or in a module of the import cycle,
+// or a typedef of their typedef, through pointers, a typedef of a named struct used through a pointer above it, and
+// sizes read through pointers to structs declared below (spec 2.3, 7.4).
+import peer;
+import std::io;
+
+struct Box<T> {
+    char copy[sizeof(*(T *)nullptr)];
+}
+
+struct Sizes {
+    char name[sizeof(((Person *)nullptr)->name)];
+    typeof(*(NodePtr)nullptr) node;
+    char slot[sizeof(((struct Slot *)nullptr)->v)];
+    Box<struct Item> box;
+    char after[sizeof((Cell *)16 + 1) + sizeof(&((Me *)16)[1])];
+    typeof(*(struct Holder *)nullptr) *holder;
+}
+
+struct Holder {
+    struct Sizes sizes;
+}
+
+typedef struct {
+    char name[16];
+} Person;
+
+typedef struct {
+    Me *next;
+    int v;
+} Me;
+
+typedef struct {
+    B *b;
+    int x;
+} A;
+
+typedef struct {
+    A *a;
+    int y;
+} B;
+
+typedef union {
+    Cell *link;
+    long n;
+} Cell;
+
+typedef struct {
+    NodePtr next;
+    int v;
+} *NodePtr;
+
+struct Item {
+    Alias *me;
+    int v;
+}
+
+typedef struct Item Alias;
+
+struct Slot {
+    SlotAlias *me;
+    int v;
+}
+
+typedef Slot SlotAlias;
+
+typedef struct {
+    peer::Peer *peer;
+    int id;
+} Host;
+
+typedef Ring2 *Ring3;
+
+typedef struct {
+    Ring2 *next;
+    Ring3 back;
+    int v;
+} Ring;
+
+typedef Ring Ring2;
+
+int main(void) {
+    Me last = { nullptr, 2 };
+    Me first = { &last, 1 };
+    A a = { nullptr, 3 };
+    B b = { &a, 4 };
+    a.b = &b;
+    Cell end = { nullptr };
+    Cell start = { &end };
+    typeof(*(NodePtr)nullptr) nodes[2] = { { nullptr, 5 }, { nullptr, 6 } };
+    nodes[0].next = &nodes[1];
+    NodePtr node = &nodes[0];
+    struct Item item = { nullptr, 7 };
+    item.me = &item;
+    struct Slot slot = { nullptr, 10 };
+    slot.me = &slot;
+    Host host = { nullptr, 8 };
+    peer::Peer link = { &host, 9 };
+    host.peer = &link;
+    Ring2 tail = { nullptr, nullptr, 11 };
+    Ring head = { &tail, &tail, 12 };
+    struct Sizes sizes = {};
+    io::printf("%d %d %d %d %d %d %d %d %d\n", first.v + first.next.v, a.b.a.x + b.y, start.link == &end,
+               node.v + node.next.v, item.me.v, slot.me.v, host.peer.host.id + link.port,
+               head.v + head.next.v + head.back.v,
+               sizeof(sizes.name) == 16 && sizeof(sizes.node) == sizeof(*node) && sizeof(sizes.slot) == sizeof(int) &&
+                   sizeof(sizes.box.copy) == sizeof(struct Item));
+
+    return 0;
+}

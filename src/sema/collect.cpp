@@ -323,9 +323,10 @@ private:
             sym->type_group = group;
         }
 
-        // A typedef that declares a tag without a name as itself gives the tag its C name (TagInfo::c_spelling).
+        // A typedef that declares a tag without a name, as itself or through pointers, gives it its C name as its tag
+        // (TagDecl::typedef_sym, spec 7.4).
         if (TagDecl *tag = group->defined_tag(); kind == SymbolKind::Typedef && tag != nullptr && !tag->has_name() &&
-                                                 decl->type == group->base) {
+                                                 under_pointers(decl->type) == group->base) {
             tag->typedef_sym = sym;
         }
 
@@ -646,13 +647,22 @@ void bind_imports(Module &module) {
 
 /**
  * Whole-program check that no two symbols print the same C name (spec 3.6), tags apart from other names, a function's
- * results struct (spec 7.4) a tag of its own: identifiers cannot contain `__`, but leading or trailing underscores can
- * still join into the same string, and [[export]] names can collide. The backend claims copies and instances.
+ * results struct (spec 7.4) a tag of its own, and so is a typedef's C name where the generated C gives it to a tag
+ * without a name: identifiers cannot contain `__`, but leading or trailing underscores can still join into the same
+ * string, and [[export]] names can collide. The backend claims copies and instances.
  */
 void claim_symbol_names(Program &program) {
     for (const Symbol *sym : printed_symbols(program)) {
         PrintedName name{sym, {}, describe_symbol(*sym), sym->module, sym->loc};
         program.printed_names.claim(sym->c_name, sym->kind == SymbolKind::Tag, name);
+        const TagDecl *tag = sym->kind == SymbolKind::Typedef ? sym->decl->group->defined_tag() : nullptr;
+
+        // The generated C gives a tag without a name the C name of the typedef that declares it (TagDecl::typedef_sym).
+        if (tag != nullptr && tag->typedef_sym == sym) {
+            name.what = "the tag of " + name.what;
+            program.printed_names.claim(sym->c_name, true, name);
+        }
+
         bool results = sym->kind == SymbolKind::Function && sym->decl->group->base->kind == TypeKind::Results;
 
         if (results && !sym->is_generic()) {

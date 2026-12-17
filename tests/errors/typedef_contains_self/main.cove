@@ -1,0 +1,8 @@
+typedef struct {
+    Me me;
+    int n;
+} Me;
+
+int main(void) {
+    return 0;
+}
