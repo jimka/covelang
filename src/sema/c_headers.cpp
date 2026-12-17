@@ -82,10 +82,11 @@ constexpr unsigned ROLE_PROBES_START = 2;
 constexpr unsigned ROLE_VIEWS = 3;
 
 /**
- * What the returns question's parse passes libclang in place of `-w` (CReader::returns): every warning off, the
- * null-pointer warnings its stand-ins would give among them, then the one it reads.
+ * What a warnings question's parse passes libclang in place of `-w`: every warning off, the null-pointer warnings its
+ * stand-ins would give among them, then the ones it reads: control reaching the end of the returns question's function
+ * (CReader::returns), and an enum's values exceeding every integer type (enum_underlying).
  */
-constexpr std::array<const char *, 2> RETURNS_FLAGS = {"-Wno-everything", "-Wreturn-type"};
+constexpr std::array<const char *, 3> WARNING_FLAGS = {"-Wno-everything", "-Wreturn-type", "-Wenum-too-large"};
 
 /** The text of clang 20's warning that control reaches the end of a function that returns a value (read_answer). */
 constexpr std::string_view FALLS_OFF = "non-void function does not return a value";
@@ -599,7 +600,7 @@ private:
     CXIndex _question_index = nullptr;            // the parse of the last question's C file (question_unit)
     CXTranslationUnit _question = nullptr;
     std::string _question_key;                     // its context's key
-    bool _question_warnings = false;               // it was parsed with RETURNS_FLAGS
+    bool _question_warnings = false;               // it was parsed with WARNING_FLAGS
     std::vector<TagInfo *> _question_tags;         // the Cove tags of the question being read, which tag_of returns
     std::unordered_map<std::string, std::vector<Comment>> _comments;  // each file's by name, once a run (comments_of)
 };
@@ -3550,7 +3551,7 @@ std::string HeaderReader::assert_file() {
 /**
  * The parse of a question's C, `source`, for the C file of `key`: the last parse again when it was of that C file and
  * `warnings`, whose headers its precompiled preamble keeps, else a new one; null when libclang cannot parse it. With
- * `warnings`, RETURNS_FLAGS take the place of the `-w` the constructor appends last.
+ * `warnings`, WARNING_FLAGS take the place of the `-w` the constructor appends last.
  */
 CXTranslationUnit HeaderReader::question_unit(const std::string &key, const std::string &source, bool warnings) {
     std::vector<CXUnsavedFile> files = unsaved_c_files({_path.c_str(), source.data(), source.size()});
@@ -3560,7 +3561,7 @@ CXTranslationUnit HeaderReader::question_unit(const std::string &key, const std:
 
     if (warnings) {
         args.pop_back();
-        args.insert(args.end(), RETURNS_FLAGS.begin(), RETURNS_FLAGS.end());
+        args.insert(args.end(), WARNING_FLAGS.begin(), WARNING_FLAGS.end());
     }
 
     args.insert(args.end(), ROLE_FLAGS.begin(), ROLE_FLAGS.end());
@@ -3782,7 +3783,8 @@ void read_accesses(CXCursor probe, std::string &accesses) {
 /**
  * Read the probes of a question's parse into an answer (MacroAnswer), with libclang's first error in the question, and
  * the roles of the pieces of `roles` when it is not null (read_roles). The warning FALLS_OFF, matched by its fixed text
- * as read_roles matches libclang 20's, sets `falls_off` at any severity and is no error.
+ * as read_roles matches libclang 20's, sets `falls_off` at any severity and is no error; ENUM_TOO_LARGE, matched
+ * alike, is a problem as an error is.
  */
 MacroAnswer HeaderReader::read_answer(CXTranslationUnit unit, const RoleProbe *roles) {
     MacroAnswer answer;
@@ -3806,7 +3808,8 @@ MacroAnswer HeaderReader::read_answer(CXTranslationUnit unit, const RoleProbe *r
         bool question = take(file) == QUESTION_FILE;
         answer.falls_off = answer.falls_off || (question && text == FALLS_OFF);
 
-        if (clang_getDiagnosticSeverity(diagnostic) >= CXDiagnostic_Error && question && text != FALLS_OFF) {
+        if (question && ((clang_getDiagnosticSeverity(diagnostic) >= CXDiagnostic_Error && text != FALLS_OFF) ||
+                         text == ENUM_TOO_LARGE)) {
             answer.problem = answer.problem.empty() ? text : answer.problem;
             error_lines.insert(line);
         }
@@ -4347,8 +4350,8 @@ CReader::CReader(Program &program, const std::vector<std::string> &cflags, const
 CReader::~CReader() = default;
 
 const MacroAnswer &CReader::ask(const Module &module, const std::string &snippet,
-                                const std::vector<TagInfo *> &cove_tags, const RoleProbe *probe) {
-    return _state->reader.ask(module, snippet, cove_tags, probe);
+                                const std::vector<TagInfo *> &cove_tags, const RoleProbe *probe, bool warnings) {
+    return _state->reader.ask(module, snippet, cove_tags, probe, warnings);
 }
 
 const std::vector<MacroRole> &CReader::macro_roles(const Module &module, const RoleProbe &probe) {

@@ -13,15 +13,22 @@
 
 namespace cove {
 
-/** A Cove enum whose every value is known, asked once its type is first needed (spec 7.4). */
+/** A Cove enum without a fixed type, asked with its definition once its type is first needed (spec 7.4). */
 struct EnumQuestion {
     TagInfo *tag = nullptr;
     const Module *module = nullptr;  // the enum's own module, in whose C file it is asked
-    std::vector<WideInt> values;     // its enumerators' values, in order
+    std::string head;                // the C its values need first: Cove tags and stand-ins (Checker::enum_value_text)
+    std::vector<std::string> values; // each enumerator's value as C, empty for one C computes as the previous plus 1
+    std::vector<TagInfo *> tags;     // the Cove tags `head` declares, as CReader::ask takes them
 };
 
-/** The underlying type of a question's enum: an integer builtin, or an unknown type with the reason. */
-using EnumTypeAnswers = std::function<const SemType *(const EnumQuestion &)>;
+/** libclang's answer for an EnumQuestion (spec 7.4). */
+struct EnumAnswer {
+    const SemType *underlying = nullptr;  // an integer builtin, or an unknown type with the reason
+    bool enum_typed_constants = false;    // its constants have the enum's type rather than `int` (C23 6.7.3.3)
+};
+
+using EnumTypeAnswers = std::function<EnumAnswer(const EnumQuestion &)>;
 
 /**
  * Type checking (architecture stage 4): give every expression in every module its semantic type.

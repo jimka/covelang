@@ -6,7 +6,7 @@ import c "stdio.h";
 
 struct Box<T> { T v; }
 struct Local { int x; }
-enum Sized { WORD = sizeof(int) }
+enum Sized { WORD = counted }
 
 void uses(struct hs *hp, enum Sized sz) {
     (void)(half_get() ?? 0);

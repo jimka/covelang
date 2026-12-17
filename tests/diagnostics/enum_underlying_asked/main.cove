@@ -1,0 +1,145 @@
+// Enum types asked with the enum's definition (spec 7.4): libclang reads each value Cove does not evaluate as C
+// writes it, with the Cove constants, types and variables it names, and gives the underlying type and the constants'
+// type; a value Cove does not write, or one C rejects, leaves the type to its reason, which a macro call whose
+// argument reaches the enum passes on (spec 2.4).
+import c "values.h";
+import std::ops;
+import std::slice;
+import std::string;
+
+typedef struct {
+    enum { LO, HI = SOME_HEADER_MACRO } k;
+    int v;
+} S;
+
+typedef enum { K0 = SOME_HEADER_MACRO } Kind;
+enum Twice { T0 = TWICE(3) }
+enum Big { B0 = TWICE(1500000000u) }
+enum After { AF = T0 + 1 }
+constexpr long DOUBLE_INT = sizeof(int) * 2;
+enum Doubled { DOUBLED = DOUBLE_INT }
+struct Pair { int a; int b; }
+enum PairSize { PAIR_SIZE = sizeof(struct Pair) }
+int table[4] = {};
+enum Count { COUNT = sizeof(table) / sizeof(table[0]) }
+enum Huge { HUGE_LOW = -1, HUGE_HIGH = TWICE(0x4000000000000000ul) }
+struct Pair origin = { 4, 5 };
+enum Member { MB = sizeof(origin.a) }
+int counted = 0;
+enum Bad { BAD = counted }
+typedef struct { enum Bad b; int v; } HoldsBad;
+enum Own { OWN0 = TWICE(2), OWN1, OWN2 = OWN1 + 1 }
+enum Offset { OFF = OWN1 - 5 }
+enum Fwd { FW0 = FW1, FW1 = TWICE(1) }
+enum Loop : int { LOOP = LOOP + 1 }
+enum UsesLoop { USES = LOOP }
+enum Sliced { SLICED = sizeof(table[:2]) }
+enum Mixed { MIXED = (int)sizeof(int) > 2 ? alignof(long) : TWICE(1) }
+enum FwdIdx { FI0 = sizeof((*(slice::Slice<long> *)nullptr)[FI1]), FI1 = 1 }
+
+// Values that index through slices and pointers, in a function, where an enum may name its variables (spec 7.4).
+static void indexed(slice::Slice<long> wide, slice::Slice<long> *pw, struct Pair *pp) {
+    slice::Slice<long> wides[2] = {};
+    enum SliceIdx { SLICE_ELEM = sizeof(wide[0]) };
+    enum Through { THROUGH = sizeof((*pw)[0]) + sizeof((0, wide)[0]) };
+    enum Sums { SUMS = sizeof((pw + 1)[0][0]) + sizeof((1 + pw)[0][0]) + sizeof((pw - 1)[0][0]) };
+    enum Arrays { ARRAYS = sizeof((wides + 1)[0][0]) + sizeof((*(wides + 1))[0]) + sizeof(1[wides][0]) };
+    enum Swapped { SWAPPED = sizeof(ONE[pw][0]) };
+    enum Pointee { POINTEE = sizeof(*pp) + sizeof((pp + 1)[0]) };
+    enum Chosen { CHOSEN = sizeof((1 ? 0 : pw)[0][0]) + sizeof((1 ? pw : 0)[0][0]) };
+    enum Wrapped { WRAPPED = sizeof(ID(wide)[0]) };
+    enum Untyped { UNTYPED = sizeof((&wides[0])[0][0]) };
+    (void)((enum SliceIdx)0 + 0).x;  // unsigned int: an index of a slice, as its element
+    (void)((enum Through)0 + 0).x;   // unsigned int: slices through '*' and ','
+    (void)((enum Sums)0 + 0).x;      // unsigned int: slices through pointer '+' and '-'
+    (void)((enum Arrays)0 + 0).x;    // unsigned int: an array's '+', '*' and 'i[a]'
+    (void)((enum Swapped)0 + 0).x;   // unsigned int: 'i[p]' of a C 'i'
+    (void)((enum Pointee)0 + 0).x;   // unsigned int: struct Pair defined, as '*pp' needs it complete
+    (void)((enum Chosen)0 + 0).x;    // unsigned int: a '?:' typed by its pointer branch
+    (void)((enum Wrapped)0 + 0).x;   // cannot tell: a macro call's result Cove types only when it checks it
+    (void)((enum Untyped)0 + 0).x;   // cannot tell: Cove types '&' only when it checks the value
+}
+
+struct Grid { int w; }
+
+impl ops::Add for Grid {
+    Self add(const Self *other) const {
+        Self total = { self.w + other.w };
+
+        return total;
+    }
+}
+
+impl ops::Add for struct CPoint {
+    Self add(const Self *other) const {
+        Self total = { self.x + other.x };
+
+        return total;
+    }
+}
+
+// Operators C does not have for their operands, which Cove writes as calls and conversions: the question is not asked,
+// with Cove's reason (spec 7.4); C's operators on numbers and arrays are asked as before.
+static void converted(struct Grid g, slice::Slice<long> wide, string::Str text, float<4> v) {
+    long longs[2] = {};
+    enum Added { ADDED = sizeof(g + g) };
+    enum CAdded { C_ADDED = sizeof(corigin + make_cpoint()) };
+    enum Lanes { LANES = sizeof(v == v) };
+    enum Branch { BRANCH = sizeof(1 ? longs : wide) };
+    enum Stored { STORED = sizeof(wide = longs) };
+    enum Text { TEXT = sizeof(text = "abc") };
+    enum Plain { PLAIN = sizeof(longs[0] + 1) + sizeof(1 ? longs : longs) + sizeof(g = g) + sizeof(v < v) };
+    enum Same { SAME = sizeof(1 ? wide : wide) + sizeof(wide = wide) + sizeof(text = text) };
+    (void)((enum Added)0 + 0).x;   // cannot tell: an operator trait's '+'
+    (void)((enum CAdded)0 + 0).x;  // cannot tell: an operator trait's '+' on a C struct
+    (void)((enum Lanes)0 + 0).x;   // cannot tell: a vector's '==', one 'bool' (spec 7.11)
+    (void)((enum Branch)0 + 0).x;  // cannot tell: a '?:' with a slice branch
+    (void)((enum Stored)0 + 0).x;  // cannot tell: an assignment to a slice
+    (void)((enum Text)0 + 0).x;    // cannot tell: an assignment to a 'Str'
+    (void)((enum Plain)0 + 0).x;   // unsigned int: C's '+', '?:', '=' and a vector's '<'
+    (void)((enum Same)0 + 0).x;    // unsigned int: '?:' and '=' of one slice or 'Str' type convert nothing
+}
+
+static void take_int([[exact]] int v) {
+    (void)v;
+}
+
+static void take_kind([[exact]] Kind k) {
+    (void)k;
+}
+
+int main() {
+    S s = {};
+    Kind kind = K0;
+    enum Twice t = T0;
+    enum After af = AF;
+    enum Doubled d = DOUBLED;
+    enum PairSize ps = PAIR_SIZE;
+    enum Count c = COUNT;
+    enum Huge h = HUGE_LOW;
+    enum Member mb = MB;
+    enum Bad bad = BAD;
+    HoldsBad hb = {};
+    (void)ID(s).v.x;        // int: the struct is asked with its enum's type
+    (void)ID(s.k).x;        // the enum without a tag
+    take_kind(ID(kind));    // passes: the call has the enum's own type
+    (void)(kind + 0).x;     // unsigned int
+    (void)(t + 0).x;        // unsigned int
+    take_int(T0);           // passes: an int, as 6 fits int
+    take_int(B0);           // cannot tell: an enum Big, whose value Cove does not know
+    (void)(af + 0).x;       // unsigned int: 7, through T0's C
+    (void)(d + 0).x;        // unsigned int: 8, through DOUBLE_INT's C
+    (void)(ps + 0).x;       // unsigned int: struct Pair defined in the question
+    (void)(c + 0).x;        // unsigned int: 4, through a stand-in of table
+    (void)(h + 0).x;        // cannot tell: no integer type of clang holds -1 and 2 to the 63
+    (void)(mb + 0).x;       // cannot tell: Cove does not write the member access
+    (void)(bad + 0).x;      // cannot tell: C takes no variable in a constant
+    (void)ID(hb).v;         // cannot tell: the argument reaches enum Bad
+    (void)((enum Offset)0 + 0).x;  // unsigned int: OWN1 is 5, through Own's names and the 1 after OWN0
+    (void)((enum Fwd)0 + 0).x;     // cannot tell: FW0 names FW1 before C declares it
+    (void)((enum Sliced)0 + 0).x;  // cannot tell: Cove does not write the sub-slice
+    (void)((enum Mixed)0 + 0).x;   // unsigned int: a cast, a '?:' and alignof
+    (void)HB_V.x;                  // cannot tell: the expansion names hb, which reaches enum Bad
+    (void)((enum FwdIdx)0 + 0).x;  // cannot tell: FI0 names FI1 before C declares it
+    return 0;
+}

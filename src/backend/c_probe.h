@@ -36,7 +36,7 @@ std::vector<std::unordered_map<std::string, CAnswer>> probe_c_names(Program &pro
  */
 bool decide_conditionals(Program &program, CReader &reader, const CcCommand &cmd, const std::string &c_dir);
 
-/** The underlying type of the Cove enum `question.tag`, asked of libclang in `question.module` (spec 7.4). */
-const SemType *enum_underlying(Program &program, const EnumQuestion &question);
+/** libclang's answer for the Cove enum `question.tag`, asked with its definition in `question.module` (spec 7.4). */
+EnumAnswer enum_underlying(Program &program, const EnumQuestion &question);
 
 } // namespace cove

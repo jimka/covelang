@@ -9,7 +9,7 @@ int counter = 0;
 
 struct Box { int w; }
 enum Color { RED, GREEN }
-enum Size { SMALL = sizeof(int), LARGE }
+enum Size { SMALL = counter, LARGE }
 
 trait Area {
     int area(int scale = 1) const;

@@ -28,8 +28,8 @@ std::string value_snippet(const std::string &text, const std::string &locals, co
  * needs a complete type there; a struct, union or enum without a name that a file-scope typedef declares, as itself or
  * through pointers, by the tag the generated C gives it, the typedef's C name (c_tag_spelling), with that typedef where
  * C spells the type by it; any other without a name, which C cannot declare, defined wherever it is held, under its C
- * spelling (TagInfo::c_spelling), an enum with its underlying type and one enumerator, and not at all where Cove cannot
- * tell that type; a C tag is the module's headers' own.
+ * spelling (TagInfo::c_spelling), an enum with its underlying type and one enumerator; an enum whose underlying type
+ * Cove cannot tell is not written, and is the question's `untold`; a C tag is the module's headers' own.
  */
 void Checker::add_cove_tags(const SemType *type, bool by_value, MacroQuestion &question) {
     TagInfo *tag = type->kind == SemKind::Tag && type->tag->def != nullptr ? type->tag : nullptr;
@@ -54,6 +54,11 @@ void Checker::add_cove_tags(const SemType *type, bool by_value, MacroQuestion &q
         // cannot tell either (spec 7.4).
         const SemType *underlying = tag->kind == TagKind::Enum ? tag->underlying : nullptr;
         std::string fixed = underlying != nullptr && is_integer(underlying) ? " : " + c_type_spelling(underlying) : "";
+
+        // An enum whose type Cove cannot tell has no C a question can write, so the question cannot be answered (spec
+        // 2.4).
+        question.untold = question.untold == nullptr && tag->kind == TagKind::Enum && fixed.empty() ? underlying
+                                                                                                   : question.untold;
         std::string enumerator = " { __cove_enumerator_" + std::to_string(question.tags.size()) + " } ";
         std::string typedef_line = own != spelling ? "typedef " + own + " " + spelling + ";\n" : "";
         question.declarations += unnamed ? "" : own + (tag->kind == TagKind::Enum ? fixed : "") + ";\n" + typedef_line;
@@ -90,6 +95,13 @@ bool holds_tag(const SemType *type) {
 
 } // namespace
 
+bool kept_as_written(const Expr *arg) {
+    MacroRole::Kind role = arg->macro_role.kind;  // a macro argument's role, else Value
+
+    return arg->kind == ExprKind::MacroTokens ||
+           (role != MacroRole::Value && (role != MacroRole::Type || arg->kind == ExprKind::Name));
+}
+
 /**
  * An argument of a macro call as a question writes it (spec 2.4): one kept as written or not checked by its role, a
  * literal and a name nothing binds or that names a C declaration, as written; a type that holds no tag as C spells it,
@@ -109,10 +121,7 @@ std::string Checker::question_argument(Expr *arg, size_t index, MacroQuestion &q
                        return &local == name->c_decl;
                    }));
 
-    MacroRole::Kind role = arg->macro_role.kind;
-    bool unchecked = role != MacroRole::Value && (role != MacroRole::Type || arg->kind == ExprKind::Name);
-
-    if (arg->kind == ExprKind::MacroTokens || unchecked || literal || c_name) {
+    if (kept_as_written(arg) || literal || c_name) {
         return arg->macro_arg_text;
     }
 
@@ -180,6 +189,8 @@ const SemType *Checker::macro_call_type(Expr *call, bool statement) {
         blocking = blocking == nullptr ? argument : blocking;
     }
 
+    blocking = blocking != nullptr ? blocking : question.untold;
+
     if (_program.c_reader == nullptr) {
         return blocking != nullptr ? blocked_call_type(blocking, "this call of '" + name + "'") : _types.unknown();
     }
@@ -242,6 +253,10 @@ const SemType *Checker::expansion_type(Expr *expr) {
         if (const SemType *untold = expansion_local_type(path, local_name, local, question, locals)) {
             return untold;
         }
+    }
+
+    if (question.untold != nullptr) {
+        return question.untold;
     }
 
     if (_program.c_reader == nullptr) {
