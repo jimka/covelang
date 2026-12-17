@@ -1,0 +1,26 @@
+// A C tag that a header only declares, or that no header declares, is the Cove type that defines it by that C name
+// where the module's generated C reads that type, here across an import cycle: a struct by its export name or its
+// mangled name, a typedef's struct by the typedef's, also as an impl's head (spec 2.3, 2.4, 7.4).
+import c "handle.h";
+import ring;
+import std::io;
+
+impl struct ring_node {
+    int doubled() const {
+        return self.value * 2;
+    }
+}
+
+int main(void) {
+    struct handle_s *h = open_handle();
+    ring::RingNode node = { 5 };
+    struct ring_node *r = &node;
+    ring::Plain plain = { 3 };
+    struct ring__Plain *p = &plain;
+    struct ring__Wide wide = { 2 };
+
+    io::printf("%d %d %d %d %d %d %d\n", h->fd, open_handle().fd, r.value, p.v, (int)sizeof(struct ring_node),
+               r.doubled(), wide.w);
+
+    return 0;
+}

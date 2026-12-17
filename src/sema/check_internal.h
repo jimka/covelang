@@ -230,8 +230,9 @@ std::string dotted_path(const std::vector<const Field *> &path);
 bool names_variable(const Expr *expr);
 
 /**
- * The error for a member, `sizeof` or `alignof` of `tag`, a C tag the module's C file declares only, naming each
- * header that defines it by its last path component (spec 2.4).
+ * The error for a use of `tag`, a C struct or union with no definition the module's C reads, that needs it complete
+ * (spec 2.4): for a tag the module's C file declares only, naming each header that defines it by its last path
+ * component; for one nothing declares, that C reads it as a new tag.
  */
 std::string incomplete_c_tag_message(const TagInfo &tag);
 
@@ -364,6 +365,11 @@ private:
 
     // check_expr.cpp
     const SemType *check_expr(Expr *expr);    // memoized in expr->sem; null in, null out
+    const SemType *check_unread(Expr *expr);
+    const SemType *check_typeof(Expr *expr);
+    bool report_incomplete(const SemType *type, const Loc &loc, bool whole = true);
+    bool report_pointer_step(const SemType *operand, const Loc &loc);
+    std::string other_kind_tag(const TagInfo &tag);
     const SemType *compute_type(Expr *expr);  // one switch over ExprKind, one helper call per case
     const SemType *name_type(NamePath &path);
     const SemType *generic_function_type(NamePath &path);
@@ -404,10 +410,11 @@ private:
     const SemType *view(const SemType *type);
 
     /**
-     * `type` as `module` reads it (spec 2.4): each C tag in it that another module's C file only declares is the
-     * definition `module`'s C file reads, as C has it in its translation unit, at any depth, an instance's arguments
-     * included. A C name's type is read so in the module that spells it (name_type, lower_named), whichever module's
-     * check lowers it first, as resolution binds `struct X` in it (NamePath::c_tag).
+     * `type` as `module` reads it (spec 2.4): each C tag in it with no definition (undefined_c_tag) is the definition
+     * `module`'s C reads: its C file's, else the Cove type its generated C defines under the tag's name
+     * (printed_c_tag), as C has it in its translation unit, at any depth, an instance's arguments included. A C
+     * name's type is read so in the module that spells it (name_type, lower_named), whichever module's check lowers
+     * it first, as resolution binds `struct X` in it (NamePath::c_tag).
      */
     const SemType *view_in(const Module *module, const SemType *type);
 
@@ -666,6 +673,9 @@ private:
 
     /** The statement being checked; `?.` and `??` record their temporaries on it (spec 7.4). Null outside bodies. */
     Stmt *_statement = nullptr;
+
+    /** The operand of `&`, `sizeof`, `alignof` or `typeof`, or a member's object, being checked: C reads no value. */
+    const Expr *_unread = nullptr;
 
     /** The whole argument of a function-like macro's call being checked, which the macro places (spec 2.4), or null. */
     const Expr *_macro_argument = nullptr;

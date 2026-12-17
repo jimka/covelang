@@ -189,8 +189,25 @@ Symbol *resolve_impl_struct(Program &program, const Module &module, ImplDecl &im
     bool ambiguous = !path.is_qualified() && module.scope.ambiguous_imports.contains(path.segments[0].name);
 
     if (is_tag && sym == nullptr && !path.is_qualified() && !ambiguous) {
-        TagInfo *in_file = c_tag_in(module, TagKind::Struct, path.segments[0].name);
-        c_struct = in_file != nullptr ? in_file : program.types.find_c_tag(TagKind::Struct, path.segments[0].name);
+        const std::string &name = path.segments[0].name;
+        TagInfo *in_file = c_tag_in(module, TagKind::Struct, name);
+        // Where the module's C file does not define the tag, the Cove type its generated C defines under that name.
+        Symbol *owner = printed_c_tag(module, program.types, TagKind::Struct, name).owner;
+        Symbol *behind = owner != nullptr ? struct_behind(*owner) : nullptr;
+
+        if (owner != nullptr && behind == nullptr) {
+            error(path.loc(), "'" + spelling + "' is the struct typedef '" + owner->name + "' declares without a tag, " +
+                                  "which an impl cannot name; give the struct a tag (spec 3)");
+        }
+
+        if (owner != nullptr) {
+            impl.head = owner;
+            impl.target.by_c_name = true;
+
+            return behind;
+        }
+
+        c_struct = in_file != nullptr ? in_file : program.types.find_c_tag(TagKind::Struct, name);
     } else if (!is_tag && sym != nullptr && target == nullptr) {
         c_struct = c_struct_behind(*sym, program.types);
     }

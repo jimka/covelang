@@ -1,0 +1,20 @@
+// An import that only gives the module's C the Cove type defining a C tag is used: by an impl's head, by a value of a
+// C declaration's type and by a written tag reached through another import (spec 2.4). So is no import here unused.
+import c "handle.h";
+import handles;
+import mid;
+import nodes;
+
+impl struct node {
+    int got() const {
+        return self.v;
+    }
+}
+
+int fd(void) {
+    return c_open()->fd;
+}
+
+int deep_value(struct deep_s *d) {
+    return d.d;
+}

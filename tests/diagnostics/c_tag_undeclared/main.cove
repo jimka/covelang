@@ -1,0 +1,141 @@
+// A C tag that neither a header of the module's C file nor a Cove type of its generated C declares is a new,
+// incomplete type, as in C: every use that needs it complete is an error, whatever its name. One that a Cove type
+// defines by that C name is that type, also where a header only declares it, and one with the form of a generated
+// C name is left to the C compiler (spec 2.4, 3.6).
+import c "shape.h";
+import lone;
+import named;
+
+struct node *first(void) {
+    return nullptr;
+}
+
+int by_value(struct node n) {
+    return 0;
+}
+
+int uses(struct node *p, union cell *u, struct __va_list_tag *q, struct named_s *s, struct handle_s *h) {
+    struct node *same = p;
+    struct node *at = &*p;
+    struct node local;
+    struct node pair[2];
+
+    (void)p->next;
+    (void)p.next;
+    (void)p?.next;
+    (void)sizeof(*p);
+    (void)alignof(struct node);
+    (void)u.v;
+    (void)q.gp_offset;
+    (void)(p + 1)->next;
+    (void)p[1].next;
+    (void)(++p)->next;
+    p -= 1;
+    (void)*p;
+    (void)(struct node){};
+    (void)made();
+    (void)outside;
+
+    return same == at ? s.value + h.fd : 0;
+}
+
+int generated(struct named__Box__int *b, struct boxy__int *x, struct main__node *m) {
+    struct named__split__ret both;
+
+    return b.v + x.a + m.v;
+}
+
+extern struct node ext;
+(struct node, int) pair(void);
+
+int steps(struct node *p) {
+    (void)*p++;
+    (void)(p += 1)->next;
+    (void)(1 + p);
+    (void)ext;
+    (void)&ext;
+
+    return alias == nullptr ? 0 : 1;
+}
+
+struct node *gp;
+typeof(*gp) *alias;
+
+struct node copied(struct node *p) {
+    return *p;
+}
+
+int forward(void) {
+    struct ma;
+    struct mb {
+        struct ma *pa;
+    };
+    struct ma {
+        int x;
+    };
+    struct ma one = { 2 };
+    struct mb two = { &one };
+
+    return two.pa->x;
+}
+
+int other_kind(union shape *u, union named_s *n) {
+    return u->side + n->value;
+}
+
+typeof(made()) *made_ptr;
+typeof(made()) made_obj;
+
+int made_uses(void) {
+    return made().side + (int)sizeof(made());
+}
+
+(struct node, int) forward_pair(void) {
+    return pair();
+}
+
+int discard(void) {
+    _, int k = pair();
+
+    return k;
+}
+
+int before_definition(void) {
+    struct mb {
+        struct ma *pa;
+    };
+    struct ma {
+        int x;
+    };
+    struct mc *pc;
+    struct mc {
+        int x;
+    };
+    typedef struct item Item;
+    struct item {
+        int v;
+    };
+    struct ma one = { 2 };
+    struct mb two = { &one };
+    struct mc three = { 3 };
+    struct item four = { 4 };
+    Item *pi = &four;
+    pc = &three;
+
+    return two.pa->x + pc->x + pi->v;
+}
+
+int redeclared(void) {
+    struct md {
+        int x;
+    };
+    struct md v = { 1 };
+    struct md;
+    struct md *p = &v;
+
+    return p->x + p->nope;
+}
+
+int main(void) {
+    return uses(first(), nullptr, nullptr, nullptr, nullptr) + lone::handle_fd(nullptr, nullptr);
+}

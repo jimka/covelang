@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <unordered_set>
 
+#include "sema/collect.h"
 #include "support/diag.h"
 
 namespace cove {
@@ -82,11 +83,18 @@ Symbol *chain_end(Symbol &sym) {
 }
 
 /**
- * The type `struct X` names in an impl head (spec 8.6): a Cove struct, else the C struct the module's C file means,
- * else one a header of the program defines; or null.
+ * The type `struct X` names in an impl head (spec 8.6): a Cove struct, by its name or, where the module's C file does
+ * not define the tag, its C name (printed_c_tag), else the C struct the module's C file means, else one a header of
+ * the program defines; or null.
  */
 const SemType *struct_reference_type(const Module &module, const TagDecl &tag, TypeTable &types) {
     const NamePath &name = tag.name;
+
+    // A Cove type resolution bound by its C name, a typedef's tag included (printed_c_tag).
+    if (name.by_c_name) {
+        return types.tag_type(*name.c_tag);
+    }
+
     bool named_here = name.sym == nullptr && reference_length(module, name.segments) == name.segments.size();
     Symbol *sym = name.sym != nullptr ? name.sym : named_here ? lookup_module_level(module, name.segments) : nullptr;
 
@@ -100,8 +108,10 @@ const SemType *struct_reference_type(const Module &module, const TagDecl &tag, T
         return nullptr;
     }
 
-    TagInfo *in_file = c_tag_in(module, tag.kind, name.segments[0].name);
-    TagInfo *c_tag = in_file != nullptr ? in_file : types.find_c_tag(tag.kind, name.segments[0].name);
+    const std::string &spelled = name.segments[0].name;
+    TagInfo *in_file = c_tag_in(module, tag.kind, spelled);
+    TagInfo *cove = printed_c_tag(module, types, tag.kind, spelled).tag;
+    TagInfo *c_tag = cove != nullptr ? cove : in_file != nullptr ? in_file : types.find_c_tag(tag.kind, spelled);
 
     return c_tag != nullptr ? types.tag_type(*c_tag) : nullptr;
 }
@@ -195,6 +205,18 @@ const SemType *named_head_type(const Module &module, const NamePath &path, TypeT
     return types.tag_type(args.empty() ? types.tag_for_symbol(*sym) : types.instance_tag(*sym, std::move(args)));
 }
 
+/** The tag `sym` gives the C tag `kind name` (spec 2.4): its own, or the tag without a name it names; else null. */
+TagInfo *own_c_tag(TypeTable &types, const Symbol &sym, TagKind kind, std::string_view name) {
+    const TagDecl *named = sym.kind == SymbolKind::Typedef ? sym.decl->group->defined_tag() : nullptr;
+    bool tag = sym.kind == SymbolKind::Tag && !sym.is_generic() && sym.tag_kind == kind;
+    bool typedef_tag = named != nullptr && named->typedef_sym == &sym && named->kind == kind;
+
+    return sym.c_name != name ? nullptr
+           : tag              ? &types.tag_for_symbol(sym)
+           : typedef_tag      ? &types.tag_for_definition(*named)
+                              : nullptr;
+}
+
 } // namespace
 
 size_t reference_length(const Module &module, std::span<const Ident> segments) {
@@ -274,6 +296,47 @@ Symbol *exported_c_symbol(const Module &module, const Module &target, const std:
     }
 
     return nullptr;
+}
+
+PrintedTag printed_c_tag(const Module &module, TypeTable &types, TagKind kind, const std::string &name) {
+    TagInfo *in_file = c_tag_in(module, kind, name);
+
+    // A definition of the module's C file wins.
+    if (in_file != nullptr && !in_file->c_declared_only) {
+        return {};
+    }
+
+    // The modules its imports reach at any depth: those of the import cycles whose types headers its C includes.
+    std::vector<const Module *> reached{&module};
+
+    for (size_t i = 0; i < reached.size(); i++) {
+        for (const auto &[spelling, sym] : reached[i]->scope.symbols) {
+            if (TagInfo *tag = own_c_tag(types, *sym, kind, name)) {
+                return {tag, sym.get()};
+            }
+        }
+
+        for (const Import &import : reached[i]->imports.imports) {
+            if (import.target != nullptr && std::ranges::find(reached, import.target) == reached.end()) {
+                reached.push_back(import.target);
+            }
+        }
+    }
+
+    return {};
+}
+
+bool generated_c_name(const Program &program, std::string_view name) {
+    bool generated = false;
+    bool cove_type = false;
+
+    for (const Symbol *sym : printed_symbols(program)) {
+        bool results = sym->kind == SymbolKind::Function && sym->decl->group->base->kind == TypeKind::Results;
+        generated = generated || ((sym->is_generic() || results) && name.starts_with(sym->c_name + "__"));
+        cove_type = cove_type || (sym->is_type() && sym->c_name == name);
+    }
+
+    return generated && !cove_type;
 }
 
 Symbol *lookup_exported(const Module &from, const Module &target, const std::string &name, const Loc &loc) {

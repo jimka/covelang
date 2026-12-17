@@ -162,6 +162,16 @@ public:
         }
     }
 
+    /**
+     * Mark the imports that put `owner`'s types header in the module's C, where a C tag binds a Cove type of it by its
+     * C name (printed_c_tag): each reaching `owner`, unless it is the module itself.
+     */
+    void defines_c_tag(const Module &owner) {
+        if (&owner != &_module) {
+            reaching(owner);
+        }
+    }
+
     /** Mark every import whose module is `module` or imports it at any depth: removing all of them drops it. */
     void reaching(const Module &module) {
         for (Use &use : _uses) {
@@ -304,9 +314,10 @@ private:
     };
 
     /**
-     * Mark what a name's last segment uses: an impl function, or a name bound by its C symbol, by the module that
-     * holds it; a symbol, unqualified, by its binding; a C declaration of a name a Cove function or variable links by,
-     * by the module that defines it; a C name by c_name_use.
+     * Mark what a name's last segment uses: an impl function, or a name bound by its C symbol, by the module that holds
+     * it, a Cove type by each import reaching its module (defines_c_tag); a symbol, unqualified, by its binding; a C
+     * declaration of a name a Cove function or variable links by, by the module that defines it; a C name by
+     * c_name_use.
      *
      * @param qualified - a module segment comes before it, which marked its import.
      */
@@ -314,7 +325,11 @@ private:
         const std::string &name = path.segments.back().name;
         const Symbol *sym = path.sym;
 
-        if (sym != nullptr && (sym->impl != nullptr || path.by_c_name)) {
+        bool type = sym != nullptr && (sym->kind == SymbolKind::Tag || sym->kind == SymbolKind::Typedef);
+
+        if (path.by_c_name && type) {
+            defines_c_tag(*sym->module);
+        } else if (sym != nullptr && (sym->impl != nullptr || path.by_c_name)) {
             brings(sym->impl != nullptr ? *sym->impl->module : *sym->module);
         } else if (sym != nullptr && !qualified) {
             symbol(name, *sym);
@@ -495,8 +510,8 @@ private:
 };
 
 /**
- * Mark an impl's head by what it names as written (ImplDecl::head): a module segment, the binding of its symbol, a C
- * typedef, or the C tag of `impl struct X` (spec 3.7).
+ * Mark an impl's head by what it names as written (ImplDecl::head): a module segment, the binding of its symbol, the
+ * Cove type `impl struct X` names by its C name (spec 2.4), a C typedef, or the C tag of `impl struct X` (spec 3.7).
  */
 void impl_head(ImportUses &uses, const ImplDecl &impl) {
     const NamePath &target = impl.target;
@@ -510,6 +525,8 @@ void impl_head(ImportUses &uses, const ImplDecl &impl) {
 
     if (target.is_qualified()) {
         uses.module(target.segments[0].name);
+    } else if (impl.head != nullptr && target.by_c_name) {
+        uses.defines_c_tag(*impl.head->module);
     } else if (impl.head != nullptr) {
         uses.symbol(name, *impl.head);
     } else if (target.c_decl != nullptr && target.c_module.name.empty()) {
@@ -647,12 +664,19 @@ std::vector<UnusedImport> find_unused_imports(Program &program) {
     std::vector<UnusedImport> result;
     std::unordered_map<std::string, const Module *> linked = linked_c_names(program);
     std::unordered_set<const Module *> needed = needed_impls(program);
+    const std::unordered_set<const Module *> no_owners;
 
     for (const auto &module : program.modules) {
         if (module->in_source_root) {
             ImportUses uses(program, *module, linked);
             walk(uses, program, *module);
             uses.free_impls(needed);
+            auto owners = program.c_tag_owners.find(module.get());
+
+            for (const Module *owner : owners != program.c_tag_owners.end() ? owners->second : no_owners) {
+                uses.defines_c_tag(*owner);
+            }
+
             uses.unused(result);
         }
     }

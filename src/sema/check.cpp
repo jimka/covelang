@@ -95,6 +95,13 @@ void Checker::check_definitions(DeclGroup *group) {
 
             const SemType *type = decl_type(decl);
             decl->returns_void = type->kind == SemKind::Function && is_void(type->base);
+
+            // A definition's parameters and result are objects of their types (spec 2.4).
+            for (Param &param : decl->type->params) {
+                report_incomplete(param_type(param), param.name.name.empty() ? param.loc : param.name.loc);
+            }
+
+            report_incomplete(type->base, decl->name.loc);
             check_stmt(decl->body);
             check_gotos();
 
@@ -148,6 +155,10 @@ void Checker::check_group(DeclGroup *group) {
         check_expr(decl->bit_width);
         // Also reports a vector typedef's problems when nothing uses it (spec 7.11).
         decl->sem = decl_type(decl);
+        // An object needs its type complete; any declaration an array of one (spec 2.4).
+        bool external = (group->storage & STORAGE_EXTERN) != 0 && decl->init == nullptr;
+        bool object = !decl->is_function() && (group->storage & STORAGE_TYPEDEF) == 0 && !external;
+        report_incomplete(decl->sem, decl->name.loc, object);
 
         // A reached `constexpr` is defined in the header (spec 7.9); any other initializer is printed in the `.c`.
         bool defined_in_header = _in_header != nullptr && (group->storage & STORAGE_CONSTEXPR) != 0;
@@ -375,7 +386,7 @@ void Checker::check_base_exprs(Type *type) {
         check_tag(type->tag);
         break;
     case TypeKind::Typeof:
-        check_expr(type->typeof_expr);
+        check_typeof(type->typeof_expr);
         check_type_exprs(type->typeof_type);
         break;
     case TypeKind::AtomicSpecifier:

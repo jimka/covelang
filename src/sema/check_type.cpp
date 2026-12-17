@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "sema/check_internal.h"
+#include "sema/lookup.h"
 #include "support/diag.h"
 
 namespace cove {
@@ -68,7 +69,7 @@ const SemType *Checker::lower_base(Type *base) {
     }
 
     if (base->kind == TypeKind::Typeof) {
-        const SemType *operand = base->typeof_expr != nullptr ? check_expr(base->typeof_expr)
+        const SemType *operand = base->typeof_expr != nullptr ? check_typeof(base->typeof_expr)
                                                               : lower_type(base->typeof_type);
 
         return _types.with_quals(base->typeof_unqual ? _types.without_quals(operand) : operand, base->quals);
@@ -341,12 +342,19 @@ std::string Checker::unusable_type_argument(const SemType *type, bool top_level)
  * (spec 2.4).
  */
 const SemType *Checker::lower_tag(const TagDecl *tag) {
+    // A Cove type written by its C name (printed_c_tag), a typedef's tag included.
+    if (tag->name.by_c_name) {
+        return _types.tag_type(*tag->name.c_tag);
+    }
+
     if (tag->name.sym != nullptr) {
         return _types.tag_type(_types.tag_for_symbol(*tag->name.sym));
     }
 
-    if (tag->name.local.tag != nullptr) {
-        return _types.tag_type(_types.tag_for_definition(*tag->name.local.tag));
+    if (const TagDecl *local = tag->name.local.tag) {
+        const TagDecl *def = local->completed_by != nullptr ? local->completed_by : local;
+
+        return _types.tag_type(_types.tag_for_definition(*def));
     }
 
     if (tag->has_body) {
@@ -456,8 +464,15 @@ const SemType *Checker::view_in(const Module *module, const SemType *type) {
     }
 
     TagInfo *tag = type->kind == SemKind::Tag ? type->tag : nullptr;
-    bool declared = tag != nullptr && tag->c_declared_only;
-    TagInfo *in_file = declared ? c_tag_in(*module, tag->kind, without_keyword(tag->name)) : nullptr;
+    bool undefined = tag != nullptr && undefined_c_tag(*tag);
+    std::string name = undefined ? without_keyword(tag->name) : "";
+    PrintedTag cove = undefined ? printed_c_tag(*module, _types, tag->kind, name) : PrintedTag{};
+    TagInfo *definition = cove.tag != nullptr ? cove.tag : undefined ? c_tag_in(*module, tag->kind, name) : nullptr;
+
+    if (cove.tag != nullptr) {
+        _program.c_tag_owners[module].insert(cove.owner->module);
+    }
+
     bool instance = tag != nullptr && !tag->type_args.empty();
     // A list's elements, an instance's arguments, else a function's parameters, then any base.
     std::vector<const SemType *> parts;
@@ -468,7 +483,7 @@ const SemType *Checker::view_in(const Module *module, const SemType *type) {
 
     const SemType *base = type->base != nullptr ? parts.back() : nullptr;
     std::vector<const SemType *> params(parts.begin(), parts.begin() + static_cast<ptrdiff_t>(type->params.size()));
-    const SemType *viewed = in_file != nullptr               ? _types.tag_type(*in_file)
+    const SemType *viewed = definition != nullptr            ? _types.tag_type(*definition)
                             : instance                       ? _types.tag_type(_types.instance_tag(*tag->sym, parts))
                             : type->kind == SemKind::Pointer  ? _types.pointer_to(base)
                             : type->kind == SemKind::Array    ? _types.array_of(base, type->length, type->untold_length)
@@ -533,7 +548,8 @@ const std::vector<Field> *Checker::fields_of(TagInfo &tag) {
         return _types.instance_fields(tag);
     }
 
-    if (tag.def == nullptr || tag.fields_state == FieldsState::Building) {
+    // A block-scope `struct X;` its block does not complete has no fields, as a Cove tag never defined has none.
+    if (tag.def == nullptr || !tag.def->has_body || tag.fields_state == FieldsState::Building) {
         return nullptr;
     }
 

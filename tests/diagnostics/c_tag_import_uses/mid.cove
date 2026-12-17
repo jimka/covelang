@@ -1,0 +1,6 @@
+// Imports deep, so the types header of main's C includes deep's (spec 2.4).
+import deep;
+
+int depth(deep::Deep *d) {
+    return d.d;
+}

@@ -1,0 +1,4 @@
+// Declares a struct without a tag, which the generated C gives the typedef's C name, shapes__Wide (spec 7.4).
+typedef struct {
+    int w;
+} Wide;

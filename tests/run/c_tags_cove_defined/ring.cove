@@ -1,0 +1,26 @@
+// Defines in Cove the C tags main writes: handle_s, which handle.h only declares, ring_node, which no header declares,
+// and Plain and Wide by their C names. ring and main import each other, so one types header holds their types (spec
+// 2.3, 7.4).
+import main;
+
+struct [[export("handle_s")]] Handle {
+    int fd;
+}
+
+struct [[export("ring_node")]] RingNode {
+    int value;
+}
+
+struct Plain {
+    int v;
+}
+
+typedef struct {
+    int w;
+} Wide;
+
+Handle the_handle = { 7 };
+
+[[export("open_handle")]] Handle *make_handle(void) {
+    return &the_handle;
+}

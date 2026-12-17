@@ -1,0 +1,22 @@
+// Defines by their C names struct named_s, which no header declares, and struct handle_s, which handle.h only
+// declares; main's C reads both, lone's neither (spec 2.4). Box, Pair and split give main generated C names to write
+// (spec 3.6, 8.5).
+struct [[export("named_s")]] Named {
+    int value;
+}
+
+struct [[export("handle_s")]] Handle {
+    int fd;
+}
+
+struct Box<T> {
+    T v;
+}
+
+struct [[export("boxy")]] Pair<T> {
+    T a;
+}
+
+(int, int) split(int v) {
+    return v, v;
+}

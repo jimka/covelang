@@ -1,0 +1,4 @@
+// Defines struct node by its C name, which main names only as an impl's head (spec 2.4, 3).
+struct [[export("node")]] Node {
+    int v;
+}

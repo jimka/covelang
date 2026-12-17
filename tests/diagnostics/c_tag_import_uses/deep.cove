@@ -1,0 +1,4 @@
+// Defines struct deep_s by its C name, which main reaches only through mid's import (spec 2.4).
+struct [[export("deep_s")]] Deep {
+    int d;
+}
