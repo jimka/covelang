@@ -15,6 +15,10 @@ main.cove:48:11: error: 'STATEMENT' expands to a statement, which has no value; 
 main.cove:51:31: warning: Cove cannot tell the type of this operand, so '.v' is printed as written: 'STATEMENT' expands to a statement, which has no value, and the macro it is passed to decides whether C takes it there (spec 2.4)
 main.cove:52:14: error: 'STATEMENT' expands to a statement, which has no value; C takes a call of it only as a statement of its own (spec 2.4)
 main.cove:54:18: warning: Cove cannot tell the type of this operand, so '.x' is printed as written: libclang reports "'va_start' used in function with fixed args" for this call of 'va_start' with stand-ins for its arguments (spec 2.4)
-main.cove:57:18: error: 'struct __NSConstantString_tag' is incomplete here: this module's C file declares it but does not define it; '' defines it (spec 2.4)
+main.cove:57:25: error: '.x' needs a struct or union, but the operand has type 'long' (spec 4.1)
+main.cove:58:21: error: '.x' needs a struct or union, but the operand has type 'long' (spec 4.1)
+main.cove:59:23: error: '.x' needs a struct or union, but the operand has type 'long' (spec 4.1)
+main.cove:60:23: error: 'struct __NSConstantString_tag' is incomplete here: this module's C file declares it but does not define it; no header of the program defines it (spec 2.4)
+main.cove:61:14: error: '__NSConstantString' has no member named 'nothing'
 main.cove:33:27: error: 'strat' is not declared (spec 2.4)
 main.cove:39:9: error: 'lenght' is not declared (spec 2.4)

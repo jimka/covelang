@@ -88,13 +88,15 @@ struct TagInfo {
     std::vector<Field> fields;         // own fields, C11 anonymous members flattened; see Checker::fields_of
     const Symbol *sym = nullptr;       // the module-level tag symbol, or a C struct's ImplTable::c_structs symbol
                                        // once an impl names it; else null
-    const SemType *type = nullptr;     // the tag's type, made on first use
+    const SemType *type = nullptr;     // the tag's type, made on first use; one Cove cannot tell for a record clang
+                                       // declares itself that CLANG_RECORDS lacks (HeaderReader::register_tag)
     std::vector<const SemType *> type_args;  // an instance of a generic struct: its arguments; `sym` is the generic's
     CPlace c_place;                    // where a header defines a C tag, else declares it; empty otherwise
     bool c_declared_only = false;      // a C tag a module's C file declares but does not define (spec 2.4)
     std::vector<CPlace> c_definitions; // for such a tag: each definition of its kind and name the program reads
-    std::string c_spelling;            // how C spells a tag it cannot name by a tag: `main__Pair`, x86-64's
-                                       // `struct __va_list_tag`
+    std::string c_spelling;            // how C spells a tag it cannot name by a tag: `main__Pair`; a record clang
+                                       // declares itself as an array's element, x86-64's `struct __va_list_tag`,
+                                       // through clang's typedef; empty for any other tag
 
     /**
      * An enum: its underlying type (spec 7.4), fixed or libclang's, an unqualified integer builtin; where Cove cannot

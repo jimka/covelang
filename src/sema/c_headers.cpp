@@ -420,6 +420,20 @@ std::string tag_key(const MetTag &met) {
     return met.defined ? met.usr + " " + at : met.usr;
 }
 
+/** A record clang declares itself in every C file, with no file, which C source names only through clang's typedef. */
+struct ClangRecord {
+    std::string_view name;          // its own name, `__va_list_tag`
+    std::string_view typedef_name;  // the typedef clang declares for it, `__builtin_va_list`
+    bool element = false;           // the typedef names an array of it, so C writes it as `typeof(**(T *)0)`
+};
+
+/** The records clang 20 declares itself in C (spec 2.4), by register_tag's lookup of their own name. */
+constexpr auto CLANG_RECORDS = std::to_array<ClangRecord>({
+    {"__NSConstantString_tag", "__NSConstantString", false},  // every target
+    {"__va_list", "__builtin_va_list", false},                // AArch64
+    {"__va_list_tag", "__builtin_va_list", true},             // x86-64: `struct __va_list_tag[1]`
+});
+
 /**
  * Reads each module's `import c` headers through libclang into CDeclarations and C tags, sharing identical files. A
  * declaration belongs to every header line whose header reaches its file, every `#include` counting, guarded ones too;
@@ -539,7 +553,7 @@ private:
     const SemType *convert(CXType type);
     const SemType *convert_unqualified(CXType type, CXType parts);
     const SemType *convert_function(CXType type);
-    TagInfo &tag_of(CXCursor declaration, const std::string &implicit_name = "");
+    TagInfo &tag_of(CXCursor declaration);
     TagInfo &register_tag(const MetTag &met);
     void collect_fields(CXType record, std::vector<Field> &out);
     std::string assert_file();
@@ -2052,9 +2066,8 @@ const SemType *HeaderReader::expansion_type(CXCursor probe) {
 
 /**
  * The semantic type of a C type: its canonical type (typedefs resolved), with its qualifiers. Its parts are read as
- * written, so a record clang declares itself, which C source cannot name, as AArch64's `struct __va_list`, is named by
- * the implicit typedef the C type reaches it through, `__builtin_va_list`; x86-64's `struct __va_list_tag`, the element
- * of the array that typedef names, keeps its own name and is spelled through `__builtin_va_list` (TagInfo::c_spelling).
+ * written, so their typedefs stay; a record clang declares itself is named and written by register_tag
+ * (CLANG_RECORDS).
  */
 const SemType *HeaderReader::convert(CXType type) {
     CXType canonical = clang_getCanonicalType(type);
@@ -2062,8 +2075,6 @@ const SemType *HeaderReader::convert(CXType type) {
                      (clang_isVolatileQualifiedType(canonical) != 0 ? QUAL_VOLATILE : 0U) |
                      (clang_isRestrictQualifiedType(canonical) != 0 ? QUAL_RESTRICT : 0U);
     CXType written = type;
-    bool implicit = false;  // whether the last typedef on the way is one clang declares itself, which has no file
-    CXCursor typedef_declaration = clang_getNullCursor();
 
     while (written.kind == CXType_Elaborated || written.kind == CXType_Typedef) {
         if (written.kind == CXType_Elaborated) {
@@ -2071,17 +2082,7 @@ const SemType *HeaderReader::convert(CXType type) {
             continue;
         }
 
-        CXFile file = nullptr;
-        typedef_declaration = clang_getTypeDeclaration(written);
-        clang_getExpansionLocation(clang_getCursorLocation(typedef_declaration), &file, nullptr, nullptr, nullptr);
-        implicit = file == nullptr;
-        written = clang_getTypedefDeclUnderlyingType(typedef_declaration);
-    }
-
-    if (canonical.kind == CXType_Record && implicit) {
-        TagInfo &tag = tag_of(clang_getTypeDeclaration(canonical), take(clang_getCursorSpelling(typedef_declaration)));
-
-        return _types.with_quals(_types.tag_type(tag), static_cast<uint8_t>(quals));
+        written = clang_getTypedefDeclUnderlyingType(clang_getTypeDeclaration(written));
     }
 
     // The written type where it has the canonical type's form, so its pointee, elements and parameters keep their
@@ -2186,10 +2187,9 @@ const SemType *HeaderReader::convert_function(CXType type) {
  * The TagInfo of a C struct, union or enum, as the parse `declaration` is in reads it (spec 2.4): one per definition,
  * by its USR and place, whose members it reads; for a tag with a name of its own, the first definition of its kind
  * and name is the tag Cove source shares (TypeTable::c_tag), and in a parse that only declares it, one tag per USR,
- * declared only, which lists the places of the definitions the program reads (TagInfo::c_definitions). A record clang
- * declares itself is named `implicit_name`, the implicit typedef that names it.
+ * declared only, which lists the places of the definitions the program reads (TagInfo::c_definitions).
  */
-TagInfo &HeaderReader::tag_of(CXCursor declaration, const std::string &implicit_name) {
+TagInfo &HeaderReader::tag_of(CXCursor declaration) {
     std::string spelling = take(clang_getTypeSpelling(clang_getCursorType(declaration)));
 
     // A Cove tag a question defines or declares is never a C tag (CReader::ask).
@@ -2214,12 +2214,6 @@ TagInfo &HeaderReader::tag_of(CXCursor declaration, const std::string &implicit_
     // libclang spells an own-named tag `struct tm`, a typedef-named one `div_t`, others `struct (unnamed at …)`.
     met.own_name = spelling == std::string(tag_keyword(met.kind)) + " " + name;
     met.name = met.own_name ? name : spelling.find(' ') == std::string::npos ? spelling : "";
-
-    // A record clang declares itself is named as a typedef names an unnamed one: by the implicit typedef (convert).
-    if (!implicit_name.empty()) {
-        met.own_name = false;
-        met.name = implicit_name;
-    }
 
     std::string key = tag_key(met);
 
@@ -2276,36 +2270,49 @@ TagInfo &HeaderReader::tag_of(CXCursor declaration, const std::string &implicit_
 
 /**
  * The TagInfo of `met`, made the first time its key is met (tag_key): the first definition of a USR is the tag Cove
- * source shares, a later one distinct, and a tag only declared lists the definitions read before it and after it.
+ * source shares, a later one distinct, and a tag only declared lists the definitions read before it and after it; a
+ * record clang declares itself is never shared.
  */
 TagInfo &HeaderReader::register_tag(const MetTag &met) {
     auto [entry, is_new] = _tags.try_emplace(tag_key(met), nullptr);
 
     if (is_new) {
+        // A record clang declares itself has no file, and `struct <name>` in C source would declare another tag. It is
+        // named and written through the typedef clang declares for it (CLANG_RECORDS), and one the table lacks is a
+        // type Cove cannot tell. The cached `tag` line holds `own_name`, the name and the file, so a context read from
+        // the header cache gets the same.
+        bool own_record = met.own_name && met.place.file.empty();
+        bool named = met.own_name && !own_record;  // a tag Cove source and other parses share by name
+        const auto *row = std::ranges::find(CLANG_RECORDS, met.name, &ClangRecord::name);
+        bool listed = own_record && row != CLANG_RECORDS.end();
+        std::string record_name = listed && !row->element ? std::string(row->typedef_name)
+                                                          : std::string(tag_keyword(met.kind)) + " " + met.name;
         std::vector<CPlace> &definitions = _definitions[met.usr];
-        entry->second = !met.own_name         ? &_types.anonymous_c_tag(met.kind, met.name)
+        entry->second = own_record            ? &_types.anonymous_c_tag(met.kind, record_name)
+                        : !named              ? &_types.anonymous_c_tag(met.kind, met.name)
                         : !met.defined        ? &_types.declared_c_tag(met.kind, met.name)
                         : definitions.empty() ? &_types.c_tag(met.kind, met.name)
                                               : &_types.distinct_c_tag(met.kind, met.name);
         entry->second->c_place = met.place;
+        entry->second->c_spelling =
+            listed && row->element ? "typeof(**(" + std::string(row->typedef_name) + " *)0)" : "";
 
-        // A record clang declares itself under a name of its own has no file, and `struct <name>` in C source would
-        // declare another tag. x86-64's `struct __va_list_tag` is the element of the array `__builtin_va_list` names,
-        // the only way C source can spell it; any other stays `struct <name>`, a known gap (ssot/macro-calls.md). The
-        // cached `tag` line holds `own_name` and the file, so a context read from the header cache gets the same.
-        bool va_list_tag = met.own_name && met.place.file.empty() && met.name == "__va_list_tag";
-        entry->second->c_spelling = va_list_tag ? "typeof(**(__builtin_va_list *)0)" : "";
+        if (own_record && !listed) {
+            entry->second->type = _types.untold("'" + record_name + "' is a record clang declares itself, which Cove "
+                                                "cannot write in C");
+        }
+
         entry->second->c_definitions = met.own_name && !met.defined ? definitions : std::vector<CPlace>{};
         entry->second->underlying = met.too_large              ? _types.too_large_enum(entry->second->name)
                                     : met.underlying != nullptr ? met.underlying
                                                                 : entry->second->underlying;
 
         // A definition goes to the tag of the parses that only declare its kind and name, whichever is read first.
-        if (auto declared = _tags.find(met.usr); met.own_name && met.defined && declared != _tags.end()) {
+        if (auto declared = _tags.find(met.usr); named && met.defined && declared != _tags.end()) {
             declared->second->c_definitions.push_back(met.place);
         }
 
-        if (met.own_name && met.defined) {
+        if (named && met.defined) {
             definitions.push_back(met.place);
         }
     }
@@ -3298,6 +3305,7 @@ const SemType *HeaderReader::read_type(Words &in, const std::function<TagInfo *(
                           : sem == SemKind::Tag      ? _types.tag_type(*tag_at(tag))
                           : sem == SemKind::Nullptr  ? _types.nullptr_type()
                           : sem == SemKind::Vector   ? _types.vector(types.at(base), static_cast<uint8_t>(lanes))
+                          : scalar == 2              ? _types.untold(spelling.substr(1))
                                                      : _types.unknown(spelling.empty() ? "" : spelling.substr(1),
                                                                       scalar != 0);
 
@@ -3308,7 +3316,7 @@ const SemType *HeaderReader::read_type(Words &in, const std::function<TagInfo *(
  * The index of `type` in `ids`, numbered as they are written. On its first use, append to `out` the `type` lines of
  * its parts, then its own: kind, qualifiers, builtin, variadic flag, the field `tag` writes for its tag, base, the
  * number and indexes of its parameters, its lanes, its `_BitInt` width, an array's length or `-` for none, whether an
- * unknown type is a scalar, and its spelling, if any.
+ * unknown type is a scalar, or 2 for one Cove cannot tell, and its spelling or that reason, if any.
  */
 size_t HeaderReader::write_type(const SemType *type, std::ostream &out,
                                 std::unordered_map<const SemType *, size_t> &ids,
@@ -3332,9 +3340,11 @@ size_t HeaderReader::write_type(const SemType *type, std::ostream &out,
         out << ' ' << param;
     }
 
+    bool untold = type->kind == SemKind::Unknown && type->spelling.empty() && !type->reason.empty();
+    const std::string &text = untold ? type->reason : type->spelling;
     out << ' ' << static_cast<int>(type->lanes) << ' ' << type->bits << ' '
-        << (type->length ? std::to_string(*type->length) : "-") << ' ' << static_cast<int>(type->scalar)
-        << (type->spelling.empty() ? "" : " ") << type->spelling << '\n';
+        << (type->length ? std::to_string(*type->length) : "-") << ' ' << (untold ? 2 : static_cast<int>(type->scalar))
+        << (text.empty() ? "" : " ") << text << '\n';
     size_t index = ids.size();
     ids.emplace(type, index);
 

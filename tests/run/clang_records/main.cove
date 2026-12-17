@@ -1,0 +1,22 @@
+// Records clang declares itself (spec 2.4): a header's type of clang's `struct __NSConstantString_tag`, reached through
+// `__NSConstantString`, is complete in macro calls, in an exported function the header declares alike and as a type
+// argument, with the generated C under the strict flags.
+import c "ns.h";
+import std::io;
+
+struct Box<T> {
+    T v;
+}
+
+[[export("ns_length")]] long length_of(ns_tag_t *p) {
+    return p.length;
+}
+
+int main(void) {
+    ns_tag_t ns = {};
+    ns.length = 3;
+    Box<ns_tag_t> box = { ns };
+    io::printf("%ld %ld %ld %ld\n", ID(ns).length, NS_LENGTH, ns.ns_count, length_of(&box.v));
+
+    return 0;
+}
