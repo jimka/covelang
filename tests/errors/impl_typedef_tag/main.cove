@@ -1,0 +1,9 @@
+// An impl head that names, by its C name, the struct a typedef declares without a tag is an error, as an impl of the
+// typedef is (spec 2.4, 3).
+import shapes;
+
+impl struct shapes__Wide {
+    int twice() const {
+        return self.w * 2;
+    }
+}

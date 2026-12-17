@@ -87,6 +87,8 @@ public:
     }
 
 private:
+    struct BlockScope;
+
     // ---- declarations
 
     /**
@@ -106,6 +108,14 @@ private:
 
         if (group->kind == GroupKind::Directive) {
             return;
+        }
+
+        // A block-scope `struct X;` declares a tag of its block, unless the block has one, that a later definition in
+        // it completes (C23 6.7.2.3).
+        TagDecl *alone = group->base->kind == TypeKind::Tag && group->decls.empty() ? group->base->tag : nullptr;
+
+        if (_in_function && alone != nullptr && !alone->has_body && alone->has_name()) {
+            _locals.back().tags.try_emplace(alone->name.segments[0].name, alone);
         }
 
         resolve_base(group->base);
@@ -392,7 +402,20 @@ private:
             const Ident &name = tag->name.segments[0];
             reject_capture(name);
             declare_local(name, LocalRef{.tag = tag});
+            auto earlier = _locals.back().tags.find(name.name);
+
+            if (earlier != _locals.back().tags.end() && !earlier->second->has_body) {
+                earlier->second->completed_by = tag;
+            }
+
             _locals.back().tags[name.name] = tag;
+
+            // The references that declared the tag in this block name this definition (C23 6.7.2.3).
+            for (TagDecl *reference : std::exchange(innermost_block().declared_tags[name.name], {})) {
+                if (reference->kind == tag->kind) {
+                    reference->name.local = LocalRef{.tag = tag};
+                }
+            }
         } else if (tag->has_name()) {
             resolve_tag_reference(tag);
         }
@@ -405,6 +428,7 @@ private:
 
         resolve_type(tag->enum_base);
         push_scope();
+        _locals.back().members = true;
         declare_type_params(tag->type_params);
 
         if (!tag->type_params.empty()) {
@@ -432,7 +456,10 @@ private:
         }
     }
 
-    /** Resolve `struct X`: a local tag, a module-level tag, or (unresolved) a tag from C. */
+    /**
+     * Resolve `struct X`: a local tag, a module-level tag, the Cove type the module's generated C defines under its C
+     * name where the module's C file does not define it (printed_c_tag), or (unresolved) a tag from C.
+     */
     void resolve_tag_reference(TagDecl *tag) {
         NamePath &path = tag->name;
 
@@ -447,10 +474,31 @@ private:
         }
 
         Symbol *sym = lookup_file_scope(path);
+        const std::string &name = path.segments[0].name;
+        bool c_tag = sym == nullptr && !path.is_qualified() && !_scope.ambiguous_imports.contains(name);
+        // Where the module's C file does not define the tag, a Cove type its generated C defines under that name does.
+        PrintedTag printed = c_tag ? printed_c_tag(_module, _types, tag->kind, name) : PrintedTag{};
+
+        if (printed.tag != nullptr) {
+            path.sym = printed.owner;
+            path.c_tag = printed.tag;
+            path.by_c_name = true;
+
+            return;
+        }
 
         if (sym == nullptr) {
-            if (!path.is_qualified() && !_scope.ambiguous_imports.contains(path.segments[0].name)) {
+            if (c_tag) {
                 check_c_tag(path, tag->kind);
+            }
+
+            // In a function, a tag the module's C file does not declare is declared in the innermost block, unless an
+            // earlier reference declared it in a block around it (C23 6.7.2.3).
+            if (c_tag && _in_function && path.c_tag == nullptr) {
+                auto scopes = _locals | std::views::reverse;
+                auto declared = [&](const BlockScope &scope) { return scope.declared_tags.contains(name); };
+                auto earlier = std::ranges::find_if(scopes, declared);
+                (earlier != scopes.end() ? *earlier : innermost_block()).declared_tags[name].push_back(tag);
             }
 
             return;
@@ -854,7 +902,8 @@ private:
      * the module's C file means (NamePath::c_tag): a visible tag, as the header declares it; one the module's C file
      * declares but does not make visible, with a warning, or none when its name starts with `__`; one only other
      * modules' C files declare, an error, since this module's C would name another, incomplete struct; one no header
-     * declares keeps C's meaning.
+     * declares keeps C's meaning. Neither finding is recorded for a generated C name (generated_c_name), which the
+     * generated C may define.
      */
     void check_c_tag(NamePath &path, TagKind kind) {
         std::string key = c_tag_key(kind, path.segments[0].name);
@@ -872,7 +921,7 @@ private:
             problem = NameProblem::NotInCFile;
         }
 
-        if (problem) {
+        if (problem && !generated_c_name(_program, path.segments[0].name)) {
             add_finding(path, true, *problem, kind);
         }
     }
@@ -1390,6 +1439,11 @@ private:
         return nullptr;
     }
 
+    /** The innermost scope that is a block, as a member list's tags belong to the block around it (C23 6.7.2.3). */
+    BlockScope &innermost_block() {
+        return *std::ranges::find(_locals | std::views::reverse, false, &BlockScope::members);
+    }
+
     /** The innermost block-scope definition of the tag `name`, or null. */
     TagDecl *find_local_tag(const std::string &name) const {
         for (auto scope = _locals.rbegin(); scope != _locals.rend(); ++scope) {
@@ -1826,6 +1880,12 @@ private:
 
         /** The names this block's `defer`s use, each with the line of the first `defer` using it (spec 7.12). */
         std::unordered_map<std::string, uint32_t> deferred;
+
+        /** The references `struct X` that declared X in this block, which its definition here binds (C23 6.7.2.3). */
+        std::unordered_map<std::string, std::vector<TagDecl *>> declared_tags;
+
+        /** A struct's or union's member list, whose tags belong to the block around it. */
+        bool members = false;
     };
 
     /** A deferred statement being resolved: the scope depth it starts at, its line, and the names it uses from outside. */

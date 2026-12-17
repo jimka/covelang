@@ -10,6 +10,7 @@
 #include <ranges>
 
 #include "sema/check_internal.h"
+#include "sema/lookup.h"
 #include "sema/names.h"
 #include "sema/tests.h"
 #include "support/diag.h"
@@ -73,6 +74,19 @@ bool names_cove_function(const Program &program, const Expr &expr) {
            std::ranges::find(FUNCTION_NAMES, name.segments[0].name) != FUNCTION_NAMES.end();
 }
 
+/**
+ * True if `path` names a variable no definition declares that its use reads (spec 2.4): a C variable, or a Cove one
+ * declared `extern` without an initializer; every other declaration of a variable was checked as an object.
+ */
+bool declared_only_object(const NamePath &path) {
+    const Decl *decl = path.local.decl != nullptr                                      ? path.local.decl
+                       : path.sym != nullptr && path.sym->kind == SymbolKind::Variable ? path.sym->decl
+                                                                                       : nullptr;
+    bool c_variable = path.sym == nullptr && path.c_decl != nullptr && path.c_decl->kind == CKind::Variable;
+
+    return c_variable || (decl != nullptr && (decl->group->storage & STORAGE_EXTERN) != 0 && decl->init == nullptr);
+}
+
 } // namespace
 
 bool is_std_str(const SemType *type) {
@@ -134,6 +148,15 @@ const SemType *Checker::check_expr(Expr *expr) {
     // Set first, so an expression that reaches itself (typeof of its own declaration) sees unknown.
     expr->sem = _types.unknown();
     expr->sem = compute_type(expr);
+    // A value C reads needs its type complete (spec 2.4): `*p`, a call's result, an `extern` variable's. Reported, it
+    // is unknown, so no use of it reports it again; a results list keeps its values for its destructuring or return.
+    bool value = (expr->kind == ExprKind::Unary && expr->op == "*") || expr->kind == ExprKind::Call ||
+                 (expr->kind == ExprKind::Name && declared_only_object(expr->name));
+    bool reported = value && expr != _unread && report_incomplete(expr->sem, expr->loc);
+
+    if (reported && expr->sem->kind != SemKind::Results) {
+        expr->sem = _types.unknown();
+    }
 
     if (_function != nullptr && names_cove_function(_program, *expr)) {
         expr->in_function = _function;
@@ -146,6 +169,23 @@ const SemType *Checker::check_expr(Expr *expr) {
     }
 
     return expr->sem;
+}
+
+/**
+ * check_expr of `expr`, whose value C does not read: the operand of `&`, `sizeof`, `alignof` or `typeof`, or the
+ * object of `.`, `->` or `?.`, which needs no complete type itself (spec 2.4).
+ */
+const SemType *Checker::check_unread(Expr *expr) {
+    const Expr *outer = std::exchange(_unread, expr != nullptr ? strip_parens(expr) : nullptr);
+    const SemType *type = check_expr(expr);
+    _unread = outer;
+
+    return type;
+}
+
+/** check_expr of a `typeof` operand: C reads no value of it, but needs a call's result complete (spec 2.4). */
+const SemType *Checker::check_typeof(Expr *expr) {
+    return expr != nullptr && strip_parens(expr)->kind == ExprKind::Call ? check_expr(expr) : check_unread(expr);
 }
 
 /** Dispatch on the expression kind to the helper that computes its type. */
@@ -212,7 +252,8 @@ const SemType *Checker::operand_type(Expr *expr) {
     }
 
     bool rejected = expr->kind == ExprKind::PostIncDec &&
-                    reject_type_parameter(operand, nullptr, expr->loc, "'" + expr->op + "'");
+                    (report_pointer_step(operand, expr->loc) ||
+                     reject_type_parameter(operand, nullptr, expr->loc, "'" + expr->op + "'"));
 
     return rejected ? _types.unknown() : operand;
 }
@@ -588,10 +629,11 @@ bool Checker::name_arguments(Expr *call, size_t skipped, const Decl &declaration
     return std::ranges::find(call->arg_names, nullptr, &ArgName::param) == call->arg_names.end();
 }
 
-/** An assignment has the unqualified type of its left operand. */
+/** An assignment has the unqualified type of its left operand; unknown after a pointer step it reports. */
 const SemType *Checker::assign_type(Expr *expr) {
     const SemType *target = check_expr(expr->lhs);
     const SemType *value = check_expr(expr->rhs);
+    bool stepped = (expr->op == "+=" || expr->op == "-=") && report_pointer_step(target, expr->loc);
 
     if (expr->op != "=") {
         reject_type_parameter(target, value, expr->loc, "'" + expr->op + "'");
@@ -614,24 +656,22 @@ const SemType *Checker::assign_type(Expr *expr) {
         swizzle_write(expr);
     }
 
-    return _types.without_quals(target);
+    return stepped ? _types.unknown() : _types.without_quals(target);
 }
 
 /**
  * `sizeof` and `alignof` have type `unsigned long`, the `size_t` of LP64, which every target Cove has (spec 2.7); a type
- * as a call argument has none. The operand is still checked, and a C tag the module's C file only declares is
+ * as a call argument has none. The operand is still checked, and a C tag with no definition the module's C reads is
  * incomplete there (spec 2.4).
  */
 const SemType *Checker::sizeof_type(Expr *expr) {
-    check_expr(expr->lhs);
+    check_unread(expr->lhs);
     check_type_exprs(expr->type);
     const SemType *measured = expr->kind == ExprKind::SizeofExpr ? expr->lhs->sem
                               : expr->kind != ExprKind::TypeArg  ? lower_type(expr->type)
                                                                  : nullptr;
 
-    if (measured != nullptr && measured->kind == SemKind::Tag && measured->tag->c_declared_only) {
-        error(expr->loc, incomplete_c_tag_message(*measured->tag));
-    }
+    report_incomplete(measured, expr->loc);
 
     return expr->kind == ExprKind::TypeArg ? _types.unknown() : _types.builtin(BuiltinKind::UnsignedLong);
 }
@@ -894,8 +934,8 @@ const SemType *Checker::float_literal_type(const std::string &text) {
 
 /** The type of a prefix operator's result. */
 const SemType *Checker::unary_type(Expr *expr) {
-    const SemType *operand = check_expr(expr->lhs);
     const std::string &op = expr->op;
+    const SemType *operand = op == "&" ? check_unread(expr->lhs) : check_expr(expr->lhs);
 
     if (op != "&" && reject_type_parameter(operand, nullptr, expr->loc, "'" + op + "'")) {
         return _types.unknown();
@@ -924,7 +964,7 @@ const SemType *Checker::unary_type(Expr *expr) {
     }
 
     if (op == "++" || op == "--") {
-        return operand;
+        return report_pointer_step(operand, expr->loc) ? _types.unknown() : operand;
     }
 
     // `-`, `+` and `~`, lane by lane on a vector (spec 7.11).
@@ -1016,7 +1056,9 @@ const SemType *Checker::binary_type(Expr *expr) {
     }
 
     if (op == "+" || op == "-") {
-        return additive_type(op, lhs, rhs);
+        bool stepped = report_pointer_step(is_pointer(_types.decayed(lhs)) ? lhs : rhs, expr->loc);
+
+        return stepped ? _types.unknown() : additive_type(op, lhs, rhs);
     }
 
     if (op == "<<" || op == ">>") {
@@ -1772,6 +1814,9 @@ const SemType *Checker::index_type(Expr *expr) {
 
     lhs = _types.decayed(lhs);
     rhs = _types.decayed(rhs);
+    if (report_pointer_step(is_pointer(lhs) ? lhs : rhs, expr->loc)) {
+        return _types.unknown();
+    }
 
     if (is_pointer(lhs)) {
         return lhs->base;
@@ -1808,7 +1853,7 @@ const SemType *Checker::member_target(Expr *expr, const SemType *object) {
  * through `.` is first looked for in the impls of each pointer level, outermost first, and a built-in type's (spec 3.8).
  */
 MemberLookup Checker::find_member(Expr *member, bool called) {
-    const SemType *object = check_expr(member->lhs);
+    const SemType *object = check_unread(member->lhs);
     const std::string &name = member->member.name;
     int depth = 0;
 
@@ -1910,9 +1955,7 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
     TagInfo &tag = *target->tag;
     MemberLookup found = lookup_member(tag, member->member, called);
 
-    if (found.outcome == MemberLookup::Outcome::Incomplete && tag.c_declared_only) {
-        error(member->member.loc, incomplete_c_tag_message(tag));
-
+    if (found.outcome == MemberLookup::Outcome::Incomplete && report_incomplete(target, member->member.loc)) {
         return found;
     }
 
@@ -2038,6 +2081,11 @@ std::string quoted_list(const std::vector<std::string> &names) {
 } // namespace
 
 std::string incomplete_c_tag_message(const TagInfo &tag) {
+    if (!tag.c_declared_only) {
+        return "'" + tag.name + "' is incomplete here: neither a header of this module's C file nor a Cove type its C " +
+               "reads declares it, so C reads it as a new, incomplete type (spec 2.4)";
+    }
+
     std::vector<std::string> files;
 
     for (const CPlace &place : tag.c_definitions) {
@@ -2049,6 +2097,99 @@ std::string incomplete_c_tag_message(const TagInfo &tag) {
 
     return "'" + tag.name + "' is incomplete here: this module's C file declares it but does not define it; " +
            defining + " (spec 2.4)";
+}
+
+namespace {
+
+/**
+ * The C struct or union with no definition that `type` holds by value (spec 2.4): itself when `whole`, else an array's
+ * element or a results list's member, at any depth; null if none.
+ */
+const TagInfo *incomplete_held(const SemType *type, bool whole) {
+    bool holds = type->kind == SemKind::Array || type->kind == SemKind::Results;
+
+    if (type->kind == SemKind::Tag) {
+        return whole && undefined_c_tag(*type->tag) ? type->tag : nullptr;
+    }
+
+    for (const SemType *part : type->kind == SemKind::Results ? type->results : type_parts(type)) {
+        if (const TagInfo *held = incomplete_held(part, holds)) {
+            return held;
+        }
+    }
+
+    return nullptr;
+}
+
+/** The warning for a use of `tag` that needs it complete when its name has the form of a generated C name. */
+std::string untold_tag_message(const TagInfo &tag) {
+    return "Cove cannot tell whether '" + tag.name + "' is complete here: its name has the form of a C name the " +
+           "generated C makes for an instance, a copy or a results struct (spec 3.6, 8.5), which Cove does not look " +
+           "up, so the C compiler checks it";
+}
+
+} // namespace
+
+/**
+ * Report a use at `loc` that needs `type` complete when it holds by value a C struct or union with no definition the
+ * module's C reads (spec 2.4): an error, naming the tag of another kind the module's C declares under its name where
+ * there is one (other_kind_tag), or a warning that Cove cannot tell for a generated C name (generated_c_name).
+ *
+ * @param whole - `type` itself must be complete, not only an array's elements, as for a declaration that is no
+ * definition.
+ * @returns true if it reports an error.
+ */
+bool Checker::report_incomplete(const SemType *type, const Loc &loc, bool whole) {
+    const TagInfo *held = type != nullptr ? incomplete_held(_types.without_quals(type), whole) : nullptr;
+
+    if (held == nullptr) {
+        return false;
+    }
+
+    std::string other = held->c_declared_only ? "" : other_kind_tag(*held);
+
+    if (generated_c_name(_program, without_keyword(held->name))) {
+        warning(loc, untold_tag_message(*held));
+
+        return false;
+    }
+
+    if (!other.empty()) {
+        error(loc, "'" + held->name + "' does not name a tag C can read here: this module's C declares '" + other +
+                       "', and C rejects a tag written with another keyword (spec 2.4)");
+    } else {
+        error(loc, incomplete_c_tag_message(*held));
+    }
+
+    return true;
+}
+
+/**
+ * The tag of `tag`'s name and another kind that the module's C reads, from its C file or a Cove type (printed_c_tag),
+ * spelled with its keyword: `struct shape` for `union shape`; else empty.
+ */
+std::string Checker::other_kind_tag(const TagInfo &tag) {
+    std::string name = without_keyword(tag.name);
+
+    for (TagKind kind : {TagKind::Struct, TagKind::Union, TagKind::Enum}) {
+        bool other = kind != tag.kind && _module != nullptr;
+
+        if (other && (c_tag_in(*_module, kind, name) != nullptr || printed_c_tag(*_module, _types, kind, name).tag)) {
+            return c_tag_key(kind, name);
+        }
+    }
+
+    return "";
+}
+
+/**
+ * Report a pointer step at `loc` over `operand`, after decay, when C needs its pointee complete (spec 2.4); true if it
+ * reports an error, after which the step's result is unknown, so no use of it reports it again.
+ */
+bool Checker::report_pointer_step(const SemType *operand, const Loc &loc) {
+    const SemType *pointer = _types.decayed(operand);
+
+    return is_pointer(pointer) && report_incomplete(pointer->base, loc);
 }
 
 namespace {
@@ -2173,6 +2314,8 @@ const SemType *Checker::cast_type(Expr *expr) {
 
     if (expr->kind == ExprKind::Cast) {
         check_record_cast(expr, operand, type);
+    } else {
+        report_incomplete(type, expr->loc);
     }
 
     check_initializer(expr->init, type);

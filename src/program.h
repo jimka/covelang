@@ -341,6 +341,12 @@ struct Program {
     std::unordered_map<const Module *, std::unordered_set<const ImplInfo *>> bound_impls;
 
     /**
+     * The modules whose Cove types each module's checks read a C tag of a C declaration as (Checker::view_in,
+     * printed_c_tag), which unused imports reads.
+     */
+    std::unordered_map<const Module *, std::unordered_set<const Module *>> c_tag_owners;
+
+    /**
      * Each Cove enumerator's value (spec 7.13), as the last two fields of its `value` line in cove check --index: its
      * value in decimal and nothing, or `-` and why Cove cannot tell it; set by Checker::decide_enum_types.
      */

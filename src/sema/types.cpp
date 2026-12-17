@@ -978,6 +978,12 @@ bool is_record(const SemType *type) {
     return type->kind == SemKind::Tag && type->tag->kind != TagKind::Enum;
 }
 
+bool undefined_c_tag(const TagInfo &tag) {
+    bool c_tag = tag.def == nullptr && (tag.sym == nullptr || tag.sym->is_c_struct());
+
+    return tag.c_declared_only || (c_tag && tag.kind != TagKind::Enum && tag.fields_state != FieldsState::Built);
+}
+
 /** The struct a `compose` field of type `type` promotes from: an unqualified struct with a definition; else null. */
 TagInfo *composable_struct(const SemType *type) {
     bool is_struct = type->kind == SemKind::Tag && type->tag->kind == TagKind::Struct;

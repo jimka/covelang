@@ -290,6 +290,9 @@ bool is_complex(const SemType *type);     // `float _Complex`, `double _Complex`
 bool is_bit_int(const SemType *type);     // `_BitInt(N)` and `unsigned _BitInt(N)`
 bool is_record(const SemType *type);      // struct or union
 
+/** A C struct or union with no definition: one a C file only declares, or one nothing declares (spec 2.4). */
+bool undefined_c_tag(const TagInfo &tag);
+
 /**
  * The struct a `compose` field of type `type` promotes from: an unqualified struct with a definition, in Cove or in a
  * C header; else null.

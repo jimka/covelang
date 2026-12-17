@@ -1,0 +1,7 @@
+// Its C file only declares struct handle_s, and its generated C reads no Cove type that defines it or struct named_s,
+// unlike main's, so both are incomplete here (spec 2.4).
+import c "handle.h";
+
+int handle_fd(struct handle_s *h, struct named_s *n) {
+    return h->fd + n->value;
+}

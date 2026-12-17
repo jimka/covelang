@@ -1,0 +1,4 @@
+// Defines struct handle_s by its C name, which main reads only through c_open's result (spec 2.4).
+struct [[export("handle_s")]] Handle {
+    int fd;
+}

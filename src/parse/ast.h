@@ -415,6 +415,9 @@ struct TagDecl {
      */
     const Symbol *typedef_sym = nullptr;
 
+    /** Resolution: for a block-scope `struct X;`, the definition of X later in its block (C23 6.7.2.3); else null. */
+    const TagDecl *completed_by = nullptr;
+
     bool has_name() const;
 };
 

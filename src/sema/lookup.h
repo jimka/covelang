@@ -39,6 +39,27 @@ std::vector<Symbol *> exported_declarations(const Module &target, const std::str
  */
 Symbol *exported_c_symbol(const Module &module, const Module &target, const std::string &name);
 
+/** A Cove type the generated C defines under a C tag (spec 2.4): its tag, and the symbol whose C name the tag is. */
+struct PrintedTag {
+    TagInfo *tag = nullptr;
+    Symbol *owner = nullptr;
+};
+
+/**
+ * The Cove type that `module`'s generated C defines under the C tag `kind name` where `module`'s C file has no
+ * definition of it (spec 2.4, 3.6, 7.4): a tag symbol of
+ * `kind`, not generic, whose own or `[[export]]` C name is `name`, or a typedef whose C name is `name` and that names a
+ * tag of `kind` without a name (TagDecl::typedef_sym), declared in a module `module`'s imports reach at any depth,
+ * whose import cycles' types headers its generated C includes (Program::includes_types_of); else empty.
+ */
+PrintedTag printed_c_tag(const Module &module, TypeTable &types, TagKind kind, const std::string &name);
+
+/**
+ * True if `name` is a generated C name of the program (spec 3.6, 8.5): it starts with the C name, own or `[[export]]`,
+ * of a generic or of a function with several results, then `__`, and no Cove type has it as its C name.
+ */
+bool generated_c_name(const Program &program, std::string_view name);
+
 /**
  * The one declaration `m::name` names (spec 2.5), or null after reporting at `loc` that there is none, that two
  * re-exported modules at one depth declare it, or that target's own declaration is static and `from`, the module that

@@ -1,0 +1,1 @@
+main.cove:5:13: error: 'struct shapes__Wide' is the struct typedef 'Wide' declares without a tag, which an impl cannot name; give the struct a tag (spec 3)
