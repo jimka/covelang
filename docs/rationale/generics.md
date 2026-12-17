@@ -139,7 +139,40 @@ A type argument keeps its qualifiers. So a `Slice<const int>` is the read-only v
 
 So when a body writes, Cove reports a `const` argument given to it at the use, with the path of copies to the line that writes ([spec 8.4](../spec/8-generics.md#84-checking-generic-bodies)). The C compiler would otherwise report it inside the generic's file.
 
-**Cost.** None at run time beyond the copies themselves. Each list of type arguments is one more function or struct in the C, as if written by hand. A function's copy is compiled once in each module that uses it. A new instance struct is defined in the files that spell it, so only the modules that use it compile again. The address of a copy can differ between modules.
+A trailing type parameter may have a default, `struct Pool<T, I = uint32_t>`, which a use that leaves it out takes. So `Pool<int>` is `Pool<int, uint32_t>`, one type with one C name, and only a use that needs another width writes it. Rules: [spec 8.2](../spec/8-generics.md#82-generic-structs).
+
+```cove
+// pool.cove
+import std::types;
+
+struct Pool<T, I = uint32_t> {
+    T *items;
+    I count;
+}
+
+size_t total(const Pool<int> *small, const Pool<int, uint64_t> *large) {
+    return small.count + large.count;
+}
+```
+```c
+// generated C, abridged
+struct pool__Pool__int__unsigned_int {
+    int *items;
+    unsigned int count;
+};
+struct pool__Pool__int__unsigned_long {
+    int *items;
+    unsigned long count;
+};
+size_t pool__total(const struct pool__Pool__int__unsigned_int *small,
+                   const struct pool__Pool__int__unsigned_long *large) {
+    return small->count + large->count;
+}
+```
+
+A generic function's defaults work alike, so `arena.ref<Item>(p)` gives the 32-bit link and `arena.ref<Item, uint64_t>(p)` the 64-bit one. The common case keeps its short name, and each type still has one name.
+
+**Cost.** None at run time beyond the copies themselves. Each list of type arguments is one more function or struct in the C, as if written by hand. Defaults are filled in while compiling, so `Pool<int>` costs what `Pool<int, uint32_t>` costs. A function's copy is compiled once in each module that uses it. A new instance struct is defined in the files that spell it, so only the modules that use it compile again. The address of a copy can differ between modules.
 
 A function passed to an `inline` parameter adds, in each module that passes it, a copy of the generic and a copy of each generic that the copy passes it on to. A variable passed there calls the shared copy, through the pointer. The check of what bodies need adds nothing at run time. After every body is checked, Cove walks each use whose arguments are concrete once through the copies it makes. A bound's `compare` in the copy for a built-in type reads its two values into temporaries, which the C compiler removes.
 
@@ -151,7 +184,11 @@ A function passed to an `inline` parameter adds, in each module that passes it, 
 - A written bound for writable arguments: every generic that writes would have to spell it, std's `List::push` and the sort's helpers among them, for what the body already shows.
 - Reporting the C compiler's errors in a copy with the use's line attached: the message would still be C's, about the generated code. And `cove check` and the editor, which run no C compiler, would see nothing.
 - Operator traits built into the language, visible with no import: they would need declarations without source, and a rule for a user trait of the same name. A module in `std` is ordinary Cove, which costs nothing to a program that does not import it.
-- Type inference of type arguments: deferred. Since every use writes its arguments now, inference can be added later without changing what existing code means.
+- Type inference of type arguments: deferred. Since every use writes its arguments now, up to the defaults, inference can be added later without changing what existing code means.
+- A separate name per width, `Pool64<T>`, or the width always written: the first doubles every name and its impls, the second makes every common use spell what is nearly always the same type.
+- A default that names an earlier parameter, `struct Map<K, H = Hash<K>>`, as C++ and Rust allow: each use would have to put its arguments into the default, during collection too, and no std type needs it yet. It can be added later without changing what existing code means.
+- Defaults on an impl's parameters, or on the functions of traits and trait impls: an impl repeats its struct's parameters, and a trait impl's function follows the trait's declaration, so a default there would only add a second rule to keep in step.
+- `Pool<>`, or a bare `Pool`, for a struct whose every parameter has a default: both would be new rules, since a generic is always named with at least one type argument. So the first parameter takes no default.
 - Making it an error when a function of an impl on one instance has the name of a function of the generic impl: an instance could then never get its own version. Giving it one is the reason for an impl on one instance.
 - Leaving a copy per function to the C compiler: the function specialization of LLVM 20 did not clone a copy per function passed, at `-O2` or `-O3`, with LTO. And `[[inline]]` at a call forces only the callee's copy, not the recursive steps it calls.
 - A comparator as a type argument, a struct with a static `compare`: it needs a trait with a type parameter, `trait Compare<T>`, or calls of a bound's static functions. Cove has neither, and it would also need a struct per order.

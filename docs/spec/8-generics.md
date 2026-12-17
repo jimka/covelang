@@ -16,7 +16,7 @@ Stack<int> s = {};
 int m = max<int>(3, 5, less_int);
 ```
 
-Type parameters may have trait bounds (8.7), and operator traits give a bounded `T` and structs C's operators (8.8). Impls on built-in and pointer types are in 3.8. Not part of Cove yet: type inference of type arguments, integer parameters (`Array<T, 16>`), specialisation and default type arguments. Every use writes its type arguments, so each can be added later without changing the meaning of existing code.
+Type parameters may have trait bounds (8.7), and operator traits give a bounded `T` and structs C's operators (8.8). Impls on built-in and pointer types are in 3.8. Not part of Cove yet: type inference of type arguments, integer parameters (`Array<T, 16>`) and specialisation. Every use writes its type arguments, up to the defaults of 8.2, so each can be added later without changing the meaning of existing code.
 
 ## 8.1 Generic functions
 
@@ -26,6 +26,7 @@ Type parameters may have trait bounds (8.7), and operator traits give a bounded 
 - It may have a return type list (6.2), as may a function of a generic impl. It cannot have a named variadic parameter (7.6) yet, nor can a function of a generic impl.
 - Its body is copied into every module that uses it (8.5), so it follows the rules of a copied body (7.5): no `static` local that is not `const`, and, unless the function is `static`, no use of a `static` function or variable of its module but a file-scope `constexpr` object its types header defines.
 - A function name is either generic or not: another declaration of a generic function's name is an error.
+- Its own type parameters may have defaults, as a struct's do (8.2), where it is declared at file scope or in an inherent impl. A call by name or through `.` may then stop its type arguments before them: with `size_t width<T, I = uint32_t>()`, `width<char>()` calls `width<char, uint32_t>()`.
 - **`inline` on a parameter** whose type is a pointer to a function gives each function a call passes there a copy of the generic of its own (8.5), so the C compiler sees one function in each copy and can inline it, as C++ does for a lambda: `void sort_with<T>(T *data, size_t n, inline int (*compare)(const T *, const T *))`. It is a hint, as on a function (7.5), and goes among the parameter's specifiers, of a generic function defined at file scope or in an impl, with type parameters of its own or of its impl. Anywhere else it is an error, as is `[[inline]]` before a parameter:
 
     | Source | Result |
@@ -46,11 +47,34 @@ Type parameters may have trait bounds (8.7), and operator traits give a bounded 
 - Its type parameters may have bounds, `struct Sorted<T: ops::Ord>`, checked at each instance (8.7).
 - Its body cannot define a struct, union or enum, except an anonymous member (`union { T a; int b; };`): declare the type at file scope instead.
 - Impls on a generic struct, for every instance or for one, are described in 8.6.
+- **Defaults:** `= type` after a type parameter, and after its bounds, gives it a default, which a use that leaves the parameter out takes: with `struct Pool<T, I: Index = uint32_t>`, `Pool<int>` is `Pool<int, uint32_t>`. A generic function's own type parameters take defaults by the same rules (8.1).
+
+    - Only a struct's type parameters, and a function's own where the function is declared at file scope or in an inherent impl, generic or not, take defaults. An impl's, and those of a function declared in a trait or defined in a trait impl, take none (8.6, 8.7).
+    - The first type parameter takes none, so a generic is still named, and a generic function still called, with at least one type argument (8.3). After a parameter with a default, every later one has one.
+    - A default is a type an impl on one instance can name (8.6): a built-in type other than a bit-precise one (7.10), a struct, union or enum, an instance, a pointer to any of these, a Cove typedef of one or a C typedef of any type, qualifiers allowed. A `struct`, `union` or `enum` it spells by its tag is a Cove type the file sees by that name or a tag a C file or header declares, not the incomplete tag such a spelling declares elsewhere (2.4). It is read in its generic's module, once, whatever module uses it. It names no type parameter, its own generic's or an enclosing impl's, nor `Self`, and does not lead back to itself, directly or through other defaults and typedefs. A default that takes another default in error is an error too.
+    - A default must be a usable type argument (8.3) and satisfy its parameter's bounds (8.7). Both are checked at the declaration, and the bounds again at each use that takes the default, as for any type argument.
+
+    | Declaration | Result |
+    | --- | --- |
+    | `struct Pool<T, I: Index = uint32_t>` | accepted |
+    | `struct Map<K, V, H = Hasher, A = Heap *>` | accepted: `Map<int, int>`, `Map<int, int, Mine>` and all four |
+    | `T id<T, U = int>(T x)`, at file scope or in `impl Store` or `impl<T> Box<T>` | accepted |
+    | `struct Pair<A, B = int, C>` | an error: `C` needs a default |
+    | `struct Box<T = int>`, `T make<T = int>()` | an error: the first parameter takes no default |
+    | `impl<T, I = int> Pool<T, I>`, `int m<U, V = int>() const;` in a trait or a trait impl | an error: only a struct's or such a function's parameters take a default |
+    | `struct Own<T, U = T *>`, `void g<T, U = T *>()` | an error: names a type parameter |
+    | `int f<U, V = Self *>()` in `impl Pool<int>` | an error: names `Self` |
+    | `struct Loop<T, U = Loop<int> *>`, or `struct A<T, U = B<int> *>` beside `struct B<T, V = A<int> *>` | an error: leads back to itself, at each default of the cycle |
+    | `struct Odd<T, U = typeof(1)>`, `struct Fn<T, U = int (*)(int)>` | an error: not a type an impl on one instance can name |
+    | `struct Keyed<T, K: ops::Ord = Point>`, `Point` not `Ord` | an error at `K`, and again at each `Keyed<int>` |
+
 - An instance is a struct like any other: its members are the generic's with the arguments put in, and `compose`, member promotion (5.2) and designated initializers (5.5) work on it.
 
 ## 8.3 Type arguments
 
-A generic is always named with its type arguments, as many as it has parameters: `max<int>`, `Stack<Vec2>`, `geo::Pair<int, Stack<int>>`. A non-generic name with type arguments is an error.
+A generic is always named with its type arguments, as many as it has parameters, or fewer, down to those before the first default (8.2), for a struct and a function alike: `max<int>`, `Stack<Vec2>`, `geo::Pair<int, Stack<int>>`. A non-generic name with type arguments is an error.
+
+- The defaults fill the arguments a use leaves out. With `struct Pool<T, I = uint32_t>`, `Pool<int>` and `Pool<int, uint32_t>` are one type, which messages and the editor print with every argument, `Pool<int, unsigned int>`; with `size_t width<T, I = uint32_t>()`, `width<char>()` and `width<char, uint32_t>()` call one copy.
 
 - After a type name, `<` always starts type arguments, since `<` cannot follow a type name in C. After a name in an expression, it starts them only when the name denotes a generic function and no local declaration hides it: with `int max = 1;` in scope, `max < n` compares.
 - A `>>` that ends two lists of type arguments closes both: `Stack<Stack<int>>`. Elsewhere `>>` is a shift.
@@ -140,6 +164,8 @@ A bound adds what its trait declares: its methods (8.7) and, for an operator tra
     | `max<Stack<int> *>`, `max<Stack<int *>>` | `box__max__box__Stack__int_end_ptr`, `box__max__box__Stack__int_ptr_end` |
     | `Stack<FILE *>` (glibc) | `struct box__Stack___IO_FILE_ptr` |
     | `Stack<int (*)(int)>` | `struct box__Stack__fn_int_to_int_end_ptr` |
+    | `Pool<int>`, with `struct Pool<T, I = uint32_t>` | `struct box__Pool__int__unsigned_int` |
+    | `width<char>`, with `size_t width<T, I = uint32_t>()` | `box__width__char__unsigned_int` |
 
     Two names that clash, which only a type or module named like part of a mangled form can cause (a C tag `int_ptr`, a struct `and_x` or `P_end`), are reported by the C compiler for instances and copies, and by Cove for two impl heads whose types share a form (3.8), such as `impl Box<P> *` beside `impl Box<P_end *>`, whose functions would share C names.
 
@@ -198,7 +224,14 @@ Stack<double> h = s.map<double>(half);
 - **A generic impl** is written `impl<T, U> S<T, U>`, with the struct's type parameters in order, each once and nothing else; they are type names in the whole impl, and `Self` is `S<T, U>`, which takes no type arguments of its own: `Self<int>` and `Self<int>::new()` are errors, in any impl or trait. Any other head with type parameters, such as `impl<T> S<int>` or `impl S` without arguments, is an error, and so are type parameters on the impl of a struct that is not generic. The impl's parameters may have bounds, and must repeat those of the struct (8.7).
 - **Its functions** are generic functions (8.1) whose type parameters are the impl's, followed by their own: a method's receiver gives the impl's (`s.push(3)` on a `Stack<int>`), a static function's are written before `::` (`Stack<int>::new()`, `Self::new()` inside the impl), and a function's own follow its name (`s.map<double>(f)`, `Stack<double>::from<int>(a, 3, f)`). Each list of arguments gets a copy (8.5), named after the impl's arguments, then the function's own: `box__Stack__push__int`, `box__Stack__map__int__double`. A function with type parameters of its own may be a method or a static function, also in a trait impl (8.7). A function's own type parameter may not be named like one of the impl's. `Self` takes no type arguments of its own: it always names `S<T, U>` with the impl's parameters, or the instance. Writing a static function of a generic impl without the struct's type arguments, `Stack::new()`, is an error.
 - **A trait impl for every instance**, `impl<T: ops::Eq> ops::Eq for Stack<T>`, conforms to the trait with `Self` as `S<T>` and applies to each instance whose arguments satisfy its bounds (8.7). A struct has at most one impl of a trait for every instance, which follows the orphan rule (3.5) with the generic struct's module.
-- **An impl on one instance**, `impl S<int>` or `impl Tr for S<int>`, takes built-in types, structs, typedefs, pointers and instances as type arguments, and attaches to that instance only, as an impl attaches to a struct. An inherent one may be in any module (3.5); a trait impl must be in the module that declares the generic struct or the one that declares the trait.
+- **An impl on one instance**, `impl S<int>` or `impl Tr for S<int>`, takes as type arguments the types a default may be (8.2): built-in types other than bit-precise ones, structs, unions and enums, instances, pointers to these, Cove typedefs of them and C typedefs, and attaches to that instance only, as an impl attaches to a struct. An inherent one may be in any module (3.5); a trait impl must be in the module that declares the generic struct or the one that declares the trait.
+- **Defaults** (8.2), with `struct Pool<T, I = uint32_t>`:
+
+    - A generic impl's head lists every parameter, defaulted ones included, and the impl's parameters take no default: `impl<T, I> Pool<T, I>` is the generic impl, and `impl<T> Pool<T>` an error. Inside it, `Pool<T>` is `Pool<T, uint32_t>`, not `Self`. A value of one converts to the other only as compatible structures do, so Cove reports a mix (8.4); a pointer to one converting to a pointer to the other is left to the C compiler, which warns, and `cove check` reports nothing. The same holds in a struct's body: in `struct Node<T, I = uint32_t> { Node<T> *next; }`, `next` points to a `Node<T, uint32_t>` whatever `I` is.
+    - An impl on one instance may stop before the defaults: `impl Pool<char>` attaches to `Pool<char, uint32_t>`. So may the arguments before `::`: `Pool<int>::new()` is `Pool<int, uint32_t>::new()`.
+    - In an inherent impl, a function's own parameters may have defaults (8.1), which a call that stops before them takes: with `Ref<T, I> ref<T, I: Index = uint32_t>(const T *p) const` in `impl Store`, `s.ref<int>(p)` is `s.ref<int, uint32_t>(p)`.
+    - A function that hides a generic impl's (**Hiding** below) gives its own parameters the hidden one's defaults, so that a call such as `x.f<int>()` fills in the same type inside the generic's copies and outside them.
+
 - **Hiding:** an instance's own impl of a trait wins over the trait impl for every instance, for that instance, in member calls, `Tr::m(p)`, bounds and operators alike: with `impl<T: Show> Show for Stack<T>` and `impl Show for Stack<int>`, `Stack<int>` uses its own impl, and needs nothing of `int`, while every other instance uses the generic one. A function of an impl on one instance hides the generic impl's inherent function of the same name for that instance, in every module and inside the generic's copies too, which call the instance's function wherever they are printed. Every other instance uses the generic one. The hiding function must have the hidden one's signature: the same static-ness, the same number of type parameters of its own, and the generic function's type with the instance's arguments in place of the impl's parameters, since a generic body that calls it was checked against the generic one. In a test build a test file's function may not hide one of a module under test (7.8). Code that does not import the hiding impl's module gets the error and hint of 3.5, not the generic function. With `impl<T> Stack<T> { void push(T x); }` in module `box`:
 
     | Impls | `c.push('x')` on a `Stack<char>` | `s.push(1)` on a `Stack<int>` |
@@ -223,7 +256,7 @@ Stack<double> h = s.map<double>(half);
 
 ## 8.7 Bounds
 
-`<T: Tr>` bounds a type parameter by a trait, and `+` joins several: `<T: ops::Ord + show::Show>`. Bounds may be written on the type parameters of generic functions, structs and impls, and of functions declared in traits and defined in impls.
+`<T: Tr>` bounds a type parameter by a trait, and `+` joins several: `<T: ops::Ord + show::Show>`. Bounds may be written on the type parameters of generic functions, structs and impls, and of functions declared in traits and defined in impls. A function declared in a trait or defined in a trait impl takes no type-parameter default (8.2).
 
 ```cove
 import std::ops;
