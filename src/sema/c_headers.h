@@ -8,6 +8,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -271,6 +272,9 @@ std::vector<std::string> directive_chunks(const Module &module);
 /** Why libclang made no unit: the error of a header parse, and the problem `CReader::ask` gives every question. */
 inline constexpr const char *UNPARSED_FLAGS = "libclang cannot parse C with the build's C flags";
 
+/** clang 20's text of `-Wenum-too-large`, which a warnings question's answer holds as its problem (CReader::ask). */
+inline constexpr std::string_view ENUM_TOO_LARGE = "enumeration values exceed range of largest integer";
+
 /** libclang's version and the cove executable's digest: what any answer of libclang depends on besides its input. */
 std::string reader_identity();
 
@@ -385,9 +389,11 @@ public:
      *
      * @param cove_tags - the Cove structs, unions and enums the snippet defines or declares, in its order, which the
      * answer's types use in place of a C tag of their C name.
+     * @param warnings - parse with WARNING_FLAGS in place of -w, so that the problem holds clang's warning that an
+     * enum's values exceed every integer type.
      */
     const MacroAnswer &ask(const Module &module, const std::string &snippet, const std::vector<TagInfo *> &cove_tags,
-                           const RoleProbe *probe = nullptr);
+                           const RoleProbe *probe = nullptr, bool warnings = false);
 
     /** The type and the declarations of the macro call written as `text`, `VEC(int)` (spec 2.4). */
     const MacroAnswer &macro_call(const Module &module, const std::string &text);

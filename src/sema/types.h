@@ -104,6 +104,12 @@ struct TagInfo {
      * tell it, an unknown type with the reason, or the silent unknown after an error or while it is decided.
      */
     const SemType *underlying = nullptr;
+
+    /**
+     * A Cove enum without a fixed type: libclang gives its constants the enum's type, not `int`, as a value outside
+     * `int` does (C23 6.7.3.3); enum_constants_type reads it where Cove does not know every value.
+     */
+    bool enum_typed_constants = false;
 };
 
 /** Type arguments in place of type parameters (spec 8.5). */

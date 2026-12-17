@@ -196,8 +196,8 @@ const SemType *Checker::untold_constant_type(const Expr *name) {
 /**
  * Judge `leaf` by its value when `to` is an arithmetic built-in type and `leaf` a constant (spec 7.13): a floating
  * literal, under unary `+` and `-`, for a floating `to`, or an integer constant Cove evaluates. Reports a constant `to`
- * does not hold exactly, and one without a value: undefined, implementation-defined, or one Cove cannot tell. `names`
- * gives the names the messages print.
+ * does not hold exactly, and one without a value: undefined, implementation-defined, or one Cove cannot tell unless
+ * it has `to`'s own type. `names` gives the names the messages print.
  *
  * @returns true when the leaf was judged, so no other rule applies; false for a leaf that is no such constant.
  */
@@ -238,7 +238,11 @@ bool Checker::fits_as_constant(const Expr *leaf, const SemType *to, const ExactN
     if (untold != nullptr) {
         report_cannot_tell(leaf, names, "the " + names.noun + "'s type (" + untold->reason + ")");
     } else if (value.state == State::Unevaluated) {
-        report_cannot_tell(leaf, names, "the " + names.noun + "'s value, which depends on what Cove does not evaluate");
+        // One of the parameter's own type converts to nothing, whatever its value (rule 3).
+        if (!same_type(_types.without_quals(leaf->sem), to)) {
+            report_cannot_tell(leaf, names, "the " + names.noun + "'s value, which depends on what Cove does not "
+                                                                  "evaluate");
+        }
     } else if (value.state == State::Known && !holds_integer(to, value.value)) {
         report_unheld_constant(leaf, to, names, decimal_text(value.value));
     } else {

@@ -271,32 +271,44 @@ bool decide_conditionals(Program &program, CReader &reader, const CcCommand &cmd
     return true;
 }
 
-const SemType *enum_underlying(Program &program, const EnumQuestion &question) {
+EnumAnswer enum_underlying(Program &program, const EnumQuestion &question) {
     const TagDecl &def = *question.tag->def;
     std::string attrs = attributes_text(def.attrs);
-    std::string text = "typedef enum " + attrs + (attrs.empty() ? "{" : " {");
+    std::string text = question.head + "typedef enum " + attrs + (attrs.empty() ? "{" : " {");
 
     for (size_t j = 0; j < question.values.size(); j++) {
-        std::string value = c_integer_text(question.values[j]);
-        text += (j == 0 ? " __cove_e" : ", __cove_e") + std::to_string(j) + "__ = " + value;
+        std::string value = question.values[j].empty() ? "" : " = " + question.values[j];
+        text += (j == 0 ? " __cove_e" : ", __cove_e") + std::to_string(j) + "__" + value;
     }
 
-    // A pointer to an enum is compatible only with a pointer to its underlying type, one of the integer types C23
-    // 6.7.3.3 lets an enum be compatible with that are not bit-precise, from `bool` to `unsigned __int128`.
-    text += " } __cove_enum__;\nvoid __cove_value__(void) { __typeof__((_Generic((__cove_enum__ *)0";
+    // `underlying` is a value of the enum's underlying type: a pointer to an enum is compatible only with a pointer to
+    // its underlying type, one of the integer types C23 6.7.3.3 lets an enum be compatible with that are not
+    // bit-precise, from `bool` to `unsigned __int128`. The answer is that type where the constants are `int`, and a
+    // pointer to it where they have the enum's type.
+    std::string underlying = "_Generic((__cove_enum__ *)0";
 
     for (auto kind = static_cast<int>(BuiltinKind::Bool); kind <= static_cast<int>(BuiltinKind::UnsignedInt128);
          kind++) {
         std::string type(builtin_spelling(static_cast<BuiltinKind>(kind)));
-        text += ", " + type + " *: (" + type + ")0";
+        underlying += ", " + type + " *: (" + type + ")0";
     }
 
-    text += "))) *__cove_result__; }\n";
-    const MacroAnswer &answer = program.c_reader->ask(*question.module, text, {});
+    underlying += ")";
+    text += " } __cove_enum__;\nvoid __cove_value__(void) { __typeof__((_Generic(__cove_e0__, int: " + underlying +
+            ", default: (__typeof__(" + underlying + ") *)0))) *__cove_result__; }\n";
+    const MacroAnswer &answer = program.c_reader->ask(*question.module, text, question.tags, nullptr, true);
+    const SemType *type = answer.problem.empty() ? answer.value : nullptr;  // an error's recovery is no answer
+    bool enum_typed = type != nullptr && type->kind == SemKind::Pointer;
+    const std::string &name = question.tag->name;
 
-    return answer.value != nullptr ? answer.value
-                                   : program.types.untold("libclang gives no underlying type of '" +
-                                                          question.tag->name + "': " + answer.problem);
+    if (type != nullptr) {
+        return {.underlying = enum_typed ? type->base : type, .enum_typed_constants = enum_typed};
+    }
+
+    return {.underlying = answer.problem == ENUM_TOO_LARGE
+                              ? program.types.too_large_enum(name)
+                              : program.types.untold("libclang gives no underlying type of '" + name + "': " +
+                                                     answer.problem)};
 }
 
 } // namespace cove

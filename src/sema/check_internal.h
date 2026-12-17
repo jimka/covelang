@@ -95,6 +95,9 @@ bool converts_to_slice(const Expr *expr, const SemType *element);
 /** True if `expr`, checked, is an lvalue by C's rules (C23 6.3.2.1). */
 bool is_lvalue(const Expr *expr);
 
+/** True if `arg`, a macro argument or a part of one, is kept as written: not looked up by C, or not checked by its role. */
+bool kept_as_written(const Expr *arg);
+
 /** The C a value question about a macro call writes before its probe (Checker::macro_call_type, spec 2.4). */
 struct MacroQuestion {
     std::vector<TagInfo *> tags;     // the Cove tags its arguments reach, as CReader::ask takes them
@@ -104,6 +107,7 @@ struct MacroQuestion {
                                      // tag, inner ones first
     std::string stand_ins;           // `typedef struct vec_point __cove_arg_0;` per stand-in, after the definitions
     bool for_constant = false;       // a stand-in took the place of an operand that may be a constant
+    const SemType *untold = nullptr; // the underlying type of the first Cove enum it reaches that Cove cannot tell
 
     /** What its answer says of a null pointer constant: a stand-in is never a constant, so a no then cannot tell. */
     NullAnswer null_answer(bool null_pointer) const {
@@ -291,7 +295,10 @@ public:
      */
     void decide_enum_types(const EnumTypeAnswers &answers);
 
-    /** Decide `tag` once if it is an open Cove enum (_open_enums): its fixed type, else libclang's (_answers). */
+    /**
+     * Decide `tag` once if it is an open Cove enum (_open_enums): its fixed type, else libclang's for its definition as C
+     * writes it (enum_value_text, _answers).
+     */
     void decide_enum(TagInfo &tag);
 
     /** Check trait conformance and method/field clashes of every impl block (spec 3.3, 3.4). */
@@ -490,6 +497,19 @@ private:
     /** The type an enumerator has outside its enum's list (C23 6.7.3.3), unknown when Cove cannot tell it (spec 7.4). */
     const SemType *enumerator_type(const Enumerator &enumerator);
     ConstantValue enumerator_value(const Enumerator &enumerator);
+    const Decl *constexpr_object(const NamePath &path);
+    std::string enum_value_text(const Expr *expr, const Enumerator &at, MacroQuestion &question,
+                                const SemType *&blocking);
+    std::string enum_name_text(const NamePath &path, const Enumerator &at, MacroQuestion &question,
+                               const SemType *&blocking);
+    std::string enum_call_text(const Expr *call, const Enumerator &at, MacroQuestion &question, const SemType *&blocking);
+    std::string enum_stand_in(const SemType *type, const Enumerator &at, MacroQuestion &question,
+                              const SemType *&blocking);
+    const SemType *declared_type(const NamePath &path);
+    std::optional<const SemType *> indexed_type(const Expr *expr);
+    std::string cove_operator(const Expr *expr);
+    std::string question_type_text(const SemType *type, const std::string &name, const Enumerator &at,
+                                   MacroQuestion &question, const SemType *&blocking);
 
     // check_type.cpp
     const SemType *lower_type(Type *type);
@@ -679,6 +699,9 @@ private:
 
     /** The `constexpr` objects whose initializers are being evaluated, so a cycle gives None (spec 7.13). */
     std::unordered_set<const Decl *> _constants_in_progress;
+
+    /** The enumerators of other enums whose values an enum question is writing, so a cycle blocks it (enum_name_text). */
+    std::unordered_set<const Enumerator *> _enumerators_in_progress;
 
     std::unordered_map<const Decl *, const SemType *> _decl_types;
     std::map<std::pair<const Module *, const SemType *>, const SemType *> _views;  // view's, by module and type

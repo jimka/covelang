@@ -280,6 +280,12 @@ std::optional<std::string_view> character_body(const std::string &text) {
     return std::string_view(text).substr(open + 1, text.size() - open - 2);
 }
 
+/** True if `expr` calls a C function or function-like macro: its callee is a name no Cove declaration or local binds. */
+bool calls_c(const Expr *expr) {
+    return expr->kind == ExprKind::Call && expr->lhs->kind == ExprKind::Name && expr->lhs->name.sym == nullptr &&
+           expr->lhs->name.local == LocalRef{};
+}
+
 } // namespace
 
 std::optional<unsigned char> single_character(const std::string &text) {
@@ -480,6 +486,17 @@ ConstantValue Checker::prefixed_constant(const std::string &text) {
     return is_integer(type) && holds_integer(type, *character) ? known(*character, type) : ConstantValue{};
 }
 
+/** The `constexpr` object `path` names, when its initializer is no brace list; else null (spec 7.13). */
+const Decl *Checker::constexpr_object(const NamePath &path) {
+    const Decl *decl = path.sym != nullptr && path.sym->kind == SymbolKind::Variable
+                           ? (path.sym->definition != nullptr ? path.sym->definition : path.sym->decl)
+                           : path.local.decl;
+    bool constant = decl != nullptr && decl->group != nullptr && (decl->group->storage & STORAGE_CONSTEXPR) != 0 &&
+                    decl->init != nullptr && !decl->init->is_list;
+
+    return constant ? decl : nullptr;
+}
+
 /**
  * The value of the name `path` binds (spec 7.13): an enumerator's, a `constexpr` object's initializer converted to its
  * type, a C name's that libclang gave; None for anything else, and for a `constexpr` object while its own initializer
@@ -492,14 +509,9 @@ ConstantValue Checker::named_constant(const NamePath &path) {
         return enumerator_value(*enumerator);
     }
 
-    const Decl *decl = path.sym != nullptr && path.sym->kind == SymbolKind::Variable
-                           ? (path.sym->definition != nullptr ? path.sym->definition : path.sym->decl)
-                           : path.local.decl;
-    bool constexpr_object = decl != nullptr && decl->group != nullptr &&
-                            (decl->group->storage & STORAGE_CONSTEXPR) != 0 && decl->init != nullptr &&
-                            !decl->init->is_list;
+    const Decl *decl = constexpr_object(path);
 
-    if (constexpr_object && _constants_in_progress.insert(decl).second) {
+    if (decl != nullptr && _constants_in_progress.insert(decl).second) {
         ConstantValue value = constant_value(decl->init->expr);
         _constants_in_progress.erase(decl);
         const SemType *type = _types.without_quals(decl_type(decl));
@@ -698,7 +710,8 @@ const std::vector<ConstantValue> &Checker::enum_values(const TagDecl &tag) {
 
 /**
  * The type of an enum's constants (C23 6.7.3.3): the enum's for one with a fixed underlying type, else `int` when every
- * value is known and fits it, the enum's when a known value does not; null when an unknown value leaves it open.
+ * value is known and fits it, the enum's when a known value does not, libclang's answer where a value is unknown
+ * (TagInfo::enum_typed_constants), null while the enum is decided or when its type cannot be told.
  */
 const SemType *Checker::enum_constants_type(const TagDecl &tag) {
     const SemType *enum_type = lower_tag(&tag);
@@ -718,7 +731,14 @@ const SemType *Checker::enum_constants_type(const TagDecl &tag) {
         return int_type;
     }
 
-    return std::ranges::any_of(values, too_big) ? enum_type : nullptr;
+    if (std::ranges::any_of(values, too_big)) {
+        return enum_type;
+    }
+
+    // A value Cove does not evaluate leaves the type to libclang's answer, once the enum is decided (decide_enum).
+    const TagInfo &info = *enum_type->tag;
+
+    return !is_integer(info.underlying) ? nullptr : info.enum_typed_constants ? enum_type : int_type;
 }
 
 const SemType *Checker::enumerator_type(const Enumerator &enumerator) {
@@ -842,26 +862,392 @@ void Checker::decide_enum(TagInfo &tag) {
         return;
     }
 
-    const std::vector<ConstantValue> &values = enum_values(decl);
-    auto open_value = std::ranges::find_if(values, [](const ConstantValue &v) { return v.state != State::Known; });
-    EnumQuestion question{.tag = &tag, .module = module, .values = {}};
+    // libclang reads the enum as C writes it (spec 7.4): each value's C, after the Cove tags and stand-ins it needs; a
+    // value Cove does not write, or a type it cannot tell, leaves the type to that reason.
+    MacroQuestion written;
+    const SemType *blocking = nullptr;
+    EnumQuestion question{.tag = &tag, .module = module, .head = {}, .values = {}, .tags = {}};
 
-    for (const ConstantValue &value : values) {
-        question.values.push_back(value.value);
+    for (const Enumerator &enumerator : decl.enumerators) {
+        question.values.push_back(enumerator.value != nullptr ? enum_value_text(enumerator.value, enumerator, written,
+                                                                                blocking)
+                                                              : "");
     }
 
-    if (open_value != values.end()) {
-        std::string why = unknown_value(decl, static_cast<size_t>(open_value - values.begin()));
-        tag.underlying = _types.untold(why + ", so it cannot ask libclang the underlying type of '" + tag.name + "'");
-    } else {
-        // clang warns of an enum whose values no integer type holds, and gives it one, which truncates them.
-        const SemType *type = _answers(question);
-        auto held = [&](WideInt v) { return holds_integer(type, v); };
-        bool holds = !is_integer(type) || std::ranges::all_of(question.values, held);
-        tag.underlying = holds ? type : _types.too_large_enum(tag.name);
-    }
-
+    blocking = blocking != nullptr ? blocking : written.untold;
+    question.head = written.declarations + written.definitions + written.stand_ins;
+    question.tags = written.tags;
+    EnumAnswer answer = blocking == nullptr ? _answers(question) : EnumAnswer{};
+    std::string cannot_ask = ", so Cove cannot ask libclang the underlying type of '" + tag.name + "'";
+    tag.underlying = blocking == nullptr        ? answer.underlying
+                     : blocking->reason.empty() ? blocking
+                                                : _types.untold(blocking->reason + cannot_ask);
+    tag.enum_typed_constants = answer.enum_typed_constants;
     _module = outer;
+}
+
+/**
+ * The C of `expr`, a part of the value of enumerator `at`, as an enum question writes it (spec 7.4): a part whose value
+ * Cove knows as that value cast to its type; a literal it does not evaluate, a C name and a macro argument kept as
+ * written, as written; a call of a C function or function-like macro with each argument so written (enum_call_text); an
+ * enumerator of the enum asked by its name in the question, another Cove constant as its own value's C cast to its
+ * type, and any other Cove name as a stand-in of its type (enum_name_text); a type as C spells it, its Cove tags added
+ * to `question` (question_type_text); operators, `?:`, casts, `sizeof`, `alignof` and `[]` as C, each operand so
+ * written. `0`, with `blocking` set to the reason, for a member access, a compound literal, an operator C does not have
+ * for its operands (cove_operator), `??`, `?.`, a call of a Cove function and a macro whose expansion names a local,
+ * which Cove does not write, and once `blocking` is set, as a blocked question is not asked.
+ */
+std::string Checker::enum_value_text(const Expr *expr, const Enumerator &at, MacroQuestion &question,
+                                     const SemType *&blocking) {
+    if (blocking != nullptr) {
+        return "0";
+    }
+
+    ConstantValue value = constant_value(expr);
+    auto text = [&](const Expr *part) { return enum_value_text(part, at, question, blocking); };
+    auto type = [&](Type *written) { return question_type_text(lower_type(written), "", at, question, blocking); };
+
+    // A constant of an enum still being decided has no integer type yet, so it is written by its kind.
+    if (value.state == State::Known && is_integer(integer_type_of(value.type))) {
+        return "((" + c_declaration(integer_type_of(value.type), "") + ")" + c_integer_text(value.value) + ")";
+    }
+
+    if (kept_as_written(expr)) {
+        return expr->macro_arg_text;  // as question_argument keeps it
+    }
+
+    std::string own;  // the reason for an operator C does not have (cove_operator)
+
+    switch (expr->kind) {
+    case ExprKind::IntLiteral:
+    case ExprKind::FloatLiteral:
+    case ExprKind::CharLiteral:
+    case ExprKind::BoolLiteral:
+    case ExprKind::NullptrLiteral:
+        return expr->text;
+    case ExprKind::StringLiteral:
+        return literal_text(*expr);
+    case ExprKind::Name:
+        if (expr->name.expansion_locals.empty()) {
+            return enum_name_text(expr->name, at, question, blocking);
+        }
+
+        break;
+    case ExprKind::Call:
+        if (calls_c(expr)) {
+            return enum_call_text(expr, at, question, blocking);
+        }
+
+        break;
+    case ExprKind::Paren:
+        return "(" + text(expr->lhs) + ")";
+    case ExprKind::Unary:
+        return expr->op + "(" + text(expr->lhs) + ")";
+    case ExprKind::PostIncDec:
+        return text(expr->lhs) + expr->op;
+    case ExprKind::Comma:
+        return text(expr->lhs) + ", " + text(expr->rhs);
+    case ExprKind::Binary:
+    case ExprKind::Assign:
+    case ExprKind::Conditional:
+        own = cove_operator(expr);
+
+        if (!own.empty()) {
+            break;  // an impl's call, a conversion or a vector's `==`, which C does not have
+        }
+
+        return expr->kind == ExprKind::Conditional
+                   ? text(expr->cond) + " ? " + text(expr->lhs) + " : " + text(expr->rhs)
+                   : text(expr->lhs) + " " + expr->op + " " + text(expr->rhs);
+    case ExprKind::Index: {
+        if (expr->op == ":") {
+            break;  // a sub-slice, a call of std's slice functions (spec 7.14)
+        }
+
+        // `s[i]` of a slice is `*s.at(i)`, an lvalue of its element (spec 7.14), which C does not subscript; both
+        // operands are written all the same, for what writing them checks.
+        std::string written = text(expr->lhs) + "[" + text(expr->rhs) + "]";
+        std::optional<const SemType *> operand = indexed_type(expr->lhs);
+        const SemType *element = slice_element(operand.value_or(nullptr));
+
+        if (operand.has_value()) {
+            return element != nullptr ? enum_stand_in(element, at, question, blocking) : written;
+        }
+
+        break;  // an operand Cove types only when it checks the value
+    }
+    case ExprKind::Cast:
+        return "(" + type(expr->type) + ")" + text(expr->lhs);
+    case ExprKind::SizeofExpr:
+        return "sizeof(" + text(expr->lhs) + ")";
+    case ExprKind::SizeofType:
+        return "sizeof(" + type(expr->type) + ")";
+    case ExprKind::AlignofType:
+        return "alignof(" + type(expr->type) + ")";
+    case ExprKind::TypeArg:
+        return type(expr->type);
+    case ExprKind::Member:
+    case ExprKind::CompoundLiteral:
+    case ExprKind::MacroTokens:
+    case ExprKind::Coalesce:
+    case ExprKind::Chain:
+        break;  // forms Cove does not write; MacroTokens is kept as written above
+    }
+
+    std::string what = !own.empty()                              ? own
+                       : expr->kind == ExprKind::Member          ? "a member access"
+                       : expr->kind == ExprKind::CompoundLiteral ? "a compound literal"
+                       : expr->kind == ExprKind::Call            ? "a call of a Cove function"
+                       : expr->kind == ExprKind::Name            ? "a macro whose expansion names a local"
+                       : expr->kind == ExprKind::Index && expr->op == ":" ? "a sub-slice"
+                       : expr->kind == ExprKind::Index ? "an index of what Cove types only when it checks the value"
+                                                                 : "'\?\?' or '?.'";
+    blocking = blocking != nullptr ? blocking
+                                   : _types.untold("the value of '" + at.name.name + "' holds " + what +
+                                                   ", which Cove does not write in a question");
+
+    return "0";
+}
+
+/**
+ * The C of the name `path` in the value of enumerator `at` (enum_value_text): an enumerator of the enum asked as its
+ * name in the question, `__cove_e<k>__`; another enum's as its value's C, cast to its type; a `constexpr` object as its
+ * initializer's C cast to its type; a C name as written; any other Cove name as a stand-in lvalue of its type,
+ * `(*(__cove_value_<n> *)0)`, which C takes only where nothing is evaluated, as in `sizeof`. An enumerator C has not
+ * declared there blocks the question: one of the enum asked at or after `at`, with that reason, and another enum's
+ * whose value is being written, a cycle C rejects, with the silent unknown.
+ */
+std::string Checker::enum_name_text(const NamePath &path, const Enumerator &at, MacroQuestion &question,
+                                    const SemType *&blocking) {
+    const Enumerator *enumerator = path.sym != nullptr ? path.sym->enumerator : path.local.enumerator;
+    const TagDecl &asked = *at.owner;
+
+    // C declares an enumerator only after its value (C23 6.2.1), so `at`'s value may name only those before it.
+    if (enumerator != nullptr && enumerator->owner == &asked) {
+        std::string early = "the value of '" + at.name.name + "' names '" + enumerator->name.name + "' before C "
+                            "declares it";
+        blocking = enumerator >= &at && blocking == nullptr ? _types.untold(early) : blocking;
+
+        return "__cove_e" + std::to_string(enumerator - asked.enumerators.data()) + "__";
+    }
+
+    // Another enum's constant: the value of the nearest one at or before it with `= e`, plus the count between them, in
+    // the constant's own type, which decides that enum first (enumerator_type).
+    if (enumerator != nullptr) {
+        const Enumerator *valued = enumerator;
+
+        while (valued->value == nullptr && valued != enumerator->owner->enumerators.data()) {
+            valued--;
+        }
+
+        std::string type = question_type_text(integer_type_of(enumerator_type(*enumerator)), "", at, question, blocking);
+        bool cycle = !_enumerators_in_progress.insert(valued).second;
+        blocking = cycle && blocking == nullptr ? _types.unknown() : blocking;
+        std::string base = valued->value != nullptr ? enum_value_text(valued->value, at, question, blocking) : "0";
+
+        if (!cycle) {
+            _enumerators_in_progress.erase(valued);
+        }
+
+        return "((" + type + ")((" + type + ")(" + base + ") + " + std::to_string(enumerator - valued) + "))";
+    }
+
+    // A constexpr object as its initializer's C in its type; one met again, a cycle C rejects, falls to a stand-in.
+    const Decl *constant = constexpr_object(path);
+
+    if (constant != nullptr && _constants_in_progress.insert(constant).second) {
+        std::string type = question_type_text(_types.without_quals(decl_type(constant)), "", at, question, blocking);
+        std::string text = "((" + type + ")(" + enum_value_text(constant->init->expr, at, question, blocking) + "))";
+        _constants_in_progress.erase(constant);
+
+        return text;
+    }
+
+    if (path.sym == nullptr && path.local == LocalRef{}) {
+        return path.segments.back().name;  // a C name
+    }
+
+    return enum_stand_in(declared_type(path), at, question, blocking);  // any other Cove name
+}
+
+/**
+ * A stand-in lvalue of `type` in the question about the value of enumerator `at`, `(*(__cove_value_<n> *)0)`, which C
+ * takes only where nothing is evaluated, as in `sizeof` (question_argument); its typedef goes to `question`.
+ */
+std::string Checker::enum_stand_in(const SemType *type, const Enumerator &at, MacroQuestion &question,
+                                   const SemType *&blocking) {
+    std::string stand_in = "__cove_value_" + std::to_string(std::ranges::count(question.stand_ins, '\n'));
+    question.stand_ins += "typedef " + question_type_text(type, stand_in, at, question, blocking) + ";\n";
+
+    return "(*(" + stand_in + " *)0)";
+}
+
+/** The declared type of the Cove variable, function or parameter `path` names; unknown for any other name. */
+const SemType *Checker::declared_type(const NamePath &path) {
+    const Decl *decl = path.sym != nullptr ? (path.sym->definition != nullptr ? path.sym->definition : path.sym->decl)
+                                           : path.local.decl;
+
+    return decl != nullptr                ? decl_type(decl)
+           : path.local.param != nullptr  ? param_type(*path.local.param)
+           : path.local.c_name != nullptr ? path.local.c_name->type
+                                          : _types.unknown();  // resolution reported it
+}
+
+/**
+ * The Cove type of `expr`, the operand of `[]` in a value an enum question writes, before the value is checked (spec
+ * 7.14): a Cove name's declared type and a cast's type, through parentheses, `=`, `,` and the branches of `?:`; of `+`
+ * and `-`, the operand that is an array or a pointer, decayed (C23 6.5.7), and of `[]` and `*` its element, as `a[b]` is
+ * `*(a + b)`, or a slice's element for its `[]`. Null for what reaches no Cove slice, which C types: a C name, a string
+ * literal, a call of a C function, a number (a literal, `sizeof`, `alignof`, any other operator, a difference of
+ * pointers) and a C element. nullopt for any other operand, a macro call's included, which Cove types only when it
+ * checks the value.
+ */
+std::optional<const SemType *> Checker::indexed_type(const Expr *expr) {
+    ExprKind kind = expr->kind;
+    bool cove_name = kind == ExprKind::Name && (expr->name.sym != nullptr || expr->name.local != LocalRef{});
+    bool sum = kind == ExprKind::Binary && (expr->op == "+" || expr->op == "-");
+    bool number = kind == ExprKind::IntLiteral || kind == ExprKind::FloatLiteral || kind == ExprKind::CharLiteral ||
+                  kind == ExprKind::BoolLiteral || kind == ExprKind::SizeofExpr || kind == ExprKind::SizeofType ||
+                  kind == ExprKind::AlignofType || (kind == ExprKind::Binary && !sum) ||
+                  (kind == ExprKind::Unary && expr->op != "*" && expr->op != "&" && expr->op != "++" && expr->op != "--");
+
+    const CName *callee = calls_c(expr) ? expr->lhs->name.c_decl : nullptr;  // a macro's result may be Cove's
+
+    if ((kind == ExprKind::Name && !cove_name) || kind == ExprKind::StringLiteral || number ||
+        (callee != nullptr && callee->kind == CKind::Function)) {
+        return nullptr;
+    }
+
+    if (cove_name || kind == ExprKind::Cast) {
+        return cove_name ? declared_type(expr->name) : lower_type(expr->type);
+    }
+
+    if (kind == ExprKind::Paren || kind == ExprKind::Assign || kind == ExprKind::Comma) {
+        return indexed_type(kind == ExprKind::Comma ? expr->rhs : expr->lhs);
+    }
+
+    // A `?:` has its branches' type, which a branch that reaches no slice, as a null pointer constant, does not decide.
+    if (kind == ExprKind::Conditional) {
+        std::optional<const SemType *> lhs = indexed_type(expr->lhs);
+        std::optional<const SemType *> rhs = indexed_type(expr->rhs);
+
+        return !lhs.has_value() || !rhs.has_value() ? std::nullopt : *lhs != nullptr ? lhs : rhs;
+    }
+
+    bool index = kind == ExprKind::Index && expr->op != ":";
+    bool deref = kind == ExprKind::Unary && expr->op == "*";
+
+    if (!index && !deref && !sum) {
+        return std::nullopt;
+    }
+
+    // `*p` is `p[0]`. The operand that points: `p + n`, `n + p`, `p - n`, `p[n]` and `n[p]`; `p - q` is a number.
+    std::optional<const SemType *> lhs = indexed_type(expr->lhs);
+    std::optional<const SemType *> rhs = deref ? std::optional<const SemType *>(nullptr) : indexed_type(expr->rhs);
+    auto points = [](std::optional<const SemType *> type) {
+        return type.has_value() && *type != nullptr &&
+               ((*type)->kind == SemKind::Array || (*type)->kind == SemKind::Pointer);
+    };
+    bool minus = sum && expr->op == "-";
+    std::optional<const SemType *> pointer = points(lhs) && (!minus || (rhs.has_value() && !points(rhs))) ? lhs
+                                             : !minus && points(rhs)                                        ? rhs
+                                                                                                            : std::nullopt;
+    const SemType *element = index ? slice_element(lhs.value_or(nullptr)) : nullptr;
+
+    if (element != nullptr || pointer.has_value()) {
+        return element != nullptr ? element : sum ? _types.decayed(*pointer) : (*pointer)->base;
+    }
+
+    return lhs.has_value() && rhs.has_value() ? std::optional<const SemType *>(nullptr) : std::nullopt;
+}
+
+/**
+ * Cove's reason for not writing `expr`, an operator in a value an enum question writes, as C, which does not have it for
+ * its operands' types: an operator trait's on two of one struct type, which calls an impl's function (spec 8.8), `==`
+ * and `!=` on vectors, which give one `bool` (7.11), and a `?:` with a slice or `Str` branch beside another type or an
+ * `=` to one from another, which convert (7.14, 7.7). Empty for any other operator, and where an operand is of a form
+ * Cove types only when it checks the value. An operand has its indexed_type, a C name or C function's call its C type.
+ */
+std::string Checker::cove_operator(const Expr *expr) {
+    auto type_of = [&](const Expr *operand) -> std::optional<const SemType *> {
+        const Expr *bare = strip_parens(operand);
+        const Expr *named = calls_c(bare) ? bare->lhs : bare;
+        bool c_name = named->kind == ExprKind::Name && named->name.c_decl != nullptr && named->name.sym == nullptr &&
+                      named->name.local == LocalRef{};
+        const SemType *type = c_name ? c_value_type(named->name) : nullptr;
+        std::optional<const SemType *> typed = !c_name                          ? indexed_type(operand)
+                                               : named == bare                   ? std::optional(type)
+                                               : type->kind == SemKind::Function ? std::optional(type->base)
+                                                                                 : std::nullopt;
+
+        return typed.has_value() && *typed != nullptr ? _types.without_quals(*typed) : typed;
+    };
+    std::optional<const SemType *> lhs = type_of(expr->lhs);
+    std::optional<const SemType *> rhs = type_of(expr->rhs);
+    const SemType *left = lhs.value_or(nullptr);
+    const SemType *right = rhs.value_or(nullptr);
+    auto converts = [](const SemType *type) { return slice_element(type) != nullptr || is_std_str(type); };
+    bool other = lhs.has_value() && rhs.has_value() && left != right;  // `left == right` as binary_type compares
+    bool record = left != nullptr && left == right && left->kind == SemKind::Tag && left->tag->kind == TagKind::Struct;
+    bool vector = (left != nullptr && left->kind == SemKind::Vector) ||
+                  (right != nullptr && right->kind == SemKind::Vector);
+    const std::string &op = expr->op;
+
+    if (expr->kind == ExprKind::Conditional) {
+        return other && (converts(left) || converts(right)) ? "a '?:' that converts to a slice or 'Str'" : "";
+    }
+
+    if (expr->kind == ExprKind::Assign) {
+        return op == "=" && other && converts(left) ? "an assignment that converts to a slice or 'Str'" : "";
+    }
+
+    return find_operator(op) != nullptr && record ? "an operator trait's '" + op + "'"
+           : (op == "==" || op == "!=") && vector ? "'" + op + "' on vectors"
+                                                  : "";
+}
+
+/** The C of `call`, a call of a C function or function-like macro, with each argument as enum_value_text writes it. */
+std::string Checker::enum_call_text(const Expr *call, const Enumerator &at, MacroQuestion &question,
+                                    const SemType *&blocking) {
+    std::string text = call->lhs->name.segments.back().name + "(";
+
+    // By index, so that an empty first argument keeps its comma.
+    for (size_t i = 0; i < call->args.size(); i++) {
+        text += (i == 0 ? "" : ", ") + enum_value_text(call->args[i], at, question, blocking);
+    }
+
+    return text + ")";
+}
+
+/**
+ * The C declaration of `name` of `type`, or `type` as C spells it with an empty `name`, in the question about the value
+ * of enumerator `at`, with its Cove tags added to `question` (add_cove_tags), defined also where reached through pointers
+ * and arrays, as the value may need them complete; a placeholder, with `blocking` set, for a type Cove cannot tell or
+ * one a type parameter decides, as a blocked question is not asked.
+ */
+std::string Checker::question_type_text(const SemType *type, const std::string &name, const Enumerator &at,
+                                        MacroQuestion &question, const SemType *&blocking) {
+    const SemType *param = type_param_in(type);
+    const SemType *untold = is_unknown(type)   ? type
+                            : param != nullptr ? _types.untold("the value of '" + at.name.name + "' depends on '" +
+                                                               param->param->name.name + "'")
+                                               : nullptr;
+
+    if (untold != nullptr) {
+        blocking = blocking != nullptr ? blocking : untold;
+
+        return "int " + name;  // a placeholder: a blocked question is not asked
+    }
+
+    add_cove_tags(type, true, question);
+
+    // A value may reach through pointers and arrays what C needs complete, as `sizeof(*p)` does (C23 6.5.4.4).
+    for (const SemType *level = type; level->kind == SemKind::Pointer || level->kind == SemKind::Array;
+         level = level->base) {
+        add_cove_tags(level->base, true, question);
+    }
+
+    return c_declaration(type, name);
 }
 
 } // namespace cove

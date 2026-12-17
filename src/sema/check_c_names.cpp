@@ -91,7 +91,8 @@ void Checker::check_c_names() {
  * Check `sym`'s C name in `module`'s C file: where the module's generated C holds the declaration (`printed`), no macro
  * may replace the name and no C declaration may conflict with it; elsewhere a function or variable with external
  * linkage may not conflict with a C function or variable of the name, as the linker joins them (C23 6.2.7). libclang
- * decides the conflict, reading a declaration that stands for Cove's after the C file.
+ * decides the conflict, reading a declaration that stands for Cove's after the C file. A declaration that reaches an
+ * enum whose type Cove cannot tell is left to the C compiler.
  */
 void Checker::check_c_name(const Module &module, Symbol &sym, bool printed) {
     const std::string &c_name = sym.c_name;
@@ -135,7 +136,7 @@ void Checker::check_c_name(const Module &module, Symbol &sym, bool printed) {
     MacroQuestion question;
     std::string text = standing_declaration(sym, question);
 
-    if (text.empty()) {
+    if (text.empty() || question.untold != nullptr) {
         return;
     }
 
