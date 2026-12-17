@@ -1,0 +1,5 @@
+trait Tr {
+    int m<U, V = int>() const;
+}
+
+int main(void) { return 0; }

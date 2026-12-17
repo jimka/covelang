@@ -1,0 +1,30 @@
+import std::ops;
+
+struct Point { int x; int y; }
+struct Pair<A, B = int> { A first; B second; }
+struct Keyed<T, K: ops::Ord = Point> { T v; K k; }
+struct Empty<T, U = void> { T v; }
+struct S { int x; }
+
+impl S {
+    int get<T, U = int>() const { return 0; }
+}
+
+impl<A, B> Pair<A, B> {
+    int f<U, V = int>() const { return 0; }
+}
+
+impl Pair<char> {
+    int f<U, V = long>() const { return 1; }
+}
+
+void pick<T, K: ops::Ord = Point>() { }
+
+int main(void) {
+    Keyed<int> k = {};
+    pick<int>();
+    S s = {};
+    int n = s.get();
+
+    return k.v + n;
+}

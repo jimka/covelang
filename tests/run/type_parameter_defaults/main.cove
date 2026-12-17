@@ -1,0 +1,38 @@
+// Defaults for trailing type parameters (spec 8.2): a use that stops before them takes them, as one type or one copy.
+import box { Pool, Ref, Store };
+import std::io;
+import std::types;
+
+/** An impl on one instance spelled without its default (spec 8.6). */
+impl Pool<char> {
+    int first() const { return self.items[0]; }
+}
+
+/** Takes the instance spelled with every argument. */
+size_t count_of(const Pool<int, uint32_t> *p) { return p.size(); }
+
+/** A default that is itself an instance taking a default, closed by `>>`. */
+struct Wrap<T, P = Pool<int>> { T tag; P pool; }
+
+int main(void) {
+    Pool<int> a = Pool<int>::new();
+    a.push(7);
+    Pool<int, uint32_t> b = a;
+
+    Pool<int, uint64_t> w = Pool<int, uint64_t>::new();
+    w.push(1);
+
+    Pool<char> c = Pool<char, uint32_t>::new();
+    c.push('x');
+    Wrap<char> r = {};
+
+    Store s = {};
+    Ref<int> q = s.ref<int>(&s.items[2]);
+    Ref<int, uint64_t> q8 = s.ref<int, uint64_t>(&s.items[1]);
+
+    io::printf("%zu %zu %zu %zu %d %zu %zu %zu %zu %zu %zu %zu\n", count_of(&a), b.size(), sizeof(a.count),
+               sizeof(w.count), c.first(), r.pool.size(), box::width<char>(), box::width<char, uint64_t>(),
+               sizeof(q.offset), sizeof(q8.offset), a.cell<char>(), a.cell<char, uint64_t>());
+
+    return 0;
+}

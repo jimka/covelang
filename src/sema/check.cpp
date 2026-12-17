@@ -152,6 +152,8 @@ void Checker::check_group(DeclGroup *group) {
         bool plain = declares && sym != nullptr && (sym->impl == nullptr || sym->impl->trait == nullptr);
         bool splits = plain && sym->is_generic();
         check_derived_exprs(decl->type, declares, splits, plain);
+        check_type_defaults(decl->type_params, sym != nullptr && sym->impl != nullptr ? impl_function_spelling(*sym)
+                                                                                      : decl->name.name);
         check_expr(decl->bit_width);
         // Also reports a vector typedef's problems when nothing uses it (spec 7.11).
         decl->sem = decl_type(decl);
@@ -417,6 +419,8 @@ void Checker::check_base_exprs(Type *type) {
 
 /** Check the member groups and enumerator values of a tag. */
 void Checker::check_tag(TagDecl *tag) {
+    check_type_defaults(tag->type_params, tag->name.spelling());
+
     for (DeclGroup *member : tag->members) {
         check_group(member);
     }

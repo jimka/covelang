@@ -1,0 +1,11 @@
+trait Tr {
+    int m<U, V>() const;
+}
+
+struct S { int x; }
+
+impl Tr for S {
+    int m<U, V = int>() const { return 0; }
+}
+
+int main(void) { return 0; }

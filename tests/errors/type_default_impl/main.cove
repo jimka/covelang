@@ -1,0 +1,3 @@
+struct Pool<T, I> { T v; I n; }
+impl<T, I = int> Pool<T, I> { }
+int main(void) { return 0; }

@@ -573,39 +573,40 @@ private:
             check_type_arg_count(path, path.spelling(), params, path.type_args.size());
         }
 
+        // A generic impl's function counts the arguments before `::` against its struct's parameters, with their
+        // defaults (spec 8.2, 8.6).
         const Symbol *function = path.sym;
-        const std::vector<TypeParam> *impl_params = function != nullptr ? function->impl_type_params() : nullptr;
+        bool in_generic_impl = function != nullptr && function->impl_type_params() != nullptr;
+        const std::vector<TypeParam> *struct_params = in_generic_impl ? function->impl->type->type_params() : nullptr;
 
-        if (impl_params != nullptr && path.head_type_args.empty()) {
+        if (struct_params != nullptr && path.head_type_args.empty()) {
             const std::string &type = function->impl->type->name;
             error(path.loc(), "'" + function->name + "' is generic; write the type arguments of its struct, as in '" +
-                                  type + "<" + example_args(*impl_params) + ">::" + function->name + "' (spec 8.6)");
+                                  type + "<" + example_args(*struct_params) + ">::" + function->name + "' (spec 8.6)");
         } else if (function != nullptr && function->impl != nullptr) {
-            check_type_arg_count(path, function->impl->type->name, impl_params, path.head_type_args.size());
+            check_type_arg_count(path, function->impl->type->name, struct_params, path.head_type_args.size());
         }
     }
 
     /**
-     * Report `given` type arguments written after `name` where `params` (null for something not generic) takes none or
-     * another number of them (spec 8.3).
+     * Report `given` type arguments written after `name` where `params` (null for something not generic) takes none, or
+     * fewer than those before its defaults or more than all of them (spec 8.2, 8.3).
      */
     static void check_type_arg_count(const NamePath &path, const std::string &name,
                                      const std::vector<TypeParam> *params, size_t given) {
         if (params == nullptr && given != 0) {
             error(path.loc(), "'" + name + "' is not generic, so it takes no type arguments (spec 8.3)");
-        } else if (params != nullptr && given != params->size()) {
-            std::string expected =
-                std::to_string(params->size()) + (params->size() == 1 ? " type argument" : " type arguments");
-            error(path.loc(), "'" + name + "' takes " + expected + ", but " + std::to_string(given) +
+        } else if (params != nullptr && (given < required_type_args(*params) || given > params->size())) {
+            error(path.loc(), "'" + name + "' takes " + expected_type_args(*params) + ", but " + std::to_string(given) +
                                   (given == 1 ? " was" : " were") + " given (spec 8.3)");
         }
     }
 
-    /** `int, int`: an `int` per type parameter in `params`, the type arguments a message suggests. */
+    /** `int, int`: an `int` per type parameter of `params` before its defaults, the arguments a message suggests. */
     static std::string example_args(const std::vector<TypeParam> &params) {
         std::string arguments = "int";
 
-        for (size_t i = 1; i < params.size(); i++) {
+        for (size_t i = 1; i < required_type_args(params); i++) {
             arguments += ", int";
         }
 
@@ -1147,8 +1148,7 @@ private:
                 args.push_back(impl_head_type(_module, *arg, _types));
             }
 
-            bool named =
-                args.size() == generic->type_params()->size() && std::ranges::find(args, nullptr) == args.end();
+            bool named = fill_type_defaults(*generic, args, _types);
             type = named ? impl_type_symbol(_impls, _types.tag_type(_types.instance_tag(*generic, args))) : nullptr;
         }
 
@@ -1336,7 +1336,10 @@ private:
         _locals.emplace_back();
     }
 
-    /** Declare each type parameter in the current scope, naming itself, and resolve its bounds (spec 8, 8.7). */
+    /**
+     * Declare each type parameter in the current scope, naming itself, and resolve its bounds (spec 8, 8.7), then its
+     * default (spec 8.2), whose names the index records.
+     */
     void declare_type_params(std::vector<TypeParam> &params) {
         for (TypeParam &param : params) {
             declare_local(param.name, LocalRef{.type_param = &param});
@@ -1344,6 +1347,10 @@ private:
             for (NamePath &bound : param.bounds) {
                 bound.sym = lookup_trait_path(_module, bound);
             }
+        }
+
+        for (TypeParam &param : params) {
+            resolve_type(param.default_type);
         }
     }
 

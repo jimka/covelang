@@ -91,6 +91,7 @@ Symbol *generic_impl_type(Program &program, const Module &module, const ImplDecl
     const NamePath &target = impl.target;
     const std::vector<Type *> &args = target.type_args;
     size_t count = generic.type_params()->size();
+    size_t least = required_type_args(*generic.type_params());  // an instance's head may stop before the defaults
     bool in_order = impl.type_params.size() == count && args.size() == count;
 
     for (size_t i = 0; in_order && i < count; i++) {
@@ -99,12 +100,12 @@ Symbol *generic_impl_type(Program &program, const Module &module, const ImplDecl
                    name.type_args.empty() && name.segments[0].name == impl.type_params[i].name.name;
     }
 
-    if (impl.type_params.empty() && args.size() == count) {
-        const SemType *type = impl_head_type(module, target, program.types);
+    if (impl.type_params.empty() && args.size() >= least && args.size() <= count) {
+        HeadProblem problem;
+        const SemType *type = impl_head_type(module, target, program.types, &problem);
 
-        if (type == nullptr) {
-            error(target.loc(), "an impl on one instance takes built-in types, structs, typedefs, pointers and "
-                                "instances as type arguments (spec 8.6)");
+        if (type == nullptr && !problem.why.empty()) {
+            error(problem.loc, "this impl's head " + problem.why + " (spec 8.6)");
         }
 
         return type != nullptr ? &type_symbol(program, type, target.loc()) : nullptr;

@@ -855,15 +855,20 @@ const SemType *Checker::c_name_type(const NamePath &path) {
 }
 
 /**
- * The type of the generic function `path.sym` with its type arguments, a generic impl's before its own: its declared
- * type with each parameter replaced (spec 8.3, 8.6); unknown after an error. Resolution has checked their counts.
+ * The type of the generic function `path.sym` with its type arguments, a generic impl's before its own, each list with
+ * the defaults it leaves out: its declared type with each parameter replaced (spec 8.2, 8.3, 8.6); unknown after an
+ * error. Resolution has checked their counts.
  */
 const SemType *Checker::generic_function_type(NamePath &path) {
     check_type_args(path.head_type_args);
     check_type_args(path.type_args);
-    bool heads_usable = lower_type_args(path.head_type_args, path.head_type_arg_types);
+    const Symbol *head = path.sym->impl_type_params() != nullptr ? path.sym->impl->type : nullptr;
+    bool heads_usable = lower_type_args(path.head_type_args, path.head_type_arg_types) &&
+                        (head == nullptr || fill_type_defaults(*head, path.head_type_arg_types, _types));
+    bool own_usable = lower_type_args(path.type_args, path.type_arg_types) &&
+                      fill_type_defaults(*path.sym, path.type_arg_types, _types);
 
-    if (!lower_type_args(path.type_args, path.type_arg_types) || !heads_usable) {
+    if (!own_usable || !heads_usable) {
         return _types.unknown();
     }
 

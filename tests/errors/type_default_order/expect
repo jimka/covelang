@@ -1,0 +1,1 @@
+type parameter 'C' needs a default, as 'B' before it has one (spec 8.2)

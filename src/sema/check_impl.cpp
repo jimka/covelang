@@ -6,6 +6,7 @@
 #include <set>
 
 #include "sema/check_internal.h"
+#include "sema/lookup.h"
 #include "support/diag.h"
 
 // The type checker's part of impl blocks and traits (spec 3): trait conformance and method/field clashes, checked
@@ -177,6 +178,12 @@ void Checker::check_impls() {
                                          "of the generic impl's '" + hidden->name + "': '" +
                                          describe_type(_types.substitute(decl_type(hidden->decl), substitution)) +
                                          "' (spec 8.6)");
+            } else if (hidden != nullptr && !std::ranges::equal(hidden->decl->type_params, function->decl->type_params,
+                                                                {}, &TypeParam::default_sem, &TypeParam::default_sem)) {
+                // Else `x.f<int>()` would take one default in the generic's copies and another outside them.
+                error(function->loc, "'" + function->name + "' for '" + impl.type->name + "' must give its type " +
+                                         "parameters the defaults of the generic impl's '" + hidden->name + "' (spec " +
+                                         "8.6)");
             }
         }
     }
@@ -465,7 +472,8 @@ const SemType *Checker::method_call_type(Expr *call, const Symbol &function, Tag
  */
 const SemType *Checker::generic_call_type(Expr *call, NamePath &written, const Loc &loc, const Symbol &function,
                                           const SemType *receiver) {
-    if (!own_type_arguments(written, loc, function.name, function.decl->type_params)) {
+    if (!own_type_arguments(written, loc, function.name, function.decl->type_params) ||
+        !fill_type_defaults(function, written.type_arg_types, _types)) {
         return nullptr;
     }
 
@@ -486,19 +494,18 @@ const SemType *Checker::generic_call_type(Expr *call, NamePath &written, const L
 
 /**
  * Lower the type arguments written in `written` for function `name`, whose own type parameters are `own`, reporting a
- * wrong count at `loc` (spec 8.6). Returns false after an error.
+ * count fewer than those before their defaults or more than all of them at `loc` (spec 8.2, 8.6). Returns false after
+ * an error.
  */
 bool Checker::own_type_arguments(NamePath &written, const Loc &loc, const std::string &name,
                                  const std::vector<TypeParam> &own) {
     check_type_args(written.type_args);
     size_t given = written.type_args.size();
-    size_t count = own.size();
-    std::string counted = std::to_string(count) + (count == 1 ? " type argument" : " type arguments");
 
-    if (given != count) {
+    if (given < required_type_args(own) || given > own.size()) {
         error(loc, "'" + name + "' " +
                        (own.empty() ? "is not generic, so it takes no type arguments"
-                                    : "takes " + counted + ", but " + std::to_string(given) +
+                                    : "takes " + expected_type_args(own) + ", but " + std::to_string(given) +
                                           (given == 1 ? " was" : " were") + " given") +
                        " (spec 8.6)");
 

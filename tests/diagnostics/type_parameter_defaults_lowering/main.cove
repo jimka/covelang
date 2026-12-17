@@ -1,0 +1,45 @@
+import alias;
+
+struct Pair<A, B = int> { A first; B second; }
+struct Loop<T, U = Loop<int> *> { T v; U next; }
+struct Odd<T, U = typeof(1)> { T v; U w; }
+struct Own<T, U = T *> { T v; U w; }
+void g<T, U = T *>() { }
+struct Fn<T, U = int (*)(int)> { T v; U f; }
+struct Bits<T, U = _BitInt(8)> { T v; U w; }
+struct Needs<T, U = Odd<int> *> { T v; U w; }
+struct Ring1<T, U = Ring2<int> *> { T v; U w; }
+struct Ring2<T, U = Ring3<int> *> { T v; U w; }
+struct Ring3<T, U = Ring1<int> *> { T v; U w; }
+typedef Via<int> ViaAlias;
+struct Via<T, U = ViaAlias *> { T v; U w; }
+struct Misspelt<T, U = uint32> { T v; U w; }
+struct Elsewhere<T, U = geo::Point> { T v; U w; }
+struct Many<T, U = Pair<int, int, int>> { T v; U w; }
+int fn(void) { return 0; }
+struct Plain { int x; }
+typedef Pair<Loopy *> Loopy;
+typedef typeof(1) OddAlias;
+struct NotType<T, U = fn> { T v; }
+struct NoArgs<T, U = Plain<int>> { T v; }
+struct TakesLoopy<T, U = Loopy> { T v; }
+struct TakesOdd<T, U = OddAlias *> { T v; }
+struct Remote<T, U = alias::Far> { T v; }
+struct Untagged<T, U = struct Nope *> { T v; }
+struct Hidden<T, U = struct Point *> { T v; }
+struct Lacking<T, U = struct alias::Nope *> { T v; }
+struct Unimported<T, U = struct zz::Nope *> { T v; }
+struct Bare<T, U = struct Pair *> { T v; }
+struct NoTag<T, U = struct fn *> { T v; }
+struct FnTag<T, U = struct g *> { T v; }
+typedef float Lanes5 [[gnu::vector_size(20)]];
+struct Wide<T, U = Lanes5> { T v; }
+
+impl<A, B> Pair<A, B> {
+    int h<U, V = A *>() const { return 0; }
+    int s<U, V = Self *>() const { return 0; }
+}
+
+impl Loop<char> { }
+
+int main(void) { return 0; }

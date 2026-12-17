@@ -485,6 +485,10 @@ void Parser::check_generic_declaration(const Decl &decl, DeclContext ctx) const 
         reject_impl_param_names(decl);
     }
 
+    if (ctx == DeclContext::Trait || (ctx == DeclContext::Impl && !_impl->trait.segments.empty())) {
+        reject_type_defaults(decl.type_params);
+    }
+
     bool allowed = ctx == DeclContext::TopLevel || ctx == DeclContext::Impl || ctx == DeclContext::Trait;
 
     if (!allowed || !decl.is_function() || (decl.group->storage & STORAGE_TYPEDEF) != 0) {
@@ -501,6 +505,20 @@ void Parser::check_generic_declaration(const Decl &decl, DeclContext ctx) const 
     }
 }
 
+/**
+ * Reject a default among `params`, an impl's or those of a function declared in a trait or defined in a trait impl
+ * (spec 8.2).
+ */
+void Parser::reject_type_defaults(const std::vector<TypeParam> &params) const {
+    auto has_default = [](const TypeParam &param) { return param.default_type != nullptr; };
+
+    if (auto it = std::ranges::find_if(params, has_default); it != params.end()) {
+        fatal(innermost(it->default_type)->loc,
+              "a type parameter takes a default only on a struct, or on a function declared at file scope or in an "
+              "inherent impl; an impl's, a trait's function's and a trait impl's function's take none (spec 8.2)");
+    }
+}
+
 /** Reject a type parameter of `decl`, a function of a generic impl, named like one of the impl's (spec 8.6). */
 void Parser::reject_impl_param_names(const Decl &decl) const {
     for (const TypeParam &param : decl.type_params) {
@@ -513,7 +531,10 @@ void Parser::reject_impl_param_names(const Decl &decl) const {
     }
 }
 
-/** Parse `<A, B: Tr>` after a generic function's or struct's name, or after `impl` (spec 8.1, 8.2, 8.6, 8.7). */
+/**
+ * Parse `<A, B: Tr = int>` after a generic function's or struct's name, or after `impl` (spec 8.1, 8.2, 8.6, 8.7); a
+ * default's `>>` closes the list too.
+ */
 std::vector<TypeParam> Parser::parse_type_params() {
     std::vector<TypeParam> params;
     advance();
@@ -525,15 +546,27 @@ std::vector<TypeParam> Parser::parse_type_params() {
             fatal(name.loc, "duplicate type parameter '" + name.name + "'");
         }
 
-        params.push_back(TypeParam{name, {}});
+        bool after_default = !params.empty() && params.back().default_type != nullptr;
+        params.emplace_back().name = name;
 
         // A bound list, `T: ops::Ord + Show` (spec 8.7).
         for (bool more = accept(":"); more; more = accept("+")) {
             params.back().bounds.push_back(parse_name_path());
         }
+
+        // A default, `I = uint32_t`, on a trailing parameter but the first (spec 8.2).
+        if (at("=") && params.size() == 1) {
+            fatal(peek().loc, "the first type parameter takes no default: a generic is always named with at least one "
+                              "type argument (spec 8.2)");
+        } else if (accept("=")) {
+            params.back().default_type = parse_type_name(true);
+        } else if (after_default) {
+            fatal(name.loc, "type parameter '" + name.name + "' needs a default, as '" +
+                                params[params.size() - 2].name.name + "' before it has one (spec 8.2)");
+        }
     } while (accept(","));
 
-    expect(">", "to close the type parameter list");
+    close_angle("to close the type parameter list");
 
     return params;
 }
@@ -553,12 +586,12 @@ std::vector<Type *> Parser::parse_type_args() {
 }
 
 /**
- * Consume the `>` that closes a type argument list. A `>>` closes two lists: the inner one consumes its first `>` by
- * setting `_split_greater`, and the outer one then consumes the token.
+ * Consume the `>` that closes a type argument or parameter list, `expect`ing it `purpose`. A `>>` closes two lists: the
+ * inner one consumes its first `>` by setting `_split_greater`, and the outer one then consumes the token.
  */
-void Parser::close_angle() {
+void Parser::close_angle(const char *purpose) {
     if (!at(">>")) {
-        expect(">", "to close the type argument list");
+        expect(">", purpose);
     } else if (_split_greater) {
         _split_greater = false;
         advance();
@@ -597,6 +630,7 @@ DeclGroup *Parser::parse_impl() {
 
     if (at("<")) {
         impl->type_params = parse_type_params();
+        reject_type_defaults(impl->type_params);
     }
 
     push_type_params(impl->type_params);

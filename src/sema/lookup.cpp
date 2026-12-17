@@ -85,9 +85,10 @@ Symbol *chain_end(Symbol &sym) {
 /**
  * The type `struct X` names in an impl head (spec 8.6): a Cove struct, by its name or, where the module's C file does
  * not define the tag, its C name (printed_c_tag), else the C struct the module's C file means, else one a header of
- * the program defines; or null.
+ * the program defines; or null, with why in `problem`.
  */
-const SemType *struct_reference_type(const Module &module, const TagDecl &tag, TypeTable &types) {
+const SemType *struct_reference_type(const Module &module, const TagDecl &tag, TypeTable &types,
+                                     HeadProblem &problem) {
     const NamePath &name = tag.name;
 
     // A Cove type resolution bound by its C name, a typedef's tag included (printed_c_tag).
@@ -98,42 +99,126 @@ const SemType *struct_reference_type(const Module &module, const TagDecl &tag, T
     bool named_here = name.sym == nullptr && reference_length(module, name.segments) == name.segments.size();
     Symbol *sym = name.sym != nullptr ? name.sym : named_here ? lookup_module_level(module, name.segments) : nullptr;
 
-    if (sym != nullptr) {
-        bool plain_tag = sym->kind == SymbolKind::Tag && !sym->is_generic();
-
-        return plain_tag ? types.tag_type(types.tag_for_symbol(*sym)) : nullptr;
+    if (sym != nullptr && sym->kind == SymbolKind::Tag && !sym->is_generic()) {
+        return types.tag_type(types.tag_for_symbol(*sym));
     }
 
-    if (name.is_qualified()) {
-        return nullptr;
+    if (sym == nullptr && !name.is_qualified()) {
+        const std::string &spelled = name.segments[0].name;
+        TagInfo *in_file = c_tag_in(module, tag.kind, spelled);
+        TagInfo *cove = printed_c_tag(module, types, tag.kind, spelled).tag;
+        TagInfo *c_tag = cove != nullptr ? cove : in_file != nullptr ? in_file : types.find_c_tag(tag.kind, spelled);
+
+        if (c_tag != nullptr) {
+            return types.tag_type(*c_tag);
+        }
     }
 
-    const std::string &spelled = name.segments[0].name;
-    TagInfo *in_file = c_tag_in(module, tag.kind, spelled);
-    TagInfo *cove = printed_c_tag(module, types, tag.kind, spelled).tag;
-    TagInfo *c_tag = cove != nullptr ? cove : in_file != nullptr ? in_file : types.find_c_tag(tag.kind, spelled);
+    // lookup_module_level reports `m::name` and a name `*` imports make ambiguous (spec 2.5).
+    bool reported = named_here && sym == nullptr &&
+                    (name.is_qualified() || module.scope.ambiguous_imports.contains(name.spelling()));
+    std::string spelling = "'" + std::string(tag_keyword(tag.kind)) + " " + name.spelling() + "'";
+    bool generic_tag = sym != nullptr && sym->kind == SymbolKind::Tag;  // a plain tag was returned above
+    problem = {name.loc(), reported      ? ""
+                           : generic_tag ? "names " + spelling + ", a generic struct, without its type arguments"
+                           : sym != nullptr ? "names " + spelling + ", but '" + name.spelling() + "' is no struct, "
+                                                                    "union or enum"
+                           : named_here     ? "names " + spelling + ", which is neither a Cove type this file sees by "
+                                                                    "that name nor a tag a C file or header declares"
+                                            : "names " + spelling + ", which is not a module-level name of a module "
+                                                                    "this file imports"};
 
-    return c_tag != nullptr ? types.tag_type(*c_tag) : nullptr;
+    return nullptr;
 }
 
-const SemType *named_head_type(const Module &module, const NamePath &path, TypeTable &types,
-                               std::vector<const Symbol *> &expanding);
+// What `the impl's head` or `the default of …` names when it is no type either takes (spec 8.2, 8.6).
+constexpr const char *UNTAKEN_FORM = "names a type that neither a default nor an impl on one instance takes: only "
+                                     "built-in types other than bit-precise ones, structs, unions and enums, "
+                                     "instances, pointers to these, Cove typedefs of them and C typedefs";
 
-/** impl_head_type of `type`; `expanding` holds the Cove typedefs being read, so one that contains itself stops. */
-const SemType *head_type(const Module &module, const Type &type, TypeTable &types,
-                         std::vector<const Symbol *> &expanding) {
+/** A Cove typedef or a type-parameter default that head_type reads inside another type. */
+struct Reading {
+    const void *what;  // the typedef's Symbol or the default's TypeParam
+    std::string name;  // as messages name it: "typedef 'A'", "the default of type parameter 'U' of 'S'"
+    Loc loc;           // where the one outside it takes it; for a cycle's first, where it is met again
+};
+
+/** One impl_head_type's reading: what it is inside, outermost first, the cycle it met and why it read no type. */
+struct HeadRead {
+    explicit HeadRead(const Loc &loc) : problem{loc, UNTAKEN_FORM} {}
+
+    std::vector<Reading> inside;
+    std::vector<Reading> cycle;  // from the one met again to the innermost; empty for none
+    size_t cycle_start = 0;      // the depth of cycle's first in `inside`
+    HeadProblem problem;
+};
+
+/** Start reading `what`, taken at `loc`; false if it is read already, so that it leads back to itself (the cycle). */
+bool enter(HeadRead &read, const void *what, const std::string &name, const Loc &loc) {
+    auto met = std::ranges::find(read.inside, what, &Reading::what);
+
+    if (met == read.inside.end()) {
+        read.inside.push_back({what, name, loc});
+
+        return true;
+    }
+
+    if (read.cycle.empty()) {
+        read.cycle.assign(met, read.inside.end());
+        read.cycle[0].loc = loc;
+        read.cycle_start = static_cast<size_t>(met - read.inside.begin());
+    }
+
+    return false;
+}
+
+/**
+ * Stop reading the innermost. If the cycle passes through it, the clause saying so, "leads back to itself through X and
+ * Y, an endless type", with `loc` set to where it takes the next, the cycle ending with its first; else empty.
+ */
+std::string leave(HeadRead &read, Loc &loc) {
+    size_t depth = read.inside.size() - 1;
+    read.inside.pop_back();
+
+    if (read.cycle.empty() || depth < read.cycle_start) {
+        return "";
+    }
+
+    size_t at = depth - read.cycle_start;
+    size_t count = read.cycle.size();
+    std::string through;
+
+    for (size_t i = 1; i < count; i++) {
+        through += (i == 1 ? " through " : i + 1 == count ? " and " : ", ") + read.cycle[(at + i) % count].name;
+    }
+
+    loc = read.cycle[(at + 1) % count].loc;
+
+    if (at == 0) {
+        read.cycle.clear();
+    }
+
+    return "leads back to itself" + through + ", an endless type";
+}
+
+const SemType *named_head_type(const Module &module, const NamePath &path, TypeTable &types, HeadRead &read);
+
+/** impl_head_type of `type` inside `read`, which says why it is null. */
+const SemType *head_type(const Module &module, const Type &type, TypeTable &types, HeadRead &read) {
     const SemType *base = nullptr;
     bool bit_int = type.builtin == BuiltinKind::BitInt || type.builtin == BuiltinKind::UnsignedBitInt;
 
     if (type.kind == TypeKind::Builtin && !bit_int) {
         base = types.builtin(type.builtin);
     } else if (type.kind == TypeKind::Pointer) {
-        const SemType *pointee = head_type(module, *type.base, types, expanding);
+        const SemType *pointee = head_type(module, *type.base, types, read);
         base = pointee != nullptr ? types.pointer_to(pointee) : nullptr;
     } else if (type.kind == TypeKind::Named) {
-        base = named_head_type(module, type.name, types, expanding);
+        base = named_head_type(module, type.name, types, read);
     } else if (type.kind == TypeKind::Tag && !type.tag->has_body && type.tag->name.local.tag == nullptr) {
-        base = struct_reference_type(module, *type.tag, types);
+        base = struct_reference_type(module, *type.tag, types, read.problem);
+    } else {
+        read.problem = {innermost(&type)->loc, UNTAKEN_FORM};
     }
 
     base = base != nullptr ? types.with_quals(base, type.quals) : nullptr;
@@ -147,33 +232,101 @@ const SemType *head_type(const Module &module, const Type &type, TypeTable &type
 
     if (!problem.empty()) {
         error((type.columns.name.empty() ? type.lanes : type.columns).loc, problem);
+        read.problem.why.clear();
     }
 
     return base;
 }
 
 /**
- * The type the Cove typedef `sym` declares, transparent as in type arguments (spec 8.3): its declared type, read in its
- * own module, with its vector attribute applied (spec 7.11); null when it names no type a head takes, or contains
- * itself, which `expanding` tells.
+ * The type the Cove typedef `sym`, taken at `loc`, declares, transparent as in type arguments (spec 8.3): its declared
+ * type, read in its own module, with its vector attribute applied (spec 7.11); null when it names no type a head takes,
+ * or leads back to itself.
  */
-const SemType *typedef_type(const Symbol &sym, TypeTable &types, std::vector<const Symbol *> &expanding) {
-    if (sym.decl == nullptr || std::ranges::find(expanding, &sym) != expanding.end()) {
+const SemType *typedef_type(const Symbol &sym, const Loc &loc, TypeTable &types, HeadRead &read) {
+    if (sym.decl == nullptr || !enter(read, &sym, "typedef '" + sym.name + "'", loc)) {
         return nullptr;
     }
 
-    expanding.push_back(&sym);
-    const SemType *type = head_type(*sym.module, *sym.decl->type, types, expanding);
-    expanding.pop_back();
+    const SemType *type = head_type(*sym.module, *sym.decl->type, types, read);
+    Loc next;
+    std::string cycle = leave(read, next);
     const Attribute *vector = vector_attribute(sym.decl->attrs);
     std::string problem;
 
-    return type != nullptr && vector != nullptr ? vector_attribute_type(types, *vector, type, problem) : type;
+    // A vector attribute that fails is the typedef's own error, as head_type reports lanes (spec 7.11).
+    if (type != nullptr && vector != nullptr) {
+        type = vector_attribute_type(types, *vector, type, problem);
+
+        if (!problem.empty()) {
+            error(vector->loc, problem);
+            read.problem.why.clear();
+        }
+    }
+
+    std::string why = cycle.empty() ? read.problem.why : cycle;
+
+    // Any other failure is the problem of what takes the typedef, placed there, a cycle that starts at it included;
+    // one inside a cycle still open is the problem of the default that closes it.
+    if (type == nullptr && read.cycle.empty() && !why.empty()) {
+        read.problem = {loc, "takes typedef '" + sym.name + "', which " + why};
+    }
+
+    return type;
 }
 
-/** impl_head_type of a named type, with `expanding` as head_type has it. */
-const SemType *named_head_type(const Module &module, const NamePath &path, TypeTable &types,
-                               std::vector<const Symbol *> &expanding) {
+/** How messages name the default of `param`, a type parameter of `generic`. */
+std::string default_name(const TypeParam &param, const std::string &generic) {
+    return "the default of type parameter '" + param.name.name + "' of '" + generic + "'";
+}
+
+/**
+ * type_default inside `read`, taken at `loc`: read once, at its first use, and reported there, by its cause, if it
+ * cannot be; null while it is read, which makes it lead back to itself.
+ */
+const SemType *read_default(const Module &module, TypeParam &param, const std::string &generic, const Loc &loc,
+                            TypeTable &types, HeadRead &read) {
+    std::string name = default_name(param, generic);
+
+    if (param.default_read || !enter(read, &param, name, loc)) {
+        return param.default_sem;
+    }
+
+    param.default_sem = head_type(module, *param.default_type, types, read);
+    param.default_read = true;
+    Loc at = read.problem.loc;
+    std::string cycle = leave(read, at);
+    const std::string &why = cycle.empty() ? read.problem.why : cycle;
+
+    // An empty `why` is a cause reported already, as lookup_module_level reports `m::name`.
+    if (param.default_sem == nullptr && !why.empty()) {
+        error(at, name + " " + why + " (spec 8.2)");
+    }
+
+    return param.default_sem;
+}
+
+/** fill_type_defaults inside `read`, for a use at `loc`, where a default that cannot be read is the problem. */
+bool fill_defaults(const Symbol &generic, std::vector<const SemType *> &args, const Loc &loc, TypeTable &types,
+                   HeadRead &read) {
+    std::vector<TypeParam> &params =
+        generic.kind == SymbolKind::Tag ? generic.tag_def->type_params : generic.decl->type_params;
+
+    for (size_t i = args.size(); i < params.size() && params[i].default_type != nullptr; i++) {
+        args.push_back(read_default(*generic.module, params[i], generic.name, loc, types, read));
+
+        if (args.back() == nullptr) {
+            read.problem = {loc, "takes " + default_name(params[i], generic.name) + ", which has an error of its own"};
+
+            return false;
+        }
+    }
+
+    return args.size() == params.size();
+}
+
+/** impl_head_type of a named type inside `read`, as head_type has it. */
+const SemType *named_head_type(const Module &module, const NamePath &path, TypeTable &types, HeadRead &read) {
     if (path.local.type_param != nullptr || path.local.decl != nullptr || path.local.tag != nullptr) {
         return nullptr;
     }
@@ -182,28 +335,51 @@ const SemType *named_head_type(const Module &module, const NamePath &path, TypeT
     const SemType *c_type = named_here && path.type_args.empty() ? c_typedef_type(module, path.segments) : nullptr;
     bool look_up = named_here && c_type == nullptr;  // a lookup of `m::name` reports a name m lacks
     Symbol *sym = path.sym != nullptr ? path.sym : look_up ? lookup_module_level(module, path.segments) : nullptr;
+    std::string spelling = "'" + path.spelling() + "'";
 
-    if (c_type != nullptr || sym == nullptr) {
+    if (c_type != nullptr) {
         return c_type;
     }
 
-    if (sym->kind == SymbolKind::Typedef) {
-        return path.type_args.empty() ? typedef_type(*sym, types, expanding) : nullptr;
-    }
+    if (sym == nullptr) {
+        // lookup_module_level reports `m::name` and a name `*` imports make ambiguous (spec 2.5).
+        bool reported = look_up && (path.is_qualified() || module.scope.ambiguous_imports.contains(path.spelling()));
+        read.problem = {path.loc(), reported    ? ""
+                                    : named_here ? "names " + spelling + ", which is not a declared type"
+                                                 : "names " + spelling + ", which is not a module-level name of a "
+                                                                         "module this file imports"};
 
-    const std::vector<TypeParam> *params = sym->type_params();
-    bool fits = params != nullptr ? path.type_args.size() == params->size() : path.type_args.empty();
-    std::vector<const SemType *> args;
-
-    for (const Type *arg : path.type_args) {
-        args.push_back(head_type(module, *arg, types, expanding));
-    }
-
-    if (sym->kind != SymbolKind::Tag || !fits || std::ranges::find(args, nullptr) != args.end()) {
         return nullptr;
     }
 
-    return types.tag_type(args.empty() ? types.tag_for_symbol(*sym) : types.instance_tag(*sym, std::move(args)));
+    std::vector<const SemType *> args;
+
+    for (const Type *arg : path.type_args) {
+        args.push_back(head_type(module, *arg, types, read));
+
+        if (args.back() == nullptr) {
+            return nullptr;
+        }
+    }
+
+    if (sym->kind == SymbolKind::Typedef && args.empty()) {
+        return typedef_type(*sym, path.loc(), types, read);
+    }
+
+    const std::vector<TypeParam> *params = sym->kind == SymbolKind::Tag ? sym->type_params() : nullptr;
+    size_t given = args.size();
+
+    if (sym->kind != SymbolKind::Tag && sym->kind != SymbolKind::Typedef) {
+        read.problem = {path.loc(), "names " + spelling + ", which is not a type"};
+    } else if (params != nullptr ? given < required_type_args(*params) || given > params->size() : given > 0) {
+        read.problem = {path.loc(), "gives " + spelling + " " + std::to_string(given) +
+                                        (given == 1 ? " type argument" : " type arguments") + ", but it takes " +
+                                        (params != nullptr ? expected_type_args(*params) : "none")};
+    } else if (params == nullptr || fill_defaults(*sym, args, path.loc(), types, read)) {
+        return types.tag_type(args.empty() ? types.tag_for_symbol(*sym) : types.instance_tag(*sym, std::move(args)));
+    }
+
+    return nullptr;
 }
 
 /** The tag `sym` gives the C tag `kind name` (spec 2.4): its own, or the tag without a name it names; else null. */
@@ -473,22 +649,58 @@ TagInfo *c_typedef_struct(const Module &module, std::span<const Ident> reference
     return is_struct && type->quals == 0 ? type->tag : nullptr;
 }
 
-const SemType *impl_head_type(const Module &module, const Type &type, TypeTable &types) {
-    std::vector<const Symbol *> expanding;
+const SemType *impl_head_type(const Module &module, const Type &type, TypeTable &types, HeadProblem *problem) {
+    HeadRead read(innermost(&type)->loc);
+    const SemType *head = head_type(module, type, types, read);
 
-    return head_type(module, type, types, expanding);
+    if (problem != nullptr) {
+        *problem = read.problem;
+    }
+
+    return head;
 }
 
-const SemType *impl_head_type(const Module &module, const NamePath &path, TypeTable &types) {
-    std::vector<const Symbol *> expanding;
+const SemType *impl_head_type(const Module &module, const NamePath &path, TypeTable &types, HeadProblem *problem) {
+    HeadRead read(path.loc());
+    const SemType *head = named_head_type(module, path, types, read);
 
-    return named_head_type(module, path, types, expanding);
+    if (problem != nullptr) {
+        *problem = read.problem;
+    }
+
+    return head;
 }
 
 const SemType *typedef_head_type(const Symbol &typedef_sym, TypeTable &types) {
-    std::vector<const Symbol *> expanding;
+    HeadRead read{Loc{}};
 
-    return typedef_type(typedef_sym, types, expanding);
+    return typedef_type(typedef_sym, Loc{}, types, read);
+}
+
+const SemType *type_default(const Module &module, TypeParam &param, const std::string &generic, TypeTable &types) {
+    HeadRead read(innermost(param.default_type)->loc);
+
+    return read_default(module, param, generic, Loc{}, types, read);
+}
+
+bool fill_type_defaults(const Symbol &generic, std::vector<const SemType *> &args, TypeTable &types) {
+    HeadRead read{Loc{}};
+
+    return std::ranges::find(args, nullptr) == args.end() && fill_defaults(generic, args, Loc{}, types, read);
+}
+
+size_t required_type_args(const std::vector<TypeParam> &params) {
+    auto has_default = [](const TypeParam &param) { return param.default_type != nullptr; };
+
+    return static_cast<size_t>(std::ranges::find_if(params, has_default) - params.begin());
+}
+
+std::string expected_type_args(const std::vector<TypeParam> &params) {
+    size_t least = required_type_args(params);
+    std::string most = std::to_string(params.size());
+
+    return least == params.size() ? most + (least == 1 ? " type argument" : " type arguments")
+                                  : std::to_string(least) + " to " + most + " type arguments";
 }
 
 TagInfo *c_struct_behind(Symbol &sym, const TypeTable &types) {

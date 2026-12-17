@@ -8,6 +8,7 @@
 #include <deque>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -532,8 +533,9 @@ private:
     bool lower_type_args(const std::vector<Type *> &written, std::vector<const SemType *> &out);
     static std::string unusable_type_argument(const SemType *type, bool top_level);
     bool satisfies(const SemType *type, const Symbol &trait);
-    void check_bounds(const std::vector<TypeParam> &params, const std::vector<const SemType *> &args, const Loc &loc,
+    void check_bounds(std::span<const TypeParam> params, const std::vector<const SemType *> &args, const Loc &loc,
                       const std::string &generic);
+    void check_type_defaults(const std::vector<TypeParam> &params, const std::string &generic);
     void check_function_bounds(const Symbol &function, const std::vector<const SemType *> &args, const Loc &loc);
     MemberLookup bound_member(const Ident &member, const SemType *target);
     const SemType *completed_array(const SemType *type, const Initializer *init);

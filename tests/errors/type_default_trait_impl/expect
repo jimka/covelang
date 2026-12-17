@@ -1,0 +1,1 @@
+main.cove:8:18: error: a type parameter takes a default only on a struct, or on a function declared at file scope or in an inherent impl; an impl's, a trait's function's and a trait impl's function's take none (spec 8.2)

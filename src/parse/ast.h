@@ -49,12 +49,24 @@ struct Ident {
 
 struct NamePath;
 
-/** A type parameter of a generic function, struct or impl (spec 8.1, 8.2, 8.6). */
+/**
+ * A type parameter of a generic function, struct or impl (spec 8.1, 8.2, 8.6); a struct's or a function's may have a
+ * default (spec 8.2).
+ */
 struct TypeParam {
     Ident name;
 
     /** The traits after `:`, joined by `+` (spec 8.7); resolution fills each `sym`. */
     std::vector<NamePath> bounds;
+
+    /** The parser: the type after `=`, or null without a default (spec 8.2). */
+    Type *default_type = nullptr;
+
+    /** Collection (type_default): the default, lowered once in its generic's module, or null (spec 8.2). */
+    const SemType *default_sem = nullptr;
+
+    /** Collection: whether type_default has read the default, which `default_sem` then holds. */
+    bool default_read = false;
 };
 
 /**
@@ -1056,6 +1068,12 @@ public:
     /** Every node of one kind, in the order they were made (cove check --index). */
     template <typename Node>
     const std::deque<Node> &all() const {
+        return std::get<std::deque<Node>>(_nodes);
+    }
+
+    /** Every node of one kind, to fill in (collection's type defaults). */
+    template <typename Node>
+    std::deque<Node> &all() {
         return std::get<std::deque<Node>>(_nodes);
     }
 

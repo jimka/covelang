@@ -109,20 +109,52 @@ const SemType *c_typedef_type(const Module &module, std::span<const Ident> refer
 TagInfo *c_typedef_struct(const Module &module, std::span<const Ident> reference);
 
 /**
+ * Why impl_head_type read no type: where, and a clause after what was read, "names 'uint32', which is not a declared
+ * type" (spec 8.2, 8.6); empty when the cause has been reported already.
+ */
+struct HeadProblem {
+    Loc loc;
+    std::string why;
+};
+
+/**
  * The type an impl head or one of its type arguments names, built as the checker would lower it (spec 8.6): built-in
  * types, Cove and C structs, C typedefs, pointers, instances and Cove typedefs of any of them; null for anything else,
- * a type parameter included.
+ * a type parameter included, with the cause in `problem` if given.
  */
-const SemType *impl_head_type(const Module &module, const Type &type, TypeTable &types);
+const SemType *impl_head_type(const Module &module, const Type &type, TypeTable &types,
+                              HeadProblem *problem = nullptr);
 
 /** impl_head_type for a named type, with its type arguments; `path.sym`, if set, is what it names. */
-const SemType *impl_head_type(const Module &module, const NamePath &path, TypeTable &types);
+const SemType *impl_head_type(const Module &module, const NamePath &path, TypeTable &types,
+                              HeadProblem *problem = nullptr);
 
 /**
  * The type a Cove typedef declares, read in its own module as impl heads read types (impl_head_type), its vector
  * attribute applied (spec 7.11); null when it names no type an impl head can take.
  */
 const SemType *typedef_head_type(const Symbol &typedef_sym, TypeTable &types);
+
+/**
+ * The default of type parameter `param` of the generic `generic` of `module`, read once there as an impl head's type
+ * argument is (impl_head_type, spec 8.2), the defaults it takes too; null if it cannot be, reported by its cause when
+ * first read: what it names, a default it takes that cannot be read, or a cycle through defaults and typedefs.
+ */
+const SemType *type_default(const Module &module, TypeParam &param, const std::string &generic, TypeTable &types);
+
+/**
+ * Append to `args`, the type arguments of the generic struct or function `generic` (its own, never its impl's), the
+ * defaults of the parameters they leave out (spec 8.2).
+ *
+ * @returns true if `args` then fits the parameters, each of them lowered.
+ */
+bool fill_type_defaults(const Symbol &generic, std::vector<const SemType *> &args, TypeTable &types);
+
+/** The number of type arguments `params` needs at least: those before the first with a default (spec 8.3). */
+size_t required_type_args(const std::vector<TypeParam> &params);
+
+/** How many type arguments `params` takes, as messages say it: "1 type argument", "1 to 2 type arguments". */
+std::string expected_type_args(const std::vector<TypeParam> &params);
 
 /**
  * The C struct a Cove typedef denotes (spec 3.7): its chain of plain typedefs, as struct_behind follows it, ends at a

@@ -748,6 +748,91 @@ bool bind_import_modules(Module &module) {
     return ok;
 }
 
+namespace {
+
+/**
+ * The first name in `type`, through pointers and type arguments, that spells `Self` or a type parameter of `generic`,
+ * or of the impl `impl` (null for none) that declares it; null if there is none.
+ */
+const NamePath *named_type_param(const Type &type, std::span<const TypeParam> generic, const ImplDecl *impl) {
+    if (type.kind == TypeKind::Pointer) {
+        return named_type_param(*type.base, generic, impl);
+    }
+
+    if (type.kind != TypeKind::Named) {
+        return nullptr;
+    }
+
+    const std::string &name = type.name.segments[0].name;
+    auto spells = [&](const TypeParam &param) { return param.name.name == name; };
+    bool in_impl = impl != nullptr && std::ranges::any_of(impl->type_params, spells);
+
+    if (!type.name.is_qualified() && (name == "Self" || std::ranges::any_of(generic, spells) || in_impl)) {
+        return &type.name;
+    }
+
+    for (const Type *arg : type.name.type_args) {
+        if (const NamePath *found = named_type_param(*arg, generic, impl)) {
+            return found;
+        }
+    }
+
+    return nullptr;
+}
+
+/**
+ * Lower the type-parameter defaults of every generic struct and function once, before impl heads, which take them,
+ * are collected (spec 8.2): first each that names `Self` or a type parameter is reported, and counts as read, then
+ * type_default reads the others, reporting each that cannot be read.
+ *
+ * @returns true if every default could be lowered.
+ */
+bool lower_type_defaults(Program &program) {
+    int errors_before = error_count();
+
+    for (bool reading : {false, true}) {
+        for (const auto &module : program.modules) {
+            auto lower = [&](std::vector<TypeParam> &params, const ImplDecl *impl, const std::string &generic) {
+                for (TypeParam &param : params) {
+                    const NamePath *named = param.default_type != nullptr && !reading
+                                                ? named_type_param(*param.default_type, params, impl)
+                                                : nullptr;
+
+                    if (named != nullptr) {
+                        error(named->loc(), "a type parameter's default cannot name " +
+                                                std::string(named->spelling() == "Self" ? "" : "type parameter ") +
+                                                "'" + named->spelling() + "' (spec 8.2)");
+                        param.default_read = true;
+                    } else if (param.default_type != nullptr && reading) {
+                        type_default(*module, param, generic, program.types);
+                    }
+                }
+            };
+
+            for (TagDecl &tag : module->ast.all<TagDecl>()) {
+                lower(tag.type_params, nullptr, tag.name.spelling());
+            }
+
+            // Generic functions are declared at file scope or in an impl (spec 8.1).
+            for (DeclGroup *group : module->ast.items) {
+                const ImplDecl *impl = group->impl;
+                std::span<DeclGroup *const> items = impl != nullptr ? std::span(impl->items) : std::span(&group, 1);
+
+                for (DeclGroup *item : items) {
+                    for (Decl *decl : item->decls) {
+                        std::string in = impl != nullptr ? impl->target.spelling() + "::" : "";
+                        lower(decl->type_params, impl, in + decl->name.name);
+                    }
+                }
+            }
+        }
+    }
+
+    return error_count() == errors_before;
+}
+
+}
+
 bool collect_declarations(Program &program) {
     int errors_before = error_count();
 
@@ -763,7 +848,11 @@ bool collect_declarations(Program &program) {
         check_c_docs(program, *module);
     }
 
-    collect_impls(program);
+    // An impl head that takes a default which failed would be reported again, as a type it cannot name.
+    if (lower_type_defaults(program)) {
+        collect_impls(program);
+    }
+
     claim_symbol_names(program);
     stop_since(errors_before);  // any error stops collection
 

@@ -184,10 +184,13 @@ const SemType *Checker::lower_named(NamePath &path) {
                                           : _types.unknown();
 }
 
-/** The type arguments written after `path`, lowered (lower_type_args); empty unless they fit `path.sym`'s. */
+/**
+ * The type arguments written after `path`, lowered (lower_type_args), with the defaults of those left out (spec 8.2);
+ * empty unless they fit `path.sym`'s.
+ */
 std::vector<const SemType *> Checker::type_arguments(NamePath &path) {
     bool usable = lower_type_args(path.type_args, path.type_arg_types) &&
-                  path.type_arg_types.size() == path.sym->type_params()->size();
+                  fill_type_defaults(*path.sym, path.type_arg_types, _types);
 
     return usable ? path.type_arg_types : std::vector<const SemType *>{};
 }
@@ -230,7 +233,7 @@ bool Checker::satisfies(const SemType *type, const Symbol &trait) {
 }
 
 /** Report each of `args` that does not satisfy a bound of the type parameter of `generic` at its position (B2). */
-void Checker::check_bounds(const std::vector<TypeParam> &params, const std::vector<const SemType *> &args,
+void Checker::check_bounds(std::span<const TypeParam> params, const std::vector<const SemType *> &args,
                            const Loc &loc, const std::string &generic) {
     for (size_t i = 0; i < params.size() && i < args.size(); i++) {
         for (const NamePath &bound : params[i].bounds) {
@@ -238,6 +241,23 @@ void Checker::check_bounds(const std::vector<TypeParam> &params, const std::vect
                 error(loc, "'" + describe_type(args[i]) + "' does not satisfy the bound '" + bound.sym->name +
                                "' of type parameter '" + params[i].name.name + "' of '" + generic + "' (spec 8.7)");
             }
+        }
+    }
+}
+
+/**
+ * Check each default of `params`, the type parameters of `generic`, at its parameter: a usable type argument (spec
+ * 8.3) that satisfies the parameter's bounds (spec 8.2, 8.7).
+ */
+void Checker::check_type_defaults(const std::vector<TypeParam> &params, const std::string &generic) {
+    for (const TypeParam &param : params) {
+        std::string reason = param.default_sem != nullptr ? unusable_type_argument(param.default_sem, true) : "";
+
+        if (!reason.empty()) {
+            error(param.name.loc, "'" + describe_type(param.default_sem) + "' cannot be a type argument: " + reason +
+                                      " (spec 8.3)");
+        } else if (param.default_sem != nullptr) {
+            check_bounds({&param, 1}, {param.default_sem}, param.name.loc, generic);
         }
     }
 }

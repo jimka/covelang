@@ -1,0 +1,1 @@
+main.cove:2:19: error: a type parameter's default cannot name type parameter 'T' (spec 8.2)
