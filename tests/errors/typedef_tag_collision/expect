@@ -1,0 +1,1 @@
+the C symbol name 'shape' of the tag of typedef 'Square' collides with struct 'Circle' in module 'main'

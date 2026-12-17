@@ -264,6 +264,9 @@ T *innermost(T *type) {
     return type;
 }
 
+/** `type` under its pointer layers: `T` of `T **`. */
+const Type *under_pointers(const Type *type);
+
 struct Param {
     Ident name;
 
@@ -406,8 +409,9 @@ struct TagDecl {
     Type *enum_base = nullptr;
 
     /**
-     * Collection: for a definition without a tag at file scope, the typedef that declares it as itself, as `Pair` of
-     * `typedef struct { … } Pair;`, whose C name C knows it by (TagInfo::c_spelling); else null.
+     * Collection: for a definition without a tag at file scope, the typedef that declares it as itself or through
+     * pointers, as `Pair` of `typedef struct { … } Pair;` or `NodePtr` of `typedef struct { … } *NodePtr;`, whose C
+     * name is its tag in the generated C and in questions (spec 7.4); else null.
      */
     const Symbol *typedef_sym = nullptr;
 

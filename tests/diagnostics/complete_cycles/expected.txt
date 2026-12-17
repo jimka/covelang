@@ -1,0 +1,9 @@
+main.cove:4:1: error: 'struct Node' needs itself complete
+main.cove:9:1: error: 'Me' needs itself complete
+main.cove:14:1: error: type definitions need each other complete
+main.cove:17:1: error: type definitions need each other complete
+main.cove:20:1: error: type definitions contain each other by value
+main.cove:27:1: error: 'struct Aligned' needs itself complete
+main.cove:29:1: error: type definitions need each other complete
+main.cove:33:1: error: type definitions need each other complete
+main.cove:36:1: error: type definitions contain each other by value

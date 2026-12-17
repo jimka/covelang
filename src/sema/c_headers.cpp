@@ -2194,7 +2194,7 @@ TagInfo &HeaderReader::tag_of(CXCursor declaration) {
 
     // A Cove tag a question defines or declares is never a C tag (CReader::ask).
     for (TagInfo *tag : _question_tags) {
-        if (c_type_spelling(_types.tag_type(*tag)) == spelling) {
+        if (c_tag_spelling(*tag) == spelling) {
             return *tag;
         }
     }

@@ -1,0 +1,40 @@
+// Definitions that need themselves or each other complete, through `sizeof`, a member access or `alignas`, or an
+// instance's, cannot be ordered, and the error says so; a cycle of definitions held by value keeps its words, though an
+// expression needs one too, and a pointer to a typedef holds nothing (spec 7.4).
+struct Node {
+    int n;
+    char b[sizeof(struct Node)];
+}
+
+typedef struct {
+    int n;
+    char b[sizeof(((Me *)nullptr)->n)];
+} Me;
+
+struct P { char c[sizeof(struct Q)]; }
+struct Q { char c[sizeof(struct P)]; }
+
+struct R { struct T t; }
+struct T { char c[sizeof(struct R)]; }
+
+struct U {
+    struct V v;
+    char c[sizeof(struct V)];
+}
+
+struct V { struct U u; }
+
+struct Aligned { alignas(struct Aligned) char c; }
+
+typedef struct Kid Pair[2];
+struct Kid { Pair *kids; }
+
+struct G<T> { char c[sizeof(struct W)]; }
+struct W { G<int> g; }
+
+struct H<T> { T t; }
+struct X { H<struct X> h; }
+
+int main(void) {
+    return 0;
+}

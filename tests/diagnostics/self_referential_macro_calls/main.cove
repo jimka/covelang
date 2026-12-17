@@ -1,0 +1,40 @@
+// Macro calls whose arguments have a struct without a tag that names its own typedef, or one declared below, through
+// a pointer have the type C gives them (spec 2.4, 7.4).
+import c "id.h";
+
+typedef struct {
+    Me *next;
+    int v;
+} Me;
+
+typedef struct {
+    B *b;
+    int x;
+} A;
+
+typedef struct {
+    A *a;
+    int y;
+} B;
+
+typedef struct {
+    NodePtr next;
+    int v;
+} *NodePtr;
+
+int main(void) {
+    Me m = {};
+    int v = ID(m).v + ID(m.next).v;
+    ID(m).nope;
+    A a = {};
+    int y = ID(a).b.y;
+    ID(a).nope;
+    B b = {};
+    int x = ID(b.a).x;
+    ID(b.a).nope;
+    NodePtr p = nullptr;
+    int w = ID(*p).v + ID(p).v;
+    ID(*p).nope;
+
+    return v + y + x + w;
+}

@@ -1,0 +1,15 @@
+// Two typedefs that name each other, and a struct that holds itself by value through a typedef of its typedef, cannot
+// be ordered (spec 7.4).
+typedef A2 A1;
+typedef A1 A2;
+
+typedef struct {
+    Me2 me;
+    int n;
+} Me;
+
+typedef Me Me2;
+
+int main(void) {
+    return 0;
+}

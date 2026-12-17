@@ -1,7 +1,7 @@
 main.cove:11:27: error: the C name 'puts' of function 'shout' clashes with the C of module 'main': libclang reports "conflicting types for 'puts'" (spec 3.6)
 main.cove:19:25: error: the C name 'tm' of struct 'Moment' clashes with the C of module 'main': libclang reports "redefinition of 'tm'" (spec 3.6)
 main.cove:30:3: error: the C name 'main__Pair' of typedef 'Pair' clashes with the C of module 'main': libclang reports "typedef redefinition with different types ('struct main__Pair' vs 'int')" (spec 3.6)
-main.cove:36:28: error: the C name 'counter' of variable 'counter' clashes with the C of module 'main': libclang reports "redeclaration of 'counter' with a different type: 'main__Cell' vs 'int'" (spec 3.6)
+main.cove:36:28: error: the C name 'counter' of variable 'counter' clashes with the C of module 'main': libclang reports "redeclaration of 'counter' with a different type: 'main__Cell' (aka 'struct main__Cell') vs 'int'" (spec 3.6)
 lib.cove:1:25: error: function 'g' cannot have the C name 'twice' in module 'main': 'twice.h' defines it as a function-like macro, which replaces it in the generated C (spec 2.4)
 lib.cove:5:24: error: the C name 'labs' of function 'my_abs' clashes with the C of module 'main': libclang reports "conflicting types for 'labs'" (spec 3.6)
 lib.cove:5:24: error: the C name 'labs' of function 'my_abs' clashes with the C of module 'reader': libclang reports "conflicting types for 'labs'" (spec 3.6)

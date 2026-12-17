@@ -1,0 +1,6 @@
+import main;
+
+typedef struct {
+    main::Host *host;
+    int port;
+} Peer;

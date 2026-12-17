@@ -731,11 +731,15 @@ TagInfo &TypeTable::tag_for_definition(const TagDecl &def) {
     TagInfo &tag = make_tag(def.kind, def.name.spelling(), &def);
     _definition_tags[&def] = &tag;
 
-    // C knows a tag without a name by the file-scope typedef that declares it, as the generated C names it; any other
-    // only a question names, as it names its stand-ins (spec 2.4).
+    // C knows a tag without a name by the file-scope typedef that declares it as itself, and by the tag the generated C
+    // gives it, that typedef's C name, where the typedef declares it through pointers (spec 7.4); any other only a
+    // question names, as it names its stand-ins (spec 2.4).
     if (!def.has_name()) {
-        tag.c_spelling = def.typedef_sym != nullptr ? def.typedef_sym->c_name
-                                                    : "__cove_anonymous_" + std::to_string(_tags.size());
+        const Symbol *named_by = def.typedef_sym;
+        bool itself = named_by != nullptr && named_by->decl->type == named_by->decl->group->base;
+        tag.c_spelling = itself                ? named_by->c_name
+                         : named_by != nullptr ? c_tag_spelling(tag)
+                                               : "__cove_anonymous_" + std::to_string(_tags.size());
     }
 
     return tag;
@@ -1318,6 +1322,14 @@ std::string c_type_spelling(const SemType *type) {
                                       type->kind == SemKind::Vector || spelled_unknown);
 
     return plain ? spelled(type, "", false) : "typeof(" + spelled(type, "", false) + ")";
+}
+
+std::string c_tag_spelling(const TagInfo &tag) {
+    const Symbol *named_by = tag.def != nullptr ? tag.def->typedef_sym : nullptr;
+
+    return named_by != nullptr       ? std::string(tag_keyword(tag.kind)) + " " + named_by->c_name
+           : !tag.c_spelling.empty() ? tag.c_spelling
+                                     : tag_spelling(tag);
 }
 
 /**
