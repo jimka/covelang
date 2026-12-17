@@ -25,7 +25,7 @@ bool lengths__five(long l) {
 
 A constant says its value. Its type is an accident of spelling (C has no literal of type `uint8_t`) or of a header (`UINT8_MAX` is an `int`), so Cove judges a constant by its value. An enum's arithmetic follows its underlying type: `w + 0` is an `unsigned long` for `enum Wide : unsigned long`. For an enum without a fixed type, only the compiler the build uses knows that type, since flags such as `-fshort-enums` change it. So Cove asks libclang, its front end, as it asks about `#if` lines ([spec 7.4](../spec/7-4-lowering.md)).
 
-**Cost.** None at run time: the attribute changes no C. At compile time, Cove makes one comparison per marked argument, and one libclang evaluation per object-like macro of integer type, kept in the header cache. It asks libclang one question per Cove enum without a fixed type, when its type is first needed, and keeps the answer in `cove-c-macros.cache`. It reads a header enum's type with its declaration.
+**Cost.** None at run time: the attribute changes no C. At compile time, Cove makes one comparison per marked argument, and one libclang evaluation per object-like macro of integer type, kept in the header cache. It asks libclang one question per Cove enum without a fixed type, with the enum's definition as C writes it, when its type is first needed, and keeps the answer in `cove-c-macros.cache`. It reads a header enum's type with its declaration.
 
 **Not chosen.**
 
