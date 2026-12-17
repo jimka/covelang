@@ -1,0 +1,8 @@
+// An 'import c' list may name a '__' macro that a -D flag defines, which then has its type (spec 2.4).
+import c "stddef.h" { __LIMIT };
+
+int main(void) {
+    (void)__LIMIT.x;
+
+    return 0;
+}

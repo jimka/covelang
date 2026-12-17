@@ -1,0 +1,5 @@
+main.cove:8:13: error: '__NSConstantString' has no member named 'nothing'
+main.cove:10:14: error: '.nothing' needs a struct or union, but the operand has type 'struct __va_list_tag[1]' (spec 4.1)
+main.cove:12:13: warning: Cove cannot tell the type of this operand, so '.nothing' is printed as written: '__builtin_ms_va_list' starts with '__', a name C reserves, which Cove leaves to the C compiler unless an 'import c' line of the module lists it (C23 7.1.3) (spec 2.4)
+main.cove:14:22: error: '.x' needs a struct or union, but the operand has type 'int' (spec 4.1)
+main.cove:13:11: error: '__builtin_va_list' is a type, not a value (spec 2.4)

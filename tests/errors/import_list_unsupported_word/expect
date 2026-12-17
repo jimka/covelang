@@ -1,0 +1,1 @@
+main.cove:1:23: error: '__int128_t' is GCC's spelling, which Cove does not take: write 'int128_t' (spec 7.1)

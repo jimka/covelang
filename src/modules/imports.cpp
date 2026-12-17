@@ -313,6 +313,8 @@ private:
             } else if (!text.starts_with("__")) {
                 error(loc,
                       "only names starting with '__' can be listed after 'import c', not '" + text + "' (spec 2.4)");
+            } else if (std::string unsupported = unsupported_word_error(text); !unsupported.empty()) {
+                error(loc, unsupported);  // as in code, `__int128_t` and its kin (spec 7.1)
             }
 
             if (!_tok.is(",")) {

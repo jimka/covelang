@@ -134,6 +134,12 @@ bool is_floating_constant(std::string_view text);
  */
 bool report_unsupported_tokens(const std::vector<Token> &tokens);
 
+/**
+ * The error for `word` when the supported C leaves it out (UNSUPPORTED_WORDS), as `'__thread' is GCC's spelling, …`,
+ * else "".
+ */
+std::string unsupported_word_error(std::string_view word);
+
 /** True for a conditional line: `#if`, `#ifdef`, `#ifndef`, `#elif`, `#elifdef`, `#elifndef`, `#else`, `#endif`. */
 bool is_conditional_directive(std::string_view directive);
 

@@ -60,6 +60,10 @@ constexpr std::string_view ADDRESS_PROBE_PREFIX = "__cove_addr_";
 /** Prefix of the probe typedef read_macros declares for each macro: `__cove_type_u8`. */
 constexpr std::string_view TYPE_PROBE_PREFIX = "__cove_type_";
 
+/** Prefix of the probe typedef read_macros declares for each name of CLANG_TYPEDEFS:
+ *  `__cove_clang_type___builtin_va_list`. */
+constexpr std::string_view CLANG_TYPE_PROBE_PREFIX = "__cove_clang_type_";
+
 /** Prefix of the variable read_macros declares for a macro the C file no longer defines: `__cove_gone_SIZE`. */
 constexpr std::string_view GONE_PROBE_PREFIX = "__cove_gone_";
 
@@ -245,11 +249,12 @@ struct ProbeText {
 };
 
 /** What a probe parse said, by macro: its probes, whether the C file no longer defines it, and the definition the
- *  expansion of a macro with several definitions references, by its index. */
+ *  expansion of a macro with several definitions references, by its index; and clang's own typedefs the target has. */
 struct FileProbes {
     std::map<std::string, MacroProbes> probes;
     std::set<std::string> gone;
     std::map<std::string, size_t> referenced;
+    std::map<std::string, const SemType *> clang_typedefs;  // each typedef clang declares itself that the target has
 };
 
 /**
@@ -433,6 +438,23 @@ constexpr auto CLANG_RECORDS = std::to_array<ClangRecord>({
     {"__NSConstantString_tag", "__NSConstantString", false},  // every target
     {"__va_list", "__builtin_va_list", false},                // AArch64
     {"__va_list_tag", "__builtin_va_list", true},             // x86-64: `struct __va_list_tag[1]`
+});
+
+/**
+ * The typedefs clang 20 declares itself in C on some target (spec 2.4): the five its Sema declares by hand, then the
+ * lists it reads, AArch64's SVE types, PowerPC's MMA types, RISC-V's vector types and WebAssembly's reference types.
+ * read_macros probes which the build's target has (probe_text).
+ */
+#define SVE_TYPE(Name, Id, SingletonId) Name,
+#define PPC_VECTOR_TYPE(Name, Id, Size) #Name,
+#define RVV_TYPE(Name, Id, SingletonId) Name,
+#define WASM_TYPE(Name, Id, SingletonId) Name,
+constexpr auto CLANG_TYPEDEFS = std::to_array<std::string_view>({
+    "__builtin_va_list", "__builtin_ms_va_list", "__NSConstantString", "__int128_t", "__uint128_t",
+#include <clang/Basic/AArch64SVEACLETypes.def>
+#include <clang/Basic/PPCTypes.def>
+#include <clang/Basic/RISCVVTypes.def>
+#include <clang/Basic/WebAssemblyReferenceTypes.def>
 });
 
 /**
@@ -747,8 +769,8 @@ MacroShape macro_shape(CXCursor cursor) {
 }
 
 /**
- * `clang_visitChildren`'s callback: append each probe variable, address probe, probe typedef and gone probe to the
- * `std::vector<CXCursor>` in `probes`.
+ * `clang_visitChildren`'s callback: append each probe variable, address probe, probe typedef, a macro's or a name's of
+ * CLANG_TYPEDEFS, and gone probe to the `std::vector<CXCursor>` in `probes`.
  */
 CXChildVisitResult visit_probe(CXCursor cursor, CXCursor /*parent*/, CXClientData probes) {
     CXCursorKind kind = clang_getCursorKind(cursor);
@@ -757,7 +779,9 @@ CXChildVisitResult visit_probe(CXCursor cursor, CXCursor /*parent*/, CXClientDat
     bool variable = name.starts_with(PROBE_PREFIX) || name.starts_with(ADDRESS_PROBE_PREFIX) ||
                     name.starts_with(GONE_PROBE_PREFIX);
 
-    if ((kind == CXCursor_VarDecl && variable) || (kind == CXCursor_TypedefDecl && name.starts_with(TYPE_PROBE_PREFIX))) {
+    bool type_probe = name.starts_with(TYPE_PROBE_PREFIX) || name.starts_with(CLANG_TYPE_PROBE_PREFIX);
+
+    if ((kind == CXCursor_VarDecl && variable) || (kind == CXCursor_TypedefDecl && type_probe)) {
         static_cast<std::vector<CXCursor> *>(probes)->push_back(cursor);
     }
 
@@ -1194,9 +1218,9 @@ void HeaderReader::read_declaration(CXCursor cursor) {
     clang_getExpansionLocation(clang_getCursorLocation(cursor), &file, nullptr, nullptr, nullptr);
 
     // A macro of a file is recorded by the places it takes effect from (read_macros); a built-in or predefined one,
-    // which every module's C sees, here.
+    // which every module's C sees, here, unless a -U flag removes it (command_line_source).
     if (kind == CXCursor_MacroDefinition) {
-        if (file == nullptr) {
+        if (file == nullptr && _command_line.find("\n#undef " + name + "\n") == std::string::npos) {
             _program.c_macros.insert(name);
             record(cursor, kind, name, _program.predefined_macros);
         }
@@ -1844,7 +1868,8 @@ bool role_probed(const ProbedMacro &macro, const MacroShape &shape) {
  * brackets gets neither, as it would swallow the probes after it. Under `#else`, a gone probe, `static int
  * __cove_gone_EOF;`. A macro with several definitions is expanded in the last one's form, by its value probe or, for a
  * function-like one, a call with empty arguments in a function after the batch, whose expansion tells the definition in
- * effect (read_probes).
+ * effect (read_probes). Last, `typedef __builtin_va_list __cove_clang_type___builtin_va_list;` for each name of
+ * CLANG_TYPEDEFS, valid where the target has it.
  */
 ProbeText probe_text(const std::string &source, const std::vector<MacroDefinition> &definitions,
                      const std::vector<ProbedMacro> &batch) {
@@ -1903,13 +1928,19 @@ ProbeText probe_text(const std::string &source, const std::vector<MacroDefinitio
                std::string(parameters > 0 ? parameters - 1 : 0, ',') + "); }\n#endif\n");
     }
 
+    // Which typedefs clang declares itself the target has: a probe is valid exactly for those (CLANG_TYPEDEFS).
+    for (std::string_view name : CLANG_TYPEDEFS) {
+        append("typedef " + std::string(name) + " " + std::string(CLANG_TYPE_PROBE_PREFIX) + std::string(name) + ";\n");
+    }
+
     return probe;
 }
 
 /**
  * Read the probe parse `unit` of `text` (probe_text) into `out`: the types, constants, addresses and type names of
  * the value probes, the roles of the role probes (read_roles), the gone probes, and for each expansion probe the
- * definition its expansion references, by its index in `definitions`, the parse's own definitions in the same order.
+ * definition its expansion references, by its index in `definitions`, the parse's own definitions in the same order;
+ * and the type of each valid CLANG_TYPEDEFS probe, into `clang_typedefs`.
  */
 void HeaderReader::read_probes(CXTranslationUnit unit, const ProbeText &text,
                                const std::vector<MacroDefinition> &definitions, FileProbes &out) {
@@ -1938,6 +1969,9 @@ void HeaderReader::read_probes(CXTranslationUnit unit, const ProbeText &text,
 
         if (name.starts_with(GONE_PROBE_PREFIX)) {
             out.gone.insert(name.substr(GONE_PROBE_PREFIX.size()));
+        } else if (name.starts_with(CLANG_TYPE_PROBE_PREFIX) && valid) {
+            std::string typedef_name = name.substr(CLANG_TYPE_PROBE_PREFIX.size());
+            out.clang_typedefs[typedef_name] = convert(clang_getTypedefDeclUnderlyingType(probe));
         } else if (clang_getCursorKind(probe) == CXCursor_TypedefDecl && valid) {
             MacroProbes &found = out.probes[name.substr(TYPE_PROBE_PREFIX.size())];
             found.type_name = convert(clang_getTypedefDeclUnderlyingType(probe));
@@ -2013,7 +2047,8 @@ void HeaderReader::place_macros(const std::vector<MacroDefinition> &definitions,
 /**
  * Record the macros of `unit`, the parse of a module's C file `source` (context_source), as they stand after its
  * headers (spec 2.4). `source` is parsed again with a batch of probes after it (probe_text), which types their
- * expansions: each record holds what the probes say (place_macros).
+ * expansions: each record holds what the probes say (place_macros), and puts the typedefs clang declares itself that
+ * the target has in the CLANG_OWN entry.
  */
 void HeaderReader::read_macros(CXIndex index, CXTranslationUnit unit, const std::string &source) {
     std::vector<CXCursor> cursors;  // the definitions, in the order the file makes them
@@ -2048,6 +2083,11 @@ void HeaderReader::read_macros(CXIndex index, CXTranslationUnit unit, const std:
     }
 
     place_macros(definitions, batch, probes);
+
+    // The typedefs clang declares itself that the target has, in every C file, visible where a list names them.
+    for (const auto &[name, type] : probes.clang_typedefs) {
+        _out->names.at(_headers + CLANG_OWN).typedefs[name] = CName{.type = type, .kind = CKind::Typedef};
+    }
 }
 
 /**
@@ -2520,8 +2560,9 @@ bool add_listed(Module &module, const Import &import) {
  * listed one from `file`, which also holds what the headers of the modules below brought first (spec 2.4); the C types
  * that use an unlisted name keep its meaning.
  *
- * @param file - every declaration of the module's C file, whichever header brought it.
- * @returns false after reporting a listed name that `file` lacks.
+ * @param file - every declaration of the module's C file: what its headers bring, whichever header brought it, the
+ *               `-D` flags' macros, the macros clang predefines and the typedefs clang declares itself.
+ * @returns false after reporting a listed name that `file` lacks, naming clang for a name of CLANG_TYPEDEFS.
  */
 bool drop_unlisted(const Module &module, CDeclarations &c, CDeclarations file) {
     std::unordered_set<std::string> listed;
@@ -2532,7 +2573,9 @@ bool drop_unlisted(const Module &module, CDeclarations &c, CDeclarations file) {
             listed.insert(name.name);
 
             if (!line.header.empty() && !file.has(name.name)) {
-                error(name.loc, "C header '" + line.header + "' has no declaration named '" + name.name + "'");
+                bool clang = std::ranges::find(CLANG_TYPEDEFS, name.name) != CLANG_TYPEDEFS.end();
+                error(name.loc, "C header '" + line.header + "' has no declaration named '" + name.name + "'" +
+                                    (clang ? ", and clang does not declare it for this build's target and flags" : ""));
                 ok = false;
             }
         }
@@ -2675,9 +2718,9 @@ bool HeaderReader::read_exports(Module &module) {
         }
     }
 
-    CDeclarations file;
+    CDeclarations file = _program.predefined_macros;
 
-    for (size_t i = 0; i < lines.size(); ++i) {
+    for (size_t i = 0; i < names.size(); ++i) {
         merge(file, names[i]);
     }
 
@@ -4153,10 +4196,14 @@ CFileDeclaration find_in_c_file(const Module &module, const std::string &key) {
         }
     }
 
-    // The command line's macros come before the headers, so a header's definition of the name is the one C reads.
+    // The command line's macros come before the headers, so a header's definition of the name is the one C reads;
+    // then clang's own typedefs, which a module sees only by listing them (spec 2.4).
     const CDeclarations &command_line = context->names[headers + COMMAND_LINE];
+    const CDeclarations &clang_own = context->names[headers + CLANG_OWN];
 
-    return command_line.has(key) ? CFileDeclaration{&command_line, nullptr} : CFileDeclaration{};
+    return command_line.has(key) ? CFileDeclaration{&command_line, nullptr}
+           : clang_own.has(key)  ? CFileDeclaration{&clang_own, nullptr}
+                                 : CFileDeclaration{};
 }
 
 TagInfo *c_tag_in(const Module &module, TagKind kind, const std::string &name) {

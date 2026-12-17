@@ -855,6 +855,8 @@ private:
                                        : declaration_in({&_module.c_visible, &_module.c_visible_hidden}, name, !as_type) !=
                                              nullptr;
         CFileDeclaration in_file = visible ? CFileDeclaration{} : find_in_c_file(_module, name);
+        // A `__` macro clang predefines is left to C unless a list names it, as a header's `__` name is (spec 2.4).
+        bool predefined = is_reserved_c_name(name) && _program.predefined_macros.macros.contains(name);
 
         if (visible && wrong_kind) {
             add_finding(path, as_type, NameProblem::WrongKind);
@@ -869,7 +871,7 @@ private:
             add_finding(path, as_type, right_kind ? NameProblem::NotVisible : NameProblem::WrongKind);
         } else if (Symbol *exported = in_file.entry == nullptr ? export_symbol(name) : nullptr) {
             bind_export_name(path, *exported, as_type);
-        } else if (in_file.entry == nullptr) {
+        } else if (in_file.entry == nullptr && !predefined) {
             add_finding(path, as_type, NameProblem::Unknown);
         } else {
             path.left_to_c = true;

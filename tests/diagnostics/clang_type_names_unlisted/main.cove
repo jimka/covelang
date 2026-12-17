@@ -1,0 +1,8 @@
+// A module with no 'import c' line cannot make clang's own typedefs visible, but reads them as type names and leaves
+// them to C (spec 2.4).
+int main(void) {
+    __NSConstantString *p = nullptr;
+    (void)p.nothing;
+
+    return 0;
+}

@@ -1,0 +1,3 @@
+main.cove:6:28: error: '.x' needs a struct or union, but the operand has type 'long' (spec 4.1)
+main.cove:7:24: error: '.x' needs a struct or union, but the operand has type 'int' (spec 4.1)
+main.cove:8:26: warning: Cove cannot tell the type of this operand, so '.x' is printed as written: '__SIZE_WIDTH__' starts with '__', a name C reserves, which Cove leaves to the C compiler unless an 'import c' line of the module lists it (C23 7.1.3) (spec 2.4)

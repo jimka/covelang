@@ -1,0 +1,5 @@
+import c "stdarg.h" { __int128_t };
+
+int main(void) {
+    return 0;
+}

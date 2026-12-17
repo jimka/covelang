@@ -1,0 +1,2 @@
+main.cove:3:23: error: C header 'stdarg.h' has no declaration named '__builtin_ms_va_list', and clang does not declare it for this build's target and flags
+main.cove:3:45: error: C header 'stdarg.h' has no declaration named '__x86_64__'

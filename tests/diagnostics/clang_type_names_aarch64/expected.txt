@@ -1,0 +1,3 @@
+main.cove:7:14: error: '__builtin_va_list' has no member named 'nothing'
+main.cove:9:13: warning: Cove cannot tell the type of this operand, so '.nothing' is printed as written: the C type '__SVInt8_t' is one Cove does not model (spec 2.4)
+main.cove:11:13: error: '.nothing' needs a struct or union, but the operand has type 'char *' (spec 4.1)

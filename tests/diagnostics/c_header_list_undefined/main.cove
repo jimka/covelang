@@ -1,0 +1,6 @@
+// A predefined macro that a -U flag removes is no name of the C file, so an 'import c' list cannot name it (spec 2.4).
+import c "stddef.h" { __CHAR_BIT__ };
+
+int main(void) {
+    return 0;
+}

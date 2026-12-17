@@ -1,0 +1,3 @@
+main.cove:7:14: error: '.nothing' needs a struct or union, but the operand has type 'void *' (spec 4.1)
+main.cove:9:13: warning: Cove cannot tell the type of this operand, so '.nothing' is printed as written: the C type '__rvv_int8m1_t' is one Cove does not model (spec 2.4)
+main.cove:10:5: error: '__builtin_ms_va_list' is not a declared type (spec 2.4)
