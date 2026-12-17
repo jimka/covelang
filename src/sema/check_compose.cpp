@@ -42,7 +42,8 @@ bool is_character(const SemType *type) {
 
 /** True for a struct, union, array or vector type, whose initializer list item needs braces of its own (spec 5.5). */
 bool is_aggregate(const SemType *type) {
-    return is_record(type) || type->kind == SemKind::Array || type->kind == SemKind::Vector;
+    return is_record(type) || type->kind == SemKind::Array || type->kind == SemKind::Vector ||
+           type->kind == SemKind::Matrix;
 }
 
 /**
@@ -287,6 +288,9 @@ InitFrame Checker::frame_for(const SemType *type, const TagInfo *instance) {
     if (type->kind == SemKind::Array) {
         frame.element = type->base;
         frame.count = type->length;
+    } else if (type->kind == SemKind::Matrix) {    // a matrix's columns, as an array of them (spec 7.17)
+        frame.element = type->base;
+        frame.count = type->lanes;
     } else if (is_record(type)) {
         frame.instance = type->tag->type_args.empty() ? instance : type->tag;
         frame.members = init_members(*type->tag);
@@ -510,6 +514,8 @@ bool Checker::enter_member(InitCursor &cursor, const std::string &name) {
  * the instance whose struct holds the object, for an anonymous member's list (frame_for).
  */
 void Checker::check_initializer_list(Initializer &list, const SemType *target, const TagInfo *instance) {
+    list.columns = target != nullptr && target->kind == SemKind::Matrix;
+
     if (target != nullptr && target->kind == SemKind::Vector) {
         check_vector_list(list, target);
 
@@ -636,11 +642,15 @@ const SemType *Checker::designated_type(InitItem &item, const SemType *target, D
 
         std::optional<uint64_t> index = constant_count(designator.index);
 
-        if (!index && current->kind == SemKind::Array && !out.lost) {
+        bool indexed = current->kind == SemKind::Array || current->kind == SemKind::Matrix;
+
+        if (!index && indexed && !out.lost) {
             out.lost = subject + " has an index Cove cannot compute";
         }
 
-        current = current->kind == SemKind::Array ? current->base : nullptr;
+        // A matrix the list's own braces do not open keeps its columns in its struct's array `c` (spec 7.17).
+        designator.composed_path = current != target && current->kind == SemKind::Matrix ? "c" : "";
+        current = indexed ? current->base : nullptr;
         recording = recording && record_index(index, out);
     }
 

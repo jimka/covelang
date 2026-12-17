@@ -82,13 +82,14 @@ bool is_lvalue(const Expr *expr) {
 namespace {
 
 /**
- * The qualifiers of the object `expr` designates, with those of each object it is a member or an array element of,
+ * The qualifiers of the object `expr` designates, with those of each object it is a member, element or column of,
  * which C gives the member or element too (C23 6.5.3.4, 6.7.4); the object a pointer points to is its pointee.
  */
 uint8_t object_quals(const Expr *expr) {
     expr = strip_parens(expr);
     bool through_array = expr->kind == ExprKind::Index || (expr->kind == ExprKind::Unary && expr->op == "*");
-    const Expr *array = through_array && expr->lhs->sem->kind == SemKind::Array ? expr->lhs
+    SemKind whole = through_array ? expr->lhs->sem->kind : SemKind::Unknown;  // a matrix's column is part of it (7.17)
+    const Expr *array = whole == SemKind::Array || whole == SemKind::Matrix ? expr->lhs
                         : expr->kind == ExprKind::Index && expr->rhs->sem->kind == SemKind::Array ? expr->rhs
                                                                                                   : nullptr;
 

@@ -1,0 +1,4 @@
+typedef float Real;
+typedef Real<4,4> Mat4;
+
+int main(void) { return 0; }

@@ -139,13 +139,14 @@ const SemType *head_type(const Module &module, const Type &type, TypeTable &type
     base = base != nullptr ? types.with_quals(base, type.quals) : nullptr;
     std::string problem;
 
-    // `impl float<4>`, `impl int32_t<4>`; `impl float<5>` says why it is no vector (spec 7.11).
+    // `impl float<4>`, `impl float<4,4>`; `impl float<5>` says why it is no vector (spec 7.11, 7.17).
     if (base != nullptr && !type.lanes.name.empty()) {
-        base = vector_type(types, base, type.lanes.name, problem);
+        base = type.columns.name.empty() ? vector_type(types, base, type.lanes.name, problem)
+                                         : matrix_type(types, base, type.columns.name, type.lanes.name, problem);
     }
 
     if (!problem.empty()) {
-        error(type.lanes.loc, problem);
+        error((type.columns.name.empty() ? type.lanes : type.columns).loc, problem);
     }
 
     return base;

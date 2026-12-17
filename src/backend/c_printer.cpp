@@ -5,6 +5,7 @@
 #include "backend/c_printer.h"
 
 #include <algorithm>
+#include <array>
 #include <utility>
 
 #include "backend/instances.h"
@@ -162,7 +163,7 @@ std::string arrow_object(const std::string &object, int auto_derefs) {
     return "(" + std::string(static_cast<size_t>(auto_derefs - 1), '*') + object + ")";
 }
 
-/** A designator: `.name`, with the composed fields of a promoted name before it (spec 5.5), or `[index]`. */
+/** A designator: `.name`, after a promoted name's composed fields (spec 5.5), or `[index]`, after a matrix's `.c`. */
 std::string designator_text(const Designator &designator) {
     if (designator.is_field) {
         const std::string &path = designator.composed_path;
@@ -170,13 +171,25 @@ std::string designator_text(const Designator &designator) {
         return line_mark(designator.field.loc) + "." + (path.empty() ? "" : path + ".") + designator.field.name;
     }
 
-    return line_mark(designator.index->loc) + "[" + expr_text(designator.index) + "]";
+    return line_mark(designator.index->loc) + (designator.composed_path.empty() ? "" : "." + designator.composed_path) +
+           "[" + expr_text(designator.index) + "]";
 }
 
 std::string chain_text(const Expr *chain, const std::string &prefix, const std::string &otherwise);
 
+/** True if `expr` has a matrix type (spec 7.17). */
+bool is_matrix(const Expr *expr) {
+    return expr != nullptr && expr->sem != nullptr && expr->sem->kind == SemKind::Matrix;
+}
+
+std::string matrix_text(const Expr *expr);
+
 /** Prefix operator text, keeping `- -x` from fusing into `--x` (and likewise for `+` and `&`). */
 std::string unary_text(const Expr *expr) {
+    if (expr->op != "&" && is_matrix(expr->lhs)) {
+        return matrix_text(expr);
+    }
+
     if (expr->op == "&" && expr->lhs->kind == ExprKind::Chain) {
         return chain_text(expr->lhs, "&", "nullptr");
     }
@@ -248,6 +261,68 @@ std::string comma_list(const std::vector<std::string> &texts) {
     }
 
     return out;
+}
+
+/**
+ * A matrix operation (spec 7.17): the assignments to its operands' temporaries, then its value read from the operands'
+ * columns. A product's column `k` sums each column `i` of the left matrix times element `i` of the right operand's
+ * column `k`, or of the vector; a vector times a matrix sums each row `i` of the matrix times lane `i` of the vector;
+ * any other operation joins the operands' column `k` by the operator, a scalar operand standing for every column. A
+ * matrix result is a compound literal of its struct.
+ */
+std::string matrix_text(const Expr *expr) {
+    const std::array<const Expr *, 2> operands{expr->lhs, expr->rhs};
+    std::array<std::string, 2> texts;
+    std::string prefix;
+
+    for (size_t level = 0; level < operands.size() && operands[level] != nullptr; level++) {
+        bool held = level < expr->temporary_types.size() && expr->temporary_types[level] != nullptr;
+        texts[level] = held ? temporary_name(expr, static_cast<int>(level)) : expr_text(operands[level]);
+        prefix += held ? texts[level] + " = " + expr_text(operands[level]) + ", " : "";
+    }
+
+    auto column = [&](size_t operand, size_t k) {
+        return is_matrix(operands[operand]) ? texts[operand] + ".c[" + std::to_string(k) + "]" : texts[operand];
+    };
+    // GLSL's row vector, `v * m`: row `i` of the matrix, lane `i` of each column, in a vector of the result's type.
+    auto row = [&](size_t i) {
+        std::vector<std::string> lanes;
+
+        for (size_t k = 0; k < expr->rhs->sem->lanes; k++) {
+            lanes.push_back(column(1, k) + "[" + std::to_string(i) + "]");
+        }
+
+        return "(" + active_instances().spelled_type(expr->sem) + "){ " + comma_list(lanes) + " }";
+    };
+    bool product = expr->op == "*" && is_matrix(expr->lhs) && expr->rhs != nullptr &&
+                   (is_matrix(expr->rhs) || expr->rhs->sem->kind == SemKind::Vector);
+    bool by_row = expr->op == "*" && is_matrix(expr->rhs) && expr->lhs->sem->kind == SemKind::Vector;
+    size_t count = is_matrix(expr) ? expr->sem->lanes : 1;
+    std::vector<std::string> columns;
+
+    for (size_t k = 0; k < count; k++) {
+        std::string text;
+
+        for (size_t i = 0; product && i < expr->lhs->sem->lanes; i++) {
+            text += (i == 0 ? "" : " + ") + column(0, i) + " * " + column(1, k) + "[" + std::to_string(i) + "]";
+        }
+
+        for (size_t i = 0; by_row && i < expr->lhs->sem->lanes; i++) {
+            text += (i == 0 ? "" : " + ") + row(i) + " * " + texts[0] + "[" + std::to_string(i) + "]";
+        }
+
+        if (!product && !by_row) {
+            text = expr->rhs == nullptr ? expr->op + column(0, k) : column(0, k) + " " + expr->op + " " + column(1, k);
+        }
+
+        columns.push_back(text);
+    }
+
+    std::string value = is_matrix(expr) ? "(" + active_instances().spelled_type(expr->sem) + "){ { " +
+                                              comma_list(columns) + " } }"
+                                        : columns.front();
+
+    return line_mark(expr->loc) + "(" + prefix + value + ")";
 }
 
 /** A vector expression's lanes as C element texts, and the assignment, empty if none, that must run before them. */
@@ -572,6 +647,10 @@ std::string vector_equality_text(const Expr *expr) {
 
 /** A binary operator: C's, or the call of the impl function of its operator trait for the operands' type (spec 8.8). */
 std::string binary_text(const Expr *expr) {
+    if (is_matrix(expr->lhs) || is_matrix(expr->rhs)) {
+        return matrix_text(expr);
+    }
+
     if (!expr->temporary_types.empty()) {
         return vector_equality_text(expr);
     }
@@ -800,13 +879,21 @@ std::string unqualified_base_text(const Type *base, int indent) {
     return "";
 }
 
-/** A base type as declaration specifiers; `float<4>` as C's vector type, its qualifiers outside (spec 7.11). */
+/**
+ * A base type as declaration specifiers; `float<4>` as C's vector type, `float<4,4>` as the prelude's struct, its
+ * qualifiers outside (spec 7.11, 7.17).
+ */
 std::string base_type_text(const Type *base, int indent) {
     std::string quals = qualifiers_text(base->quals);
     std::string text = unqualified_base_text(base, indent);
 
     if (base->kind == TypeKind::Inferred) {
         return quals.empty() ? "" : quals.substr(0, quals.size() - 1);
+    }
+
+    if (!base->columns.name.empty()) {
+        return quals +
+               matrix_spelling(base->builtin, decimal_count(base->columns.name), decimal_count(base->lanes.name));
     }
 
     return quals + (base->lanes.name.empty() ? text : vector_spelling(text, decimal_count(base->lanes.name)));
@@ -1018,8 +1105,8 @@ std::string unconverted_text(const Expr *expr) {
         return expr_text(expr->lhs) + ", " + expr_text(expr->rhs);
     case ExprKind::Call:
         return call_text(expr);
-    case ExprKind::Index:
-        return expr_text(expr->lhs) + mark + "[" + expr_text(expr->rhs) + "]";
+    case ExprKind::Index:  // a matrix's column is in its struct's array `c` (spec 7.17)
+        return expr_text(expr->lhs) + (is_matrix(expr->lhs) ? ".c" : "") + mark + "[" + expr_text(expr->rhs) + "]";
     case ExprKind::Member:
         return member_text(expr);
     case ExprKind::Cast:
@@ -1089,7 +1176,7 @@ std::string initializer_text(const Initializer *init) {
                                                   : expr_text(value);
     }
 
-    std::string out = "{";
+    std::string out = init->columns ? "{{" : "{";    // a matrix's columns are in its struct's array (spec 7.17)
     std::string prefixes;    // the assignments to spread items' temporaries, before the list (spec 7.11)
     bool spread = false;
 
@@ -1117,7 +1204,7 @@ std::string initializer_text(const Initializer *init) {
     // C leaves the order of a list's items unspecified (C23 6.7.11), so temporaries are assigned before it, and a
     // spread list inside a macro's argument is one expression in parentheses (C23 6.10.5).
     if (prefixes.empty() && !(spread && active_instances().in_macro_argument)) {
-        return out + "}";
+        return out + (init->columns ? "}}" : "}");
     }
 
     return "(" + prefixes + "(" + active_instances().spelled_type(init->spread_type) + ")" + out + "})";

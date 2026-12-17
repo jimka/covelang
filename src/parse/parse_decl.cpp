@@ -865,15 +865,30 @@ void Parser::parse_decl_specifiers(DeclGroup &spec, DeclContext ctx, bool force_
 
     explicit_type->quals |= quals;
 
-    // `float<4>`, `unsigned char<16>`, `Real<2>`: a vector of the built-in or named type (spec 7.11).
+    // `float<4>`, `unsigned char<16>`, `Real<2>`: a vector of the built-in or named type (spec 7.11); `float<3,4>`: a
+    // matrix of 3 columns of `float<4>`, whose element type is a keyword (7.17).
     if (at("<") && (explicit_type->kind == TypeKind::Builtin || explicit_type->kind == TypeKind::Named)) {
-        advance();
+        auto count = [this] {
+            if (peek().kind != TokenKind::Number) {
+                fail_here(std::string(LANE_COUNT_RULE));
+            }
 
-        if (peek().kind != TokenKind::Number) {
-            fail_here(std::string(LANE_COUNT_RULE));
+            return Ident{std::string(peek().text), advance().loc};
+        };
+
+        advance();
+        explicit_type->lanes = count();
+
+        if (accept(",")) {
+            if (explicit_type->kind != TypeKind::Builtin) {
+                fatal(explicit_type->loc, "a matrix's elements are written 'float' or 'double', as in 'float<4,4>'; "
+                                          "a typedef names the whole matrix: 'typedef float<4,4> Mat4;' (spec 7.17)");
+            }
+
+            explicit_type->columns = explicit_type->lanes;
+            explicit_type->lanes = count();
         }
 
-        explicit_type->lanes = Ident{std::string(peek().text), advance().loc};
         close_angle();
     }
 

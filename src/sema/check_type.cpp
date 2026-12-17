@@ -35,19 +35,36 @@ const SemType *Checker::lower_type(Type *type) {
         return _types.function(lower_type(type->base), std::move(params), type->variadic);
     }
 
-    return type->lanes.name.empty() ? lower_base(type) : lower_vector(type);
-}
+    const SemType *lowered = type->lanes.name.empty() ? lower_base(type) : lower_vector(type);
 
-/** Lower `float<4>`, a vector of the base `type` names (spec 7.11); unknown after reporting why it cannot be one. */
-const SemType *Checker::lower_vector(Type *type) {
-    std::string problem;
-    const SemType *vector = vector_type(_types, lower_base(type), type->lanes.name, problem);
+    // Where `_Atomic` is written, not again at each use of a typedef that has it (spec 7.17).
+    if (lowered->kind == SemKind::Matrix &&
+        ((type->quals & QUAL_ATOMIC) != 0 || type->kind == TypeKind::AtomicSpecifier)) {
+        error(type->loc, "a matrix cannot be '_Atomic': C would load and store it through libatomic, which takes a "
+                         "hidden lock for any matrix over 16 bytes; guard it with a mutex instead (spec 7.17)");
 
-    if (vector == nullptr) {
-        error(type->lanes.loc, problem);
+        return _types.unknown();
     }
 
-    return vector != nullptr ? vector : _types.unknown();
+    return lowered;
+}
+
+/**
+ * Lower `float<4>`, a vector of the base `type` names (spec 7.11), or `float<3,4>`, a matrix of such column vectors
+ * (7.17); unknown after reporting why it cannot be one, at its first count.
+ */
+const SemType *Checker::lower_vector(Type *type) {
+    std::string problem;
+    const SemType *lane = lower_base(type);
+    const SemType *made = type->columns.name.empty()
+                              ? vector_type(_types, lane, type->lanes.name, problem)
+                              : matrix_type(_types, lane, type->columns.name, type->lanes.name, problem);
+
+    if (made == nullptr) {
+        error((type->columns.name.empty() ? type->lanes : type->columns).loc, problem);
+    }
+
+    return made != nullptr ? made : _types.unknown();
 }
 
 /** Lower a base type (builtin, typedef name, tag, `typeof`, `_Atomic(T)`), applying its qualifiers. */

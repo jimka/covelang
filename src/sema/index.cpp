@@ -598,9 +598,10 @@ private:
                  owner_of(field));
         }
 
-        // Only a struct, union, built-in, vector or pointer type has impls (spec 3.8), as the checker asks for them.
+        // Only a struct, union, built-in, vector, matrix or pointer type has impls (spec 3.8), as the checker asks.
         bool has_impls = type->kind == SemKind::Tag || type->kind == SemKind::Builtin ||
-                         type->kind == SemKind::Vector || type->kind == SemKind::Pointer;
+                         type->kind == SemKind::Vector || type->kind == SemKind::Matrix ||
+                         type->kind == SemKind::Pointer;
         const Symbol *own = has_impls ? impl_type_symbol(_program.impls, type) : nullptr;
         const Symbol *generic = instance ? tag->sym : nullptr;
 

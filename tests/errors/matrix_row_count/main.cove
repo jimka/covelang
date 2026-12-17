@@ -1,0 +1,4 @@
+enum { N = 4 };
+typedef float<4, N> Mat4;
+
+int main(void) { return 0; }

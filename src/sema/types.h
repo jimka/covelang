@@ -22,9 +22,15 @@ namespace cove {
 
 /**
  * `Param` is a type parameter of the enclosing generic declaration, opaque inside its body (spec 8.4). `Vector` is a
- * vector of `lanes` lanes of `base` (spec 7.11).
+ * vector of `lanes` lanes of `base` (spec 7.11). `Matrix` is `lanes` columns of the vector `base` (spec 7.17).
  */
-enum class SemKind : uint8_t { Unknown, Builtin, Nullptr, Pointer, Array, Function, Tag, Results, Param, Vector };
+enum class SemKind : uint8_t {
+    Unknown, Builtin, Nullptr, Pointer, Array, Function, Tag, Results, Param, Vector, Matrix
+};
+
+/** The fewest and the most columns, and rows, a matrix has: GLSL's mat2 to mat4 (spec 7.17). */
+constexpr long long MIN_MATRIX_COUNT = 2;
+constexpr long long MAX_MATRIX_COUNT = 4;
 
 struct TagInfo;
 
@@ -40,6 +46,7 @@ struct SemType {
     std::vector<const SemType *> results;    // Results: the element types (spec 6.2)
     const TypeParam *param = nullptr;        // Param
     uint8_t lanes = 0;                       // Vector: the lane count as written, 3 included; `base` is the lane type
+                                             // Matrix: the column count, `base` the column vector
     uint32_t bits = 0;                       // Builtin BitInt and UnsignedBitInt: the N of `_BitInt(N)` (C23 6.2.5)
     std::string spelling;                    // Unknown: the C type a declaration gives, as libclang spells it, or empty
     bool scalar = false;                     // Unknown with a spelling: libclang reads it as a scalar type (C23 6.2.5)
@@ -170,6 +177,9 @@ public:
     /** A vector of `lanes` lanes of `lane`, an unqualified builtin that valid_vector accepts (spec 7.11). */
     const SemType *vector(const SemType *lane, uint8_t lanes);
 
+    /** A matrix of `columns` columns of the vector `column`, whose lanes are a `float` or `double` (spec 7.17). */
+    const SemType *matrix(const SemType *column, uint8_t columns);
+
     /** The lane mask `<` gives on `vector`: the signed integer vector of its lane width and count (spec 7.11). */
     const SemType *lane_mask(const SemType *vector);
 
@@ -258,8 +268,11 @@ private:
     std::map<std::pair<TagKind, std::string>, TagInfo *> _c_tags;
 };
 
-/** The C every generated translation unit starts with, through `cove_types.h` (spec 7.4). */
-extern const std::string_view C_PRELUDE;
+/**
+ * The C every generated translation unit starts with, through `cove_types.h` (spec 7.4): the 128-bit integer typedefs
+ * and each matrix's struct (spec 7.10, 7.17).
+ */
+const std::string &c_prelude();
 
 /**
  * How a type is shown in diagnostics: `int`, `const char *`, `char[]`, `int (void)`, `struct Node`, an unknown type's
@@ -404,6 +417,16 @@ long long decimal_count(const std::string &text);
  * frontend cannot see `lane`; null, with `problem` set to the message, when the lane type or count is not allowed.
  */
 const SemType *vector_type(TypeTable &types, const SemType *lane, const std::string &lanes, std::string &problem);
+
+/** The C name of the prelude's struct for a matrix: `cove_float_x3x4__` for `float<3,4>` (spec 7.17). */
+std::string matrix_spelling(BuiltinKind element, long long columns, long long rows);
+
+/**
+ * The matrix of `columns` columns of `rows` lanes of `element`, the counts as written (spec 7.17), qualified as
+ * `element` is; null, with `problem` set to the message, when the element type or a count is not allowed.
+ */
+const SemType *matrix_type(TypeTable &types, const SemType *element, const std::string &columns,
+                           const std::string &rows, std::string &problem);
 
 /**
  * The type a typedef with vector attribute `attr` declares over `lane` (spec 7.11): vector_type for the lanes its bytes

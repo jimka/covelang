@@ -293,9 +293,10 @@ struct Param {
     const Expr *default_arg = nullptr;
 };
 
-/** The rule a vector's lane count breaks: the parser reports it for no number, the checker for another (7.11). */
+/** The rule a vector's or matrix's counts break: the parser reports no number, the checker another (7.11, 7.17). */
 inline constexpr std::string_view LANE_COUNT_RULE =
-    "a vector's lane count is a decimal integer literal, as in 'float<4>' (spec 7.11)";
+    "a vector's lane count and a matrix's counts are decimal integer literals, as in 'float<4>' and 'float<3,4>' "
+    "(spec 7.11, 7.17)";
 
 /**
  * A type as written.
@@ -309,8 +310,14 @@ struct Type {
     uint8_t quals = 0;
     Attributes attrs;
 
-    /** A base kind: the lane count `4` of `float<4>`, which makes a vector of this type, and its place (spec 7.11). */
+    /**
+     * A base kind: the lane count `4` of `float<4>`, which makes a vector of this type, or the row count `4` of
+     * `float<3,4>`, the lanes of its columns, and its place (spec 7.11).
+     */
     Ident lanes;
+
+    /** A base kind: the column count `3` of `float<3,4>`, a matrix of 3 columns of `float<4>`; empty if none (7.17). */
+    Ident columns;
 
     // Builtin
     BuiltinKind builtin = BuiltinKind::Int;
@@ -607,7 +614,10 @@ struct Designator {
     Ident field;
     Expr *index = nullptr;
 
-    /** Type checking: for a promoted field designator, the composed fields before it, dotted: `outer.base` (5.5). */
+    /**
+     * Type checking: for a promoted field designator, the composed fields before it, dotted: `outer.base` (5.5); for an
+     * index into a matrix the list's own braces do not open, `c`, the array of its columns (7.17).
+     */
     std::string composed_path;
 
     /** Type checking: for a field designator, the field it names, for cove check --index; else null. */
@@ -628,6 +638,9 @@ struct Initializer {
 
     /** Type checking: for a brace list of a vector that spreads a vector item, that vector type, unqualified (7.11). */
     const SemType *spread_type = nullptr;
+
+    /** Type checking: a brace list of a matrix, whose columns C holds in its struct's array member `c` (7.17). */
+    bool columns = false;
 
     /** The offset after its last byte, its `}` for a list, for the text a fix shows (spec 5.5). */
     uint32_t end = 0;
@@ -687,8 +700,11 @@ constexpr std::string_view SWIZZLE_LETTERS = "xyzw";
 
 /** The levels of Expr::temporary_types, a vector operation's and those of Ord's compare on a T (spec 7.11, 8.8). */
 enum VectorTemporary : uint8_t {
-    VALUE_TEMPORARY = 0,    // a `==` or `!=`'s lane mask, a swizzle's object or write's value, compare's receiver
-    ADDRESS_TEMPORARY = 1,  // the address of the object a swizzle write stores into, compare's argument
+    // a `==` or `!=`'s lane mask, a swizzle's object or write's value, compare's receiver, a matrix operation's left or
+    // only operand
+    VALUE_TEMPORARY = 0,
+    // the address of the object a swizzle write stores into, compare's argument, a matrix operation's right operand
+    ADDRESS_TEMPORARY = 1,
     SPREAD_TEMPORARY = 2,   // a vector item of a brace list, spread into lanes
 };
 

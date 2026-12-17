@@ -3952,7 +3952,7 @@ const MacroAnswer &HeaderReader::ask(const Module &module, const std::string &sn
     }
 
     // The prelude ends the precompiled preamble, which every question of the context reuses.
-    std::string source = context_source(lines) + std::string(C_PRELUDE) + "\n#line 1 \"" +
+    std::string source = context_source(lines) + c_prelude() + "\n#line 1 \"" +
                          std::string(QUESTION_FILE) + "\"\n" + snippet;
     CXTranslationUnit unit = question_unit(key, source, warnings);
     _question_tags = cove_tags;
