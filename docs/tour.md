@@ -677,6 +677,16 @@ Vec4 s = v * 2 + h;          // lane by lane; the 2 applies to each lane
 bool same = h == v;          // one bool: every lane equal
 ```
 
+- **Matrix types:** `float<4,4>` is four columns of `float<4>`, as GLSL's `mat4`. `*` multiplies matrices and a matrix by a vector, and `v * m` is GLSL's row-vector product. `m[3]` is a column, with its swizzles, and `m[3][0]` an element; the rules are in [spec 7.17](spec/7-17-matrix-types.md).
+
+```cove
+typedef float<4,4> Mat4;
+Mat4 model = { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, 0, 1 } };   // columns, in order
+model[3].xyz = (float<3>){ 4, 5, 6 };    // the translation column
+float<4> p = model * v;
+float<4> q = v * model;                  // lane c is dot(v, model[c])
+```
+
 - **Calling Cove from C:** every module gets a generated C header; [From C to Cove](from-c.md#calling-cove-from-c) shows how C calls it, and how `[[export]]` gives a function a C name of your choice.
 - **Porting C code:** most C pastes in unchanged; [From C to Cove](from-c.md#c-that-cove-rejects) lists the exceptions.
 

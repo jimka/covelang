@@ -39,6 +39,7 @@ Each feature's section is a page of its own, listed here by topic. The principle
     - [Arrays as slices](rationale/arrays-as-slices.md)
     - [128-bit integers](rationale/128-bit-integers.md)
     - [Vector types](rationale/vector-types.md)
+    - [Matrix types](rationale/matrix-types.md)
 - [Generics](rationale/generics.md)
 - Supported C and syntax changes
     - [Supported C](rationale/supported-c.md)
