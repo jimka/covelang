@@ -172,6 +172,8 @@ size_t pool__total(const struct pool__Pool__int__unsigned_int *small,
 
 A generic function's defaults work alike, so `arena.ref<Item>(p)` gives the 32-bit link and `arena.ref<Item, uint64_t>(p)` the 64-bit one. The common case keeps its short name, and each type still has one name.
 
+The two widths are two types, and a default makes it easy to name the other one by mistake: inside `impl<T, I> Pool<T, I>`, `Pool<T>` is the 32-bit pool, not `Self`. C only warns when a pointer to one is converted to a pointer to the other, so Cove reports that conversion as an error at the value, naming both instances.
+
 **Cost.** None at run time beyond the copies themselves. Each list of type arguments is one more function or struct in the C, as if written by hand. Defaults are filled in while compiling, so `Pool<int>` costs what `Pool<int, uint32_t>` costs. A function's copy is compiled once in each module that uses it. A new instance struct is defined in the files that spell it, so only the modules that use it compile again. The address of a copy can differ between modules.
 
 A function passed to an `inline` parameter adds, in each module that passes it, a copy of the generic and a copy of each generic that the copy passes it on to. A variable passed there calls the shared copy, through the pointer. The check of what bodies need adds nothing at run time. After every body is checked, Cove walks each use whose arguments are concrete once through the copies it makes. A bound's `compare` in the copy for a built-in type reads its two values into temporaries, which the C compiler removes.
