@@ -53,7 +53,7 @@ std::string canonical_attribute_name(std::string_view name) {
     return std::string(wrapped ? name.substr(2, name.size() - 4) : name);
 }
 
-std::string_view builtin_spelling(BuiltinKind kind) {
+std::string_view builtin_spelling(BuiltinKind kind, Spelling spelling) {
     switch (kind) {
     case BuiltinKind::Void:
         return "void";
@@ -92,15 +92,15 @@ std::string_view builtin_spelling(BuiltinKind kind) {
     case BuiltinKind::LongDouble:
         return "long double";
     case BuiltinKind::FloatComplex:
-        return "float _Complex";
+        return spelling == Spelling::C ? "float _Complex" : "float complex";
     case BuiltinKind::DoubleComplex:
-        return "double _Complex";
+        return spelling == Spelling::C ? "double _Complex" : "double complex";
     case BuiltinKind::LongDoubleComplex:
-        return "long double _Complex";
+        return spelling == Spelling::C ? "long double _Complex" : "long double complex";
     case BuiltinKind::BitInt:
-        return "_BitInt";
+        return spelling == Spelling::C ? "_BitInt" : "bitint";
     case BuiltinKind::UnsignedBitInt:
-        return "unsigned _BitInt";
+        return spelling == Spelling::C ? "unsigned _BitInt" : "unsigned bitint";
     }
 
     return "int";
@@ -176,12 +176,12 @@ std::vector<Expr *> comma_operands(Expr *expr) {
     return operands;
 }
 
-std::string qualifiers_text(uint8_t quals) {
+std::string qualifiers_text(uint8_t quals, Spelling spelling) {
     std::string out;
     out += (quals & QUAL_CONST) != 0 ? "const " : "";
     out += (quals & QUAL_VOLATILE) != 0 ? "volatile " : "";
     out += (quals & QUAL_RESTRICT) != 0 ? "restrict " : "";
-    out += (quals & QUAL_ATOMIC) != 0 ? "_Atomic " : "";
+    out += (quals & QUAL_ATOMIC) != 0 ? (spelling == Spelling::C ? "_Atomic " : "atomic ") : "";
 
     return out;
 }

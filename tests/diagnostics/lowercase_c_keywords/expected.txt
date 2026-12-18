@@ -1,0 +1,9 @@
+main.cove:19:13: error: '.x' needs a struct or union, but the operand has type 'atomic int *' (spec 4.1)
+main.cove:20:12: error: '.x' needs a struct or union, but the operand has type 'int *atomic' (spec 4.1)
+main.cove:21:17: error: '.x' needs a struct or union, but the operand has type 'int *atomic' (spec 4.1)
+main.cove:22:11: error: '.x' needs a struct or union, but the operand has type 'const atomic int' (spec 4.1)
+main.cove:23:7: error: '.x' needs a struct or union, but the operand has type 'double complex' (spec 4.1)
+main.cove:24:7: error: '.x' needs a struct or union, but the operand has type 'long double complex' (spec 4.1)
+main.cove:25:7: error: '.x' needs a struct or union, but the operand has type 'bitint(24)' (spec 4.1)
+main.cove:26:7: error: '.x' needs a struct or union, but the operand has type 'unsigned bitint(7)' (spec 4.1)
+main.cove:27:9: error: 'struct Box<bitint(24)>' has no member named 'x'

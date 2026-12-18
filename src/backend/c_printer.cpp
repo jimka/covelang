@@ -301,7 +301,7 @@ std::string paired_text(const Expr *expr, const std::array<std::string, 2> &text
         return "__builtin_shufflevector(" + x + ", " + y + ", " + comma_list(lanes) + ")";
     };
     auto left = [&](int i) { return texts[0] + ".c[" + std::to_string(i) + "]"; };
-    std::string lane_type(builtin_spelling(element));
+    std::string lane_type(builtin_spelling(element, Spelling::C));
     std::string paired;
 
     if (by_matrix) {
@@ -953,7 +953,7 @@ std::string unqualified_base_text(const Type *base, int indent) {
     case TypeKind::Builtin: {
         std::string width = base->bitint_width != nullptr ? "(" + expr_text(base->bitint_width) + ")" : "";
 
-        return std::string(builtin_spelling(base->builtin)) + width;
+        return std::string(builtin_spelling(base->builtin, Spelling::C)) + width;
     }
     case TypeKind::Named:
         return name_text(base->name, true);
@@ -984,7 +984,7 @@ std::string unqualified_base_text(const Type *base, int indent) {
  * qualifiers outside (spec 7.11, 7.17).
  */
 std::string base_type_text(const Type *base, int indent) {
-    std::string quals = qualifiers_text(base->quals);
+    std::string quals = qualifiers_text(base->quals, Spelling::C);
     std::string text = unqualified_base_text(base, indent);
 
     if (base->kind == TypeKind::Inferred) {
@@ -1009,14 +1009,14 @@ std::string declarator_text(const Type *type, const std::string &inner) {
     switch (type->kind) {
     case TypeKind::Pointer: {
         std::string attrs = attributes_text(type->attrs);
-        std::string text = "*" + (attrs.empty() ? "" : attrs + " ") + qualifiers_text(type->quals) + inner;
+        std::string text = "*" + (attrs.empty() ? "" : attrs + " ") + qualifiers_text(type->quals, Spelling::C) + inner;
         bool needs_parens = type->base->kind == TypeKind::Array || type->base->kind == TypeKind::Function;
 
         return declarator_text(type->base, needs_parens ? "(" + text + ")" : text);
     }
     case TypeKind::Array: {
         std::string size = type->array_size != nullptr ? expr_text(type->array_size) : "";
-        std::string prefix = (type->array_static ? "static " : "") + qualifiers_text(type->array_quals);
+        std::string prefix = (type->array_static ? "static " : "") + qualifiers_text(type->array_quals, Spelling::C);
 
         return declarator_text(type->base, inner + "[" + prefix + size + "]");
     }
@@ -1049,8 +1049,8 @@ std::string type_text(const Type *type, const std::string &name) {
 
 std::string typedef_ahead_text(const DeclGroup &group) {
     const TagDecl *tag = group.defined_tag();  // has no name, as Cove takes no typedef of a named definition (7.2)
-    std::string type = tag != nullptr ? qualifiers_text(group.base->quals) + std::string(tag_keyword(tag->kind)) + " " +
-                                            tag_name_text(tag)
+    std::string type = tag != nullptr ? qualifiers_text(group.base->quals, Spelling::C) +
+                                            std::string(tag_keyword(tag->kind)) + " " + tag_name_text(tag)
                                       : base_type_text(group.base, 0);
 
     return storage_text(group, false) + type + " " + named_declarator_text(*group.decls.front()) + ";";
@@ -1128,7 +1128,7 @@ std::string function_base_text(const Decl &function) {
     const Type *base = function.group->base;
 
     if (base->kind == TypeKind::Results) {
-        return qualifiers_text(base->quals) + results_struct_type(function);
+        return qualifiers_text(base->quals, Spelling::C) + results_struct_type(function);
     }
 
     // In a copy, a result `T` whose argument is qualified (`const Point`) would have a qualified return type, which C

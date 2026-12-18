@@ -36,7 +36,7 @@ main.cove:169:48: error: argument 2 of 'same' is the constant 500, which its [[e
 main.cove:171:48: error: argument 2 of 'same' is the constant 300, which its [[exact]] parameter of type 'unsigned char' does not hold exactly on every 64-bit target (spec 7.13)
 main.cove:172:49: error: argument 2 of 'same' is the constant 300, which its [[exact]] parameter of type 'unsigned char' does not hold exactly on every 64-bit target (spec 7.13)
 main.cove:175:41: error: argument 2 of 'same' is the constant 300, which its [[exact]] parameter of type 'unsigned char' does not hold exactly on every 64-bit target (spec 7.13)
-main.cove:179:48: error: cannot tell whether argument 1 of 'take_int' converts to its [[exact]] parameter, since Cove does not know the argument's value, which depends on what Cove does not evaluate; cast the argument to the type it should have (spec 7.13)
+main.cove:179:47: error: cannot tell whether argument 1 of 'take_int' converts to its [[exact]] parameter, since Cove does not know the argument's value, which depends on what Cove does not evaluate; cast the argument to the type it should have (spec 7.13)
 main.cove:182:27: error: argument 2 of 'same' has type 'long double', and its [[exact]] parameter of type 'double' takes no conversion (spec 7.13)
 main.cove:183:27: error: argument 2 of 'same' has type 'long double', and its [[exact]] parameter of type 'double' takes no conversion (spec 7.13)
 main.cove:186:14: error: argument 1 of 'take_int' is the constant 3000000000, which its [[exact]] parameter of type 'int' does not hold exactly on every 64-bit target (spec 7.13)

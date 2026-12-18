@@ -13,31 +13,31 @@ bool less<T: ops::Ord>(T a, T b) {
 }
 
 int main(void) {
-    _BitInt(24) a = 1;
+    bitint(24) a = 1;
     (a + 1).x;
-    unsigned _BitInt(64) u = 1;
+    unsigned bitint(64) u = 1;
     long l = 1;
     (u + l).x;
-    _BitInt(128) w = 1;
+    bitint(128) w = 1;
     (w * 2ul).x;
-    _BitInt(8) s = 1;
+    bitint(8) s = 1;
     (s + s).x;
     bits_get().x;
     (bits_limit + 1).x;
     bits_limit.x;
-    double _Complex z = z_get();
+    double complex z = z_get();
     (z * 2.0f).x;
     I.x;
     cabs(z).x;
-    Box<_BitInt(24)> box;
+    Box<bitint(24)> box;
     int n = 3;
-    _BitInt(n) bad;
-    _BitInt(1) one;
-    (void)less<double _Complex>(z, z);
+    bitint(n) bad;
+    bitint(1) one;
+    (void)less<double complex>(z, z);
     return 0;
 }
 
 // A type declared below, read once the declarations are collected, gets the width rule's error (spec 2.3).
-_BitInt(sizeof(Later)) sized;
+bitint(sizeof(Later)) sized;
 
 struct Later { int v; }

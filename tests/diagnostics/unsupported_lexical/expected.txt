@@ -22,3 +22,6 @@ main.cove:20:11: error: 'u8'\u00e9'' needs several UTF-8 code units, and a 'u8' 
 main.cove:22:9: error: '_Generic' is not Cove: the type it selects on is known where it is written; call the function for that type, or a generic function, as 'max<T>(…)' (spec 7.1, 8)
 main.cove:23:1: error: '__attribute__' is not Cove: write the attribute as C23 does, as '[[gnu::cold]]' for '__attribute__((cold))' (spec 7.1)
 main.cove:24:1: error: '__typeof__' is GCC's spelling, which Cove does not take: write 'typeof' (spec 7.1)
+main.cove:25:1: error: '_Atomic' is C's spelling, which Cove does not take: write 'atomic' (spec 7.1)
+main.cove:26:8: error: '_Complex' is C's spelling, which Cove does not take: write 'complex' (spec 7.1)
+main.cove:27:10: error: '_BitInt' is C's spelling, which Cove does not take: write 'bitint' (spec 7.1)

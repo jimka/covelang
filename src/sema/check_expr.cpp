@@ -444,7 +444,7 @@ void Checker::note_slice_refusal(const Expr *value, const SemType *element, cons
 void Checker::note_slice_type(const SemType *type, const SemType *element, const Loc &loc) {
     if (type->kind == SemKind::Array || slice_element(type) != nullptr) {
         note(loc, "an array or slice converts only to a slice of its own element type, to which qualifiers such as "
-                  "'const' may be added, but not '_Atomic' (spec 7.14)");
+                  "'const' may be added, but not 'atomic' (spec 7.14)");
     } else if (is_pointer(type)) {
         note(loc, "a pointer has no length, and neither has a parameter declared as an array, which C makes a "
                   "pointer; write the slice with its length: '(Slice<" + describe_type(element) + ">){ p, n }' "
@@ -938,9 +938,9 @@ const SemType *Checker::generic_function_type(NamePath &path) {
 /**
  * The type of an integer literal (C23 6.4.4.2): the first of `int`, `unsigned int`, `long`, `unsigned long`, `long
  * long` and `unsigned long long` that holds its value, skipping those of lower rank than its `l` or `ll` suffix, the
- * signed ones for a `u` suffix, and the unsigned ones for a decimal literal without `u`; a `_BitInt` literal's least
+ * signed ones for a `u` suffix, and the unsigned ones for a decimal literal without `u`; a `bitint` literal's least
  * width. Unknown, with the reason, for one no standard type holds, whose type the implementation chooses, and a
- * `_BitInt` literal beyond 64 bits.
+ * `bitint` literal beyond 64 bits.
  */
 const SemType *Checker::integer_literal_type(const std::string &text) {
     std::string lower = lowercase(text);
@@ -953,7 +953,7 @@ const SemType *Checker::integer_literal_type(const std::string &text) {
         auto width = static_cast<uint32_t>(std::bit_width(value.value_or(0)));
 
         return value.has_value() ? _types.bit_int(is_unsigned, is_unsigned ? std::max(width, 1U) : std::max(width + 1, 2U))
-                                 : _types.untold("Cove does not evaluate '" + text + "', a _BitInt literal beyond 64 bits");
+                                 : _types.untold("Cove does not evaluate '" + text + "', a bitint literal beyond 64 bits");
     }
 
     size_t end = lower.size();

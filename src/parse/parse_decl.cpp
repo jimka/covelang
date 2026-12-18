@@ -45,7 +45,7 @@ constexpr uint64_t MAX_COUNT = 3;
 constexpr std::array<std::pair<std::string_view, uint64_t>, 15> SPECIFIER_WEIGHTS = {{
     {"void", VOID},         {"bool", BOOL},         {"char", CHAR},          {"short", SHORT},
     {"int", INT},           {"long", LONG},         {"float", FLOAT},        {"double", DOUBLE},
-    {"signed", SIGNED},     {"unsigned", UNSIGNED}, {"_Complex", COMPLEX},   {"_BitInt", BITINT},
+    {"signed", SIGNED},     {"unsigned", UNSIGNED}, {"complex", COMPLEX},    {"bitint", BITINT},
     {"__int128", INT128},   {"int128_t", INT128_T}, {"uint128_t", UINT128_T},
 }};
 
@@ -145,7 +145,7 @@ uint8_t qualifier_bit(const Token &tok) {
         return QUAL_RESTRICT;
     }
 
-    return tok.is("_Atomic") ? QUAL_ATOMIC : 0;
+    return tok.is("atomic") ? QUAL_ATOMIC : 0;
 }
 
 TagKind tag_kind_of(std::string_view keyword) {
@@ -811,7 +811,7 @@ void Parser::parse_decl_specifiers(DeclGroup &spec, DeclContext ctx, bool force_
     spec.loc = peek().loc;
     uint64_t specifiers = 0;
     Type *explicit_type = nullptr;
-    Type *bitint = nullptr;  // the type `_BitInt(N)` gives, made at the keyword for its width (parse_bitint_width)
+    Type *bitint = nullptr;  // the type `bitint(N)` gives, made at the keyword for its width (parse_bitint_width)
     uint8_t quals = 0;
 
     while (true) {
@@ -824,12 +824,12 @@ void Parser::parse_decl_specifiers(DeclGroup &spec, DeclContext ctx, bool force_
                                                                                     : AttributePlace::Other));
         } else if (parse_storage_or_function_specifier(spec)) {
             continue;
-        } else if (qual != 0 && !(at("_Atomic") && at("(", 1))) {
+        } else if (qual != 0 && !(at("atomic") && at("(", 1))) {
             quals |= qual;
             advance();
         } else if (at("alignas")) {
             parse_alignment_specifier(spec, ctx);
-        } else if (explicit_type == nullptr && at("_BitInt")) {
+        } else if (explicit_type == nullptr && at("bitint")) {
             bitint = _ast.make<Type>(TypeKind::Builtin, spec.loc);
             parse_bitint_width(bitint);
             specifiers = add_specifier(specifiers, BITINT);
@@ -863,7 +863,7 @@ void Parser::parse_decl_specifiers(DeclGroup &spec, DeclContext ctx, bool force_
         bool real = (specifiers & ((FLOAT + DOUBLE) * MAX_COUNT)) != 0;
 
         if (!kind && complex && !real && specifiers != COMPLEX) {
-            error(spec.loc, "a complex integer type is GCC's, not Cove's: use 'double _Complex', or a struct of two "
+            error(spec.loc, "a complex integer type is GCC's, not Cove's: use 'double complex', or a struct of two "
                             "integers (spec 7.1)");
             kind = BuiltinKind::DoubleComplex;
         }
@@ -1055,12 +1055,12 @@ void Parser::parse_alignment_specifier(DeclGroup &spec, DeclContext ctx) {
     expect(")", "to close alignas");
 }
 
-/** Parse `_BitInt(N)`'s width into `type`, the builtin type it gives. */
+/** Parse `bitint(N)`'s width into `type`, the builtin type it gives. */
 void Parser::parse_bitint_width(Type *type) {
     advance();
-    expect("(", "after _BitInt");
-    parse_or_defer(")", "to close _BitInt", false, [type](Parser &p) { type->bitint_width = p.parse_conditional(); });
-    expect(")", "to close _BitInt");
+    expect("(", "after bitint");
+    parse_or_defer(")", "to close bitint", false, [type](Parser &p) { type->bitint_width = p.parse_conditional(); });
+    expect(")", "to close bitint");
 }
 
 /** Parse a type specifier that is not a builtin keyword, or return null if there is none at the cursor. */
@@ -1073,7 +1073,7 @@ Type *Parser::parse_explicit_type_specifier(bool force_type_name, DeclContext ct
         return parse_typeof_specifier();
     }
 
-    if (at("_Atomic") && at("(", 1)) {
+    if (at("atomic") && at("(", 1)) {
         return parse_atomic_specifier();
     }
 
@@ -1316,9 +1316,9 @@ Type *Parser::parse_typeof_specifier() {
 
 Type *Parser::parse_atomic_specifier() {
     Type *type = _ast.make<Type>(TypeKind::AtomicSpecifier, advance().loc);
-    expect("(", "after _Atomic");
-    type->base = parse_type_name(true);  // `_Atomic(` takes only a type
-    expect(")", "to close _Atomic");
+    expect("(", "after atomic");
+    type->base = parse_type_name(true);  // `atomic(` takes only a type
+    expect(")", "to close atomic");
 
     return type;
 }

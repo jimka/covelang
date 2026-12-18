@@ -94,7 +94,7 @@ export c "inttypes.h";
 
 /**
  * The widest signed integer type, apart from bit-precise types and extended types wider than `long long`. glibc makes
- * it `long`, so an `int128_t` or a wide `_BitInt` value may not fit; `INTMAX_WIDTH` gives its width.
+ * it `long`, so an `int128_t` or a wide bitint value may not fit; `INTMAX_WIDTH` gives its width.
  *
  * See: C23 7.22.1.5.
  */

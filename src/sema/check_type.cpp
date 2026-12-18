@@ -37,10 +37,10 @@ const SemType *Checker::lower_type(Type *type) {
 
     const SemType *lowered = type->lanes.name.empty() ? lower_base(type) : lower_vector(type);
 
-    // Where `_Atomic` is written, not again at each use of a typedef that has it (spec 7.17).
+    // Where `atomic` is written, not again at each use of a typedef that has it (spec 7.17).
     if (lowered->kind == SemKind::Matrix &&
         ((type->quals & QUAL_ATOMIC) != 0 || type->kind == TypeKind::AtomicSpecifier)) {
-        error(type->loc, "a matrix cannot be '_Atomic': C would load and store it through libatomic, which takes a "
+        error(type->loc, "a matrix cannot be 'atomic': C would load and store it through libatomic, which takes a "
                          "hidden lock for any matrix over 16 bytes; guard it with a mutex instead (spec 7.17)");
 
         return _types.unknown();
@@ -67,7 +67,7 @@ const SemType *Checker::lower_vector(Type *type) {
     return made != nullptr ? made : _types.unknown();
 }
 
-/** Lower a base type (builtin, typedef name, tag, `typeof`, `_Atomic(T)`), applying its qualifiers. */
+/** Lower a base type (builtin, typedef name, tag, `typeof`, `atomic(T)`), applying its qualifiers. */
 const SemType *Checker::lower_base(Type *base) {
     if (base->kind == TypeKind::Builtin && base->bitint_width != nullptr) {
         return _types.with_quals(lower_bit_int(*base), base->quals);
@@ -114,7 +114,7 @@ const SemType *Checker::lower_base(Type *base) {
 }
 
 /**
- * Lower `_BitInt(N)` or `unsigned _BitInt(N)`, whose width is a decimal literal, as a vector's lane count is (spec 7.1,
+ * Lower `bitint(N)` or `unsigned bitint(N)`, whose width is a decimal literal, as a vector's lane count is (spec 7.1,
  * 7.11); unknown after reporting another width.
  */
 const SemType *Checker::lower_bit_int(const Type &base) {
@@ -124,10 +124,10 @@ const SemType *Checker::lower_bit_int(const Type &base) {
 
     // C23 6.2.5: a signed bit-precise type needs a sign bit and a value bit, an unsigned one a value bit.
     if (bits < 0) {
-        error(width->loc, "the width of '_BitInt' must be a decimal literal, as in '_BitInt(24)' (spec 7.1)");
+        error(width->loc, "the width of 'bitint' must be a decimal literal, as in 'bitint(24)' (spec 7.1)");
     } else if (bits < (is_unsigned ? 1 : 2)) {
-        error(width->loc, is_unsigned ? "an unsigned '_BitInt' needs at least 1 bit (spec 7.1)"
-                                      : "a signed '_BitInt' needs at least 2 bits (spec 7.1)");
+        error(width->loc, is_unsigned ? "an unsigned 'bitint' needs at least 1 bit (spec 7.1)"
+                                      : "a signed 'bitint' needs at least 2 bits (spec 7.1)");
     }
 
     return bits >= (is_unsigned ? 1 : 2) ? _types.bit_int(is_unsigned, static_cast<uint32_t>(bits)) : _types.unknown();

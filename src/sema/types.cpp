@@ -111,11 +111,11 @@ bool is_floating(const SemType *type) {
     return type->kind == SemKind::Builtin && float_rank(type->builtin) != FloatRank::NotFloating;
 }
 
-/** A builtin type as C spells it, `_BitInt(24)` with its width. */
-std::string builtin_text(const SemType *type) {
+/** A builtin type as `spelling` writes it, with its width: `bitint(24)` in Cove, `_BitInt(24)` in C. */
+std::string builtin_text(const SemType *type, Spelling spelling) {
     std::string width = is_bit_int(type) ? "(" + std::to_string(type->bits) + ")" : "";
 
-    return std::string(builtin_spelling(type->builtin)) + width;
+    return std::string(builtin_spelling(type->builtin, spelling)) + width;
 }
 
 /** Describe a return type list as `(int, struct Error)`. */
@@ -891,16 +891,16 @@ const SemType *TypeTable::common_arithmetic(const SemType *a, const SemType *b) 
 
 /** How a type is shown in diagnostics. */
 std::string describe_type(const SemType *type) {
+    std::string quals = qualifiers_text(type->quals, Spelling::Cove);
+
     switch (type->kind) {
     case SemKind::Unknown:
-        return type->spelling.empty() ? "<unknown>" : qualifiers_text(type->quals) + type->spelling;
+        return type->spelling.empty() ? "<unknown>" : quals + type->spelling;
     case SemKind::Builtin:
-        return qualifiers_text(type->quals) + builtin_text(type);
+        return quals + builtin_text(type, Spelling::Cove);
     case SemKind::Nullptr:
         return "nullptr_t";
     case SemKind::Pointer: {
-        std::string quals = qualifiers_text(type->quals);
-
         if (!quals.empty()) {
             quals.pop_back();
         }
@@ -912,15 +912,15 @@ std::string describe_type(const SemType *type) {
     case SemKind::Function:
         return describe_function(type);
     case SemKind::Tag:
-        return qualifiers_text(type->quals) + type->tag->name;
+        return quals + type->tag->name;
     case SemKind::Results:
         return describe_results(type);
     case SemKind::Param:
-        return qualifiers_text(type->quals) + type->param->name.name;
+        return quals + type->param->name.name;
     case SemKind::Vector:
-        return qualifiers_text(type->quals) + describe_type(type->base) + "<" + std::to_string(type->lanes) + ">";
+        return quals + describe_type(type->base) + "<" + std::to_string(type->lanes) + ">";
     case SemKind::Matrix:
-        return qualifiers_text(type->quals) + describe_type(type->base->base) + "<" + std::to_string(type->lanes) +
+        return quals + describe_type(type->base->base) + "<" + std::to_string(type->lanes) +
                "," + std::to_string(type->base->lanes) + ">";
     }
 
@@ -1171,7 +1171,7 @@ const SemType *vector_type(TypeTable &types, const SemType *lane, const std::str
 }
 
 std::string matrix_spelling(BuiltinKind element, long long columns, long long rows) {
-    return "cove_" + std::string(builtin_spelling(element)) + "_x" + std::to_string(columns) + "x" +
+    return "cove_" + std::string(builtin_spelling(element, Spelling::C)) + "_x" + std::to_string(columns) + "x" +
            std::to_string(rows) + "__";
 }
 
@@ -1276,7 +1276,7 @@ std::string qualifier_words(uint8_t quals) {
  * needs only its element type, or with `lengths` none (SemType::length).
  */
 std::string spelled(const SemType *type, const std::string &inner, bool lengths) {
-    std::string quals = qualifiers_text(type->quals);
+    std::string quals = qualifiers_text(type->quals, Spelling::C);
 
     if (type->kind == SemKind::Array) {
         bool known = lengths ? type->length.has_value() : type->length.value_or(0) > 0;
@@ -1299,7 +1299,8 @@ std::string spelled(const SemType *type, const std::string &inner, bool lengths)
         return spelled(type->base, inner + "(" + params + ")", lengths);
     }
 
-    std::string lane = type->kind == SemKind::Vector ? std::string(builtin_spelling(type->base->builtin)) : "";
+    std::string lane =
+        type->kind == SemKind::Vector ? std::string(builtin_spelling(type->base->builtin, Spelling::C)) : "";
     const TagInfo *tag = type->kind == SemKind::Tag ? type->tag : nullptr;
     std::string base = tag != nullptr && !tag->c_spelling.empty() ? tag->c_spelling
                        : tag != nullptr                           ? tag_spelling(*tag)
@@ -1307,7 +1308,7 @@ std::string spelled(const SemType *type, const std::string &inner, bool lengths)
                        : type->kind == SemKind::Matrix
                            ? matrix_spelling(type->base->base->builtin, type->lanes, type->base->lanes)
                        : !type->spelling.empty()                  ? type->spelling
-                                                                  : builtin_text(type);
+                                                                  : builtin_text(type, Spelling::C);
 
     return quals + base + (inner.empty() ? "" : " " + inner);
 }
@@ -1341,11 +1342,7 @@ std::string mangled_type(const SemType *type) {
                        std::to_string(type->bits);
     std::string form = type->kind == SemKind::Tag ? without_keyword(tag_spelling(*type->tag))
                        : is_bit_int(type)         ? bits
-                                                  : std::string(builtin_spelling(type->builtin));
-
-    if (is_complex(type)) {
-        form.replace(form.find("_Complex"), std::string_view("_Complex").size(), "complex");
-    }
+                                                  : std::string(builtin_spelling(type->builtin, Spelling::Cove));
 
     std::ranges::replace(form, ' ', '_');
 
@@ -1428,7 +1425,7 @@ const std::string &c_prelude() {
                 for (long long rows = MIN_MATRIX_COUNT; rows <= MAX_MATRIX_COUNT; rows++) {
                     std::string name = matrix_spelling(element, columns, rows);
                     out += "typedef struct " + name + " { " +
-                           vector_spelling(std::string(builtin_spelling(element)), rows) + " c[" +
+                           vector_spelling(std::string(builtin_spelling(element, Spelling::C)), rows) + " c[" +
                            std::to_string(columns) + "]; } " + name + ";\n";
                 }
             }

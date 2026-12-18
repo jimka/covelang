@@ -289,7 +289,7 @@ EnumAnswer enum_underlying(Program &program, const EnumQuestion &question) {
 
     for (auto kind = static_cast<int>(BuiltinKind::Bool); kind <= static_cast<int>(BuiltinKind::UnsignedInt128);
          kind++) {
-        std::string type(builtin_spelling(static_cast<BuiltinKind>(kind)));
+        std::string type(builtin_spelling(static_cast<BuiltinKind>(kind), Spelling::C));
         underlying += ", " + type + " *: (" + type + ")0";
     }
 

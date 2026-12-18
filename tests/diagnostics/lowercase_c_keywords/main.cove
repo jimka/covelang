@@ -1,0 +1,28 @@
+// Cove's lowercase spellings of three C keywords (spec 7.1): messages and instance names spell the types as Cove
+// does, and complex.h's macro 'complex' names the keyword's type.
+import c "complex.h";
+
+struct Box<T> {
+    T value;
+}
+
+void show(void) {
+    atomic int *pointee = nullptr;
+    atomic(int *) shared = nullptr;
+    int *atomic also_shared = nullptr;
+    const atomic int fixed = 1;
+    double complex z = 1.0 + 2.0 * I;
+    long double complex v = 1.0;
+    bitint(24) b = 1;
+    unsigned bitint(7) u = 1;
+    Box<bitint(24)> box;
+    pointee.x;
+    shared.x;
+    also_shared.x;
+    fixed.x;
+    z.x;
+    v.x;
+    b.x;
+    u.x;
+    box.x;
+}

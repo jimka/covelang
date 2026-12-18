@@ -90,7 +90,7 @@ int main() {
     struct Local { int x; }
     Box<Local> local;
     Box<Anon> anon;
-    Box<_BitInt(8)> bits;
+    Box<bitint(8)> bits;
     Box<int (*)[4]> rows;
     Box<typeof(nullptr)> null;
     [[inline]] int e = id<int>(1);

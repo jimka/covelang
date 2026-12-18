@@ -122,7 +122,7 @@ void exact_members(void (*by_enum)(F), int (*rows)[]) {
     (void)k;
 }
 
-union X { _Atomic int a; double d; }
+union X { atomic int a; double d; }
 union S { char (*p)[3]; }
 union C { const int c; double d; }
 union V2 { typeof(__builtin_bswap32(1u)) u; double d; }
@@ -132,7 +132,7 @@ void same_types(int i) {
     W rows = (W)computed;
     void (*call)(int) = nullptr;
     W calls = (W)call;
-    X atomic = (X)i;
+    X shared = (X)i;
     int listed[] = { 1, 2, 3 };
     W completed = (W)&listed;
     W literal = (W)&(int[]){ 1, 2, 3 };
@@ -149,7 +149,7 @@ void same_types(int i) {
     (void)untold_member;
     (void)rows;
     (void)calls;
-    (void)atomic;
+    (void)shared;
 }
 
 struct Pt { int x; int y; }

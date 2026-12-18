@@ -219,8 +219,14 @@ enum class BuiltinKind : uint8_t {
     UnsignedBitInt,
 };
 
-/** The canonical C spelling of a builtin type (no `_BitInt` width; 128-bit integers as `cove_types.h` names them). */
-std::string_view builtin_spelling(BuiltinKind kind);
+/** The language a type is written in: Cove's, for messages, hover and mangled names, or C's, for the generated C. */
+enum class Spelling : uint8_t { Cove, C };
+
+/**
+ * A builtin type as `spelling` writes it, without a bit-precise width: `double complex` and `unsigned bitint` in Cove,
+ * `double _Complex` and `unsigned _BitInt` in C; 128-bit integers as `cove_types.h` names them in both.
+ */
+std::string_view builtin_spelling(BuiltinKind kind, Spelling spelling);
 
 /** Type qualifier bits. */
 enum : uint8_t {
@@ -230,8 +236,11 @@ enum : uint8_t {
     QUAL_ATOMIC = 1 << 3,
 };
 
-/** Qualifier keywords, each followed by a space. */
-std::string qualifiers_text(uint8_t quals);
+/**
+ * Qualifier keywords as `spelling` writes them, each followed by a space: `const atomic ` in Cove, `const _Atomic ` in
+ * C.
+ */
+std::string qualifiers_text(uint8_t quals, Spelling spelling);
 
 /** Storage-class specifier bits. */
 enum : uint8_t {

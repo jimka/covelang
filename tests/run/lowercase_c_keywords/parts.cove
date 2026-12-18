@@ -1,0 +1,9 @@
+// The types in a module without complex.h, whose macro 'complex' would hide a wrong spelling in the generated C.
+
+float complex twice(float complex w) {
+    return w * 2.0f;
+}
+
+bitint(25) widen(bitint(24) b) {
+    return (bitint(25))b + 1;
+}

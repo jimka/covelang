@@ -1,6 +1,6 @@
 // Matrix types (spec 7.17): matrix types that do not fit, an operation that needs a temporary outside a body, and the
 // checks on operators, conversions, columns, a const matrix's column, '++' and '--' either side, compound assignment,
-// '_Atomic', conditions, casts from and to a matrix and brace lists.
+// 'atomic', conditions, casts from and to a matrix and brace lists.
 typedef float<4,4> Mat4;
 typedef float<2,2> Mat2;
 typedef float<5,4> Five;
@@ -11,8 +11,8 @@ typedef float<4,4u> Suffix;
 
 static Mat4 I = { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, 0, 1 } };
 static Mat4 TWICE = I * 2;
-static _Atomic Mat4 SHARED;
-typedef _Atomic(float<2,2>) AtomicMat2;
+static atomic Mat4 SHARED;
+typedef atomic(float<2,2>) AtomicMat2;
 
 impl float<4> {
     void clear() {
