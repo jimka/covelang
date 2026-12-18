@@ -11,6 +11,7 @@
 - 2026-11-29, accepted the recommendation: this repository's own agents use `cove-mcp`, through a `.mcp.json` at the repository root and a section of `CLAUDE.md` telling them to use the `cove_*` tools for `.cove` files instead of grep and reading files.
 - 2026-12-03, user decision (kept 2026-12-04): four cheap speed-ups of `cove check`, `--index` and `cove query` in one plan (check-speed-ups), with a hard size budget of 80 code lines in `src/` and 25 in `tools/cove_mcp.py`. The items themselves (this repository's agents on a release build, the program not freed at exit, a faster index writer, a query's two checks side by side) are plan choices from the requester's design.
 - 2026-12-15, applying the user decision of 2026-11-30 (exact answers) in plan c-name-doc-statement: a C declaration a subject names is told apart by its key in C's name spaces (`struct tm.tm_year`, `struct tm`, `sin`), so where one macro call declares several things at one place, each is a subject of its own, `refs` and `callers` list only the uses of its key, and `def` and `show` name a C member by its key.
+- 2026-12-18, user decision: `cove query` subjects and answers name the functions of impls on built-in, pointer, vector and matrix types exactly, in a plan of its own (query-impls-on-built-in-types).
 
 ## Plan choices
 
@@ -24,8 +25,11 @@ Plan choices of editor-index-facts (`plans/implemented/editor-index-facts.md`, 2
 
 Plan choices of module-and-trait-docs (`plans/implemented/module-and-trait-docs.md`, 2026-12-12): `show` of a trait impl's function prints, after its lines, "From `<trait function>` (<place>):" and the trait function's doc comment, numbered as its own lines are.
 
+Plan choices of query-impls-on-built-in-types (`plans/implemented/query-impls-on-built-in-types.md`, 2026-12-18): a typedef qualifier names the impls `T::f` would search, Cove's by `typedef_impls`, a header's by `impl_type_symbol`, and each also those of its type's `shared_impl_symbol`, a generic's for an instance and another module's declaration of a C tag for its definition, less what the type's own impls hide (an inherent function of the same name and kind, an impl of the same trait; spec 8.6, 2.4) and the static functions of a C tag's declaration and of a generic (spec 3.4), as `T::f` and method lookup reach them, from `alias` lines at each impl's head and function; the module before it is the function's, as for a struct; the answer names the impl's type as cove's messages spell it, `float<3>::sum`, never a typedef; a container is no longer cut at `<`; `impls` of a typedef lists every impl on its type.
+
 ## Known gaps
 
+- A type is no subject alone: `impls 'float<3>'` names no declaration; a typedef of the type is the subject.
 - A qualifier matches the end of the scope path, so `Area::area` names a trait's function and the impl functions that define it.
 - `callers` and `callees` do not follow a call through a function pointer, a trait's function or a function-like macro, nor what a macro's expansion does with a function named in its arguments, which their lines say.
 - A query takes about its longer check's time plus the answer, 0.6 to 0.7 s at 37,000 lines in a release build, and ten or more times that under the debug build's sanitizers; it holds both checks' programs at once.
