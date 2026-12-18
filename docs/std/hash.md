@@ -112,7 +112,7 @@ impl hash::Hash for Node * {
 - A call on a pointer type with no impl is no error: `p.hash(seed)` finds no impl at the pointer's level and
   auto-derefs (spec 3.4), so it hashes what `p` points to. For `const char *name = "hello";`, `name.hash(0)` hashes
   `'h'`, the first byte. Write `((const void *)p).hash(seed)` to hash the address, or hash a `Str` for the text.
-- An enum takes no impl (spec 3.8), so key a map by the enum's integer type. `float`, `double`, `_BitInt(N)` and complex
+- An enum takes no impl (spec 3.8), so key a map by the enum's integer type. `float`, `double`, `bitint(N)` and complex
   types have no impl: a key bounded on `Hash` of one of them is a compile-time error that names the bound.
 
 ## Keys from untrusted input

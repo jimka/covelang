@@ -134,7 +134,7 @@ Cove holds a fixed list of C23 ([the rationale](rationale/supported-c.md) explai
 
 | C you have | Write in Cove | Rule |
 |---|---|---|
-| An identifier named `import`, `impl`, `trait`, `compose`, `defer`, `self` or `Self` | Rename it | [spec 7.1](spec/7-1-supported-c.md) |
+| An identifier named `import`, `impl`, `trait`, `compose`, `defer`, `self`, `Self`, `atomic`, `complex` or `bitint` | Rename it | [spec 7.1](spec/7-1-supported-c.md) |
 | `struct A { … } a;` | `struct A { … }` and a separate `A a;` | [spec 7.2](spec/7-2-definitions-end-at-the-closing-brace.md) |
 | `int a, b;` or `float x, y;` as members | One declaration per name | [spec 7.3](spec/7-3-one-declarator-per-declaration.md) |
 | `for (int i = 0, j = n; …)` | Declare `j` before the loop | [spec 7.3](spec/7-3-one-declarator-per-declaration.md) |
@@ -148,6 +148,7 @@ Cove holds a fixed list of C23 ([the rationale](rationale/supported-c.md) explai
 | `int f(int);` before `int f(int x) { … }` | Delete the prototype: a name may be used before its declaration | [spec 7.1](spec/7-1-supported-c.md) |
 | `_Noreturn void die(void);` | `[[noreturn]] void die(void);` | [spec 7.1](spec/7-1-supported-c.md) |
 | `_Bool`, `_Static_assert`, `_Alignas` and the other C11 spellings | `bool`, `static_assert`, `alignas` | [spec 7.1](spec/7-1-supported-c.md) |
+| `_Atomic int`, `double _Complex`, `_BitInt(24)` | `atomic int`, `double complex`, `bitint(24)`; C headers keep C's spelling | [spec 7.1](spec/7-1-supported-c.md) |
 | `__typeof__(x)`, `__inline__` and the other GCC spellings | `typeof(x)`, `inline` | [spec 7.1](spec/7-1-supported-c.md) |
 | `({ … })`, `case 1 ... 3:`, `a ?: b` and the other GNU forms | An `inline` function, one `case` each, `a ? a : b` | [spec 7.1](spec/7-1-supported-c.md) |
 | `#line 10 "x.c"` | Nothing: Cove writes the `#line` directives itself | [spec 7.1](spec/7-1-supported-c.md) |

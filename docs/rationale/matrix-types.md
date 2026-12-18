@@ -77,7 +77,7 @@ A product with a matrix on the left prints the form measured fastest for each ta
 - A scalar as a diagonal matrix, `float<4,4> m = 1;`: a scalar keeps its vector meaning.
 - Row-major `m[r][c]`: it breaks the match with GLSL, glm and cglm.
 - A built-in quaternion type: a `std::math` struct over `float<4>` with `std::ops::Mul` does the job.
-- `_Atomic` matrices: C would load and store them through libatomic, which takes a hidden lock for any matrix over 16 bytes; a mutex says so openly.
+- `atomic` matrices: C would load and store them through libatomic, which takes a hidden lock for any matrix over 16 bytes; a mutex says so openly.
 - `m++` as GLSL's add one to every element: `m = m + 1` says it, and `m *= n` is an error too.
 - A helper function per product: slower at `-O0`, 11 ns against 8, and no simpler.
 - `v * m` as a dot product per lane: clang compiles it to horizontal sums, slower at `-O2`, 1.7 ns against 1.5 for 4×4 and 1.5 against 1.2 for 3×3.
