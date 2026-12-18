@@ -29,7 +29,8 @@ METHOD_NOT_FOUND: int = -32601
 INVALID_PARAMS: int = -32602
 # How each tool but cove_outline describes its subject; a file in it is relative to `path`, as the answers spell it.
 SUBJECT: str = (
-    " The subject is a name (`twice`), a qualified name (`Point::sum`, `geo::twice`) or a place (`FILE:LINE` or"
+    " The subject is a name (`twice`), a qualified name (`Point::sum`, `geo::twice`; `Vec3f::sum` through a typedef"
+    " of an impl's type, or `float<3>::sum`, the type as answers spell it) or a place (`FILE:LINE` or"
     " `FILE:LINE:COL`, the column in bytes, the file relative to `path` or absolute)."
 )
 # Each kind of `cove query`, in its order, with its tool's description.

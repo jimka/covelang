@@ -484,6 +484,356 @@ int main() {
 COVE
 [[ $(q callees sort_all sorts.cove) == *'
   sorts.cove:3:5: function compare: takes its address on line 8 (calls through that pointer are not followed)' ]]
+# Impls on built-in, pointer, vector and matrix types: a function by a typedef of its type, a module's or a header's,
+# wherever the impl is, or by the type as answers spell it; the answer names the type (spec 3.4).
+mkdir -p types
+cat >types/linear.cove <<'COVE'
+typedef float<3> Vec3f;
+typedef float<4,4> Mat4f;
+typedef int Index;
+typedef char *Text;
+COVE
+cat >types/geometry.cove <<'COVE'
+import linear { Vec3f, Mat4f };
+import c "stddef.h";
+
+trait Zero {
+    static Self zero();
+}
+
+impl float<3> {
+    float sum() const {
+        return self.x + self.y + self.z;
+    }
+}
+
+impl Zero for Vec3f {
+    static Self zero() {
+        return (Vec3f){ 0, 0, 0 };
+    }
+}
+
+impl Mat4f {
+    static Mat4f identity() {
+        return (Mat4f){ { 1 }, { 0, 1 }, { 0, 0, 1 }, { 0, 0, 0, 1 } };
+    }
+}
+
+impl int {
+    int twice() const {
+        return 2 * *self;
+    }
+}
+
+impl size_t {
+    static size_t lanes() {
+        return 4;
+    }
+}
+
+impl char * {
+    size_t width() const {
+        return 1;
+    }
+}
+COVE
+cat >types/main.cove <<'COVE'
+import linear { Vec3f };
+import geometry;
+import c "stdint.h";
+
+int main(void) {
+    Vec3f v = { 1, 2, 3 };
+    uint64_t n = 2;
+
+    return (int)(v.sum() - 6) + (int)(n - 2);
+}
+COVE
+cat >pairs.cove <<'COVE'
+struct Pair<T> {
+    T a;
+}
+
+impl Pair<int> {
+    int first() const {
+        return self.a;
+    }
+}
+
+int main() {
+    return 0;
+}
+COVE
+
+for subject in sum Vec3f::sum 'float<3>::sum' geometry::Vec3f::sum; do
+    prints 'types/geometry.cove:9:11: method float<3>::sum: float sum() const' q def "$subject" types/main.cove
+done
+
+for subject in Vec3f::Zero::zero 'float<3>::Zero::zero'; do
+    prints 'types/geometry.cove:15:17: function float<3>::Zero::zero: static Self zero()' \
+        q def "$subject" types/main.cove
+done
+
+for subject in Mat4f::identity 'float<4,4>::identity'; do
+    prints 'types/geometry.cove:21:18: function float<4,4>::identity: static Mat4f identity()' \
+        q def "$subject" types/main.cove
+done
+
+for subject in Index::twice int::twice; do
+    prints 'types/geometry.cove:27:9: method int::twice: int twice() const' q def "$subject" types/main.cove
+done
+
+for subject in size_t::lanes uint64_t::lanes 'unsigned long::lanes'; do
+    prints 'types/geometry.cove:33:19: function unsigned long::lanes: static size_t lanes()' \
+        q def "$subject" types/main.cove
+done
+
+for subject in Text::width 'char *::width'; do
+    prints 'types/geometry.cove:39:12: method char *::width: size_t width() const' q def "$subject" types/main.cove
+done
+
+fails "cove: error: no declaration named 'linear::Vec3f::sum'" q def linear::Vec3f::sum types/main.cove
+
+for subject in first 'struct Pair<int>::first'; do
+    prints 'pairs.cove:6:9: method struct Pair<int>::first: int first() const' q def "$subject" pairs.cove
+done
+
+prints 'types/geometry.cove:4:7: interface Zero: trait Zero
+types/geometry.cove:9:11: method float<3>::sum: float sum() const
+types/geometry.cove:15:17: function float<3>::Zero::zero: static Self zero()
+types/geometry.cove:21:18: function float<4,4>::identity: static Mat4f identity()
+types/geometry.cove:27:9: method int::twice: int twice() const
+types/geometry.cove:33:19: function unsigned long::lanes: static size_t lanes()
+types/geometry.cove:39:12: method char *::width: size_t width() const' q outline types/geometry.cove types/main.cove
+prints 'types/geometry.cove:8:1: impl float<3>
+types/geometry.cove:14:15: impl Zero for Vec3f' q impls Vec3f types/main.cove
+prints 'types/geometry.cove:20:6: impl Mat4f' q impls Mat4f types/main.cove
+prints 'types/geometry.cove:32:6: impl size_t' q impls uint64_t types/main.cove
+prints 'types/geometry.cove:38:1: impl char *' q impls Text types/main.cove
+prints 'types/main.cove:5:5: function main: calls on line 9' q callers Vec3f::sum types/main.cove
+out=$("$COVE" check --index types/main.cove | tr '\t' '|')
+grep -qxF 'alias|types/geometry.cove|8|1|types/linear.cove|1|18|Vec3f' <<<"$out"
+grep -qxF 'alias|types/geometry.cove|9|11|types/linear.cove|1|18|Vec3f' <<<"$out"
+grep -qxF 'alias|types/geometry.cove|15|17|types/linear.cove|1|18|Vec3f::Zero' <<<"$out"
+
+# A typedef of a struct, Cove's or a header's, names its impls too, and a typedef of a generic struct's instance
+# names the impls method lookup searches for it: the instance's own, then those of its generic's that they do not
+# hide, a function of the same name or an impl of the same trait (spec 8.6), whether it has its own or not.
+cat >aliases.cove <<'COVE'
+import c "stdio.h";
+
+struct Point {
+    int x;
+}
+
+typedef Point Pt;
+typedef FILE File;
+
+impl Point {
+    int sum() const {
+        return self.x;
+    }
+}
+
+impl File {
+    static int put() {
+        return 0;
+    }
+}
+
+struct Pair<T> {
+    T a;
+}
+
+impl<T> Pair<T> {
+    T get() const {
+        return self.a;
+    }
+}
+
+impl Pair<int> {
+    int first() const {
+        return self.a;
+    }
+}
+
+typedef Pair<long> LongPair;
+typedef Pair<int> IntPair;
+
+trait Size {
+    int size() const;
+}
+
+struct Box<T> {
+    T v;
+}
+
+impl<T> Box<T> {
+    T get() const {
+        return self.v;
+    }
+
+    T peek() const {
+        return self.v;
+    }
+}
+
+impl<T> Size for Box<T> {
+    int size() const {
+        return 1;
+    }
+}
+
+impl Box<int> {
+    int get() const {
+        return self.v + 1;
+    }
+}
+
+impl Size for Box<int> {
+    int size() const {
+        return 2;
+    }
+}
+
+typedef Box<int> IntBox;
+
+trait Make {
+    static int build();
+}
+
+struct Cell<T> {
+    T v;
+}
+
+impl<T> Cell<T> {
+    static int make() {
+        return 0;
+    }
+
+    T get() const {
+        return self.v;
+    }
+}
+
+impl<T> Make for Cell<T> {
+    static int build() {
+        return 1;
+    }
+}
+
+impl Cell<int> {
+    int first() const {
+        return self.v;
+    }
+}
+
+typedef Cell<int> IntCell;
+typedef Cell<long> LongCell;
+
+int main() {
+    return 0;
+}
+COVE
+prints 'aliases.cove:11:9: method Point::sum: int sum() const' q def Pt::sum aliases.cove
+prints 'aliases.cove:10:6: impl Point' q impls Pt aliases.cove
+
+for subject in File::put FILE::put; do
+    prints 'aliases.cove:17:16: function struct _IO_FILE::put: static int put()' q def "$subject" aliases.cove
+done
+
+prints 'aliases.cove:16:6: impl File' q impls File aliases.cove
+
+for subject in IntPair::get LongPair::get; do
+    prints 'aliases.cove:27:7: method Pair::get: T get() const' q def "$subject" aliases.cove
+done
+
+prints 'aliases.cove:33:9: method struct Pair<int>::first: int first() const' q def IntPair::first aliases.cove
+fails "cove: error: no declaration named 'LongPair::first'" q def LongPair::first aliases.cove
+prints 'aliases.cove:26:9: impl<T> Pair<T>
+aliases.cove:32:6: impl Pair<int>' q impls IntPair aliases.cove
+prints 'aliases.cove:26:9: impl<T> Pair<T>' q impls LongPair aliases.cove
+prints 'aliases.cove:66:9: method struct Box<int>::get: int get() const' q def IntBox::get aliases.cove
+prints 'aliases.cove:54:7: method Box::peek: T peek() const' q def IntBox::peek aliases.cove
+prints 'aliases.cove:72:9: method struct Box<int>::Size::size: int size() const' q def IntBox::Size::size aliases.cove
+prints 'aliases.cove:49:9: impl<T> Box<T>
+aliases.cove:65:6: impl Box<int>
+aliases.cove:71:15: impl Size for Box<int>' q impls IntBox aliases.cove
+
+# A typedef of an instance names the generic's methods, which a call through it reaches, but not its static functions,
+# which `T::f` does not reach (spec 3.4), whether or not the instance has impls of its own.
+for subject in IntCell::make LongCell::make IntCell::Make::build LongCell::Make::build; do
+    fails "cove: error: no declaration named '$subject'" q def "$subject" aliases.cove
+done
+
+for subject in IntCell::get LongCell::get; do
+    prints 'aliases.cove:92:7: method Cell::get: T get() const' q def "$subject" aliases.cove
+done
+
+# A typedef of a C struct, a module's or its header's, names too the methods of another module's impls on a declaration
+# of the tag, which a call reaches after the definition's own (spec 2.4), but not their static functions, which `T::f`
+# does not reach.
+mkdir -p twin
+printf 'struct foo;\n' >twin/decl.h
+printf 'struct foo {\n    int x;\n};\n\ntypedef struct foo CFoo;\n' >twin/def.h
+cat >twin/opaque.cove <<'COVE'
+import c "decl.h";
+
+impl struct foo {
+    static int one() {
+        return 1;
+    }
+
+    int two() const {
+        return 2;
+    }
+
+    int three() const {
+        return 3;
+    }
+
+    int four() const {
+        return 4;
+    }
+}
+COVE
+cat >twin/main.cove <<'COVE'
+import c "def.h";
+import opaque;
+
+typedef struct foo Bar;
+
+impl struct foo {
+    int two() const {
+        return self.x;
+    }
+
+    static int four() {
+        return 4;
+    }
+}
+
+int main() {
+    Bar b = { .x = 1 };
+    CFoo *p = &b;
+
+    return b.two() + b.three() + p.three() + b.four() + Bar::four() - 15;
+}
+COVE
+
+for subject in Bar::three CFoo::three; do
+    prints 'twin/opaque.cove:12:9: method struct foo::three: int three() const' q def "$subject" twin/main.cove
+done
+
+prints 'twin/main.cove:7:9: method struct foo::two: int two() const' q def Bar::two twin/main.cove
+fails "cove: error: no declaration named 'Bar::one'" q def Bar::one twin/main.cove
+prints 'twin/main.cove:6:13: impl struct foo
+twin/opaque.cove:3:13: impl struct foo' q impls Bar twin/main.cove
+
+# A static function of the definition's impls hides no method of the declaration's: `b.four()` reaches the method,
+# `Bar::four()` the static function.
+prints 'twin/main.cove:11:16: function struct foo::four: static int four()
+twin/opaque.cove:16:9: method struct foo::four: int four() const' q def Bar::four twin/main.cove
 
 # Unsaved text: the editor's main.cove with a function at its end, while the file on disk is unchanged.
 cp source/main.cove main.saved
