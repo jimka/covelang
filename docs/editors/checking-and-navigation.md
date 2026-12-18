@@ -41,3 +41,19 @@ Each feature answers from an index that has read the text as it is: when you hav
 The lines an `#if` makes the build skip show faded, with `Not compiled in this build: the preprocessor skips these lines` on hover, from the index of the file's own build; a run with a line you changed since the last check is not faded until the next.
 
 A check goes on past the four syntax errors that typing makes most, a member name missing after `.`, a name missing after `::`, a `;` missing at the end of a line, and a named argument's name or `=` missing before `)` or `,`, as in `frame(1, .)`, so the index follows a statement as you type it ([checking](../build/commands.md#checking)). While a function body has any other syntax error, the extension keeps the index of an earlier check, if that check did not leave the same body out, and says so: the status bar shows `$(history) Cove: earlier index`, whose tooltip names the body that does not parse, as `geo.cove:12: the body of 'area' does not parse, so the editor answers from an earlier check`, and a hover from that index ends with `From an earlier check: geo.cove:12 does not parse.` A check that stops before name resolution, as after a syntax error outside a function body, keeps the last index too, and the tooltip says the last check stopped before name resolution. When the kept index's own check left a body out, both name it too, as `, which left out the body of 'perimeter' in geo.cove`. With no such index to keep, as after a build's first check that stops or leaves a body out, the item reads `$(warning) Cove: incomplete index`, with the same reasons, and says that the editor knows none of that body's names yet, or has no index. A file under `source/` that no build loads, as no import reaches it or a target file of another architecture stands for it, shows `$(circle-slash) Cove: not in any build`, once each of its builds' last checks printed an index; while one keeps an earlier index, the item says that instead. Clicking either item opens the Problems view. The program's index and the test build's are kept apart; a test file uses the test build's, and references search both. Install the extension and `cove` from the same checkout: an older `cove` rejects `--unsaved`, `--index` or `check`, which the message after the first check reports.
+
+## Formatting
+
+Format Document (Shift+Alt+F) runs [`cove fmt`](../build/commands.md#formatting) on the text in the editor, unsaved changes included, and replaces only the part of the text that changed, so the cursor stays where it was when the text around it did not change. To format a file each time you save it, turn on VS Code's `editor.formatOnSave`, for every language or for Cove alone:
+
+```json
+{
+    "[cove]": {
+        "editor.formatOnSave": true
+    }
+}
+```
+
+The extension runs `cove fmt --print FILE --unsaved` in the directory a check of the file runs in (see the table above), with the text of every unsaved file on stdin, so the file on disk changes only when you save. A file under `source/` is formatted as part of its project, and any other file alone, with its name added to the command line. Formatting runs only in a workspace you trust, as checks do.
+
+When the program does not parse, nothing is formatted: an error message shows cove's first error, and the text stays as it is. A body with an `#if` line inside it gets no braces, and the extension shows the warning `cove fmt` gives for it.

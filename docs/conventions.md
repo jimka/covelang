@@ -254,8 +254,10 @@ differs.
 
 ## Formatting
 
-In Cove's repository, `make test` checks `lib/` with `tools/style_check.py` against nine of the layout rules below,
-those that need no judgment.
+`cove fmt` applies the spacing, indentation, brace and comment rules below and keeps your line breaks
+([Formatting](build/commands.md#formatting)). Where lines break, the blank lines between steps and the length of a line
+stay the writer's. In Cove's repository, `make test` checks `lib/` with `tools/style_check.py` against nine of the
+layout rules below, those that need no judgment.
 
 - Indent by four spaces per level, never tabs. The first line of each statement or declaration has four spaces for
   each block it is in.

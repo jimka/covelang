@@ -15,6 +15,7 @@
 | `cove clean` | remove `build/` | |
 | `cove test` | build and run the tests of `source/` | error |
 | `cove test --bench` | build the tests of `source/` in release and run their benchmarks | error |
+| `cove fmt` | rewrite every `.cove` file of `source/` in Cove's layout ([Formatting](#formatting)) | the file only |
 | `cove query KIND SUBJECT` | answer a question about the program's names from its index ([Queries](queries.md)) | same, the file after the subject |
 
 Without a file argument, a command works on the project found in the current directory or the nearest parent that has a `cove.project`, so it can run from any subdirectory. Naming a file always selects single-file mode, even inside a project. `cove run` runs the program in the directory `cove` was started from.
@@ -37,7 +38,10 @@ Options:
 | `--tests` | `cove check` only, in a project: check the test build instead of the program ([Checking](#checking)) |
 | `--index` | `cove check` only: also print the editor index on stdout ([The editor index](editor-index.md#the-editor-index)) |
 | `--extract K:B:E:FILE` | `cove check` only: print what extracting bytes B to E of FILE as K, `variable` or `function`, needs, instead of the index ([The extract query](editor-index.md#the-extract-query)) |
-| `--unsaved` | `cove check` and `cove query` only: read unsaved files from stdin and check them instead of the saved ones ([Checking](#checking)) |
+| `--unsaved` | `cove check`, `cove query` and `cove fmt` only: read unsaved files from stdin and check them instead of the saved ones ([Checking](#checking)); `cove fmt` takes it only with `--print` |
+| `--check` | `cove fmt` only: print the files it would change, and write none ([Formatting](#formatting)) |
+| `--print FILE` | `cove fmt` only: print `FILE`'s formatted text, and write no file ([Formatting](#formatting)) |
+| `--libraries` | `cove fmt` only: also format the modules read from `COVE_PATH` and the system directory ([Formatting](#formatting)) |
 | `--watch` | `build`, `run`, `test` and `check` in a project: run again whenever a watched file changes, until Ctrl+C ([Watching](#watching)) |
 | `--root DIR` | single file only: the source root (default: the file's directory) |
 | `-d DIR` | single file only: the directory for generated C |
@@ -134,3 +138,60 @@ int f() {
 A path is absolute, or relative to the project directory in a project and to the current directory for a single file. A file the check does not load is ignored, and empty stdin checks the saved files. Input that does not follow the format, such as a count larger than the text that follows or than 64 MiB, is an error, and the check stops before it loads anything.
 
 A text may be a C header's too, which libclang then reads in place of the saved header, and the C header cache is read only while each header has the text it recorded. Module search and test discovery find a file that has a text but is not on disk, so a module or test file the editor has not saved yet is checked. Cove's questions about `#if` lines, enum types and names no header declares are libclang's too, so they read the unsaved text.
+
+## Formatting
+
+`cove fmt` lays out Cove code by the Formatting rules of the [code conventions](../conventions.md#formatting). It keeps your line breaks and changes only the whitespace between tokens: the spaces inside a line, the indentation, runs of blank lines and the gap before an end-of-line comment. It also adds the braces that a one-statement body of `if`, `else`, `for`, `while` or `do` lacks, the one change that adds tokens:
+
+```cove
+int sum(Point *ps,int n) {
+  int total=0;   // running total
+
+
+  for(int i=0;i<n;i++)
+      total+=ps[i].x*ps[i].y; // area
+  if (total<0) return 0;
+  return total;
+}
+```
+
+becomes
+
+```cove
+int sum(Point *ps, int n) {
+    int total = 0;    // running total
+
+    for (int i = 0; i < n; i++) {
+        total += ps[i].x * ps[i].y;    // area
+    }
+    if (total < 0) { return 0; }
+    return total;
+}
+```
+
+What it leaves alone:
+
+- Where lines break, so a line over 120 characters stays long, and so does a list you broke over several lines. A continuation line keeps lining up with the token it lined up with before.
+- The blank lines the conventions ask for, before a `return` or around a statement over several lines. It only removes blank lines: more than one in a row, any directly after a block's `{` or before its `}`, and any at the start of the file.
+- The lines that `#if` skips in this build, a `#!` first line and the text of each preprocessor line, which moves to column 1.
+- The text of comments. A comment that spans lines moves as a whole, by blanks at the start of its lines only.
+- The arguments of an attribute, and the tokens a macro call hands to the preprocessor as they are, such as an argument a macro stringizes.
+
+A `*` in `a * b` is a multiplication when `a` is a variable and a pointer declaration when `a` is a type, and only the parser can tell which. So `cove fmt` runs the front end that `cove check` runs, through both parse passes and the collection of declarations, and formats only a program that gets there without an error. Otherwise it reports the errors as `cove check` does, writes nothing, and adds `cove: note: nothing is formatted: cove fmt needs a program that parses`.
+
+In a project, `cove fmt` formats every `.cove` file of `source/`, test files included, each read as its own build reads it. Of a module with [target files](projects.md#finding-modules), it formats the file the build's target reads, and after formatting it names in a note, with the reason, each file of `source/` that no module of the run is in, such as another target's file or one whose name cannot be a module's; `--cflag --target=<triple>` formats another target's. With a file, it formats that file only, not the modules it imports. `--libraries` also formats the modules the run reads from `COVE_PATH` and the system directory.
+
+| Command | Writes | Prints | Exit status |
+|---|---|---|---|
+| `cove fmt` | each file whose text changes | the path of each, sorted, one per line | 0 |
+| `cove fmt --check` | nothing | the path of each file that would change | 1 if any would, else 0 |
+| `cove fmt --print FILE` | nothing | `FILE`'s formatted text | 0 |
+| any of them, after an error | nothing | the errors and the note | 1 |
+
+`--check` and `--print` exclude each other. `--print` takes a file the run formats; any other is an error. `--unsaved` reads the files' text from stdin as for [`cove check`](#checking), and needs `--print`, so `cove fmt` never writes text an editor has not saved. VS Code's Format Document runs it that way ([Formatting in VS Code](../editors/checking-and-navigation.md#formatting)).
+
+Before it writes or prints a file, `cove fmt` lexes its own output and compares it with the input: the same tokens, with the added braces, and the same comments. A difference would be a bug in `cove fmt`, which it reports, `cove fmt cannot format '<path>': its formatted text reads differently at line <n>, ...`, leaving that file as it was.
+
+A body that has a conditional preprocessor line such as `#if` inside it gets no braces, since braces around the branch this build reads would close inside one branch of the `#if`. `cove fmt` warns at the body's head instead: `cove fmt adds no braces around this body, as preprocessor lines stand inside it; add them in every branch by hand`.
+
+A macro argument that the macro both uses as a value and stringizes, as `assert` does with its condition, is formatted like other code. The text the macro makes of it then shows the formatted spacing, so `assert(a==b)` reports `a == b` once formatted.
