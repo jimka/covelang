@@ -74,7 +74,7 @@ Functions that build a matrix from scalars or vectors are static functions of in
 Every `float` declaration has a `double` twin with the same name, on the `d` type, and the same body with the lane type changed: `DoubleVector` beside `FloatVector`, `impl Vec3d` beside `impl Vec3f`, `Mat4d::look_at` beside `Mat4f::look_at`, `Quatd` beside `Quatf`, `simd::inverse4d` beside `simd::inverse4f`. This is the simplest mechanism with no cost; the others do not work in Cove today:
 
 - **Generics over the lane type** cannot be written: spec 7.11 makes `T<4>` an error for a type parameter `T` ("a vector and a type parameter are no lane type"; checked 2026-12-18 with `T dot3<T>(T<3> a, T<3> b)`), so no generic body can name `Vec3f` and `Vec3d` as one.
-- **Generics over the vector type** cannot name the lane type for `dot`'s or `determinant`'s result: spec 8.4 allows a body only what works for every type, swizzles and `a[0]` among the errors, and spec 8 has no associated types and no traits with type parameters. Type-argument inference is not yet in Cove (plan `type-argument-inference`), so even a generic free function would be called `math::dot<Vec3f>(a, b)`.
+- **Generics over the vector type** cannot name the lane type for `dot`'s or `determinant`'s result: spec 8.4 allows a body only what works for every type, swizzles and `a[0]` among the errors, and spec 8 has no associated types and no traits with type parameters. Type-argument inference (spec 8.3, merged 2026-12-18) lets a call of a generic free function leave its type out, `math::dot(a, b)`, but the body still has no way to name the lane type of the result, so inference does not lift this limit.
 - **One trait for both element types** cannot declare `float dot(Self)` and `double dot(Self)` at once. Splitting each trait in two, the lane-free functions (`normalize`, `min`, `abs`, …) in one trait for all six vector types and the lane-typed ones (`dot`, `length`, `lerp`, …) in a trait per element type, would save about 150 doc lines but put one concept in two traits by a language limit, and generic code needing `normalize` and `dot` would need two bounds.
 - **Generating the `double` text** from the `float` text, by a macro or a script, is not available: a `.cove` file has no macros of its own (spec 7.1), and a generator under `tools/` would make `lib/std` partly generated code, a second source of truth.
 
@@ -729,7 +729,7 @@ Unit tests in `tests/std/source/math_test.cove` unless marked. `close(a, b, tol)
 | `(Vec3f){ -1, 0.5f, 2 }.clamp((Vec3f){ 0, 0, 0 }, (Vec3f){ 1, 1, 1 })` | `(0, 0.5, 1)` |
 | `(Vec4f){ -1.5f, 2.5f, 0.4f, -0.4f }.round()`, `.floor()`, `.ceil()`, `.abs()` | `(-2, 3, 0, -0)`, `(-2, 2, 0, -1)`, `(-1, 3, 1, -0)`, `(1.5, 2.5, 0.4, 0.4)` |
 | `(Vec2f){ 4, 9 }.sqrt()`, `.min((Vec2f){ 5, 1 })`, `.max(…)` | `(2, 3)`, `(4, 1)`, `(5, 9)` |
-| a generic `sum_lengths<T: math::FloatVector>(T a, T b)` with `Vec2f` and `Vec4f`, and one bounded by `math::DoubleVector` with `Vec3d` | compiles and gives the two lengths summed |
+| a generic `sum_lengths<T: math::FloatVector>(T a, T b)` with `Vec2f` and `Vec4f`, called with its type argument inferred, `sum_lengths(a, b)` (spec 8.3), and once written, `sum_lengths<Vec4f>(a, b)`; and one bounded by `math::DoubleVector` with `Vec3d`, inferred | compiles and gives the two lengths summed |
 
 **Matrices**
 
