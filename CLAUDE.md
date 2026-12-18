@@ -20,7 +20,7 @@ Accurate information for the developer comes first (user decision, 2026-11-30): 
 - `make vscode` writes `build/cove.vsix`, the VS Code extension of `editors/vscode/` ([editors/CLAUDE.md](editors/CLAUDE.md)). A change to the lexer's keywords updates `KEYWORD_CLASSES` in `tools/vscode/gen_grammar.py`, the grammar and its entry in `WORDS` (`src/lex/words.h`), which the build checks, in the same change, and a change to the fields of `Str`, `String`, `List`, `SmallList` or `Error` updates `editors/vscode/debugger/`.
 - `make bench-compare` times std against the C, C++, Rust and Zig standard libraries; it is not part of `make test` ([bench/CLAUDE.md](bench/CLAUDE.md)).
 - The `Dockerfile` builds a release image whose `test` stage runs `tests/run.sh` against the installed compiler; CI builds that stage on every push and pull request, on x86-64 and on Arm, and a tag `vX.Y.Z` publishes the image ([tests/CLAUDE.md](tests/CLAUDE.md)).
-- CLI: `cove init|build|run|clean|emit|check|deps|test|query [-j N] [--watch]`, on the project found at or above the current directory or on a single file (a `.cove` file or a script), see `docs/build.md` and `cove help`.
+- CLI: `cove init|build|run|clean|emit|check|deps|test|query|fmt [-j N] [--watch]`, on the project found at or above the current directory or on a single file (a `.cove` file or a script), see `docs/build.md` and `cove help`.
 
 ## Querying Cove code
 
@@ -36,9 +36,10 @@ The compiler runs in stages; [ARCHITECTURE.md](ARCHITECTURE.md) describes each i
 4. **Type checker** (`src/sema/check*.cpp`, `src/sema/types.h`): semantic types, auto-deref, method lookup, must-use, multiple return values, generics and bounds, `defer` scopes, null-safe access, vectors.
 5. **Backend** (`src/backend/`): one `.c` and one `<prefix>.cove.h` per module, plus a types header per import cycle and the shared prelude `cove_types.h`, with `#line` directives; generic copies and instances; then the C compiler, incrementally in a project (`src/backend/cc.cpp`).
 6. **C headers** (`src/sema/c_headers.cpp`): `import c` headers read through libclang, with visibility, typed macros, macro calls and the roles of their arguments answered by libclang, the macros that replace names, and caches.
-7. **Driver** (`src/main.cpp`, `src/project/`): the command line, `cove.project` and its profiles, `cove run` on files and scripts, `cove check`, its `--index` and `--extract`, `cove query`, and `--watch`.
+7. **Driver** (`src/main.cpp`, `src/project/`): the command line, `cove.project` and its profiles, `cove run` on files and scripts, `cove check`, its `--index` and `--extract`, `cove query`, `cove fmt`, and `--watch`.
 8. **Tests** (`src/sema/tests.cpp`, `src/project/test_runner.cpp`, `src/backend/mocks.cpp`): `cove test`, mocks and benchmarks.
 9. **Editor support** (`editors/vscode/`, `tools/vscode/`): the VS Code extension, fed by `cove check --index` and `--extract`.
+10. **Formatter** (`src/format/`): `cove fmt`, which keeps line breaks and lays out the whitespace between tokens by the roles the parser marks on them (`Module::token_marks`), adding braces to one-statement bodies.
 
 The scaffold's known gaps, limits the implementation accepts that the spec does not decide, are in the area files of [.agents/ssot/](.agents/ssot/README.md), beside the decisions; read the ones of the area you change, and record a new one there in the same change.
 
