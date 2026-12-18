@@ -78,6 +78,21 @@ typedef struct Inputs {
     size_t element_count;             // the elements of every segmented list work's sequence: 1,000,000
     const uint64_t *wide;             // ordered maps: 2 * wide_count distinct random keys, the first wide_count in them
     size_t wide_count;                // 1,000,000
+    const float *matrices;            // math: 2 * math_count column-major 4×4 matrices, the first math_count invertible
+    const float *affine;              // math: math_count affine matrices, a translation of a rotation of a scaling
+    const float *rigid;               // math: math_count rigid matrices, a translation of a rotation
+    const float *quats;               // math: 2 * math_count unit quaternions, (x, y, z, w)
+    const float *points;              // math: math_count points (x, y, z, 1), (x, y, z) of length 1
+    const float *angles;              // math: math_count angles in radians, from 0.1 to 3
+    const double *matrices_d;         // math: the same six in double, from the same values; 32-byte aligned
+    const double *affine_d;
+    const double *rigid_d;
+    const double *quats_d;
+    const double *points_d;
+    const double *angles_d;
+    size_t math_count;                // 1,024; float arrays 16-byte aligned
+    float *math_out;                  // math: a loop's outputs, room for math_count 4×4 matrices
+    double *math_out_d;
     // The case fields, set by a benchmark before each comparison.
     size_t byte_count;                // 16 or 4096
     const char *text;                 // a 64 KiB text: ASCII, Cyrillic or words
@@ -279,6 +294,126 @@ void zig_read_file_alloc(Inputs *in, size_t n);
 void zig_spawn_wait(Inputs *in, size_t n);
 void zig_list_iterate(Inputs *in, size_t n);
 void zig_normalize_resolve(Inputs *in, size_t n);
+
+// The math works' contenders, each writing its last iteration's outputs to math_out or math_out_d (math_test.cove):
+// glm in its default configuration and in its SIMD one (cxx/math_glm.cpp, compiled twice), DirectXMath, float only, and
+// glam.
+void cxx_math_glm_mat4_product(Inputs *in, size_t n);
+void cxx_math_glm_mat4_transform(Inputs *in, size_t n);
+void cxx_math_glm_mat4_inverse(Inputs *in, size_t n);
+void cxx_math_glm_mat4_inverse_affine(Inputs *in, size_t n);
+void cxx_math_glm_mat4_transpose(Inputs *in, size_t n);
+void cxx_math_glm_mat4_determinant(Inputs *in, size_t n);
+void cxx_math_glm_mat3_inverse(Inputs *in, size_t n);
+void cxx_math_glm_quat_product(Inputs *in, size_t n);
+void cxx_math_glm_quat_rotate(Inputs *in, size_t n);
+void cxx_math_glm_quat_to_mat4(Inputs *in, size_t n);
+void cxx_math_glm_quat_slerp(Inputs *in, size_t n);
+void cxx_math_glm_vec3_normalize(Inputs *in, size_t n);
+void cxx_math_glm_vec3_cross(Inputs *in, size_t n);
+void cxx_math_glm_rotation(Inputs *in, size_t n);
+void cxx_math_glm_look_at(Inputs *in, size_t n);
+void cxx_math_glm_perspective(Inputs *in, size_t n);
+void cxx_math_glm_sincos(Inputs *in, size_t n);
+void cxx_math_glm_mat4_product_d(Inputs *in, size_t n);
+void cxx_math_glm_mat4_transform_d(Inputs *in, size_t n);
+void cxx_math_glm_mat4_inverse_d(Inputs *in, size_t n);
+void cxx_math_glm_mat4_inverse_affine_d(Inputs *in, size_t n);
+void cxx_math_glm_mat4_transpose_d(Inputs *in, size_t n);
+void cxx_math_glm_mat4_determinant_d(Inputs *in, size_t n);
+void cxx_math_glm_mat3_inverse_d(Inputs *in, size_t n);
+void cxx_math_glm_quat_product_d(Inputs *in, size_t n);
+void cxx_math_glm_quat_rotate_d(Inputs *in, size_t n);
+void cxx_math_glm_quat_to_mat4_d(Inputs *in, size_t n);
+void cxx_math_glm_quat_slerp_d(Inputs *in, size_t n);
+void cxx_math_glm_vec3_normalize_d(Inputs *in, size_t n);
+void cxx_math_glm_vec3_cross_d(Inputs *in, size_t n);
+void cxx_math_glm_rotation_d(Inputs *in, size_t n);
+void cxx_math_glm_look_at_d(Inputs *in, size_t n);
+void cxx_math_glm_perspective_d(Inputs *in, size_t n);
+void cxx_math_glm_sincos_d(Inputs *in, size_t n);
+void cxx_math_glm_simd_mat4_product(Inputs *in, size_t n);
+void cxx_math_glm_simd_mat4_transform(Inputs *in, size_t n);
+void cxx_math_glm_simd_mat4_inverse(Inputs *in, size_t n);
+void cxx_math_glm_simd_mat4_inverse_affine(Inputs *in, size_t n);
+void cxx_math_glm_simd_mat4_transpose(Inputs *in, size_t n);
+void cxx_math_glm_simd_mat4_determinant(Inputs *in, size_t n);
+void cxx_math_glm_simd_mat3_inverse(Inputs *in, size_t n);
+void cxx_math_glm_simd_quat_product(Inputs *in, size_t n);
+void cxx_math_glm_simd_quat_rotate(Inputs *in, size_t n);
+void cxx_math_glm_simd_quat_to_mat4(Inputs *in, size_t n);
+void cxx_math_glm_simd_quat_slerp(Inputs *in, size_t n);
+void cxx_math_glm_simd_vec3_normalize(Inputs *in, size_t n);
+void cxx_math_glm_simd_vec3_cross(Inputs *in, size_t n);
+void cxx_math_glm_simd_rotation(Inputs *in, size_t n);
+void cxx_math_glm_simd_look_at(Inputs *in, size_t n);
+void cxx_math_glm_simd_perspective(Inputs *in, size_t n);
+void cxx_math_glm_simd_sincos(Inputs *in, size_t n);
+void cxx_math_glm_simd_mat4_product_d(Inputs *in, size_t n);
+void cxx_math_glm_simd_mat4_transform_d(Inputs *in, size_t n);
+void cxx_math_glm_simd_mat4_inverse_d(Inputs *in, size_t n);
+void cxx_math_glm_simd_mat4_inverse_affine_d(Inputs *in, size_t n);
+void cxx_math_glm_simd_mat4_transpose_d(Inputs *in, size_t n);
+void cxx_math_glm_simd_mat4_determinant_d(Inputs *in, size_t n);
+void cxx_math_glm_simd_mat3_inverse_d(Inputs *in, size_t n);
+void cxx_math_glm_simd_quat_product_d(Inputs *in, size_t n);
+void cxx_math_glm_simd_quat_rotate_d(Inputs *in, size_t n);
+void cxx_math_glm_simd_quat_to_mat4_d(Inputs *in, size_t n);
+void cxx_math_glm_simd_quat_slerp_d(Inputs *in, size_t n);
+void cxx_math_glm_simd_vec3_normalize_d(Inputs *in, size_t n);
+void cxx_math_glm_simd_vec3_cross_d(Inputs *in, size_t n);
+void cxx_math_glm_simd_rotation_d(Inputs *in, size_t n);
+void cxx_math_glm_simd_look_at_d(Inputs *in, size_t n);
+void cxx_math_glm_simd_perspective_d(Inputs *in, size_t n);
+void cxx_math_glm_simd_sincos_d(Inputs *in, size_t n);
+void cxx_math_dxm_mat4_product(Inputs *in, size_t n);
+void cxx_math_dxm_mat4_transform(Inputs *in, size_t n);
+void cxx_math_dxm_mat4_inverse(Inputs *in, size_t n);
+void cxx_math_dxm_mat4_transpose(Inputs *in, size_t n);
+void cxx_math_dxm_mat4_determinant(Inputs *in, size_t n);
+void cxx_math_dxm_quat_product(Inputs *in, size_t n);
+void cxx_math_dxm_quat_rotate(Inputs *in, size_t n);
+void cxx_math_dxm_quat_to_mat4(Inputs *in, size_t n);
+void cxx_math_dxm_quat_slerp(Inputs *in, size_t n);
+void cxx_math_dxm_vec3_normalize(Inputs *in, size_t n);
+void cxx_math_dxm_vec3_cross(Inputs *in, size_t n);
+void cxx_math_dxm_rotation(Inputs *in, size_t n);
+void cxx_math_dxm_look_at(Inputs *in, size_t n);
+void cxx_math_dxm_perspective(Inputs *in, size_t n);
+void cxx_math_dxm_sincos(Inputs *in, size_t n);
+void cxx_math_dxm_sincos_est(Inputs *in, size_t n);
+void rust_math_mat4_product(Inputs *in, size_t n);
+void rust_math_mat4_transform(Inputs *in, size_t n);
+void rust_math_mat4_inverse(Inputs *in, size_t n);
+void rust_math_mat4_inverse_affine(Inputs *in, size_t n);
+void rust_math_mat4_transpose(Inputs *in, size_t n);
+void rust_math_mat4_determinant(Inputs *in, size_t n);
+void rust_math_mat3_inverse(Inputs *in, size_t n);
+void rust_math_quat_product(Inputs *in, size_t n);
+void rust_math_quat_rotate(Inputs *in, size_t n);
+void rust_math_quat_to_mat4(Inputs *in, size_t n);
+void rust_math_quat_slerp(Inputs *in, size_t n);
+void rust_math_vec3_normalize(Inputs *in, size_t n);
+void rust_math_vec3_cross(Inputs *in, size_t n);
+void rust_math_rotation(Inputs *in, size_t n);
+void rust_math_look_at(Inputs *in, size_t n);
+void rust_math_perspective(Inputs *in, size_t n);
+void rust_math_mat4_product_d(Inputs *in, size_t n);
+void rust_math_mat4_transform_d(Inputs *in, size_t n);
+void rust_math_mat4_inverse_d(Inputs *in, size_t n);
+void rust_math_mat4_inverse_affine_d(Inputs *in, size_t n);
+void rust_math_mat4_transpose_d(Inputs *in, size_t n);
+void rust_math_mat4_determinant_d(Inputs *in, size_t n);
+void rust_math_mat3_inverse_d(Inputs *in, size_t n);
+void rust_math_quat_product_d(Inputs *in, size_t n);
+void rust_math_quat_rotate_d(Inputs *in, size_t n);
+void rust_math_quat_to_mat4_d(Inputs *in, size_t n);
+void rust_math_quat_slerp_d(Inputs *in, size_t n);
+void rust_math_vec3_normalize_d(Inputs *in, size_t n);
+void rust_math_vec3_cross_d(Inputs *in, size_t n);
+void rust_math_rotation_d(Inputs *in, size_t n);
+void rust_math_look_at_d(Inputs *in, size_t n);
+void rust_math_perspective_d(Inputs *in, size_t n);
 
 // The maps of the get loops, built from in's keys before a comparison and freed after it.
 void *cxx_map_new(const Inputs *in);

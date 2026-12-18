@@ -46,6 +46,11 @@ V3_CPU_FLAGS: list[str] = (
 FIGURE: re.Pattern[str] = re.compile(r"^(.+?)\s+(\d+\.\d+) ns/op  ±(\d+\.\d+)%(?:  ([0-9.e+-]+)x (.+))?$")
 SUMMARY: re.Pattern[str] = re.compile(r"^\d+ passed, \d+ failed, \d+ skipped$")  # cove test's last line
 RUNS: list[str] = ["O2", "O3", "clang22", "rust20"]  # the variants measured per flag set; -O2 gives the rows
+# glm's SIMD configuration: math_glm.cpp compiled again, glm's namespace renamed so the two link into one program.
+GLM_SIMD_FLAGS: list[str] = ["-DGLM_FORCE_INTRINSICS", "-DGLM_FORCE_DEFAULT_ALIGNED_GENTYPES", "-Dglm=glm_simd",
+                             "-DGLM_LOOP_PREFIX=cxx_math_glm_simd_"]
+DIRECTXMATH_TAG: str = "oct2024"  # the release of the headers in cxx/third_party/DirectXMath
+GLM_VERSION: re.Pattern[str] = re.compile(r"#define GLM_VERSION_(MAJOR|MINOR|PATCH|REVISION) (\d+)")
 
 
 class FlagSet(NamedTuple):
@@ -115,11 +120,15 @@ def check_dependencies(cxx: str) -> None:
          "{fmt} or absl_strings not found by pkg-config; install libfmt-dev and libabsl-dev"),
         (["pkg-config", "--atleast-version=9.5", "simdutf"], "simdutf 9.5 or later not found by pkg-config; run "
          "make simdutf (SIMDUTF_REPO=<local clone> builds it without the network)"),
+        (["pkg-config", "--exists", "cglm"], "cglm not found by pkg-config; run make bench-deps"),
     ]
 
     for command, failure in checks:
         if not succeeds(command):
             stop(failure)
+
+    if not glm_version(cxx):
+        stop("glm not found; run make bench-deps")
 
     found = output_of([ZIG, "version"]).strip()
 
@@ -129,6 +138,23 @@ def check_dependencies(cxx: str) -> None:
     if hashlib.sha256(RAPIDHASH.read_bytes()).hexdigest() != RAPIDHASH_SHA256:
         stop(f"source/third_party/rapidhash.h is not the file of rapidhash commit {RAPIDHASH_COMMIT[:8]}; download it "
              "again (docs/performance.md, Running it)")
+
+
+def glm_version(cxx: str) -> str:
+    """
+    The version of the glm headers cxx finds, as major.minor.patch, with the revision after a fourth dot when it is not
+    0; "" when cxx cannot preprocess <glm/glm.hpp>.
+    """
+    result = subprocess.run([cxx, "-std=c++20", "-x", "c++", "-E", "-dM", "-"], input="#include <glm/glm.hpp>\n",
+                            capture_output=True, text=True)
+    parts = dict(GLM_VERSION.findall(result.stdout)) if result.returncode == 0 else {}
+
+    if len(parts) != 4:  # GLM_VERSION's four names
+        return ""
+
+    revision = f".{parts['REVISION']}" if parts["REVISION"] != "0" else ""
+
+    return f"{parts['MAJOR']}.{parts['MINOR']}.{parts['PATCH']}{revision}"
 
 
 def flag_sets() -> tuple[list[FlagSet], str]:
@@ -179,9 +205,14 @@ def build_foreign(flag_set: FlagSet, cxx: str, toolchain: str = "") -> None:
     foreign = HERE / "build/foreign"
     foreign.mkdir(parents=True, exist_ok=True)
     packages = output_of(["pkg-config", "--cflags", "absl_flat_hash_map", "absl_btree", "absl_strings", "fmt"]).split()
-    run([cxx, *CXX_FLAGS, *packages, *flag_set.cflags, "-c", "cxx/compare.cpp", "-o", str(foreign / "compare_cxx.o")])
+    math = [*CXX_FLAGS, *flag_set.cflags, "-DNDEBUG"]  # no asserts in the math libraries, as in Cove's release build
+    objects = [str(foreign / name) for name in ("compare_cxx.o", "math_glm.o", "math_glm_simd.o", "math_dxm.o")]
+    run([cxx, *CXX_FLAGS, *packages, *flag_set.cflags, "-c", "cxx/compare.cpp", "-o", objects[0]])
+    run([cxx, *math, "-c", "cxx/math_glm.cpp", "-o", objects[1]])
+    run([cxx, *math, *GLM_SIMD_FLAGS, "-c", "cxx/math_glm.cpp", "-o", objects[2]])
+    run([cxx, *math, "-Icxx/third_party/DirectXMath", "-c", "cxx/math_dxm.cpp", "-o", objects[3]])
     (foreign / "libcompare_cxx.a").unlink(missing_ok=True)
-    run(["ar", "rcs", str(foreign / "libcompare_cxx.a"), str(foreign / "compare_cxx.o")])
+    run(["ar", "rcs", str(foreign / "libcompare_cxx.a"), *objects])
     target = HERE / "build" / (f"rust-{flag_set.name}" + ("-llvm20" if toolchain else ""))
     env = {**os.environ, "CARGO_TARGET_DIR": str(target), "RUSTFLAGS": flag_set.rustflags}
     cargo = ["cargo", f"+{toolchain}"] if toolchain else ["cargo"]
@@ -322,7 +353,7 @@ def describe_setup(cxx: str, v3_line: str) -> str:
     libstdcxx = pathlib.Path(selected[1]).name if selected else "of no GCC installation clang++ names"
     clang22 = pathlib.Path(output_of([os.environ.get("LLVM22_CONFIG", "llvm-config-22"), "--bindir"]).strip()) / "clang"
     versions = output_of(["pkg-config", "--modversion", "zlib", "libdeflate", "simdutf", "absl_flat_hash_map",
-                          "fmt"]).split()
+                          "fmt", "cglm"]).split()
     zig_llvm = re.search(r"clang version (\d+\.\d+\.\d+)", output_of([ZIG, "cc", "--version"]).splitlines()[0])
 
     if not zig_llvm:
@@ -343,6 +374,9 @@ def describe_setup(cxx: str, v3_line: str) -> str:
         f"{RAPIDHASH_COMMIT[:8]}; crates "
         + ", ".join(f"{name} {version}" for name, version in crates if name not in ("compare_rust", "cfg-if"))
         + ".",
+        f"Math: cglm {versions[5]} (C headers compiled with Cove's flags), glm {glm_version(cxx)} in its default "
+        "configuration and, as glm SIMD, with GLM_FORCE_INTRINSICS and GLM_FORCE_DEFAULT_ALIGNED_GENTYPES, "
+        f"DirectXMath {DIRECTXMATH_TAG} (vendored headers), glam (Rust, its version among the crates).",
         f"default: no target flags, -mcpu=baseline for Zig. {v3_line}",
         "Each figure: ns per operation, std::bench's median of 21 samples ± half the interquartile range. std is "
         "measured anew in each pair, its samples interleaved with the contender's. Ratio: the contender's time ÷ "

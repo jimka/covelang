@@ -25,6 +25,7 @@ use std::sync::atomic::{compiler_fence, Ordering};
 use bit_set::BitSet;
 use bumpalo::Bump;
 use foldhash::fast::FixedState;
+use glam::{Affine3A, DAffine3, DMat3, DMat4, DQuat, DVec3, DVec4, Mat3A, Mat4, Quat, Vec3A, Vec4};
 
 /// The room for a formatting loop's last text: fmt::BUFFER_SIZE, as foreign.h's `out`.
 const OUT_SIZE: usize = 32;
@@ -98,6 +99,21 @@ pub struct Inputs {
     element_count: usize,
     wide: *const u64,
     wide_count: usize,
+    matrices: *const f32,
+    affine: *const f32,
+    rigid: *const f32,
+    quats: *const f32,
+    points: *const f32,
+    angles: *const f32,
+    matrices_d: *const f64,
+    affine_d: *const f64,
+    rigid_d: *const f64,
+    quats_d: *const f64,
+    points_d: *const f64,
+    angles_d: *const f64,
+    math_count: usize,
+    math_out: *mut f32,
+    math_out_d: *mut f64,
     byte_count: usize,
     text: *const u8,
     text_len: usize,
@@ -1530,6 +1546,216 @@ pub unsafe extern "C" fn rust_command_status(inp: *mut Inputs, n: usize) {
     }
 
     inp.result = succeeded;
+}
+
+/// Runs n iterations of body for every k below math_count, keeping the math works' inputs and outputs in each; the
+/// answer is math_count, the outputs those of the last iteration.
+unsafe fn each_math(inp: *mut Inputs, n: usize, mut body: impl FnMut(&Inputs, usize)) {
+    for _ in 0..n {
+        let i = &*inp;
+        keep(i.math_out);
+        keep(i.math_out_d);
+        keep(i.matrices);
+        keep(i.matrices_d);
+        keep(i.affine);
+        keep(i.affine_d);
+        keep(i.quats);
+        keep(i.quats_d);
+        keep(i.points);
+        keep(i.points_d);
+        keep(i.angles);
+        keep(i.angles_d);
+
+        for k in 0..i.math_count {
+            body(i, k);
+        }
+    }
+
+    (*inp).result = (*inp).math_count as u64;
+}
+
+/// glam's loops of the math works for one element type, in a module of their own: its scalar, glam's types for it, how
+/// a four-lane vector becomes a 3-vector, glam's camera module for it, Inputs' fields of it, then the loops' names in
+/// the order of foreign.h. A 3-vector goes out as three lanes of a four-lane item.
+macro_rules! math_loops {
+    ($t:ty, $mat4:ty, $vec4:ty, $vec3:ty, $quat:ty, $mat3:ty, $affine:ty, $to3:expr, $camera:ident,
+     $matrices:ident, $affine_in:ident, $quats:ident, $points:ident, $angles:ident, $out:ident,
+     $product:ident, $transform:ident, $inverse:ident, $inverse_affine:ident, $transpose:ident, $determinant:ident,
+     $mat3_inverse:ident, $quat_product:ident, $quat_rotate:ident, $quat_to_mat4:ident, $quat_slerp:ident,
+     $normalize:ident, $cross:ident, $rotation:ident, $look_at:ident, $perspective:ident) => {
+        use super::*;
+
+        /// Matrix k of a field of 4×4 matrices.
+        unsafe fn matrix_at(p: *const $t, k: usize) -> $mat4 {
+            *(p as *const $mat4).add(k)
+        }
+
+        /// The products of the first math_count matrices with the next math_count.
+        #[no_mangle]
+        pub unsafe extern "C" fn $product(inp: *mut Inputs, n: usize) {
+            each_math(inp, n, |i, k| {
+                let r = matrix_at(i.$matrices, k) * matrix_at(i.$matrices, i.math_count + k);
+                *(i.$out as *mut $mat4).add(k) = r;
+            });
+        }
+
+        /// The first matrix times every point.
+        #[no_mangle]
+        pub unsafe extern "C" fn $transform(inp: *mut Inputs, n: usize) {
+            each_math(inp, n, |i, k| {
+                let r = matrix_at(i.$matrices, 0) * *(i.$points as *const $vec4).add(k);
+                *(i.$out as *mut $vec4).add(k) = r;
+            });
+        }
+
+        /// The inverse of each of the first math_count matrices.
+        #[no_mangle]
+        pub unsafe extern "C" fn $inverse(inp: *mut Inputs, n: usize) {
+            each_math(inp, n, |i, k| *(i.$out as *mut $mat4).add(k) = matrix_at(i.$matrices, k).inverse());
+        }
+
+        /// The inverse of each affine matrix, through glam's affine type.
+        #[no_mangle]
+        pub unsafe extern "C" fn $inverse_affine(inp: *mut Inputs, n: usize) {
+            each_math(inp, n, |i, k| {
+                let a = <$affine>::from_mat4(matrix_at(i.$affine_in, k)).inverse();
+                *(i.$out as *mut $mat4).add(k) = <$mat4>::from(a);
+            });
+        }
+
+        /// The transpose of each matrix.
+        #[no_mangle]
+        pub unsafe extern "C" fn $transpose(inp: *mut Inputs, n: usize) {
+            each_math(inp, n, |i, k| *(i.$out as *mut $mat4).add(k) = matrix_at(i.$matrices, k).transpose());
+        }
+
+        /// The determinant of each matrix.
+        #[no_mangle]
+        pub unsafe extern "C" fn $determinant(inp: *mut Inputs, n: usize) {
+            each_math(inp, n, |i, k| *i.$out.add(k) = matrix_at(i.$matrices, k).determinant());
+        }
+
+        /// The inverse of each matrix's upper left 3×3, stored as nine packed elements.
+        #[no_mangle]
+        pub unsafe extern "C" fn $mat3_inverse(inp: *mut Inputs, n: usize) {
+            each_math(inp, n, |i, k| {
+                let r = <$mat3>::from_mat4(matrix_at(i.$matrices, k)).inverse().to_cols_array();
+                ptr::copy_nonoverlapping(r.as_ptr(), i.$out.add(9 * k), 9);
+            });
+        }
+
+        /// Quaternion k of a field of quaternions, (x, y, z, w).
+        unsafe fn quat_at(p: *const $t, k: usize) -> $quat {
+            <$quat>::from_vec4(*(p as *const $vec4).add(k))
+        }
+
+        /// Point k's (x, y, z).
+        unsafe fn point_at(p: *const $t, k: usize) -> $vec3 {
+            let to3: fn($vec4) -> $vec3 = $to3;
+
+            to3(*(p as *const $vec4).add(k))
+        }
+
+        /// Stores a 3-vector as item k of out, a stride of four lanes.
+        unsafe fn put3(out: *mut $t, k: usize, v: $vec3) {
+            *out.add(4 * k) = v.x;
+            *out.add(4 * k + 1) = v.y;
+            *out.add(4 * k + 2) = v.z;
+        }
+
+        /// The products of the first math_count quaternions with the next math_count.
+        #[no_mangle]
+        pub unsafe extern "C" fn $quat_product(inp: *mut Inputs, n: usize) {
+            each_math(inp, n, |i, k| {
+                let r = quat_at(i.$quats, k) * quat_at(i.$quats, i.math_count + k);
+                *(i.$out as *mut $vec4).add(k) = <$vec4>::from(r);
+            });
+        }
+
+        /// Each quaternion's rotation of each point.
+        #[no_mangle]
+        pub unsafe extern "C" fn $quat_rotate(inp: *mut Inputs, n: usize) {
+            each_math(inp, n, |i, k| put3(i.$out, k, quat_at(i.$quats, k) * point_at(i.$points, k)));
+        }
+
+        /// Each quaternion's rotation matrix.
+        #[no_mangle]
+        pub unsafe extern "C" fn $quat_to_mat4(inp: *mut Inputs, n: usize) {
+            each_math(inp, n, |i, k| *(i.$out as *mut $mat4).add(k) = <$mat4>::from_quat(quat_at(i.$quats, k)));
+        }
+
+        /// The slerp 0.3 of the way from each of the first math_count quaternions to its partner.
+        #[no_mangle]
+        pub unsafe extern "C" fn $quat_slerp(inp: *mut Inputs, n: usize) {
+            each_math(inp, n, |i, k| {
+                let r = quat_at(i.$quats, k).slerp(quat_at(i.$quats, i.math_count + k), 0.3);
+                *(i.$out as *mut $vec4).add(k) = <$vec4>::from(r);
+            });
+        }
+
+        /// Each point's (x, y, z) normalized.
+        #[no_mangle]
+        pub unsafe extern "C" fn $normalize(inp: *mut Inputs, n: usize) {
+            each_math(inp, n, |i, k| put3(i.$out, k, point_at(i.$points, k).normalize()));
+        }
+
+        /// The cross product of each point with the point as far from the end.
+        #[no_mangle]
+        pub unsafe extern "C" fn $cross(inp: *mut Inputs, n: usize) {
+            each_math(inp, n, |i, k| {
+                put3(i.$out, k, point_at(i.$points, k).cross(point_at(i.$points, i.math_count - 1 - k)))
+            });
+        }
+
+        /// The rotation by each angle about each point's (x, y, z), a unit axis.
+        #[no_mangle]
+        pub unsafe extern "C" fn $rotation(inp: *mut Inputs, n: usize) {
+            each_math(inp, n, |i, k| {
+                let axis = point_at(i.$points, k).into();
+                *(i.$out as *mut $mat4).add(k) = <$mat4>::from_axis_angle(axis, *i.$angles.add(k));
+            });
+        }
+
+        /// A right-handed view from 5 times each point toward the point as far from the end, y up.
+        #[no_mangle]
+        pub unsafe extern "C" fn $look_at(inp: *mut Inputs, n: usize) {
+            each_math(inp, n, |i, k| {
+                let eye = (point_at(i.$points, k) * 5.0).into();
+                let center = point_at(i.$points, i.math_count - 1 - k).into();
+                let r = glam::$camera::rh::view::look_at_mat4(eye, center, <$vec4>::Y.truncate());
+                *(i.$out as *mut $mat4).add(k) = r;
+            });
+        }
+
+        /// A right-handed perspective with depth 0 to 1 for each angle as the field of view, 16:9, from 0.1 to 100.
+        #[no_mangle]
+        pub unsafe extern "C" fn $perspective(inp: *mut Inputs, n: usize) {
+            each_math(inp, n, |i, k| {
+                let r = glam::$camera::rh::proj::directx::perspective(*i.$angles.add(k), 16.0 / 9.0, 0.1, 100.0);
+                *(i.$out as *mut $mat4).add(k) = r;
+            });
+        }
+    };
+}
+
+/// glam's float loops.
+mod math_f32 {
+    math_loops!(f32, Mat4, Vec4, Vec3A, Quat, Mat3A, Affine3A, Vec3A::from_vec4, camera, matrices, affine, quats,
+                points, angles, math_out, rust_math_mat4_product, rust_math_mat4_transform, rust_math_mat4_inverse,
+                rust_math_mat4_inverse_affine, rust_math_mat4_transpose, rust_math_mat4_determinant,
+                rust_math_mat3_inverse, rust_math_quat_product, rust_math_quat_rotate, rust_math_quat_to_mat4,
+                rust_math_quat_slerp, rust_math_vec3_normalize, rust_math_vec3_cross, rust_math_rotation,
+                rust_math_look_at, rust_math_perspective);
+}
+
+/// glam's double loops.
+mod math_f64 {
+    math_loops!(f64, DMat4, DVec4, DVec3, DQuat, DMat3, DAffine3, DVec4::truncate, dcamera, matrices_d, affine_d,
+                quats_d, points_d, angles_d, math_out_d, rust_math_mat4_product_d, rust_math_mat4_transform_d,
+                rust_math_mat4_inverse_d, rust_math_mat4_inverse_affine_d, rust_math_mat4_transpose_d,
+                rust_math_mat4_determinant_d, rust_math_mat3_inverse_d, rust_math_quat_product_d,
+                rust_math_quat_rotate_d, rust_math_quat_to_mat4_d, rust_math_quat_slerp_d, rust_math_vec3_normalize_d,
+                rust_math_vec3_cross_d, rust_math_rotation_d, rust_math_look_at_d, rust_math_perspective_d);
 }
 
 /// The size of Inputs, which must be foreign.h's.

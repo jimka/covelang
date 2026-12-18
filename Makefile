@@ -51,6 +51,20 @@ SIMDUTF_PREFIX  ?= $(abspath $(ROOT_BUILDDIR)/simdutf)
 SIMDUTF_WORK    := $(ROOT_BUILDDIR)/simdutf-build
 SIMDUTF_STAMP   := $(SIMDUTF_WORK)/installed-$(SIMDUTF_COMMIT)
 
+# cglm and glm, which make bench-compare measures std::math against (docs/performance.md): `make bench-deps` fetches the
+# releases the versions and their commits pin into BENCH_DEPS, cglm built as a static library with its cglm.pc, glm's
+# headers as they are. Ubuntu 24.04 packages older releases (cglm 0.9.2, glm 0.9.9.8). CGLM_REPO and GLM_REPO may name
+# local clones, which need no network; the commit checks guard the pins against a moved tag, and the stamps name them.
+CGLM_VERSION := v0.9.6
+CGLM_COMMIT  := 144d1e7c29b3b0c6dede7917a0476cc95248559c
+CGLM_REPO    ?= https://github.com/recp/cglm.git
+GLM_VERSION  := 1.0.1
+GLM_COMMIT   := 0af55ccecd98d4e5a8d1fad7de25ba429d60e863
+GLM_REPO     ?= https://github.com/g-truc/glm.git
+BENCH_DEPS   ?= $(abspath $(ROOT_BUILDDIR)/bench-deps)
+CGLM_STAMP   := $(BENCH_DEPS)/cglm-installed-$(CGLM_COMMIT)
+GLM_STAMP    := $(BENCH_DEPS)/glm-fetched-$(GLM_COMMIT)
+
 # libclang reads the headers that `import c` names (ARCHITECTURE.md, step 6). Set LLVM_CONFIG for another version.
 LLVM_CONFIG   ?= llvm-config-20
 
@@ -198,8 +212,33 @@ simdutf: $(SIMDUTF_STAMP)
 # error. Never part of make test.
 LLVM22_CONFIG ?= llvm-config-22
 ZIG ?= zig
+# The builds of make simdutf and make bench-deps come first on the search paths once they have run; an empty element
+# would name the current directory, so a path that was unset stays without one.
+BENCH_PKG_DIRS = $(if $(wildcard $(SIMDUTF_STAMP)),$(SIMDUTF_PREFIX)/lib/pkgconfig:)$(if $(wildcard $(CGLM_STAMP)),$(BENCH_DEPS)/cglm/lib/pkgconfig:)
 BENCH_ENV = LLVM22_CONFIG=$(LLVM22_CONFIG) ZIG=$(ZIG) \
-	PKG_CONFIG_PATH=$(if $(wildcard $(SIMDUTF_STAMP)),$(SIMDUTF_PREFIX)/lib/pkgconfig$${PKG_CONFIG_PATH:+:$$PKG_CONFIG_PATH},$$PKG_CONFIG_PATH)
+	PKG_CONFIG_PATH=$(if $(BENCH_PKG_DIRS),$(patsubst %:,%,$(BENCH_PKG_DIRS))$${PKG_CONFIG_PATH:+:$$PKG_CONFIG_PATH},$$PKG_CONFIG_PATH) \
+	CPLUS_INCLUDE_PATH=$(if $(wildcard $(GLM_STAMP)),$(BENCH_DEPS)/glm$${CPLUS_INCLUDE_PATH:+:$$CPLUS_INCLUDE_PATH},$$CPLUS_INCLUDE_PATH)
+
+# cglm's library alone, without its tests, static, installed with its headers and cglm.pc into BENCH_DEPS/cglm.
+$(CGLM_STAMP):
+	rm -rf $(BENCH_DEPS)/cglm $(BENCH_DEPS)/cglm-build $(BENCH_DEPS)/cglm-installed-*
+	git -c advice.detachedHead=false clone --quiet --depth 1 --branch $(CGLM_VERSION) $(CGLM_REPO) $(BENCH_DEPS)/cglm-build/src
+	test "$$(git -C $(BENCH_DEPS)/cglm-build/src rev-parse HEAD)" = $(CGLM_COMMIT)
+	cmake -S $(BENCH_DEPS)/cglm-build/src -B $(BENCH_DEPS)/cglm-build/obj -DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_INSTALL_PREFIX=$(BENCH_DEPS)/cglm -DCMAKE_INSTALL_LIBDIR=lib -DCGLM_STATIC=ON -DCGLM_SHARED=OFF \
+		-DCGLM_USE_TEST=OFF
+	cmake --build $(BENCH_DEPS)/cglm-build/obj -j"$$(nproc)"
+	cmake --install $(BENCH_DEPS)/cglm-build/obj
+	touch $@
+
+# glm is header-only: its clone is the include directory.
+$(GLM_STAMP):
+	rm -rf $(BENCH_DEPS)/glm $(BENCH_DEPS)/glm-fetched-*
+	git -c advice.detachedHead=false clone --quiet --depth 1 --branch $(GLM_VERSION) $(GLM_REPO) $(BENCH_DEPS)/glm
+	test "$$(git -C $(BENCH_DEPS)/glm rev-parse HEAD)" = $(GLM_COMMIT)
+	touch $@
+
+bench-deps: $(CGLM_STAMP) $(GLM_STAMP)
 
 bench-compare: $(TARGET)
 	$(Q)command -v $(LLVM22_CONFIG) >/dev/null || { echo "bench-compare: $(LLVM22_CONFIG) not found; install clang 22 (apt.llvm.org's llvm.sh 22)" >&2; exit 1; }
@@ -217,4 +256,4 @@ $(GRAMMAR): src/lex/lexer.cpp tools/vscode/gen_grammar.py
 vscode: $(GRAMMAR)
 	python3 tools/vscode/package_vsix.py editors/vscode LICENSE $(ROOT_BUILDDIR)/cove.vsix
 
-.PHONY: clean test lint install docs docs-serve api-docs vscode simdutf bench-compare
+.PHONY: clean test lint install docs docs-serve api-docs vscode simdutf bench-deps bench-compare
