@@ -723,4 +723,19 @@ TagInfo *c_struct_behind(Symbol &sym, const TypeTable &types) {
     return in_file != nullptr ? in_file : types.find_c_tag(TagKind::Struct, tag);
 }
 
+const Symbol *typedef_impls(Symbol &sym, const ImplTable &impls, TypeTable &types) {
+    const SemType *named = typedef_head_type(sym, types);
+    const Symbol *own = named != nullptr ? impl_type_symbol(impls, named) : nullptr;
+
+    // An instance's own impls, which share its generic's, else the generic's (spec 8.6).
+    if (named != nullptr && named->kind == SemKind::Tag && !named->tag->type_args.empty()) {
+        return own != nullptr ? own : named->tag->sym;
+    }
+
+    const Symbol *type = struct_behind(sym);
+    const TagInfo *behind = type == nullptr ? c_struct_behind(sym, types) : nullptr;
+
+    return type != nullptr ? type : behind != nullptr ? behind->sym : own;
+}
+
 } // namespace cove

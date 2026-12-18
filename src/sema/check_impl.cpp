@@ -438,13 +438,12 @@ const SemType *Checker::method_call_type(Expr *call, const Symbol &function, Tag
     member->sem = type != nullptr ? type : _types.unknown();
 
     if (!function.decl->has_self) {
-        // A C struct named only by its tag, a built-in type or a pointer type has no `T::f` form outside its impls
-        // (spec 3.7, 3.8).
+        // A Cove struct is named before `::`; any other type, a C struct named by its tag included, through a typedef
+        // (spec 3.4, 3.7, 3.8).
         const std::string &type_name = function.impl->type->name;
-        bool typed = function.impl->type->type != nullptr;
-        std::string self_call = "'Self::" + function.name + "()' in its impls" + (typed ? "" : " or through a typedef");
-        std::string as = typed || type_name.starts_with("struct ") ? self_call
-                                                                   : "'" + type_name + "::" + function.name + "()'";
+        bool named = function.impl->type->type == nullptr && !type_name.starts_with("struct ");
+        std::string as = named ? "'" + type_name + "::" + function.name + "()'"
+                               : "'Self::" + function.name + "()' in its impls or through a typedef";
         error(member->member.loc, "'" + function.name + "' is a static function of '" +
                                       impl_type_spelling(*function.impl->type) + "'; call it as " + as + " (spec 3.1)");
 

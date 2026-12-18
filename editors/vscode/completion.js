@@ -493,12 +493,12 @@ function tagNames(found, file, keyword) {
 
 /**
  * The static functions after `T::`, where `T`, starting at `character` of the saved line `line`, binds no module and
- * names a type: those of the impls in the file's scope (spec 3.5) on the type its record names, through a typedef to
- * its struct.
+ * names a type: those of the impls in the file's scope (spec 3.5) on the type its record names, under the declaration
+ * the record targets.
  */
 function staticNames(found, file, character, line) {
     const record = found.entry.records.find(r => r.line === line && r.start === character && TYPE_KINDS.has(r.kind));
-    const target = record?.target && (found.index.types.get(placeKey(record.target)) ?? record.target);
+    const target = record?.target;
     const scope = found.index.scopes.get(file) ?? [];
     const statics = (target ? found.index.statics.get(placeKey(target)) ?? [] : []).filter(m => scope.includes(m.file));
 

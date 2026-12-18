@@ -1120,6 +1120,21 @@ const handLabels = (line, character) => completer.provideCompletionItems(handDoc
     ?.map(i => i.label);
 assert.deepStrictEqual([handLabels(1, 9), handLabels(2, 11), handLabels(3, 10), handLabels(5, 5)],
     [['make'], ['Box', 'tm'], ['Word'], undefined]);
+// After `T::`, only the static functions under the declaration the record at `T` targets, not under one its `type`
+// line leads to: `typedef Box *PP;` leads to `Box`, whose static functions `PP::f` does not call (spec 3.4).
+const ppFile = `${hand}/pp.cove`;
+const ppLines = ['void h() {', '    PP::', '}', ''];
+fs.writeFileSync(ppFile, ppLines.join('\n'));
+require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] }).update(checkTarget(ppFile), [
+    'top\tpp.cove\t1\t6\t1\tfunction\tpp.cove\t1\t6\tvoid (void)\t\t',
+    'use\tpp.cove\t2\t5\t2\ttype\tbox.cove\t12\t15\t\t\t',
+    'type\tbox.cove\t12\t15\tbox.cove\t1\t8',
+    'static\tbox.cove\t1\t8\tmake\tbox.cove\t9\t16\tstruct Box (void)',
+    'static\tbox.cove\t12\t15\town\tbox.cove\t14\t16\tstruct Box * (void)',
+    'scope\tpp.cove\tpp.cove', 'scope\tpp.cove\tbox.cove'].join('\n'));
+const ppDocument = { uri: { fsPath: ppFile }, getText: () => ppLines.join('\n'), lineAt: n => ({ text: ppLines[n] }) };
+assert.deepStrictEqual(completer.provideCompletionItems(ppDocument, { line: 1, character: 8 })?.map(i => i.label),
+    ['own']);
 // Import paths (hand-written index): after `import `, the next segment of each module an
 // `importable` line names under the typed path, a module bare with its file as detail, a folder with `::` that opens
 // completion again, both for a name that is both; not the document's own module, nor one another import statement of

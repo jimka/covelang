@@ -1,0 +1,4 @@
+// The names other modules give impls to, as std::types gives them, with no impls of their own.
+typedef float<3> Vec3f;
+typedef float<4,4> Mat4f;
+typedef int Index;

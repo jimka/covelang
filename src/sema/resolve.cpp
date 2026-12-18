@@ -1042,9 +1042,9 @@ private:
 
     /**
      * Resolve the impl forms of a qualified value name (spec 3.4): `T::f`, `T::Tr::f` and `Tr::m`, where `T` and `Tr`
-     * may be module-qualified and `T` may be `Self`, a C typedef of a struct or a Cove typedef of one (spec 3.7),
-     * recording what `T` and `Tr` name as written in `path.qualifiers`. Returns false for a plain `module::name`, which
-     * the caller resolves.
+     * may be module-qualified and `T` may be `Self`, a struct, or a Cove or C typedef of any type an impl can be on
+     * (spec 3.7, 3.8), recording what `T` and `Tr` name as written in `path.qualifiers`. Returns false for a plain
+     * `module::name`, which the caller resolves.
      */
     bool resolve_impl_path(NamePath &path) {
         std::span<const Ident> segments = path.segments;
@@ -1056,12 +1056,20 @@ private:
         }
 
         std::span<const Ident> rest = segments.subspan(head_length);
-        const TagInfo *c_struct = is_self ? nullptr : c_typedef_struct(_module, segments.first(head_length));
+        const CName *c_typedef = is_self ? nullptr : c_typedef_name(_module, segments.first(head_length));
         path.qualifiers.assign(segments.size() - 1, {});
 
-        if (c_struct != nullptr) {
-            path.qualifiers[head_length - 1].c_typedef = c_typedef_name(_module, segments.first(head_length));
-            resolve_type_path(path, c_struct->sym, rest);
+        // A C typedef names the impls of its type, a struct's or any other (spec 3.4, 3.7, 3.8), and takes no type
+        // arguments, as a Cove typedef takes none (spec 8.3).
+        if (c_typedef != nullptr) {
+            path.qualifiers[head_length - 1].c_typedef = c_typedef;
+
+            if (!path.head_type_args.empty()) {
+                check_type_arg_count(path, segments[head_length - 1].name, nullptr, path.head_type_args.size());
+            } else {
+                resolve_type_path(
+                    path, c_typedef->type != nullptr ? impl_type_symbol(_impls, c_typedef->type) : nullptr, rest);
+            }
 
             return true;
         }
@@ -1082,17 +1090,13 @@ private:
             }
         } else if (head->kind == SymbolKind::Trait) {
             resolve_trait_method_path(path, *head, rest);
+        } else if (head->kind == SymbolKind::Typedef && !path.head_type_args.empty()) {
+            check_type_arg_count(path, head->name, nullptr, path.head_type_args.size());  // once, resolving no further
+        } else if (head->kind == SymbolKind::Typedef) {
+            // A typedef names the impls of its type (spec 3.4), mock's `T::m` too (spec 7.9).
+            resolve_type_path(path, typedef_impls(*head, _impls, _types), rest);
         } else if (Symbol *type = struct_behind(*head)) {
             resolve_type_path(path, type, rest);
-        } else if (const TagInfo *behind = c_struct_behind(*head, _types)) {
-            resolve_type_path(path, behind->sym, rest);
-        } else if (_names_target && head->kind == SymbolKind::Typedef) {
-            // mock's `T::m`, where the typedef T names a built-in or pointer type (spec 3.8, 7.9)
-            const SemType *named = typedef_head_type(*head, _types);
-            resolve_type_path(path, named != nullptr ? impl_type_symbol(_impls, named) : nullptr, rest);
-        } else if (head->kind == SymbolKind::Typedef) {
-            error(path.loc(), "'" + head->name + "' in '" + path.spelling() + "' is not a struct or trait" +
-                                  self_call_advice(path));
         } else {
             error(path.loc(), "'" + head->name + "' in '" + path.spelling() + "' is not a struct or trait (spec 3.4)");
         }
@@ -1100,15 +1104,10 @@ private:
         return true;
     }
 
-    /** For `T::f` on a type no struct is, how an impl on it calls its static function (spec 3.4, 3.8). */
-    static std::string self_call_advice(const NamePath &path) {
-        return "; an impl's static functions on it are called as 'Self::" + path.segments.back().name +
-               "()' inside the impl (spec 3.4, 3.8)";
-    }
-
-    /** In `T::` with no name typed after it yet, record what `T` names (NamePath::qualifiers), as resolve_impl_path. */
+    /** In `T::` with no name typed after it yet, record what `T` names, as resolve_impl_path: `Self` its impl. */
     void record_unfinished_head(NamePath &path) const {
         size_t head_length = reference_length(_module, path.segments);
+        path.self_impl = path.segments[0].name == "Self" ? _self_impl : nullptr;
 
         if (path.segments[0].name == "Self" || head_length >= path.segments.size()) {
             return;
@@ -1120,19 +1119,15 @@ private:
     }
 
     /**
-     * Explain a qualified name whose first segment is neither a module-level struct or trait nor a module: a local, a
-     * C typedef, which is no struct, or another C name, by what it names; else an unknown module.
+     * Explain a qualified name whose first segment is neither a module-level struct or trait nor a module: a local or
+     * a C name, by what it names; else an unknown module.
      */
     void report_unknown_head(const NamePath &path) const {
         const std::string &first = path.segments[0].name;
         std::string in = "'" + first + "' in '" + path.spelling() + "'";
-        const CName *c_typedef = c_typedef_name(_module, std::span(path.segments).first(1));
 
         if (find_local(first) != nullptr) {
             error(path.loc(), in + " is not a struct, trait or module");
-        } else if (c_typedef != nullptr) {
-            error(path.loc(), in + " is a C typedef of '" + describe_type(c_typedef->type) +
-                                  "', not a struct or trait" + self_call_advice(path));
         } else if (_module.c_visible.has(first)) {
             error(path.loc(), in + " is a C name, not a struct, trait or module");
         } else {
@@ -1142,14 +1137,17 @@ private:
 
     /**
      * `T::f` or `T::Tr::f` on struct `type`, null for a C struct no impl names, which has no functions (spec 3.7). For
-     * a generic struct, the impls of the instance its type arguments name, then the generic's (spec 8.6); a function
-     * of the instance's own impls takes no type arguments of the struct.
+     * a generic struct, the impls of the instance its type arguments name, then the generic's, as for an instance's
+     * own symbol (spec 8.6); a function of the instance's own impls takes no type arguments of the struct.
      */
     void resolve_type_path(NamePath &path, const Symbol *type, std::span<const Ident> rest) {
         static const Symbol no_impls;  // in no impl table, so every lookup finds nothing
-        const Symbol *generic = type != nullptr && type->is_generic() ? type : nullptr;
+        // A typedef of an instance names the instance's own impls, which share its generic's (spec 8.6).
+        const Symbol *generic = type == nullptr || type->is_generic() ? type
+                                : type->type != nullptr                ? shared_impl_symbol(_impls, type->type)
+                                                                       : nullptr;
 
-        if (generic != nullptr) {
+        if (generic != nullptr && generic == type) {
             std::vector<const SemType *> args;
 
             for (const Type *arg : path.head_type_args) {

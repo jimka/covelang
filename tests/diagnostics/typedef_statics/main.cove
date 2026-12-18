@@ -1,0 +1,82 @@
+// Static functions through a typedef (spec 3.4, 3.8, 8.6): the calls that are errors.
+import shapes;
+import c "stddef.h";
+
+typedef float<2> Vec2f;
+typedef float<2> *Vec2fPtr;
+typedef float<3,3> Mat3f;
+
+impl Vec2f {
+    static Vec2f zero() {
+        return (Vec2f){ 0, 0 };
+    }
+
+    float sum() const {
+        return (*self).x + (*self).y;
+    }
+}
+
+void calls(void) {
+    Vec2f v = { 1, 2 };
+    Vec2f a = Vec2f::missing();
+    float s = Vec2f::sum();
+    Vec2fPtr p = Vec2fPtr::make();
+    Mat3f m = Mat3f::identity();
+    int n = shapes::sides();
+}
+
+struct Box<T> {
+    T v;
+}
+
+impl<T> Box<T> {
+    static Box<T> make(T v) {
+        return (Box<T>){ v };
+    }
+}
+
+impl Box<int> {
+    static Box<int> zero() {
+        return (Box<int>){ 0 };
+    }
+}
+
+typedef Box<int> IntBox;
+typedef const Box<int> CIntBox;
+
+void boxes(void) {
+    IntBox a = IntBox::make(1);
+    IntBox b = CIntBox::make(1);
+    IntBox c = IntBox::zero();
+    IntBox d = CIntBox::zero();
+    IntBox e = IntBox<float>::make(1);
+}
+
+struct Point {
+    int x;
+}
+
+impl Point {
+    static Point origin() {
+        return (Point){ 0 };
+    }
+}
+
+impl unsigned long {
+    static unsigned long one() {
+        return 1;
+    }
+}
+
+typedef Point Pt;
+typedef unsigned long Word;
+typedef Box<float> FBox;
+
+void arguments(void) {
+    Pt p = Pt<int>::origin();
+    Word w = Word<int>::one();
+    FBox f = FBox::make(1);
+    FBox g = FBox<float>::make(1);
+    size_t z = size_t<int>::one();
+    size_t y = size_t<int>::missing();
+}
