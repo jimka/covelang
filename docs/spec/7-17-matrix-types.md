@@ -63,7 +63,7 @@ float<2,2> rotation(float c, float s) {
     | `float<2,2> z = {};` | every element zero |
     | `float<2,2> e = { 1, 0, 0, 1 };` | an error: `[0]` needs braces of its own |
 
-- **Impls, generics, bounds.** A matrix type takes impls as a vector type does (3.8): `trace` in `impl float<2,2>` in module `main` is `main__float_x2x2__trace`. It may be a type argument (8.3), with the mangled form `float_x4x4` (8.5). It satisfies no operator trait (8.8).
+- **Impls, generics, bounds.** A matrix type takes impls as a vector type does (3.8): `trace` in `impl float<2,2>` in module `main` is `main__float_x2x2__trace`; a static function is called through a typedef, `Mat2::identity()` (3.4). It may be a type argument (8.3), with the mangled form `float_x4x4` (8.5). It satisfies no operator trait (8.8).
 - **Lowering.** The prelude, `cove_types.h`, declares a struct for each element type and shape, 18 in all: `typedef struct cove_float_x3x4__ { <float<4>> c[3]; } cove_float_x3x4__;`, its member `c` the array of columns, each spelled as 7.11 spells a vector. A matrix type prints as that struct's name, its qualifiers before it. Each operator prints as vector arithmetic on the columns. With `float<2,2> r, n`, `float<2> x`, `float<2,2> f()`, `T t0;` for each temporary's declaration, `M` for `cove_float_x2x2__` and `V` for `float<2>`'s spelled type, in module `main`:
 
     ```text

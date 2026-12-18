@@ -166,10 +166,17 @@ impl|source/geo.cove|11|6||0|0|source/geo.cove|2|8
 impl|source/geo.cove|17|15|source/geo.cove|7|7|source/geo.cove|2|8
 ```
 
-A `static` line, nine fields, gives each static function of an impl on a type that has a declaration: `static`, the place of that declaration, as the impl line gives it, the function's name, its place and its type:
+A `static` line, nine fields, gives each static function of an impl: `static`, the place of a declaration, the function's name, its place and its type. Each static function of an impl on a struct, union or enum is under that type's declaration, as the impl line gives it. Where a name before `::` is written, the static functions it names are also under the declaration its record targets: a Cove typedef's, a header's typedef's, or for `Self` the impl head's ([spec 3.4](../spec/3-impl-blocks-and-traits.md#34-calls)); completion after `T::` offers those.
 
 ```text
 static|source/geo.cove|2|8|make|source/geo.cove|14|12|struct Point (int, int)
+```
+
+With `typedef float<4,4> Mat4f;` at line 3 of `linear.cove`, `impl Mat4f` in `geometry.cove` and `Mat4f::identity()` written in a file, the static functions of `impl Mat4f` are under the typedef:
+
+```text
+static|source/linear.cove|3|20|identity|source/geometry.cove|12|18|float<4,4> (void)
+static|source/linear.cove|3|20|scale|source/geometry.cove|16|18|float<4,4> (float)
 ```
 
 A `tag` line, seven fields, gives each tag a file can name after `struct`, `union` or `enum`: `tag`, the file, the keyword, the tag's name and its declaration's place. They are its module's Cove tags, those its imports bind and the C tags its module's C file makes visible ([spec 2.2](../spec/2-modules.md#22-visibility)):

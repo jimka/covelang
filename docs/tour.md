@@ -335,6 +335,8 @@ s.len();                // main__char_ptr__len(&s): 3
 
 A method call tries the impls of the pointer type itself before auto-deref looks through it, so `s.len()` finds `impl char *`; a method only `impl char` defines would be called with `s`. The receiver must have the impl's type exactly: `impl char *` does not apply to a `const char *`.
 
+A static function of such an impl is called through a typedef of the type, `Index::zero()` with `typedef int Index;`, or as `Self::zero()` inside the impl; `int::zero()` is no name. Typedefs are transparent: on LP64 `size_t` and `uint64_t` are one type, so `uint64_t::make()` calls `impl size_t`'s `make`.
+
 These types take trait impls too, so they meet the bounds of generic functions (section 8):
 
 ```cove
@@ -662,7 +664,7 @@ int main() {
 
 `[[inline]]` reports a call it cannot inline, such as one of the variadic `stdout.printf`. It forces a generic's call too, as in `[[inline]] list::Error e = v.push(x);`; [From C to Cove](from-c.md#inlining-where-it-pays) shows where that pays.
 
-- **Vector types:** a lane type with a lane count, `float<4>`, gives the C compiler's SIMD vectors, also without a typedef, which a header's `__m128` already is once its import lists it (`import c "immintrin.h" { __m128 };`), with C's operators lane by lane, swizzles, and methods through `impl Vec3` as for `int`. `std::types` names the common ones, `types::Vec3f` and `types::Vec16u8` among them. A 3-lane vector takes 16 bytes, so keep packed data in `float[3]`; the rules are in [spec 7.11](spec/7-11-vector-types.md).
+- **Vector types:** a lane type with a lane count, `float<4>`, gives the C compiler's SIMD vectors, also without a typedef, which a header's `__m128` already is once its import lists it (`import c "immintrin.h" { __m128 };`), with C's operators lane by lane, swizzles, and methods and static functions through `impl Vec3` as for `int`, such as `Vec3::zero()`. `std::types` names the common ones, `types::Vec3f` and `types::Vec16u8` among them. A 3-lane vector takes 16 bytes, so keep packed data in `float[3]`; the rules are in [spec 7.11](spec/7-11-vector-types.md).
 
 ```cove
 typedef float<2> Vec2;
@@ -677,7 +679,7 @@ Vec4 s = v * 2 + h;          // lane by lane; the 2 applies to each lane
 bool same = h == v;          // one bool: every lane equal
 ```
 
-- **Matrix types:** `float<4,4>` is four columns of `float<4>`, as GLSL's `mat4`. `*` multiplies matrices and a matrix by a vector, and `v * m` is GLSL's row-vector product. `m[3]` is a column, with its swizzles, and `m[3][0]` an element; `std::types` names every shape, `types::Mat4f` and `types::Mat3x4f` among them; the rules are in [spec 7.17](spec/7-17-matrix-types.md).
+- **Matrix types:** `float<4,4>` is four columns of `float<4>`, as GLSL's `mat4`. `*` multiplies matrices and a matrix by a vector, and `v * m` is GLSL's row-vector product. `m[3]` is a column, with its swizzles, and `m[3][0]` an element; `std::types` names every shape, `types::Mat4f` and `types::Mat3x4f` among them. Static functions of `impl Mat4` are called as `Mat4::identity()`; the rules are in [spec 7.17](spec/7-17-matrix-types.md).
 
 ```cove
 typedef float<4,4> Mat4;

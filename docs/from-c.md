@@ -288,6 +288,7 @@ Cove holds a fixed list of C23 ([the rationale](rationale/supported-c.md) explai
 | `_mm_movemask_ps(_mm_cmpeq_ps(a, b)) == 0xF` | `a == b`, with `__m128` listed as above | [Vector types](rationale/vector-types.md) |
 | cglm's `mat4` with `glm_mat4_mul(a, b, dest)` and `glm_mat4_mulv(m, v, dest)`; `glm_mat4_transp(m, t)` then `glm_mat4_mulv(t, v, dest)` | `float<4,4>` with `a * b` and `m * v`; `v * m`; or `types::Mat4f` from `import std::types;` | [Matrix types](rationale/matrix-types.md) |
 | A `float m[4][4]` multiplied by a triple loop | `float<4,4>` and `a * b`, twice as fast at `-O2` | [Matrix types](rationale/matrix-types.md) |
+| A constructor per vector or matrix type, `vec3_splat(x)` or `mat4_identity()` | `Vec3::splat(x)` and `Mat4::identity()`, static functions of `impl Vec3` and `impl Mat4` | [Methods and impl blocks](rationale/methods-and-impl-blocks.md) |
 | A `#define` constant shared through a header | An exported `enum` | [Modules](rationale/modules.md) |
 | Header guards | Not needed | [Modules](rationale/modules.md) |
 
