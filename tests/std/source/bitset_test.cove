@@ -195,7 +195,7 @@ static BitSet small_set() {
     }
 
     test::check(!it.next(&got));
-    test::check(!it.next(&got));    // a walk at its end stays there
+    test::check(!it.next(&got));      // a walk at its end stays there
     test::equal<size_t>(got, 129);    // false leaves *out alone
     s.free();
 }

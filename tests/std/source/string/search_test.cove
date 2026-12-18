@@ -14,14 +14,14 @@ import std::test;
 import std::libc::string as cstring;
 
 enum : size_t {
-    CASES = 200000,         // random cases: enough that each kernel's steps, tails and candidates meet many matches
-    HAYSTACK_MAX = 300,     // the longest haystack: several of a kernel's 64-start steps, with a tail
-    NEEDLE_MAX = 20,        // the longest needle
-    POOL = 4096,            // the random bytes haystacks and needles are cut from
-    SHORT_CASES = 400000,   // find_any's random short cases: every text length and set size meets many matches
-    SHORT_TEXT_MAX = 39,    // their longest text: past the 31 bytes the SSE4.2 path takes
-    SHORT_SET_MAX = 20,     // their largest set: past the 16 bytes the SSE4.2 path takes
-    BIG_SET_MAX = 259,      // find_any's largest random set: every byte value, with repeats
+    CASES = 200000,          // random cases: enough that each kernel's steps, tails and candidates meet many matches
+    HAYSTACK_MAX = 300,      // the longest haystack: several of a kernel's 64-start steps, with a tail
+    NEEDLE_MAX = 20,         // the longest needle
+    POOL = 4096,             // the random bytes haystacks and needles are cut from
+    SHORT_CASES = 400000,    // find_any's random short cases: every text length and set size meets many matches
+    SHORT_TEXT_MAX = 39,     // their longest text: past the 31 bytes the SSE4.2 path takes
+    SHORT_SET_MAX = 20,      // their largest set: past the 16 bytes the SSE4.2 path takes
+    BIG_SET_MAX = 259,       // find_any's largest random set: every byte value, with repeats
 };
 
 /** The xorshift64 generator's state; any value but 0. */
@@ -405,7 +405,7 @@ static bool anys_agree(size_t c, const char *text, size_t len, const char *set, 
     const size_t lengths[] = { 4, 7, 8, 15, 16, 31 };
     const size_t sizes[] = { 2, 3, 4, 7, 8, 16 };
     static const char members[] = "ABCDEFGHIJKLMNOP";    // 16 distinct bytes, none of them '.'
-    char text[31];                                         // 31: the longest length
+    char text[31];                                       // 31: the longest length
 
     for (size_t l = 0; l < sizeof(lengths) / sizeof(lengths[0]); l++) {
         for (size_t s = 0; s < sizeof(sizes) / sizeof(sizes[0]); s++) {

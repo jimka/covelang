@@ -357,10 +357,10 @@ static inline (uint64_t, int) to_bcd8(uint64_t value) {
     // quotient and the remainder in two lanes of one word, as (v / d) << lane + v % d == v + (2^lane - d) × (v / d).
     uint64_t div10k_sig = ((uint64_t)1 << 40) / 10000 + 1;    // 2^40 / 10^4, rounded up
     uint64_t neg10k = ((uint64_t)1 << 32) - 10000;            // the 32-bit lanes of the first step
-    uint64_t div100_sig = (1 << 19) / 100 + 1;                 // 2^19 / 100, rounded up
-    uint64_t neg100 = (1 << 16) - 100;                         // the 16-bit lanes of the second step
-    uint64_t div10_sig = (1 << 10) / 10 + 1;                   // 2^10 / 10, rounded up
-    uint64_t neg10 = (1 << 8) - 10;                            // the 8-bit lanes of the third step
+    uint64_t div100_sig = (1 << 19) / 100 + 1;                // 2^19 / 100, rounded up
+    uint64_t neg100 = (1 << 16) - 100;                        // the 16-bit lanes of the second step
+    uint64_t div10_sig = (1 << 10) / 10 + 1;                  // 2^10 / 10, rounded up
+    uint64_t neg10 = (1 << 8) - 10;                           // the 8-bit lanes of the third step
 
     uint64_t abcd_efgh = value + neg10k * ((value * div10k_sig) >> 40);
     uint64_t ab_cd_ef_gh = abcd_efgh + neg100 * (((abcd_efgh * div100_sig) >> 19) & 0x7f0000007f);
@@ -613,7 +613,7 @@ static inline (int64_t, int, int, bool) to_decimal(uint64_t bin_sig, int raw_exp
 static inline (int, int) significant_digits(char *digits, int64_t sig, int last_digit, bool has_last_digit,
                                             bool extra_digit, int bits) {
     uint64_t zeros = 0x0101010101010101 * '0';    // '0' in each byte, which turns a BCD word into text
-    int bcd_size = bits == 64 ? 16 : 8;            // the digits sig has room for
+    int bcd_size = bits == 64 ? 16 : 8;           // the digits sig has room for
     int len = 0;
     memcpy(digits + 8, &zeros, 8);    // the bytes after a float's 8 digits; a double's low 8 digits replace them
     memcpy(digits + 16, &zeros, 8);
@@ -1242,17 +1242,17 @@ impl Builder {
             switch (*c) {
             case 'd':
             case 'i':
-                self.append_int(c == p + 1   ? va_arg(args, int)
+                self.append_int(c == p + 1 ? va_arg(args, int)
                                 : p[1] == 'z' ? va_arg(args, ptrdiff_t)
-                                : c == p + 2  ? va_arg(args, long)
-                                              : va_arg(args, long long));
+                                : c == p + 2 ? va_arg(args, long)
+                                             : va_arg(args, long long));
 
                 break;
             case 'u':
-                self.append_uint(c == p + 1   ? va_arg(args, unsigned)
+                self.append_uint(c == p + 1 ? va_arg(args, unsigned)
                                  : p[1] == 'z' ? va_arg(args, size_t)
-                                 : c == p + 2  ? va_arg(args, unsigned long)
-                                               : va_arg(args, unsigned long long));
+                                 : c == p + 2 ? va_arg(args, unsigned long)
+                                              : va_arg(args, unsigned long long));
 
                 break;
             case 'c':
@@ -1468,7 +1468,7 @@ static (uint64_t, Error) parse_digits(Str text, int base, uint64_t limit) {
         size_t i = 0;
 
         for (; text.len - i >= 8 && is_eight_digits(read_eight(text.data + i)); i += 8) {    // 8: read_eight's bytes
-            value = value * 100000000 + parse_eight_digits(read_eight(text.data + i));    // 10^8: eight digits
+            value = value * 100000000 + parse_eight_digits(read_eight(text.data + i));       // 10^8: eight digits
         }
 
         for (; i < text.len; i++) {
@@ -1791,7 +1791,7 @@ static inline int32_t power(int32_t q) {
  */
 static inline (uint64_t, uint64_t) product_approximation(int64_t q, uint64_t w, int precision_bits) {
     pow10::Significand128 s = pow10_significand((int)q);    // 10^q's significand is 5^q's
-    uint64_t low_word = s.lo + (q >= -27 && q < 0);    // fast_float's table rounds these 27 powers up
+    uint64_t low_word = s.lo + (q >= -27 && q < 0);         // fast_float's table rounds these 27 powers up
     uint128_t first = (uint128_t)w * s.hi;
     uint64_t high = (uint64_t)(first >> 64);
     uint64_t low = (uint64_t)first;
@@ -1845,7 +1845,7 @@ static (uint64_t, int32_t) eisel_lemire(int64_t q, uint64_t w, const _FloatForma
     uint64_t mantissa = high >> shift;
     int32_t power2 = (int32_t)(power((int32_t)q) + upperbit - lz - f.minimum_exponent);
 
-    if (power2 <= 0) {    // a subnormal
+    if (power2 <= 0) {              // a subnormal
         if (-power2 + 1 >= 64) {    // more than 64 bits below the smallest exponent: zero
             return 0, 0;
         }
@@ -2029,7 +2029,7 @@ static int big_compare(const _Big *a, const _Big *b) {
 static bool has_nonzero_digit(Str digits) {
     size_t i = 0;
 
-    for (; digits.len - i >= 8; i += 8) {    // 8: the bytes read_eight reads
+    for (; digits.len - i >= 8; i += 8) {                           // 8: the bytes read_eight reads
         if (read_eight(digits.data + i) != 0x3030303030303030) {    // eight '0' bytes
             return true;
         }

@@ -13,13 +13,13 @@ import std::bench;
 import text::utf8::texts;
 
 enum : size_t {
-    TEXTS = 100000,       // random texts: about 16,000 of each kind of change
-    PREFIX_MAX = 200,     // the cases at every edge put a sequence at each offset up to here: past three 64-byte blocks
-    AFTER = 70,           // the bytes after such a sequence: more than one block, so the next block may be all ASCII
+    TEXTS = 100000,      // random texts: about 16,000 of each kind of change
+    PREFIX_MAX = 200,    // the cases at every edge put a sequence at each offset up to here: past three 64-byte blocks
+    AFTER = 70,          // the bytes after such a sequence: more than one block, so the next block may be all ASCII
     // count's lengths: past 4,080, the portable loop's 255 steps of 16 bytes, and past 8,064, the AVX2 kernel's 63
     // steps of 128 bytes, after each of which their lane sums are added up
     COUNT_MAX = 8400,
-    BENCH_SIZE = 65536,   // 64 KiB: long enough that the scan outweighs the call and the tail
+    BENCH_SIZE = 65536,    // 64 KiB: long enough that the scan outweighs the call and the tail
 };
 
 [[test]] void decode() {

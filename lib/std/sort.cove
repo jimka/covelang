@@ -310,10 +310,11 @@ inline void _swap_if_less<T>(T *a, T *b, inline int (*compare)(const T *, const 
  */
 [[gnu::noinline]] void _network13<T>(T *v, inline int (*compare)(const T *, const T *)) {
     static const uint8_t PAIRS[45][2] = {
-        {0, 12}, {1, 10}, {2, 9}, {3, 7}, {5, 11}, {6, 8}, {1, 6}, {2, 3}, {4, 11}, {7, 9}, {8, 10}, {0, 4},
-        {1, 2}, {3, 6}, {7, 8}, {9, 10}, {11, 12}, {4, 6}, {5, 9}, {8, 11}, {10, 12}, {0, 5}, {3, 8}, {4, 7},
-        {6, 11}, {9, 10}, {0, 1}, {2, 5}, {6, 9}, {7, 8}, {10, 11}, {1, 3}, {2, 4}, {5, 6}, {9, 10}, {1, 2},
-        {3, 4}, {5, 7}, {6, 8}, {2, 3}, {4, 5}, {6, 7}, {8, 9}, {3, 4}, {5, 6},
+        { 0, 12 }, { 1, 10 }, { 2, 9 }, { 3, 7 }, { 5, 11 }, { 6, 8 }, { 1, 6 }, { 2, 3 }, { 4, 11 }, { 7, 9 },
+        { 8, 10 }, { 0, 4 }, { 1, 2 }, { 3, 6 }, { 7, 8 }, { 9, 10 }, { 11, 12 }, { 4, 6 }, { 5, 9 }, { 8, 11 },
+        { 10, 12 }, { 0, 5 }, { 3, 8 }, { 4, 7 }, { 6, 11 }, { 9, 10 }, { 0, 1 }, { 2, 5 }, { 6, 9 }, { 7, 8 },
+        { 10, 11 }, { 1, 3 }, { 2, 4 }, { 5, 6 }, { 9, 10 }, { 1, 2 }, { 3, 4 }, { 5, 7 }, { 6, 8 }, { 2, 3 },
+        { 4, 5 }, { 6, 7 }, { 8, 9 }, { 3, 4 }, { 5, 6 },
     };
 
 #pragma clang loop unroll(full)
@@ -334,8 +335,9 @@ inline void _swap_if_less<T>(T *a, T *b, inline int (*compare)(const T *, const 
  */
 [[gnu::noinline]] void _network9<T>(T *v, inline int (*compare)(const T *, const T *)) {
     static const uint8_t PAIRS[25][2] = {
-        {0, 3}, {1, 7}, {2, 5}, {4, 8}, {0, 7}, {2, 4}, {3, 8}, {5, 6}, {0, 2}, {1, 3}, {4, 5}, {7, 8}, {1, 4},
-        {3, 6}, {5, 7}, {0, 1}, {2, 4}, {3, 5}, {6, 8}, {2, 3}, {4, 5}, {6, 7}, {1, 2}, {3, 4}, {5, 6},
+        { 0, 3 }, { 1, 7 }, { 2, 5 }, { 4, 8 }, { 0, 7 }, { 2, 4 }, { 3, 8 }, { 5, 6 }, { 0, 2 }, { 1, 3 },
+        { 4, 5 }, { 7, 8 }, { 1, 4 }, { 3, 6 }, { 5, 7 }, { 0, 1 }, { 2, 4 }, { 3, 5 }, { 6, 8 }, { 2, 3 },
+        { 4, 5 }, { 6, 7 }, { 1, 2 }, { 3, 4 }, { 5, 6 },
     };
 
 #pragma clang loop unroll(full)
@@ -994,12 +996,12 @@ inline size_t _partition_stable<T>(T *v, size_t n, T *scratch, size_t at, bool n
  */
 void _driftsort<T>(T *data, size_t n, T *scratch, size_t scratch_n, bool eager,
                    inline int (*compare)(const T *, const T *)) {
-    uint64_t scale = (((uint64_t)1 << 62) + n - 1) / n;    // ceil(2^62 / n): positions on [0, 2^62), powersort's
+    uint64_t scale = (((uint64_t)1 << 62) + n - 1) / n;        // ceil(2^62 / n): positions on [0, 2^62), powersort's
     size_t limit = (size_t)(2 * (63 - __builtin_clzll(n)));    // 2 * floor(log2 n) bad pivots, then eager driftsort
     size_t min_run = n - n / 2 < STABLE_MIN_RUN ? n - n / 2 : STABLE_MIN_RUN;
 
     if (n > STABLE_MIN_RUN * STABLE_MIN_RUN) {
-        int shift = (64 - __builtin_clzll(n)) / 2;    // ceil(floor(log2 n) / 2)
+        int shift = (64 - __builtin_clzll(n)) / 2;              // ceil(floor(log2 n) / 2)
         min_run = (((size_t)1 << shift) + (n >> shift)) / 2;    // about sqrt(n): a Newton step from 2^shift
     }
 

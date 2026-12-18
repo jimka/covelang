@@ -147,9 +147,9 @@ void _rotate_bytes(unsigned char *p, size_t left, size_t total) {
         }
 
         if (a <= b) {
-            b -= a;             // A is in its place at the end; B's two parts, now swapped, are rotated next
+            b -= a;    // A is in its place at the end; B's two parts, now swapped, are rotated next
         } else {
-            p += b;             // B is in its place at the start; A's two parts, now swapped, are rotated next
+            p += b;    // B is in its place at the start; A's two parts, now swapped, are rotated next
             a -= b;
         }
     }

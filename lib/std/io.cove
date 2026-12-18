@@ -38,7 +38,7 @@ import std::libc::limits { INT_MAX };
 import std::libc::string as cstring;    // strlen, memchr and memcpy; `as`, since std::string binds `string`
 import std::error { Error };
 import std::libc::errno { ENAMETOOLONG, EINTR };
-import std::posix::unistd;            // read, write, close and ssize_t; io's write and Fd's close hide C's, so unistd::
+import std::posix::unistd;    // read, write, close and ssize_t; io's write and Fd's close hide C's, so unistd::
 import std::string { Str, Writer, WriterFunctions };
 import std::slice { Slice };
 

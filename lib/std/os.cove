@@ -29,17 +29,17 @@ import std::error { Error };
 import std::string { Str, String };
 import std::slice { Slice };
 import std::mem { Allocator };
-import std::io;                            // Fd, PathBuffer and to_c_path
-import std::libc::io as stdio;             // fflush; `as`, since std::io binds `io`
-import std::libc::stdlib { exit };         // setenv and unsetenv too, as stdlib::
-import std::libc::string as cstring;       // memcpy, strncmp, strsignal; `as`, since std::string binds `string`
+import std::io;                         // Fd, PathBuffer and to_c_path
+import std::libc::io as stdio;          // fflush; `as`, since std::io binds `io`
+import std::libc::stdlib { exit };      // setenv and unsetenv too, as stdlib::
+import std::libc::string as cstring;    // memcpy, strncmp, strsignal; `as`, since std::string binds `string`
 import std::libc::errno;
-import std::posix::unistd;                 // fork, fexecve, access, sysconf
+import std::posix::unistd;                                          // fork, fexecve, access, sysconf
 import std::posix::signal { SIGABRT, SIGINT, SIGKILL, SIGTERM };    // kill too, as signal::
-import std::posix::stat;                   // stat and S_ISREG, for the search
-import std::posix::fcntl;                  // fcntl and F_SETFD, for exec's retry
-import std::posix::wait;                   // waitpid and the W* macros
-import std::posix::spawn;                  // posix_spawn and its file actions
+import std::posix::stat;                                            // stat and S_ISREG, for the search
+import std::posix::fcntl;                                           // fcntl and F_SETFD, for exec's retry
+import std::posix::wait;                                            // waitpid and the W* macros
+import std::posix::spawn;                                           // posix_spawn and its file actions
 
 // Importers get os::Error with its methods, the text types of the API, C's exit for ending the process, and the
 // signals a program sends or tests for.

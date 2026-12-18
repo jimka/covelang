@@ -781,7 +781,7 @@ static void make_identifiers() {
             out++;
         }
 
-        for (size_t n = i; ; n /= 36) {
+        for (size_t n = i;; n /= 36) {
             *out = digits[n % 36];
             out++;
 

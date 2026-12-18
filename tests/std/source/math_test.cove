@@ -12,10 +12,10 @@ import std::test;
 static constexpr double PI = 3.14159265358979323846;    // π to more digits than a double holds
 
 enum : size_t {
-    RANDOM_CASES = 1000,      // random inputs of a case that compares with a formula or a reference
-    MANY_CASES = 10000,       // random inputs of a case that checks an estimate's error
-    ANGLE_CASES = 100000,     // angles each trigonometry case checks
-    SLERP_STEPS = 16,         // t = 0, 1/16, …, 1 in the slerp cases
+    RANDOM_CASES = 1000,     // random inputs of a case that compares with a formula or a reference
+    MANY_CASES = 10000,      // random inputs of a case that checks an estimate's error
+    ANGLE_CASES = 100000,    // angles each trigonometry case checks
+    SLERP_STEPS = 16,        // t = 0, 1/16, …, 1 in the slerp cases
 };
 
 // Random inputs.

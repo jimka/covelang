@@ -375,7 +375,7 @@ static inline uint64_t mix_blocks(const unsigned char *p, size_t blocks, uint64_
 static inline uint64_t long_input(const unsigned char *p, size_t size, uint64_t seed) {
     size_t i = size;
 
-    if (i > 112) {    // 112: a block of mix_blocks, seven lanes of 16 bytes
+    if (i > 112) {                        // 112: a block of mix_blocks, seven lanes of 16 bytes
         size_t blocks = (i - 1) / 112;    // the reference takes blocks while more than 112 bytes are left
         seed = mix_blocks(p, blocks, seed);
         p += 112 * blocks;

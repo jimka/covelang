@@ -55,9 +55,9 @@ static constexpr int RECORD_MAX = MESSAGE_MAX + 96;
 
 /** The result of a check. Cove adds the call's file, line and text to every call that returns one. */
 enum Outcome : int {
-    FATAL = -1,     // a failed `require` or `succeeded`: the test stops
-    FAILED = 0,     // a failed check: the test goes on
-    PASSED = 1,     // a passed check
+    FATAL = -1,    // a failed `require` or `succeeded`: the test stops
+    FAILED = 0,    // a failed check: the test goes on
+    PASSED = 1,    // a passed check
 };
 
 /** One test, as the generated main lists it. */
@@ -755,7 +755,7 @@ int run(int argc, char **argv, const Case *cases, size_t count) {
         }
 
         if (argc > 3 && strcmp(argv[2], "--results") == 0) {    // argv: the program, the test, --results, its file
-            results = fopen(argv[3], "ae");    // close-on-exec, as every descriptor std opens
+            results = fopen(argv[3], "ae");                     // close-on-exec, as every descriptor std opens
 
             if (results == nullptr) {
                 fprintf(stderr, "cannot write '%s'\n", argv[3]);

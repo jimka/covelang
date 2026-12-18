@@ -17,10 +17,10 @@ import std::libc::stdlib;
 import std::bench;
 
 enum : size_t {
-    HAYSTACKS = 100000,     // find's random haystacks
-    HAYSTACK_MAX = 300,     // their longest: past several of the pair search's 64-start steps, with a tail
-    NEEDLE_MAX = 20,        // the longest needle cut from a haystack
-    FIND_BENCH = 65536,     // 64 KiB of words: long enough that the search outweighs the call
+    HAYSTACKS = 100000,    // find's random haystacks
+    HAYSTACK_MAX = 300,    // their longest: past several of the pair search's 64-start steps, with a tail
+    NEEDLE_MAX = 20,       // the longest needle cut from a haystack
+    FIND_BENCH = 65536,    // 64 KiB of words: long enough that the search outweighs the call
 };
 
 /** The xorshift64 generator's state; any value but 0. */

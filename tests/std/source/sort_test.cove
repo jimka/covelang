@@ -19,18 +19,18 @@ import std::test;
 import std::bench;
 
 enum : size_t {
-    LARGE = 100000,         // the large inputs' length: far above every threshold, and quick in a debug build
-    SHORT_MAX = 400,        // the short inputs' longest length: past SMALL_SORT and PSEUDO_MEDIAN several times over
-    MEDIUM = 1000,          // a length whose parts stay above SMALL_SORT for two levels, so each limit reaches heapsort
-    PAIRS = 1000,           // the pairs sorted, with keys in 0..99, so each key repeats about ten times
-    CHAOS_MAX = 2000,       // the chaotic inputs' longest length, many times SMALL_SORT, so quicksort recurses
-    SMALL_MAX = 40,         // small_sort's longest input here: past SMALL_SORT (32), so its insertion path runs too
-    RECORDS = 1000,         // the records sorted: many times SMALL_SORT, so quicksort hands small_sort many ranges
-    POOL = 65536,           // the short benchmark's pool, 2^16 ints, so its chunks repeat only after 2,184 sorts
-    CHUNK = 30,             // the short benchmark's length: below SMALL_SORT, so small_sort merges two halves
-    GUARDS = 4,             // the guard elements on each side of a chaotic input
-    CHAOS_EVERY = 80,       // every chaotic length up to this one: past 2 * SMALL_SORT, where sort_stable leaves eager
-    NONE = SIZE_MAX,        // no length: every length sorted as qsort does
+    LARGE = 100000,      // the large inputs' length: far above every threshold, and quick in a debug build
+    SHORT_MAX = 400,     // the short inputs' longest length: past SMALL_SORT and PSEUDO_MEDIAN several times over
+    MEDIUM = 1000,       // a length whose parts stay above SMALL_SORT for two levels, so each limit reaches heapsort
+    PAIRS = 1000,        // the pairs sorted, with keys in 0..99, so each key repeats about ten times
+    CHAOS_MAX = 2000,    // the chaotic inputs' longest length, many times SMALL_SORT, so quicksort recurses
+    SMALL_MAX = 40,      // small_sort's longest input here: past SMALL_SORT (32), so its insertion path runs too
+    RECORDS = 1000,      // the records sorted: many times SMALL_SORT, so quicksort hands small_sort many ranges
+    POOL = 65536,        // the short benchmark's pool, 2^16 ints, so its chunks repeat only after 2,184 sorts
+    CHUNK = 30,          // the short benchmark's length: below SMALL_SORT, so small_sort merges two halves
+    GUARDS = 4,          // the guard elements on each side of a chaotic input
+    CHAOS_EVERY = 80,    // every chaotic length up to this one: past 2 * SMALL_SORT, where sort_stable leaves eager
+    NONE = SIZE_MAX,     // no length: every length sorted as qsort does
 };
 
 /** How an input is filled. */
@@ -830,13 +830,13 @@ static bool one_run_costs_n_minus_1(size_t n, bool descending) {
 
 /** The calls an allocator over mem::heap has had, the last size and alignment asked for, and whether it fails. */
 struct Counter {
-    size_t allocates;     // calls of allocate, failed ones too
-    size_t frees;         // calls of free
-    size_t size;          // the size the last allocate asked for
-    size_t align;         // the alignment the last allocate asked for
-    size_t freed_size;    // the size the last free gave back
-    size_t freed_align;   // the alignment the last free gave back
-    bool failing;         // allocate returns null
+    size_t allocates;      // calls of allocate, failed ones too
+    size_t frees;          // calls of free
+    size_t size;           // the size the last allocate asked for
+    size_t align;          // the alignment the last allocate asked for
+    size_t freed_size;     // the size the last free gave back
+    size_t freed_align;    // the alignment the last free gave back
+    bool failing;          // allocate returns null
 }
 
 /** mem::heap's block, counted, or null while failing. */

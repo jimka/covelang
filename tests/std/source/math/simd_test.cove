@@ -13,8 +13,8 @@ import std::types::matrix { Mat4f, Mat4d };
 import std::test;
 
 enum : size_t {
-    MATRICES = 1000,      // random matrices each inverse case compares
-    SQUARES = 100000,     // random inputs each reciprocal square root case checks
+    MATRICES = 1000,     // random matrices each inverse case compares
+    SQUARES = 100000,    // random inputs each reciprocal square root case checks
 };
 
 /** The xorshift64 generator's state; any value but 0. */

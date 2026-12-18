@@ -444,7 +444,7 @@ struct _ByteSet {
         s.c = (Vec32u8){} + (uint8_t)set[n - 1];
     } else {
         // Built in registers: tables written a byte at a time and read as one vector would wait for the stores.
-        uint64_t low0 = 0;     // byte l of low1:low0 has bit h for each byte (h << 4 | l) of the set with h < 8
+        uint64_t low0 = 0;    // byte l of low1:low0 has bit h for each byte (h << 4 | l) of the set with h < 8
         uint64_t low1 = 0;
         uint64_t high0 = 0;    // the same for the bytes from 0x80, bit h - 8
         uint64_t high1 = 0;
