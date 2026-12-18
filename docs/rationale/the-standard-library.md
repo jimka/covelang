@@ -4,6 +4,7 @@
 
 - `std::libc`: the C standard library.
 - `std::types`: the type names and their limits, with names for vector types.
+- `std::math`: linear algebra over the vector and matrix types, in `float` and `double`.
 - `std::io`: files and streams, as methods on `FILE`.
 - `std::fs`: the file system, by path.
 - `std::path`: paths as text, split, joined and normalized with no system call.
@@ -53,6 +54,8 @@ int main(void) {
 **Why.** The standard library follows one rule: a wrapper is its C call and a test of its result, and checks, locks or allocates nothing more. A `FileWriter` is a buffer, not a wrapper: it calls stdio, and so locks its stream, only when it drains. The functions of `std::io` are `inline`, so `stdout.flush()` costs what `fflush(stdout)` and a test of its result cost.
 
 **Cost.** None beyond the C call and the test of its result that C code makes anyway, from `-O1` up. `errno` is read only after a failure, `ferror` only after a read reports end of file or an error, and `open_file`'s `Mode` is one load from a table. At `-O0` a file that calls a wrapper keeps a copy of it. A module you do not import adds nothing. `inline` is a hint, so what to inline is still the C compiler's choice.
+
+`std::math` is inline vector code with no allocation. Its `float` 4×4 inverse has an AArch64 form of its own, and `normalize_fast` uses the processor's reciprocal square root estimate on x86-64 and AArch64.
 
 **Not chosen.**
 
