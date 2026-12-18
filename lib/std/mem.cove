@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 /**
- * Allocators: `Allocator`, the interface std's containers take from their caller; `mem::heap`, over `malloc`; and
- * `mem::failing`, which has no memory. The arena allocator is `std::mem::arena`.
+ * Allocators: `Allocator`, the interface std's containers take from their caller; `mem::heap`, over `malloc`;
+ * `mem::failing`, which has no memory; and `Index`, the integer of a link. The arena allocator is `std::mem::arena`.
  *
  * Example:
  * ```cove
@@ -23,6 +23,7 @@
 
 // Its thin methods are inline (spec 7.5).
 import std::libc::stddef { size_t };
+import std::libc::stdint { uint32_t, uint64_t };
 import std::error { Error };
 import std::libc::stdlib;
 import std::libc::assert;
@@ -74,6 +75,73 @@ struct AllocatorFunctions {
      * - `align`: the alignment it was allocated with.
      */
     void (*free)(void *context, void *p, size_t size, size_t align);
+}
+
+/**
+ * The integer of a link: what `Pool`, `Handle` and `Ref` hold, `uint32_t` by default, `uint64_t` for a structure past
+ * what 32 bits reach. A generic body reads and writes it only through these two functions. An impl keeps one rule:
+ * `set_size(n)` keeps `n`'s low bits, as C's conversion to an unsigned type does, so `as_size()` returns `n` exactly
+ * when it fits. A pool finds its limit by it, and `Handle::index()` gives the null handle the largest `I` by it.
+ *
+ * Example:
+ * ```cove
+ * import std::types;
+ * import std::mem;
+ *
+ * impl mem::Index for uint16_t {
+ *     size_t as_size() const {
+ *         return *self;
+ *     }
+ *
+ *     void set_size(size_t n) {
+ *         *self = (uint16_t)n;
+ *     }
+ * }
+ * ```
+ */
+trait Index {
+    /**
+     * This integer's value.
+     *
+     * Returns:
+     * - `size_t`: the value.
+     *
+     * Cost:
+     * A conversion, which the impls for `uint32_t` and `uint64_t` do in no instruction of their own once inlined.
+     */
+    size_t as_size() const;
+
+    /**
+     * Sets this integer to a value's low bits, as C's conversion to an unsigned type does.
+     *
+     * Parameters:
+     * - `n`: the value; `as_size()` returns it after exactly when it fits.
+     *
+     * Cost:
+     * A conversion and a store, which the impls for `uint32_t` and `uint64_t` do in no instruction of their own once
+     * inlined.
+     */
+    void set_size(size_t n);
+}
+
+impl Index for uint32_t {
+    inline size_t as_size() const {
+        return *self;
+    }
+
+    inline void set_size(size_t n) {
+        *self = (uint32_t)n;
+    }
+}
+
+impl Index for uint64_t {
+    inline size_t as_size() const {
+        return *self;
+    }
+
+    inline void set_size(size_t n) {
+        *self = n;
+    }
 }
 
 /**

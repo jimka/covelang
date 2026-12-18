@@ -14,7 +14,7 @@ import std::pool { Pool, Handle };
 import std::map { Map };
 import std::set { Set };
 import std::string { String };
-import std::mem::arena { Builder };
+import std::mem::arena { Builder, Arena, Ref };
 import std::heap { Heap };
 import std::deque { Deque };
 import std::ordered { OrderedMap, OrderedSet };
@@ -81,13 +81,15 @@ void ordered(const OrderedMap<int, int> *m, const OrderedSet<int> *s) {
     *s.iter_from(1).next() = 1;
 }
 
+void arena(const Arena *a, Ref<int> r) { *a.at(r) = 1; }
+
 int main() { return 0; }
 COVE
 
 # The file has more errors than clang's default limit of 20, after which it stops reporting.
 fails "error: read-only variable is not assignable" "$COVE" build --cflag -Werror --cflag -ferror-limit=0 writes.cove
 
-for line in 13 14 15 19 20 21 24 26 28 30 33 34 38 40 41 48 49 50 51 52 53 57 58 $(seq 62 70); do
+for line in 13 14 15 19 20 21 24 26 28 30 33 34 38 40 41 48 49 50 51 52 53 57 58 $(seq 62 70) 73; do
     [[ $stderr == *"writes.cove:$line:"*": error: read-only variable is not assignable"* ]] ||
         { echo "no read-only error at writes.cove:$line" >&2; exit 1; }
 done

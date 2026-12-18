@@ -4,8 +4,9 @@
 
 /**
  * A bump allocator: `Arena`, one `mmap` reservation, allocated from by moving its top forward and freed at once by
- * `reset` to a `mark` or by `release`; and `Builder<T>`, an array built at an arena's top. Every build checks the
- * reservation's end, and debug builds also check misuse with `assert`.
+ * `reset` to a `mark` or by `release`; `Builder<T>`, an array built at an arena's top; and `Ref<T>`, a 4-byte link
+ * into an arena by default. Every build checks the reservation's end, and debug builds also check misuse with
+ * `assert`.
  *
  * Example:
  * ```cove
@@ -28,8 +29,9 @@
 
 // After Goose's data stacks. NDEBUG removes the debug checks and the _last field.
 import std::libc::stddef { size_t };
-import std::mem { Allocator };
+import std::mem { Allocator, Index };
 import std::error { Error };
+import std::ops;
 import std::slice { Slice };
 import std::posix::mman;
 import std::libc::assert;
@@ -223,6 +225,77 @@ impl Arena {
         }
 
         return self.alloc_aligned(n * sizeof(T), alignof(T));
+    }
+
+    /**
+     * The address a link leads to, read-only.
+     *
+     * Parameters:
+     * - `r`: a link this arena's `ref` made, or that of an arena whose bytes from its start this arena holds a copy
+     *   of; not null, which debug builds check, with its range.
+     *
+     * Returns:
+     * - `const T *`: the address; valid until a reset to a mark below it, or `release`.
+     *
+     * Cost:
+     * An add of a scaled index to the arena's start, which the C compiler folds into the load that reads through the
+     * result; debug builds add a compare.
+     *
+     * It has a copy per type and width in each module.
+     */
+    const T *at<T, I: Index>(Ref<T, I> r) const {
+        assert(r._id.as_size() - 1 < (size_t)(self._end - self._base) / alignof(T));    // not null, inside
+
+        return (const T *)(self._base + r._id.as_size() * alignof(T) - alignof(T));
+    }
+
+    /**
+     * The address a link leads to, writable.
+     *
+     * Parameters:
+     * - `r`: a link, as for `at`, which debug builds check as `at` does.
+     *
+     * Returns:
+     * - `T *`: the address; valid as for `at`.
+     *
+     * Cost:
+     * As much as `at`.
+     *
+     * It has a copy per type and width in each module.
+     */
+    T *at_mut<T, I: Index>(Ref<T, I> r) {
+        assert(r._id.as_size() - 1 < (size_t)(self._end - self._base) / alignof(T));    // not null, inside
+
+        return (T *)(self._base + r._id.as_size() * alignof(T) - alignof(T));
+    }
+
+    /**
+     * A link to a `T` in this arena, where `T` is the pointer's target type. `I` is `uint32_t` unless written:
+     * `arena.ref<Item, uint64_t>(p)` makes the 64-bit link.
+     *
+     * Parameters:
+     * - `p`: the address, in this arena's reservation and aligned for `T`, with its offset from the start, in units
+     *   of `alignof(T)`, plus one, within what `I` holds; debug builds check all three.
+     *
+     * Returns:
+     * - `Ref<T, I>`: the link.
+     *
+     * Cost:
+     * A subtract, a shift and an add; debug builds add three compares.
+     *
+     * It has a copy per type and width in each module.
+     */
+    Ref<T, I> ref<T, I: Index = uint32_t>(const T *p) const {
+        // As integers, so that p from outside the arena reaches the assert rather than C's undefined pointer
+        // subtraction; for p before the start the offset wraps, which the assert catches.
+        size_t offset = (uintptr_t)p - (uintptr_t)self._base;
+        assert(offset % alignof(T) == 0 && offset < (size_t)(self._end - self._base));    // inside and aligned
+        size_t id = offset / alignof(T) + 1;
+        Ref<T, I> r = {};
+        r._id.set_size(id);
+        assert(r._id.as_size() == id);    // within I's reach
+
+        return r;
     }
 
     /**
@@ -563,5 +636,43 @@ impl<T> Builder<T> {
      */
     void finish() {
         self._arena.grow_top(self._data, self._len * sizeof(T));
+    }
+}
+
+/**
+ * A link to a `T` in an `Arena`: the target's offset from the arena's start, in units of `alignof(T)`, plus one, so a
+ * zero-initialized link is the null link. `arena.ref(p)` makes one and `arena.at(r)` follows it. It records no arena:
+ * follow it with the arena that made it, or with an arena holding a copy of that arena's bytes from its start. It
+ * copies freely. With the default `uint32_t` it reaches (2^32 - 1) × `alignof(T)` bytes from the start: just under
+ * 4 GiB for `Ref<char>`, 16 GiB for 4-aligned targets, 32 GiB for 8-aligned ones. Its field is private.
+ */
+struct Ref<T, I: Index = uint32_t> {
+    I _id;    // the offset in units of alignof(T), plus one; 0 for the null link
+}
+
+impl<T, I: Index> Ref<T, I> {
+    /**
+     * Whether this is the null link.
+     *
+     * Returns:
+     * - `bool`: true for the null link.
+     *
+     * Cost:
+     * A compare.
+     */
+    bool is_null() const {
+        return self._id.as_size() == 0;
+    }
+}
+
+impl<T, I: Index> ops::Eq for Ref<T, I> {
+    /**
+     * Equal when both lead to the same address of one arena, or both are null.
+     *
+     * Cost:
+     * A compare.
+     */
+    bool equals(const Self *other) const {
+        return self._id.as_size() == other._id.as_size();
     }
 }
