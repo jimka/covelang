@@ -109,3 +109,76 @@ for name in util__apply__int__fn__main__twice util__apply__int__fn__util__id__in
     test "$(grep -c " $name(.*) {$" build/debug/c/main.c)" = 1
 done
 test "$(grep -c ' util__\(apply\|both\|Counter__plus\)__int(.*) {$' build/debug/c/main.c)" = 0
+
+# A call that leaves out its type arguments makes the copies, C names and #line lines of the call that writes them (spec
+# 8.3); only the statement text a test report quotes differs.
+cat >source/box.cove <<'COVE'
+import std::ops;
+import std::types;
+
+trait Index {
+    size_t to_size() const;
+    void set_size(size_t n);
+}
+
+impl Index for uint32_t {
+    size_t to_size() const { return *self; }
+
+    void set_size(size_t n) { *self = (uint32_t)n; }
+}
+
+struct Ref<T, I: Index = uint32_t> { I offset; }
+struct Item { int key; }
+struct Store { Item items[4]; }
+
+impl Store {
+    const T *at<T, I: Index>(Ref<T, I> r) const { return &((const T *)self.items)[r.offset.to_size()]; }
+
+    Ref<T, I> ref<T, I: Index = uint32_t>(const T *p) const {
+        Ref<T, I> r = {};
+        r.offset.set_size((size_t)(p - (const T *)self.items));
+
+        return r;
+    }
+}
+
+struct Box<T> { T v; }
+
+impl<T> Box<T> {
+    U map<U>(U (*f)(T)) const { return f(self.v); }
+
+    static U echo<U>(U x) { return x; }
+}
+
+T max<T: ops::Ord>(T a, T b) { return a < b ? b : a; }
+
+int twice_of<T>(T x, inline int (*f)(T)) { return 2 * f(x); }
+COVE
+cat >source/inferred.cove <<'COVE'
+import box;
+import std::sort;
+import std::test;
+import std::types;
+
+static int plus_one(int x) { return x + 1; }
+static double half(int x) { return x / 2.0; }
+
+int run(box::Store *s) {
+    long l = 7;
+    box::Ref<box::Item> r = s.ref(&s.items[0]);
+    box::Box<int> b = { 5 };
+    int data[4] = { 3, 1, 4, 2 };
+    sort::sort(data, 4);
+    test::equal(l, 7);
+
+    return box::max(1, 2) + (int)box::max(l, 2) + s.at(r).key + (int)b.map(half) + box::Box<int>::echo(3) +
+           box::twice_of(3, plus_one) + data[0];
+}
+COVE
+sed 's/s\.ref(/s.ref<box::Item>(/; s/sort::sort(/sort::sort<int>(/; s/test::equal(/test::equal<long>(/;
+     s/box::max(1/box::max<int>(1/; s/box::max(l/box::max<long>(l/; s/s\.at(/s.at<box::Item, uint32_t>(/;
+     s/b\.map(/b.map<double>(/; s/::echo(/::echo<int>(/; s/box::twice_of(/box::twice_of<int>(/' \
+    source/inferred.cove >source/explicit.cove
+printf 'import std::io;\nimport inferred;\nimport explicit;\nimport box;\n\nint main() {\n    box::Store s = {};\n    io::printf("%%d %%d\\n", inferred::run(&s), explicit::run(&s));\n\n    return 0;\n}\n' >source/main.cove
+prints '23 23' "$COVE" run
+diff <(sed 's/inferred/explicit/g' build/debug/c/inferred.c) <(sed 's/test::equal<long>(/test::equal(/' build/debug/c/explicit.c)

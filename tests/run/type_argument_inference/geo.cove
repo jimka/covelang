@@ -1,0 +1,11 @@
+// geo: a struct ordered by its x (spec 8.8), which main names only through lib.
+import std::ops;
+
+struct Point { int x; }
+
+/** By `x`. */
+impl ops::Ord for Point {
+    int compare(const Self *other) const {
+        return self.x < other.x ? -1 : self.x > other.x ? 1 : 0;
+    }
+}

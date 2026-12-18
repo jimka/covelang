@@ -177,6 +177,14 @@ printf 'import geo;\n\nstruct Holder<T, P = geo::Point *> { T v; P p; }\n' >sour
 index source/holder.cove | grep -qxF 'use|source/holder.cove|3|27|5|struct|source/geo.cove|2|8|||'
 rm source/holder.cove
 
+# A call that infers its type arguments records the callee's type with them put in, as the call that writes them (8.3).
+printf 'T max<T>(T a, T b) { return a; }\n' >source/gen.cove
+printf 'import gen;\n\nint larger(void) { return gen::max(1, 2) + gen::max<int>(3, 4); }\n' >source/infer.cove
+out=$(index source/infer.cove)
+grep -qxF 'use|source/infer.cove|3|32|3|function|source/gen.cove|1|3|int (int, int)|call|' <<<"$out"
+grep -qxF 'use|source/infer.cove|3|49|3|function|source/gen.cove|1|3|int (int, int)|call|' <<<"$out"
+rm source/gen.cove source/infer.cove
+
 # A type error: status 1, and the index is still printed.
 sed -i 's/    return total - 36;/    return total - 36 + p.nosuch;/' source/main.cove
 fails "has no member named 'nosuch'" "$COVE" check --index

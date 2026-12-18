@@ -1,0 +1,19 @@
+// A generic of an imported module named without its module or an import list is not declared here, as any other name
+// is, with type arguments or without (spec 2.4, 2.5).
+import std::slice;
+
+size_t count(Slice<const int> s) {
+    return 0;
+}
+
+size_t total(Slice s) {
+    return 0;
+}
+
+size_t missing(Nothing<int> s) {
+    return 0;
+}
+
+int main(void) {
+    return 0;
+}

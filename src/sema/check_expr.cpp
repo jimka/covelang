@@ -488,23 +488,7 @@ void Checker::check_call_arguments(Expr *call, const SemType *function, size_t s
         return;
     }
 
-    // A forwarded va_list stands for the arguments of `...`; check_forwarding reports one passed to a callee without.
-    bool variadic = pointer->base->variadic;
-    bool at_least = variadic && !call->forwards_va;
-    size_t needed = params.size() - skipped;
-    size_t given = args.size() - (call->forwards_va ? 1 : 0);
-    // A parameter with a default may be left out (spec 7.15).
-    size_t least = declaration == nullptr ? needed : static_cast<size_t>(std::ranges::count(
-        declaration->type->params | std::views::drop(skipped), nullptr, &Param::default_value));
-    // The parser reported a named argument not finished, and its call is not counted; a call with a named argument
-    // that is too short has placement name the parameters it leaves out (spec 7.16).
-    bool unfinished = std::ranges::any_of(call->arg_names, [](const ArgName &named) { return !named.finished; });
-    bool miscounted = !unfinished && (variadic || !call->forwards_va) &&
-                      ((given < least && call->arg_names.empty()) || (given > needed && !at_least));
-
-    if (miscounted) {
-        report_argument_count(call, least, needed, given, at_least);
-    }
+    bool miscounted = check_argument_count(call, *pointer->base, skipped, declaration);
 
     // Each written argument's parameter, by position or by name, and the defaults of those left out (spec 7.15, 7.16).
     bool placed = miscounted ? call->arg_names.empty()
@@ -538,7 +522,11 @@ void Checker::check_call_arguments(Expr *call, const SemType *function, size_t s
             named->type = params[at];
         }
 
-        if (exact_parameter(declaration, at)) {
+        // A fitted constant of an inferred call is checked as an [[exact]] argument is, with its own ending (8.3).
+        auto fitting = _fitting_constants.extract(args[i]);
+        bool exact = exact_parameter(declaration, at);
+
+        if (exact || !fitting.empty()) {
             // An exact argument converts to `Str` only, never to a slice (spec 7.13).
             if (slice_element(params[at]) == nullptr) {
                 convert_to_item(args[i], params[at]);
@@ -548,11 +536,40 @@ void Checker::check_call_arguments(Expr *call, const SemType *function, size_t s
             std::string which = named != nullptr ? "'." + named->name.name + "'" : std::to_string(i + 1);
             check_exact_argument(args[i], params[at],
                                  ExactNames{"argument " + which + " of '" + declaration->name.name + "'",
-                                            "its [[exact]] parameter", "argument"});
+                                            exact ? "its [[exact]] parameter" : "its parameter", "argument",
+                                            exact ? "" : fitting.mapped()});
         } else {
             convert_value(args[i], params[at], args[i]->loc);
         }
     }
+}
+
+/**
+ * Report a `call` whose number of arguments `function`, the callee's function type, does not take after its first
+ * `skipped` parameters, a default of `declaration` lowering the least (spec 7.6, 7.15). Unchecked with a named argument
+ * not finished, which the parser reported, and with names and too few, whose placement names the parameters left out
+ * (spec 7.16).
+ *
+ * @returns true if it reports an error.
+ */
+bool Checker::check_argument_count(const Expr *call, const SemType &function, size_t skipped,
+                                   const Decl *declaration) {
+    // A forwarded va_list stands for the arguments of `...`; check_forwarding reports one passed to a callee without.
+    bool at_least = function.variadic && !call->forwards_va;
+    size_t needed = function.params.size() - skipped;
+    size_t given = call->args.size() - (call->forwards_va ? 1 : 0);
+    // A parameter with a default may be left out (spec 7.15).
+    size_t least = declaration == nullptr ? needed : static_cast<size_t>(std::ranges::count(
+        declaration->type->params | std::views::drop(skipped), nullptr, &Param::default_value));
+    bool unfinished = std::ranges::any_of(call->arg_names, [](const ArgName &named) { return !named.finished; });
+    bool miscounted = !unfinished && (function.variadic || !call->forwards_va) &&
+                      ((given < least && call->arg_names.empty()) || (given > needed && !at_least));
+
+    if (miscounted) {
+        report_argument_count(call, least, needed, given, at_least);
+    }
+
+    return miscounted;
 }
 
 /**
@@ -884,16 +901,28 @@ const SemType *Checker::c_name_type(const NamePath &path) {
 /**
  * The type of the generic function `path.sym` with its type arguments, a generic impl's before its own, each list with
  * the defaults it leaves out: its declared type with each parameter replaced (spec 8.2, 8.3, 8.6); unknown after an
- * error. Resolution has checked their counts.
+ * error. Resolution has checked their counts. Its own arguments are written, or, for the callee of `_called_by`,
+ * inferred from the call's arguments (spec 8.3).
  */
 const SemType *Checker::generic_function_type(NamePath &path) {
+    const Expr *call = _called_by != nullptr && &_called_by->lhs->name == &path ? _called_by : nullptr;
     check_type_args(path.head_type_args);
     check_type_args(path.type_args);
     const Symbol *head = path.sym->impl_type_params() != nullptr ? path.sym->impl->type : nullptr;
     bool heads_usable = lower_type_args(path.head_type_args, path.head_type_arg_types) &&
                         (head == nullptr || fill_type_defaults(*head, path.head_type_arg_types, _types));
-    bool own_usable = lower_type_args(path.type_args, path.type_arg_types) &&
-                      fill_type_defaults(*path.sym, path.type_arg_types, _types);
+    bool own_usable = false;
+
+    if (!path.type_args.empty() || path.sym->type_params() == nullptr) {
+        own_usable = lower_type_args(path.type_args, path.type_arg_types) &&
+                     fill_type_defaults(*path.sym, path.type_arg_types, _types);
+    } else if (heads_usable && call != nullptr) {
+        // Inferred for a callee; any other use without the list stays unknown, as resolution reported it.
+        const SemType *function = _types.substitute(decl_type(path.sym->decl),
+                                                    bind_function_type_args(*path.sym, path.head_type_arg_types));
+        own_usable = infer_type_args(*call, function, *path.sym->type_params(), *declaration_of(path.sym),
+                                     path.type_arg_types);
+    }
 
     if (!own_usable || !heads_usable) {
         return _types.unknown();
@@ -1637,7 +1666,10 @@ const SemType *Checker::call_type(Expr *expr) {
         return trait_call_type(expr);
     }
 
+    // A generic callee without its type arguments infers them from this call's arguments (spec 8.3).
+    const Expr *outer_call = std::exchange(_called_by, expr);
     const SemType *callee_type = check_expr(expr->lhs);
+    _called_by = outer_call;
 
     // A local or parameter prints as written, so a function-like macro of the module's C file replaces its call.
     const Ident *local = callee->kind == ExprKind::Name && callee->name.local != LocalRef{} ? &callee->name.segments[0]
@@ -2067,17 +2099,20 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
                                : nullptr;
         found = function != nullptr ? MemberLookup{.outcome = MemberLookup::Outcome::Method, .function = function}
                                     : found;
-        std::string hint = found.function != nullptr ? out_of_scope_hint(name, *found.function->impl->module)
-                                                     : " (spec 3.8)";
+        bool missing = found.outcome == MemberLookup::Outcome::NotFound;
 
-        // A call finds no method, as through a pointer below, or one only an impl out of scope defines (spec 3.5).
-        if (called && found.outcome == MemberLookup::Outcome::NotFound) {
-            error(member->member.loc, "'" + describe_type(target) + "' has no method named '" + name + "'" + hint);
-        } else {
-            report_member_lookup(member->member, target, found, member);
+        // One no impl defines, in scope or out, is reported below, as for a type without impls.
+        if (!missing || found.function != nullptr) {
+            // A call finds only a method an impl out of scope defines (spec 3.5).
+            if (called && missing) {
+                error(member->member.loc, "'" + describe_type(target) + "' has no method named '" + name + "'" +
+                                              out_of_scope_hint(name, *found.function->impl->module));
+            } else {
+                report_member_lookup(member->member, target, found, member);
+            }
+
+            return found;
         }
-
-        return found;
     }
 
     if (!is_record(target)) {

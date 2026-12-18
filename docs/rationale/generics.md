@@ -46,7 +46,7 @@ int stack__first(int x) {
 
 Each module that uses a copy gets a `static` copy of its own. So the C compiler can inline it without link-time optimization, and a new use compiles only that module. A generic written `inline` passes the hint on to its copies, for a C compiler that would not inline one unasked.
 
-Cove checks a body once, against what every type supports, rather than once per copy as C++ checks templates. So an error in a generic shows at the generic, not at a use three modules away. The developer always writes the type arguments, so a call says which copy it makes.
+Cove checks a body once, against what every type supports, rather than once per copy as C++ checks templates. So an error in a generic shows at the generic, not at a use three modules away. A call may leave out the type arguments its arguments decide, and still makes the copy that the call with them written makes.
 
 Methods of a generic struct come from `impl<T> Stack<T>`. Its functions are generic functions, copied like any other, so `s.push(x)` costs what `push<int>(&s, x)` costs. An impl may also name one instance, `impl Stack<char>`. Its function replaces the function of the same name in the generic impl, for that instance. The replacement holds in every module and inside the generic's own copies. So a type can get a faster or different version without a second container. The replacing function must keep the signature of the generic one, since Cove checked the generic body that calls it against that signature. Rules: [spec 8.6](../spec/8-generics.md#86-generic-impls).
 
@@ -174,7 +174,33 @@ A generic function's defaults work alike, so `arena.ref<Item>(p)` gives the 32-b
 
 The two widths are two types, and a default makes it easy to name the other one by mistake: inside `impl<T, I> Pool<T, I>`, `Pool<T>` is the 32-bit pool, not `Self`. C only warns when a pointer to one is converted to a pointer to the other, so Cove reports that conversion as an error at the value, naming both instances.
 
-**Cost.** None at run time beyond the copies themselves. Each list of type arguments is one more function or struct in the C, as if written by hand. Defaults are filled in while compiling, so `Pool<int>` costs what `Pool<int, uint32_t>` costs. A function's copy is compiled once in each module that uses it. A new instance struct is defined in the files that spell it, so only the modules that use it compile again. The address of a copy can differ between modules.
+A call infers the type arguments it leaves out from its arguments: `max(a, b)` for two `long`s is `max<long>(a, b)`, one copy with one C name ([spec 8.3](../spec/8-generics.md#83-type-arguments)).
+
+```cove
+// infer.cove
+import std::ops;
+
+T max<T: ops::Ord>(T a, T b) {
+    return a < b ? b : a;
+}
+
+long larger(long a, int b) {
+    return max(a, 2) + max<long>(a, b);
+}
+```
+```c
+// generated C, abridged
+long infer__larger(long a, int b) {
+    return infer__max__long(a, 2) + infer__max__long(a, b);
+}
+[[maybe_unused]] static long infer__max__long(long a, long b) {
+    return a < b ? b : a;
+}
+```
+
+So generic code reads like the C it replaces, `max(a, b)`, and `arena.at(r)` needs no width. A constant decides only what nothing else decides, so `2` above takes `long` from `a`. It must then keep its value in that type, as the argument of an `[[exact]]` parameter must. Nothing written at `max(u, -1)` says which type `-1` goes to, so a silent `UINT_MAX` for an `unsigned int u` would surprise its reader. The call `max<unsigned int>(u, -1)` names the type, and keeps C's conversion.
+
+**Cost.** None at run time beyond the copies themselves. An inferred call makes the same copy as the call with its type arguments written. Each list of type arguments is one more function or struct in the C, as if written by hand. Defaults are filled in while compiling, so `Pool<int>` costs what `Pool<int, uint32_t>` costs. A function's copy is compiled once in each module that uses it. A new instance struct is defined in the files that spell it, so only the modules that use it compile again. The address of a copy can differ between modules.
 
 A function passed to an `inline` parameter adds, in each module that passes it, a copy of the generic and a copy of each generic that the copy passes it on to. A variable passed there calls the shared copy, through the pointer. The check of what bodies need adds nothing at run time. After every body is checked, Cove walks each use whose arguments are concrete once through the copies it makes. A bound's `compare` in the copy for a built-in type reads its two values into temporaries, which the C compiler removes.
 
@@ -186,7 +212,13 @@ A function passed to an `inline` parameter adds, in each module that passes it, 
 - A written bound for writable arguments: every generic that writes would have to spell it, std's `List::push` and the sort's helpers among them, for what the body already shows.
 - Reporting the C compiler's errors in a copy with the use's line attached: the message would still be C's, about the generated code. And `cove check` and the editor, which run no C compiler, would see nothing.
 - Operator traits built into the language, visible with no import: they would need declarations without source, and a rule for a user trait of the same name. A module in `std` is ordinary Cove, which costs nothing to a program that does not import it.
-- Type inference of type arguments: deferred. Since every use writes its arguments now, up to the defaults, inference can be added later without changing what existing code means.
+- Inferring type arguments from the type a result goes to, as in `long m = max(1, 2);` (the user's choice, 2026-12-17): the call alone says which copy it makes.
+- Completing a written list, as C++'s `f<int>(x, y)` deduces the rest: a list is written whole or not at all, so a reader never has to work out half of one.
+- Constants deciding as other arguments do, as in C++: `test::equal(n, 3)` with a `size_t n` would then be a conflict between `unsigned long` and `int`, and 624 of std's test calls look like it.
+- Converting a constant that decides nothing as C does (the user's choice, 2026-12-17): `max(u, -1)` would quietly be `UINT_MAX`.
+- Holding every constant to the exact rules, including `0` for a `T *` parameter: the user's rule names the type chosen for a parameter, and there `0` is a null pointer of the chosen type.
+- Inferring the struct's arguments before `::`, `Stack::from(a, 3, f)`: they choose the impls searched, so lookup would have to wait for the arguments' types.
+- Inference across statements, as Rust's: a call's type would then depend on code after it.
 - A separate name per width, `Pool64<T>`, or the width always written: the first doubles every name and its impls, the second makes every common use spell what is nearly always the same type.
 - A default that names an earlier parameter, `struct Map<K, H = Hash<K>>`, as C++ and Rust allow: each use would have to put its arguments into the default, during collection too, and no std type needs it yet. It can be added later without changing what existing code means.
 - Defaults on an impl's parameters, or on the functions of traits and trait impls: an impl repeats its struct's parameters, and a trait impl's function follows the trait's declaration, so a default there would only add a second rule to keep in step.

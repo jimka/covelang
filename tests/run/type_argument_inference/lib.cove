@@ -1,0 +1,9 @@
+// lib: makes geo's points, so main can pass one without importing geo.
+import geo;
+
+/** A point at `x`. */
+geo::Point make(int x) {
+    geo::Point p = { x };
+
+    return p;
+}

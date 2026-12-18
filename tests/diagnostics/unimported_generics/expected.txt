@@ -1,0 +1,5 @@
+main.cove:5:14: error: 'Slice' is not a declared type (spec 2.4)
+main.cove:5:14: note: 'Slice' is declared in module 'std::slice': write 'slice::Slice', or list it, as in 'import std::slice { Slice };' (spec 2.5)
+main.cove:9:14: error: 'Slice' is not a declared type (spec 2.4)
+main.cove:9:14: note: 'Slice' is declared in module 'std::slice': write 'slice::Slice', or list it, as in 'import std::slice { Slice };' (spec 2.5)
+main.cove:13:16: error: 'Nothing' is not a declared type (spec 2.4)

@@ -1,0 +1,52 @@
+import std::ops;
+import std::test;
+import std::types;
+import c "half.h";
+
+struct Vec2 { float x; }
+
+T max<T>(T a, T b) { return b; }
+T bmax<T: ops::Ord>(T a, T b) { return a < b ? b : a; }
+T first<T>(const T *p) { return *p; }
+T make<T>() { T x = {}; return x; }
+void show<T>(const T *p = nullptr) { (void)p; }
+void set<T>(T *p, T v) { *p = v; }
+T pick<T>(T first, T second) { return second; }
+T pick3<T>(T a, T b, T c) { return c; }
+
+int main(void) {
+    int i = 1;
+    long l = 2;
+    const char *cp = "a";
+    char *p = nullptr;
+    int grid[4] = {};
+    void *v = nullptr;
+    Vec2 w = {};
+    size_t n = 3;
+    const int k = 4;
+    float f = 1;
+    int *ip = &i;
+    half h = {};
+
+    int a = make();
+    show();
+    (void)max(i, l);
+    (void)max(1, 2L);
+    (void)max(cp, p);
+    (void)first(&grid);
+    (void)first(v);
+    (void)max(nullptr, nullptr);
+    (void)bmax(w, w);
+    test::equal(n, -1);
+    set(&k, 1);
+    (void)max(f, 0.1);
+    (void)max(ip, 0);
+    (void)max(ip, nullptr);
+    (void)first(w.nosuch);
+    (void)pick(i, .second = l);
+    (void)pick3(i, l, w.nosuch);
+    (void)pick3(i, l, h);
+    (void)max();
+
+    return a;
+}

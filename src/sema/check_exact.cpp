@@ -48,13 +48,13 @@ bool fits_floating(const std::string &text, const SemType *to) {
 /** Report that Cove cannot tell whether the value `names` names, at `leaf`, converts, as it does not know `what`. */
 void report_cannot_tell(const Expr *leaf, const ExactNames &names, const std::string &what) {
     error(leaf->loc, "cannot tell whether " + names.value + " converts to " + names.parameter + ", since Cove does not "
-                     "know " + what + "; cast the " + names.noun + " to the type it should have (spec 7.13)");
+                     "know " + what + "; cast the " + names.noun + " to the type it should have" + names.fix + " (spec 7.13)");
 }
 
 /** Report that the value `names` names, the constant `shown` at `leaf`, is one `to` does not hold exactly (7.13). */
 void report_unheld_constant(const Expr *leaf, const SemType *to, const ExactNames &names, const std::string &shown) {
     error(leaf->loc, names.value + " is the constant " + shown + ", which " + names.parameter + " of type '" +
-                         describe_type(to) + "' does not hold exactly on every 64-bit target (spec 7.13)");
+                         describe_type(to) + "' does not hold exactly on every 64-bit target" + names.fix + " (spec 7.13)");
 }
 
 /** True for a pointer to an object type. */
@@ -141,7 +141,7 @@ void Checker::check_exact_argument(const Expr *arg, const SemType *param, const 
     // An array does not decay where a slice is the target (spec 7.14), so it is spelled as written there.
     const SemType *spelled = slice_element(to) != nullptr ? _types.without_quals(leaf->sem) : from;
     error(leaf->loc, names.value + " has type '" + describe_type(spelled) + "', and " + names.parameter + " of type '" +
-                         describe_type(to) + "' takes no conversion (spec 7.13)");
+                         describe_type(to) + "' takes no conversion" + names.fix + " (spec 7.13)");
 }
 
 /**
@@ -168,7 +168,7 @@ void Checker::check_exact_branches(const Expr *leaf, const SemType *param, const
                                     ? ", the constant " + decimal_text(value.value) + ","
                                     : " of type '" + describe_type(type) + "'";
             error(strip_parens(branch)->loc, names.value + " has a branch" + shown + " that its '?:' converts to '" +
-                                                 describe_type(common) + "' (spec 7.13)");
+                                                 describe_type(common) + "'" + names.fix + " (spec 7.13)");
         }
     }
 }

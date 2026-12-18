@@ -1,0 +1,102 @@
+// box: generic functions, a generic impl and a trait whose calls leave out the type arguments their arguments decide
+// (spec 8.3).
+import std::ops;
+import std::slice { Slice };
+import std::types;
+
+/** An integer type that holds a link's offset. */
+trait Index {
+    size_t to_size() const;
+    void set_size(size_t n);
+}
+
+impl Index for uint32_t {
+    size_t to_size() const { return *self; }
+
+    void set_size(size_t n) { *self = (uint32_t)n; }
+}
+
+impl Index for uint64_t {
+    size_t to_size() const { return *self; }
+
+    void set_size(size_t n) { *self = n; }
+}
+
+/** An offset in bytes into a store, in an `I`, 32 bits unless a use names another width. */
+struct Ref<T, I: Index = uint32_t> { I offset; }
+
+struct Item { int key; }
+
+struct Store { Item items[4]; }
+
+impl Store {
+    /** The `T` that `r` links to. */
+    const T *at<T, I: Index>(Ref<T, I> r) const {
+        return (const T *)((const char *)self.items + r.offset.to_size());
+    }
+
+    /** A link to `p`, its distance in bytes from `items`. */
+    Ref<T, I> ref<T, I: Index = uint32_t>(const T *p) const {
+        Ref<T, I> r = {};
+        r.offset.set_size((size_t)((const char *)p - (const char *)self.items));
+
+        return r;
+    }
+}
+
+/** The larger of `a` and `b`. */
+T max<T: ops::Ord>(T a, T b) {
+    return a < b ? b : a;
+}
+
+/** The larger of `a` and `b`, through a call that infers `max<T>`. */
+T larger<T: ops::Ord>(T a, T b) {
+    return max(a, b);
+}
+
+/** The first element of `s`. */
+T head<T>(Slice<const T> s) {
+    return s[0];
+}
+
+/** `second` if `take_second`, else `first`. */
+T pick<T>(T first, T second, bool take_second = false) {
+    return take_second ? second : first;
+}
+
+/** Twice what `f` gives for `x`. */
+int twice_of<T>(T x, inline int (*f)(T)) {
+    return 2 * f(x);
+}
+
+struct Box<T> { T v; }
+
+impl<T> Box<T> {
+    /** What `f` gives for the value. */
+    U map<U>(U (*f)(T)) const {
+        return f(self.v);
+    }
+
+    /** `x` itself. */
+    static U echo<U>(U x) {
+        return x;
+    }
+}
+
+/** Maps its value by a function. */
+trait Mapper {
+    U apply<U>(U (*f)(int)) const;
+}
+
+struct Num { int n; }
+
+impl Mapper for Num {
+    V apply<V>(V (*f)(int)) const {
+        return f(self.n);
+    }
+}
+
+/** What `f` gives for `a`'s value, through the bound's method. */
+double mapped<T: Mapper>(const T *a, double (*f)(int)) {
+    return a.apply(f);
+}

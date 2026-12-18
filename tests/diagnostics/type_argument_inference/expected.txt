@@ -1,0 +1,19 @@
+main.cove:31:13: error: cannot infer type parameter 'T' of 'make': no argument decides it, and it has no default; write the type arguments after its name, as in 'make<int>(…)' (spec 8.3)
+main.cove:32:5: error: cannot infer type parameter 'T' of 'show': no argument decides it, and it has no default; write the type arguments after its name, as in 'show<int>(…)' (spec 8.3)
+main.cove:33:18: error: cannot infer type parameter 'T' of 'max': argument 1 gives 'int' and argument 2 gives 'long'; write the type arguments after its name, as in 'max<int>(…)' (spec 8.3)
+main.cove:34:18: error: cannot infer type parameter 'T' of 'max': argument 1 gives 'int' and argument 2 gives 'long'; write the type arguments after its name, as in 'max<int>(…)' (spec 8.3)
+main.cove:35:19: error: cannot infer type parameter 'T' of 'max': argument 1 gives 'const char *' and argument 2 gives 'char *'; write the type arguments after its name, as in 'max<const char *>(…)' (spec 8.3)
+main.cove:36:17: error: cannot infer type parameter 'T' of 'first': argument 1 gives 'int[4]', which cannot be a type argument: an array type cannot be copied; write the type arguments after its name, as in 'first<int>(…)' (spec 8.3)
+main.cove:37:17: error: cannot infer type parameter 'T' of 'first': argument 1 gives 'void', which cannot be a type argument: it is void; write the type arguments after its name, as in 'first<int>(…)' (spec 8.3)
+main.cove:38:15: error: cannot infer type parameter 'T' of 'max': argument 1 gives 'nullptr_t', which cannot be a type argument: it is the type of nullptr; write the type arguments after its name, as in 'max<int>(…)' (spec 8.3)
+main.cove:39:11: error: 'struct Vec2' does not satisfy the bound 'Ord' of type parameter 'T' of 'bmax' (spec 8.7)
+main.cove:40:20: error: argument 2 of 'equal' is the constant -1, which its [[exact]] parameter of type 'unsigned long' does not hold exactly on every 64-bit target (spec 7.13)
+main.cove:42:18: error: argument 2 of 'max' is the constant 0.1, which its parameter of type 'float' does not hold exactly on every 64-bit target; 'T' of 'max' is 'float', from argument 1, so the constant must keep its value; write 'max<float>(…)' to convert it as C does (spec 7.13)
+main.cove:43:19: error: argument 2 of 'max' has type 'int', and its parameter of type 'int *' takes no conversion; 'T' of 'max' is 'int *', from argument 1, so the constant must keep its value; write 'max<int *>(…)' to convert it as C does (spec 7.13)
+main.cove:45:19: error: 'struct Vec2' has no member named 'nosuch'
+main.cove:46:29: error: cannot infer type parameter 'T' of 'pick': argument 1 gives 'int' and argument '.second' gives 'long'; write the type arguments after its name, as in 'pick<int>(…)' (spec 8.3)
+main.cove:47:25: error: 'struct Vec2' has no member named 'nosuch'
+main.cove:48:23: error: cannot infer type parameter 'T' of 'pick3': argument 3 gives '_Float16', which cannot be a type argument: Cove cannot tell it: the C type '_Float16' is one Cove does not model; write the type arguments after its name, as in 'pick3<int>(…)' (spec 8.3)
+main.cove:49:11: error: 'max' takes 2 arguments, but 0 were given
+main.cove:41:5: error: 'main::set<const int>' cannot be copied: it assigns to a 'const int', which is const (spec 8.4)
+main.cove:13:29: note: 'main::set<const int>' assigns here

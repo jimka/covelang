@@ -1,0 +1,30 @@
+// A member that is no method of a built-in or vector type gets one message, whether or not the type has impls
+// (spec 3.8, 4.1, 7.11).
+impl unsigned int {
+    unsigned int twice() const {
+        return *self * 2;
+    }
+}
+
+impl float<4> {
+    float first() const {
+        return (*self)[0];
+    }
+}
+
+int main(void) {
+    unsigned int u = 1;
+    unsigned int *up = &u;
+    int i = 2;
+    float<4> v = {};
+    float<2> w = {};
+
+    u.x;
+    up.x;
+    i.x;
+    v.q;
+    w.q;
+    u.nope();
+    i.nope();
+    return 0;
+}
