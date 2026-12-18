@@ -18,6 +18,13 @@ The user's decisions of 2026-12-03:
 - A header macro that folds a `const` variable (`#define N (n + 0)` with `static const int n = 4;`) counts as a constant length, so a VLA made that way is not reported; recorded as a known gap, not fixed.
 - The lexer checks constants by hand-written scanning, not `std::regex`, so the port of the compiler to Cove meets plain code and std gets no regex module for it; once that swap has given every input the old answer, three faults of the old patterns are fixed in a step of their own: a hexadecimal floating constant without a digit, as `0xp1`, is an error, a `\u` or `\U` of too few digits in a character constant is an error, and a backslash-newline in a character constant brings no second error (user decision, 2026-12-15).
 
+The user's decisions of 2026-12-18:
+
+- `atomic`, `complex` and `bitint(N)` are Cove keywords that lower to `_Atomic`, `_Complex` and `_BitInt(N)`.
+- The old spellings in Cove code are errors that say what to write, like `_Bool`, not warnings.
+- The spelling for `_BitInt(N)` is `bitint(N)`, and `unsigned bitint(N)` for the unsigned type.
+- No `weak_atomic` or other ordering qualifier: the operators on an `atomic` object keep C's sequentially consistent meaning. Explicit memory orders belong to std's planned atomics (ROADMAP's `std::thread` over `stdatomic.h`).
+
 ## Plan choices
 
 Not the user's; open to change (`plans/implemented/supported-c.md`, 2026-12-03):
@@ -32,6 +39,13 @@ Not the user's; open to change (`plans/implemented/supported-c.md`, 2026-12-03):
 - A universal character name of too few digits in any character constant, not only a `u8` one, is Cove's own error, checked before the `u8` and several-characters checks, while other invalid escapes, as `'\q'`, `'\8'` and `'\x'`, stay the C compiler's; a character constant is judged, and quoted, with its backslash-newlines joined (`plans/implemented/lexer-constant-scanning.md`, 2026-12-15).
 - The attributes accepted without a prefix are the `Attribute` and `CoveAttribute` entries of `WORDS` (`src/lex/words.h`), the table hover explains them from, so the parser keeps no list of its own (plan keyword-hover-docs, 2026-12-15).
 
+`plans/implemented/lowercase-c-keywords.md`, 2026-12-18:
+
+- `_Atomic`, `_Complex` and `_BitInt` are entries of `UNSUPPORTED_WORDS` with a message of their own, "is C's spelling", since `_Complex` and `_BitInt` are not C11's.
+- `builtin_spelling` and `qualifiers_text` take a `Spelling`, with no default: Cove's for messages, hover and mangled names, C's for the generated C.
+- Both C forms of `atomic` stay: the qualifier `atomic int *p` and the specifier `atomic(int *) p`.
+- A module, function or variable cannot be named `atomic`, as a keyword names nothing, so std's atomics need another name, such as `Atomic<T>`.
+
 ## Known gaps
 
 - A function-like macro's call or a name only the C compiler knows in an array length warns that Cove cannot tell, and the C compiler decides (stopping rule: a libclang question per call would answer it).
@@ -42,4 +56,5 @@ Not the user's; open to change (`plans/implemented/supported-c.md`, 2026-12-03):
 - A `#pragma` inside a function body is passed to C unchecked.
 - Where a `#pragma` stands is judged on the lines the build keeps, as the parser decides it, so a file-scope `#pragma` under an `#if` the build skips is not reported until a build keeps it (stopping rule: an exact verdict across configurations needs a brace walk over every line, and cannot tell where conditionals unbalance the braces).
 - An array length that C23 6.6 allows but Cove's operand rules do not follow is a false error: a cast of a floating constant, `int a[(int)(2.5)];`, and a member of a `constexpr` struct, `int a[s.n];` (review of supported-c; rare, left by the 2026-12-03 stopping rule).
+- A C header's name spelled `atomic`, `complex` or `bitint`, like one spelled as any Cove keyword, cannot be named in Cove: a use is a parse error such as `expected an expression, found 'atomic'`. No system header declares one; `complex.h`'s `complex` is a macro for the same type (stopping rule: rare).
 - `__complex__` and `__typeof_unqual__` are not in the table of rejected words, so they reach the C compiler as written rather than giving Cove's error (review of supported-c; left by the 2026-12-03 stopping rule).
