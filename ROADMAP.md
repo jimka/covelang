@@ -123,11 +123,32 @@ Added on 2026-11-25. Full-screen terminal programs get a terminal layer written 
 |---|---|---|
 | `std::posix::termios` | `termios.h`, and `sys/ioctl.h` for `TIOCGWINSZ`, as header-only modules like `std::posix::mman` | Header only |
 | `std::text::width` | Display width of code points, from Unicode's East Asian Width table and its zero-width categories, for terminal layout and any column-aligned output | Build, generating the tables |
+| `std::text::segment` | Grapheme, word and line boundaries (UAX #29, UAX #14), for cursor movement, deletion, selection and wrapping in a terminal or a window (added 2026-12-18, [User interfaces](#user-interfaces)) | Build, generating the tables |
 | `std::term` | Raw mode on and off, the alternate screen, cursor and size; styles in 16, 256 and 24-bit color, as enums and a struct; `Event e, Error err = term.read_event(timeout_ms);` decoding keys, SGR mouse reports, bracketed paste and resizes (`SIGWINCH`); a `Screen` of cells drawn into, then `flush()`, which compares it with the previous frame and builds the escape sequences in a `String` written with one `write()`. `Str` arguments, `Error` results, an allocator for the cell buffers, no globals | Build |
-| Widgets | Boxes, lists, text input and layout on top of `std::term` | Build, probably outside std |
+| Widgets | `std::ui`, shared with graphical programs: see [User interfaces](#user-interfaces) (decided 2026-12-18, replacing "probably outside std") | Build |
 | `ext::ncurses` | ncursesw, with form, menu and panel | Bind, only if terminfo for unusual terminals or those libraries are wanted |
 
 Cove has no destructors, so nothing restores the terminal by itself, and a crash or Ctrl-C would leave the shell in raw mode. `std::term` has an explicit `restore()`; whether it also offers an opt-in that restores the terminal at `atexit` and on fatal signals, and what that opt-in looks like, is for its plan to settle. `std::term` needs `std::string`, `std::list`, `std::text::utf8` and `std::error`, which exist, and `std::posix::signal`, which exists too.
+
+## User interfaces
+
+Added on 2026-12-18 from [research/ui-library.md](research/ui-library.md); the decisions are in [.agents/ssot/ui-library.md](.agents/ssot/ui-library.md). One UI library serves terminal and graphical programs. Its platform-agnostic parts are `std` modules, and the window, GPU and fonts come from `ext::sdl`.
+
+- **Immediate mode first.** The program calls a function per widget each frame, `if (ui.button("Save")) …`, and the library keeps each widget's state in a table. A hash of the widget's label and its parents is the key, and an entry that a frame does not touch is pruned. A retained layer may come later on the same base.
+- **One `float` unit.** Layout and drawing use logical pixels in a window and cells in a terminal, which the cell renderer rounds.
+- **Redraw by change.** The loop waits for input, a timer or an animation frame. A window renderer redraws only the panels whose draw commands changed; a terminal's `Screen` already writes only changed cells.
+- **Accessibility ready.** Every box carries a key, a role and a label from the first version, so an `ext::accesskit` binding can be added later.
+
+| Module | Contents | Build or bind |
+|---|---|---|
+| `std::ui::event` | Event types every backend translates into: pointer, key, text, IME composition, scroll, resize, paste | Build |
+| `std::ui` | Keys, the state cache, boxes with feature flags, a flexbox-like layout after Clay's, a draw list, focus, text editing, animation, widgets | Build |
+| A cell renderer | Draws `std::ui`'s draw list into a `std::term` `Screen` | Build |
+| `ext::sdl`'s renderer | Draws the draw list with SDL's renderer or GPU API and SDL3_ttf, with cached panel textures; dialogs, tray, clipboard and IME through SDL | Build, over `ext::sdl` |
+| `std::text::bidi` | Bidirectional text (UAX #9) | Later; build, or bind FriBidi |
+| `ext::accesskit` | AccessKit's C API | Later; bind |
+
+The terminal comes first: it needs `std::term`, planned anyway, and runs in CI without a GPU. `std::ui`'s core needs no terminal, so it can be built and tested headless beside `std::term`. Before `ext::sdl`, the compiler needs gap 1 of [Compiler work for the bindings](#compiler-work-for-the-bindings), which a probe on 2026-12-18 found not yet implemented, and `fn R(P)` for the backend hooks.
 
 ## Tier 3: formats written in Cove
 
@@ -218,7 +239,7 @@ Optional, depending on the game:
 
 - **Recast and Detour** (zlib), the standard for building and querying 3D navigation meshes. C++ only with no C API, so a binding needs a C wrapper in its companion file.
 - **flecs** (C99, MIT), the best-known C entity component system. Its API leans on macros that paste tokens (`ECS_COMPONENT`), a test of Cove's macro calls; generics could give a typed facade instead.
-- **Clay** (layout, zlib) or **Nuklear** (a complete immediate-mode toolkit, public domain or MIT), in C, for in-game menus and player-facing UI, where Dear ImGui aims at developer tools.
+- **Clay** (layout, zlib) or **Nuklear** (a complete immediate-mode toolkit, public domain or MIT), in C, for in-game menus and player-facing UI, where Dear ImGui aims at developer tools. `std::ui` ([User interfaces](#user-interfaces)) takes Clay's layout model; Clay's own `CLAY(...) { … }` macro cannot be written in Cove, so a binding would call its open and close functions.
 - **pl_mpeg** (one C header, MIT), MPEG-1 video and MP2 audio for cutscenes without FFmpeg.
 - **Tiled and LDtk maps**, whose JSON formats need only `std::json`, so no binding.
 
@@ -257,7 +278,7 @@ Found on 2026-11-21 by probing against SDL3 3.4, SDL3_ttf, SDL3_image, SDL3_mixe
 5. **Completing tier 1**, done: the items and modules of Completing tier 1, those marked before the port first. Then **arrays as slices** (decided 2026-12-10, `research/language-slices.md`, `.agents/ssot/array-slices.md`), done before the port so it is written with them: an array converts to `Slice<T>` where a slice is the target, `Slice<T>` to `Slice<const T>`, and `s[i]` is checked in every build (`plans/implemented/language-slices.md`); `x[a:b]` gives a sub-slice, checked the same way (`plans/implemented/language-slices-subslicing.md`); and a review of std's pointer-and-length APIs added a slice version beside each function whose pointer is a typed array the caller owns (`plans/implemented/std-slice-apis.md`).
 6. **The operating system layer for the port**, next: `std::path`, the rest of `std::fs`, `std::os`, `std::time`'s clock and durations, and `std::cli`, designed against the C++ compiler's uses (`std::cli` is done, `plans/implemented/std-cli.md`; `std::path` and `std::fs` are done, `plans/implemented/std-path-and-fs.md`; `std::os` is done, `plans/implemented/std-os.md`), and the lexer's regular expressions replaced by hand-written scanning (After tier 1, decided 2026-12-15).
 7. **A compiler written in Cove** (After tier 1), then `std::thread`, the rest of `std::time`, `std::random` and `std::net`.
-8. **Terminal interfaces**: `std::posix::termios` and `std::text::width`, then `std::term`, then widgets. They need nothing after tier 1, so they can move earlier or later as demand decides; `ext::ncurses` only if wanted.
+8. **Terminal interfaces and `std::ui`**: `std::posix::termios`, `std::text::width` and `std::text::segment`, then `std::term` and `std::ui`'s core side by side, then the cell renderer ([User interfaces](#user-interfaces)). They need nothing after tier 1, so they can move earlier or later as demand decides; `ext::ncurses` only if wanted. `std::ui`'s graphical renderer comes with `ext::sdl` (item 12).
 9. **Formats**: `std::json` first, then `std::csv`, `std::toml`, `std::ini`, `std::encoding` and `std::xml`.
 10. **Bindings**, roughly in order of demand: `std::db::sqlite`, `std::compress`, `std::regex`, `std::db::postgres` and `std::db::mysql`, `std::yaml`, `std::tls` and `std::http`, `std::crypto`.
 11. **The compiler work for the bindings**: the four gaps, which can come at any point before tier 5; companion C files also serve tier 4's vendored libraries.
