@@ -3,8 +3,9 @@
 [The standard library](README.md)
 
 `std::mem` is allocation. `std::mem` itself holds `Allocator`, the interface std's containers take from their
-caller to allocate, `mem::heap`, the allocator over `malloc`, and `mem::failing`, the allocator with no memory. `std::mem::arena` holds `Arena`, a bump allocator
-over one large reservation, and `Builder<T>`, a vector built at the arena's top. `std::mem` has a module of its own
+caller to allocate, `mem::heap`, the allocator over `malloc`, `mem::failing`, the allocator with no memory, and
+`Index`, the integer of a link. `std::mem::arena` holds `Arena`, a bump allocator over one large reservation,
+`Builder<T>`, a vector built at the arena's top, and `Ref<T>`, a link into an arena. `std::mem` has a module of its own
 and this one submodule (spec 2.6). Both pass on `size_t` and [std::error](error.md)'s `Error`, as `mem::Error` and
 `arena::Error`, so `e.failed()` needs no other import. The arena passes on `Allocator`, so a file that imports only the
 arena calls its methods; it passes on `Slice` and `Str` too. The arena is POSIX only for now.
@@ -123,6 +124,9 @@ has no asserts.
 | `grow_top(p, …)` where `p` is not the latest allocation | `assert` in `grow_top` | the next allocation's bytes are overwritten once the grown area is written |
 | `push` after another allocation from the same arena, or after a `finish` that committed elements | `assert` in `push` | the other allocation is overwritten |
 | `push` past the reservation | prints the request and the room left, then aborts | prints the request and the room left, then aborts |
+| `ref(p)` with `p` outside the reservation or not aligned for its type | `assert` in `ref` | a wrong link |
+| `ref(p)` past the link's reach | `assert` in `ref` | a wrong link, cut to the link's width |
+| `at(r)` or `at_mut(r)` on the null link, or on a link past the reservation | `assert` in `at` or `at_mut` | an address outside the arena |
 
 - An `Arena` has one owner: pass an `Arena *`. A copy of the struct is a second top over the same memory.
 - Pointers into the arena are invalid after a `reset` to an earlier mark, or `release`, and nothing checks it. A
@@ -131,9 +135,100 @@ has no asserts.
 - `MAP_NORESERVE` makes a large reservation free until it is touched, except with `vm.overcommit_memory = 2`, where
   the kernel counts it and a large `reserve` can fail with `ENOMEM`.
 
+### Links into an arena
+
+A `Ref<T>` is a link to a `T` in an arena: the target's offset from the arena's start, in units of `alignof(T)`, plus
+one, so the zero value `{}` is the null link. `arena.ref(p)` makes one, and `arena.at(r)` and `arena.at_mut(r)` follow
+one; [inference](../spec/8-generics.md#83-type-arguments) fills in their type arguments. A link records no arena, so
+it holds in a copy of the arena's bytes from its start, as in a file written from them:
+
+```cove
+// links.cove
+import std::io;
+import std::error { Error };
+import std::mem::arena { Arena, Ref };
+import std::libc::string;
+
+/** A list node in an arena, linked by its offset from the arena's start. */
+struct Item {
+    int key;
+    Ref<Item> next;
+}
+
+/**
+ * Sums the keys of a list.
+ *
+ * Parameters:
+ * - `arena`: the arena that holds the list.
+ * - `r`: the first node; the null link for an empty list.
+ *
+ * Returns:
+ * - `int`: the sum.
+ */
+int sum(const Arena *arena, Ref<Item> r) {
+    int total = 0;
+
+    for (; !r.is_null(); r = arena.at(r).next) {
+        total += arena.at(r).key;
+    }
+
+    return total;
+}
+
+int main() {
+    Arena a, Error e = Arena::reserve(1);
+    Arena b, Error f = Arena::reserve(1);
+
+    if (e.failed() || f.failed()) {
+        return 1;
+    }
+
+    char *start = a.mark();
+    Ref<Item> head = {};
+
+    for (int k = 1; k <= 4; k++) {
+        Item *n = a.make<Item>();
+        *n = (Item){ k, head };
+        head = a.ref(n);
+    }
+
+    size_t used = (size_t)(a.mark() - start);
+    memcpy(b.alloc(used), start, used);    // b's first allocation is its start, so the links hold in b
+    io::printf("%zu bytes, sum %d, copied %d\n", used, sum(&a, head), sum(&b, head));
+    a.release();
+    b.release();
+
+    return 0;
+}
+```
+
+It prints:
+
+```console
+32 bytes, sum 10, copied 10
+```
+
+`Ref<Item>` is `Ref<Item, uint32_t>`, 4 bytes. `arena.ref<Item, uint64_t>(n)` makes the 8-byte link
+`Ref<Item, uint64_t>`, and `arena.at(r)` follows either width. A link's reach grows with its target's alignment:
+
+| Target | `Ref<T>` reaches | `Ref<T, uint64_t>` reaches |
+| --- | --- | --- |
+| `char`, 1-aligned | just under 4 GiB | any arena |
+| `int`, or a struct of them, 4-aligned | just under 16 GiB | any arena |
+| `long`, a pointer, or a struct with one, 8-aligned | just under 32 GiB | any arena |
+
+`at` and `at_mut` compile to one load per field, the arena's start plus the scaled link, and `ref` to a subtract, a
+shift and an add. Debug builds check the three misuses in the table above.
+
 ## std::mem
 
 [The `std::mem` reference](../api/std/mem.md) gives each name; the methods of `Allocator` are all const.
+
+`Index` is the width of a link: the integer that `Pool`, `Handle` and `Ref` hold, `uint32_t` by default, with impls
+for `uint32_t` and `uint64_t`. Its two methods, `as_size()` and `set_size(n)`, are how a generic body reads and writes
+the integer. An impl of your own, for a narrower link, keeps one rule: `set_size(n)` keeps `n`'s low bits, as C's
+conversion to an unsigned type does, so `as_size()` returns `n` exactly when it fits. A pool finds its limit by it, and
+`Handle::index()` gives the null handle the largest `I` by it.
 
 `mem::heap` asks C for alignment only above `malloc`'s:
 

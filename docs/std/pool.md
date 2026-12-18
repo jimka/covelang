@@ -2,11 +2,11 @@
 
 [The standard library](README.md)
 
-`std::pool` is pools and handles. `Pool<T>` keeps items in a grow-only array of slots and names each by a `Handle<T>`,
-a 4-byte handle that copies freely, so a linked list or tree uses 4-byte links instead of 8-byte pointers. `add` reuses
-the slots of removed items, the one removed last first. The slots are a [`List`](list.md), so a pool keeps a
-`const Allocator *` from [std::mem](mem.md), and a zero-initialized pool is empty and allocates from `mem::heap`. `add`
-returns an `Error` from [std::error](error.md) that the caller must use. `import std::pool;` gives these names as
+`std::pool` is pools and handles. `Pool<T>` keeps items in a grow-only array of slots and names each by a `Handle<T>`, a
+4-byte handle by default that copies freely, so a linked list or tree uses 4-byte links instead of 8-byte pointers.
+`add` reuses the slots of removed items, the one removed last first. The slots are a [`List`](list.md), so a pool keeps
+a `const Allocator *` from [std::mem](mem.md), and a zero-initialized pool is empty and allocates from `mem::heap`.
+`add` returns an `Error` from [std::error](error.md) that the caller must use. `import std::pool;` gives these names as
 `pool::name`, and passes on `size_t`, `uint32_t` and `Error`, so `pool::Error` and `e.failed()` need no other import.
 
 ```cove
@@ -107,6 +107,17 @@ p.remove(h);                           // h's slot goes on the free list; h and 
 Handle<Node> g, Error e = p.add(x);    // reuses h's slot: g == h is true, and p.at(h) reads x
 ```
 
+A pool's width is its second type parameter, a [`mem::Index`](mem.md#stdmem), `uint32_t` unless written, so
+`Pool<Item>` is `Pool<Item, uint32_t>`, and messages print it with both arguments. A pool past `UINT32_MAX` slots
+takes `uint64_t`: it is 48 bytes instead of 40, and its handles are 8 bytes.
+
+```cove
+import std::types;
+
+Pool<Item, uint64_t> big = {};
+Handle<Item, uint64_t> h, Error e = big.add(item);
+```
+
 The methods of `Handle<T>` and `Pool<T>` are generic, so each module that uses them holds `static` copies (spec 8.5).
 `add` is written `inline`, a hint: what to inline is the C compiler's choice. `[[inline]]` before a statement that calls
 `p.add(x)` forces that one `add` and leaves the `push` inside it a hint; see
@@ -121,7 +132,7 @@ A handle whose item was removed is stale. What it does after `p.remove(h)`:
 | `p.at(h)` after an `add` reused the slot | the new item |
 | `h == g`, for the new item's handle `g` | true |
 | `p.remove(h)` after an `add` reused the slot | removes the new item |
-| `p.at(h)` before any reuse | the removed item, spoiled: its first 4 bytes hold the free link, and C leaves the others unspecified |
+| `p.at(h)` before any reuse | the removed item, spoiled: its first 4 bytes, or 8 with `uint64_t` handles, hold the free link, and C leaves the others unspecified |
 | a write through `h` before any reuse | may change the free link: the free slots after it are then no longer listed, and while the link heads the free list, `add` takes the slot it names, live or free, if that is in range, else a new one |
 | `p.remove(h)` again before any reuse | the slot is on the free list twice and the link to the free slots after it is lost, so those are no longer listed; later `add`s share the slot and then follow what was written into it, as in the row above, so they can overwrite a live item; `len()` is one too small, wrapping below 0 |
 
@@ -138,9 +149,10 @@ A handle whose item was removed is stale. What it does after `p.remove(h)`:
 - `at(h)` and `at_mut(h)` return a pointer into the slots, valid until the next `add`, which may grow and move them, or `free()`.
   Handles stay valid: find pointers again after an `add`, as `insert` does above.
 - A failed `add` returns the null handle and `OUT_OF_MEMORY` (or the allocator's `Error`) and leaves the pool as it
-  was. A pool holds at most `UINT32_MAX` slots.
-- A slot is `T`'s size rounded up to a multiple of 4, at least 4 bytes. An over-aligned item type gets slots aligned for
-  it, as in a `List`. The array never shrinks until `free()`.
+  was. A pool holds at most as many slots as `I` counts, less one: `UINT32_MAX` by default.
+- A slot is `T`'s size rounded up to a multiple of the handle's size, at least that size: 4 bytes by default, 8 with
+  `uint64_t` handles. An over-aligned item type gets slots aligned for it, as in a `List`. The array never shrinks
+  until `free()`.
 - A pool has one owner, as a `List` does: copying the struct copies the block pointer, so only one copy may add, remove
   or be freed. Handles, unlike the pool, copy freely. `free()` leaves the pool empty and reusable, and a second
   `free()` does nothing.
@@ -149,6 +161,7 @@ A handle whose item was removed is stale. What it does after `p.remove(h)`:
 - The pool has no `iter()`, which std's containers walk by ([Rules](README.md#rules-for-every-module)). A slot does
   not record whether it is in use, and recording it would cost every `add` and `remove`. Keep the handles in your
   structure, in a `List<Handle<T>>` when you need to walk them.
+- `index()` returns an `I`, `uint32_t` by default.
 - `len()`, `at(h)`, `is_null()` and `index()` may be called on a `const` value; `at` returns a `const T *`, and
   `at_mut(h)`, on a pool that is not `const`, a `T *` ([the rules](README.md#rules-for-every-module)).
 - `std::pool` has no `import c` line and adds no C file of its own.
