@@ -1,0 +1,5 @@
+main.cove:6:32: error: cannot convert 'struct Pool<T, I> *' to 'struct Pool<T, unsigned int> *': a pointer to an instance of a generic struct converts only to a pointer to that instance (spec 7.1)
+main.cove:14:33: error: cannot convert 'struct Pool<int, unsigned int> *' to 'struct Pool<int, unsigned long> *': a pointer to an instance of a generic struct converts only to a pointer to that instance (spec 7.1)
+main.cove:15:23: error: cannot convert 'struct Pool<int, unsigned long> *' to 'struct Pool<int, unsigned int> *': a pointer to an instance of a generic struct converts only to a pointer to that instance (spec 7.1)
+main.cove:17:25: error: cannot convert 'struct Pool<int, unsigned int> *' to 'struct Pool<char, unsigned int> *': a pointer to an instance of a generic struct converts only to a pointer to that instance (spec 7.1)
+main.cove:21:10: error: cannot convert 'struct Pool<int, unsigned int> * *' to 'struct Pool<int, unsigned long> * *': a pointer to an instance of a generic struct converts only to a pointer to that instance (spec 7.1)

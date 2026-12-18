@@ -334,11 +334,32 @@ void Checker::check_type_parameter_conversion(const SemType *target, const SemTy
     }
 }
 
+namespace {
+
+/** True if `to` and `from` point, through as many pointers, to two instances of one generic struct (spec 7.1). */
+bool other_instance_pointers(const SemType *to, const SemType *from) {
+    if (to->kind != SemKind::Pointer || from->kind != SemKind::Pointer) {
+        return false;
+    }
+
+    while (to->kind == SemKind::Pointer && from->kind == SemKind::Pointer) {
+        to = to->base;
+        from = from->base;
+    }
+
+    bool tags = to->kind == SemKind::Tag && from->kind == SemKind::Tag && to->tag != from->tag;
+
+    return tags && !to->tag->type_args.empty() && to->tag->sym == from->tag->sym;
+}
+
+}
+
 /**
- * Check converting `value`, after convert_to_item, to `target` as if by assignment, an error at `loc`: spec
- * 8.4's and 7.11's rules, then C23 6.5.17.2's, where a structure or union converts only to and from a compatible one; a
- * type Cove cannot tell gives the value's reason, and a `void` target is the C compiler's. True if it reported C23
- * 6.5.17.2's error, which spells an array as itself for a slice target, since an array to a slice does not decay.
+ * Check converting `value`, after convert_to_item, to `target` as if by assignment, an error at `loc`: spec 8.4's and
+ * 7.11's rules, a pointer to an instance of a generic struct only to one to that instance (spec 7.1), then C23
+ * 6.5.17.2's, where a structure or union converts only to and from a compatible one; a type Cove cannot tell gives the
+ * value's reason, and a `void` target is the C compiler's. True if it reported C23 6.5.17.2's error, which spells an
+ * array as itself for a slice target, since an array to a slice does not decay.
  */
 bool Checker::check_conversion(const SemType *target, const SemType *value, const Loc &loc) {
     check_type_parameter_conversion(target, value, loc);
@@ -359,6 +380,12 @@ bool Checker::check_conversion(const SemType *target, const SemType *value, cons
 
     bool judged = (is_record(to) || is_record(from)) && !param && !is_void(to) && !unknown_element;
     Compatibility compatibility = judged ? compatible(to, from) : Compatibility::Yes;
+
+    // `Pool<int> *` to `Pool<int, uint64_t> *`, which the C compiler only warns about (spec 8.2).
+    if (other_instance_pointers(to, from)) {
+        error(loc, "cannot convert '" + describe_type(value) + "' to '" + describe_type(target) + "': a pointer to " +
+                       "an instance of a generic struct converts only to a pointer to that instance (spec 7.1)");
+    }
 
     if (compatibility == Compatibility::Unknown) {
         note_unknown(value, "only the C compiler checks its conversion to '" + describe_type(target) + "'", loc);
