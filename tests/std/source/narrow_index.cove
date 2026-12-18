@@ -1,0 +1,17 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// A 16-bit `mem::Index`, so that tests reach a link's limit after 65,535 slots or units.
+import std::mem;
+import std::types;
+
+impl mem::Index for uint16_t {
+    inline size_t as_size() const {
+        return *self;
+    }
+
+    inline void set_size(size_t n) {
+        *self = (uint16_t)n;
+    }
+}

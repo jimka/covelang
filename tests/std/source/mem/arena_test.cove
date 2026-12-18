@@ -7,11 +7,13 @@ import std::libc::errno;
 import std::libc::string as cstring;
 import std::error { Error, ERRNO, STD, OUT_OF_MEMORY };
 import std::mem { Allocator };
-import std::mem::arena { Arena, Builder, GUARD_SIZE, Slice };
+import std::mem::arena { Arena, Builder, GUARD_SIZE, Slice, Ref };
 import std::string { Str };
 import std::types;
 import std::test;
+import std::ops;
 import arena_only;
+import narrow_index;
 
 struct Node {
     struct Node *left;
@@ -21,6 +23,18 @@ struct Node {
 /** A type aligned above the arena's 8-byte steps. */
 struct Wide {
     alignas(32) char bytes[32];
+}
+
+/** A list node in an arena, 8 bytes and 4-aligned, linked by a 4-byte link. */
+struct Item {
+    int key;
+    Ref<Item> next;
+}
+
+/** A list node in an arena, linked by an 8-byte link. */
+struct WideItem {
+    int key;
+    Ref<WideItem, uint64_t> next;
 }
 
 /** A fresh arena of one GUARD_SIZE, which the test must be able to reserve. */
@@ -49,6 +63,129 @@ static Arena fresh() {
     char *w = (char *)a.make<Wide>();
     test::equal<ptrdiff_t>(w - base, 64);
     test::equal<uintptr_t>((uintptr_t)w % 32, 0);
+    a.release();
+}
+
+/** Makes four Items in a, keys 1 to 4, each linked to the one made before, and returns the last one's link. */
+static Ref<Item> four_items(Arena *a) {
+    Ref<Item> head = {};
+
+    for (int k = 1; k <= 4; k++) {
+        Item *n = a.make<Item>();
+        *n = (Item){ k, head };
+        head = a.ref(n);
+    }
+
+    return head;
+}
+
+/** The keys of the list from r in a, as the digits of one number, the first key first. */
+static int keys_from(const Arena *a, Ref<Item> r) {
+    int keys = 0;
+
+    for (; !r.is_null(); r = a.at(r).next) {
+        keys = keys * 10 + a.at(r).key;
+    }
+
+    return keys;
+}
+
+[[test]] void links_lead_through_a_list_and_a_copy_of_its_arena() {
+    Arena a = fresh();
+    Arena b = fresh();
+    Item *first = (Item *)a.mark();    // the first Item is made at the empty arena's start
+    Ref<Item> head = four_items(&a);
+    test::equal<int>(keys_from(&a, head), 4321);
+    test::check(a.at(a.ref(first)) == first);
+    size_t used = (size_t)(a.mark() - (char *)first);
+    cstring::memcpy(b.alloc(used), first, used);
+    test::equal<int>(keys_from(&b, head), 4321);
+    a.release();
+    b.release();
+}
+
+[[test]] void links_test_null_compare_and_write() {
+    Arena a = fresh();
+    Item *first = (Item *)a.mark();
+    Ref<Item> head = four_items(&a);
+    test::check(((Ref<Item>){}).is_null());
+    test::check(!head.is_null());
+    Ref<Item, uint32_t> same = head;
+    Ref<Item> listed = a.ref<Item>(first);
+    test::check(same == head);
+    test::check(listed == a.ref(first));
+    test::check(listed != head);
+    test::check(!(listed == (Ref<Item>){}));
+    a.at_mut(head).key = 40;
+    test::equal<int>(a.at(head).key, 40);
+    a.release();
+}
+
+[[test]] void a_link_counts_in_units_of_its_alignment() {
+    Arena a = fresh();
+    char *p = a.alloc(16);
+    Item *items = a.make_n<Item>(4);
+    Ref<char> c = a.ref(p + 5);
+    Ref<Item> i = a.ref(&items[3]);
+    // Offsets 5 and 16 + 3 * 8 = 40, in units of 1 and 4 bytes, plus one.
+    test::equal<uint32_t>(c._id, 6);
+    test::equal<uint32_t>(i._id, 11);
+    test::equal<size_t>(sizeof(Ref<char>), 4);
+    test::equal<size_t>(sizeof(Ref<char, uint64_t>), 8);
+    a.release();
+}
+
+[[test]] void at_checks_the_null_link() {
+    if (!test::debug_checks()) {
+        test::skip("built without asserts");
+    }
+
+    Arena a = fresh();
+    test::expect_abort("r._id.as_size() - 1 <");
+    (void)a.at((Ref<Item>){});
+}
+
+[[test]] void ref_checks_that_the_address_is_in_the_arena() {
+    if (!test::debug_checks()) {
+        test::skip("built without asserts");
+    }
+
+    Arena a = fresh();
+    Item local = {};
+    test::expect_abort("offset % alignof(T) == 0 &&");
+    (void)a.ref(&local);
+}
+
+[[test]] void ref_checks_that_the_link_reaches() {
+    if (!test::debug_checks()) {
+        test::skip("built without asserts");
+    }
+
+    Arena a = fresh();
+    char *q = a.make_n<char>(65536);
+    test::equal<uint16_t>(a.ref<char, uint16_t>(q + 65534)._id, 65535);
+    test::expect_abort("r._id.as_size() == id");
+    (void)a.ref<char, uint16_t>(q + 65535);
+}
+
+[[test]] void wide_links_lead_through_a_list() {
+    Arena a = fresh();
+    Ref<WideItem, uint64_t> r = {};
+
+    for (int k = 1; k <= 4; k++) {
+        WideItem *n = a.make<WideItem>();
+        *n = (WideItem){ k, r };
+        r = a.ref<WideItem, uint64_t>(n);
+    }
+
+    int keys = 0;
+
+    for (; !r.is_null(); r = a.at(r).next) {
+        keys = keys * 10 + a.at(r).key;
+    }
+
+    test::equal<int>(keys, 4321);
+    test::equal<size_t>(sizeof(Ref<WideItem, uint64_t>), 8);
     a.release();
 }
 

@@ -1,6 +1,6 @@
 # Generics
 
-Monomorphization, type arguments written or inferred from a call's arguments, bodies checked once, a static copy per module, instances in the files that spell them; integer parameters and specialisation deferred; type-parameter defaults decided for std's link types (2026-12-16), with inference of type arguments from a call's arguments and defaults on generic functions (2026-12-17); inference implemented by plan `type-argument-inference` (2026-12-18).
+Monomorphization, type arguments written or inferred from a call's arguments, bodies checked once, a static copy per module, instances in the files that spell them; integer parameters and specialisation deferred; type-parameter defaults decided for std's link types (2026-12-16), with inference of type arguments from a call's arguments and defaults on generic functions (2026-12-17); inference implemented by plan `type-argument-inference` (2026-12-18); both used by std's link types (plan `std-link-widths`).
 
 ## Decisions
 

@@ -50,7 +50,7 @@ impl ops::Eq for Key {
 }
 ```
 
-Impls: [`impl ops::Eq for BitSet`](bitset.md#impl-ops.Eq-for-BitSet), [`impl<T> ops::Eq for Handle<T>`](pool.md#impl-T-ops.Eq-for-Handle-T), [`impl ops::Eq for Str`](string.md#impl-ops.Eq-for-Str), [`impl ops::Eq for String`](string.md#impl-ops.Eq-for-String).
+Impls: [`impl ops::Eq for BitSet`](bitset.md#impl-ops.Eq-for-BitSet), [`impl<T, I: Index> ops::Eq for Ref<T, I>`](mem/arena.md#impl-T-I-Index-ops.Eq-for-Ref-T-I), [`impl<T, I: Index> ops::Eq for Handle<T, I>`](pool.md#impl-T-I-Index-ops.Eq-for-Handle-T-I), [`impl ops::Eq for Str`](string.md#impl-ops.Eq-for-Str), [`impl ops::Eq for String`](string.md#impl-ops.Eq-for-String).
 
 [lib/std/ops.cove:48](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L48)
 

@@ -11,17 +11,26 @@ import std::ops;
 import std::pool { Pool, Handle, _Slot };
 import std::types;
 import std::test;
+import std::bench;
+import narrow_index;
 import std::libc::io;
 import std::libc::string;
 
 enum {
-    SHOWN_SIZE = 128,    // the bytes of a list or tree shown as text: the longest here is about 40
+    SHOWN_SIZE = 128,        // the bytes of a list or tree shown as text: the longest here is about 40
+    BENCH_ITEMS = 100000,    // the items of each benchmark: a 400 KB or 800 KB pool, past L1 and inside L2
 };
 
 /** A node of a singly linked list. */
 struct Node {
     Handle<Node> next;
     int value;
+}
+
+/** A node of a singly linked list in a pool with 8-byte handles. */
+struct Node64 {
+    Handle<Node64, uint64_t> next;
+    long value;
 }
 
 /** A node of a binary search tree. */
@@ -560,8 +569,105 @@ static const char *free_link_text(char *out, int count) {
 
 [[test]] void sizes() {
     test::equal<size_t>(sizeof(Pool<int>), 4 * sizeof(void *) + 2 * sizeof(pool::uint32_t));
+    test::equal<size_t>(sizeof(Pool<int, uint64_t>), 4 * sizeof(void *) + 2 * sizeof(uint64_t));
+    Pool<int> p = {};
+    Pool<int, uint32_t> *alias = &p;    // the same type: uint32_t is the default
+    test::equal<size_t>(alias.len(), p.len());
     // Slots of an item's size rounded up to a multiple of 4.
     test::equal<size_t>(sizeof(_Slot<char>), 4);
     test::equal<size_t>(sizeof(_Slot<Triple>), 8);
     test::equal<size_t>(sizeof(_Slot<Node>), 8);
+    // With 8-byte links, a multiple of 8.
+    test::equal<size_t>(sizeof(_Slot<char, uint64_t>), 8);
+    test::equal<size_t>(sizeof(_Slot<Triple, uint64_t>), 8);
+}
+
+[[test]] void a_pool_with_8_byte_handles_links_a_list() {
+    Pool<Node64, uint64_t> p = {};
+    Handle<Node64, uint64_t> head = {};
+
+    for (long value = 3; value >= 1; value--) {
+        Handle<Node64, uint64_t> h, Error e = p.add((Node64){ head, value });
+        test::succeeded(e);
+        head = h;
+    }
+
+    long values = 0;
+
+    for (Handle<Node64, uint64_t> h = head; !h.is_null(); h = p.at(h).next) {
+        values = values * 10 + p.at(h).value;
+    }
+
+    test::equal<long>(values, 123);
+    test::equal<size_t>(sizeof(Handle<Node64, uint64_t>), 8);
+    test::equal<uint64_t>(((Handle<Node64, uint64_t>){}).index(), UINT64_MAX);
+    test::equal<uint64_t>(head.index(), 2);    // the third slot
+    p.free();
+}
+
+[[test]] void a_pool_fails_when_the_next_id_does_not_fit() {
+    Pool<char, uint16_t> p = {};
+    Handle<char, uint16_t> first = {};
+
+    for (size_t i = 0; i < 65535; i++) {
+        Handle<char, uint16_t> h, Error e = p.add('a');
+        test::succeeded(e);
+        test::equal<uint16_t>(h.index(), (uint16_t)i);
+        first = i == 0 ? h : first;
+    }
+
+    Handle<char, uint16_t> over, Error e = p.add('b');
+    test::check(over.is_null());
+    test::check(e.is(OUT_OF_MEMORY, STD));
+    test::equal<size_t>(p.len(), 65535);
+
+    p.remove(first);
+    Handle<char, uint16_t> reused, Error f = p.add('c');
+    test::succeeded(f);
+    test::check(reused == first);
+    test::equal<char>(*p.at(reused), 'c');
+    p.free();
+}
+
+[[bench]] void adds_100000_items() {
+    bench::Bench b = bench::start("Pool<int>::add, 100,000 items");
+
+    for (size_t n = b.next(); n > 0; n = b.next()) {
+        for (size_t r = 0; r < n; r++) {
+            Pool<int> p = {};
+            Handle<int> last = {};
+
+            for (int i = 0; i < BENCH_ITEMS; i++) {
+                last = added_to(&p, i);
+            }
+
+            bench::keep(&last);
+            p.free();
+        }
+    }
+}
+
+[[bench]] void walks_a_list_of_100000_handles() {
+    Pool<Node> p = {};
+    Handle<Node> head = {};
+
+    for (int i = 0; i < BENCH_ITEMS; i++) {
+        push_front(&p, &head, i);
+    }
+
+    bench::Bench b = bench::start("a walk of 100,000 handles");
+
+    for (size_t n = b.next(); n > 0; n = b.next()) {
+        for (size_t r = 0; r < n; r++) {
+            long sum = 0;    // 0 to 99,999 sum past INT_MAX
+
+            for (Handle<Node> h = head; !h.is_null(); h = p.at(h).next) {
+                sum += p.at(h).value;
+            }
+
+            bench::keep(&sum);
+        }
+    }
+
+    p.free();
 }

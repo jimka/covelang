@@ -27,14 +27,14 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
   the simdutf binding.
 - [`std::error`](error.md), the `Error` type, a code and a domain, and the error convention std modules follow.
 - [`std::mem`](mem.md), allocation: the `Allocator` interface for containers, `mem::heap`, and `std::mem::arena`'s
-  `Arena` and `Builder<T>`.
+  `Arena`, `Builder<T>` and the link `Ref<T>`.
 - [`std::posix`](posix.md), POSIX headers by name, such as `std::posix::mman` for `sys/mman.h`.
 - [`std::slice`](slice.md), `Slice<T>`, a pointer and a length, the way std passes typed arrays, and its read-only form
   `Slice<const T>`.
 - [`std::list`](list.md), containers: the growable array `List<T>`, `SmallList<T, C>` with inline capacity, and
   `SegmentedList<T>`, whose elements never move.
-- [`std::pool`](pool.md), 32-bit typed handles and `Pool<T>`, a slot pool with a free list, for linked structures
-  with 4-byte links.
+- [`std::pool`](pool.md), typed handles of 32 or 64 bits and `Pool<T>`, a slot pool with a free list, for linked
+  structures with 4-byte links by default.
 - [`std::heap`](heap.md), priority queues: `Heap<T>`, a 4-ary heap that gives the least element by `ops::Ord` first,
   and the same steps over a `Slice`, by `ops::Ord` or by a comparator.
 - [`std::deque`](deque.md), a double-ended queue: `Deque<T>`, one ring buffer with a power-of-two capacity, pushed
