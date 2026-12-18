@@ -1,0 +1,156 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::math::simd (docs/std/math.md): the inverses and reciprocal square roots this build uses, a target file's or the
+// portable ones, against std::math::simd::portable's.
+import std::math::simd;
+import std::math::simd::portable;
+import std::libc::math { fabs, fabsl, ilogb, ilogbl, isinf, isnan, ldexp, sqrt, sqrtl };
+import std::types;
+import std::types::vector { Vec4f, Vec4d };
+import std::types::matrix { Mat4f, Mat4d };
+import std::test;
+
+enum : size_t {
+    MATRICES = 1000,      // random matrices each inverse case compares
+    SQUARES = 100000,     // random inputs each reciprocal square root case checks
+};
+
+/** The xorshift64 generator's state; any value but 0. */
+static uint64_t state = 88172645463325252u;
+
+/** The next value of Marsaglia's xorshift64, whose shifts 13, 7 and 17 give it the full period. */
+static uint64_t next() {
+    state ^= state << 13;
+    state ^= state >> 7;
+    state ^= state << 17;
+
+    return state;
+}
+
+/** A random double in [-1, 1), from the generator's top 53 bits. */
+static double unit() {
+    return (double)(next() >> 11) * 0x1p-52 - 1;    // 11 and 2^-52: 53 bits scaled to [0, 2)
+}
+
+/** A random well-conditioned 4×4 matrix of doubles: elements in [-1, 1), 3 added to the diagonal. */
+static Mat4d random_matrix() {
+    Mat4d m = {};
+
+    for (int c = 0; c < 4; c++) {
+        m[c] = (Vec4d){ unit(), unit(), unit(), unit() };
+        m[c][c] = m[c][c] + 3;    // 3: dominates a row's three other elements, each below 1
+    }
+
+    return m;
+}
+
+/** The same matrix in floats. */
+static Mat4f to_float(Mat4d m) {
+    Mat4f f = {};
+
+    for (int c = 0; c < 4; c++) {
+        f[c] = (Vec4f){ (float)m[c].x, (float)m[c].y, (float)m[c].z, (float)m[c].w };
+    }
+
+    return f;
+}
+
+/** A random positive double whose exponent lies in [-span, span), with a random mantissa. */
+static double random_positive(int span) {
+    double mantissa = 1 + (double)(next() >> 12) * 0x1p-52;    // 12 and 2^-52: 52 random mantissa bits
+    int exponent = (int)(next() % (uint64_t)(2 * span)) - span;
+
+    return ldexp(mantissa, exponent);
+}
+
+[[test]] void the_float_inverse_matches_the_portable_one() {
+    for (size_t k = 0; k < MATRICES; k++) {
+        Mat4f m = to_float(random_matrix());
+        Mat4f ours = simd::inverse4f(&m);
+        Mat4f want = portable::inverse4f(&m);
+
+        for (int c = 0; c < 4; c++) {
+            for (int r = 0; r < 4; r++) {
+#ifdef __aarch64__
+                // AArch64 has a file of its own, in cglm's NEON order; elements are near 1 or below.
+                bool close = fabs(ours[c][r] - want[c][r]) <= 1e-6;
+#else
+                // Every other target passes on the portable inverse.
+                bool close = ours[c][r] == want[c][r];
+#endif
+
+                if (!close) {
+                    test::checkf(false, "matrix %zu [%d][%d]: %g, portable %g", k, c, r, ours[c][r], want[c][r]);
+
+                    return;
+                }
+            }
+        }
+    }
+}
+
+[[test]] void the_double_inverse_is_the_portable_one() {
+    for (size_t k = 0; k < MATRICES; k++) {
+        Mat4d m = random_matrix();
+        Mat4d ours = simd::inverse4d(&m);
+        Mat4d want = portable::inverse4d(&m);
+
+        for (int c = 0; c < 4; c++) {
+            if (ours[c] != want[c]) {
+                test::checkf(false, "matrix %zu column %d differs", k, c);
+
+                return;
+            }
+        }
+    }
+}
+
+[[test]] void the_float_estimate_is_within_four_ulp() {
+    for (size_t k = 0; k < SQUARES; k++) {
+        float x = (float)random_positive(20);    // 20: from 2^-20 to 2^20
+        double want = 1 / sqrt((double)x);
+        double ulp = ldexp(1.0, ilogb(want) - 23);    // 23: float's mantissa bits
+
+        if (fabs(simd::rsqrtf(x) - want) > 4 * ulp) {
+            test::checkf(false, "rsqrtf(%a) = %a, 1 / sqrt %a", x, simd::rsqrtf(x), want);
+
+            return;
+        }
+    }
+}
+
+[[test]] void the_double_estimate_is_within_two_ulp() {
+    for (size_t k = 0; k < SQUARES; k++) {
+        double x = random_positive(100);    // 100: from 2^-100 to 2^100, inside float's range for x86-64's estimate
+        long double want = 1 / sqrtl(x);
+        long double ulp = ldexp(1.0, ilogbl(want) - 52);    // 52: double's mantissa bits
+
+        if (fabsl(simd::rsqrtd(x) - want) > 2 * ulp) {
+            test::checkf(false, "rsqrtd(%a) = %a", x, simd::rsqrtd(x));
+
+            return;
+        }
+    }
+}
+
+[[test]] void the_portable_estimates_are_exact() {
+    for (size_t k = 0; k < SQUARES; k++) {
+        double x = random_positive(100);
+        float f = (float)random_positive(20);
+
+        if (portable::rsqrtd(x) != 1 / sqrt(x) || portable::rsqrtf(f) != 1 / __builtin_elementwise_sqrt(f)) {
+            test::checkf(false, "portable estimates of %a and %a are not 1 / sqrt", x, f);
+
+            return;
+        }
+    }
+}
+
+[[test]] void zero_gives_nan_from_the_estimates_and_infinity_from_the_portable_forms() {
+#if defined(__x86_64__) || defined(__aarch64__)
+    test::check(isnan(simd::rsqrtf(0)) && isnan(simd::rsqrtd(0)));
+#endif
+    test::check(isinf(portable::rsqrtf(0)) && isinf(portable::rsqrtd(0)));
+}
