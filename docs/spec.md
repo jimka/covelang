@@ -56,6 +56,7 @@ The specification has nine numbered sections. Section 1 and the introduction of 
     - [7.14 Arrays as slices](spec/7-14-arrays-as-slices.md)
     - [7.15 Default arguments](spec/7-15-default-arguments.md)
     - [7.16 Named arguments](spec/7-16-named-arguments.md)
+    - [7.17 Matrix types](spec/7-17-matrix-types.md)
 - [8. Generics](spec/8-generics.md)
     - [8.1 Generic functions](spec/8-generics.md#81-generic-functions)
     - [8.2 Generic structs](spec/8-generics.md#82-generic-structs)

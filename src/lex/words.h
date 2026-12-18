@@ -127,8 +127,8 @@ inline constexpr auto WORDS = std::to_array<Word>({
      "`false` is the constant 0 of type `bool`.\n"
      "See: C23 6.4.4.6, predefined constants."},
     {WordKind::Keyword, "float",
-     "`float` is the narrowest real floating type. `float<4>` is a vector of four `float` lanes, and `float "
-     "_Complex` a complex type.\n"
+     "`float` is the narrowest real floating type. `float<4>` is a vector of four `float` lanes, `float<4,4>` a "
+     "matrix of four such columns, and `float _Complex` a complex type.\n"
      "See: [spec 7.1](https://covelang.org/spec/7-1-supported-c/); C23 6.7.3, type specifiers; C23 6.2.5, types."},
     {WordKind::Keyword, "for",
      "`for (init; condition; step)` runs its body while the condition compares unequal to 0, evaluating `step` "

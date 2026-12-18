@@ -392,6 +392,9 @@ private:
     void note_temporary(const Expr *expr);
     bool note_null_tests(Expr *member, const SemType *object);
     const SemType *vector_operator_type(Expr *expr, const SemType *left, const SemType *right);
+    const SemType *matrix_operator_type(Expr *expr, const SemType *left, const SemType *right);
+    void hold_matrix_operand(Expr *expr, const Expr *operand, VectorTemporary level, const SemType *element);
+    bool reject_matrix_unary(const SemType *operand, const std::string &op, Loc loc);
     MemberLookup swizzle_member(Expr *member, const SemType *vector);
     void swizzle_write(Expr *assign);
     void hold_temporary(Expr *expr, VectorTemporary level, const SemType *type);

@@ -121,8 +121,8 @@ Symbol *generic_impl_type(Program &program, const Module &module, const ImplDecl
 
 /**
  * True if an impl may attach to `type` as a type with no module (spec 3.8): an unqualified built-in arithmetic type
- * but a complex or bit-precise one, a vector type (spec 7.11), or an unqualified pointer to one, to `void` or to a
- * struct, through any number of pointers.
+ * but a complex or bit-precise one, a vector or matrix type (spec 7.11, 7.17), or an unqualified pointer to one, to
+ * `void` or to a struct, through any number of pointers.
  */
 bool allowed_type(const SemType *type) {
     if (type == nullptr || type->quals != 0) {
@@ -139,7 +139,8 @@ bool allowed_type(const SemType *type) {
 
     bool arithmetic = base->kind == SemKind::Builtin && is_arithmetic(base) && !is_complex(base) && !is_bit_int(base);
 
-    return (base != type && (to_struct || is_void(base))) || arithmetic || base->kind == SemKind::Vector;
+    return (base != type && (to_struct || is_void(base))) || arithmetic || base->kind == SemKind::Vector ||
+           base->kind == SemKind::Matrix;
 }
 
 /**

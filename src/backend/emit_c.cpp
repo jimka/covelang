@@ -910,7 +910,7 @@ constexpr std::string_view ASSERT_DEFINITION =
  */
 std::string emit_prelude_header(const Program &program, bool printed_assert) {
     std::string text = generated_banner(program.entry->file->path) + "#ifndef COVE_TYPES_H\n#define COVE_TYPES_H\n\n" +
-                       std::string(C_PRELUDE) + "\n" + (printed_assert ? std::string(ASSERT_PROTOTYPE) : "");
+                       c_prelude() + "\n" + (printed_assert ? std::string(ASSERT_PROTOTYPE) : "");
 
     for (const std::string &hook : program.mocks.used_hooks) {
         text += "extern void (*" + hook + ")(void);\n";

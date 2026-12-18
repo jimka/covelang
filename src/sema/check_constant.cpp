@@ -953,7 +953,7 @@ std::string Checker::enum_value_text(const Expr *expr, const Enumerator &at, Mac
         own = cove_operator(expr);
 
         if (!own.empty()) {
-            break;  // an impl's call, a conversion or a vector's `==`, which C does not have
+            break;  // an impl's call, a conversion, a vector's `==` or a matrix's operator, which C does not have
         }
 
         return expr->kind == ExprKind::Conditional
@@ -1164,9 +1164,10 @@ std::optional<const SemType *> Checker::indexed_type(const Expr *expr) {
 /**
  * Cove's reason for not writing `expr`, an operator in a value an enum question writes, as C, which does not have it for
  * its operands' types: an operator trait's on two of one struct type, which calls an impl's function (spec 8.8), `==`
- * and `!=` on vectors, which give one `bool` (7.11), and a `?:` with a slice or `Str` branch beside another type or an
- * `=` to one from another, which convert (7.14, 7.7). Empty for any other operator, and where an operand is of a form
- * Cove types only when it checks the value. An operand has its indexed_type, a C name or C function's call its C type.
+ * and `!=` on vectors, which give one `bool` (7.11), a binary operator on a matrix, a product or column by column
+ * (7.17), and a `?:` with a slice or `Str` branch beside another type or an `=` to one from another, which convert
+ * (7.14, 7.7). Empty for any other operator, and where an operand is of a form Cove types only when it checks the
+ * value. An operand has its indexed_type, a C name or C function's call its C type.
  */
 std::string Checker::cove_operator(const Expr *expr) {
     auto type_of = [&](const Expr *operand) -> std::optional<const SemType *> {
@@ -1191,6 +1192,8 @@ std::string Checker::cove_operator(const Expr *expr) {
     bool record = left != nullptr && left == right && left->kind == SemKind::Tag && left->tag->kind == TagKind::Struct;
     bool vector = (left != nullptr && left->kind == SemKind::Vector) ||
                   (right != nullptr && right->kind == SemKind::Vector);
+    bool matrix = (left != nullptr && left->kind == SemKind::Matrix) ||
+                  (right != nullptr && right->kind == SemKind::Matrix);
     const std::string &op = expr->op;
 
     if (expr->kind == ExprKind::Conditional) {
@@ -1203,6 +1206,7 @@ std::string Checker::cove_operator(const Expr *expr) {
 
     return find_operator(op) != nullptr && record ? "an operator trait's '" + op + "'"
            : (op == "==" || op == "!=") && vector ? "'" + op + "' on vectors"
+           : matrix                               ? "'" + op + "' on a matrix"
                                                   : "";
 }
 

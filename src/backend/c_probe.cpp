@@ -116,7 +116,7 @@ const Token *first_decided(const Module &module) {
  * line in the text goes into `lines`; the lines after a directive are kept when no range libclang skips holds it.
  */
 std::string kept_probe(const Program &program, const Module &module, std::vector<unsigned> &lines) {
-    std::string text = std::string(C_PRELUDE) + headers_source(program.c_headers(module.component));
+    std::string text = c_prelude() + headers_source(program.c_headers(module.component));
 
     for (const std::string &chunk : directive_chunks(module)) {
         text += chunk;

@@ -177,6 +177,7 @@ bool trait_types_match(const SemType *a, const SemType *b, bool top_level) {
     case SemKind::Param:
         return a->param == b->param;
     case SemKind::Vector:
+    case SemKind::Matrix:
         return a->lanes == b->lanes && trait_types_match(a->base, b->base, false);
     }
 
@@ -591,6 +592,15 @@ const SemType *TypeTable::vector(const SemType *lane, uint8_t lanes) {
     return make(std::move(type));
 }
 
+const SemType *TypeTable::matrix(const SemType *column, uint8_t columns) {
+    SemType type;
+    type.kind = SemKind::Matrix;
+    type.base = column;
+    type.lanes = columns;
+
+    return make(std::move(type));
+}
+
 /** gcc's mask of a comparison of 8-byte lanes has `long` lanes, and of 1-byte lanes `signed char` ones (spec 7.11). */
 const SemType *TypeTable::lane_mask(const SemType *vector) {
     size_t size = lane_size(vector->base->builtin);
@@ -909,6 +919,9 @@ std::string describe_type(const SemType *type) {
         return qualifiers_text(type->quals) + type->param->name.name;
     case SemKind::Vector:
         return qualifiers_text(type->quals) + describe_type(type->base) + "<" + std::to_string(type->lanes) + ">";
+    case SemKind::Matrix:
+        return qualifiers_text(type->quals) + describe_type(type->base->base) + "<" + std::to_string(type->lanes) +
+               "," + std::to_string(type->base->lanes) + ">";
     }
 
     return "<unknown>";
@@ -1076,7 +1089,7 @@ Compatibility compatible_as(const SemType *a, const SemType *b, bool quals, bool
     }
 
     if (a->kind != SemKind::Pointer && a->kind != SemKind::Array && a->kind != SemKind::Function &&
-        a->kind != SemKind::Vector) {
+        a->kind != SemKind::Vector && a->kind != SemKind::Matrix) {
         return same_type(a, b) ? Compatibility::Yes : Compatibility::No;
     }
 
@@ -1155,6 +1168,39 @@ const SemType *vector_type(TypeTable &types, const SemType *lane, const std::str
 
     // A qualified lane type qualifies the vector, as in C.
     return problem.empty() ? types.with_quals(types.vector(plain, static_cast<uint8_t>(count)), lane->quals) : nullptr;
+}
+
+std::string matrix_spelling(BuiltinKind element, long long columns, long long rows) {
+    return "cove_" + std::string(builtin_spelling(element)) + "_x" + std::to_string(columns) + "x" +
+           std::to_string(rows) + "__";
+}
+
+const SemType *matrix_type(TypeTable &types, const SemType *element, const std::string &columns,
+                           const std::string &rows, std::string &problem) {
+    const SemType *plain = types.without_quals(element);
+    long long column_count = decimal_count(columns);
+    long long row_count = decimal_count(rows);
+    bool real = plain->kind == SemKind::Builtin &&
+                (plain->builtin == BuiltinKind::Float || plain->builtin == BuiltinKind::Double);
+    auto fits = [](long long count) { return count >= MIN_MATRIX_COUNT && count <= MAX_MATRIX_COUNT; };
+
+    if (column_count < 0 || row_count < 0) {
+        problem = std::string(LANE_COUNT_RULE);
+    } else if (!real) {
+        problem = "a matrix's elements are 'float' or 'double', not '" + describe_type(element) + "' (spec 7.17)";
+    } else if (!fits(column_count) || !fits(row_count)) {
+        problem = "a matrix has 2 to 4 columns and 2 to 4 rows, so '" + describe_type(plain) + "<" + columns + "," +
+                  rows + ">' does not fit (spec 7.17)";
+    }
+
+    if (!problem.empty()) {
+        return nullptr;
+    }
+
+    // A qualified element type qualifies the matrix, as for a vector.
+    const SemType *column = types.vector(plain, static_cast<uint8_t>(row_count));
+
+    return types.with_quals(types.matrix(column, static_cast<uint8_t>(column_count)), element->quals);
 }
 
 const SemType *vector_attribute_type(TypeTable &types, const Attribute &attr, const SemType *lane,
@@ -1258,6 +1304,8 @@ std::string spelled(const SemType *type, const std::string &inner, bool lengths)
     std::string base = tag != nullptr && !tag->c_spelling.empty() ? tag->c_spelling
                        : tag != nullptr                           ? tag_spelling(*tag)
                        : type->kind == SemKind::Vector            ? vector_spelling(lane, type->lanes)
+                       : type->kind == SemKind::Matrix
+                           ? matrix_spelling(type->base->base->builtin, type->lanes, type->base->lanes)
                        : !type->spelling.empty()                  ? type->spelling
                                                                   : builtin_text(type);
 
@@ -1305,6 +1353,11 @@ std::string mangled_type(const SemType *type) {
         form = part_form(type->base) + "_x" + std::to_string(type->lanes);
     }
 
+    if (type->kind == SemKind::Matrix) {
+        form = part_form(type->base->base) + "_x" + std::to_string(type->lanes) + "x" +
+               std::to_string(type->base->lanes);
+    }
+
     if (type->kind == SemKind::Function) {
         std::string params = joined(type->params, "_and_", part_form);
         params = (params.empty() ? "void" : params) + (type->variadic ? "_va" : "");
@@ -1325,7 +1378,8 @@ std::string c_declaration(const SemType *type, const std::string &name, bool len
 std::string c_type_spelling(const SemType *type) {
     bool spelled_unknown = type->kind == SemKind::Unknown && !type->spelling.empty();
     bool plain = type->quals == 0 && (type->kind == SemKind::Builtin || type->kind == SemKind::Tag ||
-                                      type->kind == SemKind::Vector || spelled_unknown);
+                                      type->kind == SemKind::Vector || type->kind == SemKind::Matrix ||
+                                      spelled_unknown);
 
     return plain ? spelled(type, "", false) : "typeof(" + spelled(type, "", false) + ")";
 }
@@ -1340,14 +1394,31 @@ std::string c_tag_spelling(const TagInfo &tag) {
 
 /**
  * Definitions every generated file shares, through `cove_types.h`: `int128_t` and `uint128_t`, which name the 128-bit
- * integers in builtin_spelling (spec 7.10). `__extension__` keeps `-pedantic-errors` from rejecting `__int128`, and the
- * guard keeps other programs compiling on a target without one.
+ * integers in builtin_spelling (spec 7.10), and the struct of each matrix shape and element type, an array `c` of its
+ * columns (spec 7.17). `__extension__` keeps `-pedantic-errors` from rejecting `__int128`, and the guard keeps other
+ * programs compiling on a target without one. A function-local static, so no global's initialization order matters.
  */
-const std::string_view C_PRELUDE = R"(#ifdef __SIZEOF_INT128__
-__extension__ typedef __int128 int128_t;
-__extension__ typedef unsigned __int128 uint128_t;
-#endif
-)";
+const std::string &c_prelude() {
+    static const std::string text = [] {
+        std::string out = "#ifdef __SIZEOF_INT128__\n__extension__ typedef __int128 int128_t;\n"
+                          "__extension__ typedef unsigned __int128 uint128_t;\n#endif\n";
+
+        for (BuiltinKind element : {BuiltinKind::Float, BuiltinKind::Double}) {
+            for (long long columns = MIN_MATRIX_COUNT; columns <= MAX_MATRIX_COUNT; columns++) {
+                for (long long rows = MIN_MATRIX_COUNT; rows <= MAX_MATRIX_COUNT; rows++) {
+                    std::string name = matrix_spelling(element, columns, rows);
+                    out += "typedef struct " + name + " { " +
+                           vector_spelling(std::string(builtin_spelling(element)), rows) + " c[" +
+                           std::to_string(columns) + "]; } " + name + ";\n";
+                }
+            }
+        }
+
+        return out;
+    }();
+
+    return text;
+}
 
 Substitution bind_type_params(const std::vector<TypeParam> &params, const std::vector<const SemType *> &args) {
     Substitution substitution;

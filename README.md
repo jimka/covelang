@@ -86,6 +86,7 @@ $ cove run counter.cove
 - Arrays as slices: an array converts to a `Slice<T>` where one is wanted, `x[a:b]` gives a sub-slice, and `s[i]` and `x[a:b]` are checked in every build ([why](docs/rationale/arrays-as-slices.md)).
 - 128-bit integers: `int128_t` and `uint128_t` are built in, and C's `__int128` works, so a 64×64→128-bit multiply is one instruction ([why](docs/rationale/128-bit-integers.md)).
 - Vector types: `float<4>` is a SIMD vector with C's operators, `v.xyz` swizzles, `(float<4>){ v.xyz, 1 }` and one `bool` from `==`, lowered to the C compiler's vector extension ([why](docs/rationale/vector-types.md)).
+- Matrix types: `float<4,4>` is four columns of `float<4>` with GLSL's layout and indexing, `*` the matrix product, a vector on either side, lowered to a struct of column vectors ([why](docs/rationale/matrix-types.md)).
 - Generics: `struct Stack<T>`, `max<T>(…)` and `impl<T> Stack<T>`, one copy per type, with no `void *`, and trait bounds such as `T: ops::Ord`, whose operators work on structs through an impl ([why](docs/rationale/generics.md)).
 - Supported C: a fixed list of C23, and an error naming the form to write for everything else, so every construct a file holds is one Cove's checks read ([why](docs/rationale/supported-c.md)).
 - Syntax changes: a few C forms are rejected so the rest parses without guessing ([why](docs/rationale/syntax-changes.md)).

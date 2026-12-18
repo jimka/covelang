@@ -36,6 +36,7 @@ A file-scope name is declared once in its module: a prototype before the definit
 - `float _Complex`, `double _Complex` and `long double _Complex`;
 - `int128_t`, `uint128_t` and `__int128` (7.10);
 - vector types (7.11);
+- matrix types (7.17);
 - `typeof` and `typeof_unqual`.
 
 `_Float16`, `__bf16`, `__float128` and the `_FloatN` names are names only the C compiler knows (2.4). An array's length is an integer constant expression (C23 6.6). An operand that makes it none, as a local, a parameter, a variable that is not `constexpr`, a call or a header macro that expands to one, is an error: a variable-length array, and any variably modified type, `[*]` included, is not Cove. Where the length holds a function-like macro's call or a name only the C compiler knows, Cove cannot tell whether it is a constant, and a warning says so; an enum constant, `enum { N = MAX(2, 3) };`, names such a length, and the C compiler checks it.
@@ -109,6 +110,7 @@ A file-scope name is declared once in its module: a prototype before the definit
 - **Files.** A source file uses LF line endings, and a first line starting with `#!` is ignored (2.1).
 - **Imports.** `import` comes only at the top.
 - **Vectors.** `==` and `!=` on two vectors give one `bool` (7.11).
+- **Matrices.** `*` between two matrices, or a matrix and a vector on either side, is the product (7.17).
 - **`_BitInt`.** `_BitInt(N)` takes a decimal width.
 - **Conditionals.** A file's `#if` lines are decided before Cove reads it, so code on a line the build skips is not checked (2.4).
 - **Macros.** A function-like macro's call where only a type may come names one (2.4). A local, parameter, label or field does not have a macro's name (2.4). A member call that a function-like macro replaces is an error (2.4).

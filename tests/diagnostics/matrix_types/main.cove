@@ -1,0 +1,63 @@
+// Matrix types (spec 7.17): matrix types that do not fit, an operation that needs a temporary outside a body, and the
+// checks on operators, conversions, columns, a const matrix's column, '++' and '--' either side, compound assignment,
+// '_Atomic', conditions, casts from and to a matrix and brace lists.
+typedef float<4,4> Mat4;
+typedef float<2,2> Mat2;
+typedef float<5,4> Five;
+typedef float<4,1> Thin;
+typedef int<4,4> Ints;
+typedef long double<2,2> Wide;
+typedef float<4,4u> Suffix;
+
+static Mat4 I = { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, 0, 1 } };
+static Mat4 TWICE = I * 2;
+static _Atomic Mat4 SHARED;
+typedef _Atomic(float<2,2>) AtomicMat2;
+
+impl float<4> {
+    void clear() {
+        *self = (float<4>){ 0, 0, 0, 0 };
+    }
+}
+
+struct Holder {
+    Mat4 m;
+}
+
+void clear_held(const struct Holder *held) {
+    held->m[1].clear();
+}
+
+int main(void) {
+    Mat4 m = I;
+    Mat2 n = { { 1, 0 }, { 0, 1 } };
+    float<3> p = { 1, 2, 3 };
+    float<4> v = { 1, 2, 3, 4 };
+    double<4,4> d = { { 1 }, { 0, 1 }, { 0, 0, 1 }, { 0, 0, 0, 1 } };
+    Mat4 a = m * n;
+    float<3> q = m * p;
+    float<4> w = p * m;
+    Mat4 b = m / m;
+    bool e = m == m;
+    Mat4 c = m * d;
+    Mat4 f = ~m;
+    Mat4 g = 1;
+    Mat2 h = m;
+    float<4> k = m[4];
+    float<3> c3 = { 1, 2, 3 };
+    float<4,3> t3 = { c3, c3, c3, c3 };
+    float z3 = t3[0][3];
+    m *= m;
+    if (m) { }
+    int z = (int)m;
+    Mat4 j = { 1, 0, 0, 0 };
+    const Mat4 cm = I;
+    cm[0].clear();
+    v *= m;
+    Mat4 x = (Mat4)1;
+    m++;
+    --m;
+
+    return (int)(v.x + a[0].x + q.x + w.x + b[0].x + (float)e + c[0].x + f[0].x + g[0].x + h[0].x + k.x + z3 +
+                 (float)z + j[0].x + x[0].x);
+}

@@ -253,7 +253,8 @@ const SemType *Checker::operand_type(Expr *expr) {
 
     bool rejected = expr->kind == ExprKind::PostIncDec &&
                     (report_pointer_step(operand, expr->loc) ||
-                     reject_type_parameter(operand, nullptr, expr->loc, "'" + expr->op + "'"));
+                     reject_type_parameter(operand, nullptr, expr->loc, "'" + expr->op + "'") ||
+                     reject_matrix_unary(operand, expr->op, expr->loc));
 
     return rejected ? _types.unknown() : operand;
 }
@@ -281,13 +282,17 @@ bool Checker::reject_type_parameter(const SemType *operand, const SemType *other
     return false;
 }
 
-/** Report `operand`, which `what` names, when its type after decay is a structure or union, which `rule` forbids. */
+/**
+ * Report `operand`, which `what` names, when its type after decay is a structure or union, which `rule` forbids, or a
+ * matrix, which C makes a structure (spec 7.17).
+ */
 void Checker::reject_record_operand(const Expr *operand, const std::string &what, const std::string &rule) {
     const SemType *type = operand != nullptr ? _types.without_quals(_types.decayed(operand->sem)) : nullptr;
 
-    if (type != nullptr && is_record(type)) {
-        error(operand->loc, what + " cannot have the structure or union type '" + describe_type(type) + "' (" +
-                                rule + ")");
+    if (type != nullptr && (is_record(type) || type->kind == SemKind::Matrix)) {
+        error(operand->loc, what + " cannot have the " +
+                                (is_record(type) ? "structure or union" : "matrix") + " type '" + describe_type(type) +
+                                "' (" + rule + ")");
     }
 }
 
@@ -342,6 +347,16 @@ bool Checker::check_conversion(const SemType *target, const SemType *value, cons
     const SemType *from = _types.without_quals(_types.decayed(value));
     bool param = to->kind == SemKind::Param || from->kind == SemKind::Param;  // spec 8.4's error, reported above
     bool unknown_element = value->kind == SemKind::Array && is_unknown(value->base);  // reported where declared
+    // A matrix converts only to and from its own type (spec 7.17).
+    bool matrix = (to->kind == SemKind::Matrix || from->kind == SemKind::Matrix) && !param && !is_void(to);
+
+    if (matrix && to != from && !is_unknown(to) && !is_unknown(from)) {
+        error(loc, "cannot convert '" + describe_type(value) + "' to '" + describe_type(target) +
+                       "': a matrix converts only to and from its own type (spec 7.17)");
+
+        return true;
+    }
+
     bool judged = (is_record(to) || is_record(from)) && !param && !is_void(to) && !unknown_element;
     Compatibility compatibility = judged ? compatible(to, from) : Compatibility::Yes;
 
@@ -634,6 +649,14 @@ const SemType *Checker::assign_type(Expr *expr) {
     const SemType *target = check_expr(expr->lhs);
     const SemType *value = check_expr(expr->rhs);
     bool stepped = (expr->op == "+=" || expr->op == "-=") && report_pointer_step(target, expr->loc);
+
+    // A compound assignment is no matrix operator; the operator written out is (spec 7.17).
+    if (expr->op != "=" && (target->kind == SemKind::Matrix || value->kind == SemKind::Matrix)) {
+        error(expr->loc, "'" + expr->op + "' does not take a matrix; write the operator out, as in 'm = m * n' (spec "
+                                          "7.17)");
+
+        return _types.unknown();
+    }
 
     if (expr->op != "=") {
         reject_type_parameter(target, value, expr->loc, "'" + expr->op + "'");
@@ -949,6 +972,16 @@ const SemType *Checker::unary_type(Expr *expr) {
         return _types.pointer_to(operand);
     }
 
+    if (reject_matrix_unary(operand, op, expr->loc)) {
+        return _types.unknown();
+    }
+
+    if (operand->kind == SemKind::Matrix) {
+        hold_matrix_operand(expr, expr->lhs, VALUE_TEMPORARY, nullptr);
+
+        return _types.without_quals(operand);
+    }
+
     if (op == "*") {
         if (operand->kind == SemKind::Pointer || operand->kind == SemKind::Array) {
             return operand->base;
@@ -1028,7 +1061,8 @@ const SemType *Checker::additive_type(const std::string &op, const SemType *lhs,
 
 /**
  * The type of a binary operator's result; comparisons and logical operators give `int`. An operator trait's operator
- * on a `T` or on structs is an impl call (spec 8.8), and an operator with a vector operand works lane by lane (7.11).
+ * on a `T` or on structs is an impl call (spec 8.8), an operator with a vector operand works lane by lane (7.11), and
+ * one with a matrix operand is a product or works column by column (7.17).
  */
 const SemType *Checker::binary_type(Expr *expr) {
     const SemType *lhs = check_expr(expr->lhs);
@@ -1049,6 +1083,10 @@ const SemType *Checker::binary_type(Expr *expr) {
 
     if (reject_type_parameter(lhs, rhs, expr->loc, "'" + op + "'")) {
         return _types.unknown();
+    }
+
+    if (left->kind == SemKind::Matrix || right->kind == SemKind::Matrix) {
+        return matrix_operator_type(expr, left, right);
     }
 
     if ((left->kind == SemKind::Vector || right->kind == SemKind::Vector) && op != "&&" && op != "||") {
@@ -1105,6 +1143,75 @@ const SemType *Checker::vector_operator_type(Expr *expr, const SemType *left, co
     bool ordering = op == "<" || op == "<=" || op == ">" || op == ">=";
 
     return ordering ? _types.lane_mask(vector) : vector;
+}
+
+/**
+ * The type of a binary operator with a matrix operand, `left` and `right` without qualifiers (spec 7.17): `*` of a
+ * matrix by a matrix or vector is the product, of a vector by a matrix GLSL's row-vector product, `+` and `-` between
+ * two matrices of one type and the four arithmetic operators between a matrix and a scalar work element by element.
+ * Every operand read more than once is held.
+ */
+const SemType *Checker::matrix_operator_type(Expr *expr, const SemType *left, const SemType *right) {
+    const std::string &op = expr->op;
+    const SemType *matrix = left->kind == SemKind::Matrix ? left : right;
+    const SemType *other = matrix == left ? right : left;
+    const SemType *element = matrix->base->base;
+    bool scalar = (is_arithmetic(other) && !is_complex(other)) || is_unknown(other);
+    bool arithmetic = op == "+" || op == "-" || op == "*" || op == "/";
+    // Types are interned, so `==` compares them: a product's right column or vector has a lane per left column.
+    const SemType *across = _types.vector(element, matrix->lanes);
+    bool by_matrix = matrix == left && right->kind == SemKind::Matrix && right->base == across;
+    bool by_vector = matrix == left && right == across;
+    bool by_row = matrix == right && left == right->base;
+    const SemType *result = op == "*" && by_matrix                     ? _types.matrix(left->base, right->lanes)
+                            : op == "*" && by_vector                   ? left->base
+                            : op == "*" && by_row                      ? _types.vector(element, right->lanes)
+                            : (op == "+" || op == "-") && left == right ? left
+                            : arithmetic && scalar                     ? matrix
+                                                                       : nullptr;
+
+    if (result == nullptr) {
+        error(expr->loc, "'" + op + "' does not take '" + describe_type(left) + "' and '" + describe_type(right) +
+                             "': a matrix takes '*' by a matrix of its element type with as many rows, or a vector " +
+                             "of it with as many lanes, as it has columns, '*' after a vector of its element type " +
+                             "with as many lanes as it has rows, '+' and '-' with a matrix of its type, and '+', " +
+                             "'-', '*' and '/' with a scalar (spec 7.17)");
+
+        return _types.unknown();
+    }
+
+    hold_matrix_operand(expr, expr->lhs, VALUE_TEMPORARY, element);
+    hold_matrix_operand(expr, expr->rhs, ADDRESS_TEMPORARY, element);
+
+    return result;
+}
+
+/**
+ * Hold `operand` of the matrix operation `expr` in its temporary at `level` (spec 7.17): a scalar always, as `element`,
+ * which converts it; a matrix or vector unless it names a variable that is not volatile, which is read directly.
+ */
+void Checker::hold_matrix_operand(Expr *expr, const Expr *operand, VectorTemporary level, const SemType *element) {
+    const SemType *type = _types.without_quals(operand->sem);
+    bool scalar = type->kind != SemKind::Matrix && type->kind != SemKind::Vector;
+
+    if (scalar || !names_variable(operand) || (operand->sem->quals & QUAL_VOLATILE) != 0) {
+        hold_temporary(expr, level, scalar ? element : type);
+    }
+}
+
+/**
+ * Report the unary or postfix operator `op` on `operand` at `loc` if `operand` is a matrix, which takes only `-` and `+`,
+ * element by element, and `&` (spec 7.17); true if reported.
+ */
+bool Checker::reject_matrix_unary(const SemType *operand, const std::string &op, Loc loc) {
+    if (operand->kind != SemKind::Matrix || op == "-" || op == "+") {
+        return false;
+    }
+
+    error(loc, "'" + op + "' does not take the matrix '" + describe_type(operand) +
+                   "'; a matrix takes the unary operators '-', '+' and '&' (spec 7.17)");
+
+    return true;
 }
 
 /** The type of `cond ? lhs : rhs`. */
@@ -1394,8 +1501,8 @@ void Checker::note_temporary(const Expr *expr) {
  */
 void Checker::hold_temporary(Expr *expr, VectorTemporary level, const SemType *type) {
     if (_statement == nullptr) {
-        error(expr->loc, "this vector operation stores a value in a temporary, so it is allowed only in a function "
-                         "body (spec 7.11)");
+        error(expr->loc, "this vector or matrix operation stores a value in a temporary, so it is allowed only in a "
+                         "function body (spec 7.11, 7.17)");
 
         return;
     }
@@ -1776,17 +1883,20 @@ const SemType *Checker::index_type(Expr *expr) {
         return _types.unknown();
     }
 
-    // A vector's lane; a constant past the last lane would read a 3-lane vector's hidden fourth one (spec 7.11).
-    if (lhs->kind == SemKind::Vector) {
-        ConstantValue lane = constant_value(expr->rhs);
+    // A vector's lane or a matrix's column; a constant past the last would read a 3-lane vector's hidden fourth lane,
+    // or past the matrix (spec 7.11, 7.17).
+    if (lhs->kind == SemKind::Vector || lhs->kind == SemKind::Matrix) {
+        bool matrix = lhs->kind == SemKind::Matrix;
+        std::string part = matrix ? "column" : "lane";
+        ConstantValue index = constant_value(expr->rhs);
 
-        if (lane.state == ConstantValue::State::Known && lane.value >= lhs->lanes) {
-            error(expr->rhs->loc, "lane " + std::to_string(static_cast<unsigned long long>(lane.value)) +
-                                      " is past the last lane of '" + describe_type(lhs) + "', which has " +
-                                      std::to_string(lhs->lanes) + " (spec 7.11)");
+        if (index.state == ConstantValue::State::Known && index.value >= lhs->lanes) {
+            error(expr->rhs->loc, part + " " + std::to_string(static_cast<unsigned long long>(index.value)) +
+                                      " is past the last " + part + " of '" + describe_type(lhs) + "', which has " +
+                                      std::to_string(lhs->lanes) + (matrix ? " (spec 7.17)" : " (spec 7.11)"));
         }
 
-        return lhs->base;
+        return matrix ? _types.with_quals(lhs->base, lhs->quals) : lhs->base;  // a column qualified as its matrix
     }
 
     // `s[i]` on a slice is `*s.at(i)`, made `s.at(i)[0]` so that the node stays a subscript (spec 7.14).
@@ -1914,8 +2024,9 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
         return incomplete;
     }
 
-    // A built-in or vector type's method, else a static function, which the caller reports (spec 3.8).
-    bool builtin = target->kind == SemKind::Builtin || target->kind == SemKind::Vector;
+    // A built-in, vector or matrix type's method, else a static function, which the caller reports (spec 3.8).
+    bool builtin = target->kind == SemKind::Builtin || target->kind == SemKind::Vector ||
+                   target->kind == SemKind::Matrix;
 
     if (builtin && impl_type_symbol(_impls, target) != nullptr) {
         MemberLookup found = lookup_impl_member(target, name);
@@ -2331,13 +2442,15 @@ const SemType *Checker::cast_type(Expr *expr) {
 void Checker::check_record_cast(const Expr *cast, const SemType *operand, const SemType *type) {
     const SemType *to = _types.without_quals(type);
     const SemType *from = _types.without_quals(_types.decayed(operand));
+    // C makes a matrix a structure (spec 7.17).
+    bool to_struct = is_record(to) || to->kind == SemKind::Matrix;
 
-    if (is_void(to) || (!is_record(to) && !is_record(from))) {
+    if (is_void(to) || (!to_struct && !is_record(from) && from->kind != SemKind::Matrix)) {
         return;
     }
 
     bool to_union = is_record(to) && to->tag->kind == TagKind::Union;
-    Compatibility takes = to_union ? union_member(to, from) : is_record(to) ? Compatibility::No : compatible(to, from);
+    Compatibility takes = to_union ? union_member(to, from) : to_struct ? Compatibility::No : compatible(to, from);
     bool told = !is_unknown(from) || !from->spelling.empty();  // describe_type spells it
     std::string value = told ? "'" + describe_type(from) + "'" : "a value Cove cannot tell the type of";
 
