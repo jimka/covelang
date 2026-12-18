@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 /**
- * The basic type names and their limits in one import: it passes on `std::types::integer`, `std::types::floating`
- * and `std::types::vector` whole.
+ * The basic type names and their limits in one import: it passes on `std::types::integer`, `std::types::floating`,
+ * `std::types::vector` and `std::types::matrix` whole.
  *
  * Example:
  * ```cove
@@ -21,7 +21,9 @@
 import std::types::integer;
 import std::types::floating;
 import std::types::vector;
+import std::types::matrix;
 
 export std::types::integer;
 export std::types::floating;
 export std::types::vector;
+export std::types::matrix;

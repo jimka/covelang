@@ -1,0 +1,47 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * Names for the matrix types (spec 7.17): `Mat2f`, `Mat3f` and `Mat4f` for square matrices of `float`, `Mat2x3f` to
+ * `Mat4x3f` for the other shapes, and the same names ending in `d` for `double`. A name gives the columns, then the
+ * rows, as GLSL's do: `Mat3x4f` is `float<3,4>`, 3 columns of `float<4>`. Typedefs are transparent, so `Mat4f` is
+ * every `float<4,4>`.
+ *
+ * Example:
+ * ```cove
+ * import std::types::matrix { Mat4f };
+ *
+ * float<4> place(Mat4f model, float<3> point) {
+ *     return model * (float<4>){ point, 1 };
+ * }
+ * ```
+ *
+ * See: [the std::types guide](https://covelang.org/std/types/),
+ * [std::types::matrix](https://covelang.org/api/std/types/matrix/).
+ */
+
+// float: Mat<C>x<R>f is C columns of R rows, Mat<N>f when the matrix is square. A column is a float<R> vector, and
+// a 3-row column is stored as 4 lanes, 16 bytes, so Mat3f takes 48 bytes (spec 7.17, Layout).
+
+typedef float<2,2> Mat2f;      // 2 columns of `float<2>`, 16 bytes
+typedef float<3,3> Mat3f;      // 3 columns of `float<3>`, each stored as 4 lanes: 48 bytes
+typedef float<4,4> Mat4f;      // 4 columns of `float<4>`, 64 bytes
+typedef float<2,3> Mat2x3f;    // 2 columns of `float<3>`, each stored as 4 lanes: 32 bytes
+typedef float<2,4> Mat2x4f;    // 2 columns of `float<4>`, 32 bytes
+typedef float<3,2> Mat3x2f;    // 3 columns of `float<2>`, 24 bytes
+typedef float<3,4> Mat3x4f;    // 3 columns of `float<4>`, 48 bytes
+typedef float<4,2> Mat4x2f;    // 4 columns of `float<2>`, 32 bytes
+typedef float<4,3> Mat4x3f;    // 4 columns of `float<3>`, each stored as 4 lanes: 64 bytes
+
+// double: named as the float ones, with d. A 3-row column is stored as 4 lanes, 32 bytes, so Mat3d takes 96 bytes.
+
+typedef double<2,2> Mat2d;      // 2 columns of `double<2>`, 32 bytes
+typedef double<3,3> Mat3d;      // 3 columns of `double<3>`, each stored as 4 lanes: 96 bytes
+typedef double<4,4> Mat4d;      // 4 columns of `double<4>`, 128 bytes
+typedef double<2,3> Mat2x3d;    // 2 columns of `double<3>`, each stored as 4 lanes: 64 bytes
+typedef double<2,4> Mat2x4d;    // 2 columns of `double<4>`, 64 bytes
+typedef double<3,2> Mat3x2d;    // 3 columns of `double<2>`, 48 bytes
+typedef double<3,4> Mat3x4d;    // 3 columns of `double<4>`, 96 bytes
+typedef double<4,2> Mat4x2d;    // 4 columns of `double<2>`, 64 bytes
+typedef double<4,3> Mat4x3d;    // 4 columns of `double<3>`, each stored as 4 lanes: 128 bytes
