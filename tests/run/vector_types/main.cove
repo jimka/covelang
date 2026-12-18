@@ -126,5 +126,12 @@ int main() {
     Vec4 n = { zero / zero, 1, 2, 3 };
     io::printf("%d %d %d %d %d\n", n == n, n != n, (Vec4){ -0.0f } == (Vec4){}, e == e + 0, e != e + 1);
 
+    // A spread item that is an operation or an assignment, held in its temporary.
+    Vec3 copy = {};
+    Vec4 sum = (Vec4){ p + p, 1 };
+    Vec4 scaled = { p * 2, p.x - 5 };
+    Vec4 copied = { copy = p, 1 };
+    io::printf("%g %g %g %g %g %g\n", sum.y, sum.w, scaled.z, scaled.w, copied.x, copy.z);
+
     return 0;
 }
