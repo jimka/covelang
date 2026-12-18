@@ -467,24 +467,30 @@ const SemType *Checker::method_call_type(Expr *call, const Symbol &function, Tag
 /**
  * The type of impl function `function` in `call` (spec 8.6, 8.7): its declared type, with a generic impl's parameters
  * bound to the arguments of the instance `receiver` and its own to those written in `written`, whose count is checked
- * at `loc`, each checked against its bounds, and the instance recorded as the call's receiver_type. Null after an
- * error.
+ * at `loc`, or else inferred from the call's arguments (spec 8.3), each checked against its bounds, and the instance
+ * recorded as the call's receiver_type. Null after an error.
  */
 const SemType *Checker::generic_call_type(Expr *call, NamePath &written, const Loc &loc, const Symbol &function,
                                           const SemType *receiver) {
-    if (!own_type_arguments(written, loc, function.name, function.decl->type_params) ||
-        !fill_type_defaults(function, written.type_arg_types, _types)) {
+    const SemType *type = decl_type(function.decl);
+    bool generic_impl = function.impl_type_params() != nullptr;
+    std::vector<const SemType *> args = generic_impl ? receiver->tag->type_args : std::vector<const SemType *>{};
+    // Own type arguments left out are inferred from the call's arguments (spec 8.3).
+    bool own_usable = written.type_args.empty() && !function.decl->type_params.empty()
+                          ? infer_type_args(*call, _types.substitute(type, bind_function_type_args(function, args)),
+                                            function.decl->type_params, *declaration_of(&function),
+                                            written.type_arg_types)
+                          : own_type_arguments(written, loc, function.name, function.decl->type_params) &&
+                                fill_type_defaults(function, written.type_arg_types, _types);
+
+    if (!own_usable) {
         return nullptr;
     }
-
-    const SemType *type = decl_type(function.decl);
 
     if (!function.is_generic()) {
         return type;
     }
 
-    bool generic_impl = function.impl_type_params() != nullptr;
-    std::vector<const SemType *> args = generic_impl ? receiver->tag->type_args : std::vector<const SemType *>{};
     args.insert(args.end(), written.type_arg_types.begin(), written.type_arg_types.end());
     check_function_bounds(function, args, loc);
     call->receiver_type = generic_impl ? receiver : nullptr;
@@ -517,7 +523,8 @@ bool Checker::own_type_arguments(NamePath &written, const Loc &loc, const std::s
 
 /**
  * The type of `x.m(args)` where `x` is a `T` and a bound of T declares `m` (spec 8.7): the trait's declaration with
- * `Self` as T and its own type parameters as the written arguments. The impl function is picked while the copy prints.
+ * `Self` as T and its own type parameters as the written arguments, or those inferred from the call's (spec 8.3). The
+ * impl function is picked while the copy prints.
  */
 const SemType *Checker::bound_method_call_type(Expr *call, const MemberLookup &found) {
     Expr *member = call->lhs;
@@ -549,16 +556,25 @@ const SemType *Checker::bound_method_call_type(Expr *call, const MemberLookup &f
 
     const std::vector<TypeParam> &own = found.declared->type_params;
 
-    if (!own_type_arguments(member->name, member->member.loc, name, own)) {
+    // Own type arguments left out are inferred from the call's arguments, `Self` being the bounded type (spec 8.3).
+    const SemType *self = _types.without_quals(found.bound_type);
+    bool own_usable = member->name.type_args.empty() && !own.empty()
+                          ? infer_type_args(*call,
+                                            _types.substitute(decl_type(found.declared),
+                                                              {{&trait.trait_def->self_param, self}}),
+                                            own, *found.declared, member->name.type_arg_types)
+                          : own_type_arguments(member->name, member->member.loc, name, own);
+
+    if (!own_usable) {
         return _types.unknown();
     }
 
     check_bounds(own, member->name.type_arg_types, member->member.loc, trait.name + "::" + name);
     Substitution substitution = bind_type_params(own, member->name.type_arg_types);
-    substitution[&trait.trait_def->self_param] = _types.without_quals(found.bound_type);
+    substitution[&trait.trait_def->self_param] = self;
     member->sem = _types.substitute(decl_type(found.declared), substitution);
     call->bound_trait = &trait;
-    call->receiver_type = _types.without_quals(found.bound_type);
+    call->receiver_type = self;
     call->receiver = receiver_kind(member);
     note_copy_use(CopyUse{nullptr, &trait, name, call->receiver_type, member->name.type_arg_types, member->member.loc});
 

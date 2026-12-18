@@ -14,7 +14,6 @@ main.cove:37:7: error: 'zero' is a static function of trait 'Print'; a generic b
 main.cove:38:7: warning: result of 'print()' is unused; cast it to (void) to discard it (spec 6)
 main.cove:39:14: error: '%' is not available for type parameter 'T'; a generic body can only copy, assign, take the address of and take the size of a 'T', and use what its bounds add (spec 8.4)
 main.cove:42:15: error: 'T' does not satisfy the bound 'Ord' of type parameter 'T' of 'Sorted' (spec 8.7)
-main.cove:49:60: error: 'apply' takes 1 type argument, but 0 were given (spec 8.6)
 main.cove:49:73: error: 'apply' takes 1 type argument, but 2 were given (spec 8.6)
 main.cove:54:11: error: 'struct Vec2' does not satisfy the bound 'Ord' of type parameter 'T' of 'max' (spec 8.7)
 main.cove:55:11: error: 'int (int) *' does not satisfy the bound 'Ord' of type parameter 'T' of 'max' (spec 8.7)

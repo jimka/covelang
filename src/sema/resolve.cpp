@@ -540,8 +540,10 @@ private:
     /**
      * Check the type arguments written after a name against the type parameters of what it names (spec 8.3), and for
      * an impl function those written after its struct against its impl's (spec 8.6).
+     *
+     * @param called - `path` is a call's callee, which may leave out a function's own type arguments (spec 8.3).
      */
-    void resolve_type_args(NamePath &path) {
+    void resolve_type_args(NamePath &path, bool called = false) {
         // `Self`'s arguments are the impl head's own nodes, which resolve_impl resolved in the impl's scope; those
         // written after `Self::f` are the function's own (spec 8.6).
         bool is_self = path.segments[0].name == "Self";
@@ -567,9 +569,12 @@ private:
             return;
         }
 
-        if (params != nullptr && path.type_args.empty()) {
+        bool missing = params != nullptr && path.type_args.empty();
+
+        // A call may leave out its function's own type arguments, which its arguments decide (spec 8.3).
+        if (missing && !(called && path.sym->kind == SymbolKind::Function)) {
             report_missing_type_args(path);
-        } else {
+        } else if (!missing) {
             check_type_arg_count(path, path.spelling(), params, path.type_args.size());
         }
 
@@ -1526,7 +1531,7 @@ private:
         if (expr->kind == ExprKind::Name) {
             resolve_value_name(expr->name);
             note_declaration_use(expr->name);
-            resolve_type_args(expr->name);
+            resolve_type_args(expr->name, expr == _callee);
 
             return;
         }
@@ -1534,6 +1539,11 @@ private:
         resolve_type(expr->type);
         resolve_initializer(expr->init);
         resolve_expr(expr->cond);
+
+        if (expr->kind == ExprKind::Call) {
+            _callee = expr->lhs;
+        }
+
         resolve_expr(expr->lhs);
 
         // The right operand of `.` and `->` is a member name, kept in expr->member; it needs no resolution here, but a
@@ -1869,6 +1879,9 @@ private:
 
     /** True while an initializer of `_declaring` is resolved. */
     bool _initializer = false;
+
+    /** The callee of the call being resolved, a generic function named by which may leave out its list (spec 8.3). */
+    const Expr *_callee = nullptr;
 
     /**
      * Inside an impl, its struct, the generic one for a generic impl or an impl on one instance; inside a trait, the

@@ -22,8 +22,8 @@
 // check_expr.cpp (expression types, auto-deref), check_type.cpp (semantic types, member lookup), check_impl.cpp
 // (trait conformance, method calls), check_compose.cpp (composed fields, designated initializers) and
 // check_results.cpp (multiple return values), check_inline.cpp (inlining), check_constant.cpp (the values of integer
-// constants), check_exact.cpp ([[exact]] parameters), check_c_names.cpp (Cove's C names against the C files) and
-// check_copies.cpp (what generic bodies need of their type arguments).
+// constants), check_exact.cpp ([[exact]] parameters), check_infer.cpp (type-argument inference), check_c_names.cpp
+// (Cove's C names against the C files) and check_copies.cpp (what generic bodies need of their type arguments).
 
 namespace cove {
 
@@ -40,8 +40,13 @@ struct ConstantValue {
     const SemType *type = nullptr;  // Known: its C type, an integer builtin or an enum
 };
 
-/** Names in [[exact]] messages: `argument 2 of 'same'`, `its [[exact]] parameter` and `argument`, or a default's. */
-struct ExactNames { std::string value; std::string parameter; std::string noun; };
+/**
+ * Names in [[exact]] messages: `argument 2 of 'same'`, `its [[exact]] parameter` and `argument`, or a default's; and
+ * for a constant of an inferred call (spec 8.3), what was inferred and the call to write, put before the citation.
+ */
+struct ExactNames { std::string value; std::string parameter; std::string noun; std::string fix = ""; };
+
+struct InferredTypeArgs;  // check_infer.cpp: what inference has found for one call's type parameters (spec 8.3)
 
 /**
  * The byte of a character constant without a prefix that holds one byte or one escape sequence, `'a'`, `'\n'` or
@@ -489,6 +494,13 @@ private:
     bool fits_as_constant(const Expr *leaf, const SemType *to, const ExactNames &names);
     const SemType *untold_constant_type(const Expr *name);
 
+    // check_infer.cpp: type-argument inference (spec 8.3)
+    bool infer_type_args(const Expr &call, const SemType *function, const std::vector<TypeParam> &own,
+                         const Decl &names, std::vector<const SemType *> &out);
+    bool settle_type_args(const Expr &call, InferredTypeArgs &inferred, const std::string &name,
+                          std::vector<const SemType *> &out);
+    bool decides_late(const Expr *arg);
+
     // check_constant.cpp: the values of integer constants (spec 7.13), and array lengths (spec 7.1)
     LengthOperand length_operand(const Expr *length);
     void check_array_length(const Type &array);
@@ -684,6 +696,18 @@ private:
 
     /** The whole argument of a function-like macro's call being checked, which the macro places (spec 2.4), or null. */
     const Expr *_macro_argument = nullptr;
+
+    /**
+     * The call whose callee is being checked; a generic function named there without its own type arguments infers
+     * them from the call's (spec 8.3). Null elsewhere.
+     */
+    const Expr *_called_by = nullptr;
+
+    /**
+     * Each fitted constant of an inferred call, with the text its 7.13 error ends with (spec 8.3); check_call_arguments
+     * takes an entry out when it checks the argument.
+     */
+    std::unordered_map<const Expr *, std::string> _fitting_constants;
 
     /** How many misplaced multi-value calls were reported, so a later error about the same value can be skipped. */
     int _misplaced_calls = 0;

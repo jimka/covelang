@@ -1,0 +1,10 @@
+import std::ops;
+
+T max<T: ops::Ord>(T a, T b) {
+    return a < b ? b : a;
+}
+
+int main(void) {
+    unsigned int u = 5;
+    return (int)max(u, -1);
+}

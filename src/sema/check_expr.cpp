@@ -538,7 +538,11 @@ void Checker::check_call_arguments(Expr *call, const SemType *function, size_t s
             named->type = params[at];
         }
 
-        if (exact_parameter(declaration, at)) {
+        // A fitted constant of an inferred call is checked as an [[exact]] argument is, with its own ending (8.3).
+        auto fitting = _fitting_constants.extract(args[i]);
+        bool exact = exact_parameter(declaration, at);
+
+        if (exact || !fitting.empty()) {
             // An exact argument converts to `Str` only, never to a slice (spec 7.13).
             if (slice_element(params[at]) == nullptr) {
                 convert_to_item(args[i], params[at]);
@@ -548,7 +552,8 @@ void Checker::check_call_arguments(Expr *call, const SemType *function, size_t s
             std::string which = named != nullptr ? "'." + named->name.name + "'" : std::to_string(i + 1);
             check_exact_argument(args[i], params[at],
                                  ExactNames{"argument " + which + " of '" + declaration->name.name + "'",
-                                            "its [[exact]] parameter", "argument"});
+                                            exact ? "its [[exact]] parameter" : "its parameter", "argument",
+                                            exact ? "" : fitting.mapped()});
         } else {
             convert_value(args[i], params[at], args[i]->loc);
         }
@@ -884,16 +889,28 @@ const SemType *Checker::c_name_type(const NamePath &path) {
 /**
  * The type of the generic function `path.sym` with its type arguments, a generic impl's before its own, each list with
  * the defaults it leaves out: its declared type with each parameter replaced (spec 8.2, 8.3, 8.6); unknown after an
- * error. Resolution has checked their counts.
+ * error. Resolution has checked their counts. Its own arguments are written, or, for the callee of `_called_by`,
+ * inferred from the call's arguments (spec 8.3).
  */
 const SemType *Checker::generic_function_type(NamePath &path) {
+    const Expr *call = _called_by != nullptr && &_called_by->lhs->name == &path ? _called_by : nullptr;
     check_type_args(path.head_type_args);
     check_type_args(path.type_args);
     const Symbol *head = path.sym->impl_type_params() != nullptr ? path.sym->impl->type : nullptr;
     bool heads_usable = lower_type_args(path.head_type_args, path.head_type_arg_types) &&
                         (head == nullptr || fill_type_defaults(*head, path.head_type_arg_types, _types));
-    bool own_usable = lower_type_args(path.type_args, path.type_arg_types) &&
-                      fill_type_defaults(*path.sym, path.type_arg_types, _types);
+    bool own_usable = false;
+
+    if (!path.type_args.empty() || path.sym->type_params() == nullptr) {
+        own_usable = lower_type_args(path.type_args, path.type_arg_types) &&
+                     fill_type_defaults(*path.sym, path.type_arg_types, _types);
+    } else if (heads_usable && call != nullptr) {
+        // Inferred for a callee; any other use without the list stays unknown, as resolution reported it.
+        const SemType *function = _types.substitute(decl_type(path.sym->decl),
+                                                    bind_function_type_args(*path.sym, path.head_type_arg_types));
+        own_usable = infer_type_args(*call, function, *path.sym->type_params(), *declaration_of(path.sym),
+                                     path.type_arg_types);
+    }
 
     if (!own_usable || !heads_usable) {
         return _types.unknown();
@@ -1637,7 +1654,10 @@ const SemType *Checker::call_type(Expr *expr) {
         return trait_call_type(expr);
     }
 
+    // A generic callee without its type arguments infers them from this call's arguments (spec 8.3).
+    const Expr *outer_call = std::exchange(_called_by, expr);
     const SemType *callee_type = check_expr(expr->lhs);
+    _called_by = outer_call;
 
     // A local or parameter prints as written, so a function-like macro of the module's C file replaces its call.
     const Ident *local = callee->kind == ExprKind::Name && callee->name.local != LocalRef{} ? &callee->name.segments[0]

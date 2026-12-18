@@ -1,0 +1,43 @@
+// Type-argument inference (spec 8.3): a call leaves out the type arguments its arguments decide.
+import box;
+import lib;
+import std::io;
+import std::sort;
+import std::string { Str };
+import std::types;
+
+static int plus_one(int x) {
+    return x + 1;
+}
+
+static double half(int x) {
+    return x / 2.0;
+}
+
+int main(void) {
+    long l = 7;
+    int arr[3] = { 4, 5, 6 };
+    box::Store s = {};
+    s.items[2].key = 42;
+    box::Ref<box::Item> r = s.ref(&s.items[2]);
+    box::Ref<box::Item, uint64_t> w = s.ref<box::Item, uint64_t>(&s.items[1]);
+    double x = 1.5;
+    double y = 2.5;
+    box::Box<int> b = { 5 };
+    box::Num n = { 9 };
+    int data[4] = { 3, 1, 4, 2 };
+    sort::sort(data, 4);
+    unsigned int u = 5;
+    int8_t small = -100;
+    Str word = "pear";
+    const char *name = "pear";
+
+    io::printf("%d %ld %d %zu %zu %d %g %d %g %ld %g %g %g %d %d %d %u %d %u %zu %s\n", box::max(3, 5), box::max(l, 2),
+               box::head(arr), sizeof(r.offset), sizeof(w.offset), s.at(r).key, box::pick(x, .second = y),
+               box::twice_of(3, plus_one), b.map(half), box::Box<int>::echo(l), n.apply(half),
+               box::Mapper::apply(&n, half), box::mapped(&n, half), box::larger(2, 9), data[0],
+               box::max(lib::make(1), lib::make(4)).x, box::max(u, 1), box::max(small, -5),
+               box::max<unsigned int>(u, -1), box::pick(word, "abc", true).len, box::pick(name, "apple", true));
+
+    return 0;
+}

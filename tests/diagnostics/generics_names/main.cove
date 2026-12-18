@@ -10,7 +10,7 @@ T id<T>(T x) { return x; }
 struct [[export("tagged")]] Tagged<T> { T v; }
 
 int main() {
-    int a = id(1);
+    int a = id != nullptr;
     Pair q;
     struct Pair r;
     int b = id<int, int>(1);
@@ -19,6 +19,7 @@ int main() {
     struct Local<T> { T x; }
     Pair<int, int> ok = {};
     int c = id<int>(a);
+    int d = (id)(c);
 
     return 0;
 }

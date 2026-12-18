@@ -1,0 +1,279 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// Type-argument inference (spec 8.3): a call may leave out the type arguments of its function's own type parameters,
+// which its arguments then decide. Each argument's type is matched with its parameter's, part by part, without the
+// qualifiers the parameter writes; constants decide only what no other argument does, and a parameter no argument
+// decides takes its default. The list fills NamePath::type_arg_types, as a written one does, so the call is checked as
+// its explicit form, except that a constant that decided nothing must keep its value in the type chosen (spec 7.13).
+
+#include <algorithm>
+#include <array>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "sema/check_internal.h"
+#include "support/diag.h"
+
+namespace cove {
+
+/** What inference has found so far for each own type parameter of one call (spec 8.3). */
+struct InferredTypeArgs {
+    const std::vector<TypeParam> &own;
+    std::vector<const SemType *> types;  // per parameter: null until an argument decides it
+    std::vector<size_t> by;              // per parameter: the index in Expr::args of the argument that decided it
+    std::vector<bool> fixed;             // per parameter: decided by the first pass, which the second does not change
+    std::vector<std::pair<size_t, size_t>> fitting;  // per fitted constant: its index in Expr::args, its parameter's
+    size_t clash = SIZE_MAX;              // the first parameter two arguments decide differently
+    size_t clash_by = 0;                  // the second of those arguments, an index in Expr::args
+    const SemType *clash_type = nullptr;  // the type it gives
+};
+
+namespace {
+
+/** The index in `own` of the type parameter `type` is, qualifiers aside; SIZE_MAX for any other type. */
+size_t own_index(const std::vector<TypeParam> &own, const SemType *type) {
+    auto found = std::ranges::find(own, type->param, [](const TypeParam &param) { return &param; });
+
+    return type->kind == SemKind::Param && found != own.end() ? static_cast<size_t>(found - own.begin()) : SIZE_MAX;
+}
+
+/**
+ * Match `param`, a parameter's type, with `arg`, an argument's, part by part into `inferred` (spec 8.3): where `param`
+ * is an own type parameter, it gets `arg` without the qualifiers `param` writes, unless the first pass fixed it; an
+ * unknown `arg` is matched with each part of `param`; where both are of one kind and shape, their parts are matched in
+ * turn; anything else decides nothing.
+ *
+ * @param by - the index in Expr::args of the argument whose type `arg` is or is part of.
+ */
+void match_type_args(TypeTable &types, const SemType *param, const SemType *arg, InferredTypeArgs &inferred,
+                     size_t by) {
+    size_t i = own_index(inferred.own, param);
+
+    if (i != SIZE_MAX) {
+        const SemType *type = types.with_quals(types.without_quals(arg), arg->quals & ~param->quals);
+        const SemType *&found = inferred.types[i];
+
+        if (inferred.fixed[i]) {
+            return;
+        }
+
+        // An unknown, an earlier error's or one Cove cannot tell, wins and clashes with nothing.
+        if (found == nullptr || is_unknown(type)) {
+            found = type;
+            inferred.by[i] = by;
+        } else if (found != type && !is_unknown(found) && inferred.clash == SIZE_MAX) {
+            inferred.clash = i;
+            inferred.clash_by = by;
+            inferred.clash_type = type;
+        }
+
+        return;
+    }
+
+    // An argument of unknown type, after an error or one Cove cannot tell, gives its unknown to each type parameter its
+    // parameter holds, so settle_type_args stays silent or says why rather than finding them undecided.
+    if (is_unknown(arg)) {
+        for (const SemType *part : type_parts(param)) {
+            match_type_args(types, part, arg, inferred, by);
+        }
+
+        return;
+    }
+
+    bool same_shape = param->kind == arg->kind && param->params.size() == arg->params.size() &&
+                      (param->kind != SemKind::Tag || param->tag->sym == arg->tag->sym);
+    std::vector<const SemType *> params = type_parts(param);
+    std::vector<const SemType *> args = type_parts(arg);
+
+    for (size_t part = 0; same_shape && part < std::min(params.size(), args.size()); part++) {
+        match_type_args(types, params[part], args[part], inferred, by);
+    }
+}
+
+} // namespace
+
+/**
+ * Infer the type arguments of `own`, the type parameters of the function called by `call`, from its arguments (spec
+ * 8.3): first from those that are no constants, then from the constants, for what the first left undecided. A
+ * constant whose parameter's type is a type parameter the first pass decided is a fitted constant, which
+ * check_call_arguments then holds to that type.
+ *
+ * @param function - the function's type, the type parameters of its impl, or a trait's `Self`, already put in.
+ * @param names - the declaration whose parameter names the call's named arguments spell (declaration_of).
+ * @param out - receives every type argument, defaults included, as lower_type_args and fill_type_defaults give them.
+ * @returns false after an error, or where an argument's type is the silent unknown.
+ */
+bool Checker::infer_type_args(const Expr &call, const SemType *function, const std::vector<TypeParam> &own,
+                              const Decl &names, std::vector<const SemType *> &out) {
+    const SemType *pointer = _types.decayed(function);
+
+    if (pointer->kind != SemKind::Pointer || pointer->base->kind != SemKind::Function) {
+        return false;
+    }
+
+    const std::vector<const SemType *> &params = pointer->base->params;
+    InferredTypeArgs inferred{own, std::vector<const SemType *>(own.size()), std::vector<size_t>(own.size(), SIZE_MAX),
+                              std::vector<bool>(own.size()), {}};
+    // A method's `self` takes no argument written in `x.m(…)`, but the first of `Tr::m(p, …)` (spec 3.4).
+    size_t skipped = call.lhs->kind == ExprKind::Member && names.has_self ? 1 : 0;
+    size_t first_named = call.args.size() - call.arg_names.size();
+
+    // A named argument takes part by its parameter's name (spec 7.16); one not finished takes none.
+    auto parameter_of = [&](size_t i) {
+        const ArgName *named = i < first_named ? nullptr : &call.arg_names[i - first_named];
+        auto found = named != nullptr ? std::ranges::find(names.type->params, named->name.name,
+                                                          [](const Param &param) { return param.name.name; })
+                                      : names.type->params.end();
+
+        return named == nullptr ? skipped + i
+               : named->finished ? static_cast<size_t>(found - names.type->params.begin())
+                                 : SIZE_MAX;
+    };
+
+    for (Expr *arg : call.args) {
+        check_expr(arg);
+    }
+
+    for (bool late : {false, true}) {
+        for (size_t i = 0; i < call.args.size(); i++) {
+            const Expr *arg = call.args[i];
+            size_t at = parameter_of(i);
+
+            // The arguments of `...`, and a type, which check_call_arguments reports, decide nothing.
+            if (at >= params.size() || arg->kind == ExprKind::TypeArg || decides_late(arg) != late) {
+                continue;
+            }
+
+            size_t fitted = late ? own_index(own, _types.without_quals(params[at])) : SIZE_MAX;
+
+            if (fitted != SIZE_MAX && inferred.fixed[fitted]) {
+                inferred.fitting.emplace_back(i, fitted);
+            }
+
+            // An array beside a slice parameter is matched by its element (spec 7.14).
+            const SemType *element = slice_element(params[at]);
+            bool slice = element != nullptr && arg->sem->kind == SemKind::Array;
+            match_type_args(_types, slice ? element : params[at],
+                            slice ? arg->sem->base : _types.without_quals(_types.decayed(arg->sem)), inferred, i);
+        }
+
+        for (size_t j = 0; j < own.size(); j++) {
+            inferred.fixed[j] = inferred.types[j] != nullptr;
+        }
+    }
+
+    return settle_type_args(call, inferred, names.name.name, out);
+}
+
+/**
+ * Finish the inference of `inferred` for `call` of the function `name` (spec 8.3): each parameter no argument decided
+ * takes its default; then the first of these is reported, with the call to write: an argument whose type Cove cannot
+ * tell, two arguments giving one parameter different types, a parameter that nothing decides, or an argument giving a
+ * type that cannot be a type argument. Then records the ending of each fitted constant's 7.13 error in
+ * `_fitting_constants`.
+ *
+ * @param out - receives every type argument.
+ * @returns false after an error, or where an argument or a default gave the silent unknown, an earlier error's.
+ */
+bool Checker::settle_type_args(const Expr &call, InferredTypeArgs &inferred, const std::string &name,
+                               std::vector<const SemType *> &out) {
+    std::vector<const SemType *> &types = inferred.types;
+    size_t first_named = call.args.size() - call.arg_names.size();
+
+    for (size_t i = 0; i < types.size(); i++) {
+        types[i] = types[i] != nullptr ? types[i] : inferred.own[i].default_sem;
+    }
+
+    // A named argument is named as it is written (spec 7.16).
+    auto label = [&](size_t i) {
+        return i < first_named ? "argument " + std::to_string(i + 1)
+                               : "argument '." + call.arg_names[i - first_named].name.name + "'";
+    };
+
+    // The call with its type arguments written, `int` for one that has no type or one that cannot be a type argument.
+    auto example = [&] {
+        std::string list;
+
+        for (const SemType *type : types) {
+            bool usable = type != nullptr && unusable_type_argument(type, true).empty();
+            list += (list.empty() ? "" : ", ") + (usable ? describe_type(type) : std::string("int"));
+        }
+
+        return "'" + name + "<" + list + ">(…)'";
+    };
+
+    auto fail = [&](const Loc &loc, size_t i, const std::string &why) {
+        error(loc, "cannot infer type parameter '" + inferred.own[i].name.name + "' of '" + name + "': " + why +
+                       "; write the type arguments after its name, as in " + example() + " (spec 8.3)");
+
+        return false;
+    };
+
+    auto unusable = [&](size_t i) {
+        return fail(call.args[inferred.by[i]]->loc, i,
+                    label(inferred.by[i]) + " gives '" + describe_type(types[i]) +
+                        "', which cannot be a type argument: " + unusable_type_argument(types[i], true));
+    };
+
+    // An unknown type ends inference before anything it may clash with: silently after the error that left it, an
+    // argument's or a default's at its declaration, else saying that Cove cannot tell the argument's type.
+    auto unknown = std::ranges::find_if(types, [](const SemType *type) { return type != nullptr && is_unknown(type); });
+    auto at = static_cast<size_t>(unknown - types.begin());
+
+    if (unknown != types.end()) {
+        return !(*unknown)->reason.empty() && inferred.by[at] != SIZE_MAX && unusable(at);
+    }
+
+    if (size_t i = inferred.clash; i != SIZE_MAX) {
+        return fail(call.args[inferred.clash_by]->loc, i,
+                    label(inferred.by[i]) + " gives '" + describe_type(types[i]) + "' and " +
+                        label(inferred.clash_by) + " gives '" + describe_type(inferred.clash_type) + "'");
+    }
+
+    if (auto missing = std::ranges::find(types, nullptr); missing != types.end()) {
+        return fail(callee_ident(&call).loc, static_cast<size_t>(missing - types.begin()),
+                    "no argument decides it, and it has no default");
+    }
+
+    for (size_t i = 0; i < types.size(); i++) {
+        if (inferred.by[i] != SIZE_MAX && !unusable_type_argument(types[i], true).empty()) {
+            return unusable(i);
+        }
+    }
+
+    for (auto [arg, j] : inferred.fitting) {
+        _fitting_constants[call.args[arg]] = "; '" + inferred.own[j].name.name + "' of '" + name + "' is '" +
+                                             describe_type(types[j]) + "', from " + label(inferred.by[j]) +
+                                             ", so the constant must keep its value; write " + example() +
+                                             " to convert it as C does";
+    }
+
+    out = std::move(types);
+
+    return true;
+}
+
+/**
+ * True if `arg` decides a type parameter only where no other argument does (spec 8.3): after parentheses and unary `+`
+ * and `-`, a literal, or a constant constant_value evaluates, as an enumerator, a `constexpr` object or a macro with a
+ * value.
+ */
+bool Checker::decides_late(const Expr *arg) {
+    const Expr *leaf = strip_parens(arg);
+
+    while (leaf->kind == ExprKind::Unary && (leaf->op == "+" || leaf->op == "-")) {
+        leaf = strip_parens(leaf->lhs);
+    }
+
+    constexpr std::array<ExprKind, 6> LITERALS = {ExprKind::IntLiteral,    ExprKind::FloatLiteral,
+                                                  ExprKind::CharLiteral,   ExprKind::StringLiteral,
+                                                  ExprKind::BoolLiteral,   ExprKind::NullptrLiteral};
+
+    return std::ranges::find(LITERALS, leaf->kind) != LITERALS.end() ||
+           constant_value(arg).state != ConstantValue::State::None;
+}
+
+} // namespace cove

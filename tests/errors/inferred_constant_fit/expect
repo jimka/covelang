@@ -1,0 +1,1 @@
+main.cove:9:24: error: argument 2 of 'max' is the constant -1, which its parameter of type 'unsigned int' does not hold exactly on every 64-bit target; 'T' of 'max' is 'unsigned int', from argument 1, so the constant must keep its value; write 'max<unsigned int>(…)' to convert it as C does (spec 7.13)
