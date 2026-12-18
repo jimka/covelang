@@ -16,11 +16,11 @@ Stack<int> s = {};
 int m = max<int>(3, 5, less_int);
 ```
 
-Type parameters may have trait bounds (8.7), and operator traits give a bounded `T` and structs C's operators (8.8). Impls on built-in and pointer types are in 3.8. Not part of Cove yet: type inference of type arguments, integer parameters (`Array<T, 16>`) and specialisation. Every use writes its type arguments, up to the defaults of 8.2, so each can be added later without changing the meaning of existing code.
+Type parameters may have trait bounds (8.7), and operator traits give a bounded `T` and structs C's operators (8.8). Impls on built-in and pointer types are in 3.8. Not part of Cove yet: integer parameters (`Array<T, 16>`) and specialisation. A call may leave out a function's own type arguments, which its arguments decide (8.3); every other use writes them, up to the defaults of 8.2, so the rest can be added later without changing the meaning of existing code.
 
 ## 8.1 Generic functions
 
-`<T, U>` after a function's name declares its type parameters, which are type names in its return type, parameters and body.
+`<T, U>` after a function's name declares its type parameters, which are type names in its return type, parameters and body. A call may leave out the type arguments, which its arguments then decide: `max(a, b)` calls `max<int>` for two `int`s (8.3).
 
 - A generic function is defined at file scope or in an impl (8.6), with its body; a declaration without a body, a block-scope declaration and a typedef are errors. It may be `static`. A function declared in a trait may have type parameters without a body (8.7).
 - It may have a return type list (6.2), as may a function of a generic impl. It cannot have a named variadic parameter (7.6) yet, nor can a function of a generic impl.
@@ -72,7 +72,7 @@ Type parameters may have trait bounds (8.7), and operator traits give a bounded 
 
 ## 8.3 Type arguments
 
-A generic is always named with its type arguments, as many as it has parameters, or fewer, down to those before the first default (8.2), for a struct and a function alike: `max<int>`, `Stack<Vec2>`, `geo::Pair<int, Stack<int>>`. A non-generic name with type arguments is an error.
+A generic is named with its type arguments, as many as it has parameters, or fewer, down to those before the first default (8.2), for a struct and a function alike: `max<int>`, `Stack<Vec2>`, `geo::Pair<int, Stack<int>>`. Only a call may leave out a function's own type arguments, which it infers (**Inference** below). A non-generic name with type arguments is an error.
 
 - The defaults fill the arguments a use leaves out. With `struct Pool<T, I = uint32_t>`, `Pool<int>` and `Pool<int, uint32_t>` are one type, which messages and the editor print with every argument, `Pool<int, unsigned int>`; with `size_t width<T, I = uint32_t>()`, `width<char>()` and `width<char, uint32_t>()` call one copy.
 
@@ -89,6 +89,51 @@ A generic is always named with its type arguments, as many as it has parameters,
     | an incomplete struct, such as a declared but never defined `struct Fwd` or an opaque C struct | an error; a pointer to one is accepted |
     | a struct declared at block scope or without a tag (`typedef struct { … } P;`), even behind a pointer | an error |
     | `typeof(nullptr)`, or a C type the frontend cannot see | an error |
+
+**Inference.** A call of a function with type parameters of its own may leave out all of its own type arguments, never some: `max(a, b)`, `box::max(a, b)`, `s.map(half)`, `Stack<int>::from(a, 3, f)`, `a.apply(half)` on a bounded `T` and `Mapper::apply(&n, half)`. The call's arguments decide them. A generic impl's parameters still come from the receiver, from the struct's arguments before `::` or from `Self` (8.6), so `Stack::from(a, 3, f)` stays an error. Any other use of a generic function, `&max`, `(max)(1, 2)` or `int (*f)(int) = id;`, writes its type arguments. Inference never looks at the type a result goes to.
+
+- **Which arguments take part:** each argument written for a parameter, by position or by name (7.16). A parameter left out for its default (7.15) and the arguments of `...` take no part.
+- **Matching:** each argument's type is matched with its parameter's declared type, the impl's parameters and a trait's `Self` put in, part by part: through pointers, function types with as many parameters, and instances of one generic struct. Where the parameter's type is one of the function's type parameters, the parameter gets the argument's type at that place without the qualifiers the parameter's type writes there. The argument's own qualifiers go first, as a value has none, and an array or a function becomes a pointer, except an array beside a `Slice<…>` parameter, which is matched by its element type (7.14). An argument decides by the type it has before the call converts it. Parts that differ in kind or shape decide nothing, and the call's check of its arguments then reports them, as for the call with its type arguments written.
+
+    | Parameter type | Argument | Gives |
+    | --- | --- | --- |
+    | `T` | `const int n` | `T = int` |
+    | `const T *` | `Item *` or `const Item *` | `T = Item` |
+    | `T *` | `const Item *` | `T = const Item`, which 8.4's needs then check |
+    | `Ref<T, I>` | `Ref<Item, uint32_t>` | `T = Item`, `I = unsigned int` |
+    | `Slice<const T>` | `int arr[8]` | `T = int` |
+    | `Slice<T>` | `const int arr[8]` | `T = const int` |
+    | `U (*f)(int)` | `half`, a `double (int)` | `U = double` |
+    | `int (*)(const T *, const T *)` | `by_age`, an `int (const Person *, const Person *)` | `T = Person` |
+    | `T *` | `5` | nothing |
+
+- **Constants decide last:** a constant argument decides a type parameter only where no other argument does, then by its own C type. A constant argument is, after parentheses and unary `+` and `-`, a literal (integer, floating, character, string, `true`, `false`, `nullptr`), or a constant Cove evaluates (7.13): an enumerator, a `constexpr` object, a macro with a value, and arithmetic and casts over them.
+
+    | Call | Gives |
+    | --- | --- |
+    | `test::equal(n, 3)`, `size_t n` | `equal<unsigned long>`: `n` decides, 3 does not |
+    | `max(l, 2)`, `long l` | `max<long>` |
+    | `max(1, 2)` | `max<int>`: only constants, so their types decide |
+    | `max(1, 2L)` | an error: the two constants give different types |
+    | `box::max("pear", "apple", less_str)`, `bool less_str(const char *, const char *)` | `max<const char *>`: `less_str` decides |
+    | `same(s, "abc")`, `Str s`, `bool same<T>(T a, T b)` | `same<Str>`: `s` decides, and the literal converts to `Str` (7.7) |
+
+- **Defaults:** a type parameter no argument decides takes its default (8.2): `arena.ref(p)` with `Ref<T, I> ref<T, I: Index = uint32_t>(const T *p)` calls `ref<Item, uint32_t>` for an `Item *p`.
+- **The call:** an inferred call is the call with its type arguments written, with the same bounds (8.7), the same needs of its copies (8.4), the same copy and C name (8.5) and the same check and conversions of its arguments, with one rule more. A constant argument that decides no type parameter, where its parameter's type is a type parameter the other arguments decide, must keep its value in the type they chose, as the argument of an `[[exact]]` parameter must (7.13). So `max(u, -1)` with an `unsigned int u` is an error, while `max<unsigned int>(u, -1)` converts `-1` as C does. A constant for a parameter whose type only contains the type parameter, as `0` for `T *p`, converts as C does. The error is 7.13's, naming `its parameter`, followed by the type inferred, the argument it came from and the call to write:
+
+    ```text
+    main.cove:9:24: error: argument 2 of 'max' is the constant -1, which its parameter of type 'unsigned int' does not hold exactly on every 64-bit target; 'T' of 'max' is 'unsigned int', from argument 1, so the constant must keep its value; write 'max<unsigned int>(…)' to convert it as C does (spec 7.13)
+    ```
+
+- **Errors:** a call that cannot be inferred gets one error, the first that applies, which shows the call with its type arguments written, each spelled as found, its default, or `int`:
+
+    | Case | Where | Message |
+    | --- | --- | --- |
+    | two arguments give one parameter different types, qualifiers counted | the second argument | `cannot infer type parameter 'T' of 'max': argument 1 gives 'int' and argument 2 gives 'long'; write the type arguments after its name, as in 'max<int>(…)' (spec 8.3)` |
+    | no argument decides a parameter without a default | the function's name | `cannot infer type parameter 'T' of 'make': no argument decides it, and it has no default; write the type arguments after its name, as in 'make<int>(…)' (spec 8.3)` |
+    | the type found cannot be a type argument | the argument that gave it | `cannot infer type parameter 'T' of 'first': argument 1 gives 'int[4]', which cannot be a type argument: an array type cannot be copied; write the type arguments after its name, as in 'first<int>(…)' (spec 8.3)` |
+
+    A named argument is spelled `argument '.value'`. So `show()`, with `void show<T>(const T *p = nullptr)`, is the second error, since a parameter left out decides nothing, and a `?:` of two arrays, which is a pointer, decides nothing for a `Slice<…>` parameter.
 
 ## 8.4 Checking generic bodies
 
@@ -222,7 +267,7 @@ Stack<double> h = s.map<double>(half);
 ```
 
 - **A generic impl** is written `impl<T, U> S<T, U>`, with the struct's type parameters in order, each once and nothing else; they are type names in the whole impl, and `Self` is `S<T, U>`, which takes no type arguments of its own: `Self<int>` and `Self<int>::new()` are errors, in any impl or trait. Any other head with type parameters, such as `impl<T> S<int>` or `impl S` without arguments, is an error, and so are type parameters on the impl of a struct that is not generic. The impl's parameters may have bounds, and must repeat those of the struct (8.7).
-- **Its functions** are generic functions (8.1) whose type parameters are the impl's, followed by their own: a method's receiver gives the impl's (`s.push(3)` on a `Stack<int>`), a static function's are written before `::` (`Stack<int>::new()`, `Self::new()` inside the impl), and a function's own follow its name (`s.map<double>(f)`, `Stack<double>::from<int>(a, 3, f)`). Each list of arguments gets a copy (8.5), named after the impl's arguments, then the function's own: `box__Stack__push__int`, `box__Stack__map__int__double`. A function with type parameters of its own may be a method or a static function, also in a trait impl (8.7). A function's own type parameter may not be named like one of the impl's. `Self` takes no type arguments of its own: it always names `S<T, U>` with the impl's parameters, or the instance. Writing a static function of a generic impl without the struct's type arguments, `Stack::new()`, is an error.
+- **Its functions** are generic functions (8.1) whose type parameters are the impl's, followed by their own: a method's receiver gives the impl's (`s.push(3)` on a `Stack<int>`), a static function's are written before `::` (`Stack<int>::new()`, `Self::new()` inside the impl), and a function's own follow its name (`s.map<double>(f)`, `Stack<double>::from<int>(a, 3, f)`) or are inferred from the call's arguments (8.3: `s.map(f)`, `Stack<double>::from(a, 3, f)`). `Stack::from(a, 3, f)` stays an error, since the struct's arguments choose the impls searched. Each list of arguments gets a copy (8.5), named after the impl's arguments, then the function's own: `box__Stack__push__int`, `box__Stack__map__int__double`. A function with type parameters of its own may be a method or a static function, also in a trait impl (8.7). A function's own type parameter may not be named like one of the impl's. `Self` takes no type arguments of its own: it always names `S<T, U>` with the impl's parameters, or the instance. Writing a static function of a generic impl without the struct's type arguments, `Stack::new()`, is an error.
 - **A trait impl for every instance**, `impl<T: ops::Eq> ops::Eq for Stack<T>`, conforms to the trait with `Self` as `S<T>` and applies to each instance whose arguments satisfy its bounds (8.7). A struct has at most one impl of a trait for every instance, which follows the orphan rule (3.5) with the generic struct's module.
 - **An impl on one instance**, `impl S<int>` or `impl Tr for S<int>`, takes as type arguments the types a default may be (8.2): built-in types other than bit-precise ones, structs, unions and enums, instances, pointers to these, Cove typedefs of them and C typedefs, and attaches to that instance only, as an impl attaches to a struct. An inherent one may be in any module (3.5); a trait impl must be in the module that declares the generic struct or the one that declares the trait.
 - **Defaults** (8.2), with `struct Pool<T, I = uint32_t>`:
@@ -322,7 +367,7 @@ With `impl<T: Show> Show for Stack<T>`, `Stack<Point>` satisfies `Show` and `Sta
 
 A struct's bounds are repeated by whatever names it with a type parameter: `void f<T>(Sorted<T> *p)` is an error, `void f<T: ops::Ord>(Sorted<T> *p)` is not, and `impl<T> Sorted<T>` is reported once at its head, not again at `Self` inside it. A body is checked once against its bounds, never per copy.
 
-**Calling a bound's methods.** With `T a` and `const T *p`, `a.m(args)` and `p.m(args)` call method `m` of the bound that declares it; exactly one of `T`'s bounds must declare `m`. On `p`, `m` must be const (3.4). Its type is the trait's declaration with `Self` as `T`; type arguments of its own follow its name as for a method (8.6), `a.apply<double>(half)`, and are checked against its bounds. `->` keeps its C meaning and cannot call it, a bound's static functions cannot be called yet, and an operator trait's methods are reached only through their operators, except `ops::Ord`'s `compare` (8.8). `Tr::m(p)` with `p` a pointer to a `T` is an error; `p.m()` calls the bound's method. A call's result must be used (6.1). A method that is not const, called on a `T`, needs an argument without qualifiers (8.4). In each copy the call calls the function of the impl for the copy's type, its inline copy (7.5), or its own copy for a generic function: with `T: show::Show`, `x.show()` in the copy for `Point` is `geo__Point__show__Show__show(&x)`.
+**Calling a bound's methods.** With `T a` and `const T *p`, `a.m(args)` and `p.m(args)` call method `m` of the bound that declares it; exactly one of `T`'s bounds must declare `m`. On `p`, `m` must be const (3.4). Its type is the trait's declaration with `Self` as `T`; type arguments of its own follow its name as for a method (8.6), `a.apply<double>(half)`, or are inferred from the call's arguments (8.3), `a.apply(half)`, and are checked against its bounds. `->` keeps its C meaning and cannot call it, a bound's static functions cannot be called yet, and an operator trait's methods are reached only through their operators, except `ops::Ord`'s `compare` (8.8). `Tr::m(p)` with `p` a pointer to a `T` is an error; `p.m()` calls the bound's method. A call's result must be used (6.1). A method that is not const, called on a `T`, needs an argument without qualifiers (8.4). In each copy the call calls the function of the impl for the copy's type, its inline copy (7.5), or its own copy for a generic function: with `T: show::Show`, `x.show()` in the copy for `Point` is `geo__Point__show__Show__show(&x)`.
 
 **Trait functions with type parameters.** An impl's function must have as many type parameters as the trait's, with the same set of bounds at each position, and the trait's type once its parameters are read as the impl's. With `trait Mapper { U apply<U>(U (*f)(int)); }` and `trait Picker { U pick<U: ops::Ord>(U a, U b); }`:
 
@@ -333,7 +378,7 @@ A struct's bounds are repeated by whatever names it with a type parameter: `void
 | `U pick<U>(U a, U b) { … }` | an error: the bound `Ord` is missing |
 | `U pick<U: ops::Ord + ops::Eq>(U a, U b) { … }` | an error: the bounds differ |
 
-Such a function is generic: `p.apply<double>(half)` and `Mapper::apply<double>(&p, half)` both call the copy `geo__Point__geo__Mapper__apply__double`.
+Such a function is generic: `p.apply<double>(half)` and `Mapper::apply<double>(&p, half)` both call the copy `geo__Point__geo__Mapper__apply__double`, as do `p.apply(half)` and `Mapper::apply(&p, half)`, which infer `double` (8.3).
 
 ## 8.8 Operator traits
 

@@ -692,7 +692,7 @@ float<4> q = v * model;                  // lane c is dot(v, model[c])
 
 ## 8. Generics
 
-A generic function or struct takes type parameters in angle brackets after its name, and every use names the types it is for. In place of a container written as a macro, or a function that takes `void *` and a size, write it once:
+A generic function or struct takes type parameters in angle brackets after its name, and a use names the types it is for, or, for a call, leaves out those its arguments decide. In place of a container written as a macro, or a function that takes `void *` and a size, write it once:
 
 ```cove
 // box.cove
@@ -721,12 +721,14 @@ T max<T>(T a, T b, inline bool (*less)(T, T)) {
 import box { Stack };
 
 Stack<int> s = {};
-box::push<int>(&s, 7);
-int n = box::top<int>(&s);                                // 7
-const char *word = box::max<const char *>("pear", "apple", less_str);
+box::push(&s, 7);                                        // push<int>
+int n = box::top(&s);                                    // top<int>: 7
+const char *word = box::max("pear", "apple", less_str);  // max<const char *>
 ```
 
 Cove makes one copy of `push` for each type it is used with, `box__push__int` here, and one struct per instance, `struct box__Stack__int`, so `Stack<int>` costs what a hand-written stack of `int` costs. A generic body is checked once, for every type at once: it can copy, assign, take the address of and take the size of a `T`, but not add or compare two of them, which is why `max` takes a `less` function; a bound lifts that, as [Bounds and operators](#bounds-and-operators) shows. A type argument keeps its qualifiers, so `push<const int>(&s, 3)` is an error at the call, since `push` assigns to a `T`. `inline` on `less` gives each function passed there a copy of `max` of its own, `box__max__const_char_ptr__fn__main__less_str` here, so the C compiler can inline it however many functions a module passes; a variable passed there calls the shared copy. The rules are in [spec 8](spec/8-generics.md).
+
+These calls leave out their type arguments, which the arguments decide: `&s` is a `Stack<int> *`, so `T` is `int`, and the call is `box::push<int>(&s, 7)`, the same copy. A constant decides only where nothing else does, so `box::push(&s, 7)` takes its `T` from `&s`, and the constant must then keep its value in the type chosen: with `unsigned int u`, `box::max(u, -1, less_uint)` is an error, while `box::max<unsigned int>(u, -1, less_uint)` converts `-1` to `UINT_MAX` as C does. A call where no argument decides a type parameter, or where two arguments disagree, is an error that shows the call with its type arguments written. The rules are in [spec 8.3](spec/8-generics.md#83-type-arguments).
 
 A trailing type parameter may have a default, which a use that leaves it out takes. A pool whose count is 32 bits unless a use asks for more:
 
