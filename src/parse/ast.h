@@ -906,6 +906,12 @@ struct Expr {
     bool swizzle = false;
 
     /**
+     * Type checking: a product of a matrix by a matrix or a vector that C computes at run time, which the printer may
+     * give a paired form beside its columns (spec 7.17); never one where C wants a constant.
+     */
+    bool pairable = false;
+
+    /**
      * Type checking: the type of each temporary a vector operation or a bound's `compare` stores a value in, by
      * VectorTemporary level; null for a level it does not use (spec 7.11, 8.8).
      */

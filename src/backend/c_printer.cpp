@@ -263,12 +263,100 @@ std::string comma_list(const std::vector<std::string> &texts) {
     return out;
 }
 
+/** The bytes of a pair of columns that the prelude's `cove_x86__` and `cove_avx__` take: SSE2's and AVX's widths. */
+constexpr size_t SSE_PAIR_BYTES = 16;
+constexpr size_t AVX_PAIR_BYTES = 32;
+
+/**
+ * The paired form of `expr`, a product with a matrix on the left (spec 7.17), from its operands' texts `texts`, the
+ * columns form's columns `columns` and the columns form `value`: two columns of the result, or for a vector two of the
+ * left matrix's, share one vector twice a column's width. It goes in the prelude's `cove_x86__` or `cove_avx__` by
+ * that width, beside `value` for the other builds; a pair of 64 bytes, of `double<3>` or `double<4>` columns, keeps
+ * `value` alone.
+ */
+std::string paired_text(const Expr *expr, const std::array<std::string, 2> &texts,
+                        const std::vector<std::string> &columns, const std::string &value) {
+    const SemType *column = expr->lhs->sem->base;
+    BuiltinKind element = column->base->builtin;
+    int rows = stored_lanes(column->lanes);
+    int inner = expr->lhs->sem->lanes;
+    bool by_matrix = is_matrix(expr->rhs);
+    size_t bytes = 2 * static_cast<size_t>(rows) * lane_size(element);
+
+    if (bytes != SSE_PAIR_BYTES && bytes != AVX_PAIR_BYTES) {
+        return value;
+    }
+
+    // `rows` lanes from `low`, then, for two halves, `rows` from `high`, each `step` apart: `0, 1, 0, 1` repeats a
+    // 2-lane column in both halves, `1, 1, 3, 3` spreads lane 1 of each column of a pair over its half.
+    auto shuffle = [&](const std::string &x, const std::string &y, int low, int high, int step, int halves) {
+        std::vector<std::string> lanes;
+
+        for (int half = 0; half < halves; half++) {
+            for (int lane = 0; lane < rows; lane++) {
+                lanes.push_back(std::to_string((half == 0 ? low : high) + lane * step));
+            }
+        }
+
+        return "__builtin_shufflevector(" + x + ", " + y + ", " + comma_list(lanes) + ")";
+    };
+    auto left = [&](int i) { return texts[0] + ".c[" + std::to_string(i) + "]"; };
+    std::string lane_type(builtin_spelling(element));
+    std::string paired;
+
+    if (by_matrix) {
+        // Pair j holds result columns 2j and 2j + 1: the left's column i in both halves times lane i of the right's
+        // columns 2j and 2j + 1, which a union reads as one vector. An odd last column is `columns`' own, in both
+        // halves of the last pair. A union of the pairs and the result's struct gives the result.
+        int count = expr->rhs->sem->lanes;
+        int across = stored_lanes(inner);
+        std::string halves = "((union { " + matrix_spelling(element, count, inner) + " m; " +
+                             vector_spelling(lane_type, 2 * across) + " h[" + std::to_string(count / 2) +
+                             "]; }){ .m = " + texts[1] + " }).h[";
+        std::vector<std::string> pairs;
+
+        for (int j = 0; 2 * j < count; j++) {
+            std::string half = halves + std::to_string(j) + "]";
+            std::string pair;
+
+            for (int i = 0; i < inner && 2 * j + 1 < count; i++) {
+                pair += (i == 0 ? "(" : " + ") + shuffle(left(i), left(i), 0, 0, 1, 2) + " * " +
+                        shuffle(half, half, i, i + across, 0, 2);
+            }
+
+            std::string last = "(" + columns.back() + ")";
+            pairs.push_back(2 * j + 1 < count ? pair + ")" : shuffle(last, last, 0, 0, 1, 2));
+        }
+
+        paired = "((union { " + vector_spelling(lane_type, 2 * rows) + " h[" + std::to_string(pairs.size()) + "]; " +
+                 active_instances().spelled_type(expr->sem) + " m; }){ .h = { " + comma_list(pairs) + " } }).m";
+    } else {
+        // The left's columns 2j and 2j + 1 in one vector times lanes 2j and 2j + 1 of the vector, summed; then the two
+        // halves added, and an odd last column's term after them.
+        std::string sum;
+
+        for (int j = 0; j + 1 < inner; j += 2) {
+            sum += (j == 0 ? "(" : " + ") + shuffle(left(j), left(j + 1), 0, rows, 1, 2) + " * " +
+                   shuffle(texts[1], texts[1], j, j + 1, 0, 2);
+        }
+
+        std::string odd = " + " + left(inner - 1) + " * " + texts[1] + "[" + std::to_string(inner - 1) + "]";
+        paired = shuffle(sum + ")", sum + ")", 0, 0, 1, 1) + " + " + shuffle(sum + ")", sum + ")", rows, 0, 1, 1) +
+                 (inner % 2 == 0 ? "" : odd);
+    }
+
+    std::string gate = bytes == SSE_PAIR_BYTES ? "cove_x86__((" : "cove_avx__((";
+
+    return forward_marks(gate + paired + "), (" + value + "))");
+}
+
 /**
  * A matrix operation (spec 7.17): the assignments to its operands' temporaries, then its value read from the operands'
  * columns. A product's column `k` sums each column `i` of the left matrix times element `i` of the right operand's
  * column `k`, or of the vector; a vector times a matrix sums each row `i` of the matrix times lane `i` of the vector;
  * any other operation joins the operands' column `k` by the operator, a scalar operand standing for every column. A
- * matrix result is a compound literal of its struct.
+ * matrix result is a compound literal of its struct. A product marked `Expr::pairable` passes it, with its paired form,
+ * to the prelude's `cove_x86__` or `cove_avx__` (`paired_text`).
  */
 std::string matrix_text(const Expr *expr) {
     const std::array<const Expr *, 2> operands{expr->lhs, expr->rhs};
@@ -303,8 +391,16 @@ std::string matrix_text(const Expr *expr) {
     for (size_t k = 0; k < count; k++) {
         std::string text;
 
+        auto term = [&](size_t i) { return column(0, i) + " * " + column(1, k) + "[" + std::to_string(i) + "]"; };
+
         for (size_t i = 0; product && i < expr->lhs->sem->lanes; i++) {
-            text += (i == 0 ? "" : " + ") + column(0, i) + " * " + column(1, k) + "[" + std::to_string(i) + "]";
+            text += (i == 0 ? "" : " + ") + term(i);
+        }
+
+        // On optimized x86-64, four columns sum as two halves: as fast, and shorter in latency (spec 7.17).
+        if (product && expr->lhs->sem->lanes == 4) {
+            text = forward_marks("cove_x86__((((" + term(0) + " + " + term(2) + ") + (" + term(1) + " + " + term(3) +
+                                 "))), (" + text + "))");
         }
 
         for (size_t i = 0; by_row && i < expr->lhs->sem->lanes; i++) {
@@ -321,6 +417,10 @@ std::string matrix_text(const Expr *expr) {
     std::string value = is_matrix(expr) ? "(" + active_instances().spelled_type(expr->sem) + "){ { " +
                                               comma_list(columns) + " } }"
                                         : columns.front();
+
+    if (expr->pairable) {
+        value = paired_text(expr, texts, columns, value);
+    }
 
     return line_mark(expr->loc) + "(" + prefix + value + ")";
 }
