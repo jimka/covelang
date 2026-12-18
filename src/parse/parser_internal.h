@@ -242,9 +242,10 @@ private:
     // parse_decl.cpp: generics (spec 8)
     std::vector<TypeParam> parse_type_params();
     std::vector<Type *> parse_type_args();
-    void close_angle();
+    void close_angle(const char *purpose = "to close the type argument list");
     void check_generic_declaration(const Decl &decl, DeclContext ctx) const;
     void reject_impl_param_names(const Decl &decl) const;
+    void reject_type_defaults(const std::vector<TypeParam> &params) const;
     Initializer *parse_initializer();
     Initializer *parse_initializer_list();
     std::vector<Designator> parse_designators();

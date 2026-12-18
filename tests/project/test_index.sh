@@ -172,6 +172,11 @@ prints "$expected" index
 test -s build/debug/c/cove-c-headers.cache
 prints "$expected" index
 
+# A struct named in a type parameter's default, in another module, is a use of it (spec 8.2).
+printf 'import geo;\n\nstruct Holder<T, P = geo::Point *> { T v; P p; }\n' >source/holder.cove
+index source/holder.cove | grep -qxF 'use|source/holder.cove|3|27|5|struct|source/geo.cove|2|8|||'
+rm source/holder.cove
+
 # A type error: status 1, and the index is still printed.
 sed -i 's/    return total - 36;/    return total - 36 + p.nosuch;/' source/main.cove
 fails "has no member named 'nosuch'" "$COVE" check --index

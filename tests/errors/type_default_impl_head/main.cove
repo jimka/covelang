@@ -1,0 +1,3 @@
+struct Pair<A, B = int> { A first; B second; }
+impl<A> Pair<A> { }
+int main(void) { return 0; }

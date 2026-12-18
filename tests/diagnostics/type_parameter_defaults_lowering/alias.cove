@@ -1,0 +1,3 @@
+typedef Missing Far;
+
+struct Point { int x; }

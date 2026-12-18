@@ -1,0 +1,23 @@
+struct Pair<A, B = int> { A first; B second; }
+struct Map<K, V, H = int> { K key; V value; H hash; }
+
+impl<A, B> Pair<A, B> {
+    static Self new() {
+        Self p = {};
+
+        return p;
+    }
+}
+
+size_t width<T, I = int>() { return sizeof(T) + sizeof(I); }
+
+int main(void) {
+    Pair p;
+    Map<int> m;
+    Pair<int, int, int> q;
+    Pair<int, int, int>::new();
+    Pair::new();
+    width<char, int, int>();
+
+    return 0;
+}

@@ -1,0 +1,24 @@
+import c "stdint.h";
+
+struct Pool<T, I = uint32_t> { T *items; I count; }
+
+impl<T, I> Pool<T, I> {
+    Pool<T> *narrow() { return self; }
+}
+
+void take(Pool<int, uint64_t> **p) { (void)p; }
+
+int main(void) {
+    Pool<int> small = {};
+    Pool<int, uint32_t> *same = &small;
+    Pool<int, uint64_t> *wide = &small;
+    Pool<int> *back = wide;
+    const Pool<int> *read = &small;
+    Pool<char> *other = &small;
+    void *any = wide;
+    Pool<int, uint64_t> *cast = (Pool<int, uint64_t> *)any;
+    Pool<int> *two = &small;
+    take(&two);
+    (void)same; (void)back; (void)read; (void)other; (void)cast;
+    return 0;
+}

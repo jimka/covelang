@@ -1,0 +1,7 @@
+main.cove:18:9: error: 'f' for 'struct Pair<char, int>' must give its type parameters the defaults of the generic impl's 'f' (spec 8.6)
+main.cove:5:17: error: 'struct Point' does not satisfy the bound 'Ord' of type parameter 'K' of 'Keyed' (spec 8.7)
+main.cove:6:17: error: 'void' cannot be a type argument: it is void (spec 8.3)
+main.cove:21:14: error: 'struct Point' does not satisfy the bound 'Ord' of type parameter 'K' of 'pick' (spec 8.7)
+main.cove:24:5: error: 'struct Point' does not satisfy the bound 'Ord' of type parameter 'K' of 'Keyed' (spec 8.7)
+main.cove:25:5: error: 'struct Point' does not satisfy the bound 'Ord' of type parameter 'K' of 'pick' (spec 8.7)
+main.cove:27:15: error: 'get' takes 1 to 2 type arguments, but 0 were given (spec 8.6)

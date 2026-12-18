@@ -10,5 +10,12 @@ impl<T> Vec2 { float x2() { return self.x; } }
 impl<T> Show for Box<T> { void show() {} }
 impl Box<int[2]> { void f() {} }
 impl other::Named for other::Bag<int> { int name() { return 1; } }
+impl Box<uint32> { }
+impl Box<struct Nope *> { }
+typedef Box<Loopy *> Loopy;
+impl Box<Loopy> { }
+impl Box<struct Box *> { }
+typedef float Lanes5 [[gnu::vector_size(20)]];
+impl Box<Lanes5> { }
 
 int main() { return 0; }

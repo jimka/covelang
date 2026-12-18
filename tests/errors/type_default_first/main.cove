@@ -1,0 +1,7 @@
+T make<T = int>() {
+    T x = {};
+
+    return x;
+}
+
+int main(void) { return 0; }

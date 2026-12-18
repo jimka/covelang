@@ -1,0 +1,6 @@
+main.cove:15:5: error: 'Pair' is generic; write its type arguments, as in 'Pair<int>' (spec 8.3)
+main.cove:16:5: error: 'Map' takes 2 to 3 type arguments, but 1 was given (spec 8.3)
+main.cove:17:5: error: 'Pair' takes 1 to 2 type arguments, but 3 were given (spec 8.3)
+main.cove:18:5: error: 'Pair' takes 1 to 2 type arguments, but 3 were given (spec 8.3)
+main.cove:19:5: error: 'new' is generic; write the type arguments of its struct, as in 'Pair<int>::new' (spec 8.6)
+main.cove:20:5: error: 'width' takes 1 to 2 type arguments, but 3 were given (spec 8.3)

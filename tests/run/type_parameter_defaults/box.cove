@@ -1,0 +1,60 @@
+// box: defaults for the trailing type parameters of generic structs, of a file-scope function and of the functions of
+// an inherent and a generic impl (spec 8.2, 8.6).
+import std::types;
+
+/** An integer type that counts a pool's items or holds a link's offset. */
+trait Index {
+    size_t to_size() const;
+    void set_size(size_t n);
+}
+
+impl Index for uint32_t {
+    size_t to_size() const { return *self; }
+
+    void set_size(size_t n) { *self = (uint32_t)n; }
+}
+
+impl Index for uint64_t {
+    size_t to_size() const { return *self; }
+
+    void set_size(size_t n) { *self = n; }
+}
+
+/** Up to four items, counted in an `I`, 32 bits unless a use names another width. */
+struct Pool<T, I: Index = uint32_t> { T items[4]; I count; }
+
+impl<T, I: Index> Pool<T, I> {
+    static Self new() {
+        Self pool = {};
+
+        return pool;
+    }
+
+    void push(T x) {
+        self.items[self.count.to_size()] = x;
+        self.count.set_size(self.count.to_size() + 1);
+    }
+
+    size_t size() const { return self.count.to_size(); }
+
+    /** The size of a `U` and a `V` together, `V` a defaulted type parameter of the generic impl's function. */
+    size_t cell<U, V = uint16_t>() const { return sizeof(U) + sizeof(V); }
+}
+
+/** An offset into a store, in an `I`. */
+struct Ref<T, I: Index = uint32_t> { I offset; }
+
+struct Store { int items[4]; }
+
+impl Store {
+    /** A link to `p`, 1 when it is set; the link's width is a defaulted type parameter of the function. */
+    Ref<T, I> ref<T, I: Index = uint32_t>(const T *p) const {
+        Ref<T, I> r = {};
+        r.offset.set_size(p != nullptr ? 1 : 0);
+
+        return r;
+    }
+}
+
+/** The size of a `T` and an `I` together. */
+size_t width<T, I = uint32_t>() { return sizeof(T) + sizeof(I); }

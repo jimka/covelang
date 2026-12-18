@@ -728,6 +728,20 @@ const char *word = box::max<const char *>("pear", "apple", less_str);
 
 Cove makes one copy of `push` for each type it is used with, `box__push__int` here, and one struct per instance, `struct box__Stack__int`, so `Stack<int>` costs what a hand-written stack of `int` costs. A generic body is checked once, for every type at once: it can copy, assign, take the address of and take the size of a `T`, but not add or compare two of them, which is why `max` takes a `less` function; a bound lifts that, as [Bounds and operators](#bounds-and-operators) shows. A type argument keeps its qualifiers, so `push<const int>(&s, 3)` is an error at the call, since `push` assigns to a `T`. `inline` on `less` gives each function passed there a copy of `max` of its own, `box__max__const_char_ptr__fn__main__less_str` here, so the C compiler can inline it however many functions a module passes; a variable passed there calls the shared copy. The rules are in [spec 8](spec/8-generics.md).
 
+A trailing type parameter may have a default, which a use that leaves it out takes. A pool whose count is 32 bits unless a use asks for more:
+
+```cove
+struct Pool<T, I = uint32_t> {
+    T items[64];
+    I count;
+}
+
+Pool<Item> small;               // Pool<Item, uint32_t>
+Pool<Item, uint64_t> large;
+```
+
+A generic function's trailing type parameters take defaults the same way: with `size_t width<T, I = uint32_t>()`, `width<char>()` is `width<char, uint32_t>()`. The rules are in [spec 8.2](spec/8-generics.md#82-generic-structs).
+
 ### Methods on generic structs
 
 `impl<T> Stack<T>` gives every instance of a generic struct its methods. Its functions are generic too, and may take type parameters of their own, as `map` and `from` do:

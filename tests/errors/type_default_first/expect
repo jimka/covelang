@@ -1,0 +1,1 @@
+the first type parameter takes no default: a generic is always named with at least one type argument (spec 8.2)

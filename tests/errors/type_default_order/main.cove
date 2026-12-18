@@ -1,0 +1,2 @@
+struct P<A, B = int, C> { A a; B b; C c; }
+int main(void) { return 0; }

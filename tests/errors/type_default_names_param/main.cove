@@ -1,0 +1,3 @@
+typedef int T;
+struct Own<T, U = T *> { T v; U w; }
+int main(void) { return 0; }

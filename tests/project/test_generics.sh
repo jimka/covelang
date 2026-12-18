@@ -55,6 +55,15 @@ grep -q '^    typeof(int (\*)(int)) v;$' $types
 grep -q '^    struct tm v;$' $types
 test "$(grep -c 'fn_int_ptr_and_const_int\|fn_int_ptr_const_and_int\|fn_char_ptr_const_to\|to_const_int_end' $types)" = 0
 
+# A use that stops before a type parameter's default names the instance or copy with every argument (spec 8.2, 8.5).
+printf 'import c "stddef.h";\n\nstruct Pool<T, I = unsigned int> { T v; I n; }\nPool<int> p1;\nPool<int, unsigned int> p2;\n\nsize_t w<T, I = unsigned int>() { return sizeof(T) + sizeof(I); }\nsize_t widths() { return w<int>() + w<int, unsigned int>(); }\n' >source/names.cove
+printf 'import std::io;\nimport names;\n\nint main() {\n    io::printf("%%zu\\n", names::widths());\n\n    return 0;\n}\n' >source/main.cove
+prints 16 "$COVE" run
+test "$(grep -c '^struct names__Pool__int__unsigned_int {' $types)" = 1
+test "$(grep -c 'names__Pool__int {' $types)" = 0
+test "$(grep -c 'names__w__int__unsigned_int(.*) {$' build/debug/c/names.c)" = 1
+test "$(grep -c 'names__w__int(' build/debug/c/names.c)" = 0
+
 # [[export]] on a generic sets the prefix of its copies' and instances' C names; the copies stay static (spec 3.6, 8.5).
 printf 'struct [[export("vec")]] Vec<T> { T x; }\n[[export("ident")]] T id<T>(T x) { return x; }\n' >source/names.cove
 printf 'import std::io;\nimport names;\n\nint main() {\n    names::Vec<int> v = { names::id<int>(3) };\n    io::printf("%%d\\n", v.x);\n\n    return 0;\n}\n' >source/main.cove
