@@ -1,0 +1,56 @@
+// indentation: block levels, labels, and continuation lines that keep their alignment
+import std::libc::io;
+
+struct Point {
+    int x;
+    int y;
+};
+
+enum Color {
+    RED, GREEN,
+    BLUE,
+};
+
+trait Area {
+    int area() const;
+}
+
+impl Area for Point {
+    int area() const { return self.x * self.y; }
+}
+
+int add(int a, int b)
+{
+    return a + b;
+}
+
+int main(void) {
+    int x;
+    x = add(1,
+            2);
+    int t[] = {
+        1,
+    };
+    if (x) {
+    }
+    else {
+        x = 2;
+    }
+    x = 3;
+    x++; x--;
+    switch (x) {
+    case 1: {
+        x = 4;
+        break;
+    }
+    case 2:
+        x = 5;
+        break;
+    default:
+        break;
+    }
+    goto done;
+    done:
+    io::printf("%d\n", x + t[0]);
+    return 0;
+}

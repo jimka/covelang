@@ -1,0 +1,1 @@
+main.cove:14:10: warning: cove fmt adds no braces around this body, as preprocessor lines stand inside it; add them in every branch by hand

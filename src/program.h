@@ -79,6 +79,38 @@ struct CHeaderLine {
     const Module *module = nullptr;
 };
 
+/** What cove fmt (src/format/format.cpp) cannot tell from a token's spelling; set by the parser. */
+enum class TokenRole : uint8_t {
+    Other,      // the spelling and the tokens beside it decide
+    Prefix,     // a prefix operator: & * + - ++ -- ! ~ (C23 6.5.3)
+    Pointer,    // the * of a declarator or a type name
+    CastClose,  // the ) of a cast, or of a compound literal's type
+    Angle,      // a <, > or >> of type parameters, type arguments or a lane count
+    Tight,      // the : of x[a:b], the , of float<3,4>
+    Spaced,     // the : of ?:, of a bit-field and of an enum's fixed type, the ( of a parenthesized declarator or a
+                // return type list
+    Block,      // the { of a compound statement, or of a struct, union, enum, impl or trait body
+    Verbatim,   // read as C's preprocessor reads it: a macro argument C looks nothing up in, an attribute's argument,
+                // a type macro call's argument
+};
+
+/** The unbraced body of `if`, `else`, `for`, `while` or `do` that starts at a token, which cove fmt braces. */
+enum class BodyStart : uint8_t {
+    None,
+    Then,   // of `if`: an `else` after it joins its `}`
+    Do,     // of `do`: the `while` after it joins its `}`
+    Other,  // of `else`, `for` or `while`
+    Conditional,  // of any of them, with conditional lines of the preprocessor inside, which cove fmt does not brace
+};
+
+/** What the parser found about one token of Module::tokens, for cove fmt. */
+struct TokenMark {
+    TokenRole role = TokenRole::Other;
+    BodyStart body = BodyStart::None;
+    bool item_start = false;   // the first token of a declaration, statement, member, enumerator, or impl or trait item
+    uint8_t braces_after = 0;  // how many unbraced bodies end at this token
+};
+
 /** One `.cove` file and everything the pipeline derives from it. Modules are owned by Program and never move. */
 struct Module {
     int index = 0;
@@ -101,6 +133,9 @@ struct Module {
 
     /** Tokens after the import section. */
     std::vector<Token> tokens;
+
+    /** One per token of `tokens`, filled by the parser (Parser::mark); sized by the module's first Parser. */
+    std::vector<TokenMark> token_marks;
 
     /** Its index in Program::build_order: the import cycle it belongs to, or itself; set by finish_graph. */
     size_t component = 0;
@@ -336,6 +371,9 @@ struct Program {
 
     /** Whether `cove check --index` wrote the program's index; set by generate_c. */
     bool indexed = false;
+
+    /** Whether `cove fmt` parsed the program without an error and went on to format it; set by generate_c. */
+    bool formatted = false;
 
     /** The trait impls the bounds of each module's code found (Checker::satisfies), which unused imports reads. */
     std::unordered_map<const Module *, std::unordered_set<const ImplInfo *>> bound_impls;

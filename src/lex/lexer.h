@@ -48,6 +48,9 @@ bool contains(const std::array<std::string_view, N> &list, std::string_view word
 /** True if `word` is a C23 or Cove keyword. */
 bool is_keyword(std::string_view word);
 
+/** The length of the punctuator the lexer takes at the start of `text`, 0 when none starts it. */
+size_t punct_length(std::string_view text);
+
 /** Every C23 and Cove keyword, for the editor index's keyword lines. */
 std::span<const std::string_view> keywords();
 

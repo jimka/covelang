@@ -58,6 +58,17 @@ bool is_valid_module_segment(const std::string &segment) {
            std::all_of(segment.begin(), segment.end(), ident_char);
 }
 
+/** Why the module path `segments` cannot name a module of the source root, or "" when it can (spec 2.6, 3.6). */
+std::string path_problem(const std::vector<std::string> &segments) {
+    auto invalid = std::ranges::find_if_not(segments, is_valid_module_segment);
+
+    if (invalid != segments.end()) {
+        return "'" + *invalid + "' is not a valid module name segment";
+    }
+
+    return segments.front() == STD_SEGMENT ? "the name 'std' is reserved for system modules" : "";
+}
+
 /**
  * The file of the module at `stem` (`net/http`) in `dir`: its target file for the architecture `arch`
  * (`net/http.x86_64.cove`) if that exists, else `net/http.cove`, which may not exist either (spec 2.7).
@@ -280,6 +291,31 @@ public:
         return (!tests || find_or_add(runner) != nullptr) && load_imports();
     }
 
+    /**
+     * Load the module of each of `paths` that can be one of the source root's, by module search, so that a module's
+     * target file stands for it (spec 2.7), and what they import, transitively.
+     */
+    bool load_modules(const std::set<std::vector<std::string>> &paths) {
+        for (const std::vector<std::string> &path : paths) {
+            Import import;
+            import.path = path;
+
+            if (path_problem(path).empty() && find_or_add(import) == nullptr) {
+                return false;
+            }
+        }
+
+        if (_program.modules.empty()) {
+            error_general("no module in '" + _dirs.front().string() + "'");
+
+            return false;
+        }
+
+        _program.entry = _program.modules.front().get();
+
+        return load_imports();
+    }
+
 private:
     /** Add a file of the source root as a module, named by its path; null after reporting why it cannot be one. */
     Module *add_entry(const fs::path &file) {
@@ -320,22 +356,15 @@ private:
 
         for (const fs::path &part : rel) {
             segments.push_back(part.string());
-
-            if (!is_valid_module_segment(segments.back())) {
-                error_general("'" + file.string() + "' cannot be a module: '" + segments.back() +
-                              "' is not a valid module name segment");
-
-                return false;
-            }
         }
 
-        if (segments.front() == STD_SEGMENT) {
-            error_general("'" + file.string() + "' cannot be a module: the name 'std' is reserved for system modules");
+        std::string problem = path_problem(segments);
 
-            return false;
+        if (!problem.empty()) {
+            error_general("'" + file.string() + "' cannot be a module: " + problem);
         }
 
-        return true;
+        return problem.empty();
     }
 
     Module *add_module(const std::vector<std::string> &segments, const fs::path &file, bool in_source_root) {
@@ -773,6 +802,52 @@ bool load_files(const std::vector<std::string> &files, const std::string &root,
     finish_graph(program);
 
     return true;
+}
+
+bool load_source_root(const std::string &root, const std::vector<std::string> &library_dirs, Program &program) {
+    std::vector<fs::path> dirs = search_dirs(root, library_dirs, program);
+
+    if (!ModuleLoader(program, dirs).load_modules(module_candidates({dirs.front()}, program.target_arch))) {
+        return false;
+    }
+
+    finish_graph(program);
+
+    return true;
+}
+
+std::string why_unread(const Program &program, const std::string &file) {
+    const std::string &root = program.search_dirs.front();
+    fs::path rel = fs::weakly_canonical(file).lexically_relative(fs::weakly_canonical(root));
+    std::vector<std::string> segments;
+
+    if (rel.empty() || *rel.begin() == "..") {
+        return "it is not under the source root '" + root + "'";
+    }
+
+    if (rel.extension() != SOURCE_EXTENSION) {
+        return "it is not a '" + std::string(SOURCE_EXTENSION) + "' file";
+    }
+
+    rel.replace_extension();
+
+    // A source root module's other file is its generic or another target's file (spec 2.7): `fast.cove` or
+    // `fast.riscv64.cove`; a module of another directory, such as std's, is not one of them.
+    for (const fs::path &name : {rel, fs::path(rel).replace_extension()}) {
+        std::string module_name = join_path(std::vector<std::string>(name.begin(), name.end()), "::");
+
+        for (const auto &module : program.modules) {
+            if (module->in_source_root && module->name == module_name) {
+                return "module '" + module_name + "' of this run is '" + module->file->path + "' (spec 2.7)";
+            }
+        }
+    }
+
+    for (const fs::path &part : rel) {
+        segments.push_back(part.string());
+    }
+
+    return path_problem(segments);
 }
 
 std::map<std::string, Importable> importable_modules(const Program &program) {

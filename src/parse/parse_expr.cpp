@@ -125,6 +125,7 @@ Expr *Parser::parse_conditional() {
     }
 
     expr->lhs = parse_expression();
+    mark(_pos, TokenRole::Spaced);
     expect(":", "in conditional expression");
     expr->rhs = parse_conditional();
 
@@ -185,6 +186,7 @@ Expr *Parser::parse_cast() {
         fail_here(std::string(RETURN_LIST_PLACEMENT));
     }
 
+    mark(_pos, TokenRole::CastClose);
     expect(")", "after the type name");
 
     if (at("{")) {
@@ -203,6 +205,7 @@ Expr *Parser::parse_cast() {
 }
 
 Expr *Parser::parse_compound_literal(Type *type, const Loc &loc) {
+    mark(_pos - 1, TokenRole::CastClose);  // the `)` of the type, which the `{` follows
     Expr *literal = _ast.make<Expr>(ExprKind::CompoundLiteral, loc);
     literal->type = type;
     literal->init = parse_initializer_list();
@@ -214,6 +217,7 @@ Expr *Parser::parse_unary() {
     bool increment = at("++") || at("--");
 
     if (increment || (peek().kind == TokenKind::Punct && contains(PREFIX_OPERATORS, peek().text))) {
+        mark(_pos, TokenRole::Prefix);
         const Token &op = advance();
         Expr *expr = _ast.make<Expr>(ExprKind::Unary, op.loc);
         expr->op = std::string(op.text);
@@ -300,6 +304,7 @@ Expr *Parser::parse_postfix_tail(Expr *expr) {
             index->rhs = at(":") ? nullptr : parse_expression();
 
             if (accept(":")) {
+                mark(_pos - 1, TokenRole::Tight);
                 index->op = ":";
                 index->cond = at("]") ? nullptr : parse_expression();
             }
@@ -547,6 +552,7 @@ void Parser::parse_macro_arguments(Expr *call, const CName &macro, const std::ve
 Expr *Parser::parse_macro_argument(const MacroPiece &piece, MacroRole role) {
     if (piece.begin == piece.end || role.kind == MacroRole::Other) {
         Expr *arg = _ast.make<Expr>(ExprKind::MacroTokens, peek().loc);
+        mark_verbatim(piece.begin, piece.end);
         _pos = piece.end;
 
         return arg;

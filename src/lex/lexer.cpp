@@ -121,6 +121,16 @@ bool is_ident_char(char c) {
 
 } // namespace
 
+size_t punct_length(std::string_view text) {
+    for (std::string_view punct : PUNCTUATORS) {
+        if (text.starts_with(punct)) {
+            return punct.size();
+        }
+    }
+
+    return 0;
+}
+
 bool is_keyword(std::string_view word) {
     return contains(KEYWORDS, word);
 }

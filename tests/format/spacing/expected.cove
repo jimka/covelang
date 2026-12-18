@@ -1,0 +1,76 @@
+// spacing: the gaps between the tokens of one line
+import c "str.h";
+import std::ops;
+import std::slice { Slice };
+
+struct Error {
+    int code;
+    int kind;
+};
+
+struct Point {
+    int x;
+    int y;
+};
+
+enum Small : int {
+    ONE,
+};
+
+struct Bits {
+    unsigned m : 3;
+};
+
+int f(int a, int b) {
+    return a + b;
+}
+
+T least<T: ops::Ord>(T a, T b) {
+    return a < b ? a : b;
+}
+
+[[nodiscard]] int g(void) {
+    return 1;
+}
+
+int main(void) {
+    int x = 0;
+    int *p = &x;
+    long y = (long)*p;
+    y = (x) - y;
+    int u = x ? y : 1;
+    struct Error e = (struct Error){ x, 1 };
+    int pair[2] = { 1, 2 };
+    int empty[1] = {};
+    Slice<int> part = pair[0:1];
+    u = f(x, .b = 2);
+    u = sizeof(int) + alignof(long);
+    struct Point pt = { 1, 2 };
+    struct Point *pp = &pt;
+    u = pp->x + pt.y + pair[1];
+    u++;
+    ++u;
+    u = - -u;
+    u = !-u;
+    const char *s = STR(a+b);
+    for (int i = 0; i < 2; i++) {
+        u += i;
+    }
+    for (;;) {
+        break;
+    }
+    switch (u) {
+    case 1:
+        break;
+    default:
+        break;
+    }
+    while (u < x) {
+        u = u << 1;
+    }
+    (void)part;
+    (void)e;
+    (void)s;
+    (void)g();
+    return (u);
+}

@@ -1,0 +1,44 @@
+// braces: one-statement bodies of if, else, for, while and do get braces
+bool busy(void) {
+    return false;
+}
+
+void a(void) {}
+
+void b(void) {}
+
+int main(void) {
+    int x = 1;
+    int y = 0;
+    if (x) { return 1; }
+    if (x) {
+        a();
+    } else {
+        b();
+    }
+    do {
+        x--;
+    } while (x > 0);
+    if (x) {    // why
+        y++;
+    }
+    if (x) { a(); }
+    else if (y) { b(); }
+    while (busy()) { ; }
+    for (int i = 0; i < 2; i++) {
+        for (int j = 0; j < 2; j++) { y++; }
+    }
+    if (x) {
+        if (y) {
+            a();
+        } else {
+            b();
+        }
+    }
+    if (y) {
+        a();
+    }
+    b();
+    do { x++; } while (x < 3);
+    return y;
+}

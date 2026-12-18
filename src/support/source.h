@@ -96,6 +96,9 @@ std::string unreadable_source(const std::string &path, const std::string &name);
  */
 std::unique_ptr<SourceFile> load_source(const std::string &path);
 
+/** A SourceFile of `text` named `path`, its line starts filled; load_source and cove fmt's check build theirs so. */
+std::unique_ptr<SourceFile> make_source(const std::string &path, std::string text);
+
 /** Read the whole file at `path` into `text`; false if it cannot be opened. */
 bool read_file(const std::string &path, std::string &text);
 
