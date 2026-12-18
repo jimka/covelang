@@ -570,11 +570,14 @@ private:
         }
 
         bool missing = params != nullptr && path.type_args.empty();
+        // A name nothing binds has its own error: lookup's for `m::name`, else report_names' once the C compiler is
+        // asked, which says that one C declares is not generic (spec 2.4, 2.5).
+        bool unbound = path.sym == nullptr && path.c_decl == nullptr && path.local == LocalRef{} && !path.left_to_c;
 
         // A call may leave out its function's own type arguments, which its arguments decide (spec 8.3).
         if (missing && !(called && path.sym->kind == SymbolKind::Function)) {
             report_missing_type_args(path);
-        } else if (!missing) {
+        } else if (!missing && !unbound) {
             check_type_arg_count(path, path.spelling(), params, path.type_args.size());
         }
 

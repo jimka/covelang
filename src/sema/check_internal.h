@@ -480,6 +480,8 @@ private:
     void check_call_arguments(Expr *call, const SemType *function, size_t skipped, const Decl *declaration);
     bool place_arguments(Expr *call, size_t skipped, const Decl &declaration);
     bool name_arguments(Expr *call, size_t skipped, const Decl &declaration, std::vector<bool> &passed);
+    static bool check_argument_count(const Expr *call, const SemType &function, size_t skipped,
+                                     const Decl *declaration);
     static void report_argument_count(const Expr *call, size_t least, size_t needed, size_t given, bool at_least);
     const SemType *integer_literal_type(const std::string &text);
     const SemType *float_literal_type(const std::string &text);

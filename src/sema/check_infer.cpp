@@ -137,6 +137,11 @@ bool Checker::infer_type_args(const Expr &call, const SemType *function, const s
         check_expr(arg);
     }
 
+    // A call with too few or too many arguments is reported as one with its type arguments written is (spec 7.6).
+    if (check_argument_count(&call, *pointer->base, skipped, &names)) {
+        return false;
+    }
+
     for (bool late : {false, true}) {
         for (size_t i = 0; i < call.args.size(); i++) {
             const Expr *arg = call.args[i];

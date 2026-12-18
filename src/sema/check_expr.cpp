@@ -488,23 +488,7 @@ void Checker::check_call_arguments(Expr *call, const SemType *function, size_t s
         return;
     }
 
-    // A forwarded va_list stands for the arguments of `...`; check_forwarding reports one passed to a callee without.
-    bool variadic = pointer->base->variadic;
-    bool at_least = variadic && !call->forwards_va;
-    size_t needed = params.size() - skipped;
-    size_t given = args.size() - (call->forwards_va ? 1 : 0);
-    // A parameter with a default may be left out (spec 7.15).
-    size_t least = declaration == nullptr ? needed : static_cast<size_t>(std::ranges::count(
-        declaration->type->params | std::views::drop(skipped), nullptr, &Param::default_value));
-    // The parser reported a named argument not finished, and its call is not counted; a call with a named argument
-    // that is too short has placement name the parameters it leaves out (spec 7.16).
-    bool unfinished = std::ranges::any_of(call->arg_names, [](const ArgName &named) { return !named.finished; });
-    bool miscounted = !unfinished && (variadic || !call->forwards_va) &&
-                      ((given < least && call->arg_names.empty()) || (given > needed && !at_least));
-
-    if (miscounted) {
-        report_argument_count(call, least, needed, given, at_least);
-    }
+    bool miscounted = check_argument_count(call, *pointer->base, skipped, declaration);
 
     // Each written argument's parameter, by position or by name, and the defaults of those left out (spec 7.15, 7.16).
     bool placed = miscounted ? call->arg_names.empty()
@@ -558,6 +542,34 @@ void Checker::check_call_arguments(Expr *call, const SemType *function, size_t s
             convert_value(args[i], params[at], args[i]->loc);
         }
     }
+}
+
+/**
+ * Report a `call` whose number of arguments `function`, the callee's function type, does not take after its first
+ * `skipped` parameters, a default of `declaration` lowering the least (spec 7.6, 7.15). Unchecked with a named argument
+ * not finished, which the parser reported, and with names and too few, whose placement names the parameters left out
+ * (spec 7.16).
+ *
+ * @returns true if it reports an error.
+ */
+bool Checker::check_argument_count(const Expr *call, const SemType &function, size_t skipped,
+                                   const Decl *declaration) {
+    // A forwarded va_list stands for the arguments of `...`; check_forwarding reports one passed to a callee without.
+    bool at_least = function.variadic && !call->forwards_va;
+    size_t needed = function.params.size() - skipped;
+    size_t given = call->args.size() - (call->forwards_va ? 1 : 0);
+    // A parameter with a default may be left out (spec 7.15).
+    size_t least = declaration == nullptr ? needed : static_cast<size_t>(std::ranges::count(
+        declaration->type->params | std::views::drop(skipped), nullptr, &Param::default_value));
+    bool unfinished = std::ranges::any_of(call->arg_names, [](const ArgName &named) { return !named.finished; });
+    bool miscounted = !unfinished && (function.variadic || !call->forwards_va) &&
+                      ((given < least && call->arg_names.empty()) || (given > needed && !at_least));
+
+    if (miscounted) {
+        report_argument_count(call, least, needed, given, at_least);
+    }
+
+    return miscounted;
 }
 
 /**
@@ -2087,17 +2099,20 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
                                : nullptr;
         found = function != nullptr ? MemberLookup{.outcome = MemberLookup::Outcome::Method, .function = function}
                                     : found;
-        std::string hint = found.function != nullptr ? out_of_scope_hint(name, *found.function->impl->module)
-                                                     : " (spec 3.8)";
+        bool missing = found.outcome == MemberLookup::Outcome::NotFound;
 
-        // A call finds no method, as through a pointer below, or one only an impl out of scope defines (spec 3.5).
-        if (called && found.outcome == MemberLookup::Outcome::NotFound) {
-            error(member->member.loc, "'" + describe_type(target) + "' has no method named '" + name + "'" + hint);
-        } else {
-            report_member_lookup(member->member, target, found, member);
+        // One no impl defines, in scope or out, is reported below, as for a type without impls.
+        if (!missing || found.function != nullptr) {
+            // A call finds only a method an impl out of scope defines (spec 3.5).
+            if (called && missing) {
+                error(member->member.loc, "'" + describe_type(target) + "' has no method named '" + name + "'" +
+                                              out_of_scope_hint(name, *found.function->impl->module));
+            } else {
+                report_member_lookup(member->member, target, found, member);
+            }
+
+            return found;
         }
-
-        return found;
     }
 
     if (!is_record(target)) {

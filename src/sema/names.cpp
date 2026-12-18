@@ -138,7 +138,7 @@ void note_imported_declaration(const Module &module, const NamePath &path) {
     }
 }
 
-/** Report one Unknown finding by the C compiler's answer. */
+/** Report one Unknown finding by the C compiler's answer: not declared, or declared by C but given type arguments. */
 void report_unknown(const Program &program, const Module &module, const NameFinding &finding, CAnswer answer,
                     const std::string &problem) {
     const NamePath &path = *finding.path;
@@ -155,6 +155,8 @@ void report_unknown(const Program &program, const Module &module, const NameFind
             note(path.loc(), "'" + name + "' is a C name that module '" + exposing->name + "' exposes: import it " +
                                  "(spec 2.2)");
         }
+    } else if (!path.type_args.empty()) {
+        error(path.loc(), "'" + name + "' is not generic, so it takes no type arguments (spec 8.3)");
     }
 }
 

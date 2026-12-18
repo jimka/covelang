@@ -46,6 +46,7 @@ int main(void) {
     (void)pick(i, .second = l);
     (void)pick3(i, l, w.nosuch);
     (void)pick3(i, l, h);
+    (void)max();
 
     return a;
 }
