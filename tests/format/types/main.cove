@@ -40,6 +40,10 @@ int main(void) {
     void *raw = (T *)x;
     unsigned char< 16 > lanes = {};
     float< 3 , 4 > m = {};
+    atomic(int) n = 0;
+    atomic (int *)q = nullptr;
+    atomic int * r = &n;
+    unsigned bitint (12) bits = (unsigned bitint(12))1;
     (void)less;
     (void)box;
     (void)f;
@@ -48,5 +52,8 @@ int main(void) {
     (void)raw;
     (void)lanes;
     (void)m;
+    (void)q;
+    (void)r;
+    (void)bits;
     return x.show()+y;
 }

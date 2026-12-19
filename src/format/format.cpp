@@ -37,7 +37,7 @@ constexpr uint32_t MAX_LINE = 120;
 
 /** The keywords a `(` follows directly, as a call's does: `sizeof(int)`, `[[export("c_name")]]`. */
 constexpr auto PAREN_KEYWORDS = std::to_array<std::string_view>(
-    {"alignas", "alignof", "export", "sizeof", "static_assert", "typeof", "typeof_unqual", "_Atomic", "_BitInt"});
+    {"alignas", "alignof", "export", "sizeof", "static_assert", "typeof", "typeof_unqual", "atomic", "bitint"});
 
 /** The punctuators no space follows: `f(x`, `a[i`, `p->x`, `!x`. */
 constexpr auto TIGHT_AFTER = std::to_array<std::string_view>({"(", "[", ".", "->", "?.", "::", "...", "!", "~"});
