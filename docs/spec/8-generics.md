@@ -149,7 +149,7 @@ With `T a, b` and `T *p`:
 | `(void)a;` `(T){0}` `*p` `p[1]` `p + 1` `p == q` `c ? a : b` | `T z = 0;`, `int n = a;`, `return 0;` in a function returning `T`, `c ? a : 0` |
 | `max<T>(a, b, less)`, `Stack<T> s;`, `push<T>(&s, a)` | |
 
-A type parameter converts only to and from itself: initializing, assigning, passing, returning or choosing between a `T` and a value of another type is an error, also for a value of `return a, b;` and an element or target of a destructuring (6.2, 6.3): with `(T, int) pair<T>(T x)`, `T e, int n = pair<T>(x);` is allowed and `int a, int n = pair<T>(x);` is an error. Conversions through pointers and in brace lists are left to the C compiler. A structure or union converts only to a compatible one in a body too, with its type arguments as written (7.1): with `Box<T> b`, `Box<int> c = b;` is an error, as the two are compatible only in the copy for `int`.
+A type parameter converts only to and from itself: initializing, assigning, passing, returning or choosing between a `T` and a value of another type is an error, also for a value of `return a, b;` and an element or target of a destructuring (6.2, 6.3): with `(T, int) pair<T>(T x)`, `T e, int n = pair<T>(x);` is allowed and `int a, int n = pair<T>(x);` is an error. Conversions through pointers and in brace lists are left to the C compiler, apart from what a copy needs by spec 7.11 and 7.17 (below). A structure or union converts only to a compatible one in a body too, with its type arguments as written (7.1): with `Box<T> b`, `Box<int> c = b;` is an error, as the two are compatible only in the copy for `int`.
 
 **What a body needs of its arguments.** A type argument keeps its qualifiers (8.3), so in a copy `T` is its argument as given, `const int` included. Checking a body once also records what its copies need of each argument where C rejects a qualified one:
 
@@ -157,6 +157,7 @@ A type parameter converts only to and from itself: initializing, assigning, pass
 | --- | --- |
 | `a = b`, `*p = b`, `p[i] = b`, `s = t` with `Box<T> s, t`: an assignment to a value holding a `T` by value, not under `const` | modifiable: not `const`, nor a struct or union with a `const` member at any depth |
 | `free(p)`, `memcpy(p, q, n)`, `void *v = p;`, `return p;` in a function returning `void *`: a `T *` converted to a pointer to another type | no qualifier that type's pointee lacks, `atomic` apart, which C converts to `void *` and reports as incompatible pointer types for any other pointee: `void *` takes none, `const void *` takes `const` |
+| `float *f = p;`, `T *q = f;` with `float *f`, `void **v = &p;`, `float<3> *w = p;`: a conversion as if by assignment whose types hold a type parameter behind a pointer | an argument with which the conversion keeps spec 7.11's and 7.17's rules: a vector converts only to a vector of its lane count, a matrix only to and from its own type, and to and from `void *` one level deep |
 | `a.show()` with `show` not const on a receiver that is an lvalue, `a.swap_with(&b)` with a `Self *other` parameter (8.7) | no qualifier: the impl's `Self` is the type without qualifiers |
 
 Reading, initializing (`T c = a;`), taking the address, passing and returning need nothing, and an explicit cast converts with C's meaning and needs nothing. Each use of a generic whose type arguments hold no type parameter, wherever it is written, is checked against the copies it makes, as 8.5 prints them: through the function that hides a generic impl's function (8.6) and the impls that bound calls and operators call (8.7, 8.8). A need its argument breaks is an error at the use, with a note for each use on the way and one at the line with the need. With `ro`, a `Slice<const int>` of a `Slice<T>` whose `sort` calls `sort::sort<T>`, `ro.sort()` reports, `<std>` standing for the library's directory and `…` for a line and column in it:
@@ -169,13 +170,16 @@ main.cove:5:44: note: through 'std::sort::sort<const int>', used here
 <std>/std/sort.cove:…: note: 'std::sort::_swap<const int>' assigns here
 ```
 
-With `T first<T>(const T *p) { return *p; }`, `void peek<T>(T *p) { const void *q = p; (void)q; }`, `void copy_box<T>(Box<T> *a, const Box<T> *b) { *a = *b; }` and `struct C { const int k; }`:
+With `T first<T>(const T *p) { return *p; }`, `void peek<T>(T *p) { const void *q = p; (void)q; }`, `void copy_box<T>(Box<T> *a, const Box<T> *b) { *a = *b; }`, `void zero<T>(T *p) { float *f = p; *f = 0; }`, `void narrow<T>(T *p) { float<3> *q = p; (void)q; }` and `struct C { const int k; }`:
 
 | Use | Result |
 | --- | --- |
 | `first<const int>(&n)` | allowed: reading needs nothing |
 | `peek<const int>(&n)` | allowed: `const void *` keeps `const` |
 | `copy_box<C>(&d, &e)` | an error: `struct C` has a `const` member |
+| `zero<float>(&x)` | allowed: a `float *` to a `float *` |
+| `zero<float<4,4>>(&m)` | an error: `'main::zero<float<4,4>>' cannot be copied: it converts a 'float<4,4> *' to a 'float *', and a matrix converts only to and from its own type (spec 7.17)` |
+| `narrow<float<4>>(&v)` | an error: `… it converts a 'float<4> *' to a 'float<3> *', and a vector converts only to a vector of its lane count (spec 7.11)` |
 
 A bound adds what its trait declares: its methods (8.7) and, for an operator trait, its operators (8.8).
 
