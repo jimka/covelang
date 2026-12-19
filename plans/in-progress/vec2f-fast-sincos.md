@@ -293,3 +293,101 @@ Ratios of a call for step 8: a `Vec2f` call against a `Vec4f` call is 2.92 – 3
 [^trait-cost]: The trait states what holds for every impl; a figure that holds only for `Vec4f` reads as a promise for `Vec2f` too, which hover shows on `Vec2f`'s `sin` and, after this plan, `sin_fast`. A `Vec2f` call costs 0.79 – 0.81 of a `Vec4f` call at `-O2` and 0.89 – 0.94 with AVX2 (`## Addendum: Measurements`), so a `Vec2f` lane costs 1.6 to 1.9 times the trait's per-lane figure. A `Vec3f` call runs the `Vec4f` kernel on a widened vector, so its call costs what a `Vec4f` call does. One sentence in the trait states this for all three; a `Cost:` in each of `Vec2f`'s six functions would say the same in six places.
 
 [^no-row]: `make bench-compare` rows measure std against contenders. No contender has a two-lane fast sine: DirectXMath's `XMVectorSinCosEst` is the four-lane estimate the `Vec4 sincos_fast` row already measures, and glm's `vec2` `sin` calls libm once a lane. The comparison this plan needs is between two of std's own forms, which the probe of step 7 makes. std's own callers of the two-lane kernel, rotation, perspective, `Quatf::from_axis_angle` and slerp, use the accurate forms (`docs/std/math.md`, Fast forms), so no existing row changes.
+
+## Implementation Notes
+
+Branch `feature/vec2f-fast-sincos` from 07bde4ad, the tip of `feature/generic-copy-pointer-shapes`, which follows
+`feature/sincos-fast-double-fit` and changes nothing in `lib/`. The plan's line numbers are stale there; every place was
+found by its quoted text. The times plan `sincos-fast-double-fit` left in `sin_fast`'s cost are 0.83 and 0.43 ns, which
+step 8 keeps. No other drift.
+
+### Size
+
+`lib/std/math.cove`: 1,307 to 1,327 code lines (+20, budget +25), 3,485 to 3,510 in all (+25, budget +40), 23 code lines
+added in its diff (budget 30); nothing in `src/`.
+
+### Deviations and choices
+
+- **`sincos_is_sin_and_cos` checks `Vec2f`'s fast forms on 1,000 random vectors, not on its one.** With the plan's check
+  alone and the old forms, the test passed: on its one input the accurate and the fast kernels round to the same values.
+  The loop compares `sin_fast`, `cos_fast` and `sincos_fast`, and fails when any one of them takes the accurate kernel.
+- **The kernel has blank lines around `p`,** as `_sincos_fast_f` does since `cove fmt` laid the file out: a statement of
+  two lines takes them.
+- **Step 7 took more readings than the plan asks.** One of the first 18 pairs read the fast kernel slower, so 400 more
+  pairs were taken at each flag set (below).
+
+### Timing (step 7)
+
+A scratch project with the Addendum's probe, calling `math::_sincos2_f` and `math::_sincos2_fast_f` themselves, through
+`cove run --release`, alone under the lock on the Ryzen 9 7900 under WSL2. ns a call of two angles, each figure the best
+of 41 rounds of 200 passes over 512 vectors. First, three runs of three readings, the median with the lowest and the
+highest:
+
+| Kernel | Independent, `-O2` | Independent, AVX2 | Dependent, `-O2` | Dependent, AVX2 |
+| --- | --- | --- | --- | --- |
+| `_sincos2_f` | 3.030 (2.919 – 3.030) | 1.722 (1.721 – 1.723) | 10.68 | 8.36 (8.05 – 10.06) |
+| `_sincos2_fast_f` | 2.751 (2.751 – 3.308) | 1.497 (1.489 – 1.498) | 10.74 (10.64 – 10.75) | 8.14 |
+| `_sincos_fast_f` on two lanes | 3.552 (3.550 – 3.557) | 1.572 (1.556 – 1.576) | 10.48 (10.48 – 10.49) | 9.19 |
+| `_sincos_f`, a `Vec4f` call per two angles | 1.859 (1.858 – 1.862) | 0.971 (0.952 – 0.978) | – | – |
+| `_sincos_fast_f`, a `Vec4f` call per two angles | 1.702 (1.702 – 1.703) | 0.790 (0.786 – 0.797) | – | – |
+
+Then 400 pairs of readings of the two two-lane kernels at each flag set, 40 in each of ten runs:
+
+| Flags | `_sincos2_f`, median | `_sincos2_fast_f`, median | Gain, median | Gain, 5th to 95th percentile | Medians of the ten runs | Pairs below 5 % |
+| --- | --- | --- | --- | --- | --- | --- |
+| default | 3.03 | 2.75 | 9.2 % | 8.9 to 9.5 % | 9.1 to 9.2 % | 4 of 400 |
+| `x86-64-v3` | 1.72 | 1.50 | 13.1 % | 12.9 to 13.5 % | 13.1 to 13.2 % | 9 of 400 |
+
+The extremes, -14 to 24 % and -8 to 30 %, are pairs whose two readings look taken at different clocks: both kernels show
+the same steps, 1.20 times and 0.96 times their median (3.65 and 3.31, 2.92 and 2.65 at the default flags). The gain is
+above 5 % at both flag sets, so the user's condition to stop does not hold.
+
+A `Vec2f` call against a `Vec4f` call: 0.81 accurate and 0.81 fast at `-O2`, 0.89 and 0.95 with AVX2, stated as 0.8,
+0.8, 0.9 and 0.95.
+
+### Accuracy (step 5)
+
+Over 20,000,000 random pairs, one angle in [-6400, 6400] and one in [-4π, 4π], no result differed from
+`_sincos_fast_f`'s lanes at either flag set. Largest error against `sin` and `cos` in `double`, sine and cosine:
+
+| Range | `-O2` | `-O2 -march=x86-64-v3` |
+| --- | --- | --- |
+| [-6400, 6400] | 1.42e-7, 1.46e-7 | 1.33e-7, 1.35e-7 |
+| [-4π, 4π] | 1.41e-7, 1.50e-7 (1.497e-7) | 1.29e-7, 1.35e-7 |
+
+### Generated code (step 6)
+
+Instructions per function, clang 20, as the plan expected. None touches the stack or calls; at `x86-64-v3` each has one
+`vblendvps`.
+
+| Kernel | `-O2` | `-O2 -march=x86-64-v3` | `-O2 --target=aarch64-linux-gnu` |
+| --- | --- | --- | --- |
+| `_sincos2_f` | 41 | 30 | 48 |
+| `_sincos2_fast_f` | 36 | 27 | 44 |
+
+### Tests
+
+`make test` through the guard, before the audit: 702 passed, 0 failed, 0 skipped. `make docs` builds. The audit's fix
+changed one condition of one test, after which the math tests passed again in debug, `--release`, under UBSan, with
+`-march=x86-64-v2`, `-v3` and `-v4`, and under QEMU for AArch64 and RISC-V 64.
+
+### Audit
+
+Round 1 had one blocking finding, now fixed: the loop in `sincos_is_sin_and_cos` covered `sincos_fast` only, so
+`sin_fast` and `cos_fast` could return the accurate forms unseen. The rule restored is that each of `Vec2f`'s three fast
+forms gives the fast kernel's lanes; only that test reads it, and `lib/` did not change.
+
+The auditor also compared `_sincos2_fast_f` with `_sincos_fast_f` over all 2^32 `float` patterns, with no difference at
+either flag set, and over every `float` from 1e-3 to 6,433 found one angle in 189 million above 1.5e-7, at 1.503e-7,
+which the fast kernels share since plan `sincos-fast-double-fit`.
+
+Round 2, a follow-up on the fix, found nothing blocking and confirmed that the test fails for each form on its own.
+
+- **Answered by the user on 2026-12-20: the cost texts of `sin` and `sin_fast` name what was measured.** The times and
+  the `Vec2f` ratios were those of `sincos` and `sincos_fast`, and the texts said that `sin`, `cos` and `sincos` cost the
+  same. A probe of the public functions over arrays of `Vec2f` and of `Vec4f`, the medians of 18 readings, each the
+  best of 41 rounds, gave a `Vec2f` call's share of a `Vec4f` call, at `-O2` and `x86-64-v3`: `sin` 0.86 and 0.94,
+  `cos` 0.93 and 0.89, `sincos` 0.81 and 0.88, `sin_fast` 0.90 and 0.97, `cos_fast` 0.96 and 0.92, `sincos_fast` 0.81
+  and 0.95. The auditor had measured `sin` at 0.96 to 0.97 with AVX2. On a `Vec4f`, `sin` and `cos` alone took 0.83 to
+  0.97 of `sincos`, and `sin_fast` and `cos_fast` 0.80 to 1.0 of `sincos_fast`. The texts add three lines to
+  `lib/std/math.cove`, 28 in all against the budget of 40.
