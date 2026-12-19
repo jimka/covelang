@@ -731,6 +731,14 @@ impl Cell<int> {
 typedef Cell<int> IntCell;
 typedef Cell<long> LongCell;
 
+impl Cell<char> {
+    static int make() {
+        return 2;
+    }
+}
+
+typedef Cell<char> CharCell;
+
 int main() {
     return 0;
 }
@@ -744,7 +752,7 @@ done
 
 prints 'aliases.cove:16:6: impl File' q impls File aliases.cove
 
-for subject in IntPair::get LongPair::get; do
+for subject in IntPair::get LongPair::get 'struct Pair<int>::get' 'struct Pair<long>::get'; do
     prints 'aliases.cove:27:7: method Pair::get: T get() const' q def "$subject" aliases.cove
 done
 
@@ -760,11 +768,21 @@ prints 'aliases.cove:49:9: impl<T> Box<T>
 aliases.cove:65:6: impl Box<int>
 aliases.cove:71:15: impl Size for Box<int>' q impls IntBox aliases.cove
 
-# A typedef of an instance names the generic's methods, which a call through it reaches, but not its static functions,
-# which `T::f` does not reach (spec 3.4), whether or not the instance has impls of its own.
-for subject in IntCell::make LongCell::make IntCell::Make::build LongCell::Make::build; do
-    fails "cove: error: no declaration named '$subject'" q def "$subject" aliases.cove
+# A typedef of an instance, and the instance spelled as answers spell it, name the generic's static functions too,
+# which `T::f` reaches through the typedef (spec 3.4, 8.6), less those the instance's own impls hide.
+for subject in IntCell::make LongCell::make 'struct Cell<int>::make' 'struct Cell<long>::make'; do
+    prints 'aliases.cove:88:16: function Cell::make: static int make()' q def "$subject" aliases.cove
 done
+
+for subject in IntCell::Make::build LongCell::Make::build; do
+    prints 'aliases.cove:98:16: function Cell::Make::build: static int build()' q def "$subject" aliases.cove
+done
+
+for subject in CharCell::make 'struct Cell<char>::make'; do
+    prints 'aliases.cove:113:16: function struct Cell<char>::make: static int make()' q def "$subject" aliases.cove
+done
+
+prints 'aliases.cove:66:9: method struct Box<int>::get: int get() const' q def 'struct Box<int>::get' aliases.cove
 
 for subject in IntCell::get LongCell::get; do
     prints 'aliases.cove:92:7: method Cell::get: T get() const' q def "$subject" aliases.cove

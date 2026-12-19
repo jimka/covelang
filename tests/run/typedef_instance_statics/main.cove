@@ -1,0 +1,20 @@
+// Static functions of a generic impl through a typedef of an instance (spec 3.4, 8.6): the typedef passes its type
+// arguments, defaults filled in, as `Self` passes its impl's; an impl on the instance hides the generic's.
+import box { Make };
+import names;
+import std::io;
+
+int main(void) {
+    names::PointBox p = names::PointBox::make((names::Point){ 7 });
+    names::IntBox i = names::IntBox::make(1);
+    names::IntBox w = names::IntBox::with<long>(2, 5);
+    names::IntBox inferred = names::IntBox::with(3, 2.5);
+    box::Box<long> l = names::CLongBox::make(4);
+    names::IntBox again = names::IntBoxAgain::make(5);
+    names::IntBox built = names::IntBox::Make::build();
+    names::CharBox c = names::CharBox::make('a');
+    io::printf("%d %d %d %d %ld %d %d %c\n", p.get().x, i.get(), w.get(), inferred.get(), l.get(), again.get(),
+               built.get(), c.get());
+
+    return 0;
+}

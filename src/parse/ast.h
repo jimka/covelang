@@ -92,6 +92,12 @@ struct Qualifier {
 
     /** A C typedef, of a struct or any other type an impl can be on (spec 3.4, 3.7). */
     const CName *c_typedef = nullptr;
+
+    /**
+     * For a generic struct, `Self` in a generic impl or an instance's, or a typedef of an instance: the instance's own
+     * impls, else the generic (spec 8.6).
+     */
+    const Symbol *impls = nullptr;
 };
 
 /** What a question about a macro's expansion says of whether it is a null pointer constant (Expr::null_pointer). */
@@ -152,7 +158,10 @@ struct NamePath {
     /** Parser: the type arguments of a generic struct before `::`, `<int>` in `Stack<int>::new` (spec 8.6). */
     std::vector<Type *> head_type_args;
 
-    /** Type checking: head_type_args lowered, as type_arg_types are. */
+    /**
+     * Type checking: head_type_args lowered, as type_arg_types are; or, for a typedef of an instance before `::`, its
+     * type arguments, which resolution sets (spec 8.6).
+     */
     std::vector<const SemType *> head_type_arg_types;
 
     Loc loc() const;

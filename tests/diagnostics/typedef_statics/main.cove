@@ -1,4 +1,4 @@
-// Static functions through a typedef (spec 3.4, 3.8, 8.6): the calls that are errors.
+// Static functions through a typedef (spec 3.4, 3.8, 8.6): the calls that are errors, and three that are not.
 import shapes;
 import c "stddef.h";
 

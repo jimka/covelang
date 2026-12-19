@@ -612,9 +612,7 @@ Expr *Parser::parse_primary() {
 
         if (generic_head) {
             name->name.head_type_args = parse_type_args();
-            expect("::", "after the type arguments, as in 'Stack<int>::new()'");
-            std::vector<Ident> rest = parse_name_path().segments;
-            name->name.segments.insert(name->name.segments.end(), rest.begin(), rest.end());
+            continue_name_path(name->name);  // at_generic_head saw `::` after the arguments
         }
 
         if ((generic && at("<")) || (name->name.is_qualified() && at_call_type_args(_in_test_file))) {

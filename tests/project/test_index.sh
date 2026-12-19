@@ -1049,6 +1049,10 @@ impl struct tm {
         return self.tm_sec;
     }
 }
+
+int made() {
+    return Shape::make(1).id;
+}
 COVE
 out=$(cd acc && index 2>warnings.txt)
 [[ $(<acc/warnings.txt) == *"'low_value' is not visible here; module 'low' exposes it"* ]]
@@ -1087,7 +1091,7 @@ for line in 'use|source/main.cove|24|5|1|variable|source/main.cove|21|9|int|writ
     'type|source/main.cove|19|12|source/shapes.cove|31|8' \
     'impl|source/shapes.cove|42|1||0|0|source/shapes.cove|38|8' \
     'impl|source/shapes.cove|7|9||0|0|source/shapes.cove|3|8' \
-    'static|source/shapes.cove|17|8|make|source/shapes.cove|26|18|struct Shape (int)' \
+    'static|source/main.cove|45|12|make|source/shapes.cove|26|18|struct Shape (int)' \
     'hidden|source/far.cove|4|12|low' \
     'block|source/shapes.cove|52|8|54|1|generic' \
     'block|source/shapes.cove|7|1|11|1|generic' \

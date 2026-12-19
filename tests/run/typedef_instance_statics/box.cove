@@ -1,0 +1,44 @@
+// A generic struct with a defaulted type parameter, a generic impl, a generic trait impl and an impl on one instance.
+struct Box<T, N = int> {
+    T v;
+    N n;
+}
+
+trait Make {
+    static Self build();
+}
+
+impl<T, N> Box<T, N> {
+    static Box<T, N> make(T v) {
+        Box<T, N> b = { .v = v };
+
+        return b;
+    }
+
+    static Box<T, N> with<U>(T v, U extra) {
+        (void)extra;
+
+        return Self::make(v);
+    }
+
+    T get() const {
+        return self.v;
+    }
+}
+
+impl<T, N> Make for Box<T, N> {
+    static Self build() {
+        Self b = {};
+
+        return b;
+    }
+}
+
+impl Box<char> {
+    static Box<char> make(char v) {
+        Box<char> b = Self::build();
+        b.v = (char)(v + 1);
+
+        return b;
+    }
+}

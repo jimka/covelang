@@ -899,6 +899,13 @@ NamePath Parser::parse_name_path() {
         path.segments.push_back(expect_identifier("a name"));
     }
 
+    continue_name_path(path);
+
+    return path;
+}
+
+/** The segments after `::` that follow `path`, or in a body an empty one for a name not yet typed after it. */
+void Parser::continue_name_path(NamePath &path) {
     while (at("::") && at_identifier(1)) {
         advance();
         path.segments.push_back(expect_identifier("a name"));
@@ -911,8 +918,6 @@ NamePath Parser::parse_name_path() {
         end_line_at_missing();
         path.segments.push_back(Ident{"", colons});
     }
-
-    return path;
 }
 
 bool Parser::at_attribute_start(size_t ahead) const {

@@ -140,13 +140,12 @@ public:
     /**
      * Write the sorted lines: an `impl` line for each impl, with the declaration of the type it is on; an `alias` line
      * at each impl's head and at each of its functions for each typedef that names its type (typedef_names); an
-     * `implements` line for each function of a trait impl, to the trait's declaration of it; a `static` line for each
-     * impl function without `self`, under that declaration, and under each declaration a segment before `::` names
-     * (qualifiers); an `unused` line for each unused import; with them the `alias`, `binding`, `callable`, `cdecl`,
-     * `cname`, `cprivate`, `designates`, `doc`, `export`, `exported`, `exportstmt`, `impl`, `import`, `importentry`,
-     * `importstmt`, `item`, `list`, `macrocall`, `module`, `qualifier`, `span`, `type`, `tag`, `test` and `value` lines
-     * (docs/build/editor-index.md, The editor index). Then the `member` lines of each type a `dot` line numbered, in
-     * the order completion offers them.
+     * `implements` line for each function of a trait impl, to the trait's declaration of it; the `static` lines at each
+     * segment before `::` that names a type (qualifiers); an `unused` line for each unused import; with them the
+     * `alias`, `binding`, `callable`, `cdecl`, `cname`, `cprivate`, `designates`, `doc`, `export`, `exported`,
+     * `exportstmt`, `impl`, `import`, `importentry`, `importstmt`, `item`, `list`, `macrocall`, `module`, `qualifier`,
+     * `span`, `type`, `tag`, `test` and `value` lines (docs/build/editor-index.md, The editor index). Then the `member`
+     * lines of each type a `dot` line numbered, in the order completion offers them.
      */
     void members(const std::vector<UnusedImport> &unused) {
         TypedefNames typedefs = typedef_names();
@@ -160,8 +159,7 @@ public:
             for (const auto &[to, name, shared, own] : typedefs[impl.type]) {
                 // Through a shared_impl_symbol, a generic's or a C tag declaration's, method lookup takes no impl of a
                 // trait the own type implements, no function its own impls define again as the same kind (`is_wanted`,
-                // spec 8.6, 2.4), and `T::f` no static function of a C tag's declaration (resolve_type_path) or of a
-                // generic (spec 3.4).
+                // spec 8.6, 2.4), and `T::f` no static function of a C tag's declaration (resolve_type_path).
                 if (own != nullptr && impl.trait != nullptr &&
                     find_trait_impl(_program.impls, *own, *impl.trait) != nullptr) {
                     continue;
@@ -171,11 +169,9 @@ public:
                 _sorted.push_back("alias\t" + head + alias);
 
                 for (const auto &function : impl.functions | std::views::values) {
-                    const Symbol *hider = own != nullptr ? hiding_function(_program.impls, *own, *function) : nullptr;
-                    bool hidden = hider != nullptr && hider->decl->has_self == function->decl->has_self;
-                    bool unreached = !function->decl->has_self && (shared || impl.type->is_generic());
+                    bool unreached = !function->decl->has_self && shared && !impl.type->is_generic();
 
-                    if (!hidden && !unreached) {
+                    if (!hidden(own, *function) && !unreached) {
                         _sorted.push_back("alias\t" + target_of(function->loc) + alias);
                     }
                 }
@@ -187,10 +183,6 @@ public:
                 if (declared != nullptr) {
                     _sorted.push_back("implements\t" + target_of(function->loc) + '\t' + target_of(declared->name.loc) +
                                       '\n');
-                }
-
-                if (!function->decl->has_self && type != NO_TARGET) {
-                    _sorted.push_back(static_line(type, name, *function));
                 }
             }
         }
@@ -1058,24 +1050,40 @@ private:
         return at;
     }
 
-    /** A `static` line under the declaration at `type` for impl function `function`, named `name`. */
-    static std::string static_line(const std::string &type, const std::string &name, const Symbol &function) {
-        return "static\t" + type + '\t' + name + '\t' + target_of(function.loc) + '\t' +
-               described(function.decl->sem) + '\n';
+    /** A `static` line at `to`, the place of a name written before `::`, for impl function `function`, named `name`. */
+    static std::string static_line(const std::string &to, const std::string &name, const Symbol &function) {
+        return "static\t" + to + '\t' + name + '\t' + target_of(function.loc) + '\t' + described(function.decl->sem) +
+               '\n';
     }
 
     /**
-     * Keep a `static` line at `to`, the declaration a segment before `::` names, for each static function of the impls
-     * of `owner`, the symbol that segment names for resolution (spec 3.4), which completion offers after it.
+     * Keep a `static` line at `to`, the place of a segment before `::`, for each static function of the impls of
+     * `owner`, the symbol that segment names for resolution (spec 3.4), which completion offers after it; for an
+     * instance's own symbol, also those of its generic's impls that its own do not hide, as resolve_type_path searches
+     * them (spec 8.6).
      */
     void statics_at(const std::string &to, const Symbol *owner) {
+        const Symbol *generic = owner != nullptr && owner->type != nullptr
+                                    ? shared_impl_symbol(_program.impls, owner->type)
+                                    : nullptr;
+
         for (const ImplInfo &impl : _program.impls.all) {
             for (const auto &[name, function] : impl.functions) {
-                if (owner != nullptr && impl.type == owner && !function->decl->has_self && to != NO_TARGET) {
+                bool reached = owner != nullptr &&
+                               (impl.type == owner || (impl.type == generic && !hidden(owner, *function)));
+
+                if (reached && !function->decl->has_self) {
                     _sorted.push_back(static_line(to, name, *function));
                 }
             }
         }
+    }
+
+    /** Whether the impls of `own`, if not null, hide `function`: one of its name and kind (spec 8.6). */
+    bool hidden(const Symbol *own, const Symbol &function) const {
+        const Symbol *hider = own != nullptr ? hiding_function(_program.impls, *own, function) : nullptr;
+
+        return hider != nullptr && hider->decl->has_self == function.decl->has_self;
     }
 
     /** The symbol of the type impl `decl` is on, which `Self` names in it; null for an impl collection rejected. */
@@ -1089,7 +1097,8 @@ private:
      * The typedefs that name each type impls can be on, as `T::f` takes them (spec 3.4): every module's own Cove
      * typedefs, by typedef_impls, and the C typedefs its `import c` lines make visible, by impl_type_symbol of their
      * type; each also names its type's shared_impl_symbol, a generic's for an instance and a C tag declaration's for a
-     * definition, whose impls method lookup searches next (own_or_generic_impl), with the own symbol, which hides some.
+     * definition, whose impls method lookup searches next (own_or_generic_impl), with the own symbol, which hides some;
+     * and each instance its own spelling under its generic, at the generic struct's place.
      */
     TypedefNames typedef_names() {
         TypedefNames names;
@@ -1102,6 +1111,15 @@ private:
                 names[shared].emplace(to, name, true, own);
             }
         };
+
+        // An instance's spelling, `struct Pair<int>`, names its generic's impls as its typedefs do (spec 8.6).
+        for (TagInfo &tag : _program.types.tags()) {
+            if (!tag.type_args.empty()) {
+                const SemType *type = _program.types.tag_type(tag);
+                names[tag.sym].emplace(impl_type_place(*tag.sym), describe_type(type), true,
+                                       impl_type_symbol(_program.impls, type));
+            }
+        }
 
         for (const auto &module : _program.modules) {
             for (const auto &[name, sym] : module->scope.symbols) {
@@ -2022,8 +2040,8 @@ private:
 
     /**
      * The segments before a name's last, by what resolution recorded (NamePath::qualifiers): a module, `Self` by what
-     * its impl's head names, a symbol at its declaration, a C typedef at its header place; under the declaration of
-     * `Self` or a typedef, Cove's or C's, the static functions of the impls it names (statics_at).
+     * its impl's head names, a symbol at its declaration, a C typedef at its header place; at the segment's own place,
+     * for a type, the static functions `T::f` reaches there (statics_at).
      */
     void qualifiers(const NamePath &name) {
         for (size_t i = 0; i + 1 < name.segments.size(); i++) {
@@ -2035,22 +2053,24 @@ private:
                 continue;
             }
 
+            std::string at = target_of(ident.loc);
+
             if (i == 0 && name.self_impl != nullptr) {
                 auto [kind, to] = head_target(*name.self_impl);
                 record("use", ident, kind, to);
-                statics_at(to, impl_owner(*name.self_impl));
+                statics_at(at, impl_owner(*name.self_impl));
             } else if (qualifier.sym != nullptr && qualifier.sym->module != nullptr) {
-                std::string to = target_of(declared_at(*qualifier.sym));
                 // typedef_impls only reads the typedef, which resolution's lookups take as mutable.
                 Symbol &sym = const_cast<Symbol &>(*qualifier.sym);
-                record("use", ident, symbol_kind(sym), to);
-                statics_at(to, sym.kind == SymbolKind::Typedef ? typedef_impls(sym, _program.impls, _program.types)
-                                                               : nullptr);
+                record("use", ident, symbol_kind(sym), target_of(declared_at(sym)));
+                statics_at(at, qualifier.impls != nullptr             ? qualifier.impls
+                               : sym.kind == SymbolKind::Typedef ? typedef_impls(sym, _program.impls, _program.types)
+                               : sym.kind == SymbolKind::Tag     ? &sym
+                                                                 : nullptr);
             } else if (qualifier.c_typedef != nullptr) {
                 const SemType *type = qualifier.c_typedef->type;
-                std::string to = c_target(*qualifier.c_typedef);
-                record("use", ident, "type", to);
-                statics_at(to, type != nullptr ? impl_type_symbol(_program.impls, type) : nullptr);
+                record("use", ident, "type", c_target(*qualifier.c_typedef));
+                statics_at(at, type != nullptr ? impl_type_symbol(_program.impls, type) : nullptr);
             }
         }
     }
