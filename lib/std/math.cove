@@ -30,8 +30,9 @@
 // __builtin_shufflevector, one-vector shuffles swizzles. The double set repeats the float set with the lane type
 // changed: Cove has no generics over a lane type (spec 7.11).
 //
-// _sincos_f and _sincos_fast_f port DirectXMath's XMScalarSinCos and XMScalarSinCosEst (github.com/microsoft/
-// DirectXMath, tag oct2024, Inc/DirectXMathMisc.inl) to four lanes. DirectXMath's notice:
+// Quatf::slerp's arc cosine takes the coefficients of DirectXMath's XMScalarACos, and Quatf::to_mat4 and
+// Quatd::to_mat4 the shape of its XMMatrixRotationQuaternion (github.com/microsoft/DirectXMath, tag oct2024,
+// Inc/DirectXMathMisc.inl and Inc/DirectXMathMatrix.inl). DirectXMath's notice:
 //
 // MIT License
 //
@@ -50,13 +51,16 @@
 // COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
 // OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 //
+// _sincos_f's and _sincos2_f's polynomials are Cephes' sinf and cosf, from the Cephes Math Library by Stephen L.
+// Moshier (netlib.org/cephes), whose terms say it may be used freely.
+//
 // slerp_fast is David Eberly's "A Fast and Accurate Estimate for SLERP" (Geometric Tools, 2011), with n = 8 and the
 // correction mu of its table.
-import std::types::vector { Vec2f, Vec3f, Vec4f, Vec4i, Vec2d, Vec3d, Vec4d, Vec4i64 };
+import std::types::vector { Vec2f, Vec3f, Vec4f, Vec4i, Vec8f32, Vec8i32, Vec2d, Vec3d, Vec4d, Vec4i64 };
 import std::types::matrix { Mat2f, Mat3f, Mat4f, Mat2d, Mat3d, Mat4d };
 import std::libc::stdint { INT32_MIN, int64_t };
 import std::libc::assert;
-import std::libc::math { acosf, acos, sin, cos };
+import std::libc::math { acos, sin, cos };
 import std::ops;
 import std::math::simd;
 
@@ -67,12 +71,21 @@ export { Vec2f, Vec3f, Vec4f, Vec2d, Vec3d, Vec4d, Mat2f, Mat3f, Mat4f, Mat2d, M
 
 static constexpr double UNIT_TOLERANCE = 2e-4;          // glam's bound on |axis·axis - 1| for a unit axis
 static constexpr float ROUNDER_F = 12582912.0f;         // 1.5 · 2^23: adding it rounds a float below 2^22 to an integer
-static constexpr float TWO_PI_F = 6.283185307f;         // DirectXMath's XM_2PI
-static constexpr float INV_TWO_PI_F = 0.159154943f;     // DirectXMath's XM_1DIV2PI
-static constexpr float PI_F = 3.141592654f;             // DirectXMath's XM_PI
-static constexpr float HALF_PI_F = 1.570796327f;        // DirectXMath's XM_PIDIV2
-static constexpr float TWO_PI_EXCESS_F = 1.74845553e-7f;    // TWO_PI_F - 2π, rounded: the reduction's second part
-static constexpr float PI_EXCESS_F = 8.74227766e-8f;        // PI_F - π, rounded: the reflection's second part
+static constexpr float TWO_OVER_PI_F = 0.636619772f;    // 2/π
+static constexpr float PIO2_HI_F = 1.57080078125f;    // π/2's head, 3217 / 2048: k times it is exact for |k| < 2^12
+static constexpr float PIO2_LO_F = -4.45445510338e-6f;    // π/2 - PIO2_HI_F, rounded
+// Cephes' sinf and cosf on [-π/4, π/4] (Stephen L. Moshier, Cephes Math Library; may be used freely).
+static constexpr float SIN1_F = -1.6666654611e-1f;          // sinf's r³ term
+static constexpr float SIN2_F = 8.3321608736e-3f;           // sinf's r⁵ term
+static constexpr float SIN3_F = -1.9515295891e-4f;          // sinf's r⁷ term
+static constexpr float COS1_F = 4.166664568298827e-2f;      // cosf's r⁴ term
+static constexpr float COS2_F = -1.388731625493765e-3f;     // cosf's r⁶ term
+static constexpr float COS3_F = 2.443315711809948e-5f;      // cosf's r⁸ term
+// The fast forms' minimax fit on [0, π/4]: sine r + s1 r³ + s2 r⁵, cosine 1 - r²/2 + c1 r⁴ + c2 r⁶.
+static constexpr double FAST_SIN1 = -0.16662833806931746;       // the fast sine's r³ term
+static constexpr double FAST_SIN2 = 0.008152992341813778;       // the fast sine's r⁵ term
+static constexpr double FAST_COS1 = 0.041661278626438716;       // the fast cosine's r⁴ term
+static constexpr double FAST_COS2 = -0.0013652450220911576;     // the fast cosine's r⁶ term
 static constexpr float SLERP_NEAR_F = 1e-3f;            // cglm's: below this sine of the angle, slerp is nlerp
 static constexpr float EBERLY_MU_F = 1.85298109240830f;    // Eberly's correction of the eighth term, his table's n = 8
 
@@ -86,86 +99,126 @@ static constexpr float EBERLY_V_F[8] = {
 };
 
 /**
- * Reduces each lane's angle to [-π/2, π/2] with the same sine: by the nearest multiple of 2π, then reflected about
- * ±π/2 where it lies past them, which flips the cosine's sign. 2π and π each come in two parts, so the reduced angle
- * of an angle in [-4π, 4π] is within float's rounding.
+ * The sine and cosine of each lane: each angle less the nearest multiple of π/2, with π/2 in two parts, then Cephes'
+ * degree-7 sine and degree-8 cosine polynomials on [-π/4, π/4], evaluated as one polynomial over eight lanes, and the
+ * quadrant's swap and signs: at most 9.3e-8 from the true values measured, for angles below 2^12 · π/2 (about 6,400)
+ * in size. Larger angles lose accuracy as `k · PIO2_HI_F` stops being exact, and angles of 2^22 · π/2 or more are not
+ * reduced.
  *
  * Parameters:
- * - `angles`: four angles in radians, each below 2^22 · 2π in size.
- *
- * Returns:
- * - `Vec4f`: the reduced angles.
- * - `Vec4i`: all ones in the lanes that were reflected, whose cosine's sign the caller flips.
- *
- * Cost:
- * Two multiply-adds, four adds or subtractions, a multiply, a compare and six bitwise operations.
- *
- * See: ported from DirectXMath's `XMScalarSinCos`, whose rounding by 1.5 · 2^23 needs no `roundps`; the second parts
- * are this port's.
- */
-inline (Vec4f, Vec4i) _reflect_f(Vec4f angles) {
-    Vec4f quotient = (angles * INV_TWO_PI_F + ROUNDER_F) - ROUNDER_F;
-    Vec4f x = (angles - TWO_PI_F * quotient) + TWO_PI_EXCESS_F * quotient;
-    Vec4f mirrored = __builtin_elementwise_copysign((Vec4f){ PI_F, PI_F, PI_F, PI_F }, x) - x;
-    mirrored = mirrored - __builtin_elementwise_copysign((Vec4f){} + PI_EXCESS_F, x);
-    Vec4i far = __builtin_elementwise_abs(x) > HALF_PI_F;
-
-    return (Vec4f)(((Vec4i)mirrored & far) | ((Vec4i)x & ~far)), far;
-}
-
-/**
- * The sine and cosine of each lane: DirectXMath's degree-11 and degree-10 minimax polynomials, at most 2.0e-7 from
- * the true values for angles in [-4π, 4π] measured. Past them the error grows with the angle's size as float's
- * spacing does, to 3.5e-6 in [-100, 100].
- *
- * Parameters:
- * - `angles`: four angles in radians, each below 2^22 · 2π in size.
+ * - `angles`: four angles in radians, each below 2^12 · π/2 in size for the stated error.
  *
  * Returns:
  * - `Vec4f`: the sine of each lane.
  * - `Vec4f`: the cosine of each lane.
  *
  * Cost:
- * The reduction, then ten multiply-adds and an XOR: 1.2 ns an angle at `-O2` on x86-64 and 0.83 ns with AVX2, four
- * angles a call, where libm's `sinf` and `cosf` take 4.9 ns (`make bench-compare`).
+ * The reduction's multiply-add, two multiplies and three subtractions, three multiplies and four multiply-adds over
+ * eight lanes, five shuffles, two of them the result's halves, and the select: 0.95 ns an angle at `-O2` on x86-64
+ * and 0.49 ns with AVX2, four angles a call, where libm's `sinf` and `cosf` take 4.9 ns (`make bench-compare`).
  *
- * See: ported from DirectXMath's `XMScalarSinCos`.
+ * See: Cephes' `sinf` and `cosf`; the reduction and the select follow `_sincos_d`.
  */
 inline (Vec4f, Vec4f) _sincos_f(Vec4f angles) {
-    Vec4f x, Vec4i flip = _reflect_f(angles);
-    Vec4f x2 = x * x;
-    Vec4f sine = ((-2.3889859e-08f * x2 + 2.7525562e-06f) * x2 - 0.00019840874f) * x2 + 0.0083333310f;
-    sine = ((sine * x2 - 0.16666667f) * x2 + 1.0f) * x;
-    Vec4f cosine = ((-2.6051615e-07f * x2 + 2.4760495e-05f) * x2 - 0.0013888378f) * x2 + 0.041666638f;
-    cosine = (cosine * x2 - 0.5f) * x2 + 1.0f;
+    // The angles twice: the sine in lanes 0 to 3, the cosine in lanes 4 to 7.
+    Vec8f32 a = __builtin_shufflevector(angles, angles, 0, 1, 2, 3, 0, 1, 2, 3);
+    Vec8f32 t = a * TWO_OVER_PI_F + ROUNDER_F;    // k, the nearest integer to a · 2/π, in t's low mantissa bits
+    Vec8f32 k = t - ROUNDER_F;
+    Vec8f32 r = (a - k * PIO2_HI_F) - k * PIO2_LO_F;
+    Vec8f32 z = r * r;
+    Vec8f32 base = __builtin_shufflevector(r, (Vec8f32){ 1, 1, 1, 1, 1, 1, 1, 1 }, 0, 1, 2, 3, 12, 13, 14, 15);
 
-    return sine, (Vec4f)((Vec4i)cosine ^ (flip & INT32_MIN));
+    Vec8f32 high = (Vec8f32){ 0, 0, 0, 0, COS3_F, COS3_F, COS3_F, COS3_F } * z +
+                   (Vec8f32){ SIN3_F, SIN3_F, SIN3_F, SIN3_F, COS2_F, COS2_F, COS2_F, COS2_F };
+
+    Vec8f32 low = (Vec8f32){ SIN2_F, SIN2_F, SIN2_F, SIN2_F, COS1_F, COS1_F, COS1_F, COS1_F } * z +
+                  (Vec8f32){ SIN1_F, SIN1_F, SIN1_F, SIN1_F, -0.5f, -0.5f, -0.5f, -0.5f };
+
+    Vec8f32 v = base + (base * z) * (high * (z * z) + low);
+
+    // Odd quadrants trade sine and cosine; the sine is negative in quadrants 2 and 3, the cosine in 1 and 2.
+    Vec8i32 q = (Vec8i32)t;
+    Vec8i32 swap = (q << 31) >> 31;
+    Vec8i32 sign = ((q + (Vec8i32){ 0, 0, 0, 0, 1, 1, 1, 1 }) & 2) << 30;
+    Vec8f32 other = __builtin_shufflevector(v, v, 4, 5, 6, 7, 0, 1, 2, 3);
+    Vec8f32 out = (Vec8f32)((((Vec8i32)other & swap) | ((Vec8i32)v & ~swap)) ^ sign);
+
+    return __builtin_shufflevector(out, out, 0, 1, 2, 3), __builtin_shufflevector(out, out, 4, 5, 6, 7);
 }
 
 /**
- * The sine and cosine of each lane, estimated: DirectXMath's degree-7 and degree-6 minimax polynomials, at most
- * 1.7e-6 from the true sine and 9.4e-6 from the true cosine for angles in [-2π, 2π] measured.
+ * The sine and cosine of one or two angles: `_sincos_f`'s reduction and polynomials over the four lanes of one
+ * register, the two angles twice, with `_sincos_f`'s results and error.
  *
  * Parameters:
- * - `angles`: four angles in radians, each below 2^22 · 2π in size.
+ * - `angles`: two angles in radians, each below 2^12 · π/2 in size for the stated error.
+ *
+ * Returns:
+ * - `Vec2f`: the sine of each lane.
+ * - `Vec2f`: the cosine of each lane.
+ *
+ * Cost:
+ * `_sincos_f`'s operations over four lanes, one SSE2 or Neon register.
+ *
+ * See: Cephes' `sinf` and `cosf`; the reduction and the select follow `_sincos_d`.
+ */
+inline (Vec2f, Vec2f) _sincos2_f(Vec2f angles) {
+    Vec4f a = __builtin_shufflevector(angles, angles, 0, 1, 0, 1);
+    Vec4f t = a * TWO_OVER_PI_F + ROUNDER_F;
+    Vec4f k = t - ROUNDER_F;
+    Vec4f r = (a - k * PIO2_HI_F) - k * PIO2_LO_F;
+    Vec4f z = r * r;
+    Vec4f base = __builtin_shufflevector(r, (Vec4f){ 1, 1, 1, 1 }, 0, 1, 6, 7);
+    Vec4f high = (Vec4f){ 0, 0, COS3_F, COS3_F } * z + (Vec4f){ SIN3_F, SIN3_F, COS2_F, COS2_F };
+    Vec4f low = (Vec4f){ SIN2_F, SIN2_F, COS1_F, COS1_F } * z + (Vec4f){ SIN1_F, SIN1_F, -0.5f, -0.5f };
+    Vec4f v = base + (base * z) * (high * (z * z) + low);
+    Vec4i q = (Vec4i)t;
+    Vec4i swap = (q << 31) >> 31;
+    Vec4i sign = ((q + (Vec4i){ 0, 0, 1, 1 }) & 2) << 30;
+    Vec4f out = (Vec4f)((((Vec4i)v.zwxy & swap) | ((Vec4i)v & ~swap)) ^ sign);
+
+    return out.xy, out.zw;
+}
+
+/**
+ * The sine and cosine of each lane, estimated: `_sincos_f`'s reduction, then a degree-5 sine and degree-6 cosine
+ * polynomial fit on [-π/4, π/4] for this file: at most 1.01e-6 from the true values measured, over `_sincos_f`'s
+ * range.
+ *
+ * Parameters:
+ * - `angles`: four angles in radians, each below 2^12 · π/2 in size for the stated error.
  *
  * Returns:
  * - `Vec4f`: the sine of each lane.
  * - `Vec4f`: the cosine of each lane.
  *
  * Cost:
- * The reduction, then six multiply-adds and an XOR: 0.90 ns an angle at `-O2` on x86-64 and 0.59 ns with AVX2, four
- * angles a call (`make bench-compare`).
- *
- * See: ported from DirectXMath's `XMScalarSinCosEst`.
+ * `_sincos_f`'s with two multiplies and three multiply-adds over eight lanes in place of three and four: 0.86 ns an
+ * angle at `-O2` on x86-64 and 0.42 ns with AVX2, four angles a call (`make bench-compare`).
  */
 inline (Vec4f, Vec4f) _sincos_fast_f(Vec4f angles) {
-    Vec4f x, Vec4i flip = _reflect_f(angles);
-    Vec4f x2 = x * x;
-    Vec4f sine = (((-0.00018524670f * x2 + 0.0083139502f) * x2 - 0.16665852f) * x2 + 1.0f) * x;
-    Vec4f cosine = ((-0.0012712436f * x2 + 0.041493919f) * x2 - 0.49992746f) * x2 + 1.0f;
+    Vec8f32 a = __builtin_shufflevector(angles, angles, 0, 1, 2, 3, 0, 1, 2, 3);
+    Vec8f32 t = a * TWO_OVER_PI_F + ROUNDER_F;
+    Vec8f32 k = t - ROUNDER_F;
+    Vec8f32 r = (a - k * PIO2_HI_F) - k * PIO2_LO_F;
+    Vec8f32 z = r * r;
+    Vec8f32 base = __builtin_shufflevector(r, (Vec8f32){ 1, 1, 1, 1, 1, 1, 1, 1 }, 0, 1, 2, 3, 12, 13, 14, 15);
+    float s1 = (float)FAST_SIN1;
+    float s2 = (float)FAST_SIN2;
+    float c1 = (float)FAST_COS1;
+    float c2 = (float)FAST_COS2;
 
-    return sine, (Vec4f)((Vec4i)cosine ^ (flip & INT32_MIN));
+    Vec8f32 p = ((Vec8f32){ 0, 0, 0, 0, c2, c2, c2, c2 } * z + (Vec8f32){ s2, s2, s2, s2, c1, c1, c1, c1 }) * z +
+                (Vec8f32){ s1, s1, s1, s1, -0.5f, -0.5f, -0.5f, -0.5f };
+
+    Vec8f32 v = base + (base * z) * p;
+    Vec8i32 q = (Vec8i32)t;
+    Vec8i32 swap = (q << 31) >> 31;
+    Vec8i32 sign = ((q + (Vec8i32){ 0, 0, 0, 0, 1, 1, 1, 1 }) & 2) << 30;
+    Vec8f32 other = __builtin_shufflevector(v, v, 4, 5, 6, 7, 0, 1, 2, 3);
+    Vec8f32 out = (Vec8f32)((((Vec8i32)other & swap) | ((Vec8i32)v & ~swap)) ^ sign);
+
+    return __builtin_shufflevector(out, out, 0, 1, 2, 3), __builtin_shufflevector(out, out, 4, 5, 6, 7);
 }
 
 /**
@@ -376,15 +429,15 @@ trait FloatVector {
     Self round() const;
 
     /**
-     * The sine of each lane, in radians: at most 2.0e-7 from the true value for angles in [-4π, 4π] measured, the
-     * error growing past them with the angle's size as float's spacing does, on every target.
+     * The sine of each lane, in radians: at most 1e-7 from the true value for angles up to about 6,400 in size,
+     * 9.3e-8 measured, on every target. Larger angles lose accuracy, and angles of 2^22 · π/2 or more are not reduced.
      *
      * Returns:
      * - `Self`: each lane's sine.
      *
      * Cost:
-     * A reduction to [-π/2, π/2] and a degree-11 polynomial for up to four lanes, with the cosine's degree-10 one,
-     * which the compiler drops: at most `sincos`'s 1.2 ns a lane at `-O2` on x86-64, 0.83 ns with AVX2.
+     * A reduction by π/2 and one packed polynomial for the sine and the cosine together, Cephes' of degree 7 and 8,
+     * so `sin`, `cos` and `sincos` cost the same: 0.95 ns a lane at `-O2` on x86-64, 0.49 ns with AVX2.
      */
     Self sin() const;
 
@@ -412,21 +465,21 @@ trait FloatVector {
     (Self, Self) sincos() const;
 
     /**
-     * The sine of each lane, estimated by a degree-7 polynomial: at most 1.7e-6 from the true value for angles in
-     * [-2π, 2π] measured, for about two thirds of `sin`'s time.
+     * The sine of each lane, estimated by a degree-5 polynomial: at most 1.01e-6 from the true value for `sin`'s
+     * angles measured.
      *
      * Returns:
      * - `Self`: each lane's sine.
      *
      * Cost:
-     * A reduction to [-π/2, π/2] and a degree-7 polynomial: at most `sincos_fast`'s 0.90 ns a lane at `-O2` on
-     * x86-64, 0.59 ns with AVX2.
+     * `sin`'s reduction and one packed polynomial for the sine and the cosine, of degree 5 and 6: 0.86 ns a lane at
+     * `-O2` on x86-64, 0.42 ns with AVX2.
      */
     Self sin_fast() const;
 
     /**
-     * The cosine of each lane, estimated by a degree-6 polynomial: at most 9.4e-6 from the true value for angles in
-     * [-2π, 2π] measured, for about two thirds of `cos`'s time.
+     * The cosine of each lane, estimated by a degree-6 polynomial: at most 1.01e-6 from the true value for `cos`'s
+     * angles measured.
      *
      * Returns:
      * - `Self`: each lane's cosine.
@@ -513,39 +566,49 @@ impl FloatVector for Vec2f {
     }
 
     inline Vec2f sin() const {
-        Vec4f s, _ = _sincos_f((Vec4f){ *self, 0, 0 });
+        Vec2f s, _ = _sincos2_f(*self);
 
-        return s.xy;
+        return s;
     }
 
     inline Vec2f cos() const {
-        _, Vec4f c = _sincos_f((Vec4f){ *self, 0, 0 });
+        _, Vec2f c = _sincos2_f(*self);
 
-        return c.xy;
+        return c;
     }
 
     inline (Vec2f, Vec2f) sincos() const {
-        Vec4f s, Vec4f c = _sincos_f((Vec4f){ *self, 0, 0 });
-
-        return s.xy, c.xy;
+        return _sincos2_f(*self);
     }
 
+    /**
+     * Its `sin`, Cephes' polynomial: the two-lane accurate kernel costs less than the eight-lane fast one.
+     *
+     * Cost:
+     * As `sin`'s.
+     */
     inline Vec2f sin_fast() const {
-        Vec4f s, _ = _sincos_fast_f((Vec4f){ *self, 0, 0 });
-
-        return s.xy;
+        return self.sin();
     }
 
+    /**
+     * Its `cos`, Cephes' polynomial: the two-lane accurate kernel costs less than the eight-lane fast one.
+     *
+     * Cost:
+     * As `cos`'s.
+     */
     inline Vec2f cos_fast() const {
-        _, Vec4f c = _sincos_fast_f((Vec4f){ *self, 0, 0 });
-
-        return c.xy;
+        return self.cos();
     }
 
+    /**
+     * Its `sincos`, Cephes' polynomials: the two-lane accurate kernel costs less than the eight-lane fast one.
+     *
+     * Cost:
+     * As `sincos`'s.
+     */
     inline (Vec2f, Vec2f) sincos_fast() const {
-        Vec4f s, Vec4f c = _sincos_fast_f((Vec4f){ *self, 0, 0 });
-
-        return s.xy, c.xy;
+        return self.sincos();
     }
 }
 
@@ -1077,11 +1140,11 @@ impl Mat4f {
      * - `Mat4f`: the rotation, its last row and column those of the identity.
      *
      * Cost:
-     * One sine and cosine evaluation, as `FloatVector`'s `sincos`, and about 12 vector operations.
+     * One sine and cosine evaluation of two lanes, as `Vec2f`'s `sincos`, and about 12 vector operations.
      */
     static inline Mat4f rotation(Vec3f axis, float angle) {
         assert(__builtin_elementwise_abs(axis.dot(axis) - 1) <= UNIT_TOLERANCE);
-        Vec4f s, Vec4f c = _sincos_f((Vec4f){ angle });
+        Vec2f s, Vec2f c = _sincos2_f((Vec2f){ angle });
         Vec3f ta = axis * (1 - c.x);
         Vec3f sa = axis * s.x;
 
@@ -1144,14 +1207,15 @@ impl Mat4f {
      * - `Mat4f`: the projection, whose results the GPU divides by w.
      *
      * Cost:
-     * One sine and cosine evaluation, three divisions and two multiplies.
+     * One sine and cosine evaluation, three divisions, two of them side by side, five multiplies and a subtraction.
      */
     static inline Mat4f perspective(float fov_y, float aspect, float near, float far) {
-        Vec4f s, Vec4f c = _sincos_f((Vec4f){ 0.5f * fov_y });
+        Vec2f s, Vec2f c = _sincos2_f((Vec2f){ 0.5f * fov_y });
         float g = c.x / s.x;
+        float ga = c.x / (s.x * aspect);
         float r = 1 / (near - far);
 
-        return (Mat4f){ { g / aspect, 0, 0, 0 }, { 0, g, 0, 0 }, { 0, 0, far * r, -1 }, { 0, 0, near * far * r, 0 } };
+        return (Mat4f){ { ga, 0, 0, 0 }, { 0, g, 0, 0 }, { 0, 0, far * r, -1 }, { 0, 0, near * far * r, 0 } };
     }
 
     /**
@@ -1168,14 +1232,16 @@ impl Mat4f {
      * - `Mat4f`: the projection, whose results the GPU divides by w.
      *
      * Cost:
-     * One sine and cosine evaluation, three divisions, three multiplies and an add.
+     * One sine and cosine evaluation, three divisions, two of them side by side, six multiplies, an add and a
+     * subtraction.
      */
     static inline Mat4f perspective_gl(float fov_y, float aspect, float near, float far) {
-        Vec4f s, Vec4f c = _sincos_f((Vec4f){ 0.5f * fov_y });
+        Vec2f s, Vec2f c = _sincos2_f((Vec2f){ 0.5f * fov_y });
         float g = c.x / s.x;
+        float ga = c.x / (s.x * aspect);
         float r = 1 / (near - far);
 
-        return (Mat4f){ { g / aspect, 0, 0, 0 }, { 0, g, 0, 0 }, { 0, 0, (far + near) * r, -1 },
+        return (Mat4f){ { ga, 0, 0, 0 }, { 0, g, 0, 0 }, { 0, 0, (far + near) * r, -1 },
                         { 0, 0, 2 * near * far * r, 0 } };
     }
 
@@ -1260,14 +1326,15 @@ impl Mat4f {
      * - `Mat4f`: the inverse; for a matrix that is not rigid, a matrix that means nothing.
      *
      * Cost:
-     * A 3×3 transpose by shuffles, a matrix-vector product and a negation.
+     * A 4×4 transpose by shuffles, three broadcasts, a multiply, two multiply-adds and a subtraction.
      */
     inline Mat4f inverse_rigid() const {
+        // cglm's glm_inv_tr: lane 3 of r[0] to r[2] is 0, so the last column's lane 3 stays 1.
         Mat4f m = *self;
-        Mat3f r = (Mat3f){ m[0].xyz, m[1].xyz, m[2].xyz }.transpose();
-        Vec3f t = r * m[3].xyz;
+        Mat4f r = (Mat4f){ m[0], m[1], m[2], { 0, 0, 0, 1 } }.transpose();
+        Vec4f t = r[0] * m[3].x + r[1] * m[3].y + r[2] * m[3].z;
 
-        return (Mat4f){ { r[0], 0 }, { r[1], 0 }, { r[2], 0 }, { -t, 1 } };
+        return (Mat4f){ r[0], r[1], r[2], (Vec4f){ 0, 0, 0, 1 } - t };
     }
 
     /**
@@ -1443,11 +1510,11 @@ impl Quatf {
      * - `Quatf`: `(axis sin(angle / 2), cos(angle / 2))`.
      *
      * Cost:
-     * One sine and cosine evaluation, as `FloatVector`'s `sincos`, and a multiply.
+     * One sine and cosine evaluation of two lanes, as `Vec2f`'s `sincos`, and a multiply.
      */
     static inline Quatf from_axis_angle(Vec3f axis, float angle) {
         assert(__builtin_elementwise_abs(axis.dot(axis) - 1) <= UNIT_TOLERANCE);
-        Vec4f s, Vec4f c = _sincos_f((Vec4f){ 0.5f * angle });
+        Vec2f s, Vec2f c = _sincos2_f((Vec2f){ 0.5f * angle });
 
         return (Quatf){ (Vec4f){ axis * s.x, c.x } };
     }
@@ -1555,7 +1622,7 @@ impl Quatf {
 
     /**
      * Spherical linear interpolation on the short path: the rotation a fraction of the way, at a constant angular
-     * rate, at most 2.7e-7 from a `double` slerp measured. Below an angle of about 0.06° it is `nlerp`, which agrees to
+     * rate, at most 2.4e-7 from a `double` slerp measured. Below an angle of about 0.06° it is `nlerp`, which agrees to
      * float precision there.
      *
      * Parameters:
@@ -1566,8 +1633,8 @@ impl Quatf {
      * - `Quatf`: the interpolated quaternion, of length 1 for unit inputs.
      *
      * Cost:
-     * A dot product, C's `acosf`, whose cost the C library decides, one sine evaluation for three angles, as
-     * `FloatVector`'s `sin`, and a division of each lane.
+     * A dot product, a degree-7 arc cosine and a square root of two lanes in `double`, one two-lane sine evaluation
+     * and two multiply-adds of `Vec4f`.
      */
     inline Quatf slerp(Quatf other, float t) const {
         Vec4f b = other.v;
@@ -1580,19 +1647,31 @@ impl Quatf {
 
         // (1 - c)(1 + c) is sin² of the angle, without the cancellation of 1 - c²; past the threshold the angle is
         // too small to divide by its sine.
-        if ((1 - c) * (1 + c) < SLERP_NEAR_F * SLERP_NEAR_F) {
+        float sin2 = (1 - c) * (1 + c);
+
+        if (sin2 < SLERP_NEAR_F * SLERP_NEAR_F) {
             return self.nlerp(other, t);
         }
 
-        float angle = acosf(c);
-        Vec4f s, _ = _sincos_f((Vec4f){ (1 - t) * angle, t * angle, angle });
+        // acos(c) = sqrt(1 - c) P7(c), Abramowitz and Stegun 4.4.46 (DirectXMath's XMScalarACos), in double; c is in
+        // [0, 1) here, so it needs no clamp and no branch for a negative c.
+        double cd = c;
+        Vec2d roots = __builtin_elementwise_sqrt((Vec2d){ 1 - cd, (1 - cd) * (1 + cd) });
+        double c2 = cd * cd;
 
-        return (Quatf){ (self.v * s.x + b * s.y) / s.z };
+        double p = ((-0.0012624911 * cd + 0.0066700901) * c2 + (-0.0170881256 * cd + 0.0308918810)) * (c2 * c2) +
+                   ((-0.0501743046 * cd + 0.0889789874) * c2 + (-0.2145988016 * cd + 1.5707963050));
+
+        float angle = (float)(p * roots.x);
+        float inv = (float)(1 / roots.y);    // 1 / sin(angle)
+        Vec2f s, _ = _sincos2_f((Vec2f){ (1 - t) * angle, t * angle });
+
+        return (Quatf){ self.v * (s.x * inv) + b * (s.y * inv) };
     }
 
     /**
      * Spherical linear interpolation on the short path, estimated by David Eberly's polynomial with no trigonometry: at
-     * most 2.9e-5 from `slerp` measured, for about a third of its time.
+     * most 2.9e-5 from `slerp` measured, for under half of its time.
      *
      * Parameters:
      * - `other`: the rotation at `t` 1, negated first when that path is shorter.
@@ -1637,7 +1716,7 @@ impl Quatf {
      * - `Mat3f`: the rotation, as `rotate` turns points.
      *
      * Cost:
-     * An add and about 12 swizzles, multiplies and adds.
+     * `to_mat4`'s, less its fourth column.
      */
     inline Mat3f to_mat3() const {
         Mat4f m = self.to_mat4();
@@ -1652,19 +1731,31 @@ impl Quatf {
      * - `Mat4f`: the rotation, as `rotate` turns points.
      *
      * Cost:
-     * `to_mat3`'s, and the fourth column.
+     * An add, three products, four adds or subtractions and 11 shuffles or swizzles.
      */
     inline Mat4f to_mat4() const {
-        // Each column is two swizzle products of q and 2q with signs, plus a unit column: column 0 is
-        // (1 - 2yy - 2zz, 2xy + 2wz, 2xz - 2wy, 0). The signs' lane 3 makes lane 3 zero, so no shuffle clears it.
+        // DirectXMath's XMMatrixRotationQuaternion: the diagonal from two shuffles of q · 2q, the off-diagonal terms
+        // as sums and differences of two swizzle products, and five shuffles placing them; lane 4 of a shuffle is
+        // its second vector's lane 0, zero's for the diagonal's lane 3.
         Vec4f q = self.v;
         Vec4f q2 = q + q;
-        Vec4f c0 = q.yxxw * q2.yyzw * (Vec4f){ -1, 1, 1, 0 } + q.zwwz * q2.zzyw * (Vec4f){ -1, 1, -1, 0 };
-        Vec4f c1 = q.xxyw * q2.yxzw * (Vec4f){ 1, -1, 1, 0 } + q.wzwz * q2.zzxw * (Vec4f){ -1, -1, 1, 0 };
-        Vec4f c2 = q.xyxw * q2.zzxw * (Vec4f){ 1, 1, -1, 0 } + q.wwyz * q2.yxyw * (Vec4f){ 1, -1, -1, 0 };
+        Vec4f sq = q * q2;
+        Vec4f zero = {};
 
-        return (Mat4f){ c0 + (Vec4f){ 1, 0, 0, 0 }, c1 + (Vec4f){ 0, 1, 0, 0 }, c2 + (Vec4f){ 0, 0, 1, 0 },
-                        { 0, 0, 0, 1 } };
+        Vec4f diag = (Vec4f){ 1, 1, 1, 0 } - __builtin_shufflevector(sq, zero, 1, 0, 0, 4) -
+                    __builtin_shufflevector(sq, zero, 2, 2, 1, 4);    // 1 - 2yy - 2zz, 1 - 2xx - 2zz, 1 - 2xx - 2yy, 0
+
+        Vec4f v0 = q.xxyw * q2.zyzw;
+        Vec4f v1 = q.wwww * q2.yzxw;
+        Vec4f sum = v0 + v1;     // 2xz + 2wy, 2xy + 2wz, 2yz + 2wx, …
+        Vec4f diff = v0 - v1;    // 2xz - 2wy, 2xy - 2wz, 2yz - 2wx, …
+        Vec4f p = __builtin_shufflevector(sum, diff, 1, 2, 4, 5);
+        Vec4f u = __builtin_shufflevector(sum, diff, 0, 6, 0, 6);
+        Vec4f c0 = __builtin_shufflevector(diag, p, 0, 4, 6, 3);
+        Vec4f c1 = __builtin_shufflevector(diag, p, 7, 1, 5, 3);
+        Vec4f c2 = __builtin_shufflevector(u, diag, 0, 1, 6, 7);
+
+        return (Mat4f){ c0, c1, c2, { 0, 0, 0, 1 } };
     }
 }
 
@@ -1691,9 +1782,6 @@ impl ops::Mul for Quatf {
 
 static constexpr double ROUNDER_D = 6755399441055744.0;    // 1.5 · 2^52: adding it rounds a double below 2^51
 static constexpr int64_t SIGN_BIT_D = -0x7fffffffffffffff - 1;    // INT64_MIN, whose macro pastes tokens
-static constexpr double TWO_PI_D = 6.28318530717958647692;     // 2π
-static constexpr double INV_TWO_PI_D = 0.159154943091895335769;    // 1 / 2π
-static constexpr double PI_D = 3.14159265358979323846;         // π
 static constexpr double HALF_PI_D = 1.57079632679489661923;    // π / 2
 static constexpr double SLERP_NEAR_D = 1e-6;               // below this sine of the angle, slerp is nlerp
 static constexpr double EBERLY_MU_D = 1.85298109240830;    // as EBERLY_MU_F
@@ -1760,9 +1848,10 @@ static constexpr double C6 = -1.13596475577881948265e-11;    // k_cos.c's C6
 }
 
 /**
- * The sine and cosine of each lane: fdlibm's degree-13 and degree-14 polynomials after its reduction by π/2, at most
- * 0.80 ulp from the true values measured, where glibc's `sin` and `cos` are within 0.52. A lane of 2^20 or more in
- * size, or infinite, makes every lane take `_sincos_libm`, so the results equal glibc's there.
+ * The sine and cosine of each lane: fdlibm's degree-13 and degree-14 polynomials after its reduction by π/2,
+ * evaluated in Estrin's order, at most 0.81 ulp from the true values measured, where glibc's `sin` and `cos` are
+ * within 0.52. A lane of 2^20 or more in size, or infinite, makes every lane take `_sincos_libm`, so the results
+ * equal glibc's there.
  *
  * Parameters:
  * - `angles`: four angles in radians.
@@ -1772,8 +1861,8 @@ static constexpr double C6 = -1.13596475577881948265e-11;    // k_cos.c's C6
  * - `Vec4d`: the cosine of each lane.
  *
  * Cost:
- * A compare, the reduction's four multiplies and eight adds, 14 multiply-adds and the selects: 3.3 ns an angle at
- * `-O2` on x86-64 and 1.7 ns with AVX2, four angles a call, against 14 ns for glibc's `sin` and `cos`
+ * A compare, the reduction's four multiplies and eight adds, 14 multiply-adds and the selects: 3.0 ns an angle at
+ * `-O2` on x86-64 and 1.6 ns with AVX2, four angles a call, against 14 ns for glibc's `sin` and `cos`
  * (`make bench-compare`).
  *
  * See: ported from fdlibm's `__ieee754_rem_pio2` (its medium path), `__kernel_sin` and `__kernel_cos`.
@@ -1798,12 +1887,13 @@ inline (Vec4d, Vec4d) _sincos_d(Vec4d angles) {
 
     // __kernel_sin(y, tail) and __kernel_cos(y, tail).
     Vec4d z = y * y;
+    Vec4d z2 = z * z;
     Vec4d v = z * y;
-    Vec4d sin_poly = S2 + z * (S3 + z * (S4 + z * (S5 + z * S6)));
+    Vec4d sin_poly = (S2 + z * S3) + z2 * ((S4 + z * S5) + z2 * S6);
     Vec4d sine = y - ((z * (0.5 * tail - v * sin_poly) - tail) - v * S1);
     Vec4d half_z = 0.5 * z;
     Vec4d head = 1 - half_z;
-    Vec4d cos_poly = z * (C1 + z * (C2 + z * (C3 + z * (C4 + z * (C5 + z * C6)))));
+    Vec4d cos_poly = z * ((C1 + z * C2) + z2 * (C3 + z * C4) + (z2 * z2) * (C5 + z * C6));
     Vec4d cosine = head + (((1 - head) - half_z) + (z * cos_poly - y * tail));
 
     // Quadrants 1 and 3 trade sine and cosine; the sine is negative in 2 and 3, the cosine in 1 and 2.
@@ -1818,51 +1908,41 @@ inline (Vec4d, Vec4d) _sincos_d(Vec4d angles) {
 }
 
 /**
- * Reduces each lane's angle to [-π/2, π/2] with the same sine, as `_reflect_f` does for floats.
+ * The sine and cosine of each lane, estimated: `_sincos_fast_f`'s reduction by π/2, here in one part, and its
+ * polynomials in double lanes: at most 9.4e-7 from the true sine and cosine for angles up to 10^6 in size measured,
+ * the fit's error, which the quadrant's swap gives both. π/2 in one part adds up to about 1.5e-16 times the angle,
+ * so the error stays within 1e-6 below about 2^28 in size (1.03e-6 measured up to 10^9 at `-O2`); angles of
+ * 2^51 · π/2 or more are not reduced.
  *
  * Parameters:
- * - `angles`: four angles in radians, each below 2^51 · 2π in size.
- *
- * Returns:
- * - `Vec4d`: the reduced angles.
- * - `Vec4i64`: all ones in the lanes that were reflected, whose cosine's sign the caller flips.
- *
- * Cost:
- * A multiply-add, three adds or subtractions, a multiply, a compare and four bitwise operations.
- */
-inline (Vec4d, Vec4i64) _reflect_d(Vec4d angles) {
-    Vec4d quotient = (angles * INV_TWO_PI_D + ROUNDER_D) - ROUNDER_D;
-    Vec4d x = angles - TWO_PI_D * quotient;
-    Vec4d mirrored = __builtin_elementwise_copysign((Vec4d){ PI_D, PI_D, PI_D, PI_D }, x) - x;
-    Vec4i64 far = __builtin_elementwise_abs(x) > HALF_PI_D;
-
-    return (Vec4d)(((Vec4i64)mirrored & far) | ((Vec4i64)x & ~far)), far;
-}
-
-/**
- * The sine and cosine of each lane, estimated by `_sincos_fast_f`'s polynomials in double lanes: at most 1.5e-6 from
- * the true sine and 9.2e-6 from the true cosine for angles in [-2π, 2π], the polynomials' error.
- *
- * Parameters:
- * - `angles`: four angles in radians, each below 2^51 · 2π in size.
+ * - `angles`: four angles in radians, each below about 2^28 in size for an error within 1e-6, and below 2^51 · π/2 to
+ *   be reduced.
  *
  * Returns:
  * - `Vec4d`: the sine of each lane.
  * - `Vec4d`: the cosine of each lane.
  *
  * Cost:
- * The reduction, then six multiply-adds and an XOR: 1.4 ns an angle at `-O2` on x86-64 and 0.50 ns with AVX2, four
- * angles a call (`make bench-compare`).
- *
- * See: ported from DirectXMath's `XMScalarSinCosEst`.
+ * The reduction's two multiply-adds and a subtraction, two multiplies, five multiply-adds and the selects: 1.3 ns an
+ * angle at `-O2` on x86-64 and 0.52 ns with AVX2, four angles a call (`make bench-compare`).
  */
 inline (Vec4d, Vec4d) _sincos_fast_d(Vec4d angles) {
-    Vec4d x, Vec4i64 flip = _reflect_d(angles);
-    Vec4d x2 = x * x;
-    Vec4d sine = (((-0.00018524670 * x2 + 0.0083139502) * x2 - 0.16665852) * x2 + 1.0) * x;
-    Vec4d cosine = ((-0.0012712436 * x2 + 0.041493919) * x2 - 0.49992746) * x2 + 1.0;
+    Vec4d t = angles * INV_PIO2 + ROUNDER_D;
+    Vec4i64 quadrant = (Vec4i64)t & 3;
+    Vec4d k = t - ROUNDER_D;
+    Vec4d r = angles - k * HALF_PI_D;
+    Vec4d z = r * r;
+    Vec4d sine = (FAST_SIN2 * z + FAST_SIN1) * (z * r) + r;
+    Vec4d cosine = ((FAST_COS2 * z + FAST_COS1) * z - 0.5) * z + 1;
 
-    return sine, (Vec4d)((Vec4i64)cosine ^ (flip & SIGN_BIT_D));
+    // As in _sincos_d.
+    Vec4i64 swap = -(quadrant & 1);
+    Vec4i64 s = ((Vec4i64)cosine & swap) | ((Vec4i64)sine & ~swap);
+    Vec4i64 c = ((Vec4i64)sine & swap) | ((Vec4i64)cosine & ~swap);
+    Vec4i64 sine_sign = -((quadrant >> 1) & 1) & SIGN_BIT_D;
+    Vec4i64 cosine_sign = -(((quadrant + 1) >> 1) & 1) & SIGN_BIT_D;
+
+    return (Vec4d)(s ^ sine_sign), (Vec4d)(c ^ cosine_sign);
 }
 
 /**
@@ -2075,7 +2155,7 @@ trait DoubleVector {
     Self round() const;
 
     /**
-     * The sine of each lane, in radians: at most 0.80 ulp from the true value measured, where glibc's `sin` is within
+     * The sine of each lane, in radians: at most 0.81 ulp from the true value measured, where glibc's `sin` is within
      * 0.52, on every target. A lane of 2^20 or more in size, or infinite, takes the C library's `sin` and `cos` for
      * every lane of the call.
      *
@@ -2084,7 +2164,7 @@ trait DoubleVector {
      *
      * Cost:
      * A reduction by π/2 in three parts and fdlibm's degree-13 polynomial for up to four lanes, with the cosine's
-     * degree-14 one: at most `sincos`'s 3.3 ns a lane at `-O2` on x86-64, 1.7 ns with AVX2. Past 2^20, what the C
+     * degree-14 one: at most `sincos`'s 3.0 ns a lane at `-O2` on x86-64, 1.6 ns with AVX2. Past 2^20, what the C
      * library's `sin` and `cos` cost for each lane.
      */
     Self sin() const;
@@ -2113,22 +2193,21 @@ trait DoubleVector {
     (Self, Self) sincos() const;
 
     /**
-     * The sine of each lane, estimated by float's degree-7 polynomial in `double` lanes: at most 1.5e-6 from the true
-     * value for angles in [-2π, 2π], the polynomial's error, for about half of `sin`'s time. It gains speed, not
-     * accuracy, over `FloatVector`'s `sin_fast`.
+     * The sine of each lane, estimated by the `float` fast polynomials in `double` lanes: at most 9.4e-7 from the true
+     * value for angles up to 10^6 in size measured, the fit's error, and within 1e-6 below about 2^28; no more
+     * accurate than `FloatVector`'s `sin_fast`.
      *
      * Returns:
      * - `Self`: each lane's sine.
      *
      * Cost:
-     * A reduction to [-π/2, π/2] and a degree-7 polynomial: at most `sincos_fast`'s 1.4 ns a lane at `-O2` on
-     * x86-64, 0.50 ns with AVX2.
+     * A reduction by π/2 and a degree-5 polynomial, with the cosine's degree-6 one: at most `sincos_fast`'s 1.3 ns a
+     * lane at `-O2` on x86-64, 0.52 ns with AVX2.
      */
     Self sin_fast() const;
 
     /**
-     * The cosine of each lane, estimated by float's degree-6 polynomial in `double` lanes: at most 9.2e-6 from the
-     * true value for angles in [-2π, 2π], for about half of `cos`'s time.
+     * The cosine of each lane, estimated by the `float` fast polynomials in `double` lanes, with `sin_fast`'s error.
      *
      * Returns:
      * - `Self`: each lane's cosine.
@@ -2848,14 +2927,15 @@ impl Mat4d {
      * - `Mat4d`: the projection, whose results the GPU divides by w.
      *
      * Cost:
-     * One sine and cosine evaluation, three divisions and two multiplies.
+     * One sine and cosine evaluation, three divisions, two of them side by side, five multiplies and a subtraction.
      */
     static inline Mat4d perspective(double fov_y, double aspect, double near, double far) {
         Vec4d s, Vec4d c = _sincos_d((Vec4d){ 0.5 * fov_y });
         double g = c.x / s.x;
+        double ga = c.x / (s.x * aspect);
         double r = 1 / (near - far);
 
-        return (Mat4d){ { g / aspect, 0, 0, 0 }, { 0, g, 0, 0 }, { 0, 0, far * r, -1 }, { 0, 0, near * far * r, 0 } };
+        return (Mat4d){ { ga, 0, 0, 0 }, { 0, g, 0, 0 }, { 0, 0, far * r, -1 }, { 0, 0, near * far * r, 0 } };
     }
 
     /**
@@ -2872,14 +2952,16 @@ impl Mat4d {
      * - `Mat4d`: the projection, whose results the GPU divides by w.
      *
      * Cost:
-     * One sine and cosine evaluation, three divisions, three multiplies and an add.
+     * One sine and cosine evaluation, three divisions, two of them side by side, six multiplies, an add and a
+     * subtraction.
      */
     static inline Mat4d perspective_gl(double fov_y, double aspect, double near, double far) {
         Vec4d s, Vec4d c = _sincos_d((Vec4d){ 0.5 * fov_y });
         double g = c.x / s.x;
+        double ga = c.x / (s.x * aspect);
         double r = 1 / (near - far);
 
-        return (Mat4d){ { g / aspect, 0, 0, 0 }, { 0, g, 0, 0 }, { 0, 0, (far + near) * r, -1 },
+        return (Mat4d){ { ga, 0, 0, 0 }, { 0, g, 0, 0 }, { 0, 0, (far + near) * r, -1 },
                         { 0, 0, 2 * near * far * r, 0 } };
     }
 
@@ -3259,7 +3341,7 @@ impl Quatd {
 
     /**
      * Spherical linear interpolation on the short path: the rotation a fraction of the way, at a constant angular
-     * rate, at most 3.6e-16 from a `long double` slerp measured. Below an angle of about 1e-6 radians it is `nlerp`,
+     * rate, at most 4.4e-16 from a `long double` slerp measured. Below an angle of about 1e-6 radians it is `nlerp`,
      * which agrees to `double` precision there.
      *
      * Parameters:
@@ -3270,8 +3352,8 @@ impl Quatd {
      * - `Quatd`: the interpolated quaternion, of length 1 for unit inputs.
      *
      * Cost:
-     * A dot product, C's `acos`, whose cost the C library decides, one sine evaluation for three angles, as
-     * `DoubleVector`'s `sin`, and a division of each lane.
+     * A dot product, C's `acos`, whose cost the C library decides, a square root and a division, one sine evaluation
+     * for two angles, as `DoubleVector`'s `sin`, and two multiply-adds of `Vec4d`.
      */
     inline Quatd slerp(Quatd other, double t) const {
         Vec4d b = other.v;
@@ -3284,19 +3366,22 @@ impl Quatd {
 
         // (1 - c)(1 + c) is sin² of the angle, without the cancellation of 1 - c²; past the threshold the angle is
         // too small to divide by its sine.
-        if ((1 - c) * (1 + c) < SLERP_NEAR_D * SLERP_NEAR_D) {
+        double sin2 = (1 - c) * (1 + c);
+
+        if (sin2 < SLERP_NEAR_D * SLERP_NEAR_D) {
             return self.nlerp(other, t);
         }
 
         double angle = acos(c);
-        Vec4d s, _ = _sincos_d((Vec4d){ (1 - t) * angle, t * angle, angle });
+        double inv = 1 / __builtin_elementwise_sqrt(sin2);    // 1 / sin(angle)
+        Vec4d s, _ = _sincos_d((Vec4d){ (1 - t) * angle, t * angle });
 
-        return (Quatd){ (self.v * s.x + b * s.y) / s.z };
+        return (Quatd){ self.v * (s.x * inv) + b * (s.y * inv) };
     }
 
     /**
      * Spherical linear interpolation on the short path, estimated by David Eberly's polynomial with no trigonometry: at
-     * most 2.9e-5 from `slerp` measured, the polynomial's error, as `Quatf`'s, for about a fifth of its time.
+     * most 2.9e-5 from `slerp` measured, the polynomial's error, as `Quatf`'s, for about a quarter of its time.
      * `nlerp` is cheaper still where a constant angular rate does not matter.
      *
      * Parameters:
@@ -3342,7 +3427,7 @@ impl Quatd {
      * - `Mat3d`: the rotation, as `rotate` turns points.
      *
      * Cost:
-     * An add and about 12 swizzles, multiplies and adds.
+     * `to_mat4`'s, less its fourth column.
      */
     inline Mat3d to_mat3() const {
         Mat4d m = self.to_mat4();
@@ -3357,19 +3442,31 @@ impl Quatd {
      * - `Mat4d`: the rotation, as `rotate` turns points.
      *
      * Cost:
-     * `to_mat3`'s, and the fourth column.
+     * An add, three products, four adds or subtractions and 11 shuffles or swizzles.
      */
     inline Mat4d to_mat4() const {
-        // Each column is two swizzle products of q and 2q with signs, plus a unit column: column 0 is
-        // (1 - 2yy - 2zz, 2xy + 2wz, 2xz - 2wy, 0). The signs' lane 3 makes lane 3 zero, so no shuffle clears it.
+        // DirectXMath's XMMatrixRotationQuaternion: the diagonal from two shuffles of q · 2q, the off-diagonal terms
+        // as sums and differences of two swizzle products, and five shuffles placing them; lane 4 of a shuffle is
+        // its second vector's lane 0, zero's for the diagonal's lane 3.
         Vec4d q = self.v;
         Vec4d q2 = q + q;
-        Vec4d c0 = q.yxxw * q2.yyzw * (Vec4d){ -1, 1, 1, 0 } + q.zwwz * q2.zzyw * (Vec4d){ -1, 1, -1, 0 };
-        Vec4d c1 = q.xxyw * q2.yxzw * (Vec4d){ 1, -1, 1, 0 } + q.wzwz * q2.zzxw * (Vec4d){ -1, -1, 1, 0 };
-        Vec4d c2 = q.xyxw * q2.zzxw * (Vec4d){ 1, 1, -1, 0 } + q.wwyz * q2.yxyw * (Vec4d){ 1, -1, -1, 0 };
+        Vec4d sq = q * q2;
+        Vec4d zero = {};
 
-        return (Mat4d){ c0 + (Vec4d){ 1, 0, 0, 0 }, c1 + (Vec4d){ 0, 1, 0, 0 }, c2 + (Vec4d){ 0, 0, 1, 0 },
-                        { 0, 0, 0, 1 } };
+        Vec4d diag = (Vec4d){ 1, 1, 1, 0 } - __builtin_shufflevector(sq, zero, 1, 0, 0, 4) -
+                    __builtin_shufflevector(sq, zero, 2, 2, 1, 4);    // 1 - 2yy - 2zz, 1 - 2xx - 2zz, 1 - 2xx - 2yy, 0
+
+        Vec4d v0 = q.xxyw * q2.zyzw;
+        Vec4d v1 = q.wwww * q2.yzxw;
+        Vec4d sum = v0 + v1;     // 2xz + 2wy, 2xy + 2wz, 2yz + 2wx, …
+        Vec4d diff = v0 - v1;    // 2xz - 2wy, 2xy - 2wz, 2yz - 2wx, …
+        Vec4d p = __builtin_shufflevector(sum, diff, 1, 2, 4, 5);
+        Vec4d u = __builtin_shufflevector(sum, diff, 0, 6, 0, 6);
+        Vec4d c0 = __builtin_shufflevector(diag, p, 0, 4, 6, 3);
+        Vec4d c1 = __builtin_shufflevector(diag, p, 7, 1, 5, 3);
+        Vec4d c2 = __builtin_shufflevector(u, diag, 0, 1, 6, 7);
+
+        return (Mat4d){ c0, c1, c2, { 0, 0, 0, 1 } };
     }
 }
 
