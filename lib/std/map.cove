@@ -93,7 +93,7 @@ impl<E> Iter<E> {
         }
 
         E *slot = self._group + group::lowest(self._full);
-        self._full &= self._full - 1;    // drops the lowest mark
+        self._full &= self._full - 1;         // drops the lowest mark
         __builtin_assume(slot != nullptr);    // a slot's address: the caller's test for null folds away
 
         return slot;

@@ -30,8 +30,8 @@ fails "'--watch' belongs to 'cove build', 'cove run', 'cove test' and 'cove chec
 [ "$status" -eq 2 ]
 mkdir build
 touch build/kept
-fails "'--release' belongs to 'cove deps', 'cove emit', 'cove check', 'cove build', 'cove run', 'cove test' and \
-'cove query'" "$COVE" clean --release
+fails "'--release' belongs to 'cove deps', 'cove emit', 'cove check', 'cove build', 'cove run', 'cove test', \
+'cove query' and 'cove fmt'" "$COVE" clean --release
 [ "$status" -eq 2 ]
 fails "cove: error: the option '--cc' is gone: Cove builds with '" "$COVE" init --cc gcc fresh
 [[ $stderr == *"', the clang of the LLVM installation its libclang comes from (docs/build.md)"* ]]

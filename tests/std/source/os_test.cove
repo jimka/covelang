@@ -20,8 +20,8 @@ import std::libc::io as cio;    // snprintf; `as`, since std::io binds `io`
 import std::posix::unistd;
 import std::posix::stat;
 import std::posix::fcntl;
-import std::posix::spawn;       // posix_spawn, to tell whether it reports a failed exec
-import std::posix::wait;        // waitpid and the W* macros
+import std::posix::spawn;    // posix_spawn, to tell whether it reports a failed exec
+import std::posix::wait;     // waitpid and the W* macros
 import std::test;
 
 /**
@@ -732,9 +732,9 @@ static void holds(Str path, Str expected) {
     test::succeeded(os::set_env("COVE_OS_EMPTY", ""));
 
     struct {
-        Str name;        // the variable asked for
-        Str value;       // the value env gives
-        bool set;        // whether env finds it
+        Str name;     // the variable asked for
+        Str value;    // the value env gives
+        bool set;     // whether env finds it
     } cases[] = {
         { "COVE_OS_TEST", "/home/a", true },
         { "COVE_OS_EMPTY", "", true },

@@ -1124,7 +1124,7 @@ inline unsigned _first_shelf_bits(size_t size) {
  */
 inline (void *, void *) _locate(void *const *shelves, size_t i, size_t size) {
     unsigned b = _first_shelf_bits(size);
-    size_t j = i + ((size_t)1 << b);                  // shelf k starts at element 2^(b + k) - 2^b
+    size_t j = i + ((size_t)1 << b);                   // shelf k starts at element 2^(b + k) - 2^b
     unsigned t = 63 - (unsigned)__builtin_clzll(j);    // b + k, as in _first_shelf_bits; j >= 1: the count is defined
     char *shelf = shelves[t - b];
 
@@ -1222,11 +1222,11 @@ struct SegmentedList<T> {
  * `const T` in a read-only walk. Valid until the list's next `push`, `pop`, `clear` or `free`. Its fields are private.
  */
 struct SegmentedIter<E> {
-    E *_next;                // the current shelf's next element
-    E *_end;                 // the end of the current shelf's elements in use
-    void *const *_shelf;     // the next shelf's entry in the table
-    size_t _left;            // the elements after the current shelf
-    size_t _size;            // the next shelf's elements
+    E *_next;               // the current shelf's next element
+    E *_end;                // the end of the current shelf's elements in use
+    void *const *_shelf;    // the next shelf's entry in the table
+    size_t _left;           // the elements after the current shelf
+    size_t _size;           // the next shelf's elements
 }
 
 impl<E> SegmentedIter<E> {

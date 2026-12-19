@@ -28,9 +28,9 @@
 import std::error { Error };
 import std::string { Str, String };
 import std::mem { Allocator };
-import std::io;                         // to_c_path, PathBuffer, Fd and Mode
-import std::path;                       // is_absolute, normalize and _normalize_onto, for absolute and canonical
-import std::libc::io as stdio;          // C's remove and rename, which fs's own names hide
+import std::io;                   // to_c_path, PathBuffer, Fd and Mode
+import std::path;                 // is_absolute, normalize and _normalize_onto, for absolute and canonical
+import std::libc::io as stdio;    // C's remove and rename, which fs's own names hide
 import std::libc::errno;
 import std::libc::limits { PATH_MAX };
 import std::libc::stdint { uint64_t };
@@ -71,13 +71,13 @@ static constexpr size_t PROBE_SIZE = 32;    // read_file's read past an exact re
  * entry's kind is `readdir`'s as it is.
  */
 enum Kind {
-    FIFO = DT_FIFO,            // a named pipe
-    CHAR_DEVICE = DT_CHR,      // a character device, such as a terminal
-    DIRECTORY = DT_DIR,        // a directory
-    BLOCK_DEVICE = DT_BLK,     // a block device, such as a disk
-    REGULAR = DT_REG,          // a regular file
-    SYMLINK = DT_LNK,          // a symbolic link
-    SOCKET = DT_SOCK,          // a socket
+    FIFO = DT_FIFO,           // a named pipe
+    CHAR_DEVICE = DT_CHR,     // a character device, such as a terminal
+    DIRECTORY = DT_DIR,       // a directory
+    BLOCK_DEVICE = DT_BLK,    // a block device, such as a disk
+    REGULAR = DT_REG,         // a regular file
+    SYMLINK = DT_LNK,         // a symbolic link
+    SOCKET = DT_SOCK,         // a socket
 }
 
 /**
@@ -765,7 +765,7 @@ Error set_current_dir(Str path) {
 static (String, Error) normalized_under(Str dir, Str rest, const Allocator *alloc) {
     String out = String::make(alloc);
     size_t slash = rest.len != 0 && !dir.equals("/") ? 1 : 0;    // the '/' written before rest's first component
-    Error e = out.reserve(dir.len + slash + rest.len);    // normalizing only shortens rest
+    Error e = out.reserve(dir.len + slash + rest.len);           // normalizing only shortens rest
 
     if (!e.failed()) {
         e = out.append(dir);

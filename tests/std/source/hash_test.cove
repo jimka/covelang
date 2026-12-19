@@ -277,7 +277,7 @@ static void hash_identifiers() {
             len++;
         }
 
-        for (size_t n = i; ; n /= 36) {
+        for (size_t n = i;; n /= 36) {
             key[len] = digits[n % 36];
             len++;
 

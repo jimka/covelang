@@ -15,6 +15,7 @@ The reference has these pages:
     - [Scripts](build/commands.md#scripts)
     - [Watching](build/commands.md#watching)
     - [Checking](build/commands.md#checking)
+    - [Formatting](build/commands.md#formatting)
 - [Editor index and extract query](build/editor-index.md)
     - [The editor index](build/editor-index.md#the-editor-index)
     - [The extract query](build/editor-index.md#the-extract-query)

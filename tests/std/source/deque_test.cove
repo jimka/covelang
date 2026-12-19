@@ -13,9 +13,9 @@ import std::types;
 import std::test;
 
 enum : size_t {
-    RING = 16,             // the capacity of ring_of_16's rings: every front index from 0 to 15 is a shape to test
-    POINTS = 1000,         // the arena deque's pushes: past 512, so it grows to a capacity of 1,024
-    WALKED = 10,           // the elements of the walk test, more than MIN_CAPACITY, so the ring grows and wraps
+    RING = 16,        // the capacity of ring_of_16's rings: every front index from 0 to 15 is a shape to test
+    POINTS = 1000,    // the arena deque's pushes: past 512, so it grows to a capacity of 1,024
+    WALKED = 10,      // the elements of the walk test, more than MIN_CAPACITY, so the ring grows and wraps
 };
 
 struct Point {

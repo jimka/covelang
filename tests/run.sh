@@ -9,6 +9,10 @@
 #   tests/errors/<name>/  an invalid program; `cove emit` on main.cove must fail, not by a signal, with the text in `expect` on stderr
 #   tests/diagnostics/<name>/  `cove emit` (plus options in an optional `flags` file) must print exactly the diagnostic lines in expected.txt, paths relative to the test directory, and fail only if one is an error, never by a signal
 #   tests/deps/<name>.expected   `cove deps` output for tests/run/<name>/main.cove
+#   tests/format/<name>/  `cove fmt` must turn main.cove into expected.cove, printing exactly the diagnostic lines of an
+#                         optional expected.txt, and `cove fmt --check expected.cove` must succeed and print nothing
+#   fmt/std       `cove fmt --check --libraries` in a copy of tests/std must succeed and print nothing: std and its tests
+#                 are formatted
 #   tests/std/    std's behaviour tests; `cove test` must pass in debug, in release and in release with asserts, each
 #                 running every test, and only release, which has no asserts, skipping some; and in debug once more in a
 #                 copy built with UndefinedBehaviorSanitizer (std-ubsan), which needs clang's sanitizer runtime; and in
@@ -418,6 +422,39 @@ check_diagnostic() {
     fi
 }
 
+# A fixture of tests/format: `cove fmt` must turn main.cove into expected.cove with the diagnostic lines of its optional
+# expected.txt, and leave expected.cove as it is, which `--check` tells by printing nothing. $1 is its directory.
+check_format() {
+    local dir=$1 actual
+    local name="format/$(basename "$dir")"
+    cp -r "$dir" "$work/fixture"
+    (cd "$work/fixture" && "$COVE" fmt main.cove) >/dev/null 2>"$work/stderr"
+    actual=$(grep -E '^[^ ]+:[0-9]+:[0-9]+: (error|warning|note): ' "$work/stderr")
+
+    if [ "$actual" == "$(cat "$dir/expected.txt" 2>/dev/null)" ] &&
+        diff "$work/fixture/main.cove" "$dir/expected.cove" >>"$work/stderr" &&
+        (cd "$work/fixture" && "$COVE" fmt --check expected.cove) >"$work/out" 2>>"$work/stderr" &&
+        [ ! -s "$work/out" ]; then
+        report_pass "$name"
+    else
+        cat "$work/out" >>"$work/stderr" 2>/dev/null
+        report_failure "$name"
+    fi
+}
+
+# std and its tests are formatted: `cove fmt --check --libraries` in a copy of tests/std, which reads every module of
+# lib/std that a test imports, must succeed and print nothing.
+check_fmt_std() {
+    cp -r tests/std "$work/std"
+
+    if (cd "$work/std" && "$COVE" fmt --check --libraries) >"$work/out" 2>"$work/stderr" && [ ! -s "$work/out" ]; then
+        report_pass fmt/std
+    else
+        cat "$work/out" >>"$work/stderr"
+        report_failure fmt/std
+    fi
+}
+
 # `cove deps` of a tests/run program must print its tests/deps file, $1.
 check_deps() {
     local expected=$1
@@ -756,6 +793,7 @@ trap finish EXIT
 # std's check first, check 1, as it takes longest, and simdutf's, the API reference's and lib/'s examples', the next
 # longest of one piece, after it.
 start_check check_std
+start_check check_fmt_std
 start_check check_simdutf
 command -v python3 >/dev/null && start_check check_api_docs
 command -v python3 >/dev/null && start_check check_api_posix_gnu
@@ -772,6 +810,10 @@ done
 for dir in tests/diagnostics/*/; do
     [ -d "$dir" ] || continue
     start_check check_diagnostic "$dir"
+done
+
+for dir in tests/format/*/; do
+    start_check check_format "$dir"
 done
 
 for expected in tests/deps/*.expected; do

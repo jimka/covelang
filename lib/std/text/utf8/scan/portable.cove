@@ -82,16 +82,16 @@ const uint8_t FIRST_HIGH[16] = {
 
 /** Keiser–Lemire's table by the low nibble of a byte's predecessor; internal to the target files. */
 const uint8_t FIRST_LOW[16] = {
-    CARRY | OVERLONG_3 | OVERLONG_2 | OVERLONG_4,                                      // 0: C0, E0, F0
-    CARRY | OVERLONG_2,                                                                // 1: C1
-    CARRY, CARRY,                                                                      // 2, 3
-    CARRY | TOO_LARGE,                                                                 // 4: F4
-    CARRY | TOO_LARGE | TOO_LARGE_1000, CARRY | TOO_LARGE | TOO_LARGE_1000,            // 5, 6: F5, F6
-    CARRY | TOO_LARGE | TOO_LARGE_1000, CARRY | TOO_LARGE | TOO_LARGE_1000,            // 7, 8
-    CARRY | TOO_LARGE | TOO_LARGE_1000, CARRY | TOO_LARGE | TOO_LARGE_1000,            // 9, A
-    CARRY | TOO_LARGE | TOO_LARGE_1000, CARRY | TOO_LARGE | TOO_LARGE_1000,            // B, C
-    CARRY | TOO_LARGE | TOO_LARGE_1000 | SURROGATE,                                    // D: ED
-    CARRY | TOO_LARGE | TOO_LARGE_1000, CARRY | TOO_LARGE | TOO_LARGE_1000,            // E, F
+    CARRY | OVERLONG_3 | OVERLONG_2 | OVERLONG_4,                              // 0: C0, E0, F0
+    CARRY | OVERLONG_2,                                                        // 1: C1
+    CARRY, CARRY,                                                              // 2, 3
+    CARRY | TOO_LARGE,                                                         // 4: F4
+    CARRY | TOO_LARGE | TOO_LARGE_1000, CARRY | TOO_LARGE | TOO_LARGE_1000,    // 5, 6: F5, F6
+    CARRY | TOO_LARGE | TOO_LARGE_1000, CARRY | TOO_LARGE | TOO_LARGE_1000,    // 7, 8
+    CARRY | TOO_LARGE | TOO_LARGE_1000, CARRY | TOO_LARGE | TOO_LARGE_1000,    // 9, A
+    CARRY | TOO_LARGE | TOO_LARGE_1000, CARRY | TOO_LARGE | TOO_LARGE_1000,    // B, C
+    CARRY | TOO_LARGE | TOO_LARGE_1000 | SURROGATE,                            // D: ED
+    CARRY | TOO_LARGE | TOO_LARGE_1000, CARRY | TOO_LARGE | TOO_LARGE_1000,    // E, F
 };
 
 /** Keiser–Lemire's table by the high nibble of the byte itself; internal to the target files. */

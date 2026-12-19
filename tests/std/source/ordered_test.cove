@@ -17,16 +17,16 @@ import std::bench;
 import std::libc::string as cstring;
 
 enum : size_t {
-    SHUFFLED = 1000,        // the keys of the order and removal tests; 1000 is prime to 7919: i * 7919 % 1000 is each
-    STEP = 10,              // iter_from's keys are 0, STEP, 2 * STEP and on, below SHUFFLED
-    MODEL_KEYS = 3000,      // the random models' keys, 0 to 2999: many nodes of 62 slots, and hundreds of 3
-    MODEL_STEPS = 300000,   // their operations: about 100 per key
-    MODEL_CHECK = 997,      // the operations between two full checks, prime so the checks fall at every phase
-    MODEL_STRETCH = 50000,  // the operations of each stretch in which inserts or removes outnumber the other
-    BLOCKS = 4096,          // the blocks the recording allocator can follow, more than any test here holds at once
-    FAIL_MAX = 60,          // the failure tests fail from each allocator call up to this one: past 3 levels of Wide
-    RANDOM_KEYS = 100000,   // the random set walk's keys
-    BENCH_KEYS = 10000,     // the benchmarks' keys, as map_test's INTEGERS
+    SHUFFLED = 1000,          // the keys of the order and removal tests; 1000 is prime to 7919: i * 7919 % 1000 is each
+    STEP = 10,                // iter_from's keys are 0, STEP, 2 * STEP and on, below SHUFFLED
+    MODEL_KEYS = 3000,        // the random models' keys, 0 to 2999: many nodes of 62 slots, and hundreds of 3
+    MODEL_STEPS = 300000,     // their operations: about 100 per key
+    MODEL_CHECK = 997,        // the operations between two full checks, prime so the checks fall at every phase
+    MODEL_STRETCH = 50000,    // the operations of each stretch in which inserts or removes outnumber the other
+    BLOCKS = 4096,            // the blocks the recording allocator can follow, more than any test here holds at once
+    FAIL_MAX = 60,            // the failure tests fail from each allocator call up to this one: past 3 levels of Wide
+    RANDOM_KEYS = 100000,     // the random set walk's keys
+    BENCH_KEYS = 10000,       // the benchmarks' keys, as map_test's INTEGERS
 };
 
 /** Four doubles in a vector of 32 bytes, aligned to 32 on x86-64, above malloc's 16, and to 16 on AArch64. */

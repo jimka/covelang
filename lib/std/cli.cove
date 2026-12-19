@@ -51,10 +51,10 @@ struct Arg {
  * private.
  */
 struct Args {
-    char **_argv;            // `main`'s `argv`
-    size_t _count;           // `main`'s `argc`
-    size_t _next;            // the index in `_argv` of the argument the next step reads
-    bool _options_ended;     // whether `next()` has given a `--`, so that no later argument is an option
+    char **_argv;           // `main`'s `argv`
+    size_t _count;          // `main`'s `argc`
+    size_t _next;           // the index in `_argv` of the argument the next step reads
+    bool _options_ended;    // whether `next()` has given a `--`, so that no later argument is an option
 }
 
 impl Args {

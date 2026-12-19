@@ -95,7 +95,7 @@ static bool keeps_the_contract(Str s, size_t n, const char *which, size_t t) {
 #if defined(__AVX2__) || defined(COVE_STD_NO_RUNTIME_SIMD)
     scan::_Kernel want = flags;
 #else
-    scan::_Kernel want = __builtin_cpu_supports("avx2")    ? scan::_KERNEL_AVX2
+    scan::_Kernel want = __builtin_cpu_supports("avx2") ? scan::_KERNEL_AVX2
                          : __builtin_cpu_supports("ssse3") ? scan::_KERNEL_SSSE3
                                                            : scan::_NO_KERNEL;
 #endif
@@ -136,7 +136,7 @@ static bool keeps_the_contract(Str s, size_t n, const char *which, size_t t) {
     memset(runs, 'a', sizeof(runs));
 
     for (size_t i = 192; i < 256; i += 2) {
-        runs[i] = (char)0xD0;        // Ж, U+0416
+        runs[i] = (char)0xD0;    // Ж, U+0416
         runs[i + 1] = (char)0x96;
     }
 
@@ -149,14 +149,14 @@ static bool keeps_the_contract(Str s, size_t n, const char *which, size_t t) {
 [[test]] void the_boundary_moves_back_to_an_unfinished_sequence() {
     struct Row { Str bytes; size_t boundary; }
     const Row rows[] = {
-        { "abcA", 4 },                    // an ASCII byte ends a sequence
-        { "ab\xC3\xA9", 4 },              // a whole 2-byte sequence ends at the edge
-        { "abc\xE4\xB8", 3 },             // a 3-byte lead 2 bytes back
-        { "ab\xF0\x9F\x98", 2 },          // a 4-byte lead 3 bytes back
-        { "abc\xF8", 3 },                 // an invalid lead byte, for decode to report
-        { "a\xE4\xB8\xAD", 4 },           // a whole 3-byte sequence
-        { "\xF0\x9F\x98\x80", 4 },        // a whole 4-byte sequence
-        { "", 0 },                        // nothing before the edge
+        { "abcA", 4 },                // an ASCII byte ends a sequence
+        { "ab\xC3\xA9", 4 },          // a whole 2-byte sequence ends at the edge
+        { "abc\xE4\xB8", 3 },         // a 3-byte lead 2 bytes back
+        { "ab\xF0\x9F\x98", 2 },      // a 4-byte lead 3 bytes back
+        { "abc\xF8", 3 },             // an invalid lead byte, for decode to report
+        { "a\xE4\xB8\xAD", 4 },       // a whole 3-byte sequence
+        { "\xF0\x9F\x98\x80", 4 },    // a whole 4-byte sequence
+        { "", 0 },                    // nothing before the edge
     };
 
     for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {

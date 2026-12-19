@@ -96,6 +96,7 @@ $ cove run counter.cove
 - Scripts: a file whose first line is `#!/usr/bin/env -S cove run` runs as `./tool`, and runs again without the C compiler until it changes ([why](docs/rationale/scripts.md)).
 - Watching: `cove run --watch` builds and restarts the program, and `cove test --watch` runs the tests, each time a source file changes ([how](docs/build/commands.md#watching)).
 - Queries: `cove query callers Point::sum` answers where a name is declared, who uses or calls it, what it calls and what implements it in a few lines, for AI agents that would otherwise grep and read files ([how](docs/build/queries.md)).
+- Formatting: `cove fmt` lays out spaces, indentation, braces and end-of-line comments by the code conventions, keeping your line breaks, and VS Code's Format Document runs it ([how](docs/build/commands.md#formatting)).
 - A standard library that costs what its C calls cost: `std::libc`, `std::types`, `std::math`, `std::io`, `std::fs`, `std::path`, `std::os`, `std::cli`, `std::time`, `std::string`, `std::text` with its simdutf binding, `std::error`, `std::mem`, `std::slice`, `std::list`, `std::pool`, `std::heap`, `std::deque`, `std::hash`, `std::sort`, `std::map`, `std::set`, `std::ordered`, `std::bitset`, `std::fmt`, `std::bench` and `std::test` ([why](docs/rationale/the-standard-library.md)).
 
 ## Documentation

@@ -15,8 +15,8 @@ struct Shape {
     const char *name;
     size_t size;
     size_t lane_size;
-    bool wraps;               // 0 - 1 > 0 in lane 0
-    bool halves;              // (0 + 1) / 2 > 0 in lane 0
+    bool wraps;     // 0 - 1 > 0 in lane 0
+    bool halves;    // (0 + 1) / 2 > 0 in lane 0
     size_t expected_size;
     size_t expected_lanes;    // lanes in storage: 4 for a 3-lane type
     char expected_kind;       // 'u' unsigned, 'i' signed, 'f' floating

@@ -168,6 +168,7 @@ bool allows_return_list(DeclContext ctx) {
 
 DeclGroup *Parser::parse_top_level_item() {
     StatementStart start(_statement_start, _pos);
+    mark_item(_pos);
 
     if (peek().kind == TokenKind::Directive) {
         return parse_directive(false);
@@ -436,6 +437,7 @@ Decl *Parser::parse_init_declarator(DeclGroup *group, DeclContext ctx) {
         check_generic_declaration(*decl, ctx);
 
         if (accept(":")) {
+            mark(_pos - 1, TokenRole::Spaced);
             parse_or_defer(";", "after declaration", true,
                            [decl](Parser &p) { decl->bit_width = p.parse_conditional(); });
         }
@@ -537,6 +539,7 @@ void Parser::reject_impl_param_names(const Decl &decl) const {
  */
 std::vector<TypeParam> Parser::parse_type_params() {
     std::vector<TypeParam> params;
+    mark(_pos, TokenRole::Angle);
     advance();
 
     do {
@@ -574,6 +577,7 @@ std::vector<TypeParam> Parser::parse_type_params() {
 /** Parse `<int, Vec2>` after a generic name (spec 8.3). */
 std::vector<Type *> Parser::parse_type_args() {
     std::vector<Type *> args;
+    mark(_pos, TokenRole::Angle);
     advance();
 
     do {
@@ -590,6 +594,8 @@ std::vector<Type *> Parser::parse_type_args() {
  * inner one consumes its first `>` by setting `_split_greater`, and the outer one then consumes the token.
  */
 void Parser::close_angle(const char *purpose) {
+    mark(_pos, TokenRole::Angle);
+
     if (!at(">>")) {
         expect(">", purpose);
     } else if (_split_greater) {
@@ -646,6 +652,7 @@ DeclGroup *Parser::parse_impl() {
     }
 
     impl->signature_end = previous_end_loc();
+    mark(_pos, TokenRole::Block);
     expect("{", "to open the impl block");
     _self_scope = SelfScope::Signature;
     _impl = impl;
@@ -732,6 +739,8 @@ void Parser::parse_items_until_brace(const Loc &loc, const std::string &what, st
             fatal(loc, what + " is never closed");
         }
 
+        mark_item(_pos);
+
         if (peek().kind == TokenKind::Directive) {
             items.push_back(parse_directive(false));
         } else if (!accept(";")) {
@@ -746,6 +755,7 @@ DeclGroup *Parser::parse_trait() {
     TraitDecl *trait = _ast.make<TraitDecl>(loc);
     trait->name = expect_declared_name("a trait name");
     trait->self_param.name = Ident{"Self", trait->name.loc};
+    mark(_pos, TokenRole::Block);
     expect("{", "to open the trait");
     _self_scope = SelfScope::Signature;
 
@@ -910,10 +920,13 @@ void Parser::parse_decl_specifiers(DeclGroup &spec, DeclContext ctx, bool force_
             return Ident{std::string(peek().text), advance().loc};
         };
 
+        mark(_pos, TokenRole::Angle);
         advance();
         explicit_type->lanes = count();
 
         if (accept(",")) {
+            mark(_pos - 1, TokenRole::Tight);
+
             if (explicit_type->kind != TypeKind::Builtin) {
                 fatal(explicit_type->loc, "a matrix's elements are written 'float' or 'double', as in 'float<4,4>'; "
                                           "a typedef names the whole matrix: 'typedef float<4,4> Mat4;' (spec 7.17)");
@@ -932,6 +945,7 @@ void Parser::parse_decl_specifiers(DeclGroup &spec, DeclContext ctx, bool force_
 
 /** Parse a return type list `(T1, T2, …)` in place of a type specifier (spec 6.2). */
 Type *Parser::parse_return_list() {
+    mark(_pos, TokenRole::Spaced);  // `[[discardable]] (K, bool)`: a `(` after `]` would read as a call's
     Type *list = _ast.make<Type>(TypeKind::Results, advance().loc);
 
     do {
@@ -1090,7 +1104,9 @@ Type *Parser::parse_explicit_type_specifier(bool force_type_name, DeclContext ct
         type->macro_text = macro_call_text(name_at);
         type->macro_answer = macro;
         type->name = parse_name_path();
+        size_t open = _pos;
         skip_balanced();
+        mark_verbatim(open + 1, _pos - 1);
 
         return type;
     }
@@ -1147,6 +1163,7 @@ Type *Parser::parse_tag_specifier(DeclContext ctx) {
     // member, so there a `:` with no body after it is not the type's but an unnamed bit-field's width. The shape
     // decides, so no type knowledge is needed.
     if (tag->kind == TagKind::Enum && at(":") && (ctx != DeclContext::Member || at_enum_body_after_base())) {
+        mark(_pos, TokenRole::Spaced);
         advance();
         tag->enum_base = parse_type_name(true);
     }
@@ -1204,6 +1221,7 @@ bool Parser::at_enum_body_after_base() const {
 }
 
 void Parser::parse_struct_body(TagDecl *tag) {
+    mark(_pos, TokenRole::Block);
     expect("{", "");
 
     push_type_params(tag->type_params);
@@ -1270,9 +1288,11 @@ DeclGroup *Parser::parse_compose_member(const TagDecl &tag) {
 }
 
 void Parser::parse_enum_body(TagDecl *tag) {
+    mark(_pos, TokenRole::Block);
     expect("{", "");
 
     while (!at("}")) {
+        mark_item(_pos);
         Enumerator &enumerator = tag->enumerators.emplace_back();
         enumerator.owner = tag;
         enumerator.name = expect_declared_name("an enumerator name");
@@ -1342,6 +1362,7 @@ uint8_t Parser::parse_type_qualifiers() {
  */
 Type *Parser::parse_declarator(Type *base, DeclaratorMode mode, DeclaratorName &out) {
     while (at("*")) {
+        mark(_pos, TokenRole::Pointer);
         Type *pointer = _ast.make<Type>(TypeKind::Pointer, advance().loc);
         pointer->base = base;
         pointer->attrs = parse_attributes();
@@ -1385,6 +1406,7 @@ Type *Parser::parse_declarator(Type *base, DeclaratorMode mode, DeclaratorName &
  */
 Type *Parser::parse_nested_declarator(Type *base, DeclaratorMode mode, DeclaratorName &out) {
     size_t open = _pos;
+    mark(open, TokenRole::Spaced);  // `T (*f)(int)`: a call's `(` would follow a name directly
     skip_balanced();
     Type *outer = parse_declarator_suffix(base);
     size_t resume = _pos;

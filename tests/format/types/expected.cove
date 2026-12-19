@@ -1,0 +1,52 @@
+// types: the gaps that only type names decide
+typedef int T;
+
+struct Box<E> {
+    E *item;
+}
+
+trait Show {
+    int show() const;
+}
+
+impl Show for T * {
+    int show() const {
+        return **self;
+    }
+}
+
+E first<E>(E a, E b) {
+    return a;
+}
+
+int twice(int v) {
+    return v * 2;
+}
+
+int main(void) {
+    T value = 1;
+    T *x = &value;
+    int a = 2;
+    int b = 3;
+    a * b;
+    int y = (int)-a;
+    y = (a) - b;
+    y = first<int>(a, b);
+    bool less = a < b && b > a;
+    Box<T *> box = { &x };
+    T *(*f)(int) = nullptr;
+    int (*g)(int) = twice;
+    T (*h)(int) = twice;
+    void *raw = (T *)x;
+    unsigned char<16> lanes = {};
+    float<3,4> m = {};
+    (void)less;
+    (void)box;
+    (void)f;
+    (void)g;
+    (void)h;
+    (void)raw;
+    (void)lanes;
+    (void)m;
+    return x.show() + y;
+}

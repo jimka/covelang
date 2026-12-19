@@ -121,8 +121,8 @@ static popcount::_Kernel flags_kernel() {
     popcount::_Kernel want = flags;
 #else
     popcount::_Kernel want = __builtin_cpu_supports("avx512vpopcntdq") ? popcount::_KERNEL_VPOPCNTDQ
-                             : __builtin_cpu_supports("avx2")          ? popcount::_KERNEL_AVX2
-                                                                       : flags;
+                             : __builtin_cpu_supports("avx2") ? popcount::_KERNEL_AVX2
+                                                              : flags;
 #endif
     test::equal<int>((int)popcount::kernel_kind(), (int)want);
 #endif

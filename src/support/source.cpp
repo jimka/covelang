@@ -188,15 +188,21 @@ std::string_view SourceFile::line_text(uint32_t line) const {
 }
 
 std::unique_ptr<SourceFile> load_source(const std::string &path) {
-    auto file = std::make_unique<SourceFile>();
-    file->path = path;
+    std::string text;
 
     if (const std::string *unsaved = unsaved_text(path)) {
-        file->text = *unsaved;
-    } else if (too_large(path) || !read_file(path, file->text)) {
+        text = *unsaved;
+    } else if (too_large(path) || !read_file(path, text)) {
         return nullptr;
     }
 
+    return make_source(path, std::move(text));
+}
+
+std::unique_ptr<SourceFile> make_source(const std::string &path, std::string text) {
+    auto file = std::make_unique<SourceFile>();
+    file->path = path;
+    file->text = std::move(text);
     file->line_starts.push_back(0);
 
     for (size_t i = 0; i < file->text.size(); i++) {

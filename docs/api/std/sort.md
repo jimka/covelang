@@ -74,7 +74,7 @@ elements or more, insertion of the rest of each half, and a merge of the halves 
 elements: at most 206 comparisons at 32 and 103 at 17. Insertion beyond 32 elements, or when 32 elements take more
 than 4,096 bytes, costs at most `n(n-1)/2` comparisons.
 
-[lib/std/sort.cove:464](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L464)
+[lib/std/sort.cove:466](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L466)
 
 ## <a id="sort_with"></a>`sort_with`
 
@@ -94,7 +94,7 @@ Parameters:
 Cost:  
 As much as [`sort`](#sort).
 
-[lib/std/sort.cove:545](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L545)
+[lib/std/sort.cove:547](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L547)
 
 ## <a id="less"></a>`less`
 
@@ -116,7 +116,7 @@ Returns:
 Cost:  
 A `<` of `*a` and `*b` and a negation; a struct's `<` is a call of its `compare`, whose cost its impl decides.
 
-[lib/std/sort.cove:583](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L583)
+[lib/std/sort.cove:585](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L585)
 
 ## <a id="sort"></a>`sort`
 
@@ -142,7 +142,7 @@ partitioning leaves going to [`small_sort`](#small_sort). It allocates nothing; 
 insertions hold, below each a pivot-sampling recursion of at most `floor(log8 n)` calls, and [`small_sort`](#small_sort)'s buffer
 of 32 elements, at most 4,096 bytes.
 
-[lib/std/sort.cove:605](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L605)
+[lib/std/sort.cove:607](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L607)
 
 ## <a id="search"></a>`search`
 
@@ -167,7 +167,7 @@ Cost:
 Nothing for `n` of 0; else `ceil(log2 n) + 1` comparisons with no branch on their results, then, when the index is
 below `n`, one more for the match.
 
-[lib/std/sort.cove:625](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L625)
+[lib/std/sort.cove:627](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L627)
 
 ## <a id="search_with"></a>`search_with`
 
@@ -193,7 +193,7 @@ Returns:
 Cost:  
 As much as [`search`](#search).
 
-[lib/std/sort.cove:661](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L661)
+[lib/std/sort.cove:663](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L663)
 
 ## <a id="sort_stable_with"></a>`sort_stable_with`
 
@@ -227,7 +227,7 @@ it fits, else one allocation from `alloc` and one free; up to 20 elements that t
 insertion instead. The stack also holds at most `2 * floor(log2 n)` nested quicksort calls, each with one element
 copy.
 
-[lib/std/sort.cove:1228](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1228)
+[lib/std/sort.cove:1230](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1230)
 
 ## <a id="sort_stable"></a>`sort_stable`
 
@@ -251,7 +251,7 @@ Returns:
 Cost:  
 As much as [`sort_stable_with`](#sort_stable_with).
 
-[lib/std/sort.cove:1254](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1254)
+[lib/std/sort.cove:1256](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1256)
 
 ## <a id="sort_stable_scratch"></a>`sort_stable_scratch`
 
@@ -274,11 +274,11 @@ faster.
 Cost:  
 As much as [`sort_stable_with`](#sort_stable_with), with no allocation and no stack buffer.
 
-[lib/std/sort.cove:1272](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1272)
+[lib/std/sort.cove:1274](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1274)
 
 ## <a id="impl-T-ops.Ord-Slice-T"></a>`impl<T: ops::Ord> Slice<T>`
 
-[lib/std/sort.cove:1286](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1286)
+[lib/std/sort.cove:1288](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1288)
 
 ### <a id="Slice.sort"></a>`Slice::sort`
 
@@ -291,7 +291,7 @@ Sorts the elements ascending by `<`, as `sort::sort` does.
 Cost:  
 An inline call of it.
 
-[lib/std/sort.cove:1293](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1293)
+[lib/std/sort.cove:1295](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1295)
 
 ### <a id="Slice.search"></a>`Slice::search`
 
@@ -313,7 +313,7 @@ Returns:
 Cost:  
 An inline call of it.
 
-[lib/std/sort.cove:1310](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1310)
+[lib/std/sort.cove:1312](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1312)
 
 ### <a id="Slice.sort_stable"></a>`Slice::sort_stable`
 
@@ -334,11 +334,11 @@ Returns:
 Cost:  
 An inline call of it.
 
-[lib/std/sort.cove:1326](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1326)
+[lib/std/sort.cove:1328](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1328)
 
 ## <a id="impl-T-Slice-T"></a>`impl<T> Slice<T>`
 
-[lib/std/sort.cove:1331](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1331)
+[lib/std/sort.cove:1333](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1333)
 
 ### <a id="Slice.sort_stable_with"></a>`Slice::sort_stable_with`
 
@@ -362,7 +362,7 @@ Returns:
 Cost:  
 An inline call of it.
 
-[lib/std/sort.cove:1346](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1346)
+[lib/std/sort.cove:1348](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1348)
 
 ### <a id="Slice.sort_with"></a>`Slice::sort_with`
 
@@ -379,7 +379,7 @@ Parameters:
 Cost:  
 An inline call of it.
 
-[lib/std/sort.cove:1360](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1360)
+[lib/std/sort.cove:1362](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1362)
 
 ### <a id="Slice.search_with"></a>`Slice::search_with`
 
@@ -402,7 +402,7 @@ Returns:
 Cost:  
 An inline call of it.
 
-[lib/std/sort.cove:1378](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1378)
+[lib/std/sort.cove:1380](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1380)
 
 ### <a id="Slice.sort_stable_scratch"></a>`Slice::sort_stable_scratch`
 
@@ -421,7 +421,7 @@ the size checked only in debug builds.
 Cost:  
 An inline call of it.
 
-[lib/std/sort.cove:1393](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1393)
+[lib/std/sort.cove:1395](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1395)
 
 ### <a id="Slice.heapsort"></a>`Slice::heapsort`
 
@@ -438,7 +438,7 @@ Parameters:
 Cost:  
 O(n log n) comparisons in every case: an inline call of it.
 
-[lib/std/sort.cove:1406](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1406)
+[lib/std/sort.cove:1408](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1408)
 
 ### <a id="Slice.small_sort"></a>`Slice::small_sort`
 
@@ -455,4 +455,4 @@ Parameters:
 Cost:  
 An inline call of it.
 
-[lib/std/sort.cove:1419](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1419)
+[lib/std/sort.cove:1421](https://github.com/jimka/covelang/blob/main/lib/std/sort.cove#L1421)

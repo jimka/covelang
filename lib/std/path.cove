@@ -351,7 +351,7 @@ static inline size_t clean_onto(char *p, size_t len, size_t fixed, Str path) {
     size_t r = 0;
     size_t w = len;
     bool rooted = is_absolute((Str){ p, len });    // a ".." at the root is dropped
-    size_t start = rooted ? 1 : 0;    // where a component goes with no '/' before it
+    size_t start = rooted ? 1 : 0;                 // where a component goes with no '/' before it
 
     while (r < n) {
         if (s[r] == '/') {
@@ -410,9 +410,9 @@ static inline size_t clean_onto(char *p, size_t len, size_t fixed, Str path) {
  * each byte kept, and a pass back over the bytes a `..` takes off.
  */
 Error _normalize_onto(String *out, Str path) {
-    size_t len = is_absolute(path) || out.as_str().equals(".") ? 0 : out.len();    // "." adds nothing, as "" does
+    size_t len = is_absolute(path) || out.as_str().equals(".") ? 0 : out.len();        // "." adds nothing, as "" does
     size_t slash = len != 0 && path.len != 0 && out.data()[len - 1] != '/' ? 1 : 0;    // before path's first component
-    Error e = out.reserve(len + slash + path.len);    // normalizing only shortens path
+    Error e = out.reserve(len + slash + path.len);                                     // normalizing only shortens path
 
     if (e.failed()) {
         return e;

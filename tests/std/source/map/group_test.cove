@@ -10,10 +10,10 @@ import std::types;
 import std::test;
 
 enum : size_t {
-    BYTES = 16,          // control bytes per case: a whole number of groups at any width, 8 or 16
-    CASES = 4096,        // random cases: about 1,400 of each byte kind per slot
-    TAGS = 0x80,         // the full slots' tags, 0 to 0x7F
-    KINDS = 3,           // each byte is EMPTY, DELETED or a tag, with equal odds
+    BYTES = 16,      // control bytes per case: a whole number of groups at any width, 8 or 16
+    CASES = 4096,    // random cases: about 1,400 of each byte kind per slot
+    TAGS = 0x80,     // the full slots' tags, 0 to 0x7F
+    KINDS = 3,       // each byte is EMPTY, DELETED or a tag, with equal odds
 };
 
 /** The xorshift64 generator's state; any value but 0. */

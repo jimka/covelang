@@ -19,11 +19,11 @@ import std::libc::string;
 import heap_only;
 
 enum : size_t {
-    LARGE = 100000,       // the large inputs' length: many levels of a 4-ary heap, and quick in a debug build
-    SMALL_MAX = 40,       // the longest heapify input: past 4 levels of children, so every partial group occurs
-    FROM_LIST = 1000,     // the elements of from_list's list: 1000 is prime to 7919, so (i * 7919) % 1000 is 0 to 999
-    REVERSED = 100,       // the elements of the Reverse heap
-    CLEARED = 100,        // the pushes before clear: past List's first capacities, so the heap grows a few times
+    LARGE = 100000,      // the large inputs' length: many levels of a 4-ary heap, and quick in a debug build
+    SMALL_MAX = 40,      // the longest heapify input: past 4 levels of children, so every partial group occurs
+    FROM_LIST = 1000,    // the elements of from_list's list: 1000 is prime to 7919, so (i * 7919) % 1000 is 0 to 999
+    REVERSED = 100,      // the elements of the Reverse heap
+    CLEARED = 100,       // the pushes before clear: past List's first capacities, so the heap grows a few times
 };
 
 /** The xorshift64 generator's state; any value but 0. */

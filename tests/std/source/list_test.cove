@@ -31,7 +31,7 @@ struct Counter {
     size_t size;
     size_t align;    // the alignment the last call passed
     bool failing;
-    bool moving;     // resize copies into a new block and overwrites the old one before freeing it
+    bool moving;    // resize copies into a new block and overwrites the old one before freeing it
 }
 
 /** A zeroed block from mem::heap, counted when asked for, or null while failing. */

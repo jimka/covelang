@@ -11,11 +11,11 @@ import std::string { Str };
 import std::text::utf8;
 
 enum : size_t {
-    TEXT_MAX = 300,      // the longest random text: four 64-byte blocks and a tail of up to 44 bytes
-    BUFFER_SIZE = 384,   // room for TEXT_MAX and for a changed text: an edge up to 288, then 64 ASCII bytes after it
-    EDGES = 36,          // the edges a change aims at: the multiples of 8 from 8 to 288
-    RUN_MAX = 80,        // the longest run of one script: more than a block of 2-byte characters
-    CHANGES = 6,         // the kinds of change, by the text's number: see make
+    TEXT_MAX = 300,       // the longest random text: four 64-byte blocks and a tail of up to 44 bytes
+    BUFFER_SIZE = 384,    // room for TEXT_MAX and for a changed text: an edge up to 288, then 64 ASCII bytes after it
+    EDGES = 36,           // the edges a change aims at: the multiples of 8 from 8 to 288
+    RUN_MAX = 80,         // the longest run of one script: more than a block of 2-byte characters
+    CHANGES = 6,          // the kinds of change, by the text's number: see make
 };
 
 /** The kinds of text fill writes; ANY changes kind at every run. */

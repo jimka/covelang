@@ -28,6 +28,7 @@
 #include "backend/c_probe.h"
 #include "backend/cc.h"
 #include "backend/emit_c.h"
+#include "format/format.h"
 #include "modules/module_graph.h"
 #include "parse/parser.h"
 #include "project/init.h"
@@ -69,6 +70,7 @@ commands:
   clean       remove the project's build directory
   test        build the project's *_test.cove files and run each [[test]] in a process of its own
   query       answer def, show, refs, callers, callees, impls or outline about a name or place (docs/build.md)
+  fmt         rewrite the source files in the layout of docs/conventions.md, keeping line breaks
 
 options:
   --release         build the project's release profile instead of debug
@@ -88,7 +90,10 @@ options:
   --tests           check: the project's test build (its *_test.cove files) instead of its program
   --index           check: also print the editor index of the checked program on stdout (docs/build.md)
   --extract K:B:E:FILE  check: print what extracting bytes B to E of FILE as K, variable or function, needs (docs/build.md)
-  --unsaved         check, query: read unsaved files from stdin, '<bytes> <path>' then the text, and use them instead of the saved files
+  --check           fmt: write nothing; list the files that would change, and fail if any would
+  --print FILE      fmt: write nothing; print FILE's formatted text
+  --libraries       fmt: also format the modules read from COVE_PATH and the system directory
+  --unsaved         check, query, fmt: read unsaved files from stdin, '<bytes> <path>' then the text, and use them instead of the saved files
   --watch           build, run, test, check in a project: run again whenever cove.project, a source file or a file the last run read changes
 
 environment:
@@ -189,6 +194,9 @@ struct Options {
     /** `cove check`'s --extract: the selection to answer the extract query for, instead of printing the index. */
     std::string extract;
 
+    /** `cove fmt`'s --check, --print and --libraries. */
+    cove::FormatRequest format;
+
     /** `cove check`'s --unsaved: read the editor's unsaved files from stdin and check them, not the saved ones. */
     bool unsaved = false;
 
@@ -261,6 +269,8 @@ bool take_option_value(const std::vector<std::string> &args, size_t &i, Options 
         opts.filter = value;
     } else if (option == "--extract") {
         opts.extract = value;
+    } else if (option == "--print") {
+        opts.format.print = value;
     } else if (option == "--c-visibility") {
         if (value != "strict" && value != "transitive") {
             cove::error_general("'--c-visibility' needs 'strict' or 'transitive', not '" + value + "'");
@@ -294,7 +304,7 @@ bool parse_options(const std::vector<std::string> &args, Options &opts) {
 
         bool takes_value = arg == "--root" || arg == "-d" || arg == "-o" || arg == "--cc" || arg == "--cflag" ||
                            arg == "-j" || arg == "--c-visibility" || arg == "--filter" || arg == "--timeout" ||
-                           arg == "--extract";
+                           arg == "--extract" || arg == "--print";
 
         if (arg == "--") {
             opts.program_args.assign(args.begin() + static_cast<long>(i) + 1, args.end());
@@ -311,6 +321,10 @@ bool parse_options(const std::vector<std::string> &args, Options &opts) {
             opts.warnings_as_errors = true;
         } else if (arg == "--tests") {
             opts.tests = true;
+        } else if (arg == "--check") {
+            opts.format.check = true;
+        } else if (arg == "--libraries") {
+            opts.format.libraries = true;
         } else if (arg == "--index") {
             opts.index = &std::cout;
         } else if (arg == "--unsaved") {
@@ -379,20 +393,21 @@ struct OptionUse {
  * Every option, by each command and mode it takes effect in (docs/build/commands.md, Options); check_mode_options
  * judges.
  */
-constexpr std::array<OptionUse, 14> OPTION_USES = {{
-    {"--release", "deps emit check build run test query", OptionMode::Project, "a single file has no profiles"},
+constexpr std::array<OptionUse, 16> OPTION_USES = {{
+    {"--release", "deps emit check build run test query fmt", OptionMode::Project, "a single file has no profiles"},
     {"--no-debug-info", "build run test", OptionMode::Any, ""},
-    {"--root", "deps emit check build run query", OptionMode::File, "a project's sources are in source/"},
+    {"--root", "deps emit check build run query fmt", OptionMode::File, "a project's sources are in source/"},
     {"-d", "emit build", OptionMode::File, "a project's generated C goes to build/<profile>/c"},
     {"-o", "build", OptionMode::File, "a project's executable is build/<profile>/<name>"},
-    {"--cflag", "deps emit check build run test query", OptionMode::Any, ""},
-    {"--c-visibility --warn-c-names --warn-unused-imports -Werror", "emit check build run test query", OptionMode::Any,
-     ""},
+    {"--cflag", "deps emit check build run test query fmt", OptionMode::Any, ""},
+    {"--c-visibility", "emit check build run test query fmt", OptionMode::Any, ""},
+    {"--warn-c-names --warn-unused-imports -Werror", "emit check build run test query", OptionMode::Any, ""},
     {"-j", "build run test", OptionMode::Any, ""},
     {"--filter --timeout --bench", "test", OptionMode::Any, ""},
     {"--tests", "check", OptionMode::Project, "a single file has no test files"},
     {"--index --extract", "check", OptionMode::Any, ""},
-    {"--unsaved", "check query", OptionMode::Any, ""},
+    {"--unsaved", "check query fmt", OptionMode::Any, ""},
+    {"--check --print --libraries", "fmt", OptionMode::Any, ""},
     {"--watch", "build run test check", OptionMode::Project, "a single file is not watched"},
     {"--", "run", OptionMode::Any, ""},
 }};
@@ -475,6 +490,10 @@ bool check_mode_options(const Options &opts, bool project_mode) {
         message = "'--extract' replaces '--index'";
     } else if (message.empty() && opts.watch && opts.unsaved) {
         message = "'--watch' checks the saved files on each change; it takes no '--unsaved'";
+    } else if (message.empty() && opts.format.check && !opts.format.print.empty()) {
+        message = "'--check' and '--print' exclude each other";
+    } else if (message.empty() && opts.command == "fmt" && opts.unsaved && opts.format.print.empty()) {
+        message = "'cove fmt --unsaved' needs '--print FILE': it never writes a file the editor has not saved";
     }
 
     if (!message.empty()) {
@@ -661,9 +680,11 @@ bool make_cc_command(const Options &opts, const cove::Project &project, const co
  * none.
  * @param extract - for `cove check --extract`: the request to answer on stdout, in place of the index, once name
  * resolution succeeded; empty for none.
+ * @param format - for `cove fmt`: what to format once the bodies are parsed, which is all the run does; null for none.
  */
 bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::string &c_dir,
-                std::vector<std::string> &c_files, bool check_only, std::ostream *index, const std::string &extract) {
+                std::vector<std::string> &c_files, bool check_only, std::ostream *index, const std::string &extract,
+                const cove::FormatRequest *format) {
     bool ok = true;
     cove::CReader reader(program, cmd.cflags, c_dir);
     program.c_reader = &reader;
@@ -696,7 +717,7 @@ bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::s
     }
 
     // Like the `__` errors, a mark's error stops no stage: the later stages' errors are reported too.
-    bool marked = cove::collect_tests(program);
+    bool marked = format != nullptr || cove::collect_tests(program);
 
     // The file-scope expressions, once every module's type names are known (spec 2.3).
     for (const auto &module : program.modules) {
@@ -711,6 +732,13 @@ bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::s
     for (const auto &module : program.modules) {
         cove::ModuleTypeOracle oracle(program, *module, reader);
         ok = cove::parse_module_bodies(*module, oracle, check_only) && ok;
+    }
+
+    // `cove fmt`: the marks are complete once the bodies are parsed (Module::token_marks).
+    if (format != nullptr) {
+        program.formatted = ok && cove::error_count() == 0;
+
+        return done(program.formatted && cove::format_program(program, *format));
     }
 
     cove::forget_stopping_error();  // `cove check`, whose note reads it, goes on past a body's syntax error
@@ -793,7 +821,8 @@ bool build(const Options &opts, cove::Program &program, const std::string &out_d
     cove::CcCommand cmd;
 
     if (!make_cc_command(opts, cove::Project{}, cove::Profile{}, out_dir, program, cmd) ||
-        !generate_c(program, cmd, out_dir, c_files, opts.command == "check", opts.index, opts.extract)) {
+        !generate_c(program, cmd, out_dir, c_files, opts.command == "check", opts.index, opts.extract,
+                    opts.command == "fmt" ? &opts.format : nullptr)) {
         return false;
     }
 
@@ -887,7 +916,7 @@ int build_and_run(const Options &opts, cove::Program &program) {
     cove::CcCommand cmd;
     bool ok = make_cc_command(opts, cove::Project{}, cove::Profile{}, dir + "/c", program, cmd);
 
-    if (ok && generate_c(program, cmd, dir + "/c", c_files, false, nullptr, {}) &&
+    if (ok && generate_c(program, cmd, dir + "/c", c_files, false, nullptr, {}, nullptr) &&
         cove::compile_incrementally(cmd, c_files, dir + "/obj", exe, opts.jobs) &&
         write_debug_names(program, exe)) {
         std::vector<std::string> argv = {opts.entry};
@@ -919,11 +948,12 @@ int build_project(const Options &opts, const cove::Project &project, cove::Progr
     cove::CcCommand cmd;
 
     if (!make_cc_command(opts, project, profile, out + "/c", program, cmd) ||
-        !generate_c(program, cmd, out + "/c", c_files, opts.command == "check", opts.index, opts.extract)) {
+        !generate_c(program, cmd, out + "/c", c_files, opts.command == "check", opts.index, opts.extract,
+                    opts.command == "fmt" ? &opts.format : nullptr)) {
         return EXIT_COMPILE_ERROR;
     }
 
-    if (opts.command == "emit" || opts.command == "check") {
+    if (opts.command == "emit" || opts.command == "check" || opts.command == "fmt") {
         return 0;
     }
 
@@ -1024,7 +1054,7 @@ int test_project(const Options &opts, const cove::Project &project, cove::Progra
     }
 
     // The marks of the files the build does not load are reported whatever the build found.
-    bool generated = generate_c(program, cmd, out + "/c", c_files, check, opts.index, opts.extract);
+    bool generated = generate_c(program, cmd, out + "/c", c_files, check, opts.index, opts.extract, nullptr);
     bool unloaded = check_unloaded_files(opts, project, profile, program, out + "/c");
 
     if (!generated || !unloaded) {
@@ -1085,6 +1115,24 @@ bool load(const Options &opts, const cove::Project *project, cove::Program &prog
         }
 
         return cove::load_tests(files, "source", opts.library_dirs, program);
+    }
+
+    // `cove fmt` in a project: every module of source/, each parsed as its own build parses it (spec 7.9), and every
+    // file of source/, for format_program to name those no module is in.
+    if (opts.command == "fmt" && project != nullptr) {
+        std::vector<std::string> tests;
+
+        if (!cove::find_test_files("source", tests, program.source_files)) {
+            return false;
+        }
+
+        bool loaded = cove::load_source_root("source", opts.library_dirs, program);
+
+        for (const auto &module : program.modules) {
+            module->is_test_file = module->is_test_module;
+        }
+
+        return loaded;
     }
 
     return project != nullptr ? cove::load_program("source/main.cove", "source", opts.library_dirs, program)
@@ -1150,7 +1198,7 @@ int run_loaded(const Options &opts, const cove::Project *project, const fs::path
 
     // A single file's check reads its headers in the C directory `cove run` builds in, keeping the header cache there,
     // so that it writes nothing beside the file.
-    std::string run_dir = opts.command == "check" ? run_build_dir(opts.entry) : "";
+    std::string run_dir = opts.command == "check" || opts.command == "fmt" ? run_build_dir(opts.entry) : "";
 
     std::string exe;
 
@@ -1236,6 +1284,11 @@ int run_program(const Options &opts, const cove::Project *project, const fs::pat
 
         std::cerr << "cove: note: no index: "
                   << (stop.empty() ? "Cove cannot tell which error stopped the check" : stop) << '\n';
+    }
+
+    // `cove fmt` that stopped before formatting says why nothing changed.
+    if (opts.command == "fmt" && !program->formatted) {
+        std::cerr << "cove: note: nothing is formatted: cove fmt needs a program that parses\n";
     }
 
     bool listed = opts.watch_list.empty() || write_watch_list(*program, opts.watch_list);
@@ -1608,7 +1661,8 @@ int main(int argc, char **argv) {
 
     bool known_command = !args.empty() && (args[0] == "deps" || args[0] == "emit" || args[0] == "build" ||
                                            args[0] == "run" || args[0] == "init" || args[0] == "clean" ||
-                                           args[0] == "test" || args[0] == "check" || args[0] == "query");
+                                           args[0] == "test" || args[0] == "check" || args[0] == "query" ||
+                                           args[0] == "fmt");
 
     if (!known_command || !parse_options(args, opts)) {
         std::cerr << USAGE;

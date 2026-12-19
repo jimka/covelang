@@ -70,6 +70,7 @@ let renamer = null; // the rename provider rename.js registers
 let willRename = null; // the file-rename handler module.js registers
 let refactorer = null; // the refactoring code action provider signature.js registers
 let extractor = null; // the extracting code action provider extract.js registers
+let formatter = null; // the formatting provider format.js registers
 const executed = []; // each command executed, with its arguments
 const commands = {}; // the commands registered, by name
 const boxes = []; // the options of each input box shown
@@ -108,6 +109,7 @@ const vscode = {
         RefactorExtract: { value: 'refactor.extract', append: part => `refactor.extract.${part}` } },
     Selection: class { constructor(anchor, active) { Object.assign(this, { anchor, active }); } },
     Position: class { constructor(line, character) { Object.assign(this, { line, character }); } },
+    TextEdit: { replace: (range, newText) => ({ range, newText }) },
     WorkspaceEdit: class {
         constructor() { this.deleted = []; this.replaced = []; this.renamed = []; this.inserted = []; }
         delete(uri, range) { this.deleted.push(range); }
@@ -172,6 +174,7 @@ const vscode = {
             }
         },
         registerRenameProvider: (selector, provider) => { renamer = provider; },
+        registerDocumentFormattingEditProvider: (selector, provider) => { formatter = provider; },
         getDiagnostics: uri => shown.get(uri.fsPath) ?? [],
     },
     commands: { registerCommand: (name, handler) => { commands[name] = handler; },
@@ -3185,6 +3188,65 @@ static void helper(Point *p, int *total) {
     assert.strictEqual(listOf(['import shapes { ‸']).end, 1);
     assert.strictEqual(listOf(['import std::io;‸']), null);
     assert.strictEqual(listOf(['int f() {', '    ‸', '}']), null);
+}).then(async () => {
+    // Format Document (format.js), against the real cove: the unsaved text formatted as one edit of the changed middle,
+    // no edit for formatted text, a file alone, a warning, and the messages of a workspace not trusted and of a syntax
+    // error.
+    const { registerFormatting } = require(`${process.env.EXT}/format.js`);
+    registerFormatting({ subscriptions: [] });
+    const fmtp = `${process.cwd()}/fmtp`;
+    fs.mkdirSync(`${fmtp}/source`, { recursive: true });
+    fs.writeFileSync(`${fmtp}/cove.project`, '[project]\nname = "fmtp"\n');
+    const formatted = 'int main(void) {\n    int x = 1 + 2;\n\n    if (x) {\n        return x;\n    }\n    return 0;\n}\n';
+    fs.writeFileSync(`${fmtp}/source/main.cove`, formatted);
+    const fmtDoc = (file, text) => ({ uri: { fsPath: file }, version: 1, getText: () => text, positionAt: at => {
+        const lines = text.slice(0, at).split('\n');
+        return { line: lines.length - 1, character: lines[lines.length - 1].length };
+    } });
+    const offsetOf = (text, { line, character }) =>
+        text.split('\n').slice(0, line).reduce((sum, part) => sum + part.length + 1, 0) + character;
+    const formatOf = async (file, text) => {
+        const errorsBefore = errors.length;
+        const edits = await formatter.provideDocumentFormattingEdits(fmtDoc(file, text));
+        const result = edits.reduce((t, { range, newText }) =>
+            t.slice(0, offsetOf(t, range.start)) + newText + t.slice(offsetOf(t, range.end)), text);
+        return { edits, result, errors: errors.splice(errorsBefore) };
+    };
+    // The unsaved text, not the file's: one edit, from the first change to the last, which leaves the rest alone.
+    const fmtFile = `${fmtp}/source/main.cove`;
+    const messy = 'int main(void) {\n    int x = 1+2;\n\n    if (x)\n        return x;\n    return 0;\n}\n';
+    const messyRun = await formatOf(fmtFile, messy);
+    assert.deepStrictEqual([messyRun.result, messyRun.edits.length, messyRun.errors], [formatted, 1, []]);
+    assert.deepStrictEqual([messyRun.edits[0].range.start, messyRun.edits[0].range.end],
+        [{ line: 1, character: 13 }, { line: 4, character: 17 }]);
+    assert.strictEqual(spawned[spawned.length - 1], `fmt --print ${fmtFile} --unsaved`);
+    assert.strictEqual(fs.readFileSync(fmtFile, 'utf8'), formatted);
+    // Formatted text gets no edit, and a file alone is formatted by itself, in its directory.
+    assert.deepStrictEqual((await formatOf(fmtFile, formatted)).edits, []);
+    const fmtLoose = `${process.cwd()}/fmt_loose.cove`;
+    fs.writeFileSync(fmtLoose, 'int one(void) {\nreturn 1;\n}\n');
+    const looseRun = await formatOf(fmtLoose, 'int one(void) {\nreturn 1;\n}\n');
+    assert.deepStrictEqual([looseRun.result, spawned[spawned.length - 1]],
+        ['int one(void) {\n    return 1;\n}\n', `fmt --print ${fmtLoose} fmt_loose.cove --unsaved`]);
+    // A warning about the file, which comes with status 0, shows beside the edit; one about another module does not.
+    fs.writeFileSync(`${fmtp}/source/other.cove`, '[[export("c_s")]] struct S {\n    int a;\n};\n');
+    const warningsBefore = warnings.length;
+    const unbracedText = 'int main(void) {\n    if (1)\n#if 1\n        return 1;\n#endif\n    return 0;\n}\n';
+    const unbraced = await formatOf(fmtFile, unbracedText);
+    assert.deepStrictEqual([unbraced.edits, unbraced.errors, warnings.slice(warningsBefore)], [[], [],
+        ['source/main.cove:2:10: warning: cove fmt adds no braces around this body, as preprocessor lines stand ' +
+            'inside it; add them in every branch by hand']]);
+    fs.unlinkSync(`${fmtp}/source/other.cove`);
+    // A syntax error shows cove's first error line; a workspace not trusted runs no cove.
+    const broken = await formatOf(fmtFile, 'int main(void) {\n    int x = ;\n}\n');
+    assert.deepStrictEqual([broken.edits, broken.errors],
+        [[], ["source/main.cove:2:13: error: expected an expression, found ';'"]]);
+    vscode.workspace.isTrusted = false;
+    const fmtSpawns = spawned.length;
+    const untrusted = await formatOf(fmtFile, messy);
+    vscode.workspace.isTrusted = true;
+    assert.deepStrictEqual([untrusted.edits, untrusted.errors, spawned.length],
+        [[], ['Format Document runs cove, which waits until the workspace is trusted.'], fmtSpawns]);
 }).catch(error => {
     console.error(error);
     process.exit(1);

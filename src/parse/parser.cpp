@@ -240,7 +240,34 @@ bool parse_module_expressions(Module &module, const TypeOracle &oracle) {
 }
 
 Parser::Parser(Module &module, const TypeOracle &oracle)
-    : _ast(module.ast), _tokens(module.tokens), _oracle(oracle), _in_test_file(module.is_test_file) {}
+    : _ast(module.ast), _tokens(module.tokens), _skipped(module.skipped_tokens), _oracle(oracle),
+      _marks(module.token_marks), _in_test_file(module.is_test_file) {
+    _marks.resize(_tokens.size());  // a module's later parsers keep its marks
+}
+
+/**
+ * Give token `at` `role`, for cove fmt. An index past the tokens, which only the `;` of end_line_at_missing after an
+ * error can be, is ignored: cove fmt formats nothing after an error.
+ */
+void Parser::mark(size_t at, TokenRole role) {
+    if (at < _marks.size()) {
+        _marks[at].role = role;
+    }
+}
+
+/** Mark token `at` as the first of a declaration, statement, member, enumerator or impl or trait item. */
+void Parser::mark_item(size_t at) {
+    if (at < _marks.size()) {
+        _marks[at].item_start = true;
+    }
+}
+
+/** Mark the tokens from `begin` up to `end` Verbatim: C's preprocessor reads them, and cove fmt keeps their spacing. */
+void Parser::mark_verbatim(size_t begin, size_t end) {
+    for (size_t i = begin; i < end; i++) {
+        mark(i, TokenRole::Verbatim);
+    }
+}
 
 void Parser::parse_translation_unit() {
     push_scope();
@@ -1052,6 +1079,8 @@ Attribute Parser::parse_attribute(AttributePlace place) {
         for (const MacroPiece &piece : *pieces) {
             attr.args.push_back(tokens_text(piece.begin, piece.end));
         }
+
+        mark_verbatim(pieces->front().begin, pieces->back().end);
 
         _pos = pieces->back().end;
         expect(")", "to close the attribute's arguments");

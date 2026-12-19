@@ -1,0 +1,14 @@
+
+
+// blank-lines: runs collapse to one, none after a block's { or before its }, none at the start, one LF at the end
+int main(void) {
+
+    int x = 1;   
+
+
+
+    x++;
+
+}
+
+

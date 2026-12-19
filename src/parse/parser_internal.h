@@ -156,6 +156,11 @@ private:
     void parse_macro_arguments(Expr *call, const CName &macro, const std::vector<MacroPiece> &pieces);
     Expr *parse_macro_argument(const MacroPiece &piece, MacroRole role);
 
+    // parser.cpp: marks for cove fmt (Module::token_marks)
+    void mark(size_t at, TokenRole role);
+    void mark_item(size_t at);
+    void mark_verbatim(size_t begin, size_t end);
+
     // parser.cpp: scopes and type-name decisions
     void push_scope();
     void pop_scope();
@@ -254,6 +259,7 @@ private:
     // parse_stmt.cpp
     Stmt *parse_block_item();
     Stmt *parse_statement();
+    Stmt *parse_body(BodyStart kind);
     Stmt *parse_unlabeled_statement();
     Stmt *parse_compound();
     Stmt *parse_defer();
@@ -301,7 +307,11 @@ private:
 
     Ast &_ast;
     const std::vector<Token> &_tokens;
+    const std::vector<Token> &_skipped;  // Module::skipped_tokens
     const TypeOracle &_oracle;
+
+    /** The module's token_marks, which the parser fills for cove fmt. */
+    std::vector<TokenMark> &_marks;
 
     /** A test file of a test build, where a qualified name with type arguments may be a value (spec 7.9). */
     const bool _in_test_file;

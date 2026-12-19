@@ -52,6 +52,21 @@ bool load_files(const std::vector<std::string> &files, const std::string &root,
                 const std::vector<std::string> &library_dirs, Program &program);
 
 /**
+ * Discover every module of the source root `root`, each found by module search as an import finds it, and what they
+ * import, and compute the build order, as `cove fmt` loads a project; a file of `root` no module is in is not read.
+ *
+ * @returns false if any module is missing or malformed, or `root` holds none; errors are already reported.
+ */
+bool load_source_root(const std::string &root, const std::vector<std::string> &library_dirs, Program &program);
+
+/**
+ * Why no module of `program` is in `file`, a file of the run: that its module's file is another, as for another
+ * target's target file, that it is outside the source root or no `.cove` file, or why its path cannot name a module;
+ * "" for none of these.
+ */
+std::string why_unread(const Program &program, const std::string &file);
+
+/**
  * The directories searched for modules after the source root: each COVE_PATH entry, then the system directory
  * (spec 2.6). Each is absolute, so the list stays valid after a project command changes directory, except the
  * default system directory where /proc/self/exe cannot be read (outside Linux): set COVE_HOME there.
