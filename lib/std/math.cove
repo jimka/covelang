@@ -51,8 +51,8 @@
 // COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
 // OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 //
-// _sincos_f's and _sincos2_f's polynomials are Cephes' sinf and cosf, from the Cephes Math Library by Stephen L.
-// Moshier (netlib.org/cephes), whose terms say it may be used freely.
+// _sincos_f's and _sincos2_f's polynomials, and the fast kernels' sine, are Cephes' sinf and cosf, from the Cephes Math
+// Library by Stephen L. Moshier (netlib.org/cephes), whose terms say it may be used freely.
 //
 // slerp_fast is David Eberly's "A Fast and Accurate Estimate for SLERP" (Geometric Tools, 2011), with n = 8 and the
 // correction mu of its table.
@@ -74,16 +74,14 @@ static constexpr float ROUNDER_F = 12582912.0f;    // 1.5 · 2^23: adding it rou
 static constexpr float TWO_OVER_PI_F = 0.636619772f;      // 2/π
 static constexpr float PIO2_HI_F = 1.57080078125f;        // π/2's head, 3217 / 2048: k times it is exact for |k| < 2^12
 static constexpr float PIO2_LO_F = -4.45445510338e-6f;    // π/2 - PIO2_HI_F, rounded
-// Cephes' sinf and cosf on [-π/4, π/4] (Stephen L. Moshier, Cephes Math Library; may be used freely).
+// Cephes' sinf, the fast kernels' too, and cosf on [-π/4, π/4] (S. L. Moshier, Cephes Math Library; freely usable).
 static constexpr float SIN1_F = -1.6666654611e-1f;         // sinf's r³ term
 static constexpr float SIN2_F = 8.3321608736e-3f;          // sinf's r⁵ term
 static constexpr float SIN3_F = -1.9515295891e-4f;         // sinf's r⁷ term
 static constexpr float COS1_F = 4.166664568298827e-2f;     // cosf's r⁴ term
 static constexpr float COS2_F = -1.388731625493765e-3f;    // cosf's r⁶ term
 static constexpr float COS3_F = 2.443315711809948e-5f;     // cosf's r⁸ term
-// The fast forms' minimax fit on [0, π/4]: sine r + s1 r³ + s2 r⁵, cosine 1 - r²/2 + c1 r⁴ + c2 r⁶.
-static constexpr double FAST_SIN1 = -0.16662833806931746;      // the fast sine's r³ term
-static constexpr double FAST_SIN2 = 0.008152992341813778;      // the fast sine's r⁵ term
+// The fast kernels' cosine, a minimax fit on [0, π/4]: 1 - r²/2 + c1 r⁴ + c2 r⁶.
 static constexpr double FAST_COS1 = 0.041661278626438716;      // the fast cosine's r⁴ term
 static constexpr double FAST_COS2 = -0.0013652450220911576;    // the fast cosine's r⁶ term
 static constexpr float SLERP_NEAR_F = 1e-3f;                   // cglm's: below this sine of the angle, slerp is nlerp
@@ -181,9 +179,9 @@ inline (Vec2f, Vec2f) _sincos2_f(Vec2f angles) {
 }
 
 /**
- * The sine and cosine of each lane, estimated: `_sincos_f`'s reduction, then a degree-5 sine and degree-6 cosine
- * polynomial fit on [-π/4, π/4] for this file: at most 1.01e-6 from the true values measured, over `_sincos_f`'s
- * range.
+ * The sine and cosine of each lane, estimated: `_sincos_f`'s reduction, then Cephes' degree-7 sine, `_sincos_f`'s, and
+ * a degree-6 cosine fit on [-π/4, π/4] for this file: at most 1.5e-7 from the true values measured, over
+ * `_sincos_f`'s range.
  *
  * Parameters:
  * - `angles`: four angles in radians, each below 2^12 · π/2 in size for the stated error.
@@ -193,8 +191,8 @@ inline (Vec2f, Vec2f) _sincos2_f(Vec2f angles) {
  * - `Vec4f`: the cosine of each lane.
  *
  * Cost:
- * `_sincos_f`'s with two multiplies and three multiply-adds over eight lanes in place of three and four: 0.86 ns an
- * angle at `-O2` on x86-64 and 0.42 ns with AVX2, four angles a call (`make bench-compare`).
+ * `_sincos_f`'s with two multiplies and three multiply-adds over eight lanes in place of three and four: 0.83 ns an
+ * angle at `-O2` on x86-64 and 0.43 ns with AVX2, four angles a call (`make bench-compare`).
  */
 inline (Vec4f, Vec4f) _sincos_fast_f(Vec4f angles) {
     Vec8f32 a = __builtin_shufflevector(angles, angles, 0, 1, 2, 3, 0, 1, 2, 3);
@@ -203,13 +201,12 @@ inline (Vec4f, Vec4f) _sincos_fast_f(Vec4f angles) {
     Vec8f32 r = (a - k * PIO2_HI_F) - k * PIO2_LO_F;
     Vec8f32 z = r * r;
     Vec8f32 base = __builtin_shufflevector(r, (Vec8f32){ 1, 1, 1, 1, 1, 1, 1, 1 }, 0, 1, 2, 3, 12, 13, 14, 15);
-    float s1 = (float)FAST_SIN1;
-    float s2 = (float)FAST_SIN2;
     float c1 = (float)FAST_COS1;
     float c2 = (float)FAST_COS2;
 
-    Vec8f32 p = ((Vec8f32){ 0, 0, 0, 0, c2, c2, c2, c2 } * z + (Vec8f32){ s2, s2, s2, s2, c1, c1, c1, c1 }) * z +
-                (Vec8f32){ s1, s1, s1, s1, -0.5f, -0.5f, -0.5f, -0.5f };
+    Vec8f32 p = ((Vec8f32){ SIN3_F, SIN3_F, SIN3_F, SIN3_F, c2, c2, c2, c2 } * z +
+                 (Vec8f32){ SIN2_F, SIN2_F, SIN2_F, SIN2_F, c1, c1, c1, c1 }) * z +
+                (Vec8f32){ SIN1_F, SIN1_F, SIN1_F, SIN1_F, -0.5f, -0.5f, -0.5f, -0.5f };
 
     Vec8f32 v = base + (base * z) * p;
     Vec8i32 q = (Vec8i32)t;
@@ -465,21 +462,20 @@ trait FloatVector {
     (Self, Self) sincos() const;
 
     /**
-     * The sine of each lane, estimated by a degree-5 polynomial: at most 1.01e-6 from the true value for `sin`'s
-     * angles measured.
+     * The sine of each lane, estimated by Cephes' degree-7 sine and a degree-6 cosine polynomial: at most 1.5e-7 from
+     * the true value for `sin`'s angles measured.
      *
      * Returns:
      * - `Self`: each lane's sine.
      *
      * Cost:
-     * `sin`'s reduction and one packed polynomial for the sine and the cosine, of degree 5 and 6: 0.86 ns a lane at
-     * `-O2` on x86-64, 0.42 ns with AVX2.
+     * `sin`'s reduction and one packed polynomial for the sine and the cosine, of degree 7 and 6: 0.83 ns a lane at
+     * `-O2` on x86-64, 0.43 ns with AVX2.
      */
     Self sin_fast() const;
 
     /**
-     * The cosine of each lane, estimated by a degree-6 polynomial: at most 1.01e-6 from the true value for `cos`'s
-     * angles measured.
+     * The cosine of each lane, estimated by `sin_fast`'s polynomials, with its error.
      *
      * Returns:
      * - `Self`: each lane's cosine.
@@ -1909,13 +1905,13 @@ inline (Vec4d, Vec4d) _sincos_d(Vec4d angles) {
 
 /**
  * The sine and cosine of each lane, estimated: `_sincos_fast_f`'s reduction by π/2, here in one part, and its
- * polynomials in double lanes: at most 9.4e-7 from the true sine and cosine for angles up to 10^6 in size measured,
- * the fit's error, which the quadrant's swap gives both. π/2 in one part adds up to about 1.5e-16 times the angle,
- * so the error stays within 1e-6 below about 2^28 in size (1.03e-6 measured up to 10^9 at `-O2`); angles of
+ * polynomials in double lanes: at most 6.7e-8 from the true sine and cosine for angles up to 10^6 in size measured,
+ * the cosine fit's error, which the quadrant's swap gives both. With the one-part reduction's rounding, which grows
+ * with the angle, the error is 8.5e-8 in all up to 2^28 in size and 1.36e-7 up to 10^9, measured at `-O2`; angles of
  * 2^51 · π/2 or more are not reduced.
  *
  * Parameters:
- * - `angles`: four angles in radians, each below about 2^28 in size for an error within 1e-6, and below 2^51 · π/2 to
+ * - `angles`: four angles in radians, each below about 2^28 in size for an error within 1e-7, and below 2^51 · π/2 to
  *   be reduced.
  *
  * Returns:
@@ -1923,8 +1919,8 @@ inline (Vec4d, Vec4d) _sincos_d(Vec4d angles) {
  * - `Vec4d`: the cosine of each lane.
  *
  * Cost:
- * The reduction's two multiply-adds and a subtraction, two multiplies, five multiply-adds and the selects: 1.3 ns an
- * angle at `-O2` on x86-64 and 0.52 ns with AVX2, four angles a call (`make bench-compare`).
+ * The reduction's two multiply-adds and a subtraction, two multiplies, six multiply-adds and the selects: 1.4 ns an
+ * angle at `-O2` on x86-64 and 0.56 ns with AVX2, four angles a call (`make bench-compare`).
  */
 inline (Vec4d, Vec4d) _sincos_fast_d(Vec4d angles) {
     Vec4d t = angles * INV_PIO2 + ROUNDER_D;
@@ -1932,7 +1928,7 @@ inline (Vec4d, Vec4d) _sincos_fast_d(Vec4d angles) {
     Vec4d k = t - ROUNDER_D;
     Vec4d r = angles - k * HALF_PI_D;
     Vec4d z = r * r;
-    Vec4d sine = (FAST_SIN2 * z + FAST_SIN1) * (z * r) + r;
+    Vec4d sine = ((SIN3_F * z + SIN2_F) * z + SIN1_F) * (z * r) + r;
     Vec4d cosine = ((FAST_COS2 * z + FAST_COS1) * z - 0.5) * z + 1;
 
     // As in _sincos_d.
@@ -1950,7 +1946,7 @@ inline (Vec4d, Vec4d) _sincos_fast_d(Vec4d angles) {
  * rounding, square roots and trigonometry, as `FloatVector` has for floats. A program calls its functions as
  * methods, `v.dot(w)`, or through a generic bounded by it. Its accurate functions keep their stated error on every
  * target, their last bits differing where the C compiler fuses a multiply and an add, as with FMA; the `_fast` ones
- * trade accuracy for speed, and are no more accurate than the float ones.
+ * trade accuracy for speed.
  *
  * Example:
  * ```cove
@@ -2193,16 +2189,15 @@ trait DoubleVector {
     (Self, Self) sincos() const;
 
     /**
-     * The sine of each lane, estimated by the `float` fast polynomials in `double` lanes: at most 9.4e-7 from the true
-     * value for angles up to 10^6 in size measured, the fit's error, and within 1e-6 below about 2^28; no more
-     * accurate than `FloatVector`'s `sin_fast`.
+     * The sine of each lane, estimated by the `float` fast polynomials in `double` lanes: at most 6.7e-8 from the true
+     * value for angles up to 10^6 in size measured, the cosine's error, and within 1e-7 below about 2^28.
      *
      * Returns:
      * - `Self`: each lane's sine.
      *
      * Cost:
-     * A reduction by π/2 and a degree-5 polynomial, with the cosine's degree-6 one: at most `sincos_fast`'s 1.3 ns a
-     * lane at `-O2` on x86-64, 0.52 ns with AVX2.
+     * A reduction by π/2 and a degree-7 polynomial, with the cosine's degree-6 one: at most `sincos_fast`'s 1.4 ns a
+     * lane at `-O2` on x86-64, 0.56 ns with AVX2.
      */
     Self sin_fast() const;
 
