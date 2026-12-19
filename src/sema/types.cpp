@@ -907,8 +907,17 @@ std::string describe_type(const SemType *type) {
 
         return describe_type(type->base) + " *" + quals;
     }
-    case SemKind::Array:
-        return describe_type(type->base) + "[" + (type->length ? std::to_string(*type->length) : "") + "]";
+    case SemKind::Array: {
+        // An array of arrays shows its lengths in declared order, as `int[2][3]`.
+        std::string lengths;
+        const SemType *element = type;
+
+        for (; element->kind == SemKind::Array; element = element->base) {
+            lengths += "[" + (element->length ? std::to_string(*element->length) : "") + "]";
+        }
+
+        return describe_type(element) + lengths;
+    }
     case SemKind::Function:
         return describe_function(type);
     case SemKind::Tag:

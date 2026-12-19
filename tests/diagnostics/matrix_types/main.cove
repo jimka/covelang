@@ -61,3 +61,66 @@ int main(void) {
     return (int)(v.x + a[0].x + q.x + w.x + b[0].x + (float)e + c[0].x + f[0].x + g[0].x + h[0].x + k.x + z3 +
                  (float)z + j[0].x + x[0].x);
 }
+
+typedef float<3,4> Mat3x4;
+
+/** Takes a 'float<4,3>' through a pointer. */
+void takes(float<4,3> *p) { }
+
+/** Pointers between a matrix and another type: an error but for 'void *' one level deep and an explicit cast. */
+float<4,3> *pointers(float<3,4> *a, void *v) {
+    float<4,3> *p = a;
+    p = a;
+    takes(a);
+    double<3,4> *d = a;
+    float<4,3> **pp = &a;
+    float *f = a;
+    float<4> *col = a;
+    void **vv = &a;
+    float<3,4> *from_floats = f;
+    float<3,4> **from_void = vv;
+    const float<3,4> *k = a;
+    Mat3x4 *t = a;
+    float<3,4> *back = v;
+    void *w = a;
+    const void *cw = a;
+    float *cast = (float *)a;
+    float<3,4> *none = nullptr;
+
+    return a;
+}
+
+/** Pointers to matrices behind more pointers on one side, and conversions that keep their earlier rules. */
+void deeper(float<4,4> *pm, float<4,4> **ppm, const float<3,4> *c, float<3,4> *a, float<4,3> *p) {
+    int *ip = &pm;
+    float *fp = ppm;
+    void **vv = &ppm;
+    float **ff = &ppm;
+    float<4,4> **back = fp;
+    void *v = ppm;
+    float<4,4> **from_void = v;
+    bool set = pm;
+    float<4,3> *q = 1 ? a : p;
+    float<3,4> *drop = c;
+}
+
+/** A type parameter behind pointers keeps spec 8.4's rules. */
+T *generic<T>(T *t) {
+    float<4,4> *m = t;
+    T *back = m;
+
+    return back;
+}
+
+/** Pointers to arrays of matrices, also of arrays, an array of matrices, and a qualifier deep in the chain. */
+void arrays(float<4,4> (*pa)[2], const float<4,4> **cpp, float<4,4> (*grid)[2][3]) {
+    float<4,4> arr[2] = {};
+    int *ip = pa;
+    int **ipp = pa;
+    float<3,3> (*other)[2] = pa;
+    float<4,4> (*longer)[3] = pa;
+    void *v = pa;
+    float *fa = arr;
+    int *ic = cpp;
+    float *rows = grid;
+}

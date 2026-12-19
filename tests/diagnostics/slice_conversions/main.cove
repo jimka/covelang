@@ -188,3 +188,9 @@ void line_order(bool c, Slice<long> sl) {
     long first = (c ? sl : a)[0];
     Pair next = 3;
 }
+
+/** An array of arrays converts only to a slice of its rows' type, never of their elements'. */
+void rows(void) {
+    int grid[2][3] = {};
+    Slice<long> longs = grid;
+}

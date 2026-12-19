@@ -22,7 +22,7 @@ float<2,2> rotation(float c, float s) {
     | `float<4,4u>`, `float<4, N>` | an error: the counts are decimal integer literals |
     | `float<4, 4, 4>` | an error: `>` must close the list after two counts |
 
-- **Layout.** A matrix is column-major: its columns in order, each a vector. A 3-row column takes 16 bytes and is aligned to 16, as a 3-lane vector is (7.11).
+- **Layout.** A matrix is column-major: its columns in order, each a vector. A 3-row column is stored as 4 lanes, as a 3-lane vector is (7.11), so a `float<3>` column takes 16 bytes and a `double<3>` column 32. A matrix is aligned as its column vector, and the target decides a vector's alignment. A 32-byte column, `double<3>` or `double<4>`, is aligned to 32 on x86-64 and RISC-V 64 and to 16 on AArch64. The other columns have the same alignment on all three targets.
 
     | Type | Size | Alignment |
     | --- | --- | --- |
@@ -30,7 +30,8 @@ float<2,2> rotation(float c, float s) {
     | `float<3,3>` | 48 | 16 |
     | `float<4,4>` | 64 | 16 |
     | `float<4,3>` | 64 | 16 |
-    | `double<4,4>` | 128 | 32 |
+    | `double<2,2>` | 32 | 16 |
+    | `double<4,4>` | 128 | 32 on x86-64 and RISC-V 64, 16 on AArch64 |
 
     This is GLSL's std430 layout for every shape. It is also std140's for 3 and 4 rows; std140 gives a 2-row column 16 bytes. glm's and cglm's `mat2` and `mat4` have this layout, while their `mat3` packs into 36 bytes.
 
@@ -53,7 +54,7 @@ float<2,2> rotation(float c, float s) {
 
     In a product, `b`'s rows must equal `a`'s columns, `v`'s lanes `a`'s columns, and `w`'s lanes `a`'s rows. The element types must agree in a product, in `+` and `-`, and between a matrix and a vector. A scalar converts to the element type as by assignment. A matrix is no condition.
 
-- **Conversions.** A matrix converts only to and from its own type, qualifiers aside. `float<4,4> m = 1;` is an error, since a scalar has no diagonal meaning; so is `float<4,4> m = n;` with a `float<3,3> n`. A cast to or from a matrix is an error, as for a structure (7.1, C23 6.5.5).
+- **Conversions.** A matrix converts only to and from its own type, qualifiers aside. `float<4,4> m = 1;` is an error, since a scalar has no diagonal meaning; so is `float<4,4> m = n;` with a `float<3,3> n`. The rule holds through pointers too, as for vectors (7.11), and through the arrays behind them, qualifiers aside. With a `float<3,4> a`, a `float<3,4> *pa` and a `float<3,4> arr[2]`, `float<4,3> *p = &a;`, `double<3,4> *d = &a;`, `float *f = &a;`, `float<4> *col = &a;`, `int *ip = &pa;` and `float *g = &arr;` are errors, and so are the reverse directions, such as `float<3,4> *q = f;`. A pointer to a matrix converts to and from `void *`, one pointer level deep only, so `void **vv = &pa;` is an error. `const float<3,4> *k = &a;` adds a qualifier and is allowed. A cast, such as `(float *)&a`, converts a pointer to a matrix to any pointer type, as in C. A cast to or from a matrix is an error, as for a structure (7.1, C23 6.5.5).
 - **Brace lists.** A matrix's brace list holds its columns in order. Each column is a brace list of its own, a vector's, so a vector item spreads (7.11), or a column vector value. `[c] =` designates a column, and missing columns are zero. A matrix member or element of an enclosing list has its own braces (5.5).
 
     | Cove | Result |

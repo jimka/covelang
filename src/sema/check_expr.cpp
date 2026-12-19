@@ -356,7 +356,8 @@ bool other_instance_pointers(const SemType *to, const SemType *from) {
 
 /**
  * Check converting `value`, after convert_to_item, to `target` as if by assignment, an error at `loc`: spec 8.4's and
- * 7.11's rules, a pointer to an instance of a generic struct only to one to that instance (spec 7.1), then C23
+ * 7.11's rules, a matrix only to and from its own type, also behind pointers, where one level converts to and from
+ * `void *` (spec 7.17), a pointer to an instance of a generic struct only to one to that instance (spec 7.1), then C23
  * 6.5.17.2's, where a structure or union converts only to and from a compatible one; a type Cove cannot tell gives the
  * value's reason, and a `void` target is the C compiler's. True if it reported C23 6.5.17.2's error, which spells an
  * array as itself for a slice target, since an array to a slice does not decay.
@@ -368,10 +369,34 @@ bool Checker::check_conversion(const SemType *target, const SemType *value, cons
     const SemType *from = _types.without_quals(_types.decayed(value));
     bool param = to->kind == SemKind::Param || from->kind == SemKind::Param;  // spec 8.4's error, reported above
     bool unknown_element = value->kind == SemKind::Array && is_unknown(value->base);  // reported where declared
-    // A matrix converts only to and from its own type (spec 7.17).
-    bool matrix = (to->kind == SemKind::Matrix || from->kind == SemKind::Matrix) && !param && !is_void(to);
+    // A matrix converts only to and from its own type, also behind as many pointers and arrays as both types have,
+    // qualifiers aside, or behind more on either side, as `int *` from `float<4,4> **` or `float<4,4> (*)[2]`; one
+    // level of pointer converts to and from `void *`, and spec 8.4 judges a type parameter (spec 7.17).
+    const SemType *to_matrix = to;
+    const SemType *from_matrix = from;
+    int depth = 0;
 
-    if (matrix && to != from && !is_unknown(to) && !is_unknown(from)) {
+    while (to_matrix->kind == from_matrix->kind &&
+           (to_matrix->kind == SemKind::Pointer || to_matrix->kind == SemKind::Array)) {
+        to_matrix = _types.without_quals(to_matrix->base);
+        from_matrix = _types.without_quals(from_matrix->base);
+        depth++;
+    }
+
+    // Past the levels both share, what a side's own pointers and arrays hold.
+    auto held = [depth](const SemType *type) {
+        while (depth > 0 && (type->kind == SemKind::Pointer || type->kind == SemKind::Array)) {
+            type = type->base;
+        }
+
+        return type;
+    };
+
+    bool exempt = (is_void(to_matrix) && depth <= 1) || (is_void(from_matrix) && depth == 1) ||
+                  to_matrix->kind == SemKind::Param || from_matrix->kind == SemKind::Param;
+    bool matrix = held(to_matrix)->kind == SemKind::Matrix || held(from_matrix)->kind == SemKind::Matrix;
+
+    if (matrix && !exempt && to_matrix != from_matrix && !is_unknown(to_matrix) && !is_unknown(from_matrix)) {
         error(loc, "cannot convert '" + describe_type(value) + "' to '" + describe_type(target) +
                        "': a matrix converts only to and from its own type (spec 7.17)");
 
