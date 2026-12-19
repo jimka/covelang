@@ -1,0 +1,13 @@
+main.cove:21:15: error: 'Vec2f' has no static function named 'missing'
+main.cove:22:15: error: 'sum' is a method of 'Vec2f', not a static function; call it on a value, as in 'x.sum()' (spec 3.4)
+main.cove:23:18: error: 'Vec2fPtr' has no static function named 'make'
+main.cove:24:15: error: 'Mat3f' has no static function named 'identity'; 'identity' is defined in an impl in module 'kit', which this file does not import (spec 3.5)
+main.cove:48:16: error: 'make' is generic; write the type arguments of its struct, as in 'Box<int>::make' (spec 8.6)
+main.cove:49:16: error: 'make' is generic; write the type arguments of its struct, as in 'Box<int>::make' (spec 8.6)
+main.cove:52:16: error: 'IntBox' is not generic, so it takes no type arguments (spec 8.3)
+main.cove:76:12: error: 'Pt' is not generic, so it takes no type arguments (spec 8.3)
+main.cove:77:14: error: 'Word' is not generic, so it takes no type arguments (spec 8.3)
+main.cove:78:14: error: 'make' is generic; write the type arguments of its struct, as in 'Box<int>::make' (spec 8.6)
+main.cove:79:14: error: 'FBox' is not generic, so it takes no type arguments (spec 8.3)
+main.cove:80:16: error: 'size_t' is not generic, so it takes no type arguments (spec 8.3)
+main.cove:81:16: error: 'size_t' is not generic, so it takes no type arguments (spec 8.3)

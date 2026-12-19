@@ -71,7 +71,7 @@ Read an area's file before working in that area or proposing anything that touch
 - [Matrix types](matrix-types.md): `float<C,R>`, GLSL's notation and column-major layout, 3 rows stored as 4; `*` the product; `m[c]` a column; a struct of column vectors per shape in the prelude; impls and type arguments, no `std::ops`.
 - [Bounds and operator traits](bounds-and-operator-traits.md): bodies checked once against bounds; six operator traits in `std::ops`; built-in types satisfy them as C does; a struct operator calls the impl, operands by address.
 - [Const methods](const-methods.md): `const` after the parameter list; a method that is not const on a `const` receiver is an error; an impl has the trait's constness exactly; the error's hint names a `_mut` method's const twin, or says to declare the method const only in the source root.
-- [Impls on built-in and pointer types](impls-on-built-in-and-pointer-types.md): allowed; an impl on a pointer level wins over auto-deref; static functions only as `Self::f()`; no `std::ops` impls.
+- [Impls on built-in and pointer types](impls-on-built-in-and-pointer-types.md): allowed; an impl on a pointer level wins over auto-deref; static functions as `Self::f()` or through a typedef; no `std::ops` impls.
 - [Asserts](asserts.md): a profile key `asserts`, off in release (`NDEBUG`), removing the user's `assert`s too; a failed assert prints its Cove condition and function, through `cove-assert.c`.
 - [Debug information](debug-information.md): on by default, DWARF 4, no columns, compressed with zlib; off by `--no-debug-info` or `debug_info = false`.
 - [Line mapping](line-mapping.md): `#line` directives map the generated C back to Cove lines, also backwards inside a statement, except in a macro call; known gaps only.

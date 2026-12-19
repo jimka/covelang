@@ -1,0 +1,6 @@
+// A module that loads kit, whose impl main.cove does not import.
+import kit;
+
+int sides(void) {
+    return 4;
+}

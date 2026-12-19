@@ -1,0 +1,49 @@
+// Static functions on built-in, vector and matrix types, in a module apart from the typedefs that name the types.
+import linear { Vec3f, Mat4f, Index };
+import c "stddef.h";
+
+export { linear::Mat4f };
+
+trait Origin {
+    static Self origin();
+}
+
+impl Mat4f {
+    static Mat4f identity() {
+        return Self::scale(1);
+    }
+
+    static Mat4f scale(float k) {
+        return (Mat4f){ { k, 0, 0, 0 }, { 0, k, 0, 0 }, { 0, 0, k, 0 }, { 0, 0, 0, 1 } };
+    }
+}
+
+impl float<3> {
+    static Vec3f splat(float x) {
+        return (Vec3f){ x, x, x };
+    }
+}
+
+impl Origin for Vec3f {
+    static Self origin() {
+        return Self::splat(0);
+    }
+}
+
+impl float<4> {
+    static float<4> splat(float x) {
+        return (float<4>){ x, x, x, x };
+    }
+}
+
+impl Index {
+    static Index first() {
+        return 1;
+    }
+}
+
+impl size_t {
+    static size_t lanes() {
+        return 4;
+    }
+}

@@ -8,6 +8,10 @@ typedef float<3> Vec3;
 typedef float<4> Vec4;
 
 impl Vec3 {
+    static Vec3 splat(float x) {
+        return (Vec3){ x, x, x };
+    }
+
     float dot(Vec3 other) const {
         Vec3 m = *self * other;
 
@@ -17,6 +21,10 @@ impl Vec3 {
 
 Vec4 point(Vec3 p) {
     return (Vec4){ p, 1 };
+}
+
+Vec3 ones() {
+    return Vec3::splat(1);
 }
 
 bool same_xy(Vec4 a, Vec4 b) {
@@ -31,12 +39,18 @@ bool same(Vec4 a, Vec4 b) {
 // generated C, abridged; V2 is typeof(float __attribute__((vector_size(2 * sizeof(float)))))
 typedef typeof(float __attribute__((vector_size(4 * sizeof(float))))) vectors__Vec3;    // in vectors.types.cove.h
 typedef typeof(float __attribute__((vector_size(4 * sizeof(float))))) vectors__Vec4;
+vectors__Vec3 vectors__float_x3__splat(float x) {
+    return (vectors__Vec3){x, x, x};
+}
 float vectors__float_x3__dot(const typeof(float __attribute__((vector_size(4 * sizeof(float))))) *self, vectors__Vec3 other) {
     vectors__Vec3 m = *self * other;
     return m[0] + m[1] + m[2];
 }
 vectors__Vec4 vectors__point(vectors__Vec3 p) {
     return (vectors__Vec4){p[0], p[1], p[2], 1};
+}
+vectors__Vec3 vectors__ones(void) {
+    return vectors__float_x3__splat(1);
 }
 bool vectors__same_xy(vectors__Vec4 a, vectors__Vec4 b) {
     { [[maybe_unused]] typeof(int __attribute__((vector_size(2 * sizeof(int))))) t;

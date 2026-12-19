@@ -90,7 +90,7 @@ struct Qualifier {
     /** A struct, typedef, generic or trait, as the segment names it. */
     const Symbol *sym = nullptr;
 
-    /** A C typedef of a struct (spec 3.7). */
+    /** A C typedef, of a struct or any other type an impl can be on (spec 3.4, 3.7). */
     const CName *c_typedef = nullptr;
 };
 

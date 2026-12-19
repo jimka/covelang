@@ -64,7 +64,7 @@ $ cove run counter.cove
 ## Features
 
 - Modules: one file is one module, with generated headers and no name prefixes ([why](docs/rationale/modules.md)); export lines pass on what a module imports, a module, a C header or names ([why](docs/rationale/export-lines.md)).
-- Methods: `impl` blocks attach functions to a struct, a built-in type such as `int` or a pointer type such as `char *`, and `x.m()` calls them ([why](docs/rationale/methods-and-impl-blocks.md)).
+- Methods: `impl` blocks attach functions to a struct, a built-in type such as `int` or a pointer type such as `char *`, and `x.m()` calls them, and `T::f()` a static function, also through a typedef such as `size_t` or `Vec3` ([why](docs/rationale/methods-and-impl-blocks.md)).
 - Traits: compile-time contracts, checked by the compiler ([why](docs/rationale/traits.md)).
 - Const methods: `int len() const` takes `self` as a pointer to `const`, so it works on `const` values ([why](docs/rationale/const-methods.md)).
 - Dot through pointers: `.` works on values and pointers at any depth ([why](docs/rationale/dot-through-pointers.md)).

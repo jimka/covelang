@@ -1,0 +1,23 @@
+// Static functions called through a typedef (spec 3.4, 3.8): a Cove typedef of another module, of a vector, a matrix
+// and a scalar type, unqualified and through its module, one a module passes on, a C header's typedef of a vector and
+// of a scalar, two C typedefs of one type, and a trait's function.
+import std::io;
+import linear { Mat4f, Index };
+import geometry { Origin };
+import c "lanes.h";
+import c "stddef.h";
+import c "stdint.h";
+
+int main(void) {
+    Mat4f m = Mat4f::identity();
+    Mat4f s = geometry::Mat4f::scale(2);
+    linear::Vec3f v = linear::Vec3f::splat(3);
+    linear::Vec3f o = linear::Vec3f::origin();
+    linear::Vec3f p = linear::Vec3f::Origin::origin();
+    lanes4 l = lanes4::splat(4);
+    io::printf("%g %g %g\n", m[0].x, m[3].w, s[1].y);
+    io::printf("%g %g %g %g\n", v.z, o.x + p.y, l.w, (s * m)[2].z);
+    io::printf("%d %zu %zu\n", Index::first(), size_t::lanes(), (size_t)uint64_t::lanes());
+
+    return 0;
+}

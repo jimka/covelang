@@ -229,7 +229,8 @@ differs.
   `as_slice`. `to_` does work that grows with the input: `to_str` on a C string scans it.
 - A read-only accessor has the plain name, and its writable twin adds `_mut`: `at` and `at_mut`, as
   [std's rules](std/README.md#rules-for-every-module) say.
-- A function that builds a value is a static function named `make`, or `from` when it converts another value.
+- A function that builds a value is a static function named `make`, or `from` when it converts another value; on a
+  built-in, vector or matrix type too, called through its typedef (`Mat4f::identity()`).
 - A test's name is the sentence it checks: `reserve_is_exact_and_fails_without_change`.
 
 ## Files and modules

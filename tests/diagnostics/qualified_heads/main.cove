@@ -1,4 +1,4 @@
-// What the first segment of a qualified name names, when it is no struct, trait or module (spec 3.4).
+// What the first segment of a qualified name names: a typedef with no such static function, or a C name (spec 3.4).
 import c "stddef.h";
 import c "stdio.h";
 import m;

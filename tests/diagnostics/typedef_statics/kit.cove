@@ -1,0 +1,6 @@
+// An impl on a matrix type, in a module main.cove does not import.
+impl float<3,3> {
+    static float<3,3> identity() {
+        return (float<3,3>){ { 1 }, { 0, 1 }, { 0, 0, 1 } };
+    }
+}
