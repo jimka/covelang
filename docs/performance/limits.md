@@ -57,6 +57,13 @@
 - A math work makes 1,024 independent calls a pass, so clang may vectorize a contender's scalar code across calls,
   several inputs to an AVX register, which a program that calls once per frame does not get. In the `x86-64-v3` build it
   did so for cglm's look-at (96 of 495 instructions on `ymm` registers) and 3×3 inverse, glm's `Vec3d` normalize and 4×4
-  determinant, and glm SIMD's `Mat3d` inverse, which lead std there by up to 2.6 times (`Ratio` 0.384 to 0.763). std's
+  determinant, and glm SIMD's `Mat3d` inverse, which lead std there by up to 2.6 times (`Ratio` 0.385 to 0.765). std's
   functions are vector code within one call, so they cannot be vectorized across calls. glm's `float` look-at stayed
   scalar, one camera a step, and took about std's time.
+- glibc picks an FMA form of `sinf`, `cosf`, `sincosf`, `sin` and `cos` at run time on a processor that has FMA, so
+  glam and cglm, which call them, get FMA in the default-flag build, where std's inline code is SSE2. That decides the
+  default-flag Perspective rows, where glam leads std (`Ratio` 0.859 in `float`, 0.976 in `double`). With the choice
+  turned off (`GLIBC_TUNABLES=glibc.cpu.hwcaps=-AVX2,-FMA,-FMA4,-AVX`), a run of those rows alone read 0.997 in
+  `float`, level within the spread, and 1.18 in `double`.
+- Quat to Mat4 at the default flags trails DirectXMath (`Ratio` 0.963): std's code is DirectXMath's shape, and clang 20
+  adds two shuffles for its zero lanes.
