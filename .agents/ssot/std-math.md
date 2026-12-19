@@ -75,15 +75,21 @@ User decisions of 2026-12-19, on the plan's open questions:
     since the quadrant's swap hands each output the sine fit's error; a later plan fits a tighter sine so the cosine
     meets 1e-7. Plan `sincos-fast-double-fit` (2026-12-19) does so with Cephes' degree-7 sine: both outputs are
     documented at 6.7e-8 up to 10^6 and within 1e-7 below about 2^28.
-26. `Vec2f`'s `sin_fast`, `cos_fast` and `sincos_fast` return its accurate forms, whose two-lane kernel costs less than
-    the eight-lane fast one. This holds until a later plan's two-lane fast kernel for `Vec2f` lands, which makes its
-    fast forms faster than its accurate ones.
+26. `Vec2f`'s `sin_fast`, `cos_fast` and `sincos_fast` returned its accurate forms, whose two-lane kernel costs less
+    than the eight-lane fast one, until plan `vec2f-fast-sincos` (2026-12-19) gave them a two-lane fast kernel,
+    `_sincos2_fast_f`, which makes them faster than the accurate forms.
 
 User decision of 2026-12-19, on plan `sincos-fast-double-fit`:
 
 27. The fast kernels, `float` and `double`, take Cephes' degree-7 sine, the accurate `float` kernel's, in place of the
     degree-5 fit; their degree-6 cosine fit stays. In `_sincos_fast_f` the sine fills the packed polynomial's
     zero-coefficient slot at no instruction's cost, and the `float` fast forms' error falls from 1.01e-6 to 1.5e-7.
+
+User decision of 2026-12-19, on plan `vec2f-fast-sincos`:
+
+28. `FloatVector`'s `sin` and `sin_fast` state their times per angle of a `Vec4f` call, four angles a call, and the cost
+    of a `Vec3f` and a `Vec2f` call against it. On 2026-12-20 the user had them name what was measured: the time and
+    the `Vec2f` ratio are those of `sincos` and `sincos_fast`, and the functions alone have figures of their own.
 
 ## Plan choices
 
@@ -112,11 +118,11 @@ Plan choices of plan `std-math` (2026-12-18), not the user's and open to change:
 - `Quatf` and `Quatd` store `(x, y, z, w)` in one vector `v`, as glam, cglm's `versor` and DirectXMath do; `identity()`
   names the identity.
 - Plan `std-math-slow-rows` (2026-12-19): the `float` kernels evaluate Cephes' polynomials packed, sine and cosine in
-  one vector, by Estrin's scheme; `_sincos2_f` serves one or two angles in one `Vec4f`; the fast kernels take the
-  same polynomials in `double` too (Cephes' sine since decision 27); `Vec2f`'s fast forms are its accurate ones
-  (decision 26); `Quatf::slerp` takes A&S 4.4.46 in `double`; `Mat4f::inverse_rigid` in cglm's shape,
-  `Quatf::to_mat4` and `Quatd::to_mat4` in DirectXMath's; `Mat4d::inverse_rigid` unchanged, the new shape measuring
-  no gain.
+  one vector, by Estrin's scheme; `_sincos2_f` serves one or two angles in one `Vec4f`; the fast kernels take the same
+  polynomials in `double` too (Cephes' sine since decision 27); `_sincos2_fast_f` serves `Vec2f`'s fast forms, as
+  `_sincos2_f` its accurate ones (plan `vec2f-fast-sincos`); `Quatf::slerp` takes A&S 4.4.46 in `double`;
+  `Mat4f::inverse_rigid` in cglm's shape, `Quatf::to_mat4` and `Quatd::to_mat4` in DirectXMath's; `Mat4d::inverse_rigid`
+  unchanged, the new shape measuring no gain.
 - `rsqrtd`'s last Newton–Raphson step is written `y + y (0.5 - 0.5 x y²)` on x86-64 and AArch64. On AArch64 it gave
   0.99 ulp under QEMU, where a third `frsqrts` step gave 1.94 and `Vec3d::normalize_fast` 3.28 ulp.
 
