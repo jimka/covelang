@@ -587,12 +587,15 @@ private:
         bool in_generic_impl = function != nullptr && function->impl_type_params() != nullptr;
         const std::vector<TypeParam> *struct_params = in_generic_impl ? function->impl->type->type_params() : nullptr;
 
-        if (struct_params != nullptr && path.head_type_args.empty()) {
+        // A typedef of an instance gave them all (resolve_impl_path).
+        size_t given = path.head_type_args.size() + path.head_type_arg_types.size();
+
+        if (struct_params != nullptr && given == 0) {
             const std::string &type = function->impl->type->name;
             error(path.loc(), "'" + function->name + "' is generic; write the type arguments of its struct, as in '" +
                                   type + "<" + example_args(*struct_params) + ">::" + function->name + "' (spec 8.6)");
         } else if (function != nullptr && function->impl != nullptr) {
-            check_type_arg_count(path, function->impl->type->name, struct_params, path.head_type_args.size());
+            check_type_arg_count(path, function->impl->type->name, struct_params, given);
         }
     }
 
@@ -1043,8 +1046,9 @@ private:
     /**
      * Resolve the impl forms of a qualified value name (spec 3.4): `T::f`, `T::Tr::f` and `Tr::m`, where `T` and `Tr`
      * may be module-qualified and `T` may be `Self`, a struct, or a Cove or C typedef of any type an impl can be on
-     * (spec 3.7, 3.8), recording what `T` and `Tr` name as written in `path.qualifiers`. Returns false for a plain
-     * `module::name`, which the caller resolves.
+     * (spec 3.7, 3.8), recording what `T` and `Tr` name as written in `path.qualifiers`; a typedef of an instance
+     * passes its type arguments as `Self` passes its impl's (spec 8.6). Returns false for a plain `module::name`, which
+     * the caller resolves.
      */
     bool resolve_impl_path(NamePath &path) {
         std::span<const Ident> segments = path.segments;
@@ -1093,7 +1097,11 @@ private:
         } else if (head->kind == SymbolKind::Typedef && !path.head_type_args.empty()) {
             check_type_arg_count(path, head->name, nullptr, path.head_type_args.size());  // once, resolving no further
         } else if (head->kind == SymbolKind::Typedef) {
-            // A typedef names the impls of its type (spec 3.4), mock's `T::m` too (spec 7.9).
+            // A typedef names the impls of its type (spec 3.4), mock's `T::m` too (spec 7.9); one of an instance passes
+            // its type arguments, defaults filled in, as `Self` passes its impl's (spec 8.6).
+            const SemType *named = typedef_head_type(*head, _types);
+            path.head_type_arg_types = named != nullptr && named->kind == SemKind::Tag ? named->tag->type_args
+                                                                                       : std::vector<const SemType *>{};
             resolve_type_path(path, typedef_impls(*head, _impls, _types), rest);
         } else if (Symbol *type = struct_behind(*head)) {
             resolve_type_path(path, type, rest);
@@ -1104,8 +1112,11 @@ private:
         return true;
     }
 
-    /** In `T::` with no name typed after it yet, record what `T` names, as resolve_impl_path: `Self` its impl. */
-    void record_unfinished_head(NamePath &path) const {
+    /**
+     * In `T::` with no name typed after it yet, record what `T` names, as resolve_impl_path: `Self` its impl; for a
+     * generic struct with arguments, also the impls of its instance (spec 8.6).
+     */
+    void record_unfinished_head(NamePath &path) {
         size_t head_length = reference_length(_module, path.segments);
         path.self_impl = path.segments[0].name == "Self" ? _self_impl : nullptr;
 
@@ -1115,7 +1126,14 @@ private:
 
         std::span<const Ident> head = std::span(path.segments).first(head_length);
         path.qualifiers.assign(path.segments.size() - 1, {});
-        path.qualifiers[head_length - 1] = {lookup_module_level(_module, head), c_typedef_name(_module, head)};
+        Qualifier &qualifier = path.qualifiers[head_length - 1];
+        qualifier = {lookup_module_level(_module, head), c_typedef_name(_module, head)};
+
+        // A generic struct names the impls of the instance its arguments give, as in resolve_type_path (spec 8.6).
+        if (qualifier.sym != nullptr && qualifier.sym->kind == SymbolKind::Tag && qualifier.sym->is_generic()) {
+            const Symbol *own = instance_impls(path, *qualifier.sym);
+            qualifier.impls = own != nullptr ? own : qualifier.sym;
+        }
     }
 
     /**
@@ -1147,15 +1165,9 @@ private:
                                 : type->type != nullptr                ? shared_impl_symbol(_impls, type->type)
                                                                        : nullptr;
 
-        if (generic != nullptr && generic == type) {
-            std::vector<const SemType *> args;
-
-            for (const Type *arg : path.head_type_args) {
-                args.push_back(impl_head_type(_module, *arg, _types));
-            }
-
-            bool named = fill_type_defaults(*generic, args, _types);
-            type = named ? impl_type_symbol(_impls, _types.tag_type(_types.instance_tag(*generic, args))) : nullptr;
+        if (generic != nullptr) {
+            type = generic == type ? instance_impls(path, *generic) : type;
+            path.qualifiers[path.segments.size() - rest.size() - 1].impls = type != nullptr ? type : generic;
         }
 
         const Symbol &found = type != nullptr ? *type : no_impls;
@@ -1168,7 +1180,24 @@ private:
 
         if (generic != nullptr && path.sym != nullptr && path.sym->impl_type_params() == nullptr) {
             path.head_type_args.clear();
+            path.head_type_arg_types.clear();
         }
+    }
+
+    /**
+     * The symbol of the own impls of the instance of `generic` that `path`'s arguments before `::`, or a typedef's,
+     * give with their defaults (spec 8.2, 8.6); null if it has none.
+     */
+    const Symbol *instance_impls(const NamePath &path, const Symbol &generic) {
+        std::vector<const SemType *> args = path.head_type_arg_types;
+
+        for (const Type *arg : path.head_type_args) {
+            args.push_back(impl_head_type(_module, *arg, _types));
+        }
+
+        bool named = fill_type_defaults(generic, args, _types);
+
+        return named ? impl_type_symbol(_impls, _types.tag_type(_types.instance_tag(generic, args))) : nullptr;
     }
 
     /** T in `T::f` or `T::Tr::f` as written, which for a C struct may differ from its symbol's name (spec 3.7). */

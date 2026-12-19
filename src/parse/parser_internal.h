@@ -177,6 +177,7 @@ private:
     bool at_generic_head(size_t ahead) const;
     bool at_lane_count(size_t ahead = 0) const;
     NamePath parse_name_path();
+    void continue_name_path(NamePath &path);
 
     // parser.cpp: attributes
     bool at_attribute_start(size_t ahead = 0) const;

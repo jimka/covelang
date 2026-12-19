@@ -845,6 +845,8 @@ Stack<char> c = Stack<char>::of('a');
 int top, bool ok = s.try_pop();                           // 9, true
 ```
 
+A typedef of an instance names the same static functions without the arguments: with `typedef Stack<int> IntStack;`, `IntStack::new()` is `Stack<int>::new()`.
+
 A generic function may return several values like any other (section 6), as `try_pop` does.
 
 An impl may also name one instance. Its functions belong to that instance only, and one named like a function of the generic impl takes its place for that instance, also inside the generic's own bodies and in every module, so with this impl in the program `Stack<char>::of('a')` above pushes twice:

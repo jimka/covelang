@@ -1,0 +1,12 @@
+// Typedefs of instances of `Box`, in a module of their own with a struct that main.cove does not import.
+import box { Box };
+
+struct Point {
+    int x;
+}
+
+typedef Box<Point> PointBox;
+typedef Box<int> IntBox;
+typedef const Box<long> CLongBox;
+typedef IntBox IntBoxAgain;
+typedef Box<char> CharBox;

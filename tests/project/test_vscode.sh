@@ -1021,7 +1021,7 @@ const edited = (() => {
 assert.deepStrictEqual(named(edited), [...fileNames, 'i', 'total'].sort());
 assert.strictEqual(edited.get('total').type, 'long');
 // The provider picks its source by the text before the cursor: after a lone `:` (a label, `case`, `default`), `->`,
-// `::` after anything but a module name, or in a number, nothing; after `.` the members, of which a `long` has none;
+// `::` after anything but a name, or in a number, nothing; after `.` the members, of which a `long` has none;
 // after `m::` the module's names; elsewhere the names in scope.
 require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] }).update(checkTarget(scopeFile),
     childProcess.execFileSync(process.env.COVE, ['check', '--index'],
@@ -1034,7 +1034,7 @@ const offered = text => {
     return completer.provideCompletionItems(document, { line: 25, character: text.length })?.map(i => i.label);
 };
 for (const text of ['        default:', '        case 1:', '        out:', '        total->', '        x = 12',
-    '        Box<int>::', '        total.']) {
+    '        total.']) {
     assert.strictEqual(offered(text), undefined, text);
 }
 assert.ok(offered('        kit::').includes('Item') && !offered('        kit::').includes('total'));
@@ -1099,7 +1099,7 @@ assert.deepStrictEqual(['get', 'v'].map(label => inserted(madeItems.get(label)))
 scopeStore.update(checkTarget(scopeFile), childProcess.execFileSync(process.env.COVE, ['check', '--index'],
     { maxBuffer: indexBytes, cwd: scope }).toString());
 // Completion by the index at the cursor (hand-written): after `struct ` or `union `, the file's tags of that keyword;
-// after `T::`, where `T` binds no module, the static functions of the type the record at `T` names, of impls in the
+// after `T::`, where `T` binds no module, the static functions at the place of the record at `T`, of impls in the
 // file's scope; nothing in a line the build skips.
 const hand = `${process.cwd()}/hand`;
 fs.mkdirSync(hand, { recursive: true });
@@ -1112,29 +1112,36 @@ require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] }).upda
     'use\thand.cove\t2\t5\t3\tstruct\tbox.cove\t1\t8\t\t\t',
     'tag\thand.cove\tstruct\tBox\tbox.cove\t1\t8', 'tag\thand.cove\tstruct\ttm\t/usr/include/time.h\t7\t8',
     'tag\thand.cove\tunion\tWord\tbox.cove\t5\t7',
-    'static\tbox.cove\t1\t8\tmake\tbox.cove\t9\t16\tstruct Box (void)',
-    'static\tbox.cove\t1\t8\tfar\tfar.cove\t3\t16\tstruct Box (void)',
+    'static\thand.cove\t2\t5\tmake\tbox.cove\t9\t16\tstruct Box (void)',
+    'static\thand.cove\t2\t5\tfar\tfar.cove\t3\t16\tstruct Box (void)',
     'scope\thand.cove\thand.cove', 'scope\thand.cove\tbox.cove', 'skip\thand.cove\t6\t6'].join('\n'));
 const handDocument = { uri: { fsPath: handFile }, getText: () => handLines.join('\n'), lineAt: n => ({ text: handLines[n] }) };
 const handLabels = (line, character) => completer.provideCompletionItems(handDocument, { line, character })
     ?.map(i => i.label);
 assert.deepStrictEqual([handLabels(1, 9), handLabels(2, 11), handLabels(3, 10), handLabels(5, 5)],
     [['make'], ['Box', 'tm'], ['Word'], undefined]);
-// After `T::`, only the static functions under the declaration the record at `T` targets, not under one its `type`
-// line leads to: `typedef Box *PP;` leads to `Box`, whose static functions `PP::f` does not call (spec 3.4).
+// After `T::`, the static functions under the place where `T` is written, which differ between uses whose records
+// target one declaration: `Box<long>::` the generic's `make`, `Box<char>::` its own `make` and the generic's `with`, also
+// after a declaration whose type is written with arguments too.
 const ppFile = `${hand}/pp.cove`;
-const ppLines = ['void h() {', '    PP::', '}', ''];
+const ppLines = ['void h() {', '    Box<long>::', '    Box<char>::', '    Box<char> b = Box<char>::', '}', ''];
 fs.writeFileSync(ppFile, ppLines.join('\n'));
 require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] }).update(checkTarget(ppFile), [
     'top\tpp.cove\t1\t6\t1\tfunction\tpp.cove\t1\t6\tvoid (void)\t\t',
-    'use\tpp.cove\t2\t5\t2\ttype\tbox.cove\t12\t15\t\t\t',
-    'type\tbox.cove\t12\t15\tbox.cove\t1\t8',
-    'static\tbox.cove\t1\t8\tmake\tbox.cove\t9\t16\tstruct Box (void)',
-    'static\tbox.cove\t12\t15\town\tbox.cove\t14\t16\tstruct Box * (void)',
+    'use\tpp.cove\t2\t5\t3\tstruct\tbox.cove\t1\t8\t\t\t',
+    'use\tpp.cove\t3\t5\t3\tstruct\tbox.cove\t1\t8\t\t\t',
+    'use\tpp.cove\t4\t5\t3\tstruct\tbox.cove\t1\t8\t\t\t',
+    'use\tpp.cove\t4\t19\t3\tstruct\tbox.cove\t1\t8\t\t\t',
+    'static\tpp.cove\t2\t5\tmake\tbox.cove\t9\t16\tstruct Box<T> (T)',
+    'static\tpp.cove\t3\t5\tmake\tbox.cove\t20\t16\tstruct Box<char> (char)',
+    'static\tpp.cove\t3\t5\twith\tbox.cove\t12\t16\tstruct Box<T> (T)',
+    'static\tpp.cove\t4\t19\tmake\tbox.cove\t20\t16\tstruct Box<char> (char)',
+    'static\tpp.cove\t4\t19\twith\tbox.cove\t12\t16\tstruct Box<T> (T)',
     'scope\tpp.cove\tpp.cove', 'scope\tpp.cove\tbox.cove'].join('\n'));
 const ppDocument = { uri: { fsPath: ppFile }, getText: () => ppLines.join('\n'), lineAt: n => ({ text: ppLines[n] }) };
-assert.deepStrictEqual(completer.provideCompletionItems(ppDocument, { line: 1, character: 8 })?.map(i => i.label),
-    ['own']);
+const ppLabels = line => completer.provideCompletionItems(ppDocument, { line, character: ppLines[line].length })
+    ?.map(i => i.label).sort();
+assert.deepStrictEqual([ppLabels(1), ppLabels(2), ppLabels(3)], [['make'], ['make', 'with'], ['make', 'with']]);
 // Import paths (hand-written index): after `import `, the next segment of each module an
 // `importable` line names under the typed path, a module bare with its file as detail, a folder with `::` that opens
 // completion again, both for a name that is both; not the document's own module, nor one another import statement of

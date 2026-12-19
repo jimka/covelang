@@ -473,8 +473,8 @@ function semanticTokens(document, legend) {
  * Cove cannot tell its macro call's type and to the module whose import makes its C name visible; `tags`, from a file
  * to the tags it can name, `{ keyword, name, file, line, character }`; `cnames`, from a module's file to the C names a
  * Cove declaration's export line shadows, read as export lines are; `cprivates`, from a module's file to the C names
- * its own headers make visible to it that it does not pass on, read so too; `statics`, from the placeKey of a type's
- * declaration to its impls' static functions, read as export lines are; `scopes`, from each module's file to the files
+ * its own headers make visible to it that it does not pass on, read so too; `statics`, from the placeKey of `T` in
+ * `T::` to static functions `T::f` reaches, read as export lines are; `scopes`, from each module's file to the files
  * of the modules whose impls it can call; `exports`, from a module's file to its export lines, `{ name, kind, file,
  * line, character, isStatic }`; `passes`, from a module's file to the files of the modules whose exports it inherits;
  * `tests`, the Set of test files; `imports`, from a file to the names its imports bind, read as export lines are;

@@ -166,20 +166,20 @@ impl|source/geo.cove|11|6||0|0|source/geo.cove|2|8
 impl|source/geo.cove|17|15|source/geo.cove|7|7|source/geo.cove|2|8
 ```
 
-A `static` line, nine fields, gives each static function of an impl: `static`, the place of a declaration, the function's name, its place and its type. Each static function of an impl on a struct, union or enum is under that type's declaration, as the impl line gives it. Where a name before `::` is written, the static functions it names are also under the declaration its record targets: a Cove typedef's, a header's typedef's, or for `Self` the impl head's ([spec 3.4](../spec/3-impl-blocks-and-traits.md#34-calls)); completion after `T::` offers those.
+A `static` line, nine fields, gives each static function that `T::f` reaches where a name `T` before `::` is written: `static`, the place of that name, the function's name, its place and its type. `T` is a struct, union or enum, a Cove typedef, a header's typedef, `Self`, whose impl's head it names, or a generic struct with its type arguments; for an instance, written with its arguments, through a typedef or as `Self` in an impl on it, the static functions of its own impls and of its generic's, less those its own hide ([spec 3.4](../spec/3-impl-blocks-and-traits.md#34-calls), [8.6](../spec/8-generics.md#86-generic-impls)). Completion after `T::` offers the lines at the place of `T`, so `Box<long>::` and `Box<char>::` each get their own. For `Point::make(1, 2)` written at line 7, column 12, of `main.cove`:
 
 ```text
-static|source/geo.cove|2|8|make|source/geo.cove|14|12|struct Point (int, int)
+static|source/main.cove|7|12|make|source/geo.cove|14|12|struct Point (int, int)
 ```
 
-With `typedef float<4,4> Mat4f;` at line 3 of `linear.cove`, `impl Mat4f` in `geometry.cove` and `Mat4f::identity()` written in a file, the static functions of `impl Mat4f` are under the typedef:
+With `typedef float<4,4> Mat4f;` in `linear.cove`, `impl Mat4f` in `geometry.cove` and `Mat4f::identity()` written at line 5, column 5, of `main.cove`, the static functions of `impl Mat4f` are at that place:
 
 ```text
-static|source/linear.cove|3|20|identity|source/geometry.cove|12|18|float<4,4> (void)
-static|source/linear.cove|3|20|scale|source/geometry.cove|16|18|float<4,4> (float)
+static|source/main.cove|5|5|identity|source/geometry.cove|12|18|float<4,4> (void)
+static|source/main.cove|5|5|scale|source/geometry.cove|16|18|float<4,4> (float)
 ```
 
-An `alias` line, eight fields, gives each typedef that names an impl's type, as `T::f` takes it ([spec 3.4](../spec/3-impl-blocks-and-traits.md#34-calls)): `alias`, the place of the impl's head, as its `impl` line gives it, or of one of its functions, the place of the typedef, a module's own or a header's that a module's `import c` lines make visible, and the impl as that typedef spells it, as `Vec3f` or `Vec3f::Zero` where the function's `top` line has `float<3>` or `float<3>::Zero`. A typedef of a generic struct's instance names its generic's impls too, and a typedef of a C struct the impls another module writes on a declaration of the tag ([spec 2.4](../spec/2-modules.md#24-c-headers-and-the-preprocessor)), each less what the type's own impls hide, a function of the same name or an impl of the same trait, and a declaration's static functions, which `T::f` does not reach: the impls a method call and `T::f` search. `cove query` reads them, so that `Vec3f::sum` names the function ([Queries](queries.md)). For `impl float<3>` at line 8 and its `sum` at line 9 of `types/geometry.cove`, with `typedef float<3> Vec3f;` on line 1 of `types/linear.cove`:
+An `alias` line, eight fields, gives each typedef that names an impl's type, as `T::f` takes it ([spec 3.4](../spec/3-impl-blocks-and-traits.md#34-calls)): `alias`, the place of the impl's head, as its `impl` line gives it, or of one of its functions, the place of the typedef, a module's own or a header's that a module's `import c` lines make visible, and the impl as that typedef spells it, as `Vec3f` or `Vec3f::Zero` where the function's `top` line has `float<3>` or `float<3>::Zero`. Each instance of a generic struct adds its own spelling, `struct Pair<int>`, at the generic struct's place, as a typedef of the instance does. A typedef of a generic struct's instance names its generic's impls too, and a typedef of a C struct the impls another module writes on a declaration of the tag ([spec 2.4](../spec/2-modules.md#24-c-headers-and-the-preprocessor)), each less what the type's own impls hide, a function of the same name or an impl of the same trait, and a C tag declaration's static functions, which `T::f` does not reach: the impls a method call and `T::f` search. `cove query` reads them, so that `Vec3f::sum` names the function ([Queries](queries.md)). For `impl float<3>` at line 8 and its `sum` at line 9 of `types/geometry.cove`, with `typedef float<3> Vec3f;` on line 1 of `types/linear.cove`:
 
 ```text
 alias|types/geometry.cove|8|1|types/linear.cove|1|18|Vec3f

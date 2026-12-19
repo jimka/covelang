@@ -106,7 +106,7 @@ function complete(document, position) {
     const found = entryOf(document);
     const before = document.lineAt(position.line).text.slice(0, position.character);
     const tag = before.match(/\b(struct|union|enum)\s+\w*$/);
-    const module = before.match(/\b([A-Za-z_]\w*)::\w*$/);
+    const module = qualifierBefore(before);
     const file = document.uri.fsPath;
     const answering = () => found?.index ?? indexes.get(keyOf(checkTarget(file)));
     const list = listAt(document, position);
@@ -133,7 +133,7 @@ function complete(document, position) {
 
     const saved = found?.mapping.toSaved(position.line);
     const skipped = (found?.index.skips.get(file) ?? []).some(run => run.first <= saved && saved <= run.last);
-    const bound = module && (found.index.bindings.get(file) ?? []).some(b => b.name === module[1]);
+    const bound = module && !module[2] && (found.index.bindings.get(file) ?? []).some(b => b.name === module[1]);
     const qualified = () => (bound ? moduleNames(found, file, module[1])
         : staticNames(found, file, position.character - module[0].length, saved));
     const scope = () => (/(?::|\b\d)\w*$/.test(before) ? null : scopeNames(found, file, position));
@@ -492,15 +492,33 @@ function tagNames(found, file, keyword) {
 }
 
 /**
+ * The `T::` that `before` ends with, the word typed after it apart, as a match: from `T` on, `T`, and the type
+ * arguments written after it, the balanced `<…>` before `::` (spec 8.6), or undefined; null if it ends with none.
+ */
+function qualifierBefore(before) {
+    const colons = before.search(/::\w*$/);
+    let open = colons;
+
+    // Back from a `>` before `::` to the `<` that opens it, past any nested lists.
+    for (let depth = 0; open > 0 && (open === colons ? before[open - 1] === '>' : depth > 0); open--) {
+        depth += { '>': 1, '<': -1 }[before[open - 1]] ?? 0;
+    }
+
+    const name = colons > 0 ? before.slice(0, open).match(/\b[A-Za-z_]\w*$/) : null;
+
+    return name && [before.slice(name.index), name[0], before.slice(open, colons) || undefined];
+}
+
+/**
  * The static functions after `T::`, where `T`, starting at `character` of the saved line `line`, binds no module and
- * names a type: those of the impls in the file's scope (spec 3.5) on the type its record names, under the declaration
- * the record targets.
+ * names a type: those of the impls in the file's scope (spec 3.5) at the place where `T` is written, which the index
+ * gives for that place, the static functions `T::f` reaches there.
  */
 function staticNames(found, file, character, line) {
     const record = found.entry.records.find(r => r.line === line && r.start === character && TYPE_KINDS.has(r.kind));
-    const target = record?.target;
     const scope = found.index.scopes.get(file) ?? [];
-    const statics = (target ? found.index.statics.get(placeKey(target)) ?? [] : []).filter(m => scope.includes(m.file));
+    const at = record && placeKey({ file, line: record.line, character: record.start });
+    const statics = (at ? found.index.statics.get(at) ?? [] : []).filter(m => scope.includes(m.file));
 
     return new Map(statics.map(m => [m.name, { ...m, rank: 0 }]));
 }
