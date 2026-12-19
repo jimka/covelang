@@ -933,7 +933,7 @@ static constexpr char GLAM[] = "glam (Rust)";
 static constexpr double FLOAT_TOLERANCE = 1e-5;
 static constexpr double DOUBLE_TOLERANCE = 1e-12;
 static constexpr double ESTIMATE_TOLERANCE = 1e-4;     // slerp_fast and float normalize_fast against exact forms
-static constexpr double SINCOS_TOLERANCE = 2e-5;       // the degree-7 and degree-6 polynomials against exact forms
+static constexpr double SINCOS_TOLERANCE = 2e-5;       // the degree-5 and degree-6 polynomials against exact forms
 
 /** The output items of a work of matrices, quaternions or vectors, and of the sine and cosine works. */
 enum : size_t {

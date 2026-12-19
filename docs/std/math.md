@@ -84,8 +84,8 @@ function can take any of them.
 | `normalize_fast`, `sin_fast`, `cos_fast`, `sincos_fast` | faster estimates, below |
 | `cross` | `Vec3f` and `Vec3d` only |
 
-A caller with one angle uses one lane: `Vec4f s, Vec4f c = (Vec4f){ angle }.sincos();`. `std::math` has no scalar
-wrappers.
+A caller with one or two angles uses a `Vec2f`, whose sine and cosine take one register:
+`Vec2f s, Vec2f c = (Vec2f){ angle }.sincos();`. `std::math` has no scalar wrappers.
 
 ## Matrices
 
@@ -150,10 +150,10 @@ reader of the call. The library's own functions, such as `Mat4f::rotation` and `
 | `normalize_fast`, `Vec3f` | at most 4.1 ulp on x86-64, 3.1 on AArch64 | about 0.6 of `normalize`'s |
 | `normalize`, `Vec3d` | at most 2.5 ulp | |
 | `normalize_fast`, `Vec3d` | at most 2.6 ulp; on x86-64 only while the squared length is within `float`'s range | about 0.85 of `normalize`'s |
-| `slerp`, `Quatf` | at most 2.7e-7 | |
-| `slerp_fast`, `Quatf` | at most 2.9e-5 from `slerp` | about a third of `slerp`'s |
-| `slerp`, `Quatd` | at most 3.6e-16 | |
-| `slerp_fast`, `Quatd` | at most 2.9e-5 from `slerp`, the polynomial's error | about a fifth of `slerp`'s |
+| `slerp`, `Quatf` | at most 2.4e-7 | |
+| `slerp_fast`, `Quatf` | at most 2.9e-5 from `slerp` | under half of `slerp`'s |
+| `slerp`, `Quatd` | at most 4.4e-16 | |
+| `slerp_fast`, `Quatd` | at most 2.9e-5 from `slerp`, the polynomial's error | about a quarter of `slerp`'s |
 
 `normalize_fast` takes the processor's reciprocal square root estimate and refines it: `rsqrtss` on x86-64, `frsqrte` on
 AArch64. Its results differ between the two, so a program whose results must not depend on the processor's estimate uses
@@ -164,25 +164,31 @@ AArch64. Its results differ between the two, so a program whose results must not
 
 | Form | Polynomial | Error, measured | ns per angle, `-O2` / AVX2 |
 | --- | --- | --- | --- |
-| `float` `sin`, `cos`, `sincos` | DirectXMath's, degree 11 and 10 | at most 2.0e-7 in [-4π, 4π] | 1.2 / 0.83 |
-| `float` `sin_fast`, `cos_fast`, `sincos_fast` | DirectXMath's, degree 7 and 6 | sine 1.7e-6, cosine 9.4e-6 | 0.90 / 0.59 |
-| `double` `sin`, `cos`, `sincos` | fdlibm's, degree 13 and 14 | at most 0.80 ulp; glibc's are within 0.52 | 3.3 / 1.7 |
-| `double` `sin_fast`, `cos_fast`, `sincos_fast` | the `float` fast polynomial in `double` lanes | sine 1.5e-6, cosine 9.2e-6 | 1.4 / 0.50 |
+| `float` `sin`, `cos`, `sincos` | Cephes', degree 7 and 8 after a reduction by π/2 | at most 9.3e-8 up to about 6,400 | 0.95 / 0.49 |
+| `float` `sin_fast`, `cos_fast`, `sincos_fast` | a minimax fit, degree 5 and 6; `Vec2f`'s are its accurate forms | 1.01e-6 | 0.86 / 0.42 |
+| `double` `sin`, `cos`, `sincos` | fdlibm's, degree 13 and 14 | at most 0.81 ulp; glibc's are within 0.52 | 3.0 / 1.6 |
+| `double` `sin_fast`, `cos_fast`, `sincos_fast` | the `float` fast polynomials in `double` lanes | 9.4e-7 up to 10^6, 1e-6 up to about 2^28 | 1.3 / 0.52 |
 
 The times are per angle over 1,024 angles, four lanes a call, from [How std compares](../performance.md). The `float`
-error grows with the angle as `float`'s spacing does, to 3.5e-6 in [-100, 100]. The `double` forms hand a call with a
-lane of 2^20 or more in size, or infinite, to the C library's `sin` and `cos`, every lane of it. A `double` caller gains
-speed from the fast forms, not accuracy.
+forms keep their error for angles below 2^12 · π/2, about 6,400, in size; past that the reduction loses accuracy, and
+angles of 2^22 · π/2 or more are not reduced. The accurate `double` forms hand a call with a lane of 2^20 or more in
+size, or infinite, to the C library's `sin` and `cos`, every lane of it. A `double` caller gains speed from the fast
+forms, not accuracy. `Vec2f`'s fast forms are its accurate ones, whose two-lane evaluation costs less than the fast
+kernel's eight lanes.
 
 ## How it works
 
 - **The 4×4 inverse** splits the matrix into four 2×2 blocks and builds the inverse from their determinants and
   adjugates, in vector operations with no branch. The 3×3 inverse takes its rows from three cross products.
-- **Sine and cosine** reduce each lane to [-π, π] by rounding `x / 2π` with a magic number, so SSE2 needs no rounding
-  instruction, reflect it into [-π/2, π/2] and evaluate a minimax polynomial. One evaluation gives four lanes, so
-  `slerp`'s two sines cost one. `double` reduces by π/2 in three parts, as fdlibm does, before its kernels.
-- **`slerp`** takes libm's `acosf` or `acos` for its angle. `slerp_fast` is David Eberly's polynomial estimate, with no
-  inverse cosine.
+- **Sine and cosine** reduce each lane by the nearest multiple of π/2, rounded with a magic number so SSE2 needs no
+  rounding instruction, with π/2 in two parts; evaluate the sine and the cosine as one polynomial over twice the lanes;
+  the quadrant swaps them and sets their signs. One evaluation gives up to four lanes; one or two angles take a
+  two-lane form in one register. The accurate `double` forms reduce by π/2 in three parts, as fdlibm does, before
+  its kernels; the `double` fast forms reduce by π/2 in one part, then evaluate the `float` fast polynomials in
+  `double` lanes.
+- **`slerp`** takes its angle from a degree-7 arc cosine computed in `double` (`Quatd` from C's `acos`), and divides
+  by the angle's sine as the square root of `(1 - c)(1 + c)`. `slerp_fast` is David Eberly's polynomial estimate, with
+  no inverse cosine.
 - **`std::math::simd`**, a leaf module, holds what differs by architecture: the 4×4 inverses and the reciprocal square
   roots. Its portable file serves every target; `simd.x86_64.cove` and `simd.aarch64.cove` replace pieces of it
   ([Instruction sets](../build/compiling.md#instruction-sets)).
