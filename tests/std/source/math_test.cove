@@ -638,6 +638,8 @@ static bool float_kernels_within_their_error(Vec4f x) {
     Vec2f s01, Vec2f c01 = math::_sincos2_f(x.xy);
     Vec2f s23, Vec2f c23 = math::_sincos2_f(x.zw);
     Vec4f fs, Vec4f fc = math::_sincos_fast_f(x);
+    Vec2f fs01, Vec2f fc01 = math::_sincos2_fast_f(x.xy);
+    Vec2f fs23, Vec2f fc23 = math::_sincos2_fast_f(x.zw);
 
     for (int i = 0; i < 4; i++) {
         double ws = cmath::sin(x[i]);
@@ -653,6 +655,12 @@ static bool float_kernels_within_their_error(Vec4f x) {
 
     if ((Vec4f){ s01, s23 } != s || (Vec4f){ c01, c23 } != c) {
         test::checkf(false, "angles %a %a %a %a: the two-lane kernel differs", x.x, x.y, x.z, x.w);
+
+        return false;
+    }
+
+    if ((Vec4f){ fs01, fs23 } != fs || (Vec4f){ fc01, fc23 } != fc) {
+        test::checkf(false, "angles %a %a %a %a: the two-lane fast kernel differs", x.x, x.y, x.z, x.w);
 
         return false;
     }
@@ -700,7 +708,17 @@ static bool float_kernels_within_their_error(Vec4f x) {
     test::check(f4 == v4.sin_fast() && g4 == v4.cos_fast() && f3 == v3.sin_fast() && g3 == v3.cos_fast() &&
                 f2 == v2.sin_fast() && g2 == v2.cos_fast());
 
-    test::check(f2 == s2 && g2 == c2);    // Vec2f's fast forms are its accurate ones
+    // Vec2f's fast forms are the fast kernel's lanes. Its accurate ones equal them on many angles, so one would not do.
+    for (size_t k = 0; k < RANDOM_CASES; k++) {
+        Vec4f x = to4f(random4d() * 10);
+        Vec2f s, Vec2f c = x.zw.sincos_fast();
+
+        if (s != x.sin_fast().zw || c != x.cos_fast().zw || s != x.zw.sin_fast() || c != x.zw.cos_fast()) {
+            test::checkf(false, "angles %a %a: Vec2f's fast forms differ from Vec4f's", x.z, x.w);
+
+            return;
+        }
+    }
 }
 
 [[test]] void the_fast_forms_are_within_their_error() {

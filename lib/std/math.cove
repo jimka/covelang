@@ -219,6 +219,42 @@ inline (Vec4f, Vec4f) _sincos_fast_f(Vec4f angles) {
 }
 
 /**
+ * The estimated sine and cosine of one or two angles: `_sincos_fast_f`'s reduction and polynomials over the four lanes
+ * of one register, the two angles twice, with `_sincos_fast_f`'s results and error.
+ *
+ * Parameters:
+ * - `angles`: two angles in radians, each below 2^12 · π/2 in size for the stated error.
+ *
+ * Returns:
+ * - `Vec2f`: the sine of each lane.
+ * - `Vec2f`: the cosine of each lane.
+ *
+ * Cost:
+ * `_sincos2_f`'s with two multiplies and three multiply-adds over four lanes in place of three and four.
+ */
+inline (Vec2f, Vec2f) _sincos2_fast_f(Vec2f angles) {
+    Vec4f a = __builtin_shufflevector(angles, angles, 0, 1, 0, 1);
+    Vec4f t = a * TWO_OVER_PI_F + ROUNDER_F;
+    Vec4f k = t - ROUNDER_F;
+    Vec4f r = (a - k * PIO2_HI_F) - k * PIO2_LO_F;
+    Vec4f z = r * r;
+    Vec4f base = __builtin_shufflevector(r, (Vec4f){ 1, 1, 1, 1 }, 0, 1, 6, 7);
+    float c1 = (float)FAST_COS1;
+    float c2 = (float)FAST_COS2;
+
+    Vec4f p = ((Vec4f){ SIN3_F, SIN3_F, c2, c2 } * z + (Vec4f){ SIN2_F, SIN2_F, c1, c1 }) * z +
+              (Vec4f){ SIN1_F, SIN1_F, -0.5f, -0.5f };
+
+    Vec4f v = base + (base * z) * p;
+    Vec4i q = (Vec4i)t;
+    Vec4i swap = (q << 31) >> 31;
+    Vec4i sign = ((q + (Vec4i){ 0, 0, 1, 1 }) & 2) << 30;
+    Vec4f out = (Vec4f)((((Vec4i)v.zwxy & swap) | ((Vec4i)v & ~swap)) ^ sign);
+
+    return out.xy, out.zw;
+}
+
+/**
  * What every vector of floats has, for `Vec2f`, `Vec3f` and `Vec4f`: products, lengths, interpolation, and lane-wise
  * rounding, square roots and trigonometry. A program calls its functions as methods, `v.dot(w)`, or through a generic
  * bounded by it. Its accurate functions keep their stated error on every target, their last bits differing where the
@@ -433,8 +469,11 @@ trait FloatVector {
      * - `Self`: each lane's sine.
      *
      * Cost:
-     * A reduction by π/2 and one packed polynomial for the sine and the cosine together, Cephes' of degree 7 and 8,
-     * so `sin`, `cos` and `sincos` cost the same: 0.95 ns a lane at `-O2` on x86-64, 0.49 ns with AVX2.
+     * A reduction by π/2 and one packed polynomial for the sine and the cosine together, Cephes' of degree 7 and 8.
+     * On a `Vec4f`, four angles a call, `sincos` takes 0.95 ns an angle at `-O2` on x86-64 and 0.49 ns with AVX2, and
+     * `sin` or `cos` alone 0.83 to 0.97 times that. A `Vec3f` call costs what a `Vec4f` call does. A `Vec2f` call, on a
+     * kernel of half the width, costs about 0.8 of it at `-O2` and 0.9 with AVX2 for `sincos`, and 0.86 to 0.97 of it
+     * for `sin` or `cos` alone.
      */
     Self sin() const;
 
@@ -469,8 +508,11 @@ trait FloatVector {
      * - `Self`: each lane's sine.
      *
      * Cost:
-     * `sin`'s reduction and one packed polynomial for the sine and the cosine, of degree 7 and 6: 0.83 ns a lane at
-     * `-O2` on x86-64, 0.43 ns with AVX2.
+     * `sin`'s reduction and one packed polynomial for the sine and the cosine, of degree 7 and 6. On a `Vec4f`, four
+     * angles a call, `sincos_fast` takes 0.83 ns an angle at `-O2` on x86-64 and 0.43 ns with AVX2, and `sin_fast` or
+     * `cos_fast` alone 0.8 to 1 times that. A `Vec3f` call costs what a `Vec4f` call does. A `Vec2f` call, on a kernel
+     * of half the width, costs about 0.8 of it at `-O2` and 0.95 with AVX2 for `sincos_fast`, and 0.9 to 0.97 of it
+     * for `sin_fast` or `cos_fast` alone.
      */
     Self sin_fast() const;
 
@@ -577,34 +619,20 @@ impl FloatVector for Vec2f {
         return _sincos2_f(*self);
     }
 
-    /**
-     * Its `sin`, Cephes' polynomial: the two-lane accurate kernel costs less than the eight-lane fast one.
-     *
-     * Cost:
-     * As `sin`'s.
-     */
     inline Vec2f sin_fast() const {
-        return self.sin();
+        Vec2f s, _ = _sincos2_fast_f(*self);
+
+        return s;
     }
 
-    /**
-     * Its `cos`, Cephes' polynomial: the two-lane accurate kernel costs less than the eight-lane fast one.
-     *
-     * Cost:
-     * As `cos`'s.
-     */
     inline Vec2f cos_fast() const {
-        return self.cos();
+        _, Vec2f c = _sincos2_fast_f(*self);
+
+        return c;
     }
 
-    /**
-     * Its `sincos`, Cephes' polynomials: the two-lane accurate kernel costs less than the eight-lane fast one.
-     *
-     * Cost:
-     * As `sincos`'s.
-     */
     inline (Vec2f, Vec2f) sincos_fast() const {
-        return self.sincos();
+        return _sincos2_fast_f(*self);
     }
 }
 
