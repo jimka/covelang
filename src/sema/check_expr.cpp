@@ -1210,7 +1210,7 @@ const SemType *Checker::vector_operator_type(Expr *expr, const SemType *left, co
  * The type of a binary operator with a matrix operand, `left` and `right` without qualifiers (spec 7.17): `*` of a
  * matrix by a matrix or vector is the product, of a vector by a matrix GLSL's row-vector product, `+` and `-` between
  * two matrices of one type and the four arithmetic operators between a matrix and a scalar work element by element.
- * Every operand read more than once is held.
+ * Every operand read more than once is held, and a product C computes at run time is marked `Expr::pairable`.
  */
 const SemType *Checker::matrix_operator_type(Expr *expr, const SemType *left, const SemType *right) {
     const std::string &op = expr->op;
@@ -1243,6 +1243,13 @@ const SemType *Checker::matrix_operator_type(Expr *expr, const SemType *left, co
 
     hold_matrix_operand(expr, expr->lhs, VALUE_TEMPORARY, element);
     hold_matrix_operand(expr, expr->rhs, ADDRESS_TEMPORARY, element);
+
+    // C wants a constant at file scope and in a static, thread_local or constexpr initializer, which a pairing union's
+    // read is not.
+    uint8_t constant_storage = STORAGE_STATIC | STORAGE_THREAD_LOCAL | STORAGE_CONSTEXPR;
+    bool wants_constant = _statement == nullptr ||
+                          (_statement->kind == StmtKind::Decl && (_statement->decl->storage & constant_storage) != 0);
+    expr->pairable = op == "*" && (by_matrix || by_vector) && !wants_constant;
 
     return result;
 }

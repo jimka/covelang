@@ -1393,10 +1393,30 @@ std::string c_tag_spelling(const TagInfo &tag) {
 }
 
 /**
+ * The prelude's choice of a matrix product's form by target (spec 7.17): the printer passes each macro the form
+ * measured fastest on optimized x86-64, or there with AVX, then the other one. `cove_x86__` takes the first where the C
+ * compiler optimizes for SSE2, which is every optimized x86-64 build, and `cove_avx__` where it optimizes for AVX.
+ * Elsewhere both take the second, today's columns: at `-O0`, where the first forms' union copies and macros stay, and
+ * on AArch64 and RISC-V, where the first forms take more instructions or as many.
+ */
+constexpr std::string_view PRODUCT_FORMS = R"(#if defined(__OPTIMIZE__) && defined(__SSE2__)
+#define cove_x86__(fast, other) fast
+#else
+#define cove_x86__(fast, other) other
+#endif
+#if defined(__OPTIMIZE__) && defined(__AVX__)
+#define cove_avx__(fast, other) fast
+#else
+#define cove_avx__(fast, other) other
+#endif
+)";
+
+/**
  * Definitions every generated file shares, through `cove_types.h`: `int128_t` and `uint128_t`, which name the 128-bit
- * integers in builtin_spelling (spec 7.10), and the struct of each matrix shape and element type, an array `c` of its
- * columns (spec 7.17). `__extension__` keeps `-pedantic-errors` from rejecting `__int128`, and the guard keeps other
- * programs compiling on a target without one. A function-local static, so no global's initialization order matters.
+ * integers in builtin_spelling (spec 7.10), the struct of each matrix shape and element type, an array `c` of its
+ * columns (spec 7.17), and the macros that choose a product's form by target, `PRODUCT_FORMS`. `__extension__` keeps
+ * `-pedantic-errors` from rejecting `__int128`, and the guard keeps other programs compiling on a target without one. A
+ * function-local static, so no global's initialization order matters.
  */
 const std::string &c_prelude() {
     static const std::string text = [] {
@@ -1413,6 +1433,8 @@ const std::string &c_prelude() {
                 }
             }
         }
+
+        out += PRODUCT_FORMS;
 
         return out;
     }();

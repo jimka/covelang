@@ -1,6 +1,6 @@
 // Matrix types (spec 7.17): products of matrices and vectors, a vector on either side, square and not, the element-wise
 // operators with a scalar on either side, unary '+', columns and elements, designated brace lists, an impl, a type
-// argument, operands evaluated once, and the layouts.
+// argument, operands evaluated once, the layouts, and products in each target's form and as constants.
 import std::io;
 
 typedef float<2,2> Mat2;
@@ -18,6 +18,8 @@ impl float<2,2> {
 }
 
 static int calls = 0;
+constexpr Mat4 STEP = { { 2, 0, 0, 0 }, { 0, 2, 0, 0 }, { 0, 0, 2, 0 }, { 1, 2, 3, 1 } };
+Mat4 two_steps = STEP * STEP;            // at file scope, a constant the C compiler computes
 
 Mat2 counted(Mat2 m) {
     calls++;
@@ -85,6 +87,33 @@ int main(void) {
     double<2> dv = d * (double<2>){ 1, 1 };
     io::printf("%g %g | %zu %zu %zu %zu %zu %zu\n", dv.x, dv.y, sizeof(float<2,2>), sizeof(float<3,3>),
                alignof(float<3,3>), sizeof(float<4,3>), sizeof(float<4,4>), sizeof(double<4,4>));
+
+    Mat4 p = { { 1, 2, 3, 4 }, { 5, 6, 7, 8 }, { 9, 10, 11, 12 }, { 13, 14, 15, 16 } };
+    Mat4 pm = p * m;                     // two columns a vector, where the C compiler targets AVX
+    Mat4 ppm = p *
+               (p * m);                  // the inner product held, the outer one split over two lines
+    static Mat4 squared = STEP * STEP;   // a constant again
+    constexpr Mat4 folded = STEP * STEP; // and once more
+    io::printf("%g %g %g %g | %g %g %g %g | %g %g %g\n", pm[0].y, pm[1].z, pm[2].w, pm[3].x, ppm[0].x, ppm[1].y,
+               ppm[2].z, ppm[3].w, two_steps[3].y, squared[3].z, folded[3].x);
+
+    double<2,2> dd = d * d;              // two double<2> columns a vector, where the C compiler targets AVX
+    float<4,2> g = { { 1, 2 }, { 3, 4 }, { 5, 6 }, { 7, 8 } };
+    float<2> gv = g * (float<4>){ 1, 2, 3, 4 };    // columns 0 and 1, 2 and 3 a vector, then the halves added
+    io::printf("%g %g %g %g | %g %g\n", dd[0].x, dd[0].y, dd[1].x, dd[1].y, gv.x, gv.y);
+
+    // Every lane of a 3-row pair's two halves, and of an odd last column, which shares the last pair with itself.
+    for (int k = 0; k < 4; k++) {
+        io::printf("%g %g %g %g ", ab[k].x, ab[k].y, ab[k].z, ab[k].w);
+    }
+
+    io::printf("|");
+
+    for (int k = 0; k < 3; k++) {
+        io::printf(" %g %g %g", ba[k].x, ba[k].y, ba[k].z);
+    }
+
+    io::printf("\n");
 
     return 0;
 }

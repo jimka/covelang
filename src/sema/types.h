@@ -269,8 +269,8 @@ private:
 };
 
 /**
- * The C every generated translation unit starts with, through `cove_types.h` (spec 7.4): the 128-bit integer typedefs
- * and each matrix's struct (spec 7.10, 7.17).
+ * The C every generated translation unit starts with, through `cove_types.h` (spec 7.4): the 128-bit integer typedefs,
+ * each matrix's struct, and the macros that choose a product's form (spec 7.10, 7.17).
  */
 const std::string &c_prelude();
 
