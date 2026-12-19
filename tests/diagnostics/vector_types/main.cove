@@ -1,5 +1,5 @@
 // Vector types (spec 7.11): vector types whose lanes do not fit, an operation that needs a temporary outside a body, and
-// the checks on swizzles, writes, operators, conversions, subscripts, brace lists and bounds.
+// the checks on swizzles, writes, operators, conversions, also in generic copies, subscripts, brace lists and bounds.
 import std::ops;
 import c "lanes.h";
 
@@ -95,4 +95,16 @@ void builtins(int n, ...args) {
 /** A lane index a macro names is checked as a literal one is. */
 float past(Vec4 v) {
     return v[LANES];
+}
+
+/** A `T *` converted to a `Vec3 *`, which a vector of another lane count cannot take (spec 8.4, 7.11). */
+void narrow<T>(T *p) {
+    Vec3 *q = p;
+    (void)q;
+}
+
+/** Uses whose copies keep spec 7.11's rule or break it. */
+void narrow_copies(Vec4 *v, Vec3 *w) {
+    narrow<Vec4>(v);
+    narrow(w);
 }

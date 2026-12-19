@@ -141,8 +141,7 @@ void Checker::check_copies_of(const CopyUse &root) {
                 continue;
             }
 
-            error(root.loc, "'" + copy_spelling(_types, steps[0].copy) + "' cannot be copied: it " + broken +
-                                " (spec 8.4)");
+            error(root.loc, "'" + copy_spelling(_types, steps[0].copy) + "' cannot be copied: it " + broken);
             std::vector<size_t> path;
 
             for (size_t at = i; at != 0; at = steps[at].from) {
@@ -193,8 +192,22 @@ std::optional<CopiedFunction> Checker::copied_by(const CopyUse &use, const Subst
     return copied_function(_impls, _types, *function, std::move(args));
 }
 
-/** What `need` finds wrong with its argument in `substitution`, as the clause after "it"; empty when nothing is. */
+/**
+ * What `need` finds wrong with its argument in `substitution`, as the clause after "it" with its spec reference; empty
+ * when nothing is.
+ */
 std::string Checker::broken_need(const CopyNeed &need, const Substitution &substitution) {
+    if (need.value != nullptr) {
+        const SemType *target = _types.substitute(need.target, substitution);
+        const SemType *value = _types.substitute(need.value, substitution);
+        ShapeRule rule = shape_rule(target, value);
+        std::string types = "converts a '" + describe_type(value) + "' to a '" + describe_type(target) + "', and ";
+
+        return rule == ShapeRule::Matrix   ? types + MATRIX_CONVERSION_RULE
+               : rule == ShapeRule::Vector ? types + "a vector converts only to a vector of its lane count (spec 7.11)"
+                                           : "";
+    }
+
     auto bound = substitution.find(need.param);
 
     if (bound == substitution.end()) {
@@ -206,7 +219,7 @@ std::string Checker::broken_need(const CopyNeed &need, const Substitution &subst
     if (need.target == nullptr && !need.to_self) {
         std::string why = (arg->quals & QUAL_CONST) != 0 ? "is const" : "has a const member";
 
-        return modifiable(arg) ? "" : "assigns to a '" + describe_type(arg) + "', which " + why;
+        return modifiable(arg) ? "" : "assigns to a '" + describe_type(arg) + "', which " + why + " (spec 8.4)";
     }
 
     const SemType *target =
@@ -215,7 +228,7 @@ std::string Checker::broken_need(const CopyNeed &need, const Substitution &subst
     bool discards = (arg->quals & ~target->base->quals & (need.to_self ? ~0 : ~QUAL_ATOMIC)) != 0;
 
     return discards ? "converts a '" + describe_type(_types.pointer_to(arg)) + "' to a '" + describe_type(target) +
-                          "', which discards its qualifiers"
+                          "', which discards its qualifiers (spec 8.4)"
                     : "";
 }
 
