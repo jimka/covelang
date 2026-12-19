@@ -75,7 +75,7 @@ int main(void) {
     Node *nodes[1] = { &n };
     io::printf("%d %d\n", FIRST(nodes).value, MAX(n.value, 4));
 
-    double _Complex z = 3.0 + 4.0 * I;
+    double complex z = 3.0 + 4.0 * I;
     io::printf("%.1f\n", cabs(z * 2.0));
 
     // A statement that calls such a macro declares what its expansion declares, here a `hits` of the inner block.

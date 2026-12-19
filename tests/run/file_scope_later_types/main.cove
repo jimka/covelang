@@ -8,7 +8,7 @@ int sizes[sizeof(geo::Point)];
 Later *none = (Later *)0;
 typeof(Later) copy;
 alignas(Later) char raw[sizeof(Later)];
-_Atomic(Count) shared;
+atomic(Count) shared;
 enum Sizes { POINT = sizeof(geo::Point), LATER = sizeof(Later) }
 enum Small : geo::Byte { ONE = 1 }
 enum Tiny : Count { TWO = 2 }

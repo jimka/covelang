@@ -67,7 +67,7 @@ struct Case {
 }
 
 /** The failed checks of the running test, which make its exit status `EXIT_FAILURE`. */
-static _Atomic int failures;
+static atomic int failures;
 
 /** Set by `expect_abort`: a direct run then reports a test that returned. */
 static bool expecting;

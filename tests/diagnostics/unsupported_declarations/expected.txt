@@ -1,4 +1,4 @@
-main.cove:7:1: error: a complex integer type is GCC's, not Cove's: use 'double _Complex', or a struct of two integers (spec 7.1)
+main.cove:7:1: error: a complex integer type is GCC's, not Cove's: use 'double complex', or a struct of two integers (spec 7.1)
 main.cove:8:1: error: 'auto' with a type is C's storage class, which means nothing beyond the default: delete 'auto', or the type for C23's inference (spec 7.1)
 main.cove:10:6: error: parentheses around the name 'x' are not Cove: delete them (spec 7.1)
 main.cove:11:17: error: parentheses around the name 'y' are not Cove: delete them (spec 7.1)

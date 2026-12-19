@@ -386,7 +386,7 @@ See: C23 5.2.5.3.2.
 [[doc(BITINT_MAXWIDTH)]];
 ```
 
-The largest width `N` that `_BitInt(N)` may have, at least `ULLONG_WIDTH`. The value is the compiler's.
+The largest width `N` that `bitint(N)` may have, at least `ULLONG_WIDTH`. The value is the compiler's.
 
 See: C23 5.2.5.3.2.
 

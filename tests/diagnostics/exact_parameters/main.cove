@@ -173,11 +173,11 @@ int main(void) {
     (void)same<int>(i, HUGE || 1 / 0);
     (void)same<int>(i, !HUGE);
     (void)same<uint8_t>(b, (SMALL || 0) * 300);
-    (void)same<int>(i, (_BitInt(200))1 || 0);
+    (void)same<int>(i, (bitint(200))1 || 0);
     take_int(C_ONE + 0);
     (void)same<int>(i, !C_ONE);
-    take_int(((unsigned _BitInt(200))1 << 126) * 4);
-    take_int((int)(((unsigned _BitInt(200))1 << 126) * 4));
+    take_int(((unsigned bitint(200))1 << 126) * 4);
+    take_int((int)(((unsigned bitint(200))1 << 126) * 4));
     (void)same<float>(x, -0.25f);
     (void)same<double>(d, 0.1L);
     (void)same<double>(d, 0.5L);

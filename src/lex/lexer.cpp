@@ -18,7 +18,8 @@ namespace {
 
 /**
  * C23 keywords (6.4.1) but those the supported C leaves out (UNSUPPORTED_WORDS), GCC's `__int128`, and the Cove
- * keywords of spec 7.1.
+ * keywords of spec 7.1, `atomic`, `bitint` and `complex` among them, which stand for C's `_Atomic`, `_BitInt` and
+ * `_Complex`.
  */
 constexpr auto KEYWORDS = std::to_array<std::string_view>({
     "alignas",        "alignof",        "auto",           "bool",           "break",          "case",
@@ -28,7 +29,7 @@ constexpr auto KEYWORDS = std::to_array<std::string_view>({
     "nullptr",        "restrict",       "return",         "short",          "signed",         "sizeof",
     "static",         "static_assert",  "struct",         "switch",         "thread_local",   "true",
     "typedef",        "typeof",         "typeof_unqual",  "union",          "unsigned",       "void",
-    "volatile",       "while",          "_Atomic",        "_BitInt",        "_Complex",       "import",
+    "volatile",       "while",          "atomic",         "bitint",         "complex",        "import",
     "impl",           "trait",          "compose",        "self",           "Self",           "__int128",
     "int128_t",       "uint128_t",      "defer",          "export",
 });
@@ -51,7 +52,7 @@ constexpr auto UNSUPPORTED_MESSAGES = std::to_array<std::string_view>({
     "calls; delete it (spec 7.1)",
     "is not Cove: the type it selects on is known where it is written; call the function for that type, or a generic "
     "function, as 'max<T>(…)' (spec 7.1, 8)",
-    "is not Cove, and no C compiler implements it: use a '_Complex' type (spec 7.1)",
+    "is not Cove, and no C compiler implements it: use a 'complex' type (spec 7.1)",
     "is not Cove: Cove does not model the decimal floating types, which clang lacks; a C header may still declare "
     "them (spec 7.1)",
     "is not Cove: write the attribute as C23 does, as '[[gnu::cold]]' for '__attribute__((cold))' (spec 7.1)",
@@ -62,6 +63,7 @@ constexpr auto UNSUPPORTED_MESSAGES = std::to_array<std::string_view>({
     "is not Cove, and has no Cove form: put the assembly in an 'inline' function of a C header, brought in with "
     "'import c' (spec 7.1)",
     "is not Cove: write a '#pragma' line (spec 7.1)",
+    "is C's spelling, which Cove does not take: write '%s' (spec 7.1)",
 });
 
 /** The words of C and GCC that the supported C leaves out, each with its message (spec 7.1). */
@@ -77,7 +79,8 @@ constexpr auto UNSUPPORTED_WORDS = std::to_array<UnsupportedWord>({
     {"_Generic", 4, ""}, {"_Imaginary", 5, ""}, {"_Decimal32", 6, ""}, {"_Decimal64", 6, ""}, {"_Decimal128", 6, ""},
     {"__attribute__", 7, ""}, {"__attribute", 7, ""}, {"__declspec", 8, ""}, {"__extension__", 9, ""},
     {"__real__", 10, ""}, {"__real", 10, ""}, {"__imag__", 10, ""}, {"__imag", 10, ""}, {"__label__", 11, ""},
-    {"__asm__", 12, ""}, {"__asm", 12, ""}, {"_Pragma", 13, ""},
+    {"__asm__", 12, ""}, {"__asm", 12, ""}, {"_Pragma", 13, ""}, {"_Atomic", 14, "atomic"},
+    {"_Complex", 14, "complex"}, {"_BitInt", 14, "bitint"},
 });
 
 /** Punctuators, longest first so the first match is the longest one. */

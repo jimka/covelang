@@ -16,8 +16,8 @@ namespace {
 /** Keywords that can begin a type name (C23 specifier-qualifier-list). */
 constexpr auto TYPE_START_KEYWORDS = std::to_array<std::string_view>({
     "void",          "char",          "short",         "int",           "long",          "float",
-    "double",        "signed",        "unsigned",      "bool",          "_Complex",      "_BitInt",
-    "struct",        "union",         "enum",          "typeof",        "typeof_unqual", "_Atomic",
+    "double",        "signed",        "unsigned",      "bool",          "complex",       "bitint",
+    "struct",        "union",         "enum",          "typeof",        "typeof_unqual", "atomic",
     "const",         "volatile",      "restrict",      "alignas",       "__int128",      "int128_t",
     "uint128_t",
 });
@@ -563,7 +563,7 @@ size_t Parser::expression_end(std::string_view closer, bool comma_ends) const {
  * and the `)` of a cast with its operand.
  */
 bool Parser::starts_after_operand(size_t i, bool call_closed) const {
-    constexpr auto QUALIFIERS = std::to_array<std::string_view>({"const", "volatile", "restrict", "_Atomic"});
+    constexpr auto QUALIFIERS = std::to_array<std::string_view>({"const", "volatile", "restrict", "atomic"});
     auto value = [](const Token &token) {
         return token.kind == TokenKind::Identifier || token.kind == TokenKind::Number ||
                token.kind == TokenKind::CharLiteral;

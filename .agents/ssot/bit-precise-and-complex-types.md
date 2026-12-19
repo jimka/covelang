@@ -1,10 +1,12 @@
 # Bit-precise and complex types
 
-`_BitInt(N)` keeps its width; it and the complex types are arithmetic built-in types with C23's usual arithmetic conversions; type arguments, operator traits (complex without `Ord`), no impls.
+`bitint(N)` keeps its width; it and the complex types are arithmetic built-in types with C23's usual arithmetic conversions; type arguments, operator traits (complex without `Ord`), no impls.
 
 ## Decisions
 
 The user's decision of 2026-11-30 for the accuracy series (unseen-c-types): `_Complex` and `_BitInt` become types the frontend sees, so that `.`, arithmetic and type arguments work on accurate types instead of the unknown one.
+
+Spelled `bitint(N)` and `complex` in Cove since 2026-12-18 (supported-c.md).
 
 ## Plan choices
 

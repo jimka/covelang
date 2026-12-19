@@ -168,7 +168,7 @@ Symbol *resolve_impl_struct(Program &program, const Module &module, ImplDecl &im
         }
 
         error(impl.loc, "impl blocks attach to structs, to unqualified built-in arithmetic types such as 'int' but "
-                        "'_BitInt' and '_Complex' ones, to vector types, and to unqualified pointer types such as "
+                        "'bitint' and 'complex' ones, to vector types, and to unqualified pointer types such as "
                         "'const char *' (spec 3.8, 7.11)");
 
         return nullptr;

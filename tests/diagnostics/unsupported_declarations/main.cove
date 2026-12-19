@@ -4,7 +4,7 @@ import c "stdlib.h";
 
 typedef int T;
 
-_Complex int z;
+complex int z;
 auto int n = 1;
 static auto m = 1;
 int (x);

@@ -1,0 +1,29 @@
+// Cove's lowercase spellings of three C keywords (spec 7.1): 'atomic' as a qualifier and as 'atomic(T)', 'float
+// complex' and 'double complex' beside complex.h's macro, and 'bitint(N)' signed and unsigned.
+import c "complex.h";
+import std::io;
+import parts;
+
+atomic int counter;
+atomic(int *) slot;
+atomic int *watched = &counter;
+
+int main(void) {
+    counter += 2;
+    counter++;
+    *watched += 1;
+    int plain = 5;
+    slot = &plain;
+    io::printf("%d %d\n", counter, *slot);
+
+    double complex z = 3.0 + 4.0 * I;
+    float complex w = 1.0f + 2.0f * I;
+    io::printf("%g %g %g\n", cabs(z), crealf(w * 2.0f), cimagf(parts::twice(w)));
+
+    bitint(24) big = 8388607;
+    unsigned bitint(4) nibble = 15;
+    nibble = nibble + 1uwb;
+    io::printf("%ld %u %ld\n", (long)big, (unsigned)nibble, (long)parts::widen(big));
+
+    return 0;
+}

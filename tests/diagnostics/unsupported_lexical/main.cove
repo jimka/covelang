@@ -22,3 +22,6 @@ int ok2 = 1'000 + 0x1Fu + 0b101 + 07 + 10ULL + 5uwb; double ok3 = 1.5e3f + 0x1p-
 int g = _Generic(1, int: 2);
 __attribute__((cold)) void cold(void);
 __typeof__(ok) same = 1;
+_Atomic(int *) slot;
+double _Complex z;
+unsigned _BitInt(8) small;

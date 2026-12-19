@@ -67,7 +67,7 @@ void expand<T>(T t) {
     (void)T_LOCAL.x;
 }
 
-// `_BitInt` literals and prefixed character constants have C's types (C23 6.4.4.2, 6.4.4.5).
+// `bitint` literals and prefixed character constants have C's types (C23 6.4.4.2, 6.4.4.5).
 void literals(void) {
     (void)(5wb).x;
     (void)(5uwb).x;

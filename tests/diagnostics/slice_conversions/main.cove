@@ -169,12 +169,12 @@ struct Three {
     char c[3];
 }
 
-void atomic_elements(bool c, Slice<struct Three> plain, Slice<_Atomic struct Three> atomic) {
-    Slice<_Atomic struct Three> t = plain;
-    auto either = c ? plain : atomic;
+void atomic_elements(bool c, Slice<struct Three> plain, Slice<atomic struct Three> shared) {
+    Slice<atomic struct Three> t = plain;
+    auto either = c ? plain : shared;
 }
 
-void atomic_beside(bool c, Slice<_Atomic int> at, Slice<int> si, Slice<long> lo) {
+void atomic_beside(bool c, Slice<atomic int> at, Slice<int> si, Slice<long> lo) {
     int xs[2] = {};
 
     auto a = c ? at : xs;

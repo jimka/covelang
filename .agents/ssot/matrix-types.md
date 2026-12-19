@@ -36,7 +36,7 @@ Plan choices of `plans/implemented/avx-matrix-product.md`, not the user's and op
 ## Known gaps
 
 - `0[m]` is left to the C compiler, which names the struct `cove_float_x4x4__`.
-- `_Atomic T` in a generic whose argument is a matrix is left to the C compiler, as `_Atomic` is checked where it is written (`lower_type`).
+- `atomic T` in a generic whose argument is a matrix is left to the C compiler, as `_Atomic` is checked where it is written (`lower_type`).
 - A column index computed at run time is not checked, and `m[c][3]` of a 3-row matrix with a run-time index reads a hidden lane, as for vectors.
 - An operation that needs a temporary is an error outside a function body, and inside `sizeof` or `typeof` it assigns in an operand that is not evaluated, as for vectors.
 - A write to an element of a `const` matrix, `m[c][r] = x`, is reported by the C compiler, as a lane write of a `const` vector is. Cove reports a method that is not `const` on a column of a `const` matrix, also of one a `const` struct holds (`object_quals`); a column of a qualified matrix value has the matrix's qualifiers, but a member's type does not carry its struct's, so a swizzle write into a column of a `const` struct's matrix gets only clang's warning, as one into a `const` struct's vector member does.

@@ -102,7 +102,7 @@ inline constexpr auto WORDS = std::to_array<Word>({
      "See: C23 6.8.6.3, the do statement."},
     {WordKind::Keyword, "double",
      "`double` is the real floating type at least as precise as `float`. `long double` is the widest real floating "
-     "type, and `double _Complex` a complex type.\n"
+     "type, and `double complex` a complex type.\n"
      "See: [spec 7.1](https://covelang.org/spec/7-1-supported-c/); C23 6.7.3, type specifiers; C23 6.2.5, types."},
     {WordKind::Keyword, "else",
      "`else` gives an `if` the statement that runs when its condition compares equal to 0.\n"
@@ -128,7 +128,7 @@ inline constexpr auto WORDS = std::to_array<Word>({
      "See: C23 6.4.4.6, predefined constants."},
     {WordKind::Keyword, "float",
      "`float` is the narrowest real floating type. `float<4>` is a vector of four `float` lanes, `float<4,4>` a "
-     "matrix of four such columns, and `float _Complex` a complex type.\n"
+     "matrix of four such columns, and `float complex` a complex type.\n"
      "See: [spec 7.1](https://covelang.org/spec/7-1-supported-c/); C23 6.7.3, type specifiers; C23 6.2.5, types."},
     {WordKind::Keyword, "for",
      "`for (init; condition; step)` runs its body while the condition compares unequal to 0, evaluating `step` "
@@ -265,23 +265,28 @@ inline constexpr auto WORDS = std::to_array<Word>({
      "`while (condition)` runs its body while the condition compares unequal to 0, testing it before each "
      "iteration. After a `do` body, it gives the condition tested after each iteration.\n"
      "See: C23 6.8.6.2, the while statement; C23 6.8.6.3, the do statement."},
-    {WordKind::Keyword, "_Atomic",
-     "`_Atomic(T)`, or `_Atomic` as a qualifier, makes an atomic type: reads and writes of its objects are atomic, "
-     "and so are the compound assignments, increments and decrements on them.\n"
-     "See: C23 6.7.3.5, atomic type specifiers; C23 6.7.4, type qualifiers."},
-    {WordKind::Keyword, "_BitInt",
-     "`_BitInt(N)` is a signed integer type of exactly `N` bits, and `unsigned _BitInt(N)` an unsigned one.\n"
+    {WordKind::Keyword, "atomic",
+     "`atomic int`, a qualifier, or `atomic(T)`, a specifier, makes an atomic type: reads and writes of its objects "
+     "are atomic, and so are the compound assignments, increments and decrements on them, each sequentially "
+     "consistent. `atomic int *p` is a pointer to an atomic `int`, and `atomic(int *) p` an atomic pointer.\n"
+     "It is C's `_Atomic`, which the generated C writes. For another memory order, call the `_explicit` functions of "
+     "`stdatomic.h`.\n"
+     "See: [spec 7.1](https://covelang.org/spec/7-1-supported-c/); C23 6.7.3.5, atomic type specifiers; C23 6.7.4, "
+     "type qualifiers."},
+    {WordKind::Keyword, "bitint",
+     "`bitint(N)` is a signed integer type of exactly `N` bits, and `unsigned bitint(N)` an unsigned one: C's "
+     "`_BitInt(N)`.\n"
      "In Cove `N` is a decimal literal, at least 2 for a signed type and 1 for an unsigned one. A bit-precise type "
-     "is not promoted, so `_BitInt(8) + _BitInt(8)` is `_BitInt(8)`. No impl attaches to it.\n"
-     "See: [spec 7.10](https://covelang.org/spec/7-10-128-bit-integers/); C23 6.7.3, type specifiers; C23 6.2.5, "
-     "types."},
-    {WordKind::Keyword, "_Complex",
-     "`_Complex` makes a complex type of a real floating type: `float _Complex`, `double _Complex` or `long double "
-     "_Complex`.\n"
+     "is not promoted, so `bitint(8) + bitint(8)` is `bitint(8)`. No impl attaches to it.\n"
+     "See: [spec 7.1](https://covelang.org/spec/7-1-supported-c/); [spec "
+     "7.10](https://covelang.org/spec/7-10-128-bit-integers/); C23 6.7.3, type specifiers; C23 6.2.5, types."},
+    {WordKind::Keyword, "complex",
+     "`complex` makes a complex type of a real floating type, `float complex`, `double complex` or `long double "
+     "complex`: C's `_Complex`.\n"
      "A complex operand makes the result complex, of the higher real type. A complex type has no `<`, so no "
      "`ops::Ord`, and no impl attaches to it.\n"
-     "See: [spec 7.10](https://covelang.org/spec/7-10-128-bit-integers/); C23 6.7.3, type specifiers; C23 6.2.5, "
-     "types."},
+     "See: [spec 7.1](https://covelang.org/spec/7-1-supported-c/); [spec "
+     "7.10](https://covelang.org/spec/7-10-128-bit-integers/); C23 6.7.3, type specifiers; C23 6.2.5, types."},
     {WordKind::Keyword, "import",
      "`import` at the top of a file makes another module usable: `import net::http;` binds `http`, and "
      "`http::get()` names its declarations. `import c \"header.h\";` reads a C header's declarations.\n"

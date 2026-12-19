@@ -33,10 +33,10 @@ const LOCAL_KINDS = new Set(['variable', 'parameter', 'typeParameter', 'type', '
 const FUNCTION_KINDS = new Set(['function', 'method']);
 
 /** The keywords always followed by more, type names among them, which choosing inserts with a space. */
-const SPACED_KEYWORDS = new Set(['auto', 'bool', 'case', 'char', 'compose', 'const', 'constexpr', 'defer', 'do', 'double',
-    'else', 'enum', 'export', 'extern', 'float', 'for', 'goto', 'if', 'impl', 'import', 'inline', 'int', 'int128_t',
-    'long', 'restrict', 'short', 'signed', 'static', 'struct', 'switch', 'thread_local', 'trait', 'typedef', 'uint128_t',
-    'union', 'unsigned', 'void', 'volatile', 'while', '_Complex', '__int128']);
+const SPACED_KEYWORDS = new Set(['auto', 'bool', 'case', 'char', 'complex', 'compose', 'const', 'constexpr', 'defer',
+    'do', 'double', 'else', 'enum', 'export', 'extern', 'float', 'for', 'goto', 'if', 'impl', 'import', 'inline', 'int',
+    'int128_t', 'long', 'restrict', 'short', 'signed', 'static', 'struct', 'switch', 'thread_local', 'trait', 'typedef',
+    'uint128_t', 'union', 'unsigned', 'void', 'volatile', 'while', '__int128']);
 
 /** The kinds that name a type, which choosing inserts with a space, or with `<>` when generic. */
 const TYPE_KINDS = new Set(['struct', 'enum', 'type', 'typeParameter']);

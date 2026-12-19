@@ -11,13 +11,13 @@ float<2,2> rotation(float c, float s) {
 }
 ```
 
-- **Declaring.** `float<C,R>` is a matrix of C columns of `float<R>`, so GLSL's `mat3x4` is `float<3,4>`. The element type is the keyword `float` or `double`, with qualifiers and other specifiers in any order before `<` (`const double<3,3>`, `float const<4,4>`). A typedef name before two counts is an error; a typedef of the whole matrix names it instead. Each count is a decimal integer literal from 2 to 4. A matrix type works where a vector type does (7.11), casts aside: in declarations, parameters, return types, members, compound literals, `sizeof`, `typeof`, impl heads and type arguments. A matrix cannot be `_Atomic` (`_Atomic float<4,4>`, `_Atomic(Mat4)`, `_Atomic Mat4`), an error where `_Atomic` is written: C would load and store it through libatomic, which takes a hidden lock for any matrix over 16 bytes, every shape but `float<2,2>`, and needs `-latomic`.
+- **Declaring.** `float<C,R>` is a matrix of C columns of `float<R>`, so GLSL's `mat3x4` is `float<3,4>`. The element type is the keyword `float` or `double`, with qualifiers and other specifiers in any order before `<` (`const double<3,3>`, `float const<4,4>`). A typedef name before two counts is an error; a typedef of the whole matrix names it instead. Each count is a decimal integer literal from 2 to 4. A matrix type works where a vector type does (7.11), casts aside: in declarations, parameters, return types, members, compound literals, `sizeof`, `typeof`, impl heads and type arguments. A matrix cannot be `atomic` (`atomic float<4,4>`, `atomic(Mat4)`, `atomic Mat4`), an error where `atomic` is written: C would load and store it through libatomic, which takes a hidden lock for any matrix over 16 bytes, every shape but `float<2,2>`, and needs `-latomic`.
 
     | Written | Result |
     | --- | --- |
     | `float<4,4>`, `double<2,3>`, `float const<4,4>` | a matrix |
     | `Real<4,4>` with `typedef float Real;` | an error: a matrix's elements are written `float` or `double` |
-    | `int<4,4>`, `long double<2,2>`, `_BitInt(8)<2,2>` | an error: the elements are `float` or `double` |
+    | `int<4,4>`, `long double<2,2>`, `bitint(8)<2,2>` | an error: the elements are `float` or `double` |
     | `float<5,4>`, `float<4,1>` | an error: 2 to 4 columns and 2 to 4 rows |
     | `float<4,4u>`, `float<4, N>` | an error: the counts are decimal integer literals |
     | `float<4, 4, 4>` | an error: `>` must close the list after two counts |
