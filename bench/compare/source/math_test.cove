@@ -1,0 +1,1187 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::math against cglm (C), glm in its default and its SIMD configuration (C++), DirectXMath (C++, float only) and
+// glam (Rust): products, inverses, quaternions, vectors, camera matrices and lane-wise sine and cosine, each over 1,024
+// inputs in float and in double (docs/performance.md). Each loop writes its last iteration's outputs to math_out or
+// math_out_d, which the same-answer test compares within a tolerance, since the libraries round differently.
+import harness;
+import foreign;
+import c "cglm/types.h" pkg "cglm";    // cglm's headers, each for the names it declares (spec 2.4)
+import c "cglm/vec3.h";
+import c "cglm/mat3.h";
+import c "cglm/mat4.h";
+import c "cglm/affine.h";
+import c "cglm/affine-mat.h";
+import c "cglm/quat.h";
+import c "cglm/clipspace/view_rh.h";
+import c "cglm/clipspace/persp_rh_zo.h";    // cglm.h leaves it out unless its clip-space choice is RH_ZO
+import std::math { Vec3f, Vec4f, Vec3d, Vec4d, Mat3f, Mat4f, Mat3d, Mat4d, Quatf, Quatd };
+import std::bench;
+import std::test;
+import std::types;
+import std::libc::math as cmath;    // std::math binds math
+
+/** The fraction of the way slerp goes, in every contender. */
+static constexpr double SLERP_T = 0.3;
+
+/** The perspective works' aspect ratio, near and far planes. */
+static constexpr double ASPECT = 16.0 / 9;
+static constexpr double NEAR = 0.1;
+static constexpr double FAR = 100;
+
+/** The look-at works' eye: each point times this, looking at another point. */
+static constexpr double EYE_DISTANCE = 5;
+
+/** Keeps every math input and output, as each iteration of a loop does, so no pass is moved or dropped. */
+static void keep_math(const Inputs *in) {
+    bench::keep(in.math_out);
+    bench::keep(in.math_out_d);
+    bench::keep(in.matrices);
+    bench::keep(in.matrices_d);
+    bench::keep(in.affine);
+    bench::keep(in.affine_d);
+    bench::keep(in.rigid);
+    bench::keep(in.rigid_d);
+    bench::keep(in.quats);
+    bench::keep(in.quats_d);
+    bench::keep(in.points);
+    bench::keep(in.points_d);
+    bench::keep(in.angles);
+    bench::keep(in.angles_d);
+}
+
+// std's float loops: n passes over the math_count inputs, the outputs those of the last pass.
+
+static void std_mat4_product(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Mat4f *m = (const Mat4f *)in.matrices;
+        Mat4f *out = (Mat4f *)in.math_out;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            out[k] = m[k] * m[in.math_count + k];
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_mat4_transform(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Mat4f *m = (const Mat4f *)in.matrices;
+        const Vec4f *p = (const Vec4f *)in.points;
+        Vec4f *out = (Vec4f *)in.math_out;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            out[k] = m[0] * p[k];
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_mat4_inverse(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Mat4f *m = (const Mat4f *)in.matrices;
+        Mat4f *out = (Mat4f *)in.math_out;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            out[k] = m[k].inverse();
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_mat4_inverse_affine(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Mat4f *m = (const Mat4f *)in.affine;
+        Mat4f *out = (Mat4f *)in.math_out;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            out[k] = m[k].inverse_affine();
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_mat4_inverse_rigid(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Mat4f *m = (const Mat4f *)in.rigid;
+        Mat4f *out = (Mat4f *)in.math_out;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            out[k] = m[k].inverse_rigid();
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_mat4_transpose(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Mat4f *m = (const Mat4f *)in.matrices;
+        Mat4f *out = (Mat4f *)in.math_out;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            out[k] = m[k].transpose();
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_mat4_determinant(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Mat4f *m = (const Mat4f *)in.matrices;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            in.math_out[k] = m[k].determinant();
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_mat3_inverse(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Mat4f *m = (const Mat4f *)in.matrices;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            Mat3f t = { (Vec3f)m[k][0], (Vec3f)m[k][1], (Vec3f)m[k][2] };
+
+            t.inverse().store_packed((float (*)[3])&in.math_out[9 * k]);    // 9: a packed 3×3's elements
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_quat_product(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Quatf *q = (const Quatf *)in.quats;
+        Quatf *out = (Quatf *)in.math_out;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            out[k] = q[k] * q[in.math_count + k];
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_quat_rotate(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Quatf *q = (const Quatf *)in.quats;
+        const Vec4f *p = (const Vec4f *)in.points;
+        Vec3f *out = (Vec3f *)in.math_out;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            out[k] = q[k].rotate((Vec3f)p[k]);
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_quat_to_mat4(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Quatf *q = (const Quatf *)in.quats;
+        Mat4f *out = (Mat4f *)in.math_out;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            out[k] = q[k].to_mat4();
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_quat_slerp(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Quatf *q = (const Quatf *)in.quats;
+        Quatf *out = (Quatf *)in.math_out;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            out[k] = q[k].slerp(q[in.math_count + k], (float)SLERP_T);
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_quat_slerp_fast(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Quatf *q = (const Quatf *)in.quats;
+        Quatf *out = (Quatf *)in.math_out;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            out[k] = q[k].slerp_fast(q[in.math_count + k], (float)SLERP_T);
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_vec3_normalize(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Vec4f *p = (const Vec4f *)in.points;
+        Vec3f *out = (Vec3f *)in.math_out;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            out[k] = ((Vec3f)p[k]).normalize();
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_vec3_normalize_fast(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Vec4f *p = (const Vec4f *)in.points;
+        Vec3f *out = (Vec3f *)in.math_out;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            out[k] = ((Vec3f)p[k]).normalize_fast();
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_vec3_cross(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Vec4f *p = (const Vec4f *)in.points;
+        Vec3f *out = (Vec3f *)in.math_out;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            out[k] = ((Vec3f)p[k]).cross((Vec3f)p[in.math_count - 1 - k]);
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_rotation(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Vec4f *p = (const Vec4f *)in.points;
+        Mat4f *out = (Mat4f *)in.math_out;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            out[k] = Mat4f::rotation((Vec3f)p[k], in.angles[k]);
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_look_at(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Vec4f *p = (const Vec4f *)in.points;
+        Mat4f *out = (Mat4f *)in.math_out;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            Vec3f eye = (Vec3f)p[k] * (float)EYE_DISTANCE;
+
+            out[k] = Mat4f::look_at(eye, (Vec3f)p[in.math_count - 1 - k], (Vec3f){ 0, 1, 0 });
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_perspective(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        Mat4f *out = (Mat4f *)in.math_out;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            out[k] = Mat4f::perspective(in.angles[k], (float)ASPECT, (float)NEAR, (float)FAR);
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_sincos(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Vec4f *a = (const Vec4f *)in.angles;
+        Vec4f *out = (Vec4f *)in.math_out;
+
+        for (size_t k = 0; k < in.math_count / 4; k++) {
+            Vec4f s, Vec4f c = a[k].sincos();
+
+            out[k] = s;
+            out[in.math_count / 4 + k] = c;
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_sincos_fast(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Vec4f *a = (const Vec4f *)in.angles;
+        Vec4f *out = (Vec4f *)in.math_out;
+
+        for (size_t k = 0; k < in.math_count / 4; k++) {
+            Vec4f s, Vec4f c = a[k].sincos_fast();
+
+            out[k] = s;
+            out[in.math_count / 4 + k] = c;
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+// std's double loops, the float ones' twins.
+
+static void std_mat4_product_d(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Mat4d *m = (const Mat4d *)in.matrices_d;
+        Mat4d *out = (Mat4d *)in.math_out_d;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            out[k] = m[k] * m[in.math_count + k];
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_mat4_transform_d(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Mat4d *m = (const Mat4d *)in.matrices_d;
+        const Vec4d *p = (const Vec4d *)in.points_d;
+        Vec4d *out = (Vec4d *)in.math_out_d;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            out[k] = m[0] * p[k];
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_mat4_inverse_d(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Mat4d *m = (const Mat4d *)in.matrices_d;
+        Mat4d *out = (Mat4d *)in.math_out_d;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            out[k] = m[k].inverse();
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_mat4_inverse_affine_d(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Mat4d *m = (const Mat4d *)in.affine_d;
+        Mat4d *out = (Mat4d *)in.math_out_d;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            out[k] = m[k].inverse_affine();
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_mat4_inverse_rigid_d(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Mat4d *m = (const Mat4d *)in.rigid_d;
+        Mat4d *out = (Mat4d *)in.math_out_d;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            out[k] = m[k].inverse_rigid();
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_mat4_transpose_d(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Mat4d *m = (const Mat4d *)in.matrices_d;
+        Mat4d *out = (Mat4d *)in.math_out_d;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            out[k] = m[k].transpose();
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_mat4_determinant_d(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Mat4d *m = (const Mat4d *)in.matrices_d;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            in.math_out_d[k] = m[k].determinant();
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_mat3_inverse_d(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Mat4d *m = (const Mat4d *)in.matrices_d;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            Mat3d t = { (Vec3d)m[k][0], (Vec3d)m[k][1], (Vec3d)m[k][2] };
+
+            t.inverse().store_packed((double (*)[3])&in.math_out_d[9 * k]);    // 9: a packed 3×3's elements
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_quat_product_d(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Quatd *q = (const Quatd *)in.quats_d;
+        Quatd *out = (Quatd *)in.math_out_d;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            out[k] = q[k] * q[in.math_count + k];
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_quat_rotate_d(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Quatd *q = (const Quatd *)in.quats_d;
+        const Vec4d *p = (const Vec4d *)in.points_d;
+        Vec3d *out = (Vec3d *)in.math_out_d;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            out[k] = q[k].rotate((Vec3d)p[k]);
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_quat_to_mat4_d(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Quatd *q = (const Quatd *)in.quats_d;
+        Mat4d *out = (Mat4d *)in.math_out_d;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            out[k] = q[k].to_mat4();
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_quat_slerp_d(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Quatd *q = (const Quatd *)in.quats_d;
+        Quatd *out = (Quatd *)in.math_out_d;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            out[k] = q[k].slerp(q[in.math_count + k], SLERP_T);
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_quat_slerp_fast_d(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Quatd *q = (const Quatd *)in.quats_d;
+        Quatd *out = (Quatd *)in.math_out_d;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            out[k] = q[k].slerp_fast(q[in.math_count + k], SLERP_T);
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_vec3_normalize_d(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Vec4d *p = (const Vec4d *)in.points_d;
+        Vec3d *out = (Vec3d *)in.math_out_d;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            out[k] = ((Vec3d)p[k]).normalize();
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_vec3_normalize_fast_d(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Vec4d *p = (const Vec4d *)in.points_d;
+        Vec3d *out = (Vec3d *)in.math_out_d;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            out[k] = ((Vec3d)p[k]).normalize_fast();
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_vec3_cross_d(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Vec4d *p = (const Vec4d *)in.points_d;
+        Vec3d *out = (Vec3d *)in.math_out_d;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            out[k] = ((Vec3d)p[k]).cross((Vec3d)p[in.math_count - 1 - k]);
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_rotation_d(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Vec4d *p = (const Vec4d *)in.points_d;
+        Mat4d *out = (Mat4d *)in.math_out_d;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            out[k] = Mat4d::rotation((Vec3d)p[k], in.angles_d[k]);
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_look_at_d(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Vec4d *p = (const Vec4d *)in.points_d;
+        Mat4d *out = (Mat4d *)in.math_out_d;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            Vec3d eye = (Vec3d)p[k] * EYE_DISTANCE;
+
+            out[k] = Mat4d::look_at(eye, (Vec3d)p[in.math_count - 1 - k], (Vec3d){ 0, 1, 0 });
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_perspective_d(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        Mat4d *out = (Mat4d *)in.math_out_d;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            out[k] = Mat4d::perspective(in.angles_d[k], ASPECT, NEAR, FAR);
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_sincos_d(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Vec4d *a = (const Vec4d *)in.angles_d;
+        Vec4d *out = (Vec4d *)in.math_out_d;
+
+        for (size_t k = 0; k < in.math_count / 4; k++) {
+            Vec4d s, Vec4d c = a[k].sincos();
+
+            out[k] = s;
+            out[in.math_count / 4 + k] = c;
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_sincos_fast_d(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Vec4d *a = (const Vec4d *)in.angles_d;
+        Vec4d *out = (Vec4d *)in.math_out_d;
+
+        for (size_t k = 0; k < in.math_count / 4; k++) {
+            Vec4d s, Vec4d c = a[k].sincos_fast();
+
+            out[k] = s;
+            out[in.math_count / 4 + k] = c;
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+// cglm's loops, float only, compiled with the run's flags as std is. cglm takes its matrices and vectors as arrays,
+// written to through their pointers, so the inputs are passed without const.
+
+static void cglm_mat4_product(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        vec4 *m = (vec4 *)in.matrices;
+        vec4 *out = (vec4 *)in.math_out;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            glm_mat4_mul(m + 4 * k, m + 4 * (in.math_count + k), out + 4 * k);
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void cglm_mat4_transform(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        vec4 *m = (vec4 *)in.matrices;
+        vec4 *p = (vec4 *)in.points;
+        vec4 *out = (vec4 *)in.math_out;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            glm_mat4_mulv(m, p[k], out[k]);
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void cglm_mat4_inverse(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        vec4 *m = (vec4 *)in.matrices;
+        vec4 *out = (vec4 *)in.math_out;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            glm_mat4_inv(m + 4 * k, out + 4 * k);
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void cglm_mat4_inverse_rigid(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Mat4f *m = (const Mat4f *)in.rigid;
+        Mat4f *out = (Mat4f *)in.math_out;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            out[k] = m[k];
+            glm_inv_tr((vec4 *)&out[k]);
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void cglm_mat4_transpose(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        vec4 *m = (vec4 *)in.matrices;
+        vec4 *out = (vec4 *)in.math_out;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            glm_mat4_transpose_to(m + 4 * k, out + 4 * k);
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void cglm_mat4_determinant(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        vec4 *m = (vec4 *)in.matrices;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            in.math_out[k] = glm_mat4_det(m + 4 * k);
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void cglm_mat3_inverse(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        vec4 *m = (vec4 *)in.matrices;
+        vec3 *out = (vec3 *)in.math_out;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            mat3 t;
+
+            glm_mat4_pick3(m + 4 * k, t);
+            glm_mat3_inv(t, out + 3 * k);
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void cglm_quat_product(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        vec4 *q = (vec4 *)in.quats;
+        vec4 *out = (vec4 *)in.math_out;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            glm_quat_mul(q[k], q[in.math_count + k], out[k]);
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void cglm_quat_rotate(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        vec4 *q = (vec4 *)in.quats;
+        vec4 *p = (vec4 *)in.points;
+        vec4 *out = (vec4 *)in.math_out;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            glm_quat_rotatev(q[k], p[k], out[k]);
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void cglm_quat_to_mat4(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        vec4 *q = (vec4 *)in.quats;
+        vec4 *out = (vec4 *)in.math_out;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            glm_quat_mat4(q[k], out + 4 * k);
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void cglm_quat_slerp(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        vec4 *q = (vec4 *)in.quats;
+        vec4 *out = (vec4 *)in.math_out;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            glm_quat_slerp(q[k], q[in.math_count + k], (float)SLERP_T, out[k]);
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void cglm_vec3_normalize(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        vec4 *p = (vec4 *)in.points;
+        vec4 *out = (vec4 *)in.math_out;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            glm_vec3_normalize_to(p[k], out[k]);
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void cglm_vec3_cross(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        vec4 *p = (vec4 *)in.points;
+        vec4 *out = (vec4 *)in.math_out;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            glm_vec3_cross(p[k], p[in.math_count - 1 - k], out[k]);
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void cglm_rotation(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        vec4 *p = (vec4 *)in.points;
+        vec4 *out = (vec4 *)in.math_out;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            glm_rotate_make(out + 4 * k, in.angles[k], p[k]);
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void cglm_look_at(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        vec4 *p = (vec4 *)in.points;
+        vec4 *out = (vec4 *)in.math_out;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            vec3 eye = { p[k][0] * (float)EYE_DISTANCE, p[k][1] * (float)EYE_DISTANCE, p[k][2] * (float)EYE_DISTANCE };
+            vec3 up = { 0, 1, 0 };
+
+            glm_lookat_rh(eye, p[in.math_count - 1 - k], up, out + 4 * k);
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void cglm_perspective(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        vec4 *out = (vec4 *)in.math_out;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            glm_perspective_rh_zo(in.angles[k], (float)ASPECT, (float)NEAR, (float)FAR, out + 4 * k);
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+// The works, each with its contenders, for the benchmarks and the same-answer test.
+
+/** A contender of a work: its name in the tables and its loop. */
+struct Contender {
+    const char *name;
+    Loop loop;
+}
+
+/**
+ * A work: its row name, std's loop, the contenders (the list ends at a null name), and how to compare their outputs:
+ * the outputs' items, the elements of each item and how many of them are compared (a 3-vector fills three of four),
+ * the element type, the relative tolerance, and whether an item may come negated: a quaternion and its negation are
+ * the same rotation, and cglm's slerp returns either.
+ */
+struct Work {
+    const char *name;
+    Loop std_loop;
+    Contender contenders[6];
+    size_t items;
+    size_t stride;
+    size_t compared;
+    bool in_double;
+    double tolerance;
+    bool signless;
+}
+
+/** The contenders' names, as the tables print them. */
+static constexpr char CGLM[] = "cglm (C)";
+static constexpr char GLM[] = "glm (C++)";
+static constexpr char GLM_SIMD[] = "glm SIMD (C++)";
+static constexpr char DIRECTX[] = "DirectXMath (C++)";
+static constexpr char GLAM[] = "glam (Rust)";
+
+/** The relative tolerances of the same-answer test: libraries that round differently, and the estimates. */
+static constexpr double FLOAT_TOLERANCE = 1e-5;
+static constexpr double DOUBLE_TOLERANCE = 1e-12;
+static constexpr double ESTIMATE_TOLERANCE = 1e-4;     // slerp_fast and float normalize_fast against exact forms
+static constexpr double SINCOS_TOLERANCE = 2e-5;       // the degree-7 and degree-6 polynomials against exact forms
+
+/** The output items of a work of matrices, quaternions or vectors, and of the sine and cosine works. */
+enum : size_t {
+    ITEMS = 1024,           // harness's MATH_COUNT
+    SINCOS_ITEMS = 2048,    // a sine and a cosine per angle
+};
+
+/** Every work, in the tables' order: float, then double. */
+static Work works[] = {
+    { "Mat4 product 1,024 pairs", std_mat4_product,
+      { { CGLM, cglm_mat4_product }, { GLM, cxx_math_glm_mat4_product }, { GLM_SIMD, cxx_math_glm_simd_mat4_product },
+        { DIRECTX, cxx_math_dxm_mat4_product }, { GLAM, rust_math_mat4_product } },
+      ITEMS, 16, 16, false, FLOAT_TOLERANCE },
+    { "Mat4 transform 1,024 points", std_mat4_transform,
+      { { CGLM, cglm_mat4_transform }, { GLM, cxx_math_glm_mat4_transform },
+        { GLM_SIMD, cxx_math_glm_simd_mat4_transform }, { DIRECTX, cxx_math_dxm_mat4_transform },
+        { GLAM, rust_math_mat4_transform } },
+      ITEMS, 4, 4, false, FLOAT_TOLERANCE },
+    { "Mat4 inverse 1,024", std_mat4_inverse,
+      { { CGLM, cglm_mat4_inverse }, { GLM, cxx_math_glm_mat4_inverse }, { GLM_SIMD, cxx_math_glm_simd_mat4_inverse },
+        { DIRECTX, cxx_math_dxm_mat4_inverse }, { GLAM, rust_math_mat4_inverse } },
+      ITEMS, 16, 16, false, FLOAT_TOLERANCE },
+    { "Mat4 inverse affine 1,024", std_mat4_inverse_affine,
+      { { GLM, cxx_math_glm_mat4_inverse_affine }, { GLM_SIMD, cxx_math_glm_simd_mat4_inverse_affine },
+        { GLAM, rust_math_mat4_inverse_affine } },
+      ITEMS, 16, 16, false, FLOAT_TOLERANCE },
+    { "Mat4 inverse rigid 1,024", std_mat4_inverse_rigid, { { CGLM, cglm_mat4_inverse_rigid } },
+      ITEMS, 16, 16, false, FLOAT_TOLERANCE },
+    { "Mat4 transpose 1,024", std_mat4_transpose,
+      { { CGLM, cglm_mat4_transpose }, { GLM, cxx_math_glm_mat4_transpose },
+        { GLM_SIMD, cxx_math_glm_simd_mat4_transpose }, { DIRECTX, cxx_math_dxm_mat4_transpose },
+        { GLAM, rust_math_mat4_transpose } },
+      ITEMS, 16, 16, false, FLOAT_TOLERANCE },
+    { "Mat4 determinant 1,024", std_mat4_determinant,
+      { { CGLM, cglm_mat4_determinant }, { GLM, cxx_math_glm_mat4_determinant },
+        { GLM_SIMD, cxx_math_glm_simd_mat4_determinant }, { DIRECTX, cxx_math_dxm_mat4_determinant },
+        { GLAM, rust_math_mat4_determinant } },
+      ITEMS, 1, 1, false, FLOAT_TOLERANCE },
+    { "Mat3 inverse 1,024", std_mat3_inverse,
+      { { CGLM, cglm_mat3_inverse }, { GLM, cxx_math_glm_mat3_inverse }, { GLM_SIMD, cxx_math_glm_simd_mat3_inverse },
+        { GLAM, rust_math_mat3_inverse } },
+      ITEMS, 9, 9, false, FLOAT_TOLERANCE },
+    { "Quat product 1,024 pairs", std_quat_product,
+      { { CGLM, cglm_quat_product }, { GLM, cxx_math_glm_quat_product }, { GLM_SIMD, cxx_math_glm_simd_quat_product },
+        { DIRECTX, cxx_math_dxm_quat_product }, { GLAM, rust_math_quat_product } },
+      ITEMS, 4, 4, false, FLOAT_TOLERANCE },
+    { "Quat rotate 1,024 points", std_quat_rotate,
+      { { CGLM, cglm_quat_rotate }, { GLM, cxx_math_glm_quat_rotate }, { GLM_SIMD, cxx_math_glm_simd_quat_rotate },
+        { DIRECTX, cxx_math_dxm_quat_rotate }, { GLAM, rust_math_quat_rotate } },
+      ITEMS, 4, 3, false, FLOAT_TOLERANCE },
+    { "Quat to Mat4 1,024", std_quat_to_mat4,
+      { { CGLM, cglm_quat_to_mat4 }, { GLM, cxx_math_glm_quat_to_mat4 }, { GLM_SIMD, cxx_math_glm_simd_quat_to_mat4 },
+        { DIRECTX, cxx_math_dxm_quat_to_mat4 }, { GLAM, rust_math_quat_to_mat4 } },
+      ITEMS, 16, 16, false, FLOAT_TOLERANCE },
+    { "Quat slerp 1,024 pairs", std_quat_slerp,
+      { { CGLM, cglm_quat_slerp }, { GLM, cxx_math_glm_quat_slerp }, { GLM_SIMD, cxx_math_glm_simd_quat_slerp },
+        { DIRECTX, cxx_math_dxm_quat_slerp }, { GLAM, rust_math_quat_slerp } },
+      ITEMS, 4, 4, false, FLOAT_TOLERANCE, true },
+    { "Quat slerp_fast 1,024 pairs", std_quat_slerp_fast,
+      { { CGLM, cglm_quat_slerp }, { GLM, cxx_math_glm_quat_slerp }, { GLM_SIMD, cxx_math_glm_simd_quat_slerp },
+        { DIRECTX, cxx_math_dxm_quat_slerp }, { GLAM, rust_math_quat_slerp } },
+      ITEMS, 4, 4, false, ESTIMATE_TOLERANCE, true },
+    { "Vec3 normalize 1,024", std_vec3_normalize,
+      { { CGLM, cglm_vec3_normalize }, { GLM, cxx_math_glm_vec3_normalize },
+        { GLM_SIMD, cxx_math_glm_simd_vec3_normalize }, { DIRECTX, cxx_math_dxm_vec3_normalize },
+        { GLAM, rust_math_vec3_normalize } },
+      ITEMS, 4, 3, false, FLOAT_TOLERANCE },
+    { "Vec3 normalize_fast 1,024", std_vec3_normalize_fast,
+      { { CGLM, cglm_vec3_normalize }, { GLM, cxx_math_glm_vec3_normalize },
+        { GLM_SIMD, cxx_math_glm_simd_vec3_normalize }, { DIRECTX, cxx_math_dxm_vec3_normalize },
+        { GLAM, rust_math_vec3_normalize } },
+      ITEMS, 4, 3, false, ESTIMATE_TOLERANCE },
+    { "Vec3 cross 1,024 pairs", std_vec3_cross,
+      { { CGLM, cglm_vec3_cross }, { GLM, cxx_math_glm_vec3_cross }, { GLM_SIMD, cxx_math_glm_simd_vec3_cross },
+        { DIRECTX, cxx_math_dxm_vec3_cross }, { GLAM, rust_math_vec3_cross } },
+      ITEMS, 4, 3, false, FLOAT_TOLERANCE },
+    { "Rotation from axis and angle 1,024", std_rotation,
+      { { CGLM, cglm_rotation }, { GLM, cxx_math_glm_rotation }, { GLM_SIMD, cxx_math_glm_simd_rotation },
+        { DIRECTX, cxx_math_dxm_rotation }, { GLAM, rust_math_rotation } },
+      ITEMS, 16, 16, false, FLOAT_TOLERANCE },
+    { "Look-at 1,024 cameras", std_look_at,
+      { { CGLM, cglm_look_at }, { GLM, cxx_math_glm_look_at }, { GLM_SIMD, cxx_math_glm_simd_look_at },
+        { DIRECTX, cxx_math_dxm_look_at }, { GLAM, rust_math_look_at } },
+      ITEMS, 16, 16, false, FLOAT_TOLERANCE },
+    { "Perspective 1,024 projections", std_perspective,
+      { { CGLM, cglm_perspective }, { GLM, cxx_math_glm_perspective }, { GLM_SIMD, cxx_math_glm_simd_perspective },
+        { DIRECTX, cxx_math_dxm_perspective }, { GLAM, rust_math_perspective } },
+      ITEMS, 16, 16, false, FLOAT_TOLERANCE },
+    { "Vec4 sincos 1,024", std_sincos,
+      { { GLM, cxx_math_glm_sincos }, { GLM_SIMD, cxx_math_glm_simd_sincos }, { DIRECTX, cxx_math_dxm_sincos } },
+      SINCOS_ITEMS, 1, 1, false, FLOAT_TOLERANCE },
+    { "Vec4 sincos_fast 1,024", std_sincos_fast,
+      { { GLM, cxx_math_glm_sincos }, { GLM_SIMD, cxx_math_glm_simd_sincos }, { DIRECTX, cxx_math_dxm_sincos_est } },
+      SINCOS_ITEMS, 1, 1, false, SINCOS_TOLERANCE },
+    { "Mat4d product 1,024 pairs", std_mat4_product_d,
+      { { GLM, cxx_math_glm_mat4_product_d }, { GLM_SIMD, cxx_math_glm_simd_mat4_product_d },
+        { GLAM, rust_math_mat4_product_d } },
+      ITEMS, 16, 16, true, DOUBLE_TOLERANCE },
+    { "Mat4d transform 1,024 points", std_mat4_transform_d,
+      { { GLM, cxx_math_glm_mat4_transform_d }, { GLM_SIMD, cxx_math_glm_simd_mat4_transform_d },
+        { GLAM, rust_math_mat4_transform_d } },
+      ITEMS, 4, 4, true, DOUBLE_TOLERANCE },
+    { "Mat4d inverse 1,024", std_mat4_inverse_d,
+      { { GLM, cxx_math_glm_mat4_inverse_d }, { GLM_SIMD, cxx_math_glm_simd_mat4_inverse_d },
+        { GLAM, rust_math_mat4_inverse_d } },
+      ITEMS, 16, 16, true, DOUBLE_TOLERANCE },
+    { "Mat4d inverse affine 1,024", std_mat4_inverse_affine_d,
+      { { GLM, cxx_math_glm_mat4_inverse_affine_d }, { GLM_SIMD, cxx_math_glm_simd_mat4_inverse_affine_d },
+        { GLAM, rust_math_mat4_inverse_affine_d } },
+      ITEMS, 16, 16, true, DOUBLE_TOLERANCE },
+    { "Mat4d transpose 1,024", std_mat4_transpose_d,
+      { { GLM, cxx_math_glm_mat4_transpose_d }, { GLM_SIMD, cxx_math_glm_simd_mat4_transpose_d },
+        { GLAM, rust_math_mat4_transpose_d } },
+      ITEMS, 16, 16, true, DOUBLE_TOLERANCE },
+    { "Mat4d determinant 1,024", std_mat4_determinant_d,
+      { { GLM, cxx_math_glm_mat4_determinant_d }, { GLM_SIMD, cxx_math_glm_simd_mat4_determinant_d },
+        { GLAM, rust_math_mat4_determinant_d } },
+      ITEMS, 1, 1, true, DOUBLE_TOLERANCE },
+    { "Mat3d inverse 1,024", std_mat3_inverse_d,
+      { { GLM, cxx_math_glm_mat3_inverse_d }, { GLM_SIMD, cxx_math_glm_simd_mat3_inverse_d },
+        { GLAM, rust_math_mat3_inverse_d } },
+      ITEMS, 9, 9, true, DOUBLE_TOLERANCE },
+    { "Quatd product 1,024 pairs", std_quat_product_d,
+      { { GLM, cxx_math_glm_quat_product_d }, { GLM_SIMD, cxx_math_glm_simd_quat_product_d },
+        { GLAM, rust_math_quat_product_d } },
+      ITEMS, 4, 4, true, DOUBLE_TOLERANCE },
+    { "Quatd rotate 1,024 points", std_quat_rotate_d,
+      { { GLM, cxx_math_glm_quat_rotate_d }, { GLM_SIMD, cxx_math_glm_simd_quat_rotate_d },
+        { GLAM, rust_math_quat_rotate_d } },
+      ITEMS, 4, 3, true, DOUBLE_TOLERANCE },
+    { "Quatd to Mat4d 1,024", std_quat_to_mat4_d,
+      { { GLM, cxx_math_glm_quat_to_mat4_d }, { GLM_SIMD, cxx_math_glm_simd_quat_to_mat4_d },
+        { GLAM, rust_math_quat_to_mat4_d } },
+      ITEMS, 16, 16, true, DOUBLE_TOLERANCE },
+    { "Quatd slerp 1,024 pairs", std_quat_slerp_d,
+      { { GLM, cxx_math_glm_quat_slerp_d }, { GLM_SIMD, cxx_math_glm_simd_quat_slerp_d },
+        { GLAM, rust_math_quat_slerp_d } },
+      ITEMS, 4, 4, true, DOUBLE_TOLERANCE, true },
+    { "Quatd slerp_fast 1,024 pairs", std_quat_slerp_fast_d,
+      { { GLM, cxx_math_glm_quat_slerp_d }, { GLM_SIMD, cxx_math_glm_simd_quat_slerp_d },
+        { GLAM, rust_math_quat_slerp_d } },
+      ITEMS, 4, 4, true, ESTIMATE_TOLERANCE, true },
+    { "Vec3d normalize 1,024", std_vec3_normalize_d,
+      { { GLM, cxx_math_glm_vec3_normalize_d }, { GLM_SIMD, cxx_math_glm_simd_vec3_normalize_d },
+        { GLAM, rust_math_vec3_normalize_d } },
+      ITEMS, 4, 3, true, DOUBLE_TOLERANCE },
+    { "Vec3d normalize_fast 1,024", std_vec3_normalize_fast_d,
+      { { GLM, cxx_math_glm_vec3_normalize_d }, { GLM_SIMD, cxx_math_glm_simd_vec3_normalize_d },
+        { GLAM, rust_math_vec3_normalize_d } },
+      ITEMS, 4, 3, true, DOUBLE_TOLERANCE },
+    { "Vec3d cross 1,024 pairs", std_vec3_cross_d,
+      { { GLM, cxx_math_glm_vec3_cross_d }, { GLM_SIMD, cxx_math_glm_simd_vec3_cross_d },
+        { GLAM, rust_math_vec3_cross_d } },
+      ITEMS, 4, 3, true, DOUBLE_TOLERANCE },
+    { "Rotation in double from axis and angle 1,024", std_rotation_d,
+      { { GLM, cxx_math_glm_rotation_d }, { GLM_SIMD, cxx_math_glm_simd_rotation_d }, { GLAM, rust_math_rotation_d } },
+      ITEMS, 16, 16, true, DOUBLE_TOLERANCE },
+    { "Look-at in double 1,024 cameras", std_look_at_d,
+      { { GLM, cxx_math_glm_look_at_d }, { GLM_SIMD, cxx_math_glm_simd_look_at_d }, { GLAM, rust_math_look_at_d } },
+      ITEMS, 16, 16, true, DOUBLE_TOLERANCE },
+    { "Perspective in double 1,024 projections", std_perspective_d,
+      { { GLM, cxx_math_glm_perspective_d }, { GLM_SIMD, cxx_math_glm_simd_perspective_d },
+        { GLAM, rust_math_perspective_d } },
+      ITEMS, 16, 16, true, DOUBLE_TOLERANCE },
+    { "Vec4d sincos 1,024", std_sincos_d,
+      { { GLM, cxx_math_glm_sincos_d }, { GLM_SIMD, cxx_math_glm_simd_sincos_d } },
+      SINCOS_ITEMS, 1, 1, true, DOUBLE_TOLERANCE },
+    { "Vec4d sincos_fast 1,024", std_sincos_fast_d,
+      { { GLM, cxx_math_glm_sincos_d }, { GLM_SIMD, cxx_math_glm_simd_sincos_d } },
+      SINCOS_ITEMS, 1, 1, true, SINCOS_TOLERANCE },
+};
+
+/** Compares std's loop of each work from `first` up to `end` with each of its contenders. */
+static void compare_works(size_t first, size_t end) {
+    harness::prepare();
+
+    for (size_t w = first; w < end; w++) {
+        for (size_t c = 0; c < 6 && works[w].contenders[c].name != nullptr; c++) {    // 6: Work's contenders
+            harness::measure(works[w].name, works[w].std_loop, works[w].contenders[c].name,
+                             works[w].contenders[c].loop);
+        }
+    }
+}
+
+/** The float works, which come first in works, and all of them. */
+static constexpr size_t FLOAT_WORKS = 21;
+static constexpr size_t ALL_WORKS = sizeof(works) / sizeof(works[0]);
+
+[[bench]] void math_float() {
+    compare_works(0, FLOAT_WORKS);
+}
+
+[[bench]] void math_double() {
+    compare_works(FLOAT_WORKS, ALL_WORKS);
+}
+
+/** std's outputs of the work under test, kept while each contender writes its own. */
+static double expected[16 * ITEMS];    // 16: a 4×4 matrix's elements
+
+/** Output element e of the last loop that ran, as a double, from math_out or math_out_d. */
+static double output(const Work *work, size_t e) {
+    return work.in_double ? harness::inputs.math_out_d[e] : (double)harness::inputs.math_out[e];
+}
+
+[[test]] void math_alike() {
+    harness::prepare();
+    test::check(works[FLOAT_WORKS - 1].in_double == false && works[FLOAT_WORKS].in_double);
+
+    for (size_t w = 0; w < ALL_WORKS; w++) {
+        const Work *work = &works[w];
+        harness::run(work.std_loop, 2);
+        test::checkf(harness::inputs.result != harness::UNSET, "%s: std writes no answer", work.name);
+
+        for (size_t e = 0; e < work.items * work.stride; e++) {
+            expected[e] = output(work, e);
+        }
+
+        for (size_t c = 0; c < 6 && work.contenders[c].name != nullptr; c++) {    // 6: Work's contenders
+            harness::run(work.contenders[c].loop, 2);
+            size_t worst = 0;
+            double worst_error = 0;
+            double worst_got = 0;
+
+            for (size_t item = 0; item < work.items; item++) {
+                size_t first = item * work.stride;
+                double agreement = 0;    // below 0 when the contender's item is std's negated
+
+                for (size_t j = 0; work.signless && j < work.compared; j++) {
+                    agreement += output(work, first + j) * expected[first + j];
+                }
+
+                double sign = agreement < 0 ? -1 : 1;
+
+                for (size_t j = 0; j < work.compared; j++) {
+                    size_t e = first + j;
+                    double got = sign * output(work, e);
+                    double error = cmath::fabs(got - expected[e]) / cmath::fmax(1, cmath::fabs(expected[e]));
+
+                    if (!(error <= worst_error)) {    // a NaN counts as the worst
+                        worst = e;
+                        worst_error = error;
+                        worst_got = got;
+                    }
+                }
+            }
+
+            test::checkf(worst_error <= work.tolerance, "%s, %s: element %zu is %.9g, std's %.9g (%.3g relative)",
+                         work.name, work.contenders[c].name, worst, worst_got, expected[worst], worst_error);
+        }
+    }
+}

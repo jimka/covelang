@@ -12,6 +12,7 @@ import std::text::utf8;
 import std::types;
 import std::libc::string as cstring;
 import std::libc::io as cio;
+import std::math { Vec3d, Vec4f, Vec4d, Mat4f, Mat4d, Quatd };
 
 enum : size_t {
     INT_COUNT = 100000,     // sort's ints, as tests/std's LARGE: far above every threshold of sort::sort
@@ -28,6 +29,7 @@ enum : size_t {
     ELEMENT_COUNT = 1000000,        // the segmented list works' elements: 4 MB of uint32_t, larger than the L2 cache
     ELEMENT_INDEX_COUNT = 65536,    // their random reads' indexes: a power of two, for a mask in every language
     WIDE_COUNT = 1000000,           // the ordered maps' keys: a million, far past the caches, as large programs' tables
+    MATH_COUNT = 1024,              // the math works' inputs per iteration: 64 KiB of 4×4 float matrices, in L2
 };
 
 /** What run stores in inputs.result before a loop runs: no loop's answer on these inputs, so a silent loop fails. */
@@ -147,6 +149,28 @@ static uint32_t element_indexes[ELEMENT_INDEX_COUNT];
 /** The ordered maps' keys, splitmix64's, so distinct: the first WIDE_COUNT in the maps and the rest in none. */
 static uint64_t wide[2 * WIDE_COUNT];
 
+/**
+ * The math works' inputs, in double, then rounded to float: matrices for the products and inverses, affine and rigid
+ * ones, unit quaternions, points of length 1 with w = 1, and angles. 32-byte alignment serves AVX loads in every
+ * contender.
+ */
+alignas(32) static Mat4d matrices_d[2 * MATH_COUNT];
+alignas(32) static Mat4d affine_d[MATH_COUNT];
+alignas(32) static Mat4d rigid_d[MATH_COUNT];
+alignas(32) static Vec4d quats_d[2 * MATH_COUNT];
+alignas(32) static Vec4d points_d[MATH_COUNT];
+alignas(32) static double angles_d[MATH_COUNT];
+alignas(32) static Mat4f matrices[2 * MATH_COUNT];
+alignas(32) static Mat4f affine[MATH_COUNT];
+alignas(32) static Mat4f rigid[MATH_COUNT];
+alignas(32) static Vec4f quats[2 * MATH_COUNT];
+alignas(32) static Vec4f points[MATH_COUNT];
+alignas(32) static float angles[MATH_COUNT];
+
+/** Where a math loop writes its outputs: room for MATH_COUNT 4×4 matrices of each element type. */
+alignas(32) static Mat4f math_out[MATH_COUNT];
+alignas(32) static Mat4d math_out_d[MATH_COUNT];
+
 /** Random code points from U+0020 to U+007E, one byte each. */
 char ascii[TEXT_SIZE];
 
@@ -256,6 +280,63 @@ static void fill_words() {
     }
 }
 
+/** A random double in [-1, 1), from next()'s top 53 bits. */
+static double unit() {
+    return (double)(next() >> 11) * 0x1p-52 - 1;    // 11 and 2^-52: 53 bits scaled to [0, 2)
+}
+
+/** A random vector of doubles, each lane in [-1, 1). */
+static Vec4d random4d() {
+    return (Vec4d){ unit(), unit(), unit(), unit() };
+}
+
+/** A vector of doubles rounded to floats. */
+static Vec4f to4f(Vec4d v) {
+    return (Vec4f){ (float)v.x, (float)v.y, (float)v.z, (float)v.w };
+}
+
+/** A matrix of doubles rounded to floats. */
+static Mat4f to_mat4f(Mat4d m) {
+    return (Mat4f){ to4f(m[0]), to4f(m[1]), to4f(m[2]), to4f(m[3]) };
+}
+
+/** Fills the math works' inputs from next(), the double ones first, and the float ones from them. */
+static void make_math() {
+    for (size_t k = 0; k < 2 * MATH_COUNT; k++) {
+        Mat4d m = { random4d(), random4d(), random4d(), random4d() };
+
+        for (int c = 0; k < MATH_COUNT && c < 4; c++) {
+            m[c][c] = m[c][c] + 3;    // 3: dominates a row's three other elements, each below 1, so m inverts well
+        }
+
+        matrices_d[k] = m;
+        quats_d[k] = random4d().normalize();
+    }
+
+    for (size_t k = 0; k < MATH_COUNT; k++) {
+        Vec3d t = random4d().xyz * 4;    // 4: a translation of a few units
+        Vec4d s = random4d() * 0.75 + 1.25;    // scales from 0.5 to 2
+        Mat4d turn = ((Quatd){ quats_d[k] }).to_mat4();
+
+        rigid_d[k] = Mat4d::translation(t) * turn;
+        affine_d[k] = Mat4d::translation(t) * turn * Mat4d::scaling(s.xyz);
+        points_d[k] = (Vec4d){ random4d().xyz.normalize(), 1 };
+        angles_d[k] = 0.1 + 1.45 * (unit() + 1);    // from 0.1 to 3 radians: rotations, and fields of view
+    }
+
+    for (size_t k = 0; k < 2 * MATH_COUNT; k++) {
+        matrices[k] = to_mat4f(matrices_d[k]);
+        quats[k] = to4f(quats_d[k]);
+    }
+
+    for (size_t k = 0; k < MATH_COUNT; k++) {
+        affine[k] = to_mat4f(affine_d[k]);
+        rigid[k] = to_mat4f(rigid_d[k]);
+        points[k] = to4f(points_d[k]);
+        angles[k] = (float)angles_d[k];
+    }
+}
+
 /** Fills every input once per process, always the same, and points inputs at them. */
 void prepare() {
     static bool prepared = false;
@@ -326,13 +407,17 @@ void prepare() {
         element_indexes[i] = (uint32_t)(next() % ELEMENT_COUNT);
     }
 
-    // Last of next()'s inputs, so that every earlier input stays as it was; 16 to 48 letters, as paths and long names.
+    // After the segmented list's indexes, so that every earlier input stays as it was; 16 to 48 letters, as paths and
+    // long names.
     make_keys(medium_bytes, medium_keys, medium_data, medium_lengths, 16, 33);
 
     // From random_bits, which keeps no state, so every earlier input stays as it was.
     for (size_t i = 0; i < 2 * WIDE_COUNT; i++) {
         wide[i] = random_bits(i);
     }
+
+    // Last of next()'s inputs, so that every earlier input stays as it was.
+    make_math();
 
     inputs = (Inputs){
         .ints = ints, .sorted = sorted, .int_count = INT_COUNT, .records = records, .popped = popped,
@@ -349,6 +434,12 @@ void prepare() {
         .bit_a = bit_a, .bit_b = bit_b, .bit_sparse = bit_sparse, .bit_indices = bit_indices, .bit_count = BIT_COUNT,
         .element_indexes = element_indexes, .element_index_count = ELEMENT_INDEX_COUNT, .element_count = ELEMENT_COUNT,
         .wide = wide, .wide_count = WIDE_COUNT,
+        .matrices = (const float *)matrices, .affine = (const float *)affine, .rigid = (const float *)rigid,
+        .quats = (const float *)quats, .points = (const float *)points, .angles = angles,
+        .matrices_d = (const double *)matrices_d, .affine_d = (const double *)affine_d,
+        .rigid_d = (const double *)rigid_d, .quats_d = (const double *)quats_d, .points_d = (const double *)points_d,
+        .angles_d = angles_d, .math_count = MATH_COUNT, .math_out = (float *)math_out,
+        .math_out_d = (double *)math_out_d,
     };
 
     make_diagnostics();
@@ -356,7 +447,8 @@ void prepare() {
 
 /**
  * Runs loop with n on inputs for a same-answer test, after clearing every answer a loop writes: UNSET in result, zeros
- * in out, out_len, sorted and popped, so a loop that writes no answer fails rather than pass with an earlier loop's.
+ * in out, out_len, sorted, popped, math_out and math_out_d, so a loop that writes no answer fails rather than pass with
+ * an earlier loop's.
  */
 void run(Loop loop, size_t n) {
     inputs.result = UNSET;
@@ -364,6 +456,8 @@ void run(Loop loop, size_t n) {
     memset(inputs.out, 0, sizeof(inputs.out));
     memset(sorted, 0, sizeof(sorted));
     memset(popped, 0, sizeof(popped));
+    memset(math_out, 0, sizeof(math_out));
+    memset(math_out_d, 0, sizeof(math_out_d));
     loop(&inputs, n);
 }
 

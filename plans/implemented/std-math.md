@@ -991,3 +991,110 @@ Accuracy: slerp 3.1e-7 (`-O2`) and 1.7e-7 (v3) maximum absolute error against `d
 [^quat-names]: glam's `Quat::from_axis_angle` and `IDENTITY`, cglm's `glm_quatv` and `glm_quat_identity`, and DirectXMath's `XMQuaternionRotationNormal` and `XMQuaternionIdentity` all name the identity. Storing (w, x, y, z), glm's old default, was not chosen: every GPU-facing library and shader convention above uses (x, y, z, w).
 
 [^contenders]: cglm and glm come from Ubuntu 24.04's packages, as Abseil and {fmt} do; cglm is a C header library, so its loops are Cove calling it through `import c`, compiled with the run's flags, as `c_ring.h` is. glm's SIMD configuration is a second compile of the same loops with its namespace renamed by `-Dglm=glm_simd`, probed on 2026-12-18 ([Addendum: Measurements](#addendum-measurements)); a separate benchmark binary was the alternative, but the harness runs every contender from one Cove test binary, and the rename gives the same isolation with one more compile line. DirectXMath has no Linux package, so its five headers are vendored as `third_party/rapidhash.h` is, with a 10-line `sal.h` stub; it built and ran with clang 20 on 2026-12-18. glam 0.34.3 is the newest release (2026-11-08); its rust-version 1.85 fits the pinned toolchain 1.89, and its `DMat4`, `DQuat` and `DVec3` are the `f64` contenders. Zig's `std.math` is scalar, with no matrix or quaternion type; zmath, a third-party Zig library, is not a standard library and would need fetching.
+
+## Implementation Notes
+
+Recorded by the implementing worker, 2026-12-18.
+
+### Deviations
+
+- **A compiler fix, against the budget of 0 lines in `src/`.** A vector brace list with an operation as a spread item, such as `(Vec4f){ q * 2, 1 }`, crashed cove: the printer took any non-empty temporary list as holding levels 0 and 1. std::math needs the form, so the branch fixes it first (commit "Fix the crash on an operation as a vector spread item", 13 lines added and 5 removed in `src/backend/c_printer.cpp`, with a `tests/run/vector_types` case). Put to the user (answered below): whether the fix may stay on this branch, chose to keep it because every rewrite around it would have cost std::math code lines and the crash hits any user writing the same form.
+- **`_sincos_f`'s reduction in two parts.** The plan's one-part port of `XMScalarSinCos` gave up to 4.8e-7 in [-4π, 4π] (the plan's 1.9e-7 was measured on [0, 2π)), so the `float` kernel test at 2.5e-7 failed at 9.82 rad. 2π and π now each come as the constant and its rounding excess (`TWO_PI_EXCESS_F`, `PI_EXCESS_F`): 2.0e-7 in [-4π, 4π], 3.5e-6 in [-100, 100], for three more vector operations. Put to the user (answered below): two parts at a small cost, or DirectXMath's one part and its 4.8e-7 — chose two parts because decision 10 makes the plain names the accurate ones; `Vec4 sincos` at `x86-64-v3` is where the cost shows (below).
+- **`rsqrtd`'s last step** is written `y + y (0.5 - 0.5 x y²)` on x86-64 and AArch64, where the plan wrote three plain steps. On x86-64 it gave 1.23 ulp at most against 2.08; on AArch64 a third `frsqrts` step gave 1.94 ulp and `Vec3d::normalize_fast` 3.28 ulp, over the plan's 3-ulp test bound, and the written step gives 0.99 and 2.30.
+- **Doc-comment figures are the ones measured here**, not the plan's: `float` sine and cosine 2.0e-7 in [-4π, 4π] (plan 1.9e-7); `Vec3d::normalize_fast` 2.6 ulp on x86-64 and AArch64 (decision 15 says 2.3: 2.51 measured at `-O2`, 2.33 at v3); `Vec3f::normalize_fast` 4.1 ulp on x86-64 and 3.1 on AArch64; `Quatf::slerp` 2.7e-7; `slerp_fast` 2.9e-5; `Quatd::slerp` 3.6e-16 against a `long double` slerp.
+- **`cross`, `rotate`, `to_mat4` and `to_mat3`** were reworked after step 6's counts: `cross` keeps lane 3 undefined through `__builtin_shufflevector(…, -1)` (11 / 9 / 13 instructions, x86-64 `-O2` / v3 / AArch64, against 13 / 10 / 16 with swizzles), `rotate` takes `u` as `(Vec3f)self.v` (24 / 17 / 23 against 30 / 20), and `to_mat4` builds 4-lane columns from swizzle products (48 / 35 against 79 / 44); `to_mat3` takes `to_mat4`'s columns.
+- **Test tolerances.** The cheap inverses in `double` compare at 1e-13, not 1e-15: at `x86-64-v3` the translation's elements near 8 came 1.8e-15 apart. The kernels' long angle tests run `LONG_ANGLE_CASES`, the full count on x86-64 and 10,000 elsewhere, since QEMU makes 100,000 `sinl` calls slow.
+- **Benchmarks.** DirectXMath's loops are in `cxx/math_dxm.cpp`, not `cxx/compare.cpp`, so that they and glm's compile with `NDEBUG`, as Cove's release build has no asserts: DirectXMath's aligned loads and glm's `operator[]` assert otherwise. glam 0.34.3 has no `Mat4::look_at_rh` or `perspective_rh`; its loops call `glam::camera::rh::view::look_at_mat4` and `glam::camera::rh::proj::directx::perspective` (`dcamera` for `f64`). The fast forms are rows of their own (`Quat slerp_fast`, `Vec3 normalize_fast`, `Vec4 sincos_fast` and their `d` rows), against the contenders' accurate functions. The same-answer test takes a quaternion and its negation as the same rotation, since cglm's `glm_quat_slerp` returns either. `harness::run` clears `math_out` and `math_out_d` too.
+- **cglm 0.9.6 and glm 1.0.1, not Ubuntu's packages.** `libcglm-dev` and `libglm-dev` are not installed on this machine and the worker has no root, so the checks and the run used the probes' copies, through a `cglm.pc` on `PKG_CONFIG_PATH` and `CPLUS_INCLUDE_PATH`; Ubuntu 24.04 ships cglm 0.9.2 and glm 0.9.9.8. `describe_setup` prints the versions found. User decision of 2026-12-19: pin these releases as `make simdutf` pins simdutf; `make bench-deps` (orchestrator, after the run) fetches cglm v0.9.6 at 144d1e7c and glm 1.0.1 at 0af55cce into `build/bench-deps`, `BENCH_ENV` puts them first on `PKG_CONFIG_PATH` and `CPLUS_INCLUDE_PATH`, and `run.py --check` names `make bench-deps` where it named the packages. glm 0.9.9.8's quaternion layout is (w, x, y, z); the loops build quaternions through their members, so they read the same in both.
+- **glm SIMD's quaternion product is scalar.** Step 8 asks to confirm that the SIMD object uses glm's SSE functions: its 4×4 inverse does (inlined, 25 shuffles, where the default object calls `glm::detail::compute_inverse`), but glm 1.0.1 comments out its SSE `compute_quat_mul`, so both configurations compute the quaternion product in scalar code. That is glm's, not the configuration's, so the run went on.
+
+### Generated code (step 6)
+
+Instructions per function, x86-64 `-O2` / `-O2 -march=x86-64-v3` / AArch64 `-O2`, clang 20, each function alone; lane moves and stack references where there are any:
+
+| Function | `float` | `double` |
+| --- | --- | --- |
+| 4×4 `inverse` | 114 / 74 / 72 (2 lane moves) | 206 (21 stack) / 83 / 130 (12 lane moves, 4 stack) |
+| 3×3 `inverse` | 50 / 35 / 46 (8 lane moves) | 66 / 41 / 50 (4 lane moves) |
+| `transpose` | 21 / 17 / 15 (2 lane moves) | 29 / 26 / 18 |
+| `cross` | 11 / 9 / 13 | 17 / 10 / 13 |
+| quaternion `*` | 24 / 16 / 23 (3 lane moves) | 38 / 17 / 23 (2 lane moves) |
+| `rotate` | 24 / 17 / 23 | 42 / 18 / 26 |
+| `to_mat4` | 48 / 35 / 61 (8 lane moves) | 80 / 36 / 59 (2 lane moves) |
+| `normalize` | 13 / 11 / 11 | 17 / 12 / 11 |
+| `normalize_fast` | 19 / 15 / 16 | 40 / 26 / 21 |
+| `_sincos_f`, `_sincos_d` | 56 / 50 / 83 | 234 (11 stack) / 106 (2) / 234 (7), calling only `_sincos_libm` |
+| `_sincos_fast_f`, `_sincos_fast_d` | 48 / 42 / 69 | 91 / 38 / 109 |
+| `Mat4f::perspective`, `Mat4d::perspective` | 78 / 69 / 105 (7 lane moves) | 151 (15 stack) / 131 (9) / 198 (11), calling `_sincos_libm` |
+| `slerp` | 119 (4 stack) / 98 (6) / 127 (9 stack, 3 lane moves), calling only `acosf` | 294 (15) / 148 (6) / 284 (13), calling `acos` and `_sincos_libm` |
+
+No function calls a libm function but `acosf`, `acos` and `_sincos_libm` (the large-angle branch). The `float` stack references are `slerp`'s, around its `acosf` call. Against the addendum, two counts are more than 10% above, and neither was changed:
+
+- `cross` takes 11 / 9 against the addendum's 8 / 6 for one shuffle pair. The function here loads two vectors, stores one and returns, four instructions the addendum's count leaves out; its body is the same three `shufps` (`vshufps`), two multiplies and a subtraction (a multiply and an `vfmsub231ps` with v3). AArch64's 13 is the addendum's.
+- AArch64's `transpose` takes 15 against 13: LLVM lowers the second stage's `(0, 1, 4, 5)` shuffles to `mov v.d[1], v.d[0]`, an insert, which overwrites its operand, so two register copies come with it, where `zip1` on 64-bit lanes would need none. Writing those two shuffles on `Vec2d` reinterpretations would force `zip1`, but moves x86-64's shuffles into the `double` domain. Put to the user (answered below): keep the portable shuffles and the two copies, or reinterpret — chose to keep them, since AArch64 timing waits for hardware (decision 16) and two register copies do not justify a change that touches x86-64.
+
+### Rows below parity (step 9)
+
+The run of 2026-12-18 (math rows only, all four variants of both flag sets, 22:39 to 22:59, load average at most 1.63, the machine otherwise quiet) put std below a ratio of 1 in the rows below, each contender named with its `-O2` ratio; `docs/performance/results.md` holds the full tables. The `Mat4 product` row at `x86-64-v3`, plan `avx-matrix-product`'s (decision 14), came out at 1.18 and above against every contender.
+
+| Work | default | x86-64-v3 |
+| --- | --- | --- |
+| Mat4 product 1,024 pairs | cglm 0.984, glam 0.976 | – |
+| Mat4 transform 1,024 points | cglm 0.987, glam 0.971 | – |
+| Mat4 inverse 1,024 | – | – |
+| Mat4 inverse affine 1,024 | glam 0.945 | glam 0.99 |
+| Mat4 inverse rigid 1,024 | cglm 0.878 | – |
+| Mat4 transpose 1,024 | cglm 0.989 | cglm 0.99 |
+| Mat4 determinant 1,024 | cglm 0.878, glm 0.68, glm SIMD 0.906, DirectXMath 0.796, glam 0.94 | cglm 0.893, glm 0.753, DirectXMath 0.773 |
+| Mat3 inverse 1,024 | cglm 0.858, glm 0.858, glm SIMD 0.858, glam 0.948 | cglm 0.763, glm 0.77, glm SIMD 0.775, glam 0.918 |
+| Quat product 1,024 pairs | – | cglm 0.999 |
+| Quat rotate 1,024 points | glm 0.995 | – |
+| Quat to Mat4 1,024 | DirectXMath 0.914 | – |
+| Quat slerp 1,024 pairs | cglm 0.803, glm 0.956, glm SIMD 0.899, glam 0.907 | cglm 0.903, glm SIMD 0.998, glam 0.86 |
+| Quat slerp_fast 1,024 pairs | – | – |
+| Vec3 normalize 1,024 | glam 0.97 | glm 0.5, glm SIMD 0.5 |
+| Vec3 normalize_fast 1,024 | – | glm 0.903, glm SIMD 0.894 |
+| Vec3 cross 1,024 pairs | – | glam 0.962 |
+| Rotation from axis and angle 1,024 | cglm 0.921, DirectXMath 0.879, glam 0.777 | DirectXMath 0.894 |
+| Look-at 1,024 cameras | cglm 0.564 | cglm 0.471 |
+| Perspective 1,024 projections | DirectXMath 0.772, glam 0.59 | DirectXMath 0.759, glam 0.777 |
+| Vec4 sincos 1,024 | – | DirectXMath 0.762 |
+| Vec4 sincos_fast 1,024 | – | DirectXMath 0.833 |
+| Mat4d product 1,024 pairs | – | – |
+| Mat4d transform 1,024 points | glam 0.967 | glam 0.847 |
+| Mat4d inverse 1,024 | – | – |
+| Mat4d inverse affine 1,024 | – | – |
+| Mat4d transpose 1,024 | – | – |
+| Mat4d determinant 1,024 | glm 0.602, glm SIMD 0.607, glam 0.964 | glm 0.527, glm SIMD 0.528, glam 0.895 |
+| Mat3d inverse 1,024 | glm 0.805, glm SIMD 0.806 | glm 0.665, glm SIMD 0.667 |
+| Quatd product 1,024 pairs | glm 0.84, glm SIMD 0.834, glam 0.818 | glm 0.842, glm SIMD 0.842 |
+| Quatd rotate 1,024 points | glam 0.89 | glm 0.941, glm SIMD 0.943 |
+| Quatd to Mat4d 1,024 | glm 0.927, glm SIMD 0.928, glam 0.772 | – |
+| Quatd slerp 1,024 pairs | glm 0.85, glm SIMD 0.84, glam 0.882 | – |
+| Quatd slerp_fast 1,024 pairs | – | – |
+| Vec3d normalize 1,024 | glm 0.736, glm SIMD 0.731, glam 0.738 | glm 0.386, glm SIMD 0.384 |
+| Vec3d normalize_fast 1,024 | glm 0.988, glm SIMD 0.934, glam 0.925 | glm 0.489, glm SIMD 0.495 |
+| Vec3d cross 1,024 pairs | glm 0.788, glm SIMD 0.809, glam 0.787 | – |
+| Rotation in double from axis and angle 1,024 | glam 0.926 | – |
+| Look-at in double 1,024 cameras | glam 0.518 | glm 0.93, glm SIMD 0.934, glam 0.475 |
+| Perspective in double 1,024 projections | glm 0.895, glm SIMD 0.869, glam 0.864 | – |
+| Vec4d sincos 1,024 | – | – |
+| Vec4d sincos_fast 1,024 | – | – |
+
+Three causes account for most of them:
+
+- **Vectorization across calls.** In a loop of 1,024 independent calls clang vectorizes a contender's scalar code across iterations, which one call in real code does not get. Read from the `x86-64-v3` binary: cglm's look-at (495 instructions, 96 on `ymm` registers) and Mat3 inverse, glm's determinant (49 `ymm`), glm SIMD's `Mat3d` inverse (73), glam's `Quatd` product (87) and `Vec3d` cross (26). Step 9's two reads: glm's `Vec3d normalize` loop is vectorized across calls (25 `ymm` instructions), which explains its 0.38; glm's `float` look-at is not (scalar code, ratio about 1 in both flag sets), so the look-at rows below 1 are cglm's and glam's. The default-flag binary was not read; the same works trail there by less (for example Mat3 inverse 0.86, `Quatd` product 0.82, `Vec3d` cross 0.79), as 128-bit registers would give.
+- **One angle of trig.** glam's rotation and perspective call libm's `sincosf`, `sinf` and `cosf`, and DirectXMath's its scalar `XMScalarSinCos`, which beat std's four-lane polynomial run for one lane (rotation 0.78 against glam, perspective 0.59). cglm's `slerp` calls `acosf`, two `sinf` and `sqrtf`, faster than std's `acosf` and four-lane kernel (0.80).
+- **The two-part reduction.** At `x86-64-v3` DirectXMath's `XMVectorSinCos` (0.76) rounds with `roundps` and reads its constants from memory, where std's kernel broadcasts them and pays the two-part reduction's extra multiply-adds (Deviations above).
+
+The rest: Quat to Mat4 against DirectXMath (0.91) and Mat4 inverse rigid against cglm (0.88) at the default flags, and rows between 0.97 and 1 that stay within the run's noise of a few percent. None was fixed by code outside the plan's design, as `## Architecture Decisions` (Benchmarks) asks; `.agents/ssot/std-math.md` records them as a known gap.
+
+### Audit, round 1
+
+The first `make test` failed one check, `test_vscode.sh`'s doc-comment check: 25 constants of `lib/std/math.cove` (`EBERLY_U_F`, `EBERLY_V_F`, the `double` constants and fdlibm's) had no doc comment. Each now has one, a comment on its line or directly above. The round's fixes, each with the rule it restores:
+
+- **`Vec3d`'s `sin`, `cos` and `sincos` read the fourth lane.** Rule: nothing in Cove reads a `Vec3`'s fourth lane (spec 7.11), which `cross` leaves undefined. Its one reader was `_sincos_d`'s test for the C library path, which looks at all four lanes, so an infinite or poison fourth lane sent the call to libm. The three accurate functions now spread a 0 into it, `(Vec4d){ *self, 0 }`, as `Vec2d`'s do; the fast forms and `Vec3f`'s keep the free cast, as their kernels have no branch. A test finds an angle whose sine the polynomial and glibc round apart and checks that a `Vec3d` of it with an infinite fourth lane gives the polynomial's result; it failed before the fix in debug and release builds. A first form of the test mocked `_sincos_libm`, but `make test` requires std's `-UNDEBUG` release runs to skip nothing, and mocks skip under `--release`, so no std test mocks.
+- **Doc claims the code did not keep.** The accurate functions do not give the same bits on every target: clang fuses multiply-adds where FMA exists, as the plan's Potential Challenges says, so `FloatVector`, `DoubleVector` and the two `sin` docs now promise the stated error and say the last bits may differ. `rsqrtf` and `rsqrtd` on x86-64 and AArch64 give NaN for 0 (0 times the estimate's infinity), not infinity; their docs say so, and a test checks it on each target and infinity from `portable`. `normalize_fast` on other targets multiplies by `1 / sqrt`, a rounding or two from `normalize`, not equal to it as the plan's Expected Behaviour said: the docs and the guide say what it does, and the test keeps its 3-ulp bound. The guide's libm path now says that one large or infinite lane sends every lane of the call to libm.
+- **The general 4×4 determinant was untested.** The only case had a zero block, which zeroes the trace term written apart from the inverse's. A matrix with every block filled, of small integers so every step is exact and unlike its transpose so a swapped index shows (round 2 found the first one symmetric), now checks `float` and `double` against the cofactor value, 261.
+- **The guide's note on `import std::libc::math as cmath;`**, which `## Documentation Impact` asks for, was missing; it follows the pointer to `std::libc::math`.
+- **User answers, 2026-12-19.** The fix of the C printer stays on this branch. The two-part reduction is chosen over the one-part one. Plan `std-math-slow-rows`, later in this chain, then replaces both with a two-part reduction by π/2, with the user's approval. AArch64's `transpose` keeps the portable shuffles until Arm hardware can time it. cglm and glm are pinned with `make bench-deps`. The rows below parity for real get plan `std-math-slow-rows`. `.agents/ssot/std-math.md` records these as decisions 18 to 22.

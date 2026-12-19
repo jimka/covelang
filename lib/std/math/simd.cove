@@ -1,0 +1,26 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * std::math's machinery whose fastest form differs by architecture: `inverse4f` and `inverse4d`, the 4×4 inverses,
+ * and `rsqrtf` and `rsqrtd`, the reciprocal square roots behind `normalize_fast`. On a target without a file of its
+ * own, it is `std::math::simd::portable`, passed on whole.
+ *
+ * Example:
+ * ```cove
+ * import std::math::simd;
+ *
+ * simd::Mat4f undo(simd::Mat4f m) {
+ *     return simd::inverse4f(&m);
+ * }
+ * ```
+ *
+ * See: [std::math](https://covelang.org/std/math/), [std::math::simd](https://covelang.org/api/std/math/simd/).
+ */
+
+// simd.x86_64.cove (SSE's reciprocal square root estimate) and simd.aarch64.cove (Neon's, and the float inverse in
+// cglm's NEON order) stand in for this file with the same names and signatures.
+import std::math::simd::portable;
+
+export std::math::simd::portable;

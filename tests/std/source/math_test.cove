@@ -1,0 +1,1209 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::math (docs/std/math.md): vectors, matrices, the camera matrices, quaternions and the lane-wise trigonometry, in
+// float and in double, against exact values, scalar formulas, libm and long double references.
+import std::math { Vec2f, Vec3f, Vec4f, Mat2f, Mat3f, Mat4f, Quatf, Vec2d, Vec3d, Vec4d, Mat2d, Mat3d, Mat4d, Quatd };
+import std::libc::math as cmath;    // std::math binds math
+import std::types;
+import std::test;
+
+static constexpr double PI = 3.14159265358979323846;    // π to more digits than a double holds
+
+enum : size_t {
+    RANDOM_CASES = 1000,      // random inputs of a case that compares with a formula or a reference
+    MANY_CASES = 10000,       // random inputs of a case that checks an estimate's error
+    ANGLE_CASES = 100000,     // angles each trigonometry case checks
+    SLERP_STEPS = 16,         // t = 0, 1/16, …, 1 in the slerp cases
+};
+
+// Random inputs.
+
+/** The xorshift64 generator's state; any value but 0. */
+static uint64_t state = 88172645463325252u;
+
+/** The next value of Marsaglia's xorshift64, whose shifts 13, 7 and 17 give it the full period. */
+static uint64_t next() {
+    state ^= state << 13;
+    state ^= state >> 7;
+    state ^= state << 17;
+
+    return state;
+}
+
+/** A random double in [-1, 1), from the generator's top 53 bits. */
+static double unit() {
+    return (double)(next() >> 11) * 0x1p-52 - 1;    // 11 and 2^-52: 53 bits scaled to [0, 2)
+}
+
+/** A random double in [low, high). */
+static double between(double low, double high) {
+    return low + (high - low) * (unit() + 1) / 2;
+}
+
+/** A random vector of doubles, each lane in [-1, 1). */
+static Vec4d random4d() {
+    return (Vec4d){ unit(), unit(), unit(), unit() };
+}
+
+/** A random vector of doubles of length 1: a random unit quaternion's lanes. */
+static Vec4d random_unit4d() {
+    Vec4d v = random4d();
+
+    return v / cmath::sqrt(v.x * v.x + v.y * v.y + v.z * v.z + v.w * v.w);
+}
+
+/** A vector of doubles rounded to floats. */
+static Vec4f to4f(Vec4d v) {
+    return (Vec4f){ (float)v.x, (float)v.y, (float)v.z, (float)v.w };
+}
+
+/** A random well-conditioned 4×4 matrix of doubles: elements in [-1, 1), 3 added to the diagonal. */
+static Mat4d random_mat4d() {
+    Mat4d m = {};
+
+    for (int c = 0; c < 4; c++) {
+        m[c] = random4d();
+        m[c][c] = m[c][c] + 3;    // 3: dominates a row's three other elements, each below 1
+    }
+
+    return m;
+}
+
+/** A matrix of doubles rounded to floats. */
+static Mat4f to_mat4f(Mat4d m) {
+    return (Mat4f){ to4f(m[0]), to4f(m[1]), to4f(m[2]), to4f(m[3]) };
+}
+
+// Comparisons.
+
+/** Whether every lane of two float vectors lies within `tolerance` of the other's; NaN is never close. */
+static bool close4f(Vec4f a, Vec4f b, float tolerance) {
+    Vec4f d = (a - b).abs();
+
+    return d.x <= tolerance && d.y <= tolerance && d.z <= tolerance && d.w <= tolerance;
+}
+
+/** As close4f, for three lanes. */
+static bool close3f(Vec3f a, Vec3f b, float tolerance) {
+    return close4f((Vec4f){ a, 0 }, (Vec4f){ b, 0 }, tolerance);
+}
+
+/** Whether every element of two 4×4 float matrices lies within `tolerance` of the other's. */
+static bool close_m4f(Mat4f a, Mat4f b, float tolerance) {
+    return close4f(a[0], b[0], tolerance) && close4f(a[1], b[1], tolerance) && close4f(a[2], b[2], tolerance) &&
+           close4f(a[3], b[3], tolerance);
+}
+
+/** Whether every element of two 3×3 float matrices lies within `tolerance` of the other's. */
+static bool close_m3f(Mat3f a, Mat3f b, float tolerance) {
+    return close3f(a[0], b[0], tolerance) && close3f(a[1], b[1], tolerance) && close3f(a[2], b[2], tolerance);
+}
+
+/** The lanes' lengths of two vectors of any float shape, summed: a generic over the shape. */
+static float sum_lengths<T: math::FloatVector>(T a, T b) {
+    return a.length() + b.length();
+}
+
+/** Whether every lane of two double vectors lies within `tolerance` of the other's; NaN is never close. */
+static bool close4d(Vec4d a, Vec4d b, double tolerance) {
+    Vec4d d = (a - b).abs();
+
+    return d.x <= tolerance && d.y <= tolerance && d.z <= tolerance && d.w <= tolerance;
+}
+
+/** As close4d, for three lanes. */
+static bool close3d(Vec3d a, Vec3d b, double tolerance) {
+    return close4d((Vec4d){ a, 0 }, (Vec4d){ b, 0 }, tolerance);
+}
+
+/** Whether every element of two 4×4 double matrices lies within `tolerance` of the other's. */
+static bool close_m4d(Mat4d a, Mat4d b, double tolerance) {
+    return close4d(a[0], b[0], tolerance) && close4d(a[1], b[1], tolerance) && close4d(a[2], b[2], tolerance) &&
+           close4d(a[3], b[3], tolerance);
+}
+
+/** Whether every element of two 3×3 double matrices lies within `tolerance` of the other's. */
+static bool close_m3d(Mat3d a, Mat3d b, double tolerance) {
+    return close3d(a[0], b[0], tolerance) && close3d(a[1], b[1], tolerance) && close3d(a[2], b[2], tolerance);
+}
+
+/** The lanes' lengths of two vectors of any double shape, summed. */
+static double sum_lengths_d<T: math::DoubleVector>(T a, T b) {
+    return a.length() + b.length();
+}
+
+/** The distance of `got` from `want` in units of the last place of `want`; any distance from 0 is infinite. */
+static double ulps(double got, double want) {
+    if (want == 0) {
+        return got == 0 ? 0 : INFINITY;
+    }
+
+    return cmath::fabs(got - want) / cmath::ldexp(1, cmath::ilogb(want) - 52);    // 52: double's fraction bits
+}
+
+// float vectors.
+
+[[test]] void dot_sums_the_lane_products() {
+    test::check((Vec3f){ 1, 2, 3 }.dot((Vec3f){ 4, 5, 6 }) == 32);
+    test::check((Vec4f){ 1, 2, 3, 4 }.dot((Vec4f){ 1, 1, 1, 1 }) == 10);
+    test::check((Vec2f){ 3, 4 }.dot((Vec2f){ 2, 1 }) == 10);
+}
+
+[[test]] void length_and_normalize_follow_the_dot_product() {
+    Vec3f v = { 3, 4, 0 };
+
+    test::check(v.length() == 5);
+    test::check(v.length_squared() == 25);
+    test::check(close3f(v.normalize(), (Vec3f){ 0.6f, 0.8f, 0 }, 1e-7f));
+    test::check(v.distance((Vec3f){ 0, 0, 0 }) == 5);
+    test::check((Vec2f){ 6, 8 }.length() == 10);
+    test::check((Vec4f){ 1, 1, 1, 1 }.length() == 2);
+}
+
+[[test]] void normalize_of_a_zero_vector_gives_nans() {
+    Vec3f n = (Vec3f){}.normalize();
+
+    test::check(cmath::isnan(n.x) && cmath::isnan(n.y) && cmath::isnan(n.z));
+}
+
+[[test]] void normalize_fast_is_within_four_ulp_of_normalize() {
+    for (size_t k = 0; k < MANY_CASES; k++) {
+        Vec3f v = to4f(random4d()).xyz;
+        Vec3f fast = v.normalize_fast();
+        Vec3f exact = v.normalize();
+
+        for (int i = 0; i < 3; i++) {
+            if (cmath::fabsf(fast[i] - exact[i]) > 5e-7f * cmath::fabsf(exact[i])) {
+                test::checkf(false, "case %zu lane %d: %a against %a", k, i, fast[i], exact[i]);
+
+                return;
+            }
+        }
+    }
+}
+
+[[test]] void cross_of_the_axes_is_exact() {
+    test::check((Vec3f){ 1, 0, 0 }.cross((Vec3f){ 0, 1, 0 }) == (Vec3f){ 0, 0, 1 });
+    test::check((Vec3f){ 0, 1, 0 }.cross((Vec3f){ 0, 0, 1 }) == (Vec3f){ 1, 0, 0 });
+}
+
+[[test]] void cross_matches_the_scalar_formula() {
+    for (size_t k = 0; k < RANDOM_CASES; k++) {
+        Vec3f a = to4f(random4d()).xyz;
+        Vec3f b = to4f(random4d()).xyz;
+        Vec3f c = a.cross(b);
+        Vec3f want = { a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x };
+
+        if (!close3f(c, want, 1e-6f) || cmath::fabsf(c.dot(a)) > 1e-6f) {
+            test::checkf(false, "case %zu: (%g, %g, %g)", k, c.x, c.y, c.z);
+
+            return;
+        }
+    }
+}
+
+[[test]] void lerp_is_exact_at_its_ends() {
+    Vec3f a = { 1, -2, 3 };
+    Vec3f b = { 0.5f, 7, -1 };
+
+    test::check(a.lerp(b, 0) == a);
+    test::check(a.lerp(b, 1) == b);
+    test::check((Vec3f){ 0, 0, 0 }.lerp((Vec3f){ 2, 4, 6 }, 0.5f) == (Vec3f){ 1, 2, 3 });
+}
+
+[[test]] void the_lane_wise_functions_work_on_each_lane() {
+    Vec4f v = { -1.5f, 2.5f, 0.4f, -0.4f };
+
+    test::check((Vec3f){ -1, 0.5f, 2 }.clamp((Vec3f){ 0, 0, 0 }, (Vec3f){ 1, 1, 1 }) == (Vec3f){ 0, 0.5f, 1 });
+    test::check(v.round() == (Vec4f){ -2, 3, 0, -0.0f });
+    test::check(cmath::signbit(v.round().w) && cmath::signbit(v.ceil().w));
+    test::check(v.floor() == (Vec4f){ -2, 2, 0, -1 });
+    test::check(v.ceil() == (Vec4f){ -1, 3, 1, -0.0f });
+    test::check(v.abs() == (Vec4f){ 1.5f, 2.5f, 0.4f, 0.4f });
+    test::check((Vec2f){ 4, 9 }.sqrt() == (Vec2f){ 2, 3 });
+    test::check((Vec2f){ 4, 9 }.min((Vec2f){ 5, 1 }) == (Vec2f){ 4, 1 });
+    test::check((Vec2f){ 4, 9 }.max((Vec2f){ 5, 1 }) == (Vec2f){ 5, 9 });
+}
+
+[[test]] void a_generic_takes_the_vector_traits() {
+    Vec2f a2 = { 3, 4 };
+    Vec4f a4 = { 1, 1, 1, 1 };
+    Vec3d d3 = { 2, 3, 6 };
+
+    test::check(sum_lengths(a2, a2) == 10);
+    test::check(sum_lengths(a4, a4) == 4);
+    test::check(sum_lengths<Vec4f>(a4, a4) == 4);
+    test::check(sum_lengths_d(d3, d3) == 14);
+}
+
+// float matrices.
+
+[[test]] void the_identity_inverts_to_itself() {
+    test::check(close_m4f(Mat4f::identity().inverse(), Mat4f::identity(), 0));
+    test::check(close_m3f(Mat3f::identity().inverse(), Mat3f::identity(), 0));
+
+    Mat2f two = Mat2f::identity().inverse();
+
+    test::check(two[0] == (Vec2f){ 1, 0 } && two[1] == (Vec2f){ 0, 1 });
+}
+
+[[test]] void a_2x2_inverse_and_determinant_are_exact() {
+    Mat2f m = { { 1, 2 }, { 3, 4 } };
+    Mat2f i = m.inverse();
+
+    test::check(m.determinant() == -2);
+    test::check(i[0] == (Vec2f){ -2, 1 } && i[1] == (Vec2f){ 1.5f, -0.5f });
+}
+
+[[test]] void the_4x4_inverse_undoes_the_matrix() {
+    for (size_t k = 0; k < RANDOM_CASES; k++) {
+        Mat4f m = to_mat4f(random_mat4d());
+
+        if (!close_m4f(m.inverse() * m, Mat4f::identity(), 1e-5f)) {
+            test::checkf(false, "case %zu", k);
+
+            return;
+        }
+    }
+}
+
+[[test]] void the_3x3_inverse_undoes_the_matrix() {
+    for (size_t k = 0; k < RANDOM_CASES; k++) {
+        Mat4f m = to_mat4f(random_mat4d());
+        Mat3f t = { m[0].xyz, m[1].xyz, m[2].xyz };
+
+        if (!close_m3f(t.inverse() * t, Mat3f::identity(), 1e-5f)) {
+            test::checkf(false, "case %zu", k);
+
+            return;
+        }
+    }
+}
+
+[[test]] void the_4x4_determinant_of_a_scaled_translation() {
+    Mat4f m = { { 2, 0, 0, 0 }, { 0, 3, 0, 0 }, { 0, 0, 4, 0 }, { 1, 2, 3, 1 } };
+
+    test::check(m.determinant() == 24);
+}
+
+[[test]] void the_4x4_determinant_of_a_matrix_with_every_block_filled() {
+    Mat4f m = { { 2, 1, 0, 3 }, { 5, 3, 2, -1 }, { 1, -2, 4, 1 }, { 3, 6, -1, 5 } };
+
+    // By cofactors. Small integers keep every step exact, and a matrix unlike its transpose shows a swapped index.
+    test::check(m.determinant() == 261);
+}
+
+[[test]] void a_singular_inverse_is_not_finite_and_does_not_trap() {
+    Mat4f i = (Mat4f){}.inverse();
+
+    test::check(!cmath::isfinite(i[0].x));
+}
+
+[[test]] void transpose_swaps_columns_and_rows() {
+    Mat4f m4 = to_mat4f(random_mat4d());
+    Mat3f m3 = { m4[0].xyz, m4[1].xyz, m4[2].xyz };
+    Mat2f m2 = { m4[0].xy, m4[1].xy };
+    Mat4f t4 = m4.transpose();
+    Mat3f t3 = m3.transpose();
+    Mat2f t2 = m2.transpose();
+
+    for (int c = 0; c < 4; c++) {
+        for (int r = 0; r < 4; r++) {
+            test::check(t4[c][r] == m4[r][c]);
+            test::check(c >= 3 || r >= 3 || t3[c][r] == m3[r][c]);
+            test::check(c >= 2 || r >= 2 || t2[c][r] == m2[r][c]);
+        }
+    }
+}
+
+[[test]] void inverse_rigid_of_a_translation_is_exact() {
+    Mat4f t = Mat4f::translation((Vec3f){ 1, 2, 3 });
+
+    test::check(close_m4f(t.inverse_rigid(), Mat4f::translation((Vec3f){ -1, -2, -3 }), 0));
+}
+
+[[test]] void the_cheap_inverses_match_the_general_one() {
+    Vec3f axis = (Vec3f){ 1, 2, 2 } / 3;
+    Vec3f t = { 4, -5, 6 };
+    Mat4f r = Mat4f::rotation(axis, 0.7f) * Mat4f::translation(t);
+    Mat4f a = Mat4f::translation(t) * Mat4f::scaling((Vec3f){ 2, 3, 4 });
+
+    test::check(close_m4f(r.inverse_rigid(), r.inverse(), 1e-6f));
+    test::check(close_m4f(r.inverse_affine(), r.inverse(), 1e-6f));
+    test::check(close_m4f(a.inverse_affine(), a.inverse(), 1e-6f));
+}
+
+[[test]] void translate_and_scale_multiply_on_the_right() {
+    Mat4f m = to_mat4f(random_mat4d());
+    Vec3f t = { 0.5f, -1, 2 };
+    Vec3f s = { 2, 0.5f, -3 };
+
+    test::check(close_m4f(m.translate(t), m * Mat4f::translation(t), 1e-6f));
+    test::check(close_m4f(m.scale(s), m * Mat4f::scaling(s), 1e-6f));
+}
+
+[[test]] void rotation_turns_x_into_y_about_z() {
+    Vec4f p = Mat4f::rotation((Vec3f){ 0, 0, 1 }, (float)(PI / 2)) * (Vec4f){ 1, 0, 0, 1 };
+
+    test::check(close4f(p, (Vec4f){ 0, 1, 0, 1 }, 1e-6f));
+}
+
+[[test]] void rotation_asserts_a_unit_axis() {
+    if (!test::debug_checks()) {
+        test::skip("built without asserts");
+    }
+
+    test::expect_abort("UNIT_TOLERANCE");
+    test::check(Mat4f::rotation((Vec3f){ 1, 1, 0 }, 1)[0].x == 0);
+}
+
+[[test]] void packed_3x3_matrices_round_trip() {
+    float p[3][3] = { { 1, 2, 3 }, { 4, 5, 6 }, { 7, 8, 9 } };
+    float q[3][3] = {};
+    Mat3f m = Mat3f::load_packed(p);
+
+    m.store_packed(q);
+    test::check(m[2].y == p[2][1]);
+
+    for (int c = 0; c < 3; c++) {
+        for (int r = 0; r < 3; r++) {
+            test::check(q[c][r] == p[c][r]);
+        }
+    }
+}
+
+// float camera matrices.
+
+/** The depth of a point after a projection and the division by w. */
+static float depth_f(Mat4f projection, float z) {
+    Vec4f h = projection * (Vec4f){ 0, 0, z, 1 };
+
+    return h.z / h.w;
+}
+
+[[test]] void look_at_moves_the_eye_to_the_origin() {
+    Mat4f view = Mat4f::look_at((Vec3f){ 0, 0, 5 }, (Vec3f){}, (Vec3f){ 0, 1, 0 });
+
+    test::check(close4f(view * (Vec4f){ 0, 0, 0, 1 }, (Vec4f){ 0, 0, -5, 1 }, 1e-6f));
+}
+
+[[test]] void the_projections_map_near_and_far_to_their_depths() {
+    float quarter = (float)(PI / 2);
+    Mat4f zero_one = Mat4f::perspective(quarter, 1, 1, 10);
+    Mat4f gl = Mat4f::perspective_gl(quarter, 1, 1, 10);
+    Mat4f reverse = Mat4f::perspective(quarter, 1, 10, 1);
+    Mat4f ortho = Mat4f::ortho(-1, 1, -1, 1, 1, 10);
+    Mat4f ortho_gl = Mat4f::ortho_gl(-1, 1, -1, 1, 1, 10);
+
+    test::check(cmath::fabsf(depth_f(zero_one, -1)) <= 1e-6f && cmath::fabsf(depth_f(zero_one, -10) - 1) <= 1e-6f);
+    test::check(cmath::fabsf(depth_f(gl, -1) + 1) <= 1e-6f && cmath::fabsf(depth_f(gl, -10) - 1) <= 1e-6f);
+    test::check(cmath::fabsf(depth_f(reverse, -1) - 1) <= 1e-6f && cmath::fabsf(depth_f(reverse, -10)) <= 1e-6f);
+    test::check(cmath::fabsf(depth_f(ortho, -1)) <= 1e-6f && cmath::fabsf(depth_f(ortho, -10) - 1) <= 1e-6f);
+    test::check(cmath::fabsf(depth_f(ortho_gl, -1) + 1) <= 1e-6f && cmath::fabsf(depth_f(ortho_gl, -10) - 1) <= 1e-6f);
+}
+
+[[test]] void project_maps_to_the_viewport() {
+    Vec4f view = { 0, 0, 800, 600 };
+
+    test::check(Mat4f::identity().project((Vec3f){ 0, 0, 0.5f }, view) == (Vec3f){ 400, 300, 0.5f });
+    test::check(Mat4f::identity().project_gl((Vec3f){ 0, 0, 0.5f }, view) == (Vec3f){ 400, 300, 0.75f });
+}
+
+[[test]] void unproject_undoes_project() {
+    Vec4f view = { 10, 20, 800, 600 };
+    Mat4f camera = Mat4f::look_at((Vec3f){ 1, 2, 5 }, (Vec3f){}, (Vec3f){ 0, 1, 0 });
+    Mat4f vp = Mat4f::perspective(1, 1.5f, 0.5f, 50) * camera;
+    Mat4f vp_gl = Mat4f::perspective_gl(1, 1.5f, 0.5f, 50) * camera;
+    Mat4f inverse = vp.inverse();
+    Mat4f inverse_gl = vp_gl.inverse();
+
+    for (size_t k = 0; k < 100; k++) {
+        Vec3f p = to4f(random4d()).xyz;    // within the frustum: about 5 in front of the eye
+        Vec3f back = inverse.unproject(vp.project(p, view), view);
+        Vec3f back_gl = inverse_gl.unproject_gl(vp_gl.project_gl(p, view), view);
+
+        if (!close3f(back, p, 1e-4f) || !close3f(back_gl, p, 1e-4f)) {
+            test::checkf(false, "point %zu: (%g, %g, %g)", k, back.x, back.y, back.z);
+
+            return;
+        }
+    }
+}
+
+// float quaternions.
+
+/** A random unit quaternion of floats. */
+static Quatf random_quatf() {
+    return (Quatf){ to4f(random_unit4d()) };
+}
+
+/** The slerp of two float quaternions, computed in double on the short path: the reference of the slerp cases. */
+static Vec4d slerp_reference(Quatf a, Quatf b, double t) {
+    Vec4d x = { a.v.x, a.v.y, a.v.z, a.v.w };
+    Vec4d y = { b.v.x, b.v.y, b.v.z, b.v.w };
+    double c = x.x * y.x + x.y * y.y + x.z * y.z + x.w * y.w;
+
+    if (c < 0) {
+        y = -y;
+        c = -c;
+    }
+
+    if (c >= 1) {
+        return x;
+    }
+
+    double angle = cmath::acos(c);
+
+    return (x * cmath::sin((1 - t) * angle) + y * cmath::sin(t * angle)) / cmath::sin(angle);
+}
+
+[[test]] void the_identity_quaternion_changes_nothing() {
+    Quatf q = random_quatf();
+
+    test::check(close4f((Quatf::identity() * q).v, q.v, 1e-7f));
+    test::check(close4f((q * Quatf::identity()).v, q.v, 1e-7f));
+}
+
+[[test]] void from_axis_angle_rotates_about_the_axis() {
+    Quatf q = Quatf::from_axis_angle((Vec3f){ 0, 0, 1 }, (float)(PI / 2));
+
+    test::check(close3f(q.rotate((Vec3f){ 1, 0, 0 }), (Vec3f){ 0, 1, 0 }, 1e-6f));
+}
+
+[[test]] void a_product_rotates_by_its_right_factor_first() {
+    for (size_t k = 0; k < RANDOM_CASES; k++) {
+        Quatf a = random_quatf();
+        Quatf b = random_quatf();
+        Vec3f v = to4f(random4d()).xyz;
+
+        if (!close3f((a * b).rotate(v), a.rotate(b.rotate(v)), 1e-5f)) {
+            test::checkf(false, "case %zu", k);
+
+            return;
+        }
+    }
+}
+
+[[test]] void rotate_matches_the_rotation_matrix() {
+    for (size_t k = 0; k < RANDOM_CASES; k++) {
+        Quatf q = random_quatf();
+        Vec3f v = to4f(random4d()).xyz;
+
+        if (!close3f(q.rotate(v), q.to_mat3() * v, 1e-6f) || !close4f(q.to_mat4() * (Vec4f){ v, 1 },
+                                                                       (Vec4f){ q.rotate(v), 1 }, 1e-6f)) {
+            test::checkf(false, "case %zu", k);
+
+            return;
+        }
+    }
+}
+
+[[test]] void a_quaternion_times_its_inverse_is_the_identity() {
+    Quatf q = random_quatf();
+
+    test::check(close4f((q * q.inverse()).v, Quatf::identity().v, 1e-6f));
+    test::check(close4f((q * q.conjugate()).v, Quatf::identity().v, 1e-6f));
+    test::check(cmath::fabsf(q.normalize().dot(q.normalize()) - 1) <= 1e-6f);
+}
+
+[[test]] void to_quat_round_trips_every_branch() {
+    float angles[] = { 0, (float)(PI / 2), (float)(PI * 179.9 / 180), (float)PI };
+    Vec3f axes[] = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 }, (Vec3f){ 1, 1, 1 } / cmath::sqrtf(3) };
+
+    for (int i = 0; i < 4; i++) {
+        for (int k = 0; k < 4; k++) {
+            Mat4f m = Mat4f::rotation(axes[k], angles[i]);
+            Mat3f m3 = { m[0].xyz, m[1].xyz, m[2].xyz };
+
+            test::check(close_m3f(m3.to_quat().to_mat3(), m3, 1e-5f));
+            test::check(close_m4f(m.to_quat().to_mat4(), m, 1e-5f));
+        }
+    }
+}
+
+[[test]] void slerp_is_exact_at_its_ends() {
+    Quatf a = random_quatf();
+    Quatf b = random_quatf();
+
+    if (a.dot(b) < 0) {
+        b.v = -b.v;
+    }
+
+    test::check(close4f(a.slerp(b, 0).v, a.v, 1e-6f));
+    test::check(close4f(a.slerp(b, 1).v, b.v, 1e-6f));
+}
+
+[[test]] void slerp_matches_a_double_slerp() {
+    for (size_t k = 0; k < RANDOM_CASES; k++) {
+        Quatf a = random_quatf();
+        Quatf b = random_quatf();
+
+        for (size_t j = 0; j <= SLERP_STEPS; j++) {
+            float t = (float)j / SLERP_STEPS;
+            Vec4f got = a.slerp(b, t).v;
+            Vec4d want = slerp_reference(a, b, t);
+
+            if (!close4f(got, to4f(want), 4e-7f) || !close4f(a.slerp_fast(b, t).v, got, 4e-5f)) {
+                test::checkf(false, "pair %zu, t %g: (%a, %a, %a, %a)", k, t, got.x, got.y, got.z, got.w);
+
+                return;
+            }
+        }
+    }
+}
+
+[[test]] void slerp_takes_the_short_path() {
+    Quatf a = random_quatf();
+    Quatf b = random_quatf();
+    Quatf flipped = { b.v * -1 };
+
+    test::check(close4f(a.slerp(flipped, 0.3f).v, a.slerp(b, 0.3f).v, 1e-6f));
+    test::check(close4f(a.slerp(a, 0.5f).v, a.v, 1e-6f));
+    test::check(cmath::fabsf(a.nlerp(b, 0.3f).dot(a.nlerp(b, 0.3f)) - 1) <= 1e-6f);
+    test::check(close4f(a.nlerp(flipped, 0.3f).v, a.nlerp(b, 0.3f).v, 1e-6f));
+}
+
+// float trigonometry.
+
+[[test]] void the_float_kernels_match_libm() {
+    for (size_t k = 0; k < ANGLE_CASES; k++) {
+        Vec4f x = to4f((Vec4d){ between(-4 * PI, 4 * PI), between(-4 * PI, 4 * PI), between(-4 * PI, 4 * PI),
+                                between(-4 * PI, 4 * PI) });
+
+        Vec4f s, Vec4f c = math::_sincos_f(x);
+        Vec4f fs, Vec4f fc = math::_sincos_fast_f(x);
+
+        for (int i = 0; i < 4; i++) {
+            double ws = cmath::sin(x[i]);
+            double wc = cmath::cos(x[i]);
+
+            if (cmath::fabs(s[i] - ws) > 2.5e-7 || cmath::fabs(c[i] - wc) > 2.5e-7 || cmath::fabs(fs[i] - ws) > 2e-6 ||
+                cmath::fabs(fc[i] - wc) > 1e-5) {
+                test::checkf(false, "angle %a: %a %a, fast %a %a", x[i], s[i], c[i], fs[i], fc[i]);
+
+                return;
+            }
+        }
+    }
+}
+
+[[test]] void sin_and_cos_of_known_angles() {
+    Vec4f x = { 0, (float)(PI / 6), (float)(PI / 2), (float)PI };
+
+    test::check(close4f(x.sin(), (Vec4f){ 0, 0.5f, 1, 0 }, 2.5e-7f));
+    test::check(close4f(x.cos(), (Vec4f){ 1, (float)(cmath::sqrt(3) / 2), 0, -1 }, 2.5e-7f));
+}
+
+[[test]] void sincos_is_sin_and_cos() {
+    Vec4f v4 = to4f(random4d() * 10);
+    Vec3f v3 = v4.xyz;
+    Vec2f v2 = v4.zw;
+    Vec4f s4, Vec4f c4 = v4.sincos();
+    Vec3f s3, Vec3f c3 = v3.sincos();
+    Vec2f s2, Vec2f c2 = v2.sincos();
+    Vec4f f4, Vec4f g4 = v4.sincos_fast();
+    Vec3f f3, Vec3f g3 = v3.sincos_fast();
+    Vec2f f2, Vec2f g2 = v2.sincos_fast();
+
+    test::check(s4 == v4.sin() && c4 == v4.cos() && s3 == v3.sin() && c3 == v3.cos() && s2 == v2.sin() &&
+                c2 == v2.cos());
+
+    test::check(f4 == v4.sin_fast() && g4 == v4.cos_fast() && f3 == v3.sin_fast() && g3 == v3.cos_fast() &&
+                f2 == v2.sin_fast() && g2 == v2.cos_fast());
+}
+
+[[test]] void the_fast_forms_are_within_their_error() {
+    for (size_t k = 0; k < MANY_CASES; k++) {
+        Vec4f v = to4f(random4d() * (4 * PI));
+
+        if (!close4f(v.sin_fast(), v.sin(), 2e-6f) || !close4f(v.cos_fast(), v.cos(), 1e-5f)) {
+            test::checkf(false, "case %zu", k);
+
+            return;
+        }
+    }
+}
+
+// double vectors.
+
+[[test]] void dot_sums_the_lane_products_in_double() {
+    test::check((Vec3d){ 1, 2, 3 }.dot((Vec3d){ 4, 5, 6 }) == 32);
+    test::check((Vec4d){ 1, 2, 3, 4 }.dot((Vec4d){ 1, 1, 1, 1 }) == 10);
+    test::check((Vec2d){ 3, 4 }.dot((Vec2d){ 2, 1 }) == 10);
+}
+
+[[test]] void length_and_normalize_follow_the_dot_product_in_double() {
+    Vec3d v = { 3, 4, 0 };
+
+    test::check(v.length() == 5);
+    test::check(v.length_squared() == 25);
+    test::check(close3d(v.normalize(), (Vec3d){ 0.6, 0.8, 0 }, 1e-15));
+    test::check(v.distance((Vec3d){ 0, 0, 0 }) == 5);
+    test::check((Vec2d){ 6, 8 }.length() == 10);
+    test::check((Vec4d){ 1, 1, 1, 1 }.length() == 2);
+}
+
+[[test]] void normalize_of_a_zero_vector_gives_nans_in_double() {
+    Vec3d n = (Vec3d){}.normalize();
+
+    test::check(cmath::isnan(n.x) && cmath::isnan(n.y) && cmath::isnan(n.z));
+}
+
+[[test]] void normalize_fast_is_within_three_ulp_of_normalize_in_double() {
+    for (size_t k = 0; k < MANY_CASES; k++) {
+        Vec3d v = random4d().xyz;
+        Vec3d fast = v.normalize_fast();
+        Vec3d exact = v.normalize();
+
+        for (int i = 0; i < 3; i++) {
+            if (ulps(fast[i], exact[i]) > 3) {
+                test::checkf(false, "case %zu lane %d: %a against %a", k, i, fast[i], exact[i]);
+
+                return;
+            }
+        }
+    }
+}
+
+[[test]] void cross_of_the_axes_is_exact_in_double() {
+    test::check((Vec3d){ 1, 0, 0 }.cross((Vec3d){ 0, 1, 0 }) == (Vec3d){ 0, 0, 1 });
+    test::check((Vec3d){ 0, 1, 0 }.cross((Vec3d){ 0, 0, 1 }) == (Vec3d){ 1, 0, 0 });
+}
+
+[[test]] void cross_matches_the_scalar_formula_in_double() {
+    for (size_t k = 0; k < RANDOM_CASES; k++) {
+        Vec3d a = random4d().xyz;
+        Vec3d b = random4d().xyz;
+        Vec3d c = a.cross(b);
+        Vec3d want = { a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x };
+
+        if (!close3d(c, want, 1e-15) || cmath::fabs(c.dot(a)) > 1e-15) {
+            test::checkf(false, "case %zu: (%g, %g, %g)", k, c.x, c.y, c.z);
+
+            return;
+        }
+    }
+}
+
+[[test]] void lerp_is_exact_at_its_ends_in_double() {
+    Vec3d a = { 1, -2, 3 };
+    Vec3d b = { 0.5, 7, -1 };
+
+    test::check(a.lerp(b, 0) == a);
+    test::check(a.lerp(b, 1) == b);
+    test::check((Vec3d){ 0, 0, 0 }.lerp((Vec3d){ 2, 4, 6 }, 0.5) == (Vec3d){ 1, 2, 3 });
+}
+
+[[test]] void the_lane_wise_functions_work_on_each_lane_in_double() {
+    Vec4d v = { -1.5, 2.5, 0.4, -0.4 };
+
+    test::check((Vec3d){ -1, 0.5, 2 }.clamp((Vec3d){ 0, 0, 0 }, (Vec3d){ 1, 1, 1 }) == (Vec3d){ 0, 0.5, 1 });
+    test::check(v.round() == (Vec4d){ -2, 3, 0, -0.0 });
+    test::check(cmath::signbit(v.round().w) && cmath::signbit(v.ceil().w));
+    test::check(v.floor() == (Vec4d){ -2, 2, 0, -1 });
+    test::check(v.ceil() == (Vec4d){ -1, 3, 1, -0.0 });
+    test::check(v.abs() == (Vec4d){ 1.5, 2.5, 0.4, 0.4 });
+    test::check((Vec2d){ 4, 9 }.sqrt() == (Vec2d){ 2, 3 });
+    test::check((Vec2d){ 4, 9 }.min((Vec2d){ 5, 1 }) == (Vec2d){ 4, 1 });
+    test::check((Vec2d){ 4, 9 }.max((Vec2d){ 5, 1 }) == (Vec2d){ 5, 9 });
+}
+
+[[test]] void a_generic_takes_the_vector_traits_in_double() {
+    Vec2d a2 = { 3, 4 };
+    Vec4d a4 = { 1, 1, 1, 1 };
+
+    test::check(sum_lengths_d(a2, a2) == 10);
+    test::check(sum_lengths_d(a4, a4) == 4);
+    test::check(sum_lengths_d<Vec4d>(a4, a4) == 4);
+}
+
+// double matrices.
+
+[[test]] void the_identity_inverts_to_itself_in_double() {
+    test::check(close_m4d(Mat4d::identity().inverse(), Mat4d::identity(), 0));
+    test::check(close_m3d(Mat3d::identity().inverse(), Mat3d::identity(), 0));
+
+    Mat2d two = Mat2d::identity().inverse();
+
+    test::check(two[0] == (Vec2d){ 1, 0 } && two[1] == (Vec2d){ 0, 1 });
+}
+
+[[test]] void a_2x2_inverse_and_determinant_are_exact_in_double() {
+    Mat2d m = { { 1, 2 }, { 3, 4 } };
+    Mat2d i = m.inverse();
+
+    test::check(m.determinant() == -2);
+    test::check(i[0] == (Vec2d){ -2, 1 } && i[1] == (Vec2d){ 1.5, -0.5 });
+}
+
+[[test]] void the_4x4_inverse_undoes_the_matrix_in_double() {
+    for (size_t k = 0; k < RANDOM_CASES; k++) {
+        Mat4d m = random_mat4d();
+
+        if (!close_m4d(m.inverse() * m, Mat4d::identity(), 1e-13)) {
+            test::checkf(false, "case %zu", k);
+
+            return;
+        }
+    }
+}
+
+[[test]] void the_3x3_inverse_undoes_the_matrix_in_double() {
+    for (size_t k = 0; k < RANDOM_CASES; k++) {
+        Mat4d m = random_mat4d();
+        Mat3d t = { m[0].xyz, m[1].xyz, m[2].xyz };
+
+        if (!close_m3d(t.inverse() * t, Mat3d::identity(), 1e-13)) {
+            test::checkf(false, "case %zu", k);
+
+            return;
+        }
+    }
+}
+
+[[test]] void the_4x4_determinant_of_a_scaled_translation_in_double() {
+    Mat4d m = { { 2, 0, 0, 0 }, { 0, 3, 0, 0 }, { 0, 0, 4, 0 }, { 1, 2, 3, 1 } };
+
+    test::check(m.determinant() == 24);
+}
+
+[[test]] void the_4x4_determinant_of_a_matrix_with_every_block_filled_in_double() {
+    Mat4d m = { { 2, 1, 0, 3 }, { 5, 3, 2, -1 }, { 1, -2, 4, 1 }, { 3, 6, -1, 5 } };
+
+    // By cofactors. Small integers keep every step exact, and a matrix unlike its transpose shows a swapped index.
+    test::check(m.determinant() == 261);
+}
+
+[[test]] void a_singular_inverse_is_not_finite_and_does_not_trap_in_double() {
+    Mat4d i = (Mat4d){}.inverse();
+
+    test::check(!cmath::isfinite(i[0].x));
+}
+
+[[test]] void transpose_swaps_columns_and_rows_in_double() {
+    Mat4d m4 = random_mat4d();
+    Mat3d m3 = { m4[0].xyz, m4[1].xyz, m4[2].xyz };
+    Mat2d m2 = { m4[0].xy, m4[1].xy };
+    Mat4d t4 = m4.transpose();
+    Mat3d t3 = m3.transpose();
+    Mat2d t2 = m2.transpose();
+
+    for (int c = 0; c < 4; c++) {
+        for (int r = 0; r < 4; r++) {
+            test::check(t4[c][r] == m4[r][c]);
+            test::check(c >= 3 || r >= 3 || t3[c][r] == m3[r][c]);
+            test::check(c >= 2 || r >= 2 || t2[c][r] == m2[r][c]);
+        }
+    }
+}
+
+[[test]] void inverse_rigid_of_a_translation_is_exact_in_double() {
+    Mat4d t = Mat4d::translation((Vec3d){ 1, 2, 3 });
+
+    test::check(close_m4d(t.inverse_rigid(), Mat4d::translation((Vec3d){ -1, -2, -3 }), 0));
+}
+
+[[test]] void the_cheap_inverses_match_the_general_one_in_double() {
+    Vec3d axis = (Vec3d){ 1, 2, 2 } / 3;
+    Vec3d t = { 4, -5, 6 };
+    Mat4d r = Mat4d::rotation(axis, 0.7) * Mat4d::translation(t);
+    Mat4d a = Mat4d::translation(t) * Mat4d::scaling((Vec3d){ 2, 3, 4 });
+
+    // 1e-13, the inverses' tolerance: the translation's elements near 8 are 1.8e-15 apart.
+    test::check(close_m4d(r.inverse_rigid(), r.inverse(), 1e-13));
+    test::check(close_m4d(r.inverse_affine(), r.inverse(), 1e-13));
+    test::check(close_m4d(a.inverse_affine(), a.inverse(), 1e-13));
+}
+
+[[test]] void translate_and_scale_multiply_on_the_right_in_double() {
+    Mat4d m = random_mat4d();
+    Vec3d t = { 0.5, -1, 2 };
+    Vec3d s = { 2, 0.5, -3 };
+
+    test::check(close_m4d(m.translate(t), m * Mat4d::translation(t), 1e-15));
+    test::check(close_m4d(m.scale(s), m * Mat4d::scaling(s), 1e-15));
+}
+
+[[test]] void rotation_turns_x_into_y_about_z_in_double() {
+    Vec4d p = Mat4d::rotation((Vec3d){ 0, 0, 1 }, (double)(PI / 2)) * (Vec4d){ 1, 0, 0, 1 };
+
+    test::check(close4d(p, (Vec4d){ 0, 1, 0, 1 }, 1e-15));
+}
+
+[[test]] void rotation_asserts_a_unit_axis_in_double() {
+    if (!test::debug_checks()) {
+        test::skip("built without asserts");
+    }
+
+    test::expect_abort("UNIT_TOLERANCE");
+    test::check(Mat4d::rotation((Vec3d){ 1, 1, 0 }, 1)[0].x == 0);
+}
+
+[[test]] void packed_3x3_matrices_round_trip_in_double() {
+    double p[3][3] = { { 1, 2, 3 }, { 4, 5, 6 }, { 7, 8, 9 } };
+    double q[3][3] = {};
+    Mat3d m = Mat3d::load_packed(p);
+
+    m.store_packed(q);
+    test::check(m[2].y == p[2][1]);
+
+    for (int c = 0; c < 3; c++) {
+        for (int r = 0; r < 3; r++) {
+            test::check(q[c][r] == p[c][r]);
+        }
+    }
+}
+
+// double camera matrices.
+
+/** The depth of a point after a projection and the division by w. */
+static double depth_d(Mat4d projection, double z) {
+    Vec4d h = projection * (Vec4d){ 0, 0, z, 1 };
+
+    return h.z / h.w;
+}
+
+[[test]] void look_at_moves_the_eye_to_the_origin_in_double() {
+    Mat4d view = Mat4d::look_at((Vec3d){ 0, 0, 5 }, (Vec3d){}, (Vec3d){ 0, 1, 0 });
+
+    test::check(close4d(view * (Vec4d){ 0, 0, 0, 1 }, (Vec4d){ 0, 0, -5, 1 }, 1e-15));
+}
+
+[[test]] void the_projections_map_near_and_far_to_their_depths_in_double() {
+    double quarter = (double)(PI / 2);
+    Mat4d zero_one = Mat4d::perspective(quarter, 1, 1, 10);
+    Mat4d gl = Mat4d::perspective_gl(quarter, 1, 1, 10);
+    Mat4d reverse = Mat4d::perspective(quarter, 1, 10, 1);
+    Mat4d ortho = Mat4d::ortho(-1, 1, -1, 1, 1, 10);
+    Mat4d ortho_gl = Mat4d::ortho_gl(-1, 1, -1, 1, 1, 10);
+
+    test::check(cmath::fabs(depth_d(zero_one, -1)) <= 1e-15 && cmath::fabs(depth_d(zero_one, -10) - 1) <= 1e-15);
+    test::check(cmath::fabs(depth_d(gl, -1) + 1) <= 1e-15 && cmath::fabs(depth_d(gl, -10) - 1) <= 1e-15);
+    test::check(cmath::fabs(depth_d(reverse, -1) - 1) <= 1e-15 && cmath::fabs(depth_d(reverse, -10)) <= 1e-15);
+    test::check(cmath::fabs(depth_d(ortho, -1)) <= 1e-15 && cmath::fabs(depth_d(ortho, -10) - 1) <= 1e-15);
+    test::check(cmath::fabs(depth_d(ortho_gl, -1) + 1) <= 1e-15 && cmath::fabs(depth_d(ortho_gl, -10) - 1) <= 1e-15);
+}
+
+[[test]] void project_maps_to_the_viewport_in_double() {
+    Vec4d view = { 0, 0, 800, 600 };
+
+    test::check(Mat4d::identity().project((Vec3d){ 0, 0, 0.5 }, view) == (Vec3d){ 400, 300, 0.5 });
+    test::check(Mat4d::identity().project_gl((Vec3d){ 0, 0, 0.5 }, view) == (Vec3d){ 400, 300, 0.75 });
+}
+
+[[test]] void unproject_undoes_project_in_double() {
+    Vec4d view = { 10, 20, 800, 600 };
+    Mat4d camera = Mat4d::look_at((Vec3d){ 1, 2, 5 }, (Vec3d){}, (Vec3d){ 0, 1, 0 });
+    Mat4d vp = Mat4d::perspective(1, 1.5, 0.5, 50) * camera;
+    Mat4d vp_gl = Mat4d::perspective_gl(1, 1.5, 0.5, 50) * camera;
+    Mat4d inverse = vp.inverse();
+    Mat4d inverse_gl = vp_gl.inverse();
+
+    for (size_t k = 0; k < 100; k++) {
+        Vec3d p = random4d().xyz;    // within the frustum: about 5 in front of the eye
+        Vec3d back = inverse.unproject(vp.project(p, view), view);
+        Vec3d back_gl = inverse_gl.unproject_gl(vp_gl.project_gl(p, view), view);
+
+        if (!close3d(back, p, 1e-10) || !close3d(back_gl, p, 1e-10)) {
+            test::checkf(false, "point %zu: (%g, %g, %g)", k, back.x, back.y, back.z);
+
+            return;
+        }
+    }
+}
+
+// double quaternions.
+
+/** A random unit quaternion of doubles. */
+static Quatd random_quatd() {
+    return (Quatd){ random_unit4d() };
+}
+
+/** The slerp of two double quaternions, computed in long double on the short path, rounded to doubles. */
+static Vec4d slerp_reference_d(Quatd a, Quatd b, long double t) {
+    long double c = 0;
+    long double sign = 1;
+    Vec4d result = {};
+
+    for (int i = 0; i < 4; i++) {
+        c += (long double)a.v[i] * b.v[i];
+    }
+
+    if (c < 0) {
+        sign = -1;
+        c = -c;
+    }
+
+    long double angle = cmath::acosl(c);
+    long double s = cmath::sinl(angle);
+
+    for (int i = 0; i < 4; i++) {
+        result[i] = (double)((a.v[i] * cmath::sinl((1 - t) * angle) + sign * b.v[i] * cmath::sinl(t * angle)) / s);
+    }
+
+    return result;
+}
+
+[[test]] void the_identity_quaternion_changes_nothing_in_double() {
+    Quatd q = random_quatd();
+
+    test::check(close4d((Quatd::identity() * q).v, q.v, 1e-15));
+    test::check(close4d((q * Quatd::identity()).v, q.v, 1e-15));
+}
+
+[[test]] void from_axis_angle_rotates_about_the_axis_in_double() {
+    Quatd q = Quatd::from_axis_angle((Vec3d){ 0, 0, 1 }, (double)(PI / 2));
+
+    test::check(close3d(q.rotate((Vec3d){ 1, 0, 0 }), (Vec3d){ 0, 1, 0 }, 1e-15));
+}
+
+[[test]] void a_product_rotates_by_its_right_factor_first_in_double() {
+    for (size_t k = 0; k < RANDOM_CASES; k++) {
+        Quatd a = random_quatd();
+        Quatd b = random_quatd();
+        Vec3d v = random4d().xyz;
+
+        if (!close3d((a * b).rotate(v), a.rotate(b.rotate(v)), 1e-13)) {
+            test::checkf(false, "case %zu", k);
+
+            return;
+        }
+    }
+}
+
+[[test]] void rotate_matches_the_rotation_matrix_in_double() {
+    for (size_t k = 0; k < RANDOM_CASES; k++) {
+        Quatd q = random_quatd();
+        Vec3d v = random4d().xyz;
+
+        if (!close3d(q.rotate(v), q.to_mat3() * v, 1e-15) || !close4d(q.to_mat4() * (Vec4d){ v, 1 },
+                                                                       (Vec4d){ q.rotate(v), 1 }, 1e-15)) {
+            test::checkf(false, "case %zu", k);
+
+            return;
+        }
+    }
+}
+
+[[test]] void a_quaternion_times_its_inverse_is_the_identity_in_double() {
+    Quatd q = random_quatd();
+
+    test::check(close4d((q * q.inverse()).v, Quatd::identity().v, 1e-15));
+    test::check(close4d((q * q.conjugate()).v, Quatd::identity().v, 1e-15));
+    test::check(cmath::fabs(q.normalize().dot(q.normalize()) - 1) <= 1e-15);
+}
+
+[[test]] void to_quat_round_trips_every_branch_in_double() {
+    double angles[] = { 0, (double)(PI / 2), (double)(PI * 179.9 / 180), (double)PI };
+    Vec3d axes[] = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 }, (Vec3d){ 1, 1, 1 } / cmath::sqrt(3) };
+
+    for (int i = 0; i < 4; i++) {
+        for (int k = 0; k < 4; k++) {
+            Mat4d m = Mat4d::rotation(axes[k], angles[i]);
+            Mat3d m3 = { m[0].xyz, m[1].xyz, m[2].xyz };
+
+            test::check(close_m3d(m3.to_quat().to_mat3(), m3, 1e-13));
+            test::check(close_m4d(m.to_quat().to_mat4(), m, 1e-13));
+        }
+    }
+}
+
+[[test]] void slerp_is_exact_at_its_ends_in_double() {
+    Quatd a = random_quatd();
+    Quatd b = random_quatd();
+
+    if (a.dot(b) < 0) {
+        b.v = -b.v;
+    }
+
+    test::check(close4d(a.slerp(b, 0).v, a.v, 1e-15));
+    test::check(close4d(a.slerp(b, 1).v, b.v, 1e-15));
+}
+
+[[test]] void slerp_matches_a_long_double_slerp_in_double() {
+    for (size_t k = 0; k < RANDOM_CASES; k++) {
+        Quatd a = random_quatd();
+        Quatd b = random_quatd();
+
+        for (size_t j = 0; j <= SLERP_STEPS; j++) {
+            double t = (double)j / SLERP_STEPS;
+            Vec4d got = a.slerp(b, t).v;
+            Vec4d want = slerp_reference_d(a, b, t);
+
+            if (!close4d(got, want, 1e-15) || !close4d(a.slerp_fast(b, t).v, got, 4e-5)) {
+                test::checkf(false, "pair %zu, t %g: (%a, %a, %a, %a)", k, t, got.x, got.y, got.z, got.w);
+
+                return;
+            }
+        }
+    }
+}
+
+[[test]] void slerp_takes_the_short_path_in_double() {
+    Quatd a = random_quatd();
+    Quatd b = random_quatd();
+    Quatd flipped = { b.v * -1 };
+
+    test::check(close4d(a.slerp(flipped, 0.3).v, a.slerp(b, 0.3).v, 1e-15));
+    test::check(close4d(a.slerp(a, 0.5).v, a.v, 1e-15));
+    test::check(cmath::fabs(a.nlerp(b, 0.3).dot(a.nlerp(b, 0.3)) - 1) <= 1e-15);
+    test::check(close4d(a.nlerp(flipped, 0.3).v, a.nlerp(b, 0.3).v, 1e-15));
+}
+
+[[test]] void rotation_in_double_matches_the_float_rotation() {
+    Vec3d axis = (Vec3d){ 1, 2, 2 } / 3;
+
+    for (size_t k = 0; k < 100; k++) {
+        double angle = between(-PI, PI);
+        Mat4d d = Mat4d::rotation(axis, angle);
+        Mat4f f = Mat4f::rotation(to4f((Vec4d){ axis, 0 }).xyz, (float)angle);
+
+        if (!close_m4f(to_mat4f(d), f, 1e-6f)) {
+            test::checkf(false, "angle %g", angle);
+
+            return;
+        }
+    }
+}
+
+// double trigonometry.
+
+#if defined(__x86_64__)
+static constexpr size_t LONG_ANGLE_CASES = ANGLE_CASES;
+#else
+static constexpr size_t LONG_ANGLE_CASES = 10000;    // QEMU's long double sinl is slow; 10,000 angles still cover
+#endif
+
+/** Whether `_sincos_d` gives each lane of `x` within 1 ulp of `sinl` and `cosl`, reporting the first that is not. */
+static bool sincos_d_within_one_ulp(Vec4d x) {
+    Vec4d s, Vec4d c = math::_sincos_d(x);
+
+    for (int i = 0; i < 4; i++) {
+        double ws = (double)cmath::sinl(x[i]);
+        double wc = (double)cmath::cosl(x[i]);
+
+        if (ulps(s[i], ws) > 1 || ulps(c[i], wc) > 1) {
+            test::checkf(false, "angle %a: %a %a against %a %a", x[i], s[i], c[i], ws, wc);
+
+            return false;
+        }
+    }
+
+    return true;
+}
+
+[[test]] void the_double_kernel_is_within_an_ulp_of_long_double() {
+    double ranges[] = { 2 * PI, 0x1p20 };
+
+    for (int r = 0; r < 2; r++) {
+        double h = ranges[r];
+
+        for (size_t k = 0; k < LONG_ANGLE_CASES; k++) {
+            if (!sincos_d_within_one_ulp((Vec4d){ between(-h, h), between(-h, h), between(-h, h), between(-h, h) })) {
+                return;
+            }
+        }
+    }
+
+    for (int k = 1; k <= 10000; k++) {    // the nearest doubles to kπ/2, where the reduction cancels the most
+        if (!sincos_d_within_one_ulp((Vec4d){ (double)(k * (PI / 2)) })) {
+            return;
+        }
+    }
+}
+
+[[test]] void the_double_kernel_takes_libm_for_large_angles() {
+    Vec4d cases[] = { { 0x1p20, 3, 0, 1 }, { 1e300, 0, 0, 0 }, { INFINITY, 0, 0, 0 } };
+
+    for (int k = 0; k < 3; k++) {
+        Vec4d s, Vec4d c = math::_sincos_d(cases[k]);
+
+        for (int i = 0; i < 4; i++) {
+            double x = cases[k][i];
+
+            test::check(cmath::isinf(x) ? cmath::isnan(s[i]) && cmath::isnan(c[i]) :
+                                          s[i] == cmath::sin(x) && c[i] == cmath::cos(x));
+        }
+    }
+}
+
+[[test]] void the_double_kernel_keeps_a_nan_in_its_lane() {
+    Vec4d s, Vec4d c = math::_sincos_d((Vec4d){ NAN, 0, 0, 0 });
+
+    test::check(cmath::isnan(s.x) && cmath::isnan(c.x));
+    test::check(s.yzw == (Vec3d){ 0, 0, 0 } && c.yzw == (Vec3d){ 1, 1, 1 });
+}
+
+[[test]] void the_fast_double_kernel_is_within_its_error() {
+    for (size_t k = 0; k < ANGLE_CASES; k++) {
+        Vec4d x = random4d() * (4 * PI);
+        Vec4d s, Vec4d c = math::_sincos_fast_d(x);
+
+        for (int i = 0; i < 4; i++) {
+            if (cmath::fabs(s[i] - cmath::sin(x[i])) > 2e-6 || cmath::fabs(c[i] - cmath::cos(x[i])) > 1e-5) {
+                test::checkf(false, "angle %a: %a %a", x[i], s[i], c[i]);
+
+                return;
+            }
+        }
+    }
+}
+
+[[test]] void sin_and_cos_of_known_angles_in_double() {
+    Vec4d x = { 0, PI / 6, PI / 2, PI };
+
+    test::check(close4d(x.sin(), (Vec4d){ 0, 0.5, 1, 0 }, 1e-15));
+    test::check(close4d(x.cos(), (Vec4d){ 1, cmath::sqrt(3) / 2, 0, -1 }, 1e-15));
+}
+
+[[test]] void sincos_is_sin_and_cos_in_double() {
+    Vec4d v4 = random4d() * 10;
+    Vec3d v3 = v4.xyz;
+    Vec2d v2 = v4.zw;
+    Vec4d s4, Vec4d c4 = v4.sincos();
+    Vec3d s3, Vec3d c3 = v3.sincos();
+    Vec2d s2, Vec2d c2 = v2.sincos();
+    Vec4d f4, Vec4d g4 = v4.sincos_fast();
+    Vec3d f3, Vec3d g3 = v3.sincos_fast();
+    Vec2d f2, Vec2d g2 = v2.sincos_fast();
+
+    test::check(s4 == v4.sin() && c4 == v4.cos() && s3 == v3.sin() && c3 == v3.cos() && s2 == v2.sin() &&
+                c2 == v2.cos());
+
+    test::check(f4 == v4.sin_fast() && g4 == v4.cos_fast() && f3 == v3.sin_fast() && g3 == v3.cos_fast() &&
+                f2 == v2.sin_fast() && g2 == v2.cos_fast());
+}
+
+[[test]] void a_vec3d_keeps_to_the_polynomial_whatever_its_fourth_lane_holds() {
+    double angle = 0;
+
+    // The first angle whose sine the polynomial and the C library round apart, so the result shows the path taken.
+    for (int k = 1; k < 1000 && angle == 0; k++) {    // 1000: angles to 10 rad, 0.01 apart
+        double a = 0.01 * k;
+
+        if ((Vec4d){ a }.sin().x != cmath::sin(a)) {
+            angle = a;
+        }
+    }
+
+    Vec3d v = (Vec3d)(Vec4d){ angle, angle, angle, cmath::INFINITY };    // the cast keeps the fourth lane
+    Vec3d s, Vec3d c = v.sincos();
+    Vec4d want_s, Vec4d want_c = (Vec4d){ angle, angle, angle, 0 }.sincos();
+
+    test::check(angle != 0);
+    test::check(s == want_s.xyz && c == want_c.xyz && v.sin() == want_s.xyz && v.cos() == want_c.xyz);
+}
+
+[[test]] void the_fast_forms_are_within_their_error_in_double() {
+    for (size_t k = 0; k < MANY_CASES; k++) {
+        Vec4d v = random4d() * (4 * PI);
+
+        if (!close4d(v.sin_fast(), v.sin(), 2e-6) || !close4d(v.cos_fast(), v.cos(), 1e-5)) {
+            test::checkf(false, "case %zu", k);
+
+            return;
+        }
+    }
+}

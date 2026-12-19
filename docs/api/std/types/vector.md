@@ -31,6 +31,8 @@ typedef float<2> Vec2f
 
 2 `float` lanes, 8 bytes
 
+Impls: [`impl FloatVector for Vec2f`](../math.md#impl-FloatVector-for-Vec2f).
+
 [lib/std/types/vector.cove:32](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L32)
 
 ## <a id="Vec3f"></a>`Vec3f`
@@ -40,6 +42,8 @@ typedef float<3> Vec3f
 ```
 
 3 `float` lanes, stored as 4: 16 bytes
+
+Impls: [`impl FloatVector for Vec3f`](../math.md#impl-FloatVector-for-Vec3f), [`impl Vec3f`](../math.md#impl-Vec3f).
 
 [lib/std/types/vector.cove:33](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L33)
 
@@ -51,6 +55,8 @@ typedef float<4> Vec4f
 
 4 `float` lanes, 16 bytes
 
+Impls: [`impl FloatVector for Vec4f`](../math.md#impl-FloatVector-for-Vec4f).
+
 [lib/std/types/vector.cove:34](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L34)
 
 ## <a id="Vec2d"></a>`Vec2d`
@@ -60,6 +66,8 @@ typedef double<2> Vec2d
 ```
 
 2 `double` lanes, 16 bytes
+
+Impls: [`impl DoubleVector for Vec2d`](../math.md#impl-DoubleVector-for-Vec2d).
 
 [lib/std/types/vector.cove:35](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L35)
 
@@ -71,6 +79,8 @@ typedef double<3> Vec3d
 
 3 `double` lanes, stored as 4: 32 bytes
 
+Impls: [`impl DoubleVector for Vec3d`](../math.md#impl-DoubleVector-for-Vec3d), [`impl Vec3d`](../math.md#impl-Vec3d).
+
 [lib/std/types/vector.cove:36](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L36)
 
 ## <a id="Vec4d"></a>`Vec4d`
@@ -80,6 +90,8 @@ typedef double<4> Vec4d
 ```
 
 4 `double` lanes, 32 bytes
+
+Impls: [`impl DoubleVector for Vec4d`](../math.md#impl-DoubleVector-for-Vec4d).
 
 [lib/std/types/vector.cove:37](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L37)
 

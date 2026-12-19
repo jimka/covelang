@@ -261,6 +261,8 @@ impl ops::Mul for Fixed {
 }
 ```
 
+Impls: [`impl ops::Mul for Quatf`](math.md#impl-ops.Mul-for-Quatf), [`impl ops::Mul for Quatd`](math.md#impl-ops.Mul-for-Quatd).
+
 [lib/std/ops.cove:203](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L203)
 
 ### <a id="Mul.mul"></a>`Mul::mul`

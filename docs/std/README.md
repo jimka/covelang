@@ -10,6 +10,8 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
 - [`std::libc`](libc.md), the C standard library, whole or in twelve `std::libc::<topic>` modules by header.
 - [`std::types`](types.md), the type names of `stdint.h` and `stddef.h` with the integer and floating limits, and
   names for the common vector types and every matrix shape.
+- [`std::math`](math.md), linear algebra over the vector and matrix types in `float` and `double`: vector and matrix
+  functions, camera matrices and the quaternions `Quatf` and `Quatd`, in place of cglm.
 - [`std::io`](io.md), files and the standard streams, a readable API of its own over `stdio.h` that takes text as a
   `Str` and returns `std::error`'s `Error`, and `FileWriter`, many small writes through a buffer of the caller's.
 - [`std::fs`](fs.md), the file system by path: metadata, directories, whole files, descriptors, temporary files, and

@@ -212,6 +212,14 @@ std::string temporary_name(const Expr *expr, int level) {
            std::to_string(level) + "__";
 }
 
+/**
+ * Whether a vector or matrix operation holds a value in its temporary at `level` (spec 7.11): a spread item's level
+ * says nothing of the levels below it, which its operation may or may not hold.
+ */
+bool holds(const Expr *expr, VectorTemporary level) {
+    return level < expr->temporary_types.size() && expr->temporary_types[level] != nullptr;
+}
+
 /** What level `level` of a `?.` stores: its operand for level 1, else the previous level dereferenced (spec 7.4). */
 std::string level_value(const Expr *member, int level) {
     return level == 1 ? expr_text(member->lhs) : "*" + temporary_name(member, level - 1);
@@ -364,7 +372,7 @@ std::string matrix_text(const Expr *expr) {
     std::string prefix;
 
     for (size_t level = 0; level < operands.size() && operands[level] != nullptr; level++) {
-        bool held = level < expr->temporary_types.size() && expr->temporary_types[level] != nullptr;
+        bool held = holds(expr, static_cast<VectorTemporary>(level));
         texts[level] = held ? temporary_name(expr, static_cast<int>(level)) : expr_text(operands[level]);
         prefix += held ? texts[level] + " = " + expr_text(operands[level]) + ", " : "";
     }
@@ -447,7 +455,7 @@ Lanes vector_lanes(const Expr *expr) {
                 named_lanes(expr, temporary, 0)};
     }
 
-    bool held = expr->temporary_types.size() > SPREAD_TEMPORARY;
+    bool held = holds(expr, SPREAD_TEMPORARY);
     std::string object = held ? temporary_name(expr, SPREAD_TEMPORARY) : expr_text(expr);
     Lanes lanes{.prefix = held ? object + " = " + expr_text(expr) : ""};
 
@@ -478,7 +486,7 @@ std::string swizzle_text(const Expr *member) {
  */
 std::string swizzle_write_text(const Expr *assign) {
     const Expr *member = strip_parens(assign->lhs);
-    bool addressed = assign->temporary_types.size() > ADDRESS_TEMPORARY;
+    bool addressed = holds(assign, ADDRESS_TEMPORARY);
     std::string address = temporary_name(assign, ADDRESS_TEMPORARY);
     std::string value = temporary_name(assign, VALUE_TEMPORARY);
     std::string object = dereferenced(expr_text(member->lhs), member->auto_derefs);
@@ -751,7 +759,7 @@ std::string binary_text(const Expr *expr) {
         return matrix_text(expr);
     }
 
-    if (!expr->temporary_types.empty()) {
+    if (holds(expr, VALUE_TEMPORARY)) {
         return vector_equality_text(expr);
     }
 
@@ -1196,7 +1204,7 @@ std::string unconverted_text(const Expr *expr) {
     case ExprKind::Binary:
         return binary_text(expr);
     case ExprKind::Assign:
-        return !expr->temporary_types.empty()
+        return holds(expr, VALUE_TEMPORARY)
                    ? swizzle_write_text(expr)
                    : expr_text(expr->lhs) + " " + mark + expr->op + " " + expr_text(expr->rhs);
     case ExprKind::Conditional:

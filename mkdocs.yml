@@ -165,6 +165,7 @@ nav:
       - std/README.md
       - std/libc.md
       - std/types.md
+      - std/math.md
       - std/io.md
       - std/fs.md
       - std/path.md

@@ -689,6 +689,8 @@ float<4> p = model * v;
 float<4> q = v * model;                  // lane c is dot(v, model[c])
 ```
 
+- **Math:** `import std::math;` gives `v.dot(w)`, `v.normalize()`, `a.cross(b)`, `m.inverse()`, `Mat4f::perspective(…)`, `Mat4f::look_at(…)` and `math::Quatf` with `*`, `rotate` and `slerp`, each also for `double`; [std::math](std/math.md) has the rest.
+
 - **Calling Cove from C:** every module gets a generated C header; [From C to Cove](from-c.md#calling-cove-from-c) shows how C calls it, and how `[[export]]` gives a function a C name of your choice.
 - **Porting C code:** most C pastes in unchanged; [From C to Cove](from-c.md#c-that-cove-rejects) lists the exceptions.
 
@@ -1062,6 +1064,6 @@ optimized and prints how long its loop takes per iteration ([std::bench](std/ben
 - [From C to Cove](from-c.md): adopting Cove in a C project, calling C and being called from it, and a table of C patterns with their Cove form.
 - [The design rationale](rationale.md): why each feature is shaped as it is, with the C it lowers to and what it costs.
 - [The specification](spec.md): the rules, exactly.
-- [The standard library](std/README.md): `std::libc`, `std::io`, `std::cli`, `std::string`, `std::text`, `std::error`, `std::mem`, `std::slice`, `std::list`, `std::pool`, `std::heap`, `std::deque`, `std::hash`, `std::sort`, `std::map`, `std::set`, `std::ordered`, `std::bitset`, `std::fmt` and `std::test`.
+- [The standard library](std/README.md): `std::libc`, `std::math`, `std::io`, `std::cli`, `std::string`, `std::text`, `std::error`, `std::mem`, `std::slice`, `std::list`, `std::pool`, `std::heap`, `std::deque`, `std::hash`, `std::sort`, `std::map`, `std::set`, `std::ordered`, `std::bitset`, `std::fmt` and `std::test`.
 - [Building programs](build.md): projects, `cove.project`, packages and the commands.
 - [Editors and debugging](editors.md): the VS Code extension, diagnostics as you type, navigation, and debugging in gdb and LLDB.

@@ -4,12 +4,13 @@
 100,000 ints, by `<`, by a comparator and stably, hash and ordered map lookups, inserts and walks, ordered ranges,
 formatting and parsing numbers, hashing, CRC-32, UTF-8 validation and counting, substring search forwards and backwards,
 finding any of a set of bytes, building strings, arena allocation and string copies, list insert, remove and extend,
-binary heaps, a double-ended queue, bit-set operations, pushing to, indexing and walking a segmented list, writing
-lines to a file, reading a file whole, listing a directory, normalizing paths and running a program. Each comparison
-sets one std function against one contender, timed by the same clock on the same inputs, and the table gives both
-times and their ratio. The tables of [Results](performance/results.md) come from one run of it, on 2026-12-10 at commit
-4794612f, except for the rows that later runs replaced or added, as their header says. The other pages quote that run,
-unless they name another measurement.
+binary heaps, a double-ended queue, bit-set operations, pushing to, indexing and walking a segmented list, writing lines
+to a file, reading a file whole, listing a directory, normalizing paths, running a program, and vector, matrix and
+quaternion math in `float` and `double`. Each comparison sets one std function against one contender, timed by the same
+clock on the same inputs, and the table gives both times and their ratio. The tables of
+[Results](performance/results.md) come from one run of it, on 2026-12-10 at commit 4794612f, except for the rows that
+later runs replaced or added, as their header says. The other pages quote that run, unless they name another
+measurement.
 
 The figures and the notes on them are on these pages. How to run the comparison follows the list.
 
@@ -23,18 +24,21 @@ The figures and the notes on them are on these pages. How to run the comparison 
 
 ```console
 $ make simdutf SIMDUTF_REPO=~/cpp/external_repos/simdutf    # once; a local clone needs no network
+$ make bench-deps    # once: cglm and glm at the releases the Makefile pins
 $ make PROFILE=release bench-compare ZIG=/opt/zig/build/stage3/bin/zig > results.md    # ZIG: a zig not on PATH
 ```
 
 It needs clang++ 20, cargo with the crates of `bench/compare/rust/Cargo.lock` in its cache (it runs `--offline
 --locked`), the rustup toolchain 1.89 (`rustup toolchain install 1.89`), clang 22 from apt.llvm.org (`llvm.sh 22`, with
 `llvm-22-dev`; `LLVM22_CONFIG` names another `llvm-config`), zlib and libdeflate (`zlib1g-dev`, `libdeflate-dev`),
-Abseil (`libabsl-dev`), {fmt} (`libfmt-dev`, used header-only), simdutf 9.5 or later (`make simdutf`) and Zig 0.17.1,
-exactly (`ZIG` names its `zig`; another release stops the run, since `zig/compare.zig` follows that release's standard
-library). It checks each before it builds anything and stops at the first one missing, with the fix. It builds a second
-cove, whose C compiler is clang 22, in `build/compare-clang22`, for this benchmark alone. Build steps and cove's output
-go to standard error, the Markdown alone to standard output. It takes about 40 minutes on the machine that
-[Results](performance/results.md) names, an hour with the first builds of both coves, and runs on a quiet machine best.
+Abseil (`libabsl-dev`), {fmt} (`libfmt-dev`, used header-only), cglm 0.9.6 and glm 1.0.1 (`make bench-deps`, which
+builds them into `build/bench-deps`; `CGLM_REPO` and `GLM_REPO` may name local clones), simdutf 9.5 or later (`make
+simdutf`) and Zig 0.17.1, exactly (`ZIG` names its `zig`; another release stops the run, since
+`zig/compare.zig` follows that release's standard library). It checks each before it builds anything and stops at the
+first one missing, with the fix. It builds a second cove, whose C compiler is clang 22, in `build/compare-clang22`, for
+this benchmark alone. Build steps and cove's output go to standard error, the Markdown alone to standard output. It
+takes about an hour on the machine that [Results](performance/results.md) names, 80 minutes with the first builds of
+both coves, and runs on a quiet machine best.
 
 `bench/compare/source/third_party/rapidhash.h` is the reference as vendored; `run.py` checks its SHA-256 and stops
 when the file differs. To fetch it again:

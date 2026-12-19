@@ -23,6 +23,8 @@ run only where the processor has them.
 | x86-64 with flags that enable AVX-512 VPOPCNTDQ (`-march=znver4`, `-march=icelake-server`, `-mavx512vpopcntdq`) | `vpopcntq` for `BitSet::count`, chosen by the flags |
 | AArch64, any flags | Neon for the groups of std::map and std::set, 8 slots each, and for Keiser–Lemire's validator in `utf8::validate` |
 | AArch64 with `-march=armv8-a+crc`, or `-march=armv8.1-a` and later | the CRC32 instructions for `crc32::update` |
+| x86-64, any flags | SSE's `rsqrtss` for [`normalize_fast`](../std/math.md) |
+| AArch64, any flags | Neon's `frsqrte` for `normalize_fast`, and the `float` 4×4 inverse in cglm's NEON order |
 | any other target | the portable code |
 
 The language's own matrix products follow the flags too ([spec 7.17](../spec/7-17-matrix-types.md)). An optimized x86-64 build computes a product of 2-row `float` matrices two columns to a 128-bit register. With AVX (`-mavx`, or `-march=x86-64-v3`), it does the same for 3- and 4-row `float` and 2-row `double` matrices in 256-bit registers. A `float<4,4>` product then takes 1.3 ns, against 2.1 without AVX.

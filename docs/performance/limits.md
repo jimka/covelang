@@ -54,3 +54,9 @@
   instead, which takes about as long ([Processes](../rationale/processes.md)).
 - The machine is WSL2 on Windows, whose timer and scheduling add noise; the spread shows how much.
 - The figures are of one machine and one commit, which the header names; a later commit may differ.
+- A math work makes 1,024 independent calls a pass, so clang may vectorize a contender's scalar code across calls,
+  several inputs to an AVX register, which a program that calls once per frame does not get. In the `x86-64-v3` build it
+  did so for cglm's look-at (96 of 495 instructions on `ymm` registers) and 3×3 inverse, glm's `Vec3d` normalize and 4×4
+  determinant, and glm SIMD's `Mat3d` inverse, which lead std there by up to 2.6 times (`Ratio` 0.384 to 0.763). std's
+  functions are vector code within one call, so they cannot be vectorized across calls. glm's `float` look-at stayed
+  scalar, one camera a step, and took about std's time.

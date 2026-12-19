@@ -92,8 +92,8 @@ struct ([spec 7.11](../spec/7-11-vector-types.md), Three lanes).
 
 Without AVX in the C flags, the C compiler splits a 32-byte vector into two 16-byte registers.
 
-The names have no methods. Operators, swizzles and comparisons are the language's, and functions such as `dot` belong
-to a later `std::math`.
+The names have no methods of their own. Operators, swizzles and comparisons are the language's, and
+[std::math](math.md) gives the types `dot`, `cross`, `normalize`, `length` and the rest.
 
 ## std::types::matrix
 
@@ -119,8 +119,9 @@ shape: `Mat4f` is a user's own `float<4,4>`. They share impls and generic copies
 A 3-row column is stored as 4 lanes, so `Mat3f` takes 48 bytes where glm's and cglm's `mat3` take 36; keep packed
 matrices in `float[3][3]` ([spec 7.17](../spec/7-17-matrix-types.md), Layout).
 
-The names have no methods. Products, columns and elements are the language's, and functions such as the identity and
-`transpose` belong to a later `std::math`.
+The names have no methods of their own. Products, columns and elements are the language's, and
+[std::math](math.md) gives the square shapes `transpose`, `determinant`, `inverse`, the identity and the camera
+matrices.
 
 - Cost: the modules hold no code and add no C file. The four submodules have no header of their own. When the
   header cache misses, libclang reads the topics they import (`std::libc::stdint`, `stddef` and `limits`) once each, as

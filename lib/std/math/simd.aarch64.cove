@@ -1,0 +1,162 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * On AArch64, `std::math::simd` inverts a 4×4 float matrix in cglm's Neon order, which needs no lane moves, takes its
+ * reciprocal square roots from Neon's `frsqrte` estimate refined by Newton–Raphson steps, and passes on the portable
+ * `double` inverse.
+ *
+ * See: [std::math](https://covelang.org/std/math/), [std::math::simd](https://covelang.org/api/std/math/simd/).
+ */
+
+// inverse4f is ported from cglm (github.com/recp/cglm), tag v0.9.6, glm_mat4_inv_neon in
+// include/cglm/simd/neon/mat4.h, each Neon shuffle written as a swizzle or __builtin_shufflevector: vzipq_f32(a, b) is
+// S(a, b, 0, 4, 1, 5) and S(a, b, 2, 6, 3, 7), vextq_f32(a, b, 2) is S(a, b, 2, 3, 4, 5), vrev64q_f32(a) is a.yxwz and
+// vpaddq_f32(a, a) is a.xzxz + a.ywyw. cglm's notice:
+//
+// The MIT License (MIT)
+//
+// Copyright (c) 2015 Recep Aslantas <info@recp.me>
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+// documentation files (the "Software"), to deal in the Software without restriction, including without limitation
+// the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to
+// permit persons to whom the Software is furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+// Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+// WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+// COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+// OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+//
+// Each Newton–Raphson step for 1 / sqrt(x) is y' = y (3 - x y²) / 2, which vrsqrtss_f32 and vrsqrtsd_f64 compute as
+// (3 - a b) / 2; each about doubles the correct bits of y: frsqrte gives 8, so two steps serve float's 24 and three
+// double's 53. double's last step is written y + y (0.5 - 0.5 x y²), which adds a small correction to y: 0.99 ulp at
+// most over 4,000,000 inputs under QEMU, where a third frsqrts step gave 1.94.
+import std::math::simd::portable { inverse4d };
+import std::types::vector { Vec4f, Vec4d };
+import std::types::matrix { Mat4f, Mat4d };
+import c "arm_neon.h";
+
+// Importers get the vector and matrix types of the API and the portable double inverse, as on every target.
+export { Vec4f, Vec4d, Mat4f, Mat4d, inverse4d };
+
+/**
+ * The pairwise sums of a vector's lanes, repeated: Neon's `vpaddq_f32(v, v)`.
+ *
+ * Parameters:
+ * - `v`: the lanes to add in pairs.
+ *
+ * Returns:
+ * - `Vec4f`: `(v.x + v.y, v.z + v.w, v.x + v.y, v.z + v.w)`.
+ *
+ * Cost:
+ * Two swizzles and an add, which clang compiles to one `faddp`.
+ */
+inline Vec4f _pair_sums(Vec4f v) {
+    return v.xzxz + v.ywyw;
+}
+
+/**
+ * The inverse of a 4×4 matrix of floats, by cofactors in cglm's Neon order: exact for a well-conditioned matrix, but
+ * less stable than LU decomposition with pivoting on a nearly singular one.
+ *
+ * Parameters:
+ * - `m`: the matrix; a singular one gives infinities or NaNs, and no trap.
+ *
+ * Returns:
+ * - `Mat4f`: the inverse of `m`.
+ *
+ * Cost:
+ * About 40 vector multiplies or multiply-adds, 30 shuffles and one division, with no lane moves.
+ *
+ * See: ported from cglm's `glm_mat4_inv_neon`.
+ */
+inline Mat4f inverse4f(const Mat4f *m) {
+    // Letters name the elements as cglm's comments do: column 0 is (a, b, c, d), column 3 is (m, n, o, p).
+    Mat4f s = *m;
+    Vec4f a1_0 = __builtin_shufflevector(s[0], s[2], 0, 4, 1, 5);    // a i b j
+    Vec4f a1_1 = __builtin_shufflevector(s[0], s[2], 2, 6, 3, 7);    // c k d l
+    Vec4f a2_0 = __builtin_shufflevector(s[1], s[3], 0, 4, 1, 5);    // e m f n
+    Vec4f a2_1 = __builtin_shufflevector(s[1], s[3], 2, 6, 3, 7);    // g o h p
+    Vec4f a3_0 = __builtin_shufflevector(a2_0, a1_0, 0, 4, 1, 5);    // e a m i
+    Vec4f a3_1 = __builtin_shufflevector(a2_0, a1_0, 2, 6, 3, 7);    // f b n j
+    Vec4f a4_0 = __builtin_shufflevector(a2_1, a1_1, 0, 4, 1, 5);    // g c o k
+    Vec4f a4_1 = __builtin_shufflevector(a2_1, a1_1, 2, 6, 3, 7);    // h d p l
+    Vec4f v0 = __builtin_shufflevector(a1_0, a1_1, 2, 3, 4, 5);      // b j c k
+    Vec4f v1 = __builtin_shufflevector(a2_0, a2_1, 2, 3, 4, 5);      // f n g o
+    Vec4f v2 = __builtin_shufflevector(a1_1, a2_0, 2, 3, 4, 5);      // d l e m
+    Vec4f v3 = __builtin_shufflevector(a2_1, a1_0, 2, 3, 4, 5);      // h p a i
+    Vec4f v4 = __builtin_shufflevector(v1, v2, 2, 3, 4, 5);          // g o d l
+    Vec4f v5 = __builtin_shufflevector(v0, v3, 2, 3, 4, 5);          // c k h p
+
+    // The twelve 2×2 cofactors c1 to c12 of cglm's comments, then the determinant
+    // c3 c10 + c4 c9 + c1 c8 + c2 c7 - (c5 c12 + c6 c11) in every lane.
+    Vec4f t0 = (v5 * v3 - v4 * v2).yxwz;
+    Vec4f t1 = (a1_0 * a2_1 - a1_1 * a2_0).yxwz;
+    Vec4f t2 = (a1_0 * v1 - v0 * a2_0).yxwz;
+    Vec4f plus = _pair_sums(_pair_sums(t0 * t2.yxwz));
+    Vec4f minus = _pair_sums(t1.wzyx * t1);    // vextq_f32(t1, t1, 2), then vrev64q_f32
+    Vec4f scale = 1 / (plus - minus);
+
+    t0 = t0 * scale;
+    t1 = t1 * scale;
+    t2 = t2 * scale;
+    Vec4f a0_0 = t0.xxyy;
+    Vec4f a0_1 = t0.zzww;
+    Vec4f b1_0 = t1.xxyy;
+    Vec4f b1_1 = t1.zzww;
+    Vec4f b2_0 = t2.xxyy;
+    Vec4f b2_1 = t2.zzww;
+    Vec4f even = { 1, -1, 1, -1 };    // the cofactors' signs of columns 0 and 2
+    Vec4f odd = { -1, 1, -1, 1 };     // and of columns 1 and 3
+
+    return (Mat4f){ (a3_1 * a0_0 - a4_0 * b1_1 + a4_1 * b2_1) * even, (a3_0 * a0_0 - a4_0 * a0_1 + a4_1 * b1_0) * odd,
+                    (a3_0 * b1_1 - a3_1 * a0_1 + a4_1 * b2_0) * even, (a3_0 * b2_1 - a3_1 * b1_0 + a4_0 * b2_0) * odd };
+}
+
+/**
+ * The reciprocal square root of a float, estimated: Neon's `frsqrte` and two Newton–Raphson steps, at most 1.9 ulp
+ * from `1 / sqrt(x)` measured under QEMU, whose `frsqrte` is the architecture's exact table.
+ *
+ * Parameters:
+ * - `x`: a positive normal float; 0 gives NaN, from 0 times the estimate's infinity, as a negative number or NaN does.
+ *
+ * Returns:
+ * - `float`: about `1 / sqrt(x)`.
+ *
+ * Cost:
+ * An `frsqrte` and two steps of an `frsqrts` and two multiplies.
+ */
+inline float rsqrtf(float x) {
+    float y = vrsqrtes_f32(x);
+
+    y = y * vrsqrtss_f32(x * y, y);
+
+    return y * vrsqrtss_f32(x * y, y);
+}
+
+/**
+ * The reciprocal square root of a double, estimated: Neon's `frsqrte` for `double` and three Newton–Raphson steps, at
+ * most 0.99 ulp from `1 / sqrt(x)` measured under QEMU.
+ *
+ * Parameters:
+ * - `x`: a positive normal double; 0 gives NaN, from 0 times the estimate's infinity, as a negative number or NaN does.
+ *
+ * Returns:
+ * - `double`: about `1 / sqrt(x)`.
+ *
+ * Cost:
+ * An `frsqrte`, two steps of an `frsqrts` and two multiplies, and a third of four multiplies or multiply-adds.
+ */
+inline double rsqrtd(double x) {
+    double y = vrsqrted_f64(x);
+
+    y = y * vrsqrtsd_f64(x * y, y);
+    y = y * vrsqrtsd_f64(x * y, y);
+
+    return y + y * (0.5 - 0.5 * x * y * y);
+}
