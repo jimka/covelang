@@ -12,4 +12,4 @@ From the driver-process-facts plan (2026-12-02), not the user's and open to chan
 
 ## Known gaps
 
-- A message describes an array type without its length (`describe_type`), so `int (*)[3]` reads `'int[] *'` and two arrays that differ only by their lengths read alike (checker-c-rules' advisory; left by the 2026-12-03 stopping rule).
+- A message spells an array whose length Cove does not compute (`SemType::untold_length`) as `[]`, as it spells one written with `[]`, so the two read alike (`describe_type`, which shows every other length, an array of arrays' in declared order, `'int[2][3]'`).
