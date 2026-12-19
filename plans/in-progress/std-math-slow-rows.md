@@ -467,3 +467,194 @@ Accuracy, maximum absolute error over 20,000,000 random angles (kernels) or the 
 [^double-rigid]: `double` is a per-type twin of every `float` declaration (plan choice of `std-math`), which is about which functions exist, not the bodies; the 4×4 inverse already differs by target. `Mat4d::inverse_rigid` in cglm's shape took 1.66 ns at the default flags and 1.58 at `x86-64-v3`, against 1.65 and 1.57 for today's `Mat3d` transpose, so the simpler choice is to leave it. The bench has no Mat4d inverse rigid row, so no contender sets a target there.
 
 [^estrin-d]: Horner's form makes each polynomial a chain of six dependent multiply-adds; Estrin's makes it three, with independent pairs. The polynomial's coefficients and fdlibm's tail terms are unchanged, but the rounding order differs, which moved the largest error over the test's angles from 0.796 to 0.804 ulp. Without this change slerp in double at the default flags measured 22.37 against glm SIMD's 22.29 ns (0.996), and rotation in double 10.16.
+
+---
+
+## Implementation Notes
+
+Branch `feature/std-math-slow-rows` from af976c54 (the tip of `feature/typedef-instance-static-calls`, whose
+`lib/std/math.cove` is fcd0f614's: 3,393 lines, 1,245 code lines, as the plan's base). No drift: every line the plan
+names held what it says.
+
+### Size
+
+`lib/std/math.cove`, after the audits' fixes: 1,310 code lines (+65, budget 1,340), 3,490 lines (+97, budget 3,508);
+150 code lines added and 85 removed in its diff (budget 200 added); nothing in `src/`.
+
+### Deviations and choices
+
+- **Put to the user (answered below): `_sincos_fast_d`'s cosine bound.** The plan expected the cosine within 1e-7
+  (the cosine polynomial's own 6.7e-8) and the sine within 1e-6. In odd quadrants the select hands the sine polynomial's result to
+  the cosine and the cosine polynomial's to the sine, so each output carries both polynomials' errors: the first run
+  failed at angle -51.48, whose cosine came from the sine polynomial, 8.4e-7 off. Chose to test both at 1e-6 and to
+  document 9.4e-7 for both (measured 9.39e-7 for each), because the information the plan's figure needs (which
+  polynomial feeds which output) does not exist apart from the quadrant; a separate bound per output would need a
+  degree-6 sine fit as good as the cosine's, which is a new polynomial and outside the plan.
+- `_sincos_fast_f` names its four `float` coefficients as locals (`s1`, `s2`, `c1`, `c2` from the `FAST_` constants)
+  so its vector literals fit a line; the plan wrote the casts inside the literals. Same code.
+- `Quatf::to_mat3`'s and `Quatd::to_mat3`'s `Cost:` texts change with `to_mat4`'s (they call it), and `slerp_fast`'s
+  relative times change with `slerp`'s: "under half of its time" for `Quatf` (0.41 to 0.46 measured), "about a
+  quarter" for `Quatd` (0.22 to 0.26), where they said a third and a fifth. The plan listed neither; both texts would
+  otherwise be wrong.
+- `docs/std/math.md`'s advice for one angle names a `Vec2f`, `(Vec2f){ angle }.sincos()`, which now takes the
+  two-lane kernel, where it named a `Vec4f`.
+- The packed select's `(q << 31) >> 31` and `(… & 2) << 30` shift into the sign bit of `int32_t` lanes. clang emits a
+  plain `shl` for vector shifts (no `nsw`, checked in its IR) and UBSan does not instrument them, so the lanes wrap as
+  the plan's measurement assumed.
+- Perspective with glibc's FMA choice turned off: the plan measured std leading glam (1.04) in `float`; this branch's
+  run read 0.997 (std 4.75 against glam 4.74 µs a pass, spreads ±0.5% and ±1.7%), level, not ahead, and 1.18 in
+  `double`. `docs/performance/limits.md` and the ssot say so, not "std leads them".
+- `_sincos_d` against `long double`, as the plan measured: 0.800 ulp at `-O2` and 0.797 at `x86-64-v3` over 5,000,000
+  angles in each of its test's ranges plus the 10,000 nearest doubles to kπ/2. The doc comments keep the user's 0.81.
+
+### Accuracy (step 9)
+
+Maximum absolute error over 20,000,000 random angles against `sin` and `cos` in `double` (`_sincos_d`: ulp against
+`sinl` and `cosl`), `-O2` / `-O2 -march=x86-64-v3`:
+
+| Function | Range | Error |
+| --- | --- | --- |
+| `_sincos_f` (sine, cosine) | [-4π, 4π] | 8.6e-8, 9.1e-8 / 7.3e-8, 7.6e-8 |
+| `_sincos_f` | [-1000, 1000] | 9.2e-8, 9.2e-8 / 7.9e-8, 7.6e-8 |
+| `_sincos_f` | [-6400, 6400] | 9.3e-8, 9.1e-8 / 7.7e-8, 7.6e-8 |
+| `_sincos2_f` | each range | equal to `_sincos_f`'s lanes in every call |
+| `_sincos_fast_f` | [-4π, 4π] | 9.9e-7, 1.0e-6 / 9.9e-7, 9.9e-7 |
+| `_sincos_fast_f` | [-6400, 6400] | 1.01e-6, 9.9e-7 / 1.0e-6, 1.0e-6 |
+| `_sincos_fast_d` | [-1000, 1000] | 9.39e-7, 9.39e-7 at both |
+| `_sincos_d` | its test's angles | 0.800 ulp / 0.797 ulp |
+| `Quatf::slerp` | 1,000 and 1,000,000 random pairs, 17 steps | 2.38e-7 at both |
+| `Quatd::slerp` | 1,000 / 1,000,000 random pairs | 3.3e-16 / 4.4e-16 at both |
+
+### Generated code (step 10)
+
+Instructions per function of a scratch file, clang 20 `-O2` / `-O2 -march=x86-64-v3` / `-O2
+--target=aarch64-linux-gnu`. No function calls a libm routine; no `float` kernel touches the stack (`inverse_rigid`'s
+three or four stack loads at x86-64 are its 64-byte argument, passed in memory); each sine select is one `vblendvps`
+at `x86-64-v3`.
+
+| Function | x86-64 | x86-64-v3 | AArch64 |
+| --- | --- | --- | --- |
+| `_sincos_f` | 59 | 32 | 63 |
+| `_sincos2_f` | 41 | 30 | 48 |
+| `_sincos_fast_f` | 52 | 29 | 54 |
+| `Mat4f::perspective` | 69 | 51 | 73 |
+| `Quatf::slerp` (with the `nlerp` path) | 133 | 100 | 129 |
+| `Quatf::to_mat4` | 41 | 29 | 36 |
+| `Quatd::to_mat4` | 65 | 34 | 48 |
+| `Mat4f::inverse_rigid` | 33 | 24 | 18 |
+
+### Benchmarks (step 11)
+
+The math rows alone, through the plan's wrapper, on 2026-12-19, alone on the machine; ns a call (a pass over 1,024
+divided by 1,024), the best contender's ratio. "Before" is `docs/performance/results.md` at af976c54 (the 2026-12-18
+run).
+
+| Work | Flags | std before | Ratio before | std after | Best contender after | Ratio after |
+| --- | --- | --- | --- | --- | --- | --- |
+| Rotation from axis and angle | default | 10.88 | 0.777 (glam) | 7.29 | glam 7.64 | 1.05 |
+| Rotation from axis and angle | v3 | 6.75 | 0.894 (DirectXMath) | 5.04 | DirectXMath 5.87 | 1.16 |
+| Perspective | default | 6.97 | 0.59 (glam) | 4.77 | glam 4.10 | 0.859 |
+| Perspective | v3 | 4.96 | 0.759 (DirectXMath) | 3.23 | DirectXMath 3.60 | 1.12 |
+| Quat slerp | default | 16.27 | 0.803 (cglm) | 10.78 | cglm 12.31 | 1.14 |
+| Quat slerp | v3 | 13.76 | 0.86 (glam) | 8.88 | glam 11.75 | 1.32 |
+| Vec4 sincos | default | 1.25 | 1.14 (DirectXMath) | 0.95 | DirectXMath 1.41 | 1.47 |
+| Vec4 sincos | v3 | 0.84 | 0.762 (DirectXMath) | 0.49 | DirectXMath 0.62 | 1.26 |
+| Vec4 sincos_fast | default | 0.93 | 1.11 (DirectXMath) | 0.87 | DirectXMath 1.03 | 1.18 |
+| Vec4 sincos_fast | v3 | 0.60 | 0.833 (DirectXMath) | 0.43 | DirectXMath 0.48 | 1.1 |
+| Quat to Mat4 | default | 2.02 | 0.914 (DirectXMath) | 1.80 | DirectXMath 1.74 | 0.963 |
+| Quat to Mat4 | v3 | 1.67 | 1 (DirectXMath) | 1.56 | DirectXMath 1.66 | 1.07 |
+| Mat4 inverse rigid | default | 2.05 | 0.878 (cglm) | 1.28 | cglm 1.80 | 1.41 |
+| Mat4 inverse rigid | v3 | 1.44 | 1.23 (cglm) | 1.04 | cglm 1.77 | 1.7 |
+| Rotation in double from axis and angle | default | 12.16 | 0.926 (glam) | 10.62 | glam 11.12 | 1.05 |
+| Rotation in double from axis and angle | v3 | 10.02 | 1.14 (glam) | 9.54 | glam 11.35 | 1.19 |
+| Perspective in double | default | 11.09 | 0.864 (glam) | 9.40 | glam 9.17 | 0.976 |
+| Perspective in double | v3 | 9.22 | 1 (glam) | 8.21 | glam 8.79 | 1.07 |
+| Quatd slerp | default | 27.86 | 0.84 (glm SIMD) | 22.50 | glm 22.79 | 1.01 |
+| Quatd slerp | v3 | 17.83 | 1.29 (glm) | 16.92 | glm 22.25 | 1.32 |
+| Quatd to Mat4d | default | 3.12 | 0.772 (glam) | 2.06 | glam 2.23 | 1.08 |
+| Quatd to Mat4d | v3 | 2.12 | 1.11 (glam) | 1.76 | glam 2.20 | 1.25 |
+| Vec4d sincos | default | 3.30 | 4.19 (glm SIMD) | 3.04 | glm 13.85 | 4.56 |
+| Vec4d sincos | v3 | 1.66 | 8.29 (glm) | 1.57 | glm 13.69 | 8.72 |
+| Vec4d sincos_fast | default | 1.42 | 9.79 (glm SIMD) | 1.29 | glm SIMD 13.36 | 10.3 |
+| Vec4d sincos_fast | v3 | 0.50 | 27.1 (glm) | 0.52 | glm 13.69 | 26.1 |
+
+Every in-scope row is at 1 or more at both flag sets except the three the user accepted as known gaps: Perspective at
+the default flags against glam, 0.859 in `float` and 0.976 in `double` (glibc's run-time FMA choice: with it turned
+off, 0.997 and 1.18), and Quat to Mat4 at the default flags against DirectXMath, 0.963 (0.961 and 0.966 in a later run
+of the default rows, with and without glibc's FMA choice, which DirectXMath does not use there).
+
+The rows near 1, re-run twice alone at the default flags: Quatd slerp read 1.01 and 1.00 against glm SIMD (1.01 in
+the full run), level with glm and at parity rather than ahead; Rotation 1.06 and 1.05 against glam; Quatd to Mat4d
+1.07 and 1.09 against glam.
+
+Rows below 1 outside the plan's scope, at their worst contender (default / `x86-64-v3`), all of the kinds the ssot's
+known gap names or within a few percent: Mat4 product 0.973 / –, Mat4 transform 0.981 / –, Mat4 inverse affine
+0.935 / –, Mat4 transpose – / 0.999, Mat4 determinant 0.699 / 0.755, Mat3 inverse 0.869 / 0.765, Quat rotate 0.986 / –,
+Vec3 normalize – / 0.501, Vec3 normalize_fast – / 0.892, Vec3 cross 0.988 / 0.969, Look-at 0.563 / 0.474, Mat4d
+transform 0.955 / 0.835, Mat4d determinant 0.59 / 0.518, Mat3d inverse 0.804 / 0.658, Quatd product 0.829 / 0.845,
+Quatd rotate 0.873 / 0.933, Vec3d normalize 0.74 / 0.385, Vec3d normalize_fast 0.923 / 0.491, Vec3d cross 0.771 / –,
+Look-at in double 0.51 / 0.471.
+
+### Audit round 1 fixes
+
+- **Doc comments on the new constants.** Invariant: every `lib/std` declaration has a doc comment, and a `//` line
+  above a group attaches only to its first declaration (`doc_comment`, `src/support/source.cpp`), so
+  `test_vscode.sh` found `SIN2_F` to `COS3_F` and `FAST_SIN2` to `FAST_COS2` without one. Each constant now takes a
+  trailing `//`, as the fdlibm constants do; the Cephes credit line stays above the group. Nothing reads the comments
+  but hover, completion and the API reference.
+- **`Vec2f`'s fast forms.** Invariant: a `_fast` form costs no more than its accurate form (decision 10). With the
+  accurate `Vec2f` forms on the two-lane kernel, the fast ones on the eight-lane `_sincos_fast_f` cost more (the
+  reviewer measured 3.43 against 3.05 ns at `-O2`). They now return `sin`, `cos` and `sincos`, which are within the
+  fast forms' documented 1.01e-6; `FloatVector`'s `sin_fast` doc comment and the guide say so, and
+  `sincos_is_sin_and_cos` checks that `Vec2f`'s fast results equal its accurate ones. The plan's step 6 kept the fast
+  forms on `_sincos_fast_f`; a two-lane fast kernel was the alternative, about 15 lines for one fewer multiply-add of
+  four lanes, so the simpler shape was taken.
+- **Perspective's `[0][0]`.** The Expected Behaviour row "`[0][0]` equals `[1][1] / aspect`" had no test; the new
+  `the_projections_scale_x_by_the_aspect` and its `double` twin check, over fields of view 0.1 to 3.1 and aspects
+  0.35 to 3.35, that `[1][1]` is `1 / tan(fov / 2)` and `[0][0]` is `[1][1] / aspect` within float or double rounding
+  (3e-7 and 1e-15 relative), and that `perspective_gl` has the same two elements.
+- **`to_mat4`'s cost text** counts what the body does: an add, three products, four adds or subtractions and 11
+  shuffles or swizzles.
+
+### Audit round 2 fixes
+
+- **`Vec2f`'s fast forms documented on themselves.** Invariant: a trait's doc comment states what holds for every
+  impl, and a fact about one impl goes in that impl function's own doc comment, which hover shows before the trait's
+  (as `impl Show for float` in `lib/std/test.cove` does). Round 1 had put the `Vec2f` clause in `FloatVector`'s
+  `sin_fast`, where `Vec3f` and `Vec4f` showed it and `cos_fast` still named a degree-6 polynomial for `Vec2f`. Each of
+  `Vec2f`'s `sin_fast`, `cos_fast` and `sincos_fast` now has a one-line doc comment naming the accurate kernel it takes,
+  and the trait's text is as before round 1. The `FAST_` constants' trailing comments name their terms, since hover
+  shows them alone, and the ssot's plan choices record the `Vec2f` choice.
+
+### After audit round 3
+
+Round 3 found that the round 2 fix left `Vec2f`'s fast forms without a `Cost:`, so they showed the trait's eight-lane
+figures (docs/conventions.md: an impl function states a `Cost:` where its cost differs). Each now has the sectioned
+layout with "As `sin`'s." (`cos`'s, `sincos`'s), as `impl Hash for String` does. This fix came after the third and last
+review round, so no reviewer has read it; it changes doc comments only.
+
+### Follow-ups after the user's answers
+
+- The final round's six advisories are fixed: the cost texts of `perspective` and `perspective_gl` (five or six
+  multiplies, a subtraction), `_sincos_f` (three multiplies, five shuffles) and `_sincos_fast_f`, and
+  `Mat4f::inverse_rigid` (three broadcasts, a multiply, two multiply-adds); `_sincos_fast_d`'s range, measured at
+  9.39e-7 up to 10^6, 9.76e-7 up to 2.7e8 and 1.03e-6 up to 10^9 at `-O2` (9.43e-7, 9.49e-7 and 9.75e-7 at `x86-64-v3`), so
+  its doc comments and the guide say 9.4e-7 up to 10^6 and within 1e-6 below about 2^28; the guide's reduction text
+  for the `double` fast forms and its fast-form row's `Vec2f` exception; the kernel test's second half widened to
+  [-6400, 6400], which the 9.3e-8 and 1.01e-6 measured there pass; and `limits.md`'s ratios, 0.385 to 0.765 in this
+  run.
+- User answers, 2026-12-19: (1) `_sincos_fast_d` keeps 9.4e-7 for both outputs on this branch; a later plan fits a
+  tighter sine so the cosine meets 1e-7 (decision 25). (2) `Vec2f`'s fast forms keep returning the accurate forms on
+  this branch; a later plan writes a two-lane fast kernel so they are faster than the accurate ones, and decision 26
+  holds until it lands. (3) The user confirmed fixing the final round's text advisories on this chain (above). The
+  post-cap `Cost:` fix of `Vec2f`'s fast forms was read by the orchestrator and is covered by this round's audit.
+- Audit round 4, one round on the follow-ups and the post-cap `Cost:` fix, found four BLOCKING, all fixed: the
+  double fast kernel's test drew angles only up to 1000, below its documented range, and now draws half up to 2^28,
+  which the 9.62e-7 measured there passes; the float fast forms' "at most 1.0e-6" was below the 1.01e-6 measured over
+  `_sincos_f`'s range, and now says 1.01e-6 in their doc comments and the guide; the guide's libm fallback sentence
+  now names the accurate `double` forms, since the fast ones have none; and `_sincos_fast_d`'s cost counts its two
+  multiplies. Of its advisories, the one-part reduction's error now reads "up to about 1.5e-16 times the angle" (half
+  an ulp of the product plus `HALF_PI_D`'s error per quadrant), its parameter says "about 2^28" as its description
+  does, the `double` fast-form test's tolerances drop from 2e-6 and 1e-5 to 1e-6, and the size above counts the
+  follow-ups' doc lines. The table row's `Vec2f` note, which repeats the paragraph under it, stays so the row reads
+  whole.
