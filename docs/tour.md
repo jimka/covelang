@@ -677,7 +677,7 @@ Vec4 s = v * 2 + h;          // lane by lane; the 2 applies to each lane
 bool same = h == v;          // one bool: every lane equal
 ```
 
-- **Matrix types:** `float<4,4>` is four columns of `float<4>`, as GLSL's `mat4`. `*` multiplies matrices and a matrix by a vector, and `v * m` is GLSL's row-vector product. `m[3]` is a column, with its swizzles, and `m[3][0]` an element; the rules are in [spec 7.17](spec/7-17-matrix-types.md).
+- **Matrix types:** `float<4,4>` is four columns of `float<4>`, as GLSL's `mat4`. `*` multiplies matrices and a matrix by a vector, and `v * m` is GLSL's row-vector product. `m[3]` is a column, with its swizzles, and `m[3][0]` an element; `std::types` names every shape, `types::Mat4f` and `types::Mat3x4f` among them; the rules are in [spec 7.17](spec/7-17-matrix-types.md).
 
 ```cove
 typedef float<4,4> Mat4;

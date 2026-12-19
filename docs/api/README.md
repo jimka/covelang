@@ -74,4 +74,5 @@ The guide is [std](../std/README.md).
 - [`std::types`](std/types.md)
 - [`std::types::floating`](std/types/floating.md)
 - [`std::types::integer`](std/types/integer.md)
+- [`std::types::matrix`](std/types/matrix.md)
 - [`std::types::vector`](std/types/vector.md)

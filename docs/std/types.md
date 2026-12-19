@@ -3,11 +3,12 @@
 [The standard library](README.md)
 
 `std::types` is the basic type names and their limits. `std::types::integer` passes on the integer types of `stdint.h`
-and `stddef.h` with their limits and those of `limits.h`, `std::types::floating` passes on `float.h`'s limits, and
-`std::types::vector` declares names for the common vector types ([spec 7.11](../spec/7-11-vector-types.md)).
-`import std::types;` brings all three, and each submodule may be imported alone. The C names are visible unqualified and
-as `types::INT32_MAX`; the vector names are `types::Vec4f`, or unqualified through a list,
-`import std::types { Vec4f };`. `int128_t` and `uint128_t` need no import
+and `stddef.h` with their limits and those of `limits.h`, `std::types::floating` passes on `float.h`'s limits,
+`std::types::vector` declares names for the common vector types ([spec 7.11](../spec/7-11-vector-types.md)), and
+`std::types::matrix` one for each matrix shape ([spec 7.17](../spec/7-17-matrix-types.md)). `import std::types;` brings
+all four, and each submodule may be imported alone. The C names are visible unqualified and as `types::INT32_MAX`; the
+vector and matrix names are `types::Vec4f` and `types::Mat4f`, or unqualified through a list,
+`import std::types { Vec4f, Mat4f };`. `int128_t` and `uint128_t` need no import
 ([spec 7.10](../spec/7-10-128-bit-integers.md)); for `inttypes.h`'s `PRId64` and its functions, import
 `std::libc::stdint`. When the importing file already binds a module named `types`, import this one under another name:
 `import std::types as basic;`.
@@ -25,7 +26,8 @@ int main() {
     io::printf("b is %g %g %g %g, and %d of its lanes are below 4\n", (double)b.x, (double)b.y, (double)b.z,
                (double)b.w, -(below.x + below.y + below.z + below.w));
 
-    io::printf("a Vec3f takes %zu bytes, a Vec32u8 %zu\n", sizeof(types::Vec3f), sizeof(types::Vec32u8));
+    io::printf("a Vec3f takes %zu bytes, a Vec32u8 %zu and a Mat3f %zu\n", sizeof(types::Vec3f),
+               sizeof(types::Vec32u8), sizeof(types::Mat3f));
 
     io::printf("int32_t reaches %d, size_t %zu, and floats near 1 are %g apart\n", INT32_MAX, SIZE_MAX,
                (double)FLT_EPSILON);
@@ -38,7 +40,7 @@ It prints:
 
 ```console
 b is 1 3 5 7, and 2 of its lanes are below 4
-a Vec3f takes 16 bytes, a Vec32u8 32
+a Vec3f takes 16 bytes, a Vec32u8 32 and a Mat3f 48
 int32_t reaches 2147483647, size_t 18446744073709551615, and floats near 1 are 1.19209e-07 apart
 ```
 
@@ -93,6 +95,33 @@ Without AVX in the C flags, the C compiler splits a 32-byte vector into two 16-b
 The names have no methods. Operators, swizzles and comparisons are the language's, and functions such as `dot` belong
 to a later `std::math`.
 
-- Cost: the modules hold no code and add no C file. The three submodules have no header of their own. When the
+## std::types::matrix
+
+| Columns × rows | `float` | Size | `double` | Size |
+| --- | --- | --- | --- | --- |
+| 2 × 2 | `Mat2f` | 16 | `Mat2d` | 32 |
+| 3 × 3 | `Mat3f` | 48 | `Mat3d` | 96 |
+| 4 × 4 | `Mat4f` | 64 | `Mat4d` | 128 |
+| 2 × 3 | `Mat2x3f` | 32 | `Mat2x3d` | 64 |
+| 2 × 4 | `Mat2x4f` | 32 | `Mat2x4d` | 64 |
+| 3 × 2 | `Mat3x2f` | 24 | `Mat3x2d` | 48 |
+| 3 × 4 | `Mat3x4f` | 48 | `Mat3x4d` | 96 |
+| 4 × 2 | `Mat4x2f` | 32 | `Mat4x2d` | 64 |
+| 4 × 3 | `Mat4x3f` | 64 | `Mat4x3d` | 128 |
+
+A name is `Mat`, the columns, then `x` and the rows when they differ, then `f` for `float` or `d` for `double`, so
+`Mat3x4f` is `float<3,4>`: 3 columns of `float<4>`, as GLSL's `mat3x4`. A square matrix has the short form only,
+`Mat2f`, not `Mat2x2f`.
+
+Typedefs are transparent ([spec 7.17](../spec/7-17-matrix-types.md)), so a name is the same type as every matrix of its
+shape: `Mat4f` is a user's own `float<4,4>`. They share impls and generic copies.
+
+A 3-row column is stored as 4 lanes, so `Mat3f` takes 48 bytes where glm's and cglm's `mat3` take 36; keep packed
+matrices in `float[3][3]` ([spec 7.17](../spec/7-17-matrix-types.md), Layout).
+
+The names have no methods. Products, columns and elements are the language's, and functions such as the identity and
+`transpose` belong to a later `std::math`.
+
+- Cost: the modules hold no code and add no C file. The four submodules have no header of their own. When the
   header cache misses, libclang reads the topics they import (`std::libc::stdint`, `stddef` and `limits`) once each, as
   [`std::libc`](libc.md) describes.

@@ -2,8 +2,8 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::types' API (docs/std/types.md): the vector names, their identities, and the integer and floating limits, all
-// through one import of std::types.
+// std::types' API (docs/std/types.md): the vector and matrix names, their identities, and the integer and floating
+// limits, all through one import of std::types.
 import std::types { Vec4f, Vec4i };
 import std::test;
 
@@ -20,6 +20,15 @@ struct Shape {
     size_t expected_size;
     size_t expected_lanes;    // lanes in storage: 4 for a 3-lane type
     char expected_kind;       // 'u' unsigned, 'i' signed, 'f' floating
+}
+
+/** A matrix name's size and alignment as compiled, the size spec 7.17 gives its shape, and its column's alignment. */
+struct Layout {
+    const char *name;
+    size_t size;
+    size_t alignment;
+    size_t expected_size;
+    size_t expected_alignment;
 }
 
 /** A vector type of the test's own, the same type as types::Vec16u8. */
@@ -167,6 +176,57 @@ typedef uint64_t<4> Ulongs4;
     types::Vec2i64 m = d < 2;
     test::equal<int64_t>(m[0], -1);
     test::equal<int64_t>(m[1], 0);
+}
+
+// Each pointer initialization compiles only when the name is its shape, columns first; the table checks the layout of
+// spec 7.17: its sizes, and a matrix aligned as its column vector, which on AArch64 is 16 also for 32-byte columns.
+[[test]] void matrix_names_have_their_shapes_and_sizes() {
+    float<2,2> *mat2f = &(types::Mat2f){};
+    float<3,3> *mat3f = &(types::Mat3f){};
+    float<4,4> *mat4f = &(types::Mat4f){};
+    float<2,3> *mat2x3f = &(types::Mat2x3f){};
+    float<2,4> *mat2x4f = &(types::Mat2x4f){};
+    float<3,2> *mat3x2f = &(types::Mat3x2f){};
+    float<3,4> *mat3x4f = &(types::Mat3x4f){};
+    float<4,2> *mat4x2f = &(types::Mat4x2f){};
+    float<4,3> *mat4x3f = &(types::Mat4x3f){};
+    double<2,2> *mat2d = &(types::Mat2d){};
+    double<3,3> *mat3d = &(types::Mat3d){};
+    double<4,4> *mat4d = &(types::Mat4d){};
+    double<2,3> *mat2x3d = &(types::Mat2x3d){};
+    double<2,4> *mat2x4d = &(types::Mat2x4d){};
+    double<3,2> *mat3x2d = &(types::Mat3x2d){};
+    double<3,4> *mat3x4d = &(types::Mat3x4d){};
+    double<4,2> *mat4x2d = &(types::Mat4x2d){};
+    double<4,3> *mat4x3d = &(types::Mat4x3d){};
+
+    Layout layouts[] = {
+        { "Mat2f", sizeof(*mat2f), alignof(typeof(*mat2f)), 16, alignof(float<2>) },
+        { "Mat3f", sizeof(*mat3f), alignof(typeof(*mat3f)), 48, alignof(float<3>) },
+        { "Mat4f", sizeof(*mat4f), alignof(typeof(*mat4f)), 64, alignof(float<4>) },
+        { "Mat2x3f", sizeof(*mat2x3f), alignof(typeof(*mat2x3f)), 32, alignof(float<3>) },
+        { "Mat2x4f", sizeof(*mat2x4f), alignof(typeof(*mat2x4f)), 32, alignof(float<4>) },
+        { "Mat3x2f", sizeof(*mat3x2f), alignof(typeof(*mat3x2f)), 24, alignof(float<2>) },
+        { "Mat3x4f", sizeof(*mat3x4f), alignof(typeof(*mat3x4f)), 48, alignof(float<4>) },
+        { "Mat4x2f", sizeof(*mat4x2f), alignof(typeof(*mat4x2f)), 32, alignof(float<2>) },
+        { "Mat4x3f", sizeof(*mat4x3f), alignof(typeof(*mat4x3f)), 64, alignof(float<3>) },
+        { "Mat2d", sizeof(*mat2d), alignof(typeof(*mat2d)), 32, alignof(double<2>) },
+        { "Mat3d", sizeof(*mat3d), alignof(typeof(*mat3d)), 96, alignof(double<3>) },
+        { "Mat4d", sizeof(*mat4d), alignof(typeof(*mat4d)), 128, alignof(double<4>) },
+        { "Mat2x3d", sizeof(*mat2x3d), alignof(typeof(*mat2x3d)), 64, alignof(double<3>) },
+        { "Mat2x4d", sizeof(*mat2x4d), alignof(typeof(*mat2x4d)), 64, alignof(double<4>) },
+        { "Mat3x2d", sizeof(*mat3x2d), alignof(typeof(*mat3x2d)), 48, alignof(double<2>) },
+        { "Mat3x4d", sizeof(*mat3x4d), alignof(typeof(*mat3x4d)), 96, alignof(double<4>) },
+        { "Mat4x2d", sizeof(*mat4x2d), alignof(typeof(*mat4x2d)), 64, alignof(double<2>) },
+        { "Mat4x3d", sizeof(*mat4x3d), alignof(typeof(*mat4x3d)), 128, alignof(double<3>) },
+    };
+
+    for (size_t i = 0; i < sizeof(layouts) / sizeof(layouts[0]); i++) {
+        Layout l = layouts[i];
+
+        test::checkf(l.size == l.expected_size && l.alignment == l.expected_alignment, "%s: %zu bytes, aligned to %zu",
+                     l.name, l.size, l.alignment);
+    }
 }
 
 // The values assume a 64-bit LP64 target, which is all Cove targets.
