@@ -292,3 +292,97 @@ These agree with the `make bench-compare` rows of plan `std-math-slow-rows`: 3.0
 [^trait-text]: With the degree-7 sine the `double` fast forms are within 6.7e-8, against 1.5e-7 for the `float` ones, so "no more accurate than the float ones" would be false. `normalize_fast` for `Vec3d` (2.6 ulp of a `double`) was already more accurate than its `float` twin, so the clause goes rather than being reworded.
 
 [^cost]: Today's `double` kernel after the reduction: `z = r · r` and `z · r` (two multiplies), two multiply-adds for the sine and three for the cosine. The new sine adds one multiply-add, `SIN3_F · z + SIN2_F`. The sine's dependent chain after `z` becomes three multiply-adds, the cosine's length, so the critical path does not grow. The cost is throughput: one 256-bit multiply-add per call with AVX2, or two multiplies and two adds on 128-bit halves at the default flags. The accurate `_sincos_d` does a compare, a three-part reduction (four multiplies, eight adds) and 14 multiply-adds. The `float` kernel's operations do not change ([^zero-slot]).
+
+---
+
+## Implementation Notes
+
+Branch `feature/sincos-fast-double-fit` from 834ae0cd, `main`'s f6856796 plus one formatter fix, not from 3090840b: that
+chain is merged to `main`, rebased, and `cove fmt` has laid `lib/std/math.cove` out again since. Recounted there, the
+base is the plan's: 1,310 code lines, 3,490 in all. No drift.
+
+### Size
+
+`lib/std/math.cove`: 1,307 code lines (−3, budget −3), 3,485 in all (−5, budget +4), 4 code lines added in its diff
+(budget 5); nothing in `src/`. `git diff 834ae0cd` takes the place of the plan's `git diff 3090840b`.
+
+### Deviations and choices
+
+- **10^9 is documented at 1.36e-7,** step 5's figure, where the plan expected 1.35e-7.
+- **The guide's sentence on the fast `double` forms.** `docs/std/math.md` said "A `double` caller gains speed from the
+  fast forms, not accuracy", the guide's form of "no more accurate than the float ones", which step 4 deletes from
+  `DoubleVector`. It now says they keep about a `float`'s accuracy, not a `double`'s. The plan did not list it.
+- **The math rows were run twice.** In the first run 22 of the 40 spreads in the two works' rows were above 2%, so the
+  whole math run was repeated; 3 of 40 were in the second (at most 2.9%), whose rows `docs/performance/results.md`
+  holds. Both runs meet step 10's conditions.
+- **The `double` fast form costs more than the plan expected:** about 9% at the default flags and 7% at `x86-64-v3` in
+  the pasted run, 8% and 12% in the first, against the 5.5% and 6.5% of the C copy. `Vec4d sincos`, whose code is
+  unchanged, read the same as in the earlier rows at the default flags and 1% to 5% slower at `x86-64-v3`, so some of
+  the `x86-64-v3` figure is the machine and the default figure is not. Step 10's conditions hold.
+
+### Accuracy (step 5)
+
+Maximum absolute error over 20,000,000 random angles per range against `sin` and `cos` in `double`, sine and cosine,
+through `Vec4d`'s and `Vec4f`'s `sincos_fast()`:
+
+| Form | Range | Before, `-O2` | `-O2` | `-O2 -march=x86-64-v3` |
+| --- | --- | --- | --- | --- |
+| `double` | [-1000, 1000] | 9.39e-7, 9.39e-7 | 6.70e-8, 6.70e-8 | 6.70e-8, 6.70e-8 |
+| `double` | [-10^6, 10^6] | 9.39e-7, 9.39e-7 | 6.70e-8, 6.70e-8 | 6.70e-8, 6.70e-8 |
+| `double` | [-2^28, 2^28] | 9.62e-7, 9.62e-7 | 8.45e-8, 8.47e-8 | 7.43e-8, 7.43e-8 |
+| `double` | [-10^9, 10^9] | 1.03e-6, 1.03e-6 | 1.34e-7, 1.36e-7 | 9.42e-8, 9.44e-8 |
+| `float` | [-4π, 4π] | 9.98e-7, 9.96e-7 | 1.41e-7, 1.45e-7 | 1.29e-7, 1.35e-7 |
+| `float` | [-6400, 6400] | 1.01e-6, 9.94e-7 | 1.46e-7, 1.46e-7 | 1.35e-7, 1.34e-7 |
+
+### Tests (step 6)
+
+With the four new tolerances and the old kernels, exactly the four tests failed, `_sincos_fast_d`'s first at angle
+-51.48, the one the plan names; with the new kernels all 96 math tests pass.
+
+### Generated code (step 11)
+
+Instructions per function, clang 20, before and after. No call and no spill; the `double` form at `-O2` loads its
+32-byte argument from the stack, as before, since the ABI passes it in memory without AVX.
+
+| Function | `-O2` | `-O2 -march=x86-64-v3` |
+| --- | --- | --- |
+| `Vec4f`'s `sincos_fast()` | 52, 52 | 29, 29 |
+| `Vec4d`'s `sincos_fast()` | 106, 112 | 44, 46 |
+
+### Benchmarks (step 10)
+
+ns an angle (a pass over 1,024 divided by 1,024), std's figure beside each contender. "Before" is
+`docs/performance/results.md` at 834ae0cd.
+
+| Work | Flags | Contender | std before | std, run 1 | std, run 2 (pasted) | Ratio before | Ratio, run 2 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Vec4 sincos | default | glm | 0.95 | 0.97 | 0.93 | 5.15 | 5.28 |
+| Vec4 sincos | default | glm SIMD | 0.95 | 0.95 | 0.95 | 5.17 | 5.17 |
+| Vec4 sincos | default | DirectXMath | 0.95 | 0.97 | 0.93 | 1.47 | 1.55 |
+| Vec4 sincos_fast | default | glm | 0.86 | 0.85 | 0.83 | 5.66 | 5.87 |
+| Vec4 sincos_fast | default | glm SIMD | 0.85 | 0.84 | 0.84 | 5.72 | 5.84 |
+| Vec4 sincos_fast | default | DirectXMath | 0.87 | 0.87 | 0.83 | 1.18 | 1.29 |
+| Vec4d sincos | default | glm | 3.04 | 3.02 | 3.05 | 4.56 | 4.56 |
+| Vec4d sincos | default | glm SIMD | 3.04 | 3.00 | 3.04 | 4.58 | 4.44 |
+| Vec4d sincos_fast | default | glm | 1.30 | 1.40 | 1.42 | 10.4 | 9.61 |
+| Vec4d sincos_fast | default | glm SIMD | 1.29 | 1.41 | 1.42 | 10.3 | 9.43 |
+| Vec4 sincos | v3 | glm | 0.49 | 0.50 | 0.49 | 9.81 | 9.94 |
+| Vec4 sincos | v3 | glm SIMD | 0.49 | 0.52 | 0.49 | 9.98 | 9.98 |
+| Vec4 sincos | v3 | DirectXMath | 0.49 | 0.51 | 0.50 | 1.26 | 1.29 |
+| Vec4 sincos_fast | v3 | glm | 0.42 | 0.45 | 0.43 | 11.3 | 11.4 |
+| Vec4 sincos_fast | v3 | glm SIMD | 0.42 | 0.44 | 0.43 | 11.4 | 11.4 |
+| Vec4 sincos_fast | v3 | DirectXMath | 0.43 | 0.45 | 0.43 | 1.1 | 1.13 |
+| Vec4d sincos | v3 | glm | 1.57 | 1.65 | 1.59 | 8.72 | 8.75 |
+| Vec4d sincos | v3 | glm SIMD | 1.56 | 1.59 | 1.59 | 8.78 | 8.46 |
+| Vec4d sincos_fast | v3 | glm | 0.52 | 0.59 | 0.56 | 26.1 | 25 |
+| Vec4d sincos_fast | v3 | glm SIMD | 0.52 | 0.57 | 0.55 | 26.3 | 24.2 |
+
+`Vec4d sincos_fast` is 2.14 times as fast as `Vec4d sincos` at the default flags and 2.84 to 2.87 times at
+`x86-64-v3`; `Vec4 sincos_fast` is faster than `Vec4 sincos` and DirectXMath's estimate at both.
+
+### Audit and tests
+
+`make test`: 701 passed, 0 failed, 0 skipped. Audit round 1 found nothing blocking and four advisory points. One was an
+unmet line of the Architecture Decisions, the fast kernels' credit above `SIN1_F`, added after the round and after the
+test run: that comment is the only change to the code since. The other three, in the
+texts, were fixed on the user's answer of 2026-12-20.
