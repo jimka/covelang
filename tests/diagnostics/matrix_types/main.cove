@@ -112,8 +112,8 @@ T *generic<T>(T *t) {
     return back;
 }
 
-/** Pointers to arrays of matrices, an array of matrices, and a qualifier deep in the chain. */
-void arrays(float<4,4> (*pa)[2], const float<4,4> **cpp) {
+/** Pointers to arrays of matrices, also of arrays, an array of matrices, and a qualifier deep in the chain. */
+void arrays(float<4,4> (*pa)[2], const float<4,4> **cpp, float<4,4> (*grid)[2][3]) {
     float<4,4> arr[2] = {};
     int *ip = pa;
     int **ipp = pa;
@@ -122,4 +122,5 @@ void arrays(float<4,4> (*pa)[2], const float<4,4> **cpp) {
     void *v = pa;
     float *fa = arr;
     int *ic = cpp;
+    float *rows = grid;
 }

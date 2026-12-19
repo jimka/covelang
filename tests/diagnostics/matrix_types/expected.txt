@@ -49,3 +49,4 @@ main.cove:119:17: error: cannot convert 'float<4,4>[2] *' to 'int * *': a matrix
 main.cove:120:30: error: cannot convert 'float<4,4>[2] *' to 'float<3,3>[2] *': a matrix converts only to and from its own type (spec 7.17)
 main.cove:123:17: error: cannot convert 'float<4,4>[2]' to 'float *': a matrix converts only to and from its own type (spec 7.17)
 main.cove:124:15: error: cannot convert 'const float<4,4> * *' to 'int *': a matrix converts only to and from its own type (spec 7.17)
+main.cove:125:19: error: cannot convert 'float<4,4>[2][3] *' to 'float *': a matrix converts only to and from its own type (spec 7.17)

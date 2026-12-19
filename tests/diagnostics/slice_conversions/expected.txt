@@ -88,4 +88,6 @@ main.cove:182:23: note: an array or slice converts only to a slice of its own el
 main.cove:188:28: error: cannot convert 'int[4]' to 'struct Slice<long>': a structure or union converts only to and from a compatible structure or union (C23 6.5.17.2)
 main.cove:188:28: note: an array or slice converts only to a slice of its own element type, to which qualifiers such as 'const' may be added, but not 'atomic' (spec 7.14)
 main.cove:189:17: error: cannot convert 'int' to 'struct Pair': a structure or union converts only to and from a compatible structure or union (C23 6.5.17.2)
+main.cove:195:25: error: cannot convert 'int[2][3]' to 'struct Slice<long>': a structure or union converts only to and from a compatible structure or union (C23 6.5.17.2)
+main.cove:195:25: note: an array or slice converts only to a slice of its own element type, to which qualifiers such as 'const' may be added, but not 'atomic' (spec 7.14)
 main.cove:139:5: error: 'Nope' is not a declared type (spec 2.4)
