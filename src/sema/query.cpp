@@ -13,6 +13,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <sstream>
 #include <string_view>
@@ -23,8 +24,8 @@
 #include "support/source.h"
 
 // The answers of `cove query` (docs/build/queries.md), read from the text of `cove check --index` of each build: its
-// records, its function `block` lines, its `implements`, `impl` and `span` lines. The group of a trait's function,
-// the calls of a function and the impls of a trait follow the rules of the VS Code extension's navigation
+// records, its function `block` lines, its `implements`, `impl`, `alias` and `span` lines. The group of a trait's
+// function, the calls of a function and the impls of a trait follow the rules of the VS Code extension's navigation
 // (editors/vscode/index.js `related`, navigation.js `incoming`, `outgoing` and `implementation`).
 
 namespace cove {
@@ -36,14 +37,15 @@ namespace fs = std::filesystem;
 /**
  * The fields of each kind of index line a query reads (docs/build/editor-index.md, The editor index): a record's
  * twelve, ending in its access and container; a `block`'s and an `implements`' seven; a `span`'s nine, ending in two
- * columns; an `impl`'s ten, ending in its type's declaration; a `cdoc`'s ten; a `doc`'s and a `designates`' eight, the
- * latter a macro's use, the function it designates there and its name; a `partial`'s, a `callable`'s and a `cdecl`'s
- * four; a `scope`'s and a `module`'s three; a `header`'s two.
+ * columns; an `impl`'s ten, ending in its type's declaration; an `alias`'s eight, ending in the impl as a typedef
+ * spells it; a `cdoc`'s ten; a `doc`'s and a `designates`' eight, the latter a macro's use, the function it designates
+ * there and its name; a `partial`'s, a `callable`'s and a `cdecl`'s four; a `scope`'s and a `module`'s three; a
+ * `header`'s two.
  */
 const std::map<std::string, size_t> FIELDS = {
     {"top", 12},    {"decl", 12},    {"use", 12},  {"block", 7}, {"span", 9},  {"impl", 10},   {"implements", 7},
     {"partial", 4}, {"callable", 4}, {"scope", 3}, {"doc", 8},   {"cdoc", 10}, {"cdecl", 4},   {"module", 3},
-    {"header", 2},  {"designates", 8}};
+    {"header", 2},  {"designates", 8}, {"alias", 8}};
 
 /**
  * The source lines `show` prints of one declaration: about one screen, which keeps an answer under about 1,000 tokens;
@@ -94,6 +96,8 @@ struct Index {
     std::vector<Block> functions;
     std::map<Place, Place> implements;          // impl function -> trait function
     std::set<std::pair<Place, Place>> impls;    // impl head, its trait (an empty file for an inherent impl)
+    std::multimap<Place, std::pair<Place, std::string>> aliases;  // an impl head or function -> a typedef of its
+                                                                   // type's place, and the impl as it spells it
     std::map<Place, Span> spans;                // a declaration's name -> its lines
     std::set<Place> partial;                    // the name of each function whose body did not parse
     std::set<Place> callable;                   // each value a use names that can be called by its type
@@ -190,6 +194,8 @@ Index parse_index(const std::string &text) {
             index.implements.emplace(place_of(f, 1), place_of(f, 4));
         } else if (head == "impl") {
             index.impls.emplace(place_of(f, 1), place_of(f, 4));
+        } else if (head == "alias") {
+            index.aliases.emplace(place_of(f, 1), std::pair{place_of(f, 4), f[7]});
         } else if (head == "span") {
             Span &span = index.spans[place_of(f, 1)];
             parse_number(f[4], span.first);
@@ -455,28 +461,34 @@ private:
     }
 
     /**
-     * A record's name after its container, without type arguments, and `::`, as `Point::Area::area`; for one standing
-     * for a C member found by a use, its key, as `struct tm.tm_year` (c_doc_keys).
+     * A record's name after its container and `::`, as `Point::Area::area` or `float<3>::sum`; for one standing for a C
+     * member found by a use, its key, as `struct tm.tm_year` (c_doc_keys).
      */
     std::string qualified(const Record &r) {
         if (r.use != nullptr && r.kind == "property") {
             return r.use->container + '.' + name(r);
         }
 
-        std::string scope = r.container.substr(0, r.container.find('<'));
-
-        return scope.empty() ? name(r) : scope + "::" + name(r);
+        return r.container.empty() ? name(r) : r.container + "::" + name(r);
     }
 
     /**
      * Whether a subject, `name` or `Q::…::name`, ends the record's scope path: its module's name (a `module` line),
-     * then its container, then its name.
+     * then its container, or that container as a typedef of its type spells it (an `alias` line), then its name.
      */
     bool named(const Record &r, const std::string &subject) {
         auto module = _index.module_names.find(r.at.file);
         std::string path = module != _index.module_names.end() ? "::" + module->second : "";
+        std::vector<std::string> scopes = {qualified(r)};
+        auto [from, to] = _index.aliases.equal_range(r.at);
 
-        return (path + "::" + qualified(r)).ends_with("::" + subject);
+        for (const auto &alias : std::ranges::subrange(from, to) | std::views::values) {
+            scopes.push_back(alias.second + "::" + name(r));
+        }
+
+        return std::ranges::any_of(scopes, [&](const std::string &scope) {
+            return (path + "::" + scope).ends_with("::" + subject);
+        });
     }
 
     /** A declaration's lines (span_of), its first to its signature's last. */
@@ -928,7 +940,10 @@ private:
         }
     }
 
-    /** `impls`: the heads of the impls of a trait or on a type, else the impl functions defining a trait's function. */
+    /**
+     * `impls`: the heads of the impls of a trait or on a type, a typedef's through its `alias` lines however their
+     * heads name the type, else the impl functions defining a trait's function.
+     */
     void impls(const std::vector<Record> &subjects) {
         std::set<Place> keys;
         bool heads = false;
@@ -940,7 +955,10 @@ private:
 
         // Both are sorted by their first place, the head or the impl function.
         for (const auto &[head, trait] : _index.impls) {
-            if (keys.contains(trait) || keys.contains(record(head).target)) {
+            auto [from, to] = _index.aliases.equal_range(head);
+            bool aliased = std::any_of(from, to, [&](const auto &alias) { return keys.contains(alias.second.first); });
+
+            if (keys.contains(trait) || keys.contains(record(head).target) || aliased) {
                 _out << format(head) << ": " << declaration(head) << '\n';
                 heads = true;
             }

@@ -15,6 +15,7 @@ The subject is a name or a place:
 |---|---|
 | `twice` | every declaration called `twice` at file scope, a function by its first declaration, every impl function, trait function and field of that name, and the C declarations and macros of that name the program uses, each in its name space of C, so a member of each struct or union, a tag and any other name that one macro call declares at one place are subjects of their own |
 | `geo::twice`, `Point::sum` | those whose scope path ends in `geo` or `Point`: the module's name, as its `module` line gives it, `geo` for `source/geo.cove` and `std::io` for std's `io`, then the container the index gives: the impl, `Point::Area` for `impl Area for Point`, the trait of a trait's function, `Area`, or the struct or union a field belongs to |
+| `Vec3f::sum`, `float<3>::sum`, `size_t::lanes` | a function of an impl on the type a typedef names, Cove's or a header's, however the impl's head names the type, as `T::f` names one in code ([spec 3.4](../spec/3-impl-blocks-and-traits.md#34-calls)), or of an impl on the type spelled as the answers spell it, as `float<4,4>`, `unsigned long`, `char *` or `struct Pair<int>`; the module before it is the function's, as for a struct, so `geometry::Vec3f::sum` names a `sum` of an impl in module `geometry` |
 | `source/main.cove:10:27` | what the name at line 10, column 27 (in bytes) of that file is declared as |
 | `source/main.cove:10` | the first declaration on line 10, else its first name |
 
@@ -22,12 +23,12 @@ A local is found by its place only, and so is a C declaration with a qualifier. 
 
 | Kind | Answer |
 |---|---|
-| `def` | a declaration line for each declaration the subject names: its place, its kind as the index gives it, its name after its container, a C member's after its struct's or union's name, as `struct tm.tm_year`, and its lines from its first to its signature's last, as the index's `span` line gives them, on one line, the last cut where its doc comment, the `doc` line's, starts; other comments stay as written |
+| `def` | a declaration line for each declaration the subject names: its place, its kind as the index gives it, its name after its container, an impl's container being the type it is on as cove's messages spell it, `float<3>::sum` for `sum` in `impl Vec3f` with `typedef float<3> Vec3f;`, a C member's after its struct's or union's name, as `struct tm.tm_year`, and its lines from its first to its signature's last, as the index's `span` line gives them, on one line, the last cut where its doc comment, the `doc` line's, starts; other comments stay as written |
 | `show` | for each, its declaration line, then its doc comment, as its `doc` line places it, and its lines, at most 50: a function's definition, also of a function declared before it, else the declaration's lines; for a function of a trait impl, then ``From `Area::area` (source/geo.cove:11:9):`` and its trait function's doc comment, when that has one; for a C declaration, then ``Documented for `twice` (source/kit.cove:3):`` and the lines of the comment of the doc statement that documents the name the subject spells, in its name space of C, as hover shows it, headed by every name that comment documents at the declaration's place, each by its key in C's name spaces, as `struct tm.tm_year` for a member, whatever names its struct, as one place may declare several ([spec 2.8](../spec/2-modules.md#28-documenting-c-names)) |
 | `refs` | each use of it, with the function it is in: what a change of it can break; of a C declaration, the uses of its own name in its name space, not those of other names the same place declares |
 | `callers` | each function that uses it as a function, with the lines of its calls, of its calls through a trait, of its address taken and of a macro call that names it, each a line of its own; such uses outside every function under their file; of a C declaration, as for `refs`, only uses of its own name, and the uses of an object-like macro whose value is the function, as `cb(1)` is a call of `real` after `#define cb real`, a read of it its address taken |
 | `callees` | for each, the functions and methods its body calls, also through an object-like macro whose value is one, as `callers` says, the pointers and other macros it calls, with the lines of those calls, and what can be called, a function, a method or a value of a `callable` line, whose address it takes, that it passes to a macro or whose value it reads, as `callers` words them |
-| `impls` | the impls of a trait or on a type, or the impl functions that define a trait's function |
+| `impls` | the impls of a trait or on a type, on the type a typedef names however their heads name it, or the impl functions that define a trait's function |
 | `outline` | the declarations of the file the subject names |
 
 A file is judged by what a build read: a module's file or a header, `tool` too for a script without `.cove`, and a declaration is a C one where a `cdecl` line marks it. A trait's function stands for the functions of its impls: `refs` and `callers` of it include theirs, and `callers` of an impl's function include the calls through the trait, which may reach it. For a project whose `source/geo.cove` declares `struct Point` and `struct Square`, a trait `Area` with a function `area`, `impl Point` with a method `sum`, `impl Area for Point`, `impl Area for Square` and, at its end, `twice`, and whose `source/main.cove` imports `Point`, `Square` and `twice` from it:
@@ -95,6 +96,16 @@ source/main.cove:3:5: function total: int total(const Point *p)
 source/main.cove:7:5: function main: int main()
 ```
 
+For a module `linear` with `typedef float<3> Vec3f;` and a module `geometry` with `impl float<3>`, whose method is `sum`, and `impl Zero for Vec3f`:
+
+```console
+$ cove query def Vec3f::sum
+source/geometry.cove:9:11: method float<3>::sum: float sum() const
+$ cove query impls Vec3f
+source/geometry.cove:8:1: impl float<3>
+source/geometry.cove:14:15: impl Zero for Vec3f
+```
+
 What an answer cannot follow, it says. For a function `twice` whose address `main` takes, and which a file-scope `int (*g)(int) = twice;` takes too, and a `main` that calls a pointer `fp` and a macro `CALL` of a header `call.h`:
 
 ```text
@@ -115,7 +126,7 @@ A function passed to a macro counts as its expansion uses it, as libclang reads 
 
 A kind with nothing to answer prints `(none)`. The exit status is 0 for an answer, 1 for a subject that names nothing (`cove: error: no declaration named 'twise' (a local is found by its place, FILE:LINE:COL)`) or for checks that stopped before name resolution, which print no index and show the errors that stopped them as `cove check` does, a missing entry file or malformed `--unsaved` text among them, and 2 for a command line it rejects.
 
-Limits: a qualifier matches the end of the scope path, so `Area::area` names both the trait's function and the impls' functions that define it; a function body with a syntax error, which the index leaves out, has no calls or uses, which the note after the answer says.
+Limits: a qualifier matches the end of the scope path, so `Area::area` names both the trait's function and the impls' functions that define it; a type is no subject alone, so `impls` takes a typedef of a built-in, pointer, vector or matrix type, not `float<3>`; a function body with a syntax error, which the index leaves out, has no calls or uses, which the note after the answer says.
 
 ## For AI agents
 
