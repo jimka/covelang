@@ -1718,12 +1718,17 @@ impl Quatf {
 
         // acos(c) = sqrt(1 - c) P7(c), Abramowitz and Stegun 4.4.46 (DirectXMath's XMScalarACos), in double; c is in
         // [0, 1) here, so it needs no clamp and no branch for a negative c.
-        double cd = c;
-        Vec2d roots = __builtin_elementwise_sqrt((Vec2d){ 1 - cd, (1 - cd) * (1 + cd) });
-        double c2 = cd * cd;
+        // The vector conversion writes its whole register, where a scalar one keeps the upper lane and so, in a loop,
+        // can wait for the last call's result.
+        Vec2d x = __builtin_convertvector((Vec2f){ c, c }, Vec2d);
+        Vec2d x2 = x * x;
+        Vec2d roots = __builtin_elementwise_sqrt((1 - x) * (Vec2d){ 1, 1 + x.x });
 
-        double p = ((-0.0012624911 * cd + 0.0066700901) * c2 + (-0.0170881256 * cd + 0.0308918810)) * (c2 * c2) +
-                   ((-0.0501743046 * cd + 0.0889789874) * c2 + (-0.2145988016 * cd + 1.5707963050));
+        // P7's halves: the terms from c⁴ in lane 0, and those below in lane 1.
+        Vec2d halves = ((Vec2d){ -0.0012624911, -0.0501743046 } * x + (Vec2d){ 0.0066700901, 0.0889789874 }) * x2 +
+                       ((Vec2d){ -0.0170881256, -0.2145988016 } * x + (Vec2d){ 0.0308918810, 1.5707963050 });
+
+        double p = halves.x * (x2.x * x2.x) + halves.y;
 
         float angle = (float)(p * roots.x);
         float inv = (float)(1 / roots.y);    // 1 / sin(angle)
