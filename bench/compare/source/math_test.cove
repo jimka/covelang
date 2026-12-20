@@ -3,9 +3,10 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 // std::math against cglm (C), glm in its default and its SIMD configuration (C++), DirectXMath (C++, float only) and
-// glam (Rust): products, inverses, quaternions, vectors, camera matrices and lane-wise sine and cosine, each over 1,024
-// inputs in float and in double (docs/performance.md). Each loop writes its last iteration's outputs to math_out or
-// math_out_d, which the same-answer test compares within a tolerance, since the libraries round differently.
+// glam (Rust): products, inverses, quaternions, vectors, camera matrices, lane-wise sine and cosine, and the
+// whole-array functions, each over 1,024 inputs in float and in double (docs/performance.md). Each loop writes its last
+// iteration's outputs to math_out or math_out_d, which the same-answer test compares within a tolerance, since the
+// libraries round differently.
 import harness;
 import foreign;
 import c "cglm/types.h" pkg "cglm";    // cglm's headers, each for the names it declares (spec 2.4)
@@ -18,6 +19,7 @@ import c "cglm/quat.h";
 import c "cglm/clipspace/view_rh.h";
 import c "cglm/clipspace/persp_rh_zo.h";    // cglm.h leaves it out unless its clip-space choice is RH_ZO
 import std::math { Vec3f, Vec4f, Vec3d, Vec4d, Mat3f, Mat4f, Mat3d, Mat4d, Quatf, Quatd };
+import std::slice { Slice };
 import std::bench;
 import std::test;
 import std::types;
@@ -50,6 +52,8 @@ static void keep_math(const Inputs *in) {
     bench::keep(in.points_d);
     bench::keep(in.angles);
     bench::keep(in.angles_d);
+    bench::keep(in.packed_points);
+    bench::keep(in.packed_points_d);
 }
 
 // std's float loops: n passes over the math_count inputs, the outputs those of the last pass.
@@ -352,6 +356,110 @@ static void std_sincos_fast(Inputs *in, size_t n) {
             out[k] = s;
             out[in.math_count / 4 + k] = c;
         }
+    }
+
+    in.result = in.math_count;
+}
+
+// std's float loops of the whole-array works, each one call a pass.
+
+static void std_vec3_normalize_all(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        Slice<const Vec3f> p = { (const Vec3f *)in.points, in.math_count };
+        Slice<Vec3f> out = { (Vec3f *)in.math_out, in.math_count };
+
+        Vec3f::normalize_all(p, out);
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_vec3_normalize_all_fast(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        Slice<const Vec3f> p = { (const Vec3f *)in.points, in.math_count };
+        Slice<Vec3f> out = { (Vec3f *)in.math_out, in.math_count };
+
+        Vec3f::normalize_all_fast(p, out);
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_vec3_length_all(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        Slice<const Vec3f> p = { (const Vec3f *)in.points, in.math_count };
+        Slice<float> out = { in.math_out, in.math_count };
+
+        Vec3f::length_all(p, out);
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_mat4_transform_points(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Mat4f *m = (const Mat4f *)in.affine;
+        Slice<const Vec3f> p = { (const Vec3f *)in.points, in.math_count };
+        Slice<Vec3f> out = { (Vec3f *)in.math_out, in.math_count };
+
+        m.transform_points(p, out);
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_mat3_transform_all(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Mat4f *m = (const Mat4f *)in.affine;
+        Mat3f r = { (*m)[0].xyz, (*m)[1].xyz, (*m)[2].xyz };
+        Slice<const Vec3f> p = { (const Vec3f *)in.points, in.math_count };
+        Slice<Vec3f> out = { (Vec3f *)in.math_out, in.math_count };
+
+        r.transform_all(p, out);
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_mat4_transform_all(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Mat4f *m = (const Mat4f *)in.matrices;
+        Slice<const Vec4f> p = { (const Vec4f *)in.points, in.math_count };
+        Slice<Vec4f> out = { (Vec4f *)in.math_out, in.math_count };
+
+        m.transform_all(p, out);
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_mat4_transform_matrices(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Mat4f *m = (const Mat4f *)in.matrices;
+        Slice<const Mat4f> a = { (const Mat4f *)in.affine, in.math_count };
+        Slice<Mat4f> out = { (Mat4f *)in.math_out, in.math_count };
+
+        m.transform_matrices(a, out);
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_mat4_affine_all(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        Slice<const Vec3f> p = { (const Vec3f *)in.points, in.math_count };
+        Slice<const Quatf> q = { (const Quatf *)in.quats, in.math_count };
+        Slice<Mat4f> out = { (Mat4f *)in.math_out, in.math_count };
+
+        Mat4f::affine_all(p, q, p, out);
     }
 
     in.result = in.math_count;
@@ -662,6 +770,110 @@ static void std_sincos_fast_d(Inputs *in, size_t n) {
     in.result = in.math_count;
 }
 
+// std's double loops of the whole-array works.
+
+static void std_vec3_normalize_all_d(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        Slice<const Vec3d> p = { (const Vec3d *)in.points_d, in.math_count };
+        Slice<Vec3d> out = { (Vec3d *)in.math_out_d, in.math_count };
+
+        Vec3d::normalize_all(p, out);
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_vec3_normalize_all_fast_d(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        Slice<const Vec3d> p = { (const Vec3d *)in.points_d, in.math_count };
+        Slice<Vec3d> out = { (Vec3d *)in.math_out_d, in.math_count };
+
+        Vec3d::normalize_all_fast(p, out);
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_vec3_length_all_d(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        Slice<const Vec3d> p = { (const Vec3d *)in.points_d, in.math_count };
+        Slice<double> out = { in.math_out_d, in.math_count };
+
+        Vec3d::length_all(p, out);
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_mat4_transform_points_d(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Mat4d *m = (const Mat4d *)in.affine_d;
+        Slice<const Vec3d> p = { (const Vec3d *)in.points_d, in.math_count };
+        Slice<Vec3d> out = { (Vec3d *)in.math_out_d, in.math_count };
+
+        m.transform_points(p, out);
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_mat3_transform_all_d(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Mat4d *m = (const Mat4d *)in.affine_d;
+        Mat3d r = { (*m)[0].xyz, (*m)[1].xyz, (*m)[2].xyz };
+        Slice<const Vec3d> p = { (const Vec3d *)in.points_d, in.math_count };
+        Slice<Vec3d> out = { (Vec3d *)in.math_out_d, in.math_count };
+
+        r.transform_all(p, out);
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_mat4_transform_all_d(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Mat4d *m = (const Mat4d *)in.matrices_d;
+        Slice<const Vec4d> p = { (const Vec4d *)in.points_d, in.math_count };
+        Slice<Vec4d> out = { (Vec4d *)in.math_out_d, in.math_count };
+
+        m.transform_all(p, out);
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_mat4_transform_matrices_d(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        const Mat4d *m = (const Mat4d *)in.matrices_d;
+        Slice<const Mat4d> a = { (const Mat4d *)in.affine_d, in.math_count };
+        Slice<Mat4d> out = { (Mat4d *)in.math_out_d, in.math_count };
+
+        m.transform_matrices(a, out);
+    }
+
+    in.result = in.math_count;
+}
+
+static void std_mat4_affine_all_d(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        Slice<const Vec3d> p = { (const Vec3d *)in.points_d, in.math_count };
+        Slice<const Quatd> q = { (const Quatd *)in.quats_d, in.math_count };
+        Slice<Mat4d> out = { (Mat4d *)in.math_out_d, in.math_count };
+
+        Mat4d::affine_all(p, q, p, out);
+    }
+
+    in.result = in.math_count;
+}
+
 // cglm's loops, float only, compiled with the run's flags as std is. cglm takes its matrices and vectors as arrays,
 // written to through their pointers, so the inputs are passed without const.
 
@@ -896,19 +1108,133 @@ static void cglm_perspective(Inputs *in, size_t n) {
     in.result = in.math_count;
 }
 
+// cglm's loops of the whole-array works, over arrays of its own vec3, with the matrix copied to a local first.
+
+static void cglm_vec3_normalize_all(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        vec3 *p = (vec3 *)in.packed_points;
+        vec3 *out = (vec3 *)in.math_out;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            glm_vec3_normalize_to(p[k], out[k]);
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void cglm_vec3_length_all(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        vec3 *p = (vec3 *)in.packed_points;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            in.math_out[k] = glm_vec3_norm(p[k]);
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void cglm_mat4_transform_points(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        vec3 *p = (vec3 *)in.packed_points;
+        vec3 *out = (vec3 *)in.math_out;
+        mat4 m;
+        glm_mat4_copy((vec4 *)in.affine, m);
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            glm_mat4_mulv3(m, p[k], 1, out[k]);
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void cglm_mat3_transform_all(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        vec3 *p = (vec3 *)in.packed_points;
+        vec3 *out = (vec3 *)in.math_out;
+        mat3 m;
+        glm_mat4_pick3((vec4 *)in.affine, m);
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            glm_mat3_mulv(m, p[k], out[k]);
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void cglm_mat4_transform_all(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        vec4 *p = (vec4 *)in.points;
+        vec4 *out = (vec4 *)in.math_out;
+        mat4 m;
+        glm_mat4_copy((vec4 *)in.matrices, m);
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            glm_mat4_mulv(m, p[k], out[k]);
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void cglm_mat4_transform_matrices(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        vec4 *a = (vec4 *)in.affine;
+        vec4 *out = (vec4 *)in.math_out;
+        mat4 m;
+        glm_mat4_copy((vec4 *)in.matrices, m);
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            glm_mat4_mul(m, a + 4 * k, out + 4 * k);
+        }
+    }
+
+    in.result = in.math_count;
+}
+
+static void cglm_mat4_affine_all(Inputs *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        keep_math(in);
+        vec4 *q = (vec4 *)in.quats;
+        vec3 *p = (vec3 *)in.packed_points;
+        vec4 *out = (vec4 *)in.math_out;
+
+        for (size_t k = 0; k < in.math_count; k++) {
+            glm_quat_mat4(q[k], out + 4 * k);
+            glm_scale(out + 4 * k, p[k]);
+            glm_vec3_copy(p[k], out[4 * k + 3]);
+        }
+    }
+
+    in.result = in.math_count;
+}
+
 // The works, each with its contenders, for the benchmarks and the same-answer test.
 
-/** A contender of a work: its name in the tables and its loop. */
+/**
+ * A contender of a work: its name in the tables, its loop, and the elements from one of its output items to the next,
+ * 0 meaning the work's.
+ */
 struct Contender {
     const char *name;
     Loop loop;
+    size_t stride;
 }
 
 /**
  * A work: its row name, std's loop, the contenders (the list ends at a null name), and how to compare their outputs:
- * the outputs' items, the elements of each item and how many of them are compared (a 3-vector fills three of four),
- * the element type, the relative tolerance, and whether an item may come negated: a quaternion and its negation are
- * the same rotation, and cglm's slerp returns either.
+ * the outputs' items, the elements from one of std's items to the next and how many of them are compared (a 3-vector
+ * fills three of four), the element type, the relative tolerance, and whether an item may come negated: a quaternion
+ * and its negation are the same rotation, and cglm's slerp returns either.
  */
 struct Work {
     const char *name;
@@ -928,6 +1254,8 @@ static constexpr char GLM[] = "glm (C++)";
 static constexpr char GLM_SIMD[] = "glm SIMD (C++)";
 static constexpr char DIRECTX[] = "DirectXMath (C++)";
 static constexpr char GLAM[] = "glam (Rust)";
+static constexpr char GLAM_VEC3[] = "glam Vec3 (Rust)";
+static constexpr char GLAM_VEC3A[] = "glam Vec3A (Rust)";
 
 /** The relative tolerances of the same-answer test: libraries that round differently, and the estimates. */
 static constexpr double FLOAT_TOLERANCE = 1e-5;
@@ -941,7 +1269,7 @@ enum : size_t {
     SINCOS_ITEMS = 2048,    // a sine and a cosine per angle
 };
 
-/** Every work, in the tables' order: float, then double. */
+/** Every work, in the tables' order: float, then double, then the whole-array works, float first again. */
 static Work works[] = {
     { "Mat4 product 1,024 pairs", std_mat4_product,
       { { CGLM, cglm_mat4_product }, { GLM, cxx_math_glm_mat4_product }, { GLM_SIMD, cxx_math_glm_simd_mat4_product },
@@ -1104,6 +1432,78 @@ static Work works[] = {
     { "Vec4d sincos_fast 1,024", std_sincos_fast_d,
       { { GLM, cxx_math_glm_sincos_d }, { GLM_SIMD, cxx_math_glm_simd_sincos_d } },
       SINCOS_ITEMS, 1, 1, true, SINCOS_TOLERANCE },
+    { "Vec3 normalize_all 1,024", std_vec3_normalize_all,
+      { { CGLM, cglm_vec3_normalize_all, 3 }, { GLM, cxx_math_glm_vec3_normalize_all, 3 },
+        { GLM_SIMD, cxx_math_glm_simd_vec3_normalize_all }, { DIRECTX, cxx_math_dxm_vec3_normalize },
+        { GLAM_VEC3, rust_math_vec3_normalize_all, 3 }, { GLAM_VEC3A, rust_math_vec3a_normalize_all } },
+      ITEMS, 4, 3, false, FLOAT_TOLERANCE },
+    { "Vec3 normalize_all_fast 1,024", std_vec3_normalize_all_fast,
+      { { CGLM, cglm_vec3_normalize_all, 3 }, { GLM, cxx_math_glm_vec3_normalize_all, 3 },
+        { GLM_SIMD, cxx_math_glm_simd_vec3_normalize_all }, { DIRECTX, cxx_math_dxm_vec3_normalize },
+        { GLAM_VEC3, rust_math_vec3_normalize_all, 3 }, { GLAM_VEC3A, rust_math_vec3a_normalize_all } },
+      ITEMS, 4, 3, false, FLOAT_TOLERANCE },
+    { "Vec3 length_all 1,024", std_vec3_length_all,
+      { { CGLM, cglm_vec3_length_all }, { GLM, cxx_math_glm_vec3_length_all },
+        { GLM_SIMD, cxx_math_glm_simd_vec3_length_all }, { DIRECTX, cxx_math_dxm_vec3_length_all },
+        { GLAM_VEC3, rust_math_vec3_length_all }, { GLAM_VEC3A, rust_math_vec3a_length_all } },
+      ITEMS, 1, 1, false, FLOAT_TOLERANCE },
+    { "Mat4 transform_points 1,024", std_mat4_transform_points,
+      { { CGLM, cglm_mat4_transform_points, 3 }, { GLM, cxx_math_glm_mat4_transform_points, 3 },
+        { GLM_SIMD, cxx_math_glm_simd_mat4_transform_points }, { DIRECTX, cxx_math_dxm_mat4_transform_points },
+        { GLAM_VEC3, rust_math_vec3_transform_point, 3 }, { GLAM_VEC3A, rust_math_vec3a_transform_point } },
+      ITEMS, 4, 3, false, FLOAT_TOLERANCE },
+    { "Mat3 transform_all 1,024", std_mat3_transform_all,
+      { { CGLM, cglm_mat3_transform_all, 3 }, { GLM, cxx_math_glm_mat3_transform_all, 3 },
+        { GLM_SIMD, cxx_math_glm_simd_mat3_transform_all }, { DIRECTX, cxx_math_dxm_mat3_transform_all, 3 },
+        { GLAM_VEC3, rust_math_vec3_transform_all, 3 }, { GLAM_VEC3A, rust_math_vec3a_transform_all } },
+      ITEMS, 4, 3, false, FLOAT_TOLERANCE },
+    { "Mat4 transform_all 1,024", std_mat4_transform_all,
+      { { CGLM, cglm_mat4_transform_all }, { GLM, cxx_math_glm_mat4_transform_all },
+        { GLM_SIMD, cxx_math_glm_simd_mat4_transform_all }, { DIRECTX, cxx_math_dxm_mat4_transform_all },
+        { GLAM, rust_math_mat4_transform_all } },
+      ITEMS, 4, 4, false, FLOAT_TOLERANCE },
+    { "Mat4 transform_matrices 1,024", std_mat4_transform_matrices,
+      { { CGLM, cglm_mat4_transform_matrices }, { GLM, cxx_math_glm_mat4_transform_matrices },
+        { GLM_SIMD, cxx_math_glm_simd_mat4_transform_matrices }, { DIRECTX, cxx_math_dxm_mat4_transform_matrices },
+        { GLAM, rust_math_mat4_transform_matrices } },
+      ITEMS, 16, 16, false, FLOAT_TOLERANCE },
+    { "Mat4 affine_all 1,024", std_mat4_affine_all,
+      { { CGLM, cglm_mat4_affine_all }, { GLM, cxx_math_glm_mat4_affine_all },
+        { GLM_SIMD, cxx_math_glm_simd_mat4_affine_all }, { DIRECTX, cxx_math_dxm_mat4_affine_all },
+        { GLAM, rust_math_mat4_affine_all } },
+      ITEMS, 16, 16, false, FLOAT_TOLERANCE },
+    { "Vec3d normalize_all 1,024", std_vec3_normalize_all_d,
+      { { GLM, cxx_math_glm_vec3_normalize_all_d, 3 }, { GLM_SIMD, cxx_math_glm_simd_vec3_normalize_all_d },
+        { GLAM_VEC3, rust_math_vec3_normalize_all_d, 3 } },
+      ITEMS, 4, 3, true, DOUBLE_TOLERANCE },
+    { "Vec3d normalize_all_fast 1,024", std_vec3_normalize_all_fast_d,
+      { { GLM, cxx_math_glm_vec3_normalize_all_d, 3 }, { GLM_SIMD, cxx_math_glm_simd_vec3_normalize_all_d },
+        { GLAM_VEC3, rust_math_vec3_normalize_all_d, 3 } },
+      ITEMS, 4, 3, true, DOUBLE_TOLERANCE },
+    { "Vec3d length_all 1,024", std_vec3_length_all_d,
+      { { GLM, cxx_math_glm_vec3_length_all_d }, { GLM_SIMD, cxx_math_glm_simd_vec3_length_all_d },
+        { GLAM_VEC3, rust_math_vec3_length_all_d } },
+      ITEMS, 1, 1, true, DOUBLE_TOLERANCE },
+    { "Mat4d transform_points 1,024", std_mat4_transform_points_d,
+      { { GLM, cxx_math_glm_mat4_transform_points_d, 3 }, { GLM_SIMD, cxx_math_glm_simd_mat4_transform_points_d },
+        { GLAM_VEC3, rust_math_vec3_transform_point_d, 3 } },
+      ITEMS, 4, 3, true, DOUBLE_TOLERANCE },
+    { "Mat3d transform_all 1,024", std_mat3_transform_all_d,
+      { { GLM, cxx_math_glm_mat3_transform_all_d, 3 }, { GLM_SIMD, cxx_math_glm_simd_mat3_transform_all_d },
+        { GLAM_VEC3, rust_math_vec3_transform_all_d, 3 } },
+      ITEMS, 4, 3, true, DOUBLE_TOLERANCE },
+    { "Mat4d transform_all 1,024", std_mat4_transform_all_d,
+      { { GLM, cxx_math_glm_mat4_transform_all_d }, { GLM_SIMD, cxx_math_glm_simd_mat4_transform_all_d },
+        { GLAM, rust_math_mat4_transform_all_d } },
+      ITEMS, 4, 4, true, DOUBLE_TOLERANCE },
+    { "Mat4d transform_matrices 1,024", std_mat4_transform_matrices_d,
+      { { GLM, cxx_math_glm_mat4_transform_matrices_d }, { GLM_SIMD, cxx_math_glm_simd_mat4_transform_matrices_d },
+        { GLAM, rust_math_mat4_transform_matrices_d } },
+      ITEMS, 16, 16, true, DOUBLE_TOLERANCE },
+    { "Mat4d affine_all 1,024", std_mat4_affine_all_d,
+      { { GLM, cxx_math_glm_mat4_affine_all_d }, { GLM_SIMD, cxx_math_glm_simd_mat4_affine_all_d },
+        { GLAM, rust_math_mat4_affine_all_d } },
+      ITEMS, 16, 16, true, DOUBLE_TOLERANCE },
 };
 
 /** Compares std's loop of each work from `first` up to `end` with each of its contenders. */
@@ -1118,16 +1518,21 @@ static void compare_works(size_t first, size_t end) {
     }
 }
 
-/** The float works, which come first in works, and all of them. */
+/** The float works, which come first in works, all of them, and the index of the first whole-array one. */
 static constexpr size_t FLOAT_WORKS = 21;
 static constexpr size_t ALL_WORKS = sizeof(works) / sizeof(works[0]);
+static constexpr size_t ARRAY_WORKS = ALL_WORKS - 16;    // 16: eight functions, in float and in double
 
 [[bench]] void math_float() {
     compare_works(0, FLOAT_WORKS);
 }
 
 [[bench]] void math_double() {
-    compare_works(FLOAT_WORKS, ALL_WORKS);
+    compare_works(FLOAT_WORKS, ARRAY_WORKS);
+}
+
+[[bench]] void math_arrays() {
+    compare_works(ARRAY_WORKS, ALL_WORKS);
 }
 
 /** std's outputs of the work under test, kept while each contender writes its own. */
@@ -1152,24 +1557,26 @@ static double output(const Work *work, size_t e) {
         }
 
         for (size_t c = 0; c < 6 && work.contenders[c].name != nullptr; c++) {    // 6: Work's contenders
+            size_t stride = work.contenders[c].stride == 0 ? work.stride : work.contenders[c].stride;
             harness::run(work.contenders[c].loop, 2);
             size_t worst = 0;
             double worst_error = 0;
             double worst_got = 0;
 
             for (size_t item = 0; item < work.items; item++) {
-                size_t first = item * work.stride;
+                size_t first = item * work.stride;    // in std's outputs
+                size_t theirs = item * stride;        // in the contender's
                 double agreement = 0;    // below 0 when the contender's item is std's negated
 
                 for (size_t j = 0; work.signless && j < work.compared; j++) {
-                    agreement += output(work, first + j) * expected[first + j];
+                    agreement += output(work, theirs + j) * expected[first + j];
                 }
 
                 double sign = agreement < 0 ? -1 : 1;
 
                 for (size_t j = 0; j < work.compared; j++) {
                     size_t e = first + j;
-                    double got = sign * output(work, e);
+                    double got = sign * output(work, theirs + j);
                     double error = cmath::fabs(got - expected[e]) / cmath::fmax(1, cmath::fabs(expected[e]));
 
                     if (!(error <= worst_error)) {    // a NaN counts as the worst

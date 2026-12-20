@@ -27,21 +27,29 @@ inline void keep(const void *p) {
     std::atomic_signal_fence(std::memory_order_seq_cst);
 }
 
-/** Runs n iterations of body(k) for every k below math_count, keeping math_out and the float inputs in each. */
-template <class Body> void each_float(Inputs *in, size_t n, Body body) {
+/** Runs n iterations of pass(), one over every input, keeping math_out and the float inputs in each. */
+template <class Pass> void each_pass(Inputs *in, size_t n, Pass pass) {
     for (size_t i = 0; i < n; i++) {
         keep(in->math_out);
         keep(in->matrices);
+        keep(in->affine);
         keep(in->quats);
         keep(in->points);
         keep(in->angles);
-
-        for (size_t k = 0; k < in->math_count; k++) {
-            body(k);
-        }
+        keep(in->packed_points);
+        pass();
     }
 
     in->result = in->math_count;
+}
+
+/** Runs n iterations of body(k) for every k below math_count. */
+template <class Body> void each_float(Inputs *in, size_t n, Body body) {
+    each_pass(in, n, [in, body]() {
+        for (size_t k = 0; k < in->math_count; k++) {
+            body(k);
+        }
+    });
 }
 
 /** Item k of an array of 4×4 matrices: DirectXMath's rows are the stored columns, so it holds the transpose. */
@@ -62,6 +70,11 @@ void put_matrix(Inputs *in, size_t k, DirectX::FXMMATRIX m) {
 /** Stores a vector as item k of in's math_out, four lanes. */
 void put_vector(Inputs *in, size_t k, DirectX::FXMVECTOR v) {
     DirectX::XMStoreFloat4A(reinterpret_cast<DirectX::XMFLOAT4A *>(in->math_out) + k, v);
+}
+
+/** The points as an array of DirectXMath's packed 3-vector. */
+const DirectX::XMFLOAT3 *packed_points(const Inputs *in) {
+    return reinterpret_cast<const DirectX::XMFLOAT3 *>(in->packed_points);
 }
 
 } // namespace
@@ -178,5 +191,54 @@ extern "C" void cxx_math_dxm_sincos(Inputs *in, size_t n) {
 extern "C" void cxx_math_dxm_sincos_est(Inputs *in, size_t n) {
     dxm_sincos(in, n, [](DirectX::XMVECTOR *s, DirectX::XMVECTOR *c, DirectX::FXMVECTOR a) {
         DirectX::XMVectorSinCosEst(s, c, a);
+    });
+}
+
+// The whole-array works: the three transforms of vectors are DirectXMath's own functions over arrays, which take a
+// stride.
+
+extern "C" void cxx_math_dxm_vec3_length_all(Inputs *in, size_t n) {
+    each_float(in, n, [in](size_t k) {
+        DirectX::XMVECTOR p = DirectX::XMLoadFloat3(&packed_points(in)[k]);
+        DirectX::XMStoreFloat(&in->math_out[k], DirectX::XMVector3Length(p));
+    });
+}
+
+extern "C" void cxx_math_dxm_mat4_transform_points(Inputs *in, size_t n) {
+    each_pass(in, n, [in]() {
+        DirectX::XMVector3TransformStream(reinterpret_cast<DirectX::XMFLOAT4 *>(in->math_out),
+                                          sizeof(DirectX::XMFLOAT4), packed_points(in), sizeof(DirectX::XMFLOAT3),
+                                          in->math_count, matrix_at(in->affine, 0));
+    });
+}
+
+extern "C" void cxx_math_dxm_mat3_transform_all(Inputs *in, size_t n) {
+    each_pass(in, n, [in]() {
+        DirectX::XMVector3TransformNormalStream(reinterpret_cast<DirectX::XMFLOAT3 *>(in->math_out),
+                                                sizeof(DirectX::XMFLOAT3), packed_points(in),
+                                                sizeof(DirectX::XMFLOAT3), in->math_count, matrix_at(in->affine, 0));
+    });
+}
+
+extern "C" void cxx_math_dxm_mat4_transform_all(Inputs *in, size_t n) {
+    each_pass(in, n, [in]() {
+        DirectX::XMVector4TransformStream(reinterpret_cast<DirectX::XMFLOAT4 *>(in->math_out),
+                                          sizeof(DirectX::XMFLOAT4),
+                                          reinterpret_cast<const DirectX::XMFLOAT4 *>(in->points),
+                                          sizeof(DirectX::XMFLOAT4), in->math_count, matrix_at(in->matrices, 0));
+    });
+}
+
+extern "C" void cxx_math_dxm_mat4_transform_matrices(Inputs *in, size_t n) {
+    DirectX::XMMATRIX m = matrix_at(in->matrices, 0);
+
+    each_float(in, n, [in, m](size_t k) { put_matrix(in, k, DirectX::XMMatrixMultiply(matrix_at(in->affine, k), m)); });
+}
+
+extern "C" void cxx_math_dxm_mat4_affine_all(Inputs *in, size_t n) {
+    each_float(in, n, [in](size_t k) {
+        DirectX::XMVECTOR p = DirectX::XMLoadFloat3(&packed_points(in)[k]);
+        put_matrix(in, k, DirectX::XMMatrixAffineTransformation(p, DirectX::XMVectorZero(), vector_at(in->quats, k),
+                                                                p));
     });
 }

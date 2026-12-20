@@ -25,7 +25,7 @@ use std::sync::atomic::{compiler_fence, Ordering};
 use bit_set::BitSet;
 use bumpalo::Bump;
 use foldhash::fast::FixedState;
-use glam::{Affine3A, DAffine3, DMat3, DMat4, DQuat, DVec3, DVec4, Mat3A, Mat4, Quat, Vec3A, Vec4};
+use glam::{Affine3A, DAffine3, DMat3, DMat4, DQuat, DVec3, DVec4, Mat3, Mat3A, Mat4, Quat, Vec3, Vec3A, Vec4};
 
 /// The room for a formatting loop's last text: fmt::BUFFER_SIZE, as foreign.h's `out`.
 const OUT_SIZE: usize = 32;
@@ -105,12 +105,14 @@ pub struct Inputs {
     quats: *const f32,
     points: *const f32,
     angles: *const f32,
+    packed_points: *const f32,
     matrices_d: *const f64,
     affine_d: *const f64,
     rigid_d: *const f64,
     quats_d: *const f64,
     points_d: *const f64,
     angles_d: *const f64,
+    packed_points_d: *const f64,
     math_count: usize,
     math_out: *mut f32,
     math_out_d: *mut f64,
@@ -1548,9 +1550,9 @@ pub unsafe extern "C" fn rust_command_status(inp: *mut Inputs, n: usize) {
     inp.result = succeeded;
 }
 
-/// Runs n iterations of body for every k below math_count, keeping the math works' inputs and outputs in each; the
-/// answer is math_count, the outputs those of the last iteration.
-unsafe fn each_math(inp: *mut Inputs, n: usize, mut body: impl FnMut(&Inputs, usize)) {
+/// Runs n iterations of pass, one over every input, keeping the math works' inputs and outputs in each; the answer is
+/// math_count, the outputs those of the last iteration.
+unsafe fn each_pass(inp: *mut Inputs, n: usize, mut pass: impl FnMut(&Inputs)) {
     for _ in 0..n {
         let i = &*inp;
         keep(i.math_out);
@@ -1565,24 +1567,47 @@ unsafe fn each_math(inp: *mut Inputs, n: usize, mut body: impl FnMut(&Inputs, us
         keep(i.points_d);
         keep(i.angles);
         keep(i.angles_d);
-
-        for k in 0..i.math_count {
-            body(i, k);
-        }
+        keep(i.packed_points);
+        keep(i.packed_points_d);
+        pass(i);
     }
 
     (*inp).result = (*inp).math_count as u64;
 }
 
+/// Runs n iterations of body for every k below math_count.
+unsafe fn each_math(inp: *mut Inputs, n: usize, mut body: impl FnMut(&Inputs, usize)) {
+    each_pass(inp, n, |i| {
+        for k in 0..i.math_count {
+            body(i, k);
+        }
+    });
+}
+
+/// Runs n iterations of `out[k] = body(&items[k])` for every k below math_count, over slices, as Rust code over two
+/// arrays is written, so LLVM may compute several items at once.
+unsafe fn each_item<I, O>(inp: *mut Inputs, n: usize, items: *const I, out: *mut O, body: impl Fn(&I) -> O) {
+    each_pass(inp, n, |i| {
+        let items = std::slice::from_raw_parts(items, i.math_count);
+        let out = std::slice::from_raw_parts_mut(out, i.math_count);
+
+        for (r, item) in out.iter_mut().zip(items) {
+            *r = body(item);
+        }
+    });
+}
+
 /// glam's loops of the math works for one element type, in a module of their own: its scalar, glam's types for it, how
 /// a four-lane vector becomes a 3-vector, glam's camera module for it, Inputs' fields of it, then the loops' names in
-/// the order of foreign.h. A 3-vector goes out as three lanes of a four-lane item.
+/// the order of foreign.h. A 3-vector goes out as three lanes of a four-lane item. The last three loops are whole-array
+/// works', one of which reads its 3-vectors packed, as glam's type of three lanes.
 macro_rules! math_loops {
     ($t:ty, $mat4:ty, $vec4:ty, $vec3:ty, $quat:ty, $mat3:ty, $affine:ty, $to3:expr, $camera:ident,
      $matrices:ident, $affine_in:ident, $quats:ident, $points:ident, $angles:ident, $out:ident,
      $product:ident, $transform:ident, $inverse:ident, $inverse_affine:ident, $transpose:ident, $determinant:ident,
      $mat3_inverse:ident, $quat_product:ident, $quat_rotate:ident, $quat_to_mat4:ident, $quat_slerp:ident,
-     $normalize:ident, $cross:ident, $rotation:ident, $look_at:ident, $perspective:ident) => {
+     $normalize:ident, $cross:ident, $rotation:ident, $look_at:ident, $perspective:ident, $packed3:ty,
+     $packed_points:ident, $transform_all:ident, $transform_matrices:ident, $affine_all:ident) => {
         use super::*;
 
         /// Matrix k of a field of 4×4 matrices.
@@ -1735,6 +1760,73 @@ macro_rules! math_loops {
                 *(i.$out as *mut $mat4).add(k) = r;
             });
         }
+
+        /// The first matrix times every point, over arrays of four-lane vectors.
+        #[no_mangle]
+        pub unsafe extern "C" fn $transform_all(inp: *mut Inputs, n: usize) {
+            let m = matrix_at((*inp).$matrices, 0);
+
+            each_item(inp, n, (*inp).$points as *const $vec4, (*inp).$out as *mut $vec4, |p| m * *p);
+        }
+
+        /// The first matrix times every affine one.
+        #[no_mangle]
+        pub unsafe extern "C" fn $transform_matrices(inp: *mut Inputs, n: usize) {
+            let m = matrix_at((*inp).$matrices, 0);
+
+            each_item(inp, n, (*inp).$affine_in as *const $mat4, (*inp).$out as *mut $mat4, |a| m * *a);
+        }
+
+        /// The matrix that scales by each point, rotates by each quaternion and translates by each point.
+        #[no_mangle]
+        pub unsafe extern "C" fn $affine_all(inp: *mut Inputs, n: usize) {
+            each_pass(inp, n, |i| {
+                let points = std::slice::from_raw_parts(i.$packed_points as *const $packed3, i.math_count);
+                let quats = std::slice::from_raw_parts(i.$quats as *const $quat, i.math_count);
+                let out = std::slice::from_raw_parts_mut(i.$out as *mut $mat4, i.math_count);
+
+                for ((r, p), q) in out.iter_mut().zip(points).zip(quats) {
+                    *r = <$mat4>::from_scale_rotation_translation(*p, *q, *p);
+                }
+            });
+        }
+    };
+}
+
+/// glam's loops of the whole-array works over one of its 3-vector types, each over arrays of that type with a matrix
+/// copied to a local first: the types, the method for a point, Inputs' fields, then the loops' names.
+macro_rules! array_loops {
+    ($vec3:ty, $mat3:ty, $mat4:ty, $point:ident, $points:ident, $affine_in:ident, $out:ident,
+     $normalize_all:ident, $length_all:ident, $transform_points:ident, $transform_all:ident) => {
+        use super::*;
+
+        /// Each point normalized.
+        #[no_mangle]
+        pub unsafe extern "C" fn $normalize_all(inp: *mut Inputs, n: usize) {
+            each_item(inp, n, (*inp).$points as *const $vec3, (*inp).$out as *mut $vec3, |p| p.normalize());
+        }
+
+        /// Each point's length.
+        #[no_mangle]
+        pub unsafe extern "C" fn $length_all(inp: *mut Inputs, n: usize) {
+            each_item(inp, n, (*inp).$points as *const $vec3, (*inp).$out, |p| p.length());
+        }
+
+        /// The first affine matrix times every point.
+        #[no_mangle]
+        pub unsafe extern "C" fn $transform_points(inp: *mut Inputs, n: usize) {
+            let m = *((*inp).$affine_in as *const $mat4);
+
+            each_item(inp, n, (*inp).$points as *const $vec3, (*inp).$out as *mut $vec3, |p| m.$point(*p));
+        }
+
+        /// The first affine matrix's upper left 3×3 times every point.
+        #[no_mangle]
+        pub unsafe extern "C" fn $transform_all(inp: *mut Inputs, n: usize) {
+            let m = <$mat3>::from_mat4(*((*inp).$affine_in as *const $mat4));
+
+            each_item(inp, n, (*inp).$points as *const $vec3, (*inp).$out as *mut $vec3, |p| m * *p);
+        }
     };
 }
 
@@ -1745,7 +1837,8 @@ mod math_f32 {
                 rust_math_mat4_inverse_affine, rust_math_mat4_transpose, rust_math_mat4_determinant,
                 rust_math_mat3_inverse, rust_math_quat_product, rust_math_quat_rotate, rust_math_quat_to_mat4,
                 rust_math_quat_slerp, rust_math_vec3_normalize, rust_math_vec3_cross, rust_math_rotation,
-                rust_math_look_at, rust_math_perspective);
+                rust_math_look_at, rust_math_perspective, Vec3, packed_points, rust_math_mat4_transform_all,
+                rust_math_mat4_transform_matrices, rust_math_mat4_affine_all);
 }
 
 /// glam's double loops.
@@ -1755,7 +1848,28 @@ mod math_f64 {
                 rust_math_mat4_inverse_d, rust_math_mat4_inverse_affine_d, rust_math_mat4_transpose_d,
                 rust_math_mat4_determinant_d, rust_math_mat3_inverse_d, rust_math_quat_product_d,
                 rust_math_quat_rotate_d, rust_math_quat_to_mat4_d, rust_math_quat_slerp_d, rust_math_vec3_normalize_d,
-                rust_math_vec3_cross_d, rust_math_rotation_d, rust_math_look_at_d, rust_math_perspective_d);
+                rust_math_vec3_cross_d, rust_math_rotation_d, rust_math_look_at_d, rust_math_perspective_d, DVec3,
+                packed_points_d, rust_math_mat4_transform_all_d, rust_math_mat4_transform_matrices_d,
+                rust_math_mat4_affine_all_d);
+}
+
+/// glam's whole-array loops over Vec3, three floats.
+mod arrays_vec3 {
+    array_loops!(Vec3, Mat3, Mat4, transform_point3, packed_points, affine, math_out, rust_math_vec3_normalize_all,
+                 rust_math_vec3_length_all, rust_math_vec3_transform_point, rust_math_vec3_transform_all);
+}
+
+/// glam's whole-array loops over Vec3A, three floats in a four-lane vector.
+mod arrays_vec3a {
+    array_loops!(Vec3A, Mat3A, Mat4, transform_point3a, points, affine, math_out, rust_math_vec3a_normalize_all,
+                 rust_math_vec3a_length_all, rust_math_vec3a_transform_point, rust_math_vec3a_transform_all);
+}
+
+/// glam's whole-array loops over DVec3, three doubles.
+mod arrays_dvec3 {
+    array_loops!(DVec3, DMat3, DMat4, transform_point3, packed_points_d, affine_d, math_out_d,
+                 rust_math_vec3_normalize_all_d, rust_math_vec3_length_all_d, rust_math_vec3_transform_point_d,
+                 rust_math_vec3_transform_all_d);
 }
 
 /// The size of Inputs, which must be foreign.h's.

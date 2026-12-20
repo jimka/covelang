@@ -15,6 +15,7 @@
 #include <glm/gtc/matrix_inverse.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
+#include <type_traits>
 
 #ifndef GLM_LOOP_PREFIX
 #define GLM_LOOP_PREFIX cxx_math_glm_
@@ -48,6 +49,7 @@ struct F {
     static const T *quats(const Inputs *in) { return in->quats; }
     static const T *points(const Inputs *in) { return in->points; }
     static const T *angles(const Inputs *in) { return in->angles; }
+    static const T *packed_points(const Inputs *in) { return in->packed_points; }
     static T *out(Inputs *in) { return in->math_out; }
 };
 
@@ -60,6 +62,7 @@ struct D {
     static const T *quats(const Inputs *in) { return in->quats_d; }
     static const T *points(const Inputs *in) { return in->points_d; }
     static const T *angles(const Inputs *in) { return in->angles_d; }
+    static const T *packed_points(const Inputs *in) { return in->packed_points_d; }
     static T *out(Inputs *in) { return in->math_out_d; }
 };
 
@@ -99,8 +102,8 @@ template <class S> void put_vec3(typename S::T *out, size_t k, Vec3<S> v) {
     out[4 * k + 2] = v.z;
 }
 
-/** Runs n iterations of body(k, out) for every k below math_count, keeping out and the inputs in each. */
-template <class S, class Body> void each(Inputs *in, size_t n, Body body) {
+/** Runs n iterations of pass(), one over every input, keeping out and the inputs in each. */
+template <class S, class Pass> void each_pass(Inputs *in, size_t n, Pass pass) {
     for (size_t i = 0; i < n; i++) {
         keep(S::out(in));
         keep(S::matrices(in));
@@ -108,14 +111,37 @@ template <class S, class Body> void each(Inputs *in, size_t n, Body body) {
         keep(S::quats(in));
         keep(S::points(in));
         keep(S::angles(in));
+        keep(S::packed_points(in));
+        pass();
+    }
+
+    in->result = in->math_count;
+}
+
+/** Runs n iterations of body(k, out) for every k below math_count. */
+template <class S, class Body> void each(Inputs *in, size_t n, Body body) {
+    each_pass<S>(in, n, [in, body]() {
         typename S::T *out = S::out(in);
 
         for (size_t k = 0; k < in->math_count; k++) {
             body(k, out);
         }
-    }
+    });
+}
 
-    in->result = in->math_count;
+/**
+ * Runs n iterations of out[k] = body(items[k]) for every k below math_count, with the arrays and the count in locals,
+ * as a loop over two arrays has them, so clang may compute several items at once.
+ */
+template <class S, class Item, class Body> void each_item(Inputs *in, size_t n, const Item *items, Body body) {
+    auto *out = reinterpret_cast<std::invoke_result_t<Body, const Item &> *>(S::out(in));
+    size_t count = in->math_count;
+
+    each_pass<S>(in, n, [items, out, count, body]() {
+        for (size_t k = 0; k < count; k++) {
+            out[k] = body(items[k]);
+        }
+    });
 }
 
 /** The products of the first math_count matrices with the next math_count. */
@@ -263,6 +289,69 @@ template <class S> void sincos(Inputs *in, size_t n) {
     });
 }
 
+/** The points as an array of glm's own vec3: three lanes each, or four in the SIMD configuration, which pads it. */
+template <class S> const Vec3<S> *points_of(const Inputs *in) {
+    constexpr bool packed = sizeof(Vec3<S>) == 3 * sizeof(typename S::T);
+
+    return reinterpret_cast<const Vec3<S> *>(packed ? S::packed_points(in) : S::points(in));
+}
+
+// The whole-array works' loops: arrays of glm's own vec3 in and out, and a matrix copied to a local first.
+
+/** Each point normalized. */
+template <class S> void vec3_normalize_all(Inputs *in, size_t n) {
+    each_item<S>(in, n, points_of<S>(in), [](const Vec3<S> &p) { return glm::normalize(p); });
+}
+
+/** Each point's length. */
+template <class S> void vec3_length_all(Inputs *in, size_t n) {
+    each_item<S>(in, n, points_of<S>(in), [](const Vec3<S> &p) { return glm::length(p); });
+}
+
+/** The first affine matrix times every point. */
+template <class S> void mat4_transform_points(Inputs *in, size_t n) {
+    Mat4<S> m = *reinterpret_cast<const Mat4<S> *>(S::affine(in));
+
+    each_item<S>(in, n, points_of<S>(in), [m](const Vec3<S> &p) { return Vec3<S>(m * Vec4<S>(p, 1)); });
+}
+
+/** The first affine matrix's upper left 3×3 times every point. */
+template <class S> void mat3_transform_all(Inputs *in, size_t n) {
+    Mat3<S> m(*reinterpret_cast<const Mat4<S> *>(S::affine(in)));
+
+    each_item<S>(in, n, points_of<S>(in), [m](const Vec3<S> &p) { return m * p; });
+}
+
+/** The first matrix times every point, as four lanes. */
+template <class S> void mat4_transform_all(Inputs *in, size_t n) {
+    Mat4<S> m = *reinterpret_cast<const Mat4<S> *>(S::matrices(in));
+
+    each_item<S>(in, n, reinterpret_cast<const Vec4<S> *>(S::points(in)), [m](const Vec4<S> &p) { return m * p; });
+}
+
+/** The first matrix times every affine one. */
+template <class S> void mat4_transform_matrices(Inputs *in, size_t n) {
+    Mat4<S> m = *reinterpret_cast<const Mat4<S> *>(S::matrices(in));
+
+    each_item<S>(in, n, reinterpret_cast<const Mat4<S> *>(S::affine(in)), [m](const Mat4<S> &a) { return m * a; });
+}
+
+/** The matrix that scales by each point, rotates by each quaternion and translates by each point. */
+template <class S> void mat4_affine_all(Inputs *in, size_t n) {
+    const Vec3<S> *points = points_of<S>(in);
+    const typename S::T *quats = S::quats(in);
+    auto *out = reinterpret_cast<Mat4<S> *>(S::out(in));
+    size_t count = in->math_count;
+
+    each_pass<S>(in, n, [points, quats, out, count]() {
+        for (size_t k = 0; k < count; k++) {
+            Mat4<S> m = glm::scale(glm::mat4_cast(quat_at<S>(quats, k)), points[k]);
+            m[3] = Vec4<S>(points[k], 1);
+            out[k] = m;
+        }
+    });
+}
+
 } // namespace
 
 LOOPS(mat4_product)
@@ -282,3 +371,10 @@ LOOPS(rotation)
 LOOPS(look_at)
 LOOPS(perspective)
 LOOPS(sincos)
+LOOPS(vec3_normalize_all)
+LOOPS(vec3_length_all)
+LOOPS(mat4_transform_points)
+LOOPS(mat3_transform_all)
+LOOPS(mat4_transform_all)
+LOOPS(mat4_transform_matrices)
+LOOPS(mat4_affine_all)
