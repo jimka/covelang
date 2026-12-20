@@ -54,16 +54,13 @@
   instead, which takes about as long ([Processes](../rationale/processes.md)).
 - The machine is WSL2 on Windows, whose timer and scheduling add noise; the spread shows how much.
 - The figures are of one machine and one commit, which the header names; a later commit may differ.
-- A math work makes 1,024 independent calls a pass, so clang may vectorize a contender's scalar code across calls,
-  several inputs to an AVX register, which a program that calls once per frame does not get. In the `x86-64-v3` build it
-  did so for cglm's look-at (96 of 495 instructions on `ymm` registers) and 3×3 inverse, glm's `Vec3d` normalize and 4×4
-  determinant, and glm SIMD's `Mat3d` inverse, which lead std there by up to 2.6 times (`Ratio` 0.385 to 0.765). std's
-  functions are vector code within one call, so they cannot be vectorized across calls. glm's `float` look-at stayed
-  scalar, one camera a step, and took about std's time.
+- A math work makes 1,024 independent calls a pass, so clang may compute several calls of a contender's scalar code at
+  once, which a program that calls once per frame does not get. In both flag sets it does so for cglm's look-at and 3×3
+  inverse, glm's 4×4 determinant and `Mat3d` inverse, and glam's look-at in `double` and `Quatd` product. With
+  `x86-64-v3` it also does so for glm's `Vec3` and `Vec3d` normalize. std's functions are vector code within one call,
+  so they cannot be combined across calls. std's remaining rows below 1 are mostly of this kind. The lowest is glm's
+  `Vec3d` normalize with `x86-64-v3`, at `Ratio` 0.384.
+- `Vec3d` normalize at the default flags takes about 1.35 times the contenders' time for another reason: std divides
+  each of the three lanes, two SSE2 divisions, where they divide once and multiply, with a larger rounding error.
 - glibc picks an FMA form of `sinf`, `cosf`, `sincosf`, `sin` and `cos` at run time on a processor that has FMA, so
-  glam and cglm, which call them, get FMA in the default-flag build, where std's inline code is SSE2. That decides the
-  default-flag Perspective rows, where glam leads std (`Ratio` 0.859 in `float`, 0.976 in `double`). With the choice
-  turned off (`GLIBC_TUNABLES=glibc.cpu.hwcaps=-AVX2,-FMA,-FMA4,-AVX`), a run of those rows alone read 0.997 in
-  `float`, level within the spread, and 1.18 in `double`.
-- Quat to Mat4 at the default flags trails DirectXMath (`Ratio` 0.963): std's code is DirectXMath's shape, and clang 20
-  adds two shuffles for its zero lanes.
+  glam and cglm, which call them, get FMA in the default-flag build, where std's inline code is SSE2.
