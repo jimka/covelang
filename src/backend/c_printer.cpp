@@ -6,6 +6,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
+#include <ranges>
+#include <span>
 #include <utility>
 
 #include "backend/instances.h"
@@ -696,10 +699,17 @@ std::string call_text(const Expr *expr) {
     // A generic callee's name above already is its copy's, so inline_copy_name is for one that is not generic.
     bool has_copy = expr->inline_callee != nullptr && inline_call == nullptr;
     std::string copy = has_copy ? inline_copy_name(*expr->inline_callee, expr->always_inline) : "";
+    // In a copy of a `[[cpu]]` function, a call whose callee's choice is sure goes to that copy (spec 7.18).
+    const Decl *cpu_callee = function != nullptr && expr->va_callee == nullptr && expr->bound_trait == nullptr
+                                 ? function->definition
+                                 : nullptr;
+    std::optional<size_t> set = cpu_callee != nullptr ? cpu_direct_set(*cpu_callee) : std::nullopt;
     // A callee printed by its C name has no mark of its own, and C's debug information puts the call at the callee.
     bool by_c_name = expr->bound_trait != nullptr || expr->va_callee != nullptr || method != nullptr || has_copy ||
-                     inline_call != nullptr || !functions.empty();
-    std::string printed = copy.empty() ? callee : copy;
+                     inline_call != nullptr || !functions.empty() || set.has_value();
+    std::string printed = set ? cpu_copy_name(*cpu_callee, *set, has_copy)
+                          : copy.empty() ? callee
+                                         : copy;
     std::string out = (by_c_name ? line_mark(expr->lhs->loc) : "") + printed + line_mark(expr->loc) + "(";
     bool first = receiver.empty();
     bool macro = expands_as_macro(expr, printed);
@@ -948,12 +958,11 @@ std::string members_text(const TagDecl *tag, int indent) {
     return out;
 }
 
-namespace {
-
-/** The attributes of a copy: `[[maybe_unused]]`, or `[[gnu::always_inline, maybe_unused]]` when `always` (spec 7.5). */
 std::string copy_attributes(bool always) {
     return always ? "[[gnu::always_inline, maybe_unused]] " : "[[maybe_unused]] ";
 }
+
+namespace {
 
 /** A base type's specifiers without its qualifiers, including a struct/union/enum body if it has one. */
 std::string unqualified_base_text(const Type *base, int indent) {
@@ -1153,7 +1162,12 @@ std::string function_base_text(const Decl &function) {
 
 std::string storage_text(const DeclGroup &group, bool with_inline) {
     std::string attrs = attributes_text(group.attrs);
-    std::string out = attrs.empty() ? "" : attrs + " ";
+
+    return (attrs.empty() ? "" : attrs + " ") + storage_specifiers(group, with_inline);
+}
+
+std::string storage_specifiers(const DeclGroup &group, bool with_inline) {
+    std::string out;
 
     // A static that a test file reaches has external linkage, and as in an exported function no `inline` (spec 7.9).
     const Symbol *sym = group.decls.empty() ? nullptr : group.decls.front()->sym;
@@ -1172,6 +1186,99 @@ std::string storage_text(const DeclGroup &group, bool with_inline) {
     }
 
     return out;
+}
+
+namespace {
+
+/**
+ * The macros each x86-64 level adds to the level below it, as `clang-20 -march=x86-64-vN -dM -E` adds them to
+ * `-march=x86-64`; the build's flags enable a level when they define its macros and those of the levels before it.
+ */
+constexpr std::array<std::pair<std::string_view, std::string_view>, 3> LEVEL_MACROS = {{
+    {"x86-64-v2", "__CRC32__ __GCC_HAVE_SYNC_COMPARE_AND_SWAP_16 __LAHF_SAHF__ __POPCNT__ __SSE3__ __SSE4_1__ "
+                  "__SSE4_2__ __SSSE3__"},
+    {"x86-64-v3", "__AVX__ __AVX2__ __BMI__ __BMI2__ __F16C__ __FMA__ __LZCNT__ __MOVBE__ __XSAVE__"},
+    {"x86-64-v4", "__AVX512BW__ __AVX512CD__ __AVX512DQ__ __AVX512F__ __AVX512VL__"},
+}};
+
+/** The macros, separated by spaces, the build's flags define when they enable `name`, a feature or a level. */
+std::string cpu_name_macros(const std::string &name) {
+    std::string macros;
+
+    for (auto [level, added] : LEVEL_MACROS) {
+        macros += std::string(macros.empty() ? "" : " ") + std::string(added);
+
+        if (level == name) {
+            return macros;
+        }
+    }
+
+    // A feature's macro is its name in capitals, `.` written `_`: `sse4.1` gives `__SSE4_1__`.
+    std::string macro = "__";
+
+    for (char c : name) {
+        macro += c == '.' ? '_' : static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    }
+
+    return macro + "__";
+}
+
+} // namespace
+
+CpuSetText cpu_set_text(const std::string &set) {
+    std::string target;
+    std::string test;
+    std::string enabled;
+
+    for (auto part : std::views::split(set, ',')) {
+        std::string name(part.begin(), part.end());
+        // `gnu::target` takes a level as an `arch=`.
+        bool level = std::ranges::any_of(LEVEL_MACROS, [&](const auto &row) { return row.first == name; });
+        target += (target.empty() ? "" : ",") + (level ? "arch=" + name : name);
+        test += std::string(test.empty() ? "" : " && ") + "__builtin_cpu_supports(\"" + name + "\")";
+
+        for (auto macro : std::views::split(cpu_name_macros(name), ' ')) {
+            enabled += (enabled.empty() ? "" : " && ") + ("defined(" + std::string(macro.begin(), macro.end()) + ")");
+        }
+    }
+
+    return {"gnu::target(\"" + target + "\")", test,
+            "defined(__x86_64__) && !defined(COVE_STD_NO_RUNTIME_SIMD) && !(" + enabled + ")"};
+}
+
+std::string cpu_copy_name(const Decl &function, size_t set, bool header_copy) {
+    std::string part = set < function.cpu_sets.size() ? "_" + function.cpu_sets[set] : "";
+    std::ranges::replace_if(part, [](char c) { return c == ',' || c == '.' || c == '-'; }, '_');
+
+    // Generated names end in two underscores after a letter or digit, which no Cove name or mangled symbol can (spec
+    // 7.4).
+    return decl_name(function) + "__cpu" + part + (header_copy ? "__inline__" : "__");
+}
+
+std::optional<size_t> cpu_direct_set(const Decl &callee) {
+    const Instances &instances = active_instances();
+
+    if (instances.cpu_function == nullptr || callee.cpu_sets.empty()) {
+        return std::nullopt;
+    }
+
+    const std::vector<std::string> &mine = instances.cpu_function->cpu_sets;
+    const std::vector<std::string> &theirs = callee.cpu_sets;
+    size_t k = instances.cpu_set;
+    auto found = k == mine.size() ? theirs.end() : std::ranges::find(theirs, mine[k]);
+
+    if (k < mine.size() && found == theirs.end()) {
+        return std::nullopt;    // the callee has no copy for the caller's set
+    }
+
+    // Each set the callee's chooser tests before set j, the caller's chooser tested before set k and found missing.
+    auto j = static_cast<size_t>(found - theirs.begin());
+    auto before = std::span(mine).first(k);
+    bool sure = std::ranges::all_of(std::span(theirs).first(j), [&](const std::string &set) {
+        return std::ranges::find(before, set) != before.end();
+    });
+
+    return sure ? std::optional(j) : std::nullopt;
 }
 
 std::string expr_text(const Expr *expr) {

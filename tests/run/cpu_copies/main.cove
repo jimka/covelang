@@ -1,0 +1,74 @@
+// Copies per instruction set (spec 7.18): each marked function has a copy per listed set, a copy for the build's
+// flags and a chooser under its own name; the output is the same whichever copies the processor runs.
+import std::io;
+import std::libc::stddef { size_t };
+
+[[cpu("avx2")]] inline void scale(float *v, size_t n, float k) {
+    for (size_t i = 0; i < n; i++) {
+        v[i] *= k;
+    }
+}
+
+/** Only the copies of scaled_sum call it, so its static chooser is never called. */
+[[cpu("avx2")]] static float sum(const float *v, size_t n) {
+    float total = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        total += v[i];
+    }
+
+    return total;
+}
+
+[[cpu("avx2")]] float scaled_sum(float *v, size_t n, float k) {
+    scale(v, n, k);
+
+    return sum(v, n);
+}
+
+[[cpu("x86-64-v3", "avx2,bmi2")]] unsigned factorial(unsigned n) {
+    return n <= 1 ? 1 : n * factorial(n - 1);
+}
+
+[[cpu("avx512f,avx512vl", "avx2")]] (int, int) min_max(const int *v, size_t n) {
+    int low = v[0];
+    int high = v[0];
+
+    for (size_t i = 1; i < n; i++) {
+        low = v[i] < low ? v[i] : low;
+        high = v[i] > high ? v[i] : high;
+    }
+
+    return low, high;
+}
+
+struct Acc {
+    float total;
+}
+
+impl Acc {
+    [[cpu("avx2")]] void add(float x) {
+        self.total += x;
+    }
+}
+
+int main() {
+    float v[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+    io::printf("%g\n", (double)scaled_sum(v, 8, 2.0f));
+
+    void (*f)(float *, size_t, float) = scale;
+    f(v, 8, 0.5f);
+    io::printf("%g\n", (double)v[7]);
+    io::printf("%u\n", factorial(10));
+
+    int w[5] = {3, -1, 7, 2, 0};
+    int low, int high = min_max(w, 5);
+    io::printf("%d %d\n", low, high);
+
+    Acc acc = {0};
+    acc.add(1.5f);
+    acc.add(2.5f);
+    io::printf("%g\n", (double)acc.total);
+
+    return 0;
+}

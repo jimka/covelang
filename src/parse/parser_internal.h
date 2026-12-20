@@ -86,7 +86,12 @@ enum class AttributePlace : uint8_t {
     Other,
     Parameter,     // before a parameter's type, where `[[exact]]` goes (spec 7.13)
     TypedefName,   // after a typedef's name, where `[[gnu::vector_size]]` goes (spec 7.11)
+    Declaration,   // a file-scope or impl declaration's specifiers, where `[[cpu]]` goes (spec 7.18)
 };
+
+/** The error for `[[cpu]]` anywhere but before a function definition at file scope or in an impl (spec 7.18). */
+constexpr const char *CPU_PLACE_ERROR = "'[[cpu]]' goes before a function definition at file scope or in an impl, as "
+                                        "in '[[cpu(\"avx2\")]] void scale(float *v, size_t n)' (spec 7.18)";
 
 /** What a declarator declares: its name (if any) and the attributes written after the name. */
 struct DeclaratorName {
@@ -250,6 +255,7 @@ private:
     std::vector<Type *> parse_type_args();
     void close_angle(const char *purpose = "to close the type argument list");
     void check_generic_declaration(const Decl &decl, DeclContext ctx) const;
+    void read_cpu_sets(DeclGroup &group, DeclContext ctx);
     void reject_impl_param_names(const Decl &decl) const;
     void reject_type_defaults(const std::vector<TypeParam> &params) const;
     Initializer *parse_initializer();

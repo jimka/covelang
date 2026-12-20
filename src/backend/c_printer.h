@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -137,6 +138,35 @@ std::string va_variant_head(const Decl &function, std::string_view specifiers);
  * `with_inline`.
  */
 std::string storage_text(const DeclGroup &group, bool with_inline = true);
+
+/** storage_text without the attributes, for function_head, which prints them itself. */
+std::string storage_specifiers(const DeclGroup &group, bool with_inline);
+
+/** The attributes of a copy: `[[maybe_unused]]`, or `[[gnu::always_inline, maybe_unused]]` when `always` (spec 7.5). */
+std::string copy_attributes(bool always);
+
+/** What the generated C says of one `[[cpu]]` set, as `avx2,bmi2` (spec 7.18). */
+struct CpuSetText {
+    std::string target;     // gnu::target("avx2,bmi2"), a level as arch=x86-64-v3
+    std::string test;       // __builtin_cpu_supports("avx2") && __builtin_cpu_supports("bmi2")
+    std::string condition;  // when its copy is compiled: on x86-64, run-time choice on, the flags lacking the set
+};
+
+/** The texts of `set`, one of a Decl's cpu_sets. */
+CpuSetText cpu_set_text(const std::string &set);
+
+/**
+ * The C name of `function`'s copy for its set `set`, `<C name>__cpu_avx2_bmi2__`, or for the build's flags,
+ * `<C name>__cpu__`, when `set` is the set count; its header copy's, `<C name>__cpu_avx2_bmi2__inline__`, when
+ * `header_copy` (spec 7.18).
+ */
+std::string cpu_copy_name(const Decl &function, size_t set, bool header_copy);
+
+/**
+ * The set of `callee`, a function, whose copy a call in the copy being printed goes straight to: where that copy
+ * already proves the choice the callee's chooser would make (spec 7.18); none for any other call.
+ */
+std::optional<size_t> cpu_direct_set(const Decl &callee);
 
 /** The C of `expr`, lowered; `__func__` and gcc's names of the function give its Cove name (spec 7.4). */
 std::string expr_text(const Expr *expr);

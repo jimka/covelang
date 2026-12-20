@@ -1,0 +1,56 @@
+// Copies per instruction set (spec 7.18): each copy is a function of its own, so the body may not define a static
+// local that is not const; no parameter or result may be a vector of 32 bytes or more, which a copy with AVX passes in
+// a register where its chooser passes it in memory; and `[[inline]]` cannot force a call of a `[[cpu]]` function.
+import std::libc::stddef { size_t };
+
+[[cpu("avx2")]] int count() {
+    static int calls = 0;
+
+    return ++calls;
+}
+
+[[cpu("avx2")]] float first(float<8> v) {
+    return v[0];
+}
+
+[[cpu("avx2")]] double<4> twice(double x) {
+    return (double<4>){x, x, x, x} * 2;
+}
+
+[[cpu("avx512f")]] void wide(float<16> v) {
+    (void)v;
+}
+
+[[cpu("avx2")]] void scale(float *v, size_t n, float k) {
+    for (size_t i = 0; i < n; i++) {
+        v[i] *= k;
+    }
+}
+
+void caller(float *v) {
+    [[inline]] scale(v, 8, 2.0f);
+}
+
+// None of these is reported: a const static local is shared safely, a vector of 16 bytes passes alike in every copy,
+// and a struct over 16 bytes passes in memory either way.
+struct Pair {
+    float<8> a;
+}
+
+[[cpu("avx2")]] int fixed() {
+    static const int LIMIT = 4;
+
+    return LIMIT;
+}
+
+[[cpu("avx2")]] float narrow(float<4> v) {
+    return v[0];
+}
+
+[[cpu("avx2")]] float in_struct(struct Pair p) {
+    return p.a[0];
+}
+
+int main() {
+    return 0;
+}

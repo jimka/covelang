@@ -645,6 +645,7 @@ private:
     void note_static_use(const NamePath &path);
     void note_static_local(const Stmt *stmt);
     static void check_inline_function(const Decl &function);
+    static void check_cpu_function(const Decl &function, const SemType *type);
     static void check_generic_function(const Decl &function);
 
     // check_copies.cpp: what generic bodies need of their type arguments (spec 8.4)

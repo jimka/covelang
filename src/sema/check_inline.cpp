@@ -53,6 +53,11 @@ std::string inline_refusal(const InlineCall &call) {
         return "Cove sees no body for it";
     }
 
+    if (!body->cpu_sets.empty()) {
+        return "it has a copy per instruction set, chosen when the call runs ('[[cpu]]', spec 7.18); give the caller "
+               "the same '[[cpu]]', and its copies call those copies directly";
+    }
+
     return body->type->variadic ? "it takes a variable number of arguments" : "";
 }
 
@@ -204,6 +209,42 @@ void Checker::check_inline_function(const Decl &function) {
     if (CopyBlocker blocker = copy_blocker(function, true); blocker.at != nullptr) {
         error(blocker.at->loc, "'inline' function '" + function.name.name + "' is copied into the modules that call " +
                                    "it, but " + blocker.reason + " (spec 7.5)");
+    }
+}
+
+/**
+ * Report what a `[[cpu]]` function's copies cannot share (spec 7.18): a static local that is not const, which each
+ * copy would have its own of, and a parameter or result that is a vector of 32 bytes or more, which a copy with AVX
+ * passes in a register where its chooser passes it in memory, as clang reports for such a call between the two.
+ */
+void Checker::check_cpu_function(const Decl &function, const SemType *type) {
+    if (!function.static_local.name.empty()) {
+        error(function.static_local.loc, "'" + function.name.name + "' has a copy per instruction set ('[[cpu]]'), so "
+                                         "each copy would have a static local '" + function.static_local.name +
+                                         "' of its own (spec 7.18)");
+    }
+
+    // The bytes of `t` if it is a vector of 32 bytes or more, an AVX register's width, else 0.
+    auto wide = [](const SemType *t) {
+        size_t lanes = t->kind == SemKind::Vector ? static_cast<size_t>(stored_lanes(t->lanes)) : 0;
+        size_t bytes = lanes == 0 ? 0 : lanes * lane_size(t->base->builtin);
+
+        return bytes >= 32 ? std::to_string(bytes) : "";
+    };
+
+    for (size_t i = 0; i < type->params.size(); i++) {
+        if (std::string bytes = wide(type->params[i]); !bytes.empty()) {
+            const Ident &name = function.type->params[i].name;
+            error(name.loc, "parameter '" + name.name + "' of '[[cpu]]' function '" + function.name.name + "' is a "
+                            "vector of " + bytes + " bytes, which a copy with AVX takes in a register where its "
+                            "chooser passes it in memory: pass a pointer to it (spec 7.18)");
+        }
+    }
+
+    if (std::string bytes = wide(type->base); !bytes.empty()) {
+        error(function.name.loc, "'" + function.name.name + "' returns a vector of " + bytes + " bytes, which a copy "
+                                 "with AVX returns in a register where its chooser expects it in memory: return it "
+                                 "through a pointer parameter (spec 7.18)");
     }
 }
 

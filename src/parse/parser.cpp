@@ -1037,6 +1037,10 @@ Attribute Parser::parse_attribute(AttributePlace place) {
                         "to give each function it receives a copy of the generic (spec 8.1)");
     }
 
+    if (attr.spelling == "cpu" && place != AttributePlace::Declaration) {
+        error(attr.loc, CPU_PLACE_ERROR);
+    }
+
     std::string gnu = attr.prefix == "gnu" ? attr.name : "";
 
     if (gnu == "mode" || gnu == "transparent_union" || gnu == "cleanup") {
@@ -1063,9 +1067,10 @@ Attribute Parser::parse_attribute(AttributePlace place) {
 
     // A C compiler ignores an unknown attribute with a warning, so a misspelled [[tset]] would be silent.
     if (attr.prefix.empty() && !is_cove_attribute(attr) && find_word(WordKind::Attribute, attr.name) == nullptr) {
-        error(attr.loc, "unknown attribute '" + attr.spelling + "': Cove's are export, discardable, inline, test, bench "
-                        "and exact, C23's deprecated, fallthrough, maybe_unused, nodiscard, noreturn, unsequenced and "
-                        "reproducible; a compiler's own takes its prefix, as gnu::cold does (spec 7.1)");
+        error(attr.loc, "unknown attribute '" + attr.spelling + "': Cove's are export, discardable, inline, test, "
+                        "bench, exact and cpu, C23's deprecated, fallthrough, maybe_unused, nodiscard, noreturn, "
+                        "unsequenced and reproducible; a compiler's own takes its prefix, as gnu::cold does "
+                        "(spec 7.1)");
     }
 
     if (accept("(")) {

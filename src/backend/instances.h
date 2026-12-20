@@ -75,6 +75,13 @@ public:
     /** Set when an assert prints, so that the program gets cove_assert__ (spec 7.4). */
     bool printed_assert = false;
 
+    /**
+     * While a copy of a `[[cpu]]` function prints, the function, and the index of the copy's set in its cpu_sets, which
+     * is their count for the copy for the build's flags (spec 7.18); else null.
+     */
+    const Decl *cpu_function = nullptr;
+    size_t cpu_set = 0;
+
     /** The names file's lines printing finds (Program::debug_names), each as often as it is printed. */
     std::vector<std::array<std::string, 4>> debug_names;
 
