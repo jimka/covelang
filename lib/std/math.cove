@@ -892,8 +892,8 @@ trait FloatMatrix {
      * - `float`: the determinant; 0 for a singular matrix, up to rounding.
      *
      * Cost:
-     * Two multiplies and a subtraction for 2×2, a cross and a dot product for 3×3, and about 10 vector multiplies,
-     * 14 shuffles and a sum of lanes for 4×4.
+     * Two multiplies and a subtraction for 2×2, a cross and a dot product for 3×3, and for 4×4 eight vector
+     * multiplies, ten shuffles and a sum of lanes.
      */
     float determinant() const;
 
@@ -978,21 +978,14 @@ impl FloatMatrix for Mat4f {
     }
 
     inline float determinant() const {
-        // The first steps of std::math::simd's block inverse: the 2×2 blocks A, B, C and D, their determinants, then
-        // |M| = |A||D| + |B||C| - tr((A#B)(D#C)), # the adjugate.
+        // Cofactors by rotation: the 2×2 minors of columns 2 and 3 in rows i, i + 1 and i, i + 2, then column 1's
+        // lanes i + 1 to i + 3 against them, and column 0's against the sums, whose signs alternate.
         Mat4f m = *self;
-        Vec4f a = __builtin_shufflevector(m[0], m[1], 0, 1, 4, 5);
-        Vec4f b = __builtin_shufflevector(m[0], m[1], 2, 3, 6, 7);
-        Vec4f c = __builtin_shufflevector(m[2], m[3], 0, 1, 4, 5);
-        Vec4f d = __builtin_shufflevector(m[2], m[3], 2, 3, 6, 7);
-        Vec4f m00 = __builtin_shufflevector(m[0], m[2], 0, 2, 4, 6);
-        Vec4f m11 = __builtin_shufflevector(m[1], m[3], 1, 3, 5, 7);
-        Vec4f m10 = __builtin_shufflevector(m[0], m[2], 1, 3, 5, 7);
-        Vec4f m01 = __builtin_shufflevector(m[1], m[3], 0, 2, 4, 6);
-        Vec4f det = m00 * m11 - m10 * m01;
-        Vec4f trace = (a.wwxx * b - a.yyzz * b.zwxy) * (d.wwxx * c - d.yyzz * c.zwxy).xzyw;
+        Vec4f p = m[2] * m[3].yzwx - m[2].yzwx * m[3];    // rows 01, 12, 23, 30
+        Vec4f q = m[2] * m[3].zwxy - m[2].zwxy * m[3];    // rows 02, 13, 20, 31
+        Vec4f d = m[0] * (m[1].yzwx * p.zwxy - m[1].zwxy * q.yzwx + m[1].wxyz * p.yzwx);
 
-        return det.x * det.w + det.y * det.z - (trace.x + trace.y + trace.z + trace.w);
+        return (d.x + d.z) - (d.y + d.w);
     }
 
     inline Mat4f inverse() const {
@@ -2651,8 +2644,8 @@ trait DoubleMatrix {
      * - `double`: the determinant; 0 for a singular matrix, up to rounding.
      *
      * Cost:
-     * Two multiplies and a subtraction for 2×2, a cross and a dot product for 3×3, and about 10 vector multiplies,
-     * 14 shuffles and a sum of lanes for 4×4.
+     * Two multiplies and a subtraction for 2×2, a cross and a dot product for 3×3, and for 4×4 ten multiplies of
+     * four and two lanes, six shuffles and a sum of lanes.
      */
     double determinant() const;
 
@@ -2738,21 +2731,18 @@ impl DoubleMatrix for Mat4d {
     }
 
     inline double determinant() const {
-        // The first steps of std::math::simd's block inverse: the 2×2 blocks A, B, C and D, their determinants, then
-        // |M| = |A||D| + |B||C| - tr((A#B)(D#C)), # the adjugate.
+        // Laplace's expansion by the 2×2 minors of columns 0 and 1 and of columns 2 and 3: rows i, i + 1 in p and q,
+        // rows 02 and 13 in a and b, which fill one SSE2 register each.
         Mat4d m = *self;
-        Vec4d a = __builtin_shufflevector(m[0], m[1], 0, 1, 4, 5);
-        Vec4d b = __builtin_shufflevector(m[0], m[1], 2, 3, 6, 7);
-        Vec4d c = __builtin_shufflevector(m[2], m[3], 0, 1, 4, 5);
-        Vec4d d = __builtin_shufflevector(m[2], m[3], 2, 3, 6, 7);
-        Vec4d m00 = __builtin_shufflevector(m[0], m[2], 0, 2, 4, 6);
-        Vec4d m11 = __builtin_shufflevector(m[1], m[3], 1, 3, 5, 7);
-        Vec4d m10 = __builtin_shufflevector(m[0], m[2], 1, 3, 5, 7);
-        Vec4d m01 = __builtin_shufflevector(m[1], m[3], 0, 2, 4, 6);
-        Vec4d det = m00 * m11 - m10 * m01;
-        Vec4d trace = (a.wwxx * b - a.yyzz * b.zwxy) * (d.wwxx * c - d.yyzz * c.zwxy).xzyw;
+        Vec4d p = m[0] * m[1].yzwx - m[0].yzwx * m[1];    // rows 01, 12, 23, 30
+        Vec4d q = m[2] * m[3].yzwx - m[2].yzwx * m[3];
+        Vec2d a = m[0].xy * m[1].zw - m[0].zw * m[1].xy;
+        Vec2d b = m[2].xy * m[3].zw - m[2].zw * m[3].xy;
+        Vec4d d = p * q.zwxy;
+        Vec2d sums = d.xy + d.zw;
+        Vec2d e = a * b.yx;
 
-        return det.x * det.w + det.y * det.z - (trace.x + trace.y + trace.z + trace.w);
+        return (sums.x - sums.y) - (e.x + e.y);
     }
 
     inline Mat4d inverse() const {

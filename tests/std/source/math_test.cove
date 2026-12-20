@@ -149,6 +149,17 @@ static double ulps(double got, double want) {
     return cmath::fabs(got - want) / cmath::ldexp(1, cmath::ilogb(want) - 52);    // 52: double's fraction bits
 }
 
+/** The 4×4 determinant by its last row's 3×3 minors: a reference that shares no code with `Mat4d`'s. */
+static double determinant_by_minors(Mat4d m) {
+    Vec3d a = m[0].xyz;
+    Vec3d b = m[1].xyz;
+    Vec3d c = m[2].xyz;
+    Vec3d d = m[3].xyz;
+
+    return m[3].w * a.dot(b.cross(c)) - m[2].w * a.dot(b.cross(d)) + m[1].w * a.dot(c.cross(d)) -
+           m[0].w * b.dot(c.cross(d));
+}
+
 // float vectors.
 
 [[test]] void dot_sums_the_lane_products() {
@@ -305,6 +316,19 @@ static double ulps(double got, double want) {
     Mat4f i = (Mat4f){}.inverse();
 
     test::check(!cmath::isfinite(i[0].x));
+}
+
+[[test]] void the_4x4_determinant_matches_its_minors() {
+    for (size_t k = 0; k < RANDOM_CASES; k++) {
+        Mat4d m = random_mat4d();
+
+        // 2e-4 covers the rounding of terms whose sizes add up to at most 256, and of m to floats.
+        if (cmath::fabs(to_mat4f(m).determinant() - determinant_by_minors(m)) > 2e-4) {
+            test::checkf(false, "case %zu", k);
+
+            return;
+        }
+    }
 }
 
 [[test]] void inverse_affine_undoes_the_matrix() {
@@ -980,6 +1004,19 @@ static bool float_kernels_within_their_error(Vec4f x) {
     Mat4d i = (Mat4d){}.inverse();
 
     test::check(!cmath::isfinite(i[0].x));
+}
+
+[[test]] void the_4x4_determinant_matches_its_minors_in_double() {
+    for (size_t k = 0; k < RANDOM_CASES; k++) {
+        Mat4d m = random_mat4d();
+
+        // 1e-12 covers the rounding of terms whose sizes add up to at most 256.
+        if (cmath::fabs(m.determinant() - determinant_by_minors(m)) > 1e-12) {
+            test::checkf(false, "case %zu", k);
+
+            return;
+        }
+    }
 }
 
 [[test]] void inverse_affine_undoes_the_matrix_in_double() {
