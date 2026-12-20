@@ -145,6 +145,12 @@ word|source/main.cove|4|8|4|[[gnu::cold]]
 word|source/main.cove|4|15|6|static
 ```
 
+There is also one at each use of a clang builtin, a name that nothing Cove reads declares and that libclang knows as a builtin ([spec 2.4](../spec/2-modules.md#24-c-headers-and-the-preprocessor)), keyed by its name, and none in a comment, a literal or a line the build skips. For `    Vec4 w = __builtin_shufflevector(v, v, 3, 2, 1, 0);` on line 10:
+
+```text
+word|source/main.cove|10|14|23|__builtin_shufflevector
+```
+
 An `implements` line, seven fields, links each function of a trait impl to the trait's declaration of it, static functions included: `implements`, the place of the impl's function (file, line and column), then the place of the trait's function. A use of a trait's method through a call points to the impl the call calls, so an editor that looks for the references of the trait's function follows these lines to its impls' functions and their uses. For `area` of `impl Area for Point`, declared by `trait Area` at line 8:
 
 ```text
@@ -312,7 +318,7 @@ importable|/usr/local/lib/cove/std/io.cove|std::io|0
 
 Then comes a `keyword` line, two fields, for each keyword of the language, such as `keyword|return`.
 
-Last come the `worddoc` lines, three fields: `worddoc`, a key and one paragraph of the key's text, a line per paragraph, in order. Every key that a `word` or `keyword` line names has its text: each keyword, import line word and attribute that the compiler explains, and each other prefixed attribute that a `word` line names, which shares one text about a compiler's own attributes. The text is Markdown, and its last paragraph starts with `See:` and names the specification's section, the C23 clause, or both:
+Last come the `worddoc` lines, three fields: `worddoc`, a key and one paragraph of the key's text, a line per paragraph, in order. Every key that a `word` or `keyword` line names has its text: each keyword, import line word, attribute and clang builtin that the compiler explains, each other prefixed attribute that a `word` line names, which shares one text about a compiler's own attributes, and each other builtin that a `word` line names, which shares one text too. A builtin's text, its own or the shared one, holds the paragraph that says only the C compiler knows it, before its `See:`. The text is Markdown, and its last paragraph starts with `See:` and names the specification's section, the C23 clause, or both:
 
 ```text
 worddoc|break|`break` ends the innermost `while`, `do`, `for` or `switch` that holds it, and control goes on after that statement.
@@ -320,7 +326,7 @@ worddoc|break|`break` ends the innermost `while`, `do`, `for` or `switch` that h
 
 Each segment of an import path is a `namespace` name, pointing to the module the path up to it names when the program loads one: `std` in `import std::string;` points nowhere, as `std` is no module. So is the module before `::` of a C name (`io` in `io::printf`, with `std::libc::io` imported as `io`), and a C name in an import's list points to its header, as `m::name` would. A label has a `decl` line and each `goto` a `use` line pointing to the label of that name in the same function.
 
-What the index leaves out: attribute arguments, which name no Cove declaration, though their keywords have `word` lines, string pieces a `.cove` file defines, and compiler built-ins such as `__builtin_expect`. The type of an impl on a built-in type or a pointer to one, such as `int` in `impl int`, has a keyword, not a declaration, and so no target.
+What the index leaves out: attribute arguments, which name no Cove declaration, though their keywords have `word` lines, and string pieces a `.cove` file defines. The type of an impl on a built-in type or a pointer to one, such as `int` in `impl int`, has a keyword, not a declaration, and so no target.
 
 ## The extract query
 
