@@ -782,6 +782,48 @@ prefix=$(cd names && "$COVE" check --index prefix.cove 2>/dev/null | tr '\t' '|'
 printf 'int one() {\n    [[maybe_unused] int a = 1;\n\n    return a;\n}\n\nint two() {\n    [[::maybe_unused]] int b = 2;\n\n    return b;\n}\n\nint three() {\n    [[gnu:: int c = 3;\n\n    return c;\n}\n' >names/forms.cove
 forms=$(cd names && "$COVE" check --index forms.cove 2>/dev/null | tr '\t' '|' || true)
 [[ $(awk -F'|' '$1 == "word" { print $3 ":" $4 " " $6 }' <<<"$forms" | tr '\n' ' ') == '1:1 int 2:7 [[maybe_unused]] 2:21 int 4:5 return 7:1 int 8:24 int 10:5 return 13:1 int 14:13 int 16:5 return ' ]]
+# A clang builtin, a name only the C compiler knows, has a word line at each use, keyed by its name, called, in a
+# condition or a keyword clang knows as one, and none in a comment, a literal or a skipped line. One without an entry of
+# its own, as `__builtin_offsetof`, has the shared text, which says that only the C compiler knows it; one with an entry
+# has that text's first paragraph before its own See:.
+mkdir -p builtins/source
+printf '[project]\nname = "builtins"\n' >builtins/cove.project
+cat >builtins/source/main.cove <<'COVE'
+typedef float Vec4 [[gnu::vector_size(16)]];
+
+struct Pair {
+    int a;
+    int b;
+}
+
+int main() {
+    Vec4 v = { 1, 2, 3, 4 };
+    Vec4 w = __builtin_shufflevector(v, v, 3, 2, 1, 0); // __builtin_expect
+    const char *text = "__builtin_expect";
+#if 0
+    __builtin_unreachable();
+#endif
+
+    if (__builtin_expect(w[0] > 5, 0)) {
+        __builtin_trap();
+    }
+
+    return (int)__builtin_offsetof(struct Pair, b) - 4 + (int)sizeof(text) - 8;
+}
+COVE
+builtins=$(cd builtins && "$COVE" check --index | tr '\t' '|')
+[[ $(awk -F'|' '$1 == "word" && $6 ~ /^__/ { print $3 ":" $4 ":" $5 " " $6 }' <<<"$builtins" | tr '\n' ' ') == \
+    '10:14:23 __builtin_shufflevector 16:9:16 __builtin_expect 17:9:14 __builtin_trap 20:17:18 __builtin_offsetof ' ]]
+builtin_text() {
+    awk -F'|' -v key="$1" '$1 == "worddoc" && $2 == key' <<<"$builtins" | cut -d'|' -f3-
+}
+unlisted=$(builtin_text __builtin_trap)
+[[ $(builtin_text __builtin_offsetof) == "$unlisted" && $(wc -l <<<"$unlisted") == 2 ]]
+grep -q 'only the C compiler knows' <<<"$unlisted"
+for key in __builtin_shufflevector __builtin_expect; do
+    [[ $(builtin_text "$key" | tail -n 2 | head -n 1) == "$(head -n 1 <<<"$unlisted")" ]]
+    builtin_text "$key" | tail -n 1 | grep -q '^See: '
+done
 
 # The names the first index left without a record or a target: import path segments, before a module that was not
 # loaded too, and a module renamed by `as`; a C name in a module import's list and in a C header's; an enum's underlying

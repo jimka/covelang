@@ -245,8 +245,9 @@ public:
     }
 
     /**
-     * Write the `worddoc` lines: each paragraph of the text of every entry of WORDS but the shared one, under its key,
-     * then of the shared text under each key of `_unlisted`.
+     * Write the `worddoc` lines: each paragraph of the text of every entry of WORDS but the shared ones, under its key,
+     * a builtin's with the shared builtin text's first paragraph, the note, before its `See:`; then of the shared text
+     * of each key of `_unlisted` under that key.
      */
     void word_docs() {
         auto write = [this](const std::string &key, std::string_view text) {
@@ -254,16 +255,23 @@ public:
                 _out << "worddoc\t" << key << '\t' << std::string_view(paragraph.begin(), paragraph.end()) << '\n';
             }
         };
-        const Word &shared = *find_word(WordKind::CompilerAttribute, "");
+        std::string_view note = find_word(WordKind::Builtin, "")->text;
+        note = note.substr(0, note.find('\n') + 1);  // the shared builtin text's first paragraph, with its '\n'
 
         for (const Word &entry : WORDS) {
-            if (&entry != &shared) {
-                write(word_key(entry), entry.text);
+            std::string text(entry.text);
+
+            if (entry.kind == WordKind::Builtin) {
+                text.insert(text.rfind('\n') + 1, note);  // before its See: paragraph
+            }
+
+            if (!entry.name.empty()) {  // the shared entries go out under _unlisted's keys
+                write(word_key(entry), text);
             }
         }
 
-        for (const std::string &key : _unlisted) {
-            write(key, shared.text);
+        for (const auto &[key, shared] : _unlisted) {
+            write(key, shared->text);
         }
     }
 
@@ -474,11 +482,34 @@ private:
         }
     }
 
+    /** The offsets of the names of `_module` that libclang answered are clang builtins (CAnswer::Builtin, spec 2.4). */
+    std::set<uint32_t> builtin_names() const {
+        auto index = static_cast<size_t>(_module->index);
+        const auto &answers = _program.c_name_answers;
+        std::set<uint32_t> offsets;
+
+        if (index >= answers.size()) {  // no name of the program was asked
+            return offsets;
+        }
+
+        for (const NameFinding &finding : _module->name_findings) {
+            const NamePath *path = finding.problem == NameProblem::Unknown ? finding.path : nullptr;
+            auto found = path != nullptr ? answers[index].find(path->segments[0].name) : answers[index].end();
+
+            if (path != nullptr && found != answers[index].end() && found->second == CAnswer::Builtin) {
+                offsets.insert(path->segments[0].loc.offset);
+            }
+        }
+
+        return offsets;
+    }
+
     /**
      * The `word` line of each keyword token, attribute name token and word of the import section, in order: an
      * attribute's name follows `[[` or a `,` of its list, with its `:: name`, and a `(`, `,` or `]` follows it (C23
-     * 6.7.13.2); a list ends at its `]` or at a token its grammar does not allow there, as the parser stops; and a
-     * keyword anywhere else is one, also among an attribute's arguments.
+     * 6.7.13.2); a list ends at its `]` or at a token its grammar does not allow there, as the parser stops; a keyword
+     * anywhere else is one, also among an attribute's arguments; and so is each identifier token that names a clang
+     * builtin (builtin_names).
      */
     void words() {
         for (const Token &t : _module->imports.words) {
@@ -489,6 +520,7 @@ private:
         auto is_name = [](const Token &t) {
             return t.kind == TokenKind::Identifier || t.kind == TokenKind::Keyword;
         };
+        std::set<uint32_t> builtins = builtin_names();
         bool list = false;
         bool name = false;
         int depth = 0;
@@ -526,7 +558,7 @@ private:
                     i += 2;
 
                     if (find_word(WordKind::CompilerAttribute, attribute) == nullptr) {
-                        _unlisted.insert(key);
+                        _unlisted.emplace(key, find_word(WordKind::CompilerAttribute, ""));
                     }
                 }
 
@@ -537,6 +569,12 @@ private:
 
                 if (t.kind == TokenKind::Keyword) {
                     word(t, std::string(t.text));
+                } else if (builtins.contains(t.loc.offset)) {
+                    word(t, std::string(t.text));
+
+                    if (find_word(WordKind::Builtin, t.text) == nullptr) {
+                        _unlisted.emplace(t.text, find_word(WordKind::Builtin, ""));
+                    }
                 }
             }
         }
@@ -2162,8 +2200,11 @@ private:
     /** The lines of `members`, which sorts them and keeps each once: `export`, `impl`, `implements`, `span`, `type`… */
     std::vector<std::string> _sorted;
 
-    /** The keys of the prefixed attributes `word` lines name that WORDS has no entry for (word_docs). */
-    std::set<std::string> _unlisted;
+    /**
+     * The keys of the prefixed attributes and the builtins `word` lines name that WORDS has no entry for, each with the
+     * shared entry whose text it takes (word_docs).
+     */
+    std::map<std::string, const Word *> _unlisted;
 };
 
 } // namespace

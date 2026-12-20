@@ -940,8 +940,8 @@ const SemType *Checker::c_name_type(const NamePath &path) {
     CAnswer answer = c_answer(path).value_or(CAnswer::Unknown);
 
     // report_names warns where the compiler cannot tell, so a use does not warn again.
-    return answer == CAnswer::Known ? _types.untold("only the C compiler knows '" + name + "', which Cove passes to " +
-                                                    "it as written")
+    return (answer == CAnswer::Known || answer == CAnswer::Builtin)
+               ? _types.untold("only the C compiler knows '" + name + "', which Cove passes to it as written")
            : answer == CAnswer::CannotTell
                ? _types.reported(_types.untold("Cove cannot tell whether '" + name + "' is declared: " +
                                                _program.c_names_problem))

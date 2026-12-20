@@ -36,8 +36,8 @@ enum class NameProblem : uint8_t {
     UntoldArgument,     // a warning: libclang cannot tell how a call uses a name argument, left to the C compiler
 };
 
-/** What libclang says of a name the frontend could not find (probe_c_names). */
-enum class CAnswer : uint8_t { Known, Unknown, CannotTell };
+/** What libclang says of a name the frontend could not find (probe_c_names): Builtin for a clang builtin. */
+enum class CAnswer : uint8_t { Known, Unknown, CannotTell, Builtin };
 
 /** Where the generated C prints what name resolution is resolving, which decides the C it sees (spec 2.4). */
 enum class Printed : uint8_t {

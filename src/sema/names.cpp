@@ -212,14 +212,15 @@ void report_finding(const Program &program, const Module &module, const NameFind
 /**
  * Report an UntoldArgument finding, a name argument whose use libclang cannot tell (spec 2.4), as a warning: when its
  * callee is a C macro that libclang does not expand after the module's C file, or a name that nothing the frontend
- * reads declares and that the C compiler knows (`answers`, null when none was asked); nothing when the compiler does
- * not know the callee, whose own error says more.
+ * reads declares and that the C compiler knows, a builtin among them (`answers`, null when none was asked); nothing
+ * when the compiler does not know the callee, whose own error says more.
  */
 void report_untold(const NameFinding &finding, const std::unordered_map<std::string, CAnswer> *answers) {
     const NamePath &callee = *finding.callee;
     const std::string &name = callee.segments.back().name;
-    bool known = answers != nullptr && answers->contains(callee.segments[0].name) &&
-                 answers->at(callee.segments[0].name) == CAnswer::Known;
+    auto answer = answers != nullptr && answers->contains(callee.segments[0].name) ? answers->at(callee.segments[0].name)
+                                                                                    : CAnswer::Unknown;
+    bool known = answer == CAnswer::Known || answer == CAnswer::Builtin;
     std::string why = callee.c_decl != nullptr ? "does not expand '" + name + "' after this module's C file"
                                                : "does not know '" + name + "', which only the C compiler declares";
 

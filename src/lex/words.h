@@ -19,16 +19,17 @@ enum class WordKind : uint8_t {
     Attribute,          // a C23 standard attribute, by its name with `__name__` unwrapped
     CoveAttribute,      // one of Cove's attributes, by its only spelling
     CompilerAttribute,  // a prefixed attribute, `gnu::format`; the empty name stands for every other
+    Builtin,            // a clang builtin, by its name; the empty name stands for every other
 };
 
-/** A keyword or attribute and what hover shows for it. */
+/** A keyword, attribute or clang builtin and what hover shows for it. */
 struct Word {
     WordKind kind;
     std::string_view name;
     std::string_view text;  // paragraphs separated by '\n', the last starting with "See: "
 };
 
-/** Every keyword, import-line word and attribute with its explanation, which hover and completion show. */
+/** Every keyword, import-line word, attribute and clang builtin with the explanation hover and completion show. */
 inline constexpr auto WORDS = std::to_array<Word>({
     {WordKind::Keyword, "alignas",
      "`alignas` gives an object or a member a stricter alignment: `alignas(16) float lanes[4];`. Its operand is a "
@@ -506,6 +507,273 @@ inline constexpr auto WORDS = std::to_array<Word>({
      "with any prefix.\n"
      "See: [spec 7.1](https://covelang.org/spec/7-1-supported-c/); [spec "
      "7.9](https://covelang.org/spec/7-9-mocks-and-statics-in-tests/)."},
+    {WordKind::Builtin, "__atomic_signal_fence",
+     "`__atomic_signal_fence(order)` keeps the C compiler from moving memory accesses across it, in the order `order` "
+     "names, as C's `atomic_signal_fence` does: it orders a thread against a signal handler that runs on the same "
+     "thread.\n"
+     "Parameters:\n"
+     "- `order`: a memory order constant, such as `__ATOMIC_SEQ_CST`.\n"
+     "Cost:\n"
+     "No instruction: it limits only how the C compiler arranges the code around it.\n"
+     "See: [spec 2.4](https://covelang.org/spec/2-modules/#24-c-headers-and-the-preprocessor); [GCC's `__atomic` "
+     "builtins](https://gcc.gnu.org/onlinedocs/gcc/_005f_005fatomic-Builtins.html)."},
+    {WordKind::Builtin, "__builtin_assume",
+     "`__builtin_assume(e)` tells the C compiler that `e` is true here, so it may drop tests that `e` decides: after "
+     "`__builtin_assume(p != nullptr)`, a test of `p` for null folds away.\n"
+     "`e` is never evaluated, so its side effects never happen. If `e` is false when control gets here, the behaviour "
+     "is undefined.\n"
+     "Parameters:\n"
+     "- `e`: the condition.\n"
+     "Cost:\n"
+     "Nothing at run time; the tests it lets the C compiler drop are saved.\n"
+     "See: [spec 2.4](https://covelang.org/spec/2-modules/#24-c-headers-and-the-preprocessor); [Clang Language "
+     "Extensions](https://clang.llvm.org/docs/LanguageExtensions.html#builtin-assume)."},
+    {WordKind::Builtin, "__builtin_bswap64",
+     "`__builtin_bswap64(x)` reverses the order of the 8 bytes of `x`, which converts between little-endian and "
+     "big-endian.\n"
+     "Parameters:\n"
+     "- `x`: the value, a `uint64_t`.\n"
+     "Returns:\n"
+     "- `uint64_t`: the bytes of `x` in reverse order.\n"
+     "Cost:\n"
+     "One instruction: `bswap` on x86-64, `rev` on AArch64.\n"
+     "See: [spec 2.4](https://covelang.org/spec/2-modules/#24-c-headers-and-the-preprocessor); [GCC Byte-Swapping "
+     "Builtins](https://gcc.gnu.org/onlinedocs/gcc/Byte-Swapping-Builtins.html)."},
+    {WordKind::Builtin, "__builtin_clzll",
+     "`__builtin_clzll(x)` counts the zero bits of `x` above its highest set bit.\n"
+     "Parameters:\n"
+     "- `x`: an `unsigned long long`, not 0: for 0 the result is undefined.\n"
+     "Returns:\n"
+     "- `int`: the count, from 0 to 63.\n"
+     "Cost:\n"
+     "One or two instructions: `bsr` and `xor` on x86-64, `lzcnt` with `-mlzcnt`, part of `-march=x86-64-v3`, and "
+     "`clz` on AArch64.\n"
+     "See: [spec 2.4](https://covelang.org/spec/2-modules/#24-c-headers-and-the-preprocessor); [GCC Bit Operation "
+     "Builtins](https://gcc.gnu.org/onlinedocs/gcc/Bit-Operation-Builtins.html)."},
+    {WordKind::Builtin, "__builtin_convertvector",
+     "`__builtin_convertvector(v, T)` converts each lane of the vector `v` to the lane type of the vector type `T`, as "
+     "C converts one value: it turns a `float<2>` into a `double<2>` of the same values.\n"
+     "A cast between vector types differs: it keeps the bits.\n"
+     "Parameters:\n"
+     "- `v`: the vector to convert.\n"
+     "- `T`: a vector type with as many lanes as `v`.\n"
+     "Returns:\n"
+     "- `T`: the converted lanes.\n"
+     "Cost:\n"
+     "One or a few conversion instructions per vector register, which the C compiler picks for the target.\n"
+     "See: [spec 2.4](https://covelang.org/spec/2-modules/#24-c-headers-and-the-preprocessor); [spec "
+     "7.11](https://covelang.org/spec/7-11-vector-types/); [Clang Language "
+     "Extensions](https://clang.llvm.org/docs/LanguageExtensions.html#builtin-convertvector)."},
+    {WordKind::Builtin, "__builtin_cpu_supports",
+     "`__builtin_cpu_supports(\"avx2\")` tells whether the CPU the program runs on has a feature, so that code can "
+     "pick a faster path at run time.\n"
+     "Feature names depend on the target. On AArch64, `+` joins several, as in `\"sve2+bf16\"`. clang warns about a "
+     "name it does not know.\n"
+     "Parameters:\n"
+     "- `features`: a string literal naming the feature.\n"
+     "Returns:\n"
+     "- `int`: positive when the CPU has every feature named, else 0.\n"
+     "Cost:\n"
+     "A load of a word that the compiler's runtime library fills once at startup, and a test of its bits.\n"
+     "See: [spec 2.4](https://covelang.org/spec/2-modules/#24-c-headers-and-the-preprocessor); [Clang Language "
+     "Extensions](https://clang.llvm.org/docs/LanguageExtensions.html#builtin-cpu-supports)."},
+    {WordKind::Builtin, "__builtin_ctz",
+     "`__builtin_ctz(x)` counts the zero bits of `x` below its lowest set bit.\n"
+     "Parameters:\n"
+     "- `x`: an `unsigned int`, not 0: for 0 the result is undefined.\n"
+     "Returns:\n"
+     "- `int`: the count, from 0 to 31.\n"
+     "Cost:\n"
+     "One or two instructions: `bsf`, or `tzcnt` with `-mbmi`, on x86-64, and `rbit` and `clz` on AArch64.\n"
+     "See: [spec 2.4](https://covelang.org/spec/2-modules/#24-c-headers-and-the-preprocessor); [GCC Bit Operation "
+     "Builtins](https://gcc.gnu.org/onlinedocs/gcc/Bit-Operation-Builtins.html)."},
+    {WordKind::Builtin, "__builtin_ctzll",
+     "`__builtin_ctzll(x)` counts the zero bits of `x` below its lowest set bit.\n"
+     "Parameters:\n"
+     "- `x`: an `unsigned long long`, not 0: for 0 the result is undefined.\n"
+     "Returns:\n"
+     "- `int`: the count, from 0 to 63.\n"
+     "Cost:\n"
+     "One or two instructions: `bsf`, or `tzcnt` with `-mbmi`, on x86-64, and `rbit` and `clz` on AArch64.\n"
+     "See: [spec 2.4](https://covelang.org/spec/2-modules/#24-c-headers-and-the-preprocessor); [GCC Bit Operation "
+     "Builtins](https://gcc.gnu.org/onlinedocs/gcc/Bit-Operation-Builtins.html)."},
+    {WordKind::Builtin, "__builtin_elementwise_abs",
+     "`__builtin_elementwise_abs(x)` is the absolute value of each lane of `x`, or of `x` itself when it is a scalar. "
+     "The most negative integer stays as it is.\n"
+     "Parameters:\n"
+     "- `x`: a vector of signed integer or floating-point lanes, or such a scalar.\n"
+     "Returns:\n"
+     "- `T`, the type of `x`: the absolute values.\n"
+     "Cost:\n"
+     "For floating-point lanes, one instruction per vector register, which clears the sign bits. For integer lanes, "
+     "one on AArch64 and on x86-64 from SSSE3 on, part of `-march=x86-64-v2`, else a few.\n"
+     "See: [spec 2.4](https://covelang.org/spec/2-modules/#24-c-headers-and-the-preprocessor); [Clang Language "
+     "Extensions](https://clang.llvm.org/docs/LanguageExtensions.html#vector-builtins)."},
+    {WordKind::Builtin, "__builtin_elementwise_ceil",
+     "`__builtin_elementwise_ceil(x)` rounds each lane of `x` up to an integer value, or `x` itself when it is a "
+     "scalar.\n"
+     "Parameters:\n"
+     "- `x`: a vector of `float` or `double` lanes, or a `float` or `double`.\n"
+     "Returns:\n"
+     "- `T`, the type of `x`: the rounded values, still floating-point.\n"
+     "Cost:\n"
+     "One instruction per vector register on AArch64 (`frintp`) and on x86-64 from SSE4.1 on (`roundps`), part of "
+     "`-march=x86-64-v2`. On baseline x86-64, a call of the C library's `ceil` per lane.\n"
+     "See: [spec 2.4](https://covelang.org/spec/2-modules/#24-c-headers-and-the-preprocessor); [Clang Language "
+     "Extensions](https://clang.llvm.org/docs/LanguageExtensions.html#vector-builtins)."},
+    {WordKind::Builtin, "__builtin_elementwise_floor",
+     "`__builtin_elementwise_floor(x)` rounds each lane of `x` down to an integer value, or `x` itself when it is a "
+     "scalar.\n"
+     "Parameters:\n"
+     "- `x`: a vector of `float` or `double` lanes, or a `float` or `double`.\n"
+     "Returns:\n"
+     "- `T`, the type of `x`: the rounded values, still floating-point.\n"
+     "Cost:\n"
+     "One instruction per vector register on AArch64 (`frintm`) and on x86-64 from SSE4.1 on (`roundps`), part of "
+     "`-march=x86-64-v2`. On baseline x86-64, a call of the C library's `floor` per lane.\n"
+     "See: [spec 2.4](https://covelang.org/spec/2-modules/#24-c-headers-and-the-preprocessor); [Clang Language "
+     "Extensions](https://clang.llvm.org/docs/LanguageExtensions.html#vector-builtins)."},
+    {WordKind::Builtin, "__builtin_elementwise_max",
+     "`__builtin_elementwise_max(x, y)` is the larger of each pair of lanes of `x` and `y`, or of `x` and `y` "
+     "themselves when they are scalars. For floating-point lanes, a NaN loses: the other lane is the result.\n"
+     "Parameters:\n"
+     "- `x`, `y`: vectors of the same type, of integer or floating-point lanes, or two scalars of one type.\n"
+     "Returns:\n"
+     "- `T`, the type of `x`: the larger lanes.\n"
+     "Cost:\n"
+     "One instruction per vector register on AArch64. On x86-64, a few for floating-point lanes, to apply the NaN "
+     "rule, and one or a few for integer lanes, by the instruction set.\n"
+     "See: [spec 2.4](https://covelang.org/spec/2-modules/#24-c-headers-and-the-preprocessor); [Clang Language "
+     "Extensions](https://clang.llvm.org/docs/LanguageExtensions.html#vector-builtins)."},
+    {WordKind::Builtin, "__builtin_elementwise_min",
+     "`__builtin_elementwise_min(x, y)` is the smaller of each pair of lanes of `x` and `y`, or of `x` and `y` "
+     "themselves when they are scalars. For floating-point lanes, a NaN loses: the other lane is the result.\n"
+     "Parameters:\n"
+     "- `x`, `y`: vectors of the same type, of integer or floating-point lanes, or two scalars of one type.\n"
+     "Returns:\n"
+     "- `T`, the type of `x`: the smaller lanes.\n"
+     "Cost:\n"
+     "One instruction per vector register on AArch64. On x86-64, a few for floating-point lanes, to apply the NaN "
+     "rule, and one or a few for integer lanes, by the instruction set.\n"
+     "See: [spec 2.4](https://covelang.org/spec/2-modules/#24-c-headers-and-the-preprocessor); [Clang Language "
+     "Extensions](https://clang.llvm.org/docs/LanguageExtensions.html#vector-builtins)."},
+    {WordKind::Builtin, "__builtin_elementwise_round",
+     "`__builtin_elementwise_round(x)` rounds each lane of `x` to the nearest integer value, halfway cases away from "
+     "zero, as C's `round` does, whatever the rounding mode; a scalar `x` itself likewise.\n"
+     "Parameters:\n"
+     "- `x`: a vector of `float` or `double` lanes, or a `float` or `double`.\n"
+     "Returns:\n"
+     "- `T`, the type of `x`: the rounded values, still floating-point.\n"
+     "Cost:\n"
+     "One instruction per vector register on AArch64 (`frinta`). Four on x86-64 from SSE4.1 on, part of "
+     "`-march=x86-64-v2`, and a call of the C library's `round` per lane on baseline x86-64.\n"
+     "See: [spec 2.4](https://covelang.org/spec/2-modules/#24-c-headers-and-the-preprocessor); [Clang Language "
+     "Extensions](https://clang.llvm.org/docs/LanguageExtensions.html#vector-builtins)."},
+    {WordKind::Builtin, "__builtin_elementwise_sqrt",
+     "`__builtin_elementwise_sqrt(x)` is the square root of each lane of `x`, or of `x` itself when it is a scalar.\n"
+     "Parameters:\n"
+     "- `x`: a vector of `float` or `double` lanes, or a `float` or `double`.\n"
+     "Returns:\n"
+     "- `T`, the type of `x`: the square roots.\n"
+     "Cost:\n"
+     "One square-root instruction per vector register: `sqrtps` or `sqrtpd` on x86-64, `fsqrt` on AArch64.\n"
+     "See: [spec 2.4](https://covelang.org/spec/2-modules/#24-c-headers-and-the-preprocessor); [Clang Language "
+     "Extensions](https://clang.llvm.org/docs/LanguageExtensions.html#vector-builtins)."},
+    {WordKind::Builtin, "__builtin_expect",
+     "`__builtin_expect(e, c)` is `e`, and tells the C compiler that `e` most likely equals `c`. The compiler lays out "
+     "the likely path as the straight one: `if (__builtin_expect(n == 0, 0))` marks the branch as rare.\n"
+     "Parameters:\n"
+     "- `e`: the value, converted to `long`.\n"
+     "- `c`: the expected value, a constant converted to `long`.\n"
+     "Returns:\n"
+     "- `long`: `e`.\n"
+     "Cost:\n"
+     "Nothing beyond evaluating `e`; it changes only how the C compiler arranges the code.\n"
+     "See: [spec 2.4](https://covelang.org/spec/2-modules/#24-c-headers-and-the-preprocessor); [Clang Language "
+     "Extensions](https://clang.llvm.org/docs/LanguageExtensions.html#builtin-expect)."},
+    {WordKind::Builtin, "__builtin_nan",
+     "`__builtin_nan(\"\")` is a quiet NaN of type `double`. Unlike C's `nan`, it is a constant expression.\n"
+     "Parameters:\n"
+     "- `s`: a string literal: `\"\"` for the default NaN, else digits that set its payload bits, as for C's `nan`.\n"
+     "Returns:\n"
+     "- `double`: the NaN.\n"
+     "Cost:\n"
+     "Nothing at run time: it is a constant.\n"
+     "See: [spec 2.4](https://covelang.org/spec/2-modules/#24-c-headers-and-the-preprocessor); [GCC Floating-Point "
+     "Format Builtins](https://gcc.gnu.org/onlinedocs/gcc/Floating-Point-Format-Builtins.html)."},
+    {WordKind::Builtin, "__builtin_sqrt",
+     "`__builtin_sqrt(x)` is the square root of `x`, as C's `sqrt`, with no header needed.\n"
+     "Parameters:\n"
+     "- `x`: the value, converted to `double`.\n"
+     "Returns:\n"
+     "- `double`: the square root; NaN for a negative `x`.\n"
+     "Cost:\n"
+     "One square-root instruction, `sqrtsd` on x86-64 or `fsqrt` on AArch64, and a comparison: a negative `x` calls "
+     "the C library's `sqrt`, which sets `errno`, unless the build passes `-fno-math-errno`.\n"
+     "See: [spec 2.4](https://covelang.org/spec/2-modules/#24-c-headers-and-the-preprocessor); [GCC Other "
+     "Builtins](https://gcc.gnu.org/onlinedocs/gcc/Other-Builtins.html)."},
+    {WordKind::Builtin, "__builtin_sqrtf",
+     "`__builtin_sqrtf(x)` is the square root of `x`, as C's `sqrtf`, with no header needed.\n"
+     "Parameters:\n"
+     "- `x`: the value, converted to `float`.\n"
+     "Returns:\n"
+     "- `float`: the square root; NaN for a negative `x`.\n"
+     "Cost:\n"
+     "One square-root instruction, `sqrtss` on x86-64 or `fsqrt` on AArch64, and a comparison: a negative `x` calls "
+     "the C library's `sqrtf`, which sets `errno`, unless the build passes `-fno-math-errno`.\n"
+     "See: [spec 2.4](https://covelang.org/spec/2-modules/#24-c-headers-and-the-preprocessor); [GCC Other "
+     "Builtins](https://gcc.gnu.org/onlinedocs/gcc/Other-Builtins.html)."},
+    {WordKind::Builtin, "__builtin_popcountll",
+     "`__builtin_popcountll(x)` counts the bits of `x` that are set.\n"
+     "Parameters:\n"
+     "- `x`: an `unsigned long long`.\n"
+     "Returns:\n"
+     "- `int`: the count, from 0 to 64.\n"
+     "Cost:\n"
+     "One `popcnt` instruction on x86-64 with `-mpopcnt`, part of `-march=x86-64-v2`, else about a dozen shifts, masks "
+     "and adds. Four instructions on AArch64.\n"
+     "See: [spec 2.4](https://covelang.org/spec/2-modules/#24-c-headers-and-the-preprocessor); [GCC Bit Operation "
+     "Builtins](https://gcc.gnu.org/onlinedocs/gcc/Bit-Operation-Builtins.html)."},
+    {WordKind::Builtin, "__builtin_shufflevector",
+     "`__builtin_shufflevector(a, b, i...)` builds a vector from lanes of `a` and `b` that the constant indices pick: "
+     "`__builtin_shufflevector(v, v, 3, 2, 1, 0)` reverses the lanes of a 4-lane `v`.\n"
+     "On a vector of up to 4 lanes, a swizzle such as `v.wzyx` picks lanes the same way.\n"
+     "Parameters:\n"
+     "- `a`, `b`: vectors of the same type; `b` may be `a` again.\n"
+     "- `i...`: integer constants, one per lane of the result. An index below the lane count of `a` picks that lane of "
+     "`a`, and the next indices pick the lanes of `b`, in order. `-1` leaves the lane unspecified.\n"
+     "Returns:\n"
+     "- a vector of the lane type of `a`, with one lane per index.\n"
+     "Cost:\n"
+     "One shuffle instruction for most patterns and a few for the others, which the C compiler picks for the target.\n"
+     "See: [spec 2.4](https://covelang.org/spec/2-modules/#24-c-headers-and-the-preprocessor); [spec "
+     "7.11](https://covelang.org/spec/7-11-vector-types/); [Clang Language "
+     "Extensions](https://clang.llvm.org/docs/LanguageExtensions.html#builtin-shufflevector)."},
+    {WordKind::Builtin, "__builtin_unpredictable",
+     "`__builtin_unpredictable(e)` is `e`, and tells the C compiler that a branch on it is hard to predict. The "
+     "compiler then prefers code without a branch, such as a conditional move: `if (__builtin_unpredictable(x < "
+     "pivot))`.\n"
+     "Parameters:\n"
+     "- `e`: the condition, converted to `long`.\n"
+     "Returns:\n"
+     "- `long`: `e`.\n"
+     "Cost:\n"
+     "Nothing beyond evaluating `e`; it changes only the code the C compiler picks.\n"
+     "See: [spec 2.4](https://covelang.org/spec/2-modules/#24-c-headers-and-the-preprocessor); [Clang Language "
+     "Extensions](https://clang.llvm.org/docs/LanguageExtensions.html#builtin-unpredictable)."},
+    {WordKind::Builtin, "__builtin_unreachable",
+     "`__builtin_unreachable()` tells the C compiler that control never gets here, as after a `switch` whose cases "
+     "cover every value. The compiler may drop the code that leads here.\n"
+     "If control does get here, the behaviour is undefined. C23's `unreachable()` of `<stddef.h>` says the same.\n"
+     "Cost:\n"
+     "Nothing at run time.\n"
+     "See: [spec 2.4](https://covelang.org/spec/2-modules/#24-c-headers-and-the-preprocessor); [Clang Language "
+     "Extensions](https://clang.llvm.org/docs/LanguageExtensions.html#builtin-unreachable)."},
+    {WordKind::Builtin, "",
+     "A clang builtin: only the C compiler knows it. Cove sees no declaration of it, so Cove cannot tell the type of a "
+     "call, and only the C compiler checks the arguments.\n"
+     "See: [spec 2.4](https://covelang.org/spec/2-modules/#24-c-headers-and-the-preprocessor); [Clang Language "
+     "Extensions](https://clang.llvm.org/docs/LanguageExtensions.html)."},
 });
 
 /** The entry of `kind` named `name`, or null. */
@@ -515,9 +783,9 @@ constexpr const Word *find_word(WordKind kind, std::string_view name) {
     return found == WORDS.end() ? nullptr : &*found;
 }
 
-/** The index key of an entry: its name for a keyword or import-line word, else `[[<name>]]`. */
+/** The index key of an entry: its name for a keyword, an import-line word or a builtin, else `[[<name>]]`. */
 inline std::string word_key(const Word &word) {
-    bool bare = word.kind == WordKind::Keyword || word.kind == WordKind::ImportWord;
+    bool bare = word.kind == WordKind::Keyword || word.kind == WordKind::ImportWord || word.kind == WordKind::Builtin;
 
     return bare ? std::string(word.name) : "[[" + std::string(word.name) + "]]";
 }
