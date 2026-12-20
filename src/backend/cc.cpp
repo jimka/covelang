@@ -14,6 +14,8 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <map>
+#include <set>
+#include <sstream>
 #include <string_view>
 #include <sys/resource.h>
 #include <sys/wait.h>
@@ -22,6 +24,7 @@
 #include <utility>
 
 #include "modules/imports.h"
+#include "program.h"
 #include "support/diag.h"
 #include "support/source.h"
 
@@ -390,6 +393,70 @@ std::vector<char *> c_argv(const std::vector<std::string> &argv) {
     return args;
 }
 
+/** The register classes an operand's kind names; any other register is a general one, `%r` (instruction_keys). */
+constexpr std::array<std::string_view, 6> REGISTER_CLASSES = {"%xmm", "%ymm", "%zmm", "%k", "%mm", "%st"};
+
+/**
+ * The keys of the instructions of each function in `text`, llvm-objdump's disassembly, by function name, the same for
+ * functions the linker folded to one address: an instruction's mnemonic with its prefixes, a leading `v` dropped, then
+ * the set of its operands' kinds, `$` for an immediate, `{` for a decoration word, `(` for memory or an address, else
+ * the register's class, and `evex` where an operand is one only EVEX encodes, a 512-bit or mask register, one numbered
+ * 16 or more or a `{…}` decoration; padding has none (spec 7.18).
+ */
+std::map<std::string, std::set<std::string>> instruction_keys(const std::string &text) {
+    std::map<std::string, std::set<std::string>> keys;
+    // Those the lines `<name>:` after an empty line start, several where the linker folded functions to one address.
+    std::vector<std::set<std::string> *> functions;
+    std::istringstream lines(text);
+
+    for (std::string line; std::getline(lines, line);) {
+        if (line.empty()) {
+            functions.clear();
+        }
+
+        if (line.starts_with('<') && line.ends_with(">:")) {
+            functions.push_back(&keys[line.substr(1, line.size() - 3)]);
+            continue;
+        }
+
+        std::istringstream words(line.substr(0, line.find('#')));  // `#` starts llvm-objdump's comments
+        std::vector<std::string> mnemonic;
+        std::set<std::string> kinds;  // a set, so that VEX's added operand of the same kind changes nothing
+
+        // The operands start at the first word that starts as one does: a register, an immediate, memory or an address.
+        for (std::string word; words >> word;) {
+            if (kinds.empty() && std::string_view("%$(*-0123456789").find(word[0]) == std::string::npos) {
+                mnemonic.push_back(word);
+                continue;
+            }
+
+            std::string name = word.substr(0, word.find_first_of("0123456789(,"));
+            bool reg = word[0] == '%' && word.find(':') == std::string::npos;
+            bool named = std::ranges::find(REGISTER_CLASSES, name) != REGISTER_CLASSES.end();
+            kinds.insert(word[0] == '$' || word[0] == '{' ? word.substr(0, 1) : !reg ? "(" : named ? name : "%r");
+
+            if (word.find('{') != std::string::npos || name == "%zmm" || name == "%k" ||
+                (name.ends_with("mm") && std::atoi(word.c_str() + name.size()) >= 16)) {
+                kinds.insert("evex");
+            }
+        }
+
+        if (functions.empty() || mnemonic.empty() || mnemonic.back().starts_with("nop") ||
+            mnemonic.back() == "int3") {
+            continue;
+        }
+
+        mnemonic.back().erase(0, mnemonic.back().starts_with('v') ? 1 : 0);
+        mnemonic.insert(mnemonic.end(), kinds.begin(), kinds.end());
+
+        for (std::set<std::string> *function : functions) {
+            function->insert(join_path(mnemonic, " "));
+        }
+    }
+
+    return keys;
+}
+
 /**
  * Link `objects` into `exe` with `cmd`'s compiler and link flags.
  *
@@ -707,6 +774,55 @@ bool compile_incrementally(const CcCommand &cmd, const std::vector<std::string> 
     }
 
     return link_objects(cmd, objects, exe) && remove_stale_objects(obj_dir + "/objects", objects, linked);
+}
+
+bool check_cpu_gains(const CcCommand &cmd, const std::vector<CpuCopy> &copies, const std::string &exe) {
+    if (copies.empty()) {
+        return true;
+    }
+
+    std::string objdump = (fs::path(cmd.cc.at(0)).parent_path() / "llvm-objdump").string();
+    std::vector<std::string> names;  // a function with several sets names its flags' copy more than once, harmlessly
+
+    for (const CpuCopy &copy : copies) {
+        names.insert(names.end(), {copy.copy, copy.flags_copy});
+    }
+
+    std::string out;
+    std::string err;  // llvm-objdump warns here of each set's copy the program lacks, which needs no answer
+    int status = run_captured({objdump, "-d", "--no-show-raw-insn", "--no-leading-addr",
+                               "--disassemble-symbols=" + join_path(names, ","), exe},
+                              out, err);
+    std::map<std::string, std::set<std::string>> keys = instruction_keys(out);
+    auto unread = std::ranges::find_if(copies, [&](const CpuCopy &copy) { return !keys.contains(copy.flags_copy); });
+    int errors = error_count();  // the warnings below are errors under -Werror
+
+    if (status > 0) {
+        std::fputs(err.c_str(), stderr);
+    }
+
+    // The flags' copy is always compiled and kept, so a program that lacks it cannot be read.
+    if (status != 0 || unread != copies.end()) {
+        std::string why = status == -1 ? "'" + objdump + "' could not be started: " + err
+                          : status != 0 ? "'" + objdump + "' failed (" + ending_text(status) + ")"
+                                        : "'" + exe + "' lists no symbol '" + unread->flags_copy +
+                                              "', which Cove had the C compiler keep";
+        warning(Loc{}, "cannot tell whether the copies of '[[cpu]]' functions gain anything: " + why + " (spec 7.18)");
+
+        return error_count() == errors;
+    }
+
+    for (const CpuCopy &copy : copies) {
+        auto found = keys.find(copy.copy);  // missing: the set's copy was not compiled, so there is nothing to check
+
+        if (found != keys.end() && std::ranges::includes(keys[copy.flags_copy], found->second)) {
+            warning(copy.loc, "'" + copy.function + "': the \"" + copy.set + "\" copy uses no instruction or register "
+                              "that the copy for the build's flags lacks (VEX re-encoding apart); the marking gains "
+                              "nothing for \"" + copy.set + "\" (spec 7.18)");
+        }
+    }
+
+    return error_count() == errors;
 }
 
 } // namespace cove

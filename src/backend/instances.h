@@ -20,6 +20,7 @@
 
 namespace cove {
 
+struct CpuCopy;
 struct ImplTable;
 struct Mocks;
 struct Module;
@@ -84,6 +85,9 @@ public:
 
     /** The names file's lines printing finds (Program::debug_names), each as often as it is printed. */
     std::vector<std::array<std::string, 4>> debug_names;
+
+    /** Program::cpu_copies, which printing fills, where the program keeps its `[[cpu]]` copies; else null. */
+    std::vector<CpuCopy> *cpu_copies = nullptr;
 
     /** Forget the previous module's function copies: each module that uses a copy has a `static` copy of its own. */
     void start_module();

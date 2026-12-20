@@ -990,14 +990,17 @@ std::string copy_prototypes(const Program &program, Instances &instances, const 
 
 /**
  * The head of `function`'s copy for its set `set`, or for the build's flags when `set` is the set count: the set's
- * target, then `attributes`, then the function's head with `specifiers` under the copy's name (spec 7.18).
+ * target, then `[[gnu::used]] [[gnu::retain]]`, which neither the C compiler nor the linker removes, where the gain
+ * warning reads the copy (Instances::cpu_copies), then `attributes`, then the function's head with `specifiers` under
+ * the copy's name (spec 7.18).
  */
 std::string cpu_copy_head(const Decl &function, size_t set, std::string_view specifiers, const std::string &attributes,
                           bool header_copy) {
     bool listed = set < function.cpu_sets.size();
     std::string target = listed ? "[[" + cpu_set_text(function.cpu_sets[set]).target + "]] " : "";
+    std::string kept = active_instances().cpu_copies != nullptr && !header_copy ? "[[gnu::used]] [[gnu::retain]] " : "";
 
-    return target + attributes + function_head(function, specifiers, cpu_copy_name(function, set, header_copy));
+    return target + kept + attributes + function_head(function, specifiers, cpu_copy_name(function, set, header_copy));
 }
 
 /** The prototypes of `function`'s copies, each set's under its condition, the flags' last (spec 7.18). */
@@ -1043,7 +1046,8 @@ void emit_cpu_chooser(CWriter &out, const Decl &function, std::string_view speci
 /**
  * Emit a `[[cpu]]` function: its chooser (emit_cpu_chooser), then its copy for each set under the set's condition, and
  * its copy for the build's flags last, each printed with Instances::cpu_function set, so its calls may go straight to
- * their callees' copies (spec 7.18).
+ * their callees' copies (spec 7.18). Each set's copy in the module's own file is recorded for the gain warning
+ * (Instances::cpu_copies) where it is kept.
  */
 void emit_cpu_function(CWriter &out, const Decl &function, std::string_view specifiers, const std::string &attributes,
                        bool header_copy) {
@@ -1052,6 +1056,14 @@ void emit_cpu_function(CWriter &out, const Decl &function, std::string_view spec
 
     for (size_t set = 0; set <= function.cpu_sets.size(); set++) {
         bool listed = set < function.cpu_sets.size();
+
+        if (listed && instances.cpu_copies != nullptr && !header_copy) {
+            instances.cpu_copies->push_back({.loc = find_attribute(function.group->attrs, "cpu")->loc,
+                                            .function = function.name.name, .set = function.cpu_sets[set],
+                                            .copy = cpu_copy_name(function, set, false),
+                                            .flags_copy = cpu_copy_name(function, function.cpu_sets.size(), false)});
+        }
+
         out.write(listed ? "#if " + cpu_set_text(function.cpu_sets[set]).condition + "\n" : "");
         out.forget();
         instances.cpu_function = &function;
@@ -1550,6 +1562,7 @@ bool emit_program(Program &program, const std::string &out_dir, std::vector<std:
     int errors_before = error_count();
     Instances instances(program.types, program.impls, program.mocks, program.c_macros, program.printed_names);
     set_active_instances(&instances);
+    instances.cpu_copies = program.keep_cpu_copies ? &program.cpu_copies : nullptr;
 
     // Printing finds the generic copies and instances, so every module is printed before the types headers, and each
     // file's instance definitions are added once the order of every definition is known (spec 8.5). Nothing is written
