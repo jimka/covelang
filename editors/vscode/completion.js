@@ -142,7 +142,7 @@ function complete(document, position) {
     // A space after a chosen name only where nothing follows it on the line, past the rest of the word at the cursor.
     const atEnd = !document.lineAt(position.line).text.slice(position.character).replace(/^\w*/, '');
 
-    return names ? itemsFrom(found.index, names, atEnd ? ' ' : '') : undefined;
+    return names ? itemsFrom(found.index, names, atEnd ? ' ' : '', file) : undefined;
 }
 
 /**
@@ -151,8 +151,9 @@ function complete(document, position) {
  * `Self`'s its text, the lines of a file the index does not hold read from disk.
  *
  * @param space - what `item` inserts after a type or a spaced keyword.
+ * @param file - the document's file, whose scope decides the impls hover's text lists.
  */
-function itemsFrom(index, names, space) {
+function itemsFrom(index, names, space, file) {
     const texts = new Map();
     const read = path => texts.get(path) ?? texts.set(path, readLines(path)).get(path);
     const linesOf = path => index.get(path)?.lines ?? read(path);
@@ -171,7 +172,7 @@ function itemsFrom(index, names, space) {
     const text = m => {
         const at = documented(m);
 
-        return at ? () => docTextOf(index, at, linesOf, m) : word(m) && (() => word(m));
+        return at ? () => docTextOf(index, at, linesOf, m, file) : word(m) && (() => word(m));
     };
 
     return [...names.values()].map(m => item(m, linesOf, span(m), doc(m), space, text(m)));
@@ -217,7 +218,7 @@ function importItems(index, found, document, position, prefix) {
         }
     }
 
-    return index ? itemsFrom(index, items, '') : undefined;
+    return index ? itemsFrom(index, items, '', file) : undefined;
 }
 
 /**
@@ -247,7 +248,7 @@ function exportItems(index, found, document, position, prefix) {
         }
     }
 
-    return index ? itemsFrom(index, items, '') : undefined;
+    return index ? itemsFrom(index, items, '', file) : undefined;
 }
 
 /**
@@ -262,8 +263,8 @@ function exportNames(found, file, entries, qualifier) {
     const index = found.index;
     const listed = entries.split(',').slice(0, -1).map(entry => entry.trim());
     // Each inserted bare, but a module name, which goes on with `::`.
-    const bare = names => itemsFrom(index, names, '').map((i, n) => ([...names.values()][n].kind === 'namespace' ? i
-        : Object.assign(i, { insertText: i.label })));
+    const bare = names => itemsFrom(index, names, '', file).map((i, n) => ([...names.values()][n].kind === 'namespace'
+        ? i : Object.assign(i, { insertText: i.label })));
 
     if (qualifier) {
         return bare(moduleNames(found, file, qualifier));
@@ -430,7 +431,7 @@ async function listItems(index, document, position, list) {
     const star = list.star ? [{ name: '*', kind: 'keyword', file: '', rank: 0 }] : [];
     const names = new Map([...offered, ...star].map(e => [e.name, e]));
 
-    return itemsFrom(source, names, '').map(i => Object.assign(i, { insertText: i.label }));
+    return itemsFrom(source, names, '', document.uri.fsPath).map(i => Object.assign(i, { insertText: i.label }));
 }
 
 /**

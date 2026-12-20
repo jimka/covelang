@@ -1368,9 +1368,9 @@ private:
 
     /**
      * Declare `name`: with `sym`, a module-level symbol or impl function, which an outline shows, at the symbol's
-     * place (a function's first declaration), with a function's type, `type`, as its detail and an impl function's
-     * impl as its container; else at its own place, with `type`, its declared type, as its detail, and `container`, a
-     * field's struct or union or a trait function's trait.
+     * place (a function's first declaration), with a function's or a typedef's type, `type`, as its detail and an
+     * impl function's impl as its container; else at its own place, with `type`, its declared type, as its detail, and
+     * `container`, a field's struct or union or a trait function's trait.
      */
     void declare(const Ident &name, const char *kind, const Symbol *sym, const SemType *type = nullptr,
                  const std::string &container = "") {
@@ -1386,8 +1386,9 @@ private:
 
         std::string spelling = sym->impl != nullptr ? impl_function_spelling(*sym) : "";
         std::string impl = spelling.empty() ? "" : spelling.substr(0, spelling.size() - sym->name.size() - 2);
-        std::string signature = sym->kind == SymbolKind::Function ? described(type) : "";
-        record("top", name, symbol_kind(*sym), target_of(declared_at(*sym)), signature, impl);
+        std::string detail =
+            sym->kind == SymbolKind::Function || sym->kind == SymbolKind::Typedef ? described(type) : "";
+        record("top", name, symbol_kind(*sym), target_of(declared_at(*sym)), detail, impl);
     }
 
     /**
