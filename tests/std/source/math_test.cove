@@ -149,6 +149,51 @@ static double ulps(double got, double want) {
     return cmath::fabs(got - want) / cmath::ldexp(1, cmath::ilogb(want) - 52);    // 52: double's fraction bits
 }
 
+/**
+ * Whether the first `lanes` lanes of `got` lie within `bound` ulp of `v`'s lanes over their length, reporting the first
+ * lane that does not.
+ */
+static bool normalized_f(Vec4f got, Vec4f v, int lanes, double bound) {
+    double sum = 0;
+
+    for (int i = 0; i < lanes; i++) {
+        sum += (double)v[i] * v[i];
+    }
+
+    for (int i = 0; i < lanes; i++) {
+        double want = v[i] / cmath::sqrt(sum);
+
+        if (cmath::fabs(got[i] - want) > bound * cmath::ldexp(1, cmath::ilogb(want) - 23)) {    // 23: the fraction bits
+            test::checkf(false, "lane %d of %d: %a against %a", i, lanes, got[i], want);
+
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/** As normalized_f, for doubles, with a `long double` reference. */
+static bool normalized_d(Vec4d got, Vec4d v, int lanes, double bound) {
+    long double sum = 0;
+
+    for (int i = 0; i < lanes; i++) {
+        sum += (long double)v[i] * v[i];
+    }
+
+    for (int i = 0; i < lanes; i++) {
+        long double want = v[i] / cmath::sqrtl(sum);
+
+        if (cmath::fabsl(got[i] - want) > bound * cmath::ldexp(1, cmath::ilogb((double)want) - 52)) {
+            test::checkf(false, "lane %d of %d: %a against %La", i, lanes, got[i], want);
+
+            return false;
+        }
+    }
+
+    return true;
+}
+
 /** The 4×4 determinant by its last row's 3×3 minors: a reference that shares no code with `Mat4d`'s. */
 static double determinant_by_minors(Mat4d m) {
     Vec3d a = m[0].xyz;
@@ -185,18 +230,17 @@ static double determinant_by_minors(Mat4d m) {
     test::check(cmath::isnan(n.x) && cmath::isnan(n.y) && cmath::isnan(n.z));
 }
 
-[[test]] void normalize_fast_is_within_four_ulp_of_normalize() {
+[[test]] void normalize_and_normalize_fast_are_within_their_errors() {
     for (size_t k = 0; k < MANY_CASES; k++) {
-        Vec3f v = to4f(random4d()).xyz;
-        Vec3f fast = v.normalize_fast();
-        Vec3f exact = v.normalize();
+        Vec4f v = to4f(random4d());
 
-        for (int i = 0; i < 3; i++) {
-            if (cmath::fabsf(fast[i] - exact[i]) > 5e-7f * cmath::fabsf(exact[i])) {
-                test::checkf(false, "case %zu lane %d: %a against %a", k, i, fast[i], exact[i]);
-
-                return;
-            }
+        // normalize: (n + 3) / 2 ulp for n lanes. normalize_fast: 9, the bound for any x86-64 processor.
+        if (!normalized_f((Vec4f){ v.xy.normalize(), 0, 0 }, v, 2, 2.5) ||
+            !normalized_f((Vec4f){ v.xyz.normalize(), 0 }, v, 3, 3) || !normalized_f(v.normalize(), v, 4, 3.5) ||
+            !normalized_f((Vec4f){ v.xy.normalize_fast(), 0, 0 }, v, 2, 9) ||
+            !normalized_f((Vec4f){ v.xyz.normalize_fast(), 0 }, v, 3, 9) ||
+            !normalized_f(v.normalize_fast(), v, 4, 9)) {
+            return;
         }
     }
 }
@@ -875,18 +919,17 @@ static bool float_kernels_within_their_error(Vec4f x) {
     test::check(cmath::isnan(n.x) && cmath::isnan(n.y) && cmath::isnan(n.z));
 }
 
-[[test]] void normalize_fast_is_within_three_ulp_of_normalize_in_double() {
+[[test]] void normalize_and_normalize_fast_are_within_their_errors_in_double() {
     for (size_t k = 0; k < MANY_CASES; k++) {
-        Vec3d v = random4d().xyz;
-        Vec3d fast = v.normalize_fast();
-        Vec3d exact = v.normalize();
+        Vec4d v = random4d();
 
-        for (int i = 0; i < 3; i++) {
-            if (ulps(fast[i], exact[i]) > 3) {
-                test::checkf(false, "case %zu lane %d: %a against %a", k, i, fast[i], exact[i]);
-
-                return;
-            }
+        // normalize: (n + 3) / 2 ulp for n lanes. normalize_fast: the four-lane bound, which holds for fewer.
+        if (!normalized_d((Vec4d){ v.xy.normalize(), 0, 0 }, v, 2, 2.5) ||
+            !normalized_d((Vec4d){ v.xyz.normalize(), 0 }, v, 3, 3) || !normalized_d(v.normalize(), v, 4, 3.5) ||
+            !normalized_d((Vec4d){ v.xy.normalize_fast(), 0, 0 }, v, 2, 4.1) ||
+            !normalized_d((Vec4d){ v.xyz.normalize_fast(), 0 }, v, 3, 4.1) ||
+            !normalized_d(v.normalize_fast(), v, 4, 4.1)) {
+            return;
         }
     }
 }

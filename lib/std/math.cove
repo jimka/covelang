@@ -2085,17 +2085,18 @@ trait DoubleVector {
 
     /**
      * `normalize` estimated: each lane times the processor's reciprocal square root estimate of the squared length,
-     * refined by Newton–Raphson steps, at most 2.6 ulp from the exact quotient on x86-64 and AArch64, whose results
-     * differ. Elsewhere each lane is multiplied by `1 / sqrt` of the squared length, a rounding or two from
-     * `normalize`. On x86-64 the estimate is float's, so the squared length must lie in float's normal range, about
-     * 1.2e-38 to 3.4e38; outside it the lanes come out 0, infinite or NaN.
+     * refined to `double` precision, within 3.1 ulp of the exact quotient for two lanes, 3.6 for three and 4.1 for four
+     * on x86-64 and AArch64, whose results differ. Elsewhere each lane is multiplied by `1 / sqrt` of the squared
+     * length, a rounding or two from `normalize`. On x86-64 the estimate is float's, so the squared length must lie in
+     * float's normal range, about 1.2e-38 to 3.4e38; outside it the lanes come out 0, infinite or NaN.
      *
      * Returns:
      * - `Self`: about this vector over its length; infinite or NaN lanes for a zero vector.
      *
      * Cost:
-     * A dot product, a reciprocal square root estimate, three Newton–Raphson steps and a multiply of each lane, on
-     * `double` lanes, twice the registers of the `float` form without AVX.
+     * A dot product, a reciprocal square root estimate, its refinement (eight multiplies and five adds on x86-64, three
+     * Newton–Raphson steps on AArch64) and a multiply of each lane, on `double` lanes, twice the registers of the
+     * `float` form without AVX.
      */
     Self normalize_fast() const;
 
