@@ -28,9 +28,14 @@
   that has every feature they enable; Zig gets `-mcpu=baseline` in `default`, since it compiles for the processor it
   runs on without one.
   std chooses its code at compile time where the flags decide. On x86-64, CRC-32, UTF-8 validation and counting,
-  `Str::find`, `rfind` and `find_any`, and `BitSet::count` ask the processor where the flags do not decide
-  ([Instruction sets](../build/compiling.md#instruction-sets)), so its other default figures are of its portable or SSE2 code,
-  while several contenders choose at run time ([Contenders](contenders.md)).
+  `Str::find`, `rfind` and `find_any`, `BitSet::count` and `std::math`'s whole-array functions ask the processor where
+  the flags do not decide ([Instruction sets](../build/compiling.md#instruction-sets)), so its other default figures are
+  of its portable or SSE2 code, while several contenders choose at run time ([Contenders](contenders.md)).
+- **A third table for the whole-array works.** In the default table, std's whole-array functions of `std::math` run
+  AVX2 and the contenders' loops SSE2, since those libraries choose their instructions when they are compiled. The
+  table `default-no-runtime-simd` holds the same 16 works built with `-DCOVE_STD_NO_RUNTIME_SIMD`, where both sides run
+  SSE2. It comes from a run of those works alone, with `run.py`'s flag sets extended by that one; `make bench-compare`
+  itself does not print it.
 - **Each language at its release settings.** Cove: the release profile, `-O2` with LTO and no asserts. C++: clang++ 20
   at `-O2`. Rust: cargo's release profile at `opt-level = 3`, with fat LTO, one codegen unit and `panic = "abort"`.
   Zig: `zig build-lib -OReleaseFast`, LLVM's `-O3` pipeline with every safety check off, its standard library compiled

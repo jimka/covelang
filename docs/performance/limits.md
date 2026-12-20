@@ -59,8 +59,23 @@
   inverse, glm's 4×4 determinant and `Mat3d` inverse, and glam's look-at in `double` and `Quatd` product. With
   `x86-64-v3` it also does so for glm's `Vec3` and `Vec3d` normalize. std's functions are vector code within one call,
   so they cannot be combined across calls. std's remaining rows below 1 are mostly of this kind. The lowest is glm's
-  `Vec3d` normalize with `x86-64-v3`, at `Ratio` 0.384.
+  `Vec3d` normalize with `x86-64-v3`, at `Ratio` 0.384. A program that has its inputs in arrays can call std's
+  [whole-array functions](../std/math.md#whole-arrays), which compute several items at once; their rows follow.
 - `Vec3d` normalize at the default flags takes about 1.35 times the contenders' time for another reason: std divides
   each of the three lanes, two SSE2 divisions, where they divide once and multiply, with a larger rounding error.
+- In the default table, std's whole-array functions lead every contender, but std runs AVX2 there and the contenders
+  SSE2. The default-no-runtime-simd table compares SSE2 with SSE2. There these rows are behind:
+    - `Vec3d normalize_all`, at `Ratio` 0.56 to 0.60: the same three divisions as `normalize`'s. `normalize_all_fast`
+      divides once, as the contenders do, and is level with them.
+    - `Mat4d transform_points`, down to 0.86, and `Mat3d transform_all`, down to 0.86: an SSE2 register holds two
+      doubles, so a `Vec3d` takes two and leaves one lane unused.
+    - `Mat4d affine_all`, down to 0.83 against glm's scalar code.
+    - `Mat4 transform_matrices`, `Mat4 transform_points`, `Mat3 transform_all`, `Mat4 transform_all` and
+      `Vec3d length_all` are level, at 0.95 to 1.04 against the fastest contender.
+- With `x86-64-v3`, `Vec3d normalize_all` is behind, at 0.84 to 0.87, again for its three divisions. `Vec3 length_all`,
+  `Vec3d length_all` and `Mat4d transform_matrices` are level with the fastest contender, at 0.92 to 1.05.
+- The whole-array works have 1,024 items, which fit the processor's caches. Over millions of items, memory decides and
+  the gain goes. There `Vec3f`'s 16 bytes also cost more than the 12 of the contenders' packed vectors. The contenders
+  in turn write to a separate array here. In place, clang does not combine their calls.
 - glibc picks an FMA form of `sinf`, `cosf`, `sincosf`, `sin` and `cos` at run time on a processor that has FMA, so
   glam and cglm, which call them, get FMA in the default-flag build, where std's inline code is SSE2.
