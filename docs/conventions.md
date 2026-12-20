@@ -356,8 +356,9 @@ return path.append(".txt");
 - A program documents every function, method and type, and each field or enumerator whose name and type do not say
   what it holds. A `[[test]]` function needs none, since its name is the sentence.
 - A doc comment is a `/** … */` block directly above the declaration. A field, an enumerator or a one-line declaration
-  in a group, such as a typedef, takes a `//` comment at the end of its line instead. The editor shows the comment on
-  hover and in completion ([editors](editors/checking-and-navigation.md#navigation-hover-and-colours)).
+  in a group, such as a typedef, takes a `//` comment at the end of its line instead, when one line says enough. The
+  editor shows the comment on hover and in completion
+  ([editors](editors/checking-and-navigation.md#navigation-hover-and-colours)).
 - Notes on how a declaration is built go in `//` comments inside its body, or above its doc comment when it has no
   body.
 
