@@ -23,8 +23,9 @@ import c "xmmintrin.h" { __m128 };
 export { Vec4f, Vec4d, Mat4f, Mat4d, inverse4f, inverse4d };
 
 /**
- * The reciprocal square root of a float, estimated: SSE's `rsqrtss` and one Newton–Raphson step, at most 2.5 ulp from
- * `1 / sqrt(x)` measured, for `x` in float's normal range.
+ * The reciprocal square root of a float, estimated: SSE's `rsqrtss` and one Newton–Raphson step, within 6 ulp of
+ * `1 / sqrt(x)` on any x86-64 processor, and 2.7 on an AMD Ryzen 9 7900, where every `float` was checked, for `x`
+ * from 2^-125, about 2.4e-38, up.
  *
  * Parameters:
  * - `x`: a positive normal float; 0 gives NaN, from 0 times the estimate's infinity, as a negative number or NaN does.
