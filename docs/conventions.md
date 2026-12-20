@@ -473,7 +473,9 @@ Fields:
 ```
 
 For an enum, the list is "Values:", with each enumerator's name and value, then its comment. Neither list shows a
-member whose name starts with `_`.
+member whose name starts with `_`. For a typedef, the editor adds a vector's lanes and operators or a matrix's columns
+and operators, and the impls in scope through it with their functions, so a typedef's doc comment lists none of them
+either.
 
 ### C names
 
