@@ -57,4 +57,10 @@ main.cove:227:14: error: argument 1 of 'take_int' has type 'enum c_big', and its
 main.cove:234:18: error: cannot tell whether argument 1 of 'take_int' converts to its [[exact]] parameter, since Cove does not know the argument's type (the C type '_Float16' is one Cove does not model); cast the argument to the type it should have (spec 7.13)
 main.cove:235:14: error: cannot tell whether argument 1 of 'take_int' converts to its [[exact]] parameter, since Cove does not know the argument's type (libclang reports "use of undeclared identifier 'PAGE'" for the expansion of 'TWICE_PAGE' here); cast the argument to the type it should have (spec 7.13)
 main.cove:238:27: error: '[[exact]]' marks a parameter of a function declared at file scope, in an impl or in a trait; a function pointer, a typedef or a block-scope declaration takes none (spec 7.13)
+main.cove:274:5: error: 'main::erase<const int>' cannot be copied: it converts a 'const int *' to a 'void *', which discards its qualifiers (spec 8.4)
+main.cove:261:15: note: 'main::erase<const int>' converts here
+main.cove:276:5: error: 'main::view<volatile int>' cannot be copied: it converts a 'volatile int *' to a 'const void *', which discards its qualifiers (spec 8.4)
+main.cove:265:21: note: 'main::view<volatile int>' converts here
+main.cove:278:5: error: 'main::erase_one<const int>' cannot be copied: it converts a 'const int *' to a 'void *', which discards its qualifiers (spec 8.4)
+main.cove:269:30: note: 'main::erase_one<const int>' converts here
 main.cove:237:14: error: 'nope_name' is not declared (spec 2.4)

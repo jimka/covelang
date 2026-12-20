@@ -247,3 +247,33 @@ constexpr int PAGE = 4;
 static T pass<T>(T x) {
     return x;
 }
+
+static void take_void([[exact]] void *p) {
+    (void)p;
+}
+
+static void take_const_void([[exact]] const void *p) {
+    (void)p;
+}
+
+// A `T *` at an [[exact]] `void *` parameter needs what any conversion to one does of the argument (spec 8.4).
+static void erase<T>(T *p) {
+    take_void(p);
+}
+
+static void view<T>(T *p) {
+    take_const_void(p);
+}
+
+static void erase_one<T>(T *p, T *q) {
+    take_void(p != nullptr ? p : q);
+}
+
+static void erasures(int *p, const int *c, volatile int *v) {
+    erase(p);
+    erase(c);
+    view(c);
+    view(v);
+    erase_one(p, p);
+    erase_one(c, c);
+}
