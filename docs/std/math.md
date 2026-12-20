@@ -165,7 +165,7 @@ AArch64. Its results differ between the two, so a program whose results must not
 | Form | Polynomial | Error, measured | ns per angle, `-O2` / AVX2 |
 | --- | --- | --- | --- |
 | `float` `sin`, `cos`, `sincos` | Cephes', degree 7 and 8 after a reduction by π/2 | at most 9.3e-8 up to about 6,400 | 0.95 / 0.49 |
-| `float` `sin_fast`, `cos_fast`, `sincos_fast` | Cephes' degree-7 sine and a degree-6 cosine fit; `Vec2f`'s are its accurate forms | 1.5e-7 | 0.83 / 0.43 |
+| `float` `sin_fast`, `cos_fast`, `sincos_fast` | Cephes' degree-7 sine and a degree-6 cosine fit | 1.5e-7 | 0.83 / 0.43 |
 | `double` `sin`, `cos`, `sincos` | fdlibm's, degree 13 and 14 | at most 0.81 ulp; glibc's are within 0.52 | 3.0 / 1.6 |
 | `double` `sin_fast`, `cos_fast`, `sincos_fast` | the `float` fast polynomials in `double` lanes | 6.7e-8 up to 10^6, 1e-7 up to about 2^28 | 1.4 / 0.56 |
 
@@ -174,8 +174,7 @@ The times are those of `sincos` and `sincos_fast`, per angle over 1,024 angles, 
 forms keep their error for angles below 2^12 · π/2, about 6,400, in size; past that the reduction loses accuracy, and
 angles of 2^22 · π/2 or more are not reduced. The accurate `double` forms hand a call with a lane of 2^20 or more in
 size, or infinite, to the C library's `sin` and `cos`, every lane of it. The fast `double` forms keep about a
-`float`'s accuracy, not a `double`'s. `Vec2f`'s fast forms are its accurate ones, whose two-lane evaluation costs less
-than the fast kernel's eight lanes.
+`float`'s accuracy, not a `double`'s.
 
 ## How it works
 
