@@ -1123,6 +1123,31 @@ impl Mat3f {
     }
 }
 
+/**
+ * The cotangent of half a field of view, for `perspective`, as a quotient with no branch: cot(h) is (π/2 - h) / h
+ * times a factor that is smooth from 0 to π/2, fitted as (q + p) / (q - p) with p odd and q even in h - π/4.
+ *
+ * Parameters:
+ * - `fov_y`: an angle in radians, between 0 and π.
+ *
+ * Returns:
+ * - `float`: the quotient's numerator.
+ * - `float`: its denominator.
+ *
+ * Cost:
+ * Eight multiplies and nine adds or subtractions.
+ */
+inline (float, float) _cot_half_f(float fov_y) {
+    float h = 0.5f * fov_y;
+    float o = (1.57079637f - h) - 4.37113883e-8f;    // π/2 - h, π/2 in two parts
+    float x = h - 0.785398163f;                      // h - π/4
+    float z = x * x;
+    float p = (-0.0119012754f * z + 0.273239544f) * x;
+    float v = (0.000848222654f * z - 0.0968649801f) * z;    // q - 1
+
+    return o + o * (v + p), h + h * (v - p);
+}
+
 impl Mat4f {
     /**
      * The identity matrix.
@@ -1219,7 +1244,8 @@ impl Mat4f {
 
     /**
      * The right-handed perspective projection with depth 0 to 1, for Vulkan, Direct3D, Metal, WebGPU and SDL3's GPU
-     * API: the near plane goes to depth 0 and the far plane to 1. Swapping `near` and `far` gives reverse-Z.
+     * API: the near plane goes to depth 0 and the far plane to 1. Swapping `near` and `far` gives reverse-Z. Its x and
+     * y scales are within 3.5e-7 of the exact ones, relative to their size, for every field of view.
      *
      * Parameters:
      * - `fov_y`: the vertical field of view in radians, between 0 and π.
@@ -1231,20 +1257,21 @@ impl Mat4f {
      * - `Mat4f`: the projection, whose results the GPU divides by w.
      *
      * Cost:
-     * One sine and cosine evaluation, three divisions, two of them side by side, five multiplies and a subtraction.
+     * Three divisions, two of them side by side, and about 22 multiplies, adds and subtractions.
      */
     static inline Mat4f perspective(float fov_y, float aspect, float near, float far) {
-        Vec2f s, Vec2f c = _sincos2_f((Vec2f){ 0.5f * fov_y });
-        float g = c.x / s.x;
-        float ga = c.x / (s.x * aspect);
+        float c, float s = _cot_half_f(fov_y);
+        float g = c / s;
+        float ga = c / (s * aspect);
         float r = 1 / (near - far);
 
         return (Mat4f){ { ga, 0, 0, 0 }, { 0, g, 0, 0 }, { 0, 0, far * r, -1 }, { 0, 0, near * far * r, 0 } };
     }
 
     /**
-     * The right-handed perspective projection with depth -1 to 1, OpenGL's: the near plane goes to depth -1 and the
-     * far plane to 1.
+     * The right-handed perspective projection with depth -1 to 1, OpenGL's: the near plane goes to depth -1 and the far
+     * plane to 1. Its x and y scales are within 3.5e-7 of the exact ones, relative to their size, for every field of
+     * view.
      *
      * Parameters:
      * - `fov_y`: the vertical field of view in radians, between 0 and π.
@@ -1256,13 +1283,12 @@ impl Mat4f {
      * - `Mat4f`: the projection, whose results the GPU divides by w.
      *
      * Cost:
-     * One sine and cosine evaluation, three divisions, two of them side by side, six multiplies, an add and a
-     * subtraction.
+     * Three divisions, two of them side by side, and about 24 multiplies, adds and subtractions.
      */
     static inline Mat4f perspective_gl(float fov_y, float aspect, float near, float far) {
-        Vec2f s, Vec2f c = _sincos2_f((Vec2f){ 0.5f * fov_y });
-        float g = c.x / s.x;
-        float ga = c.x / (s.x * aspect);
+        float c, float s = _cot_half_f(fov_y);
+        float g = c / s;
+        float ga = c / (s * aspect);
         float r = 1 / (near - far);
 
         return (Mat4f){ { ga, 0, 0, 0 }, { 0, g, 0, 0 }, { 0, 0, (far + near) * r, -1 },
@@ -2842,6 +2868,31 @@ impl Mat3d {
     }
 }
 
+/**
+ * The cotangent of half a field of view, for `perspective`, as a quotient with no branch: cot(h) is (π/2 - h) / h
+ * times a factor that is smooth from 0 to π/2, fitted as (q + p) / (q - p) with p odd and q even in h - π/4.
+ *
+ * Parameters:
+ * - `fov_y`: an angle in radians, between 0 and π.
+ *
+ * Returns:
+ * - `double`: the quotient's numerator.
+ * - `double`: its denominator.
+ *
+ * Cost:
+ * Ten multiplies and eleven adds or subtractions.
+ */
+inline (double, double) _cot_half_d(double fov_y) {
+    double h = 0.5 * fov_y;
+    double o = (HALF_PI_D - h) + 6.123233995736766e-17;    // π/2 - h, π/2 in two parts
+    double x = h - 0.7853981633974483;                     // h - π/4
+    double z = x * x;
+    double p = ((0.00015928700441998964 * z - 0.016510361784182151) * z + 0.27323954473516227) * x;
+    double v = ((-5.8910783848923024e-06 * z + 0.0023302533010013662) * z - 0.11373325198309295) * z;    // q - 1
+
+    return o + o * (v + p), h + h * (v - p);
+}
+
 impl Mat4d {
     /**
      * The identity matrix.
@@ -2938,7 +2989,8 @@ impl Mat4d {
 
     /**
      * The right-handed perspective projection with depth 0 to 1, for Vulkan, Direct3D, Metal, WebGPU and SDL3's GPU
-     * API: the near plane goes to depth 0 and the far plane to 1. Swapping `near` and `far` gives reverse-Z.
+     * API: the near plane goes to depth 0 and the far plane to 1. Swapping `near` and `far` gives reverse-Z. Its x and
+     * y scales are within 1e-15 of the exact ones, relative to their size, for every field of view.
      *
      * Parameters:
      * - `fov_y`: the vertical field of view in radians, between 0 and π.
@@ -2950,12 +3002,12 @@ impl Mat4d {
      * - `Mat4d`: the projection, whose results the GPU divides by w.
      *
      * Cost:
-     * One sine and cosine evaluation, three divisions, two of them side by side, five multiplies and a subtraction.
+     * Three divisions, two of them side by side, and about 26 multiplies, adds and subtractions.
      */
     static inline Mat4d perspective(double fov_y, double aspect, double near, double far) {
-        Vec4d s, Vec4d c = _sincos_d((Vec4d){ 0.5 * fov_y });
-        double g = c.x / s.x;
-        double ga = c.x / (s.x * aspect);
+        double c, double s = _cot_half_d(fov_y);
+        double g = c / s;
+        double ga = c / (s * aspect);
         double r = 1 / (near - far);
 
         return (Mat4d){ { ga, 0, 0, 0 }, { 0, g, 0, 0 }, { 0, 0, far * r, -1 }, { 0, 0, near * far * r, 0 } };
@@ -2963,7 +3015,8 @@ impl Mat4d {
 
     /**
      * The right-handed perspective projection with depth -1 to 1, OpenGL's: the near plane goes to depth -1 and the
-     * far plane to 1.
+     * far plane to 1. Its x and y scales are within 1e-15 of the exact ones, relative to their size, for every field of
+     * view.
      *
      * Parameters:
      * - `fov_y`: the vertical field of view in radians, between 0 and π.
@@ -2975,13 +3028,12 @@ impl Mat4d {
      * - `Mat4d`: the projection, whose results the GPU divides by w.
      *
      * Cost:
-     * One sine and cosine evaluation, three divisions, two of them side by side, six multiplies, an add and a
-     * subtraction.
+     * Three divisions, two of them side by side, and about 28 multiplies, adds and subtractions.
      */
     static inline Mat4d perspective_gl(double fov_y, double aspect, double near, double far) {
-        Vec4d s, Vec4d c = _sincos_d((Vec4d){ 0.5 * fov_y });
-        double g = c.x / s.x;
-        double ga = c.x / (s.x * aspect);
+        double c, double s = _cot_half_d(fov_y);
+        double g = c / s;
+        double ga = c / (s * aspect);
         double r = 1 / (near - far);
 
         return (Mat4d){ { ga, 0, 0, 0 }, { 0, g, 0, 0 }, { 0, 0, (far + near) * r, -1 },
