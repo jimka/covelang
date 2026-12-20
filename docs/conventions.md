@@ -560,6 +560,9 @@ A module that imports a C header documents the names it brings with a doc statem
   function with one phase.
 - A sub-function with one caller is `static`. In hot code, mark it `inline`, or force it with `[[inline]]` at the call
   ([spec 7.5](spec/7-5-inlining.md)).
+- Mark with `[[cpu]]` the function whose loop does the work, not the small functions it calls: they inline into each of
+  its copies and are compiled for its set there, while a marked helper called from unmarked code pays a test and a call
+  each time ([spec 7.18](spec/7-18-copies-per-instruction-set.md)). List the widest set first.
 - A function ported from another project keeps its source's boundaries, so that a reader can compare the two. Its doc
   comment names the source function.
 - Return several results as a return type list, `(T, Error)`, not through out-parameters

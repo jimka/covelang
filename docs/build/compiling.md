@@ -66,6 +66,10 @@ cflags = ["-DCOVE_STD_NO_RUNTIME_SIMD"]
 
 On AArch64 and RISC-V 64 it changes nothing, since std asks the processor nothing there.
 
+A function of your own marked `[[cpu]]` asks the processor the same way ([spec
+7.18](../spec/7-18-copies-per-instruction-set.md)). Its copy for a set is compiled only where the target is x86-64, the
+build does not define `COVE_STD_NO_RUNTIME_SIMD`, and the flags do not enable the set already.
+
 The macro also makes a small program smaller. Asking the processor needs the C compiler's runtime library, whose
 detection of Intel's and AMD's processors adds 5,270 bytes to an x86-64 release build (2026-12-20, clang 20 with GCC
 13's libgcc):
@@ -74,7 +78,8 @@ detection of Intel's and AMD's processors adds 5,270 bytes to an x86-64 release 
   and the linker removes unused functions but keeps code that runs then.
 - Importing `std::string`, `std::text::utf8`, `std::hash::crc32`, `std::bitset` or `std::math` brings it in, and so does
   a module that imports one of them, such as `std::io`, `std::fmt` or `std::map`. `std::list`, `std::slice` and
-  `std::mem` do not.
+  `std::mem` do not. A function of your own marked `[[cpu]]` brings it in too, where the flags leave one of its sets
+  open.
 - `COVE_STD_NO_RUNTIME_SIMD` leaves it out. So does `-march=x86-64-v3`, except with `std::hash::crc32` and
   `std::bitset`, which still ask for wider instructions.
 

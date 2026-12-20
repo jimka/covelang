@@ -194,6 +194,7 @@ Cove holds a fixed list of C23 ([the rationale](rationale/supported-c.md) explai
 | A macro a `-D` flag defines, `cc -DBUF=64`, used in the code | The same with `--cflag -DBUF=64` or the project's `cflags`: typed as in C, `BUF` is an `int` | [C headers](rationale/c-headers.md) |
 | `#ifdef FAST` around one definition of a function and `#else` around another | The same: the build's C compiler decides which is read | [Conditional code](rationale/conditional-code.md) |
 | `#if defined(__x86_64__)` around SSE2 code, `#else` a portable version | `group.x86_64.cove` beside `group.cove` | [Target files](rationale/target-files.md) |
+| `[[gnu::target("avx2")]]` copies with a `__builtin_cpu_supports` check, or `target_clones` | `[[cpu("avx2")]]` on the function | [Copies per instruction set](rationale/copies-per-instruction-set.md) |
 | A comment above a prototype, in a header you wrap | `[[doc(name)]];` under a doc comment in the module that imports the header | [Documenting C names](rationale/documenting-c-names.md) |
 | `fprintf(stdout, "%d\n", n)` | `stdout.printf("%d\n", n)` with `import std::io;` | [The standard library](rationale/the-standard-library.md) |
 | `fopen(path, "r")` and a `NULL` test | `io::File *f, io::Error e = io::open_file(path, io::READ);` and `e.failed()`, with `import std::io;`; `path` a `Str`, `p.to_str()` for a C string | [The standard library](rationale/the-standard-library.md) |

@@ -79,6 +79,7 @@ $ cove run counter.cove
 - Target files: `group.x86_64.cove` replaces `group.cove` when the build targets x86-64, so a module can use one architecture's intrinsics and still build elsewhere ([why](docs/rationale/target-files.md)).
 - Documented C names: `[[doc(memcpy)]];` under a doc comment gives a C name Cove's own text in hover and the API reference ([why](docs/rationale/documenting-c-names.md)).
 - Inlining: `inline` and `[[inline]]` place bodies for the C compiler to inline ([why](docs/rationale/inlining.md)).
+- Copies per instruction set: `[[cpu("avx2")]]` compiles a function for AVX2 too and picks the copy when the program runs ([why](docs/rationale/copies-per-instruction-set.md)).
 - Named variadic parameters: `...args` forwards variable arguments without writing a `v` twin ([why](docs/rationale/named-variadic-parameters.md)).
 - Default arguments: `int indent(int depth, int width = 8)` lets a call leave out trailing arguments, filled in where it is compiled, so `String::from("name")` needs no `nullptr` allocator ([why](docs/rationale/default-arguments.md)).
 - Named arguments: `indent(2, .tabs = true)` names an argument and leaves the defaults before it out, so `sort_stable_with<Person>(people, n, .compare = by_name)` takes no allocator ([why](docs/rationale/named-arguments.md)).

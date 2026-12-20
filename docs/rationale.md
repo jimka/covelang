@@ -31,6 +31,7 @@ Each feature's section is a page of its own, listed here by topic. The principle
     - [Documenting C names](rationale/documenting-c-names.md)
 - Inlining and parameters
     - [Inlining](rationale/inlining.md)
+    - [Copies per instruction set](rationale/copies-per-instruction-set.md)
     - [Named variadic parameters](rationale/named-variadic-parameters.md)
     - [Default arguments](rationale/default-arguments.md)
     - [Named arguments](rationale/named-arguments.md)

@@ -94,6 +94,7 @@ nav:
           - rationale/documenting-c-names.md
       - Inlining and parameters:
           - rationale/inlining.md
+          - rationale/copies-per-instruction-set.md
           - rationale/named-variadic-parameters.md
           - rationale/default-arguments.md
           - rationale/named-arguments.md
@@ -159,6 +160,7 @@ nav:
           - spec/7-15-default-arguments.md
           - spec/7-16-named-arguments.md
           - spec/7-17-matrix-types.md
+          - spec/7-18-copies-per-instruction-set.md
       - spec/8-generics.md
       - spec/9-open-questions.md
   - The standard library:
