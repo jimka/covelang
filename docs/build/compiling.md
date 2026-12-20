@@ -54,9 +54,8 @@ take the place of their vectors when the processor has AVX2.
 
 A build that defines `COVE_STD_NO_RUNTIME_SIMD` asks the processor nothing: `utf8::validate`, `utf8::count`,
 `Str::find`, `rfind` and `find_any`, `crc32::update`, `BitSet::count` and `std::math`'s whole-array functions run the
-kernel the flags enable, with SSE2 or the portable code below it, so the program runs the same code on every processor,
-and std pulls in none of the runtime library's feature detection. At the default flags, which enable SSE2 only, that is
-no UTF-8 kernel, so `validate` decodes every block that is not all ASCII, about ten times as slowly on Cyrillic text,
+kernel the flags enable, with SSE2 or the portable code below it, so the program runs the same code on every processor.
+At the default flags, which enable SSE2 only, that is no UTF-8 kernel, so `validate` decodes every block that is not all ASCII, about ten times as slowly on Cyrillic text,
 `utf8::count`, `Str::find`, `rfind` and `find_any` run their portable kernels, and the whole-array functions run in
 SSE2. Define it with `--cflag -DCOVE_STD_NO_RUNTIME_SIMD`, or in `cflags` under `[build]` or a profile:
 
@@ -66,6 +65,18 @@ cflags = ["-DCOVE_STD_NO_RUNTIME_SIMD"]
 ```
 
 On AArch64 and RISC-V 64 it changes nothing, since std asks the processor nothing there.
+
+The macro also makes a small program smaller. Asking the processor needs the C compiler's runtime library, whose
+detection of Intel's and AMD's processors adds 5,270 bytes to an x86-64 release build (2026-12-20, clang 20 with GCC
+13's libgcc):
+
+- It is there once, however many modules ask, and even when the program calls nothing that asks. It runs before `main`,
+  and the linker removes unused functions but keeps code that runs then.
+- Importing `std::string`, `std::text::utf8`, `std::hash::crc32`, `std::bitset` or `std::math` brings it in, and so does
+  a module that imports one of them, such as `std::io`, `std::fmt` or `std::map`. `std::list`, `std::slice` and
+  `std::mem` do not.
+- `COVE_STD_NO_RUNTIME_SIMD` leaves it out. So does `-march=x86-64-v3`, except with `std::hash::crc32` and
+  `std::bitset`, which still ask for wider instructions.
 
 To test a project for another 64-bit architecture on this machine, put `--target=<triple>` in `[build]`'s `cflags` and
 `ldflags`, `ldflags` because the target must also reach the link:

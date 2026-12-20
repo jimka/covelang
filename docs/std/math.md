@@ -229,9 +229,9 @@ What else to know:
   thirds and `Mat4d`'s `affine_all` three quarters. `translate_all` and `scale_all` do not ask.
   [Compiling](../build/compiling.md#instruction-sets) names the flag that gives every function AVX2, and the macro that
   stops the question.
-- Importing `std::math` links that question, about 5 KB from the C compiler's runtime library, into an x86-64 release
-  build, even when no whole-array function is called. A program that imports `std::io` has it already.
-  `COVE_STD_NO_RUNTIME_SIMD` leaves it out.
+- Importing `std::math` adds about 5 KB to an x86-64 release build that has no other module that asks the processor,
+  even when no whole-array function is called. [Compiling](../build/compiling.md#instruction-sets) says why, and how
+  to leave it out.
 - A build gives the same bits whether or not the processor has AVX2, except in the sign and payload of a NaN, which
   may also differ from the single call's. Flags that enable FMA, such as
   `-march=x86-64-v3`, change the last bits of the transforms and of `transform_matrices`, as they change `m * v`'s.
