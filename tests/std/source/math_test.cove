@@ -307,6 +307,27 @@ static double ulps(double got, double want) {
     test::check(!cmath::isfinite(i[0].x));
 }
 
+[[test]] void inverse_affine_undoes_the_matrix() {
+    for (size_t k = 0; k < RANDOM_CASES; k++) {
+        Mat4d a = random_mat4d();
+        double side = k % 2 == 0 ? 1 : -1;    // a mirrored matrix too, whose determinant is below 0
+        Mat4f m = to_mat4f((Mat4d){ { a[0].xyz * side, 0 }, { a[1].xyz, 0 }, { a[2].xyz, 0 }, { a[3].xyz, 1 } });
+        Mat4f i = m.inverse_affine();
+
+        if (!close_m4f(i * m, Mat4f::identity(), 1e-5f) || i[0].w != 0 || i[1].w != 0 || i[2].w != 0 || i[3].w != 1) {
+            test::checkf(false, "case %zu", k);
+
+            return;
+        }
+    }
+}
+
+[[test]] void a_singular_inverse_affine_is_not_finite_and_does_not_trap() {
+    Mat4f i = (Mat4f){ {}, {}, {}, { 1, 2, 3, 1 } }.inverse_affine();
+
+    test::check(!cmath::isfinite(i[0].x) && !cmath::isfinite(i[3].x));
+}
+
 [[test]] void transpose_swaps_columns_and_rows() {
     Mat4f m4 = to_mat4f(random_mat4d());
     Mat3f m3 = { m4[0].xyz, m4[1].xyz, m4[2].xyz };
@@ -959,6 +980,27 @@ static bool float_kernels_within_their_error(Vec4f x) {
     Mat4d i = (Mat4d){}.inverse();
 
     test::check(!cmath::isfinite(i[0].x));
+}
+
+[[test]] void inverse_affine_undoes_the_matrix_in_double() {
+    for (size_t k = 0; k < RANDOM_CASES; k++) {
+        Mat4d a = random_mat4d();
+        double side = k % 2 == 0 ? 1 : -1;    // a mirrored matrix too, whose determinant is below 0
+        Mat4d m = { { a[0].xyz * side, 0 }, { a[1].xyz, 0 }, { a[2].xyz, 0 }, { a[3].xyz, 1 } };
+        Mat4d i = m.inverse_affine();
+
+        if (!close_m4d(i * m, Mat4d::identity(), 1e-13) || i[0].w != 0 || i[1].w != 0 || i[2].w != 0 || i[3].w != 1) {
+            test::checkf(false, "case %zu", k);
+
+            return;
+        }
+    }
+}
+
+[[test]] void a_singular_inverse_affine_is_not_finite_and_does_not_trap_in_double() {
+    Mat4d i = (Mat4d){ {}, {}, {}, { 1, 2, 3, 1 } }.inverse_affine();
+
+    test::check(!cmath::isfinite(i[0].x) && !cmath::isfinite(i[3].x));
 }
 
 [[test]] void transpose_swaps_columns_and_rows_in_double() {
