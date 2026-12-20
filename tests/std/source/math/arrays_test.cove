@@ -1,0 +1,180 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::math::arrays (docs/std/math.md): the loops this build uses against std::math::arrays::portable's, and on x86-64
+// the AVX2 copy against them and the choice between the two. math_test.cove tests the functions built on them.
+import std::math::arrays;
+import std::math::arrays::portable;
+import std::libc::string { memcmp };
+import std::types;
+import std::types::vector { Vec3f, Vec4f, Vec3d, Vec4d };
+import std::types::matrix { Mat4f, Mat4d };
+import std::test;
+
+enum : size_t {
+    ARRAY_MAX = 27,    // array lengths 0 to 27: three steps of 8, and every count left over
+};
+
+/** The xorshift64 generator's state; any value but 0. */
+static uint64_t state = 88172645463325252u;
+
+/** A random double in [-1, 1), from Marsaglia's xorshift64, whose shifts 13, 7 and 17 give it the full period. */
+static double unit() {
+    state ^= state << 13;
+    state ^= state >> 7;
+    state ^= state << 17;
+
+    return (double)(state >> 11) * 0x1p-52 - 1;    // 11 and 2^-52: 53 bits scaled to [0, 2)
+}
+
+/** Checks a pair of `float` loops against the portable ones, bit for bit: every length, with and without `fast`. */
+static void compare_f(void (*normalize)(const Vec3f *, Vec3f *, size_t, bool),
+                      void (*length)(const Vec3f *, float *, size_t)) {
+    Vec3f in[ARRAY_MAX];
+
+    for (size_t i = 0; i < ARRAY_MAX; i++) {
+        in[i] = (Vec3f){ (float)unit(), (float)unit(), (float)unit() };
+    }
+
+    for (size_t n = 0; n <= ARRAY_MAX; n++) {
+        for (int option = 0; option < 2; option++) {
+            Vec3f unit_ours[ARRAY_MAX] = {};
+            Vec3f unit_want[ARRAY_MAX] = {};
+            float lengths_ours[ARRAY_MAX] = {};
+            float lengths_want[ARRAY_MAX] = {};
+            normalize(in, unit_ours, n, option == 1);
+            portable::normalize_f(in, unit_want, n, option == 1);
+            length(in, lengths_ours, n);
+            portable::length_f(in, lengths_want, n);
+
+            // Each vector's first three lanes; those past n are still zero in both.
+            for (size_t i = 0; i < ARRAY_MAX; i++) {
+                if (memcmp(&unit_ours[i], &unit_want[i], 3 * sizeof(float)) != 0
+                    || memcmp(&lengths_ours[i], &lengths_want[i], sizeof(float)) != 0) {
+                    test::checkf(false, "float %zu of %zu, option %d", i, n, option);
+
+                    return;
+                }
+            }
+        }
+    }
+}
+
+/** Checks a pair of `double` loops against the portable ones, as `compare_f` does. */
+static void compare_d(void (*normalize)(const Vec3d *, Vec3d *, size_t, bool),
+                      void (*length)(const Vec3d *, double *, size_t)) {
+    Vec3d in[ARRAY_MAX];
+
+    for (size_t i = 0; i < ARRAY_MAX; i++) {
+        in[i] = (Vec3d){ unit(), unit(), unit() };
+    }
+
+    for (size_t n = 0; n <= ARRAY_MAX; n++) {
+        for (int option = 0; option < 2; option++) {
+            Vec3d unit_ours[ARRAY_MAX] = {};
+            Vec3d unit_want[ARRAY_MAX] = {};
+            double lengths_ours[ARRAY_MAX] = {};
+            double lengths_want[ARRAY_MAX] = {};
+            normalize(in, unit_ours, n, option == 1);
+            portable::normalize_d(in, unit_want, n, option == 1);
+            length(in, lengths_ours, n);
+            portable::length_d(in, lengths_want, n);
+
+            // Each vector's first three lanes; those past n are still zero in both.
+            for (size_t i = 0; i < ARRAY_MAX; i++) {
+                if (memcmp(&unit_ours[i], &unit_want[i], 3 * sizeof(double)) != 0
+                    || memcmp(&lengths_ours[i], &lengths_want[i], sizeof(double)) != 0) {
+                    test::checkf(false, "double %zu of %zu, option %d", i, n, option);
+
+                    return;
+                }
+            }
+        }
+    }
+}
+
+/** Checks the `float` loops over matrices against the portable ones, bit for bit, at every length. */
+static void compare_matrices_f(void (*transform)(const Vec4f *, const Vec4f *, bool, const Vec4f *, Vec4f *, size_t),
+                               void (*affine)(const Vec4f *, const Vec4f *, const Vec4f *, Mat4f *, size_t)) {
+    Vec4f in[4 * ARRAY_MAX];    // 4: the columns of a matrix
+
+    for (size_t i = 0; i < 4 * ARRAY_MAX; i++) {
+        in[i] = (Vec4f){ (float)unit(), (float)unit(), (float)unit(), (float)unit() };
+    }
+
+    for (size_t n = 0; n <= ARRAY_MAX; n++) {
+        Mat4f built_ours[ARRAY_MAX] = {};
+        Mat4f built_want[ARRAY_MAX] = {};
+        affine(in, in + ARRAY_MAX, in + 2 * ARRAY_MAX, built_ours, n);
+        portable::affine_f(in, in + ARRAY_MAX, in + 2 * ARRAY_MAX, built_want, n);
+        test::checkf(memcmp(built_ours, built_want, sizeof(built_ours)) == 0, "float matrices, %zu", n);
+
+        for (int option = 0; option < 3; option++) {    // no fourth column, an offset, and the fourth lane times it
+            const Vec4f *offset = option > 0 ? in + 3 : nullptr;
+            Vec4f ours[ARRAY_MAX] = {};
+            Vec4f want[ARRAY_MAX] = {};
+            transform(in, offset, option == 2, in, ours, n);
+            portable::transform_f(in, offset, option == 2, in, want, n);
+            test::checkf(memcmp(ours, want, sizeof(ours)) == 0, "float vectors, %zu, option %d", n, option);
+        }
+    }
+}
+
+/** Checks the `double` loops over matrices against the portable ones, bit for bit, at every length. */
+static void compare_matrices_d(void (*transform)(const Vec4d *, const Vec4d *, bool, const Vec4d *, Vec4d *, size_t),
+                               void (*affine)(const Vec4d *, const Vec4d *, const Vec4d *, Mat4d *, size_t)) {
+    Vec4d in[4 * ARRAY_MAX];    // 4: the columns of a matrix
+
+    for (size_t i = 0; i < 4 * ARRAY_MAX; i++) {
+        in[i] = (Vec4d){ unit(), unit(), unit(), unit() };
+    }
+
+    for (size_t n = 0; n <= ARRAY_MAX; n++) {
+        Mat4d built_ours[ARRAY_MAX] = {};
+        Mat4d built_want[ARRAY_MAX] = {};
+        affine(in, in + ARRAY_MAX, in + 2 * ARRAY_MAX, built_ours, n);
+        portable::affine_d(in, in + ARRAY_MAX, in + 2 * ARRAY_MAX, built_want, n);
+        test::checkf(memcmp(built_ours, built_want, sizeof(built_ours)) == 0, "double matrices, %zu", n);
+
+        for (int option = 0; option < 3; option++) {    // no fourth column, an offset, and the fourth lane times it
+            const Vec4d *offset = option > 0 ? in + 3 : nullptr;
+            Vec4d ours[ARRAY_MAX] = {};
+            Vec4d want[ARRAY_MAX] = {};
+            transform(in, offset, option == 2, in, ours, n);
+            portable::transform_d(in, offset, option == 2, in, want, n);
+            test::checkf(memcmp(ours, want, sizeof(ours)) == 0, "double vectors, %zu, option %d", n, option);
+        }
+    }
+}
+
+[[test]] void the_loops_match_the_portable_ones() {
+    compare_f(arrays::normalize_f, arrays::length_f);
+    compare_d(arrays::normalize_d, arrays::length_d);
+    compare_matrices_f(arrays::transform_f, arrays::affine_f);
+    compare_matrices_d(arrays::transform_d, arrays::affine_d);
+}
+
+// The two tests below are declared on every target, so that each build runs as many tests as tests/run.sh expects.
+[[test]] void the_avx2_copy_gives_the_same_bits() {
+#if defined(__x86_64__)
+    if (__builtin_cpu_supports("avx2")) {
+        compare_f(arrays::normalize_f_avx2, arrays::length_f_avx2);
+        compare_d(arrays::normalize_d_avx2, arrays::length_d_avx2);
+        compare_matrices_f(arrays::transform_f_avx2, arrays::affine_f_avx2);
+        compare_matrices_d(arrays::transform_d_avx2, arrays::affine_d_avx2);
+    }
+#endif
+}
+
+[[test]] void the_flags_and_the_processor_choose_the_copy() {
+#if defined(__x86_64__)
+    // A misspelt macro in the target file fails this in the builds whose flags decide.
+#if defined(__AVX2__) || defined(COVE_STD_NO_RUNTIME_SIMD)
+    bool want = false;
+#else
+    bool want = __builtin_cpu_supports("avx2");
+#endif
+    test::equal<bool>(arrays::asks_avx2(), want);
+#endif
+}

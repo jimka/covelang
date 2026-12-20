@@ -1,0 +1,476 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * The portable form of std::math's whole-array functions, which `std::math::arrays` passes on where no target file
+ * replaces it: `normalize_f`, `length_f`, `transform_f` and `affine_f`, and the same with `_d` for `double`. The C
+ * compiler splits their vectors into the registers the target has.
+ *
+ * Example:
+ * ```cove
+ * import std::math::arrays::portable;
+ *
+ * void unit(portable::Vec3f *normals, portable::size_t n) {
+ *     portable::normalize_f(normals, normals, n, false);
+ * }
+ * ```
+ *
+ * See: [std::math](https://covelang.org/std/math/),
+ * [std::math::arrays::portable](https://covelang.org/api/std/math/arrays/portable/).
+ */
+
+// arrays.x86_64.cove compiles the same functions again for AVX2, so each is inline, and no 32-byte vector is a
+// parameter or a result, which without AVX would change the C ABI. Their pointers need only a Vec3f's alignment.
+import std::types::vector { Vec3f, Vec4f, Vec8f32, Vec3d, Vec4d };
+import std::types::matrix { Mat4f, Mat4d };
+import std::libc::stddef { size_t };
+import std::libc::string { memcpy };
+
+// Importers get the types of the API.
+export { Vec3f, Vec4f, Vec3d, Vec4d, Mat4f, Mat4d, size_t };
+
+/**
+ * Turns eight vectors sideways and computes their lengths, the first half of a step of `normalize_f` and `length_f`.
+ *
+ * Parameters:
+ * - `in`: the eight vectors.
+ * - `lanes`: where four results of eight lanes go: every x, every y, every z and every length. Their lanes are those of
+ *   vectors 0, 2, 4, 6, 1, 3, 5 and 7.
+ *
+ * Cost:
+ * Seven shuffles, three multiplies, two adds and a square root of eight lanes.
+ */
+inline void _lengths_f(const Vec3f *in, Vec8f32 *lanes) {
+    Vec8f32 v[4];
+    memcpy(v, in, sizeof(v));
+    // Each half of v[k] holds one vector.
+    Vec8f32 low = __builtin_shufflevector(v[0], v[1], 0, 8, 1, 9, 4, 12, 5, 13);
+    Vec8f32 high = __builtin_shufflevector(v[2], v[3], 0, 8, 1, 9, 4, 12, 5, 13);
+    Vec8f32 z_low = __builtin_shufflevector(v[0], v[1], 2, 10, -1, -1, 6, 14, -1, -1);
+    Vec8f32 z_high = __builtin_shufflevector(v[2], v[3], 2, 10, -1, -1, 6, 14, -1, -1);
+    Vec8f32 x = __builtin_shufflevector(low, high, 0, 1, 8, 9, 4, 5, 12, 13);
+    Vec8f32 y = __builtin_shufflevector(low, high, 2, 3, 10, 11, 6, 7, 14, 15);
+    Vec8f32 z = __builtin_shufflevector(z_low, z_high, 0, 1, 8, 9, 4, 5, 12, 13);
+    Vec8f32 xx = x * x;    // a statement each, so no multiply and add fuse, as in std::math's dot
+    Vec8f32 yy = y * y;
+    Vec8f32 zz = z * z;
+    lanes[0] = x;
+    lanes[1] = y;
+    lanes[2] = z;
+    lanes[3] = __builtin_elementwise_sqrt(xx + yy + zz);
+}
+
+/**
+ * Normalizes `n` vectors, eight at a time. Each result has the bits of `Vec3f`'s `normalize` or, with `fast`, is within
+ * 4 ulp of the exact one for a squared length from 1e-30 to 3.4e38, whatever the vector's place and the instructions
+ * this is compiled for.
+ *
+ * Parameters:
+ * - `in`: the vectors; may be null when `n` is 0.
+ * - `out`: where the results go: the same elements as `in`, or none of them.
+ * - `n`: their count.
+ * - `fast`: whether each vector is multiplied by the reciprocal of its length, in place of divided by it.
+ *
+ * Cost:
+ * O(n) in `n`: per eight vectors, 13 shuffles, a square root of eight lanes, and three divisions of eight lanes or,
+ * with `fast`, one and three multiplies; then a square root and a division per vector left over.
+ */
+inline void normalize_f(const Vec3f *in, Vec3f *out, size_t n, bool fast) {
+    size_t i = 0;
+
+    for (; n - i >= 8; i += 8) {    // 8: the vectors whose x fill a Vec8f32
+        Vec8f32 v[4];
+        [[inline]] _lengths_f(in + i, v);
+        Vec8f32 scale = fast ? 1 / v[3] : v[3];
+
+        for (int k = 0; k < 3; k++) {    // every x, every y and every z
+            v[k] = fast ? v[k] * scale : v[k] / scale;
+        }
+
+        Vec8f32 z = v[2];    // a copy, as the last shuffles overwrite v
+        Vec8f32 low = __builtin_shufflevector(v[0], v[1], 0, 8, 1, 9, 4, 12, 5, 13);
+        Vec8f32 high = __builtin_shufflevector(v[0], v[1], 2, 10, 3, 11, 6, 14, 7, 15);
+        v[0] = __builtin_shufflevector(low, z, 0, 1, 8, -1, 4, 5, 12, -1);
+        v[1] = __builtin_shufflevector(low, z, 2, 3, 9, -1, 6, 7, 13, -1);
+        v[2] = __builtin_shufflevector(high, z, 0, 1, 10, -1, 4, 5, 14, -1);
+        v[3] = __builtin_shufflevector(high, z, 2, 3, 11, -1, 6, 7, 15, -1);
+        memcpy(out + i, v, sizeof(v));
+    }
+
+    for (; i < n; i++) {
+        Vec3f squares = in[i] * in[i];
+        float length = __builtin_sqrtf(squares.x + squares.y + squares.z);
+        out[i] = fast ? in[i] * (1 / length) : in[i] / length;
+    }
+}
+
+/**
+ * Computes the lengths of `n` vectors, eight at a time. Each has the bits of `Vec3f`'s `length`, whatever the vector's
+ * place and the instructions this is compiled for.
+ *
+ * Parameters:
+ * - `in`: the vectors; may be null when `n` is 0.
+ * - `out`: where the lengths go, which `in` does not overlap.
+ * - `n`: their count.
+ *
+ * Cost:
+ * O(n) in `n`: per eight vectors, eight shuffles, three multiplies, two adds and a square root of eight lanes; then a
+ * square root per vector left over.
+ */
+inline void length_f(const Vec3f *in, float *out, size_t n) {
+    size_t i = 0;
+
+    for (; n - i >= 8; i += 8) {    // 8: the vectors whose x fill a Vec8f32
+        Vec8f32 v[4];
+        [[inline]] _lengths_f(in + i, v);
+        Vec8f32 length = __builtin_shufflevector(v[3], v[3], 0, 4, 1, 5, 2, 6, 3, 7);    // the vectors in order
+        memcpy(out + i, &length, sizeof(length));
+    }
+
+    for (; i < n; i++) {
+        Vec3f squares = in[i] * in[i];
+        out[i] = __builtin_sqrtf(squares.x + squares.y + squares.z);
+    }
+}
+
+/**
+ * Turns four vectors sideways and computes their lengths, the first half of a step of `normalize_d` and `length_d`.
+ *
+ * Parameters:
+ * - `in`: the four vectors.
+ * - `lanes`: where four results of four lanes go: every x, every y, every z and every length. Their lanes are those of
+ *   vectors 0, 1, 2 and 3.
+ *
+ * Cost:
+ * Seven shuffles, three multiplies, two adds and a square root of four lanes.
+ */
+inline void _lengths_d(const Vec3d *in, Vec4d *lanes) {
+    Vec4d v[4];
+    memcpy(v, in, sizeof(v));
+    Vec4d even = __builtin_shufflevector(v[0], v[2], 0, 1, 4, 5);
+    Vec4d odd = __builtin_shufflevector(v[1], v[3], 0, 1, 4, 5);
+    Vec4d z_even = __builtin_shufflevector(v[0], v[2], 2, -1, 6, -1);
+    Vec4d z_odd = __builtin_shufflevector(v[1], v[3], 2, -1, 6, -1);
+    Vec4d x = __builtin_shufflevector(even, odd, 0, 4, 2, 6);
+    Vec4d y = __builtin_shufflevector(even, odd, 1, 5, 3, 7);
+    Vec4d z = __builtin_shufflevector(z_even, z_odd, 0, 4, 2, 6);
+    Vec4d xx = x * x;    // a statement each, so no multiply and add fuse, as in std::math's dot
+    Vec4d yy = y * y;
+    Vec4d zz = z * z;
+    lanes[0] = x;
+    lanes[1] = y;
+    lanes[2] = z;
+    lanes[3] = __builtin_elementwise_sqrt(xx + yy + zz);
+}
+
+/**
+ * Normalizes `n` vectors, four at a time. Each result has the bits of `Vec3d`'s `normalize` or, with `fast`, is within
+ * 4 ulp of the exact one for a squared length from 1e-290 to 1.7e308, whatever the vector's place and the instructions
+ * this is compiled for.
+ *
+ * Parameters:
+ * - `in`: the vectors; may be null when `n` is 0.
+ * - `out`: where the results go: the same elements as `in`, or none of them.
+ * - `n`: their count.
+ * - `fast`: whether each vector is multiplied by the reciprocal of its length, in place of divided by it.
+ *
+ * Cost:
+ * O(n) in `n`: per four vectors, 13 shuffles, a square root of four lanes, and three divisions of four lanes or, with
+ * `fast`, one and three multiplies; then a square root and a division per vector left over.
+ */
+inline void normalize_d(const Vec3d *in, Vec3d *out, size_t n, bool fast) {
+    size_t i = 0;
+
+    for (; n - i >= 4; i += 4) {    // 4: the vectors whose x fill a Vec4d
+        Vec4d v[4];
+        [[inline]] _lengths_d(in + i, v);
+        Vec4d scale = fast ? 1 / v[3] : v[3];
+
+        for (int k = 0; k < 3; k++) {    // every x, every y and every z
+            v[k] = fast ? v[k] * scale : v[k] / scale;
+        }
+
+        Vec4d z = v[2];    // a copy, as the last shuffles overwrite v
+        Vec4d even = __builtin_shufflevector(v[0], v[1], 0, 4, 2, 6);
+        Vec4d odd = __builtin_shufflevector(v[0], v[1], 1, 5, 3, 7);
+        v[0] = __builtin_shufflevector(even, z, 0, 1, 4, -1);
+        v[1] = __builtin_shufflevector(odd, z, 0, 1, 5, -1);
+        v[2] = __builtin_shufflevector(even, z, 2, 3, 6, -1);
+        v[3] = __builtin_shufflevector(odd, z, 2, 3, 7, -1);
+        memcpy(out + i, v, sizeof(v));
+    }
+
+    for (; i < n; i++) {
+        Vec3d squares = in[i] * in[i];
+        double length = __builtin_sqrt(squares.x + squares.y + squares.z);
+        out[i] = fast ? in[i] * (1 / length) : in[i] / length;
+    }
+}
+
+/**
+ * Computes the lengths of `n` vectors, four at a time. Each has the bits of `Vec3d`'s `length`, whatever the vector's
+ * place and the instructions this is compiled for.
+ *
+ * Parameters:
+ * - `in`: the vectors; may be null when `n` is 0.
+ * - `out`: where the lengths go, which `in` does not overlap.
+ * - `n`: their count.
+ *
+ * Cost:
+ * O(n) in `n`: per four vectors, seven shuffles, three multiplies, two adds and a square root of four lanes; then a
+ * square root per vector left over.
+ */
+inline void length_d(const Vec3d *in, double *out, size_t n) {
+    size_t i = 0;
+
+    for (; n - i >= 4; i += 4) {    // 4: the vectors whose x fill a Vec4d
+        Vec4d v[4];
+        [[inline]] _lengths_d(in + i, v);
+        memcpy(out + i, &v[3], sizeof(v[3]));
+    }
+
+    for (; i < n; i++) {
+        Vec3d squares = in[i] * in[i];
+        out[i] = __builtin_sqrt(squares.x + squares.y + squares.z);
+    }
+}
+
+/**
+ * The loop of `transform_f`, inlined there once for each kind of fourth column.
+ *
+ * Parameters:
+ * - `columns`: three columns in a row, which may lie in `out`.
+ * - `offset`: the fourth column, which may lie in `out`; -0 adds nothing.
+ * - `lane`: whether each vector's fourth lane multiplies `offset`, in place of 1.
+ * - `in`: the vectors; may be null when `n` is 0. Their fourth lanes are used with `lane` alone.
+ * - `out`: where the results go: the same elements as `in`, or none of them.
+ * - `n`: their count.
+ *
+ * Cost:
+ * O(n) in `n`: per two vectors, three shuffles, three multiplies and two adds of eight lanes; an offset adds an add,
+ * and `lane` a shuffle and a multiply more.
+ */
+inline void _transform_f(const Vec4f *columns, const Vec4f *offset, bool lane, const Vec4f *in, Vec4f *out, size_t n) {
+    Vec4f a = columns[0];    // copies, as out may hold the columns
+    Vec4f b = columns[1];
+    Vec4f c = columns[2];
+    Vec4f d = *offset;
+    Vec8f32 x = __builtin_shufflevector(a, a, 0, 1, 2, 3, 0, 1, 2, 3);
+    Vec8f32 y = __builtin_shufflevector(b, b, 0, 1, 2, 3, 0, 1, 2, 3);
+    Vec8f32 z = __builtin_shufflevector(c, c, 0, 1, 2, 3, 0, 1, 2, 3);
+    Vec8f32 w = __builtin_shufflevector(d, d, 0, 1, 2, 3, 0, 1, 2, 3);
+    size_t i = 0;
+
+    for (; n - i >= 2; i += 2) {    // 2: the vectors a Vec8f32 holds
+        Vec8f32 v;
+        memcpy(&v, in + i, sizeof(v));
+        Vec8f32 xs = __builtin_shufflevector(v, v, 0, 0, 0, 0, 4, 4, 4, 4);
+        Vec8f32 ys = __builtin_shufflevector(v, v, 1, 1, 1, 1, 5, 5, 5, 5);
+        Vec8f32 zs = __builtin_shufflevector(v, v, 2, 2, 2, 2, 6, 6, 6, 6);
+        Vec8f32 ws = lane ? __builtin_shufflevector(v, v, 3, 3, 3, 3, 7, 7, 7, 7) : 1 - (Vec8f32){};
+        v = x * xs + y * ys + z * zs + w * ws;
+        memcpy(out + i, &v, sizeof(v));
+    }
+
+    if (i < n) {    // the sum above, so the same bits
+        out[i] = a * in[i].x + b * in[i].y + c * in[i].z + d * (lane ? in[i].w : 1);
+    }
+}
+
+/**
+ * Multiplies `n` vectors by a matrix: the sum of its columns times the vector's lanes, in that order. Each result has
+ * the same bits whatever the vector's place.
+ *
+ * Parameters:
+ * - `columns`: three columns in a row, which may lie in `out`.
+ * - `offset`: the fourth column, which may lie in `out`, or null for none.
+ * - `lane`: whether each vector's fourth lane multiplies `offset`, in place of 1.
+ * - `in`: the vectors; may be null when `n` is 0. Their fourth lanes are used with `lane` alone.
+ * - `out`: where the results go: the same elements as `in`, or none of them.
+ * - `n`: their count.
+ *
+ * Cost:
+ * O(n) in `n`: per two vectors, three shuffles, three multiplies and two adds of eight lanes; an offset adds an add,
+ * and `lane` a shuffle and a multiply more.
+ */
+inline void transform_f(const Vec4f *columns, const Vec4f *offset, bool lane, const Vec4f *in, Vec4f *out, size_t n) {
+    Vec4f none = -(Vec4f){};    // -0 changes no sum: no addition is left
+
+    if (!offset) {
+        [[inline]] _transform_f(columns, &none, false, in, out, n);
+    } else if (lane) {
+        [[inline]] _transform_f(columns, offset, true, in, out, n);
+    } else {
+        [[inline]] _transform_f(columns, offset, false, in, out, n);
+    }
+}
+
+/**
+ * The loop of `transform_d`, inlined there once for each kind of fourth column.
+ *
+ * Parameters:
+ * - `columns`: three columns in a row, which may lie in `out`.
+ * - `offset`: the fourth column, which may lie in `out`; -0 adds nothing.
+ * - `lane`: whether each vector's fourth lane multiplies `offset`, in place of 1.
+ * - `in`: the vectors; may be null when `n` is 0. Their fourth lanes are used with `lane` alone.
+ * - `out`: where the results go: the same elements as `in`, or none of them.
+ * - `n`: their count.
+ *
+ * Cost:
+ * O(n) in `n`: per vector, three shuffles, three multiplies and two adds of four lanes; an offset adds an add, and
+ * `lane` a shuffle and a multiply more.
+ */
+inline void _transform_d(const Vec4d *columns, const Vec4d *offset, bool lane, const Vec4d *in, Vec4d *out, size_t n) {
+    Vec4d a = columns[0];    // copies, as out may hold the columns
+    Vec4d b = columns[1];
+    Vec4d c = columns[2];
+    Vec4d d = *offset;
+
+    for (size_t i = 0; i < n; i++) {
+        out[i] = a * in[i].x + b * in[i].y + c * in[i].z + d * (lane ? in[i].w : 1);
+    }
+}
+
+/**
+ * Multiplies `n` vectors by a matrix: the sum of its columns times the vector's lanes, in that order. Each result has
+ * the same bits whatever the vector's place.
+ *
+ * Parameters:
+ * - `columns`: three columns in a row, which may lie in `out`.
+ * - `offset`: the fourth column, which may lie in `out`, or null for none.
+ * - `lane`: whether each vector's fourth lane multiplies `offset`, in place of 1.
+ * - `in`: the vectors; may be null when `n` is 0. Their fourth lanes are used with `lane` alone.
+ * - `out`: where the results go: the same elements as `in`, or none of them.
+ * - `n`: their count.
+ *
+ * Cost:
+ * O(n) in `n`: per vector, three shuffles, three multiplies and two adds of four lanes; an offset adds an add, and
+ * `lane` a shuffle and a multiply more.
+ */
+inline void transform_d(const Vec4d *columns, const Vec4d *offset, bool lane, const Vec4d *in, Vec4d *out, size_t n) {
+    Vec4d none = -(Vec4d){};    // -0 changes no sum: no addition is left
+
+    if (!offset) {
+        [[inline]] _transform_d(columns, &none, false, in, out, n);
+    } else if (lane) {
+        [[inline]] _transform_d(columns, offset, true, in, out, n);
+    } else {
+        [[inline]] _transform_d(columns, offset, false, in, out, n);
+    }
+}
+
+/**
+ * The step of `affine_f`: the matrices of two translations, quaternions and scale factors.
+ *
+ * Parameters:
+ * - `translations`: the translations, whose fourth lanes are not read.
+ * - `rotations`: the quaternions, as `Quatf` stores them.
+ * - `factors`: the scale factors, whose fourth lanes are not used.
+ * - `out`: where the two matrices go, which no input overlaps.
+ *
+ * Cost:
+ * Three loads, seven products and four sums of eight lanes, 19 shuffles and four stores.
+ */
+inline void _affine_pair_f(const Vec4f *translations, const Vec4f *rotations, const Vec4f *factors, Mat4f *out) {
+    Vec8f32 t;
+    Vec8f32 q;
+    Vec8f32 s;
+    memcpy(&t, translations, sizeof(t));
+    memcpy(&q, rotations, sizeof(q));
+    memcpy(&s, factors, sizeof(s));
+
+    // Quatf::to_mat4, operation for operation, in each half. Every multiply is a statement of its own, so none fuses.
+    Vec8f32 q2 = q * (Vec8f32){ 2, 2, 2, 0, 2, 2, 2, 0 };
+    Vec8f32 sq = q * q2;
+    Vec8f32 yxxw = __builtin_shufflevector(sq, sq, 1, 0, 0, 3, 5, 4, 4, 7);
+    Vec8f32 zzyw = __builtin_shufflevector(sq, sq, 2, 2, 1, 3, 6, 6, 5, 7);
+    Vec8f32 diag = (Vec8f32){ 1, 1, 1, 0, 1, 1, 1, 0 } - yxxw - zzyw;
+    Vec8f32 v0 = __builtin_shufflevector(q, q, 0, 0, 1, 3, 4, 4, 5, 7);
+    Vec8f32 v1 = __builtin_shufflevector(q, q, 3, 3, 3, 3, 7, 7, 7, 7);
+    v0 *= __builtin_shufflevector(q2, q2, 2, 1, 2, 3, 6, 5, 6, 7);
+    v1 *= __builtin_shufflevector(q2, q2, 1, 2, 0, 3, 5, 6, 4, 7);
+    Vec8f32 sum = v0 + v1;
+    Vec8f32 diff = v0 - v1;
+    Vec8f32 p = __builtin_shufflevector(sum, diff, 1, 2, 8, 9, 5, 6, 12, 13);
+    Vec8f32 u = __builtin_shufflevector(sum, diff, 0, 10, 0, 10, 4, 14, 4, 14);
+    Vec8f32 c0 = __builtin_shufflevector(diag, p, 0, 8, 10, 3, 4, 12, 14, 7);
+    Vec8f32 c1 = __builtin_shufflevector(diag, p, 11, 1, 9, 3, 15, 5, 13, 7);
+    Vec8f32 c2 = __builtin_shufflevector(u, diag, 0, 1, 10, 11, 4, 5, 14, 15);
+    Vec8f32 c3 = __builtin_shufflevector(t, (Vec8f32){ 1 }, 0, 1, 2, 8, 4, 5, 6, 8);
+    c0 *= __builtin_shufflevector(s, s, 0, 0, 0, 0, 4, 4, 4, 4);
+    c1 *= __builtin_shufflevector(s, s, 1, 1, 1, 1, 5, 5, 5, 5);
+    c2 *= __builtin_shufflevector(s, s, 2, 2, 2, 2, 6, 6, 6, 6);
+    Vec8f32 m[4];    // columns 0 and 1 of the first matrix, its 2 and 3, then the second's
+    m[0] = __builtin_shufflevector(c0, c1, 0, 1, 2, 3, 8, 9, 10, 11);
+    m[1] = __builtin_shufflevector(c2, c3, 0, 1, 2, 3, 8, 9, 10, 11);
+    m[2] = __builtin_shufflevector(c0, c1, 4, 5, 6, 7, 12, 13, 14, 15);
+    m[3] = __builtin_shufflevector(c2, c3, 4, 5, 6, 7, 12, 13, 14, 15);
+    memcpy(out, m, sizeof(m));
+}
+
+/**
+ * Builds `n` matrices that scale, then rotate, then translate. Each has the bits of `Mat4f::affine`, whatever its place
+ * and the instructions this is compiled for.
+ *
+ * Parameters:
+ * - `translations`: the translations, whose fourth lanes are not read; may be null when `n` is 0.
+ * - `rotations`: the quaternions, as `Quatf` stores them; may be null when `n` is 0.
+ * - `factors`: the scale factors, whose fourth lanes are not used; may be null when `n` is 0.
+ * - `out`: where the matrices go, which no input overlaps.
+ * - `n`: the count of each.
+ *
+ * Cost:
+ * O(n) in `n`: per two matrices, seven products and four sums of eight lanes and 19 shuffles; a last one alone costs
+ * as much as two.
+ */
+inline void affine_f(const Vec4f *translations, const Vec4f *rotations, const Vec4f *factors, Mat4f *out, size_t n) {
+    size_t i = 0;
+
+    for (; n - i >= 2; i += 2) {    // 2: the quaternions a Vec8f32 holds
+        [[inline]] _affine_pair_f(translations + i, rotations + i, factors + i, out + i);
+    }
+
+    if (i < n) {    // the same step with a second quaternion of zeros, whose matrix is dropped
+        Vec4f t[2] = { translations[i] };
+        Vec4f q[2] = { rotations[i] };
+        Vec4f s[2] = { factors[i] };
+        Mat4f m[2];
+        [[inline]] _affine_pair_f(t, q, s, m);
+        out[i] = m[0];
+    }
+}
+
+/**
+ * Builds `n` matrices that scale, then rotate, then translate, with the bits of `Mat4d::affine`.
+ *
+ * Parameters:
+ * - `translations`: as in `affine_f`.
+ * - `rotations`: as in `affine_f`.
+ * - `factors`: as in `affine_f`.
+ * - `out`: as in `affine_f`.
+ * - `n`: as in `affine_f`.
+ *
+ * Cost:
+ * O(n) in `n`: what `Mat4d::affine` costs, each.
+ */
+inline void affine_d(const Vec4d *translations, const Vec4d *rotations, const Vec4d *factors, Mat4d *out, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        // Quatd::to_mat4, operation for operation, so the same bits.
+        Vec4d q = rotations[i];
+        Vec4d q2 = q * (Vec4d){ 2, 2, 2, 0 };
+        Vec4d sq = q * q2;
+        Vec4d diag = (Vec4d){ 1, 1, 1, 0 } - sq.yxxw - sq.zzyw;
+        Vec4d v0 = q.xxyw * q2.zyzw;
+        Vec4d v1 = q.wwww * q2.yzxw;
+        Vec4d sum = v0 + v1;
+        Vec4d diff = v0 - v1;
+        Vec4d p = __builtin_shufflevector(sum, diff, 1, 2, 4, 5);
+        Vec4d u = __builtin_shufflevector(sum, diff, 0, 6, 0, 6);
+        Vec4d c0 = __builtin_shufflevector(diag, p, 0, 4, 6, 3);
+        Vec4d c1 = __builtin_shufflevector(diag, p, 7, 1, 5, 3);
+        Vec4d c2 = __builtin_shufflevector(u, diag, 0, 1, 6, 7);
+        Vec4d s = factors[i];
+        out[i] = (Mat4d){ c0 * s.x, c1 * s.y, c2 * s.z, { translations[i].xyz, 1 } };
+    }
+}

@@ -1,0 +1,24 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * The loops of std::math's whole-array functions, such as `Vec3f::normalize_all` and `Mat4f::transform_points`, over
+ * pointers and a count. On a target without a file of its own, it is `std::math::arrays::portable`, passed on whole.
+ *
+ * Example:
+ * ```cove
+ * import std::math::arrays;
+ *
+ * void unit(arrays::Vec3f *normals, arrays::size_t n) {
+ *     arrays::normalize_f(normals, normals, n, false);
+ * }
+ * ```
+ *
+ * See: [std::math](https://covelang.org/std/math/), [std::math::arrays](https://covelang.org/api/std/math/arrays/).
+ */
+
+// arrays.x86_64.cove, which asks the processor for AVX2, stands in for this file with the same names and signatures.
+import std::math::arrays::portable;
+
+export std::math::arrays::portable;
