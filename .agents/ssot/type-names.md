@@ -13,3 +13,5 @@ Matrix names (user decisions, 2026-12-18): `std::types::matrix` names the 18 sha
 Plan choices, not the user's and open to change (`plans/implemented/std-types.md`): the module layout; no least or fast types, `*_WIDTH` or `INT64_C` macros; `LDBL_` limits included, `INFINITY` and `NAN` left to `math.h`; the 32 vector names, `Vec2f`…`Vec4u` (`float`, `double`, `int32_t`, `uint32_t`, 2 to 4 lanes) and the 16- and 32-byte SIMD sets `Vec16u8`…`Vec2f64` and `Vec32u8`…`Vec4f64`, with `stdint.h` lane types through a plain import of `std::libc::stdint`; existing std modules keep their libc topic imports.
 
 Plan choices of `plans/implemented/matrix-type-names.md`, not the user's: the names in `std::types::matrix`, passed on by `std::types`, not in `std::math`; one name per shape, no `Mat2x2f`; `float` names before `double`, square shapes first.
+
+Plan choice of `plans/implemented/vector-typedef-hover.md`, not the user's: each vector name's doc comment is a `/** … */` block above it, saying what the name is for, its bytes, its storage, its role as a lane mask, its register and the other name of the same type; the group comments stay as maintainers' notes.
