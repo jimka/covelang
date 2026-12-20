@@ -1,6 +1,6 @@
 // Matrix types (spec 7.17): matrix types that do not fit, an operation that needs a temporary outside a body, and the
 // checks on operators, conversions, columns, a const matrix's column, '++' and '--' either side, compound assignment,
-// 'atomic', conditions, casts from and to a matrix and brace lists.
+// 'atomic', conditions, casts from and to a matrix, brace lists and pointer conversions in generic copies.
 typedef float<4,4> Mat4;
 typedef float<2,2> Mat2;
 typedef float<5,4> Five;
@@ -123,4 +123,67 @@ void arrays(float<4,4> (*pa)[2], const float<4,4> **cpp, float<4,4> (*grid)[2][3
     float *fa = arr;
     int *ic = cpp;
     float *rows = grid;
+}
+
+/** A `T *` converted to a `float *`, which a matrix argument cannot take (spec 8.4, 7.17). */
+void zero<T>(T *p) {
+    float *f = p;
+    *f = 0;
+}
+
+/** A `float *` converted to a `T *`. */
+T *from_floats<T>(float *f) {
+    return f;
+}
+
+/** A `T **` converted to a `void **`, which a matrix argument cannot take. */
+void hide<T>(T **pp) {
+    void **v = pp;
+    (void)v;
+}
+
+/** A conversion no argument can make allowed, reported in the body only. */
+void deep<T>(T **pp) {
+    float<4,4> *wrong = pp;
+    (void)wrong;
+}
+
+/** A copy that makes `zero`'s copy for its own argument. */
+void zero_through<T>(T *p) {
+    zero<T>(p);
+}
+
+/** Uses whose copies keep spec 7.17's rule or break it. */
+void copies(float<4,4> *m, float<4,4> **pm, float *x) {
+    zero<float<4,4>>(m);
+    zero(m);
+    zero<float>(x);
+    zero<const float<4,4>>(m);
+    (void)from_floats<float<4,4>>(x);
+    (void)from_floats<float>(x);
+    hide<float<4,4>>(pm);
+    deep<float<4,4>>(pm);
+    (void)generic<float>(x);
+    (void)generic<float<4,4>>(m);
+    zero_through<float<4,4>>(m);
+}
+
+/** A `T *` converted to a `void *`, which every unqualified argument can take, a matrix included. */
+void to_void<T>(T *p) {
+    void *v = p;
+    (void)v;
+}
+
+/** A pointer to an array of `T` converted to a `void *`, then to a `float *`, which a matrix argument cannot take. */
+void rows<T>(T (*p)[2]) {
+    void *v = p;
+    float *f = p;
+    (void)v;
+    (void)f;
+}
+
+/** Copies that convert a matrix pointer to a `void *`, allowed, and a pointer to an array of matrices. */
+void more_copies(float<4,4> *m, float<4,4> (*pair)[2]) {
+    to_void<float<4,4>>(m);
+    rows<float<4,4>>(pair);
 }

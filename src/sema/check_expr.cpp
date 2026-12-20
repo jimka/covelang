@@ -297,10 +297,60 @@ void Checker::reject_record_operand(const Expr *operand, const std::string &what
 }
 
 /**
- * Report converting `value` to `target` when either is a type parameter and they differ (spec 8.4), or when both are
- * vectors of different lane counts, also behind as many pointers (spec 7.11), and record what a `T *` converted to
- * another pointer type needs of T's argument. check_conversion calls it for every conversion as if by assignment, and
- * `?:` and [[exact]] arguments call it directly.
+ * The shape rule converting `value` to `target` as if by assignment breaks. Vector: a vector converts only to a vector
+ * of its lane count, also behind as many pointers as both types have (spec 7.11). Matrix: a matrix converts only to and
+ * from its own type, also behind as many pointers and arrays as both types have, qualifiers aside, or behind more on
+ * either side, as `int *` from `float<4,4> **` or `float<4,4> (*)[2]`, one level of pointer converting to and from
+ * `void *` (spec 7.17). Undecided where a type parameter behind a pointer decides, which each copy judges again (spec
+ * 8.4); None otherwise, also for a type Cove cannot tell and for a type parameter itself, which spec 8.4 judges.
+ */
+ShapeRule Checker::shape_rule(const SemType *target, const SemType *value) {
+    const SemType *to = _types.without_quals(target);
+    const SemType *from = _types.without_quals(_types.decayed(value));
+    int depth = 0;
+    bool arrays = false;  // spec 7.11 looks through pointers only
+
+    while (to->kind == from->kind && (to->kind == SemKind::Pointer || to->kind == SemKind::Array)) {
+        arrays = arrays || to->kind == SemKind::Array;
+        to = _types.without_quals(to->base);
+        from = _types.without_quals(from->base);
+        depth++;
+    }
+
+    // Past the levels both share, what a side's own pointers and arrays hold.
+    auto held = [depth](const SemType *type) {
+        while (depth > 0 && (type->kind == SemKind::Pointer || type->kind == SemKind::Array)) {
+            type = type->base;
+        }
+
+        return type;
+    };
+
+    bool exempt = (is_void(to) && depth <= 1) || (is_void(from) && depth == 1) || is_unknown(to) || is_unknown(from);
+    bool param = held(to)->kind == SemKind::Param || held(from)->kind == SemKind::Param;
+    bool matrix = held(to)->kind == SemKind::Matrix || held(from)->kind == SemKind::Matrix;
+    bool lanes = to->kind == SemKind::Vector && from->kind == SemKind::Vector && to->lanes != from->lanes && !arrays;
+
+    if (exempt || to == from) {
+        return ShapeRule::None;
+    }
+
+    if (matrix && to->kind != SemKind::Param && from->kind != SemKind::Param) {
+        return ShapeRule::Matrix;
+    }
+
+    if (lanes) {
+        return ShapeRule::Vector;
+    }
+
+    return param && depth > 0 ? ShapeRule::Undecided : ShapeRule::None;
+}
+
+/**
+ * Report converting `value` to `target` when either is a type parameter and they differ (spec 8.4), or when shape_rule
+ * finds two vectors of different lane counts (spec 7.11), and record what a `T *` converted to another pointer type
+ * needs of T's argument. check_conversion calls it for every conversion as if by assignment, and `?:` and [[exact]]
+ * arguments call it directly.
  */
 void Checker::check_type_parameter_conversion(const SemType *target, const SemType *value, const Loc &loc) {
     bool involved = target->kind == SemKind::Param || value->kind == SemKind::Param;
@@ -322,12 +372,7 @@ void Checker::check_type_parameter_conversion(const SemType *target, const SemTy
         note_copy_need(*from->base->param, to, false, loc);
     }
 
-    while (to->kind == SemKind::Pointer && from->kind == SemKind::Pointer) {
-        to = to->base;
-        from = from->base;
-    }
-
-    if (to->kind == SemKind::Vector && from->kind == SemKind::Vector && to->lanes != from->lanes) {
+    if (shape_rule(target, value) == ShapeRule::Vector) {
         error(loc, "cannot convert '" + describe_type(value) + "' to '" + describe_type(target) + "': a vector " +
                        "converts only to a vector of its lane count; spread it, as in '(Vec4){ v, 0 }', or swizzle " +
                        "it (spec 7.11)");
@@ -356,11 +401,11 @@ bool other_instance_pointers(const SemType *to, const SemType *from) {
 
 /**
  * Check converting `value`, after convert_to_item, to `target` as if by assignment, an error at `loc`: spec 8.4's and
- * 7.11's rules, a matrix only to and from its own type, also behind pointers, where one level converts to and from
- * `void *` (spec 7.17), a pointer to an instance of a generic struct only to one to that instance (spec 7.1), then C23
- * 6.5.17.2's, where a structure or union converts only to and from a compatible one; a type Cove cannot tell gives the
- * value's reason, and a `void` target is the C compiler's. True if it reported C23 6.5.17.2's error, which spells an
- * array as itself for a slice target, since an array to a slice does not decay.
+ * 7.11's rules, spec 7.17's matrix rule (shape_rule), leaving a conversion a type parameter decides to each copy (spec
+ * 8.4), a pointer to an instance of a generic struct only to one to that instance (spec 7.1), then C23 6.5.17.2's,
+ * where a structure or union converts only to and from a compatible one; a type Cove cannot tell gives the value's
+ * reason, and a `void` target is the C compiler's. True if it reported C23 6.5.17.2's error, which spells an array as
+ * itself for a slice target, since an array to a slice does not decay.
  */
 bool Checker::check_conversion(const SemType *target, const SemType *value, const Loc &loc) {
     check_type_parameter_conversion(target, value, loc);
@@ -369,36 +414,16 @@ bool Checker::check_conversion(const SemType *target, const SemType *value, cons
     const SemType *from = _types.without_quals(_types.decayed(value));
     bool param = to->kind == SemKind::Param || from->kind == SemKind::Param;  // spec 8.4's error, reported above
     bool unknown_element = value->kind == SemKind::Array && is_unknown(value->base);  // reported where declared
-    // A matrix converts only to and from its own type, also behind as many pointers and arrays as both types have,
-    // qualifiers aside, or behind more on either side, as `int *` from `float<4,4> **` or `float<4,4> (*)[2]`; one
-    // level of pointer converts to and from `void *`, and spec 8.4 judges a type parameter (spec 7.17).
-    const SemType *to_matrix = to;
-    const SemType *from_matrix = from;
-    int depth = 0;
+    ShapeRule rule = shape_rule(target, value);
 
-    while (to_matrix->kind == from_matrix->kind &&
-           (to_matrix->kind == SemKind::Pointer || to_matrix->kind == SemKind::Array)) {
-        to_matrix = _types.without_quals(to_matrix->base);
-        from_matrix = _types.without_quals(from_matrix->base);
-        depth++;
+    // A type parameter behind a pointer decides the shape rules, so each copy judges them again (spec 8.4).
+    if (rule == ShapeRule::Undecided) {
+        _copy_facts[_function].needs.push_back(CopyNeed{.target = target, .loc = loc, .value = value});
     }
 
-    // Past the levels both share, what a side's own pointers and arrays hold.
-    auto held = [depth](const SemType *type) {
-        while (depth > 0 && (type->kind == SemKind::Pointer || type->kind == SemKind::Array)) {
-            type = type->base;
-        }
-
-        return type;
-    };
-
-    bool exempt = (is_void(to_matrix) && depth <= 1) || (is_void(from_matrix) && depth == 1) ||
-                  to_matrix->kind == SemKind::Param || from_matrix->kind == SemKind::Param;
-    bool matrix = held(to_matrix)->kind == SemKind::Matrix || held(from_matrix)->kind == SemKind::Matrix;
-
-    if (matrix && !exempt && to_matrix != from_matrix && !is_unknown(to_matrix) && !is_unknown(from_matrix)) {
-        error(loc, "cannot convert '" + describe_type(value) + "' to '" + describe_type(target) +
-                       "': a matrix converts only to and from its own type (spec 7.17)");
+    if (rule == ShapeRule::Matrix) {
+        error(loc, "cannot convert '" + describe_type(value) + "' to '" + describe_type(target) + "': " +
+                       MATRIX_CONVERSION_RULE);
 
         return true;
     }

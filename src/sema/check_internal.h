@@ -247,6 +247,12 @@ inline bool is_unknown(const SemType *type) {
     return type == nullptr || type->kind == SemKind::Unknown;
 }
 
+/** The reason spec 7.17 gives where a matrix meets another type in a conversion, ending a message. */
+inline constexpr const char *MATRIX_CONVERSION_RULE = "a matrix converts only to and from its own type (spec 7.17)";
+
+/** The shape rule a conversion breaks: none, one a type parameter decides (spec 8.4), spec 7.17's or spec 7.11's. */
+enum class ShapeRule : uint8_t { None, Undecided, Matrix, Vector };
+
 /** A call in an `[[inline]]` statement (spec 7.5), checked once every body has been. */
 struct InlineCall {
     Expr *call = nullptr;
@@ -257,13 +263,15 @@ struct InlineCall {
 /**
  * What a generic body needs of the argument of `param` (spec 8.4): with no `target` and not `to_self`, a modifiable
  * type, since the body assigns to a value holding it; else no qualifier the pointee of `target`, the pointer type a
- * `T *` converts to, lacks, or with `to_self` no qualifier, as for a bound's `Self *`.
+ * `T *` converts to, lacks, or with `to_self` no qualifier, as for a bound's `Self *`. With `value`, and no `param`,
+ * that converting `value` to `target` as if by assignment keeps spec 7.11's and 7.17's rules (Checker::shape_rule).
  */
 struct CopyNeed {
     const TypeParam *param = nullptr;
     const SemType *target = nullptr;
     bool to_self = false;
     Loc loc;
+    const SemType *value = nullptr;
 };
 
 /**
@@ -471,6 +479,7 @@ private:
     static bool reject_type_parameter(const SemType *operand, const SemType *other, const Loc &loc,
                                       const std::string &what);
     void reject_record_operand(const Expr *operand, const std::string &what, const std::string &rule);
+    ShapeRule shape_rule(const SemType *target, const SemType *value);
     void check_type_parameter_conversion(const SemType *target, const SemType *value, const Loc &loc);
     bool check_conversion(const SemType *target, const SemType *value, const Loc &loc);
     void convert_value(Expr *value, const SemType *target, const Loc &loc);

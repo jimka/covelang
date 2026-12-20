@@ -39,7 +39,7 @@ typedef float V8f [[gnu::vector_size(32)]];       // C's form: 32 bytes, 8 lanes
 
     The two operands must have the same lane count, and the result has the left one's type. The lane mask of 8-byte lanes has `long` lanes, of 4-byte lanes `int`, of 2-byte `short` and of 1-byte `signed char`. For a lane mask of equality, write `(a <= b) & (a >= b)`. `&&`, `||`, `!` and conditions keep C's rules.
 
-- **Conversions.** A vector converts implicitly only to a vector of the same lane count: `Vec4 v = p;` with `Vec3 p` is an error. The rule holds through pointers too: `Vec4 *q = &p;` is an error. A cast keeps C's meaning and reinterprets the bits: `(IVec4)v` gives the bit patterns of `v`'s floats.
+- **Conversions.** A vector converts implicitly only to a vector of the same lane count: `Vec4 v = p;` with `Vec3 p` is an error. The rule holds through pointers too: `Vec4 *q = &p;` is an error. In a generic body, a conversion that a type parameter behind a pointer decides, such as `Vec3 *q = p;` with a `T *p`, is judged in each copy with its type arguments put in, and an error is reported at the use that makes the copy (8.4). A cast keeps C's meaning and reinterprets the bits: `(IVec4)v` gives the bit patterns of `v`'s floats.
 - **Subscripts.** `v[i]` is one lane, as in C. An integer constant whose value Cove knows (7.13) at or past the lane count is an error, so `p[3]` on a `Vec3` is, and so is `p[N]` with `#define N 3`.
 - **Swizzles.** On a vector of up to 4 lanes, `.` followed by 1 to 4 of the letters `x`, `y`, `z` and `w`, lanes 0 to 3, names lanes:
 

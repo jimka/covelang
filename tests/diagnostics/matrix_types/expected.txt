@@ -50,3 +50,21 @@ main.cove:120:30: error: cannot convert 'float<4,4>[2] *' to 'float<3,3>[2] *': 
 main.cove:123:17: error: cannot convert 'float<4,4>[2]' to 'float *': a matrix converts only to and from its own type (spec 7.17)
 main.cove:124:15: error: cannot convert 'const float<4,4> * *' to 'int *': a matrix converts only to and from its own type (spec 7.17)
 main.cove:125:19: error: cannot convert 'float<4,4>[2][3] *' to 'float *': a matrix converts only to and from its own type (spec 7.17)
+main.cove:147:25: error: cannot convert 'T * *' to 'float<4,4> *': a matrix converts only to and from its own type (spec 7.17)
+main.cove:158:5: error: 'main::zero<float<4,4>>' cannot be copied: it converts a 'float<4,4> *' to a 'float *', and a matrix converts only to and from its own type (spec 7.17)
+main.cove:130:16: note: 'main::zero<float<4,4>>' converts here
+main.cove:159:5: error: 'main::zero<float<4,4>>' cannot be copied: it converts a 'float<4,4> *' to a 'float *', and a matrix converts only to and from its own type (spec 7.17)
+main.cove:130:16: note: 'main::zero<float<4,4>>' converts here
+main.cove:161:5: error: 'main::zero<const float<4,4>>' cannot be copied: it converts a 'const float<4,4> *' to a 'float *', which discards its qualifiers (spec 8.4)
+main.cove:130:16: note: 'main::zero<const float<4,4>>' converts here
+main.cove:162:11: error: 'main::from_floats<float<4,4>>' cannot be copied: it converts a 'float *' to a 'float<4,4> *', and a matrix converts only to and from its own type (spec 7.17)
+main.cove:136:12: note: 'main::from_floats<float<4,4>>' converts here
+main.cove:164:5: error: 'main::hide<float<4,4>>' cannot be copied: it converts a 'float<4,4> * *' to a 'void * *', and a matrix converts only to and from its own type (spec 7.17)
+main.cove:141:16: note: 'main::hide<float<4,4>>' converts here
+main.cove:166:11: error: 'main::generic<float>' cannot be copied: it converts a 'float *' to a 'float<4,4> *', and a matrix converts only to and from its own type (spec 7.17)
+main.cove:109:21: note: 'main::generic<float>' converts here
+main.cove:168:5: error: 'main::zero_through<float<4,4>>' cannot be copied: it converts a 'float<4,4> *' to a 'float *', and a matrix converts only to and from its own type (spec 7.17)
+main.cove:153:5: note: through 'main::zero<float<4,4>>', used here
+main.cove:130:16: note: 'main::zero<float<4,4>>' converts here
+main.cove:188:5: error: 'main::rows<float<4,4>>' cannot be copied: it converts a 'float<4,4>[2] *' to a 'float *', and a matrix converts only to and from its own type (spec 7.17)
+main.cove:180:16: note: 'main::rows<float<4,4>>' converts here
