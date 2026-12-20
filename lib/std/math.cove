@@ -1225,21 +1225,25 @@ impl Mat4f {
      * Parameters:
      * - `eye`: where the camera is.
      * - `target`: a point it looks at, not `eye`.
-     * - `up`: the direction toward the top of the view, not along `target - eye`.
+     * - `up`: the direction toward the top of the view, not along `target - eye`. Its length does not matter while its
+     *   product with the distance to `target` is about 1e-18 to 1e19.
      *
      * Returns:
      * - `Mat4f`: the view matrix.
      *
      * Cost:
-     * Two normalizations, two cross products and three dot products.
+     * Two normalizations, which overlap, two cross products, a 4×4 transpose by shuffles, three multiplies or
+     * multiply-adds and a subtraction.
      */
     static inline Mat4f look_at(Vec3f eye, Vec3f target, Vec3f up) {
-        Vec3f f = (target - eye).normalize();
-        Vec3f s = f.cross(up).normalize();
+        // The side from the direction before its normalization, so the two normalizations run side by side.
+        Vec3f d = target - eye;
+        Vec3f f = d.normalize();
+        Vec3f s = d.cross(up).normalize();
         Vec3f u = s.cross(f);
+        Mat4f r = (Mat4f){ (Vec4f)s, (Vec4f)u, (Vec4f)-f, { 0, 0, 0, 1 } }.transpose();
 
-        return (Mat4f){ { s.x, u.x, -f.x, 0 }, { s.y, u.y, -f.y, 0 }, { s.z, u.z, -f.z, 0 },
-                        { -s.dot(eye), -u.dot(eye), f.dot(eye), 1 } };
+        return (Mat4f){ r[0], r[1], r[2], (Vec4f){ 0, 0, 0, 1 } - (r[0] * eye.x + r[1] * eye.y + r[2] * eye.z) };
     }
 
     /**
@@ -2970,21 +2974,25 @@ impl Mat4d {
      * Parameters:
      * - `eye`: where the camera is.
      * - `target`: a point it looks at, not `eye`.
-     * - `up`: the direction toward the top of the view, not along `target - eye`.
+     * - `up`: the direction toward the top of the view, not along `target - eye`. Its length does not matter while its
+     *   product with the distance to `target` is about 1e-153 to 1e154.
      *
      * Returns:
      * - `Mat4d`: the view matrix.
      *
      * Cost:
-     * Two normalizations, two cross products and three dot products.
+     * Two normalizations, which overlap, two cross products, a 4×4 transpose by shuffles, three multiplies or
+     * multiply-adds and a subtraction.
      */
     static inline Mat4d look_at(Vec3d eye, Vec3d target, Vec3d up) {
-        Vec3d f = (target - eye).normalize();
-        Vec3d s = f.cross(up).normalize();
+        // The side from the direction before its normalization, so the two normalizations run side by side.
+        Vec3d d = target - eye;
+        Vec3d f = d.normalize();
+        Vec3d s = d.cross(up).normalize();
         Vec3d u = s.cross(f);
+        Mat4d r = (Mat4d){ (Vec4d)s, (Vec4d)u, (Vec4d)-f, { 0, 0, 0, 1 } }.transpose();
 
-        return (Mat4d){ { s.x, u.x, -f.x, 0 }, { s.y, u.y, -f.y, 0 }, { s.z, u.z, -f.z, 0 },
-                        { -s.dot(eye), -u.dot(eye), f.dot(eye), 1 } };
+        return (Mat4d){ r[0], r[1], r[2], (Vec4d){ 0, 0, 0, 1 } - (r[0] * eye.x + r[1] * eye.y + r[2] * eye.z) };
     }
 
     /**

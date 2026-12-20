@@ -395,6 +395,37 @@ static float depth_f(Mat4f projection, float z) {
     test::check(close4f(view * (Vec4f){ 0, 0, 0, 1 }, (Vec4f){ 0, 0, -5, 1 }, 1e-6f));
 }
 
+[[test]] void look_at_matches_the_double_one() {
+    for (size_t k = 0; k < RANDOM_CASES; k++) {
+        Vec3f eye = to4f(random4d() * 5).xyz;
+        Vec3f target = to4f(random4d() * 5).xyz;
+        Vec3f up = to4f(random4d()).xyz;
+        Vec3d eye_d = { eye.x, eye.y, eye.z };
+        Vec3d target_d = { target.x, target.y, target.z };
+        Vec3d up_d = { up.x, up.y, up.z };
+        Mat4f got = Mat4f::look_at(eye, target, up);
+        Mat4f want = to_mat4f(Mat4d::look_at(eye_d, target_d, up_d));
+
+        // The error grows as the view direction nears `up`, so the tolerance has the sine of their angle.
+        Vec3d d = target_d - eye_d;
+        double sine = d.cross(up_d).length() / (d.length() * up_d.length());
+
+        if (!close_m4f(got, want, (float)(1e-5 / sine))) {
+            test::checkf(false, "case %zu", k);
+
+            return;
+        }
+    }
+}
+
+[[test]] void look_at_takes_the_lengths_its_range_allows() {
+    Mat4f want = Mat4f::look_at((Vec3f){}, (Vec3f){ 1, 0, 0 }, (Vec3f){ 0, 1, 0 });
+
+    // The view's distance times `up`'s length reaches 1e-9f * 1e-9f and 1e9f * 1e9f, near the range's ends.
+    test::check(close_m4f(Mat4f::look_at((Vec3f){}, (Vec3f){ 1e9f, 0, 0 }, (Vec3f){ 0, 1e9f, 0 }), want, 0));
+    test::check(close_m4f(Mat4f::look_at((Vec3f){}, (Vec3f){ 1e-9f, 0, 0 }, (Vec3f){ 0, 1e-9f, 0 }), want, 0));
+}
+
 [[test]] void the_projections_map_near_and_far_to_their_depths() {
     float quarter = (float)(PI / 2);
     Mat4f zero_one = Mat4f::perspective(quarter, 1, 1, 10);
@@ -1034,6 +1065,34 @@ static double depth_d(Mat4d projection, double z) {
     Mat4d view = Mat4d::look_at((Vec3d){ 0, 0, 5 }, (Vec3d){}, (Vec3d){ 0, 1, 0 });
 
     test::check(close4d(view * (Vec4d){ 0, 0, 0, 1 }, (Vec4d){ 0, 0, -5, 1 }, 1e-15));
+}
+
+[[test]] void look_at_frames_the_target_in_double() {
+    for (size_t k = 0; k < RANDOM_CASES; k++) {
+        Vec3d eye = random4d().xyz * 5;
+        Vec3d d = random4d().xyz * 5;
+        Vec3d up = random4d().xyz;
+        Mat4d view = Mat4d::look_at(eye, eye + d, up);
+        Vec4d top = view * (Vec4d){ eye + up, 1 };
+
+        // The eye goes to the origin, the target down -z, `up` above the center, and lengths stay as they are.
+        if (!close4d(view * (Vec4d){ eye, 1 }, (Vec4d){ 0, 0, 0, 1 }, 1e-13) ||
+            !close4d(view * (Vec4d){ eye + d, 1 }, (Vec4d){ 0, 0, -d.length(), 1 }, 1e-13) ||
+            cmath::fabs(top.x) > 1e-13 || top.y <= 0 || cmath::fabs(top.xyz.length() - up.length()) > 1e-13 ||
+            view.determinant() <= 0) {
+            test::checkf(false, "case %zu", k);
+
+            return;
+        }
+    }
+}
+
+[[test]] void look_at_takes_the_lengths_its_range_allows_in_double() {
+    Mat4d want = Mat4d::look_at((Vec3d){}, (Vec3d){ 1, 0, 0 }, (Vec3d){ 0, 1, 0 });
+
+    // The view's distance times `up`'s length reaches 1e-76 * 1e-76 and 1e76 * 1e76, near the range's ends.
+    test::check(close_m4d(Mat4d::look_at((Vec3d){}, (Vec3d){ 1e76, 0, 0 }, (Vec3d){ 0, 1e76, 0 }), want, 0));
+    test::check(close_m4d(Mat4d::look_at((Vec3d){}, (Vec3d){ 1e-76, 0, 0 }, (Vec3d){ 0, 1e-76, 0 }), want, 0));
 }
 
 [[test]] void the_projections_map_near_and_far_to_their_depths_in_double() {
