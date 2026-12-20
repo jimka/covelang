@@ -20,6 +20,14 @@
 
     Any other call runs the chooser, as does a call from a function without `[[cpu]]`, through a pointer or from C; `&f` is the chooser. A function without `[[cpu]]` is compiled once, and the C compiler may inline it into a copy, compiling it there for the copy's set.
 
+- **Gain warning.** A project's build of the release profile for x86-64 reads each set's copy from the program it links, with the `llvm-objdump` of clang's LLVM installation. It warns at the attribute when the copy holds no instruction that the flags' copy lacks. The copy stays. Two instructions are the same when they have the same key:
+
+    - the mnemonic with its prefixes, without a VEX `v`;
+    - the set of its operands' kinds: an immediate, memory or an address, a decoration that stands as an operand of its own, as `{%k1}`, a general register, or the class of a vector, mask, MMX or x87 register, as `%ymm`;
+    - and EVEX, where it uses a 512-bit register, a mask register, a register numbered 16 to 31 or a `{…}` decoration.
+
+    Kinds form a set, so the operand VEX adds counts for nothing. Padding has no key. So that both copies can be read, such a build keeps each copy as a function of its own, also where the C compiler inlines it or the linker removes unused sections. A set without a copy has nothing to check. Where Cove cannot read the program, as when its symbols are stripped or `llvm-objdump` is missing, it warns once that it cannot tell. Other builds, `cove check` and the editor check nothing. `-Werror` makes both warnings errors.
+
 - **`inline` and `[[inline]]`.** An exported `inline` function's header holds a copy of its chooser and of each of its copies (7.5). `[[inline]]` cannot force a call of a `[[cpu]]` function, as the copy the call runs is chosen when it runs: such a call is an error.
 - **What the body may not have.** Each copy is a function of its own, so the body may not define a `static` local that is not `const`. No parameter or result may be a vector of 32 bytes or more (7.11): a copy with AVX passes it in a register where the chooser passes it in memory. Pass a pointer to it instead.
 
