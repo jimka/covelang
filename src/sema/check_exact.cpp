@@ -134,7 +134,13 @@ void Checker::check_exact_argument(const Expr *arg, const SemType *param, const 
         return;
     }
 
-    if (same_type(from, to) || (is_object_pointer(from) && to->kind == SemKind::Pointer && is_void(to->base))) {
+    if (same_type(from, to)) {
+        return;
+    }
+
+    if (is_object_pointer(from) && to->kind == SemKind::Pointer && is_void(to->base)) {
+        check_type_parameter_conversion(param, leaf->sem, leaf->loc);  // a `T *`'s argument may bring qualifiers
+
         return;
     }
 
