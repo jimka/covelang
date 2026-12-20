@@ -85,14 +85,27 @@ static popcount::_Kernel flags_kernel() {
 }
 #endif
 
+#if defined(__x86_64__)
+/** Whether the processor runs `count_avx2`, in which clang also uses POPCNT. */
+static bool runs_avx2() {
+    return __builtin_cpu_supports("avx2") && __builtin_cpu_supports("popcnt");
+}
+
+/** Whether the processor runs `count_vpopcntdq`, in which clang also uses POPCNT. */
+static bool runs_vpopcntdq() {
+    return __builtin_cpu_supports("avx512vpopcntdq") && __builtin_cpu_supports("avx512f")
+           && __builtin_cpu_supports("popcnt");
+}
+#endif
+
 // The two tests below are declared on every target, so that each build runs as many tests as tests/run.sh expects;
 // elsewhere the leaf is the portable loop alone, which counts_full_words checks against known counts.
 [[test]] void each_kernel_matches_the_portable_loop() {
 #if defined(__x86_64__)
     // popcount.x86_64.cove compiles every kernel into every build; each the processor runs must agree with the loop.
     fill_random();
-    bool avx2 = __builtin_cpu_supports("avx2");
-    bool vpopcntdq = __builtin_cpu_supports("avx512vpopcntdq");
+    bool avx2 = runs_avx2();
+    bool vpopcntdq = runs_vpopcntdq();
 
     for (size_t start = 0; start < STARTS; start++) {
         for (size_t n = 0; start + n <= WORDS; n = next_length(n)) {
@@ -120,8 +133,8 @@ static popcount::_Kernel flags_kernel() {
 #if (defined(__AVX512VPOPCNTDQ__) && defined(__AVX512F__)) || defined(COVE_STD_NO_RUNTIME_SIMD)
     popcount::_Kernel want = flags;
 #else
-    popcount::_Kernel want = __builtin_cpu_supports("avx512vpopcntdq") ? popcount::_KERNEL_VPOPCNTDQ
-                             : __builtin_cpu_supports("avx2") ? popcount::_KERNEL_AVX2
+    popcount::_Kernel want = runs_vpopcntdq() ? popcount::_KERNEL_VPOPCNTDQ
+                             : runs_avx2() ? popcount::_KERNEL_AVX2
                                                               : flags;
 #endif
     test::equal<int>((int)popcount::kernel_kind(), (int)want);

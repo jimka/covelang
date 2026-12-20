@@ -52,8 +52,8 @@ static constexpr int64_t U_PRIME = 0x1F7011641;       // floor(x^64 / P), reflec
  * part of the leaf's API.
  */
 enum _Fold {
-    _NO_FOLD,     // no PCLMULQDQ: `std::hash::crc32::portable`'s tables
-    _FOLD_128,    // PCLMULQDQ: `fold_128`
+    _NO_FOLD,     // no PCLMULQDQ or no SSE4.1: `std::hash::crc32::portable`'s tables
+    _FOLD_128,    // PCLMULQDQ and SSE4.1, which the wider folds end with too: `fold_128`
     _FOLD_256,    // VPCLMULQDQ and AVX2: `fold_256`
     _FOLD_512,    // VPCLMULQDQ and AVX-512F: `fold_512`
 };
@@ -67,11 +67,11 @@ static constexpr _Fold FLAGS_FOLD = _FOLD_512;
 #elif defined(__VPCLMULQDQ__) && defined(__AVX2__)
 /** The widest fold the build's flags enable: VPCLMULQDQ with AVX2, without AVX-512F. */
 static constexpr _Fold FLAGS_FOLD = _FOLD_256;
-#elif defined(__PCLMUL__)
-/** The widest fold the build's flags enable: PCLMULQDQ (`-mpclmul`), without VPCLMULQDQ. */
+#elif defined(__PCLMUL__) && defined(__SSE4_1__)
+/** The widest fold the build's flags enable: PCLMULQDQ (`-mpclmul`) with SSE4.1, without VPCLMULQDQ. */
 static constexpr _Fold FLAGS_FOLD = _FOLD_128;
 #else
-/** The widest fold the build's flags enable: none, as they do not enable PCLMULQDQ. */
+/** The widest fold the build's flags enable: none, as they do not enable PCLMULQDQ and SSE4.1. */
 static constexpr _Fold FLAGS_FOLD = _NO_FOLD;
 #endif
 
@@ -91,6 +91,10 @@ static inline _Fold fold_kind() {
 #if (defined(__VPCLMULQDQ__) && defined(__AVX512F__)) || defined(COVE_STD_NO_RUNTIME_SIMD)
     return FLAGS_FOLD;
 #else
+    if (!__builtin_cpu_supports("pclmul") || !__builtin_cpu_supports("sse4.1")) {
+        return _NO_FOLD;
+    }
+
     if (__builtin_cpu_supports("vpclmulqdq") && __builtin_cpu_supports("avx512f")) {
         return _FOLD_512;
     }
@@ -99,7 +103,7 @@ static inline _Fold fold_kind() {
         return _FOLD_256;
     }
 
-    return __builtin_cpu_supports("pclmul") ? _FOLD_128 : _NO_FOLD;
+    return _FOLD_128;
 #endif
 }
 
