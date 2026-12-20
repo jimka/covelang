@@ -1577,23 +1577,29 @@ impl Quatf {
     }
 
     /**
-     * A point rotated by this unit quaternion, without building a matrix: `v + 2u × (u × v + w v)`, `u` the vector
-     * part.
+     * A point rotated by this unit quaternion, without building a matrix: `v + w t + u × t` with `t = 2 u × v`, where
+     * `u` is the vector part and `w` the scalar one.
      *
      * Parameters:
      * - `point`: the point to rotate.
      *
      * Returns:
-     * - `Vec3f`: the rotated point; scaled by the squared length for a quaternion that is not of length 1.
+     * - `Vec3f`: the rotated point; for a quaternion that is not of length 1, a point that means nothing.
      *
      * Cost:
-     * Two cross products and three multiply-adds.
+     * Two cross products, two multiplies and two adds.
      */
     inline Vec3f rotate(Vec3f point) const {
-        Vec3f u = (Vec3f)self.v;    // lane 3, w, drops out of the cross products
-        Vec3f t = u.cross(point) + self.v.w * point;
+        // Vec3f's cross twice, the first product left in lanes (z, x, y), which saves a shuffle; -1 is an unread lane.
+        Vec4f u = self.v;
+        Vec4f p = (Vec4f)point;
+        Vec4f u1 = __builtin_shufflevector(u, u, 1, 2, 0, -1);
+        Vec4f u2 = __builtin_shufflevector(u, u, 2, 0, 1, -1);
+        Vec4f t = 2.0f * (u * __builtin_shufflevector(p, p, 1, 2, 0, -1) - u1 * p);    // 2 u × point
+        Vec4f t1 = __builtin_shufflevector(t, t, 1, 2, 0, -1);
+        Vec4f t2 = __builtin_shufflevector(t, t, 2, 0, 1, -1);
 
-        return point + 2.0f * u.cross(t);
+        return (Vec3f)(p + u.w * t1 + (u1 * t - u2 * t2));
     }
 
     /**
@@ -1788,20 +1794,15 @@ impl Quatf {
      * - `Mat4f`: the rotation, as `rotate` turns points.
      *
      * Cost:
-     * An add, three products, four adds or subtractions and 11 shuffles or swizzles.
+     * Four products, four adds or subtractions and 11 shuffles or swizzles.
      */
     inline Mat4f to_mat4() const {
         // DirectXMath's XMMatrixRotationQuaternion: the diagonal from two shuffles of q · 2q, the off-diagonal terms
-        // as sums and differences of two swizzle products, and five shuffles placing them; lane 4 of a shuffle is
-        // its second vector's lane 0, zero's for the diagonal's lane 3.
+        // as sums and differences of two swizzle products, and five shuffles placing them.
         Vec4f q = self.v;
-        Vec4f q2 = q + q;
+        Vec4f q2 = q * (Vec4f){ 2, 2, 2, 0 };    // the 0 is the diagonal's lane 3; nothing else reads it
         Vec4f sq = q * q2;
-        Vec4f zero = {};
-
-        Vec4f diag = (Vec4f){ 1, 1, 1, 0 } - __builtin_shufflevector(sq, zero, 1, 0, 0, 4) -
-                    __builtin_shufflevector(sq, zero, 2, 2, 1, 4);    // 1 - 2yy - 2zz, 1 - 2xx - 2zz, 1 - 2xx - 2yy, 0
-
+        Vec4f diag = (Vec4f){ 1, 1, 1, 0 } - sq.yxxw - sq.zzyw;    // 1 - 2yy - 2zz, 1 - 2xx - 2zz, 1 - 2xx - 2yy, 0
         Vec4f v0 = q.xxyw * q2.zyzw;
         Vec4f v1 = q.wwww * q2.yzxw;
         Vec4f sum = v0 + v1;     // 2xz + 2wy, 2xy + 2wz, 2yz + 2wx, …
@@ -3333,23 +3334,29 @@ impl Quatd {
     }
 
     /**
-     * A point rotated by this unit quaternion, without building a matrix: `v + 2u × (u × v + w v)`, `u` the vector
-     * part.
+     * A point rotated by this unit quaternion, without building a matrix: `v + w t + u × t` with `t = 2 u × v`, where
+     * `u` is the vector part and `w` the scalar one.
      *
      * Parameters:
      * - `point`: the point to rotate.
      *
      * Returns:
-     * - `Vec3d`: the rotated point; scaled by the squared length for a quaternion that is not of length 1.
+     * - `Vec3d`: the rotated point; for a quaternion that is not of length 1, a point that means nothing.
      *
      * Cost:
-     * Two cross products and three multiply-adds.
+     * Two cross products, two multiplies and two adds.
      */
     inline Vec3d rotate(Vec3d point) const {
-        Vec3d u = (Vec3d)self.v;    // lane 3, w, drops out of the cross products
-        Vec3d t = u.cross(point) + self.v.w * point;
+        // Vec3d's cross twice, the first product left in lanes (z, x, y), which saves a shuffle; -1 is an unread lane.
+        Vec4d u = self.v;
+        Vec4d p = (Vec4d)point;
+        Vec4d u1 = __builtin_shufflevector(u, u, 1, 2, 0, -1);
+        Vec4d u2 = __builtin_shufflevector(u, u, 2, 0, 1, -1);
+        Vec4d t = 2.0 * (u * __builtin_shufflevector(p, p, 1, 2, 0, -1) - u1 * p);    // 2 u × point
+        Vec4d t1 = __builtin_shufflevector(t, t, 1, 2, 0, -1);
+        Vec4d t2 = __builtin_shufflevector(t, t, 2, 0, 1, -1);
 
-        return point + 2.0 * u.cross(t);
+        return (Vec3d)(p + u.w * t1 + (u1 * t - u2 * t2));
     }
 
     /**
@@ -3536,20 +3543,15 @@ impl Quatd {
      * - `Mat4d`: the rotation, as `rotate` turns points.
      *
      * Cost:
-     * An add, three products, four adds or subtractions and 11 shuffles or swizzles.
+     * Four products, four adds or subtractions and 11 shuffles or swizzles.
      */
     inline Mat4d to_mat4() const {
         // DirectXMath's XMMatrixRotationQuaternion: the diagonal from two shuffles of q · 2q, the off-diagonal terms
-        // as sums and differences of two swizzle products, and five shuffles placing them; lane 4 of a shuffle is
-        // its second vector's lane 0, zero's for the diagonal's lane 3.
+        // as sums and differences of two swizzle products, and five shuffles placing them.
         Vec4d q = self.v;
-        Vec4d q2 = q + q;
+        Vec4d q2 = q * (Vec4d){ 2, 2, 2, 0 };    // the 0 is the diagonal's lane 3; nothing else reads it
         Vec4d sq = q * q2;
-        Vec4d zero = {};
-
-        Vec4d diag = (Vec4d){ 1, 1, 1, 0 } - __builtin_shufflevector(sq, zero, 1, 0, 0, 4) -
-                    __builtin_shufflevector(sq, zero, 2, 2, 1, 4);    // 1 - 2yy - 2zz, 1 - 2xx - 2zz, 1 - 2xx - 2yy, 0
-
+        Vec4d diag = (Vec4d){ 1, 1, 1, 0 } - sq.yxxw - sq.zzyw;    // 1 - 2yy - 2zz, 1 - 2xx - 2zz, 1 - 2xx - 2yy, 0
         Vec4d v0 = q.xxyw * q2.zyzw;
         Vec4d v1 = q.wwww * q2.yzxw;
         Vec4d sum = v0 + v1;     // 2xz + 2wy, 2xy + 2wz, 2yz + 2wx, …
@@ -3569,16 +3571,18 @@ impl ops::Mul for Quatd {
      * The Hamilton product: `self * other` rotates by `other`, then by `self`.
      *
      * Cost:
-     * Four swizzle products, three adds or subtractions and an XOR.
+     * Four swizzle products, three adds and three XORs.
      */
     inline Quatd mul(const Quatd *other) const {
-        // The lanes of a.w b + (a.xyz × b.xyz, …) written as four swizzle products; lane w's middle sum is negated by
-        // its sign bit, as glam and DirectXMath do.
+        // Hamilton's product by a's lanes: w b + x (b.w, -b.z, b.y, -b.x) + y (b.z, b.w, -b.x, -b.y) +
+        // z (-b.y, b.x, b.w, -b.z). x and z share their last sign change.
         Vec4d a = self.v;
         Vec4d b = other.v;
-        Vec4i64 sign = { 0, 0, 0, SIGN_BIT_D };    // the sign bit of lane w
-        Vec4d middle = a.xyzx * b.wwwx + a.yzxy * b.zxyy;
+        Vec4i64 odd = { 0, SIGN_BIT_D, 0, SIGN_BIT_D };    // the sign bits of lanes y and w
+        Vec4i64 low = { SIGN_BIT_D, SIGN_BIT_D, 0, 0 };
+        Vec4i64 high = { 0, 0, SIGN_BIT_D, SIGN_BIT_D };
+        Vec4d xz = a.xxxx * b.wzyx + a.zzzz * (Vec4d)((Vec4i64)b.yxwz ^ low);
 
-        return (Quatd){ a.wwww * b + (Vec4d)((Vec4i64)middle ^ sign) - a.zxyz * b.yzxz };
+        return (Quatd){ a.wwww * b + a.yyyy * (Vec4d)((Vec4i64)b.zwxy ^ high) + (Vec4d)((Vec4i64)xz ^ odd) };
     }
 }
