@@ -4,10 +4,13 @@
 - The `fs::read_file`, `fs::Dir` and `os::run` rows come from later runs of their own, on 2026-12-15, with the same
   machine and tools.
 - The `path::normalize` rows come from a later run of their own, on 2026-12-16, with the same machine and tools.
-- The math rows, `Mat4 product` to `Vec4d sincos_fast`, come from a later run of their own, on 2026-12-19, with the
-  same machine and tools: cglm 0.9.6 (C headers compiled with Cove's flags), glm 1.0.1 in its default configuration
-  and, as glm SIMD, with GLM_FORCE_INTRINSICS and GLM_FORCE_DEFAULT_ALIGNED_GENTYPES, both with NDEBUG, DirectXMath
-  oct2024 (vendored headers, with NDEBUG) and the crate glam 0.34.3.
+- The math rows, `Mat4 product` to `Vec4d sincos_fast`, apart from the two `sincos_fast` rows, come from a later run of
+  their own, on 2026-12-19, with the same machine and tools: cglm 0.9.6 (C headers compiled with Cove's flags), glm
+  1.0.1 in its default configuration and, as glm SIMD, with GLM_FORCE_INTRINSICS and
+  GLM_FORCE_DEFAULT_ALIGNED_GENTYPES, both with NDEBUG, DirectXMath oct2024 (vendored headers, with NDEBUG) and the
+  crate glam 0.34.3.
+- The `Vec4 sincos_fast` and `Vec4d sincos_fast` rows come from a run after that one, on 2026-12-19, with the same
+  machine and tools.
 - Cove: release profile (-O2, LTO, no asserts), and again compiled and linked at -O3 (the std -O3 columns), Ubuntu clang
   version 20.1.2 (0ubuntu1~24.04.3); and compiled by Ubuntu clang version 22.1.8
   (++20260714014902+ca7933e47d3a-1~exp1~20260714135019.80) (the std clang 22 columns). C++: Ubuntu clang version 20.1.2
@@ -282,9 +285,9 @@ default
 | Vec4 sincos 1,024 | glm (C++) | 974.77 ±1.2% | 959.30 ±1.4% | 935.76 ±1.8% | 5024.44 ±2.9% | – | 5.15 | 5.19 | 5.21 | – |
 | Vec4 sincos 1,024 | glm SIMD (C++) | 969.67 ±2.5% | 955.17 ±0.8% | 946.03 ±1.9% | 5014.29 ±0.7% | – | 5.17 | 5.2 | 5.13 | – |
 | Vec4 sincos 1,024 | DirectXMath (C++) | 977.49 ±0.5% | 938.88 ±2.7% | 949.19 ±1.3% | 1439.71 ±0.6% | – | 1.47 | 1.5 | 1.47 | – |
-| Vec4 sincos_fast 1,024 | glm (C++) | 884.57 ±2.2% | 860.39 ±1.2% | 855.08 ±0.8% | 5009.90 ±0.2% | – | 5.66 | 5.74 | 5.68 | – |
-| Vec4 sincos_fast 1,024 | glm SIMD (C++) | 875.06 ±1.2% | 860.71 ±1.4% | 854.60 ±1.5% | 5004.29 ±0.5% | – | 5.72 | 5.73 | 5.69 | – |
-| Vec4 sincos_fast 1,024 | DirectXMath (C++) | 889.59 ±0.3% | 874.65 ±0.7% | 868.02 ±0.7% | 1053.96 ±0.4% | – | 1.18 | 1.2 | 1.18 | – |
+| Vec4 sincos_fast 1,024 | glm (C++) | 850.30 ±0.7% | 866.67 ±1.2% | 861.55 ±0.8% | 4989.44 ±1.7% | – | 5.87 | 5.78 | 5.79 | – |
+| Vec4 sincos_fast 1,024 | glm SIMD (C++) | 857.32 ±1.8% | 862.56 ±0.6% | 860.61 ±1.4% | 5008.44 ±1.4% | – | 5.84 | 5.81 | 5.81 | – |
+| Vec4 sincos_fast 1,024 | DirectXMath (C++) | 852.14 ±2.1% | 851.67 ±1.0% | 881.13 ±1.8% | 1099.81 ±1.9% | – | 1.29 | 1.2 | 1.2 | – |
 | Mat4d product 1,024 pairs | glm (C++) | 5213.31 ±0.5% | 5074.27 ±0.9% | 5003.65 ±1.9% | 8336.27 ±0.9% | – | 1.6 | 1.64 | 1.6 | – |
 | Mat4d product 1,024 pairs | glm SIMD (C++) | 5243.51 ±2.3% | 5093.73 ±0.6% | 5014.00 ±0.6% | 8375.06 ±1.4% | – | 1.6 | 1.6 | 1.6 | – |
 | Mat4d product 1,024 pairs | glam (Rust) | 5230.14 ±1.8% | 5094.62 ±2.3% | 5022.51 ±1.0% | 6690.35 ±1.7% | 6138.85 ±0.4% | 1.28 | 1.25 | 1.26 | 1.21 |
@@ -341,8 +344,8 @@ default
 | Perspective in double 1,024 projections | glam (Rust) | 9626.54 ±1.1% | 9464.71 ±1.3% | 9442.64 ±1.2% | 9393.26 ±1.1% | 9228.49 ±0.7% | 0.976 | 1.02 | 0.968 | 0.96 |
 | Vec4d sincos 1,024 | glm (C++) | 3109.42 ±0.8% | 3076.61 ±0.9% | 3046.30 ±1.0% | 14184.34 ±0.3% | – | 4.56 | 4.58 | 4.55 | – |
 | Vec4d sincos 1,024 | glm SIMD (C++) | 3112.25 ±0.4% | 3037.29 ±0.3% | 3046.04 ±0.8% | 14257.33 ±1.6% | – | 4.58 | 4.43 | 4.58 | – |
-| Vec4d sincos_fast 1,024 | glm (C++) | 1333.30 ±3.5% | 1333.38 ±1.0% | 1427.70 ±6.4% | 13831.05 ±1.6% | – | 10.4 | 10.4 | 10.1 | – |
-| Vec4d sincos_fast 1,024 | glm SIMD (C++) | 1323.87 ±1.8% | 1335.57 ±3.9% | 1342.85 ±0.7% | 13676.07 ±1.5% | – | 10.3 | 10.2 | 10.4 | – |
+| Vec4d sincos_fast 1,024 | glm (C++) | 1457.04 ±2.6% | 1437.17 ±0.5% | 1462.11 ±2.9% | 14007.48 ±1.4% | – | 9.61 | 9.86 | 9.64 | – |
+| Vec4d sincos_fast 1,024 | glm SIMD (C++) | 1450.96 ±1.4% | 1434.89 ±1.1% | 1458.24 ±1.0% | 13675.56 ±1.4% | – | 9.43 | 9.86 | 10 | – |
 | OrderedMap put 1M u64 | map (C++) | 218194717.00 ±3.2% | 209190727.00 ±3.2% | 232097127.00 ±2.2% | 644938552.00 ±6.4% | – | 2.96 | 3.05 | 3.16 | – |
 | OrderedMap put 1M u64 | btree_map (C++) | 106672538.00 ±3.0% | 103410938.00 ±1.9% | 110766003.00 ±2.9% | 136597923.00 ±2.4% | – | 1.28 | 1.3 | 1.32 | – |
 | OrderedMap put 1M u64 | BTreeMap (Rust) | 104737256.00 ±1.7% | 104109236.00 ±1.4% | 109030547.00 ±1.5% | 166844922.00 ±2.4% | 161438750.00 ±2.6% | 1.59 | 1.57 | 1.57 | 1.58 |
@@ -695,9 +698,9 @@ x86-64-v3
 | Vec4 sincos 1,024 | glm (C++) | 500.20 ±0.9% | 507.68 ±1.2% | 496.59 ±2.3% | 4906.85 ±0.6% | – | 9.81 | 9.97 | 9.86 | – |
 | Vec4 sincos 1,024 | glm SIMD (C++) | 498.24 ±1.3% | 504.82 ±1.1% | 497.43 ±1.3% | 4971.43 ±2.7% | – | 9.98 | 9.91 | 10.7 | – |
 | Vec4 sincos 1,024 | DirectXMath (C++) | 504.14 ±2.1% | 509.43 ±0.9% | 500.27 ±1.1% | 635.80 ±1.2% | – | 1.26 | 1.25 | 1.28 | – |
-| Vec4 sincos_fast 1,024 | glm (C++) | 434.50 ±1.1% | 432.00 ±2.1% | 434.78 ±1.2% | 4905.40 ±1.3% | – | 11.3 | 11.7 | 11.4 | – |
-| Vec4 sincos_fast 1,024 | glm SIMD (C++) | 435.17 ±1.7% | 436.08 ±1.8% | 435.42 ±2.7% | 4965.53 ±1.2% | – | 11.4 | 11.5 | 12.1 | – |
-| Vec4 sincos_fast 1,024 | DirectXMath (C++) | 444.02 ±3.1% | 442.42 ±1.8% | 439.12 ±2.1% | 487.44 ±3.0% | – | 1.1 | 1.12 | 1.1 | – |
+| Vec4 sincos_fast 1,024 | glm (C++) | 439.34 ±1.0% | 444.70 ±1.5% | 441.04 ±1.6% | 5024.68 ±0.4% | – | 11.4 | 11.4 | 11.4 | – |
+| Vec4 sincos_fast 1,024 | glm SIMD (C++) | 442.40 ±1.5% | 444.26 ±1.7% | 442.16 ±1.8% | 5049.19 ±0.6% | – | 11.4 | 11.5 | 11.4 | – |
+| Vec4 sincos_fast 1,024 | DirectXMath (C++) | 442.81 ±1.7% | 447.18 ±1.6% | 440.79 ±1.6% | 498.26 ±1.7% | – | 1.13 | 1.1 | 1.11 | – |
 | Mat4d product 1,024 pairs | glm (C++) | 2708.71 ±0.8% | 2805.20 ±1.1% | 2742.66 ±0.5% | 4809.14 ±0.9% | – | 1.78 | 1.75 | 1.72 | – |
 | Mat4d product 1,024 pairs | glm SIMD (C++) | 2745.70 ±0.8% | 2795.31 ±0.9% | 2753.86 ±0.5% | 3026.66 ±1.0% | – | 1.1 | 1.09 | 1.11 | – |
 | Mat4d product 1,024 pairs | glam (Rust) | 2713.16 ±0.8% | 2793.67 ±0.9% | 2742.09 ±0.8% | 6695.91 ±0.5% | 12554.66 ±1.6% | 2.47 | 2.46 | 3 | 4.62 |
@@ -754,8 +757,8 @@ x86-64-v3
 | Perspective in double 1,024 projections | glam (Rust) | 8411.13 ±0.5% | 8451.80 ±1.7% | 8348.04 ±1.7% | 8997.30 ±0.9% | 9250.90 ±1.6% | 1.07 | 1.09 | 1.09 | 1.06 |
 | Vec4d sincos 1,024 | glm (C++) | 1607.91 ±0.8% | 1622.98 ±1.4% | 1594.28 ±0.4% | 14016.22 ±1.4% | – | 8.72 | 8.63 | 8.62 | – |
 | Vec4d sincos 1,024 | glm SIMD (C++) | 1594.37 ±0.2% | 1617.21 ±1.3% | 1599.34 ±0.6% | 13997.44 ±1.6% | – | 8.78 | 8.65 | 8.6 | – |
-| Vec4d sincos_fast 1,024 | glm (C++) | 536.72 ±1.4% | 551.19 ±0.4% | 542.67 ±1.2% | 14016.30 ±0.5% | – | 26.1 | 25.5 | 25.5 | – |
-| Vec4d sincos_fast 1,024 | glm SIMD (C++) | 531.78 ±0.8% | 549.61 ±0.8% | 536.00 ±1.0% | 13966.61 ±1.2% | – | 26.3 | 25.5 | 25.7 | – |
+| Vec4d sincos_fast 1,024 | glm (C++) | 573.32 ±1.8% | 575.33 ±1.1% | 604.31 ±1.3% | 14312.53 ±1.0% | – | 25 | 23.9 | 23.6 | – |
+| Vec4d sincos_fast 1,024 | glm SIMD (C++) | 565.21 ±0.7% | 575.51 ±0.5% | 601.08 ±0.9% | 13696.59 ±0.3% | – | 24.2 | 24.9 | 22.8 | – |
 | OrderedMap put 1M u64 | map (C++) | 213600523.00 ±2.0% | 234423195.00 ±3.5% | 229723895.00 ±2.4% | 660369349.00 ±2.5% | – | 3.09 | 3.12 | 3.19 | – |
 | OrderedMap put 1M u64 | btree_map (C++) | 99783341.00 ±2.1% | 111822425.00 ±2.3% | 113646371.00 ±6.3% | 132394561.00 ±2.2% | – | 1.33 | 1.3 | 1.32 | – |
 | OrderedMap put 1M u64 | BTreeMap (Rust) | 102452702.00 ±3.9% | 110015193.00 ±2.7% | 118147443.00 ±5.1% | 162883854.00 ±2.9% | 163376734.00 ±3.8% | 1.59 | 1.62 | 1.71 | 1.6 |

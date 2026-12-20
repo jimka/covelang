@@ -643,8 +643,8 @@ static bool float_kernels_within_their_error(Vec4f x) {
         double ws = cmath::sin(x[i]);
         double wc = cmath::cos(x[i]);
 
-        if (cmath::fabs(s[i] - ws) > 1e-7 || cmath::fabs(c[i] - wc) > 1e-7 || cmath::fabs(fs[i] - ws) > 1.1e-6 ||
-            cmath::fabs(fc[i] - wc) > 1.1e-6) {
+        if (cmath::fabs(s[i] - ws) > 1e-7 || cmath::fabs(c[i] - wc) > 1e-7 || cmath::fabs(fs[i] - ws) > 1.6e-7 ||
+            cmath::fabs(fc[i] - wc) > 1.6e-7) {
             test::checkf(false, "angle %a: %a %a, fast %a %a", x[i], s[i], c[i], fs[i], fc[i]);
 
             return false;
@@ -707,7 +707,7 @@ static bool float_kernels_within_their_error(Vec4f x) {
     for (size_t k = 0; k < MANY_CASES; k++) {
         Vec4f v = to4f(random4d() * (4 * PI));
 
-        if (!close4f(v.sin_fast(), v.sin(), 1.2e-6f) || !close4f(v.cos_fast(), v.cos(), 1.2e-6f)) {
+        if (!close4f(v.sin_fast(), v.sin(), 2.5e-7f) || !close4f(v.cos_fast(), v.cos(), 2.5e-7f)) {
             test::checkf(false, "case %zu", k);
 
             return;
@@ -1260,7 +1260,7 @@ static bool sincos_d_within_one_ulp(Vec4d x) {
         Vec4d s, Vec4d c = math::_sincos_fast_d(x);
 
         for (int i = 0; i < 4; i++) {
-            if (cmath::fabs(s[i] - cmath::sin(x[i])) > 1e-6 || cmath::fabs(c[i] - cmath::cos(x[i])) > 1e-6) {
+            if (cmath::fabs(s[i] - cmath::sin(x[i])) > 1e-7 || cmath::fabs(c[i] - cmath::cos(x[i])) > 1e-7) {
                 test::checkf(false, "angle %a: %a %a", x[i], s[i], c[i]);
 
                 return;
@@ -1318,7 +1318,7 @@ static bool sincos_d_within_one_ulp(Vec4d x) {
     for (size_t k = 0; k < MANY_CASES; k++) {
         Vec4d v = random4d() * (4 * PI);
 
-        if (!close4d(v.sin_fast(), v.sin(), 1e-6) || !close4d(v.cos_fast(), v.cos(), 1e-6)) {
+        if (!close4d(v.sin_fast(), v.sin(), 1e-7) || !close4d(v.cos_fast(), v.cos(), 1e-7)) {
             test::checkf(false, "case %zu", k);
 
             return;
