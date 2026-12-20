@@ -43,8 +43,9 @@ The user's answers to the plan's questions, 2026-12-18:
 
 11. Constructors are static functions in the impls on the vector and matrix types, called through the type:
     `Mat4f::perspective(fov_y, aspect, near, far)`, `Mat4d::look_at(eye, target, up)`, `Mat4f::identity()`.
-12. `double` sine and cosine by default are the fdlibm polynomial, evaluated in Estrin's order, of at most 0.81 ulp,
-    its doc comment stating the bound (0.80 before 2026-12-19, in Horner's order).
+12. `double` sine and cosine by default are the fdlibm polynomial, evaluated in Estrin's order, of at most 0.81 ulp
+    (a later search found 0.84, plan `std-math-faster-forms`), its doc comment stating the figure (0.80 before
+    2026-12-19, in Horner's order).
 13. `float` sine and cosine reduce by π/2 and take Cephes' degree-7 sine and degree-8 cosine as the default;
     `sin_fast`, `cos_fast` and `sincos_fast` take a degree-5 and degree-6 minimax fit after the same reduction,
     documented with its error and speed (2026-12-19, replacing the degree-11 and degree-7 DirectXMath polynomials).
@@ -74,7 +75,7 @@ User decisions of 2026-12-19, on the plan's open questions:
 25. `_sincos_fast_d`, and so `DoubleVector`'s `_fast` forms, are documented at 9.4e-7 for both the sine and the cosine,
     since the quadrant's swap hands each output the sine fit's error; a later plan fits a tighter sine so the cosine
     meets 1e-7. Plan `sincos-fast-double-fit` (2026-12-19) does so with Cephes' degree-7 sine: both outputs are
-    documented at 6.7e-8 up to 10^6 and within 1e-7 below about 2^28.
+    documented at 6.7e-8 up to 10^6 and within 1e-7 below about 2^28 as measured, 2^27 as a bound.
 26. `Vec2f`'s `sin_fast`, `cos_fast` and `sincos_fast` returned its accurate forms, whose two-lane kernel costs less
     than the eight-lane fast one, until plan `vec2f-fast-sincos` (2026-12-19) gave them a two-lane fast kernel,
     `_sincos2_fast_f`, which makes them faster than the accurate forms.
@@ -91,6 +92,22 @@ User decision of 2026-12-19, on plan `vec2f-fast-sincos`:
     of a `Vec3f` and a `Vec2f` call against it. On 2026-12-20 the user had them name what was measured: the time and
     the `Vec2f` ratio are those of `sincos` and `sincos_fast`, and the functions alone have figures of their own.
 
+User decisions of 2026-12-20, on plan `std-math-faster-forms`:
+
+29. `perspective`, `look_at`, the 4×4 determinants, `inverse_affine`, `Mat3f`'s inverse, the quaternions' `rotate` and
+    `to_mat4`, `Quatd`'s product and the `double` `normalize_fast` on x86-64 take the faster forms, with their losses
+    accepted: `look_at`'s narrower range for the length of `up` times the distance, `determinant`'s larger rounding
+    error, and −0 or NaN in the last row of `inverse_affine`.
+30. `perspective` takes the cotangent from one quotient with no branch, over the study's form, which chose between two
+    quotients at a field of view of 90°. The user chose it with these largest errors of the y and the x scale: 4.43 and
+    5.28 units of 2^-24 in `float`, over every field of view at one aspect, and 4.80 and 5.56 units of 2^-53 in
+    `double`, from 25,000,000 random ones. Later searches found 5.59 for x in `float`, at another aspect, and 5.33 and
+    6.08 in `double`. The derived bounds for any aspect are 5.73 in `float` and 8.2 in `double`, so the doc comments
+    state 3.5e-7 and 1e-15 (plan choice).
+31. `Vec3d`'s `normalize` keeps its three divisions, which one reciprocal division would beat at the default flags with
+    a larger error. The plain names stay the precise ones.
+32. `Mat3d`'s inverse stays out: the new form takes about 4 % longer at the default flags.
+
 ## Plan choices
 
 Plan choices of plan `std-math` (2026-12-18), not the user's and open to change:
@@ -105,9 +122,9 @@ Plan choices of plan `std-math` (2026-12-18), not the user's and open to change:
 - Two-vector shuffles are `__builtin_shufflevector`, one-vector shuffles swizzles; a shuffle whose fourth lane a
   `Vec3f` never reads leaves it undefined (`-1`), where a swizzle would zero it.
 - Each operation's algorithm by measurement: the 4×4 inverse by 2×2 blocks (with an AArch64 form in cglm's NEON
-  order), the 3×3 inverse by cross products, transpose as `_MM_TRANSPOSE4_PS`, the quaternion product by four swizzle
-  products with the sign by an `xor`, `rotate` as `v + 2u × (u × v + w v)`, `to_mat4` in DirectXMath's shape (plan
-  `std-math-slow-rows`, below).
+  order), `inverse_affine` by four-lane cross products, `Mat3f`'s inverse through it and `Mat3d`'s by its own,
+  transpose as `_MM_TRANSPOSE4_PS`, `Quatf`'s product by four swizzle products with the sign by an `xor`, `rotate` as
+  `v + w t + u × t`, `t = 2u × v`, `to_mat4` in DirectXMath's shape (plan `std-math-slow-rows`, below).
 - The sine kernels: `_sincos_d` ports fdlibm's kernels after a three-part Cody–Waite reduction, with glibc's `sin` and
   `cos` for a lane of 2^20 or more; the `float` kernels are plan `std-math-slow-rows`'s (below).
 - The fast forms `normalize_fast`, `slerp_fast`, `sin_fast`, `cos_fast` and `sincos_fast`, each beside its accurate
@@ -123,10 +140,21 @@ Plan choices of plan `std-math` (2026-12-18), not the user's and open to change:
   `_sincos2_f` its accurate ones (plan `vec2f-fast-sincos`); `Quatf::slerp` takes A&S 4.4.46 in `double`;
   `Mat4f::inverse_rigid` in cglm's shape, `Quatf::to_mat4` and `Quatd::to_mat4` in DirectXMath's; `Mat4d::inverse_rigid`
   unchanged, the new shape measuring no gain.
-- `rsqrtd`'s last Newton–Raphson step is written `y + y (0.5 - 0.5 x y²)` on x86-64 and AArch64. On AArch64 it gave
-  0.99 ulp under QEMU, where a third `frsqrts` step gave 1.94 and `Vec3d::normalize_fast` 3.28 ulp.
+- `rsqrtd`'s last Newton–Raphson step is written `y + y (0.5 - 0.5 x y²)` on AArch64. It gave 0.99 ulp under QEMU,
+  where a third `frsqrts` step gave 1.94 and `Vec3d::normalize_fast` 3.28 ulp. On x86-64 `rsqrtd` is the series to e⁴,
+  bounded for any processor by `rsqrtss`'s documented error.
+- Plan `std-math-faster-forms` (2026-12-20): `Mat4f`'s determinant by rotated cofactors and `Mat4d`'s by pairs of 2×2
+  minors, each the fastest measured for its type; `perspective`'s cotangent as a quotient of polynomials fitted from 0
+  to π; `Quatd`'s product by single lanes of the left operand; `Quatf::slerp`'s cosine converted to `double` as a
+  vector, so no call waits for the last one's register.
+- An error figure written "within" or "at most" is a bound, derived or checked on every `float`. Any other is called the
+  largest error found, rounded up, and rises when a search finds a larger one.
 
 ## Known gaps
 
 - AArch64 timing is not measured on hardware (decision 16); its correctness runs under QEMU in `make test`.
-- Some rows of `make bench-compare` stay below parity (plan choice, 2026-12-18 run; the plan's Implementation Notes hold the table). Most come from the contenders' loops vectorizing across calls, which a batch benchmark rewards and one call does not get: cglm's look-at and Mat3 inverse, glm's determinant and `Vec3d` normalize, glam's `Quatd` product and `Vec3d` cross. The rest are real (user decision, 2026-12-19, plan `std-math-slow-rows`): Perspective in `float` and `double` at the default flags trails glam because glibc picks FMA forms of `sincosf`, `sin` and `cos` at run time (0.859 and 0.976 measured; with that choice turned off 0.997 and 1.18); Quat to Mat4 at the default flags trails DirectXMath (0.963 measured) by the two shuffles clang 20 adds for the zero lanes.
+- Some rows of `make bench-compare` stay below parity. Most come from the contenders' calls computed several at once,
+  which a batch benchmark rewards and one call does not get, such as cglm's look-at and `Mat3` inverse, glm's
+  determinants, `Mat3d` inverse and `Vec3` and `Vec3d` normalize, glam's look-at in `double` and `Quatd` product, and
+  the `Vec3d` cross of both. Two are choices: `Vec3d` normalize at the default flags, from std's second SSE2 division
+  (decision 31), and `Mat3d` inverse, which keeps its form (decision 32).

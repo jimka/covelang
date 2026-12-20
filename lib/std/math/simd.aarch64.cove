@@ -34,8 +34,8 @@
 //
 // Each Newton–Raphson step for 1 / sqrt(x) is y' = y (3 - x y²) / 2, which vrsqrtss_f32 and vrsqrtsd_f64 compute as
 // (3 - a b) / 2; each about doubles the correct bits of y: frsqrte gives 8, so two steps serve float's 24 and three
-// double's 53. double's last step is written y + y (0.5 - 0.5 x y²), which adds a small correction to y: 0.99 ulp at
-// most over 4,000,000 inputs under QEMU, where a third frsqrts step gave 1.94.
+// double's 53. double's last step is written y + y (0.5 - 0.5 x y²), which adds a small correction to y: within 1.1
+// ulp, where a third frsqrts step gave 1.94 over 4,000,000 inputs.
 import std::math::simd::portable { inverse4d };
 import std::types::vector { Vec4f, Vec4d };
 import std::types::matrix { Mat4f, Mat4d };
@@ -119,8 +119,8 @@ inline Mat4f inverse4f(const Mat4f *m) {
 }
 
 /**
- * The reciprocal square root of a float, estimated: Neon's `frsqrte` and two Newton–Raphson steps, at most 1.9 ulp
- * from `1 / sqrt(x)` measured under QEMU, whose `frsqrte` is the architecture's exact table.
+ * The reciprocal square root of a float, estimated: Neon's `frsqrte` and two Newton–Raphson steps, at most 2 ulp
+ * from `1 / sqrt(x)`, checked on every `float` under QEMU, whose `frsqrte` is the architecture's exact table.
  *
  * Parameters:
  * - `x`: a positive normal float; 0 gives NaN, from 0 times the estimate's infinity, as a negative number or NaN does.
@@ -140,8 +140,8 @@ inline float rsqrtf(float x) {
 }
 
 /**
- * The reciprocal square root of a double, estimated: Neon's `frsqrte` for `double` and three Newton–Raphson steps, at
- * most 0.99 ulp from `1 / sqrt(x)` measured under QEMU.
+ * The reciprocal square root of a double, estimated: Neon's `frsqrte` for `double` and three Newton–Raphson steps,
+ * within 1.1 ulp of `1 / sqrt(x)` for `x` from 2^-1021 up.
  *
  * Parameters:
  * - `x`: a positive normal double; 0 gives NaN, from 0 times the estimate's infinity, as a negative number or NaN does.

@@ -144,16 +144,18 @@ it. The field is public, so a quaternion uploads or swizzles as its vector. Its 
 The plain names are the accurate functions. Each `_fast` form trades accuracy for speed, and the name tells the
 reader of the call. The library's own functions, such as `Mat4f::rotation` and `slerp`, always use the accurate ones.
 
-| Function | Error, measured | Time |
+An error given as within or at most a figure is a bound, derived or checked on every `float`; the others are the
+largest found in random searches.
+
+| Function | Error | Time |
 | --- | --- | --- |
-| `normalize`, `Vec3f` | at most 2.5 ulp of each lane | |
-| `normalize_fast`, `Vec3f` | at most 4.1 ulp on x86-64, 3.1 on AArch64 | about 0.6 of `normalize`'s |
-| `normalize`, `Vec3d` | at most 2.5 ulp | |
-| `normalize_fast`, `Vec3d` | at most 2.6 ulp; on x86-64 only while the squared length is within `float`'s range | about 0.85 of `normalize`'s |
-| `slerp`, `Quatf` | at most 2.4e-7 | |
-| `slerp_fast`, `Quatf` | at most 2.9e-5 from `slerp` | under half of `slerp`'s |
-| `slerp`, `Quatd` | at most 4.4e-16 | |
-| `slerp_fast`, `Quatd` | at most 2.9e-5 from `slerp`, the polynomial's error | about a quarter of `slerp`'s |
+| `normalize`, `float` and `double` | within 2.5 ulp of each lane for two lanes, 3 for three, 3.5 for four, for a squared length from 1e-30 to 3.4e38, or from 1e-290 to 1.7e308 in `double` | |
+| `normalize_fast`, `float` | within 9 ulp on any x86-64 processor and 5.1 on AArch64, for the same squared lengths; the largest found are 4.7 and 3.7 | about 0.6 of `normalize`'s |
+| `normalize_fast`, `double` | within 3.1, 3.6 and 4.1 ulp for two, three and four lanes, for the same squared lengths; on x86-64 only while the squared length is within `float`'s range | about 0.67 of `normalize`'s in a loop of independent calls; no gain where each call waits for the last |
+| `slerp`, `Quatf` | the largest found is 2.9e-7 from a `double` slerp on the same path | |
+| `slerp_fast`, `Quatf` | the largest found is 2.9e-5 from `slerp` | under half of `slerp`'s |
+| `slerp`, `Quatd` | the largest found is 5.6e-16 from a `long double` slerp on the same path | |
+| `slerp_fast`, `Quatd` | the largest found is 2.9e-5 from `slerp`, the polynomial's error | about a quarter of `slerp`'s |
 
 `normalize_fast` takes the processor's reciprocal square root estimate and refines it: `rsqrtss` on x86-64, `frsqrte` on
 AArch64. Its results differ between the two, so a program whose results must not depend on the processor's estimate uses
@@ -162,12 +164,12 @@ AArch64. Its results differ between the two, so a program whose results must not
 
 ## Sine and cosine
 
-| Form | Polynomial | Error, measured | ns per angle, `-O2` / AVX2 |
+| Form | Polynomial | Error | ns per angle, `-O2` / AVX2 |
 | --- | --- | --- | --- |
-| `float` `sin`, `cos`, `sincos` | Cephes', degree 7 and 8 after a reduction by π/2 | at most 9.3e-8 up to about 6,400 | 0.95 / 0.49 |
-| `float` `sin_fast`, `cos_fast`, `sincos_fast` | Cephes' degree-7 sine and a degree-6 cosine fit | 1.5e-7 | 0.83 / 0.43 |
-| `double` `sin`, `cos`, `sincos` | fdlibm's, degree 13 and 14 | at most 0.81 ulp; glibc's are within 0.52 | 3.0 / 1.6 |
-| `double` `sin_fast`, `cos_fast`, `sincos_fast` | the `float` fast polynomials in `double` lanes | 6.7e-8 up to 10^6, 1e-7 up to about 2^28 | 1.4 / 0.56 |
+| `float` `sin`, `cos`, `sincos` | Cephes', degree 7 and 8 after a reduction by π/2 | at most 9.5e-8 up to about 6,400 | 0.95 / 0.49 |
+| `float` `sin_fast`, `cos_fast`, `sincos_fast` | Cephes' degree-7 sine and a degree-6 cosine fit | at most 1.51e-7 up to about 6,400 | 0.83 / 0.43 |
+| `double` `sin`, `cos`, `sincos` | fdlibm's, degree 13 and 14 | the largest found is 0.84 ulp; glibc's are within 0.52 | 3.0 / 1.6 |
+| `double` `sin_fast`, `cos_fast`, `sincos_fast` | the `float` fast polynomials in `double` lanes | at most 6.8e-8 up to 10^6, 1e-7 up to 2^27 | 1.4 / 0.56 |
 
 The times are those of `sincos` and `sincos_fast`, per angle over 1,024 angles, four lanes a call, from
 [How std compares](../performance.md); the fast forms' come from a later run than the accurate forms'. The `float`
@@ -179,7 +181,12 @@ size, or infinite, to the C library's `sin` and `cos`, every lane of it. The fas
 ## How it works
 
 - **The 4×4 inverse** splits the matrix into four 2×2 blocks and builds the inverse from their determinants and
-  adjugates, in vector operations with no branch. The 3×3 inverse takes its rows from three cross products.
+  adjugates, in vector operations with no branch. The 3×3 inverse takes its rows from three cross products,
+  and so does `inverse_affine`.
+- **`perspective`** takes the cotangent of half the field of view as one quotient of two short polynomials, with no
+  branch, accurate from 0 to π.
+- **`look_at`** normalizes the view direction and the side vector at the same time, so the length of `up` times the
+  distance to the target must stay within about 1e-18 to 1e19 in `float`.
 - **Sine and cosine** reduce each lane by the nearest multiple of π/2, rounded with a magic number so SSE2 needs no
   rounding instruction, with π/2 in two parts; evaluate the sine and the cosine as one polynomial over twice the lanes;
   the quadrant swaps them and sets their signs. One evaluation gives up to four lanes; one or two angles take a

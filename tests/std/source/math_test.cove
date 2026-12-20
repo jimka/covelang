@@ -18,6 +18,12 @@ enum : size_t {
     SLERP_STEPS = 16,        // t = 0, 1/16, …, 1 in the slerp cases
 };
 
+#if defined(__x86_64__)
+static constexpr size_t LONG_ANGLE_CASES = ANGLE_CASES;
+#else
+static constexpr size_t LONG_ANGLE_CASES = 10000;    // QEMU's long double sinl is slow; 10,000 angles still cover
+#endif
+
 // Random inputs.
 
 /** The xorshift64 generator's state; any value but 0. */
@@ -143,6 +149,62 @@ static double ulps(double got, double want) {
     return cmath::fabs(got - want) / cmath::ldexp(1, cmath::ilogb(want) - 52);    // 52: double's fraction bits
 }
 
+/**
+ * Whether the first `lanes` lanes of `got` lie within `bound` ulp of `v`'s lanes over their length, reporting the first
+ * lane that does not.
+ */
+static bool normalized_f(Vec4f got, Vec4f v, int lanes, double bound) {
+    double sum = 0;
+
+    for (int i = 0; i < lanes; i++) {
+        sum += (double)v[i] * v[i];
+    }
+
+    for (int i = 0; i < lanes; i++) {
+        double want = v[i] / cmath::sqrt(sum);
+
+        if (cmath::fabs(got[i] - want) > bound * cmath::ldexp(1, cmath::ilogb(want) - 23)) {    // 23: the fraction bits
+            test::checkf(false, "lane %d of %d: %a against %a", i, lanes, got[i], want);
+
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/** As normalized_f, for doubles, with a `long double` reference. */
+static bool normalized_d(Vec4d got, Vec4d v, int lanes, double bound) {
+    long double sum = 0;
+
+    for (int i = 0; i < lanes; i++) {
+        sum += (long double)v[i] * v[i];
+    }
+
+    for (int i = 0; i < lanes; i++) {
+        long double want = v[i] / cmath::sqrtl(sum);
+
+        if (cmath::fabsl(got[i] - want) > bound * cmath::ldexp(1, cmath::ilogb((double)want) - 52)) {
+            test::checkf(false, "lane %d of %d: %a against %La", i, lanes, got[i], want);
+
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/** The 4×4 determinant by its last row's 3×3 minors: a reference that shares no code with `Mat4d`'s. */
+static double determinant_by_minors(Mat4d m) {
+    Vec3d a = m[0].xyz;
+    Vec3d b = m[1].xyz;
+    Vec3d c = m[2].xyz;
+    Vec3d d = m[3].xyz;
+
+    return m[3].w * a.dot(b.cross(c)) - m[2].w * a.dot(b.cross(d)) + m[1].w * a.dot(c.cross(d)) -
+           m[0].w * b.dot(c.cross(d));
+}
+
 // float vectors.
 
 [[test]] void dot_sums_the_lane_products() {
@@ -168,18 +230,17 @@ static double ulps(double got, double want) {
     test::check(cmath::isnan(n.x) && cmath::isnan(n.y) && cmath::isnan(n.z));
 }
 
-[[test]] void normalize_fast_is_within_four_ulp_of_normalize() {
+[[test]] void normalize_and_normalize_fast_are_within_their_errors() {
     for (size_t k = 0; k < MANY_CASES; k++) {
-        Vec3f v = to4f(random4d()).xyz;
-        Vec3f fast = v.normalize_fast();
-        Vec3f exact = v.normalize();
+        Vec4f v = to4f(random4d());
 
-        for (int i = 0; i < 3; i++) {
-            if (cmath::fabsf(fast[i] - exact[i]) > 5e-7f * cmath::fabsf(exact[i])) {
-                test::checkf(false, "case %zu lane %d: %a against %a", k, i, fast[i], exact[i]);
-
-                return;
-            }
+        // normalize: (n + 3) / 2 ulp for n lanes. normalize_fast: 9, the bound for any x86-64 processor.
+        if (!normalized_f((Vec4f){ v.xy.normalize(), 0, 0 }, v, 2, 2.5) ||
+            !normalized_f((Vec4f){ v.xyz.normalize(), 0 }, v, 3, 3) || !normalized_f(v.normalize(), v, 4, 3.5) ||
+            !normalized_f((Vec4f){ v.xy.normalize_fast(), 0, 0 }, v, 2, 9) ||
+            !normalized_f((Vec4f){ v.xyz.normalize_fast(), 0 }, v, 3, 9) ||
+            !normalized_f(v.normalize_fast(), v, 4, 9)) {
+            return;
         }
     }
 }
@@ -301,6 +362,40 @@ static double ulps(double got, double want) {
     test::check(!cmath::isfinite(i[0].x));
 }
 
+[[test]] void the_4x4_determinant_matches_its_minors() {
+    for (size_t k = 0; k < RANDOM_CASES; k++) {
+        Mat4d m = random_mat4d();
+
+        // 2e-4 covers the rounding of terms whose sizes add up to at most 256, and of m to floats.
+        if (cmath::fabs(to_mat4f(m).determinant() - determinant_by_minors(m)) > 2e-4) {
+            test::checkf(false, "case %zu", k);
+
+            return;
+        }
+    }
+}
+
+[[test]] void inverse_affine_undoes_the_matrix() {
+    for (size_t k = 0; k < RANDOM_CASES; k++) {
+        Mat4d a = random_mat4d();
+        double side = k % 2 == 0 ? 1 : -1;    // a mirrored matrix too, whose determinant is below 0
+        Mat4f m = to_mat4f((Mat4d){ { a[0].xyz * side, 0 }, { a[1].xyz, 0 }, { a[2].xyz, 0 }, { a[3].xyz, 1 } });
+        Mat4f i = m.inverse_affine();
+
+        if (!close_m4f(i * m, Mat4f::identity(), 1e-5f) || i[0].w != 0 || i[1].w != 0 || i[2].w != 0 || i[3].w != 1) {
+            test::checkf(false, "case %zu", k);
+
+            return;
+        }
+    }
+}
+
+[[test]] void a_singular_inverse_affine_is_not_finite_and_does_not_trap() {
+    Mat4f i = (Mat4f){ {}, {}, {}, { 1, 2, 3, 1 } }.inverse_affine();
+
+    test::check(!cmath::isfinite(i[0].x) && !cmath::isfinite(i[3].x));
+}
+
 [[test]] void transpose_swaps_columns_and_rows() {
     Mat4f m4 = to_mat4f(random_mat4d());
     Mat3f m3 = { m4[0].xyz, m4[1].xyz, m4[2].xyz };
@@ -389,6 +484,37 @@ static float depth_f(Mat4f projection, float z) {
     test::check(close4f(view * (Vec4f){ 0, 0, 0, 1 }, (Vec4f){ 0, 0, -5, 1 }, 1e-6f));
 }
 
+[[test]] void look_at_matches_the_double_one() {
+    for (size_t k = 0; k < RANDOM_CASES; k++) {
+        Vec3f eye = to4f(random4d() * 5).xyz;
+        Vec3f target = to4f(random4d() * 5).xyz;
+        Vec3f up = to4f(random4d()).xyz;
+        Vec3d eye_d = { eye.x, eye.y, eye.z };
+        Vec3d target_d = { target.x, target.y, target.z };
+        Vec3d up_d = { up.x, up.y, up.z };
+        Mat4f got = Mat4f::look_at(eye, target, up);
+        Mat4f want = to_mat4f(Mat4d::look_at(eye_d, target_d, up_d));
+
+        // The error grows as the view direction nears `up`, so the tolerance has the sine of their angle.
+        Vec3d d = target_d - eye_d;
+        double sine = d.cross(up_d).length() / (d.length() * up_d.length());
+
+        if (!close_m4f(got, want, (float)(1e-5 / sine))) {
+            test::checkf(false, "case %zu", k);
+
+            return;
+        }
+    }
+}
+
+[[test]] void look_at_takes_the_lengths_its_range_allows() {
+    Mat4f want = Mat4f::look_at((Vec3f){}, (Vec3f){ 1, 0, 0 }, (Vec3f){ 0, 1, 0 });
+
+    // The view's distance times `up`'s length reaches 1e-9f * 1e-9f and 1e9f * 1e9f, near the range's ends.
+    test::check(close_m4f(Mat4f::look_at((Vec3f){}, (Vec3f){ 1e9f, 0, 0 }, (Vec3f){ 0, 1e9f, 0 }), want, 0));
+    test::check(close_m4f(Mat4f::look_at((Vec3f){}, (Vec3f){ 1e-9f, 0, 0 }, (Vec3f){ 0, 1e-9f, 0 }), want, 0));
+}
+
 [[test]] void the_projections_map_near_and_far_to_their_depths() {
     float quarter = (float)(PI / 2);
     Mat4f zero_one = Mat4f::perspective(quarter, 1, 1, 10);
@@ -416,6 +542,41 @@ static float depth_f(Mat4f projection, float z) {
             m[0][0] != gl[0][0] || m[1][1] != gl[1][1]) {
             test::checkf(false, "fov %g, aspect %g: %a %a", fov, aspect, m[0][0], m[1][1]);
 
+            return;
+        }
+    }
+}
+
+/** Whether `perspective`'s scales at a field of view and an aspect are within its error, reporting it if not. */
+static bool perspective_within_its_error(float fov, float aspect) {
+    Mat4f m = Mat4f::perspective(fov, aspect, 0.5f, 50);
+    Mat4f gl = Mat4f::perspective_gl(fov, aspect, 0.5f, 50);
+    double cot = 1 / cmath::tan(0.5 * fov);
+
+    if (cmath::fabs(m[1][1] - cot) > 3.5e-7 * cot || cmath::fabs(m[0][0] - cot / aspect) > 3.5e-7 * cot / aspect ||
+        m[0][0] != gl[0][0] || m[1][1] != gl[1][1]) {
+        test::checkf(false, "fov %a, aspect %a: %a %a", fov, aspect, m[0][0], m[1][1]);
+
+        return false;
+    }
+
+    return true;
+}
+
+[[test]] void perspective_keeps_its_error_from_0_to_pi() {
+    float ends[] = { 0x1p-20f, 1e-3f, 1.57079625f, 1.57079637f, 1.57079649f, 3.14f, 3.1415925f };    // π/2, π
+
+    for (int k = 0; k < 7; k++) {
+        if (!perspective_within_its_error(ends[k], 1.6f)) {
+            return;
+        }
+    }
+
+    // An aspect whose product and quotient round the x scale the wrong way: 5.59 units of 2^-24.
+    (void)perspective_within_its_error(0x1.c57cfep-9f, 0x1.01d268p+0f);
+
+    for (size_t k = 0; k < ANGLE_CASES; k++) {
+        if (!perspective_within_its_error((float)between(1e-3, 3.1415), (float)between(0.5, 4))) {
             return;
         }
     }
@@ -758,18 +919,17 @@ static bool float_kernels_within_their_error(Vec4f x) {
     test::check(cmath::isnan(n.x) && cmath::isnan(n.y) && cmath::isnan(n.z));
 }
 
-[[test]] void normalize_fast_is_within_three_ulp_of_normalize_in_double() {
+[[test]] void normalize_and_normalize_fast_are_within_their_errors_in_double() {
     for (size_t k = 0; k < MANY_CASES; k++) {
-        Vec3d v = random4d().xyz;
-        Vec3d fast = v.normalize_fast();
-        Vec3d exact = v.normalize();
+        Vec4d v = random4d();
 
-        for (int i = 0; i < 3; i++) {
-            if (ulps(fast[i], exact[i]) > 3) {
-                test::checkf(false, "case %zu lane %d: %a against %a", k, i, fast[i], exact[i]);
-
-                return;
-            }
+        // normalize: (n + 3) / 2 ulp for n lanes. normalize_fast: the four-lane bound, which holds for fewer.
+        if (!normalized_d((Vec4d){ v.xy.normalize(), 0, 0 }, v, 2, 2.5) ||
+            !normalized_d((Vec4d){ v.xyz.normalize(), 0 }, v, 3, 3) || !normalized_d(v.normalize(), v, 4, 3.5) ||
+            !normalized_d((Vec4d){ v.xy.normalize_fast(), 0, 0 }, v, 2, 4.1) ||
+            !normalized_d((Vec4d){ v.xyz.normalize_fast(), 0 }, v, 3, 4.1) ||
+            !normalized_d(v.normalize_fast(), v, 4, 4.1)) {
+            return;
         }
     }
 }
@@ -889,6 +1049,40 @@ static bool float_kernels_within_their_error(Vec4f x) {
     test::check(!cmath::isfinite(i[0].x));
 }
 
+[[test]] void the_4x4_determinant_matches_its_minors_in_double() {
+    for (size_t k = 0; k < RANDOM_CASES; k++) {
+        Mat4d m = random_mat4d();
+
+        // 1e-12 covers the rounding of terms whose sizes add up to at most 256.
+        if (cmath::fabs(m.determinant() - determinant_by_minors(m)) > 1e-12) {
+            test::checkf(false, "case %zu", k);
+
+            return;
+        }
+    }
+}
+
+[[test]] void inverse_affine_undoes_the_matrix_in_double() {
+    for (size_t k = 0; k < RANDOM_CASES; k++) {
+        Mat4d a = random_mat4d();
+        double side = k % 2 == 0 ? 1 : -1;    // a mirrored matrix too, whose determinant is below 0
+        Mat4d m = { { a[0].xyz * side, 0 }, { a[1].xyz, 0 }, { a[2].xyz, 0 }, { a[3].xyz, 1 } };
+        Mat4d i = m.inverse_affine();
+
+        if (!close_m4d(i * m, Mat4d::identity(), 1e-13) || i[0].w != 0 || i[1].w != 0 || i[2].w != 0 || i[3].w != 1) {
+            test::checkf(false, "case %zu", k);
+
+            return;
+        }
+    }
+}
+
+[[test]] void a_singular_inverse_affine_is_not_finite_and_does_not_trap_in_double() {
+    Mat4d i = (Mat4d){ {}, {}, {}, { 1, 2, 3, 1 } }.inverse_affine();
+
+    test::check(!cmath::isfinite(i[0].x) && !cmath::isfinite(i[3].x));
+}
+
 [[test]] void transpose_swaps_columns_and_rows_in_double() {
     Mat4d m4 = random_mat4d();
     Mat3d m3 = { m4[0].xyz, m4[1].xyz, m4[2].xyz };
@@ -995,6 +1189,34 @@ static double depth_d(Mat4d projection, double z) {
     test::check(close4d(view * (Vec4d){ 0, 0, 0, 1 }, (Vec4d){ 0, 0, -5, 1 }, 1e-15));
 }
 
+[[test]] void look_at_frames_the_target_in_double() {
+    for (size_t k = 0; k < RANDOM_CASES; k++) {
+        Vec3d eye = random4d().xyz * 5;
+        Vec3d d = random4d().xyz * 5;
+        Vec3d up = random4d().xyz;
+        Mat4d view = Mat4d::look_at(eye, eye + d, up);
+        Vec4d top = view * (Vec4d){ eye + up, 1 };
+
+        // The eye goes to the origin, the target down -z, `up` above the center, and lengths stay as they are.
+        if (!close4d(view * (Vec4d){ eye, 1 }, (Vec4d){ 0, 0, 0, 1 }, 1e-13) ||
+            !close4d(view * (Vec4d){ eye + d, 1 }, (Vec4d){ 0, 0, -d.length(), 1 }, 1e-13) ||
+            cmath::fabs(top.x) > 1e-13 || top.y <= 0 || cmath::fabs(top.xyz.length() - up.length()) > 1e-13 ||
+            view.determinant() <= 0) {
+            test::checkf(false, "case %zu", k);
+
+            return;
+        }
+    }
+}
+
+[[test]] void look_at_takes_the_lengths_its_range_allows_in_double() {
+    Mat4d want = Mat4d::look_at((Vec3d){}, (Vec3d){ 1, 0, 0 }, (Vec3d){ 0, 1, 0 });
+
+    // The view's distance times `up`'s length reaches 1e-76 * 1e-76 and 1e76 * 1e76, near the range's ends.
+    test::check(close_m4d(Mat4d::look_at((Vec3d){}, (Vec3d){ 1e76, 0, 0 }, (Vec3d){ 0, 1e76, 0 }), want, 0));
+    test::check(close_m4d(Mat4d::look_at((Vec3d){}, (Vec3d){ 1e-76, 0, 0 }, (Vec3d){ 0, 1e-76, 0 }), want, 0));
+}
+
 [[test]] void the_projections_map_near_and_far_to_their_depths_in_double() {
     double quarter = (double)(PI / 2);
     Mat4d zero_one = Mat4d::perspective(quarter, 1, 1, 10);
@@ -1008,6 +1230,38 @@ static double depth_d(Mat4d projection, double z) {
     test::check(cmath::fabs(depth_d(reverse, -1) - 1) <= 1e-15 && cmath::fabs(depth_d(reverse, -10)) <= 1e-15);
     test::check(cmath::fabs(depth_d(ortho, -1)) <= 1e-15 && cmath::fabs(depth_d(ortho, -10) - 1) <= 1e-15);
     test::check(cmath::fabs(depth_d(ortho_gl, -1) + 1) <= 1e-15 && cmath::fabs(depth_d(ortho_gl, -10) - 1) <= 1e-15);
+}
+
+/** As perspective_within_its_error, for doubles, with a `long double` reference. */
+static bool perspective_within_its_error_d(double fov, double aspect) {
+    Mat4d m = Mat4d::perspective(fov, aspect, 0.5, 50);
+    Mat4d gl = Mat4d::perspective_gl(fov, aspect, 0.5, 50);
+    long double cot = 1 / cmath::tanl(0.5L * fov);
+
+    if (cmath::fabsl(m[1][1] - cot) > 1e-15 * cot || cmath::fabsl(m[0][0] - cot / aspect) > 1e-15 * cot / aspect ||
+        m[0][0] != gl[0][0] || m[1][1] != gl[1][1]) {
+        test::checkf(false, "fov %a, aspect %a: %a %a", fov, aspect, m[0][0], m[1][1]);
+
+        return false;
+    }
+
+    return true;
+}
+
+[[test]] void perspective_keeps_its_error_from_0_to_pi_in_double() {
+    double ends[] = { 0x1p-40, 1e-3, 1.5707963267948963, 1.5707963267948966, 1.5707963267948968, 3.14, 3.14159265358 };
+
+    for (int k = 0; k < 7; k++) {
+        if (!perspective_within_its_error_d(ends[k], 1.6)) {
+            return;
+        }
+    }
+
+    for (size_t k = 0; k < LONG_ANGLE_CASES; k++) {
+        if (!perspective_within_its_error_d(between(1e-3, 3.1415), between(0.5, 4))) {
+            return;
+        }
+    }
 }
 
 [[test]] void project_maps_to_the_viewport_in_double() {
@@ -1205,12 +1459,6 @@ static Vec4d slerp_reference_d(Quatd a, Quatd b, long double t) {
 }
 
 // double trigonometry.
-
-#if defined(__x86_64__)
-static constexpr size_t LONG_ANGLE_CASES = ANGLE_CASES;
-#else
-static constexpr size_t LONG_ANGLE_CASES = 10000;    // QEMU's long double sinl is slow; 10,000 angles still cover
-#endif
 
 /** Whether `_sincos_d` gives each lane of `x` within 1 ulp of `sinl` and `cosl`, reporting the first that is not. */
 static bool sincos_d_within_one_ulp(Vec4d x) {

@@ -708,3 +708,85 @@ Run it as `COVE_HOME=<old-lib> python3 wrapper.py <worktree> old1.tsv` and `COVE
 [^rotate-scale]: Today's comment says a quaternion that is not of length 1 scales the point by its squared length. It does not: the quaternion (0, 0, 0, 2) leaves the point as it is, with today's formula and the new one. Only the sandwich product `q v q*` would scale it by 4.
 
 [^scalar-forms]: Scalar forms were tried in the study. The scalar 4×4 determinant in `double` gets faster in a loop with AVX2, 1.77 ns against 2.04, but one call that cannot be combined takes 3.19. The scalar float determinant was not combined at all, and the scalar 3×3 inverse was slower both ways.
+
+---
+
+## Implementation Notes
+
+### The bound of `perspective` in `double`
+
+The plan documents "the largest error found in its x and y scales is 6.3e-16", from 25,000,000 fields of view. A search over 2.5 · 10^9 found more, in units of 2^-53:
+
+| Flags | y scale | x scale |
+| --- | --- | --- |
+| default | 5.33 | 6.08 |
+| `x86-64-v3` | 5.18 | 5.76 |
+
+So the doc comments state a bound instead, as `float`'s do: "within 1e-15 of the exact ones". This is the rule of [An error figure is a bound, or is called the largest found](#an-error-figure-is-a-bound-or-is-called-the-largest-found). The code is the plan's, and the test checks 1e-15 as planned. [The `float` bound](#the-bound-of-perspective-in-float) is below.
+
+The derivation, with `u` = 2^-53, `H` and `L` the two parts of π/2, `Q` the `double` π/4, and `hu(r)` half an ulp of the largest size that a result `r` can have:
+
+1. `h = fov_y / 2` is exact.
+2. `H − h` is exact for `h ≥ H/2`, by Sterbenz's lemma, and off by at most `hu` below that. Adding `L` rounds once more. `H + L` differs from π/2 by 1.5e-33, which is 0.2 `u` of the smallest `o`, 6.1e-17.
+3. `x = h − Q` is off by `|Q − π/4|`, 3.1e-17, and by a rounding, which is absent for `Q/2 ≤ h ≤ 2Q`.
+4. Every multiply and add of `z`, `p`, `v`, `v + p` and `v − p` adds its `hu`, and the errors of its operands pass through it. The errors of `p` and `v` move the numerator and the denominator together. So `p`'s counts `1/(1 + v + p) + 1/(1 + v − p)` times and `v`'s the difference of those two.
+5. The products `o (v + p)` and `h (v − p)` and the two last additions each add their `hu`.
+6. The quotient rounds once, at most 1 `u`. The x scale has one more rounding, `s * aspect`, at most 1 `u` for any aspect.
+7. The fit's error, with the coefficients as the `double`s they are, is at most 8.6e-17, 0.78 `u`, by 60-digit arithmetic at 4,000 points. The plan's 5.4e-17 does not include the coefficients' rounding.
+8. FMA drops roundings of this list and adds none.
+
+A script added these up with upper bounds over each of 198,946 intervals of `h`, which cover 2^-52 to π/2 − 2^-47, and over each of the 64 `double`s nearest π/2. Below 2^-52 `x` and `o` no longer change, and the other roundings repeat with each power of two of `h`. The result is 7.13 `u` for y and 8.13 `u` for x, 9.03e-16. The two products of small errors that the sum leaves out are below 1e-14 `u`. The bound assumes that the scales, `s * aspect` and `h (v − p)` are normal numbers. That excludes only fields of view below about 1e-307 and aspects of such sizes.
+
+### The bound of `perspective` in `float`
+
+The plan documents 3.3e-7 for the x scale with any aspect, from the y scale's 4.43 units of 2^-24 and one more for `s * aspect`. That is false, since 4.43 includes a division whose rounding can cancel a part of the error, and the x scale has a division of its own. The audit found 5.59 units, 3.3303e-7, at a field of view of `0x1.c57cfep-9` and an aspect of `0x1.01d268p+0`. The plan's 5.28 is for one aspect.
+
+The error of `c / s` before any division is at most 3.73 units by default and 3.31 with `x86-64-v3`, over every `float` field of view from 2^-100 to 3.1415925. The product and the quotient add at most one unit each, so the x scale is within 5.73 units, 3.42e-7, for any aspect that leaves `s * aspect` and the scale normal numbers. The doc comments say 3.5e-7. The test checks that figure with random aspects too, and has the pair above as a case, which fails with 3.3e-7.
+
+### Other figures raised
+
+The plan expects a larger search to raise a "largest found" figure. These did, with the searches run through the real functions:
+
+| Text | Plan | Found | Documented |
+| --- | --- | --- | --- |
+| `normalize_fast` in `float`, x86-64 | 4.3 ulp | 4.603, `Vec4f`, the audit's search near powers of two | 4.7 |
+| `normalize_fast` in `float`, AArch64 | 3.2 ulp | 3.69, `Vec4f`, 2 · 10^8 vectors under QEMU | 3.7 |
+| `_sincos_d` and `DoubleVector`'s `sin` | 0.83 ulp | 0.837, 4 · 10^8 angles | 0.84 |
+| `Quatd::slerp` | 5.4e-16 | 5.58e-16, 10^9 pairs | 5.6e-16 |
+
+The bounds of 9, 5.1, 3.1 to 4.1, 6 and 1.1 ulp held in every search, in the ranges below. So did 9.5e-8 and 1.51e-7 on every `float` angle, also on AArch64, whose results equal `x86-64-v3`'s bit for bit.
+
+The derived bounds needed three additions, which the audit's first two rounds led to:
+
+- **Ranges:** the derivation takes each rounding relative to its result, which fails where a result is subnormal. A lane's square can be subnormal while the squared length is not. So `normalize` and `normalize_fast` now give the squared lengths their bounds hold for, from 1e-30, or 1e-290 in `double`. Such a rounding is then below 2e-8 of a unit. `rsqrtss` takes a subnormal number for 0, so `normalize_fast` in `float` gives infinite lanes there.
+- **`0.5 * x`:** it loses a bit when `x` is in the lowest power of two of the normal range. `rsqrtf` on x86-64 has 3.54 ulp there against 2.62 for every `float` from 2^-125 up, so its text starts at 2^-125. `rsqrtd` on AArch64 starts at 2^-1021 for the same reason. Taking the half of `y` in place of `x` would remove the limit of `rsqrtf` with the same number of operations, but the plan keeps that code.
+- **Powers of two:** the bounds count ulps of the result. Where the exact quotient is just below a power of two and the result at or above it, the last rounding can be a whole ulp of the exact quotient. In its ulps the derivation allows half an ulp more there. The largest errors found at such places are 2.23, 2.65 and 2.82 for `normalize` in `float`, below the bounds in those ulps too.
+
+On AArch64, `rsqrtd`'s 1.1 is half an ulp for the rounding of `0.5 x y²` before the fused subtraction, half for the last fused add, and under 0.01 for the square of the second step's error.
+
+`slerp`'s two texts say "on the same path". Two quaternions at a dot product of almost 0 have two equally short paths, and a `float` slerp may then take the other one than the `double` slerp. The search met such a pair. The old form behaves the same way.
+
+Some figures of the addendum that no document states rose with a longer search too. These are the largest of 10^9 random inputs a function at the default flags, the same inputs for both forms, in units of 2^-24 or 2^-53:
+
+| Function | float, old → new | double, old → new |
+| --- | --- | --- |
+| `determinant` of a 4×4 | 4.98 → 5.65 | 5.15 → 5.68 |
+| `look_at` | 18.2 → 13.6 | 19.1 → 14.3 |
+| `rotate` | 7.76 → 6.99 | 7.36 → 7.33 |
+| `Quatd` product | – | 2.28 → 2.07 |
+| `inverse_affine` | 6.42, unchanged | 6.54, unchanged |
+
+### Speed
+
+Three runs of each library in turn, at `-O2` on an idle machine, gave the gains of the plan's table within 0.04. No other row's median ratio fell by more than 2 %. `Quat slerp`'s row is level, as planned: 0.98 and 1.00.
+
+At `-O3` the published run compares with the tables of 2026-12-19. The factors are about those at `-O2`. Two rows are level, as at `-O2`: `Mat4d inverse affine` at the default flags, 1.00, and `Quat slerp`, 0.98 and 1.01. The determinants gain less at the default flags, 1.39 for both types, because clang compiles the old forms better at `-O3`. With clang 22 two of the changed rows are a little slower than before, so they were measured again, old and new in turn, twice each:
+
+| Row, with clang 22 | ns before → after | Gain |
+| --- | --- | --- |
+| Quat rotate, `x86-64-v3` | 0.94 → 0.98 | 0.93 |
+| Quatd rotate, default | 2.01 → 2.08 | 0.96 |
+
+Cove compiles with clang 20, where the same rows gain 1.05 and 1.05. `rotate` keeps the plan's form.
+
+The math rows were published twice, since something else on the machine disturbed both runs at times. `docs/performance/results.md` holds the first, which had fewer figures with a spread above 6 %: 47, against 82.
