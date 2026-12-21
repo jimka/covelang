@@ -1,0 +1,9 @@
+// A C library function that clang knows as a builtin needs its header, as C23 requires a declaration before a call:
+// without one, it is not declared (spec 2.4).
+int main() {
+    char copy[4];
+
+    memcpy(copy, "abc", 4);
+
+    return copy[0] - 'a';
+}

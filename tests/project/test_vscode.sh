@@ -1282,7 +1282,8 @@ fs.writeFileSync(`${docs}/source/main.cove`, ['import c "kit.h";\nimport std::li
     'typedef void Nothing;\n', 'Nothing reset(Point *q) {\n    q.x = 0;\n}\n', 'typedef int Twice(int);\n',
     '[[gnu::const]] int square(int n) { // int in a comment\n    const char *name = "struct";\n    int c = 0;\n\n' +
     '    return n * n + c + (int)sizeof(name);\n}\n', '[[gnu::aligned(alignof(long))]] static int slot = 0;\n',
-    'struct Pair {\n    int a;\n}\n', 'impl Pair {\n    int first() const {\n        return self.a;\n    }\n}\n'].join('\n'));
+    'struct Pair {\n    int a;\n}\n', 'impl Pair {\n    int first() const {\n        return self.a;\n    }\n}\n',
+    'int bits(unsigned long long v) {\n    return __builtin_popcountll(v);\n}\n'].join('\n'));
 const docsFile = `${docs}/source/main.cove`;
 const docsText = childProcess.execFileSync(process.env.COVE, ['check', '--index'],
     { maxBuffer: indexBytes, cwd: docs }).toString();
@@ -1326,6 +1327,11 @@ assert.ok(order(hovered(docsLineOf('self.a'), 'self'), '```cove\n', 'Type: ', wo
 assert.ok(!hovered(docsLineOf('self.a'), 'self').includes('```cove\nself\n```'));
 const typedLines = [...docsLines.slice(0, square + 2), '    return 0;', ...docsLines.slice(square + 2)];
 assert.strictEqual(hoverOf(square + 2, 'return', 0, typedLines), undefined);
+// A clang builtin shows its name and its text, which says that only the C compiler knows it.
+const bits = docsLineOf('__builtin_popcountll');
+assert.ok(order(hovered(bits, '__builtin_popcountll'), '```cove\n__builtin_popcountll\n```',
+    wordDocs.get('__builtin_popcountll')));
+assert.ok(wordDocs.get('__builtin_popcountll').includes('only the C compiler knows'));
 // Completion answers from a check of the text with the line being typed, as it waits for one.
 const docItems = text => {
     const current = [...docsLines.slice(0, 17), text, ...docsLines.slice(17)];
@@ -1711,7 +1717,7 @@ const stdModules = fs.readdirSync(path.resolve(process.env.EXT, '../../lib/std')
     .map(name => `std::${name.slice(0, -'.cove'.length).split(path.sep).join('::')}`)
     .filter(m => simdutf || !m.startsWith('std::text::simdutf'));
 fs.writeFileSync(`${everything}/source/main.cove`, `${stdModules.map((m, n) => `import ${m} as m${n};\n`).join('')}\n` +
-    'int main() {\n    return 0;\n}\n');
+    'int main() {\n    if (false) {\n        __builtin_trap();\n    }\n\n    return 0;\n}\n');
 const all = parseIndex(everything, childProcess.execFileSync(process.env.COVE, ['check', '--index'],
     { maxBuffer: indexBytes, cwd: everything }).toString());
 // A function of a trait impl needs none when it adds nothing to its trait function's, which hover shows for it.
@@ -1721,6 +1727,13 @@ const undocumented = [...all].filter(([file]) => !file.startsWith(everything)).f
     .filter(r => ![all.docs, implementing].some(keys => keys.has(placeKey({ file, line: r.line, character: r.start }))))
     .map(r => `${file}:${r.line + 1}`));
 assert.deepStrictEqual([...new Set(undocumented)], []);
+// Every clang builtin that a std file calls has its own text in the compiler's table (WORDS): one it lacks has the text
+// that every such builtin shares, which the program above gives `__builtin_trap`.
+const sharedBuiltin = all.wordDocs.get('__builtin_trap');
+const undescribed = [...all].filter(([file]) => !file.startsWith(everything)).flatMap(([file, entry]) => entry.words
+    .filter(w => all.wordDocs.get(w.key) === sharedBuiltin).map(w => `${file}:${w.line + 1}: ${w.key}`));
+assert.ok(sharedBuiltin?.includes('only the C compiler knows'));
+assert.deepStrictEqual([...new Set(undescribed)], []);
 // Every C name that std::libc's topics pass on has Cove's text, a doc statement's comment (its `cdoc` line) in a
 // topic's file, or in a std::posix module's for a name that is not C23's and that a std::posix header declares too, as
 // `pid_t`: each name of the topics' export lines but the keywords and the internal names, those starting with `_` other

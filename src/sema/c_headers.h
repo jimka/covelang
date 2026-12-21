@@ -278,6 +278,9 @@ inline constexpr const char *UNPARSED_FLAGS = "libclang cannot parse C with the 
 /** clang 20's text of `-Wenum-too-large`, which a warnings question's answer holds as its problem (CReader::ask). */
 inline constexpr std::string_view ENUM_TOO_LARGE = "enumeration values exceed range of largest integer";
 
+/** clang 20's error for a builtin used without a call, the problem of the C-name question for a builtin (spec 2.4). */
+inline constexpr const char *BUILTIN_NOT_CALLED = "builtin functions must be directly called";
+
 /** libclang's version and the cove executable's digest: what any answer of libclang depends on besides its input. */
 std::string reader_identity();
 

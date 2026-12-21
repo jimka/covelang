@@ -695,3 +695,35 @@ So hover on `__builtin_bswap64` reads: its description, `Parameters:`, `Returns:
 [^coverage]: The `everything` program imports every std module but the target files, which each module loads for the host's architecture, so the check covers every builtin that a std file the host build reads calls. Builtins in `lib/std/map/group.aarch64.cove` and `lib/std/math/simd.aarch64.cove` are checked where the suite runs on Arm, as CI does. `__builtin_trap` stands for every builtin the table lacks; if a later change gives it an entry, the check fails at its own uses instead of passing, since std does not call it. A grep of `lib/` for builtin names was rejected: it counts comments and misses builtins without the `__builtin_` prefix.
 
 [^facts]: The costs come from compiling a probe file with `clang-20 -O2 -S`: on baseline x86-64, `__builtin_elementwise_round` and `_floor` of a `float` vector call `roundf` and `floorf` once per lane, and `__builtin_popcountll` is 14 instructions; at `-march=x86-64-v2` they are `andps`, `orps`, `addps` and `roundps`, one `roundps`, and one `popcnt`; on AArch64 they are `frinta`, `frintm` and four instructions (`fmov`, `cnt`, `addv`, `fmov`). The parameter and result types follow clang's Language Extensions page and GCC's builtin pages, which the `See:` links name; `__builtin_expect`'s and `__builtin_unpredictable`'s `long` come from clang's documented syntax, and the most negative integer's absolute value from the table of `__builtin_elementwise_abs`.
+
+---
+
+## Implementation Notes
+
+### Size: the Verification measure counts changed lines, the estimate did not
+
+The code is the plan's Internal Structure as written. Verification's measure, `git diff main -- src/ ':!src/lex/words.h' | grep '^+[^+]'`, counts every changed line as added, so it gives 49 code lines, plus 2 in `words.h` (the enum value and `word_key`'s changed line), 51 against the budget of 40, and 73 lines in all against 65. The estimate of footnote [^budget] counted net lines ("`word_docs` 2 net"): the same diff removes 17 code lines and 30 lines in all, so it adds 34 code lines and 43 lines in all, net. The largest gross parts are `index.cpp`, 34 (7 removed), and `c_probe.cpp`, 8 (4 removed), where the plan's rewritten `name_question` and answer replace their old lines. `editors/` gains no line. No special case was added to reach the size, and none was trimmed.
+
+### `report_untold` reads the answer once
+
+Step 5 makes `known` true for `Known` and `Builtin`. The answer is read into a local, `answer`, `Unknown` when none was asked, and `known` compares it with both, so the map is not searched twice per comparison: 3 lines where the plan counted 1.
+
+### Spec 2.8's row stands last in the table
+
+Documentation Impact puts the `[[doc(__builtin_expect)]];` row "after the `[[doc(memcpy)]];` rows". Those rows are the first two and the last two of the table, so the new row is its last one.
+
+### One code commit for the builtin answer and the library-function fix
+
+The `memcpy` fix and the `Builtin` answer come from the one reshaped question, so neither works without the other: the old question skipped every name `__has_builtin` is true for. They are one code commit.
+
+### A test that relied on the gap: `test_empty_modules.sh`
+
+As Potential Challenges foresaw, one test called a library function without its header: `tests/project/test_empty_modules.sh` overwrites `source/empty.cove` with a constructor that calls `printf` and no `import c "stdio.h";`, and only emits it, so the C compiler never saw the undeclared call. It now fails with `'printf' is not declared (spec 2.4)`, as spec 2.4 says. The test's file gets the header's `import c` line; the question is not loosened. The invariant: a module that calls a C library function imports the header that declares it, as every other program of the suite already does.
+
+### `builtin_names` tests the finding's path, as `make lint` requires
+
+Internal Structure's `builtin_names` sets `name` to null for a finding that is not `Unknown` and guards the lookup with it, but uses `name` again after testing only the lookup's result. The Clang Static Analyzer, which `make lint` runs as an error gate, cannot see that a found entry implies a name, and reports `Forming reference to null pointer`. The loop now keeps the finding's `NamePath` (null for any other finding, as `MacroReplacesName` has no path) and tests it again in the `if`, at the same line count. The invariant: only a `NameProblem::Unknown` finding is looked up, and its path is non-null; nothing else reads the loop's locals.
+
+### Two entries added at the rebase onto main (2026-12-21)
+
+Main gained `std::math`'s whole-array functions, whose `arrays/portable.cove` calls `__builtin_sqrtf` and `__builtin_sqrt`; the coverage check of `test_vscode.sh` named them, as it should. `WORDS` now has entries for both, 24 in all, in the addendum's layout; their `Cost:` says what clang 20 emits under C's default `errno` handling, the instruction and a comparison that calls the C library for a negative argument.

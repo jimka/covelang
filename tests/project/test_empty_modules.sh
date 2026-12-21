@@ -45,7 +45,7 @@ fails "source/empty.cove:1:2: error: " "$COVE" check
 [[ $stderr == *stop* ]]
 
 # A single file follows the same rule, and a C file an earlier run wrote is removed.
-printf '[[gnu::constructor]] static void init(void) {\n    printf("init\\n");\n}\n' >source/empty.cove
+printf 'import c "stdio.h";\n\n[[gnu::constructor]] static void init(void) {\n    printf("init\\n");\n}\n' >source/empty.cove
 "$COVE" emit source/main.cove -d out
 test -f out/empty.c
 printf 'import c "stdio.h";\n' >source/empty.cove
