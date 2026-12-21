@@ -1,8 +1,8 @@
 # std::math
 
-Linear algebra over the vector and matrix types in `float` and `double`: methods through `FloatVector`,
-`DoubleVector`, `FloatMatrix` and `DoubleMatrix`, constructors as static functions of the matrix types, and the
-quaternions `Quatf` and `Quatd` (plan `std-math`).
+Linear algebra over the vector and matrix types in `float` and `double`: methods through `Vector<T>` and `Matrix<T>`,
+implemented as `Vector<float>`, `Vector<double>`, `Matrix<float>` and `Matrix<double>`, constructors as static
+functions of the matrix types, and the quaternions `Quatf` and `Quatd` (plan `std-math`).
 
 ## Decisions
 
@@ -72,7 +72,7 @@ User decisions of 2026-12-19, on the plan's open questions:
 22. The rows that are below parity for real (the known gap below) get a plan of their own, `std-math-slow-rows`.
 23. Cephes is credited in `math.cove`'s header comment and at the kernel's constants.
 24. Quatd to Mat4d is in plan `std-math-slow-rows`'s scope, in DirectXMath's shape.
-25. `_sincos_fast_d`, and so `DoubleVector`'s `_fast` forms, are documented at 9.4e-7 for both the sine and the cosine,
+25. `_sincos_fast_d`, and so `Vector<double>`'s `_fast` forms, are documented at 9.4e-7 for both the sine and the cosine,
     since the quadrant's swap hands each output the sine fit's error; a later plan fits a tighter sine so the cosine
     meets 1e-7. Plan `sincos-fast-double-fit` (2026-12-19) does so with Cephes' degree-7 sine: both outputs are
     documented at 6.7e-8 up to 10^6 and within 1e-7 below about 2^28 as measured, 2^27 as a bound.
@@ -88,9 +88,10 @@ User decision of 2026-12-19, on plan `sincos-fast-double-fit`:
 
 User decision of 2026-12-19, on plan `vec2f-fast-sincos`:
 
-28. `FloatVector`'s `sin` and `sin_fast` state their times per angle of a `Vec4f` call, four angles a call, and the cost
-    of a `Vec3f` and a `Vec2f` call against it. On 2026-12-20 the user had them name what was measured: the time and
-    the `Vec2f` ratio are those of `sincos` and `sincos_fast`, and the functions alone have figures of their own.
+28. `Vector`'s `sin` and `sin_fast`, in their `float` text, state their times per angle of a `Vec4f` call, four
+    angles a call, and the cost of a `Vec3f` and a `Vec2f` call against it. On 2026-12-20 the user had them name what
+    was measured: the time and the `Vec2f` ratio are those of `sincos` and `sincos_fast`, and the functions alone have
+    figures of their own.
 
 User decisions of 2026-12-20, on plan `std-math-faster-forms`:
 
@@ -125,9 +126,11 @@ User decisions of 2026-12-20, on plan `std-math-array-functions`, the functions 
 
 Plan choices of plan `std-math` (2026-12-18), not the user's and open to change:
 
-- Methods through the traits `FloatVector` and `DoubleVector` (on `Vec2f` to `Vec4f` and `Vec2d` to `Vec4d`) and
-  `FloatMatrix` and `DoubleMatrix` (on the square shapes), so a generic takes any of them; `cross` in plain impls on
-  `Vec3f` and `Vec3d`.
+- Methods through the traits `Vector<T>` (on `Vec2f` to `Vec4f` as `Vector<float>` and `Vec2d` to `Vec4d` as
+  `Vector<double>`) and `Matrix<T>` (on the square shapes), so a generic takes any of them; one trait for both element
+  types since plan `traits-with-type-parameters` (2026-12-21), which merged the vector traits and the matrix traits of
+  one element type each, their doc comments stating both texts where they differ, the `float` one first, each
+  introduced by "In `float`" and "In `double`"; `cross` in plain impls on `Vec3f` and `Vec3d`.
 - `double` is a per-type twin of every `float` declaration: Cove has no generics over a lane type, and the twins
   compile to the same code a generic would.
 - Constructors are static functions of the matrix types' impls; matrices pass by address, as a method's receiver,

@@ -1,6 +1,6 @@
 # Impls and traits
 
-Orphan rule for trait impls, inherent impls in any module; impls and `compose` take C structs; trait impls for C structs, built-in and pointer types in any module, one per trait and type; `std::ops` only for C structs.
+Orphan rule for trait impls, inherent impls in any module; impls and `compose` take C structs; trait impls for C structs, built-in and pointer types in any module, one per trait and type; `std::ops` only for C structs; traits take type parameters, one impl per type whatever the arguments.
 
 ## Decisions
 
@@ -26,7 +26,16 @@ From the impl-blocks plan (decided 2026-11-07) and the C-struct phase (decided 2
 - **Calls** need only the impl's module in scope (spec 3.5); there is no rule that the C struct be visible where the call is.
 - **`Tr::m(p)`** takes a pointer to any impl target; a pointer to a type parameter is an error that points to `p.m()` (plan choice of checker-c-rules, 2026-12-02).
 
+## Traits with type parameters
+
+User decisions of 2026-12-20, on [research/lane-type-generics.md](../../research/lane-type-generics.md) section 5.1: a trait takes type parameters, `trait Matrix<T>`, rather than associated typedefs; a type implements a trait at most once, whatever its arguments, so `impl Matrix<double> for Mat2f` beside `impl Matrix<float> for Mat2f` is the error of implementing it twice, and several impls of one trait per type, as Rust's `Add<Rhs>`, are not chosen; a call reads a type parameter that only a bound's arguments name from the impl of the type the call decided. User decision of 2026-12-21: `Tr<A>::m(p)` is supported, its arguments checked against the type's impl. Implemented by plan `traits-with-type-parameters` (2026-12-21), the redo's plan 1, on plan 0's table; spec 3.3, 3.4, 8.3, 8.6, 8.7.
+
+Plan choices of plan `traits-with-type-parameters`, not the user's and open to change (2026-12-21): resolution counts every list of trait arguments, an impl head's, a bound's and the one before `::` in `Tr<A>::m`, with the count errors of any generic (`check_type_arg_count`), so the checker only meets complete lists; `Checker::lower_trait_arguments`, the first step of checking, lowers every list before any bound is checked, the bound checks that lowering a type makes waiting until then (`_waiting_bounds`), so no list is read while it is being lowered; a trait impl's arguments are read from its entry of the table, `TraitFunctions::arguments`, a generic impl's parameters bound by `impl_arguments`, and any type's, a type parameter's included, from `Checker::implemented_arguments`; an instance's own impl of a trait, which replaces the generic impl of it, gives the trait the arguments the generic impl gives the instance (`check_replaced_arguments`, `replaced_trait`); a type parameter names a trait in at most one bound; a trait's parameters take bounds and no defaults; a trait function's own type parameter is not named like one of the trait's; symbol names, mocks' targets and the index's containers spell no trait arguments.
+
+Pending user review (decided as the plan recommended, 2026-12-21): the first attempt's error "these type arguments are needed to check the bounds of the types they name, which Cove cannot decide" is gone, since with every list lowered first that check gets its exact answer (`impl Tr<Box<Xs>> for Xs` with `struct Box<T: Tr<int>>` reports that `Xs` implements `Tr<struct Box<struct Xs>>`); the plan-choice rules above (counts in resolution, one bound per trait per type parameter, a replacing impl gives the generic's arguments) stand; `T::Tr<A>::f` stays the known gap below.
+
 ## Known gaps
 
 - Impl blocks attach to structs declared in Cove modules (named by tag or by a typedef that denotes exactly that struct) and to C structs named by a C typedef, a Cove typedef of one, or `struct tag` (a struct named only by its tag has no `T::f` form outside its impls) and to built-in and pointer types (spec 3.8; their static functions are called as `Self::f()` or through a typedef), `->` cannot call methods, `[[discardable]]` on a trait declaration has no effect and is warned about, `Tr::m(p)` needs `p` of type `T *` exactly, a method call on a struct-typed `_Generic` selection is an error, and preprocessor lines inside impl and trait bodies pass through in place: scaffold choices the spec does not cover.
 - Trait signatures match leniently where a type the frontend cannot see is involved.
+- `T::Tr<A>::f`, a trait's arguments between a type and a static function of the trait, is the parse error "expected an expression, found 'float'": `T` already picks the impl, and `T::Tr::f` reaches it (plan `traits-with-type-parameters`, pending user review).
