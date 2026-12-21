@@ -1,0 +1,4 @@
+main.cove:5:1: error: 'memcpy' is not a declared type (spec 2.4)
+main.cove:10:5: error: 'memcpy' is not declared (spec 2.4)
+main.cove:10:5: note: the C compiler knows 'memcpy' as a function of the C library that "string.h" declares: write 'import c "string.h";' (spec 2.4)
+main.cove:12:12: error: 'isalpha' is not declared (spec 2.4)

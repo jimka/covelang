@@ -6,7 +6,7 @@ source "$(dirname "$0")/lib.sh"
 
 # The C names question (docs/build/commands.md, Checking): a name no header declares is asked of libclang after the
 # module's C file, and the answers, with the lines `#if` keeps, are kept, so a second check asks nothing again and gives
-# the same diagnostics, until a header changes.
+# the same diagnostics, the note naming a C library function's header too, until a header changes.
 
 printf '#ifndef LOCAL_H\n#define LOCAL_H\nint local_get(int n);\n#define FIELD(x) 0\ntypedef int local_t;\n#define LOCAL_INT int\n#endif\n' \
     >source/local.h
@@ -18,7 +18,7 @@ int early(void) {
     return LIMIT;
 }
 
-
+void copy(char *to) { memcpy(to, "a", 1); }
 
 int main() {
 #if 0
@@ -29,12 +29,14 @@ int main() {
 }
 COVE
 check() {
-    "$COVE" check 2>&1 | grep -E ': (error|warning):' || true
+    "$COVE" check 2>&1 | grep -E ': (error|warning|note):' || true
 }
 caches() {
     stamps build/debug/c | grep -E 'cove-c-(macros|kept)\.cache'
 }
 expected="source/main.cove:14:80: error: 'local_get' takes 1 argument, but 2 were given
+source/main.cove:7:23: error: 'memcpy' is not declared (spec 2.4)
+source/main.cove:7:23: note: the C compiler knows 'memcpy' as a function of the C library that \"string.h\" declares: write 'import c \"string.h\";' (spec 2.4)
 source/main.cove:13:13: error: 'local_t' is a type, not a value (spec 2.4)
 source/main.cove:13:23: error: 'LOCAL_INT' is a type, not a value (spec 2.4)
 source/main.cove:14:31: error: 'twise' is not declared (spec 2.4)"
@@ -50,6 +52,8 @@ before=$(caches)
 # Moving the lines keeps the caches; a header's edit asks again, both questions.
 sed -i '1i\\' source/main.cove
 [ "$(check)" == "source/main.cove:15:80: error: 'local_get' takes 1 argument, but 2 were given
+source/main.cove:8:23: error: 'memcpy' is not declared (spec 2.4)
+source/main.cove:8:23: note: the C compiler knows 'memcpy' as a function of the C library that \"string.h\" declares: write 'import c \"string.h\";' (spec 2.4)
 source/main.cove:14:13: error: 'local_t' is a type, not a value (spec 2.4)
 source/main.cove:14:23: error: 'LOCAL_INT' is a type, not a value (spec 2.4)
 source/main.cove:15:31: error: 'twise' is not declared (spec 2.4)" ]

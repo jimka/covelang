@@ -281,6 +281,9 @@ inline constexpr std::string_view ENUM_TOO_LARGE = "enumeration values exceed ra
 /** clang 20's error for a builtin used without a call, the problem of the C-name question for a builtin (spec 2.4). */
 inline constexpr const char *BUILTIN_NOT_CALLED = "builtin functions must be directly called";
 
+/** How clang 20's note on an undeclared C library function starts, before the header it records (probe_c_names). */
+inline constexpr std::string_view INCLUDE_HEADER = "include the header <";
+
 /** libclang's version and the cove executable's digest: what any answer of libclang depends on besides its input. */
 std::string reader_identity();
 
@@ -325,6 +328,12 @@ struct MacroAnswer {
      * where `value` is null, as a value question's address line has an error whenever the call is no lvalue.
      */
     std::string problem;
+
+    /**
+     * The first note libclang attaches to `problem` (clang_getChildDiagnostics), as clang 20's `include the header
+     * <string.h> or explicitly provide a declaration for 'memcpy'`; empty for none.
+     */
+    std::string note;
 
     /** A role probe's answer (CReader::macro_roles): one role per argument. */
     std::vector<MacroRole> roles;

@@ -225,13 +225,19 @@ std::vector<std::unordered_map<std::string, CAnswer>> probe_c_names(Program &pro
 
     for (size_t m = 0; m < names.size(); m++) {
         for (const std::string &name : names[m]) {
-            const std::string &problem = program.c_reader->ask(*program.modules[m], name_question(name), {}).problem;
+            const MacroAnswer &asked = program.c_reader->ask(*program.modules[m], name_question(name), {});
+            const std::string &problem = asked.problem;
             CAnswer answer = problem.empty()                  ? CAnswer::Known
                              : problem == BUILTIN_NOT_CALLED ? CAnswer::Builtin
                              : problem == UNPARSED_FLAGS     ? CAnswer::CannotTell
                                                              : CAnswer::Unknown;
             program.c_names_problem = answer == CAnswer::CannotTell ? problem : program.c_names_problem;
             answers[m][name] = answer;
+
+            if (asked.note.starts_with(INCLUDE_HEADER)) {  // clang names the header of a C library function
+                size_t start = INCLUDE_HEADER.size();
+                program.c_library_headers[name] = asked.note.substr(start, asked.note.find('>') - start);
+            }
         }
     }
 
