@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <ranges>
 
+#include "sema/c_headers.h"
 #include "sema/lookup.h"
 #include "support/diag.h"
 
@@ -160,11 +161,10 @@ void report_unknown(const Program &program, const Module &module, const NameFind
         }
 
         auto header = program.c_library_headers.find(name);
-        auto names_header = [&](const CHeaderLine &line) { return line.import->header == header->second; };
 
-        // The header clang records for a C library function, unless a header line of the C file names it (spec 2.4).
+        // The header clang records for a C library function, if including it after the C file declares it (spec 2.4).
         if (header != program.c_library_headers.end() && !finding.as_type &&
-            std::ranges::none_of(module.c_file_lines, names_header)) {
+            program.c_reader->name_question(module, name, header->second).problem.empty()) {
             note(path.loc(), "the C compiler knows '" + name + "' as a function of the C library that \"" +
                                  header->second + "\" declares: write 'import c \"" + header->second +
                                  "\";' (spec 2.4)");

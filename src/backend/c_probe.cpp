@@ -203,20 +203,6 @@ void write_kept(const std::string &path, const std::string &key, const std::vect
     write_cache(path, key, lines);
 }
 
-/**
- * The question whether C knows `name` in a module's C file (spec 2.4): an identifier that no macro names is used in
- * `__typeof__`, which takes a value or a type. clang rejects a builtin there with BUILTIN_NOT_CALLED, and a library
- * function no header declares, as `memcpy`, as an undeclared call. A keyword clang knows as a builtin, as
- * `__builtin_offsetof`, gets the same problem from an `#error`; a macro or another keyword asks nothing.
- */
-std::string name_question(const std::string &name) {
-    std::string unnamed = "!defined(" + name + ")";
-
-    return "#if " + unnamed + " && __is_identifier(" + name + ")\n" +
-           "void __cove_name__(void) { __typeof__(" + name + ") *__cove_use__; }\n" + "#elif " + unnamed +
-           " && __has_builtin(" + name + ")\n#error " + BUILTIN_NOT_CALLED + "\n#endif\n";
-}
-
 } // namespace
 
 std::vector<std::unordered_map<std::string, CAnswer>> probe_c_names(Program &program,
@@ -225,7 +211,7 @@ std::vector<std::unordered_map<std::string, CAnswer>> probe_c_names(Program &pro
 
     for (size_t m = 0; m < names.size(); m++) {
         for (const std::string &name : names[m]) {
-            const MacroAnswer &asked = program.c_reader->ask(*program.modules[m], name_question(name), {});
+            const MacroAnswer &asked = program.c_reader->name_question(*program.modules[m], name);
             const std::string &problem = asked.problem;
             CAnswer answer = problem.empty()                  ? CAnswer::Known
                              : problem == BUILTIN_NOT_CALLED ? CAnswer::Builtin

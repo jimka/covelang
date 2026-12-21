@@ -514,7 +514,7 @@ public:
     bool save_cache();
     bool make_c_dir();
     const MacroAnswer &ask(const Module &module, const std::string &snippet, const std::vector<TagInfo *> &cove_tags,
-                           const RoleProbe *probe, bool warnings = false);
+                           const RoleProbe *probe, bool warnings = false, bool keep = true);
     void load_answers();
     bool save_answers();
     bool kept_lines(const std::string &text, const std::vector<unsigned> &lines, const Loc &first,
@@ -618,7 +618,7 @@ private:
     std::unordered_map<std::string, MacroAnswer> _answers;  // this run's, by the question's digest
     std::map<std::string, std::string> _encoded;  // each answer of this run as save_answers writes it, "" if not kept
     std::unordered_map<std::string, std::string> _cached;  // the answers load_answers read, as save_answers wrote them
-    bool _asked = false;                          // this run asked a question the cache did not answer
+    bool _asked = false;                          // this run asked a question to keep that the cache did not answer
     CXIndex _question_index = nullptr;            // the parse of the last question's C file (question_unit)
     CXTranslationUnit _question = nullptr;
     std::string _question_key;                     // its context's key
@@ -3824,10 +3824,12 @@ void read_accesses(CXCursor probe, std::string &accesses) {
 }
 
 /**
- * Read the probes of a question's parse into an answer (MacroAnswer), with libclang's first error in the question, and
- * the first note libclang attaches to that error (MacroAnswer::note), and the roles of the pieces of `roles` when it
- * is not null (read_roles). The warning FALLS_OFF, matched by its fixed text as read_roles matches libclang 20's, sets
- * `falls_off` at any severity and is no error; ENUM_TOO_LARGE, matched alike, is a problem as an error is.
+ * Read the probes of a question's parse into an answer (MacroAnswer), with libclang's first error in the question, or a
+ * fatal error in any file, after which clang reads no more, as in a header the question includes
+ * (CReader::name_question), and the first note libclang attaches to that error (MacroAnswer::note), and the roles of
+ * the pieces of `roles` when it is not null (read_roles). The warning FALLS_OFF, matched by its fixed text as
+ * read_roles matches libclang 20's, sets `falls_off` at any severity and is no error; ENUM_TOO_LARGE, matched alike, is
+ * a problem as an error is.
  */
 MacroAnswer HeaderReader::read_answer(CXTranslationUnit unit, const RoleProbe *roles) {
     MacroAnswer answer;
@@ -3850,9 +3852,10 @@ MacroAnswer HeaderReader::read_answer(CXTranslationUnit unit, const RoleProbe *r
         std::string text = take(clang_getDiagnosticSpelling(diagnostic));
         bool question = take(file) == QUESTION_FILE;
         answer.falls_off = answer.falls_off || (question && text == FALLS_OFF);
+        CXDiagnosticSeverity severity = clang_getDiagnosticSeverity(diagnostic);
+        bool fatal = severity == CXDiagnostic_Fatal;  // clang reads no more, also in a header the question includes
 
-        if (question && ((clang_getDiagnosticSeverity(diagnostic) >= CXDiagnostic_Error && text != FALLS_OFF) ||
-                         text == ENUM_TOO_LARGE)) {
+        if ((question || fatal) && ((severity >= CXDiagnostic_Error && text != FALLS_OFF) || text == ENUM_TOO_LARGE)) {
             CXDiagnosticSet notes = clang_getChildDiagnostics(diagnostic);  // clang's notes on the error
             CXDiagnostic note = answer.problem.empty() ? clang_getDiagnosticInSet(notes, 0) : nullptr;  // null for none
             answer.note = note != nullptr ? take(clang_getDiagnosticSpelling(note)) : answer.note;
@@ -3934,7 +3937,8 @@ MacroAnswer HeaderReader::read_answer(CXTranslationUnit unit, const RoleProbe *r
 }
 
 const MacroAnswer &HeaderReader::ask(const Module &module, const std::string &snippet,
-                                     const std::vector<TagInfo *> &cove_tags, const RoleProbe *probe, bool warnings) {
+                                     const std::vector<TagInfo *> &cove_tags, const RoleProbe *probe, bool warnings,
+                                     bool keep) {
     std::string key;
     std::vector<CHeaderLine> lines = context(module, key);
     const ContextRecord &record = _records.at(module.c_context);
@@ -3963,8 +3967,8 @@ const MacroAnswer &HeaderReader::ask(const Module &module, const std::string &sn
     MacroAnswer unread;
     unread.problem = UNPARSED_FLAGS;
     answer->second = unit != nullptr ? read_answer(unit, probe) : unread;
-    _encoded[digest] = unit != nullptr ? encoded(answer->second, cove_tags, record.tags) : "";
-    _asked = true;
+    _encoded[digest] = unit != nullptr && keep ? encoded(answer->second, cove_tags, record.tags) : "";
+    _asked = _asked || keep;
     _question_tags.clear();
 
     return answer->second;
@@ -4415,6 +4419,16 @@ const std::vector<MacroRole> &CReader::macro_roles(const Module &module, const R
 
 const MacroAnswer &CReader::macro_call(const Module &module, const std::string &text) {
     return ask(module, "typedef " + text + " __cove_type__;\nvoid __cove_stmt__(void) {\n    " + text + ";\n}\n", {});
+}
+
+const MacroAnswer &CReader::name_question(const Module &module, const std::string &name, const std::string &header) {
+    std::string unnamed = "!defined(" + name + ")";
+    std::string include = header.empty() ? "" : "#include \"" + header + "\"\n";
+    std::string question = include + "#if " + unnamed + " && __is_identifier(" + name + ")\n" +
+                           "void __cove_name__(void) { __typeof__(" + name + ") *__cove_use__; }\n" + "#elif " +
+                           unnamed + " && __has_builtin(" + name + ")\n#error " + BUILTIN_NOT_CALLED + "\n#endif\n";
+
+    return _state->reader.ask(module, question, {}, nullptr, false, header.empty());
 }
 
 const MacroAnswer &CReader::returns(const Module &module, const std::string &name, const SemType *function) {
