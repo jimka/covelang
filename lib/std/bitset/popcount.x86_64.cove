@@ -69,7 +69,11 @@ static inline _Kernel kernel_kind() {
 #if (defined(__AVX512VPOPCNTDQ__) && defined(__AVX512F__)) || defined(COVE_STD_NO_RUNTIME_SIMD)
     return FLAGS_KERNEL;
 #else
-    if (__builtin_cpu_supports("avx512vpopcntdq")) {
+    if (!__builtin_cpu_supports("popcnt")) {    // clang uses it wherever AVX2 is on
+        return FLAGS_KERNEL;
+    }
+
+    if (__builtin_cpu_supports("avx512vpopcntdq") && __builtin_cpu_supports("avx512f")) {
         return _KERNEL_VPOPCNTDQ;
     }
 
