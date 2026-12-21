@@ -1,0 +1,34 @@
+// A clang builtin is used only by calling it, its callee in parentheses or not, as C requires; any other use is an
+// error (spec 2.4). A function-like macro's argument stands where the macro puts it, so a builtin there is left to the
+// C compiler, unless it is an argument of a function's call there.
+import c "calls.h";
+
+unsigned called(unsigned value) {
+    __builtin_trap();
+    (__builtin_trap)();
+
+    return __builtin_popcount(value) + ((__builtin_popcount))(value);
+}
+
+void named(void) {
+    __builtin_trap;
+    void (*handler)(void) = __builtin_trap;
+    unsigned long size = sizeof(__builtin_trap);
+    void *address = &__builtin_popcount;
+    __builtin_offsetof;
+}
+
+void (*handler_of(void (*handler)(void)))(void) {
+    return handler;
+}
+
+void in_macro_arguments(int value) {
+    CALL(__builtin_trap);
+    CALL((__builtin_trap));
+    CALL(value + __builtin_trap);
+    CALL(handler_of(__builtin_trap));
+}
+
+int main(void) {
+    return 0;
+}
