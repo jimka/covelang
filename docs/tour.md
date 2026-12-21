@@ -664,6 +664,8 @@ int main() {
 
 `[[inline]]` reports a call it cannot inline, such as one of the variadic `stdout.printf`. It forces a generic's call too, as in `[[inline]] list::Error e = v.push(x);`; [From C to Cove](from-c.md#inlining-where-it-pays) shows where that pays.
 
+- **Instruction sets chosen at run time:** `[[cpu("avx2")]]` before a function compiles it once more for AVX2, and each call runs that copy where the processor has AVX2, the copy for the build's flags elsewhere. Mark the function that holds the hot loop; the functions it calls inline into its copies ([spec 7.18](spec/7-18-copies-per-instruction-set.md)).
+
 - **Vector types:** a lane type with a lane count, `float<4>`, gives the C compiler's SIMD vectors, also without a typedef, which a header's `__m128` already is once its import lists it (`import c "immintrin.h" { __m128 };`), with C's operators lane by lane, swizzles, and methods and static functions through `impl Vec3` as for `int`, such as `Vec3::zero()`. `std::types` names the common ones, `types::Vec3f` and `types::Vec16u8` among them. A 3-lane vector takes 16 bytes, so keep packed data in `float[3]`; the rules are in [spec 7.11](spec/7-11-vector-types.md).
 
 ```cove

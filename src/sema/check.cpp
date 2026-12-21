@@ -109,6 +109,10 @@ void Checker::check_definitions(DeclGroup *group) {
                 check_inline_function(*decl);
             }
 
+            if (!decl->cpu_sets.empty()) {
+                check_cpu_function(*decl, type);
+            }
+
             if (decl->sym != nullptr && decl->sym->is_generic()) {
                 check_generic_function(*decl);
             }

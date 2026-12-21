@@ -456,6 +456,14 @@ inline constexpr auto WORDS = std::to_array<Word>({
      "already have the parameter's type, or be a constant that the type holds exactly.\n"
      "Every call Cove resolves to the function checks it; a call through a function pointer is not checked.\n"
      "See: [spec 7.13](https://covelang.org/spec/7-13-exact-parameters/)."},
+    {WordKind::CoveAttribute, "cpu",
+     "`[[cpu(\"avx2\")]]` before a function definition compiles the function once more for each instruction set it "
+     "lists, beside its copy for the build's flags, and each call runs the copy of the first listed set this processor "
+     "has, else the flags' copy. A set the flags already enable gets no copy, nor does any where the build defines "
+     "`COVE_STD_NO_RUNTIME_SIMD` or the target is not x86-64.\n"
+     "A call inside a copy goes straight to the callee's copy for the same set when its choice would pick it, so the C "
+     "compiler may inline it. List the widest set first; `\"avx512f,avx512vl\"` is one set of two features.\n"
+     "See: [spec 7.18](https://covelang.org/spec/7-18-copies-per-instruction-set/)."},
     {WordKind::CoveAttribute, "doc",
      "`[[doc(memcpy, struct tm, struct tm.tm_year)]];` at file scope is a doc statement: the doc comment above it, "
      "or at the end of its line, documents the C names, tags and members it lists, which the module's own `import "

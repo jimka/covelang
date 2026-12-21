@@ -579,8 +579,11 @@ void emit_function_definition(CWriter &out, const Decl &function, const std::str
     out.sync(function.group->loc);
     out.write(head + " ");
 
-    // Reaching the `}` of main returns 0, which its renamed copy in a test build keeps (C23 5.1.2.3.4, spec 7.9).
-    std::string last = function.sym != nullptr && function.sym->was_main ? "return 0; " : "";
+    // Reaching the `}` of main returns 0, which its renamed copy in a test build and its `[[cpu]]` copies keep (C23
+    // 5.1.2.3.4, spec 7.9, 7.18).
+    bool main_copy = function.sym != nullptr &&
+                     (function.sym->was_main || (function.sym->c_name == "main" && c_name != "main"));
+    std::string last = main_copy ? "return 0; " : "";
     emit_compound(out, function.body, 0, hook_prologue(function), last);
 }
 

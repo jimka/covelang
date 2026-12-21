@@ -1,0 +1,76 @@
+// Copies per instruction set (spec 7.18): `[[cpu]]` goes among the specifiers of a function definition at file scope
+// or in an impl, and takes strings naming x86-64 sets Cove knows; a generic or variadic function, or one with an
+// unnamed parameter, takes none.
+[[cpu("avx2")]] int counter;
+
+[[cpu("avx2")]] void later(int x);
+
+void f() {
+    [[cpu("avx2")]] int x = 0;
+    (void)x;
+}
+
+void g([[cpu("avx2")]] int x) {
+    (void)x;
+}
+
+void h [[cpu("avx2")]] () {}
+
+trait Tr {
+    [[cpu("avx2")]] void m();
+}
+
+[[cpu("avx3")]] void a() {}
+
+[[cpu("sve2")]] void b() {}
+
+[[cpu(avx2)]] void c() {}
+
+[[cpu]] void d() {}
+
+[[cpu()]] void e() {}
+
+[[cpu("avx2", "avx2")]] void i() {}
+
+[[cpu("x86-64-v2,x86-64-v3")]] void j() {}
+
+[[cpu("avx2")]] T same<T>(T x) {
+    return x;
+}
+
+struct Box<T> {
+    T v;
+}
+
+impl<T> Box<T> {
+    [[cpu("avx2")]] void m() {}
+}
+
+[[cpu("avx2")]] void k(int n, ...) {
+    (void)n;
+}
+
+[[cpu("avx2")]] void l(int) {}
+
+[[cpu("avx2")]] struct Tagged {
+    int x;
+}
+
+[[cpu("avx2")]] enum Mode { FAST, SLOW };
+
+[[cpu("avx2")]] [[cpu("avx512f")]] void twice_listed() {}
+
+[[cpu("avx2"), cpu("sse4.2")]] void twice_in_one() {}
+
+[[cpu("avx2")]] static [[cpu("bmi2")]] void twice_apart() {}
+
+[[cpu("")]] void empty() {}
+
+// The order inside a set and a repeated name do not matter.
+[[cpu("bmi2,avx2")]] void ok1() {}
+
+[[cpu("avx2,avx2")]] void ok2() {}
+
+int main() {
+    return 0;
+}

@@ -989,6 +989,82 @@ std::string copy_prototypes(const Program &program, Instances &instances, const 
 }
 
 /**
+ * The head of `function`'s copy for its set `set`, or for the build's flags when `set` is the set count: the set's
+ * target, then `attributes`, then the function's head with `specifiers` under the copy's name (spec 7.18).
+ */
+std::string cpu_copy_head(const Decl &function, size_t set, std::string_view specifiers, const std::string &attributes,
+                          bool header_copy) {
+    bool listed = set < function.cpu_sets.size();
+    std::string target = listed ? "[[" + cpu_set_text(function.cpu_sets[set]).target + "]] " : "";
+
+    return target + attributes + function_head(function, specifiers, cpu_copy_name(function, set, header_copy));
+}
+
+/** The prototypes of `function`'s copies, each set's under its condition, the flags' last (spec 7.18). */
+std::string cpu_prototypes(const Decl &function, std::string_view specifiers, const std::string &attributes,
+                           bool header_copy) {
+    std::string out;
+
+    for (size_t set = 0; set <= function.cpu_sets.size(); set++) {
+        std::string prototype = cpu_copy_head(function, set, specifiers, attributes, header_copy) + ";\n";
+        bool listed = set < function.cpu_sets.size();
+        out += listed ? "#if " + cpu_set_text(function.cpu_sets[set]).condition + "\n" + prototype + "#endif\n"
+                      : prototype;
+    }
+
+    return out;
+}
+
+/**
+ * Emit `function`'s chooser under its C name, or its header copy's name when `header_copy`, with `attributes` and
+ * `specifiers`: it calls the copy of the first set the processor has, else the flags' copy. Each line maps to the
+ * function's, as each `#if` may skip the lines after it (spec 7.18).
+ */
+void emit_cpu_chooser(CWriter &out, const Decl &function, std::string_view specifiers, const std::string &attributes,
+                      bool header_copy) {
+    std::string chooser = header_copy ? inline_copy_name(*function.sym, false) : decl_name(function);
+    auto call = [&](size_t set) { return forwarded_return_text(function, cpu_copy_name(function, set, header_copy)); };
+    note_function_name(function, chooser);
+    out.sync(function.group->loc);
+    out.write(attributes + function_head(function, specifiers, chooser) + " {\n");
+
+    for (size_t set = 0; set < function.cpu_sets.size(); set++) {
+        out.write("#if " + cpu_set_text(function.cpu_sets[set]).condition + "\n");
+        out.forget();
+        out.sync(function.group->loc);
+        out.write("if (" + cpu_set_text(function.cpu_sets[set]).test + ") { " + call(set) + " }\n#endif\n");
+        out.forget();
+    }
+
+    out.sync(function.group->loc);
+    out.write(call(function.cpu_sets.size()) + " }\n");
+}
+
+/**
+ * Emit a `[[cpu]]` function: its chooser (emit_cpu_chooser), then its copy for each set under the set's condition, and
+ * its copy for the build's flags last, each printed with Instances::cpu_function set, so its calls may go straight to
+ * their callees' copies (spec 7.18).
+ */
+void emit_cpu_function(CWriter &out, const Decl &function, std::string_view specifiers, const std::string &attributes,
+                       bool header_copy) {
+    emit_cpu_chooser(out, function, specifiers, attributes, header_copy);
+    Instances &instances = active_instances();
+
+    for (size_t set = 0; set <= function.cpu_sets.size(); set++) {
+        bool listed = set < function.cpu_sets.size();
+        out.write(listed ? "#if " + cpu_set_text(function.cpu_sets[set]).condition + "\n" : "");
+        out.forget();
+        instances.cpu_function = &function;
+        instances.cpu_set = set;
+        emit_function_definition(out, function, cpu_copy_head(function, set, specifiers, attributes, header_copy),
+                                 cpu_copy_name(function, set, header_copy));
+        instances.cpu_function = nullptr;
+        out.write(listed ? "#endif\n" : "");
+        out.forget();
+    }
+}
+
+/**
  * Print the declaration of one of the module's functions or variables, a function's results struct (spec 7.4) first and
  * the prototypes of its copies (spec 7.5) after it, or the definition of one defined among the declarations
  * (defined_with_declarations).
@@ -1027,12 +1103,19 @@ bool emit_declaration(CWriter &out, const Symbol &sym, bool statics) {
         bool va = definition != nullptr && definition->has_va_param();
         std::string results = results_struct_definition(*decl);
 
-        // A static original may lose every call, to copies or to its va_list variant.
-        std::string unused = statics && (forced || va) ? "[[maybe_unused]] " : "";
+        bool cpu = definition != nullptr && !definition->cpu_sets.empty();
+
+        // A static original may lose every call, to copies, to its va_list variant or to its `[[cpu]]` copies.
+        std::string unused = statics && (forced || va || cpu) ? "[[maybe_unused]] " : "";
         std::string prototype = function_head(*decl, statics ? "static " : "", sym.c_name) + ";";
         stdarg = va;
         prototype = sym.c_declared ? "" : unused + prototype + "\n";  // C's declaration stands
         out.write((results.empty() ? "" : results + "\n") + prototype);
+
+        if (cpu) {
+            out.write(cpu_prototypes(*definition, statics ? "static " : "", "", false));
+            out.forget();
+        }
 
         if (va) {
             out.write(va_variant_head(*definition, statics ? "static " : "") + ";\n");
@@ -1040,6 +1123,11 @@ bool emit_declaration(CWriter &out, const Symbol &sym, bool statics) {
 
         if (sym.is_exported_inline()) {
             out.write(inline_copy_head(*definition, false) + ";\n");
+
+            if (cpu) {
+                out.write(cpu_prototypes(*definition, "static inline ", copy_attributes(false), true));
+                out.forget();
+            }
         }
 
         if (forced && sym.is_static == statics) {
@@ -1137,8 +1225,14 @@ void emit_header_copies(CWriter &out, const Program &program, const Module &modu
         for (bool always : {false, true}) {
             if (exported_function && (always ? sym->definition->forced_copy : sym->is_exported_inline())) {
                 CWriter copy;
-                emit_function_definition(copy, *sym->definition, inline_copy_head(*sym->definition, always),
-                                         inline_copy_name(*sym, always));
+
+                if (!sym->definition->cpu_sets.empty()) {
+                    emit_cpu_function(copy, *sym->definition, "static inline ", copy_attributes(false), true);
+                } else {
+                    emit_function_definition(copy, *sym->definition, inline_copy_head(*sym->definition, always),
+                                             inline_copy_name(*sym, always));
+                }
+
                 out.write(guarded(program, module, nullptr, copy.text()));
                 out.forget();
             }
@@ -1273,6 +1367,14 @@ void emit_definition(CWriter &out, const Decl &decl) {
 
     // The original of an exported `inline` function is the external definition; its copy in the header is `inline`.
     bool with_inline = decl.sym == nullptr || !decl.sym->is_exported_inline();
+
+    // The parser rejects a variadic `[[cpu]]` function and the checker an `[[inline]]` call of one (spec 7.18).
+    if (!decl.cpu_sets.empty()) {
+        emit_cpu_function(out, decl, storage_specifiers(group, with_inline), "", false);
+
+        return;
+    }
+
     std::string head = storage_text(group, with_inline) + function_base_text(decl) + " " + named_declarator_text(decl);
 
     if (decl.has_va_param()) {

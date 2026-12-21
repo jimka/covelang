@@ -1,0 +1,5 @@
+main.cove:7:16: error: 'count' has a copy per instruction set ('[[cpu]]'), so each copy would have a static local 'calls' of its own (spec 7.18)
+main.cove:12:38: error: parameter 'v' of '[[cpu]]' function 'first' is a vector of 32 bytes, which a copy with AVX takes in a register where its chooser passes it in memory: pass a pointer to it (spec 7.18)
+main.cove:16:27: error: 'twice' returns a vector of 32 bytes, which a copy with AVX returns in a register where its chooser expects it in memory: return it through a pointer parameter (spec 7.18)
+main.cove:20:40: error: parameter 'v' of '[[cpu]]' function 'wide' is a vector of 64 bytes, which a copy with AVX takes in a register where its chooser passes it in memory: pass a pointer to it (spec 7.18)
+main.cove:31:16: error: cannot inline 'scale()': it has a copy per instruction set, chosen when the call runs ('[[cpu]]', spec 7.18); give the caller the same '[[cpu]]', and its copies call those copies directly (spec 7.5)

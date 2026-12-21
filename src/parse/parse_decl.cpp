@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <array>
 #include <optional>
+#include <ranges>
+#include <string_view>
 #include <utility>
 
 #include "parse/parser_internal.h"
@@ -164,6 +166,78 @@ bool allows_return_list(DeclContext ctx) {
     return ctx == DeclContext::TopLevel || ctx == DeclContext::Impl || ctx == DeclContext::Trait;
 }
 
+/**
+ * x86-64's names `[[cpu]]` takes (spec 7.18): the features whose run-time test clang 20 and GCC 13's libgcc were
+ * checked to agree on, sorted, then the levels. A feature joins only once its test is checked on a processor with it.
+ */
+constexpr std::array<std::string_view, 40> CPU_NAMES = {
+    "adx",       "aes",          "avx",         "avx2",       "avx512bf16",   "avx512bitalg", "avx512bw",
+    "avx512cd",  "avx512dq",     "avx512f",     "avx512ifma", "avx512vbmi",   "avx512vbmi2",  "avx512vl",
+    "avx512vnni", "avx512vpopcntdq", "bmi",     "bmi2",       "f16c",         "fma",          "gfni",
+    "lzcnt",     "mmx",          "movbe",       "pclmul",     "popcnt",       "rdrnd",        "rdseed",
+    "sha",       "sse",          "sse2",        "sse3",       "sse4.1",       "sse4.2",       "sse4a",
+    "ssse3",     "vpclmulqdq",   "x86-64-v2",   "x86-64-v3",  "x86-64-v4"};
+
+/** The prefix of x86-64's levels among CPU_NAMES, which follow its features. */
+constexpr std::string_view CPU_LEVEL_PREFIX = "x86-64-v";
+
+/** The error for `[[cpu]]` without arguments, or with one that is not a string (spec 7.18). */
+constexpr const char *CPU_ARGS_ERROR = "'[[cpu]]' takes one string per instruction set, the widest first, as in "
+                                       "'[[cpu(\"avx512f,avx512vl\", \"avx2\")]]' (spec 7.18)";
+
+/** The error for a name `[[cpu]]` does not know, which lists those it knows (spec 7.18). */
+std::string unknown_cpu_name(const std::string &name) {
+    std::string features;
+
+    for (std::string_view known : CPU_NAMES) {
+        features += known.starts_with(CPU_LEVEL_PREFIX) ? "" : std::string(known) + ", ";
+    }
+
+    return "unknown instruction set '" + name + "' in '[[cpu]]': Cove knows x86-64's " + features +
+           "and the levels x86-64-v2, x86-64-v3 and x86-64-v4 (spec 7.18)";
+}
+
+/**
+ * Read `arg`, one argument of `[[cpu]]` as written, a quoted set such as `"bmi2,avx2"`, into `set`: its names sorted,
+ * each once, joined by `,` (spec 7.18).
+ *
+ * @returns what is wrong with the argument, or empty.
+ */
+std::string read_cpu_set(std::string_view arg, std::string &set) {
+    if (arg.size() < 2 || !arg.starts_with('"') || !arg.ends_with('"')) {
+        return CPU_ARGS_ERROR;
+    }
+
+    std::string_view written = arg.substr(1, arg.size() - 2);
+    std::vector<std::string> names;
+
+    // std::views::split gives no part at all for an empty string.
+    if (written.empty()) {
+        return unknown_cpu_name("");
+    }
+
+    for (auto part : std::views::split(written, ',')) {
+        names.emplace_back(part.begin(), part.end());
+
+        if (std::ranges::find(CPU_NAMES, names.back()) == CPU_NAMES.end()) {
+            return unknown_cpu_name(names.back());
+        }
+    }
+
+    std::ranges::sort(names);
+    names.erase(std::ranges::unique(names).begin(), names.end());
+
+    if (std::ranges::count_if(names, [](const std::string &name) { return name.starts_with(CPU_LEVEL_PREFIX); }) > 1) {
+        return "a '[[cpu]]' set names at most one level, but \"" + std::string(written) + "\" names two (spec 7.18)";
+    }
+
+    for (const std::string &name : names) {
+        set += (set.empty() ? "" : ",") + name;
+    }
+
+    return "";
+}
+
 } // namespace
 
 DeclGroup *Parser::parse_top_level_item() {
@@ -195,8 +269,10 @@ DeclGroup *Parser::parse_top_level_item() {
     }
 
     reject_unsupported_keyword();
+    DeclGroup *group = parse_declaration(DeclContext::TopLevel, true);
+    read_cpu_sets(*group, DeclContext::TopLevel);
 
-    return parse_declaration(DeclContext::TopLevel, true);
+    return group;
 }
 
 /**
@@ -472,6 +548,56 @@ Decl *Parser::parse_init_declarator(DeclGroup *group, DeclContext ctx) {
 }
 
 /**
+ * Read the `[[cpu]]` among the specifiers of `group`, a declaration at file scope or in an impl, into its function's
+ * cpu_sets, reporting a declaration it cannot mark, a second `[[cpu]]` and an argument that is not a set it knows;
+ * cpu_sets stays empty after any problem (spec 7.18).
+ */
+void Parser::read_cpu_sets(DeclGroup &group, DeclContext ctx) {
+    const Attribute *attr = find_attribute(group.attrs, "cpu");
+
+    if (attr == nullptr) {
+        return;
+    }
+
+    Decl *decl = group.decls.size() == 1 ? group.decls.front() : nullptr;
+    bool function = decl != nullptr && decl->is_function() && decl->has_body;
+    bool twice = std::ranges::count(group.attrs, "cpu", &Attribute::spelling) > 1;
+    bool in_generic_impl = ctx == DeclContext::Impl && !_impl->type_params.empty();
+    bool generic = function && (!decl->type_params.empty() || in_generic_impl);
+    bool unnamed = function &&
+                   std::ranges::any_of(decl->type->params, [](const Param &p) { return p.name.name.empty(); });
+    std::string problem =
+        !function ? CPU_PLACE_ERROR
+        : twice   ? "'[[cpu]]' is written more than once: list every set in one, the widest first, as in "
+                    "'[[cpu(\"avx512f\", \"avx2\")]]' (spec 7.18)"
+        : generic ? "'[[cpu]]' cannot mark a generic function, whose copies are made per type: mark a function that "
+                    "calls it (spec 7.18)"
+        : decl->type->variadic || decl->has_va_param()
+            ? "'[[cpu]]' cannot mark a function with a variable number of arguments, which its chooser cannot pass on "
+              "(spec 7.18)"
+        : unnamed ? "'[[cpu]]' needs every parameter named, as its chooser passes each on to a copy (spec 7.18)"
+        : attr->args.empty() ? CPU_ARGS_ERROR
+                             : "";
+    std::vector<std::string> sets;
+
+    for (size_t i = 0; i < attr->args.size() && problem.empty(); i++) {
+        problem = read_cpu_set(attr->args[i], sets.emplace_back());
+
+        if (problem.empty() && std::ranges::find(sets.begin(), sets.end() - 1, sets.back()) != sets.end() - 1) {
+            problem = "'[[cpu]]' lists the set \"" + sets.back() + "\" twice (spec 7.18)";
+        }
+    }
+
+    if (!problem.empty()) {
+        error(attr->loc, problem);
+
+        return;
+    }
+
+    decl->cpu_sets = std::move(sets);
+}
+
+/**
  * Reject a generic declaration that is not a generic function definition at file scope or in an impl, or a declaration
  * in a trait, a function of a generic impl, which is generic too, that a copy cannot be made of, and a function's own
  * type parameter named like one of its impl's (spec 8.1, 8.6, 8.7).
@@ -705,6 +831,11 @@ DeclGroup *Parser::parse_impl_or_trait_function(DeclContext ctx) {
     StatementStart start(_statement_start, _pos);
     bool in_impl = ctx == DeclContext::Impl;
     DeclGroup *group = parse_declaration(ctx, true);
+
+    if (in_impl) {
+        read_cpu_sets(*group, ctx);
+    }
+
     bool one_function = group->kind == GroupKind::Declarations && group->decls.size() == 1 &&
                         group->decls[0]->is_function() && !group->decls[0]->has_init;
 
@@ -828,10 +959,14 @@ void Parser::parse_decl_specifiers(DeclGroup &spec, DeclContext ctx, bool force_
         uint8_t qual = qualifier_bit(peek());
 
         if (at_attribute_start()) {
-            // `[[exact]]` comes before a parameter's type, ahead of its other specifiers (spec 7.13).
+            // `[[exact]]` comes before a parameter's type, ahead of its other specifiers (spec 7.13), and `[[cpu]]`
+            // among a file-scope or impl declaration's (spec 7.18).
             bool first = specifiers == 0 && explicit_type == nullptr && quals == 0 && spec.storage == 0;
-            append(spec.attrs, parse_attributes(ctx == DeclContext::Param && first ? AttributePlace::Parameter
-                                                                                    : AttributePlace::Other));
+            bool declaration = ctx == DeclContext::TopLevel || ctx == DeclContext::Impl;
+            AttributePlace place = ctx == DeclContext::Param && first ? AttributePlace::Parameter
+                                   : declaration                      ? AttributePlace::Declaration
+                                                                      : AttributePlace::Other;
+            append(spec.attrs, parse_attributes(place));
         } else if (parse_storage_or_function_specifier(spec)) {
             continue;
         } else if (qual != 0 && !(at("atomic") && at("(", 1))) {

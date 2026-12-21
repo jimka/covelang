@@ -504,6 +504,12 @@ struct Decl {
     bool forced_copy = false;
 
     /**
+     * Parser, for a function definition marked `[[cpu]]`: its instruction sets in the order written, each its names
+     * sorted and joined by `,`, as `avx2,bmi2`; empty for any other declaration (spec 7.18).
+     */
+    std::vector<std::string> cpu_sets;
+
+    /**
      * Type checking, for a function definition: true if it returns void, so a wrapper of its va_list variant returns
      * nothing (spec 7.6).
      */
