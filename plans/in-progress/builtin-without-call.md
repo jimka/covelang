@@ -244,3 +244,9 @@ The columns were counted on this text. Before the change, `cove emit main.cove` 
 [^message]: clang says "directly called", which reads as if parentheses were not allowed, though clang allows them. Cove's text names the builtin, as Cove's other messages name the name, and matches the trait error's "must be called".
 
 [^std-clean]: `grep -rnE --include=*.cove "\b__(builtin|atomic|sync)_[a-z_0-9]+\b *[^ (a-z_0-9]" lib tests` finds only comments and `__builtin_va_list`, a type clang declares, which the C-name question answers `Known`.
+
+## Implementation Notes
+
+- Step 7's plan-choice bullet cites the plan as `plans/implemented/builtin-without-call.md`, not `plans/builtin-without-call.md`, as the plan ends there and the area's other bullets cite implemented plans by that path.
+- The manual VS Code step was checked through the index the extension reads, not in the editor: `cove check --index` of the test's `main.cove` prints the five errors at the names and still writes the `worddoc` line of `__builtin_trap`, the builtin's hover text, with `word` lines at each use, the erroneous ones included.
+- Follow-ups the user asked for after the run (2026-12-21): the test calls `CALL(value + __builtin_trap)`, which stays unreported as `_macro_argument` holds, and `CALL(handler_of(__builtin_trap))`, which is reported as [^macro-argument] says; spec 2.4, `ARCHITECTURE.md` and the area's bullets now name that exception, and spec 2.4's "A name it does not know" names libclang, as the builtin sentences before it made "it" unclear.
