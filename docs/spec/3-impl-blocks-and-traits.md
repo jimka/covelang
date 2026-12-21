@@ -56,9 +56,41 @@ int n = c.get();               // Counter__get(&c)
 `trait Tr { <function declarations> }` declares a set of required methods and static functions.
 
 - `impl Tr for T { ... }` must define every function the trait declares, with matching signatures (`Self` replaced by `T`) and constness, and nothing else. Each impl function also marks the same parameters `[[exact]]` as the trait's declaration (7.13).
-- Each type may implement a given trait at most once in the whole program.
-- A trait function may have type parameters of its own, `U apply<U>(U (*f)(int));`; the impl's function must have as many, with the same bounds at each position (8.7).
+- Each type may implement a given trait at most once in the whole program, whatever the trait's type arguments.
+- A trait function may have type parameters of its own, `U apply<U>(U (*f)(int));`; the impl's function must have as many, with the same bounds at each position (8.7). They may not be named like one of the trait's type parameters.
 - Traits are checked at compile time only, and also serve as bounds on type parameters (8.7). v0 has no default method bodies or trait objects.
+
+**Type parameters.** `trait Tr<T, U> { … }` declares type parameters after the trait's name, type names in its function declarations, so that one trait can name a type that differs between its impls, such as a matrix's element type:
+
+```cove
+trait Matrix<T> {
+    T determinant() const;
+}
+
+typedef float<2,2> Mat2f;
+typedef double<2,2> Mat2d;
+
+impl Matrix<float> for Mat2f {
+    float determinant() const {
+        Mat2f m = *self;
+
+        return m[0].x * m[1].y - m[1].x * m[0].y;
+    }
+}
+
+impl Matrix<double> for Mat2d {
+    double determinant() const {
+        Mat2d m = *self;
+
+        return m[0].x * m[1].y - m[1].x * m[0].y;
+    }
+}
+```
+
+- `impl Tr<A, B> for T` gives one type argument per parameter, any that 8.3 allows, a generic impl's own parameters included: `impl<T> Holder<T> for Stack<T>`. The impl's functions match the trait's declarations with the arguments in place of the parameters, as with `Self`. An impl that gives another number is an error at the trait's name, `'Matrix' takes 1 type argument, but 0 were given (spec 8.3)`, as is one that gives arguments to a trait without parameters, `'Show' is not generic, so it takes no type arguments (spec 8.3)`.
+- Since a type implements a trait once, `impl Matrix<double> for Mat2f` beside `impl Matrix<float> for Mat2f` is the error of implementing it twice, and a type's trait arguments are a function of the type, which inference reads (8.3).
+- The parameters may have bounds, `trait Ordered<T: ops::Ord>`, checked at each impl head and at each bound that names the trait (8.7). They take no defaults (8.2).
+- A bound names the trait with its arguments, `X: Matrix<float>` (8.7). Symbol names do not spell them, and calls need not: `m.determinant()` and `Matrix::determinant(&m)` find the type's one impl (3.4, 3.6). `Matrix<double>::determinant(&m)` states them, as many as the trait's parameters, and they must be the impl's: on a `Mat2f` it is the error `'float<2,2>' implements 'Matrix<float>', not 'Matrix<double>' (spec 3.4)`. `T::Tr::f` takes no trait arguments, since `T` picks the impl.
 
 ## 3.4 Calls
 
@@ -78,6 +110,7 @@ Qualified forms:
 | `T::f(args)` | Static function `f` of `T`, inherent first, then traits |
 | `T::Tr::f(args)` | Static function `f` from trait `Tr`'s impl for `T` |
 | `Tr::m(p, args)` | Method `m` from trait `Tr`'s impl for the type `p` points to, with `p` passed as `self` |
+| `Tr<A>::m(p, args)` | The same, where that impl gives `Tr` the arguments `A` (3.3) |
 
 When a module is bound as `T` or `Tr` in the file, the module wins (2.5): `T::f` names the module's `f`. `T` may be a typedef, Cove's or a header's, of any type an impl can be on (3.7, 3.8), whatever its qualifiers, also through a module (`m::Index::zero`): `T::f` and `T::Tr::f` then name the static functions of the impls on the type it names, however their heads name that type. With `typedef float<4,4> Mat4;` and `impl float<4,4> { static Mat4 identity() … }` in module `geo`, `Mat4::identity()` is `geo__float_x4x4__identity()`. Typedefs are transparent, so every typedef of one type names the same functions: on LP64, `size_t` and `uint64_t` are both `unsigned long`, and `uint64_t::make()` calls `impl size_t`'s `make`, as `x.make()` would find it for a `uint64_t x`. A type written without a typedef is no name: `int::zero()` and `float<4,4>::identity()` are syntax errors. A typedef whose type has no such static function is an error: `'size_t' has no static function named 'make'`. A typedef takes no type arguments (8.3). A typedef of an instance of a generic struct passes the instance's type arguments, defaults filled in, as `Self` passes its impl's (8.6): with `typedef Box<int> IntBox;`, `IntBox::make(1)` calls `Box<int>::make(1)` of `impl<T> Box<T>`, and `IntBox::zero()` the `zero` of `impl Box<int>`, which hides a generic `zero` (8.6). A first segment that names another C name is an error that says so. A method defined in both an inherent impl and a trait impl resolves to the inherent one; the trait version is reachable through `Tr::m`. A method defined by two trait impls for one type must be called in qualified form. A method with the same name as one of its struct's own fields, composed fields included, is an error. A method may share its name with a promoted field, which it then shadows (5.2).
 
@@ -109,7 +142,7 @@ Impls may appear in modules other than the one declaring the type.
 | `m` in `impl S<A>` or `impl Tr for S<A>`, an impl on one instance (8.6) | `<impl module>__<instance>__m` or `<impl module>__<instance>__<path of Tr>__m` |
 | Instance of generic struct `S` in module `a::b` (8.5) | `a__b__S__<arguments>` |
 
-For example, `new` in `impl Request` in module `net::http` becomes `net__http__Request__new`, and `write` in `impl io::Writer for Request` becomes `net__http__Request__io__Writer__write`. Struct tags in the generated C use the same names. Examples elsewhere in this spec omit the module path for brevity. `main` is never mangled, except outside a test file in a test build (7.8).
+For example, `new` in `impl Request` in module `net::http` becomes `net__http__Request__new`, and `write` in `impl io::Writer for Request` becomes `net__http__Request__io__Writer__write`. A trait's type arguments are not spelled (3.3), since a type implements a trait once. Struct tags in the generated C use the same names. Examples elsewhere in this spec omit the module path for brevity. `main` is never mangled, except outside a test file in a test build (7.8).
 
 A name declared in Cove may not contain `__`, so mangled symbols cannot collide with user code. The rare remaining collisions, such as identifiers with leading or trailing underscores joining into the same string, are detected by a whole-program check and reported as errors. It covers every C name the generated C defines at file scope: the symbols, the results struct of each function with several results (7.4), and the copies and instances of generics (8.5), and the tag a struct, union or enum without one takes from its typedef (7.4), tags apart from other names, as C keeps them apart. So `Box<int *>` and `Box<struct int_ptr>`, with `int_ptr` a C struct, which both print `main__Box__int_ptr`, are an error, `the C symbol name 'main__Box__int_ptr' of the instance 'struct Box<struct int_ptr>' collides with the instance 'struct Box<int *>' in module 'main'`, and so are a function `f` of module `a` with several results and a struct `ret` of module `a::f`, which both print `a__f__ret`; `struct [[export("shape")]] Circle` beside `[[export("shape")]] typedef struct { int side; } Square;`, which both print the tag `shape`, are an error; `struct [[export("thing")]] Thing` beside `[[export("thing")]] int thing;` is not.
 

@@ -49,10 +49,10 @@ Type parameters may have trait bounds (8.7), and operator traits give a bounded 
 - Impls on a generic struct, for every instance or for one, are described in 8.6.
 - **Defaults:** `= type` after a type parameter, and after its bounds, gives it a default, which a use that leaves the parameter out takes: with `struct Pool<T, I: Index = uint32_t>`, `Pool<int>` is `Pool<int, uint32_t>`. A generic function's own type parameters take defaults by the same rules (8.1).
 
-    - Only a struct's type parameters, and a function's own where the function is declared at file scope or in an inherent impl, generic or not, take defaults. An impl's, and those of a function declared in a trait or defined in a trait impl, take none (8.6, 8.7).
+    - Only a struct's type parameters, and a function's own where the function is declared at file scope or in an inherent impl, generic or not, take defaults. An impl's, a trait's, and those of a function declared in a trait or defined in a trait impl, take none (3.3, 8.6, 8.7).
     - The first type parameter takes none, so a generic is still named, and a generic function still called, with at least one type argument (8.3). After a parameter with a default, every later one has one.
     - A default is a type an impl on one instance can name (8.6): a built-in type other than a bit-precise one (7.10), a struct, union or enum, an instance, a pointer to any of these, a Cove typedef of one or a C typedef of any type, qualifiers allowed. A `struct`, `union` or `enum` it spells by its tag is a Cove type the file sees by that name or a tag a C file or header declares, not the incomplete tag such a spelling declares elsewhere (2.4). It is read in its generic's module, once, whatever module uses it. It names no type parameter, its own generic's or an enclosing impl's, nor `Self`, and does not lead back to itself, directly or through other defaults and typedefs. A default that takes another default in error is an error too.
-    - A default must be a usable type argument (8.3) and satisfy its parameter's bounds (8.7). Both are checked at the declaration, and the bounds again at each use that takes the default, as for any type argument.
+    - A default must be a usable type argument (8.3) and satisfy its parameter's bounds (8.7). Both are checked at the declaration, and the bounds again at each use that takes the default, as for any type argument. At the declaration, the other type parameters a bound names stand for themselves, so the default must satisfy the bound whatever they are: `struct Grid<T, X: Holder<T> = Stack<int>>`, with `impl<T> Holder<T> for Stack<T>`, is an error at `X`, `'struct Stack<int>' does not satisfy the bound 'Holder<T>' of type parameter 'X' of 'Grid': it implements 'Holder<int>' (spec 8.7)`.
 
     | Declaration | Result |
     | --- | --- |
@@ -61,8 +61,9 @@ Type parameters may have trait bounds (8.7), and operator traits give a bounded 
     | `T id<T, U = int>(T x)`, at file scope or in `impl Store` or `impl<T> Box<T>` | accepted |
     | `struct Pair<A, B = int, C>` | an error: `C` needs a default |
     | `struct Box<T = int>`, `T make<T = int>()` | an error: the first parameter takes no default |
-    | `impl<T, I = int> Pool<T, I>`, `int m<U, V = int>() const;` in a trait or a trait impl | an error: only a struct's or such a function's parameters take a default |
+    | `impl<T, I = int> Pool<T, I>`, `trait Tr<T, U = int>`, `int m<U, V = int>() const;` in a trait or a trait impl | an error: only a struct's or such a function's parameters take a default |
     | `struct Own<T, U = T *>`, `void g<T, U = T *>()` | an error: names a type parameter |
+    | `struct Grid<T, X: Holder<T> = Stack<int>>` | an error: `Stack<int>` implements `Holder<int>`, not `Holder<T>` for every `T` |
     | `int f<U, V = Self *>()` in `impl Pool<int>` | an error: names `Self` |
     | `struct Loop<T, U = Loop<int> *>`, or `struct A<T, U = B<int> *>` beside `struct B<T, V = A<int> *>` | an error: leads back to itself, at each default of the cycle |
     | `struct Odd<T, U = typeof(1)>`, `struct Fn<T, U = int (*)(int)>` | an error: not a type an impl on one instance can name |
@@ -76,7 +77,7 @@ A generic is named with its type arguments, as many as it has parameters, or few
 
 - The defaults fill the arguments a use leaves out. With `struct Pool<T, I = uint32_t>`, `Pool<int>` and `Pool<int, uint32_t>` are one type, which messages and the editor print with every argument, `Pool<int, unsigned int>`; with `size_t width<T, I = uint32_t>()`, `width<char>()` and `width<char, uint32_t>()` call one copy.
 
-- After a type name, `<` always starts type arguments, since `<` cannot follow a type name in C. After a name in an expression, it starts them only when the name denotes a generic function and no local declaration hides it: with `int max = 1;` in scope, `max < n` compares.
+- After a type name, `<` always starts type arguments, since `<` cannot follow a type name in C. After a name in an expression, it starts them only when the name denotes a generic function or a trait, and no local declaration hides it: with `int max = 1;` in scope, `max < n` compares. A trait's arguments come before the `::` of a call through it, `Matrix<float>::determinant(&m)` (3.3, 3.4).
 - A `>>` that ends two lists of type arguments closes both: `Stack<Stack<int>>`. Elsewhere `>>` is a shift.
 - Typedefs are transparent: `Stack<size_t>` and `Stack<unsigned long>` are one type where `size_t` is `unsigned long`, and so are `Stack<Index>` and `Stack<int>` with `typedef int Index;`. Qualifiers count: `Stack<const int>` and `Stack<int>` are different types.
 - A type argument may be any type that any module can spell and a copy can hold by value:
@@ -107,7 +108,18 @@ A generic is named with its type arguments, as many as it has parameters, or few
     | `int (*)(const T *, const T *)` | `by_age`, an `int (const Person *, const Person *)` | `T = Person` |
     | `T *` | `5` | nothing |
 
-- **Constants decide last:** a constant argument decides a type parameter only where no other argument does, then by its own C type. A constant argument is, after parentheses and unary `+` and `-`, a literal (integer, floating, character, string, `true`, `false`, `nullptr`), or a constant Cove evaluates (7.13): an enumerator, a `constexpr` object, a macro with a value, and arithmetic and casts over them.
+- **Bounds:** after the arguments that are no constants and before the constants, each type parameter they decided gives, for each of its bounds `Tr<A…>`, the type arguments with which its type implements `Tr` (3.3), those of its impl or, for a type parameter, of its bound naming `Tr`. They are matched with `A…` as an argument's type is matched with its parameter's, until no more parameters are decided. A bound fills only the parameters still open: it never changes one decided already, nor clashes with it, and a bound the decided types then fail is reported as such (8.7), once, rather than as a clash between two arguments. With `trait Matrix<T> { T determinant() const; }` and `impl Matrix<double> for Mat3d`:
+
+    | Call | Gives |
+    | --- | --- |
+    | `total(&m)`, `Mat3d m`, `T total<X: Matrix<T>, T>(const X *m)` | `X = double<3,3>` from argument 1, then `T = double` from its impl |
+    | `scaled(&m, 2)`, `T scaled<X: Matrix<T>, T>(const X *m, T k)` | `T = double` from the impl; the constant 2, like `2.0f`, must then keep its value in `double` |
+    | `scaled(&m, k)`, `float k` | `T = float` from argument 2; then the bound error `'double<3,3>' does not satisfy the bound 'Matrix<float>' of type parameter 'X' of 'scaled': it implements 'Matrix<double>' (spec 8.7)` |
+    | `both(&a, &m)`, `Mat2f a`, `T both<X: Matrix<T>, Y: Matrix<T>, T>(const X *a, const Y *b)` | `T = float` from `X`'s impl; then the bound error for `Y`, which implements `Matrix<double>` |
+    | `same(&p)`, `T same<X: Pair<T, T>, T>`, `impl Pair<int, long> for Point` | `T = int`; then `'struct Point' does not satisfy the bound 'Pair<int, int>' … it implements 'Pair<int, long>'` |
+    | `total(m)` in `U outer<Y: Matrix<U>, U>(const Y *m)` | `X = Y`, then `T = U` from `Y`'s bound |
+
+- **Constants decide last:** a constant argument decides a type parameter only where no other argument and no bound does, then by its own C type. A constant argument is, after parentheses and unary `+` and `-`, a literal (integer, floating, character, string, `true`, `false`, `nullptr`), or a constant Cove evaluates (7.13): an enumerator, a `constexpr` object, a macro with a value, and arithmetic and casts over them.
 
     | Call | Gives |
     | --- | --- |
@@ -119,7 +131,7 @@ A generic is named with its type arguments, as many as it has parameters, or few
     | `same(s, "abc")`, `Str s`, `bool same<T>(T a, T b)` | `same<Str>`: `s` decides, and the literal converts to `Str` (7.7) |
 
 - **Defaults:** a type parameter no argument decides takes its default (8.2): `arena.ref(p)` with `Ref<T, I> ref<T, I: Index = uint32_t>(const T *p)` calls `ref<Item, uint32_t>` for an `Item *p`.
-- **The call:** an inferred call is the call with its type arguments written, with the same bounds (8.7), the same needs of its copies (8.4), the same copy and C name (8.5) and the same check and conversions of its arguments, with one rule more. A constant argument that decides no type parameter, where its parameter's type is a type parameter the other arguments decide, must keep its value in the type they chose, as the argument of an `[[exact]]` parameter must (7.13). So `max(u, -1)` with an `unsigned int u` is an error, while `max<unsigned int>(u, -1)` converts `-1` as C does. A constant for a parameter whose type only contains the type parameter, as `0` for `T *p`, converts as C does. The error is 7.13's, naming `its parameter`, followed by the type inferred, the argument it came from and the call to write:
+- **The call:** an inferred call is the call with its type arguments written, with the same bounds (8.7), the same needs of its copies (8.4), the same copy and C name (8.5) and the same check and conversions of its arguments, with one rule more. A constant argument that decides no type parameter, where its parameter's type is a type parameter the other arguments decide, must keep its value in the type they chose, as the argument of an `[[exact]]` parameter must (7.13). So `max(u, -1)` with an `unsigned int u` is an error, while `max<unsigned int>(u, -1)` converts `-1` as C does. A constant for a parameter whose type only contains the type parameter, as `0` for `T *p`, converts as C does. The error is 7.13's, naming `its parameter`, followed by the type inferred, where it came from and the call to write. It came from an argument, or, for a type parameter a bound decided, from the decided type, which the ending names with the parameter it is the type of and the arguments it implements the bound's trait with:
 
     ```text
     main.cove:9:24: error: argument 2 of 'max' is the constant -1, which its parameter of type 'unsigned int' does not hold exactly on every 64-bit target; 'T' of 'max' is 'unsigned int', from argument 1, so the constant must keep its value; write 'max<unsigned int>(…)' to convert it as C does (spec 7.13)
@@ -131,6 +143,8 @@ A generic is named with its type arguments, as many as it has parameters, or few
     | --- | --- | --- |
     | two arguments give one parameter different types, qualifiers counted | the second argument | `cannot infer type parameter 'T' of 'max': argument 1 gives 'int' and argument 2 gives 'long'; write the type arguments after its name, as in 'max<int>(…)' (spec 8.3)` |
     | no argument decides a parameter without a default | the function's name | `cannot infer type parameter 'T' of 'make': no argument decides it, and it has no default; write the type arguments after its name, as in 'make<int>(…)' (spec 8.3)` |
+    | no argument decides a parameter that a bound's arguments name, and the type of the bound's parameter does not implement the trait | the function's name | `cannot infer type parameter 'T' of 'total': no argument decides it, and 'struct P', the type of 'X', does not implement trait 'Matrix'; write the type arguments after its name, as in 'total<struct P, int>(…)' (spec 8.3)` |
+    | the same, and the type implements the trait with arguments the bound's do not match | the function's name | `cannot infer type parameter 'T' of 'pointed': no argument decides it, and 'struct Stack<int>', the type of 'S', implements 'Holder<int>', which does not match 'Holder<T *>'; write the type arguments after its name, as in 'pointed<struct Stack<int>, int>(…)' (spec 8.3)` |
     | the type found cannot be a type argument | the argument that gave it | `cannot infer type parameter 'T' of 'first': argument 1 gives 'int[4]', which cannot be a type argument: an array type cannot be copied; write the type arguments after its name, as in 'first<int>(…)' (spec 8.3)` |
 
     A named argument is spelled `argument '.value'`. So `show()`, with `void show<T>(const T *p = nullptr)`, is the second error, since a parameter left out decides nothing, and a `?:` of two arrays, which is a pointer, decides nothing for a `Slice<…>` parameter.
@@ -281,7 +295,7 @@ Stack<double> h = s.map<double>(half);
     - In an inherent impl, a function's own parameters may have defaults (8.1), which a call that stops before them takes: with `Ref<T, I> ref<T, I: Index = uint32_t>(const T *p) const` in `impl Store`, `s.ref<int>(p)` is `s.ref<int, uint32_t>(p)`.
     - A function that hides a generic impl's (**Hiding** below) gives its own parameters the hidden one's defaults, so that a call such as `x.f<int>()` fills in the same type inside the generic's copies and outside them.
 
-- **Hiding:** an instance's own impl of a trait wins over the trait impl for every instance, for that instance, in member calls, `Tr::m(p)`, bounds and operators alike: with `impl<T: Show> Show for Stack<T>` and `impl Show for Stack<int>`, `Stack<int>` uses its own impl, and needs nothing of `int`, while every other instance uses the generic one. A function of an impl on one instance hides the generic impl's inherent function of the same name for that instance, in every module and inside the generic's copies too, which call the instance's function wherever they are printed. Every other instance uses the generic one. The hiding function must have the hidden one's signature: the same static-ness, the same number of type parameters of its own, and the generic function's type with the instance's arguments in place of the impl's parameters, since a generic body that calls it was checked against the generic one. In a test build a test file's function may not hide one of a module under test (7.8). Code that does not import the hiding impl's module gets the error and hint of 3.5, not the generic function. With `impl<T> Stack<T> { void push(T x); }` in module `box`:
+- **Hiding:** an instance's own impl of a trait wins over the trait impl for every instance, for that instance, in member calls, `Tr::m(p)`, bounds and operators alike: with `impl<T: Show> Show for Stack<T>` and `impl Show for Stack<int>`, `Stack<int>` uses its own impl, and needs nothing of `int`, while every other instance uses the generic one. A function of an impl on one instance hides the generic impl's inherent function of the same name for that instance, in every module and inside the generic's copies too, which call the instance's function wherever they are printed. Every other instance uses the generic one. An instance's own impl of a trait gives the trait the arguments the generic impl gives that instance (3.3), since generic code was checked against them: beside `impl<T> Measure<T> for Stack<T>`, `impl Measure<int> for Stack<char>` is an error, `'struct Stack<char>' implements 'Measure<int>', but the generic impl it replaces gives 'Measure<char>' (spec 8.6)`. The hiding function must have the hidden one's signature: the same static-ness, the same number of type parameters of its own, and the generic function's type with the instance's arguments in place of the impl's parameters, since a generic body that calls it was checked against the generic one. In a test build a test file's function may not hide one of a module under test (7.8). Code that does not import the hiding impl's module gets the error and hint of 3.5, not the generic function. With `impl<T> Stack<T> { void push(T x); }` in module `box`:
 
     | Impls | `c.push('x')` on a `Stack<char>` | `s.push(1)` on a `Stack<int>` |
     | --- | --- | --- |
@@ -336,27 +350,32 @@ trait Mapper {
 }
 ```
 
-A bound names a trait (3.3), possibly through its module; anything else is an error.
+A bound names a trait (3.3), possibly through its module; anything else is an error. A bound on a trait with type parameters gives it its type arguments, as many as it has parameters, `X: Matrix<float>`, and a bound on one without gives none: `X: Matrix` is an error at the trait's name, `'Matrix' takes 1 type argument, but 0 were given (spec 8.3)`. A type parameter names a trait in at most one bound, since a type implements a trait once: `X: Matrix<float> + Matrix<double>` is an error, `type parameter 'X' names trait 'Matrix' in two bounds (spec 8.7)`. Its arguments are any type arguments (8.3), and may name any type parameter of the list, before or after it: `T total<X: Matrix<T>, T>(const X *m)`. They are checked against the trait's bounds where the bound is written: with `trait Ordered<T: ops::Ord>`, `X: Ordered<T>` needs `T: ops::Ord`.
 
 **Satisfaction.** A type satisfies a bound if:
 
-- it is a type parameter that has the same bound;
+- it is a type parameter that has the same bound, with the same type arguments;
 - the bound is an operator trait the type satisfies as C defines its operators (8.8); or
-- an impl of the trait applies to it, anywhere in the program: the type's own, or for an instance with none of its own the trait impl for every instance (8.6), when the instance's arguments satisfy that impl's bounds.
+- an impl of the trait applies to it, anywhere in the program, with the bound's type arguments: the type's own, or for an instance with none of its own the trait impl for every instance (8.6), when the instance's arguments satisfy that impl's bounds, its arguments then read with the instance's arguments put in.
 
-`Point` has `impl ops::Ord for Point` and `impl Show for Point`, `Vec2` has no impls, and `Stack<T>` has `impl<T: ops::Eq> ops::Eq for Stack<T>`:
+`Point` has `impl ops::Ord for Point` and `impl Show for Point`, `Vec2` has no impls, `Stack<T>` has `impl<T: ops::Eq> ops::Eq for Stack<T>`, and `Mat2f` has `impl Matrix<float> for Mat2f`:
 
-| Type argument | `ops::Eq` | `ops::Ord` | `ops::Add` | `Show` |
-| --- | --- | --- | --- | --- |
-| `int`, `const int`, `double` | yes | yes | yes | no |
-| `enum Color` | yes | yes | no | no |
-| `const char *` | yes | yes | no | no |
-| `int (*)(int)` | yes | no | no | no |
-| `Point` | no | yes | no | yes |
-| `Vec2` | no | no | no | no |
-| `Stack<int>` | yes, `int` is `Eq` | no | no | no |
-| `Stack<Vec2>` | no, `Vec2` is not `Eq` | no | no | no |
-| `T: ops::Ord` | no | yes | no | no |
+| Type argument | `ops::Eq` | `ops::Ord` | `ops::Add` | `Show` | `Matrix<float>` |
+| --- | --- | --- | --- | --- | --- |
+| `int`, `const int`, `double` | yes | yes | yes | no | no |
+| `enum Color` | yes | yes | no | no | no |
+| `const char *` | yes | yes | no | no | no |
+| `int (*)(int)` | yes | no | no | no | no |
+| `Point` | no | yes | no | yes | no |
+| `Vec2` | no | no | no | no | no |
+| `Stack<int>` | yes, `int` is `Eq` | no | no | no | no |
+| `Stack<Vec2>` | no, `Vec2` is not `Eq` | no | no | no | no |
+| `Mat2f` | no | no | no | no | yes |
+| `T: ops::Ord` | no | yes | no | no | no |
+| `X: Matrix<float>` | no | no | no | no | yes |
+| `X: Matrix<double>` | no | no | no | no | no: it implements `Matrix<double>` |
+
+A type that implements the trait with other arguments gets an error that names them: `'double<3,3>' does not satisfy the bound 'Matrix<float>' of type parameter 'X' of 'invertible': it implements 'Matrix<double>' (spec 8.7)`. With `impl<T> Holder<T> for Stack<T>`, `Stack<int>` satisfies `Holder<int>` and not `Holder<long>`.
 
 With `impl<T: Show> Show for Stack<T>`, `Stack<Point>` satisfies `Show` and `Stack<int>` does not; adding `impl Show for Stack<int>` makes it satisfy `Show` through its own impl, whatever the generic impl needs of `int`.
 
@@ -368,12 +387,15 @@ With `impl<T: Show> Show for Stack<T>`, `Stack<Point>` satisfies `Show` and `Sta
 | `Sorted<Vec2> s;`, `Sorted<T> *p` in a generic | the struct's parameters |
 | `s.largest()`, `s.map<U>(f)`, `p.apply<double>(f)`, `Mapper::apply<double>(&p, f)` | the impl's parameters with the receiver's arguments, then the function's own |
 | `impl<T> Sorted<T>`, `impl Sorted<int>`, `impl Sorted<int> *`, `impl Box<Sorted<int>>` | the struct's parameters, once at the impl head, for every instance it names |
+| `impl Ordered<int> for Item`, `X: Ordered<T>` | the trait's parameters, at the impl head or the bound (3.3) |
+
+A bound's type arguments that name type parameters name the arguments given for them where the bound is checked: with `struct Grid<T, X: Holder<T> = Stack<int>>`, `Grid<int>` is accepted and `Grid<long>` is an error, `'struct Stack<int>' does not satisfy the bound 'Holder<long>' of type parameter 'X' of 'Grid': it implements 'Holder<int>' (spec 8.7)`. Every impl head's and bound's arguments are read before any bound is checked, so a check that needs the arguments it checks gets its exact answer: with `struct Box<T: Tr<int>>` and `struct Xs`, `impl Tr<Box<Xs>> for Xs` is an error at `Box<Xs>`, `'struct Xs' does not satisfy the bound 'Tr<int>' of type parameter 'T' of 'Box': it implements 'Tr<struct Box<struct Xs>>' (spec 8.7)`.
 
 A struct's bounds are repeated by whatever names it with a type parameter: `void f<T>(Sorted<T> *p)` is an error, `void f<T: ops::Ord>(Sorted<T> *p)` is not, and `impl<T> Sorted<T>` is reported once at its head, not again at `Self` inside it. A body is checked once against its bounds, never per copy.
 
-**Calling a bound's methods.** With `T a` and `const T *p`, `a.m(args)` and `p.m(args)` call method `m` of the bound that declares it; exactly one of `T`'s bounds must declare `m`. On `p`, `m` must be const (3.4). Its type is the trait's declaration with `Self` as `T`; type arguments of its own follow its name as for a method (8.6), `a.apply<double>(half)`, or are inferred from the call's arguments (8.3), `a.apply(half)`, and are checked against its bounds. `->` keeps its C meaning and cannot call it, a bound's static functions cannot be called yet, and an operator trait's methods are reached only through their operators, except `ops::Ord`'s `compare` (8.8). `Tr::m(p)` with `p` a pointer to a `T` is an error; `p.m()` calls the bound's method. A call's result must be used (6.1). A method that is not const, called on a `T`, needs an argument without qualifiers (8.4). In each copy the call calls the function of the impl for the copy's type, its inline copy (7.5), or its own copy for a generic function: with `T: show::Show`, `x.show()` in the copy for `Point` is `geo__Point__show__Show__show(&x)`.
+**Calling a bound's methods.** With `T a` and `const T *p`, `a.m(args)` and `p.m(args)` call method `m` of the bound that declares it; exactly one of `T`'s bounds must declare `m`. On `p`, `m` must be const (3.4). Its type is the trait's declaration with `Self` as `T` and the trait's type parameters as the bound's arguments, so with `X: Matrix<float>`, `m.determinant()` is a `float`; type arguments of its own follow its name as for a method (8.6), `a.apply<double>(half)`, or are inferred from the call's arguments (8.3), `a.apply(half)`, and are checked against its bounds. `->` keeps its C meaning and cannot call it, a bound's static functions cannot be called yet, and an operator trait's methods are reached only through their operators, except `ops::Ord`'s `compare` (8.8). `Tr::m(p)` with `p` a pointer to a `T` is an error; `p.m()` calls the bound's method. A call's result must be used (6.1). A method that is not const, called on a `T`, needs an argument without qualifiers (8.4). In each copy the call calls the function of the impl for the copy's type, its inline copy (7.5), or its own copy for a generic function: with `T: show::Show`, `x.show()` in the copy for `Point` is `geo__Point__show__Show__show(&x)`.
 
-**Trait functions with type parameters.** An impl's function must have as many type parameters as the trait's, with the same set of bounds at each position, and the trait's type once its parameters are read as the impl's. With `trait Mapper { U apply<U>(U (*f)(int)); }` and `trait Picker { U pick<U: ops::Ord>(U a, U b); }`:
+**Trait functions with type parameters.** An impl's function must have as many type parameters as the trait's, with the same set of bounds at each position, each bound with the same arguments once the trait's type parameters are read as the impl's arguments (3.3), and the trait's type once its parameters are read as the impl's. With `trait Mapper { U apply<U>(U (*f)(int)); }` and `trait Picker { U pick<U: ops::Ord>(U a, U b); }`:
 
 | Impl for `Point` | Result |
 | --- | --- |

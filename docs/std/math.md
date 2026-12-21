@@ -72,8 +72,9 @@ registers, and most `double` functions took 1.5 to 1.9 times as long as their `f
 
 ## Vectors
 
-`FloatVector` and `DoubleVector` are the traits that `Vec2f` to `Vec4f` and `Vec2d` to `Vec4d` implement, so a generic
-function can take any of them.
+`Vector<T>` is the trait that `Vec2f` to `Vec4f` implement as `Vector<float>` and `Vec2d` to `Vec4d` as
+`Vector<double>`, so a generic function can take any vector of one lane type, `<V: math::Vector<float>>`, or of either,
+`<V: math::Vector<T>, T>`, whose `T` a call reads from the vector's impl.
 
 | Method | Does |
 | --- | --- |
@@ -90,8 +91,9 @@ A caller with one or two angles uses a `Vec2f`, whose sine and cosine take one r
 
 ## Matrices
 
-`FloatMatrix` and `DoubleMatrix` give `Mat2f` to `Mat4f` and `Mat2d` to `Mat4d` their `transpose()`,
-`determinant()` and `inverse()`. The rest are functions of each type, called through it, such as `Mat4f::identity()` or
+`Matrix<T>` gives `Mat2f` to `Mat4f`, as `Matrix<float>`, and `Mat2d` to `Mat4d`, as `Matrix<double>`, their
+`transpose()`, `determinant()` and `inverse()`, so `<M: math::Matrix<T>, T>` takes a square matrix of either element
+type. The rest are functions of each type, called through it, such as `Mat4f::identity()` or
 `math::Mat4f::identity()`:
 
 | Function | Does |
