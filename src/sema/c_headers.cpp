@@ -3825,9 +3825,9 @@ void read_accesses(CXCursor probe, std::string &accesses) {
 
 /**
  * Read the probes of a question's parse into an answer (MacroAnswer), with libclang's first error in the question, and
- * the roles of the pieces of `roles` when it is not null (read_roles). The warning FALLS_OFF, matched by its fixed text
- * as read_roles matches libclang 20's, sets `falls_off` at any severity and is no error; ENUM_TOO_LARGE, matched
- * alike, is a problem as an error is.
+ * the first note libclang attaches to that error (MacroAnswer::note), and the roles of the pieces of `roles` when it
+ * is not null (read_roles). The warning FALLS_OFF, matched by its fixed text as read_roles matches libclang 20's, sets
+ * `falls_off` at any severity and is no error; ENUM_TOO_LARGE, matched alike, is a problem as an error is.
  */
 MacroAnswer HeaderReader::read_answer(CXTranslationUnit unit, const RoleProbe *roles) {
     MacroAnswer answer;
@@ -3853,6 +3853,10 @@ MacroAnswer HeaderReader::read_answer(CXTranslationUnit unit, const RoleProbe *r
 
         if (question && ((clang_getDiagnosticSeverity(diagnostic) >= CXDiagnostic_Error && text != FALLS_OFF) ||
                          text == ENUM_TOO_LARGE)) {
+            CXDiagnosticSet notes = clang_getChildDiagnostics(diagnostic);  // clang's notes on the error
+            CXDiagnostic note = answer.problem.empty() ? clang_getDiagnosticInSet(notes, 0) : nullptr;  // null for none
+            answer.note = note != nullptr ? take(clang_getDiagnosticSpelling(note)) : answer.note;
+            clang_disposeDiagnostic(note);
             answer.problem = answer.problem.empty() ? text : answer.problem;
             error_lines.insert(line);
         }
@@ -4028,8 +4032,8 @@ bool HeaderReader::kept_lines(const std::string &text, const std::vector<unsigne
  * An answer as save_answers writes it: its types (write_type), their tags by their index in the asking module's C
  * file's section (ContextRecord::tags), `tags`, or as `c<k>` for the `k`th of `cove_tags`, then `result <type> <value>
  * <declares_at_file_scope> <addressable> <null_pointer> <falls_off>`, a `declared <type> <kind> <uses> <name>` line per
- * name (uses_word), a `roles` line (role_word), an `accesses` line, `-` for none, a `references` line (uses_word) and a
- * `problem` line; "" for one whose types hold another tag, which only this run's parses know.
+ * name (uses_word), a `roles` line (role_word), an `accesses` line, `-` for none, a `references` line (uses_word), a
+ * `problem` line and a `note` line; "" for one whose types hold another tag, which only this run's parses know.
  */
 std::string HeaderReader::encoded(const MacroAnswer &answer, const std::vector<TagInfo *> &cove_tags,
                                   const std::vector<MetTag> &tags) {
@@ -4069,6 +4073,7 @@ std::string HeaderReader::encoded(const MacroAnswer &answer, const std::vector<T
     out << "effects " << (answer.effects ? std::to_string(static_cast<int>(*answer.effects)) : "-") << '\n';
     out << "references " << uses_word(answer.references) << '\n';
     out << "problem " << answer.problem << '\n';
+    out << "note " << answer.note << '\n';
 
     return kept ? out.str() : "";
 }
@@ -4126,6 +4131,9 @@ MacroAnswer HeaderReader::decoded(const std::string &text, const std::vector<Tag
         } else if (word == "problem") {
             in.skip();  // the space before the problem, which holds spaces
             answer.problem = in.line();
+        } else if (word == "note") {
+            in.skip();  // the space before the note, which holds spaces
+            answer.note = in.line();
         }
     }
 

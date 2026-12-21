@@ -138,7 +138,10 @@ void note_imported_declaration(const Module &module, const NamePath &path) {
     }
 }
 
-/** Report one Unknown finding by the C compiler's answer: not declared, or declared by C but given type arguments. */
+/**
+ * Report one Unknown finding by the C compiler's answer: not declared, with notes for a module that declares or exposes
+ * it and for the header of a C library function, or declared by C but given type arguments.
+ */
 void report_unknown(const Program &program, const Module &module, const NameFinding &finding, CAnswer answer,
                     const std::string &problem) {
     const NamePath &path = *finding.path;
@@ -154,6 +157,17 @@ void report_unknown(const Program &program, const Module &module, const NameFind
         if (const Module *exposing = exposing_module(program, module, name)) {
             note(path.loc(), "'" + name + "' is a C name that module '" + exposing->name + "' exposes: import it " +
                                  "(spec 2.2)");
+        }
+
+        auto header = program.c_library_headers.find(name);
+        auto names_header = [&](const CHeaderLine &line) { return line.import->header == header->second; };
+
+        // The header clang records for a C library function, unless a header line of the C file names it (spec 2.4).
+        if (header != program.c_library_headers.end() && !finding.as_type &&
+            std::ranges::none_of(module.c_file_lines, names_header)) {
+            note(path.loc(), "the C compiler knows '" + name + "' as a function of the C library that \"" +
+                                 header->second + "\" declares: write 'import c \"" + header->second +
+                                 "\";' (spec 2.4)");
         }
     } else if (!path.type_args.empty()) {
         error(path.loc(), "'" + name + "' is not generic, so it takes no type arguments (spec 8.3)");

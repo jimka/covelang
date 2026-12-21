@@ -378,6 +378,12 @@ struct Program {
     /** Why libclang could not answer those queries, or empty (probe_c_names). */
     std::string c_names_problem;
 
+    /**
+     * The header clang records for each asked name it knows as a C library function that the asking module's C file
+     * does not declare, by name, `string.h` for `memcpy` (probe_c_names), which the name's error names (spec 2.4).
+     */
+    std::unordered_map<std::string, std::string> c_library_headers;
+
     /** Whether `cove check --index` wrote the program's index; set by generate_c. */
     bool indexed = false;
 

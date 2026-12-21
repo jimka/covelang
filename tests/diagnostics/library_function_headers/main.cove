@@ -1,0 +1,13 @@
+// A C library function without its header is not declared, with a note naming the header to import, which clang
+// records for it; not where the name is used as a type, nor where a header line already names that header (spec 2.4).
+import c "ctype.h";
+
+memcpy held;
+
+int main() {
+    char copy[4];
+
+    memcpy(copy, "abc", 4);
+
+    return isalpha(copy[0]);
+}
