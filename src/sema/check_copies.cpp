@@ -11,6 +11,17 @@
 
 namespace cove {
 
+/** `args` as a type argument list, `<const int, long>`, or empty when there are none. */
+std::string spelled_args(const std::vector<const SemType *> &args) {
+    std::string text;
+
+    for (const SemType *arg : args) {
+        text += (text.empty() ? "<" : ", ") + describe_type(arg);
+    }
+
+    return text.empty() ? "" : text + ">";
+}
+
 namespace {
 
 /** True if `type` holds a type parameter anywhere. */
@@ -21,17 +32,6 @@ bool holds_param(const SemType *type) {
 /** True if `use` names its copy whatever the body around it is copied for: no type parameter in its arguments. */
 bool is_concrete(const CopyUse &use) {
     return std::ranges::none_of(use.args, holds_param) && (use.receiver == nullptr || !holds_param(use.receiver));
-}
-
-/** `args` as a type argument list, `<const int, long>`, or empty when there are none. */
-std::string spelled_args(const std::vector<const SemType *> &args) {
-    std::string text;
-
-    for (const SemType *arg : args) {
-        text += (text.empty() ? "<" : ", ") + describe_type(arg);
-    }
-
-    return text.empty() ? "" : text + ">";
 }
 
 /**

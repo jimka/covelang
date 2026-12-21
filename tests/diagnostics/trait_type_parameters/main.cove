@@ -1,0 +1,135 @@
+import std::ops;
+
+trait Matrix<T> {
+    T determinant() const;
+}
+
+typedef float<2,2> Mat2f;
+typedef double<3,3> Mat3d;
+
+struct Q { int x; }
+struct Point { int x; }
+struct Item { int n; }
+
+impl Matrix<float> for Mat2f { float determinant() const { return 1; } }
+impl Matrix<double> for Mat3d { double determinant() const { return 2; } }
+
+bool invertible<X: Matrix<float>>(const X *m) {
+    return m.determinant() != 0;
+}
+
+T total<X: Matrix<T>, T>(const X *m) {
+    int n = m.determinant();
+    (void)n;
+
+    return m.determinant();
+}
+
+T scaled<X: Matrix<T>, T>(const X *m, T k) {
+    (void)m;
+
+    return k;
+}
+
+struct Stack<T> { T items[4]; int count; }
+
+trait Holder<T> {
+    T first() const;
+}
+
+impl<T> Holder<T> for Stack<T> { T first() const { return self.items[0]; } }
+
+trait Ordered<T: ops::Ord> {
+    T key() const;
+}
+
+impl Ordered<Point> for Item { Point key() const { return (Point){ self.n }; } }
+
+T low<X: Ordered<T>, T>(const X *x) {
+    return x.key();
+}
+
+trait Picker<T> {
+    U pick<U: Holder<T>>(U a) const;
+}
+
+impl Picker<int> for Item { U pick<U: Holder<long>>(U a) const { return a; } }
+
+trait Chooser<T> {
+    U choose<U: Holder<T>>(U a) const;
+}
+
+impl Chooser<int> for Item { U choose<U: Holder<void>>(U a) const { return a; } }
+
+struct Grid<T, X: Holder<T> = Stack<int>> { X cells; }
+
+struct Box<T: Tr<int>> { T v; }
+
+trait Tr<T> {
+    int get() const;
+}
+
+struct Xs { int n; }
+
+impl Tr<Box<Xs>> for Xs { int get() const { return self.n; } }
+
+trait Pair<A, B> {
+    A one() const;
+}
+
+impl Pair<int, long> for Point { int one() const { return self.x; } }
+
+T both<X: Matrix<T>, Y: Matrix<T>, T>(const X *a, const Y *b) {
+    (void)b;
+
+    return a.determinant();
+}
+
+T same<X: Pair<T, T>, T>(const X *x) {
+    return x.one();
+}
+
+T pointed<S: Holder<T *>, T>(const S *s) {
+    return *s.first();
+}
+
+T plus<S: Holder<T>, T>(const S *s, T k) {
+    (void)s;
+
+    return k;
+}
+
+int added<X: Holder<int>>(const X *x) {
+    return plus(x, 2.5);
+}
+
+trait Measure<T> {
+    T size() const;
+}
+
+impl<T> Measure<T> for Stack<T> { T size() const { return self.items[0]; } }
+impl Measure<int> for Stack<char> { int size() const { return self.count; } }
+
+int main(void) {
+    Mat3d d = {};
+    float k = 2;
+    Q q = {};
+    Grid<int> g = {};
+    Grid<long, Stack<int>> h = {};
+    (void)invertible(&d);
+    (void)scaled(&d, 2.0f);
+    (void)scaled(&d, k);
+    (void)total(&q);
+    Mat2f a = {};
+    Point p = {};
+    (void)both(&a, &d);
+    (void)same(&p);
+    Stack<int> st = {};
+    (void)pointed(&st);
+    (void)plus(&st, 3.5);
+    (void)Matrix<double>::determinant(&a);
+    (void)g;
+    (void)h;
+
+    return 0;
+}

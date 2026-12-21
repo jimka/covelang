@@ -948,8 +948,11 @@ bool ModuleTypeOracle::macro_declares_at_file_scope(std::string_view module, std
            _reader.ask(_module, text + ";\n", {}).declares_at_file_scope;
 }
 
-bool ModuleTypeOracle::names_generic_function(std::string_view module, std::string_view name) const {
-    auto is_generic_function = [](const Symbol *sym) { return sym->kind == SymbolKind::Function && sym->is_generic(); };
+bool ModuleTypeOracle::names_generic(std::string_view module, std::string_view name) const {
+    // A trait's arguments, which resolution counts, may come before the `::` of its function (spec 3.4).
+    auto is_generic = [](const Symbol *sym) {
+        return (sym->kind == SymbolKind::Function && sym->is_generic()) || sym->kind == SymbolKind::Trait;
+    };
     std::string name_text(name);
 
     if (module.empty()) {
@@ -959,10 +962,10 @@ bool ModuleTypeOracle::names_generic_function(std::string_view module, std::stri
         // A name `*` imports make ambiguous that may be a generic function takes type arguments, so name resolution
         // reports it (spec 2.5).
         if (sym == nullptr && ambiguous != _module.scope.ambiguous_imports.end()) {
-            return std::ranges::any_of(ambiguous->second, is_generic_function);
+            return std::ranges::any_of(ambiguous->second, is_generic);
         }
 
-        return sym != nullptr && is_generic_function(sym);
+        return sym != nullptr && is_generic(sym);
     }
 
     auto binding = _module.scope.module_bindings.find(std::string(module));
@@ -975,7 +978,7 @@ bool ModuleTypeOracle::names_generic_function(std::string_view module, std::stri
 
     auto visible = [&](const Symbol *sym) { return !sym->is_static || _module.is_test_file; };
 
-    return std::ranges::any_of(found, [&](const Symbol *sym) { return visible(sym) && is_generic_function(sym); });
+    return std::ranges::any_of(found, [&](const Symbol *sym) { return visible(sym) && is_generic(sym); });
 }
 
 } // namespace cove

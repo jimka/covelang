@@ -415,6 +415,12 @@ private:
             }
         }
 
+        for (const TraitDecl &trait : _module->ast.all<TraitDecl>()) {
+            if (!trait.type_params.empty()) {
+                block(trait.loc, trait.end_loc, "generic");
+            }
+        }
+
         for (const Type &type : _module->ast.all<Type>()) {
             if (type.kind == TypeKind::Function && !defined.contains(&type)) {
                 block(type.loc, type.end_loc, "prototype");
@@ -620,7 +626,8 @@ private:
     /**
      * Give `sink` the members of `type` itself: the fields of a struct, union or instance; the methods it has
      * (functions_of), a generic's and a C tag declaration's included, with the instance's types; for a type parameter,
-     * the methods its bounds declare, with the parameter for `Self` (spec 8.7).
+     * the methods its bounds declare, with the parameter for `Self` and each bound's arguments for its trait's
+     * parameters (spec 8.7).
      */
     void own_members(const SemType *type, const MemberSink &sink) {
         TagInfo *tag = type->kind == SemKind::Tag && type->tag->kind != TagKind::Enum ? type->tag : nullptr;
@@ -645,12 +652,16 @@ private:
         }
     }
 
-    /** Give `sink` the methods of type parameter `type`'s bounds that a body may call, `type` for `Self` (spec 8.7). */
+    /**
+     * Give `sink` the methods of type parameter `type`'s bounds that a body may call, `type` for `Self` and the bound's
+     * arguments for the trait's parameters (spec 8.7).
+     */
     void bound_methods(const SemType *type, const MemberSink &sink) {
         for (const NamePath &bound : type->param->bounds) {
             const TraitDecl *trait =
                 bound.sym != nullptr && callable_on_bound(*bound.sym) ? bound.sym->trait_def : nullptr;
-            Substitution self = trait != nullptr ? Substitution{{&trait->self_param, type}} : Substitution{};
+            Substitution self =
+                trait != nullptr ? bind_trait_params(*trait, type, bound.type_arg_types) : Substitution{};
 
             for (const DeclGroup *group : trait != nullptr ? trait->items : std::vector<DeclGroup *>{}) {
                 for (const Decl *decl : group->decls) {
@@ -957,13 +968,11 @@ private:
                 span(value.name, value.name.loc, value.end, value.end.line);
                 value_line(value, name);
             }
-
-            type_params(tag.type_params);
         }
 
         for (const TraitDecl &trait : _module->ast.all<TraitDecl>()) {
             declare(trait.name, "interface", trait.sym);
-            span(trait.name, trait.loc, after(trait.name), trait.end_loc.line);
+            span(trait.name, trait.loc, trait.signature_end, trait.end_loc.line);
 
             for (const DeclGroup *group : trait.items) {
                 for (const Decl *decl : group->decls) {
@@ -991,7 +1000,6 @@ private:
             const char *kind =
                 is_typedef ? "type" : decl.has_self ? "method" : decl.is_function() ? "function" : "variable";
             declare(decl.name, kind, decl.sym, decl.sem);
-            type_params(decl.type_params);
             type_line(decl.name, type_target(decl.type, decl.sem));
             bool exported = find_attribute(decl.attrs, "export") != nullptr ||
                             (decl.group != nullptr && find_attribute(decl.group->attrs, "export") != nullptr);
@@ -1005,8 +1013,9 @@ private:
             }
         }
 
+        _module->ast.each_type_param_list([this](const std::vector<TypeParam> &params) { type_params(params); });
+
         for (const ImplDecl &impl : _module->ast.all<ImplDecl>()) {
-            type_params(impl.type_params);
             impl_head(impl);
             path(impl.trait, nullptr, true);
         }

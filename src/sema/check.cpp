@@ -689,6 +689,7 @@ bool check_types(Program &program, const EnumTypeAnswers &underlying_type) {
     int errors_before = error_count();
     Checker checker(program);
     checker.decide_enum_types(underlying_type);
+    checker.lower_trait_arguments();
     checker.check_impls();
 
     // The constants first, so that each is placed before the groups that name it are checked (spec 7.4).

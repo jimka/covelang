@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -29,6 +30,8 @@ struct InferredTypeArgs {
     size_t clash = SIZE_MAX;              // the first parameter two arguments decide differently
     size_t clash_by = 0;                  // the second of those arguments, an index in Expr::args
     const SemType *clash_type = nullptr;  // the type it gives
+    // per parameter a bound decided (spec 8.7): the decided parameter's index in `own` and the bound's trait
+    std::vector<std::pair<size_t, const Symbol *>> via = {};
 };
 
 namespace {
@@ -91,6 +94,12 @@ void match_type_args(TypeTable &types, const SemType *param, const SemType *arg,
     for (size_t part = 0; same_shape && part < std::min(params.size(), args.size()); part++) {
         match_type_args(types, params[part], args[part], inferred, by);
     }
+}
+
+/** True if `type` holds the type parameter `param` anywhere. */
+bool holds(const SemType *type, const TypeParam &param) {
+    return (type->kind == SemKind::Param && type->param == &param) ||
+           std::ranges::any_of(type_parts(type), [&](const SemType *part) { return holds(part, param); });
 }
 
 } // namespace
@@ -165,12 +174,81 @@ bool Checker::infer_type_args(const Expr &call, const SemType *function, const s
                             slice ? arg->sem->base : _types.without_quals(_types.decayed(arg->sem)), inferred, i);
         }
 
+        infer_from_bounds(inferred);
+
         for (size_t j = 0; j < own.size(); j++) {
             inferred.fixed[j] = inferred.types[j] != nullptr;
         }
     }
 
     return settle_type_args(call, inferred, names.name.name, out);
+}
+
+/**
+ * Decide own type parameters that only a bound's arguments name (spec 8.3, 8.7): for each decided parameter and each
+ * of its bounds, the bound's arguments are matched with those the decided type implements the trait with, until
+ * nothing new is decided. A match fills only what is open; it never records a clash nor changes what is decided, so a
+ * bound that disagrees is left to the bound check every call runs.
+ */
+void Checker::infer_from_bounds(InferredTypeArgs &inferred) {
+    const std::vector<TypeParam> &own = inferred.own;
+    inferred.via.resize(own.size(), {SIZE_MAX, nullptr});
+
+    for (bool changed = true; std::exchange(changed, false);) {
+        for (size_t j = 0; j < own.size(); j++) {
+            for (const NamePath &bound : own[j].bounds) {
+                std::optional<std::vector<const SemType *>> implemented =
+                    bound.sym != nullptr && inferred.types[j] != nullptr
+                        ? implemented_arguments(inferred.types[j], *bound.sym)
+                        : std::nullopt;
+                // A scratch inference, so a bound only fills what is open and its clashes are never recorded.
+                InferredTypeArgs found{own, std::vector<const SemType *>(own.size()),
+                                       std::vector<size_t>(own.size(), SIZE_MAX), std::vector<bool>(own.size()), {}};
+
+                for (size_t k = 0; implemented.has_value() && k < implemented->size(); k++) {
+                    match_type_args(_types, bound.type_arg_types[k], (*implemented)[k], found, inferred.by[j]);
+                }
+
+                for (size_t i = 0; i < own.size(); i++) {
+                    if (inferred.types[i] == nullptr && found.types[i] != nullptr) {
+                        inferred.types[i] = found.types[i];
+                        inferred.by[i] = inferred.by[j];
+                        inferred.via[i] = {j, bound.sym};
+                        changed = true;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Why own type parameter `open` stays undecided (spec 8.3): the first bound of a decided parameter whose arguments hold
+ * it names the decided type and what it implements the trait with, or that it does not implement it; else the
+ * parameter has no default.
+ */
+std::string Checker::undecided_reason(const InferredTypeArgs &inferred, size_t open) {
+    auto holds_open = [&](const SemType *type) { return holds(type, inferred.own[open]); };
+
+    for (size_t j = 0; j < inferred.own.size(); j++) {
+        const SemType *decided = inferred.types[j];
+
+        for (const NamePath &bound : inferred.own[j].bounds) {
+            if (decided == nullptr || bound.sym == nullptr || std::ranges::none_of(bound.type_arg_types, holds_open)) {
+                continue;
+            }
+
+            std::optional<std::vector<const SemType *>> implemented = implemented_arguments(decided, *bound.sym);
+            std::string type = "'" + describe_type(decided) + "', the type of '" + inferred.own[j].name.name + "', ";
+
+            return implemented.has_value()
+                       ? type + "implements '" + bound.sym->name + spelled_args(*implemented) +
+                             "', which does not match '" + bound.sym->name + spelled_args(bound.type_arg_types) + "'"
+                       : type + "does not implement trait '" + bound.sym->name + "'";
+        }
+    }
+
+    return "it has no default";
 }
 
 /**
@@ -239,8 +317,9 @@ bool Checker::settle_type_args(const Expr &call, InferredTypeArgs &inferred, con
     }
 
     if (auto missing = std::ranges::find(types, nullptr); missing != types.end()) {
-        return fail(callee_ident(&call).loc, static_cast<size_t>(missing - types.begin()),
-                    "no argument decides it, and it has no default");
+        auto open = static_cast<size_t>(missing - types.begin());
+
+        return fail(callee_ident(&call).loc, open, "no argument decides it, and " + undecided_reason(inferred, open));
     }
 
     for (size_t i = 0; i < types.size(); i++) {
@@ -250,8 +329,15 @@ bool Checker::settle_type_args(const Expr &call, InferredTypeArgs &inferred, con
     }
 
     for (auto [arg, j] : inferred.fitting) {
+        auto [decided, trait] = inferred.via[j];
+        // A bound decided it: the decided type implements the bound's trait, by its impl or, a parameter, its bound.
+        std::string from = trait == nullptr ? label(inferred.by[j])
+                                            : "'" + describe_type(types[decided]) + "', the type of '" +
+                                                  inferred.own[decided].name.name + "', which implements '" +
+                                                  trait->name +
+                                                  spelled_args(*implemented_arguments(types[decided], *trait)) + "'";
         _fitting_constants[call.args[arg]] = "; '" + inferred.own[j].name.name + "' of '" + name + "' is '" +
-                                             describe_type(types[j]) + "', from " + label(inferred.by[j]) +
+                                             describe_type(types[j]) + "', from " + from +
                                              ", so the constant must keep its value; write " + example() +
                                              " to convert it as C does";
     }

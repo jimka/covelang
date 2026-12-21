@@ -2538,7 +2538,7 @@ const SemType *Checker::member_type(Expr *expr) {
     }
 
     if (found.outcome == MemberLookup::Outcome::Bound) {
-        error(expr->member.loc, "'" + expr->member.name + "' is a method of trait '" + found.trait->name +
+        error(expr->member.loc, "'" + expr->member.name + "' is a method of trait '" + found.bound->sym->name +
                                     "'; call it, as in 'x." + expr->member.name + "()' (spec 3.4)");
     }
 

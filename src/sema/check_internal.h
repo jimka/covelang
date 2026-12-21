@@ -6,6 +6,7 @@
 
 #include <array>
 #include <deque>
+#include <functional>
 #include <map>
 #include <optional>
 #include <span>
@@ -168,7 +169,7 @@ struct MemberLookup {
     std::vector<std::string> clashes{};
 
     /** Bound: the bound, the trait's declaration of the function, and the type parameter's type looked into. */
-    const Symbol *trait = nullptr;
+    const NamePath *bound = nullptr;
     const Decl *declared = nullptr;
     const SemType *bound_type = nullptr;
 
@@ -231,6 +232,9 @@ bool is_anonymous_member(const DeclGroup &group);
 
 /** `path`'s field names joined with `.`, as in `outer.base`. */
 std::string dotted_path(const std::vector<const Field *> &path);
+
+/** `args` as a type argument list, `<const int, long>`, or empty when there are none. */
+std::string spelled_args(const std::vector<const SemType *> &args);
 
 /** True if `expr` names a variable, a C one included, or a parameter, so reading it again has no effect. */
 bool names_variable(const Expr *expr);
@@ -315,6 +319,9 @@ public:
      * writes it (enum_value_text, _answers).
      */
     void decide_enum(TagInfo &tag);
+
+    /** Lower every list of trait arguments, an impl head's or a bound's, before any bound is checked (spec 8.7). */
+    void lower_trait_arguments();
 
     /** Check trait conformance and method/field clashes of every impl block (spec 3.3, 3.4). */
     void check_impls();
@@ -511,6 +518,8 @@ private:
     bool settle_type_args(const Expr &call, InferredTypeArgs &inferred, const std::string &name,
                           std::vector<const SemType *> &out);
     bool decides_late(const Expr *arg);
+    void infer_from_bounds(InferredTypeArgs &inferred);
+    std::string undecided_reason(const InferredTypeArgs &inferred, size_t open);
 
     // check_constant.cpp: the values of integer constants (spec 7.13), and array lengths (spec 7.1)
     LengthOperand length_operand(const Expr *length);
@@ -555,9 +564,12 @@ private:
     std::vector<const SemType *> type_arguments(NamePath &path);
     bool lower_type_args(const std::vector<Type *> &written, std::vector<const SemType *> &out);
     static std::string unusable_type_argument(const SemType *type, bool top_level);
-    bool satisfies(const SemType *type, const Symbol &trait);
+    void lower_trait_list(NamePath &trait, const SemType *self);
+    std::optional<std::vector<const SemType *>> implemented_arguments(const SemType *type, const Symbol &trait);
+    bool satisfies(const SemType *type, const Symbol &trait, const std::vector<const SemType *> &args);
+    static bool same_arguments(const std::vector<const SemType *> &a, const std::vector<const SemType *> &b);
     void check_bounds(std::span<const TypeParam> params, const std::vector<const SemType *> &args, const Loc &loc,
-                      const std::string &generic);
+                      const std::string &generic, Substitution binding = {});
     void check_type_defaults(const std::vector<TypeParam> &params, const std::string &generic);
     void check_function_bounds(const Symbol &function, const std::vector<const SemType *> &args, const Loc &loc);
     MemberLookup bound_member(const Ident &member, const SemType *target);
@@ -599,6 +611,8 @@ private:
     // check_impl.cpp: impl blocks and method calls (spec 3.3, 3.4)
     const SemType *impl_target_type(const ImplInfo &impl);
     bool same_signature(const Decl &expected, const Decl &actual, const Substitution &substitution);
+    Substitution read_as(const Decl &expected, const Decl &actual);
+    void check_replaced_arguments(const ImplInfo &impl);
     void check_field_clashes(const ImplInfo &impl);
     void check_trait_conformance(const ImplInfo &impl);
     void check_trait_function(const ImplInfo &impl, const Decl &declared, const Decl &defined);
@@ -611,7 +625,7 @@ private:
     bool own_type_arguments(NamePath &written, const Loc &loc, const std::string &name,
                             const std::vector<TypeParam> &own);
     const SemType *bound_method_call_type(Expr *call, const MemberLookup &found);
-    static bool same_bounds(const std::vector<TypeParam> &a, const std::vector<TypeParam> &b);
+    bool same_bounds(const Decl &declared, const Decl &defined, const Substitution &trait);
     const SemType *bounded_operator_type(Expr *expr, const OperatorTrait &entry, const SemType *lhs,
                                          const SemType *rhs);
     const SemType *struct_operator_type(Expr *expr, const OperatorTrait &entry, const SemType *type);
@@ -672,6 +686,9 @@ private:
 
     /** The module being checked; impl functions are looked up from it (spec 3.5). */
     const Module *_module = nullptr;
+
+    /** While lower_trait_arguments runs, the bound checks that wait until every list of trait arguments is lowered. */
+    std::vector<std::function<void()>> *_waiting_bounds = nullptr;
 
     /** The file-scope constexpr object being checked (check_constants); null elsewhere. */
     Symbol *_constant = nullptr;

@@ -1,0 +1,4 @@
+// Only a bound's argument in main names it.
+struct Arg {
+    int n;
+}

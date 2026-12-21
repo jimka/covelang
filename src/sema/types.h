@@ -128,6 +128,9 @@ Substitution bind_type_params(const std::vector<TypeParam> &params, const std::v
 /** A copy's type arguments in place of `function`'s parameters: its impl's first, then its own (spec 8.6). */
 Substitution bind_function_type_args(const Symbol &function, const std::vector<const SemType *> &args);
 
+/** `trait`'s `Self` bound to `self` and its type parameters to `args` (spec 3.3, 8.7). */
+Substitution bind_trait_params(const TraitDecl &trait, const SemType *self, const std::vector<const SemType *> &args);
+
 /** Owns every semantic type of the program. */
 class TypeTable {
 public:
@@ -226,6 +229,10 @@ public:
 
     /** `type` with each parameter in `substitution` replaced by its argument; instances are made for new arguments. */
     const SemType *substitute(const SemType *type, const Substitution &substitution);
+
+    /** Each of `types` with `substitution` put in. */
+    std::vector<const SemType *> substitute_all(const std::vector<const SemType *> &types,
+                                                const Substitution &substitution);
 
     /** An instance's fields, built once from the generic's; null while the generic's own fields are not built. */
     const std::vector<Field> *instance_fields(TagInfo &instance);

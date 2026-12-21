@@ -788,12 +788,14 @@ bool Parser::at_macro_type(size_t ahead) const {
 
 /**
  * True at `Stack<int>::`: a generic struct's type arguments before the `::` of one of its impl functions, an
- * expression, which no type name can start (spec 8.6); also at `Self<int>::`, which resolution rejects (spec 8.3).
+ * expression, which no type name can start (spec 8.6), or a trait's before one of its functions, `Matrix<float>::`
+ * (spec 3.4); also at `Self<int>::`, which resolution rejects (spec 8.3).
  */
 bool Parser::at_generic_head(size_t ahead) const {
     bool self = at("Self", ahead);
     size_t args = ahead + (self ? 1 : path_length(ahead));
-    size_t end = (self || path_names_type(ahead)) && at("<", args) ? angle_list_end(args) : 0;
+    bool generic = self || path_names_type(ahead) || at_generic_name(ahead);
+    size_t end = generic && at("<", args) ? angle_list_end(args) : 0;
 
     return end != 0 && at("::", end);
 }
@@ -843,17 +845,17 @@ bool Parser::at_declaration_start(bool &force_type_name, size_t ahead) const {
 }
 
 /**
- * True if the name path `ahead` tokens on names a generic function that no local hides, so a `<` after it starts type
- * arguments (spec 8.3).
+ * True if the name path `ahead` tokens on names a generic function or a trait that no local hides, so a `<` after it
+ * starts type arguments (spec 8.3).
  */
-bool Parser::at_generic_function(size_t ahead) const {
+bool Parser::at_generic_name(size_t ahead) const {
     constexpr size_t UNQUALIFIED_LENGTH = 1; // `name`
     constexpr size_t QUALIFIED_LENGTH = 3;   // `module :: name`
 
     size_t length = path_length(ahead);
 
     if (length == QUALIFIED_LENGTH) {
-        return _oracle.names_generic_function(peek(ahead).text, peek(ahead + 2).text);
+        return _oracle.names_generic(peek(ahead).text, peek(ahead + 2).text);
     }
 
     if (length != UNQUALIFIED_LENGTH) {
@@ -863,7 +865,7 @@ bool Parser::at_generic_function(size_t ahead) const {
     std::string name(peek(ahead).text);
 
     return std::ranges::none_of(_scopes, [&](const auto &scope) { return scope.contains(name); }) &&
-           _oracle.names_generic_function("", name);
+           _oracle.names_generic("", name);
 }
 
 /**

@@ -1,0 +1,129 @@
+// Trait type parameters (spec 3.3, 8.3, 8.7): one trait names its implementer's element type, a bound states it, and
+// a call reads a type parameter only a bound mentions from the impl of the type it decided.
+import std::io;
+import std::ops;
+
+trait Matrix<T> {
+    T determinant() const;
+}
+
+typedef float<2,2> Mat2f;
+typedef double<3,3> Mat3d;
+
+impl Matrix<float> for Mat2f {
+    float determinant() const {
+        Mat2f m = *self;
+
+        return m[0].x * m[1].y - m[1].x * m[0].y;
+    }
+}
+
+impl Matrix<double> for Mat3d {
+    double determinant() const {
+        Mat3d m = *self;
+
+        return m[0].x * (m[1].y * m[2].z - m[2].y * m[1].z) - m[1].x * (m[0].y * m[2].z - m[2].y * m[0].z) +
+               m[2].x * (m[0].y * m[1].z - m[1].y * m[0].z);
+    }
+}
+
+bool invertible<X: Matrix<float>>(const X *m) {
+    float d = m.determinant();
+
+    return d != 0;
+}
+
+T total<X: Matrix<T>, T>(const X *m) {
+    return m.determinant();
+}
+
+T scaled<X: Matrix<T>, T>(const X *m, T k) {
+    (void)m;
+
+    return k;
+}
+
+U outer<Y: Matrix<U>, U>(const Y *m) {
+    return total(m);
+}
+
+struct Stack<T> {
+    T items[4];
+    int count;
+}
+
+trait Holder<T> {
+    T first() const;
+}
+
+impl<T> Holder<T> for Stack<T> {
+    T first() const {
+        return self.items[0];
+    }
+}
+
+T get<S: Holder<T>, T>(const S *s) {
+    return s.first();
+}
+
+trait Ordered<T: ops::Ord> {
+    T key() const;
+}
+
+trait Picker<T> {
+    U pick<U: Holder<T>>(U a) const;
+}
+
+struct Item {
+    int n;
+}
+
+impl Ordered<int> for Item {
+    int key() const {
+        return self.n;
+    }
+}
+
+impl Picker<int> for Item {
+    U pick<U: Holder<int>>(U a) const {
+        return a;
+    }
+}
+
+T top<X: Ordered<T>, T: ops::Ord>(const X *x) {
+    return x.key();
+}
+
+trait Tr<T> {
+    int get() const;
+}
+
+struct Xs {
+    int n;
+}
+
+impl Tr<int> for Xs {
+    int get() const {
+        return self.n;
+    }
+}
+
+struct Box<T: Tr<int>> {
+    T v;
+}
+
+int main(void) {
+    Mat2f a = { { 1, 2 }, { 3, 4 } };
+    Mat3d d = { { 2, 0, 0 }, { 0, 3, 0 }, { 0, 0, 4 } };
+    Stack<int> s = { { 7, 8, 9, 10 }, 4 };
+    Item item = { 5 };
+    Box<Xs> b = { { 6 } };
+
+    io::printf("%g %g %d\n", a.determinant(), Matrix::determinant(&d), invertible(&a));
+    io::printf("%g %zu %g %zu %g\n", total(&d), sizeof(total(&d)), scaled(&d, 2), sizeof(scaled(&d, 2)),
+               scaled(&d, -1));
+    io::printf("%g %d %d %d\n", outer(&d), get(&s), top(&item), item.pick(s).count);
+    io::printf("%g %d %d\n", Matrix<double>::determinant(&d), Holder<int>::first(&s), b.v.get());
+
+    return 0;
+}

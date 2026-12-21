@@ -15,6 +15,32 @@ impl Show for T * {
     }
 }
 
+trait Pick< E > {
+    E pick() const;
+}
+
+struct Cell {
+    int v;
+}
+
+impl Pick< int > for Cell {
+    int pick() const {
+        return self.v;
+    }
+}
+
+E picked<X : Pick< E >,E>(const X *x) {
+    return x.pick();
+}
+
+bool any<X:Pick<Box<int>>>(const X *x) {
+    return true;
+}
+
+int direct(const Cell *c) {
+    return Pick< int >::pick( c );
+}
+
 E first<E>(E a,E b) {
     return a;
 }

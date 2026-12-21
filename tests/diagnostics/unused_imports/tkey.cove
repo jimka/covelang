@@ -1,0 +1,4 @@
+// Only a bound on a trait's type parameter in main names it.
+trait Key {
+    int key() const;
+}
