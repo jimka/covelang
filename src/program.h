@@ -263,6 +263,15 @@ struct Mocks {
     size_t adapters = 0;
 };
 
+/** A set's copy of a `[[cpu]]` function, which the gain warning compares with the flags' copy (spec 7.18). */
+struct CpuCopy {
+    Loc loc;                 // the `[[cpu]]` attribute's place
+    std::string function;    // the function's name as written, `scale`
+    std::string set;         // the set as Decl::cpu_sets holds it, `avx2,bmi2`
+    std::string copy;        // the set's copy's C name, `geo__scale__cpu_avx2__`
+    std::string flags_copy;  // the flags' copy's C name, `geo__scale__cpu__`
+};
+
 struct Program {
     /**
      * The source root, then each other search directory that supplied a module, in the order first used (spec 2.6).
@@ -396,6 +405,15 @@ struct Program {
      * (docs/editors.md).
      */
     std::vector<std::array<std::string, 4>> debug_names;
+
+    /**
+     * Print `[[gnu::used]]` on each copy of a `[[cpu]]` function and record each set's copy in cpu_copies, so the
+     * gain warning can read both copies from the program (spec 7.18): a release build for x86-64, set by the driver.
+     */
+    bool keep_cpu_copies = false;
+
+    /** Each set's copy of each `[[cpu]]` function the module files define, while keep_cpu_copies (check_cpu_gains). */
+    std::vector<CpuCopy> cpu_copies;
 
     /**
      * The header cache's key: libclang's version, the cove executable and libclang's flags, which the answers cache

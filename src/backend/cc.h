@@ -10,6 +10,8 @@
 
 namespace cove {
 
+struct CpuCopy;
+
 /** Exit status of the child when execvp fails, matching the shell's "command not found". */
 inline constexpr int EXEC_FAILED_STATUS = 127;
 
@@ -134,5 +136,15 @@ struct CcCommand {
  */
 bool compile_incrementally(const CcCommand &cmd, const std::vector<std::string> &c_files, const std::string &obj_dir,
                            const std::string &exe, int jobs);
+
+/**
+ * The gain warning of `[[cpu]]` (spec 7.18): read `copies`, each set's copy and the flags' copy, from the linked
+ * program `exe` with the `llvm-objdump` beside the C compiler, and warn at each set's copy that uses no instruction the
+ * flags' copy lacks; warn once that Cove cannot tell when the program cannot be read. A set's copy the program lacks
+ * was not compiled, so it has nothing to check.
+ *
+ * @returns false if a warning was an error (-Werror).
+ */
+bool check_cpu_gains(const CcCommand &cmd, const std::vector<CpuCopy> &copies, const std::string &exe);
 
 } // namespace cove

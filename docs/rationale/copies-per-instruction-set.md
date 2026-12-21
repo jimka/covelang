@@ -66,6 +66,8 @@ None of this applies where the flags enable the set, under `COVE_STD_NO_RUNTIME_
 
 Where the function's logic cannot use the set, the result is the same and the copy runs no faster. Measured with clang 20 on a Ryzen 9 7900 (2026-12-20), a small scalar helper, marked and called per element from an unmarked loop, took 1,265 ns over 1,024 elements. The same helper unmarked and inlined took 53 ns, so each call cost about 1.2 ns.
 
+A release build for x86-64 warns where a set's copy uses no instruction that the flags' copy lacks ([spec 7.18](../spec/7-18-copies-per-instruction-set.md)). In a loop scaling floats, the AVX2 copy uses 256-bit multiplies and gains. In `return x * 0.5f + 1;`, an FNV-1a hash and an unvectorized float sum, the AVX2 copy holds only the flags' copy's instructions in VEX encoding, so the build warns. To read both copies, such a build keeps each one as a function of its own. With LTO, that added 514 bytes of code for the scaling loop and the hash together. Reading the copies takes one run of `llvm-objdump`, about 0.1 s over a 3.5 MB program (clang 20, Ryzen 9 7900, 2026-12-20).
+
 Marking every function compiles every function once per set more. Calls between functions with the same sets go copy to copy, so after the first choice the program runs as if built for the set. A marked loop calling a marked helper took 26 ns over 1,024 floats, against 52 ns unmarked. A check around the loop alone, with the helper unmarked and inlined into each copy, took the same 26 ns. So mark the loop, not its helpers ([conventions](../conventions.md#functions)).
 
 **Not chosen.**
@@ -75,4 +77,6 @@ Marking every function compiles every function once per set more. Calls between 
 - `[[arch]]`: "arch" already names the architecture of target files ([spec 2.7](../spec/2-modules.md#27-target-files)).
 - A written `"default"`: the flags' copy always exists.
 - Ordering the sets by width: Cove does not know which set implies which, so the order written decides.
-- Dropping a copy that gains nothing: the program would differ from its source without saying so. Cove is to warn instead, in a later change.
+- Dropping a copy that gains nothing: the program would differ from its source without saying so. Cove warns instead ([spec 7.18](../spec/7-18-copies-per-instruction-set.md)).
+- Checking a second compile of each marked module without LTO: with LTO, the release default, the link can inline another module's function into a copy, so that compile can show no gain where the program has one.
+- Checking debug builds: without optimization every copy differs from the flags' copy only in encoding, so each would warn.

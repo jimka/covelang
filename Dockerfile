@@ -31,9 +31,10 @@ RUN make -j"$(nproc)" PROFILE=release && make -j"$(nproc)" PROFILE=release lint 
 
 # What cove needs to run: clang 20, which brings libclang 20, clang's built-in headers, which libclang reads, the linker
 # plugin of -flto, the C library's headers and the C++ runtime that simdutf's static library, under /usr/local, links
-# with, and pkg-config. libclang-rt-20-dev holds clang 20's sanitizer runtimes, so -fsanitize=... links. python3 runs
-# the installed cove-mcp and cove-perf2cpuprofile. git is for CI checkouts and `cove init`. No ENTRYPOINT, as CI
-# runners start a shell in the image.
+# with, and pkg-config. libclang-rt-20-dev holds clang 20's sanitizer runtimes, so -fsanitize=... links. llvm-20 holds
+# llvm-objdump, which reads a release build's [[cpu]] copies for the gain warning (spec 7.18). python3 runs the
+# installed cove-mcp and cove-perf2cpuprofile. git is for CI checkouts and `cove init`. No ENTRYPOINT, as CI runners
+# start a shell in the image.
 FROM ubuntu:24.04 AS runtime
 
 LABEL org.opencontainers.image.source="https://github.com/jimka/covelang" \
@@ -42,7 +43,7 @@ LABEL org.opencontainers.image.source="https://github.com/jimka/covelang" \
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        ca-certificates clang-20 git libclang-rt-20-dev pkg-config python3 \
+        ca-certificates clang-20 git libclang-rt-20-dev llvm-20 pkg-config python3 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /out/usr/local/ /usr/local/

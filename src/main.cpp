@@ -154,6 +154,9 @@ constexpr std::string_view ARM64 = "arm64";
 /** LLVM's name of that architecture, which names its target files (spec 2.7). */
 constexpr std::string_view AARCH64 = "aarch64";
 
+/** LLVM's name of the x86-64 architecture, whose release builds check the `[[cpu]]` copies' gains (spec 7.18). */
+constexpr std::string_view X86_64 = "x86_64";
+
 /**
  * The directory for a single file's generated C: the default of `emit` and `build`, and inside `run`'s temporary
  * directory. The executable is named after the file, a valid module name segment, which never contains `-`.
@@ -946,6 +949,7 @@ int build_project(const Options &opts, const cove::Project &project, cove::Progr
     const cove::Profile &profile = selected_profile(opts, project);
     std::vector<std::string> c_files;
     cove::CcCommand cmd;
+    program.keep_cpu_copies = opts.release && program.target_arch == X86_64;
 
     if (!make_cc_command(opts, project, profile, out + "/c", program, cmd) ||
         !generate_c(program, cmd, out + "/c", c_files, opts.command == "check", opts.index, opts.extract,
@@ -958,7 +962,7 @@ int build_project(const Options &opts, const cove::Project &project, cove::Progr
     }
 
     if (!cove::compile_incrementally(cmd, c_files, out + "/obj", exe, opts.jobs) ||
-        !write_debug_names(program, exe)) {
+        !write_debug_names(program, exe) || !cove::check_cpu_gains(cmd, program.cpu_copies, exe)) {
         return EXIT_COMPILE_ERROR;
     }
 
@@ -1048,6 +1052,7 @@ int test_project(const Options &opts, const cove::Project &project, cove::Progra
     cove::CcCommand cmd;
     bool check = opts.command == "check";  // `cove check --tests`: the test build's checks, with no lock and no output
     program.mocks.hooks = !opts.release;
+    program.keep_cpu_copies = opts.release && program.target_arch == X86_64;
 
     if ((!check && !cove::lock_build(out)) || !make_cc_command(opts, project, profile, out + "/c", program, cmd)) {
         return EXIT_COMPILE_ERROR;
@@ -1079,7 +1084,7 @@ int test_project(const Options &opts, const cove::Project &project, cove::Progra
     // UINT_MAX means no limit: run_tests keeps the child's alarm from wrapping around.
     unsigned timeout = opts.timeout != 0 ? opts.timeout : opts.bench ? UINT_MAX : cove::DEFAULT_TEST_TIMEOUT;
     bool built = cove::compile_incrementally(cmd, c_files, out + "/obj", exe, opts.jobs) &&
-                 write_debug_names(program, exe);
+                 write_debug_names(program, exe) && cove::check_cpu_gains(cmd, program.cpu_copies, exe);
     int jobs = opts.bench ? 1 : opts.jobs;
 
     return built && cove::run_tests(exe, tests, jobs, timeout, opts.bench) ? 0 : EXIT_COMPILE_ERROR;
