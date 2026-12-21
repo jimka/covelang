@@ -907,8 +907,9 @@ const SemType *Checker::used_name_type(Expr *expr) {
 /**
  * The type of a name C gives, `path`, as a value or a type: its C declaration's, or why Cove cannot tell it (spec 2.4):
  * an object-like macro that C reads as no expression, with libclang's error there (macro_value); a name only the C
- * compiler knows or of which it cannot tell, by the C-name probe's answer; a name Cove leaves to it unasked. The
- * silent unknown where resolution or the probe reported an error.
+ * compiler knows or of which it cannot tell, by the C-name probe's answer; a name Cove leaves to it unasked. A clang
+ * builtin anywhere but as the callee of `_called_by`, through parentheses, or in a function-like macro's argument is
+ * an error, as C rejects it. The silent unknown where resolution, the probe or that error reported a problem.
  */
 const SemType *Checker::c_name_type(const NamePath &path) {
     const CName *c = path.c_decl;
@@ -938,6 +939,15 @@ const SemType *Checker::c_name_type(const NamePath &path) {
 
     // Unknown is the silent unknown: report_names reports it as not declared.
     CAnswer answer = c_answer(path).value_or(CAnswer::Unknown);
+
+    bool called = _called_by != nullptr && &strip_parens(_called_by->lhs)->name == &path;
+
+    // C takes a builtin only as a callee; a macro's argument stands where the macro puts it (spec 2.4).
+    if (answer == CAnswer::Builtin && !called && _macro_argument == nullptr) {
+        error(path.loc(), "'" + name + "' is a clang builtin, which must be called (spec 2.4)");
+
+        return _types.unknown();
+    }
 
     // report_names warns where the compiler cannot tell, so a use does not warn again.
     return (answer == CAnswer::Known || answer == CAnswer::Builtin)
