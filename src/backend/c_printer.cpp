@@ -97,9 +97,9 @@ const Symbol *placed_twin(const Symbol *method) {
         return nullptr;
     }
 
-    auto twin = method->impl->functions.find("_" + method->name);
+    auto twin = method->impl->defined.find("_" + method->name);
 
-    return twin != method->impl->functions.end() ? twin->second : nullptr;
+    return twin != method->impl->defined.end() ? twin->second : nullptr;
 }
 
 std::string params_text(const Type *function) {

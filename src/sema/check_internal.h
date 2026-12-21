@@ -616,7 +616,7 @@ private:
                                          const SemType *rhs);
     const SemType *struct_operator_type(Expr *expr, const OperatorTrait &entry, const SemType *type);
     const SemType *record_operator(Expr *expr, const OperatorTrait &entry, const Symbol &trait, const SemType *type,
-                                   const ImplInfo *impl);
+                                   const Symbol *function);
     const SemType *trait_call_type(Expr *call);
     static void report_missing_trait_impl(const Expr *call, const SemType *type, const Symbol &trait,
                                           const ImplInfo *impl);

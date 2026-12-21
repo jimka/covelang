@@ -36,26 +36,63 @@ struct ImplInfo {
     /** Tr, or null for an inherent impl. */
     Symbol *trait = nullptr;
 
-    /** The impl's functions by name. */
+    /**
+     * The functions this block defines, by name: what conformance and a block's own twins read. A type's functions
+     * are its TypeFunctions (functions_of), never this.
+     */
+    std::unordered_map<std::string, Symbol *> defined;
+};
+
+/** The functions of one trait that a type has (spec 3.3, 8.6). */
+struct TraitFunctions {
+    /** The impl that makes the type implement the trait: its own, else its shared symbol's. */
+    const ImplInfo *impl = nullptr;
+
+    /** The trait's functions the type has, by name. */
     std::unordered_map<std::string, Symbol *> functions;
+
+    /** The function named `name`, or null. */
+    Symbol *find(const std::string &name) const;
+
+    /** The impl whose module decides whether `name` can be called (spec 3.5): its function's, else `impl`. */
+    const ImplInfo *scope_of(const std::string &name) const;
 };
 
-/** Every impl of one struct type. */
-struct TypeImpls {
-    /** Functions of inherent impls, unique program-wide (spec 3.2). */
-    std::unordered_map<std::string, Symbol *> inherent_functions;
+/**
+ * The impl functions a type has (spec 2.4, 3.4, 8.6): its own impls', then those of its shared symbol, an instance's
+ * generic or a C tag's declaration in another C file, that its own do not hide: an inherent function of the same name
+ * and kind, or an impl of the same trait. Read through functions_of.
+ */
+struct TypeFunctions {
+    /** Every impl that contributes, its own first. */
+    std::vector<const ImplInfo *> impls;
 
-    /** Trait impls, at most one per trait (spec 3.3), in collection order. */
-    std::vector<ImplInfo *> trait_impls;
+    /** Inherent methods by name. */
+    std::unordered_map<std::string, Symbol *> methods;
+
+    /** Inherent static functions by name. */
+    std::unordered_map<std::string, Symbol *> statics;
+
+    /** One entry per trait implemented, its own impls' first. */
+    std::vector<TraitFunctions> traits;
+
+    /** The symbol whose functions follow the own impls', or null (add_shared_functions). */
+    const Symbol *shared = nullptr;
+
+    /** The entry of `trait`, or null if the type does not implement it. */
+    const TraitFunctions *implemented(const Symbol &trait) const;
+
+    /** Every function: methods, static functions, then each trait's, in no fixed order. */
+    std::vector<Symbol *> every_function() const;
 };
 
-/** The program's impl blocks, by struct type (spec 3). Filled by declaration collection. */
+/** The program's impl blocks, by the symbol they are on (spec 3). Filled by declaration collection. */
 struct ImplTable {
     /** Every impl block, in collection order. A deque never relocates elements, so ImplInfo pointers stay valid. */
     std::deque<ImplInfo> all;
 
-    /** The impls of each struct type that has any. */
-    std::unordered_map<const Symbol *, TypeImpls> by_type;
+    /** The functions of each symbol impls are on, merged with its shared symbol's by add_shared_functions. */
+    std::unordered_map<const Symbol *, TypeFunctions> by_owner;
 
     /** The symbol of each C struct an impl names (spec 3.7), by its tag. An unordered_map never moves its values. */
     std::unordered_map<const TagInfo *, Symbol> c_structs;
@@ -71,17 +108,35 @@ struct ImplTable {
 };
 
 /**
- * The symbol of `type`'s own impls: a struct's tag symbol, else its entry in type_symbols; null if none, as for a
- * type impls are not for. Qualifiers are ignored.
+ * Give each entry of by_owner the functions of its shared symbol that it does not hide: an instance's generic's, or,
+ * for a C struct a C file defines, those of the struct of its kind and name another C file only declares, which C
+ * counts as one type with it across translation units (C23 6.2.7). Once, after every impl is collected.
  */
-const Symbol *impl_type_symbol(const ImplTable &table, const SemType *type);
+void add_shared_functions(ImplTable &table, TypeTable &types);
 
 /**
- * The symbol whose impls also apply to `type`, after its own (spec 3.4, 8.6): an instance's generic, or, for a C
- * struct a C file defines, that of the struct of its kind and name another C file only declares, which C counts as
- * one type with it across translation units (C23 6.2.7); null for none.
+ * The impl functions `type` has, qualifiers ignored: its own symbol's entry when it has impls, else its shared
+ * symbol's; an empty table for null or a type without impls.
  */
-const Symbol *shared_impl_symbol(const ImplTable &table, const SemType *type);
+const TypeFunctions &functions_of(const ImplTable &table, const SemType *type);
+
+/** `type`'s function `name` of `trait`, whichever impl gives it (spec 3.3, 8.6); null if none. Scope is not checked. */
+Symbol *trait_function(const ImplTable &table, const SemType *type, const Symbol &trait, const std::string &name);
+
+/** The function `functions` has in the place of `function`: same trait, or inherent, same name and kind; or null. */
+Symbol *counterpart(const TypeFunctions &functions, const Symbol &function);
+
+/**
+ * The function of its impl's shared symbol that `function` stands in for (spec 8.6): of the same trait, or inherent,
+ * of the same name and either kind, so that a wrong static-ness is reported; or null.
+ */
+const Symbol *hidden_function(const ImplTable &table, const Symbol &function);
+
+/** The type arguments `type` gives `impl`'s type parameters (spec 8.6): an instance's for a generic impl, else none. */
+std::vector<const SemType *> impl_arguments(const ImplInfo &impl, const SemType *type);
+
+/** The type a symbol impls are on stands for: its `type`, else its tag's (a struct, a C struct, a generic's own). */
+const SemType *owner_type(TypeTable &types, const Symbol &owner);
 
 /** Which impl functions a lookup considers (spec 3.1, 3.4): methods for `x.m()`, static functions for `T::f`. */
 enum class ImplFunctionKind : uint8_t { Method, Static };
@@ -112,20 +167,11 @@ struct ImplLookup {
 bool impl_in_scope(const Module &from, const Module &impl_module);
 
 /**
- * Look up the function of kind `kind` named `name` among the impls of `type` visible from `from`: inherent first,
- * then exactly one trait impl (spec 3.4). Functions of the other kind are ignored: they neither hide nor clash. For an
- * instance, `generic` is its generic's symbol, whose inherent functions count where `type`'s own do not hide them, and
- * whose trait impls count for the traits `type` has no impl of itself (spec 8.6).
+ * Look up the function of kind `kind` named `name` in `functions` visible from `from`: inherent first, then exactly
+ * one trait's (spec 3.4). Functions of the other kind are ignored: they neither hide nor clash.
  */
-ImplLookup lookup_impl_function(const ImplTable &table, const Symbol &type, const std::string &name, const Module &from,
-                                ImplFunctionKind kind, const Symbol *generic = nullptr);
-
-/**
- * The function of `type`'s impls named like `function`, inherent, or of its impl of the same trait for a trait
- * function, else null; scope is not checked. For an instance's symbol and a generic impl's function, the function that
- * hides it; for a generic's symbol and an instance's function, the function it hides (spec 8.6).
- */
-const Symbol *hiding_function(const ImplTable &table, const Symbol &type, const Symbol &function);
+ImplLookup lookup_impl_function(const TypeFunctions &functions, const std::string &name, const Module &from,
+                                ImplFunctionKind kind);
 
 /** The function a use copies, and its type arguments: its impl's, then its own (spec 8.6). */
 struct CopiedFunction {
@@ -136,15 +182,6 @@ struct CopiedFunction {
 /** The function a use of `generic` with `args` copies: the function that hides it, if any (spec 8.6), else itself. */
 CopiedFunction copied_function(const ImplTable &table, TypeTable &types, const Symbol &generic,
                                std::vector<const SemType *> args);
-
-/** The impl of `trait` for `type`, or null. Scope is not checked. */
-const ImplInfo *find_trait_impl(const ImplTable &table, const Symbol &type, const Symbol &trait);
-
-/**
- * The impl of `trait` that applies to `type`: the type's own, else for an instance its generic's (spec 8.6); null if
- * none. Scope is not checked, and qualifiers are ignored.
- */
-const ImplInfo *find_type_trait_impl(const ImplTable &table, const SemType *type, const Symbol &trait);
 
 /** An operator an operator trait provides (spec 8.8). Its call prints as `before + function(lhs, rhs) + after`. */
 struct OperatorTrait {
@@ -171,8 +208,8 @@ bool callable_on_bound(const Symbol &trait);
 /** True if `type` satisfies operator trait `trait` with no impl, as C defines its operators (spec 8.8). */
 bool satisfies_intrinsically(const SemType *type, std::string_view trait);
 
-/** The impl of the operator trait named `trait` that applies to `type`, as find_type_trait_impl finds one; or null. */
-const ImplInfo *find_operator_impl(const ImplTable &table, const SemType *type, std::string_view trait);
+/** The entry of `functions` for the std::ops trait named `trait` (spec 8.8), or null. */
+const TraitFunctions *find_operator_functions(const TypeFunctions &functions, std::string_view trait);
 
 /** The trait's declaration of function `name`, or null. */
 const Decl *find_trait_function(const TraitDecl &trait, const std::string &name);

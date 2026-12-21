@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <ranges>
 
 #include "program.h"
 #include "sema/types.h"
@@ -13,19 +14,6 @@
 namespace cove {
 
 namespace {
-
-/** The function named `name` of `owner`'s inherent impls, or null; `owner` may be null. */
-Symbol *inherent_function(const ImplTable &table, const Symbol *owner, const std::string &name) {
-    auto impls = table.by_type.find(owner);
-
-    if (impls == table.by_type.end()) {
-        return nullptr;
-    }
-
-    auto it = impls->second.inherent_functions.find(name);
-
-    return it == impls->second.inherent_functions.end() ? nullptr : it->second;
-}
 
 /** The operator traits' operators (spec 8.8); each trait's first row gives its operator in messages. */
 constexpr std::array OPERATORS{
@@ -36,50 +24,11 @@ constexpr std::array OPERATORS{
     OperatorTrait{"*", "Mul", "mul", "", "", false},         OperatorTrait{"/", "Div", "div", "", "", false},
 };
 
-/** The trait impls of `owner`, which may be null; empty if it has none. */
-const std::vector<ImplInfo *> &trait_impls_of(const ImplTable &table, const Symbol *owner) {
-    static const std::vector<ImplInfo *> none;
-    auto found = table.by_type.find(owner);
-
-    return found != table.by_type.end() ? found->second.trait_impls : none;
-}
-
-/** The first trait impl of `type`'s own symbol, then of its shared_impl_symbol, whose trait `matches`. */
-template <typename Match>
-const ImplInfo *own_or_generic_impl(const ImplTable &table, const SemType *type, Match matches) {
-    for (const Symbol *owner : {impl_type_symbol(table, type), shared_impl_symbol(table, type)}) {
-        for (const ImplInfo *impl : trait_impls_of(table, owner)) {
-            if (matches(*impl->trait)) {
-                return impl;
-            }
-        }
-    }
-
-    return nullptr;
-}
-
-} // namespace
-
-/** Spec 3.5: the impl's module is the current module, one it imports directly, or one such a module re-exports. */
-bool impl_in_scope(const Module &from, const Module &impl_module) {
-    auto imports_it = [&impl_module](const Import &import) {
-        return import.target != nullptr &&
-               (import.target == &impl_module || std::ranges::find(import.target->reexports, &impl_module) !=
-                                                     import.target->reexports.end());
-    };
-
-    return &from == &impl_module || std::any_of(from.imports.imports.begin(), from.imports.imports.end(), imports_it);
-}
-
-Symbol *ImplLookup::any() const {
-    if (outcome == Outcome::Found) {
-        return function;
-    }
-
-    return outcome == Outcome::Ambiguous ? candidates.front() : nullptr;
-}
-
-const Symbol *impl_type_symbol(const ImplTable &table, const SemType *type) {
+/**
+ * The symbol of `type`'s own impls: a struct's tag symbol, else its entry in type_symbols; null if none, as for a
+ * type impls are not for. Qualifiers are ignored.
+ */
+const Symbol *own_symbol(const ImplTable &table, const SemType *type) {
     if (type->kind == SemKind::Tag && type->tag->type_args.empty()) {
         return type->tag->sym;
     }
@@ -104,7 +53,12 @@ const Symbol *impl_type_symbol(const ImplTable &table, const SemType *type) {
     return found == table.type_symbols.end() ? nullptr : &found->second;
 }
 
-const Symbol *shared_impl_symbol(const ImplTable &table, const SemType *type) {
+/**
+ * The symbol whose impls also apply to `type`, after its own (spec 3.4, 8.6): an instance's generic, or, for a C
+ * struct a C file defines, that of the struct of its kind and name another C file only declares (C23 6.2.7); null for
+ * none.
+ */
+const Symbol *shared_symbol(const ImplTable &table, const SemType *type) {
     const TagInfo *tag = type->kind == SemKind::Tag ? type->tag : nullptr;
     bool c_definition = tag != nullptr && tag->def == nullptr && !tag->c_declared_only && tag->type_args.empty();
     auto declared = c_definition ? table.declared_c_structs.find(tag->name) : table.declared_c_structs.end();
@@ -114,22 +68,132 @@ const Symbol *shared_impl_symbol(const ImplTable &table, const SemType *type) {
                                                         : nullptr;
 }
 
-/**
- * Spec 3.4 steps 3–4: an inherent function of the wanted kind in scope wins, the type's own before its generic's (spec
- * 8.6); otherwise exactly one trait impl in scope may define one. A function that exists but is out of scope is
- * reported back for the caller's hint, and still hides its generic's.
- */
-ImplLookup lookup_impl_function(const ImplTable &table, const Symbol &type, const std::string &name, const Module &from,
-                                ImplFunctionKind kind, const Symbol *generic) {
-    ImplLookup result;
+/** The entry of `owner`, which may be null; null if it has no impls. */
+const TypeFunctions *owned(const ImplTable &table, const Symbol *owner) {
+    auto found = table.by_owner.find(owner);
 
-    auto is_wanted = [kind](const Symbol *function) {
-        return function != nullptr && function->decl->has_self == (kind == ImplFunctionKind::Method);
+    return found != table.by_owner.end() ? &found->second : nullptr;
+}
+
+/** The function named `name` in `functions`, or null. */
+Symbol *named(const std::unordered_map<std::string, Symbol *> &functions, const std::string &name) {
+    auto found = functions.find(name);
+
+    return found != functions.end() ? found->second : nullptr;
+}
+
+/** Add to `own` the functions of `shared` that `own` does not hide (TypeFunctions). */
+void add_unhidden(TypeFunctions &own, const TypeFunctions &shared) {
+    own.methods.insert(shared.methods.begin(), shared.methods.end());  // insert keeps a name `own` has
+    own.statics.insert(shared.statics.begin(), shared.statics.end());
+
+    for (const ImplInfo *impl : shared.impls) {
+        if (impl->trait == nullptr || own.implemented(*impl->trait) == nullptr) {
+            own.impls.push_back(impl);
+        }
+    }
+
+    for (const TraitFunctions &trait : shared.traits) {
+        if (own.implemented(*trait.impl->trait) == nullptr) {
+            own.traits.push_back(trait);
+        }
+    }
+}
+
+} // namespace
+
+/** Spec 3.5: the impl's module is the current module, one it imports directly, or one such a module re-exports. */
+bool impl_in_scope(const Module &from, const Module &impl_module) {
+    auto imports_it = [&impl_module](const Import &import) {
+        return import.target != nullptr &&
+               (import.target == &impl_module || std::ranges::find(import.target->reexports, &impl_module) !=
+                                                     import.target->reexports.end());
     };
 
-    Symbol *function = inherent_function(table, &type, name);
-    function = is_wanted(function) ? function : inherent_function(table, generic, name);
-    function = is_wanted(function) ? function : nullptr;
+    return &from == &impl_module || std::any_of(from.imports.imports.begin(), from.imports.imports.end(), imports_it);
+}
+
+Symbol *ImplLookup::any() const {
+    if (outcome == Outcome::Found) {
+        return function;
+    }
+
+    return outcome == Outcome::Ambiguous ? candidates.front() : nullptr;
+}
+
+Symbol *TraitFunctions::find(const std::string &name) const {
+    return named(functions, name);
+}
+
+const ImplInfo *TraitFunctions::scope_of(const std::string &name) const {
+    const Symbol *function = find(name);
+
+    return function != nullptr ? function->impl : impl;
+}
+
+const TraitFunctions *TypeFunctions::implemented(const Symbol &trait) const {
+    auto found = std::ranges::find(traits, &trait, [](const TraitFunctions &entry) { return entry.impl->trait; });
+
+    return found != traits.end() ? &*found : nullptr;
+}
+
+std::vector<Symbol *> TypeFunctions::every_function() const {
+    std::vector<Symbol *> all;
+
+    for (const auto *functions : {&methods, &statics}) {
+        for (Symbol *function : *functions | std::views::values) {
+            all.push_back(function);
+        }
+    }
+
+    for (const TraitFunctions &trait : traits) {
+        for (Symbol *function : trait.functions | std::views::values) {
+            all.push_back(function);
+        }
+    }
+
+    return all;
+}
+
+/**
+ * A shared symbol, a generic or a C tag's declaration, never has a shared symbol of its own, so the loop reads only
+ * entries it does not change, in any order.
+ */
+void add_shared_functions(ImplTable &table, TypeTable &types) {
+    for (auto &[owner, functions] : table.by_owner) {
+        functions.shared = shared_symbol(table, owner_type(types, *owner));
+
+        if (const TypeFunctions *shared = owned(table, functions.shared)) {
+            add_unhidden(functions, *shared);
+        }
+    }
+}
+
+const TypeFunctions &functions_of(const ImplTable &table, const SemType *type) {
+    static const TypeFunctions none;
+    const TypeFunctions *own = type != nullptr ? owned(table, own_symbol(table, type)) : nullptr;
+    bool shared_only = type != nullptr && own == nullptr;
+    const TypeFunctions *shared = shared_only ? owned(table, shared_symbol(table, type)) : nullptr;
+
+    return own != nullptr ? *own : shared != nullptr ? *shared : none;
+}
+
+Symbol *trait_function(const ImplTable &table, const SemType *type, const Symbol &trait, const std::string &name) {
+    const TraitFunctions *implemented = functions_of(table, type).implemented(trait);
+
+    return implemented != nullptr ? implemented->find(name) : nullptr;
+}
+
+/**
+ * Spec 3.4 steps 3–4: an inherent function of the wanted kind in scope wins; otherwise exactly one trait in scope may
+ * give one. A function that exists but is out of scope is reported back for the caller's hint, and an inherent one
+ * still hides the traits' (spec 3.5).
+ */
+ImplLookup lookup_impl_function(const TypeFunctions &functions, const std::string &name, const Module &from,
+                                ImplFunctionKind kind) {
+    ImplLookup result;
+    bool method = kind == ImplFunctionKind::Method;
+    Symbol *function = named(method ? functions.methods : functions.statics, name);
 
     if (function != nullptr && impl_in_scope(from, *function->impl->module)) {
         result.outcome = ImplLookup::Outcome::Found;
@@ -140,26 +204,17 @@ ImplLookup lookup_impl_function(const ImplTable &table, const Symbol &type, cons
 
     result.out_of_scope = function;
 
-    std::vector<const ImplInfo *> impls(trait_impls_of(table, &type).begin(), trait_impls_of(table, &type).end());
+    for (const TraitFunctions &trait : functions.traits) {
+        Symbol *candidate = trait.find(name);
 
-    // The generic's impl of a trait counts only where the instance has none of its own (spec 8.6).
-    for (const ImplInfo *impl : trait_impls_of(table, generic)) {
-        if (find_trait_impl(table, type, *impl->trait) == nullptr) {
-            impls.push_back(impl);
-        }
-    }
-
-    for (const ImplInfo *impl : impls) {
-        auto it = impl->functions.find(name);
-
-        if (it == impl->functions.end() || !is_wanted(it->second)) {
+        if (candidate == nullptr || candidate->decl->has_self != method) {
             continue;
         }
 
-        if (impl_in_scope(from, *impl->module)) {
-            result.candidates.push_back(it->second);
+        if (impl_in_scope(from, *candidate->impl->module)) {
+            result.candidates.push_back(candidate);
         } else if (result.out_of_scope == nullptr) {
-            result.out_of_scope = it->second;
+            result.out_of_scope = candidate;
         }
     }
 
@@ -174,40 +229,58 @@ ImplLookup lookup_impl_function(const ImplTable &table, const Symbol &type, cons
     return result;
 }
 
-const Symbol *hiding_function(const ImplTable &table, const Symbol &type, const Symbol &function) {
-    if (function.impl->trait == nullptr) {
-        return inherent_function(table, &type, function.name);
+Symbol *counterpart(const TypeFunctions &functions, const Symbol &function) {
+    const Symbol *trait = function.impl->trait;
+
+    if (trait == nullptr) {
+        return named(function.decl->has_self ? functions.methods : functions.statics, function.name);
     }
 
-    const ImplInfo *impl = find_trait_impl(table, type, *function.impl->trait);
+    const TraitFunctions *implemented = functions.implemented(*trait);
 
-    return impl != nullptr && impl->functions.contains(function.name) ? impl->functions.at(function.name) : nullptr;
+    return implemented != nullptr ? implemented->find(function.name) : nullptr;
+}
+
+const Symbol *hidden_function(const ImplTable &table, const Symbol &function) {
+    const TypeFunctions *own = owned(table, function.impl->type);
+    const TypeFunctions *shared = own != nullptr ? owned(table, own->shared) : nullptr;
+    const Symbol *trait = function.impl->trait;
+
+    if (shared == nullptr) {
+        return nullptr;
+    }
+
+    if (trait != nullptr) {
+        const TraitFunctions *implemented = shared->implemented(*trait);
+
+        return implemented != nullptr ? implemented->find(function.name) : nullptr;
+    }
+
+    Symbol *method = named(shared->methods, function.name);
+
+    return method != nullptr ? method : named(shared->statics, function.name);
+}
+
+std::vector<const SemType *> impl_arguments(const ImplInfo &impl, const SemType *type) {
+    bool generic = !impl.decl->type_params.empty() && type != nullptr && type->kind == SemKind::Tag;
+
+    return generic ? type->tag->type_args : std::vector<const SemType *>{};
+}
+
+const SemType *owner_type(TypeTable &types, const Symbol &owner) {
+    return owner.type != nullptr ? owner.type : types.tag_type(types.tag_for_symbol(owner));
 }
 
 CopiedFunction copied_function(const ImplTable &table, TypeTable &types, const Symbol &generic,
                                std::vector<const SemType *> args) {
     const std::vector<TypeParam> *head = generic.impl_type_params();
     auto own = args.begin() + static_cast<std::ptrdiff_t>(head != nullptr ? head->size() : 0);
-    const Symbol *type = head != nullptr ? impl_type_symbol(table, types.tag_type(types.instance_tag(
-                                               *generic.impl->type, {args.begin(), own})))
-                                         : nullptr;
-    const Symbol *hider = type != nullptr ? hiding_function(table, *type, generic) : nullptr;
+    const SemType *instance =
+        head != nullptr ? types.tag_type(types.instance_tag(*generic.impl->type, {args.begin(), own})) : nullptr;
+    const Symbol *hider = instance != nullptr ? counterpart(functions_of(table, instance), generic) : nullptr;
 
-    return hider != nullptr ? CopiedFunction{hider, {own, args.end()}} : CopiedFunction{&generic, std::move(args)};
-}
-
-const ImplInfo *find_trait_impl(const ImplTable &table, const Symbol &type, const Symbol &trait) {
-    for (const ImplInfo *impl : trait_impls_of(table, &type)) {
-        if (impl->trait == &trait) {
-            return impl;
-        }
-    }
-
-    return nullptr;
-}
-
-const ImplInfo *find_type_trait_impl(const ImplTable &table, const SemType *type, const Symbol &trait) {
-    return own_or_generic_impl(table, type, [&trait](const Symbol &candidate) { return &candidate == &trait; });
+    return hider != nullptr && hider != &generic ? CopiedFunction{hider, {own, args.end()}}
+                                                 : CopiedFunction{&generic, std::move(args)};
 }
 
 const OperatorTrait *find_operator(std::string_view op) {
@@ -246,12 +319,15 @@ bool satisfies_intrinsically(const SemType *type, std::string_view trait) {
     return trait == "Eq" ? is_arithmetic(type) || pointer : arithmetic;
 }
 
-const ImplInfo *find_operator_impl(const ImplTable &table, const SemType *type, std::string_view trait) {
-    return own_or_generic_impl(table, type, [trait](const Symbol &candidate) {
-        const OperatorTrait *row = find_operator_trait(candidate);
+const TraitFunctions *find_operator_functions(const TypeFunctions &functions, std::string_view trait) {
+    auto is_operator = [trait](const TraitFunctions &entry) {
+        const OperatorTrait *row = find_operator_trait(*entry.impl->trait);
 
         return row != nullptr && row->trait == trait;
-    });
+    };
+    auto found = std::ranges::find_if(functions.traits, is_operator);
+
+    return found != functions.traits.end() ? &*found : nullptr;
 }
 
 const Decl *find_trait_function(const TraitDecl &trait, const std::string &name) {

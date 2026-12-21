@@ -175,14 +175,13 @@ std::optional<CopiedFunction> Checker::copied_by(const CopyUse &use, const Subst
 
     if (use.trait != nullptr) {
         const SemType *receiver = _types.without_quals(_types.substitute(use.receiver, substitution));
-        const ImplInfo *impl = find_type_trait_impl(_impls, receiver, *use.trait);
+        function = trait_function(_impls, receiver, *use.trait, use.method);
 
-        if (impl == nullptr || !impl->functions.contains(use.method)) {
+        if (function == nullptr) {
             return std::nullopt;
         }
 
-        function = impl->functions.at(use.method);
-        args = function->impl_type_params() != nullptr ? receiver->tag->type_args : args;
+        args = impl_arguments(*function->impl, receiver);
     }
 
     for (const SemType *arg : use.args) {

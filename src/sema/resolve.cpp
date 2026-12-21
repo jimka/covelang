@@ -217,8 +217,10 @@ private:
             check_bound(impl.target, true);
         }
 
-        // Collection made the symbol of an instance; `Self` names its generic with the head's arguments.
-        bool instance = impl.target.sym->type != nullptr && impl.target.sym->type->kind == SemKind::Tag;
+        // Collection made the symbol of an instance; `Self` names its generic with the head's arguments, or for a
+        // typedef of the instance, which writes none, the instance's symbol, as for `impl int` (spec 8.6).
+        bool instance = impl.target.sym->type != nullptr && impl.target.sym->type->kind == SemKind::Tag &&
+                        !impl.target.type_args.empty();
         _self_sym = instance ? struct_behind(*impl.head) : impl.target.sym;
         _self_type_args = impl.target.type_args.empty() ? nullptr : &impl.target.type_args;
         _self_impl = &impl;
@@ -673,8 +675,9 @@ private:
         const std::string &name = path.segments[1].name;
         Symbol *head = find_unqualified(_scope, path.segments[0].name);
         Symbol *type = head != nullptr ? struct_behind(*head) : nullptr;
+        const TypeFunctions &functions = functions_of(_impls, type != nullptr ? owner_type(_types, *type) : nullptr);
         bool type_has = type != nullptr &&
-                        lookup_impl_function(_impls, *type, name, _module, ImplFunctionKind::Static).any() != nullptr;
+                        lookup_impl_function(functions, name, _module, ImplFunctionKind::Static).any() != nullptr;
         const Decl *method =
             head != nullptr && head->kind == SymbolKind::Trait ? find_trait_function(*head->trait_def, name) : nullptr;
 
@@ -1071,8 +1074,7 @@ private:
             if (!path.head_type_args.empty()) {
                 check_type_arg_count(path, segments[head_length - 1].name, nullptr, path.head_type_args.size());
             } else {
-                resolve_type_path(
-                    path, c_typedef->type != nullptr ? impl_type_symbol(_impls, c_typedef->type) : nullptr, rest);
+                resolve_type_path(path, c_typedef->type, rest);
             }
 
             return true;
@@ -1096,15 +1098,9 @@ private:
             resolve_trait_method_path(path, *head, rest);
         } else if (head->kind == SymbolKind::Typedef && !path.head_type_args.empty()) {
             check_type_arg_count(path, head->name, nullptr, path.head_type_args.size());  // once, resolving no further
-        } else if (head->kind == SymbolKind::Typedef) {
-            // A typedef names the impls of its type (spec 3.4), mock's `T::m` too (spec 7.9); one of an instance passes
-            // its type arguments, defaults filled in, as `Self` passes its impl's (spec 8.6).
-            const SemType *named = typedef_head_type(*head, _types);
-            path.head_type_arg_types = named != nullptr && named->kind == SemKind::Tag ? named->tag->type_args
-                                                                                       : std::vector<const SemType *>{};
-            resolve_type_path(path, typedef_impls(*head, _impls, _types), rest);
-        } else if (Symbol *type = struct_behind(*head)) {
-            resolve_type_path(path, type, rest);
+        } else if (head->kind == SymbolKind::Typedef || struct_behind(*head) != nullptr) {
+            // A typedef names the impls of its type (spec 3.4), mock's `T::m` too (spec 7.9).
+            resolve_type_path(path, qualifier_type(path, head), rest);
         } else {
             error(path.loc(), "'" + head->name + "' in '" + path.spelling() + "' is not a struct or trait (spec 3.4)");
         }
@@ -1113,27 +1109,24 @@ private:
     }
 
     /**
-     * In `T::` with no name typed after it yet, record what `T` names, as resolve_impl_path: `Self` its impl; for a
-     * generic struct with arguments, also the impls of its instance (spec 8.6).
+     * In `T::` with no name typed after it yet, record what `T` names, as resolve_impl_path: `Self` its impl; and the
+     * type it names (qualifier_type).
      */
     void record_unfinished_head(NamePath &path) {
-        size_t head_length = reference_length(_module, path.segments);
-        path.self_impl = path.segments[0].name == "Self" ? _self_impl : nullptr;
+        bool is_self = path.segments[0].name == "Self";
+        size_t head_length = is_self ? 1 : reference_length(_module, path.segments);
+        path.self_impl = is_self ? _self_impl : nullptr;
 
-        if (path.segments[0].name == "Self" || head_length >= path.segments.size()) {
+        if (head_length >= path.segments.size()) {
             return;
         }
 
         std::span<const Ident> head = std::span(path.segments).first(head_length);
         path.qualifiers.assign(path.segments.size() - 1, {});
         Qualifier &qualifier = path.qualifiers[head_length - 1];
-        qualifier = {lookup_module_level(_module, head), c_typedef_name(_module, head)};
-
-        // A generic struct names the impls of the instance its arguments give, as in resolve_type_path (spec 8.6).
-        if (qualifier.sym != nullptr && qualifier.sym->kind == SymbolKind::Tag && qualifier.sym->is_generic()) {
-            const Symbol *own = instance_impls(path, *qualifier.sym);
-            qualifier.impls = own != nullptr ? own : qualifier.sym;
-        }
+        Symbol *sym = is_self ? nullptr : lookup_module_level(_module, head);
+        qualifier = {sym, is_self ? nullptr : c_typedef_name(_module, head)};
+        qualifier.type = qualifier.c_typedef != nullptr ? qualifier.c_typedef->type : qualifier_type(path, sym);
     }
 
     /**
@@ -1154,50 +1147,65 @@ private:
     }
 
     /**
-     * `T::f` or `T::Tr::f` on struct `type`, null for a C struct no impl names, which has no functions (spec 3.7). For
-     * a generic struct, the impls of the instance its type arguments name, then the generic's, as for an instance's
-     * own symbol (spec 8.6); a function of the instance's own impls takes no type arguments of the struct.
+     * The type `T` names in `T::f`, `head` being its module-level symbol (Qualifier::type): a Cove typedef's type;
+     * for `Self`, the type its impl is on; for a generic struct, the instance its arguments give, else its own type,
+     * which reaches the generic's functions; else the type of the struct `head` names. Null if it names none.
      */
-    void resolve_type_path(NamePath &path, const Symbol *type, std::span<const Ident> rest) {
-        static const Symbol no_impls;  // in no impl table, so every lookup finds nothing
-        // A typedef of an instance names the instance's own impls, which share its generic's (spec 8.6).
-        const Symbol *generic = type == nullptr || type->is_generic() ? type
-                                : type->type != nullptr                ? shared_impl_symbol(_impls, type->type)
-                                                                       : nullptr;
-
-        if (generic != nullptr) {
-            type = generic == type ? instance_impls(path, *generic) : type;
-            path.qualifiers[path.segments.size() - rest.size() - 1].impls = type != nullptr ? type : generic;
+    const SemType *qualifier_type(const NamePath &path, Symbol *head) {
+        if (path.segments[0].name == "Self" && _self_impl != nullptr) {
+            return _self_impl->target.sym != nullptr ? owner_type(_types, *_self_impl->target.sym) : nullptr;
         }
 
-        const Symbol &found = type != nullptr ? *type : no_impls;
+        if (head != nullptr && head->kind == SymbolKind::Typedef) {
+            return typedef_head_type(*head, _types);
+        }
+
+        Symbol *type = head != nullptr ? struct_behind(*head) : nullptr;
+
+        return type == nullptr ? nullptr : type->is_generic() ? instance_type(path, *type) : owner_type(_types, *type);
+    }
+
+    /**
+     * `T::f` or `T::Tr::f` on `type`, the type `T` names (spec 3.4): its functions (functions_of), an instance's
+     * generic's and a C struct's declaration's included (spec 2.4, 8.6). A function of an instance's own impls takes
+     * no type arguments of the struct; a generic impl's takes those `type` gives it, as through a typedef or `Self`.
+     */
+    void resolve_type_path(NamePath &path, const SemType *type, std::span<const Ident> rest) {
+        path.qualifiers[path.segments.size() - rest.size() - 1].type = type;
+        const TypeFunctions &functions = functions_of(_impls, type);
 
         if (rest.size() == 1) {
-            resolve_type_function(path, found, rest[0].name, generic);
+            resolve_type_function(path, functions, rest[0].name);
         } else {
-            resolve_trait_function_of_type(path, found, rest, generic);
+            resolve_trait_function_of_type(path, functions, rest);
         }
 
-        if (generic != nullptr && path.sym != nullptr && path.sym->impl_type_params() == nullptr) {
+        // `T` names a generic struct or one of its instances (spec 8.6).
+        bool generic = type != nullptr && type->kind == SemKind::Tag && type->tag->sym != nullptr &&
+                       type->tag->sym->is_generic();
+
+        if (generic && path.sym != nullptr && path.sym->impl_type_params() == nullptr) {
             path.head_type_args.clear();
             path.head_type_arg_types.clear();
+        } else if (path.sym != nullptr && path.sym->impl != nullptr && path.head_type_args.empty()) {
+            path.head_type_arg_types = impl_arguments(*path.sym->impl, type);
         }
     }
 
     /**
-     * The symbol of the own impls of the instance of `generic` that `path`'s arguments before `::`, or a typedef's,
-     * give with their defaults (spec 8.2, 8.6); null if it has none.
+     * The instance of `generic` that `path`'s arguments before `::` give with their defaults (spec 8.2, 8.6); else
+     * the generic's own type, as while `Box::` is typed.
      */
-    const Symbol *instance_impls(const NamePath &path, const Symbol &generic) {
-        std::vector<const SemType *> args = path.head_type_arg_types;
+    const SemType *instance_type(const NamePath &path, const Symbol &generic) {
+        std::vector<const SemType *> args;
 
         for (const Type *arg : path.head_type_args) {
             args.push_back(impl_head_type(_module, *arg, _types));
         }
 
-        bool named = fill_type_defaults(generic, args, _types);
+        bool named = !args.empty() && fill_type_defaults(generic, args, _types);
 
-        return named ? impl_type_symbol(_impls, _types.tag_type(_types.instance_tag(generic, args))) : nullptr;
+        return named ? _types.tag_type(_types.instance_tag(generic, args)) : owner_type(_types, generic);
     }
 
     /** T in `T::f` or `T::Tr::f` as written, which for a C struct may differ from its symbol's name (spec 3.7). */
@@ -1209,11 +1217,11 @@ private:
      * `T::f`: the static function `name`, inherent first, then exactly one trait impl (spec 3.4); as mock's target, a
      * method if there is no such static function (spec 7.9).
      */
-    void resolve_type_function(NamePath &path, const Symbol &type, const std::string &name, const Symbol *generic) {
-        ImplLookup found = lookup_impl_function(_impls, type, name, _module, ImplFunctionKind::Static, generic);
+    void resolve_type_function(NamePath &path, const TypeFunctions &functions, const std::string &name) {
+        ImplLookup found = lookup_impl_function(functions, name, _module, ImplFunctionKind::Static);
 
         if (_names_target && found.outcome == ImplLookup::Outcome::NotFound) {
-            found = lookup_impl_function(_impls, type, name, _module, ImplFunctionKind::Method, generic);
+            found = lookup_impl_function(functions, name, _module, ImplFunctionKind::Method);
         }
 
         switch (found.outcome) {
@@ -1224,15 +1232,15 @@ private:
             report_ambiguous_static(path, name, found.candidates);
             break;
         case ImplLookup::Outcome::NotFound:
-            report_no_static_function(path, type, name, found.out_of_scope, generic);
+            report_no_static_function(path, functions, name, found.out_of_scope);
             break;
         }
     }
 
     /** `T::f` found no static function: explain a method of that name, else report it missing (spec 3.1, 3.5). */
-    void report_no_static_function(const NamePath &path, const Symbol &type, const std::string &name,
-                                   const Symbol *out_of_scope, const Symbol *generic) const {
-        ImplLookup methods = lookup_impl_function(_impls, type, name, _module, ImplFunctionKind::Method, generic);
+    void report_no_static_function(const NamePath &path, const TypeFunctions &functions, const std::string &name,
+                                   const Symbol *out_of_scope) const {
+        ImplLookup methods = lookup_impl_function(functions, name, _module, ImplFunctionKind::Method);
         const Symbol *method = methods.any();
 
         if (method != nullptr && trait_declares_static(*method)) {
@@ -1267,9 +1275,8 @@ private:
                               calls + " (spec 3.4)");
     }
 
-    /** `T::Tr::f`: static function `f` of `Tr`'s impl for `type`, else for `generic` if not null (spec 3.4, 8.6). */
-    void resolve_trait_function_of_type(NamePath &path, const Symbol &type, std::span<const Ident> rest,
-                                        const Symbol *generic) {
+    /** `T::Tr::f`: static function `f` of `Tr` that `functions`, those of `T`'s type, give (spec 3.4, 8.6). */
+    void resolve_trait_function_of_type(NamePath &path, const TypeFunctions &functions, std::span<const Ident> rest) {
         size_t trait_length = reference_length(_module, rest);
 
         if (trait_length + 1 != rest.size()) {
@@ -1287,28 +1294,29 @@ private:
 
         path.qualifiers[path.segments.size() - 2].sym = trait;
 
-        const ImplInfo *impl = find_trait_impl(_impls, type, *trait);
-        impl = impl == nullptr && generic != nullptr ? find_trait_impl(_impls, *generic, *trait) : impl;
+        const TraitFunctions *implemented = functions.implemented(*trait);
+        const ImplInfo *scope = implemented != nullptr ? implemented->scope_of(name) : nullptr;
 
-        if (impl == nullptr || !impl_in_scope(_module, *impl->module)) {
-            std::string hint = impl != nullptr ? out_of_scope_hint(name, *impl->module) : "";
+        if (scope == nullptr || !impl_in_scope(_module, *scope->module)) {
+            std::string hint = scope != nullptr ? out_of_scope_hint(name, *scope->module) : "";
             error(path.loc(),
                   "'" + written_type(path, rest.size()) + "' does not implement trait '" + trait->name + "'" + hint);
 
             return;
         }
 
-        bind_trait_function(path, *impl, name);
+        bind_trait_function(path, *implemented, name);
     }
 
     /**
-     * Bind `T::Tr::f` to the static function `name` of `impl`, which this file can see (spec 3.4), or as mock's target
-     * to a method (spec 7.9).
+     * Bind `T::Tr::f` to the static function `name` of `implemented`, which this file can see (spec 3.4), or as mock's
+     * target to a method (spec 7.9).
      */
-    void bind_trait_function(NamePath &path, const ImplInfo &impl, const std::string &name) const {
+    void bind_trait_function(NamePath &path, const TraitFunctions &implemented, const std::string &name) const {
+        const ImplInfo &impl = *implemented.impl;
         const Symbol &trait = *impl.trait;
         const Decl *declared = find_trait_function(*trait.trait_def, name);
-        auto it = impl.functions.find(name);
+        auto it = implemented.functions.find(name);
 
         // The trait's declaration decides whether the name exists and is static (spec 3.3); an impl that disagrees
         // fails conformance, which resolution errors would otherwise hide.
@@ -1316,7 +1324,7 @@ private:
             error(path.loc(), "trait '" + trait.name + "' has no function named '" + name + "'");
         } else if (declared->has_self && !_names_target) {
             error(path.loc(), "'" + name + "' is a method; call it as '" + trait.name + "::" + name + "(p)' (spec 3.4)");
-        } else if (it == impl.functions.end()) {
+        } else if (it == implemented.functions.end()) {
             error(path.loc(), "impl of trait '" + trait.name + "' for '" + impl.type->name + "' is missing '" + name +
                                   "' (spec 3.3)");
         } else if (it->second->decl->has_self && !declared->has_self) {

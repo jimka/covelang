@@ -185,6 +185,17 @@ Symbol *resolve_impl_struct(Program &program, const Module &module, ImplDecl &im
     TagInfo *c_struct = is_tag ? nullptr : c_typedef_struct(module, path.segments);
     const SemType *c_type = is_tag || c_struct != nullptr ? nullptr : c_typedef_type(module, path.segments);
     Symbol *sym = c_struct != nullptr || c_type != nullptr ? nullptr : lookup_module_level(module, path.segments);
+    bool typedef_head = !is_tag && sym != nullptr && sym->kind == SymbolKind::Typedef && path.type_args.empty();
+    const SemType *instance = typedef_head ? typedef_head_type(*sym, program.types) : nullptr;
+
+    // A typedef of an instance names that instance, as `impl Box<int>` does (spec 8.6).
+    if (instance != nullptr && instance->kind == SemKind::Tag && !instance->tag->type_args.empty() &&
+        instance->quals == 0) {
+        impl.head = sym;
+
+        return &type_symbol(program, instance, path.loc());
+    }
+
     impl.head = sym != nullptr && (!is_tag || sym->kind == SymbolKind::Tag) ? sym : nullptr;
     Symbol *target = sym != nullptr && (!is_tag || sym->kind == SymbolKind::Tag) ? struct_behind(*sym) : nullptr;
     // A name `*` imports make ambiguous, reported by lookup_module_level, is neither unknown nor a C struct (spec 2.5).
@@ -262,14 +273,21 @@ bool check_orphan_rule(const Module &module, const ImplDecl &impl, const Symbol 
  * that twin, of any C struct of its kind and name included, as C counts them one type (C23 6.2.7).
  */
 bool implements_already(const ImplTable &table, const ImplDecl &impl, const Symbol &type, const Symbol &trait) {
-    const ImplInfo *previous = find_trait_impl(table, type, trait);
+    // Collection has not added shared functions yet, so an entry holds its symbol's own impls.
+    auto own_impl = [&](const Symbol &owner) -> const ImplInfo * {
+        auto found = table.by_owner.find(&owner);
+        const TraitFunctions *entry = found != table.by_owner.end() ? found->second.implemented(trait) : nullptr;
+
+        return entry != nullptr ? entry->impl : nullptr;
+    };
+    const ImplInfo *previous = own_impl(type);
     auto declared = type.is_c_struct() ? table.declared_c_structs.find(type.name) : table.declared_c_structs.end();
     const Symbol *twin_of = declared != table.declared_c_structs.end() ? declared->second : nullptr;
 
     for (const auto &[tag, twin] : table.c_structs) {
         bool twins = twin_of == &type || twin_of == &twin;
         bool pair = twin_of != nullptr && &twin != &type && twin.name == type.name && twins;
-        previous = previous == nullptr && pair ? find_trait_impl(table, twin, trait) : previous;
+        previous = previous == nullptr && pair ? own_impl(twin) : previous;
     }
 
     if (previous == nullptr) {
@@ -310,19 +328,25 @@ std::string impl_function_c_name(const ImplInfo &info, const Decl &decl) {
 }
 
 /** The function already defined under `decl`'s name where it would clash (spec 3.2, 3.3), or null. */
-const Symbol *clashing_function(const ImplInfo &info, const TypeImpls &impls, const Decl &decl) {
-    const std::unordered_map<std::string, Symbol *> &names = info.trait == nullptr ? impls.inherent_functions
-                                                                                    : info.functions;
-    auto it = names.find(decl.name.name);
+const Symbol *clashing_function(const ImplInfo &info, const TypeFunctions &functions, const Decl &decl) {
+    const std::string &name = decl.name.name;
 
-    return it == names.end() ? nullptr : it->second;
+    // Inherent names are unique across both kinds (spec 3.2).
+    for (const auto *names : info.trait == nullptr ? std::initializer_list{&functions.methods, &functions.statics}
+                                                   : std::initializer_list{&info.defined}) {
+        if (auto it = names->find(name); it != names->end()) {
+            return it->second;
+        }
+    }
+
+    return nullptr;
 }
 
 /** Give one impl function its symbol and C name, unless its name clashes (spec 3.2, 3.3). */
-void add_impl_function(Module &module, ImplInfo &info, TypeImpls &impls, Decl &decl) {
+void add_impl_function(Module &module, ImplInfo &info, TypeFunctions &functions, Decl &decl) {
     const std::string &name = decl.name.name;
 
-    if (const Symbol *previous = clashing_function(info, impls, decl)) {
+    if (const Symbol *previous = clashing_function(info, functions, decl)) {
         std::string message = info.trait == nullptr
                                   ? "'" + info.type->name + "' already has a function named '" + name + "' (spec 3.2)"
                                   : "redefinition of '" + name + "'";
@@ -344,10 +368,10 @@ void add_impl_function(Module &module, ImplInfo &info, TypeImpls &impls, Decl &d
 
     Symbol *raw = sym.get();
     module.scope.impl_functions.push_back(std::move(sym));
-    info.functions[name] = raw;
+    info.defined[name] = raw;
 
     if (info.trait == nullptr) {
-        impls.inherent_functions[name] = raw;
+        (decl.has_self ? functions.methods : functions.statics)[name] = raw;
     }
 
     decl.sym = raw;
@@ -393,7 +417,7 @@ void collect_impl(Program &program, Module &module, ImplDecl &impl) {
         return;
     }
 
-    TypeImpls &impls = table.by_type[type];
+    TypeFunctions &functions = table.by_owner[type];
     ImplInfo &info = table.all.emplace_back();
     info.decl = &impl;
     info.module = &module;
@@ -402,12 +426,14 @@ void collect_impl(Program &program, Module &module, ImplDecl &impl) {
 
     for (DeclGroup *item : impl.items) {
         if (item->kind == GroupKind::Declarations) {
-            add_impl_function(module, info, impls, *item->decls.front());
+            add_impl_function(module, info, functions, *item->decls.front());
         }
     }
 
+    functions.impls.push_back(&info);
+
     if (trait != nullptr) {
-        impls.trait_impls.push_back(&info);
+        functions.traits.push_back(TraitFunctions{.impl = &info, .functions = info.defined});
     }
 }
 
@@ -421,6 +447,8 @@ void collect_impls(Program &program) {
             }
         }
     }
+
+    add_shared_functions(program.impls, program.types);
 }
 
 } // namespace cove
