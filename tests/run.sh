@@ -13,19 +13,21 @@
 #                         optional expected.txt, and `cove fmt --check expected.cove` must succeed and print nothing
 #   fmt/std       `cove fmt --check --libraries` in a copy of tests/std must succeed and print nothing: std and its tests
 #                 are formatted
-#   tests/std/    std's behaviour tests; `cove test` must pass in debug, in release and in release with asserts, each
-#                 running every test, and only release, which has no asserts, skipping some; and in debug once more in a
-#                 copy built with UndefinedBehaviorSanitizer (std-ubsan), which needs clang's sanitizer runtime; and in
-#                 release with asserts and the host's wider instruction sets, so the target files' #ifdef branches run,
-#                 x86-64-v4 with VPCLMULQDQ and VPOPCNTDQ among them for CRC-32's constant 512-bit fold and the bit
-#                 set's VPOPCNTDQ count, a SKIP line instead when the processor lacks them, "this processor lacks
-#                 <features>", which for that set tells the developer that CRC-32's 512-bit fold and the VPOPCNTDQ count
-#                 went untested as constant choices, and on x86-64 twice with COVE_STD_NO_RUNTIME_SIMD, so std's
-#                 choices with run-time selection off run too; and for AArch64 (debug, release with asserts, and with its
-#                 CRC32 instructions) and RISC-V 64 (debug, release with asserts), other than the host's architecture,
-#                 in copies built with --target=<triple> and run under QEMU's user mode, a SKIP line instead, with the
-#                 tool's first line, when the C compiler cannot build an empty program for the target or the machine
-#                 cannot run it
+#   tests/std/    std's behaviour tests, each configuration a check of its own in a copy of its own; `cove test` must
+#                 pass in debug, in release and in release with asserts, and only release, which has no asserts,
+#                 skipping some; and in debug once more in a copy built with UndefinedBehaviorSanitizer (std-ubsan),
+#                 which needs clang's sanitizer runtime; and in release with asserts and the host's wider instruction
+#                 sets, so the target files' #ifdef branches run, x86-64-v4 with VPCLMULQDQ and VPOPCNTDQ among them for
+#                 CRC-32's constant 512-bit fold and the bit set's VPOPCNTDQ count, a SKIP line instead when the
+#                 processor lacks them, "this processor lacks <features>", which for that set tells the developer that
+#                 CRC-32's 512-bit fold and the VPOPCNTDQ count went untested as constant choices, and on x86-64 twice
+#                 with COVE_STD_NO_RUNTIME_SIMD, so std's choices with run-time selection off run too; and for AArch64
+#                 (debug, release with asserts, and with its CRC32 instructions) and RISC-V 64 (debug, release with
+#                 asserts), other than the host's architecture, in copies built with --target=<triple> and run under
+#                 QEMU's user mode, a SKIP line for each run instead, with the tool's first line, when the C compiler
+#                 cannot build an empty program for the target or the machine cannot run it
+#   std/counts    once every check has ended, every std run that passed must have run as many tests as std debug, a SKIP
+#                 line instead when std debug did not pass or was not selected
 #   tests/simdutf/  std::text::simdutf's tests; cove test in debug and release, a SKIP line instead when cove reports
 #                   that pkg-config cannot give simdutf as std::text::simdutf::raw requires it
 #   tests/project/test_<name>.sh  a bash script run with `bash -e` and $COVE set, in a fresh copy of tests/project/fixture
@@ -45,17 +47,23 @@
 #   README.md, docs/*.md, docs/*/*.md  every fence names its language, and each whole-file ```cove block compiles
 #   mkdocs.yml   with MKDOCS set, `mkdocs build --strict` must succeed (make test sets it once `make docs` has run)
 #
-# The checks run JOBS at a time (default: the CPU count, at most 4), each in a background shell with a directory of its
-# own, $work. Each check appends a line per result to one file, which the run prints as the lines come, so they are in
-# the order the results end: `ok   <name> (<time>)`, `FAIL <name> (<time>)` or `SKIP <name> (<time>): <reason>`.
-# A result's time runs from its check's start or its previous result, so the wait for a free slot is left out, and
-# each of std's runs, one check started first, shows its own. A failure's output is printed at the end, in a Failures
-# section before the totals, or under its line with FAILURES=now. The last line gives the counts and the run's time;
-# a run ended early, by Ctrl-C for one, still prints the failures and counts it has, and says that it ended early.
+# `make test` runs this on the release cove, `make test-checked` on the debug_checked one. Each check runs in a
+# background shell with a directory of its own, $work, and starts once its class's expected peak of memory fits: the
+# peaks of the checks running and its own within the memory free at the start less a reserve, and its own within the
+# memory free now less the reserve (mem_headroom: MemAvailable, and under WSL MemFree too); with no check running, it
+# starts anyway. JOBS, by default half the CPUs plus one,
+# bounds how many run at once. ONLY='<pattern> ...' runs only the checks whose names match one of the bash globs, such
+# as `run/*`, `project/test_query` or `std?debug`. Each check appends a line per result to one file, which the run
+# prints as the lines come, so they are in the order the results end: `ok   <name> (<time>)`, `FAIL <name> (<time>)` or
+# `SKIP <name> (<time>): <reason>`. A result's time runs from its check's start or its previous result, so the wait for
+# a free slot is left out. A failure's output is printed at the end, in a Failures section before the totals, or under
+# its line with FAILURES=now. The last line gives the counts and the run's time; a run ended early, by Ctrl-C for one,
+# still prints the failures and counts it has, and says that it ended early.
 #
-# A report of the AddressSanitizer that a debug_checked cove is built with ends cove by a signal, which every check here
-# counts as a failure, so an error test or a skip no longer takes ASan's exit status 1 for the failure it expects;
-# `fails` of tests/project/lib.sh, which a signal may satisfy, tells the report by its text.
+# A report of the AddressSanitizer or UBSan that a debug_checked cove is built with ends cove by a signal, which every
+# check here counts as a failure, so an error test or a skip no longer takes ASan's exit status 1 for the failure it
+# expects; `fails` of tests/project/lib.sh, which a signal may satisfy, tells the report by its text. A cove without
+# sanitizers, as `make test` runs, has no reports to give.
 
 set -u
 
@@ -68,11 +76,38 @@ export ASAN_OPTIONS="${ASAN_OPTIONS:+$ASAN_OPTIONS:}abort_on_error=1"
 COVE=$(realpath "$1")
 cd "$(dirname "$0")/.."
 
-# How many checks run at once unless JOBS says: the CPU count, at most this. With four, a run on a 24-CPU, 16 GB machine
-# took 17.5 minutes and peaked at 3.1 GB, std's check alone taking about 17, so more checks at once cannot end the run
-# sooner and only use more memory (plans/implemented/parallel-make-test.md, Addendum).
-MAX_DEFAULT_JOBS=4
-JOBS=${JOBS:-$(($(nproc) < MAX_DEFAULT_JOBS ? $(nproc) : MAX_DEFAULT_JOBS))}
+# A cove built with ASan prints its runtime's flags when ASAN_OPTIONS asks; one without prints nothing there. `help`
+# builds nothing, where a bare cove would build a cove.project found here.
+if ASAN_OPTIONS=help=1 "$COVE" help 2>&1 >/dev/null | grep -q '^Available flags for AddressSanitizer:'; then
+    kind="with sanitizers"
+    # The memory in MB a check of each class is expected to reach at most, cove and the C compiler it starts together:
+    # a heavy check runs `cove test` on a project or reads all of std, a light one is mostly one cove and one clang.
+    # Measured on 2026-12-21, a sanitized cove takes 0.6 GB for an empty program and 1.5 GB for std's tests, a release
+    # one 90 MB and 770 MB; the peaks leave room for the C compiler.
+    declare -A PEAK_MB=([heavy]=1500 [light]=700)
+else
+    kind="without sanitizers"
+    declare -A PEAK_MB=([heavy]=1000 [light]=300)
+fi
+
+# The memory checks may take: MemAvailable less a 5 GB reserve, as the guard that runs full runs on the development
+# machine kills one below 4 GB of MemAvailable, and this keeps 1 GB above that for editors and other sessions. Under WSL
+# the page cache is memory of the Windows host, which runs short while Linux still counts the cache as available, and
+# the guard also kills a run when MemTotal less MemFree passes 15 GB of its 16 GB after it drops the cache: there the
+# cache counts as taken, and the headroom is at most MemFree less a 2 GB reserve, 1 GB above that line.
+if grep -qi microsoft /proc/sys/kernel/osrelease; then
+    memory_basis="MemAvailable less 5120 MB, at most MemFree less 2048 MB under WSL"
+    mem_headroom() { awk '/^MemAvailable:/ { a = $2 } /^MemFree:/ { f = $2 }
+        END { a = int(a / 1024) - 5120; f = int(f / 1024) - 2048; print (f < a ? f : a) }' /proc/meminfo; }
+else
+    memory_basis="MemAvailable less 5120 MB"
+    mem_headroom() { awk '/^MemAvailable:/ { print int($2 / 1024) - 5120 }' /proc/meminfo; }
+fi
+memory_budget=$(mem_headroom)    # the MB the peaks of the checks running at once may add up to
+
+# How many checks run at once at most unless JOBS says: one per core plus one on a processor with two threads a core,
+# the Makefile's rule for builds, as a check is mostly one process and the scripts that wait fixed times need a core.
+JOBS=${JOBS:-$(($(nproc) / 2 + 1))}
 
 # 10# reads a leading zero as decimal, not octal.
 if ! [[ $JOBS =~ ^[0-9]+$ ]] || ((10#$JOBS == 0)); then
@@ -81,6 +116,14 @@ if ! [[ $JOBS =~ ^[0-9]+$ ]] || ((10#$JOBS == 0)); then
 fi
 
 JOBS=$((10#$JOBS))
+
+if ((memory_budget < PEAK_MB[light])); then
+    admission="one check at a time: $memory_budget MB ($memory_basis) is less than a light check's peak"
+else
+    admission="up to $JOBS checks at once, within $memory_budget MB ($memory_basis)"
+fi
+
+echo "tests/run.sh: $COVE, $kind; $admission"
 
 # Where a failing check's output goes: at the end, in a Failures section before the totals, or now, under its line.
 FAILURES=${FAILURES:-end}
@@ -206,133 +249,116 @@ extract_whole_files() {
     ' "$1"
 }
 
-# std's behaviour tests, every run of them one after another, as they share copies and the later runs are judged by
-# the count of the first.
-check_std() {
-    local std_tests std_runs wide crc v2 v3 v4 entry needs flags missing flag cross hint triple run dir options name
-    local release qemu ran
+# Copies the project $1, its cove.project and source/, to $2. Its build/, ignored, stays behind: in the main tree it
+# holds header caches, in a worktree a worker's objects, and every run starts from the same files without it.
+copy_project() { mkdir "$2" && cp -r "$1/cove.project" "$1/source" "$2/"; }
 
-    # Copies, so cove test writes its build directory and its tests their files outside the tree. -UNDEBUG: optimized
-    # code with the asserts that release leaves out. std-ubsan compiles and links every module, std's included, with
-    # UndefinedBehaviorSanitizer, so that its first report fails the test (docs/build/testing.md, Testing); the flags go
-    # in cove.project, as a project's --cflag does not reach the link.
-    cp -r tests/std "$work/std"
-    cp -r tests/std "$work/std-ubsan"
-    printf '\n[build]\ncflags = ["-fsanitize=undefined"]\nldflags = ["-fsanitize=undefined"]\n' >>"$work/std-ubsan/cove.project"
-    std_tests=""    # how many tests the debug run, the first, ran; each later run must run as many
-    std_runs=("std" "std --release" "std --release --cflag -UNDEBUG" "std-ubsan")
+# For a cross target, $1: builds and runs an empty program, which uses neither std nor a target file, so where the C
+# compiler fails to build it or it fails to run, the cross linker, C library, libgcc or emulator is usually missing,
+# and a SKIP line quotes the tool's first line; any other failure of cove to build it is a FAIL. Returns false when it
+# reported.
+probe_cross_target() {
+    local triple=$1 hint="docs/build/compiling.md (Instruction sets) names the packages"
 
-    # Then as release with asserts once per wider instruction set level the host has, so the #ifdef branches of std's
-    # target files run (.agents/ssot/simd-in-std.md), judged like the -UNDEBUG run. Each entry is the /proc/cpuinfo flags
-    # it needs, a bar, and the C flags. The flags needed are every feature the C flags let the compiler use: on x86-64,
-    # the x86-64-v2 level's (the SSSE3 branches) and the x86-64-v3 level's (the AVX2 ones) as the psABI lists them, in
-    # /proc/cpuinfo's names (pni is SSE3, abm LZCNT), and PCLMULQDQ; and x86-64-v4's AVX-512 features with VPCLMULQDQ,
-    # which make CRC-32's fold_kind the constant 512-bit fold, and VPOPCNTDQ, which makes the bit set's popcount kernel
-    # the constant vpopcntq one. CRC-32's and the popcount's tests run every kernel the processor has whatever the flags,
-    # so the SKIP line of that entry, which prints "this processor lacks <features>" like the others, tells the
-    # developer that CRC-32's 512-bit fold and the popcount's vpopcntq kernel went untested on this processor. The last
-    # two entries define COVE_STD_NO_RUNTIME_SIMD, so that the choices std makes with run-time selection off run too:
-    # with no flags, the portable code and SSE2 everywhere; with x86-64-v2 and PCLMULQDQ, the SSSE3 UTF-8 kernel and the
-    # 128-bit fold as constants. An empty needs list checks nothing.
-    wide=()
-    crc="-march=armv8-a+crc"    # AArch64's CRC32 instructions, in the native run here and the cross run below
-    v2="cx16 lahf_lm popcnt pni sse4_1 sse4_2 ssse3"
-    v3="$v2 avx avx2 bmi1 bmi2 f16c fma abm movbe xsave"
-    v4="$v3 pclmulqdq vpclmulqdq avx512f avx512bw avx512cd avx512dq avx512vl avx512_vpopcntdq"
-    case "$(uname -m)" in
-        x86_64)
-            wide=("$v2|-march=x86-64-v2" "$v3 pclmulqdq|-march=x86-64-v3 -mpclmul"
-                "$v4|-march=x86-64-v4 -mvpclmulqdq -mavx512vpopcntdq"
-                "|-DCOVE_STD_NO_RUNTIME_SIMD" "$v2 pclmulqdq|-march=x86-64-v2 -mpclmul -DCOVE_STD_NO_RUNTIME_SIMD")
-            ;;
-        aarch64) wide=("crc32|$crc") ;;
-    esac
-
-    for entry in "${wide[@]}"; do
-        needs=${entry%%|*}
-        flags=${entry#*|}
-        missing=""
-
-        for flag in $needs; do
-            grep -E '^(flags|Features)[[:space:]]*:' /proc/cpuinfo | grep -qw -- "$flag" || missing+=" $flag"
-        done
-
-        if [ -n "$missing" ]; then
-            report_skip "std $flags" "this processor lacks$missing"
-        else
-            # $flags is unquoted on purpose: each of its flags gets its own --cflag.
-            std_runs+=("std --release --cflag -UNDEBUG$(printf ' --cflag %s' $flags)")
-        fi
-    done
-
-    # Then on the other 64-bit architectures std supports, AArch64 with its target files and RISC-V 64 with the portable
-    # code, each in a copy built with --target=<triple> in cove.project, as a project's --cflag does not reach the link,
-    # and run through QEMU's user mode, which binfmt_misc starts for each test's executable, with QEMU_LD_PREFIX naming
-    # where the target's C library is and QEMU_CPU=max for its optional instructions. Each entry is a triple, a bar, and
-    # the flags of its wider run, if any ($crc, as natively above). The host's own architecture is left out, as the runs
-    # above test it. An empty program is built and run first: it uses neither std nor a target file, so where the C
-    # compiler fails to build it or it fails to run, the cross linker, C library, libgcc or emulator is usually missing,
-    # and a SKIP line quotes the tool's first line; any other failure of cove to build it is a FAIL.
     printf 'int main(void) {\n    return 0;\n}\n' >"$work/empty.cove"
-    cross=("aarch64-linux-gnu|$crc" "riscv64-linux-gnu|")
-    hint="docs/build/compiling.md (Instruction sets) names the packages"
-
-    for entry in "${cross[@]}"; do
-        triple=${entry%%|*}
-        flags=${entry#*|}
-        [ "${triple%%-*}" == "$(uname -m)" ] && continue
-
-        if ! "$COVE" build --cflag "--target=$triple" "$work/empty.cove" -d "$work/empty-c" -o "$work/empty" \
-            </dev/null >"$work/stderr" 2>&1; then
-            # Only the C compiler's own failure, as cove reports it, means a missing piece; any other failure of cove, a
-            # crash after that report included, is one. PIPESTATUS still holds cove's status, which the ! does not
-            # change.
-            if ((PIPESTATUS[0] < FIRST_SIGNAL_STATUS)) && grep -q "C compiler '.*' failed (exit status" "$work/stderr"; then
-                report_skip "std-$triple" "cove cannot build an empty program for it: $(head -n 1 "$work/stderr"); $hint"
-            else
-                report_failure "std-$triple"
-            fi
-            continue
-        fi
-
-        # PIPESTATUS holds the program's status, as above.
-        if ! QEMU_LD_PREFIX="/usr/$triple" QEMU_CPU=max "$work/empty" </dev/null >"$work/stderr" 2>&1; then
-            report_skip "std-$triple" \
-                "this machine cannot run its programs (exit status ${PIPESTATUS[0]}): $(head -n 1 "$work/stderr"); $hint"
+    if ! "$COVE" build --cflag "--target=$triple" "$work/empty.cove" -d "$work/empty-c" -o "$work/empty" \
+        </dev/null >"$work/stderr" 2>&1; then
+        # Only the C compiler's own failure, as cove reports it, means a missing piece; any other failure of cove, a
+        # crash after that report included, is one. PIPESTATUS still holds cove's status, which the ! does not change.
+        if ((PIPESTATUS[0] < FIRST_SIGNAL_STATUS)) && grep -q "C compiler '.*' failed (exit status" "$work/stderr"; then
+            report_skip "$check" "cove cannot build an empty program for it: $(head -n 1 "$work/stderr"); $hint"
         else
-            cp -r tests/std "$work/std-$triple"
-            printf '\n[build]\ncflags = ["--target=%s"]\nldflags = ["--target=%s"]\n' "$triple" "$triple" \
-                >>"$work/std-$triple/cove.project"
-            std_runs+=("std-$triple" "std-$triple --release --cflag -UNDEBUG")
-            # $flags is unquoted on purpose: each of its flags gets its own --cflag.
-            [ -n "$flags" ] && std_runs+=("std-$triple --release --cflag -UNDEBUG$(printf ' --cflag %s' $flags)")
+            report_failure "$check"
         fi
+        return 1
+    fi
+
+    # PIPESTATUS holds the program's status, as above.
+    if ! QEMU_LD_PREFIX="/usr/$triple" QEMU_CPU=max "$work/empty" </dev/null >"$work/stderr" 2>&1; then
+        report_skip "$check" \
+            "this machine cannot run its programs (exit status ${PIPESTATUS[0]}): $(head -n 1 "$work/stderr"); $hint"
+        return 1
+    fi
+}
+
+# One run of std's behaviour tests in a copy of its own, $work/$1: std, std-ubsan or std-<triple>. $2 lists the
+# /proc/cpuinfo flags the run needs, a SKIP line naming those missing instead; the arguments after them are cove test's
+# options. The run passes when every test it runs passes, at least one, and it skips some exactly when it is plain
+# --release, which removes the asserts some tests need. A passing run appends its name and how many tests it ran to
+# $TMP/std-counts, which std/counts compares once every check has ended.
+check_std_run() {
+    local copy=$1 needs=$2 flag missing="" qemu=() limit=() release=0 ran
+    shift 2
+
+    for flag in $needs; do
+        grep -E '^(flags|Features)[[:space:]]*:' /proc/cpuinfo | grep -qw -- "$flag" || missing+=" $flag"
     done
 
-    for run in "${std_runs[@]}"; do
-        read -r dir options <<<"$run"    # the copy to test in, then zero or more options
-        name="$dir ${options:-debug}"
-        # Only plain --release removes the asserts, so only it skips the tests that need them, and it must skip some
-        # and pass the rest.
-        release=0
-        [ "$options" == "--release" ] && release=1
-        qemu=()    # a cross copy's executables run under QEMU (above)
-        limit=()
-        # An emulated test runs several times slower, beside the other checks' on a loaded machine, so a cross copy's
-        # tests get 60 s each rather than cove's default 10.
-        [[ $dir == std-*-linux-gnu ]] && qemu=("QEMU_LD_PREFIX=/usr/${dir#std-}" QEMU_CPU=max) && limit=(--timeout 60)
+    if [ -n "$missing" ]; then
+        report_skip "$check" "this processor lacks$missing"
+        return
+    fi
 
-        # $options is unquoted on purpose: it holds zero or more separate options.
-        if (cd "$work/$dir" && env "${qemu[@]}" "$COVE" test $options "${limit[@]}" -Werror "${STRICT_C[@]}") \
-            </dev/null >"$work/stderr" 2>&1 &&
-            [[ $(tail -n 1 "$work/stderr") =~ ^([0-9]+)\ passed,\ 0\ failed,\ ([0-9]+)\ skipped$ ]] &&
-            ran=$((BASH_REMATCH[1] + BASH_REMATCH[2])) && std_tests=${std_tests:-$ran} &&
-            ((BASH_REMATCH[1] > 0 && ran == std_tests && (BASH_REMATCH[2] > 0) == release)); then
-            report_pass "$name"
-        else
-            report_failure "$name"
-        fi
-    done
+    copy_project tests/std "$work/$copy"
+    case $copy in
+        # std-ubsan compiles and links every module, std's included, with UndefinedBehaviorSanitizer, so that its first
+        # report fails the test (docs/build/testing.md, Testing); the flags go in cove.project, as a project's --cflag
+        # does not reach the link.
+        std-ubsan)
+            printf '\n[build]\ncflags = ["-fsanitize=undefined"]\nldflags = ["-fsanitize=undefined"]\n' \
+                >>"$work/$copy/cove.project"
+            ;;
+        # A cross copy is built with --target=<triple> in cove.project, for the same reason, and its executables run
+        # under QEMU's user mode, which binfmt_misc starts, with QEMU_LD_PREFIX naming where the target's C library is
+        # and QEMU_CPU=max for its optional instructions. An emulated test runs several times slower, beside the other
+        # checks' on a loaded machine, so it gets 60 s rather than cove's default 10. A test that aborts under QEMU
+        # makes QEMU end itself by the same signal, and where the kernel pipes core dumps to a program, as WSL's crash
+        # capture does, a limit of 0 stops no dump: each of QEMU takes about 0.3 s, and the machine writes one at a
+        # time. So the cross runs start once every other check has ended, and one at a time, so that their dumps hold
+        # up no other check's aborts past its time limit.
+        std-*-linux-gnu)
+            probe_cross_target "${copy#std-}" || return
+            printf '\n[build]\ncflags = ["--target=%s"]\nldflags = ["--target=%s"]\n' "${copy#std-}" "${copy#std-}" \
+                >>"$work/$copy/cove.project"
+            qemu=("QEMU_LD_PREFIX=/usr/${copy#std-}" QEMU_CPU=max)
+            limit=(--timeout 60)
+            ;;
+    esac
+    [ "$*" == "--release" ] && release=1
+
+    if (cd "$work/$copy" && env "${qemu[@]}" "$COVE" test "$@" "${limit[@]}" -Werror "${STRICT_C[@]}") \
+        </dev/null >"$work/stderr" 2>&1 &&
+        [[ $(tail -n 1 "$work/stderr") =~ ^([0-9]+)\ passed,\ 0\ failed,\ ([0-9]+)\ skipped$ ]] &&
+        ran=$((BASH_REMATCH[1] + BASH_REMATCH[2])) && ((BASH_REMATCH[1] > 0 && (BASH_REMATCH[2] > 0) == release)); then
+        report_pass "$check"
+        printf '%s\t%d\n' "$check" "$ran" >>"$TMP/std-counts"
+    else
+        report_failure "$check"
+    fi
+}
+
+# Every std run that passed ran as many tests as std debug, so no configuration leaves a test out unseen; run once
+# every check has ended, as nothing orders std's runs. Lists each run that differs.
+check_std_counts() {
+    local debug name count
+
+    : >"$work/stderr"
+    debug=$(awk -F '\t' '$1 == "std debug" { print $2 }' "$TMP/std-counts")
+    if [ -z "$debug" ]; then
+        report_skip std/counts \
+            "std debug did not pass or was not selected, so the other runs' test counts are not compared"
+        return
+    fi
+
+    while IFS=$'\t' read -r name count; do
+        ((count != debug)) && echo "$name ran $count tests, std debug $debug" >>"$work/stderr"
+    done <"$TMP/std-counts"
+
+    if [ -s "$work/stderr" ]; then
+        report_failure std/counts
+    else
+        report_pass std/counts
+    fi
 }
 
 # std::text::simdutf's tests are a project of their own: cove test builds a project's test files into one program,
@@ -343,7 +369,7 @@ check_std() {
 check_simdutf() {
     local simdutf_tests options name status
 
-    cp -r tests/simdutf "$work/simdutf"
+    copy_project tests/simdutf "$work/simdutf"
     simdutf_tests=""    # how many tests the debug run, the first, passed; the release run must pass as many
 
     for options in "" "--release"; do
@@ -371,14 +397,13 @@ check_simdutf() {
 # A program of tests/run: `cove run` must print its expected.txt. $1 is its directory.
 check_run() {
     local dir=$1 actual
-    local name="run/$(basename "$dir")"
     actual=$("$COVE" run "${STRICT_C[@]}" "$dir/main.cove" 2>"$work/stderr")
 
     if [ $? -eq 0 ] && [ "$actual" == "$(cat "$dir/expected.txt")" ]; then
-        report_pass "$name"
+        report_pass "$check"
     else
         diff <(echo "$actual") "$dir/expected.txt" >>"$work/stderr"
-        report_failure "$name"
+        report_failure "$check"
     fi
 }
 
@@ -386,16 +411,15 @@ check_run() {
 # its directory.
 check_error() {
     local dir=$1 status
-    local name="errors/$(basename "$dir")"
     "$COVE" emit "$dir/main.cove" -d "$work/out" >/dev/null 2>"$work/stderr"
     status=$?
 
     if [ $status -ne 0 ] && [ $status -lt $FIRST_SIGNAL_STATUS ] &&
         grep -qF -- "$(cat "$dir/expect")" "$work/stderr"; then
-        report_pass "$name"
+        report_pass "$check"
     else
         echo "expected failure containing: $(cat "$dir/expect")" >>"$work/stderr"
-        report_failure "$name"
+        report_failure "$check"
     fi
 }
 
@@ -403,7 +427,6 @@ check_error() {
 # directory.
 check_diagnostic() {
     local dir=$1 flags status actual should_fail
-    local name="diagnostics/$(basename "$dir")"
     flags=$(cat "$dir/flags" 2>/dev/null)
 
     # $flags is unquoted on purpose: it holds zero or more separate options.
@@ -415,10 +438,10 @@ check_diagnostic() {
 
     if [ "$actual" == "$(cat "$dir/expected.txt")" ] && [ $((status != 0)) -eq $should_fail ] &&
         [ $status -lt $FIRST_SIGNAL_STATUS ]; then
-        report_pass "$name"
+        report_pass "$check"
     else
         diff <(echo "$actual") "$dir/expected.txt" >>"$work/stderr"
-        report_failure "$name"
+        report_failure "$check"
     fi
 }
 
@@ -426,7 +449,6 @@ check_diagnostic() {
 # expected.txt, and leave expected.cove as it is, which `--check` tells by printing nothing. $1 is its directory.
 check_format() {
     local dir=$1 actual
-    local name="format/$(basename "$dir")"
     cp -r "$dir" "$work/fixture"
     (cd "$work/fixture" && "$COVE" fmt main.cove) >/dev/null 2>"$work/stderr"
     actual=$(grep -E '^[^ ]+:[0-9]+:[0-9]+: (error|warning|note): ' "$work/stderr")
@@ -435,49 +457,47 @@ check_format() {
         diff "$work/fixture/main.cove" "$dir/expected.cove" >>"$work/stderr" &&
         (cd "$work/fixture" && "$COVE" fmt --check expected.cove) >"$work/out" 2>>"$work/stderr" &&
         [ ! -s "$work/out" ]; then
-        report_pass "$name"
+        report_pass "$check"
     else
         cat "$work/out" >>"$work/stderr" 2>/dev/null
-        report_failure "$name"
+        report_failure "$check"
     fi
 }
 
 # std and its tests are formatted: `cove fmt --check --libraries` in a copy of tests/std, which reads every module of
 # lib/std that a test imports, must succeed and print nothing.
 check_fmt_std() {
-    cp -r tests/std "$work/std"
+    copy_project tests/std "$work/std"
 
     if (cd "$work/std" && "$COVE" fmt --check --libraries) >"$work/out" 2>"$work/stderr" && [ ! -s "$work/out" ]; then
-        report_pass fmt/std
+        report_pass "$check"
     else
         cat "$work/out" >>"$work/stderr"
-        report_failure fmt/std
+        report_failure "$check"
     fi
 }
 
 # `cove deps` of a tests/run program must print its tests/deps file, $1.
 check_deps() {
     local expected=$1
-    local name="deps/$(basename "$expected" .expected)"
 
     if "$COVE" deps "tests/run/$(basename "$expected" .expected)/main.cove" >"$work/actual" 2>"$work/stderr" &&
         diff "$work/actual" "$expected" >>"$work/stderr"; then
-        report_pass "$name"
+        report_pass "$check"
     else
-        report_failure "$name"
+        report_failure "$check"
     fi
 }
 
 # A project script, $1, must succeed with `bash -e` in a copy of the fixture of its own, $work/project.
 check_project() {
-    local script=$1
-    local name="project/$(basename "$script" .sh)" path="$PWD/$script"
+    local script=$1 path="$PWD/$script"
     cp -r tests/project/fixture "$work/project"
 
     if (cd "$work/project" && COVE="$COVE" bash -e "$path") >"$work/stderr" 2>&1; then
-        report_pass "$name"
+        report_pass "$check"
     else
-        report_failure "$name"
+        report_failure "$check"
     fi
 }
 
@@ -653,9 +673,9 @@ report_gen_api_failure() {
 # in its layout.
 check_api_docs() {
     if python3 tools/docs/gen_api.py --check "$COVE" </dev/null >"$work/stderr" 2>&1; then
-        report_pass api-docs
+        report_pass "$check"
     else
-        report_gen_api_failure api-docs "the API reference is not checked"
+        report_gen_api_failure "$check" "the API reference is not checked"
     fi
 }
 
@@ -665,9 +685,9 @@ check_api_docs() {
 check_api_posix_gnu() {
     if python3 tools/docs/gen_api.py --doc-format --cflag -D_GNU_SOURCE "$COVE" std::posix \
         </dev/null >"$work/stderr" 2>&1; then
-        report_pass api/posix-gnu
+        report_pass "$check"
     else
-        report_gen_api_failure api/posix-gnu "std::posix's optional doc statements are not checked"
+        report_gen_api_failure "$check" "std::posix's optional doc statements are not checked"
     fi
 }
 
@@ -678,14 +698,14 @@ check_api_examples() {
     local example
 
     if ! python3 tools/docs/gen_api.py --examples "$COVE" "$work/examples" </dev/null >"$work/stderr" 2>&1; then
-        report_gen_api_failure api/examples "lib/'s examples are not built"
+        report_gen_api_failure "$check" "lib/'s examples are not built"
     elif (cd "$work/examples" && "$COVE" build -Werror "${STRICT_C[@]}") </dev/null >/dev/null 2>"$work/stderr"; then
-        report_pass api/examples
+        report_pass "$check"
     else
         for example in $(grep -o 'example_[0-9]*\.cove' "$work/stderr" | sort -u); do
             echo "$example is the example whose fence opens at $(head -n 1 "$work/examples/source/$example" | cut -c4-)"
         done >>"$work/stderr"
-        report_failure api/examples
+        report_failure "$check"
     fi
 }
 
@@ -693,35 +713,72 @@ check_api_examples() {
 # `make docs` has installed one. Never --quiet: it drops the warnings that --strict counts.
 check_site() {
     if NO_MKDOCS_2_WARNING=1 "$MKDOCS" build --strict --site-dir "$work/site" </dev/null >"$work/stderr" 2>&1; then
-        report_pass site
+        report_pass "$check"
     else
-        report_failure site
+        report_failure "$check"
     fi
 }
 
 # Check <n> has the directory $TMP/check<n> and, until its function returns, $TMP/check<n>.running.
-started=0    # checks started
-printed=0    # lines of $TMP/results printed
+started=0       # checks started
+considered=0    # checks started or left out by ONLY
+printed=0       # lines of $TMP/results printed
 pass=0
 fail=0
 skip=0
+declare -a peak_of    # the expected peak in MB of each check's shell, by its process id
+# ONLY's patterns, read once with read -ra, so the shell never expands them against files; without ONLY, `*`.
+read -ra only_patterns <<<"${ONLY:-*}"
 
-# Starts a check once fewer than JOBS run: the function $1 with the arguments after it, in a background shell with the
-# directory $work, its output appended to $TMP/results, which every check shares. Each line is one write, so lines of
-# checks running at once never mix, and they come in the order the results end. $work.running goes when the function
-# returns, and $work after it. The shell takes SIGINT's default action back, which bash sets to ignored in a background
-# shell, so Ctrl-C ends every check.
+# True when the check named $1 is to run: one of ONLY's patterns, a bash glob, matches the whole name.
+selected() {
+    local pattern
+
+    for pattern in "${only_patterns[@]}"; do
+        # $pattern is unquoted on purpose: it is a glob.
+        [[ $1 == $pattern ]] && return 0
+    done
+    return 1
+}
+
+# Prints the MB the checks still running are expected to reach at most, together.
+claimed_mb() {
+    local pid sum=0
+
+    for pid in $(jobs -rp); do
+        sum=$((sum + peak_of[pid]))
+    done
+    echo "$sum"
+}
+
+# Starts the check named $2, of the class $1, unless ONLY leaves it out: the function $3 with the arguments after it,
+# in a background shell with the directory $work and $check set to its name, its output appended to $TMP/results,
+# which every check shares. It waits for a check to end until none runs, or until fewer than JOBS run, the peaks of
+# those running and its own fit in memory_budget, and its own fits in mem_headroom now; so the
+# admission plans for every check reaching its peak and still adapts when other programs take memory. Each line is one
+# write, so lines of checks running at once never mix, and they come in the order the results end. $work.running,
+# which holds the name, goes when the function returns, and $work after it. The shell takes SIGINT's default action
+# back, which bash sets to ignored in a background shell, so Ctrl-C ends every check.
 start_check() {
-    while (($(jobs -rp | wc -l) >= JOBS)); do
+    local peak=${PEAK_MB[$1]} running
+    check=$2
+    shift 2
+    considered=$((considered + 1))
+    selected "$check" || return 0
+
+    while running=$(jobs -rp | wc -l); ((running > 0)) && ((running >= JOBS ||
+        $(claimed_mb) + peak > memory_budget || $(mem_headroom) < peak)); do
         wait -n
+        print_results
     done
 
     print_results
     started=$((started + 1))
     work="$TMP/check$started"
     mkdir "$work"
-    echo "$*" >"$work.running"
+    echo "$check" >"$work.running"
     { trap - INT; mark=$(clock); "$@" >>"$TMP/results" 2>&1 </dev/null; rm "$work.running"; rm -rf "$work"; } &
+    peak_of[$!]=$peak
 }
 
 # Prints the lines of $TMP/results after the last one printed, counting the ok, FAIL and SKIP lines. A FAIL line's
@@ -766,6 +823,9 @@ print_summary() {
     fi
 
     printf '%d passed, %d failed, %d skipped in %s' "$pass" "$fail" "$skip" "$(format_time $(($(clock) - run_start)))"
+    if [ -n "${ONLY:-}" ]; then
+        printf '; ONLY selected %d of %d checks' "$started" "$considered"
+    fi
     if ((!finished)); then
         printf '; the run ended early, so not every check reported'
     fi
@@ -790,49 +850,128 @@ finish() {
 trap 'trap "" INT TERM; exit 130' INT TERM
 trap finish EXIT
 
-# std's check first, check 1, as it takes longest, and simdutf's, the API reference's and lib/'s examples', the next
-# longest of one piece, after it.
-start_check check_std
-start_check check_fmt_std
-start_check check_simdutf
-command -v python3 >/dev/null && start_check check_api_docs
-command -v python3 >/dev/null && start_check check_api_posix_gnu
-command -v python3 >/dev/null && start_check check_api_examples
+# std's native runs first, as they take longest, each a check of its own; then fmt/std, simdutf's, the API reference's
+# and lib/'s examples', the next longest of one piece; std's cross runs alone at the end (check_std_run says why). A
+# heavy check that does not fit holds back the light ones behind it only until the heavy ones have started. Each std
+# run is its copy, the /proc/cpuinfo flags it needs and cove test's options, between bars. -UNDEBUG: optimized code
+# with the asserts that release leaves out.
+std_runs=("std||" "std||--release" "std||--release --cflag -UNDEBUG" "std-ubsan||")
+
+# Then as release with asserts once per wider instruction set level the host has, so the #ifdef branches of std's
+# target files run (.agents/ssot/simd-in-std.md), judged like the -UNDEBUG run. Each entry is the /proc/cpuinfo flags
+# it needs, a bar, and the C flags. The flags needed are every feature the C flags let the compiler use: on x86-64,
+# the x86-64-v2 level's (the SSSE3 branches) and the x86-64-v3 level's (the AVX2 ones) as the psABI lists them, in
+# /proc/cpuinfo's names (pni is SSE3, abm LZCNT), and PCLMULQDQ; and x86-64-v4's AVX-512 features with VPCLMULQDQ,
+# which make CRC-32's fold_kind the constant 512-bit fold, and VPOPCNTDQ, which makes the bit set's popcount kernel
+# the constant vpopcntq one. CRC-32's and the popcount's tests run every kernel the processor has whatever the flags,
+# so the SKIP line of that entry, which prints "this processor lacks <features>" like the others, tells the
+# developer that CRC-32's 512-bit fold and the popcount's vpopcntq kernel went untested on this processor. The last
+# two entries define COVE_STD_NO_RUNTIME_SIMD, so that the choices std makes with run-time selection off run too:
+# with no flags, the portable code and SSE2 everywhere; with x86-64-v2 and PCLMULQDQ, the SSSE3 UTF-8 kernel and the
+# 128-bit fold as constants. An empty needs list checks nothing.
+wide=()
+crc="-march=armv8-a+crc"    # AArch64's CRC32 instructions, in the native run here and the cross run below
+v2="cx16 lahf_lm popcnt pni sse4_1 sse4_2 ssse3"
+v3="$v2 avx avx2 bmi1 bmi2 f16c fma abm movbe xsave"
+v4="$v3 pclmulqdq vpclmulqdq avx512f avx512bw avx512cd avx512dq avx512vl avx512_vpopcntdq"
+case "$(uname -m)" in
+    x86_64)
+        wide=("$v2|-march=x86-64-v2" "$v3 pclmulqdq|-march=x86-64-v3 -mpclmul"
+            "$v4|-march=x86-64-v4 -mvpclmulqdq -mavx512vpopcntdq"
+            "|-DCOVE_STD_NO_RUNTIME_SIMD" "$v2 pclmulqdq|-march=x86-64-v2 -mpclmul -DCOVE_STD_NO_RUNTIME_SIMD")
+        ;;
+    aarch64) wide=("crc32|$crc") ;;
+esac
+
+for entry in "${wide[@]}"; do
+    # The flags are unquoted on purpose: each gets its own --cflag.
+    std_runs+=("std|${entry%%|*}|--release --cflag -UNDEBUG$(printf ' --cflag %s' ${entry#*|})")
+done
+
+# Then on the other 64-bit architectures std supports, AArch64 with its target files and RISC-V 64 with the portable
+# code, each in a copy built for the target and run under QEMU (check_std_run), started last. Each entry is a triple, a
+# bar, and the flags of its wider run, if any ($crc, as natively above). The host's own architecture is left out, as
+# the runs above test it.
+cross=("aarch64-linux-gnu|$crc" "riscv64-linux-gnu|")
+cross_runs=()
+
+for entry in "${cross[@]}"; do
+    triple=${entry%%|*}
+    flags=${entry#*|}
+    [ "${triple%%-*}" == "$(uname -m)" ] && continue
+    cross_runs+=("std-$triple||" "std-$triple||--release --cflag -UNDEBUG")
+    # $flags is unquoted on purpose: each of its flags gets its own --cflag.
+    [ -n "$flags" ] && cross_runs+=("std-$triple||--release --cflag -UNDEBUG$(printf ' --cflag %s' $flags)")
+done
+
+# Starts a std run for each argument, <copy>|<needs>|<options>.
+start_std_runs() {
+    local entry copy needs options
+
+    for entry; do
+        IFS='|' read -r copy needs options <<<"$entry"
+        # $options is unquoted on purpose: it holds zero or more separate options.
+        start_check heavy "$copy ${options:-debug}" check_std_run "$copy" "$needs" $options
+    done
+}
+
+start_std_runs "${std_runs[@]}"
+
+start_check heavy fmt/std check_fmt_std
+start_check heavy simdutf check_simdutf
+command -v python3 >/dev/null && start_check heavy api-docs check_api_docs
+command -v python3 >/dev/null && start_check heavy api/posix-gnu check_api_posix_gnu
+command -v python3 >/dev/null && start_check heavy api/examples check_api_examples
 
 for dir in tests/run/*/; do
-    start_check check_run "$dir"
+    start_check light "run/$(basename "$dir")" check_run "$dir"
 done
 
 for dir in tests/errors/*/; do
-    start_check check_error "$dir"
+    start_check light "errors/$(basename "$dir")" check_error "$dir"
 done
 
 for dir in tests/diagnostics/*/; do
     [ -d "$dir" ] || continue
-    start_check check_diagnostic "$dir"
+    start_check light "diagnostics/$(basename "$dir")" check_diagnostic "$dir"
 done
 
 for dir in tests/format/*/; do
-    start_check check_format "$dir"
+    start_check light "format/$(basename "$dir")" check_format "$dir"
 done
 
 for expected in tests/deps/*.expected; do
-    start_check check_deps "$expected"
+    start_check light "deps/$(basename "$expected" .expected)" check_deps "$expected"
 done
 
+# test_vscode.sh reads all of std, its doc comments' check, so it takes what a heavy check does.
+HEAVY_SCRIPTS=(test_vscode)
+
 for script in tests/project/test_*.sh; do
-    start_check check_project "$script"
+    class=light
+    [[ " ${HEAVY_SCRIPTS[*]} " == *" $(basename "$script" .sh) "* ]] && class=heavy
+    start_check "$class" "project/$(basename "$script" .sh)" check_project "$script"
 done
 
 for doc in README.md docs/*.md docs/*/*.md; do
-    start_check check_doc "$doc"
+    start_check light "$doc" check_doc "$doc"
 done
 
-command -v python3 >/dev/null && start_check check_profile
-[ -n "${MKDOCS:-}" ] && start_check check_site
+command -v python3 >/dev/null && start_check light tools check_profile
+[ -n "${MKDOCS:-}" ] && start_check light site check_site
+# std's cross runs alone, once every other check has ended, one at a time (check_std_run says why).
+JOBS=1
+start_std_runs "${cross_runs[@]}"
 
-# The last checks' results as they end. std's runs, the longest, go on alone at the end, so the results are read
-# each second, not only when a check ends.
+# A typo in ONLY must not look like a passing run.
+if [ -n "${ONLY:-}" ] && ((started == 0)); then
+    echo "tests/run.sh: ONLY='$ONLY' selects none of the $considered checks" >&2
+    finished=1
+    exit 2
+fi
+
+# The last checks' results as they end. The longest go on at the end, so the results are read each second, not only
+# when a check ends.
 while (($(jobs -rp | wc -l) > 0)); do
     sleep 1
     print_results
@@ -846,6 +985,12 @@ for running in "$TMP"/check*.running; do
         echo "FAIL $(cat "$running"): its shell ended before its result" >>"$TMP/results"
     fi
 done
+
+# Every std run that passed ran as many tests as std debug, once a run other than std debug passed, so the result
+# never stands for a comparison of nothing.
+if [ -s "$TMP/std-counts" ] && grep -qv $'^std debug\t' "$TMP/std-counts"; then
+    work="$TMP/std-counts.d" && mkdir "$work" && mark=$(clock) && check_std_counts >>"$TMP/results"
+fi
 
 print_results
 finished=1

@@ -56,7 +56,8 @@ FROM runtime AS test
 
 # The cross linkers, C libraries and libgcc of AArch64 and RISC-V 64, so that tests/run.sh runs std's tests for them,
 # the host's architecture apart, under QEMU's user mode. That needs QEMU registered with binfmt_misc's fix-binary
-# flag on the host, as CI's docker/setup-qemu-action does; elsewhere tests/run.sh prints a SKIP line per target.
+# flag on the host, as CI's docker/setup-qemu-action does; elsewhere tests/run.sh prints a SKIP line per run of each
+# target.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         binutils-aarch64-linux-gnu binutils-riscv64-linux-gnu \
