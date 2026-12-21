@@ -250,6 +250,8 @@ typedef float<4> Vec4f32
 
 4 `float` lanes in one SSE2 or Neon register, the same type as [`Vec4f`](#Vec4f).
 
+Impls: [`impl FloatVector for Vec4f`](../math.md#impl-FloatVector-for-Vec4f).
+
 [lib/std/types/vector.cove:117](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L117)
 
 ## <a id="Vec2f64"></a>`Vec2f64`
@@ -259,6 +261,8 @@ typedef double<2> Vec2f64
 ```
 
 2 `double` lanes in one SSE2 or Neon register, the same type as [`Vec2d`](#Vec2d).
+
+Impls: [`impl DoubleVector for Vec2d`](../math.md#impl-DoubleVector-for-Vec2d).
 
 [lib/std/types/vector.cove:120](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L120)
 
@@ -363,5 +367,7 @@ typedef double<4> Vec4f64
 ```
 
 4 `double` lanes in one AVX register, or in two 16-byte registers without AVX, the same type as [`Vec4d`](#Vec4d).
+
+Impls: [`impl DoubleVector for Vec4d`](../math.md#impl-DoubleVector-for-Vec4d).
 
 [lib/std/types/vector.cove:165](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L165)
