@@ -112,7 +112,7 @@ static bool close_m3f(Mat3f a, Mat3f b, float tolerance) {
 }
 
 /** The lanes' lengths of two vectors of any float shape, summed: a generic over the shape. */
-static float sum_lengths<T: math::FloatVector>(T a, T b) {
+static float sum_lengths<T: math::Vector<float>>(T a, T b) {
     return a.length() + b.length();
 }
 
@@ -140,8 +140,13 @@ static bool close_m3d(Mat3d a, Mat3d b, double tolerance) {
 }
 
 /** The lanes' lengths of two vectors of any double shape, summed. */
-static double sum_lengths_d<T: math::DoubleVector>(T a, T b) {
+static double sum_lengths_d<T: math::Vector<double>>(T a, T b) {
     return a.length() + b.length();
+}
+
+/** The determinant of a square matrix of either element type, which a call reads from the matrix's impl. */
+static T determinant_of<X: math::Matrix<T>, T>(const X *m) {
+    return m.determinant();
 }
 
 /** The distance of `got` from `want` in units of the last place of `want`; any distance from 0 is infinite. */
@@ -320,6 +325,14 @@ static double determinant_by_minors(Mat4d m) {
 
     test::check(m.determinant() == -2);
     test::check(i[0] == (Vec2f){ -2, 1 } && i[1] == (Vec2f){ 1.5f, -0.5f });
+}
+
+[[test]] void a_generic_reads_the_element_type_from_the_impl() {
+    Mat2f m = { { 1, 2 }, { 3, 4 } };
+    Mat2d d = { { 1, 2 }, { 3, 4 } };
+
+    test::check(determinant_of(&m) == -2 && sizeof(determinant_of(&m)) == sizeof(float));
+    test::check(determinant_of(&d) == -2 && sizeof(determinant_of(&d)) == sizeof(double));
 }
 
 [[test]] void the_4x4_inverse_undoes_the_matrix() {

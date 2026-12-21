@@ -30,7 +30,7 @@ typedef float<2,2> Mat2f
 
 2 columns of `float<2>`, 16 bytes
 
-Impls: [`impl FloatMatrix for Mat2f`](../math.md#impl-FloatMatrix-for-Mat2f), [`impl Mat2f`](../math.md#impl-Mat2f).
+Impls: [`impl Matrix<float> for Mat2f`](../math.md#impl-Matrix-float-for-Mat2f), [`impl Mat2f`](../math.md#impl-Mat2f).
 
 [lib/std/types/matrix.cove:27](https://github.com/jimka/covelang/blob/main/lib/std/types/matrix.cove#L27)
 
@@ -42,7 +42,7 @@ typedef float<3,3> Mat3f
 
 3 columns of `float<3>`, each stored as 4 lanes: 48 bytes
 
-Impls: [`impl FloatMatrix for Mat3f`](../math.md#impl-FloatMatrix-for-Mat3f), [`impl Mat3f`](../math.md#impl-Mat3f).
+Impls: [`impl Matrix<float> for Mat3f`](../math.md#impl-Matrix-float-for-Mat3f), [`impl Mat3f`](../math.md#impl-Mat3f).
 
 [lib/std/types/matrix.cove:28](https://github.com/jimka/covelang/blob/main/lib/std/types/matrix.cove#L28)
 
@@ -54,7 +54,7 @@ typedef float<4,4> Mat4f
 
 4 columns of `float<4>`, 64 bytes
 
-Impls: [`impl FloatMatrix for Mat4f`](../math.md#impl-FloatMatrix-for-Mat4f), [`impl Mat4f`](../math.md#impl-Mat4f).
+Impls: [`impl Matrix<float> for Mat4f`](../math.md#impl-Matrix-float-for-Mat4f), [`impl Mat4f`](../math.md#impl-Mat4f).
 
 [lib/std/types/matrix.cove:29](https://github.com/jimka/covelang/blob/main/lib/std/types/matrix.cove#L29)
 
@@ -126,7 +126,7 @@ typedef double<2,2> Mat2d
 
 2 columns of `double<2>`, 32 bytes
 
-Impls: [`impl DoubleMatrix for Mat2d`](../math.md#impl-DoubleMatrix-for-Mat2d), [`impl Mat2d`](../math.md#impl-Mat2d).
+Impls: [`impl Matrix<double> for Mat2d`](../math.md#impl-Matrix-double-for-Mat2d), [`impl Mat2d`](../math.md#impl-Mat2d).
 
 [lib/std/types/matrix.cove:39](https://github.com/jimka/covelang/blob/main/lib/std/types/matrix.cove#L39)
 
@@ -138,7 +138,7 @@ typedef double<3,3> Mat3d
 
 3 columns of `double<3>`, each stored as 4 lanes: 96 bytes
 
-Impls: [`impl DoubleMatrix for Mat3d`](../math.md#impl-DoubleMatrix-for-Mat3d), [`impl Mat3d`](../math.md#impl-Mat3d).
+Impls: [`impl Matrix<double> for Mat3d`](../math.md#impl-Matrix-double-for-Mat3d), [`impl Mat3d`](../math.md#impl-Mat3d).
 
 [lib/std/types/matrix.cove:40](https://github.com/jimka/covelang/blob/main/lib/std/types/matrix.cove#L40)
 
@@ -150,7 +150,7 @@ typedef double<4,4> Mat4d
 
 4 columns of `double<4>`, 128 bytes
 
-Impls: [`impl DoubleMatrix for Mat4d`](../math.md#impl-DoubleMatrix-for-Mat4d), [`impl Mat4d`](../math.md#impl-Mat4d).
+Impls: [`impl Matrix<double> for Mat4d`](../math.md#impl-Matrix-double-for-Mat4d), [`impl Mat4d`](../math.md#impl-Mat4d).
 
 [lib/std/types/matrix.cove:41](https://github.com/jimka/covelang/blob/main/lib/std/types/matrix.cove#L41)
 
