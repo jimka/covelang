@@ -394,3 +394,40 @@ typedef int32_t<4> Vec4i32;
 [^why-alias]: The `member` lines also list a type's methods with a scope flag, but only for a type that some `.` in the program reaches (`type_number`), and without static functions such as `Mat4f::perspective`. Numbering every typedef's type would write the member lines of every struct and vector type std declares into each index. The `alias` lines are already written, include static functions, and leave out what a type's own impls hide, the same set `T::f` and a method call search.
 
 [^layout]: One `//` line at the end of a typedef holds about 85 characters after the code, too little for a name's purpose, size, mask role and register in sentences that follow WRITING.md. `docs/conventions.md` makes a `/** … */` block above the declaration the general form, and `std::time`'s `Duration` and `std::io`'s `File` are typedefs documented that way. The group comments keep their facts for a reader of the source, who sees the block's scheme at once.
+
+---
+
+## Implementation Notes
+
+### The variable's case hovers its use, not its declaration
+
+Expected Behaviour's last row hovers `p` on main's line 4, where `p` is declared. A declaration's hover has no `Type:` line: `hoverAt` writes one only for a `use` record, before and after this plan. The test hovers the use of `p` on line 8, in `p.sum()`, whose hover ends with ``Type: `float<3>` ``, as the row means: a variable of a vector type gets no generated lists.
+
+### The `word` comments of `index.js`
+
+The audit of `builtin-hover` left an advisory for this branch, since that plan changed no file under `editors/`: `wordAt`'s doc comment and `parseIndex`'s `words` said a `word` line is a keyword, an attribute name or an import line word, and since `builtin-hover` the index also writes one at each use of a clang builtin. Both comments now name the builtins. They are 3 comment lines of the size below.
+
+### Size
+
+Measured against the start point, `b5dd38e0`, since `main` lacks `builtin-hover`'s lines in `src/`: 54 added code lines in `src/` and `editors/`, 81 with comments and blank lines, within the 55 and 85 of the budget. Of the planned 46, `typedefLists` takes 34 where about 28 were planned, its column and operator lines wrapped at 120 columns; `docTextOf`'s return line wraps to two; `completion.js` takes 8 where 7 were planned, as `exportNames`'s call wraps to two; `Indexer::declare` takes 3, its condition wrapped.
+
+### `Indexer::declare`'s local
+
+Step 1's line names the local `detail`; the code named it `signature`, which a typedef's type is not, so it is now `detail` as the step writes it, wrapped over two lines.
+
+### Manual cases, checked through `parseIndex` and `docTextOf`
+
+The manual cases were run with node against the index of a project importing `std::math { Vec4f, Mat4f }`, `vscode` stubbed, rather than in VS Code. `Vec4f` shows its new doc comment, the 4-lane list with `.wzyx` and `` `impl FloatVector for Vec4f`, `std::math` `` with its 21 methods, `.dot` first; asked from `vector.cove` itself, the lanes list and no impls list. `Mat4f` shows the matrix list, then `` `impl FloatMatrix for Mat4f` `` with `.transpose`, `.determinant`, `.inverse`, then `` `impl Mat4f` `` with `Mat4f::identity` to `.unproject_gl`. The manual case listed `impl Mat4f` first, but the rule of Architecture Decisions orders impls by file and line, and `impl FloatMatrix for Mat4f` stands at `math.cove` line 966, before `impl Mat4f` at 1145; the code follows the rule.
+
+### Audit round 1: the trait impl's item is tested
+
+The audit found the trait impl's item, `` `impl <Trait> for <Name>` ``, untested, the branch std's `FloatVector` and `FloatMatrix` take, and with it the order of a trait impl after an inherent one in one file. The `lanes` project's `shapes.cove` now adds a trait `Measure` and `impl Measure for Point` after `impl Point`, and the expected texts end with `` - `impl Measure for Point`, `shapes`: `.measure` `` after the inherent item. The fix changes no code: it pins the item's text from the `alias` line's trait part, which hover and completion read alike, and an order that agrees with the rule `typedefLists` follows, by file and line; since the trait impl stands after the inherent one, the test would not tell that rule from one that puts inherent impls first.
+
+### Follow-ups the user asked for after the run (2026-12-21)
+
+- An impl's item shows its head as written, read from the head's own `alias` line, which sorts first by place before its functions', through its `span` and `declarationOf`: hovering `Vec4f32` shows `` `impl FloatVector for Vec4f` ``, as std writes it, not the hovered name. The `alias` record no longer keeps the impl's spelling, which nothing else read. The item is `` `impl <Trait> for <Name>` `` or `` `impl <Name>` `` only where the head is written so. Groups are keyed by the head's place, so two impls of one file whose heads read alike are two items, no longer merged into one.
+- The operator lines follow spec 7.11 and 7.17: a vector's arithmetic, bitwise and shift operators act lane by lane and `&&`, `||` and `!` keep C's rules; a matrix's list names unary `-` and `+`.
+- The 32-byte names' doc comments: integer lanes need AVX2 and float lanes AVX; without it the C compiler works on each as two 16-byte halves.
+- `test_vscode.sh`'s `lanes` project adds `Spot`, a second typedef of `Point`'s type, whose impls list shows `impl Point` as written and `Spot::origin`; `Ref`, a pointer to `Point`, with no lanes list; and `Pair`, a struct's typedef with an impl, with only the impls list: the final audit round's BLOCKING finding.
+- `docs/build/editor-index.md` says the extension's hover reads the `alias` lines too.
+- Size after these follow-ups: 55 added code lines in `src/` and `editors/`, the budget's 55, measured against `feature/builtin-hover`; the operator lines were reworded to fit, and the head is written only when the list is built.

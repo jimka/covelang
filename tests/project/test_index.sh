@@ -1165,7 +1165,8 @@ grep -qxF 'untyped|source/main.cove|27|72|libclang reports "use of undeclared id
 
 # What resolution records is what the index writes: an [[export]] name used in Cove is bound to its function, so its
 # use targets that function's declaration (spec 2.4 rule 4); a trait renamed by a list, as a qualifier, targets the
-# trait; an impl's head and a qualifier written as a typedef target the typedef.
+# trait; an impl's head and a qualifier written as a typedef target the typedef; a typedef's `top` line has the type it
+# names as its detail.
 mkdir -p eb/source
 printf '[project]\nname = "eb"\n' >eb/cove.project
 cat >eb/source/shapes.cove <<'COVE'
@@ -1217,7 +1218,8 @@ int main() {
 COVE
 out=$(cd eb && index)
 
-for line in 'use|source/main.cove|14|12|4|function|source/shapes.cove|1|24|int (int, int)|call|' \
+for line in 'top|source/main.cove|3|15|6|type|source/main.cove|3|15|struct Point||' \
+    'use|source/main.cove|14|12|4|function|source/shapes.cove|1|24|int (int, int)|call|' \
     'use|source/main.cove|14|30|10|method|source/shapes.cove|11|36|float (const struct Vec2 *)|call|' \
     'use|source/main.cove|14|54|7|interface|source/shapes.cove|20|7|||' \
     'use|source/main.cove|5|6|6|type|source/main.cove|3|15|||' \

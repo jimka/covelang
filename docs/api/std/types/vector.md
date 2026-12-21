@@ -29,11 +29,11 @@ The public declarations of [lib/std/types/vector.cove](https://github.com/jimka/
 typedef float<2> Vec2f
 ```
 
-2 `float` lanes, 8 bytes
+A 2D point, direction or size, such as a texture coordinate. It takes 8 bytes.
 
 Impls: [`impl FloatVector for Vec2f`](../math.md#impl-FloatVector-for-Vec2f).
 
-[lib/std/types/vector.cove:32](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L32)
+[lib/std/types/vector.cove:33](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L33)
 
 ## <a id="Vec3f"></a>`Vec3f`
 
@@ -41,11 +41,11 @@ Impls: [`impl FloatVector for Vec2f`](../math.md#impl-FloatVector-for-Vec2f).
 typedef float<3> Vec3f
 ```
 
-3 `float` lanes, stored as 4: 16 bytes
+A 3D point, direction or normal. It is stored as 4 lanes, so it takes 16 bytes.
 
 Impls: [`impl FloatVector for Vec3f`](../math.md#impl-FloatVector-for-Vec3f), [`impl Vec3f`](../math.md#impl-Vec3f).
 
-[lib/std/types/vector.cove:33](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L33)
+[lib/std/types/vector.cove:36](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L36)
 
 ## <a id="Vec4f"></a>`Vec4f`
 
@@ -53,11 +53,11 @@ Impls: [`impl FloatVector for Vec3f`](../math.md#impl-FloatVector-for-Vec3f), [`
 typedef float<4> Vec4f
 ```
 
-4 `float` lanes, 16 bytes
+A point in homogeneous coordinates, an RGBA color, or 4 `float` values computed at once. It takes 16 bytes.
 
 Impls: [`impl FloatVector for Vec4f`](../math.md#impl-FloatVector-for-Vec4f).
 
-[lib/std/types/vector.cove:34](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L34)
+[lib/std/types/vector.cove:39](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L39)
 
 ## <a id="Vec2d"></a>`Vec2d`
 
@@ -65,11 +65,11 @@ Impls: [`impl FloatVector for Vec4f`](../math.md#impl-FloatVector-for-Vec4f).
 typedef double<2> Vec2d
 ```
 
-2 `double` lanes, 16 bytes
+A 2D point, direction or size in double precision. It takes 16 bytes.
 
 Impls: [`impl DoubleVector for Vec2d`](../math.md#impl-DoubleVector-for-Vec2d).
 
-[lib/std/types/vector.cove:35](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L35)
+[lib/std/types/vector.cove:42](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L42)
 
 ## <a id="Vec3d"></a>`Vec3d`
 
@@ -77,11 +77,11 @@ Impls: [`impl DoubleVector for Vec2d`](../math.md#impl-DoubleVector-for-Vec2d).
 typedef double<3> Vec3d
 ```
 
-3 `double` lanes, stored as 4: 32 bytes
+A 3D point, direction or normal in double precision. It is stored as 4 lanes, so it takes 32 bytes.
 
 Impls: [`impl DoubleVector for Vec3d`](../math.md#impl-DoubleVector-for-Vec3d), [`impl Vec3d`](../math.md#impl-Vec3d).
 
-[lib/std/types/vector.cove:36](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L36)
+[lib/std/types/vector.cove:45](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L45)
 
 ## <a id="Vec4d"></a>`Vec4d`
 
@@ -89,11 +89,11 @@ Impls: [`impl DoubleVector for Vec3d`](../math.md#impl-DoubleVector-for-Vec3d), 
 typedef double<4> Vec4d
 ```
 
-4 `double` lanes, 32 bytes
+A point in homogeneous coordinates in double precision, or 4 `double` values computed at once. It takes 32 bytes.
 
 Impls: [`impl DoubleVector for Vec4d`](../math.md#impl-DoubleVector-for-Vec4d).
 
-[lib/std/types/vector.cove:37](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L37)
+[lib/std/types/vector.cove:48](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L48)
 
 ## <a id="Vec2i"></a>`Vec2i`
 
@@ -101,9 +101,10 @@ Impls: [`impl DoubleVector for Vec4d`](../math.md#impl-DoubleVector-for-Vec4d).
 typedef int32_t<2> Vec2i
 ```
 
-2 `int32_t` lanes, 8 bytes; [`Vec2f`](#Vec2f)'s ordering mask
+A 2D grid position or offset. It takes 8 bytes. It is also the lane mask that `<`, `<=`, `>` and `>=` give on
+[`Vec2f`](#Vec2f), `Vec2i` and [`Vec2u`](#Vec2u).
 
-[lib/std/types/vector.cove:38](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L38)
+[lib/std/types/vector.cove:54](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L54)
 
 ## <a id="Vec3i"></a>`Vec3i`
 
@@ -111,9 +112,10 @@ typedef int32_t<2> Vec2i
 typedef int32_t<3> Vec3i
 ```
 
-3 `int32_t` lanes, stored as 4: 16 bytes; [`Vec3f`](#Vec3f)'s ordering mask
+A 3D grid position or offset. It is stored as 4 lanes, so it takes 16 bytes. It is also the lane mask that `<`, `<=`,
+`>` and `>=` give on [`Vec3f`](#Vec3f), `Vec3i` and [`Vec3u`](#Vec3u).
 
-[lib/std/types/vector.cove:39](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L39)
+[lib/std/types/vector.cove:60](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L60)
 
 ## <a id="Vec4i"></a>`Vec4i`
 
@@ -121,9 +123,10 @@ typedef int32_t<3> Vec3i
 typedef int32_t<4> Vec4i
 ```
 
-4 `int32_t` lanes, 16 bytes; [`Vec4f`](#Vec4f)'s ordering mask
+4 signed 32-bit values computed at once. It takes 16 bytes. It is also the lane mask that `<`, `<=`, `>` and `>=`
+give on [`Vec4f`](#Vec4f), `Vec4i` and [`Vec4u`](#Vec4u).
 
-[lib/std/types/vector.cove:40](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L40)
+[lib/std/types/vector.cove:66](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L66)
 
 ## <a id="Vec2u"></a>`Vec2u`
 
@@ -131,9 +134,9 @@ typedef int32_t<4> Vec4i
 typedef uint32_t<2> Vec2u
 ```
 
-2 `uint32_t` lanes, 8 bytes
+A 2D size or a pair of counts, which cannot be negative. It takes 8 bytes.
 
-[lib/std/types/vector.cove:41](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L41)
+[lib/std/types/vector.cove:69](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L69)
 
 ## <a id="Vec3u"></a>`Vec3u`
 
@@ -141,9 +144,9 @@ typedef uint32_t<2> Vec2u
 typedef uint32_t<3> Vec3u
 ```
 
-3 `uint32_t` lanes, stored as 4: 16 bytes
+A 3D size or 3 counts, which cannot be negative. It is stored as 4 lanes, so it takes 16 bytes.
 
-[lib/std/types/vector.cove:42](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L42)
+[lib/std/types/vector.cove:72](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L72)
 
 ## <a id="Vec4u"></a>`Vec4u`
 
@@ -151,9 +154,9 @@ typedef uint32_t<3> Vec3u
 typedef uint32_t<4> Vec4u
 ```
 
-4 `uint32_t` lanes, 16 bytes
+4 unsigned 32-bit values computed at once, such as packed colors or hashes. It takes 16 bytes.
 
-[lib/std/types/vector.cove:43](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L43)
+[lib/std/types/vector.cove:75](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L75)
 
 ## <a id="Vec16u8"></a>`Vec16u8`
 
@@ -161,9 +164,9 @@ typedef uint32_t<4> Vec4u
 typedef uint8_t<16> Vec16u8
 ```
 
-16 `uint8_t` lanes, one SSE2 or Neon register
+16 unsigned 8-bit lanes in one SSE2 or Neon register, for work on 16 bytes at a time.
 
-[lib/std/types/vector.cove:48](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L48)
+[lib/std/types/vector.cove:81](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L81)
 
 ## <a id="Vec16i8"></a>`Vec16i8`
 
@@ -171,9 +174,10 @@ typedef uint8_t<16> Vec16u8
 typedef int8_t<16> Vec16i8
 ```
 
-16 `int8_t` lanes, one SSE2 or Neon register; 1-byte comparisons' mask
+16 signed 8-bit lanes in one SSE2 or Neon register. It is also the lane mask that `<`, `<=`, `>` and `>=` give on 16
+lanes of 1 byte, such as [`Vec16u8`](#Vec16u8)'s.
 
-[lib/std/types/vector.cove:49](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L49)
+[lib/std/types/vector.cove:87](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L87)
 
 ## <a id="Vec8u16"></a>`Vec8u16`
 
@@ -181,9 +185,9 @@ typedef int8_t<16> Vec16i8
 typedef uint16_t<8> Vec8u16
 ```
 
-8 `uint16_t` lanes, one SSE2 or Neon register
+8 unsigned 16-bit lanes in one SSE2 or Neon register.
 
-[lib/std/types/vector.cove:50](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L50)
+[lib/std/types/vector.cove:90](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L90)
 
 ## <a id="Vec8i16"></a>`Vec8i16`
 
@@ -191,9 +195,10 @@ typedef uint16_t<8> Vec8u16
 typedef int16_t<8> Vec8i16
 ```
 
-8 `int16_t` lanes, one SSE2 or Neon register; 2-byte comparisons' mask
+8 signed 16-bit lanes in one SSE2 or Neon register. It is also the lane mask that `<`, `<=`, `>` and `>=` give on 8
+lanes of 2 bytes, such as [`Vec8u16`](#Vec8u16)'s.
 
-[lib/std/types/vector.cove:51](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L51)
+[lib/std/types/vector.cove:96](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L96)
 
 ## <a id="Vec4u32"></a>`Vec4u32`
 
@@ -201,9 +206,9 @@ typedef int16_t<8> Vec8i16
 typedef uint32_t<4> Vec4u32
 ```
 
-4 `uint32_t` lanes, one SSE2 or Neon register
+4 unsigned 32-bit lanes in one SSE2 or Neon register, the same type as [`Vec4u`](#Vec4u).
 
-[lib/std/types/vector.cove:52](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L52)
+[lib/std/types/vector.cove:99](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L99)
 
 ## <a id="Vec4i32"></a>`Vec4i32`
 
@@ -211,9 +216,10 @@ typedef uint32_t<4> Vec4u32
 typedef int32_t<4> Vec4i32
 ```
 
-4 `int32_t` lanes, one SSE2 or Neon register; 4-byte comparisons' mask
+4 signed 32-bit lanes in one SSE2 or Neon register, the same type as [`Vec4i`](#Vec4i). It is also the lane mask that `<`,
+`<=`, `>` and `>=` give on 4 lanes of 4 bytes, such as [`Vec4f32`](#Vec4f32)'s.
 
-[lib/std/types/vector.cove:53](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L53)
+[lib/std/types/vector.cove:105](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L105)
 
 ## <a id="Vec2u64"></a>`Vec2u64`
 
@@ -221,9 +227,9 @@ typedef int32_t<4> Vec4i32
 typedef uint64_t<2> Vec2u64
 ```
 
-2 `uint64_t` lanes, one SSE2 or Neon register
+2 unsigned 64-bit lanes in one SSE2 or Neon register.
 
-[lib/std/types/vector.cove:54](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L54)
+[lib/std/types/vector.cove:108](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L108)
 
 ## <a id="Vec2i64"></a>`Vec2i64`
 
@@ -231,9 +237,10 @@ typedef uint64_t<2> Vec2u64
 typedef int64_t<2> Vec2i64
 ```
 
-2 `int64_t` lanes, one SSE2 or Neon register; 8-byte comparisons' mask
+2 signed 64-bit lanes in one SSE2 or Neon register. It is also the lane mask that `<`, `<=`, `>` and `>=` give on 2
+lanes of 8 bytes, such as [`Vec2f64`](#Vec2f64)'s.
 
-[lib/std/types/vector.cove:55](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L55)
+[lib/std/types/vector.cove:114](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L114)
 
 ## <a id="Vec4f32"></a>`Vec4f32`
 
@@ -241,9 +248,9 @@ typedef int64_t<2> Vec2i64
 typedef float<4> Vec4f32
 ```
 
-4 `float` lanes, one SSE2 or Neon register
+4 `float` lanes in one SSE2 or Neon register, the same type as [`Vec4f`](#Vec4f).
 
-[lib/std/types/vector.cove:56](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L56)
+[lib/std/types/vector.cove:117](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L117)
 
 ## <a id="Vec2f64"></a>`Vec2f64`
 
@@ -251,9 +258,9 @@ typedef float<4> Vec4f32
 typedef double<2> Vec2f64
 ```
 
-2 `double` lanes, one SSE2 or Neon register
+2 `double` lanes in one SSE2 or Neon register, the same type as [`Vec2d`](#Vec2d).
 
-[lib/std/types/vector.cove:57](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L57)
+[lib/std/types/vector.cove:120](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L120)
 
 ## <a id="Vec32u8"></a>`Vec32u8`
 
@@ -261,9 +268,9 @@ typedef double<2> Vec2f64
 typedef uint8_t<32> Vec32u8
 ```
 
-32 `uint8_t` lanes, one AVX2 register
+32 unsigned 8-bit lanes in one AVX2 register, or as two 16-byte halves without AVX2.
 
-[lib/std/types/vector.cove:61](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L61)
+[lib/std/types/vector.cove:126](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L126)
 
 ## <a id="Vec32i8"></a>`Vec32i8`
 
@@ -271,9 +278,10 @@ typedef uint8_t<32> Vec32u8
 typedef int8_t<32> Vec32i8
 ```
 
-32 `int8_t` lanes, one AVX2 register; 1-byte comparisons' mask
+32 signed 8-bit lanes in one AVX2 register, or as two 16-byte halves without AVX2. It is also the lane mask that
+`<`, `<=`, `>` and `>=` give on 32 lanes of 1 byte, such as [`Vec32u8`](#Vec32u8)'s.
 
-[lib/std/types/vector.cove:62](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L62)
+[lib/std/types/vector.cove:132](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L132)
 
 ## <a id="Vec16u16"></a>`Vec16u16`
 
@@ -281,9 +289,9 @@ typedef int8_t<32> Vec32i8
 typedef uint16_t<16> Vec16u16
 ```
 
-16 `uint16_t` lanes, one AVX2 register
+16 unsigned 16-bit lanes in one AVX2 register, or as two 16-byte halves without AVX2.
 
-[lib/std/types/vector.cove:63](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L63)
+[lib/std/types/vector.cove:135](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L135)
 
 ## <a id="Vec16i16"></a>`Vec16i16`
 
@@ -291,9 +299,10 @@ typedef uint16_t<16> Vec16u16
 typedef int16_t<16> Vec16i16
 ```
 
-16 `int16_t` lanes, one AVX2 register; 2-byte comparisons' mask
+16 signed 16-bit lanes in one AVX2 register, or as two 16-byte halves without AVX2. It is also the lane mask that
+`<`, `<=`, `>` and `>=` give on 16 lanes of 2 bytes, such as [`Vec16u16`](#Vec16u16)'s.
 
-[lib/std/types/vector.cove:64](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L64)
+[lib/std/types/vector.cove:141](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L141)
 
 ## <a id="Vec8u32"></a>`Vec8u32`
 
@@ -301,9 +310,9 @@ typedef int16_t<16> Vec16i16
 typedef uint32_t<8> Vec8u32
 ```
 
-8 `uint32_t` lanes, one AVX2 register
+8 unsigned 32-bit lanes in one AVX2 register, or as two 16-byte halves without AVX2.
 
-[lib/std/types/vector.cove:65](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L65)
+[lib/std/types/vector.cove:144](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L144)
 
 ## <a id="Vec8i32"></a>`Vec8i32`
 
@@ -311,9 +320,10 @@ typedef uint32_t<8> Vec8u32
 typedef int32_t<8> Vec8i32
 ```
 
-8 `int32_t` lanes, one AVX2 register; 4-byte comparisons' mask
+8 signed 32-bit lanes in one AVX2 register, or as two 16-byte halves without AVX2. It is also the lane mask that
+`<`, `<=`, `>` and `>=` give on 8 lanes of 4 bytes, such as [`Vec8f32`](#Vec8f32)'s.
 
-[lib/std/types/vector.cove:66](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L66)
+[lib/std/types/vector.cove:150](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L150)
 
 ## <a id="Vec4u64"></a>`Vec4u64`
 
@@ -321,9 +331,9 @@ typedef int32_t<8> Vec8i32
 typedef uint64_t<4> Vec4u64
 ```
 
-4 `uint64_t` lanes, one AVX2 register
+4 unsigned 64-bit lanes in one AVX2 register, or as two 16-byte halves without AVX2.
 
-[lib/std/types/vector.cove:67](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L67)
+[lib/std/types/vector.cove:153](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L153)
 
 ## <a id="Vec4i64"></a>`Vec4i64`
 
@@ -331,9 +341,10 @@ typedef uint64_t<4> Vec4u64
 typedef int64_t<4> Vec4i64
 ```
 
-4 `int64_t` lanes, one AVX2 register; 8-byte comparisons' mask
+4 signed 64-bit lanes in one AVX2 register, or as two 16-byte halves without AVX2. It is also the lane mask that
+`<`, `<=`, `>` and `>=` give on 4 lanes of 8 bytes, such as [`Vec4f64`](#Vec4f64)'s.
 
-[lib/std/types/vector.cove:68](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L68)
+[lib/std/types/vector.cove:159](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L159)
 
 ## <a id="Vec8f32"></a>`Vec8f32`
 
@@ -341,9 +352,9 @@ typedef int64_t<4> Vec4i64
 typedef float<8> Vec8f32
 ```
 
-8 `float` lanes, one AVX2 register
+8 `float` lanes in one AVX register, or in two 16-byte registers without AVX.
 
-[lib/std/types/vector.cove:69](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L69)
+[lib/std/types/vector.cove:162](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L162)
 
 ## <a id="Vec4f64"></a>`Vec4f64`
 
@@ -351,6 +362,6 @@ typedef float<8> Vec8f32
 typedef double<4> Vec4f64
 ```
 
-4 `double` lanes, one AVX2 register
+4 `double` lanes in one AVX register, or in two 16-byte registers without AVX, the same type as [`Vec4d`](#Vec4d).
 
-[lib/std/types/vector.cove:70](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L70)
+[lib/std/types/vector.cove:165](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L165)

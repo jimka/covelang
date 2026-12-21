@@ -1353,14 +1353,14 @@ assert.strictEqual(completer.resolveCompletionItem(bare.get('kit_twice')).docume
 assert.strictEqual(bare.get('Point').detail, 'struct Point');
 assert.strictEqual(bare.get('DARK').detail, 'DARK,');
 // The index gives a function's type where it is declared, a typedef of `void` resolved, and a method's type as called,
-// substituted for `List<int>`, but none for a typedef of a function type; `return` is bare in a function returning
-// `void`, through the typedef too.
+// substituted for `List<int>`, and a typedef's the type it names, a function type too; `return` is bare in a function
+// returning `void`, through the typedef too.
 const docsRecords = parseIndex(docs, docsText).get(docsFile).records;
 const recordOf = (role, line, name) => docsRecords.find(r => r.role === role && r.line === line &&
     docsLines[line].slice(r.start, r.end) === name);
 assert.deepStrictEqual([recordOf('top', 14, 'main').detail, recordOf('top', 14, 'main').container], ['int (void)', '']);
 assert.strictEqual(recordOf('top', 29, 'reset').detail, 'void (struct Point *)');
-assert.strictEqual(recordOf('top', 33, 'Twice').detail, '');
+assert.strictEqual(recordOf('top', 33, 'Twice').detail, 'int (int)');
 assert.match(recordOf('use', 18, 'push').detail, /^struct Error \(/);
 const returnAt = line => {
     const current = [...docsLines.slice(0, line), '    ', ...docsLines.slice(line)];
@@ -1489,6 +1489,77 @@ const documentation = (text, label) => completer.resolveCompletionItem(tallyItem
 assert.strictEqual(documentation('    tal', 'tally'), 'Counts of bytes by class.');
 assert.strictEqual(documentation('    c.', 'classify'), traitDoc);
 assert.strictEqual(documentation('    tally::', 'Tally'), tallyFields);
+// A typedef of a file's top level shows, after its doc comment, a vector's lanes and operators or a matrix's columns
+// and operators, then the impls in scope through it, each by its head as written, by file and line, with its module
+// and its functions as called, those of a module the file cannot call and a `_` name left out, in hover and in
+// completion's item details alike; a pointer to a vector shows no lanes, a struct's typedef only its impls; a variable
+// of the type keeps its `Type:` line.
+const lanesProject = `${process.cwd()}/lanes`;
+fs.mkdirSync(`${lanesProject}/source`, { recursive: true });
+fs.writeFileSync(`${lanesProject}/cove.project`, '[project]\nname = "lanes"\n');
+fs.writeFileSync(`${lanesProject}/source/shapes.cove`, ['/** A point in space. */', 'typedef float<3> Point;',
+    'typedef float<8> Wide;        // eight lanes', 'typedef double<4,3> Frame;    // a frame', '', 'impl Point {',
+    '    /** The sum of the lanes. */', '    float sum() const {', '        return self.x + self.y + self.z;', '    }', '',
+    '    /** The origin. */', '    static Point origin() {', '        return (Point){};', '    }', '',
+    '    /** Half the first lane. */', '    float _half() const {', '        return self.x / 2;', '    }', '}', '',
+    '/** A value with a size. */', 'trait Measure {', '    /** The size. */', '    float measure() const;', '}', '',
+    'impl Measure for Point {', '    float measure() const {', '        return self.x;', '    }', '}', '',
+    'typedef float<3> Spot;        // the same type', 'typedef Point *Ref;           // a reference', '',
+    'struct pair {', '    int a;', '    int b;', '}', '', 'typedef struct pair Pair;     // two numbers', '',
+    'impl Pair {', '    /** The total. */', '    int total() const {', '        return self.a + self.b;', '    }', '}',
+    ''].join('\n'));
+fs.writeFileSync(`${lanesProject}/source/extra.cove`, ['import shapes { Point };', '', 'impl Point {',
+    '    /** Twice the sum. */', '    float doubled() const {', '        return 2 * self.sum();', '    }', '}', '']
+    .join('\n'));
+fs.writeFileSync(`${lanesProject}/source/helper.cove`, 'import extra;\n\n/** One. */\nint one() {\n    return 1;\n}\n');
+const lanesFile = `${lanesProject}/source/main.cove`;
+const extraFile = `${lanesProject}/source/extra.cove`;
+const lanesLines = ['import shapes { Point, Wide, Frame, Spot, Ref, Pair };', 'import helper;', '', 'int main() {',
+    '    Point p = Point::origin();', '    Wide w = {};', '    Frame f = {};', '',
+    '    return (int)(p.sum() + w[0] + f[0][0]) + helper::one() - 1;', '}', '',
+    'int other(Spot s, Ref r, Pair q) {', '    return (int)(s.x + r.x) + q.total();', '}', ''];
+fs.writeFileSync(lanesFile, lanesLines.join('\n'));
+const lanesStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
+const lanesText = childProcess.execFileSync(process.env.COVE, ['check', '--index'], { maxBuffer: indexBytes,
+    cwd: lanesProject }).toString();
+lanesStore.update(checkTarget(lanesFile), lanesText);
+const lanesDocument = (file, current) => ({ uri: { fsPath: file }, getText: () => current.join('\n'),
+    lineAt: n => ({ text: current[n] }) });
+const lanesHover = (file, current, line, name) => hoverer.provideHover(lanesDocument(file, current),
+    { line, character: current[line].indexOf(name) + 1 }).contents.value;
+const ops = '- operators act lane by lane, `<`, `<=`, `>` and `>=` giving a lane mask and `==`, `!=` one `bool`; ' +
+    "`&&`, `||` and `!` keep C's rules";
+const shapesImpl = '- `impl Point`, `shapes`: `.sum`, `Point::origin`\n- `impl Measure for Point`, `shapes`: `.measure`';
+const pointText = 'A point in space.\n\nVector of 3 `float` lanes:\n- `.x`, `.y`, `.z`, or `[0]` to `[2]`; a swizzle ' +
+    `such as \`.zyx\` names 1 to 4 of them (spec 7.11)\n${ops}\n\nImpls in scope:\n${shapesImpl}`;
+const pointHover = lanesHover(lanesFile, lanesLines, 4, 'Point');
+assert.ok(pointHover.endsWith(pointText), pointHover);
+const wideHover = lanesHover(lanesFile, lanesLines, 5, 'Wide');
+assert.ok(wideHover.endsWith('eight lanes\n\nVector of 8 `float` lanes:\n- `[0]` to `[7]`; no swizzles past 4 ' +
+    `lanes (spec 7.11)\n${ops}`), wideHover);
+const frameHover = lanesHover(lanesFile, lanesLines, 6, 'Frame');
+assert.ok(frameHover.endsWith('a frame\n\nMatrix of 4 `double<3>` columns:\n- `[0]` to `[3]`, each a vector, ' +
+    '`[c][r]` an element (spec 7.17)\n- `*` with a matrix or a vector is the product; `+` and `-` with a matrix, ' +
+    "`+`, `-`, `*`, `/` with a scalar, and unary `-`, `+` act per element"), frameHover);
+const spotHover = lanesHover(lanesFile, lanesLines, 11, 'Spot');
+assert.ok(spotHover.endsWith('the same type\n\nVector of 3 `float` lanes:\n- `.x`, `.y`, `.z`, or `[0]` to `[2]`; a ' +
+    `swizzle such as \`.zyx\` names 1 to 4 of them (spec 7.11)\n${ops}\n\nImpls in scope:\n` +
+    shapesImpl.replace('Point::origin', 'Spot::origin')), spotHover);
+const refHover = lanesHover(lanesFile, lanesLines, 11, 'Ref');
+assert.strictEqual(refHover.split('```').at(-1).trim(), 'a reference');
+const pairTypedefHover = lanesHover(lanesFile, lanesLines, 11, 'Pair');
+assert.ok(pairTypedefHover.endsWith('two numbers\n\nImpls in scope:\n- `impl Pair`, `shapes`: `.total`'), pairTypedefHover);
+const extraHover = lanesHover(extraFile, fs.readFileSync(extraFile, 'utf8').split('\n'), 0, 'Point');
+assert.ok(extraHover.endsWith(`Impls in scope:\n- \`impl Point\`, \`extra\`: \`.doubled\`\n${shapesImpl}`), extraHover);
+assert.ok(lanesHover(lanesFile, lanesLines, 8, 'p.').endsWith('Type: `float<3>`'));
+const lanesCurrent = [...lanesLines.slice(0, 7), '    Poi', ...lanesLines.slice(7)];
+const lanesJoined = lanesCurrent.join('\n');
+const lanesRun = childProcess.spawnSync(process.env.COVE, ['check', '--index', '--unsaved'], { cwd: lanesProject,
+    maxBuffer: indexBytes, input: `${Buffer.byteLength(lanesJoined)} source/main.cove\n${lanesJoined}` });
+lanesStore.update(checkTarget(lanesFile), lanesRun.stdout.toString(), new Map([[lanesFile, lanesJoined]]));
+const pointItem = completer.provideCompletionItems(lanesDocument(lanesFile, lanesCurrent), { line: 7, character: 7 })
+    .find(i => i.label === 'Point');
+assert.strictEqual(completer.resolveCompletionItem(pointItem).documentation.value, pointText);
 // Navigation, against a real index: highlights of a name's group in its file, declarations and stores as writes,
 // reads and calls as reads, a taken address as text, and of a keyword's text; implementations of a trait, a struct, a
 // trait's function, a call on a known type and a function; type definitions through a pointer, of a struct, of a type

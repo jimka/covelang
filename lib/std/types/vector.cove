@@ -29,42 +29,137 @@ import std::libc::stdint;
 // so Vec3f takes 16 bytes and Vec3d 32. `Vec2i`, `Vec3i` and `Vec4i` are the lane masks of the float vectors' ordering
 // comparisons.
 
-typedef float<2> Vec2f;       // 2 `float` lanes, 8 bytes
-typedef float<3> Vec3f;       // 3 `float` lanes, stored as 4: 16 bytes
-typedef float<4> Vec4f;       // 4 `float` lanes, 16 bytes
-typedef double<2> Vec2d;      // 2 `double` lanes, 16 bytes
-typedef double<3> Vec3d;      // 3 `double` lanes, stored as 4: 32 bytes
-typedef double<4> Vec4d;      // 4 `double` lanes, 32 bytes
-typedef int32_t<2> Vec2i;     // 2 `int32_t` lanes, 8 bytes; `Vec2f`'s ordering mask
-typedef int32_t<3> Vec3i;     // 3 `int32_t` lanes, stored as 4: 16 bytes; `Vec3f`'s ordering mask
-typedef int32_t<4> Vec4i;     // 4 `int32_t` lanes, 16 bytes; `Vec4f`'s ordering mask
-typedef uint32_t<2> Vec2u;    // 2 `uint32_t` lanes, 8 bytes
-typedef uint32_t<3> Vec3u;    // 3 `uint32_t` lanes, stored as 4: 16 bytes
-typedef uint32_t<4> Vec4u;    // 4 `uint32_t` lanes, 16 bytes
+/** A 2D point, direction or size, such as a texture coordinate. It takes 8 bytes. */
+typedef float<2> Vec2f;
+
+/** A 3D point, direction or normal. It is stored as 4 lanes, so it takes 16 bytes. */
+typedef float<3> Vec3f;
+
+/** A point in homogeneous coordinates, an RGBA color, or 4 `float` values computed at once. It takes 16 bytes. */
+typedef float<4> Vec4f;
+
+/** A 2D point, direction or size in double precision. It takes 16 bytes. */
+typedef double<2> Vec2d;
+
+/** A 3D point, direction or normal in double precision. It is stored as 4 lanes, so it takes 32 bytes. */
+typedef double<3> Vec3d;
+
+/** A point in homogeneous coordinates in double precision, or 4 `double` values computed at once. It takes 32 bytes. */
+typedef double<4> Vec4d;
+
+/**
+ * A 2D grid position or offset. It takes 8 bytes. It is also the lane mask that `<`, `<=`, `>` and `>=` give on
+ * `Vec2f`, `Vec2i` and `Vec2u`.
+ */
+typedef int32_t<2> Vec2i;
+
+/**
+ * A 3D grid position or offset. It is stored as 4 lanes, so it takes 16 bytes. It is also the lane mask that `<`, `<=`,
+ * `>` and `>=` give on `Vec3f`, `Vec3i` and `Vec3u`.
+ */
+typedef int32_t<3> Vec3i;
+
+/**
+ * 4 signed 32-bit values computed at once. It takes 16 bytes. It is also the lane mask that `<`, `<=`, `>` and `>=`
+ * give on `Vec4f`, `Vec4i` and `Vec4u`.
+ */
+typedef int32_t<4> Vec4i;
+
+/** A 2D size or a pair of counts, which cannot be negative. It takes 8 bytes. */
+typedef uint32_t<2> Vec2u;
+
+/** A 3D size or 3 counts, which cannot be negative. It is stored as 4 lanes, so it takes 16 bytes. */
+typedef uint32_t<3> Vec3u;
+
+/** 4 unsigned 32-bit values computed at once, such as packed colors or hashes. It takes 16 bytes. */
+typedef uint32_t<4> Vec4u;
 
 // 16-byte SIMD: an SSE2 or Neon register, named Vec, the lane count, then u unsigned, i signed or f floating and the
 // lane width in bits. Each signed one is the lane mask of the comparisons of its lane width and count.
 
-typedef uint8_t<16> Vec16u8;    // 16 `uint8_t` lanes, one SSE2 or Neon register
-typedef int8_t<16> Vec16i8;     // 16 `int8_t` lanes, one SSE2 or Neon register; 1-byte comparisons' mask
-typedef uint16_t<8> Vec8u16;    // 8 `uint16_t` lanes, one SSE2 or Neon register
-typedef int16_t<8> Vec8i16;     // 8 `int16_t` lanes, one SSE2 or Neon register; 2-byte comparisons' mask
-typedef uint32_t<4> Vec4u32;    // 4 `uint32_t` lanes, one SSE2 or Neon register
-typedef int32_t<4> Vec4i32;     // 4 `int32_t` lanes, one SSE2 or Neon register; 4-byte comparisons' mask
-typedef uint64_t<2> Vec2u64;    // 2 `uint64_t` lanes, one SSE2 or Neon register
-typedef int64_t<2> Vec2i64;     // 2 `int64_t` lanes, one SSE2 or Neon register; 8-byte comparisons' mask
-typedef float<4> Vec4f32;       // 4 `float` lanes, one SSE2 or Neon register
-typedef double<2> Vec2f64;      // 2 `double` lanes, one SSE2 or Neon register
+/** 16 unsigned 8-bit lanes in one SSE2 or Neon register, for work on 16 bytes at a time. */
+typedef uint8_t<16> Vec16u8;
 
-// 32-byte SIMD: an AVX2 register, named as the 16-byte ones; without AVX the C compiler uses two registers.
+/**
+ * 16 signed 8-bit lanes in one SSE2 or Neon register. It is also the lane mask that `<`, `<=`, `>` and `>=` give on 16
+ * lanes of 1 byte, such as `Vec16u8`'s.
+ */
+typedef int8_t<16> Vec16i8;
 
-typedef uint8_t<32> Vec32u8;      // 32 `uint8_t` lanes, one AVX2 register
-typedef int8_t<32> Vec32i8;       // 32 `int8_t` lanes, one AVX2 register; 1-byte comparisons' mask
-typedef uint16_t<16> Vec16u16;    // 16 `uint16_t` lanes, one AVX2 register
-typedef int16_t<16> Vec16i16;     // 16 `int16_t` lanes, one AVX2 register; 2-byte comparisons' mask
-typedef uint32_t<8> Vec8u32;      // 8 `uint32_t` lanes, one AVX2 register
-typedef int32_t<8> Vec8i32;       // 8 `int32_t` lanes, one AVX2 register; 4-byte comparisons' mask
-typedef uint64_t<4> Vec4u64;      // 4 `uint64_t` lanes, one AVX2 register
-typedef int64_t<4> Vec4i64;       // 4 `int64_t` lanes, one AVX2 register; 8-byte comparisons' mask
-typedef float<8> Vec8f32;         // 8 `float` lanes, one AVX2 register
-typedef double<4> Vec4f64;        // 4 `double` lanes, one AVX2 register
+/** 8 unsigned 16-bit lanes in one SSE2 or Neon register. */
+typedef uint16_t<8> Vec8u16;
+
+/**
+ * 8 signed 16-bit lanes in one SSE2 or Neon register. It is also the lane mask that `<`, `<=`, `>` and `>=` give on 8
+ * lanes of 2 bytes, such as `Vec8u16`'s.
+ */
+typedef int16_t<8> Vec8i16;
+
+/** 4 unsigned 32-bit lanes in one SSE2 or Neon register, the same type as `Vec4u`. */
+typedef uint32_t<4> Vec4u32;
+
+/**
+ * 4 signed 32-bit lanes in one SSE2 or Neon register, the same type as `Vec4i`. It is also the lane mask that `<`,
+ * `<=`, `>` and `>=` give on 4 lanes of 4 bytes, such as `Vec4f32`'s.
+ */
+typedef int32_t<4> Vec4i32;
+
+/** 2 unsigned 64-bit lanes in one SSE2 or Neon register. */
+typedef uint64_t<2> Vec2u64;
+
+/**
+ * 2 signed 64-bit lanes in one SSE2 or Neon register. It is also the lane mask that `<`, `<=`, `>` and `>=` give on 2
+ * lanes of 8 bytes, such as `Vec2f64`'s.
+ */
+typedef int64_t<2> Vec2i64;
+
+/** 4 `float` lanes in one SSE2 or Neon register, the same type as `Vec4f`. */
+typedef float<4> Vec4f32;
+
+/** 2 `double` lanes in one SSE2 or Neon register, the same type as `Vec2d`. */
+typedef double<2> Vec2f64;
+
+// 32-byte SIMD: an AVX register, named as the 16-byte ones. Integer lanes need AVX2 and float lanes AVX; without it,
+// the C compiler works on each as two 16-byte halves.
+
+/** 32 unsigned 8-bit lanes in one AVX2 register, or as two 16-byte halves without AVX2. */
+typedef uint8_t<32> Vec32u8;
+
+/**
+ * 32 signed 8-bit lanes in one AVX2 register, or as two 16-byte halves without AVX2. It is also the lane mask that
+ * `<`, `<=`, `>` and `>=` give on 32 lanes of 1 byte, such as `Vec32u8`'s.
+ */
+typedef int8_t<32> Vec32i8;
+
+/** 16 unsigned 16-bit lanes in one AVX2 register, or as two 16-byte halves without AVX2. */
+typedef uint16_t<16> Vec16u16;
+
+/**
+ * 16 signed 16-bit lanes in one AVX2 register, or as two 16-byte halves without AVX2. It is also the lane mask that
+ * `<`, `<=`, `>` and `>=` give on 16 lanes of 2 bytes, such as `Vec16u16`'s.
+ */
+typedef int16_t<16> Vec16i16;
+
+/** 8 unsigned 32-bit lanes in one AVX2 register, or as two 16-byte halves without AVX2. */
+typedef uint32_t<8> Vec8u32;
+
+/**
+ * 8 signed 32-bit lanes in one AVX2 register, or as two 16-byte halves without AVX2. It is also the lane mask that
+ * `<`, `<=`, `>` and `>=` give on 8 lanes of 4 bytes, such as `Vec8f32`'s.
+ */
+typedef int32_t<8> Vec8i32;
+
+/** 4 unsigned 64-bit lanes in one AVX2 register, or as two 16-byte halves without AVX2. */
+typedef uint64_t<4> Vec4u64;
+
+/**
+ * 4 signed 64-bit lanes in one AVX2 register, or as two 16-byte halves without AVX2. It is also the lane mask that
+ * `<`, `<=`, `>` and `>=` give on 4 lanes of 8 bytes, such as `Vec4f64`'s.
+ */
+typedef int64_t<4> Vec4i64;
+
+/** 8 `float` lanes in one AVX register, or in two 16-byte registers without AVX. */
+typedef float<8> Vec8f32;
+
+/** 4 `double` lanes in one AVX register, or in two 16-byte registers without AVX, the same type as `Vec4d`. */
+typedef double<4> Vec4f64;
