@@ -3,12 +3,13 @@
 ## Instruction sets
 
 The standard library uses the widest code the build's C flags enable, chosen at compile time, and on x86-64
-`utf8::validate`, `utf8::count`, `Str::find`, `Str::rfind`, `Str::find_any`, `crc32::update` and `BitSet::count` ask the processor at run time for wider
-code where the flags leave the choice open. Its SIMD code is in small leaf modules: each passes on a `portable` submodule and has target files for
-x86-64 and AArch64 where they pay, with the same names ([spec 2.7](../spec/2-modules.md#27-target-files)). In a target file, code that needs more
-than the architecture's baseline is under `#ifdef` on the macro its flag defines, and calls the portable code otherwise,
-except the kernels of those on x86-64, which every build compiles, each for the instructions it names, and which
-run only where the processor has them.
+`utf8::validate`, `utf8::count`, `Str::find`, `Str::rfind`, `Str::find_any`, `crc32::update`, `BitSet::count` and the
+[whole-array functions](../std/math.md#whole-arrays) of `std::math` ask the processor at run time for wider code where
+the flags leave the choice open. Its SIMD code is in small leaf modules: each passes on a `portable` submodule and has
+target files for x86-64 and AArch64 where they pay, with the same names ([spec
+2.7](../spec/2-modules.md#27-target-files)). In a target file, code that needs more than the architecture's baseline is
+under `#ifdef` on the macro its flag defines, and calls the portable code otherwise, except the kernels of those on
+x86-64, which every build compiles, each for the instructions it names, and which run only where the processor has them.
 
 | Target and flags | What std uses |
 | --- | --- |
@@ -21,6 +22,7 @@ run only where the processor has them.
 | x86-64 with flags that enable VPCLMULQDQ and AVX-512 (`-march=znver4`, `-march=sapphirerapids`, `-march=x86-64-v4 -mvpclmulqdq`) | the 512-bit fold without asking |
 | x86-64 without VPOPCNTDQ in the flags (the default, and the `-march=x86-64-vN` levels) | for [`BitSet::count`](../std/bitset.md), AVX-512's `vpopcntq` where the processor has it, else Harley–Seal over 32-byte vectors in AVX2 where the flags or the processor allow, else in SSE2; with `COVE_STD_NO_RUNTIME_SIMD`, Harley–Seal in the flags' width |
 | x86-64 with flags that enable AVX-512 VPOPCNTDQ (`-march=znver4`, `-march=icelake-server`, `-mavx512vpopcntdq`) | `vpopcntq` for `BitSet::count`, chosen by the flags |
+| x86-64, any flags | AVX2 for the [whole-array functions](../std/math.md#whole-arrays) of `std::math`, `translate_all` and `scale_all` aside, when the processor has it, 1.3 to 2 times as fast as in SSE2 over 1,024 elements (2026-12-20, Ryzen 9 7900) |
 | AArch64, any flags | Neon for the groups of std::map and std::set, 8 slots each, and for Keiser–Lemire's validator in `utf8::validate` |
 | AArch64 with `-march=armv8-a+crc`, or `-march=armv8.1-a` and later | the CRC32 instructions for `crc32::update` |
 | x86-64, any flags | SSE's `rsqrtss` for [`normalize_fast`](../std/math.md) |
@@ -44,17 +46,18 @@ the kernel of `utf8::count`, `Str::find`, `rfind` and `find_any`, whose `pcmpest
 compile time from `-march=x86-64-v2`, which enables SSE4.2; the fold `crc32::update` runs is the widest the processor runs, unless the flags enable VPCLMULQDQ and
 AVX-512, which make it the 512-bit fold; and the kernel of `BitSet::count` is the widest the processor runs, unless the
 flags enable AVX-512 VPOPCNTDQ, which make it `vpopcntq`. A program may import `std::map::group::portable`,
-`std::hash::crc32::portable`, `std::text::utf8::scan::portable`, `std::string::search::portable` or `std::bitset::popcount::portable` itself to get the
-portable code on any target, as std's tests do to compare the two. `utf8::count`, `ascii::equals_ignore_case` and
-`Str::find` use portable 16-byte vectors, which compile to SSE2 and Neon with any flags; on x86-64, the AVX2 kernels of
-`utf8::count` and `Str::find` take the place of their vectors when the processor has AVX2.
+`std::hash::crc32::portable`, `std::text::utf8::scan::portable`, `std::string::search::portable`,
+`std::bitset::popcount::portable` or `std::math::arrays::portable` itself to get the portable code on any target, as
+std's tests do to compare the two. `utf8::count`, `ascii::equals_ignore_case` and `Str::find` use portable 16-byte
+vectors, which compile to SSE2 and Neon with any flags; on x86-64, the AVX2 kernels of `utf8::count` and `Str::find`
+take the place of their vectors when the processor has AVX2.
 
-A build that defines `COVE_STD_NO_RUNTIME_SIMD` asks the processor nothing: `utf8::validate`, `utf8::count`, `Str::find`,
-`rfind` and `find_any`, `crc32::update` and `BitSet::count` run the kernel the flags enable, with SSE2 or the portable code below it, so the program runs the same
-code on every processor, and std pulls in none of the runtime library's feature detection. At the default flags,
-which enable SSE2 only, that is no UTF-8 kernel, so `validate` decodes every block that is not all ASCII, about ten
-times as slowly on Cyrillic text, and `utf8::count`, `Str::find`, `rfind` and `find_any` run their portable kernels. Define it with
-`--cflag -DCOVE_STD_NO_RUNTIME_SIMD`, or in `cflags` under `[build]` or a profile:
+A build that defines `COVE_STD_NO_RUNTIME_SIMD` asks the processor nothing: `utf8::validate`, `utf8::count`,
+`Str::find`, `rfind` and `find_any`, `crc32::update`, `BitSet::count` and `std::math`'s whole-array functions run the
+kernel the flags enable, with SSE2 or the portable code below it, so the program runs the same code on every processor.
+At the default flags, which enable SSE2 only, that is no UTF-8 kernel, so `validate` decodes every block that is not all ASCII, about ten times as slowly on Cyrillic text,
+`utf8::count`, `Str::find`, `rfind` and `find_any` run their portable kernels, and the whole-array functions run in
+SSE2. Define it with `--cflag -DCOVE_STD_NO_RUNTIME_SIMD`, or in `cflags` under `[build]` or a profile:
 
 ```toml
 [build]
@@ -62,6 +65,18 @@ cflags = ["-DCOVE_STD_NO_RUNTIME_SIMD"]
 ```
 
 On AArch64 and RISC-V 64 it changes nothing, since std asks the processor nothing there.
+
+The macro also makes a small program smaller. Asking the processor needs the C compiler's runtime library, whose
+detection of Intel's and AMD's processors adds 5,270 bytes to an x86-64 release build (2026-12-20, clang 20 with GCC
+13's libgcc):
+
+- It is there once, however many modules ask, and even when the program calls nothing that asks. It runs before `main`,
+  and the linker removes unused functions but keeps code that runs then.
+- Importing `std::string`, `std::text::utf8`, `std::hash::crc32`, `std::bitset` or `std::math` brings it in, and so does
+  a module that imports one of them, such as `std::io`, `std::fmt` or `std::map`. `std::list`, `std::slice` and
+  `std::mem` do not.
+- `COVE_STD_NO_RUNTIME_SIMD` leaves it out. So does `-march=x86-64-v3`, except with `std::hash::crc32` and
+  `std::bitset`, which still ask for wider instructions.
 
 To test a project for another 64-bit architecture on this machine, put `--target=<triple>` in `[build]`'s `cflags` and
 `ldflags`, `ldflags` because the target must also reach the link:

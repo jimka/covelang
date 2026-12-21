@@ -1,0 +1,339 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * On x86-64, `std::math::arrays` compiles the portable loops twice: for the build's flags, and for AVX2, which a call
+ * runs where the processor has it, unless the build defines `COVE_STD_NO_RUNTIME_SIMD`.
+ *
+ * See: [std::math](https://covelang.org/std/math/), [std::math::arrays](https://covelang.org/api/std/math/arrays/),
+ * and the Instruction sets section of [Compiling](https://covelang.org/build/compiling/).
+ */
+
+// Both copies are std::math::arrays::portable's source. The AVX2 one leaves FMA out, so no multiply and add fuse in
+// it, and a build without FMA in its flags gives the same bits on every processor.
+import std::types::vector { Vec3f, Vec4f, Vec3d, Vec4d };
+import std::types::matrix { Mat4f, Mat4d };
+import std::libc::stddef { size_t };
+import std::math::arrays::portable;
+
+// Importers get the types of the API.
+export { Vec3f, Vec4f, Vec3d, Vec4d, Mat4f, Mat4d, size_t };
+
+/**
+ * Whether a call runs the AVX2 copy.
+ *
+ * Returns:
+ * - `bool`: false when the flags enable AVX2, since the plain copy then has it, or when the build defines
+ *   `COVE_STD_NO_RUNTIME_SIMD`; else whether this processor has AVX2, which the runtime library reads once at startup.
+ *
+ * Cost:
+ * None where the flags or the macro decide; else a load and a test.
+ */
+static inline bool asks_avx2() {
+#if defined(__AVX2__) || defined(COVE_STD_NO_RUNTIME_SIMD)
+    return false;
+#else
+    return __builtin_cpu_supports("avx2");
+#endif
+}
+
+/**
+ * `portable::normalize_f`, compiled for AVX2.
+ *
+ * Parameters:
+ * - `in`: as in `portable`.
+ * - `out`: as in `portable`.
+ * - `n`: as in `portable`.
+ * - `fast`: as in `portable`.
+ *
+ * Cost:
+ * What `portable::normalize_f` costs, in AVX2 instructions.
+ */
+[[gnu::target("avx2")]] static void normalize_f_avx2(const Vec3f *in, Vec3f *out, size_t n, bool fast) {
+    [[inline]] portable::normalize_f(in, out, n, fast);
+}
+
+/**
+ * `portable::normalize_f`, in AVX2 where the processor has it.
+ *
+ * Parameters:
+ * - `in`: as in `portable`.
+ * - `out`: as in `portable`.
+ * - `n`: as in `portable`.
+ * - `fast`: as in `portable`.
+ *
+ * Cost:
+ * What `portable::normalize_f` costs, and from a step of it up, `asks_avx2`.
+ */
+void normalize_f(const Vec3f *in, Vec3f *out, size_t n, bool fast) {
+    if (n >= 8 && asks_avx2()) {
+        normalize_f_avx2(in, out, n, fast);
+    } else {
+        [[inline]] portable::normalize_f(in, out, n, fast);
+    }
+}
+
+/**
+ * `portable::length_f`, compiled for AVX2.
+ *
+ * Parameters:
+ * - `in`: as in `portable`.
+ * - `out`: as in `portable`.
+ * - `n`: as in `portable`.
+ *
+ * Cost:
+ * What `portable::length_f` costs, in AVX2 instructions.
+ */
+[[gnu::target("avx2")]] static void length_f_avx2(const Vec3f *in, float *out, size_t n) {
+    [[inline]] portable::length_f(in, out, n);
+}
+
+/**
+ * `portable::length_f`, in AVX2 where the processor has it.
+ *
+ * Parameters:
+ * - `in`: as in `portable`.
+ * - `out`: as in `portable`.
+ * - `n`: as in `portable`.
+ *
+ * Cost:
+ * What `portable::length_f` costs, and from a step of it up, `asks_avx2`.
+ */
+void length_f(const Vec3f *in, float *out, size_t n) {
+    if (n >= 8 && asks_avx2()) {
+        length_f_avx2(in, out, n);
+    } else {
+        [[inline]] portable::length_f(in, out, n);
+    }
+}
+
+/**
+ * `portable::normalize_d`, compiled for AVX2.
+ *
+ * Parameters:
+ * - `in`: as in `portable`.
+ * - `out`: as in `portable`.
+ * - `n`: as in `portable`.
+ * - `fast`: as in `portable`.
+ *
+ * Cost:
+ * What `portable::normalize_d` costs, in AVX2 instructions.
+ */
+[[gnu::target("avx2")]] static void normalize_d_avx2(const Vec3d *in, Vec3d *out, size_t n, bool fast) {
+    [[inline]] portable::normalize_d(in, out, n, fast);
+}
+
+/**
+ * `portable::normalize_d`, in AVX2 where the processor has it.
+ *
+ * Parameters:
+ * - `in`: as in `portable`.
+ * - `out`: as in `portable`.
+ * - `n`: as in `portable`.
+ * - `fast`: as in `portable`.
+ *
+ * Cost:
+ * What `portable::normalize_d` costs, and from a step of it up, `asks_avx2`.
+ */
+void normalize_d(const Vec3d *in, Vec3d *out, size_t n, bool fast) {
+    if (n >= 4 && asks_avx2()) {
+        normalize_d_avx2(in, out, n, fast);
+    } else {
+        [[inline]] portable::normalize_d(in, out, n, fast);
+    }
+}
+
+/**
+ * `portable::length_d`, compiled for AVX2.
+ *
+ * Parameters:
+ * - `in`: as in `portable`.
+ * - `out`: as in `portable`.
+ * - `n`: as in `portable`.
+ *
+ * Cost:
+ * What `portable::length_d` costs, in AVX2 instructions.
+ */
+[[gnu::target("avx2")]] static void length_d_avx2(const Vec3d *in, double *out, size_t n) {
+    [[inline]] portable::length_d(in, out, n);
+}
+
+/**
+ * `portable::length_d`, in AVX2 where the processor has it.
+ *
+ * Parameters:
+ * - `in`: as in `portable`.
+ * - `out`: as in `portable`.
+ * - `n`: as in `portable`.
+ *
+ * Cost:
+ * What `portable::length_d` costs, and from a step of it up, `asks_avx2`.
+ */
+void length_d(const Vec3d *in, double *out, size_t n) {
+    if (n >= 4 && asks_avx2()) {
+        length_d_avx2(in, out, n);
+    } else {
+        [[inline]] portable::length_d(in, out, n);
+    }
+}
+
+/**
+ * `portable::transform_f`, compiled for AVX2.
+ *
+ * Parameters:
+ * - `columns`: as in `portable`.
+ * - `offset`: as in `portable`.
+ * - `lane`: as in `portable`.
+ * - `in`: as in `portable`.
+ * - `out`: as in `portable`.
+ * - `n`: as in `portable`.
+ *
+ * Cost:
+ * What `portable::transform_f` costs, in AVX2 instructions.
+ */
+[[gnu::target("avx2")]] static void transform_f_avx2(const Vec4f *columns, const Vec4f *offset, bool lane,
+                                                     const Vec4f *in, Vec4f *out, size_t n) {
+    [[inline]] portable::transform_f(columns, offset, lane, in, out, n);
+}
+
+/**
+ * `portable::transform_f`, in AVX2 where the processor has it.
+ *
+ * Parameters:
+ * - `columns`: as in `portable`.
+ * - `offset`: as in `portable`.
+ * - `lane`: as in `portable`.
+ * - `in`: as in `portable`.
+ * - `out`: as in `portable`.
+ * - `n`: as in `portable`.
+ *
+ * Cost:
+ * What `portable::transform_f` costs, and from two vectors up, `asks_avx2`.
+ */
+void transform_f(const Vec4f *columns, const Vec4f *offset, bool lane, const Vec4f *in, Vec4f *out, size_t n) {
+    if (n >= 2 && asks_avx2()) {
+        transform_f_avx2(columns, offset, lane, in, out, n);
+    } else {
+        [[inline]] portable::transform_f(columns, offset, lane, in, out, n);
+    }
+}
+
+/**
+ * `portable::transform_d`, compiled for AVX2.
+ *
+ * Parameters:
+ * - `columns`: as in `portable`.
+ * - `offset`: as in `portable`.
+ * - `lane`: as in `portable`.
+ * - `in`: as in `portable`.
+ * - `out`: as in `portable`.
+ * - `n`: as in `portable`.
+ *
+ * Cost:
+ * What `portable::transform_d` costs, in AVX2 instructions.
+ */
+[[gnu::target("avx2")]] static void transform_d_avx2(const Vec4d *columns, const Vec4d *offset, bool lane,
+                                                     const Vec4d *in, Vec4d *out, size_t n) {
+    [[inline]] portable::transform_d(columns, offset, lane, in, out, n);
+}
+
+/**
+ * `portable::transform_d`, in AVX2 where the processor has it.
+ *
+ * Parameters:
+ * - `columns`: as in `portable`.
+ * - `offset`: as in `portable`.
+ * - `lane`: as in `portable`.
+ * - `in`: as in `portable`.
+ * - `out`: as in `portable`.
+ * - `n`: as in `portable`.
+ *
+ * Cost:
+ * What `portable::transform_d` costs, and from two vectors up, `asks_avx2`.
+ */
+void transform_d(const Vec4d *columns, const Vec4d *offset, bool lane, const Vec4d *in, Vec4d *out, size_t n) {
+    if (n >= 2 && asks_avx2()) {
+        transform_d_avx2(columns, offset, lane, in, out, n);
+    } else {
+        [[inline]] portable::transform_d(columns, offset, lane, in, out, n);
+    }
+}
+
+/**
+ * `portable::affine_f`, compiled for AVX2.
+ *
+ * Parameters:
+ * - `translations`: as in `portable`.
+ * - `rotations`: as in `portable`.
+ * - `factors`: as in `portable`.
+ * - `out`: as in `portable`.
+ * - `n`: as in `portable`.
+ *
+ * Cost:
+ * What `portable::affine_f` costs, in AVX2 instructions.
+ */
+[[gnu::target("avx2")]] static void affine_f_avx2(const Vec4f *translations, const Vec4f *rotations,
+                                                  const Vec4f *factors, Mat4f *out, size_t n) {
+    [[inline]] portable::affine_f(translations, rotations, factors, out, n);
+}
+
+/**
+ * `portable::affine_f`, in AVX2 where the processor has it.
+ *
+ * Parameters:
+ * - `translations`: as in `portable`.
+ * - `rotations`: as in `portable`.
+ * - `factors`: as in `portable`.
+ * - `out`: as in `portable`.
+ * - `n`: as in `portable`.
+ *
+ * Cost:
+ * What `portable::affine_f` costs, and `asks_avx2`.
+ */
+void affine_f(const Vec4f *translations, const Vec4f *rotations, const Vec4f *factors, Mat4f *out, size_t n) {
+    if (asks_avx2()) {
+        affine_f_avx2(translations, rotations, factors, out, n);
+    } else {
+        [[inline]] portable::affine_f(translations, rotations, factors, out, n);
+    }
+}
+
+/**
+ * `portable::affine_d`, compiled for AVX2.
+ *
+ * Parameters:
+ * - `translations`: as in `portable`.
+ * - `rotations`: as in `portable`.
+ * - `factors`: as in `portable`.
+ * - `out`: as in `portable`.
+ * - `n`: as in `portable`.
+ *
+ * Cost:
+ * What `portable::affine_d` costs, in AVX2 instructions.
+ */
+[[gnu::target("avx2")]] static void affine_d_avx2(const Vec4d *translations, const Vec4d *rotations,
+                                                  const Vec4d *factors, Mat4d *out, size_t n) {
+    [[inline]] portable::affine_d(translations, rotations, factors, out, n);
+}
+
+/**
+ * `portable::affine_d`, in AVX2 where the processor has it.
+ *
+ * Parameters:
+ * - `translations`: as in `portable`.
+ * - `rotations`: as in `portable`.
+ * - `factors`: as in `portable`.
+ * - `out`: as in `portable`.
+ * - `n`: as in `portable`.
+ *
+ * Cost:
+ * What `portable::affine_d` costs, and `asks_avx2`.
+ */
+void affine_d(const Vec4d *translations, const Vec4d *rotations, const Vec4d *factors, Mat4d *out, size_t n) {
+    if (asks_avx2()) {
+        affine_d_avx2(translations, rotations, factors, out, n);
+    } else {
+        [[inline]] portable::affine_d(translations, rotations, factors, out, n);
+    }
+}

@@ -108,6 +108,19 @@ User decisions of 2026-12-20, on plan `std-math-faster-forms`:
     a larger error. The plain names stay the precise ones.
 32. `Mat3d`'s inverse stays out: the new form takes about 4 % longer at the default flags.
 
+User decisions of 2026-12-20, on plan `std-math-array-functions`, the functions over whole arrays:
+
+33. They hang on the types: `Vec3f::normalize_all(v, v)` and `m.transform_points(points, out)`.
+34. `normalize_all_fast`, with one division per vector, is included.
+35. They check for AVX2 while the program runs, so ordinary builds use it on processors that have it
+    ([SIMD in std](simd-in-std.md)).
+36. `out` may be longer than the input. An `out` that is too short always aborts.
+37. The test of `std::math::simd`'s `rsqrtf` takes the documented bound as its limit, 6 ulp on x86-64, where it took 4.
+38. Three functions more: a single call that builds a matrix from a translation, a unit quaternion and scale factors
+    (`Mat4f::affine`), its whole-array form (`affine_all`), and one matrix times many (`transform_matrices`).
+39. Array functions that only translate, only rotate or only scale points, for convenience.
+40. Two more that gain from decision 35: `length_all`, and `transform_all` on `Mat4f` over `Vec4f`.
+
 ## Plan choices
 
 Plan choices of plan `std-math` (2026-12-18), not the user's and open to change:
@@ -147,6 +160,24 @@ Plan choices of plan `std-math` (2026-12-18), not the user's and open to change:
   minors, each the fastest measured for its type; `perspective`'s cotangent as a quotient of polynomials fitted from 0
   to π; `Quatd`'s product by single lanes of the left operand; `Quatf::slerp`'s cosine converted to `double` as a
   vector, so no call waits for the last one's register.
+- Plan `std-math-array-functions` (2026-12-20), the whole-array functions:
+    - Input and output are `Slice<const Vec3f>` and `Slice<Vec3f>`, the input first. No form takes packed 12-byte
+      vectors or separate arrays of x, y and z. `Slice` joins the module's exports.
+    - `out` is the same elements as the input or none of them, and only its length is checked, by `out[0:n]`.
+      `transform_matrices` copies its own matrix first, which may lie in `out`. `length_all`'s and `affine_all`'s `out`
+      may not overlap an input.
+    - `normalize_all`, `length_all` and `affine_all` give the bits of the single calls; their tails and steps repeat
+      that arithmetic, since the leaf importing `std::math` would make an import cycle. Every other function gives an
+      element the same bits at any place.
+    - The leaf `std::math::arrays` holds four loops per element type for eight functions: normalize and length share
+      the block turned sideways, `normalize_all_fast` is a `bool` of `normalize_all`'s loop, and the transforms of
+      vectors and of matrices are one loop that adds up columns, in three copies by the kind of fourth column.
+    - The matrix of three parts is `affine`, since `compose` is a keyword. `translations` gives `affine_all`'s count;
+      `rotations`, `factors` and `out` are at least as long, or the call aborts.
+    - `translate_all` and `scale_all` are plain loops with no AVX2 copy. `rotate_all` is `to_mat3` and `transform_all`,
+      so a loop over `rotate` can be faster below three vectors in `float` and five in `double`.
+    - Left out after measuring: `dot` and `cross` of pairs, a quaternion of its own per vector, and a wide form of
+      `translate_all` and `scale_all`. The plan's last addenda have the figures.
 - An error figure written "within" or "at most" is a bound, derived or checked on every `float`. Any other is called the
   largest error found, rounded up, and rises when a search finds a larger one.
 
@@ -158,3 +189,9 @@ Plan choices of plan `std-math` (2026-12-18), not the user's and open to change:
   determinants, `Mat3d` inverse and `Vec3` and `Vec3d` normalize, glam's look-at in `double` and `Quatd` product, and
   the `Vec3d` cross of both. Two are choices: `Vec3d` normalize at the default flags, from std's second SSE2 division
   (decision 31), and `Mat3d` inverse, which keeps its form (decision 32).
+- A whole-array function's abort on a short array names a line of `lib/std/math.cove`, not the caller's. Only
+  `std::slice`'s methods report the caller's line, through a mechanism of the compiler that serves that module alone.
+- Some whole-array rows of `make bench-compare` are behind where both sides have the same instructions. In SSE2
+  (`COVE_STD_NO_RUNTIME_SIMD`): `Vec3d normalize_all` at 0.56 to 0.60 (decision 31), `Mat4d affine_all`,
+  `Mat4d transform_points` and `Mat3d transform_all` down to 0.83 to 0.86. With `x86-64-v3`: `Vec3d normalize_all` at
+  0.84 to 0.87.

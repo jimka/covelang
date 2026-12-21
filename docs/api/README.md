@@ -43,6 +43,8 @@ The guide is [std](../std/README.md).
 - [`std::map::group`](std/map/group.md)
 - [`std::map::group::portable`](std/map/group/portable.md)
 - [`std::math`](std/math.md)
+- [`std::math::arrays`](std/math/arrays.md)
+- [`std::math::arrays::portable`](std/math/arrays/portable.md)
 - [`std::math::simd`](std/math/simd.md)
 - [`std::math::simd::portable`](std/math/simd/portable.md)
 - [`std::mem`](std/mem.md)

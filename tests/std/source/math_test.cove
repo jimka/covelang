@@ -6,6 +6,9 @@
 // float and in double, against exact values, scalar formulas, libm and long double references.
 import std::math { Vec2f, Vec3f, Vec4f, Mat2f, Mat3f, Mat4f, Quatf, Vec2d, Vec3d, Vec4d, Mat2d, Mat3d, Mat4d, Quatd };
 import std::libc::math as cmath;    // std::math binds math
+import std::slice { Slice };
+import std::libc::string { memcmp };
+import std::os;
 import std::types;
 import std::test;
 
@@ -15,6 +18,7 @@ enum : size_t {
     RANDOM_CASES = 1000,     // random inputs of a case that compares with a formula or a reference
     MANY_CASES = 10000,      // random inputs of a case that checks an estimate's error
     ANGLE_CASES = 100000,    // angles each trigonometry case checks
+    ARRAY_MAX = 27,          // array lengths 0 to 27: three steps of 8, and every count left over
     SLERP_STEPS = 16,        // t = 0, 1/16, …, 1 in the slerp cases
 };
 
@@ -1589,5 +1593,744 @@ static bool sincos_d_within_one_ulp(Vec4d x) {
 
             return;
         }
+    }
+}
+
+// The whole-array functions in float.
+
+/** Whether the three lanes of two vectors have the same bits, NaN lanes included. */
+static bool samef(Vec3f a, Vec3f b) {
+    for (int i = 0; i < 3; i++) {
+        float x = a[i];
+        float y = b[i];
+
+        if (memcmp(&x, &y, sizeof(x)) != 0) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/** Fills `out` with random vectors, each lane in [-1, 1). */
+static void fillf(Slice<Vec3f> out) {
+    for (size_t i = 0; i < out.len; i++) {
+        out[i] = (Vec3f){ (float)unit(), (float)unit(), (float)unit() };
+    }
+}
+
+/** Checks that two arrays of one length hold the same vectors, bit for bit. */
+static void check_samef(Slice<const Vec3f> a, Slice<const Vec3f> b) {
+    for (size_t i = 0; i < a.len; i++) {
+        test::checkf(samef(a[i], b[i]), "vector %zu", i);
+    }
+}
+
+[[test]] void the_whole_array_functions_take_every_length() {
+    Vec3f in[ARRAY_MAX + 1];
+    fillf(in);
+    Mat4f m = to_mat4f(random_mat4d());
+    Mat3f r = { m[0].xyz, m[1].xyz, m[2].xyz };
+
+    for (size_t n = 0; n <= ARRAY_MAX; n++) {
+        Vec3f normal[ARRAY_MAX + 1] = {};
+        Vec3f fast[ARRAY_MAX + 1] = {};
+        Vec3f point[ARRAY_MAX + 1] = {};
+        Vec3f turned[ARRAY_MAX + 1] = {};
+        float length[ARRAY_MAX + 1] = {};
+        Vec3f::normalize_all(in[0:n], normal);
+        Vec3f::normalize_all_fast(in[0:n], fast);
+        m.transform_points(in[0:n], point);
+        r.transform_all(in[0:n], turned);
+        Vec3f::length_all(in[0:n], length);
+
+        for (size_t i = 0; i < n; i++) {
+            Vec3f one[1] = {};    // the element's result in an array of one, which takes no step of several
+
+            test::checkf(samef(normal[i], in[i].normalize()), "normalize_all %zu of %zu", i, n);
+            Vec3f::normalize_all_fast(in[i:i + 1], one);
+            test::checkf(samef(fast[i], one[0]), "normalize_all_fast %zu of %zu", i, n);
+            m.transform_points(in[i:i + 1], one);
+            test::checkf(samef(point[i], one[0]), "transform_points %zu of %zu", i, n);
+            test::checkf(close3f(point[i], (m * (Vec4f){ in[i], 1 }).xyz, 3e-6f), "the point %zu of %zu", i, n);
+            r.transform_all(in[i:i + 1], one);
+            test::checkf(samef(turned[i], one[0]), "transform_all %zu of %zu", i, n);
+            test::checkf(close3f(turned[i], r * in[i], 3e-6f), "the vector %zu of %zu", i, n);
+
+            float want = in[i].length();
+            test::checkf(memcmp(&length[i], &want, sizeof(want)) == 0, "length_all %zu of %zu", i, n);
+        }
+
+        // Nothing is written past the last element.
+        test::check(samef(normal[n], (Vec3f){}) && samef(fast[n], (Vec3f){}));
+        test::check(samef(point[n], (Vec3f){}) && samef(turned[n], (Vec3f){}));
+        test::check(length[n] == 0);
+    }
+}
+
+[[test]] void the_whole_array_functions_work_in_place() {
+    Vec3f in[ARRAY_MAX];
+    Vec3f out[ARRAY_MAX];
+    fillf(in);
+    Mat4f m = to_mat4f(random_mat4d());
+    Mat3f r = { m[0].xyz, m[1].xyz, m[2].xyz };
+    Quatf q = random_quatf();
+
+    m.transform_points(in, out);
+    m.transform_points(in, in);
+    check_samef(in, out);
+    r.transform_all(in, out);
+    r.transform_all(in, in);
+    check_samef(in, out);
+    q.rotate_all(in, out);
+    q.rotate_all(in, in);
+    check_samef(in, out);
+    Vec3f::normalize_all_fast(in, out);
+    Vec3f::normalize_all_fast(in, in);
+    check_samef(in, out);
+    Vec3f::normalize_all(in, out);
+    Vec3f::normalize_all(in, in);
+    check_samef(in, out);
+}
+
+[[test]] void normalize_all_fast_is_within_its_error() {
+    for (size_t k = 0; k < MANY_CASES; k++) {
+        Vec3f v[8];
+        fillf(v);
+        float scale = k % 3 == 0 ? 1 : k % 3 == 1 ? 1e-12f : 1e19f;    // toward both ends of the bound's range
+
+        for (size_t i = 0; i < 8; i++) {
+            v[i] *= scale;
+        }
+
+        Vec3f n[8];
+        Vec3f::normalize_all_fast(v, n);
+
+        for (size_t i = 0; i < 8; i++) {
+            if (!normalized_f((Vec4f){ n[i], 0 }, (Vec4f){ v[i], 0 }, 3, 4)) {
+                return;
+            }
+        }
+    }
+}
+
+[[test]] void a_zero_vector_in_an_array_spoils_only_itself() {
+    Vec3f v[9];
+
+    for (size_t i = 0; i < 9; i++) {
+        v[i] = (Vec3f){ 0, 2, 0 };
+    }
+
+    v[3] = (Vec3f){};
+    Vec3f n[9];
+    Vec3f::normalize_all(v, n);
+
+    for (size_t i = 0; i < 9; i++) {
+        test::check(i == 3 ? cmath::isnan(n[i].x) && cmath::isnan(n[i].y) && cmath::isnan(n[i].z) : n[i].y == 1);
+    }
+}
+
+// The whole-array functions in double.
+
+/** Whether the three lanes of two vectors have the same bits, NaN lanes included. */
+static bool samed(Vec3d a, Vec3d b) {
+    for (int i = 0; i < 3; i++) {
+        double x = a[i];
+        double y = b[i];
+
+        if (memcmp(&x, &y, sizeof(x)) != 0) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/** Fills `out` with random vectors, each lane in [-1, 1). */
+static void filld(Slice<Vec3d> out) {
+    for (size_t i = 0; i < out.len; i++) {
+        out[i] = (Vec3d){ unit(), unit(), unit() };
+    }
+}
+
+/** Checks that two arrays of one length hold the same vectors, bit for bit. */
+static void check_samed(Slice<const Vec3d> a, Slice<const Vec3d> b) {
+    for (size_t i = 0; i < a.len; i++) {
+        test::checkf(samed(a[i], b[i]), "vector %zu", i);
+    }
+}
+
+[[test]] void the_whole_array_functions_take_every_length_in_double() {
+    Vec3d in[ARRAY_MAX + 1];
+    filld(in);
+    Mat4d m = random_mat4d();
+    Mat3d r = { m[0].xyz, m[1].xyz, m[2].xyz };
+
+    for (size_t n = 0; n <= ARRAY_MAX; n++) {
+        Vec3d normal[ARRAY_MAX + 1] = {};
+        Vec3d fast[ARRAY_MAX + 1] = {};
+        Vec3d point[ARRAY_MAX + 1] = {};
+        Vec3d turned[ARRAY_MAX + 1] = {};
+        double length[ARRAY_MAX + 1] = {};
+        Vec3d::normalize_all(in[0:n], normal);
+        Vec3d::normalize_all_fast(in[0:n], fast);
+        m.transform_points(in[0:n], point);
+        r.transform_all(in[0:n], turned);
+        Vec3d::length_all(in[0:n], length);
+
+        for (size_t i = 0; i < n; i++) {
+            Vec3d one[1] = {};    // the element's result in an array of one, which takes no step of several
+
+            test::checkf(samed(normal[i], in[i].normalize()), "normalize_all %zu of %zu", i, n);
+            Vec3d::normalize_all_fast(in[i:i + 1], one);
+            test::checkf(samed(fast[i], one[0]), "normalize_all_fast %zu of %zu", i, n);
+            m.transform_points(in[i:i + 1], one);
+            test::checkf(samed(point[i], one[0]), "transform_points %zu of %zu", i, n);
+            test::checkf(close3d(point[i], (m * (Vec4d){ in[i], 1 }).xyz, 5e-15), "the point %zu of %zu", i, n);
+            r.transform_all(in[i:i + 1], one);
+            test::checkf(samed(turned[i], one[0]), "transform_all %zu of %zu", i, n);
+            test::checkf(close3d(turned[i], r * in[i], 5e-15), "the vector %zu of %zu", i, n);
+
+            double want = in[i].length();
+            test::checkf(memcmp(&length[i], &want, sizeof(want)) == 0, "length_all %zu of %zu", i, n);
+        }
+
+        // Nothing is written past the last element.
+        test::check(samed(normal[n], (Vec3d){}) && samed(fast[n], (Vec3d){}));
+        test::check(samed(point[n], (Vec3d){}) && samed(turned[n], (Vec3d){}));
+        test::check(length[n] == 0);
+    }
+}
+
+[[test]] void the_whole_array_functions_work_in_place_in_double() {
+    Vec3d in[ARRAY_MAX];
+    Vec3d out[ARRAY_MAX];
+    filld(in);
+    Mat4d m = random_mat4d();
+    Mat3d r = { m[0].xyz, m[1].xyz, m[2].xyz };
+    Quatd q = random_quatd();
+
+    m.transform_points(in, out);
+    m.transform_points(in, in);
+    check_samed(in, out);
+    r.transform_all(in, out);
+    r.transform_all(in, in);
+    check_samed(in, out);
+    q.rotate_all(in, out);
+    q.rotate_all(in, in);
+    check_samed(in, out);
+    Vec3d::normalize_all_fast(in, out);
+    Vec3d::normalize_all_fast(in, in);
+    check_samed(in, out);
+    Vec3d::normalize_all(in, out);
+    Vec3d::normalize_all(in, in);
+    check_samed(in, out);
+}
+
+[[test]] void normalize_all_fast_is_within_its_error_in_double() {
+    for (size_t k = 0; k < MANY_CASES; k++) {
+        Vec3d v[8];
+        filld(v);
+        double scale = k % 3 == 0 ? 1 : k % 3 == 1 ? 1e-142 : 1e153;    // toward both ends of the bound's range
+
+        for (size_t i = 0; i < 8; i++) {
+            v[i] *= scale;
+        }
+
+        Vec3d n[8];
+        Vec3d::normalize_all_fast(v, n);
+
+        for (size_t i = 0; i < 8; i++) {
+            if (!normalized_d((Vec4d){ n[i], 0 }, (Vec4d){ v[i], 0 }, 3, 4)) {
+                return;
+            }
+        }
+    }
+}
+
+[[test]] void a_zero_vector_in_an_array_spoils_only_itself_in_double() {
+    Vec3d v[9];
+
+    for (size_t i = 0; i < 9; i++) {
+        v[i] = (Vec3d){ 0, 2, 0 };
+    }
+
+    v[3] = (Vec3d){};
+    Vec3d n[9];
+    Vec3d::normalize_all(v, n);
+
+    for (size_t i = 0; i < 9; i++) {
+        test::check(i == 3 ? cmath::isnan(n[i].x) && cmath::isnan(n[i].y) && cmath::isnan(n[i].z) : n[i].y == 1);
+    }
+}
+
+[[test]] void an_output_shorter_than_the_input_aborts_in_every_build() {
+    Vec3f v[2] = {};
+    Vec3f n[1];
+
+    test::expect_abort("range 0:2 is not within a slice of length 1");
+    Vec3f::normalize_all(v, n);
+}
+
+[[test]] void an_empty_input_may_be_null() {
+    Slice<Vec3f> none = {};
+    Vec3f::normalize_all(none, none);
+    Vec3f::normalize_all_fast(none, none);
+    Vec3f::length_all(none, (Slice<float>){});
+    Vec3f::translate_all(none, (Vec3f){}, none);
+    Vec3f::scale_all(none, (Vec3f){}, none);
+    Mat3f::identity().transform_all(none, none);
+    Mat4f::identity().transform_points(none, none);
+    Mat4f::identity().transform_all((Slice<Vec4f>){}, (Slice<Vec4f>){});
+    Mat4f::identity().transform_matrices((Slice<Mat4f>){}, (Slice<Mat4f>){});
+    Mat4f::affine_all(none, (Slice<Quatf>){}, none, (Slice<Mat4f>){});
+    Quatf::identity().rotate_all(none, none);
+
+    Slice<Vec3d> none_d = {};
+    Vec3d::normalize_all(none_d, none_d);
+    Vec3d::normalize_all_fast(none_d, none_d);
+    Vec3d::length_all(none_d, (Slice<double>){});
+    Vec3d::translate_all(none_d, (Vec3d){}, none_d);
+    Vec3d::scale_all(none_d, (Vec3d){}, none_d);
+    Mat3d::identity().transform_all(none_d, none_d);
+    Mat4d::identity().transform_points(none_d, none_d);
+    Mat4d::identity().transform_all((Slice<Vec4d>){}, (Slice<Vec4d>){});
+    Mat4d::identity().transform_matrices((Slice<Mat4d>){}, (Slice<Mat4d>){});
+    Mat4d::affine_all(none_d, (Slice<Quatd>){}, none_d, (Slice<Mat4d>){});
+    Quatd::identity().rotate_all(none_d, none_d);
+}
+
+// The whole-array matrix functions in float.
+
+/** Whether two matrices have the same bits. */
+static bool same_mf(Mat4f a, Mat4f b) {
+    return memcmp(&a, &b, sizeof(a)) == 0;
+}
+
+/** Random translations, unit quaternions and factors in [-2, 2). */
+static void fill_partsf(Slice<Vec3f> translations, Slice<Quatf> rotations, Slice<Vec3f> factors) {
+    fillf(translations);
+    fillf(factors);
+
+    for (size_t i = 0; i < rotations.len; i++) {
+        rotations[i] = random_quatf();
+        factors[i] *= 2;
+    }
+}
+
+[[test]] void affine_is_the_product_of_its_parts() {
+    for (size_t k = 0; k < RANDOM_CASES; k++) {
+        Vec3f t[1];
+        Quatf q[1];
+        Vec3f s[1];
+        fill_partsf(t, q, s);
+
+        // Equal, not close: in both products, each element has at most one term that is not 0.
+        if (!close_m4f(Mat4f::affine(t[0], q[0], s[0]),
+                        Mat4f::translation(t[0]) * q[0].to_mat4() * Mat4f::scaling(s[0]), 0)) {
+            test::checkf(false, "case %zu", k);
+
+            return;
+        }
+    }
+
+    // A quaternion of zeros turns nothing, and a factor of 0 leaves a column of zeros.
+    test::check(close_m4f(Mat4f::affine((Vec3f){ 1, 2, 3 }, (Quatf){}, (Vec3f){ 4, 0, -5 }),
+                          (Mat4f){ { 4, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, -5, 0 }, { 1, 2, 3, 1 } }, 0));
+}
+
+[[test]] void the_matrix_array_functions_take_every_length() {
+    Vec3f t[ARRAY_MAX];
+    Quatf q[ARRAY_MAX];
+    Vec3f s[ARRAY_MAX];
+    fill_partsf(t, q, s);
+    Mat4f m = to_mat4f(random_mat4d());
+    Vec4f v[ARRAY_MAX];
+
+    for (size_t i = 0; i < ARRAY_MAX; i++) {
+        v[i] = q[i].v * 2;
+    }
+
+    for (size_t n = 0; n <= ARRAY_MAX; n++) {
+        Vec4f clip[ARRAY_MAX + 1] = {};
+        m.transform_all(v[0:n], clip);
+        Mat4f built[ARRAY_MAX + 1] = {};
+        Mat4f moved[ARRAY_MAX + 1] = {};
+        Mat4f::affine_all(t[0:n], q, s, built);    // the other arrays are longer, which is allowed
+        m.transform_matrices(built[0:n], moved);
+
+        for (size_t i = 0; i < n; i++) {
+            Mat4f one[1];
+            test::checkf(same_mf(built[i], Mat4f::affine(t[i], q[i], s[i])), "affine_all %zu of %zu", i, n);
+            m.transform_matrices(built[i:i + 1], one);
+            test::checkf(same_mf(moved[i], one[0]), "transform_matrices %zu of %zu", i, n);
+            test::checkf(close_m4f(moved[i], m * built[i], 1e-5f), "the product %zu of %zu", i, n);
+
+            Vec4f alone[1];
+            m.transform_all(v[i:i + 1], alone);
+            test::checkf(memcmp(&clip[i], alone, sizeof(alone)) == 0, "transform_all %zu of %zu", i, n);
+            test::checkf(close4f(clip[i], m * v[i], 1e-5f), "the clip point %zu of %zu", i, n);
+        }
+
+        // Nothing is written past the last element.
+        test::check(same_mf(built[n], (Mat4f){}) && same_mf(moved[n], (Mat4f){}));
+        test::check(close4f(clip[n], (Vec4f){}, 0));
+    }
+}
+
+[[test]] void transform_matrices_takes_its_own_matrix_and_works_in_place() {
+    Mat4f in[ARRAY_MAX];
+    Mat4f out[ARRAY_MAX];
+
+    for (size_t i = 0; i < ARRAY_MAX; i++) {
+        in[i] = to_mat4f(random_mat4d());
+    }
+
+    in[2].transform_matrices(in, out);
+    in[2].transform_matrices(in, in);
+
+    for (size_t i = 0; i < ARRAY_MAX; i++) {
+        test::check(same_mf(in[i], out[i]));
+    }
+
+    // A matrix that is one of the vectors' arrays too: transform_all over four lanes reads its columns first.
+    Vec4f *columns = &in[0][0];
+    Slice<Vec4f> vectors = { columns, 4 * ARRAY_MAX };    // 4: the columns of each
+    Vec4f moved[4 * ARRAY_MAX];
+    in[2].transform_all(vectors, moved);
+    in[2].transform_all(vectors, vectors);
+    test::check(memcmp(columns, moved, sizeof(moved)) == 0);
+}
+
+// The whole-array matrix functions in double.
+
+/** Whether two matrices have the same bits. */
+static bool same_md(Mat4d a, Mat4d b) {
+    return memcmp(&a, &b, sizeof(a)) == 0;
+}
+
+/** Random translations, unit quaternions and factors in [-2, 2). */
+static void fill_partsd(Slice<Vec3d> translations, Slice<Quatd> rotations, Slice<Vec3d> factors) {
+    filld(translations);
+    filld(factors);
+
+    for (size_t i = 0; i < rotations.len; i++) {
+        rotations[i] = random_quatd();
+        factors[i] *= 2;
+    }
+}
+
+[[test]] void affine_is_the_product_of_its_parts_in_double() {
+    for (size_t k = 0; k < RANDOM_CASES; k++) {
+        Vec3d t[1];
+        Quatd q[1];
+        Vec3d s[1];
+        fill_partsd(t, q, s);
+
+        // Equal, not close: in both products, each element has at most one term that is not 0.
+        if (!close_m4d(Mat4d::affine(t[0], q[0], s[0]),
+                        Mat4d::translation(t[0]) * q[0].to_mat4() * Mat4d::scaling(s[0]), 0)) {
+            test::checkf(false, "case %zu", k);
+
+            return;
+        }
+    }
+
+    // A quaternion of zeros turns nothing, and a factor of 0 leaves a column of zeros.
+    test::check(close_m4d(Mat4d::affine((Vec3d){ 1, 2, 3 }, (Quatd){}, (Vec3d){ 4, 0, -5 }),
+                          (Mat4d){ { 4, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, -5, 0 }, { 1, 2, 3, 1 } }, 0));
+}
+
+[[test]] void the_matrix_array_functions_take_every_length_in_double() {
+    Vec3d t[ARRAY_MAX];
+    Quatd q[ARRAY_MAX];
+    Vec3d s[ARRAY_MAX];
+    fill_partsd(t, q, s);
+    Mat4d m = random_mat4d();
+    Vec4d v[ARRAY_MAX];
+
+    for (size_t i = 0; i < ARRAY_MAX; i++) {
+        v[i] = q[i].v * 2;
+    }
+
+    for (size_t n = 0; n <= ARRAY_MAX; n++) {
+        Vec4d clip[ARRAY_MAX + 1] = {};
+        m.transform_all(v[0:n], clip);
+        Mat4d built[ARRAY_MAX + 1] = {};
+        Mat4d moved[ARRAY_MAX + 1] = {};
+        Mat4d::affine_all(t[0:n], q, s, built);    // the other arrays are longer, which is allowed
+        m.transform_matrices(built[0:n], moved);
+
+        for (size_t i = 0; i < n; i++) {
+            Mat4d one[1];
+            test::checkf(same_md(built[i], Mat4d::affine(t[i], q[i], s[i])), "affine_all %zu of %zu", i, n);
+            m.transform_matrices(built[i:i + 1], one);
+            test::checkf(same_md(moved[i], one[0]), "transform_matrices %zu of %zu", i, n);
+            test::checkf(close_m4d(moved[i], m * built[i], 1e-14), "the product %zu of %zu", i, n);
+
+            Vec4d alone[1];
+            m.transform_all(v[i:i + 1], alone);
+            test::checkf(memcmp(&clip[i], alone, sizeof(alone)) == 0, "transform_all %zu of %zu", i, n);
+            test::checkf(close4d(clip[i], m * v[i], 1e-14), "the clip point %zu of %zu", i, n);
+        }
+
+        // Nothing is written past the last element.
+        test::check(same_md(built[n], (Mat4d){}) && same_md(moved[n], (Mat4d){}));
+        test::check(close4d(clip[n], (Vec4d){}, 0));
+    }
+}
+
+[[test]] void transform_matrices_takes_its_own_matrix_and_works_in_place_in_double() {
+    Mat4d in[ARRAY_MAX];
+    Mat4d out[ARRAY_MAX];
+
+    for (size_t i = 0; i < ARRAY_MAX; i++) {
+        in[i] = random_mat4d();
+    }
+
+    in[2].transform_matrices(in, out);
+    in[2].transform_matrices(in, in);
+
+    for (size_t i = 0; i < ARRAY_MAX; i++) {
+        test::check(same_md(in[i], out[i]));
+    }
+
+    // A matrix that is one of the vectors' arrays too: transform_all over four lanes reads its columns first.
+    Vec4d *columns = &in[0][0];
+    Slice<Vec4d> vectors = { columns, 4 * ARRAY_MAX };    // 4: the columns of each
+    Vec4d moved[4 * ARRAY_MAX];
+    in[2].transform_all(vectors, moved);
+    in[2].transform_all(vectors, vectors);
+    test::check(memcmp(columns, moved, sizeof(moved)) == 0);
+}
+
+[[test]] void affine_all_aborts_on_fewer_rotations_than_translations() {
+    Vec3f v[2] = {};
+    Quatf q[1] = {};
+    Mat4f m[2];
+
+    test::expect_abort("range 0:2 is not within a slice of length 1");
+    Mat4f::affine_all(v, q, v, m);
+}
+
+[[test]] void affine_all_aborts_on_fewer_factors_than_translations() {
+    Vec3f v[2] = {};
+    Quatf q[2] = {};
+    Mat4f m[2];
+
+    test::expect_abort("range 0:2 is not within a slice of length 1");
+    Mat4f::affine_all(v, q, v[0:1], m);
+}
+
+[[test]] void the_point_array_functions_take_every_length() {
+    Vec3f in[ARRAY_MAX];
+    fillf(in);
+    Quatf q = random_quatf();
+    Vec3f by = { 3, -0.5, 7 };
+
+    for (size_t n = 0; n <= ARRAY_MAX; n++) {
+        Vec3f moved[ARRAY_MAX + 1] = {};
+        Vec3f scaled[ARRAY_MAX + 1] = {};
+        Vec3f turned[ARRAY_MAX + 1] = {};
+        Vec3f::translate_all(in[0:n], by, moved);
+        Vec3f::scale_all(in[0:n], by, scaled);
+        q.rotate_all(in[0:n], turned);
+
+        for (size_t i = 0; i < n; i++) {
+            Vec3f one[1];
+            test::checkf(samef(moved[i], in[i] + by), "translate_all %zu of %zu", i, n);
+            test::checkf(samef(scaled[i], in[i] * by), "scale_all %zu of %zu", i, n);
+            q.rotate_all(in[i:i + 1], one);
+            test::checkf(samef(turned[i], one[0]), "rotate_all %zu of %zu", i, n);
+            test::checkf(close3f(turned[i], q.rotate(in[i]), 2e-6f), "the turned point %zu of %zu", i, n);
+        }
+
+        // Nothing is written past the last element.
+        test::check(samef(moved[n], (Vec3f){}) && samef(scaled[n], (Vec3f){}));
+        test::check(samef(turned[n], (Vec3f){}));
+    }
+
+    // In place.
+    Vec3f v[ARRAY_MAX];
+    Vec3f::translate_all(in, by, v);
+    Vec3f::scale_all(v, by, v);
+    Vec3f::translate_all(v, v[0], v);
+
+    Vec3f first = (in[0] + by) * by;
+
+    for (size_t i = 0; i < ARRAY_MAX; i++) {
+        Vec3f want = (in[i] + by) * by;    // a statement of its own, so that nothing fuses
+        test::check(samef(v[i], want + first));
+    }
+}
+
+[[test]] void the_point_array_functions_take_every_length_in_double() {
+    Vec3d in[ARRAY_MAX];
+    filld(in);
+    Quatd q = random_quatd();
+    Vec3d by = { 3, -0.5, 7 };
+
+    for (size_t n = 0; n <= ARRAY_MAX; n++) {
+        Vec3d moved[ARRAY_MAX + 1] = {};
+        Vec3d scaled[ARRAY_MAX + 1] = {};
+        Vec3d turned[ARRAY_MAX + 1] = {};
+        Vec3d::translate_all(in[0:n], by, moved);
+        Vec3d::scale_all(in[0:n], by, scaled);
+        q.rotate_all(in[0:n], turned);
+
+        for (size_t i = 0; i < n; i++) {
+            Vec3d one[1];
+            test::checkf(samed(moved[i], in[i] + by), "translate_all %zu of %zu", i, n);
+            test::checkf(samed(scaled[i], in[i] * by), "scale_all %zu of %zu", i, n);
+            q.rotate_all(in[i:i + 1], one);
+            test::checkf(samed(turned[i], one[0]), "rotate_all %zu of %zu", i, n);
+            test::checkf(close3d(turned[i], q.rotate(in[i]), 4e-15), "the turned point %zu of %zu", i, n);
+        }
+
+        // Nothing is written past the last element.
+        test::check(samed(moved[n], (Vec3d){}) && samed(scaled[n], (Vec3d){}));
+        test::check(samed(turned[n], (Vec3d){}));
+    }
+
+    // In place.
+    Vec3d v[ARRAY_MAX];
+    Vec3d::translate_all(in, by, v);
+    Vec3d::scale_all(v, by, v);
+    Vec3d::translate_all(v, v[0], v);
+
+    Vec3d first = (in[0] + by) * by;
+
+    for (size_t i = 0; i < ARRAY_MAX; i++) {
+        Vec3d want = (in[i] + by) * by;    // a statement of its own, so that nothing fuses
+        test::check(samed(v[i], want + first));
+    }
+}
+
+// The functions over arrays that are one element too short, each called in a process of its own, as each aborts.
+
+enum : int {
+    SHORT_CALLS = 13,    // the calls each of the two functions below can make
+};
+
+/** Makes one `float` call whose output, or second or third input, is shorter than its input: the `which`-th of 13. */
+static void call_with_a_short_array(int which) {
+    Vec3f v[2] = {};
+    Vec4f w[2] = {};
+    Quatf q[2] = {};
+    Mat4f m[2] = {};
+    float lengths[1];
+
+    switch (which) {
+    case 0:
+        Vec3f::normalize_all(v, v[0:1]);
+        break;
+    case 1:
+        Vec3f::normalize_all_fast(v, v[0:1]);
+        break;
+    case 2:
+        Vec3f::length_all(v, lengths);
+        break;
+    case 3:
+        Vec3f::translate_all(v, v[0], v[0:1]);
+        break;
+    case 4:
+        Vec3f::scale_all(v, v[0], v[0:1]);
+        break;
+    case 5:
+        (Mat3f){}.transform_all(v, v[0:1]);
+        break;
+    case 6:
+        m[0].transform_points(v, v[0:1]);
+        break;
+    case 7:
+        m[0].transform_all(w, w[0:1]);
+        break;
+    case 8:
+        m[0].transform_matrices(m, m[0:1]);
+        break;
+    case 9:
+        q[0].rotate_all(v, v[0:1]);
+        break;
+    case 10:
+        Mat4f::affine_all(v, q[0:1], v, m);
+        break;
+    case 11:
+        Mat4f::affine_all(v, q, v[0:1], m);
+        break;
+    case 12:
+        Mat4f::affine_all(v, q, v, m[0:1]);
+        break;
+    }
+}
+
+/** Makes one `double` call whose output, or second or third input, is too short, as above. */
+static void call_with_a_short_array_in_double(int which) {
+    Vec3d v[2] = {};
+    Vec4d w[2] = {};
+    Quatd q[2] = {};
+    Mat4d m[2] = {};
+    double lengths[1];
+
+    switch (which) {
+    case 0:
+        Vec3d::normalize_all(v, v[0:1]);
+        break;
+    case 1:
+        Vec3d::normalize_all_fast(v, v[0:1]);
+        break;
+    case 2:
+        Vec3d::length_all(v, lengths);
+        break;
+    case 3:
+        Vec3d::translate_all(v, v[0], v[0:1]);
+        break;
+    case 4:
+        Vec3d::scale_all(v, v[0], v[0:1]);
+        break;
+    case 5:
+        (Mat3d){}.transform_all(v, v[0:1]);
+        break;
+    case 6:
+        m[0].transform_points(v, v[0:1]);
+        break;
+    case 7:
+        m[0].transform_all(w, w[0:1]);
+        break;
+    case 8:
+        m[0].transform_matrices(m, m[0:1]);
+        break;
+    case 9:
+        q[0].rotate_all(v, v[0:1]);
+        break;
+    case 10:
+        Mat4d::affine_all(v, q[0:1], v, m);
+        break;
+    case 11:
+        Mat4d::affine_all(v, q, v[0:1], m);
+        break;
+    case 12:
+        Mat4d::affine_all(v, q, v, m[0:1]);
+        break;
+    }
+}
+
+[[test]] void every_array_that_is_too_short_aborts() {
+    for (int k = 0; k < 2 * SHORT_CALLS; k++) {
+        os::Child child, os::Error e = os::fork();
+        test::succeeded(e);
+
+        if (child.id() == 0) {
+            if (k < SHORT_CALLS) {
+                call_with_a_short_array(k);
+            } else {
+                call_with_a_short_array_in_double(k - SHORT_CALLS);
+            }
+
+            os::exit(0);    // the call returned
+        }
+
+        os::Status status, os::Error wait_e = child.wait();
+        test::succeeded(wait_e);
+        test::checkf(status.signal() == os::SIGABRT, "call %d of float, then double: signal %d", k, status.signal());
     }
 }

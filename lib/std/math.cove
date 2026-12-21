@@ -29,6 +29,7 @@
 // address, as a method's receiver; vectors and quaternions are passed by value. Two-vector shuffles are clang's
 // __builtin_shufflevector, one-vector shuffles swizzles. The double set repeats the float set with the lane type
 // changed: Cove has no generics over a lane type (spec 7.11).
+// The whole-array functions' loops are in std::math::arrays.
 //
 // Quatf::slerp's arc cosine takes the coefficients of DirectXMath's XMScalarACos, and Quatf::to_mat4 and
 // Quatd::to_mat4 the shape of its XMMatrixRotationQuaternion (github.com/microsoft/DirectXMath, tag oct2024,
@@ -62,10 +63,12 @@ import std::libc::stdint { INT32_MIN, int64_t };
 import std::libc::assert;
 import std::libc::math { acos, sin, cos };
 import std::ops;
+import std::slice { Slice, size_t };
+import std::math::arrays;
 import std::math::simd;
 
 // Importers get the vector and matrix types the API takes and returns.
-export { Vec2f, Vec3f, Vec4f, Vec2d, Vec3d, Vec4d, Mat2f, Mat3f, Mat4f, Mat2d, Mat3d, Mat4d };
+export { Vec2f, Vec3f, Vec4f, Vec2d, Vec3d, Vec4d, Mat2f, Mat3f, Mat4f, Mat2d, Mat3d, Mat4d, Slice };
 
 // Constants of the functions below. Those of a ported function have its source's values.
 
@@ -857,6 +860,100 @@ impl Vec3f {
 
         return (Vec3f)__builtin_shufflevector(c, c, 1, 2, 0, -1);
     }
+
+    /**
+     * Normalizes every vector of an array: `out[i]` becomes `vectors[i].normalize()`, to the last bit. From eight
+     * vectors on it is faster than a loop over `normalize`.
+     *
+     * Parameters:
+     * - `vectors`: the vectors; may be empty. A zero vector gives NaN lanes in its own result alone.
+     * - `out`: where the results go: at least as long as `vectors`, or the call aborts, in every build. Either the same
+     *   elements as `vectors`, to work in place, or none of them. Elements past `vectors.len` keep their values.
+     *
+     * Cost:
+     * O(n) in `vectors.len`: per eight vectors a square root and three divisions of eight lanes and 13 shuffles; each
+     * vector left over costs a `normalize`. The loop is a call, in AVX2 where an x86-64 processor has it.
+     */
+    static inline void normalize_all(Slice<const Vec3f> vectors, Slice<Vec3f> out) {
+        arrays::normalize_f(vectors.data, out[0:vectors.len].data, vectors.len, false);
+    }
+
+    /**
+     * `normalize_all` with one division per vector in place of three. Each lane is within 4 ulp of the exact one, for a
+     * squared length from 1e-30 to 3.4e38, on every processor, where `normalize_fast`'s error depends on the processor;
+     * the bits are not `normalize_fast`'s.
+     *
+     * Parameters:
+     * - `vectors`: as in `normalize_all`.
+     * - `out`: as in `normalize_all`.
+     *
+     * Cost:
+     * O(n) in `vectors.len`: as `normalize_all`, with a division and three multiplies in place of its three divisions.
+     */
+    static inline void normalize_all_fast(Slice<const Vec3f> vectors, Slice<Vec3f> out) {
+        arrays::normalize_f(vectors.data, out[0:vectors.len].data, vectors.len, true);
+    }
+
+    /**
+     * Computes the length of every vector of an array: `out[i]` becomes `vectors[i].length()`, to the last bit. From
+     * eight vectors on it is faster than a loop over `length`.
+     *
+     * Parameters:
+     * - `vectors`: the vectors; may be empty.
+     * - `out`: where the lengths go: at least as long as `vectors`, or the call aborts, in every build. It may not
+     *   overlap `vectors`. Elements past `vectors.len` keep their values.
+     *
+     * Cost:
+     * O(n) in `vectors.len`: per eight vectors a square root, three multiplies and two adds of eight lanes and eight
+     * shuffles; each vector left over costs a `length`. The loop is a call, in AVX2 where an x86-64 processor has it.
+     */
+    static inline void length_all(Slice<const Vec3f> vectors, Slice<float> out) {
+        arrays::length_f(vectors.data, out[0:vectors.len].data, vectors.len);
+    }
+
+    /**
+     * Adds an offset to every point of an array: `out[i]` becomes `points[i] + offset`, to the last bit. It saves
+     * writing the loop and is no faster than one. To scale or rotate as well, `Mat4f::affine` and `transform_points` do
+     * all three in one pass.
+     *
+     * Parameters:
+     * - `points`: the points; may be empty.
+     * - `offset`: what is added to each.
+     * - `out`: where the results go: at least as long as `points`, or the call aborts, in every build. Either the same
+     *   elements as `points`, to work in place, or none of them. Elements past `points.len` keep their values.
+     *
+     * Cost:
+     * O(n) in `points.len`: an addition each.
+     */
+    static inline void translate_all(Slice<const Vec3f> points, Vec3f offset, Slice<Vec3f> out) {
+        Vec3f *to = out[0:points.len].data;
+
+        for (size_t i = 0; i < points.len; i++) {
+            to[i] = points.data[i] + offset;
+        }
+    }
+
+    /**
+     * Multiplies every point of an array by a factor along each axis: `out[i]` becomes `points[i] * factors`, to the
+     * last bit. It saves writing the loop and is no faster than one. To rotate or translate as well, `Mat4f::affine`
+     * and `transform_points` do all three in one pass.
+     *
+     * Parameters:
+     * - `points`: the points; may be empty.
+     * - `factors`: the factor of x, y and z.
+     * - `out`: where the results go: at least as long as `points`, or the call aborts, in every build. Either the same
+     *   elements as `points`, to work in place, or none of them. Elements past `points.len` keep their values.
+     *
+     * Cost:
+     * O(n) in `points.len`: a multiply each.
+     */
+    static inline void scale_all(Slice<const Vec3f> points, Vec3f factors, Slice<Vec3f> out) {
+        Vec3f *to = out[0:points.len].data;
+
+        for (size_t i = 0; i < points.len; i++) {
+            to[i] = points.data[i] * factors;
+        }
+    }
 }
 
 /**
@@ -1115,6 +1212,24 @@ impl Mat3f {
     inline Quatf to_quat() const {
         return _quat_of_rotation_f((*self)[0], (*self)[1], (*self)[2]);
     }
+
+    /**
+     * Transforms every vector of an array: `out[i]` becomes this matrix times `vectors[i]`, as directions and normals
+     * need it. The last bits may differ from `m * v`'s (spec 7.17), but not with the element's place in the array.
+     *
+     * Parameters:
+     * - `vectors`: the vectors; may be empty.
+     * - `out`: where the results go: at least as long as `vectors`, or the call aborts, in every build. Either the same
+     *   elements as `vectors`, to work in place, or none of them. Elements past `vectors.len` keep their values.
+     *
+     * Cost:
+     * O(n) in `vectors.len`: a matrix times a vector each, two at a time with AVX. The loop is a call, in AVX2 where an
+     * x86-64 processor has it.
+     */
+    inline void transform_all(Slice<const Vec3f> vectors, Slice<Vec3f> out) const {
+        arrays::transform_f((const Vec4f *)self, nullptr, false, (const Vec4f *)vectors.data,
+                            (Vec4f *)out[0:vectors.len].data, vectors.len);
+    }
 }
 
 /**
@@ -1211,6 +1326,51 @@ impl Mat4f {
      */
     static inline Mat4f scaling(Vec3f factors) {
         return (Mat4f){ { factors.x, 0, 0, 0 }, { 0, factors.y, 0, 0 }, { 0, 0, factors.z, 0 }, { 0, 0, 0, 1 } };
+    }
+
+    /**
+     * The affine matrix that scales by `factors`, then rotates by `rotation`, then translates by `translation`:
+     * `Mat4f::translation(translation) * rotation.to_mat4() * Mat4f::scaling(factors)`, at less than half its cost.
+     *
+     * Parameters:
+     * - `translation`: where the origin goes.
+     * - `rotation`: a quaternion of length 1; with another length, the matrix is no rotation, as `to_mat4`'s is none.
+     * - `factors`: the factor of x, y and z. A negative one mirrors, and a zero one flattens the axis, so the matrix
+     *   has no inverse.
+     *
+     * Returns:
+     * - `Mat4f`: the matrix, whose last row is 0, 0, 0, 1.
+     *
+     * Cost:
+     * `to_mat4`, three broadcasts, three multiplies and a column of four lanes.
+     */
+    static inline Mat4f affine(Vec3f translation, Quatf rotation, Vec3f factors) {
+        Mat4f m = rotation.to_mat4();
+
+        return (Mat4f){ m[0] * factors.x, m[1] * factors.y, m[2] * factors.z, { translation, 1 } };
+    }
+
+    /**
+     * `affine` of every element of three arrays: `out[i]` becomes `Mat4f::affine(translations[i], rotations[i],
+     * factors[i])`, to the last bit.
+     *
+     * Parameters:
+     * - `translations`: the translations, whose count is the number of matrices; may be empty.
+     * - `rotations`: the quaternions: at least as many, or the call aborts, in every build.
+     * - `factors`: the scale factors: at least as many, or the call aborts, in every build.
+     * - `out`: where the matrices go: at least as long as `translations`, or the call aborts, in every build. It may
+     *   not overlap the inputs. Elements past `translations.len` keep their values.
+     *
+     * Cost:
+     * O(n) in `translations.len`: an `affine` each, two at a time with AVX. The loop is a call, in AVX2 where an x86-64
+     * processor has it.
+     */
+    static inline void affine_all(Slice<const Vec3f> translations, Slice<const Quatf> rotations,
+                                  Slice<const Vec3f> factors, Slice<Mat4f> out) {
+        size_t n = translations.len;
+
+        arrays::affine_f((const Vec4f *)translations.data, (const Vec4f *)rotations[0:n].data,
+                          (const Vec4f *)factors[0:n].data, out[0:n].data, n);
     }
 
     /**
@@ -1533,6 +1693,65 @@ impl Mat4f {
 
         return h.xyz / h.w;
     }
+
+    /**
+     * Transforms every point of an array by an affine matrix: `out[i]` becomes the first three columns times
+     * `points[i]`, plus the translation, as `(m * (Vec4f){ p, 1 }).xyz` up to the last bits (spec 7.17). It never reads
+     * the last row, so a projection takes `project`, which divides by `w`.
+     *
+     * Parameters:
+     * - `points`: the points; may be empty.
+     * - `out`: where the results go: at least as long as `points`, or the call aborts, in every build. Either the same
+     *   elements as `points`, to work in place, or none of them. Elements past `points.len` keep their values.
+     *
+     * Cost:
+     * O(n) in `points.len`: a 3×3 matrix times a vector and an addition each, two at a time with AVX. The loop is a
+     * call, in AVX2 where an x86-64 processor has it.
+     */
+    inline void transform_points(Slice<const Vec3f> points, Slice<Vec3f> out) const {
+        arrays::transform_f(&(*self)[0], &(*self)[3], false, (const Vec4f *)points.data,
+                            (Vec4f *)out[0:points.len].data, points.len);
+    }
+
+    /**
+     * Transforms every four-lane vector of an array: `out[i]` becomes this matrix times `vectors[i]`, as points on
+     * their way into clip space need it. The last bits may differ from `m * v`'s (spec 7.17), but not with the
+     * element's place in the array. For points of three lanes there is `transform_points`.
+     *
+     * Parameters:
+     * - `vectors`: the vectors; may be empty.
+     * - `out`: where the results go: at least as long as `vectors`, or the call aborts, in every build. Either the same
+     *   elements as `vectors`, to work in place, or none of them. Elements past `vectors.len` keep their values.
+     *
+     * Cost:
+     * O(n) in `vectors.len`: a matrix times a vector each, two at a time with AVX. The loop is a call, in AVX2 where an
+     * x86-64 processor has it.
+     */
+    inline void transform_all(Slice<const Vec4f> vectors, Slice<Vec4f> out) const {
+        arrays::transform_f(&(*self)[0], &(*self)[3], true, vectors.data, out[0:vectors.len].data, vectors.len);
+    }
+
+    /**
+     * Multiplies every matrix of an array by this one: `out[i]` becomes this matrix times `matrices[i]`, as a
+     * projection times the matrix of every object needs it. The last bits may differ from `m * matrices[i]`'s (spec
+     * 7.17), but not with the element's place in the array.
+     *
+     * Parameters:
+     * - `matrices`: the matrices; may be empty.
+     * - `out`: where the results go: at least as long as `matrices`, or the call aborts, in every build. Either the
+     *   same elements as `matrices`, to work in place, or none of them; this matrix may be one of them. Elements past
+     *   `matrices.len` keep their values.
+     *
+     * Cost:
+     * O(n) in `matrices.len`: a 4×4 matrix product each, two columns at a time with AVX. The loop is a call, in AVX2
+     * where an x86-64 processor has it.
+     */
+    inline void transform_matrices(Slice<const Mat4f> matrices, Slice<Mat4f> out) const {
+        size_t n = 4 * matrices.len;    // 4: the columns of each
+
+        arrays::transform_f(&(*self)[0], &(*self)[3], true, (const Vec4f *)matrices.data,
+                            (Vec4f *)out[0:matrices.len].data, n);
+    }
 }
 
 /**
@@ -1821,6 +2040,23 @@ impl Quatf {
         Vec4f c2 = __builtin_shufflevector(u, diag, 0, 1, 6, 7);
 
         return (Mat4f){ c0, c1, c2, { 0, 0, 0, 1 } };
+    }
+
+    /**
+     * Rotates every vector of an array, by way of the matrix: `self.to_mat3().transform_all(points, out)`. The last
+     * bits differ from `rotate`'s; each lane is within 5e-7 times the vector's length of the result without rounding,
+     * for a length of 1e-37 or more. For fewer than three vectors, a loop over `rotate` can be faster.
+     *
+     * Parameters:
+     * - `points`: the vectors; may be empty.
+     * - `out`: where the results go: at least as long as `points`, or the call aborts, in every build. Either the same
+     *   elements as `points`, to work in place, or none of them. Elements past `points.len` keep their values.
+     *
+     * Cost:
+     * O(n) in `points.len`: a `to_mat3`, then what `Mat3f`'s `transform_all` costs.
+     */
+    inline void rotate_all(Slice<const Vec3f> points, Slice<Vec3f> out) const {
+        self.to_mat3().transform_all(points, out);
     }
 }
 
@@ -2615,6 +2851,100 @@ impl Vec3d {
 
         return (Vec3d)__builtin_shufflevector(c, c, 1, 2, 0, -1);
     }
+
+    /**
+     * Normalizes every vector of an array: `out[i]` becomes `vectors[i].normalize()`, to the last bit. From four
+     * vectors on it is faster than a loop over `normalize`.
+     *
+     * Parameters:
+     * - `vectors`: the vectors; may be empty. A zero vector gives NaN lanes in its own result alone.
+     * - `out`: where the results go: at least as long as `vectors`, or the call aborts, in every build. Either the same
+     *   elements as `vectors`, to work in place, or none of them. Elements past `vectors.len` keep their values.
+     *
+     * Cost:
+     * O(n) in `vectors.len`: per four vectors a square root and three divisions of four lanes and 13 shuffles; each
+     * vector left over costs a `normalize`. The loop is a call, in AVX2 where an x86-64 processor has it.
+     */
+    static inline void normalize_all(Slice<const Vec3d> vectors, Slice<Vec3d> out) {
+        arrays::normalize_d(vectors.data, out[0:vectors.len].data, vectors.len, false);
+    }
+
+    /**
+     * `normalize_all` with one division per vector in place of three. Each lane is within 4 ulp of the exact one, for a
+     * squared length from 1e-290 to 1.7e308, on every processor, where `normalize_fast`'s error depends on the
+     * processor; the bits are not `normalize_fast`'s.
+     *
+     * Parameters:
+     * - `vectors`: as in `normalize_all`.
+     * - `out`: as in `normalize_all`.
+     *
+     * Cost:
+     * O(n) in `vectors.len`: as `normalize_all`, with a division and three multiplies in place of its three divisions.
+     */
+    static inline void normalize_all_fast(Slice<const Vec3d> vectors, Slice<Vec3d> out) {
+        arrays::normalize_d(vectors.data, out[0:vectors.len].data, vectors.len, true);
+    }
+
+    /**
+     * Computes the length of every vector of an array: `out[i]` becomes `vectors[i].length()`, to the last bit. From
+     * four vectors on it is faster than a loop over `length`.
+     *
+     * Parameters:
+     * - `vectors`: the vectors; may be empty.
+     * - `out`: where the lengths go: at least as long as `vectors`, or the call aborts, in every build. It may not
+     *   overlap `vectors`. Elements past `vectors.len` keep their values.
+     *
+     * Cost:
+     * O(n) in `vectors.len`: per four vectors a square root, three multiplies and two adds of four lanes and seven
+     * shuffles; each vector left over costs a `length`. The loop is a call, in AVX2 where an x86-64 processor has it.
+     */
+    static inline void length_all(Slice<const Vec3d> vectors, Slice<double> out) {
+        arrays::length_d(vectors.data, out[0:vectors.len].data, vectors.len);
+    }
+
+    /**
+     * Adds an offset to every point of an array: `out[i]` becomes `points[i] + offset`, to the last bit. It saves
+     * writing the loop and is no faster than one. To scale or rotate as well, `Mat4d::affine` and `transform_points` do
+     * all three in one pass.
+     *
+     * Parameters:
+     * - `points`: the points; may be empty.
+     * - `offset`: what is added to each.
+     * - `out`: where the results go: at least as long as `points`, or the call aborts, in every build. Either the same
+     *   elements as `points`, to work in place, or none of them. Elements past `points.len` keep their values.
+     *
+     * Cost:
+     * O(n) in `points.len`: an addition each.
+     */
+    static inline void translate_all(Slice<const Vec3d> points, Vec3d offset, Slice<Vec3d> out) {
+        Vec3d *to = out[0:points.len].data;
+
+        for (size_t i = 0; i < points.len; i++) {
+            to[i] = points.data[i] + offset;
+        }
+    }
+
+    /**
+     * Multiplies every point of an array by a factor along each axis: `out[i]` becomes `points[i] * factors`, to the
+     * last bit. It saves writing the loop and is no faster than one. To rotate or translate as well, `Mat4d::affine`
+     * and `transform_points` do all three in one pass.
+     *
+     * Parameters:
+     * - `points`: the points; may be empty.
+     * - `factors`: the factor of x, y and z.
+     * - `out`: where the results go: at least as long as `points`, or the call aborts, in every build. Either the same
+     *   elements as `points`, to work in place, or none of them. Elements past `points.len` keep their values.
+     *
+     * Cost:
+     * O(n) in `points.len`: a multiply each.
+     */
+    static inline void scale_all(Slice<const Vec3d> points, Vec3d factors, Slice<Vec3d> out) {
+        Vec3d *to = out[0:points.len].data;
+
+        for (size_t i = 0; i < points.len; i++) {
+            to[i] = points.data[i] * factors;
+        }
+    }
 }
 
 /**
@@ -2878,6 +3208,24 @@ impl Mat3d {
     inline Quatd to_quat() const {
         return _quat_of_rotation_d((*self)[0], (*self)[1], (*self)[2]);
     }
+
+    /**
+     * Transforms every vector of an array: `out[i]` becomes this matrix times `vectors[i]`, as directions and normals
+     * need it. The last bits may differ from `m * v`'s (spec 7.17), but not with the element's place in the array.
+     *
+     * Parameters:
+     * - `vectors`: the vectors; may be empty.
+     * - `out`: where the results go: at least as long as `vectors`, or the call aborts, in every build. Either the same
+     *   elements as `vectors`, to work in place, or none of them. Elements past `vectors.len` keep their values.
+     *
+     * Cost:
+     * O(n) in `vectors.len`: a matrix times a vector each. The loop is a call, in AVX2 where an x86-64 processor has
+     * it.
+     */
+    inline void transform_all(Slice<const Vec3d> vectors, Slice<Vec3d> out) const {
+        arrays::transform_d((const Vec4d *)self, nullptr, false, (const Vec4d *)vectors.data,
+                            (Vec4d *)out[0:vectors.len].data, vectors.len);
+    }
 }
 
 /**
@@ -2974,6 +3322,50 @@ impl Mat4d {
      */
     static inline Mat4d scaling(Vec3d factors) {
         return (Mat4d){ { factors.x, 0, 0, 0 }, { 0, factors.y, 0, 0 }, { 0, 0, factors.z, 0 }, { 0, 0, 0, 1 } };
+    }
+
+    /**
+     * The affine matrix that scales by `factors`, then rotates by `rotation`, then translates by `translation`:
+     * `Mat4d::translation(translation) * rotation.to_mat4() * Mat4d::scaling(factors)`, at less than half its cost.
+     *
+     * Parameters:
+     * - `translation`: where the origin goes.
+     * - `rotation`: a quaternion of length 1; with another length, the matrix is no rotation, as `to_mat4`'s is none.
+     * - `factors`: the factor of x, y and z. A negative one mirrors, and a zero one flattens the axis, so the matrix
+     *   has no inverse.
+     *
+     * Returns:
+     * - `Mat4d`: the matrix, whose last row is 0, 0, 0, 1.
+     *
+     * Cost:
+     * `to_mat4`, three broadcasts, three multiplies and a column of four lanes.
+     */
+    static inline Mat4d affine(Vec3d translation, Quatd rotation, Vec3d factors) {
+        Mat4d m = rotation.to_mat4();
+
+        return (Mat4d){ m[0] * factors.x, m[1] * factors.y, m[2] * factors.z, { translation, 1 } };
+    }
+
+    /**
+     * `affine` of every element of three arrays: `out[i]` becomes `Mat4d::affine(translations[i], rotations[i],
+     * factors[i])`, to the last bit.
+     *
+     * Parameters:
+     * - `translations`: the translations, whose count is the number of matrices; may be empty.
+     * - `rotations`: the quaternions: at least as many, or the call aborts, in every build.
+     * - `factors`: the scale factors: at least as many, or the call aborts, in every build.
+     * - `out`: where the matrices go: at least as long as `translations`, or the call aborts, in every build. It may
+     *   not overlap the inputs. Elements past `translations.len` keep their values.
+     *
+     * Cost:
+     * O(n) in `translations.len`: an `affine` each. The loop is a call, in AVX2 where an x86-64 processor has it.
+     */
+    static inline void affine_all(Slice<const Vec3d> translations, Slice<const Quatd> rotations,
+                                  Slice<const Vec3d> factors, Slice<Mat4d> out) {
+        size_t n = translations.len;
+
+        arrays::affine_d((const Vec4d *)translations.data, (const Vec4d *)rotations[0:n].data,
+                          (const Vec4d *)factors[0:n].data, out[0:n].data, n);
     }
 
     /**
@@ -3295,6 +3687,64 @@ impl Mat4d {
 
         return h.xyz / h.w;
     }
+
+    /**
+     * Transforms every point of an array by an affine matrix: `out[i]` becomes the first three columns times
+     * `points[i]`, plus the translation, as `(m * (Vec4d){ p, 1 }).xyz` up to the last bits (spec 7.17). It never reads
+     * the last row, so a projection takes `project`, which divides by `w`.
+     *
+     * Parameters:
+     * - `points`: the points; may be empty.
+     * - `out`: where the results go: at least as long as `points`, or the call aborts, in every build. Either the same
+     *   elements as `points`, to work in place, or none of them. Elements past `points.len` keep their values.
+     *
+     * Cost:
+     * O(n) in `points.len`: a 3×3 matrix times a vector and an addition each. The loop is a call, in AVX2 where an
+     * x86-64 processor has it.
+     */
+    inline void transform_points(Slice<const Vec3d> points, Slice<Vec3d> out) const {
+        arrays::transform_d(&(*self)[0], &(*self)[3], false, (const Vec4d *)points.data,
+                            (Vec4d *)out[0:points.len].data, points.len);
+    }
+
+    /**
+     * Transforms every four-lane vector of an array: `out[i]` becomes this matrix times `vectors[i]`, as points on
+     * their way into clip space need it. The last bits may differ from `m * v`'s (spec 7.17), but not with the
+     * element's place in the array. For points of three lanes there is `transform_points`.
+     *
+     * Parameters:
+     * - `vectors`: the vectors; may be empty.
+     * - `out`: where the results go: at least as long as `vectors`, or the call aborts, in every build. Either the same
+     *   elements as `vectors`, to work in place, or none of them. Elements past `vectors.len` keep their values.
+     *
+     * Cost:
+     * O(n) in `vectors.len`: a matrix times a vector each. The loop is a call, in AVX2 where an x86-64 processor has
+     * it.
+     */
+    inline void transform_all(Slice<const Vec4d> vectors, Slice<Vec4d> out) const {
+        arrays::transform_d(&(*self)[0], &(*self)[3], true, vectors.data, out[0:vectors.len].data, vectors.len);
+    }
+
+    /**
+     * Multiplies every matrix of an array by this one: `out[i]` becomes this matrix times `matrices[i]`, as a
+     * projection times the matrix of every object needs it. The last bits may differ from `m * matrices[i]`'s (spec
+     * 7.17), but not with the element's place in the array.
+     *
+     * Parameters:
+     * - `matrices`: the matrices; may be empty.
+     * - `out`: where the results go: at least as long as `matrices`, or the call aborts, in every build. Either the
+     *   same elements as `matrices`, to work in place, or none of them; this matrix may be one of them. Elements past
+     *   `matrices.len` keep their values.
+     *
+     * Cost:
+     * O(n) in `matrices.len`: a 4×4 matrix product each. The loop is a call, in AVX2 where an x86-64 processor has it.
+     */
+    inline void transform_matrices(Slice<const Mat4d> matrices, Slice<Mat4d> out) const {
+        size_t n = 4 * matrices.len;    // 4: the columns of each
+
+        arrays::transform_d(&(*self)[0], &(*self)[3], true, (const Vec4d *)matrices.data,
+                            (Vec4d *)out[0:matrices.len].data, n);
+    }
 }
 
 /**
@@ -3570,6 +4020,23 @@ impl Quatd {
         Vec4d c2 = __builtin_shufflevector(u, diag, 0, 1, 6, 7);
 
         return (Mat4d){ c0, c1, c2, { 0, 0, 0, 1 } };
+    }
+
+    /**
+     * Rotates every vector of an array, by way of the matrix: `self.to_mat3().transform_all(points, out)`. The last
+     * bits differ from `rotate`'s; each lane is within 9e-16 times the vector's length of the result without rounding,
+     * for a length of 1e-306 or more. For fewer than five vectors, a loop over `rotate` can be faster.
+     *
+     * Parameters:
+     * - `points`: the vectors; may be empty.
+     * - `out`: where the results go: at least as long as `points`, or the call aborts, in every build. Either the same
+     *   elements as `points`, to work in place, or none of them. Elements past `points.len` keep their values.
+     *
+     * Cost:
+     * O(n) in `points.len`: a `to_mat3`, then what `Mat3d`'s `transform_all` costs.
+     */
+    inline void rotate_all(Slice<const Vec3d> points, Slice<Vec3d> out) const {
+        self.to_mat3().transform_all(points, out);
     }
 }
 

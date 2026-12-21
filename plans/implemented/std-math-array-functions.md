@@ -1089,6 +1089,75 @@ run.main()
 
 ---
 
+## Implementation Notes
+
+### Budget
+
+The library takes 434 code lines and 1,306 lines in all, against 438 and 1,315. `lib/std/math.cove` grows by 102 code lines and 467 in all, and the leaf's files have 2 and 24, 234 and 476, and 96 and 339. `src/` and `std::math::simd` are unchanged.
+
+### Fixes of the first audit round
+
+- **The bound of `normalize_all_fast` has a range.** The plan's footnote on the error derives 4 ulp from roundings relative to each result, which fails where a lane's square underflows or overflows. The rule is the one of `normalize`: an error given as "within" names the squared lengths it holds for, 1e-30 to 3.4e38 in `float` and 1e-290 to 1.7e308 in `double`. The doc comments in `lib/std/math.cove` and the leaf say it, and the guide page links to it. The test now scales a third of its arrays toward each end of the range. No other function of the plan states a bound in ulp.
+- **No 32-byte vector is a parameter.** The plan's `_transform_d` took the fourth column by value, against its own rule. `_transform_f` and `_transform_d` now take a pointer, as they do for the other three columns, and copy the column before the loop, since it may lie in `out`. The only callers are `transform_f` and `transform_d`. The loops compile to the same multiplies and additions, so an absent column still costs none.
+
+### Fix of the final audit round
+
+The `Cost:` of `_affine_pair_f` and `affine_f` named 24 shuffles where the source has 19. A count in this file is the number of shuffles in the source, as for the other loops. Only the comments and the generated page changed.
+
+### Corrections after the audit
+
+- **`rotate_all` pays off earlier than the plan says.** The plan has a loop over `rotate` as fast or faster below six vectors in `float` and eight in `double`. Timed with a separate `out` (2026-12-20), it is faster only in a default build, below three and five. Without the run-time choice and with `x86-64-v3`, `rotate_all` is as fast or faster from one vector on.
+- **`rotate_all`'s error bound has a range.** A product that underflows loses up to 2^-150 in `float` and 2^-1075 in `double`, which the bound has room for from a length of 1e-37 and 1e-306.
+- **The guide page** recommends `normalize_all_fast` for `Vec3f` too, and says that a NaN's sign and payload may differ.
+- **`an_empty_input_may_be_null`** covers `double` too.
+
+### Two tests more
+
+`tests/std/source/math_test.cove` has two tests that `## Expected Behaviour` does not list, so `cove test --filter math` passes 132, not 130:
+
+- `an_empty_input_may_be_null` calls every function with empty slices.
+- `every_array_that_is_too_short_aborts` runs each of the 13 calls with a short array in a child process, in `float` and in `double`. Cases 5 and 8 cover two functions.
+
+The in-place test covers every function that allows it, where case 2 names two.
+
+### A program that calls none of the functions
+
+The plan says such a program keeps its size. That holds when it has the question to the processor already, as the trial's program had. `__builtin_cpu_supports` refers to the compiler's runtime library, whose detection code has a constructor, so the link keeps it although the functions are dropped. Text bytes in a release build:
+
+| Program | Before | After |
+| --- | --- | --- |
+| imports `std::math` and `std::io` | 6,875 | 6,875 |
+| imports `std::math` and only `std::libc::io` | 1,354 | 6,626 |
+| the same with `COVE_STD_NO_RUNTIME_SIMD` | 1,354 | 1,354 |
+| the same without link-time optimization | 59,008 | 82,304 |
+
+The last row grows by 23.3 KB where the plan says 17.5, again by the detection code. Every module of std that asks the processor costs this. Only detection code of std's own would avoid it. The guide page and `.agents/ssot/simd-in-std.md` state it.
+
+### The benchmark's loops
+
+The plan's [rows](#addendum-the-benchmark-rows) were first written in the style of the single-call works, whose loops read pointers and matrices from memory for every item. There clang and rustc could not combine the calls, and the contenders took up to twice the trial's time: glam 1.75 ns to normalize, not 0.82. So each contender's loop now copies its matrix to a local and goes through plain arrays, as the trial's did. For the same reason `Mat4 transform_all` has loops of its own, where the plan reuses those of `Mat4 transform 1,024 points`.
+
+### Measured ratios
+
+These ratios are more than 10 % below [Addendum: Speed](#addendum-speed), in both of two runs:
+
+| Row | Build | Plan: std, contender, ratio | Measured |
+| --- | --- | --- | --- |
+| `Mat3 transform_all` | `x86-64-v3` | 0.19, 0.36, 1.9 | 0.20, 0.33, 1.63 |
+| `Mat4d transform_points` | default | 0.45, 0.90, 2.0 | 0.54, 0.92, 1.71 |
+| `Mat3d transform_all` | default | 0.42, 0.73, 1.7 | 0.50, 0.75, 1.51 |
+| `Mat3d transform_all` | `x86-64-v3` | 0.41, 0.60, 1.5 | 0.44, 0.56, 1.26 |
+| `Mat4d transform_all` | `x86-64-v3` | 0.48, 0.79, 1.7 | 0.55, 0.58, 1.07 |
+| `Mat4d transform_matrices` | `x86-64-v3` | 1.86, 4.26, 2.3 | 2.14, 2.17, 1.01 |
+
+- In the last three rows the fastest contender is glm in its SIMD configuration, which the trial did not time.
+- std's own time in `double` is higher in the benchmark than in the trial. The trial's program gives 0.48 and 0.44 ns for the second and third rows on the same day. It has its arrays in 2 MiB pages and at chosen offsets from each other, and the benchmark has static arrays in 4 KiB pages. Which of the two matters was not measured.
+- Every other ratio is within 10 %. `normalize_all` in `float` takes 0.48 ns and not 0.39, but so does the trial's program now, and the contenders are slower by the same share.
+
+The existing functions are as fast as before: the 41 loops of std in the single-call works compile to the same instructions with the old and the new `lib/`, by default and with `x86-64-v3`.
+
+---
+
 ## Notes
 
 [^why-now]: Clang can compute several calls of a scalar library's function at once when they stand in a loop. std's functions are vector code within one call, which clang does not widen further. `docs/performance/limits.md` records the rows this costs, such as `Vec3d` normalize with `x86-64-v3`, where glm takes 0.384 of std's time.

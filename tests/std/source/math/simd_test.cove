@@ -17,6 +17,14 @@ enum : size_t {
     SQUARES = 100000,    // random inputs each reciprocal square root case checks
 };
 
+#ifdef __aarch64__
+/** The bound std::math::simd documents for `rsqrtf`, in ulp, for `x` from 2^-125 up: this target file's. */
+static constexpr double FLOAT_BOUND = 2;
+#else
+/** The bound std::math::simd documents for `rsqrtf`, in ulp, for `x` from 2^-125 up: x86-64's, on any processor. */
+static constexpr double FLOAT_BOUND = 6;
+#endif
+
 /** The xorshift64 generator's state; any value but 0. */
 static uint64_t state = 88172645463325252u;
 
@@ -107,13 +115,13 @@ static double random_positive(int span) {
     }
 }
 
-[[test]] void the_float_estimate_is_within_four_ulp() {
+[[test]] void the_float_estimate_is_within_its_documented_bound() {
     for (size_t k = 0; k < SQUARES; k++) {
-        float x = (float)random_positive(20);    // 20: from 2^-20 to 2^20
+        float x = (float)random_positive(125);    // 125: from 2^-125, the least x with a bound, to 2^125
         double want = 1 / sqrt((double)x);
         double ulp = ldexp(1.0, ilogb(want) - 23);    // 23: float's mantissa bits
 
-        if (fabs(simd::rsqrtf(x) - want) > 4 * ulp) {
+        if (fabs(simd::rsqrtf(x) - want) > FLOAT_BOUND * ulp) {
             test::checkf(false, "rsqrtf(%a) = %a, 1 / sqrt %a", x, simd::rsqrtf(x), want);
 
             return;

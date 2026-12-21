@@ -55,7 +55,7 @@ int main(void) {
 
 **Cost.** None beyond the C call and the test of its result that C code makes anyway, from `-O1` up. `errno` is read only after a failure, `ferror` only after a read reports end of file or an error, and `open_file`'s `Mode` is one load from a table. At `-O0` a file that calls a wrapper keeps a copy of it. A module you do not import adds nothing. `inline` is a hint, so what to inline is still the C compiler's choice.
 
-`std::math` is inline vector code with no allocation. Its `float` 4×4 inverse has an AArch64 form of its own, and `normalize_fast` uses the processor's reciprocal square root estimate on x86-64 and AArch64.
+`std::math` is inline vector code with no allocation. Its `float` 4×4 inverse has an AArch64 form of its own, and `normalize_fast` uses the processor's reciprocal square root estimate on x86-64 and AArch64. Its whole-array functions, such as `Vec3f::normalize_all`, ask an x86-64 processor for AVX2, since a default build would otherwise take up to twice the time. They leave FMA out, so their results in one build have the same bits on every x86-64 processor.
 
 **Not chosen.**
 
