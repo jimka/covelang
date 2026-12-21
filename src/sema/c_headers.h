@@ -324,8 +324,9 @@ struct MacroAnswer {
     bool null_pointer = false;
 
     /**
-     * libclang's first error in the C written after the C file, the returns question's warning aside (falls_off); read
-     * where `value` is null, as a value question's address line has an error whenever the call is no lvalue.
+     * libclang's first error in the C written after the C file, the returns question's warning aside (falls_off), or
+     * a fatal error in any file, after which clang reads no more; read where `value` is null, as a value question's
+     * address line has an error whenever the call is no lvalue.
      */
     std::string problem;
 
@@ -412,6 +413,18 @@ public:
 
     /** The type and the declarations of the macro call written as `text`, `VEC(int)` (spec 2.4). */
     const MacroAnswer &macro_call(const Module &module, const std::string &text);
+
+    /**
+     * libclang's answer whether `module`'s C file knows `name` (spec 2.4): an identifier that no macro names is used in
+     * `__typeof__`, which takes a value or a type. clang rejects a builtin there with BUILTIN_NOT_CALLED, and a library
+     * function no header declares, as `memcpy`, as an undeclared call. A keyword clang knows as a builtin, as
+     * `__builtin_offsetof`, gets the same problem from an `#error`; a macro or another keyword asks nothing.
+     *
+     * @param header - when not empty, the question comes after `#include "<header>"`, as a new header line would
+     * include it; that answer reads files the C file need not read, which the answers cache would not see change, so it
+     * is kept for the run only.
+     */
+    const MacroAnswer &name_question(const Module &module, const std::string &name, const std::string &header = "");
 
     /** The role of each argument of a call of `probe.callee`, written as is, in `module`'s C file (spec 2.4). */
     const std::vector<MacroRole> &macro_roles(const Module &module, const RoleProbe &probe);

@@ -5,8 +5,9 @@
 source "$(dirname "$0")/lib.sh"
 
 # The C names question (docs/build/commands.md, Checking): a name no header declares is asked of libclang after the
-# module's C file, and the answers, with the lines `#if` keeps, are kept, so a second check asks nothing again and gives
-# the same diagnostics, the note naming a C library function's header too, until a header changes.
+# module's C file, and the answers, with the lines `#if` keeps, are kept, so a second check asks nothing again but the
+# header note's recheck, which is not kept, and gives the same diagnostics, the note naming a C library function's
+# header too, until a header changes.
 
 printf '#ifndef LOCAL_H\n#define LOCAL_H\nint local_get(int n);\n#define FIELD(x) 0\ntypedef int local_t;\n#define LOCAL_INT int\n#endif\n' \
     >source/local.h
@@ -78,3 +79,13 @@ int main() {
 COVE
 fails "source/main.cove:6:2: error: boom" "$COVE" check
 [[ $stderr != *"cannot parse"* ]]
+
+# The header note's recheck is asked again at each check, never read from the cache: a `stdlib.h` of the project's own
+# that declares nothing, found first, leaves the note out, and deleting it brings the note back.
+printf 'int main() {\n    return abs(-1);\n}\n' >source/main.cove
+echo '// declares nothing' >source/stdlib.h
+abs_error="source/main.cove:2:12: error: 'abs' is not declared (spec 2.4)"
+[ "$(check)" == "$abs_error" ]
+rm source/stdlib.h
+[ "$(check)" == "$abs_error
+source/main.cove:2:12: note: the C compiler knows 'abs' as a function of the C library that \"stdlib.h\" declares: write 'import c \"stdlib.h\";' (spec 2.4)" ]

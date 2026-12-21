@@ -21,7 +21,7 @@ From the repo-fixes plan (2026-12-05), plan choices: the state after a run is re
 
 ## Known gaps
 
-- A header that no run read, outside `source/`, such as one added to an `-I` directory, is not seen until a run reads it: that would need the compiler's include search list on every run.
+- A header that no run read, or that only the header note's recheck read (`CReader::name_question`), outside `source/`, such as one added to an `-I` directory, is not seen until a run reads it: that would need the compiler's include search list on every run.
 - A file read for the first time in a run and edited during it, before its `waiting for changes` line, is seen only at its next change, as its state before the run is unknown.
 - A new file in a directory reached through a symbolic link under `source/` is not seen, as the walk of `source/` does not follow links.
 - A process the program starts is not stopped with it; a program that catches `SIGINT` outlives Ctrl+C; a `SIGTERM` sent to cove alone, not to the terminal's process group, leaves the program running.

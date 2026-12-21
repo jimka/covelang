@@ -22,7 +22,8 @@ std::vector<std::vector<std::string>> unknown_names(const Program &program);
  * Report every module's name findings (spec 2.4): WrongKind as an error; an Unknown one by the C compiler's answer
  * (Program::c_name_answers): nothing when the compiler knows the name, a warning with Program::c_names_problem when it
  * cannot tell, else an error, with a note naming the header clang records (Program::c_library_headers) when the name is
- * a C library function used as a value and no header line of the module's C file names that header.
+ * a C library function used as a value and the module's C file knows it with that header included after it
+ * (CReader::name_question).
  */
 void report_names(const Program &program);
 
