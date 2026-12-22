@@ -1560,6 +1560,89 @@ lanesStore.update(checkTarget(lanesFile), lanesRun.stdout.toString(), new Map([[
 const pointItem = completer.provideCompletionItems(lanesDocument(lanesFile, lanesCurrent), { line: 7, character: 7 })
     .find(i => i.label === 'Point');
 assert.strictEqual(completer.resolveCompletionItem(pointItem).documentation.value, pointText);
+// Each function of a typedef's impls list is written as the hovering file calls it: the typedef and a trait as the
+// file writes them before `::`, a function the plain call does not reach (an `unreached` line) by its trait, and one
+// the file can write no call of left out; completion's item details show the hover's text.
+const callsProject = `${process.cwd()}/calls`;
+fs.mkdirSync(`${callsProject}/source`, { recursive: true });
+fs.writeFileSync(`${callsProject}/cove.project`, '[project]\nname = "calls"\n');
+fs.writeFileSync(`${callsProject}/source/traits.cove`, ['/** Lane order. */', 'trait Order {',
+    '    /** The first two lanes, swapped. */', '    float<2> yx() const;', '}', ''].join('\n'));
+const callsShapes = ['import traits { Order };', '', '/** A point in space. */', 'typedef float<3> Point;', '',
+    '/** A value with a size. */', 'trait Measure {', '    /** The size. */', '    float measure() const;', '',
+    '    /** A unit value. */', '    static Self unit();', '}', '', '/** One side. */', 'trait Left {',
+    '    /** Which side. */', '    int side() const;', '}', '', '/** The other side. */', 'trait Right {',
+    '    /** Which side. */', '    int side() const;', '}', '', 'impl Point {',
+    '    /** The size, by the first lane. */', '    float measure() const {', '        return self.x;', '    }', '', '    /** The unit point. */',
+    '    static Point unit() {', '        return (Point){ 1, 1, 1 };', '    }', '', '    /** The sum. */',
+    '    float sum() const {', '        return self.x + self.y + self.z;', '    }', '}', '',
+    'impl Measure for Point {', '    float measure() const {', '        return self.y;', '    }', '',
+    '    static Point unit() {', '        return (Point){ 2, 2, 2 };', '    }', '}', '', 'impl Left for Point {',
+    '    int side() const {', '        return 0;', '    }', '}', '', 'impl Right for Point {', '    int side() const {',
+    '        return 1;', '    }', '}', '', 'impl Order for Point {', '    float<2> yx() const {',
+    '        return self.yx;', '    }', '}', '', '/** A box. */', 'struct Box<T> {', '    /** The value. */', '    T v;',
+    '}', '', 'impl Box<int> {', '    /** The size, by the value. */', '    float measure() const {',
+    '        return (float)self.v;', '    }', '}', '', 'impl Measure for Box<int> {', '    float measure() const {',
+    '        return 0;', '    }', '', '    static Box<int> unit() {', '        return (Box<int>){ 1 };', '    }', '}',
+    ''];
+fs.writeFileSync(`${callsProject}/source/shapes.cove`, callsShapes.join('\n'));
+fs.writeFileSync(`${callsProject}/source/mid.cove`, 'import shapes;\n\nexport shapes;\n');
+const callsThrough = ['import mid;', '', '/** A unit sum. */', 'float unit_sum() {',
+    '    mid::Point p = mid::Point::unit();', '', '    return p.sum() + mid::Measure::measure(&p);', '}', ''];
+fs.writeFileSync(`${callsProject}/source/through.cove`, callsThrough.join('\n'));
+const callsRenamed = ['import shapes { Point as P, Measure };', '', '/** A sum. */', 'float total(P p) {',
+    '    return P::Measure::unit().x + Measure::measure(&p) + P::unit().x;', '}', ''];
+fs.writeFileSync(`${callsProject}/source/renamed.cove`, callsRenamed.join('\n'));
+const callsMain = ['import shapes as geo;', 'import renamed;', 'import through;', '',
+    '/** The same type, named like the module. */', 'typedef float<3> geo;', '', 'int main() {',
+    '    geo::Point p = geo::Point::unit();', '    geo::Point q = geo::Point::geo::Measure::unit();', '    geo g = p;',
+    '    float m = geo::Measure::measure(&p) + p.measure() + g.sum() + through::unit_sum();',
+    '    int s = geo::Left::side(&p) + geo::Right::side(&q);', '    float<2> o = p.yx;', '',
+    '    return (int)(m + o.x) + s;', '}', ''];
+const callsFile = `${callsProject}/source/main.cove`;
+fs.writeFileSync(callsFile, callsMain.join('\n'));
+const callsStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
+const callsText = childProcess.execFileSync(process.env.COVE, ['check', '--index'], { maxBuffer: indexBytes,
+    cwd: callsProject }).toString();
+callsStore.update(checkTarget(callsFile), callsText);
+// The items of one column, by the static functions' entries, the way `Measure` and the sides' traits are written, and
+// `impl Order for Point`'s item where the file can name `Order`.
+const callsItems = (statics, measure, sides, order) => [
+    `- \`impl Point\`, \`shapes\`: \`.measure\`${statics[0]}, \`.sum\``,
+    `- \`impl Measure for Point\`, \`shapes\`: \`${measure}::measure(p)\`${statics[1]}`,
+    `- \`impl Left for Point\`, \`shapes\`: \`${sides}Left::side(p)\``,
+    `- \`impl Right for Point\`, \`shapes\`: \`${sides}Right::side(p)\``, ...order].join('\n');
+const callsHovers = [
+    [`${callsProject}/source/shapes.cove`, callsShapes, 3, 'Point', callsItems([', `Point::unit`',
+        ', `Point::Measure::unit`'], 'Measure', '', ['- `impl Order for Point`, `shapes`: `Order::yx(p)`'])],
+    [callsFile, callsMain, 8, 'Point', callsItems([', `geo::Point::unit`', ', `geo::Point::geo::Measure::unit`'],
+        'geo::Measure', 'geo::', [])],
+    [`${callsProject}/source/renamed.cove`, callsRenamed, 3, 'P', callsItems([', `P::unit`', ', `P::Measure::unit`'],
+        'Measure', 'shapes::', [])],
+    [`${callsProject}/source/through.cove`, callsThrough, 4, 'Point', callsItems([', `mid::Point::unit`',
+        ', `mid::Point::mid::Measure::unit`'], 'mid::Measure', 'mid::', [])],
+    [callsFile, callsMain, 10, 'geo', callsItems(['', ''], 'geo::Measure', 'geo::', [])],
+];
+
+for (const [file, current, line, word, items] of callsHovers) {
+    const hover = lanesHover(file, current, line, word);
+    assert.ok(hover.endsWith(`Impls in scope:\n${items}`), `${file}:${line} ${word}\n${hover}`);
+}
+
+const callsPoint = completer.provideCompletionItems(lanesDocument(callsFile, callsMain), { line: 8, character: 11 })
+    .find(i => i.label === 'Point');
+assert.strictEqual(completer.resolveCompletionItem(callsPoint).documentation.value,
+    lanesHover(callsFile, callsMain, 8, 'Point').split('```').at(-1).trim());
+const callsLines = callsText.split('\n');
+const typedefPlace = '\tsource/shapes.cove\t4\t18';
+assert.ok(callsLines.includes(`unreached\tsource/main.cove\tsource/shapes.cove\t45\t11${typedefPlace}`), callsText);
+assert.ok(callsLines.includes(`unreached\tsource/shapes.cove\tsource/shapes.cove\t67\t14${typedefPlace}`), callsText);
+assert.ok(!callsLines.some(l => /^unreached\t[^\t]*\tsource\/shapes\.cove\t(29\t11|39\t11)\t/.test(l)), callsText);
+// Only a typedef of a module's top level, whose hover lists the calls, has `unreached` lines: none for `Box<int>`'s
+// own spelling, whose `measure` of `impl Measure` the inherent one hides (docs/build/editor-index.md).
+const ownTypedefs = [typedefPlace, '\tsource/main.cove\t6\t18'];
+assert.ok(callsLines.filter(l => l.startsWith('unreached\t')).every(l => ownTypedefs.some(p => l.endsWith(p))),
+    callsText);
 // Navigation, against a real index: highlights of a name's group in its file, declarations and stores as writes,
 // reads and calls as reads, a taken address as text, and of a keyword's text; implementations of a trait, a struct, a
 // trait's function, a call on a known type and a function; type definitions through a pointer, of a struct, of a type
