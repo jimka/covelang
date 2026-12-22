@@ -21,6 +21,8 @@ The user's request of 2026-12-21 (builtin-hover's audit, advisory 6): the error 
 
 The user's decision of 2026-12-21 (`plans/implemented/header-note-recheck.md`): "Sure, let's do the recheck, if it's only done when there's already an error." Before the header note, libclang is asked the C-name question again with the header included after the module's C file, and the note is given only when the name is then known; the question is asked only for a name already reported as not declared. It replaces the plan choice that compared header lines by spelling, and that choice's known gap.
 
+The user's decision of 2026-12-22 (`plans/implemented/hover-list-calls.md`): "Make p.zy() a cove check error too." A callee whose type Cove knows and that is not a function or a pointer to one is an error, `a call needs a function or a pointer to one, but 'n' has type 'int' (spec 3.4)`. Plan choice, open to change: the rule is general, in `check_call_arguments`, which every call form calls, not a swizzle's alone; a callee of no Cove type still takes any call, and one of a type parameter keeps spec 8.4's error.
+
 ## Plan choices
 
 Not the user's; open to change.
