@@ -1,0 +1,3 @@
+// Passes vals.h on, so `vals::VALUE`, `vals::cvar` and `vals::my_int` name its C names.
+import c "vals.h";
+export c "vals.h";

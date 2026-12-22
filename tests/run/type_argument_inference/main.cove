@@ -38,6 +38,8 @@ int main(void) {
                box::Mapper::apply(&n, half), box::mapped(&n, half), box::larger(2, 9), data[0],
                box::max(lib::make(1), lib::make(4)).x, box::max(u, 1), box::max(small, -5),
                box::max<unsigned int>(u, -1), box::pick(word, "abc", true).len, box::pick(name, "apple", true));
+    // A callee's name in parentheses is the same callee (spec 3.4).
+    io::printf("%d %g\n", (box::max)(2, 8), (box::Mapper::apply)(&n, half));
 
     return 0;
 }

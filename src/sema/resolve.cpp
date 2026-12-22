@@ -332,7 +332,7 @@ private:
             resolve_type(type->typeof_type);
             break;
         case TypeKind::Macro: {
-            resolve_value_name(type->name);  // a C name; its arguments are C tokens (spec 2.4)
+            resolve_value_name(type->name, true);  // a C name; its arguments are C tokens (spec 2.4)
             std::string arguments = type->macro_text.substr(type->macro_text.find('('));
             note_written_text(arguments);
             note_pasted_names(type->name, split_arguments(arguments.substr(1, arguments.size() - 2)));
@@ -726,13 +726,14 @@ private:
     /**
      * Bind a name that file-scope lookup did not find to the C declaration or macro it names, if any (spec 2.4, 2.5);
      * `m::` is dropped, so the name prints as C spells it. A name the module sees as a macro, or that module m exports
-     * as one, is the definition in effect where Cove prints it (macro_here); where none is, and for any other name, the
-     * declaration of it that the module sees or m exports, one a macro hides included.
+     * as one, is the definition in effect where it replaces the name (replacing_macro); where none does, and for any
+     * other name, the declaration of it that the module sees or m exports, one a macro hides included.
      *
      * @param as_type - look in the macros, then the typedefs; else in the macros, then the values.
+     * @param expanded - `(` follows the name, so a function-like macro expands (spec 2.4).
      * @returns false for a qualified name that names no C declaration either; lookup has already reported it.
      */
-    bool bind_c_name(NamePath &path, bool as_type) {
+    bool bind_c_name(NamePath &path, bool as_type, bool expanded = false) {
         const CDeclarations *c = path.is_qualified() ? c_exports_naming(path) : &_module.c_visible;
 
         if (c == nullptr) {
@@ -757,7 +758,8 @@ private:
 
         const std::string &name = path.segments[0].name;
         const CDeclarations &hidden = through != nullptr ? through->c_exported_hidden : _module.c_visible_hidden;
-        const CName *macro = c->macros.contains(name) ? macro_here(name) : nullptr;
+        const CName *macro = c->macros.contains(name) ? replacing_macro(_program, _module, path.segments[0], expanded)
+                                                      : nullptr;
         path.c_decl = macro != nullptr ? macro : declaration_in({c, &hidden}, name, as_type);
 
         if (path.c_decl != nullptr && path.c_decl->kind == CKind::Macro) {
@@ -867,18 +869,23 @@ private:
     }
 
     /**
-     * Place an unqualified name that no local or Cove declaration gives, after bind_c_name (spec 2.4), by the first
-     * that applies of: a visible C name of the other kind, a finding; a visible C name, bound; one the module's C file
-     * declares but does not make visible, bound to that declaration with a warning, or left to C when it starts with
-     * `__`; the C symbol of a function or variable the generated C declares, an `[[export]]` name, bound to it
-     * (bind_export_name); else a finding, which the C compiler settles where the name is (report_names).
+     * Place an unqualified name that no local or Cove declaration gives, or an `m::name` bind_c_name bound to C, which
+     * module m's C names make visible, after bind_c_name (spec 2.4, 2.5), by the first that applies of: a visible C name
+     * of the other kind, a finding; a visible C name, bound; a visible function-like macro that does not expand there
+     * (`expanded`, replacing_macro) and hides nothing, a finding;
+     * one the module's C file declares but does not make visible, bound to that declaration or the macro that replaces
+     * it with a warning, a finding where only such a macro has it, or left to C when it starts with `__`; the C symbol
+     * of a function or variable the generated C declares, an `[[export]]` name, bound to it (bind_export_name); else a
+     * finding, which the C compiler settles where the name is (report_names).
      */
-    void check_bound(NamePath &path, bool as_type) {
+    void check_bound(NamePath &path, bool as_type, bool expanded = false) {
         const std::string &name = path.segments[0].name;
         const CName *c = path.c_decl;
+        const CName *macro = replacing_macro(_program, _module, path.segments[0], expanded);
+        bool unexpanded = c == nullptr && macro == nullptr && macro_here(name) != nullptr;  // function-like, no `(`
 
-        // `m::name` keeps its own errors, also once bind_c_name dropped `m::` (spec 2.5).
-        if (path.is_qualified() || !path.c_module.name.empty() || _scope.ambiguous_imports.contains(name)) {
+        // A qualified name keeps lookup's error; `m::name` bound to C is checked as `name`, which `m::` disambiguates.
+        if (path.is_qualified() || (path.c_module.name.empty() && _scope.ambiguous_imports.contains(name))) {
             return;
         }
 
@@ -896,13 +903,16 @@ private:
             add_finding(path, as_type, NameProblem::WrongKind);
         } else if (c != nullptr) {
             return;
+        } else if (visible && unexpanded) {
+            add_finding(path, as_type, NameProblem::Unexpanded);
         } else if (in_file.entry != nullptr && !is_reserved_c_name(name)) {
-            const CName *macro = macro_here(name);
             const std::unordered_map<std::string, CName> &names = as_type ? in_file.entry->typedefs : in_file.entry->values;
             const CName *declared = macro != nullptr ? macro : names.contains(name) ? &names.at(name) : nullptr;
             bool right_kind = declared != nullptr && (declared->kind != CKind::Macro || declared->names_type == as_type);
             path.c_decl = right_kind ? declared : nullptr;
-            add_finding(path, as_type, right_kind ? NameProblem::NotVisible : NameProblem::WrongKind);
+            add_finding(path, as_type, right_kind               ? NameProblem::NotVisible
+                                       : unexpanded && !declared ? NameProblem::Unexpanded
+                                                                 : NameProblem::WrongKind);
         } else if (Symbol *exported = in_file.entry == nullptr ? export_symbol(name) : nullptr) {
             bind_export_name(path, *exported, as_type);
         } else if (in_file.entry == nullptr && !predefined) {
@@ -1008,7 +1018,8 @@ private:
         return _module.c_listed.contains(name) || std::ranges::any_of(_module.imports.imports, lists);
     }
 
-    void resolve_value_name(NamePath &path) {
+    /** @param expanded - `(` follows the name, so a function-like macro expands (spec 2.4). */
+    void resolve_value_name(NamePath &path, bool expanded) {
         // A name not yet typed after `::`, which the parser reported (parse_name_path): left unbound, with no finding,
         // but with what its head names, for the editor.
         if (path.segments.back().name.empty()) {
@@ -1044,11 +1055,11 @@ private:
         Symbol *sym = lookup_file_scope(path);
 
         if (sym == nullptr) {
-            if (!bind_c_name(path, false)) {
+            if (!bind_c_name(path, false, expanded)) {
                 note_hidden_by_module(path);
             }
 
-            check_bound(path, false);
+            check_bound(path, false, expanded);
             note_expansion_locals(path);
 
             return;
@@ -1607,9 +1618,9 @@ private:
         }
 
         if (expr->kind == ExprKind::Name) {
-            resolve_value_name(expr->name);
+            resolve_value_name(expr->name, expr == _callee || _macro_argument);
             note_declaration_use(expr->name);
-            resolve_type_args(expr->name, expr == _callee);
+            resolve_type_args(expr->name, _callee != nullptr && expr == strip_parens(_callee));
 
             return;
         }
@@ -1687,11 +1698,15 @@ private:
             assign_untold_roles(call);
         }
 
+        bool outer = std::exchange(_macro_argument, call->preprocessor_split);
+
         for (Expr *arg : call->args) {
             _names_target = arg == call->args.front() && mock_function(*call) != nullptr;
             resolve_macro_argument(arg, callee);
             _names_target = false;
         }
+
+        _macro_argument = outer;
 
         std::vector<std::string> pieces;
 
@@ -1958,7 +1973,13 @@ private:
     /** True while an initializer of `_declaring` is resolved. */
     bool _initializer = false;
 
-    /** The callee of the call being resolved, a generic function named by which may leave out its list (spec 8.3). */
+    /** True in an argument of a function-like macro's call, which stands where the macro puts it (spec 2.4). */
+    bool _macro_argument = false;
+
+    /**
+     * The callee of the call being resolved, as written: a generic function it names, parentheses aside, may leave out
+     * its list (spec 8.3), and a function-like macro expands only where the name is all of it (spec 2.4).
+     */
     const Expr *_callee = nullptr;
 
     /**

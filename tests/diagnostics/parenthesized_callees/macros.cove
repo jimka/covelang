@@ -1,0 +1,3 @@
+// Passes callees.h on, so `macros::TWICE` names its macro.
+import c "callees.h";
+export c "callees.h";

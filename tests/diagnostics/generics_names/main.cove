@@ -19,7 +19,7 @@ int main() {
     struct Local<T> { T x; }
     Pair<int, int> ok = {};
     int c = id<int>(a);
-    int d = (id)(c);
+    int d = (c, id)(c);
 
     return 0;
 }

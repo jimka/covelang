@@ -200,6 +200,10 @@ void report_finding(const Program &program, const Module &module, const NameFind
     case NameProblem::WrongKind:
         error(path.loc(), "'" + key + "' is " + (finding.as_type ? "not a type" : "a type, not a value") + " (spec 2.4)");
         break;
+    case NameProblem::Unexpanded:
+        error(path.loc(), "'" + key + "' names only a function-like macro, which C expands only where '(' follows its "
+                                      "name (spec 2.4)");
+        break;
     case NameProblem::NotVisible: {
         if (size_t i = unreadable_own_line(module); i < module.c_file_lines.size()) {
             warning(path.loc(), "Cove cannot tell whether '" + key + "' is visible here: '" +
