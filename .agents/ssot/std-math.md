@@ -11,7 +11,9 @@ User decisions of 2026-12-17, from the matrix plan (`matrix-types.md`):
 1. `*` is the linear product, `float<C,R>` is GLSL's notation, and `m[c][r]` indexes column then row. A scalar operand
    scales every element.
 2. Identity and similar constructors are `std::math` functions, not language rules.
-3. Quaternions are a `std::math` struct over `float<4>` whose `*` comes from `std::ops::Mul`, not a built-in type.
+3. Quaternions are a `std::math` struct over a four-lane vector, `struct Quat<T: ops::Float> { T<4> v; }` with
+   `Quatf` and `Quatd` its typedefs since plan `math-one-body` (2026-12-22, the wording accepted by the user), whose
+   `*` comes from `std::ops::Mul`, not a built-in type.
 4. Padded 3-row columns stay. `std::math` provides conversions between `float<3,3>` and packed `float[3][3]`, a
    9-float copy at a packed library's boundary.
 

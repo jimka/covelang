@@ -11,7 +11,7 @@ User decisions of 2026-12-17, answering `research/vector-types.md` section 4.2 (
 3. Storage is column-major, each column a `float<R>` vector, 3 lanes stored as 4, so a 3-row column takes 16 bytes as in std140 and std430.
 4. Sizes are 2 to 4 in each dimension, square and not. A product whose dimensions do not match is a type error.
 5. Identity and similar constructors are `std::math` functions, not a language rule. The literal form is a brace list of columns. A scalar operand keeps the vector meaning (`m * 2.0f` scales every element); a scalar initializer has no diagonal meaning.
-6. Quaternions are no built-in type: a `std::math` struct over `float<4>` whose `*` comes from `std::ops::Mul`.
+6. Quaternions are no built-in type: a `std::math` struct over a four-lane vector, `struct Quat<T: ops::Float> { T<4> v; }` with `Quatf` and `Quatd` its typedefs since plan `math-one-body` (2026-12-22, the wording accepted by the user), whose `*` comes from `std::ops::Mul`.
 7. Padded 3-row columns stay, though glm's and cglm's packed 36-byte `mat3` and std140's 16-byte 2-row columns differ. Packing measured 40–65% slower for a 3×3 product and would only move the copy to GPU uploads. The `std::math` follow-up gets conversions between `float<3,3>` and `float[3][3]`.
 8. `v * m` is GLSL's row-vector product: a `float<R>` on the left of a `float<C,R>` gives a `float<C>`, lane `c` being `dot(v, m[c])`. Reason: GLSL and HLSL allow it, and it is the implicit transpose of vᵀM.
 
