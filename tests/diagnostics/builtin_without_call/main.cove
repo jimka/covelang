@@ -1,6 +1,6 @@
 // A clang builtin is used only by calling it, its callee in parentheses or not, as C requires; any other use is an
-// error (spec 2.4). A function-like macro's argument stands where the macro puts it, so a builtin there is left to the
-// C compiler, unless it is an argument of a function's call there.
+// error (spec 2.4), and a builtin, a function, is never a type. A function-like macro's argument stands where the macro
+// puts it, so a builtin there is left to the C compiler, unless it is an argument of a function's call there.
 import c "calls.h";
 
 unsigned called(unsigned value) {
@@ -29,6 +29,16 @@ void in_macro_arguments(int value) {
     CALL(handler_of(__builtin_trap));
 }
 
+void as_types(__builtin_trap handler) {
+    __builtin_trap value;
+    unsigned long align = alignof(__builtin_popcount);
+    unsigned long size = sizeof(Box<__builtin_trap>);
+}
+
 int main(void) {
     return 0;
+}
+
+struct Box<T> {
+    T value;
 }

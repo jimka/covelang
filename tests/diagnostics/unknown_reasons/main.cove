@@ -125,3 +125,15 @@ void answers(struct T *p, int n, bool c) {
     constexpr int lone_z = 0;
     (void)(c ? p : LOCAL_Z).x;
 }
+
+// A type argument that an earlier error left unknown, written or inferred, gets no error of its own, and the call an
+// inference error suggests writes `int` for it (spec 8.3).
+A pick<A, B>(A a, B b) {
+    return a;
+}
+
+void arguments(void) {
+    Box<undeclared_type *> written;
+    expand(&undeclared_value);
+    (void)pick(half_get(), &undeclared_other);
+}

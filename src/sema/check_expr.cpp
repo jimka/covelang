@@ -949,8 +949,9 @@ const SemType *Checker::used_name_type(Expr *expr) {
  * The type of a name C gives, `path`, as a value or a type: its C declaration's, or why Cove cannot tell it (spec 2.4):
  * an object-like macro that C reads as no expression, with libclang's error there (macro_value); a name only the C
  * compiler knows or of which it cannot tell, by the C-name probe's answer; a name Cove leaves to it unasked. A clang
- * builtin anywhere but as the callee of `_called_by`, through parentheses, or in a function-like macro's argument is
- * an error, as C rejects it. The silent unknown where resolution, the probe or that error reported a problem.
+ * builtin used as a value anywhere but as the callee of `_called_by`, through parentheses, or in a function-like
+ * macro's argument is an error, as C rejects it; one used as a type does not get here (lower_named). The silent unknown
+ * where resolution, the probe or that error reported a problem.
  */
 const SemType *Checker::c_name_type(const NamePath &path) {
     const CName *c = path.c_decl;
