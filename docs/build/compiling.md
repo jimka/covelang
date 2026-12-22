@@ -153,7 +153,7 @@ Limits: a C header edited while a module that includes it is compiling may be mi
 
 ## The C header cache
 
-Reading the headers named by `import c` is the slowest part of `cove` itself. libclang parses them twice for each distinct module C file, the headers of a module and of its imports, which most modules share: about 350 ms with `std::libc` (2026-12-15) and 0.4 s with `<gtk/gtk.h>`. A header whose files use a macro that another header of the C file defines, as glibc's `unistd.h` tests `stdio.h`'s, is parsed twice more, alone, once a run.
+Reading the headers named by `import c` is the slowest part of `cove` itself. libclang parses them twice for each distinct module C file, the headers of a module and of its imports, which most modules share: about 350 ms with `std::libc` (2026-12-22) and 0.4 s with `<gtk/gtk.h>`. A header whose files use a macro that another header of the C file defines, as glibc's `unistd.h` tests `stdio.h`'s, is parsed twice more, alone, once a run.
 
 `cove` keeps what it read in one directory that every program, project and check of the user shares: `$XDG_CACHE_HOME/cove/c-headers/`, else `$HOME/.cache/cove/c-headers/`. It holds two files per distinct module C file:
 
