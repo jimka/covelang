@@ -355,7 +355,7 @@ Compatibility compatible(const SemType *a, const SemType *b);
 Compatibility same_c_type(const SemType *a, const SemType *b);
 
 /**
- * True if a vector may have `lanes` lanes of `lane` (spec 7.11): a builtin lane_size knows, 3 or a power of two lanes,
+ * True if a vector may have `lanes` lanes of `lane` (spec 7.11): a lane lane_bytes knows, 3 or a power of two lanes,
  * at most 64 bytes.
  */
 bool valid_vector(const SemType *lane, long long lanes);
@@ -363,8 +363,14 @@ bool valid_vector(const SemType *lane, long long lanes);
 /** The lanes C stores for a vector of `lanes` lanes: 4 for 3, since a register holds 4 (spec 7.11). */
 int stored_lanes(int lanes);
 
-/** The bytes of one lane of builtin `kind` (LP64), or 0 if it is no lane type (spec 7.11). */
-size_t lane_size(BuiltinKind kind);
+/** The bytes of one lane of `lane`: a builtin's LP64 size, 8 for a `Float` `T`, `double`'s, else 0 (spec 7.11). */
+size_t lane_bytes(const SemType *lane);
+
+/** True for a type parameter with the bound std::ops' `Float`, qualified or not (spec 8.8). */
+bool is_float_param(const SemType *type);
+
+/** True for `float`, `double` and a type parameter bounded by std::ops' `Float`, qualified or not (spec 7.17, 8.8). */
+bool is_float_or_double(const SemType *type);
 
 /** True for unsigned integer builtins and `bool`. */
 bool is_unsigned_builtin(BuiltinKind kind);
@@ -429,11 +435,11 @@ const SemType *vector_type(TypeTable &types, const SemType *lane, const std::str
 std::string matrix_spelling(BuiltinKind element, long long columns, long long rows);
 
 /**
- * The matrix of `columns` columns of `rows` lanes of `element`, the counts as written (spec 7.17), qualified as
- * `element` is; null, with `problem` set to the message, when the element type or a count is not allowed.
+ * The matrix of `element` that `written` writes, with its counts of columns and rows (spec 7.17), qualified as
+ * `element` is; null, with `problem` set to the message, when a count is not allowed, `written` names its element by a
+ * typedef, or the element is not `float`, `double` or a type parameter bounded by `ops::Float`.
  */
-const SemType *matrix_type(TypeTable &types, const SemType *element, const std::string &columns,
-                           const std::string &rows, std::string &problem);
+const SemType *matrix_type(TypeTable &types, const SemType *element, const Type &written, std::string &problem);
 
 /**
  * The type a typedef with vector attribute `attr` declares over `lane` (spec 7.11): vector_type for the lanes its bytes

@@ -60,7 +60,7 @@ const SemType *Checker::lower_vector(Type *type) {
     const SemType *lane = lower_base(type);
     const SemType *made = type->columns.name.empty()
                               ? vector_type(_types, lane, type->lanes.name, problem)
-                              : matrix_type(_types, lane, type->columns.name, type->lanes.name, problem);
+                              : matrix_type(_types, lane, *type, problem);
 
     if (made == nullptr) {
         error((type->columns.name.empty() ? type->lanes : type->columns).loc, problem);
@@ -272,18 +272,21 @@ bool Checker::same_arguments(const std::vector<const SemType *> &a, const std::v
 }
 
 /**
- * True if `type` satisfies the bound `trait` with the arguments `args` (spec 8.7): any type but a type parameter as C
- * defines an operator trait's operators; else when it implements `trait` with `args`, a type parameter by its bound,
- * any other type by the impl that applies to it, a generic trait impl only when the instance's arguments satisfy its
- * bounds.
+ * True if `type` satisfies the bound `trait` with the arguments `args` (spec 8.7): a std::ops trait with no impl, as
+ * satisfies_intrinsically says, which alone decides `Float`; else when it implements `trait` with `args`, a type
+ * parameter by its bound, any other type by the impl that applies to it, a generic trait impl only when the instance's
+ * arguments satisfy its bounds.
  */
 bool Checker::satisfies(const SemType *type, const Symbol &trait, const std::vector<const SemType *> &args) {
     const SemType *unqualified = _types.without_quals(type);
-    const OperatorTrait *row = find_operator_trait(trait);
 
-    // std::ops' traits take no arguments.
-    if (unqualified->kind != SemKind::Param && row != nullptr && satisfies_intrinsically(unqualified, row->trait)) {
+    // std::ops' traits take no arguments; `Float` wants the type unqualified.
+    if (satisfies_intrinsically(is_float_trait(trait) ? type : unqualified, trait)) {
         return true;
+    }
+
+    if (is_float_trait(trait)) {
+        return false;
     }
 
     std::optional<std::vector<const SemType *>> implemented = implemented_arguments(unqualified, trait);
@@ -356,6 +359,7 @@ void Checker::check_bounds(std::span<const TypeParam> params, const std::vector<
                            spelled_args(required) + "' of type parameter '" + params[i].name.name + "' of '" +
                            generic + "'" +
                            (other ? ": it implements '" + bound.sym->name + spelled_args(*implemented) + "'" : "") +
+                           (is_float_trait(*bound.sym) ? ": only 'float' and 'double', unqualified, satisfy it" : "") +
                            " (spec 8.7)");
         }
     }

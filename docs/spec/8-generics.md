@@ -197,6 +197,25 @@ With `T first<T>(const T *p) { return *p; }`, `void peek<T>(T *p) { const void *
 
 A bound adds what its trait declares: its methods (8.7) and, for an operator trait, its operators (8.8).
 
+**A real floating `T`.** The bound `ops::Float` (8.8) makes `T` a real floating type, which every copy, for `float` or `double`, compiles as C does. It adds `+`, `-`, `*`, `/`, their compound assignments and the comparisons with another `T` or a number literal, which becomes a `T` as below, `+`, `-`, `*` and `/` also with a vector or matrix of `T`; unary `-` and `+`; and casts to and from any arithmetic type; `T<4>` is a vector of `T` lanes (7.11) and `T<4,4>` a matrix of `T` elements (7.17). With `T: ops::Float`, `T a, b` and `T *p`:
+
+| Allowed | Error |
+| --- | --- |
+| `a + b`, `a * 2`, `a < b`, `-a`, `a += b`, `(T)n`, `(int)a`, `T z = 0;`, `T<4> v;`, `T<4,4> m;` | `a % b`, `!a`, `~a`, `a++`, `a && b`, `a << 1`, `if (a)`, `a ? x : y`, `a[0]`, `a + p`, `(T)p` |
+
+An error names the operation and what the bound adds: `'%' is not available for type parameter 'T'; its bound 'ops::Float' adds '+', '-', '*', '/', their compound assignments and the comparisons with another 'T' or a number literal, '+', '-', '*' and '/' also with a vector or matrix of 'T', unary '-' and '+', and casts to and from any arithmetic type (spec 8.4)`.
+
+The rule that a type parameter converts only to and from itself holds for a real floating `T` too, with one exception: a number literal, under parentheses and unary `-` and `+`, but for an unsigned one under `-`, which C negates modulo its range, becomes a `T` wherever it converts to one, as the operand beside a `T` of a binary operator, a compound assignment or a `?:`, an initializer, an argument or a returned value. `float`, which `T` may be, must hold it: an integer literal exactly, and a floating literal finite, and nonzero unless it is zero. A copy for `float` prints a floating literal with the suffix `f`: `x * 0.5` is `x * 0.5f` there and `x * 0.5` in the copy for `double`.
+
+| Value converted to `T` | Result |
+| --- | --- |
+| `0`, `2`, `-1`, `0.5`, `0.1`, `1e10`, `(0.5)`, `0.5f`, `2u` | a `T` |
+| `16777217` | an error: `the literal '16777217' cannot be a 'T': 'T' may be 'float', which does not hold it exactly (spec 8.4)` |
+| `1e300`, `1e-50` | an error: `the literal '1e300' cannot be a 'T': 'T' may be 'float', where it would be infinite or zero (spec 8.4)` |
+| `1.0L`, `'a'`, `-2u`, `n`, a `constexpr double k`, `1.0 / 3.0`, `2 * 3` | an error: `cannot convert 'double' to 'T': a type parameter converts only to and from itself; a number literal becomes a 'T' bounded by 'ops::Float', and a cast converts any other arithmetic value, as in '(T)x' (spec 8.4)`, naming the value's type |
+
+`0.1` becomes a `T`, as `float x = 0.1;` rounds it in C; only an `[[exact]]` parameter and a default judge its exactness (7.13).
+
 ## 8.5 Lowering
 
 - **A generic function** becomes a `[[maybe_unused]] static` copy for each list of type arguments, in the `.c` file of each module that uses it: its prototype after the module's declarations and before its code, or, when one of the declarations calls it (7.4), before that declaration, its definition after the code. Its prototype and its definition each get, for the names the body spells, those their macros' expansions use and those a `##` forms from a call the body spells, the macros its generic's module has in its `.c`, each undefined and defined again around them where the module has another, and the file's own restored after (2.4): so the macros of the module's headers do not reach a copy of another module's generic, which means what its generic's module checked. Where a `##` takes its operands from another macro's expansion, as `CAT` in `#define BASE_OF CAT(BA, SE)`, Cove cannot tell the names it forms, and each call that copies the function warns: `Cove cannot tell which names 'CAT' forms with '##' in the expansion of 'BASE_OF', so a macro of this module's C file spelled so may reach the copy of 'lib::pick<int>'`; so does a header declaration or type that spells such a macro. Each module has its own copies, so the C compiler can inline them without link-time optimization, and adding a use compiles only that module again. A generic function or method written `inline` has `static inline` copies, a hint to the C compiler as in 7.5. The address of a copy, `&max<int>`, can therefore differ between modules, and names the shared copy, not one a call makes for the function it passes to an `inline` parameter (**Inline parameters** below). A module that declares only generics has no `.c` file of its own. A copy that calls a function of its generic's module includes that module's header, even in a module that does not import it. A call that `[[inline]]` forces calls a copy of its own, `[[gnu::always_inline, maybe_unused]] static inline`, named after the copy with `__always_inline__` appended: `box__max__int__always_inline__` (7.5). It is printed, guarded and, for several results, given its struct as any copy is, under that name.
@@ -355,7 +374,7 @@ A bound names a trait (3.3), possibly through its module; anything else is an er
 **Satisfaction.** A type satisfies a bound if:
 
 - it is a type parameter that has the same bound, with the same type arguments;
-- the bound is an operator trait the type satisfies as C defines its operators (8.8); or
+- the bound is a trait of `std::ops` the type satisfies with no impl (8.8): an operator trait as C defines its operators, or `ops::Float`, which only unqualified `float` and `double` and a type parameter bounded by it satisfy; or
 - an impl of the trait applies to it, anywhere in the program, with the bound's type arguments: the type's own, or for an instance with none of its own the trait impl for every instance (8.6), when the instance's arguments satisfy that impl's bounds, its arguments then read with the instance's arguments put in.
 
 `Point` has `impl ops::Ord for Point` and `impl Show for Point`, `Vec2` has no impls, `Stack<T>` has `impl<T: ops::Eq> ops::Eq for Stack<T>`, and `Mat2f` has `impl Matrix<float> for Mat2f`:
@@ -372,8 +391,11 @@ A bound names a trait (3.3), possibly through its module; anything else is an er
 | `Stack<Vec2>` | no, `Vec2` is not `Eq` | no | no | no | no |
 | `Mat2f` | no | no | no | no | yes |
 | `T: ops::Ord` | no | yes | no | no | no |
+| `T: ops::Float` | yes | yes | yes | no | no |
 | `X: Matrix<float>` | no | no | no | no | yes |
 | `X: Matrix<double>` | no | no | no | no | no: it implements `Matrix<double>` |
+
+Any other type argument of `U: ops::Float`, `const float`, `long double`, `int` or `float<4>`, gets an error that says so: `'const float' does not satisfy the bound 'Float' of type parameter 'U' of 'half': only 'float' and 'double', unqualified, satisfy it (spec 8.7)`. A type argument keeps its qualifiers (8.3), while inference drops a value's own, so `half(cx)` with a `const float cx` infers `float`.
 
 A type that implements the trait with other arguments gets an error that names them: `'double<3,3>' does not satisfy the bound 'Matrix<float>' of type parameter 'X' of 'invertible': it implements 'Matrix<double>' (spec 8.7)`. With `impl<T> Holder<T> for Stack<T>`, `Stack<int>` satisfies `Holder<int>` and not `Holder<long>`.
 
@@ -408,7 +430,7 @@ Such a function is generic: `p.apply<double>(half)` and `Mapper::apply<double>(&
 
 ## 8.8 Operator traits
 
-The standard module `std::ops` declares six traits, whose functions give structs and bounded type parameters C's operators:
+The standard module `std::ops` declares six operator traits, whose functions give structs and bounded type parameters C's operators, and the trait `Float`, which has no functions and makes a type parameter a real floating type (8.4):
 
 ```cove
 trait Eq {
@@ -422,6 +444,8 @@ trait Ord {
 trait Add {
     Self add(const Self *other) const;    // Sub, Mul and Div alike: sub, mul, div
 }
+
+trait Float {}
 ```
 
 | Operator | Trait | Lowering of `a op b` | Type |
@@ -433,9 +457,9 @@ trait Add {
 
 The compiler knows these traits by their module and name; no user module can be called `std::ops` (2.6).
 
-**Built-in types** satisfy them as C defines the operators, with no impl: `Eq` arithmetic types, enums and pointers; `Ord` arithmetic types but complex ones (7.10), enums and pointers to objects; `Add`, `Sub`, `Mul` and `Div` arithmetic built-in types. Vector types satisfy `Add`, `Sub`, `Mul` and `Div` as C defines their operators, lane by lane, and neither `Eq` nor `Ord`, since their `==` gives one `bool` (7.11). Matrix types satisfy none of them (7.17). A copy for a built-in or vector type keeps C's operator.
+**Built-in types** satisfy them as C defines the operators, with no impl: `Eq` arithmetic types, enums and pointers; `Ord` arithmetic types but complex ones (7.10), enums and pointers to objects; `Add`, `Sub`, `Mul` and `Div` arithmetic built-in types. Vector types satisfy `Add`, `Sub`, `Mul` and `Div` as C defines their operators, lane by lane, and neither `Eq` nor `Ord`, since their `==` gives one `bool` (7.11). Matrix types satisfy none of them (7.17). A copy for a built-in or vector type keeps C's operator. `Float` is satisfied by `float` and `double`, unqualified, and nothing else; a type parameter bounded by it satisfies all seven, as `float` and `double` do. No type takes an impl of `Float`: `impl ops::Float for P` is an error, `'P' takes no impl of 'Float' from std::ops: only 'float' and 'double' satisfy it (spec 8.8)`.
 
-**Operands.** In a generic body, an operator in the table with an operand of type `T` needs both operands of type `T`, qualifiers aside, and a bound of `T` that is the operator's trait; with `T: ops::Ord`, `a < b` and `*p < a` are allowed, `a == b` needs `ops::Eq`, and `a < 1` is an error. Other operators (`%`, compound assignment, unary `-`, the bitwise operators) keep the rules of 8.4. In any code, generic or not, the operator on two values of one struct type calls the function of the impl of its trait that applies to that type (8.7), found anywhere in the program; with none, it is an error. Any other mix, such as `p < 3`, is left to the C compiler.
+**Operands.** In a generic body, an operator in the table with an operand of type `T` needs both operands of type `T`, qualifiers aside, and a bound of `T` that is the operator's trait; with `T: ops::Ord`, `a < b` and `*p < a` are allowed, `a == b` needs `ops::Eq`, and `a < 1` is an error. Other operators (`%`, compound assignment, unary `-`, the bitwise operators) keep the rules of 8.4. A `T` bounded by `ops::Float` follows C's rules instead, beside another `T` or a number literal, which becomes a `T`, and for `+`, `-`, `*` and `/` a vector or matrix of `T` (8.4). In any code, generic or not, the operator on two values of one struct type calls the function of the impl of its trait that applies to that type (8.7), found anywhere in the program; with none, it is an error. Any other mix, such as `p < 3`, is left to the C compiler.
 
 **Three-way compare.** With `T: ops::Ord`, `T a, b` and `const T *p, *q`, `a.compare(&b)` and `p.compare(q)` call `compare` as a bound's method (8.7), with type `int`: in a struct's copy, the function of its impl; in a copy for a type that satisfies `Ord` as C does, `-1`, `0` or `1`, each operand evaluated once into a temporary declared before the statement, the argument converted to `const T *`, with the qualifiers `T`'s type argument brings, as a call's is, then `t0 < t1 ? -1 : t0 > t1`, so a NaN gives `0` and pointers compare as `<` does. Since it needs a statement to declare its temporaries before, a bound's `compare` outside a function body, such as in a parameter's array length, is an error. `equals`, `add`, `sub`, `mul` and `div` stay reachable only through their operators.
 

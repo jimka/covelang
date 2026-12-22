@@ -287,12 +287,12 @@ constexpr size_t AVX_PAIR_BYTES = 32;
  */
 std::string paired_text(const Expr *expr, const std::array<std::string, 2> &texts,
                         const std::vector<std::string> &columns, const std::string &value) {
-    const SemType *column = expr->lhs->sem->base;
+    const SemType *column = active_instances().substituted(expr->lhs->sem)->base;  // a matrix of `T` in its copy
     BuiltinKind element = column->base->builtin;
     int rows = stored_lanes(column->lanes);
     int inner = expr->lhs->sem->lanes;
     bool by_matrix = is_matrix(expr->rhs);
-    size_t bytes = 2 * static_cast<size_t>(rows) * lane_size(element);
+    size_t bytes = 2 * static_cast<size_t>(rows) * lane_bytes(column->base);
 
     if (bytes != SSE_PAIR_BYTES && bytes != AVX_PAIR_BYTES) {
         return value;
@@ -1009,8 +1009,11 @@ std::string base_type_text(const Type *base, int indent) {
     }
 
     if (!base->columns.name.empty()) {
-        return quals +
-               matrix_spelling(base->builtin, decimal_count(base->columns.name), decimal_count(base->lanes.name));
+        // A matrix of `T` elements takes its element from the copy's argument (spec 7.17, 8.4).
+        const TypeParam *param = base->kind == TypeKind::Named ? base->name.local.type_param : nullptr;
+        BuiltinKind element = param != nullptr ? active_instances().type_argument(*param)->builtin : base->builtin;
+
+        return quals + matrix_spelling(element, decimal_count(base->columns.name), decimal_count(base->lanes.name));
     }
 
     return quals + (base->lanes.name.empty() ? text : vector_spelling(text, decimal_count(base->lanes.name)));
@@ -1286,6 +1289,22 @@ std::string expr_text(const Expr *expr) {
                                            : unconverted_text(expr);
 }
 
+namespace {
+
+/**
+ * True if `literal`, a floating literal without the suffix `f`, has become a `T` whose argument in the copy being
+ * printed is `float`, so that it computes in `float`, as a `float` function's `0.5f` does (spec 8.4).
+ */
+bool float_copy_literal(const Expr *literal) {
+    const SemType *type = literal->sem->kind == SemKind::Param ? active_instances().substituted(literal->sem) : nullptr;
+    bool narrow = type != nullptr && type->kind == SemKind::Builtin && type->builtin == BuiltinKind::Float;
+
+    // A hexadecimal floating literal ends in its decimal exponent, so a last `f` is a suffix in either base.
+    return narrow && !literal->text.ends_with('f') && !literal->text.ends_with('F');
+}
+
+} // namespace
+
 /** An expression as written, before any conversion to std::slice's `Slice` (expr_text, spec 7.14). */
 std::string unconverted_text(const Expr *expr) {
     std::string mark = line_mark(expr->loc);  // before a leaf or prefix form, else before the operator
@@ -1294,8 +1313,9 @@ std::string unconverted_text(const Expr *expr) {
     case ExprKind::Name:
         // `__func__` and gcc's names give the Cove function's name (spec 7.4).
         return mark + (expr->in_function != nullptr ? c_string(expr->in_function->name.name) : use_text(expr->name));
-    case ExprKind::IntLiteral:
     case ExprKind::FloatLiteral:
+        return mark + expr->text + (float_copy_literal(expr) ? "f" : "");
+    case ExprKind::IntLiteral:
     case ExprKind::CharLiteral:
     case ExprKind::BoolLiteral:
     case ExprKind::NullptrLiteral:

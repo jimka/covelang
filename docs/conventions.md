@@ -583,6 +583,9 @@ A module that imports a C header documents the names it brings with a doc statem
   Name an argument whose value does not say what it is, such as `true`, a number or `nullptr`, and name one to leave
   out the defaults before it.
 - A function whose first parameter is the type it works on is a method in that type's impl.
+- Write one generic body over `T: ops::Float` instead of a `float` and a `double` twin, with literals as written,
+  `x * 0.5`, which the `float` copy takes as `0.5f`
+  ([spec 8.4](spec/8-generics.md#84-checking-generic-bodies)).
 - Check what a caller can get wrong, and do not check what cannot happen. An `assert` states a precondition that debug
   builds check.
 

@@ -214,8 +214,14 @@ const OperatorTrait *find_operator_trait(const Symbol &trait);
  */
 bool callable_on_bound(const Symbol &trait);
 
-/** True if `type` satisfies operator trait `trait` with no impl, as C defines its operators (spec 8.8). */
-bool satisfies_intrinsically(const SemType *type, std::string_view trait);
+/** True if `trait` is std::ops' `Float` (spec 8.8). */
+bool is_float_trait(const Symbol &trait);
+
+/**
+ * True if `type` satisfies the std::ops trait `trait` with no impl (spec 8.8): `Eq`, `Ord`, `Add`, `Sub`, `Mul` and
+ * `Div` as C defines their operators, `Float` for unqualified `float`, `double` and a type parameter bounded by it.
+ */
+bool satisfies_intrinsically(const SemType *type, const Symbol &trait);
 
 /** The entry of `functions` for the std::ops trait named `trait` (spec 8.8), or null. */
 const TraitFunctions *find_operator_functions(const TypeFunctions &functions, std::string_view trait);

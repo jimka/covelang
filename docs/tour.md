@@ -950,6 +950,20 @@ size_t find<T: ops::Ord>(const T *items, size_t n, T key) {
 }
 ```
 
+`std::ops` also declares `Float`, which only `float` and `double` satisfy. With `T: ops::Float`, a body uses `T` as a real floating type: arithmetic and comparisons with C's rules, number literals as `T`, and `T<4>` and `T<4,4>` as its vectors and matrices. One body then serves both types, and the copy for `float` writes `0.5f` where the body wrote `0.5`:
+
+```cove
+T lerp<T: ops::Float>(T a, T b, T t) {
+    return a + (b - a) * t;
+}
+
+T<3> midpoint<T: ops::Float>(T<3> p, T<3> q) {
+    return (p + q) * 0.5;
+}
+```
+
+A literal must be one `float` holds, so `16777217` and `1e300` are errors, and any other value of another type converts by a cast, `(T)n`. The rules are in [spec 8.4](spec/8-generics.md#84-checking-generic-bodies).
+
 A generic struct may have bounds too, which whatever names it with a type parameter repeats, and a trait impl may cover every instance whose arguments satisfy its bounds. An instance's own impl of the trait wins over it:
 
 ```cove

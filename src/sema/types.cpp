@@ -11,6 +11,7 @@
 #include <string_view>
 
 #include "program.h"
+#include "sema/impls.h"
 
 namespace cove {
 
@@ -106,9 +107,10 @@ bool is_enum(const SemType *type) {
     return type->kind == SemKind::Tag && type->tag->kind == TagKind::Enum;
 }
 
-/** True for real floating builtins. */
+/** True for real floating builtins and a type parameter bounded by std::ops' `Float` (spec 8.8). */
 bool is_floating(const SemType *type) {
-    return type->kind == SemKind::Builtin && float_rank(type->builtin) != FloatRank::NotFloating;
+    return (type->kind == SemKind::Builtin && float_rank(type->builtin) != FloatRank::NotFloating) ||
+           is_float_param(type);
 }
 
 /** A builtin type as `spelling` writes it, with its width: `bitint(24)` in Cove, `_BitInt(24)` in C. */
@@ -234,6 +236,8 @@ uint32_t integer_width(const SemType *type) {
     return is_bit_int(type) ? type->bits : WIDTHS.at(static_cast<size_t>(integer_rank(type->builtin)));
 }
 
+namespace {
+
 /**
  * The bytes of one lane of builtin `kind`, or 0 if it is no lane type (spec 7.11). The sizes are LP64's, the C ABI of
  * every 64-bit platform Cove targets; the frontend needs them only to count `vector_size`'s lanes and apply the limit.
@@ -250,8 +254,6 @@ size_t lane_size(BuiltinKind kind) {
 
     return row != SIZES.end() ? row->second : 0;
 }
-
-namespace {
 
 /** The largest `char` every 64-bit target holds: CHAR_MAX where `char` is signed, the smaller of the two (spec 7.13). */
 constexpr WideInt PORTABLE_CHAR_MAX = 127;
@@ -281,8 +283,28 @@ int wide_bit_width(WideMagnitude value) {
 
 } // namespace
 
+bool is_float_param(const SemType *type) {
+    auto is_float = [](const NamePath &bound) { return bound.sym != nullptr && is_float_trait(*bound.sym); };
+
+    return type->kind == SemKind::Param && std::ranges::any_of(type->param->bounds, is_float);
+}
+
+bool is_float_or_double(const SemType *type) {
+    bool real = type->kind == SemKind::Builtin &&
+                (type->builtin == BuiltinKind::Float || type->builtin == BuiltinKind::Double);
+
+    return real || is_float_param(type);
+}
+
+size_t lane_bytes(const SemType *lane) {
+    // A `T` may be `double`, the wider of the two (spec 7.11).
+    return is_float_param(lane) ? lane_size(BuiltinKind::Double)
+           : lane->kind == SemKind::Builtin ? lane_size(lane->builtin)
+                                             : 0;
+}
+
 bool holds_integer(const SemType *type, WideInt value) {
-    if (type->kind != SemKind::Builtin) {
+    if (type->kind != SemKind::Builtin && !is_float_param(type)) {
         return false;
     }
 
@@ -295,7 +317,9 @@ bool holds_integer(const SemType *type, WideInt value) {
             magnitude >>= 1;
         }
 
-        int significand = type->builtin == BuiltinKind::Float ? FLOAT_SIGNIFICAND_BITS : DOUBLE_SIGNIFICAND_BITS;
+        // A `T` may be `float` (spec 8.4).
+        bool narrow = is_float_param(type) || type->builtin == BuiltinKind::Float;
+        int significand = narrow ? FLOAT_SIGNIFICAND_BITS : DOUBLE_SIGNIFICAND_BITS;
 
         return wide_bit_width(magnitude) <= significand;
     }
@@ -317,7 +341,9 @@ bool holds_integer(const SemType *type, WideInt value) {
 }
 
 bool holds_every_value(const SemType *to, const SemType *from) {
-    bool floating = is_floating(to) && is_floating(from) && float_rank(from->builtin) <= float_rank(to->builtin);
+    bool builtins = to->kind == SemKind::Builtin && from->kind == SemKind::Builtin;
+    bool floating =
+        builtins && is_floating(to) && is_floating(from) && float_rank(from->builtin) <= float_rank(to->builtin);
 
     if (same_type(to, from) || floating) {
         return true;
@@ -603,7 +629,7 @@ const SemType *TypeTable::matrix(const SemType *column, uint8_t columns) {
 
 /** gcc's mask of a comparison of 8-byte lanes has `long` lanes, and of 1-byte lanes `signed char` ones (spec 7.11). */
 const SemType *TypeTable::lane_mask(const SemType *vector) {
-    size_t size = lane_size(vector->base->builtin);
+    size_t size = lane_bytes(vector->base);
     BuiltinKind kind = size == 8   ? BuiltinKind::Long
                        : size == 4 ? BuiltinKind::Int
                        : size == 2 ? BuiltinKind::Short
@@ -832,13 +858,13 @@ const SemType *TypeTable::promoted(const SemType *type) {
         return promoted(integer_type_of(type));
     }
 
-    if (type->kind != SemKind::Builtin) {
-        return unknown();
-    }
-
     // Bit-precise types are not promoted (C23 6.3.1.1).
     if (is_floating(type) || is_complex(type) || is_bit_int(type)) {
         return without_quals(type);
+    }
+
+    if (type->kind != SemKind::Builtin) {
+        return unknown();
     }
 
     IntegerRank rank = integer_rank(type->builtin);
@@ -860,6 +886,13 @@ const SemType *TypeTable::common_arithmetic(const SemType *a, const SemType *b) 
 
     if (!is_arithmetic(a) || !is_arithmetic(b)) {
         return unknown();
+    }
+
+    // The checker has converted the operand beside a `T` bounded by ops::Float to it, or reported it (spec 8.4).
+    for (const SemType *side : {a, b}) {
+        if (is_float_param(side)) {
+            return without_quals(side);
+        }
     }
 
     // A floating operand: the higher real rank of the two, complex when either is (C23 6.3.1.8).
@@ -1141,7 +1174,7 @@ int stored_lanes(int lanes) {
 }
 
 bool valid_vector(const SemType *lane, long long lanes) {
-    size_t size = lane->kind == SemKind::Builtin ? lane_size(lane->builtin) : 0;
+    size_t size = lane_bytes(lane);
     bool power_of_two = lanes > 0 && (lanes & (lanes - 1)) == 0;
 
     return size != 0 && (lanes == 3 || (power_of_two && lanes * static_cast<long long>(size) <= MAX_VECTOR_BYTES));
@@ -1178,12 +1211,18 @@ const SemType *vector_type(TypeTable &types, const SemType *lane, const std::str
         problem = std::string(LANE_COUNT_RULE);
     } else if (lane->kind == SemKind::Unknown) {
         return lane;
-    } else if (plain->kind != SemKind::Builtin || lane_size(plain->builtin) == 0) {
+    } else if (lane_bytes(plain) == 0) {
         problem = "a vector's lanes are an integer type other than 'bool', 'float' or 'double', not '" +
-                  describe_type(lane) + "' (spec 7.11)";
+                  describe_type(lane) + "'" +
+                  (plain->kind == SemKind::Param ? "; a type parameter is one only with the bound 'ops::Float'" : "") +
+                  " (spec 7.11)";
     } else if (!valid_vector(plain, count)) {
         problem = "a vector has 3 lanes or a power of two lanes, at most 64 bytes in all, so '" + describe_type(plain) +
-                  "<" + lanes + ">' does not fit (spec 7.11)";
+                  "<" + lanes + ">' does not fit" +
+                  (is_float_param(plain) ? "; a '" + describe_type(plain) + "' bounded by 'ops::Float' counts as " +
+                                               "'double', 8 bytes"
+                                         : "") +
+                  " (spec 7.11)";
     }
 
     // A qualified lane type qualifies the vector, as in C.
@@ -1195,19 +1234,23 @@ std::string matrix_spelling(BuiltinKind element, long long columns, long long ro
            std::to_string(rows) + "__";
 }
 
-const SemType *matrix_type(TypeTable &types, const SemType *element, const std::string &columns,
-                           const std::string &rows, std::string &problem) {
+const SemType *matrix_type(TypeTable &types, const SemType *element, const Type &written, std::string &problem) {
     const SemType *plain = types.without_quals(element);
+    const std::string &columns = written.columns.name;
+    const std::string &rows = written.lanes.name;
     long long column_count = decimal_count(columns);
     long long row_count = decimal_count(rows);
-    bool real = plain->kind == SemKind::Builtin &&
-                (plain->builtin == BuiltinKind::Float || plain->builtin == BuiltinKind::Double);
     auto fits = [](long long count) { return count >= MIN_MATRIX_COUNT && count <= MAX_MATRIX_COUNT; };
 
     if (column_count < 0 || row_count < 0) {
         problem = std::string(LANE_COUNT_RULE);
-    } else if (!real) {
-        problem = "a matrix's elements are 'float' or 'double', not '" + describe_type(element) + "' (spec 7.17)";
+    } else if (written.kind == TypeKind::Named && written.name.local.type_param == nullptr) {
+        problem = "a matrix's elements are written 'float' or 'double', or as a type parameter bounded by "
+                  "'ops::Float', as in 'float<4,4>' or 'T<4,4>'; a typedef names the whole matrix: 'typedef "
+                  "float<4,4> Mat4;' (spec 7.17)";
+    } else if (!is_float_or_double(plain)) {
+        problem = "a matrix's elements are 'float', 'double' or a type parameter bounded by 'ops::Float', not '" +
+                  describe_type(element) + "' (spec 7.17)";
     } else if (!fits(column_count) || !fits(row_count)) {
         problem = "a matrix has 2 to 4 columns and 2 to 4 rows, so '" + describe_type(plain) + "<" + columns + "," +
                   rows + ">' does not fit (spec 7.17)";
@@ -1227,10 +1270,13 @@ const SemType *vector_attribute_type(TypeTable &types, const Attribute &attr, co
                                      std::string &problem) {
     long long count = decimal_count(attr.args.size() == 1 ? attr.args[0] : "");
     const SemType *plain = types.without_quals(lane);
-    long long size = plain->kind == SemKind::Builtin ? static_cast<long long>(lane_size(plain->builtin)) : 0;
+    long long size = static_cast<long long>(lane_bytes(plain));
     long long lanes = size != 0 && count % size == 0 ? count / size : 0;
 
-    if (count < 0) {
+    if (is_float_param(plain)) {
+        problem = "'gnu::vector_size' counts bytes, which differ between 'float' and 'double', so it takes no lane "
+                  "type '" + describe_type(plain) + "'; write '" + describe_type(plain) + "<4>' (spec 7.11)";
+    } else if (count < 0) {
         problem = "'vector_size' takes its size in bytes as a decimal integer literal (spec 7.11)";
     } else if (size != 0 && (lanes == 3 || !valid_vector(plain, lanes))) {    // C's sizes are powers of two
         problem = "a vector has 3 lanes or a power of two lanes, at most 64 bytes in all, so 'gnu::vector_size(" +

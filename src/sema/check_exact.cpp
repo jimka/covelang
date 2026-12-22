@@ -7,6 +7,7 @@
 // judged on its own, after the `?:` converts it to its type without changing its value.
 
 #include <cctype>
+#include <cmath>
 #include <cstdlib>
 #include <string>
 
@@ -17,15 +18,11 @@ namespace cove {
 
 namespace {
 
-/**
- * True if the real floating type `to` holds the value of the floating literal `text` exactly, negated or not (spec
- * 7.13): a `float` literal fits every real floating type, a `double` one `double` and `long double`, and `float` when
- * its value survives the round trip. A `long double` literal reaches here only for a `long double` `to`.
- */
-bool fits_floating(const std::string &text, const SemType *to) {
+/** The digits of the floating literal `text`, without digit separators and suffix; `suffix` becomes `f`, `l` or `d`. */
+std::string floating_digits(const std::string &text, char &suffix) {
     std::string digits = text;
     std::erase(digits, '\'');  // C23's digit separators
-    char suffix = static_cast<char>(std::tolower(static_cast<unsigned char>(digits.back())));
+    suffix = static_cast<char>(std::tolower(static_cast<unsigned char>(digits.back())));
     bool hex = digits.size() > 1 && (digits[1] == 'x' || digits[1] == 'X');
 
     // A hexadecimal literal's `f` is a digit; its suffix comes after the exponent `p`.
@@ -34,6 +31,18 @@ bool fits_floating(const std::string &text, const SemType *to) {
     } else {
         suffix = 'd';
     }
+
+    return digits;
+}
+
+/**
+ * True if the real floating type `to` holds the value of the floating literal `text` exactly, negated or not (spec
+ * 7.13): a `float` literal fits every real floating type, a `double` one `double` and `long double`, and `float` when
+ * its value survives the round trip. A `long double` literal reaches here only for a `long double` `to`.
+ */
+bool fits_floating(const std::string &text, const SemType *to) {
+    char suffix = 'd';
+    std::string digits = floating_digits(text, suffix);
 
     if (suffix != 'd' || to->builtin == BuiltinKind::LongDouble) {
         return true;
@@ -63,6 +72,37 @@ bool is_object_pointer(const SemType *type) {
 }
 
 } // namespace
+
+bool float_keeps_literal(const std::string &text) {
+    char suffix = 'd';
+    std::string digits = floating_digits(text, suffix);
+    float narrow = std::strtof(digits.c_str(), nullptr);
+
+    return !std::isinf(narrow) && (narrow != 0 || std::strtod(digits.c_str(), nullptr) == 0);
+}
+
+const Expr *under_signs(const Expr *expr, std::string &sign) {
+    while (expr->kind == ExprKind::Paren || (expr->kind == ExprKind::Unary && (expr->op == "-" || expr->op == "+"))) {
+        sign = expr->kind == ExprKind::Unary && expr->op == "-" ? (sign.empty() ? "-" : "") : sign;
+        expr = expr->lhs;
+    }
+
+    return expr;
+}
+
+const Expr *adoptable_literal(const Expr *expr) {
+    std::string sign;
+    const Expr *literal = under_signs(expr, sign);
+
+    // A `long double` literal converts as its type does, and a decimal-floating one has a type Cove cannot tell; C
+    // negates an unsigned one modulo its range, so `-2u` is no -2.
+    bool negated_unsigned = sign == "-" && literal->sem->kind == SemKind::Builtin &&
+                            is_unsigned_builtin(literal->sem->builtin);
+    bool number = (literal->kind == ExprKind::IntLiteral && !negated_unsigned) ||
+                  (literal->kind == ExprKind::FloatLiteral && is_float_or_double(literal->sem));
+
+    return number ? literal : nullptr;
+}
 
 bool report_no_value(const Expr *leaf, ConstantValue::State state, const std::string &value) {
     if (state == ConstantValue::State::Undefined) {
@@ -98,7 +138,7 @@ void Checker::check_exact_argument(const Expr *arg, const SemType *param, const 
     const SemType *from = _types.without_quals(_types.decayed(leaf->sem));
 
     if (to->kind == SemKind::Param || from->kind == SemKind::Param) {
-        check_type_parameter_conversion(param, leaf->sem, leaf->loc);
+        check_adopted_literal(leaf, param, names);
 
         return;
     }
@@ -148,6 +188,25 @@ void Checker::check_exact_argument(const Expr *arg, const SemType *param, const 
     const SemType *spelled = slice_element(to) != nullptr ? _types.without_quals(leaf->sem) : from;
     error(leaf->loc, names.value + " has type '" + describe_type(spelled) + "', and " + names.parameter + " of type '" +
                          describe_type(to) + "' takes no conversion" + names.fix + " (spec 7.13)");
+}
+
+/**
+ * Check `leaf`, the value `names` names, against `param`, a parameter's type, when either is a type parameter: a
+ * floating literal it adopted only if `float`, which the type parameter may be, holds it exactly (spec 7.13, 8.4);
+ * else as a conversion (spec 8.4).
+ */
+void Checker::check_adopted_literal(const Expr *leaf, const SemType *param, const ExactNames &names) {
+    std::string sign;
+    const Expr *literal = under_signs(leaf, sign);
+    bool adopted = literal->kind == ExprKind::FloatLiteral && is_float_param(literal->sem);
+
+    if (adopted && !fits_floating(literal->text, _types.builtin(BuiltinKind::Float))) {
+        error(leaf->loc, names.value + " is the constant " + sign + literal->text + ", which 'float' does not hold " +
+                             "exactly, so neither does " + names.parameter + " of type '" + describe_type(param) +
+                             "' in the copy for 'float'" + names.fix + " (spec 7.13, 8.4)");
+    } else {
+        check_type_parameter_conversion(param, leaf->sem, leaf->loc);
+    }
 }
 
 /**
@@ -215,13 +274,7 @@ bool Checker::fits_as_constant(const Expr *leaf, const SemType *to, const ExactN
     }
 
     std::string sign;
-    const Expr *literal = leaf;
-
-    while (literal->kind == ExprKind::Paren ||
-           (literal->kind == ExprKind::Unary && (literal->op == "+" || literal->op == "-"))) {
-        sign = literal->kind == ExprKind::Unary && literal->op == "-" ? (sign.empty() ? "-" : "") : sign;
-        literal = literal->lhs;
-    }
+    const Expr *literal = under_signs(leaf, sign);
 
     // A decimal-float literal has unknown type and no value, so the type rule says Cove cannot tell, and a `long
     // double` one converts to a narrower type, as the type rule says too.

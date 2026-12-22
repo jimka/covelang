@@ -93,6 +93,21 @@ const SemType *type_param_in(const SemType *type);
 /** True for std::string's `Str` with any qualifiers: the struct a string literal converts to (spec 7.7). */
 bool is_std_str(const SemType *type);
 
+/** What `expr` is under parentheses and unary `-` and `+`, each `-` toggling `sign` between empty and `-`. */
+const Expr *under_signs(const Expr *expr, std::string &sign);
+
+/**
+ * The number literal `expr` is, under parentheses and unary `-` or `+`, of a type a `T` may take, and no unsigned one
+ * under `-`; else null (spec 8.4).
+ */
+const Expr *adoptable_literal(const Expr *expr);
+
+/**
+ * True if `float` keeps the floating literal `text`, of type `float` or `double`, finite, and nonzero unless it is zero
+ * (spec 8.4).
+ */
+bool float_keeps_literal(const std::string &text);
+
 /** True if Checker::convert_to_item would convert `expr`, checked and not converted, to a `Str` (spec 7.7). */
 bool converts_to_str(const Expr *expr);
 
@@ -480,6 +495,7 @@ private:
     const SemType *assign_type(Expr *expr);
     const SemType *sizeof_type(Expr *expr);
     const SemType *cast_type(Expr *expr);
+    bool reject_vector_cast(const Expr *cast, const SemType *operand, const SemType *type);
     void check_record_cast(const Expr *cast, const SemType *operand, const SemType *type);
     Compatibility union_member(const SemType *to, const SemType *from);
     const SemType *operand_type(Expr *expr);
@@ -502,12 +518,20 @@ private:
     const SemType *integer_literal_type(const std::string &text);
     const SemType *float_literal_type(const std::string &text);
     void convert_to_item(Expr *expr, const SemType *target);
+    void adopt_literal(Expr *expr, const Expr *literal, const SemType *target);
+
+    /**
+     * Convert the operand beside a type parameter bounded by `ops::Float`, `a` or `b`, to it, as a binary operator or
+     * `?:` does (spec 8.4). True if either is one, so the conversion has been checked.
+     */
+    bool convert_to_float_param(Expr *a, Expr *b, const Loc &loc);
     Expr *made_expr(ExprKind kind, const Loc &loc);
     const SemType *sub_slice_type(Expr *expr);
     std::optional<bool> constant_bounds_within(const Expr *expr, uint64_t length);
 
     // check_exact.cpp: [[exact]] parameters (spec 7.13)
     void check_exact_argument(const Expr *arg, const SemType *param, const ExactNames &names);
+    void check_adopted_literal(const Expr *leaf, const SemType *param, const ExactNames &names);
     void check_exact_branches(const Expr *leaf, const SemType *param, const ExactNames &names);
     bool fits_as_constant(const Expr *leaf, const SemType *to, const ExactNames &names);
     const SemType *untold_constant_type(const Expr *name);

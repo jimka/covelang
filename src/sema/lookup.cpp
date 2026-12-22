@@ -227,7 +227,7 @@ const SemType *head_type(const Module &module, const Type &type, TypeTable &type
     // `impl float<4>`, `impl float<4,4>`; `impl float<5>` says why it is no vector (spec 7.11, 7.17).
     if (base != nullptr && !type.lanes.name.empty()) {
         base = type.columns.name.empty() ? vector_type(types, base, type.lanes.name, problem)
-                                         : matrix_type(types, base, type.columns.name, type.lanes.name, problem);
+                                         : matrix_type(types, base, type, problem);
     }
 
     if (!problem.empty()) {

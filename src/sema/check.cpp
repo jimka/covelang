@@ -346,11 +346,8 @@ void Checker::check_default(Param &param, bool allowed) {
  */
 const Expr *Checker::passed_default(Expr *value) {
     const Expr *leaf = strip_parens(value);
-    const Expr *number = leaf;
-
-    while (number->kind == ExprKind::Unary && (number->op == "-" || number->op == "+")) {
-        number = strip_parens(number->lhs);
-    }
+    std::string sign;
+    const Expr *number = under_signs(value, sign);
 
     bool names = std::ranges::any_of(leaf->args, [](const Expr *piece) { return piece->kind == ExprKind::Name; });
     bool literal = number->kind == ExprKind::IntLiteral || number->kind == ExprKind::FloatLiteral ||
