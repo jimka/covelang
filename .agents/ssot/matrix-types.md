@@ -1,6 +1,6 @@
 # Matrix types
 
-`float<C,R>`, GLSL's notation; column-major, 3 rows stored as 4; `*` the product; a pointer only to and from a pointer to its own type or `void *`, also in generic copies; a struct of column vectors per shape in the prelude; each product in the form measured fastest per target.
+`float<C,R>`, GLSL's notation, `T<C,R>` for a `T` bounded by `ops::Float`; column-major, 3 rows stored as 4; `*` the product; a pointer only to and from a pointer to its own type or `void *`, also in generic copies; a struct of column vectors per shape in the prelude; each product in the form measured fastest per target.
 
 ## Decisions
 
@@ -40,6 +40,8 @@ Plan choices of `plans/implemented/avx-matrix-product.md`, not the user's and op
 Plan choices of `plans/implemented/matrix-pointer-shapes.md`, not the user's and open to change: the element type counts with the shape; the value rule of `check_conversion` looked through pointers, with its message, and a matrix behind more pointers or arrays on either side found through them (`int *` from `float<4,4> **`).
 
 Plan choices of `plans/implemented/generic-copy-pointer-shapes.md`, not the user's and open to change: one function, `shape_rule`, judges the matrix and vector rules in the body and in each copy; it answers Undecided only where a type parameter behind at least one shared pointer or array level decides, and a conversion no argument can make allowed, such as `float<4,4> *` from a `T **`, stays the body's error; the copy's clause is `converts a '<value>' to a '<target>', and a matrix converts only to and from its own type (spec 7.17)`, each of `broken_need`'s clauses carrying its own spec reference; a qualifier need recorded for the same conversion is reported first.
+
+Plan choices of `float-bound` (2026-12-22), not the user's and open to change: a matrix's element may be a type parameter bounded by `ops::Float`, which each copy prints as its argument's struct (`base_type_text`, `paired_text` through the copy's substitution); the typedef rule, a typedef name before two counts an error, moved from the parser to `matrix_type`, which reads the element as written, so it now holds for a typedef of a type parameter too; a scalar beside a matrix converts to the element type with `convert_value`.
 
 ## Known gaps
 
