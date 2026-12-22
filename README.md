@@ -127,7 +127,8 @@ Early: the first release is 0.1.0, and the language is still changing. Developed
 
 ```sh
 make                          # builds build/debug_checked/cove, nproc / 2 + 1 jobs at a time unless given -j
-make test                     # runs tests/run.sh on build/release/cove, as many checks at once as memory allows
+make test                     # runs tests/run.sh on build/release/cove, reusing passes whose inputs did not change
+make test FRESH=1             # the same, running every check
 make test-checked             # the same on build/debug_checked/cove, under ASan and UBSan
 make lint                     # checks cove's sources with clang-tidy, again only those changed since its last pass
 make PROFILE=release install  # installs /usr/local/bin/cove, cove-perf2cpuprofile, cove-mcp and the standard library; set PREFIX to change
