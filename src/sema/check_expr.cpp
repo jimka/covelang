@@ -589,8 +589,10 @@ void Checker::check_call_arguments(Expr *call, const SemType *function, size_t s
     }
 
     size_t first_named = args.size() - call->arg_names.size();
+    // A forwarded va_list stands for the arguments of `...`, never for a parameter, also after too few (spec 7.6).
+    size_t written = args.size() - (call->forwards_va ? 1 : 0);
 
-    for (size_t i = 0; i < args.size(); i++) {
+    for (size_t i = 0; i < written; i++) {
         size_t at = skipped + call->argument_position(i);
 
         if (at >= params.size()) {
