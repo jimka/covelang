@@ -202,6 +202,14 @@ private:
             resolve_type(arg);
         }
 
+        for (Type *arg : impl.trait.type_args) {
+            resolve_type(arg);
+        }
+
+        if (impl.trait.sym != nullptr) {
+            check_trait_arg_count(impl.trait, *impl.trait.sym, impl.trait.type_args.size());
+        }
+
         resolve_type(impl.type);  // a type-name head (spec 3.8), which the checker lowers to check its bounds (8.7)
 
         // A C struct or type the head names, also as `m::ctype`, is placed as any C name or tag is (spec 2.4, 2.5, 3.7,
@@ -235,14 +243,17 @@ private:
         pop_scope();
     }
 
-    /** Resolve a trait's declarations, with `Self` naming the trait (spec 3.3) and their own type parameters (8.7). */
+    /** Resolve a trait's declarations, with `Self` naming the trait, its type parameters and their own (3.3, 8.7). */
     void resolve_trait(TraitDecl &trait) {
         _self_sym = trait.sym;
+        push_scope();
+        declare_type_params(trait.type_params);
 
         for (DeclGroup *item : trait.items) {
             resolve_definitions(item);
         }
 
+        pop_scope();
         _self_sym = nullptr;
     }
 
@@ -624,6 +635,12 @@ private:
         }
 
         return arguments;
+    }
+
+    /** Report `path`, naming `trait`, written with as many type arguments as it has no parameters for (spec 8.3). */
+    static void check_trait_arg_count(const NamePath &path, const Symbol &trait, size_t given) {
+        const std::vector<TypeParam> &params = trait.trait_def->type_params;
+        check_type_arg_count(path, trait.name, params.empty() ? nullptr : &params, given);
     }
 
     static void report_missing_type_args(const NamePath &path) {
@@ -1371,6 +1388,10 @@ private:
         } else {
             path.sym = &trait;
         }
+
+        if (!path.head_type_args.empty()) {
+            check_trait_arg_count(path, trait, path.head_type_args.size());
+        }
     }
 
     // ---- scopes
@@ -1380,8 +1401,9 @@ private:
     }
 
     /**
-     * Declare each type parameter in the current scope, naming itself, and resolve its bounds (spec 8, 8.7), then its
-     * default (spec 8.2), whose names the index records.
+     * Declare each type parameter in the current scope, naming itself, and resolve its bounds, one per trait (spec 8,
+     * 8.7), then, once every parameter is declared, its bounds' type arguments and its default (spec 8.2), whose names
+     * the index records.
      */
     void declare_type_params(std::vector<TypeParam> &params) {
         for (TypeParam &param : params) {
@@ -1389,10 +1411,26 @@ private:
 
             for (NamePath &bound : param.bounds) {
                 bound.sym = lookup_trait_path(_module, bound);
+                auto same_trait = [&](const NamePath &earlier) { return earlier.sym == bound.sym; };
+
+                if (bound.sym != nullptr && std::any_of(param.bounds.data(), &bound, same_trait)) {
+                    error(bound.loc(), "type parameter '" + param.name.name + "' names trait '" + bound.sym->name +
+                                           "' in two bounds (spec 8.7)");
+                }
             }
         }
 
         for (TypeParam &param : params) {
+            for (NamePath &bound : param.bounds) {
+                for (Type *arg : bound.type_args) {
+                    resolve_type(arg);
+                }
+
+                if (bound.sym != nullptr) {
+                    check_trait_arg_count(bound, *bound.sym, bound.type_args.size());
+                }
+            }
+
             resolve_type(param.default_type);
         }
     }

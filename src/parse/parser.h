@@ -28,10 +28,10 @@ public:
     virtual bool names_type(std::string_view module, std::string_view name) const = 0;
 
     /**
-     * True if `name` names a generic function at file scope: in `module` if that is not empty, else unqualified (spec
-     * 8.3). It decides whether a `<` after the name starts type arguments.
+     * True if `name` names a generic function or a trait at file scope: in `module` if that is not empty, else
+     * unqualified (spec 8.3). It decides whether a `<` after the name starts type arguments.
      */
-    virtual bool names_generic_function(std::string_view module, std::string_view name) const = 0;
+    virtual bool names_generic(std::string_view module, std::string_view name) const = 0;
 
     /**
      * The function-like macro `name` of the module's C file, which C then expands at its call (spec 2.4): unqualified

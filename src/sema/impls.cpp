@@ -75,6 +75,13 @@ const TypeFunctions *owned(const ImplTable &table, const Symbol *owner) {
     return found != table.by_owner.end() ? &found->second : nullptr;
 }
 
+/** The entry of the shared symbol of `impl`'s type, whose functions `impl`'s may hide (spec 8.6); or null. */
+const TypeFunctions *shared_of(const ImplTable &table, const ImplInfo &impl) {
+    const TypeFunctions *own = owned(table, impl.type);
+
+    return own != nullptr ? owned(table, own->shared) : nullptr;
+}
+
 /** The function named `name` in `functions`, or null. */
 Symbol *named(const std::unordered_map<std::string, Symbol *> &functions, const std::string &name) {
     auto found = functions.find(name);
@@ -129,6 +136,11 @@ const ImplInfo *TraitFunctions::scope_of(const std::string &name) const {
     const Symbol *function = find(name);
 
     return function != nullptr ? function->impl : impl;
+}
+
+std::vector<const SemType *> TraitFunctions::arguments(TypeTable &types, const SemType *type) const {
+    return types.substitute_all(impl->decl->trait.type_arg_types,
+                                bind_type_params(impl->decl->type_params, impl_arguments(*impl, type)));
 }
 
 const TraitFunctions *TypeFunctions::implemented(const Symbol &trait) const {
@@ -242,23 +254,27 @@ Symbol *counterpart(const TypeFunctions &functions, const Symbol &function) {
 }
 
 const Symbol *hidden_function(const ImplTable &table, const Symbol &function) {
-    const TypeFunctions *own = owned(table, function.impl->type);
-    const TypeFunctions *shared = own != nullptr ? owned(table, own->shared) : nullptr;
-    const Symbol *trait = function.impl->trait;
+    if (function.impl->trait != nullptr) {
+        const TraitFunctions *replaced = replaced_trait(table, *function.impl);
+
+        return replaced != nullptr ? replaced->find(function.name) : nullptr;
+    }
+
+    const TypeFunctions *shared = shared_of(table, *function.impl);
 
     if (shared == nullptr) {
         return nullptr;
     }
 
-    if (trait != nullptr) {
-        const TraitFunctions *implemented = shared->implemented(*trait);
-
-        return implemented != nullptr ? implemented->find(function.name) : nullptr;
-    }
-
     Symbol *method = named(shared->methods, function.name);
 
     return method != nullptr ? method : named(shared->statics, function.name);
+}
+
+const TraitFunctions *replaced_trait(const ImplTable &table, const ImplInfo &impl) {
+    const TypeFunctions *shared = shared_of(table, impl);
+
+    return shared != nullptr && impl.trait != nullptr ? shared->implemented(*impl.trait) : nullptr;
 }
 
 std::vector<const SemType *> impl_arguments(const ImplInfo &impl, const SemType *type) {

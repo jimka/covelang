@@ -987,7 +987,30 @@ impl show::Show for Stack<int> {
 }
 ```
 
-Now `a == b` works on two `Stack<int>`, since `int` is `Eq`, and `Sorted<Vec2>` is an error when `Vec2` has no `Ord` impl. The rules are in [spec 8.7](spec/8-generics.md#87-bounds) and [spec 8.8](spec/8-generics.md#88-operator-traits), and the operator traits in [std::ops](std/ops.md).
+Now `a == b` works on two `Stack<int>`, since `int` is `Eq`, and `Sorted<Vec2>` is an error when `Vec2` has no `Ord` impl.
+
+A trait may take type parameters, for what differs between its impls, such as the type a measurement comes in. Each impl gives the arguments, a type implements the trait once, and a bound states them, `X: Measure<float>`. A call reads a type parameter that only a bound names, as `T` of `total` here, from the impl of the type the call's arguments decided:
+
+```cove
+trait Measure<T> {
+    T size() const;
+}
+
+impl Measure<float> for Cup {
+    float size() const {
+        return self.litres;
+    }
+}
+
+T total<X: Measure<T>, T>(const X *x) {
+    return x.size();
+}
+
+float litres = total(&c);    // X = Cup, then T = float from its impl
+float same = Measure<float>::size(&c);    // the arguments, stated, must be Cup's impl's
+```
+
+The rules are in [spec 8.7](spec/8-generics.md#87-bounds), [spec 3.3](spec/3-impl-blocks-and-traits.md#33-traits) and [spec 8.8](spec/8-generics.md#88-operator-traits), and the operator traits in [std::ops](std/ops.md).
 
 ## 9. Putting it together
 

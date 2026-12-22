@@ -59,7 +59,7 @@ public:
         : _program(program), _module(module), _reader(reader) {}
 
     bool names_type(std::string_view module, std::string_view name) const override;
-    bool names_generic_function(std::string_view module, std::string_view name) const override;
+    bool names_generic(std::string_view module, std::string_view name) const override;
     const CName *function_macro(std::string_view module, std::string_view name) const override;
     std::vector<MacroRole> macro_roles(const CName &macro, std::string_view name,
                                        const std::string &shape) const override;

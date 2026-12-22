@@ -30,6 +30,8 @@ Plan choices from plan `type-argument-inference`, not the user's and open to cha
 
 Plan choices from plan `generic-copy-pointer-shapes`, not the user's and open to change (2026-12-19): a fourth need, a conversion as if by assignment whose spec 7.11 or 7.17 answer a type parameter behind a pointer decides, recorded as `CopyNeed::value` with no `param` and judged by the same `shape_rule` with the copy's arguments put in; its clause ends with the rule's reference, `(spec 7.11)` or `(spec 7.17)`, the other clauses `(spec 8.4)`. An `[[exact]]` parameter records no shape need, as none can break there: it takes a `T *` only as a `T *` or as a `void *`, and the body reports any other pointer type (spec 7.13).
 
+Plan choices from plan `traits-with-type-parameters`, not the user's and open to change (2026-12-21): after each pass of inference over the call's arguments, those that are no constants and then the constants, each decided parameter's bounds decide the parameters their arguments name from the arguments the decided type implements the trait with (`infer_from_bounds`), until nothing new is decided; a bound fills only what is open, never records a clash and never changes what is decided, so a bound that disagrees is reported once by the bound check every call runs; the clause of "no argument decides it, and …" is computed from the bounds when the error is written (`undecided_reason`), not recorded on the way.
+
 ## Details
 
 Decided 2026-11-12 and 2026-11-21.

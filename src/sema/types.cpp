@@ -671,6 +671,17 @@ TagInfo &TypeTable::instance_tag(const Symbol &generic, std::vector<const SemTyp
     return *instance;
 }
 
+std::vector<const SemType *> TypeTable::substitute_all(const std::vector<const SemType *> &types,
+                                                     const Substitution &substitution) {
+    std::vector<const SemType *> result;
+
+    for (const SemType *type : types) {
+        result.push_back(substitute(type, substitution));
+    }
+
+    return result;
+}
+
 const SemType *TypeTable::substitute(const SemType *type, const Substitution &substitution) {
     if (type->kind == SemKind::Param) {
         auto bound = substitution.find(type->param);
@@ -1454,6 +1465,13 @@ Substitution bind_type_params(const std::vector<TypeParam> &params, const std::v
     for (size_t i = 0; i < params.size() && i < args.size(); i++) {
         substitution[&params[i]] = args[i];
     }
+
+    return substitution;
+}
+
+Substitution bind_trait_params(const TraitDecl &trait, const SemType *self, const std::vector<const SemType *> &args) {
+    Substitution substitution = bind_type_params(trait.type_params, args);
+    substitution[&trait.self_param] = self;
 
     return substitution;
 }

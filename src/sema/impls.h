@@ -56,6 +56,12 @@ struct TraitFunctions {
 
     /** The impl whose module decides whether `name` can be called (spec 3.5): its function's, else `impl`. */
     const ImplInfo *scope_of(const std::string &name) const;
+
+    /**
+     * The type arguments with which `type` implements the trait through `impl` (spec 3.3): those its head writes, a
+     * generic impl's parameters bound by impl_arguments; empty before Checker::lower_trait_arguments.
+     */
+    std::vector<const SemType *> arguments(TypeTable &types, const SemType *type) const;
 };
 
 /**
@@ -131,6 +137,9 @@ Symbol *counterpart(const TypeFunctions &functions, const Symbol &function);
  * of the same name and either kind, so that a wrong static-ness is reported; or null.
  */
 const Symbol *hidden_function(const ImplTable &table, const Symbol &function);
+
+/** The entry of `impl`'s trait in its type's shared symbol, which `impl` replaces (spec 8.6); or null. */
+const TraitFunctions *replaced_trait(const ImplTable &table, const ImplInfo &impl);
 
 /** The type arguments `type` gives `impl`'s type parameters (spec 8.6): an instance's for a generic impl, else none. */
 std::vector<const SemType *> impl_arguments(const ImplInfo &impl, const SemType *type);

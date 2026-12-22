@@ -612,7 +612,7 @@ Expr *Parser::parse_primary() {
     // `Stack<int>::new` names one of a generic struct's, the struct's type arguments before `::` (spec 8.6).
     if (tok.kind == TokenKind::Identifier || (tok.is("Self") && !at_self_type(0))) {
         Expr *name = _ast.make<Expr>(ExprKind::Name, tok.loc);
-        bool generic = at_generic_function(0);
+        bool generic = at_generic_name(0);
         bool generic_head = at_generic_head(0);
         name->name = parse_name_path();
 

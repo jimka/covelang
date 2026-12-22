@@ -181,7 +181,7 @@ private:
     bool at_parenthesized_type() const;
     bool at_declaration_start(bool &force_type_name, size_t ahead = 0) const;
     bool at_self_type(size_t ahead) const;
-    bool at_generic_function(size_t ahead) const;
+    bool at_generic_name(size_t ahead) const;
     size_t angle_list_end(size_t ahead) const;
     bool at_call_type_args(bool as_value = false) const;
     bool at_generic_head(size_t ahead) const;
@@ -256,7 +256,8 @@ private:
     void close_angle(const char *purpose = "to close the type argument list");
     void check_generic_declaration(const Decl &decl, DeclContext ctx) const;
     void read_cpu_sets(DeclGroup &group, DeclContext ctx);
-    void reject_impl_param_names(const Decl &decl) const;
+    void reject_outer_param_names(const Decl &decl, const std::vector<TypeParam> &outer,
+                                  const std::string &owner) const;
     void reject_type_defaults(const std::vector<TypeParam> &params) const;
     Initializer *parse_initializer();
     Initializer *parse_initializer_list();
@@ -344,6 +345,9 @@ private:
 
     /** The impl whose items are being parsed, or null. */
     const ImplDecl *_impl = nullptr;
+
+    /** The trait whose items are being parsed, or null. */
+    const TraitDecl *_trait = nullptr;
 
     /** True between the two halves of a `>>` that closes two type argument lists: the first `>` is consumed. */
     bool _split_greater = false;

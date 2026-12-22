@@ -50,13 +50,16 @@ struct Ident {
 struct NamePath;
 
 /**
- * A type parameter of a generic function, struct or impl (spec 8.1, 8.2, 8.6); a struct's or a function's may have a
- * default (spec 8.2).
+ * A type parameter of a generic function, struct, impl or trait (spec 3.3, 8.1, 8.2, 8.6); a struct's or a function's
+ * may have a default (spec 8.2).
  */
 struct TypeParam {
     Ident name;
 
-    /** The traits after `:`, joined by `+` (spec 8.7); resolution fills each `sym`. */
+    /**
+     * The traits after `:`, joined by `+`, each with its type arguments (spec 8.7); resolution fills each `sym`, the
+     * checker's lower_trait_arguments each `type_arg_types`.
+     */
     std::vector<NamePath> bounds;
 
     /** The parser: the type after `=`, or null without a default (spec 8.2). */
@@ -608,7 +611,10 @@ struct ImplDecl {
      */
     Symbol *head = nullptr;
 
-    /** The trait implemented, possibly qualified; empty for an inherent impl. Collection fills `sym`. */
+    /**
+     * The trait implemented, possibly qualified, with its type arguments (spec 3.3); empty for an inherent impl.
+     * Collection fills `sym`; the checker's lower_trait_arguments fills `type_arg_types`.
+     */
     NamePath trait;
 
     /** Parser: the place after the head's last token, before its `{`, for cove check --index's span lines. */
@@ -629,8 +635,14 @@ struct TraitDecl {
     Loc loc;
     Ident name;
 
+    /** The type parameters after the name, `trait Tr<T>` (spec 3.3); empty otherwise. */
+    std::vector<TypeParam> type_params;
+
     /** What `Self` lowers to in the trait's declarations, a type parameter named `Self` (spec 3.3, 8.7). */
     TypeParam self_param;
+
+    /** Parser: the place after the head's last token, before its `{`, for cove check --index's span lines. */
+    Loc signature_end;
 
     /** Function declarations and preprocessor lines, in source order. */
     std::vector<DeclGroup *> items;
@@ -1128,7 +1140,39 @@ public:
         return node;
     }
 
+    /** Call `visit` with every list of type parameters the module writes: functions', structs', impls', traits'. */
+    template <typename Visit>
+    void each_type_param_list(Visit &&visit) {
+        visit_type_param_lists(*this, visit);
+    }
+
+    /** Call `visit` with every list of type parameters the module writes, read-only. */
+    template <typename Visit>
+    void each_type_param_list(Visit &&visit) const {
+        visit_type_param_lists(*this, visit);
+    }
+
 private:
+    /** each_type_param_list for a const or a mutable Ast. */
+    template <typename Self, typename Visit>
+    static void visit_type_param_lists(Self &ast, Visit &visit) {
+        for (auto &decl : ast.template all<Decl>()) {
+            visit(decl.type_params);
+        }
+
+        for (auto &tag : ast.template all<TagDecl>()) {
+            visit(tag.type_params);
+        }
+
+        for (auto &impl : ast.template all<ImplDecl>()) {
+            visit(impl.type_params);
+        }
+
+        for (auto &trait : ast.template all<TraitDecl>()) {
+            visit(trait.type_params);
+        }
+    }
+
     // std::deque never relocates elements on push_back, so node pointers stay valid.
     std::tuple<std::deque<Expr>, std::deque<Stmt>, std::deque<Type>, std::deque<TagDecl>, std::deque<Decl>,
                std::deque<DeclGroup>, std::deque<Initializer>, std::deque<ImplDecl>, std::deque<TraitDecl>>

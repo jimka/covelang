@@ -573,18 +573,13 @@ void walk(ImportUses &uses, const Program &program, const Module &module) {
         } else {
             uses.name(tag.name);
         }
-
-        bounds(tag.type_params);
     }
 
-    for (const Decl &decl : module.ast.all<Decl>()) {
-        bounds(decl.type_params);
-    }
+    module.ast.each_type_param_list(bounds);
 
     for (const ImplDecl &impl : module.ast.all<ImplDecl>()) {
         impl_head(uses, impl);
         uses.name(impl.trait);
-        bounds(impl.type_params);
     }
 
     // A member name in a macro's argument is a field's, which no import brings (spec 2.4).

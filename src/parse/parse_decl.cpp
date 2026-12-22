@@ -600,7 +600,7 @@ void Parser::read_cpu_sets(DeclGroup &group, DeclContext ctx) {
 /**
  * Reject a generic declaration that is not a generic function definition at file scope or in an impl, or a declaration
  * in a trait, a function of a generic impl, which is generic too, that a copy cannot be made of, and a function's own
- * type parameter named like one of its impl's (spec 8.1, 8.6, 8.7).
+ * type parameter named like one of its impl's or its trait's (spec 3.3, 8.1, 8.6, 8.7).
  */
 void Parser::check_generic_declaration(const Decl &decl, DeclContext ctx) const {
     bool in_generic_impl = ctx == DeclContext::Impl && !_impl->type_params.empty();
@@ -610,7 +610,9 @@ void Parser::check_generic_declaration(const Decl &decl, DeclContext ctx) const 
     }
 
     if (in_generic_impl) {
-        reject_impl_param_names(decl);
+        reject_outer_param_names(decl, _impl->type_params, "impl (spec 8.6)");
+    } else if (ctx == DeclContext::Trait) {
+        reject_outer_param_names(decl, _trait->type_params, "trait (spec 3.3)");
     }
 
     if (ctx == DeclContext::Trait || (ctx == DeclContext::Impl && !_impl->trait.segments.empty())) {
@@ -634,8 +636,8 @@ void Parser::check_generic_declaration(const Decl &decl, DeclContext ctx) const 
 }
 
 /**
- * Reject a default among `params`, an impl's or those of a function declared in a trait or defined in a trait impl
- * (spec 8.2).
+ * Reject a default among `params`, an impl's, a trait's or those of a function declared in a trait or defined in a
+ * trait impl (spec 8.2).
  */
 void Parser::reject_type_defaults(const std::vector<TypeParam> &params) const {
     auto has_default = [](const TypeParam &param) { return param.default_type != nullptr; };
@@ -643,25 +645,30 @@ void Parser::reject_type_defaults(const std::vector<TypeParam> &params) const {
     if (auto it = std::ranges::find_if(params, has_default); it != params.end()) {
         fatal(innermost(it->default_type)->loc,
               "a type parameter takes a default only on a struct, or on a function declared at file scope or in an "
-              "inherent impl; an impl's, a trait's function's and a trait impl's function's take none (spec 8.2)");
+              "inherent impl; an impl's, a trait's, a trait's function's and a trait impl's function's take none (spec "
+              "8.2)");
     }
 }
 
-/** Reject a type parameter of `decl`, a function of a generic impl, named like one of the impl's (spec 8.6). */
-void Parser::reject_impl_param_names(const Decl &decl) const {
+/**
+ * Reject a type parameter of `decl`, a function of a generic impl or of a trait, named like one of `outer`, the impl's
+ * or the trait's, which `owner` names with its spec reference (spec 3.3, 8.6).
+ */
+void Parser::reject_outer_param_names(const Decl &decl, const std::vector<TypeParam> &outer,
+                                      const std::string &owner) const {
     for (const TypeParam &param : decl.type_params) {
-        auto named_alike = [&](const TypeParam &impl_param) { return impl_param.name.name == param.name.name; };
+        auto named_alike = [&](const TypeParam &outer_param) { return outer_param.name.name == param.name.name; };
 
-        if (std::ranges::any_of(_impl->type_params, named_alike)) {
-            fatal(param.name.loc, "type parameter '" + param.name.name + "' already names a type parameter of the "
-                                  "impl (spec 8.6)");
+        if (std::ranges::any_of(outer, named_alike)) {
+            fatal(param.name.loc, "type parameter '" + param.name.name + "' already names a type parameter of the " +
+                                      owner);
         }
     }
 }
 
 /**
- * Parse `<A, B: Tr = int>` after a generic function's or struct's name, or after `impl` (spec 8.1, 8.2, 8.6, 8.7); a
- * default's `>>` closes the list too.
+ * Parse `<A, B: Tr<int> = int>` after a generic function's, struct's or trait's name, or after `impl` (spec 3.3, 8.1,
+ * 8.2, 8.6, 8.7); a default's or a bound's `>>` closes the list too.
  */
 std::vector<TypeParam> Parser::parse_type_params() {
     std::vector<TypeParam> params;
@@ -678,9 +685,13 @@ std::vector<TypeParam> Parser::parse_type_params() {
         bool after_default = !params.empty() && params.back().default_type != nullptr;
         params.emplace_back().name = name;
 
-        // A bound list, `T: ops::Ord + Show` (spec 8.7).
+        // A bound list, `T: ops::Ord + Show<int>` (spec 8.7).
         for (bool more = accept(":"); more; more = accept("+")) {
             params.back().bounds.push_back(parse_name_path());
+
+            if (at("<")) {
+                params.back().bounds.back().type_args = parse_type_args();
+            }
         }
 
         // A default, `I = uint32_t`, on a trailing parameter but the first (spec 8.2).
@@ -769,10 +780,6 @@ DeclGroup *Parser::parse_impl() {
     parse_impl_type(*impl);
 
     if (!impl->target_is_tag && impl->type == nullptr && accept("for")) {
-        if (!impl->target.type_args.empty()) {
-            fatal(impl->target.loc(), "a trait takes no type arguments");
-        }
-
         impl->trait = std::move(impl->target);
         parse_impl_type(*impl);
     }
@@ -880,21 +887,35 @@ void Parser::parse_items_until_brace(const Loc &loc, const std::string &what, st
     }
 }
 
-/** Parse `trait Tr { ... }` (spec 3.3); the block ends at its `}` (spec 7.2). */
+/**
+ * Parse `trait Tr { ... }`, or `trait Tr<T> { ... }` with type parameters, type names in the whole block (spec 3.3);
+ * the block ends at its `}` (spec 7.2).
+ */
 DeclGroup *Parser::parse_trait() {
     Loc loc = advance().loc;
     TraitDecl *trait = _ast.make<TraitDecl>(loc);
     trait->name = expect_declared_name("a trait name");
     trait->self_param.name = Ident{"Self", trait->name.loc};
+
+    if (at("<")) {
+        trait->type_params = parse_type_params();
+        reject_type_defaults(trait->type_params);
+    }
+
+    push_type_params(trait->type_params);
+    trait->signature_end = previous_end_loc();
     mark(_pos, TokenRole::Block);
     expect("{", "to open the trait");
     _self_scope = SelfScope::Signature;
+    _trait = trait;
 
     parse_items_until_brace(loc, "trait", trait->items,
                             [this] { return parse_impl_or_trait_function(DeclContext::Trait); });
     trait->end_loc = advance().loc;
     accept(";");
     _self_scope = SelfScope::None;
+    _trait = nullptr;
+    pop_scope();
 
     DeclGroup *group = _ast.make<DeclGroup>(GroupKind::Trait, loc);
     group->trait = trait;

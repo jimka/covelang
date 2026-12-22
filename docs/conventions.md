@@ -415,7 +415,7 @@ signature already shows.
 | `...args`, or C's `...` | listed as `` - `...args`: `` or `` - `...`: `` |
 | A function-pointer parameter | listed by its name, saying what it returns for which arguments |
 | A type parameter `T` | no section; the description or an item says what `T` is when that matters |
-| A trait's function | the layout; its description states the contract that every impl keeps, and its `Cost:` the cost of each impl of the library that states none |
+| A trait's function | the layout; its description states the contract that every impl keeps, and its `Cost:` the cost of each impl of the library that states none; where they differ by the trait's type argument, each is stated, the first argument's first: "In `float`, …; in `double`, …" |
 | A typedef or field of function-pointer type | the layout, by the parameter names its type writes, without `Cost:`, which the function it points to decides |
 | A precondition on one parameter | in that parameter's item: "below `len()`; debug builds assert it" |
 | A call to code Cove does not see | `Cost:` names the code and says that it decides: "then C's `remove`, whose cost the C library and the kernel decide" |
@@ -552,6 +552,9 @@ A module that imports a C header documents the names it brings with a doc statem
 - Build a value whole, with a designated initializer such as `(Self){ ._slots = slots }`, rather than by assigning one
   field at a time.
 - A field that callers should not touch starts with `_`.
+- A trait whose functions differ between its impls only in a type, such as an element type, takes that type as a type
+  parameter, `trait Matrix<T>`, rather than one trait per type
+  ([spec 3.3](spec/3-impl-blocks-and-traits.md#33-traits)).
 
 ## Functions
 

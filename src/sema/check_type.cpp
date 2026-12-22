@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 #include <algorithm>
+#include <functional>
+#include <optional>
 #include <utility>
 
 #include "sema/check_internal.h"
@@ -196,29 +198,105 @@ std::vector<const SemType *> Checker::type_arguments(NamePath &path) {
 }
 
 /**
- * True if `type` satisfies the bound `trait` (spec 8.7): a type parameter by its own bounds; any other type as C
- * defines an operator trait's operators, or by the impl of `trait` that applies to it, a generic trait impl only when
- * the instance's arguments satisfy its bounds.
+ * Lower every list of trait arguments, each impl head's and each bound's, in the module that writes it, before any
+ * bound is checked (spec 3.3, 8.7): lowering a type checks the bounds of each instance it names, which read other
+ * lists, so those checks wait until every list is lowered.
  */
-bool Checker::satisfies(const SemType *type, const Symbol &trait) {
+void Checker::lower_trait_arguments() {
+    std::vector<std::function<void()>> waiting;
+    _waiting_bounds = &waiting;
+
+    for (const ImplInfo &impl : _impls.all) {
+        if (impl.trait != nullptr) {
+            _module = impl.module;
+            lower_trait_list(impl.decl->trait, impl_target_type(impl));
+        }
+    }
+
+    for (const auto &module : _program.modules) {
+        _module = module.get();
+        module->ast.each_type_param_list([&](std::vector<TypeParam> &params) {
+            for (TypeParam &param : params) {
+                for (NamePath &bound : param.bounds) {
+                    lower_trait_list(bound, _types.type_param(param));
+                }
+            }
+        });
+    }
+
+    _waiting_bounds = nullptr;
+
+    for (const std::function<void()> &check : waiting) {
+        check();
+    }
+
+    _module = nullptr;
+}
+
+/** Lower `trait`'s arguments once, then check them against its parameters' bounds, `Self` being `self` (spec 3.3). */
+void Checker::lower_trait_list(NamePath &trait, const SemType *self) {
+    if (trait.sym == nullptr) {
+        return;
+    }
+
+    const TraitDecl &decl = *trait.sym->trait_def;
+    lower_type_args(trait.type_args, trait.type_arg_types);
+    check_bounds(decl.type_params, trait.type_arg_types, trait.loc(), trait.sym->name,
+                 bind_trait_params(decl, self, trait.type_arg_types));
+}
+
+/**
+ * The type arguments with which `type` implements `trait` (spec 3.3, 8.7): a type parameter's are those of its one
+ * bound naming the trait, any other type's those of the impl that applies to it; none if it does not implement it.
+ */
+std::optional<std::vector<const SemType *>> Checker::implemented_arguments(const SemType *type, const Symbol &trait) {
     const SemType *unqualified = _types.without_quals(type);
 
     if (unqualified->kind == SemKind::Param) {
-        return std::ranges::any_of(unqualified->param->bounds, [&](const NamePath &bound) { return bound.sym == &trait; });
+        const std::vector<NamePath> &bounds = unqualified->param->bounds;
+        auto bound = std::ranges::find(bounds, &trait, &NamePath::sym);
+
+        return bound != bounds.end() ? std::optional(bound->type_arg_types) : std::nullopt;
     }
 
+    const TraitFunctions *entry = functions_of(_impls, unqualified).implemented(trait);
+
+    return entry != nullptr ? std::optional(entry->arguments(_types, unqualified)) : std::nullopt;
+}
+
+/** True if two lists of type arguments are the same: each pair the same type, or either unknown, an earlier error's. */
+bool Checker::same_arguments(const std::vector<const SemType *> &a, const std::vector<const SemType *> &b) {
+    return std::ranges::equal(a, b, [](const SemType *x, const SemType *y) {
+        return x == y || is_unknown(x) || is_unknown(y);
+    });
+}
+
+/**
+ * True if `type` satisfies the bound `trait` with the arguments `args` (spec 8.7): any type but a type parameter as C
+ * defines an operator trait's operators; else when it implements `trait` with `args`, a type parameter by its bound,
+ * any other type by the impl that applies to it, a generic trait impl only when the instance's arguments satisfy its
+ * bounds.
+ */
+bool Checker::satisfies(const SemType *type, const Symbol &trait, const std::vector<const SemType *> &args) {
+    const SemType *unqualified = _types.without_quals(type);
     const OperatorTrait *row = find_operator_trait(trait);
 
-    if (row != nullptr && satisfies_intrinsically(unqualified, row->trait)) {
+    // std::ops' traits take no arguments.
+    if (unqualified->kind != SemKind::Param && row != nullptr && satisfies_intrinsically(unqualified, row->trait)) {
         return true;
     }
 
-    const TraitFunctions *implemented = functions_of(_impls, unqualified).implemented(trait);
-    const ImplInfo *impl = implemented != nullptr ? implemented->impl : nullptr;
+    std::optional<std::vector<const SemType *>> implemented = implemented_arguments(unqualified, trait);
 
-    if (impl == nullptr) {
+    if (!implemented.has_value() || !same_arguments(*implemented, args)) {
         return false;
     }
+
+    if (unqualified->kind == SemKind::Param) {
+        return true;
+    }
+
+    const ImplInfo *impl = functions_of(_impls, unqualified).implemented(trait)->impl;
 
     if (_module != nullptr) {
         _program.bound_impls[_module].insert(impl);
@@ -226,11 +304,15 @@ bool Checker::satisfies(const SemType *type, const Symbol &trait) {
 
     // A generic trait impl's arguments must satisfy its parameters' bounds (spec 8.6).
     const std::vector<TypeParam> &params = impl->decl->type_params;
-    std::vector<const SemType *> args = impl_arguments(*impl, unqualified);
+    Substitution binding = bind_type_params(params, impl_arguments(*impl, unqualified));
 
-    for (size_t i = 0; i < params.size() && i < args.size(); i++) {
-        for (const NamePath &bound : params[i].bounds) {
-            if (bound.sym != nullptr && !satisfies(args[i], *bound.sym)) {
+    for (const TypeParam &param : params) {
+        const SemType *arg = _types.substitute(_types.type_param(param), binding);
+
+        for (const NamePath &bound : param.bounds) {
+            std::vector<const SemType *> required = _types.substitute_all(bound.type_arg_types, binding);
+
+            if (bound.sym != nullptr && !satisfies(arg, *bound.sym, required)) {
                 return false;
             }
         }
@@ -239,15 +321,42 @@ bool Checker::satisfies(const SemType *type, const Symbol &trait) {
     return true;
 }
 
-/** Report each of `args` that does not satisfy a bound of the type parameter of `generic` at its position (B2). */
+/**
+ * Report each of `args` that does not satisfy a bound of the type parameter of `generic` at its position (B2), each
+ * bound's arguments read with `params` bound to `args` on top of `binding`, the parameters they may name besides:
+ * a function's impl's, or a trait's `Self` and parameters. While lower_trait_arguments runs, the check waits.
+ */
 void Checker::check_bounds(std::span<const TypeParam> params, const std::vector<const SemType *> &args,
-                           const Loc &loc, const std::string &generic) {
+                           const Loc &loc, const std::string &generic, Substitution binding) {
+    if (_waiting_bounds != nullptr) {
+        // satisfies records bound_impls for the module that uses the impl.
+        _waiting_bounds->push_back([=, this, module = _module] {
+            _module = module;
+            check_bounds(params, args, loc, generic, binding);
+        });
+
+        return;
+    }
+
+    for (size_t i = 0; i < params.size() && i < args.size(); i++) {
+        binding[&params[i]] = args[i];
+    }
+
     for (size_t i = 0; i < params.size() && i < args.size(); i++) {
         for (const NamePath &bound : params[i].bounds) {
-            if (bound.sym != nullptr && !satisfies(args[i], *bound.sym)) {
-                error(loc, "'" + describe_type(args[i]) + "' does not satisfy the bound '" + bound.sym->name +
-                               "' of type parameter '" + params[i].name.name + "' of '" + generic + "' (spec 8.7)");
+            std::vector<const SemType *> required = _types.substitute_all(bound.type_arg_types, binding);
+
+            if (bound.sym == nullptr || satisfies(args[i], *bound.sym, required)) {
+                continue;
             }
+
+            std::optional<std::vector<const SemType *>> implemented = implemented_arguments(args[i], *bound.sym);
+            bool other = implemented.has_value() && !same_arguments(*implemented, required);
+            error(loc, "'" + describe_type(args[i]) + "' does not satisfy the bound '" + bound.sym->name +
+                           spelled_args(required) + "' of type parameter '" + params[i].name.name + "' of '" +
+                           generic + "'" +
+                           (other ? ": it implements '" + bound.sym->name + spelled_args(*implemented) + "'" : "") +
+                           " (spec 8.7)");
         }
     }
 }
@@ -275,11 +384,13 @@ void Checker::check_function_bounds(const Symbol &function, const std::vector<co
     std::string name = function.impl != nullptr ? impl_function_spelling(function) : function.name;
     auto own = args.begin() + static_cast<std::ptrdiff_t>(head != nullptr ? head->size() : 0);
 
+    Substitution binding = bind_function_type_args(function, args);
+
     if (head != nullptr) {
-        check_bounds(*head, args, loc, name);
+        check_bounds(*head, args, loc, name, binding);
     }
 
-    check_bounds(function.decl->type_params, {own, args.end()}, loc, name);
+    check_bounds(function.decl->type_params, {own, args.end()}, loc, name, binding);
     note_copy_use(CopyUse{&function, nullptr, {}, nullptr, args, loc});
 }
 
@@ -299,7 +410,7 @@ MemberLookup Checker::bound_member(const Ident &member, const SemType *target) {
             traits += (traits.empty() ? "" : ", ") + bound.sym->name;
             bool first = found.outcome == MemberLookup::Outcome::Incomplete;
             found = MemberLookup{.outcome = first ? MemberLookup::Outcome::Bound : MemberLookup::Outcome::Ambiguous,
-                                 .trait = bound.sym, .declared = declared, .bound_type = target};
+                                 .bound = &bound, .declared = declared, .bound_type = target};
         }
     }
 

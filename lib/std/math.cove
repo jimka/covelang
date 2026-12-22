@@ -4,9 +4,9 @@
 
 /**
  * Linear algebra for graphics, physics and geometry over the vector and matrix types, in `float` and `double`: the
- * traits `FloatVector` and `DoubleVector`, such as `v.dot(w)` and lane-wise `sin`, `FloatMatrix` and `DoubleMatrix`,
- * such as `m.inverse()`, camera matrices such as `Mat4f::perspective`, and the quaternions `Quatf` and `Quatd`. It is
- * no general linear algebra library: no N×N matrices or decompositions.
+ * traits `Vector` and `Matrix`, such as `v.dot(w)`, lane-wise `sin` and `m.inverse()`, camera matrices such as
+ * `Mat4f::perspective`, and the quaternions `Quatf` and `Quatd`. It is no general linear algebra library: no N×N
+ * matrices or decompositions.
  *
  * Example:
  * ```cove
@@ -258,22 +258,24 @@ inline (Vec2f, Vec2f) _sincos2_fast_f(Vec2f angles) {
 }
 
 /**
- * What every vector of floats has, for `Vec2f`, `Vec3f` and `Vec4f`: products, lengths, interpolation, and lane-wise
- * rounding, square roots and trigonometry. A program calls its functions as methods, `v.dot(w)`, or through a generic
- * bounded by it. Its accurate functions keep their stated error on every target, their last bits differing where the
- * C compiler fuses a multiply and an add, as with FMA; the `_fast` ones trade accuracy for speed.
+ * What every vector of `float` or `double` lanes has, for `Vec2f`, `Vec3f` and `Vec4f`, which implement
+ * `Vector<float>`, and `Vec2d`, `Vec3d` and `Vec4d`, which implement `Vector<double>`: products, lengths,
+ * interpolation, and lane-wise rounding, square roots and trigonometry. A program calls its functions as methods,
+ * `v.dot(w)`, or through a generic bounded by it. Its accurate functions keep their stated error on every target,
+ * their last bits differing where the C compiler fuses a multiply and an add, as with FMA; the `_fast` ones trade
+ * accuracy for speed.
  *
  * Example:
  * ```cove
  * import std::math;
  *
  * // The longer of two vectors of one shape.
- * T longer<T: math::FloatVector>(T a, T b) {
+ * T longer<T: math::Vector<float>>(T a, T b) {
  *     return a.length_squared() >= b.length_squared() ? a : b;
  * }
  * ```
  */
-trait FloatVector {
+trait Vector<T> {
     /**
      * The dot product: the lanes' products, summed in lane order.
      *
@@ -281,34 +283,34 @@ trait FloatVector {
      * - `other`: the other vector.
      *
      * Returns:
-     * - `float`: the sum of the lanes' products.
+     * - `T`: the sum of the lanes' products.
      *
      * Cost:
      * A multiply of each lane and one add less than the lanes.
      */
-    float dot(Self other) const;
+    T dot(Self other) const;
 
     /**
      * The Euclidean length.
      *
      * Returns:
-     * - `float`: the square root of the dot product with itself.
+     * - `T`: the square root of the dot product with itself.
      *
      * Cost:
      * A dot product and a square root.
      */
-    float length() const;
+    T length() const;
 
     /**
      * The squared length, which compares as the length does without the square root.
      *
      * Returns:
-     * - `float`: the dot product with itself.
+     * - `T`: the dot product with itself.
      *
      * Cost:
      * A dot product.
      */
-    float length_squared() const;
+    T length_squared() const;
 
     /**
      * The distance to another point.
@@ -317,16 +319,17 @@ trait FloatVector {
      * - `other`: the other point.
      *
      * Returns:
-     * - `float`: the length of the difference.
+     * - `T`: the length of the difference.
      *
      * Cost:
      * A subtraction of each lane, a dot product and a square root.
      */
-    float distance(Self other) const;
+    T distance(Self other) const;
 
     /**
      * The vector of length 1 in this one's direction: each lane divided by the length, within 2.5 ulp of the exact
-     * quotient for two lanes, 3 for three and 3.5 for four, for a squared length from 1e-30 to 3.4e38.
+     * quotient for two lanes, 3 for three and 3.5 for four, for a squared length from 1e-30 to 3.4e38 in `float` and
+     * from 1e-290 to 1.7e308 in `double`.
      *
      * Returns:
      * - `Self`: this vector over its length; every lane NaN for a zero vector, which nothing traps.
@@ -337,19 +340,27 @@ trait FloatVector {
     Self normalize() const;
 
     /**
-     * `normalize` estimated: each lane times the processor's reciprocal square root estimate of the squared length,
-     * refined by Newton–Raphson steps. It is about 1.6 times as fast, within 9 ulp of the exact quotient on any
-     * x86-64 processor and 5.1 on AArch64, where the largest errors found are 4.7 and 3.7, and its results differ
-     * between the two. Elsewhere each lane is multiplied by `1 / sqrt` of the squared length, a rounding or two from
-     * `normalize`. The errors are for a squared length from 1e-30 to 3.4e38; below 1.2e-38 the lanes come out infinite
-     * or NaN on x86-64.
+     * `normalize` estimated: on x86-64 and AArch64, whose results differ, each lane times the processor's reciprocal
+     * square root estimate of the squared length, refined. Elsewhere each lane is multiplied by `1 / sqrt` of the
+     * squared length, a rounding or two from `normalize`.
+     *
+     * In `float`, the estimate is refined by Newton–Raphson steps. It is about 1.6 times as fast as `normalize`,
+     * within 9 ulp of the exact quotient on any x86-64 processor and 5.1 on AArch64, where the largest errors found
+     * are 4.7 and 3.7, for a squared length from 1e-30 to 3.4e38; below 1.2e-38 the lanes come out infinite or NaN on
+     * x86-64.
+     *
+     * In `double`, the estimate is refined to `double` precision, within 3.1 ulp of the exact quotient for two lanes,
+     * 3.6 for three and 4.1 for four, for `normalize`'s range of squared lengths. On x86-64 the estimate is float's,
+     * so the squared length must lie in float's normal range, about 1.2e-38 to 3.4e38; outside it the lanes come out
+     * 0, infinite or NaN.
      *
      * Returns:
      * - `Self`: about this vector over its length; infinite or NaN lanes for a zero vector.
      *
      * Cost:
-     * A dot product, a reciprocal square root estimate, one Newton–Raphson step on x86-64 or two on AArch64, and a
-     * multiply of each lane.
+     * A dot product, a reciprocal square root estimate, its refinement and a multiply of each lane: in `float`, one
+     * Newton–Raphson step on x86-64 or two on AArch64; in `double`, eight multiplies and five adds on x86-64 or three
+     * Newton–Raphson steps on AArch64, on `double` lanes, twice the registers of the `float` form without AVX.
      */
     Self normalize_fast() const;
 
@@ -366,7 +377,7 @@ trait FloatVector {
      * Cost:
      * A subtraction, two multiplies and an add of each lane.
      */
-    Self lerp(Self other, float t) const;
+    Self lerp(Self other, T t) const;
 
     /**
      * The lesser of two values in each lane.
@@ -467,18 +478,25 @@ trait FloatVector {
     Self round() const;
 
     /**
-     * The sine of each lane, in radians: at most 9.5e-8 from the true value for every angle up to about 6,400 in
-     * size, on every target. Larger angles lose accuracy, and angles of 2^22 · π/2 or more are not reduced.
+     * The sine of each lane, in radians.
+     *
+     * In `float`, at most 9.5e-8 from the true value for every angle up to about 6,400 in size, on every target.
+     * Larger angles lose accuracy, and angles of 2^22 · π/2 or more are not reduced.
+     *
+     * In `double`, the largest error found is 0.84 ulp, where glibc's is within 0.52. A lane of 2^20 or more in size,
+     * or infinite, takes the C library's `sin` and `cos` for every lane of the call.
      *
      * Returns:
      * - `Self`: each lane's sine.
      *
      * Cost:
-     * A reduction by π/2 and one packed polynomial for the sine and the cosine together, Cephes' of degree 7 and 8.
-     * On a `Vec4f`, four angles a call, `sincos` takes 0.95 ns an angle at `-O2` on x86-64 and 0.49 ns with AVX2, and
-     * `sin` or `cos` alone 0.83 to 0.97 times that. A `Vec3f` call costs what a `Vec4f` call does. A `Vec2f` call, on a
-     * kernel of half the width, costs about 0.8 of it at `-O2` and 0.9 with AVX2 for `sincos`, and 0.86 to 0.97 of it
-     * for `sin` or `cos` alone.
+     * In `float`, a reduction by π/2 and one packed polynomial for the sine and the cosine together, Cephes' of degree
+     * 7 and 8: on a `Vec4f`, four angles a call, `sincos` takes 0.95 ns an angle at `-O2` on x86-64 and 0.49 ns with
+     * AVX2, and `sin` or `cos` alone 0.83 to 0.97 times that; a `Vec3f` call costs what a `Vec4f` call does; a `Vec2f`
+     * call, on a kernel of half the width, costs about 0.8 of it at `-O2` and 0.9 with AVX2 for `sincos`, and 0.86 to
+     * 0.97 of it for `sin` or `cos` alone. In `double`, a reduction by π/2 in three parts and fdlibm's degree-13
+     * polynomial for up to four lanes, with the cosine's degree-14 one: at most `sincos`'s 3.0 ns a lane at `-O2` on
+     * x86-64, 1.6 ns with AVX2; past 2^20, what the C library's `sin` and `cos` cost for each lane.
      */
     Self sin() const;
 
@@ -506,18 +524,23 @@ trait FloatVector {
     (Self, Self) sincos() const;
 
     /**
-     * The sine of each lane, estimated by Cephes' degree-7 sine and a degree-6 cosine polynomial: at most 1.51e-7 from
-     * the true value for `sin`'s angles.
+     * The sine of each lane, estimated by Cephes' degree-7 sine and a degree-6 cosine polynomial.
+     *
+     * In `float`, at most 1.51e-7 from the true value for `sin`'s angles.
+     *
+     * In `double`, by the `float` polynomials in `double` lanes: at most 6.8e-8 from the true value for angles up to
+     * 10^6 in size, and within 1e-7 up to 2^27.
      *
      * Returns:
      * - `Self`: each lane's sine.
      *
      * Cost:
-     * `sin`'s reduction and one packed polynomial for the sine and the cosine, of degree 7 and 6. On a `Vec4f`, four
-     * angles a call, `sincos_fast` takes 0.83 ns an angle at `-O2` on x86-64 and 0.43 ns with AVX2, and `sin_fast` or
-     * `cos_fast` alone 0.8 to 1 times that. A `Vec3f` call costs what a `Vec4f` call does. A `Vec2f` call, on a kernel
-     * of half the width, costs about 0.8 of it at `-O2` and 0.95 with AVX2 for `sincos_fast`, and 0.9 to 0.97 of it
-     * for `sin_fast` or `cos_fast` alone.
+     * In `float`, `sin`'s reduction and one packed polynomial for the sine and the cosine, of degree 7 and 6: on a
+     * `Vec4f`, four angles a call, `sincos_fast` takes 0.83 ns an angle at `-O2` on x86-64 and 0.43 ns with AVX2, and
+     * `sin_fast` or `cos_fast` alone 0.8 to 1 times that; a `Vec3f` call costs what a `Vec4f` call does; a `Vec2f`
+     * call, on a kernel of half the width, costs about 0.8 of it at `-O2` and 0.95 with AVX2 for `sincos_fast`, and 0.9
+     * to 0.97 of it for `sin_fast` or `cos_fast` alone. In `double`, a reduction by π/2 and a degree-7 polynomial,
+     * with the cosine's degree-6 one: at most `sincos_fast`'s 1.4 ns a lane at `-O2` on x86-64, 0.56 ns with AVX2.
      */
     Self sin_fast() const;
 
@@ -545,7 +568,7 @@ trait FloatVector {
     (Self, Self) sincos_fast() const;
 }
 
-impl FloatVector for Vec2f {
+impl Vector<float> for Vec2f {
     inline float dot(Vec2f other) const {
         Vec2f p = *self * other;
 
@@ -641,7 +664,7 @@ impl FloatVector for Vec2f {
     }
 }
 
-impl FloatVector for Vec3f {
+impl Vector<float> for Vec3f {
     inline float dot(Vec3f other) const {
         Vec3f p = *self * other;
 
@@ -743,7 +766,7 @@ impl FloatVector for Vec3f {
     }
 }
 
-impl FloatVector for Vec4f {
+impl Vector<float> for Vec4f {
     inline float dot(Vec4f other) const {
         Vec4f p = *self * other;
 
@@ -957,22 +980,28 @@ impl Vec3f {
 }
 
 /**
- * What every square matrix of floats has, for `Mat2f`, `Mat3f` and `Mat4f`: the transpose, the determinant and the
- * inverse. A program calls its functions as methods, `m.inverse()`, or through a generic bounded by it.
+ * What every square matrix of `float` or `double` elements has, for `Mat2f`, `Mat3f` and `Mat4f`, which implement
+ * `Matrix<float>`, and `Mat2d`, `Mat3d` and `Mat4d`, which implement `Matrix<double>`: the transpose, the determinant
+ * and the inverse. A program calls its functions as methods, `m.inverse()`, or through a generic bounded by it.
  *
  * Example:
  * ```cove
  * import std::math;
  *
  * // Whether a matrix of any square shape has an inverse worth taking.
- * bool invertible<T: math::FloatMatrix>(const T *m) {
+ * bool invertible<T: math::Matrix<float>>(const T *m) {
  *     float d = m.determinant();
  *
  *     return d > 1e-6f || d < -1e-6f;    // 1e-6: a tolerance for matrices of elements near 1
  * }
+ *
+ * // A call reads `T` from the impl of the matrix's type: `float` for a `Mat2f`, `double` for a `Mat3d`.
+ * T determinant_of<X: math::Matrix<T>, T>(const X *m) {
+ *     return m.determinant();
+ * }
  * ```
  */
-trait FloatMatrix {
+trait Matrix<T> {
     /**
      * The transpose: column `c` of the result is row `c` of this matrix.
      *
@@ -988,13 +1017,14 @@ trait FloatMatrix {
      * The determinant.
      *
      * Returns:
-     * - `float`: the determinant; 0 for a singular matrix, up to rounding.
+     * - `T`: the determinant; 0 for a singular matrix, up to rounding.
      *
      * Cost:
-     * Two multiplies and a subtraction for 2×2, a cross and a dot product for 3×3, and for 4×4 eight vector
-     * multiplies, ten shuffles and a sum of lanes.
+     * Two multiplies and a subtraction for 2×2, a cross and a dot product for 3×3; for 4×4, in `float`, eight vector
+     * multiplies, ten shuffles and a sum of lanes, and in `double`, ten multiplies of four and two lanes, six shuffles
+     * and a sum of lanes.
      */
-    float determinant() const;
+    T determinant() const;
 
     /**
      * The inverse: exact for a well-conditioned matrix. The 4×4 inverse works by 2×2 blocks, less stable than LU
@@ -1009,7 +1039,7 @@ trait FloatMatrix {
     Self inverse() const;
 }
 
-impl FloatMatrix for Mat2f {
+impl Matrix<float> for Mat2f {
     inline Mat2f transpose() const {
         Mat2f m = *self;
 
@@ -1029,7 +1059,7 @@ impl FloatMatrix for Mat2f {
     }
 }
 
-impl FloatMatrix for Mat3f {
+impl Matrix<float> for Mat3f {
     inline Mat3f transpose() const {
         // A 4×4 transpose by shuffles, with zeros for the fourth column; the fourth row is dropped.
         Mat3f m = *self;
@@ -1060,7 +1090,7 @@ impl FloatMatrix for Mat3f {
     }
 }
 
-impl FloatMatrix for Mat4f {
+impl Matrix<float> for Mat4f {
     inline Mat4f transpose() const {
         // _MM_TRANSPOSE4_PS's shape: interleave pairs of columns, then their halves.
         Mat4f m = *self;
@@ -2245,292 +2275,7 @@ inline (Vec4d, Vec4d) _sincos_fast_d(Vec4d angles) {
     return (Vec4d)(s ^ sine_sign), (Vec4d)(c ^ cosine_sign);
 }
 
-/**
- * What every vector of doubles has, for `Vec2d`, `Vec3d` and `Vec4d`: products, lengths, interpolation, and lane-wise
- * rounding, square roots and trigonometry, as `FloatVector` has for floats. A program calls its functions as
- * methods, `v.dot(w)`, or through a generic bounded by it. Its accurate functions keep their stated error on every
- * target, their last bits differing where the C compiler fuses a multiply and an add, as with FMA; the `_fast` ones
- * trade accuracy for speed.
- *
- * Example:
- * ```cove
- * import std::math;
- *
- * // The longer of two vectors of one shape.
- * T longer<T: math::DoubleVector>(T a, T b) {
- *     return a.length_squared() >= b.length_squared() ? a : b;
- * }
- * ```
- */
-trait DoubleVector {
-    /**
-     * The dot product: the lanes' products, summed in lane order.
-     *
-     * Parameters:
-     * - `other`: the other vector.
-     *
-     * Returns:
-     * - `double`: the sum of the lanes' products.
-     *
-     * Cost:
-     * A multiply of each lane and one add less than the lanes.
-     */
-    double dot(Self other) const;
-
-    /**
-     * The Euclidean length.
-     *
-     * Returns:
-     * - `double`: the square root of the dot product with itself.
-     *
-     * Cost:
-     * A dot product and a square root.
-     */
-    double length() const;
-
-    /**
-     * The squared length, which compares as the length does without the square root.
-     *
-     * Returns:
-     * - `double`: the dot product with itself.
-     *
-     * Cost:
-     * A dot product.
-     */
-    double length_squared() const;
-
-    /**
-     * The distance to another point.
-     *
-     * Parameters:
-     * - `other`: the other point.
-     *
-     * Returns:
-     * - `double`: the length of the difference.
-     *
-     * Cost:
-     * A subtraction of each lane, a dot product and a square root.
-     */
-    double distance(Self other) const;
-
-    /**
-     * The vector of length 1 in this one's direction: each lane divided by the length, within 2.5 ulp of the exact
-     * quotient for two lanes, 3 for three and 3.5 for four, for a squared length from 1e-290 to 1.7e308.
-     *
-     * Returns:
-     * - `Self`: this vector over its length; every lane NaN for a zero vector, which nothing traps.
-     *
-     * Cost:
-     * A dot product, a square root and a division of each lane.
-     */
-    Self normalize() const;
-
-    /**
-     * `normalize` estimated: each lane times the processor's reciprocal square root estimate of the squared length,
-     * refined to `double` precision, within 3.1 ulp of the exact quotient for two lanes, 3.6 for three and 4.1 for four
-     * on x86-64 and AArch64, whose results differ, for `normalize`'s range of squared lengths. Elsewhere each lane is
-     * multiplied by `1 / sqrt` of the squared length, a rounding or two from `normalize`. On x86-64 the estimate is
-     * float's, so the squared length must lie in float's normal range, about 1.2e-38 to 3.4e38; outside it the lanes
-     * come out 0, infinite or NaN.
-     *
-     * Returns:
-     * - `Self`: about this vector over its length; infinite or NaN lanes for a zero vector.
-     *
-     * Cost:
-     * A dot product, a reciprocal square root estimate, its refinement (eight multiplies and five adds on x86-64, three
-     * Newton–Raphson steps on AArch64) and a multiply of each lane, on `double` lanes, twice the registers of the
-     * `float` form without AVX.
-     */
-    Self normalize_fast() const;
-
-    /**
-     * Linear interpolation, GLSL's `mix`: exact at `t` 0 and 1.
-     *
-     * Parameters:
-     * - `other`: the value at `t` 1.
-     * - `t`: the weight of `other`; outside 0 to 1 it extrapolates.
-     *
-     * Returns:
-     * - `Self`: `self * (1 - t) + other * t`.
-     *
-     * Cost:
-     * A subtraction, two multiplies and an add of each lane.
-     */
-    Self lerp(Self other, double t) const;
-
-    /**
-     * The lesser of two values in each lane.
-     *
-     * Parameters:
-     * - `other`: the other vector.
-     *
-     * Returns:
-     * - `Self`: each lane's minimum; a NaN lane gives the other lane.
-     *
-     * Cost:
-     * One vector minimum.
-     */
-    Self min(Self other) const;
-
-    /**
-     * The greater of two values in each lane.
-     *
-     * Parameters:
-     * - `other`: the other vector.
-     *
-     * Returns:
-     * - `Self`: each lane's maximum; a NaN lane gives the other lane.
-     *
-     * Cost:
-     * One vector maximum.
-     */
-    Self max(Self other) const;
-
-    /**
-     * Each lane held between two bounds.
-     *
-     * Parameters:
-     * - `low`: each lane's lower bound.
-     * - `high`: each lane's upper bound, not below `low`.
-     *
-     * Returns:
-     * - `Self`: `self.max(low).min(high)`.
-     *
-     * Cost:
-     * A vector maximum and a vector minimum.
-     */
-    Self clamp(Self low, Self high) const;
-
-    /**
-     * The absolute value of each lane.
-     *
-     * Returns:
-     * - `Self`: each lane with its sign cleared.
-     *
-     * Cost:
-     * One bitwise AND.
-     */
-    Self abs() const;
-
-    /**
-     * The square root of each lane.
-     *
-     * Returns:
-     * - `Self`: each lane's square root, correctly rounded; NaN for a negative lane.
-     *
-     * Cost:
-     * One vector square root, with no `errno` path.
-     */
-    Self sqrt() const;
-
-    /**
-     * Each lane rounded down.
-     *
-     * Returns:
-     * - `Self`: the greatest integer not above each lane.
-     *
-     * Cost:
-     * One vector rounding with SSE4.1 or Neon, a few operations without.
-     */
-    Self floor() const;
-
-    /**
-     * Each lane rounded up.
-     *
-     * Returns:
-     * - `Self`: the least integer not below each lane.
-     *
-     * Cost:
-     * One vector rounding with SSE4.1 or Neon, a few operations without.
-     */
-    Self ceil() const;
-
-    /**
-     * Each lane rounded to the nearest integer, halves away from zero, as C's `round`.
-     *
-     * Returns:
-     * - `Self`: each lane rounded.
-     *
-     * Cost:
-     * A few vector operations.
-     */
-    Self round() const;
-
-    /**
-     * The sine of each lane, in radians; the largest error found is 0.84 ulp, where glibc's is within 0.52. A lane of
-     * 2^20 or more in size, or infinite, takes the C library's `sin` and `cos` for every lane of the call.
-     *
-     * Returns:
-     * - `Self`: each lane's sine.
-     *
-     * Cost:
-     * A reduction by π/2 in three parts and fdlibm's degree-13 polynomial for up to four lanes, with the cosine's
-     * degree-14 one: at most `sincos`'s 3.0 ns a lane at `-O2` on x86-64, 1.6 ns with AVX2. Past 2^20, what the C
-     * library's `sin` and `cos` cost for each lane.
-     */
-    Self sin() const;
-
-    /**
-     * The cosine of each lane, in radians, with `sin`'s error.
-     *
-     * Returns:
-     * - `Self`: each lane's cosine.
-     *
-     * Cost:
-     * As `sin`'s.
-     */
-    Self cos() const;
-
-    /**
-     * The sine and the cosine of each lane, from one evaluation, equal to `sin` and `cos`.
-     *
-     * Returns:
-     * - `Self`: each lane's sine.
-     * - `Self`: each lane's cosine.
-     *
-     * Cost:
-     * As `sin`'s.
-     */
-    (Self, Self) sincos() const;
-
-    /**
-     * The sine of each lane, estimated by the `float` fast polynomials in `double` lanes: at most 6.8e-8 from the true
-     * value for angles up to 10^6 in size, and within 1e-7 up to 2^27.
-     *
-     * Returns:
-     * - `Self`: each lane's sine.
-     *
-     * Cost:
-     * A reduction by π/2 and a degree-7 polynomial, with the cosine's degree-6 one: at most `sincos_fast`'s 1.4 ns a
-     * lane at `-O2` on x86-64, 0.56 ns with AVX2.
-     */
-    Self sin_fast() const;
-
-    /**
-     * The cosine of each lane, estimated by the `float` fast polynomials in `double` lanes, with `sin_fast`'s error.
-     *
-     * Returns:
-     * - `Self`: each lane's cosine.
-     *
-     * Cost:
-     * As `sin_fast`'s.
-     */
-    Self cos_fast() const;
-
-    /**
-     * The estimated sine and cosine of each lane, from one evaluation, equal to `sin_fast` and `cos_fast`.
-     *
-     * Returns:
-     * - `Self`: each lane's sine.
-     * - `Self`: each lane's cosine.
-     *
-     * Cost:
-     * As `sin_fast`'s.
-     */
-    (Self, Self) sincos_fast() const;
-}
-
-impl DoubleVector for Vec2d {
+impl Vector<double> for Vec2d {
     inline double dot(Vec2d other) const {
         Vec2d p = *self * other;
 
@@ -2630,7 +2375,7 @@ impl DoubleVector for Vec2d {
     }
 }
 
-impl DoubleVector for Vec3d {
+impl Vector<double> for Vec3d {
     inline double dot(Vec3d other) const {
         Vec3d p = *self * other;
 
@@ -2734,7 +2479,7 @@ impl DoubleVector for Vec3d {
     }
 }
 
-impl DoubleVector for Vec4d {
+impl Vector<double> for Vec4d {
     inline double dot(Vec4d other) const {
         Vec4d p = *self * other;
 
@@ -2947,60 +2692,7 @@ impl Vec3d {
     }
 }
 
-/**
- * What every square matrix of doubles has, for `Mat2d`, `Mat3d` and `Mat4d`: the transpose, the determinant and the
- * inverse. A program calls its functions as methods, `m.inverse()`, or through a generic bounded by it.
- *
- * Example:
- * ```cove
- * import std::math;
- *
- * // Whether a matrix of any square shape has an inverse worth taking.
- * bool invertible<T: math::DoubleMatrix>(const T *m) {
- *     double d = m.determinant();
- *
- *     return d > 1e-6 || d < -1e-6;    // 1e-6: a tolerance for matrices of elements near 1
- * }
- * ```
- */
-trait DoubleMatrix {
-    /**
-     * The transpose: column `c` of the result is row `c` of this matrix.
-     *
-     * Returns:
-     * - `Self`: the transpose.
-     *
-     * Cost:
-     * Shuffles only: eight for a 4×4 matrix.
-     */
-    Self transpose() const;
-
-    /**
-     * The determinant.
-     *
-     * Returns:
-     * - `double`: the determinant; 0 for a singular matrix, up to rounding.
-     *
-     * Cost:
-     * Two multiplies and a subtraction for 2×2, a cross and a dot product for 3×3, and for 4×4 ten multiplies of
-     * four and two lanes, six shuffles and a sum of lanes.
-     */
-    double determinant() const;
-
-    /**
-     * The inverse: exact for a well-conditioned matrix. The 4×4 inverse works by 2×2 blocks, less stable than LU
-     * decomposition with pivoting on a nearly singular matrix, which needs a numerical library.
-     *
-     * Returns:
-     * - `Self`: the inverse; infinities or NaNs for a singular matrix, which nothing traps.
-     *
-     * Cost:
-     * A determinant's work and one division; for 4×4, about 30 vector multiplies or multiply-adds and 20 shuffles.
-     */
-    Self inverse() const;
-}
-
-impl DoubleMatrix for Mat2d {
+impl Matrix<double> for Mat2d {
     inline Mat2d transpose() const {
         Mat2d m = *self;
 
@@ -3020,7 +2712,7 @@ impl DoubleMatrix for Mat2d {
     }
 }
 
-impl DoubleMatrix for Mat3d {
+impl Matrix<double> for Mat3d {
     inline Mat3d transpose() const {
         // A 4×4 transpose by shuffles, with zeros for the fourth column; the fourth row is dropped.
         Mat3d m = *self;
@@ -3052,7 +2744,7 @@ impl DoubleMatrix for Mat3d {
     }
 }
 
-impl DoubleMatrix for Mat4d {
+impl Matrix<double> for Mat4d {
     inline Mat4d transpose() const {
         // _MM_TRANSPOSE4_PS's shape: interleave pairs of columns, then their halves.
         Mat4d m = *self;
@@ -3294,7 +2986,7 @@ impl Mat4d {
      * - `Mat4d`: the rotation, its last row and column those of the identity.
      *
      * Cost:
-     * One sine and cosine evaluation, as `DoubleVector`'s `sincos`, and about 12 vector operations.
+     * One sine and cosine evaluation, as `Vector<double>`'s `sincos`, and about 12 vector operations.
      */
     static inline Mat4d rotation(Vec3d axis, double angle) {
         assert(__builtin_elementwise_abs(axis.dot(axis) - 1) <= UNIT_TOLERANCE);
@@ -3781,7 +3473,7 @@ impl Quatd {
      * - `Quatd`: `(axis sin(angle / 2), cos(angle / 2))`.
      *
      * Cost:
-     * One sine and cosine evaluation, as `DoubleVector`'s `sincos`, and a multiply.
+     * One sine and cosine evaluation, as `Vector<double>`'s `sincos`, and a multiply.
      */
     static inline Quatd from_axis_angle(Vec3d axis, double angle) {
         assert(__builtin_elementwise_abs(axis.dot(axis) - 1) <= UNIT_TOLERANCE);
@@ -3911,7 +3603,7 @@ impl Quatd {
      *
      * Cost:
      * A dot product, C's `acos`, whose cost the C library decides, a square root and a division, one sine evaluation
-     * for two angles, as `DoubleVector`'s `sin`, and two multiply-adds of `Vec4d`.
+     * for two angles, as `Vector<double>`'s `sin`, and two multiply-adds of `Vec4d`.
      */
     inline Quatd slerp(Quatd other, double t) const {
         Vec4d b = other.v;
