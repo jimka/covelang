@@ -146,13 +146,18 @@ clean:
 # `make test FAILURES=now` prints a failing check's output under its line instead of at the end.
 # `make test` takes a check's pass from its earlier runs while nothing the check reads has changed, kept in
 # TEST_CACHE; `make test FRESH=1` runs every check, and `make test-checked` keeps no cache.
+# `make test` runs std's tests in debug, release, release with asserts and under UBSan only, leaving out its target
+# runs (wider instruction sets, COVE_STD_NO_RUNTIME_SIMD, other architectures) unless ONLY names them;
+# `make test-checked` runs them all.
 test: TEST_PROFILE := release
 test-checked: TEST_PROFILE := debug_checked
 test: override TEST_CACHE := $(abspath $(ROOT_BUILDDIR)/release/test-results)
 test-checked: override TEST_CACHE :=
+test: override STD_TARGETS := 0
+test-checked: override STD_TARGETS := 1
 test test-checked:
 	$(Q)$(MAKE) --no-print-directory PROFILE=$(TEST_PROFILE) $(ROOT_BUILDDIR)/$(TEST_PROFILE)/cove
-	$(Q)TEST_CACHE=$(TEST_CACHE) MKDOCS=$(if $(wildcard $(DOCS_STAMP)),$(abspath $(DOCS_VENV)/bin/mkdocs)) \
+	$(Q)STD_TARGETS=$(STD_TARGETS) TEST_CACHE=$(TEST_CACHE) MKDOCS=$(if $(wildcard $(DOCS_STAMP)),$(abspath $(DOCS_VENV)/bin/mkdocs)) \
 		PKG_CONFIG_PATH=$(if $(wildcard $(SIMDUTF_STAMP)),$(SIMDUTF_PREFIX)/lib/pkgconfig$${PKG_CONFIG_PATH:+:$$PKG_CONFIG_PATH},$$PKG_CONFIG_PATH) \
 		./tests/run.sh $(ROOT_BUILDDIR)/$(TEST_PROFILE)/cove
 

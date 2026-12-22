@@ -26,7 +26,9 @@
 #                 asserts), other than the host's architecture, in copies built with --target=<triple> and run under
 #                 QEMU's user mode, a SKIP line for each run instead, with the tool's first line, when the C compiler
 #                 cannot build an empty program for the target or the machine cannot run it; a passing run's line ends
-#                 with how many tests it ran
+#                 with how many tests it ran. The runs with wider instruction sets, with COVE_STD_NO_RUNTIME_SIMD and
+#                 for other architectures are std's target runs: with STD_TARGETS=0, as `make test` sets it, they
+#                 start only where ONLY is given, and the first and last lines say they were left out.
 #   std/counts    once every check has ended, every std run that passed must have run as many tests as std debug, as
 #                 their lines say, a SKIP line instead when std debug did not pass or was not selected
 #   tests/simdutf/  std::text::simdutf's tests; cove test in debug and release, a SKIP line instead when cove reports
@@ -49,8 +51,9 @@
 #   README.md, docs/*.md, docs/*/*.md  every fence names its language, and each whole-file ```cove block compiles
 #   mkdocs.yml   with MKDOCS set, `mkdocs build --strict` must succeed (make test sets it once `make docs` has run)
 #
-# `make test` runs this on the release cove, `make test-checked` on the debug_checked one. Each check runs in a
-# background shell with a directory of its own, $work, and starts once its class's expected peak of memory fits: the
+# `make test` runs this on the release cove, `make test-checked` on the debug_checked one; `make test` sets
+# STD_TARGETS=0 and `make test-checked` STD_TARGETS=1, the default. Each check runs in a background shell with a
+# directory of its own, $work, and starts once its class's expected peak of memory fits: the
 # peaks of the checks running and its own within the memory free at the start less a reserve, and its own within the
 # memory free now less the reserve (mem_headroom: MemAvailable, and under WSL MemFree too); with no check running, it
 # starts anyway. JOBS, by default half the CPUs plus one,
@@ -131,13 +134,28 @@ fi
 
 JOBS=$((10#$JOBS))
 
+# 1, the default, starts every std run; 0, as `make test` sets it, leaves out std's target runs, those that only change
+# which target files and #if branches std compiles, unless ONLY is given (start_std_runs).
+STD_TARGETS=${STD_TARGETS:-1}
+
+if [ "$STD_TARGETS" != 0 ] && [ "$STD_TARGETS" != 1 ]; then
+    echo "tests/run.sh: STD_TARGETS must be 0 or 1, not '$STD_TARGETS'" >&2
+    exit 2
+fi
+
+targets_left_out=0    # 1 when std's target runs are not started: STD_TARGETS=0 and no ONLY
+((STD_TARGETS)) || [ -n "${ONLY:-}" ] || targets_left_out=1
+left_out_runs=0       # how many target runs were left out, for the last line
+std_set=""            # what the first line says of std's runs
+((targets_left_out)) && std_set="; std's target runs left out (STD_TARGETS=0; ONLY='std*' runs them)"
+
 if ((memory_budget < PEAK_MB[light])); then
     admission="one check at a time: $memory_budget MB ($memory_basis) is less than a light check's peak"
 else
     admission="up to $JOBS checks at once, within $memory_budget MB ($memory_basis)"
 fi
 
-echo "tests/run.sh: $COVE, $kind; $admission"
+echo "tests/run.sh: $COVE, $kind$std_set; $admission"
 
 # Where a failing check's output goes: at the end, in a Failures section before the totals, or now, under its line.
 FAILURES=${FAILURES:-end}
@@ -194,11 +212,11 @@ export XDG_CACHE_HOME="$TMP/cache"
 # clang, libclang, the C library, QEMU, Python and the other packages; the listings of PATH's and PKG_CONFIG_PATH's
 # directories and of stamped_trees' files stand for what is installed outside dpkg. The environment counts whole but
 # for VOLATILE, the variables that differ between runs and sessions and change no result: make's own, this script's
-# options, the shell's, the terminal's and the agents' session variables, and ASAN_OPTIONS, which only a sanitized
-# cove reads, never the release one of `make test`, which keeps the cache. PATH counts by its directories' listings,
-# in its order, which decide what tools a check finds, not by its text, which names each Claude Code session's own
-# directory of an rm wrapper, so that two sessions in one checkout share the cache.
-VOLATILE='^(_|PATH|PWD|OLDPWD|SHLVL|MAKEFLAGS|MFLAGS|MAKELEVEL|MAKE_TERMOUT|MAKE_TERMERR|JOBS|ONLY|FAILURES|FRESH|TEST_CACHE|CACHE_AUDIT|XDG_CACHE_HOME|ASAN_OPTIONS|TERM|COLORTERM|LS_COLORS|DISPLAY|PULSE_SERVER|XDG_RUNTIME_DIR|WSL_INTEROP|AI_AGENT|DBUS_[A-Z_]*|SSH_[A-Z_]*|VSCODE_[A-Z_]*|CLAUDE[A-Z_]*)='
+# options, which std runs start among them, the shell's, the terminal's and the agents' session variables, and
+# ASAN_OPTIONS, which only a sanitized cove reads, never the release one of `make test`, which keeps the cache. PATH
+# counts by its directories' listings, in its order, which decide what tools a check finds, not by its text, which
+# names each Claude Code session's own directory of an rm wrapper, so that two sessions in one checkout share the cache.
+VOLATILE='^(_|PATH|PWD|OLDPWD|SHLVL|MAKEFLAGS|MFLAGS|MAKELEVEL|MAKE_TERMOUT|MAKE_TERMERR|JOBS|ONLY|FAILURES|FRESH|STD_TARGETS|TEST_CACHE|CACHE_AUDIT|XDG_CACHE_HOME|ASAN_OPTIONS|TERM|COLORTERM|LS_COLORS|DISPLAY|PULSE_SERVER|XDG_RUNTIME_DIR|WSL_INTEROP|AI_AGENT|DBUS_[A-Z_]*|SSH_[A-Z_]*|VSCODE_[A-Z_]*|CLAUDE[A-Z_]*)='
 
 # Prints the trees whose every file the run stamp lists with its size and time: /usr/local, the docs venv, and the
 # header and library directories that each package of a PKG_CONFIG_PATH directory names, such as `make simdutf`'s.
@@ -979,6 +997,7 @@ print_summary() {
     printf '%d passed, %d failed, %d skipped in %s' "$pass" "$fail" "$skip" "$(format_time $(($(clock) - run_start)))"
     ((cached > 0)) && printf '; %d passes taken from earlier runs (FRESH=1 runs every check)' "$cached"
     printf '%s' "$cache_note"
+    ((left_out_runs > 0)) && printf "; std's %d target runs left out (STD_TARGETS=0)" "$left_out_runs"
     if [ -n "${ONLY:-}" ]; then
         printf '; ONLY selected %d of %d checks' "$started" "$considered"
     fi
@@ -1033,18 +1052,19 @@ trap finish EXIT
 # with the asserts that release leaves out.
 std_runs=("std||" "std||--release" "std||--release --cflag -UNDEBUG" "std-ubsan||")
 
-# Then as release with asserts once per wider instruction set level the host has, so the #ifdef branches of std's
-# target files run (.agents/ssot/simd-in-std.md), judged like the -UNDEBUG run. Each entry is the /proc/cpuinfo flags
-# it needs, a bar, and the C flags. The flags needed are every feature the C flags let the compiler use: on x86-64,
-# the x86-64-v2 level's (the SSSE3 branches) and the x86-64-v3 level's (the AVX2 ones) as the psABI lists them, in
-# /proc/cpuinfo's names (pni is SSE3, abm LZCNT), and PCLMULQDQ; and x86-64-v4's AVX-512 features with VPCLMULQDQ,
-# which make CRC-32's fold_kind the constant 512-bit fold, and VPOPCNTDQ, which makes the bit set's popcount kernel
-# the constant vpopcntq one. CRC-32's and the popcount's tests run every kernel the processor has whatever the flags,
-# so the SKIP line of that entry, which prints "this processor lacks <features>" like the others, tells the
-# developer that CRC-32's 512-bit fold and the popcount's vpopcntq kernel went untested on this processor. The last
-# two entries define COVE_STD_NO_RUNTIME_SIMD, so that the choices std makes with run-time selection off run too:
-# with no flags, the portable code and SSE2 everywhere; with x86-64-v2 and PCLMULQDQ, the SSSE3 UTF-8 kernel and the
-# 128-bit fold as constants. An empty needs list checks nothing.
+# Then std's target runs, which STD_TARGETS=0 leaves out unless ONLY is given (start_std_runs): first as release with
+# asserts once per wider instruction set level the host has, so the #ifdef branches of std's target files run
+# (.agents/ssot/simd-in-std.md), judged like the -UNDEBUG run. Each entry is the /proc/cpuinfo flags it needs, a bar,
+# and the C flags. The flags needed are every feature the C flags let the compiler use: on x86-64, the x86-64-v2 level's
+# (the SSSE3 branches) and the x86-64-v3 level's (the AVX2 ones) as the psABI lists them, in /proc/cpuinfo's names (pni
+# is SSE3, abm LZCNT), and PCLMULQDQ; and x86-64-v4's AVX-512 features with VPCLMULQDQ, which make CRC-32's fold_kind
+# the constant 512-bit fold, and VPOPCNTDQ, which makes the bit set's popcount kernel the constant vpopcntq one.
+# CRC-32's and the popcount's tests run every kernel the processor has whatever the flags, so the SKIP line of that
+# entry, which prints "this processor lacks <features>" like the others, tells the developer that CRC-32's 512-bit fold
+# and the popcount's vpopcntq kernel went untested on this processor. The last two entries define
+# COVE_STD_NO_RUNTIME_SIMD, so that the choices std makes with run-time selection off run too: with no flags, the
+# portable code and SSE2 everywhere; with x86-64-v2 and PCLMULQDQ, the SSSE3 UTF-8 kernel and the 128-bit fold as
+# constants. An empty needs list checks nothing.
 wide=()
 crc="-march=armv8-a+crc"    # AArch64's CRC32 instructions, in the native run here and the cross run below
 v2="cx16 lahf_lm popcnt pni sse4_1 sse4_2 ssse3"
@@ -1059,15 +1079,16 @@ case "$(uname -m)" in
     aarch64) wide=("crc32|$crc") ;;
 esac
 
+target_runs=()
 for entry in "${wide[@]}"; do
     # The flags are unquoted on purpose: each gets its own --cflag.
-    std_runs+=("std|${entry%%|*}|--release --cflag -UNDEBUG$(printf ' --cflag %s' ${entry#*|})")
+    target_runs+=("std|${entry%%|*}|--release --cflag -UNDEBUG$(printf ' --cflag %s' ${entry#*|})")
 done
 
 # Then on the other 64-bit architectures std supports, AArch64 with its target files and RISC-V 64 with the portable
-# code, each in a copy built for the target and run under QEMU (check_std_run), started last. Each entry is a triple, a
-# bar, and the flags of its wider run, if any ($crc, as natively above). The host's own architecture is left out, as
-# the runs above test it.
+# code, each in a copy built for the target and run under QEMU (check_std_run), started last, also target runs. Each
+# entry is a triple, a bar, and the flags of its wider run, if any ($crc, as natively above). The host's own
+# architecture is left out, as the runs above test it.
 cross=("aarch64-linux-gnu|$crc" "riscv64-linux-gnu|")
 cross_runs=()
 
@@ -1083,9 +1104,16 @@ done
 # The inputs of every std run and of fmt/std: std's tests and all of lib/, as a test may import any module.
 STD_INPUTS="tests/std/cove.project tests/std/source lib"
 
-# Starts a std run for each argument, <copy>|<needs>|<options>.
+# Starts a std run for each argument after the first, <copy>|<needs>|<options>. $1 is 1 when they are target runs,
+# which are left out, and counted for the last line, when targets_left_out is 1.
 start_std_runs() {
-    local entry copy needs options
+    local target=$1 entry copy needs options
+    shift
+
+    if ((target && targets_left_out)); then
+        left_out_runs=$((left_out_runs + $#))
+        return
+    fi
 
     for entry; do
         IFS='|' read -r copy needs options <<<"$entry"
@@ -1094,7 +1122,8 @@ start_std_runs() {
     done
 }
 
-start_std_runs "${std_runs[@]}"
+start_std_runs 0 "${std_runs[@]}"
+start_std_runs 1 "${target_runs[@]}"
 
 # The inputs of the API reference's checks: gen_api.py reads lib/'s doc comments and looks up the guide pages in docs/.
 API_INPUTS="lib tools/docs docs"
@@ -1152,7 +1181,7 @@ command -v python3 >/dev/null && start_check light tools "tests/profile tests/do
 [ -n "${MKDOCS:-}" ] && start_check light site "mkdocs.yml README.md docs tools/mkdocs" check_site
 # std's cross runs alone, once every other check has ended, one at a time (check_std_run says why).
 JOBS=1
-start_std_runs "${cross_runs[@]}"
+start_std_runs 1 "${cross_runs[@]}"
 
 # A typo in ONLY must not look like a passing run.
 if [ -n "${ONLY:-}" ] && ((started == 0)); then
