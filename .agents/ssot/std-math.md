@@ -1,8 +1,8 @@
 # std::math
 
 Linear algebra over the vector and matrix types in `float` and `double`: methods through `Vector<T>` and `Matrix<T>`,
-implemented as `Vector<float>`, `Vector<double>`, `Matrix<float>` and `Matrix<double>`, constructors as static
-functions of the matrix types, and the quaternions `Quatf` and `Quatd` (plan `std-math`).
+implemented once for both element types by family impls, constructors as static functions of the matrix types, and the
+quaternions `Quat<T>`, `Quatf` and `Quatd` (plans `std-math` and `math-one-body`).
 
 ## Decisions
 
@@ -130,9 +130,21 @@ Plan choices of plan `std-math` (2026-12-18), not the user's and open to change:
   `Vector<double>`) and `Matrix<T>` (on the square shapes), so a generic takes any of them; one trait for both element
   types since plan `traits-with-type-parameters` (2026-12-21), which merged the vector traits and the matrix traits of
   one element type each, their doc comments stating both texts where they differ, the `float` one first, each
-  introduced by "In `float`" and "In `double`"; `cross` in plain impls on `Vec3f` and `Vec3d`.
-- `double` is a per-type twin of every `float` declaration: Cove has no generics over a lane type, and the twins
-  compile to the same code a generic would.
+  introduced by "In `float`" and "In `double`"; `cross` in the family impl on `T<3>`.
+- Plan choices of plan `math-one-body` (2026-12-22), open to change: each function is written once, by one rule: the
+  `float` form re-typed (`float` to `T`, `Vec3f` to `T<3>` or `Self`, literals without `f`, a named `float` constant
+  as `(T)NAME`, a kernel call as the `Vector` function that wraps it) where it checks as generic code, the `double`
+  type hiding it where its algorithm, constants or order differ; else the `double` form, `float` hiding it; else a
+  reference body, the plainest correct form, that no copy uses, both types hiding it (`normalize_fast`, `T<4>`'s
+  `sincos` and `sincos_fast`, `conjugate`, `Quat<T>`'s `ops::Mul`). The measured per-type forms that stay: `Vec2f`'s
+  two-lane kernels, `Vec3d`'s `sincos` with lane 3 set to 0, `Vec4f`'s and `Vec4d`'s kernels, each type's `rsqrt`,
+  `Mat3d`'s inverse by three cross products, `Mat4f`'s inverse through `simd::inverse4f`, `Mat4d`'s determinant by
+  2×2 minors, `_cot_half`'s `double` fit and `inverse_rigid`'s 3×3 transpose in `Mat4d`, `Quatd`'s `slerp` and
+  `slerp_fast`, each quaternion type's sign-bit `conjugate` and `*`. The whole-array functions and `rotate_all` stay
+  per type, as they call per-type loops. `Quat<T>` is a generic struct with the typedefs `Quatf` and `Quatd`, and its
+  impls on one type name the typedef, `impl Quatf`; `_cot_half` is a static of `T<4,4>`; `std::math::simd` has one
+  generic `inverse4`, `inverse4f` its `float` wrapper; `T<4>`'s reference `sincos` calls C's `sin` and `cos` lane by
+  lane, since clang's elementwise sine has no text in the compiler's table of words.
 - Constructors are static functions of the matrix types' impls; matrices pass by address, as a method's receiver,
   vectors and quaternions by value.
 - Two-vector shuffles are `__builtin_shufflevector`, one-vector shuffles swizzles; a shuffle whose fourth lane a
@@ -187,6 +199,16 @@ Plan choices of plan `std-math` (2026-12-18), not the user's and open to change:
 ## Known gaps
 
 - AArch64 timing is not measured on hardware (decision 16); its correctness runs under QEMU in `make test`.
+- The whole-array functions and `rotate_all` are not available in generic code, only on the concrete types;
+  `translate_all` and `scale_all`, written once for `T<3>`, are static and take their lane type from a typedef of
+  `float<3>` or `double<3>`, `Vec3f::scale_all`, or from `Self` in an impl.
+- Seven reference bodies are checked but never compiled to C, so only Cove's check tests them.
+- Equivalence of the one body (plan `math-one-body`, 2026-12-22): a probe of the 242 public functions and types,
+  compiled before and after at the default flags, `-march=x86-64-v3` and for AArch64, differs only in the line numbers
+  of 22 whole-array functions' abort calls and in `Mat4d::rotation` at x86-64-v3, the same instruction count with one
+  `vblendpd` replaced by a `vmovq`. User decision 2026-12-21: benchmarked, with no difference, so the generic body
+  stays; eight alternating rounds at x86-64-v3, `-O3`, only `lib/` swapped, took 1,024 rotations in a minimum of
+  9,619 ns and a median of 9,659 before, 9,620 and 9,683 after, and about 10,700 ns both at the default flags.
 - Some rows of `make bench-compare` stay below parity. Most come from the contenders' calls computed several at once,
   which a batch benchmark rewards and one call does not get, such as cglm's look-at and `Mat3` inverse, glm's
   determinants, `Mat3d` inverse and `Vec3` and `Vec3d` normalize, glam's look-at in `double` and `Quatd` product, and
