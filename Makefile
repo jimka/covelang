@@ -19,8 +19,9 @@ endif
 # core. More saved nothing on a clean build and 10% of `make lint` at twice its memory (2026-12-13, Ryzen 9 7900, 24
 # threads: a clean debug_checked build 12.9 s with 13 jobs and with 25; `make lint` 67 s and 2.5 GB more in use with
 # 13, 60 s and 5.1 GB with 25). A -j on the command line wins: make 4.3 applies it over this one, and a make that shows
-# it in MAKEFLAGS while reading this file skips this line.
-ifeq ($(filter -j%,$(MAKEFLAGS)),)
+# it in MAKEFLAGS while reading this file skips this line. A sub-make (MAKELEVEL above 0), which `make test` starts to
+# build its cove, shares its parent's jobs, as make 4.3 shows them in MAKEFLAGS only to recipes.
+ifeq ($(filter -j%,$(MAKEFLAGS))$(filter-out 0,$(MAKELEVEL)),)
     MAKEFLAGS += -j$(shell echo $$(( $$(nproc) / 2 + 1 )))
 endif
 
@@ -135,13 +136,19 @@ $(BUILDDIR)/%.o: %.cpp
 clean:
 	rm -rf $(ROOT_BUILDDIR)
 
-# Once `make simdutf` has run, pkg-config finds its build first, so tests/run.sh runs std::text::simdutf's tests.
-# `make test JOBS=n` runs n of tests/run.sh's checks at once (default: the CPU count, at most 4).
+# `make test` runs tests/run.sh on the release cove, `make test-checked` on the debug_checked cove, where an ASan or
+# UBSan report of cove fails a check; each builds its cove first, whatever PROFILE says. Once `make simdutf` has run,
+# pkg-config finds its build first, so tests/run.sh runs std::text::simdutf's tests.
+# `make test JOBS=n` runs at most n checks at once (default: half the CPUs plus one), as many as memory allows.
+# `make test ONLY='run/* project/test_query'` runs only the checks whose names match one of the patterns.
 # `make test FAILURES=now` prints a failing check's output under its line instead of at the end.
-test: $(TARGET)
+test: TEST_PROFILE := release
+test-checked: TEST_PROFILE := debug_checked
+test test-checked:
+	$(Q)$(MAKE) --no-print-directory PROFILE=$(TEST_PROFILE) $(ROOT_BUILDDIR)/$(TEST_PROFILE)/cove
 	$(Q)MKDOCS=$(if $(wildcard $(DOCS_STAMP)),$(abspath $(DOCS_VENV)/bin/mkdocs)) \
 		PKG_CONFIG_PATH=$(if $(wildcard $(SIMDUTF_STAMP)),$(SIMDUTF_PREFIX)/lib/pkgconfig$${PKG_CONFIG_PATH:+:$$PKG_CONFIG_PATH},$$PKG_CONFIG_PATH) \
-		./tests/run.sh $(TARGET)
+		./tests/run.sh $(ROOT_BUILDDIR)/$(TEST_PROFILE)/cove
 
 # Installs cove as $(PREFIX)/bin/cove, the profile converter as $(PREFIX)/bin/cove-perf2cpuprofile (docs/profiling.md),
 # the MCP server as $(PREFIX)/bin/cove-mcp (docs/build.md) and the standard library as $(PREFIX)/lib/cove, replacing an
@@ -256,4 +263,4 @@ $(GRAMMAR): src/lex/lexer.cpp tools/vscode/gen_grammar.py
 vscode: $(GRAMMAR)
 	python3 tools/vscode/package_vsix.py editors/vscode LICENSE $(ROOT_BUILDDIR)/cove.vsix
 
-.PHONY: clean test lint install docs docs-serve api-docs vscode simdutf bench-deps bench-compare
+.PHONY: clean test test-checked lint install docs docs-serve api-docs vscode simdutf bench-deps bench-compare

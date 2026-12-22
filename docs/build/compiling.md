@@ -112,8 +112,8 @@ of 10 seconds: `--timeout 60` gives each 60.
 The repository's `make test` runs std's tests this way, for AArch64 in debug, in release with asserts and with
 `-march=armv8-a+crc`, and for RISC-V 64 in debug and in release with asserts, leaving out the host's own architecture,
 which the native runs test, and gives each emulated test 60 seconds. Where the C compiler cannot build an empty program
-for a target, or the machine cannot run it, it prints a `SKIP std-<triple>` line with the first line of the tool's message
-instead.
+for a target, or the machine cannot run it, it prints a `SKIP` line for each of that target's runs with the first line of
+the tool's message instead.
 
 ## The compile commands
 
