@@ -15,9 +15,9 @@
 #include <filesystem>
 #include <map>
 #include <set>
+#include <spawn.h>
 #include <sstream>
 #include <string_view>
-#include <sys/resource.h>
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
@@ -66,17 +66,6 @@ int open_output(const std::string &path) {
     return fd;
 }
 
-/** In a forked child, point stdout at `output` and stderr at `errors`, or at `output` when `errors` is -1. */
-void redirect_output(int output, int errors) {
-    if (output >= 0) {
-        dup2(output, STDOUT_FILENO);
-    }
-
-    if (errors >= 0 || output >= 0) {
-        dup2(errors >= 0 ? errors : output, STDERR_FILENO);
-    }
-}
-
 /**
  * Report how a compile or link that ended with the nonzero wait status `status` ended, or for -1 that it could not
  * start and why (start_failure); returns false.
@@ -95,8 +84,9 @@ std::string find_on_path(const std::string &word) {
         return word;
     }
 
+    // Without PATH, glibc's execvp searches confstr(_CS_PATH)'s directories, "/bin:/usr/bin".
     const char *path = std::getenv("PATH");
-    std::string dirs = path != nullptr ? path : "";
+    std::string dirs = path != nullptr ? path : "/bin:/usr/bin";
 
     // An empty entry, a trailing one included, is the current directory, as execvp takes it.
     for (size_t start = 0; start <= dirs.size();) {
@@ -116,7 +106,7 @@ std::string find_on_path(const std::string &word) {
 
 /** Run `argv` as start_process does and wait for it: its wait status, or -1 if it could not be started. */
 int run_and_wait(const std::vector<std::string> &argv, const std::string &output, const std::string &errors) {
-    pid_t pid = start_process(argv, output, 0, errors);
+    pid_t pid = start_process(argv, output, errors);
     int status = 0;
 
     if (pid < 0 || waitpid(pid, &status, 0) < 0) {
@@ -342,45 +332,7 @@ std::string command_stamp(const CcCommand &cmd) {
            compiler_identity(cmd.cc);
 }
 
-/**
- * In a forked child, replace it with the program of `args` (c_argv). With a `time_limit`, set up as start_process
- * says: a pending alarm survives exec, so it ends the child even if cove dies, and the child writes no core file, so
- * an expected abort costs no dump. Returns only when execvp fails, with `errno` saying why.
- */
-void execute(const std::vector<char *> &args, unsigned time_limit) {
-    if (time_limit != 0) {
-        int empty = open("/dev/null", O_RDONLY);
-        rlimit core{};
-
-        dup2(empty, STDIN_FILENO);
-        close(empty);
-        alarm(time_limit);
-        getrlimit(RLIMIT_CORE, &core);
-        core.rlim_cur = 0;
-        setrlimit(RLIMIT_CORE, &core);
-    }
-
-    execvp(args[0], args.data());
-}
-
-/**
- * What the child of start_process wrote to the read end `report` of its pipe, which this closes: the `errno` of its
- * failed exec, else `failure` once a successful exec, or the child's end, closed the pipe with nothing written.
- */
-int exec_failure(int report, int failure) {
-    int written = 0;
-    ssize_t got = read(report, &written, sizeof written);
-
-    while (got < 0 && errno == EINTR) {
-        got = read(report, &written, sizeof written);
-    }
-
-    close(report);
-
-    return got == static_cast<ssize_t>(sizeof written) ? written : failure;
-}
-
-/** The pointers execvp and fexecve take: each argument's text, then a null pointer. */
+/** The pointers posix_spawn and fexecve take: each argument's text, then a null pointer. */
 std::vector<char *> c_argv(const std::vector<std::string> &argv) {
     std::vector<char *> args;
 
@@ -391,6 +343,45 @@ std::vector<char *> c_argv(const std::vector<std::string> &argv) {
     args.push_back(nullptr);
 
     return args;
+}
+
+/**
+ * Start `file`, the program find_on_path gave for `argv[0]`, through posix_spawn: stdout at `files[0]`, stderr at
+ * `files[1]`, else at `files[0]` (-1: inherited), and stdin at the file `input` unless it is empty. Writes the child's
+ * pid into `pid`; returns 0, or the error posix_spawn or a file action gave.
+ */
+int spawn_child(const std::string &file, const std::vector<std::string> &argv, std::array<int, 2> files,
+                const std::string &input, pid_t &pid) {
+    std::vector<char *> args = c_argv(argv);
+    posix_spawn_file_actions_t actions;
+    int failed = posix_spawn_file_actions_init(&actions);
+
+    if (failed != 0) {
+        return failed;
+    }
+
+    int errors = files[1] >= 0 ? files[1] : files[0];
+
+    if (files[0] >= 0) {
+        failed = posix_spawn_file_actions_adddup2(&actions, files[0], STDOUT_FILENO);
+    }
+
+    if (failed == 0 && errors >= 0) {
+        failed = posix_spawn_file_actions_adddup2(&actions, errors, STDERR_FILENO);
+    }
+
+    if (failed == 0 && !input.empty()) {
+        failed = posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, input.c_str(), O_RDONLY, 0);
+    }
+
+    if (failed == 0) {
+        std::fflush(nullptr);  // cove's buffered output comes before the child's on a shared stream
+        failed = posix_spawn(&pid, file.c_str(), &actions, nullptr, args.data(), environ);
+    }
+
+    posix_spawn_file_actions_destroy(&actions);
+
+    return failed;
 }
 
 /** The register classes an operand's kind names; any other register is a general one, `%r` (instruction_keys). */
@@ -521,47 +512,27 @@ std::string compiler_identity(const std::vector<std::string> &words) {
     return identity;
 }
 
-pid_t start_process(const std::vector<std::string> &argv, const std::string &output, unsigned time_limit,
-                    const std::string &errors) {
-    std::vector<char *> args = c_argv(argv);
-    std::array<int, 2> exec_report{};  // the child writes errno here if it cannot exec; a successful exec closes it
+pid_t start_process(const std::vector<std::string> &argv, const std::string &output, const std::string &errors,
+                    const std::string &input) {
     std::array<int, 2> files = {open_output(output), open_output(errors)};
     bool opened = (output.empty() || files[0] >= 0) && (errors.empty() || files[1] >= 0);
-    bool piped = opened && !argv.empty() && pipe2(exec_report.data(), O_CLOEXEC) == 0;
-    int failure = argv.empty() ? ENOENT : errno;
+    int failure = errno;  // read first: it says why an output file could not be opened
+    std::string file = argv.empty() ? "" : find_on_path(argv[0]);
     pid_t pid = -1;
 
-    if (piped) {
-        std::fflush(nullptr);
-        pid = fork();
-        failure = pid < 0 ? errno : 0;
+    if (opened) {
+        failure = file.empty() ? ENOENT : spawn_child(file, argv, files, input, pid);
     }
 
-    if (pid == 0) {
-        close(exec_report[0]);
-        redirect_output(files[0], files[1]);
-        execute(args, time_limit);
-        failure = errno;
-        [[maybe_unused]] ssize_t written = write(exec_report[1], &failure, sizeof failure);
-        _exit(EXEC_FAILED_STATUS);
-    }
-
-    for (int fd : {files[0], files[1], piped ? exec_report[1] : -1}) {
+    for (int fd : files) {
         if (fd >= 0) {
             close(fd);
         }
     }
 
-    failure = piped ? exec_failure(exec_report[0], failure) : failure;
-
-    // A child whose exec failed has exited; it is reaped here, as no caller learns its pid.
-    if (pid > 0 && failure != 0) {
-        waitpid(pid, nullptr, 0);
-    }
-
     // A file that cannot be written said why already (open_output).
     if (opened && failure != 0) {
-        bool exists = piped && failure == ENOENT && access(find_on_path(argv[0]).c_str(), F_OK) == 0;
+        bool exists = failure == ENOENT && !file.empty() && access(file.c_str(), F_OK) == 0;
         g_start_failure = exists ? MISSING_LOADER : std::strerror(failure);
     }
 

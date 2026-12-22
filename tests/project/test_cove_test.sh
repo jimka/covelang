@@ -409,6 +409,55 @@ COVE
 "$COVE" test --timeout 4294967292 --filter slow_test | grep -q '^1 passed, 0 failed, 0 skipped$'
 rm source/slow_test.cove
 
+# Under the runner a test's process has its alarm, the timeout plus 5 s, and a soft core limit of 0, and stays dumpable,
+# so it reads its own /proc/self files, until it expects an abort: then it is not dumpable, so the abort leaves no core
+# file even where the user's limit allows one; so is a forked child that expects its abort, which the test judges by
+# the child's status. A direct run sets up none of it.
+cat >source/process_test.cove <<'COVE'
+import std::test;
+import std::libc::stdlib;
+import c "unistd.h";
+import c "sys/resource.h";
+import c "sys/prctl.h";
+import c "linux/prctl.h";
+import c "fcntl.h";
+import c "sys/wait.h";
+
+[[test]] void runs_under_the_runner() {
+    unsigned left = alarm(0);
+    struct rlimit core = {};
+    test::check(left > 7 && left <= 12);
+    test::check(getrlimit(RLIMIT_CORE, &core) == 0 && core.rlim_cur == 0);
+    test::check(prctl(PR_GET_DUMPABLE, 0UL, 0UL, 0UL, 0UL) == 1);
+    int own = open("/proc/self/environ", O_RDONLY);
+    test::check(own >= 0);
+    close(own);
+}
+
+[[test]] void aborts_without_a_core() {
+    test::expect_abort("");
+    test::check(prctl(PR_GET_DUMPABLE, 0UL, 0UL, 0UL, 0UL) == 0);
+    abort();
+}
+
+[[test]] void marks_a_forked_child() {
+    pid_t child = fork();
+    int status = 0;
+
+    if (child == 0) {
+        test::expect_abort("");
+        _exit(prctl(PR_GET_DUMPABLE, 0UL, 0UL, 0UL, 0UL) == 0 ? 0 : 1);    // exit 1 if still dumpable
+    }
+
+    test::check(prctl(PR_GET_DUMPABLE, 0UL, 0UL, 0UL, 0UL) == 1);
+    test::check(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
+COVE
+(ulimit -c "$(ulimit -Hc)" && "$COVE" test --timeout 7 --filter process_test) | grep -q '^3 passed, 0 failed, 0 skipped$'
+test -z "$(find . -maxdepth 1 \( -name 'core*' -o -name 'qemu_*.core' \))"
+fails "check failed" build/debug-test/app process_test::runs_under_the_runner
+rm source/process_test.cove
+
 # A normal build neither reads a test file nor needs std::test.
 mkdir sys
 cp -rL "$(dirname "$(readlink -f "$COVE")")/../lib/cove/." sys/

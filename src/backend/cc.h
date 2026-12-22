@@ -12,9 +12,6 @@ namespace cove {
 
 struct CpuCopy;
 
-/** Exit status of the child when execvp fails, matching the shell's "command not found". */
-inline constexpr int EXEC_FAILED_STATUS = 127;
-
 /**
  * Run a program and wait for it, without a shell.
  *
@@ -56,23 +53,23 @@ std::string compiler_identity(const std::vector<std::string> &words);
 void exec_program(const std::string &exe, const std::vector<std::string> &argv, const std::string &remove_dir);
 
 /**
- * Start a program in a child process without waiting for it, without a shell.
+ * Start a program in a child process without waiting for it, without a shell, through `posix_spawn`, whose cost does
+ * not grow with cove's memory.
  *
- * @param argv - program name (looked up in PATH) followed by its arguments.
+ * @param argv - program name, found on PATH as execvp would (find_on_path in cc.cpp), followed by its arguments.
  * @param output - if not empty, the file that receives the program's stdout, and its stderr unless `errors` is given.
- * @param time_limit - if not 0, the child reads /dev/null, gets SIGALRM after this many seconds and writes no core
- * file (a soft RLIMIT_CORE of 0), as a test's process does.
  * @param errors - if not empty, the file that receives the program's stderr.
+ * @param input - if not empty, the file the program reads as stdin.
  * @returns the child's pid, or -1 if it could not be started, with start_failure saying why: a file of `output` or
- * `errors` could not be opened, or execvp failed.
+ * `errors` could not be opened, or posix_spawn failed.
  */
-pid_t start_process(const std::vector<std::string> &argv, const std::string &output, unsigned time_limit = 0,
-                    const std::string &errors = "");
+pid_t start_process(const std::vector<std::string> &argv, const std::string &output, const std::string &errors = "",
+                    const std::string &input = "");
 
 /**
  * Why the last start_process that returned -1 could not start: `cannot write '<path>': <reason>` for an output file,
- * else the reason execvp, fork or pipe2 gave, such as `No such file or directory`, or, for an ENOENT of a program that
- * exists, that its dynamic loader or interpreter does not exist.
+ * else the reason posix_spawn or a file action gave, such as `No such file or directory`, or, for an ENOENT of a
+ * program that exists, that its dynamic loader or interpreter does not exist.
  */
 std::string start_failure();
 

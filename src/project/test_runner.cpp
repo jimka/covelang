@@ -61,8 +61,9 @@ constexpr std::string_view FAIL_WORD = "FAIL ";
 constexpr std::chrono::milliseconds POLL_INTERVAL{2};
 
 /**
- * Seconds a child's own alarm comes after the runner's limit: it ends the child if cove itself is gone, and is late
- * enough that a runner busy printing still kills first and reports the timeout.
+ * Seconds a child's own alarm, which std::test::run sets from `--alarm`, comes after the runner's limit: it ends the
+ * child if cove itself is gone, and is late enough that a runner busy printing still kills first and reports the
+ * timeout.
  */
 constexpr unsigned ALARM_GRACE = 5;
 
@@ -457,8 +458,9 @@ bool run_tests(const std::string &exe, const std::vector<const Symbol *> &tests,
             fs::remove(test.results, ignored);  // one a killed run left behind would add its records
 
             // The larger of the two, so that a timeout near UINT_MAX does not wrap the child's alarm to a few seconds.
-            pid_t pid = start_process({exe, test.name, "--results", test.results}, test.log,
-                                      std::max(timeout, timeout + ALARM_GRACE));
+            std::string seconds = std::to_string(std::max(timeout, timeout + ALARM_GRACE));
+            pid_t pid = start_process({exe, test.name, "--results", test.results, "--alarm", seconds}, test.log, "",
+                                      "/dev/null");
             next++;
 
             if (pid < 0) {

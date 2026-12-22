@@ -2394,6 +2394,8 @@ static void call_with_a_short_array_in_double(int which) {
         test::succeeded(e);
 
         if (child.id() == 0) {
+            test::expect_abort("");    // the child's abort is on purpose, so it costs no core dump
+
             if (k < SHORT_CALLS) {
                 call_with_a_short_array(k);
             } else {
