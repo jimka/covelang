@@ -14,13 +14,13 @@
 // doubles them. rsqrtd multiplies y by the series of 1 / sqrt(1 - e) for e = 1 - x y², which rsqrtss's documented
 // error, 1.5 · 2^-12, keeps below 7.33e-4 in size on any processor. The series stops at e⁴: its e⁵ term, over that
 // range, is folded into the e and e³ terms, the 2.2e-14 and 1.652e-7 below. y has 24 bits, so y² is exact.
-import std::math::simd::portable { inverse4f, inverse4d };
+import std::math::simd::portable { inverse4f, inverse4 };
 import std::types::vector { Vec4f, Vec4d };
 import std::types::matrix { Mat4f, Mat4d };
 import c "xmmintrin.h" { __m128 };
 
 // Importers get the vector and matrix types of the API and the portable inverses, as on every target.
-export { Vec4f, Vec4d, Mat4f, Mat4d, inverse4f, inverse4d };
+export { Vec4f, Vec4d, Mat4f, Mat4d, inverse4f, inverse4 };
 
 /**
  * The reciprocal square root of a float, estimated: SSE's `rsqrtss` and one Newton–Raphson step, within 6 ulp of

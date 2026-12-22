@@ -8,6 +8,7 @@ import std::math { Vec2f, Vec3f, Vec4f, Mat2f, Mat3f, Mat4f, Quatf, Vec2d, Vec3d
 import std::libc::math as cmath;    // std::math binds math
 import std::slice { Slice };
 import std::libc::string { memcmp };
+import std::ops;
 import std::os;
 import std::types;
 import std::test;
@@ -145,8 +146,40 @@ static double sum_lengths_d<T: math::Vector<double>>(T a, T b) {
 }
 
 /** The determinant of a square matrix of either element type, which a call reads from the matrix's impl. */
-static T determinant_of<X: math::Matrix<T>, T>(const X *m) {
+static T determinant_of<X: math::Matrix<T>, T: ops::Float>(const X *m) {
     return m.determinant();
+}
+
+// Generic copies of std::math's functions, each of which must run its type's own form.
+
+/** The sine of each lane, in a generic copy. */
+static T<4> spun<T: ops::Float>(T<4> v) {
+    return v.sin();
+}
+
+/** `normalize_fast`, in a generic copy. */
+static T<3> unit_of<T: ops::Float>(T<3> v) {
+    return v.normalize_fast();
+}
+
+/** The 4×4 inverse, in a generic copy. */
+static T<4,4> undo<T: ops::Float>(const T<4,4> *m) {
+    return m.inverse();
+}
+
+/** `slerp`, in a generic copy. */
+static math::Quat<T> slerped<T: ops::Float>(math::Quat<T> a, math::Quat<T> b, T t) {
+    return a.slerp(b, t);
+}
+
+/** A point rotated, in a generic copy. */
+static T<3> turned<T: ops::Float>(math::Quat<T> q, T<3> p) {
+    return q.rotate(p);
+}
+
+/** The Hamilton product, in a generic copy. */
+static math::Quat<T> product<T: ops::Float>(math::Quat<T> a, math::Quat<T> b) {
+    return a * b;
 }
 
 /** The distance of `got` from `want` in units of the last place of `want`; any distance from 0 is infinite. */
@@ -333,6 +366,34 @@ static double determinant_by_minors(Mat4d m) {
 
     test::check(determinant_of(&m) == -2 && sizeof(determinant_of(&m)) == sizeof(float));
     test::check(determinant_of(&d) == -2 && sizeof(determinant_of(&d)) == sizeof(double));
+}
+
+[[test]] void a_generic_copy_runs_each_types_own_form() {
+    for (int i = 0; i < 1000; i++) {    // 1,000 angles from -10 to 10, and as many random vectors
+        Vec4d a = { between(-10, 10), between(-10, 10), between(-10, 10), between(-10, 10) };
+        Vec4f f = to4f(a);
+
+        test::check(close4f(spun(f), f.sin(), 0) && close4d(spun(a), a.sin(), 0));
+        test::check(close3f(unit_of(f.xyz), f.xyz.normalize_fast(), 0));
+        test::check(close3d(unit_of(a.xyz), a.xyz.normalize_fast(), 0));
+    }
+
+    for (int i = 0; i < 100; i++) {    // 100 matrices and pairs of quaternions
+        Mat4d m = random_mat4d();
+        Mat4f mf = to_mat4f(m);
+        Quatd a = { random_unit4d() };
+        Quatd b = { random_unit4d() };
+        Quatf af = { to4f(a.v) };
+        Quatf bf = { to4f(b.v) };
+        Vec3d p = random4d().xyz;
+
+        test::check(close_m4f(undo(&mf), mf.inverse(), 0) && close_m4d(undo(&m), m.inverse(), 0));
+        test::check(close4f(slerped(af, bf, 0.3f).v, af.slerp(bf, 0.3f).v, 0));
+        test::check(close4d(slerped(a, b, 0.3).v, a.slerp(b, 0.3).v, 0));
+        test::check(close3f(turned(af, to4f((Vec4d){ p, 0 }).xyz), af.rotate(to4f((Vec4d){ p, 0 }).xyz), 0));
+        test::check(close3d(turned(a, p), a.rotate(p), 0));
+        test::check(close4f(product(af, bf).v, (af * bf).v, 0) && close4d(product(a, b).v, (a * b).v, 0));
+    }
 }
 
 [[test]] void the_4x4_inverse_undoes_the_matrix() {

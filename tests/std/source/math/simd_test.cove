@@ -102,8 +102,8 @@ static double random_positive(int span) {
 [[test]] void the_double_inverse_is_the_portable_one() {
     for (size_t k = 0; k < MATRICES; k++) {
         Mat4d m = random_matrix();
-        Mat4d ours = simd::inverse4d(&m);
-        Mat4d want = portable::inverse4d(&m);
+        Mat4d ours = simd::inverse4(&m);
+        Mat4d want = portable::inverse4(&m);
 
         for (int c = 0; c < 4; c++) {
             if (ours[c] != want[c]) {

@@ -4,8 +4,8 @@
 
 /**
  * The portable form of std::math's architecture-specific pieces, which `std::math::simd` passes on where no target
- * file replaces it: `inverse4f` and `inverse4d`, the 4×4 inverses by 2×2 blocks, and `rsqrtf` and `rsqrtd`, the
- * reciprocal square roots that `normalize_fast` takes, exact here.
+ * file replaces it: `inverse4`, the 4×4 inverse by 2×2 blocks of either element type, and `inverse4f`, its `float`
+ * form, and `rsqrtf` and `rsqrtd`, the reciprocal square roots that `normalize_fast` takes, exact here.
  *
  * Example:
  * ```cove
@@ -24,6 +24,7 @@
 // SSE SIMD, Explained" (lxjk.github.io, 2017), written for row-major matrices; they invert column-major ones unchanged,
 // since the inverse of a transpose is the transpose of the inverse. A 2×2 block is one vector, its elements in the
 // order (m00, m10, m01, m11) of its columns.
+import std::ops;
 import std::types::vector { Vec4f, Vec4d };
 import std::types::matrix { Mat4f, Mat4d };
 
@@ -38,14 +39,14 @@ export { Vec4f, Vec4d, Mat4f, Mat4d };
  * - `b`: the right block.
  *
  * Returns:
- * - `Vec4f`: `a` times `b`.
+ * - `T<4>`: `a` times `b`.
  *
  * Cost:
  * Three swizzles, two multiplies and an add.
  *
  * See: ported from Eric Zhang's `Mat2Mul`.
  */
-inline Vec4f _mul2f(Vec4f a, Vec4f b) {
+inline T<4> _mul2<T: ops::Float>(T<4> a, T<4> b) {
     return a * b.xwxw + a.yxwz * b.zyzy;
 }
 
@@ -57,14 +58,14 @@ inline Vec4f _mul2f(Vec4f a, Vec4f b) {
  * - `b`: the right block.
  *
  * Returns:
- * - `Vec4f`: the adjugate of `a` times `b`.
+ * - `T<4>`: the adjugate of `a` times `b`.
  *
  * Cost:
  * Three swizzles, two multiplies and a subtraction.
  *
  * See: ported from Eric Zhang's `Mat2AdjMul`.
  */
-inline Vec4f _adj_mul2f(Vec4f a, Vec4f b) {
+inline T<4> _adj_mul2<T: ops::Float>(T<4> a, T<4> b) {
     return a.wwxx * b - a.yyzz * b.zwxy;
 }
 
@@ -76,183 +77,89 @@ inline Vec4f _adj_mul2f(Vec4f a, Vec4f b) {
  * - `b`: the block whose adjugate is taken.
  *
  * Returns:
- * - `Vec4f`: `a` times the adjugate of `b`.
+ * - `T<4>`: `a` times the adjugate of `b`.
  *
  * Cost:
  * Three swizzles, two multiplies and a subtraction.
  *
  * See: ported from Eric Zhang's `Mat2MulAdj`.
  */
-inline Vec4f _mul_adj2f(Vec4f a, Vec4f b) {
+inline T<4> _mul_adj2<T: ops::Float>(T<4> a, T<4> b) {
     return a * b.wxwx - a.yxwz * b.zyzy;
 }
 
 /**
- * The inverse of a 4×4 matrix of floats, by its 2×2 blocks: exact for a well-conditioned matrix, but less stable than
- * LU decomposition with pivoting on a nearly singular one.
+ * The inverse of a 4×4 matrix of `float` or `double` elements, by its 2×2 blocks: exact for a well-conditioned
+ * matrix, but less stable than LU decomposition with pivoting on a nearly singular one.
  *
  * Parameters:
  * - `m`: the matrix; a singular one gives infinities or NaNs, and no trap.
+ *
+ * Returns:
+ * - `T<4,4>`: the inverse of `m`.
+ *
+ * Cost:
+ * About 30 vector multiplies or multiply-adds, 20 shuffles and one division. In `double`, on `double` lanes: twice the
+ * registers of the `float` form without AVX.
+ *
+ * See: ported from Eric Zhang's `GetInverse`.
+ */
+inline T<4,4> inverse4<T: ops::Float>(const T<4,4> *m) {
+    // The blocks A and B are the top and bottom halves of columns 0 and 1, C and D of columns 2 and 3. m00 holds the
+    // element m00 of A, B, C and D, and so on, so det holds the determinants |A|, |B|, |C| and |D|.
+    T<4,4> s = *m;
+    T<4> a = __builtin_shufflevector(s[0], s[1], 0, 1, 4, 5);
+    T<4> b = __builtin_shufflevector(s[0], s[1], 2, 3, 6, 7);
+    T<4> c = __builtin_shufflevector(s[2], s[3], 0, 1, 4, 5);
+    T<4> d = __builtin_shufflevector(s[2], s[3], 2, 3, 6, 7);
+    T<4> m00 = __builtin_shufflevector(s[0], s[2], 0, 2, 4, 6);
+    T<4> m11 = __builtin_shufflevector(s[1], s[3], 1, 3, 5, 7);
+    T<4> m10 = __builtin_shufflevector(s[0], s[2], 1, 3, 5, 7);
+    T<4> m01 = __builtin_shufflevector(s[1], s[3], 0, 2, 4, 6);
+    T<4> det = m00 * m11 - m10 * m01;
+
+    // The blocks of the inverse, before the division: X = |D|A - B(D#C), W = |A|D - C(A#B), Y = |B|C - D(A#B)#,
+    // Z = |C|B - A(D#C)#, where # is the adjugate.
+    T<4> d_c = _adj_mul2(d, c);
+    T<4> a_b = _adj_mul2(a, b);
+    T<4> x = det.wwww * a - _mul2(b, d_c);
+    T<4> w = det.xxxx * d - _mul2(c, a_b);
+    T<4> y = det.yyyy * c - _mul_adj2(d, a_b);
+    T<4> z = det.zzzz * b - _mul_adj2(a, d_c);
+
+    // |M| = |A||D| + |B||C| - tr((A#B)(D#C)), in every lane.
+    T<4> trace = a_b * d_c.xzyw;
+    trace = trace + trace.yxwz;
+    trace = trace + trace.zwxy;
+    T<4> whole = det.xxxx * det.wwww + det.yyyy * det.zzzz - trace;
+    T<4> scale = (T<4>){ 1, -1, -1, 1 } / whole;    // each block's adjugate signs, over |M|
+
+    x = x * scale;
+    y = y * scale;
+    z = z * scale;
+    w = w * scale;
+    T<4> c0 = __builtin_shufflevector(x, y, 3, 1, 7, 5);
+    T<4> c1 = __builtin_shufflevector(x, y, 2, 0, 6, 4);
+    T<4> c2 = __builtin_shufflevector(z, w, 3, 1, 7, 5);
+    T<4> c3 = __builtin_shufflevector(z, w, 2, 0, 6, 4);
+
+    return (T<4,4>){ c0, c1, c2, c3 };
+}
+
+/**
+ * `inverse4` for `float`, the form `std::math` calls for a `Mat4f`, which the AArch64 file replaces.
+ *
+ * Parameters:
+ * - `m`: as in `inverse4`.
  *
  * Returns:
  * - `Mat4f`: the inverse of `m`.
  *
  * Cost:
- * About 30 vector multiplies or multiply-adds, 20 shuffles and one division.
- *
- * See: ported from Eric Zhang's `GetInverse`.
+ * As `inverse4`'s.
  */
 inline Mat4f inverse4f(const Mat4f *m) {
-    // The blocks A and B are the top and bottom halves of columns 0 and 1, C and D of columns 2 and 3. m00 holds the
-    // element m00 of A, B, C and D, and so on, so det holds the determinants |A|, |B|, |C| and |D|.
-    Mat4f s = *m;
-    Vec4f a = __builtin_shufflevector(s[0], s[1], 0, 1, 4, 5);
-    Vec4f b = __builtin_shufflevector(s[0], s[1], 2, 3, 6, 7);
-    Vec4f c = __builtin_shufflevector(s[2], s[3], 0, 1, 4, 5);
-    Vec4f d = __builtin_shufflevector(s[2], s[3], 2, 3, 6, 7);
-    Vec4f m00 = __builtin_shufflevector(s[0], s[2], 0, 2, 4, 6);
-    Vec4f m11 = __builtin_shufflevector(s[1], s[3], 1, 3, 5, 7);
-    Vec4f m10 = __builtin_shufflevector(s[0], s[2], 1, 3, 5, 7);
-    Vec4f m01 = __builtin_shufflevector(s[1], s[3], 0, 2, 4, 6);
-    Vec4f det = m00 * m11 - m10 * m01;
-
-    // The blocks of the inverse, before the division: X = |D|A - B(D#C), W = |A|D - C(A#B), Y = |B|C - D(A#B)#,
-    // Z = |C|B - A(D#C)#, where # is the adjugate.
-    Vec4f d_c = _adj_mul2f(d, c);
-    Vec4f a_b = _adj_mul2f(a, b);
-    Vec4f x = det.wwww * a - _mul2f(b, d_c);
-    Vec4f w = det.xxxx * d - _mul2f(c, a_b);
-    Vec4f y = det.yyyy * c - _mul_adj2f(d, a_b);
-    Vec4f z = det.zzzz * b - _mul_adj2f(a, d_c);
-
-    // |M| = |A||D| + |B||C| - tr((A#B)(D#C)), in every lane.
-    Vec4f trace = a_b * d_c.xzyw;
-    trace = trace + trace.yxwz;
-    trace = trace + trace.zwxy;
-    Vec4f whole = det.xxxx * det.wwww + det.yyyy * det.zzzz - trace;
-    Vec4f scale = (Vec4f){ 1, -1, -1, 1 } / whole;    // each block's adjugate signs, over |M|
-
-    x = x * scale;
-    y = y * scale;
-    z = z * scale;
-    w = w * scale;
-    Vec4f c0 = __builtin_shufflevector(x, y, 3, 1, 7, 5);
-    Vec4f c1 = __builtin_shufflevector(x, y, 2, 0, 6, 4);
-    Vec4f c2 = __builtin_shufflevector(z, w, 3, 1, 7, 5);
-    Vec4f c3 = __builtin_shufflevector(z, w, 2, 0, 6, 4);
-
-    return (Mat4f){ c0, c1, c2, c3 };
-}
-
-/**
- * The product of two 2×2 blocks of doubles.
- *
- * Parameters:
- * - `a`: the left block.
- * - `b`: the right block.
- *
- * Returns:
- * - `Vec4d`: `a` times `b`.
- *
- * Cost:
- * Three swizzles, two multiplies and an add, on `double` lanes.
- *
- * See: ported from Eric Zhang's `Mat2Mul`.
- */
-inline Vec4d _mul2d(Vec4d a, Vec4d b) {
-    return a * b.xwxw + a.yxwz * b.zyzy;
-}
-
-/**
- * The adjugate of one 2×2 block of doubles times another.
- *
- * Parameters:
- * - `a`: the block whose adjugate is taken.
- * - `b`: the right block.
- *
- * Returns:
- * - `Vec4d`: the adjugate of `a` times `b`.
- *
- * Cost:
- * Three swizzles, two multiplies and a subtraction, on `double` lanes.
- *
- * See: ported from Eric Zhang's `Mat2AdjMul`.
- */
-inline Vec4d _adj_mul2d(Vec4d a, Vec4d b) {
-    return a.wwxx * b - a.yyzz * b.zwxy;
-}
-
-/**
- * One 2×2 block of doubles times the adjugate of another.
- *
- * Parameters:
- * - `a`: the left block.
- * - `b`: the block whose adjugate is taken.
- *
- * Returns:
- * - `Vec4d`: `a` times the adjugate of `b`.
- *
- * Cost:
- * Three swizzles, two multiplies and a subtraction, on `double` lanes.
- *
- * See: ported from Eric Zhang's `Mat2MulAdj`.
- */
-inline Vec4d _mul_adj2d(Vec4d a, Vec4d b) {
-    return a * b.wxwx - a.yxwz * b.zyzy;
-}
-
-/**
- * The inverse of a 4×4 matrix of doubles, by its 2×2 blocks, as `inverse4f`: exact for a well-conditioned matrix, but
- * less stable than LU decomposition with pivoting on a nearly singular one.
- *
- * Parameters:
- * - `m`: the matrix; a singular one gives infinities or NaNs, and no trap.
- *
- * Returns:
- * - `Mat4d`: the inverse of `m`.
- *
- * Cost:
- * About 30 vector multiplies or multiply-adds, 20 shuffles and one division, on `double` lanes: twice the registers of
- * `inverse4f` without AVX.
- *
- * See: ported from Eric Zhang's `GetInverse`.
- */
-inline Mat4d inverse4d(const Mat4d *m) {
-    // As inverse4f, step for step.
-    Mat4d s = *m;
-    Vec4d a = __builtin_shufflevector(s[0], s[1], 0, 1, 4, 5);
-    Vec4d b = __builtin_shufflevector(s[0], s[1], 2, 3, 6, 7);
-    Vec4d c = __builtin_shufflevector(s[2], s[3], 0, 1, 4, 5);
-    Vec4d d = __builtin_shufflevector(s[2], s[3], 2, 3, 6, 7);
-    Vec4d m00 = __builtin_shufflevector(s[0], s[2], 0, 2, 4, 6);
-    Vec4d m11 = __builtin_shufflevector(s[1], s[3], 1, 3, 5, 7);
-    Vec4d m10 = __builtin_shufflevector(s[0], s[2], 1, 3, 5, 7);
-    Vec4d m01 = __builtin_shufflevector(s[1], s[3], 0, 2, 4, 6);
-    Vec4d det = m00 * m11 - m10 * m01;
-
-    Vec4d d_c = _adj_mul2d(d, c);
-    Vec4d a_b = _adj_mul2d(a, b);
-    Vec4d x = det.wwww * a - _mul2d(b, d_c);
-    Vec4d w = det.xxxx * d - _mul2d(c, a_b);
-    Vec4d y = det.yyyy * c - _mul_adj2d(d, a_b);
-    Vec4d z = det.zzzz * b - _mul_adj2d(a, d_c);
-
-    Vec4d trace = a_b * d_c.xzyw;
-    trace = trace + trace.yxwz;
-    trace = trace + trace.zwxy;
-    Vec4d whole = det.xxxx * det.wwww + det.yyyy * det.zzzz - trace;
-    Vec4d scale = (Vec4d){ 1, -1, -1, 1 } / whole;    // each block's adjugate signs, over |M|
-
-    x = x * scale;
-    y = y * scale;
-    z = z * scale;
-    w = w * scale;
-    Vec4d c0 = __builtin_shufflevector(x, y, 3, 1, 7, 5);
-    Vec4d c1 = __builtin_shufflevector(x, y, 2, 0, 6, 4);
-    Vec4d c2 = __builtin_shufflevector(z, w, 3, 1, 7, 5);
-    Vec4d c3 = __builtin_shufflevector(z, w, 2, 0, 6, 4);
-
-    return (Mat4d){ c0, c1, c2, c3 };
+    return inverse4(m);
 }
 
 /**
