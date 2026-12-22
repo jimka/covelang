@@ -30,7 +30,7 @@ ok   score_test::tens_checks_its_argument (1 ms)
 ```
 
 A passing test's output is hidden; any other's follows its line. Each test runs as
-`<exe> <module::name> --results <file>`, and `std::test` appends a line to that file for each fact the runner needs: a
+`<exe> <module::name> --results <file> --alarm <seconds>`, and `std::test` appends a line to that file for each fact the runner needs: a
 check failed, the test skipped, an abort is expected with a text from a point of the output on, the test's function
 returned. Every process of the test writes to it, a forked child's too. The runner judges the test from that file, how
 its process ended and what it printed, by the first row that applies, where `<ending>` is the signal's description as
@@ -66,8 +66,11 @@ The executable runs one test without the runner, for a debugger: it exits 0 for 
 `std::test` finds it cannot judge, and 97 for a skip, and run without a name or with an unknown one, it lists the tests
 and exits 2. A test that expects an abort ends by `SIGABRT` when it aborts, whatever it printed and a failed check
 before included, as only the runner checks those, and fails with "expected an abort, but the test returned" when it
-returns. The process may write a core file there, as the user's limit allows; a test that `cove test` runs writes none,
-as it runs with a soft `RLIMIT_CORE` of 0.
+returns. The process may write a core file there, as the user's limit allows; a test that `cove test` runs writes none:
+under the runner, `std::test` sets its soft `RLIMIT_CORE` to 0, and `expect_abort` marks the process not dumpable, so
+no `core_pattern`, a pipe to a crash reporter included, dumps an expected abort; a process the test forks to abort on
+purpose calls `expect_abort` before it too. A test that has not called `expect_abort` stays dumpable, so it reads its
+own `/proc/self` files and a debugger can attach to it.
 
 ```console
 $ gdb --args build/debug-test/score score_test::clamps_high_scores
@@ -103,7 +106,11 @@ $ gdb --args build/debug-test/score score_test::clamps_high_scores
 - Code that several test files share goes into a helper for tests, a `*_test.cove` file without tests, which gets
   the warning that a test file has no test only when no test file imports it.
 - Limits: a process that a test starts and does not wait for keeps running after it, and what it records after the
-  test's process ended does not count.
+  test's process ended does not count. A `core_pattern` that pipes dumps to a program still dumps a test that crashes
+  without expecting an abort, and a program that a test runs with `exec`, which is dumpable again, when it crashes;
+  either keeps the soft `RLIMIT_CORE` of 0, so a file `core_pattern` writes nothing. Once a test under `cove test` has
+  called `expect_abort`, it can no longer read its own `/proc/self` files, and a debugger cannot attach to it, which a
+  direct run still allows.
 
 ## Benchmarks
 
