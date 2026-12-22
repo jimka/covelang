@@ -234,6 +234,18 @@ bool write_file(const std::string &path, const std::string &text) {
     return true;
 }
 
+std::string cache_home() {
+    for (const auto &[variable, dir] : {std::pair{"XDG_CACHE_HOME", ""}, {"HOME", ".cache"}}) {
+        const char *base = std::getenv(variable);
+
+        if (base != nullptr && std::filesystem::path(base).is_absolute()) {
+            return (std::filesystem::path(base) / dir).lexically_normal().string();
+        }
+    }
+
+    return "";
+}
+
 std::string files_digest(const std::vector<std::string> &paths) {
     std::string inputs;
 

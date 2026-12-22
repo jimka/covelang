@@ -28,7 +28,7 @@ Where C cannot type a call that way, its type carries C's reason. Wherever a dec
 
 A call whose expansion is a statement, as `FD_ZERO`'s `do … while (0)`, has no value, so its type is `void`. Cove reports it where a value is needed, which C would report only in the generated C. A question asks in a function whose parameter list ends in `...` exactly when the call's own function's does, so `va_start` reads as in the program. A question also writes the target's `va_list` as C spells it, so `va_arg` has its type argument's type.
 
-**Cost.** One parse of a module's C file per new question, with a precompiled preamble, so that the next question about that file costs less. The answers are kept in `cove-c-macros.cache` until the module's list of headers changes, or a header that its C file reads changes. A macro whose replacement is one parenthesized group, as `MAX` and `assert`, is never asked about as a type. A statement's value is not asked for. A value question that C rejects asks two statement questions more, to tell a statement from an expression that ends in `;`.
+**Cost.** One parse of a module's C file per new question, with a precompiled preamble, so that the next question about that file costs less. The answers are kept in the answers cache, a file per module C file ([The C header cache](../build/compiling.md#the-c-header-cache)), until the module's list of headers changes, or a header that its C file reads changes. A macro whose replacement is one parenthesized group, as `MAX` and `assert`, is never asked about as a type. A statement's value is not asked for. A value question that C rejects asks two statement questions more, to tell a statement from an expression that ends in `;`.
 
 **Not chosen.**
 

@@ -22,8 +22,8 @@ hello/
   source/main.cove       the entry module, main
   source/net/greet.cove  module net::greet
   build/debug/           output of the debug profile
-    c/                   generated C, cove-generated (the files it lists), and cove-c-headers.cache (see The C
-                         header cache)
+    c/                   generated C and cove-generated (the files it lists); the C header cache is shared by
+                         every project (see The C header cache)
     obj/                 one object per module that has a C file, with its .d and .sum files, the command stamp,
                          and the list of linked objects
     hello                the executable

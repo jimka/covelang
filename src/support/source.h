@@ -127,6 +127,12 @@ bool source_exists(const std::string &path);
 bool write_file(const std::string &path, const std::string &text);
 
 /**
+ * The cache home of the XDG base directory rules: `$XDG_CACHE_HOME`, else `$HOME/.cache`, each only if absolute; ""
+ * when neither is.
+ */
+std::string cache_home();
+
+/**
  * A digest of the path and content of each file of `paths`, in order, to tell whether any of them changed.
  *
  * @returns the digest, or "" if one of the files cannot be read.

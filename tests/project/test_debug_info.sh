@@ -5,7 +5,9 @@
 source "$(dirname "$0")/lib.sh"
 
 debug='-g -gdwarf-4 -gno-column-info'
-cache=build/debug/c/cove-c-headers.cache
+
+# The header cache of this script's runs alone, as the checks of a run write the run's at once.
+export XDG_CACHE_HOME=$PWD/xdg
 
 # g_lines PROFILE: how many of the profile's two stored commands hold a -g flag.
 g_lines() {
@@ -46,13 +48,13 @@ grep -q -- " -flto=auto -Wl,--compress-debug-sections=zlib -Wl,-z,now -lm\$" bui
 
 # --no-debug-info leaves the flags out of both commands, compiles each object again and keeps the header cache. The
 # names file is written all the same: perf and gdb name functions from the symbol table, which every build has.
-before=$(find "$cache" -printf '%T@\n')
+before=$(stamps "$(header_cache)")
 rm build/debug/app.cove-names
 test "$(rebuilt "$COVE" build --no-debug-info)" = "$(find build/debug/obj -name '*.o' -printf '%f\n' | sort)"
 [ "$(g_lines debug)" -eq 0 ]
 [ "$(sections build/debug/app)" -eq 0 ]
 grep -qx $'function\tnet__greet__hello\tnet::greet::hello\t7' build/debug/app.cove-names
-test "$(find "$cache" -printf '%T@\n')" = "$before"
+test "$(stamps "$(header_cache)")" = "$before"
 
 # A flag of the user's comes after and wins, -g0 too, also under link-time optimization.
 "$COVE" build --cflag -gdwarf-5

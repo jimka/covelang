@@ -7,25 +7,27 @@ source "$(dirname "$0")/lib.sh"
 # cove check (docs/build/commands.md, Checking): what cove emit reports, every function body's errors, the test build
 # with --tests, and nothing written but the caches of libclang's answers.
 
-# outputs: each file under build/ with its time, but the caches, which a check may rewrite.
+# The header cache of this script's runs alone, as the checks of a run write the run's at once.
+export XDG_CACHE_HOME=$PWD/xdg
+
+# outputs: each file under build/ with its time, but the `#if` cache, which a check may rewrite.
 outputs() {
-    stamps build | grep -v '^debug/c/cove-c-headers.cache ' | grep -v '^debug/c/cove-c-kept.cache ' |
-        grep -v '^debug/c/cove-c-macros.cache '
+    stamps build | grep -v '^debug/c/cove-c-kept.cache '
 }
 
-# No error: no output, status 0, and the build's caches are the only files written.
+# No error: no output, status 0, and the caches are the only files written.
 out=$("$COVE" check 2>&1)
 [ -z "$out" ]
-[ -f build/debug/c/cove-c-headers.cache ]
-[ -z "$(find build -type f ! -name cove-c-headers.cache ! -name cove-c-kept.cache ! -name cove-c-macros.cache)" ]
+ls "$(header_cache)"/*.section >/dev/null
+[ -z "$(find build -type f ! -name cove-c-kept.cache)" ]
 
-# After a build, a check leaves the build's files as they were, whatever it reports, and reuses its header cache.
+# After a build, a check leaves the build's files as they were, whatever it reports, and reuses the header cache.
 "$COVE" build >/dev/null
 before=$(outputs)
-cache=$(stamps build/debug/c | grep '^cove-c-headers.cache ')
+cache=$(stamps "$(header_cache)")
 "$COVE" check
 [ "$(outputs)" == "$before" ]
-[ "$(stamps build/debug/c | grep '^cove-c-headers.cache ')" == "$cache" ]
+[ "$(stamps "$(header_cache)")" == "$cache" ]
 
 # A warning does not fail a check, unless -Werror makes it an error.
 sed -i '1i import extra;' source/main.cove
@@ -182,21 +184,21 @@ out=$("$COVE" check 2>&1)
 fails "source/extra_test.cove:3:32: error: expected an expression, found ';'" "$COVE" check --tests
 [ "$status" -eq 1 ]
 [ ! -e build/debug-test.lock ]
-[ -f build/debug-test/c/cove-c-headers.cache ]
-[ -z "$(find build/debug-test -type f ! -name cove-c-headers.cache ! -name cove-c-kept.cache \
-    ! -name cove-c-macros.cache)" ]
+[ -z "$(find build/debug-test -type f ! -name cove-c-kept.cache)" ]
 fails "source/extra_test.cove:3:32" timeout 20 flock build/debug-test.lock "$COVE" check --tests
 [ "$status" -eq 1 ]
 
-# A single file: nothing beside it; its header cache is cove run's (docs/build/commands.md, Checking).
+# A single file: nothing beside it, and nothing under the cache home but the header cache, which cove run then reads
+# (docs/build/commands.md, Checking).
 mkdir loose
 printf 'import c "stdio.h";\n\nint main() {\n    return 0;\n}\n' >loose/one.cove
 (cd loose && XDG_CACHE_HOME="$PWD/../cache" "$COVE" check one.cove)
 [ "$(ls loose)" == one.cove ]
-[ "$(stamps cache | sed 's/ .*//')" == "cove/run/$(ls cache/cove/run)/c/cove-c-headers.cache" ]
-cached=$(stamps cache | grep 'cove-c-headers.cache ')
+[ -n "$(stamps cache)" ]
+[ -z "$(stamps cache | grep -v '^cove/c-headers/')" ]
+cached=$(stamps cache/cove/c-headers)
 (cd loose && XDG_CACHE_HOME="$PWD/../cache" "$COVE" run one.cove)
-[ "$(stamps cache | grep 'cove-c-headers.cache ')" == "$cached" ]
+[ "$(stamps cache/cove/c-headers)" == "$cached" ]
 
 fails "'--tests' belongs to 'cove check'" "$COVE" build --tests
 [ "$status" -eq 2 ]

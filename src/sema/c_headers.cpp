@@ -11,7 +11,9 @@
 #include <cctype>
 #include <charconv>
 #include <concepts>
+#include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <iterator>
 #include <map>
@@ -20,6 +22,9 @@
 #include <set>
 #include <sstream>
 #include <string_view>
+#include <sys/stat.h>
+#include <tuple>
+#include <unistd.h>
 
 #include "lex/lexer.h"
 #include "program.h"
@@ -30,14 +35,29 @@ namespace cove {
 
 namespace {
 
-/** Name of the in-memory C file that includes every header, in the generated C's directory; only libclang sees it. */
+/**
+ * Name of the in-memory C file that includes every header, in the generated C's directory; only libclang sees it. A
+ * cache section writes it by this bare name (place_word), so that it holds nothing of that directory.
+ */
 constexpr const char *HEADERS_FILE = "cove-c-headers.c";
 
-/** The file in the generated C's directory that keeps what the last run read from the headers; see save_cache. */
-constexpr const char *CACHE_FILE = "cove-c-headers.cache";
+/** The ending of a cache file that keeps what a parse read from one module C file (save_cache). */
+constexpr std::string_view SECTION_SUFFIX = ".section";
 
-/** The file in the generated C's directory that keeps libclang's answers to questions; see save_answers. */
-constexpr const char *ANSWERS_FILE = "cove-c-macros.cache";
+/** The ending of a cache file that keeps libclang's answers about one module C file (save_answers). */
+constexpr std::string_view ANSWERS_SUFFIX = ".answers";
+
+/** The ending of a cache file being written, which a rename then puts in its place (write_cache_file). */
+constexpr std::string_view TEMP_SUFFIX = ".tmp";
+
+/**
+ * The size of the cache directory's files above which prune_cache removes the oldest: 1 GiB, room for a few dozen
+ * builds' keys of all of std (29 MB each) while bounding what a user's home keeps; a setting is no plan's yet.
+ */
+constexpr std::uintmax_t CACHE_LIMIT = std::uintmax_t{1} << 30;
+
+/** What pruning leaves, three quarters of CACHE_LIMIT, so that the runs after it do not need to prune again at once. */
+constexpr std::uintmax_t CACHE_KEEP = CACHE_LIMIT / 4 * 3;
 
 /** The file name `#line` gives a question's C, after its C file and the prelude, so its errors are told apart. */
 constexpr std::string_view QUESTION_FILE = "cove-question";
@@ -380,6 +400,147 @@ private:
     size_t _at = 0;
 };
 
+/** A lookup: the directory searched before the -I ones ("" for none) and the name asked for (found_digest). */
+using Look = std::pair<std::string, std::string>;
+
+/** The -I directories of `cflags`, in order: `-Idir`'s, and the flag after a bare `-I`. */
+std::vector<std::string> include_dirs(const std::vector<std::string> &cflags) {
+    std::vector<std::string> dirs;
+
+    for (size_t i = 0; i < cflags.size(); ++i) {
+        if (cflags[i] == "-I" && i + 1 < cflags.size()) {
+            dirs.push_back(cflags[++i]);
+        } else if (cflags[i].starts_with("-I") && cflags[i].size() > 2) {
+            dirs.push_back(cflags[i].substr(2));
+        }
+    }
+
+    return dirs;
+}
+
+/** The directory of `path` as libclang spells it, `"."` when it names none: where a quoted `#include` looks first. */
+std::string directory_of(const std::string &path) {
+    std::string parent = std::filesystem::path(path).parent_path().string();
+
+    return parent.empty() ? "." : parent;
+}
+
+/** `text` without the line breaks a `\` joins, as clang removes them: a `\`, blanks, then `\n`, `\r` or both. */
+std::string unspliced(std::string_view text) {
+    std::string out;
+    size_t from = 0;
+
+    for (size_t at = text.find('\\'); at != std::string_view::npos; at = text.find('\\', at + 1)) {
+        size_t end = std::min(text.find_first_not_of(" \t\f\v", at + 1), text.size());
+
+        if (end < text.size() && (text[end] == '\n' || text[end] == '\r')) {
+            out += text.substr(from, at - from);
+            from = end + (text.substr(end, 2) == "\r\n" || text.substr(end, 2) == "\n\r" ? 2 : 1);
+            at = from - 1;
+        }
+    }
+
+    return out += text.substr(from);
+}
+
+/**
+ * Add to `out` each name `text`, a file of `dir`, tests with `__has_include` or `__has_include_next`, as a lookup from
+ * `dir`, where the text tells every file it makes clang look up besides its `#include` lines. Once its `\` line breaks
+ * are removed, the text tells them when:
+ *
+ * - it spells none of the words `__has_embed`, `embed`, `dependency` and `include_alias`, which `#embed` and the
+ *   pragmas that look up files need, nor `??/`, a trigraph that joins lines before C23; the words count anywhere, in
+ *   comments and strings too, which only costs a parse per run;
+ * - each test is a plain one on an `#if` or `#elif` line, `__has_include("name")` or `(<name>)`, after no macro call,
+ *   whose arguments clang would expand (a word followed by `(` or a comment), the name holding no `'`, `"`, `\`, `?`
+ *   or comment's start, whose meaning C leaves to the implementation or which starts a trigraph, nor starting with
+ *   `/`; or it asks whether the test exists, on an `#ifdef` line or after `defined` on an `#if` or `#elif` line after
+ *   no macro call, which is where `defined` is read;
+ * - before a test on its line, no comment ends, which can continue the directive of the line before, and no `$`, `\`,
+ *   control or non-ASCII byte stands, which this scan does not read as clang does.
+ *
+ * A test or word that `##` pastes together, or a test in a call that a macro's expansion opens, is not seen (a gap in
+ * .agents/ssot/c-headers.md).
+ *
+ * @returns false where the text does not tell what the file looks up.
+ */
+bool tested_names(std::string_view text, const std::string &dir, std::set<Look> &out) {
+    constexpr std::array<std::string_view, 4> UNTOLD = {"__has_embed", "embed", "dependency", "include_alias"};
+    constexpr std::array<std::string_view, 4> ASKS = {"ifdef", "ifndef", "elifdef", "elifndef"};
+    constexpr size_t NONE = std::string_view::npos;
+    constexpr const char *BLANKS = " \t\f\v";
+    auto in_word = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; };
+    auto bare = [](std::string_view s) {  // without the blanks around it
+        size_t from = std::min(s.find_first_not_of(BLANKS), s.size());
+        return s.substr(from, s.find_last_not_of(BLANKS) + 1 - from);
+    };
+    // A byte that can be part of a macro's name, or a blank, that this scan does not read as one.
+    auto unread = [](unsigned char c) {
+        return c == '$' || c == '\\' || c >= 0x80 || (c < ' ' && c != '\t' && c != '\f' && c != '\v');
+    };
+    std::string flat = unspliced(text);
+
+    if (flat.find("?\?/") != NONE) {
+        return false;
+    }
+
+    for (std::string_view rest = flat; !rest.empty();) {
+        std::string_view line = rest.substr(0, std::min(rest.find_first_of("\n\r"), rest.size()));
+        rest.remove_prefix(std::min(line.size() + 1, rest.size()));
+        std::string_view kind;      // the directive's name, `if` of `#if`; empty on a line that is none
+        std::string_view previous;  // the word before
+        bool called = false;        // a word before opens a macro's arguments
+        size_t last = 0;            // where the word before ends
+
+        for (size_t at = 0; at < line.size(); ++at) {
+            if (!in_word(line[at])) {
+                continue;
+            }
+
+            auto end = static_cast<size_t>(std::find_if_not(line.begin() + at, line.end(), in_word) - line.begin());
+            std::string_view word = line.substr(at, end - at);
+            bool test = word == "__has_include" || word == "__has_include_next";
+            std::string_view gap = bare(line.substr(last, at - last));
+            std::string_view after = bare(line.substr(end));
+            // A plain test's `("name")` or `(<name>)`.
+            size_t open = after.starts_with('(') ? after.find_first_not_of(BLANKS, 1) : NONE;
+            char quote = open == NONE ? '\0' : after[open];
+            size_t close = quote == '"' || quote == '<' ? after.find(quote == '<' ? '>' : '"', open + 1) : NONE;
+            std::string_view name = close == NONE ? "" : after.substr(open + 1, close - open - 1);
+            bool plain = close != NONE && bare(after.substr(close + 1)).starts_with(')') && !name.empty() &&
+                         !name.starts_with('/') && name.find_first_of("'\"\\?") == NONE && name.find("//") == NONE &&
+                         name.find("/*") == NONE;
+            bool conditional = kind == "if" || kind == "elif";  // where `defined` is read, and a test made
+            bool asked = std::ranges::find(ASKS, kind) != ASKS.end() ||
+                         (conditional && !called && previous == "defined" && (gap.empty() || gap == "("));
+
+            // Before a test, a `*/` can end a comment that continues a directive from the line before.
+            std::string_view before = line.substr(0, at);
+            bool odd = before.find("*/") != NONE || std::ranges::any_of(before, unread);
+
+            if (std::ranges::find(UNTOLD, word) != UNTOLD.end() || (test && odd)) {
+                return false;
+            } else if (last == 0 && gap == "#") {
+                kind = word;
+            } else if (test && !asked) {
+                if (!conditional || called || !plain) {
+                    return false;
+                }
+
+                out.emplace(dir, name);
+            } else {
+                called = called || (word != "defined" && !test && (after.starts_with('(') || after.starts_with('/')));
+            }
+
+            previous = word;
+            last = end;
+            at = end;
+        }
+    }
+
+    return true;
+}
+
 /** The parts of a cache word between `separator`s; none for `-`, which stands for none. */
 std::vector<std::string> word_parts(std::string_view word, char separator) {
     std::vector<std::string> parts;
@@ -417,6 +578,10 @@ struct ContextRecord {
     std::map<std::string, std::string> files;  // each file it read, `<assert.h>`'s too, by path: the digest of its text
     bool asserts = false;                      // it has a system header's `assert`, which sets Program::c_assert_file
     std::string digest;                        // context_digest's; the answers about this C file are kept under it
+    std::set<Look> looks;                      // what its parses looked up: looks_of's, or its section's
+    std::string found;                         // found_digest(looks)
+    bool parsed = false;                       // this run parsed it, so save_cache writes its section
+    bool cached = true;  // false when a file it read looks up what its text does not tell (_unknown_lookups)
 };
 
 /** The key `_tags` holds a tag by: its USR, and a definition's place after it, as each definition has a TagInfo. */
@@ -477,7 +642,7 @@ public:
      */
     HeaderReader(Program &program, const std::vector<std::string> &cflags, const std::string &c_dir)
         : _program(program), _types(program.types), _path(c_dir + "/" + HEADERS_FILE),
-          _cache_path(c_dir + "/" + CACHE_FILE), _c_dir(c_dir), _command_line(command_line_source(cflags)),
+          _command_line(command_line_source(cflags)),
           _command_lines(static_cast<unsigned>(std::ranges::count(_command_line, '\n'))) {
         // A debug information flag changes only the object code, so it is left out, of the cache key too. A macro
         // flag is a line of the in-memory file, so its macro has a place, tokens and a type as a header's has.
@@ -493,7 +658,31 @@ public:
         // No warnings, and none made errors: this file is not the generated C, which uses the headers, so the C
         // compiler gives the warnings that apply. The header parse reads one, `-Wenum-too-large`, in place of `-w`.
         _args.push_back("-w");
-        name_unsaved_headers(cflags);
+        _include_dirs = include_dirs(cflags);
+
+        // libclang's driver searches CPATH's directories after the -I ones, C_INCLUDE_PATH's as system ones.
+        for (const char *variable : {"CPATH", "C_INCLUDE_PATH"}) {
+            const char *value = std::getenv(variable);
+
+            for (auto dir : std::views::split(std::string_view(value == nullptr ? "" : value), ':')) {
+                _include_dirs.emplace_back(dir.empty() ? "." : std::string_view(dir.begin(), dir.end()));
+            }
+        }
+
+        name_unsaved_headers();
+
+        // Every program and check shares the cache; without a home for it, it goes with the generated C.
+        std::string home = cache_home();
+        std::string shared = home + "/cove/c-headers";
+        std::error_code ec;
+
+        if (!home.empty()) {
+            std::filesystem::create_directories(shared, ec);
+        }
+
+        _cache_dir = home.empty() || ec ? c_dir : shared;
+
+        _key = cache_key();
     }
 
     ~HeaderReader() {
@@ -510,13 +699,10 @@ public:
     HeaderReader &operator=(const HeaderReader &) = delete;
 
     bool read_exports(Module &module);
-    void load_cache();
-    bool save_cache();
-    bool make_c_dir();
+    void save_cache();
     const MacroAnswer &ask(const Module &module, const std::string &snippet, const std::vector<TagInfo *> &cove_tags,
                            const RoleProbe *probe, bool warnings = false, bool keep = true);
-    void load_answers();
-    bool save_answers();
+    void save_answers();
     bool kept_lines(const std::string &text, const std::vector<unsigned> &lines, const Loc &first,
                     std::vector<bool> &kept, std::set<std::string> &files);
 
@@ -536,6 +722,14 @@ private:
     MacroAnswer decoded(const std::string &text, const std::vector<TagInfo *> &cove_tags,
                         const std::vector<MetTag> &tags);
     std::string cache_key() const;
+    std::string section_path(const std::string &key) const;
+    void write_cache_file(const std::string &path, const std::string &text);
+    void prune_cache() const;
+    std::map<std::string, std::string> &answers_of(const std::string &digest);
+    std::string place_word(const std::string &file) const;
+    std::string place_file(Words &in) const;
+    std::set<Look> looks_of(const std::vector<CHeaderLine> &lines, const ContextRecord &record) const;
+    std::string found_digest(const std::set<Look> &looks);
     bool load_context(const std::string &key, Context &out);
     const std::string &current_digest(const std::string &path);
     std::string context_digest(const std::string &key, const ContextRecord &record) const;
@@ -549,7 +743,7 @@ private:
     static size_t write_type(const SemType *type, std::ostream &out, std::unordered_map<const SemType *, size_t> &ids,
                              const std::function<std::string(const TagInfo *)> &tag);
     bool parse(const std::vector<CHeaderLine> &lines, bool strict, Context &out);
-    void name_unsaved_headers(const std::vector<std::string> &cflags);
+    void name_unsaved_headers();
     std::vector<CXUnsavedFile> unsaved_c_files(const CXUnsavedFile &main) const;
     void read_macros(CXIndex index, CXTranslationUnit unit, const std::string &source);
     void read_probes(CXTranslationUnit unit, const ProbeText &text, const std::vector<MacroDefinition> &definitions,
@@ -581,6 +775,7 @@ private:
     void collect_fields(CXType record, std::vector<Field> &out);
     std::string assert_file();
     void note_contents(CXTranslationUnit unit, CXFile file);
+    void note_unit(CXTranslationUnit unit);
     const std::vector<Comment> &comments_of(CXCursor cursor);
     TextRange documented(CXCursor cursor, unsigned signature);
 
@@ -588,14 +783,15 @@ private:
     TypeTable &_types;
     std::vector<const char *> _args;
     std::string _path;
-    std::string _cache_path;
-    std::string _c_dir;                  // the generated C's directory, left out of the cache key (cache_key)
+    std::string _cache_dir;                  // the shared directory, else the generated C's (constructor)
+    std::vector<std::string> _include_dirs;  // the -I directories of the flags, then CPATH's and C_INCLUDE_PATH's
     std::string _command_line;           // the lines the -D and -U flags amount to (command_line_source)
     unsigned _command_lines = 0;         // its number of lines, which come first in every in-memory file
     std::string _key;                    // the cache's key; empty when the cache is off (cache_key)
     std::map<std::string, std::string> _files;  // every file a parse of this run read: the digest of what it read
-    std::string _cache_text;  // the cache file as load_cache read it, which _sections view
-    std::unordered_map<std::string, std::string_view> _sections;  // each context's section, by its key's digest
+    std::map<std::string, std::set<Look>> _looks{{"", {}}};  // by including or testing file, "" for none
+    std::set<std::string> _unknown_lookups;  // files whose lookups tested_names cannot tell
+    std::unordered_map<std::string, bool> _exists;  // found_digest's, by path, once a run
     std::unordered_map<const Context *, ContextRecord> _records;  // each context's, parsed or read from its section
     ContextRecord *_record = nullptr;               // the context being parsed; null in a question
     std::unordered_map<std::string, size_t> _met;   // its parse's tags by tag_key: their index in _record->tags
@@ -612,13 +808,13 @@ private:
     std::vector<CXSourceLocation> _too_large;  // the enums the header parse warns of (report_header_errors)
     bool _assert_read = false;  // Program::c_assert_file is set (record)
     bool _fixed_enum = false;   // the enum whose constants are being read has a fixed underlying type (record)
-    bool _parsed_any = false;   // this run parsed a C file, so save_cache writes the cache
+    bool _wrote = false;        // this run wrote, or tried to, a cache file, so save_answers prunes
     std::unordered_map<std::string, TagInfo *> _tags;  // by USR, the same in every unit, and a definition's place
     std::unordered_map<std::string, std::vector<CPlace>> _definitions;  // each USR's definitions read (tag_of)
     std::unordered_map<std::string, MacroAnswer> _answers;  // this run's, by the question's digest
-    std::map<std::string, std::string> _encoded;  // each answer of this run as save_answers writes it, "" if not kept
-    std::unordered_map<std::string, std::string> _cached;  // the answers load_answers read, as save_answers wrote them
-    bool _asked = false;                          // this run asked a question to keep that the cache did not answer
+    // By ContextRecord::digest, the answers about that C file: by question digest, encoded's lines (answers_of).
+    std::unordered_map<std::string, std::map<std::string, std::string>> _answer_files;
+    std::set<std::string> _grown_answers;  // the digests of _answer_files to which this run added an answer
     CXIndex _question_index = nullptr;            // the parse of the last question's C file (question_unit)
     CXTranslationUnit _question = nullptr;
     std::string _question_key;                     // its context's key
@@ -1428,14 +1624,33 @@ TextRange HeaderReader::documented(CXCursor cursor, unsigned signature) {
     return doc_comment(comments_of(cursor), first, signature);
 }
 
+/** `clang_getInclusions`'s callback: append each included file to the `std::vector<CXFile>` in `files`. */
+void visit_included_file(CXFile file, CXSourceLocation * /*stack*/, unsigned depth, CXClientData files) {
+    if (depth > 0) {  // depth 0 is the in-memory file
+        static_cast<std::vector<CXFile> *>(files)->push_back(file);
+    }
+}
+
 /**
  * Add `file`, which `unit` read, to the files the cache lists, with the digest of the text libclang read, not of the
- * file as it is now, which may have been edited since.
+ * file as it is now, which may have been edited since, and the names it tests with `__has_include` to its
+ * lookups; once a run per file.
  */
 void HeaderReader::note_contents(CXTranslationUnit unit, CXFile file) {
+    std::string name = take(clang_getFileName(file));
+
+    if (_files.contains(name)) {
+        return;
+    }
+
     size_t size = 0;
     const char *text = clang_getFileContents(unit, file, &size);
-    _files.emplace(take(clang_getFileName(file)), text == nullptr ? "" : text_digest(std::string_view(text, size)));
+    std::string_view contents = text == nullptr ? "" : std::string_view(text, size);
+    _files.emplace(name, text == nullptr ? "" : text_digest(contents));
+
+    if (!tested_names(contents, directory_of(name), _looks[name])) {
+        _unknown_lookups.insert(name);
+    }
 }
 
 /** `clang_visitChildren`'s callback: append each child cursor to the `std::vector<CXCursor>` in `children`. */
@@ -1452,6 +1667,61 @@ std::vector<CXCursor> children_of(CXCursor cursor, CXCursorKind kind) {
     std::erase_if(children, [kind](CXCursor child) { return clang_getCursorKind(child) != kind; });
 
     return children;
+}
+
+/**
+ * The lookups of a C file, `lines`, whose parse read `record.files`: the `#include` and `__has_include` lookups of each
+ * of its files and of the `-include` flags, a lookup from no directory per header line, and `assert.h`'s when it has a
+ * system `assert`.
+ */
+std::set<Look> HeaderReader::looks_of(const std::vector<CHeaderLine> &lines, const ContextRecord &record) const {
+    std::set<Look> looks = _looks.at("");  // the `-include` flags', which note_unit makes
+
+    for (const std::string &file : record.files | std::views::keys) {
+        if (auto found = _looks.find(file); found != _looks.end()) {
+            looks.insert(found->second.begin(), found->second.end());
+        }
+    }
+
+    for (const CHeaderLine &line : lines) {
+        looks.emplace("", line.import->header);
+    }
+
+    if (record.asserts) {
+        looks.emplace("", "assert.h");
+    }
+
+    return looks;
+}
+
+/**
+ * The digest of what each of `looks` finds: the paths that exist, in the lookup's directory and then in each -I,
+ * CPATH and C_INCLUDE_PATH directory in order, a text `--unsaved` gave counting as a file. Two runs that get the same
+ * digest find each name where the other did, and as system headers when the other did, as the cache's key holds the
+ * other flags and C_INCLUDE_PATH's value.
+ */
+std::string HeaderReader::found_digest(const std::set<Look> &looks) {
+    std::string text;
+    auto add = [&](const std::string &dir, const std::string &name) {
+        std::string path = dir + "/" + name;
+        auto [exists, fresh] = _exists.try_emplace(path);
+        exists->second = fresh ? source_exists(path) : exists->second;
+        text += exists->second ? path + "\n" : "";
+    };
+
+    for (const auto &[dir, name] : looks) {
+        if (!dir.empty()) {
+            add(dir, name);
+        }
+
+        for (const std::string &include : _include_dirs) {
+            add(include, name);
+        }
+
+        text += "\n";
+    }
+
+    return text_digest(text);
 }
 
 /**
@@ -1660,6 +1930,31 @@ CXFile file_of(CXCursor cursor) {
     clang_getExpansionLocation(clang_getCursorLocation(cursor), &file, nullptr, nullptr, nullptr);
 
     return file;
+}
+
+/**
+ * Note what `unit`, parsed with the preprocessing record, read: each file it includes (note_contents), and each name an
+ * `#include` asks for as a lookup of its including file, from that file's directory. The in-memory file's header lines
+ * differ per C file, so looks_of gives them; a `-include` flag's file is included from no file, and clang searches the
+ * current directory first for it.
+ */
+void HeaderReader::note_unit(CXTranslationUnit unit) {
+    std::vector<CXFile> files;
+    clang_getInclusions(unit, visit_included_file, &files);
+
+    for (CXFile file : files) {
+        note_contents(unit, file);
+    }
+
+    for (CXCursor directive : children_of(clang_getTranslationUnitCursor(unit), CXCursor_InclusionDirective)) {
+        CXFile from = file_of(directive);
+        std::string includer = from == nullptr ? "" : take(clang_getFileName(from));
+
+        if (includer != _path) {
+            _looks[includer].emplace(from == nullptr ? "." : directory_of(includer),
+                                     take(clang_getCursorSpelling(directive)));
+        }
+    }
 }
 
 /**
@@ -2758,18 +3053,15 @@ std::string HeaderReader::context_source(const std::vector<CHeaderLine> &lines) 
 }
 
 /**
- * Name each text `--unsaved` gave a file that is no Cove source, as a C header the editor holds unsaved, as each `-I`
- * directory of `cflags` under which it lies spells it, which is the name libclang gives the saved file it finds there;
- * by its own path when none does.
+ * Name each text `--unsaved` gave a file that is no Cove source, as a C header the editor holds unsaved, as each `-I`,
+ * `CPATH` or `C_INCLUDE_PATH` directory under which it lies spells it, which is the name libclang gives the saved file
+ * it finds there; by its own path when none does.
  */
-void HeaderReader::name_unsaved_headers(const std::vector<std::string> &cflags) {
+void HeaderReader::name_unsaved_headers() {
     for (const std::string &path : unsaved_paths()) {
         size_t named = _unsaved.size();
 
-        for (size_t i = 0; i < cflags.size() && !path.ends_with(".cove"); ++i) {
-            bool joined = cflags[i].starts_with("-I") && cflags[i].size() > 2;  // `-Idir` rather than `-I dir`
-            std::string dir = joined ? cflags[i].substr(2) : cflags[i] == "-I" && i + 1 < cflags.size() ? cflags[i + 1]
-                                                                                                        : "";
+        for (const std::string &dir : path.ends_with(".cove") ? std::vector<std::string>{} : _include_dirs) {
             std::error_code ec;
             std::filesystem::path relative =
                 std::filesystem::path(path).lexically_relative(std::filesystem::weakly_canonical(dir, ec));
@@ -2934,8 +3226,9 @@ void HeaderReader::read_alone_keys(CXTranslationUnit unit, const CHeaderLine &li
         }
     }
 
+    note_unit(unit);
+
     for (const auto &[read, first] : _lines_of) {
-        note_contents(unit, read);
         out.files.push_back(take(clang_getFileName(read)));
     }
 }
@@ -2980,9 +3273,9 @@ bool HeaderReader::parse(const std::vector<CHeaderLine> &lines, bool strict, Con
         _reaching_lines_of.clear();
         _visible_lines_of.clear();
         clang_getInclusions(unit, visit_inclusion, this);
+        note_unit(unit);
 
         for (const auto &[included, first] : _lines_of) {
-            note_contents(unit, included);
             out.files.insert(take(clang_getFileName(included)));
         }
 
@@ -3016,8 +3309,13 @@ bool HeaderReader::parse(const std::vector<CHeaderLine> &lines, bool strict, Con
             _record->files.emplace(read, _files.at(read));
         }
 
+        // A file whose lookups its text does not tell keeps the C file out of the cache (_unknown_lookups).
+        _record->looks = looks_of(lines, *_record);
+        _record->found = found_digest(_record->looks);
+        _record->parsed = true;
+        _record->cached = std::ranges::none_of(_record->files | std::views::keys,
+                                               [&](const auto &read) { return _unknown_lookups.contains(read); });
         _record = nullptr;
-        _parsed_any = true;
     }
 
     if (unit != nullptr) {
@@ -3031,66 +3329,48 @@ bool HeaderReader::parse(const std::vector<CHeaderLine> &lines, bool strict, Con
 }
 
 /**
- * The cache's key: reader_identity and libclang's flags without the generated C's directory, each part after its
- * length, so that different lists never give the same text: what every section depends on besides its own C file.
- * Empty, which turns the cache off, when the executable cannot be read.
+ * The cache's key: reader_identity, libclang's flags without the -I ones and C_INCLUDE_PATH's value, each part after
+ * its length, so that different lists never give the same text: what every section depends on besides its own C file
+ * and what its lookups find in the -I, CPATH and C_INCLUDE_PATH directories (found_digest). Empty, which turns the
+ * cache off, when the executable cannot be read, or when the flags, the -D lines included, spell what tested_names
+ * cannot tell or a test, or name a `--config` file, a VFS overlay, modules or MSVC's rules.
  */
 std::string HeaderReader::cache_key() const {
     std::string identity = reader_identity();
     std::vector<std::string> parts{identity};
 
-    // The generated C's directory is left out, so that `cove run`, which builds in a new one each time, finds its
-    // cache: no header is found there before the C is written. Any other cache lives in that directory.
-    for (const char *arg : _args) {
-        parts.emplace_back(arg == _c_dir ? "" : arg);
+    // Two programs differ in their -I directories, so found_digest checks those per section instead, with CPATH's.
+    for (size_t i = 0; i < _args.size(); ++i) {
+        std::string_view arg = _args[i];
+        i += arg == "-I" ? 1 : 0;  // its directory too
+
+        if (!arg.starts_with("-I")) {
+            parts.emplace_back(arg);
+        }
     }
 
+    // C_INCLUDE_PATH's directories, as -isystem's, make their headers system ones, whose errors clang drops.
+    const char *system = std::getenv("C_INCLUDE_PATH");
+    parts.emplace_back(system == nullptr ? "" : system);
+
     std::string key;
+    std::string flags = _command_line;  // a line per part, for tested_names
 
     for (const std::string &part : parts) {
         key += std::to_string(part.size()) + "\n" + part;
+        flags += part + "\n";
     }
 
-    return identity.empty() ? "" : std::to_string(std::hash<std::string>{}(key));
-}
+    // Every C file reads the flags, so one whose macro makes clang look up a file turns the cache off, as do a
+    // configuration file or VFS overlay, which the key does not hold, modules, whose maps clang looks up, and MSVC's
+    // rules, under which a quoted name is looked up from every file of the include stack.
+    constexpr std::array<std::string_view, 8> UNTOLD_FLAGS = {
+        "--config", "-fmodule", "module-map", "vfsoverlay", "ms-compat", "msvc", "windows", "win32"};
+    std::set<Look> tests;
+    auto spells = [&flags](std::string_view flag) { return flags.find(flag) != std::string::npos; };
+    bool told = tested_names(flags, "", tests) && tests.empty() && std::ranges::none_of(UNTOLD_FLAGS, spells);
 
-/**
- * Read the cache file's key and predefined macros, and find each context's section (load_context), when the file is
- * whole and was written with this run's key; set `program.c_headers_digest`.
- */
-void HeaderReader::load_cache() {
-    _key = cache_key();
-    _program.c_headers_digest = _key;
-
-    if (_key.empty() || !read_file(_cache_path, _cache_text)) {
-        return;
-    }
-
-    // The first line is the digest of the rest, so a file that was edited or cut short is not read.
-    size_t end = std::min(_cache_text.find('\n'), _cache_text.size());
-    std::string_view rest = std::string_view(_cache_text).substr(end);
-    Words in(rest);
-    std::string word;
-
-    if (_cache_text.substr(0, end) != text_digest(rest) || !in.read(word) || word != _key) {
-        return;
-    }
-
-    // The predefined macros, then per context `context <digest of its key> <size>` and its section of `size` bytes.
-    while (in.read(word)) {
-        std::string name;
-        size_t size = 0;
-
-        if (word == "pmacro" && in.read(size, name)) {
-            CName &macro = _program.predefined_macros.macros[name] =
-                CName{.type = _types.unknown(), .kind = CKind::Macro};
-            macro.function_like = size != 0;  // the word is 0 or 1
-            _program.c_macros.insert(name);
-        } else if (word == "context" && in.read(name, size)) {
-            in.skip();  // the newline before the section
-            _sections.emplace(name, in.take(size));
-        }
-    }
+    return identity.empty() || !told ? "" : std::to_string(std::hash<std::string>{}(key));
 }
 
 /**
@@ -3109,22 +3389,64 @@ const std::string &HeaderReader::current_digest(const std::string &path) {
     return found->second;
 }
 
+/** The section file of the C file of `key` (save_cache), under this run's key. */
+std::string HeaderReader::section_path(const std::string &key) const {
+    return _cache_dir + "/" + text_digest(_key + "\n" + key) + std::string(SECTION_SUFFIX);
+}
+
 /**
- * Fill `out`, the C file of `key`, from its section of the cache file, registering its tags as its parse would, when
- * the section is there and every file it lists still has the digest its parse read.
+ * Fill `out`, the C file of `key`, from its section file, registering its tags as its parse would, when the file is
+ * whole and was written with this run's key, each of its lookups finds what it found for its writer, and every file it
+ * lists still has the digest its parse read. The predefined macros come from the first section read, when no parse
+ * gave them, as they depend on the key alone.
  *
  * @returns true if the section was read; false leaves `out` and the tags as they were.
  */
 bool HeaderReader::load_context(const std::string &key, Context &out) {
-    auto section = _sections.find(text_digest(key));
+    std::string text;
 
-    if (section == _sections.end()) {
+    if (_key.empty() || !read_file(section_path(key), text)) {
         return false;
     }
 
-    Words in(section->second);
+    // The first line is the digest of the rest, so a file that was edited or cut short is not read.
+    size_t end = std::min(text.find('\n'), text.size());
+    std::string_view rest = std::string_view(text).substr(end);
+    Words in(rest);
     std::string word;
+
+    if (text.substr(0, end) != text_digest(rest) || !in.read(word) || word != _key) {
+        return false;
+    }
+
+    bool predefined = _program.predefined_macros.macros.empty();
+    std::string name;
     size_t count = 0;
+
+    for (int function_like = 0; in.read(word) && word == "pmacro" && in.read(function_like, name);) {
+        if (predefined) {
+            CName &macro = _program.predefined_macros.macros[name] =
+                CName{.type = _types.unknown(), .kind = CKind::Macro};
+            macro.function_like = function_like != 0;
+            _program.c_macros.insert(name);
+        }
+    }
+
+    // `looks <count> <found digest>`, then a line for each lookup's directory and one for its name.
+    std::string found;
+    std::set<Look> looks;
+    in.read(count, found);
+    in.skip();
+
+    for (size_t i = 0; i < count; ++i) {
+        std::string dir = in.line();
+        looks.emplace(std::move(dir), in.line());
+    }
+
+    if (found_digest(looks) != found) {
+        return false;
+    }
+
     std::map<std::string, std::string> files;
     in.read(word, count);
 
@@ -3143,14 +3465,17 @@ bool HeaderReader::load_context(const std::string &key, Context &out) {
 
     ContextRecord &record = _records[&out];
     record.files = std::move(files);
+    record.looks = std::move(looks);
+    record.found = std::move(found);
     read_entries(in, out, record);
 
     return true;
 }
 
 /**
- * The digest of what the parse of the C file of `key` depends on, `record`'s files with their digests among them,
- * under which the answers cache keeps the answers about that C file; empty when the cache is off.
+ * The digest of what the parse of the C file of `key` depends on, `record`'s files with their digests and what its
+ * lookups found among them, under which the answers cache keeps the answers about that C file; empty when the cache
+ * is off or the C file is not cached.
  */
 std::string HeaderReader::context_digest(const std::string &key, const ContextRecord &record) const {
     std::string text = _key + "\n" + std::to_string(key.size()) + "\n" + key;
@@ -3159,7 +3484,9 @@ std::string HeaderReader::context_digest(const std::string &key, const ContextRe
         text += "\n" + digest + " " + file;
     }
 
-    return _key.empty() ? "" : text_digest(text);
+    text += "\n" + record.found;
+
+    return _key.empty() || !record.cached ? "" : text_digest(text);
 }
 
 /**
@@ -3209,7 +3536,7 @@ void HeaderReader::read_entries(Words &in, Context &context, ContextRecord &reco
             met.place.doc = read_range_word(doc);
             met.usr = in.line();
             met.name = in.line();  // lines of their own, as they may contain spaces too
-            met.place.file = in.line();
+            met.place.file = place_file(in);
             met.tag = &register_tag(met);
         } else if (word == "type") {
             types.push_back(read_type(in, tag_at, types));
@@ -3277,8 +3604,8 @@ void HeaderReader::read_entries(Words &in, Context &context, ContextRecord &reco
                     doc);
             read.doc = read_range_word(doc);
             in.skip();  // the space before the file, which may contain spaces
-            read.file = in.line();
-            read.type_place.file = in.line();  // a line of its own, as it may contain spaces too
+            read.file = place_file(in);
+            read.type_place.file = place_file(in);  // a line of its own, as it may contain spaces too
             read.definition = in.line();       // and one for a macro's definition
         }
     }
@@ -3304,8 +3631,8 @@ void HeaderReader::read_tag_fields(Words &in, std::vector<Field> &out,
         field.c_place.doc = read_range_word(doc);
         field.anonymous = tag_at(anonymous);  // 0, none, is null
         in.skip();  // the space before the file, which may contain spaces
-        field.c_place.file = in.line();
-        field.c_type_place.file = in.line();  // a line of its own, as it may contain spaces too
+        field.c_place.file = place_file(in);
+        field.c_type_place.file = place_file(in);  // a line of its own, as it may contain spaces too
         field.type = types.at(type);
     }
 }
@@ -3396,46 +3723,106 @@ size_t HeaderReader::write_type(const SemType *type, std::ostream &out,
 }
 
 /**
- * Write the cache file when this run parsed a C file: the digest of the rest, the key, the predefined macros, then each
- * C file's section after `context <digest of its key> <size>`. A run that stops halfway leaves a file whose digest is
- * wrong.
+ * Write a section file (section_path) for each C file this run parsed whose lookups are all known: the digest of the
+ * rest, the key, the predefined macros, `looks <count> <found digest>` with a line for each lookup's directory and one
+ * for its name, then its section (context_section). A C file read from its section is not written again.
  */
-bool HeaderReader::save_cache() {
-    if (_key.empty() || !_parsed_any) {
-        return true;
+void HeaderReader::save_cache() {
+    if (_key.empty()) {
+        return;
     }
 
-    std::ostringstream out;
-    out << '\n' << _key << '\n';
+    std::ostringstream head;
+    head << '\n' << _key << '\n';
 
-    // By name, as a run that read them from this file first holds them in another order.
+    // By name, as a run that read them from a section first holds them in another order.
     const auto &predefined = _program.predefined_macros.macros;
     auto names = predefined | std::views::keys;
 
     for (const std::string &name : std::set<std::string>(names.begin(), names.end())) {
-        out << "pmacro " << static_cast<int>(predefined.at(name).function_like) << ' ' << name << '\n';
+        head << "pmacro " << static_cast<int>(predefined.at(name).function_like) << ' ' << name << '\n';
     }
 
     for (const auto &[key, context] : _program.c_contexts) {
-        std::string section = context_section(context, _records.at(&context));
-        out << "context " << text_digest(key) << ' ' << section.size() << '\n' << section;
+        const ContextRecord &record = _records.at(&context);
+
+        if (!record.parsed || !record.cached) {
+            continue;
+        }
+
+        std::ostringstream out;
+        out << head.str() << "looks " << record.looks.size() << ' ' << record.found << '\n';
+
+        for (const auto &[dir, name] : record.looks) {
+            out << dir << '\n' << name << '\n';
+        }
+
+        write_cache_file(section_path(key), out.str() + context_section(context, record));
     }
-
-    std::string text = out.str();
-
-    return !make_c_dir() || write_file(_cache_path, text_digest(text) + text);
 }
 
 /**
- * Make the generated C's directory, which holds both caches, if it is missing. The caches only save time, so a
- * directory that cannot be made, as under a HOME of /, turns them off (load_answers), and this returns false.
+ * Write `text` after its digest to `path` in the cache directory, which it makes if missing, through a file of this
+ * process's own that a rename puts in its place, so that a reader never sees half a file being written; one a full
+ * disk cut short takes its place too, and its digest line makes readers skip it. The caches only save time, so a file
+ * that cannot be written is skipped without a message.
  */
-bool HeaderReader::make_c_dir() {
+void HeaderReader::write_cache_file(const std::string &path, const std::string &text) {
+    std::string temporary = path + "." + std::to_string(getpid()) + std::string(TEMP_SUFFIX);
     std::error_code ec;
-    std::filesystem::create_directories(_c_dir, ec);
-    _program.c_headers_digest = ec ? "" : _program.c_headers_digest;
+    std::filesystem::create_directories(_cache_dir, ec);
+    std::ofstream out(temporary, std::ios::binary);
+    out << text_digest(text) << text;
+    out.close();
+    std::filesystem::rename(temporary, path, ec);  // a file cut short fails its digest line, so no reader takes it
+    _wrote = true;
 
-    return !ec;
+    if (ec) {
+        std::filesystem::remove(temporary, ec);
+    }
+}
+
+/**
+ * Remove the oldest written section, answers and temporary files of the cache directory when their sizes sum to more
+ * than CACHE_LIMIT, until they sum to at most CACHE_KEEP. Reading a file does not touch it, so the files no run wrote
+ * for longest go first. Other processes add and remove files meanwhile, so a file that cannot be read is left out, and
+ * an error listing the directory ends the listing.
+ */
+void HeaderReader::prune_cache() const {
+    std::vector<std::tuple<time_t, off_t, std::string>> files;  // by modification time, oldest first once sorted
+    std::uintmax_t total = 0;
+    std::error_code ec;
+
+    for (std::filesystem::directory_iterator at(_cache_dir, ec), end; !ec && at != end; at.increment(ec)) {
+        std::string extension = at->path().extension().string();
+        struct stat info{};
+
+        if ((extension == SECTION_SUFFIX || extension == ANSWERS_SUFFIX || extension == TEMP_SUFFIX) &&
+            stat(at->path().c_str(), &info) == 0) {
+            files.emplace_back(info.st_mtime, info.st_size, at->path().string());
+            total += static_cast<std::uintmax_t>(info.st_size);
+        }
+    }
+
+    std::uintmax_t keep = total > CACHE_LIMIT ? CACHE_KEEP : total;
+    std::ranges::sort(files);
+
+    for (size_t i = 0; i < files.size() && total > keep; ++i) {
+        std::filesystem::remove(std::get<2>(files[i]), ec);
+        total -= static_cast<std::uintmax_t>(std::get<1>(files[i]));
+    }
+}
+
+/** `file` as a section writes a place's file: the in-memory file by its bare name, which place_file reads back. */
+std::string HeaderReader::place_word(const std::string &file) const {
+    return file == _path ? HEADERS_FILE : file;
+}
+
+/** Read a line that place_word wrote: the in-memory file's bare name gives this run's. */
+std::string HeaderReader::place_file(Words &in) const {
+    std::string file = in.line();
+
+    return file == HEADERS_FILE ? _path : file;
 }
 
 /**
@@ -3464,7 +3851,7 @@ std::string HeaderReader::context_section(const Context &context, const ContextR
         head << "tag " << static_cast<int>(met.kind) << ' ' << static_cast<int>(met.defined) << ' '
              << static_cast<int>(met.own_name) << ' ' << underlying << ' ' << static_cast<int>(met.too_large) << ' '
              << met.place.line << ' ' << met.place.col << ' ' << range_word(met.place.doc) << ' ' << met.usr << '\n'
-             << met.name << '\n' << met.place.file << '\n';
+             << met.name << '\n' << place_word(met.place.file) << '\n';
     }
 
     // A member's line ends in its file, which may contain spaces, so each member has a line of its own.
@@ -3481,8 +3868,9 @@ std::string HeaderReader::context_section(const Context &context, const ContextR
             const CPlace &to = field.c_type_place;
             body << write_type(field.type, head, type_ids, tag_index) << ' ' << field.c_place.line << ' '
                  << field.c_place.col << ' ' << to.line << ' ' << to.col << ' ' << tag_ids.at(field.anonymous) << ' '
-                 << field.name << ' ' << range_word(field.c_place.doc) << ' ' << field.c_place.file << '\n'
-                 << to.file << '\n';
+                 << field.name << ' ' << range_word(field.c_place.doc) << ' ' << place_word(field.c_place.file)
+                 << '\n'
+                 << place_word(to.file) << '\n';
         }
     }
 
@@ -3519,9 +3907,9 @@ std::string HeaderReader::context_section(const Context &context, const ContextR
                      << static_cast<int>(c.internal) << ' ' << static_cast<int>(c.effects) << ' '
                      << constant_text(c.constant) << ' ' << write_type(c.enum_type, head, type_ids, tag_index) << ' '
                      << name << ' ' << c.first_line << ' ' << c.last_line << ' ' << c.type_place.line << ' '
-                     << c.type_place.col << ' ' << c.line << ' ' << c.col << ' ' << range_word(c.doc) << ' ' << c.file
-                     << '\n'
-                     << c.type_place.file << '\n' << c.definition << '\n';
+                     << c.type_place.col << ' ' << c.line << ' ' << c.col << ' ' << range_word(c.doc) << ' '
+                     << place_word(c.file) << '\n'
+                     << place_word(c.type_place.file) << '\n' << c.definition << '\n';
             }
         }
 
@@ -3547,13 +3935,6 @@ std::string HeaderReader::context_section(const Context &context, const ContextR
     return head.str() + body.str();
 }
 
-/** `clang_getInclusions`'s callback: append each included file to the `std::vector<CXFile>` in `files`. */
-void visit_included_file(CXFile file, CXSourceLocation * /*stack*/, unsigned depth, CXClientData files) {
-    if (depth > 0) {  // depth 0 is the in-memory file
-        static_cast<std::vector<CXFile> *>(files)->push_back(file);
-    }
-}
-
 /**
  * The file that defines the macro `assert` in effect after `#include <assert.h>` with this reader's flags, as place_of
  * names it, which, when it is a system header, is the C implementation's (spec 7.4); empty when there is none. The
@@ -3577,9 +3958,9 @@ std::string HeaderReader::assert_file() {
 
         std::vector<CXFile> files;
         clang_getInclusions(unit, visit_included_file, &files);
+        note_unit(unit);
 
         for (CXFile included : files) {
-            note_contents(unit, included);
             _assert_files.push_back(take(clang_getFileName(included)));
         }
 
@@ -3952,9 +4333,10 @@ const MacroAnswer &HeaderReader::ask(const Module &module, const std::string &sn
         return answer->second;
     }
 
-    if (auto cached = _cached.find(digest); cached != _cached.end()) {
+    std::map<std::string, std::string> &file = answers_of(record.digest);
+
+    if (auto cached = file.find(digest); cached != file.end()) {
         answer->second = decoded(cached->second, cove_tags, record.tags);
-        _encoded[digest] = cached->second;
 
         return answer->second;
     }
@@ -3967,8 +4349,13 @@ const MacroAnswer &HeaderReader::ask(const Module &module, const std::string &sn
     MacroAnswer unread;
     unread.problem = UNPARSED_FLAGS;
     answer->second = unit != nullptr ? read_answer(unit, probe) : unread;
-    _encoded[digest] = unit != nullptr && keep ? encoded(answer->second, cove_tags, record.tags) : "";
-    _asked = _asked || keep;
+    std::string encoded_lines = unit != nullptr && keep ? encoded(answer->second, cove_tags, record.tags) : "";
+
+    if (!encoded_lines.empty()) {
+        file[digest] = std::move(encoded_lines);
+        _grown_answers.insert(record.digest);
+    }
+
     _question_tags.clear();
 
     return answer->second;
@@ -4145,49 +4532,61 @@ MacroAnswer HeaderReader::decoded(const std::string &text, const std::vector<Tag
 }
 
 /**
- * Read `cove-c-macros.cache` into `_cached`, when its first line is the digest of the rest and its second line the
- * header cache's key, which changes with libclang, cove and its flags; each answer is kept under its C file's digest
- * (ContextRecord::digest) and its question: per answer, a line `answer <digest>`, then encoded's lines, with header
- * tags by their index in the asking module's C file's section (ContextRecord::tags).
+ * The answers about the C file whose ContextRecord::digest is `digest`, read on first use from its answers file when
+ * its first line is the digest of the rest and its second `digest`: per answer, a line `answer <question digest>`,
+ * then encoded's lines, with header tags by their index in that C file's section (ContextRecord::tags). An empty
+ * digest, of a C file the cache does not keep, reads none.
  */
-void HeaderReader::load_answers() {
+std::map<std::string, std::string> &HeaderReader::answers_of(const std::string &digest) {
+    auto [file, fresh] = _answer_files.try_emplace(digest);
     std::string text;
 
-    if (_program.c_headers_digest.empty() || !read_file(_c_dir + "/" + ANSWERS_FILE, text)) {
-        return;
+    if (!fresh || digest.empty() || !read_file(_cache_dir + "/" + digest + std::string(ANSWERS_SUFFIX), text)) {
+        return file->second;
     }
 
     size_t end = std::min(text.find('\n'), text.size());
     std::istringstream in(text.substr(std::min(end + 1, text.size())));
     std::string line;
 
-    if (text.substr(0, end) != text_digest(text.substr(end)) || !std::getline(in, line) ||
-        line != _program.c_headers_digest) {
-        return;
+    if (text.substr(0, end) != text_digest(text.substr(end)) || !std::getline(in, line) || line != digest) {
+        return file->second;
     }
 
-    for (std::string digest; std::getline(in, line);) {
+    for (std::string question; std::getline(in, line);) {
         if (line.starts_with("answer ")) {
-            digest = line.substr(std::string_view("answer ").size());
+            question = line.substr(std::string_view("answer ").size());
         } else {
-            _cached[digest] += line + "\n";
+            file->second[question] += line + "\n";
         }
     }
+
+    return file->second;
 }
 
-/** Write the answers this run used to `cove-c-macros.cache` (load_answers), when it asked a new question. */
-bool HeaderReader::save_answers() {
-    if (!_asked || _program.c_headers_digest.empty() || !make_c_dir()) {
-        return true;
+/**
+ * Write each answers file to which this run added an answer (answers_of), with every answer it read and every new one,
+ * then prune the cache directory when this run wrote a cache file. Two runs that add to one file at once keep one's
+ * new answers, which a later run asks again.
+ */
+void HeaderReader::save_answers() {
+    for (const std::string &digest : _grown_answers) {
+        if (digest.empty()) {  // a C file the cache does not keep
+            continue;
+        }
+
+        std::string text = "\n" + digest + "\n";
+
+        for (const auto &[question, lines] : _answer_files.at(digest)) {
+            text += "answer " + question + "\n" + lines;
+        }
+
+        write_cache_file(_cache_dir + "/" + digest + std::string(ANSWERS_SUFFIX), text);
     }
 
-    std::string text = "\n" + _program.c_headers_digest + "\n";
-
-    for (const auto &[digest, lines] : _encoded) {
-        text += lines.empty() ? "" : "answer " + digest + "\n" + lines;
+    if (_wrote) {
+        prune_cache();
     }
-
-    return write_file(_c_dir + "/" + ANSWERS_FILE, text_digest(text) + text);
 }
 
 } // namespace
@@ -4448,14 +4847,13 @@ bool CReader::kept_lines(const std::string &text, const std::vector<unsigned> &l
     return _state->reader.kept_lines(text, lines, first, kept, files);
 }
 
-bool CReader::save() {
-    return _state->reader.save_answers();
+void CReader::save() {
+    _state->reader.save_answers();
 }
 
 bool CReader::read() {
     Program &program = _program;
     HeaderReader &reader = _state->reader;
-    reader.load_cache();
 
     for (const auto &module : program.modules) {
         if (!reader.read_exports(*module)) {
@@ -4528,10 +4926,9 @@ bool CReader::read() {
         drop_macros(module->c_visible, module->c_visible_hidden);
     }
 
-    bool saved = reader.save_cache();
-    reader.load_answers();
+    reader.save_cache();
 
-    return saved;
+    return true;
 }
 
 } // namespace cove

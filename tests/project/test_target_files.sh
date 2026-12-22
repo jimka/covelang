@@ -92,4 +92,4 @@ printf 'import group;\n\nint main() { return group::width(); }\n' >source/main.c
 test "$(warns hint "$COVE" emit)" = yes
 test "$(warns hint "$COVE" emit "${foreign[@]}")" = no
 test "$(warns hint "$COVE" emit)" = yes
-test -s build/debug/c/cove-c-headers.cache
+ls "$(header_cache)"/*.section >/dev/null

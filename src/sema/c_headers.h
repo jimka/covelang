@@ -370,15 +370,16 @@ struct RoleProbe {
 
 /**
  * libclang's view of every module's C file for one check: the headers (read), then the questions the parser and the
- * checker ask about macro calls (ask), whose answers `cove-c-macros.cache` keeps (spec 2.4).
+ * checker ask about macro calls (ask), whose answers the header cache keeps beside what it read (spec 2.4).
  */
 class CReader {
 public:
     /**
      * @param cflags - the C compiler's flags, so libclang sees the same include directories and macros; flags
      * starting with `-g`, which change only the debug information, are left out, also of the cache keys.
-     * @param c_dir - the directory of `cove_types.h`, where a quoted header is searched first, as the C compiler does,
-     * and the caches are kept.
+     * @param c_dir - the directory of `cove_types.h`, where a quoted header is searched first, as the C compiler does;
+     * the header cache goes there only when `<cache home>/cove/c-headers` (cache_home), which every program and check
+     * shares, cannot be made.
      */
     CReader(Program &program, const std::vector<std::string> &cflags, const std::string &c_dir);
     ~CReader();
@@ -388,14 +389,13 @@ public:
     /**
      * Read each module's C file through libclang, its `import c` headers and those of the modules it imports, into
      * `program.c_contexts`, `Module::c_context`, `c_file_lines`, `c_own`, `c_exported` and `c_visible` (spec 2.2, 2.4,
-     * 2.5), `program.c_macros` and `c_headers_digest`, and the tags of `program.types`. A module's `c_exported` also
-     * holds what the import lines its export lines name pass on. What was read is kept in `cove-c-headers.cache`, a
-     * section per C file, which the next run reads instead of the C files whose files did not change. With
-     * `program.strict_c_visibility`, a source-root module's headers make visible only their own declarations and those
-     * of their private files (spec 2.4).
+     * 2.5), `program.c_macros`, and the tags of `program.types`. A module's `c_exported` also holds what the import
+     * lines its export lines name pass on. What was read is kept in the shared header cache, a section file per C file,
+     * which any later run reads instead of the C file while its files have the same text and each name its headers look
+     * up finds the same files. With `program.strict_c_visibility`, a source-root module's headers make visible only
+     * their own declarations and those of their private files (spec 2.4).
      *
-     * @returns false after reporting the libclang errors of the first file that has any, or that the cache cannot be
-     * written.
+     * @returns false after reporting the libclang errors of the first file that has any.
      */
     bool read();
 
@@ -444,8 +444,12 @@ public:
     bool kept_lines(const std::string &text, const std::vector<unsigned> &lines, const Loc &first,
                     std::vector<bool> &kept, std::set<std::string> &files);
 
-    /** Write `cove-c-macros.cache` when this run asked a question it did not answer; false after reporting. */
-    bool save();
+    /**
+     * Write the answers file of each C file about which this run asked a new question, beside the shared header cache's
+     * sections, and prune that directory when this run wrote to it. The cache only saves time, so a file that cannot be
+     * written is skipped without a message.
+     */
+    void save();
 
 private:
     struct State;
