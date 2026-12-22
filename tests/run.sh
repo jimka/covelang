@@ -25,9 +25,10 @@
 #                 (debug, release with asserts, and with its CRC32 instructions) and RISC-V 64 (debug, release with
 #                 asserts), other than the host's architecture, in copies built with --target=<triple> and run under
 #                 QEMU's user mode, a SKIP line for each run instead, with the tool's first line, when the C compiler
-#                 cannot build an empty program for the target or the machine cannot run it
-#   std/counts    once every check has ended, every std run that passed must have run as many tests as std debug, a SKIP
-#                 line instead when std debug did not pass or was not selected
+#                 cannot build an empty program for the target or the machine cannot run it; a passing run's line ends
+#                 with how many tests it ran
+#   std/counts    once every check has ended, every std run that passed must have run as many tests as std debug, as
+#                 their lines say, a SKIP line instead when std debug did not pass or was not selected
 #   tests/simdutf/  std::text::simdutf's tests; cove test in debug and release, a SKIP line instead when cove reports
 #                   that pkg-config cannot give simdutf as std::text::simdutf::raw requires it
 #   tests/project/test_<name>.sh  a bash script run with `bash -e` and $COVE set, in a fresh copy of tests/project/fixture
@@ -44,6 +45,7 @@
 #                          as a module of one project (--examples), each a SKIP line instead
 #                          when cove reports that pkg-config cannot give a package a module of lib/ requires, and pass
 #                          its docstrings' examples (python3 -m doctest)
+#   tools/tests/cache_audit.py  with python3, must pass its docstrings' examples (python3 -m doctest)
 #   README.md, docs/*.md, docs/*/*.md  every fence names its language, and each whole-file ```cove block compiles
 #   mkdocs.yml   with MKDOCS set, `mkdocs build --strict` must succeed (make test sets it once `make docs` has run)
 #
@@ -60,6 +62,13 @@
 # its line with FAILURES=now. The last line gives the counts and the run's time; a run ended early, by Ctrl-C for one,
 # still prints the failures and counts it has, and says that it ended early.
 #
+# `make test` sets TEST_CACHE to build/release/test-results, the result cache: a check whose key, the run stamp (the
+# compiler, this script and the machine) with the check's name, command and input files, is the same as when every
+# one of its results last passed is not run, and its lines are printed again with (cached) in place of their times;
+# the last line says how many passes came from earlier runs. The run keeps its passes at its end, unless a file they
+# were keyed on changed while it ran. FRESH=1 runs every check and still keeps the passes. A run without TEST_CACHE,
+# as `make test-checked` and the Docker image's test stage run, takes and keeps none.
+#
 # A report of the AddressSanitizer or UBSan that a debug_checked cove is built with ends cove by a signal, which every
 # check here counts as a failure, so an error test or a skip no longer takes ASan's exit status 1 for the failure it
 # expects; `fails` of tests/project/lib.sh, which a signal may satisfy, tells the report by its text. A cove without
@@ -74,7 +83,12 @@ unset COVE_PATH COVE_HOME PKG_CONFIG UBSAN_OPTIONS "${!QEMU_@}"
 export ASAN_OPTIONS="${ASAN_OPTIONS:+$ASAN_OPTIONS:}abort_on_error=1"
 
 COVE=$(realpath "$1")
+# The file in which the cache's audit (tools/tests/cache_audit.py) lists each check started, its path made absolute
+# before the cd.
+CACHE_AUDIT=${CACHE_AUDIT:+$(realpath -m "$CACHE_AUDIT")}
 cd "$(dirname "$0")/.."
+# The Python tools that checks run write no __pycache__ into the inputs a key hashes.
+export PYTHONDONTWRITEBYTECODE=1
 
 # A cove built with ASan prints its runtime's flags when ASAN_OPTIONS asks; one without prints nothing there. `help`
 # builds nothing, where a bare cove would build a cove.project found here.
@@ -133,6 +147,14 @@ if [ "$FAILURES" != end ] && [ "$FAILURES" != now ]; then
     exit 2
 fi
 
+# 1 runs every check, never taking a pass from the result cache, which still keeps this run's passes.
+FRESH=${FRESH:-0}
+
+if [ "$FRESH" != 0 ] && [ "$FRESH" != 1 ]; then
+    echo "tests/run.sh: FRESH must be 0 or 1, not '$FRESH'" >&2
+    exit 2
+fi
+
 # Prints the time since the machine started in hundredths of a second, /proc/uptime's first field without its point
 # (10# reads the leading zeros of the first second as decimal): a clock that a change of the date cannot move, unlike
 # EPOCHREALTIME, which WSL steps back by a second at a time.
@@ -164,6 +186,79 @@ TMP=$(mktemp -d)
 # cove run keeps its builds under XDG_CACHE_HOME; the tests must not read or fill the developer's. It is the one
 # directory the checks share: cove run keeps a build directory per entry file, and no two checks run the same one.
 export XDG_CACHE_HOME="$TMP/cache"
+
+# The result cache: with TEST_CACHE set, as `make test` sets it, a check whose key is the same as when it last passed
+# is not run, and its stored lines are printed marked (cached). The key of every check starts with the run stamp, one
+# hash of what decides every check: the compiler, this script, and the machine's processor, emulators, packages, tools
+# and environment. dpkg rewrites /var/lib/dpkg/status on every install, upgrade or removal, so its hash stands for
+# clang, libclang, the C library, QEMU, Python and the other packages; the listings of PATH's and PKG_CONFIG_PATH's
+# directories and of stamped_trees' files stand for what is installed outside dpkg. The environment counts whole but
+# for VOLATILE, the variables that differ between runs and sessions and change no result: make's own, this script's
+# options, the shell's, the terminal's and the agents' session variables, and ASAN_OPTIONS, which only a sanitized
+# cove reads, never the release one of `make test`, which keeps the cache. PATH counts by its directories' listings,
+# in its order, which decide what tools a check finds, not by its text, which names each Claude Code session's own
+# directory of an rm wrapper, so that two sessions in one checkout share the cache.
+VOLATILE='^(_|PATH|PWD|OLDPWD|SHLVL|MAKEFLAGS|MFLAGS|MAKELEVEL|MAKE_TERMOUT|MAKE_TERMERR|JOBS|ONLY|FAILURES|FRESH|TEST_CACHE|CACHE_AUDIT|XDG_CACHE_HOME|ASAN_OPTIONS|TERM|COLORTERM|LS_COLORS|DISPLAY|PULSE_SERVER|XDG_RUNTIME_DIR|WSL_INTEROP|AI_AGENT|DBUS_[A-Z_]*|SSH_[A-Z_]*|VSCODE_[A-Z_]*|CLAUDE[A-Z_]*)='
+
+# Prints the trees whose every file the run stamp lists with its size and time: /usr/local, the docs venv, and the
+# header and library directories that each package of a PKG_CONFIG_PATH directory names, such as `make simdutf`'s.
+stamped_trees() {
+    local dir dirs pc
+
+    echo /usr/local
+    [ -z "${MKDOCS:-}" ] || echo "$(dirname "$MKDOCS")/.."
+    IFS=: read -ra dirs <<<"${PKG_CONFIG_PATH:-}"
+    for dir in "${dirs[@]}"; do
+        for pc in "$dir"/*.pc; do
+            pkg-config --variable=includedir "$pc" 2>/dev/null
+            pkg-config --variable=libdir "$pc" 2>/dev/null
+        done
+    done
+}
+
+# Prints what the run stamp holds of the machine.
+environment_stamp() {
+    local dir dirs
+
+    uname -srm
+    grep -m 1 -E '^(flags|Features)[[:space:]]*:' /proc/cpuinfo
+    # binfmt_misc lists its entries in no fixed order.
+    grep -r . /proc/sys/fs/binfmt_misc 2>/dev/null | LC_ALL=C sort
+    sha256sum /var/lib/dpkg/status
+    env | grep -vE "$VOLATILE" | LC_ALL=C sort
+    IFS=: read -ra dirs <<<"$PATH:${PKG_CONFIG_PATH:-}"
+    for dir in "${dirs[@]}"; do
+        [ -d "$dir" ] && ls -lLA --time-style=+%s "$dir" 2>/dev/null
+    done
+    mapfile -t dirs < <(stamped_trees | LC_ALL=C sort -u)
+    find -H "${dirs[@]}" -printf '%p %s %T@\n' 2>/dev/null | LC_ALL=C sort
+}
+
+# Prints the run stamp: the compiler with the lib directory beside its own, where it finds std (build/lib/cove, a link
+# to lib/), this script, the names in the repository's root, which decide what the checks' tools find when they probe
+# for a file in their working directory, the root, such as Python's .pdbrc or a linker's library, and the machine.
+run_stamp() {
+    { sha256sum "$COVE" tests/run.sh; ls -lA "$(dirname "$COVE")/../lib"; ls -A; environment_stamp; } | sha256sum | cut -d ' ' -f 1
+}
+
+# The audit's list starts with what the run stamp holds of the repository, after two empty fields.
+[ -z "${CACHE_AUDIT:-}" ] ||
+    printf '\t\t%s\n' "$COVE $PWD/tests/run.sh $(dirname "$COVE")/../lib ${PKG_CONFIG_PATH//:/ } $(stamped_trees |
+        tr '\n' ' ')" >"$CACHE_AUDIT"
+
+cache_dir=""    # this run stamp's directory of TEST_CACHE, one file per kept pass, empty when the run uses no cache
+cached=0        # results printed from the cache
+cache_note=""   # why keep_passes kept nothing, for the last line
+declare -A input_hashes    # hash_path's hash of each input path, computed once
+if [ -n "${TEST_CACHE:-}" ] && [ ! -f /var/lib/dpkg/status ]; then
+    echo "tests/run.sh: no result cache: its key stands for the system's packages by /var/lib/dpkg/status, which this machine lacks, so every check runs"
+elif [ -n "${TEST_CACHE:-}" ]; then
+    # $TMP/passed collects this run's passes, which keep_passes moves into the cache at the end; $TMP/stamped is older
+    # than every key, so an input changed after it can be found then.
+    mkdir "$TMP/passed" && touch "$TMP/stamped"
+    run_hash=$(run_stamp)
+    cache_dir="$TEST_CACHE/$run_hash"
+fi
 
 # The generated C must be free of diagnostics: C23 requires one for every constraint violation, and a warning counts.
 # Beyond C23's own, the compiler's common warnings (-Wall -Wextra) and checks for declarations and qualifiers that
@@ -198,10 +293,10 @@ take_time() {
 }
 
 # A check reports by printing a line per result, never by counting, as it runs in a shell of its own; print_results
-# counts them. $1 is the passing check's name.
+# counts them. $1 is the passing check's name, and $2, when given, what the line adds after a colon.
 report_pass() {
     take_time
-    echo "ok   $1 ($took)"
+    echo "ok   $1 ($took)${2:+: $2}"
 }
 
 # Prints the failing check's name, $1, with its time and, after a tab, the file holding $work/stderr, indented, which
@@ -284,8 +379,8 @@ probe_cross_target() {
 # One run of std's behaviour tests in a copy of its own, $work/$1: std, std-ubsan or std-<triple>. $2 lists the
 # /proc/cpuinfo flags the run needs, a SKIP line naming those missing instead; the arguments after them are cove test's
 # options. The run passes when every test it runs passes, at least one, and it skips some exactly when it is plain
-# --release, which removes the asserts some tests need. A passing run appends its name and how many tests it ran to
-# $TMP/std-counts, which std/counts compares once every check has ended.
+# --release, which removes the asserts some tests need. A passing run's line ends with how many tests it ran, which
+# std/counts compares once every check has ended, from the lines of runs taken from the result cache too.
 check_std_run() {
     local copy=$1 needs=$2 flag missing="" qemu=() limit=() release=0 ran
     shift 2
@@ -330,20 +425,22 @@ check_std_run() {
         </dev/null >"$work/stderr" 2>&1 &&
         [[ $(tail -n 1 "$work/stderr") =~ ^([0-9]+)\ passed,\ 0\ failed,\ ([0-9]+)\ skipped$ ]] &&
         ran=$((BASH_REMATCH[1] + BASH_REMATCH[2])) && ((BASH_REMATCH[1] > 0 && (BASH_REMATCH[2] > 0) == release)); then
-        report_pass "$check"
-        printf '%s\t%d\n' "$check" "$ran" >>"$TMP/std-counts"
+        report_pass "$check" "ran $ran tests"
     else
         report_failure "$check"
     fi
 }
 
 # Every std run that passed ran as many tests as std debug, so no configuration leaves a test out unseen; run once
-# every check has ended, as nothing orders std's runs. Lists each run that differs.
+# every check has ended, as nothing orders std's runs, and only once a run other than std debug passed, so the result
+# never stands for a comparison of nothing. Reads the counts from the runs' ok lines. Lists each run that differs.
 check_std_counts() {
     local debug name count
 
+    sed -nE 's/^ok   (std[^ ]* .*) \([^()]*\): ran ([0-9]+) tests$/\1\t\2/p' "$TMP/results" >"$work/counts"
+    grep -qv $'^std debug\t' "$work/counts" || return 0
     : >"$work/stderr"
-    debug=$(awk -F '\t' '$1 == "std debug" { print $2 }' "$TMP/std-counts")
+    debug=$(awk -F '\t' '$1 == "std debug" { print $2 }' "$work/counts")
     if [ -z "$debug" ]; then
         report_skip std/counts \
             "std debug did not pass or was not selected, so the other runs' test counts are not compared"
@@ -352,7 +449,7 @@ check_std_counts() {
 
     while IFS=$'\t' read -r name count; do
         ((count != debug)) && echo "$name ran $count tests, std debug $debug" >>"$work/stderr"
-    done <"$TMP/std-counts"
+    done <"$work/counts"
 
     if [ -s "$work/stderr" ]; then
         report_failure std/counts
@@ -550,7 +647,7 @@ check_doc() {
 # only, as the converter is Python. The recorded executable's path becomes $work/bin/hello, beside which its names file
 # is. Then std::fmt's table of powers of ten, also written by Python, the documents' prose checker on its fixtures,
 # the code conventions' style checker on its fixtures and lib/, and the examples in the docstrings of the API
-# reference's generator.
+# reference's generator and of the result cache's audit.
 check_profile() {
     local recorded subject
 
@@ -654,6 +751,12 @@ check_profile() {
     else
         report_failure api/doctest
     fi
+
+    if python3 -B -m doctest tools/tests/cache_audit.py >"$work/stderr" 2>&1; then
+        report_pass cache-audit/doctest
+    else
+        report_failure cache-audit/doctest
+    fi
 }
 
 # Reports the check $1, whose run of tools/docs/gen_api.py failed with $work/stderr. The generator's program imports
@@ -751,20 +854,60 @@ claimed_mb() {
     echo "$sum"
 }
 
-# Starts the check named $2, of the class $1, unless ONLY leaves it out: the function $3 with the arguments after it,
+# Prints a hash of the mode, name and content of every file at or under the path $1, following links, without
+# __pycache__ directories, which Python writes again from the sources.
+hash_path() {
+    {
+        find -L "$1" -name __pycache__ -prune -o -type f -printf '%m %p\n' | LC_ALL=C sort
+        find -L "$1" -name __pycache__ -prune -o -type f -print0 | LC_ALL=C sort -z | xargs -0r sha256sum
+    } | sha256sum
+}
+
+# Sets $key, the result cache's key of the check $check, from the run stamp, the check's name, the command $@ and the
+# files of each path of $inputs, each path hashed once per run. An input that does not exist ends the run with status
+# 2, as the key could not stand for what the check reads.
+cache_key() {
+    local path parts="$run_hash"$'\n'"$check"$'\n'"$*"
+
+    for path in $inputs; do
+        if [ -z "${input_hashes[$path]:-}" ]; then
+            [ -e "$path" ] || { echo "tests/run.sh: the input $path of $check does not exist" >&2; exit 2; }
+            input_hashes[$path]=$(hash_path "$path")
+        fi
+        parts+=$'\n'"$path ${input_hashes[$path]}"
+    done
+    key=$(sha256sum <<<"$parts" | cut -d ' ' -f 1)
+}
+
+# Starts the check named $2, of the class $1, unless ONLY leaves it out: the function $4 with the arguments after it,
 # in a background shell with the directory $work and $check set to its name, its output appended to $TMP/results,
-# which every check shares. It waits for a check to end until none runs, or until fewer than JOBS run, the peaks of
-# those running and its own fit in memory_budget, and its own fits in mem_headroom now; so the
-# admission plans for every check reaching its peak and still adapts when other programs take memory. Each line is one
-# write, so lines of checks running at once never mix, and they come in the order the results end. $work.running,
-# which holds the name, goes when the function returns, and $work after it. The shell takes SIGINT's default action
-# back, which bash sets to ignored in a background shell, so Ctrl-C ends every check.
+# which every check shares. $3 lists the check's inputs, the paths relative to the repository root that it reads,
+# separated by spaces; with the result cache in use, a check whose key (cache_key) has a stored pass is not run, and its
+# stored lines go to $TMP/results, unless FRESH is 1. Otherwise it waits for a check to end until none runs, or until
+# fewer than JOBS run, the peaks of those running and its own fit in memory_budget, and its own fits in mem_headroom
+# now; so the admission plans for every check reaching its peak and still adapts when other
+# programs take memory. Each line is one write, so lines of checks running at once never mix, and they come in the
+# order the results end. The shell also copies its lines to $work.lines, and when every one is a pass, stores them, each
+# time replaced by (cached), as $TMP/passed/<key>, which keep_passes keeps at the end. $work.running, which holds the
+# name, goes when the function returns, and $work after it. The shell takes SIGINT's default action back, which bash
+# sets to ignored in a background shell, so Ctrl-C ends every check. Nothing that starts a process stands between
+# `mkdir "$work"` and the shell: the cache's audit takes the next process the main shell starts after that mkdir for
+# the check's shell.
 start_check() {
-    local peak=${PEAK_MB[$1]} running
+    local peak=${PEAK_MB[$1]} running inputs=$3 key=""
     check=$2
-    shift 2
+    shift 3
     considered=$((considered + 1))
     selected "$check" || return 0
+    started=$((started + 1))
+
+    if [ -n "$cache_dir" ]; then
+        cache_key "$@"
+        if ((!FRESH)) && [ -f "$cache_dir/$key" ]; then
+            cp "$cache_dir/$key" "$TMP/passed/" && cat "$cache_dir/$key" >>"$TMP/results"
+            return 0
+        fi
+    fi
 
     while running=$(jobs -rp | wc -l); ((running > 0)) && ((running >= JOBS ||
         $(claimed_mb) + peak > memory_budget || $(mem_headroom) < peak)); do
@@ -773,11 +916,22 @@ start_check() {
     done
 
     print_results
-    started=$((started + 1))
     work="$TMP/check$started"
+    [ -z "${CACHE_AUDIT:-}" ] || printf '%s\t%s\t%s\n' "$work" "$check" "$inputs" >>"$CACHE_AUDIT"
     mkdir "$work"
     echo "$check" >"$work.running"
-    { trap - INT; mark=$(clock); "$@" >>"$TMP/results" 2>&1 </dev/null; rm "$work.running"; rm -rf "$work"; } &
+    {
+        trap - INT
+        mark=$(clock)
+        { "$@"; : >"$work.returned"; } 2>&1 </dev/null | tee -a "$TMP/results" >"$work.lines"
+        # Only a function that returned has reported every result: one whose shell ended early keeps $work.running, so
+        # the run reports it as a failure, and stores no pass. A pass is written whole before it is named by its key,
+        # so a check ended meanwhile leaves no part of one.
+        [ -e "$work.returned" ] && rm "$work.running" && [ -n "$key" ] && [ -s "$work.lines" ] &&
+            ! grep -qv '^ok   ' "$work.lines" && sed -E 's/^(ok   .*) \([^()]*\)/\1 (cached)/' "$work.lines" >"$work.pass" &&
+            mv "$work.pass" "$TMP/passed/$key"
+        rm -rf "$work.returned" "$work.lines" "$work.pass" "$work"
+    } &
     peak_of[$!]=$peak
 }
 
@@ -799,7 +953,7 @@ print_results() {
 
         echo "$line"
         case $line in
-            "ok   "*) pass=$((pass + 1)) ;;
+            "ok   "*) pass=$((pass + 1)) && [[ $line == *" (cached)"* ]] && cached=$((cached + 1)) ;;
             "SKIP "*) skip=$((skip + 1)) ;;
             "FAIL "*)
                 fail=$((fail + 1))
@@ -823,6 +977,8 @@ print_summary() {
     fi
 
     printf '%d passed, %d failed, %d skipped in %s' "$pass" "$fail" "$skip" "$(format_time $(($(clock) - run_start)))"
+    ((cached > 0)) && printf '; %d passes taken from earlier runs (FRESH=1 runs every check)' "$cached"
+    printf '%s' "$cache_note"
     if [ -n "${ONLY:-}" ]; then
         printf '; ONLY selected %d of %d checks' "$started" "$considered"
     fi
@@ -833,14 +989,34 @@ print_summary() {
     echo
 }
 
+# Moves this run's passes, $TMP/passed, into the result cache, when nothing they were keyed on changed while the run
+# went on: the run stamp is the same, and no file or directory at or under an input has a status change time after
+# $TMP/stamped, which no tool can set back. Else it keeps nothing and says so in the last line. It removes the
+# directories of other run stamps, named by their hashes, which no key can match again, and nothing else of
+# TEST_CACHE; a whole run without ONLY then replaces this stamp's directory with its passes, so it holds one file per
+# check, and a run with ONLY or one ended early adds to it.
+keep_passes() {
+    [ -n "$cache_dir" ] && [ -n "$(ls -A "$TMP/passed")" ] || return 0
+    if [ "$(run_stamp)" != "$run_hash" ] || [ -n "$(find -L "${!input_hashes[@]}" -name __pycache__ -prune -o \
+        -cnewer "$TMP/stamped" -print -quit)" ]; then
+        cache_note="; files it reads changed while it ran, so it kept no pass for later runs"
+        return 0
+    fi
+    find "$TEST_CACHE" -mindepth 1 -maxdepth 1 -regextype egrep -regex '.*/[0-9a-f]{64}' ! -name "$run_hash" \
+        -exec rm -rf {} + 2>/dev/null
+    ((finished)) && [ -z "${ONLY:-}" ] && rm -rf "$cache_dir"
+    mkdir -p "$cache_dir" && find "$TMP/passed" -type f -exec mv -t "$cache_dir" {} +
+}
+
 # Runs at every exit, whole or early (Ctrl-C, or a signal to this shell alone such as `make test | head`'s): ends the
-# checks still running and the processes under them, prints what they reported and the summary, then removes $TMP. The
-# printing is a subshell, so a reader that has gone ends only it.
+# checks still running and the processes under them, keeps the passes for later runs, prints what they reported and
+# the summary, then removes $TMP. The printing is a subshell, so a reader that has gone ends only it.
 finish() {
     trap '' INT TERM
     for job in $(jobs -p); do
         end_tree "$job"
     done
+    keep_passes
     (print_results; print_summary)
     rm -rf "$TMP"
 }
@@ -904,6 +1080,9 @@ for entry in "${cross[@]}"; do
     [ -n "$flags" ] && cross_runs+=("std-$triple||--release --cflag -UNDEBUG$(printf ' --cflag %s' $flags)")
 done
 
+# The inputs of every std run and of fmt/std: std's tests and all of lib/, as a test may import any module.
+STD_INPUTS="tests/std/cove.project tests/std/source lib"
+
 # Starts a std run for each argument, <copy>|<needs>|<options>.
 start_std_runs() {
     local entry copy needs options
@@ -911,54 +1090,66 @@ start_std_runs() {
     for entry; do
         IFS='|' read -r copy needs options <<<"$entry"
         # $options is unquoted on purpose: it holds zero or more separate options.
-        start_check heavy "$copy ${options:-debug}" check_std_run "$copy" "$needs" $options
+        start_check heavy "$copy ${options:-debug}" "$STD_INPUTS" check_std_run "$copy" "$needs" $options
     done
 }
 
 start_std_runs "${std_runs[@]}"
 
-start_check heavy fmt/std check_fmt_std
-start_check heavy simdutf check_simdutf
-command -v python3 >/dev/null && start_check heavy api-docs check_api_docs
-command -v python3 >/dev/null && start_check heavy api/posix-gnu check_api_posix_gnu
-command -v python3 >/dev/null && start_check heavy api/examples check_api_examples
+# The inputs of the API reference's checks: gen_api.py reads lib/'s doc comments and looks up the guide pages in docs/.
+API_INPUTS="lib tools/docs docs"
 
+start_check heavy fmt/std "$STD_INPUTS" check_fmt_std
+start_check heavy simdutf "tests/simdutf/cove.project tests/simdutf/source lib" check_simdutf
+command -v python3 >/dev/null && start_check heavy api-docs "$API_INPUTS" check_api_docs
+command -v python3 >/dev/null && start_check heavy api/posix-gnu "$API_INPUTS" check_api_posix_gnu
+command -v python3 >/dev/null && start_check heavy api/examples "$API_INPUTS" check_api_examples
+
+# A single file's inputs are its test's directory and all of lib/, which its imports search.
 for dir in tests/run/*/; do
-    start_check light "run/$(basename "$dir")" check_run "$dir"
+    start_check light "run/$(basename "$dir")" "${dir%/} lib" check_run "$dir"
 done
 
 for dir in tests/errors/*/; do
-    start_check light "errors/$(basename "$dir")" check_error "$dir"
+    start_check light "errors/$(basename "$dir")" "${dir%/} lib" check_error "$dir"
 done
 
 for dir in tests/diagnostics/*/; do
     [ -d "$dir" ] || continue
-    start_check light "diagnostics/$(basename "$dir")" check_diagnostic "$dir"
+    start_check light "diagnostics/$(basename "$dir")" "${dir%/} lib" check_diagnostic "$dir"
 done
 
 for dir in tests/format/*/; do
-    start_check light "format/$(basename "$dir")" check_format "$dir"
+    start_check light "format/$(basename "$dir")" "${dir%/} lib" check_format "$dir"
 done
 
 for expected in tests/deps/*.expected; do
-    start_check light "deps/$(basename "$expected" .expected)" check_deps "$expected"
+    start_check light "deps/$(basename "$expected" .expected)" "$expected tests/run/$(basename "$expected" .expected) lib" \
+        check_deps "$expected"
 done
 
 # test_vscode.sh reads all of std, its doc comments' check, so it takes what a heavy check does.
 HEAVY_SCRIPTS=(test_vscode)
+# The inputs of every project script but its own file: the fixture and the helpers, the tests of tests/run and
+# tests/diagnostics that several scripts copy, lib/, the tools that test_api_docs.sh and test_query.sh run, and what
+# test_vscode.sh reads of the extension, the lexer's keywords, the license and the spec pages hover texts link.
+PROJECT_INPUTS="tests/project/lib.sh tests/project/fixture tests/run tests/diagnostics lib tools editors"
+PROJECT_INPUTS+=" src/lex/lexer.cpp LICENSE docs/spec"
 
 for script in tests/project/test_*.sh; do
     class=light
     [[ " ${HEAVY_SCRIPTS[*]} " == *" $(basename "$script" .sh) "* ]] && class=heavy
-    start_check "$class" "project/$(basename "$script" .sh)" check_project "$script"
+    start_check "$class" "project/$(basename "$script" .sh)" "$script $PROJECT_INPUTS" check_project "$script"
 done
 
 for doc in README.md docs/*.md docs/*/*.md; do
-    start_check light "$doc" check_doc "$doc"
+    start_check light "$doc" "$doc lib" check_doc "$doc"
 done
 
-command -v python3 >/dev/null && start_check light tools check_profile
-[ -n "${MKDOCS:-}" ] && start_check light site check_site
+# gen_api.py's doctests look up the guide pages in docs/, and prose_check.py's documents are README.md and docs/.
+command -v python3 >/dev/null && start_check light tools "tests/profile tests/docs tests/style tools lib docs README.md" \
+    check_profile
+[ -n "${MKDOCS:-}" ] && start_check light site "mkdocs.yml README.md docs tools/mkdocs" check_site
 # std's cross runs alone, once every other check has ended, one at a time (check_std_run says why).
 JOBS=1
 start_std_runs "${cross_runs[@]}"
@@ -986,11 +1177,8 @@ for running in "$TMP"/check*.running; do
     fi
 done
 
-# Every std run that passed ran as many tests as std debug, once a run other than std debug passed, so the result
-# never stands for a comparison of nothing.
-if [ -s "$TMP/std-counts" ] && grep -qv $'^std debug\t' "$TMP/std-counts"; then
-    work="$TMP/std-counts.d" && mkdir "$work" && mark=$(clock) && check_std_counts >>"$TMP/results"
-fi
+# Every std run that passed ran as many tests as std debug.
+work="$TMP/std-counts.d" && mkdir "$work" && mark=$(clock) && check_std_counts >>"$TMP/results"
 
 print_results
 finished=1
