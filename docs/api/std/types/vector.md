@@ -31,7 +31,7 @@ typedef float<2> Vec2f
 
 A 2D point, direction or size, such as a texture coordinate. It takes 8 bytes.
 
-Impls: [`impl Vector<float> for Vec2f`](../math.md#impl-Vector-float-for-Vec2f).
+Impls: [`impl<T: ops::Float> Vector<T> for T<2>`](../math.md#impl-T-ops.Float-Vector-T-for-T-2), [`impl Vector<float> for Vec2f`](../math.md#impl-Vector-float-for-Vec2f).
 
 [lib/std/types/vector.cove:33](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L33)
 
@@ -43,7 +43,7 @@ typedef float<3> Vec3f
 
 A 3D point, direction or normal. It is stored as 4 lanes, so it takes 16 bytes.
 
-Impls: [`impl Vector<float> for Vec3f`](../math.md#impl-Vector-float-for-Vec3f), [`impl Vec3f`](../math.md#impl-Vec3f).
+Impls: [`impl<T: ops::Float> Vector<T> for T<3>`](../math.md#impl-T-ops.Float-Vector-T-for-T-3), [`impl Vector<float> for Vec3f`](../math.md#impl-Vector-float-for-Vec3f), [`impl<T: ops::Float> T<3>`](../math.md#impl-T-ops.Float-T-3), [`impl Vec3f`](../math.md#impl-Vec3f).
 
 [lib/std/types/vector.cove:36](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L36)
 
@@ -55,7 +55,7 @@ typedef float<4> Vec4f
 
 A point in homogeneous coordinates, an RGBA color, or 4 `float` values computed at once. It takes 16 bytes.
 
-Impls: [`impl Vector<float> for Vec4f`](../math.md#impl-Vector-float-for-Vec4f).
+Impls: [`impl<T: ops::Float> Vector<T> for T<4>`](../math.md#impl-T-ops.Float-Vector-T-for-T-4), [`impl Vector<float> for Vec4f`](../math.md#impl-Vector-float-for-Vec4f).
 
 [lib/std/types/vector.cove:39](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L39)
 
@@ -67,7 +67,7 @@ typedef double<2> Vec2d
 
 A 2D point, direction or size in double precision. It takes 16 bytes.
 
-Impls: [`impl Vector<double> for Vec2d`](../math.md#impl-Vector-double-for-Vec2d).
+Impls: [`impl<T: ops::Float> Vector<T> for T<2>`](../math.md#impl-T-ops.Float-Vector-T-for-T-2), [`impl Vector<double> for Vec2d`](../math.md#impl-Vector-double-for-Vec2d).
 
 [lib/std/types/vector.cove:42](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L42)
 
@@ -79,7 +79,7 @@ typedef double<3> Vec3d
 
 A 3D point, direction or normal in double precision. It is stored as 4 lanes, so it takes 32 bytes.
 
-Impls: [`impl Vector<double> for Vec3d`](../math.md#impl-Vector-double-for-Vec3d), [`impl Vec3d`](../math.md#impl-Vec3d).
+Impls: [`impl<T: ops::Float> Vector<T> for T<3>`](../math.md#impl-T-ops.Float-Vector-T-for-T-3), [`impl Vector<double> for Vec3d`](../math.md#impl-Vector-double-for-Vec3d), [`impl<T: ops::Float> T<3>`](../math.md#impl-T-ops.Float-T-3), [`impl Vec3d`](../math.md#impl-Vec3d).
 
 [lib/std/types/vector.cove:45](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L45)
 
@@ -91,7 +91,7 @@ typedef double<4> Vec4d
 
 A point in homogeneous coordinates in double precision, or 4 `double` values computed at once. It takes 32 bytes.
 
-Impls: [`impl Vector<double> for Vec4d`](../math.md#impl-Vector-double-for-Vec4d).
+Impls: [`impl<T: ops::Float> Vector<T> for T<4>`](../math.md#impl-T-ops.Float-Vector-T-for-T-4), [`impl Vector<double> for Vec4d`](../math.md#impl-Vector-double-for-Vec4d).
 
 [lib/std/types/vector.cove:48](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L48)
 
@@ -250,7 +250,7 @@ typedef float<4> Vec4f32
 
 4 `float` lanes in one SSE2 or Neon register, the same type as [`Vec4f`](#Vec4f).
 
-Impls: [`impl Vector<float> for Vec4f`](../math.md#impl-Vector-float-for-Vec4f).
+Impls: [`impl<T: ops::Float> Vector<T> for T<4>`](../math.md#impl-T-ops.Float-Vector-T-for-T-4), [`impl Vector<float> for Vec4f`](../math.md#impl-Vector-float-for-Vec4f).
 
 [lib/std/types/vector.cove:117](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L117)
 
@@ -262,7 +262,7 @@ typedef double<2> Vec2f64
 
 2 `double` lanes in one SSE2 or Neon register, the same type as [`Vec2d`](#Vec2d).
 
-Impls: [`impl Vector<double> for Vec2d`](../math.md#impl-Vector-double-for-Vec2d).
+Impls: [`impl<T: ops::Float> Vector<T> for T<2>`](../math.md#impl-T-ops.Float-Vector-T-for-T-2), [`impl Vector<double> for Vec2d`](../math.md#impl-Vector-double-for-Vec2d).
 
 [lib/std/types/vector.cove:120](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L120)
 
@@ -368,6 +368,6 @@ typedef double<4> Vec4f64
 
 4 `double` lanes in one AVX register, or in two 16-byte registers without AVX, the same type as [`Vec4d`](#Vec4d).
 
-Impls: [`impl Vector<double> for Vec4d`](../math.md#impl-Vector-double-for-Vec4d).
+Impls: [`impl<T: ops::Float> Vector<T> for T<4>`](../math.md#impl-T-ops.Float-Vector-T-for-T-4), [`impl Vector<double> for Vec4d`](../math.md#impl-Vector-double-for-Vec4d).
 
 [lib/std/types/vector.cove:165](https://github.com/jimka/covelang/blob/main/lib/std/types/vector.cove#L165)

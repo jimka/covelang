@@ -1,0 +1,1 @@
+main.cove:5:12: error: 'T' does not satisfy the bound 'Float' of type parameter 'T' of 'Matrix': only 'float' and 'double', unqualified, satisfy it (spec 8.7)

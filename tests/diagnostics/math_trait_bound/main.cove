@@ -1,0 +1,13 @@
+// std::math's traits take only `float` and `double` (spec 8.7, 8.8): a bound that names `Matrix<T>` needs `T` bounded
+// by `ops::Float`.
+import std::math;
+
+T total<X: math::Matrix<T>, T>(const X *m) {
+    return m.determinant();
+}
+
+int main(void) {
+    math::Mat2f m = { { 1, 2 }, { 3, 4 } };
+
+    return (int)total(&m);
+}

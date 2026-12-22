@@ -5,8 +5,8 @@
 /**
  * Linear algebra for graphics, physics and geometry over the vector and matrix types, in `float` and `double`: the
  * traits `Vector` and `Matrix`, such as `v.dot(w)`, lane-wise `sin` and `m.inverse()`, camera matrices such as
- * `Mat4f::perspective`, and the quaternions `Quatf` and `Quatd`. It is no general linear algebra library: no N×N
- * matrices or decompositions.
+ * `Mat4f::perspective`, and the quaternions `Quat<T>`, `Quatf` and `Quatd`. It is no general linear algebra library: no
+ * N×N matrices or decompositions.
  *
  * Example:
  * ```cove
@@ -27,12 +27,14 @@
 
 // Every function is inline, so a call compiles into the caller as the vector code it is. A matrix is passed by
 // address, as a method's receiver; vectors and quaternions are passed by value. Two-vector shuffles are clang's
-// __builtin_shufflevector, one-vector shuffles swizzles. The double set repeats the float set with the lane type
-// changed: Cove has no generics over a lane type (spec 7.11).
-// The whole-array functions' loops are in std::math::arrays.
+// __builtin_shufflevector, one-vector shuffles swizzles. One body serves float and double: family impls on T<2> to
+// T<4> and T<2,2> to T<4,4>, and Quat<T> (spec 8.6). A form measured for one element type hides the generic function
+// in an impl on that type; where neither type's form can be generic code, the generic body is a reference that no
+// copy uses, and both types hide it. The sine kernels, _cot_half's polynomials and the whole-array loops differ by
+// algorithm and stay per type. The whole-array functions' loops are in std::math::arrays.
 //
-// Quatf::slerp's arc cosine takes the coefficients of DirectXMath's XMScalarACos, and Quatf::to_mat4 and
-// Quatd::to_mat4 the shape of its XMMatrixRotationQuaternion (github.com/microsoft/DirectXMath, tag oct2024,
+// Quat<T>'s slerp, Quatf's form, takes its arc cosine's coefficients from DirectXMath's XMScalarACos, and Quat<T>'s
+// to_mat4 the shape of its XMMatrixRotationQuaternion (github.com/microsoft/DirectXMath, tag oct2024,
 // Inc/DirectXMathMisc.inl and Inc/DirectXMathMatrix.inl). DirectXMath's notice:
 //
 // MIT License
@@ -257,6 +259,172 @@ inline (Vec2f, Vec2f) _sincos2_fast_f(Vec2f angles) {
     return out.xy, out.zw;
 }
 
+// Constants of the double kernels and of the double forms of functions, in the order of the float ones.
+
+static constexpr double ROUNDER_D = 6755399441055744.0;           // 1.5 · 2^52: adding it rounds a double below 2^51
+static constexpr int64_t SIGN_BIT_D = -0x7fffffffffffffff - 1;    // INT64_MIN, whose macro pastes tokens
+static constexpr double HALF_PI_D = 1.57079632679489661923;       // π / 2
+static constexpr double SLERP_NEAR_D = 1e-6;                      // below this sine of the angle, slerp is nlerp
+static constexpr double EBERLY_MU_D = 1.85298109240830;           // as EBERLY_MU_F
+// As EBERLY_U_F.
+static constexpr double EBERLY_U_D[8] = {
+    1.0 / 3, 1.0 / 10, 1.0 / 21, 1.0 / 36, 1.0 / 55, 1.0 / 78, 1.0 / 105, EBERLY_MU_D / 136,
+};
+// As EBERLY_V_F.
+static constexpr double EBERLY_V_D[8] = {
+    1.0 / 3, 2.0 / 5, 3.0 / 7, 4.0 / 9, 5.0 / 11, 6.0 / 13, 7.0 / 15, EBERLY_MU_D * 8 / 17,
+};
+
+// fdlibm's (netlib.org/fdlibm, version 5.3): e_rem_pio2.c's reduction by π/2 in three parts of 33 bits and a tail,
+// k_sin.c's and k_cos.c's polynomials. fdlibm's notice:
+//
+// Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+//
+// Developed at SunPro, a Sun Microsystems, Inc. business. Permission to use, copy, modify, and distribute this
+// software is freely granted, provided that this notice is preserved.
+
+static constexpr double LARGE = 1048576.0;                        // 2^20: below it, n · PIO2_1 and n · PIO2_3 are exact
+static constexpr double INV_PIO2 = 6.36619772367581382433e-01;    // 2 / π
+static constexpr double PIO2_1 = 1.57079632673412561417e+00;      // the first 33 bits of π / 2
+static constexpr double PIO2_2 = 6.07710050630396597660e-11;      // its next 33 bits
+static constexpr double PIO2_3 = 2.02226624871116645580e-21;      // its next 33 bits
+static constexpr double PIO2_3T = 8.47842766036889956997e-32;     // π / 2 - PIO2_1 - PIO2_2 - PIO2_3, the tail
+static constexpr double S1 = -1.66666666666666324348e-01;         // k_sin.c's S1
+static constexpr double S2 = 8.33333333332248946124e-03;          // k_sin.c's S2
+static constexpr double S3 = -1.98412698298579493134e-04;         // k_sin.c's S3
+static constexpr double S4 = 2.75573137070700676789e-06;          // k_sin.c's S4
+static constexpr double S5 = -2.50507602534068634195e-08;         // k_sin.c's S5
+static constexpr double S6 = 1.58969099521155010221e-10;          // k_sin.c's S6
+static constexpr double C1 = 4.16666666666666019037e-02;          // k_cos.c's C1
+static constexpr double C2 = -1.38888888888741095749e-03;         // k_cos.c's C2
+static constexpr double C3 = 2.48015872894767294178e-05;          // k_cos.c's C3
+static constexpr double C4 = -2.75573143513906633035e-07;         // k_cos.c's C4
+static constexpr double C5 = 2.08757232129817482790e-09;          // k_cos.c's C5
+static constexpr double C6 = -1.13596475577881948265e-11;         // k_cos.c's C6
+
+/**
+ * The sine and cosine of each lane from the C library's `sin` and `cos`: `_sincos_d`'s path for angles of 2^20 or
+ * more in size, which need fdlibm's Payne–Hanek reduction, as glibc's functions do it.
+ *
+ * Parameters:
+ * - `angles`: four angles in radians.
+ *
+ * Returns:
+ * - `Vec4d`: the sine of each lane, as `sin` gives it.
+ * - `Vec4d`: the cosine of each lane, as `cos` gives it.
+ *
+ * Cost:
+ * Four calls of `sin` and four of `cos`; not inline, so the callers' hot path stays short.
+ */
+(Vec4d, Vec4d) _sincos_libm(Vec4d angles) {
+    Vec4d sine = {};
+    Vec4d cosine = {};
+
+    for (int i = 0; i < 4; i++) {
+        sine[i] = sin(angles[i]);
+        cosine[i] = cos(angles[i]);
+    }
+
+    return sine, cosine;
+}
+
+/**
+ * The sine and cosine of each lane: fdlibm's degree-13 and degree-14 polynomials after its reduction by π/2,
+ * evaluated in Estrin's order; the largest error found is 0.84 ulp, where glibc's `sin` and `cos` are within 0.52. A
+ * lane of 2^20 or more in size, or infinite, makes every lane take `_sincos_libm`, so the results equal glibc's there.
+ *
+ * Parameters:
+ * - `angles`: four angles in radians.
+ *
+ * Returns:
+ * - `Vec4d`: the sine of each lane.
+ * - `Vec4d`: the cosine of each lane.
+ *
+ * Cost:
+ * A compare, the reduction's four multiplies and eight adds, 14 multiply-adds and the selects: 3.0 ns an angle at
+ * `-O2` on x86-64 and 1.6 ns with AVX2, four angles a call, against 14 ns for glibc's `sin` and `cos`
+ * (`make bench-compare`).
+ *
+ * See: ported from fdlibm's `__ieee754_rem_pio2` (its medium path), `__kernel_sin` and `__kernel_cos`.
+ */
+inline (Vec4d, Vec4d) _sincos_d(Vec4d angles) {
+    if ((__builtin_elementwise_abs(angles) >= LARGE) != (Vec4i64){}) {    // a lane at or past 2^20, or infinite
+        return _sincos_libm(angles);
+    }
+
+    // n, the nearest integer to angles · 2/π, in t's low mantissa bits; then y + tail = angles - n π/2.
+    Vec4d t = angles * INV_PIO2 + ROUNDER_D;
+    Vec4i64 quadrant = (Vec4i64)t & 3;
+    Vec4d n = t - ROUNDER_D;
+    Vec4d r = angles - n * PIO2_1;
+    Vec4d w = n * PIO2_2;
+    Vec4d y = r - w;
+    Vec4d tail = (r - y) - w;
+    w = n * PIO2_3;
+    Vec4d y3 = y - w;
+    tail = tail + (((y - y3) - w) - n * PIO2_3T);
+    y = y3;
+
+    // __kernel_sin(y, tail) and __kernel_cos(y, tail).
+    Vec4d z = y * y;
+    Vec4d z2 = z * z;
+    Vec4d v = z * y;
+    Vec4d sin_poly = (S2 + z * S3) + z2 * ((S4 + z * S5) + z2 * S6);
+    Vec4d sine = y - ((z * (0.5 * tail - v * sin_poly) - tail) - v * S1);
+    Vec4d half_z = 0.5 * z;
+    Vec4d head = 1 - half_z;
+    Vec4d cos_poly = z * ((C1 + z * C2) + z2 * (C3 + z * C4) + (z2 * z2) * (C5 + z * C6));
+    Vec4d cosine = head + (((1 - head) - half_z) + (z * cos_poly - y * tail));
+
+    // Quadrants 1 and 3 trade sine and cosine; the sine is negative in 2 and 3, the cosine in 1 and 2.
+    Vec4i64 swap = -(quadrant & 1);
+    Vec4i64 s = ((Vec4i64)cosine & swap) | ((Vec4i64)sine & ~swap);
+    Vec4i64 c = ((Vec4i64)sine & swap) | ((Vec4i64)cosine & ~swap);
+
+    Vec4i64 sine_sign = -((quadrant >> 1) & 1) & SIGN_BIT_D;
+    Vec4i64 cosine_sign = -(((quadrant + 1) >> 1) & 1) & SIGN_BIT_D;
+
+    return (Vec4d)(s ^ sine_sign), (Vec4d)(c ^ cosine_sign);
+}
+
+/**
+ * The sine and cosine of each lane, estimated: `_sincos_fast_f`'s reduction by π/2, here in one part, and its
+ * polynomials in double lanes: at most 6.8e-8 from the true sine and cosine for angles up to 10^6 in size, the
+ * cosine fit's error, which the quadrant's swap gives both, and within 1e-7 up to 2^27. The one-part reduction's
+ * rounding grows with the angle: the largest errors found are 8.5e-8 up to 2^28 in size and 1.36e-7 up to 10^9, at
+ * `-O2`. Angles of 2^51 · π/2 or more are not reduced.
+ *
+ * Parameters:
+ * - `angles`: four angles in radians, each below 2^27 in size for an error within 1e-7, and below 2^51 · π/2 to be
+ *   reduced.
+ *
+ * Returns:
+ * - `Vec4d`: the sine of each lane.
+ * - `Vec4d`: the cosine of each lane.
+ *
+ * Cost:
+ * The reduction's two multiply-adds and a subtraction, two multiplies, six multiply-adds and the selects: 1.4 ns an
+ * angle at `-O2` on x86-64 and 0.56 ns with AVX2, four angles a call (`make bench-compare`).
+ */
+inline (Vec4d, Vec4d) _sincos_fast_d(Vec4d angles) {
+    Vec4d t = angles * INV_PIO2 + ROUNDER_D;
+    Vec4i64 quadrant = (Vec4i64)t & 3;
+    Vec4d k = t - ROUNDER_D;
+    Vec4d r = angles - k * HALF_PI_D;
+    Vec4d z = r * r;
+    Vec4d sine = ((SIN3_F * z + SIN2_F) * z + SIN1_F) * (z * r) + r;
+    Vec4d cosine = ((FAST_COS2 * z + FAST_COS1) * z - 0.5) * z + 1;
+
+    // As in _sincos_d.
+    Vec4i64 swap = -(quadrant & 1);
+    Vec4i64 s = ((Vec4i64)cosine & swap) | ((Vec4i64)sine & ~swap);
+    Vec4i64 c = ((Vec4i64)sine & swap) | ((Vec4i64)cosine & ~swap);
+    Vec4i64 sine_sign = -((quadrant >> 1) & 1) & SIGN_BIT_D;
+    Vec4i64 cosine_sign = -(((quadrant + 1) >> 1) & 1) & SIGN_BIT_D;
+
+    return (Vec4d)(s ^ sine_sign), (Vec4d)(c ^ cosine_sign);
+}
+
 /**
  * What every vector of `float` or `double` lanes has, for `Vec2f`, `Vec3f` and `Vec4f`, which implement
  * `Vector<float>`, and `Vec2d`, `Vec3d` and `Vec4d`, which implement `Vector<double>`: products, lengths,
@@ -275,7 +443,7 @@ inline (Vec2f, Vec2f) _sincos2_fast_f(Vec2f angles) {
  * }
  * ```
  */
-trait Vector<T> {
+trait Vector<T: ops::Float> {
     /**
      * The dot product: the lanes' products, summed in lane order.
      *
@@ -568,95 +736,118 @@ trait Vector<T> {
     (Self, Self) sincos_fast() const;
 }
 
-impl Vector<float> for Vec2f {
-    inline float dot(Vec2f other) const {
-        Vec2f p = *self * other;
+impl<T: ops::Float> Vector<T> for T<2> {
+    inline T dot(Self other) const {
+        Self p = *self * other;
 
         return p.x + p.y;
     }
 
-    inline float length() const {
+    inline T length() const {
         return __builtin_elementwise_sqrt(self.dot(*self));
     }
 
-    inline float length_squared() const {
+    inline T length_squared() const {
         return self.dot(*self);
     }
 
-    inline float distance(Vec2f other) const {
+    inline T distance(Self other) const {
         return (*self - other).length();
     }
 
-    inline Vec2f normalize() const {
+    inline Self normalize() const {
         return *self / self.length();
     }
 
+    inline Self normalize_fast() const {
+        // No copy of this body is made: `float` and `double` each hide it with their own form below. It states
+        // what the function computes.
+        return *self * (1 / __builtin_elementwise_sqrt(self.dot(*self)));
+    }
+
+    inline Self lerp(Self other, T t) const {
+        return *self * (1 - t) + other * t;
+    }
+
+    inline Self min(Self other) const {
+        return __builtin_elementwise_min(*self, other);
+    }
+
+    inline Self max(Self other) const {
+        return __builtin_elementwise_max(*self, other);
+    }
+
+    inline Self clamp(Self low, Self high) const {
+        return self.max(low).min(high);
+    }
+
+    inline Self abs() const {
+        return __builtin_elementwise_abs(*self);
+    }
+
+    inline Self sqrt() const {
+        return __builtin_elementwise_sqrt(*self);
+    }
+
+    inline Self floor() const {
+        return __builtin_elementwise_floor(*self);
+    }
+
+    inline Self ceil() const {
+        return __builtin_elementwise_ceil(*self);
+    }
+
+    inline Self round() const {
+        return __builtin_elementwise_round(*self);
+    }
+
+    inline Self sin() const {
+        Self s, _ = self.sincos();
+
+        return s;
+    }
+
+    inline Self cos() const {
+        _, Self c = self.sincos();
+
+        return c;
+    }
+
+    inline (Self, Self) sincos() const {
+        T<4> v = { *self, 0, 0 };
+        T<4> s, T<4> c = v.sincos();
+
+        return s.xy, c.xy;
+    }
+
+    inline Self sin_fast() const {
+        Self s, _ = self.sincos_fast();
+
+        return s;
+    }
+
+    inline Self cos_fast() const {
+        _, Self c = self.sincos_fast();
+
+        return c;
+    }
+
+    inline (Self, Self) sincos_fast() const {
+        T<4> v = { *self, 0, 0 };
+        T<4> s, T<4> c = v.sincos_fast();
+
+        return s.xy, c.xy;
+    }
+}
+
+/** `Vec2f`'s own forms: the sine kernels of two lanes, which take one register, and `simd::rsqrtf`'s estimate. */
+impl Vector<float> for Vec2f {
     inline Vec2f normalize_fast() const {
         return *self * simd::rsqrtf(self.dot(*self));
     }
 
-    inline Vec2f lerp(Vec2f other, float t) const {
-        return *self * (1 - t) + other * t;
-    }
-
-    inline Vec2f min(Vec2f other) const {
-        return __builtin_elementwise_min(*self, other);
-    }
-
-    inline Vec2f max(Vec2f other) const {
-        return __builtin_elementwise_max(*self, other);
-    }
-
-    inline Vec2f clamp(Vec2f low, Vec2f high) const {
-        return self.max(low).min(high);
-    }
-
-    inline Vec2f abs() const {
-        return __builtin_elementwise_abs(*self);
-    }
-
-    inline Vec2f sqrt() const {
-        return __builtin_elementwise_sqrt(*self);
-    }
-
-    inline Vec2f floor() const {
-        return __builtin_elementwise_floor(*self);
-    }
-
-    inline Vec2f ceil() const {
-        return __builtin_elementwise_ceil(*self);
-    }
-
-    inline Vec2f round() const {
-        return __builtin_elementwise_round(*self);
-    }
-
-    inline Vec2f sin() const {
-        Vec2f s, _ = _sincos2_f(*self);
-
-        return s;
-    }
-
-    inline Vec2f cos() const {
-        _, Vec2f c = _sincos2_f(*self);
-
-        return c;
-    }
-
     inline (Vec2f, Vec2f) sincos() const {
         return _sincos2_f(*self);
-    }
-
-    inline Vec2f sin_fast() const {
-        Vec2f s, _ = _sincos2_fast_f(*self);
-
-        return s;
-    }
-
-    inline Vec2f cos_fast() const {
-        _, Vec2f c = _sincos2_fast_f(*self);
-
-        return c;
     }
 
     inline (Vec2f, Vec2f) sincos_fast() const {
@@ -664,197 +855,259 @@ impl Vector<float> for Vec2f {
     }
 }
 
-impl Vector<float> for Vec3f {
-    inline float dot(Vec3f other) const {
-        Vec3f p = *self * other;
+/** `Vec2d`'s own `normalize_fast`, through `simd::rsqrtd`'s estimate. */
+impl Vector<double> for Vec2d {
+    inline Vec2d normalize_fast() const {
+        return *self * simd::rsqrtd(self.dot(*self));
+    }
+}
+
+impl<T: ops::Float> Vector<T> for T<3> {
+    inline T dot(Self other) const {
+        Self p = *self * other;
 
         return p.x + p.y + p.z;
     }
 
-    inline float length() const {
+    inline T length() const {
         return __builtin_elementwise_sqrt(self.dot(*self));
     }
 
-    inline float length_squared() const {
+    inline T length_squared() const {
         return self.dot(*self);
     }
 
-    inline float distance(Vec3f other) const {
+    inline T distance(Self other) const {
         return (*self - other).length();
     }
 
-    inline Vec3f normalize() const {
+    inline Self normalize() const {
         return *self / self.length();
     }
 
-    inline Vec3f normalize_fast() const {
-        return *self * simd::rsqrtf(self.dot(*self));
+    inline Self normalize_fast() const {
+        // No copy of this body is made: `float` and `double` each hide it with their own form below. It states
+        // what the function computes.
+        return *self * (1 / __builtin_elementwise_sqrt(self.dot(*self)));
     }
 
-    inline Vec3f lerp(Vec3f other, float t) const {
+    inline Self lerp(Self other, T t) const {
         return *self * (1 - t) + other * t;
     }
 
-    inline Vec3f min(Vec3f other) const {
+    inline Self min(Self other) const {
         return __builtin_elementwise_min(*self, other);
     }
 
-    inline Vec3f max(Vec3f other) const {
+    inline Self max(Self other) const {
         return __builtin_elementwise_max(*self, other);
     }
 
-    inline Vec3f clamp(Vec3f low, Vec3f high) const {
+    inline Self clamp(Self low, Self high) const {
         return self.max(low).min(high);
     }
 
-    inline Vec3f abs() const {
+    inline Self abs() const {
         return __builtin_elementwise_abs(*self);
     }
 
-    inline Vec3f sqrt() const {
+    inline Self sqrt() const {
         return __builtin_elementwise_sqrt(*self);
     }
 
-    inline Vec3f floor() const {
+    inline Self floor() const {
         return __builtin_elementwise_floor(*self);
     }
 
-    inline Vec3f ceil() const {
+    inline Self ceil() const {
         return __builtin_elementwise_ceil(*self);
     }
 
-    inline Vec3f round() const {
+    inline Self round() const {
         return __builtin_elementwise_round(*self);
     }
 
-    // A Vec3f is stored as four lanes, so the casts to Vec4f below cost nothing; the fourth lane's result is unused.
+    // A T<3> is stored as four lanes, so the casts to T<4> below cost nothing; the fourth lane's result is unused.
+    // `Vec3d`'s `sincos` sets that lane to 0 instead, since `_sincos_d` tests every lane for its C library path.
 
-    inline Vec3f sin() const {
-        Vec4f s, _ = _sincos_f((Vec4f)*self);
+    inline Self sin() const {
+        Self s, _ = self.sincos();
 
-        return s.xyz;
+        return s;
     }
 
-    inline Vec3f cos() const {
-        _, Vec4f c = _sincos_f((Vec4f)*self);
+    inline Self cos() const {
+        _, Self c = self.sincos();
 
-        return c.xyz;
+        return c;
     }
 
-    inline (Vec3f, Vec3f) sincos() const {
-        Vec4f s, Vec4f c = _sincos_f((Vec4f)*self);
+    inline (Self, Self) sincos() const {
+        T<4> s, T<4> c = ((T<4>)*self).sincos();
 
         return s.xyz, c.xyz;
     }
 
-    inline Vec3f sin_fast() const {
-        Vec4f s, _ = _sincos_fast_f((Vec4f)*self);
+    inline Self sin_fast() const {
+        Self s, _ = self.sincos_fast();
 
-        return s.xyz;
+        return s;
     }
 
-    inline Vec3f cos_fast() const {
-        _, Vec4f c = _sincos_fast_f((Vec4f)*self);
+    inline Self cos_fast() const {
+        _, Self c = self.sincos_fast();
 
-        return c.xyz;
+        return c;
     }
 
-    inline (Vec3f, Vec3f) sincos_fast() const {
-        Vec4f s, Vec4f c = _sincos_fast_f((Vec4f)*self);
+    inline (Self, Self) sincos_fast() const {
+        T<4> s, T<4> c = ((T<4>)*self).sincos_fast();
 
         return s.xyz, c.xyz;
     }
 }
 
-impl Vector<float> for Vec4f {
-    inline float dot(Vec4f other) const {
-        Vec4f p = *self * other;
+/** `Vec3f`'s own `normalize_fast`, through `simd::rsqrtf`'s estimate. */
+impl Vector<float> for Vec3f {
+    inline Vec3f normalize_fast() const {
+        return *self * simd::rsqrtf(self.dot(*self));
+    }
+}
+
+/**
+ * `Vec3d`'s own `normalize_fast`, through `simd::rsqrtd`'s estimate, and `sincos`, which sets lane 3 to 0: every lane
+ * decides whether the C library's `sin` and `cos` serve the call.
+ */
+impl Vector<double> for Vec3d {
+    inline Vec3d normalize_fast() const {
+        return *self * simd::rsqrtd(self.dot(*self));
+    }
+
+    inline (Vec3d, Vec3d) sincos() const {
+        Vec4d s, Vec4d c = _sincos_d((Vec4d){ *self, 0 });
+
+        return s.xyz, c.xyz;
+    }
+}
+
+impl<T: ops::Float> Vector<T> for T<4> {
+    inline T dot(Self other) const {
+        Self p = *self * other;
 
         return p.x + p.y + p.z + p.w;
     }
 
-    inline float length() const {
+    inline T length() const {
         return __builtin_elementwise_sqrt(self.dot(*self));
     }
 
-    inline float length_squared() const {
+    inline T length_squared() const {
         return self.dot(*self);
     }
 
-    inline float distance(Vec4f other) const {
+    inline T distance(Self other) const {
         return (*self - other).length();
     }
 
-    inline Vec4f normalize() const {
+    inline Self normalize() const {
         return *self / self.length();
     }
 
+    inline Self normalize_fast() const {
+        // No copy of this body is made: `float` and `double` each hide it with their own form below. It states
+        // what the function computes.
+        return *self * (1 / __builtin_elementwise_sqrt(self.dot(*self)));
+    }
+
+    inline Self lerp(Self other, T t) const {
+        return *self * (1 - t) + other * t;
+    }
+
+    inline Self min(Self other) const {
+        return __builtin_elementwise_min(*self, other);
+    }
+
+    inline Self max(Self other) const {
+        return __builtin_elementwise_max(*self, other);
+    }
+
+    inline Self clamp(Self low, Self high) const {
+        return self.max(low).min(high);
+    }
+
+    inline Self abs() const {
+        return __builtin_elementwise_abs(*self);
+    }
+
+    inline Self sqrt() const {
+        return __builtin_elementwise_sqrt(*self);
+    }
+
+    inline Self floor() const {
+        return __builtin_elementwise_floor(*self);
+    }
+
+    inline Self ceil() const {
+        return __builtin_elementwise_ceil(*self);
+    }
+
+    inline Self round() const {
+        return __builtin_elementwise_round(*self);
+    }
+
+    inline Self sin() const {
+        Self s, _ = self.sincos();
+
+        return s;
+    }
+
+    inline Self cos() const {
+        _, Self c = self.sincos();
+
+        return c;
+    }
+
+    inline (Self, Self) sincos() const {
+        // No copy of this body is made: `float` and `double` each hide it with their own form below. It states
+        // what the function computes.
+        Self s = *self;
+        Self c = *self;
+
+        for (int i = 0; i < 4; i++) {
+            s[i] = (T)sin((double)s[i]);
+            c[i] = (T)cos((double)c[i]);
+        }
+
+        return s, c;
+    }
+
+    inline Self sin_fast() const {
+        Self s, _ = self.sincos_fast();
+
+        return s;
+    }
+
+    inline Self cos_fast() const {
+        _, Self c = self.sincos_fast();
+
+        return c;
+    }
+
+    inline (Self, Self) sincos_fast() const {
+        // No copy of this body is made: `float` and `double` each hide it with their own form below. It states
+        // what the function computes.
+        return self.sincos();
+    }
+}
+
+/** `Vec4f`'s own forms: Cephes' sine kernels over eight lanes, and `simd::rsqrtf`'s estimate. */
+impl Vector<float> for Vec4f {
     inline Vec4f normalize_fast() const {
         return *self * simd::rsqrtf(self.dot(*self));
     }
 
-    inline Vec4f lerp(Vec4f other, float t) const {
-        return *self * (1 - t) + other * t;
-    }
-
-    inline Vec4f min(Vec4f other) const {
-        return __builtin_elementwise_min(*self, other);
-    }
-
-    inline Vec4f max(Vec4f other) const {
-        return __builtin_elementwise_max(*self, other);
-    }
-
-    inline Vec4f clamp(Vec4f low, Vec4f high) const {
-        return self.max(low).min(high);
-    }
-
-    inline Vec4f abs() const {
-        return __builtin_elementwise_abs(*self);
-    }
-
-    inline Vec4f sqrt() const {
-        return __builtin_elementwise_sqrt(*self);
-    }
-
-    inline Vec4f floor() const {
-        return __builtin_elementwise_floor(*self);
-    }
-
-    inline Vec4f ceil() const {
-        return __builtin_elementwise_ceil(*self);
-    }
-
-    inline Vec4f round() const {
-        return __builtin_elementwise_round(*self);
-    }
-
-    inline Vec4f sin() const {
-        Vec4f s, _ = _sincos_f(*self);
-
-        return s;
-    }
-
-    inline Vec4f cos() const {
-        _, Vec4f c = _sincos_f(*self);
-
-        return c;
-    }
-
     inline (Vec4f, Vec4f) sincos() const {
         return _sincos_f(*self);
-    }
-
-    inline Vec4f sin_fast() const {
-        Vec4f s, _ = _sincos_fast_f(*self);
-
-        return s;
-    }
-
-    inline Vec4f cos_fast() const {
-        _, Vec4f c = _sincos_fast_f(*self);
-
-        return c;
     }
 
     inline (Vec4f, Vec4f) sincos_fast() const {
@@ -862,7 +1115,22 @@ impl Vector<float> for Vec4f {
     }
 }
 
-impl Vec3f {
+/** `Vec4d`'s own forms: fdlibm's sine kernels, the fast ones in `double` lanes, and `simd::rsqrtd`'s estimate. */
+impl Vector<double> for Vec4d {
+    inline Vec4d normalize_fast() const {
+        return *self * simd::rsqrtd(self.dot(*self));
+    }
+
+    inline (Vec4d, Vec4d) sincos() const {
+        return _sincos_d(*self);
+    }
+
+    inline (Vec4d, Vec4d) sincos_fast() const {
+        return _sincos_fast_d(*self);
+    }
+}
+
+impl<T: ops::Float> T<3> {
     /**
      * The cross product, right-handed: `x` across `y` is `z`.
      *
@@ -870,20 +1138,67 @@ impl Vec3f {
      * - `other`: the right operand.
      *
      * Returns:
-     * - `Vec3f`: the vector perpendicular to both, of length `|self| |other| sin θ`.
+     * - `Self`: the vector perpendicular to both, of length `|self| |other| sin θ`.
      *
      * Cost:
      * Three swizzles, two multiplies and a subtraction.
      */
-    inline Vec3f cross(Vec3f other) const {
-        // Each shuffle leaves lane 3 undefined (-1), which a Vec3f never reads; a swizzle would zero it, at a cost.
-        Vec4f a = (Vec4f)*self;
-        Vec4f b = (Vec4f)other;
-        Vec4f c = a * __builtin_shufflevector(b, b, 1, 2, 0, -1) - __builtin_shufflevector(a, a, 1, 2, 0, -1) * b;
+    inline Self cross(Self other) const {
+        // Each shuffle leaves lane 3 undefined (-1), which a T<3> never reads; a swizzle would zero it, at a cost.
+        T<4> a = (T<4>)*self;
+        T<4> b = (T<4>)other;
+        T<4> c = a * __builtin_shufflevector(b, b, 1, 2, 0, -1) - __builtin_shufflevector(a, a, 1, 2, 0, -1) * b;
+        T<4> r = __builtin_shufflevector(c, c, 1, 2, 0, -1);
 
-        return (Vec3f)__builtin_shufflevector(c, c, 1, 2, 0, -1);
+        return (Self)r;
     }
 
+    /**
+     * Adds an offset to every point of an array: `out[i]` becomes `points[i] + offset`, to the last bit. It saves
+     * writing the loop and is no faster than one. To scale or rotate as well, `Mat4f::affine` or `Mat4d::affine` and
+     * `transform_points` do all three in one pass.
+     *
+     * Parameters:
+     * - `points`: the points; may be empty.
+     * - `offset`: what is added to each.
+     * - `out`: where the results go: at least as long as `points`, or the call aborts, in every build. Either the same
+     *   elements as `points`, to work in place, or none of them. Elements past `points.len` keep their values.
+     *
+     * Cost:
+     * O(n) in `points.len`: an addition each.
+     */
+    static inline void translate_all(Slice<const Self> points, Self offset, Slice<Self> out) {
+        Self *to = out[0:points.len].data;
+
+        for (size_t i = 0; i < points.len; i++) {
+            to[i] = points.data[i] + offset;
+        }
+    }
+
+    /**
+     * Multiplies every point of an array by a factor along each axis: `out[i]` becomes `points[i] * factors`, to the
+     * last bit. It saves writing the loop and is no faster than one. To rotate or translate as well, `Mat4f::affine` or
+     * `Mat4d::affine` and `transform_points` do all three in one pass.
+     *
+     * Parameters:
+     * - `points`: the points; may be empty.
+     * - `factors`: the factor of x, y and z.
+     * - `out`: where the results go: at least as long as `points`, or the call aborts, in every build. Either the same
+     *   elements as `points`, to work in place, or none of them. Elements past `points.len` keep their values.
+     *
+     * Cost:
+     * O(n) in `points.len`: a multiply each.
+     */
+    static inline void scale_all(Slice<const Self> points, Self factors, Slice<Self> out) {
+        Self *to = out[0:points.len].data;
+
+        for (size_t i = 0; i < points.len; i++) {
+            to[i] = points.data[i] * factors;
+        }
+    }
+}
+
+impl Vec3f {
     /**
      * Normalizes every vector of an array: `out[i]` becomes `vectors[i].normalize()`, to the last bit. From eight
      * vectors on it is faster than a loop over `normalize`.
@@ -933,49 +1248,57 @@ impl Vec3f {
     static inline void length_all(Slice<const Vec3f> vectors, Slice<float> out) {
         arrays::length_f(vectors.data, out[0:vectors.len].data, vectors.len);
     }
+}
 
+impl Vec3d {
     /**
-     * Adds an offset to every point of an array: `out[i]` becomes `points[i] + offset`, to the last bit. It saves
-     * writing the loop and is no faster than one. To scale or rotate as well, `Mat4f::affine` and `transform_points` do
-     * all three in one pass.
+     * Normalizes every vector of an array: `out[i]` becomes `vectors[i].normalize()`, to the last bit. From four
+     * vectors on it is faster than a loop over `normalize`.
      *
      * Parameters:
-     * - `points`: the points; may be empty.
-     * - `offset`: what is added to each.
-     * - `out`: where the results go: at least as long as `points`, or the call aborts, in every build. Either the same
-     *   elements as `points`, to work in place, or none of them. Elements past `points.len` keep their values.
+     * - `vectors`: the vectors; may be empty. A zero vector gives NaN lanes in its own result alone.
+     * - `out`: where the results go: at least as long as `vectors`, or the call aborts, in every build. Either the same
+     *   elements as `vectors`, to work in place, or none of them. Elements past `vectors.len` keep their values.
      *
      * Cost:
-     * O(n) in `points.len`: an addition each.
+     * O(n) in `vectors.len`: per four vectors a square root and three divisions of four lanes and 13 shuffles; each
+     * vector left over costs a `normalize`. The loop is a call, in AVX2 where an x86-64 processor has it.
      */
-    static inline void translate_all(Slice<const Vec3f> points, Vec3f offset, Slice<Vec3f> out) {
-        Vec3f *to = out[0:points.len].data;
-
-        for (size_t i = 0; i < points.len; i++) {
-            to[i] = points.data[i] + offset;
-        }
+    static inline void normalize_all(Slice<const Vec3d> vectors, Slice<Vec3d> out) {
+        arrays::normalize_d(vectors.data, out[0:vectors.len].data, vectors.len, false);
     }
 
     /**
-     * Multiplies every point of an array by a factor along each axis: `out[i]` becomes `points[i] * factors`, to the
-     * last bit. It saves writing the loop and is no faster than one. To rotate or translate as well, `Mat4f::affine`
-     * and `transform_points` do all three in one pass.
+     * `normalize_all` with one division per vector in place of three. Each lane is within 4 ulp of the exact one, for a
+     * squared length from 1e-290 to 1.7e308, on every processor, where `normalize_fast`'s error depends on the
+     * processor; the bits are not `normalize_fast`'s.
      *
      * Parameters:
-     * - `points`: the points; may be empty.
-     * - `factors`: the factor of x, y and z.
-     * - `out`: where the results go: at least as long as `points`, or the call aborts, in every build. Either the same
-     *   elements as `points`, to work in place, or none of them. Elements past `points.len` keep their values.
+     * - `vectors`: as in `normalize_all`.
+     * - `out`: as in `normalize_all`.
      *
      * Cost:
-     * O(n) in `points.len`: a multiply each.
+     * O(n) in `vectors.len`: as `normalize_all`, with a division and three multiplies in place of its three divisions.
      */
-    static inline void scale_all(Slice<const Vec3f> points, Vec3f factors, Slice<Vec3f> out) {
-        Vec3f *to = out[0:points.len].data;
+    static inline void normalize_all_fast(Slice<const Vec3d> vectors, Slice<Vec3d> out) {
+        arrays::normalize_d(vectors.data, out[0:vectors.len].data, vectors.len, true);
+    }
 
-        for (size_t i = 0; i < points.len; i++) {
-            to[i] = points.data[i] * factors;
-        }
+    /**
+     * Computes the length of every vector of an array: `out[i]` becomes `vectors[i].length()`, to the last bit. From
+     * four vectors on it is faster than a loop over `length`.
+     *
+     * Parameters:
+     * - `vectors`: the vectors; may be empty.
+     * - `out`: where the lengths go: at least as long as `vectors`, or the call aborts, in every build. It may not
+     *   overlap `vectors`. Elements past `vectors.len` keep their values.
+     *
+     * Cost:
+     * O(n) in `vectors.len`: per four vectors a square root, three multiplies and two adds of four lanes and seven
+     * shuffles; each vector left over costs a `length`. The loop is a call, in AVX2 where an x86-64 processor has it.
+     */
+    static inline void length_all(Slice<const Vec3d> vectors, Slice<double> out) {
+        arrays::length_d(vectors.data, out[0:vectors.len].data, vectors.len);
     }
 }
 
@@ -987,6 +1310,7 @@ impl Vec3f {
  * Example:
  * ```cove
  * import std::math;
+ * import std::ops;
  *
  * // Whether a matrix of any square shape has an inverse worth taking.
  * bool invertible<T: math::Matrix<float>>(const T *m) {
@@ -996,12 +1320,12 @@ impl Vec3f {
  * }
  *
  * // A call reads `T` from the impl of the matrix's type: `float` for a `Mat2f`, `double` for a `Mat3d`.
- * T determinant_of<X: math::Matrix<T>, T>(const X *m) {
+ * T determinant_of<X: math::Matrix<T>, T: ops::Float>(const X *m) {
  *     return m.determinant();
  * }
  * ```
  */
-trait Matrix<T> {
+trait Matrix<T: ops::Float> {
     /**
      * The transpose: column `c` of the result is row `c` of this matrix.
      *
@@ -1039,101 +1363,138 @@ trait Matrix<T> {
     Self inverse() const;
 }
 
-impl Matrix<float> for Mat2f {
-    inline Mat2f transpose() const {
-        Mat2f m = *self;
+impl<T: ops::Float> Matrix<T> for T<2,2> {
+    inline Self transpose() const {
+        Self m = *self;
 
-        return (Mat2f){ { m[0].x, m[1].x }, { m[0].y, m[1].y } };
+        return (Self){ { m[0].x, m[1].x }, { m[0].y, m[1].y } };
     }
 
-    inline float determinant() const {
-        Mat2f m = *self;
+    inline T determinant() const {
+        Self m = *self;
 
         return m[0].x * m[1].y - m[1].x * m[0].y;
     }
 
-    inline Mat2f inverse() const {
-        Mat2f m = *self;
+    inline Self inverse() const {
+        Self m = *self;
 
-        return (Mat2f){ { m[1].y, -m[0].y }, { -m[1].x, m[0].x } } / self.determinant();
+        return (Self){ { m[1].y, -m[0].y }, { -m[1].x, m[0].x } } / self.determinant();
     }
 }
 
-impl Matrix<float> for Mat3f {
-    inline Mat3f transpose() const {
+impl<T: ops::Float> Matrix<T> for T<3,3> {
+    inline Self transpose() const {
         // A 4×4 transpose by shuffles, with zeros for the fourth column; the fourth row is dropped.
-        Mat3f m = *self;
-        Vec3f zero = {};
-        Vec4f t0 = __builtin_shufflevector(m[0], m[1], 0, 4, 1, 5);
-        Vec4f t1 = __builtin_shufflevector(m[2], zero, 0, 4, 1, 5);
-        Vec4f t2 = __builtin_shufflevector(m[0], m[1], 2, 6, 3, 7);
-        Vec4f t3 = __builtin_shufflevector(m[2], zero, 2, 6, 3, 7);
-        Vec4f r0 = __builtin_shufflevector(t0, t1, 0, 1, 4, 5);
-        Vec4f r1 = __builtin_shufflevector(t0, t1, 2, 3, 6, 7);
-        Vec4f r2 = __builtin_shufflevector(t2, t3, 0, 1, 4, 5);
+        Self m = *self;
+        T<3> zero = {};
+        T<4> t0 = __builtin_shufflevector(m[0], m[1], 0, 4, 1, 5);
+        T<4> t1 = __builtin_shufflevector(m[2], zero, 0, 4, 1, 5);
+        T<4> t2 = __builtin_shufflevector(m[0], m[1], 2, 6, 3, 7);
+        T<4> t3 = __builtin_shufflevector(m[2], zero, 2, 6, 3, 7);
+        T<4> r0 = __builtin_shufflevector(t0, t1, 0, 1, 4, 5);
+        T<4> r1 = __builtin_shufflevector(t0, t1, 2, 3, 6, 7);
+        T<4> r2 = __builtin_shufflevector(t2, t3, 0, 1, 4, 5);
 
-        return (Mat3f){ r0.xyz, r1.xyz, r2.xyz };
+        return (Self){ r0.xyz, r1.xyz, r2.xyz };
     }
 
-    inline float determinant() const {
-        Mat3f m = *self;
+    inline T determinant() const {
+        Self m = *self;
 
         return m[0].dot(m[1].cross(m[2]));
     }
 
-    inline Mat3f inverse() const {
-        // inverse_affine with no translation; lane 3 of each column, which a Mat3f never reads, stays undefined.
-        Mat3f m = *self;
-        Mat4f r = (Mat4f){ (Vec4f)m[0], (Vec4f)m[1], (Vec4f)m[2], { 0, 0, 0, 1 } }.inverse_affine();
+    inline Self inverse() const {
+        // inverse_affine with no translation; lane 3 of each column, which a T<3,3> never reads, stays undefined.
+        Self m = *self;
+        T<4,4> r = (T<4,4>){ (T<4>)m[0], (T<4>)m[1], (T<4>)m[2], { 0, 0, 0, 1 } }.inverse_affine();
 
-        return (Mat3f){ (Vec3f)r[0], (Vec3f)r[1], (Vec3f)r[2] };
+        return (Self){ (T<3>)r[0], (T<3>)r[1], (T<3>)r[2] };
     }
 }
 
-impl Matrix<float> for Mat4f {
-    inline Mat4f transpose() const {
-        // _MM_TRANSPOSE4_PS's shape: interleave pairs of columns, then their halves.
-        Mat4f m = *self;
-        Vec4f t0 = __builtin_shufflevector(m[0], m[1], 0, 4, 1, 5);
-        Vec4f t1 = __builtin_shufflevector(m[2], m[3], 0, 4, 1, 5);
-        Vec4f t2 = __builtin_shufflevector(m[0], m[1], 2, 6, 3, 7);
-        Vec4f t3 = __builtin_shufflevector(m[2], m[3], 2, 6, 3, 7);
-        Vec4f r0 = __builtin_shufflevector(t0, t1, 0, 1, 4, 5);
-        Vec4f r1 = __builtin_shufflevector(t0, t1, 2, 3, 6, 7);
-        Vec4f r2 = __builtin_shufflevector(t2, t3, 0, 1, 4, 5);
-        Vec4f r3 = __builtin_shufflevector(t2, t3, 2, 3, 6, 7);
+/** `Mat3d`'s own inverse, by three cross products, which `inverse_affine`'s form slowed by about 4 %. */
+impl Matrix<double> for Mat3d {
+    inline Mat3d inverse() const {
+        // The inverse's rows are the cross products of the other two columns, over the determinant.
+        Mat3d m = *self;
+        Vec3d r0 = m[1].cross(m[2]);
+        Mat3d rows = { r0, m[2].cross(m[0]), m[0].cross(m[1]) };
 
-        return (Mat4f){ r0, r1, r2, r3 };
+        return rows.transpose() * (1 / m[0].dot(r0));
+    }
+}
+
+impl<T: ops::Float> Matrix<T> for T<4,4> {
+    inline Self transpose() const {
+        // _MM_TRANSPOSE4_PS's shape: interleave pairs of columns, then their halves.
+        Self m = *self;
+        T<4> t0 = __builtin_shufflevector(m[0], m[1], 0, 4, 1, 5);
+        T<4> t1 = __builtin_shufflevector(m[2], m[3], 0, 4, 1, 5);
+        T<4> t2 = __builtin_shufflevector(m[0], m[1], 2, 6, 3, 7);
+        T<4> t3 = __builtin_shufflevector(m[2], m[3], 2, 6, 3, 7);
+        T<4> r0 = __builtin_shufflevector(t0, t1, 0, 1, 4, 5);
+        T<4> r1 = __builtin_shufflevector(t0, t1, 2, 3, 6, 7);
+        T<4> r2 = __builtin_shufflevector(t2, t3, 0, 1, 4, 5);
+        T<4> r3 = __builtin_shufflevector(t2, t3, 2, 3, 6, 7);
+
+        return (Self){ r0, r1, r2, r3 };
     }
 
-    inline float determinant() const {
+    inline T determinant() const {
         // Cofactors by rotation: the 2×2 minors of columns 2 and 3 in rows i, i + 1 and i, i + 2, then column 1's
         // lanes i + 1 to i + 3 against them, and column 0's against the sums, whose signs alternate.
-        Mat4f m = *self;
-        Vec4f p = m[2] * m[3].yzwx - m[2].yzwx * m[3];    // rows 01, 12, 23, 30
-        Vec4f q = m[2] * m[3].zwxy - m[2].zwxy * m[3];    // rows 02, 13, 20, 31
-        Vec4f d = m[0] * (m[1].yzwx * p.zwxy - m[1].zwxy * q.yzwx + m[1].wxyz * p.yzwx);
+        Self m = *self;
+        T<4> p = m[2] * m[3].yzwx - m[2].yzwx * m[3];    // rows 01, 12, 23, 30
+        T<4> q = m[2] * m[3].zwxy - m[2].zwxy * m[3];    // rows 02, 13, 20, 31
+        T<4> d = m[0] * (m[1].yzwx * p.zwxy - m[1].zwxy * q.yzwx + m[1].wxyz * p.yzwx);
 
         return (d.x + d.z) - (d.y + d.w);
     }
 
+    inline Self inverse() const {
+        return simd::inverse4(self);
+    }
+}
+
+/** `Mat4f`'s own inverse, `simd::inverse4f`, which AArch64's file replaces with cglm's Neon form. */
+impl Matrix<float> for Mat4f {
     inline Mat4f inverse() const {
         return simd::inverse4f(self);
     }
 }
 
-impl Mat2f {
+/** `Mat4d`'s own determinant, by 2×2 minors, which fill one SSE2 register of `double` lanes each. */
+impl Matrix<double> for Mat4d {
+    inline double determinant() const {
+        // Laplace's expansion by the 2×2 minors of columns 0 and 1 and of columns 2 and 3: rows i, i + 1 in p and q,
+        // rows 02 and 13 in a and b, which fill one SSE2 register each.
+        Mat4d m = *self;
+        Vec4d p = m[0] * m[1].yzwx - m[0].yzwx * m[1];    // rows 01, 12, 23, 30
+        Vec4d q = m[2] * m[3].yzwx - m[2].yzwx * m[3];
+        Vec2d a = m[0].xy * m[1].zw - m[0].zw * m[1].xy;
+        Vec2d b = m[2].xy * m[3].zw - m[2].zw * m[3].xy;
+        Vec4d d = p * q.zwxy;
+        Vec2d sums = d.xy + d.zw;
+        Vec2d e = a * b.yx;
+
+        return (sums.x - sums.y) - (e.x + e.y);
+    }
+}
+
+impl<T: ops::Float> T<2,2> {
     /**
      * The identity matrix.
      *
      * Returns:
-     * - `Mat2f`: ones on the diagonal, zeros elsewhere.
+     * - `Self`: ones on the diagonal, zeros elsewhere.
      *
      * Cost:
      * A constant.
      */
-    static inline Mat2f identity() {
-        return (Mat2f){ { 1, 0 }, { 0, 1 } };
+    static inline Self identity() {
+        return (Self){ { 1, 0 }, { 0, 1 } };
     }
 }
 
@@ -1147,15 +1508,15 @@ impl Mat2f {
  * - `c2`: the third.
  *
  * Returns:
- * - `Quatf`: the unit quaternion of the rotation, its sign as the branch gives it.
+ * - `Quat<T>`: the unit quaternion of the rotation, its sign as the branch gives it.
  *
  * Cost:
  * Ten adds or subtractions, three compares, a square root, a division and four multiplies.
  *
  * See: glm's `quat_cast`, which picks its branch the same way.
  */
-inline Quatf _quat_of_rotation_f(Vec3f c0, Vec3f c1, Vec3f c2) {
-    Vec4f squares = { c0.x - c1.y - c2.z, c1.y - c0.x - c2.z, c2.z - c0.x - c1.y, c0.x + c1.y + c2.z };
+inline Quat<T> _quat_of_rotation<T: ops::Float>(T<3> c0, T<3> c1, T<3> c2) {
+    T<4> squares = { c0.x - c1.y - c2.z, c1.y - c0.x - c2.z, c2.z - c0.x - c1.y, c0.x + c1.y + c2.z };
     int biggest = 3;
 
     for (int i = 0; i < 3; i++) {
@@ -1164,64 +1525,65 @@ inline Quatf _quat_of_rotation_f(Vec3f c0, Vec3f c1, Vec3f c2) {
         }
     }
 
-    float half = 0.5f * __builtin_elementwise_sqrt(squares[biggest] + 1);              // the biggest component
-    float quarter = 0.25f / half;                                                      // 1 / (4 · biggest component)
-    Vec3f sums = (Vec3f){ c0.y + c1.x, c0.z + c2.x, c1.z + c2.y } * quarter;           // xy, xz, yz, times 4 · quarter
-    Vec3f differences = (Vec3f){ c1.z - c2.y, c2.x - c0.z, c0.y - c1.x } * quarter;    // wx, wy, wz
+    T half = 0.5 * __builtin_elementwise_sqrt(squares[biggest] + 1);                 // the biggest component
+    T quarter = 0.25 / half;                                                         // 1 / (4 · biggest component)
+    T<3> sums = (T<3>){ c0.y + c1.x, c0.z + c2.x, c1.z + c2.y } * quarter;           // xy, xz, yz, times 4 · quarter
+    T<3> differences = (T<3>){ c1.z - c2.y, c2.x - c0.z, c0.y - c1.x } * quarter;    // wx, wy, wz
 
     switch (biggest) {
     case 0:
-        return (Quatf){ (Vec4f){ half, sums.x, sums.y, differences.x } };
+        return (Quat<T>){ (T<4>){ half, sums.x, sums.y, differences.x } };
     case 1:
-        return (Quatf){ (Vec4f){ sums.x, half, sums.z, differences.y } };
+        return (Quat<T>){ (T<4>){ sums.x, half, sums.z, differences.y } };
     case 2:
-        return (Quatf){ (Vec4f){ sums.y, sums.z, half, differences.z } };
+        return (Quat<T>){ (T<4>){ sums.y, sums.z, half, differences.z } };
     default:
-        return (Quatf){ (Vec4f){ differences, half } };
+        return (Quat<T>){ (T<4>){ differences, half } };
     }
 }
 
-impl Mat3f {
+impl<T: ops::Float> T<3,3> {
     /**
      * The identity matrix.
      *
      * Returns:
-     * - `Mat3f`: ones on the diagonal, zeros elsewhere.
+     * - `Self`: ones on the diagonal, zeros elsewhere.
      *
      * Cost:
      * A constant.
      */
-    static inline Mat3f identity() {
-        return (Mat3f){ { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
+    static inline Self identity() {
+        return (Self){ { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
     }
 
     /**
-     * A matrix from a packed 3×3 array of columns, as glm's and cglm's `mat3` store it in 36 bytes.
+     * A matrix from a packed 3×3 array of columns, as glm's and cglm's `mat3` store it in 36 bytes, and glm's `dmat3`
+     * in 72.
      *
      * Parameters:
-     * - `packed`: nine floats, `packed[c]` column `c`.
+     * - `packed`: nine elements, `packed[c]` column `c`.
      *
      * Returns:
-     * - `Mat3f`: the matrix, each column padded to four lanes.
+     * - `Self`: the matrix, each column padded to four lanes.
      *
      * Cost:
      * Nine loads into three vectors.
      */
-    static inline Mat3f load_packed(const float packed[3][3]) {
-        return (Mat3f){ { packed[0][0], packed[0][1], packed[0][2] }, { packed[1][0], packed[1][1], packed[1][2] },
+    static inline Self load_packed(const T packed[3][3]) {
+        return (Self){ { packed[0][0], packed[0][1], packed[0][2] }, { packed[1][0], packed[1][1], packed[1][2] },
                         { packed[2][0], packed[2][1], packed[2][2] } };
     }
 
     /**
-     * Copies the matrix into a packed 3×3 array of columns, as glm's and cglm's `mat3` store it.
+     * Copies the matrix into a packed 3×3 array of columns, as glm's and cglm's `mat3` and glm's `dmat3` store it.
      *
      * Parameters:
-     * - `packed`: nine floats to write, `packed[c][r]` element `r` of column `c`.
+     * - `packed`: nine elements to write, `packed[c][r]` element `r` of column `c`.
      *
      * Cost:
      * Nine stores.
      */
-    inline void store_packed(float packed[3][3]) const {
+    inline void store_packed(T packed[3][3]) const {
         for (int c = 0; c < 3; c++) {
             for (int r = 0; r < 3; r++) {
                 packed[c][r] = (*self)[c][r];
@@ -1233,16 +1595,18 @@ impl Mat3f {
      * The rotation this matrix holds, as a quaternion.
      *
      * Returns:
-     * - `Quatf`: the unit quaternion of the rotation; for a matrix that is no rotation, a quaternion that means
+     * - `Quat<T>`: the unit quaternion of the rotation; for a matrix that is no rotation, a quaternion that means
      *   nothing.
      *
      * Cost:
      * Ten adds or subtractions, three compares, a square root, a division and four multiplies.
      */
-    inline Quatf to_quat() const {
-        return _quat_of_rotation_f((*self)[0], (*self)[1], (*self)[2]);
+    inline Quat<T> to_quat() const {
+        return _quat_of_rotation((*self)[0], (*self)[1], (*self)[2]);
     }
+}
 
+impl Mat3f {
     /**
      * Transforms every vector of an array: `out[i]` becomes this matrix times `vectors[i]`, as directions and normals
      * need it. The last bits may differ from `m * v`'s (spec 7.17), but not with the element's place in the array.
@@ -1262,43 +1626,64 @@ impl Mat3f {
     }
 }
 
-/**
- * The cotangent of half a field of view, for `perspective`, as a quotient with no branch: cot(h) is (π/2 - h) / h
- * times a factor that is smooth from 0 to π/2, fitted as (q + p) / (q - p) with p odd and q even in h - π/4.
- *
- * Parameters:
- * - `fov_y`: an angle in radians, between 0 and π.
- *
- * Returns:
- * - `float`: the quotient's numerator.
- * - `float`: its denominator.
- *
- * Cost:
- * Eight multiplies and nine adds or subtractions.
- */
-inline (float, float) _cot_half_f(float fov_y) {
-    float h = 0.5f * fov_y;
-    float o = (1.57079637f - h) - 4.37113883e-8f;    // π/2 - h, π/2 in two parts
-    float x = h - 0.785398163f;                      // h - π/4
-    float z = x * x;
-    float p = (-0.0119012754f * z + 0.273239544f) * x;
-    float v = (0.000848222654f * z - 0.0968649801f) * z;    // q - 1
-
-    return o + o * (v + p), h + h * (v - p);
+impl Mat3d {
+    /**
+     * Transforms every vector of an array: `out[i]` becomes this matrix times `vectors[i]`, as directions and normals
+     * need it. The last bits may differ from `m * v`'s (spec 7.17), but not with the element's place in the array.
+     *
+     * Parameters:
+     * - `vectors`: the vectors; may be empty.
+     * - `out`: where the results go: at least as long as `vectors`, or the call aborts, in every build. Either the same
+     *   elements as `vectors`, to work in place, or none of them. Elements past `vectors.len` keep their values.
+     *
+     * Cost:
+     * O(n) in `vectors.len`: a matrix times a vector each. The loop is a call, in AVX2 where an x86-64 processor has
+     * it.
+     */
+    inline void transform_all(Slice<const Vec3d> vectors, Slice<Vec3d> out) const {
+        arrays::transform_d((const Vec4d *)self, nullptr, false, (const Vec4d *)vectors.data,
+                            (Vec4d *)out[0:vectors.len].data, vectors.len);
+    }
 }
 
-impl Mat4f {
+impl<T: ops::Float> T<4,4> {
+    /**
+     * The cotangent of half a field of view, for `perspective`, as a quotient with no branch: cot(h) is (π/2 - h) / h
+     * times a factor that is smooth from 0 to π/2, fitted as (q + p) / (q - p) with p odd and q even in h - π/4. This
+     * is `float`'s fit; `Mat4d` hides it with a closer one.
+     *
+     * Parameters:
+     * - `fov_y`: an angle in radians, between 0 and π.
+     *
+     * Returns:
+     * - `T`: the quotient's numerator.
+     * - `T`: its denominator.
+     *
+     * Cost:
+     * Eight multiplies and nine adds or subtractions.
+     */
+    static inline (T, T) _cot_half(T fov_y) {
+        T h = 0.5 * fov_y;
+        T o = (1.57079637 - h) - 4.37113883e-8;    // π/2 - h, π/2 in two parts
+        T x = h - 0.785398163;                     // h - π/4
+        T z = x * x;
+        T p = (-0.0119012754 * z + 0.273239544) * x;
+        T v = (0.000848222654 * z - 0.0968649801) * z;    // q - 1
+
+        return o + o * (v + p), h + h * (v - p);
+    }
+
     /**
      * The identity matrix.
      *
      * Returns:
-     * - `Mat4f`: ones on the diagonal, zeros elsewhere.
+     * - `Self`: ones on the diagonal, zeros elsewhere.
      *
      * Cost:
      * A constant.
      */
-    static inline Mat4f identity() {
-        return (Mat4f){ { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, 0, 1 } };
+    static inline Self identity() {
+        return (Self){ { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, 0, 1 } };
     }
 
     /**
@@ -1308,13 +1693,13 @@ impl Mat4f {
      * - `offset`: what the matrix adds to a point.
      *
      * Returns:
-     * - `Mat4f`: the identity with `offset` in column 3.
+     * - `Self`: the identity with `offset` in column 3.
      *
      * Cost:
      * Four column stores.
      */
-    static inline Mat4f translation(Vec3f offset) {
-        return (Mat4f){ { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { offset, 1 } };
+    static inline Self translation(T<3> offset) {
+        return (Self){ { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { offset, 1 } };
     }
 
     /**
@@ -1325,21 +1710,21 @@ impl Mat4f {
      * - `angle`: the angle in radians.
      *
      * Returns:
-     * - `Mat4f`: the rotation, its last row and column those of the identity.
+     * - `Self`: the rotation, its last row and column those of the identity.
      *
      * Cost:
-     * One sine and cosine evaluation of two lanes, as `Vec2f`'s `sincos`, and about 12 vector operations.
+     * One sine and cosine evaluation of two lanes, as `T<2>`'s `sincos`, and about 12 vector operations.
      */
-    static inline Mat4f rotation(Vec3f axis, float angle) {
-        assert(__builtin_elementwise_abs(axis.dot(axis) - 1) <= UNIT_TOLERANCE);
-        Vec2f s, Vec2f c = _sincos2_f((Vec2f){ angle });
-        Vec3f ta = axis * (1 - c.x);
-        Vec3f sa = axis * s.x;
+    static inline Self rotation(T<3> axis, T angle) {
+        assert((double)__builtin_elementwise_abs(axis.dot(axis) - 1) <= UNIT_TOLERANCE);
+        T<2> s, T<2> c = ((T<2>){ angle }).sincos();
+        T<3> ta = axis * (1 - c.x);
+        T<3> sa = axis * s.x;
 
         // Column j is axis[j] (1 - cos) axis + cos e_j + sin (axis × e_j).
-        return (Mat4f){ { axis.x * ta + (Vec3f){ c.x, sa.z, -sa.y }, 0 },
-                        { axis.y * ta + (Vec3f){ -sa.z, c.x, sa.x }, 0 },
-                        { axis.z * ta + (Vec3f){ sa.y, -sa.x, c.x }, 0 }, { 0, 0, 0, 1 } };
+        return (Self){ { axis.x * ta + (T<3>){ c.x, sa.z, -sa.y }, 0 },
+                        { axis.y * ta + (T<3>){ -sa.z, c.x, sa.x }, 0 },
+                        { axis.z * ta + (T<3>){ sa.y, -sa.x, c.x }, 0 }, { 0, 0, 0, 1 } };
     }
 
     /**
@@ -1349,18 +1734,18 @@ impl Mat4f {
      * - `factors`: the factor of x, y and z.
      *
      * Returns:
-     * - `Mat4f`: `factors` on the diagonal and 1 in its last element.
+     * - `Self`: `factors` on the diagonal and 1 in its last element.
      *
      * Cost:
      * Four column stores.
      */
-    static inline Mat4f scaling(Vec3f factors) {
-        return (Mat4f){ { factors.x, 0, 0, 0 }, { 0, factors.y, 0, 0 }, { 0, 0, factors.z, 0 }, { 0, 0, 0, 1 } };
+    static inline Self scaling(T<3> factors) {
+        return (Self){ { factors.x, 0, 0, 0 }, { 0, factors.y, 0, 0 }, { 0, 0, factors.z, 0 }, { 0, 0, 0, 1 } };
     }
 
     /**
      * The affine matrix that scales by `factors`, then rotates by `rotation`, then translates by `translation`:
-     * `Mat4f::translation(translation) * rotation.to_mat4() * Mat4f::scaling(factors)`, at less than half its cost.
+     * `Self::translation(translation) * rotation.to_mat4() * Self::scaling(factors)`, at less than half its cost.
      *
      * Parameters:
      * - `translation`: where the origin goes.
@@ -1369,17 +1754,343 @@ impl Mat4f {
      *   has no inverse.
      *
      * Returns:
-     * - `Mat4f`: the matrix, whose last row is 0, 0, 0, 1.
+     * - `Self`: the matrix, whose last row is 0, 0, 0, 1.
      *
      * Cost:
      * `to_mat4`, three broadcasts, three multiplies and a column of four lanes.
      */
-    static inline Mat4f affine(Vec3f translation, Quatf rotation, Vec3f factors) {
-        Mat4f m = rotation.to_mat4();
+    static inline Self affine(T<3> translation, Quat<T> rotation, T<3> factors) {
+        Self m = rotation.to_mat4();
 
-        return (Mat4f){ m[0] * factors.x, m[1] * factors.y, m[2] * factors.z, { translation, 1 } };
+        return (Self){ m[0] * factors.x, m[1] * factors.y, m[2] * factors.z, { translation, 1 } };
     }
 
+    /**
+     * The right-handed view of a camera: the eye moves to the origin, looking down -z, with `up` toward +y.
+     *
+     * Parameters:
+     * - `eye`: where the camera is.
+     * - `target`: a point it looks at, not `eye`.
+     * - `up`: the direction toward the top of the view, not along `target - eye`. Its length does not matter while its
+     *   product with the distance to `target` is about 1e-18 to 1e19 in `float`, and 1e-153 to 1e154 in `double`.
+     *
+     * Returns:
+     * - `Self`: the view matrix.
+     *
+     * Cost:
+     * Two normalizations, which overlap, two cross products, a 4×4 transpose by shuffles, three multiplies or
+     * multiply-adds and a subtraction.
+     */
+    static inline Self look_at(T<3> eye, T<3> target, T<3> up) {
+        // The side from the direction before its normalization, so the two normalizations run side by side.
+        T<3> d = target - eye;
+        T<3> f = d.normalize();
+        T<3> s = d.cross(up).normalize();
+        T<3> u = s.cross(f);
+        Self r = (Self){ (T<4>)s, (T<4>)u, (T<4>)-f, { 0, 0, 0, 1 } }.transpose();
+
+        return (Self){ r[0], r[1], r[2], (T<4>){ 0, 0, 0, 1 } - (r[0] * eye.x + r[1] * eye.y + r[2] * eye.z) };
+    }
+
+    /**
+     * The right-handed perspective projection with depth 0 to 1, for Vulkan, Direct3D, Metal, WebGPU and SDL3's GPU
+     * API: the near plane goes to depth 0 and the far plane to 1. Swapping `near` and `far` gives reverse-Z. Its x and
+     * y scales are within 3.5e-7 of the exact ones in `float`, and 1e-15 in `double`, relative to their size, for every
+     * field of view.
+     *
+     * Parameters:
+     * - `fov_y`: the vertical field of view in radians, between 0 and π.
+     * - `aspect`: the view's width over its height.
+     * - `near`: the distance to the near plane, above 0.
+     * - `far`: the distance to the far plane, not `near`.
+     *
+     * Returns:
+     * - `Self`: the projection, whose results the GPU divides by w.
+     *
+     * Cost:
+     * Three divisions, two of them side by side, and about 22 multiplies, adds and subtractions in `float`, 26 in
+     * `double`.
+     */
+    static inline Self perspective(T fov_y, T aspect, T near, T far) {
+        T c, T s = Self::_cot_half(fov_y);
+        T g = c / s;
+        T ga = c / (s * aspect);
+        T r = 1 / (near - far);
+
+        return (Self){ { ga, 0, 0, 0 }, { 0, g, 0, 0 }, { 0, 0, far * r, -1 }, { 0, 0, near * far * r, 0 } };
+    }
+
+    /**
+     * The right-handed perspective projection with depth -1 to 1, OpenGL's: the near plane goes to depth -1 and the far
+     * plane to 1. Its x and y scales are within 3.5e-7 of the exact ones in `float`, and 1e-15 in `double`, relative to
+     * their size, for every field of view.
+     *
+     * Parameters:
+     * - `fov_y`: the vertical field of view in radians, between 0 and π.
+     * - `aspect`: the view's width over its height.
+     * - `near`: the distance to the near plane, above 0.
+     * - `far`: the distance to the far plane, not `near`.
+     *
+     * Returns:
+     * - `Self`: the projection, whose results the GPU divides by w.
+     *
+     * Cost:
+     * Three divisions, two of them side by side, and about 24 multiplies, adds and subtractions in `float`, 28 in
+     * `double`.
+     */
+    static inline Self perspective_gl(T fov_y, T aspect, T near, T far) {
+        T c, T s = Self::_cot_half(fov_y);
+        T g = c / s;
+        T ga = c / (s * aspect);
+        T r = 1 / (near - far);
+
+        return (Self){ { ga, 0, 0, 0 }, { 0, g, 0, 0 }, { 0, 0, (far + near) * r, -1 },
+                        { 0, 0, 2 * near * far * r, 0 } };
+    }
+
+    /**
+     * The right-handed orthographic projection of a box with depth 0 to 1: the near plane goes to depth 0 and the far
+     * plane to 1.
+     *
+     * Parameters:
+     * - `left`: x of the box's left side, which goes to -1.
+     * - `right`: x of its right side, which goes to 1.
+     * - `bottom`: y of its bottom, which goes to -1.
+     * - `top`: y of its top, which goes to 1.
+     * - `near`: the distance to the near plane.
+     * - `far`: the distance to the far plane, not `near`.
+     *
+     * Returns:
+     * - `Self`: the projection.
+     *
+     * Cost:
+     * Three divisions and about ten adds and multiplies.
+     */
+    static inline Self ortho(T left, T right, T bottom, T top, T near, T far) {
+        T w = 1 / (right - left);
+        T h = 1 / (top - bottom);
+        T d = 1 / (near - far);
+
+        return (Self){ { 2 * w, 0, 0, 0 }, { 0, 2 * h, 0, 0 }, { 0, 0, d, 0 },
+                        { -(right + left) * w, -(top + bottom) * h, near * d, 1 } };
+    }
+
+    /**
+     * The right-handed orthographic projection of a box with depth -1 to 1, OpenGL's: the near plane goes to depth -1
+     * and the far plane to 1.
+     *
+     * Parameters:
+     * - `left`: x of the box's left side, which goes to -1.
+     * - `right`: x of its right side, which goes to 1.
+     * - `bottom`: y of its bottom, which goes to -1.
+     * - `top`: y of its top, which goes to 1.
+     * - `near`: the distance to the near plane.
+     * - `far`: the distance to the far plane, not `near`.
+     *
+     * Returns:
+     * - `Self`: the projection.
+     *
+     * Cost:
+     * Three divisions and about ten adds and multiplies.
+     */
+    static inline Self ortho_gl(T left, T right, T bottom, T top, T near, T far) {
+        T w = 1 / (right - left);
+        T h = 1 / (top - bottom);
+        T d = 1 / (near - far);
+
+        return (Self){ { 2 * w, 0, 0, 0 }, { 0, 2 * h, 0, 0 }, { 0, 0, 2 * d, 0 },
+                        { -(right + left) * w, -(top + bottom) * h, (far + near) * d, 1 } };
+    }
+
+    /**
+     * The inverse of an affine matrix, one whose last row is (0, 0, 0, 1): the inverse of its upper-left 3×3, and the
+     * translation that undoes its own. It is cheaper than `inverse` and as exact.
+     *
+     * Returns:
+     * - `Self`: the inverse, whose last row equals (0, 0, 0, 1), though a 0 may be -0; for a matrix that is not
+     *   affine, a matrix that means nothing; for a singular 3×3 or an infinite element, infinities or NaNs, which the
+     *   last row may hold too.
+     *
+     * Cost:
+     * About 13 vector multiplies or multiply-adds, nine shuffles and one division.
+     */
+    inline Self inverse_affine() const {
+        // The rows are the cross products of the other two columns over the determinant. Each product is left in lanes
+        // (z, x, y, 0), and the transpose puts its lanes in order; the zeros of the last row carry through to lane 3.
+        Self m = *self;
+        T<4> r0 = m[1] * m[2].yzxw - m[1].yzxw * m[2];
+        T<4> r1 = m[2] * m[0].yzxw - m[2].yzxw * m[0];
+        T<4> r2 = m[0] * m[1].yzxw - m[0].yzxw * m[1];
+        T<4> p = m[0].zxyw * r0;
+        T d = 1 / (p.x + p.y + p.z);
+        T<4> t0 = __builtin_shufflevector(r0, r1, 0, 1, 4, 5);
+        T<4> t1 = __builtin_shufflevector(r0, r1, 2, 3, 6, 7);
+        T<4> x = __builtin_shufflevector(t0, r2, 1, 3, 5, 7) * d;
+        T<4> y = __builtin_shufflevector(t1, r2, 0, 2, 6, 7) * d;
+        T<4> z = __builtin_shufflevector(t0, r2, 0, 2, 4, 7) * d;
+
+        return (Self){ x, y, z, (T<4>){ 0, 0, 0, 1 } - (x * m[3].x + y * m[3].y + z * m[3].z) };
+    }
+
+    /**
+     * The inverse of a rigid matrix, a rotation followed by a translation with no scale: the transpose of its
+     * upper-left 3×3, and the translation that undoes its own. It is the cheapest inverse.
+     *
+     * Returns:
+     * - `Self`: the inverse; for a matrix that is not rigid, a matrix that means nothing.
+     *
+     * Cost:
+     * A 4×4 transpose by shuffles, three broadcasts, a multiply, two multiply-adds and a subtraction.
+     */
+    inline Self inverse_rigid() const {
+        // cglm's glm_inv_tr: lane 3 of r[0] to r[2] is 0, so the last column's lane 3 stays 1.
+        Self m = *self;
+        Self r = (Self){ m[0], m[1], m[2], { 0, 0, 0, 1 } }.transpose();
+        T<4> t = r[0] * m[3].x + r[1] * m[3].y + r[2] * m[3].z;
+
+        return (Self){ r[0], r[1], r[2], (T<4>){ 0, 0, 0, 1 } - t };
+    }
+
+    /**
+     * This matrix followed by a translation, applied first: `self * Self::translation(offset)`, without the full
+     * product.
+     *
+     * Parameters:
+     * - `offset`: the translation's offset.
+     *
+     * Returns:
+     * - `Self`: this matrix with column 3 moved by the translation.
+     *
+     * Cost:
+     * One matrix-vector product.
+     */
+    inline Self translate(T<3> offset) const {
+        Self m = *self;
+
+        m[3] = m * (T<4>){ offset, 1 };
+
+        return m;
+    }
+
+    /**
+     * This matrix followed by a scaling, applied first: `self * Self::scaling(factors)`, without the full product.
+     *
+     * Parameters:
+     * - `factors`: the scaling's factor of x, y and z.
+     *
+     * Returns:
+     * - `Self`: this matrix with columns 0 to 2 scaled.
+     *
+     * Cost:
+     * Three vector multiplies.
+     */
+    inline Self scale(T<3> factors) const {
+        Self m = *self;
+
+        return (Self){ m[0] * factors.x, m[1] * factors.y, m[2] * factors.z, m[3] };
+    }
+
+    /**
+     * The rotation this matrix's upper-left 3×3 holds, as a quaternion.
+     *
+     * Returns:
+     * - `Quat<T>`: the unit quaternion of the rotation; for a 3×3 that is no rotation, a quaternion that means nothing.
+     *
+     * Cost:
+     * Ten adds or subtractions, three compares, a square root, a division and four multiplies.
+     */
+    inline Quat<T> to_quat() const {
+        return _quat_of_rotation((*self)[0].xyz, (*self)[1].xyz, (*self)[2].xyz);
+    }
+
+    /**
+     * Where a point lands in a window, this matrix being a view-projection with depth 0 to 1: x and y in the
+     * viewport's pixels, y growing upward as in OpenGL and glm, and the depth.
+     *
+     * Parameters:
+     * - `point`: the point, in the coordinates the view-projection takes.
+     * - `viewport`: the viewport's x, y, width and height.
+     *
+     * Returns:
+     * - `T<3>`: the window x and y, and the depth from 0 to 1 inside the view.
+     *
+     * Cost:
+     * A matrix-vector product, a division of each lane and two multiply-adds.
+     */
+    inline T<3> project(T<3> point, T<4> viewport) const {
+        T<4> h = *self * (T<4>){ point, 1 };
+        T<3> ndc = h.xyz / h.w;
+        T<2> window = viewport.xy + (ndc.xy + 1) * 0.5 * viewport.zw;
+
+        return (T<3>){ window, ndc.z };
+    }
+
+    /**
+     * Where a point lands in a window, this matrix being a view-projection with depth -1 to 1, OpenGL's: as `project`,
+     * with the depth mapped to 0 to 1, as glm's `projectNO` does.
+     *
+     * Parameters:
+     * - `point`: the point, in the coordinates the view-projection takes.
+     * - `viewport`: the viewport's x, y, width and height.
+     *
+     * Returns:
+     * - `T<3>`: the window x and y, and the depth from 0 to 1 inside the view.
+     *
+     * Cost:
+     * A matrix-vector product, a division of each lane and three multiply-adds.
+     */
+    inline T<3> project_gl(T<3> point, T<4> viewport) const {
+        T<4> h = *self * (T<4>){ point, 1 };
+        T<3> ndc = h.xyz / h.w;
+        T<2> window = viewport.xy + (ndc.xy + 1) * 0.5 * viewport.zw;
+
+        return (T<3>){ window, (ndc.z + 1) * 0.5 };
+    }
+
+    /**
+     * The point a window position and depth come from, this matrix being the inverse of a view-projection with depth 0
+     * to 1: what `project` undoes. Inverting once serves many points.
+     *
+     * Parameters:
+     * - `window`: the window x and y, in the viewport's pixels, and the depth from 0 to 1.
+     * - `viewport`: the viewport's x, y, width and height.
+     *
+     * Returns:
+     * - `T<3>`: the point, in the coordinates the view-projection takes.
+     *
+     * Cost:
+     * Two multiply-adds and a division, a matrix-vector product and a division of each lane.
+     */
+    inline T<3> unproject(T<3> window, T<4> viewport) const {
+        T<2> xy = (window.xy - viewport.xy) / viewport.zw * 2 - 1;
+        T<4> h = *self * (T<4>){ xy, window.z, 1 };
+
+        return h.xyz / h.w;
+    }
+
+    /**
+     * The point a window position and depth come from, this matrix being the inverse of a view-projection with depth
+     * -1 to 1, OpenGL's: what `project_gl` undoes.
+     *
+     * Parameters:
+     * - `window`: the window x and y, in the viewport's pixels, and the depth from 0 to 1.
+     * - `viewport`: the viewport's x, y, width and height.
+     *
+     * Returns:
+     * - `T<3>`: the point, in the coordinates the view-projection takes.
+     *
+     * Cost:
+     * Three multiply-adds and a division, a matrix-vector product and a division of each lane.
+     */
+    inline T<3> unproject_gl(T<3> window, T<4> viewport) const {
+        T<2> xy = (window.xy - viewport.xy) / viewport.zw * 2 - 1;
+        T<4> h = *self * (T<4>){ xy, window.z * 2 - 1, 1 };
+
+        return h.xyz / h.w;
+    }
+}
+
+impl Mat4f {
     /**
      * `affine` of every element of three arrays: `out[i]` becomes `Mat4f::affine(translations[i], rotations[i],
      * factors[i])`, to the last bit.
@@ -1401,327 +2112,6 @@ impl Mat4f {
 
         arrays::affine_f((const Vec4f *)translations.data, (const Vec4f *)rotations[0:n].data,
                           (const Vec4f *)factors[0:n].data, out[0:n].data, n);
-    }
-
-    /**
-     * The right-handed view of a camera: the eye moves to the origin, looking down -z, with `up` toward +y.
-     *
-     * Parameters:
-     * - `eye`: where the camera is.
-     * - `target`: a point it looks at, not `eye`.
-     * - `up`: the direction toward the top of the view, not along `target - eye`. Its length does not matter while its
-     *   product with the distance to `target` is about 1e-18 to 1e19.
-     *
-     * Returns:
-     * - `Mat4f`: the view matrix.
-     *
-     * Cost:
-     * Two normalizations, which overlap, two cross products, a 4×4 transpose by shuffles, three multiplies or
-     * multiply-adds and a subtraction.
-     */
-    static inline Mat4f look_at(Vec3f eye, Vec3f target, Vec3f up) {
-        // The side from the direction before its normalization, so the two normalizations run side by side.
-        Vec3f d = target - eye;
-        Vec3f f = d.normalize();
-        Vec3f s = d.cross(up).normalize();
-        Vec3f u = s.cross(f);
-        Mat4f r = (Mat4f){ (Vec4f)s, (Vec4f)u, (Vec4f)-f, { 0, 0, 0, 1 } }.transpose();
-
-        return (Mat4f){ r[0], r[1], r[2], (Vec4f){ 0, 0, 0, 1 } - (r[0] * eye.x + r[1] * eye.y + r[2] * eye.z) };
-    }
-
-    /**
-     * The right-handed perspective projection with depth 0 to 1, for Vulkan, Direct3D, Metal, WebGPU and SDL3's GPU
-     * API: the near plane goes to depth 0 and the far plane to 1. Swapping `near` and `far` gives reverse-Z. Its x and
-     * y scales are within 3.5e-7 of the exact ones, relative to their size, for every field of view.
-     *
-     * Parameters:
-     * - `fov_y`: the vertical field of view in radians, between 0 and π.
-     * - `aspect`: the view's width over its height.
-     * - `near`: the distance to the near plane, above 0.
-     * - `far`: the distance to the far plane, not `near`.
-     *
-     * Returns:
-     * - `Mat4f`: the projection, whose results the GPU divides by w.
-     *
-     * Cost:
-     * Three divisions, two of them side by side, and about 22 multiplies, adds and subtractions.
-     */
-    static inline Mat4f perspective(float fov_y, float aspect, float near, float far) {
-        float c, float s = _cot_half_f(fov_y);
-        float g = c / s;
-        float ga = c / (s * aspect);
-        float r = 1 / (near - far);
-
-        return (Mat4f){ { ga, 0, 0, 0 }, { 0, g, 0, 0 }, { 0, 0, far * r, -1 }, { 0, 0, near * far * r, 0 } };
-    }
-
-    /**
-     * The right-handed perspective projection with depth -1 to 1, OpenGL's: the near plane goes to depth -1 and the far
-     * plane to 1. Its x and y scales are within 3.5e-7 of the exact ones, relative to their size, for every field of
-     * view.
-     *
-     * Parameters:
-     * - `fov_y`: the vertical field of view in radians, between 0 and π.
-     * - `aspect`: the view's width over its height.
-     * - `near`: the distance to the near plane, above 0.
-     * - `far`: the distance to the far plane, not `near`.
-     *
-     * Returns:
-     * - `Mat4f`: the projection, whose results the GPU divides by w.
-     *
-     * Cost:
-     * Three divisions, two of them side by side, and about 24 multiplies, adds and subtractions.
-     */
-    static inline Mat4f perspective_gl(float fov_y, float aspect, float near, float far) {
-        float c, float s = _cot_half_f(fov_y);
-        float g = c / s;
-        float ga = c / (s * aspect);
-        float r = 1 / (near - far);
-
-        return (Mat4f){ { ga, 0, 0, 0 }, { 0, g, 0, 0 }, { 0, 0, (far + near) * r, -1 },
-                        { 0, 0, 2 * near * far * r, 0 } };
-    }
-
-    /**
-     * The right-handed orthographic projection of a box with depth 0 to 1: the near plane goes to depth 0 and the far
-     * plane to 1.
-     *
-     * Parameters:
-     * - `left`: x of the box's left side, which goes to -1.
-     * - `right`: x of its right side, which goes to 1.
-     * - `bottom`: y of its bottom, which goes to -1.
-     * - `top`: y of its top, which goes to 1.
-     * - `near`: the distance to the near plane.
-     * - `far`: the distance to the far plane, not `near`.
-     *
-     * Returns:
-     * - `Mat4f`: the projection.
-     *
-     * Cost:
-     * Three divisions and about ten adds and multiplies.
-     */
-    static inline Mat4f ortho(float left, float right, float bottom, float top, float near, float far) {
-        float w = 1 / (right - left);
-        float h = 1 / (top - bottom);
-        float d = 1 / (near - far);
-
-        return (Mat4f){ { 2 * w, 0, 0, 0 }, { 0, 2 * h, 0, 0 }, { 0, 0, d, 0 },
-                        { -(right + left) * w, -(top + bottom) * h, near * d, 1 } };
-    }
-
-    /**
-     * The right-handed orthographic projection of a box with depth -1 to 1, OpenGL's: the near plane goes to depth -1
-     * and the far plane to 1.
-     *
-     * Parameters:
-     * - `left`: x of the box's left side, which goes to -1.
-     * - `right`: x of its right side, which goes to 1.
-     * - `bottom`: y of its bottom, which goes to -1.
-     * - `top`: y of its top, which goes to 1.
-     * - `near`: the distance to the near plane.
-     * - `far`: the distance to the far plane, not `near`.
-     *
-     * Returns:
-     * - `Mat4f`: the projection.
-     *
-     * Cost:
-     * Three divisions and about ten adds and multiplies.
-     */
-    static inline Mat4f ortho_gl(float left, float right, float bottom, float top, float near, float far) {
-        float w = 1 / (right - left);
-        float h = 1 / (top - bottom);
-        float d = 1 / (near - far);
-
-        return (Mat4f){ { 2 * w, 0, 0, 0 }, { 0, 2 * h, 0, 0 }, { 0, 0, 2 * d, 0 },
-                        { -(right + left) * w, -(top + bottom) * h, (far + near) * d, 1 } };
-    }
-
-    /**
-     * The inverse of an affine matrix, one whose last row is (0, 0, 0, 1): the inverse of its upper-left 3×3, and the
-     * translation that undoes its own. It is cheaper than `inverse` and as exact.
-     *
-     * Returns:
-     * - `Mat4f`: the inverse, whose last row equals (0, 0, 0, 1), though a 0 may be -0; for a matrix that is not
-     *   affine, a matrix that means nothing; for a singular 3×3 or an infinite element, infinities or NaNs, which the
-     *   last row may hold too.
-     *
-     * Cost:
-     * About 13 vector multiplies or multiply-adds, nine shuffles and one division.
-     */
-    inline Mat4f inverse_affine() const {
-        // The rows are the cross products of the other two columns over the determinant. Each product is left in lanes
-        // (z, x, y, 0), and the transpose puts its lanes in order; the zeros of the last row carry through to lane 3.
-        Mat4f m = *self;
-        Vec4f r0 = m[1] * m[2].yzxw - m[1].yzxw * m[2];
-        Vec4f r1 = m[2] * m[0].yzxw - m[2].yzxw * m[0];
-        Vec4f r2 = m[0] * m[1].yzxw - m[0].yzxw * m[1];
-        Vec4f p = m[0].zxyw * r0;
-        float d = 1 / (p.x + p.y + p.z);
-        Vec4f t0 = __builtin_shufflevector(r0, r1, 0, 1, 4, 5);
-        Vec4f t1 = __builtin_shufflevector(r0, r1, 2, 3, 6, 7);
-        Vec4f x = __builtin_shufflevector(t0, r2, 1, 3, 5, 7) * d;
-        Vec4f y = __builtin_shufflevector(t1, r2, 0, 2, 6, 7) * d;
-        Vec4f z = __builtin_shufflevector(t0, r2, 0, 2, 4, 7) * d;
-
-        return (Mat4f){ x, y, z, (Vec4f){ 0, 0, 0, 1 } - (x * m[3].x + y * m[3].y + z * m[3].z) };
-    }
-
-    /**
-     * The inverse of a rigid matrix, a rotation followed by a translation with no scale: the transpose of its
-     * upper-left 3×3, and the translation that undoes its own. It is the cheapest inverse.
-     *
-     * Returns:
-     * - `Mat4f`: the inverse; for a matrix that is not rigid, a matrix that means nothing.
-     *
-     * Cost:
-     * A 4×4 transpose by shuffles, three broadcasts, a multiply, two multiply-adds and a subtraction.
-     */
-    inline Mat4f inverse_rigid() const {
-        // cglm's glm_inv_tr: lane 3 of r[0] to r[2] is 0, so the last column's lane 3 stays 1.
-        Mat4f m = *self;
-        Mat4f r = (Mat4f){ m[0], m[1], m[2], { 0, 0, 0, 1 } }.transpose();
-        Vec4f t = r[0] * m[3].x + r[1] * m[3].y + r[2] * m[3].z;
-
-        return (Mat4f){ r[0], r[1], r[2], (Vec4f){ 0, 0, 0, 1 } - t };
-    }
-
-    /**
-     * This matrix followed by a translation, applied first: `self * Mat4f::translation(offset)`, without the full
-     * product.
-     *
-     * Parameters:
-     * - `offset`: the translation's offset.
-     *
-     * Returns:
-     * - `Mat4f`: this matrix with column 3 moved by the translation.
-     *
-     * Cost:
-     * One matrix-vector product.
-     */
-    inline Mat4f translate(Vec3f offset) const {
-        Mat4f m = *self;
-
-        m[3] = m * (Vec4f){ offset, 1 };
-
-        return m;
-    }
-
-    /**
-     * This matrix followed by a scaling, applied first: `self * Mat4f::scaling(factors)`, without the full product.
-     *
-     * Parameters:
-     * - `factors`: the scaling's factor of x, y and z.
-     *
-     * Returns:
-     * - `Mat4f`: this matrix with columns 0 to 2 scaled.
-     *
-     * Cost:
-     * Three vector multiplies.
-     */
-    inline Mat4f scale(Vec3f factors) const {
-        Mat4f m = *self;
-
-        return (Mat4f){ m[0] * factors.x, m[1] * factors.y, m[2] * factors.z, m[3] };
-    }
-
-    /**
-     * The rotation this matrix's upper-left 3×3 holds, as a quaternion.
-     *
-     * Returns:
-     * - `Quatf`: the unit quaternion of the rotation; for a 3×3 that is no rotation, a quaternion that means nothing.
-     *
-     * Cost:
-     * Ten adds or subtractions, three compares, a square root, a division and four multiplies.
-     */
-    inline Quatf to_quat() const {
-        return _quat_of_rotation_f((*self)[0].xyz, (*self)[1].xyz, (*self)[2].xyz);
-    }
-
-    /**
-     * Where a point lands in a window, this matrix being a view-projection with depth 0 to 1: x and y in the
-     * viewport's pixels, y growing upward as in OpenGL and glm, and the depth.
-     *
-     * Parameters:
-     * - `point`: the point, in the coordinates the view-projection takes.
-     * - `viewport`: the viewport's x, y, width and height.
-     *
-     * Returns:
-     * - `Vec3f`: the window x and y, and the depth from 0 to 1 inside the view.
-     *
-     * Cost:
-     * A matrix-vector product, a division of each lane and two multiply-adds.
-     */
-    inline Vec3f project(Vec3f point, Vec4f viewport) const {
-        Vec4f h = *self * (Vec4f){ point, 1 };
-        Vec3f ndc = h.xyz / h.w;
-        Vec2f window = viewport.xy + (ndc.xy + 1) * 0.5f * viewport.zw;
-
-        return (Vec3f){ window, ndc.z };
-    }
-
-    /**
-     * Where a point lands in a window, this matrix being a view-projection with depth -1 to 1, OpenGL's: as `project`,
-     * with the depth mapped to 0 to 1, as glm's `projectNO` does.
-     *
-     * Parameters:
-     * - `point`: the point, in the coordinates the view-projection takes.
-     * - `viewport`: the viewport's x, y, width and height.
-     *
-     * Returns:
-     * - `Vec3f`: the window x and y, and the depth from 0 to 1 inside the view.
-     *
-     * Cost:
-     * A matrix-vector product, a division of each lane and three multiply-adds.
-     */
-    inline Vec3f project_gl(Vec3f point, Vec4f viewport) const {
-        Vec4f h = *self * (Vec4f){ point, 1 };
-        Vec3f ndc = h.xyz / h.w;
-        Vec2f window = viewport.xy + (ndc.xy + 1) * 0.5f * viewport.zw;
-
-        return (Vec3f){ window, (ndc.z + 1) * 0.5f };
-    }
-
-    /**
-     * The point a window position and depth come from, this matrix being the inverse of a view-projection with depth 0
-     * to 1: what `project` undoes. Inverting once serves many points.
-     *
-     * Parameters:
-     * - `window`: the window x and y, in the viewport's pixels, and the depth from 0 to 1.
-     * - `viewport`: the viewport's x, y, width and height.
-     *
-     * Returns:
-     * - `Vec3f`: the point, in the coordinates the view-projection takes.
-     *
-     * Cost:
-     * Two multiply-adds and a division, a matrix-vector product and a division of each lane.
-     */
-    inline Vec3f unproject(Vec3f window, Vec4f viewport) const {
-        Vec2f xy = (window.xy - viewport.xy) / viewport.zw * 2 - 1;
-        Vec4f h = *self * (Vec4f){ xy, window.z, 1 };
-
-        return h.xyz / h.w;
-    }
-
-    /**
-     * The point a window position and depth come from, this matrix being the inverse of a view-projection with depth
-     * -1 to 1, OpenGL's: what `project_gl` undoes.
-     *
-     * Parameters:
-     * - `window`: the window x and y, in the viewport's pixels, and the depth from 0 to 1.
-     * - `viewport`: the viewport's x, y, width and height.
-     *
-     * Returns:
-     * - `Vec3f`: the point, in the coordinates the view-projection takes.
-     *
-     * Cost:
-     * Three multiply-adds and a division, a matrix-vector product and a division of each lane.
-     */
-    inline Vec3f unproject_gl(Vec3f window, Vec4f viewport) const {
-        Vec2f xy = (window.xy - viewport.xy) / viewport.zw * 2 - 1;
-        Vec4f h = *self * (Vec4f){ xy, window.z * 2 - 1, 1 };
-
-        return h.xyz / h.w;
     }
 
     /**
@@ -1784,1258 +2174,47 @@ impl Mat4f {
     }
 }
 
-/**
- * A rotation as a unit quaternion of floats: (x, y, z, w) in one `Vec4f`, the vector part in x, y and z and the real
- * part in w, as glam, cglm and DirectXMath store it. The zero value is not a rotation; `Quatf::identity()` is the
- * rotation by nothing. `a * b` rotates by `b`, then by `a`.
- */
-struct Quatf {
-    Vec4f v;    // (x, y, z, w); public, so a quaternion uploads or swizzles as its vector
-}
-
-impl Quatf {
-    /**
-     * The rotation by nothing.
-     *
-     * Returns:
-     * - `Quatf`: (0, 0, 0, 1).
-     *
-     * Cost:
-     * A constant.
-     */
-    static inline Quatf identity() {
-        return (Quatf){ (Vec4f){ 0, 0, 0, 1 } };
-    }
-
-    /**
-     * The rotation about a unit axis, right-handed, as `Mat4f::rotation` turns.
-     *
-     * Parameters:
-     * - `axis`: the axis, of length 1; debug builds assert that its squared length is within 2e-4 of 1.
-     * - `angle`: the angle in radians.
-     *
-     * Returns:
-     * - `Quatf`: `(axis sin(angle / 2), cos(angle / 2))`.
-     *
-     * Cost:
-     * One sine and cosine evaluation of two lanes, as `Vec2f`'s `sincos`, and a multiply.
-     */
-    static inline Quatf from_axis_angle(Vec3f axis, float angle) {
-        assert(__builtin_elementwise_abs(axis.dot(axis) - 1) <= UNIT_TOLERANCE);
-        Vec2f s, Vec2f c = _sincos2_f((Vec2f){ 0.5f * angle });
-
-        return (Quatf){ (Vec4f){ axis * s.x, c.x } };
-    }
-
-    /**
-     * A point rotated by this unit quaternion, without building a matrix: `v + w t + u × t` with `t = 2 u × v`, where
-     * `u` is the vector part and `w` the scalar one.
-     *
-     * Parameters:
-     * - `point`: the point to rotate.
-     *
-     * Returns:
-     * - `Vec3f`: the rotated point; for a quaternion that is not of length 1, a point that means nothing.
-     *
-     * Cost:
-     * Two cross products, two multiplies and two adds.
-     */
-    inline Vec3f rotate(Vec3f point) const {
-        // Vec3f's cross twice, the first product left in lanes (z, x, y), which saves a shuffle; -1 is an unread lane.
-        Vec4f u = self.v;
-        Vec4f p = (Vec4f)point;
-        Vec4f u1 = __builtin_shufflevector(u, u, 1, 2, 0, -1);
-        Vec4f u2 = __builtin_shufflevector(u, u, 2, 0, 1, -1);
-        Vec4f t = 2.0f * (u * __builtin_shufflevector(p, p, 1, 2, 0, -1) - u1 * p);    // 2 u × point
-        Vec4f t1 = __builtin_shufflevector(t, t, 1, 2, 0, -1);
-        Vec4f t2 = __builtin_shufflevector(t, t, 2, 0, 1, -1);
-
-        return (Vec3f)(p + u.w * t1 + (u1 * t - u2 * t2));
-    }
-
-    /**
-     * The conjugate: the vector part negated, the inverse of a unit quaternion.
-     *
-     * Returns:
-     * - `Quatf`: `(-x, -y, -z, w)`.
-     *
-     * Cost:
-     * One XOR.
-     */
-    inline Quatf conjugate() const {
-        Vec4i sign = { INT32_MIN, INT32_MIN, INT32_MIN, 0 };    // the sign bits of the vector part
-
-        return (Quatf){ (Vec4f)((Vec4i)self.v ^ sign) };
-    }
-
-    /**
-     * The inverse, of any quaternion but zero: the conjugate over the squared length.
-     *
-     * Returns:
-     * - `Quatf`: the inverse; NaNs for the zero quaternion.
-     *
-     * Cost:
-     * A dot product, an XOR and a division of each lane.
-     */
-    inline Quatf inverse() const {
-        return (Quatf){ self.conjugate().v / self.dot(*self) };
-    }
-
-    /**
-     * The quaternion of length 1 in this one's direction, which a long chain of products drifts from.
-     *
-     * Returns:
-     * - `Quatf`: this quaternion over its length; NaNs for the zero quaternion.
-     *
-     * Cost:
-     * A dot product, a square root and a division of each lane.
-     */
-    inline Quatf normalize() const {
-        return (Quatf){ self.v.normalize() };
-    }
-
-    /**
-     * The dot product, the cosine of half the angle between two unit quaternions.
-     *
-     * Parameters:
-     * - `other`: the other quaternion.
-     *
-     * Returns:
-     * - `float`: the sum of the lanes' products.
-     *
-     * Cost:
-     * Four multiplies and three adds.
-     */
-    inline float dot(Quatf other) const {
-        return self.v.dot(other.v);
-    }
-
-    /**
-     * Normalized linear interpolation on the short path: cheaper than `slerp`, with an angle that does not advance at
-     * a constant rate.
-     *
-     * Parameters:
-     * - `other`: the rotation at `t` 1, negated first when that path is shorter.
-     * - `t`: the weight of `other`, from 0 to 1.
-     *
-     * Returns:
-     * - `Quatf`: the interpolated unit quaternion.
-     *
-     * Cost:
-     * Two dot products, a square root and about four vector operations.
-     */
-    inline Quatf nlerp(Quatf other, float t) const {
-        Vec4f b = other.v;
-
-        if (self.dot(other) < 0) {
-            b = -b;
-        }
-
-        return (Quatf){ self.v.lerp(b, t).normalize() };
-    }
-
-    /**
-     * Spherical linear interpolation on the short path: the rotation a fraction of the way, at a constant angular rate;
-     * the largest difference found from a `double` slerp on the same path is 2.9e-7. Below an angle of about 0.06° it
-     * is `nlerp`, which agrees to float precision there.
-     *
-     * Parameters:
-     * - `other`: the rotation at `t` 1, negated first when that path is shorter.
-     * - `t`: the weight of `other`, from 0 to 1.
-     *
-     * Returns:
-     * - `Quatf`: the interpolated quaternion, of length 1 for unit inputs.
-     *
-     * Cost:
-     * A dot product, a degree-7 arc cosine and a square root of two lanes in `double`, one two-lane sine evaluation
-     * and two multiply-adds of `Vec4f`.
-     */
-    inline Quatf slerp(Quatf other, float t) const {
-        Vec4f b = other.v;
-        float c = self.dot(other);
-
-        if (c < 0) {
-            b = -b;
-            c = -c;
-        }
-
-        // (1 - c)(1 + c) is sin² of the angle, without the cancellation of 1 - c²; past the threshold the angle is
-        // too small to divide by its sine.
-        float sin2 = (1 - c) * (1 + c);
-
-        if (sin2 < SLERP_NEAR_F * SLERP_NEAR_F) {
-            return self.nlerp(other, t);
-        }
-
-        // acos(c) = sqrt(1 - c) P7(c), Abramowitz and Stegun 4.4.46 (DirectXMath's XMScalarACos), in double; c is in
-        // [0, 1) here, so it needs no clamp and no branch for a negative c.
-        // The vector conversion writes its whole register, where a scalar one keeps the upper lane and so, in a loop,
-        // can wait for the last call's result.
-        Vec2d x = __builtin_convertvector((Vec2f){ c, c }, Vec2d);
-        Vec2d x2 = x * x;
-        Vec2d roots = __builtin_elementwise_sqrt((1 - x) * (Vec2d){ 1, 1 + x.x });
-
-        // P7's halves: the terms from c⁴ in lane 0, and those below in lane 1.
-        Vec2d halves = ((Vec2d){ -0.0012624911, -0.0501743046 } * x + (Vec2d){ 0.0066700901, 0.0889789874 }) * x2 +
-                       ((Vec2d){ -0.0170881256, -0.2145988016 } * x + (Vec2d){ 0.0308918810, 1.5707963050 });
-
-        double p = halves.x * (x2.x * x2.x) + halves.y;
-
-        float angle = (float)(p * roots.x);
-        float inv = (float)(1 / roots.y);    // 1 / sin(angle)
-        Vec2f s, _ = _sincos2_f((Vec2f){ (1 - t) * angle, t * angle });
-
-        return (Quatf){ self.v * (s.x * inv) + b * (s.y * inv) };
-    }
-
-    /**
-     * Spherical linear interpolation on the short path, estimated by David Eberly's polynomial with no trigonometry,
-     * for under half of `slerp`'s time; the largest difference found from `slerp` is 2.9e-5.
-     *
-     * Parameters:
-     * - `other`: the rotation at `t` 1, negated first when that path is shorter.
-     * - `t`: the weight of `other`, from 0 to 1.
-     *
-     * Returns:
-     * - `Quatf`: the interpolated quaternion, of length 1 within the estimate's error.
-     *
-     * Cost:
-     * A dot product, eight multiply-add steps on two lanes and two vector multiply-adds.
-     *
-     * See: David Eberly, "A Fast and Accurate Estimate for SLERP".
-     */
-    inline Quatf slerp_fast(Quatf other, float t) const {
-        Vec4f b = other.v;
-        float x = self.dot(other);
-
-        if (x < 0) {
-            b = -b;
-            x = -x;
-        }
-
-        // The weights of self and other: t (1 + b_1 (1 + b_2 (… (1 + b_8)))), b_i = (u_i t² - v_i)(x - 1), at
-        // 1 - t and t in two lanes.
-        Vec2f weights = { 1 - t, t };
-        Vec2f squares = weights * weights;
-        Vec2f c = { 1, 1 };
-
-        for (int i = 7; i >= 0; i--) {
-            c = 1 + (EBERLY_U_F[i] * squares - EBERLY_V_F[i]) * (x - 1) * c;
-        }
-
-        c = weights * c;
-
-        return (Quatf){ self.v * c.x + b * c.y };
-    }
-
-    /**
-     * The rotation matrix of this unit quaternion.
-     *
-     * Returns:
-     * - `Mat3f`: the rotation, as `rotate` turns points.
-     *
-     * Cost:
-     * `to_mat4`'s, less its fourth column.
-     */
-    inline Mat3f to_mat3() const {
-        Mat4f m = self.to_mat4();
-
-        return (Mat3f){ (Vec3f)m[0], (Vec3f)m[1], (Vec3f)m[2] };
-    }
-
-    /**
-     * The rotation matrix of this unit quaternion, with the last row and column of the identity.
-     *
-     * Returns:
-     * - `Mat4f`: the rotation, as `rotate` turns points.
-     *
-     * Cost:
-     * Four products, four adds or subtractions and 11 shuffles or swizzles.
-     */
-    inline Mat4f to_mat4() const {
-        // DirectXMath's XMMatrixRotationQuaternion: the diagonal from two shuffles of q · 2q, the off-diagonal terms
-        // as sums and differences of two swizzle products, and five shuffles placing them.
-        Vec4f q = self.v;
-        Vec4f q2 = q * (Vec4f){ 2, 2, 2, 0 };    // the 0 is the diagonal's lane 3; nothing else reads it
-        Vec4f sq = q * q2;
-        Vec4f diag = (Vec4f){ 1, 1, 1, 0 } - sq.yxxw - sq.zzyw;    // 1 - 2yy - 2zz, 1 - 2xx - 2zz, 1 - 2xx - 2yy, 0
-        Vec4f v0 = q.xxyw * q2.zyzw;
-        Vec4f v1 = q.wwww * q2.yzxw;
-        Vec4f sum = v0 + v1;     // 2xz + 2wy, 2xy + 2wz, 2yz + 2wx, …
-        Vec4f diff = v0 - v1;    // 2xz - 2wy, 2xy - 2wz, 2yz - 2wx, …
-        Vec4f p = __builtin_shufflevector(sum, diff, 1, 2, 4, 5);
-        Vec4f u = __builtin_shufflevector(sum, diff, 0, 6, 0, 6);
-        Vec4f c0 = __builtin_shufflevector(diag, p, 0, 4, 6, 3);
-        Vec4f c1 = __builtin_shufflevector(diag, p, 7, 1, 5, 3);
-        Vec4f c2 = __builtin_shufflevector(u, diag, 0, 1, 6, 7);
-
-        return (Mat4f){ c0, c1, c2, { 0, 0, 0, 1 } };
-    }
-
-    /**
-     * Rotates every vector of an array, by way of the matrix: `self.to_mat3().transform_all(points, out)`. The last
-     * bits differ from `rotate`'s; each lane is within 5e-7 times the vector's length of the result without rounding,
-     * for a length of 1e-37 or more. For fewer than three vectors, a loop over `rotate` can be faster.
-     *
-     * Parameters:
-     * - `points`: the vectors; may be empty.
-     * - `out`: where the results go: at least as long as `points`, or the call aborts, in every build. Either the same
-     *   elements as `points`, to work in place, or none of them. Elements past `points.len` keep their values.
-     *
-     * Cost:
-     * O(n) in `points.len`: a `to_mat3`, then what `Mat3f`'s `transform_all` costs.
-     */
-    inline void rotate_all(Slice<const Vec3f> points, Slice<Vec3f> out) const {
-        self.to_mat3().transform_all(points, out);
-    }
-}
-
-impl ops::Mul for Quatf {
-    /**
-     * The Hamilton product: `self * other` rotates by `other`, then by `self`.
-     *
-     * Cost:
-     * Four swizzle products, three adds or subtractions and an XOR.
-     */
-    inline Quatf mul(const Quatf *other) const {
-        // The lanes of a.w b + (a.xyz × b.xyz, …) written as four swizzle products; lane w's middle sum is negated by
-        // its sign bit, as glam and DirectXMath do.
-        Vec4f a = self.v;
-        Vec4f b = other.v;
-        Vec4i sign = { 0, 0, 0, INT32_MIN };    // the sign bit of lane w
-        Vec4f middle = a.xyzx * b.wwwx + a.yzxy * b.zxyy;
-
-        return (Quatf){ a.wwww * b + (Vec4f)((Vec4i)middle ^ sign) - a.zxyz * b.yzxz };
-    }
-}
-
-// Constants of the double functions below, in the order of the float ones.
-
-static constexpr double ROUNDER_D = 6755399441055744.0;           // 1.5 · 2^52: adding it rounds a double below 2^51
-static constexpr int64_t SIGN_BIT_D = -0x7fffffffffffffff - 1;    // INT64_MIN, whose macro pastes tokens
-static constexpr double HALF_PI_D = 1.57079632679489661923;       // π / 2
-static constexpr double SLERP_NEAR_D = 1e-6;                      // below this sine of the angle, slerp is nlerp
-static constexpr double EBERLY_MU_D = 1.85298109240830;           // as EBERLY_MU_F
-// As EBERLY_U_F.
-static constexpr double EBERLY_U_D[8] = {
-    1.0 / 3, 1.0 / 10, 1.0 / 21, 1.0 / 36, 1.0 / 55, 1.0 / 78, 1.0 / 105, EBERLY_MU_D / 136,
-};
-// As EBERLY_V_F.
-static constexpr double EBERLY_V_D[8] = {
-    1.0 / 3, 2.0 / 5, 3.0 / 7, 4.0 / 9, 5.0 / 11, 6.0 / 13, 7.0 / 15, EBERLY_MU_D * 8 / 17,
-};
-
-// fdlibm's (netlib.org/fdlibm, version 5.3): e_rem_pio2.c's reduction by π/2 in three parts of 33 bits and a tail,
-// k_sin.c's and k_cos.c's polynomials. fdlibm's notice:
-//
-// Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
-//
-// Developed at SunPro, a Sun Microsystems, Inc. business. Permission to use, copy, modify, and distribute this
-// software is freely granted, provided that this notice is preserved.
-
-static constexpr double LARGE = 1048576.0;                        // 2^20: below it, n · PIO2_1 and n · PIO2_3 are exact
-static constexpr double INV_PIO2 = 6.36619772367581382433e-01;    // 2 / π
-static constexpr double PIO2_1 = 1.57079632673412561417e+00;      // the first 33 bits of π / 2
-static constexpr double PIO2_2 = 6.07710050630396597660e-11;      // its next 33 bits
-static constexpr double PIO2_3 = 2.02226624871116645580e-21;      // its next 33 bits
-static constexpr double PIO2_3T = 8.47842766036889956997e-32;     // π / 2 - PIO2_1 - PIO2_2 - PIO2_3, the tail
-static constexpr double S1 = -1.66666666666666324348e-01;         // k_sin.c's S1
-static constexpr double S2 = 8.33333333332248946124e-03;          // k_sin.c's S2
-static constexpr double S3 = -1.98412698298579493134e-04;         // k_sin.c's S3
-static constexpr double S4 = 2.75573137070700676789e-06;          // k_sin.c's S4
-static constexpr double S5 = -2.50507602534068634195e-08;         // k_sin.c's S5
-static constexpr double S6 = 1.58969099521155010221e-10;          // k_sin.c's S6
-static constexpr double C1 = 4.16666666666666019037e-02;          // k_cos.c's C1
-static constexpr double C2 = -1.38888888888741095749e-03;         // k_cos.c's C2
-static constexpr double C3 = 2.48015872894767294178e-05;          // k_cos.c's C3
-static constexpr double C4 = -2.75573143513906633035e-07;         // k_cos.c's C4
-static constexpr double C5 = 2.08757232129817482790e-09;          // k_cos.c's C5
-static constexpr double C6 = -1.13596475577881948265e-11;         // k_cos.c's C6
-
-/**
- * The sine and cosine of each lane from the C library's `sin` and `cos`: `_sincos_d`'s path for angles of 2^20 or
- * more in size, which need fdlibm's Payne–Hanek reduction, as glibc's functions do it.
- *
- * Parameters:
- * - `angles`: four angles in radians.
- *
- * Returns:
- * - `Vec4d`: the sine of each lane, as `sin` gives it.
- * - `Vec4d`: the cosine of each lane, as `cos` gives it.
- *
- * Cost:
- * Four calls of `sin` and four of `cos`; not inline, so the callers' hot path stays short.
- */
-(Vec4d, Vec4d) _sincos_libm(Vec4d angles) {
-    Vec4d sine = {};
-    Vec4d cosine = {};
-
-    for (int i = 0; i < 4; i++) {
-        sine[i] = sin(angles[i]);
-        cosine[i] = cos(angles[i]);
-    }
-
-    return sine, cosine;
-}
-
-/**
- * The sine and cosine of each lane: fdlibm's degree-13 and degree-14 polynomials after its reduction by π/2,
- * evaluated in Estrin's order; the largest error found is 0.84 ulp, where glibc's `sin` and `cos` are within 0.52. A
- * lane of 2^20 or more in size, or infinite, makes every lane take `_sincos_libm`, so the results equal glibc's there.
- *
- * Parameters:
- * - `angles`: four angles in radians.
- *
- * Returns:
- * - `Vec4d`: the sine of each lane.
- * - `Vec4d`: the cosine of each lane.
- *
- * Cost:
- * A compare, the reduction's four multiplies and eight adds, 14 multiply-adds and the selects: 3.0 ns an angle at
- * `-O2` on x86-64 and 1.6 ns with AVX2, four angles a call, against 14 ns for glibc's `sin` and `cos`
- * (`make bench-compare`).
- *
- * See: ported from fdlibm's `__ieee754_rem_pio2` (its medium path), `__kernel_sin` and `__kernel_cos`.
- */
-inline (Vec4d, Vec4d) _sincos_d(Vec4d angles) {
-    if ((__builtin_elementwise_abs(angles) >= LARGE) != (Vec4i64){}) {    // a lane at or past 2^20, or infinite
-        return _sincos_libm(angles);
-    }
-
-    // n, the nearest integer to angles · 2/π, in t's low mantissa bits; then y + tail = angles - n π/2.
-    Vec4d t = angles * INV_PIO2 + ROUNDER_D;
-    Vec4i64 quadrant = (Vec4i64)t & 3;
-    Vec4d n = t - ROUNDER_D;
-    Vec4d r = angles - n * PIO2_1;
-    Vec4d w = n * PIO2_2;
-    Vec4d y = r - w;
-    Vec4d tail = (r - y) - w;
-    w = n * PIO2_3;
-    Vec4d y3 = y - w;
-    tail = tail + (((y - y3) - w) - n * PIO2_3T);
-    y = y3;
-
-    // __kernel_sin(y, tail) and __kernel_cos(y, tail).
-    Vec4d z = y * y;
-    Vec4d z2 = z * z;
-    Vec4d v = z * y;
-    Vec4d sin_poly = (S2 + z * S3) + z2 * ((S4 + z * S5) + z2 * S6);
-    Vec4d sine = y - ((z * (0.5 * tail - v * sin_poly) - tail) - v * S1);
-    Vec4d half_z = 0.5 * z;
-    Vec4d head = 1 - half_z;
-    Vec4d cos_poly = z * ((C1 + z * C2) + z2 * (C3 + z * C4) + (z2 * z2) * (C5 + z * C6));
-    Vec4d cosine = head + (((1 - head) - half_z) + (z * cos_poly - y * tail));
-
-    // Quadrants 1 and 3 trade sine and cosine; the sine is negative in 2 and 3, the cosine in 1 and 2.
-    Vec4i64 swap = -(quadrant & 1);
-    Vec4i64 s = ((Vec4i64)cosine & swap) | ((Vec4i64)sine & ~swap);
-    Vec4i64 c = ((Vec4i64)sine & swap) | ((Vec4i64)cosine & ~swap);
-
-    Vec4i64 sine_sign = -((quadrant >> 1) & 1) & SIGN_BIT_D;
-    Vec4i64 cosine_sign = -(((quadrant + 1) >> 1) & 1) & SIGN_BIT_D;
-
-    return (Vec4d)(s ^ sine_sign), (Vec4d)(c ^ cosine_sign);
-}
-
-/**
- * The sine and cosine of each lane, estimated: `_sincos_fast_f`'s reduction by π/2, here in one part, and its
- * polynomials in double lanes: at most 6.8e-8 from the true sine and cosine for angles up to 10^6 in size, the
- * cosine fit's error, which the quadrant's swap gives both, and within 1e-7 up to 2^27. The one-part reduction's
- * rounding grows with the angle: the largest errors found are 8.5e-8 up to 2^28 in size and 1.36e-7 up to 10^9, at
- * `-O2`. Angles of 2^51 · π/2 or more are not reduced.
- *
- * Parameters:
- * - `angles`: four angles in radians, each below 2^27 in size for an error within 1e-7, and below 2^51 · π/2 to be
- *   reduced.
- *
- * Returns:
- * - `Vec4d`: the sine of each lane.
- * - `Vec4d`: the cosine of each lane.
- *
- * Cost:
- * The reduction's two multiply-adds and a subtraction, two multiplies, six multiply-adds and the selects: 1.4 ns an
- * angle at `-O2` on x86-64 and 0.56 ns with AVX2, four angles a call (`make bench-compare`).
- */
-inline (Vec4d, Vec4d) _sincos_fast_d(Vec4d angles) {
-    Vec4d t = angles * INV_PIO2 + ROUNDER_D;
-    Vec4i64 quadrant = (Vec4i64)t & 3;
-    Vec4d k = t - ROUNDER_D;
-    Vec4d r = angles - k * HALF_PI_D;
-    Vec4d z = r * r;
-    Vec4d sine = ((SIN3_F * z + SIN2_F) * z + SIN1_F) * (z * r) + r;
-    Vec4d cosine = ((FAST_COS2 * z + FAST_COS1) * z - 0.5) * z + 1;
-
-    // As in _sincos_d.
-    Vec4i64 swap = -(quadrant & 1);
-    Vec4i64 s = ((Vec4i64)cosine & swap) | ((Vec4i64)sine & ~swap);
-    Vec4i64 c = ((Vec4i64)sine & swap) | ((Vec4i64)cosine & ~swap);
-    Vec4i64 sine_sign = -((quadrant >> 1) & 1) & SIGN_BIT_D;
-    Vec4i64 cosine_sign = -(((quadrant + 1) >> 1) & 1) & SIGN_BIT_D;
-
-    return (Vec4d)(s ^ sine_sign), (Vec4d)(c ^ cosine_sign);
-}
-
-impl Vector<double> for Vec2d {
-    inline double dot(Vec2d other) const {
-        Vec2d p = *self * other;
-
-        return p.x + p.y;
-    }
-
-    inline double length() const {
-        return __builtin_elementwise_sqrt(self.dot(*self));
-    }
-
-    inline double length_squared() const {
-        return self.dot(*self);
-    }
-
-    inline double distance(Vec2d other) const {
-        return (*self - other).length();
-    }
-
-    inline Vec2d normalize() const {
-        return *self / self.length();
-    }
-
-    inline Vec2d normalize_fast() const {
-        return *self * simd::rsqrtd(self.dot(*self));
-    }
-
-    inline Vec2d lerp(Vec2d other, double t) const {
-        return *self * (1 - t) + other * t;
-    }
-
-    inline Vec2d min(Vec2d other) const {
-        return __builtin_elementwise_min(*self, other);
-    }
-
-    inline Vec2d max(Vec2d other) const {
-        return __builtin_elementwise_max(*self, other);
-    }
-
-    inline Vec2d clamp(Vec2d low, Vec2d high) const {
-        return self.max(low).min(high);
-    }
-
-    inline Vec2d abs() const {
-        return __builtin_elementwise_abs(*self);
-    }
-
-    inline Vec2d sqrt() const {
-        return __builtin_elementwise_sqrt(*self);
-    }
-
-    inline Vec2d floor() const {
-        return __builtin_elementwise_floor(*self);
-    }
-
-    inline Vec2d ceil() const {
-        return __builtin_elementwise_ceil(*self);
-    }
-
-    inline Vec2d round() const {
-        return __builtin_elementwise_round(*self);
-    }
-
-    inline Vec2d sin() const {
-        Vec4d s, _ = _sincos_d((Vec4d){ *self, 0, 0 });
-
-        return s.xy;
-    }
-
-    inline Vec2d cos() const {
-        _, Vec4d c = _sincos_d((Vec4d){ *self, 0, 0 });
-
-        return c.xy;
-    }
-
-    inline (Vec2d, Vec2d) sincos() const {
-        Vec4d s, Vec4d c = _sincos_d((Vec4d){ *self, 0, 0 });
-
-        return s.xy, c.xy;
-    }
-
-    inline Vec2d sin_fast() const {
-        Vec4d s, _ = _sincos_fast_d((Vec4d){ *self, 0, 0 });
-
-        return s.xy;
-    }
-
-    inline Vec2d cos_fast() const {
-        _, Vec4d c = _sincos_fast_d((Vec4d){ *self, 0, 0 });
-
-        return c.xy;
-    }
-
-    inline (Vec2d, Vec2d) sincos_fast() const {
-        Vec4d s, Vec4d c = _sincos_fast_d((Vec4d){ *self, 0, 0 });
-
-        return s.xy, c.xy;
-    }
-}
-
-impl Vector<double> for Vec3d {
-    inline double dot(Vec3d other) const {
-        Vec3d p = *self * other;
-
-        return p.x + p.y + p.z;
-    }
-
-    inline double length() const {
-        return __builtin_elementwise_sqrt(self.dot(*self));
-    }
-
-    inline double length_squared() const {
-        return self.dot(*self);
-    }
-
-    inline double distance(Vec3d other) const {
-        return (*self - other).length();
-    }
-
-    inline Vec3d normalize() const {
-        return *self / self.length();
-    }
-
-    inline Vec3d normalize_fast() const {
-        return *self * simd::rsqrtd(self.dot(*self));
-    }
-
-    inline Vec3d lerp(Vec3d other, double t) const {
-        return *self * (1 - t) + other * t;
-    }
-
-    inline Vec3d min(Vec3d other) const {
-        return __builtin_elementwise_min(*self, other);
-    }
-
-    inline Vec3d max(Vec3d other) const {
-        return __builtin_elementwise_max(*self, other);
-    }
-
-    inline Vec3d clamp(Vec3d low, Vec3d high) const {
-        return self.max(low).min(high);
-    }
-
-    inline Vec3d abs() const {
-        return __builtin_elementwise_abs(*self);
-    }
-
-    inline Vec3d sqrt() const {
-        return __builtin_elementwise_sqrt(*self);
-    }
-
-    inline Vec3d floor() const {
-        return __builtin_elementwise_floor(*self);
-    }
-
-    inline Vec3d ceil() const {
-        return __builtin_elementwise_ceil(*self);
-    }
-
-    inline Vec3d round() const {
-        return __builtin_elementwise_round(*self);
-    }
-
-    // `_sincos_d` tests every lane for its C library path, so the accurate forms set the fourth lane, which a Vec3d
-    // leaves undefined, to 0. A Vec3d is stored as four lanes, so the fast forms' casts to Vec4d cost nothing; their
-    // fourth lane's result is unused.
-
-    inline Vec3d sin() const {
-        Vec4d s, _ = _sincos_d((Vec4d){ *self, 0 });
-
-        return s.xyz;
-    }
-
-    inline Vec3d cos() const {
-        _, Vec4d c = _sincos_d((Vec4d){ *self, 0 });
-
-        return c.xyz;
-    }
-
-    inline (Vec3d, Vec3d) sincos() const {
-        Vec4d s, Vec4d c = _sincos_d((Vec4d){ *self, 0 });
-
-        return s.xyz, c.xyz;
-    }
-
-    inline Vec3d sin_fast() const {
-        Vec4d s, _ = _sincos_fast_d((Vec4d)*self);
-
-        return s.xyz;
-    }
-
-    inline Vec3d cos_fast() const {
-        _, Vec4d c = _sincos_fast_d((Vec4d)*self);
-
-        return c.xyz;
-    }
-
-    inline (Vec3d, Vec3d) sincos_fast() const {
-        Vec4d s, Vec4d c = _sincos_fast_d((Vec4d)*self);
-
-        return s.xyz, c.xyz;
-    }
-}
-
-impl Vector<double> for Vec4d {
-    inline double dot(Vec4d other) const {
-        Vec4d p = *self * other;
-
-        return p.x + p.y + p.z + p.w;
-    }
-
-    inline double length() const {
-        return __builtin_elementwise_sqrt(self.dot(*self));
-    }
-
-    inline double length_squared() const {
-        return self.dot(*self);
-    }
-
-    inline double distance(Vec4d other) const {
-        return (*self - other).length();
-    }
-
-    inline Vec4d normalize() const {
-        return *self / self.length();
-    }
-
-    inline Vec4d normalize_fast() const {
-        return *self * simd::rsqrtd(self.dot(*self));
-    }
-
-    inline Vec4d lerp(Vec4d other, double t) const {
-        return *self * (1 - t) + other * t;
-    }
-
-    inline Vec4d min(Vec4d other) const {
-        return __builtin_elementwise_min(*self, other);
-    }
-
-    inline Vec4d max(Vec4d other) const {
-        return __builtin_elementwise_max(*self, other);
-    }
-
-    inline Vec4d clamp(Vec4d low, Vec4d high) const {
-        return self.max(low).min(high);
-    }
-
-    inline Vec4d abs() const {
-        return __builtin_elementwise_abs(*self);
-    }
-
-    inline Vec4d sqrt() const {
-        return __builtin_elementwise_sqrt(*self);
-    }
-
-    inline Vec4d floor() const {
-        return __builtin_elementwise_floor(*self);
-    }
-
-    inline Vec4d ceil() const {
-        return __builtin_elementwise_ceil(*self);
-    }
-
-    inline Vec4d round() const {
-        return __builtin_elementwise_round(*self);
-    }
-
-    inline Vec4d sin() const {
-        Vec4d s, _ = _sincos_d(*self);
-
-        return s;
-    }
-
-    inline Vec4d cos() const {
-        _, Vec4d c = _sincos_d(*self);
-
-        return c;
-    }
-
-    inline (Vec4d, Vec4d) sincos() const {
-        return _sincos_d(*self);
-    }
-
-    inline Vec4d sin_fast() const {
-        Vec4d s, _ = _sincos_fast_d(*self);
-
-        return s;
-    }
-
-    inline Vec4d cos_fast() const {
-        _, Vec4d c = _sincos_fast_d(*self);
-
-        return c;
-    }
-
-    inline (Vec4d, Vec4d) sincos_fast() const {
-        return _sincos_fast_d(*self);
-    }
-}
-
-impl Vec3d {
-    /**
-     * The cross product, right-handed: `x` across `y` is `z`.
-     *
-     * Parameters:
-     * - `other`: the right operand.
-     *
-     * Returns:
-     * - `Vec3d`: the vector perpendicular to both, of length `|self| |other| sin θ`.
-     *
-     * Cost:
-     * Three swizzles, two multiplies and a subtraction.
-     */
-    inline Vec3d cross(Vec3d other) const {
-        // Each shuffle leaves lane 3 undefined (-1), which a Vec3d never reads; a swizzle would zero it, at a cost.
-        Vec4d a = (Vec4d)*self;
-        Vec4d b = (Vec4d)other;
-        Vec4d c = a * __builtin_shufflevector(b, b, 1, 2, 0, -1) - __builtin_shufflevector(a, a, 1, 2, 0, -1) * b;
-
-        return (Vec3d)__builtin_shufflevector(c, c, 1, 2, 0, -1);
-    }
-
-    /**
-     * Normalizes every vector of an array: `out[i]` becomes `vectors[i].normalize()`, to the last bit. From four
-     * vectors on it is faster than a loop over `normalize`.
-     *
-     * Parameters:
-     * - `vectors`: the vectors; may be empty. A zero vector gives NaN lanes in its own result alone.
-     * - `out`: where the results go: at least as long as `vectors`, or the call aborts, in every build. Either the same
-     *   elements as `vectors`, to work in place, or none of them. Elements past `vectors.len` keep their values.
-     *
-     * Cost:
-     * O(n) in `vectors.len`: per four vectors a square root and three divisions of four lanes and 13 shuffles; each
-     * vector left over costs a `normalize`. The loop is a call, in AVX2 where an x86-64 processor has it.
-     */
-    static inline void normalize_all(Slice<const Vec3d> vectors, Slice<Vec3d> out) {
-        arrays::normalize_d(vectors.data, out[0:vectors.len].data, vectors.len, false);
-    }
-
-    /**
-     * `normalize_all` with one division per vector in place of three. Each lane is within 4 ulp of the exact one, for a
-     * squared length from 1e-290 to 1.7e308, on every processor, where `normalize_fast`'s error depends on the
-     * processor; the bits are not `normalize_fast`'s.
-     *
-     * Parameters:
-     * - `vectors`: as in `normalize_all`.
-     * - `out`: as in `normalize_all`.
-     *
-     * Cost:
-     * O(n) in `vectors.len`: as `normalize_all`, with a division and three multiplies in place of its three divisions.
-     */
-    static inline void normalize_all_fast(Slice<const Vec3d> vectors, Slice<Vec3d> out) {
-        arrays::normalize_d(vectors.data, out[0:vectors.len].data, vectors.len, true);
-    }
-
-    /**
-     * Computes the length of every vector of an array: `out[i]` becomes `vectors[i].length()`, to the last bit. From
-     * four vectors on it is faster than a loop over `length`.
-     *
-     * Parameters:
-     * - `vectors`: the vectors; may be empty.
-     * - `out`: where the lengths go: at least as long as `vectors`, or the call aborts, in every build. It may not
-     *   overlap `vectors`. Elements past `vectors.len` keep their values.
-     *
-     * Cost:
-     * O(n) in `vectors.len`: per four vectors a square root, three multiplies and two adds of four lanes and seven
-     * shuffles; each vector left over costs a `length`. The loop is a call, in AVX2 where an x86-64 processor has it.
-     */
-    static inline void length_all(Slice<const Vec3d> vectors, Slice<double> out) {
-        arrays::length_d(vectors.data, out[0:vectors.len].data, vectors.len);
-    }
-
-    /**
-     * Adds an offset to every point of an array: `out[i]` becomes `points[i] + offset`, to the last bit. It saves
-     * writing the loop and is no faster than one. To scale or rotate as well, `Mat4d::affine` and `transform_points` do
-     * all three in one pass.
-     *
-     * Parameters:
-     * - `points`: the points; may be empty.
-     * - `offset`: what is added to each.
-     * - `out`: where the results go: at least as long as `points`, or the call aborts, in every build. Either the same
-     *   elements as `points`, to work in place, or none of them. Elements past `points.len` keep their values.
-     *
-     * Cost:
-     * O(n) in `points.len`: an addition each.
-     */
-    static inline void translate_all(Slice<const Vec3d> points, Vec3d offset, Slice<Vec3d> out) {
-        Vec3d *to = out[0:points.len].data;
-
-        for (size_t i = 0; i < points.len; i++) {
-            to[i] = points.data[i] + offset;
-        }
-    }
-
-    /**
-     * Multiplies every point of an array by a factor along each axis: `out[i]` becomes `points[i] * factors`, to the
-     * last bit. It saves writing the loop and is no faster than one. To rotate or translate as well, `Mat4d::affine`
-     * and `transform_points` do all three in one pass.
-     *
-     * Parameters:
-     * - `points`: the points; may be empty.
-     * - `factors`: the factor of x, y and z.
-     * - `out`: where the results go: at least as long as `points`, or the call aborts, in every build. Either the same
-     *   elements as `points`, to work in place, or none of them. Elements past `points.len` keep their values.
-     *
-     * Cost:
-     * O(n) in `points.len`: a multiply each.
-     */
-    static inline void scale_all(Slice<const Vec3d> points, Vec3d factors, Slice<Vec3d> out) {
-        Vec3d *to = out[0:points.len].data;
-
-        for (size_t i = 0; i < points.len; i++) {
-            to[i] = points.data[i] * factors;
-        }
-    }
-}
-
-impl Matrix<double> for Mat2d {
-    inline Mat2d transpose() const {
-        Mat2d m = *self;
-
-        return (Mat2d){ { m[0].x, m[1].x }, { m[0].y, m[1].y } };
-    }
-
-    inline double determinant() const {
-        Mat2d m = *self;
-
-        return m[0].x * m[1].y - m[1].x * m[0].y;
-    }
-
-    inline Mat2d inverse() const {
-        Mat2d m = *self;
-
-        return (Mat2d){ { m[1].y, -m[0].y }, { -m[1].x, m[0].x } } / self.determinant();
-    }
-}
-
-impl Matrix<double> for Mat3d {
-    inline Mat3d transpose() const {
-        // A 4×4 transpose by shuffles, with zeros for the fourth column; the fourth row is dropped.
-        Mat3d m = *self;
-        Vec3d zero = {};
-        Vec4d t0 = __builtin_shufflevector(m[0], m[1], 0, 4, 1, 5);
-        Vec4d t1 = __builtin_shufflevector(m[2], zero, 0, 4, 1, 5);
-        Vec4d t2 = __builtin_shufflevector(m[0], m[1], 2, 6, 3, 7);
-        Vec4d t3 = __builtin_shufflevector(m[2], zero, 2, 6, 3, 7);
-        Vec4d r0 = __builtin_shufflevector(t0, t1, 0, 1, 4, 5);
-        Vec4d r1 = __builtin_shufflevector(t0, t1, 2, 3, 6, 7);
-        Vec4d r2 = __builtin_shufflevector(t2, t3, 0, 1, 4, 5);
-
-        return (Mat3d){ r0.xyz, r1.xyz, r2.xyz };
-    }
-
-    inline double determinant() const {
-        Mat3d m = *self;
-
-        return m[0].dot(m[1].cross(m[2]));
-    }
-
-    inline Mat3d inverse() const {
-        // The inverse's rows are the cross products of the other two columns, over the determinant.
-        Mat3d m = *self;
-        Vec3d r0 = m[1].cross(m[2]);
-        Mat3d rows = { r0, m[2].cross(m[0]), m[0].cross(m[1]) };
-
-        return rows.transpose() * (1 / m[0].dot(r0));
-    }
-}
-
-impl Matrix<double> for Mat4d {
-    inline Mat4d transpose() const {
-        // _MM_TRANSPOSE4_PS's shape: interleave pairs of columns, then their halves.
-        Mat4d m = *self;
-        Vec4d t0 = __builtin_shufflevector(m[0], m[1], 0, 4, 1, 5);
-        Vec4d t1 = __builtin_shufflevector(m[2], m[3], 0, 4, 1, 5);
-        Vec4d t2 = __builtin_shufflevector(m[0], m[1], 2, 6, 3, 7);
-        Vec4d t3 = __builtin_shufflevector(m[2], m[3], 2, 6, 3, 7);
-        Vec4d r0 = __builtin_shufflevector(t0, t1, 0, 1, 4, 5);
-        Vec4d r1 = __builtin_shufflevector(t0, t1, 2, 3, 6, 7);
-        Vec4d r2 = __builtin_shufflevector(t2, t3, 0, 1, 4, 5);
-        Vec4d r3 = __builtin_shufflevector(t2, t3, 2, 3, 6, 7);
-
-        return (Mat4d){ r0, r1, r2, r3 };
-    }
-
-    inline double determinant() const {
-        // Laplace's expansion by the 2×2 minors of columns 0 and 1 and of columns 2 and 3: rows i, i + 1 in p and q,
-        // rows 02 and 13 in a and b, which fill one SSE2 register each.
-        Mat4d m = *self;
-        Vec4d p = m[0] * m[1].yzwx - m[0].yzwx * m[1];    // rows 01, 12, 23, 30
-        Vec4d q = m[2] * m[3].yzwx - m[2].yzwx * m[3];
-        Vec2d a = m[0].xy * m[1].zw - m[0].zw * m[1].xy;
-        Vec2d b = m[2].xy * m[3].zw - m[2].zw * m[3].xy;
-        Vec4d d = p * q.zwxy;
-        Vec2d sums = d.xy + d.zw;
-        Vec2d e = a * b.yx;
-
-        return (sums.x - sums.y) - (e.x + e.y);
-    }
-
-    inline Mat4d inverse() const {
-        return simd::inverse4d(self);
-    }
-}
-
-impl Mat2d {
-    /**
-     * The identity matrix.
-     *
-     * Returns:
-     * - `Mat2d`: ones on the diagonal, zeros elsewhere.
-     *
-     * Cost:
-     * A constant.
-     */
-    static inline Mat2d identity() {
-        return (Mat2d){ { 1, 0 }, { 0, 1 } };
-    }
-}
-
-/**
- * The rotation a matrix's upper-left 3×3 holds, as a quaternion, by Shepperd's method: of 4x² - 1, 4y² - 1, 4z² - 1
- * and 4w² - 1, the largest gives its component by a square root and the others by a division, accurate near 180°.
- *
- * Parameters:
- * - `c0`: the first column of a rotation matrix.
- * - `c1`: the second.
- * - `c2`: the third.
- *
- * Returns:
- * - `Quatd`: the unit quaternion of the rotation, its sign as the branch gives it.
- *
- * Cost:
- * Ten adds or subtractions, three compares, a square root, a division and four multiplies.
- *
- * See: glm's `quat_cast`, which picks its branch the same way.
- */
-inline Quatd _quat_of_rotation_d(Vec3d c0, Vec3d c1, Vec3d c2) {
-    Vec4d squares = { c0.x - c1.y - c2.z, c1.y - c0.x - c2.z, c2.z - c0.x - c1.y, c0.x + c1.y + c2.z };
-    int biggest = 3;
-
-    for (int i = 0; i < 3; i++) {
-        if (squares[i] > squares[biggest]) {
-            biggest = i;
-        }
-    }
-
-    double half = 0.5 * __builtin_elementwise_sqrt(squares[biggest] + 1);              // the biggest component
-    double quarter = 0.25 / half;                                                      // 1 / (4 · biggest component)
-    Vec3d sums = (Vec3d){ c0.y + c1.x, c0.z + c2.x, c1.z + c2.y } * quarter;           // xy, xz, yz, times 4 · quarter
-    Vec3d differences = (Vec3d){ c1.z - c2.y, c2.x - c0.z, c0.y - c1.x } * quarter;    // wx, wy, wz
-
-    switch (biggest) {
-    case 0:
-        return (Quatd){ (Vec4d){ half, sums.x, sums.y, differences.x } };
-    case 1:
-        return (Quatd){ (Vec4d){ sums.x, half, sums.z, differences.y } };
-    case 2:
-        return (Quatd){ (Vec4d){ sums.y, sums.z, half, differences.z } };
-    default:
-        return (Quatd){ (Vec4d){ differences, half } };
-    }
-}
-
-impl Mat3d {
-    /**
-     * The identity matrix.
-     *
-     * Returns:
-     * - `Mat3d`: ones on the diagonal, zeros elsewhere.
-     *
-     * Cost:
-     * A constant.
-     */
-    static inline Mat3d identity() {
-        return (Mat3d){ { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
-    }
-
-    /**
-     * A matrix from a packed 3×3 array of columns, as glm's `dmat3` stores it in 72 bytes.
-     *
-     * Parameters:
-     * - `packed`: nine doubles, `packed[c]` column `c`.
-     *
-     * Returns:
-     * - `Mat3d`: the matrix, each column padded to four lanes.
-     *
-     * Cost:
-     * Nine loads into three vectors.
-     */
-    static inline Mat3d load_packed(const double packed[3][3]) {
-        return (Mat3d){ { packed[0][0], packed[0][1], packed[0][2] }, { packed[1][0], packed[1][1], packed[1][2] },
-                        { packed[2][0], packed[2][1], packed[2][2] } };
-    }
-
-    /**
-     * Copies the matrix into a packed 3×3 array of columns, as glm's `dmat3` stores it.
-     *
-     * Parameters:
-     * - `packed`: nine doubles to write, `packed[c][r]` element `r` of column `c`.
-     *
-     * Cost:
-     * Nine stores.
-     */
-    inline void store_packed(double packed[3][3]) const {
-        for (int c = 0; c < 3; c++) {
-            for (int r = 0; r < 3; r++) {
-                packed[c][r] = (*self)[c][r];
-            }
-        }
-    }
-
-    /**
-     * The rotation this matrix holds, as a quaternion.
-     *
-     * Returns:
-     * - `Quatd`: the unit quaternion of the rotation; for a matrix that is no rotation, a quaternion that means
-     *   nothing.
-     *
-     * Cost:
-     * Ten adds or subtractions, three compares, a square root, a division and four multiplies.
-     */
-    inline Quatd to_quat() const {
-        return _quat_of_rotation_d((*self)[0], (*self)[1], (*self)[2]);
-    }
-
-    /**
-     * Transforms every vector of an array: `out[i]` becomes this matrix times `vectors[i]`, as directions and normals
-     * need it. The last bits may differ from `m * v`'s (spec 7.17), but not with the element's place in the array.
-     *
-     * Parameters:
-     * - `vectors`: the vectors; may be empty.
-     * - `out`: where the results go: at least as long as `vectors`, or the call aborts, in every build. Either the same
-     *   elements as `vectors`, to work in place, or none of them. Elements past `vectors.len` keep their values.
-     *
-     * Cost:
-     * O(n) in `vectors.len`: a matrix times a vector each. The loop is a call, in AVX2 where an x86-64 processor has
-     * it.
-     */
-    inline void transform_all(Slice<const Vec3d> vectors, Slice<Vec3d> out) const {
-        arrays::transform_d((const Vec4d *)self, nullptr, false, (const Vec4d *)vectors.data,
-                            (Vec4d *)out[0:vectors.len].data, vectors.len);
-    }
-}
-
-/**
- * The cotangent of half a field of view, for `perspective`, as a quotient with no branch: cot(h) is (π/2 - h) / h
- * times a factor that is smooth from 0 to π/2, fitted as (q + p) / (q - p) with p odd and q even in h - π/4.
- *
- * Parameters:
- * - `fov_y`: an angle in radians, between 0 and π.
- *
- * Returns:
- * - `double`: the quotient's numerator.
- * - `double`: its denominator.
- *
- * Cost:
- * Ten multiplies and eleven adds or subtractions.
- */
-inline (double, double) _cot_half_d(double fov_y) {
-    double h = 0.5 * fov_y;
-    double o = (HALF_PI_D - h) + 6.123233995736766e-17;    // π/2 - h, π/2 in two parts
-    double x = h - 0.7853981633974483;                     // h - π/4
-    double z = x * x;
-    double p = ((0.00015928700441998964 * z - 0.016510361784182151) * z + 0.27323954473516227) * x;
-    double v = ((-5.8910783848923024e-06 * z + 0.0023302533010013662) * z - 0.11373325198309295) * z;    // q - 1
-
-    return o + o * (v + p), h + h * (v - p);
-}
-
 impl Mat4d {
     /**
-     * The identity matrix.
+     * The `double` form of `_cot_half`: a closer fit of the same quotient, with π/2 in a `double` head and tail.
+     *
+     * Parameters:
+     * - `fov_y`: as in the generic `_cot_half`.
      *
      * Returns:
-     * - `Mat4d`: ones on the diagonal, zeros elsewhere.
+     * - `double`: the quotient's numerator.
+     * - `double`: its denominator.
      *
      * Cost:
-     * A constant.
+     * Ten multiplies and eleven adds or subtractions.
      */
-    static inline Mat4d identity() {
-        return (Mat4d){ { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, 0, 1 } };
+    static inline (double, double) _cot_half(double fov_y) {
+        double h = 0.5 * fov_y;
+        double o = (HALF_PI_D - h) + 6.123233995736766e-17;    // π/2 - h, π/2 in two parts
+        double x = h - 0.7853981633974483;                     // h - π/4
+        double z = x * x;
+        double p = ((0.00015928700441998964 * z - 0.016510361784182151) * z + 0.27323954473516227) * x;
+        double v = ((-5.8910783848923024e-06 * z + 0.0023302533010013662) * z - 0.11373325198309295) * z;    // q - 1
+
+        return o + o * (v + p), h + h * (v - p);
     }
 
     /**
-     * The translation by an offset.
-     *
-     * Parameters:
-     * - `offset`: what the matrix adds to a point.
+     * The `double` form of `inverse_rigid`: the transpose of the upper-left 3×3 as a `Mat3d`, which costs less than a
+     * 4×4 transpose on `double` lanes.
      *
      * Returns:
-     * - `Mat4d`: the identity with `offset` in column 3.
+     * - `Mat4d`: as in the generic `inverse_rigid`.
      *
      * Cost:
-     * Four column stores.
+     * A 3×3 transpose by shuffles, a matrix-vector product and a negation.
      */
-    static inline Mat4d translation(Vec3d offset) {
-        return (Mat4d){ { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { offset, 1 } };
-    }
+    inline Mat4d inverse_rigid() const {
+        Mat4d m = *self;
+        Mat3d r = (Mat3d){ m[0].xyz, m[1].xyz, m[2].xyz }.transpose();
+        Vec3d t = r * m[3].xyz;
 
-    /**
-     * The rotation about a unit axis, right-handed: counterclockwise looking down the axis toward the origin.
-     *
-     * Parameters:
-     * - `axis`: the axis, of length 1; debug builds assert that its squared length is within 2e-4 of 1.
-     * - `angle`: the angle in radians.
-     *
-     * Returns:
-     * - `Mat4d`: the rotation, its last row and column those of the identity.
-     *
-     * Cost:
-     * One sine and cosine evaluation, as `Vector<double>`'s `sincos`, and about 12 vector operations.
-     */
-    static inline Mat4d rotation(Vec3d axis, double angle) {
-        assert(__builtin_elementwise_abs(axis.dot(axis) - 1) <= UNIT_TOLERANCE);
-        Vec4d s, Vec4d c = _sincos_d((Vec4d){ angle });
-        Vec3d ta = axis * (1 - c.x);
-        Vec3d sa = axis * s.x;
-
-        // Column j is axis[j] (1 - cos) axis + cos e_j + sin (axis × e_j).
-        return (Mat4d){ { axis.x * ta + (Vec3d){ c.x, sa.z, -sa.y }, 0 },
-                        { axis.y * ta + (Vec3d){ -sa.z, c.x, sa.x }, 0 },
-                        { axis.z * ta + (Vec3d){ sa.y, -sa.x, c.x }, 0 }, { 0, 0, 0, 1 } };
-    }
-
-    /**
-     * The scaling by a factor along each axis.
-     *
-     * Parameters:
-     * - `factors`: the factor of x, y and z.
-     *
-     * Returns:
-     * - `Mat4d`: `factors` on the diagonal and 1 in its last element.
-     *
-     * Cost:
-     * Four column stores.
-     */
-    static inline Mat4d scaling(Vec3d factors) {
-        return (Mat4d){ { factors.x, 0, 0, 0 }, { 0, factors.y, 0, 0 }, { 0, 0, factors.z, 0 }, { 0, 0, 0, 1 } };
-    }
-
-    /**
-     * The affine matrix that scales by `factors`, then rotates by `rotation`, then translates by `translation`:
-     * `Mat4d::translation(translation) * rotation.to_mat4() * Mat4d::scaling(factors)`, at less than half its cost.
-     *
-     * Parameters:
-     * - `translation`: where the origin goes.
-     * - `rotation`: a quaternion of length 1; with another length, the matrix is no rotation, as `to_mat4`'s is none.
-     * - `factors`: the factor of x, y and z. A negative one mirrors, and a zero one flattens the axis, so the matrix
-     *   has no inverse.
-     *
-     * Returns:
-     * - `Mat4d`: the matrix, whose last row is 0, 0, 0, 1.
-     *
-     * Cost:
-     * `to_mat4`, three broadcasts, three multiplies and a column of four lanes.
-     */
-    static inline Mat4d affine(Vec3d translation, Quatd rotation, Vec3d factors) {
-        Mat4d m = rotation.to_mat4();
-
-        return (Mat4d){ m[0] * factors.x, m[1] * factors.y, m[2] * factors.z, { translation, 1 } };
+        return (Mat4d){ { r[0], 0 }, { r[1], 0 }, { r[2], 0 }, { -t, 1 } };
     }
 
     /**
@@ -3058,326 +2237,6 @@ impl Mat4d {
 
         arrays::affine_d((const Vec4d *)translations.data, (const Vec4d *)rotations[0:n].data,
                           (const Vec4d *)factors[0:n].data, out[0:n].data, n);
-    }
-
-    /**
-     * The right-handed view of a camera: the eye moves to the origin, looking down -z, with `up` toward +y.
-     *
-     * Parameters:
-     * - `eye`: where the camera is.
-     * - `target`: a point it looks at, not `eye`.
-     * - `up`: the direction toward the top of the view, not along `target - eye`. Its length does not matter while its
-     *   product with the distance to `target` is about 1e-153 to 1e154.
-     *
-     * Returns:
-     * - `Mat4d`: the view matrix.
-     *
-     * Cost:
-     * Two normalizations, which overlap, two cross products, a 4×4 transpose by shuffles, three multiplies or
-     * multiply-adds and a subtraction.
-     */
-    static inline Mat4d look_at(Vec3d eye, Vec3d target, Vec3d up) {
-        // The side from the direction before its normalization, so the two normalizations run side by side.
-        Vec3d d = target - eye;
-        Vec3d f = d.normalize();
-        Vec3d s = d.cross(up).normalize();
-        Vec3d u = s.cross(f);
-        Mat4d r = (Mat4d){ (Vec4d)s, (Vec4d)u, (Vec4d)-f, { 0, 0, 0, 1 } }.transpose();
-
-        return (Mat4d){ r[0], r[1], r[2], (Vec4d){ 0, 0, 0, 1 } - (r[0] * eye.x + r[1] * eye.y + r[2] * eye.z) };
-    }
-
-    /**
-     * The right-handed perspective projection with depth 0 to 1, for Vulkan, Direct3D, Metal, WebGPU and SDL3's GPU
-     * API: the near plane goes to depth 0 and the far plane to 1. Swapping `near` and `far` gives reverse-Z. Its x and
-     * y scales are within 1e-15 of the exact ones, relative to their size, for every field of view.
-     *
-     * Parameters:
-     * - `fov_y`: the vertical field of view in radians, between 0 and π.
-     * - `aspect`: the view's width over its height.
-     * - `near`: the distance to the near plane, above 0.
-     * - `far`: the distance to the far plane, not `near`.
-     *
-     * Returns:
-     * - `Mat4d`: the projection, whose results the GPU divides by w.
-     *
-     * Cost:
-     * Three divisions, two of them side by side, and about 26 multiplies, adds and subtractions.
-     */
-    static inline Mat4d perspective(double fov_y, double aspect, double near, double far) {
-        double c, double s = _cot_half_d(fov_y);
-        double g = c / s;
-        double ga = c / (s * aspect);
-        double r = 1 / (near - far);
-
-        return (Mat4d){ { ga, 0, 0, 0 }, { 0, g, 0, 0 }, { 0, 0, far * r, -1 }, { 0, 0, near * far * r, 0 } };
-    }
-
-    /**
-     * The right-handed perspective projection with depth -1 to 1, OpenGL's: the near plane goes to depth -1 and the
-     * far plane to 1. Its x and y scales are within 1e-15 of the exact ones, relative to their size, for every field of
-     * view.
-     *
-     * Parameters:
-     * - `fov_y`: the vertical field of view in radians, between 0 and π.
-     * - `aspect`: the view's width over its height.
-     * - `near`: the distance to the near plane, above 0.
-     * - `far`: the distance to the far plane, not `near`.
-     *
-     * Returns:
-     * - `Mat4d`: the projection, whose results the GPU divides by w.
-     *
-     * Cost:
-     * Three divisions, two of them side by side, and about 28 multiplies, adds and subtractions.
-     */
-    static inline Mat4d perspective_gl(double fov_y, double aspect, double near, double far) {
-        double c, double s = _cot_half_d(fov_y);
-        double g = c / s;
-        double ga = c / (s * aspect);
-        double r = 1 / (near - far);
-
-        return (Mat4d){ { ga, 0, 0, 0 }, { 0, g, 0, 0 }, { 0, 0, (far + near) * r, -1 },
-                        { 0, 0, 2 * near * far * r, 0 } };
-    }
-
-    /**
-     * The right-handed orthographic projection of a box with depth 0 to 1: the near plane goes to depth 0 and the far
-     * plane to 1.
-     *
-     * Parameters:
-     * - `left`: x of the box's left side, which goes to -1.
-     * - `right`: x of its right side, which goes to 1.
-     * - `bottom`: y of its bottom, which goes to -1.
-     * - `top`: y of its top, which goes to 1.
-     * - `near`: the distance to the near plane.
-     * - `far`: the distance to the far plane, not `near`.
-     *
-     * Returns:
-     * - `Mat4d`: the projection.
-     *
-     * Cost:
-     * Three divisions and about ten adds and multiplies.
-     */
-    static inline Mat4d ortho(double left, double right, double bottom, double top, double near, double far) {
-        double w = 1 / (right - left);
-        double h = 1 / (top - bottom);
-        double d = 1 / (near - far);
-
-        return (Mat4d){ { 2 * w, 0, 0, 0 }, { 0, 2 * h, 0, 0 }, { 0, 0, d, 0 },
-                        { -(right + left) * w, -(top + bottom) * h, near * d, 1 } };
-    }
-
-    /**
-     * The right-handed orthographic projection of a box with depth -1 to 1, OpenGL's: the near plane goes to depth -1
-     * and the far plane to 1.
-     *
-     * Parameters:
-     * - `left`: x of the box's left side, which goes to -1.
-     * - `right`: x of its right side, which goes to 1.
-     * - `bottom`: y of its bottom, which goes to -1.
-     * - `top`: y of its top, which goes to 1.
-     * - `near`: the distance to the near plane.
-     * - `far`: the distance to the far plane, not `near`.
-     *
-     * Returns:
-     * - `Mat4d`: the projection.
-     *
-     * Cost:
-     * Three divisions and about ten adds and multiplies.
-     */
-    static inline Mat4d ortho_gl(double left, double right, double bottom, double top, double near, double far) {
-        double w = 1 / (right - left);
-        double h = 1 / (top - bottom);
-        double d = 1 / (near - far);
-
-        return (Mat4d){ { 2 * w, 0, 0, 0 }, { 0, 2 * h, 0, 0 }, { 0, 0, 2 * d, 0 },
-                        { -(right + left) * w, -(top + bottom) * h, (far + near) * d, 1 } };
-    }
-
-    /**
-     * The inverse of an affine matrix, one whose last row is (0, 0, 0, 1): the inverse of its upper-left 3×3, and the
-     * translation that undoes its own. It is cheaper than `inverse` and as exact.
-     *
-     * Returns:
-     * - `Mat4d`: the inverse, whose last row equals (0, 0, 0, 1), though a 0 may be -0; for a matrix that is not
-     *   affine, a matrix that means nothing; for a singular 3×3 or an infinite element, infinities or NaNs, which the
-     *   last row may hold too.
-     *
-     * Cost:
-     * About 13 vector multiplies or multiply-adds, nine shuffles and one division.
-     */
-    inline Mat4d inverse_affine() const {
-        // The rows are the cross products of the other two columns over the determinant. Each product is left in lanes
-        // (z, x, y, 0), and the transpose puts its lanes in order; the zeros of the last row carry through to lane 3.
-        Mat4d m = *self;
-        Vec4d r0 = m[1] * m[2].yzxw - m[1].yzxw * m[2];
-        Vec4d r1 = m[2] * m[0].yzxw - m[2].yzxw * m[0];
-        Vec4d r2 = m[0] * m[1].yzxw - m[0].yzxw * m[1];
-        Vec4d p = m[0].zxyw * r0;
-        double d = 1 / (p.x + p.y + p.z);
-        Vec4d t0 = __builtin_shufflevector(r0, r1, 0, 1, 4, 5);
-        Vec4d t1 = __builtin_shufflevector(r0, r1, 2, 3, 6, 7);
-        Vec4d x = __builtin_shufflevector(t0, r2, 1, 3, 5, 7) * d;
-        Vec4d y = __builtin_shufflevector(t1, r2, 0, 2, 6, 7) * d;
-        Vec4d z = __builtin_shufflevector(t0, r2, 0, 2, 4, 7) * d;
-
-        return (Mat4d){ x, y, z, (Vec4d){ 0, 0, 0, 1 } - (x * m[3].x + y * m[3].y + z * m[3].z) };
-    }
-
-    /**
-     * The inverse of a rigid matrix, a rotation followed by a translation with no scale: the transpose of its
-     * upper-left 3×3, and the translation that undoes its own. It is the cheapest inverse.
-     *
-     * Returns:
-     * - `Mat4d`: the inverse; for a matrix that is not rigid, a matrix that means nothing.
-     *
-     * Cost:
-     * A 3×3 transpose by shuffles, a matrix-vector product and a negation.
-     */
-    inline Mat4d inverse_rigid() const {
-        Mat4d m = *self;
-        Mat3d r = (Mat3d){ m[0].xyz, m[1].xyz, m[2].xyz }.transpose();
-        Vec3d t = r * m[3].xyz;
-
-        return (Mat4d){ { r[0], 0 }, { r[1], 0 }, { r[2], 0 }, { -t, 1 } };
-    }
-
-    /**
-     * This matrix followed by a translation, applied first: `self * Mat4d::translation(offset)`, without the full
-     * product.
-     *
-     * Parameters:
-     * - `offset`: the translation's offset.
-     *
-     * Returns:
-     * - `Mat4d`: this matrix with column 3 moved by the translation.
-     *
-     * Cost:
-     * One matrix-vector product.
-     */
-    inline Mat4d translate(Vec3d offset) const {
-        Mat4d m = *self;
-
-        m[3] = m * (Vec4d){ offset, 1 };
-
-        return m;
-    }
-
-    /**
-     * This matrix followed by a scaling, applied first: `self * Mat4d::scaling(factors)`, without the full product.
-     *
-     * Parameters:
-     * - `factors`: the scaling's factor of x, y and z.
-     *
-     * Returns:
-     * - `Mat4d`: this matrix with columns 0 to 2 scaled.
-     *
-     * Cost:
-     * Three vector multiplies.
-     */
-    inline Mat4d scale(Vec3d factors) const {
-        Mat4d m = *self;
-
-        return (Mat4d){ m[0] * factors.x, m[1] * factors.y, m[2] * factors.z, m[3] };
-    }
-
-    /**
-     * The rotation this matrix's upper-left 3×3 holds, as a quaternion.
-     *
-     * Returns:
-     * - `Quatd`: the unit quaternion of the rotation; for a 3×3 that is no rotation, a quaternion that means nothing.
-     *
-     * Cost:
-     * Ten adds or subtractions, three compares, a square root, a division and four multiplies.
-     */
-    inline Quatd to_quat() const {
-        return _quat_of_rotation_d((*self)[0].xyz, (*self)[1].xyz, (*self)[2].xyz);
-    }
-
-    /**
-     * Where a point lands in a window, this matrix being a view-projection with depth 0 to 1: x and y in the
-     * viewport's pixels, y growing upward as in OpenGL and glm, and the depth.
-     *
-     * Parameters:
-     * - `point`: the point, in the coordinates the view-projection takes.
-     * - `viewport`: the viewport's x, y, width and height.
-     *
-     * Returns:
-     * - `Vec3d`: the window x and y, and the depth from 0 to 1 inside the view.
-     *
-     * Cost:
-     * A matrix-vector product, a division of each lane and two multiply-adds.
-     */
-    inline Vec3d project(Vec3d point, Vec4d viewport) const {
-        Vec4d h = *self * (Vec4d){ point, 1 };
-        Vec3d ndc = h.xyz / h.w;
-        Vec2d window = viewport.xy + (ndc.xy + 1) * 0.5 * viewport.zw;
-
-        return (Vec3d){ window, ndc.z };
-    }
-
-    /**
-     * Where a point lands in a window, this matrix being a view-projection with depth -1 to 1, OpenGL's: as `project`,
-     * with the depth mapped to 0 to 1, as glm's `projectNO` does.
-     *
-     * Parameters:
-     * - `point`: the point, in the coordinates the view-projection takes.
-     * - `viewport`: the viewport's x, y, width and height.
-     *
-     * Returns:
-     * - `Vec3d`: the window x and y, and the depth from 0 to 1 inside the view.
-     *
-     * Cost:
-     * A matrix-vector product, a division of each lane and three multiply-adds.
-     */
-    inline Vec3d project_gl(Vec3d point, Vec4d viewport) const {
-        Vec4d h = *self * (Vec4d){ point, 1 };
-        Vec3d ndc = h.xyz / h.w;
-        Vec2d window = viewport.xy + (ndc.xy + 1) * 0.5 * viewport.zw;
-
-        return (Vec3d){ window, (ndc.z + 1) * 0.5 };
-    }
-
-    /**
-     * The point a window position and depth come from, this matrix being the inverse of a view-projection with depth 0
-     * to 1: what `project` undoes. Inverting once serves many points.
-     *
-     * Parameters:
-     * - `window`: the window x and y, in the viewport's pixels, and the depth from 0 to 1.
-     * - `viewport`: the viewport's x, y, width and height.
-     *
-     * Returns:
-     * - `Vec3d`: the point, in the coordinates the view-projection takes.
-     *
-     * Cost:
-     * Two multiply-adds and a division, a matrix-vector product and a division of each lane.
-     */
-    inline Vec3d unproject(Vec3d window, Vec4d viewport) const {
-        Vec2d xy = (window.xy - viewport.xy) / viewport.zw * 2 - 1;
-        Vec4d h = *self * (Vec4d){ xy, window.z, 1 };
-
-        return h.xyz / h.w;
-    }
-
-    /**
-     * The point a window position and depth come from, this matrix being the inverse of a view-projection with depth
-     * -1 to 1, OpenGL's: what `project_gl` undoes.
-     *
-     * Parameters:
-     * - `window`: the window x and y, in the viewport's pixels, and the depth from 0 to 1.
-     * - `viewport`: the viewport's x, y, width and height.
-     *
-     * Returns:
-     * - `Vec3d`: the point, in the coordinates the view-projection takes.
-     *
-     * Cost:
-     * Three multiply-adds and a division, a matrix-vector product and a division of each lane.
-     */
-    inline Vec3d unproject_gl(Vec3d window, Vec4d viewport) const {
-        Vec2d xy = (window.xy - viewport.xy) / viewport.zw * 2 - 1;
-        Vec4d h = *self * (Vec4d){ xy, window.z * 2 - 1, 1 };
-
-        return h.xyz / h.w;
     }
 
     /**
@@ -3440,46 +2299,49 @@ impl Mat4d {
 }
 
 /**
- * A rotation as a unit quaternion of doubles: (x, y, z, w) in one `Vec4d`, the vector part in x, y and z and the real
- * part in w, as glam's `DQuat` stores it. The zero value is not a rotation; `Quatd::identity()` is the rotation by
- * nothing. `a * b` rotates by `b`, then by `a`.
+ * A rotation as a unit quaternion of `float` or `double` elements: (x, y, z, w) in one `T<4>`, the vector part in x, y
+ * and z and the real part in w, as glam, cglm and DirectXMath store it, and glam's `DQuat` in `double`. The zero value
+ * is not a rotation; `Quatf::identity()` is the rotation by nothing. `a * b` rotates by `b`, then by `a`.
  */
-struct Quatd {
-    Vec4d v;    // (x, y, z, w); public, so a quaternion uploads or swizzles as its vector
+struct Quat<T: ops::Float> {
+    T<4> v;    // (x, y, z, w); public, so a quaternion uploads or swizzles as its vector
 }
 
-impl Quatd {
+typedef Quat<float> Quatf;     // the quaternion of floats, in one Vec4f
+typedef Quat<double> Quatd;    // the quaternion of doubles, in one Vec4d
+
+impl<T: ops::Float> Quat<T> {
     /**
      * The rotation by nothing.
      *
      * Returns:
-     * - `Quatd`: (0, 0, 0, 1).
+     * - `Self`: (0, 0, 0, 1).
      *
      * Cost:
      * A constant.
      */
-    static inline Quatd identity() {
-        return (Quatd){ (Vec4d){ 0, 0, 0, 1 } };
+    static inline Self identity() {
+        return (Self){ (T<4>){ 0, 0, 0, 1 } };
     }
 
     /**
-     * The rotation about a unit axis, right-handed, as `Mat4d::rotation` turns.
+     * The rotation about a unit axis, right-handed, as `Mat4f::rotation` and `Mat4d::rotation` turn.
      *
      * Parameters:
      * - `axis`: the axis, of length 1; debug builds assert that its squared length is within 2e-4 of 1.
      * - `angle`: the angle in radians.
      *
      * Returns:
-     * - `Quatd`: `(axis sin(angle / 2), cos(angle / 2))`.
+     * - `Self`: `(axis sin(angle / 2), cos(angle / 2))`.
      *
      * Cost:
-     * One sine and cosine evaluation, as `Vector<double>`'s `sincos`, and a multiply.
+     * One sine and cosine evaluation of two lanes, as `T<2>`'s `sincos`, and a multiply.
      */
-    static inline Quatd from_axis_angle(Vec3d axis, double angle) {
-        assert(__builtin_elementwise_abs(axis.dot(axis) - 1) <= UNIT_TOLERANCE);
-        Vec4d s, Vec4d c = _sincos_d((Vec4d){ 0.5 * angle });
+    static inline Self from_axis_angle(T<3> axis, T angle) {
+        assert((double)__builtin_elementwise_abs(axis.dot(axis) - 1) <= UNIT_TOLERANCE);
+        T<2> s, T<2> c = ((T<2>){ 0.5 * angle }).sincos();
 
-        return (Quatd){ (Vec4d){ axis * s.x, c.x } };
+        return (Self){ (T<4>){ axis * s.x, c.x } };
     }
 
     /**
@@ -3490,63 +2352,63 @@ impl Quatd {
      * - `point`: the point to rotate.
      *
      * Returns:
-     * - `Vec3d`: the rotated point; for a quaternion that is not of length 1, a point that means nothing.
+     * - `T<3>`: the rotated point; for a quaternion that is not of length 1, a point that means nothing.
      *
      * Cost:
      * Two cross products, two multiplies and two adds.
      */
-    inline Vec3d rotate(Vec3d point) const {
-        // Vec3d's cross twice, the first product left in lanes (z, x, y), which saves a shuffle; -1 is an unread lane.
-        Vec4d u = self.v;
-        Vec4d p = (Vec4d)point;
-        Vec4d u1 = __builtin_shufflevector(u, u, 1, 2, 0, -1);
-        Vec4d u2 = __builtin_shufflevector(u, u, 2, 0, 1, -1);
-        Vec4d t = 2.0 * (u * __builtin_shufflevector(p, p, 1, 2, 0, -1) - u1 * p);    // 2 u × point
-        Vec4d t1 = __builtin_shufflevector(t, t, 1, 2, 0, -1);
-        Vec4d t2 = __builtin_shufflevector(t, t, 2, 0, 1, -1);
+    inline T<3> rotate(T<3> point) const {
+        // T<3>'s cross twice, the first product left in lanes (z, x, y), which saves a shuffle; -1 is an unread lane.
+        T<4> u = self.v;
+        T<4> p = (T<4>)point;
+        T<4> u1 = __builtin_shufflevector(u, u, 1, 2, 0, -1);
+        T<4> u2 = __builtin_shufflevector(u, u, 2, 0, 1, -1);
+        T<4> t = 2.0 * (u * __builtin_shufflevector(p, p, 1, 2, 0, -1) - u1 * p);    // 2 u × point
+        T<4> t1 = __builtin_shufflevector(t, t, 1, 2, 0, -1);
+        T<4> t2 = __builtin_shufflevector(t, t, 2, 0, 1, -1);
 
-        return (Vec3d)(p + u.w * t1 + (u1 * t - u2 * t2));
+        return (T<3>)(p + u.w * t1 + (u1 * t - u2 * t2));
     }
 
     /**
      * The conjugate: the vector part negated, the inverse of a unit quaternion.
      *
      * Returns:
-     * - `Quatd`: `(-x, -y, -z, w)`.
+     * - `Self`: `(-x, -y, -z, w)`.
      *
      * Cost:
      * One XOR.
      */
-    inline Quatd conjugate() const {
-        Vec4i64 sign = { SIGN_BIT_D, SIGN_BIT_D, SIGN_BIT_D, 0 };    // the sign bits of the vector part
-
-        return (Quatd){ (Vec4d)((Vec4i64)self.v ^ sign) };
+    inline Self conjugate() const {
+        // No copy of this body is made: `float` and `double` each hide it with their own form below. It states
+        // what the function computes.
+        return (Self){ (T<4>){ -self.v.xyz, self.v.w } };
     }
 
     /**
      * The inverse, of any quaternion but zero: the conjugate over the squared length.
      *
      * Returns:
-     * - `Quatd`: the inverse; NaNs for the zero quaternion.
+     * - `Self`: the inverse; NaNs for the zero quaternion.
      *
      * Cost:
      * A dot product, an XOR and a division of each lane.
      */
-    inline Quatd inverse() const {
-        return (Quatd){ self.conjugate().v / self.dot(*self) };
+    inline Self inverse() const {
+        return (Self){ self.conjugate().v / self.dot(*self) };
     }
 
     /**
      * The quaternion of length 1 in this one's direction, which a long chain of products drifts from.
      *
      * Returns:
-     * - `Quatd`: this quaternion over its length; NaNs for the zero quaternion.
+     * - `Self`: this quaternion over its length; NaNs for the zero quaternion.
      *
      * Cost:
      * A dot product, a square root and a division of each lane.
      */
-    inline Quatd normalize() const {
-        return (Quatd){ self.v.normalize() };
+    inline Self normalize() const {
+        return (Self){ self.v.normalize() };
     }
 
     /**
@@ -3556,12 +2418,12 @@ impl Quatd {
      * - `other`: the other quaternion.
      *
      * Returns:
-     * - `double`: the sum of the lanes' products.
+     * - `T`: the sum of the lanes' products.
      *
      * Cost:
      * Four multiplies and three adds.
      */
-    inline double dot(Quatd other) const {
+    inline T dot(Self other) const {
         return self.v.dot(other.v);
     }
 
@@ -3574,32 +2436,223 @@ impl Quatd {
      * - `t`: the weight of `other`, from 0 to 1.
      *
      * Returns:
-     * - `Quatd`: the interpolated unit quaternion.
+     * - `Self`: the interpolated unit quaternion.
      *
      * Cost:
      * Two dot products, a square root and about four vector operations.
      */
-    inline Quatd nlerp(Quatd other, double t) const {
-        Vec4d b = other.v;
+    inline Self nlerp(Self other, T t) const {
+        T<4> b = other.v;
 
         if (self.dot(other) < 0) {
             b = -b;
         }
 
-        return (Quatd){ self.v.lerp(b, t).normalize() };
+        return (Self){ self.v.lerp(b, t).normalize() };
     }
 
     /**
-     * Spherical linear interpolation on the short path: the rotation a fraction of the way, at a constant angular rate;
-     * the largest difference found from a `long double` slerp on the same path is 5.6e-16. Below an angle of about 1e-6
-     * radians it is `nlerp`, which agrees to `double` precision there.
+     * Spherical linear interpolation on the short path: the rotation a fraction of the way, at a constant angular rate.
+     * In `float`, the largest difference found from a `double` slerp on the same path is 2.9e-7, and below an angle of
+     * about 0.06° it is `nlerp`, which agrees to `float` precision there. `Quatd` has a form of its own.
      *
      * Parameters:
      * - `other`: the rotation at `t` 1, negated first when that path is shorter.
      * - `t`: the weight of `other`, from 0 to 1.
      *
      * Returns:
-     * - `Quatd`: the interpolated quaternion, of length 1 for unit inputs.
+     * - `Self`: the interpolated quaternion, of length 1 for unit inputs.
+     *
+     * Cost:
+     * A dot product, a degree-7 arc cosine and a square root of two lanes in `double`, one two-lane sine evaluation
+     * and two multiply-adds of `T<4>`.
+     */
+    inline Self slerp(Self other, T t) const {
+        T<4> b = other.v;
+        T c = self.dot(other);
+
+        if (c < 0) {
+            b = -b;
+            c = -c;
+        }
+
+        // (1 - c)(1 + c) is sin² of the angle, without the cancellation of 1 - c²; past the threshold the angle is
+        // too small to divide by its sine.
+        T sin2 = (1 - c) * (1 + c);
+
+        if (sin2 < (T)SLERP_NEAR_F * (T)SLERP_NEAR_F) {
+            return self.nlerp(other, t);
+        }
+
+        // acos(c) = sqrt(1 - c) P7(c), Abramowitz and Stegun 4.4.46 (DirectXMath's XMScalarACos), in double; c is in
+        // [0, 1) here, so it needs no clamp and no branch for a negative c.
+        // The vector conversion writes its whole register, where a scalar one keeps the upper lane and so, in a loop,
+        // can wait for the last call's result.
+        Vec2d x = __builtin_convertvector((T<2>){ c, c }, Vec2d);
+        Vec2d x2 = x * x;
+        Vec2d roots = __builtin_elementwise_sqrt((1 - x) * (Vec2d){ 1, 1 + x.x });
+
+        // P7's halves: the terms from c⁴ in lane 0, and those below in lane 1.
+        Vec2d halves = ((Vec2d){ -0.0012624911, -0.0501743046 } * x + (Vec2d){ 0.0066700901, 0.0889789874 }) * x2 +
+                       ((Vec2d){ -0.0170881256, -0.2145988016 } * x + (Vec2d){ 0.0308918810, 1.5707963050 });
+
+        double p = halves.x * (x2.x * x2.x) + halves.y;
+
+        T angle = (T)(p * roots.x);
+        T inv = (T)(1 / roots.y);    // 1 / sin(angle)
+        T<2> s, _ = ((T<2>){ (1 - t) * angle, t * angle }).sincos();
+
+        return (Self){ self.v * (s.x * inv) + b * (s.y * inv) };
+    }
+
+    /**
+     * Spherical linear interpolation on the short path, estimated by David Eberly's polynomial with no trigonometry,
+     * for under half of `slerp`'s time in `float` and about a quarter in `double`; the largest difference found from
+     * `slerp` is 2.9e-5, the polynomial's error. `nlerp` is cheaper still where a constant angular rate does not
+     * matter.
+     *
+     * Parameters:
+     * - `other`: the rotation at `t` 1, negated first when that path is shorter.
+     * - `t`: the weight of `other`, from 0 to 1.
+     *
+     * Returns:
+     * - `Self`: the interpolated quaternion, of length 1 within the estimate's error.
+     *
+     * Cost:
+     * A dot product, eight multiply-add steps on two lanes and two vector multiply-adds.
+     *
+     * See: David Eberly, "A Fast and Accurate Estimate for SLERP".
+     */
+    inline Self slerp_fast(Self other, T t) const {
+        T<4> b = other.v;
+        T x = self.dot(other);
+
+        if (x < 0) {
+            b = -b;
+            x = -x;
+        }
+
+        // The weights of self and other: t (1 + b_1 (1 + b_2 (… (1 + b_8)))), b_i = (u_i t² - v_i)(x - 1), at
+        // 1 - t and t in two lanes.
+        T<2> weights = { 1 - t, t };
+        T<2> squares = weights * weights;
+        T<2> c = { 1, 1 };
+
+        for (int i = 7; i >= 0; i--) {
+            c = 1 + ((T)EBERLY_U_F[i] * squares - (T)EBERLY_V_F[i]) * (x - 1) * c;
+        }
+
+        c = weights * c;
+
+        return (Self){ self.v * c.x + b * c.y };
+    }
+
+    /**
+     * The rotation matrix of this unit quaternion.
+     *
+     * Returns:
+     * - `T<3,3>`: the rotation, as `rotate` turns points.
+     *
+     * Cost:
+     * `to_mat4`'s, less its fourth column.
+     */
+    inline T<3,3> to_mat3() const {
+        T<4,4> m = self.to_mat4();
+
+        return (T<3,3>){ (T<3>)m[0], (T<3>)m[1], (T<3>)m[2] };
+    }
+
+    /**
+     * The rotation matrix of this unit quaternion, with the last row and column of the identity.
+     *
+     * Returns:
+     * - `T<4,4>`: the rotation, as `rotate` turns points.
+     *
+     * Cost:
+     * Four products, four adds or subtractions and 11 shuffles or swizzles.
+     */
+    inline T<4,4> to_mat4() const {
+        // DirectXMath's XMMatrixRotationQuaternion: the diagonal from two shuffles of q · 2q, the off-diagonal terms
+        // as sums and differences of two swizzle products, and five shuffles placing them.
+        T<4> q = self.v;
+        T<4> q2 = q * (T<4>){ 2, 2, 2, 0 };    // the 0 is the diagonal's lane 3; nothing else reads it
+        T<4> sq = q * q2;
+        T<4> diag = (T<4>){ 1, 1, 1, 0 } - sq.yxxw - sq.zzyw;    // 1 - 2yy - 2zz, 1 - 2xx - 2zz, 1 - 2xx - 2yy, 0
+        T<4> v0 = q.xxyw * q2.zyzw;
+        T<4> v1 = q.wwww * q2.yzxw;
+        T<4> sum = v0 + v1;     // 2xz + 2wy, 2xy + 2wz, 2yz + 2wx, …
+        T<4> diff = v0 - v1;    // 2xz - 2wy, 2xy - 2wz, 2yz - 2wx, …
+        T<4> p = __builtin_shufflevector(sum, diff, 1, 2, 4, 5);
+        T<4> u = __builtin_shufflevector(sum, diff, 0, 6, 0, 6);
+        T<4> c0 = __builtin_shufflevector(diag, p, 0, 4, 6, 3);
+        T<4> c1 = __builtin_shufflevector(diag, p, 7, 1, 5, 3);
+        T<4> c2 = __builtin_shufflevector(u, diag, 0, 1, 6, 7);
+
+        return (T<4,4>){ c0, c1, c2, { 0, 0, 0, 1 } };
+    }
+}
+
+impl Quatf {
+    /**
+     * The `float` form of `conjugate`: the sign bits of the vector part flipped.
+     *
+     * Returns:
+     * - `Quatf`: as in the generic `conjugate`.
+     *
+     * Cost:
+     * One XOR.
+     */
+    inline Quatf conjugate() const {
+        Vec4i sign = { INT32_MIN, INT32_MIN, INT32_MIN, 0 };    // the sign bits of the vector part
+
+        return (Quatf){ (Vec4f)((Vec4i)self.v ^ sign) };
+    }
+
+    /**
+     * Rotates every vector of an array, by way of the matrix: `self.to_mat3().transform_all(points, out)`. The last
+     * bits differ from `rotate`'s; each lane is within 5e-7 times the vector's length of the result without rounding,
+     * for a length of 1e-37 or more. For fewer than three vectors, a loop over `rotate` can be faster.
+     *
+     * Parameters:
+     * - `points`: the vectors; may be empty.
+     * - `out`: where the results go: at least as long as `points`, or the call aborts, in every build. Either the same
+     *   elements as `points`, to work in place, or none of them. Elements past `points.len` keep their values.
+     *
+     * Cost:
+     * O(n) in `points.len`: a `to_mat3`, then what `Mat3f`'s `transform_all` costs.
+     */
+    inline void rotate_all(Slice<const Vec3f> points, Slice<Vec3f> out) const {
+        self.to_mat3().transform_all(points, out);
+    }
+}
+
+impl Quatd {
+    /**
+     * The `double` form of `conjugate`: the sign bits of the vector part flipped.
+     *
+     * Returns:
+     * - `Quatd`: as in the generic `conjugate`.
+     *
+     * Cost:
+     * One XOR.
+     */
+    inline Quatd conjugate() const {
+        Vec4i64 sign = { SIGN_BIT_D, SIGN_BIT_D, SIGN_BIT_D, 0 };    // the sign bits of the vector part
+
+        return (Quatd){ (Vec4d)((Vec4i64)self.v ^ sign) };
+    }
+
+    /**
+     * The `double` form of `slerp`: C's `acos` for the angle, and `nlerp` below an angle of about 1e-6 radians, where
+     * it agrees to `double` precision; the largest difference found from a `long double` slerp on the same path is
+     * 5.6e-16.
+     *
+     * Parameters:
+     * - `other`: as in the generic `slerp`.
+     * - `t`: as in the generic `slerp`.
+     *
+     * Returns:
+     * - `Quatd`: as in the generic `slerp`.
      *
      * Cost:
      * A dot product, C's `acos`, whose cost the C library decides, a square root and a division, one sine evaluation
@@ -3630,21 +2683,17 @@ impl Quatd {
     }
 
     /**
-     * Spherical linear interpolation on the short path, estimated by David Eberly's polynomial with no trigonometry,
-     * for about a quarter of `slerp`'s time; the largest difference found from `slerp` is 2.9e-5, the polynomial's
-     * error, as `Quatf`'s. `nlerp` is cheaper still where a constant angular rate does not matter.
+     * The `double` form of `slerp_fast`: Eberly's coefficients in `double`.
      *
      * Parameters:
-     * - `other`: the rotation at `t` 1, negated first when that path is shorter.
-     * - `t`: the weight of `other`, from 0 to 1.
+     * - `other`: as in the generic `slerp_fast`.
+     * - `t`: as in the generic `slerp_fast`.
      *
      * Returns:
-     * - `Quatd`: the interpolated quaternion, of length 1 within the estimate's error.
+     * - `Quatd`: as in the generic `slerp_fast`.
      *
      * Cost:
      * A dot product, eight multiply-add steps on two lanes and two vector multiply-adds.
-     *
-     * See: David Eberly, "A Fast and Accurate Estimate for SLERP".
      */
     inline Quatd slerp_fast(Quatd other, double t) const {
         Vec4d b = other.v;
@@ -3671,50 +2720,6 @@ impl Quatd {
     }
 
     /**
-     * The rotation matrix of this unit quaternion.
-     *
-     * Returns:
-     * - `Mat3d`: the rotation, as `rotate` turns points.
-     *
-     * Cost:
-     * `to_mat4`'s, less its fourth column.
-     */
-    inline Mat3d to_mat3() const {
-        Mat4d m = self.to_mat4();
-
-        return (Mat3d){ (Vec3d)m[0], (Vec3d)m[1], (Vec3d)m[2] };
-    }
-
-    /**
-     * The rotation matrix of this unit quaternion, with the last row and column of the identity.
-     *
-     * Returns:
-     * - `Mat4d`: the rotation, as `rotate` turns points.
-     *
-     * Cost:
-     * Four products, four adds or subtractions and 11 shuffles or swizzles.
-     */
-    inline Mat4d to_mat4() const {
-        // DirectXMath's XMMatrixRotationQuaternion: the diagonal from two shuffles of q · 2q, the off-diagonal terms
-        // as sums and differences of two swizzle products, and five shuffles placing them.
-        Vec4d q = self.v;
-        Vec4d q2 = q * (Vec4d){ 2, 2, 2, 0 };    // the 0 is the diagonal's lane 3; nothing else reads it
-        Vec4d sq = q * q2;
-        Vec4d diag = (Vec4d){ 1, 1, 1, 0 } - sq.yxxw - sq.zzyw;    // 1 - 2yy - 2zz, 1 - 2xx - 2zz, 1 - 2xx - 2yy, 0
-        Vec4d v0 = q.xxyw * q2.zyzw;
-        Vec4d v1 = q.wwww * q2.yzxw;
-        Vec4d sum = v0 + v1;     // 2xz + 2wy, 2xy + 2wz, 2yz + 2wx, …
-        Vec4d diff = v0 - v1;    // 2xz - 2wy, 2xy - 2wz, 2yz - 2wx, …
-        Vec4d p = __builtin_shufflevector(sum, diff, 1, 2, 4, 5);
-        Vec4d u = __builtin_shufflevector(sum, diff, 0, 6, 0, 6);
-        Vec4d c0 = __builtin_shufflevector(diag, p, 0, 4, 6, 3);
-        Vec4d c1 = __builtin_shufflevector(diag, p, 7, 1, 5, 3);
-        Vec4d c2 = __builtin_shufflevector(u, diag, 0, 1, 6, 7);
-
-        return (Mat4d){ c0, c1, c2, { 0, 0, 0, 1 } };
-    }
-
-    /**
      * Rotates every vector of an array, by way of the matrix: `self.to_mat3().transform_all(points, out)`. The last
      * bits differ from `rotate`'s; each lane is within 9e-16 times the vector's length of the result without rounding,
      * for a length of 1e-306 or more. For fewer than five vectors, a loop over `rotate` can be faster.
@@ -3729,6 +2734,44 @@ impl Quatd {
      */
     inline void rotate_all(Slice<const Vec3d> points, Slice<Vec3d> out) const {
         self.to_mat3().transform_all(points, out);
+    }
+}
+
+impl<T: ops::Float> ops::Mul for Quat<T> {
+    /**
+     * The Hamilton product: `self * other` rotates by `other`, then by `self`.
+     *
+     * Cost:
+     * Four swizzle products and three adds or subtractions.
+     */
+    inline Self mul(const Self *other) const {
+        // No copy of this body is made: `Quatf` and `Quatd` each implement `ops::Mul` with their own form below. It
+        // states what the function computes: the lanes of a.w b + (a.xyz × b.xyz, …) as four swizzle products, lane
+        // w's middle sum negated.
+        T<4> a = self.v;
+        T<4> b = other.v;
+        T<4> middle = a.xyzx * b.wwwx + a.yzxy * b.zxyy;
+
+        return (Self){ a.wwww * b + middle * (T<4>){ 1, 1, 1, -1 } - a.zxyz * b.yzxz };
+    }
+}
+
+impl ops::Mul for Quatf {
+    /**
+     * The Hamilton product: `self * other` rotates by `other`, then by `self`.
+     *
+     * Cost:
+     * Four swizzle products, three adds or subtractions and an XOR.
+     */
+    inline Quatf mul(const Quatf *other) const {
+        // The lanes of a.w b + (a.xyz × b.xyz, …) written as four swizzle products; lane w's middle sum is negated by
+        // its sign bit, as glam and DirectXMath do.
+        Vec4f a = self.v;
+        Vec4f b = other.v;
+        Vec4i sign = { 0, 0, 0, INT32_MIN };    // the sign bit of lane w
+        Vec4f middle = a.xyzx * b.wwwx + a.yzxy * b.zxyy;
+
+        return (Quatf){ a.wwww * b + (Vec4f)((Vec4i)middle ^ sign) - a.zxyz * b.yzxz };
     }
 }
 

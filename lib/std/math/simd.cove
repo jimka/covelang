@@ -3,9 +3,9 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 /**
- * std::math's machinery whose fastest form differs by architecture: `inverse4f` and `inverse4d`, the 4×4 inverses,
- * and `rsqrtf` and `rsqrtd`, the reciprocal square roots behind `normalize_fast`. On a target without a file of its
- * own, it is `std::math::simd::portable`, passed on whole.
+ * std::math's machinery whose fastest form differs by architecture: `inverse4`, the 4×4 inverse of either element
+ * type, and `inverse4f`, its `float` form, and `rsqrtf` and `rsqrtd`, the reciprocal square roots behind
+ * `normalize_fast`. On a target without a file of its own, it is `std::math::simd::portable`, passed on whole.
  *
  * Example:
  * ```cove

@@ -509,3 +509,69 @@ Before `the_4x4_inverse_undoes_the_matrix`:
 [^trait-bound]: The traits' declarations do not need the bound: no trait function names `T<N>`. The bound states the traits' contract in the type system, and was the first attempt's choice, which the user accepted for now (2026-12-21). Its cost is one bound more in a generic that names `math::Matrix<T>` and uses `T` (one line of `math_test` and `Matrix`'s doc example).
 
 [^simd]: Without the generic inverse, `Matrix`'s `inverse` on `T<4,4>` would need a reference body that is a whole 4×4 inverse, never compiled or run. The portable twins differ only in their types and doc comments, so one generic body serves both, and `Mat4d`'s inverse runs the generic copy, which is today's `inverse4d` code. Keeping `inverse4f` as a wrapper lets `math.cove` name one function on every target while AArch64 keeps its NEON form.
+
+---
+
+## Implementation Notes
+
+### Start point and drift
+
+- The branch starts at aff6b7bf, `feature/family-impls`' tip 422f6225 plus this plan's commit. 422f6225 differs from
+  the plan's 1d5cedf3 only in `editors/vscode/index.js`'s `alias` line, which plan 3's code commit now holds, so step
+  1's grep found it and nothing changed there; `lib/` is the same at both, so step 2's "before" used 1d5cedf3 as the
+  plan says. No other drift: the first attempt's lib and guide diff applied with no conflict, `math.cove` 2,789 lines.
+- `cove fmt` takes no target file by name (`simd.x86_64.cove` "is not a valid module name segment"), so step 7 ran it
+  on the other changed files, and `cove fmt --check --libraries` in a copy of `tests/std`, which reads every target
+  file of the host, printed nothing.
+
+### Test first
+
+- The plan's order applies the lib diff (step 3) before the tests (step 6). The tests' expectations come from the
+  plan's cases, not from output: the generic helpers name `math::Quat<T>`, which the start point's `lib/` lacks, and
+  `tests/diagnostics/math_trait_bound` gives no diagnostic at all against the start point's `lib/` (`COVE_HOME`), so
+  both fail there and pass here.
+
+### Equivalence (step 8)
+
+The probe gives 242 wrappers. At the default flags and for AArch64, 22 whole-array wrappers differ only in the line
+number of their abort call, and nothing else differs. At `-march=x86-64-v3` the same 22, and `probe_Mat4d_rotation`,
+with the same line count, one `vblendpd` replaced by a `vmovq` and registers renamed: case 2's accepted difference
+(user decision 2026-12-21). No benchmark was needed.
+
+### Size
+
+`lib/std/math.cove` from 3,754 to 2,797 lines (budget at most 2,850; the 8 lines over the first attempt's 2,789 are
+the loop of `T<4>`'s reference `sincos`); `simd/portable.cove` from 290 to 197 (at most 205); `simd.cove` 3,
+`simd.x86_64.cove` 2 and `simd.aarch64.cove` 4 changed lines (at most 4 each); `src/` and `tools/` unchanged;
+`editors/vscode/index.js` unchanged on this branch; `tests/` adds 78 lines (at most 100). `math.cove` has 31 impl
+heads; the `double` trait impls left are the hiding impls of `Vec2d`, `Vec3d`, `Vec4d`, `Mat3d` and `Mat4d`.
+
+### Checks run
+
+Each heavy one under the shared lock, no `make test`: `cove test --filter math` in a copy of `tests/std`, 134 passed in
+debug, 132 passed and 2 skipped in `--release` (case 1); `tests/diagnostics/math_trait_bound` alone prints exactly
+`expected.txt` (case 8); `test_vscode.sh` and `test_api_docs.sh`, each with `bash -e` in a fresh fixture copy, release
+`COVE` and simdutf's `pkgconfig`, pass; `gen_api.py --check` passes after `make PROFILE=release api-docs`; the
+`api/examples` build with `-Werror` and `STRICT_C` passes; the `orbit.cove` block builds with `-Werror` and `STRICT_C`
+and runs; `make docs` builds strict; `tools/style_check.py` finds nothing. Manual: case 9's file passes `cove check`
+with no diagnostic; case 10's `cove query def` answers `double<3>::Vector::normalize_fast` in
+`impl Vector<double> for Vec3d` and `struct Quat<double>::slerp` in `impl Quatd`.
+
+### Questions decided as recommended
+
+- Pending user review: keep the first attempt's branch `feature/std-math-one-body` until this plan is done, or remove
+  it now — chose to keep it, because this plan applies its lib diff and its notes hold the `Mat4d::rotation` figures;
+  removing it is the coordinator's call (Non-Goals).
+- Pending user review: keep the bound `ops::Float` on `trait Vector<T>` and `trait Matrix<T>`, or leave the traits
+  unbounded — chose to keep it, because it states the traits' contract in the type system and the user accepted it for
+  now (2026-12-21); its cost is one bound more in a generic that names `math::Matrix<T>` and uses `T`.
+
+### Audit
+
+- Round 1 found one blocking item: `docs/std/math.md` still taught `<V: math::Vector<T>, T>` and
+  `<M: math::Matrix<T>, T>`, which the bound `ops::Float` on both traits now rejects (the plan's Documentation Impact
+  did not list those lines). Invariant restored: every generic form the documents give for std's traits bounds a `T`
+  the traits name by `ops::Float`. The places that write it are the guide's two sentences, now
+  `T: ops::Float` with one sentence saying why, `Matrix`'s doc example (`lib/std/math.cove`) and `math_test`'s
+  `determinant_of`, which already had it; the spec's and the rationale's unbounded forms name the spec's own
+  `trait Matrix<T>`, not std's, so they stay.

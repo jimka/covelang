@@ -5,7 +5,7 @@
 /**
  * On AArch64, `std::math::simd` inverts a 4×4 float matrix in cglm's Neon order, which needs no lane moves, takes its
  * reciprocal square roots from Neon's `frsqrte` estimate refined by Newton–Raphson steps, and passes on the portable
- * `double` inverse.
+ * `inverse4`, which a `double` matrix takes.
  *
  * See: [std::math](https://covelang.org/std/math/), [std::math::simd](https://covelang.org/api/std/math/simd/).
  */
@@ -36,13 +36,13 @@
 // (3 - a b) / 2; each about doubles the correct bits of y: frsqrte gives 8, so two steps serve float's 24 and three
 // double's 53. double's last step is written y + y (0.5 - 0.5 x y²), which adds a small correction to y: within 1.1
 // ulp, where a third frsqrts step gave 1.94 over 4,000,000 inputs.
-import std::math::simd::portable { inverse4d };
+import std::math::simd::portable { inverse4 };
 import std::types::vector { Vec4f, Vec4d };
 import std::types::matrix { Mat4f, Mat4d };
 import c "arm_neon.h";
 
-// Importers get the vector and matrix types of the API and the portable double inverse, as on every target.
-export { Vec4f, Vec4d, Mat4f, Mat4d, inverse4d };
+// Importers get the vector and matrix types of the API and the portable generic inverse, as on every target.
+export { Vec4f, Vec4d, Mat4f, Mat4d, inverse4 };
 
 /**
  * The pairwise sums of a vector's lanes, repeated: Neon's `vpaddq_f32(v, v)`.

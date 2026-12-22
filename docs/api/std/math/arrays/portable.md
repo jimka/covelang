@@ -171,7 +171,7 @@ O(n) in `n`: per vector, three shuffles, three multiplies and two adds of four l
 inline void affine_f(const Vec4f *translations, const Vec4f *rotations, const Vec4f *factors, Mat4f *out, size_t n)
 ```
 
-Builds `n` matrices that scale, then rotate, then translate. Each has the bits of [`Mat4f::affine`](../../math.md#Mat4f.affine), whatever its place
+Builds `n` matrices that scale, then rotate, then translate. Each has the bits of [`Mat4f::affine`](../../math.md#T-4-4-.affine), whatever its place
 and the instructions this is compiled for.
 
 Parameters:
@@ -194,7 +194,7 @@ as much as two.
 inline void affine_d(const Vec4d *translations, const Vec4d *rotations, const Vec4d *factors, Mat4d *out, size_t n)
 ```
 
-Builds `n` matrices that scale, then rotate, then translate, with the bits of [`Mat4d::affine`](../../math.md#Mat4d.affine).
+Builds `n` matrices that scale, then rotate, then translate, with the bits of [`Mat4d::affine`](../../math.md#T-4-4-.affine).
 
 Parameters:
 
@@ -205,6 +205,6 @@ Parameters:
 - `n`: as in [`affine_f`](#affine_f).
 
 Cost:  
-O(n) in `n`: what [`Mat4d::affine`](../../math.md#Mat4d.affine) costs, each.
+O(n) in `n`: what [`Mat4d::affine`](../../math.md#T-4-4-.affine) costs, each.
 
 [lib/std/math/arrays/portable.cove:457](https://github.com/jimka/covelang/blob/main/lib/std/math/arrays/portable.cove#L457)
