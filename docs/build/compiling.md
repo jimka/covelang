@@ -109,11 +109,12 @@ those packages do not hold. QEMU's timings say nothing about real hardware, so t
 An emulated test runs several times slower than a native one, so a long test may need more than `cove test`'s default
 of 10 seconds: `--timeout 60` gives each 60.
 
-The repository's `make test` runs std's tests this way, for AArch64 in debug, in release with asserts and with
+The repository's `make test-checked` and its container image's test stage run std's tests this way, for AArch64 in debug, in release with asserts and with
 `-march=armv8-a+crc`, and for RISC-V 64 in debug and in release with asserts, leaving out the host's own architecture,
 which the native runs test, and gives each emulated test 60 seconds. Where the C compiler cannot build an empty program
 for a target, or the machine cannot run it, it prints a `SKIP` line for each of that target's runs with the first line of
-the tool's message instead.
+the tool's message instead. `make test` runs these runs, and the runs with wider instruction sets, only where `ONLY`
+names them, as in `make test ONLY='std*'`.
 
 ## The compile commands
 

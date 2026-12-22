@@ -61,6 +61,6 @@ docker build -t cove .              # cove with clang 20
 docker build --target test .        # runs tests/run.sh against the installed cove
 ```
 
-The test stage runs std's tests for the architectures other than the host's ([Instruction sets](compiling.md#instruction-sets)),
+The test stage runs every configuration of std's tests, those `make test` leaves out included. It runs std's tests for the architectures other than the host's ([Instruction sets](compiling.md#instruction-sets)),
 AArch64 and RISC-V 64 on an x86-64 host and RISC-V 64 on an Arm one, only where the host registers QEMU with
 `binfmt_misc`'s fix-binary flag, as `docker/setup-qemu-action` does in CI; elsewhere it prints a `SKIP` line for each of their runs.
