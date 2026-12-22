@@ -58,9 +58,6 @@ struct CName {
     uint8_t params = 0;
     bool variadic = false;
 
-    /** A function-like macro: the role of each argument of a call of the canonical shape; empty when not probed. */
-    std::vector<MacroRole> roles{};
-
     /** A function-like macro whose replacement is empty or one parenthesized group: never a type or a declaration. */
     bool parenthesized = false;
 

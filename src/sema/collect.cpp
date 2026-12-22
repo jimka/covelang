@@ -916,12 +916,9 @@ const CName *ModuleTypeOracle::function_macro(std::string_view module, std::stri
     return macro != nullptr && macro->function_like ? macro : nullptr;
 }
 
-std::vector<MacroRole> ModuleTypeOracle::macro_roles(const CName &macro, std::string_view name,
-                                                     const std::string &shape) const {
-    std::string canonical(macro.params + (macro.variadic ? 1 : 0), 'a');
-
-    if (shape == canonical && (!macro.roles.empty() || canonical.empty())) {
-        return macro.roles;
+std::vector<MacroRole> ModuleTypeOracle::macro_roles(std::string_view name, const std::string &shape) const {
+    if (shape.empty()) {  // a call of a macro without parameters has no piece
+        return {};
     }
 
     // A question libclang could not parse gives no roles: Cove cannot tell how the call uses its arguments.

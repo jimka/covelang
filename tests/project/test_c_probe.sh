@@ -92,3 +92,48 @@ abs_error="source/main.cove:2:12: error: 'abs' is not declared (spec 2.4)"
 rm source/stdlib.h
 [ "$(check)" == "$abs_error
 source/main.cove:2:12: note: the C compiler knows 'abs' as a function of the C library that \"stdlib.h\" declares: write 'import c \"stdlib.h\";' (spec 2.4)" ]
+
+# A question's answer does not depend on whether libclang kept a precompiled preamble of the C file's headers, which
+# needs the C directory, nor on a working directory reached through a symbolic link: with a header the project names by
+# a relative directory, the method on its struct is found and libclang's reason names the header as the C file's parse
+# does, with the C directory writable, read-only, or reached through a link (plans/implemented/cold-header-reading.md).
+cat >source/pair.h <<'C'
+#ifndef PAIR_H
+#define PAIR_H
+struct cpair { int a; int b; };
+[[maybe_unused]] static struct cpair g_pairs[2] = { { 3, 4 }, { 5, 6 } };
+#define PAIR_AT(i) (g_pairs[i])
+struct { int a; } anon_global;
+#define BADF(x) (anon_global + (x))
+#endif
+C
+cat >source/main.cove <<'COVE'
+import c "pair.h";
+
+impl struct cpair {
+    void swap() {
+        int t = self.a;
+        self.a = self.b;
+        self.b = t;
+    }
+}
+
+int main() {
+    PAIR_AT(1).swap();
+    auto b = BADF(1);
+    return g_pairs[1].a + b.q;
+}
+COVE
+index() {
+    rm -rf "$XDG_CACHE_HOME"
+    "$COVE" check --index 2>&1
+}
+written=$(index)
+[[ $written == *"(unnamed struct at source/pair.h:6:1)"* ]]
+[[ $written != *"no member named 'swap'"* ]]
+chmod a-w build/debug/c
+read_only=$(index)
+chmod u+w build/debug/c
+[ "$read_only" == "$written" ]
+ln -s "$PWD" linked
+[ "$(cd linked && index)" == "$written" ]

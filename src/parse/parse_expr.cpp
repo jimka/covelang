@@ -510,7 +510,7 @@ void Parser::parse_macro_arguments(Expr *call, const CName &macro, const std::ve
 
     // A call whose definition in effect Cove cannot tell is kept as written (CName::shape_unknown).
     bool counted = !macro.shape_unknown && (macro.variadic ? pieces.size() >= macro.params : pieces.size() == macro.params);
-    std::vector<MacroRole> roles = counted ? _oracle.macro_roles(macro, path.back().name, shape)
+    std::vector<MacroRole> roles = counted ? _oracle.macro_roles(path.back().name, shape)
                                            : std::vector<MacroRole>(pieces.size(), MacroRole{MacroRole::Other});
     call->preprocessor_split = true;
 

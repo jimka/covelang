@@ -41,12 +41,10 @@ public:
     virtual const CName *function_macro(std::string_view module, std::string_view name) const = 0;
 
     /**
-     * The role of each piece of a call of `macro`, a function_macro named `name`, whose pieces `shape` gives, `a` for
-     * one with tokens and `e` for an empty one (spec 2.4): CName::roles for the canonical shape, one piece per
-     * parameter, else libclang's answer there.
+     * The role of each piece of a call of the function_macro `name`, whose pieces `shape` gives, `a` for one with
+     * tokens and `e` for an empty one (spec 2.4): libclang's answer for a call of that shape.
      */
-    virtual std::vector<MacroRole> macro_roles(const CName &macro, std::string_view name,
-                                               const std::string &shape) const = 0;
+    virtual std::vector<MacroRole> macro_roles(std::string_view name, const std::string &shape) const = 0;
 
     /**
      * libclang's answer for a call of `name`, `module::name` when `module` is not empty, written as `text`
