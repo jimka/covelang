@@ -19,9 +19,11 @@ From the driver-process-facts plan (2026-12-02): the watched set is `cove.projec
 
 From the repo-fixes plan (2026-12-05), plan choices: the state after a run is read before the run's `waiting for changes` line and before `cove run`'s program starts, so a change made once either shows starts the next run (test_watch.sh lost runs that way under load); each run but the first is preceded by `changed: ` and the files whose state differs, sorted, joined by `, `, named as the watcher holds them, so the test checks what started each run instead of waiting to see that nothing does.
 
+From the recheck-watch-files plan (2026-12-22): the files that a question kept for the run only read, as the header note's recheck (`CReader::name_question` with a header), join `Program::preprocessed_files`, named by the question's `#include` directives, as `clang_getInclusions` leaves out every file included after a precompiled preamble; so an edit of a header only that recheck read, as one in an `-I` directory outside `source/`, starts a run.
+
 ## Known gaps
 
-- A header that no run read, or that only the header note's recheck read (`CReader::name_question`), outside `source/`, such as one added to an `-I` directory, is not seen until a run reads it: that would need the compiler's include search list on every run.
+- A header that no run read, outside `source/`, such as one added to an `-I` directory, is not seen until a run reads it: that would need the compiler's include search list on every run.
 - A file read for the first time in a run and edited during it, before its `waiting for changes` line, is seen only at its next change, as its state before the run is unknown.
 - A new file in a directory reached through a symbolic link under `source/` is not seen, as the walk of `source/` does not follow links.
 - A process the program starts is not stopped with it; a program that catches `SIGINT` outlives Ctrl+C; a `SIGTERM` sent to cove alone, not to the terminal's process group, leaves the program running.
