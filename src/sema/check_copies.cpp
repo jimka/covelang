@@ -42,11 +42,11 @@ std::string copy_spelling(TypeTable &types, const CopiedFunction &copy) {
     const Symbol &function = *copy.function;
     const std::vector<TypeParam> *head = function.impl_type_params();
     auto own = copy.args.begin() + static_cast<std::ptrdiff_t>(head != nullptr ? head->size() : 0);
-    std::string owner =
-        head != nullptr ? without_keyword(describe_type(types.tag_type(types.instance_tag(
-                              *function.impl->type, {copy.args.begin(), own})))) + "::" + function.name
-        : function.impl != nullptr ? impl_function_spelling(function)
-                                   : function.module->name + "::" + function.name;
+    const SemType *type =
+        head != nullptr ? owner_instance(types, *function.impl->type, {copy.args.begin(), own}) : nullptr;
+    std::string owner = head != nullptr            ? without_keyword(describe_type(type)) + "::" + function.name
+                        : function.impl != nullptr ? impl_function_spelling(function)
+                                                   : function.module->name + "::" + function.name;
 
     return owner + spelled_args({own, copy.args.end()});
 }

@@ -558,8 +558,10 @@ std::string cove_function_name(const Symbol &function) {
     std::string scope = function.module->name + "::";
 
     if (impl != nullptr) {
-        scope += without_keyword(impl->type->name) + arguments_text(function.impl_type_params()) + "::" +
-                 (impl->trait != nullptr ? impl->trait->name + "::" : "");
+        std::string type = function.impl_type_params() != nullptr
+                               ? describe_type(active_instances().copy_impl_type(*impl->decl))
+                               : impl->type->name;
+        scope += without_keyword(type) + "::" + (impl->trait != nullptr ? impl->trait->name + "::" : "");
     }
 
     return scope + function.name + arguments_text(function.type_params());

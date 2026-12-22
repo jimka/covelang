@@ -53,18 +53,28 @@ const Symbol *own_symbol(const ImplTable &table, const SemType *type) {
     return found == table.type_symbols.end() ? nullptr : &found->second;
 }
 
+/** The lane of the vector `type` or the element of the matrix `type`; null for any other type. */
+const SemType *lane_type(const SemType *type) {
+    return type->kind == SemKind::Vector ? type->base : type->kind == SemKind::Matrix ? type->base->base : nullptr;
+}
+
 /**
- * The symbol whose impls also apply to `type`, after its own (spec 3.4, 8.6): an instance's generic, or, for a C
- * struct a C file defines, that of the struct of its kind and name another C file only declares (C23 6.2.7); null for
- * none.
+ * The symbol whose impls also apply to `type`, after its own (spec 3.4, 8.6): an instance's generic, a `float` or
+ * `double` vector or matrix type's family, or, for a C struct a C file defines, that of the struct of its kind and
+ * name another C file only declares (C23 6.2.7); null for none. A family's own type has an unbounded lane, so no
+ * family shares with itself.
  */
 const Symbol *shared_symbol(const ImplTable &table, const SemType *type) {
     const TagInfo *tag = type->kind == SemKind::Tag ? type->tag : nullptr;
     bool c_definition = tag != nullptr && tag->def == nullptr && !tag->c_declared_only && tag->type_args.empty();
     auto declared = c_definition ? table.declared_c_structs.find(tag->name) : table.declared_c_structs.end();
+    const SemType *lane = lane_type(type);
+    auto family = lane != nullptr && is_float_or_double(lane) ? table.families.find(family_key(type))
+                                                              : table.families.end();
 
-    return tag != nullptr && !tag->type_args.empty() ? tag->sym
+    return tag != nullptr && !tag->type_args.empty()     ? tag->sym
            : declared != table.declared_c_structs.end() ? declared->second
+           : family != table.families.end()             ? &family->second.symbol
                                                         : nullptr;
 }
 
@@ -75,11 +85,15 @@ const TypeFunctions *owned(const ImplTable &table, const Symbol *owner) {
     return found != table.by_owner.end() ? &found->second : nullptr;
 }
 
-/** The entry of the shared symbol of `impl`'s type, whose functions `impl`'s may hide (spec 8.6); or null. */
+/**
+ * The entry of the generic or family of `impl`'s type, whose functions `impl`'s may hide (spec 8.6); or null. A C
+ * struct's declared twin hides nothing: C counts the two as one type.
+ */
 const TypeFunctions *shared_of(const ImplTable &table, const ImplInfo &impl) {
     const TypeFunctions *own = owned(table, impl.type);
+    bool hides = own != nullptr && own->shared != nullptr && (own->shared->is_generic() || is_family(*own->shared));
 
-    return own != nullptr ? owned(table, own->shared) : nullptr;
+    return hides ? owned(table, own->shared) : nullptr;
 }
 
 /** The function named `name` in `functions`, or null. */
@@ -89,20 +103,34 @@ Symbol *named(const std::unordered_map<std::string, Symbol *> &functions, const 
     return found != functions.end() ? found->second : nullptr;
 }
 
-/** Add to `own` the functions of `shared` that `own` does not hide (TypeFunctions). */
+/**
+ * Add to `own` the functions of `shared` that `own` does not hide (TypeFunctions): a trait entry `own` has takes the
+ * shared entry's functions it lacks. An impl of `shared` is listed when its trait entry was taken whole or one of its
+ * functions survives.
+ */
 void add_unhidden(TypeFunctions &own, const TypeFunctions &shared) {
     own.methods.insert(shared.methods.begin(), shared.methods.end());  // insert keeps a name `own` has
     own.statics.insert(shared.statics.begin(), shared.statics.end());
 
-    for (const ImplInfo *impl : shared.impls) {
-        if (impl->trait == nullptr || own.implemented(*impl->trait) == nullptr) {
-            own.impls.push_back(impl);
+    for (const TraitFunctions &trait : shared.traits) {
+        auto mine = std::ranges::find(own.traits, trait.impl->trait,
+                                      [](const TraitFunctions &entry) { return entry.impl->trait; });
+
+        if (mine == own.traits.end()) {
+            own.traits.push_back(trait);
+        } else {
+            mine->functions.insert(trait.functions.begin(), trait.functions.end());
         }
     }
 
-    for (const TraitFunctions &trait : shared.traits) {
-        if (own.implemented(*trait.impl->trait) == nullptr) {
-            own.traits.push_back(trait);
+    // After the trait entries are merged, which `whole` reads.
+    for (const ImplInfo *impl : shared.impls) {
+        bool whole = impl->trait != nullptr && own.implemented(*impl->trait)->impl == impl;
+        auto survives = [&](const Symbol *function) { return counterpart(own, *function) == function; };
+        bool gives = std::ranges::any_of(impl->defined | std::views::values, survives);
+
+        if (whole || gives) {
+            own.impls.push_back(impl);
         }
     }
 }
@@ -283,13 +311,50 @@ const TraitFunctions *replaced_trait(const ImplTable &table, const ImplInfo &imp
 }
 
 std::vector<const SemType *> impl_arguments(const ImplInfo &impl, const SemType *type) {
-    bool generic = !impl.decl->type_params.empty() && type != nullptr && type->kind == SemKind::Tag;
+    if (impl.decl->type_params.empty() || type == nullptr) {
+        return {};
+    }
 
-    return generic ? type->tag->type_args : std::vector<const SemType *>{};
+    const SemType *lane = lane_type(type);
+
+    return type->kind == SemKind::Tag ? type->tag->type_args
+           : lane != nullptr          ? std::vector{lane}
+                                      : std::vector<const SemType *>{};
 }
 
 const SemType *owner_type(TypeTable &types, const Symbol &owner) {
     return owner.type != nullptr ? owner.type : types.tag_type(types.tag_for_symbol(owner));
+}
+
+std::string family_key(const SemType *type) {
+    std::string rows = type->kind == SemKind::Matrix ? "x" + std::to_string(type->base->lanes) : "";
+
+    return "x" + std::to_string(type->lanes) + rows;
+}
+
+bool is_family(const Symbol &owner) {
+    const SemType *lane = owner.type != nullptr ? lane_type(owner.type) : nullptr;
+
+    return lane != nullptr && lane->kind == SemKind::Param;
+}
+
+const SemType *owner_instance(TypeTable &types, const Symbol &owner, const std::vector<const SemType *> &args) {
+    if (args.empty() || (owner.type != nullptr && !is_family(owner))) {
+        return owner_type(types, owner);
+    }
+
+    return is_family(owner) ? types.substitute(owner.type, {{lane_type(owner.type)->param, args[0]}})
+                            : types.tag_type(types.instance_tag(owner, args));
+}
+
+const SemType *impl_type(TypeTable &types, const ImplDecl &impl) {
+    std::vector<const SemType *> params;
+
+    for (const TypeParam &param : impl.type_params) {
+        params.push_back(types.type_param(param));
+    }
+
+    return owner_instance(types, *impl.target.sym, params);
 }
 
 CopiedFunction copied_function(const ImplTable &table, TypeTable &types, const Symbol &generic,
@@ -297,7 +362,7 @@ CopiedFunction copied_function(const ImplTable &table, TypeTable &types, const S
     const std::vector<TypeParam> *head = generic.impl_type_params();
     auto own = args.begin() + static_cast<std::ptrdiff_t>(head != nullptr ? head->size() : 0);
     const SemType *instance =
-        head != nullptr ? types.tag_type(types.instance_tag(*generic.impl->type, {args.begin(), own})) : nullptr;
+        head != nullptr ? owner_instance(types, *generic.impl->type, {args.begin(), own}) : nullptr;
     const Symbol *hider = instance != nullptr ? counterpart(functions_of(table, instance), generic) : nullptr;
 
     return hider != nullptr && hider != &generic ? CopiedFunction{hider, {own, args.end()}}

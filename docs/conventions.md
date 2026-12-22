@@ -586,6 +586,8 @@ A module that imports a C header documents the names it brings with a doc statem
 - Write one generic body over `T: ops::Float` instead of a `float` and a `double` twin, with literals as written,
   `x * 0.5`, which the `float` copy takes as `0.5f`
   ([spec 8.4](spec/8-generics.md#84-checking-generic-bodies)).
+- Write one family impl, `impl<T: ops::Float> T<3>`, instead of a `float<3>` and a `double<3>` impl, and an impl on
+  one member only for the functions that member does better ([spec 8.6](spec/8-generics.md#86-generic-impls)).
 - Check what a caller can get wrong, and do not check what cannot happen. An `assert` states a precondition that debug
   builds check.
 

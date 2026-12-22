@@ -140,6 +140,9 @@ public:
     /** `type` with the arguments of the copy or instance being printed put in. */
     const SemType *substituted(const SemType *type);
 
+    /** impl_type of `impl` with the arguments of the copy being printed put in (spec 8.6). */
+    const SemType *copy_impl_type(const ImplDecl &impl);
+
     /**
      * `type` after substitution and without its own qualifiers, as a copy spells the temporary that copies a receiver or
      * an operand (c_type_spelling), which must be modifiable; registers the instances in it.

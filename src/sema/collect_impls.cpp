@@ -2,6 +2,7 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
+#include <algorithm>
 #include <memory>
 
 #include "sema/collect_internal.h"
@@ -9,10 +10,11 @@
 #include "support/diag.h"
 
 // Declaration collection for impl blocks (spec 3): resolves each impl's struct, which may be a C struct (spec 3.7) or a
-// generic struct, for a generic impl or an impl on one instance (spec 8.6), or its built-in or pointer type (spec 3.8),
-// and trait, gives every impl function a symbol and its mangled name (spec 3.6), and checks the program-wide rules that
-// need no types: unique inherent names (spec 3.2), one impl per type per trait (spec 3.3) and the orphan rule (spec
-// 3.5). Trait conformance needs types and is checked by the type checker.
+// generic struct, for a generic impl or an impl on one instance (spec 8.6), a family of vector or matrix types (spec
+// 8.6), or its built-in or pointer type (spec 3.8), and trait, gives every impl function a symbol and its mangled name
+// (spec 3.6), and checks the program-wide rules that need no types: unique inherent names (spec 3.2), one impl per type
+// per trait (spec 3.3) and the orphan rule (spec 3.5). Trait conformance needs types and is checked by the type
+// checker.
 
 namespace cove {
 
@@ -65,6 +67,57 @@ Symbol &type_symbol(Program &program, const SemType *type, const Loc &loc) {
     }
 
     return sym;
+}
+
+/**
+ * The type a family impl's head names, `T<3>` in `impl<T: ops::Float> T<3>` (spec 8.6): the innermost type of
+ * `impl.type`, through pointers, when it is an unqualified name with a lane count that names one of the impl's type
+ * parameters; else null.
+ */
+const Type *family_head(const ImplDecl &impl) {
+    const Type *head = impl.type;
+
+    while (head != nullptr && head->kind == TypeKind::Pointer) {
+        head = head->base;
+    }
+
+    bool named = head != nullptr && head->kind == TypeKind::Named && !head->lanes.name.empty() &&
+                 head->name.segments.size() == 1;
+    bool parameter = named && std::ranges::any_of(impl.type_params, [&](const TypeParam &param) {
+        return param.name.name == head->name.segments[0].name;
+    });
+
+    return parameter ? head : nullptr;
+}
+
+/**
+ * The symbol of the family `head` names, `T<3>` or `T<4,4>`, made by the first impl on it (spec 8.6). A count it
+ * cannot read is 0, so such a family never matches a real type; the checker reports the head.
+ */
+Symbol &family_symbol(Program &program, const Type &head) {
+    static constexpr long long MAX_COUNT = 255;  // a SemType's lane count is a uint8_t
+    auto count = [](const Ident &text) {
+        return static_cast<uint8_t>(std::clamp(decimal_count(text.name), 0LL, MAX_COUNT));
+    };
+    TypeTable &types = program.types;
+    auto shaped = [&](const SemType *lane) {
+        const SemType *column = types.vector(lane, count(head.lanes));
+
+        return head.columns.name.empty() ? column : types.matrix(column, count(head.columns));
+    };
+    auto [entry, is_new] = program.impls.families.try_emplace(family_key(shaped(types.builtin(BuiltinKind::Float))));
+    Family &family = entry->second;
+
+    // The type is built from the entry's own lane, since type_param interns by the parameter's address.
+    if (is_new) {
+        family.lane.name.name = "T";
+        family.symbol.kind = SymbolKind::Tag;
+        family.symbol.type = shaped(types.type_param(family.lane));
+        family.symbol.name = describe_type(family.symbol.type);
+        family.symbol.loc = head.loc;
+    }
+
+    return family.symbol;
 }
 
 /** Report an impl head of `generic` that neither lists its type parameters in order nor names one instance (8.6). */
@@ -147,11 +200,25 @@ bool allowed_type(const SemType *type) {
 /**
  * Resolve an impl's struct (spec 3): a struct declared in a Cove module, or a C struct named by a C typedef, a Cove
  * typedef of one or `struct X` (spec 3.7); or a built-in or pointer type, written as a type name or named by a
- * typedef, whose symbol is in ImplTable::type_symbols (spec 3.8). Reports and returns null otherwise. Sets
- * `impl.head` to the module-level symbol the head's name names.
+ * typedef, whose symbol is in ImplTable::type_symbols (spec 3.8); or a family, `T<3>` (spec 8.6). Reports and returns
+ * null otherwise. Sets `impl.head` to the module-level symbol the head's name names.
  */
 Symbol *resolve_impl_struct(Program &program, const Module &module, ImplDecl &impl) {
     const NamePath &path = impl.target;
+
+    const Type *family = family_head(impl);
+
+    if (family != nullptr && (family != impl.type || family->quals != 0 || impl.type_params.size() != 1)) {
+        error(impl.loc, "an impl on a family of vector or matrix types is written 'impl<T: ops::Float> T<3>' or "
+                        "'impl<T: ops::Float> T<3,3>': one type parameter, as the unqualified lane type, and no "
+                        "pointer (spec 8.6)");
+
+        return nullptr;
+    }
+
+    if (family != nullptr) {
+        return &family_symbol(program, *family);
+    }
 
     if (impl.type != nullptr) {
         const SemType *type = impl_head_type(module, *impl.type, program.types);
@@ -317,6 +384,8 @@ std::string impl_function_c_name(const ImplInfo &info, const Decl &decl) {
 
     const SemType *own = info.type->type;
     std::string type = own != nullptr ? mangled_type(own) : info.decl->target.segments.back().name;
+    std::erase(type, '<');  // a family's `<T>_x3` is `T_x3`
+    std::erase(type, '>');
     std::string name = (info.type->is_c_struct() ? info.module->mangle_prefix + "__" + type : symbol_path(*info.type)) +
                        "__";
 
@@ -387,7 +456,7 @@ void collect_impl(Program &program, Module &module, ImplDecl &impl) {
         return;
     }
 
-    if (!type->is_generic() && (!impl.type_params.empty() || !impl.target.type_args.empty())) {
+    if (!type->is_generic() && !is_family(*type) && (!impl.type_params.empty() || !impl.target.type_args.empty())) {
         std::string what = impl.type_params.empty() ? "it takes no type arguments (spec 8.3)"
                                                     : "its impl takes no type parameters (spec 8.6)";
         error(impl.type != nullptr ? impl.loc : impl.target.loc(), "'" + type->name + "' is not generic, so " + what);

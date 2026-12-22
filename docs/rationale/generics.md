@@ -268,3 +268,55 @@ static double mix__half_way__double(double a, double b) {
 - Named constants and constant expressions becoming a `T`, as literals do: `k` with `constexpr double k = 0.1;` is a `double`, and in the `float` copy it narrows; `(T)k` says so.
 - Lane masks of `T<N>`: the mask has `int` lanes in the copy for `float` and `long` lanes in the copy for `double`, and a body cannot name a type that differs between its copies, so comparing two `T<N>` is an error, and a body compares lanes one by one.
 - `long double` satisfying `Float`: its size, precision and vector support differ by target, and no copy of std needs it.
+
+## Impls on vector and matrix families
+
+`impl<T: ops::Float> T<3>` gives its functions to `float<3>` and `double<3>`, and `impl<T: ops::Float> T<4,4>` to both 4×4 matrices. An impl on one of them, `impl double<3>`, hides the family's functions one by one, and an own trait impl may leave out the functions the family's trait impl gives it. Rules: [spec 8.6](../spec/8-generics.md#86-generic-impls).
+
+```cove
+// grid.cove
+import std::ops;
+
+impl<T: ops::Float> T<3> {
+    T dot(const Self *o) const {
+        Self p = *self * *o;
+
+        return p[0] + p[1] + p[2];
+    }
+
+    T length_squared() const { return self.dot(self); }
+}
+
+impl double<3> {
+    double dot(const Self *o) const {
+        return (*self)[0] * (*o)[0] + (*self)[1] * (*o)[1] + (*self)[2] * (*o)[2];
+    }
+}
+
+float f(float<3> v) {
+    return v.length_squared();
+}
+
+double d(double<3> v) {
+    return v.length_squared();
+}
+```
+```c
+// generated C, abridged
+static float grid__T_x3__length_squared__float(const typeof(float __attribute__((vector_size(4 * sizeof(float))))) *self) {
+    return grid__T_x3__dot__float(self, self);
+}
+
+static double grid__T_x3__length_squared__double(const typeof(double __attribute__((vector_size(4 * sizeof(double))))) *self) {
+    return grid__double_x3__dot(self, self);    // the double<3> impl's dot
+}
+```
+
+**Why.** Vector and matrix code is the place where C writes everything twice, `vec3f_dot` beside `vec3d_dot`; the bound `ops::Float` gives one body for both, and the family impl gives that body to the types themselves, so `v.dot(w)` works on either. Hiding one function at a time keeps the one body while a member with a faster way, a SIMD path for `float<4>` or a fused one for `double<3>`, writes just that function; the family's other functions, and their copies for that member, call it.
+
+**Cost.** One copy per member and function used, as for any generic function (8.5), and none for a function a member hides.
+
+**Not chosen.**
+
+- An own trait impl replacing the family's whole: a member that wants a faster `size` would copy every other function of the trait.
+- A family per lane type, `impl<T: ops::Float> T<N>` for every count at once: Cove has no integer parameters, and each count has its own layout and its own fast paths.

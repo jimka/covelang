@@ -595,10 +595,12 @@ private:
         }
 
         // A generic impl's function counts the arguments before `::` against its struct's parameters, with their
-        // defaults (spec 8.2, 8.6).
+        // defaults, or a family impl's own one (spec 8.2, 8.6).
         const Symbol *function = path.sym;
-        bool in_generic_impl = function != nullptr && function->impl_type_params() != nullptr;
-        const std::vector<TypeParam> *struct_params = in_generic_impl ? function->impl->type->type_params() : nullptr;
+        const std::vector<TypeParam> *impl_params = function != nullptr ? function->impl_type_params() : nullptr;
+        const std::vector<TypeParam> *struct_params =
+            impl_params != nullptr && function->impl->type->is_generic() ? function->impl->type->type_params()
+                                                                         : impl_params;
 
         // A typedef of an instance gave them all (resolve_impl_path).
         size_t given = path.head_type_args.size() + path.head_type_arg_types.size();
@@ -1170,7 +1172,7 @@ private:
      */
     const SemType *qualifier_type(const NamePath &path, Symbol *head) {
         if (path.segments[0].name == "Self" && _self_impl != nullptr) {
-            return _self_impl->target.sym != nullptr ? owner_type(_types, *_self_impl->target.sym) : nullptr;
+            return _self_impl->target.sym != nullptr ? impl_type(_types, *_self_impl) : nullptr;
         }
 
         if (head != nullptr && head->kind == SymbolKind::Typedef) {

@@ -350,6 +350,10 @@ const SemType *Instances::substituted(const SemType *type) {
     return _types.substitute(type, _substitution);
 }
 
+const SemType *Instances::copy_impl_type(const ImplDecl &impl) {
+    return substituted(impl_type(_types, impl));
+}
+
 std::string Instances::spelled_type(const SemType *type) {
     const SemType *spelled = _types.without_quals(substituted(type));
     note_struct_types(spelled);

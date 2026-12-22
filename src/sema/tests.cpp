@@ -68,15 +68,12 @@ std::string mark_problem(const Program &program, const Symbol &sym) {
                                       : "";
 }
 
-/** The function of a module under test that `sym`, of an impl on one instance, would hide (spec 8.6), or null. */
+/**
+ * The function of a module under test that `sym`, of an impl on one instance or family member, would hide (spec 8.6),
+ * or null.
+ */
 const Symbol *replaced_function(const ImplTable &impls, const Symbol &sym) {
-    const SemType *type = sym.impl != nullptr ? sym.impl->type->type : nullptr;
-
-    if (type == nullptr || type->kind != SemKind::Tag) {
-        return nullptr;
-    }
-
-    const Symbol *hidden = hidden_function(impls, sym);
+    const Symbol *hidden = sym.impl != nullptr ? hidden_function(impls, sym) : nullptr;
 
     return hidden != nullptr && !hidden->module->is_test_module ? hidden : nullptr;
 }

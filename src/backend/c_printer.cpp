@@ -901,10 +901,12 @@ std::string name_text(const NamePath &path, bool as_type) {
     const Symbol *sym = path.sym;
     bool has_c_name = sym != nullptr && sym->kind != SymbolKind::Trait;
 
-    // `Self` of an impl on a pointer to an instance names the instance, which the types header must define (spec 3.8).
-    if (sym != nullptr && sym->type != nullptr) {
-        active_instances().note_struct_types(sym->type);
+    // `Self` of an impl on a type with no tag symbol, a family's member in a copy (spec 3.8, 8.6), registering an
+    // instance it points to, which the types header must define.
+    if (path.self_impl != nullptr && sym != nullptr && sym->type != nullptr) {
+        return active_instances().spelled_type(active_instances().copy_impl_type(*path.self_impl));
     }
+
     std::string name = has_c_name ? sym->c_name : path.spelling();
 
     if (as_type && has_c_name && sym->kind == SymbolKind::Tag && !sym->is_c_struct()) {
