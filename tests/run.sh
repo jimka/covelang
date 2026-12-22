@@ -424,11 +424,7 @@ check_std_run() {
         # A cross copy is built with --target=<triple> in cove.project, for the same reason, and its executables run
         # under QEMU's user mode, which binfmt_misc starts, with QEMU_LD_PREFIX naming where the target's C library is
         # and QEMU_CPU=max for its optional instructions. An emulated test runs several times slower, beside the other
-        # checks' on a loaded machine, so it gets 60 s rather than cove's default 10. A test that aborts under QEMU
-        # makes QEMU end itself by the same signal, and where the kernel pipes core dumps to a program, as WSL's crash
-        # capture does, a limit of 0 stops no dump: each of QEMU takes about 0.3 s, and the machine writes one at a
-        # time. So the cross runs start once every other check has ended, and one at a time, so that their dumps hold
-        # up no other check's aborts past its time limit.
+        # checks' on a loaded machine, so it gets 60 s rather than cove's default 10.
         std-*-linux-gnu)
             probe_cross_target "${copy#std-}" || return
             printf '\n[build]\ncflags = ["--target=%s"]\nldflags = ["--target=%s"]\n' "${copy#std-}" "${copy#std-}" \
@@ -1046,10 +1042,9 @@ trap 'trap "" INT TERM; exit 130' INT TERM
 trap finish EXIT
 
 # std's native runs first, as they take longest, each a check of its own; then fmt/std, simdutf's, the API reference's
-# and lib/'s examples', the next longest of one piece; std's cross runs alone at the end (check_std_run says why). A
-# heavy check that does not fit holds back the light ones behind it only until the heavy ones have started. Each std
-# run is its copy, the /proc/cpuinfo flags it needs and cove test's options, between bars. -UNDEBUG: optimized code
-# with the asserts that release leaves out.
+# and lib/'s examples', the next longest of one piece. A heavy check that does not fit holds back the light ones behind
+# it only until the heavy ones have started. Each std run is its copy, the /proc/cpuinfo flags it needs and cove test's
+# options, between bars. -UNDEBUG: optimized code with the asserts that release leaves out.
 std_runs=("std||" "std||--release" "std||--release --cflag -UNDEBUG" "std-ubsan||")
 
 # Then std's target runs, which STD_TARGETS=0 leaves out unless ONLY is given (start_std_runs): first as release with
@@ -1086,19 +1081,18 @@ for entry in "${wide[@]}"; do
 done
 
 # Then on the other 64-bit architectures std supports, AArch64 with its target files and RISC-V 64 with the portable
-# code, each in a copy built for the target and run under QEMU (check_std_run), started last, also target runs. Each
-# entry is a triple, a bar, and the flags of its wider run, if any ($crc, as natively above). The host's own
-# architecture is left out, as the runs above test it.
+# code, each in a copy built for the target and run under QEMU (check_std_run), also target runs, started with the
+# others. Each entry is a triple, a bar, and the flags of its wider run, if any ($crc, as natively above). The host's
+# own architecture is left out, as the runs above test it.
 cross=("aarch64-linux-gnu|$crc" "riscv64-linux-gnu|")
-cross_runs=()
 
 for entry in "${cross[@]}"; do
     triple=${entry%%|*}
     flags=${entry#*|}
     [ "${triple%%-*}" == "$(uname -m)" ] && continue
-    cross_runs+=("std-$triple||" "std-$triple||--release --cflag -UNDEBUG")
+    target_runs+=("std-$triple||" "std-$triple||--release --cflag -UNDEBUG")
     # $flags is unquoted on purpose: each of its flags gets its own --cflag.
-    [ -n "$flags" ] && cross_runs+=("std-$triple||--release --cflag -UNDEBUG$(printf ' --cflag %s' $flags)")
+    [ -n "$flags" ] && target_runs+=("std-$triple||--release --cflag -UNDEBUG$(printf ' --cflag %s' $flags)")
 done
 
 # The inputs of every std run and of fmt/std: std's tests and all of lib/, as a test may import any module.
@@ -1179,9 +1173,6 @@ done
 command -v python3 >/dev/null && start_check light tools "tests/profile tests/docs tests/style tools lib docs README.md" \
     check_profile
 [ -n "${MKDOCS:-}" ] && start_check light site "mkdocs.yml README.md docs tools/mkdocs" check_site
-# std's cross runs alone, once every other check has ended, one at a time (check_std_run says why).
-JOBS=1
-start_std_runs 1 "${cross_runs[@]}"
 
 # A typo in ONLY must not look like a passing run.
 if [ -n "${ONLY:-}" ] && ((started == 0)); then
