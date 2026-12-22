@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <functional>
 #include <optional>
+#include <ranges>
 #include <utility>
 
 #include "sema/check_internal.h"
@@ -158,8 +159,8 @@ const SemType *Checker::lower_named(NamePath &path) {
                 return args.empty() ? _types.unknown() : _types.tag_type(_types.instance_tag(*path.sym, args));
             }
 
-            // `Self` in an impl on a built-in or pointer type is that type (spec 3.8).
-            return owner_type(_types, *path.sym);
+            // `Self` is the type its impl is on: a built-in or pointer type (spec 3.8), a family's member (spec 8.6).
+            return path.self_impl != nullptr ? impl_type(_types, *path.self_impl) : owner_type(_types, *path.sym);
         case SymbolKind::Trait:
             // `Self` in a trait's declarations, a type parameter of the trait (spec 3.3, 8.7).
             return _types.type_param(path.sym->trait_def->self_param);
@@ -209,7 +210,7 @@ void Checker::lower_trait_arguments() {
     for (const ImplInfo &impl : _impls.all) {
         if (impl.trait != nullptr) {
             _module = impl.module;
-            lower_trait_list(impl.decl->trait, impl_target_type(impl));
+            lower_trait_list(impl.decl->trait, impl_type(_types, *impl.decl));
         }
     }
 
@@ -299,15 +300,24 @@ bool Checker::satisfies(const SemType *type, const Symbol &trait, const std::vec
         return true;
     }
 
-    const ImplInfo *impl = functions_of(_impls, unqualified).implemented(trait)->impl;
+    const TraitFunctions *entry = functions_of(_impls, unqualified).implemented(trait);
 
+    // A merged entry's functions may come from the generic's or family's impl, whose module the bound then uses.
     if (_module != nullptr) {
-        _program.bound_impls[_module].insert(impl);
+        _program.bound_impls[_module].insert(entry->impl);
+
+        for (const Symbol *function : entry->functions | std::views::values) {
+            _program.bound_impls[_module].insert(function->impl);
+        }
     }
 
-    // A generic trait impl's arguments must satisfy its parameters' bounds (spec 8.6).
-    const std::vector<TypeParam> &params = impl->decl->type_params;
-    Substitution binding = bind_type_params(params, impl_arguments(*impl, unqualified));
+    return impl_applies(*entry->impl, unqualified);
+}
+
+/** A generic impl's arguments for `type` must satisfy its parameters' bounds (spec 8.6, 8.7). */
+bool Checker::impl_applies(const ImplInfo &impl, const SemType *type) {
+    const std::vector<TypeParam> &params = impl.decl->type_params;
+    Substitution binding = bind_type_params(params, impl_arguments(impl, type));
 
     for (const TypeParam &param : params) {
         const SemType *arg = _types.substitute(_types.type_param(param), binding);
@@ -850,7 +860,6 @@ MemberLookup Checker::lookup_at_depth(const std::vector<ComposedStruct> &level, 
         if (hit.outcome == MemberLookup::Outcome::NotFound) {
             result.function = result.function != nullptr ? result.function : hit.function;
         } else {
-            hit.owner = hit.outcome == MemberLookup::Outcome::Method ? entry.tag : nullptr;
             add_candidate(result, std::move(hit), entry.path, name);
         }
     }
@@ -899,7 +908,8 @@ MemberLookup Checker::lookup_unpromoted(TagInfo &tag, const Ident &member, bool 
     ImplLookup statics = lookup_type_impls(_types.tag_type(tag), name, ImplFunctionKind::Static);
 
     if (const Symbol *function = statics.any()) {
-        return MemberLookup{.outcome = MemberLookup::Outcome::Method, .function = function, .owner = &tag};
+        return MemberLookup{.outcome = MemberLookup::Outcome::Method, .function = function,
+                            .owner = _types.tag_type(tag)};
     }
 
     hidden = hidden != nullptr ? hidden : statics.out_of_scope;
@@ -960,7 +970,7 @@ MemberLookup Checker::lookup_impl_member(const SemType *type, const std::string 
     ImplLookup methods = lookup_type_impls(type, name, ImplFunctionKind::Method);
 
     if (methods.outcome == ImplLookup::Outcome::Found) {
-        return MemberLookup{.outcome = MemberLookup::Outcome::Method, .function = methods.function};
+        return MemberLookup{.outcome = MemberLookup::Outcome::Method, .function = methods.function, .owner = type};
     }
 
     if (methods.outcome == ImplLookup::Outcome::Ambiguous) {

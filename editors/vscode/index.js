@@ -568,7 +568,7 @@ function parseIndex(cwd, text, texts = new Map()) {
                 end: columnOf(file, endLine, f[5] - 1), kind: f[6] });
         },
         implements: f => links.push([placeAt(f, 1), placeAt(f, 4)]),
-        alias: f => add(aliases, placeKey(placeAt(f, 4)), placeAt(f, 1)),
+        alias: f => f[4] && add(aliases, placeKey(placeAt(f, 4)), placeAt(f, 1)),
         impl: f => impls.push({ ...placeAt(f, 1), trait: placeAt(f, 4), type: placeAt(f, 7) }),
         dot: f => {
             const { file, ...at } = placeAt(f, 1);

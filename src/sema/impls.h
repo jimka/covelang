@@ -30,7 +30,10 @@ struct ImplInfo {
     /** The module containing the impl; it decides where the functions can be called (spec 3.5). */
     Module *module = nullptr;
 
-    /** The struct T: the generic's symbol for a generic impl, the type symbol of an impl on one instance (spec 8.6). */
+    /**
+     * The struct T: the generic's symbol for a generic impl, the family's for a family impl, the type symbol of an impl
+     * on one instance or type (spec 8.6).
+     */
     Symbol *type = nullptr;
 
     /** Tr, or null for an inherent impl. */
@@ -66,11 +69,12 @@ struct TraitFunctions {
 
 /**
  * The impl functions a type has (spec 2.4, 3.4, 8.6): its own impls', then those of its shared symbol, an instance's
- * generic or a C tag's declaration in another C file, that its own do not hide: an inherent function of the same name
- * and kind, or an impl of the same trait. Read through functions_of.
+ * generic, a vector or matrix type's family or a C tag's declaration in another C file, that its own do not hide,
+ * function by function: an inherent function of the same name and kind, or a function of the same name of an own impl
+ * of the same trait. Read through functions_of.
  */
 struct TypeFunctions {
-    /** Every impl that contributes, its own first. */
+    /** Every impl that contributes a trait entry or a function, its own first. */
     std::vector<const ImplInfo *> impls;
 
     /** Inherent methods by name. */
@@ -79,7 +83,7 @@ struct TypeFunctions {
     /** Inherent static functions by name. */
     std::unordered_map<std::string, Symbol *> statics;
 
-    /** One entry per trait implemented, its own impls' first. */
+    /** One entry per trait implemented, its own impls' first, each holding the shared entry's unhidden functions. */
     std::vector<TraitFunctions> traits;
 
     /** The symbol whose functions follow the own impls', or null (add_shared_functions). */
@@ -90,6 +94,15 @@ struct TypeFunctions {
 
     /** Every function: methods, static functions, then each trait's, in no fixed order. */
     std::vector<Symbol *> every_function() const;
+};
+
+/** A family of vector or matrix types: one lane count or shape, for every `float` and `double` lane (spec 8.6). */
+struct Family {
+    /** The lane parameter of `symbol.type`, named `T`, with no bound. */
+    TypeParam lane;
+
+    /** The family's symbol: no module, named `T<3>`, its type `T<3>` over `lane`. */
+    Symbol symbol;
 };
 
 /** The program's impl blocks, by the symbol they are on (spec 3). Filled by declaration collection. */
@@ -111,12 +124,16 @@ struct ImplTable {
 
     /** The symbol of each C struct an impl names that a C file only declares, by TagInfo::name (c_struct_symbol). */
     std::unordered_map<std::string, const Symbol *> declared_c_structs;
+
+    /** Each family an impl is on, by family_key (spec 8.6). An unordered_map never moves its values. */
+    std::unordered_map<std::string, Family> families;
 };
 
 /**
- * Give each entry of by_owner the functions of its shared symbol that it does not hide: an instance's generic's, or,
- * for a C struct a C file defines, those of the struct of its kind and name another C file only declares, which C
- * counts as one type with it across translation units (C23 6.2.7). Once, after every impl is collected.
+ * Give each entry of by_owner the functions of its shared symbol that it does not hide: an instance's generic's, a
+ * `float` or `double` vector or matrix type's family's, or, for a C struct a C file defines, those of the struct of
+ * its kind and name another C file only declares, which C counts as one type with it across translation units (C23
+ * 6.2.7). Once, after every impl is collected.
  */
 void add_shared_functions(ImplTable &table, TypeTable &types);
 
@@ -133,19 +150,40 @@ Symbol *trait_function(const ImplTable &table, const SemType *type, const Symbol
 Symbol *counterpart(const TypeFunctions &functions, const Symbol &function);
 
 /**
- * The function of its impl's shared symbol that `function` stands in for (spec 8.6): of the same trait, or inherent,
- * of the same name and either kind, so that a wrong static-ness is reported; or null.
+ * The function of its impl's generic's or family's impls that `function` hides (spec 8.6): of the same trait, or
+ * inherent, of the same name and either kind, so that a wrong static-ness is reported; or null.
  */
 const Symbol *hidden_function(const ImplTable &table, const Symbol &function);
 
-/** The entry of `impl`'s trait in its type's shared symbol, which `impl` replaces (spec 8.6); or null. */
+/**
+ * The entry of `impl`'s trait in its type's generic or family, whose functions `impl`'s hide function by function
+ * (spec 8.6); or null.
+ */
 const TraitFunctions *replaced_trait(const ImplTable &table, const ImplInfo &impl);
 
-/** The type arguments `type` gives `impl`'s type parameters (spec 8.6): an instance's for a generic impl, else none. */
+/**
+ * The type arguments `type` gives `impl`'s type parameters (spec 8.6): an instance's for a generic struct's impl, a
+ * vector's lane or a matrix's element for a family's, else none.
+ */
 std::vector<const SemType *> impl_arguments(const ImplInfo &impl, const SemType *type);
 
 /** The type a symbol impls are on stands for: its `type`, else its tag's (a struct, a C struct, a generic's own). */
 const SemType *owner_type(TypeTable &types, const Symbol &owner);
+
+/** The key of the family of the vector or matrix `type`: its counts, `x3`, or `x4x4` (columns, then rows). */
+std::string family_key(const SemType *type);
+
+/** True if `owner` is a family's symbol: its type is a vector or matrix of a type parameter. */
+bool is_family(const Symbol &owner);
+
+/**
+ * The type `owner` has with its impls' type arguments `args`: owner_type without any, a family's member, else a
+ * generic struct's instance (spec 8.6).
+ */
+const SemType *owner_instance(TypeTable &types, const Symbol &owner, const std::vector<const SemType *> &args);
+
+/** The type `impl`'s functions belong to, which `Self` names: owner_instance with the impl's own parameters. */
+const SemType *impl_type(TypeTable &types, const ImplDecl &impl);
 
 /** Which impl functions a lookup considers (spec 3.1, 3.4): methods for `x.m()`, static functions for `T::f`. */
 enum class ImplFunctionKind : uint8_t { Method, Static };

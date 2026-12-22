@@ -3,7 +3,7 @@ main.cove:46:6: error: 'struct Point' does not satisfy the bound 'Ord' of type p
 main.cove:74:9: error: 'struct Xs' does not satisfy the bound 'Tr<int>' of type parameter 'T' of 'Box': it implements 'Tr<struct Box<struct Xs>>' (spec 8.7)
 main.cove:48:10: error: 'T' does not satisfy the bound 'Ord' of type parameter 'T' of 'Ordered' (spec 8.7)
 main.cove:56:31: error: 'pick' does not match trait 'Picker': its type parameters or their bounds differ (spec 3.3, 8.7)
-main.cove:111:6: error: 'struct Stack<char>' implements 'Measure<int>', but the generic impl it replaces gives 'Measure<char>' (spec 8.6)
+main.cove:111:6: error: 'struct Stack<char>' implements 'Measure<int>', but the generic impl whose functions it hides gives 'Measure<char>' (spec 8.6)
 main.cove:22:26: error: cannot convert 'T' to 'int': a type parameter converts only to and from itself (spec 8.4)
 main.cove:64:16: error: 'struct Stack<int>' does not satisfy the bound 'Holder<T>' of type parameter 'X' of 'Grid': it implements 'Holder<int>' (spec 8.7)
 main.cove:103:20: error: argument 2 of 'plus' has type 'double', and its parameter of type 'int' takes no conversion; 'T' of 'plus' is 'int', from 'X', the type of 'S', which implements 'Holder<int>', so the constant must keep its value; write 'plus<X, int>(…)' to convert it as C does (spec 7.13)

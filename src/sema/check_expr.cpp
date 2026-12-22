@@ -1007,7 +1007,9 @@ const SemType *Checker::generic_function_type(NamePath &path) {
     const Expr *call = _called_by != nullptr && &_called_by->lhs->name == &path ? _called_by : nullptr;
     check_type_args(path.head_type_args);
     check_type_args(path.type_args);
-    const Symbol *head = path.sym->impl_type_params() != nullptr ? path.sym->impl->type : nullptr;
+    // A generic struct's defaults fill the arguments before `::`; a family impl's one comes from its type (spec 8.6).
+    const Symbol *owner = path.sym->impl != nullptr ? path.sym->impl->type : nullptr;
+    const Symbol *head = owner != nullptr && owner->is_generic() ? owner : nullptr;
     bool heads_usable = lower_type_args(path.head_type_args, path.head_type_arg_types) &&
                         (head == nullptr || fill_type_defaults(*head, path.head_type_arg_types, _types));
     bool own_usable = false;
@@ -2278,8 +2280,9 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
         Symbol *function = found.outcome == MemberLookup::Outcome::NotFound
                                ? lookup_type_impls(target, name, ImplFunctionKind::Static).any()
                                : nullptr;
-        found = function != nullptr ? MemberLookup{.outcome = MemberLookup::Outcome::Method, .function = function}
-                                    : found;
+        found = function != nullptr
+                    ? MemberLookup{.outcome = MemberLookup::Outcome::Method, .function = function, .owner = target}
+                    : found;
         bool missing = found.outcome == MemberLookup::Outcome::NotFound;
 
         // One no impl defines, in scope or out, is reported below, as for a type without impls.

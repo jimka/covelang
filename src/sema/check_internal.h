@@ -166,10 +166,8 @@ struct MemberLookup {
     /** Method: the impl function. NotFound: an impl function of that name out of scope, for a hint (spec 3.5). */
     const Symbol *function = nullptr;
 
-    /**
-     * Method: the struct whose impls define it, an instance for a generic impl's method (spec 8.6).
-     */
-    TagInfo *owner = nullptr;
+    /** Method: the receiver's type, an instance or a family's member for a generic impl's method (spec 8.6). */
+    const SemType *owner = nullptr;
 
     /** Incomplete: the type of a member of a type Cove cannot tell, with its reason, reported where it warned. */
     const SemType *untold = nullptr;
@@ -591,6 +589,7 @@ private:
     void lower_trait_list(NamePath &trait, const SemType *self);
     std::optional<std::vector<const SemType *>> implemented_arguments(const SemType *type, const Symbol &trait);
     bool satisfies(const SemType *type, const Symbol &trait, const std::vector<const SemType *> &args);
+    bool impl_applies(const ImplInfo &impl, const SemType *type);
     static bool same_arguments(const std::vector<const SemType *> &a, const std::vector<const SemType *> &b);
     void check_bounds(std::span<const TypeParam> params, const std::vector<const SemType *> &args, const Loc &loc,
                       const std::string &generic, Substitution binding = {});
@@ -633,7 +632,6 @@ private:
                                     bool recording);
 
     // check_impl.cpp: impl blocks and method calls (spec 3.3, 3.4)
-    const SemType *impl_target_type(const ImplInfo &impl);
     bool same_signature(const Decl &expected, const Decl &actual, const Substitution &substitution);
     Substitution read_as(const Decl &expected, const Decl &actual);
     void check_replaced_arguments(const ImplInfo &impl);
@@ -643,7 +641,7 @@ private:
     void check_const_receiver(uint8_t quals, const Decl &method, const ImplInfo *impl, const Symbol *trait,
                               const Loc &loc);
     const SemType *member_call_type(Expr *call);
-    const SemType *method_call_type(Expr *call, const Symbol &function, TagInfo *owner);
+    const SemType *method_call_type(Expr *call, const Symbol &function, const SemType *owner);
     const SemType *generic_call_type(Expr *call, NamePath &written, const Loc &loc, const Symbol &function,
                                      const SemType *receiver);
     bool own_type_arguments(NamePath &written, const Loc &loc, const std::string &name,

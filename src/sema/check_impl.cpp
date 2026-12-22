@@ -139,7 +139,7 @@ void Checker::check_impls() {
     for (const ImplInfo &impl : _impls.all) {
         _module = impl.module;
         check_field_clashes(impl);
-        const SemType *head = impl_target_type(impl);
+        const SemType *head = impl_type(_types, *impl.decl);
         const NamePath &target = impl.decl->target;
 
         // An instance's arguments, or a generic impl's parameters, must satisfy the struct's bounds (spec 8.7).
@@ -162,17 +162,15 @@ void Checker::check_impls() {
             continue;
         }
 
-        // Each function of an impl on one instance that hides a function of its generic's impls must have the hidden
-        // one's signature, with the instance's type arguments in it (spec 8.6): a generic body that calls it was
-        // checked against it.
-        const TagInfo *instance = impl.type->type != nullptr ? impl.type->type->tag : nullptr;
-
+        // Each function of an impl on one instance or family member that hides a function of its generic's or family's
+        // impls must have the hidden one's signature, with the type's arguments in it (spec 8.6): a generic body that
+        // calls it was checked against it.
         for (const DeclGroup *item : impl.decl->items) {
-            bool is_function = instance != nullptr && item->kind == GroupKind::Declarations;
+            bool is_function = item->kind == GroupKind::Declarations;
             const Symbol *function = is_function ? item->decls.front()->sym : nullptr;
             const Symbol *hidden = function != nullptr ? hidden_function(_impls, *function) : nullptr;
             std::vector<const SemType *> args =
-                hidden != nullptr ? impl_arguments(*hidden->impl, impl.type->type) : std::vector<const SemType *>{};
+                hidden != nullptr ? impl_arguments(*hidden->impl, head) : std::vector<const SemType *>{};
             Substitution substitution =
                 hidden != nullptr ? bind_type_params(*hidden->impl_type_params(), args) : Substitution{};
 
@@ -192,23 +190,6 @@ void Checker::check_impls() {
     }
 
     _module = nullptr;
-}
-
-/** The type an impl's functions belong to: the struct, a generic impl's head `S<T>`, or one instance (spec 8.6). */
-const SemType *Checker::impl_target_type(const ImplInfo &impl) {
-    if (impl.type->type != nullptr) {
-        return impl.type->type;
-    }
-
-    std::vector<const SemType *> params;
-
-    for (const TypeParam &param : impl.decl->type_params) {
-        params.push_back(_types.type_param(param));
-    }
-
-    TagInfo &tag = params.empty() ? _types.tag_for_symbol(*impl.type) : _types.instance_tag(*impl.type, params);
-
-    return _types.tag_type(tag);
 }
 
 /**
@@ -237,26 +218,26 @@ Substitution Checker::read_as(const Decl &expected, const Decl &actual) {
 }
 
 /**
- * An instance's own impl of a trait, which replaces the generic impl of it (spec 8.6), must give the trait the
- * arguments the generic impl gives the instance: generic code was checked against those.
+ * An own impl of a trait on an instance or a family's member, whose functions hide the generic impl's (spec 8.6), must
+ * give the trait the arguments the generic impl gives the type: generic code was checked against those.
  */
 void Checker::check_replaced_arguments(const ImplInfo &impl) {
     const TraitFunctions *replaced = replaced_trait(_impls, impl);
-    const SemType *type = impl_target_type(impl);
+    const SemType *type = impl_type(_types, *impl.decl);
     const std::vector<const SemType *> &given = impl.decl->trait.type_arg_types;
     std::vector<const SemType *> generic = replaced != nullptr ? replaced->arguments(_types, type) : given;
 
     if (!same_arguments(given, generic)) {
         const std::string &trait = impl.trait->name;
         error(impl.decl->trait.loc(), "'" + describe_type(type) + "' implements '" + trait + spelled_args(given) +
-                                          "', but the generic impl it replaces gives '" + trait +
+                                          "', but the generic impl whose functions it hides gives '" + trait +
                                           spelled_args(generic) + "' (spec 8.6)");
     }
 }
 
 /** A method named like a field could never be called through `.`, since fields come first (spec 3.4). */
 void Checker::check_field_clashes(const ImplInfo &impl) {
-    const SemType *target = impl_target_type(impl);
+    const SemType *target = impl_type(_types, *impl.decl);
     const std::vector<Field> *fields = is_record(target) ? fields_of(*target->tag) : nullptr;
 
     if (fields == nullptr) {
@@ -276,13 +257,20 @@ void Checker::check_field_clashes(const ImplInfo &impl) {
     }
 }
 
-/** Spec 3.3: the impl defines exactly the trait's functions, each matching its declaration. */
+/**
+ * Spec 3.3: the impl defines exactly the trait's functions, each matching its declaration, but those the generic impl
+ * whose functions it hides gives the type, when that impl applies to it (spec 8.6).
+ */
 void Checker::check_trait_conformance(const ImplInfo &impl) {
     const TraitDecl &trait = *impl.trait->trait_def;
+    const TraitFunctions *replaced = replaced_trait(_impls, impl);
+    const SemType *type = impl_type(_types, *impl.decl);
 
     for (const DeclGroup *item : trait.items) {
         for (const Decl *declared : item->decls) {
-            auto it = impl.defined.find(declared->name.name);
+            const std::string &name = declared->name.name;
+            auto it = impl.defined.find(name);
+            bool given = replaced != nullptr && replaced->find(name) != nullptr;
 
             if (it != impl.defined.end()) {
                 check_trait_function(impl, *declared, *it->second->decl);
@@ -290,9 +278,16 @@ void Checker::check_trait_conformance(const ImplInfo &impl) {
                 continue;
             }
 
+            if (given && impl_applies(*replaced->impl, type)) {
+                continue;
+            }
+
+            std::string why = given ? ", which the generic impl of '" + trait.name.name + "' would give, but its " +
+                                          "bounds do not hold for '" + impl.type->name + "' (spec 3.3, 8.6)"
+                                    : " (spec 3.3)";
             error(impl.decl->loc, "impl of trait '" + trait.name.name + "' for '" + impl.type->name + "' is missing '" +
-                                      declared->name.name + "' (spec 3.3)");
-            note(declared->name.loc, "'" + declared->name.name + "' is declared here");
+                                      name + "'" + why);
+            note(declared->name.loc, "'" + name + "' is declared here");
         }
     }
 
@@ -345,7 +340,7 @@ void Checker::check_trait_function(const ImplInfo &impl, const Decl &declared, c
     }
 
     Substitution trait_binding =
-        bind_trait_params(*impl.trait->trait_def, impl_target_type(impl), impl.decl->trait.type_arg_types);
+        bind_trait_params(*impl.trait->trait_def, impl_type(_types, *impl.decl), impl.decl->trait.type_arg_types);
 
     if (!same_bounds(declared, defined, trait_binding)) {
         error(defined.name.loc, "'" + name + "' does not match trait '" + trait + "': its type parameters or their " +
@@ -458,16 +453,14 @@ const SemType *Checker::member_call_type(Expr *call) {
 }
 
 /**
- * Record a call of impl function `function` of the struct `owner`, null for a built-in or pointer type (spec 3.8),
- * through `.`, with its receiver (spec 3.4 step 6, 4.1 rule 4), and with its type arguments for a generic one (spec
- * 8.6).
+ * Record a call of impl function `function` on the receiver type `owner` through `.`, with its receiver (spec 3.4 step
+ * 6, 4.1 rule 4), and with its type arguments for a generic one (spec 8.6).
  */
-const SemType *Checker::method_call_type(Expr *call, const Symbol &function, TagInfo *owner) {
+const SemType *Checker::method_call_type(Expr *call, const Symbol &function, const SemType *owner) {
     Expr *member = call->lhs;
     // The function's type with its type arguments, also for a static one, whose arguments are checked; none after an
     // error in them, as for a call by name (spec 8.6).
-    const SemType *type = generic_call_type(call, member->name, member->member.loc, function,
-                                            owner != nullptr ? _types.tag_type(*owner) : nullptr);
+    const SemType *type = generic_call_type(call, member->name, member->member.loc, function, owner);
     member->sem = type != nullptr ? type : _types.unknown();
 
     if (!function.decl->has_self) {

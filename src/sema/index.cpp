@@ -1106,15 +1106,24 @@ private:
     /**
      * The typedefs that name each type impls can be on, as `T::f` takes them (spec 3.4): each type, the typedef's place
      * as a target and its name. They are every module's own Cove typedefs, the C typedefs its `import c` lines make
-     * visible, and each instance's own spelling, `struct Pair<int>`, at its generic struct's place (spec 8.6).
+     * visible, each instance's own spelling, `struct Pair<int>`, at its generic struct's place, and each family's
+     * `float` and `double` members' own spellings, `double<3>`, at NO_TARGET (spec 8.6).
      */
     std::set<std::tuple<const SemType *, std::string, std::string>> typedef_names() {
         std::set<std::tuple<const SemType *, std::string, std::string>> names;
+        TypeTable &types = _program.types;
 
-        for (TagInfo &tag : _program.types.tags()) {
+        for (TagInfo &tag : types.tags()) {
             if (!tag.type_args.empty()) {
-                const SemType *type = _program.types.tag_type(tag);
+                const SemType *type = types.tag_type(tag);
                 names.emplace(type, impl_type_place(*tag.sym), describe_type(type));
+            }
+        }
+
+        for (const Family &family : _program.impls.families | std::views::values) {
+            for (BuiltinKind lane : {BuiltinKind::Float, BuiltinKind::Double}) {
+                const SemType *member = owner_instance(types, family.symbol, {types.builtin(lane)});
+                names.emplace(member, NO_TARGET, describe_type(member));
             }
         }
 
