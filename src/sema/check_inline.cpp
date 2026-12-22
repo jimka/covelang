@@ -227,7 +227,7 @@ void Checker::check_cpu_function(const Decl &function, const SemType *type) {
     // The bytes of `t` if it is a vector of 32 bytes or more, an AVX register's width, else 0.
     auto wide = [](const SemType *t) {
         size_t lanes = t->kind == SemKind::Vector ? static_cast<size_t>(stored_lanes(t->lanes)) : 0;
-        size_t bytes = lanes == 0 ? 0 : lanes * lane_size(t->base->builtin);
+        size_t bytes = lanes == 0 ? 0 : lanes * lane_bytes(t->base);
 
         return bytes >= 32 ? std::to_string(bytes) : "";
     };

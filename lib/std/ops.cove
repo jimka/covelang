@@ -3,9 +3,9 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 /**
- * The operator traits (spec 8.8): `Eq` for `==` and `!=`, `Ord` for `<`, `<=`, `>` and `>=`, and `Add`, `Sub`, `Mul`
- * and `Div` for `+`, `-`, `*` and `/`. A bound on one lets a generic body use its operators on a `T`, and an impl of
- * one for a struct lowers the struct's operators to the impl's function.
+ * The operator traits (spec 8.8): `Eq` for `==` and `!=`, `Ord` for `<`, `<=`, `>` and `>=`, `Add`, `Sub`, `Mul`
+ * and `Div` for `+`, `-`, `*` and `/`, and `Float` for `float` and `double`. A bound lets a generic body use them on a
+ * `T`; an impl lowers a struct's operators to its functions.
  *
  * Example:
  * ```cove
@@ -254,3 +254,22 @@ trait Div {
      */
     Self div(const Self *other) const;
 }
+
+/**
+ * A real floating type: only `float` and `double`, unqualified, satisfy it, with no impl. A generic body bounded by
+ * `Float` uses a `T` as a real floating type: `+`, `-`, `*`, `/`, their compound assignments and the comparisons with
+ * another `T` or a number literal, `+`, `-`, `*` and `/` also with a vector or matrix of `T`, unary `-` and `+`, and
+ * casts to and from any arithmetic type; a number literal beside a `T` becomes a `T`, which `float` must hold finite;
+ * `T<4>` is a vector of `T` lanes and `T<4,4>` a matrix of `T` elements. One body then serves both types, where C
+ * writes a `float` and a `double` twin.
+ *
+ * Example:
+ * ```cove
+ * import std::ops;
+ *
+ * T lerp<T: ops::Float>(T a, T b, T t) {
+ *     return a + (b - a) * t;
+ * }
+ * ```
+ */
+trait Float {}

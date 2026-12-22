@@ -112,9 +112,12 @@ bool is_zero_list(const Initializer &list) {
     return value != nullptr && value->kind == ExprKind::IntLiteral && value->text == "0";
 }
 
-/** True for a type Cove cannot tell whether it is an aggregate: unknown and no scalar libclang read, or a parameter. */
+/**
+ * True for a type Cove cannot tell whether it is an aggregate: unknown and no scalar libclang read, or a parameter
+ * without the bound `ops::Float`, whose arguments are scalars.
+ */
 bool is_unseen(const SemType *type) {
-    return is_unknown(type) ? type == nullptr || !type->scalar : type->kind == SemKind::Param;
+    return is_unknown(type) ? type == nullptr || !type->scalar : type->kind == SemKind::Param && !is_float_param(type);
 }
 
 /** True for a type an item without braces initializes as one value: a scalar, also one Cove does not model. */
@@ -567,8 +570,9 @@ void Checker::check_initializer_list(Initializer &list, const SemType *target, c
 
 /**
  * Check a brace list for a vector of type `target` (spec 7.11), each item against the lane type. A vector item without
- * designators spreads its lanes, its value held in a temporary unless it names a variable that is not volatile or is a
- * swizzle; without designators, the items may give no more lanes than `target` has.
+ * designators spreads its lanes, which must be of the lane type where a type parameter is involved (spec 8.4), its
+ * value held in a temporary unless it names a variable that is not volatile or is a swizzle; without designators, the
+ * items may give no more lanes than `target` has.
  */
 void Checker::check_vector_list(Initializer &list, const SemType *target) {
     size_t given = 0;
@@ -579,9 +583,16 @@ void Checker::check_vector_list(Initializer &list, const SemType *target) {
             check_expr(designator.index);
         }
 
-        check_initializer(item.value, target->base);
+        check_initializer(item.value, item.value->is_list ? target->base : nullptr);
         Expr *value = item.value->expr;
         bool spreads = !item.value->is_list && item.designators.empty() && value->sem->kind == SemKind::Vector;
+
+        if (spreads) {
+            check_type_parameter_conversion(target->base, value->sem->base, value->loc);
+        } else if (!item.value->is_list) {
+            convert_value(value, target->base, value->loc);
+        }
+
         designated = designated || !item.designators.empty();
         given += spreads ? value->sem->lanes : 1;
         list.spread_type = spreads ? _types.without_quals(target) : list.spread_type;

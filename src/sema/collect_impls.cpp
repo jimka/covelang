@@ -405,6 +405,13 @@ void collect_impl(Program &program, Module &module, ImplDecl &impl) {
     impl.trait.sym = trait;
     const OperatorTrait *operators = trait != nullptr ? find_operator_trait(*trait) : nullptr;
 
+    if (trait != nullptr && is_float_trait(*trait)) {
+        error(impl.loc, "'" + type->name + "' takes no impl of 'Float' from std::ops: only 'float' and 'double' "
+                        "satisfy it (spec 8.8)");
+
+        return;
+    }
+
     // C defines the operators of arithmetic and pointer types (spec 3.8, 8.8).
     if (operators != nullptr && type->type != nullptr && type->type->kind != SemKind::Tag) {
         error(impl.loc, "'" + type->name + "' takes no impl of '" + trait->name + "' from std::ops: C defines its " +

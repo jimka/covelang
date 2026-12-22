@@ -107,6 +107,11 @@ void add_unhidden(TypeFunctions &own, const TypeFunctions &shared) {
     }
 }
 
+/** True if `trait` is a trait of std::ops (spec 8.8). */
+bool in_std_ops(const Symbol &trait) {
+    return trait.kind == SymbolKind::Trait && trait.module != nullptr && trait.module->name == "std::ops";
+}
+
 } // namespace
 
 /** Spec 3.5: the impl's module is the current module, one it imports directly, or one such a module re-exports. */
@@ -307,9 +312,12 @@ const OperatorTrait *find_operator(std::string_view op) {
 
 const OperatorTrait *find_operator_trait(const Symbol &trait) {
     auto row = std::ranges::find(OPERATORS, std::string_view(trait.name), &OperatorTrait::trait);
-    bool in_ops = trait.kind == SymbolKind::Trait && trait.module != nullptr && trait.module->name == "std::ops";
 
-    return in_ops && row != OPERATORS.end() ? &*row : nullptr;
+    return in_std_ops(trait) && row != OPERATORS.end() ? &*row : nullptr;
+}
+
+bool is_float_trait(const Symbol &trait) {
+    return in_std_ops(trait) && trait.name == "Float";
 }
 
 bool callable_on_bound(const Symbol &trait) {
@@ -319,20 +327,25 @@ bool callable_on_bound(const Symbol &trait) {
 }
 
 /**
- * Spec 8.8: `Eq` arithmetic types and pointers, `Ord` also but no function pointers or complex types, the others
- * arithmetic builtins and vectors. Vectors meet neither `Eq` nor `Ord`, since their `==` gives one `bool` and `<` a
- * lane mask (spec 7.11).
+ * Spec 8.8: `Float` unqualified `float`, `double` and a type parameter bounded by it; `Eq` arithmetic types and
+ * pointers, `Ord` also but no function pointers or complex types, the others arithmetic types but enums, and
+ * vectors. Vectors meet neither `Eq` nor `Ord`, since their `==` gives one `bool` and `<` a lane mask (spec 7.11).
  */
-bool satisfies_intrinsically(const SemType *type, std::string_view trait) {
+bool satisfies_intrinsically(const SemType *type, const Symbol &trait) {
+    const OperatorTrait *row = find_operator_trait(trait);
     bool pointer = type->kind == SemKind::Pointer;
-    bool arithmetic = (type->kind == SemKind::Builtin && is_arithmetic(type)) || type->kind == SemKind::Vector;
+    bool arithmetic = (is_arithmetic(type) && type->kind != SemKind::Tag) || type->kind == SemKind::Vector;  // no enum
+
+    if (is_float_trait(trait)) {
+        return type->quals == 0 && is_float_or_double(type);
+    }
 
     // C has no `<` on function pointers or complex numbers.
-    if (trait == "Ord") {
+    if (row != nullptr && row->trait == "Ord") {
         return (is_arithmetic(type) && !is_complex(type)) || (pointer && type->base->kind != SemKind::Function);
     }
 
-    return trait == "Eq" ? is_arithmetic(type) || pointer : arithmetic;
+    return row != nullptr && (row->trait == "Eq" ? is_arithmetic(type) || pointer : arithmetic);
 }
 
 const TraitFunctions *find_operator_functions(const TypeFunctions &functions, std::string_view trait) {

@@ -261,22 +261,44 @@ const SemType *Checker::operand_type(Expr *expr) {
 
 /**
  * Report an operation on a type parameter that no bound provides (spec 8.4): a generic body can only copy, assign,
- * take the address of and take the size of a value of type `T`, and use the methods and operators its bounds add.
+ * take the address of and take the size of a value of type `T`, and use the methods and operators its bounds add,
+ * which for `ops::Float` are the operations of FLOAT_OPERATIONS with a `T`, a literal, a vector or a matrix (spec 8.8).
  *
  * @param operand - the operand's type; `other` is a second operand, or null.
  * @param what - the operation as the message names it, such as `'+'` or `a call`.
- * @returns true if an operand is a type parameter.
+ * @returns true if an operand is a type parameter whose bounds do not add the operation.
  */
 bool Checker::reject_type_parameter(const SemType *operand, const SemType *other, const Loc &loc,
                                     const std::string &what) {
-    for (const SemType *type : {operand, other}) {
-        if (type != nullptr && type->kind == SemKind::Param) {
-            error(loc, what + " is not available for type parameter '" + type->param->name.name + "'; a generic "
-                       "body can only copy, assign, take the address of and take the size of a '" +
-                       type->param->name.name + "', and use what its bounds add (spec 8.4)");
+    // The operations C defines on real floating values, which the bound ops::Float adds on a `T` (spec 8.4, 8.8).
+    constexpr std::array<std::string_view, 15> FLOAT_OPERATIONS = {"'+'",  "'-'",  "'*'",  "'/'",  "'=='", "'!='",
+                                                                   "'<'",  "'<='", "'>'",  "'>='", "'+='", "'-='",
+                                                                   "'*='", "'/='", "a cast"};
 
-            return true;
+    for (const SemType *type : {operand, other}) {
+        if (type == nullptr || type->kind != SemKind::Param) {
+            continue;
         }
+
+        const SemType *partner = type == operand ? other : operand;
+        bool with_value = partner == nullptr || is_arithmetic(partner) || is_unknown(partner) ||
+                          partner->kind == SemKind::Vector || partner->kind == SemKind::Matrix;
+
+        if (is_float_param(type) && with_value && std::ranges::find(FLOAT_OPERATIONS, what) != FLOAT_OPERATIONS.end()) {
+            continue;
+        }
+
+        const std::string &name = type->param->name.name;
+        error(loc, what + " is not available for type parameter '" + name + "'; " +
+                       (is_float_param(type) ? "its bound 'ops::Float' adds '+', '-', '*', '/', their compound "
+                                               "assignments and the comparisons with another '" + name + "' or a "
+                                               "number literal, '+', '-', '*' and '/' also with a vector or matrix "
+                                               "of '" + name + "', unary '-' and '+', and casts to and from any "
+                                               "arithmetic type (spec 8.4)"
+                                             : "a generic body can only copy, assign, take the address of and take "
+                                               "the size of a '" + name + "', and use what its bounds add (spec 8.4)"));
+
+        return true;
     }
 
     return false;
@@ -347,17 +369,27 @@ ShapeRule Checker::shape_rule(const SemType *target, const SemType *value) {
 }
 
 /**
- * Report converting `value` to `target` when either is a type parameter and they differ (spec 8.4), or when shape_rule
- * finds two vectors of different lane counts (spec 7.11), and record what a `T *` converted to another pointer type
- * needs of T's argument. check_conversion calls it for every conversion as if by assignment, and `?:` and [[exact]]
- * arguments call it directly.
+ * Report converting `value` to `target` when either is a type parameter or a vector of its lanes and they differ (spec
+ * 8.4), or when shape_rule finds two vectors of different lane counts (spec 7.11), and record what a `T *` converted
+ * to another pointer type needs of T's argument. check_conversion calls it for every conversion as if by assignment,
+ * and `?:` and [[exact]] arguments call it directly.
  */
 void Checker::check_type_parameter_conversion(const SemType *target, const SemType *value, const Loc &loc) {
-    bool involved = target->kind == SemKind::Param || value->kind == SemKind::Param;
+    auto by_param = [](const SemType *t) {
+        return t->kind == SemKind::Param || (t->kind == SemKind::Vector && t->base->kind == SemKind::Param);
+    };
+    ShapeRule rule = shape_rule(target, value);
+    bool involved = (by_param(target) || by_param(value)) && rule != ShapeRule::Vector;
 
     if (involved && !is_unknown(target) && !is_unknown(value) && !same_type(target, value)) {
+        std::string cast = ", as in '(" + describe_type(_types.without_quals(target)) + ")x'";
+        std::string hint = is_float_param(target) && is_arithmetic(value)
+                               ? "; a number literal becomes a '" + describe_type(_types.without_quals(target)) +
+                                     "' bounded by 'ops::Float', and a cast converts any other arithmetic value" + cast
+                           : is_float_param(value) && is_arithmetic(target) ? "; a cast converts it" + cast
+                                                                            : "";
         error(loc, "cannot convert '" + describe_type(value) + "' to '" + describe_type(target) +
-                       "': a type parameter converts only to and from itself (spec 8.4)");
+                       "': a type parameter converts only to and from itself" + hint + " (spec 8.4)");
     }
 
     const SemType *to = target;
@@ -372,7 +404,7 @@ void Checker::check_type_parameter_conversion(const SemType *target, const SemTy
         note_copy_need(*from->base->param, to, false, loc);
     }
 
-    if (shape_rule(target, value) == ShapeRule::Vector) {
+    if (rule == ShapeRule::Vector) {
         error(loc, "cannot convert '" + describe_type(value) + "' to '" + describe_type(target) + "': a vector " +
                        "converts only to a vector of its lane count; spread it, as in '(Vec4){ v, 0 }', or swizzle " +
                        "it (spec 7.11)");
@@ -753,7 +785,14 @@ const SemType *Checker::assign_type(Expr *expr) {
     }
 
     if (expr->op != "=") {
-        reject_type_parameter(target, value, expr->loc, "'" + expr->op + "'");
+        bool rejected = reject_type_parameter(target, value, expr->loc, "'" + expr->op + "'");
+
+        // Only the value converts: a literal becomes a `T` target's type, and a `T` value takes a cast (spec 8.4).
+        if (!rejected && is_float_param(target)) {
+            convert_value(expr->rhs, _types.without_quals(target), expr->loc);
+        } else if (!rejected && target->kind != SemKind::Vector && is_float_param(value)) {
+            check_type_parameter_conversion(target, value, expr->loc);
+        }
     } else {
         convert_value(expr->rhs, target, expr->loc);
     }
@@ -1193,8 +1232,11 @@ const SemType *Checker::binary_type(Expr *expr) {
     const SemType *left = _types.without_quals(lhs);
     const SemType *right = _types.without_quals(rhs);
 
-    // An operator trait's operator on a `T`, or on two of one struct type (spec 8.8).
-    if (entry != nullptr && (left->kind == SemKind::Param || right->kind == SemKind::Param)) {
+    // An operator trait's operator on a `T` without the bound ops::Float, which follows C's rules, or on two of one
+    // struct type (spec 8.8).
+    auto opaque = [](const SemType *side) { return side->kind == SemKind::Param && !is_float_param(side); };
+
+    if (entry != nullptr && (opaque(left) || opaque(right))) {
         return bounded_operator_type(expr, *entry, left, right);
     }
 
@@ -1213,6 +1255,8 @@ const SemType *Checker::binary_type(Expr *expr) {
     if ((left->kind == SemKind::Vector || right->kind == SemKind::Vector) && op != "&&" && op != "||") {
         return vector_operator_type(expr, left, right);
     }
+
+    convert_to_float_param(expr->lhs, expr->rhs, expr->loc);
 
     if (op == "+" || op == "-") {
         bool stepped = report_pointer_step(is_pointer(_types.decayed(lhs)) ? lhs : rhs, expr->loc);
@@ -1241,16 +1285,33 @@ const SemType *Checker::binary_type(Expr *expr) {
 
 /**
  * The type of a binary operator with a vector operand, `left` and `right` without qualifiers (spec 7.11): the vector's,
- * a scalar operand broadcast; for an ordering comparison the lane mask; for `==` and `!=` a `bool`, the mask held in a
- * temporary to reduce. Two vectors must have one lane count, also for a compound assignment such as `+=`.
+ * a scalar operand broadcast after converting to the lane type; for an ordering comparison the lane mask; for `==` and
+ * `!=` a `bool`, the mask held in a temporary to reduce. Two vectors must have one lane count, also for a compound
+ * assignment such as `+=`, and a vector of `T` lanes compares with no other operator, as no mask of `T` has a name.
  */
 const SemType *Checker::vector_operator_type(Expr *expr, const SemType *left, const SemType *right) {
     const std::string &op = expr->op;
     const SemType *vector = left->kind == SemKind::Vector ? left : right;
+    bool both = left->kind == SemKind::Vector && right->kind == SemKind::Vector;
+    bool compares = op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">=";
 
-    if (left->kind == SemKind::Vector && right->kind == SemKind::Vector && left->lanes != right->lanes) {
+    if (both && left->lanes != right->lanes) {
         error(expr->loc, "'" + op + "' needs vectors of one lane count, but has '" + describe_type(left) + "' and '" +
                              describe_type(right) + "' (spec 7.11)");
+
+        return _types.unknown();
+    }
+
+    if (both) {
+        check_type_parameter_conversion(left, right, expr->loc);
+    } else {
+        convert_value(vector == left ? expr->rhs : expr->lhs, vector->base, expr->loc);
+    }
+
+    if (compares && vector->base->kind == SemKind::Param) {
+        error(expr->loc, "'" + op + "' on '" + describe_type(vector) + "' needs a lane mask, of 'int' lanes in the " +
+                             "copy for 'float' and 'long' lanes in the copy for 'double', which a generic body " +
+                             "cannot name; compare the lanes one by one (spec 7.11, 8.4)");
 
         return _types.unknown();
     }
@@ -1299,6 +1360,10 @@ const SemType *Checker::matrix_operator_type(Expr *expr, const SemType *left, co
                              "'-', '*' and '/' with a scalar (spec 7.17)");
 
         return _types.unknown();
+    }
+
+    if (other->kind != SemKind::Matrix && other->kind != SemKind::Vector) {
+        convert_value(matrix == left ? expr->rhs : expr->lhs, element, expr->loc);
     }
 
     hold_matrix_operand(expr, expr->lhs, VALUE_TEMPORARY, element);
@@ -1419,9 +1484,13 @@ void Checker::settle_slice_conditionals() {
  * constant is an error, and one beside a value Cove cannot tell as one gives a type Cove cannot tell.
  */
 const SemType *Checker::branches_type(Expr *a_expr, Expr *b_expr, const Loc &loc, const std::string &op) {
+    bool converted = convert_to_float_param(a_expr, b_expr, loc);
     const SemType *a = _types.decayed(a_expr->sem);
     const SemType *b = _types.decayed(b_expr->sem);
-    check_type_parameter_conversion(a, b, loc);
+
+    if (!converted) {
+        check_type_parameter_conversion(a, b, loc);
+    }
 
     if (is_unknown(a) || is_unknown(b)) {
         return is_unknown(a) ? a : b;
@@ -1821,18 +1890,21 @@ void Checker::check_forwarding(Expr *call) {
 
 /**
  * Convert `expr`, parentheses aside, to `target`, a language item: a string literal of `char` to std::string's `Str`
- * (converts_to_str, spec 7.7), an array or `Slice<T>` to std::slice's `Slice` (converts_to_slice, spec 7.14), or a `?:`
- * whose branches may be either, each branch converted to a slice by convert_value, which reports it; any other known
- * target ends a slice `?:`'s wait (end_slice_wait). It records `Str`'s symbol or its type before for the emitter
- * (Expr::converted_from), and it and each parenthesis and `?:` around it take the item as their type.
+ * (converts_to_str, spec 7.7), an array or `Slice<T>` to std::slice's `Slice` (converts_to_slice, spec 7.14), a number
+ * literal to a type parameter bounded by `ops::Float` (spec 8.4), or a `?:` whose branches may be either, each branch
+ * converted to a slice by convert_value, which reports it; any other known target ends a slice `?:`'s wait
+ * (end_slice_wait). It records `Str`'s symbol or its type before for the emitter (Expr::converted_from), and it and
+ * each parenthesis, sign and `?:` around it take the item as their type.
  */
 void Checker::convert_to_item(Expr *expr, const SemType *target) {
     const SemType *element = slice_element(target);
+    bool to_float = is_float_param(target);
 
     // A target of a type Cove knows, `void` aside, ends a slice `?:`'s wait.
     bool ends_wait = element == nullptr && !is_unknown(target) && !is_void(target);
 
-    if (expr == nullptr || (ends_wait && end_slice_wait(expr, target)) || (!is_std_str(target) && element == nullptr)) {
+    if (expr == nullptr || (ends_wait && end_slice_wait(expr, target)) ||
+        (!is_std_str(target) && element == nullptr && !to_float)) {
         return;
     }
 
@@ -1856,7 +1928,49 @@ void Checker::convert_to_item(Expr *expr, const SemType *target) {
     } else if (element != nullptr && converts_to_slice(expr, element)) {
         expr->converted_from = expr->converted_from != nullptr ? expr->converted_from : expr->sem;  // `a[1:3]` stays
         expr->sem = _types.without_quals(target);
+    } else if (const Expr *literal = to_float ? adoptable_literal(expr) : nullptr; literal != nullptr) {
+        adopt_literal(expr, literal, target);
     }
+}
+
+/**
+ * Give `literal`, the number literal `expr` is under parentheses and signs, and each of those around it, the type
+ * `target`, a type parameter bounded by `ops::Float`, when `float` holds it: an integer exactly, a floating literal
+ * finite, and nonzero unless it is zero; else report it, and they take a type Cove cannot tell (spec 8.4).
+ */
+void Checker::adopt_literal(Expr *expr, const Expr *literal, const SemType *target) {
+    std::optional<uint64_t> value =
+        literal->kind == ExprKind::IntLiteral ? integer_literal_value(literal->text) : std::nullopt;
+    bool held = literal->kind == ExprKind::IntLiteral
+                    ? value.has_value() && holds_integer(target, static_cast<WideInt>(*value))
+                    : float_keeps_literal(literal->text);
+    std::string name = describe_type(_types.without_quals(target));
+
+    if (!held) {
+        error(literal->loc, "the literal '" + literal->text + "' cannot be a '" + name + "': '" + name + "' may be " +
+                                "'float', " +
+                                (literal->kind == ExprKind::IntLiteral ? "which does not hold it exactly"
+                                                                       : "where it would be infinite or zero") +
+                                " (spec 8.4)");
+    }
+
+    for (Expr *step = expr;; step = step->lhs) {
+        step->sem = held ? _types.without_quals(target) : _types.unknown();
+
+        if (step == literal) {
+            break;
+        }
+    }
+}
+
+bool Checker::convert_to_float_param(Expr *a, Expr *b, const Loc &loc) {
+    if (is_float_param(a->sem)) {
+        convert_value(b, _types.without_quals(a->sem), loc);
+    } else if (is_float_param(b->sem)) {
+        convert_value(a, _types.without_quals(b->sem), loc);
+    }
+
+    return is_float_param(a->sem) || is_float_param(b->sem);
 }
 
 /**
@@ -2553,6 +2667,10 @@ const SemType *Checker::cast_type(Expr *expr) {
     const SemType *type = lower_type(expr->type);
     bool to_void = expr->kind == ExprKind::Cast && is_void(type);
 
+    if (expr->kind == ExprKind::Cast && !reject_vector_cast(expr, operand, type)) {
+        return _types.unknown();
+    }
+
     if (expr->kind == ExprKind::Cast && !to_void && reject_type_parameter(operand, type, expr->loc, "a cast")) {
         return _types.unknown();
     }
@@ -2566,6 +2684,32 @@ const SemType *Checker::cast_type(Expr *expr) {
     check_initializer(expr->init, type);
 
     return completed_array(type, expr->init);
+}
+
+/**
+ * Report `cast`, of `operand` to `type`, when it keeps the bytes of a vector where a side is a `T` or a vector of `T`
+ * lanes, whose bytes the copy's argument decides: only a vector of the same lane with as many stored lanes has as many
+ * in every copy (spec 7.11, 8.4). False after an error.
+ */
+bool Checker::reject_vector_cast(const Expr *cast, const SemType *operand, const SemType *type) {
+    const SemType *to = _types.without_quals(type);
+    const SemType *from = _types.without_quals(_types.decayed(operand));
+    auto by_param = [](const SemType *t) {
+        return is_float_param(t) || (t->kind == SemKind::Vector && t->base->kind == SemKind::Param);
+    };
+    bool vector = to->kind == SemKind::Vector || from->kind == SemKind::Vector;
+    bool same_bytes = to->kind == SemKind::Vector && from->kind == SemKind::Vector && to->base == from->base &&
+                      stored_lanes(to->lanes) == stored_lanes(from->lanes);
+
+    if (!vector || !(by_param(to) || by_param(from)) || is_unknown(to) || is_unknown(from) || same_bytes) {
+        return true;
+    }
+
+    error(cast->loc, "cannot cast '" + describe_type(from) + "' to '" + describe_type(to) + "': a cast between a " +
+                         "vector and another type keeps its bytes, and a 'T' or 'T<N>' has as many as the copy's " +
+                         "'float' or 'double' gives (spec 7.11, 8.4)");
+
+    return false;
 }
 
 /**
