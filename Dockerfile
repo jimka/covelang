@@ -87,7 +87,9 @@ RUN echo '{"jsonrpc":"2.0","id":1,"method":"ping"}' | cove-mcp | grep -qx '{"jso
     && cove-perf2cpuprofile </dev/null 2>&1 | grep -q 'no samples in the input' \
     && echo 'int main(void) { return 0; }' | clang-20 -x c -fsanitize=address,undefined -o /tmp/sanitized - \
     && ASAN_OPTIONS=detect_leaks=0 /tmp/sanitized
-RUN bash tests/run.sh /usr/local/bin/cove
+# Every std run, its target runs included (tests/CLAUDE.md, Container image and CI): CI is the only run of them per
+# push, and its Arm runner the only native run of AArch64's target files.
+RUN STD_TARGETS=1 bash tests/run.sh /usr/local/bin/cove
 
 # Last, so that it is the default target.
 FROM runtime AS cove
