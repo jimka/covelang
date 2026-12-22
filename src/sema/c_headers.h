@@ -419,7 +419,7 @@ public:
      *
      * @param header - when not empty, the question comes after `#include "<header>"`, as a new header line would
      * include it; that answer reads files the C file need not read, which the answers cache would not see change, so it
-     * is kept for the run only.
+     * is kept for the run only, and the files it includes join `Program::preprocessed_files`, which --watch watches.
      */
     const MacroAnswer &name_question(const Module &module, const std::string &name, const std::string &header = "");
 

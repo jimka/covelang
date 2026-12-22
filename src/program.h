@@ -301,7 +301,10 @@ struct Program {
     /** Every path the import pre-pass looked for a module at, found or not, target files included; set by it. */
     std::vector<std::string> looked_files;
 
-    /** Every file the parses of decide_conditionals included, system headers among them; set by it. */
+    /**
+     * Every file a parse included that no Context::files lists, system headers among them, which --watch watches: those
+     * of decide_conditionals' parses and of each question HeaderReader::ask keeps for the run only; filled by them.
+     */
     std::set<std::string> preprocessed_files;
 
     /** Whether this is the program `cove test` builds. */

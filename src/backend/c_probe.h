@@ -31,7 +31,7 @@ std::vector<std::unordered_map<std::string, CAnswer>> probe_c_names(Program &pro
  * Ask `reader`, with the build's flags, which lines the own conditionals keep of each module whose own preprocessor
  * lines hold a conditional or an `#error`, through the answers `cove-c-kept.cache` in `c_dir` keeps, and drop the lines
  * libclang skips (drop_skipped_lines), so that every later stage, the headers' reading included, sees the lines the
- * build compiles (spec 2.4). Sets `program.preprocessed_files` to the files the parses included, also when one fails.
+ * build compiles (spec 2.4). Adds the files the parses included to `program.preprocessed_files`, also when one fails.
  *
  * @param cmd - the build's command, whose flags key the cache.
  * @returns false after reporting libclang's errors at their places, or why it could not tell.
