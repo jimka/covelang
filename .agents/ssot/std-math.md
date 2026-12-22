@@ -200,7 +200,7 @@ Plan choices of plan `std-math` (2026-12-18), not the user's and open to change:
 
 ## Known gaps
 
-- AArch64 timing is not measured on hardware (decision 16); its correctness runs under QEMU in `make test`.
+- AArch64 timing is not measured on hardware (decision 16); its correctness runs under QEMU in `make test-checked`, CI and `make test ONLY='std*'`.
 - The whole-array functions and `rotate_all` are not available in generic code, only on the concrete types;
   `translate_all` and `scale_all`, written once for `T<3>`, are static and take their lane type from a typedef of
   `float<3>` or `double<3>`, `Vec3f::scale_all`, or from `Self` in an impl.
