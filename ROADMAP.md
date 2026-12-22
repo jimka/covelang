@@ -162,6 +162,7 @@ These modules depend on nothing outside std. Each parser has a pull layer that n
 | `std::ini` | A small INI reader | Build |
 | `std::encoding` | Hex and URL encoding; scalar base64 where simdutf is not wanted | Build |
 | `std::xml` | A non-validating pull parser with no DTD and no entity expansion beyond the five predefined entities and character references | Build, or bind expat if we cannot match its speed |
+| `std::protobuf` | Protocol Buffers: a pull reader and writer of the binary format that need no schema, a runtime for generated messages, and `protoc-gen-cove`, a protoc plugin written in Cove that generates a module from a `.proto` file, imported as `import generate proto api::v1::bench;`; the binary format first, then ProtoJSON over `std::json`, no text format (decided 2026-12-22, `research/protobuf.md`, `.agents/ssot/protobuf.md`). protoc is needed only to generate, at build time, which may later give way to a parser of our own | Build, then benchmark against upb (C), protobuf C++ and prost (Rust) |
 
 ## Tier 4: bindings
 
@@ -279,7 +280,7 @@ Found on 2026-11-21 by probing against SDL3 3.4, SDL3_ttf, SDL3_image, SDL3_mixe
 6. **The operating system layer for the port**, next: `std::path`, the rest of `std::fs`, `std::os`, `std::time`'s clock and durations, and `std::cli`, designed against the C++ compiler's uses (`std::cli` is done, `plans/implemented/std-cli.md`; `std::path` and `std::fs` are done, `plans/implemented/std-path-and-fs.md`; `std::os` is done, `plans/implemented/std-os.md`), and the lexer's regular expressions replaced by hand-written scanning (After tier 1, decided 2026-12-15).
 7. **A compiler written in Cove** (After tier 1), then `std::thread`, the rest of `std::time`, `std::random` and `std::net`.
 8. **Terminal interfaces and `std::ui`**: `std::posix::termios`, `std::text::width` and `std::text::segment`, then `std::term` and `std::ui`'s core side by side, then the cell renderer ([User interfaces](#user-interfaces)). They need nothing after tier 1, so they can move earlier or later as demand decides; `ext::ncurses` only if wanted. `std::ui`'s graphical renderer comes with `ext::sdl` (item 12).
-9. **Formats**: `std::json` first, then `std::csv`, `std::toml`, `std::ini`, `std::encoding` and `std::xml`.
+9. **Formats**: `std::json` first, then `std::csv`, `std::toml`, `std::ini`, `std::encoding` and `std::xml`; `std::protobuf` after `std::json`, whose ProtoJSON mapping needs it (decided 2026-12-22); its generation step, `import generate`, changes the driver, which the compiler port rewrites.
 10. **Bindings**, roughly in order of demand: `std::db::sqlite`, `std::compress`, `std::regex`, `std::db::postgres` and `std::db::mysql`, `std::yaml`, `std::tls` and `std::http`, `std::crypto`.
 11. **The compiler work for the bindings**: the four gaps, which can come at any point before tier 5; companion C files also serve tier 4's vendored libraries.
 12. **`ext::`**: `ext::sdl` with its satellites first, with built-in vector and matrix types (spec 7.11, 7.17), then `std::math` over them (done, `plans/implemented/std-math.md`), then `ext::gl` and `ext::stb`, `ext::vulkan` with its loader, VMA and shaders, `ext::ffmpeg`, `ext::opus` and `ext::steam_audio`, `ext::box2d`, then `ext::box3d` when it reaches 1.0, and `ext::tess` if wanted.
