@@ -1,0 +1,32 @@
+typedef float<3> Point;
+
+struct Counter {
+    int n;
+    int (*next)(int);
+}
+
+/** One more than `x`. */
+int more(int x) {
+    return x + 1;
+}
+
+int main() {
+    Point p = { 1, 2, 3 };
+    Point *pp = &p;
+    int n = 3;
+    int table[2] = { 0, 1 };
+    struct Counter c = { 0, more };
+    int (*f)(int) = more;
+    float<2> a = { 1, 2 };
+
+    p.zy();
+    pp.xz();
+    p.x();
+    n();
+    c.n();
+    c();
+    table[0]();
+    a.zy();
+
+    return c.next(1) + f(2) + (*f)(3) + more(4);
+}

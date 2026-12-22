@@ -1,0 +1,8 @@
+main.cove:22:7: error: a call needs a function or a pointer to one, but 'zy' has type 'float<2>' (spec 3.4)
+main.cove:23:8: error: a call needs a function or a pointer to one, but 'xz' has type 'float<2>' (spec 3.4)
+main.cove:24:7: error: a call needs a function or a pointer to one, but 'x' has type 'float' (spec 3.4)
+main.cove:25:5: error: a call needs a function or a pointer to one, but 'n' has type 'int' (spec 3.4)
+main.cove:26:7: error: a call needs a function or a pointer to one, but 'n' has type 'int' (spec 3.4)
+main.cove:27:5: error: a call needs a function or a pointer to one, but 'c' has type 'struct Counter' (spec 3.4)
+main.cove:28:13: error: a call needs a function or a pointer to one, but the callee has type 'int' (spec 3.4)
+main.cove:29:7: error: 'float<2>' has 2 lanes, so it has no lane 'z' (spec 7.11)

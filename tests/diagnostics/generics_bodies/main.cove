@@ -1,4 +1,4 @@
-struct Box<T> { T value; }
+struct Box<T> { T value; T *ptr; }
 struct Fwd;
 struct Counter { int n; }
 typedef struct { int x; } Anon;
@@ -97,4 +97,9 @@ int main() {
     id<int>(2);
 
     return 0;
+}
+
+void fields<T>(Box<T> b) {
+    b.value();
+    b.ptr();
 }
