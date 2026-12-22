@@ -235,23 +235,28 @@ void Checker::check_replaced_arguments(const ImplInfo &impl) {
     }
 }
 
-/** A method named like a field could never be called through `.`, since fields come first (spec 3.4). */
+/**
+ * A method named like a field could never be called through `.`, since fields come first (reads_field, spec 3.4): one
+ * of the struct's, or a swizzle for a method of an inherent impl on a vector type, a family's included (spec 7.11); a
+ * trait impl's method named like a swizzle is reached as `Tr::m(p)`.
+ */
 void Checker::check_field_clashes(const ImplInfo &impl) {
     const SemType *target = impl_type(_types, *impl.decl);
-    const std::vector<Field> *fields = is_record(target) ? fields_of(*target->tag) : nullptr;
+    bool lanes = target->kind == SemKind::Vector;
 
-    if (fields == nullptr) {
-        return;
+    if (is_record(target)) {
+        fields_of(*target->tag);  // builds the fields reads_field reads
     }
 
     for (const DeclGroup *item : impl.decl->items) {
         for (const Decl *decl : item->decls) {
-            bool clashes = std::any_of(fields->begin(), fields->end(),
-                                       [&](const Field &field) { return field.name == decl->name.name; });
+            const std::string &name = decl->name.name;
 
-            if (decl->has_self && clashes) {
-                error(decl->name.loc, "method '" + decl->name.name + "' has the same name as a field of '" +
-                                          describe_type(target) + "' (spec 3.4)");
+            if (decl->has_self && reads_field(target, name) && !(lanes && impl.trait != nullptr)) {
+                error(decl->name.loc, "method '" + name + "' has the same name as " +
+                                          (lanes ? "a swizzle, which '." + name + "' on '" + describe_type(target) +
+                                                       "' reads before any method (spec 3.4, 7.11)"
+                                                 : "a field of '" + describe_type(target) + "' (spec 3.4)"));
             }
         }
     }

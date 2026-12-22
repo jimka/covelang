@@ -314,6 +314,12 @@ bool is_record(const SemType *type);      // struct or union
 bool undefined_c_tag(const TagInfo &tag);
 
 /**
+ * True if `.name` on `type` reads a field, which comes before any method (spec 3.4): an own field of a struct or union
+ * whose fields are built (Checker::fields_of), or a swizzle of a vector, whatever its lane count (spec 7.11).
+ */
+bool reads_field(const SemType *type, const std::string &name);
+
+/**
  * The struct a `compose` field of type `type` promotes from: an unqualified struct with a definition, in Cove or in a
  * C header; else null.
  */

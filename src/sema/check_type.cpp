@@ -839,17 +839,14 @@ MemberLookup Checker::lookup_member(TagInfo &tag, const Ident &member, bool call
 
 /** Look up `name` in `tag` alone, without composed structs and without static functions (spec 3.4 steps 2–4). */
 MemberLookup Checker::lookup_own_member(TagInfo &tag, const std::string &name) {
-    const std::vector<Field> *fields = fields_of(tag);
+    const SemType *type = _types.tag_type(tag);
 
-    if (fields != nullptr) {
-        for (const Field &field : *fields) {
-            if (field.name == name) {
-                return MemberLookup{.outcome = MemberLookup::Outcome::Field, .field = &field};
-            }
-        }
+    // fields_of builds the fields reads_field reads.
+    if (fields_of(tag) != nullptr && reads_field(type, name)) {
+        return {.outcome = MemberLookup::Outcome::Field, .field = &*std::ranges::find(tag.fields, name, &Field::name)};
     }
 
-    return lookup_impl_member(_types.tag_type(tag), name);
+    return lookup_impl_member(type, name);
 }
 
 /** Look up `name` in every struct of one composition depth; two or more hits are a clash (spec 5.2). */

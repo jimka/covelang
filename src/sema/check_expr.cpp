@@ -38,16 +38,6 @@ bool is_pointer(const SemType *type) {
     return type->kind == SemKind::Pointer;
 }
 
-/** The most letters a swizzle has: one per lane `xyzw` names (spec 7.11). */
-constexpr size_t MAX_SWIZZLE_LETTERS = 4;
-
-/** True for `name`, 1 to 4 of the letters `x`, `y`, `z` and `w`: a swizzle's shape (spec 7.11). */
-bool swizzle_shaped(const std::string &name) {
-    bool letters = name.find_first_not_of(SWIZZLE_LETTERS) == std::string::npos;
-
-    return !name.empty() && name.size() <= MAX_SWIZZLE_LETTERS && letters;
-}
-
 /** The predefined identifier of the enclosing function's name (C23 6.4.2.2); gcc's two are rejected (spec 7.1). */
 constexpr std::array<std::string_view, 1> FUNCTION_NAMES = {"__func__"};
 
@@ -2249,7 +2239,7 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
     MemberLookup incomplete{.outcome = MemberLookup::Outcome::Incomplete};
 
     // A swizzle counts as a field, before impl methods (spec 7.11).
-    if (target != nullptr && target->kind == SemKind::Vector && swizzle_shaped(name)) {
+    if (target != nullptr && target->kind == SemKind::Vector && reads_field(target, name)) {
         return swizzle_member(member, target);
     }
 

@@ -1,0 +1,64 @@
+import std::ops;
+
+typedef float<3> Point;
+
+/** Lane order. */
+trait Order {
+    /** The first two lanes, swapped. */
+    float<2> yx() const;
+}
+
+impl Point {
+    /** The last two lanes, reversed. */
+    float<2> zy() const {
+        return self.zy;
+    }
+
+    /** A point with every lane `x`. */
+    static Point xx(float x) {
+        return (Point){ x, x, x };
+    }
+}
+
+impl float<2> {
+    /** No lane `z` or `w`, still a swizzle's name. */
+    float<2> zw() const {
+        return *self;
+    }
+}
+
+impl double<8> {
+    /** Eight lanes, still a swizzle's name. */
+    double<2> xy() const {
+        return (double<2>){ (*self)[0], (*self)[1] };
+    }
+}
+
+impl<T: ops::Float> T<4> {
+    /** A family's method. */
+    T<2> wx() const {
+        return self.wx;
+    }
+}
+
+impl Order for Point {
+    float<2> yx() const {
+        return self.yx;
+    }
+}
+
+impl float<4> * {
+    /** Reached by `q.xz()` on a `float<4> *q`, before auto-deref. */
+    float<2> xz() {
+        return (**self).xz;
+    }
+}
+
+int main() {
+    Point p = Point::xx(1);
+    float<4> v = { 0 };
+    float<4> *q = &v;
+    float<2> r = Order::yx(&p) + q.xz();
+
+    return (int)r.x;
+}
