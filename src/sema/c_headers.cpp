@@ -4220,7 +4220,10 @@ MacroAnswer HeaderReader::read_answer(CXTranslationUnit unit, const RoleProbe *r
             answer.note = note != nullptr ? take(clang_getDiagnosticSpelling(note)) : answer.note;
             clang_disposeDiagnostic(note);
             answer.problem = answer.problem.empty() ? text : answer.problem;
-            error_lines.insert(line);
+
+            if (question) {
+                error_lines.insert(line);
+            }
         }
 
         clang_disposeDiagnostic(diagnostic);
