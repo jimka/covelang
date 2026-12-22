@@ -964,6 +964,26 @@ T<3> midpoint<T: ops::Float>(T<3> p, T<3> q) {
 
 A literal must be one `float` holds, so `16777217` and `1e300` are errors, and any other value of another type converts by a cast, `(T)n`. The rules are in [spec 8.4](spec/8-generics.md#84-checking-generic-bodies).
 
+An impl can do the same for the vector and matrix types themselves: `impl<T: ops::Float> T<3>` gives its functions to `float<3>` and `double<3>`, so `v.dot(w)` works on either. An impl on one of them hides just the functions it defines, and the family's other functions, in their copies for that type too, call it:
+
+```cove
+impl<T: ops::Float> T<3> {
+    T dot(const Self *o) const {
+        Self p = *self * *o;
+
+        return p[0] + p[1] + p[2];
+    }
+
+    T length_squared() const { return self.dot(self); }
+}
+
+impl double<3> {
+    double dot(const Self *o) const { … }    // used by double<3>'s length_squared too
+}
+```
+
+The rules are in [spec 8.6](spec/8-generics.md#86-generic-impls).
+
 A generic struct may have bounds too, which whatever names it with a type parameter repeats, and a trait impl may cover every instance whose arguments satisfy its bounds. An instance's own impl of the trait wins over it:
 
 ```cove
