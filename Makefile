@@ -104,7 +104,9 @@ CXXERRORFLAGS := \
 
 ifeq ($(PROFILE),debug_checked)
     # A UBSan report ends cove as an ASan report does (by SIGABRT under tests/run.sh's abort_on_error=1), so no check
-    # of make test passes with one.
+    # of make test-checked passes with one. -O1, as ASan's documentation advises: make test-checked took 18 min 53 s
+    # against 33 min 15 s at -O0 (2026-12-22), at the cost of some locals a debugger shows as optimized out.
+    OPTFLAGS       := -O1
     SANITIZERFLAGS := -fsanitize=address,undefined -fno-sanitize-recover=undefined
     DEBUGFLAGS     := -g -fno-omit-frame-pointer
 else ifeq ($(PROFILE),release)
