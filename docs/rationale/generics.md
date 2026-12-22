@@ -230,3 +230,41 @@ A function passed to an `inline` parameter adds, in each module that passes it, 
 - Making an argument that names no function, such as a variable, an error at an `inline` parameter: a function chosen at run time is legitimate. The shared copy gives the same result, only through the pointer.
 - A `<=>` operator or a separate trait for a three-way result: `Ord` already declares `compare`, so a bounded body calls it as any bound's method (the user's choice, 2026-12-08).
 - Calling `equals`, `add`, `sub`, `mul` and `div` on a `T`: their operators say the same. And the copy of `add` for a built-in type would have to convert the promoted result of `+` back to `T`.
+
+## The bound `ops::Float`
+
+A type parameter bounded by `ops::Float` stands for `float` or `double`, and its body uses it as a real floating type: C's arithmetic, comparisons and casts, number literals beside it, and vectors and matrices of it. Rules: [spec 8.4](../spec/8-generics.md#84-checking-generic-bodies), [8.8](../spec/8-generics.md#88-operator-traits).
+
+```cove
+// mix.cove
+import std::ops;
+
+T half_way<T: ops::Float>(T a, T b) {
+    return a + (b - a) * 0.5;
+}
+
+float f(float a, float b) {
+    return half_way<float>(a, b);
+}
+```
+```c
+// generated C, abridged
+static float mix__half_way__float(float a, float b) {
+    return a + (b - a) * 0.5f;    // the literal is a float in the float copy
+}
+
+static double mix__half_way__double(double a, double b) {
+    return a + (b - a) * 0.5;
+}
+```
+
+**Why.** C writes numeric code twice, `sqrtf` beside `sqrt`, a `float` function beside a `double` one, and keeps the two in step by hand. The operator traits cannot say "a floating type": `T: ops::Add + ops::Mul` lets `a * b` through, but not `a * 0.5`, not `-a`, not a cast and not `T<4>`, which a vector needs to know its lane's bytes. A closed bound that only `float` and `double` satisfy lets the checker treat `T` as a real floating type, so every rule that holds for both, C's operators, the conversions, a vector's lanes and a matrix's elements, holds for `T`. A literal becomes a `T` because `0.5` is how numeric code is written; `float` must hold it, since the copy for `float` would otherwise round `16777217` or make `1e300` infinite without a word.
+
+**Cost.** None: each copy is the function one would write by hand for its type, with `0.5f` in the `float` copy so that it computes in `float`.
+
+**Not chosen.**
+
+- Operator bounds plus a trait for literals: a body would need five bounds for what one says, and still no vectors of `T`, since their size depends on the lane.
+- Named constants and constant expressions becoming a `T`, as literals do: `k` with `constexpr double k = 0.1;` is a `double`, and in the `float` copy it narrows; `(T)k` says so.
+- Lane masks of `T<N>`: the mask has `int` lanes in the copy for `float` and `long` lanes in the copy for `double`, and a body cannot name a type that differs between its copies, so comparing two `T<N>` is an error, and a body compares lanes one by one.
+- `long double` satisfying `Float`: its size, precision and vector support differ by target, and no copy of std needs it.

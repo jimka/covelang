@@ -2,9 +2,10 @@
 
 [The standard library](README.md)
 
-`std::ops` declares the operator traits (spec 8.8). A bound on one lets a generic body use its operators on a `T`, and
-an impl of one for a struct makes its operators on that struct direct calls of the impl's function, in generic and in
-ordinary code. The module has no code and no C file.
+`std::ops` declares the operator traits (spec 8.8), and `Float`, a bound for `float` and `double` ([below](#float)). A
+bound on an operator trait lets a generic body use its operators on a `T`, and an impl of one for a struct makes its
+operators on that struct direct calls of the impl's function, in generic and in ordinary code. The module has no code
+and no C file.
 
 ```cove
 // money.cove
@@ -62,3 +63,33 @@ int main() {
 - A generic body reaches `Eq`, `Add`, `Sub`, `Mul` and `Div` only through their operators. With `T: ops::Ord` it may
   also call `a.compare(&b)`: the impl's function for a struct, and `-1`, `0` or `1` from `<` and `>` for a built-in
   type, each operand read once (spec 8.8).
+
+## Float
+
+`ops::Float` has no function. Only `float` and `double`, unqualified, satisfy it, with no impl, and an impl of it is an
+error. A body over `T: ops::Float` uses `T` as a real floating type, with C's arithmetic, comparisons and casts, number
+literals as `T`, and `T<N>` and `T<C,R>` as its vectors and matrices (spec 8.4, 8.8). So one body replaces a `float`
+and a `double` twin, and each copy is the function you would write for its type:
+
+```cove
+// scale.cove
+import std::io;
+import std::ops;
+
+T<3> scaled<T: ops::Float>(T<3> v, T k) {
+    return v * k * 0.5;
+}
+
+int main() {
+    float<3> f = scaled<float>((float<3>){ 1, 2, 3 }, 4);
+    double<3> d = scaled<double>((double<3>){ 1, 2, 3 }, 4);
+    io::printf("%g %g\n", (double)f.z, d.z);
+
+    return 0;
+}
+```
+
+- A literal beside a `T` becomes a `T` that `float` must hold: `16777217` and `1e300` are errors. Any other value of
+  another type converts by a cast, `(T)n`.
+- `T<N>` counts each lane as `double`'s 8 bytes, so `T<8>` is the widest. Its comparisons are errors, since their lane
+  mask differs between the copies.
