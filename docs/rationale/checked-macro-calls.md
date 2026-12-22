@@ -48,7 +48,7 @@ So `lenght` in `MAX(lenght, 0)` is an error. Cove checks `b` in `offsetof(struct
 
 A name that a macro replaces was a C compiler error or a silent change of meaning. The module's C file says which macros it sees, so Cove reports it. The C files of other modules are not the module's to check, so the generated C undefines their macros around its text instead.
 
-**Cost.** Three probe lines per function-like macro, in the parse that already types object-like macros, kept in the header cache. A call of any other shape, or of a builtin with a name argument, is one question, kept in `cove-c-macros.cache`. The guards are a few pragma lines, only where a name of the module's text is a macro in some other C file of the program.
+**Cost.** Three probe lines per function-like macro, in the parse that already types object-like macros, kept in the header cache. A call of any other shape, or of a builtin with a name argument, is one question, kept in the answers cache ([The C header cache](../build/compiling.md#the-c-header-cache)). The guards are a few pragma lines, only where a name of the module's text is a macro in some other C file of the program.
 
 **Not chosen.**
 

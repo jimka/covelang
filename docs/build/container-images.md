@@ -13,7 +13,7 @@ docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/work" ghcr.io/jimka/cove:0.1.0 
 docker run --rm -it -u "$(id -u):$(id -g)" -v "$PWD:/work" ghcr.io/jimka/cove:0.1.0
 ```
 
-`-v` mounts the project at `/work`, and `-u` makes the files `cove` writes yours instead of root's. `cove run file.cove` keeps its build, header cache included, in the home directory, which does not outlast the container (with `-u`, often one it cannot write), so it compiles everything every time ([Scripts](commands.md#scripts)); a project keeps its cache in `build/`.
+`-v` mounts the project at `/work`, and `-u` makes the files `cove` writes yours instead of root's. `cove run file.cove` keeps its build, and every `cove` its C header cache, in the home directory, which does not outlast the container (with `-u`, often one it cannot write), so it compiles everything every time ([Scripts](commands.md#scripts)). A project's header cache then falls back to `build/<profile>/c/` ([The C header cache](compiling.md#the-c-header-cache)).
 
 In CI, the jobs below run as root, and an error, or a warning under `-Werror`, fails the job; once the project has tests, add `cove test` before the build (with none it fails, see [Testing](testing.md#testing)). In GitHub Actions, a job runs its steps in the image, in `.github/workflows/build.yml`:
 
