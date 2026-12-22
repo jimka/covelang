@@ -35,6 +35,9 @@ import std::libc::io;
 import std::libc::stdlib;
 import std::libc::string as cstring;
 import std::libc::varargs;
+import c "sys/resource.h";    // getrlimit, setrlimit, RLIMIT_CORE
+import c "sys/prctl.h";       // prctl
+import c "linux/prctl.h";     // PR_SET_DUMPABLE
 
 // Importers get the types the checks take: Error, size_t and Str, with their methods.
 export { Error, size_t, Str };
@@ -653,17 +656,19 @@ inline bool debug_checks() {
 /**
  * From here on the test passes only if it aborts and prints a text after this call. Call it just before the statement
  * that must abort. A `stderr` stream that does not write to descriptor 2, or a descriptor 2 that is not the file
- * `cove test` opened, fails the test with that reason.
+ * `cove test` opened, fails the test with that reason. Under cove's runner the process is marked not dumpable, so the
+ * abort costs no core dump. In a process the test forked, under cove's runner it only marks that process, whose abort
+ * the test judges by its status; call it there too before an abort on purpose.
  *
  * Parameters:
  * - `text`: the text the abort prints; `""` accepts any abort. A text over 256 bytes fails the test with that reason.
  *
  * Cost:
- * C's `fflush` of `stdout`, a store and a compare. Under cove's runner, also C's `getpid`, and in the test's own
- * process `fflush` of every stream, `fileno`, `fstat`, `lseek`, `snprintf`, a `memcpy` of `text`'s bytes and an
- * `fwrite` of a line to the results file. A misuse, such as a text over 256 bytes, adds `snprintf`, `fflush` of
- * `stdout`, `fprintf` to `stderr`, an `fwrite` to the results file under cove's runner, then `_Exit`. The C library
- * and the kernel decide the costs of their functions.
+ * C's `fflush` of `stdout`, a store and a compare. Under cove's runner, also `prctl` and C's `getpid`, and in the
+ * test's own process `fflush` of every stream, `fileno`, `fstat`, `lseek`, `snprintf`, a `memcpy` of `text`'s bytes and
+ * an `fwrite` of a line to the results file. A misuse, such as a text over 256 bytes, adds `snprintf`, `fflush` of
+ * `stdout`, `fprintf` to `stderr`, an `fwrite` to the results file under cove's runner, then `_Exit`. The C library and
+ * the kernel decide the costs of their functions.
  */
 void expect_abort(Str text) {
     fflush(stdout);
@@ -673,6 +678,11 @@ void expect_abort(Str text) {
         char reason[RECORD_MAX];
         snprintf(reason, sizeof(reason), "expect_abort's text is longer than %d bytes", MESSAGE_MAX);
         misused(reason);
+    }
+
+    // Under cove's runner the abort costs no dump, whatever `core_pattern` says (leave_no_core).
+    if (results != nullptr) {
+        prctl(PR_SET_DUMPABLE, 0UL, 0UL, 0UL, 0UL);    // glibc's prctl reads four unsigned longs after the option
     }
 
     if (results == nullptr || getpid() != main_process) {
@@ -728,12 +738,30 @@ void expect_abort(Str text) {
 }
 
 /**
+ * Makes sure that a test cove's runner started writes no core file, nor does a process it forks: the soft `RLIMIT_CORE`
+ * goes to 0, which a file `core_pattern` and QEMU's user mode follow. A pipe `core_pattern`, such as WSL's crash
+ * capture or apport, ignores it; `expect_abort` marks the process not dumpable, which every `core_pattern` follows, so
+ * an expected abort costs no dump. The mark waits for `expect_abort`, as it also gives the process's own `/proc/self`
+ * files to root and refuses a debugger's attach.
+ *
+ * Cost:
+ * Two system calls: `getrlimit` and `setrlimit`.
+ */
+static void leave_no_core() {
+    struct rlimit core = {};
+    getrlimit(RLIMIT_CORE, &core);
+    core.rlim_cur = 0;
+    setrlimit(RLIMIT_CORE, &core);
+}
+
+/**
  * The generated main's work: runs a test in this process, appending its records to the file that `--results <file>`
  * names under cove's runner.
  *
  * Parameters:
  * - `argc`: the number of arguments in `argv`.
- * - `argv`: the program's arguments: `argv[1]` names the test, then `--results <file>` under cove's runner.
+ * - `argv`: the program's arguments: `argv[1]` names the test, then `--results <file> --alarm <seconds>` under cove's
+ *   runner.
  * - `cases`: the tests, an array of `count`.
  * - `count`: the number of tests.
  *
@@ -743,10 +771,10 @@ void expect_abort(Str text) {
  *
  * Cost:
  * O(n) in `count`: a `strcmp` per test until the name matches. For that test, a `strcmp` of `argv[2]` when `argc` is
- * above 3, and under cove's runner `fopen` and `setvbuf` of the results file; then two `getpid`s, `setvbuf` of
- * `stdout`, the test's function, whose cost the test decides, and, under cove's runner, an `fwrite` of a line to the
- * results file. A name no test has gives an `fprintf` per test instead. The C library and the kernel decide the costs
- * of their functions.
+ * above 3, and under cove's runner `fopen` and `setvbuf` of the results file, `getrlimit` and `setrlimit`, a `strcmp`
+ * of `argv[4]`, a `strtoul` and an `alarm`; then two `getpid`s, `setvbuf` of `stdout`, the test's function, whose cost
+ * the test decides, and, under cove's runner, an `fwrite` of a line to the results file. A name no test has gives an
+ * `fprintf` per test instead. The C library and the kernel decide the costs of their functions.
  */
 int run(int argc, char **argv, const Case *cases, size_t count) {
     for (size_t i = 0; argc > 1 && i < count; i++) {
@@ -754,8 +782,9 @@ int run(int argc, char **argv, const Case *cases, size_t count) {
             continue;
         }
 
-        if (argc > 3 && strcmp(argv[2], "--results") == 0) {    // argv: the program, the test, --results, its file
-            results = fopen(argv[3], "ae");                     // close-on-exec, as every descriptor std opens
+        // Under cove's runner, argv is: the program, the test, --results, its file, --alarm, its seconds.
+        if (argc > 3 && strcmp(argv[2], "--results") == 0) {
+            results = fopen(argv[3], "ae");    // close-on-exec, as every descriptor std opens
 
             if (results == nullptr) {
                 fprintf(stderr, "cannot write '%s'\n", argv[3]);
@@ -764,6 +793,11 @@ int run(int argc, char **argv, const Case *cases, size_t count) {
             }
 
             setvbuf(results, nullptr, _IONBF, 0);
+            leave_no_core();
+        }
+
+        if (argc > 5 && strcmp(argv[4], "--alarm") == 0) {
+            alarm((unsigned)strtoul(argv[5], nullptr, 10));
         }
 
         main_process = getpid();
