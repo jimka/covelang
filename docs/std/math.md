@@ -66,6 +66,11 @@ Every function exists for both element types. The names follow the lane type: `V
 `Mat4f::perspective` and `Mat4d::perspective`, `Quatf` and `Quatd`. The `double` forms give about 16 digits where
 `float` gives about 7, for work such as large worlds or simulations that accumulate.
 
+One source serves both: each function is written once, in impls on the vector and matrix families and on `Quat<T>`
+([spec 8.6](../spec/8-generics.md#86-generic-impls)), and a form measured for one element type replaces it for that
+type. So a generic function may take either precision, `<T: ops::Float>(T<3> v)` or `math::Quat<T>`, and its calls run
+each type's own measured form.
+
 A `double` vector takes twice the bytes. Without AVX in the C flags, the C compiler splits a `Vec4d` into two 16-byte
 registers, and most `double` functions took 1.5 to 1.9 times as long as their `float` forms
 ([How std compares](../performance.md)). Choose `double` where the precision matters more than the time.
@@ -74,7 +79,8 @@ registers, and most `double` functions took 1.5 to 1.9 times as long as their `f
 
 `Vector<T>` is the trait that `Vec2f` to `Vec4f` implement as `Vector<float>` and `Vec2d` to `Vec4d` as
 `Vector<double>`, so a generic function can take any vector of one lane type, `<V: math::Vector<float>>`, or of either,
-`<V: math::Vector<T>, T>`, whose `T` a call reads from the vector's impl.
+`<V: math::Vector<T>, T: ops::Float>`, whose `T` a call reads from the vector's impl. Both traits take only `float` and
+`double`, so a `T` they name is bounded by `ops::Float`.
 
 | Method | Does |
 | --- | --- |
@@ -92,8 +98,8 @@ A caller with one or two angles uses a `Vec2f`, whose sine and cosine take one r
 ## Matrices
 
 `Matrix<T>` gives `Mat2f` to `Mat4f`, as `Matrix<float>`, and `Mat2d` to `Mat4d`, as `Matrix<double>`, their
-`transpose()`, `determinant()` and `inverse()`, so `<M: math::Matrix<T>, T>` takes a square matrix of either element
-type. The rest are functions of each type, called through it, such as `Mat4f::identity()` or
+`transpose()`, `determinant()` and `inverse()`, so `<M: math::Matrix<T>, T: ops::Float>` takes a square matrix of
+either element type. The rest are functions of each type, called through it, such as `Mat4f::identity()` or
 `math::Mat4f::identity()`:
 
 | Function | Does |
@@ -119,9 +125,9 @@ same pair for `double[3][3]`.
 
 ## Quaternions
 
-`Quatf` and `Quatd` hold one vector, `v`, of `(x, y, z, w)`, `w` the real part, as glam, cglm and DirectXMath store
-it. The field is public, so a quaternion uploads or swizzles as its vector. Its zero value is not a rotation:
-`Quatf::identity()` is.
+`Quatf` and `Quatd` are `Quat<float>` and `Quat<double>` of one generic struct, `Quat<T>`, and hold one vector, `v`, of
+`(x, y, z, w)`, `w` the real part, as glam, cglm and DirectXMath store it. The field is public, so a quaternion uploads
+or swizzles as its vector. Its zero value is not a rotation: `Quatf::identity()` is.
 
 | Function | Does |
 | --- | --- |
@@ -174,6 +180,9 @@ AArch64. Its results differ between the two, so a program whose results must not
 
 These functions do one thing to every element of an array, such as normalizing every normal of a mesh or moving every
 point by one matrix. Most of them compute several elements at once, which a loop over the single calls cannot do.
+They are functions of `Vec3f`, `Vec3d`, `Mat3f`, `Mat3d`, `Mat4f`, `Mat4d`, `Quatf` and `Quatd`, which a generic
+function cannot reach. `translate_all` and `scale_all` are written once for `T<3>`, but as static functions they take
+their lane type from a typedef, `Vec3f::scale_all` ([spec 8.6](../spec/8-generics.md#86-generic-impls)).
 
 | Function | Does |
 | --- | --- |
@@ -281,8 +290,8 @@ size, or infinite, to the C library's `sin` and `cos`, every lane of it. The fas
 - **Two copies of those loops** are in every x86-64 build. `std::math::arrays` compiles `std::math::arrays::portable`
   once for the build's flags and once for AVX2, and a call runs the AVX2 one where the processor has it. That copy uses
   no FMA, whose single rounding would give other last bits.
-- **`std::math::simd`**, a leaf module, holds what differs by architecture: the 4×4 inverses and the reciprocal square
-  roots. Its portable file serves every target; `simd.x86_64.cove` and `simd.aarch64.cove` replace pieces of it
-  ([Instruction sets](../build/compiling.md#instruction-sets)).
+- **`std::math::simd`**, a leaf module, holds what differs by architecture: the 4×4 inverse of either element type and
+  the reciprocal square roots. Its portable file serves every target; `simd.x86_64.cove` and `simd.aarch64.cove` replace
+  pieces of it ([Instruction sets](../build/compiling.md#instruction-sets)).
 
 [How std compares](../performance.md) measures `std::math` against cglm, glm, DirectXMath and glam.
