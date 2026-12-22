@@ -201,8 +201,10 @@ end_tree() {
 TMP=$(mktemp -d)
 : >"$TMP/results"
 
-# cove run keeps its builds under XDG_CACHE_HOME; the tests must not read or fill the developer's. It is the one
-# directory the checks share: cove run keeps a build directory per entry file, and no two checks run the same one.
+# cove run keeps its builds under XDG_CACHE_HOME, and every cove its C header cache; the tests must not read or fill
+# the developer's. It is the one directory the checks share: cove run keeps a build directory per entry file, and no two
+# checks run the same one, and the header cache, which each check reads what the others wrote from, is written by
+# renames, so that parallel checks never see half a file.
 export XDG_CACHE_HOME="$TMP/cache"
 
 # The result cache: with TEST_CACHE set, as `make test` sets it, a check whose key is the same as when it last passed
@@ -261,8 +263,8 @@ run_stamp() {
 
 # The audit's list starts with what the run stamp holds of the repository, after two empty fields.
 [ -z "${CACHE_AUDIT:-}" ] ||
-    printf '\t\t%s\n' "$COVE $PWD/tests/run.sh $(dirname "$COVE")/../lib ${PKG_CONFIG_PATH//:/ } $(stamped_trees |
-        tr '\n' ' ')" >"$CACHE_AUDIT"
+    printf '\t\t%s\n' "$COVE $PWD/tests/run.sh $(dirname "$COVE")/../lib ${PKG_CONFIG_PATH//:/ } ${TEST_CACHE:-} $(
+        stamped_trees | tr '\n' ' ')" >"$CACHE_AUDIT"
 
 cache_dir=""    # this run stamp's directory of TEST_CACHE, one file per kept pass, empty when the run uses no cache
 cached=0        # results printed from the cache
@@ -276,6 +278,17 @@ elif [ -n "${TEST_CACHE:-}" ]; then
     mkdir "$TMP/passed" && touch "$TMP/stamped"
     run_hash=$(run_stamp)
     cache_dir="$TEST_CACHE/$run_hash"
+fi
+
+# With the result cache, the C header cache is kept for the next run with the same run stamp, in
+# $TEST_CACHE/c-headers-<run stamp>: the stamp holds what a section's own checks leave out, the cove binary and the
+# headers installed in the system's directories, so a run after a change to lib/ or the tests alone starts with what
+# the last one read. The run stamp keys that directory, so the audit counts it with the stamp's parts. Without the
+# result cache, as in make test-checked and the Docker image, the header cache is the run's own.
+if [ -n "$cache_dir" ]; then
+    find "$TEST_CACHE" -mindepth 1 -maxdepth 1 -name 'c-headers-*' ! -name "c-headers-$run_hash" -exec rm -rf {} +
+    mkdir -p "$TEST_CACHE/c-headers-$run_hash" "$XDG_CACHE_HOME/cove"
+    ln -s "$TEST_CACHE/c-headers-$run_hash" "$XDG_CACHE_HOME/cove/c-headers"
 fi
 
 # The generated C must be free of diagnostics: C23 requires one for every constraint violation, and a warning counts.
