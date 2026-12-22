@@ -2159,7 +2159,7 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
     bool builtin = target->kind == SemKind::Builtin || target->kind == SemKind::Vector ||
                    target->kind == SemKind::Matrix;
 
-    if (builtin && impl_type_symbol(_impls, target) != nullptr) {
+    if (builtin && !functions_of(_impls, target).impls.empty()) {
         MemberLookup found = lookup_impl_member(target, name);
         Symbol *function = found.outcome == MemberLookup::Outcome::NotFound
                                ? lookup_type_impls(target, name, ImplFunctionKind::Static).any()

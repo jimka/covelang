@@ -107,10 +107,11 @@ public:
                           const std::vector<std::string> &functions = {});
 
     /**
-     * The C name of the copy of the generic impl method `method` for the instance `receiver` (null if the method's impl
-     * is not generic) and the method's own `args`: substituted, registered, or the instance's own function that hides
-     * it (spec 8.6); the always-inline copy when `inline_call`, the `[[inline]]` call it is the callee of, is given;
-     * the copy for `functions`, those its `inline` parameters receive (called_functions), when one names a function.
+     * The C name of the copy of the generic impl method `method` for the type `receiver`, which gives a generic impl's
+     * parameters their arguments (impl_arguments), and the method's own `args`: substituted, registered, or the
+     * instance's own function that hides it (spec 8.6); the always-inline copy when `inline_call`, the `[[inline]]`
+     * call it is the callee of, is given; the copy for `functions`, those its `inline` parameters receive
+     * (called_functions), when one names a function.
      */
     std::string method_copy_name(const Symbol &method, const SemType *receiver,
                                  const std::vector<const SemType *> &args, const Expr *inline_call = nullptr,

@@ -788,9 +788,8 @@ for subject in IntCell::get LongCell::get; do
     prints 'aliases.cove:92:7: method Cell::get: T get() const' q def "$subject" aliases.cove
 done
 
-# A typedef of a C struct, a module's or its header's, names too the methods of another module's impls on a declaration
-# of the tag, which a call reaches after the definition's own (spec 2.4), but not their static functions, which `T::f`
-# does not reach.
+# A typedef of a C struct, a module's or its header's, names too the functions of another module's impls on a
+# declaration of the tag, which a call reaches after the definition's own (spec 2.4).
 mkdir -p twin
 printf 'struct foo;\n' >twin/decl.h
 printf 'struct foo {\n    int x;\n};\n\ntypedef struct foo CFoo;\n' >twin/def.h
@@ -844,7 +843,7 @@ for subject in Bar::three CFoo::three; do
 done
 
 prints 'twin/main.cove:7:9: method struct foo::two: int two() const' q def Bar::two twin/main.cove
-fails "cove: error: no declaration named 'Bar::one'" q def Bar::one twin/main.cove
+prints 'twin/opaque.cove:4:16: function struct foo::one: static int one()' q def Bar::one twin/main.cove
 prints 'twin/main.cove:6:13: impl struct foo
 twin/opaque.cove:3:13: impl struct foo' q impls Bar twin/main.cove
 

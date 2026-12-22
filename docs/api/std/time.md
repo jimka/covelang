@@ -33,6 +33,8 @@ A length of time in nanoseconds. It is signed, so a difference of two instants m
 years. A duration is built and converted with C's operators and the units: `250 * MILLISECOND`, and
 `d / MILLISECOND` for whole milliseconds, since division truncates toward zero. Overflow is undefined behaviour.
 
+Impls: [`impl Hash for long`](hash.md#impl-Hash-for-long), [`impl Show for long`](test.md#impl-Show-for-long).
+
 [lib/std/time.cove:34](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L34)
 
 ## <a id="NANOSECOND"></a>`NANOSECOND`

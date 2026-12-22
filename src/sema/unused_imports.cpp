@@ -620,12 +620,14 @@ void walk(ImportUses &uses, const Program &program, const Module &module) {
 
         bool typed = expr.receiver_type != nullptr && expr.receiver_type->kind != SemKind::Param;
 
-        const ImplInfo *found = expr.bound_trait != nullptr && typed
-                                    ? find_type_trait_impl(program.impls, expr.receiver_type, *expr.bound_trait)
-                                    : nullptr;
+        // An operator on a struct calls its trait's function; a bound's method call has a type parameter receiver.
+        const OperatorTrait *row = typed && expr.bound_trait != nullptr ? find_operator(expr.op) : nullptr;
+        const Symbol *found = row != nullptr ? trait_function(program.impls, expr.receiver_type, *expr.bound_trait,
+                                                              std::string(row->method))
+                                             : nullptr;
 
         if (found != nullptr) {
-            uses.brings(*found->module);
+            uses.brings(*found->impl->module);
         }
     }
 }

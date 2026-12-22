@@ -169,9 +169,11 @@ void Checker::check_impls() {
         for (const DeclGroup *item : impl.decl->items) {
             bool is_function = instance != nullptr && item->kind == GroupKind::Declarations;
             const Symbol *function = is_function ? item->decls.front()->sym : nullptr;
-            const Symbol *hidden = function != nullptr ? hiding_function(_impls, *instance->sym, *function) : nullptr;
+            const Symbol *hidden = function != nullptr ? hidden_function(_impls, *function) : nullptr;
+            std::vector<const SemType *> args =
+                hidden != nullptr ? impl_arguments(*hidden->impl, impl.type->type) : std::vector<const SemType *>{};
             Substitution substitution =
-                hidden != nullptr ? bind_type_params(*hidden->impl_type_params(), instance->type_args) : Substitution{};
+                hidden != nullptr ? bind_type_params(*hidden->impl_type_params(), args) : Substitution{};
 
             if (hidden != nullptr && !same_signature(*hidden->decl, *function->decl, substitution)) {
                 error(function->loc, "'" + function->name + "' for '" + impl.type->name + "' must have the signature " +
@@ -256,9 +258,9 @@ void Checker::check_trait_conformance(const ImplInfo &impl) {
 
     for (const DeclGroup *item : trait.items) {
         for (const Decl *declared : item->decls) {
-            auto it = impl.functions.find(declared->name.name);
+            auto it = impl.defined.find(declared->name.name);
 
-            if (it != impl.functions.end()) {
+            if (it != impl.defined.end()) {
                 check_trait_function(impl, *declared, *it->second->decl);
 
                 continue;
@@ -355,7 +357,7 @@ void Checker::check_const_receiver(uint8_t quals, const Decl &method, const Impl
 
     const Decl *twin = plain.empty()                     ? nullptr
                        : trait != nullptr                ? find_trait_function(*trait->trait_def, plain)
-                       : impl->functions.contains(plain) ? impl->functions.at(plain)->decl
+                       : impl->defined.contains(plain)   ? impl->defined.at(plain)->decl
                                                          : nullptr;
 
     const Module &owner_module = trait != nullptr ? *trait->module : *impl->module;
@@ -473,7 +475,7 @@ const SemType *Checker::generic_call_type(Expr *call, NamePath &written, const L
                                           const SemType *receiver) {
     const SemType *type = decl_type(function.decl);
     bool generic_impl = function.impl_type_params() != nullptr;
-    std::vector<const SemType *> args = generic_impl ? receiver->tag->type_args : std::vector<const SemType *>{};
+    std::vector<const SemType *> args = impl_arguments(*function.impl, receiver);
     // Own type arguments left out are inferred from the call's arguments (spec 8.3).
     bool own_usable = written.type_args.empty() && !function.decl->type_params.empty()
                           ? infer_type_args(*call, _types.substitute(type, bind_function_type_args(function, args)),
@@ -606,8 +608,8 @@ const SemType *Checker::trait_call_type(Expr *call) {
         return _types.unknown();
     }
 
-    // The receiver must be a `T *` exactly, `T` a type Cove can see, whose impls find_type_trait_impl looks up (spec
-    // 3.8); no auto-deref and no implicit `&` (a scaffold choice).
+    // The receiver must be a `T *` exactly, `T` a type Cove can see, whose functions functions_of gives (spec 3.8); no
+    // auto-deref and no implicit `&` (a scaffold choice).
     const Expr *first = call->args.front();
     const SemType *receiver = _types.decayed(first->sem);
     const Expr *address = strip_parens(first);
@@ -630,22 +632,22 @@ const SemType *Checker::trait_call_type(Expr *call) {
         return _types.unknown();
     }
 
-    const ImplInfo *impl = find_type_trait_impl(_impls, receiver->base, trait);
+    const TraitFunctions *implemented = functions_of(_impls, receiver->base).implemented(trait);
+    const std::string &name = callee->name.segments.back().name;
+    const ImplInfo *scope = implemented != nullptr ? implemented->scope_of(name) : nullptr;
 
-    if (impl == nullptr || !impl_in_scope(*_module, *impl->module)) {
-        report_missing_trait_impl(call, receiver->base, trait, impl);
+    if (scope == nullptr || !impl_in_scope(*_module, *scope->module)) {
+        report_missing_trait_impl(call, receiver->base, trait, scope);
 
         return _types.unknown();
     }
-
-    auto it = impl->functions.find(callee->name.segments.back().name);
 
     // A missing function was already reported by trait conformance.
-    if (it == impl->functions.end()) {
+    if (implemented->find(name) == nullptr) {
         return _types.unknown();
     }
 
-    const Symbol &function = *it->second;
+    const Symbol &function = *implemented->find(name);
     const SemType *type =
         generic_call_type(call, callee->name, callee->loc, function, _types.without_quals(receiver->base));
 
@@ -656,8 +658,8 @@ const SemType *Checker::trait_call_type(Expr *call) {
     callee->sem = type;
     call->method = &function;
     note_impl_call(Ident{callee->name.spelling(), callee->loc}, &function);
-    check_const_receiver(addressed ? object_quals(address->lhs) : receiver->base->quals, *function.decl, impl, &trait,
-                         first->loc);
+    check_const_receiver(addressed ? object_quals(address->lhs) : receiver->base->quals, *function.decl, function.impl,
+                         &trait, first->loc);
     check_call_arguments(call, type, 0, declaration_of(&function));
 
     return function_result(type);
@@ -703,31 +705,30 @@ const SemType *Checker::bounded_operator_type(Expr *expr, const OperatorTrait &e
 
 /** An operator trait's operator on two values of the struct `type`: an impl of the trait must apply to it (O3). */
 const SemType *Checker::struct_operator_type(Expr *expr, const OperatorTrait &entry, const SemType *type) {
-    const ImplInfo *impl = find_operator_impl(_impls, type, entry.trait);
+    const TraitFunctions *implemented = find_operator_functions(functions_of(_impls, type), entry.trait);
 
-    if (impl == nullptr || !satisfies(type, *impl->trait)) {
+    if (implemented == nullptr || !satisfies(type, *implemented->impl->trait)) {
         error(expr->loc, "'" + std::string(entry.op) + "' on '" + describe_type(type) + "' needs an impl of '" +
                              std::string(entry.trait) + "' from std::ops that applies to it (spec 8.8)");
 
         return _types.unknown();
     }
 
-    return record_operator(expr, entry, *impl->trait, type, impl);
+    return record_operator(expr, entry, *implemented->impl->trait, type, implemented->find(std::string(entry.method)));
 }
 
 /**
  * Record an operator as a call of `trait`'s function on `type` (spec 8.8): each operand is passed by address when it is
  * an lvalue qualified at most `const`, since the trait's function and its parameter are const, and copied otherwise. A
- * copy whose type arguments add other qualifiers copies too. `impl` is the impl on a struct, whose function is recorded
+ * copy whose type arguments add other qualifiers copies too. `function` is the trait's function a struct has, recorded
  * as called (note_impl_call), null on a type parameter.
  */
 const SemType *Checker::record_operator(Expr *expr, const OperatorTrait &entry, const Symbol &trait,
-                                        const SemType *type, const ImplInfo *impl) {
+                                        const SemType *type, const Symbol *function) {
     auto addressable = [](const Expr *e) { return is_lvalue(e) && (object_quals(e) & ~QUAL_CONST) == 0; };
     expr->bound_trait = &trait;
     expr->receiver_type = type;
     std::string method(entry.method);
-    const Symbol *function = impl != nullptr && impl->functions.contains(method) ? impl->functions.at(method) : nullptr;
     note_impl_call(Ident{trait.name + "::" + method, expr->loc}, function);
     note_copy_use(CopyUse{nullptr, &trait, method, type, {}, expr->loc});
     expr->receiver = addressable(expr->lhs) ? ReceiverKind::Address : ReceiverKind::Temporary;

@@ -163,11 +163,4 @@ std::string expected_type_args(const std::vector<TypeParam> &params);
  */
 TagInfo *c_struct_behind(Symbol &sym, const TypeTable &types);
 
-/**
- * The symbol whose impls `T::f` searches when `T` is the Cove typedef `sym` (spec 3.4): for an instance of a generic
- * struct, the instance's own symbol, else the generic's (spec 8.6); the struct its chain of plain typedefs ends at,
- * Cove's or C's (spec 3.7); else the impls' symbol of the type it names (spec 3.8); null if none.
- */
-const Symbol *typedef_impls(Symbol &sym, const ImplTable &impls, TypeTable &types);
-
 } // namespace cove

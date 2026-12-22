@@ -157,7 +157,7 @@ const SemType *Checker::lower_named(NamePath &path) {
             }
 
             // `Self` in an impl on a built-in or pointer type is that type (spec 3.8).
-            return path.sym->type != nullptr ? path.sym->type : _types.tag_type(_types.tag_for_symbol(*path.sym));
+            return owner_type(_types, *path.sym);
         case SymbolKind::Trait:
             // `Self` in a trait's declarations, a type parameter of the trait (spec 3.3, 8.7).
             return _types.type_param(path.sym->trait_def->self_param);
@@ -213,23 +213,30 @@ bool Checker::satisfies(const SemType *type, const Symbol &trait) {
         return true;
     }
 
-    const ImplInfo *impl = find_type_trait_impl(_impls, unqualified, trait);
-    const std::vector<TypeParam> *params = impl != nullptr ? &impl->decl->type_params : nullptr;
+    const TraitFunctions *implemented = functions_of(_impls, unqualified).implemented(trait);
+    const ImplInfo *impl = implemented != nullptr ? implemented->impl : nullptr;
 
-    if (impl != nullptr && _module != nullptr) {
+    if (impl == nullptr) {
+        return false;
+    }
+
+    if (_module != nullptr) {
         _program.bound_impls[_module].insert(impl);
     }
 
-    // A generic trait impl's parameters are the struct's, in order (spec 8.6).
-    for (size_t i = 0; params != nullptr && i < params->size(); i++) {
-        for (const NamePath &bound : (*params)[i].bounds) {
-            if (bound.sym != nullptr && !satisfies(unqualified->tag->type_args[i], *bound.sym)) {
+    // A generic trait impl's arguments must satisfy its parameters' bounds (spec 8.6).
+    const std::vector<TypeParam> &params = impl->decl->type_params;
+    std::vector<const SemType *> args = impl_arguments(*impl, unqualified);
+
+    for (size_t i = 0; i < params.size() && i < args.size(); i++) {
+        for (const NamePath &bound : params[i].bounds) {
+            if (bound.sym != nullptr && !satisfies(args[i], *bound.sym)) {
                 return false;
             }
         }
     }
 
-    return impl != nullptr;
+    return true;
 }
 
 /** Report each of `args` that does not satisfy a bound of the type parameter of `generic` at its position (B2). */
@@ -715,11 +722,7 @@ MemberLookup Checker::lookup_own_member(TagInfo &tag, const std::string &name) {
         }
     }
 
-    if (tag.sym != nullptr || shared_impl_symbol(_impls, _types.tag_type(tag)) != nullptr) {
-        return lookup_impl_member(_types.tag_type(tag), name);
-    }
-
-    return MemberLookup{};
+    return lookup_impl_member(_types.tag_type(tag), name);
 }
 
 /** Look up `name` in every struct of one composition depth; two or more hits are a clash (spec 5.2). */
@@ -778,15 +781,13 @@ std::vector<ComposedStruct> Checker::next_depth(const std::vector<ComposedStruct
 MemberLookup Checker::lookup_unpromoted(TagInfo &tag, const Ident &member, bool called, const Symbol *hidden) {
     const std::string &name = member.name;
 
-    if (tag.sym != nullptr || shared_impl_symbol(_impls, _types.tag_type(tag)) != nullptr) {
-        ImplLookup statics = lookup_type_impls(_types.tag_type(tag), name, ImplFunctionKind::Static);
+    ImplLookup statics = lookup_type_impls(_types.tag_type(tag), name, ImplFunctionKind::Static);
 
-        if (const Symbol *function = statics.any()) {
-            return MemberLookup{.outcome = MemberLookup::Outcome::Method, .function = function, .owner = &tag};
-        }
-
-        hidden = hidden != nullptr ? hidden : statics.out_of_scope;
+    if (const Symbol *function = statics.any()) {
+        return MemberLookup{.outcome = MemberLookup::Outcome::Method, .function = function, .owner = &tag};
     }
+
+    hidden = hidden != nullptr ? hidden : statics.out_of_scope;
 
     const CName *macro = tag.def == nullptr ? replacing_macro(_program, *_module, member, called)
                                             : nullptr;
@@ -831,16 +832,12 @@ const Field *Checker::macro_member(TagInfo &tag, const Ident &member, const CNam
 }
 
 /**
- * Spec 3.4 steps 3–4 for the impl functions of kind `kind` of `type`, a struct, built-in or pointer type (spec 3.8): its
- * own impls, then, where they do not hide them, its shared_impl_symbol's: an instance's generic's (spec 8.6), or a C
- * struct's declared-only twin's (C23 6.2.7).
+ * Spec 3.4 steps 3–4 for the impl functions of kind `kind` of `type`, a struct, built-in or pointer type (spec 3.8),
+ * which its TypeFunctions hold: an instance's generic's (spec 8.6) and a C struct's declared-only twin's (C23 6.2.7)
+ * among them.
  */
 ImplLookup Checker::lookup_type_impls(const SemType *type, const std::string &name, ImplFunctionKind kind) {
-    static const Symbol no_impls;  // in no impl table, so it has no impls
-    const Symbol *own = impl_type_symbol(_impls, type);
-
-    return lookup_impl_function(_impls, own != nullptr ? *own : no_impls, name, *_module, kind,
-                                shared_impl_symbol(_impls, type));
+    return lookup_impl_function(functions_of(_impls, type), name, *_module, kind);
 }
 
 /** Spec 3.4 steps 3–4 for `x.m`: the method `m`, inherent first, then exactly one trait impl. */

@@ -76,7 +76,7 @@ const Symbol *replaced_function(const ImplTable &impls, const Symbol &sym) {
         return nullptr;
     }
 
-    const Symbol *hidden = hiding_function(impls, *type->tag->sym, sym);
+    const Symbol *hidden = hidden_function(impls, sym);
 
     return hidden != nullptr && !hidden->module->is_test_module ? hidden : nullptr;
 }

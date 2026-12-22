@@ -93,11 +93,8 @@ struct Qualifier {
     /** A C typedef, of a struct or any other type an impl can be on (spec 3.4, 3.7). */
     const CName *c_typedef = nullptr;
 
-    /**
-     * For a generic struct, `Self` in a generic impl or an instance's, or a typedef of an instance: the instance's own
-     * impls, else the generic (spec 8.6).
-     */
-    const Symbol *impls = nullptr;
+    /** The type `T` names in `T::f` (resolve's qualifier_type), whose functions it reaches (functions_of). */
+    const SemType *type = nullptr;
 };
 
 /** What a question about a macro's expansion says of whether it is a null pointer constant (Expr::null_pointer). */

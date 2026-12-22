@@ -185,8 +185,7 @@ std::string Instances::name_text(const NamePath &path, bool as_type, const Expr 
 std::string Instances::method_copy_name(const Symbol &method, const SemType *receiver,
                                         const std::vector<const SemType *> &args, const Expr *inline_call,
                                         const std::vector<std::string> &functions) {
-    std::vector<const SemType *> all = receiver != nullptr ? substituted(receiver->tag->type_args)
-                                                           : std::vector<const SemType *>{};
+    std::vector<const SemType *> all = substituted(impl_arguments(*method.impl, receiver));
     std::vector<const SemType *> own = substituted(args);
     all.insert(all.end(), own.begin(), own.end());
 
@@ -330,19 +329,17 @@ std::string Instances::impl_function_name(const Symbol &function) {
 std::string Instances::bound_callee(const SemType *type, const Symbol &trait, const std::string &method,
                                     const std::vector<const SemType *> &args) {
     const SemType *receiver = _types.substitute(type, _substitution);
-    const ImplInfo *impl = find_type_trait_impl(_impls, receiver, trait);
+    const Symbol *function = trait_function(_impls, receiver, trait, method);
 
-    if (impl == nullptr || !impl->functions.contains(method)) {
+    if (function == nullptr) {
         return "";
     }
 
-    const Symbol &function = *impl->functions.at(method);
-
-    if (function.is_generic()) {
-        return method_copy_name(function, function.impl_type_params() != nullptr ? receiver : nullptr, args);
+    if (function->is_generic()) {
+        return method_copy_name(*function, receiver, args);
     }
 
-    return impl_function_name(function);
+    return impl_function_name(*function);
 }
 
 const FunctionCopy &Instances::printed_copy() const {
