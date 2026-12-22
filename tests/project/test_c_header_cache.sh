@@ -4,13 +4,24 @@
 
 source "$(dirname "$0")/lib.sh"
 
-cache=build/debug/c/cove-c-headers.cache
+# The cache every cove of this script shares; the checks of a run share the run's.
+export XDG_CACHE_HOME=$PWD/xdg
+
+# stamp: the cache's files with their modification times; a run that writes one changes it.
+stamp() {
+    stamps "$(header_cache)"
+}
+
+# sections: the cache's section files, which must exist.
+sections() {
+    ls "$(header_cache)"/*.section
+}
 
 # A program whose modules import no header writes the cache too: Cove's -D_DEFAULT_SOURCE is a C name of every module,
 # so they share a C file (spec 2.4).
 printf 'int main() { return 0; }\n' >source/main.cove
 "$COVE" emit
-test -s "$cache"
+sections >/dev/null
 
 # cfg.h includes its private _cfg.h, whose function's result must be used (spec 6.1), and the public other.h.
 printf '#include "_cfg.h"\n#include "other.h"\n' >source/cfg.h
@@ -18,14 +29,8 @@ printf '[[nodiscard]] int cfg_get(void);\n' >source/_cfg.h
 printf '[[nodiscard]] int other_get(void);\n' >source/other.h
 printf 'import c "cfg.h";\nint main() { cfg_get(); other_get(); return 0; }\n' >source/main.cove
 
-# stamp: the cache file's modification time; a run that rewrites the cache changes it.
-stamp() {
-    find "$cache" -printf '%T@\n'
-}
-
 # The first run reads the headers and writes the cache; the next ones read it and leave it alone.
 test "$(warns cfg_get "$COVE" emit)" = yes
-test -s "$cache"
 before=$(stamp)
 test "$(warns cfg_get "$COVE" emit)" = yes
 sed -i 's/return 0;/return 1;/' source/main.cove
@@ -46,7 +51,7 @@ mkdir wide
 printf '#define WIDE L"a, b"\n#define PAIR(x) L"x y" x\n' >wide/wide.h
 printf 'import c "wide.h";\nint main(void) { return 0; }\n' >wide/main.cove
 "$COVE" emit wide/main.cove -d wide/c
-test "$(grep '^macro ' wide/c/cove-c-headers.cache | grep -c 'L"')" = 0
+test "$(grep -h '^macro ' $(sections) | grep -c 'L"')" = 0
 
 # An edit of a header the imported one includes is seen.
 printf 'int cfg_get(void);\n' >source/_cfg.h
@@ -92,17 +97,28 @@ cp -r build/debug/c fresh
 before=$(stamp)
 "$COVE" emit --cflag -Dmemb=a
 test "$(stamp)" = "$before"
-diff -r -x cove-c-headers.cache fresh build/debug/c
+diff -r fresh build/debug/c
 
-# A cache that was edited or cut short is not read: the run reads the headers again and writes the same cache.
-cp "$cache" saved
-sed -i 's/^context [0-9]*/context 0/' "$cache"
+# A section file that was edited or cut short is not read: the run reads the headers again and writes the same file.
+rm -rf "$(header_cache)"
 "$COVE" emit --cflag -Dmemb=a
-cmp saved "$cache"
-head -c 100 saved >"$cache"
+cp -r "$(header_cache)" saved
+
+for section in $(sections); do
+    printf 'x' >>"$section"
+done
+
 "$COVE" emit --cflag -Dmemb=a
-cmp saved "$cache"
-diff -r -x cove-c-headers.cache fresh build/debug/c
+diff -r saved "$(header_cache)"
+
+for section in $(sections); do
+    truncate -s 100 "$section"
+done
+
+"$COVE" emit --cflag -Dmemb=a
+diff -r saved "$(header_cache)"
+diff -r fresh build/debug/c
+rm -r saved
 
 # The files that tell `<assert.h>`'s assert are listed too, also those no module's header reaches: sys/assert.h first
 # takes its assert from vendor/assert.h, which the module imports, then defines one of its own (spec 7.4).
@@ -120,46 +136,217 @@ test "$(grep -c cove_assert__ build/debug/c/main.c)" = 0
 # writer that followed their addresses would write another order in most runs, so five runs nearly always catch it.
 for i in $(seq 16); do printf 'struct s%d { int v; };\n' "$i"; done >source/many.h
 printf 'import c "many.h";\nint main() { return 0; }\n' >source/main.cove
+rm -rf "$(header_cache)"
 "$COVE" emit
-cp "$cache" saved
+cp -r "$(header_cache)" saved
 
 for _ in 1 2 3 4 5; do
-    rm "$cache"
+    rm -r "$(header_cache)"
     "$COVE" emit
-    cmp saved "$cache"
+    diff -r saved "$(header_cache)"
 done
 
-# `cove run` on a file keeps its cache in its build directory under $XDG_CACHE_HOME/cove/run, one per source file:
-# the second run reads it and leaves it alone.
-mkdir solo solo2
-printf '[[nodiscard]] static inline int solo_get(void) { return 0; }\n' >solo/solo.h
-printf 'import c "solo.h";\nint main() { solo_get(); return 0; }\n' >solo/main.cove
-cp solo/solo.h solo/main.cove solo2/
-export XDG_CACHE_HOME=$PWD/xdg
-test "$(warns solo_get "$COVE" run solo/main.cove)" = yes
-test "$(find xdg/cove/run -name '*.cache' | wc -l)" = 1
-cache=$(find xdg/cove/run -name '*.cache')
+# Programs share the cache: a program that imports the headers another one read reads them from its sections, as the
+# names they include and test find no file in either's own -I directories (docs/build/compiling.md, The C header
+# cache). clang's stddef.h and glibc's unistd.h test names with __has_include, plainly, so they are kept.
+mkdir p1 p2
+printf 'import c "stdio.h";\nimport c "unistd.h";\nint main() { return 0; }\n' >p1/main.cove
+cp p1/main.cove p2/
+"$COVE" emit p1/main.cove -d p1/c
+grep -rq /stddef.h "$(header_cache)"
+grep -rq bits/unistd_ext.h "$(header_cache)"
 before=$(stamp)
-test "$(warns solo_get "$COVE" run solo/main.cove)" = yes
+"$COVE" emit p2/main.cove -d p2/c
 test "$(stamp)" = "$before"
 
-# An edit of the header is seen and rewrites the cache, and another file gets a cache of its own.
-printf 'static inline int solo_get(void) { return 0; }\n' >solo/solo.h
-test "$(warns solo_get "$COVE" run solo/main.cove)" = no
-test "$(stamp)" != "$before"
-test "$(warns solo_get "$COVE" run solo2/main.cove)" = yes
-test "$(find xdg/cove/run -name '*.cache' | wc -l)" = 2
+# A program whose own stdio.h comes first reads it, and the program without one then reads the system's again.
+mkdir p3
+printf '[[nodiscard]] int own_get(void);\n' >p3/stdio.h
+printf 'import c "stdio.h";\nint main() { own_get(); return 0; }\n' >p3/main.cove
+test "$(warns own_get "$COVE" emit p3/main.cove -d p3/c)" = yes
+test -z "$("$COVE" emit p1/main.cove -d p1/c 2>&1)"
 
-# A relative XDG_CACHE_HOME is ignored for $HOME/.cache, and so is a relative HOME, which leaves no lasting cache.
+# A header added beside the file that includes another, which a quoted `#include` searches first, is seen.
+mkdir -p p4/sub
+printf '#include "_b.h"\n' >p4/sub/a.h
+printf 'int b_get(void);\n' >p4/_b.h
+printf 'import c "sub/a.h";\nint main() { b_get(); return 0; }\n' >p4/main.cove
+test "$(warns b_get "$COVE" emit p4/main.cove -d p4/c)" = no
+printf '[[nodiscard]] int b_get(void);\n' >p4/sub/_b.h
+test "$(warns b_get "$COVE" emit p4/main.cove -d p4/c)" = yes
+
+# So is a file that a header tests with __has_include, once it exists.
+mkdir p5
+printf '#if __has_include("extra.h")\n[[nodiscard]]\n#endif\nint base(void);\n' >p5/h.h
+printf 'import c "h.h";\nint main() { base(); return 0; }\n' >p5/main.cove
+test "$(warns base "$COVE" emit p5/main.cove -d p5/c)" = no
+: >p5/extra.h
+test "$(warns base "$COVE" emit p5/main.cove -d p5/c)" = yes
+
+# A header that tests a name through a macro, which Cove cannot tell without the preprocessor, keeps its C file out of
+# the cache: each run reads it again.
+mkdir p6
+printf '#define EXTRA "extra.h"\n#if __has_include(EXTRA)\n[[nodiscard]]\n#endif\nint base(void);\n' >p6/h.h
+cp p5/main.cove p6/
+test "$(warns base "$COVE" emit p6/main.cove -d p6/c)" = no
+test -z "$(grep -rl p6/h.h "$(header_cache)")"
+: >p6/extra.h
+test "$(warns base "$COVE" emit p6/main.cove -d p6/c)" = yes
+
+# Programs that write the cache at once each get their own warnings, and leave no file half written.
+emit_all() {
+    local dir pids=()
+
+    for dir in p1 p2 p3 p4; do
+        "$COVE" emit "$dir/main.cove" -d "$dir/c" 2>"$dir.err" &
+        pids+=($!)
+    done
+
+    for pid in "${pids[@]}"; do
+        wait "$pid"
+    done
+
+    test ! -s p1.err
+    test ! -s p2.err
+    grep -q "result of 'own_get()' is unused" p3.err
+    grep -q "result of 'b_get()' is unused" p4.err
+    test -z "$(find "$(header_cache)" -name '*.tmp')"
+}
+emit_all
+emit_all
+
+# The value of CPATH, which adds a directory to the -I ones, is part of the key: each run reads its own cp.h.
+mkdir -p cp/a cp/b
+printf '[[nodiscard]] int cp_get(void);\n' >cp/a/cp.h
+printf 'int cp_get(void);\n' >cp/b/cp.h
+printf 'import c "cp.h";\nint main() { cp_get(); return 0; }\n' >cp/main.cove
+test "$(warns cp_get env CPATH="$PWD/cp/a" "$COVE" emit cp/main.cove -d cp/c)" = yes
+test "$(warns cp_get env CPATH="$PWD/cp/b" "$COVE" emit cp/main.cove -d cp/c)" = no
+
+# A header found in a CPATH directory is looked up there too: one added ahead of the system's stdio.h is seen.
+mkdir -p q/dir
+printf 'import c "stdio.h";\nint main() { own_get(); return 0; }\n' >q/main.cove
+fails "'own_get' is not declared" env CPATH="$PWD/q/dir" "$COVE" emit q/main.cove -d q/c
+printf '[[nodiscard]] int own_get(void);\n' >q/dir/stdio.h
+test "$(warns own_get env CPATH="$PWD/q/dir" "$COVE" emit q/main.cove -d q/c)" = yes
+
+# C_INCLUDE_PATH's directories are system ones, whose headers' errors clang drops, so a section read with them is not
+# one read with the same directory from CPATH.
+mkdir -p r/dir
+printf 'static int *r_pointer = 1;\n' >r/dir/r.h
+printf 'import c "r.h";\nint main() { return 0; }\n' >r/main.cove
+env C_INCLUDE_PATH="$PWD/r/dir" "$COVE" check r/main.cove
+fails "incompatible integer to pointer conversion" env CPATH="$PWD/r/dir" "$COVE" check r/main.cove
+
+# A header is kept only where its text tells every file it makes clang look up besides its #include lines: each
+# __has_include a plain test of a name on an #if or #elif line, after no macro call, which the cache looks up from the
+# header's directory, and none of the words `??/`, embed, __has_embed, dependency and include_alias (docs/build/
+# compiling.md, The C header cache). The first two rows are such tests, once their `\` line breaks are removed, and
+# the cache keeps their C file; any other row is read again by each run, a comment's words included, as is one whose
+# test follows a comment that continues an #if from the line before, a macro call through a comment or one whose name
+# holds a `$`, or names an absolute path, or follows a `defined` inside a call, or whose flags name a configuration
+# file or MSVC's rules, which look a quoted name up from every file of the include stack. Every run sees extra.h once
+# it exists.
+splits=(
+    '#if __has_include \\\n    ("extra.h")'
+    '#if __has_\\\ninclude("extra.h")'
+    '#if __has_include /* c */ ("extra.h")'
+    '#if HAS_EXTRA'
+    '#define HAVE_EXTRA __has_include("extra.h")\n#if HAVE_EXTRA'
+    '#define HAS_INC __has_include\n#if HAS_INC("extra.h")'
+    '#define HAS_INC \\\n    __has_include\n#if HAS_INC("extra.h")'
+    '#define ID(x) x\n#if ID(__has_include(<extra.h>))'
+    '#define ID(x) x\n#define extrax extra\n#if ID/**/(__has_include(<extrax.h>))'
+    '#if /*\n#ifdef */ __has_include("extra.h")'
+    '#define extrax extra\n#define F$(a) a\n#if F$(__has_include(<extrax.h>))'
+    '#if __has_include("'"$PWD"'/s%d/extra.h")'
+    '#if HAS_CFG'
+    '#define Q_defined\n#define P(a) Q_##a\n#define F(a) P(a)\n#if F(defined __has_include("extra.h"))'
+    '#if __has_include("extra.h") // under -fms-compatibility'
+    '#if __has_include("extra.h") /* embed */'
+    '#if __has_embed("extra.h")'
+    '#embed "h.h" limit(0)\n#if __has_include("extra.h")'
+    '#if __has_??/\ninclude("extra.h")'
+    '#if HAS_WP'
+    '#if HAS_DM'
+)
+flag=$(printf '%s\\\n%s' '-DHAS_EXTRA=__has_' 'include("extra.h")')
+
+for i in "${!splits[@]}"; do
+    mkdir -p "s$i"
+    printf "${splits[$i]}"'\n[[nodiscard]]\n#endif\nint split_get(void);\n' "$i" >"s$i/h.h"
+    printf 'import c "h.h";\nint main() { split_get(); return 0; }\n' >"s$i/main.cove"
+    args=(--cflag "-I$PWD/s$i")
+    [[ ${splits[$i]} != *HAS_EXTRA* ]] || args+=(--cflag "$flag")  # where used, as it tests extra.h
+    [[ ${splits[$i]} != *HAS_WP* ]] || args+=(--cflag '-Wp,-DHAS_WP=__has_include("extra.h")')
+    [[ ${splits[$i]} != *HAS_DM* ]] || args+=(--cflag '--define-macro=HAS_DM=__has_include("extra.h")')
+    if [[ ${splits[$i]} == *HAS_CFG* ]]; then  # a configuration file's flags, which only clang reads
+        printf '%s\n' "'-DHAS_CFG=__has_include(\"extra.h\")'" >"s$i/my.cfg"
+        args+=(--cflag "--config=$PWD/s$i/my.cfg")
+    fi
+    [[ ${splits[$i]} != *'??/'* ]] || args+=(--cflag -std=c17)
+    [[ ${splits[$i]} != *ms-compat* ]] || args+=(--cflag -fms-compatibility)
+    test "$(warns split_get "$COVE" check "s$i/main.cove" "${args[@]}")" = no
+    kept=$(grep -rl "s$i/h.h" "$(header_cache)" || true)
+    if ((i < 2)); then test -n "$kept"; else test -z "$kept"; fi
+    : >"s$i/extra.h"
+    test "$(warns split_get "$COVE" check "s$i/main.cove" "${args[@]}")" = yes
+done
+
+# `#pragma GCC dependency` looks up a file, which Cove cannot tell either: a run sees it removed.
+mkdir dep
+printf '#pragma GCC dependency "extra.h"\nint dep_get(void);\n' >dep/h.h
+: >dep/extra.h
+printf 'import c "h.h";\nint main() { return dep_get(); }\n' >dep/main.cove
+"$COVE" check dep/main.cove
+rm dep/extra.h
+fails "'extra.h' file not found" "$COVE" check dep/main.cove
+
+# A pragma's word in a module's path or a header's name is no pragma: the C file is kept.
+mkdir dependency
+printf 'int dep_name(void);\n' >dependency/dependency.h
+printf 'import c "dependency.h";\nint main() { return dep_name(); }\n' >dependency/main.cove
+"$COVE" check dependency/main.cove
+test -n "$(grep -rl dependency/dependency.h "$(header_cache)")"
+
+# Past 1 GiB the cache loses its oldest written files until it holds at most 768 MiB; other files stay.
+mkdir p8
+printf 'int p8_get(void);\n' >p8/p8.h
+printf 'import c "p8.h";\nint main() { return p8_get(); }\n' >p8/main.cove
+truncate -s 2G "$(header_cache)/0.section"
+touch -d 2000-01-01 "$(header_cache)/0.section"
+head -c 1000 /dev/zero >"$(header_cache)/1.section"
+touch -d 2001-01-01 "$(header_cache)/1.section"
+touch -d 2000-01-01 "$(header_cache)/keep.txt"
+"$COVE" emit p8/main.cove -d p8/c
+test ! -e "$(header_cache)/0.section"
+test -e "$(header_cache)/1.section"
+test -e "$(header_cache)/keep.txt"
+grep -ql p8/p8.h $(sections)
+
+# `cove run` on a file shares the cache too: the same file run from its own directory reads it, as stdio.h's names
+# find no file in `solo` or `.`.
+mkdir solo
+printf 'import c "stdio.h";\nint main() { return 0; }\n' >solo/main.cove
+"$COVE" run solo/main.cove
+before=$(stamp)
+(cd solo && "$COVE" run main.cove)
+test "$(stamp)" = "$before"
+
+# A relative XDG_CACHE_HOME is ignored for $HOME/.cache, and so is a relative HOME, which leaves the cache with the
+# generated C.
 XDG_CACHE_HOME=rel HOME=$PWD/home "$COVE" run solo/main.cove
 test ! -e rel
-test "$(find home/.cache/cove/run -name '*.cache' | wc -l)" = 1
+test -d home/.cache/cove/c-headers
 env -u XDG_CACHE_HOME HOME=rel "$COVE" run solo/main.cove
 test ! -e rel
+mkdir x
+cp solo/main.cove x/
+env -u XDG_CACHE_HOME HOME=rel "$COVE" emit x/main.cove -d x/c
+test ! -e rel
+ls x/c/*.section >/dev/null
 
-# A home where no directory can be made turns the cache off: the run succeeds and says nothing, as solo.h has no
-# nodiscard function.
-printf 'static inline int solo_get(void) { return 0; }\n' >solo/solo.h
+# A home where no directory can be made puts the cache in the run's own directory: the run succeeds and says nothing.
 err=$(env -u XDG_CACHE_HOME HOME=/dev/null "$COVE" run solo/main.cove 2>&1 >/dev/null)
 test -z "$err"
 
@@ -170,8 +357,9 @@ printf '#define LIMIT 256\nenum c_color { C_RED, C_GREEN };\n' >exact/exact.h
 printf '%s\n' 'import c "exact.h";' 'static void paint([[exact]] enum c_color c) { (void)c; }' \
     'static void byte([[exact]] unsigned char b) { (void)b; }' \
     'int main() { paint(C_RED); byte(LIMIT); return 0; }' >exact/main.cove
+rm -rf "$(header_cache)"
 cold=$("$COVE" emit exact/main.cove -d exact/c 2>&1 >/dev/null || true)
-test -s exact/c/cove-c-headers.cache
+sections >/dev/null
 warm=$("$COVE" emit exact/main.cove -d exact/c 2>&1 >/dev/null || true)
 test "$cold" = "$warm"
 grep -q "argument 1 of 'byte' is the constant 256" <<<"$warm"
@@ -182,13 +370,14 @@ test "$(grep -c 'error' <<<"$warm")" = 1
 # parameter has a type Cove does not model too (spec 2.4, 7.9).
 cp -r "$(dirname "$0")/../run/c_tag_definitions" tags
 cp -r "$(dirname "$0")/../diagnostics/c_tag_definitions" tags_bad
+rm -rf "$(header_cache)"
 cold=$("$COVE" run tags/main.cove)
-cache=$(ls -t $(find xdg/cove/run -name cove-c-headers.cache) | head -1)  # the run's just written
 before=$(stamp)
 warm=$("$COVE" run tags/main.cove)
 test "$cold" = "$(cat tags/expected.txt)"
 test "$warm" = "$cold"
 test "$(stamp)" = "$before"
+rm -rf "$(header_cache)"
 cold=$("$COVE" emit tags_bad/main.cove -d tags_bad/c 2>&1 >/dev/null || true)
 warm=$("$COVE" emit tags_bad/main.cove -d tags_bad/c 2>&1 >/dev/null || true)
 test "$cold" = "$warm"
@@ -199,8 +388,9 @@ printf '[[gnu::noreturn]] void park(void);\nstatic inline void take_half(_Float1
     >returns/source/park.h
 printf 'import std::test;\nimport c "park.h";\n\n[[test]] void t() {\n    test::unmock(park);\n    test::unmock(take_half);\n}\n' \
     >returns/source/park_test.cove
+rm -rf "$(header_cache)"
 cold=$(cd returns && "$COVE" test 2>&1 || true)
-test -s returns/build/debug-test/c/cove-c-macros.cache
+ls "$(header_cache)"/*.answers >/dev/null
 warm=$(cd returns && "$COVE" test 2>&1 || true)
 test "$cold" = "$warm"
 grep -q "cannot mock 'park': it does not return" <<<"$warm"
@@ -213,6 +403,7 @@ grep -q "cannot mock 'park': it does not return" <<<"$warm"
 # does (spec 2.4, 4.1).
 for test in macro_places macro_calls c_expression_types; do
     cp -r "$(dirname "$0")/../run/$test" "run_$test"
+    rm -rf "$(header_cache)"
     cold=$("$COVE" run "run_$test/main.cove")
     warm=$("$COVE" run "run_$test/main.cove")
     test "$cold" = "$(cat "run_$test/expected.txt")"
@@ -224,8 +415,9 @@ cp -r "$(dirname "$0")/../diagnostics/unknown_reasons" reasons
 cp -r "$(dirname "$0")/../diagnostics/c_header_guarded" guarded
 cp -r "$(dirname "$0")/../diagnostics/c_header_tested_reliance" tested
 for dir in places collisions reasons guarded tested; do
+    rm -rf "$(header_cache)"
     cold=$("$COVE" emit "$dir/main.cove" -d "$dir/c" $(cat "$dir/flags" 2>/dev/null) 2>&1 >/dev/null || true)
-    test -s "$dir/c/cove-c-headers.cache"
+    sections >/dev/null
     warm=$("$COVE" emit "$dir/main.cove" -d "$dir/c" $(cat "$dir/flags" 2>/dev/null) 2>&1 >/dev/null || true)
     test "$cold" = "$warm"
     test "$(grep -E '^[^ ]+:[0-9]+:[0-9]+: (error|warning|note): ' <<<"$warm")" = "$(sed "s|^|$dir/|" "$dir/expected.txt")"
@@ -234,20 +426,18 @@ done
 # What a macro's expansion and a module's own headers reference is read back from the caches as it was written: a warm
 # run finds the unused imports a cold one does (docs/build/projects.md, warn_unused_imports).
 cp -r "$(dirname "$0")/../diagnostics/unused_imports" unused
+rm -rf "$(header_cache)"
 cold=$("$COVE" emit unused/main.cove -d unused/c --warn-unused-imports 2>&1 >/dev/null)
-test -s unused/c/cove-c-headers.cache
-test -s unused/c/cove-c-macros.cache
+sections >/dev/null
+ls "$(header_cache)"/*.answers >/dev/null
 warm=$("$COVE" emit unused/main.cove -d unused/c --warn-unused-imports 2>&1 >/dev/null)
 test "$cold" = "$warm"
 test "$(grep -E '^[^ ]+: warning: ' <<<"$warm")" = "$(sed 's|^|unused/|' unused/expected.txt)"
 
-# (The user's decision, 2026-12-03: this case relies on the search-path gap of c-headers.md, the only outside sign of a
-# C file read from its section; closing that gap rewrites it.)
 # Each module's C file has a section of its own, read while the files its parse read have the same text: an edit of a.h
-# reads a's and main's C files again and b's from its section. A parse of b's would find inc1/_dup.h, first on the
-# search path, which the cache does not notice (docs/build/compiling.md, The C header cache), so b's call of dup_get
-# warns only once b.h itself changes, and libclang's answer that dup_new is not declared, kept under b's C file, holds
-# as long.
+# reads a's and main's C files again, and b's from its section. A file added first on the search path, inc1/_dup.h,
+# is seen at once: b's call of dup_get warns, and libclang's answer that dup_new is not declared, kept under b's C
+# file and what its names find, is asked again.
 mkdir -p split/inc1 split/inc2
 printf 'int a_get(void);\n' >split/a.h
 printf '#include "_dup.h"\n' >split/b.h
@@ -262,12 +452,11 @@ emit_split() {
 out=$(emit_split)
 [[ $out == *"'dup_new' is not declared"* ]]
 [[ $out != *"result of 'dup_get()' is unused"* ]]
-printf '[[nodiscard]] int dup_get(void);\nint dup_new(void);\n' >split/inc1/_dup.h
+before=$(stamp)
 printf '// edited\n' >>split/a.h
-out=$(emit_split)
-[[ $out != *"result of 'dup_get()' is unused"* ]]  # fails before the change: b's C file is parsed again
-[[ $out == *"'dup_new' is not declared"* ]]        # fails before the change: the question is asked again
-printf '// edited\n' >>split/b.h
+emit_split >/dev/null
+test "$(comm -13 <(echo "$before") <(stamp) | grep -c '\.section ')" = 2
+printf '[[nodiscard]] int dup_get(void);\nint dup_new(void);\n' >split/inc1/_dup.h
 out=$(emit_split)
 [[ $out == *"result of 'dup_get()' is unused"* ]]
 [[ $out != *"'dup_new' is not declared"* ]]
@@ -280,7 +469,7 @@ same_as_cold() {
     "$COVE" emit mixed/main.cove -d mixed/c 2>warm.err
     rm -rf warm_c
     cp -r mixed/c warm_c
-    rm mixed/c/*.cache
+    rm -rf "$(header_cache)" mixed/c/*.cache
     "$COVE" emit mixed/main.cove -d mixed/c 2>cold.err
     diff -r -x '*.cache' warm_c mixed/c
     cmp warm.err cold.err
@@ -300,5 +489,5 @@ for run in read cached; do
     fails "'struct __va_list_tag' has no member named 'x'" \
         "$COVE" emit va/main.cove -d va/c --cflag --target=x86_64-linux-gnu
     [[ $stderr == *"operand has type 'struct __va_list_tag[1]'"* ]]
-    test -s va/c/cove-c-headers.cache
+    sections >/dev/null
 done

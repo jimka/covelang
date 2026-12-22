@@ -9,6 +9,9 @@ source "$(dirname "$0")/lib.sh"
 # header note's recheck, which is not kept, and gives the same diagnostics, the note naming a C library function's
 # header too, until a header changes.
 
+# The header cache of this script's runs alone, as the checks of a run write the run's at once.
+export XDG_CACHE_HOME=$PWD/xdg
+
 printf '#ifndef LOCAL_H\n#define LOCAL_H\nint local_get(int n);\n#define FIELD(x) 0\ntypedef int local_t;\n#define LOCAL_INT int\n#endif\n' \
     >source/local.h
 printf '#define LIMIT 3\n' >source/limit.h
@@ -33,7 +36,7 @@ check() {
     "$COVE" check 2>&1 | grep -E ': (error|warning|note):' || true
 }
 caches() {
-    stamps build/debug/c | grep -E 'cove-c-(macros|kept)\.cache'
+    { stamps build/debug/c | grep 'cove-c-kept\.cache'; stamps "$(header_cache)" | grep '\.answers '; } | sort
 }
 expected="source/main.cove:14:80: error: 'local_get' takes 1 argument, but 2 were given
 source/main.cove:7:23: error: 'memcpy' is not declared (spec 2.4)
@@ -61,7 +64,7 @@ source/main.cove:15:31: error: 'twise' is not declared (spec 2.4)" ]
 [ "$(caches)" == "$before" ]
 printf 'int extra(void);\n' >>source/local.h
 check >/dev/null
-[ -z "$(comm -12 <(echo "$before") <(caches))" ]
+[ "$(comm -13 <(echo "$before") <(caches) | wc -l)" -eq 2 ]
 
 # libclang's errors on the lines it preprocesses are reported at their places.
 cat >source/main.cove <<'COVE'

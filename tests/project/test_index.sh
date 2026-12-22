@@ -169,7 +169,7 @@ INDEX
 
 # The first check reads calc.h through libclang and writes the header cache; the second reads the cache.
 prints "$expected" index
-test -s build/debug/c/cove-c-headers.cache
+ls "$(header_cache)"/*.section >/dev/null
 prints "$expected" index
 
 # A struct named in a type parameter's default, in another module, is a use of it (spec 8.2).
@@ -969,7 +969,7 @@ for run in libclang cache; do
     grep -q '^use|source/main.cove|37|5|2|namespace|.*std/libc/io.cove|1|1|||$' <<<"$out"
     grep -qxF "member|$(grep -oP '^dot\|source/main.cove\|37\|25\|\K\d+$' <<<"$out")|w|property|source/box.h|2|9|int|0|0|struct box" \
         <<<"$out"
-    test -s g/build/debug/c/cove-c-headers.cache
+    ls "$(header_cache)"/*.section >/dev/null
 done
 
 # What the compiler knows, for the editor: how each use is used; members by type number, each `.`'s receiver, the
@@ -1403,13 +1403,14 @@ facts_lines=(
     'use|source/main.cove|45|37|6|macro|source/wide.h|2|9|int|read|'
     'importstmt|source/main.cove|4|17|0|0|0|0|0|0|0|0|0|0|4|34||'
 )
-# caches: the times the header and answer caches were written, which a warm run that reads them leaves alone.
+# caches: the header cache's files of these runs alone, with their times, which a warm run that reads them leaves alone.
 caches() {
-    stat -c '%n %.9Y' facts/build/debug/c/cove-c-headers.cache facts/build/debug/c/cove-c-macros.cache
+    stamps facts-xdg/cove/c-headers
 }
 for run in cold warm; do
-    before=$(caches 2>/dev/null || true)
-    out=$(cd facts && index)
+    before=$(caches)
+    out=$(cd facts && XDG_CACHE_HOME=$PWD/../facts-xdg index)
+    [ -n "$(caches)" ]
     [ "$run" = cold ] || [ "$(caches)" = "$before" ]
 
     for line in "${facts_lines[@]}"; do

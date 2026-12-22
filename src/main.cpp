@@ -99,7 +99,7 @@ options:
 environment:
   COVE_PATH       directories searched for modules after the source root, separated by ':'
   COVE_HOME       the system directory, which holds the std modules (default: <cove's directory>/../lib/cove)
-  XDG_CACHE_HOME  where 'cove run' on a file keeps its build (default: ~/.cache)
+  XDG_CACHE_HOME  where cove keeps its C header cache, and 'cove run' on a file its build (default: ~/.cache)
   PKG_CONFIG      the pkg-config program for 'import c … pkg' (default: pkg-config)
 )";
 
@@ -566,22 +566,6 @@ std::vector<std::string> user_cflags(const Options &opts, const cove::Project &p
 }
 
 /**
- * The cache home of the XDG base directory rules: `$XDG_CACHE_HOME`, else `$HOME/.cache`, each only if absolute; ""
- * when neither is.
- */
-std::string cache_home() {
-    for (const auto &[variable, dir] : {std::pair{"XDG_CACHE_HOME", ""}, {"HOME", ".cache"}}) {
-        const char *base = std::getenv(variable);
-
-        if (base != nullptr && fs::path(base).is_absolute()) {
-            return (fs::path(base) / dir).lexically_normal().string();
-        }
-    }
-
-    return "";
-}
-
-/**
  * Build the compiler command for generated C, with CLANG: `-std=c2x`, `-D_DEFAULT_SOURCE` and `-Wno-psabi`, then the
  * project's flags, the profile's, then the command line's.
  *
@@ -696,7 +680,9 @@ bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::s
     auto done = [&](bool result) {
         program.c_reader = nullptr;
 
-        return reader.save() && result;
+        reader.save();
+
+        return result;
     };
 
     // Before the headers, so that a file the supported C rejects stops the build first (spec 7.1).
@@ -861,7 +847,7 @@ int run_executable(const std::string &exe, const Options &opts) {
  * mounted `noexec`, from which the program could not run.
  */
 std::string run_build_dir(const std::string &entry) {
-    std::string home = cache_home();
+    std::string home = cove::cache_home();
 
     if (home.empty()) {
         return "";

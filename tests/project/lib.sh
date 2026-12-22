@@ -58,3 +58,8 @@ rebuilt() {
     "$@" >/dev/null
     comm -13 <(echo "$before") <(stamps build/debug/obj) | sed -n 's/\.o .*/.o/p'
 }
+
+# header_cache: the directory of the C header cache, which every cove of this XDG_CACHE_HOME shares.
+header_cache() {
+    echo "$XDG_CACHE_HOME/cove/c-headers"
+}

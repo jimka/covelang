@@ -421,12 +421,6 @@ struct Program {
     /** Each set's copy of each `[[cpu]]` function the module files define, while keep_cpu_copies (check_cpu_gains). */
     std::vector<CpuCopy> cpu_copies;
 
-    /**
-     * The header cache's key: libclang's version, the cove executable and libclang's flags, which the answers cache
-     * depends on besides each C file's own digest; empty when the header cache is off.
-     */
-    std::string c_headers_digest;
-
     /** Read the source root's `import c` headers with strict visibility (spec 2.4): the default, set by the driver. */
     bool strict_c_visibility = false;
 

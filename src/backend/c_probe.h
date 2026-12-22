@@ -17,7 +17,7 @@ namespace cove {
 
 /**
  * Ask libclang whether each module's C file knows each of its `names` (spec 2.4), through `program.c_reader`, whose
- * answers `cove-c-macros.cache` keeps; sets `program.c_names_problem` when it cannot tell, and
+ * answers the header cache's answers files keep; sets `program.c_names_problem` when it cannot tell, and
  * `program.c_library_headers` for each name whose answer's note names the header of a C library function
  * (INCLUDE_HEADER).
  *
