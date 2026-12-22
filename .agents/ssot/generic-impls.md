@@ -1,6 +1,6 @@
 # Generic impls
 
-`impl<T> S<T>`, impls on one instance that win with the same signature, type parameters on impl functions.
+`impl<T> S<T>`, impls on one instance that win with the same signature, type parameters on impl functions; impls on families of vector and matrix types; hiding function by function.
 
 ## Decisions
 
@@ -9,6 +9,14 @@ Generic impls (spec 8.6, user decisions 2026-11-21): `impl<T> S<T>` with the str
 ## Details
 
 - **Generic impls (2026-11-21):** impls on one instance are included, and the instance's function hides the generic impl's of its name, program-wide and inside copies, with the generic one's signature; type parameters on impl functions are included; an inline copy may call a generic, its header holding guarded copies. The `src/` budget became the size after behaviour-preserving cuts, by the user's decision (cut, then raise); the final numbers are in the plan's Implementation Notes.
+
+## Families and per-function hiding
+
+User decisions of 2026-12-20, on [research/lane-type-generics.md](../../research/lane-type-generics.md) sections 5.3 and 5.4: an impl may be written on a family of vector or matrix types, `impl<T: ops::Float> T<3>` and `T<4,4>`, for its `float` and `double` members; an impl on one member, or on one instance beside its generic impls, hides the generic functions function by function (spec 8.6).
+
+Plan choices of plan `family-impls`, not the user's and open to change (2026-12-22): a family is one more generic owner in the impl table, a symbol with no module in `ImplTable::families` that a member reaches through `shared_symbol`, as an instance reaches its generic; `add_unhidden` merges the shared trait entry's functions into an own entry of the same trait, own names winning, and lists a shared impl only when its trait entry was taken whole or one of its functions survives; `shared_of`, which `hidden_function` and `replaced_trait` read, gives only a generic's or a family's entry, so a C struct's declared twin hides nothing and shares its impls whole; `check_trait_conformance` lets an own trait impl leave out a function the generic impl gives when that impl applies to the type (`impl_applies`), and names the bounds otherwise; `impl_type` is the one answer to the type an impl is on, which `Self` names in the checker, resolution and the printer; `MemberLookup::owner` is the receiver's type.
+
+Pending user review (decided as the plan recommended, 2026-12-22): a family is named `T<3>`, its C form `T_x3`, whatever the impl calls its parameter; a shared impl is listed in `TypeFunctions::impls`, the API page and `alias` lines only when something of it survives hiding; a partial own trait impl requires the generic impl to apply to the type; the index adds no alias lines for a member's own impls' functions under its own spelling beyond what `typedef_names` gives; plan 1's message reads "the generic impl whose functions it hides gives"; collection makes a family symbol even for a head the checker then rejects (`T<5>`, an unbounded `T`), and the checker gives the error; a C struct and its declared twin keep sharing impls whole.
 
 ## Known gaps
 

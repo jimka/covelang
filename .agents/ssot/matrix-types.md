@@ -43,6 +43,8 @@ Plan choices of `plans/implemented/generic-copy-pointer-shapes.md`, not the user
 
 Plan choices of `float-bound` (2026-12-22), not the user's and open to change: a matrix's element may be a type parameter bounded by `ops::Float`, which each copy prints as its argument's struct (`base_type_text`, `paired_text` through the copy's substitution); the typedef rule, a typedef name before two counts an error, moved from the parser to `matrix_type`, which reads the element as written, so it now holds for a typedef of a type parameter too; a scalar beside a matrix converts to the element type with `convert_value`.
 
+Plan choices of `family-impls` (2026-12-22), not the user's and open to change: `impl<T: ops::Float> T<4,4>` is an impl on the family of 4×4 matrices, giving its functions to `float<4,4>` and `double<4,4>`, as for vectors (generic-impls.md, vector-types.md).
+
 ## Known gaps
 
 - `0[m]` is left to the C compiler, which names the struct `cove_float_x4x4__`.
