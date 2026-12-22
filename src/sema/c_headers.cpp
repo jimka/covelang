@@ -87,17 +87,11 @@ constexpr std::string_view CLANG_TYPE_PROBE_PREFIX = "__cove_clang_type_";
 /** Prefix of the variable read_macros declares for a macro the C file no longer defines: `__cove_gone_SIZE`. */
 constexpr std::string_view GONE_PROBE_PREFIX = "__cove_gone_";
 
-/** The file name `#line` gives a probe batch after its role probes, so that read_roles reads no error of it. */
-constexpr std::string_view BATCH_FILE = "cove-batch";
-
 /** The marker a role probe passes as a macro's argument `i`: `__cove_arg_0__` (role_probes). */
 constexpr std::string_view ARGUMENT_MARKER = "__cove_arg_";
 
 /** The struct a role probe gives marker `k` as its type, `struct __cove_of_0`, whose members it names (role_probes). */
 constexpr std::string_view MARKER_STRUCT = "__cove_of_";
-
-/** The file name `#line` gives the role probes of the header probe parse's batches (read_macros). */
-constexpr std::string_view ROLES_FILE = "cove-roles";
 
 /** The lines of a role probe's text before its first probe: the marker structs (role_probes). */
 constexpr unsigned ROLE_PROBES_START = 2;
@@ -115,7 +109,10 @@ constexpr std::array<const char *, 3> WARNING_FLAGS = {"-Wno-everything", "-Wret
 /** The text of clang 20's warning that control reaches the end of a function that returns a value (read_answer). */
 constexpr std::string_view FALLS_OFF = "non-void function does not return a value";
 
-/** What a role probe's parse passes libclang besides the flags: every error reported, each once (read_roles). */
+/**
+ * What a probe parse and a question pass libclang besides the flags: every error reported, each once (read_roles), and
+ * no spelling correction, which would make an invalid probe valid.
+ */
 constexpr std::array<const char *, 2> ROLE_FLAGS = {"-ferror-limit=0", "-fno-spell-checking"};
 
 /** C's builtin types as libclang names them after typedefs are resolved; any kind missing here is unknown. */
@@ -239,7 +236,6 @@ struct MacroProbes {
     std::optional<WideInt> constant;     // the expansion's value, when it is an integer constant (spec 7.13)
     bool addressable = false;            // C takes the address of its expansion (spec 3.4 step 6)
     const SemType *type_name = nullptr;  // the type its expansion names, when it is a type (spec 2.4)
-    std::vector<MacroRole> roles;        // a function-like one's: the roles of its canonical call's arguments
     std::vector<std::string> references; // what its value or type probe references (CName::references)
     bool effects = false;                // its value probe's expansion may do more than give its value (has_effects)
 };
@@ -261,10 +257,9 @@ struct ProbedMacro {
     bool several = false;
 };
 
-/** The probe parse's text, its role probes in order, and its expansion probes. */
+/** The probe parse's text and its expansion probes. */
 struct ProbeText {
     std::string text;
-    std::vector<RoleProbe> calls;
     std::map<unsigned, std::string> expansions;  // the macro, by the physical line that expands it
 };
 
@@ -715,7 +710,7 @@ public:
 private:
     std::vector<CHeaderLine> context(const Module &module, std::string &key) const;
     std::string context_source(const std::vector<CHeaderLine> &lines) const;
-    CXTranslationUnit question_unit(const std::string &key, const std::string &source, bool warnings);
+    CXTranslationUnit question_unit(const std::string &key, const std::string &source, bool warnings, bool preamble);
     MacroAnswer read_answer(CXTranslationUnit unit, const RoleProbe *probe);
     std::string encoded(const MacroAnswer &answer, const std::vector<TagInfo *> &cove_tags,
                         const std::vector<MetTag> &tags);
@@ -815,7 +810,8 @@ private:
     // By ContextRecord::digest, the answers about that C file: by question digest, encoded's lines (answers_of).
     std::unordered_map<std::string, std::map<std::string, std::string>> _answer_files;
     std::set<std::string> _grown_answers;  // the digests of _answer_files to which this run added an answer
-    CXIndex _question_index = nullptr;            // the parse of the last question's C file (question_unit)
+    // The parse of the last question's C file (question_unit); a visit of it skips the preamble's declarations.
+    CXIndex _question_index = nullptr;
     CXTranslationUnit _question = nullptr;
     std::string _question_key;                     // its context's key
     bool _question_warnings = false;               // it was parsed with WARNING_FLAGS
@@ -1528,7 +1524,6 @@ void HeaderReader::record(CXCursor cursor, CXCursorKind kind, const std::string 
         c->names_type = found.type_name != nullptr;
         c->uses = std::move(shape.uses);
         c->constant = found.constant;
-        c->roles = found.roles;
         c->references = found.references;
         c->effects = found.effects;
         c->definition = std::move(shape.definition);
@@ -2149,30 +2144,21 @@ std::vector<ProbedMacro> probed_macros(const std::vector<MacroDefinition> &defin
     return batch;
 }
 
-/** True for a function-like macro that the batch gives a role probe (probe_text). */
-bool role_probed(const ProbedMacro &macro, const MacroShape &shape) {
-    return shape.function_like && shape.parameters > 0 && shape.balanced && !macro.name.starts_with("__");
-}
-
 /**
  * The C file `source` with a batch of probes after it, for each macro of `batch`, under `#ifdef`: for an object-like
  * one, `static __auto_type __cove_macro_EOF = (EOF);`, `static __typeof__(&(EOF)) __cove_addr_EOF;`, which C's `&`
  * makes valid exactly for a function designator or an lvalue that is no bit-field (C23 6.5.4.2), and `typedef EOF
- * __cove_type_EOF;`; for a function-like one with parameters whose name does not start with `__`, a role probe
- * (role_probes), numbered across the batch, after the marker structs. A replacement list that does not balance its
- * brackets gets neither, as it would swallow the probes after it. Under `#else`, a gone probe, `static int
- * __cove_gone_EOF;`. A macro with several definitions is expanded in the last one's form, by its value probe or, for a
- * function-like one, a call with empty arguments in a function after the batch, whose expansion tells the definition in
- * effect (read_probes). Last, `typedef __builtin_va_list __cove_clang_type___builtin_va_list;` for each name of
- * CLANG_TYPEDEFS, valid where the target has it.
+ * __cove_type_EOF;`, unless its replacement list does not balance its brackets, as it would swallow the probes
+ * after it. Under `#else`, a gone probe, `static int __cove_gone_EOF;`. A macro with several definitions is expanded
+ * in the last one's form, by its value probe or, for a function-like one, a call with empty arguments in a function
+ * after the batch, whose expansion tells the definition in effect (read_probes). Last, `typedef __builtin_va_list
+ * __cove_clang_type___builtin_va_list;` for each name of CLANG_TYPEDEFS, valid where the target has it.
  */
 ProbeText probe_text(const std::string &source, const std::vector<MacroDefinition> &definitions,
                      const std::vector<ProbedMacro> &batch) {
     ProbeText probe;
-    size_t pieces = 0;   // the largest piece count among the role probes
     unsigned lines = 1;  // the physical line after the text counted so far
     size_t counted = 0;  // the size of that text
-    std::string reset = "#line 1 \"" + std::string(BATCH_FILE) + "\"\n";
     auto append = [&](const std::string &text) { probe.text += text; };
     auto next_line = [&] {  // the physical line the text appended next starts on
         lines += static_cast<unsigned>(std::count(probe.text.begin() + static_cast<ptrdiff_t>(counted), probe.text.end(), '\n'));
@@ -2181,12 +2167,7 @@ ProbeText probe_text(const std::string &source, const std::vector<MacroDefinitio
         return lines;
     };
 
-    for (const ProbedMacro &macro : batch) {
-        const MacroShape &shape = definitions[macro.last].shape;
-        pieces = role_probed(macro, shape) ? std::max(pieces, shape.parameters) : pieces;
-    }
-
-    append(source + "#line 1 \"" + std::string(ROLES_FILE) + "\"\n" + marker_structs(pieces) + reset);
+    append(source);
     std::vector<const ProbedMacro *> calls;  // the function-like macros with several definitions, after the batch
 
     for (const ProbedMacro &macro : batch) {
@@ -2202,11 +2183,6 @@ ProbeText probe_text(const std::string &source, const std::vector<MacroDefinitio
             append("static __typeof__(&(" + macro.name + ")) " + std::string(ADDRESS_PROBE_PREFIX) + macro.name +
                    ";\n");
             append("typedef " + macro.name + " " + std::string(TYPE_PROBE_PREFIX) + macro.name + ";\n");
-        } else if (role_probed(macro, shape)) {
-            size_t index = probe.calls.size();
-            probe.calls.push_back({macro.name, std::string(shape.parameters, 'a')});
-            append("#line " + std::to_string(ROLE_PROBES_START + index * ROLE_VIEWS) + " \"" + std::string(ROLES_FILE) +
-                   "\"\n" + role_probes(probe.calls.back(), index) + reset);
         }
 
         append("#else\nstatic int " + std::string(GONE_PROBE_PREFIX) + macro.name + ";\n#endif\n");
@@ -2233,7 +2209,7 @@ ProbeText probe_text(const std::string &source, const std::vector<MacroDefinitio
 
 /**
  * Read the probe parse `unit` of `text` (probe_text) into `out`: the types, constants, addresses and type names of
- * the value probes, the roles of the role probes (read_roles), the gone probes, and for each expansion probe the
+ * the value probes, the gone probes, and for each expansion probe the
  * definition its expansion references, by its index in `definitions`, the parse's own definitions in the same order;
  * and the type of each valid CLANG_TYPEDEFS probe, into `clang_typedefs`.
  */
@@ -2280,12 +2256,6 @@ void HeaderReader::read_probes(CXTranslationUnit unit, const ProbeText &text,
             found.references = references_of(probe);
             found.effects = has_effects(probe);
         }
-    }
-
-    std::vector<std::vector<MacroRole>> roles = read_roles(unit, ROLES_FILE, text.calls);
-
-    for (size_t i = 0; i < text.calls.size(); i++) {
-        out.probes[text.calls[i].callee].roles = std::move(roles[i]);
     }
 
     std::vector<CXCursor> made;  // the parse's own definitions, which `definitions` lists in its order
@@ -2361,14 +2331,14 @@ void HeaderReader::read_macros(CXIndex index, CXTranslationUnit unit, const std:
     ProbeText text = probe_text(source, definitions, batch);
 
     // Many probes are errors, such as each macro that is not a constant. None is reported, and none stops the parse.
-    // The role probes are function bodies, so the parse reads bodies; every error is reported, each once. Only an
-    // expansion probe needs the preprocessing record.
+    // No probe reads a header's function bodies. Only an expansion probe needs the preprocessing record.
     CXUnsavedFile file{_path.c_str(), text.text.data(), text.text.size()};
     CXTranslationUnit probes_unit = nullptr;
     std::vector<const char *> args = _args;
     args.insert(args.end(), ROLE_FLAGS.begin(), ROLE_FLAGS.end());
     std::vector<CXUnsavedFile> files = unsaved_c_files(file);
-    unsigned options = text.expansions.empty() ? CXTranslationUnit_None : CXTranslationUnit_DetailedPreprocessingRecord;
+    unsigned options = CXTranslationUnit_SkipFunctionBodies;
+    options |= text.expansions.empty() ? CXTranslationUnit_None : CXTranslationUnit_DetailedPreprocessingRecord;
     FileProbes probes;
 
     if (clang_parseTranslationUnit2(index, _path.c_str(), args.data(), static_cast<int>(args.size()), files.data(),
@@ -3517,7 +3487,6 @@ void HeaderReader::read_entries(Words &in, Context &context, ContextRecord &reco
         int addressable = 0;
         int command_line = 0;
         int shape_unknown = 0;
-        std::string roles;
         std::string uses;
         std::string references;
         std::string pastes;
@@ -3578,7 +3547,7 @@ void HeaderReader::read_entries(Words &in, Context &context, ContextRecord &reco
             record.asserts = true;
         } else {
             in.read(index, type, must_use, function_like, names_type, parenthesized, params, variadic, system, c_kind,
-                    addressable, command_line, shape_unknown, roles, uses, references, pastes, internal, effects);
+                    addressable, command_line, shape_unknown, uses, references, pastes, internal, effects);
             CDeclarations &c = context.entry(index);
             auto &names = word == "typedef" ? c.typedefs : word == "value" ? c.values : c.macros;
             CName entry{types.at(type), must_use != 0, static_cast<CKind>(c_kind), addressable != 0};
@@ -3594,7 +3563,6 @@ void HeaderReader::read_entries(Words &in, Context &context, ContextRecord &reco
             read.system = system != 0;
             read.command_line = command_line != 0;
             read.shape_unknown = shape_unknown != 0;
-            read.roles = read_role_word(roles);
             read.uses = read_uses_word(uses);
             read.references = read_uses_word(references);
             read.pastes = read_pastes_word(pastes);
@@ -3902,8 +3870,8 @@ std::string HeaderReader::context_section(const Context &context, const ContextR
                      << static_cast<int>(c.params) << ' ' << static_cast<int>(c.variadic) << ' '
                      << static_cast<int>(c.system) << ' ' << static_cast<int>(c.kind) << ' '
                      << static_cast<int>(c.addressable) << ' ' << static_cast<int>(c.command_line) << ' '
-                     << static_cast<int>(c.shape_unknown) << ' ' << role_word(c.roles) << ' ' << uses_word(c.uses)
-                     << ' ' << uses_word(c.references) << ' ' << pastes_word(c.pastes) << ' '
+                     << static_cast<int>(c.shape_unknown) << ' ' << uses_word(c.uses) << ' '
+                     << uses_word(c.references) << ' ' << pastes_word(c.pastes) << ' '
                      << static_cast<int>(c.internal) << ' ' << static_cast<int>(c.effects) << ' '
                      << constant_text(c.constant) << ' ' << write_type(c.enum_type, head, type_ids, tag_index) << ' '
                      << name << ' ' << c.first_line << ' ' << c.last_line << ' ' << c.type_place.line << ' '
@@ -3974,10 +3942,12 @@ std::string HeaderReader::assert_file() {
 
 /**
  * The parse of a question's C, `source`, for the C file of `key`: the last parse again when it was of that C file and
- * `warnings`, whose headers its precompiled preamble keeps, else a new one; null when libclang cannot parse it. With
+ * `warnings`, else a new one; null when libclang cannot parse it. With `preamble`, the first parse builds a precompiled
+ * preamble of its headers, which memory keeps for the next, while the in-memory C file exists on disk (ask). With
  * `warnings`, WARNING_FLAGS take the place of the `-w` the constructor appends last.
  */
-CXTranslationUnit HeaderReader::question_unit(const std::string &key, const std::string &source, bool warnings) {
+CXTranslationUnit HeaderReader::question_unit(const std::string &key, const std::string &source, bool warnings,
+                                              bool preamble) {
     std::vector<CXUnsavedFile> files = unsaved_c_files({_path.c_str(), source.data(), source.size()});
     auto count = static_cast<unsigned>(files.size());
 
@@ -4001,11 +3971,19 @@ CXTranslationUnit HeaderReader::question_unit(const std::string &key, const std:
         _question = nullptr;
     }
 
-    _question_index = _question_index != nullptr ? _question_index : clang_createIndex(0, 0);
+    if (_question_index == nullptr) {
+        CXIndexOptions kept{};
+        kept.Size = sizeof kept;
+        kept.ExcludeDeclarationsFromPCH = 1;  // a question reads only what follows the preamble (read_answer)
+        kept.StorePreamblesInMemory = 1;      // no temporary file per preamble
+        _question_index = clang_createIndexWithOptions(&kept);
+    }
+
     _question_key = key;
     _question_warnings = warnings;
-    unsigned options = CXTranslationUnit_PrecompiledPreamble | CXTranslationUnit_SkipFunctionBodies |
-                       CXTranslationUnit_LimitSkipFunctionBodiesToPreamble |
+    unsigned options = (preamble ? CXTranslationUnit_PrecompiledPreamble | CXTranslationUnit_CreatePreambleOnFirstParse
+                                 : CXTranslationUnit_None) |
+                       CXTranslationUnit_SkipFunctionBodies | CXTranslationUnit_LimitSkipFunctionBodiesToPreamble |
                        CXTranslationUnit_DetailedPreprocessingRecord;  // the macros a question expands (read_answer)
 
     if (clang_parseTranslationUnit2(_question_index, _path.c_str(), args.data(), static_cast<int>(args.size()),
@@ -4341,10 +4319,22 @@ const MacroAnswer &HeaderReader::ask(const Module &module, const std::string &sn
         return answer->second;
     }
 
-    // The prelude ends the precompiled preamble, which every question of the context reuses.
+    // The prelude ends the precompiled preamble, when there is one, which every question of the context reuses.
     std::string source = context_source(lines) + c_prelude() + "\n#line 1 \"" +
                          std::string(QUESTION_FILE) + "\"\n" + snippet;
-    CXTranslationUnit unit = question_unit(key, source, warnings);
+
+    // A preamble names the files it read by their absolute paths without `.` parts or repeated `/` (clang 20's
+    // ASTWriter), so it is kept only where the C file's parse names each file so; else a question would name others.
+    bool preamble = std::ranges::all_of(record.files, [](const auto &read) {
+        std::filesystem::path path(read.first);
+
+        return path.is_absolute() && path.lexically_normal().native() == read.first;
+    });
+
+    // libclang keeps a preamble only of a main file it finds on disk; one that cannot be made only costs the preamble.
+    std::error_code error;
+    bool made = preamble && !std::filesystem::exists(_path, error) && std::ofstream(_path).is_open();
+    CXTranslationUnit unit = question_unit(key, source, warnings, preamble);
     _question_tags = cove_tags;
     MacroAnswer unread;
     unread.problem = UNPARSED_FLAGS;
@@ -4357,6 +4347,10 @@ const MacroAnswer &HeaderReader::ask(const Module &module, const std::string &sn
     }
 
     _question_tags.clear();
+
+    if (made) {
+        std::filesystem::remove(_path, error);
+    }
 
     return answer->second;
 }
