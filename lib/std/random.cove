@@ -1,0 +1,287 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * Random numbers: `Rng`, a seedable generator, with `bits`, `below`, `fraction`, `fill` and `shuffle`; and
+ * `fill_entropy`, the operating system's random bytes.
+ *
+ * Example:
+ * ```cove
+ * import std::random;
+ * import std::types { uint64_t };
+ *
+ * uint64_t first_roll(uint64_t seed) {
+ *     random::Rng rng = random::Rng::make(seed);
+ *
+ *     return 1 + rng.below(6);
+ * }
+ * ```
+ *
+ * See: [the std::random guide](https://covelang.org/std/random/), [std::random](https://covelang.org/api/std/random/).
+ */
+
+// Ported from the reference xoshiro256plusplus.c and splitmix64.c (https://prng.di.unimi.it/), written in 2019 by
+// David Blackman and Sebastiano Vigna and dedicated to the public domain (CC0). Their constants keep the sources'
+// values. Bounded integers follow Lemire, "Fast Random Integer Generation in an Interval" (ACM TOMACS, 2019). Every
+// method's results for a given state are fixed: tests/std's known answers pin them.
+import std::error { Error };
+import std::slice { Slice };
+import std::libc::assert;
+import std::libc::errno;             // errno and EINTR
+import std::libc::io { ssize_t };    // getrandom's result
+import std::libc::stddef { size_t };
+import std::libc::stdint { uint8_t, uint64_t };
+import std::libc::string { memcpy };
+import c "sys/random.h";    // getrandom
+
+// Importers get random::Error with its methods, and the types of the API's parameters and results.
+export { Error, Slice, size_t, uint64_t };
+
+/**
+ * A xoshiro256++ generator: 256 bits of state, with a period of 2^256 − 1. It is not for secrets, since a few of its
+ * outputs predict the rest; use `fill_entropy` for keys and tokens. A given state always gives the same numbers from
+ * every method, on every target and in every Cove version. The zero value, `{}`, is not seeded: `bits` asserts in debug
+ * builds, and gives 0 forever in release; make one with `make` or `from_entropy`. A copy continues the same sequence by
+ * itself. It owns no memory.
+ */
+struct Rng {
+    uint64_t _s[4];    // the four state words, never all zero once seeded
+}
+
+impl Rng {
+    /**
+     * Makes a generator from a seed, by SplitMix64 as Rust's `SmallRng::seed_from_u64` and Zig's `DefaultPrng.init`
+     * do, so the three give the same 64-bit words.
+     *
+     * Parameters:
+     * - `seed`: any value; the same seed gives the same sequence.
+     *
+     * Returns:
+     * - `Rng`: the generator.
+     *
+     * Cost:
+     * Four steps of SplitMix64, each an add, three shifts, three XORs and two multiplies.
+     *
+     * See: ported from `splitmix64.c`'s `next`.
+     */
+    static inline Rng make(uint64_t seed) {
+        Rng r = {};
+
+        for (int i = 0; i < 4; i++) {
+            seed += 0x9E3779B97F4A7C15;    // SplitMix64's step, as Rust's seed_from_u64 and Zig's Xoshiro256.init
+            uint64_t z = seed;
+            z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9;
+            z = (z ^ (z >> 27)) * 0x94D049BB133111EB;
+            r._s[i] = z ^ (z >> 31);
+        }
+
+        return r;
+    }
+
+    /**
+     * Makes a generator from 32 bytes of `fill_entropy`, so each run gets a different sequence.
+     *
+     * Returns:
+     * - `Rng`: the generator, or `{}` on failure.
+     * - `Error`: what `fill_entropy` returns.
+     *
+     * Cost:
+     * What `fill_entropy` costs for 32 bytes, then an OR of the four words.
+     */
+    static (Rng, Error) from_entropy() {
+        Rng r = {};
+        Error e = fill_entropy(r._s, sizeof r._s);
+
+        if (e.failed()) {
+            return (Rng){}, e;
+        }
+
+        // Four zero words would stop the generator: that state becomes make(0)'s, as Rust's from_seed does.
+        if ((r._s[0] | r._s[1] | r._s[2] | r._s[3]) == 0) {
+            return Rng::make(0), (Error){};
+        }
+
+        return r, (Error){};
+    }
+
+    /**
+     * The next 64 random bits, every value equally likely.
+     *
+     * Returns:
+     * - `uint64_t`: the bits.
+     *
+     * Cost:
+     * Two adds, a shift, five XORs and two rotations; in debug builds also the assert's three ORs and a test.
+     *
+     * See: ported from `xoshiro256plusplus.c`'s `next`.
+     */
+    inline uint64_t bits() {
+        uint64_t *s = self._s;
+        assert((s[0] | s[1] | s[2] | s[3]) != 0);    // debug builds only: {} is not seeded
+        uint64_t sum = s[0] + s[3];
+        uint64_t result = (sum << 23 | sum >> 41) + s[0];    // rotl(sum, 23); a static helper is out of a copy's reach
+        uint64_t t = s[1] << 17;
+
+        s[2] ^= s[0];
+        s[3] ^= s[1];
+        s[1] ^= s[2];
+        s[0] ^= s[3];
+        s[2] ^= t;
+        s[3] = s[3] << 45 | s[3] >> 19;    // rotl(s[3], 45)
+
+        return result;
+    }
+
+    /**
+     * An integer below a bound, each value equally likely, with no bias.
+     *
+     * Parameters:
+     * - `bound`: above 0; debug builds assert it.
+     *
+     * Returns:
+     * - `uint64_t`: a value from 0 to `bound - 1`.
+     *
+     * Cost:
+     * What `bits` costs and a 64×64→128-bit multiply. With odds `bound / 2^64`, also a modulo and further draws, fewer
+     * than two draws on average for any bound.
+     *
+     * See: Lemire, "Fast Random Integer Generation in an Interval".
+     */
+    inline uint64_t below(uint64_t bound) {
+        assert(bound > 0);    // debug builds only
+        uint128_t m = (uint128_t)self.bits() * bound;
+        uint64_t low = (uint64_t)m;
+
+        // A low half below -bound % bound is one of the 2^64 mod bound values that would bias the high half.
+        if (low < bound) {
+            uint64_t threshold = -bound % bound;
+
+            while (low < threshold) {
+                m = (uint128_t)self.bits() * bound;
+                low = (uint64_t)m;
+            }
+        }
+
+        return (uint64_t)(m >> 64);    // 64: the width of each half
+    }
+
+    /**
+     * A `double` in [0, 1): 53 random bits times 2^-53, so each multiple of 2^-53 is equally likely, 0 can occur and 1
+     * cannot.
+     *
+     * Returns:
+     * - `double`: the fraction.
+     *
+     * Cost:
+     * What `bits` costs, a shift, a conversion and a multiply.
+     */
+    inline double fraction() {
+        return (double)(self.bits() >> 11) * 0x1.0p-53;    // 53 bits scaled by 2^-53 into [0, 1)
+    }
+
+    /**
+     * A `float` in [0, 1): 24 random bits times 2^-24, so each multiple of 2^-24 is equally likely, 0 can occur and 1
+     * cannot.
+     *
+     * Returns:
+     * - `float`: the fraction.
+     *
+     * Cost:
+     * What `bits` costs, a shift, a conversion and a multiply.
+     */
+    inline float fraction_float() {
+        return (float)(self.bits() >> 40) * 0x1.0p-24f;    // 24 bits scaled by 2^-24 into [0, 1)
+    }
+
+    /**
+     * Fills a buffer with random bytes: each 8 bytes are the next `bits()` in little-endian order, and a tail of 1 to 7
+     * bytes takes the low bytes of one more.
+     *
+     * Parameters:
+     * - `dest`: where the bytes go, with room for `len` bytes.
+     * - `len`: the count of bytes; 0 draws nothing.
+     *
+     * Cost:
+     * O(n) in `len`: one `bits` and an 8-byte copy per 8 bytes, and one more for a tail.
+     */
+    void fill(void *dest, size_t len) {
+        uint8_t *bytes = dest;
+        Rng r = *self;    // a local copy, which the byte stores cannot alias, so the state stays in registers
+
+        // Each word's bytes in memory order, little-endian on every target std builds for.
+        while (len >= 8) {
+            uint64_t word = r.bits();
+            memcpy(bytes, &word, 8);
+            bytes += 8;
+            len -= 8;
+        }
+
+        if (len > 0) {
+            uint64_t word = r.bits();
+            memcpy(bytes, &word, len);
+        }
+
+        *self = r;
+    }
+
+    /**
+     * Puts the elements in a random order, each order equally likely (Fisher–Yates).
+     *
+     * Parameters:
+     * - `items`: the elements, changed in place; an array or a container's `as_slice_mut()` converts.
+     *
+     * Cost:
+     * O(n) in `items.len`: n − 1 calls of `below` and as many swaps of a `T`.
+     */
+    void shuffle<T>(Slice<T> items) {
+        Rng r = *self;    // a local copy, which stores of a T cannot alias, so the state stays in registers
+
+        // From the end: element i - 1 swaps with one of the i at or before it. Both indexes are below items.len.
+        for (size_t i = items.len; i > 1; i--) {
+            size_t j = r.below(i);
+            T held = items.data[i - 1];
+            items.data[i - 1] = items.data[j];
+            items.data[j] = held;
+        }
+
+        *self = r;
+    }
+}
+
+/**
+ * Fills a buffer with random bytes from the operating system, good for keys, tokens and seeds. It calls `getrandom`
+ * again after a signal and after a short read.
+ *
+ * Parameters:
+ * - `dest`: where the bytes go, with room for `len` bytes.
+ * - `len`: the count of bytes; 0 calls nothing.
+ *
+ * Returns:
+ * - `Error`: errno's `Error` when `getrandom` fails, such as `ENOSYS` on a kernel without it; or success.
+ *
+ * Cost:
+ * One `getrandom` call when the kernel returns the whole buffer, as it does for 256 bytes or fewer; one more per signal
+ * or short read. The C library and the kernel decide its cost; on glibc 2.39 each call is one system call. Before the
+ * kernel's pool is first initialized after boot, it blocks.
+ */
+Error fill_entropy(void *dest, size_t len) {
+    uint8_t *bytes = dest;
+
+    while (len > 0) {
+        ssize_t got = getrandom(bytes, len, 0);
+
+        if (got < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+
+            return error::from_errno();
+        }
+
+        bytes += got;
+        len -= (size_t)got;
+    }
+
+    return (Error){};
+}

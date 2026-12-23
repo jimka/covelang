@@ -1,0 +1,294 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// random::Rng against PCG64 DXSM in C, C++'s mt19937_64 with <random>'s distributions, Rust's SmallRng and Zig's
+// DefaultPrng: 4,096 words, bounded integers and fractions, a shuffle of 4,096 ints and a fill of 32 KiB per iteration,
+// each generator seeded once per call (docs/performance.md). Rust's and Zig's generator is std's, seeded alike, so
+// their words, bounded integers and bytes equal std's, and Rust's fractions too.
+import harness;
+import foreign;
+import c "c_pcg.h";
+import std::random;
+import std::slice { Slice };
+import std::bench;
+import std::test;
+import std::types;
+import std::libc::stdlib;
+import std::libc::string as cstring;
+
+/** Rng::bits into in.random_words, n times; the last word. */
+static void std_bits(Inputs *in, size_t n) {
+    random::Rng rng = random::Rng::make(RANDOM_SEED);
+    uint64_t *out = in.random_words;    // the slice, read once, as Rust's and Zig's loops take it
+    size_t count = in.random_count;
+
+    for (size_t i = 0; i < n; i++) {
+        for (size_t k = 0; k < count; k++) {
+            out[k] = rng.bits();
+        }
+
+        bench::keep(out);
+    }
+
+    in.result = in.random_words[in.random_count - 1];
+}
+
+/** PCG64 DXSM's words into in.random_words, n times, as std_bits. */
+static void c_pcg64_bits(Inputs *in, size_t n) {
+    C_Pcg64 g = {};
+    c_pcg64_seed(&g, RANDOM_SEED);
+    uint64_t *out = in.random_words;
+    size_t count = in.random_count;
+
+    for (size_t i = 0; i < n; i++) {
+        for (size_t k = 0; k < count; k++) {
+            out[k] = c_pcg64_next(&g);
+        }
+
+        bench::keep(out);
+    }
+
+    in.result = in.random_words[in.random_count - 1];
+}
+
+/** Rng::below(RANDOM_BOUND) into in.random_words, n times, as std_bits. */
+static void std_below(Inputs *in, size_t n) {
+    random::Rng rng = random::Rng::make(RANDOM_SEED);
+    uint64_t *out = in.random_words;
+    size_t count = in.random_count;
+
+    for (size_t i = 0; i < n; i++) {
+        for (size_t k = 0; k < count; k++) {
+            out[k] = rng.below(RANDOM_BOUND);
+        }
+
+        bench::keep(out);
+    }
+
+    in.result = in.random_words[in.random_count - 1];
+}
+
+/** Rng::fraction into in.random_fractions, n times, as std_bits; the last fraction's bits. */
+static void std_fraction(Inputs *in, size_t n) {
+    random::Rng rng = random::Rng::make(RANDOM_SEED);
+    double *out = in.random_fractions;
+    size_t count = in.random_count;
+
+    for (size_t i = 0; i < n; i++) {
+        for (size_t k = 0; k < count; k++) {
+            out[k] = rng.fraction();
+        }
+
+        bench::keep(out);
+    }
+
+    memcpy(&in.result, &in.random_fractions[in.random_count - 1], sizeof(double));
+}
+
+/** Rng::shuffle of a copy of in.ints' first random_count into in.random_ints, n times, as std_bits; the last int. */
+static void std_shuffle(Inputs *in, size_t n) {
+    random::Rng rng = random::Rng::make(RANDOM_SEED);
+    Slice<int> ints = { in.random_ints, in.random_count };
+
+    for (size_t i = 0; i < n; i++) {
+        memcpy(in.random_ints, in.ints, in.random_count * sizeof(int));
+        rng.shuffle(ints);
+        bench::keep(in.random_ints);
+    }
+
+    in.result = (uint64_t)in.random_ints[in.random_count - 1];
+}
+
+/** Rng::fill of in.random_words' random_count * 8 bytes, n times, as std_bits. */
+static void std_fill(Inputs *in, size_t n) {
+    random::Rng rng = random::Rng::make(RANDOM_SEED);
+
+    for (size_t i = 0; i < n; i++) {
+        rng.fill(in.random_words, in.random_count * sizeof(uint64_t));
+        bench::keep(in.random_words);
+    }
+
+    in.result = in.random_words[in.random_count - 1];
+}
+
+[[bench]] void random_bits_4096() {
+    harness::prepare();
+    harness::measure("Rng::bits 4096", std_bits, "PCG64 DXSM (C)", c_pcg64_bits);
+    harness::measure("Rng::bits 4096", std_bits, "mt19937_64 (C++)", cxx_random_bits);
+    harness::measure("Rng::bits 4096", std_bits, "SmallRng next_u64 (Rust)", rust_random_bits);
+    harness::measure("Rng::bits 4096", std_bits, "DefaultPrng next (Zig)", zig_random_bits);
+}
+
+[[bench]] void random_below_4096() {
+    harness::prepare();
+    harness::measure("Rng::below 4096", std_below, "uniform_int_distribution (C++)", cxx_random_below);
+    harness::measure("Rng::below 4096", std_below, "random_range (Rust)", rust_random_below);
+    harness::measure("Rng::below 4096", std_below, "uintLessThan (Zig)", zig_random_below);
+}
+
+[[bench]] void random_fraction_4096() {
+    harness::prepare();
+    harness::measure("Rng::fraction 4096", std_fraction, "uniform_real_distribution (C++)", cxx_random_fraction);
+    harness::measure("Rng::fraction 4096", std_fraction, "random::<f64> (Rust)", rust_random_fraction);
+    harness::measure("Rng::fraction 4096", std_fraction, "float(f64) (Zig)", zig_random_fraction);
+}
+
+[[bench]] void random_shuffle_4096() {
+    harness::prepare();
+    harness::measure("Rng::shuffle 4096 ints", std_shuffle, "std::shuffle (C++)", cxx_random_shuffle);
+    harness::measure("Rng::shuffle 4096 ints", std_shuffle, "shuffle (Rust)", rust_random_shuffle);
+    harness::measure("Rng::shuffle 4096 ints", std_shuffle, "shuffle (Zig)", zig_random_shuffle);
+}
+
+[[bench]] void random_fill_32_kib() {
+    harness::prepare();
+    harness::measure("Rng::fill 32 KiB", std_fill, "fill_bytes (Rust)", rust_random_fill);
+    harness::measure("Rng::fill 32 KiB", std_fill, "fill (Zig)", zig_random_fill);
+}
+
+/** std's words, fractions or ints of one run, which a contender of the same generator must equal. */
+static uint64_t expected_words[harness::RANDOM_COUNT];
+
+/** std's fractions of one run. */
+static double expected_fractions[harness::RANDOM_COUNT];
+
+/** Whether every word of `in.random_words` was written: none is still the 0 that harness::run clears it to. */
+static bool words_written(const Inputs *in) {
+    for (size_t k = 0; k < in.random_count; k++) {
+        if (in.random_words[k] == 0) {    // odds 2^-64 per word for a word drawn
+            return false;
+        }
+    }
+
+    return true;
+}
+
+[[test]] void random_bits_alike() {
+    harness::prepare();
+    Inputs *in = &harness::inputs;
+    harness::run(std_bits, 1);
+    memcpy(expected_words, in.random_words, sizeof(expected_words));
+    test::check(words_written(in));
+
+    const char *same_names[] = { "SmallRng next_u64", "DefaultPrng next" };
+    Loop same[] = { rust_random_bits, zig_random_bits };
+
+    for (size_t k = 0; k < sizeof(same) / sizeof(same[0]); k++) {
+        harness::run(same[k], 1);
+
+        test::checkf(memcmp(in.random_words, expected_words, sizeof(expected_words)) == 0, "%s draws otherwise",
+                     same_names[k]);
+    }
+
+    // Other generators: every word written, and the same words from a second run, since each seeds once per call.
+    const char *other_names[] = { "PCG64 DXSM", "mt19937_64" };
+    Loop others[] = { c_pcg64_bits, cxx_random_bits };
+
+    for (size_t k = 0; k < sizeof(others) / sizeof(others[0]); k++) {
+        harness::run(others[k], 1);
+        test::checkf(words_written(in), "%s leaves words unwritten", other_names[k]);
+        memcpy(expected_words, in.random_words, sizeof(expected_words));
+        harness::run(others[k], 1);
+
+        test::checkf(memcmp(in.random_words, expected_words, sizeof(expected_words)) == 0,
+                     "%s draws otherwise a second time", other_names[k]);
+    }
+}
+
+[[test]] void random_below_alike() {
+    harness::prepare();
+    Inputs *in = &harness::inputs;
+    harness::run(std_below, 1);
+    memcpy(expected_words, in.random_words, sizeof(expected_words));
+
+    const char *names[] = { "random_range", "uintLessThan" };
+    Loop same[] = { rust_random_below, zig_random_below };
+
+    for (size_t k = 0; k < sizeof(same) / sizeof(same[0]); k++) {
+        harness::run(same[k], 1);
+
+        test::checkf(memcmp(in.random_words, expected_words, sizeof(expected_words)) == 0, "%s draws otherwise",
+                     names[k]);
+    }
+
+    harness::run(cxx_random_below, 1);
+    test::check(in.result != harness::UNSET);
+
+    for (size_t k = 0; k < in.random_count; k++) {
+        test::checkf(in.random_words[k] < RANDOM_BOUND, "uniform_int_distribution's %zu is out of range", k);
+    }
+}
+
+[[test]] void random_fraction_alike() {
+    harness::prepare();
+    Inputs *in = &harness::inputs;
+    harness::run(std_fraction, 1);
+    memcpy(expected_fractions, in.random_fractions, sizeof(expected_fractions));
+    harness::run(rust_random_fraction, 1);
+
+    test::checkf(memcmp(in.random_fractions, expected_fractions, sizeof(expected_fractions)) == 0,
+                 "random::<f64> draws otherwise");
+
+    // Other conversions to [0, 1): every fraction in range, and some not 0, which harness::run clears them to.
+    const char *names[] = { "float(f64)", "uniform_real_distribution" };
+    Loop others[] = { zig_random_fraction, cxx_random_fraction };
+
+    for (size_t k = 0; k < sizeof(others) / sizeof(others[0]); k++) {
+        harness::run(others[k], 1);
+        size_t zeros = 0;
+
+        for (size_t i = 0; i < in.random_count; i++) {
+            double f = in.random_fractions[i];
+            test::checkf(f >= 0.0 && f < 1.0, "%s's %zu is out of range", names[k], i);
+            zeros += f == 0.0;
+        }
+
+        test::checkf(zeros < in.random_count, "%s writes no fraction", names[k]);
+    }
+}
+
+/** The qsort order of two ints. */
+static int by_value(const void *a, const void *b) {
+    int x = *(const int *)a;
+    int y = *(const int *)b;
+
+    return (x > y) - (x < y);
+}
+
+[[test]] void random_shuffle_alike() {
+    harness::prepare();
+    Inputs *in = &harness::inputs;
+    static int sorted_source[harness::RANDOM_COUNT];
+    memcpy(sorted_source, in.ints, sizeof(sorted_source));
+    qsort(sorted_source, in.random_count, sizeof(int), by_value);
+
+    const char *names[] = { "Rng::shuffle", "std::shuffle", "shuffle (Rust)", "shuffle (Zig)" };
+    Loop loops[] = { std_shuffle, cxx_random_shuffle, rust_random_shuffle, zig_random_shuffle };
+
+    for (size_t k = 0; k < sizeof(loops) / sizeof(loops[0]); k++) {
+        harness::run(loops[k], 1);
+        qsort(in.random_ints, in.random_count, sizeof(int), by_value);
+
+        test::checkf(memcmp(in.random_ints, sorted_source, sizeof(sorted_source)) == 0, "%s loses or adds elements",
+                     names[k]);
+    }
+}
+
+[[test]] void random_fill_alike() {
+    harness::prepare();
+    Inputs *in = &harness::inputs;
+    harness::run(std_fill, 1);
+    memcpy(expected_words, in.random_words, sizeof(expected_words));
+    test::check(words_written(in));
+
+    const char *names[] = { "fill_bytes", "fill" };
+    Loop same[] = { rust_random_fill, zig_random_fill };
+
+    for (size_t k = 0; k < sizeof(same) / sizeof(same[0]); k++) {
+        harness::run(same[k], 1);
+
+        test::checkf(memcmp(in.random_words, expected_words, sizeof(expected_words)) == 0, "%s fills otherwise",
+                     names[k]);
+    }
+}

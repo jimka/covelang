@@ -17,6 +17,8 @@ enum {
     LINE_TEXT_STRIDE = 8,      // room for a line or column number's text, at most 5,000, and a null byte
     DIAGNOSTIC_STRIDE = 96,    // room for the longest diagnostic, 70 bytes with a 14-byte key, and a null byte
     ORDERED_RANGE = 16,        // the entries an ordered map's range work reads from each key it starts at
+    RANDOM_SEED = 42,          // the seed every random work's generator starts from, once per call
+    RANDOM_BOUND = 1000,       // the bound of the random below work: a small bound, as dice and indexes have
 };
 
 /** A heap work's record of 32 bytes, ordered by key alone. */
@@ -95,6 +97,10 @@ typedef struct Inputs {
     size_t math_count;                // 1,024; float arrays 16-byte aligned
     float *math_out;                  // math: a loop's outputs, room for math_count 4×4 matrices
     double *math_out_d;
+    uint64_t *random_words;           // random: random_count words a loop draws, or their bytes for fill
+    double *random_fractions;         // random: random_count fractions a loop draws
+    int *random_ints;                 // random: where each shuffle loop copies and shuffles ints[0..random_count)
+    size_t random_count;              // 4,096
     // The case fields, set by a benchmark before each comparison.
     size_t byte_count;                // 16 or 4096
     const char *text;                 // a 64 KiB text: ASCII, Cyrillic or words
@@ -179,6 +185,10 @@ void cxx_read_file_ifstream(Inputs *in, size_t n);
 void cxx_list_directory_iterator(Inputs *in, size_t n);
 void cxx_normalize_lexically(Inputs *in, size_t n);
 void cxx_fork_execv(Inputs *in, size_t n);
+void cxx_random_bits(Inputs *in, size_t n);
+void cxx_random_below(Inputs *in, size_t n);
+void cxx_random_fraction(Inputs *in, size_t n);
+void cxx_random_shuffle(Inputs *in, size_t n);
 void rust_sort(Inputs *in, size_t n);
 void rust_sort_by(Inputs *in, size_t n);
 void rust_stable_sort(Inputs *in, size_t n);
@@ -243,6 +253,11 @@ void rust_format_bufwriter(Inputs *in, size_t n);
 void rust_read_file(Inputs *in, size_t n);
 void rust_command_status(Inputs *in, size_t n);
 void rust_list_read_dir(Inputs *in, size_t n);
+void rust_random_bits(Inputs *in, size_t n);
+void rust_random_below(Inputs *in, size_t n);
+void rust_random_fraction(Inputs *in, size_t n);
+void rust_random_shuffle(Inputs *in, size_t n);
+void rust_random_fill(Inputs *in, size_t n);
 void zig_sort(Inputs *in, size_t n);
 void zig_sort_by(Inputs *in, size_t n);
 void zig_stable_sort(Inputs *in, size_t n);
@@ -296,6 +311,11 @@ void zig_read_file_alloc(Inputs *in, size_t n);
 void zig_spawn_wait(Inputs *in, size_t n);
 void zig_list_iterate(Inputs *in, size_t n);
 void zig_normalize_resolve(Inputs *in, size_t n);
+void zig_random_bits(Inputs *in, size_t n);
+void zig_random_below(Inputs *in, size_t n);
+void zig_random_fraction(Inputs *in, size_t n);
+void zig_random_shuffle(Inputs *in, size_t n);
+void zig_random_fill(Inputs *in, size_t n);
 
 // The math works' contenders, each writing its last iteration's outputs to math_out or math_out_d (math_test.cove):
 // glm in its default configuration and in its SIMD one (cxx/math_glm.cpp, compiled twice), DirectXMath, float only, and

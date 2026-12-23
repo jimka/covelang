@@ -84,6 +84,10 @@ const Inputs = extern struct {
     math_count: usize,
     math_out: [*c]f32,
     math_out_d: [*c]f64,
+    random_words: [*c]u64,
+    random_fractions: [*c]f64,
+    random_ints: [*c]i32,
+    random_count: usize,
     byte_count: usize,
     text: [*c]const u8,
     text_len: usize,
@@ -1365,6 +1369,91 @@ export fn zig_spawn_wait(in: *Inputs, n: usize) void {
     }
 
     in.result = succeeded;
+}
+
+/// The seed every random work's generator starts from, once per call: foreign.h's RANDOM_SEED.
+const RANDOM_SEED: u64 = 42;
+
+/// The bound of the random below work: foreign.h's RANDOM_BOUND.
+const RANDOM_BOUND: u64 = 1000;
+
+/// DefaultPrng's next into random_words, n times, from a generator seeded once per call; the last word.
+export fn zig_random_bits(in: *Inputs, n: usize) void {
+    const words = in.random_words[0..in.random_count];
+    var prng = std.Random.DefaultPrng.init(RANDOM_SEED);
+
+    for (0..n) |_| {
+        for (words) |*w| {
+            w.* = prng.next();
+        }
+
+        keep(words.ptr);
+    }
+
+    in.result = words[words.len - 1];
+}
+
+/// uintLessThan below RANDOM_BOUND through DefaultPrng's Random into random_words, n times, as zig_random_bits.
+export fn zig_random_below(in: *Inputs, n: usize) void {
+    const words = in.random_words[0..in.random_count];
+    var prng = std.Random.DefaultPrng.init(RANDOM_SEED);
+    const random = prng.random();
+
+    for (0..n) |_| {
+        for (words) |*w| {
+            w.* = random.uintLessThan(u64, RANDOM_BOUND);
+        }
+
+        keep(words.ptr);
+    }
+
+    in.result = words[words.len - 1];
+}
+
+/// float(f64) through DefaultPrng's Random into random_fractions, n times, as zig_random_bits; the last's bits.
+export fn zig_random_fraction(in: *Inputs, n: usize) void {
+    const fractions = in.random_fractions[0..in.random_count];
+    var prng = std.Random.DefaultPrng.init(RANDOM_SEED);
+    const random = prng.random();
+
+    for (0..n) |_| {
+        for (fractions) |*f| {
+            f.* = random.float(f64);
+        }
+
+        keep(fractions.ptr);
+    }
+
+    in.result = @bitCast(fractions[fractions.len - 1]);
+}
+
+/// shuffle through DefaultPrng's Random of a copy of ints' first random_count into random_ints, n times, as
+/// zig_random_bits; the last int.
+export fn zig_random_shuffle(in: *Inputs, n: usize) void {
+    const ints = in.random_ints[0..in.random_count];
+    var prng = std.Random.DefaultPrng.init(RANDOM_SEED);
+    const random = prng.random();
+
+    for (0..n) |_| {
+        @memcpy(ints, in.ints[0..in.random_count]);
+        random.shuffle(i32, ints);
+        keep(ints.ptr);
+    }
+
+    in.result = @bitCast(@as(i64, ints[ints.len - 1]));
+}
+
+/// DefaultPrng's fill of random_words' random_count * 8 bytes, n times, as zig_random_bits; the last word.
+export fn zig_random_fill(in: *Inputs, n: usize) void {
+    const bytes = @as([*]u8, @ptrCast(in.random_words))[0 .. in.random_count * 8];
+    var prng = std.Random.DefaultPrng.init(RANDOM_SEED);
+
+    for (0..n) |_| {
+        prng.fill(bytes);
+        keep(bytes.ptr);
+    }
+
+    in.result = in.random_words[in.random_count - 1];
 }
 
 /// The size of Inputs, which must be foreign.h's.

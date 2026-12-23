@@ -30,6 +30,7 @@ enum : size_t {
     ELEMENT_INDEX_COUNT = 65536,    // their random reads' indexes: a power of two, for a mask in every language
     WIDE_COUNT = 1000000,           // the ordered maps' keys: a million, far past the caches, as large programs' tables
     MATH_COUNT = 1024,              // the math works' inputs per iteration: 64 KiB of 4×4 float matrices, in L2
+    RANDOM_COUNT = 4096,            // the random works' values per iteration: 32 KiB of words, in L1
 };
 
 /** What run stores in inputs.result before a loop runs: no loop's answer on these inputs, so a silent loop fails. */
@@ -172,6 +173,15 @@ alignas(32) static float packed_points[MATH_COUNT][3];
 /** Where a math loop writes its outputs: room for MATH_COUNT 4×4 matrices of each element type. */
 alignas(32) static Mat4f math_out[MATH_COUNT];
 alignas(32) static Mat4d math_out_d[MATH_COUNT];
+
+/** Where a random loop writes its words, or its bytes for fill. */
+static uint64_t random_words[RANDOM_COUNT];
+
+/** Where a random loop writes its fractions. */
+static double random_fractions[RANDOM_COUNT];
+
+/** Where a shuffle loop copies and shuffles the first RANDOM_COUNT ints. */
+static int random_ints[RANDOM_COUNT];
 
 /** Random code points from U+0020 to U+007E, one byte each. */
 char ascii[TEXT_SIZE];
@@ -448,6 +458,8 @@ void prepare() {
         .rigid_d = (const double *)rigid_d, .quats_d = (const double *)quats_d, .points_d = (const double *)points_d,
         .angles_d = angles_d, .packed_points_d = packed_points_d[0], .math_count = MATH_COUNT,
         .math_out = (float *)math_out, .math_out_d = (double *)math_out_d,
+        .random_words = random_words, .random_fractions = random_fractions, .random_ints = random_ints,
+        .random_count = RANDOM_COUNT,
     };
 
     make_diagnostics();
@@ -455,8 +467,8 @@ void prepare() {
 
 /**
  * Runs loop with n on inputs for a same-answer test, after clearing every answer a loop writes: UNSET in result, zeros
- * in out, out_len, sorted, popped, math_out and math_out_d, so a loop that writes no answer fails rather than pass with
- * an earlier loop's.
+ * in out, out_len, sorted, popped, math_out, math_out_d and the random works' outputs, so a loop that writes no answer
+ * fails rather than pass with an earlier loop's.
  */
 void run(Loop loop, size_t n) {
     inputs.result = UNSET;
@@ -466,6 +478,9 @@ void run(Loop loop, size_t n) {
     memset(popped, 0, sizeof(popped));
     memset(math_out, 0, sizeof(math_out));
     memset(math_out_d, 0, sizeof(math_out_d));
+    memset(random_words, 0, sizeof(random_words));
+    memset(random_fractions, 0, sizeof(random_fractions));
+    memset(random_ints, 0, sizeof(random_ints));
     loop(&inputs, n);
 }
 
