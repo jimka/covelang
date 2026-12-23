@@ -359,7 +359,10 @@ def describe_setup(cxx: str, v3_line: str) -> str:
     if not zig_llvm:
         stop("cannot read zig's LLVM version from zig cc --version")
 
-    crates = re.findall(r'name = "(.+)"\nversion = "(.+)"', (HERE / "rust/Cargo.lock").read_text())
+    # The crates the build compiles, which cargo tree resolves; Cargo.lock also lists optional ones it never builds.
+    tree = output_of(["cargo", "tree", "--offline", "--locked", "-e", "normal", "--prefix", "none",
+                      "--manifest-path", str(HERE / "rust/Cargo.toml")])
+    crates = sorted(set(re.findall(r"^(\S+) v(\S+)$", tree, re.M)))
     bullets = [
         f"Measured {datetime.date.today()} at commit {commit} on {cpu.split(': ', 1)[1]}, Linux "
         f"{platform.release()}.",

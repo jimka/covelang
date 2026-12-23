@@ -39,6 +39,9 @@ const FILE_LINES: usize = 1000;
 /// The entries an ordered map's range work reads from each key it starts at: foreign.h's ORDERED_RANGE.
 const ORDERED_RANGE: usize = 16;
 
+/// Where time i's text starts: foreign.h's TIME_TEXT_STRIDE, room for an RFC 3339 text and a null byte.
+const TIME_TEXT_STRIDE: usize = 40;
+
 /// The seed every random work's generator starts from, once per call: foreign.h's RANDOM_SEED.
 const RANDOM_SEED: u64 = 42;
 
@@ -79,6 +82,9 @@ pub struct Inputs {
     double_texts: *const u8,
     double_lengths: *const usize,
     text_stride: usize,
+    times: *const i64,
+    time_texts: *const u8,
+    time_lengths: *const usize,
     keys: *const *const u8,
     key_lengths: *const usize,
     key_count: usize,
@@ -1023,6 +1029,45 @@ pub unsafe extern "C" fn rust_parse_int(inp: *mut Inputs, n: usize) {
 pub unsafe extern "C" fn rust_parse_double(inp: *mut Inputs, n: usize) {
     let inp = &mut *inp;
     inp.result = parse::<f64>(inp, inp.double_texts, inp.double_lengths, n).to_bits();
+}
+
+/// jiff's Display of the Timestamp of times[i % number_count] for each i below n, into a stack buffer; the last text
+/// goes into in.out.
+#[no_mangle]
+pub unsafe extern "C" fn rust_format_rfc3339(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let mut text = [0u8; TIME_TEXT_STRIDE];
+    let mut len = 0usize;
+
+    for i in 0..n {
+        let t = jiff::Timestamp::from_nanosecond(*inp.times.add(i % inp.number_count) as i128).unwrap();
+        let mut w: &mut [u8] = &mut text[..];
+        let _ = write!(w, "{}", t);
+        len = TIME_TEXT_STRIDE - w.len();
+        keep(text.as_ptr());
+        keep(&len);
+    }
+
+    inp.out[..len].copy_from_slice(&text[..len]);
+    inp.out_len = len;
+}
+
+/// jiff's FromStr of time_texts' text i % number_count into a Timestamp for each i below n; the sum of their
+/// nanoseconds, wrapping.
+#[no_mangle]
+pub unsafe extern "C" fn rust_parse_rfc3339(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let mut sum = 0u64;
+
+    for i in 0..n {
+        let k = i % inp.number_count;
+        let text = slice::from_raw_parts(inp.time_texts.add(k * TIME_TEXT_STRIDE), *inp.time_lengths.add(k));
+        let t: jiff::Timestamp = str::from_utf8_unchecked(text).parse().unwrap();
+        sum = sum.wrapping_add(t.as_nanosecond() as i64 as u64);
+        keep(&sum);
+    }
+
+    inp.result = sum;
 }
 
 /// foldhash's hasher with its fixed seed: one write of in.byte_count bytes, then finish, n times; the last hash.
