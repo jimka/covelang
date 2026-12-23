@@ -142,6 +142,7 @@ Cove holds a fixed list of C23 ([the rationale](rationale/supported-c.md) explai
 | A declared name containing `__` | Rename it; names from C headers are unaffected | [spec 7.1](spec/7-1-supported-c.md) |
 | `typedef unsigned __int128 uint128_t;`, or an identifier named `int128_t` or `uint128_t` | Delete the typedef, since both names are built in; rename the identifier | [spec 7.10](spec/7-10-128-bit-integers.md) |
 | `__attribute__((cold))` and other GNU attributes | `[[gnu::cold]]` | [spec 7.1](spec/7-1-supported-c.md) |
+| A union declared `__attribute__((transparent_union))` and the functions that take it | Both in a C header, brought in with `import c`; a Cove call passes a value of any member's type, as in C | [spec 7.1](spec/7-1-supported-c.md) |
 | `_Generic(x, int: f, double: g)(x)` | The function for the type, or a generic function | [spec 7.1](spec/7-1-supported-c.md) |
 | `int n = len; char buf[n];`, a variable-length array, or a parameter `int a[n]` | A constant length or an allocation; a pointer parameter, `int *a` | [spec 7.1](spec/7-1-supported-c.md) |
 | `register int i;` | `int i;` | [spec 7.1](spec/7-1-supported-c.md) |
