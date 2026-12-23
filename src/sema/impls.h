@@ -7,10 +7,12 @@
 #include <cstdint>
 #include <deque>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "sema/symbols.h"
@@ -20,6 +22,7 @@
 
 namespace cove {
 
+struct ImplTable;
 struct Module;
 struct SemType;
 struct TagInfo;
@@ -64,9 +67,11 @@ struct TraitFunctions {
 
     /**
      * The type arguments with which `type` implements the trait through `impl` (spec 3.3): those its head writes, a
-     * generic impl's parameters bound by impl_arguments; empty before Checker::lower_trait_arguments.
+     * generic impl's parameters bound by impl_arguments; empty before Checker::lower_trait_arguments, none when
+     * `type` does not decide the impl's parameters.
      */
-    std::vector<const SemType *> arguments(TypeTable &types, const SemType *type) const;
+    std::optional<std::vector<const SemType *>> arguments(const ImplTable &table, TypeTable &types,
+                                                          const SemType *type) const;
 };
 
 /**
@@ -107,6 +112,13 @@ struct Family {
     Symbol symbol;
 };
 
+/**
+ * The most questions of whether a type implements a trait that may be answered at once (spec 8.6). A chain of decided
+ * types within spec 8.5's nesting may still be too long for the stack, as a type-level counter's 2^n types are; a
+ * chain written by hand takes a few.
+ */
+constexpr size_t MAX_OPEN_QUESTIONS = 256;
+
 /** The program's impl blocks, by the symbol they are on (spec 3). Filled by declaration collection. */
 struct ImplTable {
     /** Every impl block, in collection order. A deque never relocates elements, so ImplInfo pointers stay valid. */
@@ -129,6 +141,20 @@ struct ImplTable {
 
     /** Each family an impl is on, by family_key (spec 8.6). An unordered_map never moves its values. */
     std::unordered_map<std::string, Family> families;
+
+    /**
+     * The types whose impl of a trait implemented_arguments and satisfies are answering, so that one whose answer
+     * depends on itself, through the bounds of a parameter they decide, ends as not implemented (spec 8.6).
+     */
+    mutable std::set<std::pair<const SemType *, const Symbol *>> answering;
+
+    /**
+     * Why a cut-off, a question met again, too many at once or a decided type too deep, answered no: a cut-off sets it,
+     * decided_arguments sets it to the reason of the parameter where deciding stopped (undecided_parameter), empty for
+     * one left open otherwise, and anything else leaves it as it was, so check_bounds clears it before asking and
+     * report_undecided_parameter reads it right after decided_arguments (spec 8.6).
+     */
+    mutable std::string cut_off;
 };
 
 /**
@@ -164,10 +190,43 @@ const Symbol *hidden_function(const ImplTable &table, const Symbol &function);
 const TraitFunctions *replaced_trait(const ImplTable &table, const ImplInfo &impl);
 
 /**
- * The type arguments `type` gives `impl`'s type parameters (spec 8.6): an instance's for a generic struct's impl, a
- * vector's lane or a matrix's element for a family's, else none.
+ * The type arguments `type` gives `impl`'s owner's type parameters (spec 8.6): an instance's for a generic struct's
+ * impl, a vector's lane or a matrix's element for a family's, else none.
  */
-std::vector<const SemType *> impl_arguments(const ImplInfo &impl, const SemType *type);
+std::vector<const SemType *> owner_arguments(const ImplInfo &impl, const SemType *type);
+
+/** owner_arguments, then each other parameter of `impl` that its bounds decide from them, null where none does. */
+std::vector<const SemType *> decided_arguments(const ImplTable &table, TypeTable &types, const ImplInfo &impl,
+                                               const SemType *type);
+
+/**
+ * The type arguments `type` gives `impl`'s type parameters (spec 8.6): decided_arguments; none when one stays
+ * undecided. Exact only after Checker::lower_trait_arguments.
+ */
+std::optional<std::vector<const SemType *>> impl_arguments(const ImplTable &table, TypeTable &types,
+                                                           const ImplInfo &impl, const SemType *type);
+
+/**
+ * Fill each null entry of `args`, the arguments of `params`, that a bound of a decided one names in its arguments,
+ * from the arguments the decided type implements the bound's trait with (spec 8.3, 8.6), until nothing new is decided;
+ * an unknown decided type gives its unknown. A bound fills only what is open, and each decided parameter's bounds are
+ * asked once. Defined in check_infer.cpp, beside spec 8.3's matching.
+ *
+ * @param via - when given, gets for each parameter so decided the index of the deciding parameter and the bound's
+ * trait.
+ * @param why - given for an impl's parameters (spec 8.6): no type too deep for a type argument is decided, which ends
+ * a chain of ever larger decided types (spec 8.5), and each parameter left open by such a cut-off, or by a question
+ * that one answered no (ImplTable::cut_off), gets its reason.
+ */
+void decide_by_bounds(const ImplTable &table, TypeTable &types, const std::vector<TypeParam> &params,
+                      std::vector<const SemType *> &args, std::vector<std::pair<size_t, const Symbol *>> *via = nullptr,
+                      std::vector<std::string> *why = nullptr);
+
+/**
+ * The parameter of `params` where deciding `args` stopped: the first open one that a bound of a decided one names,
+ * else the first open one; `params.size()` when none is open (spec 8.6). Defined in check_infer.cpp.
+ */
+size_t undecided_parameter(const std::vector<TypeParam> &params, const std::vector<const SemType *> &args);
 
 /** The type a symbol impls are on stands for: its `type`, else its tag's (a struct, a C struct, a generic's own). */
 const SemType *owner_type(TypeTable &types, const Symbol &owner);

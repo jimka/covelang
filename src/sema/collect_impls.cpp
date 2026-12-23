@@ -131,21 +131,23 @@ void report_generic_impl_head(const NamePath &target, const Symbol &generic) {
     }
 
     error(target.loc(), "an impl of generic struct '" + generic.name + "' is written 'impl<" + params + "> " +
-                            generic.name + "<" + params + ">', with the struct's type parameters in order, or " +
-                            "names one instance, as in 'impl " + generic.name + "<" + ints + ">' (spec 8.6)");
+                            generic.name + "<" + params + ">', with the struct's type parameters in order and " +
+                            "after them only parameters their bounds decide, or names one instance, as in 'impl " +
+                            generic.name + "<" + ints + ">' (spec 8.6)");
 }
 
 /**
  * The symbol an impl of the generic struct `generic` attaches to (spec 8.6): the generic's for `impl<T> S<T>`, with
- * S's type parameters in order, else the type symbol of the one instance an impl such as `impl S<int>` names. Reports
- * and returns null for any other head.
+ * S's type parameters in order and after them any its bounds decide, else the type symbol of the one instance an impl
+ * such as `impl S<int>` names. Reports and returns null for any other head.
  */
 Symbol *generic_impl_type(Program &program, const Module &module, const ImplDecl &impl, Symbol &generic) {
     const NamePath &target = impl.target;
     const std::vector<Type *> &args = target.type_args;
     size_t count = generic.type_params()->size();
     size_t least = required_type_args(*generic.type_params());  // an instance's head may stop before the defaults
-    bool in_order = impl.type_params.size() == count && args.size() == count;
+    // Parameters after the struct's are those their bounds decide, which the checker checks (spec 8.6).
+    bool in_order = impl.type_params.size() >= count && args.size() == count;
 
     for (size_t i = 0; in_order && i < count; i++) {
         const NamePath &name = args[i]->name;

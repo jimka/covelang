@@ -308,8 +308,8 @@ std::string without_keyword(const std::string &text);
  */
 constexpr size_t MAX_TYPE_ARGUMENT_DEPTH = 32;
 
-/** How deeply `type` nests pointers, function types and instances. */
-size_t type_nesting(const SemType *type);
+/** True if `type` nests more than MAX_TYPE_ARGUMENT_DEPTH levels, too deep for a type argument (spec 8.5). */
+bool nests_too_deep(const SemType *type);
 
 /** The types `type` is made of: an instance's arguments, else a function's parameters, then any pointee or result. */
 std::vector<const SemType *> type_parts(const SemType *type);

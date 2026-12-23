@@ -1094,6 +1094,21 @@ const SemType *Checker::generic_function_type(NamePath &path) {
                         (head == nullptr || fill_type_defaults(*head, path.head_type_arg_types, _types));
     bool own_usable = false;
 
+    // The impl's parameters its bounds decide follow the struct's, as the instance gives them (spec 8.6).
+    if (heads_usable && head != nullptr && path.head_type_arg_types.size() == head->type_params()->size()) {
+        const SemType *instance = owner_instance(_types, *head, path.head_type_arg_types);
+        std::optional<std::vector<const SemType *>> decided =
+            impl_arguments(_impls, _types, *path.sym->impl, instance);
+
+        if (!decided.has_value()) {
+            report_undecided_parameter(*path.sym->impl, instance, path.loc(), impl_function_spelling(*path.sym));
+
+            return _types.unknown();
+        }
+
+        path.head_type_arg_types = std::move(*decided);
+    }
+
     if (!path.type_args.empty() || path.sym->type_params() == nullptr) {
         own_usable = lower_type_args(path.type_args, path.type_arg_types) &&
                      fill_type_defaults(*path.sym, path.type_arg_types, _types);

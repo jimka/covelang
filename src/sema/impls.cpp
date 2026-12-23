@@ -172,9 +172,15 @@ const ImplInfo *TraitFunctions::scope_of(const std::string &name) const {
     return function != nullptr ? function->impl : impl;
 }
 
-std::vector<const SemType *> TraitFunctions::arguments(TypeTable &types, const SemType *type) const {
-    return types.substitute_all(impl->decl->trait.type_arg_types,
-                                bind_type_params(impl->decl->type_params, impl_arguments(*impl, type)));
+std::optional<std::vector<const SemType *>> TraitFunctions::arguments(const ImplTable &table, TypeTable &types,
+                                                                      const SemType *type) const {
+    std::optional<std::vector<const SemType *>> args = impl_arguments(table, types, *impl, type);
+
+    if (!args.has_value()) {
+        return std::nullopt;
+    }
+
+    return types.substitute_all(impl->decl->trait.type_arg_types, bind_type_params(impl->decl->type_params, *args));
 }
 
 const TraitFunctions *TypeFunctions::implemented(const Symbol &trait) const {
@@ -307,7 +313,7 @@ const TraitFunctions *replaced_trait(const ImplTable &table, const ImplInfo &imp
     return shared != nullptr && impl.trait != nullptr ? shared->implemented(*impl.trait) : nullptr;
 }
 
-std::vector<const SemType *> impl_arguments(const ImplInfo &impl, const SemType *type) {
+std::vector<const SemType *> owner_arguments(const ImplInfo &impl, const SemType *type) {
     if (impl.decl->type_params.empty() || type == nullptr) {
         return {};
     }
@@ -317,6 +323,33 @@ std::vector<const SemType *> impl_arguments(const ImplInfo &impl, const SemType 
     return type->kind == SemKind::Tag ? type->tag->type_args
            : lane != nullptr          ? std::vector{lane}
                                       : std::vector<const SemType *>{};
+}
+
+std::vector<const SemType *> decided_arguments(const ImplTable &table, TypeTable &types, const ImplInfo &impl,
+                                               const SemType *type) {
+    const std::vector<TypeParam> &params = impl.decl->type_params;
+    std::vector<const SemType *> args = owner_arguments(impl, type);
+
+    // An impl with no parameters after its struct's has nothing to decide. A question answered no by this gives the
+    // reason of the parameter where deciding stopped.
+    if (!args.empty() && args.size() < params.size()) {
+        std::vector<std::string> why(params.size());
+        args.resize(params.size());
+        decide_by_bounds(table, types, params, args, nullptr, &why);
+
+        if (size_t open = undecided_parameter(params, args); open < params.size()) {
+            table.cut_off = why[open];
+        }
+    }
+
+    return args;
+}
+
+std::optional<std::vector<const SemType *>> impl_arguments(const ImplTable &table, TypeTable &types,
+                                                           const ImplInfo &impl, const SemType *type) {
+    std::vector<const SemType *> args = decided_arguments(table, types, impl, type);
+
+    return std::ranges::find(args, nullptr) == args.end() ? std::optional(std::move(args)) : std::nullopt;
 }
 
 const SemType *owner_type(TypeTable &types, const Symbol &owner) {
@@ -340,8 +373,11 @@ const SemType *owner_instance(TypeTable &types, const Symbol &owner, const std::
         return owner_type(types, owner);
     }
 
+    // An impl's parameters after the struct's, which its bounds decide, are none of the instance's (spec 8.6).
+    auto own = [&] { return std::vector(args.begin(), args.begin() + std::ssize(*owner.type_params())); };
+
     return is_family(owner) ? types.substitute(owner.type, {{lane_type(owner.type)->param, args[0]}})
-                            : types.tag_type(types.instance_tag(owner, args));
+                            : types.tag_type(types.instance_tag(owner, own()));
 }
 
 const SemType *impl_type(TypeTable &types, const ImplDecl &impl) {
@@ -414,6 +450,29 @@ bool satisfies_intrinsically(const SemType *type, const Symbol &trait) {
     return row != nullptr && (row->trait == "Eq" ? is_arithmetic(type) || pointer : arithmetic);
 }
 
+/**
+ * Start answering whether `type` implements `trait`: false, the cut-off recorded, when that is being answered, or when
+ * MAX_OPEN_QUESTIONS are, as a chain of decided types may be finite but too long to follow (spec 8.6).
+ */
+static bool start_answering(const ImplTable &table, const SemType *type, const Symbol &trait) {
+    auto question = [&] { return "whether '" + describe_type(type) + "' implements trait '" + trait.name + "'"; };
+
+    if (table.answering.size() == MAX_OPEN_QUESTIONS) {
+        table.cut_off = "answering " + question() + " needs more than " + std::to_string(MAX_OPEN_QUESTIONS) +
+                        " such questions at once";
+
+        return false;
+    }
+
+    if (table.answering.insert({type, &trait}).second) {
+        return true;
+    }
+
+    table.cut_off = question() + " depends on itself";
+
+    return false;
+}
+
 std::optional<std::vector<const SemType *>> implemented_arguments(const ImplTable &table, TypeTable &types,
                                                                   const SemType *type, const Symbol &trait) {
     const SemType *unqualified = types.without_quals(type);
@@ -426,8 +485,14 @@ std::optional<std::vector<const SemType *>> implemented_arguments(const ImplTabl
     }
 
     const TraitFunctions *entry = functions_of(table, unqualified).implemented(trait);
+    if (entry == nullptr || !start_answering(table, unqualified, trait)) {
+        return std::nullopt;
+    }
 
-    return entry != nullptr ? std::optional(entry->arguments(types, unqualified)) : std::nullopt;
+    std::optional<std::vector<const SemType *>> args = entry->arguments(table, types, unqualified);
+    table.answering.erase({unqualified, &trait});
+
+    return args;
 }
 
 bool same_arguments(const std::vector<const SemType *> &a, const std::vector<const SemType *> &b) {
@@ -470,13 +535,26 @@ bool satisfies(const ImplTable &table, TypeTable &types, const SemType *type, co
         }
     }
 
-    return impl_applies(table, types, *entry->impl, unqualified, used);
+    if (!start_answering(table, unqualified, trait)) {
+        return false;
+    }
+
+    bool applies = impl_applies(table, types, *entry->impl, unqualified, used);
+    table.answering.erase({unqualified, &trait});
+
+    return applies;
 }
 
 bool impl_applies(const ImplTable &table, TypeTable &types, const ImplInfo &impl, const SemType *type,
                   std::unordered_set<const ImplInfo *> *used) {
     const std::vector<TypeParam> &params = impl.decl->type_params;
-    Substitution binding = bind_type_params(params, impl_arguments(impl, type));
+    std::optional<std::vector<const SemType *>> args = impl_arguments(table, types, impl, type);
+
+    if (!args.has_value()) {
+        return false;
+    }
+
+    Substitution binding = bind_type_params(params, *args);
 
     for (const TypeParam &param : params) {
         const SemType *arg = types.substitute(types.type_param(param), binding);

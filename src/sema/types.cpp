@@ -1049,7 +1049,7 @@ bool is_bit_int(const SemType *type) {
 }
 
 /** How deeply `type` nests pointers, function types and instances. */
-size_t type_nesting(const SemType *type) {
+static size_t type_nesting(const SemType *type) {
     size_t deepest = 0;
 
     for (const SemType *part : type_parts(type)) {
@@ -1060,6 +1060,10 @@ size_t type_nesting(const SemType *type) {
                       (type->kind == SemKind::Tag && !type->tag->type_args.empty());
 
     return deepest + (adds_level ? 1 : 0);
+}
+
+bool nests_too_deep(const SemType *type) {
+    return type_nesting(type) > MAX_TYPE_ARGUMENT_DEPTH;
 }
 
 /** The types `type` is made of: an instance's arguments, else a function's parameters, then any pointee or result. */

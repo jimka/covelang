@@ -163,6 +163,8 @@ void Checker::check_impls() {
             lower_type(arg);
         }
 
+        check_decided_parameters(impl);
+
         if (impl.trait != nullptr) {
             check_trait_conformance(impl);
             check_replaced_arguments(impl);
@@ -177,18 +179,19 @@ void Checker::check_impls() {
             bool is_function = item->kind == GroupKind::Declarations;
             const Symbol *function = is_function ? item->decls.front()->sym : nullptr;
             const Symbol *hidden = function != nullptr ? hidden_function(_impls, *function) : nullptr;
-            std::vector<const SemType *> args =
-                hidden != nullptr ? impl_arguments(*hidden->impl, head) : std::vector<const SemType *>{};
+            // A generic impl that does not decide its parameters for the instance does not apply to it (spec 8.6).
+            std::optional<std::vector<const SemType *>> args =
+                hidden != nullptr ? impl_arguments(_impls, _types, *hidden->impl, head) : std::nullopt;
             Substitution substitution =
-                hidden != nullptr ? bind_type_params(*hidden->impl_type_params(), args) : Substitution{};
+                args.has_value() ? bind_type_params(*hidden->impl_type_params(), *args) : Substitution{};
 
-            if (hidden != nullptr && !same_signature(*hidden->decl, *function->decl, substitution)) {
+            if (args.has_value() && !same_signature(*hidden->decl, *function->decl, substitution)) {
                 error(function->loc, "'" + function->name + "' for '" + impl.type->name + "' must have the signature " +
                                          "of the generic impl's '" + hidden->name + "': '" +
                                          describe_type(_types.substitute(decl_type(hidden->decl), substitution)) +
                                          "' (spec 8.6)");
-            } else if (hidden != nullptr && !std::ranges::equal(hidden->decl->type_params, function->decl->type_params,
-                                                                {}, &TypeParam::default_sem, &TypeParam::default_sem)) {
+            } else if (args.has_value() && !std::ranges::equal(hidden->decl->type_params, function->decl->type_params,
+                                                               {}, &TypeParam::default_sem, &TypeParam::default_sem)) {
                 // Else `x.f<int>()` would take one default in the generic's copies and another outside them.
                 error(function->loc, "'" + function->name + "' for '" + impl.type->name + "' must give its type " +
                                          "parameters the defaults of the generic impl's '" + hidden->name + "' (spec " +
@@ -198,6 +201,41 @@ void Checker::check_impls() {
     }
 
     _module = nullptr;
+}
+
+/**
+ * Each parameter of `impl` after its struct's must be one that a bound decides from them (spec 8.6): the bound step,
+ * run on the impl's own parameters, must leave none open. An impl whose bound names no trait was reported already.
+ */
+void Checker::check_decided_parameters(const ImplInfo &impl) {
+    const std::vector<TypeParam> &params = impl.decl->type_params;
+    std::vector<const SemType *> args = decided_arguments(_impls, _types, impl, impl_type(_types, *impl.decl));
+    bool unresolved = std::ranges::any_of(params, [](const TypeParam &param) {
+        return std::ranges::any_of(param.bounds, [](const NamePath &bound) { return bound.sym == nullptr; });
+    });
+
+    for (size_t i = 0; !unresolved && i < args.size(); i++) {
+        if (args[i] == nullptr) {
+            error(params[i].name.loc, "type parameter '" + params[i].name.name + "' of the impl is not a parameter " +
+                                          "of '" + impl.type->name + "', and no bound decides it from them (spec 8.6)");
+        }
+    }
+}
+
+/**
+ * Report that `type` does not decide every parameter of `impl` for a use of its function `function` at `loc` (spec
+ * 8.6): the one where deciding stopped (undecided_parameter), and why: a cut-off's reason, which decided_arguments leaves in
+ * ImplTable::cut_off, else undecided_by_bounds'.
+ */
+void Checker::report_undecided_parameter(const ImplInfo &impl, const SemType *type, const Loc &loc,
+                                         const std::string &function) {
+    const std::vector<TypeParam> &params = impl.decl->type_params;
+    std::vector<const SemType *> args = decided_arguments(_impls, _types, impl, type);
+    size_t open = undecided_parameter(params, args);
+    error(loc, "cannot decide type parameter '" + params[open].name.name + "' of the impl of '" + function +
+                   "' for '" + describe_type(type) + "': " +
+                   (_impls.cut_off.empty() ? undecided_by_bounds(_impls, _types, params, args, open) : _impls.cut_off) +
+                   " (spec 8.6)");
 }
 
 /**
@@ -233,7 +271,8 @@ void Checker::check_replaced_arguments(const ImplInfo &impl) {
     const TraitFunctions *replaced = replaced_trait(_impls, impl);
     const SemType *type = impl_type(_types, *impl.decl);
     const std::vector<const SemType *> &given = impl.decl->trait.type_arg_types;
-    std::vector<const SemType *> generic = replaced != nullptr ? replaced->arguments(_types, type) : given;
+    std::vector<const SemType *> generic =
+        replaced != nullptr ? replaced->arguments(_impls, _types, type).value_or(given) : given;
 
     if (!same_arguments(given, generic)) {
         const std::string &trait = impl.trait->name;
@@ -519,7 +558,15 @@ const SemType *Checker::generic_call_type(Expr *call, NamePath &written, const L
                                           const SemType *receiver) {
     const SemType *type = decl_type(function.decl);
     bool generic_impl = function.impl_type_params() != nullptr;
-    std::vector<const SemType *> args = impl_arguments(*function.impl, receiver);
+    std::optional<std::vector<const SemType *>> decided = impl_arguments(_impls, _types, *function.impl, receiver);
+
+    if (!decided.has_value()) {
+        report_undecided_parameter(*function.impl, receiver, loc, impl_function_spelling(function));
+
+        return nullptr;
+    }
+
+    std::vector<const SemType *> args = std::move(*decided);
     // Own type arguments left out are inferred from the call's arguments (spec 8.3).
     bool own_usable = written.type_args.empty() && !function.decl->type_params.empty()
                           ? infer_type_args(*call, _types.substitute(type, bind_function_type_args(function, args)),
@@ -699,11 +746,12 @@ const SemType *Checker::trait_call_type(Expr *call) {
         std::vector<const SemType *> written;
         check_type_args(callee->name.head_type_args);
         lower_type_args(callee->name.head_type_args, written);
-        std::vector<const SemType *> implemented_args = implemented->arguments(_types, self);
+        // A type that does not decide the impl's parameters reaches generic_call_type's error.
+        std::optional<std::vector<const SemType *>> implemented_args = implemented->arguments(_impls, _types, self);
 
-        if (!same_arguments(written, implemented_args)) {
+        if (implemented_args.has_value() && !same_arguments(written, *implemented_args)) {
             error(callee->loc, "'" + describe_type(receiver->base) + "' implements '" + trait.name +
-                                   spelled_args(implemented_args) + "', not '" + trait.name + spelled_args(written) +
+                                   spelled_args(*implemented_args) + "', not '" + trait.name + spelled_args(written) +
                                    "' (spec 3.4)");
 
             return _types.unknown();

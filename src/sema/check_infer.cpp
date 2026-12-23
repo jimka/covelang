@@ -179,9 +179,16 @@ bool Checker::infer_type_args(const Expr &call, const SemType *function, const s
                             slice ? arg->sem->base : _types.without_quals(_types.decayed(arg->sem)), inferred, i);
         }
 
-        infer_from_bounds(inferred);
+        inferred.via.resize(own.size(), {SIZE_MAX, nullptr});
+        decide_by_bounds(_impls, _types, own, inferred.types, &inferred.via);
 
+        // A parameter a bound decided is decided by the argument that decided the bound's parameter, in turn.
         for (size_t j = 0; j < own.size(); j++) {
+            for (size_t k = j; inferred.by[j] == SIZE_MAX && inferred.via[k].first != SIZE_MAX;) {
+                k = inferred.via[k].first;
+                inferred.by[j] = inferred.by[k];
+            }
+
             inferred.fixed[j] = inferred.types[j] != nullptr;
         }
     }
@@ -190,67 +197,123 @@ bool Checker::infer_type_args(const Expr &call, const SemType *function, const s
 }
 
 /**
- * Decide own type parameters that only a bound's arguments name (spec 8.3, 8.7): for each decided parameter and each
- * of its bounds, the bound's arguments are matched with those the decided type implements the trait with, until
- * nothing new is decided. A match fills only what is open; it never records a clash nor changes what is decided, so a
- * bound that disagrees is left to the bound check every call runs.
+ * decide_by_bounds' step for `bound`, of the decided parameter `j`: true if it filled an entry. With `why`, for an
+ * impl's parameters, it leaves open a type too deep for a type argument, which ends a chain of ever larger decided
+ * types (spec 8.5, 8.6), and gives each parameter it leaves open that reason, or the reason of a cut-off that answered
+ * the bound's question no where the bound's arguments name the parameter.
  */
-void Checker::infer_from_bounds(InferredTypeArgs &inferred) {
-    const std::vector<TypeParam> &own = inferred.own;
-    inferred.via.resize(own.size(), {SIZE_MAX, nullptr});
+static bool decide_by_bound(const ImplTable &table, TypeTable &types, const std::vector<TypeParam> &params,
+                            std::vector<const SemType *> &args, size_t j, const NamePath &bound,
+                            std::vector<std::pair<size_t, const Symbol *>> *via, std::vector<std::string> *why) {
+    std::string before = std::exchange(table.cut_off, "");
+    // An unknown decided type, an earlier error's or one Cove cannot tell, gives its unknown.
+    std::optional<std::vector<const SemType *>> implemented =
+        is_unknown(args[j]) ? std::optional(std::vector(bound.type_arg_types.size(), args[j]))
+                            : implemented_arguments(table, types, args[j], *bound.sym);
+    std::string cut = std::exchange(table.cut_off, std::move(before));
+    // A scratch inference, so a bound only fills what is open and its clashes are never recorded.
+    InferredTypeArgs found{params, std::vector<const SemType *>(params.size()),
+                           std::vector<size_t>(params.size(), SIZE_MAX), std::vector<bool>(params.size()), {}};
+    bool filled = false;
+
+    for (size_t k = 0; implemented.has_value() && k < implemented->size(); k++) {
+        match_type_args(types, bound.type_arg_types[k], (*implemented)[k], found, 0);
+    }
+
+    for (size_t i = 0; i < params.size(); i++) {
+        if (args[i] != nullptr) {
+            continue;
+        }
+
+        bool deep = why != nullptr && found.types[i] != nullptr && nests_too_deep(found.types[i]);
+        auto names = [&](const SemType *type) { return holds(type, params[i]); };
+
+        if (found.types[i] == nullptr || deep) {
+            if (why != nullptr && (*why)[i].empty() && (deep || std::ranges::any_of(bound.type_arg_types, names))) {
+                (*why)[i] = deep ? "an impl's parameter '" + params[i].name.name + "', which trait '" +
+                                       bound.sym->name + "' decides, would nest more than " +
+                                       std::to_string(MAX_TYPE_ARGUMENT_DEPTH) + " levels deep"
+                                 : cut;
+            }
+
+            continue;
+        }
+
+        args[i] = found.types[i];
+        filled = true;
+
+        if (via != nullptr) {
+            (*via)[i] = {j, bound.sym};
+        }
+    }
+
+    return filled;
+}
+
+void decide_by_bounds(const ImplTable &table, TypeTable &types, const std::vector<TypeParam> &params,
+                      std::vector<const SemType *> &args, std::vector<std::pair<size_t, const Symbol *>> *via,
+                      std::vector<std::string> *why) {
+    std::vector<bool> asked(params.size());
 
     for (bool changed = true; std::exchange(changed, false);) {
-        for (size_t j = 0; j < own.size(); j++) {
-            for (const NamePath &bound : own[j].bounds) {
-                std::optional<std::vector<const SemType *>> implemented =
-                    bound.sym != nullptr && inferred.types[j] != nullptr
-                        ? implemented_arguments(_impls, _types, inferred.types[j], *bound.sym)
-                        : std::nullopt;
-                // A scratch inference, so a bound only fills what is open and its clashes are never recorded.
-                InferredTypeArgs found{own, std::vector<const SemType *>(own.size()),
-                                       std::vector<size_t>(own.size(), SIZE_MAX), std::vector<bool>(own.size()), {}};
+        for (size_t j = 0; j < params.size(); j++) {
+            // A decided parameter's bounds are asked once, as their answers depend on its type alone.
+            if (args[j] == nullptr || asked[j]) {
+                continue;
+            }
 
-                for (size_t k = 0; implemented.has_value() && k < implemented->size(); k++) {
-                    match_type_args(_types, bound.type_arg_types[k], (*implemented)[k], found, inferred.by[j]);
-                }
+            asked[j] = true;
 
-                for (size_t i = 0; i < own.size(); i++) {
-                    if (inferred.types[i] == nullptr && found.types[i] != nullptr) {
-                        inferred.types[i] = found.types[i];
-                        inferred.by[i] = inferred.by[j];
-                        inferred.via[i] = {j, bound.sym};
-                        changed = true;
-                    }
+            for (const NamePath &bound : params[j].bounds) {
+                // Once nothing is left open, no impl is asked.
+                if (bound.sym != nullptr && std::ranges::find(args, nullptr) != args.end()) {
+                    changed |= decide_by_bound(table, types, params, args, j, bound, via, why);
                 }
             }
         }
     }
 }
 
-/**
- * Why own type parameter `open` stays undecided (spec 8.3): the first bound of a decided parameter whose arguments hold
- * it names the decided type and what it implements the trait with, or that it does not implement it; else the
- * parameter has no default.
- */
-std::string Checker::undecided_reason(const InferredTypeArgs &inferred, size_t open) {
-    auto holds_open = [&](const SemType *type) { return holds(type, inferred.own[open]); };
+size_t undecided_parameter(const std::vector<TypeParam> &params, const std::vector<const SemType *> &args) {
+    for (size_t i = 0; i < params.size(); i++) {
+        auto names = [&](const SemType *type) { return holds(type, params[i]); };
 
-    for (size_t j = 0; j < inferred.own.size(); j++) {
-        const SemType *decided = inferred.types[j];
+        for (size_t j = 0; args[i] == nullptr && j < params.size(); j++) {
+            for (const NamePath &bound : params[j].bounds) {
+                if (args[j] != nullptr && std::ranges::any_of(bound.type_arg_types, names)) {
+                    return i;
+                }
+            }
+        }
+    }
 
-        for (const NamePath &bound : inferred.own[j].bounds) {
+    return static_cast<size_t>(std::ranges::find(args, nullptr) - args.begin());
+}
+
+std::string undecided_by_bounds(const ImplTable &table, TypeTable &types, const std::vector<TypeParam> &params,
+                                const std::vector<const SemType *> &args, size_t open) {
+    auto holds_open = [&](const SemType *type) { return holds(type, params[open]); };
+
+    for (size_t j = 0; j < params.size(); j++) {
+        const SemType *decided = args[j];
+
+        for (const NamePath &bound : params[j].bounds) {
             if (decided == nullptr || bound.sym == nullptr || std::ranges::none_of(bound.type_arg_types, holds_open)) {
                 continue;
             }
 
             std::optional<std::vector<const SemType *>> implemented =
-                implemented_arguments(_impls, _types, decided, *bound.sym);
-            std::string type = "'" + describe_type(decided) + "', the type of '" + inferred.own[j].name.name + "', ";
+                implemented_arguments(table, types, decided, *bound.sym);
+            std::string type = "'" + describe_type(decided) + "', the type of '" + params[j].name.name + "', ";
+
+            const TraitFunctions *impl = functions_of(table, decided).implemented(*bound.sym);
 
             return implemented.has_value()
                        ? type + "implements '" + bound.sym->name + spelled_args(*implemented) +
                              "', which does not match '" + bound.sym->name + spelled_args(bound.type_arg_types) + "'"
-                       : type + "does not implement trait '" + bound.sym->name + "'";
+                   : decided->kind == SemKind::Param ? type + "has no bound naming trait '" + bound.sym->name + "'"
+                   : impl != nullptr ? type + "has an impl of trait '" + bound.sym->name + "' that does not apply to it"
+                                     : type + "does not implement trait '" + bound.sym->name + "'";
         }
     }
 
@@ -326,7 +389,8 @@ bool Checker::settle_type_args(const Expr &call, InferredTypeArgs &inferred, con
     if (auto missing = std::ranges::find(types, nullptr); missing != types.end()) {
         auto open = static_cast<size_t>(missing - types.begin());
 
-        return fail(callee_ident(&call).loc, open, "no argument decides it, and " + undecided_reason(inferred, open));
+        return fail(callee_ident(&call).loc, open,
+                    "no argument decides it, and " + undecided_by_bounds(_impls, _types, inferred.own, types, open));
     }
 
     for (size_t i = 0; i < types.size(); i++) {

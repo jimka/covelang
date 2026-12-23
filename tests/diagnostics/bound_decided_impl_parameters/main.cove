@@ -1,0 +1,24 @@
+trait Elem<E> {
+    E first() const;
+}
+
+struct Plain {
+    int x;
+}
+
+struct Shelf<K, V> {
+    K key;
+    V count;
+}
+
+impl<K: Elem<E>, V, E> Shelf<K, V> {
+    E head() const {
+        return self.key.first();
+    }
+}
+
+int main() {
+    Shelf<Plain, int> p = {};
+
+    return p.head();
+}

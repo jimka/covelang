@@ -113,9 +113,7 @@ void Checker::check_copies_of(const CopyUse &root) {
     // A copy too deep is the backend's to report (spec 8.5); a function that is not generic is ordinary code.
     auto reach = [&](const CopyUse &use, const Substitution &substitution, size_t from) {
         std::optional<CopiedFunction> copy = copied_by(use, substitution);
-        bool fits = copy && std::ranges::none_of(copy->args, [](const SemType *arg) {
-            return type_nesting(arg) > MAX_TYPE_ARGUMENT_DEPTH;
-        });
+        bool fits = copy && std::ranges::none_of(copy->args, nests_too_deep);
 
         if (fits && copy->function->is_generic() && seen.insert({copy->function, copy->args}).second) {
             steps.push_back(CopyStep{*copy, from, use.loc});
@@ -176,7 +174,14 @@ std::optional<CopiedFunction> Checker::copied_by(const CopyUse &use, const Subst
             return std::nullopt;
         }
 
-        args = impl_arguments(*function->impl, receiver);
+        std::optional<std::vector<const SemType *>> decided =
+            impl_arguments(_impls, _types, *function->impl, receiver);
+
+        if (!decided.has_value()) {
+            return std::nullopt;
+        }
+
+        args = std::move(*decided);
     }
 
     for (const SemType *arg : use.args) {

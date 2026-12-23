@@ -11,7 +11,8 @@ repo=$(realpath "$(dirname "$0")/../..")
 # C5 a typedef of an instance as an impl head, C6 impls another module writes on a declaration of a C struct's tag.
 # C7 to C11 are C2 to C6's kinds of trait impl, of a trait with a type parameter (spec 3.3). C12 impls on the family of
 # three-lane vectors, C13 an inherent impl on one member beside them, C14 partial trait impls on it, C15 the family of
-# 2x2 matrices, C16 a partial trait impl on an instance (spec 8.6).
+# 2x2 matrices, C16 a partial trait impl on an instance (spec 8.6), C17 an inherent generic impl with a parameter a
+# bound decides, C18 a generic trait impl with one, whose trait argument is that parameter.
 # Module grid lives in $root/lib, which the API reference documents, beside a copy of std::ops it imports there.
 root=$PWD/api
 mkdir -p "$root/tools/docs" "$root/lib/std"
@@ -263,6 +264,61 @@ int vec_name<T: ops::Float>(const T<3> *x) { return x.name(); }
 
 /** DOC x */
 int mat_f<T: ops::Float>(const T<2,2> *x) { return x.f(); }
+
+/**
+ * A type with elements of type `E`.
+ *
+ * Example:
+ * ```cove
+ * int n = bag.first(0);
+ * ```
+ */
+trait Elem<E> {
+    /** DOC x -> E */
+    E first(int x) const;
+}
+
+/** A bag. */
+struct Bag {
+    int n;
+}
+
+impl Elem<int> for Bag {
+    int first(int x) const { return self.n + x; }
+}
+
+/** A keyed value. */
+struct Keyed<K> {
+    K key;
+}
+
+/** One keyed bag, with `BagKeyed::s`. */
+typedef Keyed<Bag> BagKeyed;
+
+impl<K: Elem<E>, E> Keyed<K> {
+    /** DOC -> E */
+    E f() const { return self.key.first(1); }
+
+    /** DOC x -> E */
+    static E s(const K *x) { return x.first(2); }
+
+    /** DOC -> E */
+    E calls() const { return self.f(); }
+
+    /** DOC -> E */
+    E calls_size() const { return self.size(); }
+}
+
+impl<K: Elem<E>, E> Measure<E> for Keyed<K> {
+    E size() const { return self.key.first(6); }
+    static int unit() { return 177; }
+}
+
+/** DOC x -> E */
+E keyed_f<K: Elem<E>, E>(const Keyed<K> *x) { return x.f(); }
+
+/** DOC x -> E */
+E keyed_size<K: Elem<E>, E>(const Keyed<K> *x) { return x.size(); }
 COVE
 
 # Each function's doc comment in the layout the API reference checks: `DOC x` for one that takes `x`, `-> T` for one
@@ -375,6 +431,13 @@ int main() {
     io::printf("R7 C15 %d\nR7 C16 %d\n", md.calls(), bs.calls_name());
     io::printf("R11 C12 %d\nR11 C13 %d\n", grid::vec_f(&vf), grid::vec_f(&vd));
     io::printf("R11 C14 %d\nR11 C15 %d\n", grid::vec_name(&vd), grid::mat_f(&md));
+    grid::Keyed<grid::Bag> bk = {.key = {.n = 170}};
+    io::printf("R1 C17 %d\nR1 C18 %d\n", bk.f(), bk.size());
+    io::printf("R2 C18 %d\nR2a C18 %d\n", grid::Measure::size(&bk), grid::Measure<int>::size(&bk));
+    io::printf("R3 C17 %d\nR3 C17 %d\n", grid::Keyed<grid::Bag>::s(&bk.key), grid::BagKeyed::s(&bk.key));
+    io::printf("R3 C18 %d\nR4 C18 %d\n", grid::Keyed<grid::Bag>::unit(), grid::Keyed<grid::Bag>::grid::Measure::unit());
+    io::printf("R5 C18 %d\nR7 C17 %d\nR7 C18 %d\n", grid::measure_of(&bk), bk.calls(), bk.calls_size());
+    io::printf("R11 C17 %d\nR11 C18 %d\n", grid::keyed_f(&bk), grid::keyed_size(&bk));
     io::printf("R1 C4 %d\n", bc.local());
 
     return 0;
@@ -540,6 +603,22 @@ static int kind99(void) { return 99; }
     test::mock(grid::Box<short>::grid::Named::name, box_short);
     test::equal<int>(bs.calls_name(), 99);
 }
+
+static int keyed_bag([[maybe_unused]] const grid::Keyed<grid::Bag> *k) { return 99; }
+
+[[test]] void r8_c17() {
+    grid::Keyed<grid::Bag> bk = {.key = {.n = 170}};
+    test::mock(grid::Keyed<grid::Bag>::f, keyed_bag);
+    test::equal<int>(bk.calls(), 99);
+    test::equal<int>(bk.size(), 176);
+}
+
+[[test]] void r8_c18() {
+    grid::Keyed<grid::Bag> bk = {.key = {.n = 170}};
+    test::mock(grid::Keyed<grid::Bag>::grid::Measure::size, keyed_bag);
+    test::equal<int>(bk.calls_size(), 99);
+    test::equal<int>(bk.f(), 171);
+}
 COVE
 
 # The grid, one line per cell: row, column, kind of check and the expected text. R1 to R7 are calls whose value
@@ -548,8 +627,8 @@ COVE
 # `member` line the place of its `dot` in main.cove for its type number; `noindex` the start of a line that must be absent;
 # `query` an answer of `cove query def`, the subject first, GRID for grid.cove's path; `api` a line of the API
 # reference's page of grid; `names` a line of the names file, its first three fields, tabs as `|`, and `nonames` the
-# start of a line that must be absent; `none` why a cell is empty. R11 calls a family's function from a generic
-# function, R12 the names file.
+# start of a line that must be absent; `none` why a cell is empty. R11 calls a family's function, or a bound-decided
+# impl's, from a generic function, R12 the names file.
 cells=$(cat <<'CELLS'
 R1 C1 run R1 C1 11
 R1 C2 run R1 C2 21
@@ -694,7 +773,7 @@ R9 C11 index static|source/main.cove|24|64|unit|source/opaque.cove|16|16|int (vo
 R9b C7 index decl|GRID|60|15|1|typeParameter|GRID|60|15|||
 R9b C7 index span|GRID|60|7|60|60|82|1|17
 R9b C7 index block|GRID|60|1|82|1|generic
-R9b C7 index member|86:13|size|method|GRID|70|7|T (const X *)|1|0||1|
+R9b C7 index member|93:13|size|method|GRID|70|7|T (const X *)|1|0||1|
 R10 C7 api Impls: [`impl Point`](#impl-Point), [`impl Named for Point`](#impl-Named-for-Point), [`impl Measure<long> for Point`](#impl-Measure-long-for-Point), [`impl ops::Add for Point`](#impl-ops.Add-for-Point).
 R10 C7 api trait Measure<T>
 R10 C8 api Impls: [`impl<T> Box<T>`](#impl-T-Box-T), [`impl<T> Named for Box<T>`](#impl-T-Named-for-Box-T), [`impl<T> Measure<T> for Box<T>`](#impl-T-Measure-T-for-Box-T), [`impl<T> ops::Add for Box<T>`](#impl-T-ops.Add-for-Box-T), [`impl Box<char>`](#impl-Box-char), [`impl Named for Box<char>`](#impl-Named-for-Box-char), [`impl Measure<char> for Box<char>`](#impl-Measure-char-for-Box-char), [`impl ops::Add for Box<char>`](#impl-ops.Add-for-Box-char), [`impl IntBox`](#impl-IntBox), [`impl Measure<int> for IntBox`](#impl-Measure-int-for-IntBox), [`impl Named for Box<short>`](#impl-Named-for-Box-short).
@@ -791,6 +870,34 @@ R12 C13 nonames function|grid__T_x3__f__double|
 R12 C14 names function|grid__T_x3__grid__Named__kind__double|grid::double<3>::Named::kind
 R12 C15 names function|grid__T_x2x2__f__double|grid::double<2,2>::f
 R12 C16 names function|grid__Box__grid__Named__kind__short|grid::Box<short>::Named::kind
+R1 C17 run R1 C17 171
+R1 C18 run R1 C18 176
+R2 C17 none an inherent impl has no trait
+R2 C18 run R2 C18 176
+R2a C17 none an inherent impl has no trait
+R2a C18 run R2a C18 176
+R3 C17 run R3 C17 172
+R3 C18 run R3 C18 177
+R4 C17 none an inherent impl has no trait
+R4 C18 run R4 C18 177
+R5 C17 none an inherent impl has no trait
+R5 C18 run R5 C18 176
+R6 C17 none no operator trait
+R6 C18 none std::ops' traits take no type arguments
+R7 C17 run R7 C17 171
+R7 C18 run R7 C18 176
+R8 C17 test main_test::r8_c17
+R8 C18 test main_test::r8_c18
+R9 C17 index member|81:44|f|method|GRID|567|7|int (const struct Keyed<struct Bag> *)|0|1||1|
+R9 C17 index static|source/main.cove|83|48|s|GRID|581|14|int (const struct Bag *)|1
+R9 C17 index static|source/main.cove|83|84|s|GRID|581|14|int (const struct Bag *)|1
+R9 C18 index member|81:52|size|method|GRID|607|7|int (const struct Keyed<struct Bag> *)|0|1||1|
+R10 C17 api Impls: [`impl<K: Elem<E>, E> Keyed<K>`](#impl-K-Elem-E-E-Keyed-K), [`impl<K: Elem<E>, E> Measure<E> for Keyed<K>`](#impl-K-Elem-E-E-Measure-E-for-Keyed-K).
+R10 C18 none the same line as C17's
+R11 C17 run R11 C17 171
+R11 C18 run R11 C18 176
+R12 C17 names function|grid__Keyed__f__grid__Bag__int|grid::Keyed<struct Bag>::f
+R12 C18 names function|grid__Keyed__grid__Measure__size__grid__Bag__int|grid::Keyed<struct Bag>::Measure::size
 CELLS
 )
 
@@ -909,3 +1016,148 @@ family $'impl<T: ops::Float> T<4> {\n    int f() const { return 1; }\n}\n\nint m
 fails "'int<4>' has no method named 'f' (spec 3.8)" "$COVE" check other/main.cove
 family $'impl<T> Named for Box<T> {\n    int name() const { return 1; }\n}\n\nimpl Named for Box<int> {}\n\nint main() {\n    Box<int> b = {};\n    io::printf("%d\\n", b.name());\n\n    return 0;\n}'
 prints 1 "$COVE" run other/main.cove
+
+# An impl's parameters after its struct's, which its bounds decide (spec 8.6): at the head, and at each use whose type
+# does not decide them; these errors stop the build, so each is checked alone.
+decided() {
+    printf 'import std::io;\nimport std::ops;\n\ntrait Elem<E> {\n    E first() const;\n}\n\n' >other/main.cove
+    printf 'struct Bag {\n    int n;\n}\n\nimpl Elem<int> for Bag {\n    int first() const { return self.n; }\n}\n\n' \
+        >>other/main.cove
+    printf 'struct Word {\n    char c;\n}\n\nimpl Elem<char> for Word {\n    char first() const { return self.c; }\n}\n\n' \
+        >>other/main.cove
+    printf 'struct Plain {\n    int x;\n}\n\nstruct Keyed<K> {\n    K key;\n}\n\nstruct Pair<A, B> {\n    A a;\n    B b;\n}\n\n' \
+        >>other/main.cove
+    printf '%s\n' "$1" >>other/main.cove
+}
+head_error="of the impl is not a parameter of 'Keyed', and no bound decides it from them (spec 8.6)"
+decided 'impl<K, E> Keyed<K> {}'
+fails "main.cove:37:9: error: type parameter 'E' $head_error" "$COVE" check other/main.cove
+decided 'impl<K: Elem<E>, E, F> Keyed<K> {}'
+fails "main.cove:37:21: error: type parameter 'F' $head_error" "$COVE" check other/main.cove
+[ "$(grep -c 'error:' <<<"$stderr")" = 1 ]
+decided 'impl<K, A: Elem<B>, B: Elem<A>> Keyed<K> {}'
+fails "main.cove:37:9: error: type parameter 'A' $head_error" "$COVE" check other/main.cove
+[[ $stderr == *"main.cove:37:21: error: type parameter 'B' $head_error"* ]]
+decided 'impl<E, K: Elem<E>> Keyed<K> {}'
+fails "is written 'impl<K> Keyed<K>', with the struct's type parameters in order and after them only parameters their \
+bounds decide, or names one instance, as in 'impl Keyed<int>' (spec 8.6)" "$COVE" check other/main.cove
+static_fn=$'impl<K: Elem<E>, E> Keyed<K> {\n    static E s(const K *k) { return k.first(); }\n}'
+decided "$static_fn"$'\n\nint main() {\n    Plain q = {};\n\n    return Keyed<Plain>::s(&q);\n}'
+fails "cannot decide type parameter 'E' of the impl of 'Keyed::s' for 'struct Keyed<struct Plain>': 'struct Plain', \
+the type of 'K', does not implement trait 'Elem' (spec 8.6)" "$COVE" check other/main.cove
+[ "$(grep -c 'error:' <<<"$stderr")" = 1 ]
+decided $'impl<K: Elem<E *>, E> Keyed<K> {\n    int f() const { return 1; }\n}\n\nint main() {\n    Keyed<Bag> k = {};\n\n    return k.f();\n}'
+fails "cannot decide type parameter 'E' of the impl of 'Keyed::f' for 'struct Keyed<struct Bag>': 'struct Bag', the \
+type of 'K', implements 'Elem<int>', which does not match 'Elem<E *>' (spec 8.6)" "$COVE" check other/main.cove
+decided $'impl<A: Elem<E>, B: Elem<E>, E> Pair<A, B> {\n    int f() const { return 1; }\n}\n\nint main() {\n    Pair<Bag, Word> x = {};\n\n    return x.f();\n}'
+fails "'struct Word' does not satisfy the bound 'Elem<int>' of type parameter 'B' of 'Pair::f': it implements \
+'Elem<char>' (spec 8.7)" "$COVE" check other/main.cove
+[ "$(grep -c 'error:' <<<"$stderr")" = 1 ]
+point=$'struct Point {\n    int x;\n}\n\nstruct Pt {\n    int x;\n}\n\nimpl Elem<Point> for Pt {\n    Point first() const { return (Point){}; }\n}'
+decided "$point"$'\n\nimpl<K: Elem<E>, E: ops::Ord> Keyed<K> {\n    int f() const { return 1; }\n}\n\nint main() {\n    Keyed<Pt> x = {};\n\n    return x.f();\n}'
+fails "'struct Point' does not satisfy the bound 'Ord' of type parameter 'E' of 'Keyed::f' (spec 8.7)" "$COVE" check \
+    other/main.cove
+add_fn=$'impl<K: Elem<E>, E> ops::Add for Keyed<K> {\n    Self add([[maybe_unused]] const Self *o) const { return *self; }\n}'
+decided "$add_fn"$'\n\nint main() {\n    Keyed<Plain> a = {};\n    Keyed<Plain> b = (a + a);\n\n    return b.key.x;\n}'
+fails "'+' on 'struct Keyed<struct Plain>' needs an impl of 'Add' from std::ops that applies to it (spec 8.8)" "$COVE" \
+    check other/main.cove
+generic_f=$'impl<K: Elem<E>, E> Keyed<K> {\n    E f() const { return self.key.first(); }\n}'
+decided "$generic_f"$'\n\nimpl Keyed<Plain> {\n    int f() const { return 9; }\n}\n\nint main() {\n    Keyed<Plain> k = {};\n    io::printf("%d\\n", k.f());\n\n    return 0;\n}'
+prints 9 "$COVE" run other/main.cove
+decided "$generic_f"$'\n\nimpl Keyed<Bag> {\n    long f() const { return 9; }\n}'
+fails "'f' for 'struct Keyed<struct Bag>' must have the signature of the generic impl's 'f': 'int (const struct \
+Keyed<struct Bag> *)' (spec 8.6)" "$COVE" check other/main.cove
+
+# Completion offers no function of an impl that does not decide its parameters for the type (spec 8.6).
+decided "$generic_f"$'\n\nint main() {\n    Keyed<Plain> p = {};\n\n    return p.key.x;\n}'
+(cd other && "$COVE" check --index main.cove) | tr '\t' '|' >other/index.txt
+number=$(grep -oP '^dot\|[^|]*main.cove\|44\|13\|\K\d+$' other/index.txt)
+grep -q "^member|$number|key|" other/index.txt
+! grep -q "^member|$number|f|" other/index.txt
+
+# A decided type whose impl's bounds ask that same impl again, or ask ever larger types, decides nothing and the impl
+# does not apply, for the reason given (spec 8.6); a type parameter decides only through a bound naming the trait.
+cycle=$'impl Elem<Keyed<Plain>> for Plain {\n    Keyed<Plain> first() const { return (Keyed<Plain>){}; }\n}'
+decided "$cycle"$'\n\ntrait Measure<M> {\n    M size() const;\n}\n\nimpl<K: Elem<E>, E: Measure<M>, M> Measure<M> for Keyed<K> {\n    M size() const { return self.key.first().size(); }\n}\n\nint main() {\n    Keyed<Plain> k = {};\n\n    return (int)k.size();\n}'
+fails "cannot decide type parameter 'M' of the impl of 'Keyed::Measure::size' for 'struct Keyed<struct Plain>': whether \
+'struct Keyed<struct Plain>' implements trait 'Measure' depends on itself (spec 8.6)" "$COVE" check other/main.cove
+[ "$(grep -c 'error:' <<<"$stderr")" = 1 ]
+named=$'trait Named {\n    int name() const;\n}\n\nimpl<K: Elem<E>, E: Named> Named for Keyed<K> {\n    int name() const { return 1; }\n}'
+decided "$cycle"$'\n\n'"$named"$'\n\nint main() {\n    Keyed<Plain> k = {};\n\n    return k.name();\n}'
+fails "'struct Keyed<struct Plain>' does not satisfy the bound 'Named' of type parameter 'E' of 'Keyed::Named::name': \
+whether 'struct Keyed<struct Plain>' implements trait 'Named' depends on itself (spec 8.7)" "$COVE" check other/main.cove
+grow=$'impl<K> Elem<Keyed<Keyed<Keyed<K>>>> for Keyed<K> {\n    Keyed<Keyed<Keyed<K>>> first() const { return (Keyed<Keyed<Keyed<K>>>){}; }\n}'
+decided "$grow"$'\n\n'"$named"$'\n\nint main() {\n    Keyed<Keyed<int>> k = {};\n\n    return k.name();\n}'
+fails "'struct Keyed<struct Keyed<struct Keyed<int>>>' does not satisfy the bound 'Named' of type parameter 'E' of \
+'Keyed::Named::name': an impl's parameter 'E', which trait 'Elem' decides, would nest more than 32 levels deep (spec \
+8.7)" "$COVE" check other/main.cove
+decided "$generic_f"$'\n\nint g<K>(const Keyed<K> *k) {\n    k.f();\n\n    return 0;\n}'
+fails "cannot decide type parameter 'E' of the impl of 'Keyed::f' for 'struct Keyed<K>': 'K', the type of 'K', has no \
+bound naming trait 'Elem' (spec 8.6)" "$COVE" check other/main.cove
+# A type its bounds would decide that nests too deep for a type argument is left open, for the reason given (spec 8.5,
+# 8.6); a type too deep for spec 8.5 that decides an impl's parameters gets spec 8.5's error, as one with none.
+deep=int
+for _ in $(seq 33); do deep="Keyed<$deep>"; done
+decided $'impl<K> Elem<'"$deep"$'> for Keyed<K> {\n    '"$deep"$' first() const { return ('"$deep"$'){}; }\n}\n\n'"$generic_f"$'\n\nint main() {\n    Keyed<Keyed<int>> k = {};\n    k.f();\n\n    return 0;\n}'
+fails "cannot decide type parameter 'E' of the impl of 'Keyed::f' for 'struct Keyed<struct Keyed<int>>': an impl's \
+parameter 'E', which trait 'Elem' decides, would nest more than 32 levels deep (spec 8.6)" "$COVE" check other/main.cove
+size=$'trait Size {\n    int size() const;\n}\n\nimpl<T> Size for Keyed<T> {\n    int size() const { return 1; }\n}'
+use_size=$'int use<T: Size>(const T *t) {\n    return t.size();\n}'
+decided "$size"$'\n\n'"$use_size"$'\n\nint main() {\n    '"$deep"$' k = {};\n\n    return use(&k);\n}'
+fails "instantiating 'use' does not end: its type arguments nest more than 32 levels deep (spec 8.5)" "$COVE" check \
+    other/main.cove
+[ "$(grep -c 'error:' <<<"$stderr")" = 1 ]
+elem_int=$'impl<K> Elem<int> for Keyed<K> {\n    int first() const { return 1; }\n}'
+decided_size=$'trait Size {\n    int size() const;\n}\n\nimpl<K: Elem<E>, E> Size for Keyed<K> {\n    int size() const { return 1; }\n}'
+decided "$elem_int"$'\n\n'"$decided_size"$'\n\n'"$use_size"$'\n\nint main() {\n    Keyed<'"$deep"$'> k = {};\n\n    return use(&k);\n}'
+fails "instantiating 'use' does not end: its type arguments nest more than 32 levels deep (spec 8.5)" "$COVE" check \
+    other/main.cove
+decided "$elem_int"$'\n\n'"$decided_size"$'\n\nint main() {\n    Keyed<'"$deep"$'> k = {};\n\n    return k.size();\n}'
+fails "instantiating 'size' does not end: its type arguments nest more than 32 levels deep (spec 8.5)" "$COVE" check \
+    other/main.cove
+# A cut-off is the reason only of the parameter it leaves open: 'Alt' decides 'E' below, though 'Elem' would give it a
+# type too deep, and 'F' stays open with no cut-off; then a mismatch leaves 'E' open where a cut-off leaves 'F'. A
+# function's own parameters take no cut-off, and spec 8.5 reports a type too deep (spec 8.3, 8.6).
+alt=$'trait Alt<A> {\n    A alt() const;\n}'
+deep_elem=$'struct Deep {\n    int n;\n}\n\nimpl Elem<'"$deep"$'> for Deep {\n    '"$deep"$' first() const { return ('"$deep"$'){}; }\n}'
+deep_named=$'trait Named {\n    int name() const;\n}\n\nimpl<K: Elem<E> + Alt<E> + Ffor<F>, E, F> Named for Keyed<K> {\n    int name() const { return 1; }\n}'
+decided "$alt"$'\n\ntrait Ffor<F> {\n    F ff() const;\n}\n\n'"$deep_elem"$'\n\nimpl Alt<int> for Deep {\n    int alt() const { return 1; }\n}\n\n'"$deep_named"$'\n\nint use<T: Named>(const T *t) {\n    return t.name();\n}\n\nint main() {\n    Keyed<Deep> k = {};\n\n    return use(&k);\n}'
+fails "main.cove:72:12: error: 'struct Keyed<struct Deep>' does not satisfy the bound 'Named' of type parameter 'T' of \
+'use' (spec 8.7)" "$COVE" check other/main.cove
+spelled=int
+for _ in $(seq 33); do spelled="struct Keyed<$spelled>"; done
+decided $'trait Pick<A, B> {\n    A pick() const;\n}\n\nimpl Pick<int, '"$deep"$'> for Bag {\n    int pick() const { return 1; }\n}\n\nimpl<K: Pick<E *, F>, E, F> Keyed<K> {\n    int f() const { return 1; }\n}\n\nint main() {\n    Keyed<Bag> k = {};\n\n    return k.f();\n}'
+fails "cannot decide type parameter 'E' of the impl of 'Keyed::f' for 'struct Keyed<struct Bag>': 'struct Bag', the type \
+of 'K', implements 'Pick<int, $spelled>', which does not match 'Pick<E *, F>' (spec 8.6)" "$COVE" check other/main.cove
+decided "$deep_elem"$'\n\nint pick<K: Elem<E>, E>([[maybe_unused]] const K *k) {\n    return 1;\n}\n\nint main() {\n    Deep d = {};\n\n    return pick(&d);\n}'
+fails "instantiating 'pick' does not end: its type arguments nest more than 32 levels deep (spec 8.5)" "$COVE" check \
+    other/main.cove
+# The use error names the parameter where deciding stopped, one a decided parameter's bound names, not one left open
+# only because a parameter after it is (spec 8.6).
+transitive=$'impl<K: Elem<E>, F, E: Alt<F>> Keyed<K> {\n    int f() const { return 1; }\n}'
+decided "$alt"$'\n\n'"$deep_elem"$'\n\n'"$transitive"$'\n\nint main() {\n    Keyed<Deep> k = {};\n\n    return k.f();\n}'
+fails "cannot decide type parameter 'E' of the impl of 'Keyed::f' for 'struct Keyed<struct Deep>': an impl's parameter \
+'E', which trait 'Elem' decides, would nest more than 32 levels deep (spec 8.6)" "$COVE" check other/main.cove
+decided "$alt"$'\n\n'"${transitive/Elem<E>/Elem<E *>}"$'\n\nint main() {\n    Keyed<Bag> k = {};\n\n    return k.f();\n}'
+fails "cannot decide type parameter 'E' of the impl of 'Keyed::f' for 'struct Keyed<struct Bag>': 'struct Bag', the type \
+of 'K', implements 'Elem<int>', which does not match 'Elem<E *>' (spec 8.6)" "$COVE" check other/main.cove
+# A decided type whose impl's own bounds do not hold for it has an impl that does not apply (spec 8.6).
+decided "$alt"$'\n\nstruct Box<T> {\n    T t;\n}\n\nimpl<T: Alt<A>, A> Elem<A> for Box<T> {\n    A first() const { return self.t.alt(); }\n}\n\n'"$generic_f"$'\n\nint main() {\n    Keyed<Box<Plain>> k = {};\n\n    return k.f();\n}'
+fails "cannot decide type parameter 'E' of the impl of 'Keyed::f' for 'struct Keyed<struct Box<struct Plain>>': 'struct \
+Box<struct Plain>', the type of 'K', has an impl of trait 'Elem' that does not apply to it (spec 8.6)" "$COVE" check \
+    other/main.cove
+# A chain of decided types that fails at its end asks each of its levels once, so 24 levels take no time.
+chain=End
+for _ in $(seq 24); do chain="S<$chain>"; done
+inc=$'trait Inc<R> {\n    int inc() const;\n}\n\ntrait Next<T> {\n    int next() const;\n}\n\nstruct End {\n    int x;\n}\n\nstruct S<K> {\n    K k;\n}\n\nstruct W<C> {\n    C c;\n}\n\nimpl<K> Inc<W<K>> for S<K> {\n    int inc() const { return 0; }\n}'
+decided "$inc"$'\n\nimpl<K: Inc<R>, R: Next<T>, T> Next<T> for W<K> {\n    int next() const { return 0; }\n}\n\nint main() {\n    W<'"$chain"$'> w = {};\n\n    return w.next();\n}'
+fails "the type of 'R', has an impl of trait 'Next' that does not apply to it (spec 8.6)" timeout 20 "$COVE" check \
+    other/main.cove
+# A chain of decided types that stays within spec 8.5's nesting but is too long to follow, as a counter's, ends at 256
+# questions in progress (spec 8.6).
+counter=$'trait Inc<R> {\n    int inc() const;\n}\n\ntrait Wrapped<W> {\n    int wrapped() const;\n}\n\ntrait Next<S> {\n    int next() const;\n}\n\nstruct End {\n    int x;\n}\n\nstruct Bit0<K> {\n    K k;\n}\n\nstruct Bit1<K> {\n    K k;\n}\n\nstruct Wrap<C> {\n    C c;\n}\n\nimpl<K> Inc<Bit1<K>> for Bit0<K> {\n    int inc() const { return 0; }\n}\n\nimpl<K: Inc<R>, R> Inc<Bit0<R>> for Bit1<K> {\n    int inc() const { return 0; }\n}\n\nimpl<K> Wrapped<Wrap<Bit0<K>>> for Bit0<K> {\n    int wrapped() const { return 0; }\n}\n\nimpl<K> Wrapped<Wrap<Bit1<K>>> for Bit1<K> {\n    int wrapped() const { return 0; }\n}\n\nimpl<C: Inc<R>, R: Wrapped<W>, W: Next<S>, S> Next<S> for Wrap<C> {\n    int next() const { return 0; }\n}'
+bits=End
+for _ in $(seq 13); do bits="Bit0<$bits>"; done
+decided "$counter"$'\n\nint main() {\n    Wrap<'"$bits"$'> w = {};\n\n    return w.next();\n}'
+fails "implements trait 'Inc' needs more than 256 such questions at once (spec 8.6)" timeout 20 "$COVE" check \
+    other/main.cove
