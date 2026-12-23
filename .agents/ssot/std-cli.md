@@ -4,7 +4,7 @@
 
 ## Decisions
 
-Tier 2 before the port (user decision, 2026-12-15): the tier 2 modules the compiler port needs, `std::cli` among them, are written before the port and designed against the C++ compiler's uses (ROADMAP.md, After tier 1). For the port (user decisions, 2026-12-15): an optional value is a `(T, bool)` multiple return or a pointer that may be null, with no optional type, which `value()` follows.
+Tier 2 before the port (user decision, 2026-12-15): the tier 2 modules the compiler port needs, `std::cli` among them, are written before the port and designed against the C++ compiler's uses (ROADMAP.md, Deferred: a compiler written in Cove). For the port (user decisions, 2026-12-15): an optional value is a `(T, bool)` multiple return or a pointer that may be null, with no optional type, which `value()` follows.
 
 ## Plan choices
 
