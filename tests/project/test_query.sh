@@ -612,9 +612,9 @@ prints 'types/geometry.cove:32:6: impl size_t' q impls uint64_t types/main.cove
 prints 'types/geometry.cove:38:1: impl char *' q impls Text types/main.cove
 prints 'types/main.cove:5:5: function main: calls on line 9' q callers Vec3f::sum types/main.cove
 out=$("$COVE" check --index types/main.cove | tr '\t' '|')
-grep -qxF 'alias|types/geometry.cove|8|1|types/linear.cove|1|18|Vec3f' <<<"$out"
-grep -qxF 'alias|types/geometry.cove|9|11|types/linear.cove|1|18|Vec3f' <<<"$out"
-grep -qxF 'alias|types/geometry.cove|15|17|types/linear.cove|1|18|Vec3f::Zero' <<<"$out"
+grep -qxF 'alias|types/geometry.cove|8|1|types/linear.cove|1|18|Vec3f|1' <<<"$out"
+grep -qxF 'alias|types/geometry.cove|9|11|types/linear.cove|1|18|Vec3f|1' <<<"$out"
+grep -qxF 'alias|types/geometry.cove|15|17|types/linear.cove|1|18|Vec3f::Zero|1' <<<"$out"
 
 # A typedef of a struct, Cove's or a header's, names its impls too, and a typedef of a generic struct's instance
 # names the impls method lookup searches for it: the instance's own, then those of its generic's that they do not
@@ -787,6 +787,72 @@ prints 'aliases.cove:66:9: method struct Box<int>::get: int get() const' q def '
 for subject in IntCell::get LongCell::get; do
     prints 'aliases.cove:92:7: method Cell::get: T get() const' q def "$subject" aliases.cove
 done
+
+# A typedef names the functions of every impl on its type, as `T::f` names them in code (spec 3.4); where the impl does
+# not apply, its type arguments not satisfying the impl's bounds, a note says so, as the call reports it (spec 8.7), and
+# `impls` marks the impl.
+cat >bounded.cove <<'COVE'
+import std::ops;
+
+struct Crate<T> {
+    T v;
+}
+
+impl<T> Crate<T> {
+    static int make() {
+        return 0;
+    }
+}
+
+impl<T: ops::Ord> Crate<T> {
+    static int ordered() {
+        return 1;
+    }
+}
+
+struct P {
+    int x;
+}
+
+typedef Crate<int> IntCrate;
+typedef Crate<P> PCrate;
+
+int main() {
+    return 0;
+}
+COVE
+prints 'bounded.cove:14:16: function Crate::ordered: static int ordered()' q def IntCrate::ordered bounded.cove
+prints 'bounded.cove:8:16: function Crate::make: static int make()' q def PCrate::make bounded.cove
+for subject in ordered Crate::ordered; do
+    prints 'bounded.cove:14:16: function Crate::ordered: static int ordered()' q def "$subject" bounded.cove
+done
+prints "bounded.cove:14:16: function Crate::ordered: static int ordered()
+note: bounded.cove:14:16: 'PCrate::ordered' names it through a type its impl does not apply to, whose arguments do \
+not satisfy the impl's bounds; a call through that type reports them (spec 8.7)" q def PCrate::ordered bounded.cove
+prints 'bounded.cove:7:9: impl<T> Crate<T>
+bounded.cove:13:19: impl<T: ops::Ord> Crate<T>' q impls IntCrate bounded.cove
+prints "bounded.cove:7:9: impl<T> Crate<T>
+bounded.cove:13:19: impl<T: ops::Ord> Crate<T> (does not apply: the type's arguments do not satisfy its bounds, \
+spec 8.7)" \
+    q impls PCrate bounded.cove
+# An instance's own spelling names no module, so `struct Box<struct P>` spells the instances over two modules' `P`, one
+# meeting the bound and one not: the note is there, as for the second a call reports the bound.
+mkdir -p twop/source
+printf '[project]\nname = "twop"\n' >twop/cove.project
+printf 'import std::ops;\n\nstruct Box<T> {\n    T value;\n}\n\nimpl<T: ops::Ord> Box<T> {\n    int least() const {
+        return 3;\n    }\n}\n' >twop/source/box.cove
+printf 'import box;\nimport std::ops;\n\nstruct P {\n    int x;\n}\n\nimpl ops::Ord for P {
+    int compare(const P *other) const {\n        return self.x - other.x;\n    }\n}\n\ntypedef box::Box<P> ABox;\n' \
+    >twop/source/a.cove
+printf 'import box;\n\nstruct P {\n    int x;\n}\n\ntypedef box::Box<P> BBox;\n' >twop/source/b.cove
+printf 'import a;\nimport b;\n\nint main() {\n    return 0;\n}\n' >twop/source/main.cove
+cd twop
+prints "source/box.cove:8:9: method Box::least: int least() const
+note: source/box.cove:8:9: 'struct Box<struct P>::least' names it through a type its impl does not apply to, whose \
+arguments do not satisfy the impl's bounds; a call through that type reports them (spec 8.7)" \
+    q def 'struct Box<struct P>::least'
+prints 'source/box.cove:8:9: method Box::least: int least() const' q def ABox::least
+cd ..
 
 # A typedef of a C struct, a module's or its header's, names too the functions of another module's impls on a
 # declaration of the tag, which a call reaches after the definition's own (spec 2.4).

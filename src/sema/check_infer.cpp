@@ -204,7 +204,7 @@ void Checker::infer_from_bounds(InferredTypeArgs &inferred) {
             for (const NamePath &bound : own[j].bounds) {
                 std::optional<std::vector<const SemType *>> implemented =
                     bound.sym != nullptr && inferred.types[j] != nullptr
-                        ? implemented_arguments(inferred.types[j], *bound.sym)
+                        ? implemented_arguments(_impls, _types, inferred.types[j], *bound.sym)
                         : std::nullopt;
                 // A scratch inference, so a bound only fills what is open and its clashes are never recorded.
                 InferredTypeArgs found{own, std::vector<const SemType *>(own.size()),
@@ -243,7 +243,8 @@ std::string Checker::undecided_reason(const InferredTypeArgs &inferred, size_t o
                 continue;
             }
 
-            std::optional<std::vector<const SemType *>> implemented = implemented_arguments(decided, *bound.sym);
+            std::optional<std::vector<const SemType *>> implemented =
+                implemented_arguments(_impls, _types, decided, *bound.sym);
             std::string type = "'" + describe_type(decided) + "', the type of '" + inferred.own[j].name.name + "', ";
 
             return implemented.has_value()
@@ -341,7 +342,9 @@ bool Checker::settle_type_args(const Expr &call, InferredTypeArgs &inferred, con
                                             : "'" + describe_type(types[decided]) + "', the type of '" +
                                                   inferred.own[decided].name.name + "', which implements '" +
                                                   trait->name +
-                                                  spelled_args(*implemented_arguments(types[decided], *trait)) + "'";
+                                                  spelled_args(*implemented_arguments(_impls, _types, types[decided],
+                                                                                      *trait)) +
+                                                  "'";
         _fitting_constants[call.args[arg]] = "; '" + inferred.own[j].name.name + "' of '" + name + "' is '" +
                                              describe_type(types[j]) + "', from " + from +
                                              ", so the constant must keep its value; write " + example() +

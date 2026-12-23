@@ -1635,6 +1635,111 @@ printf 'import order;\n\nint main() {\n    return order::order<int>(1, 2) + 1;\n
 out=$(cd ord && index)
 [ "$(members order.cove 4 13 | cut -d'|' -f1)" = "compare" ]
 
+# A generic impl's functions are a type's only where the impl applies to it, its type arguments satisfying the impl's
+# bounds, a type parameter's by its own bounds (spec 8.6, 8.7): member lines after `.` and static lines after `T::` list
+# the others' alone, by the rule a call is checked by, and alias lines at a typedef end in whether the impl applies.
+mkdir -p bounded/source
+printf '[project]\nname = "bounded"\n' >bounded/cove.project
+cat >bounded/source/main.cove <<'COVE'
+import std::ops;
+
+struct Box<T> {
+    T value;
+}
+
+impl<T> Box<T> {
+    int size() const {
+        return 1;
+    }
+
+    static int make(void) {
+        return 2;
+    }
+}
+
+impl<T: ops::Ord> Box<T> {
+    int least() const {
+        return 3;
+    }
+
+    static int ordered(void) {
+        return 4;
+    }
+}
+
+trait Named {
+    int name() const;
+}
+
+impl<T: ops::Ord> Named for Box<T> {
+    int name() const {
+        return 5;
+    }
+}
+
+struct P {
+    int x;
+}
+
+typedef Box<int> IntBox;
+typedef Box<P> PBox;
+
+int bounded<T: ops::Ord>(Box<T> b) {
+    return b.size();
+}
+
+int unbounded<T>(Box<T> b) {
+    return b.size();
+}
+
+int main() {
+    Box<int> i = {};
+    Box<P> p = {};
+
+    return i.size() + p.size() + Box<int>::make() + Box<P>::make() + bounded(i) + unbounded(p);
+}
+
+struct Q {
+    int x;
+}
+
+impl ops::Ord for Q {
+    int compare(const Q *other) const {
+        return self.x - other.x;
+    }
+}
+
+int q_size(Box<Q> q) {
+    return q.least();
+}
+COVE
+out=$(cd bounded && index)
+for line in 'alias|source/main.cove|17|19|source/main.cove|41|18|IntBox|1' \
+    'alias|source/main.cove|18|9|source/main.cove|41|18|IntBox|1' \
+    'alias|source/main.cove|31|29|source/main.cove|41|18|IntBox::Named|1' \
+    'alias|source/main.cove|7|9|source/main.cove|42|16|PBox|1' \
+    'alias|source/main.cove|12|16|source/main.cove|42|16|PBox|1' \
+    'alias|source/main.cove|17|19|source/main.cove|42|16|PBox|0' \
+    'alias|source/main.cove|18|9|source/main.cove|42|16|PBox|0' \
+    'alias|source/main.cove|22|16|source/main.cove|42|16|PBox|0' \
+    'alias|source/main.cove|31|29|source/main.cove|42|16|PBox::Named|0' \
+    'alias|source/main.cove|32|9|source/main.cove|42|16|PBox::Named|0' \
+    'alias|source/main.cove|7|9|source/main.cove|3|8|struct Box<struct P>|1' \
+    'alias|source/main.cove|18|9|source/main.cove|3|8|struct Box<struct P>|0' \
+    'static|source/main.cove|56|34|ordered|source/main.cove|22|16|int (void)' \
+    'static|source/main.cove|56|53|make|source/main.cove|12|16|int (void)'; do
+    grep -qxF "$line" <<<"$out"
+done
+[[ $out != *'static|source/main.cove|56|53|ordered|'* ]]
+# An instance over a type parameter is no one type, so its spelling, `struct Box<T>`, has no alias lines.
+[[ $out != *'|source/main.cove|3|8|struct Box<T>|'* ]]
+for place in '56 24' '49 13'; do
+    [ "$(members main.cove $place | cut -d'|' -f1 | tr '\n' ' ')" = "size value " ]
+done
+for place in '56 13' '70 13' '45 13'; do
+    [ "$(members main.cove $place | cut -d'|' -f1 | tr '\n' ' ')" = "least name size value " ]
+done
+
 # A typed discard `T _` declares nothing (spec 6.3), so it has no decl line, and a later `_` is the variable before it.
 mkdir -p discards/source
 printf '[project]\nname = "discards"\n' >discards/cove.project

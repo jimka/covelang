@@ -291,7 +291,7 @@ void Checker::check_trait_conformance(const ImplInfo &impl) {
                 continue;
             }
 
-            if (given && impl_applies(*replaced->impl, type)) {
+            if (given && impl_applies(_impls, _types, *replaced->impl, type, module_bound_impls())) {
                 continue;
             }
 
@@ -816,7 +816,8 @@ const SemType *Checker::struct_operator_type(Expr *expr, const OperatorTrait &en
     type = compared_struct(expr, entry, type);
     const TraitFunctions *implemented = find_operator_functions(functions_of(_impls, type), entry.trait);
 
-    if (implemented == nullptr || !satisfies(type, *implemented->impl->trait, {})) {
+    if (implemented == nullptr ||
+        !satisfies(_impls, _types, type, *implemented->impl->trait, {}, module_bound_impls())) {
         error(expr->loc, "'" + std::string(entry.op) + "' on '" + describe_type(type) + "' needs an impl of '" +
                              std::string(entry.trait) + "' from std::ops that applies to it (spec 8.8)");
 

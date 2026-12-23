@@ -24,11 +24,6 @@ std::string spelled_args(const std::vector<const SemType *> &args) {
 
 namespace {
 
-/** True if `type` holds a type parameter anywhere. */
-bool holds_param(const SemType *type) {
-    return type->kind == SemKind::Param || std::ranges::any_of(type_parts(type), holds_param);
-}
-
 /** True if `use` names its copy whatever the body around it is copied for: no type parameter in its arguments. */
 bool is_concrete(const CopyUse &use) {
     return std::ranges::none_of(use.args, holds_param) && (use.receiver == nullptr || !holds_param(use.receiver));

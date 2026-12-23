@@ -1643,6 +1643,22 @@ assert.ok(!callsLines.some(l => /^unreached\t[^\t]*\tsource\/shapes\.cove\t(29\t
 const ownTypedefs = [typedefPlace, '\tsource/main.cove\t6\t18'];
 assert.ok(callsLines.filter(l => l.startsWith('unreached\t')).every(l => ownTypedefs.some(p => l.endsWith(p))),
     callsText);
+// A typedef's impls are those that apply to its type: the `alias` lines of `impl<T: ops::Ord> Box<T>` at `PBox`, whose
+// `P` does not meet the bound, end in `0`, so the hover leaves the impl out (spec 8.7).
+const bounded = `${process.cwd()}/boundedhover`;
+fs.mkdirSync(`${bounded}/source`, { recursive: true });
+fs.writeFileSync(`${bounded}/cove.project`, '[project]\nname = "boundedhover"\n');
+const boundedMain = ['import std::ops;', '', 'struct Box<T> {', '    T value;', '}', '', 'impl<T> Box<T> {',
+    '    int size() const {', '        return 1;', '    }', '}', '', 'impl<T: ops::Ord> Box<T> {', '    int least() const {',
+    '        return 3;', '    }', '}', '', 'struct P {', '    int x;', '}', '', 'typedef Box<P> PBox;', '', 'int main() {',
+    '    return 0;', '}', ''];
+const boundedFile = `${bounded}/source/main.cove`;
+fs.writeFileSync(boundedFile, boundedMain.join('\n'));
+const boundedStore = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
+boundedStore.update(checkTarget(boundedFile), childProcess.execFileSync(process.env.COVE, ['check', '--index'],
+    { maxBuffer: indexBytes, cwd: bounded }).toString());
+const boundedHover = lanesHover(boundedFile, boundedMain, 22, 'PBox');
+assert.ok(boundedHover.endsWith('Impls in scope:\n- `impl<T> Box<T>`, `main`: `.size`'), boundedHover);
 // Navigation, against a real index: highlights of a name's group in its file, declarations and stores as writes,
 // reads and calls as reads, a taken address as text, and of a keyword's text; implementations of a trait, a struct, a
 // trait's function, a call on a known type and a function; type definitions through a pointer, of a struct, of a type
