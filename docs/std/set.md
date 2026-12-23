@@ -66,5 +66,7 @@ The costs are a map's ([std::map](map.md) defines a hash, a probe of a group and
 - Iteration is in slot order, unspecified, as a map's is. Removing the key `next()` just returned does not disturb the
   walk. An insert or another removal may or may not be seen by it: a key removed while its group is being walked may
   still be returned. Free keys that own memory through `iter_mut` before `free()`.
-- Keys of your own types, string keys and keys from untrusted input work as in a map: see [std::map](map.md).
+- Keys of your own types, string keys and keys from untrusted input work as in a map: see [std::map](map.md). A
+  `Set<String>` is looked up by a `Str` through `contains_str` and `remove_str`; pass a `String` query as `s.as_str()`
+  ([std::map](map.md), String keys).
 - A set has one owner, and the allocator must outlive it. `std::set` has no `import c` line.

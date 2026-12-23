@@ -150,14 +150,23 @@ turn; the growth step is out of line.
 
 - **String keys**: key by `Str` when the bytes live elsewhere, in the source text or an arena of interned names, copied
   there with `arena.copy_str(s)`, as a compiler's symbol tables do; it costs nothing more than the view. A
-  `Map<String, V>` owns its keys, and is looked up with a `String`: there is no lookup by `Str`, since a generic body
-  cannot compare a `String` with a `Str`. Free its keys through `iter_mut` before `free()`, and on `remove` free the key
-  it returns.
+  `Map<String, V>` owns its keys. Look it up with a `Str`, such as a word just parsed, through `get_str`, `get_str_mut`
+  and `remove_str`, which a map keyed by any string type has (a type with `string::AsStr`): they hash and compare views,
+  as a `Map<Str, V>` lookup does, and make no `String`. With a `String` in hand, look up by its view too,
+  `counts.get_str(name.as_str())`: `get(name)` copies the 32-byte `String` per call, and reading a short one's inline
+  bytes from the copy at once made a lookup take 14.6 ns against 7.6 (a compiler fix is to be researched). Free its keys
+  through `iter_mut` before `free()`, and on `remove` or `remove_str` free the key it returns.
+
+    ```cove
+    const int *n = counts.get_str(word);
+    ```
+
 - **Untrusted keys**: maps have no seed, so keys chosen to collide make every lookup slow. For keys from untrusted
   input, use a key type whose `Hash` calls `hash::siphash13` with a secret key, as [std::hash](hash.md) shows.
-- Pointers from `get`, `get_mut`, `insert` and a walk, and a walk itself, are valid until an insert that allocates,
-  which happens only when `len()` equals `capacity()`, or `reserve`, `clear` or `free`; `remove` moves no other entry. A
-  failed growth returns `OUT_OF_MEMORY` (or the allocator's `Error`) and leaves the map as it was.
+- Pointers from `get`, `get_mut`, `get_str`, `get_str_mut`, `insert` and a walk, and a walk itself, are valid until an
+  insert that allocates, which happens only when `len()` equals `capacity()`, or `reserve`, `clear` or `free`; `remove`
+  moves no other entry. A failed growth returns `OUT_OF_MEMORY` (or the allocator's `Error`) and leaves the map as it
+  was.
 - `insert` stores the key it is given, a copy of its bytes: when it was not there, a key that owns memory is then the
   map's. `put` keeps a key already stored and overwrites the value, so for keys or values that own memory use `insert`.
 - Iteration is in slot order: unspecified, the same for the same operations in the same build, and changed by growth.
@@ -169,9 +178,9 @@ turn; the growth step is out of line.
   rebuild drops it, at the same size when the entries fit. The map never shrinks until `free()`.
 - A map has one owner: copying the struct copies the block pointer, so only one copy may change or free it. The
   allocator must outlive the map. Entries of any alignment work: the block is aligned for `Entry<K, V>`.
-- `len()`, `capacity()`, `get` and `iter` may be called on a `const` map, and give read-only values and entries.
-  `get_mut` and `iter_mut` give writable ones on a map that is not `const`
-  ([the rules](README.md#rules-for-every-module)).
+- `len()`, `capacity()`, `get`, `get_str` and `iter` may be called on a `const` map, and give read-only values and
+  entries. `get_mut`, `get_str_mut` and `iter_mut` give writable ones on a map that is not `const` ([the
+  rules](README.md#rules-for-every-module)).
 - `std::map` has no `import c` line; its group imports `emmintrin.h` on x86-64 and `arm_neon.h` on AArch64. A program
   that imports it holds `std::hash`'s and `std::string`'s C files.
 
