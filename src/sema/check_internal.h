@@ -667,6 +667,7 @@ private:
     const SemType *bounded_operator_type(Expr *expr, const OperatorTrait &entry, const SemType *lhs,
                                          const SemType *rhs);
     const SemType *struct_operator_type(Expr *expr, const OperatorTrait &entry, const SemType *type);
+    const SemType *compared_struct(Expr *expr, const OperatorTrait &entry, const SemType *type);
     const SemType *record_operator(Expr *expr, const OperatorTrait &entry, const Symbol &trait, const SemType *type,
                                    const Symbol *function);
     const SemType *trait_call_type(Expr *call);

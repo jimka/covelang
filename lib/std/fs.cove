@@ -667,7 +667,7 @@ Error remove_all(Str path) {
 
     // The kernel resolves every component before a last `.` or `..`, links included, and that would empty the
     // directory a link points to, or the path's parent; GNU rm refuses both, Go's os.RemoveAll a last `.`.
-    if (last.equals(".") || last.equals("..")) {
+    if (last == "." || last == "..") {
         return (Error){ EINVAL, error::ERRNO };
     }
 
@@ -764,8 +764,8 @@ Error set_current_dir(Str path) {
  */
 static (String, Error) normalized_under(Str dir, Str rest, const Allocator *alloc) {
     String out = String::make(alloc);
-    size_t slash = rest.len != 0 && !dir.equals("/") ? 1 : 0;    // the '/' written before rest's first component
-    Error e = out.reserve(dir.len + slash + rest.len);           // normalizing only shortens rest
+    size_t slash = rest.len != 0 && dir != "/" ? 1 : 0;    // the '/' written before rest's first component
+    Error e = out.reserve(dir.len + slash + rest.len);     // normalizing only shortens rest
 
     if (!e.failed()) {
         e = out.append(dir);

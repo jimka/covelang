@@ -77,6 +77,38 @@ static_assert(sizeof(String) == 4 * sizeof(size_t) && offsetof(String, _tag) == 
 static_assert(alignof(Allocator) > 1, "bit 0 of String's _alloc must be free");
 
 /**
+ * A string type, whose `as_str()` is a view of its bytes; comparisons between string types, and between one and a
+ * literal, compare these views, in either order (spec 8.8).
+ *
+ * Example:
+ * ```cove
+ * import std::string { Str, AsStr };
+ *
+ * struct Name {
+ *     Str text;
+ * }
+ *
+ * impl AsStr for Name {
+ *     Str as_str() const {
+ *         return self.text;
+ *     }
+ * }
+ * ```
+ */
+trait AsStr {
+    /**
+     * A view of this value's bytes.
+     *
+     * Returns:
+     * - `Str`: the view, valid while the value keeps its bytes.
+     *
+     * Cost:
+     * O(1): an impl reads what the value holds and scans nothing.
+     */
+    Str as_str() const;
+}
+
+/**
  * A view of a C string, measured with `strlen`: `text.to_str()` written as a function. For a literal, write the literal
  * itself where a `Str` is wanted (spec 7.7): it keeps every byte, `\0` included, and calls no `strlen`.
  *
@@ -93,10 +125,7 @@ inline Str view(const char *text) {
     return (Str){ text, strlen(text) };
 }
 
-impl Str {
-    // memcmp, memchr and memcpy need non-null pointers even for 0 bytes, and C23 leaves null + 0 undefined, so each
-    // method tests a length before it passes `data` on or adds to it.
-
+impl AsStr for Str {
     /**
      * This view itself, so that a `Str` and a `String` are used alike.
      *
@@ -109,6 +138,11 @@ impl Str {
     inline Str as_str() const {
         return *self;
     }
+}
+
+impl Str {
+    // memcmp, memchr and memcpy need non-null pointers even for 0 bytes, and C23 leaves null + 0 undefined, so each
+    // method tests a length before it passes `data` on or adds to it.
 
     /**
      * Whether `other` has the same length and the same bytes.
@@ -561,19 +595,6 @@ impl String {
     }
 
     /**
-     * A view of the bytes in use.
-     *
-     * Returns:
-     * - `Str`: the view, valid until the string grows, shrinks, is moved or freed.
-     *
-     * Cost:
-     * As much as `data()` and `len()`.
-     */
-    inline Str as_str() const {
-        return (Str){ __builtin_expect((self._alloc & 1) != 0, 0) ? self._ptr : self._small, self.len() };
-    }
-
-    /**
      * Makes room for a number of bytes plus the terminator, allocating exactly that when it must grow.
      *
      * Parameters:
@@ -849,6 +870,21 @@ impl ops::Ord for String {
         }
 
         return la == lb ? 0 : la < lb ? -1 : 1;
+    }
+}
+
+impl AsStr for String {
+    /**
+     * A view of the bytes in use.
+     *
+     * Returns:
+     * - `Str`: the view, valid until the string grows, shrinks, is moved or freed.
+     *
+     * Cost:
+     * As much as `data()` and `len()`.
+     */
+    inline Str as_str() const {
+        return (Str){ __builtin_expect((self._alloc & 1) != 0, 0) ? self._ptr : self._small, self.len() };
     }
 }
 

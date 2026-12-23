@@ -2170,9 +2170,9 @@ static (uint64_t, Error) parse_bits(Str text, const _FloatFormat *f) {
     if (!valid) {
         Str word = text.slice(d.negative, text.len);
 
-        if (word.equals("inf") || word.equals("nan")) {
+        if (word == "inf" || word == "nan") {
             // A quiet NaN has the top stored significand bit set, as __builtin_nan("") has.
-            return sign | infinity | (word.equals("nan") ? (uint64_t)1 << (f.mantissa_bits - 1) : 0), (Error){};
+            return sign | infinity | (word == "nan" ? (uint64_t)1 << (f.mantissa_bits - 1) : 0), (Error){};
         }
 
         return 0, (Error){ error::INVALID_NUMBER, error::STD };

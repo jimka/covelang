@@ -59,9 +59,10 @@ int main() {
   module, once per trait program-wide (spec 3.7). A built-in or pointer type takes no impl of these traits, since C
   defines its operators (spec 3.8).
 - An operator with a struct operand calls that struct's impl, the left one's when both are structs. The other operand
-  converts to that struct as an argument does, so `got == "quit"` converts the literal. Each operand goes by address
-  when it is an lvalue qualified at most `const` and is copied otherwise (spec 8.8). Any other operator with a structure
-  or union operand is an error (spec 7.1).
+  converts to that struct as an argument does, so `got == "quit"` converts the literal. A comparison of std's string
+  types, or of one and a literal, compares their `Str` views, as `s == "quit"` with a `String s` does
+  ([std::string](string.md)). Each operand goes by address when it is an lvalue qualified at most `const` and is copied
+  otherwise (spec 8.8). Any other operator with a structure or union operand is an error (spec 7.1).
 - A generic body reaches `Eq`, `Add`, `Sub`, `Mul` and `Div` only through their operators. With `T: ops::Ord` it may
   also call `a.compare(&b)`: the impl's function for a struct, and `-1`, `0` or `1` from `<` and `>` for a built-in
   type, each operand read once (spec 8.8).

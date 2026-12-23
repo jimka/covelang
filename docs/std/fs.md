@@ -53,7 +53,7 @@ fs::Error count_sources(String *dir, size_t *count) {
             }
 
             dir.set_len(len);
-        } else if (entry.kind == fs::REGULAR && path::extension(entry.name).equals("cove")) {
+        } else if (entry.kind == fs::REGULAR && path::extension(entry.name) == "cove") {
             *count += 1;
         }
     }

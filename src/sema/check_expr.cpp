@@ -2073,7 +2073,10 @@ bool Checker::end_slice_wait(Expr *expr, const SemType *target) {
     return true;
 }
 
-/** A new node of `kind` at `loc` in the module's own AST: the `s.at(i)` a slice's `s[i]` is made into (spec 7.14). */
+/**
+ * A new node of `kind` at `loc` in the module's own AST: the `s.at(i)` a slice's `s[i]` is made into (spec 7.14), and
+ * the `x.as_str()` a string operand of a comparison is (8.8).
+ */
 Expr *Checker::made_expr(ExprKind kind, const Loc &loc) {
     return const_cast<Ast &>(_module->ast).make<Expr>(kind, loc);
 }

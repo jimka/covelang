@@ -1,0 +1,15 @@
+// A comparison of string types views an operand through its impl of `AsStr`, which must be in scope as a method call's
+// is; out of scope it is an error, never the `as_str()` promoted from a composed `Str` (spec 3.5, 5.2, 8.8).
+import made;
+import std::string { Str };
+
+int compared(Str got) {
+    int n = made::name() == "abc";
+    n += got < made::name();
+
+    return n;
+}
+
+int main() {
+    return 0;
+}

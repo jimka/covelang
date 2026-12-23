@@ -216,7 +216,7 @@ Cove holds a fixed list of C23 ([the rationale](rationale/supported-c.md) explai
 | a loop of `mkdir` over each part of a path (`mkdir -p`) | `fs::Error e = fs::create_dir_all(path);` | [The standard library](rationale/the-standard-library.md) |
 | `realpath(path, buffer)` | `String real, fs::Error e = fs::canonical(path);`, which also takes a path that does not exist yet | [The standard library](rationale/the-standard-library.md) |
 | `fopen`, `fseek`, `ftell` and `fread` of a whole file into a `malloc`ed block | `String text, fs::Error e = fs::read_file(path);` | [The standard library](rationale/the-standard-library.md) |
-| A `getopt_long` loop over an option table, reading `optarg` | `Args args = Args::make(argc, argv);` and `while (args.next(&arg))`, testing `arg.text.equals("-j")` and taking `Str v, bool given = args.value();`, with `import std::cli { Args, Arg };` | [The standard library](rationale/the-standard-library.md) |
+| A `getopt_long` loop over an option table, reading `optarg` | `Args args = Args::make(argc, argv);` and `while (args.next(&arg))`, testing `arg.text == "-j"` and taking `Str v, bool given = args.value();`, with `import std::cli { Args, Arg };` | [The standard library](rationale/the-standard-library.md) |
 | `clock_gettime(CLOCK_MONOTONIC, &t)` before and after, and a subtraction of the two `timespec`s | `time::Instant start = time::Instant::now();`, then `start.elapsed()`, a `time::Duration` in nanoseconds, with `import std::time;` | [The standard library](rationale/the-standard-library.md) |
 | `nanosleep` in a loop that sleeps again for the time left after `EINTR` | `time::sleep(250 * time::MILLISECOND)`, with `import std::time;` | [The standard library](rationale/the-standard-library.md) |
 | `clock_gettime(CLOCK_REALTIME, &t)` | `time::Time::now()`, Unix time in nanoseconds, with `import std::time;` | [The standard library](rationale/the-standard-library.md) |
@@ -233,7 +233,7 @@ Cove holds a fixed list of C23 ([the rationale](rationale/supported-c.md) explai
 | `char *buf` grown with `malloc`, `realloc` and `strcat` | `String` with `append`, or `string::Builder`, whose appends keep the first failure for one check at the end, `import std::string;` | [The standard library](rationale/the-standard-library.md) |
 | `snprintf` into a buffer grown by hand, or `open_memstream` and `fprintf` | `b.printf(format, …)` on a `string::Builder`, checked once with `b.error()`, with `import std::fmt;` | [The standard library](rationale/the-standard-library.md) |
 | `strncmp(s, p, strlen(p)) == 0` | `s.starts_with(p)` on a `Str` | [The standard library](rationale/the-standard-library.md) |
-| `strcmp(s, "quit") == 0`, or a length test and `memcmp` | `s == "quit"` on a `Str`, which compares the lengths, then the bytes | [String literals as Str](rationale/string-literals-as-str.md) |
+| `strcmp(s, "quit") == 0`, or a length test and `memcmp` | `s == "quit"` on a `Str` or `String`, which compares the lengths, then the bytes | [String literals as Str](rationale/string-literals-as-str.md) |
 | `strrchr(s, c)` or `memrchr(s, c, n)` | `s.rfind_byte(c)` on a `Str` | [The standard library](rationale/the-standard-library.md) |
 | `strpbrk(s, set)` or `strcspn(s, set)` | `s.find_any(set)` on a `Str` | [The standard library](rationale/the-standard-library.md) |
 | `strdup(s)` | `String t, Error e = String::from(s.to_str());` | [The standard library](rationale/the-standard-library.md) |

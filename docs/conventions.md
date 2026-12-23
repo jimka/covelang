@@ -541,6 +541,9 @@ A module that imports a C header documents the names it brings with a doc statem
   or one too long to help, such as a walk: `auto it = m.iter();`. `auto` takes the initializer's type, with no
   conversion.
 - Write `nullptr` for a null pointer, and `bool` with `true` and `false`.
+- Compare strings with the operators, `line == "quit"` or `a < b`, between `Str`, `String`, `Utf8` and literals, rather
+  than with `equals` and `compare`, which the operators call, at the same cost
+  ([spec 8.8](spec/8-generics.md#88-operator-traits)).
 - Use C's integer types: `int32_t`, `uint64_t`, and `size_t` for sizes and indexes. Import them, with their limits,
   from [std::types](std/types.md). `std::libc` is for std's own modules and for porting C code that already uses its
   headers.

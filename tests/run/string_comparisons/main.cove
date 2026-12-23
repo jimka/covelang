@@ -1,0 +1,55 @@
+// Comparisons between std's string types and string literals, in either order, compare their `Str` views, and two
+// values of one type with an impl of the comparison's trait call that impl (spec 7.7, 8.8).
+import std::error { Error };
+import std::io;
+import std::string { Str, String };
+import std::text::utf8;
+import names;
+
+/** A `String` that is no lvalue: its view is taken of a copy. */
+static String named(Str text) {
+    String s, Error e = String::from(text);
+    (void)e.failed();
+
+    return s;
+}
+
+/** A string comparison in a generic body makes its view once, for every copy (spec 8.4, 8.8). */
+static int matches<T>(T value, String s) {
+    (void)value;
+
+    return s == "abd";
+}
+
+int main() {
+    Str got = "abc";
+    String s, Error e = String::from("abd");
+    String t, Error f = String::from("abc");
+    utf8::Utf8 u, bool ok = utf8::validate("abb");
+    const String *pt = &t;
+    bool flag = true;
+    names::Name a = { "abc" };
+    names::Name b = { "abd" };
+    defer s.free();
+    defer t.free();
+
+    io::printf("made %d\n", !e.failed() && !f.failed() && ok);
+    io::printf("String Str %d %d %d %d %d %d\n", s == got, s != got, s < got, s <= got, s > got, s >= got);
+    io::printf("Str String %d %d %d %d %d %d\n", got == s, got != s, got < s, got <= s, got > s, got >= s);
+    io::printf("String Utf8 %d %d %d %d %d %d\n", s == u, s != u, s < u, s <= u, s > u, s >= u);
+    io::printf("Utf8 String %d %d %d %d %d %d\n", u == s, u != s, u < s, u <= s, u > s, u >= s);
+    io::printf("Str Utf8 %d %d %d %d %d %d\n", got == u, got != u, got < u, got <= u, got > u, got >= u);
+    io::printf("Utf8 Str %d %d %d %d %d %d\n", u == got, u != got, u < got, u <= got, u > got, u >= got);
+    io::printf("String lit %d %d %d %d %d %d\n", s == "abc", s != "abc", s < "abc", s <= "abc", s > "abc", s >= "abc");
+    io::printf("lit String %d %d %d %d %d %d\n", "abc" == s, "abc" != s, "abc" < s, "abc" <= s, "abc" > s, "abc" >= s);
+    io::printf("Utf8 lit %d %d %d %d %d %d\n", u == "abb", u != "abb", u < "abb", u <= "abb", u > "abb", u >= "abb");
+    io::printf("lit Utf8 %d %d %d %d %d %d\n", "abb" == u, "abb" != u, "abb" < u, "abb" <= u, "abb" > u, "abb" >= u);
+    io::printf("Utf8 Utf8 %d %d %d %d %d %d\n", u == u, u != u, u < u, u <= u, u > u, u >= u);
+    io::printf("String String %d %d %d %d %d %d\n", s == t, s != t, s < t, s <= t, s > t, s >= t);
+    io::printf("equal %d %d %d\n", t == got, got == t, *pt == "abc");
+    io::printf("forms %d %d %d\n", named("abc") == got, s == (flag ? "abd" : "xyz"), s.as_str() == "abd");
+    io::printf("user %d %d %d %d %d\n", a == b, a == "abc", a == "xyz", a < b, got == a);
+    io::printf("generic %d\n", matches<int>(1, s) + matches<double>(2.0, s));
+
+    return 0;
+}

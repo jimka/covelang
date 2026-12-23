@@ -48,11 +48,11 @@ int main(int argc, char **argv) {
             }
 
             return 0;
-        } else if (arg.text.equals("--")) {
+        } else if (arg.text == "--") {
             continue;    // the options end: the next argument is the program, even one that starts with '-'
-        } else if (arg.text.equals("--quiet")) {
+        } else if (arg.text == "--quiet") {
             quiet = true;
-        } else if (arg.text.equals("-n")) {
+        } else if (arg.text == "-n") {
             Str value, bool given = args.value();
 
             if (!given) {

@@ -63,9 +63,12 @@ has it, asked per call unless the flags enable AVX2 or the build defines `COVE_S
 
 `<`, `<=`, `>` and `>=` on two `Str` values order them as `compare` does, through `impl ops::Ord for Str`
 ([std::ops](ops.md)), so `sort::sort<Str>` sorts views ([std::sort](sort.md)); `==` and `!=` compare bytes as `equals`
-does, through `impl ops::Eq` for `Str` and for `String`, so both can key a [map](map.md). A literal beside a `Str`
-becomes one, `got == "quit"` (spec 7.7). `<` orders two `String`s too, through `impl ops::Ord for String`, so
-`sort::sort<String>` sorts them as their views sort.
+does, through `impl ops::Eq` for `Str` and for `String`, so both can key a [map](map.md). Comparisons between string
+types, the types with an impl of `string::AsStr`, `Str`, `String` and `std::text::utf8`'s `Utf8`, and between one and a
+literal, compare their views in either order: `line == "quit"` with a `String line`, `got < s`, `"quit" == got` (spec
+8.8). Each costs what `a.as_str() == b.as_str()` costs, as it compiles to it. `<` orders two `String`s too, through
+`impl ops::Ord for String`, so `sort::sort<String>` sorts them as their views sort. Two `String`s compare through
+`String`'s own impls; any other pair through `Str`'s.
 
 - A failed allocation returns `(Error){ error::OUT_OF_MEMORY, error::STD }` and leaves the `String` as it was. The
   result is must-use (spec 6.1), so ignoring it warns, and `-Werror` makes that an error. Nothing aborts. `reserve`

@@ -1,0 +1,7 @@
+// Makes names for a module that does not import their module.
+import names;
+
+/** The name "abc". */
+names::Name name() {
+    return (names::Name){ "abc" };
+}
