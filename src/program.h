@@ -30,6 +30,7 @@ namespace cove {
 enum class NameProblem : uint8_t {
     Unknown,            // nothing the frontend sees declares it: the C compiler decides
     WrongKind,          // a C type used as a value, or a C value used as a type
+    Unexpanded,         // a function-like macro not followed by `(`, which C does not expand, that hides nothing
     NotVisible,         // a warning: the module's C file declares it, but it is not visible there
     NotInCFile,         // a tag that only other modules' C files declare
     MacroReplacesName,  // a local, parameter, label or field spelled like a macro of the module's C file

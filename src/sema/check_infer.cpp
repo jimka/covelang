@@ -36,6 +36,11 @@ struct InferredTypeArgs {
 
 namespace {
 
+/** True if `type` holds an unknown type anywhere: one Cove cannot tell, or the silent unknown an error left. */
+bool holds_unknown(const SemType *type) {
+    return is_unknown(type) || std::ranges::any_of(type_parts(type), holds_unknown);
+}
+
 /** The index in `own` of the type parameter `type` is, qualifiers aside; SIZE_MAX for any other type. */
 size_t own_index(const std::vector<TypeParam> &own, const SemType *type) {
     auto found = std::ranges::find(own, type->param, [](const TypeParam &param) { return &param; });
@@ -276,12 +281,13 @@ bool Checker::settle_type_args(const Expr &call, InferredTypeArgs &inferred, con
                                : "argument '." + call.arg_names[i - first_named].name.name + "'";
     };
 
-    // The call with its type arguments written, `int` for one that has no type or one that cannot be a type argument.
+    // The call with its type arguments written, `int` for one that has no type, holds one Cove does not know or cannot
+    // be a type argument.
     auto example = [&] {
         std::string list;
 
         for (const SemType *type : types) {
-            bool usable = type != nullptr && unusable_type_argument(type, true).empty();
+            bool usable = type != nullptr && !holds_unknown(type) && unusable_type_argument(type, true).empty();
             list += (list.empty() ? "" : ", ") + (usable ? describe_type(type) : std::string("int"));
         }
 

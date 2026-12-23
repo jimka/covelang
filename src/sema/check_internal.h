@@ -474,6 +474,7 @@ private:
      */
     void note_unknown(const SemType *type, const std::string &use, const Loc &loc);
     const SemType *c_name_type(const NamePath &path);
+    const Expr *call_of(const NamePath &path) const;
     std::optional<CAnswer> c_answer(const NamePath &path);
     bool holds_undeclared(const Expr *expr);
     const SemType *expansion_type(Expr *expr);
@@ -749,8 +750,9 @@ private:
     const Expr *_macro_argument = nullptr;
 
     /**
-     * The call whose callee is being checked; a generic function named there without its own type arguments infers
-     * them from the call's (spec 8.3). Null elsewhere.
+     * The call whose callee is being checked; call_of tells the name that is that callee, parentheses aside, where a
+     * generic function without its own type arguments infers them from the call's (spec 8.3) and a builtin may stand
+     * (spec 2.4). Null elsewhere.
      */
     const Expr *_called_by = nullptr;
 

@@ -949,8 +949,9 @@ const SemType *Checker::used_name_type(Expr *expr) {
  * The type of a name C gives, `path`, as a value or a type: its C declaration's, or why Cove cannot tell it (spec 2.4):
  * an object-like macro that C reads as no expression, with libclang's error there (macro_value); a name only the C
  * compiler knows or of which it cannot tell, by the C-name probe's answer; a name Cove leaves to it unasked. A clang
- * builtin anywhere but as the callee of `_called_by`, through parentheses, or in a function-like macro's argument is
- * an error, as C rejects it. The silent unknown where resolution, the probe or that error reported a problem.
+ * builtin used as a value anywhere but as a call's callee (call_of) or in a function-like macro's argument is an error,
+ * as C rejects it; one used as a type does not get here (lower_named). The silent unknown where resolution, the probe
+ * or that error reported a problem.
  */
 const SemType *Checker::c_name_type(const NamePath &path) {
     const CName *c = path.c_decl;
@@ -981,10 +982,8 @@ const SemType *Checker::c_name_type(const NamePath &path) {
     // Unknown is the silent unknown: report_names reports it as not declared.
     CAnswer answer = c_answer(path).value_or(CAnswer::Unknown);
 
-    bool called = _called_by != nullptr && &strip_parens(_called_by->lhs)->name == &path;
-
     // C takes a builtin only as a callee; a macro's argument stands where the macro puts it (spec 2.4).
-    if (answer == CAnswer::Builtin && !called && _macro_argument == nullptr) {
+    if (answer == CAnswer::Builtin && call_of(path) == nullptr && _macro_argument == nullptr) {
         error(path.loc(), "'" + name + "' is a clang builtin, which must be called (spec 2.4)");
 
         return _types.unknown();
@@ -999,14 +998,19 @@ const SemType *Checker::c_name_type(const NamePath &path) {
                : _types.unknown();
 }
 
+/** `_called_by` if `path` is its callee, parentheses aside, as C reads `(f)(x)` as `f(x)`; null for any other use. */
+const Expr *Checker::call_of(const NamePath &path) const {
+    return _called_by != nullptr && &strip_parens(_called_by->lhs)->name == &path ? _called_by : nullptr;
+}
+
 /**
  * The type of the generic function `path.sym` with its type arguments, a generic impl's before its own, each list with
  * the defaults it leaves out: its declared type with each parameter replaced (spec 8.2, 8.3, 8.6); unknown after an
- * error. Resolution has checked their counts. Its own arguments are written, or, for the callee of `_called_by`,
+ * error. Resolution has checked their counts. Its own arguments are written, or, for a call's callee (call_of),
  * inferred from the call's arguments (spec 8.3).
  */
 const SemType *Checker::generic_function_type(NamePath &path) {
-    const Expr *call = _called_by != nullptr && &_called_by->lhs->name == &path ? _called_by : nullptr;
+    const Expr *call = call_of(path);
     check_type_args(path.head_type_args);
     check_type_args(path.type_args);
     // A generic struct's defaults fill the arguments before `::`; a family impl's one comes from its type (spec 8.6).
@@ -1794,7 +1798,10 @@ const SemType *Checker::comma_type(Expr *expr) {
     return check_expr(expr->rhs);
 }
 
-/** The return type of a call: a method call, `Tr::m(p)`, or a call through a function or pointer to function. */
+/**
+ * The return type of a call: a method call, `Tr::m(p)`, its name in parentheses or not, or a call through a function
+ * or pointer to function.
+ */
 const SemType *Checker::call_type(Expr *expr) {
     const Expr *callee = expr->lhs;
 
@@ -1802,7 +1809,12 @@ const SemType *Checker::call_type(Expr *expr) {
         return member_call_type(expr);
     }
 
-    if (callee->kind == ExprKind::Name && callee->name.sym != nullptr && callee->name.sym->kind == SymbolKind::Trait) {
+    Expr *named = strip_parens(expr->lhs);
+
+    // `(Tr::m)(p)` is `Tr::m(p)`, which prints the impl function's C name: its parentheses go (spec 3.4).
+    if (named->kind == ExprKind::Name && named->name.sym != nullptr && named->name.sym->kind == SymbolKind::Trait) {
+        expr->lhs = named;
+
         return trait_call_type(expr);
     }
 

@@ -1,0 +1,10 @@
+main.cove:38:16: error: 'get' is a method of 'struct P'; call it, as in 'x.get()' (spec 3.4)
+main.cove:49:26: error: 'quarter' takes 1 argument, but 2 were given
+main.cove:41:14: error: 'TWICE' names only a function-like macro, which C expands only where '(' follows its name (spec 2.4)
+main.cove:42:13: error: 'TWICE' names only a function-like macro, which C expands only where '(' follows its name (spec 2.4)
+main.cove:44:22: error: 'TWICE' names only a function-like macro, which C expands only where '(' follows its name (spec 2.4)
+main.cove:46:14: error: 'THRICE' names only a function-like macro, which C expands only where '(' follows its name (spec 2.4)
+main.cove:47:14: warning: 'quarter' is not visible here: 'wrapped.h' declares it, which 'wrapper.h' includes but does not make visible (spec 2.4)
+main.cove:48:26: warning: 'quarter' is not visible here: 'wrapped.h' declares it, which 'wrapper.h' includes but does not make visible (spec 2.4)
+main.cove:49:14: warning: 'quarter' is not visible here: 'wrapped.h' declares it, which 'wrapper.h' includes but does not make visible (spec 2.4)
+main.cove:50:20: error: 'TWICE' names only a function-like macro, which C expands only where '(' follows its name (spec 2.4)

@@ -179,12 +179,13 @@ const SemType *Checker::lower_named(NamePath &path) {
         return _types.tag_type(_types.tag_for_definition(*path.local.tag));
     }
 
-    // A macro whose expansion is not a type, `VEC` or `ALIGNED`, names one Cove cannot see (spec 2.4).
+    // A macro whose expansion is not a type, `VEC` or `ALIGNED`, names one Cove cannot see; a builtin is a function,
+    // which report_names reports as not a type (spec 2.4).
     bool typed = path.c_decl != nullptr && (path.c_decl->kind != CKind::Macro || path.c_decl->names_type);
 
     return typed ? view_in(spelling_module(path), path.c_decl->type)
-                 : path.c_decl == nullptr ? c_name_type(path)
-                                          : _types.unknown();
+                 : path.c_decl != nullptr || c_answer(path) == CAnswer::Builtin ? _types.unknown()
+                                                                               : c_name_type(path);
 }
 
 /**
@@ -465,8 +466,9 @@ bool Checker::lower_type_args(const std::vector<Type *> &written, std::vector<co
 }
 
 /**
- * Why `type` cannot be a type argument (spec 8.3), or empty if it can. A copy of a generic declaration spells the
- * argument in every module, so each type must be one that any module can spell and a copy can hold by value.
+ * Why `type` cannot be a type argument (spec 8.3), or empty if it can or holds the silent unknown, which follows its
+ * own error. A copy of a generic declaration spells the argument in every module, so each type must be one that any
+ * module can spell and a copy can hold by value.
  *
  * @param top_level - the type is the argument itself, not a part of it: only then are `void`, functions and
  * incomplete structs unusable, since a pointer to them is fine.
@@ -477,7 +479,7 @@ std::string Checker::unusable_type_argument(const SemType *type, bool top_level)
                       tag->fields_state != FieldsState::Built;
 
     if (type->kind == SemKind::Unknown) {
-        return type->reason.empty() ? "Cove cannot see its type" : "Cove cannot tell it: " + type->reason;
+        return type->reason.empty() ? "" : "Cove cannot tell it: " + type->reason;
     }
 
     if (tag != nullptr && tag->def != nullptr && tag->sym == nullptr) {

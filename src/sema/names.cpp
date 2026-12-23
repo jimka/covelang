@@ -141,7 +141,8 @@ void note_imported_declaration(const Module &module, const NamePath &path) {
 
 /**
  * Report one Unknown finding by the C compiler's answer: not declared, with notes for a module that declares or exposes
- * it and for the header of a C library function, or declared by C but given type arguments.
+ * it and for the header of a C library function, a builtin used as a type, which is not one, or declared by C but given
+ * type arguments.
  */
 void report_unknown(const Program &program, const Module &module, const NameFinding &finding, CAnswer answer,
                     const std::string &problem) {
@@ -169,6 +170,8 @@ void report_unknown(const Program &program, const Module &module, const NameFind
                                  header->second + "\" declares: write 'import c \"" + header->second +
                                  "\";' (spec 2.4)");
         }
+    } else if (answer == CAnswer::Builtin && finding.as_type) {
+        error(path.loc(), "'" + name + "' is not a type (spec 2.4)");
     } else if (!path.type_args.empty()) {
         error(path.loc(), "'" + name + "' is not generic, so it takes no type arguments (spec 8.3)");
     }
@@ -196,6 +199,10 @@ void report_finding(const Program &program, const Module &module, const NameFind
     switch (finding.problem) {
     case NameProblem::WrongKind:
         error(path.loc(), "'" + key + "' is " + (finding.as_type ? "not a type" : "a type, not a value") + " (spec 2.4)");
+        break;
+    case NameProblem::Unexpanded:
+        error(path.loc(), "'" + key + "' names only a function-like macro, which C expands only where '(' follows its "
+                                      "name (spec 2.4)");
         break;
     case NameProblem::NotVisible: {
         if (size_t i = unreadable_own_line(module); i < module.c_file_lines.size()) {

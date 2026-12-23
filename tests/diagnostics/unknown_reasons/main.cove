@@ -2,6 +2,7 @@
 // silent (spec 2.4).
 import c "half.h";
 import c "stdio.h";
+import vals;
 // T_LOCAL, NAMES_RED and HALF_LOCAL are half.h's.
 
 struct Box<T> { T v; }
@@ -124,4 +125,24 @@ void answers(struct T *p, int n, bool c) {
     (void)(c ? p : LOCAL_N);
     constexpr int lone_z = 0;
     (void)(c ? p : LOCAL_Z).x;
+}
+
+// A type argument that an earlier error left unknown, written or inferred, gets no error of its own, and the call an
+// inference error suggests writes `int` for it (spec 8.3).
+A pick<A, B>(A a, B b) {
+    return a;
+}
+
+void arguments(void) {
+    Box<undeclared_type *> written;
+    expand(&undeclared_value);
+    (void)pick(half_get(), &undeclared_other);
+}
+
+// A C name of the wrong kind written as `m::name` is the error the name written alone gets, so no type argument it
+// gives is left unknown without one (spec 2.4).
+void qualified(vals::cvar *p) {
+    Box<vals::VALUE> box;
+    (void)pick<vals::cvar, int>(1, 2);
+    int x = vals::my_int;
 }

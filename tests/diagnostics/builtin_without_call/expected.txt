@@ -4,3 +4,7 @@ main.cove:16:33: error: '__builtin_trap' is a clang builtin, which must be calle
 main.cove:17:22: error: '__builtin_popcount' is a clang builtin, which must be called (spec 2.4)
 main.cove:18:5: error: '__builtin_offsetof' is a clang builtin, which must be called (spec 2.4)
 main.cove:29:21: error: '__builtin_trap' is a clang builtin, which must be called (spec 2.4)
+main.cove:32:15: error: '__builtin_trap' is not a type (spec 2.4)
+main.cove:33:5: error: '__builtin_trap' is not a type (spec 2.4)
+main.cove:34:35: error: '__builtin_popcount' is not a type (spec 2.4)
+main.cove:35:37: error: '__builtin_trap' is not a type (spec 2.4)
