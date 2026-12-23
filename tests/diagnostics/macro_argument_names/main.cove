@@ -1,0 +1,241 @@
+// A function-like macro's name in another function-like macro's argument expands where C calls it there (spec 2.4).
+// Cove asks libclang about the call as the generated C prints it, after type checking: an argument `?.`, `??` or an
+// operator trait's operator prints in parentheses, so a name before it is called, while `s[i]`, a method call and named
+// or default arguments print as a function's call, so a name before one stays a name. Where C leaves it a name, it is
+// the declaration the macro hides, and an error where it hides none, also as `m::name`; a local, a parameter or a
+// member that C calls there is an error, as at a call, and a member's own error, as that the struct has none, comes
+// only where C leaves it a member. Each copy of a name counts, in every printed copy of a generic function, also inside
+// a call of a call, after a call without arguments and where the macro expands `__LINE__`; where the expansion does not
+// tell, as with `__COUNTER__` or for a local or member a macro's own expansion calls, a warning says Cove cannot tell.
+import macros;
+import util { twin };
+import std::ops;
+import std::slice { Slice };
+
+struct S {
+    int a;
+}
+
+struct V {
+    int x;
+}
+
+impl ops::Ord for V {
+    int compare(const V *other) const {
+        return self.x - other.x;
+    }
+}
+
+struct P {
+    int v;
+}
+
+impl P {
+    int get() const {
+        return self.v;
+    }
+}
+
+typedef int (*Fn)(int);
+
+int g(int x = 7, int y = 0) {
+    return x + y;
+}
+
+Fn pick(Fn d = nullptr, Fn f = nullptr) {
+    return d != nullptr ? d : f;
+}
+
+static int dbl(int x) {
+    return x * 2;
+}
+
+int first<T: ops::Ord>(T a, T b) {
+    return FA(TWICE, a < b);
+}
+
+int unused<T>(T a) {
+    return ID(TWICE);
+}
+
+// Each printing of a name asks, in each copy of a generic function and in an `inline` function's header and source
+// copies, and its diagnostic comes once.
+int copies<T>(T a, int (*halve)(int)) {
+    return CNT(TWICE, 3) + APPLY(halve, 4);
+}
+
+inline int printed_twice(int (*halve)(int)) {
+    return APPLY(halve, 5) + CNT(TWICE, 6);
+}
+
+// Grid 1: the name stands alone, and the argument the backend rewrites decides.
+void alone(S *ps, V v, V w, Slice<int> s, size_t i, P p, struct ops *po) {
+    FA(TWICE, &ps?.a);
+    FA(TWICE, ps?.a ?? 0);
+    FA(TWICE, v < w);
+    FA(TWICE, s[i]);
+    FA(TWICE, p.get());
+    FA(TWICE, g(.y = 1));
+    FA(TWICE, 3);
+    FA(TWICE, (3));
+    FA(macros::TWICE, &ps?.a);
+    FA(macros::TWICE, ps?.a ?? 0);
+    FA(macros::TWICE, v < w);
+    FA(macros::TWICE, s[i]);
+    FA(macros::TWICE, p.get());
+    FA(macros::TWICE, g(.y = 1));
+    FA(macros::TWICE, 3);
+    FA(macros::TWICE, (3));
+    FA(po->twice, &ps?.a);
+    FA(po->twice, ps?.a ?? 0);
+    FA(po->twice, v < w);
+    FA(po->twice, s[i]);
+    FA(po->twice, p.get());
+    FA(po->twice, g(.y = 1));
+    FA(po->twice, 3);
+    FA(po->twice, (3));
+    FA((TWICE), &ps?.a);
+    FA((TWICE), ps?.a ?? 0);
+    FA((TWICE), v < w);
+    FA((TWICE), s[i]);
+    FA((TWICE), p.get());
+    FA((TWICE), g(.y = 1));
+    FA((TWICE), 3);
+    FA((TWICE), (3));
+    FA(ID(TWICE), &ps?.a);
+    FA(ID(TWICE), ps?.a ?? 0);
+    FA(ID(TWICE), v < w);
+    FA(ID(TWICE), s[i]);
+    FA(ID(TWICE), p.get());
+    FA(ID(TWICE), g(.y = 1));
+    FA(ID(TWICE), 3);
+    FA(ID(TWICE), (3));
+    FA(halve, &ps?.a);
+    FA(halve, ps?.a ?? 0);
+    FA(halve, v < w);
+    FA(halve, (3));
+}
+
+// Grid 1 for a parameter the macro replaces.
+void alone_local(int (*halve)(int), S *ps, V v, V w, Slice<int> s, size_t i, P p) {
+    FA(halve, &ps?.a);
+    FA(halve, ps?.a ?? 0);
+    FA(halve, v < w);
+    FA(halve, s[i]);
+    FA(halve, p.get());
+    FA(halve, g(.y = 1));
+    FA(halve, 3);
+    FA(halve, (3));
+}
+
+// Grid 2: the name stands inside the argument the backend rewrites.
+int inside(int (*fp)(int), struct ops *po) {
+    return APPLY(fp ?? TWICE, 3) + APPLY(fp ?? macros::TWICE, 3) + APPLY(fp ?? po->twice, 3) + APPLY(po?.twice, 3) +
+           APPLY(fp ?? (TWICE), 3) + APPLY(fp ?? ID(TWICE), 3) + APPLY(fp ?? halve, 3) + APPLY(TWICE, 3) +
+           APPLY(macros::TWICE, 3) + APPLY(po->twice, 3) + APPLY((TWICE), 3) + APPLY(ID(TWICE), 3) + APPLY(halve, 3);
+}
+
+// Grid 2 for a parameter, and a named argument whose value prints inside a function's call.
+int inside_local(int (*fp)(int), int (*halve)(int)) {
+    return APPLY(fp ?? halve, 3) + APPLY(halve, 3) + APPLY(pick(.f = halve), 4);
+}
+
+// Grid 3: the expansion outcomes.
+void outcomes(struct ops *po) {
+    APPLY(TWICE, 3);
+    ID(TWICE);
+    BOTH(TWICE);
+    CNT(TWICE, 3);
+    DROP(TWICE);
+    APPLY(macros::TWICE, 3);
+    ID(macros::TWICE);
+    BOTH(macros::TWICE);
+    CNT(macros::TWICE, 3);
+    DROP(macros::TWICE);
+    APPLY(po->twice, 3);
+    ID(po->twice);
+    BOTH(po->twice);
+    CNT(po->twice, 3);
+    DROP(po->twice);
+    APPLY(halve, 3);
+    ID(halve);
+    BOTH(halve);
+    CNT(halve, 3);
+    DROP(halve);
+}
+
+// Grid 3 for a parameter.
+void outcomes_local(int (*halve)(int)) {
+    APPLY(halve, 3);
+    ID(halve);
+    BOTH(halve);
+    CNT(halve, 3);
+    DROP(halve);
+}
+
+// The rows earlier designs got wrong, with a macro-only name.
+int carried() {
+    int (*v)(int) = ID(halve);
+
+    return FWD(TWICE, 3) + ID(TWICE)(3) + APPLY(4 + TWICE, 3) + APPLY(ID(TWICE), 3) + v(2) + APPLY(CALL3, TWICE) +
+           APPLY(ID, TWICE)(3) + APPLY(DROP, TWICE) + APPLY(APPLY(ID, TWICE), 3) + AP2(ID, TWICE) + JOIN(TWICE, (3)) +
+           JOIN(ID(TWICE), (3)) + APPLY(CALL3, ID(TWICE)) + JOIN(TWICE, PAREN3) + JOIN(TWICE, ID((3))) +
+           ID(APPLY)(TWICE, 3) + APPLY(choose, 1) + APPLY(twin, 2) + AT(TWICE, 3) + G0()(TWICE, 3);
+}
+
+// The rows of the Unexpanded error and of the cannot-tell warning.
+int carried_errors() {
+    return ID(ID(TWICE)) + (ID(TWICE))(3) + JOIN(TWICE, 3) + APPLY(APPLY, 3) + TWO(DROPN, (DROPN)) +
+           SUM3(1'000, TWICE, 'a') + CAT(TWICE, ) + macros::ID(macros::TWICE) + FA(TWICE, twin(3)) +
+           APPLY(SELFC, 3) + JOIN(TWICE, LP) + PX(TWICE);
+}
+
+int carried_locals(int (*halve)(int), int (*SELF)(int), int (*twin)(int), int (*NONE)(int), int (*choose)(int),
+                   int (*SELFC)(int)) {
+    int (*kept)(int) = J2(NONE, (1));
+
+    return APPLY(CALL3, halve) + JOIN(halve, PAREN3) + ID(APPLY)(halve, 4) + APPLY(SELF, 3) + APPLY(twin, 2) +
+           kept(1) + APPLY(choose, 1) + APPLY(SELFC, 3);
+}
+
+int carried_members(struct ops *po) {
+    struct ops o = { dbl, dbl };
+    struct selfs so = { dbl };
+
+    return ID(o.twice)(4) + APPLY(po->isdig, 3) + CNT(o.twice, 1) + APPLY(so.SELFT, 3) + (ID(o.twice) != nullptr);
+}
+
+impl P {
+    int twice() const {
+        return self.v * 2;
+    }
+}
+
+int missing_members(struct pt *pp, int n, P p) {
+    struct pt q = {};
+
+    return APPLY(q.at, 1) + ID(q.at) + (int)BOTH(pp->at) + DROP(q.at) + APPLY(n.at, 2) + ID(n.at) + APPLY(p.twice, 3) +
+           ID(p.twice);
+}
+
+int spelled_strings(int n) {
+    return SIZED(TWICE, "__cove_called__", n) + SIZED(TWICE, "__cove_name_0__", n) + SAID(TWICE, n) + SEL(TWICE);
+}
+
+int main(void) {
+    S s = { .a = 3 };
+    V v = { .x = 1 };
+    V w = { .x = 2 };
+    P p = { .v = 1 };
+    int values[2] = { 1, 2 };
+    struct ops o = { dbl, dbl };
+
+    alone(&s, v, w, values, 1, p, &o);
+    alone_local(dbl, &s, v, w, values, 1, p);
+    outcomes(&o);
+    outcomes_local(dbl);
+
+    return first(v, w) + first(1, 2) + copies(1, dbl) + copies(v, dbl) + printed_twice(dbl) + inside(nullptr, &o) +
+           inside_local(nullptr, dbl) + carried() + carried_errors() + carried_locals(dbl, dbl, dbl, dbl, dbl, dbl) +
+           carried_members(&o) + missing_members(nullptr, 1, p) + spelled_strings(1);
+}

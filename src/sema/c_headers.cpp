@@ -96,6 +96,28 @@ constexpr std::string_view MARKER_STRUCT = "__cove_of_";
 /** The lines of a role probe's text before its first probe: the marker structs (role_probes). */
 constexpr unsigned ROLE_PROBES_START = 2;
 
+/** The macros of an expansions question: one stringizes the expansion of the call it is passed (macro_uses). */
+constexpr std::string_view EXPANSION_MACROS = "#define __cove_x(...) __cove_s(__VA_ARGS__)\n"
+                                              "#define __cove_s(...) #__VA_ARGS__\n";
+
+/**
+ * What starts the message of an expansions question's `_Static_assert`, before the call's index and a space; each call
+ * stands at the C file's line of the call's end, so `__LINE__` expands as there (macro_uses).
+ */
+constexpr std::string_view EXPANSION_TAG = "__cove_expansion ";
+
+/**
+ * The start of the place of a leaf of an expansion call (expansion_leaf): a raw newline, which no C token holds, then
+ * LEAF_END, so that no text of the call, as a string, is taken for one; the line marks start alike (c_statements.cpp).
+ */
+constexpr std::string_view LEAF_START = "\n\x03";
+
+/** The end of the place of a leaf, after its index. */
+constexpr char LEAF_END = '\x03';
+
+/** libclang 20's text before the message of a `_Static_assert` that fails, an expansion's (macro_uses). */
+constexpr std::string_view ASSERTION_FAILED = "static assertion failed: ";
+
 /** The lines, one per view, of each role probe (role_probes). */
 constexpr unsigned ROLE_VIEWS = 3;
 
@@ -4249,6 +4271,17 @@ MacroAnswer HeaderReader::read_answer(CXTranslationUnit unit, const RoleProbe *r
             if (question) {
                 error_lines.insert(line);
             }
+
+            std::string tag = std::string(ASSERTION_FAILED) + std::string(EXPANSION_TAG);
+            size_t index = 0;
+            auto [end, failed] = question && text.starts_with(tag)
+                                     ? std::from_chars(text.data() + tag.size(), text.data() + text.size(), index)
+                                     : std::from_chars_result{nullptr, std::errc::invalid_argument};
+
+            if (failed == std::errc{} && *end == ' ') {  // `text` ends in a null character
+                answer.expansions.resize(std::max(answer.expansions.size(), index + 1));
+                answer.expansions[index] = text.substr(static_cast<size_t>(end + 1 - text.data()));
+            }
         }
 
         clang_disposeDiagnostic(diagnostic);
@@ -4458,8 +4491,9 @@ bool HeaderReader::kept_lines(const std::string &text, const std::vector<unsigne
  * An answer as save_answers writes it: its types (write_type), their tags by their index in the asking module's C
  * file's section (ContextRecord::tags), `tags`, or as `c<k>` for the `k`th of `cove_tags`, then `result <type> <value>
  * <declares_at_file_scope> <addressable> <null_pointer> <falls_off>`, a `declared <type> <kind> <uses> <name>` line per
- * name (uses_word), a `roles` line (role_word), an `accesses` line, `-` for none, a `references` line (uses_word), a
- * `problem` line and a `note` line; "" for one whose types hold another tag, which only this run's parses know.
+ * name (uses_word), a `roles` line (role_word), an `expansion <index> <text>` line per expansion, an `accesses` line,
+ * `-` for none, a `references` line (uses_word), a `problem` line and a `note` line; "" for one whose types hold
+ * another tag, which only this run's parses know.
  */
 std::string HeaderReader::encoded(const MacroAnswer &answer, const std::vector<TagInfo *> &cove_tags,
                                   const std::vector<MetTag> &tags) {
@@ -4495,6 +4529,11 @@ std::string HeaderReader::encoded(const MacroAnswer &answer, const std::vector<T
     }
 
     out << "roles " << role_word(answer.roles) << '\n';
+
+    for (size_t i = 0; i < answer.expansions.size(); i++) {
+        out << "expansion " << i << ' ' << answer.expansions[i] << '\n';
+    }
+
     out << "accesses " << (answer.accesses.empty() ? "-" : answer.accesses) << '\n';
     out << "effects " << (answer.effects ? std::to_string(static_cast<int>(*answer.effects)) : "-") << '\n';
     out << "references " << uses_word(answer.references) << '\n';
@@ -4545,6 +4584,12 @@ MacroAnswer HeaderReader::decoded(const std::string &text, const std::vector<Tag
         } else if (word == "roles") {
             in.read(word);
             answer.roles = read_role_word(word);
+        } else if (word == "expansion") {
+            size_t index = 0;
+            in.read(index);
+            in.skip();  // the space before the expansion, which holds spaces
+            answer.expansions.resize(std::max(answer.expansions.size(), index + 1));
+            answer.expansions[index] = in.line();
         } else if (word == "accesses") {
             in.read(word);
             answer.accesses = word == "-" ? "" : word;
@@ -4687,6 +4732,25 @@ const CName *replacing_macro(const Program &program, const Module &module, const
     return macro != nullptr && (!macro->function_like || called) ? macro : nullptr;
 }
 
+std::string expansion_leaf(size_t i) {
+    return std::string(LEAF_START) + std::to_string(i) + LEAF_END;
+}
+
+std::string spelled_leaves(std::string_view text, const std::vector<std::string> &names, size_t kept,
+                           std::string_view alias) {
+    std::string out;
+    size_t done = 0;
+
+    for (size_t at = text.find(LEAF_START); at != text.npos; at = text.find(LEAF_START, done)) {
+        size_t i = std::stoul(std::string(text.substr(at + LEAF_START.size())));  // up to LEAF_END
+        out += text.substr(done, at - done);
+        out += i == kept ? std::string(alias) + std::to_string(i) + "__" : names[i];
+        done = text.find(LEAF_END, at + LEAF_START.size()) + 1;
+    }
+
+    return out + std::string(text.substr(done));
+}
+
 namespace {
 
 /** True for a character of an identifier or a number. */
@@ -4730,6 +4794,45 @@ std::string operand_text(const CName &macro, const std::string &operand, const s
     }
 
     return parameter ? text : operand;
+}
+
+/**
+ * The MacroUse set of the copies of `name` in `marked`, the expansion of a macro call with one token `name` replaced by
+ * `alias`, a function-like macro whose call expands to `called` and the call of `name`, so a copy C does not call stays
+ * `alias` (spec 2.4); `real` holds neither name, so each one `marked` holds is the question's. Bare for an `alias`,
+ * Called for a `called`, none for a copy `##` pastes into another name. Untold where libclang gives no expansion and
+ * where the alias changed the expansion, which then is not `real` once the `called` go and `alias` spells `name`.
+ * Where `name` and `(` follow a `called`, C calls the name, Bare, but whether as a call it leaves as it is inside the
+ * macro's own expansion or as one the macro's expansion starts with is Untold.
+ */
+uint8_t copy_uses(std::string_view real, const std::string &marked, std::string_view alias, std::string_view called,
+                  std::string_view name) {
+    auto plain = [](std::string text, std::string_view from, std::string_view to) {
+        for (size_t at = text.find(from); at != std::string::npos; at = text.find(from, at + to.size())) {
+            text.replace(at, from.size(), to);
+        }
+
+        std::erase(text, ' ');
+
+        return text;
+    };
+
+    std::string flat = plain(marked, " ", "");
+
+    if (real.empty() || marked.empty() ||
+        plain(plain(flat, called, ""), alias, name) != plain(std::string(real), " ", "")) {
+        return Untold;
+    }
+
+    std::vector<std::string_view> names = c_identifiers(marked);
+    uint8_t uses = std::ranges::find(names, alias) != names.end() ? Bare : 0;
+
+    for (size_t at = flat.find(called); at != std::string::npos; at = flat.find(called, at + 1)) {
+        bool kept = flat.compare(at + called.size(), name.size() + 1, std::string(name) + "(") == 0;
+        uses |= kept ? Bare | Untold : Called;
+    }
+
+    return uses;
 }
 
 } // namespace
@@ -4849,6 +4952,44 @@ const MacroAnswer &CReader::ask(const Module &module, const std::string &snippet
 
 const std::vector<MacroRole> &CReader::macro_roles(const Module &module, const RoleProbe &probe) {
     return ask(module, marker_structs(probe.shape.size()) + role_probes(probe, 0), {}, &probe).roles;
+}
+
+std::vector<uint8_t> CReader::macro_uses(const Module &module, uint32_t line, const std::string &call,
+                                         const std::vector<std::string> &names) {
+    std::string at = "#line " + std::to_string(line) + "\n";
+    std::vector<std::string> expansions;
+    // The question's names start with the first of `__cove_`, `__cove__`, … that the call's expansion with every name
+    // spelled does not hold, as in a string of the call or of a macro, so that each one an expansion holds is the
+    // question's; a call whose expansion holds `__cove_`, as Cove's own names, is asked once more.
+    std::string fresh = "__cove";
+
+    while (expansions.empty() || expansions[0].find(fresh) != std::string::npos) {
+        fresh += '_';
+        std::string question(EXPANSION_MACROS);
+
+        for (size_t i = 0; i < names.size(); i++) {
+            question += "#define " + fresh + "name_" + std::to_string(i) + "__(...) " + fresh + "called__ " + names[i];
+            question += "(__VA_ARGS__)\n";
+        }
+
+        // The call as printed, then once per name with only its alias kept (`i - 1` is SIZE_MAX for the first).
+        for (size_t i = 0; i <= names.size(); i++) {
+            question += at + "_Static_assert(0, \"" + std::string(EXPANSION_TAG) + std::to_string(i);
+            question += " \" __cove_x((" + spelled_leaves(call, names, i - 1, fresh + "name_") + ")));\n";
+        }
+
+        expansions = ask(module, question, {}).expansions;
+        expansions.resize(names.size() + 1);
+    }
+
+    std::vector<uint8_t> uses;
+
+    for (size_t i = 0; i < names.size(); i++) {
+        std::string alias = fresh + "name_" + std::to_string(i) + "__";
+        uses.push_back(copy_uses(expansions[0], expansions[i + 1], alias, fresh + "called__", names[i]));
+    }
+
+    return uses;
 }
 
 const MacroAnswer &CReader::macro_call(const Module &module, const std::string &text) {

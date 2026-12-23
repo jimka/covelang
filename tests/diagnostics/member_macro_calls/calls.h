@@ -4,3 +4,4 @@ struct pt { int v[2]; };
 struct ops { int (*twice)(int); };
 #define twice(x) ((x) * 2)
 #define CAT(a, b) a##b
+#define APPLY(f, x) f(x)

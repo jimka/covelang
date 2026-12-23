@@ -56,6 +56,9 @@ public:
 
     const std::string &text() const;
 
+    /** The line of the source the next output maps to. */
+    uint32_t line() const { return _line; }
+
 private:
     std::string _out;
     uint32_t _line = 1;

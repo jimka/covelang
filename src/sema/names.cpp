@@ -201,8 +201,8 @@ void report_finding(const Program &program, const Module &module, const NameFind
         error(path.loc(), "'" + key + "' is " + (finding.as_type ? "not a type" : "a type, not a value") + " (spec 2.4)");
         break;
     case NameProblem::Unexpanded:
-        error(path.loc(), "'" + key + "' names only a function-like macro, which C expands only where '(' follows its "
-                                      "name (spec 2.4)");
+        error(path.loc(), "'" + key + "' names only a function-like macro, and C leaves it a name here, which nothing "
+                                      "declares (spec 2.4)");
         break;
     case NameProblem::NotVisible: {
         if (size_t i = unreadable_own_line(module); i < module.c_file_lines.size()) {
@@ -303,6 +303,36 @@ void report_names(const Program &program) {
                 report_finding(program, *module, finding);
             }
         }
+    }
+}
+
+void settle_expansion(const Program &program, const Module &module, Expr &leaf, uint8_t uses) {
+    auto added = static_cast<uint8_t>(uses & ~leaf.uses);
+    leaf.uses |= uses;
+    bool member = leaf.kind == ExprKind::Member;
+    NamePath &path = leaf.name;
+    const Ident &name = member ? leaf.member : path.segments.back();
+
+    // A C name C leaves a name is the declaration the macro hides, or an error with none; beside that, Untold tells
+    // nothing of it, as C calls the name either way.
+    if (!member && path.printing_settles) {
+        if ((added & Bare) != 0) {
+            path.c_decl = path.c_hidden;
+        }
+
+        if ((added & Bare) != 0 && path.c_hidden == nullptr) {
+            report_finding(program, module, {.path = &path, .as_type = false, .problem = NameProblem::Unexpanded});
+        }
+
+        added = (leaf.uses & Bare) != 0 ? 0 : added;
+    } else if ((added & Called) != 0) {
+        std::string subject = member ? "the member '" + name.name + "'" : "'" + name.name + "'";
+        error(name.loc, macro_collision_message(subject, *macro_at(program, module, name.name), true));
+    }
+
+    if ((added & Untold) != 0) {
+        warning(name.loc, "Cove cannot tell whether C expands the function-like macro '" + name.name + "' here: " +
+                              "libclang's expansion of the macro call it is passed to does not show it (spec 2.4)");
     }
 }
 

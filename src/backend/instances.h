@@ -24,6 +24,7 @@ struct CpuCopy;
 struct ImplTable;
 struct Mocks;
 struct Module;
+struct Program;
 class PrintedNames;
 
 /**
@@ -45,6 +46,18 @@ struct FunctionCopy {
 
     /** The copy's name without `__fn__` parts or the always-inline suffix, which a mock's hook goes by (spec 7.9). */
     std::string ordinary;
+};
+
+/** A name or member an expansion call prints as its place (expansion_leaf), and the spelling it stands for. */
+struct ExpansionLeaf {
+    const Expr *expr = nullptr;
+    std::string spelling;
+};
+
+/** The outermost expansion call being printed: the module whose C file its question is asked in, and its leaves. */
+struct Expansion {
+    const Module *module = nullptr;
+    std::vector<ExpansionLeaf> leaves;
 };
 
 /** The registry of the function copies of the module being printed and the struct instances of the program. */
@@ -72,6 +85,15 @@ public:
 
     /** While true, a macro's argument prints, which the preprocessor ends at a comma outside parentheses (C23 6.10.5). */
     bool in_macro_argument = false;
+
+    /** The program printed, set by emit_program, whose C reader asks the expansion questions. */
+    const Program *program = nullptr;
+
+    /** The outermost expansion call being printed (call_text); null outside one. */
+    Expansion *expansion = nullptr;
+
+    /** The callee being printed (call_body_text), which is no leaf. */
+    const Expr *printing_callee = nullptr;
 
     /** Set when an assert prints, so that the program gets cove_assert__ (spec 7.4). */
     bool printed_assert = false;

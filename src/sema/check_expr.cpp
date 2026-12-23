@@ -149,7 +149,26 @@ const SemType *Checker::check_expr(Expr *expr) {
 
     // Set first, so an expression that reaches itself (typeof of its own declaration) sees unknown.
     expr->sem = _types.unknown();
+    // In an expansion call, what checking a member a function-like macro spells reports at its text, `.m`, is postponed
+    // for where C leaves it a member, which printing tells (leaf_text, settle_expansion, spec 2.4); its object is
+    // checked first, and what another declaration checked meanwhile reports is not postponed.
+    bool member = expr->in_expansion && expr->kind == ExprKind::Member;
+    const CName *macro = member ? macro_at(_program, *_module, expr->member.name) : nullptr;
+    bool postponed = macro != nullptr && macro->function_like;
+    Postponement outer;
+
+    if (postponed) {
+        check_unread(expr->lhs);
+        auto &[_, diagnostics] = _program.postponed_members.emplace_back(expr, std::vector<PostponedDiagnostic>{});
+        outer = postpone_diagnostics({.into = &diagnostics, .from = expr->loc, .to = expr->member.loc});
+    }
+
     expr->sem = compute_type(expr);
+
+    if (postponed) {
+        postpone_diagnostics(outer);
+    }
+
     // A value C reads needs its type complete (spec 2.4): `*p`, a call's result, an `extern` variable's. Reported, it
     // is unknown, so no use of it reports it again; a results list keeps its values for its destructuring or return.
     bool value = (expr->kind == ExprKind::Unary && expr->op == "*") || expr->kind == ExprKind::Call ||
@@ -2267,6 +2286,8 @@ const SemType *Checker::member_target(Expr *expr, const SemType *object) {
  * Check the operand of `.m` or `->m` and look `m` up in the record it reaches, recording auto-deref for `.` (spec 4.1)
  * and reporting a missing or ambiguous member. Incomplete when there is nothing to look into. A method `called`
  * through `.` is first looked for in the impls of each pointer level, outermost first, and a built-in type's (spec 3.8).
+ * What it reports of the member stays at the member's text, from its operator to its name: check_expr postpones that
+ * text's diagnostics in an expansion call until printing tells whether C calls the member (spec 2.4).
  */
 MemberLookup Checker::find_member(Expr *member, bool called) {
     const SemType *object = check_unread(member->lhs);

@@ -657,9 +657,10 @@ bool make_cc_command(const Options &opts, const cove::Project &project, const co
  * Lex every module, drop the lines its `#if`s skip, read the C headers with each module's preprocessor lines, parse the
  * declarations, collect, parse the file-scope expressions and the bodies, resolve and type-check every module, asking
  * libclang a Cove enum's underlying type when it is first needed, report the names resolution could not place, asking
- * libclang about those no header declares, find the unused imports for the warning or the index that asks, then print
- * the C and write it into `c_dir`. Each stage runs only if the previous one succeeded, except that `check_only` goes on
- * past function bodies with a syntax error, and that a name's finding stops only the printing.
+ * libclang about those no header declares, print the C and write it into `c_dir`, which settles the names in macro
+ * calls' arguments, then find the unused imports for the warning or the index that asks. Each stage runs only if the
+ * previous one succeeded, except that `check_only` goes on past function bodies with a syntax error, and that a name's
+ * finding stops only the printing.
  *
  * @param cmd - the C compiler's command: libclang answers every question about C with its flags.
  * @param check_only - for `cove check`: recover from syntax errors in function bodies, and write no C.
@@ -756,6 +757,10 @@ bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::s
 
     ok = ok && cove::error_count() == 0;
 
+    // Printing settles how C uses the function-like macros' names in macro calls' arguments, which the imports'
+    // judgement and the index read (spec 2.4).
+    ok = ok && cove::emit_program(program, check_only ? "" : c_dir, c_files);
+
     // Imports are judged only after a check without errors, when the warning or the index asks (warn_unused_imports).
     bool clean = ok;
     std::vector<cove::UnusedImport> unused;
@@ -779,7 +784,7 @@ bool generate_c(cove::Program &program, const cove::CcCommand &cmd, const std::s
         program.indexed = true;
     }
 
-    return done(ok && cove::emit_program(program, check_only ? "" : c_dir, c_files));
+    return done(ok);
 }
 
 /**

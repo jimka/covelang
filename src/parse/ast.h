@@ -103,6 +103,13 @@ struct Qualifier {
 /** What a question about a macro's expansion says of whether it is a null pointer constant (Expr::null_pointer). */
 enum class NullAnswer : uint8_t { NotAsked, Yes, No, CannotTell };
 
+/** How C uses a name once macros expand, as a set (spec 2.4). */
+enum MacroUse : uint8_t {
+    Called = 1,  // `(` follows it, so a function-like macro of its name expands
+    Bare = 2,    // it stays a name: no `(` follows it, or it stands in its own macro's expansion
+    Untold = 4,  // libclang's expansion of the macro call whose argument holds it does not tell whether C expands it
+};
+
 /** A possibly qualified name as written, `x` or `geo::Vec2`. */
 struct NamePath {
     std::vector<Ident> segments;
@@ -148,6 +155,18 @@ struct NamePath {
 
     /** Resolution: `sym` was found by its C symbol, an `[[export]]` name (spec 2.4 rule 4). */
     bool by_c_name = false;
+
+    /**
+     * Resolution: for a name bound to a function-like macro, the C declaration the macro hides, which the name binds
+     * where C leaves it a name (settle_expansion); null for none.
+     */
+    const CName *c_hidden = nullptr;
+
+    /**
+     * Resolution: the name stands in an expansion call's arguments (is_expansion_call), bound to a function-like macro,
+     * and printing settles what it names by how C uses it there (settle_expansion, spec 2.4).
+     */
+    bool printing_settles = false;
 
     /** Parser: the type arguments written after the name, `<int, Vec2>` (spec 8.3); empty if none. */
     std::vector<Type *> type_args;
@@ -836,6 +855,12 @@ struct Expr {
     Initializer *init = nullptr;
     Ident member;
 
+    /**
+     * Backend: for a name or member printed in an expansion call, the MacroUse set of every printing of it
+     * (settle_expansion, spec 2.4); 0 where none was asked.
+     */
+    uint8_t uses = 0;
+
     /** Type checking: the expression's semantic type; null until checked. Unknown for types from C or macros. */
     const SemType *sem = nullptr;
 
@@ -930,6 +955,12 @@ struct Expr {
     /** Type checking: for `.m` or `->m` naming a field, the field, for cove check --index; else null. */
     const Field *field = nullptr;
 
+    /**
+     * Resolution: whether the expression is in an argument of an expansion call (is_expansion_call), at any depth, as
+     * written, where C may call a member a function-like macro spells; never in type arguments, which C does not see.
+     */
+    bool in_expansion = false;
+
     /** Parser: for Member, written `?.`, a `.` that first tests each pointer level for null (spec 4.4). */
     bool null_safe = false;
 
@@ -968,6 +999,14 @@ inline const Expr *designator_head(const Expr *expr) {
     }
 
     return expr;
+}
+
+/**
+ * True for a call a function-like macro's expansion reaches: one the parser split as the preprocessor does, or a call
+ * of such a call, as `ID(f)(x)` (spec 2.4).
+ */
+inline bool is_expansion_call(const Expr &call) {
+    return call.preprocessor_split || (call.lhs->kind == ExprKind::Call && is_expansion_call(*call.lhs));
 }
 
 enum class StmtKind : uint8_t {

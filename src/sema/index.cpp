@@ -1617,7 +1617,12 @@ private:
         }
 
         for (const Expr &expr : _module->ast.all<Expr>()) {
-            if (expr.kind == ExprKind::Name) {
+            // A name printing has not settled names the macro or the declaration it hides, which the index cannot tell
+            // apart, unless the macro hides none (settle_expansion).
+            bool told = !expr.name.printing_settles || expr.name.c_hidden == nullptr ||
+                        (expr.uses & (Called | Bare)) != 0;
+
+            if (expr.kind == ExprKind::Name && told) {
                 path(expr.name, expr.sem, false);
             } else if (expr.kind == ExprKind::Member) {
                 field(expr.member, expr.field);

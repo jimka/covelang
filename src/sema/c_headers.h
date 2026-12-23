@@ -236,6 +236,17 @@ const CName *macro_at(const Program &program, const Module &module, const std::s
 const CName *replacing_macro(const Program &program, const Module &module, const Ident &name, bool called);
 
 /**
+ * The place of the `i`th leaf of an expansion call as the backend prints it, until its question is answered: `i`
+ * after a raw newline and a control byte, which no C token holds, so no text the call holds is taken for a leaf (spec
+ * 2.4).
+ */
+std::string expansion_leaf(size_t i);
+
+/** `text` with each expansion_leaf(i) spelled `names[i]`, or `alias` and `i` then `__` where `i` is `kept`. */
+std::string spelled_leaves(std::string_view text, const std::vector<std::string> &names, size_t kept = SIZE_MAX,
+                           std::string_view alias = "");
+
+/**
  * The identifiers the `##` operators of `macro` form in a call whose arguments are `pieces`, as the generated C spells
  * them (C23 6.10.5.3): per chain of `##`, the last token of its left operand joined to the first of its right one, an
  * empty argument giving the other side alone.
@@ -336,6 +347,9 @@ struct MacroAnswer {
     /** A role probe's answer (CReader::macro_roles): one role per argument. */
     std::vector<MacroRole> roles;
 
+    /** An expansions question's answer (CReader::macro_uses): each call's expansion, empty for none. */
+    std::vector<std::string> expansions;
+
     /**
      * Read with `accesses`: whether evaluating the call's expansion may do more than give its value (has_effects), a
      * volatile stand-in's read too; nullopt where C reports an error for the call.
@@ -425,6 +439,20 @@ public:
 
     /** The role of each argument of a call of `probe.callee`, written as is, in `module`'s C file (spec 2.4). */
     const std::vector<MacroRole> &macro_roles(const Module &module, const RoleProbe &probe);
+
+    /**
+     * The MacroUse set of each of `names` in `call`, a macro call as the backend prints it, in `module`'s C file (spec
+     * 2.4), where expansion_leaf(i) stands for `names[i]`: one question defines an alias of each, a function-like
+     * macro whose call expands to a marker and the call of its name, then asks for the expansion of the call with every
+     * name spelled and once per name with only its alias kept, each stringized after its arguments' prescan expands
+     * it, in the message of a `_Static_assert` that fails, after EXPANSION_TAG and the call's index, which read_answer
+     * reads; each call stands at `line`, the line of the C file that holds the call's end, so `__LINE__` expands in
+     * each as in the C file, while `__FILE__`, a string, which decides no use, stays the question's. The aliases and
+     * the marker are named by a prefix the expansion with every name spelled does not hold, else asked again with a
+     * longer one. copy_uses reads each name's copies.
+     */
+    std::vector<uint8_t> macro_uses(const Module &module, uint32_t line, const std::string &call,
+                                    const std::vector<std::string> &names);
 
     /**
      * Whether the C function `name` of type `function` can return, asked in `module`'s C file (spec 7.9): a call of it
