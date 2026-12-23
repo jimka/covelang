@@ -57,4 +57,4 @@ int supported__count(int limit) {
 - Keeping `#include` with positional visibility: it needs rules of Cove's own for where the names and macros of each header take effect, for what `import c` already gives.
 - Both spellings of `atomic`, `complex` and `bitint`: two ways to write each type, and messages that would follow only one.
 - A warning for `_Atomic`, `_Complex` and `_BitInt`: the error names the fix, as for `_Bool`, and no file keeps two styles.
-- An ordering qualifier such as `weak_atomic`: an operator keeps C's sequentially consistent order, and explicit orders belong to std's planned atomics over `stdatomic.h`.
+- An ordering qualifier such as `weak_atomic`: an operator keeps C's sequentially consistent order, and explicit orders are `std::thread`'s functions, such as `thread::load(&n, thread::ACQUIRE)`.

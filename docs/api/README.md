@@ -77,6 +77,8 @@ The guide is [std](../std/README.md).
 - [`std::text::utf8`](std/text/utf8.md)
 - [`std::text::utf8::scan`](std/text/utf8/scan.md)
 - [`std::text::utf8::scan::portable`](std/text/utf8/scan/portable.md)
+- [`std::thread`](std/thread.md)
+- [`std::thread::raw`](std/thread/raw.md)
 - [`std::time`](std/time.md)
 - [`std::types`](std/types.md)
 - [`std::types::floating`](std/types/floating.md)
