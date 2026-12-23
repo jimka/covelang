@@ -86,11 +86,3 @@
   in turn write to a separate array here. In place, clang does not combine their calls.
 - glibc picks an FMA form of `sinf`, `cosf`, `sincosf`, `sin` and `cos` at run time on a processor that has FMA, so
   glam and cglm, which call them, get FMA in the default-flag build, where std's inline code is SSE2.
-- `thread::Mutex` is glibc's mutex, a call into the C library that reads the mutex's kind before its atomic
-  compare-and-swap. Rust's `std::sync::Mutex` and Zig's `std.Io.Mutex` are futex mutexes of their own, whose
-  uncontended lock is one inlined compare-and-swap. In one thread a lock, add and unlock took 3.72 to 4.03 ns in std
-  and 3.15 to 3.21 in both (`Ratio` 0.785 to 0.849), in every build and both flag sets. With four threads Zig's took
-  9.24 to 9.53 ns against std's 12.07 to 12.85 (0.719 to 0.792), while Rust's took 27.62 to 28.99, 1.71 to 2.42 times
-  std's. std's rows match C's `pthread_mutex_lock` within the spreads, so the facade costs nothing of its own. A futex
-  mutex of std's own would be Linux-only, later work after POSIX's
-  ([the roadmap](https://github.com/jimka/covelang/blob/main/ROADMAP.md)).

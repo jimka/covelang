@@ -3,8 +3,9 @@
 [The standard library](README.md)
 
 `std::thread` is threads and their synchronization: `spawn` starts a thread that runs a `Task`, a `Mutex` locks, a
-`Condition` waits for a signal, and `load` to `fence` are atomic operations with an explicit memory order. It calls
-POSIX's `pthread.h` and C's `stdatomic.h` and passes on none of their names.
+`Condition` waits for a signal, and `load` to `fence` are atomic operations with an explicit memory order. It starts
+threads with POSIX's `pthread.h`, locks and waits with Linux's `futex` system call, and does its atomics with C's
+`stdatomic.h`, passing on none of their names.
 [The `std::thread` reference](../api/std/thread.md) gives each declaration with its cost.
 
 ```cove
@@ -82,24 +83,27 @@ thread's input in its fields and leaves its results there too.
 
 ## Mutexes
 
-A `Mutex` is a lock that one thread holds at a time.
+A `Mutex` is a lock that one thread holds at a time, in 4 bytes. `lock` is one inlined compare-and-swap when the mutex
+is free, and sleeps in the kernel while another thread holds it.
 
-- `m.init()` makes it ready where it lies. The zero value is not ready. glibc's `init` never fails, but another C
-  library may return `EAGAIN` or `ENOMEM`.
+- The zero value, `{}`, is unlocked and ready. `m.init()` makes a mutex unlocked again; it is optional and never
+  fails.
 - `m.lock()` waits for the lock and takes it. Pair it with `defer m.unlock();`, so every way out of the block releases
   it.
 - `m.try_lock()` takes the lock only if it is free, and says whether it did.
 - `m.unlock()` releases it. Only the thread that locked it unlocks it, and a thread that locks it twice deadlocks.
 - `m.destroy()` ends it once no thread uses it.
 
-Never copy or move a `Mutex` after `init`: C leaves a copy undefined. Keep it in the struct it guards, or in static
-storage, and pass a pointer. Debug builds assert the C library's answer where a misuse shows in it, such as a destroy
-of a locked mutex.
+Never copy or move a `Mutex` while a thread uses it. Keep it in the struct it guards, or in static storage, and pass a
+pointer. Debug builds assert an unlock of an unlocked mutex and a destroy of a held one.
 
 ## Condition variables
 
-A `Condition` lets threads wait, holding a `Mutex`, until another thread signals it. `init` and `destroy` work as a
-`Mutex`'s do. A wait may end without a signal, so a waiter tests its own condition in a loop:
+A `Condition` lets threads wait, holding a `Mutex`, until another thread signals it. It is 8 bytes, and a signal or
+broadcast with no waiter makes no system call. `init` works as a `Mutex`'s does. `destroy` waits until every thread
+that a signal or broadcast woke has left the condition, as glibc's does, so call it once no thread sleeps on it and
+before the condition's memory is freed, reused or goes out of scope. A wait may end without a signal, so a waiter tests
+its own condition in a loop:
 
 ```cove
 gate.lock.lock();
@@ -167,8 +171,11 @@ cflags = ["-fsanitize=thread"]
 ldflags = ["-fsanitize=thread"]
 ```
 
-It follows `std::thread`'s threads, locks and atomics, since they are pthreads' and C's. A race prints its report with
-the `.cove` lines of both accesses, and a test that raced fails at its end ([Testing](../build/testing.md#testing)).
+It follows `std::thread`'s threads, since they are pthreads', and its atomics, which are C's. A build with it gets
+glibc's mutex in place of the futex mutex, which TSan intercepts, so it also reports a lock-order inversion (a potential
+deadlock) and an unlock by a thread that does not hold the lock. A `Condition` is the same in both builds: it waits
+through the mutex's own unlock and lock. A race prints its report with the `.cove` lines of both accesses, and a test
+that raced fails at its end ([Testing](../build/testing.md#testing)).
 
 ## Threads and the rest of std
 
@@ -186,4 +193,5 @@ std's types lock nothing. The rule for sharing them across threads is one of
 - There are no thread names, stack sizes, read-write locks, `pthread_once` or thread-specific keys:
   `std::thread::raw` has their C names.
 - The atomics cover lock-free types only.
+- `Mutex` and `Condition` need Linux, whose `futex` call they sleep and wake through, and work within one process.
 - Every `cove` block on this page but `counter.cove` is a fragment.

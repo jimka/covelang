@@ -15,8 +15,8 @@
   x86-64-v3 table gives both sides AVX2 and FMA.
 - The `Rng::` rows come from a later run of their own, on 2026-12-23, with the same machine and tools, and the
   crates rand 0.10.2 and rand_core 0.10.1.
-- The `Mutex` and `spawn and join` rows come from a later run of their own, on 2026-12-23, with the same machine and
-  tools.
+- The `spawn and join` rows come from a later run of their own, on 2026-12-23, with the same machine and tools, and
+  the `Mutex` rows from another, on 2026-12-23, with the futex mutex of `plans/implemented/thread-futex.md`.
 - The `DateTime::format` and `DateTime::parse` rows come from a later run of their own, on 2026-12-23, with the same
   machine and tools, and the crate jiff 0.2.37 over jiff-core 0.1.1.
 - Cove: release profile (-O2, LTO, no asserts), and again compiled and linked at -O3 (the std -O3 columns), Ubuntu clang
@@ -456,14 +456,14 @@ default
 | os::run, /bin/true | fork, execv and waitpid (C++) | 469095.09 ±1.3% | 468720.47 ±0.9% | 477264.88 ±1.1% | 1077363.38 ±1.9% | – | 2.3 | 2.31 | 2.26 | – |
 | os::run, /bin/true | Command::status (Rust) | 472744.47 ±1.9% | 472534.03 ±1.7% | 482083.78 ±1.6% | 464062.41 ±1.3% | 459885.88 ±1.2% | 0.982 | 0.978 | 0.972 | 0.974 |
 | os::run, /bin/true | process.spawn and wait (Zig) | 477485.88 ±1.1% | 474030.94 ±1.4% | 468207.75 ±1.9% | 1104724.88 ±2.4% | – | 2.31 | 2.37 | 2.36 | – |
-| Mutex lock and unlock | pthread_mutex_lock (C) | 3.94 ±0.7% | 3.76 ±0.7% | 3.98 ±1.2% | 3.82 ±1.3% | – | 0.97 | 1.05 | 1.01 | – |
-| Mutex lock and unlock | std::mutex (C++) | 3.94 ±0.6% | 3.75 ±0.4% | 3.97 ±1.3% | 3.95 ±1.1% | – | 1 | 1.05 | 0.997 | – |
-| Mutex lock and unlock | std::sync::Mutex (Rust) | 3.93 ±1.3% | 3.76 ±1.5% | 3.93 ±0.6% | 3.15 ±0.6% | 3.16 ±2.3% | 0.802 | 0.841 | 0.809 | 0.785 |
-| Mutex lock and unlock | std.Io.Mutex (Zig) | 3.95 ±1.8% | 3.76 ±1.0% | 4.03 ±2.5% | 3.15 ±1.0% | – | 0.799 | 0.845 | 0.787 | – |
-| Mutex, 4 threads | pthread_mutex_lock (C) | 12.47 ±5.0% | 12.10 ±4.2% | 12.45 ±2.3% | 12.37 ±2.5% | – | 0.992 | 1.02 | 0.998 | – |
-| Mutex, 4 threads | std::mutex (C++) | 12.29 ±3.5% | 11.86 ±3.7% | 12.35 ±2.0% | 11.44 ±4.9% | – | 0.931 | 1.04 | 0.89 | – |
-| Mutex, 4 threads | std::sync::Mutex (Rust) | 12.54 ±3.7% | 11.97 ±1.9% | 12.38 ±3.5% | 28.72 ±4.8% | 28.85 ±5.7% | 2.29 | 2.42 | 1.71 | 2.28 |
-| Mutex, 4 threads | std.Io.Mutex (Zig) | 12.85 ±3.9% | 12.07 ±2.3% | 12.24 ±2.3% | 9.24 ±4.8% | – | 0.719 | 0.792 | 0.758 | – |
+| Mutex lock and unlock | pthread_mutex_lock (C) | 3.40 ±2.1% | 3.25 ±0.8% | 3.38 ±1.3% | 4.07 ±1.6% | – | 1.2 | 1.19 | 1.25 | – |
+| Mutex lock and unlock | std::mutex (C++) | 3.30 ±1.2% | 3.26 ±0.4% | 3.38 ±1.5% | 4.14 ±1.8% | – | 1.26 | 1.26 | 1.33 | – |
+| Mutex lock and unlock | std::sync::Mutex (Rust) | 3.21 ±1.9% | 3.27 ±2.2% | 3.31 ±0.2% | 3.19 ±1.8% | 3.38 ±1.2% | 0.996 | 0.998 | 0.998 | 1 |
+| Mutex lock and unlock | std.Io.Mutex (Zig) | 3.25 ±0.7% | 3.29 ±1.3% | 3.40 ±1.6% | 3.26 ±1.3% | – | 1 | 1 | 0.992 | – |
+| Mutex, 4 threads | pthread_mutex_lock (C) | 9.90 ±3.8% | 10.29 ±3.8% | 9.88 ±4.4% | 12.32 ±2.8% | – | 1.24 | 1.19 | 1.28 | – |
+| Mutex, 4 threads | std::mutex (C++) | 9.53 ±2.3% | 10.18 ±1.1% | 9.92 ±2.4% | 12.34 ±2.0% | – | 1.3 | 1.15 | 1.33 | – |
+| Mutex, 4 threads | std::sync::Mutex (Rust) | 9.73 ±3.4% | 10.47 ±3.4% | 9.80 ±3.3% | 28.61 ±5.9% | 30.82 ±2.6% | 2.94 | 2.64 | 3.07 | 3.1 |
+| Mutex, 4 threads | std.Io.Mutex (Zig) | 9.97 ±2.7% | 10.41 ±3.3% | 10.21 ±3.9% | 9.80 ±6.8% | – | 0.984 | 0.947 | 1.04 | – |
 | spawn and join | pthread_create and join (C) | 73125.99 ±1.6% | 71764.14 ±2.2% | 72979.80 ±0.9% | 72954.92 ±2.5% | – | 0.998 | 1.02 | 0.987 | – |
 | spawn and join | std::thread (C++) | 72325.11 ±3.3% | 75546.01 ±6.3% | 71760.42 ±2.5% | 72818.09 ±3.1% | – | 1.01 | 1.02 | 1.01 | – |
 | spawn and join | std::thread::spawn (Rust) | 71561.35 ±1.8% | 74246.34 ±3.5% | 71788.09 ±2.3% | 73294.66 ±2.3% | 75099.24 ±1.2% | 1.02 | 1.05 | 1.03 | 1.02 |
@@ -970,14 +970,14 @@ x86-64-v3
 | os::run, /bin/true | fork, execv and waitpid (C++) | 469513.97 ±1.1% | 473855.19 ±1.5% | 474174.78 ±2.6% | 1069798.75 ±1.8% | – | 2.28 | 2.24 | 2.29 | – |
 | os::run, /bin/true | Command::status (Rust) | 470703.16 ±2.0% | 474333.88 ±1.9% | 469163.00 ±1.7% | 456628.84 ±1.3% | 464717.88 ±1.4% | 0.97 | 0.976 | 0.983 | 0.991 |
 | os::run, /bin/true | process.spawn and wait (Zig) | 476496.78 ±2.7% | 472827.12 ±3.1% | 470229.66 ±1.3% | 1113408.62 ±2.8% | – | 2.34 | 2.38 | 2.37 | – |
-| Mutex lock and unlock | pthread_mutex_lock (C) | 3.77 ±1.9% | 3.98 ±1.6% | 3.75 ±0.4% | 3.94 ±2.0% | – | 1.05 | 0.993 | 1 | – |
-| Mutex lock and unlock | std::mutex (C++) | 3.76 ±0.5% | 4.00 ±1.8% | 3.80 ±1.9% | 3.97 ±0.9% | – | 1.06 | 1.01 | 1.05 | – |
-| Mutex lock and unlock | std::sync::Mutex (Rust) | 3.73 ±1.1% | 3.96 ±0.7% | 3.75 ±2.1% | 3.15 ±0.3% | 3.21 ±2.6% | 0.842 | 0.8 | 0.843 | 0.847 |
-| Mutex lock and unlock | std.Io.Mutex (Zig) | 3.72 ±0.9% | 3.98 ±1.0% | 3.76 ±0.6% | 3.16 ±0.5% | – | 0.849 | 0.804 | 0.843 | – |
-| Mutex, 4 threads | pthread_mutex_lock (C) | 12.06 ±5.5% | 12.34 ±4.7% | 12.02 ±2.8% | 12.36 ±2.4% | – | 1.03 | 1.03 | 1.02 | – |
-| Mutex, 4 threads | std::mutex (C++) | 12.07 ±1.8% | 12.78 ±2.4% | 12.23 ±2.8% | 12.69 ±5.2% | – | 1.05 | 0.855 | 0.981 | – |
-| Mutex, 4 threads | std::sync::Mutex (Rust) | 12.18 ±2.1% | 12.82 ±2.4% | 12.10 ±2.9% | 27.62 ±4.2% | 28.99 ±4.2% | 2.27 | 2.35 | 2.27 | 2.33 |
-| Mutex, 4 threads | std.Io.Mutex (Zig) | 12.19 ±4.5% | 12.45 ±2.2% | 12.38 ±4.6% | 9.53 ±2.3% | – | 0.782 | 0.726 | 0.761 | – |
+| Mutex lock and unlock | pthread_mutex_lock (C) | 3.30 ±1.4% | 3.36 ±2.6% | 3.33 ±0.9% | 4.16 ±2.3% | – | 1.26 | 1.26 | 1.26 | – |
+| Mutex lock and unlock | std::mutex (C++) | 3.24 ±1.0% | 3.36 ±2.1% | 3.41 ±3.5% | 4.07 ±1.4% | – | 1.26 | 1.34 | 1.24 | – |
+| Mutex lock and unlock | std::sync::Mutex (Rust) | 3.26 ±2.0% | 3.40 ±2.8% | 3.33 ±2.3% | 3.31 ±2.4% | 3.41 ±1.3% | 1.02 | 0.999 | 1 | 0.993 |
+| Mutex lock and unlock | std.Io.Mutex (Zig) | 3.24 ±0.5% | 3.35 ±1.8% | 3.35 ±0.8% | 3.24 ±0.6% | – | 1 | 1.02 | 0.993 | – |
+| Mutex, 4 threads | pthread_mutex_lock (C) | 9.66 ±1.3% | 9.68 ±4.9% | 10.67 ±3.8% | 12.18 ±1.9% | – | 1.26 | 1.27 | 1.2 | – |
+| Mutex, 4 threads | std::mutex (C++) | 9.54 ±2.9% | 9.38 ±0.9% | 10.36 ±1.7% | 12.65 ±2.3% | – | 1.33 | 1.16 | 1.17 | – |
+| Mutex, 4 threads | std::sync::Mutex (Rust) | 9.81 ±1.9% | 10.09 ±3.7% | 10.40 ±2.9% | 30.03 ±5.6% | 28.66 ±4.8% | 3.06 | 2.87 | 2.18 | 2.97 |
+| Mutex, 4 threads | std.Io.Mutex (Zig) | 9.91 ±2.5% | 9.95 ±3.2% | 10.78 ±2.9% | 10.03 ±7.5% | – | 1.01 | 1.01 | 0.916 | – |
 | spawn and join | pthread_create and join (C) | 77843.50 ±5.0% | 72229.86 ±1.3% | 75477.98 ±3.9% | 76984.08 ±5.8% | – | 0.989 | 0.997 | 0.987 | – |
 | spawn and join | std::thread (C++) | 76435.62 ±3.2% | 73006.39 ±2.6% | 74328.41 ±4.5% | 76857.03 ±3.1% | – | 1.01 | 1.02 | 0.99 | – |
 | spawn and join | std::thread::spawn (Rust) | 71985.26 ±2.2% | 75155.38 ±2.9% | 74689.05 ±2.0% | 73133.21 ±1.4% | 72526.95 ±5.3% | 1.02 | 1.03 | 1.02 | 1 |
