@@ -29,6 +29,10 @@ static void note_alarm([[maybe_unused]] int signal_number) {
     test::equal<int64_t>(time::SECOND / time::MILLISECOND, 1000);
 }
 
+[[test]] void forever_is_the_longest_duration() {
+    test::equal<int64_t>(time::FOREVER, INT64_MAX);
+}
+
 [[test]] void readings_never_go_back() {
     time::Instant before = time::Instant::now();
 

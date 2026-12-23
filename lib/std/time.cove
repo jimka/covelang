@@ -49,6 +49,11 @@ enum : int64_t {
     SECOND = 1000000000,      // 1,000,000,000 nanoseconds
 };
 
+/** The longest `Duration`, about 292 years: `io::poll` given it waits until a descriptor is ready. */
+enum : int64_t {
+    FOREVER = 9223372036854775807,    // INT64_MAX nanoseconds, spelled out, as INT64_MAX pastes tokens (spec 8.5)
+};
+
 enum : size_t {
     BUFFER_SIZE = 40,    // the bytes `DateTime::format` may write: at most 38 of text and a null, rounded up to 8
 };

@@ -5,7 +5,7 @@
 /**
  * Files and the standard streams over `stdio.h`, as an API of its own: `File`, C's stream, whose methods write and read
  * `Str` text; `open_file`, `temp_file`, `printf`, `write` and `write_line`; `FileWriter`, a buffered
- * `string::Writer` over a stream; and `Fd`, a descriptor. Paths are `Str`, copied for C by `to_c_path`. Every
+ * `string::Writer` over a stream; `Fd`, a descriptor; and `poll`. Paths are `Str`, copied for C by `to_c_path`. Every
  * function that can fail returns its values, then an `Error`.
  *
  * Example:
@@ -31,7 +31,7 @@
 // strings. Paths go to C through to_c_path, which copies one with a null byte into a PathBuffer. An Error (std::error)
 // is read from errno only when the C call failed. FileWriter drains its buffer with write(2) on the stream's
 // descriptor. Its functions are `inline`, all but the printfs, open_file, FileWriter's flush, _flush_and_write and
-// writer, and Fd's three loops, so their calls can be inlined (spec 7.5).
+// writer, Fd's four loops, set_nonblocking and poll, so their calls can be inlined (spec 7.5).
 import std::libc::io { FILE, stdin, stdout, stderr, EOF, size_t, fileno, flockfile, funlockfile };
 import std::libc::assert;
 import std::libc::limits { INT_MAX };
@@ -41,6 +41,11 @@ import std::libc::errno { ENAMETOOLONG, EINTR };
 import std::posix::unistd;    // read, write, close and ssize_t; io's write and Fd's close hide C's, so unistd::
 import std::string { Str, Writer, WriterFunctions };
 import std::slice { Slice };
+import std::posix::fcntl;            // fcntl, F_GETFL, F_SETFL and O_NONBLOCK, for set_nonblocking
+import std::posix::poll as cpoll;    // poll and struct pollfd; `as`, since io's poll would collide with the module
+import std::libc::stdint { int64_t };
+import std::libc::stddef { offsetof };    // for PollEntry's layout checks
+import std::time;                         // Duration and MILLISECOND, for poll's timeout
 
 // Importers get these six stdio.h names, io::Error, the type of every function's last result, with its methods,
 // io::Writer, the type FileWriter's writer() returns, and io::Str, the type of text, which read_line returns.
@@ -536,8 +541,44 @@ impl Fd {
     }
 
     /**
+     * Writes what one `write` takes, at most `size` bytes: fewer when a pipe, socket or terminal has room only for
+     * those. A write that `EINTR` interrupts is repeated. A non-blocking writer needs the count, which `write_bytes`
+     * does not give.
+     *
+     * Parameters:
+     * - `data`: the bytes.
+     * - `size`: the number of bytes at `data`; 0 makes no call.
+     *
+     * Returns:
+     * - `size_t`: the number written; 0 for `size` 0 and on failure.
+     * - `Error`: errno's `Error` when the write fails, such as `EAGAIN` on a non-blocking descriptor with no room;
+     *   else success.
+     *
+     * Cost:
+     * One `write` system call, whose cost the kernel decides; again per `EINTR`; none for `size` 0.
+     */
+    (size_t, Error) write_some(const void *data, size_t size) const {
+        if (size == 0) {
+            return 0, (Error){};
+        }
+
+        ssize_t n = unistd::write(self.raw(), data, size);
+
+        while (n < 0 && errno == EINTR) {
+            n = unistd::write(self.raw(), data, size);
+        }
+
+        if (n < 0) {
+            return 0, error::from_errno();
+        }
+
+        return (size_t)n, (Error){};
+    }
+
+    /**
      * Writes every byte, as `File::write_bytes` does: a write that takes fewer bytes is repeated with the rest, as is
-     * one that `EINTR` interrupts.
+     * one that `EINTR` interrupts. On a non-blocking descriptor, an `EAGAIN` after part of the bytes went says nothing
+     * of how many; `write_some` gives the count.
      *
      * Parameters:
      * - `data`: the bytes.
@@ -554,20 +595,119 @@ impl Fd {
         const char *bytes = data;
 
         while (size != 0) {
-            ssize_t n = unistd::write(self.raw(), bytes, size);
+            size_t n, Error e = self.write_some(bytes, size);
 
-            if (n > 0) {
-                bytes += n;
-                size -= (size_t)n;
-            } else if (n == 0) {
-                return (Error){ error::UNKNOWN, error::STD };
-            } else if (errno != EINTR) {
-                return error::from_errno();
+            if (e.failed()) {
+                return e;
             }
+
+            if (n == 0) {
+                return (Error){ error::UNKNOWN, error::STD };    // a write that took no byte and reported nothing
+            }
+
+            bytes += n;
+            size -= n;
         }
 
         return (Error){};
     }
+
+    /**
+     * Makes the descriptor non-blocking or blocking, by its `O_NONBLOCK` status flag: on a non-blocking descriptor, a
+     * read, write, accept or connect that would wait fails with `EAGAIN` instead. The other status flags, such as
+     * `O_APPEND`, are kept.
+     *
+     * Parameters:
+     * - `on`: true to make it non-blocking, false to make it blocking.
+     *
+     * Returns:
+     * - `Error`: errno's `Error` when `fcntl` fails, `EBADF` for `{}`; else success.
+     *
+     * Cost:
+     * Two `fcntl` system calls, `F_GETFL` and `F_SETFL`, whose cost the kernel decides; one when the flag is already
+     * as asked.
+     */
+    Error set_nonblocking(bool on) const {
+        int flags = fcntl::fcntl(self.raw(), F_GETFL);
+
+        if (flags < 0) {
+            return error::from_errno();
+        }
+
+        int wanted = on ? flags | O_NONBLOCK : flags & ~O_NONBLOCK;
+
+        return wanted != flags && fcntl::fcntl(self.raw(), F_SETFL, wanted) != 0 ? error::from_errno() : (Error){};
+    }
+}
+
+/**
+ * One descriptor for `poll`, laid out as C's `struct pollfd`, so `poll` passes the caller's array to the kernel as it
+ * is. The zero entry, `{}`, watches nothing. `found` need not be cleared before a call: one that succeeds writes it.
+ */
+struct PollEntry {
+    Fd fd;          // the descriptor to watch, borrowed; `{}` for none, which poll skips with `found` 0
+    short asked;    // the readiness to wait for: READABLE, WRITABLE and PRIORITY joined with `|`, or 0
+    short found;    // written by poll: the readiness asked that holds, and ERROR, HANG_UP and NOT_OPEN
+}
+
+// poll passes a PollEntry array as C's struct pollfd array.
+static_assert(sizeof(PollEntry) == sizeof(struct pollfd));
+static_assert(offsetof(PollEntry, fd) == offsetof(struct pollfd, fd));
+static_assert(offsetof(PollEntry, asked) == offsetof(struct pollfd, events));
+static_assert(offsetof(PollEntry, found) == offsetof(struct pollfd, revents));
+
+/** The readiness a `PollEntry` asks for and finds, with the values of C's `POLL` flags. Join them with `|`. */
+enum : short {
+    READABLE = POLLIN,      // data to read, a connection to accept, or the end of the stream
+    WRITABLE = POLLOUT,     // a write would not wait; on a socket, a non-blocking connect has finished
+    PRIORITY = POLLPRI,     // urgent data, such as TCP's out-of-band byte
+    ERROR = POLLERR,        // found only, whether asked or not: an error is pending, such as a refused connection
+    HANG_UP = POLLHUP,      // found only, whether asked or not: the peer closed, or a pipe's writers are gone
+    NOT_OPEN = POLLNVAL,    // found only, whether asked or not: `fd` is not an open descriptor
+};
+
+/**
+ * Waits until at least one entry's descriptor is ready as asked, or has an error, a hang-up or is not open, or until
+ * the timeout passes, as C's `poll` does over the caller's array. It does not wait again after a signal handler ran,
+ * so a program with a handler that sets a flag sees the flag.
+ *
+ * Parameters:
+ * - `entries`: the caller's array, into which it writes each `found`; empty waits only for the timeout. While the
+ *   call waits, each `fd` holds C's descriptor, one less, and `poll` restores it before it returns, on every path.
+ * - `timeout`: the longest wait, rounded up to whole milliseconds; zero or less returns at once; `time::FOREVER`
+ *   waits until an entry is ready.
+ *
+ * Returns:
+ * - `size_t`: the number of entries whose `found` is not 0; 0 when the timeout passed and on failure.
+ * - `Error`: `EINTR` in `error::ERRNO` when a signal handler ran before any entry was ready, `EINVAL` for more entries
+ *   than the process may open, `ENOMEM`; else success.
+ *
+ * Cost:
+ * One `poll` system call, O(n) in the kernel, which waits; two passes over the entries, an add each; one more `poll`
+ * per 24.8 days of a longer timeout.
+ */
+(size_t, Error) poll(Slice<PollEntry> entries, time::Duration timeout) {
+    for (size_t i = 0; i < entries.len; i++) {
+        entries.data[i].fd._plus_one -= 1;    // C's descriptor, in place: {} becomes -1, which poll skips
+    }
+
+    // Whole milliseconds, rounded up, so the wait is never shorter than asked.
+    int64_t left = timeout <= 0 ? 0 : timeout / time::MILLISECOND + (timeout % time::MILLISECOND != 0 ? 1 : 0);
+    int n = 0;
+
+    do {    // poll takes at most INT_MAX ms, 24.8 days; a longer timeout waits again for the rest
+        int chunk = left > INT_MAX ? INT_MAX : (int)left;
+        n = cpoll::poll((struct pollfd *)entries.data, entries.len, chunk);
+        left -= chunk;
+    } while (n == 0 && left > 0);
+
+    Error failed = n < 0 ? error::from_errno() : (Error){};
+
+    for (size_t i = 0; i < entries.len; i++) {
+        entries.data[i].fd._plus_one += 1;
+    }
+
+    return n < 0 ? 0 : (size_t)n, failed;
 }
 
 /**

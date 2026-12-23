@@ -12,7 +12,10 @@ import std::libc::errno;
 import std::libc::io as cio;
 import std::libc::string as cstring;
 import std::posix::unistd;
+import std::posix::signal;    // signal, SIGALRM and sig_atomic_t, for the poll a signal interrupts
+import std::time;
 import std::string { Str, String, Writer };
+import std::slice { Slice };
 import std::fmt;
 import std::test;
 import c "fcntl.h";
@@ -698,4 +701,177 @@ static long reached(io::File *file) {
     size_t n, io::Error e = (io::Fd){}.read_some(buffer, sizeof buffer);
     test::equal<size_t>(n, 0);
     test::check(e.is(EBADF, error::ERRNO));
+}
+
+/**
+ * A pipe, from both ends; the test stops if it cannot be made. The caller closes both.
+ *
+ * Returns:
+ * - `io::Fd`: the read end.
+ * - `io::Fd`: the write end.
+ */
+static (io::Fd, io::Fd) a_pipe() {
+    int ends[2];
+    test::require(unistd::pipe(ends) == 0);
+
+    return io::Fd::from_raw(ends[0]), io::Fd::from_raw(ends[1]);
+}
+
+[[test]] void poll_skips_zero_entries_and_times_out() {
+    io::PollEntry entries[2] = {};
+    time::Instant start = time::Instant::now();
+    size_t n, io::Error e = io::poll(entries, 20 * time::MILLISECOND);
+    time::Duration waited = start.elapsed();
+
+    test::succeeded(e);
+    test::equal<size_t>(n, 0);
+    test::check(waited >= 20 * time::MILLISECOND);
+    test::equal<short>(entries[0].found, 0);
+    test::equal<short>(entries[1].found, 0);
+    test::equal<int>(entries[0].fd.raw(), -1);
+    test::equal<int>(entries[1].fd.raw(), -1);
+}
+
+[[test]] void poll_of_zero_or_less_returns_at_once() {
+    // No upper bound on the time: a timeout taken as "forever" would hang until the runner's timeout and fail.
+    io::PollEntry entries[1] = {};
+    size_t n, io::Error e = io::poll(entries, 0);
+    test::succeeded(e);
+    test::equal<size_t>(n, 0);
+
+    size_t negative, io::Error negative_e = io::poll(entries, -5 * time::SECOND);
+    test::succeeded(negative_e);
+    test::equal<size_t>(negative, 0);
+}
+
+[[test]] void poll_rounds_a_timeout_up_to_a_millisecond() {
+    io::PollEntry entries[1] = {};
+    time::Instant start = time::Instant::now();
+    size_t n, io::Error e = io::poll(entries, 1);    // 1 ns, which waits 1 ms
+    time::Duration waited = start.elapsed();
+
+    test::succeeded(e);
+    test::equal<size_t>(n, 0);
+    test::check(waited >= time::MILLISECOND);
+}
+
+[[test]] void poll_of_an_empty_array_waits_for_the_timeout() {
+    time::Instant start = time::Instant::now();
+    size_t n, io::Error e = io::poll((Slice<io::PollEntry>){}, 5 * time::MILLISECOND);
+    time::Duration waited = start.elapsed();
+
+    test::succeeded(e);
+    test::equal<size_t>(n, 0);
+    test::check(waited >= 5 * time::MILLISECOND);
+}
+
+[[test]] void poll_finds_a_pipe_readable_once_written() {
+    io::Fd reader, io::Fd writer = a_pipe();
+    defer (void)reader.close();    // a descriptor only read from loses nothing at close
+    defer (void)writer.close();    // its write reported its own failure
+    io::PollEntry entries[2] = { { .fd = reader, .asked = io::READABLE }, { .fd = writer, .asked = io::WRITABLE } };
+
+    size_t n, io::Error e = io::poll(entries, 0);
+    test::succeeded(e);
+    test::equal<size_t>(n, 1);
+    test::equal<short>(entries[0].found, 0);
+    test::equal<short>(entries[1].found, io::WRITABLE);
+    test::equal<int>(entries[0].fd.raw(), reader.raw());
+    test::equal<int>(entries[1].fd.raw(), writer.raw());
+
+    test::succeeded(writer.write_bytes("x", 1));
+    size_t both, io::Error both_e = io::poll(entries, time::FOREVER);
+    test::succeeded(both_e);
+    test::equal<size_t>(both, 2);
+    test::equal<short>(entries[0].found, io::READABLE);
+    test::equal<short>(entries[1].found, io::WRITABLE);
+    test::equal<int>(entries[0].fd.raw(), reader.raw());
+    test::equal<int>(entries[1].fd.raw(), writer.raw());
+}
+
+[[test]] void poll_reports_hang_up_and_not_open() {
+    io::Fd reader, io::Fd writer = a_pipe();
+    defer (void)reader.close();    // a descriptor only read from loses nothing at close
+    test::succeeded(writer.close());
+
+    // The closed write end's number, with no call that opens a descriptor in between: no descriptor holds it.
+    io::PollEntry entries[2] = { { .fd = reader, .asked = io::READABLE }, { .fd = writer, .asked = io::READABLE } };
+    size_t n, io::Error e = io::poll(entries, 0);
+    test::succeeded(e);
+    test::equal<size_t>(n, 2);
+    test::check((entries[0].found & io::HANG_UP) != 0);
+    test::equal<short>(entries[1].found, io::NOT_OPEN);
+}
+
+/** Set by `note_alarm` when `SIGALRM` arrives. */
+static volatile sig_atomic_t alarmed;
+
+/** The `SIGALRM` handler of `poll_after_a_signal_handler_is_eintr`: notes that the signal arrived. */
+static void note_alarm([[maybe_unused]] int signal_number) {
+    alarmed = 1;
+}
+
+[[test]] void poll_after_a_signal_handler_is_eintr() {
+    alarmed = 0;
+    void (*previous)(int) = signal(SIGALRM, note_alarm);
+    unsigned int left = unistd::alarm(1);    // the runner's own alarm, given back below
+    io::PollEntry entries[1] = {};
+
+    // 5 s: the alarm ends the wait after 1 s; a poll that waited again would end only at the timeout and fail.
+    time::Instant start = time::Instant::now();
+    size_t n, io::Error e = io::poll(entries, 5 * time::SECOND);
+    time::Duration waited = start.elapsed();
+
+    (void)signal(SIGALRM, previous);    // the handler it replaced, whatever it was
+    (void)unistd::alarm(left);          // no alarm of ours is left: it went off during the wait
+
+    test::equal<int>(alarmed, 1);
+    test::equal<size_t>(n, 0);
+    test::check(e.is(EINTR, error::ERRNO));
+    test::check(waited < 5 * time::SECOND);
+    test::equal<int>(entries[0].fd.raw(), -1);    // restored on the failure path too
+}
+
+[[test]] void set_nonblocking_makes_an_empty_read_eagain() {
+    io::Fd reader, io::Fd writer = a_pipe();
+    defer (void)reader.close();    // a descriptor only read from loses nothing at close
+    defer (void)writer.close();    // it wrote nothing
+
+    test::succeeded(reader.set_nonblocking(true));
+    test::check((fcntl(reader.raw(), F_GETFL) & O_NONBLOCK) != 0);
+    char buffer[4];
+    size_t n, io::Error e = reader.read_some(buffer, sizeof buffer);
+    test::equal<size_t>(n, 0);
+    test::check(e.is(EAGAIN, error::ERRNO));
+
+    test::succeeded(reader.set_nonblocking(true));    // already as asked
+    test::succeeded(reader.set_nonblocking(false));
+    test::check((fcntl(reader.raw(), F_GETFL) & O_NONBLOCK) == 0);
+}
+
+[[test]] void set_nonblocking_on_no_descriptor_is_ebadf() {
+    test::check((io::Fd){}.set_nonblocking(true).is(EBADF, error::ERRNO));
+}
+
+/** 128 KiB to write: more than a pipe holds, 64 KiB on Linux. */
+static char block[128 * 1024];
+
+[[test]] void write_some_writes_what_fits() {
+    io::Fd reader, io::Fd writer = a_pipe();
+    defer (void)reader.close();    // a descriptor only read from loses nothing at close
+    defer (void)writer.close();    // its writes reported their own failures
+    test::succeeded(writer.set_nonblocking(true));
+
+    size_t n, io::Error e = writer.write_some(block, sizeof block);
+    test::succeeded(e);
+    test::check(n > 0 && n < sizeof block);
+
+    size_t full, io::Error full_e = writer.write_some(block, 1);
+    test::equal<size_t>(full, 0);
+    test::check(full_e.is(EAGAIN, error::ERRNO));
+    test::check(writer.write_bytes(block, 1).is(EAGAIN, error::ERRNO));
+
+    size_t none, io::Error none_e = writer.write_some(block, 0);
+    test::succeeded(none_e);
+    test::equal<size_t>(none, 0);
 }

@@ -7,6 +7,8 @@
 // port; the IPv6 test adapts to a machine without `::1`, such as a default Docker container; and the only host name
 // resolved is `localhost`, which the C library answers from /etc/hosts, natively and under QEMU, with no network.
 import std::net { Str };
+import std::io;      // poll and PollEntry, to wait for sockets
+import std::time;    // the units of poll's timeout
 import std::error;
 import std::types { size_t, uint16_t };
 import std::slice { Slice };
@@ -14,8 +16,9 @@ import std::libc::errno;
 import std::libc::string as cstring;
 import std::test;
 import std::posix::socket;    // socket, bind and the AF_ names, for a socket the test makes itself
-import c "fcntl.h";           // fcntl, F_GETFD and FD_CLOEXEC
-import c "poll.h";            // poll, to wait for a peer's reset
+import std::posix::signal;    // sigaction and SIGALRM, for the connect a signal interrupts
+import std::posix::unistd;    // alarm
+import c "fcntl.h";           // fcntl, F_GETFD, FD_CLOEXEC, F_GETFL and O_NONBLOCK
 
 /**
  * The address a text names; the test stops if it does not parse.
@@ -342,10 +345,17 @@ static bool closes_on_exec(net::Fd fd) {
     test::succeeded(server.close());
 
     // The first write reaches a peer that is gone, which answers with a reset. poll waits for it, as the time it takes
-    // varies (WSL's mirrored loopback takes hundreds of writes' time); then the next write fails.
+    // varies (WSL's mirrored loopback takes hundreds of writes' time); then the next writes fail.
     test::succeeded(client.write_bytes("x", 1));
-    struct pollfd reset = { .fd = client.raw() };    // no events asked: POLLERR and POLLHUP are always reported
-    test::require(poll(&reset, 1, 10000) == 1);      // 10 s: far longer than a reset takes on any loopback
+    io::PollEntry reset[1] = { { .fd = client.fd } };    // nothing asked: ERROR and HANG_UP are always found
+    size_t ready, net::Error poll_e = io::poll(reset, 10 * time::SECOND);    // far longer than a reset takes anywhere
+    test::succeeded(poll_e);
+    test::require(ready == 1);
+    test::check((reset[0].found & (io::ERROR | io::HANG_UP)) != 0);
+
+    size_t n, net::Error some_e = client.write_some("x", 1);
+    test::equal<size_t>(n, 0);
+    test::check(some_e.is(EPIPE, error::ERRNO) || some_e.is(ECONNRESET, error::ERRNO));
     net::Error e = client.write_bytes("x", 1);
     test::check(e.is(EPIPE, error::ERRNO) || e.is(ECONNRESET, error::ERRNO));
 }
@@ -459,4 +469,242 @@ static bool closes_on_exec(net::Fd fd) {
     test::succeeded(server.close());
     test::succeeded(a.close());
     test::succeeded(b.close());
+}
+
+/**
+ * Whether a descriptor is non-blocking.
+ *
+ * Parameters:
+ * - `fd`: the descriptor.
+ *
+ * Returns:
+ * - `bool`: true when `O_NONBLOCK` is set.
+ */
+static bool is_nonblocking(net::Fd fd) {
+    return (fcntl(fd.raw(), F_GETFL) & O_NONBLOCK) != 0;
+}
+
+/**
+ * Waits at most 10 s, far longer than loopback takes, until a descriptor is ready as asked; the test stops if it is
+ * not.
+ *
+ * Parameters:
+ * - `fd`: the descriptor.
+ * - `asked`: the readiness to wait for.
+ *
+ * Returns:
+ * - `short`: the readiness found.
+ */
+static short wait_until(net::Fd fd, short asked) {
+    io::PollEntry entries[1] = { { .fd = fd, .asked = asked } };
+    size_t n, net::Error e = io::poll(entries, 10 * time::SECOND);
+    test::succeeded(e);
+    test::require(n == 1);
+
+    return entries[0].found;
+}
+
+[[test]] void a_nonblocking_connect_finishes_once_writable() {
+    net::TcpListener listener = loopback_listener();
+    defer (void)listener.close();    // a listener only accepted from loses nothing at close
+    net::Address local, net::Error e = listener.local_address();
+    test::succeeded(e);
+
+    net::TcpStream client, net::Error connected = net::TcpStream::connect(local, .nonblocking = true);
+    test::succeeded(connected);
+    defer (void)client.close();    // its writes reported their own failures
+    test::check((wait_until(client.fd, io::WRITABLE) & io::WRITABLE) != 0);
+    test::succeeded(client.finish_connect());
+
+    net::TcpStream server, _, net::Error accepted = listener.accept();
+    test::succeeded(accepted);
+    defer (void)server.close();    // it wrote nothing
+    test::succeeded(client.write_bytes("ping", 4));
+    char buffer[8];
+    size_t n, net::Error read_e = server.read_bytes(buffer, 4);
+    test::succeeded(read_e);
+    test::equal_text((Str){ buffer, n }, "ping");
+
+    size_t none, net::Error none_e = client.read_some(buffer, sizeof buffer);
+    test::equal<size_t>(none, 0);
+    test::check(none_e.is(EAGAIN, error::ERRNO));
+}
+
+[[test]] void a_refused_nonblocking_connect_reports_at_finish() {
+    // A TCP socket bound but not listening keeps the port taken, so no other run can listen on it.
+    int fd = socket::socket(AF_INET, SOCK_STREAM, 0);
+    test::require(fd >= 0);
+    net::Fd bound = net::Fd::from_raw(fd);
+    defer (void)bound.close();    // a socket that never connected loses nothing at close
+    net::Address any = address_of("127.0.0.1:0");
+    const struct sockaddr *raw, socklen_t size = any.raw();
+    test::require(socket::bind(fd, raw, size) == 0);
+    net::Address local = {};
+    socklen_t local_size = sizeof(local);
+    test::require(socket::getsockname(fd, (struct sockaddr *)&local, &local_size) == 0);
+
+    net::TcpStream s, net::Error e = net::TcpStream::connect(local, .nonblocking = true);
+
+    // Either outcome is the kernel's: the refusal at once, or a handshake started whose refusal finish_connect reads.
+    if (e.failed()) {
+        test::check(e.is(ECONNREFUSED, error::ERRNO));
+        test::equal<int>(s.raw(), -1);
+
+        return;
+    }
+
+    defer (void)s.close();    // a stream that never connected loses nothing at close
+    test::check((wait_until(s.fd, io::WRITABLE) & io::WRITABLE) != 0);
+    test::check(s.finish_connect().is(ECONNREFUSED, error::ERRNO));
+}
+
+[[test]] void finish_connect_on_an_unconnected_socket_is_enotconn() {
+    int fd = socket::socket(AF_INET, SOCK_STREAM, 0);
+    test::require(fd >= 0);
+    net::TcpStream s = { .fd = net::Fd::from_raw(fd) };
+    defer (void)s.close();    // a socket that never connected loses nothing at close
+
+    test::check(s.finish_connect().is(ENOTCONN, error::ERRNO));
+    test::check((net::TcpStream){}.finish_connect().is(EBADF, error::ERRNO));
+}
+
+[[test]] void accept_can_make_a_nonblocking_stream() {
+    net::TcpListener listener = loopback_listener();
+    defer (void)listener.close();    // a listener only accepted from loses nothing at close
+    net::Address local, net::Error e = listener.local_address();
+    test::succeeded(e);
+
+    net::TcpStream first, net::Error first_e = net::TcpStream::connect(local);
+    test::succeeded(first_e);
+    defer (void)first.close();    // it wrote nothing
+    net::TcpStream nonblocking, _, net::Error accepted = listener.accept(.nonblocking = true);
+    test::succeeded(accepted);
+    defer (void)nonblocking.close();    // it wrote nothing
+    char buffer[4];
+    size_t n, net::Error read_e = nonblocking.read_some(buffer, sizeof buffer);
+    test::equal<size_t>(n, 0);
+    test::check(read_e.is(EAGAIN, error::ERRNO));
+    test::check(closes_on_exec(nonblocking.fd));
+
+    net::TcpStream second, net::Error second_e = net::TcpStream::connect(local);
+    test::succeeded(second_e);
+    defer (void)second.close();    // it wrote nothing
+    net::TcpStream blocking, _, net::Error blocking_e = listener.accept();
+    test::succeeded(blocking_e);
+    defer (void)blocking.close();    // it wrote nothing
+    test::check(!is_nonblocking(blocking.fd));
+}
+
+[[test]] void a_nonblocking_listener_accept_is_eagain() {
+    net::TcpListener listener = loopback_listener();
+    defer (void)listener.close();    // a listener only accepted from loses nothing at close
+    test::succeeded(listener.set_nonblocking(true));
+
+    net::TcpStream s, _, net::Error e = listener.accept();
+    test::check(e.is(EAGAIN, error::ERRNO));
+    test::equal<int>(s.raw(), -1);
+}
+
+[[test]] void poll_finds_a_listener_readable_with_a_connection_waiting() {
+    net::TcpListener listener = loopback_listener();
+    defer (void)listener.close();    // a listener only accepted from loses nothing at close
+    io::PollEntry entries[1] = { { .fd = listener.fd, .asked = io::READABLE } };
+    size_t none, net::Error none_e = io::poll(entries, 0);
+    test::succeeded(none_e);
+    test::equal<size_t>(none, 0);
+
+    net::Address local, net::Error e = listener.local_address();
+    test::succeeded(e);
+    net::TcpStream client, net::Error connected = net::TcpStream::connect(local);
+    test::succeeded(connected);
+    defer (void)client.close();    // it wrote nothing
+    test::check((wait_until(listener.fd, io::READABLE) & io::READABLE) != 0);
+    net::TcpStream server, _, net::Error accepted = listener.accept();
+    test::succeeded(accepted);
+    test::succeeded(server.close());
+}
+
+[[test]] void a_nonblocking_udp_receive_is_eagain_until_a_datagram() {
+    net::UdpSocket u = loopback_udp();
+    defer (void)u.close();    // it only received
+    net::UdpSocket sender = loopback_udp();
+    defer (void)sender.close();    // its send reported its own failure
+    test::succeeded(u.set_nonblocking(true));
+    char buffer[16];
+    _, _, net::Error empty = u.receive_from(buffer, sizeof buffer);
+    test::check(empty.is(EAGAIN, error::ERRNO));
+
+    net::Address to, net::Error e = u.local_address();
+    test::succeeded(e);
+    test::succeeded(sender.send_to("hello", 5, to));
+    test::check((wait_until(u.fd, io::READABLE) & io::READABLE) != 0);
+    size_t n, _, net::Error received = u.receive_from(buffer, sizeof buffer);
+    test::succeeded(received);
+    test::equal_text((Str){ buffer, n }, "hello");
+}
+
+[[test]] void a_stream_write_some_sends_what_it_can() {
+    net::TcpListener listener = loopback_listener();
+    defer (void)listener.close();    // a listener only accepted from loses nothing at close
+    net::TcpStream client, net::TcpStream server = connect_to(listener);
+    defer (void)client.close();    // its write reported its own failure
+    defer (void)server.close();    // it wrote nothing
+
+    size_t n, net::Error e = client.write_some("ping", 4);
+    test::succeeded(e);
+    test::equal<size_t>(n, 4);
+    char buffer[8];
+    size_t got, net::Error read_e = server.read_bytes(buffer, 4);
+    test::succeeded(read_e);
+    test::equal_text((Str){ buffer, got }, "ping");
+}
+
+/** The listener whose one queued connection `accept_one` takes. */
+static int full_listener;
+
+/** The connection `accept_one` accepted; -1 before it ran, or when its accept failed. */
+static volatile sig_atomic_t accepted;
+
+/** The `SIGALRM` handler of `an_interrupted_blocking_connect_finishes_its_handshake`: frees the listener's queue. */
+static void accept_one([[maybe_unused]] int signal_number) {
+    accepted = socket::accept(full_listener, nullptr, nullptr);
+}
+
+[[test]] void an_interrupted_blocking_connect_finishes_its_handshake() {
+    // A listener with a backlog of 0 queues one connection, and Linux drops the next one's SYN while the queue is
+    // full, so the second connect is still waiting when the alarm's handler interrupts it and frees the queue. The
+    // client sends its SYN again within 3 s, and connect must wait for that handshake rather than give up.
+    full_listener = socket::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    test::require(full_listener >= 0);
+    net::Fd listener = net::Fd::from_raw(full_listener);
+    defer (void)listener.close();    // a listener only accepted from loses nothing at close
+    net::Address any = address_of("127.0.0.1:0");
+    const struct sockaddr *raw, socklen_t size = any.raw();
+    test::require(socket::bind(full_listener, raw, size) == 0 && socket::listen(full_listener, 0) == 0);
+    net::Address local = {};
+    socklen_t local_size = sizeof(local);
+    test::require(socket::getsockname(full_listener, (struct sockaddr *)&local, &local_size) == 0);
+    net::TcpStream first, net::Error first_e = net::TcpStream::connect(local);
+    test::succeeded(first_e);
+    defer (void)first.close();    // it wrote nothing
+    // The first connect returns at the SYN-ACK, which can come before the listener has queued the connection;
+    // a readable listener has, so the queue is full when the second SYN arrives.
+    test::require((wait_until(listener, io::READABLE) & io::READABLE) != 0);
+
+    accepted = -1;
+    struct sigaction action = {};
+    struct sigaction previous = {};
+    action.sa_handler = accept_one;    // no SA_RESTART, so the signal ends connect's wait with EINTR
+    test::require(sigaction(SIGALRM, &action, &previous) == 0);
+    unsigned int left = alarm(1);    // the runner's own alarm, given back below
+    net::TcpStream second, net::Error e = net::TcpStream::connect(local);
+    (void)sigaction(SIGALRM, &previous, nullptr);    // the handler it replaced, whatever it was
+    (void)alarm(left);                               // no alarm of ours is left: connect waited past it
+
+    int taken = accepted;
+    defer (void)net::Fd::from_raw(taken).close();    // the queued connection, or -1, which fails harmlessly
+    defer (void)second.close();                      // it wrote nothing
+    test::check(taken >= 0);
+    test::succeeded(e);
+    test::check(second.raw() >= 0);
 }

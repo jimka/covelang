@@ -2183,6 +2183,11 @@ checkHovers('posixnethover', ['import std::posix::socket;', 'import std::posix::
     '    return fd + found.ai_family + INET_ADDRSTRLEN + MSG_NOSIGNAL;', '}', ''],
     ['htons', 'inet_pton', 'getaddrinfo', 'AF_INET', 'SOCK_CLOEXEC', 'MSG_NOSIGNAL', 'INET_ADDRSTRLEN',
     'struct sockaddr_in', 'struct sockaddr_in.sin_port', 'struct addrinfo', 'struct addrinfo.ai_family']);
+// `poll` is no key: the import line names the module first, which hover would show.
+checkHovers('posixpollhover', ['import std::posix::poll;', '', 'int main() {',
+    '    struct pollfd entry = { .fd = 0, .events = POLLIN };', '    nfds_t count = 1;', '',
+    '    return poll::poll(&entry, count, 0) + entry.revents;', '}', ''],
+    ['nfds_t', 'POLLIN', 'struct pollfd', 'struct pollfd.revents']);
 // Every enumerator of std has a value Cove computes.
 assert.deepStrictEqual([...all.values.values()].flat().filter(v => v.value === '-'), []);
 // Every keyword and every key of a word line has its text, whose last paragraph is its See: line, and each spec page
