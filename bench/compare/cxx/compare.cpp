@@ -11,11 +11,13 @@
 #include <bit>
 #include <bitset>
 #include <charconv>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <functional>
 #include <iterator>
@@ -933,6 +935,23 @@ extern "C" void cxx_parse_int(Inputs *in, size_t n) {
 /** parse of the doubles' texts; the last value's bits. */
 extern "C" void cxx_parse_double(Inputs *in, size_t n) {
     in->result = std::bit_cast<uint64_t>(parse<double>(in, n, in->double_texts, in->double_lengths));
+}
+
+/** std::format_to_n of times[i % number_count] as a sys_time in nanoseconds, `{:%FT%TZ}`, into a stack buffer. */
+extern "C" void cxx_format_rfc3339(Inputs *in, size_t n) {
+    char text[TIME_TEXT_STRIDE];
+    size_t len = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        std::chrono::sys_time<std::chrono::nanoseconds> t{std::chrono::nanoseconds{in->times[i % in->number_count]}};
+        len = static_cast<size_t>(std::format_to_n(text, TIME_TEXT_STRIDE - 1, "{:%FT%TZ}", t).out - text);
+        text[len] = '\0';
+        keep(text);
+        keep(&len);
+    }
+
+    std::memcpy(in->out, text, len);
+    in->out_len = len;
 }
 
 /** std::hash<std::string_view> of in->byte_count bytes, n times; the last hash. */

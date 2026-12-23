@@ -19,6 +19,7 @@ enum {
     ORDERED_RANGE = 16,        // the entries an ordered map's range work reads from each key it starts at
     RANDOM_SEED = 42,          // the seed every random work's generator starts from, once per call
     RANDOM_BOUND = 1000,       // the bound of the random below work: a small bound, as dice and indexes have
+    TIME_TEXT_STRIDE = 40,     // room for a time's RFC 3339 text and a null byte: time::BUFFER_SIZE
 };
 
 /** A heap work's record of 32 bytes, ordered by key alone. */
@@ -50,6 +51,9 @@ typedef struct Inputs {
     const char *double_texts;         // parse: format_double's text of doubles[i], likewise
     const size_t *double_lengths;
     size_t text_stride;
+    const int64_t *times;             // time: number_count Times, nanoseconds from 1970 to 2100, each nanosecond odd
+    const char *time_texts;           // time: times[i]'s UTC RFC 3339 text, null-terminated, at i * TIME_TEXT_STRIDE
+    const size_t *time_lengths;
     const char *const *keys;          // map: 2 * key_count keys, the identifiers or the medium keys; the first
                                       // key_count are in the maps
     const size_t *key_lengths;
@@ -192,6 +196,7 @@ void cxx_random_bits(Inputs *in, size_t n);
 void cxx_random_below(Inputs *in, size_t n);
 void cxx_random_fraction(Inputs *in, size_t n);
 void cxx_random_shuffle(Inputs *in, size_t n);
+void cxx_format_rfc3339(Inputs *in, size_t n);
 void rust_sort(Inputs *in, size_t n);
 void rust_sort_by(Inputs *in, size_t n);
 void rust_stable_sort(Inputs *in, size_t n);
@@ -264,6 +269,8 @@ void rust_random_below(Inputs *in, size_t n);
 void rust_random_fraction(Inputs *in, size_t n);
 void rust_random_shuffle(Inputs *in, size_t n);
 void rust_random_fill(Inputs *in, size_t n);
+void rust_format_rfc3339(Inputs *in, size_t n);
+void rust_parse_rfc3339(Inputs *in, size_t n);
 void zig_sort(Inputs *in, size_t n);
 void zig_sort_by(Inputs *in, size_t n);
 void zig_stable_sort(Inputs *in, size_t n);

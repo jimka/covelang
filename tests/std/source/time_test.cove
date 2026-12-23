@@ -2,11 +2,14 @@
 // See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// std::time's API (docs/std/time.md): Duration's units, Instant and sleep.
+// std::time's API (docs/std/time.md): Duration's units, Instant and sleep; Time, DateTime and RFC 3339 text.
 import std::time;
-import std::libc::time as libc_time;    // timespec_get and TIME_UTC; `as`, since std::time binds `time`
+import std::libc::time as libc_time;    // timespec_get, gmtime_r, timegm, tzset; `as`, since std::time binds `time`
+import std::libc::stdlib;               // setenv
 import std::posix::unistd;              // alarm
 import std::posix::signal;              // signal, SIGALRM and sig_atomic_t
+import std::string { Str };
+import std::error { INVALID_TIME, OUT_OF_RANGE, STD };
 import std::types;
 import std::test;
 
@@ -92,4 +95,298 @@ static void note_alarm([[maybe_unused]] int signal_number) {
 
     test::equal<int>(alarmed, 1);
     test::check(slept >= 1100 * time::MILLISECOND);
+}
+
+/** The `Time` `ns` nanoseconds from 1970-01-01T00:00:00Z. */
+static time::Time at(int64_t ns) {
+    return time::Time::from_unix(ns);
+}
+
+/** Checks that two `DateTime`s have the same fields, printing both when they differ. */
+static void same_fields(time::DateTime got, time::DateTime expected) {
+    bool same = got.year == expected.year && got.month == expected.month && got.day == expected.day
+        && got.hour == expected.hour && got.minute == expected.minute && got.second == expected.second
+        && got.nanosecond == expected.nanosecond && got.offset == expected.offset;
+
+    test::checkf(same, "got %d-%d-%d %d:%d:%d.%09d at %d, expected %d-%d-%d %d:%d:%d.%09d at %d", got.year, got.month,
+                 got.day, got.hour, got.minute, got.second, got.nanosecond, got.offset, expected.year, expected.month,
+                 expected.day, expected.hour, expected.minute, expected.second, expected.nanosecond, expected.offset);
+}
+
+/** Whether an error is the std code `code`, or success for 0. */
+static bool has_code(time::Error e, int32_t code) {
+    return code == 0 ? !e.failed() : e.is(code, STD);
+}
+
+/** A `Time`, an offset, the fields `DateTime::from` must give for them, and their ISO weekday. */
+struct FieldsRow {
+    int64_t unix;
+    int32_t offset;
+    time::DateTime fields;
+    int32_t weekday;
+}
+
+static const FieldsRow FIELDS_ROWS[] = {
+    { 0, 0, { 1970, 1, 1, 0, 0, 0, 0, 0 }, 4 },    // a Thursday
+    { -1, 0, { 1969, 12, 31, 23, 59, 59, 999999999, 0 }, 3 },
+    { 1798020000123000000, 3600, { 2026, 12, 23, 11, 0, 0, 123000000, 3600 }, 3 },    // a Wednesday
+    { 1798020000123000000, -2670, { 2026, 12, 23, 9, 15, 30, 123000000, -2670 }, 3 },
+    { INT64_MIN, 0, { 1677, 9, 21, 0, 12, 43, 145224192, 0 }, 2 },
+    { INT64_MAX, 0, { 2262, 4, 11, 23, 47, 16, 854775807, 0 }, 5 },
+    { INT64_MAX, 86399, { 2262, 4, 12, 23, 47, 15, 854775807, 86399 }, 6 },
+};
+
+[[test]] void calendar_fields_of_times() {
+    for (size_t i = 0; i < sizeof(FIELDS_ROWS) / sizeof(FIELDS_ROWS[0]); i++) {
+        const FieldsRow *row = &FIELDS_ROWS[i];
+        time::DateTime d = time::DateTime::from(at(row.unix), row.offset);
+
+        same_fields(d, row.fields);
+        test::checkf(d.weekday() == row.weekday, "row %zu: weekday %d, expected %d", i, d.weekday(), row.weekday);
+    }
+}
+
+[[test]] void offset_defaults_to_utc() {
+    same_fields(time::DateTime::from(at(-1)), (time::DateTime){ 1969, 12, 31, 23, 59, 59, 999999999, 0 });
+}
+
+[[test]] void conversions_match_gmtime_on_every_day() {
+    // -106,751 and 106,750: the first and last whole days of a Time's span, 1677-09-22 and 2262-04-10. Each day takes
+    // a second of its own (7,919 is prime, so the seconds of the day spread) and a nanosecond of its own.
+    for (int64_t k = -106751; k <= 106750; k++) {
+        int64_t second = k * 86400 + (k * 7919 % 86400 + 86400) % 86400;
+        int32_t nanosecond = (int32_t)((k % 1000 + 1000) % 1000 * 1000003);
+        time::Time t = at(second * time::SECOND + nanosecond);
+        time::DateTime d = time::DateTime::from(t);
+        time_t c_seconds = (time_t)second;
+        struct tm c_fields = {};
+
+        // gmtime_r fails only for a year past int's range, far outside a Time's span; a failure fails the checks below.
+        (void)gmtime_r(&c_seconds, &c_fields);
+
+        bool same = d.year == c_fields.tm_year + 1900 && d.month == c_fields.tm_mon + 1 && d.day == c_fields.tm_mday
+            && d.hour == c_fields.tm_hour && d.minute == c_fields.tm_min && d.second == c_fields.tm_sec
+            && d.nanosecond == nanosecond && d.offset == 0;
+
+        int32_t c_weekday = c_fields.tm_wday == 0 ? 7 : c_fields.tm_wday;    // C counts Sunday as 0, ISO as 7
+        time::Time back, time::Error e = time::Time::from(d);
+
+        bool back_again = !e.failed() && back.unix() == t.unix() && timegm(&c_fields) == c_seconds;
+
+        if (!same || d.weekday() != c_weekday || !back_again) {
+            test::checkf(false, "day %lld: %d-%d-%d %d:%d:%d, weekday %d; gmtime_r %d-%d-%d %d:%d:%d, weekday %d",
+                         (long long)k, d.year, d.month, d.day, d.hour, d.minute, d.second, d.weekday(),
+                         c_fields.tm_year + 1900, c_fields.tm_mon + 1, c_fields.tm_mday, c_fields.tm_hour,
+                         c_fields.tm_min, c_fields.tm_sec, c_weekday);
+
+            return;
+        }
+    }
+}
+
+/** Fields for `Time::from`, the std code it must give, 0 for success, and the `Time` on success. */
+struct FromRow {
+    time::DateTime fields;
+    int32_t code;
+    int64_t unix;
+}
+
+static const FromRow FROM_ROWS[] = {
+    { { 2026, 2, 29, 0, 0, 0, 0, 0 }, INVALID_TIME, 0 },    // 2026 is no leap year
+    { { 2024, 2, 29, 0, 0, 0, 0, 0 }, 0, 1709164800 * time::SECOND },
+    { { 2026, 12, 23, 24, 0, 0, 0, 0 }, INVALID_TIME, 0 },
+    { { 10000, 1, 1, 0, 0, 0, 0, 0 }, INVALID_TIME, 0 },
+    { {}, INVALID_TIME, 0 },    // month 0 and day 0
+    { { 2026, 12, 23, 10, 0, 0, 1000000000, 0 }, INVALID_TIME, 0 },
+    { { 2026, 12, 23, 10, 0, 0, 0, 86400 }, INVALID_TIME, 0 },
+    { { 2026, 12, 23, 10, 0, 0, 0, -86400 }, INVALID_TIME, 0 },
+    { { 2026, 12, 23, 10, 0, -1, 0, 0 }, INVALID_TIME, 0 },
+    { { 9999, 12, 31, 23, 59, 59, 0, 0 }, OUT_OF_RANGE, 0 },    // after 2262
+    { { 0, 1, 1, 0, 0, 0, 0, 0 }, OUT_OF_RANGE, 0 },
+    { { 2016, 12, 31, 23, 59, 60, 0, 0 }, OUT_OF_RANGE, 0 },        // a leap second
+    { { 2017, 1, 1, 0, 59, 60, 0, 3600 }, OUT_OF_RANGE, 0 },        // the same leap second at +01:00
+    { { 2016, 6, 30, 23, 59, 60, 0, 0 }, OUT_OF_RANGE, 0 },         // the end of June, where leap seconds also fall
+    { { 2026, 6, 15, 10, 20, 60, 0, 0 }, INVALID_TIME, 0 },         // second 60 within a day: no leap second there
+    { { 2026, 6, 15, 23, 59, 60, 0, 0 }, INVALID_TIME, 0 },         // the end of a day, not of a month
+    { { 2026, 12, 31, 23, 59, 60, 0, 3600 }, INVALID_TIME, 0 },     // 22:59:60 UTC
+    { { 2016, 12, 31, 23, 15, 60, 0, -2670 }, INVALID_TIME, 0 },    // an offset of no whole minute puts no :60 there
+    { { 1677, 9, 21, 0, 12, 43, 145224191, 0 }, OUT_OF_RANGE, 0 },
+    { { 1677, 9, 21, 0, 12, 43, 145224192, 0 }, 0, INT64_MIN },
+    { { 2262, 4, 11, 23, 47, 16, 854775807, 0 }, 0, INT64_MAX },
+    { { 2262, 4, 11, 23, 47, 16, 854775808, 0 }, OUT_OF_RANGE, 0 },
+    { { 2262, 4, 12, 23, 47, 15, 854775807, 86399 }, 0, INT64_MAX },
+    { { 2026, 12, 23, 11, 0, 0, 123000000, 3600 }, 0, 1798020000123000000 },
+};
+
+[[test]] void time_from_fields_reports_no_such_date_and_no_such_time() {
+    for (size_t i = 0; i < sizeof(FROM_ROWS) / sizeof(FROM_ROWS[0]); i++) {
+        const FromRow *row = &FROM_ROWS[i];
+        time::Time got, time::Error e = time::Time::from(row.fields);
+
+        test::checkf(has_code(e, row.code) && got.unix() == row.unix, "row %zu: %lld, code %d", i,
+                     (long long)got.unix(), (int)e.code);
+    }
+}
+
+/** A `Time`, an offset, and the text `format` must write for them. */
+struct FormatRow {
+    int64_t unix;
+    int32_t offset;
+    Str text;
+}
+
+static const FormatRow FORMAT_ROWS[] = {
+    { 0, 0, "1970-01-01T00:00:00Z" },
+    { -1, 0, "1969-12-31T23:59:59.999999999Z" },
+    { 1798020000500000000, 0, "2026-12-23T10:00:00.5Z" },
+    { 1798020000123000000, 3600, "2026-12-23T11:00:00.123+01:00" },
+    { 1798020000000000001, -2670, "2026-12-23T09:15:30.000000001-00:44:30" },    // the longest text, 38 bytes
+    { INT64_MIN, 0, "1677-09-21T00:12:43.145224192Z" },
+    { 1798020000000000000, -18000, "2026-12-23T05:00:00-05:00" },
+};
+
+[[test]] void format_writes_rfc3339() {
+    for (size_t i = 0; i < sizeof(FORMAT_ROWS) / sizeof(FORMAT_ROWS[0]); i++) {
+        const FormatRow *row = &FORMAT_ROWS[i];
+        char text[time::BUFFER_SIZE];
+        size_t len = time::DateTime::from(at(row.unix), row.offset).format(text);
+
+        test::equal_text((Str){ text, len }, row.text);
+        test::equal<char>(text[len], '\0');
+    }
+}
+
+[[test]] void format_writes_a_leap_second() {
+    char text[time::BUFFER_SIZE];
+    size_t len = (time::DateTime){ 2016, 12, 31, 23, 59, 60, 0, 0 }.format(text);
+
+    test::equal_text((Str){ text, len }, "2016-12-31T23:59:60Z");
+    test::equal<char>(text[len], '\0');
+}
+
+/** A text, the std code `parse` must give, 0 for success, and the fields on success. */
+struct ParseRow {
+    Str text;
+    int32_t code;
+    time::DateTime fields;
+}
+
+static const ParseRow PARSE_ROWS[] = {
+    { "2026-12-23T11:00:00.123+01:00", 0, { 2026, 12, 23, 11, 0, 0, 123000000, 3600 } },
+    { "2026-12-23t10:00:00z", 0, { 2026, 12, 23, 10, 0, 0, 0, 0 } },
+    { "2026-12-23 10:00:00Z", 0, { 2026, 12, 23, 10, 0, 0, 0, 0 } },
+    { "2026-12-23T10:00:00-00:00", 0, { 2026, 12, 23, 10, 0, 0, 0, 0 } },
+    { "2026-12-23T10:00:00.1234567891Z", 0, { 2026, 12, 23, 10, 0, 0, 123456789, 0 } },
+    { "2026-12-23T10:00:00-00:44:30", 0, { 2026, 12, 23, 10, 0, 0, 0, -2670 } },
+    { "2016-12-31T23:59:60Z", 0, { 2016, 12, 31, 23, 59, 60, 0, 0 } },
+    { "2017-01-01T00:59:60+01:00", 0, { 2017, 1, 1, 0, 59, 60, 0, 3600 } },
+    { "2026-06-15T10:20:60Z", INVALID_TIME, {} },
+    { "2026-12-31T23:59:60+01:00", INVALID_TIME, {} },
+    { "9999-12-31T23:59:59.999999999+23:59", 0, { 9999, 12, 31, 23, 59, 59, 999999999, 86340 } },
+    { "2026-12-23T10:00:00", INVALID_TIME, {} },
+    { "2026-12-23T10:00:00.Z", INVALID_TIME, {} },
+    { "2026-12-23T10:00:00+01:60", INVALID_TIME, {} },
+    { "2026-12-23T10:00:00+24:00", INVALID_TIME, {} },
+    { "2026-12-23T10:00:00Z ", INVALID_TIME, {} },
+    { "20261223T100000Z", INVALID_TIME, {} },
+    { "", INVALID_TIME, {} },
+    { "2026-12-23", INVALID_TIME, {} },
+    { "2026-12-23T10:00:00+01", INVALID_TIME, {} },
+    { "2026-12-23T10:00:00+01:00:", INVALID_TIME, {} },
+    { "+2026-12-23T10:00:00Z", INVALID_TIME, {} },
+    { "2026-13-01T00:00:00Z", INVALID_TIME, {} },
+    { "2026-02-30T00:00:00Z", INVALID_TIME, {} },
+    { "2026-12-23T1a:00:00Z", INVALID_TIME, {} },
+    { "2026-12-23X10:00:00Z", INVALID_TIME, {} },
+};
+
+[[test]] void parse_reads_rfc3339() {
+    for (size_t i = 0; i < sizeof(PARSE_ROWS) / sizeof(PARSE_ROWS[0]); i++) {
+        const ParseRow *row = &PARSE_ROWS[i];
+        time::DateTime got, time::Error e = time::DateTime::parse(row.text);
+
+        test::checkf(has_code(e, row.code), "\"%.*s\": code %d", (int)row.text.len, row.text.data, (int)e.code);
+        same_fields(got, row.fields);
+    }
+}
+
+/** The `i`-th number of splitmix64 from a fixed seed: 64 well-mixed bits, the same in every run and every worker. */
+static uint64_t random_bits(uint64_t i) {
+    // splitmix64 (Steele, Lea and Flood, 2014): its state after i + 1 steps of the golden ratio's increment from the
+    // seed 2026, then its two mixers.
+    uint64_t z = 2026 + (i + 1) * 0x9E3779B97F4A7C15;
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EB;
+
+    return z ^ (z >> 31);
+}
+
+[[test]] void parse_reads_what_format_writes() {
+    // UTC, +01:00, a local mean time with seconds, and the largest and smallest offsets in use, +14:00 and -12:00.
+    static const int32_t offsets[] = { 0, 3600, -2670, 50400, -43200 };
+
+    // 1,000 Times over the whole span, each at every offset.
+    for (uint64_t i = 0; i < 1000; i++) {
+        time::Time t = at((int64_t)random_bits(i));
+
+        for (size_t j = 0; j < sizeof(offsets) / sizeof(offsets[0]); j++) {
+            time::DateTime d = time::DateTime::from(t, offsets[j]);
+            char text[time::BUFFER_SIZE];
+            size_t len = d.format(text);
+            time::DateTime read, time::Error parsed = time::DateTime::parse((Str){ text, len });
+            time::Time back, time::Error converted = time::Time::from(read);
+
+            if (parsed.failed() || converted.failed() || back.unix() != t.unix()) {
+                test::checkf(false, "%.*s: codes %d and %d, %lld for %lld", (int)len, text, (int)parsed.code,
+                             (int)converted.code, (long long)back.unix(), (long long)t.unix());
+
+                return;
+            }
+
+            same_fields(read, d);
+        }
+    }
+}
+
+[[test]] void now_reads_the_wall_clock() {
+    struct timespec wall = {};
+
+    // TIME_UTC cannot fail on Linux; a zero would fail the check below rather than pass it.
+    (void)timespec_get(&wall, TIME_UTC);
+    int64_t before = (int64_t)wall.tv_sec * time::SECOND + wall.tv_nsec;
+    time::Duration since = time::Time::now().unix() - before;
+
+    test::check(since >= 0 && since < time::SECOND);
+}
+
+[[test]] void from_unix_and_unix_are_inverses() {
+    static const int64_t values[] = { 0, -1, INT64_MIN, INT64_MAX };
+
+    for (size_t i = 0; i < sizeof(values) / sizeof(values[0]); i++) {
+        test::equal<int64_t>(at(values[i]).unix(), values[i]);
+    }
+
+    test::equal<int64_t>(((time::Time){}).unix(), 0);
+}
+
+[[test]] void local_offset_follows_the_zones_rules() {
+    // Central European Time, +01:00, with summer time, +02:00, from March's last Sunday to October's; a POSIX TZ rule
+    // needs no tz database on the machine. Each test runs in its own process, so no other test sees TZ.
+    test::equal<int>(setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1), 0);
+    tzset();
+
+    test::equal<int32_t>(at(1768478400 * time::SECOND).local_offset(), 3600);    // 2026-01-15T12:00:00Z
+    test::equal<int32_t>(at(1784116800 * time::SECOND).local_offset(), 7200);    // 2026-07-15T12:00:00Z
+}
+
+[[test]] void local_offset_keeps_seconds() {
+    // A local mean time 44 minutes and 30 seconds west of UTC, as Liberia kept until 1972.
+    test::equal<int>(setenv("TZ", "LMT0:44:30", 1), 0);
+    tzset();
+    time::Time t = at(1798020000 * time::SECOND);
+    char text[time::BUFFER_SIZE];
+    size_t len = time::DateTime::from(t, t.local_offset()).format(text);
+
+    test::equal<int32_t>(t.local_offset(), -2670);
+    test::equal_text((Str){ text, len }, "2026-12-23T09:15:30-00:44:30");
 }

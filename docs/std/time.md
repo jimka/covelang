@@ -2,9 +2,13 @@
 
 [The standard library](README.md)
 
-`std::time` is the monotonic clock and lengths of time: `Instant`, a reading of the clock, `Duration`, a count of
-nanoseconds, with its units, and `sleep`. It calls `time.h`'s `clock_gettime` and `nanosleep`, and passes on none of
-`time.h`'s names. [The `std::time` reference](../api/std/time.md) gives each declaration with its cost.
+`std::time` is clocks and calendar time. `Instant` is a reading of the monotonic clock, `Duration` a count of
+nanoseconds, with its units, and `sleep` waits. `Time` is a reading of the wall clock, and `DateTime` its calendar
+fields at a UTC offset, which `DateTime::format` and `DateTime::parse` write and read as RFC 3339 text. The module calls
+`time.h`'s `clock_gettime`, `nanosleep` and `localtime_r`, and passes on none of `time.h`'s names.
+
+`import std::time;` passes on `size_t`, `int32_t`, `Error` and `Str`, the types the calendar functions take and return,
+as `time::size_t` and the rest. [The `std::time` reference](../api/std/time.md) gives each declaration with its cost.
 
 ```cove
 // pause.cove
@@ -50,9 +54,116 @@ if (stopped.elapsed() >= STOP_GRACE) {
 `time::sleep(d)` suspends the thread for at least `d`, and for more when the system is busy. A signal handler that
 runs during the sleep does not end it: `sleep` sleeps again for the rest. A duration of zero or less returns at once.
 
+## Wall-clock time
+
+A `Time` is a reading of the wall clock, `CLOCK_REALTIME`: Unix time in nanoseconds, counted from
+1970-01-01T00:00:00Z without leap seconds. It holds them in an `int64_t`, so it spans 1677-09-21T00:12:43.145224192Z
+to 2262-04-11T23:47:16.854775807Z. The zero `Time`, `{}`, is 1970-01-01T00:00:00Z.
+
+`Time::now()` reads the clock. `Time::from_unix(d)` is the `Time` a `Duration` after 1970, and `t.unix()` gives that
+`Duration` back, so `b.unix() - a.unix()` is the time from `a` to `b`. The wall clock steps when the system's time is
+set, so measure a duration with an `Instant`.
+
+## Dates and times
+
+A `DateTime` holds the calendar fields of a moment, in the proleptic Gregorian calendar, at a UTC offset. Each field is
+an `int32_t` with a fixed range:
+
+| Field | Valid values |
+| --- | --- |
+| `year` | 0 to 9999 |
+| `month` | 1 to 12 |
+| `day` | 1 to the month's length, February 29 only in a leap year |
+| `hour` | 0 to 23 |
+| `minute` | 0 to 59 |
+| `second` | 0 to 59, or 60 for a leap second: 23:59:60 UTC on a month's last day |
+| `nanosecond` | 0 to 999,999,999 |
+| `offset` | -86,399 to 86,399 seconds east of UTC: 3600 for +01:00 |
+
+`DateTime::from(t, offset)` gives the fields of a `Time` at an offset, UTC when the offset is left out.
+`Time::from(d)` converts back. It returns the `Time`, then an `Error` with one of two codes:
+
+| Fields | Result |
+| --- | --- |
+| `2026-02-29T00:00:00Z` | `INVALID_TIME`: 2026 is not a leap year |
+| `9999-12-31T23:59:59Z` | `OUT_OF_RANGE`: after 2262 |
+| `2016-12-31T23:59:60Z` | `OUT_OF_RANGE`: a leap second |
+
+`INVALID_TIME` means fields that name no date and time. `OUT_OF_RANGE` means a real moment that a `Time` cannot hold.
+Both conversions are arithmetic by Neri and Schneider's algorithms, with no call to the C library.
+
+`d.weekday()` gives the day of the week as ISO 8601 numbers it: 1 for Monday to 7 for Sunday.
+
+The zero `DateTime`, `{}`, is no valid date, since its month and day are 0. Build one with `DateTime::from`,
+`DateTime::parse` or a designated initializer.
+
+## RFC 3339 text
+
+`d.format(text)` writes a `DateTime` as RFC 3339 text into a buffer of `time::BUFFER_SIZE` bytes, then a null byte, and
+returns the length. The fraction has the fewest digits that read back the same, and none for a zero nanosecond. The
+offset is `Z` for UTC, else `±hh:mm`:
+
+| `Time`, offset | Text |
+| --- | --- |
+| 1970 exactly, 0 | `1970-01-01T00:00:00Z` |
+| half a second past 2026-12-23T10:00:00Z, 0 | `2026-12-23T10:00:00.5Z` |
+| 2026-12-23T10:00:00.123Z, 3600 | `2026-12-23T11:00:00.123+01:00` |
+
+An offset that is no whole minute, as some local mean times were, is written `±hh:mm:ss`, a form RFC 3339 lacks.
+
+`DateTime::parse(text)` reads the whole of a `Str`: `YYYY-MM-DD`, then `T`, `t` or a space, then `hh:mm:ss`, then an
+optional `.` and at least one digit, then `Z`, `z`, `±hh:mm` or `±hh:mm:ss`. Digits past the ninth are dropped. Any
+other text, and fields outside the table above, give `INVALID_TIME`:
+
+| Text | Result |
+| --- | --- |
+| `2026-12-23T11:00:00.123+01:00` | 11:00:00.123 on 2026-12-23, offset 3600 |
+| `2026-12-23 10:00:00z` | 10:00:00 on 2026-12-23, offset 0 |
+| `2026-12-23T10:00:00` | `INVALID_TIME`: no offset |
+| `2026-02-30T00:00:00Z` | `INVALID_TIME`: no February 30 |
+
+`parse` keeps the offset the text names, and reads a leap second. `Time::from` then gives the moment, or says plainly
+that a `Time` cannot hold it.
+
+```cove
+// stamp.cove
+import std::io;
+import std::time;
+
+int main() {
+    time::DateTime meeting, time::Error parsed = time::DateTime::parse("2026-12-23T10:00:00+01:00");
+    time::Time start, time::Error converted = time::Time::from(meeting);
+
+    if (parsed.failed() || converted.failed()) {
+        return 1;
+    }
+
+    time::Time now = time::Time::now();
+    char text[time::BUFFER_SIZE];
+    size_t len = time::DateTime::from(now, now.local_offset()).format(text);
+
+    io::printf("now %.*s, the meeting in %lld minutes\n", (int)len, text,
+               (long long)((start.unix() - now.unix()) / (60 * time::SECOND)));
+
+    return 0;
+}
+```
+
+## Local time
+
+`t.local_offset()` gives the offset of the system's time zone at `t`, in seconds east of UTC, through the C library's
+`localtime_r`. Pass it to `DateTime::from` for local time. The C library reads the zone from `TZ`, else from
+`/etc/localtime`, once per process. A program that changes `TZ` calls `tzset` before the next call.
+
 ## Limits
 
-Calendar time and ISO 8601 are still to come
-([the roadmap](https://github.com/jimka/covelang/blob/main/ROADMAP.md)). A program that needs another clock, such as
-`CLOCK_REALTIME` or a process's CPU time, calls `clock_gettime` and the rest of `time.h` through
-[`std::libc::time`](libc.md).
+- A `Time` spans 1677 to 2262. Texts outside that span still parse into a `DateTime`.
+- A leap second parses, but has no `Time`.
+- An offset of `-00:00` reads as `Z`.
+- A fraction's digits past the ninth are dropped.
+- There are no named time zones, such as `Europe/Stockholm`: only the system zone's offset.
+- There are no other ISO 8601 forms: the basic format (`20261223T100000Z`), a date or a time alone, week dates and
+  durations.
+
+A program that needs another clock, such as a process's CPU time, calls `clock_gettime` and the rest of `time.h`
+through [`std::libc::time`](libc.md).

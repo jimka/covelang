@@ -63,6 +63,7 @@ enum : int32_t {
     INVALID_PATH = 9,        // a path the system cannot take: it holds a null byte; std's path functions give it
     NULL_BYTE = 10,          // a text for C that holds a null byte, which C would read cut short; std::os gives it
     INVALID_ADDRESS = 11,    // a network address or host name std::net cannot read; std::net gives it
+    INVALID_TIME = 12,       // a text that is not RFC 3339, or fields that name no date and time; std::time gives it
 };
 
 /**
@@ -118,7 +119,7 @@ inline Error from_code(int code) {
 /**
  * The text of an error. std's texts are `"end of file"`, `"out of memory"`, `"unknown error"`, `"invalid encoding"`,
  * `"invalid base64"`, `"invalid number"`, `"out of range"`, `"invalid radix"`, `"null byte in path"`,
- * `"text holds a null byte"` and `"invalid network address"`.
+ * `"text holds a null byte"`, `"invalid network address"` and `"invalid date or time"`.
  *
  * Parameters:
  * - `e`: the error.
@@ -144,6 +145,7 @@ const char *message(Error e) {
         [INVALID_PATH] = "null byte in path",
         [NULL_BYTE] = "text holds a null byte",
         [INVALID_ADDRESS] = "invalid network address",
+        [INVALID_TIME] = "invalid date or time",
     };
 
     // The longest text the format below can give, so that snprintf never truncates.

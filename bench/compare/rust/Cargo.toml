@@ -16,6 +16,7 @@ crc32fast = "=1.5.2"
 foldhash = "=0.2.0"
 glam = "=0.34.3"
 itoa = "=1.0.18"
+jiff = { version = "=0.2.37", default-features = false, features = ["std"] }
 memchr = "=2.8.3"
 rand = { version = "=0.10.2", default-features = false }
 zlib-rs = "=0.6.8"

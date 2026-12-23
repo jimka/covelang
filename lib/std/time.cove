@@ -3,8 +3,9 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 /**
- * The monotonic clock and lengths of time: `Instant`, a reading of the clock, `Duration`, a count of nanoseconds, with
- * its units `NANOSECOND` to `SECOND`, and `sleep`.
+ * Clocks and calendar time: `Instant`, a reading of the monotonic clock, `Duration`, a count of nanoseconds, with its
+ * units `NANOSECOND` to `SECOND`, and `sleep`; `Time`, a reading of the wall clock, and `DateTime`, its calendar fields
+ * at a UTC offset, written and read as RFC 3339 text by `DateTime::format` and `DateTime::parse`.
  *
  * Example:
  * ```cove
@@ -22,9 +23,16 @@
  * See: [the std::time guide](https://covelang.org/std/time/), [std::time](https://covelang.org/api/std/time/).
  */
 
-import std::libc::stdint;    // int64_t
-import std::libc::time;      // struct timespec, clock_gettime, nanosleep and CLOCK_MONOTONIC
-import std::libc::errno;     // errno and EINTR
+import std::libc::stdint { int32_t, int64_t, uint32_t, uint64_t, INT64_MIN, INT64_MAX };
+import std::libc::stddef { size_t };
+import std::libc::time;     // timespec, clock_gettime, nanosleep, the clocks, struct tm and localtime_r
+import std::libc::errno;    // errno and EINTR
+import std::libc::assert;
+import std::error { Error };
+import std::string { Str };
+
+// Importers get size_t, int32_t, time::Error and Str, the types the calendar functions take and return.
+export { size_t, int32_t, Error, Str };
 
 /**
  * A length of time in nanoseconds. It is signed, so a difference of two instants may be negative, and it spans ±292
@@ -40,6 +48,26 @@ enum : int64_t {
     MILLISECOND = 1000000,    // 1,000,000 nanoseconds
     SECOND = 1000000000,      // 1,000,000,000 nanoseconds
 };
+
+enum : size_t {
+    BUFFER_SIZE = 40,    // the bytes `DateTime::format` may write: at most 38 of text and a null, rounded up to 8
+};
+
+/** The seconds of a day, 24 hours of 3,600, as Unix time counts them, without leap seconds. */
+static constexpr int64_t SECONDS_PER_DAY = 86400;
+
+/**
+ * 1970-01-01's day number in the count of `civil_from_days` and `days_from_civil`: 719,468 days after 0000-03-01,
+ * where Neri and Schneider's count starts, plus 82 cycles of 400 years, 146,097 days each. The cycles make the day
+ * number of every date from March of the year -32,800 on positive, every date of a `Time` among them.
+ */
+static constexpr uint32_t SHIFT_DAYS = 719468 + 146097 * 82;
+
+/** The years of the 82 cycles of 400 years that `SHIFT_DAYS` adds. */
+static constexpr uint32_t SHIFT_YEARS = 400 * 82;
+
+/** `SHIFT_DAYS` in seconds, which `DateTime::from` adds so that every `Time`, at every offset, is positive. */
+static constexpr int64_t SHIFT_SECONDS = (int64_t)SHIFT_DAYS * SECONDS_PER_DAY;
 
 /**
  * A reading of the monotonic clock, which never steps back and, on Linux, does not count time suspended. The clock's
@@ -119,5 +147,597 @@ void sleep(Duration duration) {
 
     // After a signal handler, nanosleep fails with EINTR and writes the time left, which the next call sleeps.
     while (nanosleep(&left, &left) != 0 && errno == EINTR) {
+    }
+}
+
+/**
+ * A reading of the wall clock: Unix time in nanoseconds, counted from 1970-01-01T00:00:00Z without leap seconds. It
+ * spans 1677-09-21T00:12:43.145224192Z to 2262-04-11T23:47:16.854775807Z. The clock steps when the system's time is
+ * set, so measure a duration with `Instant`. The zero value, `{}`, is 1970-01-01T00:00:00Z.
+ */
+struct Time {
+    int64_t _ns;    // nanoseconds since 1970-01-01T00:00:00Z, leap seconds not counted
+}
+
+/**
+ * The calendar fields of a moment, in the proleptic Gregorian calendar, in the local time `offset` seconds east of UTC.
+ * Each field has the range its comment gives, and the day exists in its month; `Time::from` lists what breaks the rule.
+ * A `DateTime` is built by `DateTime::from`, `DateTime::parse` or a designated initializer. The zero value, `{}`, is
+ * no valid date, since its month and day are 0.
+ */
+struct DateTime {
+    int32_t year;          // 0 to 9999
+    int32_t month;         // 1 to 12
+    int32_t day;           // 1 to the month's length
+    int32_t hour;          // 0 to 23
+    int32_t minute;        // 0 to 59
+    int32_t second;        // 0 to 59, or 60 for a leap second, 23:59:60 UTC on a month's last day
+    int32_t nanosecond;    // 0 to 999,999,999
+    int32_t offset;        // seconds east of UTC that the other fields are in: 3600 for +01:00
+}
+
+/**
+ * Splits nanoseconds into whole seconds and the nanoseconds left.
+ *
+ * Parameters:
+ * - `ns`: nanoseconds, negative before 1970.
+ *
+ * Returns:
+ * - `int64_t`: the whole seconds, rounded toward the past.
+ * - `int32_t`: the nanoseconds left, 0 to 999,999,999.
+ *
+ * Cost:
+ * A division by a constant, done as a multiply, a compare, a subtraction and an add.
+ */
+static inline (int64_t, int32_t) whole_seconds(int64_t ns) {
+    int64_t seconds = ns / SECOND;
+    int64_t rest = ns % SECOND;
+    int64_t borrow = rest < 0;    // C's division rounds toward zero: a second less rounds a time before 1970 down
+
+    return seconds - borrow, (int32_t)(rest + borrow * SECOND);
+}
+
+/**
+ * Whether a year is a leap year of the Gregorian calendar.
+ *
+ * Parameters:
+ * - `year`: the year, at least 0.
+ *
+ * Returns:
+ * - `bool`: true for a year divisible by 4, but not by 100 unless by 400.
+ *
+ * Cost:
+ * A remainder by 100, done as a multiply, a compare and a mask.
+ */
+static inline bool is_leap_year(int32_t year) {
+    // A multiple of 100 is a multiple of 400 exactly when it is one of 16 too, since 400 is 16 times 25.
+    return (year & (year % 100 == 0 ? 15 : 3)) == 0;
+}
+
+/**
+ * The days of a month.
+ *
+ * Parameters:
+ * - `year`: the year, at least 0, which decides February.
+ * - `month`: 1 to 12.
+ *
+ * Returns:
+ * - `int32_t`: 28 to 31.
+ *
+ * Cost:
+ * A compare, then `is_leap_year`'s work or a shift, an add and a mask.
+ */
+static inline int32_t days_in_month(int32_t year, int32_t month) {
+    if (month == 2) {
+        return 28 + is_leap_year(year);
+    }
+
+    // 31 days in odd months up to July and in even months from August on, 30 in the rest.
+    return 30 + ((month + month / 8) & 1);
+}
+
+/**
+ * The date of a day number, counted as `SHIFT_DAYS` says.
+ *
+ * Parameters:
+ * - `days`: the day number.
+ *
+ * Returns:
+ * - `int32_t`: the year.
+ * - `int32_t`: the month, 1 to 12.
+ * - `int32_t`: the day, 1 to 31.
+ *
+ * Cost:
+ * About ten multiplies, shifts and adds, the divisions among them by constants, done as multiplies; no branch.
+ *
+ * See: written from Neri and Schneider, "Euclidean affine functions and their application to calendar algorithms",
+ * Software: Practice and Experience 53 (2023), the 32-bit `to_date`; https://arxiv.org/abs/2102.06959.
+ */
+static inline (int32_t, int32_t, int32_t) civil_from_days(uint32_t days) {
+    uint32_t n1 = 4 * days + 3;
+    uint32_t century = n1 / 146097;
+    uint32_t n2 = n1 % 146097 / 4 * 4 + 3;
+    uint64_t p2 = (uint64_t)2939745 * n2;
+    uint32_t year_of_century = (uint32_t)(p2 >> 32);
+    uint32_t day_of_year = (uint32_t)p2 / 2939745 / 4;    // counted from March 1
+    uint32_t n3 = 2141 * day_of_year + 197913;
+    uint32_t month = n3 >> 16;    // 3 to 14: March to the next February
+    uint32_t day = (n3 & 0xFFFF) / 2141;
+    bool january_or_february = day_of_year >= 306;    // the days of March to December
+
+    return (int32_t)(100 * century + year_of_century - SHIFT_YEARS) + january_or_february,
+           (int32_t)(january_or_february ? month - 12 : month), (int32_t)day + 1;
+}
+
+/**
+ * The day number of a date, counted as `SHIFT_DAYS` says.
+ *
+ * Parameters:
+ * - `year`: the year, from March of -32,800 on.
+ * - `month`: 1 to 12.
+ * - `day`: 1 to 31.
+ *
+ * Returns:
+ * - `uint32_t`: the day number.
+ *
+ * Cost:
+ * A handful of multiplies, shifts and adds, the divisions among them by constants; no branch.
+ *
+ * See: written from Neri and Schneider, "Euclidean affine functions and their application to calendar algorithms",
+ * Software: Practice and Experience 53 (2023), the 32-bit `to_rata_die`; https://arxiv.org/abs/2102.06959.
+ */
+static inline uint32_t days_from_civil(int32_t year, int32_t month, int32_t day) {
+    bool january_or_february = month <= 2;
+    uint32_t y = (uint32_t)year + SHIFT_YEARS - january_or_february;
+    uint32_t m = january_or_february ? (uint32_t)month + 12 : (uint32_t)month;
+    uint32_t century = y / 100;
+
+    return 1461 * y / 4 - century + century / 4 + (979 * m - 2919) / 32 + (uint32_t)day - 1;
+}
+
+/**
+ * Writes a number as a fixed count of decimal digits, leading zeros included.
+ *
+ * Parameters:
+ * - `p`: where the digits go; it must have room for `count` bytes.
+ * - `v`: the number, below 10 to the power `count`.
+ * - `count`: how many digits to write.
+ *
+ * Cost:
+ * Per digit, a division by 10, done as a multiply, and a store.
+ */
+static inline void write_digits(char *p, uint32_t v, int count) {
+    for (int i = count - 1; i >= 0; i--) {
+        p[i] = (char)('0' + v % 10);
+        v /= 10;
+    }
+}
+
+/**
+ * Reads a fixed count of decimal digits.
+ *
+ * Parameters:
+ * - `p`: the digits; `count` bytes must be readable.
+ * - `count`: how many digits to read, at most 9.
+ *
+ * Returns:
+ * - `int32_t`: their value, or -1 when a byte is no digit.
+ *
+ * Cost:
+ * Per digit, a subtraction, a compare, a multiply and an add; no branch until the end.
+ */
+static inline int32_t read_digits(const char *p, int count) {
+    uint32_t value = 0;
+    bool all_digits = true;
+
+    for (int i = 0; i < count; i++) {
+        uint32_t digit = (uint32_t)(p[i] - '0');    // a byte below '0' wraps far above 9
+
+        all_digits &= digit <= 9;
+        value = value * 10 + digit;
+    }
+
+    return all_digits ? (int32_t)value : -1;
+}
+
+/**
+ * Writes an offset as RFC 3339 writes it: `Z` for 0, else `±hh:mm`, with `:ss` when it is no whole minute.
+ *
+ * Parameters:
+ * - `p`: where the text goes; it must have room for 9 bytes.
+ * - `offset`: seconds east of UTC, above -86,400 and below 86,400.
+ *
+ * Returns:
+ * - `char *`: the end of the text.
+ *
+ * Cost:
+ * Three divisions by constants, done as multiplies, then `write_digits` for two or three pairs.
+ */
+static inline char *write_offset(char *p, int32_t offset) {
+    if (offset == 0) {
+        p[0] = 'Z';
+
+        return p + 1;
+    }
+
+    uint32_t size = offset < 0 ? (uint32_t)-offset : (uint32_t)offset;
+
+    p[0] = offset < 0 ? '-' : '+';
+    write_digits(p + 1, size / 3600, 2);
+    p[3] = ':';
+    write_digits(p + 4, size / 60 % 60, 2);
+
+    if (size % 60 == 0) {
+        return p + 6;
+    }
+
+    p[6] = ':';
+    write_digits(p + 7, size % 60, 2);
+
+    return p + 9;
+}
+
+/**
+ * Reads an offset as RFC 3339 writes it, `Z`, `z` or `±hh:mm`, and `±hh:mm:ss` too.
+ *
+ * Parameters:
+ * - `p`: the text.
+ * - `len`: the bytes readable at `p`.
+ *
+ * Returns:
+ * - `int32_t`: the offset in seconds east of UTC, 0 when there is none.
+ * - `size_t`: the bytes it took: 1, 6 or 9, and 0 when `p` starts with no offset or its hours pass 23, or its minutes
+ *   or seconds 59.
+ *
+ * Cost:
+ * At most six digits read as `read_digits` reads them, and a few compares, multiplies and adds.
+ */
+static (int32_t, size_t) read_offset(const char *p, size_t len) {
+    if (len >= 1 && (p[0] == 'Z' || p[0] == 'z')) {
+        return 0, 1;
+    }
+
+    if (len < 6 || (p[0] != '+' && p[0] != '-') || p[3] != ':') {
+        return 0, 0;
+    }
+
+    int32_t hours = read_digits(p + 1, 2);
+    int32_t minutes = read_digits(p + 4, 2);
+    int32_t seconds = 0;
+    size_t used = 6;
+
+    if (len >= 9 && p[6] == ':') {
+        seconds = read_digits(p + 7, 2);
+        used = 9;
+    }
+
+    if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59 || seconds < 0 || seconds > 59) {
+        return 0, 0;
+    }
+
+    int32_t offset = hours * 3600 + minutes * 60 + seconds;
+
+    return p[0] == '-' ? -offset : offset, used;
+}
+
+/**
+ * The UTC seconds of a `DateTime`, counted from day 0 of `days_from_civil`, so positive for every valid one.
+ *
+ * Parameters:
+ * - `d`: the fields, each in its range.
+ *
+ * Returns:
+ * - `int64_t`: the seconds, with no leap seconds counted, so second 60 counts as the next day's first.
+ *
+ * Cost:
+ * `days_from_civil`'s arithmetic, then three multiplies and four adds.
+ */
+static inline int64_t shifted_seconds(const DateTime *d) {
+    return (int64_t)days_from_civil(d.year, d.month, d.day) * SECONDS_PER_DAY + d.hour * 3600 + d.minute * 60
+        + d.second - d.offset;
+}
+
+/**
+ * Whether second 60 of a `DateTime` falls where UTC puts a leap second: after 23:59:59 UTC on a month's last day.
+ *
+ * Parameters:
+ * - `d`: the fields, each in its range, the second 60.
+ *
+ * Returns:
+ * - `bool`: true at that place, false elsewhere, such as at 10:20:60, or at 23:59:60 of an offset other than 0.
+ *
+ * Cost:
+ * `shifted_seconds`'s work, then two divisions by constants, done as multiplies, and `civil_from_days`'s arithmetic.
+ */
+static bool is_leap_second(const DateTime *d) {
+    int64_t before = shifted_seconds(d) - 1;    // the UTC second it follows, which ends a day
+    int32_t _, int32_t _, int32_t next_day = civil_from_days((uint32_t)(before / SECONDS_PER_DAY) + 1);
+
+    return before % SECONDS_PER_DAY == SECONDS_PER_DAY - 1 && next_day == 1;
+}
+
+/**
+ * Whether a `DateTime` keeps the rule of its fields' comments: each field in its range, the day in its month, and a
+ * second of 60 where UTC puts a leap second.
+ *
+ * Parameters:
+ * - `d`: the fields.
+ *
+ * Returns:
+ * - `bool`: true when every field keeps the rule.
+ *
+ * Cost:
+ * At most seventeen compares and `days_in_month`'s work; for second 60, also `is_leap_second`'s.
+ */
+static bool is_valid(const DateTime *d) {
+    return d.year >= 0 && d.year <= 9999 && d.month >= 1 && d.month <= 12 && d.day >= 1
+        && d.day <= days_in_month(d.year, d.month) && d.hour >= 0 && d.hour <= 23 && d.minute >= 0 && d.minute <= 59
+        && d.second >= 0 && d.second <= 60 && d.nanosecond >= 0 && d.nanosecond < SECOND
+        && d.offset > -SECONDS_PER_DAY && d.offset < SECONDS_PER_DAY && (d.second < 60 || is_leap_second(d));
+}
+
+impl DateTime {
+    /**
+     * The calendar fields of a `Time` in the local time at an offset.
+     *
+     * Parameters:
+     * - `t`: the time.
+     * - `offset`: seconds east of UTC, 0 (its default) for UTC; above -86,400 and below 86,400, debug builds assert it.
+     *
+     * Returns:
+     * - `DateTime`: the fields, with `offset`; its second is never 60.
+     *
+     * Cost:
+     * Divisions and remainders by constants only, done as multiplies, and about ten multiplies, shifts and adds for the
+     * date; no libc call, lock or branch.
+     *
+     * See: written from Neri and Schneider, "Euclidean affine functions and their application to calendar algorithms",
+     * Software: Practice and Experience 53 (2023); https://arxiv.org/abs/2102.06959.
+     */
+    static DateTime from(Time t, int32_t offset = 0) {
+        assert(offset > -SECONDS_PER_DAY && offset < SECONDS_PER_DAY);    // debug builds only
+        int64_t seconds, int32_t nanosecond = whole_seconds(t._ns);
+        // Shifted, so the divisions below need no branch for times before 1970: positive for every Time and offset.
+        uint64_t shifted = (uint64_t)(seconds + offset + SHIFT_SECONDS);
+        uint32_t days = (uint32_t)(shifted / SECONDS_PER_DAY);
+        uint32_t rest = (uint32_t)(shifted % SECONDS_PER_DAY);
+        int32_t year, int32_t month, int32_t day = civil_from_days(days);
+
+        return (DateTime){ year, month, day, (int32_t)(rest / 3600), (int32_t)(rest / 60 % 60), (int32_t)(rest % 60),
+                           nanosecond, offset };
+    }
+
+    /**
+     * Reads a whole text as RFC 3339's date-time: `YYYY-MM-DD`, then `T`, `t` or a space, then `hh:mm:ss`, then an
+     * optional `.` and at least one digit of a fraction, then `Z`, `z` or `±hh:mm`. Past RFC 3339, it also reads an
+     * offset of `±hh:mm:ss`, which `format` writes for an offset of no whole minute. Digits of the fraction past the
+     * ninth are read and dropped. The offset `-00:00` reads as 0.
+     *
+     * Parameters:
+     * - `text`: the text, every byte of it.
+     *
+     * Returns:
+     * - `DateTime`: the fields and the offset the text names; the zero `DateTime` on failure.
+     * - `Error`: `INVALID_TIME` for any other text, and for fields that break the rule `Time::from` lists. A leap
+     *   second reads without an error, though `Time::from` then gives `OUT_OF_RANGE`.
+     *
+     * Cost:
+     * One pass over `text`: a compare, a multiply and an add per digit; no allocation, locale or libc call.
+     */
+    static (DateTime, Error) parse(Str text) {
+        const char *p = text.data;
+        size_t n = text.len;
+
+        // 20: the shortest date-time, `YYYY-MM-DDThh:mm:ssZ`, whose separators sit at these fixed positions.
+        bool separators = n >= 20 && p[4] == '-' && p[7] == '-' && (p[10] == 'T' || p[10] == 't' || p[10] == ' ')
+            && p[13] == ':' && p[16] == ':';
+
+        if (!separators) {
+            return (DateTime){}, (Error){ error::INVALID_TIME, error::STD };
+        }
+
+        // A field that holds a byte other than a digit reads as -1, which `is_valid` rejects.
+        DateTime d = { .year = read_digits(p, 4), .month = read_digits(p + 5, 2), .day = read_digits(p + 8, 2),
+                       .hour = read_digits(p + 11, 2), .minute = read_digits(p + 14, 2),
+                       .second = read_digits(p + 17, 2) };
+
+        size_t i = 19;
+        bool fraction_ok = true;
+
+        if (p[i] == '.') {
+            int32_t scale = 100000000;    // the first digit's nanoseconds; 0 past the ninth, so later ones add nothing
+            size_t first = ++i;
+
+            for (; i < n && (uint32_t)(p[i] - '0') <= 9; i++) {
+                d.nanosecond += (p[i] - '0') * scale;
+                scale /= 10;
+            }
+
+            fraction_ok = i > first;
+        }
+
+        int32_t offset, size_t used = read_offset(p + i, n - i);
+        d.offset = offset;
+
+        if (!fraction_ok || used == 0 || i + used != n || !is_valid(&d)) {
+            return (DateTime){}, (Error){ error::INVALID_TIME, error::STD };
+        }
+
+        return d, (Error){};
+    }
+
+    /**
+     * Writes these fields as RFC 3339 text, `YYYY-MM-DDThh:mm:ss`, then a fraction, then the offset, then a null byte.
+     * The fraction is left out for a zero nanosecond; otherwise it has the fewest digits that `parse` reads back as
+     * the same nanosecond, up to nine. The offset is `Z` for 0, else `±hh:mm`, or `±hh:mm:ss` when it is no whole
+     * minute, which RFC 3339 has no form for. These fields must keep the rule `Time::from` lists; debug builds assert
+     * it.
+     *
+     * Parameters:
+     * - `out`: where the text goes; it must have room for `BUFFER_SIZE` bytes.
+     *
+     * Returns:
+     * - `size_t`: the length of the text, at most 38, without the null.
+     *
+     * Cost:
+     * Per digit, a division by 10, done as a multiply, and a store; at most nine compares for the fraction's trailing
+     * zeros; no allocation, locale or libc call.
+     */
+    size_t format(char *out) const {
+        assert(is_valid(self));    // debug builds only
+        write_digits(out, (uint32_t)self.year, 4);
+        out[4] = '-';
+        write_digits(out + 5, (uint32_t)self.month, 2);
+        out[7] = '-';
+        write_digits(out + 8, (uint32_t)self.day, 2);
+        out[10] = 'T';
+        write_digits(out + 11, (uint32_t)self.hour, 2);
+        out[13] = ':';
+        write_digits(out + 14, (uint32_t)self.minute, 2);
+        out[16] = ':';
+        write_digits(out + 17, (uint32_t)self.second, 2);
+        char *p = out + 19;
+
+        if (self.nanosecond != 0) {
+            p[0] = '.';
+            write_digits(p + 1, (uint32_t)self.nanosecond, 9);
+            p += 10;
+
+            // A nonzero nanosecond has a nonzero digit, so the walk stops before the point.
+            while (p[-1] == '0') {
+                p--;
+            }
+        }
+
+        p = write_offset(p, self.offset);
+        p[0] = '\0';
+
+        return (size_t)(p - out);
+    }
+
+    /**
+     * The day of the week of these fields' date, as ISO 8601 numbers it. These fields must keep the rule `Time::from`
+     * lists; debug builds assert it.
+     *
+     * Returns:
+     * - `int32_t`: 1 for Monday to 7 for Sunday.
+     *
+     * Cost:
+     * A handful of multiplies, shifts and adds for the day's number, and a remainder by 7, done as a multiply.
+     */
+    int32_t weekday() const {
+        assert(is_valid(self));    // debug builds only
+
+        // Day 0 is 0000-03-01 less whole weeks, as 400 years are: a Wednesday, 3.
+        return (int32_t)((days_from_civil(self.year, self.month, self.day) + 2) % 7) + 1;
+    }
+}
+
+impl Time {
+    /**
+     * Reads the wall clock.
+     *
+     * Returns:
+     * - `Time`: the time now.
+     *
+     * Cost:
+     * One `clock_gettime` call, which Linux usually answers in user space through the vDSO, without a system call; the
+     * C library and the kernel decide its cost. Then a multiply and an add.
+     */
+    static inline Time now() {
+        struct timespec t = {};
+
+        // CLOCK_REALTIME cannot fail: EINVAL is for a clock the system lacks, EFAULT for a bad address.
+        (void)clock_gettime(CLOCK_REALTIME, &t);
+
+        return (Time){ (int64_t)t.tv_sec * SECOND + t.tv_nsec };
+    }
+
+    /**
+     * The `Time` a duration after 1970-01-01T00:00:00Z.
+     *
+     * Parameters:
+     * - `since_epoch`: the time since 1970-01-01T00:00:00Z, leap seconds not counted; negative before it.
+     *
+     * Returns:
+     * - `Time`: that time.
+     *
+     * Cost:
+     * None: the value is the field.
+     */
+    static inline Time from_unix(Duration since_epoch) {
+        return (Time){ since_epoch };
+    }
+
+    /**
+     * The time since 1970-01-01T00:00:00Z, leap seconds not counted. `b.unix() - a.unix()` is the time from `a` to `b`.
+     *
+     * Returns:
+     * - `Duration`: the time since 1970-01-01T00:00:00Z, negative before it.
+     *
+     * Cost:
+     * A load.
+     */
+    inline Duration unix() const {
+        return self._ns;
+    }
+
+    /**
+     * The `Time` of calendar fields at their offset.
+     *
+     * Parameters:
+     * - `d`: the fields. They keep the rule when the year is 0 to 9999, the month 1 to 12, the day 1 to the month's
+     *   length, with February 29 only in a leap year, the hour 0 to 23, the minute 0 to 59, the second 0 to 59, or
+     *   60 at 23:59:60 UTC on a month's last day, where a leap second falls, the nanosecond 0 to 999,999,999 and the
+     *   offset above -86,400 and below 86,400.
+     *
+     * Returns:
+     * - `Time`: the time; the zero `Time` on failure.
+     * - `Error`: `INVALID_TIME` when a field breaks the rule, and `OUT_OF_RANGE` for a leap second, which Unix time
+     *   does not count, or a moment outside a `Time`'s span, 1677 to 2262.
+     *
+     * Cost:
+     * The fields' compares, a handful of multiplies, shifts and adds for the day's number, one 64×64→128-bit multiply
+     * and three compares; no libc call.
+     *
+     * See: written from Neri and Schneider, "Euclidean affine functions and their application to calendar algorithms",
+     * Software: Practice and Experience 53 (2023); https://arxiv.org/abs/2102.06959.
+     */
+    static (Time, Error) from(DateTime d) {
+        if (!is_valid(&d)) {
+            return (Time){}, (Error){ error::INVALID_TIME, error::STD };
+        }
+
+        int64_t seconds = shifted_seconds(&d) - SHIFT_SECONDS;
+        int128_t ns = (int128_t)seconds * SECOND + d.nanosecond;    // years 0 to 9999 fit; int64_t's ends may not
+
+        if (d.second == 60 || ns < INT64_MIN || ns > INT64_MAX) {
+            return (Time){}, (Error){ error::OUT_OF_RANGE, error::STD };
+        }
+
+        return (Time){ (int64_t)ns }, (Error){};
+    }
+
+    /**
+     * The offset of the system's time zone at this time, which `DateTime::from` takes for local time. The C library
+     * reads the zone from `TZ`, else from `/etc/localtime`, at its first use in the process; a program that changes
+     * `TZ` calls `tzset` before the next call.
+     *
+     * Returns:
+     * - `int32_t`: seconds east of UTC: 3600 for +01:00.
+     *
+     * Cost:
+     * One `localtime_r` call, whose cost the C library decides: glibc takes a lock and searches the zone's
+     * transitions, and reads the zone file at the first call.
+     */
+    int32_t local_offset() const {
+        int64_t seconds, _ = whole_seconds(self._ns);
+        time_t whole = (time_t)seconds;
+        struct tm fields = {};
+
+        // localtime_r fails only for a year past int's range, far outside a Time's span.
+        (void)localtime_r(&whole, &fields);
+
+        return (int32_t)fields.tm_gmtoff;
     }
 }

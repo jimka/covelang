@@ -13,6 +13,7 @@ import std::types;
 import std::libc::string as cstring;
 import std::libc::io as cio;
 import std::math { Vec3d, Vec4f, Vec4d, Mat4f, Mat4d, Quatd };
+import std::time;
 
 enum : size_t {
     INT_COUNT = 100000,     // sort's ints, as tests/std's LARGE: far above every threshold of sort::sort
@@ -32,6 +33,9 @@ enum : size_t {
     MATH_COUNT = 1024,              // the math works' inputs per iteration: 64 KiB of 4×4 float matrices, in L2
     RANDOM_COUNT = 4096,            // the random works' values per iteration: 32 KiB of words, in L1
 };
+
+/** The time works' span, from 1970 to 2100, in nanoseconds: 130 years of 365.25 days, 36,525 days a century. */
+static constexpr uint64_t TIME_SPAN = (uint64_t)130 * 36525 * 86400 / 100 * time::SECOND;
 
 /** What run stores in inputs.result before a loop runs: no loop's answer on these inputs, so a silent loop fails. */
 constexpr uint64_t UNSET = 0xBADC0FFEE0DDF00D;
@@ -90,6 +94,13 @@ static size_t integer_lengths[NUMBER_COUNT];
 /** format_double's text of each of doubles, null-terminated for strtod, and its length. */
 static char double_texts[NUMBER_COUNT][fmt::BUFFER_SIZE];
 static size_t double_lengths[NUMBER_COUNT];
+
+/** The time works' Times, odd nanoseconds from 1970 to 2100, so every contender writes nine digits of fraction. */
+static int64_t times[NUMBER_COUNT];
+
+/** The UTC RFC 3339 text of each of times, null-terminated for sscanf, and its length: 30 bytes each. */
+static char time_texts[NUMBER_COUNT][TIME_TEXT_STRIDE];
+static size_t time_lengths[NUMBER_COUNT];
 
 /** The identifiers' bytes: the maps' keys, then as many that are in no map. */
 static char identifier_bytes[2 * KEY_COUNT * IDENTIFIER_MAX];
@@ -238,7 +249,7 @@ void use_keys(bool medium) {
     inputs.key_lengths = medium ? medium_lengths : key_lengths;
 }
 
-/** Fills integers and doubles, and their texts. */
+/** Fills integers, doubles and times, and their texts. */
 static void make_numbers() {
     for (uint64_t i = 0; i < NUMBER_COUNT; i++) {
         int64_t v = (int64_t)(random_bits(i) >> (i % 64));    // every length from 1 to 19 digits, as fmt_test's
@@ -253,6 +264,8 @@ static void make_numbers() {
         memcpy(&doubles[i], &bits, sizeof(bits));
         integer_lengths[i] = fmt::format_int(integer_texts[i], integers[i]);
         double_lengths[i] = fmt::format_double(double_texts[i], doubles[i]);
+        times[i] = (int64_t)(random_bits(i + 2 * NUMBER_COUNT) % TIME_SPAN) | 1;    // past most of the doubles' indexes
+        time_lengths[i] = time::DateTime::from(time::Time::from_unix(times[i])).format(time_texts[i]);
     }
 }
 
@@ -441,6 +454,7 @@ void prepare() {
         .integers = integers, .doubles = doubles, .number_count = NUMBER_COUNT,
         .integer_texts = integer_texts[0], .integer_lengths = integer_lengths,
         .double_texts = double_texts[0], .double_lengths = double_lengths, .text_stride = fmt::BUFFER_SIZE,
+        .times = times, .time_texts = time_texts[0], .time_lengths = time_lengths,
         .keys = key_data, .key_lengths = key_lengths, .key_count = KEY_COUNT,
         .numbers = numbers, .path = "source/module/file.cove", .path_len = strlen("source/module/file.cove"),
         .lines = lines, .columns = columns,

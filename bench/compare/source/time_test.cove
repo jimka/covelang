@@ -1,0 +1,168 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::time's DateTime::format and DateTime::parse, with Time::from, on 1,024 times from 1970 to 2100 against the C
+// library's gmtime_r and snprintf, and sscanf and timegm, C++'s std::format of a sys_time, and Rust's jiff
+// (docs/performance.md). C++ has no parse contender, since libstdc++ 13 has no std::chrono::parse, and Zig none at
+// all, since its standard library writes and reads no RFC 3339 text.
+import harness;
+import foreign;
+import std::time;
+import std::string { Str };
+import std::error;
+import std::bench;
+import std::test;
+import std::types;
+import std::libc::io as cio;
+import std::libc::stdlib;
+import std::libc::string as cstring;
+import std::libc::time as libc_time;    // gmtime_r, timegm and struct tm; `as`, since std::time binds `time`
+
+/** Ends the process with a message if e is a failure: a parse of the benchmark's own texts cannot fail. */
+static void ensure(time::Error e, const char *what) {
+    if (e.failed()) {
+        fprintf(stderr, "time_test: cannot %s: %s\n", what, error::message(e));
+        abort();
+    }
+}
+
+/** format of the UTC DateTime of times[i % number_count] for each i below n; the last text goes into in.out. */
+static void std_format_rfc3339(Inputs *in, size_t n) {
+    char text[TIME_TEXT_STRIDE];
+    size_t len = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        len = time::DateTime::from(time::Time::from_unix(in.times[i % in.number_count])).format(text);
+        bench::keep(text);
+        bench::keep(&len);
+    }
+
+    memcpy(in.out, text, len);
+    in.out_len = len;
+}
+
+/** gmtime_r of each time's whole seconds, then snprintf of the fields and the nine digits, as std_format_rfc3339. */
+static void c_format_rfc3339(Inputs *in, size_t n) {
+    char text[TIME_TEXT_STRIDE];
+    int len = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        int64_t t = in.times[i % in.number_count];
+        time_t seconds = (time_t)(t / time::SECOND);    // every time is after 1970, so division truncates down
+        struct tm fields = {};
+
+        (void)gmtime_r(&seconds, &fields);    // fails only for a year past int's range
+
+        len = snprintf(text, sizeof(text), "%04d-%02d-%02dT%02d:%02d:%02d.%09dZ", fields.tm_year + 1900,
+                       fields.tm_mon + 1, fields.tm_mday, fields.tm_hour, fields.tm_min, fields.tm_sec,
+                       (int)(t % time::SECOND));
+
+        bench::keep(text);
+        bench::keep(&len);
+    }
+
+    memcpy(in.out, text, (size_t)len);
+    in.out_len = (size_t)len;
+}
+
+/** parse of time_texts' text i % number_count, then Time::from, for each i below n; the sum of their times. */
+static void std_parse_rfc3339(Inputs *in, size_t n) {
+    uint64_t sum = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        size_t k = i % in.number_count;
+        Str text = { in.time_texts + k * TIME_TEXT_STRIDE, in.time_lengths[k] };
+        time::DateTime d, time::Error parsed = time::DateTime::parse(text);
+        time::Time t, time::Error converted = time::Time::from(d);
+
+        ensure(parsed, "parse a time");
+        ensure(converted, "convert a time");
+        sum += (uint64_t)t.unix();
+        bench::keep(&sum);
+    }
+
+    in.result = sum;
+}
+
+/** sscanf of each time's text into a struct tm and the nanoseconds, then timegm, as std_parse_rfc3339. */
+static void c_parse_rfc3339(Inputs *in, size_t n) {
+    uint64_t sum = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        struct tm fields = {};
+        int nanosecond = 0;
+        char zone = 0;
+
+        int read = sscanf(in.time_texts + i % in.number_count * TIME_TEXT_STRIDE, "%4d-%2d-%2dT%2d:%2d:%2d.%9d%c",
+                          &fields.tm_year, &fields.tm_mon, &fields.tm_mday, &fields.tm_hour, &fields.tm_min,
+                          &fields.tm_sec, &nanosecond, &zone);
+
+        if (read != 8 || zone != 'Z') {
+            fprintf(stderr, "time_test: sscanf cannot read a time\n");
+            abort();
+        }
+
+        fields.tm_year -= 1900;    // struct tm counts years from 1900 and months from 0
+        fields.tm_mon -= 1;
+        sum += (uint64_t)timegm(&fields) * time::SECOND + (uint64_t)nanosecond;
+        bench::keep(&sum);
+    }
+
+    in.result = sum;
+}
+
+[[bench]] void formats_rfc3339() {
+    harness::prepare();
+    harness::measure("DateTime::format, RFC 3339", std_format_rfc3339, "gmtime_r and snprintf (C)", c_format_rfc3339);
+
+    harness::measure("DateTime::format, RFC 3339", std_format_rfc3339, "std::format of sys_time (C++)",
+                     cxx_format_rfc3339);
+
+    harness::measure("DateTime::format, RFC 3339", std_format_rfc3339, "jiff Timestamp Display (Rust)",
+                     rust_format_rfc3339);
+}
+
+[[bench]] void parses_rfc3339() {
+    harness::prepare();
+    harness::measure("DateTime::parse, RFC 3339", std_parse_rfc3339, "sscanf and timegm (C)", c_parse_rfc3339);
+
+    harness::measure("DateTime::parse, RFC 3339", std_parse_rfc3339, "jiff Timestamp FromStr (Rust)",
+                     rust_parse_rfc3339);
+}
+
+[[test]] void rfc3339_works_alike() {
+    harness::prepare();
+    Inputs *in = &harness::inputs;
+    const char *format_names[] = { "format", "gmtime_r-snprintf", "std-format", "jiff-display" };
+    Loop format_loops[] = { std_format_rfc3339, c_format_rfc3339, cxx_format_rfc3339, rust_format_rfc3339 };
+    const char *parse_names[] = { "parse", "sscanf-timegm", "jiff-fromstr" };
+    Loop parse_loops[] = { std_parse_rfc3339, c_parse_rfc3339, rust_parse_rfc3339 };
+
+    for (size_t n = 1; n <= 3; n += 2) {
+        char ours[TIME_TEXT_STRIDE] = {};
+        uint64_t sum = 0;
+
+        for (size_t k = 0; k < sizeof(format_loops) / sizeof(format_loops[0]); k++) {
+            harness::run(format_loops[k], n);
+
+            if (k == 0) {
+                memcpy(ours, in.out, in.out_len);
+            }
+
+            test::checkf(in.out_len == strlen(ours) && memcmp(in.out, ours, in.out_len) == 0, "%s, n %zu: %.*s, std %s",
+                         format_names[k], n, (int)in.out_len, in.out, ours);
+        }
+
+        for (size_t k = 0; k < sizeof(parse_loops) / sizeof(parse_loops[0]); k++) {
+            harness::run(parse_loops[k], n);
+
+            if (k == 0) {
+                sum = in.result;
+            }
+
+            test::checkf(in.result == sum, "%s, n %zu: %llu, std %llu", parse_names[k], n,
+                         (unsigned long long)in.result, (unsigned long long)sum);
+        }
+    }
+}
