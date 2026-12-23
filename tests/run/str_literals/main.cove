@@ -161,6 +161,27 @@ void check_assignments() {
     io::printf("elem %zu\n", arr[1].len);
 }
 
+/** A literal beside a `Str` in a generic body converts once, for every copy (spec 7.7, 8.4). */
+static int matches<T>(T value, Str s) {
+    (void)value;
+
+    return s == "abc";
+}
+
+/** A literal beside a `Str` operand of an operator trait's operator converts, on either side (spec 7.7, 8.8). */
+void check_operators() {
+    Str got = "abc";
+    const Str fixed = "abd";
+    bool flag = true;
+
+    io::printf("eq %d %d %d\n", got == "abc", "abc" == got, got == "a\0b");
+    io::printf("ne %d %d\n", got != "abd", fixed != "abd");
+    io::printf("ord %d %d %d %d\n", got < "abd", "abd" > got, got <= ("abc"), got >= "b");
+    io::printf("cond %d\n", got == (flag ? "abc" : "xyz"));
+    io::printf("call %d\n", name() == "cove");
+    io::printf("generic %d\n", matches<int>(1, got) + matches<double>(2.0, "abc"));
+}
+
 int main() {
     const char *cp = "plain";
 
@@ -170,6 +191,7 @@ int main() {
     check_call_forms();
     check_returns();
     check_assignments();
+    check_operators();
     io::printf("view %zu\n", view("abc").len);
     io::printf("%s\n", cp);
 

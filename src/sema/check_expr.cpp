@@ -19,6 +19,18 @@ namespace cove {
 
 namespace {
 
+/** The clause of C23 that gives the binary operator `op` its operand types (spec 7.1). */
+std::string_view binary_clause(std::string_view op) {
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 18> CLAUSES = {{
+        {"*", "C23 6.5.6"},   {"/", "C23 6.5.6"},   {"%", "C23 6.5.6"},   {"+", "C23 6.5.7"},   {"-", "C23 6.5.7"},
+        {"<<", "C23 6.5.8"},  {">>", "C23 6.5.8"},  {"<", "C23 6.5.9"},   {"<=", "C23 6.5.9"},  {">", "C23 6.5.9"},
+        {">=", "C23 6.5.9"},  {"==", "C23 6.5.10"}, {"!=", "C23 6.5.10"}, {"&", "C23 6.5.11"},  {"^", "C23 6.5.12"},
+        {"|", "C23 6.5.13"},  {"&&", "C23 6.5.14"}, {"||", "C23 6.5.15"},
+    }};
+
+    return std::ranges::find(CLAUSES, op, &std::pair<std::string_view, std::string_view>::first)->second;
+}
+
 /** A callee as an argument diagnostic names it: `'f'` as written, or `the function` when it has no name, `(*fp)()`. */
 std::string callee_name(const Ident &callee) {
     return callee.name.empty() ? "the function" : "'" + callee.name + "'";
@@ -244,7 +256,8 @@ const SemType *Checker::operand_type(Expr *expr) {
     bool rejected = expr->kind == ExprKind::PostIncDec &&
                     (report_pointer_step(operand, expr->loc) ||
                      reject_type_parameter(operand, nullptr, expr->loc, "'" + expr->op + "'") ||
-                     reject_matrix_unary(operand, expr->op, expr->loc));
+                     reject_matrix_unary(operand, expr->op, expr->loc) ||
+                     reject_record_operand(expr->lhs, "the operand of '" + expr->op + "'", "C23 6.5.3.5"));
 
     return rejected ? _types.unknown() : operand;
 }
@@ -296,16 +309,19 @@ bool Checker::reject_type_parameter(const SemType *operand, const SemType *other
 
 /**
  * Report `operand`, which `what` names, when its type after decay is a structure or union, which `rule` forbids, or a
- * matrix, which C makes a structure (spec 7.17).
+ * matrix, which C makes a structure (spec 7.17). True after an error.
  */
-void Checker::reject_record_operand(const Expr *operand, const std::string &what, const std::string &rule) {
+bool Checker::reject_record_operand(const Expr *operand, const std::string &what, const std::string &rule) {
     const SemType *type = operand != nullptr ? _types.without_quals(_types.decayed(operand->sem)) : nullptr;
 
-    if (type != nullptr && (is_record(type) || type->kind == SemKind::Matrix)) {
-        error(operand->loc, what + " cannot have the " +
-                                (is_record(type) ? "structure or union" : "matrix") + " type '" + describe_type(type) +
-                                "' (" + rule + ")");
+    if (type == nullptr || (!is_record(type) && type->kind != SemKind::Matrix)) {
+        return false;
     }
+
+    error(operand->loc, what + " cannot have the " + (is_record(type) ? "structure or union" : "matrix") + " type '" +
+                            describe_type(type) + "' (" + rule + ")");
+
+    return true;
 }
 
 /**
@@ -493,14 +509,18 @@ bool Checker::check_conversion(const SemType *target, const SemType *value, cons
 
 /**
  * Convert `value` to `target` (convert_to_item) and check the conversion (check_conversion), an error at `loc`, with a
- * note saying why the value is no slice where the target is one (spec 7.14); `argument` for an argument of a call.
+ * note saying why the value is no slice where the target is one (spec 7.14); `argument` for an argument of a call. True
+ * after C23 6.5.17.2's error, as check_conversion.
  */
-void Checker::convert_value(Expr *value, const SemType *target, const Loc &loc, bool argument) {
+bool Checker::convert_value(Expr *value, const SemType *target, const Loc &loc, bool argument) {
     convert_to_item(value, target);
+    bool refused = check_conversion(target, value->sem, loc, argument);
 
-    if (check_conversion(target, value->sem, loc, argument) && slice_element(target) != nullptr) {
+    if (refused && slice_element(target) != nullptr) {
         note_slice_refusal(strip_parens(value), slice_element(target), loc);
     }
+
+    return refused;
 }
 
 /** Note at `loc` why `value`, checked, is no slice of `element` (spec 7.14). */
@@ -784,11 +804,11 @@ bool Checker::name_arguments(Expr *call, size_t skipped, const Decl &declaration
     return std::ranges::find(call->arg_names, nullptr, &ArgName::param) == call->arg_names.end();
 }
 
-/** An assignment has the unqualified type of its left operand; unknown after a pointer step it reports. */
+/** An assignment has the unqualified type of its left operand; unknown after an error it reports at an operand. */
 const SemType *Checker::assign_type(Expr *expr) {
     const SemType *target = check_expr(expr->lhs);
     const SemType *value = check_expr(expr->rhs);
-    bool stepped = (expr->op == "+=" || expr->op == "-=") && report_pointer_step(target, expr->loc);
+    bool failed = (expr->op == "+=" || expr->op == "-=") && report_pointer_step(target, expr->loc);
 
     // A compound assignment is no matrix operator; the operator written out is (spec 7.17).
     if (expr->op != "=" && (target->kind == SemKind::Matrix || value->kind == SemKind::Matrix)) {
@@ -799,7 +819,10 @@ const SemType *Checker::assign_type(Expr *expr) {
     }
 
     if (expr->op != "=") {
+        failed |= reject_record_operand(expr->lhs, "an operand of '" + expr->op + "'", "C23 6.5.17.3");
+        failed |= reject_record_operand(expr->rhs, "an operand of '" + expr->op + "'", "C23 6.5.17.3");
         bool rejected = reject_type_parameter(target, value, expr->loc, "'" + expr->op + "'");
+        failed |= rejected;
 
         // Only the value converts: a literal becomes a `T` target's type, and a `T` value takes a cast (spec 8.4).
         if (!rejected && is_float_param(target)) {
@@ -826,7 +849,7 @@ const SemType *Checker::assign_type(Expr *expr) {
         swizzle_write(expr);
     }
 
-    return stepped ? _types.unknown() : _types.without_quals(target);
+    return failed ? _types.unknown() : _types.without_quals(target);
 }
 
 /**
@@ -1162,6 +1185,12 @@ const SemType *Checker::unary_type(Expr *expr) {
         return _types.without_quals(operand);
     }
 
+    // C defines no prefix operator but '&' on a structure or union (spec 7.1).
+    if (reject_record_operand(expr->lhs, "the operand of '" + op + "'",
+                              op == "++" || op == "--" ? "C23 6.5.4.1" : op == "*" ? "C23 6.5.4.2" : "C23 6.5.4.3")) {
+        return _types.unknown();
+    }
+
     if (op == "*") {
         if (operand->kind == SemKind::Pointer || operand->kind == SemKind::Array) {
             return operand->base;
@@ -1171,8 +1200,6 @@ const SemType *Checker::unary_type(Expr *expr) {
     }
 
     if (op == "!") {
-        reject_record_operand(expr->lhs, "the operand of '!'", "C23 6.5.4.3");
-
         return _types.builtin(BuiltinKind::Int);
     }
 
@@ -1240,9 +1267,9 @@ const SemType *Checker::additive_type(const std::string &op, const SemType *lhs,
 }
 
 /**
- * The type of a binary operator's result; comparisons and logical operators give `int`. An operator trait's operator
- * on a `T` or on structs is an impl call (spec 8.8), an operator with a vector operand works lane by lane (7.11), and
- * one with a matrix operand is a product or works column by column (7.17).
+ * The type of a binary operator's result; comparisons and logical operators give `int`. An operator trait's operator on
+ * a `T` or with a struct operand is an impl call (spec 8.8), an operator with a vector operand works lane by lane
+ * (7.11), and one with a matrix operand is a product or works column by column (7.17).
  */
 const SemType *Checker::binary_type(Expr *expr) {
     const SemType *lhs = check_expr(expr->lhs);
@@ -1252,16 +1279,18 @@ const SemType *Checker::binary_type(Expr *expr) {
     const SemType *left = _types.without_quals(lhs);
     const SemType *right = _types.without_quals(rhs);
 
-    // An operator trait's operator on a `T` without the bound ops::Float, which follows C's rules, or on two of one
-    // struct type (spec 8.8).
+    // An operator trait's operator on a `T` without the bound ops::Float, which follows C's rules, or with a struct
+    // operand (spec 8.8).
     auto opaque = [](const SemType *side) { return side->kind == SemKind::Param && !is_float_param(side); };
 
     if (entry != nullptr && (opaque(left) || opaque(right))) {
         return bounded_operator_type(expr, *entry, left, right);
     }
 
-    if (entry != nullptr && left == right && left->kind == SemKind::Tag && left->tag->kind == TagKind::Struct) {
-        return struct_operator_type(expr, *entry, left);
+    const SemType *self = entry != nullptr ? operator_struct(left, right) : nullptr;
+
+    if (self != nullptr) {
+        return struct_operator_type(expr, *entry, self);
     }
 
     if (reject_type_parameter(lhs, rhs, expr->loc, "'" + op + "'")) {
@@ -1276,6 +1305,9 @@ const SemType *Checker::binary_type(Expr *expr) {
         return vector_operator_type(expr, left, right);
     }
 
+    // C defines no binary operator on a structure or union (spec 7.1).
+    reject_record_operand(expr->lhs, "an operand of '" + op + "'", std::string(binary_clause(op)));
+    reject_record_operand(expr->rhs, "an operand of '" + op + "'", std::string(binary_clause(op)));
     convert_to_float_param(expr->lhs, expr->rhs, expr->loc);
 
     if (op == "+" || op == "-") {
@@ -1292,11 +1324,6 @@ const SemType *Checker::binary_type(Expr *expr) {
 
     if (is_arithmetic_operator) {
         return _types.common_arithmetic(lhs, rhs);
-    }
-
-    if (op == "&&" || op == "||") {
-        reject_record_operand(expr->lhs, "an operand of '" + op + "'", op == "&&" ? "C23 6.5.14" : "C23 6.5.15");
-        reject_record_operand(expr->rhs, "an operand of '" + op + "'", op == "&&" ? "C23 6.5.14" : "C23 6.5.15");
     }
 
     // Comparisons and logical operators.

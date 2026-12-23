@@ -1,0 +1,47 @@
+// An operator with a structure or union operand is Cove's error at that operand, with the operator's C23 clause, apart
+// from an operator trait's operator with a struct operand, which calls the struct's impl after converting the other
+// operand to the struct as if by assignment (spec 7.1, 7.7, 8.8).
+import std::ops;
+import std::string { Str, String };
+import std::text::utf8 { Utf8 };
+
+struct P { int x; }
+struct Q { int x; }
+union U { int i; float f; }
+
+impl ops::Eq for P {
+    bool equals(const Self *other) const { return self.x == other.x; }
+}
+
+int strings(Str got, String s, const char *c, Utf8 u) {
+    int n = s == "abc";
+    n += got == c;
+    n += s == got;
+    n += u == "abc";
+    n += got + "abc";
+
+    return n;
+}
+
+int operands(P p, Q q, U u) {
+    int n = p == 3;
+    n += p == q;
+    n += q == p;
+    n += u == u;
+    n += p % 2;
+    n += p << 1;
+    n += -p;
+    n += ~p;
+    n += *p;
+    p++;
+    ++p;
+    p += 1;
+    int k = ++p;
+    int m = (p -= 1);
+
+    return n + k + m;
+}
+
+int main() {
+    return 0;
+}

@@ -855,8 +855,8 @@ struct Expr {
     const SemType *receiver_type = nullptr;
 
     /**
-     * Type checking: for an operator trait's operator on two structs or two `T`, or a bound's method called on a `T`,
-     * the trait (spec 8.7, 8.8); receiver_type is then the left operand's or receiver's type.
+     * Type checking: for an operator trait's operator with a struct operand or on two `T`, or a bound's method called
+     * on a `T`, the trait (spec 8.7, 8.8); receiver_type is then the left operand's or receiver's type.
      */
     const Symbol *bound_trait = nullptr;
 

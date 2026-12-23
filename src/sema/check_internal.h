@@ -93,6 +93,12 @@ const SemType *type_param_in(const SemType *type);
 /** True for std::string's `Str` with any qualifiers: the struct a string literal converts to (spec 7.7). */
 bool is_std_str(const SemType *type);
 
+/**
+ * The struct whose impl an operator trait's operator with the operand types `left` and `right`, either null, calls
+ * (spec 8.8): `left` when it is a struct, else `right` when it is one, else null.
+ */
+const SemType *operator_struct(const SemType *left, const SemType *right);
+
 /** What `expr` is under parentheses and unary `-` and `+`, each `-` toggling `sign` between empty and `-`. */
 const Expr *under_signs(const Expr *expr, std::string &sign);
 
@@ -509,11 +515,11 @@ private:
     const SemType *operand_type(Expr *expr);
     static bool reject_type_parameter(const SemType *operand, const SemType *other, const Loc &loc,
                                       const std::string &what);
-    void reject_record_operand(const Expr *operand, const std::string &what, const std::string &rule);
+    bool reject_record_operand(const Expr *operand, const std::string &what, const std::string &rule);
     ShapeRule shape_rule(const SemType *target, const SemType *value);
     void check_type_parameter_conversion(const SemType *target, const SemType *value, const Loc &loc);
     bool check_conversion(const SemType *target, const SemType *value, const Loc &loc, bool argument = false);
-    void convert_value(Expr *value, const SemType *target, const Loc &loc, bool argument = false);
+    bool convert_value(Expr *value, const SemType *target, const Loc &loc, bool argument = false);
     void note_slice_refusal(const Expr *value, const SemType *element, const Loc &loc);
     void note_slice_type(const SemType *type, const SemType *element, const Loc &loc);
     void convert_destructured(const SemType *target, const SemType *value, const Loc &loc);
