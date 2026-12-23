@@ -40,13 +40,16 @@ struct Utf8
 
 Bytes known to be valid UTF-8, made only by functions that check their input or produce valid UTF-8: [`validate`](#validate),
 and [`std::text::simdutf`](simdutf.md)'s conversions to UTF-8. A zero-initialized `Utf8` is the empty text. Every [`Str`](../string.md#Str) method
-works on it, promoted. Like the [`Str`](../string.md#Str) it composes, it views bytes it does not own.
+works on it, promoted. Like the [`Str`](../string.md#Str) it composes, it views bytes it does not own. `==`, `<` and the other
+comparisons compare its bytes, with another `Utf8`, a [`Str`](../string.md#Str), a `String` or a literal (spec 8.8).
 
 Fields:
 
 - [`compose Str bytes`](#Utf8.bytes): the text's bytes, valid UTF-8
 
-[lib/std/text/utf8.cove:41](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L41)
+Impls: [`impl AsStr for Utf8`](#impl-AsStr-for-Utf8).
+
+[lib/std/text/utf8.cove:42](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L42)
 
 ### <a id="Utf8.bytes"></a>`Utf8.bytes`
 
@@ -56,7 +59,30 @@ compose Str bytes
 
 the text's bytes, valid UTF-8
 
-[lib/std/text/utf8.cove:42](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L42)
+[lib/std/text/utf8.cove:43](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L43)
+
+## <a id="impl-AsStr-for-Utf8"></a>`impl AsStr for Utf8`
+
+[lib/std/text/utf8.cove:46](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L46)
+
+### <a id="Utf8.AsStr.as_str"></a>`Utf8::AsStr::as_str`
+
+```cove
+inline Str as_str() const
+```
+
+From [`AsStr::as_str`](../string.md#AsStr.as_str):
+
+A view of this value's bytes.
+
+Returns:
+
+- [`Str`](../string.md#Str): the view, valid while the value keeps its bytes.
+
+Cost:  
+O(1): an impl reads what the value holds and scans nothing.
+
+[lib/std/text/utf8.cove:47](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L47)
 
 ## <a id="REPLACEMENT"></a>`REPLACEMENT`
 
@@ -66,7 +92,7 @@ REPLACEMENT = 0xFFFD
 
 U+FFFD REPLACEMENT CHARACTER, what [`decode`](#decode) gives for invalid bytes
 
-[lib/std/text/utf8.cove:46](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L46)
+[lib/std/text/utf8.cove:53](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L53)
 
 ## <a id="decode"></a>`decode`
 
@@ -90,7 +116,7 @@ Cost:
 It reads at most 4 bytes: compares of the first two that pick the sequence's length and range, then a mask test, a
 shift and an or per later byte.
 
-[lib/std/text/utf8.cove:64](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L64)
+[lib/std/text/utf8.cove:71](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L71)
 
 ## <a id="validate"></a>`validate`
 
@@ -117,7 +143,7 @@ reads once at startup, per call of the kernel. When the flags enable AVX2 or the
 `COVE_STD_NO_RUNTIME_SIMD`, the kernel is the widest the flags enable. On AArch64, it runs Neon. Elsewhere it tests
 ASCII in 8-byte words, 32 bytes a step. The decoder takes the rest.
 
-[lib/std/text/utf8.cove:127](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L127)
+[lib/std/text/utf8.cove:134](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L134)
 
 ## <a id="count"></a>`count`
 
@@ -142,7 +168,7 @@ defines `COVE_STD_NO_RUNTIME_SIMD`, it does so also where the processor has AVX2
 which the runtime library reads once at startup. Otherwise it counts 16 bytes a step in portable vectors, then 8-byte
 words.
 
-[lib/std/text/utf8.cove:167](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L167)
+[lib/std/text/utf8.cove:174](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L174)
 
 ## <a id="encode"></a>`encode`
 
@@ -164,4 +190,4 @@ Returns:
 Cost:  
 At most 4 stores.
 
-[lib/std/text/utf8.cove:184](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L184)
+[lib/std/text/utf8.cove:191](https://github.com/jimka/covelang/blob/main/lib/std/text/utf8.cove#L191)
