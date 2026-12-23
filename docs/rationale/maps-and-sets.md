@@ -32,7 +32,7 @@ The group is a leaf with target files, chosen at compile time, as std's SIMD cod
 
 On identifier keys, std is behind `BTreeMap` beyond the spreads in this pair, which [Limits](../performance/limits.md) describes.
 
-**Cost.** A map lookup is a hash and usually one probe of a group of control bytes and one key comparison. A `Map` or a `Set` is 48 bytes on 64-bit targets, and its table is one block of `cap * (slot + 1)` bytes. A growth hashes every key again.
+**Cost.** A map lookup is a hash and usually one probe of a group of control bytes and one key comparison. A `Map` or a `Set` is 48 bytes on 64-bit targets, and its table is one block of `cap * (slot + 1)` bytes. A growth hashes every key again. A lookup by a `Str` in a map keyed by `String` costs what one in a `Map<Str, V>` costs, plus reading each compared key's view.
 
 An ordered map's lookup reads a few nodes, each scanned to the first key not less. An insert or remove moves the later slots of one node, and of a few more when a node splits or merges.
 
@@ -47,3 +47,4 @@ An ordered map's lookup reads a few nodes, each scanned to the first key not les
 - A node's keys and values in separate arrays, as Rust's nodes keep them: a walk could not return one address per entry.
 - A SIMD search of a node for integer keys: in the same prototype, a vectorized count of the keys less took 1.22 times the linear search's time on a `uint64_t` map and 0.96 times on a set. Choosing it per key type needs specialisation.
 - A comparator stored in the map: every comparison would be an indirect call. A key type with its own `ops::Ord` gives any order, inlined.
+- A trait relating a lookup type to the key type, Rust's `Borrow` or hashbrown's `Equivalent`, so that one `get` takes either: a type implements a trait once whatever its arguments, so `Str` could stand for one key type only. Maps keyed by a string type get `get_str` and its twins instead, from a second impl bounded by `string::AsStr`.

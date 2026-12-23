@@ -1,0 +1,1 @@
+main.cove:5:22: error: 'int' does not satisfy the bound 'AsStr' of type parameter 'K' of 'Map::get_str' (spec 8.7)

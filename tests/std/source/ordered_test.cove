@@ -10,7 +10,7 @@ import std::map { Map };
 import std::ops;
 import std::error { Error, OUT_OF_MEMORY };
 import std::mem { Allocator, AllocatorFunctions };
-import std::string { Str };
+import std::string { Str, String };
 import std::types;
 import std::test;
 import std::bench;
@@ -715,6 +715,158 @@ static int model_from(int from) {
     test::check(cs.first() == cs.last() && cs.iter().next() == cs.iter_from(3).next());
     s.free();
     m.free();
+}
+
+/** A String holding `text`; the test stops if that fails. */
+static String string_of(Str text) {
+    String s, Error e = String::from(text);
+    test::succeeded(e);
+
+    return s;
+}
+
+/** The keys the lookups by view find, each a String: "short" held inline, 40 bytes in a block, and "". */
+static void view_keys(Str keys[3]) {
+    keys[0] = "short";
+    keys[1] = "a key of forty bytes, kept on the heap!!";
+    keys[2] = "";
+}
+
+/** An OrderedMap of view_keys with the values 5, 40 and 100. */
+static OrderedMap<String, int> view_map() {
+    Str keys[3];
+    view_keys(keys);
+    const int values[] = { 5, 40, 100 };
+    OrderedMap<String, int> m = {};
+
+    for (size_t i = 0; i < 3; i++) {
+        test::succeeded(m.put(string_of(keys[i]), values[i]));
+    }
+
+    return m;
+}
+
+/** An OrderedSet of view_keys. */
+static OrderedSet<String> view_set() {
+    Str keys[3];
+    view_keys(keys);
+    OrderedSet<String> s = {};
+
+    for (size_t i = 0; i < 3; i++) {
+        _, Error e = s.insert(string_of(keys[i]));
+        test::succeeded(e);
+    }
+
+    return s;
+}
+
+/** Frees a map's String keys, then the map. */
+static void free_string_keys(OrderedMap<String, int> *m) {
+    auto it = m.iter_mut();
+
+    for (Entry<String, int> *e = it.next(); e != nullptr; e = it.next()) {
+        e.key.free();
+    }
+
+    m.free();
+}
+
+// The query's bytes are apart from the keys', so a lookup cannot pass by comparing pointers.
+[[test]] void string_keys_are_found_by_a_view() {
+    char long_bytes[] = "a key of forty bytes, kept on the heap!!";
+    Str long_view = { long_bytes, 40 };
+    OrderedMap<String, int> m = view_map();
+    test::equal<int>(*m.get_str("short"), 5);
+    test::equal<int>(*m.get_str(long_view), 40);
+    test::equal<int>(*m.get_str((Str){}), 100);
+    test::check(m.get_str("shor") == nullptr && m.get_str("shorter") == nullptr);
+
+    int *p = m.get_str_mut("short");
+    test::check(p == m.get_str("short"));
+    *p = 6;
+    test::equal<int>(*m.get_str("short"), 6);
+
+    Entry<String, int> old, bool found = m.remove_str("short");
+    test::check(found);
+    test::equal_text(old.key.as_str(), "short");
+    test::equal<int>(old.value, 6);
+    old.key.free();
+    test::check(m.get_str("short") == nullptr);
+    test::equal<size_t>(m.len(), 2);
+
+    Entry<String, int> none, bool again = m.remove_str("short");
+    test::check(!again && none.key.len() == 0 && none.value == 0);
+    free_string_keys(&m);
+
+    OrderedSet<String> s = view_set();
+    test::check(s.contains_str("short") && s.contains_str(long_view) && s.contains_str((Str){}));
+    test::check(!s.contains_str("shor") && !s.contains_str("shorter"));
+
+    String taken, bool removed = s.remove_str("short");
+    test::check(removed);
+    test::equal_text(taken.as_str(), "short");
+    taken.free();
+    test::check(!s.contains_str("short"));
+    test::equal<size_t>(s.len(), 2);
+
+    String zero, bool twice = s.remove_str("short");
+    test::check(!twice && zero.len() == 0);
+
+    auto left = s.iter_mut();
+
+    for (String *k = left.next(); k != nullptr; k = left.next()) {
+        k.free();
+    }
+
+    s.free();
+
+    // "" and the 40-byte key, "a key…", order before "b": the walks start at "short".
+    m = view_map();
+    auto from = m.iter_from_str("b");
+    const Entry<String, int> *e = from.next();
+    test::require(e != nullptr);
+    test::equal_text(e.key.as_str(), "short");
+    auto writable = m.iter_from_str_mut("b");
+    test::check(writable.next() == e);
+    free_string_keys(&m);
+
+    s = view_set();
+    auto keys_from = s.iter_from_str("b");
+    const String *k = keys_from.next();
+    test::require(k != nullptr);
+    test::equal_text(k.as_str(), "short");
+    auto writable_keys = s.iter_from_str_mut("b");
+    test::check(writable_keys.next() == k);
+    auto rest = s.iter_mut();
+
+    for (String *r = rest.next(); r != nullptr; r = rest.next()) {
+        r.free();
+    }
+
+    s.free();
+}
+
+// String's compare and Str's agree on bytes from 0x80, as in UTF-8's "été", and on prefixes.
+[[test]] void a_view_orders_as_its_string_key() {
+    const Str keys[] = { "a", "ab", "b", "zebra", "\xc3\xa9t\xc3\xa9", "a key of forty bytes, kept on the heap!!" };
+    OrderedMap<String, int> m = {};
+
+    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+        test::succeeded(m.put(string_of(keys[i]), (int)i));
+    }
+
+    auto all = m.iter();
+
+    for (const Entry<String, int> *e = all.next(); e != nullptr; e = all.next()) {
+        auto from = m.iter_from_str(e.key.as_str());
+        test::checkf(from.next() == e, "iter_from_str(\"%.*s\")", (int)e.key.len(), e.key.data());
+    }
+
+    auto past_z = m.iter_from_str("zz");    // 0xc3 orders after 'z'
+    const Entry<String, int> *last = past_z.next();
+    test::require(last != nullptr);
+    test::equal_text(last.key.as_str(), "\xc3\xa9t\xc3\xa9");
+    free_string_keys(&m);
 }
 
 /** xorshift64's numbers: the benchmarks' keys, then as many that are in no map, since none repeats. */

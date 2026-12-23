@@ -260,3 +260,45 @@ static void insert(Set<int> *s, int key) {
     s.free();
     test::equal<int>(counter.blocks, 0);
 }
+
+/** A String holding `text`; the test stops if that fails. */
+static String string_of(Str text) {
+    String s, Error e = String::from(text);
+    test::succeeded(e);
+
+    return s;
+}
+
+// The query's bytes are apart from the keys', so a lookup cannot pass by comparing pointers.
+[[test]] void string_keys_are_found_by_a_view() {
+    char long_bytes[] = "a key of forty bytes, kept on the heap!!";
+    Str long_view = { long_bytes, 40 };
+    const Str keys[] = { "short", "a key of forty bytes, kept on the heap!!", "" };
+    Set<String> s = {};
+
+    for (size_t i = 0; i < 3; i++) {
+        _, Error e = s.insert(string_of(keys[i]));
+        test::succeeded(e);
+    }
+
+    test::check(s.contains_str("short") && s.contains_str(long_view) && s.contains_str((Str){}));
+    test::check(!s.contains_str("shor") && !s.contains_str("shorter"));
+
+    String old, bool found = s.remove_str("short");
+    test::check(found);
+    test::equal_text(old.as_str(), "short");
+    old.free();
+    test::check(!s.contains_str("short"));
+    test::equal<size_t>(s.len(), 2);
+
+    String none, bool again = s.remove_str("short");
+    test::check(!again && none.len() == 0);
+
+    auto it = s.iter_mut();
+
+    for (String *k = it.next(); k != nullptr; k = it.next()) {
+        k.free();
+    }
+
+    s.free();
+}

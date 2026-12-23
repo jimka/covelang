@@ -1,6 +1,6 @@
 # Ordered maps and sets
 
-`OrderedMap<K, V>` and `OrderedSet<K>` in `std::ordered` on one B-tree: 512-byte nodes, entries whole and key first, a linear search to the first key not less, parent links so a walk is a node and an index; keys bounded by `ops::Ord`, custom orders by key types; no target files.
+`OrderedMap<K, V>` and `OrderedSet<K>` in `std::ordered` on one B-tree: 512-byte nodes, entries whole and key first, a linear search to the first key not less, parent links so a walk is a node and an index; keys bounded by `ops::Ord`, custom orders by key types; a map or set keyed by a string type also looked up by a `Str`; no target files.
 
 ## Decisions
 
@@ -25,10 +25,11 @@ Plan choices of `plans/implemented/std-ordered-map.md`, not the user's and open 
 - The names `std::ordered`, `OrderedMap<K, V>`, `OrderedSet<K>`, `Entry<K, V>` (its own, with `map::Entry`'s fields) and `Iter<E>`; the internal `_Head`, `_Node<S>`, `_Inner<S>`, `_Tree`, `NODE_BYTES`, `MIN_SLOTS` and `MAX_HEIGHT`, the types named with `_` since the copies use them (spec 8.1) and the constants `static constexpr` objects (`plans/implemented/std-internal-names.md`); `std::ordered` passes on `size_t` and `Error`.
 - `bench/compare/source/ordered_test.cove` compares, on 1,000,000 random `uint64_t` keys, puts into a new map, gets that hit and miss, a walk and ranges of 16 entries from a key in no map, and gets of the 10,000 identifiers, with C++'s `std::map`, Abseil's `absl::btree_map` (Ubuntu's `libabsl-dev`, `absl_btree`), Rust's `BTreeMap` and Zig's `Treap`, the one ordered structure of Zig's standard library, whose nodes are allocated one by one with `std.heap.c_allocator`; a Treap has no lower bound, so the Zig range starts from where `getEntryFor`'s miss ends. `Inputs` gains `wide` and `wide_count`, filled last in `prepare` from splitmix64, and `foreign.h` the constant `ORDERED_RANGE`. In the run of 2026-12-10 at commit 4794612f (`docs/performance/results.md`): at 1,000,000 `uint64_t` keys faster than `std::map`, `BTreeMap` and `Treap` on every work (ratios 1.26 to 27.1) and level with `btree_map` or faster (0.977 to 2.66) in every pair but one, a miss in the release profile with `x86-64-v3` (0.839); a hit on identifier keys level with `BTreeMap` within the spread in four of six pairs (Known gaps).
 
+Plan choices of plan `str-key-lookup`, not the user's and open to change (2026-12-23): `_Head::search`, `_Tree::find`, `_Tree::seek` and `_Tree::remove` are generic over the key looked up, `Q`, and take the order as an `inline` function parameter, `ordered::_order<K>` (`K`'s `compare`) or `ordered::_order_view<K>` (the `Str` against the stored key's view), while `insert` and `grow` keep `K`, since they store the key; the lookups by a `Str`, `get_str`, `get_str_mut`, `remove_str`, `iter_from_str` and `iter_from_str_mut` on `OrderedMap` and all but `get_str` and `get_str_mut` with `contains_str` on `OrderedSet`, sit in a second impl of each bounded by `string::AsStr`, as for `Map` ([Maps and sets](maps.md)).
+
 ## Known gaps
 
 - A SIMD search of a node for integer keys needs specialisation (spec 8); a vectorized count measured slower on maps in this layout and 4% faster on a set ([SIMD in std](simd-in-std.md)).
-- No lookup of a `String` key by a `Str`, as for `Map` ([Maps and sets](maps.md)).
 - A walk does not survive a remove, and addresses do not survive an insert that adds a key or a remove.
 - No reverse walk: the iteration convention has forward walks only ([Iteration](iteration.md)).
 - A hit on identifier keys takes 0.99 to 1.07 times the time of Rust's `BTreeMap` (ratios 0.937 to 1.01, `make bench-compare` at commit 4794612f, 2026-12-10, `docs/performance/limits.md`), level within the spread in four of its six pairs and behind it in the release profile at default flags and in clang 22's with `x86-64-v3`, so not clearly at the parity the standard for new modules asks for. Plan `generic-ord-compare` stopped each node's search at an equal key with one three-way `compare`, taking one `memcmp` per node visited off it; what remains is not measured apart.

@@ -68,7 +68,8 @@ types, the types with an impl of `string::AsStr`, `Str`, `String` and `std::text
 literal, compare their views in either order: `line == "quit"` with a `String line`, `got < s`, `"quit" == got` (spec
 8.8). Each costs what `a.as_str() == b.as_str()` costs, as it compiles to it. `<` orders two `String`s too, through
 `impl ops::Ord for String`, so `sort::sort<String>` sorts them as their views sort. Two `String`s compare through
-`String`'s own impls; any other pair through `Str`'s.
+`String`'s own impls; any other pair through `Str`'s. A string type's hash and comparisons agree with its view's, so a
+map or set keyed by one is looked up by a `Str` ([std::map](map.md)).
 
 - A failed allocation returns `(Error){ error::OUT_OF_MEMORY, error::STD }` and leaves the `String` as it was. The
   result is must-use (spec 6.1), so ignoring it warns, and `-Werror` makes that an error. Nothing aborts. `reserve`
