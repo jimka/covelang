@@ -95,7 +95,7 @@ impl Args {
         Str text = self._argv[self._next].to_str();
         bool is_option = !self._options_ended && text.len > 1 && text.data[0] == '-';
 
-        self._options_ended = self._options_ended || (is_option && text.equals("--"));
+        self._options_ended = self._options_ended || (is_option && text == "--");
         *out = (Arg){ .text = text, .is_option = is_option, .index = self._next };
         self._next++;
 

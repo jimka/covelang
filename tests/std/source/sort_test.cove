@@ -359,7 +359,7 @@ static void fill_pairs(Pair *pairs) {
     sort::sort<Str>(views, STRINGS);
 
     for (size_t i = 0; i < STRINGS; i++) {
-        test::checkf(strings[i].as_str() == views[i], "string %zu", i);
+        test::checkf(strings[i] == views[i], "string %zu", i);
         strings[i].free();
     }
 }

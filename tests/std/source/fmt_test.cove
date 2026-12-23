@@ -488,7 +488,7 @@ static const AllocatorFunctions refusing_functions = { refuse_allocate, refuse_r
     e.printf(format, ...copy);
     va_end(copy);
     test::succeeded(e.error());
-    test::checkf(e.as_str().equals((Str){ expected, (size_t)n }), "printf(\"%s\") on an empty builder", format);
+    test::checkf(e.as_str() == (Str){ expected, (size_t)n }, "printf(\"%s\") on an empty builder", format);
     e.free();
 
     // 45 bytes of the first block's 55, so that the text must grow past the room left.
@@ -497,7 +497,7 @@ static const AllocatorFunctions refusing_functions = { refuse_allocate, refuse_r
     test::equal<size_t>(b.capacity() - b.len(), 10);
     b.printf(format, ...args);
     test::succeeded(b.error());
-    test::checkf(b.as_str().slice(45, b.len()).equals((Str){ expected, (size_t)n }), "printf(\"%s\")", format);
+    test::checkf(b.as_str().slice(45, b.len()) == (Str){ expected, (size_t)n }, "printf(\"%s\")", format);
     b.free();
 }
 

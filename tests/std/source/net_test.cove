@@ -220,7 +220,7 @@ static bool closes_on_exec(net::Fd fd) {
         char text[net::ADDRESS_BUFFER_SIZE];
         size_t len = out[i].format(text);
         Str got = { text, len };
-        test::check(got.equals("127.0.0.1:9") || got.equals("[::1]:9"));
+        test::check(got == "127.0.0.1:9" || got == "[::1]:9");
     }
 }
 

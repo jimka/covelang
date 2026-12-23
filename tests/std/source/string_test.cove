@@ -1242,7 +1242,7 @@ static void fill_and_empty(Counter *counter, String *s, Str text, size_t capacit
 
     test::succeeded(b.error());
     test::equal<size_t>(b.len(), 10000);
-    test::check(b.as_str().equals(s.as_str()));
+    test::check(b.as_str() == s);
     b.free();
     s.free();
 }

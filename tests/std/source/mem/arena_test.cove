@@ -245,7 +245,7 @@ static int keys_from(const Arena *a, Ref<Item> r) {
     local[0] = 'j';
     test::equal<size_t>(copy.len, 5);
     test::check(copy.data != local);
-    test::check(copy.equals("hello"));
+    test::check(copy == "hello");
     // 5 bytes, rounded up to the arena's 8-byte steps.
     test::equal<ptrdiff_t>(a.mark() - before, 8);
     a.release();

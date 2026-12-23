@@ -69,7 +69,7 @@ enum : size_t {
 [[test]] void a_valid_text_is_its_bytes() {
     utf8::Utf8 text, bool ok = utf8::validate("h\xC3\xA9llo");
     test::require(ok);
-    test::check(text.equals("h\xC3\xA9llo"));
+    test::check(text == "h\xC3\xA9llo");
     test::equal<size_t>(text.slice(1, 3).len, 2);
     test::equal<size_t>(text.as_str().len, 6);
 }

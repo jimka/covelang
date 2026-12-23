@@ -345,11 +345,11 @@ static void reads_through_a_pipe(Str bytes) {
     size_t seen = 0;
 
     while (entries.next(&entry)) {
-        if (entry.name.equals("f")) {
+        if (entry.name == "f") {
             test::check(entry.kind == fs::REGULAR);
-        } else if (entry.name.equals("s")) {
+        } else if (entry.name == "s") {
             test::check(entry.kind == fs::DIRECTORY);
-        } else if (entry.name.equals("l")) {
+        } else if (entry.name == "l") {
             test::check(entry.kind == fs::SYMLINK);
         } else {
             test::checkf(false, "unexpected entry \"%.*s\"", (int)entry.name.len, entry.name.data);
