@@ -562,8 +562,8 @@ void Checker::warn_if_discarded(const Expr *expr) {
 }
 
 /**
- * Warn about an operator trait's operator on two structs or two `T`, a call of the impl's function, as about a call of
- * that function: unless it is `[[discardable]]`, which only a struct's impl can tell (spec 6.1, 8.8).
+ * Warn about an operator trait's operator with a struct operand or on two `T`, a call of the impl's function, as about
+ * a call of that function: unless it is `[[discardable]]`, which only a struct's impl can tell (spec 6.1, 8.8).
  */
 void Checker::warn_unused_operator(const Expr *expr) {
     std::string method = std::string(find_operator(expr->op)->method);

@@ -31,7 +31,7 @@ int main(void) {
 }
 ```
 
-**Why.** `string::view("x")` has three faults. It runs `strlen`, which only an optimizing compiler folds. It stops at an embedded `\0`. And it is noise at every call. The checker already knows the target type of an initializer, argument, return or assignment. So it can make the literal a `Str` there, with the length that C itself counts. A literal is never a `char *` value in disguise, so the conversion cannot hide a `strlen`.
+**Why.** `string::view("x")` has three faults. It runs `strlen`, which only an optimizing compiler folds. It stops at an embedded `\0`. And it is noise at every call. The checker already knows the target type of an initializer, argument, return or assignment, and of an operand beside a `Str` in `==` or `<`, whose impl takes two `Str`. So it can make the literal a `Str` there, with the length that C itself counts. A literal is never a `char *` value in disguise, so the conversion cannot hide a `strlen`.
 
 **Cost.** None at run time: the length is a constant. Cove writes each converted literal twice in the generated C, the second time under `sizeof`. That creates no second string.
 
@@ -42,3 +42,4 @@ int main(void) {
 - Converting any `char *`: a hidden `strlen` per conversion. Passing one where a `Str` is expected is an error. Its note names `to_str()`, the conversion written out.
 - Any struct shaped like `Str`, or a user's own `Str`: the compiler knows only std's `Str`, as Rust's compiler knows `str`.
 - Converting to `Utf8`: it would skip validation.
+- An error for `s == "lit"` naming `s.equals("lit")`: the target is known, as for an argument, and both forms compile to the same length test and `memcmp`.

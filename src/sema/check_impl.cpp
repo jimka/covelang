@@ -80,6 +80,14 @@ bool is_lvalue(const Expr *expr) {
            expr->kind == ExprKind::StringLiteral;
 }
 
+const SemType *operator_struct(const SemType *left, const SemType *right) {
+    auto is_struct = [](const SemType *type) {
+        return type != nullptr && type->kind == SemKind::Tag && type->tag->kind == TagKind::Struct;
+    };
+
+    return is_struct(left) ? left : is_struct(right) ? right : nullptr;
+}
+
 namespace {
 
 /**
@@ -749,7 +757,10 @@ const SemType *Checker::bounded_operator_type(Expr *expr, const OperatorTrait &e
     return _types.unknown();
 }
 
-/** An operator trait's operator on two values of the struct `type`: an impl of the trait must apply to it (O3). */
+/**
+ * An operator trait's operator with an operand of the struct `type`, which operator_struct picks: an impl of the trait
+ * must apply to it (O3), and the other operand converts to `type` as if by assignment (spec 7.7, 8.8).
+ */
 const SemType *Checker::struct_operator_type(Expr *expr, const OperatorTrait &entry, const SemType *type) {
     const TraitFunctions *implemented = find_operator_functions(functions_of(_impls, type), entry.trait);
 
@@ -758,6 +769,18 @@ const SemType *Checker::struct_operator_type(Expr *expr, const OperatorTrait &en
                              std::string(entry.trait) + "' from std::ops that applies to it (spec 8.8)");
 
         return _types.unknown();
+    }
+
+    // Each operand converts to `type` as a call's argument does, so a string literal beside a `Str` becomes one (spec
+    // 7.7, 8.8); an operand of that type already needs nothing.
+    for (Expr *operand : {expr->lhs, expr->rhs}) {
+        if (_types.without_quals(operand->sem) != type && convert_value(operand, type, operand->loc)) {
+            note(expr->loc, "'" + std::string(entry.op) + "' on '" + describe_type(type) + "' calls '" +
+                                std::string(entry.method) + "' of its impl of '" + std::string(entry.trait) +
+                                "' from std::ops, which takes two '" + describe_type(type) + "' values (spec 8.8)");
+
+            return _types.unknown();
+        }
     }
 
     return record_operator(expr, entry, *implemented->impl->trait, type, implemented->find(std::string(entry.method)));

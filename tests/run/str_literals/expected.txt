@@ -27,5 +27,11 @@ assigned 8
 field 5
 ptr 3
 elem 4
+eq 1 1 0
+ne 1 0
+ord 1 1 1 0
+cond 1
+call 1
+generic 2
 view 3
 plain

@@ -560,8 +560,9 @@ private:
 
     /**
      * Report an operator of std::ops or a bound's method that calls an impl function, as Instances::bound_callee finds
-     * the callee for the printer: on structs, and in an instance by the type argument bound, which the message names
-     * (spec 7.4, 8.7, 8.8). The operator is spelled as its trait's function, a method as written, as report_use does.
+     * the callee for the printer: with a struct operand, and in an instance by the type argument bound, which the
+     * message names (spec 7.4, 8.7, 8.8). The operator is spelled as its trait's function, a method as written, as
+     * report_use does.
      */
     void report_bound_call(const Expr &expr) {
         static const std::vector<const SemType *> NO_ARGS;
