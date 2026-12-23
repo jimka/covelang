@@ -1,0 +1,12 @@
+// A call of a parameter spelled like a function-like macro of the module's C file is the macro's call, which the C
+// preprocessor expands (spec 2.4): one error, and no check of its arguments against the parameter's type, whether the
+// macro drops an argument, as `halve` does, or uses it as a value, as `twice` does.
+import c "calls.h";
+
+int pick(int (*halve)(int), int (*twice)(int)) {
+    return halve(0) + twice("text");
+}
+
+int main(void) {
+    return 0;
+}

@@ -1,0 +1,2 @@
+main.cove:7:12: error: 'halve' is called here, but 'calls.h' defines it as a function-like macro, which the C preprocessor expands at this call (spec 2.4)
+main.cove:7:23: error: 'twice' is called here, but 'calls.h' defines it as a function-like macro, which the C preprocessor expands at this call (spec 2.4)
