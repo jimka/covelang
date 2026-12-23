@@ -13,7 +13,7 @@ parse("42");          // warning: result of parse() is unused
 ```
 
 - `[[discardable]]` on a function or method opts it out. Typical uses are functions that return `self` for chaining.
-- An operator trait's operator that calls an impl's function (8.8), `p + q;` on two structs or two `T`, is checked as a call of that function; on a `T`, whose copy's function is unknown, it is always must-use, as a bound's method is (8.7).
+- An operator trait's operator that calls an impl's function (8.8), `p + q;` with a struct operand or on two `T`, is checked as a call of that function; on a `T`, whose copy's function is unknown, it is always must-use, as a bound's method is (8.7).
 - Casting a call to `void` discards its result explicitly, as in C.
 - A result is ignored when the call's value is thrown away: the call is an expression statement or the first or third clause of a `for`, the left operand of a comma, or the right operand of a comma, a branch of `?:` or either operand of `??` whose own value is thrown away, or the call that ends a `?.` chain whose value is thrown away (4.4). Parentheses make no difference. Calls through function pointers are not checked, because the property belongs to the function, not to its type.
 - Functions from imported C headers keep C semantics: they are must-use only if the header marks them `[[nodiscard]]` or `__attribute__((warn_unused_result))`. A function the header also defines as a macro is never must-use, since the macro is called.

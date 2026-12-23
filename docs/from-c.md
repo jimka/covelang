@@ -230,6 +230,7 @@ Cove holds a fixed list of C23 ([the rationale](rationale/supported-c.md) explai
 | `char *buf` grown with `malloc`, `realloc` and `strcat` | `String` with `append`, or `string::Builder`, whose appends keep the first failure for one check at the end, `import std::string;` | [The standard library](rationale/the-standard-library.md) |
 | `snprintf` into a buffer grown by hand, or `open_memstream` and `fprintf` | `b.printf(format, …)` on a `string::Builder`, checked once with `b.error()`, with `import std::fmt;` | [The standard library](rationale/the-standard-library.md) |
 | `strncmp(s, p, strlen(p)) == 0` | `s.starts_with(p)` on a `Str` | [The standard library](rationale/the-standard-library.md) |
+| `strcmp(s, "quit") == 0`, or a length test and `memcmp` | `s == "quit"` on a `Str`, which compares the lengths, then the bytes | [String literals as Str](rationale/string-literals-as-str.md) |
 | `strrchr(s, c)` or `memrchr(s, c, n)` | `s.rfind_byte(c)` on a `Str` | [The standard library](rationale/the-standard-library.md) |
 | `strpbrk(s, set)` or `strcspn(s, set)` | `s.find_any(set)` on a `Str` | [The standard library](rationale/the-standard-library.md) |
 | `strdup(s)` | `String t, Error e = String::from(s.to_str());` | [The standard library](rationale/the-standard-library.md) |

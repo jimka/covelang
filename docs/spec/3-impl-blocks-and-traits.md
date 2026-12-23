@@ -118,7 +118,7 @@ A callee's name may be in parentheses, as C allows: `(f)(x)`, `(Tr::m)(p)` and `
 
 As the first argument of `std::test`'s `mock` and `unmock`, `T::m` and `T::Tr::m` may name a method (7.9).
 
-With an impl of one of `std::ops`'s operator traits, `==`, `!=`, `<`, `<=`, `>`, `>=`, `+`, `-`, `*` and `/` on two values of a struct call the impl's function (8.8).
+With an impl of one of `std::ops`'s operator traits, `==`, `!=`, `<`, `<=`, `>`, `>=`, `+`, `-`, `*` and `/` with a struct operand call the impl's function (8.8).
 
 ## 3.5 Impls across modules
 

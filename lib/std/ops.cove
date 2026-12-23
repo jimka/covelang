@@ -26,8 +26,9 @@
 // Built-in types satisfy the traits as C defines their operators, with no impl.
 
 /**
- * A type whose values compare for equality: `==` calls `equals`, and `!=` negates it, on two values of the type, and a
- * generic body bounded by `Eq` may use both on a `T`. Arithmetic types, enums and pointers satisfy it, with no impl.
+ * A type whose values compare for equality: `==` calls `equals`, and `!=` negates it, with an operand of the type, the
+ * other converted to it, and a generic body bounded by `Eq` may use both on a `T`. Arithmetic types, enums and pointers
+ * satisfy it, with no impl.
  *
  * Example:
  * ```cove
@@ -64,9 +65,9 @@ trait Eq {
 }
 
 /**
- * A type whose values are ordered: `<`, `<=`, `>` and `>=` compare the result of `compare` with 0, on two values of the
- * type, and a generic body bounded by `Ord` may use them on a `T`. Arithmetic types, enums and object pointers satisfy
- * it, with no impl.
+ * A type whose values are ordered: `<`, `<=`, `>` and `>=` compare the result of `compare` with 0, with an operand of
+ * the type, the other converted to it, and a generic body bounded by `Ord` may use them on a `T`. Arithmetic types,
+ * enums and object pointers satisfy it, with no impl.
  *
  * Example:
  * ```cove

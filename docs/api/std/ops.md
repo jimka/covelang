@@ -30,8 +30,9 @@ The public declarations of [lib/std/ops.cove](https://github.com/jimka/covelang/
 trait Eq
 ```
 
-A type whose values compare for equality: `==` calls [`equals`](#Eq.equals), and `!=` negates it, on two values of the type, and a
-generic body bounded by `Eq` may use both on a `T`. Arithmetic types, enums and pointers satisfy it, with no impl.
+A type whose values compare for equality: `==` calls [`equals`](#Eq.equals), and `!=` negates it, with an operand of the type, the
+other converted to it, and a generic body bounded by `Eq` may use both on a `T`. Arithmetic types, enums and pointers
+satisfy it, with no impl.
 
 Example:
 
@@ -52,7 +53,7 @@ impl ops::Eq for Key {
 
 Impls: [`impl ops::Eq for BitSet`](bitset.md#impl-ops.Eq-for-BitSet), [`impl<T, I: Index> ops::Eq for Ref<T, I>`](mem/arena.md#impl-T-I-Index-ops.Eq-for-Ref-T-I), [`impl<T, I: Index> ops::Eq for Handle<T, I>`](pool.md#impl-T-I-Index-ops.Eq-for-Handle-T-I), [`impl ops::Eq for Str`](string.md#impl-ops.Eq-for-Str), [`impl ops::Eq for String`](string.md#impl-ops.Eq-for-String).
 
-[lib/std/ops.cove:48](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L48)
+[lib/std/ops.cove:49](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L49)
 
 ### <a id="Eq.equals"></a>`Eq::equals`
 
@@ -75,7 +76,7 @@ The impl's function, whose cost the impl decides. `==` calls it directly, and th
 negates its result. Each operand is passed by its address, or copied into a one-element array when it is not an
 lvalue qualified at most `const`. A built-in type has no impl: its `==` and `!=` are C's operators.
 
-[lib/std/ops.cove:63](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L63)
+[lib/std/ops.cove:64](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L64)
 
 ## <a id="Ord"></a>`Ord`
 
@@ -83,9 +84,9 @@ lvalue qualified at most `const`. A built-in type has no impl: its `==` and `!=`
 trait Ord
 ```
 
-A type whose values are ordered: `<`, `<=`, `>` and `>=` compare the result of [`compare`](#Ord.compare) with 0, on two values of the
-type, and a generic body bounded by `Ord` may use them on a `T`. Arithmetic types, enums and object pointers satisfy
-it, with no impl.
+A type whose values are ordered: `<`, `<=`, `>` and `>=` compare the result of [`compare`](#Ord.compare) with 0, with an operand of
+the type, the other converted to it, and a generic body bounded by `Ord` may use them on a `T`. Arithmetic types,
+enums and object pointers satisfy it, with no impl.
 
 Example:
 
@@ -110,7 +111,7 @@ impl ops::Ord for Key {
 
 Impls: [`impl<T: ops::Ord> ops::Ord for Reverse<T>`](heap.md#impl-T-ops.Ord-ops.Ord-for-Reverse-T), [`impl ops::Ord for Str`](string.md#impl-ops.Ord-for-Str), [`impl ops::Ord for String`](string.md#impl-ops.Ord-for-String).
 
-[lib/std/ops.cove:91](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L91)
+[lib/std/ops.cove:92](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L92)
 
 ### <a id="Ord.compare"></a>`Ord::compare`
 
@@ -134,7 +135,7 @@ call it directly, and the C compiler can inline it. Each operand is passed by it
 one-element array when it is not an lvalue qualified at most `const`. A built-in type has no impl: its operators
 are C's. A bound's `compare` in a copy for one is two copies into temporaries and at most two compares.
 
-[lib/std/ops.cove:107](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L107)
+[lib/std/ops.cove:108](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L108)
 
 ## <a id="Add"></a>`Add`
 
@@ -161,7 +162,7 @@ impl ops::Add for Fixed {
 }
 ```
 
-[lib/std/ops.cove:129](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L129)
+[lib/std/ops.cove:130](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L130)
 
 ### <a id="Add.add"></a>`Add::add`
 
@@ -184,7 +185,7 @@ The impl's function, whose cost the impl decides. `+` calls it directly, and the
 operand is passed by its address, or copied into a one-element array when it is not an lvalue qualified at most
 `const`. A built-in type has no impl: its `+` is C's operator.
 
-[lib/std/ops.cove:144](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L144)
+[lib/std/ops.cove:145](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L145)
 
 ## <a id="Sub"></a>`Sub`
 
@@ -211,7 +212,7 @@ impl ops::Sub for Fixed {
 }
 ```
 
-[lib/std/ops.cove:166](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L166)
+[lib/std/ops.cove:167](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L167)
 
 ### <a id="Sub.sub"></a>`Sub::sub`
 
@@ -234,7 +235,7 @@ The impl's function, whose cost the impl decides. `-` calls it directly, and the
 operand is passed by its address, or copied into a one-element array when it is not an lvalue qualified at most
 `const`. A built-in type has no impl: its `-` is C's operator.
 
-[lib/std/ops.cove:181](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L181)
+[lib/std/ops.cove:182](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L182)
 
 ## <a id="Mul"></a>`Mul`
 
@@ -263,7 +264,7 @@ impl ops::Mul for Fixed {
 
 Impls: [`impl<T: ops::Float> ops::Mul for Quat<T>`](math.md#impl-T-ops.Float-ops.Mul-for-Quat-T), [`impl ops::Mul for Quatf`](math.md#impl-ops.Mul-for-Quatf), [`impl ops::Mul for Quatd`](math.md#impl-ops.Mul-for-Quatd).
 
-[lib/std/ops.cove:203](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L203)
+[lib/std/ops.cove:204](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L204)
 
 ### <a id="Mul.mul"></a>`Mul::mul`
 
@@ -286,7 +287,7 @@ The impl's function, whose cost the impl decides. `*` calls it directly, and the
 operand is passed by its address, or copied into a one-element array when it is not an lvalue qualified at most
 `const`. A built-in type has no impl: its `*` is C's operator.
 
-[lib/std/ops.cove:218](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L218)
+[lib/std/ops.cove:219](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L219)
 
 ## <a id="Div"></a>`Div`
 
@@ -313,7 +314,7 @@ impl ops::Div for Fixed {
 }
 ```
 
-[lib/std/ops.cove:240](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L240)
+[lib/std/ops.cove:241](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L241)
 
 ### <a id="Div.div"></a>`Div::div`
 
@@ -336,7 +337,7 @@ The impl's function, whose cost the impl decides. `/` calls it directly, and the
 operand is passed by its address, or copied into a one-element array when it is not an lvalue qualified at most
 `const`. A built-in type has no impl: its `/` is C's operator.
 
-[lib/std/ops.cove:255](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L255)
+[lib/std/ops.cove:256](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L256)
 
 ## <a id="Float"></a>`Float`
 
@@ -361,4 +362,4 @@ T lerp<T: ops::Float>(T a, T b, T t) {
 }
 ```
 
-[lib/std/ops.cove:275](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L275)
+[lib/std/ops.cove:276](https://github.com/jimka/covelang/blob/main/lib/std/ops.cove#L276)

@@ -58,8 +58,10 @@ int main() {
 - A struct's impl lives in the struct's own module, as the orphan rule requires (spec 3.5); a C struct's may live in any
   module, once per trait program-wide (spec 3.7). A built-in or pointer type takes no impl of these traits, since C
   defines its operators (spec 3.8).
-- An operator calls the impl with both operands of the struct's type, each by address when it is an lvalue qualified at
-  most `const` and copied otherwise (spec 8.8). Any other mix, such as `p < 3`, is C's.
+- An operator with a struct operand calls that struct's impl, the left one's when both are structs. The other operand
+  converts to that struct as an argument does, so `got == "quit"` converts the literal. Each operand goes by address
+  when it is an lvalue qualified at most `const` and is copied otherwise (spec 8.8). Any other operator with a structure
+  or union operand is an error (spec 7.1).
 - A generic body reaches `Eq`, `Add`, `Sub`, `Mul` and `Div` only through their operators. With `T: ops::Ord` it may
   also call `a.compare(&b)`: the impl's function for a struct, and `-1`, `0` or `1` from `<` and `>` for a built-in
   type, each operand read once (spec 8.8).
