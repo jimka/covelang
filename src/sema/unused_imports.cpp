@@ -15,6 +15,7 @@
 #include "sema/c_headers.h"
 #include "sema/impls.h"
 #include "sema/lookup.h"
+#include "support/source.h"
 
 // What marks an import used, by what resolution and checking recorded, never by spelling (docs/build/projects.md,
 // warn_unused_imports): the import a module segment is the binding of; the list entry or `*` that bound a name or a
@@ -411,34 +412,13 @@ private:
         }
     }
 
-    /**
-     * Each identifier of the preprocessor line `text` after its directive's name, outside its string and character
-     * literals, to `mark`.
-     */
+    /** Each identifier of the preprocessor line `text` after its directive's name (c_identifiers), to `mark`. */
     template <typename Mark> static void text_words(std::string_view text, Mark mark) {
-        auto word_char = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; };
         std::string_view directive = directive_of(text);
+        size_t after = static_cast<size_t>(directive.data() - text.data()) + directive.size();
 
-        for (size_t i = static_cast<size_t>(directive.data() - text.data()) + directive.size(); i < text.size(); i++) {
-            size_t start = i;
-
-            if (text[i] == '"' || text[i] == '\'') {
-                char close = text[i];
-
-                for (i++; i < text.size() && text[i] != close; i++) {
-                    i += text[i] == '\\' ? 1 : 0;
-                }
-
-                continue;
-            }
-
-            while (i < text.size() && word_char(text[i])) {
-                i++;
-            }
-
-            if (i > start && std::isdigit(static_cast<unsigned char>(text[start])) == 0) {
-                mark(std::string(text.substr(start, i - start)));
-            }
+        for (std::string_view name : c_identifiers(text.substr(after))) {
+            mark(std::string(name));
         }
     }
 
