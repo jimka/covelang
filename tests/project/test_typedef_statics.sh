@@ -33,7 +33,7 @@ grep -qF 'static|source/main.cove|20|32|first|source/geometry.cove|40|18|' <<<"$
 grep -qF 'static|source/main.cove|20|48|lanes|source/geometry.cove|46|19|' <<<"$out"
 grep -qF 'static|source/main.cove|20|73|lanes|source/geometry.cove|46|19|' <<<"$out"
 grep -qF 'static|source/main.cove|17|16|splat|source/geometry.cove|34|21|' <<<"$out"
-! grep -qF 'static|source/main.cove|12|15|splat|' <<<"$out"
+lacks -qF 'static|source/main.cove|12|15|splat|' <<<"$out"
 
 # A struct's typedefs, `Self` and a header's typedef of a struct get the lines too: `Pt::` and `FILE::` where they are
 # written, `Self::` in the impl on `Spot`.
@@ -91,11 +91,11 @@ grep -qF 'static|source/main.cove|9|30|make|source/box.cove|12|22|' <<<"$out"
 grep -qF 'static|source/main.cove|15|31|make|source/box.cove|38|22|' <<<"$out"
 grep -qF 'static|source/main.cove|15|31|with|source/box.cove|18|22|' <<<"$out"
 grep -qF 'static|source/main.cove|15|31|build|source/box.cove|30|17|' <<<"$out"
-! grep -qF 'static|source/main.cove|15|31|make|source/box.cove|12|22|' <<<"$out"
+lacks -qF 'static|source/main.cove|15|31|make|source/box.cove|12|22|' <<<"$out"
 grep -qF 'static|source/box.cove|39|23|make|source/box.cove|38|22|' <<<"$out"
-! grep -qF 'static|source/box.cove|39|23|make|source/box.cove|12|22|' <<<"$out"
+lacks -qF 'static|source/box.cove|39|23|make|source/box.cove|12|22|' <<<"$out"
 grep -qF 'static|source/box.cove|21|16|make|source/box.cove|12|22|' <<<"$out"
-! grep -qF 'static|source/box.cove|21|16|make|source/box.cove|38|22|' <<<"$out"
+lacks -qF 'static|source/box.cove|21|16|make|source/box.cove|38|22|' <<<"$out"
 
 for type in long char; do
     text=$(sed "18s/.*/    box::Box<$type>::/" source/main.cove)

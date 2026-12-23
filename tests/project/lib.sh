@@ -38,6 +38,15 @@ prints() {
     fi
 }
 
+# lacks ARGS...: grep with ARGS, as `lacks -qF TEXT FILE`, must find no match. `! grep` cannot stop a `bash -e`
+# script, which ignores the status of a command that `!` negates.
+lacks() {
+    if grep "$@"; then
+        echo "expected no match: grep $*" >&2
+        return 1
+    fi
+}
+
 # warns NAME CMD...: CMD must succeed; print yes if it warns that NAME's result is unused, else no.
 warns() {
     local name=$1 err
