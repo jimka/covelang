@@ -30,7 +30,7 @@ import std::path { Str, String };
 path::Error object_path(Str source, String *out) {
     String clean, path::Error e = path::normalize(source);
     defer clean.free();
-    Str rest, bool under = path::strip_prefix(clean.as_str(), "source");
+    Str rest, bool under = path::strip_prefix(clean, "source");
 
     if (!under) {
         rest = clean.as_str();

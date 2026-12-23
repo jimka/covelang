@@ -66,10 +66,11 @@ has it, asked per call unless the flags enable AVX2 or the build defines `COVE_S
 does, through `impl ops::Eq` for `Str` and for `String`, so both can key a [map](map.md). Comparisons between string
 types, the types with an impl of `string::AsStr`, `Str`, `String` and `std::text::utf8`'s `Utf8`, and between one and a
 literal, compare their views in either order: `line == "quit"` with a `String line`, `got < s`, `"quit" == got` (spec
-8.8). Each costs what `a.as_str() == b.as_str()` costs, as it compiles to it. `<` orders two `String`s too, through
-`impl ops::Ord for String`, so `sort::sort<String>` sorts them as their views sort. Two `String`s compare through
-`String`'s own impls; any other pair through `Str`'s. A string type's hash and comparisons agree with its view's, so a
-map or set keyed by one is looked up by a `Str` ([std::map](map.md)).
+8.8). Each costs what `a.as_str() == b.as_str()` costs, as it compiles to it. A string type also passes where a function
+declares a `Str` parameter, `io::write_line(s)`, as its view, at the cost of `as_str()` (spec 7.7). `<` orders two
+`String`s too, through `impl ops::Ord for String`, so `sort::sort<String>` sorts them as their views sort. Two `String`s
+compare through `String`'s own impls; any other pair through `Str`'s. A string type's hash and comparisons agree with
+its view's, so a map or set keyed by one is looked up by a `Str` ([std::map](map.md)).
 
 - A failed allocation returns `(Error){ error::OUT_OF_MEMORY, error::STD }` and leaves the `String` as it was. The
   result is must-use (spec 6.1), so ignoring it warns, and `-Werror` makes that an error. Nothing aborts. `reserve`
@@ -105,7 +106,7 @@ map or set keyed by one is looked up by a `Str` ([std::map](map.md)).
   `append`, `append_byte`, `reserve`, `free` and copying the struct elsewhere invalidate them, and `set_len` and `clear`
   end views of the bytes past the new length. A view passed to `append` may point into the string only within its bytes
   in use, and only when the append needs no growth: call `s.reserve(2 * s.len())` first, and once that succeeds
-  `s.append(s.as_str())` cannot grow.
+  `s.append(s)` cannot grow.
 - `std::string` and `std::libc::string` both bind `string`, so a file that needs both writes
   `import std::libc::string as cstring;`.
 - The methods' names are taken on `Str` and `String` in every program that contains `std::string` (spec 3.2), and

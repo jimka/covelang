@@ -97,7 +97,7 @@ type, `long double` and `bool` included, and for `void *` and `const void *`. A 
 `size_t` or `int32_t`, is that type. For the others:
 
 - a struct: compare what matters with `check`, or its fields with `equal`;
-- a `Str` or a `String`: `equal_text(s.as_str(), "text")`;
+- a `Str` or a `String`: `equal_text(s, "text")`, a `String` passing as its view;
 - a C string: `equal_c_text`; `equal<char *>` does not compile, since it would compare addresses;
 - another pointer: `equal<const void *>(p, q)`, to which an object pointer converts; `equal<int *>` does not compile.
 

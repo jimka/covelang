@@ -1,6 +1,6 @@
 # 7.13 Exact parameters
 
-A parameter declared `[[exact]] T v` takes no implicit conversion: its argument must already have type `T`, or be a constant that `T` holds exactly. An argument that would convert, as C converts an argument by assignment (C23 6.5.3.3), is an error at that argument. Of Cove's conversions to a language item, only a string literal's to `Str` (7.7) applies, which `equal_text` relies on; an array or a slice converts to no slice (7.14), so it must have the slice parameter's own type. Cove consumes the attribute, and the generated C is the same as without it. `std::test`'s `equal`, `equal_text` and `equal_c_text` mark both their parameters (7.8).
+A parameter declared `[[exact]] T v` takes no implicit conversion: its argument must already have type `T`, or be a constant that `T` holds exactly. An argument that would convert, as C converts an argument by assignment (C23 6.5.3.3), is an error at that argument. Of Cove's conversions to a language item, only a string literal's to `Str` and a string type's view (7.7) apply, which `equal_text` relies on; an array or a slice converts to no slice (7.14), so it must have the slice parameter's own type. Cove consumes the attribute, and the generated C is the same as without it. `std::test`'s `equal`, `equal_text` and `equal_c_text` mark both their parameters (7.8).
 
 ```cove
 bool same([[exact]] long a, [[exact]] long b);
