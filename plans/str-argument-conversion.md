@@ -580,3 +580,5 @@ int main() {
 [^one-message]: Two messages for one check would be two copies of the rule. A view is a conversion of a value, and conversion errors stand at the value (ssot `conversions.md`), so the comparison's error moves from the operator to the operand. Its text no longer names the operator, which the line shows; `tests/diagnostics/string_view_scope` pins the new text.
 
 [^no-pointer]: Operators do not auto-deref either: a `String *` compares as `*out == "."` (plan `string-comparisons`). Converting a pointer would also make `width(&s)` pass a view and hide a null dereference. `width(*p)` works.
+
+**User decisions (2026-12-23):** the user approved the plan with every recommendation: only a parameter declared `Str` converts (a type parameter made `Str` by a type argument does not); an `[[exact]] Str` parameter takes the view; existing `f(x.as_str())` calls are rewritten in a separate commit after the feature, keeping the tests of `as_str` itself; `callers` and `callees` missing the implicit `as_str` call is recorded as a known gap in `agent-queries.md`, with a later plan for index lines of implicit calls; a `String` that is not an lvalue still converts.
