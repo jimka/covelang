@@ -212,6 +212,40 @@ struct Shape {
 }
 
 enum Turn { LEFT, RIGHT }    // which way to turn
+
+/** A crate of one value. */
+struct Crate<T> {
+    T value;    // the content
+}
+
+impl<T> Crate<T> {
+    /**
+     * How many values it holds.
+     *
+     * Returns:
+     * - `int`: one.
+     *
+     * Cost:
+     * O(1).
+     */
+    int size() const { return 1; }
+}
+
+impl<T: Area> Crate<T> {
+    /**
+     * The area of its value.
+     *
+     * Returns:
+     * - `int`: the area.
+     *
+     * Cost:
+     * O(1).
+     */
+    int surface() const { return self.value.area(); }
+}
+
+/** A crate of a way, which has no area. */
+typedef Crate<Way> WayCrate;
 COVE
 cat >"$root/lib/std/shape.cove" <<'COVE'
 // A note for maintainers, which no page shows.
@@ -364,6 +398,9 @@ COVE
 # The first run writes the page that std::shape's See: line links, which docs/ does not hold yet.
 "${gen[@]}" "$COVE"
 page=$root/docs/api/std/geo.md
+
+# A typedef lists the impls that apply to its type: not `impl<T: Area> Crate<T>`, as `Way` has no area (spec 8.7).
+grep -qxF 'Impls: [`impl<T> Crate<T>`](#impl-T-Crate-T).' "$page"
 
 # Each listed declaration has its id, a second impl of a type the next free one, its signature without its body, and
 # its doc comment; statics and `_` names are left out, and a code span links the declaration it names, never the entry

@@ -60,6 +60,11 @@ struct SemType {
     bool untold_length = false;              // Array: a length Cove does not compute, unlike `[]`: written or completed
 };
 
+/** True for a type the frontend cannot see into: null or the unknown type. */
+inline bool is_unknown(const SemType *type) {
+    return type == nullptr || type->kind == SemKind::Unknown;
+}
+
 /** Where a C header declares something, as libclang's expansion location gives it; no file for none. */
 struct CPlace {
     std::string file;
@@ -303,6 +308,9 @@ size_t type_nesting(const SemType *type);
 
 /** The types `type` is made of: an instance's arguments, else a function's parameters, then any pointee or result. */
 std::vector<const SemType *> type_parts(const SemType *type);
+
+/** True if `type` holds a type parameter anywhere. */
+bool holds_param(const SemType *type);
 
 bool is_void(const SemType *type);
 bool is_integer(const SemType *type);     // integer builtins including bool, char and `_BitInt(N)`, and enums

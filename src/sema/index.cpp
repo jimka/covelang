@@ -133,14 +133,14 @@ public:
 
     /**
      * Write the sorted lines: an `impl` line for each impl, with the declaration of the type it is on; an `alias` line
-     * at each impl's head and at each of its functions for each typedef that names its type (typedef_names); an
-     * `unreached` line where a module's call through such a typedef does not reach a function (unreached_lines); an
-     * `implements` line for each function of a trait impl, to the trait's declaration of it; the `static` lines at each
-     * segment before `::` that names a type (qualifiers); an `unused` line for each unused import; with them the
-     * `alias`, `binding`, `callable`, `cdecl`, `cname`, `cprivate`, `designates`, `doc`, `export`, `exported`,
-     * `exportstmt`, `impl`, `import`, `importentry`, `importstmt`, `item`, `list`, `macrocall`, `module`, `qualifier`,
-     * `span`, `type`, `tag`, `test` and `value` lines (docs/build/editor-index.md, The editor index). Then the `member`
-     * lines of each type a `dot` line numbered, in the order completion offers them.
+     * at each impl's head and at each of its functions for each typedef that names its type, saying whether the impl
+     * applies to it (alias_lines); an `unreached` line where a module's call through such a typedef does not reach a
+     * function (unreached_lines); an `implements` line for each function of a trait impl, to the trait's declaration of
+     * it; the `static` lines at each segment before `::` that names a type (qualifiers); an `unused` line for each
+     * unused import; with them the `alias`, `binding`, `callable`, `cdecl`, `cname`, `cprivate`, `designates`, `doc`,
+     * `export`, `exported`, `exportstmt`, `impl`, `import`, `importentry`, `importstmt`, `item`, `list`, `macrocall`,
+     * `module`, `qualifier`, `span`, `type`, `tag`, `test` and `value` lines (docs/build/editor-index.md, The editor
+     * index). Then the `member` lines of each type a `dot` line numbered, in the order completion offers them.
      */
     void members(const std::vector<UnusedImport> &unused) {
         for (const ImplInfo &impl : _program.impls.all) {
@@ -625,10 +625,10 @@ private:
                                           const std::string &)>;
 
     /**
-     * Give `sink` the members of `type` itself: the fields of a struct, union or instance; the methods it has
-     * (functions_of), a generic's and a C tag declaration's included, with the instance's types; for a type parameter,
-     * the methods its bounds declare, with the parameter for `Self` and each bound's arguments for its trait's
-     * parameters (spec 8.7).
+     * Give `sink` the members of `type` itself: the fields of a struct, union or instance; the methods of its impls
+     * that apply to it (applicable_functions), a generic's and a C tag declaration's included, with the instance's
+     * types; for a type parameter, the methods its bounds declare, with the parameter for `Self` and each bound's
+     * arguments for its trait's parameters (spec 8.7).
      */
     void own_members(const SemType *type, const MemberSink &sink) {
         TagInfo *tag = type->kind == SemKind::Tag && type->tag->kind != TagKind::Enum ? type->tag : nullptr;
@@ -642,7 +642,7 @@ private:
                  owner_of(field));
         }
 
-        for (const Symbol *function : functions_of(_program.impls, type).every_function()) {
+        for (const Symbol *function : applicable_functions(_program.impls, _program.types, type)) {
             if (function->decl->has_self) {
                 sink(function->name, "method", target_of(function->loc), function_type(type, *function), true, "");
             }
@@ -1057,19 +1057,26 @@ private:
 
     /**
      * Keep an `alias` line at the head of each impl a type has and at each of its functions (functions_of), for each
-     * typedef that names the type (typedef_names): the impls a method call and `T::f` search.
+     * typedef that names the type (typedef_names): the impls a method call and `T::f` search, each line ending in `1`
+     * where the impl applies to the type, its bounds met (impl_applies), else `0`.
      */
     void alias_lines() {
         for (const auto &[type, to, name] : typedef_names()) {
             const TypeFunctions &functions = functions_of(_program.impls, type);
+            // The structured bindings captured by init-captures, which the static analyzer follows.
+            auto alias = [&, of = type, &typedef_at = to, &spelled = name](const std::string &at,
+                                                                           const ImplInfo &impl) {
+                bool applies = impl_applies(_program.impls, _program.types, impl, of);
+                _sorted.push_back("alias\t" + at + '\t' + typedef_at + '\t' + spelled + trait_part(impl) +
+                                  (applies ? "\t1\n" : "\t0\n"));
+            };
 
             for (const ImplInfo *impl : functions.impls) {
-                _sorted.push_back("alias\t" + head_place(*impl) + '\t' + to + '\t' + name + trait_part(*impl) + '\n');
+                alias(head_place(*impl), *impl);
             }
 
             for (const Symbol *function : functions.every_function()) {
-                _sorted.push_back("alias\t" + target_of(function->loc) + '\t' + to + '\t' + name +
-                                  trait_part(*function->impl) + '\n');
+                alias(target_of(function->loc), *function->impl);
                 unreached_lines(type, functions, *function, to);
             }
         }
@@ -1123,10 +1130,11 @@ private:
 
     /**
      * Keep a `static` line at `to`, the place of a segment before `::`, for each static function of `type`, the type
-     * that segment names (Qualifier::type), which `T::f` reaches (functions_of) and completion offers after it.
+     * that segment names (Qualifier::type), whose impl applies to it (applicable_functions): what `T::f` can call and
+     * completion offers after it.
      */
     void statics_at(const std::string &to, const SemType *type) {
-        for (const Symbol *function : functions_of(_program.impls, type).every_function()) {
+        for (const Symbol *function : applicable_functions(_program.impls, _program.types, type)) {
             if (!function->decl->has_self) {
                 _sorted.push_back(static_line(to, *function, function_type(type, *function)));
             }
@@ -1136,16 +1144,17 @@ private:
     /**
      * The typedefs that name each type impls can be on, as `T::f` takes them (spec 3.4): each type, the typedef's place
      * as a target and its name. They are every module's own Cove typedefs, the C typedefs its `import c` lines make
-     * visible, each instance's own spelling, `struct Pair<int>`, at its generic struct's place, and each family's
-     * `float` and `double` members' own spellings, `double<3>`, at NO_TARGET (spec 8.6). Notes the places of the Cove
-     * typedefs in _own_typedefs.
+     * visible, each instance's own spelling, `struct Pair<int>`, at its generic struct's place, but for an instance
+     * over a type parameter, which is no one type, as each impl's or function's `Box<T>` spells alike, and each
+     * family's `float` and `double` members' own spellings, `double<3>`, at NO_TARGET (spec 8.6). Notes the places of
+     * the Cove typedefs in _own_typedefs.
      */
     std::set<std::tuple<const SemType *, std::string, std::string>> typedef_names() {
         std::set<std::tuple<const SemType *, std::string, std::string>> names;
         TypeTable &types = _program.types;
 
         for (TagInfo &tag : types.tags()) {
-            if (!tag.type_args.empty()) {
+            if (!tag.type_args.empty() && std::ranges::none_of(tag.type_args, holds_param)) {
                 const SemType *type = types.tag_type(tag);
                 names.emplace(type, impl_type_place(*tag.sym), describe_type(type));
             }

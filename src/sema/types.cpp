@@ -1039,6 +1039,10 @@ std::vector<const SemType *> type_parts(const SemType *type) {
     return parts;
 }
 
+bool holds_param(const SemType *type) {
+    return type->kind == SemKind::Param || std::ranges::any_of(type_parts(type), holds_param);
+}
+
 /** True for struct and union types. */
 bool is_record(const SemType *type) {
     return type->kind == SemKind::Tag && type->tag->kind != TagKind::Enum;

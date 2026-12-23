@@ -37,15 +37,15 @@ namespace fs = std::filesystem;
 /**
  * The fields of each kind of index line a query reads (docs/build/editor-index.md, The editor index): a record's
  * twelve, ending in its access and container; a `block`'s and an `implements`' seven; a `span`'s nine, ending in two
- * columns; an `impl`'s ten, ending in its type's declaration; an `alias`'s eight, ending in the impl as a typedef
- * spells it; a `cdoc`'s ten; a `doc`'s and a `designates`' eight, the latter a macro's use, the function it designates
- * there and its name; a `partial`'s, a `callable`'s and a `cdecl`'s four; a `scope`'s and a `module`'s three; a
- * `header`'s two.
+ * columns; an `impl`'s ten, ending in its type's declaration; an `alias`'s nine, ending in the impl as a typedef spells
+ * it and whether it applies to the typedef's type; a `cdoc`'s ten; a `doc`'s and a `designates`' eight, the latter a
+ * macro's use, the function it designates there and its name; a `partial`'s, a `callable`'s and a `cdecl`'s four; a
+ * `scope`'s and a `module`'s three; a `header`'s two.
  */
 const std::map<std::string, size_t> FIELDS = {
     {"top", 12},    {"decl", 12},    {"use", 12},  {"block", 7}, {"span", 9},  {"impl", 10},   {"implements", 7},
     {"partial", 4}, {"callable", 4}, {"scope", 3}, {"doc", 8},   {"cdoc", 10}, {"cdecl", 4},   {"module", 3},
-    {"header", 2},  {"designates", 8}, {"alias", 8}};
+    {"header", 2},  {"designates", 8}, {"alias", 9}};
 
 /**
  * The source lines `show` prints of one declaration: about one screen, which keeps an answer under about 1,000 tokens;
@@ -83,6 +83,13 @@ struct Span {
     uint32_t last = 0;
 };
 
+/** A typedef of an impl's type, from an `alias` line: its place, the impl as it spells it, whether the impl applies. */
+struct Alias {
+    Place place;
+    std::string spelled;
+    bool applies = false;
+};
+
 /** The scope of a function definition, from its name to its body's `}`. */
 struct Block {
     Place from;
@@ -96,8 +103,7 @@ struct Index {
     std::vector<Block> functions;
     std::map<Place, Place> implements;          // impl function -> trait function
     std::set<std::pair<Place, Place>> impls;    // impl head, its trait (an empty file for an inherent impl)
-    std::multimap<Place, std::pair<Place, std::string>> aliases;  // an impl head or function -> a typedef of its
-                                                                   // type's place, and the impl as it spells it
+    std::multimap<Place, Alias> aliases;        // an impl head or function -> each typedef of its type
     std::map<Place, Span> spans;                // a declaration's name -> its lines
     std::set<Place> partial;                    // the name of each function whose body did not parse
     std::set<Place> callable;                   // each value a use names that can be called by its type
@@ -195,7 +201,7 @@ Index parse_index(const std::string &text) {
         } else if (head == "impl") {
             index.impls.emplace(place_of(f, 1), place_of(f, 4));
         } else if (head == "alias") {
-            index.aliases.emplace(place_of(f, 1), std::pair{place_of(f, 4), f[7]});
+            index.aliases.emplace(place_of(f, 1), Alias{place_of(f, 4), f[7], f[8] == "1"});
         } else if (head == "span") {
             Span &span = index.spans[place_of(f, 1)];
             parse_number(f[4], span.first);
@@ -328,6 +334,10 @@ public:
             return false;
         }
 
+        for (const std::string &note : _notes) {
+            _out << "note: " << note << '\n';
+        }
+
         // What the answer could not read: the calls and uses inside a body that does not parse.
         for (const Place &body : _index.partial) {
             _out << "note: " << format(body) << ": the body of '" << name(record(body)) << "' does not parse, so its "
@@ -343,6 +353,7 @@ private:
     std::ostream &_out;
     std::map<std::string, std::unique_ptr<SourceFile>> _sources;
     std::map<std::string, std::string> _canonical;
+    std::vector<std::string> _notes;  // for each declaration named only through an impl that does not apply (named)
     std::map<const Record *, Record> _calls;  // called's records, by the use each stands for
 
     /**
@@ -474,20 +485,38 @@ private:
 
     /**
      * Whether a subject, `name` or `Q::…::name`, ends the record's scope path: its module's name (a `module` line),
-     * then its container, or that container as a typedef of its type spells it (an `alias` line), then its name.
+     * then its container, or that container as a typedef of its type spells it (an `alias` line), then its name. A
+     * declaration named through a typedef whose type its impl does not apply to gets a note, as `T::f` reaches it in
+     * code and reports the bounds (spec 3.4, 8.7), also where another type spelled alike, an instance's own spelling
+     * over two modules' structs of one name, has an impl that applies.
      */
     bool named(const Record &r, const std::string &subject) {
         auto module = _index.module_names.find(r.at.file);
         std::string path = module != _index.module_names.end() ? "::" + module->second : "";
-        std::vector<std::string> scopes = {qualified(r)};
-        auto [from, to] = _index.aliases.equal_range(r.at);
+        auto ends = [&](const std::string &scope) { return (path + "::" + scope).ends_with("::" + subject); };
+        auto through = [&](const Alias &alias) { return ends(alias.spelled + "::" + name(r)); };
 
-        for (const auto &alias : std::ranges::subrange(from, to) | std::views::values) {
-            scopes.push_back(alias.second + "::" + name(r));
+        if (ends(qualified(r))) {
+            return true;
         }
 
-        return std::ranges::any_of(scopes, [&](const std::string &scope) {
-            return (path + "::" + scope).ends_with("::" + subject);
+        bool unmet = aliased(r.at, false, through);
+
+        if (unmet) {
+            _notes.push_back(format(r.at) + ": '" + subject +
+                             "' names it through a type its impl does not apply to, whose arguments do not satisfy " +
+                             "the impl's bounds; a call through that type reports them (spec 8.7)");
+        }
+
+        return unmet || aliased(r.at, true, through);
+    }
+
+    /** Whether an `alias` line at `at`, its impl applying or not as `applies` says, has a typedef `matches` takes. */
+    bool aliased(const Place &at, bool applies, const auto &matches) const {
+        auto [from, to] = _index.aliases.equal_range(at);
+
+        return std::any_of(from, to, [&](const auto &alias) {
+            return alias.second.applies == applies && matches(alias.second);
         });
     }
 
@@ -955,11 +984,13 @@ private:
 
         // Both are sorted by their first place, the head or the impl function.
         for (const auto &[head, trait] : _index.impls) {
-            auto [from, to] = _index.aliases.equal_range(head);
-            bool aliased = std::any_of(from, to, [&](const auto &alias) { return keys.contains(alias.second.first); });
+            auto listed = [&](const Alias &alias) { return keys.contains(alias.place); };
+            bool own = keys.contains(trait) || keys.contains(record(head).target) || aliased(head, true, listed);
 
-            if (keys.contains(trait) || keys.contains(record(head).target) || aliased) {
-                _out << format(head) << ": " << declaration(head) << '\n';
+            if (own || aliased(head, false, listed)) {
+                _out << format(head) << ": " << declaration(head)
+                     << (own ? "" : " (does not apply: the type's arguments do not satisfy its bounds, spec 8.7)")
+                     << '\n';
                 heads = true;
             }
         }

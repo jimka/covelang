@@ -265,11 +265,6 @@ bool names_variable(const Expr *expr);
  */
 std::string incomplete_c_tag_message(const TagInfo &tag);
 
-/** True for a type the frontend cannot see into: null or the unknown type. */
-inline bool is_unknown(const SemType *type) {
-    return type == nullptr || type->kind == SemKind::Unknown;
-}
-
 /** The reason spec 7.17 gives where a matrix meets another type in a conversion, ending a message. */
 inline constexpr const char *MATRIX_CONVERSION_RULE = "a matrix converts only to and from its own type (spec 7.17)";
 
@@ -603,10 +598,7 @@ private:
     bool lower_type_args(const std::vector<Type *> &written, std::vector<const SemType *> &out);
     static std::string unusable_type_argument(const SemType *type, bool top_level);
     void lower_trait_list(NamePath &trait, const SemType *self);
-    std::optional<std::vector<const SemType *>> implemented_arguments(const SemType *type, const Symbol &trait);
-    bool satisfies(const SemType *type, const Symbol &trait, const std::vector<const SemType *> &args);
-    bool impl_applies(const ImplInfo &impl, const SemType *type);
-    static bool same_arguments(const std::vector<const SemType *> &a, const std::vector<const SemType *> &b);
+    std::unordered_set<const ImplInfo *> *module_bound_impls();
     void check_bounds(std::span<const TypeParam> params, const std::vector<const SemType *> &args, const Loc &loc,
                       const std::string &generic, Substitution binding = {});
     void check_type_defaults(const std::vector<TypeParam> &params, const std::string &generic);

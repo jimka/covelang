@@ -769,13 +769,13 @@ R11 C15 run R11 C15 91
 R11 C16 none no family
 R9 C12 index member|58:55|f|method|GRID|331|9|int (const float<3> *)|0|1|
 R9 C12 index static|source/main.cove|65|48|s|GRID|345|16|int (const float *)
-R9 C12 index alias|GRID|331|9|GRID|313|18|Vec3f
+R9 C12 index alias|GRID|331|9|GRID|313|18|Vec3f|1
 R9 C13 index member|59:66|f|method|GRID|405|9|int (const double<3> *)|0|1|
 R9 C13 index static|source/main.cove|66|59|s|GRID|345|16|int (const double *)
 R9 C13 noindex alias|GRID|331|9|GRID|316|
 R9 C14 index member|59:82|name|method|GRID|420|9|int (const double<3> *)|0|1|
 R9 C14 index static|source/main.cove|66|84|kind|GRID|387|16|int (void)
-R9 C14 index alias|GRID|387|16||0|0|double<3>::Named
+R9 C14 index alias|GRID|387|16||0|0|double<3>::Named|1
 R9 C14 query grid::double<3>::Named::kind GRID:387:16: function T<3>::Named::kind: static int kind() { return 74; }
 R9 C15 index member|60:66|f|method|GRID|437|9|int (const double<2,2> *)|0|1|
 R9 C16 index static|source/main.cove|68|37|kind|GRID|193|16|int (void)

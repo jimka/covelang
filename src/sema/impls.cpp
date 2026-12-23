@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <iterator>
 #include <ranges>
 
 #include "program.h"
@@ -186,15 +187,11 @@ std::vector<Symbol *> TypeFunctions::every_function() const {
     std::vector<Symbol *> all;
 
     for (const auto *functions : {&methods, &statics}) {
-        for (Symbol *function : *functions | std::views::values) {
-            all.push_back(function);
-        }
+        std::ranges::copy(*functions | std::views::values, std::back_inserter(all));
     }
 
     for (const TraitFunctions &trait : traits) {
-        for (Symbol *function : trait.functions | std::views::values) {
-            all.push_back(function);
-        }
+        std::ranges::copy(trait.functions | std::views::values, std::back_inserter(all));
     }
 
     return all;
@@ -411,6 +408,92 @@ bool satisfies_intrinsically(const SemType *type, const Symbol &trait) {
     }
 
     return row != nullptr && (row->trait == "Eq" ? is_arithmetic(type) || pointer : arithmetic);
+}
+
+std::optional<std::vector<const SemType *>> implemented_arguments(const ImplTable &table, TypeTable &types,
+                                                                  const SemType *type, const Symbol &trait) {
+    const SemType *unqualified = types.without_quals(type);
+
+    if (unqualified->kind == SemKind::Param) {
+        const std::vector<NamePath> &bounds = unqualified->param->bounds;
+        auto bound = std::ranges::find(bounds, &trait, &NamePath::sym);
+
+        return bound != bounds.end() ? std::optional(bound->type_arg_types) : std::nullopt;
+    }
+
+    const TraitFunctions *entry = functions_of(table, unqualified).implemented(trait);
+
+    return entry != nullptr ? std::optional(entry->arguments(types, unqualified)) : std::nullopt;
+}
+
+bool same_arguments(const std::vector<const SemType *> &a, const std::vector<const SemType *> &b) {
+    return std::ranges::equal(a, b, [](const SemType *x, const SemType *y) {
+        return x == y || is_unknown(x) || is_unknown(y);
+    });
+}
+
+bool satisfies(const ImplTable &table, TypeTable &types, const SemType *type, const Symbol &trait,
+               const std::vector<const SemType *> &args, std::unordered_set<const ImplInfo *> *used) {
+    const SemType *unqualified = types.without_quals(type);
+
+    // std::ops' traits take no arguments; `Float` wants the type unqualified.
+    if (satisfies_intrinsically(is_float_trait(trait) ? type : unqualified, trait)) {
+        return true;
+    }
+
+    if (is_float_trait(trait)) {
+        return false;
+    }
+
+    std::optional<std::vector<const SemType *>> implemented = implemented_arguments(table, types, unqualified, trait);
+
+    if (!implemented.has_value() || !same_arguments(*implemented, args)) {
+        return false;
+    }
+
+    if (unqualified->kind == SemKind::Param) {
+        return true;
+    }
+
+    const TraitFunctions *entry = functions_of(table, unqualified).implemented(trait);
+
+    // A merged entry's functions may come from the generic's or family's impl, whose module the bound then uses.
+    if (used != nullptr) {
+        used->insert(entry->impl);
+
+        for (const Symbol *function : entry->functions | std::views::values) {
+            used->insert(function->impl);
+        }
+    }
+
+    return impl_applies(table, types, *entry->impl, unqualified, used);
+}
+
+bool impl_applies(const ImplTable &table, TypeTable &types, const ImplInfo &impl, const SemType *type,
+                  std::unordered_set<const ImplInfo *> *used) {
+    const std::vector<TypeParam> &params = impl.decl->type_params;
+    Substitution binding = bind_type_params(params, impl_arguments(impl, type));
+
+    for (const TypeParam &param : params) {
+        const SemType *arg = types.substitute(types.type_param(param), binding);
+
+        for (const NamePath &bound : param.bounds) {
+            std::vector<const SemType *> required = types.substitute_all(bound.type_arg_types, binding);
+
+            if (bound.sym != nullptr && !satisfies(table, types, arg, *bound.sym, required, used)) {
+                return false;
+            }
+        }
+    }
+
+    return true;
+}
+
+std::vector<Symbol *> applicable_functions(const ImplTable &table, TypeTable &types, const SemType *type) {
+    std::vector<Symbol *> all = functions_of(table, type).every_function();
+    std::erase_if(all, [&](const Symbol *function) { return !impl_applies(table, types, *function->impl, type); });
+
+    return all;
 }
 
 const TraitFunctions *find_operator_functions(const TypeFunctions &functions, std::string_view trait) {

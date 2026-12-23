@@ -6,9 +6,11 @@
 
 #include <cstdint>
 #include <deque>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "sema/symbols.h"
@@ -260,6 +262,40 @@ bool is_float_trait(const Symbol &trait);
  * `Div` as C defines their operators, `Float` for unqualified `float`, `double` and a type parameter bounded by it.
  */
 bool satisfies_intrinsically(const SemType *type, const Symbol &trait);
+
+/**
+ * The type arguments with which `type` implements `trait` (spec 3.3, 8.7): a type parameter's are those of its one
+ * bound naming the trait, any other type's those of the impl that applies to it; none if it does not implement it.
+ */
+std::optional<std::vector<const SemType *>> implemented_arguments(const ImplTable &table, TypeTable &types,
+                                                                  const SemType *type, const Symbol &trait);
+
+/** True if two lists of type arguments are the same: each pair the same type, or either unknown, an earlier error's. */
+bool same_arguments(const std::vector<const SemType *> &a, const std::vector<const SemType *> &b);
+
+/**
+ * True if `type` satisfies the bound `trait` with the arguments `args` (spec 8.7): a std::ops trait with no impl, as
+ * satisfies_intrinsically says, which alone decides `Float`; else when it implements `trait` with `args`, a type
+ * parameter by its bound, any other type by the impl that applies to it, a generic trait impl only when the instance's
+ * arguments satisfy its bounds. `used`, when given, gets each impl the answer rests on, which Program::bound_impls
+ * keeps for unused imports.
+ */
+bool satisfies(const ImplTable &table, TypeTable &types, const SemType *type, const Symbol &trait,
+               const std::vector<const SemType *> &args, std::unordered_set<const ImplInfo *> *used = nullptr);
+
+/**
+ * True if `impl` applies to `type`: the arguments `type` gives a generic or family impl's parameters satisfy their
+ * bounds (spec 8.6, 8.7); an impl without type parameters always applies. `used` as for satisfies.
+ */
+bool impl_applies(const ImplTable &table, TypeTable &types, const ImplInfo &impl, const SemType *type,
+                  std::unordered_set<const ImplInfo *> *used = nullptr);
+
+/**
+ * Every function of `type`'s impls (functions_of) whose impl applies to it (impl_applies), its bounds met (spec 8.6,
+ * 8.7); of those of one name, lookup_impl_function still picks the one a call reaches (spec 3.4). Methods, static
+ * functions, then each trait's, in no fixed order.
+ */
+std::vector<Symbol *> applicable_functions(const ImplTable &table, TypeTable &types, const SemType *type);
 
 /** The entry of `functions` for the std::ops trait named `trait` (spec 8.8), or null. */
 const TraitFunctions *find_operator_functions(const TypeFunctions &functions, std::string_view trait);

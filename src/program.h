@@ -394,7 +394,7 @@ struct Program {
     /** Whether `cove fmt` parsed the program without an error and went on to format it; set by generate_c. */
     bool formatted = false;
 
-    /** The trait impls the bounds of each module's code found (Checker::satisfies), which unused imports reads. */
+    /** The trait impls the bounds of each module's code found (satisfies), which unused imports reads. */
     std::unordered_map<const Module *, std::unordered_set<const ImplInfo *>> bound_impls;
 
     /**

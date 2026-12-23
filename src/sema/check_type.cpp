@@ -247,92 +247,9 @@ void Checker::lower_trait_list(NamePath &trait, const SemType *self) {
                  bind_trait_params(decl, self, trait.type_arg_types));
 }
 
-/**
- * The type arguments with which `type` implements `trait` (spec 3.3, 8.7): a type parameter's are those of its one
- * bound naming the trait, any other type's those of the impl that applies to it; none if it does not implement it.
- */
-std::optional<std::vector<const SemType *>> Checker::implemented_arguments(const SemType *type, const Symbol &trait) {
-    const SemType *unqualified = _types.without_quals(type);
-
-    if (unqualified->kind == SemKind::Param) {
-        const std::vector<NamePath> &bounds = unqualified->param->bounds;
-        auto bound = std::ranges::find(bounds, &trait, &NamePath::sym);
-
-        return bound != bounds.end() ? std::optional(bound->type_arg_types) : std::nullopt;
-    }
-
-    const TraitFunctions *entry = functions_of(_impls, unqualified).implemented(trait);
-
-    return entry != nullptr ? std::optional(entry->arguments(_types, unqualified)) : std::nullopt;
-}
-
-/** True if two lists of type arguments are the same: each pair the same type, or either unknown, an earlier error's. */
-bool Checker::same_arguments(const std::vector<const SemType *> &a, const std::vector<const SemType *> &b) {
-    return std::ranges::equal(a, b, [](const SemType *x, const SemType *y) {
-        return x == y || is_unknown(x) || is_unknown(y);
-    });
-}
-
-/**
- * True if `type` satisfies the bound `trait` with the arguments `args` (spec 8.7): a std::ops trait with no impl, as
- * satisfies_intrinsically says, which alone decides `Float`; else when it implements `trait` with `args`, a type
- * parameter by its bound, any other type by the impl that applies to it, a generic trait impl only when the instance's
- * arguments satisfy its bounds.
- */
-bool Checker::satisfies(const SemType *type, const Symbol &trait, const std::vector<const SemType *> &args) {
-    const SemType *unqualified = _types.without_quals(type);
-
-    // std::ops' traits take no arguments; `Float` wants the type unqualified.
-    if (satisfies_intrinsically(is_float_trait(trait) ? type : unqualified, trait)) {
-        return true;
-    }
-
-    if (is_float_trait(trait)) {
-        return false;
-    }
-
-    std::optional<std::vector<const SemType *>> implemented = implemented_arguments(unqualified, trait);
-
-    if (!implemented.has_value() || !same_arguments(*implemented, args)) {
-        return false;
-    }
-
-    if (unqualified->kind == SemKind::Param) {
-        return true;
-    }
-
-    const TraitFunctions *entry = functions_of(_impls, unqualified).implemented(trait);
-
-    // A merged entry's functions may come from the generic's or family's impl, whose module the bound then uses.
-    if (_module != nullptr) {
-        _program.bound_impls[_module].insert(entry->impl);
-
-        for (const Symbol *function : entry->functions | std::views::values) {
-            _program.bound_impls[_module].insert(function->impl);
-        }
-    }
-
-    return impl_applies(*entry->impl, unqualified);
-}
-
-/** A generic impl's arguments for `type` must satisfy its parameters' bounds (spec 8.6, 8.7). */
-bool Checker::impl_applies(const ImplInfo &impl, const SemType *type) {
-    const std::vector<TypeParam> &params = impl.decl->type_params;
-    Substitution binding = bind_type_params(params, impl_arguments(impl, type));
-
-    for (const TypeParam &param : params) {
-        const SemType *arg = _types.substitute(_types.type_param(param), binding);
-
-        for (const NamePath &bound : param.bounds) {
-            std::vector<const SemType *> required = _types.substitute_all(bound.type_arg_types, binding);
-
-            if (bound.sym != nullptr && !satisfies(arg, *bound.sym, required)) {
-                return false;
-            }
-        }
-    }
-
-    return true;
+/** Where the bounds of the module checked record the impls they rest on (Program::bound_impls); null outside one. */
+std::unordered_set<const ImplInfo *> *Checker::module_bound_impls() {
+    return _module != nullptr ? &_program.bound_impls[_module] : nullptr;
 }
 
 /**
@@ -360,11 +277,13 @@ void Checker::check_bounds(std::span<const TypeParam> params, const std::vector<
         for (const NamePath &bound : params[i].bounds) {
             std::vector<const SemType *> required = _types.substitute_all(bound.type_arg_types, binding);
 
-            if (bound.sym == nullptr || satisfies(args[i], *bound.sym, required)) {
+            if (bound.sym == nullptr ||
+                satisfies(_impls, _types, args[i], *bound.sym, required, module_bound_impls())) {
                 continue;
             }
 
-            std::optional<std::vector<const SemType *>> implemented = implemented_arguments(args[i], *bound.sym);
+            std::optional<std::vector<const SemType *>> implemented =
+                implemented_arguments(_impls, _types, args[i], *bound.sym);
             bool other = implemented.has_value() && !same_arguments(*implemented, required);
             error(loc, "'" + describe_type(args[i]) + "' does not satisfy the bound '" + bound.sym->name +
                            spelled_args(required) + "' of type parameter '" + params[i].name.name + "' of '" +

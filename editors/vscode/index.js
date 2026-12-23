@@ -28,7 +28,7 @@ const FIELDS = { top: 12, decl: 12, use: 12, member: 11, export: 8, import: 8, s
     keyword: 2, header: 2, partial: 4, skip: 4, binding: 4, block: 7, implements: 7, impl: 10, dot: 5, span: 9,
     type: 7, untyped: 5, tag: 7, hidden: 5, cname: 7, cprivate: 7, static: 9, unused: 5, importstmt: 18, exportstmt: 11, importentry: 9,
     exported: 5, doc: 8, cdoc: 10, cdecl: 4, module: 3, list: 10, item: 12, qualifier: 4, callable: 4, importable: 4, value: 9,
-    argument: 6, word: 6, worddoc: 3, designates: 8, macrocall: 5, alias: 8, unreached: 8 };
+    argument: 6, word: 6, worddoc: 3, designates: 8, macrocall: 5, alias: 9, unreached: 8 };
 
 /** The markers of a comment's lines, which docOf takes off: an opening `/*` or `//`, a leading `*`, the closing one. */
 const MARKERS = /^(?:\/\*+\/?|\/\/+|\*(?!\/))\s?|\s*\*+\/$/g;
@@ -505,7 +505,8 @@ function semanticTokens(document, legend) {
  * source root; `values`, from an enum's placeKey to its enumerators in order, each a place with its `value` in decimal,
  * or `-` and the `reason` Cove cannot tell it; `named`, from the placeKey of a named argument's `.` not finished to the
  * parameters it may name, in order, `{ name, type }`; `wordDocs`, from a word's key to its text; `aliases`, from the
- * placeKey of a typedef to the places of the heads and functions of the impls that name its type through it;
+ * placeKey of a typedef to the places of the heads and functions of the impls that name its type through it and
+ * apply to it (the last field of their `alias` lines);
  * `unreached`, the Set of the keys `<module file>\n<function's placeKey>\n<typedef's placeKey>` of the impl functions
  * that the module can call but that its call through the typedef does not reach.
  */
@@ -571,7 +572,7 @@ function parseIndex(cwd, text, texts = new Map()) {
                 end: columnOf(file, endLine, f[5] - 1), kind: f[6] });
         },
         implements: f => links.push([placeAt(f, 1), placeAt(f, 4)]),
-        alias: f => f[4] && add(aliases, placeKey(placeAt(f, 4)), placeAt(f, 1)),
+        alias: f => f[4] && f[8] === '1' && add(aliases, placeKey(placeAt(f, 4)), placeAt(f, 1)),
         unreached: f => unreached.add(`${fileOf(f[1])}\n${placeKey(placeAt(f, 2))}\n${placeKey(placeAt(f, 5))}`),
         impl: f => impls.push({ ...placeAt(f, 1), trait: placeAt(f, 4), type: placeAt(f, 7) }),
         dot: f => {
@@ -871,12 +872,12 @@ function memberList(index, place, linesOf) {
  * The lists a typedef of a Cove file's top level shows after its doc comment, generated from the index: for a vector,
  * how its lanes are named and what its operators do (spec 7.11), and for a matrix, its columns and operators (spec
  * 7.17), told from the type its `top` record's detail spells as cove's messages do, `float<4>` or `float<3,4>`; then
- * `Impls in scope:`, each impl that names its type through it (its `alias` lines) whose functions `file` can call (its
- * `scope` lines, spec 3.5), its head as written with its module, and each function as `file` calls it: a method as
- * `.name` and a static function as `T::name`, `T` the typedef as `file` writes it before `::` (nameBefore); one that
- * an `unreached` line names for `file` by its trait, written so too, as `Tr::name(p)` or `T::Tr::name`; one `file` can
- * write no call of, or whose name starts with `_`, left out, and an impl with none left not listed; in the order of
- * their files and lines. '' for anything else, or a typedef with neither list.
+ * `Impls in scope:`, each impl that names its type through it and applies to it (its `alias` lines) whose functions
+ * `file` can call (its `scope` lines, spec 3.5), its head as written with its module, and each function as `file` calls
+ * it: a method as `.name` and a static function as `T::name`, `T` the typedef as `file` writes it before `::`
+ * (nameBefore); one that an `unreached` line names for `file` by its trait, written so too, as `Tr::name(p)` or
+ * `T::Tr::name`; one `file` can write no call of, or whose name starts with `_`, left out, and an impl with none left
+ * not listed; in the order of their files and lines. '' for anything else, or a typedef with neither list.
  *
  * @param file - the file whose hover or completion asks.
  */
