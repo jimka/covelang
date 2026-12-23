@@ -16,8 +16,10 @@
 #   tests/std/    std's behaviour tests, each configuration a check of its own in a copy of its own; `cove test` must
 #                 pass in debug, in release and in release with asserts, and only release, which has no asserts,
 #                 skipping some, other release runs only the tests that mock; and in debug once more in a copy built
-#                 with UndefinedBehaviorSanitizer (std-ubsan), which needs clang's sanitizer runtime; and in release
-#                 with asserts and the host's wider instruction sets, so the target files' #ifdef branches run,
+#                 with UndefinedBehaviorSanitizer (std-ubsan), which needs clang's sanitizer runtime; and std's thread
+#                 tests once more in debug in a copy built with ThreadSanitizer (std-tsan), a SKIP line instead where
+#                 this machine cannot run its programs; and in release with asserts and the host's wider instruction
+#                 sets, so the target files' #ifdef branches run,
 #                 x86-64-v4 with VPCLMULQDQ and VPOPCNTDQ among them for CRC-32's constant 512-bit fold and the bit
 #                 set's VPOPCNTDQ count, a SKIP line instead when the processor lacks them, "this processor lacks
 #                 <features>", which for that set tells the developer that CRC-32's 512-bit fold and the VPOPCNTDQ count
@@ -80,8 +82,8 @@
 
 set -u
 
-# The developer's own module search path, pkg-config program, UBSan and QEMU options must not change the results.
-unset COVE_PATH COVE_HOME PKG_CONFIG UBSAN_OPTIONS "${!QEMU_@}"
+# The developer's own module search path, pkg-config program, UBSan, TSan and QEMU options must not change the results.
+unset COVE_PATH COVE_HOME PKG_CONFIG UBSAN_OPTIONS TSAN_OPTIONS "${!QEMU_@}"
 # ASan's abort_on_error=1 makes its report end cove by SIGABRT. It comes after the developer's own ASAN_OPTIONS, which
 # stay, as a later option wins; the generated programs are not built with ASan and do not read it.
 export ASAN_OPTIONS="${ASAN_OPTIONS:+$ASAN_OPTIONS:}abort_on_error=1"
@@ -408,14 +410,35 @@ probe_cross_target() {
     fi
 }
 
-# One run of std's behaviour tests in a copy of its own, $work/$1: std, std-ubsan or std-<triple>. $2 lists the
-# /proc/cpuinfo flags the run needs, a SKIP line naming those missing instead; the arguments after them are cove test's
-# options. The run passes when every test it runs passes, at least one, and it skips some exactly when it is plain
-# --release, which removes the asserts some tests need; any other run skips only the tests that mock, as every --release
-# build has no mocks (spec 7.9). A passing run's line ends with how many tests it ran, which std/counts compares once
-# every check has ended, from the lines of runs taken from the result cache too.
+# For std-tsan: builds and runs an empty program with ThreadSanitizer. TSan needs a memory layout that some kernels and
+# containers refuse, which is the machine's, not std's, so where the program fails to run, a SKIP line quotes TSan's
+# first line; the sanitizer runtime itself is required, as for std-ubsan, so a failure to build it is a FAIL. A single
+# file's --cflag reaches the link. Returns false when it reported.
+probe_tsan() {
+    printf 'int main(void) {\n    return 0;\n}\n' >"$work/empty.cove"
+    if ! "$COVE" build --cflag -fsanitize=thread "$work/empty.cove" -d "$work/empty-c" -o "$work/empty" \
+        </dev/null >"$work/stderr" 2>&1; then
+        report_failure "$check"
+        return 1
+    fi
+
+    # PIPESTATUS holds the program's status, which the ! does not change.
+    if ! "$work/empty" </dev/null >"$work/stderr" 2>&1; then
+        local status=${PIPESTATUS[0]}
+        report_skip "$check" \
+            "this machine cannot run ThreadSanitizer's programs (exit status $status): $(head -n 1 "$work/stderr")"
+        return 1
+    fi
+}
+
+# One run of std's behaviour tests in a copy of its own, $work/$1: std, std-ubsan, std-tsan or std-<triple>. $2 lists
+# the /proc/cpuinfo flags the run needs, a SKIP line naming those missing instead; the arguments after them are cove
+# test's options. The run passes when every test it runs passes, at least one, and it skips some exactly when it is
+# plain --release, which removes the asserts some tests need; any other run skips only the tests that mock, as every
+# --release build has no mocks (spec 7.9). A passing run's line ends with how many tests it ran, which std/counts
+# compares once every check has ended, from the lines of runs taken from the result cache too.
 check_std_run() {
-    local copy=$1 needs=$2 flag missing="" qemu=() limit=() release=0 ran skipped mocked
+    local copy=$1 needs=$2 flag missing="" qemu=() limit=() filter=() release=0 ran skipped mocked
     shift 2
 
     for flag in $needs; do
@@ -436,6 +459,14 @@ check_std_run() {
             printf '\n[build]\ncflags = ["-fsanitize=undefined"]\nldflags = ["-fsanitize=undefined"]\n' \
                 >>"$work/$copy/cove.project"
             ;;
+        # std-tsan runs only std's thread tests, as only they start threads, in a copy built with ThreadSanitizer: a
+        # race's report makes TSan's exit status 66 at the test's end, which fails it.
+        std-tsan)
+            probe_tsan || return
+            printf '\n[build]\ncflags = ["-fsanitize=thread"]\nldflags = ["-fsanitize=thread"]\n' \
+                >>"$work/$copy/cove.project"
+            filter=(--filter thread_test::)
+            ;;
         # A cross copy is built with --target=<triple> in cove.project, for the same reason, and its executables run
         # under QEMU's user mode, which binfmt_misc starts, with QEMU_LD_PREFIX naming where the target's C library is
         # and QEMU_CPU=max for its optional instructions. An emulated test runs several times slower, beside the other
@@ -450,7 +481,7 @@ check_std_run() {
     esac
     [ "$*" == "--release" ] && release=1
 
-    if (cd "$work/$copy" && env "${qemu[@]}" "$COVE" test "$@" "${limit[@]}" -Werror "${STRICT_C[@]}") \
+    if (cd "$work/$copy" && env "${qemu[@]}" "$COVE" test "$@" "${limit[@]}" "${filter[@]}" -Werror "${STRICT_C[@]}") \
         </dev/null >"$work/stderr" 2>&1 &&
         [[ $(tail -n 1 "$work/stderr") =~ ^([0-9]+)\ passed,\ 0\ failed,\ ([0-9]+)\ skipped$ ]] &&
         ran=$((BASH_REMATCH[1] + BASH_REMATCH[2])) && skipped=${BASH_REMATCH[2]} &&
@@ -465,10 +496,12 @@ check_std_run() {
 # Every std run that passed ran as many tests as std debug, so no configuration leaves a test out unseen; run once
 # every check has ended, as nothing orders std's runs, and only once a run other than std debug passed, so the result
 # never stands for a comparison of nothing. Reads the counts from the runs' ok lines. Lists each run that differs.
+# std-tsan is left out, as it runs only thread_test's tests.
 check_std_counts() {
     local debug name count
 
-    sed -nE 's/^ok   (std[^ ]* .*) \([^()]*\): ran ([0-9]+) tests$/\1\t\2/p' "$TMP/results" >"$work/counts"
+    sed -nE '/^ok   std-tsan /d; s/^ok   (std[^ ]* .*) \([^()]*\): ran ([0-9]+) tests$/\1\t\2/p' "$TMP/results" \
+        >"$work/counts"
     grep -qv $'^std debug\t' "$work/counts" || return 0
     : >"$work/stderr"
     debug=$(awk -F '\t' '$1 == "std debug" { print $2 }' "$work/counts")
@@ -1062,7 +1095,7 @@ trap finish EXIT
 # and lib/'s examples', the next longest of one piece. A heavy check that does not fit holds back the light ones behind
 # it only until the heavy ones have started. Each std run is its copy, the /proc/cpuinfo flags it needs and cove test's
 # options, between bars. -UNDEBUG: optimized code with the asserts that release leaves out.
-std_runs=("std||" "std||--release" "std||--release --cflag -UNDEBUG" "std-ubsan||")
+std_runs=("std||" "std||--release" "std||--release --cflag -UNDEBUG" "std-ubsan||" "std-tsan||")
 
 # Then std's target runs, which STD_TARGETS=0 leaves out unless ONLY is given (start_std_runs): first as release with
 # asserts once per wider instruction set level the host has, so the #ifdef branches of std's target files run

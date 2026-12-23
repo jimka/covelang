@@ -1,0 +1,455 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::thread's API (docs/std/thread.md): spawn, join and detach, mutexes, condition variables and their timed wait,
+// and the atomic functions under every order. make test runs these tests under ThreadSanitizer too (std-tsan), so each
+// is free of data races: a plain value is shared only under a Mutex, after a join, or after a release store and an
+// acquire load.
+import std::thread;
+import std::test;
+import std::time;
+import std::types;
+
+/** The steps each of four threads takes in the counter tests. */
+enum : int {
+    STEPS = 10000,
+};
+
+/** The five orders, for the tests that run under each. */
+static const thread::Order ORDERS[5] = {
+    thread::RELAXED, thread::ACQUIRE, thread::RELEASE, thread::ACQ_REL, thread::SEQ_CST,
+};
+
+/** A task that leaves its result in a field. */
+struct Answer {
+    int answer;    // 42 once run
+}
+
+impl thread::Task for Answer {
+    void run() {
+        self.answer = 42;
+    }
+}
+
+[[test]] void spawn_and_join_see_the_result() {
+    Answer task = {};
+    thread::Thread t, thread::Error e = thread::spawn(&task);
+
+    test::check(!e.failed());
+    t.join();
+    test::equal<int>(task.answer, 42);
+}
+
+/** What the counter tests' threads share. */
+struct Counter {
+    thread::Mutex lock;    // guards `count`
+    long count;            // the steps taken under the lock
+    atomic int n;          // the steps taken by fetch_add
+}
+
+/** Adds 1 to the counter's `count`, under its lock, `STEPS` times. */
+struct LockedAdder {
+    Counter *counter;    // shared with the other adders
+}
+
+impl thread::Task for LockedAdder {
+    void run() {
+        for (int i = 0; i < STEPS; i++) {
+            self.counter.lock.lock();
+            self.counter.count++;
+            self.counter.lock.unlock();
+        }
+    }
+}
+
+/** Adds 1 to the counter's `n` with a relaxed `fetch_add`, `STEPS` times. */
+struct AtomicAdder {
+    Counter *counter;    // shared with the other adders
+}
+
+impl thread::Task for AtomicAdder {
+    void run() {
+        for (int i = 0; i < STEPS; i++) {
+            (void)thread::fetch_add(&self.counter.n, 1, thread::RELAXED);    // the count is read after the joins
+        }
+    }
+}
+
+[[test]] void a_mutex_guards_a_shared_counter() {
+    Counter counter = {};
+    LockedAdder adders[4] = {};
+    thread::Thread threads[4] = {};
+
+    test::check(!counter.lock.init().failed());
+
+    for (int i = 0; i < 4; i++) {
+        adders[i] = (LockedAdder){ &counter };
+        thread::Error e = {};
+        threads[i], e = thread::spawn(&adders[i]);
+        test::check(!e.failed());
+    }
+
+    for (int i = 0; i < 4; i++) {
+        threads[i].join();
+    }
+
+    test::equal<long>(counter.count, 4 * STEPS);
+    counter.lock.destroy();
+}
+
+[[test]] void fetch_add_counts_from_four_threads() {
+    Counter counter = {};
+    AtomicAdder adders[4] = {};
+    thread::Thread threads[4] = {};
+
+    for (int i = 0; i < 4; i++) {
+        adders[i] = (AtomicAdder){ &counter };
+        thread::Error e = {};
+        threads[i], e = thread::spawn(&adders[i]);
+        test::check(!e.failed());
+    }
+
+    for (int i = 0; i < 4; i++) {
+        threads[i].join();
+    }
+
+    test::equal<int>(thread::load(&counter.n, thread::SEQ_CST), 4 * STEPS);
+}
+
+/** Tries a lock once, and releases it when it took it. */
+struct Trier {
+    thread::Mutex *lock;    // the lock to try
+    bool took;              // whether try_lock took it
+}
+
+impl thread::Task for Trier {
+    void run() {
+        self.took = self.lock.try_lock();
+
+        if (self.took) {
+            self.lock.unlock();
+        }
+    }
+}
+
+[[test]] void try_lock_fails_while_another_thread_holds_the_lock() {
+    thread::Mutex lock = {};
+    Trier first = { &lock, true };
+    Trier second = { &lock, false };
+
+    test::check(!lock.init().failed());
+    lock.lock();
+    thread::Thread t, thread::Error e = thread::spawn(&first);
+    test::check(!e.failed());
+    t.join();
+    test::check(!first.took);
+
+    lock.unlock();
+    t, e = thread::spawn(&second);
+    test::check(!e.failed());
+    t.join();
+    test::check(second.took);
+    lock.destroy();
+}
+
+/** A flag, the lock that guards it, and the condition its waiters wait on. */
+struct Gate {
+    thread::Mutex lock;          // guards `open`
+    thread::Condition opened;    // signalled once `open` is true
+    bool open;                   // set under the lock before the signal
+}
+
+impl Gate {
+    /** Initializes the lock and the condition, checking that both succeed. */
+    void init() {
+        test::check(!self.lock.init().failed());
+        test::check(!self.opened.init().failed());
+    }
+
+    /** Ends the lock and the condition. */
+    void destroy() {
+        self.opened.destroy();
+        self.lock.destroy();
+    }
+
+    /** Opens the gate under its lock, then wakes one waiter, or all of them. */
+    void open_gate(bool all) {
+        self.lock.lock();
+        self.open = true;
+
+        if (all) {
+            self.opened.broadcast();
+        } else {
+            self.opened.signal();
+        }
+
+        self.lock.unlock();
+    }
+}
+
+/** Waits until a gate opens, then notes that it woke. */
+struct Waiter {
+    Gate *gate;    // shared with the opener
+    bool woke;     // true once the gate was seen open
+}
+
+impl thread::Task for Waiter {
+    void run() {
+        self.gate.lock.lock();
+
+        while (!self.gate.open) {
+            self.gate.opened.wait(&self.gate.lock);
+        }
+
+        self.woke = true;
+        self.gate.lock.unlock();
+    }
+}
+
+[[test]] void signal_wakes_a_waiter() {
+    Gate gate = {};
+    Waiter waiter = { &gate, false };
+
+    gate.init();
+    thread::Thread t, thread::Error e = thread::spawn(&waiter);
+    test::check(!e.failed());
+    gate.open_gate(false);
+    t.join();
+    test::check(waiter.woke);
+    gate.destroy();
+}
+
+[[test]] void broadcast_wakes_every_waiter() {
+    Gate gate = {};
+    Waiter waiters[3] = {};
+    thread::Thread threads[3] = {};
+
+    gate.init();
+
+    for (int i = 0; i < 3; i++) {
+        waiters[i] = (Waiter){ &gate, false };
+        thread::Error e = {};
+        threads[i], e = thread::spawn(&waiters[i]);
+        test::check(!e.failed());
+    }
+
+    gate.open_gate(true);
+
+    for (int i = 0; i < 3; i++) {
+        threads[i].join();
+        test::check(waiters[i].woke);
+    }
+
+    gate.destroy();
+}
+
+[[test]] void wait_for_times_out_without_a_signal() {
+    Gate gate = {};
+
+    gate.init();
+    gate.lock.lock();
+    test::check(!gate.opened.wait_for(&gate.lock, 0));
+    test::check(!gate.opened.wait_for(&gate.lock, -time::SECOND));
+
+    time::Instant start = time::Instant::now();
+    bool woken = gate.opened.wait_for(&gate.lock, 20 * time::MILLISECOND);
+
+    // No upper bound: a loaded machine or QEMU may wake it late.
+    test::check(!woken);
+    test::check(start.elapsed() >= 20 * time::MILLISECOND);
+    gate.lock.unlock();
+    gate.destroy();
+}
+
+/** Opens a gate, waking one waiter. */
+struct Opener {
+    Gate *gate;    // shared with the waiter
+}
+
+impl thread::Task for Opener {
+    void run() {
+        self.gate.open_gate(false);
+    }
+}
+
+[[test]] void wait_for_wakes_on_a_signal() {
+    Gate gate = {};
+    Opener opener = { &gate };
+    bool woken = true;
+
+    gate.init();
+    gate.lock.lock();
+    thread::Thread t, thread::Error e = thread::spawn(&opener);
+    test::check(!e.failed());
+
+    // The longest timeout, which the clamp makes a valid deadline.
+    while (!gate.open && woken) {
+        woken = gate.opened.wait_for(&gate.lock, INT64_MAX);
+    }
+
+    bool open = gate.open;
+    gate.lock.unlock();
+    t.join();
+    test::check(open);
+    test::check(woken);
+    gate.destroy();
+}
+
+/** Set by the detached task, with a release store. */
+static atomic int detached_ran;
+
+/** Sets `detached_ran`; in static storage, as it may outlive the test. */
+struct Flagger {
+    int unused;    // a struct needs a member
+}
+
+impl thread::Task for Flagger {
+    void run() {
+        thread::store(&detached_ran, 1, thread::RELEASE);
+    }
+}
+
+/** The detached task, in static storage. */
+static Flagger flagger;
+
+[[test]] void a_detached_thread_runs() {
+    thread::Thread t, thread::Error e = thread::spawn(&flagger);
+
+    test::check(!e.failed());
+    t.detach();
+
+    // At most five seconds, a millisecond at a time.
+    for (int i = 0; i < 5000 && thread::load(&detached_ran, thread::ACQUIRE) == 0; i++) {
+        time::sleep(time::MILLISECOND);
+    }
+
+    test::equal<int>(thread::load(&detached_ran, thread::ACQUIRE), 1);
+}
+
+/** Writes a plain value, then publishes it with a release store. */
+struct Messenger {
+    int message;        // written before `sent`
+    atomic int sent;    // 1 once `message` is written
+}
+
+impl thread::Task for Messenger {
+    void run() {
+        self.message = 99;
+        thread::store(&self.sent, 1, thread::RELEASE);
+    }
+}
+
+[[test]] void a_release_store_publishes_to_an_acquire_load() {
+    Messenger messenger = {};
+    thread::Thread t, thread::Error e = thread::spawn(&messenger);
+
+    test::check(!e.failed());
+
+    while (thread::load(&messenger.sent, thread::ACQUIRE) == 0) {}
+
+    // Read before the join, so only the release and the acquire order it.
+    test::equal<int>(messenger.message, 99);
+    t.join();
+}
+
+[[test]] void each_operation_gives_its_values_under_every_order() {
+    for (int i = 0; i < 5; i++) {
+        thread::Order order = ORDERS[i];
+        atomic int n = 5;
+
+        test::equal<int>(thread::load(&n, order), 5);
+        thread::store(&n, 7, order);
+        test::equal<int>(n, 7);
+
+        n = 5;
+        test::equal<int>(thread::exchange(&n, 7, order), 5);
+        test::equal<int>(n, 7);
+
+        n = 5;
+        int found, bool swapped = thread::compare_exchange(&n, 5, 9, order);
+        test::equal<int>(found, 5);
+        test::check(swapped);
+        test::equal<int>(n, 9);
+
+        n = 5;
+        found, swapped = thread::compare_exchange(&n, 4, 9, order);
+        test::equal<int>(found, 5);
+        test::check(!swapped);
+        test::equal<int>(n, 5);
+
+        swapped = false;
+
+        while (!swapped) {
+            found, swapped = thread::compare_exchange_weak(&n, 5, 9, order);
+        }
+
+        test::equal<int>(found, 5);
+        test::equal<int>(n, 9);
+
+        n = 5;
+        test::equal<int>(thread::fetch_add(&n, 3, order), 5);
+        test::equal<int>(n, 8);
+
+        n = 5;
+        test::equal<int>(thread::fetch_sub(&n, 3, order), 5);
+        test::equal<int>(n, 2);
+
+        n = 5;
+        test::equal<int>(thread::fetch_and(&n, 4, order), 5);
+        test::equal<int>(n, 4);
+
+        n = 5;
+        test::equal<int>(thread::fetch_or(&n, 2, order), 5);
+        test::equal<int>(n, 7);
+
+        n = 5;
+        test::equal<int>(thread::fetch_xor(&n, 1, order), 5);
+        test::equal<int>(n, 4);
+
+        thread::fence(order);
+    }
+}
+
+/** A node of a list, for the atomic pointer. */
+struct Node {
+    int value;    // unused
+}
+
+[[test]] void the_operations_take_other_types() {
+    atomic uint64_t u = UINT64_MAX;
+    test::equal<uint64_t>(thread::fetch_add(&u, (uint64_t)1, thread::SEQ_CST), UINT64_MAX);
+    test::equal<uint64_t>(u, 0);
+
+    Node node = {};
+    atomic(Node *) p = nullptr;
+    Node *found, bool swapped = thread::compare_exchange(&p, (Node *)nullptr, &node, thread::ACQ_REL);
+    test::check(found == nullptr);
+    test::check(swapped);
+    test::check(p == &node);
+    test::check(thread::exchange(&p, (Node *)nullptr, thread::RELAXED) == &node);
+
+    atomic float f = 1.5f;
+    test::equal<float>(thread::fetch_add(&f, 2.0f, thread::RELAXED), 1.5f);
+    test::equal<float>(f, 3.5f);
+}
+
+[[test]] void each_operation_uses_its_part_of_the_order() {
+    thread::Order acquire[5] = { thread::RELAXED, thread::ACQUIRE, thread::RELAXED, thread::ACQUIRE, thread::SEQ_CST };
+    thread::Order release[5] = { thread::RELAXED, thread::RELAXED, thread::RELEASE, thread::RELEASE, thread::SEQ_CST };
+
+    for (int i = 0; i < 5; i++) {
+        test::equal<int>((int)thread::_acquire_part(ORDERS[i]), (int)acquire[i]);
+        test::equal<int>((int)thread::_release_part(ORDERS[i]), (int)release[i]);
+    }
+}
+
+[[test]] void init_and_destroy_succeed_on_zero_values() {
+    thread::Mutex lock = {};
+    thread::Condition condition = {};
+
+    test::check(!lock.init().failed());
+    test::check(!condition.init().failed());
+    condition.destroy();
+    lock.destroy();
+}

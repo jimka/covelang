@@ -1,0 +1,608 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * Threads and their synchronization: `spawn` starts a `Thread` that runs a `Task`, a `Mutex` locks, a `Condition`
+ * waits for a signal, and `load` to `fence` are atomic operations on the language's `atomic` types with an explicit
+ * `Order`.
+ *
+ * Example:
+ * ```cove
+ * import std::thread;
+ *
+ * struct Total {
+ *     thread::Mutex lock;
+ *     long sum;
+ * }
+ *
+ * void add(Total *total, long n) {
+ *     total.lock.lock();
+ *     defer total.lock.unlock();
+ *     total.sum += n;
+ * }
+ * ```
+ *
+ * See: [the std::thread guide](https://covelang.org/std/thread/), [std::thread](https://covelang.org/api/std/thread/).
+ */
+
+// A facade over POSIX's pthread.h and C's stdatomic.h, whose names std::thread::raw passes on. A pthread_ function
+// returns 0 or its error number and leaves errno alone, so setup failures are built from the returned number; the
+// calls that fail only when the caller breaks their contract are checked by assert, in debug builds only.
+import std::error { Error };
+import std::ops;
+import std::time;    // Instant and Duration, for wait_for
+import std::libc::assert;
+import std::libc::errno;            // EBUSY and ETIMEDOUT
+import std::libc::stdint;           // int64_t and INT64_MAX
+import std::libc::time as ctime;    // struct timespec; `as`, since std::time binds `time`
+import std::thread::raw;            // pthread.h and stdatomic.h
+
+// Importers get thread::Error with its methods, the type spawn and init return.
+export { Error };
+
+/**
+ * The work of a thread that `spawn` starts. A type implements it with `run`, which the new thread calls once. The task
+ * holds the thread's input and leaves its results in its own fields, which the spawning thread reads after `join`.
+ *
+ * Example:
+ * ```cove
+ * import std::thread;
+ *
+ * struct Squarer {
+ *     long input;
+ *     long result;
+ * }
+ *
+ * impl thread::Task for Squarer {
+ *     void run() {
+ *         self.result = self.input * self.input;
+ *     }
+ * }
+ * ```
+ */
+trait Task {
+    /**
+     * Does the thread's work. The thread ends when it returns.
+     *
+     * Cost:
+     * The impl's.
+     */
+    void run();
+}
+
+/**
+ * A thread that `spawn` started. Join it once with `join`, or let it end on its own with `detach`, never both. The
+ * zero value, `{}`, is no thread: a join or detach of it, or a second one of a thread, is undefined, as in C, and debug
+ * builds assert it where the C library reports it. A copy names the same thread.
+ */
+struct Thread {
+    pthread_t _thread;    // the C thread; not a thread in the zero value
+}
+
+/**
+ * The function a new thread starts in, one copy per task type: it calls the task's `run`.
+ *
+ * Parameters:
+ * - `task`: the `T *` that `spawn` was given.
+ *
+ * Returns:
+ * - `void *`: null, the thread's result, which `join` does not read.
+ *
+ * Cost:
+ * A call of `run`, whose cost the impl decides.
+ */
+void *_run_task<T: Task>(void *task) {
+    T *typed = task;
+
+    typed.run();
+
+    return nullptr;
+}
+
+/**
+ * Starts a thread that calls `task.run()`. Whatever this thread wrote before the call, the new thread sees.
+ *
+ * Parameters:
+ * - `task`: the work; it must stay valid, and unwritten by other threads, until `join` returns, or for a detached
+ *   thread until the thread ends.
+ *
+ * Returns:
+ * - `Thread`: the new thread, or `{}` on failure.
+ * - `Error`: `{}` on success, else the error number `pthread_create` returns, in `ERRNO`: `EAGAIN` when the system
+ *   lacks the resources for another thread or a limit on threads is reached.
+ *
+ * Cost:
+ * One `pthread_create`: a `clone3` system call, and an `mmap` of the default 8 MiB stack unless glibc's cache of freed
+ * stacks holds one; the C library and the kernel decide.
+ */
+(Thread, Error) spawn<T: Task>(T *task) {
+    Thread thread = {};
+    Error e = error::from_code(pthread_create(&thread._thread, nullptr, _run_task<T>, task));
+
+    if (e.failed()) {
+        return (Thread){}, e;
+    }
+
+    return thread, e;
+}
+
+impl Thread {
+    /**
+     * Waits until the thread ends. Everything the thread wrote is then visible to this one. Call it once per thread,
+     * and never on a detached one.
+     *
+     * Cost:
+     * One `pthread_join`: a futex wait until the thread ends, none when it has ended; the C library and the kernel
+     * decide.
+     */
+    inline void join() const {
+        [[maybe_unused]] int result = pthread_join(self._thread, nullptr);
+
+        assert(result == 0);    // fails only for a thread joined or detached before; debug builds only
+    }
+
+    /**
+     * Lets the thread end on its own, releasing what it holds when it ends. Never join it afterwards.
+     *
+     * Cost:
+     * One `pthread_detach`: a few stores, no system call.
+     */
+    inline void detach() const {
+        [[maybe_unused]] int result = pthread_detach(self._thread);
+
+        assert(result == 0);    // fails only for a thread joined or detached before; debug builds only
+    }
+}
+
+/**
+ * A lock that one thread holds at a time. The zero value, `{}`, is not ready: call `init` once before any thread uses
+ * it, and `destroy` once no thread does. Never copy or move it after `init`, as C leaves a copy undefined. A thread
+ * that locks it again while holding it deadlocks, and only the thread that locked it unlocks it.
+ */
+struct Mutex {
+    pthread_mutex_t _mutex;    // the C mutex; ready only after init()
+}
+
+impl Mutex {
+    /**
+     * Makes the mutex ready and unlocked, where it lies.
+     *
+     * Returns:
+     * - `Error`: `{}` on success, which glibc always gives; else the error number another C library returns, in
+     *   `ERRNO`, such as `EAGAIN` or `ENOMEM`.
+     *
+     * Cost:
+     * One `pthread_mutex_init` with default attributes: a few stores, no system call.
+     */
+    Error init() {
+        return error::from_code(pthread_mutex_init(&self._mutex, nullptr));
+    }
+
+    /**
+     * Ends the mutex, which must be unlocked; `init` makes it ready again.
+     *
+     * Cost:
+     * One `pthread_mutex_destroy`: a few instructions.
+     */
+    void destroy() {
+        [[maybe_unused]] int result = pthread_mutex_destroy(&self._mutex);
+
+        assert(result == 0);    // fails only for a locked mutex; debug builds only
+    }
+
+    /**
+     * Waits until the mutex is free, then takes it.
+     *
+     * Cost:
+     * One `pthread_mutex_lock`, a call into the C library: one atomic compare-and-swap when the lock is free, a futex
+     * system call while another thread holds it.
+     */
+    inline void lock() {
+        [[maybe_unused]] int result = pthread_mutex_lock(&self._mutex);
+
+        assert(result == 0);    // fails only for a mutex that init did not make ready; debug builds only
+    }
+
+    /**
+     * Takes the mutex if it is free, without waiting.
+     *
+     * Returns:
+     * - `bool`: true when this thread took it, false when it is held, by another thread or by this one.
+     *
+     * Cost:
+     * One `pthread_mutex_trylock`: one atomic compare-and-swap.
+     */
+    inline bool try_lock() {
+        int result = pthread_mutex_trylock(&self._mutex);
+
+        assert(result == 0 || result == EBUSY);    // anything else is a misuse; debug builds only
+
+        return result == 0;
+    }
+
+    /**
+     * Releases the mutex, which this thread holds.
+     *
+     * Cost:
+     * One `pthread_mutex_unlock`: one atomic exchange, and a futex wake system call when a thread waits.
+     */
+    inline void unlock() {
+        [[maybe_unused]] int result = pthread_mutex_unlock(&self._mutex);
+
+        assert(result == 0);    // fails only for a mutex that init did not make ready; debug builds only
+    }
+}
+
+/**
+ * A condition variable: threads wait on it, holding a `Mutex`, until another thread signals it. A wait may end without
+ * a signal, so a waiter tests its own condition in a loop. Its timed waits read the monotonic clock. The zero value,
+ * `{}`, is not ready: call `init` once before any thread uses it, and `destroy` once no thread waits on it. Never copy
+ * or move it after `init`.
+ */
+struct Condition {
+    pthread_cond_t _cond;    // the C condition variable, on CLOCK_MONOTONIC; ready only after init()
+}
+
+impl Condition {
+    /**
+     * Makes the condition ready, where it lies, with its timed waits on the monotonic clock.
+     *
+     * Returns:
+     * - `Error`: `{}` on success, which glibc always gives; else the error number another C library returns, in
+     *   `ERRNO`, such as `EAGAIN` or `ENOMEM`.
+     *
+     * Cost:
+     * One `pthread_condattr_init`, `pthread_condattr_setclock`, `pthread_cond_init` and `pthread_condattr_destroy`
+     * each: a few stores, no system call.
+     */
+    Error init() {
+        pthread_condattr_t attr = {};
+        int result = pthread_condattr_init(&attr);
+
+        if (result != 0) {
+            return error::from_code(result);
+        }
+
+        defer (void)pthread_condattr_destroy(&attr);    // cannot fail on an initialized attribute object
+        result = pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+        result = result != 0 ? result : pthread_cond_init(&self._cond, &attr);
+
+        return error::from_code(result);
+    }
+
+    /**
+     * Ends the condition, which no thread waits on; `init` makes it ready again.
+     *
+     * Cost:
+     * One `pthread_cond_destroy`: a few instructions.
+     */
+    void destroy() {
+        [[maybe_unused]] int result = pthread_cond_destroy(&self._cond);
+
+        assert(result == 0);    // fails only while a thread waits; debug builds only
+    }
+
+    /**
+     * Releases `mutex`, waits for a signal, and takes `mutex` again. It may return without a signal, so call it in a
+     * loop that tests the caller's own condition.
+     *
+     * Parameters:
+     * - `mutex`: locked by this thread; the call returns with it locked again.
+     *
+     * Cost:
+     * One `pthread_cond_wait`: a futex wait, with the unlock and lock of `mutex`; the C library and the kernel decide.
+     */
+    inline void wait(Mutex *mutex) {
+        [[maybe_unused]] int result = pthread_cond_wait(&self._cond, &mutex._mutex);
+
+        assert(result == 0);    // glibc always returns 0; debug builds only
+    }
+
+    /**
+     * Waits as `wait` does, for at most a timeout. It may return without a signal, so call it in a loop that tests the
+     * caller's own condition, passing the time left.
+     *
+     * Parameters:
+     * - `mutex`: locked by this thread; the call returns with it locked again.
+     * - `timeout`: at most this long, on the monotonic clock; 0 or less returns at once, and a timeout beyond
+     *   `INT64_MAX` nanoseconds from the clock's start waits until a signal.
+     *
+     * Returns:
+     * - `bool`: true when woken before the timeout, by a signal or spuriously; false once the timeout has passed.
+     *
+     * Cost:
+     * A `clock_gettime`, usually answered in user space, then one `pthread_cond_timedwait`: as `wait`, the futex wait
+     * ending at the deadline; the C library and the kernel decide.
+     */
+    bool wait_for(Mutex *mutex, time::Duration timeout) {
+        int64_t now = time::Instant::now().since((time::Instant){});
+        int64_t deadline = timeout <= 0 ? now : timeout > INT64_MAX - now ? INT64_MAX : now + timeout;
+        struct timespec at = { deadline / time::SECOND, deadline % time::SECOND };
+        int result = pthread_cond_timedwait(&self._cond, &mutex._mutex, &at);
+
+        assert(result == 0 || result == ETIMEDOUT);    // anything else is a misuse; debug builds only
+
+        return result == 0;
+    }
+
+    /**
+     * Wakes one thread waiting on the condition, if any waits.
+     *
+     * Cost:
+     * One `pthread_cond_signal`: an atomic operation, and a futex wake system call when a thread waits.
+     */
+    inline void signal() {
+        [[maybe_unused]] int result = pthread_cond_signal(&self._cond);
+
+        assert(result == 0);    // glibc always returns 0; debug builds only
+    }
+
+    /**
+     * Wakes every thread waiting on the condition.
+     *
+     * Cost:
+     * One `pthread_cond_broadcast`: an atomic operation, and a futex wake system call when a thread waits.
+     */
+    inline void broadcast() {
+        [[maybe_unused]] int result = pthread_cond_broadcast(&self._cond);
+
+        assert(result == 0);    // glibc always returns 0; debug builds only
+    }
+}
+
+/**
+ * A memory order: how an atomic operation orders the reads and writes around it, for other threads. An operation that
+ * cannot use an order's acquire or release takes the part that applies to it, as each function says.
+ */
+enum Order {
+    RELAXED = memory_order_relaxed,    // only the operation itself is atomic; nothing around it is ordered
+    ACQUIRE = memory_order_acquire,    // later reads and writes stay after it; pairs with a release
+    RELEASE = memory_order_release,    // earlier reads and writes stay before it; pairs with an acquire
+    ACQ_REL = memory_order_acq_rel,    // both acquire and release
+    SEQ_CST = memory_order_seq_cst,    // acquire and release, in one order every thread agrees on
+}
+
+/**
+ * The part of an order a load uses: `RELEASE` reads as `RELAXED` and `ACQ_REL` as `ACQUIRE`; the others stay.
+ *
+ * Parameters:
+ * - `order`: the order the caller gave.
+ *
+ * Returns:
+ * - `Order`: its acquire part.
+ *
+ * Cost:
+ * Two compares, which fold away for a constant order once inlined.
+ */
+inline Order _acquire_part(Order order) {
+    return order == RELEASE ? RELAXED : order == ACQ_REL ? ACQUIRE : order;
+}
+
+/**
+ * The part of an order a store uses: `ACQUIRE` reads as `RELAXED` and `ACQ_REL` as `RELEASE`; the others stay.
+ *
+ * Parameters:
+ * - `order`: the order the caller gave.
+ *
+ * Returns:
+ * - `Order`: its release part.
+ *
+ * Cost:
+ * Two compares, which fold away for a constant order once inlined.
+ */
+inline Order _release_part(Order order) {
+    return order == ACQUIRE ? RELAXED : order == ACQ_REL ? RELEASE : order;
+}
+
+/**
+ * Reads an atomic object.
+ *
+ * Parameters:
+ * - `object`: an `atomic` object, of a lock-free type; another type needs libatomic, which Cove does not link.
+ * - `order`: its acquire part: `RELEASE` reads as `RELAXED`, `ACQ_REL` as `ACQUIRE`.
+ *
+ * Returns:
+ * - `T`: the value read.
+ *
+ * Cost:
+ * What the C compiler emits for the load and order: for an integer of at most 64 bits or a pointer, one instruction on
+ * x86-64 and AArch64.
+ */
+inline T load<T>(const atomic T *object, Order order) {
+    return atomic_load_explicit(object, _acquire_part(order));
+}
+
+/**
+ * Writes an atomic object.
+ *
+ * Parameters:
+ * - `object`: an `atomic` object, of a lock-free type; another type needs libatomic, which Cove does not link.
+ * - `value`: the value to write.
+ * - `order`: its release part: `ACQUIRE` reads as `RELAXED`, `ACQ_REL` as `RELEASE`.
+ *
+ * Cost:
+ * What the C compiler emits for the store and order: for an integer of at most 64 bits or a pointer, one instruction
+ * on x86-64 and AArch64.
+ */
+inline void store<T>(atomic T *object, T value, Order order) {
+    atomic_store_explicit(object, value, _release_part(order));
+}
+
+/**
+ * Writes an atomic object and returns the value it held, in one step.
+ *
+ * Parameters:
+ * - `object`: an `atomic` object, of a lock-free type; another type needs libatomic, which Cove does not link.
+ * - `value`: the value to write.
+ * - `order`: the whole order.
+ *
+ * Returns:
+ * - `T`: the value before the write.
+ *
+ * Cost:
+ * What the C compiler emits for the exchange and order: one instruction, or a short loop of them, on x86-64 and
+ * AArch64.
+ */
+inline T exchange<T>(atomic T *object, T value, Order order) {
+    return atomic_exchange_explicit(object, value, order);
+}
+
+/**
+ * Writes `desired` to an atomic object if it holds `expected`, in one step.
+ *
+ * Parameters:
+ * - `object`: an `atomic` object, of a lock-free type; another type needs libatomic, which Cove does not link.
+ * - `expected`: the value the object must hold.
+ * - `desired`: the value to write.
+ * - `order`: the whole order when it writes; its acquire part when it does not: `RELEASE` reads as `RELAXED`,
+ *   `ACQ_REL` as `ACQUIRE`.
+ *
+ * Returns:
+ * - `T`: the value found, which is `expected` when it wrote.
+ * - `bool`: whether it wrote.
+ *
+ * Cost:
+ * What the C compiler emits for the compare-exchange and order: one instruction, or a short loop of them, on x86-64
+ * and AArch64.
+ */
+inline (T, bool) compare_exchange<T>(atomic T *object, T expected, T desired, Order order) {
+    bool swapped = atomic_compare_exchange_strong_explicit(object, &expected, desired, order, _acquire_part(order));
+
+    return expected, swapped;    // the value found: `expected` itself when it swapped
+}
+
+/**
+ * Writes `desired` to an atomic object if it holds `expected`, as `compare_exchange` does, but it may fail while the
+ * object holds `expected`, so it belongs in a loop. On some processors, such as AArch64 without LSE, it is cheaper.
+ *
+ * Parameters:
+ * - `object`: an `atomic` object, of a lock-free type; another type needs libatomic, which Cove does not link.
+ * - `expected`: the value the object must hold.
+ * - `desired`: the value to write.
+ * - `order`: the whole order when it writes; its acquire part when it does not: `RELEASE` reads as `RELAXED`,
+ *   `ACQ_REL` as `ACQUIRE`.
+ *
+ * Returns:
+ * - `T`: the value found, which is `expected` when it wrote.
+ * - `bool`: whether it wrote; false may also mean a spurious failure.
+ *
+ * Cost:
+ * What the C compiler emits for the compare-exchange and order: one instruction, or a short sequence of them, on
+ * x86-64 and AArch64.
+ */
+inline (T, bool) compare_exchange_weak<T>(atomic T *object, T expected, T desired, Order order) {
+    bool swapped = atomic_compare_exchange_weak_explicit(object, &expected, desired, order, _acquire_part(order));
+
+    return expected, swapped;    // the value found: `expected` itself when it swapped
+}
+
+/**
+ * Adds to an atomic object and returns the value it held, in one step.
+ *
+ * Parameters:
+ * - `object`: an `atomic` object, of a lock-free type; another type needs libatomic, which Cove does not link.
+ * - `operand`: the value to add; an integer type wraps, signed ones too, as C's atomics define, and a floating type
+ *   rounds as `+` does.
+ * - `order`: the whole order.
+ *
+ * Returns:
+ * - `T`: the value before the add.
+ *
+ * Cost:
+ * What the C compiler emits for the add and order: one instruction, or a short loop of them, on x86-64 and AArch64.
+ */
+inline T fetch_add<T: ops::Add>(atomic T *object, T operand, Order order) {
+    return atomic_fetch_add_explicit(object, operand, order);
+}
+
+/**
+ * Subtracts from an atomic object and returns the value it held, in one step.
+ *
+ * Parameters:
+ * - `object`: an `atomic` object, of a lock-free type; another type needs libatomic, which Cove does not link.
+ * - `operand`: the value to subtract; an integer type wraps, signed ones too, as C's atomics define, and a floating
+ *   type rounds as `-` does.
+ * - `order`: the whole order.
+ *
+ * Returns:
+ * - `T`: the value before the subtraction.
+ *
+ * Cost:
+ * What the C compiler emits for the subtraction and order: one instruction, or a short loop of them, on x86-64 and
+ * AArch64.
+ */
+inline T fetch_sub<T: ops::Sub>(atomic T *object, T operand, Order order) {
+    return atomic_fetch_sub_explicit(object, operand, order);
+}
+
+/**
+ * ANDs an integer into an atomic object and returns the value it held, in one step.
+ *
+ * Parameters:
+ * - `object`: an `atomic` object of an integer type, lock-free; another type needs libatomic, which Cove does not
+ *   link.
+ * - `operand`: the bits to keep.
+ * - `order`: the whole order.
+ *
+ * Returns:
+ * - `T`: the value before the AND.
+ *
+ * Cost:
+ * What the C compiler emits for the AND and order: one instruction, or a short loop of them, on x86-64 and AArch64.
+ */
+inline T fetch_and<T>(atomic T *object, T operand, Order order) {
+    return atomic_fetch_and_explicit(object, operand, order);
+}
+
+/**
+ * ORs an integer into an atomic object and returns the value it held, in one step.
+ *
+ * Parameters:
+ * - `object`: an `atomic` object of an integer type, lock-free; another type needs libatomic, which Cove does not
+ *   link.
+ * - `operand`: the bits to set.
+ * - `order`: the whole order.
+ *
+ * Returns:
+ * - `T`: the value before the OR.
+ *
+ * Cost:
+ * What the C compiler emits for the OR and order: one instruction, or a short loop of them, on x86-64 and AArch64.
+ */
+inline T fetch_or<T>(atomic T *object, T operand, Order order) {
+    return atomic_fetch_or_explicit(object, operand, order);
+}
+
+/**
+ * XORs an integer into an atomic object and returns the value it held, in one step.
+ *
+ * Parameters:
+ * - `object`: an `atomic` object of an integer type, lock-free; another type needs libatomic, which Cove does not
+ *   link.
+ * - `operand`: the bits to flip.
+ * - `order`: the whole order.
+ *
+ * Returns:
+ * - `T`: the value before the XOR.
+ *
+ * Cost:
+ * What the C compiler emits for the XOR and order: one instruction, or a short loop of them, on x86-64 and AArch64.
+ */
+inline T fetch_xor<T>(atomic T *object, T operand, Order order) {
+    return atomic_fetch_xor_explicit(object, operand, order);
+}
+
+/**
+ * Orders this thread's reads and writes around it, with no object of its own, as `order` says.
+ *
+ * Parameters:
+ * - `order`: the whole order; `RELAXED` does nothing.
+ *
+ * Cost:
+ * What the C compiler emits for the order: on x86-64, one `mfence` for `SEQ_CST` and no instruction for the others,
+ * which only keep the C compiler from moving accesses across it; on AArch64, one `dmb` for every order but `RELAXED`.
+ */
+inline void fence(Order order) {
+    atomic_thread_fence(order);
+}

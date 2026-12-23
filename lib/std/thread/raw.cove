@@ -1,0 +1,26 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * `pthread.h`'s and `stdatomic.h`'s C names, for code that needs more than `std::thread` offers, such as
+ * `pthread_attr_setstacksize`, `pthread_once`, `pthread_key_create`, read-write locks or `atomic_flag`.
+ *
+ * Example:
+ * ```cove
+ * import std::thread::raw;
+ *
+ * bool is_current(raw::pthread_t other) {
+ *     return raw::pthread_equal(raw::pthread_self(), other) != 0;
+ * }
+ * ```
+ *
+ * See: [the std::thread guide](https://covelang.org/std/thread/),
+ * [std::thread::raw](https://covelang.org/api/std/thread/raw/).
+ */
+
+import c "pthread.h";
+import c "stdatomic.h";
+
+export c "pthread.h";
+export c "stdatomic.h";

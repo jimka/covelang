@@ -26,6 +26,8 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
 - [`std::time`](time.md), the monotonic clock and lengths of time: `Instant`, `Duration` in nanoseconds, and `sleep`.
 - [`std::random`](random.md), random numbers: `Rng`, a seedable xoshiro256++ generator with unbiased bounded
   integers, fractions, bytes and shuffles, and `fill_entropy`, the operating system's random bytes.
+- [`std::thread`](thread.md), threads, mutexes, condition variables and atomic operations with explicit memory orders,
+  over POSIX's `pthread.h` and C's `stdatomic.h`.
 - [`std::ops`](ops.md), the operator traits `Eq`, `Ord`, `Add`, `Sub`, `Mul` and `Div` for bounds and structs.
 - [`std::string`](string.md), byte strings: the view `Str`, the owning, null-terminated `String`, `Builder`, text
   built by appending that keeps its first failure, and `Writer`, the interface bytes are written through.
@@ -93,6 +95,10 @@ public declaration of each module, with its signature, its doc comment and its c
   defaulting to `nullptr`; null or left out means `mem::heap`
   ([spec 7.15](../spec/7-15-default-arguments.md)). `sort_stable_with` takes it before its comparator and defaults it
   too, left out by naming the comparator: `.compare = by_name` ([spec 7.16](../spec/7-16-named-arguments.md)).
+- Threads: std's types lock nothing. A value that one thread changes while another reads or changes it needs a
+  [`thread::Mutex`](thread.md) or atomic operations; a value only read may be shared. `mem::heap` may be called from
+  any thread, as `malloc` may; an `Arena`, a container, a `String` and a `Builder` belong to one thread at a time.
+  `error::message`'s text is per thread, and `std::io`'s streams lock as C's do.
 - Walks: a container's elements are walked with `iter()`, which gives read-only elements, or `iter_mut()`, which gives
   writable ones. Each returns a walk, a small value that holds what the loop needs. Its `next()` gives each element's
   address, then null: `auto it = m.iter(); for (const Entry<Str, int> *e = it.next(); e != nullptr; e = it.next())`.

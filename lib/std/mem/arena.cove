@@ -67,7 +67,8 @@ enum : size_t {
 /**
  * A bump allocator: one reservation, allocated from by moving its top, the next free byte, forward and freed by moving
  * it back. An `Arena` has one owner; pass an `Arena *`, since a copy would be a second top over the same memory. A
- * zero-initialized `Arena` holds no reservation. Its fields are private.
+ * zero-initialized `Arena` holds no reservation. Its fields are private. One thread at a time uses an `Arena`; it takes
+ * no lock.
  */
 struct Arena {
     char *_top;     // the next free byte, always 8-aligned

@@ -688,7 +688,7 @@ static int add_file_actions(posix_spawn_file_actions_t *actions, const Redirects
     int failed = spawn::posix_spawn_file_actions_init(&actions);
 
     if (failed != 0) {
-        return (Child){}, (Error){ failed, error::ERRNO };
+        return (Child){}, error::from_code(failed);
     }
 
     // destroy fails only for actions init did not make
@@ -698,7 +698,7 @@ static int add_file_actions(posix_spawn_file_actions_t *actions, const Redirects
     failed = add_file_actions(&actions, redirects);
     failed = failed != 0 ? failed : spawn::posix_spawn(&pid, path, &actions, nullptr, argv, _environ);
 
-    return failed != 0 ? (Child){} : (Child){ pid }, failed != 0 ? (Error){ failed, error::ERRNO } : (Error){};
+    return failed != 0 ? (Child){} : (Child){ pid }, error::from_code(failed);
 }
 
 /**

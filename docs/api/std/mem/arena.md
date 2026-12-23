@@ -69,15 +69,16 @@ struct Arena
 
 A bump allocator: one reservation, allocated from by moving its top, the next free byte, forward and freed by moving
 it back. An `Arena` has one owner; pass an `Arena *`, since a copy would be a second top over the same memory. A
-zero-initialized `Arena` holds no reservation. Its fields are private.
+zero-initialized `Arena` holds no reservation. Its fields are private. One thread at a time uses an `Arena`; it takes
+no lock.
 
 Impls: [`impl Arena`](#impl-Arena).
 
-[lib/std/mem/arena.cove:72](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L72)
+[lib/std/mem/arena.cove:73](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L73)
 
 ## <a id="impl-Arena"></a>`impl Arena`
 
-[lib/std/mem/arena.cove:81](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L81)
+[lib/std/mem/arena.cove:82](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L82)
 
 ### <a id="Arena.reserve"></a>`Arena::reserve`
 
@@ -100,7 +101,7 @@ have, else `mmap`'s or `mprotect`'s; or success.
 Cost:  
 A call: `mmap` and `mprotect`.
 
-[lib/std/mem/arena.cove:96](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L96)
+[lib/std/mem/arena.cove:97](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L97)
 
 ### <a id="Arena.release"></a>`Arena::release`
 
@@ -113,7 +114,7 @@ Unmaps the reservation and zeroes the arena, so a second call does nothing.
 Cost:  
 A call: `munmap`.
 
-[lib/std/mem/arena.cove:126](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L126)
+[lib/std/mem/arena.cove:127](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L127)
 
 ### <a id="Arena.alloc"></a>`Arena::alloc`
 
@@ -134,7 +135,7 @@ Returns:
 Cost:  
 A subtract, a compare and a branch, an add, a mask and a store.
 
-[lib/std/mem/arena.cove:146](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L146)
+[lib/std/mem/arena.cove:147](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L147)
 
 ### <a id="Arena.alloc_aligned"></a>`Arena::alloc_aligned`
 
@@ -158,7 +159,7 @@ Cost:
 As much as [`alloc`](#Arena.alloc), plus, when `align` is above 8, a negate, a mask, a subtract, two compares and branches and an
 add; a constant `align` decides at compile time.
 
-[lib/std/mem/arena.cove:178](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L178)
+[lib/std/mem/arena.cove:179](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L179)
 
 ### <a id="Arena.make"></a>`Arena::make`
 
@@ -176,7 +177,7 @@ Returns:
 Cost:  
 What [`alloc_aligned`](#Arena.alloc_aligned) costs. A `T` aligned to 8 or less costs what [`alloc`](#Arena.alloc) does.
 
-[lib/std/mem/arena.cove:203](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L203)
+[lib/std/mem/arena.cove:204](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L204)
 
 ### <a id="Arena.make_n"></a>`Arena::make_n`
 
@@ -200,7 +201,7 @@ As much as [`alloc_aligned`](#Arena.alloc_aligned), plus a compare with a consta
 
 It has a copy per type in each module.
 
-[lib/std/mem/arena.cove:222](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L222)
+[lib/std/mem/arena.cove:223](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L223)
 
 ### <a id="Arena.at"></a>`Arena::at`
 
@@ -225,7 +226,7 @@ result; debug builds add a compare.
 
 It has a copy per type and width in each module.
 
-[lib/std/mem/arena.cove:246](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L246)
+[lib/std/mem/arena.cove:247](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L247)
 
 ### <a id="Arena.at_mut"></a>`Arena::at_mut`
 
@@ -248,7 +249,7 @@ As much as [`at`](#Arena.at).
 
 It has a copy per type and width in each module.
 
-[lib/std/mem/arena.cove:266](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L266)
+[lib/std/mem/arena.cove:267](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L267)
 
 ### <a id="Arena.ref"></a>`Arena::ref`
 
@@ -273,7 +274,7 @@ A subtract, a shift and an add; debug builds add three compares.
 
 It has a copy per type and width in each module.
 
-[lib/std/mem/arena.cove:288](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L288)
+[lib/std/mem/arena.cove:289](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L289)
 
 ### <a id="Arena.copy_str"></a>`Arena::copy_str`
 
@@ -295,7 +296,7 @@ Cost:
 O(n) in `s.len`: as much as [`alloc`](#Arena.alloc), then the copy. 8 to 32 bytes are copied by two loads and stores of 8 or 16
 bytes that overlap or meet, which call nothing; other lengths but 0 call `memcpy`.
 
-[lib/std/mem/arena.cove:314](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L314)
+[lib/std/mem/arena.cove:315](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L315)
 
 ### <a id="Arena.grow_top"></a>`Arena::grow_top`
 
@@ -313,7 +314,7 @@ Parameters:
 Cost:  
 As much as [`alloc`](#Arena.alloc).
 
-[lib/std/mem/arena.cove:377](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L377)
+[lib/std/mem/arena.cove:378](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L378)
 
 ### <a id="Arena.mark"></a>`Arena::mark`
 
@@ -330,7 +331,7 @@ Returns:
 Cost:  
 A load.
 
-[lib/std/mem/arena.cove:392](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L392)
+[lib/std/mem/arena.cove:393](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L393)
 
 ### <a id="Arena.reset"></a>`Arena::reset`
 
@@ -347,7 +348,7 @@ Parameters:
 Cost:  
 One store; debug builds add a second.
 
-[lib/std/mem/arena.cove:405](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L405)
+[lib/std/mem/arena.cove:406](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L406)
 
 ### <a id="Arena.allocator"></a>`Arena::allocator`
 
@@ -364,7 +365,7 @@ Returns:
 Cost:  
 A call and returns two words.
 
-[lib/std/mem/arena.cove:421](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L421)
+[lib/std/mem/arena.cove:422](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L422)
 
 ## <a id="Builder"></a>`Builder`
 
@@ -378,11 +379,11 @@ are private. Its methods are generic, so each module that uses them holds a copy
 
 Impls: [`impl<T> Builder<T>`](#impl-T-Builder-T).
 
-[lib/std/mem/arena.cove:521](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L521)
+[lib/std/mem/arena.cove:522](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L522)
 
 ## <a id="impl-T-Builder-T"></a>`impl<T> Builder<T>`
 
-[lib/std/mem/arena.cove:528](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L528)
+[lib/std/mem/arena.cove:529](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L529)
 
 ### <a id="Builder.start"></a>`Builder::start`
 
@@ -403,7 +404,7 @@ Returns:
 Cost:  
 As much as `alloc_aligned(0, alignof(T))`, plus a subtract and a division by `sizeof(T)`, a constant.
 
-[lib/std/mem/arena.cove:541](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L541)
+[lib/std/mem/arena.cove:542](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L542)
 
 ### <a id="Builder.data"></a>`Builder::data`
 
@@ -420,7 +421,7 @@ Returns:
 Cost:  
 A load.
 
-[lib/std/mem/arena.cove:556](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L556)
+[lib/std/mem/arena.cove:557](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L557)
 
 ### <a id="Builder.data_mut"></a>`Builder::data_mut`
 
@@ -437,7 +438,7 @@ Returns:
 Cost:  
 A load.
 
-[lib/std/mem/arena.cove:569](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L569)
+[lib/std/mem/arena.cove:570](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L570)
 
 ### <a id="Builder.as_slice"></a>`Builder::as_slice`
 
@@ -454,7 +455,7 @@ Returns:
 Cost:  
 Two loads.
 
-[lib/std/mem/arena.cove:582](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L582)
+[lib/std/mem/arena.cove:583](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L583)
 
 ### <a id="Builder.as_slice_mut"></a>`Builder::as_slice_mut`
 
@@ -471,7 +472,7 @@ Returns:
 Cost:  
 Two loads.
 
-[lib/std/mem/arena.cove:595](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L595)
+[lib/std/mem/arena.cove:596](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L596)
 
 ### <a id="Builder.len"></a>`Builder::len`
 
@@ -488,7 +489,7 @@ Returns:
 Cost:  
 A load.
 
-[lib/std/mem/arena.cove:608](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L608)
+[lib/std/mem/arena.cove:609](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L609)
 
 ### <a id="Builder.push"></a>`Builder::push`
 
@@ -505,7 +506,7 @@ Parameters:
 Cost:  
 A compare, a store and an increment.
 
-[lib/std/mem/arena.cove:621](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L621)
+[lib/std/mem/arena.cove:622](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L622)
 
 ### <a id="Builder.finish"></a>`Builder::finish`
 
@@ -518,7 +519,7 @@ Commits the elements to the arena: its top moves past them.
 Cost:  
 As much as `grow_top`.
 
-[lib/std/mem/arena.cove:637](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L637)
+[lib/std/mem/arena.cove:638](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L638)
 
 ## <a id="Ref"></a>`Ref`
 
@@ -534,11 +535,11 @@ copies freely. With the default `uint32_t` it reaches (2^32 - 1) × `alignof(T)`
 
 Impls: [`impl<T, I: Index> Ref<T, I>`](#impl-T-I-Index-Ref-T-I), [`impl<T, I: Index> ops::Eq for Ref<T, I>`](#impl-T-I-Index-ops.Eq-for-Ref-T-I).
 
-[lib/std/mem/arena.cove:649](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L649)
+[lib/std/mem/arena.cove:650](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L650)
 
 ## <a id="impl-T-I-Index-Ref-T-I"></a>`impl<T, I: Index> Ref<T, I>`
 
-[lib/std/mem/arena.cove:653](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L653)
+[lib/std/mem/arena.cove:654](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L654)
 
 ### <a id="Ref.is_null"></a>`Ref::is_null`
 
@@ -555,11 +556,11 @@ Returns:
 Cost:  
 A compare.
 
-[lib/std/mem/arena.cove:663](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L663)
+[lib/std/mem/arena.cove:664](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L664)
 
 ## <a id="impl-T-I-Index-ops.Eq-for-Ref-T-I"></a>`impl<T, I: Index> ops::Eq for Ref<T, I>`
 
-[lib/std/mem/arena.cove:668](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L668)
+[lib/std/mem/arena.cove:669](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L669)
 
 ### <a id="Ref.Eq.equals"></a>`Ref::Eq::equals`
 
@@ -589,4 +590,4 @@ The impl's function, whose cost the impl decides. `==` calls it directly, and th
 negates its result. Each operand is passed by its address, or copied into a one-element array when it is not an
 lvalue qualified at most `const`. A built-in type has no impl: its `==` and `!=` are C's operators.
 
-[lib/std/mem/arena.cove:675](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L675)
+[lib/std/mem/arena.cove:676](https://github.com/jimka/covelang/blob/main/lib/std/mem/arena.cove#L676)

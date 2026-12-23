@@ -304,7 +304,7 @@ const Allocator heap
 ```
 
 The allocator over `malloc`, `realloc` and `free`: a container takes `&mem::heap`. Above `malloc`'s alignment it
-calls `aligned_alloc`.
+calls `aligned_alloc`. Any thread may call it at any time, as it may call `malloc`.
 
 [lib/std/mem.cove:241](https://github.com/jimka/covelang/blob/main/lib/std/mem.cove#L241)
 

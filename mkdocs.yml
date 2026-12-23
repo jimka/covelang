@@ -135,6 +135,7 @@ nav:
           - rationale/the-simdutf-binding.md
           - rationale/files-and-paths.md
           - rationale/processes.md
+          - rationale/threads.md
           - rationale/networking.md
   - Language specification:
       - spec.md
@@ -177,6 +178,7 @@ nav:
       - std/cli.md
       - std/time.md
       - std/random.md
+      - std/thread.md
       - std/ops.md
       - std/string.md
       - std/text.md

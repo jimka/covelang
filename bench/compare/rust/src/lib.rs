@@ -1563,6 +1563,54 @@ pub unsafe extern "C" fn rust_command_status(inp: *mut Inputs, n: usize) {
     inp.result = succeeded;
 }
 
+/// std::sync::Mutex's lock, an add and the guard's drop, n times in one thread; the counter.
+#[no_mangle]
+pub unsafe extern "C" fn rust_mutex_lock(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let lock = std::sync::Mutex::new(0u64);
+
+    for _ in 0..n {
+        *lock.lock().expect("the mutex is not poisoned") += 1;
+    }
+
+    inp.result = lock.into_inner().expect("the mutex is not poisoned");
+}
+
+/// Four scoped threads sharing n adds under one std::sync::Mutex: n / 4 each, the first n % 4 one more; the counter.
+#[no_mangle]
+pub unsafe extern "C" fn rust_mutex_lock_4(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let lock = std::sync::Mutex::new(0u64);
+
+    std::thread::scope(|s| {
+        for k in 0..4 {
+            let steps = n / 4 + (k < n % 4) as usize;
+            let lock = &lock;
+
+            s.spawn(move || {
+                for _ in 0..steps {
+                    *lock.lock().expect("the mutex is not poisoned") += 1;
+                }
+            });
+        }
+    });
+
+    inp.result = lock.into_inner().expect("the mutex is not poisoned");
+}
+
+/// std::thread::spawn of a thread that gives 1, which join returns and the loop adds, n times; the counter.
+#[no_mangle]
+pub unsafe extern "C" fn rust_spawn_join(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let mut count: u64 = 0;
+
+    for _ in 0..n {
+        count += std::thread::spawn(|| 1u64).join().expect("the thread does not panic");
+    }
+
+    inp.result = count;
+}
+
 /// SmallRng's next_u64 into random_words, n times, from a generator seeded once per call; the last word.
 #[no_mangle]
 pub unsafe extern "C" fn rust_random_bits(inp: *mut Inputs, n: usize) {

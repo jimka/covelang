@@ -13,6 +13,7 @@
 - `std::cli`: command-line arguments.
 - `std::time`: the monotonic clock, lengths of time and sleeping.
 - `std::random`: a seedable generator and the operating system's random bytes.
+- `std::thread`: threads, mutexes, condition variables and atomics.
 - `std::string`: byte strings.
 - `std::text`: UTF-8 and ASCII over byte strings, with `std::text::simdutf`, the simdutf binding.
 - `std::error`: the error type.
