@@ -5,7 +5,6 @@
 #include "sema/resolve.h"
 
 #include <algorithm>
-#include <cctype>
 #include <initializer_list>
 #include <optional>
 #include <ranges>
@@ -18,6 +17,7 @@
 #include "sema/names.h"
 #include "sema/tests.h"
 #include "support/diag.h"
+#include "support/source.h"
 
 namespace cove {
 
@@ -1733,18 +1733,8 @@ private:
      * as a macro its expansion reaches may replace it there too (spec 2.4).
      */
     void note_written_text(std::string_view text) {
-        auto word_char = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; };
-
-        for (size_t i = 0; i < text.size(); i++) {
-            size_t start = i;
-
-            while (i < text.size() && word_char(text[i])) {
-                i++;
-            }
-
-            if (i > start && std::isdigit(static_cast<unsigned char>(text[start])) == 0) {
-                _module.written_names.insert(std::string(text.substr(start, i - start)));
-            }
+        for (std::string_view name : c_identifiers(text)) {
+            _module.written_names.insert(std::string(name));
         }
     }
 

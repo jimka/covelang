@@ -145,4 +145,10 @@ std::string text_digest(std::string_view text);
 /** The non-empty lines of the file `record` that `current` does not hold, in order; none if `record` cannot be read. */
 std::vector<std::string> dropped_lines(const std::string &record, const std::vector<std::string> &current);
 
+/**
+ * Each identifier of `text`, C tokens, in order, within it: none inside a string or character literal or a number, a
+ * digit separator's included, nor a literal's prefix, as `L` in `L"x"`.
+ */
+std::vector<std::string_view> c_identifiers(std::string_view text);
+
 } // namespace cove
