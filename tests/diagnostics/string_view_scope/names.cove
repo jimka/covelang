@@ -1,0 +1,13 @@
+// A name that composes a `Str` and views different bytes through its own impl of `AsStr`.
+import std::string { Str, AsStr };
+
+/** A name whose view is always "zzz". */
+struct Name {
+    compose Str text;
+}
+
+impl AsStr for Name {
+    Str as_str() const {
+        return "zzz";
+    }
+}

@@ -26,7 +26,7 @@
 // Its thin functions are `inline` (spec 7.5).
 import std::libc::stddef { size_t };
 import std::libc::stdint { uint32_t };
-import std::string { Str };
+import std::string { Str, AsStr };
 import std::text::utf8::scan;
 
 // Importers get uint32_t, the type of a code point, size_t, the type of a length, and utf8::Str, the type Utf8
@@ -36,10 +36,17 @@ export { uint32_t, size_t, Str };
 /**
  * Bytes known to be valid UTF-8, made only by functions that check their input or produce valid UTF-8: `validate`,
  * and `std::text::simdutf`'s conversions to UTF-8. A zero-initialized `Utf8` is the empty text. Every `Str` method
- * works on it, promoted. Like the `Str` it composes, it views bytes it does not own.
+ * works on it, promoted. Like the `Str` it composes, it views bytes it does not own. `==`, `<` and the other
+ * comparisons compare its bytes, with another `Utf8`, a `Str`, a `String` or a literal (spec 8.8).
  */
 struct Utf8 {
     compose Str bytes;    // the text's bytes, valid UTF-8
+}
+
+impl AsStr for Utf8 {
+    inline Str as_str() const {
+        return self.bytes;
+    }
 }
 
 enum : uint32_t {

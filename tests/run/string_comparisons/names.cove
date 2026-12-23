@@ -1,0 +1,30 @@
+// A user's string type: its impl of std::string's `AsStr` makes it compare as a view beside another string type, that
+// impl's `as_str` even beside an inherent one, and its own `Eq` keeps `==` between two of its values (spec 8.8).
+import std::ops;
+import std::string { Str, AsStr };
+
+/** A name whose own `Eq` finds every two names equal, while a view compares its bytes through `AsStr`. */
+struct Name {
+    Str text;
+}
+
+impl Name {
+    /** Not the name's bytes, which a comparison never calls, as `x.as_str()` would. */
+    Str as_str() const {
+        return "zzz";
+    }
+}
+
+impl AsStr for Name {
+    Str as_str() const {
+        return self.text;
+    }
+}
+
+impl ops::Eq for Name {
+    bool equals(const Self *other) const {
+        (void)other;
+
+        return true;
+    }
+}

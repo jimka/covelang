@@ -426,10 +426,17 @@ bool Checker::same_bounds(const Decl &declared, const Decl &defined, const Subst
     });
 }
 
-/** The type of `x.m(args)` or `x->m(args)`: a method call, or a call through a field (spec 3.4). */
+/**
+ * The type of `x.m(args)` or `x->m(args)`: a method call, or a call through a field (spec 3.4); a call made with its
+ * `method` set calls that function.
+ */
 const SemType *Checker::member_call_type(Expr *call) {
     Expr *member = call->lhs;
-    MemberLookup found = find_member(member, true);
+    // A call made bound to its function, a comparison's view (spec 8.8), looks up no name.
+    MemberLookup found = call->method == nullptr ? find_member(member, true)
+                                                 : MemberLookup{.outcome = MemberLookup::Outcome::Method,
+                                                                .function = call->method,
+                                                                .owner = _types.without_quals(member->lhs->sem)};
 
     for (Expr *arg : call->args) {
         check_expr(arg);
@@ -758,10 +765,55 @@ const SemType *Checker::bounded_operator_type(Expr *expr, const OperatorTrait &e
 }
 
 /**
- * An operator trait's operator with an operand of the struct `type`, which operator_struct picks: an impl of the trait
- * must apply to it (O3), and the other operand converts to `type` as if by assignment (spec 7.7, 8.8).
+ * The struct a comparison with a struct operand calls (spec 8.8): `Str` when its struct operands are each of a type
+ * with an impl of std::string's `AsStr`, `Str` included, and are not both of one type with an impl of its trait, each
+ * operand of such a type but `Str` made the call `x.as_str()` of that impl's function, reported where the impl is out
+ * of scope; else `type`, which operator_struct picked.
+ */
+const SemType *Checker::compared_struct(Expr *expr, const OperatorTrait &entry, const SemType *type) {
+    auto own = [this](const Expr *e) { return _types.without_quals(e->sem); };
+    auto as_str = [&](const Expr *e) { return find_as_str_functions(functions_of(_impls, own(e))); };
+    auto string = [&](const Expr *e) { return operator_struct(own(e), nullptr) == nullptr || as_str(e) != nullptr; };
+    bool own_impl = own(expr->lhs) == own(expr->rhs) &&
+                    find_operator_functions(functions_of(_impls, type), entry.trait) != nullptr;
+
+    if (!entry.compares || own_impl || !string(expr->lhs) || !string(expr->rhs)) {
+        return type;
+    }
+
+    for (Expr **operand : {&expr->lhs, &expr->rhs}) {
+        const TraitFunctions *found = is_std_str(own(*operand)) ? nullptr : as_str(*operand);
+
+        // The view calls the impl's function, which must be in scope as a method's (spec 3.5).
+        if (found != nullptr && !impl_in_scope(*_module, *found->impl->module)) {
+            error(expr->loc, "'" + std::string(entry.op) + "' on '" + describe_type(own(*operand)) +
+                                 "' compares its 'as_str()'" + out_of_scope_hint("as_str", *found->impl->module));
+        }
+
+        if (found != nullptr) {
+            // Made at the operator, so no name of the operand shares the member's place (index accesses, spec 8.8).
+            Expr *member = made_expr(ExprKind::Member, expr->loc);
+            member->op = ".";
+            member->lhs = *operand;
+            member->member = Ident{"as_str", expr->loc};
+            *operand = made_expr(ExprKind::Call, member->lhs->loc);
+            (*operand)->lhs = member;
+            (*operand)->method = found->find("as_str");  // which no inherent or other trait's `as_str` hides
+            type = check_expr(*operand);
+        }
+    }
+
+    return type;
+}
+
+/**
+ * An operator trait's operator with an operand of the struct `type`, which operator_struct picks and compared_struct
+ * makes `Str` for a comparison of string types: an impl of the trait must apply to it (O3), and each other operand
+ * converts to it as if by assignment (spec 7.7, 8.8).
  */
 const SemType *Checker::struct_operator_type(Expr *expr, const OperatorTrait &entry, const SemType *type) {
+    const SemType *picked = type;
+    type = compared_struct(expr, entry, type);
     const TraitFunctions *implemented = find_operator_functions(functions_of(_impls, type), entry.trait);
 
     if (implemented == nullptr || !satisfies(type, *implemented->impl->trait, {})) {
@@ -771,13 +823,16 @@ const SemType *Checker::struct_operator_type(Expr *expr, const OperatorTrait &en
         return _types.unknown();
     }
 
+    std::string view = type != picked ? ", '" + describe_type(picked) + "' through its 'as_str()'" : "";
+
     // Each operand converts to `type` as a call's argument does, so a string literal beside a `Str` becomes one (spec
     // 7.7, 8.8); an operand of that type already needs nothing.
     for (Expr *operand : {expr->lhs, expr->rhs}) {
         if (_types.without_quals(operand->sem) != type && convert_value(operand, type, operand->loc)) {
             note(expr->loc, "'" + std::string(entry.op) + "' on '" + describe_type(type) + "' calls '" +
                                 std::string(entry.method) + "' of its impl of '" + std::string(entry.trait) +
-                                "' from std::ops, which takes two '" + describe_type(type) + "' values (spec 8.8)");
+                                "' from std::ops, which takes two '" + describe_type(type) + "' values" + view +
+                                " (spec 8.8)");
 
             return _types.unknown();
         }

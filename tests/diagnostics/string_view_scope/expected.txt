@@ -1,0 +1,2 @@
+main.cove:7:26: error: '==' on 'struct Name' compares its 'as_str()'; 'as_str' is defined in an impl in module 'names', which this file does not import (spec 3.5)
+main.cove:8:14: error: '<' on 'struct Name' compares its 'as_str()'; 'as_str' is defined in an impl in module 'names', which this file does not import (spec 3.5)

@@ -1,0 +1,17 @@
+made 1
+String Str 0 1 0 0 1 1
+Str String 0 1 1 1 0 0
+String Utf8 0 1 0 0 1 1
+Utf8 String 0 1 1 1 0 0
+Str Utf8 0 1 0 0 1 1
+Utf8 Str 0 1 1 1 0 0
+String lit 0 1 0 0 1 1
+lit String 0 1 1 1 0 0
+Utf8 lit 1 0 0 1 0 1
+lit Utf8 1 0 0 1 0 1
+Utf8 Utf8 1 0 0 1 0 1
+String String 0 1 0 0 1 1
+equal 1 1 1
+forms 1 1 1
+user 1 1 0 1 1
+generic 2

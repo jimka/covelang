@@ -21,9 +21,12 @@ int main() {
 COVE
 "$COVE" emit copies.cove -d c
 
-for method in make len capacity data data_mut as_str set_len append append_byte clear free; do
+for method in make len capacity data data_mut set_len append append_byte clear free; do
     grep -q "^\[\[maybe_unused\]\] static inline .*[ *]std__string__String__${method}__inline__(" c/std__string.cove.h
 done
+
+# as_str is the function of String's impl of string::AsStr, named for the trait.
+grep -q "^\[\[maybe_unused\]\] static inline .*[ *]std__string__String__std__string__AsStr__as_str__inline__(" c/std__string.cove.h
 
 for function in reserve _append_growing; do
     grep -q "^struct std__error__Error std__string__String__${function}(" c/std__string.c

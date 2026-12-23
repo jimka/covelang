@@ -264,6 +264,9 @@ bool satisfies_intrinsically(const SemType *type, const Symbol &trait);
 /** The entry of `functions` for the std::ops trait named `trait` (spec 8.8), or null. */
 const TraitFunctions *find_operator_functions(const TypeFunctions &functions, std::string_view trait);
 
+/** The entry of `functions` for std::string's trait `AsStr`, which marks a string type (spec 8.8), or null. */
+const TraitFunctions *find_as_str_functions(const TypeFunctions &functions);
+
 /** The trait's declaration of function `name`, or null. */
 const Decl *find_trait_function(const TraitDecl &trait, const std::string &name);
 
