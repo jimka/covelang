@@ -2047,7 +2047,10 @@ const checkLabels = (index, files, imports, macroCalls, locals, flags = []) => {
     // Every call has a type, so a cove that cannot type one fails here.
     assert.deepStrictEqual(calls.filter((call, n) => ['<unknown> *', ''].includes(types.get(first + 2 * n) ?? ''))
         .map(call => call.name), []);
-    const calledType = (call, type) => (call.macro ? type.slice(0, -' *'.length) : resultOf(type));
+    // A macro call's value is the type of its expansion, an array converted to a pointer to its first element, as C
+    // converts it in every use but `sizeof`, `typeof` and `&` (C23 6.3.2.1), as `CMSG_DATA`'s.
+    const calledType = (call, type) => (call.macro ? type.slice(0, -' *'.length).replace(/\[\d*\]$/, ' *') :
+        resultOf(type));
     assert.deepStrictEqual(calls.filter((call, n) => calledType(call, types.get(first + 2 * n)) !==
         types.get(first + 1 + 2 * n).slice(0, -' *'.length)).map(call => `${call.name}: ${call.label}`), []);
 };
@@ -2062,6 +2065,13 @@ const posixMacroCalls = [
     [/^wait::W/, { 1: 'c', 2: 'c, c' }],
     [/^dirent::IFTODT$/, { 1: 'info.st_mode' }],
     [/^dirent::DTTOIF$/, { 1: 'c' }],
+    [/^socket::CMSG_(ALIGN|LEN|SPACE)$/, { 1: 'c' }],
+    [/^socket::CMSG_DATA$/, { 1: 'cmsg' }],
+    [/^socket::CMSG_FIRSTHDR$/, { 1: '&message' }],
+    [/^socket::CMSG_NXTHDR$/, { 2: '&message, cmsg' }],
+    [/^in::IN6_/, { 1: '&a6', 2: '&a6, &a6' }],
+    [/^in::IN_/, { 1: 'c' }],
+    [/^in::(GROUP_FILTER|IP_MSFILTER)_SIZE$/, { 1: 'c' }],
 ];
 // Every C name that std::posix's modules pass on from their own header has Cove's text, from a std::posix module or a
 // std::libc topic, and none is documented twice when a program loads both: the names, tags and members that a module
@@ -2105,7 +2115,8 @@ for (const flags of [[], ['--cflag', '-D_GNU_SOURCE']]) {
 
     if (flags.length) {
         const posixFiles = new Set([...files].filter(file => /^std::posix::/.test(posix.modules.get(file))));
-        checkLabels(posix, posixFiles, posixImports, posixMacroCalls, ['int c = 0;', 'struct stat info = {};'], flags);
+        checkLabels(posix, posixFiles, posixImports, posixMacroCalls, ['int c = 0;', 'struct stat info = {};',
+            'struct msghdr message = {};', 'struct cmsghdr *cmsg = nullptr;', 'struct in6_addr a6 = {};'], flags);
     }
 }
 // Hover on each of `keys` in a project whose one file holds `lines` shows the first sentence of its Cove text, a doc
@@ -2163,6 +2174,15 @@ checkHovers('posixrawhover', ['import std::posix::dirent;', 'import std::posix::
     '    return WEXITSTATUS(status) + fd + (entry == nullptr ? 0 : entry->d_type);', '}', ''],
     ['opendir', 'readdir', 'O_CLOEXEC', 'posix_spawn_file_actions_init', 'waitpid', 'WNOHANG', 'WEXITSTATUS',
     'struct dirent.d_type']);
+// The same for the socket headers' modules, members of a struct and a tag among them.
+checkHovers('posixnethover', ['import std::posix::socket;', 'import std::posix::in;', 'import std::posix::netdb;',
+    'import std::posix::inet;', '', 'int main() {', '    struct sockaddr_in address = {};',
+    '    struct addrinfo *found = nullptr;', '    int fd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);', '',
+    '    address.sin_port = htons(8080);', '    inet_pton(AF_INET, "127.0.0.1", &address.sin_addr);',
+    '    getaddrinfo("localhost", nullptr, nullptr, &found);',
+    '    return fd + found.ai_family + INET_ADDRSTRLEN + MSG_NOSIGNAL;', '}', ''],
+    ['htons', 'inet_pton', 'getaddrinfo', 'AF_INET', 'SOCK_CLOEXEC', 'MSG_NOSIGNAL', 'INET_ADDRSTRLEN',
+    'struct sockaddr_in', 'struct sockaddr_in.sin_port', 'struct addrinfo', 'struct addrinfo.ai_family']);
 // Every enumerator of std has a value Cove computes.
 assert.deepStrictEqual([...all.values.values()].flat().filter(v => v.value === '-'), []);
 // Every keyword and every key of a word line has its text, whose last paragraph is its See: line, and each spec page

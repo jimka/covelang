@@ -161,21 +161,6 @@ export c "fcntl.h";
 [[doc(struct file_handle.f_handle), optional]];
 
 /**
- * The members of `struct iovec`, a buffer, which `fcntl.h` defines for `vmsplice`. `std::posix::mman` documents the
- * tag.
- *
- * `iov_base`: the address of the buffer.
- *
- * `iov_len`: the length of the buffer in bytes.
- *
- * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares them. Cove cannot
- * tell what another C library declares.
- *
- * See: Linux `vmsplice(2)`.
- */
-[[doc(struct iovec.iov_base, struct iovec.iov_len), optional]];
-
-/**
  * Creates a file, or truncates an existing one, and opens it for writing: the same as
  * `open(path, O_WRONLY | O_CREAT | O_TRUNC, mode)`.
  *
