@@ -1,0 +1,38 @@
+// Key forms (spec 7.7, 8.8): a key stored is made explicitly, `compare_key` through a bound needs an ordered form and a
+// function body, an inferred call decides the form by its argument's own type, and an own key is no member.
+import std::hash;
+import std::ops;
+import std::map { Map };
+import std::string { Str, String };
+
+/** The value of the key whose form is `k` in `m`. */
+static int has_form<K: hash::Hash + ops::Eq + ops::Key<L>, L: hash::Hash + ops::Eq>(const Map<K, int> *m, L k) {
+    const int *v = m.get(k);
+
+    return v == nullptr ? 0 : *v;
+}
+
+/** `k` against `f`, whose form has no order. */
+static int bad<K: ops::Key<L>, L>(const K *k, const L *f) {
+    return k.compare_key(f);
+}
+
+/** A compare outside a function body. */
+static int sized<K: ops::Key<L>, L: ops::Ord>(K a, L b, char (*x)[sizeof(a.compare_key(&b))]) {
+    (void)x;
+
+    return 0;
+}
+
+int main(void) {
+    Map<String, int> m = {};
+    String name = {};
+    (void)m.put("ada", 1);
+    int found = has_form(&m, name);
+    int n = 7;
+    (void)n.key();
+    Str v = name;
+    m.free();
+
+    return found + (int)v.len;
+}

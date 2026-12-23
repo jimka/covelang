@@ -1,4 +1,5 @@
-// A name that composes a `Str` and views different bytes through its own impl of `AsStr`.
+// A name that composes a `Str` and views different bytes through its own impls of `AsStr` and `ops::Key`.
+import std::ops;
 import std::string { Str, AsStr };
 
 /** A name whose view is always "zzz". */
@@ -9,5 +10,17 @@ struct Name {
 impl AsStr for Name {
     Str as_str() const {
         return "zzz";
+    }
+}
+
+impl ops::Key<Str> for Name {
+    Str key() const {
+        return "zzz";
+    }
+
+    int compare_key(const Str *form) const {
+        Str own = "zzz";
+
+        return own.compare(*form);
     }
 }

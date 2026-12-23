@@ -640,9 +640,23 @@ const SemType *Checker::bound_method_call_type(Expr *call, const MemberLookup &f
         return _types.unknown();
     }
 
-    if (row != nullptr && _statement == nullptr) {
-        error(member->member.loc, "'compare' on '" + found.bound_type->param->name.name + "' reads both values into " +
-                                      "temporaries, so it is allowed only in a function body (spec 8.8)");
+    // Key's compare_key is Ord's compare on an own key, which its form then needs (spec 8.8).
+    bool compares_key = is_key_trait(trait) && name == "compare_key" && !bound.type_arg_types.empty();
+    bool three_way = row != nullptr || compares_key;
+    const SemType *form = compares_key ? bound.type_arg_types.front() : nullptr;
+    const std::string &param = found.bound_type->param->name.name;
+
+    if (form != nullptr && !is_unknown(form) &&
+        !satisfies(_impls, _types, form, *trait.module->scope.find_own("Ord"), {}, nullptr)) {
+        error(member->member.loc, "'" + name + "' on '" + param + "' needs its key form '" + describe_type(form) +
+                                      "' to satisfy 'Ord' from std::ops (spec 8.8)");
+
+        return _types.unknown();
+    }
+
+    if (three_way && _statement == nullptr) {
+        error(member->member.loc, "'" + name + "' on '" + param + "' reads both values into temporaries, so it is " +
+                                      "allowed only in a function body (spec 8.8)");
 
         return _types.unknown();
     }
@@ -670,8 +684,8 @@ const SemType *Checker::bound_method_call_type(Expr *call, const MemberLookup &f
     call->receiver = receiver_kind(member);
     note_copy_use(CopyUse{nullptr, &trait, name, call->receiver_type, member->name.type_arg_types, member->member.loc});
 
-    // Ord's compare: a copy for a type that satisfies ops::Ord as C does reads both values once (spec 8.8).
-    if (row != nullptr) {
+    // Ord's compare or Key's compare_key: a copy for a type with C's ops::Ord reads both values once (spec 8.8).
+    if (three_way) {
         hold_temporary(call, VALUE_TEMPORARY, call->receiver_type);
         hold_temporary(call, ADDRESS_TEMPORARY, call->receiver_type);
     }

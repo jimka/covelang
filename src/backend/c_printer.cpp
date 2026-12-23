@@ -711,9 +711,11 @@ std::string call_body_text(const Expr *expr) {
             : expr_text(expr->lhs);
     active_instances().printing_callee = outer_callee;
 
-    // A bound's method with no impl function is Ord's compare on a type that satisfies it as C does (spec 8.8).
+    // A bound's method with no impl function: Key's key on an own key is the value, and Ord's compare, or Key's
+    // compare_key on an own key, compares as C does (spec 8.8).
     if (expr->bound_trait != nullptr && callee.empty()) {
-        return three_way_text(expr);
+        return is_key_trait(*expr->bound_trait) && expr->lhs->member.name == "key" ? "(*(" + receiver + "))"
+                                                                                  : three_way_text(expr);
     }
 
     // A generic callee's name above already is its copy's, so inline_copy_name is for one that is not generic.

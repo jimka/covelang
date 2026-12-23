@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "sema/symbols.h"
+#include "sema/types.h"
 
 // The program's impl blocks (spec 3), collected by declaration collection and looked up by name resolution (`T::f`)
 // and the type checker (`x.m()`, `Tr::m(p)`).
@@ -323,6 +324,23 @@ const Decl *bound_function(const NamePath &bound, const std::string &name);
 /** True if `trait` is std::ops' `Float` (spec 8.8). */
 bool is_float_trait(const Symbol &trait);
 
+/** True if `trait` is std::ops' `Key`, which a type with no impl of it satisfies as its own key (spec 8.8). */
+bool is_key_trait(const Symbol &trait);
+
+/** The trait and function a copy calls for a bound's method; a null trait for `key` on an own key (spec 8.8). */
+struct BoundCall {
+    const Symbol *trait;
+    std::string method;
+};
+
+/**
+ * What a copy calls for `method` of the bound `trait` on `receiver`, a type parameter, with `substitution` put in
+ * (spec 8.8): that trait's function, but for `Key` on a receiver whose form is its type, which no impl that applies
+ * gives it: for `key` a null trait, the value, and for `compare_key` `Ord`'s `compare`.
+ */
+BoundCall called_by_bound(const ImplTable &table, TypeTable &types, const SemType *receiver, const Symbol &trait,
+                          const std::string &method, const Substitution &substitution);
+
 /**
  * True if `type` satisfies the std::ops trait `trait` with no impl (spec 8.8): `Eq`, `Ord`, `Add`, `Sub`, `Mul` and
  * `Div` as C defines their operators, `Float` for unqualified `float`, `double` and a type parameter bounded by it.
@@ -331,7 +349,9 @@ bool satisfies_intrinsically(const SemType *type, const Symbol &trait);
 
 /**
  * The type arguments with which `type` implements `trait` (spec 3.3, 8.7): a type parameter's are those of its one
- * bound naming the trait, any other type's those of the impl that applies to it; none if it does not implement it.
+ * bound naming the trait, any other type's those of the impl that applies to it; none if it does not implement it,
+ * but for std::ops' `Key`, which a type no impl of it applies to and a type parameter with no `Key` bound implement
+ * with themselves, qualifiers aside, as their own key (spec 8.8).
  */
 std::optional<std::vector<const SemType *>> implemented_arguments(const ImplTable &table, TypeTable &types,
                                                                   const SemType *type, const Symbol &trait);
@@ -343,8 +363,8 @@ bool same_arguments(const std::vector<const SemType *> &a, const std::vector<con
  * True if `type` satisfies the bound `trait` with the arguments `args` (spec 8.7): a std::ops trait with no impl, as
  * satisfies_intrinsically says, which alone decides `Float`; else when it implements `trait` with `args`, a type
  * parameter by its bound, any other type by the impl that applies to it, a generic trait impl only when the instance's
- * arguments satisfy its bounds. `used`, when given, gets each impl the answer rests on, which Program::bound_impls
- * keeps for unused imports.
+ * arguments satisfy its bounds, an own key of `Key` with no impl that applies (implemented_arguments). `used`, when
+ * given, gets each impl the answer rests on, which Program::bound_impls keeps for unused imports.
  */
 bool satisfies(const ImplTable &table, TypeTable &types, const SemType *type, const Symbol &trait,
                const std::vector<const SemType *> &args, std::unordered_set<const ImplInfo *> *used = nullptr);

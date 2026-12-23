@@ -33,7 +33,7 @@ import std::hash;
 import std::mem { Allocator };
 import std::ops;
 import std::map::group;
-import std::string { Str, AsStr };
+import std::libc::assert;
 import std::libc::stdint;
 import std::libc::string as cstring;    // memset and memcpy; `as`, since std::string binds `string`
 
@@ -122,21 +122,21 @@ inline bool _same<K: ops::Eq>(const K *key, const void *slot) {
 }
 
 /**
- * Whether a slot's key, of a string type, has the bytes of `*key`: the comparison `_Table::find` makes for a lookup by
- * a view. Internal to maps and sets.
+ * Whether a slot's key has the form `*key`: the comparison `_Table::find` makes for a lookup by a key's form. Internal
+ * to maps and sets.
  *
  * Parameters:
- * - `key`: the view looked up.
+ * - `key`: the form looked up.
  * - `slot`: a slot, whose key is at its start.
  *
  * Returns:
- * - `bool`: true when the slot's key's view equals `*key`.
+ * - `bool`: true when the slot's key's form equals `*key`.
  *
  * Cost:
- * A call of `K`'s `as_str()` and a compare of two views.
+ * A call of `K`'s `key()`, none for an own key, and `L`'s `==`.
  */
-inline bool _same_view<K: AsStr>(const Str *key, const void *slot) {
-    return ((const K *)slot).as_str() == *key;
+inline bool _same_form<K: ops::Key<L>, L: ops::Eq>(const L *key, const void *slot) {
+    return ((const K *)slot).key() == *key;
 }
 
 /**
@@ -275,8 +275,8 @@ impl _Table {
     }
 
     /**
-     * Finds a key's slot, or copies the key into a free slot, rebuilding the table first when it is full. Internal to
-     * maps and sets.
+     * Finds a key's slot, or copies the key into a free slot, rebuilding the table first when it is full; a debug
+     * build asserts that the key hashes as its form `L` does (`ops::Key`). Internal to maps and sets.
      *
      * Parameters:
      * - `key`: the key to find or add.
@@ -292,10 +292,12 @@ impl _Table {
      * Cost:
      * A call of `K`'s `hash::Hash::hash`, whose cost `K`'s impl decides, and `find`'s work; for a key not there, what
      * `free_slot` costs, a test of `growth_left`, the stores of the tag and the key, and updates of the two counts;
-     * when the table is full, what `rehash` costs and a second `free_slot`.
+     * when the table is full, what `rehash` costs and a second `free_slot`. A debug build adds a hash of the form.
      */
-    inline (size_t, bool, Error) insert<K: hash::Hash + ops::Eq>(const K *key, size_t size, size_t align) {
+    inline (size_t, bool, Error) insert<K: hash::Hash + ops::Eq + ops::Key<L>, L: hash::Hash>(const K *key, size_t size,
+                                                                                            size_t align) {
         uint64_t hash = key.hash(0);    // seed 0: maps have no seed
+        assert(hash == key.key().hash(0) && "a key hashes as its form does (ops::Key)");
         [[inline]] size_t i = self.find<K>(key, hash, size, _same<K>);
 
         if (i != _NOT_FOUND) {
@@ -460,7 +462,7 @@ struct Map<K: hash::Hash + ops::Eq, V> {
     _Table _table;    // the slots, each an `Entry<K, V>`, their control bytes, the counts and the allocator
 }
 
-impl<K: hash::Hash + ops::Eq, V> Map<K, V> {
+impl<K: hash::Hash + ops::Eq + ops::Key<L>, V, L: hash::Hash + ops::Eq> Map<K, V> {
     /**
      * An empty map that allocates from an allocator.
      *
@@ -504,21 +506,23 @@ impl<K: hash::Hash + ops::Eq, V> Map<K, V> {
     }
 
     /**
-     * Looks a key up, to read its value.
+     * Looks a key up by its form, to read its value: a `Map<String, V>` by a `String`, a `Str` or a literal, which
+     * convert to the form `Str` (spec 7.7), with no copy of a key.
      *
      * Parameters:
-     * - `key`: the key to look up.
+     * - `key`: the form of the key to look up; for a key type with no impl of `ops::Key`, the key itself.
      *
      * Returns:
      * - `const V *`: the address of `key`'s value, read-only, or null when it is not there; valid until an insert that
      *   allocates, made when `len()` equals `capacity()`, a `reserve`, `clear` or `free`.
      *
      * Cost:
-     * A hash, a test of the slot count, then probes of groups until one holds an empty slot, usually one; a key
-     * comparison per tag match, usually one for a hit and none for a miss.
+     * A hash of `key`, a test of the slot count, then probes of groups until one holds an empty slot, usually one;
+     * per tag match, usually one for a hit and none for a miss, a compare of `key` with the stored key's form, which a
+     * `String` key gives with `as_str()`'s cost.
      */
-    inline const V *get(K key) const {
-        [[inline]] size_t i = self._table.find<K>(&key, key.hash(0), sizeof(Entry<K, V>), _same<K>);
+    inline const V *get(L key) const {
+        [[inline]] size_t i = self._table.find<L>(&key, key.hash(0), sizeof(Entry<K, V>), _same_form<K, L>);
 
         if (i == _NOT_FOUND) {
             return nullptr;
@@ -528,10 +532,10 @@ impl<K: hash::Hash + ops::Eq, V> Map<K, V> {
     }
 
     /**
-     * Looks a key up, to change its value. It adds nothing.
+     * Looks a key up by its form, to change its value. It adds nothing.
      *
      * Parameters:
-     * - `key`: the key to look up.
+     * - `key`: the form of the key to look up, as for `get`.
      *
      * Returns:
      * - `V *`: the address of `key`'s value, writable, or null when it is not there; valid as for `get`.
@@ -539,8 +543,8 @@ impl<K: hash::Hash + ops::Eq, V> Map<K, V> {
      * Cost:
      * As much as `get`.
      */
-    inline V *get_mut(K key) {
-        [[inline]] size_t i = self._table.find<K>(&key, key.hash(0), sizeof(Entry<K, V>), _same<K>);
+    inline V *get_mut(L key) {
+        [[inline]] size_t i = self._table.find<L>(&key, key.hash(0), sizeof(Entry<K, V>), _same_form<K, L>);
 
         if (i == _NOT_FOUND) {
             return nullptr;
@@ -566,7 +570,7 @@ impl<K: hash::Hash + ops::Eq, V> Map<K, V> {
      * the table is full, a rebuild, as `reserve` describes.
      */
     inline (V *, bool, Error) insert(K key) {
-        size_t i, bool found, Error e = self._table.insert<K>(&key, sizeof(Entry<K, V>), alignof(Entry<K, V>));
+        size_t i, bool found, Error e = self._table.insert<K, L>(&key, sizeof(Entry<K, V>), alignof(Entry<K, V>));
 
         if (e.failed()) {
             return nullptr, false, e;
@@ -607,10 +611,11 @@ impl<K: hash::Hash + ops::Eq, V> Map<K, V> {
     }
 
     /**
-     * Removes a key. The caller frees the stored key and value if they own memory; other entries do not move.
+     * Removes a key by its form. The caller frees the stored key and value if they own memory; other entries do not
+     * move.
      *
      * Parameters:
-     * - `key`: the key to remove.
+     * - `key`: the form of the key to remove, as for `get`.
      *
      * Returns:
      * - `Entry<K, V>`: the stored entry, or a zero-initialized entry when `key` is not there.
@@ -619,8 +624,8 @@ impl<K: hash::Hash + ops::Eq, V> Map<K, V> {
      * Cost:
      * `get`'s work, then one probe and two stores.
      */
-    [[discardable]] (Entry<K, V>, bool) remove(K key) {
-        [[inline]] size_t i = self._table.find<K>(&key, key.hash(0), sizeof(Entry<K, V>), _same<K>);
+    [[discardable]] (Entry<K, V>, bool) remove(L key) {
+        [[inline]] size_t i = self._table.find<L>(&key, key.hash(0), sizeof(Entry<K, V>), _same_form<K, L>);
 
         return self._take(i);
     }
@@ -715,79 +720,5 @@ impl<K: hash::Hash + ops::Eq, V> Map<K, V> {
      */
     void free() {
         self._table.free(sizeof(Entry<K, V>), alignof(Entry<K, V>));
-    }
-}
-
-// Lookups by a `Str` in a map keyed by a string type, which hash and compare views and make no key.
-impl<K: hash::Hash + ops::Eq + AsStr, V> Map<K, V> {
-    /**
-     * Looks a key up by its bytes, to read its value, making no `K`. `K`'s `hash::Hash` and `ops::Eq` agree with its
-     * view's, as `string::AsStr` requires.
-     *
-     * Parameters:
-     * - `key`: the view of the key to look up; a literal or a `String` converts to it (spec 7.7), with no copy
-     *   of the `String`'s 32 bytes.
-     *
-     * Returns:
-     * - `const V *`: the address of the value of the key whose view equals `key`, read-only, or null when it is not
-     *   there; valid as for `get`.
-     *
-     * Cost:
-     * As much as `get` on a `Map<Str, V>`: a hash of `key`'s bytes, and per tag match a read of the stored key's view
-     * and a compare of the views; no allocation.
-     */
-    inline const V *get_str(Str key) const {
-        [[inline]] size_t i = self._table.find<Str>(&key, key.hash(0), sizeof(Entry<K, V>), _same_view<K>);
-
-        if (i == _NOT_FOUND) {
-            return nullptr;
-        }
-
-        return &((const Entry<K, V> *)(const void *)self._table.slots)[i].value;
-    }
-
-    /**
-     * Looks a key up by its bytes, to change its value, making no `K`. It adds nothing.
-     *
-     * Parameters:
-     * - `key`: the view of the key to look up; a literal or a `String` converts to it (spec 7.7), with no copy
-     *   of the `String`'s 32 bytes.
-     *
-     * Returns:
-     * - `V *`: the address of the value of the key whose view equals `key`, writable, or null when it is not there;
-     *   valid as for `get`.
-     *
-     * Cost:
-     * As much as `get_str`.
-     */
-    inline V *get_str_mut(Str key) {
-        [[inline]] size_t i = self._table.find<Str>(&key, key.hash(0), sizeof(Entry<K, V>), _same_view<K>);
-
-        if (i == _NOT_FOUND) {
-            return nullptr;
-        }
-
-        return &((Entry<K, V> *)(void *)self._table.slots)[i].value;
-    }
-
-    /**
-     * Removes a key by its bytes, making no `K`. The caller frees the stored key and value if they own memory; other
-     * entries do not move.
-     *
-     * Parameters:
-     * - `key`: the view of the key to remove; a literal or a `String` converts to it (spec 7.7), with no copy
-     *   of the `String`'s 32 bytes.
-     *
-     * Returns:
-     * - `Entry<K, V>`: the stored entry, or a zero-initialized entry when no key's view equals `key`.
-     * - `bool`: true when the key was there, false when it is not.
-     *
-     * Cost:
-     * `get_str`'s work, then one probe and two stores.
-     */
-    [[discardable]] (Entry<K, V>, bool) remove_str(Str key) {
-        [[inline]] size_t i = self._table.find<Str>(&key, key.hash(0), sizeof(Entry<K, V>), _same_view<K>);
-
-        return self._take(i);
     }
 }

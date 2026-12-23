@@ -281,17 +281,17 @@ static String string_of(Str text) {
         test::succeeded(e);
     }
 
-    test::check(s.contains_str("short") && s.contains_str(long_view) && s.contains_str((Str){}));
-    test::check(!s.contains_str("shor") && !s.contains_str("shorter"));
+    test::check(s.contains("short") && s.contains(long_view) && s.contains((Str){}));
+    test::check(!s.contains("shor") && !s.contains("shorter"));
 
-    String old, bool found = s.remove_str("short");
+    String old, bool found = s.remove("short");
     test::check(found);
     test::equal_text(old, "short");
     old.free();
-    test::check(!s.contains_str("short"));
+    test::check(!s.contains("short"));
     test::equal<size_t>(s.len(), 2);
 
-    String none, bool again = s.remove_str("short");
+    String none, bool again = s.remove("short");
     test::check(!again && none.len() == 0);
 
     auto it = s.iter_mut();

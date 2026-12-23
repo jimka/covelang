@@ -612,26 +612,26 @@ static String string_of(Str text) {
     test::succeeded(m.put(string_of("a key of forty bytes, kept on the heap!!"), 40));
     test::succeeded(m.put(string_of(""), 100));
 
-    test::equal<int>(*m.get_str("short"), 5);
-    test::equal<int>(*m.get_str(long_view), 40);
-    test::equal<int>(*m.get_str((Str){}), 100);
-    test::check(m.get_str("shor") == nullptr);
-    test::check(m.get_str("shorter") == nullptr);
+    test::equal<int>(*m.get("short"), 5);
+    test::equal<int>(*m.get(long_view), 40);
+    test::equal<int>(*m.get((Str){}), 100);
+    test::check(m.get("shor") == nullptr);
+    test::check(m.get("shorter") == nullptr);
 
-    int *p = m.get_str_mut("short");
-    test::check(p == m.get_str("short"));
+    int *p = m.get_mut("short");
+    test::check(p == m.get("short"));
     *p = 6;
-    test::equal<int>(*m.get_str("short"), 6);
+    test::equal<int>(*m.get("short"), 6);
 
-    Entry<String, int> old, bool found = m.remove_str("short");
+    Entry<String, int> old, bool found = m.remove("short");
     test::check(found);
     test::equal_text(old.key, "short");
     test::equal<int>(old.value, 6);
     old.key.free();
-    test::check(m.get_str("short") == nullptr);
+    test::check(m.get("short") == nullptr);
     test::equal<size_t>(m.len(), 2);
 
-    Entry<String, int> none, bool again = m.remove_str("short");
+    Entry<String, int> none, bool again = m.remove("short");
     test::check(!again && none.key.len() == 0 && none.value == 0);
 
     auto keys = m.iter_mut();
@@ -641,12 +641,6 @@ static String string_of(Str text) {
     }
 
     m.free();
-
-    Map<Str, int> views = {};
-    test::succeeded(views.put("x", 1));
-    test::equal<int>(*views.get_str("x"), 1);
-    test::check(views.get_str("y") == nullptr);
-    views.free();
 }
 
 // A zero-initialized Str, whose data is null, is the same key as "".
@@ -861,7 +855,7 @@ static void make_identifiers() {
     m.free();
 }
 
-// get_str on String keys beside get on Str keys, in one comparison: the lookup by view should cost what get costs.
+// get(view) on String keys beside get on Str keys, in one comparison: the lookup by view should cost what get costs.
 [[bench]] void looks_up_10000_identifiers_by_view() {
     make_identifiers();
     Map<Str, uint32_t> views = {};
@@ -872,7 +866,7 @@ static void make_identifiers() {
         test::succeeded(owned.put(string_of(identifiers[i]), (uint32_t)i));
     }
 
-    bench::Bench b = bench::compare("get on Str keys, 10000 hits", "get_str on String keys, 10000 hits");
+    bench::Bench b = bench::compare("get on Str keys, 10000 hits", "get(view) on String keys, 10000 hits");
 
     for (size_t n = b.next(); n > 0; n = b.next()) {
         if (b.variant() == 0) {
@@ -881,7 +875,7 @@ static void make_identifiers() {
             }
         } else {
             for (size_t i = 0; i < n; i++) {
-                bench::keep(owned.get_str(identifiers[i % IDENTIFIERS]));
+                bench::keep(owned.get(identifiers[i % IDENTIFIERS]));
             }
         }
     }
@@ -909,16 +903,16 @@ static uint64_t integers[2 * INTEGERS];
         names[i] = string_of(identifiers[i]);
     }
 
-    bench::Bench b = bench::compare("get(name), 10000 hits", "get_str(name), 10000 hits");
+    bench::Bench b = bench::compare("get(name), 10000 hits", "get(name.as_str()), 10000 hits");
 
     for (size_t n = b.next(); n > 0; n = b.next()) {
         if (b.variant() == 0) {
             for (size_t i = 0; i < n; i++) {
-                bench::keep(m.get(names[i % IDENTIFIERS]));    // copies the String, then hashes the copy
+                bench::keep(m.get(names[i % IDENTIFIERS]));    // the String's view, its key(), no copy
             }
         } else {
             for (size_t i = 0; i < n; i++) {
-                bench::keep(m.get_str(names[i % IDENTIFIERS]));    // the String's view, no copy
+                bench::keep(m.get(names[i % IDENTIFIERS].as_str()));    // the view written out
             }
         }
     }

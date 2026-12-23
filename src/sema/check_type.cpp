@@ -221,6 +221,7 @@ void Checker::lower_trait_arguments() {
             for (TypeParam &param : params) {
                 for (NamePath &bound : param.bounds) {
                     lower_trait_list(bound, _types.type_param(param));
+                    mark_key_form(bound, params);
                 }
             }
         });
@@ -245,6 +246,20 @@ void Checker::lower_trait_list(NamePath &trait, const SemType *self) {
     lower_type_args(trait.type_args, trait.type_arg_types);
     check_bounds(decl.type_params, trait.type_arg_types, trait.loc(), trait.sym->name,
                  bind_trait_params(decl, self, trait.type_arg_types));
+}
+
+/** Mark the parameter of `params` that `bound`, if a `Key` bound, names as its form (TypeParam::key_trait, spec 7.7). */
+void Checker::mark_key_form(const NamePath &bound, std::vector<TypeParam> &params) {
+    const SemType *form = bound.sym != nullptr && is_key_trait(*bound.sym) && !bound.type_arg_types.empty()
+                              ? bound.type_arg_types.front()
+                              : nullptr;
+    auto named = form != nullptr && form->kind == SemKind::Param
+                     ? std::ranges::find(params, form->param, [](const TypeParam &p) { return &p; })
+                     : params.end();
+
+    if (named != params.end()) {
+        named->key_trait = bound.sym;
+    }
 }
 
 /** Where the bounds of the module checked record the impls they rest on (Program::bound_impls); null outside one. */

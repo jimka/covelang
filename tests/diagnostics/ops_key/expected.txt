@@ -1,0 +1,7 @@
+main.cove:17:14: error: 'compare_key' on 'K' needs its key form 'L' to satisfy 'Ord' from std::ops (spec 8.8)
+main.cove:21:76: error: 'compare_key' on 'K' reads both values into temporaries, so it is allowed only in a function body (spec 8.8)
+main.cove:30:17: error: cannot convert 'char *' to 'struct String': a structure or union converts only to and from a compatible structure or union (C23 6.5.17.2)
+main.cove:31:17: error: 'struct String' does not satisfy the bound 'Key<struct String>' of type parameter 'K' of 'has_form': it implements 'Key<struct Str>' (spec 8.7)
+main.cove:33:13: error: 'int' has no method named 'key' (spec 3.8)
+main.cove:34:13: error: cannot convert 'struct String' to 'struct Str': a structure or union converts only to and from a compatible structure or union (C23 6.5.17.2)
+main.cove:34:13: note: 'struct String' gives its 'Str' view with 'as_str()'; it becomes a 'Str' by itself only as an argument whose parameter is declared 'Str' or is a lookup's key form 'Str' (spec 7.7)

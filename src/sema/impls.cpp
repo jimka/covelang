@@ -418,6 +418,10 @@ bool is_float_trait(const Symbol &trait) {
     return in_std_ops(trait) && trait.name == "Float";
 }
 
+bool is_key_trait(const Symbol &trait) {
+    return in_std_ops(trait) && trait.name == "Key";
+}
+
 bool callable_on_bound(const Symbol &trait) {
     const OperatorTrait *row = find_operator_trait(trait);
 
@@ -473,6 +477,21 @@ static bool start_answering(const ImplTable &table, const SemType *type, const S
     return false;
 }
 
+/** `type`'s entry of `trait`, but for `Key` none when its impl's bounds fail: then it is its own key (spec 8.8). */
+static const TraitFunctions *applying_entry(const ImplTable &table, TypeTable &types, const SemType *type,
+                                            const Symbol &trait) {
+    const TraitFunctions *entry = functions_of(table, type).implemented(trait);
+
+    if (entry == nullptr || !is_key_trait(trait) || !start_answering(table, type, trait)) {
+        return entry;
+    }
+
+    bool applies = impl_applies(table, types, *entry->impl, type, nullptr);
+    table.answering.erase({type, &trait});
+
+    return applies ? entry : nullptr;
+}
+
 std::optional<std::vector<const SemType *>> implemented_arguments(const ImplTable &table, TypeTable &types,
                                                                   const SemType *type, const Symbol &trait) {
     const SemType *unqualified = types.without_quals(type);
@@ -481,11 +500,20 @@ std::optional<std::vector<const SemType *>> implemented_arguments(const ImplTabl
         const std::vector<NamePath> &bounds = unqualified->param->bounds;
         auto bound = std::ranges::find(bounds, &trait, &NamePath::sym);
 
-        return bound != bounds.end() ? std::optional(bound->type_arg_types) : std::nullopt;
+        if (bound != bounds.end()) {
+            return bound->type_arg_types;
+        }
+
+        return is_key_trait(trait) ? std::optional(std::vector{unqualified}) : std::nullopt;  // its own key (spec 8.8)
     }
 
-    const TraitFunctions *entry = functions_of(table, unqualified).implemented(trait);
-    if (entry == nullptr || !start_answering(table, unqualified, trait)) {
+    const TraitFunctions *entry = applying_entry(table, types, unqualified, trait);
+
+    if (entry == nullptr) {
+        return is_key_trait(trait) ? std::optional(std::vector{unqualified}) : std::nullopt;
+    }
+
+    if (!start_answering(table, unqualified, trait)) {
         return std::nullopt;
     }
 
@@ -524,7 +552,12 @@ bool satisfies(const ImplTable &table, TypeTable &types, const SemType *type, co
         return true;
     }
 
-    const TraitFunctions *entry = functions_of(table, unqualified).implemented(trait);
+    const TraitFunctions *entry = applying_entry(table, types, unqualified, trait);
+
+    // Only an own key of ops::Key gets this far with no impl (spec 8.8).
+    if (entry == nullptr) {
+        return true;
+    }
 
     // A merged entry's functions may come from the generic's or family's impl, whose module the bound then uses.
     if (used != nullptr) {
@@ -543,6 +576,29 @@ bool satisfies(const ImplTable &table, TypeTable &types, const SemType *type, co
     table.answering.erase({unqualified, &trait});
 
     return applies;
+}
+
+BoundCall called_by_bound(const ImplTable &table, TypeTable &types, const SemType *receiver, const Symbol &trait,
+                          const std::string &method, const Substitution &substitution) {
+    if (!is_key_trait(trait)) {
+        return {&trait, method};
+    }
+
+    const SemType *self = types.without_quals(types.substitute(receiver, substitution));
+    const std::vector<NamePath> &bounds = types.without_quals(receiver)->param->bounds;
+    auto bound = std::ranges::find(bounds, &trait, &NamePath::sym);
+    const TraitFunctions *entry = applying_entry(table, types, self, trait);
+    std::optional<std::vector<const SemType *>> given =
+        entry != nullptr ? entry->arguments(table, types, self) : std::nullopt;
+
+    // A key whose form is its type, which no impl that applies gives it, is its value and orders by Ord (spec 8.8).
+    if (bound == bounds.end() || bound->type_arg_types.empty() ||
+        types.without_quals(types.substitute(bound->type_arg_types.front(), substitution)) != self ||
+        (given.has_value() && !given->empty() && types.without_quals(given->front()) == self)) {
+        return {&trait, method};
+    }
+
+    return method == "key" ? BoundCall{nullptr, ""} : BoundCall{trait.module->scope.find_own("Ord"), "compare"};
 }
 
 bool impl_applies(const ImplTable &table, TypeTable &types, const ImplInfo &impl, const SemType *type,

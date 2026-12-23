@@ -118,13 +118,13 @@ A hash map from `K` to `V`, open addressing in the Swiss-table style. A zero-ini
 from [`mem::heap`](mem.md#heap); a `Map` has one owner, since a copy shares its block. It is 48 bytes on 64-bit targets, and its
 field is private.
 
-Impls: [`impl<K: hash::Hash + ops::Eq, V> Map<K, V>`](#impl-K-hash.Hash-ops.Eq-V-Map-K-V), [`impl<K: hash::Hash + ops::Eq + AsStr, V> Map<K, V>`](#impl-K-hash.Hash-ops.Eq-AsStr-V-Map-K-V).
+Impls: [`impl<K: hash::Hash + ops::Eq + ops::Key<L>, V, L: hash::Hash + ops::Eq> Map<K, V>`](#impl-K-hash.Hash-ops.Eq-ops.Key-L-V-L-hash.Hash-ops.Eq-Map-K-V).
 
-[lib/std/map.cove:459](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L459)
+[lib/std/map.cove:461](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L461)
 
-## <a id="impl-K-hash.Hash-ops.Eq-V-Map-K-V"></a>`impl<K: hash::Hash + ops::Eq, V> Map<K, V>`
+## <a id="impl-K-hash.Hash-ops.Eq-ops.Key-L-V-L-hash.Hash-ops.Eq-Map-K-V"></a>`impl<K: hash::Hash + ops::Eq + ops::Key<L>, V, L: hash::Hash + ops::Eq> Map<K, V>`
 
-[lib/std/map.cove:463](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L463)
+[lib/std/map.cove:465](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L465)
 
 ### <a id="Map.make"></a>`Map::make`
 
@@ -145,7 +145,7 @@ Returns:
 Cost:  
 A few stores.
 
-[lib/std/map.cove:476](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L476)
+[lib/std/map.cove:478](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L478)
 
 ### <a id="Map.len"></a>`Map::len`
 
@@ -162,7 +162,7 @@ Returns:
 Cost:  
 A read.
 
-[lib/std/map.cove:489](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L489)
+[lib/std/map.cove:491](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L491)
 
 ### <a id="Map.capacity"></a>`Map::capacity`
 
@@ -179,19 +179,20 @@ Returns:
 Cost:  
 An add.
 
-[lib/std/map.cove:502](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L502)
+[lib/std/map.cove:504](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L504)
 
 ### <a id="Map.get"></a>`Map::get`
 
 ```cove
-inline const V *get(K key) const
+inline const V *get(L key) const
 ```
 
-Looks a key up, to read its value.
+Looks a key up by its form, to read its value: a `Map<String, V>` by a `String`, a `Str` or a literal, which
+convert to the form `Str` (spec 7.7), with no copy of a key.
 
 Parameters:
 
-- `key`: the key to look up.
+- `key`: the form of the key to look up; for a key type with no impl of [`ops::Key`](ops.md#Key), the key itself.
 
 Returns:
 
@@ -199,22 +200,23 @@ Returns:
 allocates, made when [`len()`](#Map.len) equals [`capacity()`](#Map.capacity), a [`reserve`](#Map.reserve), [`clear`](#Map.clear) or [`free`](#Map.free).
 
 Cost:  
-A hash, a test of the slot count, then probes of groups until one holds an empty slot, usually one; a key
-comparison per tag match, usually one for a hit and none for a miss.
+A hash of `key`, a test of the slot count, then probes of groups until one holds an empty slot, usually one;
+per tag match, usually one for a hit and none for a miss, a compare of `key` with the stored key's form, which a
+`String` key gives with `as_str()`'s cost.
 
-[lib/std/map.cove:520](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L520)
+[lib/std/map.cove:524](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L524)
 
 ### <a id="Map.get_mut"></a>`Map::get_mut`
 
 ```cove
-inline V *get_mut(K key)
+inline V *get_mut(L key)
 ```
 
-Looks a key up, to change its value. It adds nothing.
+Looks a key up by its form, to change its value. It adds nothing.
 
 Parameters:
 
-- `key`: the key to look up.
+- `key`: the form of the key to look up, as for [`get`](#Map.get).
 
 Returns:
 
@@ -223,7 +225,7 @@ Returns:
 Cost:  
 As much as [`get`](#Map.get).
 
-[lib/std/map.cove:542](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L542)
+[lib/std/map.cove:546](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L546)
 
 ### <a id="Map.insert"></a>`Map::insert`
 
@@ -248,7 +250,7 @@ Cost:
 [`get`](#Map.get)'s work, then usually one more probe for a free slot and the stores of the tag, the key and the value; when
 the table is full, a rebuild, as [`reserve`](#Map.reserve) describes.
 
-[lib/std/map.cove:568](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L568)
+[lib/std/map.cove:572](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L572)
 
 ### <a id="Map.put"></a>`Map::put`
 
@@ -271,19 +273,20 @@ Returns:
 Cost:  
 [`insert`](#Map.insert)'s work and a store.
 
-[lib/std/map.cove:599](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L599)
+[lib/std/map.cove:603](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L603)
 
 ### <a id="Map.remove"></a>`Map::remove`
 
 ```cove
-[[discardable]] (Entry<K, V>, bool) remove(K key)
+[[discardable]] (Entry<K, V>, bool) remove(L key)
 ```
 
-Removes a key. The caller frees the stored key and value if they own memory; other entries do not move.
+Removes a key by its form. The caller frees the stored key and value if they own memory; other entries do not
+move.
 
 Parameters:
 
-- `key`: the key to remove.
+- `key`: the form of the key to remove, as for [`get`](#Map.get).
 
 Returns:
 
@@ -293,7 +296,7 @@ Returns:
 Cost:  
 [`get`](#Map.get)'s work, then one probe and two stores.
 
-[lib/std/map.cove:622](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L622)
+[lib/std/map.cove:627](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L627)
 
 ### <a id="Map.reserve"></a>`Map::reserve`
 
@@ -317,7 +320,7 @@ never fewer slots, every key hashed again and every slot copied, the old block f
 [`Allocator::allocate`](mem.md#Allocator.allocate) and [`Allocator::free`](mem.md#Allocator.free), a `memset` of one byte per slot, a load of each group of the old
 control bytes, and per entry a hash, a probe and a copy of the slot.
 
-[lib/std/map.cove:668](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L668)
+[lib/std/map.cove:673](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L673)
 
 ### <a id="Map.iter"></a>`Map::iter`
 
@@ -334,7 +337,7 @@ Returns:
 Cost:  
 A copy of six words.
 
-[lib/std/map.cove:681](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L681)
+[lib/std/map.cove:686](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L686)
 
 ### <a id="Map.iter_mut"></a>`Map::iter_mut`
 
@@ -352,7 +355,7 @@ Returns:
 Cost:  
 As much as [`iter()`](#Map.iter).
 
-[lib/std/map.cove:695](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L695)
+[lib/std/map.cove:700](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L700)
 
 ### <a id="Map.clear"></a>`Map::clear`
 
@@ -365,7 +368,7 @@ Removes every entry, keeping the capacity.
 Cost:  
 A `memset` of one byte per slot.
 
-[lib/std/map.cove:705](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L705)
+[lib/std/map.cove:710](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L710)
 
 ### <a id="Map.free"></a>`Map::free`
 
@@ -379,80 +382,4 @@ free keys and values that own memory first, through [`iter_mut`](#Map.iter_mut).
 Cost:  
 [`Allocator::free`](mem.md#Allocator.free) when it holds a block, then a few stores.
 
-[lib/std/map.cove:716](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L716)
-
-## <a id="impl-K-hash.Hash-ops.Eq-AsStr-V-Map-K-V"></a>`impl<K: hash::Hash + ops::Eq + AsStr, V> Map<K, V>`
-
-[lib/std/map.cove:722](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L722)
-
-### <a id="Map.get_str"></a>`Map::get_str`
-
-```cove
-inline const V *get_str(Str key) const
-```
-
-Looks a key up by its bytes, to read its value, making no `K`. `K`'s [`hash::Hash`](hash.md#Hash) and [`ops::Eq`](ops.md#Eq) agree with its
-view's, as [`string::AsStr`](string.md#AsStr) requires.
-
-Parameters:
-
-- `key`: the view of the key to look up; a literal or a `String` converts to it (spec 7.7), with no copy
-of the `String`'s 32 bytes.
-
-Returns:
-
-- `const V *`: the address of the value of the key whose view equals `key`, read-only, or null when it is not
-there; valid as for [`get`](#Map.get).
-
-Cost:  
-As much as [`get`](#Map.get) on a `Map<Str, V>`: a hash of `key`'s bytes, and per tag match a read of the stored key's view
-and a compare of the views; no allocation.
-
-[lib/std/map.cove:739](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L739)
-
-### <a id="Map.get_str_mut"></a>`Map::get_str_mut`
-
-```cove
-inline V *get_str_mut(Str key)
-```
-
-Looks a key up by its bytes, to change its value, making no `K`. It adds nothing.
-
-Parameters:
-
-- `key`: the view of the key to look up; a literal or a `String` converts to it (spec 7.7), with no copy
-of the `String`'s 32 bytes.
-
-Returns:
-
-- `V *`: the address of the value of the key whose view equals `key`, writable, or null when it is not there;
-valid as for [`get`](#Map.get).
-
-Cost:  
-As much as [`get_str`](#Map.get_str).
-
-[lib/std/map.cove:763](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L763)
-
-### <a id="Map.remove_str"></a>`Map::remove_str`
-
-```cove
-[[discardable]] (Entry<K, V>, bool) remove_str(Str key)
-```
-
-Removes a key by its bytes, making no `K`. The caller frees the stored key and value if they own memory; other
-entries do not move.
-
-Parameters:
-
-- `key`: the view of the key to remove; a literal or a `String` converts to it (spec 7.7), with no copy
-of the `String`'s 32 bytes.
-
-Returns:
-
-- `Entry<K, V>`: the stored entry, or a zero-initialized entry when no key's view equals `key`.
-- `bool`: true when the key was there, false when it is not.
-
-Cost:  
-[`get_str`](#Map.get_str)'s work, then one probe and two stores.
-
-[lib/std/map.cove:788](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L788)
+[lib/std/map.cove:721](https://github.com/jimka/covelang/blob/main/lib/std/map.cove#L721)
