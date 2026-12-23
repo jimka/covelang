@@ -29,7 +29,7 @@ grep -qE "\(b != same\)\), \(bool\)\(\($t\[0\][^,]* \| $t\[15\]\) != 0\)\)" $mai
 grep -qE "\(c8 != 0\)\), \(bool\)\(\($t\[0\][^,]* \| $t\[7\]\) != 0\)\)" $main
 grep -qE "\(\(c4 & 0x80\) == 0\)\), \(bool\)\(\($t\[0\][^,]* & $t\[3\]\) != 0\)\)" $main
 grep -q '^__extension__ typedef __int128 int128_t;$' build/debug/c/cove_types.h
-! grep -qE 'COVE_(PRE_C23|VECTOR_TEST)' build/debug/c/cove_types.h
+lacks -qE 'COVE_(PRE_C23|VECTOR_TEST)' build/debug/c/cove_types.h
 grep -qE "\(e == e \+ 0\)\), \(bool\)\(\($t\[0\][^,]* & $t\[7\]\) != 0\)\)" $main
 
 # A lane has no address, so a method on one gets a copy, and a volatile vector is read once into a temporary (7.11).

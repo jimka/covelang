@@ -98,8 +98,8 @@ if [ "$(uname -m)" = x86_64 ]; then
         rm -rf build
         "$COVE" build --release --cflag "$flag"
         nm build/release/app >symbols
-        ! grep -q ' geo__scale__cpu_avx2__' symbols
-        ! grep -q ' __cpu_model$' symbols
+        lacks -q ' geo__scale__cpu_avx2__' symbols
+        lacks -q ' __cpu_model$' symbols
         prints 8 build/release/app
     done
 fi

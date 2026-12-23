@@ -148,7 +148,7 @@ for line in $'function\tstd__list__List__push__int\tstd::list::List<int>::push\t
     $'type\tstd__list__SmallList__int__std__list__Cap4\tstd::list::SmallList<int, struct Cap4>\t[0-9]+'; do
     grep -qxE "$line" names.cove-names
 done
-! grep -q $'^function\tnames__biggest__double\t' names.cove-names
+lacks -q $'^function\tnames__biggest__double\t' names.cove-names
 # Box<int>, List<int>, SmallList<int, Cap4>, and List<void *>, std::list's own for SegmentedList's shelf table; no
 # __ret struct.
 [ "$(grep -c '^type' names.cove-names)" -eq 4 ]

@@ -12,7 +12,7 @@ source "$(dirname "$0")/lib.sh"
 "$COVE" build
 prints "hello from greet" build/debug/app
 grep -q 'loud' build/debug/c/net__greet.c
-! grep -q '^#if' build/debug/c/net__greet.c
+lacks -q '^#if' build/debug/c/net__greet.c
 [ -f build/debug/c/cove-c-kept.cache ]
 
 # An unchanged program is decided from the cache: no parse rewrites it.
@@ -23,7 +23,7 @@ touch -d '2001-01-01' build/debug/c/cove-c-kept.cache
 # The build's flags decide: with QUIET_GREET defined, the line goes, and GREETING's definition by the flag stays.
 "$COVE" build --cflag '-DGREETING="hi"' --cflag -DQUIET_GREET
 prints "hi from greet" build/debug/app
-! grep -q 'loud' build/debug/c/net__greet.c
+lacks -q 'loud' build/debug/c/net__greet.c
 
 # A header's edit that flips an `#if` decides it again.
 cp source/main.cove main.cove.saved
