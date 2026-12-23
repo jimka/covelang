@@ -243,26 +243,6 @@ See: Linux `name_to_handle_at(2)`.
 
 [lib/std/posix/fcntl.cove:161](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L161)
 
-## <a id="struct-iovec.iov_base-struct-iovec.iov_len"></a>`struct iovec.iov_base, struct iovec.iov_len`
-
-```cove
-[[doc(struct iovec.iov_base, struct iovec.iov_len), optional]];
-```
-
-The members of `struct iovec`, a buffer, which `fcntl.h` defines for `vmsplice`. [`std::posix::mman`](mman.md) documents the
-tag.
-
-`iov_base`: the address of the buffer.
-
-`iov_len`: the length of the buffer in bytes.
-
-Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares them. Cove cannot
-tell what another C library declares.
-
-See: Linux `vmsplice(2)`.
-
-[lib/std/posix/fcntl.cove:176](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L176)
-
 ## <a id="creat"></a>`creat`
 
 ```cove
@@ -286,7 +266,7 @@ One system call.
 
 See: POSIX `creat`.
 
-[lib/std/posix/fcntl.cove:194](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L194)
+[lib/std/posix/fcntl.cove:179](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L179)
 
 ## <a id="fcntl"></a>`fcntl`
 
@@ -313,7 +293,7 @@ One system call. `F_SETLKW` and `F_OFD_SETLKW` wait for a conflicting lock to go
 
 See: POSIX `fcntl`.
 
-[lib/std/posix/fcntl.cove:214](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L214)
+[lib/std/posix/fcntl.cove:199](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L199)
 
 ## <a id="open"></a>`open`
 
@@ -341,7 +321,7 @@ One system call; glibc 2.39 makes it `openat` with `AT_FDCWD`.
 
 See: POSIX `open`.
 
-[lib/std/posix/fcntl.cove:235](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L235)
+[lib/std/posix/fcntl.cove:220](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L220)
 
 ## <a id="openat"></a>`openat`
 
@@ -368,7 +348,7 @@ One system call.
 
 See: POSIX `openat`.
 
-[lib/std/posix/fcntl.cove:255](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L255)
+[lib/std/posix/fcntl.cove:240](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L240)
 
 ## <a id="posix_fadvise"></a>`posix_fadvise`
 
@@ -395,7 +375,7 @@ One system call, `fadvise64`.
 
 See: POSIX `posix_fadvise`.
 
-[lib/std/posix/fcntl.cove:275](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L275)
+[lib/std/posix/fcntl.cove:260](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L260)
 
 ## <a id="posix_fallocate"></a>`posix_fallocate`
 
@@ -424,7 +404,7 @@ itself: after `fcntl`, `fstat` and `fstatfs`, it steps through the range by the 
 
 See: POSIX `posix_fallocate`.
 
-[lib/std/posix/fcntl.cove:297](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L297)
+[lib/std/posix/fcntl.cove:282](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L282)
 
 ## <a id="fallocate"></a>`fallocate`
 
@@ -454,7 +434,7 @@ what another C library declares.
 
 See: Linux `fallocate(2)`.
 
-[lib/std/posix/fcntl.cove:320](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L320)
+[lib/std/posix/fcntl.cove:305](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L305)
 
 ## <a id="name_to_handle_at"></a>`name_to_handle_at`
 
@@ -487,7 +467,7 @@ what another C library declares.
 
 See: Linux `name_to_handle_at(2)`.
 
-[lib/std/posix/fcntl.cove:346](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L346)
+[lib/std/posix/fcntl.cove:331](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L331)
 
 ## <a id="open_by_handle_at"></a>`open_by_handle_at`
 
@@ -516,7 +496,7 @@ what another C library declares.
 
 See: Linux `open_by_handle_at(2)`.
 
-[lib/std/posix/fcntl.cove:368](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L368)
+[lib/std/posix/fcntl.cove:353](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L353)
 
 ## <a id="readahead"></a>`readahead`
 
@@ -544,7 +524,7 @@ what another C library declares.
 
 See: Linux `readahead(2)`.
 
-[lib/std/posix/fcntl.cove:389](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L389)
+[lib/std/posix/fcntl.cove:374](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L374)
 
 ## <a id="splice"></a>`splice`
 
@@ -578,7 +558,7 @@ what another C library declares.
 
 See: Linux `splice(2)`.
 
-[lib/std/posix/fcntl.cove:416](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L416)
+[lib/std/posix/fcntl.cove:401](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L401)
 
 ## <a id="sync_file_range"></a>`sync_file_range`
 
@@ -608,7 +588,7 @@ what another C library declares.
 
 See: Linux `sync_file_range(2)`.
 
-[lib/std/posix/fcntl.cove:439](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L439)
+[lib/std/posix/fcntl.cove:424](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L424)
 
 ## <a id="tee"></a>`tee`
 
@@ -638,7 +618,7 @@ what another C library declares.
 
 See: Linux `tee(2)`.
 
-[lib/std/posix/fcntl.cove:462](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L462)
+[lib/std/posix/fcntl.cove:447](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L447)
 
 ## <a id="vmsplice"></a>`vmsplice`
 
@@ -668,7 +648,7 @@ what another C library declares.
 
 See: Linux `vmsplice(2)`.
 
-[lib/std/posix/fcntl.cove:485](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L485)
+[lib/std/posix/fcntl.cove:470](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L470)
 
 ## <a id="creat64-fcntl64-open64-openat64-posix_fadvise64-posix_fallocate64"></a>`creat64, fcntl64, open64, openat64, posix_fadvise64, posix_fallocate64`
 
@@ -704,7 +684,7 @@ Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_LAR
 
 See: Linux `open(2)`.
 
-[lib/std/posix/fcntl.cove:514](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L514)
+[lib/std/posix/fcntl.cove:499](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L499)
 
 ## <a id="fallocate64"></a>`fallocate64`
 
@@ -733,7 +713,7 @@ what another C library declares.
 
 See: Linux `fallocate(2)`.
 
-[lib/std/posix/fcntl.cove:536](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L536)
+[lib/std/posix/fcntl.cove:521](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L521)
 
 ## <a id="AT_FDCWD-AT_EACCESS-AT_SYMLINK_NOFOLLOW-AT_SYMLINK_FOLLOW-AT_REMOVEDIR"></a>`AT_FDCWD, AT_EACCESS, AT_SYMLINK_NOFOLLOW, AT_SYMLINK_FOLLOW, AT_REMOVEDIR`
 
@@ -757,7 +737,7 @@ not on what it points to.
 
 See: POSIX `<fcntl.h>`.
 
-[lib/std/posix/fcntl.cove:555](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L555)
+[lib/std/posix/fcntl.cove:540](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L540)
 
 ## <a id="FD_CLOEXEC"></a>`FD_CLOEXEC`
 
@@ -771,7 +751,7 @@ only descriptor flag that glibc 2.39 declares; POSIX.1-2024 adds `FD_CLOFORK`.
 
 See: POSIX `<fcntl.h>`.
 
-[lib/std/posix/fcntl.cove:564](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L564)
+[lib/std/posix/fcntl.cove:549](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L549)
 
 ## <a id="F_DUPFD-F_DUPFD_CLOEXEC-F_GETFD-F_SETFD-F_GETFL-F_SETFL-F_GETLK-F_SETLK-F_SETLKW-F_GETOWN-F_SETOWN"></a>`F_DUPFD, F_DUPFD_CLOEXEC, F_GETFD, F_SETFD, F_GETFL, F_SETFL, F_GETLK, F_SETLK, F_SETLKW, F_GETOWN, F_SETOWN`
 
@@ -813,7 +793,7 @@ and a child of `fork` does not get them.
 
 See: POSIX `fcntl`.
 
-[lib/std/posix/fcntl.cove:601](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L601)
+[lib/std/posix/fcntl.cove:586](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L586)
 
 ## <a id="F_RDLCK-F_WRLCK-F_UNLCK"></a>`F_RDLCK, F_WRLCK, F_UNLCK`
 
@@ -832,7 +812,7 @@ reading.
 
 See: POSIX `<fcntl.h>`.
 
-[lib/std/posix/fcntl.cove:615](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L615)
+[lib/std/posix/fcntl.cove:600](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L600)
 
 ## <a id="O_RDONLY-O_WRONLY-O_RDWR-O_ACCMODE"></a>`O_RDONLY, O_WRONLY, O_RDWR, O_ACCMODE`
 
@@ -853,7 +833,7 @@ defines two more, `O_EXEC` and `O_SEARCH`, which glibc 2.39 does not declare.
 
 See: POSIX `<fcntl.h>`.
 
-[lib/std/posix/fcntl.cove:631](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L631)
+[lib/std/posix/fcntl.cove:616](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L616)
 
 ## <a id="O_CLOEXEC-O_CREAT-O_DIRECTORY-O_EXCL-O_NOCTTY-O_NOFOLLOW-O_TRUNC"></a>`O_CLOEXEC, O_CREAT, O_DIRECTORY, O_EXCL, O_NOCTTY, O_NOFOLLOW, O_TRUNC`
 
@@ -881,7 +861,7 @@ it created the file.
 
 See: POSIX `<fcntl.h>`.
 
-[lib/std/posix/fcntl.cove:654](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L654)
+[lib/std/posix/fcntl.cove:639](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L639)
 
 ## <a id="O_APPEND-O_DSYNC-O_NONBLOCK-O_RSYNC-O_SYNC"></a>`O_APPEND, O_DSYNC, O_NONBLOCK, O_RSYNC, O_SYNC`
 
@@ -906,7 +886,7 @@ gives it the value of `O_SYNC`.
 
 See: POSIX `<fcntl.h>`.
 
-[lib/std/posix/fcntl.cove:674](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L674)
+[lib/std/posix/fcntl.cove:659](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L659)
 
 ## <a id="POSIX_FADV_NORMAL-POSIX_FADV_SEQUENTIAL-POSIX_FADV_RANDOM-POSIX_FADV_WILLNEED-POSIX_FADV_DONTNEED-POSIX_FADV_NOREUSE"></a>`POSIX_FADV_NORMAL, POSIX_FADV_SEQUENTIAL, POSIX_FADV_RANDOM, POSIX_FADV_WILLNEED, POSIX_FADV_DONTNEED, POSIX_FADV_NOREUSE`
 
@@ -932,7 +912,7 @@ data.
 
 See: POSIX `posix_fadvise`.
 
-[lib/std/posix/fcntl.cove:694](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L694)
+[lib/std/posix/fcntl.cove:679](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L679)
 
 ## <a id="F_OFD_GETLK-F_OFD_SETLK-F_OFD_SETLKW-F_GETOWN_EX-F_SETOWN_EX"></a>`F_OFD_GETLK, F_OFD_SETLK, F_OFD_SETLKW, F_GETOWN_EX, F_SETOWN_EX`
 
@@ -956,7 +936,7 @@ tell what another C library declares.
 
 See: POSIX `fcntl`.
 
-[lib/std/posix/fcntl.cove:714](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L714)
+[lib/std/posix/fcntl.cove:699](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L699)
 
 ## <a id="F_OWNER_PID-F_OWNER_PGRP"></a>`F_OWNER_PID, F_OWNER_PGRP`
 
@@ -975,7 +955,7 @@ tell what another C library declares.
 
 See: POSIX `<fcntl.h>`.
 
-[lib/std/posix/fcntl.cove:728](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L728)
+[lib/std/posix/fcntl.cove:713](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L713)
 
 ## <a id="O_ASYNC-O_FSYNC-O_NDELAY"></a>`O_ASYNC, O_FSYNC, O_NDELAY`
 
@@ -994,7 +974,7 @@ Linux takes it only from `F_SETFL`, and only for terminals, pseudoterminals, soc
 
 See: Linux `open(2)`.
 
-[lib/std/posix/fcntl.cove:742](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L742)
+[lib/std/posix/fcntl.cove:727](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L727)
 
 ## <a id="FAPPEND-FASYNC-FFSYNC-FNONBLOCK-FNDELAY"></a>`FAPPEND, FASYNC, FFSYNC, FNONBLOCK, FNDELAY`
 
@@ -1016,7 +996,7 @@ BSD's names for file status flags, kept for old code.
 
 See: glibc's `bits/fcntl-linux.h`.
 
-[lib/std/posix/fcntl.cove:759](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L759)
+[lib/std/posix/fcntl.cove:744](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L744)
 
 ## <a id="F_EXLCK-F_SHLCK"></a>`F_EXLCK, F_SHLCK`
 
@@ -1032,7 +1012,7 @@ Old kinds of lock, kept for old code. Linux's `fcntl` refuses them in `l_type` w
 
 See: glibc's `bits/fcntl-linux.h`.
 
-[lib/std/posix/fcntl.cove:770](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L770)
+[lib/std/posix/fcntl.cove:755](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L755)
 
 ## <a id="F_GETLK64-F_SETLK64-F_SETLKW64"></a>`F_GETLK64, F_SETLK64, F_SETLKW64`
 
@@ -1051,7 +1031,7 @@ as `F_GETLK`, `F_SETLK` and `F_SETLKW`.
 
 See: Linux `fcntl(2)`.
 
-[lib/std/posix/fcntl.cove:784](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L784)
+[lib/std/posix/fcntl.cove:769](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L769)
 
 ## <a id="LOCK_SH-LOCK_EX-LOCK_UN-LOCK_NB"></a>`LOCK_SH, LOCK_EX, LOCK_UN, LOCK_NB`
 
@@ -1072,7 +1052,7 @@ open file description.
 
 See: Linux `flock(2)`.
 
-[lib/std/posix/fcntl.cove:800](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L800)
+[lib/std/posix/fcntl.cove:785](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L785)
 
 ## <a id="AT_EMPTY_PATH-AT_NO_AUTOMOUNT-AT_STATX_SYNC_TYPE-AT_STATX_SYNC_AS_STAT-AT_STATX_FORCE_SYNC-AT_STATX_DONT_SYNC-AT_RECURSIVE-AT_HANDLE_FID"></a>`AT_EMPTY_PATH, AT_NO_AUTOMOUNT, AT_STATX_SYNC_TYPE, AT_STATX_SYNC_AS_STAT, AT_STATX_FORCE_SYNC, AT_STATX_DONT_SYNC, AT_RECURSIVE, AT_HANDLE_FID`
 
@@ -1105,7 +1085,7 @@ tell what another C library declares.
 
 See: Linux `openat(2)`.
 
-[lib/std/posix/fcntl.cove:827](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L827)
+[lib/std/posix/fcntl.cove:812](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L812)
 
 ## <a id="DN_ACCESS-DN_MODIFY-DN_CREATE-DN_DELETE-DN_RENAME-DN_ATTRIB-DN_MULTISHOT"></a>`DN_ACCESS, DN_MODIFY, DN_CREATE, DN_DELETE, DN_RENAME, DN_ATTRIB, DN_MULTISHOT`
 
@@ -1135,7 +1115,7 @@ tell what another C library declares.
 
 See: Linux `fcntl(2)`.
 
-[lib/std/posix/fcntl.cove:853](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L853)
+[lib/std/posix/fcntl.cove:838](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L838)
 
 ## <a id="F_SETLEASE-F_GETLEASE-F_NOTIFY-F_SETPIPE_SZ-F_GETPIPE_SZ-F_SETSIG-F_GETSIG-F_ADD_SEALS-F_GET_SEALS-F_GET_RW_HINT-F_SET_RW_HINT-F_GET_FILE_RW_HINT-F_SET_FILE_RW_HINT"></a>`F_SETLEASE, F_GETLEASE, F_NOTIFY, F_SETPIPE_SZ, F_GETPIPE_SZ, F_SETSIG, F_GETSIG, F_ADD_SEALS, F_GET_SEALS, F_GET_RW_HINT, F_SET_RW_HINT, F_GET_FILE_RW_HINT, F_SET_FILE_RW_HINT`
 
@@ -1182,7 +1162,7 @@ tell what another C library declares.
 
 See: Linux `fcntl(2)`.
 
-[lib/std/posix/fcntl.cove:894](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L894)
+[lib/std/posix/fcntl.cove:879](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L879)
 
 ## <a id="F_SEAL_SEAL-F_SEAL_SHRINK-F_SEAL_GROW-F_SEAL_WRITE-F_SEAL_FUTURE_WRITE-F_SEAL_EXEC"></a>`F_SEAL_SEAL, F_SEAL_SHRINK, F_SEAL_GROW, F_SEAL_WRITE, F_SEAL_FUTURE_WRITE, F_SEAL_EXEC`
 
@@ -1211,7 +1191,7 @@ tell what another C library declares.
 
 See: Linux `memfd_create(2)`.
 
-[lib/std/posix/fcntl.cove:919](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L919)
+[lib/std/posix/fcntl.cove:904](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L904)
 
 ## <a id="F_OWNER_TID-F_OWNER_GID"></a>`F_OWNER_TID, F_OWNER_GID`
 
@@ -1230,7 +1210,7 @@ tell what another C library declares.
 
 See: Linux `fcntl(2)`.
 
-[lib/std/posix/fcntl.cove:933](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L933)
+[lib/std/posix/fcntl.cove:918](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L918)
 
 ## <a id="RWH_WRITE_LIFE_NOT_SET-RWF_WRITE_LIFE_NOT_SET-RWH_WRITE_LIFE_NONE-RWH_WRITE_LIFE_SHORT-RWH_WRITE_LIFE_MEDIUM-RWH_WRITE_LIFE_LONG-RWH_WRITE_LIFE_EXTREME"></a>`RWH_WRITE_LIFE_NOT_SET, RWF_WRITE_LIFE_NOT_SET, RWH_WRITE_LIFE_NONE, RWH_WRITE_LIFE_SHORT, RWH_WRITE_LIFE_MEDIUM, RWH_WRITE_LIFE_LONG, RWH_WRITE_LIFE_EXTREME`
 
@@ -1261,7 +1241,7 @@ tell what another C library declares.
 
 See: Linux `fcntl(2)`.
 
-[lib/std/posix/fcntl.cove:958](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L958)
+[lib/std/posix/fcntl.cove:943](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L943)
 
 ## <a id="LOCK_MAND-LOCK_READ-LOCK_WRITE-LOCK_RW"></a>`LOCK_MAND, LOCK_READ, LOCK_WRITE, LOCK_RW`
 
@@ -1285,7 +1265,7 @@ tell what another C library declares.
 
 See: glibc's `bits/fcntl-linux.h`.
 
-[lib/std/posix/fcntl.cove:978](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L978)
+[lib/std/posix/fcntl.cove:963](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L963)
 
 ## <a id="MAX_HANDLE_SZ"></a>`MAX_HANDLE_SZ`
 
@@ -1300,7 +1280,7 @@ what another C library declares.
 
 See: Linux `name_to_handle_at(2)`.
 
-[lib/std/posix/fcntl.cove:988](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L988)
+[lib/std/posix/fcntl.cove:973](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L973)
 
 ## <a id="O_DIRECT-O_NOATIME-O_PATH-O_TMPFILE"></a>`O_DIRECT, O_NOATIME, O_PATH, O_TMPFILE`
 
@@ -1326,7 +1306,7 @@ tell what another C library declares.
 
 See: Linux `open(2)`.
 
-[lib/std/posix/fcntl.cove:1009](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L1009)
+[lib/std/posix/fcntl.cove:994](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L994)
 
 ## <a id="SPLICE_F_MOVE-SPLICE_F_NONBLOCK-SPLICE_F_MORE-SPLICE_F_GIFT"></a>`SPLICE_F_MOVE, SPLICE_F_NONBLOCK, SPLICE_F_MORE, SPLICE_F_GIFT`
 
@@ -1349,7 +1329,7 @@ tell what another C library declares.
 
 See: Linux `splice(2)`.
 
-[lib/std/posix/fcntl.cove:1027](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L1027)
+[lib/std/posix/fcntl.cove:1012](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L1012)
 
 ## <a id="SYNC_FILE_RANGE_WAIT_BEFORE-SYNC_FILE_RANGE_WRITE-SYNC_FILE_RANGE_WAIT_AFTER-SYNC_FILE_RANGE_WRITE_AND_WAIT"></a>`SYNC_FILE_RANGE_WAIT_BEFORE, SYNC_FILE_RANGE_WRITE, SYNC_FILE_RANGE_WAIT_AFTER, SYNC_FILE_RANGE_WRITE_AND_WAIT`
 
@@ -1373,7 +1353,7 @@ tell what another C library declares.
 
 See: Linux `sync_file_range(2)`.
 
-[lib/std/posix/fcntl.cove:1045](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L1045)
+[lib/std/posix/fcntl.cove:1030](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L1030)
 
 ## <a id="O_LARGEFILE"></a>`O_LARGEFILE`
 
@@ -1390,4 +1370,4 @@ Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_LARGE
 
 See: Linux `open(2)`.
 
-[lib/std/posix/fcntl.cove:1058](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L1058)
+[lib/std/posix/fcntl.cove:1043](https://github.com/jimka/covelang/blob/main/lib/std/posix/fcntl.cove#L1043)

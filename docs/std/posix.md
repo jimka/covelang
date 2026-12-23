@@ -10,8 +10,12 @@ submodules (spec 2.6). They are POSIX only, and tested on Linux.
 | --- | --- |
 | `std::posix::dirent` | `dirent.h` |
 | `std::posix::fcntl` | `fcntl.h` |
+| `std::posix::in` | `netinet/in.h` |
+| `std::posix::inet` | `arpa/inet.h` |
 | `std::posix::mman` | `sys/mman.h` |
+| `std::posix::netdb` | `netdb.h` |
 | `std::posix::signal` | `signal.h` |
+| `std::posix::socket` | `sys/socket.h` |
 | `std::posix::spawn` | `spawn.h` |
 | `std::posix::stat` | `sys/stat.h` |
 | `std::posix::unistd` | `unistd.h` |
@@ -25,6 +29,17 @@ as `-D_GNU_SOURCE`, or the architecture that declares it. C23's names that these
 `time_t` and `struct timespec`, have their text in `std::libc::time`, and `blksize_t` and `blkcnt_t`, which `sys/stat.h`
 declares only under `_XOPEN_SOURCE` or `_GNU_SOURCE`, in `std::libc::stdlib`; a program sees that text where it loads
 those topics, as `import std::libc;` does.
+
+The socket headers' modules give their shared names one home each:
+
+- `in` holds `struct sockaddr_in`, `struct sockaddr_in6`, `IPPORT_RESERVED`, and `htonl` and its kin, though POSIX
+  lists those under `arpa/inet.h`.
+- `socket` holds `struct cmsghdr`, `sa_family_t` and `struct iovec` with its members, which `sys/socket.h` declares
+  in every build.
+- `socklen_t` stays in `unistd`.
+
+`sys/socket.h` brings `SOL_SOCKET` and the `SO_` options from the kernel's `asm/socket.h`, so they keep that header's
+text.
 
 - A module gives every name its header brings, and its last segment qualifies them: `mman::mmap`,
   `mman::PROT_NONE`. Cove compiles with `-D_DEFAULT_SOURCE`

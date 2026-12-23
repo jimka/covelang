@@ -226,9 +226,10 @@ Non-blocking sockets and readiness polling are to come.
 
 ## C names
 
-`std::net` imports `sys/socket.h`, `netinet/in.h`, `netdb.h` and `arpa/inet.h` for itself and passes none of them on.
-A program that needs a raw C name imports the header itself and calls it on `s.raw()`: `setsockopt` with
-`TCP_NODELAY` takes `import c "sys/socket.h";` and `import c "netinet/tcp.h";`. A `std::posix` module for these headers is to come.
+`std::net` imports the four [`std::posix`](posix.md) modules of the socket headers, `std::posix::socket`, `in`,
+`netdb` and `inet`, and passes none of them on. A program that needs a raw C name imports the module that holds it,
+such as `import std::posix::socket;`, and calls it on `s.raw()`. `TCP_NODELAY` has no module: `setsockopt` with it
+also takes `import c "netinet/tcp.h";`.
 
 Under `-D_GNU_SOURCE`, glibc declares the socket functions with transparent-union parameters, which Cove does not take
 yet. A program that imports `std::net` then fails to build with `cannot convert 'struct sockaddr *' to

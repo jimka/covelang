@@ -66,5 +66,3 @@ Each socket call is one system call, repeated after `EINTR` where the call allow
 - Repeating an interrupted `connect`: a second `connect` gives `EALREADY` or `EISCONN`, not the result. Finishing it
   means waiting until the socket is writable and reading `SO_ERROR`, which needs readiness polling. Closing the socket
   abandons the attempt cleanly, and the caller gets an exact `EINTR`.
-- A `std::posix` module for each of the four headers now: each must document every name its header makes visible,
-  about 600 names in all, a plan of its own. Until it comes, a program imports the header it needs.
