@@ -269,7 +269,7 @@ clang 18 and glibc 2.39.
 - **Reserve.** When the length is known beforehand, one `reserve(n)` allocates exactly `n + 1` bytes, and the
   appends after it do not grow.
 - **A scratch string, copied exactly.** To keep each string you build, build it in one reused scratch `String`,
-  then copy it with `String::from(scratch.as_str(), alloc)`: for a million kept strings built from pieces, 20%
+  then copy it with `String::from(scratch, alloc)`: for a million kept strings built from pieces, 20%
   less memory and 1.15 to 1.2 times as fast as building each one in place.
 - **Sorting strings.** `sort::sort<String>` of 100,000 strings took 5.25 ms on random ones of 1 to 32 bytes, against
   5.96 for Rust's `sort_unstable` on a `Vec<String>`, and 7.38 against 6.66 on identifiers of 9 to 29 bytes that share
@@ -293,7 +293,7 @@ The scratch copy:
 ```cove
     scratch.clear();
     // … scratch.append(piece) for each piece, each result checked …
-    String kept, Error e = String::from(scratch.as_str());
+    String kept, Error e = String::from(scratch);
 
     if (e.failed()) {
         return false;    // kept holds no block
