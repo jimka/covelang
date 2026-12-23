@@ -236,7 +236,7 @@ static const AllocatorFunctions heap_functions = { _heap_allocate, _heap_resize,
 
 /**
  * The allocator over `malloc`, `realloc` and `free`: a container takes `&mem::heap`. Above `malloc`'s alignment it
- * calls `aligned_alloc`.
+ * calls `aligned_alloc`. Any thread may call it at any time, as it may call `malloc`.
  */
 const Allocator heap = { nullptr, &heap_functions };
 

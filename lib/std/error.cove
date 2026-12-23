@@ -4,8 +4,8 @@
 
 /**
  * Failures: `Error`, a code and a domain, which every std function that can fail returns after its values, by the error
- * convention std's modules follow; std's domains, `ERRNO`, `STD` and `RESOLVE`, and its codes; `from_errno`, for a C
- * call that failed; and `message`, an error's text.
+ * convention std's modules follow; std's domains, `ERRNO`, `STD` and `RESOLVE`, and its codes; `from_errno` and
+ * `from_code`, for a C call that failed; and `message`, an error's text.
  *
  * Example:
  * ```cove
@@ -96,6 +96,23 @@ inline Error from_errno() {
     int code = errno;
 
     return code != 0 ? (Error){ code, ERRNO } : (Error){ UNKNOWN, STD };
+}
+
+/**
+ * The `Error` of an error number a C call returned, for the calls that return it rather than set `errno`, as POSIX's
+ * `posix_spawn` and thread functions do.
+ *
+ * Parameters:
+ * - `code`: 0 for success, else the error number the call returned.
+ *
+ * Returns:
+ * - `Error`: `{}` for 0, else `ERRNO` and `code`.
+ *
+ * Cost:
+ * One compare.
+ */
+inline Error from_code(int code) {
+    return code != 0 ? (Error){ code, ERRNO } : (Error){};
 }
 
 /**

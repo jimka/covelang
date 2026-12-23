@@ -21,6 +21,10 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
+      # ThreadSanitizer's programs cannot run at the runner's default address randomization, and Docker's seccomp
+      # filter keeps them from turning it off, so std-tsan would be a SKIP line (tests/run.sh, probe_tsan); the setting
+      # lasts as long as the runner's machine, one job.
+      - run: sudo sysctl -w vm.mmap_rnd_bits=28
       # Registers QEMU's user mode, so the test stage runs std's tests for the other architectures (Dockerfile).
       - uses: docker/setup-qemu-action@v4
       - uses: docker/setup-buildx-action@v4
