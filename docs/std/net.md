@@ -4,8 +4,9 @@
 
 `std::net` is TCP and UDP over IPv4 and IPv6. An `Address` holds an IP address and a port by value. `Address::parse`
 reads one from text, and `resolve` turns a host name into addresses. `TcpListener`, `TcpStream` and `UdpSocket` are
-sockets, each a struct that composes an [`io::Fd`](io.md#descriptors-fd). Every call blocks until it is done, and every
-function that can fail returns its values, then an `Error` from [std::error](error.md), which the caller must use.
+sockets, each a struct that composes an [`io::Fd`](io.md#descriptors-fd). Every call blocks until it is done, unless
+the socket is non-blocking ([below](#non-blocking-sockets-and-polling)), and every function that can fail returns its
+values, then an `Error` from [std::error](error.md), which the caller must use.
 
 `import std::net;` gives the functions and types as `net::name`, and passes on `Error`, `Str` and `io::Fd` as
 `net::Error`, `net::Str` and `net::Fd`.
@@ -185,19 +186,23 @@ still fails with `EADDRINUSE`. `listener.accept()` waits for a connection and re
 `Address`.
 
 `net::TcpStream::connect(address)` connects to a peer and waits for the handshake. A stream's other calls are the
-descriptor's, promoted through `compose` ([spec 5](../spec/5-composition.md)), apart from `write_bytes`:
+descriptor's, promoted through `compose` ([spec 5](../spec/5-composition.md)), apart from `write_some`, `write_bytes`
+and `finish_connect`:
 
 | Call | What it does on a stream |
 | --- | --- |
 | `s.read_some(buffer, size)` | one `read`: what has arrived, at most `size` bytes; 0 once the peer has shut down writing |
 | `s.read_bytes(buffer, size)` | reads until `size` bytes or the end |
+| `s.write_some(data, size)` | the stream's own: one `send` with `MSG_NOSIGNAL`; returns the count it took, which must be used |
 | `s.write_bytes(data, size)` | the stream's own: `send` with `MSG_NOSIGNAL` until every byte is written |
+| `s.set_nonblocking(on)` | makes the stream non-blocking or blocking ([below](#non-blocking-sockets-and-polling)) |
+| `s.finish_connect()` | the stream's own: the result of a non-blocking connect ([below](#non-blocking-sockets-and-polling)) |
 | `s.shutdown(how)` | ends `net::READING`, `net::WRITING` or `net::READING_AND_WRITING`; the descriptor stays open |
 | `s.close()` | closes the connection, once, by the code that made it |
 | `s.raw()` | C's descriptor, for a C call such as `setsockopt` |
 
-A `write` on a connection that the peer closed raises `SIGPIPE`, which ends the process. The stream's `write_bytes`
-sends with `MSG_NOSIGNAL`, so the write fails with `EPIPE` instead. std runs no code at startup, so it cannot ignore
+A `write` on a connection that the peer closed raises `SIGPIPE`, which ends the process. The stream's `write_some` and
+`write_bytes` send with `MSG_NOSIGNAL`, so the write fails with `EPIPE` instead. std runs no code at startup, so it cannot ignore
 `SIGPIPE` for the process, as Rust's runtime does. `s.fd.write_bytes` still makes the descriptor's `write`.
 
 `s.fd`, the composed field, is the borrowed `io::Fd`, for a function that takes one, such as `os::spawn`'s redirects.
@@ -214,19 +219,78 @@ and its sender. A datagram longer than the buffer gives the bytes that fit, the 
 ("Message too long"), where C's `recvfrom` would cut it short in silence. The promoted `u.read_some(buffer, size)`
 receives one datagram and drops its sender.
 
-## Signals and blocking
+## Non-blocking sockets and polling
 
-Every call blocks until it is done. `accept`, `send_to`, `receive_from`, `read_some` and the stream's writes repeat a
-call that a signal interrupts (`EINTR`). `TcpStream::connect` does not, since an interrupted `connect` goes on in the
-kernel, and finishing it needs readiness polling. It closes the socket and returns `EINTR`, and the caller may connect
-again. On Linux, a signal handler installed with `SA_RESTART` interrupts none of these calls, unless the program set a
-timeout on the socket with `SO_RCVTIMEO` or `SO_SNDTIMEO`.
+On a non-blocking socket, a call that would wait fails with `EAGAIN` instead, and
+[`io::poll`](io.md#readiness-poll), with `import std::io;`, waits until sockets are ready. A socket becomes
+non-blocking in one of three ways:
 
-Non-blocking sockets and readiness polling are to come.
+- `net::TcpStream::connect(address, .nonblocking = true)` returns as soon as the handshake has started. Poll the stream
+  for `io::WRITABLE`, then call `s.finish_connect()`, which gives the connection's result: success, its failure, such
+  as `ECONNREFUSED`, or `ENOTCONN` while the handshake has not finished.
+- `listener.accept(.nonblocking = true)` makes the accepted stream non-blocking, with no extra call, for a server that
+  polls its connections. Whether `accept` itself waits follows the listener's own mode.
+- `set_nonblocking(true)`, promoted from `io::Fd`, makes a listener, a UDP socket or any stream non-blocking, at the
+  cost of two `fcntl` calls.
+
+A non-blocking stream writes with `s.write_some(data, size)`, which returns how many bytes it took, and keeps the rest
+for when `io::poll` finds the stream `io::WRITABLE` again: `write_bytes`'s `EAGAIN` says nothing of how many bytes went.
+
+```cove
+// connect_within.cove
+import std::net;
+import std::io;
+import std::time;
+import std::error;
+import std::libc::errno;
+import std::types { size_t };
+
+/**
+ * Connects to an address, waiting at most `limit` for the handshake.
+ *
+ * Parameters:
+ * - `to`: the peer.
+ * - `limit`: the longest wait.
+ *
+ * Returns:
+ * - `net::TcpStream`: the connection, non-blocking, which the caller closes; `{}` on failure.
+ * - `net::Error`: `ETIMEDOUT` when the handshake takes longer than `limit`, else the connection's result.
+ */
+(net::TcpStream, net::Error) connect_within(net::Address to, time::Duration limit) {
+    net::TcpStream s, net::Error e = net::TcpStream::connect(to, .nonblocking = true);
+
+    if (e.failed()) {
+        return (net::TcpStream){}, e;
+    }
+
+    io::PollEntry entries[1] = { { .fd = s.fd, .asked = io::WRITABLE } };
+    size_t ready, net::Error result = io::poll(entries, limit);
+
+    if (!result.failed()) {
+        result = ready == 0 ? (net::Error){ ETIMEDOUT, error::ERRNO } : s.finish_connect();
+    }
+
+    if (result.failed()) {
+        (void)s.close();    // the failure that matters is the connection's
+
+        return (net::TcpStream){}, result;
+    }
+
+    return s, (net::Error){};
+}
+```
+
+## Signals
+
+`accept`, `send_to`, `receive_from`, `read_some` and the stream's writes repeat a call that a signal interrupts
+(`EINTR`). A blocking `TcpStream::connect` that a signal interrupts waits on for the handshake, which goes on in the
+kernel, by polling the socket until it is writable, then reads the result as `finish_connect` does. `io::poll` itself
+returns `EINTR` ([Readiness: poll](io.md#readiness-poll)). On Linux, a signal handler installed with `SA_RESTART`
+interrupts none of the other calls, unless the program set a timeout on the socket with `SO_RCVTIMEO` or `SO_SNDTIMEO`.
 
 ## C names
 
 `std::net` imports the four [`std::posix`](posix.md) modules of the socket headers, `std::posix::socket`, `in`,
-`netdb` and `inet`, and passes none of them on. A program that needs a raw C name imports the module that holds it,
+`netdb` and `inet`, and `std::posix::poll`, and passes none of them on. A program that needs a raw C name imports the module that holds it,
 such as `import std::posix::socket;`, and calls it on `s.raw()`. `TCP_NODELAY` has no module: `setsockopt` with it
 also takes `import c "netinet/tcp.h";`.

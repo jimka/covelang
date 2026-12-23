@@ -14,6 +14,7 @@ submodules (spec 2.6). They are POSIX only, and tested on Linux.
 | `std::posix::inet` | `arpa/inet.h` |
 | `std::posix::mman` | `sys/mman.h` |
 | `std::posix::netdb` | `netdb.h` |
+| `std::posix::poll` | `poll.h` |
 | `std::posix::signal` | `signal.h` |
 | `std::posix::socket` | `sys/socket.h` |
 | `std::posix::spawn` | `spawn.h` |
@@ -39,7 +40,7 @@ The socket headers' modules give their shared names one home each:
 - `socklen_t` stays in `unistd`.
 
 `sys/socket.h` brings `SOL_SOCKET` and the `SO_` options from the kernel's `asm/socket.h`, so they keep that header's
-text.
+text. Under `-D_GNU_SOURCE`, `poll.h`'s `ppoll` brings `struct timespec`, whose text stays in `std::libc::time`.
 
 - A module gives every name its header brings, and its last segment qualifies them: `mman::mmap`,
   `mman::PROT_NONE`. Cove compiles with `-D_DEFAULT_SOURCE`

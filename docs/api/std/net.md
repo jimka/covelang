@@ -4,7 +4,8 @@
 
 TCP and UDP over IPv4 and IPv6: [`Address`](#Address), an address and port held by value; [`Address::parse`](#Address.parse) and [`resolve`](#resolve), which
 turn text and host names into addresses; and [`TcpListener`](#TcpListener), [`TcpStream`](#TcpStream) and [`UdpSocket`](#UdpSocket), each composing an
-[`io::Fd`](io.md#Fd). Every call blocks, and every function that can fail returns its values, then an [`Error`](error.md#Error).
+[`io::Fd`](io.md#Fd). Every call blocks unless the socket is non-blocking, when it fails with `EAGAIN` instead. Every function
+that can fail returns its values, then an [`Error`](error.md#Error).
 
 Example:
 
@@ -61,7 +62,7 @@ C's `accept4`, whose cost the C library and the kernel decide; it waits for a co
 POSIX.1-2024 has it, and glibc declares it only under `_GNU_SOURCE`, so it is declared here, by its C name, where
 glibc's declaration is hidden.
 
-[lib/std/net.cove:71](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L71)
+[lib/std/net.cove:74](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L74)
 
 ## <a id="Family"></a>`Family`
 
@@ -77,7 +78,7 @@ Values:
 - [`IPV4`](#IPV4) = 2: an IPv4 address
 - [`IPV6`](#IPV6) = 10: an IPv6 address
 
-[lib/std/net.cove:78](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L78)
+[lib/std/net.cove:81](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L81)
 
 ## <a id="UNSPECIFIED"></a>`UNSPECIFIED`
 
@@ -87,7 +88,7 @@ UNSPECIFIED = AF_UNSPEC
 
 the zero [`Address`](#Address)'s: no address
 
-[lib/std/net.cove:79](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L79)
+[lib/std/net.cove:82](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L82)
 
 ## <a id="IPV4"></a>`IPV4`
 
@@ -97,7 +98,7 @@ IPV4 = AF_INET
 
 an IPv4 address
 
-[lib/std/net.cove:80](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L80)
+[lib/std/net.cove:83](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L83)
 
 ## <a id="IPV6"></a>`IPV6`
 
@@ -107,7 +108,7 @@ IPV6 = AF_INET6
 
 an IPv6 address
 
-[lib/std/net.cove:81](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L81)
+[lib/std/net.cove:84](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L84)
 
 ## <a id="Shutdown"></a>`Shutdown`
 
@@ -123,7 +124,7 @@ Values:
 - [`WRITING`](#WRITING) = 1: no more writes; the peer reads the end of the stream
 - [`READING_AND_WRITING`](#READING_AND_WRITING) = 2: both
 
-[lib/std/net.cove:85](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L85)
+[lib/std/net.cove:88](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L88)
 
 ## <a id="READING"></a>`READING`
 
@@ -133,7 +134,7 @@ READING = SHUT_RD
 
 no more reads; a read returns 0
 
-[lib/std/net.cove:86](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L86)
+[lib/std/net.cove:89](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L89)
 
 ## <a id="WRITING"></a>`WRITING`
 
@@ -143,7 +144,7 @@ WRITING = SHUT_WR
 
 no more writes; the peer reads the end of the stream
 
-[lib/std/net.cove:87](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L87)
+[lib/std/net.cove:90](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L90)
 
 ## <a id="READING_AND_WRITING"></a>`READING_AND_WRITING`
 
@@ -153,7 +154,7 @@ READING_AND_WRITING = SHUT_RDWR
 
 both
 
-[lib/std/net.cove:88](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L88)
+[lib/std/net.cove:91](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L91)
 
 ## <a id="ADDRESS_BUFFER_SIZE"></a>`ADDRESS_BUFFER_SIZE`
 
@@ -164,7 +165,7 @@ ADDRESS_BUFFER_SIZE = INET6_ADDRSTRLEN + 19
 The room [`Address::format`](#Address.format) writes into: "[", the address, "%", 10 digits of scope, "]", ":", 5 digits of port;
 INET6_ADDRSTRLEN counts the null byte.
 
-[lib/std/net.cove:94](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L94)
+[lib/std/net.cove:97](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L97)
 
 ## <a id="Address"></a>`Address`
 
@@ -179,11 +180,11 @@ its family is [`UNSPECIFIED`](#UNSPECIFIED), and a socket call on it fails with 
 
 Impls: [`impl Address`](#impl-Address).
 
-[lib/std/net.cove:142](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L142)
+[lib/std/net.cove:145](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L145)
 
 ## <a id="impl-Address"></a>`impl Address`
 
-[lib/std/net.cove:150](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L150)
+[lib/std/net.cove:153](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L153)
 
 ### <a id="Address.from_raw"></a>`Address::from_raw`
 
@@ -207,7 +208,7 @@ Returns:
 Cost:  
 A compare of the family and a copy of at most 28 bytes.
 
-[lib/std/net.cove:166](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L166)
+[lib/std/net.cove:169](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L169)
 
 ### <a id="Address.raw"></a>`Address::raw`
 
@@ -225,7 +226,7 @@ Returns:
 Cost:  
 A few instructions.
 
-[lib/std/net.cove:193](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L193)
+[lib/std/net.cove:196](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L196)
 
 ### <a id="Address.family"></a>`Address::family`
 
@@ -242,7 +243,7 @@ Returns:
 Cost:  
 A load.
 
-[lib/std/net.cove:206](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L206)
+[lib/std/net.cove:209](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L209)
 
 ### <a id="Address.port"></a>`Address::port`
 
@@ -259,7 +260,7 @@ Returns:
 Cost:  
 A load and a byte swap.
 
-[lib/std/net.cove:219](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L219)
+[lib/std/net.cove:222](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L222)
 
 ### <a id="Address.format"></a>`Address::format`
 
@@ -284,7 +285,7 @@ a nonzero scope.
 
 The family must be [`IPV4`](#IPV4) or [`IPV6`](#IPV6), which debug builds assert; without asserts, `{}` writes `0.0.0.0:0`.
 
-[lib/std/net.cove:239](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L239)
+[lib/std/net.cove:242](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L242)
 
 ### <a id="Address.parse"></a>`Address::parse`
 
@@ -310,7 +311,7 @@ Cost:
 O(n) in `text`'s bytes: a backward scan for `:`, [`fmt::parse_uint`](fmt.md#parse_uint) of the port, a copy of the IP into a stack
 array and `inet_pton`, whose cost the C library decides; for a scope, another [`fmt::parse_uint`](fmt.md#parse_uint).
 
-[lib/std/net.cove:283](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L283)
+[lib/std/net.cove:286](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L286)
 
 ## <a id="resolve"></a>`resolve`
 
@@ -341,7 +342,7 @@ A `memchr` and a copy of `host` into a stack array; then `getaddrinfo`, which al
 and may read `/etc/hosts` and ask a name server over the network, blocking until it answers or times out, so the
 C library and the network decide its cost; a copy per address; and `freeaddrinfo`.
 
-[lib/std/net.cove:426](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L426)
+[lib/std/net.cove:429](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L429)
 
 ## <a id="TcpListener"></a>`TcpListener`
 
@@ -359,7 +360,7 @@ Fields:
 
 Impls: [`impl TcpListener`](#impl-TcpListener).
 
-[lib/std/net.cove:536](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L536)
+[lib/std/net.cove:539](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L539)
 
 ### <a id="TcpListener.fd"></a>`TcpListener.fd`
 
@@ -369,7 +370,7 @@ compose io::Fd fd
 
 the listening socket; its methods, close() among them, are the listener's
 
-[lib/std/net.cove:537](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L537)
+[lib/std/net.cove:540](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L540)
 
 ## <a id="TcpStream"></a>`TcpStream`
 
@@ -379,8 +380,9 @@ struct TcpStream
 
 One TCP connection, from [`TcpStream::connect`](#TcpStream.connect) or [`TcpListener::accept`](#TcpListener.accept). The zero `TcpStream`, `{}`, is no
 connection: its calls fail with `EBADF`. The code that made it closes it once with `close()`, promoted from
-[`io::Fd`](io.md#Fd), as are `read_some`, `read_bytes` and `raw()`. Its own [`write_bytes`](#TcpStream.write_bytes) hides the descriptor's, which a peer
-that closed would answer with `SIGPIPE`, ending the process; `stream.fd.write_bytes` still makes that call.
+[`io::Fd`](io.md#Fd), as are `read_some`, `read_bytes`, `set_nonblocking` and `raw()`. Its own [`write_some`](#TcpStream.write_some) and [`write_bytes`](#TcpStream.write_bytes)
+hide the descriptor's, which a peer that closed would answer with `SIGPIPE`, ending the process;
+`stream.fd.write_bytes` still makes that call.
 
 Fields:
 
@@ -388,7 +390,7 @@ Fields:
 
 Impls: [`impl TcpStream`](#impl-TcpStream).
 
-[lib/std/net.cove:546](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L546)
+[lib/std/net.cove:550](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L550)
 
 ### <a id="TcpStream.fd"></a>`TcpStream.fd`
 
@@ -398,11 +400,11 @@ compose io::Fd fd
 
 the connected socket; read_some, read_bytes, close and raw are the stream's
 
-[lib/std/net.cove:547](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L547)
+[lib/std/net.cove:551](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L551)
 
 ## <a id="impl-TcpListener"></a>`impl TcpListener`
 
-[lib/std/net.cove:550](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L550)
+[lib/std/net.cove:554](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L554)
 
 ### <a id="TcpListener.bind"></a>`TcpListener::bind`
 
@@ -428,15 +430,20 @@ Cost:
 The system calls `socket`, `setsockopt`, `bind` and `listen`, whose cost the kernel decides; on failure, a
 `close`.
 
-[lib/std/net.cove:568](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L568)
+[lib/std/net.cove:572](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L572)
 
 ### <a id="TcpListener.accept"></a>`TcpListener::accept`
 
 ```cove
-(TcpStream, Address, Error) accept() const
+(TcpStream, Address, Error) accept(bool nonblocking = false) const
 ```
 
-Waits for a connection and accepts it, close-on-exec. A wait that a signal interrupts is repeated.
+Waits for a connection and accepts it, close-on-exec. A wait that a signal interrupts is repeated. The wait
+follows the listener's own mode: a non-blocking listener with no connection waiting returns `EAGAIN`.
+
+Parameters:
+
+- `nonblocking`: true makes the accepted stream non-blocking (`SOCK_NONBLOCK`), with no extra call.
 
 Returns:
 
@@ -447,7 +454,7 @@ Returns:
 Cost:  
 One [`accept4`](#accept4) system call, which waits for a connection and whose cost the kernel decides; again per `EINTR`.
 
-[lib/std/net.cove:597](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L597)
+[lib/std/net.cove:605](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L605)
 
 ### <a id="TcpListener.local_address"></a>`TcpListener::local_address`
 
@@ -465,36 +472,86 @@ Returns:
 Cost:  
 One `getsockname` system call, whose cost the kernel decides.
 
-[lib/std/net.cove:624](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L624)
+[lib/std/net.cove:633](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L633)
 
 ## <a id="impl-TcpStream"></a>`impl TcpStream`
 
-[lib/std/net.cove:629](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L629)
+[lib/std/net.cove:638](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L638)
 
 ### <a id="TcpStream.connect"></a>`TcpStream::connect`
 
 ```cove
-static (TcpStream, Error) connect(Address address)
+static (TcpStream, Error) connect(Address address, bool nonblocking = false)
 ```
 
-A connection to an address, close-on-exec: it waits for the handshake. A connect that a signal interrupts is
-not repeated: the socket is closed and the [`Error`](error.md#Error) is `EINTR`, and the caller may connect again.
+A connection to an address, close-on-exec. A blocking connect waits for the handshake, and waits on to its end
+when a signal interrupts it. A non-blocking one returns as soon as the handshake has started, with a
+non-blocking stream: poll it for [`io::WRITABLE`](io.md#WRITABLE), then call [`finish_connect()`](#TcpStream.finish_connect) for the result.
 
 Parameters:
 
 - `address`: the peer to connect to.
+- `nonblocking`: true to return once the handshake has started (`SOCK_NONBLOCK`); false to wait for it.
 
 Returns:
 
 - [`TcpStream`](#TcpStream): the connection, which the caller closes; `{}` on failure.
 - [`Error`](error.md#Error): errno's [`Error`](error.md#Error) of the call that failed, such as `ECONNREFUSED` when nothing listens there or
-`EAFNOSUPPORT` for `{}`; else success.
+`EAFNOSUPPORT` for `{}`, or `poll`'s when the wait after a signal fails; else success.
 
 Cost:  
-The system calls `socket` and `connect`, which waits for the handshake, whose cost the kernel and the network
-decide; on failure, a `close`.
+The system calls `socket` and `connect`, which waits for the handshake unless `nonblocking`, whose cost the
+kernel and the network decide; after a signal, `poll` calls until the socket is writable, a `getsockopt` and a
+`getpeername`; on failure, a `close`.
 
-[lib/std/net.cove:646](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L646)
+[lib/std/net.cove:658](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L658)
+
+### <a id="TcpStream.finish_connect"></a>`TcpStream::finish_connect`
+
+```cove
+Error finish_connect() const
+```
+
+The result of a non-blocking connect, once [`io::poll`](io.md#poll) found the stream [`io::WRITABLE`](io.md#WRITABLE). It reads the socket's
+pending error, then asks for the peer, so a call made before the handshake ended reports `ENOTCONN` rather than
+a false success.
+
+Returns:
+
+- [`Error`](error.md#Error): the connection's failure in [`error::ERRNO`](error.md#ERRNO), such as `ECONNREFUSED` or `ETIMEDOUT`, which it reads
+once; `ENOTCONN` when the handshake has not finished, or the stream never connected; `EBADF` for `{}`; else
+success.
+
+Cost:  
+A `getsockopt` system call, and a `getpeername` when that reports no failure, whose cost the kernel decides.
+
+[lib/std/net.cove:713](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L713)
+
+### <a id="TcpStream.write_some"></a>`TcpStream::write_some`
+
+```cove
+(size_t, Error) write_some(const void *data, size_t size) const
+```
+
+Writes what one `send` takes, as [`io::Fd::write_some`](io.md#Fd.write_some) does, but with `MSG_NOSIGNAL`: a peer that closed makes
+it fail with `EPIPE`, where a `write` would raise `SIGPIPE` and end the process. A send that `EINTR` interrupts
+is repeated.
+
+Parameters:
+
+- `data`: the bytes.
+- `size`: the number of bytes at `data`; 0 makes no call.
+
+Returns:
+
+- `size_t`: the number sent; 0 for `size` 0 and on failure.
+- [`Error`](error.md#Error): errno's [`Error`](error.md#Error) when the send fails, such as `EAGAIN` on a non-blocking stream with no room, or
+`EPIPE` or `ECONNRESET` once the peer closed; else success.
+
+Cost:  
+One `send` system call, whose cost the kernel decides; again per `EINTR`; none for `size` 0.
+
+[lib/std/net.cove:749](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L749)
 
 ### <a id="TcpStream.write_bytes"></a>`TcpStream::write_bytes`
 
@@ -504,7 +561,8 @@ decide; on failure, a `close`.
 
 Writes every byte, as [`io::Fd::write_bytes`](io.md#Fd.write_bytes) does, but with `send` and `MSG_NOSIGNAL`: a peer that closed makes
 it fail with `EPIPE`, where a `write` would raise `SIGPIPE` and end the process. A send that takes fewer bytes
-is repeated with the rest, as is one that `EINTR` interrupts.
+is repeated with the rest, as is one that `EINTR` interrupts. On a non-blocking stream, an `EAGAIN` after part
+of the bytes went says nothing of how many; [`write_some`](#TcpStream.write_some) gives the count.
 
 Parameters:
 
@@ -519,7 +577,7 @@ Returns:
 Cost:  
 One `send` system call per short write, whose cost the kernel decides; one when the kernel takes every byte.
 
-[lib/std/net.cove:678](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L678)
+[lib/std/net.cove:784](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L784)
 
 ### <a id="TcpStream.shutdown"></a>`TcpStream::shutdown`
 
@@ -541,7 +599,7 @@ Returns:
 Cost:  
 One `shutdown` system call, whose cost the kernel decides.
 
-[lib/std/net.cove:710](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L710)
+[lib/std/net.cove:818](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L818)
 
 ## <a id="UdpSocket"></a>`UdpSocket`
 
@@ -559,7 +617,7 @@ Fields:
 
 Impls: [`impl UdpSocket`](#impl-UdpSocket).
 
-[lib/std/net.cove:720](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L720)
+[lib/std/net.cove:828](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L828)
 
 ### <a id="UdpSocket.fd"></a>`UdpSocket.fd`
 
@@ -569,11 +627,11 @@ compose io::Fd fd
 
 the datagram socket; its methods, close() among them, are the socket's
 
-[lib/std/net.cove:721](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L721)
+[lib/std/net.cove:829](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L829)
 
 ## <a id="impl-UdpSocket"></a>`impl UdpSocket`
 
-[lib/std/net.cove:724](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L724)
+[lib/std/net.cove:832](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L832)
 
 ### <a id="UdpSocket.bind"></a>`UdpSocket::bind`
 
@@ -596,7 +654,7 @@ success.
 Cost:  
 The system calls `socket` and `bind`, whose cost the kernel decides; on failure, a `close`.
 
-[lib/std/net.cove:739](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L739)
+[lib/std/net.cove:847](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L847)
 
 ### <a id="UdpSocket.send_to"></a>`UdpSocket::send_to`
 
@@ -620,7 +678,7 @@ success.
 Cost:  
 One `sendto` system call, whose cost the kernel decides; again per `EINTR`.
 
-[lib/std/net.cove:770](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L770)
+[lib/std/net.cove:878](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L878)
 
 ### <a id="UdpSocket.receive_from"></a>`UdpSocket::receive_from`
 
@@ -647,7 +705,7 @@ and the sender; errno's [`Error`](error.md#Error) when `recvmsg` fails; else suc
 Cost:  
 One `recvmsg` system call, which waits for a datagram and whose cost the kernel decides; again per `EINTR`.
 
-[lib/std/net.cove:799](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L799)
+[lib/std/net.cove:907](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L907)
 
 ### <a id="UdpSocket.local_address"></a>`UdpSocket::local_address`
 
@@ -665,4 +723,4 @@ Returns:
 Cost:  
 One `getsockname` system call, whose cost the kernel decides.
 
-[lib/std/net.cove:830](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L830)
+[lib/std/net.cove:938](https://github.com/jimka/covelang/blob/main/lib/std/net.cove#L938)

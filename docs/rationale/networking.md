@@ -32,6 +32,27 @@
   `accept` followed by `fcntl` would leave a moment in which another thread's `fork` and `exec` pass it on, the race
   that made `std::fs` use `mkostemp`. glibc declares `accept4` only under `_GNU_SOURCE`, so `std::net` declares it
   where glibc does not.
+- **`poll` in `std::io`, over the caller's array.** `io::poll` serves pipes, terminals and files as well as sockets,
+  and `std::io` holds `io::Fd`, so a program waiting on a child's pipe does not import `std::net`. An `io::PollEntry`
+  is laid out as `struct pollfd`, so `poll` passes the caller's array to the kernel as it is: it turns each `Fd`,
+  which holds the descriptor plus one, into C's descriptor in place for the call and back after it, so `{}` becomes
+  -1, which the kernel skips. No copy and no allocation.
+- **A `Duration` timeout, rounded up.** The timeout is rounded up to whole milliseconds, so the wait is never shorter
+  than asked, and zero or less returns at once, as `time::sleep` and `Condition::wait_for` do: a deadline that has
+  passed must not block forever. `time::FOREVER` waits with no timeout. A timeout past `poll`'s 24.8 days waits again
+  for the rest, so even 30 days is exact.
+- **`EINTR` returned by `poll`.** A signal handler that sets a flag, as one for `SIGTERM` does, must be seen by the
+  loop around `poll` at once, not when a descriptor next becomes ready. Retrying would also need the time already
+  waited, which `poll` does not report.
+- **`nonblocking` on `connect` and `accept` only.** A non-blocking connect needs `SOCK_NONBLOCK` before `connect`,
+  which `TcpStream::connect` calls inside, and `accept4` sets it on each connection for free, where `set_nonblocking`
+  would add two `fcntl` calls per connection. A listener or a UDP socket is made once, so `set_nonblocking` serves it.
+- **`finish_connect` asks for the peer.** `SO_ERROR` reads 0 both after a connection succeeded and while the handshake
+  goes on, so `finish_connect` then calls `getpeername`, which fails with `ENOTCONN` until the socket is connected: a
+  call made too early reports that rather than a false success.
+- **`write_some`.** On a non-blocking stream, a `write_bytes` that meets `EAGAIN` after part of its bytes cannot say
+  how many went, so a writer needs one call that returns its count. `write_bytes` is a loop over `write_some`, so the
+  `MSG_NOSIGNAL` `send` and the `EINTR` rule each live in one place.
 
 **Cost.** `Address::from_raw` compares the family and copies at most 28 bytes; `raw`, `family` and `port` are a few
 instructions. `format` costs `inet_ntop`, a `strlen` and one `fmt::format_uint` for the port and one for a nonzero
@@ -45,9 +66,14 @@ may read `/etc/hosts` or ask a name server, blocking until it answers. It copies
 Each socket call is one system call, repeated after `EINTR` where the call allows it:
 
 - `TcpListener::bind` makes four, `socket`, `setsockopt`, `bind` and `listen`, and a `close` on failure.
-- `TcpStream::connect` makes two, `socket` and `connect`, and `UdpSocket::bind` two, `socket` and `bind`.
+- `TcpStream::connect` makes two, `socket` and `connect`, and `UdpSocket::bind` two, `socket` and `bind`. A blocking
+  `connect` that a signal interrupts then makes `poll` calls until the socket is writable, a `getsockopt` and a
+  `getpeername`.
 - `accept` is one `accept4`, `local_address` one `getsockname`, and `shutdown` one `shutdown`.
-- A stream's `write_bytes` is one `send` per short write.
+- A stream's `write_some` is one `send`, and its `write_bytes` one `send` per short write.
+- `finish_connect` is a `getsockopt`, and a `getpeername` when that reports no failure.
+- `set_nonblocking` is two `fcntl` calls, `F_GETFL` and `F_SETFL`, or one when the flag is already as asked.
+- `io::poll` is one `poll` system call, O(n) in the kernel, and two passes of one add per entry around it.
 - `send_to` is one `sendto`, and `receive_from` one `recvmsg`.
 
 **Not chosen.**
@@ -63,6 +89,14 @@ Each socket call is one system call, repeated after `EINTR` where the call allow
   Rust's `ToSocketAddrs` allocates a `Vec`.
 - `SO_NOSIGPIPE` or ignoring `SIGPIPE`: the option exists on BSD and macOS, not Linux, and ignoring the signal in the
   process would change it for the program's pipes too, which is the program's choice.
-- Repeating an interrupted `connect`: a second `connect` gives `EALREADY` or `EISCONN`, not the result. Finishing it
-  means waiting until the socket is writable and reading `SO_ERROR`, which needs readiness polling. Closing the socket
-  abandons the attempt cleanly, and the caller gets an exact `EINTR`.
+- A poll entry with a bare `int fd`: its `{}` would watch standard input, the trap `io::Fd` exists to avoid. Copying
+  the entries into a `struct pollfd` array would need a buffer, a fixed one capping the count or an allocated one
+  hidden from the caller.
+- A negative timeout as "forever", as C's `poll` takes -1: a deadline computed as `deadline.since(now)` goes negative
+  once it has passed and would then block forever. Capping a long timeout at 24.8 days would report a timeout early.
+  `ppoll`, which takes a `struct timespec`, is declared by glibc only under `_GNU_SOURCE`, for a precision below 1 ms
+  that the kernel's timer slack mostly erases.
+- Retrying `poll` after `EINTR`, as `time::sleep` does: it would read the clock before every call with a timeout, and
+  hide the signal from a loop that waits for a handler's flag.
+- `ioctl(FIONBIO)` for `set_nonblocking`, one call where `fcntl` makes two: it is not POSIX. `F_SETFL` alone, without
+  `F_GETFL`, would clear status flags such as `O_APPEND` that the caller set.

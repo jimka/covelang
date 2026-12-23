@@ -4,7 +4,7 @@
 
 Files and the standard streams over `stdio.h`, as an API of its own: [`File`](#File), C's stream, whose methods write and read
 [`Str`](string.md#Str) text; [`open_file`](#open_file), [`temp_file`](#temp_file), [`printf`](#printf), [`write`](#write) and [`write_line`](#write_line); [`FileWriter`](#FileWriter), a buffered
-[`string::Writer`](string.md#Writer) over a stream; and [`Fd`](#Fd), a descriptor. Paths are [`Str`](string.md#Str), copied for C by [`to_c_path`](#to_c_path). Every
+[`string::Writer`](string.md#Writer) over a stream; [`Fd`](#Fd), a descriptor; and [`poll`](#poll). Paths are [`Str`](string.md#Str), copied for C by [`to_c_path`](#to_c_path). Every
 function that can fail returns its values, then an [`Error`](error.md#Error).
 
 Example:
@@ -46,7 +46,7 @@ A stream: the same type as `FILE`, under [`std::io`]()'s own name.
 
 Impls: [`impl File`](#impl-File).
 
-[lib/std/io.cove:50](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L50)
+[lib/std/io.cove:55](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L55)
 
 ## <a id="Mode"></a>`Mode`
 
@@ -73,7 +73,7 @@ Values:
 - [`WRITE_UPDATE_BINARY`](#WRITE_UPDATE_BINARY) = 10: `"w+b"`: [`WRITE_UPDATE`](#WRITE_UPDATE) in binary mode
 - [`APPEND_UPDATE_BINARY`](#APPEND_UPDATE_BINARY) = 11: `"a+b"`: [`APPEND_UPDATE`](#APPEND_UPDATE) in binary mode
 
-[lib/std/io.cove:57](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L57)
+[lib/std/io.cove:62](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L62)
 
 ## <a id="READ"></a>`READ`
 
@@ -83,7 +83,7 @@ READ
 
 `"r"`: read from the start; fails if the file does not exist
 
-[lib/std/io.cove:58](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L58)
+[lib/std/io.cove:63](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L63)
 
 ## <a id="WRITE"></a>`WRITE`
 
@@ -93,7 +93,7 @@ WRITE
 
 `"w"`: create or truncate, then write
 
-[lib/std/io.cove:59](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L59)
+[lib/std/io.cove:64](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L64)
 
 ## <a id="APPEND"></a>`APPEND`
 
@@ -103,7 +103,7 @@ APPEND
 
 `"a"`: create or open, then write at the end
 
-[lib/std/io.cove:60](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L60)
+[lib/std/io.cove:65](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L65)
 
 ## <a id="READ_UPDATE"></a>`READ_UPDATE`
 
@@ -113,7 +113,7 @@ READ_UPDATE
 
 `"r+"`: read and write from the start, without truncating
 
-[lib/std/io.cove:61](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L61)
+[lib/std/io.cove:66](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L66)
 
 ## <a id="WRITE_UPDATE"></a>`WRITE_UPDATE`
 
@@ -123,7 +123,7 @@ WRITE_UPDATE
 
 `"w+"`: create or truncate, then read and write
 
-[lib/std/io.cove:62](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L62)
+[lib/std/io.cove:67](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L67)
 
 ## <a id="APPEND_UPDATE"></a>`APPEND_UPDATE`
 
@@ -133,7 +133,7 @@ APPEND_UPDATE
 
 `"a+"`: create or open, then read anywhere and write at the end
 
-[lib/std/io.cove:63](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L63)
+[lib/std/io.cove:68](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L68)
 
 ## <a id="READ_BINARY"></a>`READ_BINARY`
 
@@ -143,7 +143,7 @@ READ_BINARY
 
 `"rb"`: [`READ`](#READ) in binary mode
 
-[lib/std/io.cove:64](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L64)
+[lib/std/io.cove:69](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L69)
 
 ## <a id="WRITE_BINARY"></a>`WRITE_BINARY`
 
@@ -153,7 +153,7 @@ WRITE_BINARY
 
 `"wb"`: [`WRITE`](#WRITE) in binary mode
 
-[lib/std/io.cove:65](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L65)
+[lib/std/io.cove:70](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L70)
 
 ## <a id="APPEND_BINARY"></a>`APPEND_BINARY`
 
@@ -163,7 +163,7 @@ APPEND_BINARY
 
 `"ab"`: [`APPEND`](#APPEND) in binary mode
 
-[lib/std/io.cove:66](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L66)
+[lib/std/io.cove:71](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L71)
 
 ## <a id="READ_UPDATE_BINARY"></a>`READ_UPDATE_BINARY`
 
@@ -173,7 +173,7 @@ READ_UPDATE_BINARY
 
 `"r+b"`: [`READ_UPDATE`](#READ_UPDATE) in binary mode
 
-[lib/std/io.cove:67](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L67)
+[lib/std/io.cove:72](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L72)
 
 ## <a id="WRITE_UPDATE_BINARY"></a>`WRITE_UPDATE_BINARY`
 
@@ -183,7 +183,7 @@ WRITE_UPDATE_BINARY
 
 `"w+b"`: [`WRITE_UPDATE`](#WRITE_UPDATE) in binary mode
 
-[lib/std/io.cove:68](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L68)
+[lib/std/io.cove:73](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L73)
 
 ## <a id="APPEND_UPDATE_BINARY"></a>`APPEND_UPDATE_BINARY`
 
@@ -193,7 +193,7 @@ APPEND_UPDATE_BINARY
 
 `"a+b"`: [`APPEND_UPDATE`](#APPEND_UPDATE) in binary mode
 
-[lib/std/io.cove:69](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L69)
+[lib/std/io.cove:74](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L74)
 
 ## <a id="Origin"></a>`Origin`
 
@@ -209,7 +209,7 @@ Values:
 - [`FROM_CURRENT`](#FROM_CURRENT) = 1: the current position, C's `SEEK_CUR`
 - [`FROM_END`](#FROM_END) = 2: the end of the file, C's `SEEK_END`
 
-[lib/std/io.cove:73](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L73)
+[lib/std/io.cove:78](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L78)
 
 ## <a id="FROM_START"></a>`FROM_START`
 
@@ -219,7 +219,7 @@ FROM_START = SEEK_SET
 
 the start of the file, C's `SEEK_SET`
 
-[lib/std/io.cove:74](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L74)
+[lib/std/io.cove:79](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L79)
 
 ## <a id="FROM_CURRENT"></a>`FROM_CURRENT`
 
@@ -229,7 +229,7 @@ FROM_CURRENT = SEEK_CUR
 
 the current position, C's `SEEK_CUR`
 
-[lib/std/io.cove:75](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L75)
+[lib/std/io.cove:80](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L80)
 
 ## <a id="FROM_END"></a>`FROM_END`
 
@@ -239,7 +239,7 @@ FROM_END = SEEK_END
 
 the end of the file, C's `SEEK_END`
 
-[lib/std/io.cove:76](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L76)
+[lib/std/io.cove:81](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L81)
 
 ## <a id="PATH_BUFFER_SIZE"></a>`PATH_BUFFER_SIZE`
 
@@ -249,7 +249,7 @@ PATH_BUFFER_SIZE = 4096
 
 bytes in a [`PathBuffer`](#PathBuffer): the longest path Linux takes, 4,095 bytes, and a null byte
 
-[lib/std/io.cove:80](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L80)
+[lib/std/io.cove:85](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L85)
 
 ## <a id="PathBuffer"></a>`PathBuffer`
 
@@ -259,7 +259,7 @@ struct PathBuffer
 
 Room for a path and the null byte a C call needs after it, on the caller's stack, which [`to_c_path`](#to_c_path) fills.
 
-[lib/std/io.cove:84](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L84)
+[lib/std/io.cove:89](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L89)
 
 ## <a id="to_c_path"></a>`to_c_path`
 
@@ -284,7 +284,7 @@ another file; else success.
 Cost:  
 A compare, a `memchr` and a `memcpy`.
 
-[lib/std/io.cove:104](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L104)
+[lib/std/io.cove:109](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L109)
 
 ## <a id="FileWriter"></a>`FileWriter`
 
@@ -301,11 +301,11 @@ seen.
 
 Impls: [`impl FileWriter`](#impl-FileWriter).
 
-[lib/std/io.cove:130](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L130)
+[lib/std/io.cove:135](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L135)
 
 ## <a id="impl-FileWriter"></a>`impl FileWriter`
 
-[lib/std/io.cove:224](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L224)
+[lib/std/io.cove:229](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L229)
 
 ### <a id="FileWriter.make"></a>`FileWriter::make`
 
@@ -329,7 +329,7 @@ Returns:
 Cost:  
 A 40-byte store.
 
-[lib/std/io.cove:240](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L240)
+[lib/std/io.cove:245](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L245)
 
 ### <a id="FileWriter.over"></a>`FileWriter::over`
 
@@ -351,7 +351,7 @@ Returns:
 Cost:  
 As much as [`make`](#FileWriter.make).
 
-[lib/std/io.cove:259](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L259)
+[lib/std/io.cove:264](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L264)
 
 ### <a id="FileWriter.write"></a>`FileWriter::write`
 
@@ -374,7 +374,7 @@ at [`flush()`](#FileWriter.flush).
 Cost:  
 A compare and a `memcpy`, else a call of its out-of-line slow path.
 
-[lib/std/io.cove:277](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L277)
+[lib/std/io.cove:282](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L282)
 
 ### <a id="FileWriter.write_byte"></a>`FileWriter::write_byte`
 
@@ -395,7 +395,7 @@ Returns:
 Cost:  
 A compare and a store.
 
-[lib/std/io.cove:304](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L304)
+[lib/std/io.cove:309](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L309)
 
 ### <a id="FileWriter.flush"></a>`FileWriter::flush`
 
@@ -413,7 +413,7 @@ Returns:
 Cost:  
 A call: `fflush` and `write(2)`.
 
-[lib/std/io.cove:363](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L363)
+[lib/std/io.cove:368](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L368)
 
 ### <a id="FileWriter.writer"></a>`FileWriter::writer`
 
@@ -430,7 +430,7 @@ Returns:
 Cost:  
 A call and returns two words; each write is an indirect call.
 
-[lib/std/io.cove:376](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L376)
+[lib/std/io.cove:381](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L381)
 
 ### <a id="FileWriter.error"></a>`FileWriter::error`
 
@@ -447,7 +447,7 @@ Returns:
 Cost:  
 A read.
 
-[lib/std/io.cove:389](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L389)
+[lib/std/io.cove:394](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L394)
 
 ## <a id="Fd"></a>`Fd`
 
@@ -461,11 +461,11 @@ descriptor rather than standard input. `fs::open` makes one.
 
 Impls: [`impl Fd`](#impl-Fd).
 
-[lib/std/io.cove:422](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L422)
+[lib/std/io.cove:427](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L427)
 
 ## <a id="impl-Fd"></a>`impl Fd`
 
-[lib/std/io.cove:426](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L426)
+[lib/std/io.cove:431](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L431)
 
 ### <a id="Fd.from_raw"></a>`Fd::from_raw`
 
@@ -486,7 +486,7 @@ Returns:
 Cost:  
 An add.
 
-[lib/std/io.cove:439](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L439)
+[lib/std/io.cove:444](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L444)
 
 ### <a id="Fd.raw"></a>`Fd::raw`
 
@@ -503,7 +503,7 @@ Returns:
 Cost:  
 A subtract.
 
-[lib/std/io.cove:452](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L452)
+[lib/std/io.cove:457](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L457)
 
 ### <a id="Fd.close"></a>`Fd::close`
 
@@ -521,7 +521,7 @@ Returns:
 Cost:  
 One `close` system call, whose cost the kernel decides.
 
-[lib/std/io.cove:466](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L466)
+[lib/std/io.cove:471](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L471)
 
 ### <a id="Fd.read_bytes"></a>`Fd::read_bytes`
 
@@ -546,7 +546,7 @@ Cost:
 One `read` system call per short read, whose cost the kernel decides; one for a regular file that holds `size`
 bytes, and one more that finds the end when it holds fewer.
 
-[lib/std/io.cove:486](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L486)
+[lib/std/io.cove:491](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L491)
 
 ### <a id="Fd.read_some"></a>`Fd::read_some`
 
@@ -570,7 +570,33 @@ Returns:
 Cost:  
 One `read` system call, whose cost the kernel decides; again per `EINTR`; none for `size` 0.
 
-[lib/std/io.cove:520](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L520)
+[lib/std/io.cove:525](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L525)
+
+### <a id="Fd.write_some"></a>`Fd::write_some`
+
+```cove
+(size_t, Error) write_some(const void *data, size_t size) const
+```
+
+Writes what one [`write`](#write) takes, at most `size` bytes: fewer when a pipe, socket or terminal has room only for
+those. A write that `EINTR` interrupts is repeated. A non-blocking writer needs the count, which [`write_bytes`](#Fd.write_bytes)
+does not give.
+
+Parameters:
+
+- `data`: the bytes.
+- `size`: the number of bytes at `data`; 0 makes no call.
+
+Returns:
+
+- `size_t`: the number written; 0 for `size` 0 and on failure.
+- [`Error`](error.md#Error): errno's [`Error`](error.md#Error) when the write fails, such as `EAGAIN` on a non-blocking descriptor with no room;
+else success.
+
+Cost:  
+One [`write`](#write) system call, whose cost the kernel decides; again per `EINTR`; none for `size` 0.
+
+[lib/std/io.cove:560](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L560)
 
 ### <a id="Fd.write_bytes"></a>`Fd::write_bytes`
 
@@ -579,7 +605,8 @@ One `read` system call, whose cost the kernel decides; again per `EINTR`; none f
 ```
 
 Writes every byte, as [`File::write_bytes`](#File.write_bytes) does: a write that takes fewer bytes is repeated with the rest, as is
-one that `EINTR` interrupts.
+one that `EINTR` interrupts. On a non-blocking descriptor, an `EAGAIN` after part of the bytes went says nothing
+of how many; [`write_some`](#Fd.write_some) gives the count.
 
 Parameters:
 
@@ -594,7 +621,167 @@ reports nothing, or success.
 Cost:  
 One [`write`](#write) system call per short write, whose cost the kernel decides; one when the kernel takes every byte.
 
-[lib/std/io.cove:553](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L553)
+[lib/std/io.cove:594](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L594)
+
+### <a id="Fd.set_nonblocking"></a>`Fd::set_nonblocking`
+
+```cove
+Error set_nonblocking(bool on) const
+```
+
+Makes the descriptor non-blocking or blocking, by its `O_NONBLOCK` status flag: on a non-blocking descriptor, a
+read, write, accept or connect that would wait fails with `EAGAIN` instead. The other status flags, such as
+`O_APPEND`, are kept.
+
+Parameters:
+
+- `on`: true to make it non-blocking, false to make it blocking.
+
+Returns:
+
+- [`Error`](error.md#Error): errno's [`Error`](error.md#Error) when `fcntl` fails, `EBADF` for `{}`; else success.
+
+Cost:  
+Two `fcntl` system calls, `F_GETFL` and `F_SETFL`, whose cost the kernel decides; one when the flag is already
+as asked.
+
+[lib/std/io.cove:630](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L630)
+
+## <a id="PollEntry"></a>`PollEntry`
+
+```cove
+struct PollEntry
+```
+
+One descriptor for [`poll`](#poll), laid out as C's `struct pollfd`, so [`poll`](#poll) passes the caller's array to the kernel as it
+is. The zero entry, `{}`, watches nothing. [`found`](#PollEntry.found) need not be cleared before a call: one that succeeds writes it.
+
+Fields:
+
+- [`Fd fd`](#PollEntry.fd): the descriptor to watch, borrowed; `{}` for none, which poll skips with [`found`](#PollEntry.found) 0
+- [`short asked`](#PollEntry.asked): the readiness to wait for: READABLE, WRITABLE and PRIORITY joined with `|`, or 0
+- [`short found`](#PollEntry.found): written by poll: the readiness asked that holds, and ERROR, HANG_UP and NOT_OPEN
+
+[lib/std/io.cove:647](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L647)
+
+### <a id="PollEntry.fd"></a>`PollEntry.fd`
+
+```cove
+Fd fd
+```
+
+the descriptor to watch, borrowed; `{}` for none, which poll skips with [`found`](#PollEntry.found) 0
+
+[lib/std/io.cove:648](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L648)
+
+### <a id="PollEntry.asked"></a>`PollEntry.asked`
+
+```cove
+short asked
+```
+
+the readiness to wait for: READABLE, WRITABLE and PRIORITY joined with `|`, or 0
+
+[lib/std/io.cove:649](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L649)
+
+### <a id="PollEntry.found"></a>`PollEntry.found`
+
+```cove
+short found
+```
+
+written by poll: the readiness asked that holds, and ERROR, HANG_UP and NOT_OPEN
+
+[lib/std/io.cove:650](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L650)
+
+## <a id="READABLE"></a>`READABLE`
+
+```cove
+READABLE = POLLIN
+```
+
+data to read, a connection to accept, or the end of the stream
+
+[lib/std/io.cove:661](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L661)
+
+## <a id="WRITABLE"></a>`WRITABLE`
+
+```cove
+WRITABLE = POLLOUT
+```
+
+a write would not wait; on a socket, a non-blocking connect has finished
+
+[lib/std/io.cove:662](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L662)
+
+## <a id="PRIORITY"></a>`PRIORITY`
+
+```cove
+PRIORITY = POLLPRI
+```
+
+urgent data, such as TCP's out-of-band byte
+
+[lib/std/io.cove:663](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L663)
+
+## <a id="ERROR"></a>`ERROR`
+
+```cove
+ERROR = POLLERR
+```
+
+found only, whether asked or not: an error is pending, such as a refused connection
+
+[lib/std/io.cove:664](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L664)
+
+## <a id="HANG_UP"></a>`HANG_UP`
+
+```cove
+HANG_UP = POLLHUP
+```
+
+found only, whether asked or not: the peer closed, or a pipe's writers are gone
+
+[lib/std/io.cove:665](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L665)
+
+## <a id="NOT_OPEN"></a>`NOT_OPEN`
+
+```cove
+NOT_OPEN = POLLNVAL
+```
+
+found only, whether asked or not: `fd` is not an open descriptor
+
+[lib/std/io.cove:666](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L666)
+
+## <a id="poll"></a>`poll`
+
+```cove
+(size_t, Error) poll(Slice<PollEntry> entries, time::Duration timeout)
+```
+
+Waits until at least one entry's descriptor is ready as asked, or has an error, a hang-up or is not open, or until
+the timeout passes, as C's `poll` does over the caller's array. It does not wait again after a signal handler ran,
+so a program with a handler that sets a flag sees the flag.
+
+Parameters:
+
+- `entries`: the caller's array, into which it writes each `found`; empty waits only for the timeout. While the
+call waits, each `fd` holds C's descriptor, one less, and `poll` restores it before it returns, on every path.
+- `timeout`: the longest wait, rounded up to whole milliseconds; zero or less returns at once; [`time::FOREVER`](time.md#FOREVER)
+waits until an entry is ready.
+
+Returns:
+
+- `size_t`: the number of entries whose `found` is not 0; 0 when the timeout passed and on failure.
+- [`Error`](error.md#Error): `EINTR` in [`error::ERRNO`](error.md#ERRNO) when a signal handler ran before any entry was ready, `EINVAL` for more entries
+than the process may open, `ENOMEM`; else success.
+
+Cost:  
+One `poll` system call, O(n) in the kernel, which waits; two passes over the entries, an add each; one more `poll`
+per 24.8 days of a longer timeout.
+
+[lib/std/io.cove:689](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L689)
 
 ## <a id="open_file"></a>`open_file`
 
@@ -619,7 +806,7 @@ Cost:
 O(n) in `path`'s bytes, for [`to_c_path`](#to_c_path)'s `memchr` and `memcpy`; then C's `fopen`, whose cost the C library and
 the kernel decide.
 
-[lib/std/io.cove:589](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L589)
+[lib/std/io.cove:729](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L729)
 
 ## <a id="temp_file"></a>`temp_file`
 
@@ -638,7 +825,7 @@ Returns:
 Cost:  
 C's `tmpfile`, whose cost the C library and the kernel decide.
 
-[lib/std/io.cove:628](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L628)
+[lib/std/io.cove:768](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L768)
 
 ## <a id="printf"></a>`printf`
 
@@ -661,11 +848,11 @@ Returns:
 Cost:  
 It calls `vprintf`, whose cost the C library and the kernel decide.
 
-[lib/std/io.cove:648](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L648)
+[lib/std/io.cove:788](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L788)
 
 ## <a id="impl-File"></a>`impl File`
 
-[lib/std/io.cove:652](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L652)
+[lib/std/io.cove:792](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L792)
 
 ### <a id="File.printf"></a>`File::printf`
 
@@ -688,7 +875,7 @@ Returns:
 Cost:  
 It calls `vfprintf`, whose cost the C library and the kernel decide.
 
-[lib/std/io.cove:667](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L667)
+[lib/std/io.cove:807](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L807)
 
 ### <a id="File.write"></a>`File::write`
 
@@ -709,7 +896,7 @@ Returns:
 Cost:  
 A compare, then C's `fwrite`, whose cost the C library and the kernel decide.
 
-[lib/std/io.cove:685](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L685)
+[lib/std/io.cove:825](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L825)
 
 ### <a id="File.write_line"></a>`File::write_line`
 
@@ -731,7 +918,7 @@ Returns:
 Cost:  
 A compare, then C's `fwrite` and `fputc`, whose cost the C library and the kernel decide.
 
-[lib/std/io.cove:703](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L703)
+[lib/std/io.cove:843](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L843)
 
 ### <a id="File.write_byte"></a>`File::write_byte`
 
@@ -752,7 +939,7 @@ Returns:
 Cost:  
 C's `fputc`, whose cost the C library and the kernel decide.
 
-[lib/std/io.cove:720](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L720)
+[lib/std/io.cove:860](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L860)
 
 ### <a id="File.write_bytes"></a>`File::write_bytes`
 
@@ -774,7 +961,7 @@ Returns:
 Cost:  
 C's `fwrite`, whose cost the C library and the kernel decide.
 
-[lib/std/io.cove:737](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L737)
+[lib/std/io.cove:877](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L877)
 
 ### <a id="File.read_byte"></a>`File::read_byte`
 
@@ -792,7 +979,7 @@ Returns:
 Cost:  
 C's `fgetc`, whose cost the C library and the kernel decide. It calls `ferror` after `EOF`.
 
-[lib/std/io.cove:751](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L751)
+[lib/std/io.cove:891](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L891)
 
 ### <a id="File.read_line"></a>`File::read_line`
 
@@ -819,7 +1006,7 @@ Cost:
 A compare, then C's `fgets`, whose cost the C library and the kernel decide. It calls `strlen` after the line,
 `ferror` after a null result; debug builds add a compare.
 
-[lib/std/io.cove:775](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L775)
+[lib/std/io.cove:915](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L915)
 
 ### <a id="File.read_line_slice"></a>`File::read_line_slice`
 
@@ -841,7 +1028,7 @@ Returns:
 Cost:  
 What [`read_line`](#File.read_line) costs.
 
-[lib/std/io.cove:800](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L800)
+[lib/std/io.cove:940](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L940)
 
 ### <a id="File.read_bytes"></a>`File::read_bytes`
 
@@ -864,7 +1051,7 @@ Returns:
 Cost:  
 C's `fread`, whose cost the C library and the kernel decide. It calls `ferror` after a short count.
 
-[lib/std/io.cove:818](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L818)
+[lib/std/io.cove:958](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L958)
 
 ### <a id="File.read_exact"></a>`File::read_exact`
 
@@ -887,7 +1074,7 @@ success.
 Cost:  
 C's `fread`, whose cost the C library and the kernel decide. It calls `ferror` after a short count.
 
-[lib/std/io.cove:838](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L838)
+[lib/std/io.cove:978](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L978)
 
 ### <a id="File.seek"></a>`File::seek`
 
@@ -909,7 +1096,7 @@ Returns:
 Cost:  
 C's `fseek`, whose cost the C library and the kernel decide.
 
-[lib/std/io.cove:859](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L859)
+[lib/std/io.cove:999](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L999)
 
 ### <a id="File.tell"></a>`File::tell`
 
@@ -927,7 +1114,7 @@ Returns:
 Cost:  
 C's `ftell`, whose cost the C library and the kernel decide.
 
-[lib/std/io.cove:873](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L873)
+[lib/std/io.cove:1013](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1013)
 
 ### <a id="File.rewind"></a>`File::rewind`
 
@@ -940,7 +1127,7 @@ Moves to the start and clears the end-of-file and error indicators, as C's `rewi
 Cost:  
 C's `rewind`, whose cost the C library and the kernel decide.
 
-[lib/std/io.cove:885](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L885)
+[lib/std/io.cove:1025](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1025)
 
 ### <a id="File.flush"></a>`File::flush`
 
@@ -957,7 +1144,7 @@ Returns:
 Cost:  
 C's `fflush`, whose cost the C library and the kernel decide.
 
-[lib/std/io.cove:898](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L898)
+[lib/std/io.cove:1038](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1038)
 
 ### <a id="File.close"></a>`File::close`
 
@@ -974,7 +1161,7 @@ Returns:
 Cost:  
 C's `fclose`, whose cost the C library and the kernel decide.
 
-[lib/std/io.cove:911](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L911)
+[lib/std/io.cove:1051](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1051)
 
 ### <a id="File.clear_error"></a>`File::clear_error`
 
@@ -988,7 +1175,7 @@ error.
 Cost:  
 C's `clearerr`, whose cost the C library decides.
 
-[lib/std/io.cove:922](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L922)
+[lib/std/io.cove:1062](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1062)
 
 ## <a id="write"></a>`write`
 
@@ -1009,7 +1196,7 @@ Returns:
 Cost:  
 What [`File::write`](#File.write) costs.
 
-[lib/std/io.cove:939](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L939)
+[lib/std/io.cove:1079](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1079)
 
 ## <a id="write_line"></a>`write_line`
 
@@ -1030,4 +1217,4 @@ Returns:
 Cost:  
 What [`File::write_line`](#File.write_line) costs.
 
-[lib/std/io.cove:955](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L955)
+[lib/std/io.cove:1095](https://github.com/jimka/covelang/blob/main/lib/std/io.cove#L1095)

@@ -11,7 +11,9 @@ the type `FileWriter`'s `writer()` returns, its `Str` as `io::Str`, the type `re
 names below as `io::name`: it imports
 `std::libc::io { FILE, stdin, stdout, stderr, EOF, size_t, fileno, flockfile, funlockfile }` (the last three for
 `FileWriter`'s drains), `std::error { Error }`, `std::string { Str, Writer, WriterFunctions }`, `std::slice { Slice }`
-and, for `FileWriter`'s drains, `std::posix::unistd`, passing on none of its names, and passes nine on
+and, for `FileWriter`'s drains, `std::posix::unistd`, passing on none of its names; for [`poll`](#readiness-poll) and
+`set_nonblocking`, it also imports `std::posix::fcntl`, `std::posix::poll` (as `cpoll`), `std::libc::stdint`,
+`std::libc::stddef` and `std::time`, which pass on nothing either. It passes nine on
 with `export { FILE, stdin, stdout, stderr, EOF, size_t, Error, Writer, Str };` (spec 2.2). The rest of `stdio.h`
 stays in `std::libc::io` and `std::libc`.
 
@@ -220,18 +222,66 @@ for none, for a C call that takes one. [`fs::open`](fs.md#descriptors) and `fs::
 
 The code that opened a descriptor, or received one as a result, owns it and closes it once with `close()`, whose
 `Error` it must use; the descriptor is closed either way, as on Linux. A function that takes an `Fd` borrows it. Its
-three methods for bytes keep the rules of `File`'s methods of the same names, and `read_some`, which `File` lacks, has
-a name of its own:
+four methods for bytes keep the rules of `File`'s methods of the same names, and `read_some` and `write_some`, which
+`File` lacks, have names of their own:
 
 | Method | What it does |
 | --- | --- |
 | `fd.read_bytes(buffer, size)` | reads until `size` bytes or the end, and returns the count and an `Error` only for a read error: end of file is not one |
 | `fd.read_some(buffer, size)` | one `read`, which may return fewer bytes than asked before the end, as a pipe or a socket gives what has arrived; 0 at end of file, which is not an error |
+| `fd.write_some(data, size)` | one `write`, which may take fewer bytes than `size` on a pipe, socket or terminal with less room; returns the count it took, which must be used, and an `Error` |
 | `fd.write_bytes(data, size)` | writes every byte or fails; its result may be dropped, as `File`'s writes' may |
 
 `read_bytes` and `write_bytes` repeat a call that returns fewer bytes than asked, and one that a signal interrupts
 (`EINTR`), so a write to a regular file takes one system call, and a read one too when the file holds `size` bytes
-more, else a second that finds the end. `read_some` repeats only a call that a signal interrupts.
+more, else a second that finds the end. `read_some` and `write_some` repeat only a call that a signal interrupts.
+
+`fd.set_nonblocking(true)` makes the descriptor non-blocking: a read, write, accept or connect that would wait fails
+with `EAGAIN` instead, which [`poll`](#readiness-poll) waits out. `false` makes it blocking again. It keeps the other
+status flags, such as `O_APPEND`, at the cost of two `fcntl` calls, `F_GETFL` and `F_SETFL`, or one when the flag is
+already as asked. On a non-blocking descriptor, a `write_bytes` that wrote part of its bytes and then meets `EAGAIN`
+says nothing of how many went, so a non-blocking writer uses `write_some` and keeps the rest for later.
+
+## Readiness: poll
+
+`io::poll(entries, timeout)` waits until at least one descriptor of an array is ready, as C's `poll` does, and returns
+the number of entries that found something, then an `Error`. The array is the caller's, so `poll` allocates nothing:
+each `io::PollEntry` holds `fd`, an `io::Fd` it borrows, `asked`, the readiness to wait for, and `found`, which `poll`
+writes. An entry is laid out as C's `struct pollfd`, and `poll` passes the array to the kernel as it is, changing each
+`fd` to C's descriptor for the call and back after it. The zero entry, `{}`, watches nothing: `poll` skips it, with
+`found` 0.
+
+`asked` and `found` hold these constants, joined with `|`:
+
+| Constant | C's flag | In `asked` | In `found` |
+| --- | --- | --- | --- |
+| `io::READABLE` | `POLLIN` | yes | data to read, a connection to accept, or the end of the stream |
+| `io::WRITABLE` | `POLLOUT` | yes | a write would not wait; a non-blocking connect has finished |
+| `io::PRIORITY` | `POLLPRI` | yes | urgent data, such as TCP's out-of-band byte |
+| `io::ERROR` | `POLLERR` | no, always found | an error is pending, such as a refused connection |
+| `io::HANG_UP` | `POLLHUP` | no, always found | the peer closed, or a pipe's writers are gone |
+| `io::NOT_OPEN` | `POLLNVAL` | no, always found | `fd` is not an open descriptor |
+
+The timeout is a [`time::Duration`](time.md#durations), rounded up to whole milliseconds, so the wait is never shorter
+than asked. Zero or less returns at once, as a deadline that has passed should; `time::FOREVER` waits until an entry is
+ready. A timeout longer than C's `poll` takes, 24.8 days, waits again for the rest.
+
+When a signal handler runs during the wait, `poll` returns 0 and `EINTR`, and does not wait again, so a program whose
+handler sets a flag sees the flag at once; such a program polls in a loop and checks the flag each time. A signal
+without a handler never makes `poll` return `EINTR`.
+
+```cove
+import std::io;
+import std::time;
+
+// Waits up to a second for either of two pipes' read ends; true when one has bytes or was closed.
+bool either_ready(io::Fd a, io::Fd b) {
+    io::PollEntry entries[2] = { { .fd = a, .asked = io::READABLE }, { .fd = b, .asked = io::READABLE } };
+    io::size_t n, io::Error e = io::poll(entries, time::SECOND);
+
+    return !e.failed() && n != 0;
+}
+```
 
 ## Paths
 
