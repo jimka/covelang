@@ -25,6 +25,9 @@ use std::sync::atomic::{compiler_fence, Ordering};
 use bit_set::BitSet;
 use bumpalo::Bump;
 use foldhash::fast::FixedState;
+use rand::rngs::SmallRng;
+use rand::seq::SliceRandom;
+use rand::{Rng, RngExt, SeedableRng};
 use glam::{Affine3A, DAffine3, DMat3, DMat4, DQuat, DVec3, DVec4, Mat3, Mat3A, Mat4, Quat, Vec3, Vec3A, Vec4};
 
 /// The room for a formatting loop's last text: fmt::BUFFER_SIZE, as foreign.h's `out`.
@@ -35,6 +38,12 @@ const FILE_LINES: usize = 1000;
 
 /// The entries an ordered map's range work reads from each key it starts at: foreign.h's ORDERED_RANGE.
 const ORDERED_RANGE: usize = 16;
+
+/// The seed every random work's generator starts from, once per call: foreign.h's RANDOM_SEED.
+const RANDOM_SEED: u64 = 42;
+
+/// The bound of the random below work: foreign.h's RANDOM_BOUND.
+const RANDOM_BOUND: u64 = 1000;
 
 /// foreign.h's HeapRecord: a heap work's record of 32 bytes, ordered by key alone, the least on top.
 #[repr(C)]
@@ -116,6 +125,10 @@ pub struct Inputs {
     math_count: usize,
     math_out: *mut f32,
     math_out_d: *mut f64,
+    random_words: *mut u64,
+    random_fractions: *mut f64,
+    random_ints: *mut i32,
+    random_count: usize,
     byte_count: usize,
     text: *const u8,
     text_len: usize,
@@ -1548,6 +1561,92 @@ pub unsafe extern "C" fn rust_command_status(inp: *mut Inputs, n: usize) {
     }
 
     inp.result = succeeded;
+}
+
+/// SmallRng's next_u64 into random_words, n times, from a generator seeded once per call; the last word.
+#[no_mangle]
+pub unsafe extern "C" fn rust_random_bits(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let words = slice::from_raw_parts_mut(inp.random_words, inp.random_count);
+    let mut rng = SmallRng::seed_from_u64(RANDOM_SEED);
+
+    for _ in 0..n {
+        for w in words.iter_mut() {
+            *w = rng.next_u64();
+        }
+
+        keep(words.as_ptr());
+    }
+
+    inp.result = words[words.len() - 1];
+}
+
+/// random_range below RANDOM_BOUND into random_words, n times, as rust_random_bits.
+#[no_mangle]
+pub unsafe extern "C" fn rust_random_below(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let words = slice::from_raw_parts_mut(inp.random_words, inp.random_count);
+    let mut rng = SmallRng::seed_from_u64(RANDOM_SEED);
+
+    for _ in 0..n {
+        for w in words.iter_mut() {
+            *w = rng.random_range(0..RANDOM_BOUND);
+        }
+
+        keep(words.as_ptr());
+    }
+
+    inp.result = words[words.len() - 1];
+}
+
+/// random::<f64> into random_fractions, n times, as rust_random_bits; the last fraction's bits.
+#[no_mangle]
+pub unsafe extern "C" fn rust_random_fraction(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let fractions = slice::from_raw_parts_mut(inp.random_fractions, inp.random_count);
+    let mut rng = SmallRng::seed_from_u64(RANDOM_SEED);
+
+    for _ in 0..n {
+        for f in fractions.iter_mut() {
+            *f = rng.random::<f64>();
+        }
+
+        keep(fractions.as_ptr());
+    }
+
+    inp.result = fractions[fractions.len() - 1].to_bits();
+}
+
+/// shuffle of a copy of ints' first random_count into random_ints, n times, as rust_random_bits; the last int.
+#[no_mangle]
+pub unsafe extern "C" fn rust_random_shuffle(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let source = slice::from_raw_parts(inp.ints, inp.random_count);
+    let ints = slice::from_raw_parts_mut(inp.random_ints, inp.random_count);
+    let mut rng = SmallRng::seed_from_u64(RANDOM_SEED);
+
+    for _ in 0..n {
+        ints.copy_from_slice(source);
+        ints.shuffle(&mut rng);
+        keep(ints.as_ptr());
+    }
+
+    inp.result = ints[ints.len() - 1] as u64;
+}
+
+/// fill_bytes of random_words' random_count * 8 bytes, n times, as rust_random_bits; the last word.
+#[no_mangle]
+pub unsafe extern "C" fn rust_random_fill(inp: *mut Inputs, n: usize) {
+    let inp = &mut *inp;
+    let bytes = slice::from_raw_parts_mut(inp.random_words as *mut u8, inp.random_count * 8);
+    let mut rng = SmallRng::seed_from_u64(RANDOM_SEED);
+
+    for _ in 0..n {
+        rng.fill_bytes(bytes);
+        keep(bytes.as_ptr());
+    }
+
+    inp.result = *inp.random_words.add(inp.random_count - 1);
 }
 
 /// Runs n iterations of pass, one over every input, keeping the math works' inputs and outputs in each; the answer is

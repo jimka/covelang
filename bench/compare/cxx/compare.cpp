@@ -22,6 +22,7 @@
 #include <map>
 #include <memory_resource>
 #include <queue>
+#include <random>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -1234,6 +1235,72 @@ extern "C" void cxx_fork_execv(Inputs *in, size_t n) {
     }
 
     in->result = succeeded;
+}
+
+/** mt19937_64's words into random_words, n times, from a generator seeded once per call; the last word. */
+extern "C" void cxx_random_bits(Inputs *in, size_t n) {
+    std::mt19937_64 g(RANDOM_SEED);
+    uint64_t *out = in->random_words;    // the slice, read once, as Rust's and Zig's loops take it
+    size_t count = in->random_count;
+
+    for (size_t i = 0; i < n; i++) {
+        for (size_t k = 0; k < count; k++) {
+            out[k] = g();
+        }
+
+        keep(out);
+    }
+
+    in->result = in->random_words[in->random_count - 1];
+}
+
+/** uniform_int_distribution's values below RANDOM_BOUND into random_words, n times, as cxx_random_bits. */
+extern "C" void cxx_random_below(Inputs *in, size_t n) {
+    std::mt19937_64 g(RANDOM_SEED);
+    std::uniform_int_distribution<uint64_t> below(0, RANDOM_BOUND - 1);
+    uint64_t *out = in->random_words;
+    size_t count = in->random_count;
+
+    for (size_t i = 0; i < n; i++) {
+        for (size_t k = 0; k < count; k++) {
+            out[k] = below(g);
+        }
+
+        keep(out);
+    }
+
+    in->result = in->random_words[in->random_count - 1];
+}
+
+/** uniform_real_distribution's doubles in [0, 1) into random_fractions, n times, as cxx_random_bits; the last's bits. */
+extern "C" void cxx_random_fraction(Inputs *in, size_t n) {
+    std::mt19937_64 g(RANDOM_SEED);
+    std::uniform_real_distribution<double> fraction(0.0, 1.0);
+    double *out = in->random_fractions;
+    size_t count = in->random_count;
+
+    for (size_t i = 0; i < n; i++) {
+        for (size_t k = 0; k < count; k++) {
+            out[k] = fraction(g);
+        }
+
+        keep(out);
+    }
+
+    std::memcpy(&in->result, &in->random_fractions[in->random_count - 1], sizeof(double));
+}
+
+/** std::shuffle of a copy of ints' first random_count into random_ints, n times, as cxx_random_bits; the last int. */
+extern "C" void cxx_random_shuffle(Inputs *in, size_t n) {
+    std::mt19937_64 g(RANDOM_SEED);
+
+    for (size_t i = 0; i < n; i++) {
+        std::copy(in->ints, in->ints + in->random_count, in->random_ints);
+        std::shuffle(in->random_ints, in->random_ints + in->random_count, g);
+        keep(in->random_ints);
+    }
+
+    in->result = (uint64_t)in->random_ints[in->random_count - 1];
 }
 
 /** The size of Inputs, which must be the Cove side's. */
