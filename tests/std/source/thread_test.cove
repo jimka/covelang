@@ -10,6 +10,7 @@ import std::thread;
 import std::test;
 import std::time;
 import std::types;
+import std::libc::errno;
 
 /** The steps each of four threads takes in the counter tests. */
 enum : int {
@@ -453,3 +454,132 @@ struct Node {
     condition.destroy();
     lock.destroy();
 }
+
+[[test]] void a_zero_value_mutex_and_condition_work_without_init() {
+    thread::Mutex lock = {};
+    thread::Condition condition = {};
+
+    test::check(lock.try_lock());
+    test::check(!lock.try_lock());
+    lock.unlock();
+    lock.lock();
+    condition.signal();
+    condition.broadcast();
+    errno = EBADF;    // a wait gives the caller's errno back, as pthreads' does
+    test::check(!condition.wait_for(&lock, 0));
+    test::equal<int>(errno, EBADF);
+    lock.unlock();
+    condition.destroy();
+    lock.destroy();
+}
+
+static constexpr int ROUNDS = 1000;    // the rounds each of the two threads takes in the turn test
+
+/** A turn that two threads hand back and forth, under a lock, waking each other through a condition. */
+struct Turns {
+    thread::Mutex lock;           // guards `turn`
+    thread::Condition changed;    // signalled after each change of `turn`
+    int turn;                     // 0 or 1: the thread whose turn it is
+}
+
+/** Takes its turn `ROUNDS` times, each time waiting for it, then handing it to the other thread. */
+struct TurnTaker {
+    Turns *turns;    // shared with the other taker
+    int me;          // 0 or 1
+}
+
+impl thread::Task for TurnTaker {
+    void run() {
+        for (int i = 0; i < ROUNDS; i++) {
+            self.turns.lock.lock();
+
+            while (self.turns.turn != self.me) {
+                self.turns.changed.wait(&self.turns.lock);
+            }
+
+            self.turns.turn = 1 - self.me;
+            self.turns.changed.signal();
+            self.turns.lock.unlock();
+        }
+    }
+}
+
+[[test]] void a_turn_handed_back_and_forth_wakes_each_waiter() {
+    Turns turns = {};
+    TurnTaker zero = { &turns, 0 };
+    TurnTaker one = { &turns, 1 };
+
+    thread::Thread first, thread::Error e = thread::spawn(&zero);
+    test::check(!e.failed());
+    thread::Thread second = {};
+    second, e = thread::spawn(&one);
+    test::check(!e.failed());
+    first.join();
+    second.join();
+    test::equal<int>(turns.turn, 0);    // a lost wake-up hangs instead, which cove's time limit fails
+}
+
+[[test]] void destroy_waits_for_a_woken_waiter_to_leave() {
+    Gate gate = {};
+    Waiter waiter = { &gate, false };
+
+    thread::Thread t, thread::Error e = thread::spawn(&waiter);
+    test::check(!e.failed());
+
+    while (thread::load(&gate.opened._waiters, thread::RELAXED) == 0) {
+        time::sleep(time::MILLISECOND);
+    }
+
+    gate.lock.lock();
+    gate.open = true;
+    gate.opened.broadcast();
+    gate.opened.destroy();    // the woken waiter may not have left yet; destroy waits until it has
+    test::equal<uint32_t>(thread::load(&gate.opened._waiters, thread::RELAXED), 0);
+    gate.lock.unlock();
+    t.join();
+    test::check(waiter.woke);
+}
+
+// The tests below read the futex mutex's state, or its asserts. A build with ThreadSanitizer has glibc's mutex in its
+// place, whose misuse TSan itself reports, so they are not in that build.
+#if !__has_feature(thread_sanitizer)
+[[test]] void a_contended_lock_takes_the_mutex_after_the_unlock() {
+    Counter counter = {};
+    LockedAdder adder = { &counter };
+
+    counter.lock.lock();
+    thread::Thread t, thread::Error e = thread::spawn(&adder);
+    test::check(!e.failed());
+
+    // CONTENDED once the adder is in the slow path, which sleeps until the unlock wakes it.
+    while (thread::load(&counter.lock._state, thread::RELAXED) != thread::CONTENDED) {
+        time::sleep(time::MILLISECOND);
+    }
+
+    counter.lock.unlock();
+    t.join();
+    test::equal<long>(counter.count, STEPS);
+    test::equal<uint32_t>(thread::load(&counter.lock._state, thread::RELAXED), thread::UNLOCKED);
+}
+
+[[test]] void unlocking_an_unlocked_mutex_asserts() {
+    if (!test::debug_checks()) {
+        test::skip("built without asserts");
+    }
+
+    thread::Mutex lock = {};
+    test::expect_abort("previous != UNLOCKED");
+    lock.unlock();
+}
+
+[[test]] void destroying_a_locked_mutex_asserts() {
+    if (!test::debug_checks()) {
+        test::skip("built without asserts");
+    }
+
+    thread::Mutex lock = {};
+    lock.lock();
+    test::expect_abort("load(&self._state, RELAXED) == UNLOCKED");
+    lock.destroy();
+}
+#endif

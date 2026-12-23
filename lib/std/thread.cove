@@ -26,17 +26,21 @@
  * See: [the std::thread guide](https://covelang.org/std/thread/), [std::thread](https://covelang.org/api/std/thread/).
  */
 
-// A facade over POSIX's pthread.h and C's stdatomic.h, whose names std::thread::raw passes on. A pthread_ function
-// returns 0 or its error number and leaves errno alone, so setup failures are built from the returned number; the
-// calls that fail only when the caller breaks their contract are checked by assert, in debug builds only.
+// Threads are POSIX's pthread.h, whose names std::thread::raw passes on with C's stdatomic.h. Mutex and Condition are
+// futex words of std's own, waiting and waking through Linux's futex system call, which glibc does not wrap. A
+// pthread_ function returns 0 or its error number, so spawn's failure is built from it; the calls that fail only on a
+// broken contract are checked by assert, in debug builds only.
 import std::error { Error };
 import std::ops;
 import std::time;    // Instant and Duration, for wait_for
 import std::libc::assert;
-import std::libc::errno;            // EBUSY and ETIMEDOUT
-import std::libc::stdint;           // int64_t and INT64_MAX
-import std::libc::time as ctime;    // struct timespec; `as`, since std::time binds `time`
-import std::thread::raw;            // pthread.h and stdatomic.h
+import std::libc::errno;                  // EAGAIN, EINTR and ETIMEDOUT, the futex call's answers; EBUSY under TSan
+import std::libc::stdint;                 // uint32_t, int32_t, INT32_MAX, int64_t and INT64_MAX
+import std::libc::time as ctime;          // struct timespec; `as`, since std::time binds `time`
+import std::posix::unistd { syscall };    // the futex system call, which glibc does not wrap
+import c "sys/syscall.h";                 // SYS_futex
+import c "linux/futex.h";                 // FUTEX_WAIT_BITSET_PRIVATE, FUTEX_WAKE_PRIVATE and FUTEX_BITSET_MATCH_ANY
+import std::thread::raw;                  // pthread.h, for threads and sched_yield, and stdatomic.h
 
 // Importers get thread::Error with its methods, the type spawn and init return.
 export { Error };
@@ -155,54 +159,149 @@ impl Thread {
     }
 }
 
+// The futex words of Mutex and Condition, and the two system calls on them.
+
+static constexpr uint32_t UNLOCKED = 0;     // no thread holds the mutex
+static constexpr uint32_t LOCKED = 1;       // a thread holds it, and none sleeps on it
+static constexpr uint32_t CONTENDED = 2;    // a thread holds it, and threads may sleep on it
+
 /**
- * A lock that one thread holds at a time. The zero value, `{}`, is not ready: call `init` once before any thread uses
- * it, and `destroy` once no thread does. Never copy or move it after `init`, as C leaves a copy undefined. A thread
- * that locks it again while holding it deadlocks, and only the thread that locked it unlocks it.
+ * Sleeps on a futex word while it holds `expected`, until a wake, the deadline or a signal. Named with `_`, as only
+ * std::thread's own methods, and their copies in other modules, call it.
+ *
+ * Parameters:
+ * - `word`: the futex word, in this process's memory.
+ * - `expected`: the value the word must hold for the call to sleep.
+ * - `deadline`: an absolute time on `CLOCK_MONOTONIC`, or null for none.
+ *
+ * Returns:
+ * - `bool`: false once the deadline has passed; true on a wake, a word that differs from `expected`, or a signal.
+ *
+ * Cost:
+ * One `futex` system call: a sleep in the kernel until a wake, the deadline or a signal, or an immediate return when
+ * `*word` differs from `expected`.
+ */
+bool _futex_wait(atomic uint32_t *word, uint32_t expected, const struct timespec *deadline) {
+    int saved_errno = errno;    // given back, as pthreads' lock and wait leave the caller's errno alone
+
+    long result = syscall(SYS_futex, word, FUTEX_WAIT_BITSET_PRIVATE, expected, deadline, nullptr,
+                          FUTEX_BITSET_MATCH_ANY);
+
+    assert(result == 0 || errno == EAGAIN || errno == EINTR || errno == ETIMEDOUT);    // else a misuse; debug only
+    bool woken = result == 0 || errno != ETIMEDOUT;
+    errno = saved_errno;
+
+    return woken;
+}
+
+/**
+ * Wakes threads that sleep on a futex word. Named with `_`, as only std::thread's own methods, and their copies in
+ * other modules, call it.
+ *
+ * Parameters:
+ * - `word`: the futex word, in this process's memory.
+ * - `count`: at most this many threads wake: 1, or `INT32_MAX` for every one.
+ *
+ * Cost:
+ * One `futex` system call, which wakes up to `count` threads; the kernel decides.
+ */
+[[gnu::noinline]] void _futex_wake(atomic uint32_t *word, int32_t count) {
+    [[maybe_unused]] long result = syscall(SYS_futex, word, FUTEX_WAKE_PRIVATE, count);
+
+    assert(result >= 0);    // fails only for a bad word; debug builds only
+}
+
+/**
+ * A lock that one thread holds at a time, in 4 bytes. The zero value, `{}`, is unlocked and ready, and `init` makes a
+ * mutex unlocked again. Never copy or move it while a thread uses it. A thread that locks it again while holding it
+ * deadlocks. Only the thread that locked it unlocks it, which debug builds check only for an unlock of an unlocked
+ * mutex. It works within one process: in memory shared with another process, a sleeper is never woken. A build with
+ * ThreadSanitizer (`-fsanitize=thread`) gets glibc's `pthread_mutex_t` in its place, which TSan follows and reports
+ * misuse of, an unlock by another thread and a lock-order inversion included.
  */
 struct Mutex {
-    pthread_mutex_t _mutex;    // the C mutex; ready only after init()
+#if __has_feature(thread_sanitizer)
+    pthread_mutex_t _mutex;    // glibc's mutex, under ThreadSanitizer; its zero value is PTHREAD_MUTEX_INITIALIZER
+#else
+    atomic uint32_t _state;    // UNLOCKED, LOCKED or CONTENDED: the futex word threads sleep on
+#endif
 }
 
 impl Mutex {
     /**
-     * Makes the mutex ready and unlocked, where it lies.
+     * Makes the mutex unlocked and ready, where it lies, as its zero value is.
      *
      * Returns:
-     * - `Error`: `{}` on success, which glibc always gives; else the error number another C library returns, in
-     *   `ERRNO`, such as `EAGAIN` or `ENOMEM`.
+     * - `Error`: `{}`, always: the mutex needs nothing from the system.
      *
      * Cost:
-     * One `pthread_mutex_init` with default attributes: a few stores, no system call.
+     * One store.
      */
-    Error init() {
-        return error::from_code(pthread_mutex_init(&self._mutex, nullptr));
+    inline Error init() {
+        *self = (Mutex){};
+
+        return (Error){};
     }
 
     /**
-     * Ends the mutex, which must be unlocked; `init` makes it ready again.
+     * Ends the mutex, which must be unlocked; the zero value or `init` makes it ready again.
      *
      * Cost:
-     * One `pthread_mutex_destroy`: a few instructions.
+     * Nothing in a release build; a load and a compare in a debug build.
      */
-    void destroy() {
+    inline void destroy() {
+#if __has_feature(thread_sanitizer)
         [[maybe_unused]] int result = pthread_mutex_destroy(&self._mutex);
 
         assert(result == 0);    // fails only for a locked mutex; debug builds only
+#else
+        assert(load(&self._state, RELAXED) == UNLOCKED);    // a destroy of a held mutex; debug builds only
+#endif
     }
 
     /**
      * Waits until the mutex is free, then takes it.
      *
      * Cost:
-     * One `pthread_mutex_lock`, a call into the C library: one atomic compare-and-swap when the lock is free, a futex
-     * system call while another thread holds it.
+     * One atomic compare-and-swap, inlined, when the mutex is free; else an out-of-line call that tries again with an
+     * atomic exchange, sleeping in a `futex` wait system call between tries, until the holder unlocks.
      */
     inline void lock() {
+#if __has_feature(thread_sanitizer)
         [[maybe_unused]] int result = pthread_mutex_lock(&self._mutex);
 
-        assert(result == 0);    // fails only for a mutex that init did not make ready; debug builds only
+        assert(result == 0);    // glibc's default mutex returns 0 on every correct use; debug builds only
+#else
+        uint32_t found, bool taken = compare_exchange(&self._state, UNLOCKED, LOCKED, ACQUIRE);
+
+        if (__builtin_expect(!taken, 0)) {
+            self._lock_contended(found);
+        }
+
+#endif
     }
+
+#if !__has_feature(thread_sanitizer)
+    /**
+     * `lock`'s slow path, out of line: marks the mutex contended and sleeps on it until it is free. Named with `_`, as
+     * only `lock` calls it.
+     *
+     * Parameters:
+     * - `found`: the state `lock`'s compare-and-swap found.
+     *
+     * Cost:
+     * An atomic exchange per try, and a `futex` wait system call between tries, until the holder unlocks.
+     */
+    [[gnu::noinline]] void _lock_contended(uint32_t found) {
+        if (found == CONTENDED) {
+            (void)_futex_wait(&self._state, CONTENDED, nullptr);    // woken, or the state changed: the loop tries
+        }
+
+        while (exchange(&self._state, CONTENDED, ACQUIRE) != UNLOCKED) {
+            (void)_futex_wait(&self._state, CONTENDED, nullptr);    // as above
+        }
+    }
+#endif
 
     /**
      * Takes the mutex if it is free, without waiting.
@@ -211,76 +310,112 @@ impl Mutex {
      * - `bool`: true when this thread took it, false when it is held, by another thread or by this one.
      *
      * Cost:
-     * One `pthread_mutex_trylock`: one atomic compare-and-swap.
+     * One atomic compare-and-swap.
      */
     inline bool try_lock() {
+#if __has_feature(thread_sanitizer)
         int result = pthread_mutex_trylock(&self._mutex);
 
         assert(result == 0 || result == EBUSY);    // anything else is a misuse; debug builds only
 
         return result == 0;
+#else
+        uint32_t _, bool taken = compare_exchange(&self._state, UNLOCKED, LOCKED, ACQUIRE);
+
+        return taken;
+#endif
     }
 
     /**
      * Releases the mutex, which this thread holds.
      *
      * Cost:
-     * One `pthread_mutex_unlock`: one atomic exchange, and a futex wake system call when a thread waits.
+     * One atomic exchange, inlined, and a `futex` wake system call when a thread may sleep on the mutex.
      */
     inline void unlock() {
+#if __has_feature(thread_sanitizer)
         [[maybe_unused]] int result = pthread_mutex_unlock(&self._mutex);
 
-        assert(result == 0);    // fails only for a mutex that init did not make ready; debug builds only
+        assert(result == 0);    // glibc's default mutex returns 0 on every correct use; debug builds only
+#else
+        uint32_t previous = exchange(&self._state, UNLOCKED, RELEASE);
+
+        assert(previous != UNLOCKED);    // an unlock of an unlocked mutex; debug builds only
+
+        if (previous == CONTENDED) {
+            _futex_wake(&self._state, 1);
+        }
+
+#endif
     }
 }
 
 /**
  * A condition variable: threads wait on it, holding a `Mutex`, until another thread signals it. A wait may end without
- * a signal, so a waiter tests its own condition in a loop. Its timed waits read the monotonic clock. The zero value,
- * `{}`, is not ready: call `init` once before any thread uses it, and `destroy` once no thread waits on it. Never copy
- * or move it after `init`.
+ * a signal, so a waiter tests its own condition in a loop. Its timed waits read the monotonic clock. It is 8 bytes. The
+ * zero value, `{}`, is ready, and `init` makes a condition idle again. Never copy or move it while a thread uses it.
+ * Call `destroy` once no thread sleeps on it, and before its memory is freed, reused or goes out of scope.
  */
 struct Condition {
-    pthread_cond_t _cond;    // the C condition variable, on CLOCK_MONOTONIC; ready only after init()
+    atomic uint32_t _sequence;    // the futex word: 1 added by every signal and broadcast
+    atomic uint32_t _waiters;     // the threads inside wait and wait_for
 }
 
 impl Condition {
     /**
-     * Makes the condition ready, where it lies, with its timed waits on the monotonic clock.
+     * Makes the condition idle and ready, where it lies, as its zero value is.
      *
      * Returns:
-     * - `Error`: `{}` on success, which glibc always gives; else the error number another C library returns, in
-     *   `ERRNO`, such as `EAGAIN` or `ENOMEM`.
+     * - `Error`: `{}`, always: the condition needs nothing from the system.
      *
      * Cost:
-     * One `pthread_condattr_init`, `pthread_condattr_setclock`, `pthread_cond_init` and `pthread_condattr_destroy`
-     * each: a few stores, no system call.
+     * Two stores.
      */
-    Error init() {
-        pthread_condattr_t attr = {};
-        int result = pthread_condattr_init(&attr);
+    inline Error init() {
+        *self = (Condition){};
 
-        if (result != 0) {
-            return error::from_code(result);
-        }
-
-        defer (void)pthread_condattr_destroy(&attr);    // cannot fail on an initialized attribute object
-        result = pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
-        result = result != 0 ? result : pthread_cond_init(&self._cond, &attr);
-
-        return error::from_code(result);
+        return (Error){};
     }
 
     /**
-     * Ends the condition, which no thread waits on; `init` makes it ready again.
+     * Ends the condition, which no thread sleeps on: it waits until each thread that a signal or broadcast woke has
+     * left it, as glibc's `pthread_cond_destroy` does, so call it before the condition's memory is freed or reused. The
+     * zero value or `init` makes it ready again.
      *
      * Cost:
-     * One `pthread_cond_destroy`: a few instructions.
+     * An atomic load when every woken thread has left; else a `sched_yield` system call per try until each has.
      */
-    void destroy() {
-        [[maybe_unused]] int result = pthread_cond_destroy(&self._cond);
+    inline void destroy() {
+        while (load(&self._waiters, ACQUIRE) != 0) {
+            (void)sched_yield();    // cannot fail on Linux
+        }
+    }
 
-        assert(result == 0);    // fails only while a thread waits; debug builds only
+    /**
+     * The body of `wait` and `wait_for`: releases `mutex`, sleeps until a signal or the deadline, and takes `mutex`
+     * again. Named with `_`, as only they call it.
+     *
+     * Parameters:
+     * - `mutex`: locked by this thread; the call returns with it locked again.
+     * - `deadline`: an absolute time on `CLOCK_MONOTONIC`, or null for none.
+     *
+     * Returns:
+     * - `bool`: false once the deadline has passed; true when woken, by a signal, a broadcast, or spuriously.
+     *
+     * Cost:
+     * Two atomic adds, the unlock and lock of `mutex`, and a `futex` wait system call, which returns at once when a
+     * signal came after the read of `_sequence`.
+     */
+    bool _wait(Mutex *mutex, const struct timespec *deadline) {
+        uint32_t seen = load(&self._sequence, RELAXED);
+
+        (void)fetch_add(&self._waiters, 1, RELAXED);    // the count before is not needed
+        mutex.unlock();
+        bool woken = _futex_wait(&self._sequence, seen, deadline);
+        (void)fetch_sub(&self._waiters, 1, RELEASE);    // its last touch of the condition, which destroy waits for
+        mutex.lock();
+
+        return woken;
     }
 
     /**
@@ -291,12 +426,11 @@ impl Condition {
      * - `mutex`: locked by this thread; the call returns with it locked again.
      *
      * Cost:
-     * One `pthread_cond_wait`: a futex wait, with the unlock and lock of `mutex`; the C library and the kernel decide.
+     * Two atomic adds, the unlock and lock of `mutex`, and a `futex` wait system call, which returns at once when a
+     * signal came after the wait began.
      */
     inline void wait(Mutex *mutex) {
-        [[maybe_unused]] int result = pthread_cond_wait(&self._cond, &mutex._mutex);
-
-        assert(result == 0);    // glibc always returns 0; debug builds only
+        (void)self._wait(mutex, nullptr);    // a wait may end early anyway, so the result tells the caller nothing
     }
 
     /**
@@ -312,42 +446,42 @@ impl Condition {
      * - `bool`: true when woken before the timeout, by a signal or spuriously; false once the timeout has passed.
      *
      * Cost:
-     * A `clock_gettime`, usually answered in user space, then one `pthread_cond_timedwait`: as `wait`, the futex wait
-     * ending at the deadline; the C library and the kernel decide.
+     * A `clock_gettime`, usually answered in user space, then as `wait`, with the `futex` wait ending at the deadline.
      */
     bool wait_for(Mutex *mutex, time::Duration timeout) {
         int64_t now = time::Instant::now().since((time::Instant){});
         int64_t deadline = timeout <= 0 ? now : timeout > INT64_MAX - now ? INT64_MAX : now + timeout;
         struct timespec at = { deadline / time::SECOND, deadline % time::SECOND };
-        int result = pthread_cond_timedwait(&self._cond, &mutex._mutex, &at);
 
-        assert(result == 0 || result == ETIMEDOUT);    // anything else is a misuse; debug builds only
-
-        return result == 0;
+        return self._wait(mutex, &at);
     }
 
     /**
      * Wakes one thread waiting on the condition, if any waits.
      *
      * Cost:
-     * One `pthread_cond_signal`: an atomic operation, and a futex wake system call when a thread waits.
+     * An atomic add and a load, inlined; a `futex` wake system call only when a thread waits.
      */
     inline void signal() {
-        [[maybe_unused]] int result = pthread_cond_signal(&self._cond);
+        (void)fetch_add(&self._sequence, 1, RELAXED);    // a waiter compares its own copy, not this result
 
-        assert(result == 0);    // glibc always returns 0; debug builds only
+        if (load(&self._waiters, RELAXED) != 0) {
+            _futex_wake(&self._sequence, 1);
+        }
     }
 
     /**
      * Wakes every thread waiting on the condition.
      *
      * Cost:
-     * One `pthread_cond_broadcast`: an atomic operation, and a futex wake system call when a thread waits.
+     * An atomic add and a load, inlined; a `futex` wake system call only when a thread waits.
      */
     inline void broadcast() {
-        [[maybe_unused]] int result = pthread_cond_broadcast(&self._cond);
+        (void)fetch_add(&self._sequence, 1, RELAXED);    // as in signal
 
-        assert(result == 0);    // glibc always returns 0; debug builds only
+        if (load(&self._waiters, RELAXED) != 0) {
+            _futex_wake(&self._sequence, INT32_MAX);
+        }
     }
 }
 

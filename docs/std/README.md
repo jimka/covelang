@@ -29,7 +29,7 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
 - [`std::random`](random.md), random numbers: `Rng`, a seedable xoshiro256++ generator with unbiased bounded
   integers, fractions, bytes and shuffles, and `fill_entropy`, the operating system's random bytes.
 - [`std::thread`](thread.md), threads, mutexes, condition variables and atomic operations with explicit memory orders,
-  over POSIX's `pthread.h` and C's `stdatomic.h`.
+  over POSIX's `pthread.h`, Linux's `futex` and C's `stdatomic.h`.
 - [`std::ops`](ops.md), the operator traits `Eq`, `Ord`, `Add`, `Sub`, `Mul` and `Div` for bounds and structs.
 - [`std::string`](string.md), byte strings: the view `Str`, the owning, null-terminated `String`, `Builder`, text
   built by appending that keeps its first failure, and `Writer`, the interface bytes are written through.

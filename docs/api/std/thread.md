@@ -61,7 +61,7 @@ impl thread::Task for Squarer {
 }
 ```
 
-[lib/std/thread.cove:64](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L64)
+[lib/std/thread.cove:68](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L68)
 
 ### <a id="Task.run"></a>`Task::run`
 
@@ -74,7 +74,7 @@ Does the thread's work. The thread ends when it returns.
 Cost:  
 The impl's.
 
-[lib/std/thread.cove:71](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L71)
+[lib/std/thread.cove:75](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L75)
 
 ## <a id="Thread"></a>`Thread`
 
@@ -88,7 +88,7 @@ builds assert it where the C library reports it. A copy names the same thread.
 
 Impls: [`impl Thread`](#impl-Thread).
 
-[lib/std/thread.cove:79](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L79)
+[lib/std/thread.cove:83](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L83)
 
 ## <a id="spawn"></a>`spawn`
 
@@ -113,11 +113,11 @@ Cost:
 One `pthread_create`: a `clone3` system call, and an `mmap` of the default 8 MiB stack unless glibc's cache of freed
 stacks holds one; the C library and the kernel decide.
 
-[lib/std/thread.cove:119](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L119)
+[lib/std/thread.cove:123](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L123)
 
 ## <a id="impl-Thread"></a>`impl Thread`
 
-[lib/std/thread.cove:130](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L130)
+[lib/std/thread.cove:134](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L134)
 
 ### <a id="Thread.join"></a>`Thread::join`
 
@@ -132,7 +132,7 @@ Cost:
 One `pthread_join`: a futex wait until the thread ends, none when it has ended; the C library and the kernel
 decide.
 
-[lib/std/thread.cove:139](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L139)
+[lib/std/thread.cove:143](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L143)
 
 ### <a id="Thread.detach"></a>`Thread::detach`
 
@@ -145,7 +145,7 @@ Lets the thread end on its own, releasing what it holds when it ends. Never join
 Cost:  
 One `pthread_detach`: a few stores, no system call.
 
-[lib/std/thread.cove:151](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L151)
+[lib/std/thread.cove:155](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L155)
 
 ## <a id="Mutex"></a>`Mutex`
 
@@ -153,48 +153,50 @@ One `pthread_detach`: a few stores, no system call.
 struct Mutex
 ```
 
-A lock that one thread holds at a time. The zero value, `{}`, is not ready: call [`init`](#Mutex.init) once before any thread uses
-it, and [`destroy`](#Mutex.destroy) once no thread does. Never copy or move it after [`init`](#Mutex.init), as C leaves a copy undefined. A thread
-that locks it again while holding it deadlocks, and only the thread that locked it unlocks it.
+A lock that one thread holds at a time, in 4 bytes. The zero value, `{}`, is unlocked and ready, and [`init`](#Mutex.init) makes a
+mutex unlocked again. Never copy or move it while a thread uses it. A thread that locks it again while holding it
+deadlocks. Only the thread that locked it unlocks it, which debug builds check only for an unlock of an unlocked
+mutex. It works within one process: in memory shared with another process, a sleeper is never woken. A build with
+ThreadSanitizer (`-fsanitize=thread`) gets glibc's `pthread_mutex_t` in its place, which TSan follows and reports
+misuse of, an unlock by another thread and a lock-order inversion included.
 
 Impls: [`impl Mutex`](#impl-Mutex).
 
-[lib/std/thread.cove:163](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L163)
+[lib/std/thread.cove:222](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L222)
 
 ## <a id="impl-Mutex"></a>`impl Mutex`
 
-[lib/std/thread.cove:167](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L167)
+[lib/std/thread.cove:230](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L230)
 
 ### <a id="Mutex.init"></a>`Mutex::init`
 
 ```cove
-Error init()
+inline Error init()
 ```
 
-Makes the mutex ready and unlocked, where it lies.
+Makes the mutex unlocked and ready, where it lies, as its zero value is.
 
 Returns:
 
-- [`Error`](error.md#Error): `{}` on success, which glibc always gives; else the error number another C library returns, in
-`ERRNO`, such as `EAGAIN` or `ENOMEM`.
+- [`Error`](error.md#Error): `{}`, always: the mutex needs nothing from the system.
 
 Cost:  
-One `pthread_mutex_init` with default attributes: a few stores, no system call.
+One store.
 
-[lib/std/thread.cove:178](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L178)
+[lib/std/thread.cove:240](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L240)
 
 ### <a id="Mutex.destroy"></a>`Mutex::destroy`
 
 ```cove
-void destroy()
+inline void destroy()
 ```
 
-Ends the mutex, which must be unlocked; [`init`](#Mutex.init) makes it ready again.
+Ends the mutex, which must be unlocked; the zero value or [`init`](#Mutex.init) makes it ready again.
 
 Cost:  
-One `pthread_mutex_destroy`: a few instructions.
+Nothing in a release build; a load and a compare in a debug build.
 
-[lib/std/thread.cove:188](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L188)
+[lib/std/thread.cove:252](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L252)
 
 ### <a id="Mutex.lock"></a>`Mutex::lock`
 
@@ -205,10 +207,10 @@ inline void lock()
 Waits until the mutex is free, then takes it.
 
 Cost:  
-One `pthread_mutex_lock`, a call into the C library: one atomic compare-and-swap when the lock is free, a futex
-system call while another thread holds it.
+One atomic compare-and-swap, inlined, when the mutex is free; else an out-of-line call that tries again with an
+atomic exchange, sleeping in a `futex` wait system call between tries, until the holder unlocks.
 
-[lib/std/thread.cove:201](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L201)
+[lib/std/thread.cove:269](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L269)
 
 ### <a id="Mutex.try_lock"></a>`Mutex::try_lock`
 
@@ -223,9 +225,9 @@ Returns:
 - `bool`: true when this thread took it, false when it is held, by another thread or by this one.
 
 Cost:  
-One `pthread_mutex_trylock`: one atomic compare-and-swap.
+One atomic compare-and-swap.
 
-[lib/std/thread.cove:216](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L216)
+[lib/std/thread.cove:315](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L315)
 
 ### <a id="Mutex.unlock"></a>`Mutex::unlock`
 
@@ -236,9 +238,9 @@ inline void unlock()
 Releases the mutex, which this thread holds.
 
 Cost:  
-One `pthread_mutex_unlock`: one atomic exchange, and a futex wake system call when a thread waits.
+One atomic exchange, inlined, and a `futex` wake system call when a thread may sleep on the mutex.
 
-[lib/std/thread.cove:230](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L230)
+[lib/std/thread.cove:335](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L335)
 
 ## <a id="Condition"></a>`Condition`
 
@@ -247,49 +249,49 @@ struct Condition
 ```
 
 A condition variable: threads wait on it, holding a [`Mutex`](#Mutex), until another thread signals it. A wait may end without
-a signal, so a waiter tests its own condition in a loop. Its timed waits read the monotonic clock. The zero value,
-`{}`, is not ready: call [`init`](#Condition.init) once before any thread uses it, and [`destroy`](#Condition.destroy) once no thread waits on it. Never copy
-or move it after [`init`](#Condition.init).
+a signal, so a waiter tests its own condition in a loop. Its timed waits read the monotonic clock. It is 8 bytes. The
+zero value, `{}`, is ready, and [`init`](#Condition.init) makes a condition idle again. Never copy or move it while a thread uses it.
+Call [`destroy`](#Condition.destroy) once no thread sleeps on it, and before its memory is freed, reused or goes out of scope.
 
 Impls: [`impl Condition`](#impl-Condition).
 
-[lib/std/thread.cove:243](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L243)
+[lib/std/thread.cove:359](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L359)
 
 ## <a id="impl-Condition"></a>`impl Condition`
 
-[lib/std/thread.cove:247](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L247)
+[lib/std/thread.cove:364](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L364)
 
 ### <a id="Condition.init"></a>`Condition::init`
 
 ```cove
-Error init()
+inline Error init()
 ```
 
-Makes the condition ready, where it lies, with its timed waits on the monotonic clock.
+Makes the condition idle and ready, where it lies, as its zero value is.
 
 Returns:
 
-- [`Error`](error.md#Error): `{}` on success, which glibc always gives; else the error number another C library returns, in
-`ERRNO`, such as `EAGAIN` or `ENOMEM`.
+- [`Error`](error.md#Error): `{}`, always: the condition needs nothing from the system.
 
 Cost:  
-One `pthread_condattr_init`, `pthread_condattr_setclock`, `pthread_cond_init` and `pthread_condattr_destroy`
-each: a few stores, no system call.
+Two stores.
 
-[lib/std/thread.cove:259](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L259)
+[lib/std/thread.cove:374](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L374)
 
 ### <a id="Condition.destroy"></a>`Condition::destroy`
 
 ```cove
-void destroy()
+inline void destroy()
 ```
 
-Ends the condition, which no thread waits on; [`init`](#Condition.init) makes it ready again.
+Ends the condition, which no thread sleeps on: it waits until each thread that a signal or broadcast woke has
+left it, as glibc's `pthread_cond_destroy` does, so call it before the condition's memory is freed or reused. The
+zero value or [`init`](#Condition.init) makes it ready again.
 
 Cost:  
-One `pthread_cond_destroy`: a few instructions.
+An atomic load when every woken thread has left; else a `sched_yield` system call per try until each has.
 
-[lib/std/thread.cove:280](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L280)
+[lib/std/thread.cove:388](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L388)
 
 ### <a id="Condition.wait"></a>`Condition::wait`
 
@@ -305,9 +307,10 @@ Parameters:
 - `mutex`: locked by this thread; the call returns with it locked again.
 
 Cost:  
-One `pthread_cond_wait`: a futex wait, with the unlock and lock of `mutex`; the C library and the kernel decide.
+Two atomic adds, the unlock and lock of `mutex`, and a `futex` wait system call, which returns at once when a
+signal came after the wait began.
 
-[lib/std/thread.cove:296](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L296)
+[lib/std/thread.cove:432](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L432)
 
 ### <a id="Condition.wait_for"></a>`Condition::wait_for`
 
@@ -329,10 +332,9 @@ Returns:
 - `bool`: true when woken before the timeout, by a signal or spuriously; false once the timeout has passed.
 
 Cost:  
-A `clock_gettime`, usually answered in user space, then one `pthread_cond_timedwait`: as [`wait`](#Condition.wait), the futex wait
-ending at the deadline; the C library and the kernel decide.
+A `clock_gettime`, usually answered in user space, then as [`wait`](#Condition.wait), with the `futex` wait ending at the deadline.
 
-[lib/std/thread.cove:318](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L318)
+[lib/std/thread.cove:451](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L451)
 
 ### <a id="Condition.signal"></a>`Condition::signal`
 
@@ -343,9 +345,9 @@ inline void signal()
 Wakes one thread waiting on the condition, if any waits.
 
 Cost:  
-One `pthread_cond_signal`: an atomic operation, and a futex wake system call when a thread waits.
+An atomic add and a load, inlined; a `futex` wake system call only when a thread waits.
 
-[lib/std/thread.cove:335](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L335)
+[lib/std/thread.cove:465](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L465)
 
 ### <a id="Condition.broadcast"></a>`Condition::broadcast`
 
@@ -356,9 +358,9 @@ inline void broadcast()
 Wakes every thread waiting on the condition.
 
 Cost:  
-One `pthread_cond_broadcast`: an atomic operation, and a futex wake system call when a thread waits.
+An atomic add and a load, inlined; a `futex` wake system call only when a thread waits.
 
-[lib/std/thread.cove:347](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L347)
+[lib/std/thread.cove:479](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L479)
 
 ## <a id="Order"></a>`Order`
 
@@ -377,7 +379,7 @@ Values:
 - [`ACQ_REL`](#ACQ_REL) = 4: both acquire and release
 - [`SEQ_CST`](#SEQ_CST) = 5: acquire and release, in one order every thread agrees on
 
-[lib/std/thread.cove:358](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L358)
+[lib/std/thread.cove:492](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L492)
 
 ## <a id="RELAXED"></a>`RELAXED`
 
@@ -387,7 +389,7 @@ RELAXED = memory_order_relaxed
 
 only the operation itself is atomic; nothing around it is ordered
 
-[lib/std/thread.cove:359](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L359)
+[lib/std/thread.cove:493](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L493)
 
 ## <a id="ACQUIRE"></a>`ACQUIRE`
 
@@ -397,7 +399,7 @@ ACQUIRE = memory_order_acquire
 
 later reads and writes stay after it; pairs with a release
 
-[lib/std/thread.cove:360](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L360)
+[lib/std/thread.cove:494](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L494)
 
 ## <a id="RELEASE"></a>`RELEASE`
 
@@ -407,7 +409,7 @@ RELEASE = memory_order_release
 
 earlier reads and writes stay before it; pairs with an acquire
 
-[lib/std/thread.cove:361](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L361)
+[lib/std/thread.cove:495](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L495)
 
 ## <a id="ACQ_REL"></a>`ACQ_REL`
 
@@ -417,7 +419,7 @@ ACQ_REL = memory_order_acq_rel
 
 both acquire and release
 
-[lib/std/thread.cove:362](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L362)
+[lib/std/thread.cove:496](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L496)
 
 ## <a id="SEQ_CST"></a>`SEQ_CST`
 
@@ -427,7 +429,7 @@ SEQ_CST = memory_order_seq_cst
 
 acquire and release, in one order every thread agrees on
 
-[lib/std/thread.cove:363](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L363)
+[lib/std/thread.cove:497](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L497)
 
 ## <a id="load"></a>`load`
 
@@ -450,7 +452,7 @@ Cost:
 What the C compiler emits for the load and order: for an integer of at most 64 bits or a pointer, one instruction on
 x86-64 and AArch64.
 
-[lib/std/thread.cove:412](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L412)
+[lib/std/thread.cove:546](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L546)
 
 ## <a id="store"></a>`store`
 
@@ -470,7 +472,7 @@ Cost:
 What the C compiler emits for the store and order: for an integer of at most 64 bits or a pointer, one instruction
 on x86-64 and AArch64.
 
-[lib/std/thread.cove:428](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L428)
+[lib/std/thread.cove:562](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L562)
 
 ## <a id="exchange"></a>`exchange`
 
@@ -494,7 +496,7 @@ Cost:
 What the C compiler emits for the exchange and order: one instruction, or a short loop of them, on x86-64 and
 AArch64.
 
-[lib/std/thread.cove:447](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L447)
+[lib/std/thread.cove:581](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L581)
 
 ## <a id="compare_exchange"></a>`compare_exchange`
 
@@ -521,7 +523,7 @@ Cost:
 What the C compiler emits for the compare-exchange and order: one instruction, or a short loop of them, on x86-64
 and AArch64.
 
-[lib/std/thread.cove:469](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L469)
+[lib/std/thread.cove:603](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L603)
 
 ## <a id="compare_exchange_weak"></a>`compare_exchange_weak`
 
@@ -549,7 +551,7 @@ Cost:
 What the C compiler emits for the compare-exchange and order: one instruction, or a short sequence of them, on
 x86-64 and AArch64.
 
-[lib/std/thread.cove:494](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L494)
+[lib/std/thread.cove:628](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L628)
 
 ## <a id="fetch_add"></a>`fetch_add`
 
@@ -573,7 +575,7 @@ Returns:
 Cost:  
 What the C compiler emits for the add and order: one instruction, or a short loop of them, on x86-64 and AArch64.
 
-[lib/std/thread.cove:515](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L515)
+[lib/std/thread.cove:649](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L649)
 
 ## <a id="fetch_sub"></a>`fetch_sub`
 
@@ -598,7 +600,7 @@ Cost:
 What the C compiler emits for the subtraction and order: one instruction, or a short loop of them, on x86-64 and
 AArch64.
 
-[lib/std/thread.cove:535](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L535)
+[lib/std/thread.cove:669](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L669)
 
 ## <a id="fetch_and"></a>`fetch_and`
 
@@ -622,7 +624,7 @@ Returns:
 Cost:  
 What the C compiler emits for the AND and order: one instruction, or a short loop of them, on x86-64 and AArch64.
 
-[lib/std/thread.cove:554](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L554)
+[lib/std/thread.cove:688](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L688)
 
 ## <a id="fetch_or"></a>`fetch_or`
 
@@ -646,7 +648,7 @@ Returns:
 Cost:  
 What the C compiler emits for the OR and order: one instruction, or a short loop of them, on x86-64 and AArch64.
 
-[lib/std/thread.cove:573](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L573)
+[lib/std/thread.cove:707](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L707)
 
 ## <a id="fetch_xor"></a>`fetch_xor`
 
@@ -670,7 +672,7 @@ Returns:
 Cost:  
 What the C compiler emits for the XOR and order: one instruction, or a short loop of them, on x86-64 and AArch64.
 
-[lib/std/thread.cove:592](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L592)
+[lib/std/thread.cove:726](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L726)
 
 ## <a id="fence"></a>`fence`
 
@@ -688,4 +690,4 @@ Cost:
 What the C compiler emits for the order: on x86-64, one `mfence` for [`SEQ_CST`](#SEQ_CST) and no instruction for the others,
 which only keep the C compiler from moving accesses across it; on AArch64, one `dmb` for every order but [`RELAXED`](#RELAXED).
 
-[lib/std/thread.cove:606](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L606)
+[lib/std/thread.cove:740](https://github.com/jimka/covelang/blob/main/lib/std/thread.cove#L740)

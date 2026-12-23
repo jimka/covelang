@@ -77,10 +77,15 @@ struct Locker {
 
 impl thread::Task for Locker {
     void run() {
-        for (size_t i = 0; i < self.steps; i++) {
-            self.lock.lock();
-            (*self.count)++;
-            self.lock.unlock();
+        // Read once, as Rust's and Zig's threads get them: the task lies beside the lock on the spawner's stack.
+        thread::Mutex *lock = self.lock;
+        uint64_t *count = self.count;
+        size_t steps = self.steps;
+
+        for (size_t i = 0; i < steps; i++) {
+            lock.lock();
+            (*count)++;
+            lock.unlock();
         }
     }
 }
@@ -119,11 +124,14 @@ struct CLocker {
 /** A C thread's start: the adds of the `CLocker` at `arg`; null. */
 static void *c_locker_run(void *arg) {
     CLocker *task = arg;
+    pthread_mutex_t *lock = task.lock;    // read once, as std's Locker does
+    uint64_t *count = task.count;
+    size_t steps = task.steps;
 
-    for (size_t i = 0; i < task.steps; i++) {
-        (void)pthread_mutex_lock(task.lock);    // cannot fail on a ready mutex of default attributes
-        (*task.count)++;
-        (void)pthread_mutex_unlock(task.lock);    // cannot fail for the thread that locked it
+    for (size_t i = 0; i < steps; i++) {
+        (void)pthread_mutex_lock(lock);    // cannot fail on a ready mutex of default attributes
+        (*count)++;
+        (void)pthread_mutex_unlock(lock);    // cannot fail for the thread that locked it
     }
 
     return nullptr;
