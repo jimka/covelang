@@ -207,6 +207,9 @@ Cove holds a fixed list of C23 ([the rationale](rationale/supported-c.md) explai
 | `getaddrinfo`, a loop over its list and `freeaddrinfo` | `size_t n, net::Error e = net::resolve(host, port, found);` over an array `net::Address found[8];`, with `import std::net;` | [Networking](rationale/networking.md) |
 | `socket`, `bind`, `listen` and `accept` | `net::TcpListener l, net::Error e = net::TcpListener::bind(address);`, then `l.accept()` | [Networking](rationale/networking.md) |
 | `socket` and `connect` | `net::TcpStream s, net::Error e = net::TcpStream::connect(address);` | [Networking](rationale/networking.md) |
+| `poll` over an array of `struct pollfd` | `size_t n, io::Error e = io::poll(entries, timeout);` over `io::PollEntry entries[n];`, with `import std::io;` | [Networking](rationale/networking.md) |
+| `fcntl` with `F_GETFL`, then `F_SETFL` with `O_NONBLOCK` | `fd.set_nonblocking(true)` | [Networking](rationale/networking.md) |
+| A non-blocking `connect`, `EINPROGRESS`, `poll` for `POLLOUT` and `getsockopt(SO_ERROR)` | `net::TcpStream::connect(address, .nonblocking = true)`, `io::poll` for `io::WRITABLE`, then `s.finish_connect()` | [Networking](rationale/networking.md) |
 | `inet_pton` and `htons` into a `struct sockaddr_in` | `net::Address a, net::Error e = net::Address::parse("127.0.0.1:8080");` | [Networking](rationale/networking.md) |
 | `opendir`, a `readdir` loop and `closedir` | `fs::Dir entries, fs::Error e = fs::open_dir(path);`, then `while (entries.next(&entry))` and `entries.close()`, with `import std::fs;` | [The standard library](rationale/the-standard-library.md) |
 | `stat(path, &info)` for a file's size or kind | `fs::Metadata info, fs::Error e = fs::metadata(path);`, then `info.size` and `info.kind` | [The standard library](rationale/the-standard-library.md) |

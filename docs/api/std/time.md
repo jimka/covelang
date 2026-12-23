@@ -86,6 +86,16 @@ SECOND = 1000000000
 
 [lib/std/time.cove:49](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L49)
 
+## <a id="FOREVER"></a>`FOREVER`
+
+```cove
+FOREVER = 9223372036854775807
+```
+
+INT64_MAX nanoseconds, spelled out, as INT64_MAX pastes tokens (spec 8.5)
+
+[lib/std/time.cove:54](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L54)
+
 ## <a id="BUFFER_SIZE"></a>`BUFFER_SIZE`
 
 ```cove
@@ -94,7 +104,7 @@ BUFFER_SIZE = 40
 
 the bytes [`DateTime::format`](#DateTime.format) may write: at most 38 of text and a null, rounded up to 8
 
-[lib/std/time.cove:53](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L53)
+[lib/std/time.cove:58](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L58)
 
 ## <a id="Instant"></a>`Instant`
 
@@ -108,11 +118,11 @@ value, `{}`, is the clock's start, before every reading.
 
 Impls: [`impl Instant`](#impl-Instant).
 
-[lib/std/time.cove:77](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L77)
+[lib/std/time.cove:82](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L82)
 
 ## <a id="impl-Instant"></a>`impl Instant`
 
-[lib/std/time.cove:81](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L81)
+[lib/std/time.cove:86](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L86)
 
 ### <a id="Instant.now"></a>`Instant::now`
 
@@ -130,7 +140,7 @@ Cost:
 One `clock_gettime` call, which Linux usually answers in user space through the vDSO, without a system call; the
 C library and the kernel decide its cost. Then a multiply and an add.
 
-[lib/std/time.cove:92](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L92)
+[lib/std/time.cove:97](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L97)
 
 ### <a id="Instant.since"></a>`Instant::since`
 
@@ -151,7 +161,7 @@ Returns:
 Cost:  
 A subtraction.
 
-[lib/std/time.cove:113](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L113)
+[lib/std/time.cove:118](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L118)
 
 ### <a id="Instant.elapsed"></a>`Instant::elapsed`
 
@@ -168,7 +178,7 @@ Returns:
 Cost:  
 What [`now`](#Instant.now) costs, then a subtraction.
 
-[lib/std/time.cove:126](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L126)
+[lib/std/time.cove:131](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L131)
 
 ## <a id="sleep"></a>`sleep`
 
@@ -186,7 +196,7 @@ Cost:
 One `nanosleep` system call, and one more after each signal handler that interrupts it; none for zero or less. The
 kernel decides how long past `duration` the thread wakes.
 
-[lib/std/time.cove:141](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L141)
+[lib/std/time.cove:146](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L146)
 
 ## <a id="Time"></a>`Time`
 
@@ -200,7 +210,7 @@ set, so measure a duration with [`Instant`](#Instant). The zero value, `{}`, is 
 
 Impls: [`impl Time`](#impl-Time).
 
-[lib/std/time.cove:158](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L158)
+[lib/std/time.cove:163](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L163)
 
 ## <a id="DateTime"></a>`DateTime`
 
@@ -226,7 +236,7 @@ Fields:
 
 Impls: [`impl DateTime`](#impl-DateTime).
 
-[lib/std/time.cove:168](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L168)
+[lib/std/time.cove:173](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L173)
 
 ### <a id="DateTime.year"></a>`DateTime.year`
 
@@ -236,7 +246,7 @@ int32_t year
 
 0 to 9999
 
-[lib/std/time.cove:169](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L169)
+[lib/std/time.cove:174](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L174)
 
 ### <a id="DateTime.month"></a>`DateTime.month`
 
@@ -246,7 +256,7 @@ int32_t month
 
 1 to 12
 
-[lib/std/time.cove:170](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L170)
+[lib/std/time.cove:175](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L175)
 
 ### <a id="DateTime.day"></a>`DateTime.day`
 
@@ -256,7 +266,7 @@ int32_t day
 
 1 to the month's length
 
-[lib/std/time.cove:171](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L171)
+[lib/std/time.cove:176](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L176)
 
 ### <a id="DateTime.hour"></a>`DateTime.hour`
 
@@ -266,7 +276,7 @@ int32_t hour
 
 0 to 23
 
-[lib/std/time.cove:172](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L172)
+[lib/std/time.cove:177](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L177)
 
 ### <a id="DateTime.minute"></a>`DateTime.minute`
 
@@ -276,7 +286,7 @@ int32_t minute
 
 0 to 59
 
-[lib/std/time.cove:173](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L173)
+[lib/std/time.cove:178](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L178)
 
 ### <a id="DateTime.second"></a>`DateTime.second`
 
@@ -286,7 +296,7 @@ int32_t second
 
 0 to 59, or 60 for a leap second, 23:59:60 UTC on a month's last day
 
-[lib/std/time.cove:174](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L174)
+[lib/std/time.cove:179](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L179)
 
 ### <a id="DateTime.nanosecond"></a>`DateTime.nanosecond`
 
@@ -296,7 +306,7 @@ int32_t nanosecond
 
 0 to 999,999,999
 
-[lib/std/time.cove:175](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L175)
+[lib/std/time.cove:180](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L180)
 
 ### <a id="DateTime.offset"></a>`DateTime.offset`
 
@@ -306,11 +316,11 @@ int32_t offset
 
 seconds east of UTC that the other fields are in: 3600 for +01:00
 
-[lib/std/time.cove:176](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L176)
+[lib/std/time.cove:181](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L181)
 
 ## <a id="impl-DateTime"></a>`impl DateTime`
 
-[lib/std/time.cove:479](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L479)
+[lib/std/time.cove:484](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L484)
 
 ### <a id="DateTime.from"></a>`DateTime::from`
 
@@ -336,7 +346,7 @@ date; no libc call, lock or branch.
 See: written from Neri and Schneider, "Euclidean affine functions and their application to calendar algorithms",
 Software: Practice and Experience 53 (2023); https://arxiv.org/abs/2102.06959.
 
-[lib/std/time.cove:497](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L497)
+[lib/std/time.cove:502](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L502)
 
 ### <a id="DateTime.parse"></a>`DateTime::parse`
 
@@ -362,7 +372,7 @@ second reads without an error, though [`Time::from`](#Time.from) then gives `OUT
 Cost:  
 One pass over `text`: a compare, a multiply and an add per digit; no allocation, locale or libc call.
 
-[lib/std/time.cove:527](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L527)
+[lib/std/time.cove:532](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L532)
 
 ### <a id="DateTime.format"></a>`DateTime::format`
 
@@ -388,7 +398,7 @@ Cost:
 Per digit, a division by 10, done as a multiply, and a store; at most nine compares for the fraction's trailing
 zeros; no allocation, locale or libc call.
 
-[lib/std/time.cove:586](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L586)
+[lib/std/time.cove:591](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L591)
 
 ### <a id="DateTime.weekday"></a>`DateTime::weekday`
 
@@ -406,11 +416,11 @@ Returns:
 Cost:  
 A handful of multiplies, shifts and adds for the day's number, and a remainder by 7, done as a multiply.
 
-[lib/std/time.cove:628](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L628)
+[lib/std/time.cove:633](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L633)
 
 ## <a id="impl-Time"></a>`impl Time`
 
-[lib/std/time.cove:636](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L636)
+[lib/std/time.cove:641](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L641)
 
 ### <a id="Time.now"></a>`Time::now`
 
@@ -428,7 +438,7 @@ Cost:
 One `clock_gettime` call, which Linux usually answers in user space through the vDSO, without a system call; the
 C library and the kernel decide its cost. Then a multiply and an add.
 
-[lib/std/time.cove:647](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L647)
+[lib/std/time.cove:652](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L652)
 
 ### <a id="Time.from_unix"></a>`Time::from_unix`
 
@@ -449,7 +459,7 @@ Returns:
 Cost:  
 None: the value is the field.
 
-[lib/std/time.cove:668](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L668)
+[lib/std/time.cove:673](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L673)
 
 ### <a id="Time.unix"></a>`Time::unix`
 
@@ -466,7 +476,7 @@ Returns:
 Cost:  
 A load.
 
-[lib/std/time.cove:681](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L681)
+[lib/std/time.cove:686](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L686)
 
 ### <a id="Time.from"></a>`Time::from`
 
@@ -496,7 +506,7 @@ and three compares; no libc call.
 See: written from Neri and Schneider, "Euclidean affine functions and their application to calendar algorithms",
 Software: Practice and Experience 53 (2023); https://arxiv.org/abs/2102.06959.
 
-[lib/std/time.cove:706](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L706)
+[lib/std/time.cove:711](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L711)
 
 ### <a id="Time.local_offset"></a>`Time::local_offset`
 
@@ -516,4 +526,4 @@ Cost:
 One `localtime_r` call, whose cost the C library decides: glibc takes a lock and searches the zone's
 transitions, and reads the zone file at the first call.
 
-[lib/std/time.cove:733](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L733)
+[lib/std/time.cove:738](https://github.com/jimka/covelang/blob/main/lib/std/time.cove#L738)

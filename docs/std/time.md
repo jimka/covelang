@@ -30,7 +30,8 @@ int main() {
 A `Duration` is a signed `int64_t` count of nanoseconds, so it spans ±292 years and a difference of two instants may
 be negative. The units `NANOSECOND`, `MICROSECOND`, `MILLISECOND` and `SECOND` multiply in and divide out:
 `250 * time::MILLISECOND` is a quarter of a second, and `d / time::MILLISECOND` is `d` in whole milliseconds, since
-division truncates toward zero. Overflow is undefined behaviour, which UBSan reports.
+division truncates toward zero. Overflow is undefined behaviour, which UBSan reports. `time::FOREVER` is the longest
+`Duration`, `INT64_MAX` nanoseconds, which [`io::poll`](io.md#readiness-poll) takes as no timeout.
 
 A `Duration` is an integer, so `time::sleep(250)` sleeps 250 ns. Write the unit.
 

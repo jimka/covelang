@@ -61,6 +61,7 @@ The guide is [std](../std/README.md).
 - [`std::posix::inet`](std/posix/inet.md)
 - [`std::posix::mman`](std/posix/mman.md)
 - [`std::posix::netdb`](std/posix/netdb.md)
+- [`std::posix::poll`](std/posix/poll.md)
 - [`std::posix::signal`](std/posix/signal.md)
 - [`std::posix::socket`](std/posix/socket.md)
 - [`std::posix::spawn`](std/posix/spawn.md)

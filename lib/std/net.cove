@@ -5,7 +5,8 @@
 /**
  * TCP and UDP over IPv4 and IPv6: `Address`, an address and port held by value; `Address::parse` and `resolve`, which
  * turn text and host names into addresses; and `TcpListener`, `TcpStream` and `UdpSocket`, each composing an
- * `io::Fd`. Every call blocks, and every function that can fail returns its values, then an `Error`.
+ * `io::Fd`. Every call blocks unless the socket is non-blocking, when it fails with `EAGAIN` instead. Every function
+ * that can fail returns its values, then an `Error`.
  *
  * Example:
  * ```cove
@@ -28,7 +29,8 @@
 
 // Socket calls are C's, through the four std::posix modules of the socket headers, which net passes on to no importer.
 // The constructors are static functions, so no module-level name of net hides a C name. Every descriptor opened here
-// is close-on-exec, the accepted ones by accept4, declared below where glibc hides it.
+// is close-on-exec, the accepted ones by accept4, declared below where glibc hides it. A connect a signal interrupts
+// is finished by polling for POLLOUT.
 import std::error { Error };
 import std::string { Str, NOT_FOUND };
 import std::slice { Slice };
@@ -43,6 +45,7 @@ import std::posix::socket;    // socket, bind, listen, connect, send, sendto, re
 import std::posix::in;        // sockaddr_in and sockaddr_in6, htons and ntohs
 import std::posix::netdb;     // getaddrinfo, freeaddrinfo, the EAI_ codes and NI_MAXHOST
 import std::posix::inet;      // inet_pton and inet_ntop
+import std::posix::poll;      // poll and POLLOUT, to finish a connect a signal interrupted
 
 // Importers get net::Error, the last result of every function that can fail, with its methods, net::Str, the type of
 // the text Address::parse and resolve read, and net::Fd, the type each socket composes.
@@ -540,8 +543,9 @@ struct TcpListener {
 /**
  * One TCP connection, from `TcpStream::connect` or `TcpListener::accept`. The zero `TcpStream`, `{}`, is no
  * connection: its calls fail with `EBADF`. The code that made it closes it once with `close()`, promoted from
- * `io::Fd`, as are `read_some`, `read_bytes` and `raw()`. Its own `write_bytes` hides the descriptor's, which a peer
- * that closed would answer with `SIGPIPE`, ending the process; `stream.fd.write_bytes` still makes that call.
+ * `io::Fd`, as are `read_some`, `read_bytes`, `set_nonblocking` and `raw()`. Its own `write_some` and `write_bytes`
+ * hide the descriptor's, which a peer that closed would answer with `SIGPIPE`, ending the process;
+ * `stream.fd.write_bytes` still makes that call.
  */
 struct TcpStream {
     compose io::Fd fd;    // the connected socket; read_some, read_bytes, close and raw are the stream's
@@ -584,7 +588,11 @@ impl TcpListener {
     }
 
     /**
-     * Waits for a connection and accepts it, close-on-exec. A wait that a signal interrupts is repeated.
+     * Waits for a connection and accepts it, close-on-exec. A wait that a signal interrupts is repeated. The wait
+     * follows the listener's own mode: a non-blocking listener with no connection waiting returns `EAGAIN`.
+     *
+     * Parameters:
+     * - `nonblocking`: true makes the accepted stream non-blocking (`SOCK_NONBLOCK`), with no extra call.
      *
      * Returns:
      * - `TcpStream`: the connection, which the caller closes; `{}` on failure.
@@ -594,14 +602,15 @@ impl TcpListener {
      * Cost:
      * One `accept4` system call, which waits for a connection and whose cost the kernel decides; again per `EINTR`.
      */
-    (TcpStream, Address, Error) accept() const {
+    (TcpStream, Address, Error) accept(bool nonblocking = false) const {
         Address peer = {};
         socklen_t size = sizeof(peer);
-        int fd = accept4(self.raw(), (struct sockaddr *)&peer, &size, SOCK_CLOEXEC);
+        int flags = SOCK_CLOEXEC | (nonblocking ? SOCK_NONBLOCK : 0);
+        int fd = accept4(self.raw(), (struct sockaddr *)&peer, &size, flags);
 
         while (fd < 0 && errno == EINTR) {
             size = sizeof(peer);
-            fd = accept4(self.raw(), (struct sockaddr *)&peer, &size, SOCK_CLOEXEC);
+            fd = accept4(self.raw(), (struct sockaddr *)&peer, &size, flags);
         }
 
         if (fd < 0) {
@@ -628,41 +637,138 @@ impl TcpListener {
 
 impl TcpStream {
     /**
-     * A connection to an address, close-on-exec: it waits for the handshake. A connect that a signal interrupts is
-     * not repeated: the socket is closed and the `Error` is `EINTR`, and the caller may connect again.
+     * A connection to an address, close-on-exec. A blocking connect waits for the handshake, and waits on to its end
+     * when a signal interrupts it. A non-blocking one returns as soon as the handshake has started, with a
+     * non-blocking stream: poll it for `io::WRITABLE`, then call `finish_connect()` for the result.
      *
      * Parameters:
      * - `address`: the peer to connect to.
+     * - `nonblocking`: true to return once the handshake has started (`SOCK_NONBLOCK`); false to wait for it.
      *
      * Returns:
      * - `TcpStream`: the connection, which the caller closes; `{}` on failure.
      * - `Error`: errno's `Error` of the call that failed, such as `ECONNREFUSED` when nothing listens there or
-     *   `EAFNOSUPPORT` for `{}`; else success.
+     *   `EAFNOSUPPORT` for `{}`, or `poll`'s when the wait after a signal fails; else success.
      *
      * Cost:
-     * The system calls `socket` and `connect`, which waits for the handshake, whose cost the kernel and the network
-     * decide; on failure, a `close`.
+     * The system calls `socket` and `connect`, which waits for the handshake unless `nonblocking`, whose cost the
+     * kernel and the network decide; after a signal, `poll` calls until the socket is writable, a `getsockopt` and a
+     * `getpeername`; on failure, a `close`.
      */
-    static (TcpStream, Error) connect(Address address) {
-        int fd, Error e = open_socket(address, SOCK_STREAM);
+    static (TcpStream, Error) connect(Address address, bool nonblocking = false) {
+        int fd, Error e = open_socket(address, SOCK_STREAM | (nonblocking ? SOCK_NONBLOCK : 0));
 
         if (e.failed()) {
             return (TcpStream){}, e;
         }
 
+        TcpStream stream = { .fd = io::Fd::from_raw(fd) };
         const struct sockaddr *raw, socklen_t size = address.raw();
 
-        if (socket::connect(fd, raw, size) != 0) {
+        // EINPROGRESS: a non-blocking socket's handshake has started; a new blocking socket never gives it.
+        if (socket::connect(fd, raw, size) == 0 || errno == EINPROGRESS) {
+            return stream, (Error){};
+        }
+
+        if (errno != EINTR) {
             return (TcpStream){}, fail_and_close(fd);
         }
 
-        return (TcpStream){ .fd = io::Fd::from_raw(fd) }, (Error){};
+        // A signal interrupted the wait, and the handshake goes on in the kernel: wait until the socket is writable.
+        struct pollfd done = { .fd = fd, .events = POLLOUT };
+        int n = poll::poll(&done, 1, -1);
+
+        while (n < 0 && errno == EINTR) {
+            n = poll::poll(&done, 1, -1);
+        }
+
+        if (n < 0) {
+            return (TcpStream){}, fail_and_close(fd);
+        }
+
+        Error finished = stream.finish_connect();
+
+        if (finished.failed()) {
+            (void)stream.close();    // the failure that matters is the connection's
+
+            return (TcpStream){}, finished;
+        }
+
+        return stream, (Error){};
+    }
+
+    /**
+     * The result of a non-blocking connect, once `io::poll` found the stream `io::WRITABLE`. It reads the socket's
+     * pending error, then asks for the peer, so a call made before the handshake ended reports `ENOTCONN` rather than
+     * a false success.
+     *
+     * Returns:
+     * - `Error`: the connection's failure in `error::ERRNO`, such as `ECONNREFUSED` or `ETIMEDOUT`, which it reads
+     *   once; `ENOTCONN` when the handshake has not finished, or the stream never connected; `EBADF` for `{}`; else
+     *   success.
+     *
+     * Cost:
+     * A `getsockopt` system call, and a `getpeername` when that reports no failure, whose cost the kernel decides.
+     */
+    Error finish_connect() const {
+        int code = 0;
+        socklen_t size = sizeof(code);
+
+        if (socket::getsockopt(self.raw(), SOL_SOCKET, SO_ERROR, &code, &size) != 0) {
+            return error::from_errno();
+        }
+
+        if (code != 0) {
+            return (Error){ code, error::ERRNO };
+        }
+
+        Address peer = {};
+        socklen_t peer_size = sizeof(peer);
+
+        return socket::getpeername(self.raw(), (struct sockaddr *)&peer, &peer_size) != 0 ? error::from_errno()
+                                                                                          : (Error){};
+    }
+
+    /**
+     * Writes what one `send` takes, as `io::Fd::write_some` does, but with `MSG_NOSIGNAL`: a peer that closed makes
+     * it fail with `EPIPE`, where a `write` would raise `SIGPIPE` and end the process. A send that `EINTR` interrupts
+     * is repeated.
+     *
+     * Parameters:
+     * - `data`: the bytes.
+     * - `size`: the number of bytes at `data`; 0 makes no call.
+     *
+     * Returns:
+     * - `size_t`: the number sent; 0 for `size` 0 and on failure.
+     * - `Error`: errno's `Error` when the send fails, such as `EAGAIN` on a non-blocking stream with no room, or
+     *   `EPIPE` or `ECONNRESET` once the peer closed; else success.
+     *
+     * Cost:
+     * One `send` system call, whose cost the kernel decides; again per `EINTR`; none for `size` 0.
+     */
+    (size_t, Error) write_some(const void *data, size_t size) const {
+        if (size == 0) {
+            return 0, (Error){};
+        }
+
+        ssize_t n = socket::send(self.raw(), data, size, MSG_NOSIGNAL);
+
+        while (n < 0 && errno == EINTR) {
+            n = socket::send(self.raw(), data, size, MSG_NOSIGNAL);
+        }
+
+        if (n < 0) {
+            return 0, error::from_errno();
+        }
+
+        return (size_t)n, (Error){};
     }
 
     /**
      * Writes every byte, as `io::Fd::write_bytes` does, but with `send` and `MSG_NOSIGNAL`: a peer that closed makes
      * it fail with `EPIPE`, where a `write` would raise `SIGPIPE` and end the process. A send that takes fewer bytes
-     * is repeated with the rest, as is one that `EINTR` interrupts.
+     * is repeated with the rest, as is one that `EINTR` interrupts. On a non-blocking stream, an `EAGAIN` after part
+     * of the bytes went says nothing of how many; `write_some` gives the count.
      *
      * Parameters:
      * - `data`: the bytes.
@@ -679,16 +785,18 @@ impl TcpStream {
         const char *bytes = data;
 
         while (size != 0) {
-            ssize_t n = socket::send(self.raw(), bytes, size, MSG_NOSIGNAL);
+            size_t n, Error e = self.write_some(bytes, size);
 
-            if (n > 0) {
-                bytes += n;
-                size -= (size_t)n;
-            } else if (n == 0) {
-                return (Error){ error::UNKNOWN, error::STD };
-            } else if (errno != EINTR) {
-                return error::from_errno();
+            if (e.failed()) {
+                return e;
             }
+
+            if (n == 0) {
+                return (Error){ error::UNKNOWN, error::STD };    // a send that took no byte and reported nothing
+            }
+
+            bytes += n;
+            size -= n;
         }
 
         return (Error){};
