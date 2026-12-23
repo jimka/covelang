@@ -52,6 +52,13 @@
   that change read `Ratio` 0.983 to 1.01 against `Command::status`, level within the spread in all eight pairs. std's
   child still closes every descriptor from 3 up, which adds at most about 2 µs; Rust's child resets `SIGPIPE`
   instead, which takes about as long ([Processes](../rationale/processes.md)).
+- `Rng::fill` of 32 KiB took 2,669.39 ns against 2,417.94 for Rust's `fill_bytes` of the same generator at default
+  flags (`Ratio` 0.906, beyond both spreads; 0.936 at `-O3` and 0.933 against Rust on LLVM 20). With `x86-64-v3` std
+  leads (1.1), and it leads Zig's `fill` in both sets (1.05 and 1.07). Both inner loops are the xoshiro step and an
+  8-byte store, std's unrolled by four; the disassembly shows no cause.
+- Compiled by clang 22 with `x86-64-v3`, `Rng`'s `bits`, `fraction` and `fill` take 30 to 40% longer than compiled by
+  clang 20 (3,239.85 against 2,433.19 ns for `bits`): clang 22 carries the generator's state in vector registers
+  between the steps. At default flags the two compilers' code is level. Cove builds with clang 20.
 - The machine is WSL2 on Windows, whose timer and scheduling add noise; the spread shows how much.
 - The figures are of one machine and one commit, which the header names; a later commit may differ.
 - A math work makes 1,024 independent calls a pass, so clang may compute several calls of a contender's scalar code at

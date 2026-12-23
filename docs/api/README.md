@@ -63,6 +63,7 @@ The guide is [std](../std/README.md).
 - [`std::posix::stat`](std/posix/stat.md)
 - [`std::posix::unistd`](std/posix/unistd.md)
 - [`std::posix::wait`](std/posix/wait.md)
+- [`std::random`](std/random.md)
 - [`std::set`](std/set.md)
 - [`std::slice`](std/slice.md)
 - [`std::sort`](std/sort.md)
