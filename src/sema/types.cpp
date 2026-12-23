@@ -1050,6 +1050,13 @@ bool undefined_c_tag(const TagInfo &tag) {
     return tag.c_declared_only || (c_tag && tag.kind != TagKind::Enum && tag.fields_state != FieldsState::Built);
 }
 
+bool reads_field(const SemType *type, const std::string &name) {
+    const TagInfo *tag = is_record(type) && type->tag->fields_state == FieldsState::Built ? type->tag : nullptr;
+    bool field = tag != nullptr && std::ranges::find(tag->fields, name, &Field::name) != tag->fields.end();
+
+    return type->kind == SemKind::Vector ? swizzle_shaped(name) : field;
+}
+
 /** The struct a `compose` field of type `type` promotes from: an unqualified struct with a definition; else null. */
 TagInfo *composable_struct(const SemType *type) {
     bool is_struct = type->kind == SemKind::Tag && type->tag->kind == TagKind::Struct;

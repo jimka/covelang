@@ -38,16 +38,6 @@ bool is_pointer(const SemType *type) {
     return type->kind == SemKind::Pointer;
 }
 
-/** The most letters a swizzle has: one per lane `xyzw` names (spec 7.11). */
-constexpr size_t MAX_SWIZZLE_LETTERS = 4;
-
-/** True for `name`, 1 to 4 of the letters `x`, `y`, `z` and `w`: a swizzle's shape (spec 7.11). */
-bool swizzle_shaped(const std::string &name) {
-    bool letters = name.find_first_not_of(SWIZZLE_LETTERS) == std::string::npos;
-
-    return !name.empty() && name.size() <= MAX_SWIZZLE_LETTERS && letters;
-}
-
 /** The predefined identifier of the enclosing function's name (C23 6.4.2.2); gcc's two are rejected (spec 7.1). */
 constexpr std::array<std::string_view, 1> FUNCTION_NAMES = {"__func__"};
 
@@ -536,13 +526,30 @@ void Checker::note_slice_type(const SemType *type, const SemType *element, const
 
 /**
  * Check the arguments of `call` against `function`, the callee's type, after its first `skipped` parameters, `self`
- * (spec 3.4, 7.6): that it names arguments only with a `declaration` (spec 7.16), that none is a type, their number,
- * which a default of `declaration` may lower, unchecked with a named argument not finished or with names and too few,
- * the parameter each takes (place_arguments, spec 7.15, 7.16), and each one's conversion at its parameter: a string
- * literal becomes a `Str` (spec 7.7), then an [[exact]] parameter of `declaration` takes no conversion (spec 7.13) and
- * any other goes to check_conversion. A callee of unknown type, such as a function-like macro, takes any.
+ * (spec 3.4, 7.6): that its callee, unless Cove cannot type it, is a function or a pointer to one, a `T` reported by
+ * reject_type_parameter (spec 3.4, 8.4); that it names arguments only with a `declaration` (spec 7.16), that none is a
+ * type, their number, which a default of `declaration` may lower, unchecked with a named argument not finished or with
+ * names and too few, the parameter each takes (place_arguments, spec 7.15, 7.16), and each one's conversion at its
+ * parameter: a string literal becomes a `Str` (spec 7.7), then an [[exact]] parameter of `declaration` takes no
+ * conversion (spec 7.13) and any other goes to check_conversion. A callee of unknown type, such as a function-like
+ * macro, takes any.
  */
 void Checker::check_call_arguments(Expr *call, const SemType *function, size_t skipped, const Decl *declaration) {
+    const SemType *pointer = _types.decayed(function);
+    bool callable = is_pointer(pointer) && pointer->base->kind == SemKind::Function;
+    Ident callee = callee_ident(call);
+
+    // Only a function or a pointer to one is called; a callee of no Cove type takes any call (spec 3.4).
+    if (!callable && !is_unknown(function)) {
+        if (!reject_type_parameter(function, nullptr, callee.loc, "a call")) {
+            error(callee.loc, "a call needs a function or a pointer to one, but " +
+                                  (callee.name.empty() ? std::string("the callee") : "'" + callee.name + "'") +
+                                  " has type '" + describe_type(function) + "' (spec 3.4)");
+        }
+
+        return;
+    }
+
     // A named argument needs a Cove declaration's parameter names (spec 7.16); a callee untyped without a reason gets
     // no error here, as it has its own (a name or member nothing declares) or one the C compiler gives (`(*5)(…)`).
     if (!call->arg_names.empty() && declaration == nullptr && !(is_unknown(function) && function->reason.empty())) {
@@ -553,9 +560,7 @@ void Checker::check_call_arguments(Expr *call, const SemType *function, size_t s
         return;
     }
 
-    const SemType *pointer = _types.decayed(function);
-
-    if (!is_pointer(pointer) || pointer->base->kind != SemKind::Function) {
+    if (!callable) {
         return;
     }
 
@@ -1863,10 +1868,6 @@ const SemType *Checker::call_type(Expr *expr) {
         return macro_call_type(expr, statement);
     }
 
-    if (reject_type_parameter(callee_type, nullptr, expr->lhs->loc, "a call")) {
-        return _types.unknown();
-    }
-
     check_call_arguments(expr, callee_type, 0, declaration_of(called_function(expr)));
 
     return function_result(callee_type);
@@ -2249,7 +2250,7 @@ MemberLookup Checker::find_member(Expr *member, bool called) {
     MemberLookup incomplete{.outcome = MemberLookup::Outcome::Incomplete};
 
     // A swizzle counts as a field, before impl methods (spec 7.11).
-    if (target != nullptr && target->kind == SemKind::Vector && swizzle_shaped(name)) {
+    if (target != nullptr && target->kind == SemKind::Vector && reads_field(target, name)) {
         return swizzle_member(member, target);
     }
 

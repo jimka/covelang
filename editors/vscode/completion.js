@@ -16,7 +16,8 @@
 const path = require('path');
 const vscode = require('vscode');
 const { checkTarget, checkWith, keyOf, readLines, targetsOf } = require('./check');
-const { entryOf, declarationOf, docTextOf, spanOf, placeKey, ready, indexes, parseIndex } = require('./index');
+const { entryOf, declarationOf, docTextOf, spanOf, placeKey, ready, indexes, parseIndex, exportsOf, reachedFrom,
+    ownNames } = require('./index');
 const { importsOf } = require('./module');
 
 /** VS Code's item kind for each kind a member or a module's declaration has. */
@@ -538,16 +539,16 @@ function moduleNames(found, file, name) {
 /**
  * What `m::name` reaches for the module of `moduleFile` from `file` (spec 2.5), by name: the module's export lines,
  * then what it inherits from each module it passes on whole, the first of a name winning, with the names it cannot
- * reach (`none`) taken out; statics only in a test file, and Cove names starting with `_` only in the file that
- * declares them, while C names, a listed `__foo` among them, stay as the compiler resolves them. Each is ranked by how
- * far its module is through the `passes` lines, the module's own first, a module reached otherwise after them, C
- * names last.
+ * reach (`none`) taken out; statics only in a test file (reachedFrom), and Cove names starting with `_` only in the
+ * file that declares them, while C names, a listed `__foo` among them, stay as the compiler resolves them. Each is
+ * ranked by how far its module is through the `passes` lines, the module's own first, a module reached otherwise after
+ * them, C names last.
  *
  * @param file - the document's file.
  */
 function reachedNames(index, file, moduleFile) {
-    const reached = [...exportsOf(index, moduleFile, new Map()).values()];
-    const shown = e => (!e.isStatic || index.tests.has(file)) && !isPrivate(index, e, file);
+    const reached = [...reachedFrom(index, file, moduleFile).values()];
+    const shown = e => !isPrivate(index, e, file);
     const depth = new Map([[moduleFile, 0]]);
     depth.forEach((d, m) => (index.passes.get(m) ?? []).forEach(p => depth.has(p) || depth.set(p, d + 1)));
     const rank = e => (isC(index, e) ? depth.size + 1 : depth.get(e.file) ?? depth.size);
@@ -610,7 +611,7 @@ function scopeNames(found, file, position) {
     const bound = index.bindings.get(file) ?? [];
     const cNames = module => [...exportsOf(index, module, done).values(), ...index.cnames.get(module) ?? []]
         .filter(e => isC(index, e));
-    [...exportsOf(index, file, done).values()].filter(e => e.file === file && !isC(index, e)).forEach(add(depth));
+    ownNames(index, file, done).filter(e => !isC(index, e)).forEach(add(depth));
     cNames(file).forEach(add(depth + 2));
     (index.cprivates.get(file) ?? []).forEach(add(depth + 2));
     (index.imports.get(file) ?? []).forEach(add(depth + 1));
@@ -630,22 +631,6 @@ function scopeNames(found, file, position) {
 /** Whether place `a`, `{ line, character }`, comes before place `b`. */
 function before(a, b) {
     return a.line < b.line || (a.line === b.line && a.character < b.character);
-}
-
-/** A module's names, by name: its export lines, then those it inherits; `none` lines block a name, then go. */
-function exportsOf(index, module, done) {
-    if (!done.has(module)) {
-        const result = new Map((index.exports.get(module) ?? []).map(e => [e.name, e]));
-
-        for (const passed of index.passes.get(module) ?? []) {
-            exportsOf(index, passed, done).forEach((e, name) => result.set(name, result.get(name) ?? e));
-        }
-
-        [...result].filter(([, e]) => e.kind === 'none').forEach(([name]) => result.delete(name));
-        done.set(module, result);
-    }
-
-    return done.get(module);
 }
 
 /**

@@ -134,6 +134,7 @@ public:
     /**
      * Write the sorted lines: an `impl` line for each impl, with the declaration of the type it is on; an `alias` line
      * at each impl's head and at each of its functions for each typedef that names its type (typedef_names); an
+     * `unreached` line where a module's call through such a typedef does not reach a function (unreached_lines); an
      * `implements` line for each function of a trait impl, to the trait's declaration of it; the `static` lines at each
      * segment before `::` that names a type (qualifiers); an `unused` line for each unused import; with them the
      * `alias`, `binding`, `callable`, `cdecl`, `cname`, `cprivate`, `designates`, `doc`, `export`, `exported`,
@@ -1069,6 +1070,35 @@ private:
             for (const Symbol *function : functions.every_function()) {
                 _sorted.push_back("alias\t" + target_of(function->loc) + '\t' + to + '\t' + name +
                                   trait_part(*function->impl) + '\n');
+                unreached_lines(type, functions, *function, to);
+            }
+        }
+    }
+
+    /**
+     * Keep an `unreached` line for each module that can call `function`, a function of `type`'s impls (spec 3.5), where
+     * the call through `to`, a module's own typedef of `type` (_own_typedefs), whose hover reads these lines, does not
+     * reach it (spec 3.4): for a method named like a field, which comes first (reads_field), as a vector's trait
+     * method named like a swizzle, every such module; else each whose `lookup_impl_function`, which the checker's
+     * `x.m()` and `T::f` ask, gives another function of the name and kind, or none for an ambiguous one.
+     */
+    void unreached_lines(const SemType *type, const TypeFunctions &functions, const Symbol &function,
+                         const std::string &to) {
+        if (!_own_typedefs.contains(to)) {
+            return;
+        }
+
+        bool method = function.decl->has_self;
+        bool field = method && reads_field(type, function.name);
+        ImplFunctionKind kind = method ? ImplFunctionKind::Method : ImplFunctionKind::Static;
+
+        for (const auto &module : _program.modules) {
+            bool callable = impl_in_scope(*module, *function.impl->module);
+
+            if (callable &&
+                (field || lookup_impl_function(functions, function.name, *module, kind).function != &function)) {
+                _sorted.push_back("unreached\t" + module->file->path + '\t' + target_of(function.loc) + '\t' + to +
+                                  '\n');
             }
         }
     }
@@ -1107,7 +1137,8 @@ private:
      * The typedefs that name each type impls can be on, as `T::f` takes them (spec 3.4): each type, the typedef's place
      * as a target and its name. They are every module's own Cove typedefs, the C typedefs its `import c` lines make
      * visible, each instance's own spelling, `struct Pair<int>`, at its generic struct's place, and each family's
-     * `float` and `double` members' own spellings, `double<3>`, at NO_TARGET (spec 8.6).
+     * `float` and `double` members' own spellings, `double<3>`, at NO_TARGET (spec 8.6). Notes the places of the Cove
+     * typedefs in _own_typedefs.
      */
     std::set<std::tuple<const SemType *, std::string, std::string>> typedef_names() {
         std::set<std::tuple<const SemType *, std::string, std::string>> names;
@@ -1130,6 +1161,7 @@ private:
         for (const auto &module : _program.modules) {
             for (const auto &[name, sym] : module->scope.symbols) {
                 if (sym->kind == SymbolKind::Typedef) {
+                    _own_typedefs.insert(target_of(declared_at(*sym)));
                     names.emplace(typedef_head_type(*sym, _program.types), target_of(declared_at(*sym)), name);
                 }
             }
@@ -2144,6 +2176,9 @@ private:
 
     /** What each impl's head names (head_target). */
     std::unordered_map<const ImplDecl *, std::pair<const char *, std::string>> _heads;
+
+    /** The places of the modules' own typedefs, the only ones whose hover reads `unreached` lines (typedef_names). */
+    std::set<std::string> _own_typedefs;
 
     /** The number of each type a `dot` line names, and the types by number, whose `member` lines `members` writes. */
     std::unordered_map<const SemType *, size_t> _numbers;

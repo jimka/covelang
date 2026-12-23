@@ -1,0 +1,4 @@
+main.cove:13:14: error: method 'zy' has the same name as a swizzle, which '.zy' on 'float<3>' reads before any method (spec 3.4, 7.11)
+main.cove:25:14: error: method 'zw' has the same name as a swizzle, which '.zw' on 'float<2>' reads before any method (spec 3.4, 7.11)
+main.cove:32:15: error: method 'xy' has the same name as a swizzle, which '.xy' on 'double<8>' reads before any method (spec 3.4, 7.11)
+main.cove:39:10: error: method 'wx' has the same name as a swizzle, which '.wx' on 'T<4>' reads before any method (spec 3.4, 7.11)

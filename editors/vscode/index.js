@@ -28,7 +28,7 @@ const FIELDS = { top: 12, decl: 12, use: 12, member: 11, export: 8, import: 8, s
     keyword: 2, header: 2, partial: 4, skip: 4, binding: 4, block: 7, implements: 7, impl: 10, dot: 5, span: 9,
     type: 7, untyped: 5, tag: 7, hidden: 5, cname: 7, cprivate: 7, static: 9, unused: 5, importstmt: 18, exportstmt: 11, importentry: 9,
     exported: 5, doc: 8, cdoc: 10, cdecl: 4, module: 3, list: 10, item: 12, qualifier: 4, callable: 4, importable: 4, value: 9,
-    argument: 6, word: 6, worddoc: 3, designates: 8, macrocall: 5, alias: 8 };
+    argument: 6, word: 6, worddoc: 3, designates: 8, macrocall: 5, alias: 8, unreached: 8 };
 
 /** The markers of a comment's lines, which docOf takes off: an opening `/*` or `//`, a leading `*`, the closing one. */
 const MARKERS = /^(?:\/\*+\/?|\/\/+|\*(?!\/))\s?|\s*\*+\/$/g;
@@ -505,7 +505,9 @@ function semanticTokens(document, legend) {
  * source root; `values`, from an enum's placeKey to its enumerators in order, each a place with its `value` in decimal,
  * or `-` and the `reason` Cove cannot tell it; `named`, from the placeKey of a named argument's `.` not finished to the
  * parameters it may name, in order, `{ name, type }`; `wordDocs`, from a word's key to its text; `aliases`, from the
- * placeKey of a typedef to the places of the heads and functions of the impls that name its type through it.
+ * placeKey of a typedef to the places of the heads and functions of the impls that name its type through it;
+ * `unreached`, the Set of the keys `<module file>\n<function's placeKey>\n<typedef's placeKey>` of the impl functions
+ * that the module can call but that its call through the typedef does not reach.
  */
 function parseIndex(cwd, text, texts = new Map()) {
     const read = new Map(); // file -> its lines as the check read them
@@ -532,6 +534,7 @@ function parseIndex(cwd, text, texts = new Map()) {
         callables] = [new Map(), new Map(), new Map(), new Map(), new Map(), new Set(), new Map(), new Map(), new Map(),
         new Set(), new Set()];
     const importable = [];
+    const unreached = new Set();
     const [values, named, cdocs, wordDocs, designates, macroCalls, aliases] = [new Map(), new Map(), new Map(),
         new Map(), new Map(), new Map(), new Map()];
     let paused = 0;
@@ -569,6 +572,7 @@ function parseIndex(cwd, text, texts = new Map()) {
         },
         implements: f => links.push([placeAt(f, 1), placeAt(f, 4)]),
         alias: f => f[4] && add(aliases, placeKey(placeAt(f, 4)), placeAt(f, 1)),
+        unreached: f => unreached.add(`${fileOf(f[1])}\n${placeKey(placeAt(f, 2))}\n${placeKey(placeAt(f, 5))}`),
         impl: f => impls.push({ ...placeAt(f, 1), trait: placeAt(f, 4), type: placeAt(f, 7) }),
         dot: f => {
             const { file, ...at } = placeAt(f, 1);
@@ -654,7 +658,7 @@ function parseIndex(cwd, text, texts = new Map()) {
     Object.assign(files, { members, scopes, exports, passes, tests, imports, bindings, blocks, keywords,
         implements: links, impls, partial, unused, paused, skips, headers, dots, spans, types, untyped, hidden, tags,
         cnames, cprivates, statics, statements, exportStatements, exporteds, docs, cdecls, modules, lists, qualifiers, callables,
-        importable, values, named, cdocs, wordDocs, designates, macroCalls, aliases });
+        importable, values, named, cdocs, wordDocs, designates, macroCalls, aliases, unreached });
 
     return files;
 }
@@ -741,6 +745,50 @@ function declaredAt(index, place) {
         r.start === place.character);
 }
 
+/** A module's names, by name: its export lines, then those it inherits; `none` lines block a name, then go. */
+function exportsOf(index, module, done) {
+    if (!done.has(module)) {
+        const result = new Map((index.exports.get(module) ?? []).map(e => [e.name, e]));
+
+        for (const passed of index.passes.get(module) ?? []) {
+            exportsOf(index, passed, done).forEach((e, name) => result.set(name, result.get(name) ?? e));
+        }
+
+        [...result].filter(([, e]) => e.kind === 'none').forEach(([name]) => result.delete(name));
+        done.set(module, result);
+    }
+
+    return done.get(module);
+}
+
+/** What `m::name` reaches from `file`, `module` being `m`'s file, by name (exportsOf), statics only in a test file. */
+function reachedFrom(index, file, module, done = new Map()) {
+    return new Map([...exportsOf(index, module, done)].filter(([, e]) => !e.isStatic || index.tests.has(file)));
+}
+
+/** The names of `file`'s own declarations among those it binds without a qualifier: its export lines declared in it. */
+function ownNames(index, file, done = new Map()) {
+    return [...exportsOf(index, file, done).values()].filter(e => e.file === file);
+}
+
+/**
+ * How `file` writes the Cove declaration at `place` before `::`, at its top level (spec 2.5): by a name it binds
+ * without a qualifier, its own declaration's (its export lines declared in `file`) or one its imports bind (its
+ * `import` lines), unless one of its module names is that name, which wins before `::`; else as `m::name` for the
+ * first of its module names `m` (its `binding` lines) whose `m::` reaches it (exportsOf), a static one only from a test
+ * file (reachedFrom); undefined when it can write it neither way.
+ */
+function nameBefore(index, file, place) {
+    const key = placeKey(place);
+    const modules = index.bindings.get(file) ?? [];
+    const bare = [...ownNames(index, file), ...index.imports.get(file) ?? []]
+        .find(e => placeKey(e) === key && !modules.some(m => m.name === e.name));
+    const reached = m => [...reachedFrom(index, file, m.file).values()].find(e => placeKey(e) === key);
+    const through = modules.find(reached);
+
+    return bare?.name ?? (through && `${through.name}::${reached(through).name}`);
+}
+
 /**
  * The `cdoc` line of the C declaration at `place` that documents what a record or an item names (spec 2.8), by its
  * key, its name in its name space of C (C23 6.2.3): a member after its struct's or union's name, its `container`, a
@@ -824,9 +872,11 @@ function memberList(index, place, linesOf) {
  * how its lanes are named and what its operators do (spec 7.11), and for a matrix, its columns and operators (spec
  * 7.17), told from the type its `top` record's detail spells as cove's messages do, `float<4>` or `float<3,4>`; then
  * `Impls in scope:`, each impl that names its type through it (its `alias` lines) whose functions `file` can call (its
- * `scope` lines, spec 3.5), its head as written with its module, a method as `.name` and a static function as
- * `Name::name`, a `_` name left out, in the order of their files and lines. '' for anything else, or a typedef with
- * neither list.
+ * `scope` lines, spec 3.5), its head as written with its module, and each function as `file` calls it: a method as
+ * `.name` and a static function as `T::name`, `T` the typedef as `file` writes it before `::` (nameBefore); one that
+ * an `unreached` line names for `file` by its trait, written so too, as `Tr::name(p)` or `T::Tr::name`; one `file` can
+ * write no call of, or whose name starts with `_`, left out, and an impl with none left not listed; in the order of
+ * their files and lines. '' for anything else, or a typedef with neither list.
  *
  * @param file - the file whose hover or completion asks.
  */
@@ -848,20 +898,25 @@ function typedefLists(index, place, linesOf, file) {
         'product; `+` and `-` with a matrix, `+`, `-`, `*`, `/` with a scalar, and unary `-`, `+` act per element']
         : lane ? [`Vector of ${count} \`${lane}\` lanes:`, lanes, '- operators act lane by lane, `<`, `<=`, `>` and ' +
         "`>=` giving a lane mask and `==`, `!=` one `bool`; `&&`, `||` and `!` keep C's rules"] : [];
-    const name = linesOf(place.file)[typedef.line].slice(typedef.start, typedef.end);
+    const name = nameBefore(index, file, place); // the typedef as `file` writes it before `::`
     const scope = index.scopes.get(file) ?? [];
     const groups = new Map(); // each impl's head, its `alias` place -> its functions as called
     const byPlace = (a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.character - b.character;
     let head; // the head of the impl of the functions that follow, its `alias` line first by place
+    let trait; // that impl's trait as `file` writes it before `::`; null or undefined for none
 
     for (const at of [...(index.aliases.get(placeKey(place)) ?? [])].sort(byPlace)) {
         const record = scope.includes(at.file) ? declaredAt(index, at) : undefined;
         const called = record && linesOf(at.file)[record.line].slice(record.start, record.end);
-        head = index.impls.some(i => placeKey(i) === placeKey(at)) ? at : head;
+        const impl = index.impls.find(i => placeKey(i) === placeKey(at));
+        head = impl ? at : head;
+        trait = impl ? impl.trait && nameBefore(index, file, impl.trait) : trait;
+        const reached = !index.unreached.has(`${file}\n${placeKey(at)}\n${placeKey(place)}`);
+        const call = record?.kind === 'method' ? (reached ? `.${called}` : trait && `${trait}::${called}(p)`)
+            : name && (reached ? `${name}::${called}` : trait && `${name}::${trait}::${called}`);
 
-        if (['method', 'function'].includes(record?.kind) && !called.startsWith('_')) {
-            (groups.get(head) ?? groups.set(head, []).get(head))
-                .push(record.kind === 'method' ? `\`.${called}\`` : `\`${name}::${called}\``);
+        if (['method', 'function'].includes(record?.kind) && !called.startsWith('_') && call) {
+            (groups.get(head) ?? groups.set(head, []).get(head)).push(`\`${call}\``);
         }
     }
 
@@ -873,4 +928,5 @@ function typedefLists(index, place, linesOf, file) {
 }
 
 module.exports = { registerIndex, parseIndex, lineMapping, declarationOf, docOf, docTextOf, spanOf, entryOf, related,
-    currentPlaces, placeKey, indexes, OUTLINE, recordAt, locationOf, recordsOf, currentLines, ready, isExact };
+    currentPlaces, placeKey, indexes, OUTLINE, recordAt, locationOf, recordsOf, currentLines, ready, isExact,
+    exportsOf, reachedFrom, ownNames };

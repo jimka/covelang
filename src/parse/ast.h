@@ -743,6 +743,16 @@ enum class ExprKind : uint8_t {
 /** The letters of a swizzle, naming lanes 0 to 3 (spec 7.11). */
 constexpr std::string_view SWIZZLE_LETTERS = "xyzw";
 
+/** The most letters a swizzle has: one per lane `xyzw` names (spec 7.11). */
+constexpr size_t MAX_SWIZZLE_LETTERS = 4;
+
+/** True for `name`, 1 to 4 of the letters `x`, `y`, `z` and `w`: a swizzle's shape (spec 7.11). */
+inline bool swizzle_shaped(std::string_view name) {
+    bool letters = name.find_first_not_of(SWIZZLE_LETTERS) == std::string_view::npos;
+
+    return !name.empty() && name.size() <= MAX_SWIZZLE_LETTERS && letters;
+}
+
 /** The levels of Expr::temporary_types, a vector operation's and those of Ord's compare on a T (spec 7.11, 8.8). */
 enum VectorTemporary : uint8_t {
     // a `==` or `!=`'s lane mask, a swizzle's object or write's value, compare's receiver, a matrix operation's left or
