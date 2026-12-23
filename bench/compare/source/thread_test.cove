@@ -1,0 +1,235 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::thread's Mutex and spawn, against C's pthread_mutex_lock and pthread_create, C++'s std::mutex and std::thread,
+// Rust's std::sync::Mutex and std::thread, and Zig's std.Io.Mutex and std.Thread (docs/performance.md). Each loop's
+// answer is a counter: the lock works add 1 under the lock n times in all, the spawn work 1 in each of n threads.
+import harness;
+import foreign;
+import std::thread;
+import std::error;
+import std::bench;
+import std::test;
+import std::types;
+import std::libc::io as cio;    // fprintf and stderr; `as`, as the other benchmarks name it
+import std::libc::stdlib;
+import c "pthread.h";
+
+/** Ends the process with a message naming what failed, when `e` is a failure: a loop cannot go on without it. */
+static void ensure(thread::Error e, const char *what) {
+    if (e.failed()) {
+        fprintf(stderr, "thread_test: cannot %s: %s\n", what, error::message(e));
+        abort();
+    }
+}
+
+/** Ends the process as `ensure` does, for a C call's returned error number. */
+static void ensure_c(int result, const char *what) {
+    ensure(error::from_code(result), what);
+}
+
+/** The steps of thread k of four sharing n: n / 4 each, the first n % 4 one more. */
+static size_t share(size_t n, size_t k) {
+    return n / 4 + (k < n % 4 ? 1 : 0);
+}
+
+/** thread::Mutex's lock, an add and unlock, n times in one thread; the counter. */
+static void std_lock(Inputs *in, size_t n) {
+    thread::Mutex lock = {};
+    uint64_t count = 0;
+
+    ensure(lock.init(), "make a mutex");
+
+    for (size_t i = 0; i < n; i++) {
+        lock.lock();
+        count++;
+        lock.unlock();
+    }
+
+    lock.destroy();
+    in.result = count;
+}
+
+/** pthread_mutex_lock, an add and pthread_mutex_unlock, as std_lock. */
+static void c_lock(Inputs *in, size_t n) {
+    pthread_mutex_t lock = {};
+    uint64_t count = 0;
+
+    ensure_c(pthread_mutex_init(&lock, nullptr), "make a mutex");
+
+    for (size_t i = 0; i < n; i++) {
+        (void)pthread_mutex_lock(&lock);    // cannot fail on a ready mutex of default attributes
+        count++;
+        (void)pthread_mutex_unlock(&lock);    // cannot fail for the thread that locked it
+    }
+
+    (void)pthread_mutex_destroy(&lock);    // cannot fail on an unlocked mutex
+    in.result = count;
+}
+
+/** One of four threads adding under one std mutex. */
+struct Locker {
+    thread::Mutex *lock;    // shared by the four
+    uint64_t *count;        // guarded by `lock`
+    size_t steps;           // this thread's adds
+}
+
+impl thread::Task for Locker {
+    void run() {
+        for (size_t i = 0; i < self.steps; i++) {
+            self.lock.lock();
+            (*self.count)++;
+            self.lock.unlock();
+        }
+    }
+}
+
+/** Four threads sharing n adds under one thread::Mutex, started with thread::spawn; the counter. */
+static void std_lock_4(Inputs *in, size_t n) {
+    thread::Mutex lock = {};
+    uint64_t count = 0;
+    Locker tasks[4] = {};
+    thread::Thread threads[4] = {};
+
+    ensure(lock.init(), "make a mutex");
+
+    for (size_t k = 0; k < 4; k++) {
+        tasks[k] = (Locker){ &lock, &count, share(n, k) };
+        thread::Error e = {};
+        threads[k], e = thread::spawn(&tasks[k]);
+        ensure(e, "start a thread");
+    }
+
+    for (size_t k = 0; k < 4; k++) {
+        threads[k].join();
+    }
+
+    lock.destroy();
+    in.result = count;
+}
+
+/** One of four C threads adding under one pthread mutex. */
+struct CLocker {
+    pthread_mutex_t *lock;    // shared by the four
+    uint64_t *count;          // guarded by `lock`
+    size_t steps;             // this thread's adds
+}
+
+/** A C thread's start: the adds of the `CLocker` at `arg`; null. */
+static void *c_locker_run(void *arg) {
+    CLocker *task = arg;
+
+    for (size_t i = 0; i < task.steps; i++) {
+        (void)pthread_mutex_lock(task.lock);    // cannot fail on a ready mutex of default attributes
+        (*task.count)++;
+        (void)pthread_mutex_unlock(task.lock);    // cannot fail for the thread that locked it
+    }
+
+    return nullptr;
+}
+
+/** Four threads sharing n adds under one pthread mutex, started with pthread_create, as std_lock_4. */
+static void c_lock_4(Inputs *in, size_t n) {
+    pthread_mutex_t lock = {};
+    uint64_t count = 0;
+    CLocker tasks[4] = {};
+    pthread_t threads[4] = {};
+
+    ensure_c(pthread_mutex_init(&lock, nullptr), "make a mutex");
+
+    for (size_t k = 0; k < 4; k++) {
+        tasks[k] = (CLocker){ &lock, &count, share(n, k) };
+        ensure_c(pthread_create(&threads[k], nullptr, c_locker_run, &tasks[k]), "start a thread");
+    }
+
+    for (size_t k = 0; k < 4; k++) {
+        ensure_c(pthread_join(threads[k], nullptr), "join a thread");
+    }
+
+    (void)pthread_mutex_destroy(&lock);    // cannot fail on an unlocked mutex
+    in.result = count;
+}
+
+/** A thread's work in the spawn work: one add, read after the join. */
+struct Adder {
+    uint64_t *count;    // the counter; one thread at a time adds
+}
+
+impl thread::Task for Adder {
+    void run() {
+        (*self.count)++;
+    }
+}
+
+/** thread::spawn of a thread that adds 1, then join, n times; the counter. */
+static void std_spawn(Inputs *in, size_t n) {
+    uint64_t count = 0;
+    Adder task = { &count };
+
+    for (size_t i = 0; i < n; i++) {
+        thread::Thread t, thread::Error e = thread::spawn(&task);
+        ensure(e, "start a thread");
+        t.join();
+    }
+
+    in.result = count;
+}
+
+/** A C thread's start in the spawn work: one add to the `uint64_t` counter at `arg`; null. */
+static void *c_adder_run(void *arg) {
+    uint64_t *count = arg;
+
+    (*count)++;
+
+    return nullptr;
+}
+
+/** pthread_create of a thread that adds 1, then pthread_join, as std_spawn. */
+static void c_spawn(Inputs *in, size_t n) {
+    uint64_t count = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        pthread_t t = {};
+        ensure_c(pthread_create(&t, nullptr, c_adder_run, &count), "start a thread");
+        ensure_c(pthread_join(t, nullptr), "join a thread");
+    }
+
+    in.result = count;
+}
+
+[[bench]] void locks_and_threads() {
+    harness::prepare();
+    harness::measure("Mutex lock and unlock", std_lock, "pthread_mutex_lock (C)", c_lock);
+    harness::measure("Mutex lock and unlock", std_lock, "std::mutex (C++)", cxx_mutex_lock);
+    harness::measure("Mutex lock and unlock", std_lock, "std::sync::Mutex (Rust)", rust_mutex_lock);
+    harness::measure("Mutex lock and unlock", std_lock, "std.Io.Mutex (Zig)", zig_mutex_lock);
+    harness::measure("Mutex, 4 threads", std_lock_4, "pthread_mutex_lock (C)", c_lock_4);
+    harness::measure("Mutex, 4 threads", std_lock_4, "std::mutex (C++)", cxx_mutex_lock_4);
+    harness::measure("Mutex, 4 threads", std_lock_4, "std::sync::Mutex (Rust)", rust_mutex_lock_4);
+    harness::measure("Mutex, 4 threads", std_lock_4, "std.Io.Mutex (Zig)", zig_mutex_lock_4);
+    harness::measure("spawn and join", std_spawn, "pthread_create and join (C)", c_spawn);
+    harness::measure("spawn and join", std_spawn, "std::thread (C++)", cxx_spawn_join);
+    harness::measure("spawn and join", std_spawn, "std::thread::spawn (Rust)", rust_spawn_join);
+    harness::measure("spawn and join", std_spawn, "std.Thread.spawn (Zig)", zig_spawn_join);
+}
+
+[[test]] void threads_work_alike() {
+    harness::prepare();
+    const char *names[] = {
+        "std-lock", "c-lock", "cxx-lock", "rust-lock", "zig-lock", "std-lock-4", "c-lock-4", "cxx-lock-4",
+        "rust-lock-4", "zig-lock-4", "std-spawn", "c-spawn", "cxx-spawn", "rust-spawn", "zig-spawn",
+    };
+    Loop loops[] = {
+        std_lock, c_lock, cxx_mutex_lock, rust_mutex_lock, zig_mutex_lock, std_lock_4, c_lock_4, cxx_mutex_lock_4,
+        rust_mutex_lock_4, zig_mutex_lock_4, std_spawn, c_spawn, cxx_spawn_join, rust_spawn_join, zig_spawn_join,
+    };
+
+    for (size_t n = 1; n <= 3; n += 2) {
+        for (size_t k = 0; k < sizeof(loops) / sizeof(loops[0]); k++) {
+            harness::run(loops[k], n);
+            test::checkf(harness::inputs.result == n, "%s, n %zu: %llu, not %zu", names[k], n,
+                         (unsigned long long)harness::inputs.result, n);
+        }
+    }
+}

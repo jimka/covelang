@@ -1371,6 +1371,77 @@ export fn zig_spawn_wait(in: *Inputs, n: usize) void {
     in.result = succeeded;
 }
 
+/// std.Io.Mutex's lockUncancelable, an add and unlock, n times in one thread; the counter. The mutex waits and wakes
+/// through an Io, which the loop makes, a Threaded one over the C allocator: the global single-threaded Io supports no
+/// concurrency.
+export fn zig_mutex_lock(in: *Inputs, n: usize) void {
+    var threaded: std.Io.Threaded = .init(c_allocator, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+    var lock: std.Io.Mutex = .init;
+    var count: u64 = 0;
+
+    for (0..n) |_| {
+        lock.lockUncancelable(io);
+        count += 1;
+        lock.unlock(io);
+    }
+
+    in.result = count;
+}
+
+/// What the four threads of zig_mutex_lock_4 share: the mutex, the counter it guards and the Io it waits through.
+const Locked = struct {
+    lock: std.Io.Mutex = .init,
+    count: u64 = 0,
+    io: std.Io,
+};
+
+/// One thread's adds of zig_mutex_lock_4: steps times lockUncancelable, an add and unlock.
+fn addLocked(shared: *Locked, steps: usize) void {
+    for (0..steps) |_| {
+        shared.lock.lockUncancelable(shared.io);
+        shared.count += 1;
+        shared.lock.unlock(shared.io);
+    }
+}
+
+/// Four std.Threads sharing n adds under one std.Io.Mutex: n / 4 each, the first n % 4 one more; the counter.
+export fn zig_mutex_lock_4(in: *Inputs, n: usize) void {
+    var threaded: std.Io.Threaded = .init(c_allocator, .{});
+    defer threaded.deinit();
+    var shared: Locked = .{ .io = threaded.io() };
+    var threads: [4]std.Thread = undefined;
+
+    for (&threads, 0..) |*t, k| {
+        const steps = n / 4 + @intFromBool(k < n % 4);
+        t.* = std.Thread.spawn(.{}, addLocked, .{ &shared, steps }) catch @panic("a thread starts");
+    }
+
+    for (threads) |t| {
+        t.join();
+    }
+
+    in.result = shared.count;
+}
+
+/// The spawn work's thread: one add to the counter, read after the join.
+fn addOne(count: *u64) void {
+    count.* += 1;
+}
+
+/// std.Thread.spawn of a thread that adds 1, then join, n times; the counter.
+export fn zig_spawn_join(in: *Inputs, n: usize) void {
+    var count: u64 = 0;
+
+    for (0..n) |_| {
+        const t = std.Thread.spawn(.{}, addOne, .{&count}) catch @panic("a thread starts");
+        t.join();
+    }
+
+    in.result = count;
+}
+
 /// The seed every random work's generator starts from, once per call: foreign.h's RANDOM_SEED.
 const RANDOM_SEED: u64 = 42;
 

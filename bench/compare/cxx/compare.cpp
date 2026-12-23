@@ -21,11 +21,13 @@
 #include <iterator>
 #include <map>
 #include <memory_resource>
+#include <mutex>
 #include <queue>
 #include <random>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -1235,6 +1237,55 @@ extern "C" void cxx_fork_execv(Inputs *in, size_t n) {
     }
 
     in->result = succeeded;
+}
+
+/** std::mutex's lock, an add and unlock, n times in one thread; the counter. */
+extern "C" void cxx_mutex_lock(Inputs *in, size_t n) {
+    std::mutex lock;
+    uint64_t count = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        std::lock_guard<std::mutex> guard(lock);
+        count++;
+    }
+
+    in->result = count;
+}
+
+/** Four std::threads sharing n adds under one std::mutex: n / 4 each, the first n % 4 one more; the counter. */
+extern "C" void cxx_mutex_lock_4(Inputs *in, size_t n) {
+    std::mutex lock;
+    uint64_t count = 0;
+    std::thread threads[4];
+
+    for (size_t k = 0; k < 4; k++) {
+        size_t steps = n / 4 + (k < n % 4 ? 1 : 0);
+
+        threads[k] = std::thread([&lock, &count, steps] {
+            for (size_t i = 0; i < steps; i++) {
+                std::lock_guard<std::mutex> guard(lock);
+                count++;
+            }
+        });
+    }
+
+    for (std::thread &t : threads) {
+        t.join();
+    }
+
+    in->result = count;
+}
+
+/** A std::thread that adds 1, then join, n times; the counter. */
+extern "C" void cxx_spawn_join(Inputs *in, size_t n) {
+    uint64_t count = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        std::thread t([&count] { count++; });
+        t.join();
+    }
+
+    in->result = count;
 }
 
 /** mt19937_64's words into random_words, n times, from a generator seeded once per call; the last word. */
