@@ -1,0 +1,1184 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * `sys/socket.h`, one POSIX header, for sockets: it passes on every name the header makes visible, such as `socket`,
+ * `bind`, `struct sockaddr` and the `AF_` and `SOCK_` names. Cove documents each name; an entry says which
+ * feature-test macros declare a name that Cove's default flags hide. `SOL_SOCKET` and the `SO_` options come from the
+ * kernel's `asm/socket.h`, without Cove's text.
+ *
+ * Example:
+ * ```cove
+ * import std::posix::socket;
+ *
+ * int connected_pair(int *fds) {
+ *     return socket::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, fds);
+ * }
+ * ```
+ *
+ * See: [the std::posix guide](https://covelang.org/std/posix/),
+ * [std::posix::socket](https://covelang.org/api/std/posix/socket/).
+ */
+
+import c "sys/socket.h";
+
+// Importers get every name its header makes visible here.
+export c "sys/socket.h";
+
+/**
+ * An unsigned integer type that holds an address family, such as `AF_INET`: the type of the family member that begins
+ * every socket address structure. glibc makes it an `unsigned short`.
+ *
+ * See: POSIX `<sys/socket.h>`.
+ */
+[[doc(sa_family_t)]];
+
+/**
+ * The header of one item of ancillary data, which travels beside a message's bytes in `sendmsg` and `recvmsg`, as
+ * descriptors do with `SCM_RIGHTS`. The item's data follows the header, aligned as `CMSG_DATA` gives it. Walk the
+ * items of a buffer with `CMSG_FIRSTHDR` and `CMSG_NXTHDR`, and size them with `CMSG_SPACE` and `CMSG_LEN`, never with
+ * `sizeof`.
+ *
+ * See: POSIX `<sys/socket.h>`.
+ */
+[[doc(struct cmsghdr)]];
+
+/**
+ * The length in bytes of the item: the header and its data, without the padding after it, as `CMSG_LEN` computes it.
+ * POSIX makes it a `socklen_t`; glibc a `size_t`, as Linux has it.
+ *
+ * See: POSIX `<sys/socket.h>`.
+ */
+[[doc(struct cmsghdr.cmsg_len)]];
+
+[[doc(struct cmsghdr.cmsg_level)]];    // The item's protocol, such as `SOL_SOCKET`. See: POSIX `<sys/socket.h>`.
+[[doc(struct cmsghdr.cmsg_type)]];     // The item's kind in its level, as `SCM_RIGHTS`. See: POSIX `<sys/socket.h>`.
+
+/**
+ * A buffer as an address and a length in bytes, one piece of the scattered memory that a single call reads into or
+ * writes from, as the `msg_iov` array of `struct msghdr` and the arrays of `readv`, `writev` and `vmsplice`.
+ * `sys/socket.h` defines it in every build, and so does `sys/uio.h`. Under `-D_GNU_SOURCE`, `fcntl.h` defines it too,
+ * and `sys/mman.h` declares the tag for `process_madvise`.
+ *
+ * See: POSIX `<sys/uio.h>`.
+ */
+[[doc(struct iovec)]];
+
+/**
+ * The members of `struct iovec`.
+ *
+ * `iov_base`: the address of the buffer's first byte.
+ *
+ * `iov_len`: the buffer's length in bytes.
+ *
+ * See: POSIX `<sys/uio.h>`.
+ */
+[[doc(struct iovec.iov_base, struct iovec.iov_len)]];
+
+/**
+ * What the option `SO_LINGER` reads and sets: whether `close` on a connected socket waits for the data still queued to
+ * go out, and for how long.
+ *
+ * See: POSIX `<sys/socket.h>`.
+ */
+[[doc(struct linger)]];
+
+/**
+ * Nonzero to make `close` wait while queued data remains to be sent, up to `l_linger`; 0 to return at once and let the
+ * system send it afterwards.
+ *
+ * See: POSIX `<sys/socket.h>`.
+ */
+[[doc(struct linger.l_onoff)]];
+
+[[doc(struct linger.l_linger)]];    // The longest wait in seconds, when `l_onoff` is set. See: POSIX `<sys/socket.h>`.
+
+/**
+ * A message as `sendmsg` sends it and `recvmsg` receives it: an optional peer address, the bytes as an array of
+ * buffers, ancillary data and, after a receive, flags. Zero it with `{}` and fill in only what the call needs.
+ *
+ * See: POSIX `<sys/socket.h>`.
+ */
+[[doc(struct msghdr)]];
+
+/**
+ * Where the peer's address is: for `sendmsg` on an unconnected socket, the destination; for `recvmsg`, room the call
+ * fills with the sender's address. Null when no address is wanted.
+ *
+ * See: POSIX `<sys/socket.h>`.
+ */
+[[doc(struct msghdr.msg_name)]];
+
+/**
+ * How many bytes the buffer at `msg_name` holds; `recvmsg` stores there the length of the address it wrote.
+ *
+ * See: POSIX `<sys/socket.h>`.
+ */
+[[doc(struct msghdr.msg_namelen)]];
+
+/**
+ * An array of `msg_iovlen` buffers: the bytes to send, taken in order, or the room to receive into, filled in order.
+ *
+ * See: POSIX `<sys/socket.h>`.
+ */
+[[doc(struct msghdr.msg_iov)]];
+
+/**
+ * The number of buffers in `msg_iov`. POSIX makes it an `int`; glibc a `size_t`, as Linux has it.
+ *
+ * See: POSIX `<sys/socket.h>`.
+ */
+[[doc(struct msghdr.msg_iovlen)]];
+
+/**
+ * The buffer of ancillary data: the items to send, each a `struct cmsghdr` and its data, or the room `recvmsg` fills
+ * with the items received. Null when there are none.
+ *
+ * See: POSIX `<sys/socket.h>`.
+ */
+[[doc(struct msghdr.msg_control)]];
+
+/**
+ * How many bytes `msg_control` holds; `recvmsg` stores there the bytes of ancillary data it wrote. POSIX makes it a
+ * `socklen_t`; glibc a `size_t`, as Linux has it.
+ *
+ * See: POSIX `<sys/socket.h>`.
+ */
+[[doc(struct msghdr.msg_controllen)]];
+
+/**
+ * After `recvmsg`, flags that describe the message received, such as `MSG_TRUNC` when the datagram did not fit,
+ * `MSG_CTRUNC` when the ancillary data did not, and `MSG_EOR` or `MSG_OOB`. `sendmsg` ignores it.
+ *
+ * See: POSIX `<sys/socket.h>`.
+ */
+[[doc(struct msghdr.msg_flags)]];
+
+/**
+ * The generic socket address, the type the socket functions take a pointer to. A program fills the structure of its
+ * family, such as `struct sockaddr_in` or `struct sockaddr_un`, and passes its address cast to `struct sockaddr *`,
+ * with its size.
+ *
+ * See: POSIX `<sys/socket.h>`.
+ */
+[[doc(struct sockaddr)]];
+
+[[doc(struct sockaddr.sa_family)]];    // The address family, an `AF_` value. See: POSIX `<sys/socket.h>`.
+
+/**
+ * The address proper, whose layout the family decides. glibc gives it 14 bytes, which is too short for some
+ * families: the real size is the one passed beside the pointer.
+ *
+ * See: POSIX `<sys/socket.h>`.
+ */
+[[doc(struct sockaddr.sa_data)]];
+
+/**
+ * A socket address structure that is large enough, and aligned enough, for the address of any family the system
+ * supports. Declare one to receive an address of a family not known in advance, as from `accept` or `recvfrom`, then
+ * read `ss_family` and cast it to the family's own structure.
+ *
+ * See: POSIX `<sys/socket.h>`.
+ */
+[[doc(struct sockaddr_storage)]];
+
+[[doc(struct sockaddr_storage.ss_family)]];    // The address family, an `AF_` value. See: POSIX `<sys/socket.h>`.
+
+/**
+ * One message of `sendmmsg` or `recvmmsg`: a `struct msghdr` and the number of bytes the call moved for it.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `sendmmsg(2)`.
+ */
+[[doc(struct mmsghdr), optional]];
+
+/**
+ * The members of `struct mmsghdr`.
+ *
+ * `msg_hdr`: the message, as `sendmsg` or `recvmsg` takes it.
+ *
+ * `msg_len`: set by the call: the bytes sent or received for this message.
+ *
+ * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares them. Cove cannot
+ * tell what another C library declares.
+ *
+ * See: Linux `sendmmsg(2)`.
+ */
+[[doc(struct mmsghdr.msg_hdr, struct mmsghdr.msg_len), optional]];
+
+/**
+ * The socket address of 4.3BSD, with an `unsigned short` family and 14 bytes of address, as the old `talk` protocol
+ * still sends it on the network. New code uses `struct sockaddr`.
+ *
+ * See: glibc's `bits/types/struct_osockaddr.h`.
+ */
+[[doc(struct osockaddr)]];
+
+/**
+ * The members of `struct osockaddr`.
+ *
+ * `sa_family`: the address family.
+ *
+ * `sa_data`: the address, 14 bytes.
+ *
+ * See: glibc's `bits/types/struct_osockaddr.h`.
+ */
+[[doc(struct osockaddr.sa_family, struct osockaddr.sa_data)]];
+
+/**
+ * Socket address structures of other headers, such as `sys/un.h`'s `struct sockaddr_un`. Under `-D_GNU_SOURCE`,
+ * `sys/socket.h` names them only as pointer members of the transparent union its functions take, so they stay
+ * incomplete until their own header is included.
+ *
+ * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares them. Cove cannot
+ * tell what another C library declares.
+ *
+ * See: glibc's `sys/socket.h`.
+ */
+[[doc(struct sockaddr_at, struct sockaddr_ax25, struct sockaddr_dl, struct sockaddr_eon, struct sockaddr_inarp,
+    struct sockaddr_ipx, struct sockaddr_iso, struct sockaddr_ns, struct sockaddr_un, struct sockaddr_x25), optional]];
+
+/**
+ * A process's credentials, as a Unix domain socket carries them: the item of an `SCM_CREDENTIALS` message, or the
+ * value of the option `SO_PEERCRED`.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `unix(7)`.
+ */
+[[doc(struct ucred), optional]];
+
+/**
+ * The members of `struct ucred`. A sender must give its own IDs, unless it holds the capability to give others.
+ *
+ * `pid`: the process ID.
+ *
+ * `uid`: the user ID.
+ *
+ * `gid`: the group ID.
+ *
+ * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares them. Cove cannot
+ * tell what another C library declares.
+ *
+ * See: Linux `unix(7)`.
+ */
+[[doc(struct ucred.pid, struct ucred.uid, struct ucred.gid), optional]];
+
+/**
+ * Takes the first connection waiting on a listening socket and gives it a socket of its own. Without a waiting
+ * connection, it waits for one, unless the socket is non-blocking. The new socket has the listening socket's type and
+ * protocol; on Linux it inherits neither `O_NONBLOCK` nor close-on-exec, which `accept4` sets.
+ *
+ * Parameters:
+ * - `socket`: a socket on which `listen` was called.
+ * - `address`: where the peer's address goes; or null.
+ * - `address_len`: on entry, the size of the buffer at `address`; on return, the size of the peer's address, which is
+ *   cut short when it was larger. Null when `address` is.
+ *
+ * Returns:
+ * - `int`: the new socket's descriptor; -1 on failure, with `errno` set, as `EAGAIN` or `EWOULDBLOCK` when a
+ *   non-blocking socket has no connection waiting, or `EINTR` when a signal interrupted the wait.
+ *
+ * Cost:
+ * One system call, `accept`, which waits for a connection unless the socket is non-blocking.
+ *
+ * See: POSIX `accept`.
+ */
+[[doc(accept)]];
+
+/**
+ * Takes the first connection waiting on a listening socket, as `accept` does, and sets flags on the new descriptor in
+ * the same step, so that no other thread's `fork` and `exec` can see it without close-on-exec.
+ *
+ * Parameters:
+ * - `socket`: a socket on which `listen` was called.
+ * - `address`: where the peer's address goes; or null.
+ * - `address_len`: as for `accept`.
+ * - `flag`: 0, or `SOCK_CLOEXEC` and `SOCK_NONBLOCK` joined with `|`.
+ *
+ * Returns:
+ * - `int`: the new socket's descriptor; -1 on failure, with `errno` set, as for `accept`, or `EINVAL` for an unknown
+ *   flag.
+ *
+ * Cost:
+ * One system call, `accept4`, which waits for a connection unless the socket is non-blocking.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: POSIX `accept4`.
+ */
+[[doc(accept4), optional]];
+
+/**
+ * Gives a socket its local address, such as the IP address and port a server listens on, or the path of a Unix domain
+ * socket, which the call creates in the file system.
+ *
+ * Parameters:
+ * - `socket`: a socket that has no address yet.
+ * - `address`: the address, a structure of the socket's family cast to `const struct sockaddr *`.
+ * - `address_len`: the size of that structure in bytes.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set, as `EADDRINUSE` when another socket holds the address, or
+ *   `EACCES` for a port the process may not use.
+ *
+ * Cost:
+ * One system call, `bind`.
+ *
+ * See: POSIX `bind`.
+ */
+[[doc(bind)]];
+
+/**
+ * Connects a socket to a peer. For a stream socket it sets up the connection, and waits until the peer accepts it,
+ * unless the socket is non-blocking. For a datagram socket it only sets the default destination of `send` and the
+ * only source `recv` takes datagrams from.
+ *
+ * Parameters:
+ * - `socket`: the socket.
+ * - `address`: the peer's address, a structure of the socket's family cast to `const struct sockaddr *`.
+ * - `address_len`: the size of that structure in bytes.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set, as `ECONNREFUSED` when nothing listens at the address,
+ *   `EINPROGRESS` when a non-blocking socket goes on connecting in the background, or `EINTR` when a signal
+ *   interrupted the wait, after which the connection goes on in the background too.
+ *
+ * Cost:
+ * One system call, `connect`, which for a stream socket waits for the peer unless the socket is non-blocking.
+ *
+ * See: POSIX `connect`.
+ */
+[[doc(connect)]];
+
+/**
+ * Gives the address of the peer a socket is connected to.
+ *
+ * Parameters:
+ * - `socket`: a connected socket.
+ * - `address`: where the address goes.
+ * - `address_len`: on entry, the size of the buffer at `address`; on return, the size of the address, which is cut
+ *   short when it was larger.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set, as `ENOTCONN` for a socket with no peer.
+ *
+ * Cost:
+ * One system call, `getpeername`.
+ *
+ * See: POSIX `getpeername`.
+ */
+[[doc(getpeername)]];
+
+/**
+ * Gives a socket's local address, as `bind` set it or the system chose it, such as the port picked for a bind to port
+ * 0.
+ *
+ * Parameters:
+ * - `socket`: the socket.
+ * - `address`: where the address goes.
+ * - `address_len`: on entry, the size of the buffer at `address`; on return, the size of the address, which is cut
+ *   short when it was larger.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call, `getsockname`.
+ *
+ * See: POSIX `getsockname`.
+ */
+[[doc(getsockname)]];
+
+/**
+ * Reads the value of a socket option, such as `SO_ERROR` at level `SOL_SOCKET`, or `TCP_NODELAY` at level
+ * `IPPROTO_TCP`.
+ *
+ * Parameters:
+ * - `socket`: the socket.
+ * - `level`: the layer that owns the option: `SOL_SOCKET` for the socket itself, or a protocol number such as
+ *   `IPPROTO_TCP`.
+ * - `option_name`: the option.
+ * - `option_value`: where the value goes, often an `int`.
+ * - `option_len`: on entry, the size of the buffer at `option_value`; on return, the size of the value.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set, as `ENOPROTOOPT` for an option the level does not know.
+ *
+ * Cost:
+ * One system call, `getsockopt`.
+ *
+ * See: POSIX `getsockopt`.
+ */
+[[doc(getsockopt)]];
+
+/**
+ * Marks a stream socket as one that accepts connections, and sets how many may wait for `accept`. The socket needs an
+ * address first, from `bind`; Linux gives an Internet socket without one a free port.
+ *
+ * Parameters:
+ * - `socket`: a bound stream or sequenced-packet socket.
+ * - `backlog`: how many connections may wait; `SOMAXCONN` asks for the system's most. Linux silently lowers a larger
+ *   value to the limit that `/proc/sys/net/core/somaxconn` holds.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set, as `EADDRINUSE` when another socket listens on the address,
+ *   or `EOPNOTSUPP` for a datagram socket.
+ *
+ * Cost:
+ * One system call, `listen`.
+ *
+ * See: POSIX `listen`.
+ */
+[[doc(listen)]];
+
+/**
+ * Receives bytes from a connected socket: the same as `recvfrom` with null for the address. Without `flags` it reads
+ * as `read` does.
+ *
+ * Parameters:
+ * - `socket`: a connected socket.
+ * - `buffer`: where the bytes go.
+ * - `length`: the room at `buffer` in bytes.
+ * - `flags`: 0, or `MSG_` flags joined with `|`, such as `MSG_PEEK` or `MSG_WAITALL`.
+ *
+ * Returns:
+ * - `ssize_t`: the number of bytes received, which may be fewer than `length`; 0 when a stream's peer shut down its
+ *   side; -1 on failure, with `errno` set, as `EAGAIN` or `EWOULDBLOCK` when nothing waits on a non-blocking socket.
+ *
+ * Cost:
+ * One system call, `recvfrom`, which waits for data unless the socket is non-blocking or `MSG_DONTWAIT` is given.
+ *
+ * See: POSIX `recv`.
+ */
+[[doc(recv)]];
+
+/**
+ * Receives bytes from a socket, and the address of the sender, as a datagram socket needs. A datagram that does not
+ * fit in `length` bytes loses the rest.
+ *
+ * Parameters:
+ * - `socket`: the socket.
+ * - `buffer`: where the bytes go.
+ * - `length`: the room at `buffer` in bytes.
+ * - `flags`: 0, or `MSG_` flags joined with `|`.
+ * - `address`: where the sender's address goes; or null.
+ * - `address_len`: on entry, the size of the buffer at `address`; on return, the size of the address. Null when
+ *   `address` is.
+ *
+ * Returns:
+ * - `ssize_t`: the number of bytes received; 0 when a stream's peer shut down its side, or for an empty datagram; -1 on
+ *   failure, with `errno` set.
+ *
+ * Cost:
+ * One system call, `recvfrom`, which waits for data unless the socket is non-blocking or `MSG_DONTWAIT` is given.
+ *
+ * See: POSIX `recvfrom`.
+ */
+[[doc(recvfrom)]];
+
+/**
+ * Receives a message into the buffers that `message` lists, with the sender's address and any ancillary data. After
+ * the call, `msg_flags` says what did not fit: `MSG_TRUNC` for the datagram, `MSG_CTRUNC` for the ancillary data.
+ *
+ * Parameters:
+ * - `socket`: the socket.
+ * - `message`: the buffers, and room for the address and the ancillary data; the call updates `msg_namelen`,
+ *   `msg_controllen` and `msg_flags`.
+ * - `flags`: 0, or `MSG_` flags joined with `|`, such as `MSG_PEEK` or `MSG_CMSG_CLOEXEC`.
+ *
+ * Returns:
+ * - `ssize_t`: the number of bytes received; 0 when a stream's peer shut down its side, or for an empty datagram; -1 on
+ *   failure, with `errno` set.
+ *
+ * Cost:
+ * One system call, `recvmsg`, which waits for data unless the socket is non-blocking or `MSG_DONTWAIT` is given.
+ *
+ * See: POSIX `recvmsg`.
+ */
+[[doc(recvmsg)]];
+
+/**
+ * Sends bytes on a connected socket: the same as `sendto` with no address. Without `flags` it writes as `write` does.
+ * Writing to a stream whose peer has gone raises `SIGPIPE`, unless `MSG_NOSIGNAL` is given.
+ *
+ * Parameters:
+ * - `socket`: a connected socket.
+ * - `buffer`: the bytes.
+ * - `length`: the number of bytes.
+ * - `flags`: 0, or `MSG_` flags joined with `|`, such as `MSG_NOSIGNAL`.
+ *
+ * Returns:
+ * - `ssize_t`: the number of bytes sent, which on a stream may be fewer than `length`; -1 on failure, with `errno` set,
+ *   as `EPIPE` when the peer has gone.
+ *
+ * Cost:
+ * One system call, `sendto`, which waits for room unless the socket is non-blocking or `MSG_DONTWAIT` is given.
+ *
+ * See: POSIX `send`.
+ */
+[[doc(send)]];
+
+/**
+ * Sends the bytes of the buffers that `message` lists, in order, to the address it names, with any ancillary data,
+ * such as descriptors under `SCM_RIGHTS`.
+ *
+ * Parameters:
+ * - `socket`: the socket.
+ * - `message`: the buffers, the destination for an unconnected socket, and the ancillary data; `msg_flags` is ignored.
+ * - `flags`: 0, or `MSG_` flags joined with `|`, such as `MSG_NOSIGNAL`.
+ *
+ * Returns:
+ * - `ssize_t`: the number of bytes sent, which on a stream may be fewer than the buffers hold; -1 on failure, with
+ *   `errno` set.
+ *
+ * Cost:
+ * One system call, `sendmsg`, which waits for room unless the socket is non-blocking or `MSG_DONTWAIT` is given.
+ *
+ * See: POSIX `sendmsg`.
+ */
+[[doc(sendmsg)]];
+
+/**
+ * Sends bytes to an address, as a datagram socket needs: one call sends one datagram. A connection-mode socket, such as
+ * a stream, ignores the address, and Linux may refuse a non-null one there with `EISCONN`.
+ *
+ * Parameters:
+ * - `socket`: the socket.
+ * - `message`: the bytes.
+ * - `length`: the number of bytes.
+ * - `flags`: 0, or `MSG_` flags joined with `|`.
+ * - `dest_addr`: the destination, a structure of the socket's family cast to `const struct sockaddr *`.
+ * - `dest_len`: the size of that structure in bytes.
+ *
+ * Returns:
+ * - `ssize_t`: the number of bytes sent; -1 on failure, with `errno` set, as `EMSGSIZE` for a datagram too large to
+ *   send whole.
+ *
+ * Cost:
+ * One system call, `sendto`, which waits for room unless the socket is non-blocking or `MSG_DONTWAIT` is given.
+ *
+ * See: POSIX `sendto`.
+ */
+[[doc(sendto)]];
+
+/**
+ * Sets a socket option, such as `SO_REUSEADDR` at level `SOL_SOCKET`, or `TCP_NODELAY` at level `IPPROTO_TCP`.
+ *
+ * Parameters:
+ * - `socket`: the socket.
+ * - `level`: the layer that owns the option: `SOL_SOCKET` for the socket itself, or a protocol number such as
+ *   `IPPROTO_TCP`.
+ * - `option_name`: the option.
+ * - `option_value`: the new value, often an `int` that is 1 to turn a flag on and 0 to turn it off.
+ * - `option_len`: the size of the value in bytes.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set, as `ENOPROTOOPT` for an option the level does not know.
+ *
+ * Cost:
+ * One system call, `setsockopt`.
+ *
+ * See: POSIX `setsockopt`.
+ */
+[[doc(setsockopt)]];
+
+/**
+ * Ends one direction of a full-duplex connection, or both, while the descriptor stays open. After `SHUT_WR`, the peer
+ * reads the end of the stream once it has read what was sent before.
+ *
+ * Parameters:
+ * - `socket`: a connected socket.
+ * - `how`: `SHUT_RD`, `SHUT_WR` or `SHUT_RDWR`.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set, as `ENOTCONN` for a socket with no connection.
+ *
+ * Cost:
+ * One system call, `shutdown`.
+ *
+ * See: POSIX `shutdown`.
+ */
+[[doc(shutdown)]];
+
+/**
+ * Tells whether the next byte to read from a stream socket is the out-of-band mark, the place where urgent data was
+ * sent.
+ *
+ * Parameters:
+ * - `s`: a stream socket.
+ *
+ * Returns:
+ * - `int`: 1 at the mark; 0 elsewhere; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call, `ioctl` (`SIOCATMARK`).
+ *
+ * See: POSIX `sockatmark`.
+ */
+[[doc(sockatmark)]];
+
+/**
+ * Creates a socket, an endpoint for communication, and gives its descriptor. The socket has no address and no peer
+ * yet: `bind`, `listen`, `connect` or a send give it one.
+ *
+ * Parameters:
+ * - `domain`: the address family, such as `AF_INET`, `AF_INET6` or `AF_UNIX`.
+ * - `type`: the kind of socket, such as `SOCK_STREAM` or `SOCK_DGRAM`, optionally joined with `|` to `SOCK_CLOEXEC`
+ *   and `SOCK_NONBLOCK`.
+ * - `protocol`: 0 for the family's usual protocol of that type, or a protocol number such as `IPPROTO_UDP`.
+ *
+ * Returns:
+ * - `int`: the descriptor; -1 on failure, with `errno` set, as `EAFNOSUPPORT` for a family the system lacks, or
+ *   `EMFILE` when the process has no descriptor left.
+ *
+ * Cost:
+ * One system call, `socket`.
+ *
+ * See: POSIX `socket`.
+ */
+[[doc(socket)]];
+
+/**
+ * Creates two sockets connected to each other, as a pipe that runs both ways. Linux makes pairs only in the families
+ * `AF_UNIX` and, since Linux 4.12, `AF_TIPC`.
+ *
+ * Parameters:
+ * - `domain`: the address family, usually `AF_UNIX`.
+ * - `type`: the kind of socket, such as `SOCK_STREAM` or `SOCK_DGRAM`, optionally joined with `|` to `SOCK_CLOEXEC`
+ *   and `SOCK_NONBLOCK`.
+ * - `protocol`: 0.
+ * - `socket_vector`: an array of two `int`s, where the two descriptors go.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set, as `EOPNOTSUPP` for a family that cannot make pairs.
+ *
+ * Cost:
+ * One system call, `socketpair`.
+ *
+ * See: POSIX `socketpair`.
+ */
+[[doc(socketpair)]];
+
+/**
+ * The address of an item's data, which follows its header at the alignment that items need.
+ *
+ * Parameters:
+ * - `cmsg`: a pointer to the item's header.
+ *
+ * Returns:
+ * - `unsigned char *`: the first byte of the data. In glibc the call names an array member, which C converts to this
+ *   pointer.
+ *
+ * Cost:
+ * No call: an address computed in place.
+ *
+ * See: POSIX `<sys/socket.h>`.
+ */
+[[doc(CMSG_DATA)]];
+
+/**
+ * The item of ancillary data that follows `cmsg` in a message's buffer, or null when `cmsg` is the last one that fits
+ * in `msg_controllen` bytes.
+ *
+ * Parameters:
+ * - `mhdr`: the message whose `msg_control` holds the items.
+ * - `cmsg`: an item of that buffer.
+ *
+ * Returns:
+ * - `struct cmsghdr *`: the next item; null when there is none.
+ *
+ * Cost:
+ * No system call: a call of a glibc function that checks the lengths, which glibc's header defines inline when the C
+ * compiler optimizes.
+ *
+ * See: POSIX `<sys/socket.h>`.
+ */
+[[doc(CMSG_NXTHDR)]];
+
+/**
+ * The first item of ancillary data in a message's buffer, or null when the buffer is too small to hold one header.
+ *
+ * Parameters:
+ * - `mhdr`: the message whose `msg_control` holds the items.
+ *
+ * Returns:
+ * - `struct cmsghdr *`: the first item; null when there is none.
+ *
+ * Cost:
+ * No call: a few operations, which the C compiler inlines.
+ *
+ * See: POSIX `<sys/socket.h>`.
+ */
+[[doc(CMSG_FIRSTHDR)]];
+
+/**
+ * Sizes of an item of ancillary data whose data is `length` bytes. In glibc, a constant `length` gives a constant, so
+ * `CMSG_SPACE` can size a buffer.
+ *
+ * `CMSG_SPACE`: the bytes the item takes in the buffer, its header, its data and the padding after them; add one per
+ * item to size `msg_control`.
+ *
+ * `CMSG_LEN`: the value of the item's `cmsg_len`, its header and its data without the trailing padding.
+ *
+ * Parameters:
+ * - `length`: the number of bytes of data.
+ *
+ * Returns:
+ * - `size_t`, `size_t`: the size in bytes.
+ *
+ * Cost:
+ * No call: a few operations, which the C compiler inlines.
+ *
+ * See: POSIX `<sys/socket.h>`.
+ */
+[[doc(CMSG_SPACE, CMSG_LEN)]];
+
+/**
+ * Tests whether a descriptor refers to a file of a given type, from its `fstat`. Portable code calls `fstat` itself.
+ *
+ * Parameters:
+ * - `fd`: an open descriptor.
+ * - `fdtype`: a file type of `sys/stat.h`, such as `S_IFSOCK` or `S_IFREG`.
+ *
+ * Returns:
+ * - `int`: 1 when the file has that type; 0 when it has another; -1 on failure, with `errno` set as `fstat` sets it.
+ *
+ * Cost:
+ * One system call, `fstat`.
+ *
+ * See: Linux `isfdtype(3)`.
+ */
+[[doc(isfdtype)]];
+
+/**
+ * Receives up to `vlen` messages in one call, each as `recvmsg` would into the `msg_hdr` of one array element, and
+ * stores each one's byte count in its `msg_len`.
+ *
+ * Parameters:
+ * - `sockfd`: the socket.
+ * - `msgvec`: the array of messages.
+ * - `vlen`: how many messages `msgvec` holds.
+ * - `flags`: 0, or `MSG_` flags joined with `|`, such as `MSG_WAITFORONE` to stop waiting after the first message.
+ * - `timeout`: the longest wait; or null to wait until `vlen` messages arrive. Linux checks it only after each message
+ *   received, so a call that receives nothing can wait past it.
+ *
+ * Returns:
+ * - `int`: the number of messages received; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call, `recvmmsg`, which waits for messages unless the socket is non-blocking or `MSG_DONTWAIT` is given.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `recvmmsg(2)`.
+ */
+[[doc(recvmmsg), optional]];
+
+/**
+ * Sends up to `vlen` messages in one call, each as `sendmsg` would from the `msg_hdr` of one array element, and stores
+ * each one's byte count in its `msg_len`. It stops at the first message that fails, after at least one was sent.
+ *
+ * Parameters:
+ * - `sockfd`: the socket.
+ * - `msgvec`: the array of messages.
+ * - `vlen`: how many messages `msgvec` holds; Linux sends at most `UIO_MAXIOV`, 1,024.
+ * - `flags`: 0, or `MSG_` flags joined with `|`.
+ *
+ * Returns:
+ * - `int`: the number of messages sent, which may be fewer than `vlen`; -1 on failure, with `errno` set, when none was
+ *   sent.
+ *
+ * Cost:
+ * One system call, `sendmmsg`, which waits for room unless the socket is non-blocking or `MSG_DONTWAIT` is given.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `sendmmsg(2)`.
+ */
+[[doc(sendmmsg), optional]];
+
+/**
+ * Rounds a length up to the alignment of items of ancillary data, a multiple of `sizeof(size_t)` in glibc. `CMSG_SPACE`
+ * and `CMSG_LEN` use it; a program seldom needs it itself.
+ *
+ * Parameters:
+ * - `len`: a length in bytes.
+ *
+ * Returns:
+ * - `size_t`: the length rounded up.
+ *
+ * Cost:
+ * No call: a few operations, which the C compiler inlines.
+ *
+ * See: Linux `cmsg(3)`.
+ */
+[[doc(CMSG_ALIGN)]];
+
+/**
+ * The address families of POSIX: the values of `socket`'s `domain` and of the family member of a socket address.
+ *
+ * `AF_INET`: IPv4, with addresses in `struct sockaddr_in`.
+ *
+ * `AF_INET6`: IPv6, with addresses in `struct sockaddr_in6`.
+ *
+ * `AF_UNIX`: Unix domain sockets, between processes of one system, with addresses in `struct sockaddr_un`, a path.
+ *
+ * `AF_UNSPEC`: no family in particular: `getaddrinfo` then returns addresses of any family, and `connect` on a
+ * datagram socket with it removes the peer.
+ *
+ * See: POSIX `<sys/socket.h>`.
+ */
+[[doc(AF_INET, AF_INET6, AF_UNIX, AF_UNSPEC)]];
+
+/**
+ * The flags of the send and receive functions, and of `msg_flags` after `recvmsg`. Join them with `|`.
+ *
+ * `MSG_CMSG_CLOEXEC`: for `recvmsg`, set close-on-exec on each descriptor that an `SCM_RIGHTS` item brings.
+ *
+ * `MSG_CTRUNC`: in `msg_flags`, some ancillary data did not fit in `msg_control` and was lost.
+ *
+ * `MSG_DONTROUTE`: for a send, deliver only to a directly connected network, without the routing tables.
+ *
+ * `MSG_EOR`: for a send, end the record, on a socket type that has records, such as `SOCK_SEQPACKET`; in `msg_flags`,
+ * the data received ends a record.
+ *
+ * `MSG_OOB`: send or receive out-of-band data, urgent data outside the normal stream; in `msg_flags`, the bytes
+ * received came out of band.
+ *
+ * `MSG_NOSIGNAL`: for a send on a stream whose peer has gone, fail with `EPIPE` without raising `SIGPIPE`.
+ *
+ * `MSG_PEEK`: for a receive, give the data waiting but leave it queued, so that the next receive gets it again.
+ *
+ * `MSG_TRUNC`: in `msg_flags`, the buffers were too small for the datagram, whose rest was lost. On Linux, also a flag
+ * of a receive on some sockets, to return the datagram's real length.
+ *
+ * `MSG_WAITALL`: for a receive on a stream, wait until all the bytes asked for have come, unless a signal, an error or
+ * the end of the connection stops it first.
+ *
+ * See: POSIX `<sys/socket.h>`.
+ */
+[[doc(MSG_CMSG_CLOEXEC, MSG_CTRUNC, MSG_DONTROUTE, MSG_EOR, MSG_OOB, MSG_NOSIGNAL, MSG_PEEK, MSG_TRUNC, MSG_WAITALL)]];
+
+/**
+ * The type of an ancillary item at level `SOL_SOCKET` whose data is an array of descriptors: a Unix domain socket's
+ * `sendmsg` passes them, and the receiver gets new descriptors for the same open files.
+ *
+ * See: POSIX `<sys/socket.h>`.
+ */
+[[doc(SCM_RIGHTS)]];
+
+/**
+ * The values of `shutdown`'s `how`.
+ *
+ * `SHUT_RD`: end receiving.
+ *
+ * `SHUT_WR`: end sending; the peer then reads the end of the stream.
+ *
+ * `SHUT_RDWR`: end both.
+ *
+ * See: POSIX `<sys/socket.h>`.
+ */
+[[doc(SHUT_RD, SHUT_WR, SHUT_RDWR)]];
+
+/**
+ * The socket types of POSIX: the values of `socket`'s `type`.
+ *
+ * `SOCK_DGRAM`: datagrams, messages of a fixed largest size, with no connection, which may be lost, repeated or
+ * reordered, as UDP sends them.
+ *
+ * `SOCK_RAW`: raw access to a network protocol, below the transport layer; Linux allows it only to a process with the
+ * capability `CAP_NET_RAW`.
+ *
+ * `SOCK_SEQPACKET`: records over a connection, kept in order and whole, as for a Unix domain socket or SCTP.
+ *
+ * `SOCK_STREAM`: a byte stream over a connection, reliable and in order, with no record boundaries, as TCP gives it.
+ *
+ * See: POSIX `<sys/socket.h>`.
+ */
+[[doc(SOCK_DGRAM, SOCK_RAW, SOCK_SEQPACKET, SOCK_STREAM)]];
+
+/**
+ * Flags joined with `|` to the type of `socket` and `socketpair`, and given as `accept4`'s `flag`, set on the new
+ * descriptors in the same step.
+ *
+ * `SOCK_CLOEXEC`: set close-on-exec, so that the descriptor closes in a program that `exec` runs.
+ *
+ * `SOCK_NONBLOCK`: set `O_NONBLOCK`, so that calls that would wait fail with `EAGAIN` instead.
+ *
+ * See: POSIX `<sys/socket.h>`.
+ */
+[[doc(SOCK_CLOEXEC, SOCK_NONBLOCK)]];
+
+/**
+ * The backlog to give `listen` for the longest queue of waiting connections that the system allows. On Linux the
+ * limit in force is `/proc/sys/net/core/somaxconn`, which may differ from this constant.
+ *
+ * See: POSIX `<sys/socket.h>`.
+ */
+[[doc(SOMAXCONN)]];
+
+/**
+ * Linux's other address families, for `socket`'s `domain` and the family member of an address. The kernel has a
+ * protocol for a family only where its configuration includes one; `socket` fails with `EAFNOSUPPORT` otherwise.
+ *
+ * `AF_LOCAL`: another name for `AF_UNIX`.
+ *
+ * `AF_FILE`: an older name for `AF_UNIX`.
+ *
+ * `AF_AX25`: the AX.25 protocol of amateur radio.
+ *
+ * `AF_IPX`: Novell's IPX protocol.
+ *
+ * `AF_APPLETALK`: AppleTalk's datagram delivery protocol.
+ *
+ * `AF_NETROM`: the NET/ROM protocol of amateur radio, carried over AX.25.
+ *
+ * `AF_BRIDGE`: Ethernet bridges; no socket of this family exists, but `rtnetlink` messages name bridge links with it.
+ *
+ * `AF_ATMPVC`: raw permanent virtual circuits of ATM.
+ *
+ * `AF_X25`: the ITU-T X.25 protocol.
+ *
+ * `AF_ROSE`: the ROSE protocol of amateur radio, carried over AX.25.
+ *
+ * `AF_DECnet`: Digital's DECnet protocol, which Linux 6.1 removed.
+ *
+ * `AF_NETBEUI`: a number reserved for IEEE 802.2 LLC, never used; `AF_LLC` serves instead.
+ *
+ * `AF_SECURITY`: a number used briefly, in Linux 2.1, for upcalls from the firewall.
+ *
+ * `AF_KEY`: the PF_KEY version 2 interface of RFC 2367, which manages the keys of IPsec.
+ *
+ * `AF_NETLINK`: netlink, the sockets through which a program talks to the kernel, as about routes and interfaces.
+ *
+ * `AF_ROUTE`: another name for `AF_NETLINK`, after the routing sockets of 4.4BSD.
+ *
+ * `AF_PACKET`: packets at the device level, with their link-layer headers or without them.
+ *
+ * `AF_ASH`: a number Linux reserves under the name Ash; the kernel has no protocol for it.
+ *
+ * `AF_ECONET`: Acorn's Econet protocol, which Linux 3.5 removed.
+ *
+ * `AF_ATMSVC`: switched virtual circuits of ATM.
+ *
+ * `AF_RDS`: Reliable Datagram Sockets.
+ *
+ * `AF_SNA`: a number Linux reserves for IBM's SNA; the kernel has no protocol for it.
+ *
+ * `AF_IRDA`: infrared links of IrDA, which Linux 4.17 removed.
+ *
+ * `AF_PPPOX`: PPP carried over another protocol, as PPPoE and L2TP tunnels do.
+ *
+ * `AF_WANPIPE`: Sangoma's WAN cards, which Linux 2.6.21 removed.
+ *
+ * `AF_LLC`: the IEEE 802.2 Logical Link Control protocol.
+ *
+ * `AF_IB`: native InfiniBand addresses.
+ *
+ * `AF_MPLS`: Multiprotocol Label Switching, set up through netlink; no socket of this family exists.
+ *
+ * `AF_CAN`: the Controller Area Network bus of vehicles and machines.
+ *
+ * `AF_TIPC`: the cluster protocol TIPC.
+ *
+ * `AF_BLUETOOTH`: Bluetooth's protocols.
+ *
+ * `AF_IUCV`: IBM z/VM's Inter-User Communication Vehicle, between virtual machines.
+ *
+ * `AF_RXRPC`: the Rx remote procedure calls of the Andrew File System.
+ *
+ * `AF_ISDN`: the modular ISDN drivers, mISDN.
+ *
+ * `AF_PHONET`: Nokia's Phonet protocol, to talk to a cellular modem.
+ *
+ * `AF_IEEE802154`: raw packets of IEEE 802.15.4 low-rate wireless networks.
+ *
+ * `AF_CAIF`: Ericsson's CAIF protocol, between a modem's processor and the application processor.
+ *
+ * `AF_ALG`: the kernel's cryptographic functions, such as hashes and ciphers.
+ *
+ * `AF_NFC`: Near Field Communication.
+ *
+ * `AF_VSOCK`: vsock, between a virtual machine and its host.
+ *
+ * `AF_KCM`: the Kernel Connection Multiplexor, which splits a TCP stream into messages.
+ *
+ * `AF_QIPCRTR`: Qualcomm's IPC router.
+ *
+ * `AF_SMC`: Shared Memory Communications over RDMA or on one IBM Z machine.
+ *
+ * `AF_XDP`: XDP sockets, which receive and send packets with little of the network stack.
+ *
+ * `AF_MCTP`: the Management Component Transport Protocol, between the parts of a computer and its management
+ * controller.
+ *
+ * `AF_MAX`: one past the largest family number that this glibc's header names; no family.
+ *
+ * See: Linux `address_families(7)`.
+ */
+[[doc(AF_LOCAL, AF_FILE, AF_AX25, AF_IPX, AF_APPLETALK, AF_NETROM, AF_BRIDGE, AF_ATMPVC, AF_X25, AF_ROSE, AF_DECnet,
+    AF_NETBEUI, AF_SECURITY, AF_KEY, AF_NETLINK, AF_ROUTE, AF_PACKET, AF_ASH, AF_ECONET, AF_ATMSVC, AF_RDS, AF_SNA,
+    AF_IRDA, AF_PPPOX, AF_WANPIPE, AF_LLC, AF_IB, AF_MPLS, AF_CAN, AF_TIPC, AF_BLUETOOTH, AF_IUCV, AF_RXRPC, AF_ISDN,
+    AF_PHONET, AF_IEEE802154, AF_CAIF, AF_ALG, AF_NFC, AF_VSOCK, AF_KCM, AF_QIPCRTR, AF_SMC, AF_XDP, AF_MCTP, AF_MAX)]];
+
+/**
+ * Linux's other flags of the send and receive functions. Join them with `|`.
+ *
+ * `MSG_PROXY`: a flag that Linux numbers but that neither `send(2)` nor `recv(2)` gives a meaning.
+ *
+ * `MSG_DONTWAIT`: make this call non-blocking: where it would wait, it fails with `EAGAIN` instead.
+ *
+ * `MSG_FIN`: a flag that Linux numbers but that neither `send(2)` nor `recv(2)` gives a meaning.
+ *
+ * `MSG_SYN`: a flag that Linux numbers but that neither `send(2)` nor `recv(2)` gives a meaning.
+ *
+ * `MSG_CONFIRM`: for a send on a datagram or raw socket, tell the link layer that the peer answered, so that it need
+ * not probe the neighbour again.
+ *
+ * `MSG_RST`: a flag that Linux numbers but that neither `send(2)` nor `recv(2)` gives a meaning.
+ *
+ * `MSG_ERRQUEUE`: for `recvmsg`, take an error from the socket's error queue, as ancillary data, instead of data.
+ *
+ * `MSG_MORE`: for a send, more data follows: TCP holds back a partial segment, and UDP joins the sends into one
+ * datagram until a send without the flag.
+ *
+ * `MSG_WAITFORONE`: for `recvmmsg`, wait only for the first message, then take what has come without waiting.
+ *
+ * `MSG_BATCH`: for a send, more messages follow at once; `sendmmsg` sets it on each message but the last.
+ *
+ * `MSG_ZEROCOPY`: for a send on a socket with the option `SO_ZEROCOPY`, send from the caller's pages without copying
+ * them; the error queue reports when the buffer may be reused.
+ *
+ * `MSG_FASTOPEN`: for `sendto` or `sendmsg` on a TCP socket that is not connected, connect and put the data in the
+ * opening segment, by TCP Fast Open.
+ *
+ * See: Linux `send(2)`.
+ */
+[[doc(MSG_PROXY, MSG_DONTWAIT, MSG_FIN, MSG_SYN, MSG_CONFIRM, MSG_RST, MSG_ERRQUEUE, MSG_MORE, MSG_WAITFORONE,
+    MSG_BATCH, MSG_ZEROCOPY, MSG_FASTOPEN)]];
+
+/**
+ * DECnet's name for `MSG_DONTROUTE`, with the same value.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: glibc's `bits/socket.h`.
+ */
+[[doc(MSG_TRYHARD), optional]];
+
+/**
+ * The protocol families, each the family of the same name with `AF_` in place of `PF_`, such as `PF_INET` for
+ * `AF_INET`. Linux gives each the value of its `AF_` name, and `socket` takes either. `PF_MAX`, as `AF_MAX`, names
+ * no family.
+ *
+ * See: Linux `socket(2)`.
+ */
+[[doc(PF_UNSPEC, PF_LOCAL, PF_UNIX, PF_FILE, PF_INET, PF_AX25, PF_IPX, PF_APPLETALK, PF_NETROM, PF_BRIDGE, PF_ATMPVC,
+    PF_X25, PF_INET6, PF_ROSE, PF_DECnet, PF_NETBEUI, PF_SECURITY, PF_KEY, PF_NETLINK, PF_ROUTE, PF_PACKET, PF_ASH,
+    PF_ECONET, PF_ATMSVC, PF_RDS, PF_SNA, PF_IRDA, PF_PPPOX, PF_WANPIPE, PF_LLC, PF_IB, PF_MPLS, PF_CAN, PF_TIPC,
+    PF_BLUETOOTH, PF_IUCV, PF_RXRPC, PF_ISDN, PF_PHONET, PF_IEEE802154, PF_CAIF, PF_ALG, PF_NFC, PF_VSOCK, PF_KCM,
+    PF_QIPCRTR, PF_SMC, PF_XDP, PF_MCTP, PF_MAX)]];
+
+/**
+ * Linux's other types of ancillary items at level `SOL_SOCKET`, for Unix domain sockets.
+ *
+ * `SCM_CREDENTIALS`: the sender's credentials, a `struct ucred`; the receiver gets them after turning on the option
+ * `SO_PASSCRED`.
+ *
+ * `SCM_SECURITY`: the sender's security context, such as its SELinux label, as text.
+ *
+ * `SCM_PIDFD`: since Linux 6.5, a pidfd of the sending process, which the receiver gets after turning on the option
+ * `SO_PASSPIDFD`.
+ *
+ * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares them. Cove cannot
+ * tell what another C library declares.
+ *
+ * See: Linux `unix(7)`.
+ */
+[[doc(SCM_CREDENTIALS, SCM_SECURITY, SCM_PIDFD), optional]];
+
+/**
+ * Linux's other socket types, for `socket`'s `type`.
+ *
+ * `SOCK_RDM`: reliably delivered messages, without a promise of order; only some families, such as TIPC, take it.
+ *
+ * `SOCK_DCCP`: the Datagram Congestion Control Protocol, datagrams over a connection with congestion control.
+ *
+ * `SOCK_PACKET`: an obsolete way to receive raw packets from the device driver; new code uses `AF_PACKET`.
+ *
+ * See: Linux `socket(2)`.
+ */
+[[doc(SOCK_RDM, SOCK_DCCP, SOCK_PACKET)]];
+
+/**
+ * Levels of `getsockopt` and `setsockopt` for Linux's protocols, each naming where that protocol's options live. The
+ * options themselves come with the protocol's header.
+ *
+ * `SOL_RAW`: raw IPv4 sockets, such as their ICMP filter.
+ *
+ * `SOL_DECNET`: DECnet.
+ *
+ * `SOL_X25`: X.25.
+ *
+ * `SOL_PACKET`: `AF_PACKET` sockets, such as their memberships and ring buffers.
+ *
+ * `SOL_ATM`: ATM, at the level of cells.
+ *
+ * `SOL_AAL`: ATM's adaptation layer, at the level of packets.
+ *
+ * `SOL_IRDA`: IrDA.
+ *
+ * `SOL_NETBEUI`: NetBEUI.
+ *
+ * `SOL_LLC`: IEEE 802.2 LLC.
+ *
+ * `SOL_DCCP`: DCCP.
+ *
+ * `SOL_NETLINK`: netlink sockets, such as their multicast groups.
+ *
+ * `SOL_TIPC`: TIPC.
+ *
+ * `SOL_RXRPC`: Rx remote procedure calls.
+ *
+ * `SOL_PPPOL2TP`: PPP over L2TP.
+ *
+ * `SOL_BLUETOOTH`: Bluetooth.
+ *
+ * `SOL_PNPIPE`: Phonet's pipes.
+ *
+ * `SOL_RDS`: Reliable Datagram Sockets.
+ *
+ * `SOL_IUCV`: IUCV.
+ *
+ * `SOL_CAIF`: CAIF.
+ *
+ * `SOL_ALG`: `AF_ALG` sockets, such as the key of a cipher.
+ *
+ * `SOL_NFC`: NFC.
+ *
+ * `SOL_KCM`: the Kernel Connection Multiplexor.
+ *
+ * `SOL_TLS`: the kernel's TLS on a TCP socket, such as the keys of each direction.
+ *
+ * `SOL_XDP`: XDP sockets, such as their rings.
+ *
+ * `SOL_MPTCP`: Multipath TCP.
+ *
+ * `SOL_MCTP`: MCTP.
+ *
+ * `SOL_SMC`: Shared Memory Communications.
+ *
+ * See: glibc's `bits/socket.h`.
+ */
+[[doc(SOL_RAW, SOL_DECNET, SOL_X25, SOL_PACKET, SOL_ATM, SOL_AAL, SOL_IRDA, SOL_NETBEUI, SOL_LLC, SOL_DCCP, SOL_NETLINK,
+    SOL_TIPC, SOL_RXRPC, SOL_PPPOL2TP, SOL_BLUETOOTH, SOL_PNPIPE, SOL_RDS, SOL_IUCV, SOL_CAIF, SOL_ALG, SOL_NFC,
+    SOL_KCM, SOL_TLS, SOL_XDP, SOL_MPTCP, SOL_MCTP, SOL_SMC)]];

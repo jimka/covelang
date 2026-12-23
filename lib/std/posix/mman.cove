@@ -30,18 +30,6 @@ import c "sys/mman.h";
 export c "sys/mman.h";
 
 /**
- * A buffer as an address and a length in bytes. `sys/mman.h` only declares the tag, for the parameter of
- * `process_madvise`; `fcntl.h` defines it with its members `iov_base` and `iov_len`, for `vmsplice`, and so does
- * `sys/uio.h`.
- *
- * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
- * what another C library declares.
- *
- * See: Linux `process_madvise(2)`.
- */
-[[doc(struct iovec), optional]];
-
-/**
  * Locks the pages of a range in memory, so that they stay in physical memory until they are unlocked. Each page is
  * faulted in, if it is not yet present, before the call returns.
  *

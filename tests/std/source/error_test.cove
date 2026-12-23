@@ -12,7 +12,7 @@ import std::error {
 };
 import std::types;
 import std::test;
-import c "netdb.h";    // EAI_NONAME and gai_strerror, for RESOLVE's text
+import std::posix::netdb;    // EAI_NONAME and gai_strerror, for RESOLVE's text
 
 enum : uint32_t { NUMBERS = 0x5f3a91c2 };    // this test's own domain, a library's value above std's 0 to 255
 enum : int32_t { EMPTY = 1 };                // the one code of NUMBERS
@@ -106,8 +106,8 @@ static (int32_t, Error) parse(const char *text) {
 }
 
 [[test]] void resolve_codes_get_gai_strerrors_text() {
-    test::equal_c_text(error::message((Error){ EAI_NONAME, RESOLVE }), gai_strerror(EAI_NONAME));
-    test::equal_c_text(error::message((Error){ EAI_AGAIN, RESOLVE }), gai_strerror(EAI_AGAIN));
+    test::equal_c_text(error::message((Error){ EAI_NONAME, RESOLVE }), netdb::gai_strerror(EAI_NONAME));
+    test::equal_c_text(error::message((Error){ EAI_AGAIN, RESOLVE }), netdb::gai_strerror(EAI_AGAIN));
 }
 
 [[test]] void codes_outside_the_table_get_the_generic_text() {

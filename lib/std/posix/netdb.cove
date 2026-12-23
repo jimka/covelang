@@ -1,0 +1,1769 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * `netdb.h`, one POSIX header, for looking up hosts and services: it passes on every name the header makes visible,
+ * such as `getaddrinfo`, `freeaddrinfo`, `struct addrinfo` and the `AI_`, `NI_` and `EAI_` names. Cove documents
+ * each name; an entry says which feature-test macros declare a name that Cove's default flags hide.
+ *
+ * Example:
+ * ```cove
+ * import std::posix::netdb;
+ *
+ * int first_family(const char *host) {
+ *     struct addrinfo *found = nullptr;
+ *
+ *     if (netdb::getaddrinfo(host, nullptr, nullptr, &found) != 0) {
+ *         return -1;
+ *     }
+ *     defer netdb::freeaddrinfo(found);
+ *     return found.ai_family;
+ * }
+ * ```
+ *
+ * See: [the std::posix guide](https://covelang.org/std/posix/),
+ * [std::posix::netdb](https://covelang.org/api/std/posix/netdb/).
+ */
+
+import c "netdb.h";
+
+// Importers get every name its header makes visible here.
+export c "netdb.h";
+
+/**
+ * One address that `getaddrinfo` found, as a node of a list: a socket address with the family, type and protocol to
+ * open a socket for it. `getaddrinfo` allocates the whole list, and `freeaddrinfo` frees it; the nodes and what they
+ * point to live until then. As `getaddrinfo`'s `hints`, only `ai_flags`, `ai_family`, `ai_socktype` and `ai_protocol`
+ * count, and the other members must be 0 or null.
+ *
+ * See: POSIX `<netdb.h>`.
+ */
+[[doc(struct addrinfo)]];
+
+[[doc(struct addrinfo.ai_flags)]];    // In `hints`, the `AI_` flags joined with `|`. See: POSIX `<netdb.h>`.
+
+/**
+ * The address family: in `hints`, the family wanted, or `AF_UNSPEC` for any; in a result, the family of `ai_addr`,
+ * which `socket` takes as its `domain`.
+ *
+ * See: POSIX `<netdb.h>`.
+ */
+[[doc(struct addrinfo.ai_family)]];
+
+/**
+ * The socket type, such as `SOCK_STREAM` or `SOCK_DGRAM`: in `hints`, the type wanted, or 0 for any; in a result, the
+ * type to pass to `socket`.
+ *
+ * See: POSIX `<netdb.h>`.
+ */
+[[doc(struct addrinfo.ai_socktype)]];
+
+/**
+ * The protocol, such as `IPPROTO_TCP`: in `hints`, the protocol wanted, or 0 for any; in a result, the protocol to pass
+ * to `socket`.
+ *
+ * See: POSIX `<netdb.h>`.
+ */
+[[doc(struct addrinfo.ai_protocol)]];
+
+[[doc(struct addrinfo.ai_addrlen)]];    // The length of `ai_addr` in bytes. See: POSIX `<netdb.h>`.
+
+/**
+ * The socket address found, with the port of the service, ready for `connect` or `bind` with `ai_addrlen`. It points
+ * into the list, so it lives until `freeaddrinfo`.
+ *
+ * See: POSIX `<netdb.h>`.
+ */
+[[doc(struct addrinfo.ai_addr)]];
+
+/**
+ * The canonical name of the host, in the first node only, and only when `hints` asked for it with `AI_CANONNAME`; null
+ * otherwise.
+ *
+ * See: POSIX `<netdb.h>`.
+ */
+[[doc(struct addrinfo.ai_canonname)]];
+
+[[doc(struct addrinfo.ai_next)]];    // The next node of the list, or null after the last. See: POSIX `<netdb.h>`.
+
+/**
+ * A host as the host database describes it: its names and its addresses of one family. `gethostbyname`,
+ * `gethostbyaddr` and `gethostent` return a pointer to one in memory that the C library owns, which a later call may
+ * overwrite; the `_r` functions fill in one that the caller gives.
+ *
+ * See: POSIX `<netdb.h>`.
+ */
+[[doc(struct hostent)]];
+
+[[doc(struct hostent.h_name)]];    // The host's official name. See: POSIX `<netdb.h>`.
+
+/**
+ * The other names of the host, as an array of strings that ends with a null pointer.
+ *
+ * See: POSIX `<netdb.h>`.
+ */
+[[doc(struct hostent.h_aliases)]];
+
+[[doc(struct hostent.h_addrtype)]];    // The family of the addresses, `AF_INET` or `AF_INET6`. See: POSIX `<netdb.h>`.
+
+[[doc(struct hostent.h_length)]];    // The length in bytes of each address. See: POSIX `<netdb.h>`.
+
+/**
+ * The addresses of the host, as an array of pointers that ends with a null pointer. Each points to `h_length` bytes
+ * of an address in network byte order, such as a `struct in_addr` for `AF_INET`.
+ *
+ * See: POSIX `<netdb.h>`.
+ */
+[[doc(struct hostent.h_addr_list)]];
+
+/**
+ * A network as the network database describes it: its names and its number. `getnetbyname`, `getnetbyaddr` and
+ * `getnetent` return a pointer to one in memory that the C library owns, which a later call may overwrite.
+ *
+ * See: POSIX `<netdb.h>`.
+ */
+[[doc(struct netent)]];
+
+[[doc(struct netent.n_name)]];    // The network's official name. See: POSIX `<netdb.h>`.
+
+/**
+ * The other names of the network, as an array of strings that ends with a null pointer.
+ *
+ * See: POSIX `<netdb.h>`.
+ */
+[[doc(struct netent.n_aliases)]];
+
+[[doc(struct netent.n_addrtype)]];    // The address family of the network, such as `AF_INET`. See: POSIX `<netdb.h>`.
+
+[[doc(struct netent.n_net)]];    // The network's number, held in host byte order. See: POSIX `<netdb.h>`.
+
+/**
+ * A protocol as the protocol database describes it: its names and its number. `getprotobyname`, `getprotobynumber`
+ * and `getprotoent` return a pointer to one in memory that the C library owns, which a later call may overwrite.
+ *
+ * See: POSIX `<netdb.h>`.
+ */
+[[doc(struct protoent)]];
+
+[[doc(struct protoent.p_name)]];    // The protocol's official name, such as `tcp`. See: POSIX `<netdb.h>`.
+
+/**
+ * The other names of the protocol, as an array of strings that ends with a null pointer.
+ *
+ * See: POSIX `<netdb.h>`.
+ */
+[[doc(struct protoent.p_aliases)]];
+
+/**
+ * The protocol's number, in host byte order, as `socket` takes it for its `protocol`: 6 for TCP.
+ *
+ * See: POSIX `<netdb.h>`.
+ */
+[[doc(struct protoent.p_proto)]];
+
+/**
+ * A service as the service database describes it: its names, its port and its protocol. `getservbyname`,
+ * `getservbyport` and `getservent` return a pointer to one in memory that the C library owns, which a later call may
+ * overwrite; the `_r` functions fill in one that the caller gives.
+ *
+ * See: POSIX `<netdb.h>`.
+ */
+[[doc(struct servent)]];
+
+[[doc(struct servent.s_name)]];    // The service's official name, such as `http`. See: POSIX `<netdb.h>`.
+
+/**
+ * The other names of the service, as an array of strings that ends with a null pointer.
+ *
+ * See: POSIX `<netdb.h>`.
+ */
+[[doc(struct servent.s_aliases)]];
+
+/**
+ * The service's port, in network byte order, held in an `int`: pass it to `ntohs` for the number, or store it as it is
+ * in a `sin_port`.
+ *
+ * See: POSIX `<netdb.h>`.
+ */
+[[doc(struct servent.s_port)]];
+
+[[doc(struct servent.s_proto)]];    // The protocol to use with the port, such as `tcp`. See: POSIX `<netdb.h>`.
+
+/**
+ * An ONC RPC program as the RPC database describes it: its names and its program number. `getrpcbyname`,
+ * `getrpcbynumber` and `getrpcent` return a pointer to one in memory that the C library owns, which a later call may
+ * overwrite. glibc declares it in `rpc/netdb.h`, which `netdb.h` includes.
+ *
+ * See: Linux `getrpcent(3)`.
+ */
+[[doc(struct rpcent)]];
+
+[[doc(struct rpcent.r_name)]];    // The official name of the RPC program. See: Linux `getrpcent(3)`.
+
+/**
+ * The other names of the RPC program, as an array of strings that ends with a null pointer.
+ *
+ * See: Linux `getrpcent(3)`.
+ */
+[[doc(struct rpcent.r_aliases)]];
+
+[[doc(struct rpcent.r_number)]];    // The RPC program number, such as 100000. See: Linux `getrpcent(3)`.
+
+/**
+ * One request of `getaddrinfo_a`: the arguments of a `getaddrinfo` call, and the list it found. `getaddrinfo_a` and
+ * the helper threads of glibc write the result and the request's status, which `gai_error` reads, so the structure
+ * must live, unmoved, until the request is done.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `getaddrinfo_a(3)`.
+ */
+[[doc(struct gaicb), optional]];
+
+/**
+ * The members of a request, each standing for an argument of `getaddrinfo`.
+ *
+ * `ar_name`: the host, as `getaddrinfo`'s `nodename`.
+ *
+ * `ar_service`: the service, as its `servname`.
+ *
+ * `ar_request`: the hints, as its `hints`, or null.
+ *
+ * `ar_result`: where the list goes once the request is done, as its `res`; free it with `freeaddrinfo`.
+ *
+ * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares them. Cove cannot
+ * tell what another C library declares.
+ *
+ * See: Linux `getaddrinfo_a(3)`.
+ */
+[[doc(struct gaicb.ar_name, struct gaicb.ar_service, struct gaicb.ar_request, struct gaicb.ar_result), optional]];
+
+/**
+ * Closes the host database that `sethostent` or `gethostent` opened, and ends a walk of its entries.
+ *
+ * Cost:
+ * One system call, `close`, for each source that holds a file open, such as `/etc/hosts`.
+ *
+ * See: POSIX `endhostent`.
+ */
+[[doc(endhostent)]];
+
+/**
+ * Closes the network database that `setnetent` or `getnetent` opened, and ends a walk of its entries.
+ *
+ * Cost:
+ * One system call, `close`, for each source that holds a file open, such as `/etc/networks`.
+ *
+ * See: POSIX `endnetent`.
+ */
+[[doc(endnetent)]];
+
+/**
+ * Closes the protocol database that `setprotoent` or `getprotoent` opened, and ends a walk of its entries.
+ *
+ * Cost:
+ * One system call, `close`, for each source that holds a file open, such as `/etc/protocols`.
+ *
+ * See: POSIX `endprotoent`.
+ */
+[[doc(endprotoent)]];
+
+/**
+ * Closes the service database that `setservent` or `getservent` opened, and ends a walk of its entries.
+ *
+ * Cost:
+ * One system call, `close`, for each source that holds a file open, such as `/etc/services`.
+ *
+ * See: POSIX `endservent`.
+ */
+[[doc(endservent)]];
+
+/**
+ * Frees a list that `getaddrinfo` returned, with every node and what the nodes point to. Any pointer into the list is
+ * invalid afterwards.
+ *
+ * Parameters:
+ * - `ai`: the first node of the list; glibc also accepts null.
+ *
+ * Cost:
+ * No system call: one `free` per node and per canonical name.
+ *
+ * See: POSIX `freeaddrinfo`.
+ */
+[[doc(freeaddrinfo)]];
+
+/**
+ * Gives a message that describes an `EAI_` code, which `getaddrinfo` and `getnameinfo` return. The string belongs to
+ * the C library: do not change or free it.
+ *
+ * Parameters:
+ * - `ecode`: the code.
+ *
+ * Returns:
+ * - `const char *`: the message, translated by the locale; for an unknown code, a message that says so.
+ *
+ * Cost:
+ * No system call.
+ *
+ * See: POSIX `gai_strerror`.
+ */
+[[doc(gai_strerror)]];
+
+/**
+ * Finds the socket addresses of a host and a service, as a list ready for `socket` and `connect` or `bind`. Either the
+ * host or the service may be null, not both. Free the list with `freeaddrinfo`.
+ *
+ * Parameters:
+ * - `nodename`: the host, as a name or a numeric address such as `127.0.0.1` or `::1`; or null for the loopback
+ *   address, or with `AI_PASSIVE` for the wildcard address.
+ * - `servname`: the service, as a name such as `http` or a port number in decimal; or null for port 0.
+ * - `hints`: the family, socket type, protocol and `AI_` flags wanted; or null for any family and type, which glibc
+ *   reads as `AI_V4MAPPED | AI_ADDRCONFIG`.
+ * - `res`: where the address of the list's first node goes.
+ *
+ * Returns:
+ * - `int`: 0 on success; otherwise an `EAI_` code, which `gai_strerror` describes, as `EAI_NONAME` when the host or
+ *   the service is unknown; with `EAI_SYSTEM`, `errno` holds the cause.
+ *
+ * Cost:
+ * With `AI_NUMERICHOST` and a numeric service, no system call: one allocation for the list. For a name, glibc reads
+ * the name service's configuration and the sources it names, such as `/etc/nsswitch.conf`, `/etc/hosts` and
+ * `/etc/gai.conf`, and may query DNS servers over the network. With `AI_ADDRCONFIG` it also asks the kernel, over a
+ * netlink socket, which address families are configured. It makes one allocation per address. A later call reads
+ * less; the configuration decides the rest.
+ *
+ * See: POSIX `getaddrinfo`.
+ */
+[[doc(getaddrinfo)]];
+
+/**
+ * Reads the next entry of the host database, opening it first if needed, so that a loop walks every host it holds. The
+ * entry is in memory that the C library owns, which the next call overwrites.
+ *
+ * Returns:
+ * - `struct hostent *`: the entry; null at the end of the database or on failure.
+ *
+ * Cost:
+ * The first call reads the name service's configuration, `/etc/host.conf`, `/etc/resolv.conf` and
+ * `/etc/nsswitch.conf`, and opens the source, such as `/etc/hosts`, which stays open. A later call makes a `read` when
+ * its buffer runs out.
+ *
+ * See: POSIX `gethostent`.
+ */
+[[doc(gethostent)]];
+
+/**
+ * Turns a socket address into the name of its host and of its service, the reverse of `getaddrinfo`. Either the host
+ * or the service may be skipped by a null buffer, not both. Without a name, the host and the port come as numbers,
+ * unless `flags` require a name.
+ *
+ * Parameters:
+ * - `sa`: the socket address, such as a `struct sockaddr_in`.
+ * - `salen`: its length in bytes.
+ * - `node`: where the host's name goes, as a string ending with a null byte; or null.
+ * - `nodelen`: the size of `node` in bytes; `NI_MAXHOST` is enough on glibc.
+ * - `service`: where the service's name goes; or null.
+ * - `servicelen`: the size of `service` in bytes; `NI_MAXSERV` is enough on glibc.
+ * - `flags`: 0, or the `NI_` flags joined with `|`.
+ *
+ * Returns:
+ * - `int`: 0 on success; otherwise an `EAI_` code, as `EAI_OVERFLOW` when a buffer is too small, or `EAI_NONAME` when
+ *   `NI_NAMEREQD` asked for a name that cannot be found.
+ *
+ * Cost:
+ * With `NI_NUMERICHOST` and `NI_NUMERICSERV`, no system call. Otherwise it looks up the host as `gethostbyaddr` does,
+ * reading the name service's configuration on the first call, then the sources it names, such as `/etc/hosts`, and
+ * maybe DNS servers over the network; and the service as `getservbyport` does, from `/etc/services`. The
+ * configuration decides the rest.
+ *
+ * See: POSIX `getnameinfo`.
+ */
+[[doc(getnameinfo)]];
+
+/**
+ * Finds the entry of the network database for a network number. The entry is in memory that the C library owns, which
+ * a later call may overwrite.
+ *
+ * Parameters:
+ * - `net`: the network's number, held in host byte order.
+ * - `type`: the address family, such as `AF_INET`.
+ *
+ * Returns:
+ * - `struct netent *`: the entry; null when none matches or on failure.
+ *
+ * Cost:
+ * The first call reads `/etc/host.conf`, `/etc/resolv.conf` and `/etc/nsswitch.conf`; each call then reads the sources
+ * that the `networks` line names, such as `/etc/networks`. The configuration decides the rest.
+ *
+ * See: POSIX `getnetbyaddr`.
+ */
+[[doc(getnetbyaddr)]];
+
+/**
+ * Finds the entry of the network database for a network's name or alias. The entry is in memory that the C library
+ * owns, which a later call may overwrite.
+ *
+ * Parameters:
+ * - `name`: the network's name.
+ *
+ * Returns:
+ * - `struct netent *`: the entry; null when none matches or on failure.
+ *
+ * Cost:
+ * The first call reads `/etc/host.conf`, `/etc/resolv.conf` and `/etc/nsswitch.conf`; each call then reads the sources
+ * that the `networks` line names, such as `/etc/networks`. The configuration decides the rest.
+ *
+ * See: POSIX `getnetbyname`.
+ */
+[[doc(getnetbyname)]];
+
+/**
+ * Reads the next entry of the network database, opening it first if needed. The entry is in memory that the C library
+ * owns, which the next call overwrites.
+ *
+ * Returns:
+ * - `struct netent *`: the entry; null at the end of the database or on failure.
+ *
+ * Cost:
+ * The first call reads `/etc/host.conf`, `/etc/resolv.conf` and `/etc/nsswitch.conf`, and opens the source, such as
+ * `/etc/networks`, which stays open. A later call makes a `read` when its buffer runs out.
+ *
+ * See: POSIX `getnetent`.
+ */
+[[doc(getnetent)]];
+
+/**
+ * Finds the entry of the protocol database for a protocol's name or alias, such as `tcp`. The entry is in memory that
+ * the C library owns, which a later call may overwrite.
+ *
+ * Parameters:
+ * - `name`: the protocol's name.
+ *
+ * Returns:
+ * - `struct protoent *`: the entry; null when none matches or on failure.
+ *
+ * Cost:
+ * The first call reads `/etc/nsswitch.conf` and loads the NSS modules that its `protocols` line names; each call then
+ * reads the sources, such as `/etc/protocols`. The configuration decides the rest.
+ *
+ * See: POSIX `getprotobyname`.
+ */
+[[doc(getprotobyname)]];
+
+/**
+ * Finds the entry of the protocol database for a protocol number, such as 6. The entry is in memory that the C library
+ * owns, which a later call may overwrite.
+ *
+ * Parameters:
+ * - `proto`: the protocol number.
+ *
+ * Returns:
+ * - `struct protoent *`: the entry; null when none matches or on failure.
+ *
+ * Cost:
+ * The first call reads `/etc/nsswitch.conf` and loads the NSS modules that its `protocols` line names; each call then
+ * reads the sources, such as `/etc/protocols`. The configuration decides the rest.
+ *
+ * See: POSIX `getprotobynumber`.
+ */
+[[doc(getprotobynumber)]];
+
+/**
+ * Reads the next entry of the protocol database, opening it first if needed. The entry is in memory that the C library
+ * owns, which the next call overwrites.
+ *
+ * Returns:
+ * - `struct protoent *`: the entry; null at the end of the database or on failure.
+ *
+ * Cost:
+ * The first call reads `/etc/nsswitch.conf`, loads the NSS modules that its `protocols` line names, and opens the
+ * source, such as `/etc/protocols`, which stays open. A later call makes a `read` when its buffer runs out.
+ *
+ * See: POSIX `getprotoent`.
+ */
+[[doc(getprotoent)]];
+
+/**
+ * Finds the entry of the service database for a service's name or alias, such as `http`. The entry is in memory that
+ * the C library owns, which a later call may overwrite.
+ *
+ * Parameters:
+ * - `name`: the service's name.
+ * - `proto`: the protocol it must use, such as `tcp`; or null for any.
+ *
+ * Returns:
+ * - `struct servent *`: the entry; null when none matches or on failure.
+ *
+ * Cost:
+ * The first call reads `/etc/nsswitch.conf`, tries `nscd`, and loads the NSS modules that its `services` line names;
+ * each call then reads the sources, such as `/etc/services`. The configuration decides the rest.
+ *
+ * See: POSIX `getservbyname`.
+ */
+[[doc(getservbyname)]];
+
+/**
+ * Finds the entry of the service database for a port. The entry is in memory that the C library owns, which a later
+ * call may overwrite.
+ *
+ * Parameters:
+ * - `port`: the port, in network byte order, as `htons` gives it.
+ * - `proto`: the protocol it must use, such as `tcp`; or null for any.
+ *
+ * Returns:
+ * - `struct servent *`: the entry; null when none matches or on failure.
+ *
+ * Cost:
+ * The first call reads `/etc/nsswitch.conf`, tries `nscd`, and loads the NSS modules that its `services` line names;
+ * each call then reads the sources, such as `/etc/services`. The configuration decides the rest.
+ *
+ * See: POSIX `getservbyport`.
+ */
+[[doc(getservbyport)]];
+
+/**
+ * Reads the next entry of the service database, opening it first if needed. The entry is in memory that the C library
+ * owns, which the next call overwrites.
+ *
+ * Returns:
+ * - `struct servent *`: the entry; null at the end of the database or on failure.
+ *
+ * Cost:
+ * The first call reads `/etc/nsswitch.conf`, loads the NSS modules that its `services` line names, and opens the
+ * source, such as `/etc/services`, which stays open. A later call makes a `read` when its buffer runs out.
+ *
+ * See: POSIX `getservent`.
+ */
+[[doc(getservent)]];
+
+/**
+ * Opens the host database, or goes back to its first entry when it is open, so that `gethostent` starts from there.
+ *
+ * Parameters:
+ * - `stayopen`: nonzero to keep the database open between calls of `gethostbyname` and `gethostbyaddr` too.
+ *
+ * Cost:
+ * The first use reads the name service's configuration, `/etc/host.conf`, `/etc/resolv.conf` and
+ * `/etc/nsswitch.conf`; then it opens the source, such as `/etc/hosts`, or rewinds it.
+ *
+ * See: POSIX `sethostent`.
+ */
+[[doc(sethostent)]];
+
+/**
+ * Opens the network database, or goes back to its first entry when it is open, so that `getnetent` starts from there.
+ *
+ * Parameters:
+ * - `stayopen`: nonzero to keep the database open between calls of `getnetbyname` and `getnetbyaddr` too.
+ *
+ * Cost:
+ * The first use reads `/etc/host.conf`, `/etc/resolv.conf` and `/etc/nsswitch.conf`; then it opens the source, such as
+ * `/etc/networks`, or rewinds it.
+ *
+ * See: POSIX `setnetent`.
+ */
+[[doc(setnetent)]];
+
+/**
+ * Opens the protocol database, or goes back to its first entry when it is open, so that `getprotoent` starts from
+ * there.
+ *
+ * Parameters:
+ * - `stayopen`: nonzero to keep the database open between calls of `getprotobyname` and `getprotobynumber` too.
+ *
+ * Cost:
+ * The first use reads `/etc/nsswitch.conf` and loads the NSS modules it names; then it opens the source, such as
+ * `/etc/protocols`, or rewinds it.
+ *
+ * See: POSIX `setprotoent`.
+ */
+[[doc(setprotoent)]];
+
+/**
+ * Opens the service database, or goes back to its first entry when it is open, so that `getservent` starts from there.
+ *
+ * Parameters:
+ * - `stayopen`: nonzero to keep the database open between calls of `getservbyname` and `getservbyport` too.
+ *
+ * Cost:
+ * The first use reads `/etc/nsswitch.conf` and loads the NSS modules it names; then it opens the source, such as
+ * `/etc/services`, or rewinds it.
+ *
+ * See: POSIX `setservent`.
+ */
+[[doc(setservent)]];
+
+/**
+ * Ends a walk of a netgroup that `setnetgrent` started, and frees what the walk held.
+ *
+ * Cost:
+ * No system call with the `files` source, which `setnetgrent` read whole; another source may close a connection.
+ *
+ * See: Linux `setnetgrent(3)`.
+ */
+[[doc(endnetgrent)]];
+
+/**
+ * Closes the RPC database that `setrpcent` or `getrpcent` opened, and ends a walk of its entries.
+ *
+ * Cost:
+ * One system call, `close`, for each source that holds a file open, such as `/etc/rpc`.
+ *
+ * See: Linux `getrpcent(3)`.
+ */
+[[doc(endrpcent)]];
+
+/**
+ * Finds the host database's entry for an address: the host's names and its addresses of that family. On failure it sets
+ * `h_errno`, not `errno`. The entry is in memory that the C library owns, which a later call may overwrite, also from
+ * another thread. POSIX.1-2008 removed it; `getnameinfo` does the same into the caller's memory.
+ *
+ * Parameters:
+ * - `addr`: the address, in network byte order, such as a `struct in_addr`.
+ * - `len`: its length in bytes, 4 for `AF_INET` or 16 for `AF_INET6`.
+ * - `type`: its family, `AF_INET` or `AF_INET6`.
+ *
+ * Returns:
+ * - `struct hostent *`: the entry; null on failure, with `h_errno` set, as `HOST_NOT_FOUND`.
+ *
+ * Cost:
+ * The first call reads `/etc/host.conf`, `/etc/resolv.conf` and `/etc/nsswitch.conf`, and tries `nscd`; each call then
+ * asks the sources that the `hosts` line names, such as `/etc/hosts`, which it reads again, and maybe DNS servers over
+ * the network. The configuration decides the rest.
+ *
+ * See: Linux `gethostbyaddr(3)`.
+ */
+[[doc(gethostbyaddr)]];
+
+/**
+ * Finds the host database's entry for an address, as `gethostbyaddr` does. It writes the entry
+ * into memory the caller gives, so threads may call it at once. It writes the `h_errno` code of a failure into
+ * `h_errnop`.
+ *
+ * Parameters:
+ * - `addr`: the address, in network byte order.
+ * - `len`: its length in bytes.
+ * - `type`: its family, `AF_INET` or `AF_INET6`.
+ * - `ret`: where the entry goes.
+ * - `buf`: room for the entry's strings and arrays, which `ret` points into.
+ * - `buflen`: the size of `buf` in bytes.
+ * - `result`: where the address of the entry goes, `ret`; null when none matches or on failure.
+ * - `h_errnop`: where the `h_errno` code of a failure goes, such as `HOST_NOT_FOUND`.
+ *
+ * Returns:
+ * - `int`: 0 on success, also when no entry matches, which leaves `*result` null; an error number on failure, as
+ *   `ERANGE` when `buf` is too small.
+ *
+ * Cost:
+ * The first call reads `/etc/host.conf`, `/etc/resolv.conf` and `/etc/nsswitch.conf`, and tries `nscd`; each call then
+ * asks the sources that the `hosts` line names, such as `/etc/hosts`, which it reads again, and maybe DNS servers over
+ * the network. The configuration decides the rest.
+ *
+ * See: Linux `gethostbyname(3)`.
+ */
+[[doc(gethostbyaddr_r)]];
+
+/**
+ * Finds the host database's entry for a host's name or alias: its official name, its other names and its IPv4
+ * addresses. On failure it sets `h_errno`, not `errno`. The entry is in memory that the C library owns, which a later
+ * call may overwrite, also from another thread. POSIX.1-2008 removed it; `getaddrinfo` finds the addresses of both
+ * families into memory the caller frees.
+ *
+ * Parameters:
+ * - `name`: the host's name, or a numeric IPv4 address, which glibc returns without a lookup.
+ *
+ * Returns:
+ * - `struct hostent *`: the entry; null on failure, with `h_errno` set, as `HOST_NOT_FOUND` for an unknown host.
+ *
+ * Cost:
+ * The first call reads `/etc/host.conf`, `/etc/resolv.conf` and `/etc/nsswitch.conf`, and tries `nscd`; each call then
+ * asks the sources that the `hosts` line names, such as `/etc/hosts`, which it reads again, and maybe DNS servers over
+ * the network. The configuration decides the rest.
+ *
+ * See: Linux `gethostbyname(3)`.
+ */
+[[doc(gethostbyname)]];
+
+/**
+ * Finds the host database's entry for a host's name, as `gethostbyname` does, with the addresses of the family it
+ * names. On failure it sets `h_errno`, not `errno`. The entry is in memory that the C library owns, which a later call
+ * may overwrite, also from another thread.
+ *
+ * Parameters:
+ * - `name`: the host's name.
+ * - `af`: the family of the addresses wanted, `AF_INET` or `AF_INET6`.
+ *
+ * Returns:
+ * - `struct hostent *`: the entry; null on failure, with `h_errno` set.
+ *
+ * Cost:
+ * The first call reads `/etc/host.conf`, `/etc/resolv.conf` and `/etc/nsswitch.conf`, and tries `nscd`; each call then
+ * asks the sources that the `hosts` line names, such as `/etc/hosts`, which it reads again, and maybe DNS servers over
+ * the network. The configuration decides the rest.
+ *
+ * See: Linux `gethostbyname(3)`.
+ */
+[[doc(gethostbyname2)]];
+
+/**
+ * Finds the host database's entry for a host's name with the addresses of one family, as `gethostbyname2` does. Unlike
+ * `gethostbyname2`, it writes the entry into memory the caller gives, so threads may call it at once. It writes the
+ * `h_errno` code of a failure into `h_errnop`.
+ *
+ * Parameters:
+ * - `name`: the host's name.
+ * - `af`: the family of the addresses wanted, `AF_INET` or `AF_INET6`.
+ * - `ret`: where the entry goes.
+ * - `buf`: room for the entry's strings and arrays, which `ret` points into.
+ * - `buflen`: the size of `buf` in bytes.
+ * - `result`: where the address of the entry goes, `ret`; null when none matches or on failure.
+ * - `h_errnop`: where the `h_errno` code of a failure goes, such as `HOST_NOT_FOUND`.
+ *
+ * Returns:
+ * - `int`: 0 on success, also when no entry matches, which leaves `*result` null; an error number on failure, as
+ *   `ERANGE` when `buf` is too small.
+ *
+ * Cost:
+ * The first call reads `/etc/host.conf`, `/etc/resolv.conf` and `/etc/nsswitch.conf`, and tries `nscd`; each call then
+ * asks the sources that the `hosts` line names, such as `/etc/hosts`, which it reads again, and maybe DNS servers over
+ * the network. The configuration decides the rest.
+ *
+ * See: Linux `gethostbyname(3)`.
+ */
+[[doc(gethostbyname2_r)]];
+
+/**
+ * Finds the host database's entry for a host's name, as `gethostbyname` does. Unlike `gethostbyname`, it writes the
+ * entry into memory the caller gives, so threads may call it at once. It writes the `h_errno` code of a failure into
+ * `h_errnop`.
+ *
+ * Parameters:
+ * - `name`: the host's name.
+ * - `ret`: where the entry goes.
+ * - `buf`: room for the entry's strings and arrays, which `ret` points into.
+ * - `buflen`: the size of `buf` in bytes.
+ * - `result`: where the address of the entry goes, `ret`; null when none matches or on failure.
+ * - `h_errnop`: where the `h_errno` code of a failure goes, such as `HOST_NOT_FOUND`.
+ *
+ * Returns:
+ * - `int`: 0 on success, also when no entry matches, which leaves `*result` null; an error number on failure, as
+ *   `ERANGE` when `buf` is too small.
+ *
+ * Cost:
+ * The first call reads `/etc/host.conf`, `/etc/resolv.conf` and `/etc/nsswitch.conf`, and tries `nscd`; each call then
+ * asks the sources that the `hosts` line names, such as `/etc/hosts`, which it reads again, and maybe DNS servers over
+ * the network. The configuration decides the rest.
+ *
+ * See: Linux `gethostbyname(3)`.
+ */
+[[doc(gethostbyname_r)]];
+
+/**
+ * Reads the next entry of the host database, as `gethostent` does, into memory the caller gives. It writes the
+ * `h_errno` code of a failure into `h_errnop`.
+ *
+ * Parameters:
+ * - `ret`: where the entry goes.
+ * - `buf`: room for the entry's strings and arrays, which `ret` points into.
+ * - `buflen`: the size of `buf` in bytes.
+ * - `result`: where the address of the entry goes, `ret`; null when none matches or on failure.
+ * - `h_errnop`: where the `h_errno` code of a failure goes, such as `HOST_NOT_FOUND`.
+ *
+ * Returns:
+ * - `int`: 0 on success; `ENOENT` after the last entry, with `*result` null; another error number on failure, as
+ *   `ERANGE` when `buf` is too small.
+ *
+ * Cost:
+ * The first call reads `/etc/host.conf`, `/etc/resolv.conf` and `/etc/nsswitch.conf`, and opens the source, such as
+ * `/etc/hosts`, which stays open. A later call makes a `read` when its buffer runs out.
+ *
+ * See: Linux `gethostbyname(3)`.
+ */
+[[doc(gethostent_r)]];
+
+/**
+ * Finds the network database's entry for a network number, as `getnetbyaddr` does. Unlike `getnetbyaddr`, it writes the
+ * entry into memory the caller gives, so threads may call it at once.
+ *
+ * Parameters:
+ * - `net`: the network's number, held in host byte order.
+ * - `type`: the address family, such as `AF_INET`.
+ * - `result_buf`: where the entry goes.
+ * - `buf`: room for the entry's strings and arrays, which `result_buf` points into.
+ * - `buflen`: the size of `buf` in bytes.
+ * - `result`: where the address of the entry goes, `result_buf`; null when none matches or on failure.
+ * - `h_errnop`: where the `h_errno` code of a failure goes, such as `HOST_NOT_FOUND`.
+ *
+ * Returns:
+ * - `int`: 0 on success, also when no entry matches, which leaves `*result` null; an error number on failure, as
+ *   `ERANGE` when `buf` is too small.
+ *
+ * Cost:
+ * The first call reads `/etc/host.conf`, `/etc/resolv.conf` and `/etc/nsswitch.conf`; each call then reads the sources
+ * that the `networks` line names, such as `/etc/networks`. The configuration decides the rest.
+ *
+ * See: Linux `getnetent_r(3)`.
+ */
+[[doc(getnetbyaddr_r)]];
+
+/**
+ * Finds the network database's entry for a network's name, as `getnetbyname` does. Unlike `getnetbyname`, it writes the
+ * entry into memory the caller gives, so threads may call it at once.
+ *
+ * Parameters:
+ * - `name`: the network's name.
+ * - `result_buf`: where the entry goes.
+ * - `buf`: room for the entry's strings and arrays, which `result_buf` points into.
+ * - `buflen`: the size of `buf` in bytes.
+ * - `result`: where the address of the entry goes, `result_buf`; null when none matches or on failure.
+ * - `h_errnop`: where the `h_errno` code of a failure goes, such as `HOST_NOT_FOUND`.
+ *
+ * Returns:
+ * - `int`: 0 on success, also when no entry matches, which leaves `*result` null; an error number on failure, as
+ *   `ERANGE` when `buf` is too small.
+ *
+ * Cost:
+ * The first call reads `/etc/host.conf`, `/etc/resolv.conf` and `/etc/nsswitch.conf`; each call then reads the sources
+ * that the `networks` line names, such as `/etc/networks`. The configuration decides the rest.
+ *
+ * See: Linux `getnetent_r(3)`.
+ */
+[[doc(getnetbyname_r)]];
+
+/**
+ * Reads the next entry of the network database, as `getnetent` does, into memory the caller gives.
+ *
+ * Parameters:
+ * - `result_buf`: where the entry goes.
+ * - `buf`: room for the entry's strings and arrays, which `result_buf` points into.
+ * - `buflen`: the size of `buf` in bytes.
+ * - `result`: where the address of the entry goes, `result_buf`; null when none matches or on failure.
+ * - `h_errnop`: where the `h_errno` code of a failure goes, such as `HOST_NOT_FOUND`.
+ *
+ * Returns:
+ * - `int`: 0 on success; `ENOENT` after the last entry, with `*result` null; another error number on failure, as
+ *   `ERANGE` when `buf` is too small.
+ *
+ * Cost:
+ * The first call reads `/etc/host.conf`, `/etc/resolv.conf` and `/etc/nsswitch.conf`, and opens the source, such as
+ * `/etc/networks`, which stays open. A later call makes a `read` when its buffer runs out.
+ *
+ * See: Linux `getnetent_r(3)`.
+ */
+[[doc(getnetent_r)]];
+
+/**
+ * Gives the next member of the netgroup that `setnetgrent` chose, as a triple of host, user and domain. A part left
+ * empty in the netgroup matches anything and comes as null. The strings are in memory that the C library owns, which
+ * the next call may overwrite.
+ *
+ * Parameters:
+ * - `host`: where the address of the host's name goes.
+ * - `user`: where the address of the user's name goes.
+ * - `domain`: where the address of the domain goes.
+ *
+ * Returns:
+ * - `int`: 1 when a member was read; 0 after the last.
+ *
+ * Cost:
+ * The first call reads `/etc/nsswitch.conf`, tries `nscd`, and loads the NSS modules that its `netgroup` line names;
+ * then it asks those sources, such as `/etc/netgroup` or NIS servers over the network. The configuration decides the
+ * rest.
+ *
+ * See: Linux `setnetgrent(3)`.
+ */
+[[doc(getnetgrent)]];
+
+/**
+ * Gives the next member of the netgroup that `setnetgrent` chose, as `getnetgrent` does, with the strings in memory
+ * the caller gives.
+ *
+ * Parameters:
+ * - `host`: where the address of the host's name goes.
+ * - `user`: where the address of the user's name goes.
+ * - `domain`: where the address of the domain goes.
+ * - `buf`: room for the strings.
+ * - `buflen`: the size of `buf` in bytes.
+ *
+ * Returns:
+ * - `int`: 1 when a member was read; 0 after the last or on failure.
+ *
+ * Cost:
+ * The first call reads `/etc/nsswitch.conf`, tries `nscd`, and loads the NSS modules that its `netgroup` line names;
+ * then it asks those sources, such as `/etc/netgroup` or NIS servers over the network. The configuration decides the
+ * rest.
+ *
+ * See: Linux `setnetgrent(3)`.
+ */
+[[doc(getnetgrent_r)]];
+
+/**
+ * Finds the protocol database's entry for a protocol's name, as `getprotobyname` does. Unlike `getprotobyname`, it
+ * writes the entry into memory the caller gives, so threads may call it at once.
+ *
+ * Parameters:
+ * - `name`: the protocol's name.
+ * - `result_buf`: where the entry goes.
+ * - `buf`: room for the entry's strings and arrays, which `result_buf` points into.
+ * - `buflen`: the size of `buf` in bytes.
+ * - `result`: where the address of the entry goes, `result_buf`; null when none matches or on failure.
+ *
+ * Returns:
+ * - `int`: 0 on success, also when no entry matches, which leaves `*result` null; an error number on failure, as
+ *   `ERANGE` when `buf` is too small.
+ *
+ * Cost:
+ * The first call reads `/etc/nsswitch.conf` and loads the NSS modules that its `protocols` line names; each call then
+ * reads the sources, such as `/etc/protocols`. The configuration decides the rest.
+ *
+ * See: Linux `getprotoent_r(3)`.
+ */
+[[doc(getprotobyname_r)]];
+
+/**
+ * Finds the protocol database's entry for a protocol number, as `getprotobynumber` does.
+ * It writes the entry into memory the caller gives, so threads may call it at once.
+ *
+ * Parameters:
+ * - `proto`: the protocol number.
+ * - `result_buf`: where the entry goes.
+ * - `buf`: room for the entry's strings and arrays, which `result_buf` points into.
+ * - `buflen`: the size of `buf` in bytes.
+ * - `result`: where the address of the entry goes, `result_buf`; null when none matches or on failure.
+ *
+ * Returns:
+ * - `int`: 0 on success, also when no entry matches, which leaves `*result` null; an error number on failure, as
+ *   `ERANGE` when `buf` is too small.
+ *
+ * Cost:
+ * The first call reads `/etc/nsswitch.conf` and loads the NSS modules that its `protocols` line names; each call then
+ * reads the sources, such as `/etc/protocols`. The configuration decides the rest.
+ *
+ * See: Linux `getprotoent_r(3)`.
+ */
+[[doc(getprotobynumber_r)]];
+
+/**
+ * Reads the next entry of the protocol database, as `getprotoent` does, into memory the caller gives.
+ *
+ * Parameters:
+ * - `result_buf`: where the entry goes.
+ * - `buf`: room for the entry's strings and arrays, which `result_buf` points into.
+ * - `buflen`: the size of `buf` in bytes.
+ * - `result`: where the address of the entry goes, `result_buf`; null when none matches or on failure.
+ *
+ * Returns:
+ * - `int`: 0 on success; `ENOENT` after the last entry, with `*result` null; another error number on failure, as
+ *   `ERANGE` when `buf` is too small.
+ *
+ * Cost:
+ * The first call reads `/etc/nsswitch.conf`, loads the NSS modules that its `protocols` line names, and opens the
+ * source, such as `/etc/protocols`, which stays open. A later call makes a `read` when its buffer runs out.
+ *
+ * See: Linux `getprotoent_r(3)`.
+ */
+[[doc(getprotoent_r)]];
+
+/**
+ * Finds the RPC database's entry for an RPC program's name or alias. The entry is in memory that the C library owns,
+ * which a later call may overwrite, also from another thread.
+ *
+ * Parameters:
+ * - `name`: the program's name.
+ *
+ * Returns:
+ * - `struct rpcent *`: the entry; null when none matches or on failure.
+ *
+ * Cost:
+ * The first call reads `/etc/nsswitch.conf` and loads the NSS modules that its `rpc` line names; each call then reads
+ * the sources, such as `/etc/rpc`. The configuration decides the rest.
+ *
+ * See: Linux `getrpcent(3)`.
+ */
+[[doc(getrpcbyname)]];
+
+/**
+ * Finds the RPC database's entry for an RPC program's name, as `getrpcbyname` does. Unlike `getrpcbyname`, it writes
+ * the entry into memory the caller gives, so threads may call it at once.
+ *
+ * Parameters:
+ * - `name`: the program's name.
+ * - `result_buf`: where the entry goes.
+ * - `buf`: room for the entry's strings and arrays, which `result_buf` points into.
+ * - `buflen`: the size of `buf` in bytes.
+ * - `result`: where the address of the entry goes, `result_buf`; null when none matches or on failure.
+ *
+ * Returns:
+ * - `int`: 0 on success, also when no entry matches, which leaves `*result` null; an error number on failure, as
+ *   `ERANGE` when `buf` is too small.
+ *
+ * Cost:
+ * The first call reads `/etc/nsswitch.conf` and loads the NSS modules that its `rpc` line names; each call then reads
+ * the sources, such as `/etc/rpc`. The configuration decides the rest.
+ *
+ * See: Linux `getrpcent_r(3)`.
+ */
+[[doc(getrpcbyname_r)]];
+
+/**
+ * Finds the RPC database's entry for an RPC program number. The entry is in memory that the C library owns, which a
+ * later call may overwrite, also from another thread.
+ *
+ * Parameters:
+ * - `number`: the program number.
+ *
+ * Returns:
+ * - `struct rpcent *`: the entry; null when none matches or on failure.
+ *
+ * Cost:
+ * The first call reads `/etc/nsswitch.conf` and loads the NSS modules that its `rpc` line names; each call then reads
+ * the sources, such as `/etc/rpc`. The configuration decides the rest.
+ *
+ * See: Linux `getrpcent(3)`.
+ */
+[[doc(getrpcbynumber)]];
+
+/**
+ * Finds the RPC database's entry for an RPC program number, as `getrpcbynumber` does.
+ * It writes the entry into memory the caller gives, so threads may call it at once.
+ *
+ * Parameters:
+ * - `number`: the program number.
+ * - `result_buf`: where the entry goes.
+ * - `buf`: room for the entry's strings and arrays, which `result_buf` points into.
+ * - `buflen`: the size of `buf` in bytes.
+ * - `result`: where the address of the entry goes, `result_buf`; null when none matches or on failure.
+ *
+ * Returns:
+ * - `int`: 0 on success, also when no entry matches, which leaves `*result` null; an error number on failure, as
+ *   `ERANGE` when `buf` is too small.
+ *
+ * Cost:
+ * The first call reads `/etc/nsswitch.conf` and loads the NSS modules that its `rpc` line names; each call then reads
+ * the sources, such as `/etc/rpc`. The configuration decides the rest.
+ *
+ * See: Linux `getrpcent_r(3)`.
+ */
+[[doc(getrpcbynumber_r)]];
+
+/**
+ * Reads the next entry of the RPC database, opening it first if needed. The entry is in memory that the C library
+ * owns, which the next call overwrites.
+ *
+ * Returns:
+ * - `struct rpcent *`: the entry; null at the end of the database or on failure.
+ *
+ * Cost:
+ * The first call reads `/etc/nsswitch.conf`, loads the NSS modules that its `rpc` line names, and opens the source,
+ * such as `/etc/rpc`, which stays open. A later call makes a `read` when its buffer runs out.
+ *
+ * See: Linux `getrpcent(3)`.
+ */
+[[doc(getrpcent)]];
+
+/**
+ * Reads the next entry of the RPC database, as `getrpcent` does, into memory the caller gives.
+ *
+ * Parameters:
+ * - `result_buf`: where the entry goes.
+ * - `buf`: room for the entry's strings and arrays, which `result_buf` points into.
+ * - `buflen`: the size of `buf` in bytes.
+ * - `result`: where the address of the entry goes, `result_buf`; null when none matches or on failure.
+ *
+ * Returns:
+ * - `int`: 0 on success; `ENOENT` after the last entry, with `*result` null; another error number on failure, as
+ *   `ERANGE` when `buf` is too small.
+ *
+ * Cost:
+ * The first call reads `/etc/nsswitch.conf`, loads the NSS modules that its `rpc` line names, and opens the source,
+ * such as `/etc/rpc`, which stays open. A later call makes a `read` when its buffer runs out.
+ *
+ * See: Linux `getrpcent_r(3)`.
+ */
+[[doc(getrpcent_r)]];
+
+/**
+ * Finds the service database's entry for a service's name, as `getservbyname` does. Unlike `getservbyname`, it writes
+ * the entry into memory the caller gives, so threads may call it at once.
+ *
+ * Parameters:
+ * - `name`: the service's name.
+ * - `proto`: the protocol it must use, or null for any.
+ * - `result_buf`: where the entry goes.
+ * - `buf`: room for the entry's strings and arrays, which `result_buf` points into.
+ * - `buflen`: the size of `buf` in bytes.
+ * - `result`: where the address of the entry goes, `result_buf`; null when none matches or on failure.
+ *
+ * Returns:
+ * - `int`: 0 on success, also when no entry matches, which leaves `*result` null; an error number on failure, as
+ *   `ERANGE` when `buf` is too small.
+ *
+ * Cost:
+ * The first call reads `/etc/nsswitch.conf`, tries `nscd`, and loads the NSS modules that its `services` line names;
+ * each call then reads the sources, such as `/etc/services`. The configuration decides the rest.
+ *
+ * See: Linux `getservent_r(3)`.
+ */
+[[doc(getservbyname_r)]];
+
+/**
+ * Finds the service database's entry for a port, as `getservbyport` does. It writes the entry
+ * into memory the caller gives, so threads may call it at once.
+ *
+ * Parameters:
+ * - `port`: the port, in network byte order.
+ * - `proto`: the protocol it must use, or null for any.
+ * - `result_buf`: where the entry goes.
+ * - `buf`: room for the entry's strings and arrays, which `result_buf` points into.
+ * - `buflen`: the size of `buf` in bytes.
+ * - `result`: where the address of the entry goes, `result_buf`; null when none matches or on failure.
+ *
+ * Returns:
+ * - `int`: 0 on success, also when no entry matches, which leaves `*result` null; an error number on failure, as
+ *   `ERANGE` when `buf` is too small.
+ *
+ * Cost:
+ * The first call reads `/etc/nsswitch.conf`, tries `nscd`, and loads the NSS modules that its `services` line names;
+ * each call then reads the sources, such as `/etc/services`. The configuration decides the rest.
+ *
+ * See: Linux `getservent_r(3)`.
+ */
+[[doc(getservbyport_r)]];
+
+/**
+ * Reads the next entry of the service database, as `getservent` does, into memory the caller gives.
+ *
+ * Parameters:
+ * - `result_buf`: where the entry goes.
+ * - `buf`: room for the entry's strings and arrays, which `result_buf` points into.
+ * - `buflen`: the size of `buf` in bytes.
+ * - `result`: where the address of the entry goes, `result_buf`; null when none matches or on failure.
+ *
+ * Returns:
+ * - `int`: 0 on success; `ENOENT` after the last entry, with `*result` null; another error number on failure, as
+ *   `ERANGE` when `buf` is too small.
+ *
+ * Cost:
+ * The first call reads `/etc/nsswitch.conf`, loads the NSS modules that its `services` line names, and opens the
+ * source, such as `/etc/services`, which stays open. A later call makes a `read` when its buffer runs out.
+ *
+ * See: Linux `getservent_r(3)`.
+ */
+[[doc(getservent_r)]];
+
+/**
+ * Writes a message for the current `h_errno` to the standard error stream, after the given text and a colon: the
+ * `perror` of host lookups.
+ *
+ * Parameters:
+ * - `s`: the text to write first; or null or empty for none.
+ *
+ * Cost:
+ * One system call, `writev`, to the standard error stream.
+ *
+ * See: Linux `herror(3)`.
+ */
+[[doc(herror)]];
+
+/**
+ * Gives a message that describes an `h_errno` code, such as `HOST_NOT_FOUND`. The string belongs to the C library: do
+ * not change or free it.
+ *
+ * Parameters:
+ * - `err`: the code.
+ *
+ * Returns:
+ * - `const char *`: the message; for an unknown code, a message that says so.
+ *
+ * Cost:
+ * No system call.
+ *
+ * See: Linux `herror(3)`.
+ */
+[[doc(hstrerror)]];
+
+/**
+ * Tells whether a netgroup holds a triple of host, user and domain. A null argument matches any value of its part.
+ *
+ * Parameters:
+ * - `netgroup`: the netgroup's name.
+ * - `host`: the host's name, or null.
+ * - `user`: the user's name, or null.
+ * - `domain`: the domain, or null.
+ *
+ * Returns:
+ * - `int`: 1 when the triple is a member; 0 otherwise.
+ *
+ * Cost:
+ * The first call reads `/etc/nsswitch.conf`, tries `nscd`, and loads the NSS modules that its `netgroup` line names;
+ * then it asks those sources, such as `/etc/netgroup` or NIS servers over the network. The configuration decides the
+ * rest.
+ *
+ * See: Linux `setnetgrent(3)`.
+ */
+[[doc(innetgr)]];
+
+/**
+ * Tells whether a remote user on the host at an IPv4 address may act as a local user without a password, by the
+ * files of the BSD remote shell: `/etc/hosts.equiv` and the local user's `.rhosts`.
+ *
+ * Parameters:
+ * - `raddr`: the remote host's IPv4 address, in network byte order.
+ * - `superuser`: nonzero when the local user is the superuser, which skips `/etc/hosts.equiv`.
+ * - `ruser`: the remote user's name.
+ * - `luser`: the local user's name.
+ *
+ * Returns:
+ * - `int`: 0 when access is allowed; -1 otherwise.
+ *
+ * Cost:
+ * It reads `/etc/hosts.equiv`, unless `superuser` is nonzero, then the local user's `.rhosts`, which needs a look-up
+ * of the user through the name service. The configuration decides the rest.
+ *
+ * See: Linux `rcmd(3)`.
+ */
+[[doc(iruserok)]];
+
+/**
+ * Tells whether a remote user may act as a local user without a password, as `iruserok` does, for an address of the
+ * family it names.
+ *
+ * Parameters:
+ * - `raddr`: the remote host's address, in network byte order.
+ * - `superuser`: nonzero when the local user is the superuser.
+ * - `ruser`: the remote user's name.
+ * - `luser`: the local user's name.
+ * - `af`: the family of `raddr`, `AF_INET` or `AF_INET6`.
+ *
+ * Returns:
+ * - `int`: 0 when access is allowed; -1 otherwise.
+ *
+ * Cost:
+ * It reads `/etc/hosts.equiv`, unless `superuser` is nonzero, then the local user's `.rhosts`, which needs a look-up
+ * of the user through the name service. The configuration decides the rest.
+ *
+ * See: Linux `rcmd(3)`.
+ */
+[[doc(iruserok_af)]];
+
+/**
+ * Runs a command on a remote host by the BSD remote shell protocol, which trusts the reserved port it connects from
+ * instead of a password, so only a privileged process can use it. The command's standard input and output are the
+ * returned socket. The protocol sends everything in clear text.
+ *
+ * Parameters:
+ * - `ahost`: the address of the host's name, which becomes its official name.
+ * - `inport`: the server's port, in network byte order, as `getservbyname("shell", "tcp")` gives it.
+ * - `locuser`: the local user's name.
+ * - `remuser`: the remote user's name.
+ * - `cmd`: the command to run.
+ * - `fd2p`: where the descriptor of a second connection, for the command's standard error, goes; or null to merge it
+ *   with the first.
+ *
+ * Returns:
+ * - `int`: a connected socket; -1 on failure, after a message on the standard error stream.
+ *
+ * Cost:
+ * It looks up the host through the name service, binds a socket to a reserved port as `rresvport` does, connects to
+ * the remote shell server and waits for its answer; with `fd2p`, it opens a second connection. Several system calls
+ * and round trips over the network.
+ *
+ * See: Linux `rcmd(3)`.
+ */
+[[doc(rcmd)]];
+
+/**
+ * Runs a command on a remote host by the BSD remote shell protocol, as `rcmd` does, over the family it names.
+ *
+ * Parameters:
+ * - `ahost`: the address of the host's name, which becomes its official name.
+ * - `inport`: the server's port, in network byte order, as `getservbyname("shell", "tcp")` gives it.
+ * - `locuser`: the local user's name.
+ * - `remuser`: the remote user's name.
+ * - `cmd`: the command to run.
+ * - `fd2p`: where the descriptor of a second connection, for the command's standard error, goes; or null to merge it
+ *   with the first.
+ * - `af`: the family, `AF_INET`, `AF_INET6` or `AF_UNSPEC` for either.
+ *
+ * Returns:
+ * - `int`: a connected socket; -1 on failure, after a message on the standard error stream.
+ *
+ * Cost:
+ * It looks up the host through the name service, binds a socket to a reserved port as `rresvport` does, connects to
+ * the remote shell server and waits for its answer; with `fd2p`, it opens a second connection. Several system calls
+ * and round trips over the network.
+ *
+ * See: Linux `rcmd(3)`.
+ */
+[[doc(rcmd_af)]];
+
+/**
+ * Runs a command on a remote host by the BSD `rexec` protocol, which sends the user's name and password in clear
+ * text. The command's standard input and output are the returned socket. Missing credentials come from the user's
+ * `.netrc`, or are asked for on the terminal.
+ *
+ * Parameters:
+ * - `ahost`: the address of the host's name, which becomes its official name.
+ * - `inport`: the server's port, in network byte order, as `getservbyname("exec", "tcp")` gives it.
+ * - `user`: the remote user's name; or null to take it from `.netrc` or ask.
+ * - `passwd`: the remote user's password; or null to take it from `.netrc` or ask.
+ * - `cmd`: the command to run.
+ * - `fd2p`: where the descriptor of a second connection, for the command's standard error, goes; or null to merge it
+ *   with the first.
+ *
+ * Returns:
+ * - `int`: a connected socket; -1 on failure.
+ *
+ * Cost:
+ * It looks up the host through the name service, reads the user's `.netrc` when a name or password is missing, then
+ * connects to the server and waits for its answer; with `fd2p`, it opens a second connection. Several system calls
+ * and round trips over the network.
+ *
+ * See: Linux `rexec(3)`.
+ */
+[[doc(rexec)]];
+
+/**
+ * Runs a command on a remote host by the BSD `rexec` protocol, as `rexec` does, over the family it names.
+ *
+ * Parameters:
+ * - `ahost`: the address of the host's name, which becomes its official name.
+ * - `inport`: the server's port, in network byte order, as `getservbyname("exec", "tcp")` gives it.
+ * - `user`: the remote user's name; or null to take it from `.netrc` or ask.
+ * - `passwd`: the remote user's password; or null to take it from `.netrc` or ask.
+ * - `cmd`: the command to run.
+ * - `fd2p`: where the descriptor of a second connection, for the command's standard error, goes; or null to merge it
+ *   with the first.
+ * - `af`: the family, `AF_INET`, `AF_INET6` or `AF_UNSPEC` for either.
+ *
+ * Returns:
+ * - `int`: a connected socket; -1 on failure.
+ *
+ * Cost:
+ * It looks up the host through the name service, reads the user's `.netrc` when a name or password is missing, then
+ * connects to the server and waits for its answer; with `fd2p`, it opens a second connection. Several system calls
+ * and round trips over the network.
+ *
+ * See: Linux `rexec(3)`.
+ */
+[[doc(rexec_af)]];
+
+/**
+ * Makes a TCP socket over IPv4 bound to a free reserved port, one that only a privileged process may bind, as the BSD
+ * remote shell protocol needs. glibc searches the reserved ports 512 to 1023, downward from the given one.
+ *
+ * Parameters:
+ * - `port`: the port to try first; where the port bound goes.
+ *
+ * Returns:
+ * - `int`: the socket; -1 on failure, with `errno` set, as `EAGAIN` when every port is taken.
+ *
+ * Cost:
+ * One system call, `socket`, then a `bind` for each port it tries, until one is free or a `bind` fails for another
+ * reason, as `EACCES` without privilege.
+ *
+ * See: Linux `rcmd(3)`.
+ */
+[[doc(rresvport)]];
+
+/**
+ * Makes a TCP socket bound to a free reserved port, as `rresvport` does, of the family it names.
+ *
+ * Parameters:
+ * - `port`: the port to try first; where the port bound goes.
+ * - `af`: the family, `AF_INET` or `AF_INET6`.
+ *
+ * Returns:
+ * - `int`: the socket; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call, `socket`, then a `bind` for each port it tries, until one is free or a `bind` fails for another
+ * reason, as `EACCES` without privilege.
+ *
+ * See: Linux `rcmd(3)`.
+ */
+[[doc(rresvport_af)]];
+
+/**
+ * Tells whether a remote user on a host, given by name, may act as a local user without a password, as `iruserok`
+ * does for an address. `iruserok` trusts no name server, so prefer it when the address is known.
+ *
+ * Parameters:
+ * - `rhost`: the remote host's name.
+ * - `superuser`: nonzero when the local user is the superuser, which skips `/etc/hosts.equiv`.
+ * - `ruser`: the remote user's name.
+ * - `luser`: the local user's name.
+ *
+ * Returns:
+ * - `int`: 0 when access is allowed; -1 otherwise.
+ *
+ * Cost:
+ * It looks up the host through the name service, then reads `/etc/hosts.equiv`, unless `superuser` is nonzero, and
+ * the local user's `.rhosts`, which needs a look-up of the user. The configuration decides the rest.
+ *
+ * See: Linux `rcmd(3)`.
+ */
+[[doc(ruserok)]];
+
+/**
+ * Tells whether a remote user on a host, given by name, may act as a local user without a password, as `ruserok`
+ * does, looking up the addresses of the family it names.
+ *
+ * Parameters:
+ * - `rhost`: the remote host's name.
+ * - `superuser`: nonzero when the local user is the superuser.
+ * - `ruser`: the remote user's name.
+ * - `luser`: the local user's name.
+ * - `af`: the family, `AF_INET` or `AF_INET6`.
+ *
+ * Returns:
+ * - `int`: 0 when access is allowed; -1 otherwise.
+ *
+ * Cost:
+ * It looks up the host through the name service, then reads `/etc/hosts.equiv`, unless `superuser` is nonzero, and
+ * the local user's `.rhosts`, which needs a look-up of the user. The configuration decides the rest.
+ *
+ * See: Linux `rcmd(3)`.
+ */
+[[doc(ruserok_af)]];
+
+/**
+ * Chooses a netgroup, a named set of host, user and domain triples, for `getnetgrent` to walk from its first member.
+ *
+ * Parameters:
+ * - `netgroup`: the netgroup's name.
+ *
+ * Returns:
+ * - `int`: 1 on success; 0 on failure, as when no such netgroup exists.
+ *
+ * Cost:
+ * The first call reads `/etc/nsswitch.conf`, tries `nscd`, and loads the NSS modules that its `netgroup` line names;
+ * then it asks those sources, such as `/etc/netgroup` or NIS servers over the network. The configuration decides the
+ * rest.
+ *
+ * See: Linux `setnetgrent(3)`.
+ */
+[[doc(setnetgrent)]];
+
+/**
+ * Opens the RPC database, or goes back to its first entry when it is open, so that `getrpcent` starts from there.
+ *
+ * Parameters:
+ * - `stayopen`: nonzero to keep the database open between calls of `getrpcbyname` and `getrpcbynumber` too.
+ *
+ * Cost:
+ * The first use reads `/etc/nsswitch.conf` and loads the NSS modules it names; then it opens the source, such as
+ * `/etc/rpc`, or rewinds it.
+ *
+ * See: Linux `getrpcent(3)`.
+ */
+[[doc(setrpcent)]];
+
+/**
+ * Cancels a request of `getaddrinfo_a` that has not started. glibc 2.39 removes it from its queue and leaves its
+ * status as it was, so `gai_error` goes on reporting `EAI_INPROGRESS` for it. The end of its call, which glibc
+ * reaches once every request of the call is done, then never comes: a `GAI_WAIT` call waiting in another thread never
+ * returns, and a `GAI_NOWAIT` call's notification is never sent. A request that a helper thread is working on goes on
+ * as if the call had not been made. `getaddrinfo_a(3)` describes otherwise; glibc 2.39 behaves as this entry says.
+ *
+ * Parameters:
+ * - `req`: the request.
+ *
+ * Returns:
+ * - `int`: `EAI_CANCELED` when it was canceled; `EAI_NOTCANCELED` when it is in progress; `EAI_ALLDONE` when it was
+ *   done already.
+ *
+ * Cost:
+ * No system call: it takes glibc's lock of the request list.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot
+ * tell what another C library declares.
+ *
+ * See: Linux `getaddrinfo_a(3)`.
+ */
+[[doc(gai_cancel), optional]];
+
+/**
+ * Gives the status of a request of `getaddrinfo_a`: whether it is still in progress, and how it ended.
+ *
+ * Parameters:
+ * - `req`: the request.
+ *
+ * Returns:
+ * - `int`: `EAI_INPROGRESS` while it runs, and in glibc 2.39 after `gai_cancel` removed it; 0 when it found addresses,
+ *   in `ar_result`; a code of `getaddrinfo` when it failed.
+ *
+ * Cost:
+ * No system call: it reads the request's status.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot
+ * tell what another C library declares.
+ *
+ * See: Linux `getaddrinfo_a(3)`.
+ */
+[[doc(gai_error), optional]];
+
+/**
+ * Waits for one of the given requests of `getaddrinfo_a` to be done, for a signal to interrupt the wait, or for a time
+ * to run out. It does not say which request ended: ask `gai_error` of each.
+ *
+ * Parameters:
+ * - `list`: the requests; null items are skipped.
+ * - `nitems`: the number of items in `list`.
+ * - `timeout`: the longest time to wait, as a relative `struct timespec`; or null to wait without limit.
+ *
+ * Returns:
+ * - `int`: 0 when a request is done; -11 when the time ran out, in glibc 2.39, which is `EAI_SYSTEM`'s value though
+ *   `errno` is not set, where `getaddrinfo_a(3)` says `EAI_AGAIN`; `EAI_ALLDONE` when `list` holds no request still
+ *   queued or running, a canceled request counting as none; `EAI_INTR` when a signal interrupted the wait.
+ *
+ * Cost:
+ * No system call when a request is done already; otherwise a wait on a `futex`.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot
+ * tell what another C library declares.
+ *
+ * See: Linux `getaddrinfo_a(3)`.
+ */
+[[doc(gai_suspend), optional]];
+
+/**
+ * Starts several `getaddrinfo` lookups at once, each described by a `struct gaicb`, and either waits for all of them or
+ * returns at once and tells by `sevp`, once, when all of them are done. Helper threads of glibc run the lookups, so
+ * each request must stay valid until it is done.
+ *
+ * Parameters:
+ * - `mode`: `GAI_WAIT` to return once every lookup is done, or never if `gai_cancel` removes one; `GAI_NOWAIT` to
+ *   return at once.
+ * - `list`: the requests; null items are skipped.
+ * - `nitems`: the number of items in `list`.
+ * - `sevp`: with `GAI_NOWAIT`, how that end is told: `SIGEV_NONE`, `SIGEV_SIGNAL` or `SIGEV_THREAD`; or null for no
+ *   notice.
+ *
+ * Returns:
+ * - `int`: 0 when every request was queued; `EAI_AGAIN` when glibc lacked the resources to queue them, so check each
+ *   with `gai_error`; `EAI_MEMORY` when memory ran out; `EAI_SYSTEM` when `mode` is invalid.
+ *
+ * Cost:
+ * glibc starts a helper thread for a request when none is idle, with an `mmap` of its stack and a `clone3`; the
+ * thread then makes the system calls of `getaddrinfo`.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot
+ * tell what another C library declares.
+ *
+ * See: Linux `getaddrinfo_a(3)`.
+ */
+[[doc(getaddrinfo_a), optional]];
+
+/**
+ * The code of the last failure of `gethostbyname`, `gethostbyaddr` and their kin, which set it instead of `errno`: one
+ * of `HOST_NOT_FOUND`, `TRY_AGAIN`, `NO_RECOVERY` and `NO_DATA`, or `NETDB_INTERNAL` when `errno` holds the cause.
+ * glibc keeps one per thread, behind a macro. POSIX.1-2008 removed it with those functions; `getaddrinfo` returns its
+ * code instead.
+ *
+ * See: Linux `gethostbyname(3)`.
+ */
+[[doc(h_errno)]];
+
+/**
+ * The first address of a `struct hostent`: a macro for `h_addr_list[0]`, kept for code written before hosts had several
+ * addresses.
+ *
+ * See: Linux `gethostbyname(3)`.
+ */
+[[doc(h_addr)]];
+
+/**
+ * The flags of `getaddrinfo`, in `hints.ai_flags`. Join them with `|`.
+ *
+ * `AI_PASSIVE`: with a null `nodename`, give the wildcard address, for a socket that will `bind` and accept peers;
+ * without it, a null `nodename` gives the loopback address.
+ *
+ * `AI_CANONNAME`: put the host's canonical name into the first node's `ai_canonname`.
+ *
+ * `AI_NUMERICHOST`: take `nodename` only as a numeric address, and never ask a name server.
+ *
+ * `AI_NUMERICSERV`: take `servname` only as a port number, and never look it up as a name.
+ *
+ * `AI_V4MAPPED`: with `AF_INET6`, give IPv4-mapped IPv6 addresses, such as `::ffff:192.0.2.1`, when the host has no
+ * IPv6 address.
+ *
+ * `AI_ALL`: with `AI_V4MAPPED`, give the IPv6 addresses and the mapped IPv4 ones together.
+ *
+ * `AI_ADDRCONFIG`: return IPv4 addresses only when one of the system's interfaces has an IPv4 address, and IPv6 ones
+ * only when one has an IPv6 address; loopback addresses do not count.
+ *
+ * See: POSIX `getaddrinfo`.
+ */
+[[doc(AI_PASSIVE, AI_CANONNAME, AI_NUMERICHOST, AI_NUMERICSERV, AI_V4MAPPED, AI_ALL, AI_ADDRCONFIG)]];
+
+/**
+ * The flags of `getnameinfo`. Join them with `|`.
+ *
+ * `NI_NOFQDN`: for a host of the local domain, give only the first part of its name.
+ *
+ * `NI_NUMERICHOST`: give the address in its numeric form, and never ask a name server.
+ *
+ * `NI_NAMEREQD`: fail with `EAI_NONAME` when no name is found for the host, instead of giving the numeric address.
+ *
+ * `NI_NUMERICSERV`: give the port as a number, and never look up its service's name.
+ *
+ * `NI_DGRAM`: look up the service of a datagram socket, such as UDP's, for the ports whose services differ by
+ * protocol.
+ *
+ * See: POSIX `getnameinfo`.
+ */
+[[doc(NI_NOFQDN, NI_NUMERICHOST, NI_NAMEREQD, NI_NUMERICSERV, NI_DGRAM)]];
+
+/**
+ * The codes that `getaddrinfo` and `getnameinfo` return on failure, which `gai_strerror` describes. They are not
+ * `errno` values; glibc's are negative.
+ *
+ * `EAI_AGAIN`: the lookup failed for now, as when a name server did not answer; a later try may work.
+ *
+ * `EAI_BADFLAGS`: the flags are invalid.
+ *
+ * `EAI_FAIL`: the lookup failed, and trying again will not help.
+ *
+ * `EAI_FAMILY`: the family asked for is not supported.
+ *
+ * `EAI_MEMORY`: memory ran out.
+ *
+ * `EAI_NONAME`: the host or the service is unknown, or both were null.
+ *
+ * `EAI_SERVICE`: the service is not offered for the socket type asked for.
+ *
+ * `EAI_SOCKTYPE`: the socket type is not supported.
+ *
+ * `EAI_SYSTEM`: a system call failed; `errno` holds its error.
+ *
+ * `EAI_OVERFLOW`: for `getnameinfo`, a buffer was too small for the name.
+ *
+ * See: POSIX `<netdb.h>`.
+ */
+[[doc(EAI_AGAIN, EAI_BADFLAGS, EAI_FAIL, EAI_FAMILY, EAI_MEMORY, EAI_NONAME, EAI_SERVICE, EAI_SOCKTYPE, EAI_SYSTEM,
+    EAI_OVERFLOW)]];
+
+/**
+ * The codes of `h_errno`, which `gethostbyname`, `gethostbyaddr` and their kin set on failure, and which `herror` and
+ * `hstrerror` describe. POSIX.1-2008 removed `HOST_NOT_FOUND`, `NO_DATA`, `NO_RECOVERY` and `TRY_AGAIN` with those
+ * functions; the others are glibc's.
+ *
+ * `HOST_NOT_FOUND`: no such host is known.
+ *
+ * `NO_ADDRESS`: another name for `NO_DATA`.
+ *
+ * `NO_DATA`: the name is valid, but has no address of the kind asked for.
+ *
+ * `NO_RECOVERY`: a name server failed in a way that trying again will not mend.
+ *
+ * `TRY_AGAIN`: a name server failed for now, as when it did not answer; a later try may work.
+ *
+ * `NETDB_INTERNAL`: an internal or system failure; `errno` holds its cause.
+ *
+ * `NETDB_SUCCESS`: no failure.
+ *
+ * See: Linux `gethostbyname(3)`.
+ */
+[[doc(HOST_NOT_FOUND, NO_ADDRESS, NO_DATA, NO_RECOVERY, TRY_AGAIN, NETDB_INTERNAL, NETDB_SUCCESS)]];
+
+/**
+ * Sizes of `getnameinfo`'s buffers that glibc deems enough.
+ *
+ * `NI_MAXHOST`: for a host's name, its null byte included.
+ *
+ * `NI_MAXSERV`: for a service's name, its null byte included.
+ *
+ * See: Linux `getnameinfo(3)`.
+ */
+[[doc(NI_MAXHOST, NI_MAXSERV)]];
+
+/**
+ * glibc's flags of `getaddrinfo` for internationalized domain names, which glibc converts with libidn2.
+ *
+ * `AI_IDN`: convert `nodename` from the locale's encoding to its ASCII form of IDNA before the lookup.
+ *
+ * `AI_CANONIDN`: with `AI_CANONNAME`, convert the canonical name from its ASCII form of IDNA to the locale's encoding.
+ *
+ * `AI_IDN_ALLOW_UNASSIGNED`: deprecated: glibc warns where it is used, and since glibc 2.28 it has no effect.
+ *
+ * `AI_IDN_USE_STD3_ASCII_RULES`: deprecated, as `AI_IDN_ALLOW_UNASSIGNED` is.
+ *
+ * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares them. Cove cannot
+ * tell what another C library declares.
+ *
+ * See: Linux `getaddrinfo(3)`.
+ */
+[[doc(AI_IDN, AI_CANONIDN, AI_IDN_ALLOW_UNASSIGNED, AI_IDN_USE_STD3_ASCII_RULES), optional]];
+
+/**
+ * glibc's flags of `getnameinfo` for internationalized domain names.
+ *
+ * `NI_IDN`: convert the host's name found from its ASCII form of IDNA to the locale's encoding.
+ *
+ * `NI_IDN_ALLOW_UNASSIGNED`: deprecated: glibc warns where it is used, and since glibc 2.28 it has no effect.
+ *
+ * `NI_IDN_USE_STD3_ASCII_RULES`: deprecated, as `NI_IDN_ALLOW_UNASSIGNED` is.
+ *
+ * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares them. Cove cannot
+ * tell what another C library declares.
+ *
+ * See: Linux `getnameinfo(3)`.
+ */
+[[doc(NI_IDN, NI_IDN_ALLOW_UNASSIGNED, NI_IDN_USE_STD3_ASCII_RULES), optional]];
+
+/**
+ * glibc's codes beside POSIX's, which `getaddrinfo` and the functions of `getaddrinfo_a` return.
+ *
+ * `EAI_ADDRFAMILY`: the host has no address of the family asked for.
+ *
+ * `EAI_NODATA`: the host is known, but has no address.
+ *
+ * `EAI_INPROGRESS`: from `gai_error`: the request is queued or running; in glibc 2.39 also after `gai_cancel` removed
+ * it.
+ *
+ * `EAI_CANCELED`: from `gai_cancel`: the request was removed from the queue.
+ *
+ * `EAI_NOTCANCELED`: from `gai_cancel`: the request is running, so it was not canceled.
+ *
+ * `EAI_ALLDONE`: from `gai_cancel`, the request was done already; from `gai_suspend`, the list held no request still
+ * queued or running, a canceled request counting as none.
+ *
+ * `EAI_INTR`: from `gai_suspend`: a signal interrupted the wait.
+ *
+ * `EAI_IDN_ENCODE`: with `AI_IDN`, the name could not be converted to its ASCII form of IDNA.
+ *
+ * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares them. Cove cannot
+ * tell what another C library declares.
+ *
+ * See: Linux `getaddrinfo(3)`.
+ */
+[[doc(EAI_ADDRFAMILY, EAI_NODATA, EAI_INPROGRESS, EAI_CANCELED, EAI_NOTCANCELED, EAI_ALLDONE, EAI_INTR, EAI_IDN_ENCODE),
+    optional]];
+
+/**
+ * The values of `getaddrinfo_a`'s `mode`.
+ *
+ * `GAI_WAIT`: return once every lookup is done.
+ *
+ * `GAI_NOWAIT`: return at once, and let the lookups run in the background.
+ *
+ * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares them. Cove cannot
+ * tell what another C library declares.
+ *
+ * See: Linux `getaddrinfo_a(3)`.
+ */
+[[doc(GAI_WAIT, GAI_NOWAIT), optional]];
+
+/**
+ * The character, `%`, that ends an IPv6 address and starts its scope, a zone such as an interface's name or number, in
+ * text such as `fe80::1%eth0`, which `getaddrinfo` reads and `getnameinfo` writes.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: glibc's `netdb.h`.
+ */
+[[doc(SCOPE_DELIMITER), optional]];

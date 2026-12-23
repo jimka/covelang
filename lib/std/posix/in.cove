@@ -1,0 +1,1768 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * `netinet/in.h`, one POSIX header, for Internet addresses: it passes on every name the header makes visible, such as
+ * `struct sockaddr_in`, `struct sockaddr_in6`, `htons`, `INADDR_ANY` and the `IPPROTO_` and `IPV6_` names. Cove
+ * documents each name; an entry says which feature-test macros declare a name that Cove's default flags hide.
+ *
+ * Example:
+ * ```cove
+ * import std::posix::in;
+ *
+ * bool is_loopback(const struct sockaddr_in6 *address) {
+ *     return IN6_IS_ADDR_LOOPBACK(&address.sin6_addr) != 0;
+ * }
+ *
+ * in_port_t port_of(const struct sockaddr_in6 *address) {
+ *     return in::ntohs(address.sin6_port);
+ * }
+ * ```
+ *
+ * See: [the std::posix guide](https://covelang.org/std/posix/),
+ * [std::posix::in](https://covelang.org/api/std/posix/in/).
+ */
+
+import c "netinet/in.h";
+
+// Importers get every name its header makes visible here.
+export c "netinet/in.h";
+
+/**
+ * An unsigned integer type that holds an IPv4 address, 32 bits wide, as `struct in_addr`'s `s_addr` and `inet_addr`
+ * give it. Inside a socket address it is in network byte order; `INADDR_LOOPBACK` and the other `INADDR_` constants are
+ * in host byte order, so `htonl` converts them first.
+ *
+ * See: POSIX `<netinet/in.h>`.
+ */
+[[doc(in_addr_t)]];
+
+/**
+ * An unsigned integer type that holds a port number, 16 bits wide. Inside a socket address, as `sin_port` and
+ * `sin6_port`, it is in network byte order: `htons` writes it and `ntohs` reads it.
+ *
+ * See: POSIX `<netinet/in.h>`.
+ */
+[[doc(in_port_t)]];
+
+/**
+ * An IPv4 address, as `struct sockaddr_in` holds it and `inet_pton` with `AF_INET` writes it. The zero value, `{}`, is
+ * `INADDR_ANY`.
+ *
+ * See: POSIX `<netinet/in.h>`.
+ */
+[[doc(struct in_addr)]];
+
+[[doc(struct in_addr.s_addr)]];    // The address, in network byte order. See: POSIX `<netinet/in.h>`.
+
+/**
+ * An IPv6 address: 16 bytes in network byte order, as `struct sockaddr_in6` holds it and `inet_pton` with `AF_INET6`
+ * writes it. POSIX names one member, `s6_addr`, the array of bytes; glibc declares the storage as a union whose members
+ * start with `_`, and defines `s6_addr` as a macro that reaches into it. The zero value, `{}`, is the unspecified
+ * address `::`.
+ *
+ * See: POSIX `<netinet/in.h>`.
+ */
+[[doc(struct in6_addr)]];
+
+/**
+ * A request to join or leave an IPv6 multicast group, which `setsockopt` takes at level `IPPROTO_IPV6` with
+ * `IPV6_JOIN_GROUP` or `IPV6_LEAVE_GROUP`.
+ *
+ * See: POSIX `<netinet/in.h>`.
+ */
+[[doc(struct ipv6_mreq)]];
+
+[[doc(struct ipv6_mreq.ipv6mr_multiaddr)]];    // The group's multicast address. See: POSIX `<netinet/in.h>`.
+
+/**
+ * The index of the interface on which to join or leave the group, as `if_nametoindex` gives it; 0 lets the system
+ * choose.
+ *
+ * See: POSIX `<netinet/in.h>`.
+ */
+[[doc(struct ipv6_mreq.ipv6mr_interface)]];
+
+/**
+ * An IPv4 socket address: an address and a port, which `bind`, `connect`, `sendto` and the others take through a
+ * `struct sockaddr *` cast, with its size, `sizeof(struct sockaddr_in)`. Zero the whole structure, `{}`, before setting
+ * its members, so that members a program does not set, as `sin_zero`, hold zeros.
+ *
+ * See: POSIX `<netinet/in.h>`.
+ */
+[[doc(struct sockaddr_in)]];
+
+[[doc(struct sockaddr_in.sin_family)]];    // The address family, always `AF_INET`. See: POSIX `<netinet/in.h>`.
+
+[[doc(struct sockaddr_in.sin_port)]];    // The port, in network byte order. See: POSIX `<netinet/in.h>`.
+
+[[doc(struct sockaddr_in.sin_addr)]];    // The IPv4 address. See: POSIX `<netinet/in.h>`.
+
+/**
+ * Bytes that pad the structure to the size of `struct sockaddr`. They carry nothing, and should hold zeros.
+ *
+ * See: Linux `ip(7)`.
+ */
+[[doc(struct sockaddr_in.sin_zero)]];
+
+/**
+ * An IPv6 socket address: an address, a port, flow information and a scope, which `bind`, `connect`, `sendto` and the
+ * others take through a `struct sockaddr *` cast, with its size, `sizeof(struct sockaddr_in6)`. Zero the whole
+ * structure, `{}`, before setting its members.
+ *
+ * See: POSIX `<netinet/in.h>`.
+ */
+[[doc(struct sockaddr_in6)]];
+
+[[doc(struct sockaddr_in6.sin6_family)]];    // The address family, always `AF_INET6`. See: POSIX `<netinet/in.h>`.
+
+[[doc(struct sockaddr_in6.sin6_port)]];    // The port, in network byte order. See: POSIX `<netinet/in.h>`.
+
+/**
+ * The traffic class and flow label that packets to this address carry, in network byte order; 0 when the program sets
+ * neither.
+ *
+ * See: POSIX `<netinet/in.h>`.
+ */
+[[doc(struct sockaddr_in6.sin6_flowinfo)]];
+
+[[doc(struct sockaddr_in6.sin6_addr)]];    // The IPv6 address. See: POSIX `<netinet/in.h>`.
+
+/**
+ * Which interfaces the address is valid on, for an address whose scope is narrower than global. For a link-local
+ * address, as `fe80::1`, Linux takes the index of the interface; a global address takes 0.
+ *
+ * See: POSIX `<netinet/in.h>`.
+ */
+[[doc(struct sockaddr_in6.sin6_scope_id)]];
+
+/**
+ * A source filter of a multicast group, for any address family, which `getsockopt` and `setsockopt` take with
+ * `MCAST_MSFILTER`, and `getsourcefilter` and `setsourcefilter` build. Its last member is an array of `gf_numsrc`
+ * entries, longer than it is declared: `GROUP_FILTER_SIZE` gives the size to allocate.
+ *
+ * See: glibc's `netinet/in.h`.
+ */
+[[doc(struct group_filter)]];
+
+[[doc(struct group_filter.gf_interface)]];    // The index of the interface. See: glibc's `netinet/in.h`.
+
+[[doc(struct group_filter.gf_group)]];    // The group's multicast address. See: glibc's `netinet/in.h`.
+
+/**
+ * The filter mode: `MCAST_INCLUDE` to receive only from the listed sources, `MCAST_EXCLUDE` to receive from every
+ * source but those.
+ *
+ * See: glibc's `netinet/in.h`.
+ */
+[[doc(struct group_filter.gf_fmode)]];
+
+[[doc(struct group_filter.gf_numsrc)]];    // The count of sources in `gf_slist`. See: glibc's `netinet/in.h`.
+
+[[doc(struct group_filter.gf_slist)]];    // The sources' addresses, `gf_numsrc` of them. See: glibc's `netinet/in.h`.
+
+/**
+ * A request to join or leave a multicast group, for any address family, which `setsockopt` takes with
+ * `MCAST_JOIN_GROUP` or `MCAST_LEAVE_GROUP`.
+ *
+ * See: glibc's `netinet/in.h`.
+ */
+[[doc(struct group_req)]];
+
+[[doc(struct group_req.gr_interface)]];    // The index of the interface, or 0 for any. See: glibc's `netinet/in.h`.
+
+[[doc(struct group_req.gr_group)]];    // The group's multicast address. See: glibc's `netinet/in.h`.
+
+/**
+ * A request about one source of a multicast group, for any address family, which `setsockopt` takes with
+ * `MCAST_JOIN_SOURCE_GROUP`, `MCAST_LEAVE_SOURCE_GROUP`, `MCAST_BLOCK_SOURCE` or `MCAST_UNBLOCK_SOURCE`.
+ *
+ * See: glibc's `netinet/in.h`.
+ */
+[[doc(struct group_source_req)]];
+
+[[doc(struct group_source_req.gsr_interface)]];    // The index of the interface. See: glibc's `netinet/in.h`.
+
+[[doc(struct group_source_req.gsr_group)]];    // The group's multicast address. See: glibc's `netinet/in.h`.
+
+[[doc(struct group_source_req.gsr_source)]];    // The source's address. See: glibc's `netinet/in.h`.
+
+/**
+ * Where an IPv4 packet arrived or should leave, as the `IP_PKTINFO` control message carries it: `recvmsg` fills one in
+ * for each packet once the option is set, and `sendmsg` takes one to choose the interface and source address.
+ *
+ * See: Linux `ip(7)`.
+ */
+[[doc(struct in_pktinfo)]];
+
+[[doc(struct in_pktinfo.ipi_ifindex)]];    // The index of the interface. See: Linux `ip(7)`.
+
+/**
+ * On receipt, the local address that the route gave the packet; on sending, the source address to use.
+ *
+ * See: Linux `ip(7)`.
+ */
+[[doc(struct in_pktinfo.ipi_spec_dst)]];
+
+[[doc(struct in_pktinfo.ipi_addr)]];    // The destination address in the packet's header. See: Linux `ip(7)`.
+
+/**
+ * A request to join or leave an IPv4 multicast group, which `setsockopt` takes with `IP_ADD_MEMBERSHIP` or
+ * `IP_DROP_MEMBERSHIP`. `struct ip_mreqn` names the interface by index instead.
+ *
+ * See: Linux `ip(7)`.
+ */
+[[doc(struct ip_mreq)]];
+
+[[doc(struct ip_mreq.imr_multiaddr)]];    // The group's multicast address. See: Linux `ip(7)`.
+
+/**
+ * The local address of the interface on which to join or leave; `INADDR_ANY` lets the system choose.
+ *
+ * See: Linux `ip(7)`.
+ */
+[[doc(struct ip_mreq.imr_interface)]];
+
+/**
+ * A request about one source of an IPv4 multicast group, which `setsockopt` takes with `IP_ADD_SOURCE_MEMBERSHIP`,
+ * `IP_DROP_SOURCE_MEMBERSHIP`, `IP_BLOCK_SOURCE` or `IP_UNBLOCK_SOURCE`.
+ *
+ * See: Linux `ip(7)`.
+ */
+[[doc(struct ip_mreq_source)]];
+
+[[doc(struct ip_mreq_source.imr_multiaddr)]];    // The group's multicast address. See: Linux `ip(7)`.
+
+[[doc(struct ip_mreq_source.imr_interface)]];    // The local address of the interface. See: Linux `ip(7)`.
+
+[[doc(struct ip_mreq_source.imr_sourceaddr)]];    // The source's address. See: Linux `ip(7)`.
+
+/**
+ * A request to join or leave an IPv4 multicast group that names the interface by index, which `setsockopt` takes with
+ * `IP_ADD_MEMBERSHIP`, `IP_DROP_MEMBERSHIP` or `IP_MULTICAST_IF`. Linux has taken it since 2.2, and `struct ip_mreq` as
+ * well.
+ *
+ * See: Linux `ip(7)`.
+ */
+[[doc(struct ip_mreqn)]];
+
+[[doc(struct ip_mreqn.imr_multiaddr)]];    // The group's multicast address. See: Linux `ip(7)`.
+
+[[doc(struct ip_mreqn.imr_address)]];    // The local address of the interface, or `INADDR_ANY`. See: Linux `ip(7)`.
+
+[[doc(struct ip_mreqn.imr_ifindex)]];    // The index of the interface, or 0 for any. See: Linux `ip(7)`.
+
+/**
+ * A source filter of an IPv4 multicast group, which `getsockopt` and `setsockopt` take with `IP_MSFILTER`, and
+ * `getipv4sourcefilter` and `setipv4sourcefilter` build. Its last member is an array of `imsf_numsrc` entries, longer
+ * than it is declared: `IP_MSFILTER_SIZE` gives the size to allocate.
+ *
+ * See: Linux `ip(7)`.
+ */
+[[doc(struct ip_msfilter)]];
+
+[[doc(struct ip_msfilter.imsf_multiaddr)]];    // The group's multicast address. See: Linux `ip(7)`.
+
+[[doc(struct ip_msfilter.imsf_interface)]];    // The local address of the interface. See: Linux `ip(7)`.
+
+/**
+ * The filter mode: `MCAST_INCLUDE` to receive only from the listed sources, `MCAST_EXCLUDE` to receive from every
+ * source but those.
+ *
+ * See: Linux `ip(7)`.
+ */
+[[doc(struct ip_msfilter.imsf_fmode)]];
+
+[[doc(struct ip_msfilter.imsf_numsrc)]];    // The count of sources in `imsf_slist`. See: Linux `ip(7)`.
+
+[[doc(struct ip_msfilter.imsf_slist)]];    // The sources' addresses, `imsf_numsrc` of them. See: Linux `ip(7)`.
+
+/**
+ * The IP options of a packet, as `IP_OPTIONS` and `IP_RETOPTS` set and get them: a first hop for a source route, and
+ * the options' bytes.
+ *
+ * See: glibc's `bits/in.h`.
+ */
+[[doc(struct ip_opts)]];
+
+/**
+ * The first hop of a source route, which goes into the packet's header; zero when the options hold no source route.
+ *
+ * See: glibc's `bits/in.h`.
+ */
+[[doc(struct ip_opts.ip_dst)]];
+
+[[doc(struct ip_opts.ip_opts)]];    // The options' bytes, at most 40. See: glibc's `bits/in.h`.
+
+/**
+ * Where an IPv6 packet arrived or should leave, as the `IPV6_PKTINFO` option and control message carry it. `recvmsg`
+ * fills one in for each packet once `IPV6_RECVPKTINFO` is set. `sendmsg` or `setsockopt` take one to choose the source
+ * address and the interface.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: Linux `ipv6(7)`.
+ */
+[[doc(struct in6_pktinfo), optional]];
+
+/**
+ * The members of `struct in6_pktinfo`.
+ *
+ * `ipi6_addr`: on receipt, the packet's destination address; on sending, the source address to use, or `::` to let the
+ * system choose.
+ *
+ * `ipi6_ifindex`: the interface, by index, that the packet came in on or should go out by; 0 to let the system choose.
+ *
+ * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares them. Cove cannot
+ * tell what another C library declares.
+ *
+ * See: Linux `ipv6(7)`.
+ */
+[[doc(struct in6_pktinfo.ipi6_addr, struct in6_pktinfo.ipi6_ifindex), optional]];
+
+/**
+ * The path MTU to a destination, as `getsockopt` with `IPV6_PATHMTU` gives it and the control message of the same name
+ * carries it once `IPV6_RECVPATHMTU` is set.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: glibc's `netinet/in.h`.
+ */
+[[doc(struct ip6_mtuinfo), optional]];
+
+/**
+ * The members of `struct ip6_mtuinfo`.
+ *
+ * `ip6m_addr`: the destination, with its scope in `sin6_scope_id`.
+ *
+ * `ip6m_mtu`: the path MTU in bytes, in host byte order.
+ *
+ * Cove's default flags leave them undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares them. Cove cannot
+ * tell what another C library declares.
+ *
+ * See: glibc's `netinet/in.h`.
+ */
+[[doc(struct ip6_mtuinfo.ip6m_addr, struct ip6_mtuinfo.ip6m_mtu), optional]];
+
+/**
+ * Converts a 32-bit value, such as an IPv4 address, from host byte order to network byte order, which puts the most
+ * significant byte first. On a big-endian target the value comes back unchanged.
+ *
+ * Parameters:
+ * - `hostlong`: the value in host byte order.
+ *
+ * Returns:
+ * - `uint32_t`: the value in network byte order.
+ *
+ * Cost:
+ * No system call: a byte swap on a little-endian target, which the C compiler inlines when optimizing.
+ *
+ * See: POSIX `htonl`.
+ */
+[[doc(htonl)]];
+
+/**
+ * Converts a 16-bit value, such as a port, from host byte order to network byte order, which puts the most significant
+ * byte first. On a big-endian target the value comes back unchanged.
+ *
+ * Parameters:
+ * - `hostshort`: the value in host byte order.
+ *
+ * Returns:
+ * - `uint16_t`: the value in network byte order.
+ *
+ * Cost:
+ * No system call: a byte swap on a little-endian target, which the C compiler inlines when optimizing.
+ *
+ * See: POSIX `htonl`.
+ */
+[[doc(htons)]];
+
+/**
+ * Converts a 32-bit value, such as an IPv4 address read from a socket address, from network byte order to host byte
+ * order. On a big-endian target the value comes back unchanged.
+ *
+ * Parameters:
+ * - `netlong`: the value in network byte order.
+ *
+ * Returns:
+ * - `uint32_t`: the value in host byte order.
+ *
+ * Cost:
+ * No system call: a byte swap on a little-endian target, which the C compiler inlines when optimizing.
+ *
+ * See: POSIX `htonl`.
+ */
+[[doc(ntohl)]];
+
+/**
+ * Converts a 16-bit value, such as a port read from a socket address, from network byte order to host byte order. On a
+ * big-endian target the value comes back unchanged.
+ *
+ * Parameters:
+ * - `netshort`: the value in network byte order.
+ *
+ * Returns:
+ * - `uint16_t`: the value in host byte order.
+ *
+ * Cost:
+ * No system call: a byte swap on a little-endian target, which the C compiler inlines when optimizing.
+ *
+ * See: POSIX `htonl`.
+ */
+[[doc(ntohs)]];
+
+/**
+ * Binds an IPv4 socket to a free privileged port, one from 512 to 1023, which only a privileged process may bind. glibc
+ * picks the port itself and ignores any port the caller gives. On Linux the process needs `CAP_NET_BIND_SERVICE`, or
+ * the call fails with `EACCES`.
+ *
+ * Parameters:
+ * - `sockfd`: the socket, of family `AF_INET`.
+ * - `sin`: the address to bind, whose `sin_family` must be `AF_INET`; on success, its `sin_port` holds the port bound.
+ *   Null binds `INADDR_ANY`, and `getsockname` then gives the port.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set, as `EADDRINUSE` when every privileged port is taken or
+ *   `EAFNOSUPPORT` when `sin_family` is another family.
+ *
+ * Cost:
+ * One `bind` system call per port tried, until one is free or a `bind` fails for another reason. The first call of a
+ * process adds a `getpid`, which picks where the search starts. glibc takes a lock around the search.
+ *
+ * See: Linux `bindresvport(3)`.
+ */
+[[doc(bindresvport)]];
+
+/**
+ * Declared as the IPv6 form of `bindresvport`, for a `struct sockaddr_in6`. glibc 2.39 declares it, but its library
+ * defines no such function, so a program that calls it fails to link.
+ *
+ * Parameters:
+ * - `sockfd`: the socket.
+ * - `sin`: the address to bind.
+ *
+ * Returns:
+ * - `int`: as `bindresvport` returns.
+ *
+ * Cost:
+ * None that a program can pay: the link fails.
+ *
+ * See: glibc's `netinet/in.h`.
+ */
+[[doc(bindresvport6)]];
+
+/**
+ * Reads the source filter of an IPv4 multicast group that the socket has joined: the filter mode and the sources it
+ * lists, as RFC 3678 defines them.
+ *
+ * Parameters:
+ * - `s`: the socket.
+ * - `interface`: the local address of the interface on which the group was joined.
+ * - `group`: the group's multicast address.
+ * - `fmode`: where the mode goes: `MCAST_INCLUDE` or `MCAST_EXCLUDE`.
+ * - `numsrc`: on entry, the room in `slist`, in addresses; on return, the count of sources in the filter, which may
+ *   exceed that room.
+ * - `slist`: where the sources go, at most the room given.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set, as `EADDRNOTAVAIL` when the socket has not joined the group.
+ *
+ * Cost:
+ * One system call, `getsockopt` with `IP_MSFILTER`; the request is built on the stack, or in an allocation when the
+ * room asked for is large.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: glibc's `netinet/in.h`.
+ */
+[[doc(getipv4sourcefilter), optional]];
+
+/**
+ * Reads the source filter of a multicast group that the socket has joined, for IPv4 or IPv6, as RFC 3678 defines it:
+ * the filter mode and the sources it lists.
+ *
+ * Parameters:
+ * - `s`: the socket.
+ * - `interface`: the index of the interface on which the group was joined.
+ * - `group`: the group's multicast address, a `struct sockaddr_in` or `struct sockaddr_in6`.
+ * - `grouplen`: the size of `*group` in bytes.
+ * - `fmode`: where the mode goes: `MCAST_INCLUDE` or `MCAST_EXCLUDE`.
+ * - `numsrc`: on entry, the room in `slist`, in addresses; on return, the count of sources in the filter, which may
+ *   exceed that room.
+ * - `slist`: where the sources go, at most the room given.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set, as `EINVAL` when `group` is of neither family.
+ *
+ * Cost:
+ * One system call, `getsockopt` with `MCAST_MSFILTER`; the request is built on the stack, or in an allocation when the
+ * room asked for is large.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: glibc's `netinet/in.h`.
+ */
+[[doc(getsourcefilter), optional]];
+
+/**
+ * Adds an option to a hop-by-hop or destination options header that `inet6_opt_init` began, after the padding its
+ * alignment needs, and gives where the option's data goes. With a null `extbuf`, it only counts the bytes the header
+ * would take. RFC 3542 defines the format; Linux takes such a header through `setsockopt` with `IPV6_HOPOPTS` or
+ * `IPV6_DSTOPTS`.
+ *
+ * Parameters:
+ * - `extbuf`: the header's buffer, or null to count only.
+ * - `extlen`: the size of the buffer in bytes.
+ * - `offset`: the length so far, as the last call returned.
+ * - `type`: the option's type, from 2 to 255; 0 and 1 are the padding options.
+ * - `len`: the length of the option's data, from 0 to 255.
+ * - `align`: the alignment the data needs: 1, 2, 4 or 8, and not more than `len`.
+ * - `databufp`: where the address of the option's data goes; set the data with `inet6_opt_set_val`.
+ *
+ * Returns:
+ * - `int`: the length of the header with the option and its padding; -1 when an argument is out of range or the option
+ *   does not fit.
+ *
+ * Cost:
+ * No system call: a few writes into the buffer.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: glibc's `netinet/in.h`.
+ */
+[[doc(inet6_opt_append), optional]];
+
+/**
+ * Finds the next option of one type in a hop-by-hop or destination options header, after `offset`, and gives its data.
+ *
+ * Parameters:
+ * - `extbuf`: the header.
+ * - `extlen`: its length in bytes.
+ * - `offset`: where to start: 0 for the first option, else the value the last call returned.
+ * - `type`: the option's type.
+ * - `lenp`: where the length of the option's data goes.
+ * - `databufp`: where the address of the option's data goes.
+ *
+ * Returns:
+ * - `int`: the offset after the option found, for the next call; -1 when no further option has that type.
+ *
+ * Cost:
+ * No system call: a walk over the header.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: glibc's `netinet/in.h`.
+ */
+[[doc(inet6_opt_find), optional]];
+
+/**
+ * Ends a hop-by-hop or destination options header that `inet6_opt_append` built, padding it to a multiple of 8 bytes.
+ * With a null `extbuf`, it only counts the bytes.
+ *
+ * Parameters:
+ * - `extbuf`: the header's buffer, or null to count only.
+ * - `extlen`: the size of the buffer in bytes.
+ * - `offset`: the length so far, as the last `inet6_opt_append` returned.
+ *
+ * Returns:
+ * - `int`: the header's whole length in bytes; -1 when the padding does not fit.
+ *
+ * Cost:
+ * No system call: a few writes into the buffer.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: glibc's `netinet/in.h`.
+ */
+[[doc(inet6_opt_finish), optional]];
+
+/**
+ * Copies a value out of an option's data, which `inet6_opt_next` or `inet6_opt_find` gave, starting at `offset`.
+ *
+ * Parameters:
+ * - `databuf`: the option's data.
+ * - `offset`: where the value starts in it.
+ * - `val`: where the value goes.
+ * - `vallen`: its length in bytes.
+ *
+ * Returns:
+ * - `int`: `offset` plus `vallen`, the offset of the next value.
+ *
+ * Cost:
+ * No system call: one copy of `vallen` bytes.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: glibc's `netinet/in.h`.
+ */
+[[doc(inet6_opt_get_val), optional]];
+
+/**
+ * Begins a hop-by-hop or destination options header in a buffer, or with a null `extbuf` counts the bytes an empty one
+ * takes. RFC 3542 defines the format; Linux takes such a header through `setsockopt` with `IPV6_HOPOPTS` or
+ * `IPV6_DSTOPTS`.
+ *
+ * Parameters:
+ * - `extbuf`: the buffer, or null to count only.
+ * - `extlen`: its size in bytes: a positive multiple of 8.
+ *
+ * Returns:
+ * - `int`: the length of the empty header, 2; -1 when `extlen` is not a positive multiple of 8.
+ *
+ * Cost:
+ * No system call.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: glibc's `netinet/in.h`.
+ */
+[[doc(inet6_opt_init), optional]];
+
+/**
+ * Steps to the next option of a hop-by-hop or destination options header, after `offset`, skipping padding, and gives
+ * its type and data.
+ *
+ * Parameters:
+ * - `extbuf`: the header.
+ * - `extlen`: its length in bytes.
+ * - `offset`: where to start: 0 for the first option, else the value the last call returned.
+ * - `typep`: where the option's type goes.
+ * - `lenp`: where the length of the option's data goes.
+ * - `databufp`: where the address of the option's data goes.
+ *
+ * Returns:
+ * - `int`: the offset after the option, for the next call; -1 when no option is left.
+ *
+ * Cost:
+ * No system call: a walk over the header.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: glibc's `netinet/in.h`.
+ */
+[[doc(inet6_opt_next), optional]];
+
+/**
+ * Copies a value into an option's data, which `inet6_opt_append` gave, starting at `offset`. It checks nothing: the
+ * caller keeps the value inside the data.
+ *
+ * Parameters:
+ * - `databuf`: the option's data.
+ * - `offset`: where the value starts in it.
+ * - `val`: the value.
+ * - `vallen`: its length in bytes.
+ *
+ * Returns:
+ * - `int`: `offset` plus `vallen`, the offset of the next value.
+ *
+ * Cost:
+ * No system call: one copy of `vallen` bytes.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: glibc's `netinet/in.h`.
+ */
+[[doc(inet6_opt_set_val), optional]];
+
+/**
+ * Reserves room for an option in a control message that `inet6_option_init` began, and gives where the caller writes
+ * it, type byte first. RFC 2292's interface, which RFC 3542 replaced with `inet6_opt_init` and its siblings; glibc
+ * marks it deprecated, and the linker warns at each use.
+ *
+ * Parameters:
+ * - `cmsg`: the control message.
+ * - `datalen`: the length of the option, its type and length bytes included.
+ * - `multx`: the alignment the option needs: 1, 2, 4 or 8.
+ * - `plusy`: the offset from that alignment, from 0 to 7.
+ *
+ * Returns:
+ * - `uint8_t *`: where the option goes; null on failure.
+ *
+ * Cost:
+ * No system call: a few writes into the control message.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: glibc's `netinet/in.h`.
+ */
+[[doc(inet6_option_alloc), optional]];
+
+/**
+ * Copies a whole option, type, length and data, into a control message that `inet6_option_init` began, after the
+ * padding its alignment needs. RFC 2292's interface, which RFC 3542 replaced with `inet6_opt_init` and its siblings;
+ * glibc marks it deprecated, and the linker warns at each use.
+ *
+ * Parameters:
+ * - `cmsg`: the control message.
+ * - `typep`: the option, starting at its type byte.
+ * - `multx`: the alignment the option needs: 1, 2, 4 or 8.
+ * - `plusy`: the offset from that alignment, from 0 to 7.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 when an argument is out of range.
+ *
+ * Cost:
+ * No system call: one copy of the option.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: glibc's `netinet/in.h`.
+ */
+[[doc(inet6_option_append), optional]];
+
+/**
+ * Finds the next option of one type in a control message of hop-by-hop or destination options. RFC 2292's interface,
+ * which RFC 3542 replaced with `inet6_opt_init` and its siblings; glibc marks it deprecated, and the linker warns at
+ * each use.
+ *
+ * Parameters:
+ * - `cmsg`: the control message, as `recvmsg` gave it.
+ * - `tptrp`: on entry, the option to start after, or null for the first; on return, the option found, or null.
+ * - `type`: the option's type.
+ *
+ * Returns:
+ * - `int`: 0 when an option was found; -1 when none was, with `*tptrp` null, or when the message is malformed.
+ *
+ * Cost:
+ * No system call: a walk over the control message.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: glibc's `netinet/in.h`.
+ */
+[[doc(inet6_option_find), optional]];
+
+/**
+ * Begins a control message of hop-by-hop or destination options in a buffer, for `sendmsg`. RFC 2292's interface, which
+ * RFC 3542 replaced with `inet6_opt_init` and its siblings; glibc marks it deprecated, and the linker warns at each
+ * use.
+ *
+ * Parameters:
+ * - `bp`: the buffer, as big as `inet6_option_space` says.
+ * - `cmsgp`: where the address of the control message goes.
+ * - `type`: `IPV6_HOPOPTS` or `IPV6_DSTOPTS`.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 when `type` is neither.
+ *
+ * Cost:
+ * No system call.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: glibc's `netinet/in.h`.
+ */
+[[doc(inet6_option_init), optional]];
+
+/**
+ * Steps to the next option of a control message of hop-by-hop or destination options, skipping padding. RFC 2292's
+ * interface, which RFC 3542 replaced with `inet6_opt_init` and its siblings; glibc marks it deprecated, and the linker
+ * warns at each use.
+ *
+ * Parameters:
+ * - `cmsg`: the control message, as `recvmsg` gave it.
+ * - `tptrp`: on entry, the option to start after, or null for the first; on return, the next option, or null.
+ *
+ * Returns:
+ * - `int`: 0 when an option was found; -1 when none is left, with `*tptrp` null, or when the message is malformed.
+ *
+ * Cost:
+ * No system call: a walk over the control message.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: glibc's `netinet/in.h`.
+ */
+[[doc(inet6_option_next), optional]];
+
+/**
+ * Counts the bytes a control message takes that holds one option of `nbytes` bytes, with its header and padding. RFC
+ * 2292's interface, which RFC 3542 replaced with `inet6_opt_init` and its siblings; glibc marks it deprecated, and the
+ * linker warns at each use.
+ *
+ * Parameters:
+ * - `nbytes`: the option's length, its type and length bytes included.
+ *
+ * Returns:
+ * - `int`: the room in bytes.
+ *
+ * Cost:
+ * No system call.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: glibc's `netinet/in.h`.
+ */
+[[doc(inet6_option_space), optional]];
+
+/**
+ * Appends an address to a routing header that `inet6_rth_init` began. RFC 3542 defines these functions; glibc supports
+ * type 0 alone, which RFC 5095 deprecated, and which Linux no longer sends.
+ *
+ * Parameters:
+ * - `bp`: the routing header.
+ * - `addr`: the address.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 when the header is full or of another type.
+ *
+ * Cost:
+ * No system call: one copy of the address.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: glibc's `netinet/in.h`.
+ */
+[[doc(inet6_rth_add), optional]];
+
+/**
+ * Gives the address at a position in a routing header. RFC 3542 defines these functions; glibc supports type 0 alone,
+ * which RFC 5095 deprecated, and which Linux no longer sends.
+ *
+ * Parameters:
+ * - `bp`: the routing header.
+ * - `index`: the position, from 0 to one less than `inet6_rth_segments` gives.
+ *
+ * Returns:
+ * - `struct in6_addr *`: the address, inside the header; null when `index` is out of range or the type unknown.
+ *
+ * Cost:
+ * No system call.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: glibc's `netinet/in.h`.
+ */
+[[doc(inet6_rth_getaddr), optional]];
+
+/**
+ * Begins an empty routing header of a type in a buffer, with room for a count of addresses. RFC 3542 defines these
+ * functions; glibc supports type 0 alone, which RFC 5095 deprecated, and which Linux no longer sends.
+ *
+ * Parameters:
+ * - `bp`: the buffer.
+ * - `bp_len`: its size, at least what `inet6_rth_space` gives.
+ * - `type`: the type, `IPV6_RTHDR_TYPE_0`.
+ * - `segments`: the count of addresses it will hold, from 0 to 127.
+ *
+ * Returns:
+ * - `void *`: `bp`; null when the buffer is too small or the type is unknown.
+ *
+ * Cost:
+ * No system call.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: glibc's `netinet/in.h`.
+ */
+[[doc(inet6_rth_init), optional]];
+
+/**
+ * Writes a routing header that visits the addresses of another in reverse order, as a reply follows the path back. The
+ * two may be one buffer. RFC 3542 defines these functions; glibc supports type 0 alone, which RFC 5095 deprecated, and
+ * which Linux no longer sends.
+ *
+ * Parameters:
+ * - `in`: the routing header to reverse.
+ * - `out`: where the reversed header goes.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 when the type is unknown.
+ *
+ * Cost:
+ * No system call: one pass over the addresses.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: glibc's `netinet/in.h`.
+ */
+[[doc(inet6_rth_reverse), optional]];
+
+/**
+ * Counts the addresses in a routing header. RFC 3542 defines these functions; glibc supports type 0 alone, which RFC
+ * 5095 deprecated, and which Linux no longer sends.
+ *
+ * Parameters:
+ * - `bp`: the routing header.
+ *
+ * Returns:
+ * - `int`: the count; -1 when the type is unknown.
+ *
+ * Cost:
+ * No system call.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: glibc's `netinet/in.h`.
+ */
+[[doc(inet6_rth_segments), optional]];
+
+/**
+ * Counts the bytes a routing header of a type takes with a count of addresses. RFC 3542 defines these functions; glibc
+ * supports type 0 alone, which RFC 5095 deprecated, and which Linux no longer sends.
+ *
+ * Parameters:
+ * - `type`: the type, `IPV6_RTHDR_TYPE_0`.
+ * - `segments`: the count of addresses, from 0 to 127.
+ *
+ * Returns:
+ * - `socklen_t`: the room in bytes; 0 when the type is unknown or `segments` out of range.
+ *
+ * Cost:
+ * No system call.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: glibc's `netinet/in.h`.
+ */
+[[doc(inet6_rth_space), optional]];
+
+/**
+ * Sets the source filter of an IPv4 multicast group that the socket has joined, as RFC 3678 defines it: whether to
+ * receive only from the listed sources or from every source but those.
+ *
+ * Parameters:
+ * - `s`: the socket.
+ * - `interface`: the local address of the interface on which the group was joined.
+ * - `group`: the group's multicast address.
+ * - `fmode`: `MCAST_INCLUDE` or `MCAST_EXCLUDE`.
+ * - `numsrc`: the count of sources in `slist`.
+ * - `slist`: the sources.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * One system call, `setsockopt` with `IP_MSFILTER`; the request is built on the stack, or in an allocation when the
+ * list is long.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: glibc's `netinet/in.h`.
+ */
+[[doc(setipv4sourcefilter), optional]];
+
+/**
+ * Sets the source filter of a multicast group that the socket has joined, for IPv4 or IPv6, as RFC 3678 defines it:
+ * whether to receive only from the listed sources or from every source but those.
+ *
+ * Parameters:
+ * - `s`: the socket.
+ * - `interface`: the index of the interface on which the group was joined.
+ * - `group`: the group's multicast address, a `struct sockaddr_in` or `struct sockaddr_in6`.
+ * - `grouplen`: the size of `*group` in bytes.
+ * - `fmode`: `MCAST_INCLUDE` or `MCAST_EXCLUDE`.
+ * - `numsrc`: the count of sources in `slist`.
+ * - `slist`: the sources.
+ *
+ * Returns:
+ * - `int`: 0 on success; -1 on failure, with `errno` set, as `EINVAL` when `group` is of neither family.
+ *
+ * Cost:
+ * One system call, `setsockopt` with `MCAST_MSFILTER`; the request is built on the stack, or in an allocation when the
+ * list is long.
+ *
+ * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
+ * what another C library declares.
+ *
+ * See: glibc's `netinet/in.h`.
+ */
+[[doc(setsourcefilter), optional]];
+
+/**
+ * Initializers of a `struct in6_addr`, for its declaration only, as `struct in6_addr any = IN6ADDR_ANY_INIT;`.
+ *
+ * `IN6ADDR_ANY_INIT`: the unspecified address `::`, which `bind` takes to accept on every local address.
+ *
+ * `IN6ADDR_LOOPBACK_INIT`: the loopback address `::1`.
+ *
+ * See: POSIX `<netinet/in.h>`.
+ */
+[[doc(IN6ADDR_ANY_INIT, IN6ADDR_LOOPBACK_INIT)]];
+
+/**
+ * Test what kind of IPv6 address a `struct in6_addr` holds: each gives nonzero when the address is of the kind its name
+ * says.
+ *
+ * `IN6_IS_ADDR_UNSPECIFIED`: the unspecified address `::`.
+ *
+ * `IN6_IS_ADDR_LOOPBACK`: the loopback address `::1`.
+ *
+ * `IN6_IS_ADDR_MULTICAST`: a multicast address, under `ff00::/8`.
+ *
+ * `IN6_IS_ADDR_LINKLOCAL`: a unicast link-local address, under `fe80::/10`.
+ *
+ * `IN6_IS_ADDR_SITELOCAL`: a unicast site-local address, under `fec0::/10`, a kind RFC 3879 deprecated.
+ *
+ * `IN6_IS_ADDR_V4MAPPED`: an IPv4-mapped address, `::ffff:a.b.c.d`, as a dual-stack socket reports an IPv4 peer.
+ *
+ * `IN6_IS_ADDR_V4COMPAT`: an IPv4-compatible address, `::a.b.c.d`, a deprecated kind; `::` and `::1` do not count.
+ *
+ * `IN6_IS_ADDR_MC_NODELOCAL`: a multicast address of node-local scope, scope 1.
+ *
+ * `IN6_IS_ADDR_MC_LINKLOCAL`: a multicast address of link-local scope, scope 2.
+ *
+ * `IN6_IS_ADDR_MC_SITELOCAL`: a multicast address of site-local scope, scope 5.
+ *
+ * `IN6_IS_ADDR_MC_ORGLOCAL`: a multicast address of organization-local scope, scope 8.
+ *
+ * `IN6_IS_ADDR_MC_GLOBAL`: a multicast address of global scope, scope 14.
+ *
+ * Parameters:
+ * - `a`: a pointer to the address.
+ *
+ * Returns:
+ * - `int`, `int`, `int`, `int`, `int`, `int`, `int`, `int`, `int`, `int`, `int`, `int`: nonzero for the kind tested,
+ *   else 0.
+ *
+ * Cost:
+ * No call: a few operations, which the C compiler inlines.
+ *
+ * See: POSIX `<netinet/in.h>`.
+ */
+[[doc(IN6_IS_ADDR_UNSPECIFIED, IN6_IS_ADDR_LOOPBACK, IN6_IS_ADDR_MULTICAST, IN6_IS_ADDR_LINKLOCAL,
+    IN6_IS_ADDR_SITELOCAL, IN6_IS_ADDR_V4MAPPED, IN6_IS_ADDR_V4COMPAT, IN6_IS_ADDR_MC_NODELOCAL,
+    IN6_IS_ADDR_MC_LINKLOCAL, IN6_IS_ADDR_MC_SITELOCAL, IN6_IS_ADDR_MC_ORGLOCAL, IN6_IS_ADDR_MC_GLOBAL)]];
+
+/**
+ * Two IPv4 addresses of type `in_addr_t`, whose bytes read the same in either byte order.
+ *
+ * `INADDR_ANY`: `0.0.0.0`, which `bind` takes to accept on every local address.
+ *
+ * `INADDR_BROADCAST`: `255.255.255.255`, the broadcast address of the local network.
+ *
+ * See: POSIX `<netinet/in.h>`.
+ */
+[[doc(INADDR_ANY, INADDR_BROADCAST)]];
+
+/**
+ * The room for an address as text, as `inet_ntop` writes it, with its null byte.
+ *
+ * `INET_ADDRSTRLEN`: for an IPv4 address, as `255.255.255.255`.
+ *
+ * `INET6_ADDRSTRLEN`: for an IPv6 address, in its longest form, which ends in an IPv4 address.
+ *
+ * See: POSIX `<netinet/in.h>`.
+ */
+[[doc(INET_ADDRSTRLEN, INET6_ADDRSTRLEN)]];
+
+/**
+ * The bound of the privileged ports. POSIX calls it the highest reserved port; glibc and Linux reserve the ports below
+ * it, so on Linux binding a port under it needs `CAP_NET_BIND_SERVICE`, unless the system lowered the bound with the
+ * sysctl `net.ipv4.ip_unprivileged_port_start`. `netdb.h` declares it too; this module documents it for both.
+ *
+ * See: POSIX `<netdb.h>`.
+ */
+[[doc(IPPORT_RESERVED)]];
+
+/**
+ * Protocols that `socket` takes as its third argument, and that `getsockopt` and `setsockopt` take as the level of
+ * their options.
+ *
+ * `IPPROTO_IP`: Internet Protocol version 4. As `socket`'s protocol it is 0, which asks for the type's default; as a
+ * level it selects the `IP_` options.
+ *
+ * `IPPROTO_IPV6`: Internet Protocol version 6; as a level it selects the `IPV6_` options.
+ *
+ * `IPPROTO_ICMP`: the Internet Control Message Protocol, for a raw socket or, on Linux, a `SOCK_DGRAM` ping socket.
+ *
+ * `IPPROTO_RAW`: raw IP packets: a raw socket of this protocol sends packets whose IP header the caller writes.
+ *
+ * `IPPROTO_TCP`: the Transmission Control Protocol, for `SOCK_STREAM`; as a level it selects the `TCP_` options of
+ * `netinet/tcp.h`.
+ *
+ * `IPPROTO_UDP`: the User Datagram Protocol, for `SOCK_DGRAM`.
+ *
+ * See: POSIX `<netinet/in.h>`.
+ */
+[[doc(IPPROTO_IP, IPPROTO_IPV6, IPPROTO_ICMP, IPPROTO_RAW, IPPROTO_TCP, IPPROTO_UDP)]];
+
+/**
+ * Options of level `IPPROTO_IPV6`, which `getsockopt` and `setsockopt` take.
+ *
+ * `IPV6_JOIN_GROUP`: joins a multicast group on an interface, given as a `struct ipv6_mreq`.
+ *
+ * `IPV6_LEAVE_GROUP`: leaves a multicast group, given as a `struct ipv6_mreq`.
+ *
+ * `IPV6_MULTICAST_HOPS`: the hop limit of multicast packets the socket sends, an `int`; -1 asks for the default, 1.
+ *
+ * `IPV6_MULTICAST_IF`: the index of the interface for multicast packets the socket sends, an `unsigned int`; 0 lets the
+ * system choose.
+ *
+ * `IPV6_MULTICAST_LOOP`: whether multicast packets the socket sends come back to local sockets that joined the group,
+ * an `unsigned int` of 1 or 0; 1 by default.
+ *
+ * `IPV6_UNICAST_HOPS`: the hop limit of unicast packets the socket sends, an `int`; -1 asks for the route's default.
+ *
+ * `IPV6_V6ONLY`: when nonzero, an `AF_INET6` socket exchanges IPv6 packets only; when 0, it also reaches IPv4 peers as
+ * IPv4-mapped addresses. An `int`; Linux takes its default from the sysctl `net.ipv6.bindv6only`, 0 unless changed.
+ *
+ * See: POSIX `<netinet/in.h>`.
+ */
+[[doc(IPV6_JOIN_GROUP, IPV6_LEAVE_GROUP, IPV6_MULTICAST_HOPS, IPV6_MULTICAST_IF, IPV6_MULTICAST_LOOP,
+    IPV6_UNICAST_HOPS, IPV6_V6ONLY)]];
+
+/**
+ * Two IPv6 addresses, of type `const struct in6_addr`, for copying or comparing.
+ *
+ * `in6addr_any`: the unspecified address `::`, which `bind` takes to accept on every local address.
+ *
+ * `in6addr_loopback`: the loopback address `::1`.
+ *
+ * See: POSIX `<netinet/in.h>`.
+ */
+[[doc(in6addr_any, in6addr_loopback)]];
+
+/**
+ * The 16 bytes of a `struct in6_addr`, an array of `uint8_t` in network byte order. POSIX names it a member; glibc
+ * defines it as a macro that names the array inside the structure's union, so it is written as a member,
+ * `address.s6_addr[0]`.
+ *
+ * See: POSIX `<netinet/in.h>`.
+ */
+[[doc(s6_addr)]];
+
+/**
+ * The size in bytes of a source filter that holds a count of sources, to allocate it.
+ *
+ * `GROUP_FILTER_SIZE`: of a `struct group_filter`.
+ *
+ * `IP_MSFILTER_SIZE`: of a `struct ip_msfilter`.
+ *
+ * Parameters:
+ * - `numsrc`: the count of sources.
+ *
+ * Returns:
+ * - `size_t`, `size_t`: the size in bytes.
+ *
+ * Cost:
+ * No call: a multiplication and an addition, which the C compiler folds when `numsrc` is a constant.
+ *
+ * See: glibc's `netinet/in.h`.
+ */
+[[doc(GROUP_FILTER_SIZE, IP_MSFILTER_SIZE)]];
+
+/**
+ * Tests whether two IPv6 addresses are equal, byte for byte.
+ *
+ * Parameters:
+ * - `a`: a pointer to the first address.
+ * - `b`: a pointer to the second address.
+ *
+ * Returns:
+ * - `int`: nonzero when the addresses are equal, else 0.
+ *
+ * Cost:
+ * No call: four comparisons of 32-bit words, which the C compiler inlines.
+ *
+ * See: glibc's `netinet/in.h`.
+ */
+[[doc(IN6_ARE_ADDR_EQUAL)]];
+
+/**
+ * Test which class of the classful IPv4 addressing an address belongs to, the scheme that CIDR replaced in 1993. Each
+ * takes the address in host byte order, as `ntohl` gives it, and gives nonzero when its leading bits say so.
+ *
+ * `IN_CLASSA`: class A, a leading bit of 0.
+ *
+ * `IN_CLASSB`: class B, leading bits 10.
+ *
+ * `IN_CLASSC`: class C, leading bits 110.
+ *
+ * `IN_CLASSD`: class D, the multicast addresses, leading bits 1110.
+ *
+ * `IN_MULTICAST`: the same test as `IN_CLASSD`.
+ *
+ * `IN_EXPERIMENTAL`: leading bits 111. In glibc that holds for `224.0.0.0` and above, so for multicast addresses too.
+ *
+ * `IN_BADCLASS`: class E, leading bits 1111, `240.0.0.0` and above.
+ *
+ * Parameters:
+ * - `a`: the address, in host byte order.
+ *
+ * Returns:
+ * - `int`, `int`, `int`, `int`, `int`, `int`, `int`: nonzero for the class tested, else 0.
+ *
+ * Cost:
+ * No call: a mask and a comparison, which the C compiler inlines.
+ *
+ * See: glibc's `netinet/in.h`.
+ */
+[[doc(IN_CLASSA, IN_CLASSB, IN_CLASSC, IN_CLASSD, IN_MULTICAST, IN_EXPERIMENTAL, IN_BADCLASS)]];
+
+/**
+ * Masks, shifts and counts of the classful IPv4 addressing, for addresses in host byte order. Subnets and CIDR divide
+ * an address by its prefix length instead.
+ *
+ * `IN_CLASSA_NET`, `IN_CLASSB_NET`, `IN_CLASSC_NET`: the mask of the network part of an address of class A, B or C.
+ *
+ * `IN_CLASSA_NSHIFT`, `IN_CLASSB_NSHIFT`, `IN_CLASSC_NSHIFT`: the shift that brings the network part of such an address
+ * down to the low bits.
+ *
+ * `IN_CLASSA_HOST`, `IN_CLASSB_HOST`, `IN_CLASSC_HOST`: the mask of the host part.
+ *
+ * `IN_CLASSA_MAX`: the count of class A networks, 128.
+ *
+ * `IN_CLASSB_MAX`: the count of addresses in a class B network, 65536.
+ *
+ * `IN_LOOPBACKNET`: the class A network of the loopback addresses, 127.
+ *
+ * See: glibc's `netinet/in.h`.
+ */
+[[doc(IN_CLASSA_NET, IN_CLASSB_NET, IN_CLASSC_NET, IN_CLASSA_NSHIFT, IN_CLASSB_NSHIFT, IN_CLASSC_NSHIFT,
+    IN_CLASSA_HOST, IN_CLASSB_HOST, IN_CLASSC_HOST, IN_CLASSA_MAX, IN_CLASSB_MAX, IN_LOOPBACKNET)]];
+
+/**
+ * IPv4 addresses of type `in_addr_t`, in host byte order: `htonl` converts one before it goes into `s_addr`.
+ *
+ * `INADDR_LOOPBACK`: `127.0.0.1`, the usual loopback address.
+ *
+ * `INADDR_NONE`: `255.255.255.255`, the value `inet_addr` returns for text it cannot read.
+ *
+ * `INADDR_DUMMY`: `192.0.0.8`, the address RFC 7600 gives a host that has no IPv4 address of its own.
+ *
+ * `INADDR_UNSPEC_GROUP`: `224.0.0.0`, the base of the multicast addresses, which is no group.
+ *
+ * `INADDR_ALLHOSTS_GROUP`: `224.0.0.1`, the group of every multicast host on the link.
+ *
+ * `INADDR_ALLRTRS_GROUP`: `224.0.0.2`, the group of every multicast router on the link.
+ *
+ * `INADDR_ALLSNOOPERS_GROUP`: `224.0.0.106`, the group of the switches that snoop IGMP, as RFC 4286 names them.
+ *
+ * `INADDR_MAX_LOCAL_GROUP`: `224.0.0.255`, the last group of the local network, which routers do not forward.
+ *
+ * See: glibc's `netinet/in.h`.
+ */
+[[doc(INADDR_LOOPBACK, INADDR_NONE, INADDR_DUMMY, INADDR_UNSPEC_GROUP, INADDR_ALLHOSTS_GROUP, INADDR_ALLRTRS_GROUP,
+    INADDR_ALLSNOOPERS_GROUP, INADDR_MAX_LOCAL_GROUP)]];
+
+/**
+ * Port numbers of classic services, in host byte order, as BSD listed them; `getservbyname` reads the system's own
+ * list. Each port serves the service its name says, over TCP unless noted.
+ *
+ * `IPPORT_ECHO`: echo, 7.
+ *
+ * `IPPORT_DISCARD`: discard, 9.
+ *
+ * `IPPORT_SYSTAT`: the active users of the system, 11.
+ *
+ * `IPPORT_DAYTIME`: the time of day as text, 13.
+ *
+ * `IPPORT_NETSTAT`: the network's status, 15.
+ *
+ * `IPPORT_FTP`: the File Transfer Protocol's control connection, 21.
+ *
+ * `IPPORT_TELNET`: Telnet, 23.
+ *
+ * `IPPORT_SMTP`: the Simple Mail Transfer Protocol, 25.
+ *
+ * `IPPORT_TIMESERVER`: the time as a binary number, 37.
+ *
+ * `IPPORT_NAMESERVER`: the ARPANET's old host name server, 42; the Domain Name System uses port 53.
+ *
+ * `IPPORT_WHOIS`: whois, 43.
+ *
+ * `IPPORT_MTP`: the Mail Transfer Protocol, 57.
+ *
+ * `IPPORT_TFTP`: the Trivial File Transfer Protocol, over UDP, 69.
+ *
+ * `IPPORT_RJE`: remote job entry, 77.
+ *
+ * `IPPORT_FINGER`: finger, 79.
+ *
+ * `IPPORT_TTYLINK`: a terminal link, 87.
+ *
+ * `IPPORT_SUPDUP`: the SUPDUP terminal protocol, 95.
+ *
+ * `IPPORT_EXECSERVER`: BSD's `rexec`, 512.
+ *
+ * `IPPORT_LOGINSERVER`: BSD's `rlogin`, 513.
+ *
+ * `IPPORT_CMDSERVER`: BSD's `rsh`, 514.
+ *
+ * `IPPORT_EFSSERVER`: the extended file name server, 520.
+ *
+ * `IPPORT_BIFFUDP`: biff, the new-mail notice, over UDP, 512.
+ *
+ * `IPPORT_WHOSERVER`: rwho, over UDP, 513.
+ *
+ * `IPPORT_ROUTESERVER`: the routing daemon, RIP, over UDP, 520.
+ *
+ * `IPPORT_USERRESERVED`: 5000, above which BSD gave ports to servers that need no privilege. Linux uses no such bound:
+ * it takes ports that `bind` picks from the sysctl `net.ipv4.ip_local_port_range`.
+ *
+ * See: glibc's `netinet/in.h`.
+ */
+[[doc(IPPORT_ECHO, IPPORT_DISCARD, IPPORT_SYSTAT, IPPORT_DAYTIME, IPPORT_NETSTAT, IPPORT_FTP, IPPORT_TELNET,
+    IPPORT_SMTP, IPPORT_TIMESERVER, IPPORT_NAMESERVER, IPPORT_WHOIS, IPPORT_MTP, IPPORT_TFTP, IPPORT_RJE, IPPORT_FINGER,
+    IPPORT_TTYLINK, IPPORT_SUPDUP, IPPORT_EXECSERVER, IPPORT_LOGINSERVER, IPPORT_CMDSERVER, IPPORT_EFSSERVER,
+    IPPORT_BIFFUDP, IPPORT_WHOSERVER, IPPORT_ROUTESERVER, IPPORT_USERRESERVED)]];
+
+/**
+ * Protocol numbers of the IP header's protocol field, or of an IPv6 header's next header, which a raw socket takes as
+ * `socket`'s third argument; some also name a level of options or a socket type's protocol.
+ *
+ * `IPPROTO_HOPOPTS`: the IPv6 hop-by-hop options header; the same number as `IPPROTO_IP`.
+ *
+ * `IPPROTO_ICMPV6`: the Internet Control Message Protocol for IPv6; as a level it selects ICMPv6's options.
+ *
+ * `IPPROTO_IGMP`: the Internet Group Management Protocol.
+ *
+ * `IPPROTO_IPIP`: IPv4 carried in IPv4, as tunnels use it.
+ *
+ * `IPPROTO_EGP`: the Exterior Gateway Protocol.
+ *
+ * `IPPROTO_PUP`: Xerox's PARC Universal Packet.
+ *
+ * `IPPROTO_IDP`: Xerox's Internet Datagram Protocol.
+ *
+ * `IPPROTO_TP`: ISO's Transport Protocol class 4.
+ *
+ * `IPPROTO_DCCP`: the Datagram Congestion Control Protocol, which Linux's `SOCK_DCCP` sockets use.
+ *
+ * `IPPROTO_ROUTING`: the IPv6 routing header.
+ *
+ * `IPPROTO_FRAGMENT`: the IPv6 fragment header.
+ *
+ * `IPPROTO_RSVP`: the Resource Reservation Protocol.
+ *
+ * `IPPROTO_GRE`: Generic Routing Encapsulation.
+ *
+ * `IPPROTO_ESP`: IPsec's Encapsulating Security Payload.
+ *
+ * `IPPROTO_AH`: IPsec's Authentication Header.
+ *
+ * `IPPROTO_NONE`: no next header, which ends an IPv6 packet's chain of headers.
+ *
+ * `IPPROTO_DSTOPTS`: the IPv6 destination options header.
+ *
+ * `IPPROTO_MTP`: the Multicast Transport Protocol.
+ *
+ * `IPPROTO_BEETPH`: the pseudo header that IPsec's BEET mode uses to carry IP options.
+ *
+ * `IPPROTO_ENCAP`: the Encapsulation Header.
+ *
+ * `IPPROTO_PIM`: Protocol Independent Multicast.
+ *
+ * `IPPROTO_COMP`: IP payload compression.
+ *
+ * `IPPROTO_L2TP`: the Layer 2 Tunneling Protocol version 3 over IP.
+ *
+ * `IPPROTO_SCTP`: the Stream Control Transmission Protocol.
+ *
+ * `IPPROTO_MH`: the IPv6 mobility header.
+ *
+ * `IPPROTO_UDPLITE`: UDP-Lite, whose checksum may cover part of a datagram, for `SOCK_DGRAM` on Linux.
+ *
+ * `IPPROTO_MPLS`: MPLS carried in IP.
+ *
+ * `IPPROTO_ETHERNET`: Ethernet frames carried in IPv6.
+ *
+ * `IPPROTO_MPTCP`: Multipath TCP, a value of Linux's own above the range of the protocol field: `socket` takes it with
+ * `SOCK_STREAM`, and the packets go out as TCP.
+ *
+ * `IPPROTO_MAX`: one more than `IPPROTO_MPTCP`, the bound of the values above; it names no protocol.
+ *
+ * See: glibc's `netinet/in.h`.
+ */
+[[doc(IPPROTO_HOPOPTS, IPPROTO_ICMPV6, IPPROTO_IGMP, IPPROTO_IPIP, IPPROTO_EGP, IPPROTO_PUP, IPPROTO_IDP, IPPROTO_TP,
+    IPPROTO_DCCP, IPPROTO_ROUTING, IPPROTO_FRAGMENT, IPPROTO_RSVP, IPPROTO_GRE, IPPROTO_ESP, IPPROTO_AH, IPPROTO_NONE,
+    IPPROTO_DSTOPTS, IPPROTO_MTP, IPPROTO_BEETPH, IPPROTO_ENCAP, IPPROTO_PIM, IPPROTO_COMP, IPPROTO_L2TP, IPPROTO_SCTP,
+    IPPROTO_MH, IPPROTO_UDPLITE, IPPROTO_MPLS, IPPROTO_ETHERNET, IPPROTO_MPTCP, IPPROTO_MAX)]];
+
+/**
+ * Options of level `IPPROTO_IPV6` that Linux adds to POSIX's, which `getsockopt` and `setsockopt` take. A flag is an
+ * `int`, nonzero to turn it on. An option named `IPV6_RECV…` asks `recvmsg` for a control message of the same name
+ * without `RECV`.
+ *
+ * `IPV6_2292DSTOPTS`, `IPV6_2292HOPLIMIT`, `IPV6_2292HOPOPTS`, `IPV6_2292PKTINFO`, `IPV6_2292RTHDR`: the flags of RFC
+ * 2292, which RFC 3542 replaced, asking for a control message of the destination options, the hop limit, the hop-by-hop
+ * options, the packet information or the routing header.
+ *
+ * `IPV6_2292PKTOPTIONS`: RFC 2292's option that sets several sticky options at once from a buffer of control messages.
+ *
+ * `IPV6_ADDRFORM`: turns an `AF_INET6` socket that uses only IPv4-mapped addresses into an `AF_INET` socket, given
+ * `AF_INET` as an `int`.
+ *
+ * `IPV6_ADDR_PREFERENCES`: the preferences of RFC 5014 for choosing a source address, the `IPV6_PREFER_SRC_` flags of
+ * Linux's `linux/in6.h`.
+ *
+ * `IPV6_ADD_MEMBERSHIP`: an older name of `IPV6_JOIN_GROUP`.
+ *
+ * `IPV6_AUTHHDR`: an option of early IPv6 drafts, which Linux's headers mark obsolete.
+ *
+ * `IPV6_AUTOFLOWLABEL`: a flag: when on, Linux fills in the flow label of packets the socket sends from a hash of the
+ * flow.
+ *
+ * `IPV6_CHECKSUM`: on a raw socket, the offset in the data at which Linux writes and checks the checksum, an `int`; -1
+ * turns it off.
+ *
+ * `IPV6_DONTFRAG`: a flag: when on, a datagram larger than the path MTU fails with `EMSGSIZE` instead of being
+ * fragmented.
+ *
+ * `IPV6_DROP_MEMBERSHIP`: an older name of `IPV6_LEAVE_GROUP`.
+ *
+ * `IPV6_DSTOPTS`: the destination options header for packets the socket sends, as a buffer, and the type of the control
+ * message that carries one.
+ *
+ * `IPV6_FREEBIND`: as `IP_FREEBIND`, for IPv6.
+ *
+ * `IPV6_HDRINCL`: a flag of a raw socket: when on, the caller writes the IPv6 header of each packet.
+ *
+ * `IPV6_HOPLIMIT`: the type of the control message that carries a packet's hop limit, an `int`; given to `sendmsg`, it
+ * sets that packet's hop limit.
+ *
+ * `IPV6_HOPOPTS`: the hop-by-hop options header for packets the socket sends, as a buffer, and the type of the control
+ * message that carries one.
+ *
+ * `IPV6_IPSEC_POLICY`: the socket's IPsec policy, in the format of `PF_KEY`.
+ *
+ * `IPV6_JOIN_ANYCAST`: joins an anycast address on an interface, given as a `struct ipv6_mreq`.
+ *
+ * `IPV6_LEAVE_ANYCAST`: leaves an anycast address, given as a `struct ipv6_mreq`.
+ *
+ * `IPV6_MINHOPCOUNT`: the lowest hop limit a received packet may carry, an `int`; Linux drops packets below it, as RFC
+ * 5082 asks.
+ *
+ * `IPV6_MTU`: read, the path MTU of a connected socket; set, an MTU the socket's packets keep under. An `int`.
+ *
+ * `IPV6_MTU_DISCOVER`: how the socket uses path MTU discovery, an `int`, one of the `IPV6_PMTUDISC_` values.
+ *
+ * `IPV6_MULTICAST_ALL`: as `IP_MULTICAST_ALL`, for IPv6.
+ *
+ * `IPV6_NEXTHOP`: the next hop for packets the socket sends, a `struct sockaddr_in6`, and the type of the control
+ * message that carries one.
+ *
+ * `IPV6_ORIGDSTADDR`: the type of the control message that carries a packet's original destination, a `struct
+ * sockaddr_in6`.
+ *
+ * `IPV6_PATHMTU`: read, the path MTU of a connected socket as a `struct ip6_mtuinfo`; also the type of the control
+ * message that carries one.
+ *
+ * `IPV6_PKTINFO`: the source address and interface for packets the socket sends, a `struct in6_pktinfo`, and the type
+ * of the control message that carries one.
+ *
+ * `IPV6_RECVDSTOPTS`, `IPV6_RECVHOPLIMIT`, `IPV6_RECVHOPOPTS`, `IPV6_RECVPATHMTU`, `IPV6_RECVPKTINFO`,
+ * `IPV6_RECVRTHDR`, `IPV6_RECVTCLASS`: flags asking `recvmsg` for the destination options, the hop limit, the
+ * hop-by-hop options, the path MTU, the packet information, the routing header or the traffic class of each packet.
+ *
+ * `IPV6_RECVERR`: as `IP_RECVERR`, for IPv6.
+ *
+ * `IPV6_RECVERR_RFC4884`: as `IP_RECVERR_RFC4884`, for ICMPv6.
+ *
+ * `IPV6_RECVFRAGSIZE`: as `IP_RECVFRAGSIZE`, for IPv6.
+ *
+ * `IPV6_RECVORIGDSTADDR`: the same value as `IPV6_ORIGDSTADDR`, the flag that asks for that control message.
+ *
+ * `IPV6_ROUTER_ALERT`: on a raw socket, the value of the router alert option whose packets the socket receives, an
+ * `int`.
+ *
+ * `IPV6_ROUTER_ALERT_ISOLATE`: a flag: when on, the socket receives router alert packets only from its own network
+ * namespace.
+ *
+ * `IPV6_RTHDR`: the routing header for packets the socket sends, as a buffer, and the type of the control message that
+ * carries one.
+ *
+ * `IPV6_RTHDRDSTOPTS`: the destination options header that goes before the routing header, as a buffer.
+ *
+ * `IPV6_RXDSTOPTS`: an older name of `IPV6_DSTOPTS`.
+ *
+ * `IPV6_RXHOPOPTS`: an older name of `IPV6_HOPOPTS`.
+ *
+ * `IPV6_TCLASS`: the traffic class of packets the socket sends, an `int`, -1 for the default; also the type of the
+ * control message that carries it.
+ *
+ * `IPV6_TRANSPARENT`: as `IP_TRANSPARENT`, for IPv6.
+ *
+ * `IPV6_UNICAST_IF`: as `IP_UNICAST_IF`, for IPv6.
+ *
+ * `IPV6_XFRM_POLICY`: the socket's IPsec policy, in the format of Linux's XFRM netlink interface.
+ *
+ * See: Linux `ipv6(7)`.
+ */
+[[doc(IPV6_2292DSTOPTS, IPV6_2292HOPLIMIT, IPV6_2292HOPOPTS, IPV6_2292PKTINFO, IPV6_2292RTHDR, IPV6_2292PKTOPTIONS,
+    IPV6_ADDRFORM, IPV6_ADDR_PREFERENCES, IPV6_ADD_MEMBERSHIP, IPV6_AUTHHDR, IPV6_AUTOFLOWLABEL, IPV6_CHECKSUM,
+    IPV6_DONTFRAG, IPV6_DROP_MEMBERSHIP, IPV6_DSTOPTS, IPV6_FREEBIND, IPV6_HDRINCL, IPV6_HOPLIMIT, IPV6_HOPOPTS,
+    IPV6_IPSEC_POLICY, IPV6_JOIN_ANYCAST, IPV6_LEAVE_ANYCAST, IPV6_MINHOPCOUNT, IPV6_MTU, IPV6_MTU_DISCOVER,
+    IPV6_MULTICAST_ALL, IPV6_NEXTHOP, IPV6_ORIGDSTADDR, IPV6_PATHMTU, IPV6_PKTINFO, IPV6_RECVDSTOPTS, IPV6_RECVHOPLIMIT,
+    IPV6_RECVHOPOPTS, IPV6_RECVPATHMTU, IPV6_RECVPKTINFO, IPV6_RECVRTHDR, IPV6_RECVTCLASS, IPV6_RECVERR,
+    IPV6_RECVERR_RFC4884, IPV6_RECVFRAGSIZE, IPV6_RECVORIGDSTADDR, IPV6_ROUTER_ALERT, IPV6_ROUTER_ALERT_ISOLATE,
+    IPV6_RTHDR, IPV6_RTHDRDSTOPTS, IPV6_RXDSTOPTS, IPV6_RXHOPOPTS, IPV6_TCLASS, IPV6_TRANSPARENT, IPV6_UNICAST_IF,
+    IPV6_XFRM_POLICY)]];
+
+/**
+ * The values of `IPV6_MTU_DISCOVER`. IPv6 routers never fragment, so only the sending host does.
+ *
+ * `IPV6_PMTUDISC_DONT`: no path MTU discovery; since IPv6 routers do not fragment, Linux fragments a datagram that is
+ * too large itself.
+ *
+ * `IPV6_PMTUDISC_WANT`: follow the route's setting.
+ *
+ * `IPV6_PMTUDISC_DO`: always use the path MTU; a datagram larger than it fails with `EMSGSIZE`.
+ *
+ * `IPV6_PMTUDISC_PROBE`: send up to the interface's MTU, ignoring the path MTU, to probe it.
+ *
+ * `IPV6_PMTUDISC_INTERFACE`: as `IP_PMTUDISC_INTERFACE`, for IPv6.
+ *
+ * `IPV6_PMTUDISC_OMIT`: as `IP_PMTUDISC_OMIT`, for IPv6.
+ *
+ * See: Linux `ipv6(7)`.
+ */
+[[doc(IPV6_PMTUDISC_DONT, IPV6_PMTUDISC_WANT, IPV6_PMTUDISC_DO, IPV6_PMTUDISC_PROBE, IPV6_PMTUDISC_INTERFACE,
+    IPV6_PMTUDISC_OMIT)]];
+
+/**
+ * Values of IPv6 routing headers, of RFC 2292's interface.
+ *
+ * `IPV6_RTHDR_LOOSE`: a hop that need not be a neighbour of the one before it.
+ *
+ * `IPV6_RTHDR_STRICT`: a hop that must be a neighbour of the one before it.
+ *
+ * `IPV6_RTHDR_TYPE_0`: routing header type 0, the one type `inet6_rth_init` builds, which RFC 5095 deprecated.
+ *
+ * See: glibc's `bits/in.h`.
+ */
+[[doc(IPV6_RTHDR_LOOSE, IPV6_RTHDR_STRICT, IPV6_RTHDR_TYPE_0)]];
+
+/**
+ * Options of level `IPPROTO_IP`, which `getsockopt` and `setsockopt` take. A flag is an `int`, nonzero to turn it on.
+ *
+ * `IP_ADD_MEMBERSHIP`: joins a multicast group, given as a `struct ip_mreqn` or `struct ip_mreq`; set only.
+ *
+ * `IP_ADD_SOURCE_MEMBERSHIP`: joins a multicast group to receive from one source only, a `struct ip_mreq_source`.
+ *
+ * `IP_BIND_ADDRESS_NO_PORT`: a flag: when on, `bind` with port 0 leaves the port to `connect`, so one local port can
+ * serve connections to different peers.
+ *
+ * `IP_BLOCK_SOURCE`: stops receiving a joined group's packets from one source, a `struct ip_mreq_source`.
+ *
+ * `IP_CHECKSUM`: a flag: when on, `recvmsg` gives the checksum that the device computed over each packet's data in a
+ * control message.
+ *
+ * `IP_DROP_MEMBERSHIP`: leaves a multicast group, given as a `struct ip_mreqn` or `struct ip_mreq`.
+ *
+ * `IP_DROP_SOURCE_MEMBERSHIP`: leaves a group joined for one source, a `struct ip_mreq_source`.
+ *
+ * `IP_FREEBIND`: a flag: when on, `bind` accepts an address that is not, or not yet, local.
+ *
+ * `IP_HDRINCL`: a flag of a raw socket: when on, the caller writes the IP header of each packet.
+ *
+ * `IP_IPSEC_POLICY`: the socket's IPsec policy, in the format of `PF_KEY`.
+ *
+ * `IP_LOCAL_PORT_RANGE`: since Linux 6.3, the range from which `bind` and `connect` pick the socket's port, a
+ * `uint32_t` holding the lowest port in its low 16 bits and the highest in its high 16 bits.
+ *
+ * `IP_MINTTL`: the lowest time to live a received packet may carry, an `int`; Linux drops packets below it.
+ *
+ * `IP_MSFILTER`: the whole source filter of a joined group, a `struct ip_msfilter`.
+ *
+ * `IP_MTU`: read only, the path MTU of a connected socket, an `int`.
+ *
+ * `IP_MTU_DISCOVER`: how the socket uses path MTU discovery, an `int`, one of the `IP_PMTUDISC_` values.
+ *
+ * `IP_PMTUDISC`: the same value as `IP_MTU_DISCOVER`, an older name.
+ *
+ * `IP_MULTICAST_ALL`: a flag, on by default: a socket bound to `INADDR_ANY` then receives the packets of every group
+ * that any socket of the system joined; off, only of the groups it joined itself.
+ *
+ * `IP_MULTICAST_IF`: the interface for multicast packets the socket sends, a `struct ip_mreqn`, a `struct ip_mreq` or a
+ * `struct in_addr`.
+ *
+ * `IP_MULTICAST_LOOP`: a flag, on by default: whether multicast packets the socket sends come back to local sockets
+ * that joined the group.
+ *
+ * `IP_MULTICAST_TTL`: the time to live of multicast packets the socket sends, 0 to 255, an `int` or an `unsigned char`;
+ * 1 by default.
+ *
+ * `IP_NODEFRAG`: a flag of a raw socket: when on, the firewall does not reassemble fragments before they reach the
+ * socket.
+ *
+ * `IP_OPTIONS`: the IP options sent with each packet, as a buffer of at most 40 bytes, and the type of the control
+ * message that carries a packet's options.
+ *
+ * `IP_ORIGDSTADDR`: the type of the control message that carries a packet's original destination, a `struct
+ * sockaddr_in`, as a transparent proxy needs it.
+ *
+ * `IP_PASSSEC`: a flag: when on, `recvmsg` gives the security context of each packet in an `SCM_SECURITY` control
+ * message.
+ *
+ * `IP_PKTINFO`: a flag: when on, `recvmsg` gives a `struct in_pktinfo` for each packet in a control message of the same
+ * name, which `sendmsg` takes too.
+ *
+ * `IP_PKTOPTIONS`: read only, on a TCP socket: the control messages, as `IP_PKTINFO`'s, of the last packet received.
+ *
+ * `IP_PROTOCOL`: read only, the socket's protocol, an `int`, such as `IPPROTO_UDP`.
+ *
+ * `IP_RECVERR`: a flag: when on, errors queue on the socket, with their details, for `recvmsg` with `MSG_ERRQUEUE`.
+ *
+ * `IP_RECVERR_RFC4884`: a flag: when on, with `IP_RECVERR`, Linux reads the extensions of RFC 4884 in the ICMP errors
+ * it queues.
+ *
+ * `IP_RECVFRAGSIZE`: a flag: when on, `recvmsg` gives the size of the largest fragment of each reassembled packet.
+ *
+ * `IP_RECVOPTS`: a flag: when on, `recvmsg` gives each packet's IP options in an `IP_OPTIONS` control message.
+ *
+ * `IP_RECVORIGDSTADDR`: the same value as `IP_ORIGDSTADDR`, the flag that asks for that control message.
+ *
+ * `IP_RECVRETOPTS`: BSD's name of `IP_RETOPTS`.
+ *
+ * `IP_RECVTOS`: a flag: when on, `recvmsg` gives each packet's type of service in an `IP_TOS` control message.
+ *
+ * `IP_RECVTTL`: a flag: when on, `recvmsg` gives each packet's time to live in an `IP_TTL` control message.
+ *
+ * `IP_RETOPTS`: a flag: as `IP_RECVOPTS`, but the options come raw: Linux leaves the timestamp and route-record
+ * options as the packet carried them.
+ *
+ * `IP_ROUTER_ALERT`: a flag of a raw socket: when on, the socket gets the packets to forward that carry the router
+ * alert option.
+ *
+ * `IP_TOS`: the type of service of packets the socket sends, an `int`; also the type of the control message that
+ * carries it.
+ *
+ * `IP_TRANSPARENT`: a flag: when on, the socket may bind and answer for addresses that are not local, as a transparent
+ * proxy does; Linux needs `CAP_NET_ADMIN` or `CAP_NET_RAW`.
+ *
+ * `IP_TTL`: the time to live of unicast packets the socket sends, an `int` from 1 to 255; also the type of the control
+ * message that carries it.
+ *
+ * `IP_UNBLOCK_SOURCE`: undoes `IP_BLOCK_SOURCE`, a `struct ip_mreq_source`.
+ *
+ * `IP_UNICAST_IF`: the interface for unicast packets the socket sends, by its index in network byte order, an `int`.
+ *
+ * `IP_XFRM_POLICY`: the socket's IPsec policy, in the format of Linux's XFRM netlink interface.
+ *
+ * See: Linux `ip(7)`.
+ */
+[[doc(IP_ADD_MEMBERSHIP, IP_ADD_SOURCE_MEMBERSHIP, IP_BIND_ADDRESS_NO_PORT, IP_BLOCK_SOURCE, IP_CHECKSUM,
+    IP_DROP_MEMBERSHIP, IP_DROP_SOURCE_MEMBERSHIP, IP_FREEBIND, IP_HDRINCL, IP_IPSEC_POLICY, IP_LOCAL_PORT_RANGE,
+    IP_MINTTL, IP_MSFILTER, IP_MTU, IP_MTU_DISCOVER, IP_PMTUDISC, IP_MULTICAST_ALL, IP_MULTICAST_IF, IP_MULTICAST_LOOP,
+    IP_MULTICAST_TTL, IP_NODEFRAG, IP_OPTIONS, IP_ORIGDSTADDR, IP_PASSSEC, IP_PKTINFO, IP_PKTOPTIONS, IP_PROTOCOL,
+    IP_RECVERR, IP_RECVERR_RFC4884, IP_RECVFRAGSIZE, IP_RECVOPTS, IP_RECVORIGDSTADDR, IP_RECVRETOPTS, IP_RECVTOS,
+    IP_RECVTTL, IP_RETOPTS, IP_ROUTER_ALERT, IP_TOS, IP_TRANSPARENT, IP_TTL, IP_UNBLOCK_SOURCE, IP_UNICAST_IF,
+    IP_XFRM_POLICY)]];
+
+/**
+ * Defaults and limits of IPv4 multicast, from BSD.
+ *
+ * `IP_DEFAULT_MULTICAST_TTL`: the time to live of multicast packets before `IP_MULTICAST_TTL` changes it, 1.
+ *
+ * `IP_DEFAULT_MULTICAST_LOOP`: the setting of `IP_MULTICAST_LOOP` before a program changes it, on.
+ *
+ * `IP_MAX_MEMBERSHIPS`: BSD's limit of groups a socket may join; Linux takes its limit from the sysctl
+ * `net.ipv4.igmp_max_memberships` instead.
+ *
+ * See: glibc's `bits/in.h`.
+ */
+[[doc(IP_DEFAULT_MULTICAST_TTL, IP_DEFAULT_MULTICAST_LOOP, IP_MAX_MEMBERSHIPS)]];
+
+/**
+ * The values of `IP_MTU_DISCOVER`, which say whether packets carry the Don't Fragment bit.
+ *
+ * `IP_PMTUDISC_DONT`: never set the bit, so routers may fragment packets.
+ *
+ * `IP_PMTUDISC_WANT`: follow the route's setting, fragmenting locally a datagram larger than the path MTU.
+ *
+ * `IP_PMTUDISC_DO`: always set the bit; a datagram larger than the path MTU fails with `EMSGSIZE`.
+ *
+ * `IP_PMTUDISC_PROBE`: set the bit but send up to the interface's MTU, ignoring the path MTU, to probe it.
+ *
+ * `IP_PMTUDISC_INTERFACE`: send up to the interface's MTU, without the bit, and ignore ICMP reports of a smaller path
+ * MTU, which an attacker could forge.
+ *
+ * `IP_PMTUDISC_OMIT`: as `IP_PMTUDISC_INTERFACE`, but packets larger than the interface's MTU are fragmented.
+ *
+ * See: Linux `ip(7)`, and Linux's `linux/in.h` for `IP_PMTUDISC_INTERFACE` and `IP_PMTUDISC_OMIT`.
+ */
+[[doc(IP_PMTUDISC_DONT, IP_PMTUDISC_WANT, IP_PMTUDISC_DO, IP_PMTUDISC_PROBE, IP_PMTUDISC_INTERFACE, IP_PMTUDISC_OMIT)]];
+
+/**
+ * Options of multicast groups for any address family, as RFC 3678 defines them, which `setsockopt` takes at level
+ * `IPPROTO_IP` or `IPPROTO_IPV6`.
+ *
+ * `MCAST_JOIN_GROUP`: joins a group, given as a `struct group_req`.
+ *
+ * `MCAST_LEAVE_GROUP`: leaves a group, given as a `struct group_req`.
+ *
+ * `MCAST_JOIN_SOURCE_GROUP`: joins a group to receive from one source only, a `struct group_source_req`.
+ *
+ * `MCAST_LEAVE_SOURCE_GROUP`: leaves a group joined for one source, a `struct group_source_req`.
+ *
+ * `MCAST_BLOCK_SOURCE`: stops receiving a joined group's packets from one source, a `struct group_source_req`.
+ *
+ * `MCAST_UNBLOCK_SOURCE`: undoes `MCAST_BLOCK_SOURCE`, a `struct group_source_req`.
+ *
+ * `MCAST_MSFILTER`: the whole source filter of a joined group, a `struct group_filter`, for `getsockopt` as well.
+ *
+ * See: glibc's `bits/in.h`.
+ */
+[[doc(MCAST_JOIN_GROUP, MCAST_LEAVE_GROUP, MCAST_JOIN_SOURCE_GROUP, MCAST_LEAVE_SOURCE_GROUP, MCAST_BLOCK_SOURCE,
+    MCAST_UNBLOCK_SOURCE, MCAST_MSFILTER)]];
+
+/**
+ * The modes of a multicast source filter, as `gf_fmode`, `imsf_fmode` and the source-filter functions take them.
+ *
+ * `MCAST_INCLUDE`: receive only from the listed sources.
+ *
+ * `MCAST_EXCLUDE`: receive from every source but the listed ones.
+ *
+ * See: glibc's `bits/in.h`.
+ */
+[[doc(MCAST_INCLUDE, MCAST_EXCLUDE)]];
+
+/**
+ * A control message type for an IPv6 source route. glibc 2.39 defines it as `IPV6_RXSRCRT`, which no header defines, so
+ * a program that uses it does not compile.
+ *
+ * See: glibc's `bits/in.h`.
+ */
+[[doc(SCM_SRCRT)]];
+
+/**
+ * Levels of `getsockopt` and `setsockopt`, Linux's names for protocol numbers.
+ *
+ * `SOL_IP`: the IPv4 options, the same value as `IPPROTO_IP`.
+ *
+ * `SOL_IPV6`: the IPv6 options, the same value as `IPPROTO_IPV6`.
+ *
+ * `SOL_ICMPV6`: the ICMPv6 options, the same value as `IPPROTO_ICMPV6`.
+ *
+ * See: glibc's `bits/in.h`.
+ */
+[[doc(SOL_IP, SOL_IPV6, SOL_ICMPV6)]];
+
+/**
+ * Other views of a `struct in6_addr`'s 16 bytes, written as members, as `s6_addr` is.
+ *
+ * `s6_addr16`: an array of 8 `uint16_t`, each in network byte order.
+ *
+ * `s6_addr32`: an array of 4 `uint32_t`, each in network byte order.
+ *
+ * See: glibc's `netinet/in.h`.
+ */
+[[doc(s6_addr16, s6_addr32)]];

@@ -26,9 +26,9 @@
  * See: [the std::net guide](https://covelang.org/std/net/), [std::net](https://covelang.org/api/std/net/).
  */
 
-// Socket calls are C's, from the four headers, which net passes on to no importer. The constructors are static
-// functions, so that C's bind and connect stay reachable here unqualified. Every descriptor opened here is
-// close-on-exec, the accepted ones by accept4, declared below where glibc hides it.
+// Socket calls are C's, through the four std::posix modules of the socket headers, which net passes on to no importer.
+// The constructors are static functions, so no module-level name of net hides a C name. Every descriptor opened here
+// is close-on-exec, the accepted ones by accept4, declared below where glibc hides it.
 import std::error { Error };
 import std::string { Str, NOT_FOUND };
 import std::slice { Slice };
@@ -39,10 +39,10 @@ import std::libc::errno;
 import std::libc::string as cstring;    // memchr, memcpy and strlen; `as`, since std::string binds `string`
 import std::libc::stddef { size_t, offsetof };
 import std::libc::stdint { uint16_t, uint32_t, uint64_t, UINT16_MAX, UINT32_MAX };
-import c "sys/socket.h";    // socket, bind, listen, connect, send, sendto, recvmsg, shutdown, the AF_ and SOCK_ names
-import c "netinet/in.h";    // sockaddr_in and sockaddr_in6, htons and ntohs
-import c "netdb.h";         // getaddrinfo, freeaddrinfo, the EAI_ codes and NI_MAXHOST
-import c "arpa/inet.h";     // inet_pton and inet_ntop
+import std::posix::socket;    // socket, bind, listen, connect, send, sendto, recvmsg, shutdown, the AF_ and SOCK_ names
+import std::posix::in;        // sockaddr_in and sockaddr_in6, htons and ntohs
+import std::posix::netdb;     // getaddrinfo, freeaddrinfo, the EAI_ codes and NI_MAXHOST
+import std::posix::inet;      // inet_pton and inet_ntop
 
 // Importers get net::Error, the last result of every function that can fail, with its methods, net::Str, the type of
 // the text Address::parse and resolve read, and net::Fd, the type each socket composes.
@@ -217,7 +217,7 @@ impl Address {
      * A load and a byte swap.
      */
     inline uint16_t port() const {
-        return ntohs(self._v4.sin_port);
+        return in::ntohs(self._v4.sin_port);
     }
 
     /**
@@ -243,7 +243,7 @@ impl Address {
 
         if (self._family == AF_INET6) {
             *at++ = '[';
-            (void)inet_ntop(AF_INET6, &self._v6.sin6_addr, at, INET6_ADDRSTRLEN);    // the room is enough
+            (void)inet::inet_ntop(AF_INET6, &self._v6.sin6_addr, at, INET6_ADDRSTRLEN);    // the room is enough
             at += cstring::strlen(at);
 
             if (self._v6.sin6_scope_id != 0) {
@@ -253,7 +253,7 @@ impl Address {
 
             *at++ = ']';
         } else {
-            (void)inet_ntop(AF_INET, &self._v4.sin_addr, at, INET_ADDRSTRLEN);    // the room is enough
+            (void)inet::inet_ntop(AF_INET, &self._v4.sin_addr, at, INET_ADDRSTRLEN);    // the room is enough
             at += cstring::strlen(at);
         }
 
@@ -297,7 +297,7 @@ impl Address {
             return (Address){}, (Error){ error::INVALID_ADDRESS, error::STD };
         }
 
-        out._v4.sin_port = htons((uint16_t)port);
+        out._v4.sin_port = in::htons((uint16_t)port);
 
         return out, (Error){};
     }
@@ -354,7 +354,7 @@ static bool parse_ipv4(Str text, Address *out) {
     char c_text[INET_ADDRSTRLEN];
     const char *ip, Error e = to_c_text(text, c_text, sizeof(c_text));
 
-    if (e.failed() || inet_pton(AF_INET, ip, &out._v4.sin_addr) != 1) {
+    if (e.failed() || inet::inet_pton(AF_INET, ip, &out._v4.sin_addr) != 1) {
         return false;
     }
 
@@ -382,7 +382,7 @@ static bool parse_ipv6(Str text, Address *out) {
     char c_text[INET6_ADDRSTRLEN];
     const char *c_ip, Error e = to_c_text(ip, c_text, sizeof(c_text));
 
-    if (e.failed() || inet_pton(AF_INET6, c_ip, &out._v6.sin6_addr) != 1) {
+    if (e.failed() || inet::inet_pton(AF_INET6, c_ip, &out._v6.sin6_addr) != 1) {
         return false;
     }
 
@@ -433,7 +433,7 @@ static bool parse_ipv6(Str text, Address *out) {
 
     struct addrinfo hints = { .ai_socktype = SOCK_STREAM };    // each address once, not once per socket type
     struct addrinfo *found = nullptr;
-    int code = getaddrinfo(name, nullptr, &hints, &found);
+    int code = netdb::getaddrinfo(name, nullptr, &hints, &found);
 
     if (code == EAI_SYSTEM) {
         return 0, error::from_errno();
@@ -443,7 +443,7 @@ static bool parse_ipv6(Str text, Address *out) {
         return 0, (Error){ code, error::RESOLVE };
     }
 
-    defer freeaddrinfo(found);
+    defer netdb::freeaddrinfo(found);
     size_t count = 0;
 
     for (struct addrinfo *entry = found; entry != nullptr; entry = entry.ai_next) {
@@ -453,7 +453,7 @@ static bool parse_ipv6(Str text, Address *out) {
             continue;    // a family an Address does not hold
         }
 
-        address._v4.sin_port = htons(port);
+        address._v4.sin_port = in::htons(port);
 
         if (count < out.len) {
             out.data[count] = address;
@@ -480,7 +480,7 @@ static bool parse_ipv6(Str text, Address *out) {
  * One `socket` system call, whose cost the kernel decides.
  */
 static (int, Error) open_socket(Address address, int type) {
-    int fd = socket(address._family, type | SOCK_CLOEXEC, 0);
+    int fd = socket::socket(address._family, type | SOCK_CLOEXEC, 0);
 
     return fd, fd < 0 ? error::from_errno() : (Error){};
 }
@@ -521,7 +521,7 @@ static (Address, Error) local_address_of(io::Fd fd) {
     Address address = {};
     socklen_t size = sizeof(address);
 
-    if (getsockname(fd.raw(), (struct sockaddr *)&address, &size) != 0) {
+    if (socket::getsockname(fd.raw(), (struct sockaddr *)&address, &size) != 0) {
         return (Address){}, error::from_errno();
     }
 
@@ -575,8 +575,8 @@ impl TcpListener {
         int on = 1;
         const struct sockaddr *raw, socklen_t size = address.raw();
 
-        if (setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on)) != 0 || bind(fd, raw, size) != 0
-            || listen(fd, SOMAXCONN) != 0) {
+        if (socket::setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on)) != 0 || socket::bind(fd, raw, size) != 0
+            || socket::listen(fd, SOMAXCONN) != 0) {
             return (TcpListener){}, fail_and_close(fd);
         }
 
@@ -652,7 +652,7 @@ impl TcpStream {
 
         const struct sockaddr *raw, socklen_t size = address.raw();
 
-        if (connect(fd, raw, size) != 0) {
+        if (socket::connect(fd, raw, size) != 0) {
             return (TcpStream){}, fail_and_close(fd);
         }
 
@@ -679,7 +679,7 @@ impl TcpStream {
         const char *bytes = data;
 
         while (size != 0) {
-            ssize_t n = send(self.raw(), bytes, size, MSG_NOSIGNAL);
+            ssize_t n = socket::send(self.raw(), bytes, size, MSG_NOSIGNAL);
 
             if (n > 0) {
                 bytes += n;
@@ -708,7 +708,7 @@ impl TcpStream {
      * One `shutdown` system call, whose cost the kernel decides.
      */
     Error shutdown(Shutdown how) const {
-        return shutdown(self.raw(), how) != 0 ? error::from_errno() : (Error){};
+        return socket::shutdown(self.raw(), how) != 0 ? error::from_errno() : (Error){};
     }
 }
 
@@ -745,7 +745,7 @@ impl UdpSocket {
 
         const struct sockaddr *raw, socklen_t size = address.raw();
 
-        if (bind(fd, raw, size) != 0) {
+        if (socket::bind(fd, raw, size) != 0) {
             return (UdpSocket){}, fail_and_close(fd);
         }
 
@@ -769,10 +769,10 @@ impl UdpSocket {
      */
     [[discardable]] Error send_to(const void *data, size_t size, Address to) const {
         const struct sockaddr *raw, socklen_t raw_size = to.raw();
-        ssize_t n = sendto(self.raw(), data, size, 0, raw, raw_size);
+        ssize_t n = socket::sendto(self.raw(), data, size, 0, raw, raw_size);
 
         while (n < 0 && errno == EINTR) {
-            n = sendto(self.raw(), data, size, 0, raw, raw_size);
+            n = socket::sendto(self.raw(), data, size, 0, raw, raw_size);
         }
 
         return n < 0 ? error::from_errno() : (Error){};
@@ -800,10 +800,10 @@ impl UdpSocket {
         Address from = {};
         struct iovec part = { .iov_base = buffer, .iov_len = size };
         struct msghdr message = { .msg_name = &from, .msg_namelen = sizeof(from), .msg_iov = &part, .msg_iovlen = 1 };
-        ssize_t n = recvmsg(self.raw(), &message, 0);
+        ssize_t n = socket::recvmsg(self.raw(), &message, 0);
 
         while (n < 0 && errno == EINTR) {
-            n = recvmsg(self.raw(), &message, 0);
+            n = socket::recvmsg(self.raw(), &message, 0);
         }
 
         if (n < 0) {
