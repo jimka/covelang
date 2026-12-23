@@ -200,11 +200,13 @@ std::string Checker::broken_need(const CopyNeed &need, const Substitution &subst
         const SemType *target = _types.substitute(need.target, substitution);
         const SemType *value = _types.substitute(need.value, substitution);
         ShapeRule rule = shape_rule(target, value);
+        bool undecided = false;
         std::string types = "converts a '" + describe_type(value) + "' to a '" + describe_type(target) + "', and ";
 
-        return rule == ShapeRule::Matrix   ? types + MATRIX_CONVERSION_RULE
+        return judge_conversion(target, value, need.members, undecided) != Compatibility::No ? ""
+               : rule == ShapeRule::Matrix ? types + MATRIX_CONVERSION_RULE
                : rule == ShapeRule::Vector ? types + "a vector converts only to a vector of its lane count (spec 7.11)"
-                                           : "";
+                                           : types + TRANSPARENT_UNION_RULE;
     }
 
     auto bound = substitution.find(need.param);

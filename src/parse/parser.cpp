@@ -1050,9 +1050,8 @@ Attribute Parser::parse_attribute(AttributePlace place) {
                                         "gives, as 'int8_t' (spec 7.1)"
                         : gnu == "cleanup" ? "'[[gnu::cleanup]]' is not Cove: write 'defer f(&x);' after the "
                                              "declaration (spec 7.12)"
-                                           : "'[[gnu::transparent_union]]' changes how C passes a type in a way Cove "
-                                             "does not see, and has no Cove form: declare the function in a C header "
-                                             "(spec 7.1)");
+                                           : "'[[gnu::transparent_union]]' has no Cove form: declare the union and "
+                                             "the functions that take it in a C header (spec 7.1)");
     }
 
     if (gnu == "vector_size" && place != AttributePlace::TypedefName) {

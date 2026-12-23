@@ -501,8 +501,9 @@ inline constexpr auto WORDS = std::to_array<Word>({
     {WordKind::CompilerAttribute, "",
      "A compiler's own attribute, written with its prefix. Cove passes it to the C compiler as written, and the "
      "compiler's documentation says what it does.\n"
-     "Cove rejects `gnu::mode` and `gnu::transparent_union`, which change a type in ways Cove does not see, "
-     "`gnu::cleanup`, for which Cove has `defer`, and `gnu::vector_size` anywhere but after a typedef's name.\n"
+     "Cove rejects `gnu::mode`, which changes a type in a way Cove does not see, `gnu::transparent_union`, which "
+     "only a C header declares, whose unions Cove's calls take as C's do, `gnu::cleanup`, for which Cove has `defer`, "
+     "and `gnu::vector_size` anywhere but after a typedef's name.\n"
      "A test cannot mock a function that carries one of the attributes spec 7.9 lists, such as `pure` or `const`, "
      "with any prefix.\n"
      "See: [spec 7.1](https://covelang.org/spec/7-1-supported-c/); [spec "
