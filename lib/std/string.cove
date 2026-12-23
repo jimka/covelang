@@ -78,7 +78,9 @@ static_assert(alignof(Allocator) > 1, "bit 0 of String's _alloc must be free");
 
 /**
  * A string type, whose `as_str()` is a view of its bytes; comparisons between string types, and between one and a
- * literal, compare these views, in either order (spec 8.8).
+ * literal, compare these views, in either order (spec 8.8). A string type's `hash::Hash`, `ops::Eq` and `ops::Ord`,
+ * where it has them, agree with its view's: it hashes and compares as its view does, as `String` does, since a map or
+ * set keyed by it is looked up by a `Str`, through `map::Map::get_str` and its twins.
  *
  * Example:
  * ```cove

@@ -26,7 +26,8 @@ import std::error { Error };
 import std::hash;
 import std::mem { Allocator };
 import std::ops;
-import std::map { _Table, _NOT_FOUND, Iter };
+import std::map { _Table, _NOT_FOUND, Iter, _same, _same_view };
+import std::string { Str, AsStr };
 
 // Importers get size_t, set::Error, the result of every growth, with its methods, and set::Iter, the walk iter()
 // returns.
@@ -97,7 +98,7 @@ impl<K: hash::Hash + ops::Eq> Set<K> {
      * As much as `map::Map::get`.
      */
     inline bool contains(K key) const {
-        [[inline]] return self._table.find<K>(&key, key.hash(0), sizeof(K)) != _NOT_FOUND;
+        [[inline]] return self._table.find<K>(&key, key.hash(0), sizeof(K), _same<K>) != _NOT_FOUND;
     }
 
     /**
@@ -134,8 +135,25 @@ impl<K: hash::Hash + ops::Eq> Set<K> {
      * As much as `map::Map::remove`.
      */
     [[discardable]] (K, bool) remove(K key) {
-        [[inline]] size_t i = self._table.find<K>(&key, key.hash(0), sizeof(K));
+        [[inline]] size_t i = self._table.find<K>(&key, key.hash(0), sizeof(K), _same<K>);
 
+        return self._take(i);
+    }
+
+    /**
+     * The key at a slot, removed: what `remove` returns. Internal to sets.
+     *
+     * Parameters:
+     * - `i`: a slot from `_Table::find`, or `_NOT_FOUND`.
+     *
+     * Returns:
+     * - `K`: the stored key, or a zero-initialized key for `_NOT_FOUND`.
+     * - `bool`: true when `i` is a slot, false for `_NOT_FOUND`.
+     *
+     * Cost:
+     * One probe and two stores; a test for `_NOT_FOUND`.
+     */
+    inline (K, bool) _take(size_t i) {
         if (i == _NOT_FOUND) {
             K none = {};
 
@@ -208,5 +226,46 @@ impl<K: hash::Hash + ops::Eq> Set<K> {
      */
     void free() {
         self._table.free(sizeof(K), alignof(K));
+    }
+}
+
+// Lookups by a `Str` in a set keyed by a string type, which hash and compare views and make no key.
+impl<K: hash::Hash + ops::Eq + AsStr> Set<K> {
+    /**
+     * Whether a key is in the set, looked up by its bytes, making no `K`.
+     *
+     * Parameters:
+     * - `key`: the view of the key to look up; a literal converts to it. Pass a `String` as `s.as_str()`:
+     *   the twin that takes a `String` copies it, which made `Map::get` of a short, inline one take twice as long.
+     *
+     * Returns:
+     * - `bool`: true when the set holds a key whose view equals `key`.
+     *
+     * Cost:
+     * As much as `map::Map::get_str`.
+     */
+    inline bool contains_str(Str key) const {
+        [[inline]] return self._table.find<Str>(&key, key.hash(0), sizeof(K), _same_view<K>) != _NOT_FOUND;
+    }
+
+    /**
+     * Removes a key by its bytes, making no `K`. The caller frees the stored key if it owns memory; other keys do not
+     * move.
+     *
+     * Parameters:
+     * - `key`: the view of the key to remove; a literal converts to it. Pass a `String` as `s.as_str()`:
+     *   the twin that takes a `String` copies it, which made `Map::get` of a short, inline one take twice as long.
+     *
+     * Returns:
+     * - `K`: the stored key, or a zero-initialized key when no key's view equals `key`.
+     * - `bool`: true when the key was there, false when it is not.
+     *
+     * Cost:
+     * As much as `map::Map::remove_str`.
+     */
+    [[discardable]] (K, bool) remove_str(Str key) {
+        [[inline]] size_t i = self._table.find<Str>(&key, key.hash(0), sizeof(K), _same_view<K>);
+
+        return self._take(i);
     }
 }

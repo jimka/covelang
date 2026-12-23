@@ -40,13 +40,13 @@ A hash set of `K`, [`std::map`](map.md)'s table with keys and no values. A zero-
 [`mem::heap`](mem.md#heap); a `Set` has one owner, since a copy shares its block. It is 48 bytes on 64-bit targets, and its field
 is private.
 
-Impls: [`impl<K: hash::Hash + ops::Eq> Set<K>`](#impl-K-hash.Hash-ops.Eq-Set-K).
+Impls: [`impl<K: hash::Hash + ops::Eq> Set<K>`](#impl-K-hash.Hash-ops.Eq-Set-K), [`impl<K: hash::Hash + ops::Eq + AsStr> Set<K>`](#impl-K-hash.Hash-ops.Eq-AsStr-Set-K).
 
-[lib/std/set.cove:40](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L40)
+[lib/std/set.cove:41](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L41)
 
 ## <a id="impl-K-hash.Hash-ops.Eq-Set-K"></a>`impl<K: hash::Hash + ops::Eq> Set<K>`
 
-[lib/std/set.cove:44](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L44)
+[lib/std/set.cove:45](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L45)
 
 ### <a id="Set.make"></a>`Set::make`
 
@@ -67,7 +67,7 @@ Returns:
 Cost:  
 A few stores.
 
-[lib/std/set.cove:57](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L57)
+[lib/std/set.cove:58](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L58)
 
 ### <a id="Set.len"></a>`Set::len`
 
@@ -84,7 +84,7 @@ Returns:
 Cost:  
 A read.
 
-[lib/std/set.cove:70](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L70)
+[lib/std/set.cove:71](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L71)
 
 ### <a id="Set.capacity"></a>`Set::capacity`
 
@@ -101,7 +101,7 @@ Returns:
 Cost:  
 An add.
 
-[lib/std/set.cove:83](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L83)
+[lib/std/set.cove:84](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L84)
 
 ### <a id="Set.contains"></a>`Set::contains`
 
@@ -122,7 +122,7 @@ Returns:
 Cost:  
 As much as [`map::Map::get`](map.md#Map.get).
 
-[lib/std/set.cove:99](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L99)
+[lib/std/set.cove:100](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L100)
 
 ### <a id="Set.insert"></a>`Set::insert`
 
@@ -145,7 +145,7 @@ Returns:
 Cost:  
 As much as [`map::Map::insert`](map.md#Map.insert), without the value.
 
-[lib/std/set.cove:117](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L117)
+[lib/std/set.cove:118](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L118)
 
 ### <a id="Set.remove"></a>`Set::remove`
 
@@ -167,7 +167,7 @@ Returns:
 Cost:  
 As much as [`map::Map::remove`](map.md#Map.remove).
 
-[lib/std/set.cove:136](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L136)
+[lib/std/set.cove:137](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L137)
 
 ### <a id="Set.reserve"></a>`Set::reserve`
 
@@ -188,7 +188,7 @@ Returns:
 Cost:  
 An add and a compare; when it must grow, a rebuild, as [`map::Map::reserve`](map.md#Map.reserve) describes.
 
-[lib/std/set.cove:162](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L162)
+[lib/std/set.cove:180](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L180)
 
 ### <a id="Set.iter"></a>`Set::iter`
 
@@ -205,7 +205,7 @@ Returns:
 Cost:  
 A copy of six words.
 
-[lib/std/set.cove:175](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L175)
+[lib/std/set.cove:193](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L193)
 
 ### <a id="Set.iter_mut"></a>`Set::iter_mut`
 
@@ -222,7 +222,7 @@ Returns:
 Cost:  
 As much as [`iter()`](#Set.iter).
 
-[lib/std/set.cove:188](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L188)
+[lib/std/set.cove:206](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L206)
 
 ### <a id="Set.clear"></a>`Set::clear`
 
@@ -235,7 +235,7 @@ Removes every key, keeping the capacity.
 Cost:  
 A `memset` of one byte per slot.
 
-[lib/std/set.cove:198](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L198)
+[lib/std/set.cove:216](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L216)
 
 ### <a id="Set.free"></a>`Set::free`
 
@@ -249,4 +249,54 @@ free keys that own memory first, through [`iter_mut`](#Set.iter_mut).
 Cost:  
 [`Allocator::free`](mem.md#Allocator.free) when it holds a block, then a few stores.
 
-[lib/std/set.cove:209](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L209)
+[lib/std/set.cove:227](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L227)
+
+## <a id="impl-K-hash.Hash-ops.Eq-AsStr-Set-K"></a>`impl<K: hash::Hash + ops::Eq + AsStr> Set<K>`
+
+[lib/std/set.cove:233](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L233)
+
+### <a id="Set.contains_str"></a>`Set::contains_str`
+
+```cove
+inline bool contains_str(Str key) const
+```
+
+Whether a key is in the set, looked up by its bytes, making no `K`.
+
+Parameters:
+
+- `key`: the view of the key to look up; a literal converts to it. Pass a `String` as `s.as_str()`:
+the twin that takes a `String` copies it, which made `Map::get` of a short, inline one take twice as long.
+
+Returns:
+
+- `bool`: true when the set holds a key whose view equals `key`.
+
+Cost:  
+As much as [`map::Map::get_str`](map.md#Map.get_str).
+
+[lib/std/set.cove:247](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L247)
+
+### <a id="Set.remove_str"></a>`Set::remove_str`
+
+```cove
+[[discardable]] (K, bool) remove_str(Str key)
+```
+
+Removes a key by its bytes, making no `K`. The caller frees the stored key if it owns memory; other keys do not
+move.
+
+Parameters:
+
+- `key`: the view of the key to remove; a literal converts to it. Pass a `String` as `s.as_str()`:
+the twin that takes a `String` copies it, which made `Map::get` of a short, inline one take twice as long.
+
+Returns:
+
+- `K`: the stored key, or a zero-initialized key when no key's view equals `key`.
+- `bool`: true when the key was there, false when it is not.
+
+Cost:  
+As much as [`map::Map::remove_str`](map.md#Map.remove_str).
+
+[lib/std/set.cove:266](https://github.com/jimka/covelang/blob/main/lib/std/set.cove#L266)
