@@ -70,7 +70,9 @@ literal, compare their views in either order: `line == "quit"` with a `String li
 declares a `Str` parameter, `io::write_line(s)`, as its view, at the cost of `as_str()` (spec 7.7). `<` orders two
 `String`s too, through `impl ops::Ord for String`, so `sort::sort<String>` sorts them as their views sort. Two `String`s
 compare through `String`'s own impls; any other pair through `Str`'s. A string type's hash and comparisons agree with
-its view's, so a map or set keyed by one is looked up by a `Str` ([std::map](map.md)).
+its view's. `String` and `Utf8` implement `ops::Key<Str>`, so a map or set keyed by `String` is looked up by a `Str`, a
+literal or a `String`, and `String`'s `compare_key` orders against a `Str` by words, as its `compare` does
+([std::ops](ops.md#key), [std::map](map.md)).
 
 - A failed allocation returns `(Error){ error::OUT_OF_MEMORY, error::STD }` and leaves the `String` as it was. The
   result is must-use (spec 6.1), so ignoring it warns, and `-Werror` makes that an error. Nothing aborts. `reserve`

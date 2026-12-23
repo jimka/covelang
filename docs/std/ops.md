@@ -2,7 +2,8 @@
 
 [The standard library](README.md)
 
-`std::ops` declares the operator traits (spec 8.8), and `Float`, a bound for `float` and `double` ([below](#float)). A
+`std::ops` declares the operator traits (spec 8.8), `Float`, a bound for `float` and `double` ([below](#float)), and
+`Key`, the form a map or set is looked up by ([below](#key)). A
 bound on an operator trait lets a generic body use its operators on a `T`, and an impl of one for a struct makes its
 operators on that struct direct calls of the impl's function, in generic and in ordinary code. The module has no code
 and no C file.
@@ -53,6 +54,7 @@ int main() {
 | `ops::Sub` | `Self sub(const Self *other) const` | `-` | arithmetic built-in types |
 | `ops::Mul` | `Self mul(const Self *other) const` | `*` | arithmetic built-in types |
 | `ops::Div` | `Self div(const Self *other) const` | `/` | arithmetic built-in types |
+| `ops::Key<L>` | `L key() const`, `int compare_key(const L *form) const` | none: a lookup's argument converts to `L` | every type, as its own key `L` |
 
 - A copy for a built-in type keeps C's operator, so `max<int>` compares with `<` itself.
 - A struct's impl lives in the struct's own module, as the orphan rule requires (spec 3.5); a C struct's may live in any
@@ -96,3 +98,74 @@ int main() {
   another type converts by a cast, `(T)n`.
 - `T<N>` counts each lane as `double`'s 8 bytes, so `T<8>` is the widest. Its comparisons are errors, since their lane
   mask differs between the copies.
+
+## Key
+
+`ops::Key<L>` names the form `L` a key is looked up by in a `Map`, `Set`, `OrderedMap` or `OrderedSet`. `String` and
+`Utf8` implement `Key<Str>`; a type with no impl is its own key, with no impl needed, so an `int`, an enum or a struct
+key is looked up by itself, as before. A lookup's argument converts to the form (spec 7.7): with `Map<String, int> m`,
+`m.get(name)` with a `String name` passes its view, and `m.get("ada")` and `m.get(view)` pass a `Str`, with no `String`
+made. A key type of your own states its form with one impl:
+
+```cove
+// names.cove
+import std::hash;
+import std::ops;
+import std::map { Map };
+import std::string { Str };
+
+struct Name {
+    Str text;
+    int length;
+}
+
+impl hash::Hash for Name {
+    uint64_t hash(uint64_t seed) const {
+        return self.text.hash(seed);
+    }
+}
+
+impl ops::Eq for Name {
+    bool equals(const Self *other) const {
+        return self.text == other.text;
+    }
+}
+
+impl ops::Ord for Name {
+    int compare(const Self *other) const {
+        return self.text.compare(other.text);
+    }
+}
+
+impl ops::Key<Str> for Name {
+    Str key() const {
+        return self.text;
+    }
+
+    int compare_key(const Str *form) const {
+        return self.text.compare(*form);
+    }
+}
+
+int main() {
+    Map<Name, int> ages = {};
+    Name ada = { "Ada", 3 };
+    (void)ages.put(ada, 36);
+    const int *age = ages.get("Ada");
+    int found = age != nullptr && *age == 36;
+    ages.free();
+
+    return found ? 0 : 1;
+}
+```
+
+- A key and its form hash alike, compare equal alike and order alike: `Name` hashes, compares and orders by `text`, as a
+  `Str` does. A debug build's insert into a `Map` or `Set` asserts that the key's hash is its form's; nothing checks the
+  order.
+- The form needs what the container needs of a key: `hash::Hash` and `ops::Eq` for a `Map` or `Set`, `ops::Ord` for an
+  ordered one. A form without them makes the container's impl not apply, and the lookup reports the unmet bound.
+- `key()` should read what the key holds and copy no bytes; a hash lookup calls it per tag match. `compare_key` orders
+  the key against a form, as the form's `compare` would; an ordered lookup calls it per compare, so `String`'s reads
+  8-byte words where `Str`'s `compare` calls `memcmp`.
+- A generic body bounded by `K: ops::Key<L>` may call `k.key()` and `k.compare_key(f)`. In a copy where the key is its
+  own form, `key()` is the value and `compare_key` is `L`'s `compare`, so `compare_key` needs `L: ops::Ord` (spec 8.8).

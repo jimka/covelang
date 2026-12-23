@@ -547,6 +547,9 @@ A module that imports a C header documents the names it brings with a doc statem
 - A function that only reads text takes a `Str`. Pass a `String`, a `Utf8` or another string type to it as it is,
   `width(s)`, rather than `width(s.as_str())`: the call takes its view, at the same cost
   ([spec 7.7](spec/7-7-string-literals-as-str.md)).
+- Look a container keyed by `String` up by what is in hand, `m.get(name)`, `m.get(view)` or `m.get("ada")`, never by
+  `m.get(name.as_str())` or a `String` copied for it: each converts to the key's form, `Str`, at the same cost
+  ([spec 8.8](spec/8-generics.md#88-operator-traits)).
 - Use C's integer types: `int32_t`, `uint64_t`, and `size_t` for sizes and indexes. Import them, with their limits,
   from [std::types](std/types.md). `std::libc` is for std's own modules and for porting C code that already uses its
   headers.

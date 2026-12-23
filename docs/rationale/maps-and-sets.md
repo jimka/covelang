@@ -18,6 +18,22 @@ The group is a leaf with target files, chosen at compile time, as std's SIMD cod
 
 `std::set` shares the map's table, which is not generic over the slot, and pays nothing for values.
 
+**Key forms.** A map is looked up by its key's *form*, the type `ops::Key` names: `String`'s is `Str`, and a type with no impl of `Key` is its own form. So a `Map<String, int>`, which owns its keys, is looked up by whatever the caller holds, a `String`, a `Str` or a literal, and the argument becomes the form, with no `String` made or copied ([spec 8.8](../spec/8-generics.md#88-operator-traits)):
+
+```cove
+const int *n = counts.get(name);    // String name
+const int *w = counts.get(word);    // Str word
+const int *a = counts.get("ada");
+```
+
+```c
+const int *n = std__map__Map__get__std__string__String__int__std__string__Str(&counts, std__string__String__std__ops__Key__key__inline__(&name));
+const int *w = std__map__Map__get__std__string__String__int__std__string__Str(&counts, word);
+const int *a = std__map__Map__get__std__string__String__int__std__string__Str(&counts, (struct std__string__Str){ "ada", sizeof("ada") - 1 });
+```
+
+One trait serves every key type, where std had 14 lookups by a `Str` beside the 14 by a key, in a second impl of each collection bounded by `string::AsStr`: a collection names no string type, a key type of the user's states its form with one impl, and `get` is the one lookup to learn. An ordered lookup compares each stored key with the form by the key's `compare_key`, which for `String` reads 8-byte words as `String`'s own `compare` does, where comparing views would call `memcmp` per compare.
+
 `std::ordered` is a B-tree of 512-byte nodes. Each node is scanned from the left to the first key not less. Its slots hold whole entries, so that a walk reads them in order.
 
 | Work | std | Other | Measured in |
@@ -32,7 +48,7 @@ The group is a leaf with target files, chosen at compile time, as std's SIMD cod
 
 On identifier keys, std is behind `BTreeMap` beyond the spreads in this pair, which [Limits](../performance/limits.md) describes.
 
-**Cost.** A map lookup is a hash and usually one probe of a group of control bytes and one key comparison. A `Map` or a `Set` is 48 bytes on 64-bit targets, and its table is one block of `cap * (slot + 1)` bytes. A growth hashes every key again. A lookup by a `Str` in a map keyed by `String` costs what one in a `Map<Str, V>` costs, plus reading each compared key's view.
+**Cost.** A map lookup is a hash and usually one probe of a group of control bytes and one key comparison. A `Map` or a `Set` is 48 bytes on 64-bit targets, and its table is one block of `cap * (slot + 1)` bytes. A growth hashes every key again. A lookup by a key's form in a map keyed by `String` costs what one in a `Map<Str, V>` costs, plus reading each compared key's view; a `String` argument becomes its view, with no copy of its 32 bytes. An ordered lookup by the form costs about what one by a `String` costs, as `compare_key` reads words. A debug build's insert into a `Map` or `Set` hashes the key's form too, to check that it hashes as the key does.
 
 An ordered map's lookup reads a few nodes, each scanned to the first key not less. An insert or remove moves the later slots of one node, and of a few more when a node splits or merges.
 
@@ -47,4 +63,9 @@ An ordered map's lookup reads a few nodes, each scanned to the first key not les
 - A node's keys and values in separate arrays, as Rust's nodes keep them: a walk could not return one address per entry.
 - A SIMD search of a node for integer keys: in the same prototype, a vectorized count of the keys less took 1.22 times the linear search's time on a `uint64_t` map and 0.96 times on a set. Choosing it per key type needs specialisation.
 - A comparator stored in the map: every comparison would be an indirect call. A key type with its own `ops::Ord` gives any order, inlined.
-- A trait relating a lookup type to the key type, Rust's `Borrow` or hashbrown's `Equivalent`, so that one `get` takes either: a type implements a trait once whatever its arguments, so `Str` could stand for one key type only. Maps keyed by a string type get `get_str` and its twins instead, from a second impl bounded by `string::AsStr`.
+- A trait relating a lookup type to the key type, Rust's `Borrow` or hashbrown's `Equivalent`, so that one `get` takes either: a type implements a trait once whatever its arguments, so `Str` could stand for one key type only. The key type names its one form instead, through `ops::Key`.
+- Keeping a second set of lookups by a `Str`, in a second impl of each collection bounded by `string::AsStr`: the collections would go on naming a string trait, and a lookup by a `String` in hand would have two functions to choose between.
+- A bounded impl whose `get(Str)` hides `get(K)`: a generic body is checked once against `get(K)`, and its copy for `String` would pass a `String` where a `Str` is wanted, a conversion only per-copy checking could add.
+- A generic query type, `get<Q: Equivalent<K>>(Q key)`: `Str` would implement `Equivalent` once per key type, which one impl per type rules out, and `m.get(name)` would infer `Q = String` and copy it.
+- A lookup by a hash and a matcher passed in: the caller would have to hash as the map did and pick the comparison, moving the string code into every call.
+- Hashing and comparing the form everywhere, inserts included, so that `K` needs no `hash::Hash` or `ops::Eq` of its own: a `put` of a `String` would hash the view of its copy, as slow as `get(String)` was, and `Map<Vec2, int> m;` would be reported at the first call rather than at the declaration. An insert hashes by `K`'s own `hash::Hash`, and a debug build checks that it agrees with the form's.
