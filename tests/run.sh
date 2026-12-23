@@ -15,20 +15,21 @@
 #                 are formatted
 #   tests/std/    std's behaviour tests, each configuration a check of its own in a copy of its own; `cove test` must
 #                 pass in debug, in release and in release with asserts, and only release, which has no asserts,
-#                 skipping some; and in debug once more in a copy built with UndefinedBehaviorSanitizer (std-ubsan),
-#                 which needs clang's sanitizer runtime; and in release with asserts and the host's wider instruction
-#                 sets, so the target files' #ifdef branches run, x86-64-v4 with VPCLMULQDQ and VPOPCNTDQ among them for
-#                 CRC-32's constant 512-bit fold and the bit set's VPOPCNTDQ count, a SKIP line instead when the
-#                 processor lacks them, "this processor lacks <features>", which for that set tells the developer that
-#                 CRC-32's 512-bit fold and the VPOPCNTDQ count went untested as constant choices, and on x86-64 twice
-#                 with COVE_STD_NO_RUNTIME_SIMD, so std's choices with run-time selection off run too; and for AArch64
-#                 (debug, release with asserts, and with its CRC32 instructions) and RISC-V 64 (debug, release with
-#                 asserts), other than the host's architecture, in copies built with --target=<triple> and run under
-#                 QEMU's user mode, a SKIP line for each run instead, with the tool's first line, when the C compiler
-#                 cannot build an empty program for the target or the machine cannot run it; a passing run's line ends
-#                 with how many tests it ran. The runs with wider instruction sets, with COVE_STD_NO_RUNTIME_SIMD and
-#                 for other architectures are std's target runs: with STD_TARGETS=0, as `make test` sets it, they
-#                 start only where ONLY is given, and the first and last lines say they were left out.
+#                 skipping some, other release runs only the tests that mock; and in debug once more in a copy built
+#                 with UndefinedBehaviorSanitizer (std-ubsan), which needs clang's sanitizer runtime; and in release
+#                 with asserts and the host's wider instruction sets, so the target files' #ifdef branches run,
+#                 x86-64-v4 with VPCLMULQDQ and VPOPCNTDQ among them for CRC-32's constant 512-bit fold and the bit
+#                 set's VPOPCNTDQ count, a SKIP line instead when the processor lacks them, "this processor lacks
+#                 <features>", which for that set tells the developer that CRC-32's 512-bit fold and the VPOPCNTDQ count
+#                 went untested as constant choices, and on x86-64 twice with COVE_STD_NO_RUNTIME_SIMD, so std's choices
+#                 with run-time selection off run too; and for AArch64 (debug, release with asserts, and with its CRC32
+#                 instructions) and RISC-V 64 (debug, release with asserts), other than the host's architecture, in
+#                 copies built with --target=<triple> and run under QEMU's user mode, a SKIP line for each run instead,
+#                 with the tool's first line, when the C compiler cannot build an empty program for the target or the
+#                 machine cannot run it; a passing run's line ends with how many tests it ran. The runs with wider
+#                 instruction sets, with COVE_STD_NO_RUNTIME_SIMD and for other architectures are std's target runs:
+#                 with STD_TARGETS=0, as `make test` sets it, they start only where ONLY is given, and the first and
+#                 last lines say they were left out.
 #   std/counts    once every check has ended, every std run that passed must have run as many tests as std debug, as
 #                 their lines say, a SKIP line instead when std debug did not pass or was not selected
 #   tests/simdutf/  std::text::simdutf's tests; cove test in debug and release, a SKIP line instead when cove reports
@@ -410,10 +411,11 @@ probe_cross_target() {
 # One run of std's behaviour tests in a copy of its own, $work/$1: std, std-ubsan or std-<triple>. $2 lists the
 # /proc/cpuinfo flags the run needs, a SKIP line naming those missing instead; the arguments after them are cove test's
 # options. The run passes when every test it runs passes, at least one, and it skips some exactly when it is plain
-# --release, which removes the asserts some tests need. A passing run's line ends with how many tests it ran, which
-# std/counts compares once every check has ended, from the lines of runs taken from the result cache too.
+# --release, which removes the asserts some tests need; any other run skips only the tests that mock, as every --release
+# build has no mocks (spec 7.9). A passing run's line ends with how many tests it ran, which std/counts compares once
+# every check has ended, from the lines of runs taken from the result cache too.
 check_std_run() {
-    local copy=$1 needs=$2 flag missing="" qemu=() limit=() release=0 ran
+    local copy=$1 needs=$2 flag missing="" qemu=() limit=() release=0 ran skipped mocked
     shift 2
 
     for flag in $needs; do
@@ -451,7 +453,9 @@ check_std_run() {
     if (cd "$work/$copy" && env "${qemu[@]}" "$COVE" test "$@" "${limit[@]}" -Werror "${STRICT_C[@]}") \
         </dev/null >"$work/stderr" 2>&1 &&
         [[ $(tail -n 1 "$work/stderr") =~ ^([0-9]+)\ passed,\ 0\ failed,\ ([0-9]+)\ skipped$ ]] &&
-        ran=$((BASH_REMATCH[1] + BASH_REMATCH[2])) && ((BASH_REMATCH[1] > 0 && (BASH_REMATCH[2] > 0) == release)); then
+        ran=$((BASH_REMATCH[1] + BASH_REMATCH[2])) && skipped=${BASH_REMATCH[2]} &&
+        mocked=$(grep -cx 'skipped: mocks are off under --release' "$work/stderr" || true) &&
+        ((BASH_REMATCH[1] > 0 && (release ? skipped > 0 : skipped == mocked))); then
         report_pass "$check" "ran $ran tests"
     else
         report_failure "$check"
