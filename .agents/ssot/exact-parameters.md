@@ -7,6 +7,7 @@
 Checked test conversions (2026-11-30, user decisions): `std::test`'s checks must not silently convert their arguments, so that comparing an `int` with a `uint8_t`, or a value that changes on conversion, cannot pass by accident; the rule moves from the C compiler's warning pragmas into Cove's own type checker, as a Cove error at the argument, for every case, and the pragmas are dropped. The accuracy series (2026-11-30) decides every open point: accurate information, missing information made available by restructuring, simple holistic code.
 
 - No slice conversion for an exact argument (2026-12-11, user decision): an array or a `Slice<T>` passed for an `[[exact]]` slice parameter is an error unless it has the parameter's type; the conversion of a string literal to `Str` stays, as `equal_text` relies on it (spec 7.13).
+- An `[[exact]]` `Str` parameter takes a string type's view, as it takes a literal (user decision, 2026-12-23, plan `str-argument-conversion`).
 - A constant of the parameter's own type passes (2026-12-17, user decision, "keep the `[[exact]]` own-type pass"): a constant whose value Cove does not evaluate passes when it has the parameter's own type, which converts to nothing whatever its value (rule 3), as `WORD` of `enum Sized { WORD = sizeof(int) }` for an `int` parameter; of another type it stays a cannot-tell error, since a type-only error would be wrong for an enum-typed constant whose value the parameter's type holds (`plans/implemented/enum-underlying-from-libclang.md`).
 
 ## Plan choices
