@@ -460,10 +460,11 @@ bool other_instance_pointers(const SemType *to, const SemType *from) {
  * Check converting `value`, after convert_to_item, to `target` as if by assignment, an error at `loc`: spec 8.4's and
  * 7.11's rules, spec 7.17's matrix rule (shape_rule), leaving a conversion a type parameter decides to each copy (spec
  * 8.4), a pointer to an instance of a generic struct only to one to that instance (spec 7.1), then C23 6.5.17.2's,
- * where a structure or union converts only to and from a compatible one, and for an argument (`argument`) at a
- * header's transparent union, also a value that converts to one of its members' types (spec 7.1); a type Cove cannot
- * tell gives the value's reason, and a `void` target is the C compiler's. True if it reported C23 6.5.17.2's error,
- * which spells an array as itself for a slice target, since an array to a slice does not decay.
+ * where a structure or union converts only to and from a compatible one, with a note naming `to_str()` for a C string
+ * and `as_str()` for a string type meeting `Str`, and for an argument (`argument`) at a header's transparent union,
+ * also a value that converts to one of its members' types (spec 7.1); a type Cove cannot tell gives the value's
+ * reason, and a `void` target is the C compiler's. True if it reported C23 6.5.17.2's error, which spells an array as
+ * itself for a slice target, since an array to a slice does not decay.
  */
 bool Checker::check_conversion(const SemType *target, const SemType *value, const Loc &loc, bool argument) {
     check_type_parameter_conversion(target, value, loc);
@@ -523,6 +524,17 @@ bool Checker::check_conversion(const SemType *target, const SemType *value, cons
                   "string literal converts to 'Str' by itself (spec 7.7)" + hint);
     }
 
+    // A string type's view converts by itself only as an argument; anywhere else `as_str()` writes it, where that
+    // calls its impl of `AsStr` rather than an inherent `as_str`, naming the impl's module out of scope (spec 3.5, 7.7).
+    const TraitFunctions *view = is_std_str(to) ? find_as_str_functions(functions_of(_impls, from)) : nullptr;
+
+    if (view != nullptr && lookup_impl_member(from, "as_str").function == view->find("as_str")) {
+        std::string hint =
+            impl_in_scope(*_module, *view->impl->module) ? "" : out_of_scope_hint("as_str", *view->impl->module);
+        note(loc, "'" + describe_type(from) + "' gives its 'Str' view with 'as_str()'; it becomes a 'Str' by itself "
+                  "only as an argument whose parameter is declared 'Str' (spec 7.7)" + hint);
+    }
+
     return true;
 }
 
@@ -576,9 +588,9 @@ void Checker::note_slice_type(const SemType *type, const SemType *element, const
  * reject_type_parameter (spec 3.4, 8.4); that it names arguments only with a `declaration` (spec 7.16), that none is a
  * type, their number, which a default of `declaration` may lower, unchecked with a named argument not finished or with
  * names and too few, the parameter each takes (place_arguments, spec 7.15, 7.16), and each one's conversion at its
- * parameter: a string literal becomes a `Str` (spec 7.7), then an [[exact]] parameter of `declaration` takes no
- * conversion (spec 7.13) and any other goes to check_conversion. A callee of unknown type, such as a function-like
- * macro, takes any.
+ * parameter: a string literal becomes a `Str` (spec 7.7), a value of a string type its view where the callee declares
+ * the parameter `Str` (view_as_str, spec 7.7), then an [[exact]] parameter of `declaration` takes no conversion (spec
+ * 7.13) and any other goes to check_conversion. A callee of unknown type, such as a function-like macro, takes any.
  */
 void Checker::check_call_arguments(Expr *call, const SemType *function, size_t skipped, const Decl *declaration) {
     const SemType *pointer = _types.decayed(function);
@@ -612,6 +624,8 @@ void Checker::check_call_arguments(Expr *call, const SemType *function, size_t s
 
     const std::vector<Expr *> &args = call->args;
     const std::vector<const SemType *> &params = pointer->base->params;
+    // The parameter types as the callee declares them, a type parameter left as itself, which no view converts to.
+    const SemType *declared = declaration != nullptr ? decl_type(declaration) : pointer->base;
     auto type_arg = std::ranges::find(args, ExprKind::TypeArg, &Expr::kind);
 
     if (type_arg != args.end()) {
@@ -660,6 +674,12 @@ void Checker::check_call_arguments(Expr *call, const SemType *function, size_t s
         // A fitted constant of an inferred call is checked as an [[exact]] argument is, with its own ending (8.3).
         auto fitting = _fitting_constants.extract(args[i]);
         bool exact = exact_parameter(declaration, at);
+
+        // A value of a string type becomes its view for a parameter declared `Str` (spec 7.7), [[exact]] or not, its
+        // member at the call's `(`, where no name is written (index accesses).
+        if (at < declared->params.size() && is_std_str(declared->params[at])) {
+            view_as_str(call->args[i], call->loc);
+        }
 
         if (exact || !fitting.empty()) {
             // An exact argument converts to `Str` only, never to a slice (spec 7.13).
@@ -2040,6 +2060,37 @@ void Checker::adopt_literal(Expr *expr, const Expr *literal, const SemType *targ
     }
 }
 
+/**
+ * Make `value`, checked, of a type with an impl of std::string's `AsStr` other than `Str`, the call `value.as_str()` of
+ * that impl's function, its `Member` at `place`, where no name is written, reporting at `value` an impl out of scope
+ * (spec 3.5, 7.7, 8.8). True if it made the view; any other value stays as it is.
+ */
+bool Checker::view_as_str(Expr *&value, const Loc &place) {
+    const SemType *own = _types.without_quals(value->sem);
+    const TraitFunctions *found = is_std_str(own) ? nullptr : find_as_str_functions(functions_of(_impls, own));
+
+    if (found == nullptr) {
+        return false;
+    }
+
+    // The view calls the impl's function, which must be in scope as a method's (spec 3.5).
+    if (!impl_in_scope(*_module, *found->impl->module)) {
+        error(value->loc, "'" + describe_type(own) + "' becomes a 'Str' here through its 'as_str()'" +
+                              out_of_scope_hint("as_str", *found->impl->module));
+    }
+
+    Expr *member = made_expr(ExprKind::Member, place);
+    member->op = ".";
+    member->lhs = value;
+    member->member = Ident{"as_str", place};
+    value = made_expr(ExprKind::Call, member->lhs->loc);
+    value->lhs = member;
+    value->method = found->find("as_str");  // which no inherent or other trait's `as_str` hides
+    check_expr(value);
+
+    return true;
+}
+
 bool Checker::convert_to_float_param(Expr *a, Expr *b, const Loc &loc) {
     if (is_float_param(a->sem)) {
         convert_value(b, _types.without_quals(a->sem), loc);
@@ -2093,11 +2144,15 @@ bool Checker::end_slice_wait(Expr *expr, const SemType *target) {
 }
 
 /**
- * A new node of `kind` at `loc` in the module's own AST: the `s.at(i)` a slice's `s[i]` is made into (spec 7.14), and
- * the `x.as_str()` a string operand of a comparison is (8.8).
+ * A new node of `kind` at `loc` in the module's own AST, marked `Expr::made`, such as the `s.at(i)` a slice's `s[i]` is
+ * made into (spec 7.14) and the `x.as_str()` a value of a string type becomes as a comparison's operand or an argument
+ * (view_as_str, spec 7.7, 8.8).
  */
 Expr *Checker::made_expr(ExprKind kind, const Loc &loc) {
-    return const_cast<Ast &>(_module->ast).make<Expr>(kind, loc);
+    Expr *made = const_cast<Ast &>(_module->ast).make<Expr>(kind, loc);
+    made->made = true;
+
+    return made;
 }
 
 /**

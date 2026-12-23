@@ -99,13 +99,16 @@ std::vector<std::pair<const Expr *, Edge>> operands(const Expr *e) {
     return operands;
 }
 
-/** The span of `e`: its own place, a member's name or a qualified name's last segment, and its operands' spans. */
+/**
+ * The span of `e`: its own place, a member's name or a qualified name's last segment, but for a node the checker made,
+ * and its operands' spans.
+ */
 Span span(const Expr *e) {
     bool named = e->kind == ExprKind::Name && !e->name.segments.empty();
     uint32_t own = e->kind == ExprKind::Member ? e->member.loc.offset
                    : named                     ? e->name.segments.back().loc.offset
                                                : e->loc.offset;
-    Span s{std::min(e->loc.offset, own), own};
+    Span s = e->made ? Span{NONE, 0} : Span{std::min(e->loc.offset, own), own};
 
     for (auto [operand, to] : operands(e)) {
         Span inner = span(operand);
@@ -130,7 +133,7 @@ bool used_in_place(const Expr *e, const Expr *operand, bool in_place) {
     return (changed && operand == e->lhs) || (in_place && through && (operand == e->lhs || e->kind == ExprKind::Comma));
 }
 
-/** Find the expression under `e`, outermost first, whose span is `want`, keeping the first found. */
+/** Find the written expression under `e`, outermost first, whose span is `want`, keeping the first found. */
 void find_selected(const Expr *e, Span want, Edge edge, bool in_place, Found &found) {
     Span s = span(e);
 
@@ -138,7 +141,7 @@ void find_selected(const Expr *e, Span want, Edge edge, bool in_place, Found &fo
         return;
     }
 
-    if (s == want) {
+    if (s == want && !e->made) {
         found = {e, edge, in_place};
 
         return;

@@ -915,6 +915,9 @@ struct Expr {
     /** Type checking: a macro call whose value C can take the address of, an lvalue receiver (spec 3.4 step 6). */
     bool addressable = false;
 
+    /** Type checking: a node the checker made (made_expr), written nowhere of its own, so its operands are its text. */
+    bool made = false;
+
     /**
      * Type checking: for a function-like macro's call, libclang's answer to its question (macro_call_type); for an
      * object-like macro asked about where it is used, the answer there (expansion_type, used_name_type).

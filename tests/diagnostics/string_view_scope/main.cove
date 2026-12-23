@@ -1,11 +1,19 @@
-// A comparison of string types views an operand through its impl of `AsStr`, which must be in scope as a method call's
-// is; out of scope it is an error, never the `as_str()` promoted from a composed `Str` (spec 3.5, 5.2, 8.8).
+// A view of a string type, a comparison's operand or an argument for a parameter declared `Str`, calls its impl of
+// `AsStr`, which must be in scope as a method call's is; out of scope it is an error, never the `as_str()` promoted
+// from a composed `Str` (spec 3.5, 5.2, 7.7, 8.8).
 import made;
 import std::string { Str };
+
+static int width(Str text) {
+    return (int)text.len;
+}
 
 int compared(Str got) {
     int n = made::name() == "abc";
     n += got < made::name();
+    n += width(made::name());
+    Str v = made::name();
+    n += width(v);
 
     return n;
 }

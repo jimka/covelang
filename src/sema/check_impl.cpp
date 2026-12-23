@@ -767,8 +767,7 @@ const SemType *Checker::bounded_operator_type(Expr *expr, const OperatorTrait &e
 /**
  * The struct a comparison with a struct operand calls (spec 8.8): `Str` when its struct operands are each of a type
  * with an impl of std::string's `AsStr`, `Str` included, and are not both of one type with an impl of its trait, each
- * operand of such a type but `Str` made the call `x.as_str()` of that impl's function, reported where the impl is out
- * of scope; else `type`, which operator_struct picked.
+ * operand of such a type but `Str` made its view (view_as_str); else `type`, which operator_struct picked.
  */
 const SemType *Checker::compared_struct(Expr *expr, const OperatorTrait &entry, const SemType *type) {
     auto own = [this](const Expr *e) { return _types.without_quals(e->sem); };
@@ -781,25 +780,10 @@ const SemType *Checker::compared_struct(Expr *expr, const OperatorTrait &entry, 
         return type;
     }
 
+    // Made at the operator, so no name of the operand shares the member's place (index accesses, spec 8.8).
     for (Expr **operand : {&expr->lhs, &expr->rhs}) {
-        const TraitFunctions *found = is_std_str(own(*operand)) ? nullptr : as_str(*operand);
-
-        // The view calls the impl's function, which must be in scope as a method's (spec 3.5).
-        if (found != nullptr && !impl_in_scope(*_module, *found->impl->module)) {
-            error(expr->loc, "'" + std::string(entry.op) + "' on '" + describe_type(own(*operand)) +
-                                 "' compares its 'as_str()'" + out_of_scope_hint("as_str", *found->impl->module));
-        }
-
-        if (found != nullptr) {
-            // Made at the operator, so no name of the operand shares the member's place (index accesses, spec 8.8).
-            Expr *member = made_expr(ExprKind::Member, expr->loc);
-            member->op = ".";
-            member->lhs = *operand;
-            member->member = Ident{"as_str", expr->loc};
-            *operand = made_expr(ExprKind::Call, member->lhs->loc);
-            (*operand)->lhs = member;
-            (*operand)->method = found->find("as_str");  // which no inherent or other trait's `as_str` hides
-            type = check_expr(*operand);
+        if (view_as_str(*operand, expr->loc)) {
+            type = (*operand)->sem;
         }
     }
 

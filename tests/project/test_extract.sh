@@ -13,7 +13,7 @@ cd ext
 printf '[project]\nname = "ext"\n' >cove.project
 cat >source/main.cove <<'COVE'
 import std::libc::io;
-import std::string { Str };
+import std::string { Str, String };
 
 struct Point {
     int x;
@@ -37,6 +37,10 @@ size_t width(Str s) {
     return s.len;
 }
 
+size_t both(Str a, Str b) {
+    return a.len + b.len;
+}
+
 T first<T>(T a, T b) {
     return a;
 }
@@ -49,6 +53,7 @@ int main() {
     Point p = { 2, 3 };
     int total = 0;
     char buf[16];
+    String name = {};
     for (int i = 0; i < 3; i++) {
         total += p.x * i;
         if (total > 4) {
@@ -60,6 +65,10 @@ int main() {
     p.grow(1);
     io::snprintf(buf, sizeof buf, "%d", total);
     [[inline]] int t = twice(2);
+    total += (int)width(name);
+    total += (int)both("a", name);
+    total += name == "n";
+    total += "m" == name;
     io::printf("%s %d\n", buf, p.area() + (int)width("ab") + first<int>(t, 0));
     return total > 0 && p.y > 1 ? 0 : (int)sizeof(p.x * 2);
 } // end main
@@ -86,15 +95,24 @@ prints "variable|$(at 'total += p.x')" extract 'p.x * i'
 prints "variable|$(at 'return w * h')" extract 'w * h'
 prints "variable|$(at 'io::printf')" extract 'p.area() + (int)width("ab")'
 prints "variable|$(at 'io::printf')" extract 'first<int>(t, 0)'
+# A call whose argument becomes its view (spec 7.7) is whole up to its `)`.
+prints "variable|$(at 'total += (int)width(name)')" extract 'width(name)'
 prints "variable|$(at 'return a;')" ask variable "$(($(at 'return a;') + 7))" "$(($(at 'return a;') + 8))"
 prints "$inlined" extract 'twice(2)'
 prints 'refuse|Select a whole expression of a statement.' extract 'p.area() + (int)width'
+# The view a string type becomes, as an argument or a comparison's operand, is written nowhere of its own.
+prints 'refuse|Select a whole expression of a statement.' extract '(name)'
+prints 'refuse|Select a whole expression of a statement.' extract '("a", name)'
+prints 'refuse|Select a whole expression of a statement.' extract 'name =='
+prints 'refuse|Select a whole expression of a statement.' extract '== name'
 prints 'refuse|This string literal becomes a Str only where it is written (spec 7.7).' extract '"ab"'
 prints 'refuse|The expression runs only in some cases, or after another part of its statement, so it cannot run first.' \
     extract 'p.y > 1'
 prints 'refuse|The expression runs on every iteration of its loop.' extract 'i < 3'
 prints 'refuse|The expression is changed or its address taken here; a variable would hold a copy.' \
     ask variable "$(at 'total += p.x')" "$(($(at 'total += p.x') + 5))"
+prints 'refuse|The expression is changed or its address taken here; a variable would hold a copy.' \
+    ask variable "$(at 'name);')" "$(($(at 'name);') + 4))"
 prints 'refuse|An array would become a pointer in a variable.' \
     ask variable "$(at 'buf, sizeof')" "$(($(at 'buf, sizeof') + 3))"
 prints 'refuse|The expression is not evaluated here (sizeof, alignof).' extract 'p.x * 2'
