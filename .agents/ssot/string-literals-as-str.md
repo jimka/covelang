@@ -14,6 +14,8 @@ A literal item fills a `Str` member or element whole (spec 7.7). The user's deci
 
 Not the user's; open to change (`plans/implemented/ast-structure.md`, 2026-12-02): a literal converts when its type is a `char` array, so `PRId64 "\n"` converts and a literal with a prefixed piece does not.
 
+From plan `str-literal-comparison` (2026-12-23), accepted by the user: a literal converts as the operand beside a `Str` of an operator trait's operator, since the impl's function takes `const Str *`, the target known as an argument's is; `got == "x"` costs what `got.equals("x")` does. `String == "x"` stays an error, the conversion error at the literal, since a literal converts only to `Str`.
+
 ## Known gaps
 
 - A string literal in parentheses as a whole static initializer of a `Str` prints as a compound literal, which C does not accept there.
