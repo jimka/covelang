@@ -425,11 +425,12 @@ bool other_instance_pointers(const SemType *to, const SemType *from) {
  * Check converting `value`, after convert_to_item, to `target` as if by assignment, an error at `loc`: spec 8.4's and
  * 7.11's rules, spec 7.17's matrix rule (shape_rule), leaving a conversion a type parameter decides to each copy (spec
  * 8.4), a pointer to an instance of a generic struct only to one to that instance (spec 7.1), then C23 6.5.17.2's,
- * where a structure or union converts only to and from a compatible one; a type Cove cannot tell gives the value's
- * reason, and a `void` target is the C compiler's. True if it reported C23 6.5.17.2's error, which spells an array as
- * itself for a slice target, since an array to a slice does not decay.
+ * where a structure or union converts only to and from a compatible one, and for an argument (`argument`) at a
+ * header's transparent union, also a value that converts to one of its members' types (spec 7.1); a type Cove cannot
+ * tell gives the value's reason, and a `void` target is the C compiler's. True if it reported C23 6.5.17.2's error,
+ * which spells an array as itself for a slice target, since an array to a slice does not decay.
  */
-bool Checker::check_conversion(const SemType *target, const SemType *value, const Loc &loc) {
+bool Checker::check_conversion(const SemType *target, const SemType *value, const Loc &loc, bool argument) {
     check_type_parameter_conversion(target, value, loc);
 
     const SemType *to = _types.without_quals(target);
@@ -437,11 +438,6 @@ bool Checker::check_conversion(const SemType *target, const SemType *value, cons
     bool param = to->kind == SemKind::Param || from->kind == SemKind::Param;  // spec 8.4's error, reported above
     bool unknown_element = value->kind == SemKind::Array && is_unknown(value->base);  // reported where declared
     ShapeRule rule = shape_rule(target, value);
-
-    // A type parameter behind a pointer decides the shape rules, so each copy judges them again (spec 8.4).
-    if (rule == ShapeRule::Undecided) {
-        _copy_facts[_function].needs.push_back(CopyNeed{.target = target, .loc = loc, .value = value});
-    }
 
     if (rule == ShapeRule::Matrix) {
         error(loc, "cannot convert '" + describe_type(value) + "' to '" + describe_type(target) + "': " +
@@ -451,7 +447,16 @@ bool Checker::check_conversion(const SemType *target, const SemType *value, cons
     }
 
     bool judged = (is_record(to) || is_record(from)) && !param && !is_void(to) && !unknown_element;
-    Compatibility compatibility = judged ? compatible(to, from) : Compatibility::Yes;
+    // An argument for a header's transparent union parameter may also have a member's type (spec 7.1).
+    bool transparent = argument && is_record(to) && to->tag->transparent;
+    bool undecided = rule == ShapeRule::Undecided;
+    Compatibility compatibility = judged ? judge_conversion(target, value, transparent, undecided) : Compatibility::Yes;
+
+    // A type parameter behind a pointer decides the shape rules, so each copy judges them again (spec 8.4).
+    if (undecided) {
+        _copy_facts[_function].needs.push_back(
+            CopyNeed{.target = target, .loc = loc, .value = value, .members = transparent});
+    }
 
     // `Pool<int> *` to `Pool<int, uint64_t> *`, which the C compiler only warns about (spec 8.2).
     if (other_instance_pointers(to, from)) {
@@ -468,8 +473,10 @@ bool Checker::check_conversion(const SemType *target, const SemType *value, cons
     }
 
     const SemType *spelled = slice_element(to) != nullptr ? value : _types.decayed(value);
-    error(loc, "cannot convert '" + describe_type(spelled) + "' to '" + describe_type(target) +
-                   "': a structure or union converts only to and from a compatible structure or union (C23 6.5.17.2)");
+    error(loc, "cannot convert '" + describe_type(spelled) + "' to '" + describe_type(target) + "': " +
+                   (transparent ? TRANSPARENT_UNION_RULE
+                                : "a structure or union converts only to and from a compatible structure or union "
+                                  "(C23 6.5.17.2)"));
 
     // std::string's `to_str()` views a `char *` or `const char *`; out of scope, the note names its module (spec 3.5).
     MemberLookup found = is_std_str(to) ? lookup_impl_member(_types.without_quals(value), "to_str") : MemberLookup{};
@@ -486,12 +493,12 @@ bool Checker::check_conversion(const SemType *target, const SemType *value, cons
 
 /**
  * Convert `value` to `target` (convert_to_item) and check the conversion (check_conversion), an error at `loc`, with a
- * note saying why the value is no slice where the target is one (spec 7.14).
+ * note saying why the value is no slice where the target is one (spec 7.14); `argument` for an argument of a call.
  */
-void Checker::convert_value(Expr *value, const SemType *target, const Loc &loc) {
+void Checker::convert_value(Expr *value, const SemType *target, const Loc &loc, bool argument) {
     convert_to_item(value, target);
 
-    if (check_conversion(target, value->sem, loc) && slice_element(target) != nullptr) {
+    if (check_conversion(target, value->sem, loc, argument) && slice_element(target) != nullptr) {
         note_slice_refusal(strip_parens(value), slice_element(target), loc);
     }
 }
@@ -628,7 +635,7 @@ void Checker::check_call_arguments(Expr *call, const SemType *function, size_t s
                                             exact ? "its [[exact]] parameter" : "its parameter", "argument",
                                             exact ? "" : fitting.mapped()});
         } else {
-            convert_value(args[i], params[at], args[i]->loc);
+            convert_value(args[i], params[at], args[i]->loc, true);
         }
     }
 }
@@ -2792,6 +2799,44 @@ Compatibility Checker::union_member(const SemType *to, const SemType *from) {
             // `_Atomic` stays: clang compares the member's type with the operand's value, never atomic (C23 6.3.2.1).
             const SemType *member = _types.with_quals(_types.without_quals(field.type), field.type->quals & QUAL_ATOMIC);
             found = std::max(found, same_c_type(member, from));
+        }
+    }
+
+    return found;
+}
+
+/**
+ * How `value` converts to `target` as if by assignment by the rules Cove judges, reporting nothing: No where it breaks
+ * spec 7.17's or 7.11's shape rule (shape_rule), by `compatible` where either is a structure or union, else Yes, the
+ * rest being the C compiler's, unless Cove cannot tell `value`. With `members`, for an argument at a header's
+ * transparent union `target`, also by the best of its own members' types (spec 7.1). Sets `undecided` where a type
+ * parameter behind a pointer decides a shape rule, which each copy judges again (spec 8.4).
+ */
+Compatibility Checker::judge_conversion(const SemType *target, const SemType *value, bool members, bool &undecided) {
+    const SemType *to = _types.without_quals(target);
+    const SemType *from = _types.without_quals(_types.decayed(value));
+    ShapeRule rule = shape_rule(target, value);
+    bool untold = is_unknown(from) && from->spelling.empty();  // a spelled C type, as _Float16, is the C compiler's
+    undecided = undecided || rule == ShapeRule::Undecided;
+    Compatibility found = rule == ShapeRule::Matrix || rule == ShapeRule::Vector ? Compatibility::No
+                          : is_record(to) || is_record(from)                     ? compatible(to, from)
+                          : untold                                               ? Compatibility::Unknown
+                                                                                 : Compatibility::Yes;
+
+    if (!members) {
+        return found;
+    }
+
+    const std::vector<Field> *fields = fields_of(*to->tag);
+
+    if (fields == nullptr) {
+        return std::max(found, Compatibility::Unknown);
+    }
+
+    // A member flattened from an anonymous one is none of the union's own members, which clang compares.
+    for (const Field &field : *fields) {
+        if (field.anonymous == nullptr) {
+            found = std::max(found, judge_conversion(field.type, value, false, undecided));
         }
     }
 

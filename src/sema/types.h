@@ -100,6 +100,7 @@ struct TagInfo {
     std::vector<const SemType *> type_args;  // an instance of a generic struct: its arguments; `sym` is the generic's
     CPlace c_place;                    // where a header defines a C tag, else declares it; empty otherwise
     bool c_declared_only = false;      // a C tag a module's C file declares but does not define (spec 2.4)
+    bool transparent = false;          // a C union whose definition clang keeps `transparent_union` on (spec 7.1)
     std::vector<CPlace> c_definitions; // for such a tag: each definition of its kind and name the program reads
     std::string c_spelling;            // how C spells a tag it cannot name by a tag: `main__Pair`, or
                                        // `struct main__NodePtr` for one a pointer typedef names; a record clang

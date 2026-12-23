@@ -1,0 +1,44 @@
+import c "tu.h";
+import std::io;
+
+/** The address `t` holds, through a Cove function's parameter of the header's type. */
+const void *own(Target t) {
+    return t.ints;
+}
+
+/** Print `name`, then `yes` if `got` is `want`, else `no`. */
+void show(const char *name, const void *got, const void *want) {
+    io::printf("%s %s\n", name, got == want ? "yes" : "no");
+}
+
+int main() {
+    int i = 7;
+    long l = 8;
+    unsigned u = 9;
+    struct Wrap w = { &i };
+    Target t = { &i };
+    const void *v = &i;
+    Reader *through = target_address;
+
+    show("c member", target_address(&i), &i);
+    show("c const added", target_address(&l), &l);
+    show("c struct member", target_address(w), &i);
+    show("c union", target_address(t), &i);
+    show("c nullptr", target_address(nullptr), nullptr);
+    show("c void pointer", target_address(v), &i);
+    show("cove member", own(&i), &i);
+    show("cove const added", own(&l), &l);
+    show("cove struct member", own(w), &i);
+    show("cove union", own(t), &i);
+    show("cove nullptr", own(nullptr), nullptr);
+    show("cove void pointer", own(v), &i);
+    show("pointer member", through(&i), &i);
+    show("pointer const added", through(&l), &l);
+    show("pointer struct member", through(w), &i);
+    show("pointer union", through(t), &i);
+    show("pointer nullptr", through(nullptr), nullptr);
+    show("pointer void pointer", through(v), &i);
+    show("spelled", spelled_address(&u), &u);
+
+    return 0;
+}

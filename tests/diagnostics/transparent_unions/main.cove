@@ -1,0 +1,38 @@
+import c "tu.h";
+
+/** The address `t` holds. */
+const void *own(Target t) {
+    return t.ints;
+}
+
+/** A target made from `p` by `return`, which is no argument. */
+Target made(int *p) {
+    return p;
+}
+
+/** The address `p` holds, through the header's transparent union, which a matrix argument cannot take (spec 7.17). */
+const void *generic_address<T>(T *p) {
+    return target_address(p);
+}
+
+/** Arguments no member of the unions takes by spec 7.17's or 7.11's rule, directly or in a copy. */
+void shapes(float<4,4> *m, float<4> *v) {
+    (void)target_address(m);
+    (void)generic_address(m);
+    (void)wide_address(v);
+}
+
+int main() {
+    int i = 7;
+    struct Other o = { &i };
+    Reader *through = target_address;
+    (void)target_address(o);
+    (void)own(o);
+    (void)through(o);
+    Target t = &i;
+    t = &i;
+    (void)made(&i);
+    (void)plain_address(&i);
+
+    return 0;
+}

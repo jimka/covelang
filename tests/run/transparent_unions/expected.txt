@@ -1,0 +1,19 @@
+c member yes
+c const added yes
+c struct member yes
+c union yes
+c nullptr yes
+c void pointer yes
+cove member yes
+cove const added yes
+cove struct member yes
+cove union yes
+cove nullptr yes
+cove void pointer yes
+pointer member yes
+pointer const added yes
+pointer struct member yes
+pointer union yes
+pointer nullptr yes
+pointer void pointer yes
+spelled yes

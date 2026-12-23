@@ -23,10 +23,7 @@ internal declaration, and exits 1 when there is one. Each `--cflag FLAG` goes to
 names, as `-D_GNU_SOURCE` does for std::posix's. --doc-dump prints the doc text of each function there, under a
 heading, for `prose_check.py --before`. --examples writes a Cove project into DIR that imports each `Example:` block of
 lib/'s doc comments as a module of its own, which `make test` builds. These three read the files of the host's index,
-and name on stderr each target file of another architecture that they do not read. With `--cflag`, the index of every
-module comes from a check without the flags, and that of the modules named, or of every module when none is, and of
-what they import, from a check with them; so a module the flags break, which no named module imports, does not stop
-the run, and every module's internal names are known.
+and name on stderr each target file of another architecture that they do not read.
 """
 
 import functools
@@ -208,8 +205,8 @@ def run_check(cove: str, cwd: str, *args: str) -> str:
 
 def read_indexes(cove: str, modules: dict[str, tuple[str, list[str]]], flags: list[str]) -> dict[str, FileData]:
     """
-    Read the index of a program that imports each of `modules`, then that of each of their base files it lacks, checked
-    alone, each check given `flags`, its `--cflag` options.
+    Read the index of a program that imports every module, then that of each base file it lacks, checked alone, each
+    check given `flags`, its `--cflag` options.
 
     Returns:
         What the index says of each file, from the first index that holds the file.
@@ -1564,13 +1561,7 @@ def main(argv: list[str]) -> int:
         if unknown := [name for name in named if not any(f"{m}::".startswith(f"{name}::") for m in modules)]:
             raise GenError(f"no module {unknown[0]} in lib/, nor under it")
 
-        files = read_indexes(cove, modules, [])
-
-        if flags:  # the flags' data wins for the files of the modules named and of those they import
-            read = {m: v for m, v in modules.items() if not named or any(f"{m}::".startswith(f"{n}::") for n in named)}
-            files |= read_indexes(cove, read, flags)
-
-        reference = Reference(files, modules)
+        reference = Reference(read_indexes(cove, modules, flags), modules)
     except GenError as error:
         print(f"gen_api.py: {error}", file=sys.stderr)
 

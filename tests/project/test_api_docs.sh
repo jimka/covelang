@@ -472,29 +472,6 @@ lib/std/geo.cove:$line: twice: names \`geo::hidden\`$internal
 lib/std/geo.cove:$line: twice: names \`_internal()\`$internal
 lib/std/geo.cove:$((line + 1)): twice: names \`_Grid::size\`$internal" ] || { printf 'got:\n%s\n' "$out" >&2; false; }
 
-# Under --cflag, a module the flags break, which no named module imports, does not stop --doc-format, and every
-# module's internal names are still known: bind.cove, which imports no module of lib/, names geo's `_internal`. The
-# named modules' own data comes from the run with the flags: `flagged`, which only -DBREAK declares, has an optional
-# doc statement without its See: reference, which only that run reports.
-cp "$root/lib/std/bind.cove" bind.cove
-cp "$root/lib/dt.h" dt.h
-printf '#ifdef BREAK\nint broken = no_such_name;\n#endif\n' >"$root/lib/std/broken.cove"
-printf '#ifdef BREAK\nint flagged(void);\n#endif\n' >>"$root/lib/dt.h"
-sed -i 's|^ \* The C names of dt\.h, documented\.$| * The C names of dt.h, documented, not `_internal`.|' "$root/lib/std/bind.cove"
-printf '\n/**\n * Flags.\n *\n * Returns:\n * - `int`: one.\n *\n * Cost:\n * O(1).\n */\n[[doc(flagged), optional]];\n' \
-    >>"$root/lib/std/bind.cove"
-flagged=$(grep -n '^\[\[doc(flagged)' "$root/lib/std/bind.cove" | cut -d: -f1)
-fails 'no_such_name' "${gen[@]}" --doc-format --cflag -DBREAK "$COVE"
-out=$("${gen[@]}" --doc-format --cflag -DBREAK "$COVE" std::bind) && false
-plain=$("${gen[@]}" --doc-format "$COVE" std::bind) && false
-rm "$root/lib/std/broken.cove"
-cp bind.cove "$root/lib/std/bind.cove"
-cp dt.h "$root/lib/dt.h"
-[ "$out" = "lib/std/bind.cove:$flagged: flagged: the doc comment does not end with a See: reference
-lib/std/bind.cove:2: std::bind: names \`_internal\`$internal" ] ||
-    { printf 'got:\n%s\n' "$out" >&2; false; }
-[ "$plain" = "lib/std/bind.cove:2: std::bind: names \`_internal\`$internal" ] || { printf 'got:\n%s\n' "$plain" >&2; false; }
-
 # --check names each page that is stale, missing or not one the generator writes, and how to write them.
 sed -i 's/A point on the grid/A point on the plane/' "$root/lib/std/geo.cove"
 touch "$root/docs/api/std/extra.md"
