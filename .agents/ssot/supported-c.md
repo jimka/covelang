@@ -44,7 +44,7 @@ Not the user's; open to change (`plans/implemented/supported-c.md`, 2026-12-03):
 - `_Atomic`, `_Complex` and `_BitInt` are entries of `UNSUPPORTED_WORDS` with a message of their own, "is C's spelling", since `_Complex` and `_BitInt` are not C11's.
 - `builtin_spelling` and `qualifiers_text` take a `Spelling`, with no default: Cove's for messages, hover and mangled names, C's for the generated C.
 - Both C forms of `atomic` stay: the qualifier `atomic int *p` and the specifier `atomic(int *) p`.
-- A module, function or variable cannot be named `atomic`, as a keyword names nothing, so std's atomics need another name, such as `Atomic<T>`.
+- A module, function or variable cannot be named `atomic`, as a keyword names nothing, so std's atomics need another name, such as `Atomic<T>`. Plan `std-thread` gave them functions instead, `thread::load` to `thread::fence` ([std-thread.md](std-thread.md)).
 
 ## Known gaps
 

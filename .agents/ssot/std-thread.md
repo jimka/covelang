@@ -1,0 +1,26 @@
+# Threads
+
+`std::thread`: a facade over `pthread.h` and `stdatomic.h`; `spawn` of a `T: Task`; `Mutex` and `Condition` initialized in place; setup failures carry the returned error number; misuse asserted in debug builds; `Condition::wait_for` on `CLOCK_MONOTONIC`, no timed lock; atomics as `load` to `fence` over the `atomic` types with an `Order`, each operation using its part of it; the raw names in `std::thread::raw`; the thread tests under ThreadSanitizer (`std-tsan`).
+
+## Decisions
+
+The roadmap's `std::thread` row: threads, mutexes, condition variables and atomics, built in Cove as a facade (ROADMAP.md, tier 2). The roadmap's principles hold: performance first, with every function's cost stated and parity with common C, C++, Rust and Zig implementations measured by `make bench-compare`; explicit allocation; one error convention, values then an `Error` ([Errors](errors.md)); a binding's raw C names reachable through a module that only imports the header. POSIX and 64-bit targets only ([Target files](target-files.md)). Explicit memory orders belong to std's atomics, not to an ordering qualifier (user decision, 2026-12-18, [Supported C](supported-c.md)).
+
+The plan's report questions were answered with its recommendations (user decision, 2026-12-23): pthreads, not C11's `threads.h`, as ThreadSanitizer follows pthreads and not `threads.h`, pthreads report the cause of a failure, and a pthreads condition can wait on the monotonic clock; a failure is errno's `(Error){ result, error::ERRNO }` built from the returned code; `make test` runs std's thread tests once more under ThreadSanitizer ([Tests](tests.md)); the raw C names stay in `std::thread::raw`, with no doc text per name. The plan's two open points were decided as it stood and accepted by the user (2026-12-23): `Condition::wait_for` stays, and the `std-tsan` probe may SKIP with TSan's message where TSan cannot run; CI lowers `vm.mmap_rnd_bits` to 28 so that TSan can run there (user decision, 2026-12-23).
+
+## Plan choices
+
+Plan choices of `plans/implemented/std-thread.md` (2026-12-23), not the user's and open to change:
+
+- `std::thread` follows `std::os`: a struct per kernel object with a private field, small methods that are their C call and a test of its result, and `export { Error };`. `std::thread::raw` holds only `import c` and `export c` lines for `pthread.h` and `stdatomic.h`; the `pthread_` types keep their doc text in `std::posix::signal`.
+- `spawn<T: Task>(T *task)` passes `pthread_create` `_run_task<T>`, a generic copy per task type that calls `run()`, so a spawn allocates nothing and calls no function through a pointer of another type; `Task::run()` is `void`, and a task leaves its results in its own fields.
+- `Mutex::init`, `Condition::init` and `spawn` return an `Error`; `lock`, `try_lock`, `unlock`, `destroy`, `wait`, `wait_for`, `signal`, `broadcast`, `join` and `detach` return none and check their C result with `assert` in debug builds, as Rust's `std` does with `debug_assert_eq!`.
+- `Mutex` and `Condition` are initialized in place by `init` and ended by `destroy`; their zero value is not ready, and nothing returns one by value after `init`, as POSIX leaves a copy undefined.
+- `Condition::init` puts the condition on `CLOCK_MONOTONIC` with `pthread_condattr_setclock`; `wait_for(mutex, timeout)` takes a timeout, not a deadline, and clamps `now + timeout` to `[now, INT64_MAX]` nanoseconds, so 0 or less returns at once and no timeout makes an invalid deadline; a mutex has no timed lock, since `pthread_mutex_clocklock` needs `_GNU_SOURCE` on glibc 2.39.
+- No `Atomic<T>` type: eleven `inline` generic functions over `atomic T *`, `load`, `store`, `exchange`, `compare_exchange`, `compare_exchange_weak`, `fetch_add` (bound `ops::Add`), `fetch_sub` (bound `ops::Sub`), `fetch_and`, `fetch_or`, `fetch_xor` and `fence`, each calling the `_explicit` function of `stdatomic.h`.
+- The order is required, and every operation takes all five: a load and a compare-exchange's failure use its acquire part (`RELEASE` reads as `RELAXED`, `ACQ_REL` as `ACQUIRE`), a store its release part (`ACQUIRE` as `RELAXED`, `ACQ_REL` as `RELEASE`), the rest the whole order; a compare-exchange takes one order, as C++'s one-order `compare_exchange_strong`. A constant order folds away once inlined.
+- The benchmark compares a lock, add and unlock in one thread, four threads sharing one lock, and a spawn and join; the atomics get a machine-code check instead of a work, as every contender compiles them to the same instruction ([Benchmarks](benchmarks.md)).
+
+## Known gaps
+
+`fetch_and`, `fetch_or` and `fetch_xor` have no bound, since no trait covers exactly the integer types: a `float` or pointer argument there is the C compiler's error inside std's body, as for other generic copies that C rejects. A plain `int *` passed where `atomic T *` is wanted is the C compiler's incompatible-pointer warning, an error under `-Werror`. An atomic object of a type that is not lock-free needs libatomic, which Cove does not link. Whether CI's Docker build can run ThreadSanitizer's programs was not checked: where its system-call filter forbids `personality(ADDR_NO_RANDOMIZE)`, which TSan uses to turn address-space randomization off, `std-tsan debug` prints a `SKIP` line there with TSan's message.
