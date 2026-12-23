@@ -388,6 +388,10 @@ bool callable_on_bound(const Symbol &trait) {
     return row == nullptr || row->trait == "Ord";
 }
 
+const Decl *bound_function(const NamePath &bound, const std::string &name) {
+    return bound.sym != nullptr ? find_trait_function(*bound.sym->trait_def, name) : nullptr;
+}
+
 /**
  * Spec 8.8: `Float` unqualified `float`, `double` and a type parameter bounded by it; `Eq` arithmetic types and
  * pointers, `Ord` also but no function pointers or complex types, the others arithmetic types but enums, and
@@ -487,13 +491,6 @@ bool impl_applies(const ImplTable &table, TypeTable &types, const ImplInfo &impl
     }
 
     return true;
-}
-
-std::vector<Symbol *> applicable_functions(const ImplTable &table, TypeTable &types, const SemType *type) {
-    std::vector<Symbol *> all = functions_of(table, type).every_function();
-    std::erase_if(all, [&](const Symbol *function) { return !impl_applies(table, types, *function->impl, type); });
-
-    return all;
 }
 
 const TraitFunctions *find_operator_functions(const TypeFunctions &functions, std::string_view trait) {

@@ -140,7 +140,8 @@ public:
      * unused import; with them the `alias`, `binding`, `callable`, `cdecl`, `cname`, `cprivate`, `designates`, `doc`,
      * `export`, `exported`, `exportstmt`, `impl`, `import`, `importentry`, `importstmt`, `item`, `list`, `macrocall`,
      * `module`, `qualifier`, `span`, `type`, `tag`, `test` and `value` lines (docs/build/editor-index.md, The editor
-     * index). Then the `member` lines of each type a `dot` line numbered, in the order completion offers them.
+     * index). Then the `member` lines of each type a `dot` line numbered, each type's followed by its `shadowed` lines,
+     * in the order completion offers them.
      */
     void members(const std::vector<UnusedImport> &unused) {
         for (const ImplInfo &impl : _program.impls.all) {
@@ -577,31 +578,50 @@ private:
     }
 
     /**
+     * A struct that a level's type composes, at one depth (spec 5.2): its type, its path, the names of the composed
+     * fields that reach it, as `a.c`, and the structs on that path, the level's type first.
+     */
+    struct Composed {
+        const SemType *type;
+        std::string path;
+        std::vector<const SemType *> on;
+    };
+
+    /**
      * Write the `member` lines of type `number`, `type`, as completion offers them after `.` (spec 3.4, 4.1, 5.2): at
      * each pointer level, outermost first, its members, then one depth at a time those of the structs its composed
-     * fields hold, each struct once; each level and depth one rank more, and within one, by name.
+     * fields hold, by each path, but not a struct already on it, as the checker's `next_depth` walks them; each level
+     * and depth one rank more, and within one, by name; each `member` line ending in whether `x.name` can call it, then
+     * its path; then the type's `shadowed` lines (shadowed_lines).
      */
     void receiver_members(size_t number, const SemType *type) {
         uint32_t rank = 0;
+        std::set<std::string> shadowed;
 
         for (const SemType *level = type; level != nullptr; level = pointee(level)) {
-            std::vector<const SemType *> depth{level};
-            std::set<const SemType *> seen{level};
+            std::vector<Composed> depth{{level, "", {level}}};
 
             for (; !depth.empty(); rank++) {
                 std::set<std::string> lines;  // this rank's, sorted by name
-                std::vector<const SemType *> next;
+                std::vector<Composed> next;
 
-                for (const SemType *each : depth) {
-                    own_members(each, [&](const std::string &name, const char *kind, const std::string &at,
-                                          const SemType *member_type, bool scoped, const std::string &owner) {
+                for (const Composed &each : depth) {
+                    own_members(each.type, [&](const std::string &name, const char *kind, const std::string &at,
+                                               const SemType *member_type, const Symbol *function, bool applies,
+                                               const std::string &owner) {
                         lines.insert("member\t" + std::to_string(number) + '\t' + name + '\t' + kind + '\t' + at +
                                      '\t' + described(member_type) + '\t' + std::to_string(rank) + '\t' +
-                                     (scoped ? "1" : "0") + '\t' + owner + '\n');
+                                     (function != nullptr ? "1" : "0") + '\t' + owner + (applies ? "\t1\t" : "\t0\t") +
+                                     each.path + '\n');
                         const SemType *held = _program.types.without_quals(member_type);
 
-                        if (std::string_view(kind) == "composed" && seen.insert(held).second) {
-                            next.push_back(held);
+                        if (function != nullptr) {
+                            shadowed_lines(number, each, *function, shadowed);
+                        }
+
+                        if (std::string_view(kind) == "composed" && std::ranges::find(each.on, held) == each.on.end()) {
+                            next.push_back({held, each.path.empty() ? name : each.path + '.' + name, each.on});
+                            next.back().on.push_back(held);
                         }
                     });
                 }
@@ -610,6 +630,8 @@ private:
                 depth = std::move(next);
             }
         }
+
+        std::ranges::for_each(shadowed, [this](const std::string &line) { _out << line; });
     }
 
     /** What a pointer points to, without its qualifiers; null for another type. */
@@ -618,17 +640,17 @@ private:
     }
 
     /**
-     * A member's name, kind, place as a target, type, whether the impl-scope rule decides it (spec 3.5), and for a C
-     * member its struct's or union's name (owner_of).
+     * A member's name, kind, place as a target, type, its impl function for a method of an impl, whose scope rule
+     * decides whether a file can call it (spec 3.5), else null, whether `x.name` can call it, and for a C member its
+     * struct's or union's name (owner_of).
      */
-    using MemberSink = std::function<void(const std::string &, const char *, const std::string &, const SemType *, bool,
-                                          const std::string &)>;
+    using MemberSink = std::function<void(const std::string &, const char *, const std::string &, const SemType *,
+                                          const Symbol *, bool, const std::string &)>;
 
     /**
      * Give `sink` the members of `type` itself: the fields of a struct, union or instance; the methods of its impls
-     * that apply to it (applicable_functions), a generic's and a C tag declaration's included, with the instance's
-     * types; for a type parameter, the methods its bounds declare, with the parameter for `Self` and each bound's
-     * arguments for its trait's parameters (spec 8.7).
+     * (functions_of), a generic's and a C tag declaration's included, with the instance's types, callable where the
+     * impl applies to it (impl_applies); for a type parameter, its bounds' functions (bound_methods).
      */
     void own_members(const SemType *type, const MemberSink &sink) {
         TagInfo *tag = type->kind == SemKind::Tag && type->tag->kind != TagKind::Enum ? type->tag : nullptr;
@@ -638,13 +660,14 @@ private:
 
         for (size_t i = 0; fields != nullptr && i < fields->size(); i++) {
             const Field &field = (*fields)[i];
-            sink(field.name, field.is_composed ? "composed" : "property", field_target(field), field.type, false,
-                 owner_of(field));
+            sink(field.name, field.is_composed ? "composed" : "property", field_target(field), field.type, nullptr,
+                 true, owner_of(field));
         }
 
-        for (const Symbol *function : applicable_functions(_program.impls, _program.types, type)) {
+        for (const Symbol *function : functions_of(_program.impls, type).every_function()) {
             if (function->decl->has_self) {
-                sink(function->name, "method", target_of(function->loc), function_type(type, *function), true, "");
+                sink(function->name, "method", target_of(function->loc), function_type(type, *function), function,
+                     impl_applies(_program.impls, _program.types, *function->impl, type), "");
             }
         }
 
@@ -654,23 +677,40 @@ private:
     }
 
     /**
-     * Give `sink` the methods of type parameter `type`'s bounds that a body may call, `type` for `Self` and the bound's
-     * arguments for the trait's parameters (spec 8.7).
+     * Give `sink` the functions of type parameter `type`'s bounds that `x.name` looks up (bound_function, spec 8.7),
+     * `type` for `Self` and the bound's arguments for the trait's parameters, each saying whether a body may call it: a
+     * method of a trait other than an operator trait, or `Ord`'s (callable_on_bound), not a static function.
      */
     void bound_methods(const SemType *type, const MemberSink &sink) {
         for (const NamePath &bound : type->param->bounds) {
-            const TraitDecl *trait =
-                bound.sym != nullptr && callable_on_bound(*bound.sym) ? bound.sym->trait_def : nullptr;
+            const TraitDecl *trait = bound.sym != nullptr ? bound.sym->trait_def : nullptr;
             Substitution self =
                 trait != nullptr ? bind_trait_params(*trait, type, bound.type_arg_types) : Substitution{};
 
             for (const DeclGroup *group : trait != nullptr ? trait->items : std::vector<DeclGroup *>{}) {
                 for (const Decl *decl : group->decls) {
-                    if (decl->has_self) {
-                        sink(decl->name.name, "method", target_of(decl->name.loc),
-                             _program.types.substitute(decl->sem, self), false, "");
+                    if (bound_function(bound, decl->name.name) == decl) {
+                        sink(decl->name.name, decl->has_self ? "method" : "function", target_of(decl->name.loc),
+                             _program.types.substitute(decl->sem, self), nullptr,
+                             decl->has_self && callable_on_bound(*bound.sym), "");
                     }
                 }
+            }
+        }
+    }
+
+    /**
+     * Keep in `lines` a `shadowed` line for each module whose call `x.name()` on a value of the struct `at` holds, by
+     * its path in type `number`, does not reach its impl method `function`, which the module can call (spec 3.4, 3.5):
+     * where reach finds it shadowed, by an inherent method in the module's scope or by a field or swizzle of the name.
+     */
+    void shadowed_lines(size_t number, const Composed &at, const Symbol &function, std::set<std::string> &lines) {
+        const TypeFunctions &functions = functions_of(_program.impls, at.type);
+
+        for (const auto &module : _program.modules) {
+            if (reach(at.type, functions, function, *module) == Reach::Shadowed) {
+                lines.insert("shadowed\t" + module->file->path + '\t' + std::to_string(number) + '\t' + at.path +
+                             '\t' + target_of(function.loc) + '\n');
             }
         }
     }
@@ -1083,11 +1123,41 @@ private:
     }
 
     /**
+     * What the call `x.name()` or `T::name()` that a module writes does with one of a type's impl functions (spec 3.4,
+     * 3.5): OutOfScope, the module cannot call the function's impl; Reached, the call reaches it; Ambiguous, the call
+     * is ambiguous, the function among its candidates; Shadowed, the call reaches another function of the name and
+     * kind, or, for a method, the field or swizzle of the name, which comes first.
+     */
+    enum class Reach : uint8_t { OutOfScope, Reached, Ambiguous, Shadowed };
+
+    /**
+     * What the call of `function`'s name and kind on `type`, whose impl functions are `functions`, that `module` writes
+     * does with `function` (Reach): `lookup_impl_function`, which the checker's `x.m()` and `T::f` ask, and for a
+     * method `reads_field`.
+     */
+    static Reach reach(const SemType *type, const TypeFunctions &functions, const Symbol &function,
+                       const Module &module) {
+        if (!impl_in_scope(module, *function.impl->module)) {
+            return Reach::OutOfScope;
+        }
+
+        bool method = function.decl->has_self;
+        ImplLookup found = lookup_impl_function(functions, function.name, module,
+                                                method ? ImplFunctionKind::Method : ImplFunctionKind::Static);
+
+        if ((method && reads_field(type, function.name)) ||
+            (found.outcome == ImplLookup::Outcome::Found && found.function != &function)) {
+            return Reach::Shadowed;
+        }
+
+        return found.outcome == ImplLookup::Outcome::Ambiguous ? Reach::Ambiguous : Reach::Reached;
+    }
+
+    /**
      * Keep an `unreached` line for each module that can call `function`, a function of `type`'s impls (spec 3.5), where
      * the call through `to`, a module's own typedef of `type` (_own_typedefs), whose hover reads these lines, does not
-     * reach it (spec 3.4): for a method named like a field, which comes first (reads_field), as a vector's trait
-     * method named like a swizzle, every such module; else each whose `lookup_impl_function`, which the checker's
-     * `x.m()` and `T::f` ask, gives another function of the name and kind, or none for an ambiguous one.
+     * reach it (spec 3.4): where reach finds it shadowed, by another function of the name and kind or by a field or
+     * swizzle, or the call ambiguous.
      */
     void unreached_lines(const SemType *type, const TypeFunctions &functions, const Symbol &function,
                          const std::string &to) {
@@ -1095,15 +1165,10 @@ private:
             return;
         }
 
-        bool method = function.decl->has_self;
-        bool field = method && reads_field(type, function.name);
-        ImplFunctionKind kind = method ? ImplFunctionKind::Method : ImplFunctionKind::Static;
-
         for (const auto &module : _program.modules) {
-            bool callable = impl_in_scope(*module, *function.impl->module);
+            Reach reached = reach(type, functions, function, *module);
 
-            if (callable &&
-                (field || lookup_impl_function(functions, function.name, *module, kind).function != &function)) {
+            if (reached == Reach::Ambiguous || reached == Reach::Shadowed) {
                 _sorted.push_back("unreached\t" + module->file->path + '\t' + target_of(function.loc) + '\t' + to +
                                   '\n');
             }
@@ -1122,21 +1187,30 @@ private:
         return _program.types.substitute(function.decl->sem, substitution);
     }
 
-    /** A `static` line at `to`, the place of a name written before `::`, for impl function `function` typed `type`. */
-    static std::string static_line(const std::string &to, const Symbol &function, const SemType *type) {
+    /**
+     * A `static` line at `to`, the place of a name written before `::`, for impl function `function` typed `type`,
+     * ending in whether its impl applies.
+     */
+    static std::string static_line(const std::string &to, const Symbol &function, const SemType *type, bool applies) {
         return "static\t" + to + '\t' + function.name + '\t' + target_of(function.loc) + '\t' + described(type) +
-               '\n';
+               (applies ? "\t1\n" : "\t0\n");
     }
 
     /**
-     * Keep a `static` line at `to`, the place of a segment before `::`, for each static function of `type`, the type
-     * that segment names (Qualifier::type), whose impl applies to it (applicable_functions): what `T::f` can call and
-     * completion offers after it.
+     * Keep a `static` line at `to`, the place of a segment before `::`, in the module being written, for `type`, the
+     * type that segment names (Qualifier::type): for each static function name, the function `T::f` reaches from that
+     * module, or each candidate where the call is ambiguous there (reach), each line ending in whether its impl applies
+     * (impl_applies): what completion offers after `T::`.
      */
     void statics_at(const std::string &to, const SemType *type) {
-        for (const Symbol *function : applicable_functions(_program.impls, _program.types, type)) {
-            if (!function->decl->has_self) {
-                _sorted.push_back(static_line(to, *function, function_type(type, *function)));
+        const TypeFunctions &functions = functions_of(_program.impls, type);
+
+        for (const Symbol *function : functions.every_function()) {
+            Reach reached = function->decl->has_self ? Reach::OutOfScope : reach(type, functions, *function, *_module);
+
+            if (reached == Reach::Reached || reached == Reach::Ambiguous) {
+                bool applies = impl_applies(_program.impls, _program.types, *function->impl, type);
+                _sorted.push_back(static_line(to, *function, function_type(type, *function), applies));
             }
         }
     }

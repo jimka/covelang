@@ -604,25 +604,25 @@ R8 C3 test main_test::r8_c3
 R8 C4 test main_test::r8_c4
 R8 C5 test main_test::r8_c5
 R8 C6 test main_test::r8_c6
-R9 C1 index member|17:61|f|method|GRID|94|9|int (const struct Point *)|0|1|
-R9 C1 index static|source/main.cove|22|46|s|GRID|108|16|int (int)
-R9 C2 index member|17:61|name|method|GRID|112|9|int (const struct Point *)|0|1|
-R9 C2 index static|source/main.cove|22|65|kind|GRID|113|16|int (void)
-R9 C3 index static|source/main.cove|23|46|s|GRID|155|16|int (const long *)
-R9 C3 index member|17:69|f|method|GRID|141|9|int (const struct Box<long> *)|0|1|
-R9 C4 index static|source/main.cove|23|73|s|GRID|232|16|int (const char *)
+R9 C1 index member|17:61|f|method|GRID|94|9|int (const struct Point *)|0|1||1|
+R9 C1 index static|source/main.cove|22|46|s|GRID|108|16|int (int)|1
+R9 C2 index member|17:61|name|method|GRID|112|9|int (const struct Point *)|0|1||1|
+R9 C2 index static|source/main.cove|22|65|kind|GRID|113|16|int (void)|1
+R9 C3 index static|source/main.cove|23|46|s|GRID|155|16|int (const long *)|1
+R9 C3 index member|17:69|f|method|GRID|141|9|int (const struct Box<long> *)|0|1||1|
+R9 C4 index static|source/main.cove|23|73|s|GRID|232|16|int (const char *)|1
 R9 C4 noindex static|source/main.cove|23|73|s|GRID|155|
-R9 C4 index member|17:77|f|method|GRID|218|9|int (const struct Box<char> *)|0|1|
-R9 C4 index member|17:77|name|method|GRID|236|9|int (const struct Box<char> *)|0|1|
-R9 C4 index member|17:77|calls|method|GRID|166|9|int (const struct Box<char> *)|0|1|
-R9 C5 index static|source/main.cove|24|46|s|GRID|155|16|int (const int *)
-R9 C5 index member|17:85|g|method|GRID|262|9|int (const struct Box<int> *)|0|1|
-R9 C5 index member|17:85|f|method|GRID|141|9|int (const struct Box<int> *)|0|1|
-R9 C6 index member|18:59|own|method|source/main.cove|7|9|int (const struct node *)|0|1|
-R9 C6 index member|18:59|f|method|source/opaque.cove|5|9|int (const struct node *)|0|1|
-R9 C6 index member|18:59|name|method|source/opaque.cove|10|9|int (const struct node *)|0|1|
-R9 C6 index static|source/main.cove|24|64|s|source/opaque.cove|6|16|int (int)
-R9 C6 index static|source/main.cove|24|64|kind|source/opaque.cove|11|16|int (void)
+R9 C4 index member|17:77|f|method|GRID|218|9|int (const struct Box<char> *)|0|1||1|
+R9 C4 index member|17:77|name|method|GRID|236|9|int (const struct Box<char> *)|0|1||1|
+R9 C4 index member|17:77|calls|method|GRID|166|9|int (const struct Box<char> *)|0|1||1|
+R9 C5 index static|source/main.cove|24|46|s|GRID|155|16|int (const int *)|1
+R9 C5 index member|17:85|g|method|GRID|262|9|int (const struct Box<int> *)|0|1||1|
+R9 C5 index member|17:85|f|method|GRID|141|9|int (const struct Box<int> *)|0|1||1|
+R9 C6 index member|18:59|own|method|source/main.cove|7|9|int (const struct node *)|0|1||1|
+R9 C6 index member|18:59|f|method|source/opaque.cove|5|9|int (const struct node *)|0|1||1|
+R9 C6 index member|18:59|name|method|source/opaque.cove|10|9|int (const struct node *)|0|1||1|
+R9 C6 index static|source/main.cove|24|64|s|source/opaque.cove|6|16|int (int)|1
+R9 C6 index static|source/main.cove|24|64|kind|source/opaque.cove|11|16|int (void)|1
 R9 C6 query CNode::s source/opaque.cove:6:16: function struct node::s: static int s(int x) { return x + 62; }
 R10 C1 api Impls: [`impl Point`](#impl-Point), [`impl Named for Point`](#impl-Named-for-Point), [`impl Measure<long> for Point`](#impl-Measure-long-for-Point), [`impl ops::Add for Point`](#impl-ops.Add-for-Point).
 R10 C2 none the same entry as C1's
@@ -681,20 +681,20 @@ R8 C8 test main_test::r8_c8
 R8 C9 test main_test::r8_c9
 R8 C10 test main_test::r8_c10
 R8 C11 test main_test::r8_c11
-R9 C7 index member|17:61|size|method|GRID|117|10|long (const struct Point *)|0|1|
-R9 C7 index static|source/main.cove|22|46|unit|GRID|118|16|int (void)
-R9 C8 index member|17:69|size|method|GRID|197|7|long (const struct Box<long> *)|0|1|
-R9 C8 index static|source/main.cove|23|46|unit|GRID|198|16|int (void)
-R9 C9 index member|17:77|size|method|GRID|241|10|char (const struct Box<char> *)|0|1|
-R9 C9 index static|source/main.cove|23|73|unit|GRID|242|16|int (void)
-R9 C10 index member|17:85|size|method|GRID|266|9|int (const struct Box<int> *)|0|1|
-R9 C10 index static|source/main.cove|24|46|unit|GRID|267|16|int (void)
-R9 C11 index member|18:59|size|method|source/opaque.cove|15|9|int (const struct node *)|0|1|
-R9 C11 index static|source/main.cove|24|64|unit|source/opaque.cove|16|16|int (void)
+R9 C7 index member|17:61|size|method|GRID|117|10|long (const struct Point *)|0|1||1|
+R9 C7 index static|source/main.cove|22|46|unit|GRID|118|16|int (void)|1
+R9 C8 index member|17:69|size|method|GRID|197|7|long (const struct Box<long> *)|0|1||1|
+R9 C8 index static|source/main.cove|23|46|unit|GRID|198|16|int (void)|1
+R9 C9 index member|17:77|size|method|GRID|241|10|char (const struct Box<char> *)|0|1||1|
+R9 C9 index static|source/main.cove|23|73|unit|GRID|242|16|int (void)|1
+R9 C10 index member|17:85|size|method|GRID|266|9|int (const struct Box<int> *)|0|1||1|
+R9 C10 index static|source/main.cove|24|46|unit|GRID|267|16|int (void)|1
+R9 C11 index member|18:59|size|method|source/opaque.cove|15|9|int (const struct node *)|0|1||1|
+R9 C11 index static|source/main.cove|24|64|unit|source/opaque.cove|16|16|int (void)|1
 R9b C7 index decl|GRID|60|15|1|typeParameter|GRID|60|15|||
 R9b C7 index span|GRID|60|7|60|60|82|1|17
 R9b C7 index block|GRID|60|1|82|1|generic
-R9b C7 index member|86:13|size|method|GRID|70|7|T (const X *)|1|0|
+R9b C7 index member|86:13|size|method|GRID|70|7|T (const X *)|1|0||1|
 R10 C7 api Impls: [`impl Point`](#impl-Point), [`impl Named for Point`](#impl-Named-for-Point), [`impl Measure<long> for Point`](#impl-Measure-long-for-Point), [`impl ops::Add for Point`](#impl-ops.Add-for-Point).
 R10 C7 api trait Measure<T>
 R10 C8 api Impls: [`impl<T> Box<T>`](#impl-T-Box-T), [`impl<T> Named for Box<T>`](#impl-T-Named-for-Box-T), [`impl<T> Measure<T> for Box<T>`](#impl-T-Measure-T-for-Box-T), [`impl<T> ops::Add for Box<T>`](#impl-T-ops.Add-for-Box-T), [`impl Box<char>`](#impl-Box-char), [`impl Named for Box<char>`](#impl-Named-for-Box-char), [`impl Measure<char> for Box<char>`](#impl-Measure-char-for-Box-char), [`impl ops::Add for Box<char>`](#impl-ops.Add-for-Box-char), [`impl IntBox`](#impl-IntBox), [`impl Measure<int> for IntBox`](#impl-Measure-int-for-IntBox), [`impl Named for Box<short>`](#impl-Named-for-Box-short).
@@ -767,18 +767,18 @@ R11 C13 run R11 C13 81
 R11 C14 run R11 C14 83
 R11 C15 run R11 C15 91
 R11 C16 none no family
-R9 C12 index member|58:55|f|method|GRID|331|9|int (const float<3> *)|0|1|
-R9 C12 index static|source/main.cove|65|48|s|GRID|345|16|int (const float *)
+R9 C12 index member|58:55|f|method|GRID|331|9|int (const float<3> *)|0|1||1|
+R9 C12 index static|source/main.cove|65|48|s|GRID|345|16|int (const float *)|1
 R9 C12 index alias|GRID|331|9|GRID|313|18|Vec3f|1
-R9 C13 index member|59:66|f|method|GRID|405|9|int (const double<3> *)|0|1|
-R9 C13 index static|source/main.cove|66|59|s|GRID|345|16|int (const double *)
+R9 C13 index member|59:66|f|method|GRID|405|9|int (const double<3> *)|0|1||1|
+R9 C13 index static|source/main.cove|66|59|s|GRID|345|16|int (const double *)|1
 R9 C13 noindex alias|GRID|331|9|GRID|316|
-R9 C14 index member|59:82|name|method|GRID|420|9|int (const double<3> *)|0|1|
-R9 C14 index static|source/main.cove|66|84|kind|GRID|387|16|int (void)
+R9 C14 index member|59:82|name|method|GRID|420|9|int (const double<3> *)|0|1||1|
+R9 C14 index static|source/main.cove|66|84|kind|GRID|387|16|int (void)|1
 R9 C14 index alias|GRID|387|16||0|0|double<3>::Named|1
 R9 C14 query grid::double<3>::Named::kind GRID:387:16: function T<3>::Named::kind: static int kind() { return 74; }
-R9 C15 index member|60:66|f|method|GRID|437|9|int (const double<2,2> *)|0|1|
-R9 C16 index static|source/main.cove|68|37|kind|GRID|193|16|int (void)
+R9 C15 index member|60:66|f|method|GRID|437|9|int (const double<2,2> *)|0|1||1|
+R9 C16 index static|source/main.cove|68|37|kind|GRID|193|16|int (void)|1
 R10 C12 api Impls: [`impl<T: ops::Float> T<3>`](#impl-T-ops.Float-T-3), [`impl<T: ops::Float> Named for T<3>`](#impl-T-ops.Float-Named-for-T-3), [`impl<T: ops::Float> Measure<T> for T<3>`](#impl-T-ops.Float-Measure-T-for-T-3).
 R10 C13 api Impls: [`impl<T: ops::Float> T<3>`](#impl-T-ops.Float-T-3), [`impl<T: ops::Float> Named for T<3>`](#impl-T-ops.Float-Named-for-T-3), [`impl<T: ops::Float> Measure<T> for T<3>`](#impl-T-ops.Float-Measure-T-for-T-3), [`impl double<3>`](#impl-double-3), [`impl Named for double<3>`](#impl-Named-for-double-3), [`impl Measure<double> for double<3>`](#impl-Measure-double-for-double-3).
 R10 C14 none the same line as C13's

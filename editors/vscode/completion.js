@@ -7,17 +7,18 @@
 // import's `{ }` the names that list can name, or why Cove cannot tell them; after `.`, `->` and `?.` the members of
 // the receiver's type, which the check gives at that operator; after `struct`, `union` and `enum` the tags of that
 // keyword the file sees; after `m::` the declarations of a module, after `T::` the static functions of a type; and
-// elsewhere the names in scope; in lines the build skips, nothing. Only what the file can reach is offered: methods and
-// static functions of impls in its scope (spec 3.5), as the index's scope lines say, after `m::` what `m::name` reaches
-// (spec 2.5), as its export lines say, and elsewhere the locals of the blocks that hold the cursor and the names the
-// file sees, as its block, export, cname, import and binding lines say.
+// elsewhere the names in scope; in lines the build skips, nothing. Only what the file can reach is offered: methods of
+// impls in its scope (spec 3.5) that a call reaches, as the index's scope and shadowed lines say, the static functions
+// `T::f` reaches, as its static lines say, after `m::` what `m::name` reaches (spec 2.5), as its export lines say, and
+// elsewhere the locals of the blocks that hold the cursor and the names the file sees, as its block, export, cname,
+// import and binding lines say.
 'use strict';
 
 const path = require('path');
 const vscode = require('vscode');
 const { checkTarget, checkWith, keyOf, readLines, targetsOf } = require('./check');
 const { entryOf, declarationOf, docTextOf, spanOf, placeKey, ready, indexes, parseIndex, exportsOf, reachedFrom,
-    ownNames } = require('./index');
+    ownNames, declaredAt } = require('./index');
 const { importsOf } = require('./module');
 
 /** VS Code's item kind for each kind a member or a module's declaration has. */
@@ -450,11 +451,45 @@ function reasonItem(modulePath, position, reason) {
 }
 
 /**
+ * Each name of `members`, members or static functions in rank order, as the call of the name reaches them, by name: of
+ * the lines at the first rank that has the name, one is the member the call reaches, left out when the call cannot
+ * call it (`applies`), as when it reports its impl's bounds (spec 8.7); several mean the call is ambiguous, between two
+ * traits' functions (spec 3.4), members of two composed structs at one depth (spec 5.2) or two bounds' functions, and
+ * become one item whose detail says so and names them: by the structs' paths, `bd.value`, else by the container of
+ * each declaration's record, or of its line, as for a C member, in the index's order.
+ *
+ * @param index - the index the members come from, whose records give each one's container.
+ * @returns a Map from each name to its member or its ambiguous item.
+ */
+function byName(index, members) {
+    const groups = new Map();
+
+    for (const m of members) {
+        const group = groups.get(m.name) ?? groups.set(m.name, []).get(m.name);
+
+        if (!group.length || group[0].rank === m.rank) {
+            group.push(m);
+        }
+    }
+
+    // The structs' paths, each once, or in one struct the containers of the declarations.
+    const paths = group => [...new Set(group.map(m => m.path))];
+    const named = group => (paths(group).length > 1 ? paths(group).map(p => `${p}.${group[0].name}`)
+        : group.map(m => m.container || declaredAt(index, m)?.container));
+    // No `)` ends the detail, which item would read as a parameter list.
+    const one = group => (group.length > 1 ? { name: group[0].name, kind: group[0].kind, rank: group[0].rank, file: '',
+        type: `ambiguous: ${named(group).join(', ')}` } : group[0].applies && group[0]);
+
+    return new Map([...groups].map(([name, group]) => [name, one(group)]).filter(([, m]) => m));
+}
+
+/**
  * The members after the `.`, `->` or `?.` before the word at the cursor: those of the type its `dot` line in the index
- * gives, in rank order, the first of a name winning; a method only when its impl is in the file's scope (spec 3.5),
- * and a member starting with `_`, private by convention, only in the file that declares it. With no `dot` line there,
- * as when the line does not parse or the operand's type is not known, none: the diagnostic there says why. Or, after
- * `.` at an argument's start, the parameters a named argument may name there, in their order (spec 7.16).
+ * gives, in rank order; a method only when its impl is in the file's scope (spec 3.5) and its call reaches it there
+ * (the `shadowed` lines), and a member starting with `_`, private by convention, only in the file that declares it;
+ * each name as byName gives it. With no `dot` line there, as when the line does not parse or the operand's type is
+ * not known, none: the diagnostic there says why. Or, after `.` at an argument's start, the parameters a named
+ * argument may name there, in their order (spec 7.16).
  *
  * @param found - the document's index entry, from `entryOf`.
  * @param file - the document's file, whose scope decides which impls' methods count.
@@ -473,11 +508,9 @@ function membersAt(found, file, position, before) {
     }
 
     const scope = found.index.scopes.get(file) ?? [];
-    const result = new Map();
-    const offered = m => (!m.scoped || scope.includes(m.file)) && !(m.name.startsWith('_') && m.file !== file);
-
-    (dot ? found.index.members.get(dot.type) ?? [] : []).filter(offered)
-        .forEach(m => result.has(m.name) || result.set(m.name, m));
+    const offered = m => (!m.scoped || scope.includes(m.file)) && !(m.name.startsWith('_') && m.file !== file) &&
+        !found.index.shadowed.has(`${file}\n${dot.type}\n${m.path}\n${placeKey(m)}`);
+    const result = byName(found.index, (dot ? found.index.members.get(dot.type) ?? [] : []).filter(offered));
 
     return result.size ? result : null;
 }
@@ -513,16 +546,15 @@ function qualifierBefore(before) {
 
 /**
  * The static functions after `T::`, where `T`, starting at `character` of the saved line `line`, binds no module and
- * names a type: those of the impls in the file's scope (spec 3.5) at the place where `T` is written, which the index
- * gives for that place, the static functions `T::f` reaches there.
+ * names a type: those the index gives for the place where `T` is written, only the static functions the place's
+ * module can call (spec 3.5), what `T::f` reaches there, each name as byName gives it.
  */
 function staticNames(found, file, character, line) {
     const record = found.entry.records.find(r => r.line === line && r.start === character && TYPE_KINDS.has(r.kind));
-    const scope = found.index.scopes.get(file) ?? [];
     const at = record && placeKey({ file, line: record.line, character: record.start });
-    const statics = (at ? found.index.statics.get(at) ?? [] : []).filter(m => scope.includes(m.file));
+    const statics = at ? found.index.statics.get(at) ?? [] : [];
 
-    return new Map(statics.map(m => [m.name, { ...m, rank: 0 }]));
+    return byName(found.index, statics.map(m => ({ ...m, rank: 0 })));
 }
 
 /**

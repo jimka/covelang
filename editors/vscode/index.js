@@ -24,11 +24,11 @@ const OUTLINE = { struct: 'Struct', enum: 'Enum', type: 'Class', interface: 'Int
  * twelve, role, file, line, column, length, kind, target file, line and column, detail, access and container; a line of
  * another count is not read; `unused` has two, the error count of a check that judged no import, or five.
  */
-const FIELDS = { top: 12, decl: 12, use: 12, member: 11, export: 8, import: 8, scope: 3, passes: 3, test: 2,
+const FIELDS = { top: 12, decl: 12, use: 12, member: 13, export: 8, import: 8, scope: 3, passes: 3, test: 2,
     keyword: 2, header: 2, partial: 4, skip: 4, binding: 4, block: 7, implements: 7, impl: 10, dot: 5, span: 9,
-    type: 7, untyped: 5, tag: 7, hidden: 5, cname: 7, cprivate: 7, static: 9, unused: 5, importstmt: 18, exportstmt: 11, importentry: 9,
+    type: 7, untyped: 5, tag: 7, hidden: 5, cname: 7, cprivate: 7, static: 10, unused: 5, importstmt: 18, exportstmt: 11, importentry: 9,
     exported: 5, doc: 8, cdoc: 10, cdecl: 4, module: 3, list: 10, item: 12, qualifier: 4, callable: 4, importable: 4, value: 9,
-    argument: 6, word: 6, worddoc: 3, designates: 8, macrocall: 5, alias: 9, unreached: 8 };
+    argument: 6, word: 6, worddoc: 3, designates: 8, macrocall: 5, alias: 9, unreached: 8, shadowed: 7 };
 
 /** The markers of a comment's lines, which docOf takes off: an opening `/*` or `//`, a leading `*`, the closing one. */
 const MARKERS = /^(?:\/\*+\/?|\/\/+|\*(?!\/))\s?|\s*\*+\/$/g;
@@ -468,16 +468,18 @@ function semanticTokens(document, legend) {
  * @param texts - the unsaved text the check read of each file it was given, which the others have as saved now.
  * @returns a Map from each Cove file to `{ lines, records, words }`, `words` its keywords, attribute names, import
  * line words and uses of clang builtins, `{ line, start, end, key }`, with properties: `members`, a Map from each type
- * number to its members in rank order, `{ name, kind, file, line, character, type, rank, scoped, container }`,
- * `container` a C member's struct or union, as for a record; `dots`, from a file to its
- * `.`, `->` and `?.` with the number of their receiver's type, `{ line, character, type }`; `spans`, from a
+ * number to its members in rank order, `{ name, kind, file, line, character, type, rank, scoped, container,
+ * applies, path }`, `container` a C member's struct or union, as for a record, `applies` whether `x.name` can call it,
+ * `path` the composed fields that reach its struct, as `a.c`, '' for the type's own; `dots`, from a file to its `.`, `->` and `?.` with the number of their receiver's type, `{ line, character,
+ * type }`; `spans`, from a
  * declaration's placeKey to its lines and its first token's character, `{ first, signature, last, start }`; `types`,
  * from a declaration's placeKey to its type's declaration's place; `untyped` and `hidden`, from a use's placeKey to why
  * Cove cannot tell its macro call's type and to the module whose import makes its C name visible; `tags`, from a file
  * to the tags it can name, `{ keyword, name, file, line, character }`; `cnames`, from a module's file to the C names a
  * Cove declaration's export line shadows, read as export lines are; `cprivates`, from a module's file to the C names
  * its own headers make visible to it that it does not pass on, read so too; `statics`, from the placeKey of `T` in
- * `T::` to static functions `T::f` reaches, read as export lines are; `scopes`, from each module's file to the files
+ * `T::` to the static functions `T::f` reaches from the place's module, or each candidate of an ambiguous call, read as
+ * export lines are, with `applies` as for members; `scopes`, from each module's file to the files
  * of the modules whose impls it can call; `exports`, from a module's file to its export lines, `{ name, kind, file,
  * line, character, isStatic }`; `passes`, from a module's file to the files of the modules whose exports it inherits;
  * `tests`, the Set of test files; `imports`, from a file to the names its imports bind, read as export lines are;
@@ -508,7 +510,9 @@ function semanticTokens(document, legend) {
  * placeKey of a typedef to the places of the heads and functions of the impls that name its type through it and
  * apply to it (the last field of their `alias` lines);
  * `unreached`, the Set of the keys `<module file>\n<function's placeKey>\n<typedef's placeKey>` of the impl functions
- * that the module can call but that its call through the typedef does not reach.
+ * that the module can call but that its call through the typedef does not reach; `shadowed`, the Set of the keys
+ * `<module file>\n<type number>\n<path>\n<method's placeKey>` of the methods of a type's members, by their path, that
+ * the module can call but that its call `x.name()` does not reach.
  */
 function parseIndex(cwd, text, texts = new Map()) {
     const read = new Map(); // file -> its lines as the check read them
@@ -535,7 +539,7 @@ function parseIndex(cwd, text, texts = new Map()) {
         callables] = [new Map(), new Map(), new Map(), new Map(), new Map(), new Set(), new Map(), new Map(), new Map(),
         new Set(), new Set()];
     const importable = [];
-    const unreached = new Set();
+    const [unreached, shadowed] = [new Set(), new Set()];
     const [values, named, cdocs, wordDocs, designates, macroCalls, aliases] = [new Map(), new Map(), new Map(),
         new Map(), new Map(), new Map(), new Map()];
     let paused = 0;
@@ -543,13 +547,13 @@ function parseIndex(cwd, text, texts = new Map()) {
     const declared = (f, i) => ({ name: f[i], kind: f[i + 1], ...(placeAt(f, i + 2) ?? { file: '', line: -1 }) });
     const lines = {
         member: f => add(members, f[1], { ...declared(f, 2), type: f[7], rank: Number(f[8]), scoped: f[9] === '1',
-            container: f[10] }),
+            container: f[10], applies: f[11] === '1', path: f[12] }),
         export: f => add(exports, fileOf(f[1]), { ...declared(f, 2), isStatic: f[7] === '1' }),
         import: f => add(imports, fileOf(f[1]), { ...declared(f, 2), isStatic: f[7] === '1' }),
         cname: f => add(cnames, fileOf(f[1]), declared(f, 2)),
         cprivate: f => add(cprivates, fileOf(f[1]), declared(f, 2)),
         static: f => add(statics, placeKey(placeAt(f, 1)), { name: f[4], kind: 'function', ...placeAt(f, 5),
-            type: f[8] }),
+            type: f[8], applies: f[9] === '1' }),
         scope: f => add(scopes, fileOf(f[1]), fileOf(f[2])),
         passes: f => add(passes, fileOf(f[1]), fileOf(f[2])),
         test: f => tests.add(fileOf(f[1])),
@@ -574,6 +578,7 @@ function parseIndex(cwd, text, texts = new Map()) {
         implements: f => links.push([placeAt(f, 1), placeAt(f, 4)]),
         alias: f => f[4] && f[8] === '1' && add(aliases, placeKey(placeAt(f, 4)), placeAt(f, 1)),
         unreached: f => unreached.add(`${fileOf(f[1])}\n${placeKey(placeAt(f, 2))}\n${placeKey(placeAt(f, 5))}`),
+        shadowed: f => shadowed.add(`${fileOf(f[1])}\n${f[2]}\n${f[3]}\n${placeKey(placeAt(f, 4))}`),
         impl: f => impls.push({ ...placeAt(f, 1), trait: placeAt(f, 4), type: placeAt(f, 7) }),
         dot: f => {
             const { file, ...at } = placeAt(f, 1);
@@ -659,7 +664,7 @@ function parseIndex(cwd, text, texts = new Map()) {
     Object.assign(files, { members, scopes, exports, passes, tests, imports, bindings, blocks, keywords,
         implements: links, impls, partial, unused, paused, skips, headers, dots, spans, types, untyped, hidden, tags,
         cnames, cprivates, statics, statements, exportStatements, exporteds, docs, cdecls, modules, lists, qualifiers, callables,
-        importable, values, named, cdocs, wordDocs, designates, macroCalls, aliases, unreached });
+        importable, values, named, cdocs, wordDocs, designates, macroCalls, aliases, unreached, shadowed });
 
     return files;
 }
@@ -930,4 +935,4 @@ function typedefLists(index, place, linesOf, file) {
 
 module.exports = { registerIndex, parseIndex, lineMapping, declarationOf, docOf, docTextOf, spanOf, entryOf, related,
     currentPlaces, placeKey, indexes, OUTLINE, recordAt, locationOf, recordsOf, currentLines, ready, isExact,
-    exportsOf, reachedFrom, ownNames };
+    exportsOf, reachedFrom, ownNames, declaredAt };

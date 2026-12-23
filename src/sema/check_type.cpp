@@ -338,7 +338,7 @@ MemberLookup Checker::bound_member(const Ident &member, const SemType *target) {
     std::string traits;
 
     for (const NamePath &bound : param.bounds) {
-        const Decl *declared = bound.sym != nullptr ? find_trait_function(*bound.sym->trait_def, member.name) : nullptr;
+        const Decl *declared = bound_function(bound, member.name);
 
         if (declared != nullptr) {
             traits += (traits.empty() ? "" : ", ") + bound.sym->name;
