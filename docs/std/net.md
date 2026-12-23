@@ -1,0 +1,235 @@
+# std::net
+
+[The standard library](README.md)
+
+`std::net` is TCP and UDP over IPv4 and IPv6. An `Address` holds an IP address and a port by value. `Address::parse`
+reads one from text, and `resolve` turns a host name into addresses. `TcpListener`, `TcpStream` and `UdpSocket` are
+sockets, each a struct that composes an [`io::Fd`](io.md#descriptors-fd). Every call blocks until it is done, and every
+function that can fail returns its values, then an `Error` from [std::error](error.md), which the caller must use.
+
+`import std::net;` gives the functions and types as `net::name`, and passes on `Error`, `Str` and `io::Fd` as
+`net::Error`, `net::Str` and `net::Fd`.
+
+[The `std::net` reference](../api/std/net.md) gives each function with the C calls it makes and its cost.
+
+```cove
+// echo.cove
+import std::net;
+import std::io;
+import std::error;
+import std::types { size_t };
+
+/**
+ * Sends a line from a client to the server side of `listener`, in this one process, and prints what the server read
+ * and where it came from.
+ *
+ * Parameters:
+ * - `listener`: a listener on the loopback address.
+ *
+ * Returns:
+ * - `net::Error`: the first failure, or success.
+ */
+static net::Error send_one_line(net::TcpListener listener) {
+    net::Address local, net::Error e = listener.local_address();
+
+    if (e.failed()) {
+        return e;
+    }
+
+    net::TcpStream client, net::Error connected = net::TcpStream::connect(local);
+
+    if (connected.failed()) {
+        return connected;
+    }
+
+    defer (void)client.close();    // its one write has reported its own failure
+
+    net::TcpStream server, net::Address peer, net::Error accepted = listener.accept();
+
+    if (accepted.failed()) {
+        return accepted;
+    }
+
+    defer (void)server.close();    // a stream only read from loses nothing at close
+
+    net::Error sent = client.write_bytes("ping\n", 5);
+
+    if (sent.failed()) {
+        return sent;
+    }
+
+    char line[16];
+    size_t got, net::Error received = server.read_some(line, sizeof(line));
+
+    if (received.failed()) {
+        return received;
+    }
+
+    char from[net::ADDRESS_BUFFER_SIZE];
+    (void)peer.format(from);    // the text ends with a null byte, so its length is not needed
+
+    io::printf("from %s: %.*s", from, (int)got, line);
+
+    return (net::Error){};
+}
+
+/**
+ * Listens on a port of the loopback address that the system picks, and sends one line through it.
+ *
+ * Returns:
+ * - `net::Error`: the first failure, or success.
+ */
+static net::Error run() {
+    net::Address any, net::Error e = net::Address::parse("127.0.0.1:0");
+
+    if (e.failed()) {
+        return e;
+    }
+
+    net::TcpListener listener, net::Error bound = net::TcpListener::bind(any);
+
+    if (bound.failed()) {
+        return bound;
+    }
+
+    defer (void)listener.close();    // a listener only accepted from loses nothing at close
+
+    return send_one_line(listener);
+}
+
+int main() {
+    net::Error e = run();
+
+    if (e.failed()) {
+        stderr.printf("echo: %s\n", error::message(e));
+
+        return 1;
+    }
+
+    return 0;
+}
+```
+
+## Addresses
+
+An `Address` is 28 bytes, laid out as C's `struct sockaddr_in` and `struct sockaddr_in6`, so a socket call takes it
+with no conversion. The zero `Address`, `{}`, is no address: its `family()` is `net::UNSPECIFIED`, and a socket made
+for it fails with `EAFNOSUPPORT`. `family()` and `port()` read it back.
+
+`net::Address::parse(text)` reads an address and its port in one text form, as Rust's `SocketAddr` does. An IPv6
+address goes in brackets, and a numeric scope follows a `%`. `a.format(out)` writes the same form, so a formatted
+address parses back to the same address:
+
+| Text | Address |
+| --- | --- |
+| `127.0.0.1:8080` | `IPV4`, port 8080 |
+| `0.0.0.0:0` | `IPV4`, any address, a port the system picks |
+| `[::1]:443` | `IPV6`, port 443 |
+| `[fe80::1%2]:80` | `IPV6`, scope 2: the interface with index 2 |
+| `[::ffff:1.2.3.4]:5` | `IPV6`, an IPv4-mapped address |
+
+The IP part goes through C's `inet_pton`, which takes only the standard forms. These texts fail with
+`error::INVALID_ADDRESS`:
+
+| Text | Why |
+| --- | --- |
+| `127.0.0.1` | no port |
+| `::1:80` | an IPv6 address needs brackets |
+| `127.1:80` | not a dotted quad of four numbers |
+| `localhost:80` | host names go to `resolve` |
+| `[fe80::1%eth0]:80` | a scope is a number, not an interface name |
+
+`format` writes into a buffer of `net::ADDRESS_BUFFER_SIZE` bytes, the longest text with its null byte, and returns
+the length without it. It formats only an IPv4 or IPv6 address, which debug builds assert.
+
+For a C call that takes a socket address, `a.raw()` gives the `const struct sockaddr *` and its size, 16 for IPv4 and
+28 for IPv6. `net::Address::from_raw(address, size)` makes an `Address` of one that C wrote, failing with
+`EAFNOSUPPORT` for another family and `EINVAL` for a size too small.
+
+## Resolving names
+
+`net::resolve(host, port, out)` turns a host name, or an IP address as text, into addresses, through C's
+`getaddrinfo`. It copies them into `out`, an array or `Slice` of the caller's, in `getaddrinfo`'s order, and gives each
+one `port`. It returns how many addresses the name has, which may be more than `out` holds: only the first `out.len`
+are written, as `snprintf` reports the length it needed. An array of 8 serves nearly every name.
+
+Each address comes once, as for a TCP connection: `resolve` asks for stream sockets of any family. A connection tries
+the addresses in order until one connects:
+
+```cove
+net::Address found[8];
+size_t n, net::Error e = net::resolve("example.com", 443, found);
+
+for (size_t i = 0; !e.failed() && i < n && i < 8; i++) {
+    net::TcpStream stream, net::Error connected = net::TcpStream::connect(found[i]);
+    …
+}
+```
+
+`resolve` allocates nothing in std. `getaddrinfo` allocates its list inside the C library, which `resolve` frees
+before it returns. The C library may read `/etc/hosts` and ask a name server over the network, so `resolve` blocks
+until the name server answers or the C library's timeout passes.
+
+A failure of `getaddrinfo` is an `Error` in the domain `error::RESOLVE`, whose code is its `EAI_` value, such as
+`EAI_NONAME` for a name that does not exist. `error::message` gives `gai_strerror`'s text for it. `EAI_SYSTEM` comes
+back as errno's `Error`. The host is copied with a null byte into a buffer of `NI_MAXHOST` bytes on `resolve`'s stack,
+so a host of 1,025 bytes or more fails with `error::INVALID_ADDRESS`, and one that holds a null byte with
+`error::NULL_BYTE`.
+
+## TCP
+
+`net::TcpListener::bind(address)` makes a socket that listens on `address`. Port 0 lets the system pick a free port,
+which `listener.local_address()` reports. It sets `SO_REUSEADDR`, as Rust's `TcpListener::bind` does, so a server
+restarted while its old connections wait in `TIME_WAIT` can bind its port again. A second listener on a port in use
+still fails with `EADDRINUSE`. `listener.accept()` waits for a connection and returns its `TcpStream` and the peer's
+`Address`.
+
+`net::TcpStream::connect(address)` connects to a peer and waits for the handshake. A stream's other calls are the
+descriptor's, promoted through `compose` ([spec 5](../spec/5-composition.md)), apart from `write_bytes`:
+
+| Call | What it does on a stream |
+| --- | --- |
+| `s.read_some(buffer, size)` | one `read`: what has arrived, at most `size` bytes; 0 once the peer has shut down writing |
+| `s.read_bytes(buffer, size)` | reads until `size` bytes or the end |
+| `s.write_bytes(data, size)` | the stream's own: `send` with `MSG_NOSIGNAL` until every byte is written |
+| `s.shutdown(how)` | ends `net::READING`, `net::WRITING` or `net::READING_AND_WRITING`; the descriptor stays open |
+| `s.close()` | closes the connection, once, by the code that made it |
+| `s.raw()` | C's descriptor, for a C call such as `setsockopt` |
+
+A `write` on a connection that the peer closed raises `SIGPIPE`, which ends the process. The stream's `write_bytes`
+sends with `MSG_NOSIGNAL`, so the write fails with `EPIPE` instead. std runs no code at startup, so it cannot ignore
+`SIGPIPE` for the process, as Rust's runtime does. `s.fd.write_bytes` still makes the descriptor's `write`.
+
+`s.fd`, the composed field, is the borrowed `io::Fd`, for a function that takes one, such as `os::spawn`'s redirects.
+
+Every socket is close-on-exec, the ones `accept` gives included, so a program the process starts does not inherit it.
+
+## UDP
+
+`net::UdpSocket::bind(address)` makes a socket that sends and receives datagrams. It sets no option, since
+`SO_REUSEADDR` on UDP lets two sockets share a port.
+
+`u.send_to(data, size, to)` sends one datagram. `u.receive_from(buffer, size)` waits for one and returns its length
+and its sender. A datagram longer than the buffer gives the bytes that fit, the sender and the `Error` `EMSGSIZE`
+("Message too long"), where C's `recvfrom` would cut it short in silence. The promoted `u.read_some(buffer, size)`
+receives one datagram and drops its sender.
+
+## Signals and blocking
+
+Every call blocks until it is done. `accept`, `send_to`, `receive_from`, `read_some` and the stream's writes repeat a
+call that a signal interrupts (`EINTR`). `TcpStream::connect` does not, since an interrupted `connect` goes on in the
+kernel, and finishing it needs readiness polling. It closes the socket and returns `EINTR`, and the caller may connect
+again. On Linux, a signal handler installed with `SA_RESTART` interrupts none of these calls, unless the program set a
+timeout on the socket with `SO_RCVTIMEO` or `SO_SNDTIMEO`.
+
+Non-blocking sockets and readiness polling are to come.
+
+## C names
+
+`std::net` imports `sys/socket.h`, `netinet/in.h`, `netdb.h` and `arpa/inet.h` for itself and passes none of them on.
+A program that needs a raw C name imports the header itself and calls it on `s.raw()`: `setsockopt` with
+`TCP_NODELAY` takes `import c "sys/socket.h";` and `import c "netinet/tcp.h";`. A `std::posix` module for these headers is to come.
+
+Under `-D_GNU_SOURCE`, glibc declares the socket functions with transparent-union parameters, which Cove does not take
+yet. A program that imports `std::net` then fails to build with `cannot convert 'struct sockaddr *' to
+'__SOCKADDR_ARG'`.
