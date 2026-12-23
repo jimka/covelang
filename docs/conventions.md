@@ -573,6 +573,11 @@ A module that imports a C header documents the names it brings with a doc statem
   its copies and are compiled for its set there, while a marked helper called from unmarked code pays a test and a call
   each time ([spec 7.18](spec/7-18-copies-per-instruction-set.md)). List the widest set first. Where a release build
   warns that a set's copy gains nothing, drop that set, or the attribute.
+- In a hot loop that stores through a pointer, copy into a local, before the loop, what the loop reads but never
+  writes: a field of `self`, or a value behind another pointer. A store through a character type or through the
+  value's own type might change that value, so the C compiler reads it again on every pass. `BitSet::union_with` and
+  `sort`'s `_partition` copy theirs this way. Do not write `restrict` for it. Clang honours `restrict` only on a
+  parameter, and a call that passes overlapping pointers then has undefined behaviour.
 - A function ported from another project keeps its source's boundaries, so that a reader can compare the two. Its doc
   comment names the source function.
 - Return several results as a return type list, `(T, Error)`, not through out-parameters
