@@ -32,6 +32,8 @@ Plan choices from plan `generic-copy-pointer-shapes`, not the user's and open to
 
 Plan choices from plan `traits-with-type-parameters`, not the user's and open to change (2026-12-21): after each pass of inference over the call's arguments, those that are no constants and then the constants, each decided parameter's bounds decide the parameters their arguments name from the arguments the decided type implements the trait with (`infer_from_bounds`), until nothing new is decided; a bound fills only what is open, never records a clash and never changes what is decided, so a bound that disagrees is reported once by the bound check every call runs; the clause of "no argument decides it, and …" is computed from the bounds when the error is written (`undecided_reason`), not recorded on the way.
 
+Plan choices from plan `bound-decided-impl-parameters`, not the user's and open to change (2026-12-23): the bound step is the free function `decide_by_bounds`, which spec 8.3's inference and a generic impl's arguments (`impl_arguments`, spec 8.6) share, and the clause the free function `undecided_by_bounds`, for both errors; an unknown decided type, an earlier error's or one Cove cannot tell, gives its unknown to the parameters its bounds' arguments name, so they stay silent after the error that left it; the argument that decided a parameter a bound decided is the one that decided the bound's parameter, followed through `InferredTypeArgs::via`.
+
 ## Details
 
 Decided 2026-11-12 and 2026-11-21.
