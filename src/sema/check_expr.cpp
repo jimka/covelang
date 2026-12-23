@@ -1828,17 +1828,20 @@ const SemType *Checker::call_type(Expr *expr) {
     const SemType *callee_type = check_expr(expr->lhs);
     _called_by = outer_call;
 
-    // A local or parameter prints as written, so a function-like macro of the module's C file replaces its call.
+    const CName *macro = callee->kind == ExprKind::Name ? callee->name.c_decl : nullptr;
+
+    // A local or parameter prints as written, so a function-like macro of the module's C file replaces its call, which
+    // the parser read as the macro's: its arguments are checked by their roles, and it calls no local (spec 2.4).
     const Ident *local = callee->kind == ExprKind::Name && callee->name.local != LocalRef{} ? &callee->name.segments[0]
                                                                                            : nullptr;
     const CName *replacing = local != nullptr ? replacing_macro(_program, *_module, *local, true)
                                               : nullptr;
+    bool replaced = replacing != nullptr && replacing->function_like;
 
-    if (replacing != nullptr && replacing->function_like) {
+    if (replaced) {
         error(local->loc, macro_collision_message("'" + local->name + "'", *replacing, true));
+        macro = replacing;
     }
-
-    const CName *macro = callee->kind == ExprKind::Name ? callee->name.c_decl : nullptr;
 
     // A macro's argument C looks nothing up in, a member name and an unknown type name have no type (spec 2.4).
     for (Expr *arg : expr->args) {
@@ -1849,6 +1852,10 @@ const SemType *Checker::call_type(Expr *expr) {
             check_expr(arg);
             _macro_argument = outer;
         }
+    }
+
+    if (replaced) {
+        return _types.unknown();
     }
 
     // A function-like macro's call has the type C gives it, unless it is a statement, whose value nothing uses: its
