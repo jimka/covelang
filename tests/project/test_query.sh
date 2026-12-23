@@ -595,7 +595,7 @@ done
 fails "cove: error: no declaration named 'linear::Vec3f::sum'" q def linear::Vec3f::sum types/main.cove
 
 for subject in first 'struct Pair<int>::first'; do
-    prints 'pairs.cove:6:9: method struct Pair<int>::first: int first() const' q def "$subject" pairs.cove
+    prints 'pairs.cove:6:9: method struct pairs::Pair<int>::first: int first() const' q def "$subject" pairs.cove
 done
 
 prints 'types/geometry.cove:4:7: interface Zero: trait Zero
@@ -756,14 +756,14 @@ for subject in IntPair::get LongPair::get 'struct Pair<int>::get' 'struct Pair<l
     prints 'aliases.cove:27:7: method Pair::get: T get() const' q def "$subject" aliases.cove
 done
 
-prints 'aliases.cove:33:9: method struct Pair<int>::first: int first() const' q def IntPair::first aliases.cove
+prints 'aliases.cove:33:9: method struct aliases::Pair<int>::first: int first() const' q def IntPair::first aliases.cove
 fails "cove: error: no declaration named 'LongPair::first'" q def LongPair::first aliases.cove
 prints 'aliases.cove:26:9: impl<T> Pair<T>
 aliases.cove:32:6: impl Pair<int>' q impls IntPair aliases.cove
 prints 'aliases.cove:26:9: impl<T> Pair<T>' q impls LongPair aliases.cove
-prints 'aliases.cove:66:9: method struct Box<int>::get: int get() const' q def IntBox::get aliases.cove
+prints 'aliases.cove:66:9: method struct aliases::Box<int>::get: int get() const' q def IntBox::get aliases.cove
 prints 'aliases.cove:54:7: method Box::peek: T peek() const' q def IntBox::peek aliases.cove
-prints 'aliases.cove:72:9: method struct Box<int>::Size::size: int size() const' q def IntBox::Size::size aliases.cove
+prints 'aliases.cove:72:9: method struct aliases::Box<int>::Size::size: int size() const' q def IntBox::Size::size aliases.cove
 prints 'aliases.cove:49:9: impl<T> Box<T>
 aliases.cove:65:6: impl Box<int>
 aliases.cove:71:15: impl Size for Box<int>' q impls IntBox aliases.cove
@@ -779,10 +779,10 @@ for subject in IntCell::Make::build LongCell::Make::build; do
 done
 
 for subject in CharCell::make 'struct Cell<char>::make'; do
-    prints 'aliases.cove:113:16: function struct Cell<char>::make: static int make()' q def "$subject" aliases.cove
+    prints 'aliases.cove:113:16: function struct aliases::Cell<char>::make: static int make()' q def "$subject" aliases.cove
 done
 
-prints 'aliases.cove:66:9: method struct Box<int>::get: int get() const' q def 'struct Box<int>::get' aliases.cove
+prints 'aliases.cove:66:9: method struct aliases::Box<int>::get: int get() const' q def 'struct Box<int>::get' aliases.cove
 
 for subject in IntCell::get LongCell::get; do
     prints 'aliases.cove:92:7: method Cell::get: T get() const' q def "$subject" aliases.cove
@@ -835,23 +835,212 @@ prints "bounded.cove:7:9: impl<T> Crate<T>
 bounded.cove:13:19: impl<T: ops::Ord> Crate<T> (does not apply: the type's arguments do not satisfy its bounds, \
 spec 8.7)" \
     q impls PCrate bounded.cove
-# An instance's own spelling names no module, so `struct Box<struct P>` spells the instances over two modules' `P`, one
-# meeting the bound and one not: the note is there, as for the second a call reports the bound.
-mkdir -p twop/source
-printf '[project]\nname = "twop"\n' >twop/cove.project
+# An instance's spelling gives a struct its module where another struct, union or enum of the program shares its
+# keyword and name, so `struct Box<struct a::P>` and `struct Box<struct b::P>` name one instance each, the second with
+# the note, as its argument does not meet the bound. A subject may write each module path in full or leave it out, and
+# is matched with every path, which notes show; a form that fits more than one instance is an error naming each with
+# every path, even when only one has the function.
+mkdir -p spell/source
+printf '[project]\nname = "spell"\n' >spell/cove.project
 printf 'import std::ops;\n\nstruct Box<T> {\n    T value;\n}\n\nimpl<T: ops::Ord> Box<T> {\n    int least() const {
-        return 3;\n    }\n}\n' >twop/source/box.cove
-printf 'import box;\nimport std::ops;\n\nstruct P {\n    int x;\n}\n\nimpl ops::Ord for P {
-    int compare(const P *other) const {\n        return self.x - other.x;\n    }\n}\n\ntypedef box::Box<P> ABox;\n' \
-    >twop/source/a.cove
-printf 'import box;\n\nstruct P {\n    int x;\n}\n\ntypedef box::Box<P> BBox;\n' >twop/source/b.cove
-printf 'import a;\nimport b;\n\nint main() {\n    return 0;\n}\n' >twop/source/main.cove
-cd twop
-prints "source/box.cove:8:9: method Box::least: int least() const
-note: source/box.cove:8:9: 'struct Box<struct P>::least' names it through a type its impl does not apply to, whose \
-arguments do not satisfy the impl's bounds; a call through that type reports them (spec 8.7)" \
-    q def 'struct Box<struct P>::least'
-prints 'source/box.cove:8:9: method Box::least: int least() const' q def ABox::least
+        return 3;\n    }\n}\n' >spell/source/box.cove
+cat >spell/source/a.cove <<'COVE'
+import box;
+import std::ops;
+
+struct P {
+    int x;
+}
+
+impl ops::Ord for P {
+    int compare(const P *other) const {
+        return self.x - other.x;
+    }
+}
+
+struct Wrap<T> {
+    T w;
+}
+
+impl<T> Wrap<T> {
+    static int make() {
+        return 1;
+    }
+}
+
+typedef box::Box<P> ABox;
+
+impl box::Box<P> {
+    int first() const {
+        return self.value.x;
+    }
+}
+COVE
+cat >spell/source/b.cove <<'COVE'
+import box;
+
+struct P {
+    int x;
+}
+
+struct Q {
+    int y;
+}
+
+struct Wrap<T> {
+    T w;
+}
+
+impl<T> Wrap<T> {
+    static int make() {
+        return 2;
+    }
+}
+
+typedef box::Box<P> BBox;
+typedef box::Box<Q> QBox;
+
+impl box::Box<Q> * {
+    int pq() const {
+        return 4;
+    }
+}
+COVE
+cat >spell/source/main.cove <<'COVE'
+import a;
+import b;
+import box;
+
+int main() {
+    a::Wrap<int> x = {};
+    b::Wrap<int> y = {};
+    box::Box<box::Box<a::P>> n = {};
+
+    return x.w + y.w + n.value.value.x;
+}
+COVE
+cd spell
+least='source/box.cove:8:9: method Box::least: int least() const'
+# unmet SUBJECT: the note that SUBJECT names least through a type its impl does not apply to.
+unmet() {
+    echo "note: source/box.cove:8:9: '$1' names it through a type its impl does not apply to, whose arguments do not \
+satisfy the impl's bounds; a call through that type reports them (spec 8.7)"
+}
+for subject in 'struct Box<struct a::P>' 'struct box::Box<struct a::P>'; do
+    prints "$least" q def "$subject::least"
+done
+for subject in 'struct Box<struct b::P>' 'struct box::Box<struct b::P>'; do
+    prints "$least
+$(unmet 'struct box::Box<struct b::P>::least')" q def "$subject::least"
+done
+for subject in 'struct Box<struct P>' 'struct box::Box<struct P>'; do
+    fails "cove: error: '$subject' names more than one type: 'struct box::Box<struct a::P>', \
+'struct box::Box<struct b::P>'" q def "$subject::least"
+done
+for subject in 'struct Box<struct Q>' 'struct Box<struct b::Q>' 'struct box::Box<struct b::Q>'; do
+    prints "$least
+$(unmet 'struct box::Box<struct b::Q>::least')" q def "$subject::least"
+done
+fails "no declaration named 'struct Box<struct a::Q>::least'" q def 'struct Box<struct a::Q>::least'
+for subject in 'struct Box<struct Box<struct P>>' 'struct Box<struct Box<struct a::P>>' \
+    'struct box::Box<struct box::Box<struct a::P>>'; do
+    prints "$least
+$(unmet 'struct box::Box<struct box::Box<struct a::P>>::least')" q def "$subject::least"
+done
+prints 'source/a.cove:19:16: function Wrap::make: static int make()' q def 'struct a::Wrap<int>::make'
+fails "'struct Wrap<int>' names more than one type: 'struct a::Wrap<int>', 'struct b::Wrap<int>'" \
+    q def 'struct Wrap<int>::make'
+fails "no declaration named 'struct c::Wrap<int>::make'" q def 'struct c::Wrap<int>::make'
+for subject in 'struct Box<struct a::P>::first' first; do
+    prints 'source/a.cove:27:9: method struct box::Box<struct a::P>::first: int first() const' q def "$subject"
+done
+fails "'struct Box<struct P>' names more than one type" q def 'struct Box<struct P>::first'
+prints "$least" q def ABox::least
+# The module before an instance is the function's, as before a typedef.
+prints "$least" q def 'box::struct Box<struct a::P>::least'
+fails "'struct Box<struct P>' names more than one type" q def 'box::struct Box<struct P>::least'
+# An impl on a pointer to an instance is its container with every module path too, and a subject's instance before
+# ` *` takes each path written in full or left out.
+pq='source/b.cove:25:9: method struct box::Box<struct b::Q> *::pq: int pq() const'
+for subject in pq 'struct Box<struct Q> *::pq' 'b::struct Box<struct Q> *::pq' 'struct box::Box<struct b::Q> *::pq'; do
+    prints "$pq" q def "$subject"
+done
+fails "no declaration named 'struct Box<struct a::Q> *::pq'" q def 'struct Box<struct a::Q> *::pq'
+cd ..
+# The test build, which does not load `c`, spells `d`'s instance `struct Box<struct W>`, as the program's spells the C
+# tag's: a subject is matched with every module path, the same in both indexes, so each instance keeps its own functions
+# and notes, and the spelling both indexes give is an error naming the two; in the program alone it names the C one.
+mkdir -p cross/source
+printf '[project]\nname = "cross"\n' >cross/cove.project
+printf 'struct W {\n    int w;\n};\n' >cross/source/w.h
+cp spell/source/box.cove cross/source/box.cove
+printf 'import box;\nimport c "w.h";\n\nimpl box::Box<struct W> {\n    int only_c() const {
+        return 7;\n    }\n}\n' >cross/source/c.cove
+cat >cross/source/d.cove <<'COVE'
+import box;
+import std::ops;
+
+struct W {
+    int z;
+}
+
+impl ops::Ord for W {
+    int compare(const W *other) const {
+        return self.z - other.z;
+    }
+}
+
+typedef box::Box<W> DBox;
+COVE
+printf 'import c;\nimport d;\n\nint main() {\n    return 0;\n}\n' >cross/source/main.cove
+cat >cross/source/d_test.cove <<'COVE'
+import box;
+import d;
+import std::test;
+
+[[test]]
+void boxes() {
+    box::Box<d::W> b = {};
+    test::check(b.value.z == 0);
+}
+COVE
+cd cross
+only_c='source/c.cove:5:9: method struct box::Box<struct W>::only_c: int only_c() const'
+fails "no declaration named 'struct Box<struct d::W>::only_c'" q def 'struct Box<struct d::W>::only_c'
+prints "$least" q def 'struct Box<struct d::W>::least'
+prints "$least
+$(unmet 'struct box::Box<struct W>::least')" q def 'struct box::Box<struct W>::least'
+prints "$only_c" q def 'struct box::Box<struct W>::only_c'
+fails "'struct Box<struct W>' names more than one type: 'struct box::Box<struct W>', 'struct box::Box<struct d::W>'" \
+    q def 'struct Box<struct W>::only_c'
+rm source/d_test.cove
+prints "$only_c" q def 'struct Box<struct W>::only_c'
+# A test file's struct Box makes the test build's details spell d's instance `struct box::Box<struct W>`, the C
+# instance's spelling with every module path; containers name each instance with every module path in every build, so
+# the C instance has no `tf`, and the answer's container is a subject.
+cat >source/e_test.cove <<'COVE'
+import box;
+import d;
+
+struct Box {
+    int b;
+}
+
+impl box::Box<d::W> {
+    int tf() const {
+        return 2;
+    }
+}
+COVE
+tf='source/e_test.cove:9:9: method struct box::Box<struct d::W>::tf: int tf() const'
+for subject in tf 'struct Box<struct d::W>::tf' 'struct box::Box<struct d::W>::tf'; do
+    prints "$tf" q def "$subject"
+done
+fails "no declaration named 'struct Box<struct W>::tf'" q def 'struct Box<struct W>::tf'
+# The generic's keyword may be left out too.
+prints "$tf" q def 'Box<struct d::W>::tf'
+fails "'Box<struct W>' names more than one type: 'struct box::Box<struct W>', 'struct box::Box<struct d::W>'" \
+    q def 'Box<struct W>::tf'
 cd ..
 
 # A typedef of a C struct, a module's or its header's, names too the functions of another module's impls on a

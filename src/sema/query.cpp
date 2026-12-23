@@ -40,12 +40,12 @@ namespace fs = std::filesystem;
  * columns; an `impl`'s ten, ending in its type's declaration; an `alias`'s nine, ending in the impl as a typedef spells
  * it and whether it applies to the typedef's type; a `cdoc`'s ten; a `doc`'s and a `designates`' eight, the latter a
  * macro's use, the function it designates there and its name; a `partial`'s, a `callable`'s and a `cdecl`'s four; a
- * `scope`'s and a `module`'s three; a `header`'s two.
+ * `scope`'s, a `module`'s and a `spelling`'s three; a `header`'s two.
  */
 const std::map<std::string, size_t> FIELDS = {
     {"top", 12},    {"decl", 12},    {"use", 12},  {"block", 7}, {"span", 9},  {"impl", 10},   {"implements", 7},
     {"partial", 4}, {"callable", 4}, {"scope", 3}, {"doc", 8},   {"cdoc", 10}, {"cdecl", 4},   {"module", 3},
-    {"header", 2},  {"designates", 8}, {"alias", 9}};
+    {"header", 2},  {"designates", 8}, {"alias", 9}, {"spelling", 3}};
 
 /**
  * The source lines `show` prints of one declaration: about one screen, which keeps an answer under about 1,000 tokens;
@@ -114,6 +114,8 @@ struct Index {
     std::set<std::string> headers;              // each file the reading of the C headers read
     std::map<Place, TextRange> docs;            // a declaration's name -> its doc comment
     std::set<Place> cdecls;                     // each place of a C declaration a record targets
+    std::set<std::pair<std::string, std::string>> spellings;  // each instance's spelling and its spelling with every
+                                                              // module path (spelling lines)
 
     /**
      * A C declaration's place and a name it declares -> the file and range of the comment of the doc statement that
@@ -222,6 +224,8 @@ Index parse_index(const std::string &text) {
             index.module_names.emplace(f[1], f[2]);
         } else if (head == "header") {
             index.headers.insert(f[1]);
+        } else if (head == "spelling") {
+            index.spellings.emplace(f[1], f[2]);
         } else if (head == "cdecl") {
             index.cdecls.insert(place_of(f, 1));
         } else if (head == "cdoc") {
@@ -302,6 +306,36 @@ std::string use_text(const std::string &access, const std::vector<uint32_t> &lin
     }
 
     return "calls on " + line_list(lines);
+}
+
+/**
+ * How much of `subject`, from its start, spells the type that `full` spells with every struct, union and enum's module
+ * path (a `spelling` line), each path written in full or left out: `struct Box<struct P>` and
+ * `struct box::Box<struct geo::P>` spell `struct box::Box<struct geo::P>`, `struct Box<struct ui::P>` does not;
+ * npos where it spells another.
+ */
+size_t spelled_length(std::string_view subject, std::string_view full) {
+    constexpr std::string_view WORD = "0123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz";
+    size_t length = subject.size();
+
+    while (!full.empty()) {
+        std::string_view word = full.substr(0, std::max<size_t>(full.find_first_not_of(WORD), 1));
+        size_t colons = word.rfind("::");
+        size_t path = colons == std::string_view::npos ? 0 : colons + 2;
+
+        if (path > 0 && subject.starts_with(word.substr(0, path))) {
+            subject.remove_prefix(path);
+        }
+
+        if (!subject.starts_with(word.substr(path))) {
+            return std::string_view::npos;
+        }
+
+        subject.remove_prefix(word.size() - path);
+        full.remove_prefix(word.size());
+    }
+
+    return length - subject.size();
 }
 
 /** Answers the kinds of query from one parsed index, reading source lines as the checks read them. */
@@ -485,10 +519,10 @@ private:
 
     /**
      * Whether a subject, `name` or `Q::…::name`, ends the record's scope path: its module's name (a `module` line),
-     * then its container, or that container as a typedef of its type spells it (an `alias` line), then its name. A
-     * declaration named through a typedef whose type its impl does not apply to gets a note, as `T::f` reaches it in
-     * code and reports the bounds (spec 3.4, 8.7), also where another type spelled alike, an instance's own spelling
-     * over two modules' structs of one name, has an impl that applies.
+     * then its container, or that container as a typedef of its type spells it (an `alias` line), each naming an
+     * instance with every module path, then its name. A declaration named through a typedef whose type its impl does
+     * not apply to gets a note, as `T::f` reaches it in code and reports the bounds (spec 3.4, 8.7), also where another
+     * type spelled alike has an impl that applies.
      */
     bool named(const Record &r, const std::string &subject) {
         auto module = _index.module_names.find(r.at.file);
@@ -509,6 +543,63 @@ private:
         }
 
         return unmet || aliased(r.at, true, through);
+    }
+
+    /**
+     * Spell the instance `subject` starts with, after a module path and before `::` or a pointer's ` *`, with every
+     * module path (`spelling` lines), as containers and `alias` lines name an instance in every build, where it writes
+     * one with each module path in full or left out and its keyword or not (spelled_length); of several, those it
+     * writes as an index spells them or with every path; false after reporting that it still writes several.
+     */
+    bool respelled(std::string &subject) {
+        struct Fit {
+            size_t length = 0;   // of the instance in `subject`
+            bool exact = false;  // written as an index spells it or with every module path
+        };
+        constexpr std::string_view KEYWORD = "struct ";  // an instance's spelling starts with it: a generic is a struct
+        std::map<std::string, Fit> fits;                   // each instance it writes, with every module path
+        size_t keyword = subject.find(KEYWORD);
+        size_t start = keyword != std::string::npos && keyword >= 2 && subject.compare(keyword - 2, 2, "::") == 0
+                           ? keyword : 0;
+        std::string_view rest = std::string_view(subject).substr(start);  // after the module path before the instance
+
+        for (const auto &[spelling, full] : _index.spellings) {
+            size_t length = spelled_length(rest, rest.starts_with(KEYWORD) ? full : full.substr(KEYWORD.size()));
+            size_t after = length;  // past each ` *` of a pointer to the instance
+
+            while (after != std::string_view::npos && rest.substr(after).starts_with(" *")) {
+                after += 2;
+            }
+
+            if (after != std::string_view::npos && rest.substr(after).starts_with("::")) {
+                std::string_view written = rest.substr(0, length);
+                fits[full] = {length, fits[full].exact || written == spelling || written == full};
+            }
+        }
+
+        if (std::ranges::any_of(fits | std::views::values, &Fit::exact)) {
+            std::erase_if(fits, [](const auto &fit) { return !fit.second.exact; });
+        }
+
+        if (fits.size() > 1) {
+            std::string list;
+
+            for (const std::string &full : fits | std::views::keys) {
+                list += (list.empty() ? "'" : ", '") + full + "'";
+            }
+
+            error_general("'" + std::string(rest.substr(0, fits.begin()->second.length)) +
+                          "' names more than one type: " + list);
+
+            return false;
+        }
+
+        if (!fits.empty()) {
+            const auto &[full, fit] = *fits.begin();
+            subject = subject.substr(0, start) + full + subject.substr(start + fit.length);
+        }
+
+        return true;
     }
 
     /** Whether an `alias` line at `at`, its impl applying or not as `applies` says, has a typedef `matches` takes. */
@@ -579,7 +670,8 @@ private:
     /**
      * The declarations a subject names (docs/build/queries.md): the target of the record at a place, else every first
      * declaration's `top` record, trait function and field of that name whose scope path ends in the qualifier, and
-     * for a name alone, the C declarations of that name that records use, a file's own macros included.
+     * for a name alone, the C declarations of that name that records use, a file's own macros included; a subject's
+     * instance with each module path written in full or left out (respelled).
      *
      * @returns false after reporting that it names none.
      */
@@ -596,12 +688,18 @@ private:
             return !found.empty();
         }
 
+        std::string named_as = subject;  // its instance with every module path (respelled)
+
+        if (!respelled(named_as)) {
+            return false;
+        }
+
         // A function is named by its first declaration, which its later ones target.
         for (const Record &r : _index.records) {
             bool declaration = (r.role == "top" && r.target == r.at) ||
                                (r.role == "decl" && (r.kind == "method" || r.kind == "property"));
 
-            if (declaration && subject.ends_with(name(r)) && named(r, subject)) {
+            if (declaration && named_as.ends_with(name(r)) && named(r, named_as)) {
                 found.push_back(r);
             }
         }
