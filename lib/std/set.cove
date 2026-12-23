@@ -235,8 +235,8 @@ impl<K: hash::Hash + ops::Eq + AsStr> Set<K> {
      * Whether a key is in the set, looked up by its bytes, making no `K`.
      *
      * Parameters:
-     * - `key`: the view of the key to look up; a literal converts to it. Pass a `String` as `s.as_str()`:
-     *   the twin that takes a `String` copies it, which made `Map::get` of a short, inline one take twice as long.
+     * - `key`: the view of the key to look up; a literal or a `String` converts to it (spec 7.7), with no copy
+     *   of the `String`'s 32 bytes.
      *
      * Returns:
      * - `bool`: true when the set holds a key whose view equals `key`.
@@ -253,8 +253,8 @@ impl<K: hash::Hash + ops::Eq + AsStr> Set<K> {
      * move.
      *
      * Parameters:
-     * - `key`: the view of the key to remove; a literal converts to it. Pass a `String` as `s.as_str()`:
-     *   the twin that takes a `String` copies it, which made `Map::get` of a short, inline one take twice as long.
+     * - `key`: the view of the key to remove; a literal or a `String` converts to it (spec 7.7), with no copy
+     *   of the `String`'s 32 bytes.
      *
      * Returns:
      * - `K`: the stored key, or a zero-initialized key when no key's view equals `key`.

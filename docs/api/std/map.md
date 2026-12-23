@@ -396,8 +396,8 @@ view's, as [`string::AsStr`](string.md#AsStr) requires.
 
 Parameters:
 
-- `key`: the view of the key to look up; a literal converts to it. Pass a `String` as `s.as_str()`:
-the twin that takes a `String` copies it, which made [`Map::get`](#Map.get) of a short, inline one take twice as long.
+- `key`: the view of the key to look up; a literal or a `String` converts to it (spec 7.7), with no copy
+of the `String`'s 32 bytes.
 
 Returns:
 
@@ -420,8 +420,8 @@ Looks a key up by its bytes, to change its value, making no `K`. It adds nothing
 
 Parameters:
 
-- `key`: the view of the key to look up; a literal converts to it. Pass a `String` as `s.as_str()`:
-the twin that takes a `String` copies it, which made [`Map::get`](#Map.get) of a short, inline one take twice as long.
+- `key`: the view of the key to look up; a literal or a `String` converts to it (spec 7.7), with no copy
+of the `String`'s 32 bytes.
 
 Returns:
 
@@ -444,8 +444,8 @@ entries do not move.
 
 Parameters:
 
-- `key`: the view of the key to remove; a literal converts to it. Pass a `String` as `s.as_str()`:
-the twin that takes a `String` copies it, which made [`Map::get`](#Map.get) of a short, inline one take twice as long.
+- `key`: the view of the key to remove; a literal or a `String` converts to it (spec 7.7), with no copy
+of the `String`'s 32 bytes.
 
 Returns:
 

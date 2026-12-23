@@ -163,6 +163,11 @@ its view's, so a map or set keyed by one is looked up by a `Str` ([std::map](map
   rather than by `as_str()`'s branch, which a sort of mixed lengths mispredicts half the time, and comparing words
   rather than calling `memcmp`, made `sort::sort<String>` of 100,000 random strings take 5.25 ms instead of 9.3 to
   10.0, in plan `std-string-additions`'s measurements (2026-12-06, Ryzen 9 7900).
+- `String`'s hash equals its view's but reads an inline string's bytes as the struct's three aligned words. A `String`
+  passed by value, as `Map::get` takes its key, is copied by two 16-byte stores, and a read of 8 bytes that spans both
+  waits until they reach the cache; an aligned word lies inside one store and is read from it at once. On 10,000
+  identifiers of 3 to 14 bytes, `Map<String, V>::get(name)` took 10.5 ns instead of 14.6 (`map_test`'s
+  `looks_up_10000_identifiers_by_string`, 2026-12-23, Ryzen 9 7900, plan `string-words`).
 
 ## Builder
 

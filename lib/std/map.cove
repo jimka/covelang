@@ -725,8 +725,8 @@ impl<K: hash::Hash + ops::Eq + AsStr, V> Map<K, V> {
      * view's, as `string::AsStr` requires.
      *
      * Parameters:
-     * - `key`: the view of the key to look up; a literal converts to it. Pass a `String` as `s.as_str()`:
-     *   the twin that takes a `String` copies it, which made `Map::get` of a short, inline one take twice as long.
+     * - `key`: the view of the key to look up; a literal or a `String` converts to it (spec 7.7), with no copy
+     *   of the `String`'s 32 bytes.
      *
      * Returns:
      * - `const V *`: the address of the value of the key whose view equals `key`, read-only, or null when it is not
@@ -750,8 +750,8 @@ impl<K: hash::Hash + ops::Eq + AsStr, V> Map<K, V> {
      * Looks a key up by its bytes, to change its value, making no `K`. It adds nothing.
      *
      * Parameters:
-     * - `key`: the view of the key to look up; a literal converts to it. Pass a `String` as `s.as_str()`:
-     *   the twin that takes a `String` copies it, which made `Map::get` of a short, inline one take twice as long.
+     * - `key`: the view of the key to look up; a literal or a `String` converts to it (spec 7.7), with no copy
+     *   of the `String`'s 32 bytes.
      *
      * Returns:
      * - `V *`: the address of the value of the key whose view equals `key`, writable, or null when it is not there;
@@ -775,8 +775,8 @@ impl<K: hash::Hash + ops::Eq + AsStr, V> Map<K, V> {
      * entries do not move.
      *
      * Parameters:
-     * - `key`: the view of the key to remove; a literal converts to it. Pass a `String` as `s.as_str()`:
-     *   the twin that takes a `String` copies it, which made `Map::get` of a short, inline one take twice as long.
+     * - `key`: the view of the key to remove; a literal or a `String` converts to it (spec 7.7), with no copy
+     *   of the `String`'s 32 bytes.
      *
      * Returns:
      * - `Entry<K, V>`: the stored entry, or a zero-initialized entry when no key's view equals `key`.

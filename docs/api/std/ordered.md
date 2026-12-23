@@ -423,8 +423,8 @@ Looks a key up by its bytes, to read its value, making no `K`. `K`'s [`ops::Ord`
 
 Parameters:
 
-- `key`: the view of the key to look up; a literal converts to it. Pass a `String` as `s.as_str()`:
-the twin that takes a `String` copies it, which made `Map::get` of a short, inline one take twice as long.
+- `key`: the view of the key to look up; a literal or a `String` converts to it (spec 7.7), with no copy
+of the `String`'s 32 bytes.
 
 Returns:
 
@@ -446,8 +446,8 @@ Looks a key up by its bytes, to change its value, making no `K`. It adds nothing
 
 Parameters:
 
-- `key`: the view of the key to look up; a literal converts to it. Pass a `String` as `s.as_str()`:
-the twin that takes a `String` copies it, which made `Map::get` of a short, inline one take twice as long.
+- `key`: the view of the key to look up; a literal or a `String` converts to it (spec 7.7), with no copy
+of the `String`'s 32 bytes.
 
 Returns:
 
@@ -470,8 +470,8 @@ addresses and walks taken before are no longer valid.
 
 Parameters:
 
-- `key`: the view of the key to remove; a literal converts to it. Pass a `String` as `s.as_str()`:
-the twin that takes a `String` copies it, which made `Map::get` of a short, inline one take twice as long.
+- `key`: the view of the key to remove; a literal or a `String` converts to it (spec 7.7), with no copy
+of the `String`'s 32 bytes.
 
 Returns:
 
@@ -786,8 +786,8 @@ Whether a key is in the set, looked up by its bytes, making no `K`.
 
 Parameters:
 
-- `key`: the view of the key to look up; a literal converts to it. Pass a `String` as `s.as_str()`:
-the twin that takes a `String` copies it, which made `Map::get` of a short, inline one take twice as long.
+- `key`: the view of the key to look up; a literal or a `String` converts to it (spec 7.7), with no copy
+of the `String`'s 32 bytes.
 
 Returns:
 
@@ -809,8 +809,8 @@ taken before are no longer valid.
 
 Parameters:
 
-- `key`: the view of the key to remove; a literal converts to it. Pass a `String` as `s.as_str()`:
-the twin that takes a `String` copies it, which made `Map::get` of a short, inline one take twice as long.
+- `key`: the view of the key to remove; a literal or a `String` converts to it (spec 7.7), with no copy
+of the `String`'s 32 bytes.
 
 Returns:
 
