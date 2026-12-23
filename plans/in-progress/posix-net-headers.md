@@ -738,3 +738,100 @@ functions, `bindresvport`, the `inet6_` functions, the source-filter functions a
     is exact. The label describes the value a caller gets, which C converts to a pointer in every use but `sizeof`,
     `typeof` and `&`. The alternative, a label of `unsigned char[]`, cannot be checked: the probe would declare
     `unsigned char[] *q`, which is no C.
+
+---
+
+## Implementation Notes
+
+- **Inventory (step 1).** Rebuilt over the nine builds with this branch's release cove: socket 197 names and 21 tags,
+  in 282 and 17, netdb 127 and 10, inet 14, with 97 undocumented members under `-D_GNU_SOURCE`, as Addendum A gives.
+  AArch64 and RISC-V 64 match x86-64; `-D_XOPEN_SOURCE=700`, `-D_LARGEFILE64_SOURCE` and `-U_DEFAULT_SOURCE` add no
+  name. One difference: under Cove's default flags (and the three builds without `_GNU_SOURCE`), `struct iovec` and
+  its members `iov_base` and `iov_len` come through `sys/socket.h` with no text, since `std::posix::mman`'s tag entry
+  and `std::posix::fcntl`'s member entry are `optional` and their headers declare `struct iovec` only under
+  `-D_GNU_SOURCE`. Addendum A counted them as documented elsewhere from the `-D_GNU_SOURCE` build alone.
+- **`struct iovec` moved to `socket` (deviation; pending user review).** The plan said every earlier home stays; that
+  would leave the coverage check failing under default flags and hover on `msg_iov`'s elements without Cove's text.
+  The owner rule's step 4 (the header that declares it under the most builds) gives `sys/socket.h`, which includes
+  `bits/types/struct_iovec.h` in every build, against `sys/mman.h` and `fcntl.h` under `-D_GNU_SOURCE` only. So the
+  tag and its two members now have plain entries in `socket.cove`, citing POSIX `<sys/uio.h>`, and mman's and fcntl's
+  optional entries are removed; the ssot's plan choice says so. A program that imports `mman` or `fcntl` without
+  `socket` sees glibc's comment for `struct iovec`, as for any shared name whose home it does not load.
+- **Families as written.** `sys/socket.h` declares 27 `SOL_` names, not 29 (the plan's list has 27). The `CMSG_`
+  macros take separate entries for `CMSG_DATA`, `CMSG_FIRSTHDR` and `CMSG_NXTHDR`, one for `CMSG_SPACE` and
+  `CMSG_LEN`, and `CMSG_ALIGN` apart, since one family entry must give every name the same parameters. The G members
+  of `struct in6_pktinfo`, `struct ip6_mtuinfo`, `struct ucred` and `struct mmsghdr` share an entry per tag, as
+  `struct dirent64`'s do. Inside the long option families of `in`, names are alphabetical; the extra `AF_` and `PF_`
+  names follow the header's numeric order.
+- **Facts the plan did not foresee.**
+    - `bindresvport6`: glibc 2.39 declares it, but `libc.so.6` defines no such symbol on x86-64, AArch64 or RISC-V
+      64, so a call fails to link; its entry says so.
+    - `SCM_SRCRT`: glibc defines it as `IPV6_RXSRCRT`, which no header defines, so a use fails to compile; its entry
+      says so.
+    - `inet_net_ntop`, `inet_net_pton` and `inet_neta` live in `libresolv.so.2`, not `libc.so.6`; their entries say
+      that a program calling them links it (`libs = ["resolv"]`). `inet.cove` links nothing, so `std::net` does not
+      pull `libresolv` in.
+    - `IPPORT_RESERVED`: POSIX defines it in `<netdb.h>` as the highest reserved port; glibc and Linux reserve the
+      ports below it. The entry, in `in`, states both and cites POSIX `<netdb.h>`.
+    - The `inet6_` and source-filter functions have no installed Linux man page; they cite glibc's `netinet/in.h` and
+      name RFC 3542 or 3678.
+- **Cost lines measured in step 9** (strace, glibc 2.39, x86-64, `-D_GNU_SOURCE`), where they add to Addendum C:
+    - `bindresvport`: one `bind` per port tried, the first call of a process adding a `getpid`; glibc holds a lock.
+      The source-filter functions: one `getsockopt` or `setsockopt` each (`IP_MSFILTER`, `MCAST_MSFILTER`). The
+      `inet6_` functions and every `arpa/inet.h` function: no system call.
+    - `getprotobyname` and the other `getproto…` functions do not try `nscd`, unlike Addendum C's line; they read
+      `/etc/nsswitch.conf`, load its modules, then `/etc/protocols`. The `getrpc…` functions likewise, with
+      `/etc/rpc`.
+    - The host lookups (`gethostbyname`, `gethostbyaddr`, `gethostbyname2`, their `_r` twins, `gethostent`, and
+      `getnameinfo` with a name lookup): the first call reads `/etc/host.conf`, `/etc/resolv.conf` and
+      `/etc/nsswitch.conf` and tries `nscd`, then reads `/etc/hosts`; later calls read `/etc/hosts` again.
+      `getnameinfo` without `NI_NUMERICSERV` also reads `/etc/services`. The `getnet…` functions read
+      `/etc/networks`.
+    - The netgroup functions try `nscd`, then load the netgroup modules; `herror` makes one `writev`; `rresvport` a
+      `socket` and a `bind` per port tried; `rcmd` and `rexec` a host lookup, then a socket and `connect` (`rexec`
+      reads `~/.netrc` first); `ruserok` and `iruserok` read `/etc/hosts.equiv` and look up the user.
+    - `getaddrinfo_a` starts a helper thread (`mmap` of its stack, `clone3`); `gai_suspend` waits on a futex;
+      `gai_error` and `gai_cancel` make no system call.
+    - `CMSG_NXTHDR` calls a glibc function, which the header defines inline when the C compiler optimizes.
+- **Originality (step 10).** Six-word runs compared with the installed man pages (sections 2, 3 and 7) and glibc's
+  headers; POSIX.1-2024's pages were not compared, having no local copy. Rewritten: in socket, `listen`'s
+  `somaxconn` sentence, `MSG_OOB`, `MSG_TRUNC`, `recvmmsg` and `sendmmsg`'s `vlen`, and `msg_namelen` and
+  `msg_controllen`; in in, `IP_RETOPTS` and `ipi6_ifindex`; in netdb, `EAI_FAMILY`, `EAI_AGAIN`, `EAI_FAIL`,
+  `AI_ADDRCONFIG`, `innetgr`, `NI_NAMEREQD`, the four "official name" member lines, `rresvport`'s port range and
+  `gai_suspend`. Kept as fixed terms: "from host byte order to network byte order".
+- **Size.** The four modules hold 5,013 lines, within 5,100; the doc statements take 341 lines, continuation lines
+  included (the Verification grep, which looks for six spaces, counts 71 for socket). `net.cove` changes 28 lines, none
+  added. The two std tests change 9 lines against 8: aligning `net_test.cove`'s import comments after the longer
+  module name, as `make test`'s comment-gap rule asks four spaces. `test_vscode.sh` adds 21 code lines.
+- **Checks run** (targeted, as the run's instructions say): `gen_api.py --doc-format` of the four modules, mman and
+  fcntl with and without `-D_GNU_SOURCE`; `test_vscode.sh` (`make test ONLY='project/test_vscode'`); `cove test
+  --filter net_test` and `error_test` in debug and `--release`; `make test ONLY='api* tools …'` and `std*`; `make docs`.
+- **Manual checks of Expected Behaviour.** With `inet_nsap_ntoa`'s entry removed, `test_vscode.sh` fails naming
+  `inet_nsap_ntoa`. `import std::net;` built with `--cflag -D_GNU_SOURCE` still fails with `cannot convert 'struct
+  sockaddr *' to '__SOCKADDR_ARG'`, the recorded gap. `SO_REUSEADDR` after `import std::posix::socket;` has no `cdoc`
+  line, the recorded gap. The G entries (`accept4`, the forward-declared tags) are checked by the coverage check's
+  `-D_GNU_SOURCE` pass rather than by a hover in an editor.
+- **Audit round 1 fixes.** Invariant: an entry states only what glibc 2.39, Linux or POSIX.1-2024 does, checked by a
+  run or a source; a claim no source or run confirms is dropped, not kept. Each fix was checked by a C program on glibc
+  2.39 or against the kernel's headers.
+    - `gai_cancel` takes no null request (glibc returns `EAI_ALLDONE` for it and cancels nothing), and a canceled
+      request gets no notification and keeps the status `EAI_INPROGRESS`; `gai_cancel` and `gai_error` now say so,
+      and `gai_error`'s `Returns:` no longer names `EAI_CANCELED`.
+    - `inet_nsap_addr("47.0005.80", …)` gives four bytes, not three.
+    - `inet_neta` skips every byte of value 0, not only those that end the number: `10.0.2.0` gives `"10.2"`.
+    - Beside them, two advisories of the same kind, fixed for accuracy: `IPV6_PMTUDISC_DONT` no longer claims
+      fragmenting at 1,280 bytes, which no source gave; `PF_MAX` is said to name no family, as `AF_MAX` is; the
+      `IP_PMTUDISC_` entry cites `linux/in.h`, which documents `IP_PMTUDISC_INTERFACE` and `IP_PMTUDISC_OMIT`.
+- **Audit round 2 fixes.** Invariant: what the `getaddrinfo_a` family's entries say about a request's status and
+  notification is glibc 2.39's behaviour, run on it, not `getaddrinfo_a(3)`'s, which differs. Every entry that reads
+  it was rewritten together: `getaddrinfo_a` notifies by `sevp` once per call, when all its requests are done, not per
+  request; `gai_cancel` says the call's notification then never comes, and that the man page describes otherwise;
+  the `EAI_` codes' entry gives `EAI_INPROGRESS` for a canceled request too and `EAI_CANCELED` as `gai_cancel`'s
+  result; `gai_suspend`'s and the codes' `EAI_ALLDONE` count a canceled request as none.
+- **Fixes after the audit's cap** (round 3 reviewed the round 2 fixes and found one BLOCKING and one FOUND LATER
+  item; both are one-clause corrections, each confirmed by a run on glibc 2.39, made with no further review round,
+  pending the user's review). Invariant: as round 2's.
+    - `gai_cancel`: a canceled request keeps its call from ending, so a `GAI_WAIT` call waiting in another thread
+      never returns, as well as a `GAI_NOWAIT` call never notifying; `getaddrinfo_a`'s `mode` says so too.
+    - `gai_suspend` returns -11, `EAI_SYSTEM`'s value, with `errno` not set, when its time runs out, not `EAI_AGAIN`
+      as `getaddrinfo_a(3)` says (glibc returns `-EAGAIN`).
