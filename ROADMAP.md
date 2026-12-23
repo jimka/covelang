@@ -19,7 +19,7 @@ The tiers come first, one after another, then notes and other sections outside t
 |---|---|---|
 | [Generics](#before-the-library-generics) | Done | Nothing |
 | [Tier 1: foundations](#tier-1-foundations), with [Completing tier 1](#completing-tier-1) | Done | Intrusive lists and trait objects, recorded and not planned |
-| [Tier 2: the operating system](#tier-2-the-operating-system) | Done | Nothing; Linux-only facilities such as `epoll` come later |
+| [Tier 2: the operating system](#tier-2-the-operating-system) | Done | Nothing; Linux-only facilities such as `epoll` come later; `std::thread`'s `Mutex` and `Condition` are Linux futexes already (user decision, 2026-12-23) |
 | [Tier 3: formats written in Cove](#tier-3-formats-written-in-cove) | Not started | Every module |
 | [Tier 4: bindings](#tier-4-bindings) | Not started | Every module |
 | [Tier 5: media and graphics](#tier-5-media-and-graphics-in-ext) | Not started | Every `ext::` module; `std::math`, which replaced cglm, is done |
@@ -99,7 +99,7 @@ Recorded, not planned:
 
 ## Tier 2: the operating system
 
-**Done.** These are thin wrappers over libc and POSIX in the style of `std::io`. POSIX comes first, and Linux-only facilities such as `epoll` come later.
+**Done.** These are thin wrappers over libc and POSIX in the style of `std::io`. POSIX comes first, and Linux-only facilities such as `epoll` come later; `std::thread`'s `Mutex` and `Condition` are Linux futexes already (user decision, 2026-12-23).
 
 | Module | Status | Contents | Build or bind |
 |---|---|---|---|
@@ -107,7 +107,7 @@ Recorded, not planned:
 | `std::os` | Done | Environment variables, process exit, spawning a process (`posix_spawn`). Built: plan std-os (`plans/implemented/std-os.md`): `spawn`, `run`, the waits, signals, `exec`, `fork`, `env`, `set_env`, `find_program` and `cpu_count`. | Build |
 | `std::time` | Done | A monotonic clock, durations, calendar time, ISO 8601 formatting and parsing. Built: the monotonic clock and durations (`plans/implemented/std-time-clock.md`); the wall clock's `Time`, `DateTime` and RFC 3339 text, the ISO 8601 profile in common use (`plans/implemented/std-time-calendar.md`), measured against C, C++ and Rust, their times over std's in the default flag set (`docs/performance/results.md`): formatting, C's `gmtime_r` and `snprintf` 6.11, libstdc++'s `std::format` 7.76, jiff's `Display` 1.28; parsing, C's `sscanf` and `timegm` 9.18, jiff's `FromStr` 1.31. | Build |
 | `std::random` | Done | A seedable generator (PCG or xoshiro), operating system entropy (`getrandom`). Built: `Rng`, xoshiro256++ seeded by SplitMix64 as Rust's `SmallRng` and Zig's `DefaultPrng`, with Lemire's unbiased `below`, `fraction`, `fill` and `shuffle`, and `fill_entropy` over `getrandom` (`plans/implemented/std-random.md`), measured against Rust's `SmallRng` and Zig's `DefaultPrng`, their times over std's in the default flag set: 64-bit words 1.03 and 1.01, bounded integers 0.99 and 2.34, fractions 1.02 and 2.73, shuffles 1.77 and 1.24, byte fills 0.91 and 1.05 (`docs/performance/results.md`). | Build |
-| `std::thread` | Done | Threads, mutexes, condition variables, atomics over `pthread.h` and `stdatomic.h`. Built (`plans/implemented/std-thread.md`): `spawn` of a `Task`, `Thread`, `Mutex`, `Condition` with `wait_for` on the monotonic clock, and `load` to `fence` over the `atomic` types with an `Order`; the raw names in `std::thread::raw`; std's thread tests also run under ThreadSanitizer. Measured against C, C++, Rust and Zig, their times over std's in the default flag set (`docs/performance/results.md`): C's pthread calls 0.97 to 1.00; a lock and unlock in one thread 0.80 for Rust's and Zig's futex mutexes; four threads on one lock 2.29 for Rust and 0.72 for Zig; a spawn and join 1.01 to 1.02. | Build |
+| `std::thread` | Done | Threads, mutexes, condition variables, atomics over `pthread.h`, Linux's `futex` and `stdatomic.h`. Built (`plans/implemented/std-thread.md`, `plans/implemented/thread-futex.md`): `spawn` of a `Task`, `Thread`, `Mutex`, `Condition` with `wait_for` on the monotonic clock, and `load` to `fence` over the `atomic` types with an `Order`; the raw names in `std::thread::raw`; std's thread tests also run under ThreadSanitizer. Measured against C, C++, Rust and Zig, their times over std's in the default flag set (`docs/performance/results.md`): a lock and unlock in one thread 1.20 for C's `pthread_mutex_lock`, 1.00 for Rust and 1.00 for Zig; four threads on one lock 1.24 for C, 2.94 for Rust and 0.98 for Zig; a spawn and join 1.00 to 1.02. | Build |
 | `std::cli` | Done | Command-line argument parsing: `Args`, a walk over `argv` that the program drives, with `value()` and `rest()`; no option table. In place (`plans/implemented/std-cli.md`), designed against the C++ compiler's command line. | Build |
 | `std::net` | Done | TCP and UDP sockets, address resolution, then readiness polling. Built: plan std-net (`plans/implemented/std-net.md`): `Address`, `Address::parse`, `resolve`, `TcpListener`, `TcpStream` and `UdpSocket`; the raw names through `std::posix::socket`, `in`, `netdb` and `inet` (`plans/implemented/posix-net-headers.md`); readiness polling: `io::poll`, `io::Fd::set_nonblocking`, non-blocking `connect` and `accept`, `finish_connect` and `write_some`, and `std::posix::poll` (`plans/implemented/std-net-poll.md`). | Build |
 
