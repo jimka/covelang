@@ -597,3 +597,37 @@ alike.
     first read needs neither.
 
 **Coordinator's note (2026-12-23), pending the user's answer:** drafting found that `Str::compare` by words makes `sort<Str>` of 3-to-14-byte keys 1.35 to 1.5 times slower, which the research had not timed. Until the user answers, the implementation leaves out the word compare: step 3, the first test of step 7, the matching doc lines of step 8 and the `Str::compare` part of step 10's ssot sentence. The user is asked whether to keep it; if kept, those parts are added back as written.
+
+---
+
+## Implementation Notes
+
+- **`Str::compare` by words dropped, by the user's decision of 2026-12-23:** `Str::compare` keeps `memcmp`, since by
+  words it made `sort<Str>` of 3-to-14-byte keys 1.35 to 1.5 times slower. So step 3, the first test of step 7
+  (`views_and_strings_order_as_memcmp`; `string_compare_agrees_with_str_compare` stays), the doc lines of step 8 about
+  it (`docs/std/ordered.md`'s "one `memcmp`" sentence stays as it is, and `docs/std/string.md`'s bullet covers the
+  hash alone) and the `Str::compare` part of step 10's ssot sentence are not written; `.agents/ssot/strings.md`
+  records the decision. `_bytes()` stays as planned: it serves `String::compare` and `String::hash` both.
+- **Also left out with the word compare, my choice pending the user's review:** step 7's guard-page test,
+  `compare_reads_no_byte_past_either_view`, and step 9's `sorts_10000_identifier_views`, which existed to pin the word
+  compare's reads and time its sort; with `memcmp` kept, neither measures or checks anything this branch changes.
+  Before they were removed, the bench gave `sort<Str>` 380 µs against `qsort`'s 1,259 on 10,000 identifiers of 3 to
+  14 bytes (2026-12-23, Ryzen 9 7900, median of three).
+- **`docs/std/ordered.md`** gives the two times of `gets_10000_string_keys` as measured with the `memcmp` compare:
+  `get(name)` 80 ns, `get_str(name)` 92, so it says `get` is faster there.
+- **Measurements** (step 9), `cove test --release --bench`, pinned with `taskset -c 7`, under the bench lock, median of
+  three runs, load average about 4: `looks_up_10000_identifiers_by_string` `get(name)` 10.5 ns against `get_str(name)`
+  7.9; with `main`'s `String` hash, measured the same way, `get(name)` took 14.6 ns and `get_str(name)` 8.0.
+- **`_fold_seed`** masks the length (`len & 63`) where `Str`'s hash shifted by `len` unmasked, since `_fold_long`
+  passes lengths above 63; the values agree for every length up to 16, which `short_strings_take_one_folded_multiply`
+  pins.
+- **Audit round 1** found the two-line `uint64_t g = ...` statement of `String::hash`'s 17-to-22-byte path written
+  straight after `unsigned shift = ...;`, which `tools/style_check.py` rejects (the plan's snippet has the same
+  layout). Invariant restored: a multi-line statement has a blank line before it; a blank line changes no code, and
+  `api-docs` was written again since lines moved.
+- **Step 11** (one full `make test`) is left to the coordinator, as this run's rules ask: the worker ran the targeted
+  checks `std*`, `docs/*`, `site`, `api-docs`, `project/test_std_string` and `project/test_vscode`, and
+  `tools/style_check.py`.
+- **Audit round 3** (final) found `.agents/ssot/hashing.md` saying `_funnel` is shared by both string hashes, from the
+  plan's step 10 text; only `String`'s hash calls it, as its doc comment says. The sentence now names which hash calls
+  which helper; no code changed.
