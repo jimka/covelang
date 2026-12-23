@@ -1,6 +1,6 @@
 # Maps and sets
 
-`Map<K, V>` in `std::map` and `Set<K>` in `std::set` on one Swiss-style table: Abseil's control bytes, a group match in the leaf `std::map::group`, SSE2 16 slots on x86-64, Neon 8 on AArch64, SWAR 8 elsewhere and in `std::map::group::portable`; keys bounded by `hash::Hash + ops::Eq`; no seed; no heterogeneous lookup.
+`Map<K, V>` in `std::map` and `Set<K>` in `std::set` on one Swiss-style table: Abseil's control bytes, a group match in the leaf `std::map::group`, SSE2 16 slots on x86-64, Neon 8 on AArch64, SWAR 8 elsewhere and in `std::map::group::portable`; keys bounded by `hash::Hash + ops::Eq`; no seed; a map or set keyed by a string type also looked up by a `Str`.
 
 ## Decisions
 
@@ -10,6 +10,8 @@ The smallest map has 16 slots on x86-64 (user decision, 2026-12-05, `plans/imple
 
 The earlier map and hash choices are not fixed (user decision, 2026-12-05, on `plans/implemented/std-map-speed.md`): "As long as we have good and performant results for the operations, it's fine." Measurements decide the hash, the layout, the groups and the control bytes, not the choices of 2026-11-26.
 
+Lookup by a `Str` (user decision, 2026-12-23): a `Map`, `Set`, `OrderedMap` or `OrderedSet` keyed by a string type is looked up by a `Str` with no allocation and no copy of the key, and such a lookup costs what a `Map<Str, V>` lookup costs (plan `str-key-lookup`).
+
 ## Plan choices
 
 Plan choices, not the user's and open to change (plan `std-map`): Abseil's layout, chosen over Boost's and ankerl's by a C prototype's measurements at 16 to 1,000,000 identifier and pointer-like keys (the plan's addendum, a C prototype on a Ryzen 9 7900, committed 2026-12-04; at 10,000 identifiers, hits took 9.9 ns against 12.7 and 16.1); `group::WIDTH` 8 in the portable leaf, since 16-wide SWAR groups measured slower at every size up to 100,000; the portable group stays SWAR rather than 16-byte portable vectors, which [SIMD in std](simd-in-std.md) prefers where they measure faster, since narrowing a vector compare to a bit per slot takes two multiplies without a movemask and measured slower in every case (plan `std-simd-pass-leaves`, 2026-12-05); the tag from the hash's top 7 bits and the first group's first slot from its low bits, a multiple of the group width; triangular probing over groups; a load of at most 7/8 full or deleted slots; a rebuild with room for twice the entries, never fewer slots, so a table full of entries doubles and one whose room went to deleted slots is rebuilt at its size; a removal marks its slot empty when its group holds an empty slot, else deleted; one block per table, the slots and then the control bytes; `_Table` shared by `Map` and `Set`, not generic over the slot, only `find`, `insert`, `rehash` and `reserve` generic over the key, its fields public in name and its functions, `_Table` and `_NOT_FOUND` named with `_`, since `std::set` uses them, and `TAG_SHIFT` a `static constexpr` object, which copies may use (spec 7.5; `plans/implemented/std-internal-names.md`); `Set` in its own module `std::set`, its slots the keys alone; the API names, `insert` as the primitive returning the value's address and whether the key was there, `put` as `insert` and a store, `remove` returning the stored entry or key and discardable, iteration by `iter()` and `iter_mut()` (plan std-iteration-convention, [Iteration](iteration.md)); no seed, maps hashing with seed 0; `impl ops::Eq` for `Str` and `String` in `std::string`, by bytes.
@@ -18,9 +20,10 @@ Plan choices, not the user's and open to change (plan `std-map-speed`, 2026-12-0
 
 Element access (plan `std-const-element-access`, 2026-12-07, [Element access](element-access.md)): `get` returns a `const V *`, and `get_mut`, not const, a `V *`, with its own body; the cursor walk `next` that still returned a writable `Entry<K, V> *` was replaced by `iter()` and `iter_mut()` (plan std-iteration-convention).
 
+Plan choices, not the user's and open to change (plan `str-key-lookup`, 2026-12-23): the lookups by a `Str` are `get_str`, `get_str_mut` and `remove_str` on `Map` and `contains_str` and `remove_str` on `Set`, named for their twins with `_str` after the verb and `_mut` last ([Element access](element-access.md)), in a second impl of each container bounded by `string::AsStr`, as `impl<T: ops::Ord> Slice<T>` adds `sort` to a struct with no bound; `_Table::find` is `find<Q>`, generic over the key looked up, and takes its comparison as an `inline` function parameter, `map::_same<K>` (`K`'s `ops::Eq`) or `map::_same_view<K>` (the stored key's view against the `Str`), so one probe loop serves both and each copy calls its comparison directly; `remove`'s tail after `find` is `_take` in `Map` and in `Set`, shared with `remove_str`; a lookup by view hashes the `Str` with seed 0, as `get` hashes a key, which agrees with a string key's hash by `AsStr`'s contract ([Strings](strings.md)); a `tests/std` benchmark, `map_test::looks_up_10000_identifiers_by_view`, measures `get_str` beside `get` in place of a `bench/compare` row against Rust's `HashMap<String, V>` and C++'s transparent lookup.
+
 ## Known gaps
 
-- No heterogeneous lookup: a `Map<String, V>` is looked up with a `String`, not a `Str`, until a generic body can compare a `K` with a query of another type (spec 8.4; a trait takes no type parameter, spec 3.3). Keying by `Str` views of bytes kept elsewhere avoids the need.
 - Enum keys and pointer keys other than `void *` and `const void *` need what [Hashing](hashing.md) records.
 - Iteration is in slot order only; `std::ordered` keeps keys in order ([Ordered maps and sets](ordered-maps.md)).
 - A map of keys from untrusted input needs a key type whose `Hash` calls `hash::siphash13` with a secret key; maps have no seed of their own.
