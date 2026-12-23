@@ -665,3 +665,37 @@ static long reached(io::File *file) {
 [[test]] void closing_no_descriptor_is_ebadf() {
     test::check((io::Fd){}.close().is(EBADF, error::ERRNO));
 }
+
+[[test]] void read_some_reads_what_is_there_then_0_at_the_end() {
+    io::Fd temp, String path, io::Error made = fs::make_temp_file("cove-io-test-");
+    test::succeeded(made);
+    defer path.free();
+    defer (void)fs::remove(path.as_str());    // a file left behind fails no test
+    test::succeeded(temp.write_bytes("hello", 5));
+    test::succeeded(temp.close());
+
+    io::Fd fd, io::Error opened = fs::open(path.as_str(), io::READ);
+    test::succeeded(opened);
+    defer (void)fd.close();    // a descriptor only read from loses nothing at close
+
+    char buffer[64];
+    size_t n, io::Error e = fd.read_some(buffer, sizeof buffer);
+    test::succeeded(e);
+    test::equal<size_t>(n, 5);
+    test::equal_text((Str){ buffer, n }, "hello");
+
+    size_t at_end, io::Error end_e = fd.read_some(buffer, sizeof buffer);
+    test::succeeded(end_e);
+    test::equal<size_t>(at_end, 0);
+
+    size_t none, io::Error none_e = fd.read_some(buffer, 0);
+    test::succeeded(none_e);
+    test::equal<size_t>(none, 0);
+}
+
+[[test]] void read_some_on_no_descriptor_is_ebadf() {
+    char buffer[4];
+    size_t n, io::Error e = (io::Fd){}.read_some(buffer, sizeof buffer);
+    test::equal<size_t>(n, 0);
+    test::check(e.is(EBADF, error::ERRNO));
+}

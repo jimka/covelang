@@ -220,16 +220,18 @@ for none, for a C call that takes one. [`fs::open`](fs.md#descriptors) and `fs::
 
 The code that opened a descriptor, or received one as a result, owns it and closes it once with `close()`, whose
 `Error` it must use; the descriptor is closed either way, as on Linux. A function that takes an `Fd` borrows it. Its
-two methods for bytes keep the rules of `File`'s methods of the same names:
+three methods for bytes keep the rules of `File`'s methods of the same names, and `read_some`, which `File` lacks, has
+a name of its own:
 
 | Method | What it does |
 | --- | --- |
 | `fd.read_bytes(buffer, size)` | reads until `size` bytes or the end, and returns the count and an `Error` only for a read error: end of file is not one |
+| `fd.read_some(buffer, size)` | one `read`, which may return fewer bytes than asked before the end, as a pipe or a socket gives what has arrived; 0 at end of file, which is not an error |
 | `fd.write_bytes(data, size)` | writes every byte or fails; its result may be dropped, as `File`'s writes' may |
 
-Both repeat a call that returns fewer bytes than asked, and one that a signal interrupts (`EINTR`), so a write to a
-regular file takes one system call, and a read one too when the file holds `size` bytes more, else a second that finds
-the end.
+`read_bytes` and `write_bytes` repeat a call that returns fewer bytes than asked, and one that a signal interrupts
+(`EINTR`), so a write to a regular file takes one system call, and a read one too when the file holds `size` bytes
+more, else a second that finds the end. `read_some` repeats only a call that a signal interrupts.
 
 ## Paths
 

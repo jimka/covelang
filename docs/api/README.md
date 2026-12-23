@@ -49,6 +49,7 @@ The guide is [std](../std/README.md).
 - [`std::math::simd::portable`](std/math/simd/portable.md)
 - [`std::mem`](std/mem.md)
 - [`std::mem::arena`](std/mem/arena.md)
+- [`std::net`](std/net.md)
 - [`std::ops`](std/ops.md)
 - [`std::ordered`](std/ordered.md)
 - [`std::os`](std/os.md)

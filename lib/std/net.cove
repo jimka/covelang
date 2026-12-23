@@ -1,0 +1,833 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+/**
+ * TCP and UDP over IPv4 and IPv6: `Address`, an address and port held by value; `Address::parse` and `resolve`, which
+ * turn text and host names into addresses; and `TcpListener`, `TcpStream` and `UdpSocket`, each composing an
+ * `io::Fd`. Every call blocks, and every function that can fail returns its values, then an `Error`.
+ *
+ * Example:
+ * ```cove
+ * import std::net;
+ *
+ * (net::TcpStream, net::Error) connect_to(net::Str host) {
+ *     net::Address found[8];
+ *     _, net::Error e = net::resolve(host, 443, found);    // on success, found[0] is written
+ *
+ *     if (e.failed()) {
+ *         return (net::TcpStream){}, e;
+ *     }
+ *
+ *     return net::TcpStream::connect(found[0]);
+ * }
+ * ```
+ *
+ * See: [the std::net guide](https://covelang.org/std/net/), [std::net](https://covelang.org/api/std/net/).
+ */
+
+// Socket calls are C's, from the four headers, which net passes on to no importer. The constructors are static
+// functions, so that C's bind and connect stay reachable here unqualified. Every descriptor opened here is
+// close-on-exec, the accepted ones by accept4, declared below where glibc hides it.
+import std::error { Error };
+import std::string { Str, NOT_FOUND };
+import std::slice { Slice };
+import std::io;     // Fd, which each socket composes
+import std::fmt;    // parse_uint and format_uint, for ports and scopes
+import std::libc::assert;
+import std::libc::errno;
+import std::libc::string as cstring;    // memchr, memcpy and strlen; `as`, since std::string binds `string`
+import std::libc::stddef { size_t, offsetof };
+import std::libc::stdint { uint16_t, uint32_t, uint64_t, UINT16_MAX, UINT32_MAX };
+import c "sys/socket.h";    // socket, bind, listen, connect, send, sendto, recvmsg, shutdown, the AF_ and SOCK_ names
+import c "netinet/in.h";    // sockaddr_in and sockaddr_in6, htons and ntohs
+import c "netdb.h";         // getaddrinfo, freeaddrinfo, the EAI_ codes and NI_MAXHOST
+import c "arpa/inet.h";     // inet_pton and inet_ntop
+
+// Importers get net::Error, the last result of every function that can fail, with its methods, net::Str, the type of
+// the text Address::parse and resolve read, and net::Fd, the type each socket composes.
+export { Error, Str, io::Fd };
+
+#ifndef _GNU_SOURCE
+/**
+ * The C library's `accept4`: accepts a connection as `accept` does, with flags for the new descriptor, such as
+ * `SOCK_CLOEXEC`.
+ *
+ * Parameters:
+ * - `fd`: the listening socket.
+ * - `address`: where the peer's address goes, or null.
+ * - `size`: the room at `address` on entry, the address's size on return.
+ * - `flags`: `SOCK_CLOEXEC` and `SOCK_NONBLOCK`, or 0.
+ *
+ * Returns:
+ * - `int`: the connection's descriptor; -1 on failure, with `errno` set.
+ *
+ * Cost:
+ * C's `accept4`, whose cost the C library and the kernel decide; it waits for a connection.
+ *
+ * POSIX.1-2024 has it, and glibc declares it only under `_GNU_SOURCE`, so it is declared here, by its C name, where
+ * glibc's declaration is hidden.
+ */
+[[export("accept4")]] int accept4(int fd, struct sockaddr *address, socklen_t *size, int flags);
+#endif
+
+// port() reads, and Address::parse and resolve write, the port through the IPv4 structure for both families.
+static_assert(offsetof(struct sockaddr_in, sin_port) == offsetof(struct sockaddr_in6, sin6_port));
+
+/** An address's family, with the values of C's `AF_` constants. */
+enum Family {
+    UNSPECIFIED = AF_UNSPEC,    // the zero `Address`'s: no address
+    IPV4 = AF_INET,             // an IPv4 address
+    IPV6 = AF_INET6,            // an IPv6 address
+}
+
+/** Which directions `TcpStream::shutdown` ends, with the values of C's `SHUT_` constants. */
+enum Shutdown {
+    READING = SHUT_RD,                  // no more reads; a read returns 0
+    WRITING = SHUT_WR,                  // no more writes; the peer reads the end of the stream
+    READING_AND_WRITING = SHUT_RDWR,    // both
+}
+
+enum : size_t {
+    // The room `Address::format` writes into: "[", the address, "%", 10 digits of scope, "]", ":", 5 digits of port;
+    // INET6_ADDRSTRLEN counts the null byte.
+    ADDRESS_BUFFER_SIZE = INET6_ADDRSTRLEN + 19,
+};
+
+/**
+ * Writes a number in decimal, then a null byte, where `fmt::format_uint`'s `fmt::BUFFER_SIZE` bytes of room may not
+ * be left.
+ *
+ * Parameters:
+ * - `at`: where the digits go, with room for 10 digits and a null byte.
+ * - `value`: the number.
+ *
+ * Returns:
+ * - `char *`: the null byte after the digits.
+ *
+ * Cost:
+ * `fmt::format_uint` into a stack array, then a `memcpy` of its digits and the null byte.
+ */
+static char *write_number(char *at, uint32_t value) {
+    char digits[fmt::BUFFER_SIZE];
+    size_t len = fmt::format_uint(digits, value);
+    cstring::memcpy(at, digits, len + 1);
+
+    return at + len;
+}
+
+/**
+ * The size of the C socket address structure of a family, for `Address::from_raw` and `raw`; not `static`, since the
+ * inline `raw` is copied into its callers.
+ *
+ * Parameters:
+ * - `family`: `AF_INET`, or `AF_INET6` and any other, which the larger structure holds.
+ *
+ * Returns:
+ * - `socklen_t`: 16 for `AF_INET`, 28 otherwise.
+ *
+ * Cost:
+ * A compare.
+ */
+inline socklen_t _family_size(sa_family_t family) {
+    return family == AF_INET ? sizeof(struct sockaddr_in) : sizeof(struct sockaddr_in6);
+}
+
+/**
+ * An IPv4 or IPv6 address and a port, held by value in 28 bytes, laid out as C's `struct sockaddr_in` and
+ * `struct sockaddr_in6`, so that a socket call takes it with no conversion. The zero `Address`, `{}`, is no address:
+ * its family is `UNSPECIFIED`, and a socket call on it fails with `EAFNOSUPPORT`. `Address::parse`, `resolve` and
+ * `from_raw` make one.
+ */
+struct Address {
+    union {
+        struct sockaddr_in6 _v6;    // an IPv6 address, when the family is AF_INET6; first, so {} zeroes all of it
+        struct sockaddr_in _v4;     // an IPv4 address, when the family is AF_INET; its port is the IPv6 one's too
+        sa_family_t _family;        // AF_INET, AF_INET6, or AF_UNSPEC for {}
+    };
+}
+
+impl Address {
+    /**
+     * The `Address` of a C socket address, such as one `getpeername` or `recvfrom` wrote.
+     *
+     * Parameters:
+     * - `address`: the C address; read, not kept.
+     * - `size`: its size in bytes.
+     *
+     * Returns:
+     * - `Address`: the address; `{}` on failure.
+     * - `Error`: `EAFNOSUPPORT` in `error::ERRNO` for a family other than `AF_INET` and `AF_INET6`, `EINVAL` for a
+     *   `size` below the family's structure; else success.
+     *
+     * Cost:
+     * A compare of the family and a copy of at most 28 bytes.
+     */
+    static (Address, Error) from_raw(const struct sockaddr *address, socklen_t size) {
+        if (address.sa_family != AF_INET && address.sa_family != AF_INET6) {
+            return (Address){}, (Error){ EAFNOSUPPORT, error::ERRNO };
+        }
+
+        socklen_t need = _family_size(address.sa_family);
+
+        if (size < need) {
+            return (Address){}, (Error){ EINVAL, error::ERRNO };
+        }
+
+        Address out = {};
+        cstring::memcpy(&out, address, need);
+
+        return out, (Error){};
+    }
+
+    /**
+     * The C socket address and its size, for a C call that takes them, such as `bind`, `connect` or `sendto`.
+     *
+     * Returns:
+     * - `const struct sockaddr *`: the address, valid while this `Address` is.
+     * - `socklen_t`: its size: 16 for IPv4, 28 otherwise.
+     *
+     * Cost:
+     * A few instructions.
+     */
+    inline (const struct sockaddr *, socklen_t) raw() const {
+        return (const struct sockaddr *)&self._v6, _family_size(self._family);
+    }
+
+    /**
+     * The address's family.
+     *
+     * Returns:
+     * - `Family`: `IPV4`, `IPV6`, or `UNSPECIFIED` for `{}`.
+     *
+     * Cost:
+     * A load.
+     */
+    inline Family family() const {
+        return (Family)self._family;
+    }
+
+    /**
+     * The port, in the host's byte order.
+     *
+     * Returns:
+     * - `uint16_t`: the port; 0 for `{}`.
+     *
+     * Cost:
+     * A load and a byte swap.
+     */
+    inline uint16_t port() const {
+        return ntohs(self._v4.sin_port);
+    }
+
+    /**
+     * Writes the address and port as text, then a null byte: `127.0.0.1:8080`, `[::1]:443`, or `[fe80::1%2]:80` for
+     * an IPv6 address with scope 2. `Address::parse` reads the text back into the same address.
+     *
+     * Parameters:
+     * - `out`: where the text goes; it must have room for `ADDRESS_BUFFER_SIZE` bytes.
+     *
+     * Returns:
+     * - `size_t`: the length of the text, without the null byte.
+     *
+     * Cost:
+     * `inet_ntop`, whose cost the C library decides, a `strlen`, and one `fmt::format_uint` for the port and one for
+     * a nonzero scope.
+     *
+     * The family must be `IPV4` or `IPV6`, which debug builds assert; without asserts, `{}` writes `0.0.0.0:0`.
+     */
+    size_t format(char *out) const {
+        assert(self._family == AF_INET || self._family == AF_INET6);
+
+        char *at = out;
+
+        if (self._family == AF_INET6) {
+            *at++ = '[';
+            (void)inet_ntop(AF_INET6, &self._v6.sin6_addr, at, INET6_ADDRSTRLEN);    // the room is enough
+            at += cstring::strlen(at);
+
+            if (self._v6.sin6_scope_id != 0) {
+                *at++ = '%';
+                at = write_number(at, self._v6.sin6_scope_id);
+            }
+
+            *at++ = ']';
+        } else {
+            (void)inet_ntop(AF_INET, &self._v4.sin_addr, at, INET_ADDRSTRLEN);    // the room is enough
+            at += cstring::strlen(at);
+        }
+
+        *at++ = ':';
+        at = write_number(at, self.port());
+
+        return (size_t)(at - out);
+    }
+
+    /**
+     * Reads an address and port written as `Address::format` writes them: `127.0.0.1:8080`, `[::1]:443`, or
+     * `[fe80::1%2]:80` for an IPv6 address with scope 2. Host names are not read: `resolve` takes them.
+     *
+     * Parameters:
+     * - `text`: the text. The IP is in its standard form, through `inet_pton`, so IPv4 is a dotted quad of four decimal
+     *   numbers; an IPv6 address is in brackets, and its scope after `%` is a number, not an interface name.
+     *
+     * Returns:
+     * - `Address`: the address; `{}` on failure.
+     * - `Error`: `INVALID_ADDRESS` in `error::STD` for any text it cannot read, such as one without a port or with a
+     *   port above 65535; else success.
+     *
+     * Cost:
+     * O(n) in `text`'s bytes: a backward scan for `:`, `fmt::parse_uint` of the port, a copy of the IP into a stack
+     * array and `inet_pton`, whose cost the C library decides; for a scope, another `fmt::parse_uint`.
+     */
+    static (Address, Error) parse(Str text) {
+        size_t colon = text.rfind_byte(':');
+
+        if (colon == NOT_FOUND) {
+            return (Address){}, (Error){ error::INVALID_ADDRESS, error::STD };
+        }
+
+        uint64_t port, Error bad_port = fmt::parse_uint(text.slice(colon + 1, text.len));
+        Str host = text.slice(0, colon);
+        bool bracketed = host.starts_with("[") && host.ends_with("]");
+        Address out = {};
+        bool ok = bracketed ? parse_ipv6(host.slice(1, host.len - 1), &out) : parse_ipv4(host, &out);
+
+        if (!ok || bad_port.failed() || port > UINT16_MAX) {
+            return (Address){}, (Error){ error::INVALID_ADDRESS, error::STD };
+        }
+
+        out._v4.sin_port = htons((uint16_t)port);
+
+        return out, (Error){};
+    }
+}
+
+/**
+ * Copies a text and a null byte into a buffer, for a C call that takes a C string.
+ *
+ * Parameters:
+ * - `text`: the text; an empty one gives `""`.
+ * - `buffer`: where the copy goes.
+ * - `size`: the room at `buffer`, the null byte included.
+ *
+ * Returns:
+ * - `const char *`: the C string, valid while `buffer` is; null on failure.
+ * - `Error`: `INVALID_ADDRESS` in `error::STD` for a text of `size` bytes or more, `NULL_BYTE` for one that holds a
+ *   null byte; else success.
+ *
+ * Cost:
+ * A compare, a `memchr` and a `memcpy`.
+ */
+static (const char *, Error) to_c_text(Str text, char *buffer, size_t size) {
+    if (text.len >= size) {
+        return nullptr, (Error){ error::INVALID_ADDRESS, error::STD };
+    }
+
+    if (text.len != 0) {    // an empty Str's data may be null, which memchr and memcpy do not take (C23 7.1.4)
+        if (cstring::memchr(text.data, '\0', text.len) != nullptr) {
+            return nullptr, (Error){ error::NULL_BYTE, error::STD };
+        }
+
+        cstring::memcpy(buffer, text.data, text.len);
+    }
+
+    buffer[text.len] = '\0';
+
+    return buffer, (Error){};
+}
+
+/**
+ * Reads an IPv4 address in its standard form, a dotted quad of four decimal numbers, into an address's IPv4 part.
+ *
+ * Parameters:
+ * - `text`: the address, without a port.
+ * - `out`: the address to fill; its family and IP are written, its port left alone.
+ *
+ * Returns:
+ * - `bool`: whether `text` is such an address.
+ *
+ * Cost:
+ * O(n) in `text`'s bytes: `to_c_text`'s copy, then `inet_pton`, whose cost the C library decides.
+ */
+static bool parse_ipv4(Str text, Address *out) {
+    char c_text[INET_ADDRSTRLEN];
+    const char *ip, Error e = to_c_text(text, c_text, sizeof(c_text));
+
+    if (e.failed() || inet_pton(AF_INET, ip, &out._v4.sin_addr) != 1) {
+        return false;
+    }
+
+    out._v4.sin_family = AF_INET;
+
+    return true;
+}
+
+/**
+ * Reads an IPv6 address, with a numeric scope after `%` or none, into an address's IPv6 part.
+ *
+ * Parameters:
+ * - `text`: the address, without brackets or port: `ip` or `ip%scope`.
+ * - `out`: the address to fill; its family, IP and scope are written, its port left alone.
+ *
+ * Returns:
+ * - `bool`: whether `text` is such an address with a scope of at most `UINT32_MAX`.
+ *
+ * Cost:
+ * O(n) in `text`'s bytes: a `cut` at `%`, `to_c_text`'s copy and `inet_pton`, whose cost the C library decides; for
+ * a scope, a `fmt::parse_uint`.
+ */
+static bool parse_ipv6(Str text, Address *out) {
+    Str ip, Str scope, bool scoped = text.cut("%");
+    char c_text[INET6_ADDRSTRLEN];
+    const char *c_ip, Error e = to_c_text(ip, c_text, sizeof(c_text));
+
+    if (e.failed() || inet_pton(AF_INET6, c_ip, &out._v6.sin6_addr) != 1) {
+        return false;
+    }
+
+    if (scoped) {
+        uint64_t id, Error bad = fmt::parse_uint(scope);
+
+        if (bad.failed() || id > UINT32_MAX) {
+            return false;
+        }
+
+        out._v6.sin6_scope_id = (uint32_t)id;
+    }
+
+    out._v6.sin6_family = AF_INET6;
+
+    return true;
+}
+
+/**
+ * Resolves a host name, or an IP address as text, into addresses with a port, through the C library's
+ * `getaddrinfo`, and copies them into the caller's array, in `getaddrinfo`'s order. Each address comes once, as for
+ * a TCP connection. It returns how many there are, which may be more than `out` holds: only the first `out.len` are
+ * written, as `snprintf` reports the length it needed.
+ *
+ * Parameters:
+ * - `host`: a host name, such as `localhost`, or an IP address, such as `::1` or `fe80::1%eth0`, without brackets.
+ * - `port`: the port each address gets.
+ * - `out`: where the addresses go; may be empty.
+ *
+ * Returns:
+ * - `size_t`: how many addresses the name has; 0 on failure.
+ * - `Error`: `INVALID_ADDRESS` in `error::STD` for a host of `NI_MAXHOST` bytes or more, `NULL_BYTE` for one that
+ *   holds a null byte, a `getaddrinfo` code in `error::RESOLVE`, such as `EAI_NONAME` for a name that does not
+ *   exist, or errno's `Error` for `EAI_SYSTEM`; else success.
+ *
+ * Cost:
+ * A `memchr` and a copy of `host` into a stack array; then `getaddrinfo`, which allocates its list in the C library
+ * and may read `/etc/hosts` and ask a name server over the network, blocking until it answers or times out, so the
+ * C library and the network decide its cost; a copy per address; and `freeaddrinfo`.
+ */
+(size_t, Error) resolve(Str host, uint16_t port, Slice<Address> out) {
+    char buffer[NI_MAXHOST];
+    const char *name, Error e = to_c_text(host, buffer, sizeof(buffer));
+
+    if (e.failed()) {
+        return 0, e;
+    }
+
+    struct addrinfo hints = { .ai_socktype = SOCK_STREAM };    // each address once, not once per socket type
+    struct addrinfo *found = nullptr;
+    int code = getaddrinfo(name, nullptr, &hints, &found);
+
+    if (code == EAI_SYSTEM) {
+        return 0, error::from_errno();
+    }
+
+    if (code != 0) {
+        return 0, (Error){ code, error::RESOLVE };
+    }
+
+    defer freeaddrinfo(found);
+    size_t count = 0;
+
+    for (struct addrinfo *entry = found; entry != nullptr; entry = entry.ai_next) {
+        Address address, Error other = Address::from_raw(entry.ai_addr, entry.ai_addrlen);
+
+        if (other.failed()) {
+            continue;    // a family an Address does not hold
+        }
+
+        address._v4.sin_port = htons(port);
+
+        if (count < out.len) {
+            out.data[count] = address;
+        }
+
+        count++;
+    }
+
+    return count, (Error){};
+}
+
+/**
+ * A new socket of an address's family, close-on-exec.
+ *
+ * Parameters:
+ * - `address`: the address whose family the socket takes.
+ * - `type`: `SOCK_STREAM` or `SOCK_DGRAM`.
+ *
+ * Returns:
+ * - `int`: the descriptor, which the caller closes; -1 on failure.
+ * - `Error`: errno's `Error` when `socket` fails, `EAFNOSUPPORT` for `{}`; else success.
+ *
+ * Cost:
+ * One `socket` system call, whose cost the kernel decides.
+ */
+static (int, Error) open_socket(Address address, int type) {
+    int fd = socket(address._family, type | SOCK_CLOEXEC, 0);
+
+    return fd, fd < 0 ? error::from_errno() : (Error){};
+}
+
+/**
+ * Takes errno's `Error` for a call on a new socket that just failed, then closes the socket.
+ *
+ * Parameters:
+ * - `fd`: the socket, which it closes.
+ *
+ * Returns:
+ * - `Error`: errno's `Error`, read before the close.
+ *
+ * Cost:
+ * A read of `errno` and one `close` system call.
+ */
+static Error fail_and_close(int fd) {
+    Error e = error::from_errno();
+    (void)io::Fd::from_raw(fd).close();    // the failure that matters is the one before
+
+    return e;
+}
+
+/**
+ * The address a socket is bound to, as `getsockname` reports it.
+ *
+ * Parameters:
+ * - `fd`: the socket; borrowed.
+ *
+ * Returns:
+ * - `Address`: the address; `{}` on failure.
+ * - `Error`: errno's `Error` when `getsockname` fails, such as `EBADF`; else success.
+ *
+ * Cost:
+ * One `getsockname` system call, whose cost the kernel decides.
+ */
+static (Address, Error) local_address_of(io::Fd fd) {
+    Address address = {};
+    socklen_t size = sizeof(address);
+
+    if (getsockname(fd.raw(), (struct sockaddr *)&address, &size) != 0) {
+        return (Address){}, error::from_errno();
+    }
+
+    return address, (Error){};
+}
+
+/**
+ * A TCP socket that listens for connections. The zero `TcpListener`, `{}`, is no socket: its calls fail with
+ * `EBADF`. The code that bound it closes it once with `close()`, promoted from `io::Fd`, as are `raw()` and the
+ * descriptor's other methods.
+ */
+struct TcpListener {
+    compose io::Fd fd;    // the listening socket; its methods, close() among them, are the listener's
+}
+
+/**
+ * One TCP connection, from `TcpStream::connect` or `TcpListener::accept`. The zero `TcpStream`, `{}`, is no
+ * connection: its calls fail with `EBADF`. The code that made it closes it once with `close()`, promoted from
+ * `io::Fd`, as are `read_some`, `read_bytes` and `raw()`. Its own `write_bytes` hides the descriptor's, which a peer
+ * that closed would answer with `SIGPIPE`, ending the process; `stream.fd.write_bytes` still makes that call.
+ */
+struct TcpStream {
+    compose io::Fd fd;    // the connected socket; read_some, read_bytes, close and raw are the stream's
+}
+
+impl TcpListener {
+    /**
+     * A socket bound to an address that listens for connections, close-on-exec. It sets `SO_REUSEADDR`, so a server
+     * restarted while its old connections wait in `TIME_WAIT` binds its port again, and listens with `SOMAXCONN`,
+     * which the kernel caps.
+     *
+     * Parameters:
+     * - `address`: where to listen; port 0 lets the system pick a free port, which `local_address` reports.
+     *
+     * Returns:
+     * - `TcpListener`: the listener, which the caller closes; `{}` on failure.
+     * - `Error`: errno's `Error` of the call that failed, such as `EADDRINUSE` for a port another socket listens on
+     *   or `EAFNOSUPPORT` for `{}`; else success.
+     *
+     * Cost:
+     * The system calls `socket`, `setsockopt`, `bind` and `listen`, whose cost the kernel decides; on failure, a
+     * `close`.
+     */
+    static (TcpListener, Error) bind(Address address) {
+        int fd, Error e = open_socket(address, SOCK_STREAM);
+
+        if (e.failed()) {
+            return (TcpListener){}, e;
+        }
+
+        int on = 1;
+        const struct sockaddr *raw, socklen_t size = address.raw();
+
+        if (setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on)) != 0 || bind(fd, raw, size) != 0
+            || listen(fd, SOMAXCONN) != 0) {
+            return (TcpListener){}, fail_and_close(fd);
+        }
+
+        return (TcpListener){ .fd = io::Fd::from_raw(fd) }, (Error){};
+    }
+
+    /**
+     * Waits for a connection and accepts it, close-on-exec. A wait that a signal interrupts is repeated.
+     *
+     * Returns:
+     * - `TcpStream`: the connection, which the caller closes; `{}` on failure.
+     * - `Address`: the peer's address; `{}` on failure.
+     * - `Error`: errno's `Error` when `accept4` fails, such as `EBADF` for `{}`; else success.
+     *
+     * Cost:
+     * One `accept4` system call, which waits for a connection and whose cost the kernel decides; again per `EINTR`.
+     */
+    (TcpStream, Address, Error) accept() const {
+        Address peer = {};
+        socklen_t size = sizeof(peer);
+        int fd = accept4(self.raw(), (struct sockaddr *)&peer, &size, SOCK_CLOEXEC);
+
+        while (fd < 0 && errno == EINTR) {
+            size = sizeof(peer);
+            fd = accept4(self.raw(), (struct sockaddr *)&peer, &size, SOCK_CLOEXEC);
+        }
+
+        if (fd < 0) {
+            return (TcpStream){}, (Address){}, error::from_errno();
+        }
+
+        return (TcpStream){ .fd = io::Fd::from_raw(fd) }, peer, (Error){};
+    }
+
+    /**
+     * The address the listener is bound to, with the port the system picked for port 0.
+     *
+     * Returns:
+     * - `Address`: the address; `{}` on failure.
+     * - `Error`: errno's `Error` when `getsockname` fails, such as `EBADF` for `{}`; else success.
+     *
+     * Cost:
+     * One `getsockname` system call, whose cost the kernel decides.
+     */
+    (Address, Error) local_address() const {
+        return local_address_of(self.fd);
+    }
+}
+
+impl TcpStream {
+    /**
+     * A connection to an address, close-on-exec: it waits for the handshake. A connect that a signal interrupts is
+     * not repeated: the socket is closed and the `Error` is `EINTR`, and the caller may connect again.
+     *
+     * Parameters:
+     * - `address`: the peer to connect to.
+     *
+     * Returns:
+     * - `TcpStream`: the connection, which the caller closes; `{}` on failure.
+     * - `Error`: errno's `Error` of the call that failed, such as `ECONNREFUSED` when nothing listens there or
+     *   `EAFNOSUPPORT` for `{}`; else success.
+     *
+     * Cost:
+     * The system calls `socket` and `connect`, which waits for the handshake, whose cost the kernel and the network
+     * decide; on failure, a `close`.
+     */
+    static (TcpStream, Error) connect(Address address) {
+        int fd, Error e = open_socket(address, SOCK_STREAM);
+
+        if (e.failed()) {
+            return (TcpStream){}, e;
+        }
+
+        const struct sockaddr *raw, socklen_t size = address.raw();
+
+        if (connect(fd, raw, size) != 0) {
+            return (TcpStream){}, fail_and_close(fd);
+        }
+
+        return (TcpStream){ .fd = io::Fd::from_raw(fd) }, (Error){};
+    }
+
+    /**
+     * Writes every byte, as `io::Fd::write_bytes` does, but with `send` and `MSG_NOSIGNAL`: a peer that closed makes
+     * it fail with `EPIPE`, where a `write` would raise `SIGPIPE` and end the process. A send that takes fewer bytes
+     * is repeated with the rest, as is one that `EINTR` interrupts.
+     *
+     * Parameters:
+     * - `data`: the bytes.
+     * - `size`: the number of bytes at `data`; 0 makes no call.
+     *
+     * Returns:
+     * - `Error`: errno's `Error` when a send fails, such as `EPIPE` or `ECONNRESET` once the peer closed,
+     *   `error::UNKNOWN` in `error::STD` when one takes no byte and reports nothing, or success.
+     *
+     * Cost:
+     * One `send` system call per short write, whose cost the kernel decides; one when the kernel takes every byte.
+     */
+    [[discardable]] Error write_bytes(const void *data, size_t size) const {
+        const char *bytes = data;
+
+        while (size != 0) {
+            ssize_t n = send(self.raw(), bytes, size, MSG_NOSIGNAL);
+
+            if (n > 0) {
+                bytes += n;
+                size -= (size_t)n;
+            } else if (n == 0) {
+                return (Error){ error::UNKNOWN, error::STD };
+            } else if (errno != EINTR) {
+                return error::from_errno();
+            }
+        }
+
+        return (Error){};
+    }
+
+    /**
+     * Ends reading, writing or both on the connection, as C's `shutdown` does; the descriptor stays open. After
+     * `WRITING`, the peer's reads return the end of the stream.
+     *
+     * Parameters:
+     * - `how`: the directions to end.
+     *
+     * Returns:
+     * - `Error`: errno's `Error` when `shutdown` fails, such as `ENOTCONN`; else success.
+     *
+     * Cost:
+     * One `shutdown` system call, whose cost the kernel decides.
+     */
+    Error shutdown(Shutdown how) const {
+        return shutdown(self.raw(), how) != 0 ? error::from_errno() : (Error){};
+    }
+}
+
+/**
+ * A UDP socket, bound to an address, that sends and receives datagrams. The zero `UdpSocket`, `{}`, is no socket: its
+ * calls fail with `EBADF`. The code that bound it closes it once with `close()`, promoted from `io::Fd`, as are
+ * `raw()` and `read_some`, which receives one datagram and drops its sender.
+ */
+struct UdpSocket {
+    compose io::Fd fd;    // the datagram socket; its methods, close() among them, are the socket's
+}
+
+impl UdpSocket {
+    /**
+     * A UDP socket bound to an address, close-on-exec. It sets no option, so two sockets never share a port.
+     *
+     * Parameters:
+     * - `address`: where to receive; port 0 lets the system pick a free port, which `local_address` reports.
+     *
+     * Returns:
+     * - `UdpSocket`: the socket, which the caller closes; `{}` on failure.
+     * - `Error`: errno's `Error` of the call that failed, such as `EADDRINUSE` or `EAFNOSUPPORT` for `{}`; else
+     *   success.
+     *
+     * Cost:
+     * The system calls `socket` and `bind`, whose cost the kernel decides; on failure, a `close`.
+     */
+    static (UdpSocket, Error) bind(Address address) {
+        int fd, Error e = open_socket(address, SOCK_DGRAM);
+
+        if (e.failed()) {
+            return (UdpSocket){}, e;
+        }
+
+        const struct sockaddr *raw, socklen_t size = address.raw();
+
+        if (bind(fd, raw, size) != 0) {
+            return (UdpSocket){}, fail_and_close(fd);
+        }
+
+        return (UdpSocket){ .fd = io::Fd::from_raw(fd) }, (Error){};
+    }
+
+    /**
+     * Sends one datagram to an address. A send that a signal interrupts is repeated.
+     *
+     * Parameters:
+     * - `data`: the datagram's bytes.
+     * - `size`: the number of bytes at `data`.
+     * - `to`: the address to send to.
+     *
+     * Returns:
+     * - `Error`: errno's `Error` when `sendto` fails, such as `EMSGSIZE` for a datagram too long to send; else
+     *   success.
+     *
+     * Cost:
+     * One `sendto` system call, whose cost the kernel decides; again per `EINTR`.
+     */
+    [[discardable]] Error send_to(const void *data, size_t size, Address to) const {
+        const struct sockaddr *raw, socklen_t raw_size = to.raw();
+        ssize_t n = sendto(self.raw(), data, size, 0, raw, raw_size);
+
+        while (n < 0 && errno == EINTR) {
+            n = sendto(self.raw(), data, size, 0, raw, raw_size);
+        }
+
+        return n < 0 ? error::from_errno() : (Error){};
+    }
+
+    /**
+     * Waits for one datagram and receives it with its sender. A datagram longer than the buffer gives the bytes that
+     * fit and `EMSGSIZE`, where C's `recvfrom` would cut it short in silence. A wait that a signal interrupts is
+     * repeated.
+     *
+     * Parameters:
+     * - `buffer`: where the datagram's bytes go.
+     * - `size`: the room at `buffer`.
+     *
+     * Returns:
+     * - `size_t`: the bytes written to `buffer`; 0 on failure.
+     * - `Address`: the sender; `{}` on failure.
+     * - `Error`: `EMSGSIZE` in `error::ERRNO` ("Message too long") for a datagram cut short, with the bytes that fit
+     *   and the sender; errno's `Error` when `recvmsg` fails; else success.
+     *
+     * Cost:
+     * One `recvmsg` system call, which waits for a datagram and whose cost the kernel decides; again per `EINTR`.
+     */
+    (size_t, Address, Error) receive_from(void *buffer, size_t size) const {
+        Address from = {};
+        struct iovec part = { .iov_base = buffer, .iov_len = size };
+        struct msghdr message = { .msg_name = &from, .msg_namelen = sizeof(from), .msg_iov = &part, .msg_iovlen = 1 };
+        ssize_t n = recvmsg(self.raw(), &message, 0);
+
+        while (n < 0 && errno == EINTR) {
+            n = recvmsg(self.raw(), &message, 0);
+        }
+
+        if (n < 0) {
+            return 0, (Address){}, error::from_errno();
+        }
+
+        if ((message.msg_flags & MSG_TRUNC) != 0) {
+            return (size_t)n, from, (Error){ EMSGSIZE, error::ERRNO };
+        }
+
+        return (size_t)n, from, (Error){};
+    }
+
+    /**
+     * The address the socket is bound to, with the port the system picked for port 0.
+     *
+     * Returns:
+     * - `Address`: the address; `{}` on failure.
+     * - `Error`: errno's `Error` when `getsockname` fails, such as `EBADF` for `{}`; else success.
+     *
+     * Cost:
+     * One `getsockname` system call, whose cost the kernel decides.
+     */
+    (Address, Error) local_address() const {
+        return local_address_of(self.fd);
+    }
+}

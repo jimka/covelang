@@ -4,8 +4,8 @@
 
 /**
  * Failures: `Error`, a code and a domain, which every std function that can fail returns after its values, by the error
- * convention std's modules follow; std's domains, `ERRNO` and `STD`, and its codes; `from_errno`, for a C call that
- * failed; and `message`, an error's text.
+ * convention std's modules follow; std's domains, `ERRNO`, `STD` and `RESOLVE`, and its codes; `from_errno`, for a C
+ * call that failed; and `message`, an error's text.
  *
  * Example:
  * ```cove
@@ -45,8 +45,9 @@ static_assert(sizeof(Error) == 8);
 
 /** The domains std reserves, of the 0 to 255 it keeps; 0 is used only by the success value. */
 enum : uint32_t {
-    ERRNO = 1,    // `code` is an `errno` value (`ENOENT`, `ERANGE`, …)
-    STD = 2,      // `code` is one of std's codes below
+    ERRNO = 1,      // `code` is an `errno` value (`ENOENT`, `ERANGE`, …)
+    STD = 2,        // `code` is one of std's codes below
+    RESOLVE = 3,    // `code` is a `getaddrinfo` `EAI_` value (`EAI_NONAME`, `EAI_AGAIN`, …); std::net gives it
 };
 
 /** std's codes, in domain `STD`, numbered from 1 without gaps: each has an entry in `message`'s table. */
@@ -61,7 +62,25 @@ enum : int32_t {
     INVALID_RADIX = 8,       // a number base (radix) outside the ones the function reads; `std::fmt` gives it
     INVALID_PATH = 9,        // a path the system cannot take: it holds a null byte; std's path functions give it
     NULL_BYTE = 10,          // a text for C that holds a null byte, which C would read cut short; std::os gives it
+    INVALID_ADDRESS = 11,    // a network address or host name std::net cannot read; std::net gives it
 };
+
+/**
+ * The C library's `gai_strerror`: the text of a `getaddrinfo` code.
+ *
+ * Parameters:
+ * - `code`: an `EAI_` value.
+ *
+ * Returns:
+ * - `const char *`: its text, which the C library owns.
+ *
+ * Cost:
+ * C's `gai_strerror`, whose cost the C library decides.
+ *
+ * Declared here so that every program's C file need not include `netdb.h`, which declares it, since every module
+ * imports `std::error`.
+ */
+[[export("gai_strerror")]] const char *_gai_strerror(int code);
 
 /**
  * The `Error` of the current `errno`, for a C call that just failed. Call it before any other call can change `errno`.
@@ -81,18 +100,19 @@ inline Error from_errno() {
 
 /**
  * The text of an error. std's texts are `"end of file"`, `"out of memory"`, `"unknown error"`, `"invalid encoding"`,
- * `"invalid base64"`, `"invalid number"`, `"out of range"`, `"invalid radix"`, `"null byte in path"` and
- * `"text holds a null byte"`.
+ * `"invalid base64"`, `"invalid number"`, `"out of range"`, `"invalid radix"`, `"null byte in path"`,
+ * `"text holds a null byte"` and `"invalid network address"`.
  *
  * Parameters:
  * - `e`: the error.
  *
  * Returns:
- * - `const char *`: `"no error"` for code 0, `strerror`'s for `ERRNO`, std's own for `STD`, else
+ * - `const char *`: `"no error"` for code 0, `strerror`'s for `ERRNO`, std's own for `STD`, `gai_strerror`'s for
+ *   `RESOLVE`, else
  *   `error <code> in domain <domain>`, which stays valid until the next such text on the same thread.
  *
  * Cost:
- * A call, then `strerror`, a table read, or `snprintf` into a thread-local buffer.
+ * A call, then `strerror`, a table read, `gai_strerror`, or `snprintf` into a thread-local buffer.
  */
 const char *message(Error e) {
     static const char *const std_messages[] = {
@@ -106,6 +126,7 @@ const char *message(Error e) {
         [INVALID_RADIX] = "invalid radix",
         [INVALID_PATH] = "null byte in path",
         [NULL_BYTE] = "text holds a null byte",
+        [INVALID_ADDRESS] = "invalid network address",
     };
 
     // The longest text the format below can give, so that snprintf never truncates.
@@ -117,6 +138,10 @@ const char *message(Error e) {
 
     if (e.domain == ERRNO) {
         return strerror(e.code);
+    }
+
+    if (e.domain == RESOLVE) {
+        return _gai_strerror(e.code);
     }
 
     if (e.domain == STD && e.code > 0 && e.code < (int32_t)(sizeof(std_messages) / sizeof(std_messages[0]))) {

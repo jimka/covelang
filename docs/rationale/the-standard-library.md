@@ -9,6 +9,7 @@
 - `std::fs`: the file system, by path.
 - `std::path`: paths as text, split, joined and normalized with no system call.
 - `std::os`: processes and the environment.
+- `std::net`: TCP and UDP sockets and address resolution.
 - `std::cli`: command-line arguments.
 - `std::time`: the monotonic clock, lengths of time and sleeping.
 - `std::string`: byte strings.

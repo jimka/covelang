@@ -203,6 +203,10 @@ Cove holds a fixed list of C23 ([the rationale](rationale/supported-c.md) explai
 | `fork`, `execvp` and `waitpid` to run a program | `os::Child c, os::Error e = os::spawn(args);`, then `c.wait()`, with `import std::os;` | [Processes](rationale/processes.md) |
 | `waitpid(-1, &status, 0)` and `WIFEXITED`, `WEXITSTATUS` | `os::Child c, os::Status status, os::Error e = os::wait_any();`, then `status.code()` | [Processes](rationale/processes.md) |
 | `getenv(name)` and a `NULL` test | `Str value, bool set = os::env(name);` | [Processes](rationale/processes.md) |
+| `getaddrinfo`, a loop over its list and `freeaddrinfo` | `size_t n, net::Error e = net::resolve(host, port, found);` over an array `net::Address found[8];`, with `import std::net;` | [Networking](rationale/networking.md) |
+| `socket`, `bind`, `listen` and `accept` | `net::TcpListener l, net::Error e = net::TcpListener::bind(address);`, then `l.accept()` | [Networking](rationale/networking.md) |
+| `socket` and `connect` | `net::TcpStream s, net::Error e = net::TcpStream::connect(address);` | [Networking](rationale/networking.md) |
+| `inet_pton` and `htons` into a `struct sockaddr_in` | `net::Address a, net::Error e = net::Address::parse("127.0.0.1:8080");` | [Networking](rationale/networking.md) |
 | `opendir`, a `readdir` loop and `closedir` | `fs::Dir entries, fs::Error e = fs::open_dir(path);`, then `while (entries.next(&entry))` and `entries.close()`, with `import std::fs;` | [The standard library](rationale/the-standard-library.md) |
 | `stat(path, &info)` for a file's size or kind | `fs::Metadata info, fs::Error e = fs::metadata(path);`, then `info.size` and `info.kind` | [The standard library](rationale/the-standard-library.md) |
 | a loop of `mkdir` over each part of a path (`mkdir -p`) | `fs::Error e = fs::create_dir_all(path);` | [The standard library](rationale/the-standard-library.md) |

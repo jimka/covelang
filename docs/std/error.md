@@ -103,8 +103,9 @@ of `Error` are const (spec 3.1), so they work on a `const Error`.
 
 ## Domains
 
-std reserves domains 0 to 255: 0 is used only by the success value, 1 is `ERRNO`, 2 is `STD`, and 3 to 255 are
-unassigned. A library picks any other 32-bit value, at random, for instance from `od -An -tu4 -N4 /dev/urandom`. Two
+std reserves domains 0 to 255: 0 is used only by the success value, 1 is `ERRNO`, 2 is `STD`, 3 is `RESOLVE`,
+`getaddrinfo`'s `EAI_` codes, which [std::net](net.md) gives and `message` turns into `gai_strerror`'s text, and 4 to
+255 are unassigned. A library picks any other 32-bit value, at random, for instance from `od -An -tu4 -N4 /dev/urandom`. Two
 libraries may pick the same value, which makes their messages and `is` ambiguous; nothing is registered and nothing runs
 at startup. A library writes its own message function for its codes and hands any other domain to std's:
 

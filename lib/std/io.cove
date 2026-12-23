@@ -31,7 +31,7 @@
 // strings. Paths go to C through to_c_path, which copies one with a null byte into a PathBuffer. An Error (std::error)
 // is read from errno only when the C call failed. FileWriter drains its buffer with write(2) on the stream's
 // descriptor. Its functions are `inline`, all but the printfs, open_file, FileWriter's flush, _flush_and_write and
-// writer, and Fd's two loops, so their calls can be inlined (spec 7.5).
+// writer, and Fd's three loops, so their calls can be inlined (spec 7.5).
 import std::libc::io { FILE, stdin, stdout, stderr, EOF, size_t, fileno, flockfile, funlockfile };
 import std::libc::assert;
 import std::libc::limits { INT_MAX };
@@ -500,6 +500,39 @@ impl Fd {
         }
 
         return done, (Error){};
+    }
+
+    /**
+     * Reads what one `read` gives, at most `size` bytes: fewer than asked before the end when only those have
+     * arrived, as from a pipe or a socket. End of file is 0, not an error. A read that `EINTR` interrupts is repeated.
+     *
+     * Parameters:
+     * - `buffer`: where the bytes go.
+     * - `size`: the most bytes to read; 0 makes no call.
+     *
+     * Returns:
+     * - `size_t`: the number read; 0 at end of file, for `size` 0 and on failure.
+     * - `Error`: errno's `Error` when the read fails, else success.
+     *
+     * Cost:
+     * One `read` system call, whose cost the kernel decides; again per `EINTR`; none for `size` 0.
+     */
+    (size_t, Error) read_some(void *buffer, size_t size) const {
+        if (size == 0) {
+            return 0, (Error){};
+        }
+
+        ssize_t n = unistd::read(self.raw(), buffer, size);
+
+        while (n < 0 && errno == EINTR) {
+            n = unistd::read(self.raw(), buffer, size);
+        }
+
+        if (n < 0) {
+            return 0, error::from_errno();
+        }
+
+        return (size_t)n, (Error){};
     }
 
     /**
