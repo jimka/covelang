@@ -2,7 +2,7 @@
 
 | Contender | Version | Where its code comes from | Chooses instructions at run time |
 | --- | --- | --- | --- |
-| glibc's `qsort`, `snprintf`, `strtoll`, `strtod` and `memmem` | glibc 2.39 | precompiled library | no: one implementation each, none an IFUNC |
+| glibc's `qsort`, `snprintf`, `strtoll`, `strtod`, `memmem`, `gmtime_r`, `sscanf` and `timegm` | glibc 2.39 | precompiled library | no: one implementation each, none an IFUNC |
 | glibc's `strcspn` | glibc 2.39 | precompiled library | yes: an IFUNC, here its SSE4.2 version, `pcmpistri` over 16 bytes a step |
 | glibc's `fwrite`, `fputs`, `fputc` and `fprintf` over a stream with a 64 KiB `setvbuf` buffer | glibc 2.39 | precompiled library | their copies into the buffer call `memcpy`, which glibc picks at run time, as it does for std's `FileWriter` |
 | glibc's `pthread_mutex_lock`, `pthread_mutex_unlock`, `pthread_create` and `pthread_join` | glibc 2.39 | precompiled library | no |
@@ -17,6 +17,7 @@
 | `std::bitset<N>` with `_Find_first` and `_Find_next` | libstdc++ 13 | header compiled with the run's flags | no |
 | `std::ofstream` with `<<`, over a 64 KiB buffer given by `pubsetbuf` | libstdc++ 13 | precompiled in `libstdc++.so` (`basic_filebuf<char>`, `__ostream_insert`) | its copies call glibc's `memcpy` |
 | `std::to_chars` and `std::from_chars` | libstdc++ 13 | precompiled in `libstdc++.so` for floating point; headers for integers | no |
+| `std::format_to_n` of a `std::chrono::sys_time<nanoseconds>` with `{:%FT%TZ}` | libstdc++ 13 | headers compiled with the run's flags | no |
 | `absl::flat_hash_map` with `absl::Hash` | Abseil 20220623 | header template compiled with the run's flags, over Ubuntu's precompiled hash and table libraries | no |
 | `absl::btree_map` with `find` and `lower_bound` | Abseil 20220623 | header template compiled with the run's flags | no |
 | `absl::StrAppend` | Abseil 20220623 | header compiled with the run's flags, over Ubuntu's precompiled `absl_strings` | no |
@@ -30,6 +31,7 @@
 | `bit_set::BitSet<u64>` | bit-set 0.8.0, over bit-vec 0.8.0 | compiled with the run's flags | no |
 | `crc32fast` | crc32fast 1.5.2 | compiled with the run's flags | yes: AVX-512 VPCLMULQDQ, PCLMULQDQ or a table |
 | `zlib_rs::crc32::crc32` | zlib-rs 0.6.8 | compiled with the run's flags, its default features | yes: PCLMULQDQ or a table |
+| `jiff::Timestamp` with `from_nanosecond` and `Display`, and `FromStr` with `as_nanosecond` | jiff 0.2.37, over jiff-core 0.1.1, with no default features but `std` | compiled with the run's flags | no |
 | `rand::rngs::SmallRng` (xoshiro256++) with `next_u64`, `random_range`, `random::<f64>`, `fill_bytes` and `SliceRandom::shuffle` | rand 0.10.2, over rand_core 0.10.1 | compiled with the run's flags | no |
 | glam's `Mat4`, `Mat3A`, `Affine3A`, `Quat`, `Vec3A` and their `f64` forms `DMat4`, `DMat3`, `DAffine3`, `DQuat`, `DVec3`, with `glam::camera` and `glam::dcamera` for look-at and perspective; `Vec3`, `Vec3A` and `DVec3` in the whole-array works | glam 0.34.3 | compiled with the run's flags | no |
 | `mem.sortUnstable`, `mem.sort`, `StringHashMap`, `AutoArrayHashMapUnmanaged`, `fmt.printInt`, `fmt.float.render`, `fmt.parseInt`, `fmt.parseFloat`, `hash.XxHash3`, `hash.Wyhash`, `SipHash64(1, 3)`, `hash.Crc32`, `unicode.utf8ValidateSlice`, `unicode.utf8CountCodepoints`, `mem.find`, `mem.findLast`, `mem.findAny`, `ArrayList(u8)` with `ensureUnusedCapacity`, `appendSliceBounded`, `fmt.printInt` and `print`, and over a buffer by `initBuffer`, `heap.FixedBufferAllocator` over 1 MiB, with `create` and `dupe`, `ArrayList(i32)` with `insert`, `orderedRemove` and `appendSlice`, `PriorityQueue` with `ensureTotalCapacityPrecise`, `push` and `pop`, `Deque` with `pushBack`, `pushFront`, `popFront` and `at`, `bit_set.DynamicBitSet` with `set`, `isSet`, `setUnion`, `count` and `iterator`, `Treap` with `getEntryFor`, `inorderIterator` and `next`, its nodes allocated one by one, `Io.File.Writer` over a 64 KiB buffer, streaming, with `writeAll`, `writeByte` and `print`, on `Io.Threaded`'s single-threaded `Io`, `Random.DefaultPrng` (`Xoshiro256`) with `next` and `fill`, and through `random()` `uintLessThan`, `float` and `shuffle`, `Io.Mutex` with `lockUncancelable` and `unlock` over an `Io.Threaded`, and `Thread.spawn` with `join` | the standard library of Zig 0.17.1 | compiled from source with the loops, with the run's `-mcpu` | no: `utf8ValidateSlice` and `mem.find` take their vector width from `-mcpu` at compile time; `hash.Crc32` reads a table one byte at a time |

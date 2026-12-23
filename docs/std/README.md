@@ -23,7 +23,8 @@ modules are found only in the system directory, installed as `<prefix>/lib/cove/
   resolved into an array of the caller's.
 - [`std::cli`](cli.md), command-line arguments: `Args`, a walk over `main`'s `argv` that tells options from other
   arguments and takes their values.
-- [`std::time`](time.md), the monotonic clock and lengths of time: `Instant`, `Duration` in nanoseconds, and `sleep`.
+- [`std::time`](time.md), clocks and calendar time: `Instant`, `Duration` in nanoseconds and `sleep`; the wall clock's
+  `Time`, `DateTime` fields and RFC 3339 text.
 - [`std::random`](random.md), random numbers: `Rng`, a seedable xoshiro256++ generator with unbiased bounded
   integers, fractions, bytes and shuffles, and `fill_entropy`, the operating system's random bytes.
 - [`std::thread`](thread.md), threads, mutexes, condition variables and atomic operations with explicit memory orders,

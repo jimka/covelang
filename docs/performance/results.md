@@ -17,6 +17,8 @@
   crates rand 0.10.2 and rand_core 0.10.1.
 - The `Mutex` and `spawn and join` rows come from a later run of their own, on 2026-12-23, with the same machine and
   tools.
+- The `DateTime::format` and `DateTime::parse` rows come from a later run of their own, on 2026-12-23, with the same
+  machine and tools, and the crate jiff 0.2.37 over jiff-core 0.1.1.
 - Cove: release profile (-O2, LTO, no asserts), and again compiled and linked at -O3 (the std -O3 columns), Ubuntu clang
   version 20.1.2 (0ubuntu1~24.04.3); and compiled by Ubuntu clang version 22.1.8
   (++20260714014902+ca7933e47d3a-1~exp1~20260714135019.80) (the std clang 22 columns). C++: Ubuntu clang version 20.1.2
@@ -114,6 +116,11 @@ default
 | parse_double | from_chars (C++) | 15.51 ±2.9% | 16.29 ±3.2% | 15.23 ±2.2% | 14.68 ±3.4% | – | 0.946 | 0.945 | 0.983 | – |
 | parse_double | str::parse (Rust) | 15.42 ±3.5% | 16.28 ±3.0% | 15.79 ±2.4% | 15.45 ±4.0% | 16.01 ±3.8% | 1 | 0.982 | 1.01 | 0.997 |
 | parse_double | fmt.parseFloat (Zig) | 15.56 ±3.0% | 16.38 ±2.3% | 15.51 ±2.1% | 18.04 ±1.5% | – | 1.16 | 1.28 | 1.36 | – |
+| DateTime::format, RFC 3339 | gmtime_r and snprintf (C) | 23.70 ±3.2% | 23.69 ±1.6% | 19.30 ±1.6% | 144.85 ±3.8% | – | 6.11 | 6.02 | 7.39 | – |
+| DateTime::format, RFC 3339 | std::format of sys_time (C++) | 23.62 ±0.9% | 24.24 ±2.2% | 19.01 ±4.3% | 183.36 ±3.2% | – | 7.76 | 7.82 | 9.54 | – |
+| DateTime::format, RFC 3339 | jiff Timestamp Display (Rust) | 23.52 ±1.8% | 24.49 ±7.3% | 18.91 ±1.9% | 30.18 ±1.5% | 29.98 ±1.3% | 1.28 | 1.26 | 1.59 | 1.28 |
+| DateTime::parse, RFC 3339 | sscanf and timegm (C) | 21.81 ±2.2% | 21.35 ±1.3% | 20.77 ±0.9% | 200.15 ±2.6% | – | 9.18 | 9.64 | 9.62 | – |
+| DateTime::parse, RFC 3339 | jiff Timestamp FromStr (Rust) | 21.35 ±0.9% | 21.52 ±2.0% | 20.81 ±1.5% | 27.88 ±2.2% | 25.79 ±2.8% | 1.31 | 1.31 | 1.36 | 1.15 |
 | fs::read_file, 64 KiB | std::fs::read (Rust) | 5668.86 ±0.6% | 5696.59 ±1.6% | 5689.37 ±2.3% | 5905.32 ±2.1% | 6102.78 ±1.6% | 1.04 | 1.02 | 1.01 | 1.02 |
 | fs::read_file, 64 KiB | ifstream and rdbuf (C++) | 5762.23 ±1.7% | 5742.54 ±2.0% | 5695.53 ±1.1% | 52188.63 ±2.3% | – | 9.06 | 8.43 | 8.53 | – |
 | fs::read_file, 64 KiB | open, fstat, read (C) | 5986.25 ±3.2% | 5690.24 ±0.7% | 5661.58 ±2.3% | 5704.38 ±3.1% | – | 0.953 | 0.991 | 0.996 | – |
@@ -623,6 +630,11 @@ x86-64-v3
 | parse_double | from_chars (C++) | 15.62 ±2.4% | 16.35 ±5.5% | 16.81 ±1.5% | 15.14 ±3.7% | – | 0.969 | 0.968 | 0.988 | – |
 | parse_double | str::parse (Rust) | 15.76 ±3.5% | 16.32 ±3.4% | 16.58 ±0.7% | 15.81 ±4.4% | 16.32 ±3.0% | 1 | 0.972 | 1.01 | 1.01 |
 | parse_double | fmt.parseFloat (Zig) | 16.78 ±2.5% | 16.35 ±2.2% | 16.64 ±2.4% | 22.72 ±4.0% | – | 1.35 | 1.36 | 1.33 | – |
+| DateTime::format, RFC 3339 | gmtime_r and snprintf (C) | 23.43 ±1.5% | 23.69 ±2.1% | 19.85 ±2.9% | 139.23 ±1.2% | – | 5.94 | 6.14 | 7.16 | – |
+| DateTime::format, RFC 3339 | std::format of sys_time (C++) | 23.37 ±1.1% | 23.60 ±1.6% | 19.85 ±2.6% | 181.43 ±1.2% | – | 7.76 | 7.86 | 9.16 | – |
+| DateTime::format, RFC 3339 | jiff Timestamp Display (Rust) | 23.41 ±1.4% | 23.30 ±2.0% | 19.74 ±0.9% | 30.74 ±0.6% | 32.00 ±1.7% | 1.31 | 1.32 | 1.58 | 1.34 |
+| DateTime::parse, RFC 3339 | sscanf and timegm (C) | 19.73 ±3.9% | 20.34 ±3.4% | 19.38 ±1.6% | 204.70 ±3.9% | – | 10.4 | 10.1 | 10.8 | – |
+| DateTime::parse, RFC 3339 | jiff Timestamp FromStr (Rust) | 19.53 ±2.8% | 19.77 ±1.7% | 19.41 ±1.1% | 28.20 ±4.9% | 25.17 ±0.6% | 1.44 | 1.44 | 1.43 | 1.29 |
 | fs::read_file, 64 KiB | std::fs::read (Rust) | 5705.63 ±0.3% | 5720.67 ±0.3% | 5708.37 ±0.2% | 5829.34 ±0.4% | 5834.54 ±1.7% | 1.02 | 1.02 | 1.02 | 1.02 |
 | fs::read_file, 64 KiB | ifstream and rdbuf (C++) | 5710.43 ±0.2% | 5499.85 ±0.8% | 5732.68 ±0.3% | 48700.20 ±0.8% | – | 8.53 | 8.49 | 9.1 | – |
 | fs::read_file, 64 KiB | open, fstat, read (C) | 5696.59 ±0.2% | 5601.60 ±0.4% | 5708.02 ±0.2% | 5660.93 ±0.4% | – | 0.994 | 0.991 | 0.996 | – |

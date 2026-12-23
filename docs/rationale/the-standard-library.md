@@ -11,7 +11,7 @@
 - `std::os`: processes and the environment.
 - `std::net`: TCP and UDP sockets and address resolution.
 - `std::cli`: command-line arguments.
-- `std::time`: the monotonic clock, lengths of time and sleeping.
+- `std::time`: the monotonic clock, lengths of time and sleeping, the wall clock, calendar dates and RFC 3339 text.
 - `std::random`: a seedable generator and the operating system's random bytes.
 - `std::thread`: threads, mutexes, condition variables and atomics.
 - `std::string`: byte strings.

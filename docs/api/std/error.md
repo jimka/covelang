@@ -207,6 +207,16 @@ a network address or host name std::net cannot read; std::net gives it
 
 [lib/std/error.cove:65](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L65)
 
+## <a id="INVALID_TIME"></a>`INVALID_TIME`
+
+```cove
+INVALID_TIME = 12
+```
+
+a text that is not RFC 3339, or fields that name no date and time; std::time gives it
+
+[lib/std/error.cove:66](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L66)
+
 ## <a id="from_errno"></a>`from_errno`
 
 ```cove
@@ -223,7 +233,7 @@ as success.
 Cost:  
 One read of `errno` and one compare.
 
-[lib/std/error.cove:95](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L95)
+[lib/std/error.cove:96](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L96)
 
 ## <a id="from_code"></a>`from_code`
 
@@ -245,7 +255,7 @@ Returns:
 Cost:  
 One compare.
 
-[lib/std/error.cove:114](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L114)
+[lib/std/error.cove:115](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L115)
 
 ## <a id="message"></a>`message`
 
@@ -255,7 +265,7 @@ const char *message(Error e)
 
 The text of an error. std's texts are `"end of file"`, `"out of memory"`, `"unknown error"`, `"invalid encoding"`,
 `"invalid base64"`, `"invalid number"`, `"out of range"`, `"invalid radix"`, `"null byte in path"`,
-`"text holds a null byte"` and `"invalid network address"`.
+`"text holds a null byte"`, `"invalid network address"` and `"invalid date or time"`.
 
 Parameters:
 
@@ -270,11 +280,11 @@ Returns:
 Cost:  
 A call, then `strerror`, a table read, `gai_strerror`, or `snprintf` into a thread-local buffer.
 
-[lib/std/error.cove:134](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L134)
+[lib/std/error.cove:135](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L135)
 
 ## <a id="impl-Error"></a>`impl Error`
 
-[lib/std/error.cove:173](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L173)
+[lib/std/error.cove:175](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L175)
 
 ### <a id="Error.failed"></a>`Error::failed`
 
@@ -291,7 +301,7 @@ Returns:
 Cost:  
 One compare.
 
-[lib/std/error.cove:183](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L183)
+[lib/std/error.cove:185](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L185)
 
 ### <a id="Error.is"></a>`Error::is`
 
@@ -313,4 +323,4 @@ Returns:
 Cost:  
 Two compares, which the C compiler may merge into one.
 
-[lib/std/error.cove:200](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L200)
+[lib/std/error.cove:202](https://github.com/jimka/covelang/blob/main/lib/std/error.cove#L202)
