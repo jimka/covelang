@@ -50,6 +50,8 @@ Cove checks a body once, against what every type supports, rather than once per 
 
 Methods of a generic struct come from `impl<T> Stack<T>`. Its functions are generic functions, copied like any other, so `s.push(x)` costs what `push<int>(&s, x)` costs. An impl may also name one instance, `impl Stack<char>`. Its function replaces the function of the same name in the generic impl, for that instance. The replacement holds in every module and inside the generic's own copies. So a type can get a faster or different version without a second container. The replacing function must keep the signature of the generic one, since Cove checked the generic body that calls it against that signature. Rules: [spec 8.6](../spec/8-generics.md#86-generic-impls).
 
+An impl's head may also list, after the struct's parameters, a parameter that a bound decides: `impl<K: Elem<E>, V, E> Shelf<K, V>` gives `Shelf<Bag, long>` the `E` that `Bag`'s impl of `Elem` names. A type implements a trait once, so the struct's arguments decide `E`, as they decide `T` of `total<X: Matrix<T>, T>` at a call. A lookup by a key's own form needs it: a map's `get` can take the form its key type names, with no second function for strings ([spec 8.6](../spec/8-generics.md#86-generic-impls)). Each copy spells the decided argument in its C name, `main__Shelf__head__main__Bag__long__int`, and costs what the same function written for `Bag` costs.
+
 A bound, `T: ops::Ord`, lets a body use what a trait declares. Cove still checks the body once, against the bound. The operator traits of `std::ops` give a bounded `T` C's operators. In the copy for a built-in type, the operator stays. In the copy for a struct, it calls the function of the struct's impl directly, as ordinary code does too. A bounded body may also call `compare` of `Ord`, a three-way result that no operator gives. So a search can stop at an equal key with one call. In the copy for a built-in type, `compare` compares the two values with `<` and `>`. Rules: [spec 8.7](../spec/8-generics.md#87-bounds) and [spec 8.8](../spec/8-generics.md#88-operator-traits).
 
 ```cove
@@ -218,6 +220,9 @@ A function passed to an `inline` parameter adds, in each module that passes it, 
 - Constants deciding as other arguments do, as in C++: `test::equal(n, 3)` with a `size_t n` would then be a conflict between `unsigned long` and `int`, and 624 of std's test calls look like it.
 - Converting a constant that decides nothing as C does (the user's choice, 2026-12-17): `max(u, -1)` would quietly be `UINT_MAX`.
 - Holding every constant to the exact rules, including `0` for a `T *` parameter: the user's rule names the type chosen for a parameter, and there `0` is a null pointer of the chosen type.
+- Rust's associated types, `K::Elem` (the user's choice, 2026-12-20): a trait's type parameter already acts as one, since a type implements a trait once.
+- Inferring an impl's decided parameter from a call's arguments: the struct's arguments already decide it, through the bound, and two answers could disagree.
+- Leaving a decided parameter out of the copy's C name: a generic function's copy spells its decided parameters, and the C name would no longer list the copy's arguments.
 - Inferring the struct's arguments before `::`, `Stack::from(a, 3, f)`: they choose the impls searched, so lookup would have to wait for the arguments' types.
 - Inference across statements, as Rust's: a call's type would then depend on code after it.
 - A separate name per width, `Pool64<T>`, or the width always written: the first doubles every name and its impls, the second makes every common use spell what is nearly always the same type.
