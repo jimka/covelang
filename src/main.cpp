@@ -1221,7 +1221,8 @@ int run_loaded(const Options &opts, const cove::Project *project, const fs::path
 /**
  * Write the file at `path` that `--watch` watches after this run (docs/build/commands.md, Watching): the files
  * `program` read or looked for, one per line, sorted: every module's file, each path the import pre-pass looked at,
- * each file a C header parse or the `#if` decision's `-E` run read, and the files the test build scanned for marks.
+ * each file a C header parse, the `#if` decision's `-E` run or a question kept for the run only read, and the files
+ * the test build scanned for marks.
  *
  * @returns false after reporting that the file could not be written.
  */

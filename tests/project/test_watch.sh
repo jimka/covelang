@@ -124,6 +124,24 @@ waits 17
 [ "$(grep -c 'waiting for changes (exit status 1)' log)" -eq 3 ]
 sed -i '/^import later2;/d; /^import c "glue2.h";/d; /^import extra;/d' source/main.cove
 waits 18
+
+# A header that only the header note's recheck reads, in that -I directory: `isalpha`, called without its header,
+# finds this ctype.h first, which declares nothing, so its error has no note. Creating the header starts no run, as no
+# run read it yet; declaring `isalpha` there starts one, whose error has the note. The header it includes is watched
+# too: defining the macro there that hides `isalpha` starts a run, whose error has no note again.
+printf '%s\n' "// Named like the C library's header, this header declares nothing." '#include "ctype_body.h"' >inc/ctype.h
+echo "// Included by ctype.h; it defines nothing." >inc/ctype_body.h
+sed -i 's/return 0;/return isalpha(argc);/' source/main.cove
+waits 19
+[ "$(grep -c 'waiting for changes (exit status 1)' log)" -eq 4 ]
+if grep -q "knows 'isalpha'" log; then echo "a note while ctype.h declares nothing" >&2; exit 1; fi
+printf '%s\n' '#ifndef HIDE_ISALPHA' 'int isalpha(int);' '#endif' >>inc/ctype.h
+waits 20
+grep -q "note: the C compiler knows 'isalpha' as a function of the C library that \"ctype.h\" declares" log
+echo '#define HIDE_ISALPHA' >inc/ctype_body.h
+waits 21
+[ "$(grep -c "knows 'isalpha'" log)" -eq 1 ]
+
 [ "$(grep -c $'\x1b' log)" -eq 0 ]
 
 # Each run after the first names the one file whose change started it, so no file above that starts no run was taken
@@ -144,7 +162,10 @@ changed: source/main.cove
 changed: source/later.cove
 changed: source/main.cove
 changed: $PWD/path/later2.cove
-changed: source/main.cove" grep '^changed: ' log
+changed: source/main.cove
+changed: source/main.cove
+changed: inc/ctype.h
+changed: inc/ctype_body.h" grep '^changed: ' log
 
 stop_watcher
 

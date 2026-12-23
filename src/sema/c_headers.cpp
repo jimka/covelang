@@ -4220,7 +4220,10 @@ MacroAnswer HeaderReader::read_answer(CXTranslationUnit unit, const RoleProbe *r
             answer.note = note != nullptr ? take(clang_getDiagnosticSpelling(note)) : answer.note;
             clang_disposeDiagnostic(note);
             answer.problem = answer.problem.empty() ? text : answer.problem;
-            error_lines.insert(line);
+
+            if (question) {
+                error_lines.insert(line);
+            }
         }
 
         clang_disposeDiagnostic(diagnostic);
@@ -4344,6 +4347,19 @@ const MacroAnswer &HeaderReader::ask(const Module &module, const std::string &sn
     if (!encoded_lines.empty()) {
         file[digest] = std::move(encoded_lines);
         _grown_answers.insert(record.digest);
+    }
+
+    // An answer kept for the run only reads files no C file's parse lists, which --watch watches all the same
+    // (write_watch_list): those its `#include` directives name, as clang_getInclusions leaves out every file included
+    // after a precompiled preamble.
+    if (unit != nullptr && !keep) {
+        for (CXCursor directive : children_of(clang_getTranslationUnitCursor(unit), CXCursor_InclusionDirective)) {
+            CXFile included = clang_getIncludedFile(directive);  // null for a file not found
+
+            if (included != nullptr) {
+                _program.preprocessed_files.insert(take(clang_getFileName(included)));
+            }
+        }
     }
 
     _question_tags.clear();

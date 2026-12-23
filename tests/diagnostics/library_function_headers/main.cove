@@ -1,8 +1,11 @@
 // A C library function without its header is not declared, with a note naming the header to import, which clang
 // records for it, when importing that header would declare the name: not where the name is used as a type, nor where
 // the header the line would find declares nothing, as a header line's `ctype.h` or this test's own `stdlib.h`, nor
-// where it does not compile, as this test's own `stdio.h` (spec 2.4).
+// where it does not compile, as this test's own `stdio.h`, nor where the C file already reaches the header and a
+// feature macro hides the name there, as `vfork` in `unistd.h`, which `wrap.h` includes, without the `_DEFAULT_SOURCE`
+// this test's flags undefine (spec 2.4).
 import c "ctype.h";
+import c "wrap.h";
 
 memcpy held;
 
@@ -12,5 +15,5 @@ int main() {
     memcpy(copy, "abc", 4);
     printf("%s", copy);
 
-    return isalpha(copy[0]) + abs(-1);
+    return isalpha(copy[0]) + abs(-1) + (int)vfork();
 }
