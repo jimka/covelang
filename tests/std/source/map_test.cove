@@ -625,7 +625,7 @@ static String string_of(Str text) {
 
     Entry<String, int> old, bool found = m.remove_str("short");
     test::check(found);
-    test::equal_text(old.key.as_str(), "short");
+    test::equal_text(old.key, "short");
     test::equal<int>(old.value, 6);
     old.key.free();
     test::check(m.get_str("short") == nullptr);

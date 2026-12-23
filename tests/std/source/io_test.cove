@@ -269,10 +269,10 @@ static long reached(io::File *file) {
     test::succeeded(opened);
     String s = {};
     test::succeeded(s.append("0123456789012345678901234567890123456789"));    // 40 bytes: on the heap
-    test::succeeded(file.write(s.as_str()));
+    test::succeeded(file.write(s));
 
     char buffer[64];
-    test::equal_text(contents(file, buffer, sizeof buffer), s.as_str());
+    test::equal_text(contents(file, buffer, sizeof buffer), s);
     s.free();
     test::succeeded(file.close());
 }
@@ -673,11 +673,11 @@ static long reached(io::File *file) {
     io::Fd temp, String path, io::Error made = fs::make_temp_file("cove-io-test-");
     test::succeeded(made);
     defer path.free();
-    defer (void)fs::remove(path.as_str());    // a file left behind fails no test
+    defer (void)fs::remove(path);    // a file left behind fails no test
     test::succeeded(temp.write_bytes("hello", 5));
     test::succeeded(temp.close());
 
-    io::Fd fd, io::Error opened = fs::open(path.as_str(), io::READ);
+    io::Fd fd, io::Error opened = fs::open(path, io::READ);
     test::succeeded(opened);
     defer (void)fd.close();    // a descriptor only read from loses nothing at close
 

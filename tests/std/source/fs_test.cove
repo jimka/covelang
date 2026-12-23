@@ -74,7 +74,7 @@ static String under(Str dir, Str name) {
 static void write_under(Str dir, Str name, Str bytes) {
     String file = under(dir, name);
     defer file.free();
-    test::succeeded(fs::write_file(file.as_str(), bytes));
+    test::succeeded(fs::write_file(file, bytes));
 }
 
 /**
@@ -87,7 +87,7 @@ static void write_under(Str dir, Str name, Str bytes) {
 static void dir_under(Str dir, Str name) {
     String made = under(dir, name);
     defer made.free();
-    test::succeeded(fs::create_dir(made.as_str()));
+    test::succeeded(fs::create_dir(made));
 }
 
 /**
@@ -136,30 +136,30 @@ static String test_dir() {
 [[test]] void metadata_reads_kind_and_size_following_links() {
     String d = test_dir();
     defer d.free();
-    defer (void)fs::remove_all(d.as_str());    // a test directory left behind fails no test
-    write_under(d.as_str(), "f", "hello");
-    link_under(d.data(), d.as_str(), "l");
+    defer (void)fs::remove_all(d);    // a test directory left behind fails no test
+    write_under(d, "f", "hello");
+    link_under(d.data(), d, "l");
 
-    String f = under(d.as_str(), "f");
+    String f = under(d, "f");
     defer f.free();
-    fs::Metadata info, fs::Error e = fs::metadata(f.as_str());
+    fs::Metadata info, fs::Error e = fs::metadata(f);
     test::succeeded(e);
     test::check(info.kind == fs::REGULAR);
     test::equal<uint64_t>(info.size, 5);
 
-    fs::Metadata dir_info, fs::Error dir_e = fs::metadata(d.as_str());
+    fs::Metadata dir_info, fs::Error dir_e = fs::metadata(d);
     test::succeeded(dir_e);
     test::check(dir_info.kind == fs::DIRECTORY);
 
-    String missing = under(d.as_str(), "missing");
+    String missing = under(d, "missing");
     defer missing.free();
-    fs::Metadata none, fs::Error missing_e = fs::metadata(missing.as_str());
+    fs::Metadata none, fs::Error missing_e = fs::metadata(missing);
     test::check(missing_e.is(ENOENT, error::ERRNO));
     test::check(none.kind == 0 && none.size == 0);
 
-    String l = under(d.as_str(), "l");
+    String l = under(d, "l");
     defer l.free();
-    fs::Metadata link_info, fs::Error link_e = fs::metadata(l.as_str());
+    fs::Metadata link_info, fs::Error link_e = fs::metadata(l);
     test::succeeded(link_e);
     test::check(link_info.kind == fs::DIRECTORY);
 }
@@ -167,21 +167,21 @@ static String test_dir() {
 [[test]] void a_hard_link_is_the_same_file_and_another_file_is_not() {
     String d = test_dir();
     defer d.free();
-    defer (void)fs::remove_all(d.as_str());    // a test directory left behind fails no test
-    write_under(d.as_str(), "f", "one");
-    write_under(d.as_str(), "g", "one");
+    defer (void)fs::remove_all(d);    // a test directory left behind fails no test
+    write_under(d, "f", "one");
+    write_under(d, "g", "one");
 
-    String f = under(d.as_str(), "f");
+    String f = under(d, "f");
     defer f.free();
-    String g = under(d.as_str(), "g");
+    String g = under(d, "g");
     defer g.free();
-    String h = under(d.as_str(), "h");
+    String h = under(d, "h");
     defer h.free();
     test::require(unistd::link(f.data(), h.data()) == 0);
 
-    fs::Metadata fi, fs::Error fe = fs::metadata(f.as_str());
-    fs::Metadata gi, fs::Error ge = fs::metadata(g.as_str());
-    fs::Metadata hi, fs::Error he = fs::metadata(h.as_str());
+    fs::Metadata fi, fs::Error fe = fs::metadata(f);
+    fs::Metadata gi, fs::Error ge = fs::metadata(g);
+    fs::Metadata hi, fs::Error he = fs::metadata(h);
     test::succeeded(fe);
     test::succeeded(ge);
     test::succeeded(he);
@@ -192,11 +192,11 @@ static String test_dir() {
 [[test]] void descriptors_std_opens_close_on_exec() {
     String d = test_dir();
     defer d.free();
-    defer (void)fs::remove_all(d.as_str());    // a test directory left behind fails no test
-    String f = under(d.as_str(), "f");
+    defer (void)fs::remove_all(d);    // a test directory left behind fails no test
+    String f = under(d, "f");
     defer f.free();
 
-    io::Fd fd, fs::Error e = fs::open(f.as_str(), io::WRITE);
+    io::Fd fd, fs::Error e = fs::open(f, io::WRITE);
     test::succeeded(e);
     test::check(closes_on_exec(fd.raw()));
     test::succeeded(fd.close());
@@ -204,11 +204,11 @@ static String test_dir() {
     io::Fd temp, String temp_path, fs::Error temp_e = fs::make_temp_file("cove-fs-test-");
     test::succeeded(temp_e);
     defer temp_path.free();
-    defer (void)fs::remove(temp_path.as_str());    // a temporary file left behind fails no test
+    defer (void)fs::remove(temp_path);    // a temporary file left behind fails no test
     test::check(closes_on_exec(temp.raw()));
     test::succeeded(temp.close());
 
-    fs::Dir entries, fs::Error dir_e = fs::open_dir(d.as_str());
+    fs::Dir entries, fs::Error dir_e = fs::open_dir(d);
     test::succeeded(dir_e);
     test::check(closes_on_exec(dirent::dirfd(entries._dir)));
     test::succeeded(entries.close());
@@ -217,45 +217,45 @@ static String test_dir() {
 [[test]] void open_reads_appends_and_truncates_as_its_mode_says() {
     String d = test_dir();
     defer d.free();
-    defer (void)fs::remove_all(d.as_str());    // a test directory left behind fails no test
-    String f = under(d.as_str(), "f");
+    defer (void)fs::remove_all(d);    // a test directory left behind fails no test
+    String f = under(d, "f");
     defer f.free();
 
-    io::Fd missing, fs::Error missing_e = fs::open(f.as_str(), io::READ);
+    io::Fd missing, fs::Error missing_e = fs::open(f, io::READ);
     test::check(missing_e.is(ENOENT, error::ERRNO));
     test::equal<int>(missing.raw(), -1);
 
-    test::succeeded(fs::write_file(f.as_str(), "abc"));
-    io::Fd append, fs::Error append_e = fs::open(f.as_str(), io::APPEND);
+    test::succeeded(fs::write_file(f, "abc"));
+    io::Fd append, fs::Error append_e = fs::open(f, io::APPEND);
     test::succeeded(append_e);
     test::succeeded(append.write_bytes("def", 3));
     test::succeeded(append.close());
 
-    String text, fs::Error read_e = fs::read_file(f.as_str());
+    String text, fs::Error read_e = fs::read_file(f);
     defer text.free();
     test::succeeded(read_e);
-    test::equal_text(text.as_str(), "abcdef");
+    test::equal_text(text, "abcdef");
 
-    io::Fd write, fs::Error write_e = fs::open(f.as_str(), io::WRITE);
+    io::Fd write, fs::Error write_e = fs::open(f, io::WRITE);
     test::succeeded(write_e);
     test::succeeded(write.write_bytes("x", 1));
     test::succeeded(write.close());
 
-    String after, fs::Error after_e = fs::read_file(f.as_str());
+    String after, fs::Error after_e = fs::read_file(f);
     defer after.free();
     test::succeeded(after_e);
-    test::equal_text(after.as_str(), "x");
+    test::equal_text(after, "x");
 }
 
 [[test]] void read_file_gives_back_what_write_file_wrote() {
     String d = test_dir();
     defer d.free();
-    defer (void)fs::remove_all(d.as_str());    // a test directory left behind fails no test
-    String f = under(d.as_str(), "f");
+    defer (void)fs::remove_all(d);    // a test directory left behind fails no test
+    String f = under(d, "f");
     defer f.free();
 
-    test::succeeded(fs::write_file(f.as_str(), ""));
-    String empty, fs::Error empty_e = fs::read_file(f.as_str());
+    test::succeeded(fs::write_file(f, ""));
+    String empty, fs::Error empty_e = fs::read_file(f);
     defer empty.free();
     test::succeeded(empty_e);
     test::equal<size_t>(empty.len(), 0);
@@ -268,29 +268,29 @@ static String test_dir() {
         bytes[i] = (char)('a' + i % 23);
     }
 
-    test::succeeded(fs::write_file(f.as_str(), (Str){ bytes, sizeof bytes }));
-    String text, fs::Error read_e = fs::read_file(f.as_str());
+    test::succeeded(fs::write_file(f, (Str){ bytes, sizeof bytes }));
+    String text, fs::Error read_e = fs::read_file(f);
     defer text.free();
     test::succeeded(read_e);
-    test::equal_text(text.as_str(), (Str){ bytes, sizeof bytes });
+    test::equal_text(text, (Str){ bytes, sizeof bytes });
 }
 
 [[test]] void read_file_failures_give_an_empty_string() {
     String d = test_dir();
     defer d.free();
-    defer (void)fs::remove_all(d.as_str());    // a test directory left behind fails no test
-    String missing = under(d.as_str(), "missing");
+    defer (void)fs::remove_all(d);    // a test directory left behind fails no test
+    String missing = under(d, "missing");
     defer missing.free();
 
-    String none, fs::Error e = fs::read_file(missing.as_str());
+    String none, fs::Error e = fs::read_file(missing);
     test::check(e.is(ENOENT, error::ERRNO));
     test::equal<size_t>(none.len(), 0);
 
     char hundred[100] = {};
-    write_under(d.as_str(), "f", (Str){ hundred, sizeof hundred });
-    String f = under(d.as_str(), "f");
+    write_under(d, "f", (Str){ hundred, sizeof hundred });
+    String f = under(d, "f");
     defer f.free();
-    String failed, fs::Error memory_e = fs::read_file(f.as_str(), &mem::failing);
+    String failed, fs::Error memory_e = fs::read_file(f, &mem::failing);
     test::check(memory_e.is(error::OUT_OF_MEMORY, error::STD));
     test::equal<size_t>(failed.len(), 0);
 }
@@ -313,7 +313,7 @@ static void reads_through_a_pipe(Str bytes) {
     String text, fs::Error e = fs::read_file((Str){ name, (size_t)len });
     defer text.free();
     test::succeeded(e);
-    test::equal_text(text.as_str(), bytes);
+    test::equal_text(text, bytes);
 }
 
 [[test]] void read_file_reads_a_pipe_whose_size_is_unknown() {
@@ -332,12 +332,12 @@ static void reads_through_a_pipe(Str bytes) {
 [[test]] void a_directory_walk_gives_each_entry_with_its_kind() {
     String d = test_dir();
     defer d.free();
-    defer (void)fs::remove_all(d.as_str());    // a test directory left behind fails no test
-    write_under(d.as_str(), "f", "");
-    dir_under(d.as_str(), "s");
-    link_under("s", d.as_str(), "l");
+    defer (void)fs::remove_all(d);    // a test directory left behind fails no test
+    write_under(d, "f", "");
+    dir_under(d, "s");
+    link_under("s", d, "l");
 
-    fs::Dir entries, fs::Error e = fs::open_dir(d.as_str());
+    fs::Dir entries, fs::Error e = fs::open_dir(d);
     test::succeeded(e);
 
     // The names come in the system's order; each is checked against its kind, and the three are counted.
@@ -361,155 +361,155 @@ static void reads_through_a_pipe(Str bytes) {
     test::succeeded(entries.close());
     test::equal<size_t>(seen, 3);
 
-    String missing = under(d.as_str(), "missing");
+    String missing = under(d, "missing");
     defer missing.free();
-    _, fs::Error missing_e = fs::open_dir(missing.as_str());
+    _, fs::Error missing_e = fs::open_dir(missing);
     test::check(missing_e.is(ENOENT, error::ERRNO));
 
-    String f = under(d.as_str(), "f");
+    String f = under(d, "f");
     defer f.free();
-    _, fs::Error file_e = fs::open_dir(f.as_str());
+    _, fs::Error file_e = fs::open_dir(f);
     test::check(file_e.is(ENOTDIR, error::ERRNO));
 }
 
 [[test]] void create_dir_makes_one_and_create_dir_all_makes_every_missing_part() {
     String d = test_dir();
     defer d.free();
-    defer (void)fs::remove_all(d.as_str());    // a test directory left behind fails no test
+    defer (void)fs::remove_all(d);    // a test directory left behind fails no test
 
-    String x = under(d.as_str(), "x");
+    String x = under(d, "x");
     defer x.free();
-    test::succeeded(fs::create_dir(x.as_str()));
-    test::check(fs::create_dir(x.as_str()).is(EEXIST, error::ERRNO));
+    test::succeeded(fs::create_dir(x));
+    test::check(fs::create_dir(x).is(EEXIST, error::ERRNO));
 
-    String abc = under(d.as_str(), "a/b/c");
+    String abc = under(d, "a/b/c");
     defer abc.free();
-    test::succeeded(fs::create_dir_all(abc.as_str()));
-    fs::Metadata info, fs::Error e = fs::metadata(abc.as_str());
+    test::succeeded(fs::create_dir_all(abc));
+    fs::Metadata info, fs::Error e = fs::metadata(abc);
     test::succeeded(e);
     test::check(info.kind == fs::DIRECTORY);
-    test::succeeded(fs::create_dir_all(abc.as_str()));
+    test::succeeded(fs::create_dir_all(abc));
 
-    write_under(d.as_str(), "f", "");
-    String fx = under(d.as_str(), "f/x");
+    write_under(d, "f", "");
+    String fx = under(d, "f/x");
     defer fx.free();
-    test::check(fs::create_dir_all(fx.as_str()).is(ENOTDIR, error::ERRNO));
+    test::check(fs::create_dir_all(fx).is(ENOTDIR, error::ERRNO));
 
-    String f = under(d.as_str(), "f");
+    String f = under(d, "f");
     defer f.free();
-    test::check(fs::create_dir_all(f.as_str()).is(EEXIST, error::ERRNO));
+    test::check(fs::create_dir_all(f).is(EEXIST, error::ERRNO));
 }
 
 [[test]] void remove_all_removes_a_tree_and_never_follows_a_link() {
     String d = test_dir();
     defer d.free();
-    defer (void)fs::remove_all(d.as_str());    // a test directory left behind fails no test
+    defer (void)fs::remove_all(d);    // a test directory left behind fails no test
 
-    dir_under(d.as_str(), "o");
-    write_under(d.as_str(), "o/keep", "kept");
-    String t_abc = under(d.as_str(), "t/a/b");
+    dir_under(d, "o");
+    write_under(d, "o/keep", "kept");
+    String t_abc = under(d, "t/a/b");
     defer t_abc.free();
-    test::succeeded(fs::create_dir_all(t_abc.as_str()));
-    write_under(d.as_str(), "t/a/b/file", "x");
-    write_under(d.as_str(), "t/c", "x");
-    String o = under(d.as_str(), "o");
+    test::succeeded(fs::create_dir_all(t_abc));
+    write_under(d, "t/a/b/file", "x");
+    write_under(d, "t/c", "x");
+    String o = under(d, "o");
     defer o.free();
-    link_under(o.data(), d.as_str(), "t/link");
+    link_under(o.data(), d, "t/link");
 
-    String t = under(d.as_str(), "t");
+    String t = under(d, "t");
     defer t.free();
-    test::succeeded(fs::remove_all(t.as_str()));
-    _, fs::Error gone_e = fs::metadata(t.as_str());
+    test::succeeded(fs::remove_all(t));
+    _, fs::Error gone_e = fs::metadata(t);
     test::check(gone_e.is(ENOENT, error::ERRNO));
 
-    String keep = under(d.as_str(), "o/keep");
+    String keep = under(d, "o/keep");
     defer keep.free();
-    _, fs::Error kept_e = fs::metadata(keep.as_str());
+    _, fs::Error kept_e = fs::metadata(keep);
     test::succeeded(kept_e);
 
-    link_under(o.data(), d.as_str(), "l");
-    String l = under(d.as_str(), "l");
+    link_under(o.data(), d, "l");
+    String l = under(d, "l");
     defer l.free();
-    test::succeeded(fs::remove_all(l.as_str()));
-    _, fs::Error link_e = fs::metadata(l.as_str());
+    test::succeeded(fs::remove_all(l));
+    _, fs::Error link_e = fs::metadata(l);
     test::check(link_e.is(ENOENT, error::ERRNO));
-    _, fs::Error still_e = fs::metadata(keep.as_str());
+    _, fs::Error still_e = fs::metadata(keep);
     test::succeeded(still_e);
 
     // A trailing '/' asks for a directory: a link given so is neither followed nor removed, nor is a regular file.
-    link_under(o.data(), d.as_str(), "l2");
-    String l2 = under(d.as_str(), "l2/");
+    link_under(o.data(), d, "l2");
+    String l2 = under(d, "l2/");
     defer l2.free();
-    test::check(fs::remove_all(l2.as_str()).is(ENOTDIR, error::ERRNO));
-    String l2_link = under(d.as_str(), "l2");
+    test::check(fs::remove_all(l2).is(ENOTDIR, error::ERRNO));
+    String l2_link = under(d, "l2");
     defer l2_link.free();
-    String l2_target, fs::Error l2_e = fs::read_link(l2_link.as_str());
+    String l2_target, fs::Error l2_e = fs::read_link(l2_link);
     defer l2_target.free();
     test::succeeded(l2_e);
-    _, fs::Error slash_e = fs::metadata(keep.as_str());
+    _, fs::Error slash_e = fs::metadata(keep);
     test::succeeded(slash_e);
 
-    write_under(d.as_str(), "f", "x");
-    String f_slash = under(d.as_str(), "f/");
+    write_under(d, "f", "x");
+    String f_slash = under(d, "f/");
     defer f_slash.free();
-    test::check(fs::remove_all(f_slash.as_str()).is(ENOTDIR, error::ERRNO));
-    String f = under(d.as_str(), "f");
+    test::check(fs::remove_all(f_slash).is(ENOTDIR, error::ERRNO));
+    String f = under(d, "f");
     defer f.free();
-    _, fs::Error f_e = fs::metadata(f.as_str());
+    _, fs::Error f_e = fs::metadata(f);
     test::succeeded(f_e);
 
-    link_under(f.data(), d.as_str(), "lf");
-    String lf = under(d.as_str(), "lf//");
+    link_under(f.data(), d, "lf");
+    String lf = under(d, "lf//");
     defer lf.free();
-    test::check(fs::remove_all(lf.as_str()).is(ENOTDIR, error::ERRNO));
-    String lf_link = under(d.as_str(), "lf");
+    test::check(fs::remove_all(lf).is(ENOTDIR, error::ERRNO));
+    String lf_link = under(d, "lf");
     defer lf_link.free();
-    String lf_target, fs::Error lf_e = fs::read_link(lf_link.as_str());
+    String lf_target, fs::Error lf_e = fs::read_link(lf_link);
     defer lf_target.free();
     test::succeeded(lf_e);
-    _, fs::Error f_kept_e = fs::metadata(f.as_str());
+    _, fs::Error f_kept_e = fs::metadata(f);
     test::succeeded(f_kept_e);
 
-    link_under("nowhere", d.as_str(), "ld");
-    String ld = under(d.as_str(), "ld/");
+    link_under("nowhere", d, "ld");
+    String ld = under(d, "ld/");
     defer ld.free();
-    test::check(fs::remove_all(ld.as_str()).is(ENOTDIR, error::ERRNO));
-    String ld_link = under(d.as_str(), "ld");
+    test::check(fs::remove_all(ld).is(ENOTDIR, error::ERRNO));
+    String ld_link = under(d, "ld");
     defer ld_link.free();
-    String ld_target, fs::Error ld_e = fs::read_link(ld_link.as_str());
+    String ld_target, fs::Error ld_e = fs::read_link(ld_link);
     defer ld_target.free();
     test::succeeded(ld_e);
 
-    dir_under(d.as_str(), "s");
-    write_under(d.as_str(), "s/x", "x");
-    String s_slash = under(d.as_str(), "s/");
+    dir_under(d, "s");
+    write_under(d, "s/x", "x");
+    String s_slash = under(d, "s/");
     defer s_slash.free();
-    test::succeeded(fs::remove_all(s_slash.as_str()));
-    String s = under(d.as_str(), "s");
+    test::succeeded(fs::remove_all(s_slash));
+    String s = under(d, "s");
     defer s.free();
-    _, fs::Error s_e = fs::metadata(s.as_str());
+    _, fs::Error s_e = fs::metadata(s);
     test::check(s_e.is(ENOENT, error::ERRNO));
 
     // A last `.` or `..` is refused: the system would follow the link before a `.`, and `..` names the parent.
-    link_under(o.data(), d.as_str(), "l3");
-    String l3_dot = under(d.as_str(), "l3/.");
+    link_under(o.data(), d, "l3");
+    String l3_dot = under(d, "l3/.");
     defer l3_dot.free();
-    test::check(fs::remove_all(l3_dot.as_str()).is(EINVAL, error::ERRNO));
-    String o_dot_dot = under(d.as_str(), "o/..");
+    test::check(fs::remove_all(l3_dot).is(EINVAL, error::ERRNO));
+    String o_dot_dot = under(d, "o/..");
     defer o_dot_dot.free();
-    test::check(fs::remove_all(o_dot_dot.as_str()).is(EINVAL, error::ERRNO));
-    _, fs::Error dot_e = fs::metadata(keep.as_str());
+    test::check(fs::remove_all(o_dot_dot).is(EINVAL, error::ERRNO));
+    _, fs::Error dot_e = fs::metadata(keep);
     test::succeeded(dot_e);
 
-    String missing = under(d.as_str(), "missing");
+    String missing = under(d, "missing");
     defer missing.free();
-    test::succeeded(fs::remove_all(missing.as_str()));
-    String missing_slash = under(d.as_str(), "missing/");
+    test::succeeded(fs::remove_all(missing));
+    String missing_slash = under(d, "missing/");
     defer missing_slash.free();
-    test::succeeded(fs::remove_all(missing_slash.as_str()));
+    test::succeeded(fs::remove_all(missing_slash));
 
-    test::succeeded(fs::remove_all(keep.as_str()));
-    _, fs::Error file_e = fs::metadata(keep.as_str());
+    test::succeeded(fs::remove_all(keep));
+    _, fs::Error file_e = fs::metadata(keep);
     test::check(file_e.is(ENOENT, error::ERRNO));
 }
 
@@ -518,44 +518,44 @@ static void reads_through_a_pipe(Str bytes) {
 [[test]] void remove_at_after_a_swap_to_a_link_file_or_nothing_unlinks_or_gives_enotdir() {
     String d = test_dir();
     defer d.free();
-    defer (void)fs::remove_all(d.as_str());    // a test directory left behind fails no test
+    defer (void)fs::remove_all(d);    // a test directory left behind fails no test
 
-    dir_under(d.as_str(), "o");
-    write_under(d.as_str(), "o/keep", "kept");
-    String o = under(d.as_str(), "o");
+    dir_under(d, "o");
+    write_under(d, "o/keep", "kept");
+    String o = under(d, "o");
     defer o.free();
-    link_under(o.data(), d.as_str(), "l");
-    String l = under(d.as_str(), "l");
+    link_under(o.data(), d, "l");
+    String l = under(d, "l");
     defer l.free();
-    String keep = under(d.as_str(), "o/keep");
+    String keep = under(d, "o/keep");
     defer keep.free();
 
     // Checked at once: a remove_at that followed the link would empty o and still give ENOTDIR from its last unlinkat.
     test::check(fs::remove_at(AT_FDCWD, l.data(), fs::DIRECTORY, true).is(ENOTDIR, error::ERRNO));
-    String l_target, fs::Error l_e = fs::read_link(l.as_str());
+    String l_target, fs::Error l_e = fs::read_link(l);
     defer l_target.free();
     test::succeeded(l_e);
-    _, fs::Error kept_e = fs::metadata(keep.as_str());
+    _, fs::Error kept_e = fs::metadata(keep);
     test::succeeded(kept_e);
 
     test::succeeded(fs::remove_at(AT_FDCWD, l.data(), fs::DIRECTORY, false));
-    _, fs::Error link_e = fs::metadata(l.as_str());
+    _, fs::Error link_e = fs::metadata(l);
     test::check(link_e.is(ENOENT, error::ERRNO));
-    _, fs::Error still_e = fs::metadata(keep.as_str());
+    _, fs::Error still_e = fs::metadata(keep);
     test::succeeded(still_e);
 
-    write_under(d.as_str(), "f", "x");
-    String f = under(d.as_str(), "f");
+    write_under(d, "f", "x");
+    String f = under(d, "f");
     defer f.free();
     test::check(fs::remove_at(AT_FDCWD, f.data(), fs::DIRECTORY, true).is(ENOTDIR, error::ERRNO));
-    _, fs::Error f_e = fs::metadata(f.as_str());
+    _, fs::Error f_e = fs::metadata(f);
     test::succeeded(f_e);
 
     test::succeeded(fs::remove_at(AT_FDCWD, f.data(), fs::DIRECTORY, false));
-    _, fs::Error f_gone_e = fs::metadata(f.as_str());
+    _, fs::Error f_gone_e = fs::metadata(f);
     test::check(f_gone_e.is(ENOENT, error::ERRNO));
 
-    String missing = under(d.as_str(), "missing");
+    String missing = under(d, "missing");
     defer missing.free();
     test::succeeded(fs::remove_at(AT_FDCWD, missing.data(), fs::DIRECTORY, true));
 }
@@ -565,10 +565,10 @@ static void reads_through_a_pipe(Str bytes) {
 [[test]] void remove_at_gives_enotdir_for_eloop_under_dir_only() {
     String d = test_dir();
     defer d.free();
-    defer (void)fs::remove_all(d.as_str());    // a test directory left behind fails no test
+    defer (void)fs::remove_all(d);    // a test directory left behind fails no test
 
-    link_under("loop", d.as_str(), "loop");
-    String through = under(d.as_str(), "loop/x");
+    link_under("loop", d, "loop");
+    String through = under(d, "loop/x");
     defer through.free();
 
     test::check(fs::remove_at(AT_FDCWD, through.data(), fs::DIRECTORY, true).is(ENOTDIR, error::ERRNO));
@@ -594,33 +594,33 @@ static String canonical_of(Str dir) {
     String start, fs::Error start_e = fs::current_dir();
     test::succeeded(start_e);
     defer start.free();
-    defer (void)fs::set_current_dir(start.as_str());    // back where the test started, which exists
+    defer (void)fs::set_current_dir(start);    // back where the test started, which exists
 
     String d = test_dir();
     defer d.free();
-    defer (void)fs::remove_all(d.as_str());    // a test directory left behind fails no test
-    String real = canonical_of(d.as_str());
+    defer (void)fs::remove_all(d);    // a test directory left behind fails no test
+    String real = canonical_of(d);
     defer real.free();
 
-    test::succeeded(fs::set_current_dir(d.as_str()));
+    test::succeeded(fs::set_current_dir(d));
     String now, fs::Error now_e = fs::current_dir();
     defer now.free();
     test::succeeded(now_e);
-    test::equal_text(now.as_str(), real.as_str());
+    test::equal_text(now, real);
 
     test::check(fs::set_current_dir("missing").is(ENOENT, error::ERRNO));
 
     String relative, fs::Error relative_e = fs::absolute("x/../y");
     defer relative.free();
     test::succeeded(relative_e);
-    String expected = under(real.as_str(), "y");
+    String expected = under(real, "y");
     defer expected.free();
-    test::equal_text(relative.as_str(), expected.as_str());
+    test::equal_text(relative, expected);
 
     String already, fs::Error already_e = fs::absolute("/a/./b");
     defer already.free();
     test::succeeded(already_e);
-    test::equal_text(already.as_str(), "/a/b");
+    test::equal_text(already, "/a/b");
 }
 
 // A String holds 22 bytes inline, so through the failing allocator each 22-byte result succeeds only when the
@@ -629,75 +629,75 @@ static String canonical_of(Str dir) {
     String empty_rest, fs::Error empty_rest_e = fs::normalized_under("/abcdefghijklmnopqrstu", "", &mem::failing);
     defer empty_rest.free();
     test::succeeded(empty_rest_e);
-    test::equal_text(empty_rest.as_str(), "/abcdefghijklmnopqrstu");
+    test::equal_text(empty_rest, "/abcdefghijklmnopqrstu");
 
     String root, fs::Error root_e = fs::normalized_under("/", "abcdefghijklmnopqrstu", &mem::failing);
     defer root.free();
     test::succeeded(root_e);
-    test::equal_text(root.as_str(), "/abcdefghijklmnopqrstu");
+    test::equal_text(root, "/abcdefghijklmnopqrstu");
 }
 
 [[test]] void canonical_resolves_links_and_keeps_a_missing_rest() {
     String start, fs::Error start_e = fs::current_dir();
     test::succeeded(start_e);
     defer start.free();
-    defer (void)fs::set_current_dir(start.as_str());    // back where the test started, which exists
+    defer (void)fs::set_current_dir(start);    // back where the test started, which exists
 
     // The plan's table with /w the test's directory and /w/b a link to /x, the test's x.
     String d = test_dir();
     defer d.free();
-    defer (void)fs::remove_all(d.as_str());    // a test directory left behind fails no test
-    String w = canonical_of(d.as_str());
+    defer (void)fs::remove_all(d);    // a test directory left behind fails no test
+    String w = canonical_of(d);
     defer w.free();
-    dir_under(w.as_str(), "w");
-    dir_under(w.as_str(), "x");
-    write_under(w.as_str(), "x/f", "");
-    String x = under(w.as_str(), "x");
+    dir_under(w, "w");
+    dir_under(w, "x");
+    write_under(w, "x/f", "");
+    String x = under(w, "x");
     defer x.free();
-    String wd = under(w.as_str(), "w");
+    String wd = under(w, "w");
     defer wd.free();
-    link_under(x.data(), wd.as_str(), "b");
-    test::succeeded(fs::set_current_dir(wd.as_str()));
+    link_under(x.data(), wd, "b");
+    test::succeeded(fs::set_current_dir(wd));
 
     String f, fs::Error f_e = fs::canonical("b/f");
     defer f.free();
     test::succeeded(f_e);
-    String xf = under(x.as_str(), "f");
+    String xf = under(x, "f");
     defer xf.free();
-    test::equal_text(f.as_str(), xf.as_str());
+    test::equal_text(f, xf);
 
     String g, fs::Error g_e = fs::canonical("b/new/../g");
     defer g.free();
     test::succeeded(g_e);
-    String xg = under(x.as_str(), "g");
+    String xg = under(x, "g");
     defer xg.free();
-    test::equal_text(g.as_str(), xg.as_str());
+    test::equal_text(g, xg);
 
     String a, fs::Error a_e = fs::canonical("missing/a");
     defer a.free();
     test::succeeded(a_e);
-    String wa = under(wd.as_str(), "missing/a");
+    String wa = under(wd, "missing/a");
     defer wa.free();
-    test::equal_text(a.as_str(), wa.as_str());
+    test::equal_text(a, wa);
 }
 
 [[test]] void read_link_gives_the_text_a_link_holds() {
     String d = test_dir();
     defer d.free();
-    defer (void)fs::remove_all(d.as_str());    // a test directory left behind fails no test
-    link_under("target/x", d.as_str(), "l");
-    write_under(d.as_str(), "f", "");
+    defer (void)fs::remove_all(d);    // a test directory left behind fails no test
+    link_under("target/x", d, "l");
+    write_under(d, "f", "");
 
-    String l = under(d.as_str(), "l");
+    String l = under(d, "l");
     defer l.free();
-    String target, fs::Error e = fs::read_link(l.as_str());
+    String target, fs::Error e = fs::read_link(l);
     defer target.free();
     test::succeeded(e);
-    test::equal_text(target.as_str(), "target/x");
+    test::equal_text(target, "target/x");
 
-    String f = under(d.as_str(), "f");
+    String f = under(d, "f");
     defer f.free();
-    String none, fs::Error file_e = fs::read_link(f.as_str());
+    String none, fs::Error file_e = fs::read_link(f);
     test::check(file_e.is(EINVAL, error::ERRNO));
     test::equal<size_t>(none.len(), 0);
 }
@@ -720,19 +720,19 @@ static constexpr size_t RANDOM_LEN = 6;    // the X's that mkdtemp and mkostemp 
     String dir, fs::Error dir_e = fs::make_temp_dir("cove-t-");
     defer dir.free();
     test::succeeded(dir_e);
-    defer (void)fs::remove_all(dir.as_str());    // a test directory left behind fails no test
-    test::check(dir.as_str().starts_with(root.as_str()));
+    defer (void)fs::remove_all(dir);    // a test directory left behind fails no test
+    test::check(dir.as_str().starts_with(root));
     test::equal<size_t>(dir.len(), root.len() + RANDOM_LEN);
-    fs::Metadata dir_info, fs::Error dir_info_e = fs::metadata(dir.as_str());
+    fs::Metadata dir_info, fs::Error dir_info_e = fs::metadata(dir);
     test::succeeded(dir_info_e);
     test::check(dir_info.kind == fs::DIRECTORY);
 
     io::Fd fd, String file, fs::Error file_e = fs::make_temp_file("cove-t-");
     defer file.free();
     test::succeeded(file_e);
-    defer (void)fs::remove(file.as_str());    // a temporary file left behind fails no test
-    test::check(file.as_str().starts_with(root.as_str()));
-    fs::Metadata file_info, fs::Error file_info_e = fs::metadata(file.as_str());
+    defer (void)fs::remove(file);    // a temporary file left behind fails no test
+    test::check(file.as_str().starts_with(root));
+    fs::Metadata file_info, fs::Error file_info_e = fs::metadata(file);
     test::succeeded(file_info_e);
     test::check(file_info.kind == fs::REGULAR);
     test::succeeded(fd.write_bytes("open", 4));
@@ -766,10 +766,10 @@ static size_t entry_count(Str dir) {
 [[test]] void temporary_names_take_a_root_ending_in_a_slash_and_leave_nothing_on_failure() {
     String d = test_dir();
     defer d.free();
-    defer (void)fs::remove_all(d.as_str());    // a test directory left behind fails no test
+    defer (void)fs::remove_all(d);    // a test directory left behind fails no test
 
     // TMPDIR points at the test directory, ending in '/'; each test runs in a process of its own, so no other sees it.
-    String root, fs::Error root_e = String::from(d.as_str());
+    String root, fs::Error root_e = String::from(d);
     defer root.free();
     test::succeeded(root_e);
     test::succeeded(root.append_byte('/'));
@@ -779,9 +779,9 @@ static size_t entry_count(Str dir) {
     String dir, fs::Error dir_e = fs::make_temp_dir(prefix);
     defer dir.free();
     test::succeeded(dir_e);
-    test::check(dir.as_str().starts_with(root.as_str()));
+    test::check(dir.as_str().starts_with(root));
     test::equal<size_t>(dir.len(), root.len() + prefix.len + RANDOM_LEN);    // no second '/'
-    test::succeeded(fs::remove_all(dir.as_str()));
+    test::succeeded(fs::remove_all(dir));
 
     // Each name is longer than a String holds inline, so the failing allocator fails its copy.
     _, fs::Error dir_oom = fs::make_temp_dir(prefix, &mem::failing);
@@ -789,7 +789,7 @@ static size_t entry_count(Str dir) {
     io::Fd fd, _, fs::Error file_oom = fs::make_temp_file(prefix, &mem::failing);
     test::check(file_oom.is(error::OUT_OF_MEMORY, error::STD));
     test::equal<int>(fd.raw(), -1);
-    test::equal<size_t>(entry_count(d.as_str()), 0);
+    test::equal<size_t>(entry_count(d), 0);
 
     String long_prefix = {};
     defer long_prefix.free();
@@ -798,9 +798,9 @@ static size_t entry_count(Str dir) {
         test::succeeded(long_prefix.append_byte('p'));
     }
 
-    _, fs::Error dir_long = fs::make_temp_dir(long_prefix.as_str());
+    _, fs::Error dir_long = fs::make_temp_dir(long_prefix);
     test::check(dir_long.is(ENAMETOOLONG, error::ERRNO));
-    _, _, fs::Error file_long = fs::make_temp_file(long_prefix.as_str());
+    _, _, fs::Error file_long = fs::make_temp_file(long_prefix);
     test::check(file_long.is(ENAMETOOLONG, error::ERRNO));
-    test::equal<size_t>(entry_count(d.as_str()), 0);
+    test::equal<size_t>(entry_count(d), 0);
 }
