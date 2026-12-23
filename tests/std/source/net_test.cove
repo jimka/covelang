@@ -1,0 +1,462 @@
+// Part of Cove, under the Apache License v2.0 with LLVM Exceptions.
+// See https://github.com/jimka/covelang/blob/main/LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+// std::net's API (docs/std/net.md): addresses and their text form, resolve, TCP and UDP. The tests stay reliable on
+// any machine and in parallel runs: every socket is on the loopback address with port 0, so the kernel picks a free
+// port; the IPv6 test adapts to a machine without `::1`, such as a default Docker container; and the only host name
+// resolved is `localhost`, which the C library answers from /etc/hosts, natively and under QEMU, with no network.
+import std::net { Str };
+import std::error;
+import std::types { size_t, uint16_t };
+import std::slice { Slice };
+import std::libc::errno;
+import std::libc::string as cstring;
+import std::test;
+import c "sys/socket.h";    // socket, bind and the AF_ names, for a socket the test makes itself
+import c "fcntl.h";         // fcntl, F_GETFD and FD_CLOEXEC
+import c "poll.h";          // poll, to wait for a peer's reset
+
+/**
+ * The address a text names; the test stops if it does not parse.
+ *
+ * Parameters:
+ * - `text`: an address and port, as `Address::parse` reads them.
+ *
+ * Returns:
+ * - `net::Address`: the address.
+ */
+static net::Address address_of(Str text) {
+    net::Address a, net::Error e = net::Address::parse(text);
+    test::succeeded(e);
+
+    return a;
+}
+
+/**
+ * Checks that an address formats as a text.
+ *
+ * Parameters:
+ * - `a`: the address.
+ * - `expected`: the text it should format as.
+ */
+static void formats_as(net::Address a, Str expected) {
+    char text[net::ADDRESS_BUFFER_SIZE];
+    size_t len = a.format(text);
+
+    test::equal_text((Str){ text, len }, expected);
+}
+
+/**
+ * A listener on a loopback address with a port the system picks; the test stops if it cannot be made. The caller
+ * closes it.
+ *
+ * Returns:
+ * - `net::TcpListener`: the listener.
+ */
+static net::TcpListener loopback_listener() {
+    net::TcpListener l, net::Error e = net::TcpListener::bind(address_of("127.0.0.1:0"));
+    test::succeeded(e);
+
+    return l;
+}
+
+/**
+ * A connection to a listener, from both ends; the test stops if it cannot be made. The caller closes both.
+ *
+ * Parameters:
+ * - `listener`: the listener to connect to.
+ *
+ * Returns:
+ * - `net::TcpStream`: the client's end.
+ * - `net::TcpStream`: the server's end, which `accept` gave.
+ */
+static (net::TcpStream, net::TcpStream) connect_to(net::TcpListener listener) {
+    net::Address local, net::Error e = listener.local_address();
+    test::succeeded(e);
+    net::TcpStream client, net::Error connected = net::TcpStream::connect(local);
+    test::succeeded(connected);
+    net::TcpStream server, _, net::Error accepted = listener.accept();
+    test::succeeded(accepted);
+
+    return client, server;
+}
+
+/**
+ * A UDP socket on a loopback address with a port the system picks; the test stops if it cannot be made. The caller
+ * closes it.
+ *
+ * Returns:
+ * - `net::UdpSocket`: the socket.
+ */
+static net::UdpSocket loopback_udp() {
+    net::UdpSocket u, net::Error e = net::UdpSocket::bind(address_of("127.0.0.1:0"));
+    test::succeeded(e);
+
+    return u;
+}
+
+/**
+ * Whether a descriptor is close-on-exec.
+ *
+ * Parameters:
+ * - `fd`: the descriptor.
+ *
+ * Returns:
+ * - `bool`: true when `FD_CLOEXEC` is set.
+ */
+static bool closes_on_exec(net::Fd fd) {
+    return (fcntl(fd.raw(), F_GETFD) & FD_CLOEXEC) != 0;
+}
+
+[[test]] void texts_parse_and_format_back() {
+    struct {
+        Str text;              // what Address::parse reads
+        net::Family family;    // the address's family
+        uint16_t port;         // its port
+        Str formatted;         // what format writes
+    } cases[] = {
+        { "127.0.0.1:8080", net::IPV4, 8080, "127.0.0.1:8080" },
+        { "0.0.0.0:0", net::IPV4, 0, "0.0.0.0:0" },
+        { "[::1]:443", net::IPV6, 443, "[::1]:443" },
+        { "[fe80::1%2]:80", net::IPV6, 80, "[fe80::1%2]:80" },
+        { "[::ffff:1.2.3.4]:5", net::IPV6, 5, "[::ffff:1.2.3.4]:5" },
+        // The longest text Address::parse reads; inet_ntop writes the dotted form only for ::ffff: and :: addresses.
+        {
+            "[ffff:ffff:ffff:ffff:ffff:ffff:255.255.255.255%4294967295]:65535", net::IPV6, 65535,
+            "[ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff%4294967295]:65535"
+        },
+    };
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        net::Address a, net::Error e = net::Address::parse(cases[i].text);
+        test::succeeded(e);
+        test::check(a.family() == cases[i].family);
+        test::equal<uint16_t>(a.port(), cases[i].port);
+        formats_as(a, cases[i].formatted);
+    }
+
+    test::check(sizeof("[ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff%4294967295]:65535") <= net::ADDRESS_BUFFER_SIZE);
+}
+
+[[test]] void texts_that_are_not_addresses_are_invalid_address() {
+    Str texts[] = {
+        "127.0.0.1",                  // no port
+        "::1:80",                     // IPv6 needs brackets
+        "127.0.0.1:65536",            // a port above 65535
+        "127.1:80",                   // not a dotted quad
+        "localhost:80",               // names go to resolve
+        "[fe80::1%eth0]:80",          // interface names are not read
+        "[fe80::1%4294967296]:80",    // a scope above UINT32_MAX
+        "[fe80::1%]:80",              // an empty scope
+        "[::1]:",                     // an empty port
+        "[]:80",                      // an empty IPv6 address
+        "",
+        "1.2.3.4\0:80",    // inet_pton never sees a text cut short
+    };
+
+    for (size_t i = 0; i < sizeof(texts) / sizeof(texts[0]); i++) {
+        net::Address a, net::Error e = net::Address::parse(texts[i]);
+        test::check(e.is(error::INVALID_ADDRESS, error::STD));
+        test::check(a.family() == net::UNSPECIFIED);
+    }
+}
+
+[[test]] void the_zero_address_is_unspecified_and_binds_nowhere() {
+    net::Address none = {};
+    test::check(none.family() == net::UNSPECIFIED);
+    test::equal<uint16_t>(none.port(), 0);
+
+    net::TcpListener l, net::Error e = net::TcpListener::bind(none);
+    test::check(e.is(EAFNOSUPPORT, error::ERRNO));
+    test::equal<int>(l.raw(), -1);
+}
+
+[[test]] void raw_gives_the_c_size_and_from_raw_reads_it_back() {
+    Str texts[] = { "10.1.2.3:99", "[fe80::7%3]:1234" };
+    socklen_t sizes[] = { 16, 28 };
+
+    for (size_t i = 0; i < 2; i++) {
+        net::Address a = address_of(texts[i]);
+        const struct sockaddr *raw, socklen_t size = a.raw();
+        test::equal<socklen_t>(size, sizes[i]);
+        net::Address back, net::Error e = net::Address::from_raw(raw, size);
+        test::succeeded(e);
+        formats_as(back, texts[i]);
+    }
+}
+
+[[test]] void from_raw_refuses_other_families_and_short_sizes() {
+    struct sockaddr unix_address = { .sa_family = AF_UNIX };
+    net::Address a, net::Error e = net::Address::from_raw(&unix_address, sizeof(unix_address));
+    test::check(e.is(EAFNOSUPPORT, error::ERRNO));
+    test::check(a.family() == net::UNSPECIFIED);
+
+    struct sockaddr ipv4 = { .sa_family = AF_INET };
+    _, net::Error short_e = net::Address::from_raw(&ipv4, 8);
+    test::check(short_e.is(EINVAL, error::ERRNO));
+}
+
+[[test]] void resolve_reads_ip_addresses_and_localhost() {
+    net::Address out[4];
+    size_t n, net::Error e = net::resolve("127.0.0.1", 80, out);
+    test::succeeded(e);
+    test::equal<size_t>(n, 1);
+    formats_as(out[0], "127.0.0.1:80");
+
+    size_t n6, net::Error e6 = net::resolve("::1", 7, out);
+    test::succeeded(e6);
+    test::equal<size_t>(n6, 1);
+    formats_as(out[0], "[::1]:7");
+
+    size_t local, net::Error local_e = net::resolve("localhost", 9, out);
+    test::succeeded(local_e);
+    test::check(local >= 1);
+
+    for (size_t i = 0; i < local && i < 4; i++) {
+        char text[net::ADDRESS_BUFFER_SIZE];
+        size_t len = out[i].format(text);
+        Str got = { text, len };
+        test::check(got.equals("127.0.0.1:9") || got.equals("[::1]:9"));
+    }
+}
+
+[[test]] void resolve_counts_what_does_not_fit() {
+    size_t n, net::Error e = net::resolve("127.0.0.1", 80, (Slice<net::Address>){});
+    test::succeeded(e);
+    test::equal<size_t>(n, 1);
+}
+
+[[test]] void resolve_reports_bad_names() {
+    net::Address out[4];
+    size_t n, net::Error e = net::resolve("", 80, out);
+    test::equal<size_t>(n, 0);
+    test::check(e.failed());
+    test::equal<uint32_t>(e.domain, error::RESOLVE);
+
+    char long_name[1025];    // NI_MAXHOST: glibc's longest host name, 1,024 bytes, and one more
+    cstring::memset(long_name, 'a', sizeof(long_name));
+    _, net::Error too_long = net::resolve((Str){ long_name, sizeof(long_name) }, 80, out);
+    test::check(too_long.is(error::INVALID_ADDRESS, error::STD));
+
+    _, net::Error null_byte = net::resolve("local\0host", 80, out);
+    test::check(null_byte.is(error::NULL_BYTE, error::STD));
+}
+
+[[test]] void a_listener_accepts_a_connection_made_before_accept() {
+    net::TcpListener listener = loopback_listener();
+    defer (void)listener.close();    // a listener only accepted from loses nothing at close
+    net::Address local, net::Error e = listener.local_address();
+    test::succeeded(e);
+    test::check(local.port() != 0);
+    test::check(local.family() == net::IPV4);
+
+    // The kernel completes the handshake into the backlog, so connect returns before accept is called.
+    net::TcpStream client, net::Error connected = net::TcpStream::connect(local);
+    test::succeeded(connected);
+    defer (void)client.close();    // a stream not written to loses nothing at close
+    net::TcpStream server, net::Address peer, net::Error accepted = listener.accept();
+    test::succeeded(accepted);
+    defer (void)server.close();    // a stream not written to loses nothing at close
+    test::check(peer.family() == net::IPV4);
+
+    char text[net::ADDRESS_BUFFER_SIZE];
+    size_t len = peer.format(text);
+    test::check(((Str){ text, len }).starts_with("127.0.0.1:"));
+}
+
+[[test]] void bytes_cross_a_connection_both_ways() {
+    net::TcpListener listener = loopback_listener();
+    defer (void)listener.close();    // a listener only accepted from loses nothing at close
+    net::TcpStream client, net::TcpStream server = connect_to(listener);
+    defer (void)client.close();    // its writes reported their own failures
+    defer (void)server.close();    // its writes reported their own failures
+
+    test::succeeded(client.write_bytes("ping", 4));
+    char buffer[100];
+    size_t n, net::Error e = server.read_bytes(buffer, 4);
+    test::succeeded(e);
+    test::equal_text((Str){ buffer, n }, "ping");
+
+    test::succeeded(server.write_bytes("pong", 4));
+    size_t back, net::Error back_e = client.read_bytes(buffer, 4);
+    test::succeeded(back_e);
+    test::equal_text((Str){ buffer, back }, "pong");
+
+    // read_some returns what has arrived, without waiting for the buffer to fill.
+    test::succeeded(client.write_bytes("abc", 3));
+    size_t some, net::Error some_e = server.read_some(buffer, sizeof(buffer));
+    test::succeeded(some_e);
+    test::equal<size_t>(some, 3);
+}
+
+[[test]] void shutting_down_writing_ends_the_peers_reads() {
+    net::TcpListener listener = loopback_listener();
+    defer (void)listener.close();    // a listener only accepted from loses nothing at close
+    net::TcpStream client, net::TcpStream server = connect_to(listener);
+    defer (void)client.close();    // it wrote nothing
+    defer (void)server.close();    // it wrote nothing
+
+    test::succeeded(client.shutdown(net::WRITING));
+    char buffer[8];
+    size_t n, net::Error e = server.read_some(buffer, sizeof(buffer));
+    test::succeeded(e);
+    test::equal<size_t>(n, 0);
+}
+
+[[test]] void a_second_listener_on_a_port_in_use_is_eaddrinuse() {
+    net::TcpListener first = loopback_listener();
+    defer (void)first.close();    // a listener only accepted from loses nothing at close
+    net::Address local, net::Error e = first.local_address();
+    test::succeeded(e);
+
+    net::TcpListener second, net::Error taken = net::TcpListener::bind(local);
+    test::check(taken.is(EADDRINUSE, error::ERRNO));
+    test::equal<int>(second.raw(), -1);
+}
+
+[[test]] void connecting_where_nothing_listens_is_econnrefused() {
+    // A TCP socket bound but not listening keeps the port taken, so no other run can listen on it.
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    test::require(fd >= 0);
+    net::Fd bound = net::Fd::from_raw(fd);
+    defer (void)bound.close();    // a socket that never connected loses nothing at close
+    net::Address any = address_of("127.0.0.1:0");
+    const struct sockaddr *raw, socklen_t size = any.raw();
+    test::require(bind(fd, raw, size) == 0);
+
+    net::Address local = {};
+    socklen_t local_size = sizeof(local);
+    test::require(getsockname(fd, (struct sockaddr *)&local, &local_size) == 0);
+
+    net::TcpStream s, net::Error e = net::TcpStream::connect(local);
+    test::check(e.is(ECONNREFUSED, error::ERRNO));
+    test::equal<int>(s.raw(), -1);
+}
+
+[[test]] void writing_after_the_peer_closed_fails_without_sigpipe() {
+    net::TcpListener listener = loopback_listener();
+    defer (void)listener.close();    // a listener only accepted from loses nothing at close
+    net::TcpStream client, net::TcpStream server = connect_to(listener);
+    defer (void)client.close();    // its writes are expected to fail
+    test::succeeded(server.close());
+
+    // The first write reaches a peer that is gone, which answers with a reset. poll waits for it, as the time it takes
+    // varies (WSL's mirrored loopback takes hundreds of writes' time); then the next write fails.
+    test::succeeded(client.write_bytes("x", 1));
+    struct pollfd reset = { .fd = client.raw() };    // no events asked: POLLERR and POLLHUP are always reported
+    test::require(poll(&reset, 1, 10000) == 1);      // 10 s: far longer than a reset takes on any loopback
+    net::Error e = client.write_bytes("x", 1);
+    test::check(e.is(EPIPE, error::ERRNO) || e.is(ECONNRESET, error::ERRNO));
+}
+
+[[test]] void every_socket_is_close_on_exec() {
+    net::TcpListener listener = loopback_listener();
+    defer (void)listener.close();    // a listener only accepted from loses nothing at close
+    net::TcpStream client, net::TcpStream server = connect_to(listener);
+    defer (void)client.close();    // it wrote nothing
+    defer (void)server.close();    // it wrote nothing
+    net::UdpSocket udp = loopback_udp();
+    defer (void)udp.close();    // it sent nothing
+
+    test::check(closes_on_exec(listener.fd));
+    test::check(closes_on_exec(client.fd));
+    test::check(closes_on_exec(server.fd));
+    test::check(closes_on_exec(udp.fd));
+}
+
+[[test]] void ipv6_loopback_works_where_the_machine_has_it() {
+    net::TcpListener listener, net::Error e = net::TcpListener::bind(address_of("[::1]:0"));
+
+    // A machine without IPv6 loopback, such as a default Docker container, ends the test here; it cannot skip, as
+    // std's debug run must skip none.
+    if (e.is(EADDRNOTAVAIL, error::ERRNO) || e.is(EAFNOSUPPORT, error::ERRNO)) {
+        return;
+    }
+
+    test::succeeded(e);
+    defer (void)listener.close();    // a listener only accepted from loses nothing at close
+    net::Address local, net::Error local_e = listener.local_address();
+    test::succeeded(local_e);
+    test::check(local.family() == net::IPV6);
+
+    char text[net::ADDRESS_BUFFER_SIZE];
+    size_t len = local.format(text);
+    test::check(((Str){ text, len }).starts_with("[::1]:"));
+
+    net::TcpStream client, net::TcpStream server = connect_to(listener);
+    test::succeeded(client.close());
+    test::succeeded(server.close());
+}
+
+[[test]] void accepting_on_no_listener_is_ebadf() {
+    net::TcpStream s, net::Address peer, net::Error e = (net::TcpListener){}.accept();
+    test::check(e.is(EBADF, error::ERRNO));
+    test::equal<int>(s.raw(), -1);
+    test::check(peer.family() == net::UNSPECIFIED);
+}
+
+[[test]] void a_datagram_arrives_with_its_sender() {
+    net::UdpSocket a = loopback_udp();
+    defer (void)a.close();    // datagrams sent report their own failures
+    net::UdpSocket b = loopback_udp();
+    defer (void)b.close();    // it only received
+    net::Address a_address, net::Error a_e = a.local_address();
+    test::succeeded(a_e);
+    net::Address b_address, net::Error b_e = b.local_address();
+    test::succeeded(b_e);
+
+    test::succeeded(a.send_to("hello", 5, b_address));
+    char buffer[64];
+    size_t n, net::Address from, net::Error e = b.receive_from(buffer, sizeof(buffer));
+    test::succeeded(e);
+    test::equal_text((Str){ buffer, n }, "hello");
+
+    char expected[net::ADDRESS_BUFFER_SIZE];
+    size_t len = a_address.format(expected);
+    formats_as(from, (Str){ expected, len });
+}
+
+[[test]] void a_datagram_longer_than_the_buffer_is_emsgsize() {
+    net::UdpSocket a = loopback_udp();
+    defer (void)a.close();    // datagrams sent report their own failures
+    net::UdpSocket b = loopback_udp();
+    defer (void)b.close();    // it only received
+    net::Address b_address, net::Error b_e = b.local_address();
+    test::succeeded(b_e);
+
+    test::succeeded(a.send_to("hello", 5, b_address));
+    char buffer[3];
+    size_t n, net::Address from, net::Error e = b.receive_from(buffer, sizeof(buffer));
+    test::check(e.is(EMSGSIZE, error::ERRNO));
+    test::equal_text((Str){ buffer, n }, "hel");
+    test::check(from.family() == net::IPV4);
+}
+
+[[test]] void promoted_methods_reach_the_descriptor() {
+    net::TcpListener listener = loopback_listener();
+    net::TcpStream client, net::TcpStream server = connect_to(listener);
+    net::UdpSocket a = loopback_udp();
+    net::UdpSocket b = loopback_udp();
+    test::check(listener.raw() >= 0);
+    test::check(client.raw() >= 0);
+    test::check(a.raw() >= 0);
+
+    // On a UdpSocket, read_some receives one datagram and drops its sender.
+    net::Address b_address, net::Error b_e = b.local_address();
+    test::succeeded(b_e);
+    test::succeeded(a.send_to("hi", 2, b_address));
+    char buffer[8];
+    size_t n, net::Error read_e = b.read_some(buffer, sizeof(buffer));
+    test::succeeded(read_e);
+    test::equal_text((Str){ buffer, n }, "hi");
+
+    // io::Fd's write_bytes, a write(2), needs a peer, which an unconnected UDP socket has not.
+    test::check(a.write_bytes("x", 1).is(EDESTADDRREQ, error::ERRNO));
+
+    test::succeeded(listener.close());
+    test::succeeded(client.close());
+    test::succeeded(server.close());
+    test::succeeded(a.close());
+    test::succeeded(b.close());
+}
