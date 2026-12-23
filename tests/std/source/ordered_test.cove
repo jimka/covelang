@@ -940,3 +940,67 @@ static uint64_t bench_keys[2 * BENCH_KEYS];
     ordered.free();
     hashed.free();
 }
+
+/** The bytes of the identifier keys, at most 14 each: 11 letters and 3 base-36 digits. */
+static char identifier_bytes[BENCH_KEYS * 14];
+
+/** Views of identifier_bytes, one per identifier. */
+static Str identifiers[BENCH_KEYS];
+
+/** Fills `identifiers` as map_test's keys are: 2 to 11 letters, then the index in base 36, so none repeats. */
+static void make_identifiers() {
+    const char digits[] = "0123456789abcdefghijklmnopqrstuvwxyz";
+    char *out = identifier_bytes;
+
+    for (size_t i = 0; i < BENCH_KEYS; i++) {
+        char *start = out;
+        size_t letters = 2 + next() % 10;    // 2 to 11, the lengths of most names in C code
+
+        for (size_t k = 0; k < letters; k++) {
+            *out = (char)('a' + next() % 26);
+            out++;
+        }
+
+        for (size_t n = i;; n /= 36) {
+            *out = digits[n % 36];
+            out++;
+
+            if (n < 36) {
+                break;
+            }
+        }
+
+        identifiers[i] = (Str){ start, (size_t)(out - start) };
+    }
+}
+
+[[bench]] void gets_10000_string_keys() {
+    make_identifiers();
+    OrderedMap<String, int> m = {};
+    static String names[BENCH_KEYS];    // a String copy of each key, the query a program has in hand
+
+    for (size_t i = 0; i < BENCH_KEYS; i++) {
+        test::succeeded(m.put(string_of(identifiers[i]), (int)i));
+        names[i] = string_of(identifiers[i]);
+    }
+
+    bench::Bench b = bench::compare("get(name), 10000 hits", "get_str(name), 10000 hits");
+
+    for (size_t n = b.next(); n > 0; n = b.next()) {
+        if (b.variant() == 0) {
+            for (size_t i = 0; i < n; i++) {
+                bench::keep(m.get(names[i % BENCH_KEYS]));    // compares String keys, the query a copy
+            }
+        } else {
+            for (size_t i = 0; i < n; i++) {
+                bench::keep(m.get_str(names[i % BENCH_KEYS]));    // compares the keys' views with the String's
+            }
+        }
+    }
+
+    for (size_t i = 0; i < BENCH_KEYS; i++) {
+        names[i].free();
+    }
+
+    free_string_keys(&m);
+}
