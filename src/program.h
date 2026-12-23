@@ -23,6 +23,7 @@
 #include "sema/impls.h"
 #include "sema/symbols.h"
 #include "sema/types.h"
+#include "support/diag.h"
 
 namespace cove {
 
@@ -381,6 +382,13 @@ struct Program {
 
     /** Why libclang could not answer those queries, or empty (probe_c_names). */
     std::string c_names_problem;
+
+    /**
+     * Each member in an expansion call that a function-like macro spells, with what checking it reported at its text,
+     * `.m`, which emit_program reports unless printing finds C calls it (spec 2.4); a deque, as a member checked while
+     * another's diagnostics are postponed is added.
+     */
+    std::deque<std::pair<const Expr *, std::vector<PostponedDiagnostic>>> postponed_members;
 
     /**
      * The header clang records for each asked name it knows as a C library function that the asking module's C file

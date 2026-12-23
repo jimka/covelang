@@ -1,0 +1,15 @@
+// A function-like macro's name in another macro's argument, beside a string that spells a name Cove's question about
+// the call writes, also in the macro's own text, or holds the control bytes Cove marks a printed name with, and in a
+// macro that chooses by `__LINE__` (spec 2.4): each string is as written, and the name expands where C calls it.
+import c "m.h";
+
+int main(void) {
+    int a = SHOW(TWICE, "__cove_name_0__", 3);
+    int b = SHOW(TWICE, "__cove_called__", 4);
+    size_t c = SIZED(TWICE, "0", 5);
+    size_t d = LEN("x");
+    int e = SAID(TWICE, 6);
+    int f = SEL(TWICE);
+
+    return a == 6 && b == 8 && c == 40 && d == 3 && e == 12 && f == 26 ? 0 : 1;
+}

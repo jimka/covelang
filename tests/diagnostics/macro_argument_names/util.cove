@@ -1,0 +1,4 @@
+// A Cove function spelled like names.h's macro `twin`, which util's C file does not have.
+int twin(int x) {
+    return x;
+}

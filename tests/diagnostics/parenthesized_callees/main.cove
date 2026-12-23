@@ -2,7 +2,7 @@
 // (spec 8.3) and a trait function takes its receiver. A member in parentheses is the member's value, as C reads it, so
 // a method there is an error. A function-like macro expands only where `(` follows its name (spec 2.4), so anywhere
 // else its name is the declaration it hides, and an error where it hides none, also as `m::name` and for a header's
-// name the module does not see; in another macro's argument it is left to that macro, but not in a call there.
+// name the module does not see; in a call inside another macro's argument too.
 import macros;
 import c "wrapper.h";
 

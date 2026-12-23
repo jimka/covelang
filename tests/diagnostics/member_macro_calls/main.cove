@@ -1,6 +1,8 @@
 // A member call that a header's function-like macro replaces is an error, through `.` or `->`, on a C struct with no
 // such member, on one whose member the macro hides, and on a value whose type Cove cannot tell; a member in
-// parentheses is no macro call (spec 2.4).
+// parentheses is no macro call (spec 2.4). A declaration that a macro's argument first reads, a C23 `auto` global, a
+// parameter's `typeof`, an enumerator or a struct's field, reports its own errors as anywhere else, as does a member
+// in a type argument, which C never sees.
 import c "calls.h";
 
 static int dbl(int x) {
@@ -22,3 +24,26 @@ int main(void) {
 
     return 0;
 }
+
+int late_uses(struct late_s *ls) {
+    return APPLY(dbl, late) + APPLY(dbl, typed(1)) + APPLY(dbl, WIDTH) + APPLY(dbl, ls->at) +
+           APPLY(dbl, idt<typeof(gq.at)>(1)) + idt<typeof(APPLY(gq.at, 1))>(1);
+}
+
+T idt<T>(T x) {
+    return x;
+}
+
+static struct pt gq = {};
+static auto late = gq.at;
+
+int typed(typeof(gq.at) x) {
+    return x;
+}
+
+enum { WIDTH = sizeof(gq.at) };
+
+struct late_s {
+    typeof(gq.at) w;
+    typeof(gq.u) u;
+};

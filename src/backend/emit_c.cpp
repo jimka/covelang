@@ -1563,6 +1563,7 @@ bool emit_program(Program &program, const std::string &out_dir, std::vector<std:
     int errors_before = error_count();
     Instances instances(program.types, program.impls, program.mocks, program.c_macros, program.printed_names);
     set_active_instances(&instances);
+    instances.program = &program;
     instances.cpu_copies = program.keep_cpu_copies ? &program.cpu_copies : nullptr;
 
     // Printing finds the generic copies and instances, so every module is printed before the types headers, and each
@@ -1586,6 +1587,17 @@ bool emit_program(Program &program, const std::string &out_dir, std::vector<std:
 
     set_active_instances(nullptr);
     program.debug_names = std::move(instances.debug_names);
+
+    // A postponed member's check stands where C leaves it a member and where printing asks C nothing of it, outside
+    // an expansion call or not printed at all, as in a type argument; where C calls it, that call is the error (spec
+    // 2.4).
+    for (const auto &[member, diagnostics] : program.postponed_members) {
+        bool left = member->uses == 0 || (member->uses & Bare) != 0;
+
+        for (const PostponedDiagnostic &postponed : left ? diagnostics : std::vector<PostponedDiagnostic>{}) {
+            postponed.report(postponed.loc, postponed.message);
+        }
+    }
 
     if (error_count() != errors_before) {
         return false;

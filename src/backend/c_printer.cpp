@@ -14,7 +14,9 @@
 #include "backend/instances.h"
 #include "modules/imports.h"
 #include "program.h"
+#include "sema/c_headers.h"
 #include "sema/impls.h"
+#include "sema/names.h"
 #include "sema/tests.h"
 #include "support/diag.h"
 
@@ -33,6 +35,7 @@ namespace {
 constexpr int INDENT_WIDTH = 4;
 
 std::string initializer_text(const Initializer *init);
+std::string call_body_text(const Expr *expr);
 
 /** `text`, a value Cove prints with commas of its own, in parentheses inside a macro's argument (C23 6.10.5). */
 std::string one_macro_argument(const std::string &text) {
@@ -513,6 +516,28 @@ std::string swizzle_write_text(const Expr *assign) {
 }
 
 /**
+ * The text of `leaf`, a name or member printed as `spelling`: in an expansion call, where it is not the callee and a
+ * function-like macro of the call's module's C file spells it, its place, which the call's question asks about
+ * (settled_text, spec 2.4); else `spelling`. Only a name printing settles, a local's and a member's are asked.
+ */
+std::string leaf_text(const Expr *leaf, const std::string &spelling) {
+    Instances &instances = active_instances();
+    Expansion *expansion = leaf != instances.printing_callee ? instances.expansion : nullptr;
+    bool name = leaf->kind == ExprKind::Name;
+    bool asked = expansion != nullptr && expansion->module != nullptr &&
+                 (!name || leaf->name.printing_settles || leaf->name.local != LocalRef{});
+    const CName *macro = asked ? macro_at(*instances.program, *expansion->module, spelling) : nullptr;
+
+    if (macro == nullptr || !macro->function_like) {
+        return spelling;
+    }
+
+    expansion->leaves.push_back({leaf, spelling});
+
+    return expansion_leaf(expansion->leaves.size() - 1);
+}
+
+/**
  * `lhs.m`, or with auto-deref (spec 4.1) `lhs->m`, `(*lhs)->m`, `(**lhs)->m` for one, two, three levels. A promoted
  * member prints the composed fields it goes through between the operator and the member (spec 5.2).
  */
@@ -523,7 +548,7 @@ std::string member_text(const Expr *expr) {
 
     auto [object, derefs] = member_object(expr);
     const std::string &path = expr->composed_path;
-    std::string member = (path.empty() ? "" : path + ".") + expr->member.name;
+    std::string member = (path.empty() ? "" : path + ".") + leaf_text(expr, expr->member.name);
 
     if (derefs == 0) {
         return object + line_mark(expr->loc) + expr->op + member;
@@ -656,15 +681,8 @@ std::string three_way_text(const Expr *call) {
            expr_text(call->args.front()) + " }), " + a + " < " + b + " ? -1 : " + a + " > " + b + ")";
 }
 
-/**
- * A call; a call of an impl function prints its C name, or a generic one its copy's (spec 8.6), a bound's method the
- * function of the impl for the copy's type (spec 8.7), and the receiver the type checker recorded, a call of a copy
- * prints the copy's name (spec 7.5), an `[[inline]]` call of a generic its always-inline copy's, one of a generic with
- * `inline` parameters the copy for the functions they receive (spec 8.5), and a forwarding call the va_list variant's
- * (spec 7.6). A call whose result is std::test's Outcome is wrapped in its report (spec 7.8), and an assert's condition
- * prints its Cove text on failure (spec 7.4).
- */
-std::string call_text(const Expr *expr) {
+/** The call `expr` as call_text prints it, the expansion call's leaves as their places (expansion_leaf). */
+std::string call_body_text(const Expr *expr) {
     if (const Symbol *mock = mock_function(*expr)) {
         return mock_text(*expr, mock->name == "mock");
     }
@@ -678,6 +696,7 @@ std::string call_text(const Expr *expr) {
     const Symbol *function = method != nullptr ? method : named->kind == ExprKind::Name ? named->name.sym : nullptr;
     size_t skipped = receiver.empty() ? 0 : 1;
     std::vector<std::string> functions = active_instances().called_functions(function, *expr, skipped);
+    const Expr *outer_callee = std::exchange(active_instances().printing_callee, expr->lhs);
     std::string callee =
         expr->bound_trait != nullptr ? active_instances().bound_callee(expr->receiver_type, *expr->bound_trait,
                                                                        expr->lhs->member.name,
@@ -690,6 +709,7 @@ std::string call_text(const Expr *expr) {
         : inline_call != nullptr || !functions.empty()
             ? active_instances().name_text(named->name, false, inline_call, functions)
             : expr_text(expr->lhs);
+    active_instances().printing_callee = outer_callee;
 
     // A bound's method with no impl function is Ord's compare on a type that satisfies it as C does (spec 8.8).
     if (expr->bound_trait != nullptr && callee.empty()) {
@@ -733,6 +753,63 @@ std::string call_text(const Expr *expr) {
     out += twin != nullptr ? ", " + c_string(expr->loc.file->path) + ", " + std::to_string(expr->loc.line) + ")" : ")";
 
     return check_site_text(expr, macro ? forward_marks(out) : out);
+}
+
+/**
+ * `text`, the outermost expansion call printed with `expansion`'s leaves as their places, with each spelled, once the
+ * call's question has settled each leaf by how C uses it (settle_expansion, spec 2.4). The question is asked at the
+ * line the C file holds the call's end at, written from `at`, its start, as the C file is (CWriter::write), where
+ * clang takes `__LINE__` from in a macro call's expansion.
+ */
+std::string settled_text(std::string text, const Expansion &expansion, const Loc &at) {
+    const Program &program = *active_instances().program;
+    std::vector<std::string> names;
+
+    for (const ExpansionLeaf &leaf : expansion.leaves) {
+        names.push_back(leaf.spelling);
+    }
+
+    std::vector<uint8_t> uses;
+
+    if (!names.empty()) {
+        CWriter lines;
+        lines.sync(at);
+        lines.write(spelled_leaves(text, names));
+        uses = program.c_reader->macro_uses(*expansion.module, lines.line(), without_marks(text), names);
+    }
+
+    for (size_t i = 0; i < uses.size(); i++) {
+        // Printing settles what only the printed C tells: the leaf's binding and its diagnostics (spec 2.4).
+        settle_expansion(program, *expansion.module, const_cast<Expr &>(*expansion.leaves[i].expr), uses[i]);
+    }
+
+    return spelled_leaves(text, names);
+}
+
+/**
+ * A call; a call of an impl function prints its C name, or a generic one its copy's (spec 8.6), a bound's method the
+ * function of the impl for the copy's type (spec 8.7), and the receiver the type checker recorded, a call of a copy
+ * prints the copy's name (spec 7.5), an `[[inline]]` call of a generic its always-inline copy's, one of a generic with
+ * `inline` parameters the copy for the functions they receive (spec 8.5), and a forwarding call the va_list variant's
+ * (spec 7.6). A call whose result is std::test's Outcome is wrapped in its report (spec 7.8), and an assert's condition
+ * prints its Cove text on failure (spec 7.4). The outermost expansion call (is_expansion_call) prints its leaves as
+ * places, asks how C uses each and spells them back (settled_text, spec 2.4).
+ */
+std::string call_text(const Expr *expr) {
+    Instances &instances = active_instances();
+
+    if (instances.expansion != nullptr || !is_expansion_call(*expr)) {
+        return call_body_text(expr);
+    }
+
+    auto owns = [&](const std::unique_ptr<Module> &module) { return module->file.get() == expr->loc.file; };
+    auto owner = std::ranges::find_if(instances.program->modules, owns);
+    Expansion expansion{.module = owner != instances.program->modules.end() ? owner->get() : nullptr, .leaves = {}};
+    instances.expansion = &expansion;
+    std::string text = call_body_text(expr);
+    instances.expansion = nullptr;
+
+    return settled_text(std::move(text), expansion, expr->loc);
 }
 
 /**
@@ -1314,7 +1391,8 @@ std::string unconverted_text(const Expr *expr) {
     switch (expr->kind) {
     case ExprKind::Name:
         // `__func__` and gcc's names give the Cove function's name (spec 7.4).
-        return mark + (expr->in_function != nullptr ? c_string(expr->in_function->name.name) : use_text(expr->name));
+        return mark + (expr->in_function != nullptr ? c_string(expr->in_function->name.name)
+                                                    : leaf_text(expr, use_text(expr->name)));
     case ExprKind::FloatLiteral:
         return mark + expr->text + (float_copy_literal(expr) ? "f" : "");
     case ExprKind::IntLiteral:

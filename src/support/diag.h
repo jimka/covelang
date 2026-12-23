@@ -5,6 +5,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "support/source.h"
 
@@ -30,6 +31,27 @@ void set_diagnostics_quiet(bool quiet);
 
 /** The text of the diagnostics held back while quiet since the last call, which it forgets (cove query). */
 std::string take_held_diagnostics();
+
+/** An error, warning or note at a source location that postpone_diagnostics kept: `report(loc, message)` reports it. */
+struct PostponedDiagnostic {
+    void (*report)(const Loc &loc, const std::string &message);
+    Loc loc;
+    std::string message;
+};
+
+/** What postpone_diagnostics keeps: in `into`, unless null, each diagnostic of a file's text from `from` to `to`. */
+struct Postponement {
+    std::vector<PostponedDiagnostic> *into = nullptr;
+    Loc from;
+    Loc to;
+};
+
+/**
+ * Keep each error and warning at a place `postponement` covers, with its notes, rather than report or count it, for a
+ * check whose outcome a later stage decides, while that of another place is reported; the postponement before. Not
+ * set_diagnostics_quiet's holding back, which keeps the text of every diagnostic, counted, for cove query.
+ */
+Postponement postpone_diagnostics(const Postponement &postponement);
 
 /** Forget which errors were reported, so that a later check in this process counts its own (cove query). */
 void forget_reported_errors();

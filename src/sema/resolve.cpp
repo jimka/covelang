@@ -560,6 +560,7 @@ private:
         // `Self`'s arguments are the impl head's own nodes, which resolve_impl resolved in the impl's scope; those
         // written after `Self::f` are the function's own (spec 8.6).
         bool is_self = path.segments[0].name == "Self";
+        bool outer = std::exchange(_type_arguments, true);
 
         for (size_t i = 0; i < path.type_args.size() && !(is_self && !path.is_qualified()); i++) {
             resolve_type(path.type_args[i]);
@@ -568,6 +569,8 @@ private:
         for (size_t i = 0; i < path.head_type_args.size() && !is_self; i++) {
             resolve_type(path.head_type_args[i]);
         }
+
+        _type_arguments = outer;
 
         // An ambiguous `*` name no local hides has been reported by lookup_module_level (spec 2.5).
         if (path.sym == nullptr && !path.is_qualified() && path.local == LocalRef{} &&
@@ -727,7 +730,8 @@ private:
      * Bind a name that file-scope lookup did not find to the C declaration or macro it names, if any (spec 2.4, 2.5);
      * `m::` is dropped, so the name prints as C spells it. A name the module sees as a macro, or that module m exports
      * as one, is the definition in effect where it replaces the name (replacing_macro); where none does, and for any
-     * other name, the declaration of it that the module sees or m exports, one a macro hides included.
+     * other name, the declaration of it that the module sees or m exports, one a macro hides included. A function-like
+     * macro's binding also records the declaration it hides (NamePath::c_hidden).
      *
      * @param as_type - look in the macros, then the typedefs; else in the macros, then the values.
      * @param expanded - `(` follows the name, so a function-like macro expands (spec 2.4).
@@ -760,7 +764,9 @@ private:
         const CDeclarations &hidden = through != nullptr ? through->c_exported_hidden : _module.c_visible_hidden;
         const CName *macro = c->macros.contains(name) ? replacing_macro(_program, _module, path.segments[0], expanded)
                                                       : nullptr;
-        path.c_decl = macro != nullptr ? macro : declaration_in({c, &hidden}, name, as_type);
+        const CName *declared = declaration_in({c, &hidden}, name, as_type);
+        path.c_decl = macro != nullptr ? macro : declared;
+        path.c_hidden = macro != nullptr ? declared : nullptr;
 
         if (path.c_decl != nullptr && path.c_decl->kind == CKind::Macro) {
             note_unseen_paste(path, *path.c_decl);
@@ -907,7 +913,9 @@ private:
             add_finding(path, as_type, NameProblem::Unexpanded);
         } else if (in_file.entry != nullptr && !is_reserved_c_name(name)) {
             const std::unordered_map<std::string, CName> &names = as_type ? in_file.entry->typedefs : in_file.entry->values;
-            const CName *declared = macro != nullptr ? macro : names.contains(name) ? &names.at(name) : nullptr;
+            const CName *named = names.contains(name) ? &names.at(name) : nullptr;
+            const CName *declared = macro != nullptr ? macro : named;
+            path.c_hidden = macro != nullptr ? named : nullptr;
             bool right_kind = declared != nullptr && (declared->kind != CKind::Macro || declared->names_type == as_type);
             path.c_decl = right_kind ? declared : nullptr;
             add_finding(path, as_type, right_kind               ? NameProblem::NotVisible
@@ -1617,8 +1625,14 @@ private:
             return;
         }
 
+        expr->in_expansion = _in_expansion && !_type_arguments;
+
         if (expr->kind == ExprKind::Name) {
             resolve_value_name(expr->name, expr == _callee || _macro_argument);
+            // Printing tells how C uses a function-like macro's name an expansion call's argument holds
+            // (settle_expansion).
+            expr->name.printing_settles = _macro_argument && expr != _callee && expr->name.c_decl != nullptr &&
+                                          expr->name.c_decl->function_like;
             note_declaration_use(expr->name);
             resolve_type_args(expr->name, _callee != nullptr && expr == strip_parens(_callee));
 
@@ -1698,7 +1712,8 @@ private:
             assign_untold_roles(call);
         }
 
-        bool outer = std::exchange(_macro_argument, call->preprocessor_split);
+        bool outer = std::exchange(_macro_argument, is_expansion_call(*call));
+        bool expansion = std::exchange(_in_expansion, _in_expansion || is_expansion_call(*call));
 
         for (Expr *arg : call->args) {
             _names_target = arg == call->args.front() && mock_function(*call) != nullptr;
@@ -1707,6 +1722,7 @@ private:
         }
 
         _macro_argument = outer;
+        _in_expansion = expansion;
 
         std::vector<std::string> pieces;
 
@@ -1963,8 +1979,14 @@ private:
     /** True while an initializer of `_declaring` is resolved. */
     bool _initializer = false;
 
-    /** True in an argument of a function-like macro's call, which stands where the macro puts it (spec 2.4). */
+    /** True in an argument of an expansion call (is_expansion_call), standing where the macro puts it (spec 2.4). */
     bool _macro_argument = false;
+
+    /** True anywhere in an argument of an expansion call, also inside another call there (Expr::in_expansion). */
+    bool _in_expansion = false;
+
+    /** True in type arguments, which name a generic's copy, so C sees no member written there (Expr::in_expansion). */
+    bool _type_arguments = false;
 
     /**
      * The callee of the call being resolved, as written: a generic function it names, parentheses aside, may leave out

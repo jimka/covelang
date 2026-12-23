@@ -2072,3 +2072,18 @@ INDEX
 )" ]
 grep -qxF 'untyped|source/main.cove|14|34|libclang reports "use of undeclared identifier '\''CAT'\''" for the expansion of '\''CO2'\'' here' \
     <<<"$out"
+
+# A function-like macro's name in another macro's argument names what printing settles (spec 2.4): the function the
+# macro hides where C leaves the name a name, the macro where C calls it, and nothing where the expansion does not tell
+# or where an error elsewhere stops printing, except a name whose macro hides nothing, which can name only the macro.
+cp -r "$(dirname "$0")/../diagnostics/macro_argument_names" settled
+out=$(cd settled && index main.cove 2>/dev/null || true)
+grep -qxF 'use|main.cove|178|24|5|function|./names.h|11|19||macro|' <<<"$out"
+grep -qxF 'use|main.cove|160|11|5|macro|./names.h|15|9||macro|' <<<"$out"
+grep -qxF 'use|main.cove|162|10|5|function|./names.h|11|19||macro|' <<<"$out"
+grep -qxF 'use|main.cove|145|11|5|macro|./names.h|3|9||macro|' <<<"$out"
+if grep -qE '^use\|main.cove\|163\|9\|' <<<"$out"; then exit 1; fi
+printf '\nint broken() {\n    return nosuchthing;\n}\n' >>settled/main.cove
+out=$(cd settled && index main.cove 2>/dev/null || true)
+if grep -qE '^use\|main.cove\|(178\|24|160\|11|162\|10)\|' <<<"$out"; then exit 1; fi
+grep -qxF 'use|main.cove|145|11|5|macro|./names.h|3|9||macro|' <<<"$out"

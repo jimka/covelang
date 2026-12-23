@@ -38,6 +38,12 @@ std::set<std::tuple<std::string, uint32_t, std::string>> g_reported;
  */
 std::set<std::tuple<std::string, uint32_t, uint32_t, std::string>> g_reported_at_paths;
 
+/** Which errors and warnings, with their notes, are postponed (postpone_diagnostics). */
+Postponement g_postponed;
+
+/** Whether the last error or warning was postponed, so that its notes are too. */
+bool g_postponed_last = false;
+
 /** Whether the last diagnostic other than a note was a repeated error, whose notes are left out with it. */
 bool g_repeated = false;
 
@@ -101,6 +107,19 @@ std::string source_excerpt(const Loc &loc) {
            std::string(text) + "\n      | " + caret + "^\n";
 }
 
+/** Postpone the diagnostic `report` gives, at a place g_postponed covers or a note of one postponed; true if so. */
+bool postponed(void (*report)(const Loc &, const std::string &), const Loc &loc, const std::string &message) {
+    const Loc &from = g_postponed.from;
+    bool covered = loc.file == from.file && loc.offset >= from.offset && loc.offset <= g_postponed.to.offset;
+    g_postponed_last = g_postponed.into != nullptr && (report == &note ? g_postponed_last : covered);
+
+    if (g_postponed_last) {
+        g_postponed.into->push_back({.report = report, .loc = loc, .message = message});
+    }
+
+    return g_postponed_last;
+}
+
 /** Print one diagnostic with an optional location and source excerpt. */
 void report(const char *severity, const Loc &loc, const std::string &message) {
     if (loc.file == nullptr) {
@@ -115,6 +134,10 @@ void report(const char *severity, const Loc &loc, const std::string &message) {
 } // namespace
 
 void error(const Loc &loc, const std::string &message) {
+    if (postponed(&error, loc, message)) {
+        return;
+    }
+
     g_repeated = loc.file != nullptr && !g_reported.emplace(loc.file->path, loc.offset, message).second;
 
     if (g_repeated) {
@@ -171,7 +194,15 @@ std::string take_held_diagnostics() {
     return std::exchange(g_held, {});
 }
 
+Postponement postpone_diagnostics(const Postponement &postponement) {
+    return std::exchange(g_postponed, postponement);
+}
+
 void warning(const Loc &loc, const std::string &message) {
+    if (postponed(&warning, loc, message)) {
+        return;
+    }
+
     g_repeated = false;
 
     if (g_warnings_as_errors) {
@@ -185,7 +216,7 @@ void warning(const Loc &loc, const std::string &message) {
 }
 
 void note(const Loc &loc, const std::string &message) {
-    if (g_repeated) {
+    if (postponed(&note, loc, message) || g_repeated) {
         return;
     }
 
