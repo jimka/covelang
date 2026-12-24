@@ -94,6 +94,7 @@ EXAMPLE_MODULES: tuple[str, ...] = (
     "std::hash",
     "std::hash::crc32::portable",
     "std::heap",
+    "std::io",
     "std::libc::assert",
     "std::libc::ctype",
     "std::libc::io",
