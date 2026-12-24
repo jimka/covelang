@@ -8,6 +8,8 @@
 #include <array>
 #include <charconv>
 #include <limits>
+#include <ranges>
+#include <set>
 #include <string_view>
 
 #include "program.h"
@@ -1076,6 +1078,105 @@ std::string endless_instantiation(const Symbol &generic) {
            std::to_string(MAX_TYPE_ARGUMENT_DEPTH) + " levels deep (spec 8.5)";
 }
 
+namespace {
+
+/** The type parameters of `generic`, its impl's first, as types: what its copies' arguments are written over. */
+std::vector<const SemType *> own_params(TypeTable &types, const Symbol &generic) {
+    std::vector<const SemType *> own;
+
+    for (const std::vector<TypeParam> *list : {generic.impl_type_params(), generic.type_params()}) {
+        for (size_t i = 0; list != nullptr && i < list->size(); i++) {
+            own.push_back(types.type_param((*list)[i]));
+        }
+    }
+
+    return own;
+}
+
+/**
+ * True if a stretch whose written types make `image` of its generic's parameters `own` nests one of them ever deeper
+ * when repeated: some parameter's image holds, strictly inside it, a parameter whose images lead back to it.
+ * Qualifiers alone do not count: `const T` is `T` again.
+ */
+bool nests_ever_deeper(const std::vector<const SemType *> &own, const std::vector<const SemType *> &image) {
+    size_t n = own.size();
+    std::vector<std::vector<bool>> leads(n, std::vector<bool>(n));  // leads[a][b]: repeating puts `b` into `a`'s image
+
+    for (size_t a = 0; a < n; a++) {
+        for (size_t b = 0; b < n; b++) {
+            leads[a][b] = holds(image[a], *own[b]->param);
+        }
+    }
+
+    for (size_t via = 0; via < n; via++) {
+        for (size_t a = 0; a < n; a++) {
+            for (size_t b = 0; b < n; b++) {
+                leads[a][b] = leads[a][b] || (leads[a][via] && leads[via][b]);
+            }
+        }
+    }
+
+    // A parameter whose image is not a parameter holds each parameter in it strictly inside.
+    auto deeper = [&](size_t a) { return image[a]->kind != SemKind::Param && leads[a][a]; };
+
+    return std::ranges::any_of(std::views::iota(size_t{0}, n), deeper);
+}
+
+/**
+ * True if the steps of `chain` from copy `from` to copy `to`, made again and again from copy `to`, never fail and make
+ * a copy that nests too deep before one already made, the two copies counted as made (spec 8.5).
+ */
+bool repeats_too_deep(const std::vector<GenericCopy> &chain, const RepeatStep &step, size_t from, size_t to) {
+    std::set<std::vector<const SemType *>> made = {chain[from].args, chain[to].args};
+
+    for (std::optional<std::vector<const SemType *>> args = chain[to].args;;) {
+        for (size_t i = from; i < to && args.has_value(); i++) {
+            args = step(i, *args);
+        }
+
+        if (!args.has_value() || !made.insert(*args).second) {
+            return false;
+        }
+
+        if (std::ranges::any_of(*args, nests_too_deep)) {
+            return true;
+        }
+    }
+}
+
+} // namespace
+
+const Symbol *endless_generic_of(TypeTable &types, const std::vector<GenericCopy> &chain, const RepeatStep &step) {
+    std::set<const Symbol *> tried;
+
+    // Each generic from its last copy only, back over the chain to its first, composing the written steps on the way.
+    for (size_t to = chain.size(); to-- > 1;) {
+        const Symbol *generic = chain[to].generic;
+        std::vector<const SemType *> own = own_params(types, *generic);
+        std::optional<std::vector<const SemType *>> image = own;  // copy `to`'s arguments over copy `from`'s parameters
+        auto first = static_cast<size_t>(std::ranges::find(chain, generic, &GenericCopy::generic) - chain.begin());
+
+        for (size_t from = tried.insert(generic).second ? to : 0; from-- > first;) {
+            // Step `from` made from its generic's own parameters, the arguments of copy `from + 1` over them.
+            auto written = image ? step(from, own_params(types, *chain[from].generic)) : std::nullopt;
+            image = written ? image : std::nullopt;
+            Substitution put = written ? bind_function_type_args(*chain[from + 1].generic, *written) : Substitution{};
+
+            for (size_t i = 0; image.has_value() && i < image->size(); i++) {
+                (*image)[i] = types.substitute((*image)[i], put);
+            }
+
+            bool grows = chain[from].generic == generic && (!image.has_value() || nests_ever_deeper(own, *image));
+
+            if (grows && repeats_too_deep(chain, step, from, to)) {
+                return generic;
+            }
+        }
+    }
+
+    return chain.back().generic;
+}
+
 /** The types `type` is made of: an instance's arguments, else a function's parameters, then any pointee or result. */
 std::vector<const SemType *> type_parts(const SemType *type) {
     std::vector<const SemType *> parts = type->kind == SemKind::Tag ? type->tag->type_args : type->params;
@@ -1089,6 +1190,11 @@ std::vector<const SemType *> type_parts(const SemType *type) {
 
 bool holds_param(const SemType *type) {
     return type->kind == SemKind::Param || std::ranges::any_of(type_parts(type), holds_param);
+}
+
+bool holds(const SemType *type, const TypeParam &param) {
+    return (type->kind == SemKind::Param && type->param == &param) ||
+           std::ranges::any_of(type_parts(type), [&](const SemType *part) { return holds(part, param); });
 }
 
 /** True for struct and union types. */

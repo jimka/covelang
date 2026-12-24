@@ -1,0 +1,30 @@
+trait Visitor {
+    void visit<U, W: Visitor>(U u, W w, int n);
+}
+
+struct MyV<X> {
+    X x;
+}
+
+struct Pair<A, B> {
+    A a;
+    B b;
+}
+
+impl<X> Visitor for MyV<X> {
+    void visit<U, W: Visitor>(U u, W w, int n) {
+        walk<U, W>(u, w, n);
+    }
+}
+
+void walk<T, V: Visitor>(T t, V v, int n) {
+    if (n > 0) {
+        Pair<T, T> p = { t, t };
+        v.visit<Pair<T, T>, V>(p, v, n - 1);
+    }
+}
+
+void run() {
+    MyV<int> v = { 1 };
+    walk<int, MyV<int>>(1, v, 3);
+}

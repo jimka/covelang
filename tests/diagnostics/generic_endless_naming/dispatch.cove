@@ -1,0 +1,36 @@
+trait Grow {
+    void grow(int n);
+}
+
+struct Box<T> {
+    T v;
+}
+
+struct Wrap<A> {
+    A a;
+}
+
+impl Grow for int {
+    void grow(int n) {
+    }
+}
+
+impl<T: Grow> Grow for Box<T> {
+    void grow(int n) {
+        self.v.grow(n);
+    }
+}
+
+impl<A: Grow> Grow for Wrap<A> {
+    void grow(int n) {
+        if (n > 0) {
+            Box<Wrap<Wrap<A>>> b = { { { *self } } };
+            b.grow(n - 1);
+        }
+    }
+}
+
+void run() {
+    Wrap<int> w = { 1 };
+    w.grow(3);
+}

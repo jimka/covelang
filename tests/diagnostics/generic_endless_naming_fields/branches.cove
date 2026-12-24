@@ -1,0 +1,19 @@
+struct Pair<A, B> {
+    A a;
+    B b;
+}
+
+struct G<T> {
+    T v;
+    G<Pair<T, int>> *left;
+    G<Pair<int, T>> *right;
+}
+
+int f<T>(T x) {
+    G<T> g = { x, nullptr, nullptr };
+    return 0;
+}
+
+int run() {
+    return f<int>(1);
+}

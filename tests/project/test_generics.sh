@@ -182,3 +182,39 @@ sed 's/s\.ref(/s.ref<box::Item>(/; s/sort::sort(/sort::sort<int>(/; s/test::equa
 printf 'import std::io;\nimport inferred;\nimport explicit;\nimport box;\n\nint main() {\n    box::Store s = {};\n    io::printf("%%d %%d\\n", inferred::run(&s), explicit::run(&s));\n\n    return 0;\n}\n' >source/main.cove
 prints '23 23' "$COVE" run
 diff <(sed 's/inferred/explicit/g' build/debug/c/inferred.c) <(sed 's/test::equal<long>(/test::equal(/' build/debug/c/explicit.c)
+
+# Spec 8.5's error names its generic without trying every stretch of the chain of copies: a `Node` of 16 parameters
+# that rotates them, a pointer more on one per copy, reaches the instance whose impl hides `grow` after about 500
+# copies, none of which recurs, and the error names `g` at once (spec 8.5).
+mkdir -p other
+params=$(printf 'P%s, ' $(seq 0 15))
+params=${params%, }
+deep=$(printf 'int *******************************, %.0s' $(seq 15))'int ********************************'
+{
+    printf 'struct Node<%s> {\n    int v;\n}\n\nvoid g<T>(T x) {\n}\n\nimpl<%s> Node<%s> {\n' "$params" "$params" "$params"
+    printf '    void grow(int n) {\n        if (n > 0) {\n            Node<%s, P0 *> next = { 0 };\n' "${params#P0, }"
+    printf '            next.grow(n - 1);\n            P0 **q = nullptr;\n            g<P0 **>(q);\n        }\n    }\n}\n\n'
+    printf 'impl Node<%s> {\n    void grow(int n) {\n    }\n}\n\n' "$deep"
+    printf 'int main() {\n    Node<%sint> node = { 0 };\n    node.grow(3);\n\n    return 0;\n}\n' "$(printf 'int, %.0s' $(seq 15))"
+} >other/main.cove
+fails "other/main.cove:5:6: error: instantiating 'g' does not end: its type arguments nest more than 32 levels deep \
+(spec 8.5)" timeout 20 "$COVE" check other/main.cove
+
+# Nor by making the steps of the chain again for each earlier copy of the generic: a `Node` of 48 parameters whose
+# `grow` first nests 16 pointers more through `h`, so the chain leaves `Node` long before its hiding impl, which hides
+# `grow` after 1488 copies, makes each step once and names `g` within the limit (spec 8.5).
+params=$(printf 'P%s, ' $(seq 0 47))
+params=${params%, }
+stars=()
+for i in $(seq 0 47); do stars[i]=$(( (1488 - 1 - (47 - i)) / 48 + 1 )); done
+hidden=$(for s in "${stars[@]}"; do printf 'int %s, ' "$(printf '%*s' "$s" '' | tr ' ' '*')"; done)
+{
+    printf 'struct Node<%s> {\n    int v;\n}\n\nvoid g<T>(T x) {\n}\n\n' "$params"
+    printf 'void h<T>() {\n    T **************** p = nullptr;\n    g<T ****************>(p);\n}\n\n'
+    printf 'impl<%s> Node<%s> {\n    void grow(int n) {\n        if (n > 0) {\n            h<P0>();\n' "$params" "$params"
+    printf '            Node<%s, P0 *> next = { 0 };\n            next.grow(n - 1);\n        }\n    }\n}\n\n' "${params#P0, }"
+    printf 'impl Node<%s> {\n    void grow(int n) {\n    }\n}\n\n' "${hidden%, }"
+    printf 'int main() {\n    Node<%sint> node = { 0 };\n    node.grow(3);\n\n    return 0;\n}\n' "$(printf 'int, %.0s' $(seq 47))"
+} >other/main.cove
+fails "other/main.cove:5:6: error: instantiating 'g' does not end: its type arguments nest more than 32 levels deep \
+(spec 8.5)" timeout 10 "$COVE" check other/main.cove

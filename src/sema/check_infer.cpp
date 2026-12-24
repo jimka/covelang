@@ -101,12 +101,6 @@ void match_type_args(TypeTable &types, const SemType *param, const SemType *arg,
     }
 }
 
-/** True if `type` holds the type parameter `param` anywhere. */
-bool holds(const SemType *type, const TypeParam &param) {
-    return (type->kind == SemKind::Param && type->param == &param) ||
-           std::ranges::any_of(type_parts(type), [&](const SemType *part) { return holds(part, param); });
-}
-
 } // namespace
 
 /**

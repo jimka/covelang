@@ -228,7 +228,9 @@ private:
     void claim_copy(const Symbol &generic, const std::vector<const SemType *> &args, const std::string &name);
     std::string impl_function_name(const Symbol &function);
     bool fits(const std::vector<const SemType *> &args, const Symbol &generic) const;
-    const Symbol *endless_generic(const SemType *type);
+    std::vector<const SemType *> followed_types(const SemType *type);
+    const Symbol *endless_generic(const SemType *type, size_t index);
+    const Symbol *endless_named();
 
     TypeTable &_types;
     const ImplTable &_impls;
@@ -248,8 +250,12 @@ private:
      * that does (endless_generic), is reported once and left out.
      */
     std::unordered_map<const TagInfo *, bool> _registered;
-    /** endless_generic's answer for each type it met, null for one whose instances end; one being walked has null. */
-    std::unordered_map<const SemType *, const Symbol *> _endless;
+    /** The types endless_generic found to end, as their instances nest little enough; others are walked again. */
+    std::unordered_set<const SemType *> _ends;
+    /** The types the walk from the instance endless_generic was asked about has met; met again, each ends there. */
+    std::unordered_set<const SemType *> _endless_walked;
+    /** The types endless_generic is in, from the instance it was asked about, each with its followed_types index. */
+    std::vector<std::pair<const SemType *, size_t>> _endless_path;
 
     /** The registered instances spelled since start_file, in the order first spelled, and as a set. */
     std::vector<TagInfo *> _file_structs;

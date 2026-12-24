@@ -1,0 +1,8 @@
+struct G<T> {
+    T v;
+}
+
+struct S<T> {
+    G<T **> g;
+    S<T *> *next;
+}
