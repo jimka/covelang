@@ -27,6 +27,24 @@ Completion waits for the check of the text you typed, as the other features do. 
 
 Anywhere else, as you type a name or press Ctrl+Space, the extension offers the names you can use there, as cove would resolve them: the locals and parameters of the blocks around the cursor that are declared above it, the innermost first, a generic struct's or impl's type parameters inside it, but not the parameters of a function pointer, with `self` and `Self` in a method; the file's own declarations; the names its imports bind, listed, renamed with `as` or brought by `*`, but not a name two `*` imports give, which is an error to use ([spec 2.5](../spec/2-modules.md#25-qualified-names)); the C names and macros it sees ([spec 2.2](../spec/2-modules.md#22-visibility)), also those that an imported module declares in Cove too; the module names it can put before `::`; and the keywords, `export` at file scope among them. A local shows its type, any other name its declaration. Names that start with `_` are offered only in the file that declares them. Directly after `:` and inside a number it offers nothing.
 
+### Names that are not imported
+
+Where the names in scope are offered, the extension also offers those that the file does not import, from every module it could import. Each shows its module beside the name, and a name that several modules declare is offered once for each. Choosing one adds its import in the same edit:
+
+| The file has | Choosing `printf` of `std::io` writes | and changes the import to |
+|---|---|---|
+| no import of `std::io` | `printf()` | `import std::io { printf };`, added |
+| `import std::io { File };` | `printf()` | `import std::io { File, printf };` |
+| `import std::io;` | `io::printf()` | the same |
+
+The first letter or two bring the names that start with them, and from the third letter on, every name that contains the text is offered, whatever its case. After `print`, the list starts with `printf`, followed by names such as `fprintf` and `snprintf`. VS Code puts the best matches first, and among equally good ones the names in scope come first, then the shorter names.
+
+VS Code hides a match inside a word by default, as `fprintf` is for `print`. The extension turns that off in Cove files (`editor.suggest.matchOnWordStartOnly`), which also applies to the names in scope and to members; set it to `true` in your own settings for `[cove]` to hide them again.
+
+The extension waits half a second at most for these names. The first time after an update of cove, reading all modules takes a few seconds, and the list lacks them until then. The names of a module that Cove cannot read are missing too; [`cove check --names`](../build/editor-index.md#names) lists such modules with the reasons. As with the other checks, none are offered in a workspace that is not trusted or with `cove.checkOnSave` off.
+
+### Details, order and what is inserted
+
 When VS Code shows an item's details (Ctrl+Space again, or the arrow beside the item), they hold its declaration's doc comment, found as hover finds it, with the lists hover adds after it, for a member, a name after `m::`, and a local, declaration, imported name or C name in scope, and a module's doc comment for a module name, after `import` too; a keyword, `self` and `Self` show their explanation, as hover does.
 
 The closest names come first. Ctrl+Space lists the innermost block's locals, then each enclosing block's, the function's parameters among its outermost block's, then the file's own names, the imported ones, the C names, the module names and the keywords. After `m::` come the module's own names, then those it passes on, the nearest module first, then its C names, and after `p.` the members of p's own type before those promoted through `compose`, shallowest first. Within each of these, functions and methods come first, then the other names, each alphabetical. Once you have typed part of a name, VS Code puts the best matches first and keeps this order among equally good ones. The extension turns VS Code's word suggestions off in Cove files (`editor.wordBasedSuggestions`), so a position where nothing fits shows no suggestions rather than every word in your files; set it in your own settings for `[cove]` to have them back.
