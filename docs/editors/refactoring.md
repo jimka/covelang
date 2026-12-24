@@ -97,7 +97,7 @@ static void helper(Point *p, int *total) {
 }
 ```
 
-The new function is `static void`, so only its file sees it. It goes after the line of the enclosing function's `}` and a blank line, at that function's indentation, its statements one step of the editor's indentation further in. Every variable and parameter of the enclosing function that the statements name and do not declare becomes a parameter of the same name, in the order of their declarations, declared as it is written, typedef names, qualifiers and function pointer declarators kept, without `static`, `register` or another storage class. Only a number or a pointer can go by value, and only when it is an ordinary local or parameter that the statements do not assign, increment or decrement, whose address the enclosing function never takes, also by calling a method on it, which receives its address as `self` ([spec 3.4](../spec/3-impl-blocks-and-traits.md#34-calls)), and that it never passes to a C macro, which may do either. Every other one goes by pointer: a struct, union, enum, array or vector, a `static`, `extern`, `thread_local` or `volatile` variable, whose copy could miss a change made through a member, an alias or another call, and the numbers and pointers that fail the rule. An array goes by a pointer to the array, as `char (*buf)[16]`, so that `sizeof buf` keeps giving its size. A parameter declared as an array is a pointer already, to its first element, so it goes by a pointer to that pointer: `int m[][2]` becomes `int (**m)[2]`. The call passes `&name` for these and each of their uses becomes `(*name)`. In the example `total` is assigned and `p` is a struct, so both go by pointer.
+The new function is `static`, so only its file sees it. It returns `void` unless later code uses a variable that the statements declare ([below](#variables-that-later-code-uses)). It goes after the line of the enclosing function's `}` and a blank line, at that function's indentation, its statements one step of the editor's indentation further in. Every variable and parameter of the enclosing function that the statements name and do not declare becomes a parameter of the same name, in the order of their declarations, declared as it is written, typedef names, qualifiers and function pointer declarators kept, without `static`, `register` or another storage class. Only a number or a pointer can go by value, and only when it is an ordinary local or parameter that the statements do not assign, increment or decrement, whose address the enclosing function never takes, also by calling a method on it, which receives its address as `self` ([spec 3.4](../spec/3-impl-blocks-and-traits.md#34-calls)), and that it never passes to a C macro, which may do either. Every other one goes by pointer: a struct, union, enum, array or vector, a `static`, `extern`, `thread_local` or `volatile` variable, whose copy could miss a change made through a member, an alias or another call, and the numbers and pointers that fail the rule. An array goes by a pointer to the array, as `char (*buf)[16]`, so that `sizeof buf` keeps giving its size. A parameter declared as an array is a pointer already, to its first element, so it goes by a pointer to that pointer: `int m[][2]` becomes `int (**m)[2]`. The call passes `&name` for these and each of their uses becomes `(*name)`. In the example `total` is assigned and `p` is a struct, so both go by pointer.
 
 Blanks and comments around the selection do not count, but it must start at a statement and end with one, all in one block. The extension refuses, with a message saying why:
 
@@ -109,7 +109,59 @@ Blanks and comments around the selection do not count, but it must start at a st
 - a preprocessor line;
 - a name of a macro of the project, one that a C header under the project's `source/` (a single file's directory for a file on its own) defines, as `CHECK(a > 0);` with `#define CHECK(x) if (!(x)) return -1`, since its body may hold a `return`, a jump or a store into a variable that the extension does not look into;
 - a name of an enum constant declared in the function, of a variable declared with `auto` and no type or with an array size its initializer gives (`char s[] = "hi";`), and of the named variadic parameter ([spec 7.6](../spec/7-6-named-variadic-parameters.md)), which cannot be passed: write the type or the size first;
-- a variable or enum constant the statements declare that code after them uses: declare it before them;
+- a name the statements declare and later code uses that the new function cannot return, and an address that would end with it, both described next.
+
+### Variables that later code uses
+
+The new function returns the variables that the statements declare and later code uses. With the three declarations of `w`, `h` and `pad` selected in this function:
+
+```cove
+int main() {
+    int base = 3;
+    int w = base * 2;
+    const int h = w + 1;
+    int pad = h - w;
+    return w * h + pad;
+}
+```
+
+the call destructures the three values ([spec 6.3](../spec/6-return-values.md)):
+
+```cove
+int main() {
+    int base = 3;
+    int w, const int h, int pad = helper(base);
+    return w * h + pad;
+}
+
+static (int, int, int) helper(int base) {
+    int w = base * 2;
+    const int h = w + 1;
+    int pad = h - w;
+    return w, h, pad;
+}
+```
+
+A single variable is a plain return value: selecting only `int w = base * 2;` gives `int w = helper(base);` and `static int helper(int base)`. Each variable keeps its declaration at the call, without its initializer. The return type leaves out the variable's own `const`, `volatile` or `restrict`.
+
+Some names cannot be returned. The extension refuses them and says why:
+
+- a variable declared with `auto` and no type: write its type first;
+- an enum constant, a typedef or a function declared in the block;
+- a `static`, `extern`, `thread_local` or `constexpr` variable;
+- an array, also one whose type is a typedef;
+- a variable declared without an initializer, as `int x;`, which the function might return without a value;
+- a variable whose declaration defines its type, as `struct { int x; } s = { 1 };`;
+- a variable whose declaration has an attribute, `[[inline]]` included, or `alignas`.
+
+For all but the first, declare the variable before the statements you select. It then becomes a parameter.
+
+A returned variable is a copy, and the original ends when the new function returns. An address of the original would then be invalid. The extension therefore looks for each place that takes the address of a returned variable. When a returned variable's type can hold an address, as a pointer's or a struct's can, it looks for the addresses of the statements' other variables and compound literals too, but not of those in a block inside the statements:
+
+- A stored address is refused. Selecting `int x = 1; int *p = &x;` with `x` or `p` used later gives `The selection keeps the address of 'x', which would end when the new function returns; declare it before the selection.` Any use outside a call counts as storing it, a comparison and a loop variable that walks an array included.
+- An address passed to a call is allowed, as in `f(&x)`, or in `xs.push(1)`, which passes the address of `xs` as `self`. The extension cannot tell whether the function keeps it. After the edit a notification names the variable: `The new function returns copies. If a call in it keeps the address of 'xs', that address is invalid once the function returns.` Most functions, `push` among them, keep no such address, and there is then nothing to do.
+
+### Checks before the edit
 
 As for a variable, the extension asks `cove check --extract` what the statements need, then checks the edited text in each build and refuses with cove's first new error, such as `'inline' function 'twice' is copied into the modules that call it, but it uses 'helper', which is static in its module (spec 7.5)` when the enclosing function is an exported `inline` one. It works on unsaved text and leaves the file unsaved; Ctrl+Z undoes the rename, then the extraction. It edits only files of the project, and runs `cove` only in a workspace you trust.
 
