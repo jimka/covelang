@@ -5,10 +5,11 @@
 `std::math` is linear algebra over the vector and matrix types of [std::types](types.md), in `float` and in `double`.
 It gives the vectors methods such as `v.dot(w)`, `v.normalize()` and `a.cross(b)`, and the square matrices
 `m.transpose()`, `m.determinant()` and `m.inverse()`. It builds transforms and camera matrices, such as
-`Mat4f::perspective(…)`, and it adds the quaternions `Quatf` and `Quatd`. Every function is `inline` vector code with
-no allocation, except that the loops of the [whole-array functions](#whole-arrays) are calls. `import std::math;`
-passes on the twelve types it works on, `Vec2f` to `Vec4f`, `Vec2d` to `Vec4d`, `Mat2f` to `Mat4f` and `Mat2d` to
-`Mat4d`, and `Slice`, which the whole-array functions take.
+`Mat4f::perspective(…)`, and it adds the quaternions `Quatf` and `Quatd`. Every function is `inline` vector code with no
+allocation, except that the loops of the [whole-array functions](#whole-arrays) are calls, and on x86-64 the [sine and
+cosine](#sine-and-cosine) call their AVX2 and FMA copy where the processor has both. `import std::math;` passes on the
+twelve types it works on, `Vec2f` to `Vec4f`, `Vec2d` to `Vec4d`, `Mat2f` to `Mat4f` and `Mat2d` to `Mat4d`, and
+`Slice`, which the whole-array functions take.
 
 ```cove
 // orbit.cove
@@ -252,19 +253,30 @@ What else to know:
 
 ## Sine and cosine
 
-| Form | Polynomial | Error | ns per angle, `-O2` / AVX2 |
+| Form | Polynomial | Error | ns per angle: default flags, processor without AVX2 and FMA / with both / `-march=x86-64-v3` |
 | --- | --- | --- | --- |
-| `float` `sin`, `cos`, `sincos` | Cephes', degree 7 and 8 after a reduction by π/2 | at most 9.5e-8 up to about 6,400 | 0.95 / 0.49 |
-| `float` `sin_fast`, `cos_fast`, `sincos_fast` | Cephes' degree-7 sine and a degree-6 cosine fit | at most 1.51e-7 up to about 6,400 | 0.83 / 0.43 |
-| `double` `sin`, `cos`, `sincos` | fdlibm's, degree 13 and 14 | the largest found is 0.84 ulp; glibc's are within 0.52 | 3.0 / 1.6 |
-| `double` `sin_fast`, `cos_fast`, `sincos_fast` | the `float` fast polynomials in `double` lanes | at most 6.8e-8 up to 10^6, 1e-7 up to 2^27 | 1.4 / 0.56 |
+| `float` `sin`, `cos`, `sincos` | Cephes', degree 7 and 8 after a reduction by π/2 | at most 9.5e-8 up to about 6,400 | 0.92 / 0.65 / 0.48 |
+| `float` `sin_fast`, `cos_fast`, `sincos_fast` | Cephes' degree-7 sine and a degree-6 cosine fit | at most 1.51e-7 up to about 6,400 | 0.84 / 0.56 / 0.39 |
+| `double` `sin`, `cos`, `sincos` | fdlibm's, degree 13 and 14 | the largest found is 0.84 ulp; glibc's are within 0.52 | 2.9 / 1.8 / 1.5 |
+| `double` `sin_fast`, `cos_fast`, `sincos_fast` | the `float` fast polynomials in `double` lanes | at most 6.8e-8 up to 10^6, 1e-7 up to 2^27 | 1.4 / 0.82 / 0.51 |
 
-The times are those of `sincos` and `sincos_fast`, per angle over 1,024 angles, four lanes a call, from
-[How std compares](../performance.md); the fast forms' come from a later run than the accurate forms'. The `float`
-forms keep their error for angles below 2^12 · π/2, about 6,400, in size; past that the reduction loses accuracy, and
-angles of 2^22 · π/2 or more are not reduced. The accurate `double` forms hand a call with a lane of 2^20 or more in
-size, or infinite, to the C library's `sin` and `cos`, every lane of it. The fast `double` forms keep about a
+The times are those of `Vec4f`'s and `Vec4d`'s `sincos` and `sincos_fast`, per angle over 1,024 angles, four lanes a
+call. They come from loops shaped as [How std compares](../performance.md)' (2026-12-24, Ryzen 9 7900, clang 20,
+release profile). The first column was measured with `COVE_STD_NO_RUNTIME_SIMD`, which runs the same SSE2 code without
+the test of the processor.
+
+The `float` forms keep their error for angles below 2^12 · π/2, about 6,400, in size; past that the reduction loses
+accuracy, and angles of 2^22 · π/2 or more are not reduced. The accurate `double` forms hand a call with a lane of 2^20
+or more in size, or infinite, to the C library's `sin` and `cos`, every lane of it. The fast `double` forms keep about a
 `float`'s accuracy, not a `double`'s.
+
+- On x86-64, where the build's flags leave AVX2 or FMA out, the sine and cosine of every vector ask the processor.
+  Where it has both, they run a copy of the kernel compiled for AVX2 and FMA ([Instruction
+  sets](../build/compiling.md#instruction-sets)). So do `Mat4f::rotation`, both `from_axis_angle`s and both `slerp`s.
+  `Mat4d::rotation` does not: a call of the copy cost it more than FMA saved, so on a processor with both its last
+  bits may differ from `Vec2d`'s `sincos` for the same angle, within the error above.
+- With the copy, a result's last bits depend on the processor, within the errors above. A build that defines
+  `COVE_STD_NO_RUNTIME_SIMD` gives the same bits on every processor.
 
 ## How it works
 
@@ -280,7 +292,8 @@ size, or infinite, to the C library's `sin` and `cos`, every lane of it. The fas
   the quadrant swaps them and sets their signs. One evaluation gives up to four lanes; one or two angles take a
   two-lane form in one register. The accurate `double` forms reduce by π/2 in three parts, as fdlibm does, before
   its kernels; the `double` fast forms reduce by π/2 in one part, then evaluate the `float` fast polynomials in
-  `double` lanes.
+  `double` lanes. Each kernel is a `[[cpu("avx2,fma")]]` function whose copies inline one body, so the AVX2 and FMA
+  copy fuses the polynomials' multiplies and adds ([spec 7.18](../spec/7-18-copies-per-instruction-set.md)).
 - **`slerp`** takes its angle from a degree-7 arc cosine computed in `double` (`Quatd` from C's `acos`), and divides
   by the angle's sine as the square root of `(1 - c)(1 + c)`. `slerp_fast` is David Eberly's polynomial estimate, with
   no inverse cosine.

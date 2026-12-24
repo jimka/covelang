@@ -85,4 +85,5 @@
   the gain goes. There `Vec3f`'s 16 bytes also cost more than the 12 of the contenders' packed vectors. The contenders
   in turn write to a separate array here. In place, clang does not combine their calls.
 - glibc picks an FMA form of `sinf`, `cosf`, `sincosf`, `sin` and `cos` at run time on a processor that has FMA, so
-  glam and cglm, which call them, get FMA in the default-flag build, where std's inline code is SSE2.
+  glam and cglm, which call them, get FMA in the default-flag build. std's sine kernels pick one too, but
+  `Mat4d::rotation` stays in SSE2 at the default flags, where a call of the copy cost it about 11 %.

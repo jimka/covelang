@@ -138,10 +138,13 @@ public declaration of each module, with its signature, its doc comment and its c
 - SIMD code is chosen at compile time wherever the build's flags decide, and at run time otherwise: on x86-64,
   `utf8::validate`, `Str::find`, `crc32::update`, `BitSet::count` and `std::math`'s [whole-array
   functions](math.md#whole-arrays) compile their wider kernels into every build and ask the processor for one wider than
-  the flags enable, unless the build defines `COVE_STD_NO_RUNTIME_SIMD`. The code is in
+  the flags enable, unless the build defines `COVE_STD_NO_RUNTIME_SIMD`. So do the [sine and
+  cosine](math.md#sine-and-cosine) of `std::math`, `Mat4d::rotation`'s aside, with AVX2 and FMA, whose fused
+  multiply-adds make their last bits depend on the processor, within their stated errors. The code is in
   leaf modules such as `std::map::group` that pass on a `portable` submodule and have target files of the same names;
   import the `portable` submodule to get the portable code on any target, and see [Instruction
-  sets](../build/compiling.md#instruction-sets) for the flags and the macro.
+  sets](../build/compiling.md#instruction-sets) for the flags and the macro. The sine kernels use `[[cpu]]` in
+  `math.cove` instead ([spec 7.18](../spec/7-18-copies-per-instruction-set.md)).
 - Every module is one more header context to read when the header cache misses, and a module with nothing to
   compile adds no C file.
 - Doc comments: every module opens with a [module doc comment](../conventions.md#modules-types-and-traits), and every
