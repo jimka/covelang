@@ -1,0 +1,38 @@
+trait Tr {
+    int tr() const;
+}
+
+struct Leaf {
+    int v;
+}
+
+struct Pair<A, B> {
+    A a;
+    B b;
+}
+
+impl Tr for Leaf {
+    int tr() const {
+        return self.v;
+    }
+}
+
+impl<A: Tr, B: Tr> Tr for Pair<A, B> {
+    int tr() const {
+        return self.a.tr() + self.b.tr();
+    }
+}
+
+int grow<T: Tr>(T t, int n) {
+    if (n > 0) {
+        Pair<T, T> p = { t, t };
+        return grow<Pair<T, T>>(p, n - 1);
+    }
+
+    return t.tr();
+}
+
+int main() {
+    Leaf leaf = { 1 };
+    return grow<Leaf>(leaf, 3);
+}

@@ -452,6 +452,15 @@ const SemType *TypeTable::make(SemType type) {
     const SemType *&made = _interned[key];
 
     if (made == nullptr) {
+        uint32_t deepest = 0;
+
+        for (const SemType *part : type_parts(&type)) {
+            deepest = std::max(deepest, part->nesting);
+        }
+
+        bool adds_level = type.kind == SemKind::Pointer || type.kind == SemKind::Function ||
+                          (type.kind == SemKind::Tag && !type.tag->type_args.empty());
+        type.nesting = deepest + (adds_level ? 1 : 0);
         _types.push_back(std::move(type));
         made = &_types.back();
     }
@@ -463,7 +472,7 @@ const SemType *TypeTable::make(SemType type) {
 TagInfo &TypeTable::make_tag(TagKind kind, const std::string &name, const TagDecl *def) {
     TagInfo info;
     info.kind = kind;
-    info.name = std::string(tag_keyword(kind)) + " " + (name.empty() ? "<anonymous>" : name);
+    info.own_name = std::string(tag_keyword(kind)) + " " + (name.empty() ? "<anonymous>" : name);
     info.def = def;
     info.underlying = kind == TagKind::Enum ? unknown() : nullptr;  // until tag_of or decide_enum tells it
     _tags.push_back(std::move(info));
@@ -685,18 +694,28 @@ TagInfo &TypeTable::instance_tag(const Symbol &generic, std::vector<const SemTyp
     TagInfo *&instance = _instances[{&generic, args}];
 
     if (instance == nullptr) {
-        std::string described;
-
-        for (const SemType *arg : args) {
-            described += (described.empty() ? "" : ", ") + describe_type(arg);
-        }
-
-        instance = &make_tag(TagKind::Struct, generic.name + "<" + described + ">", generic.tag_def);
+        instance = &make_tag(TagKind::Struct, generic.name, generic.tag_def);
+        instance->own_name.clear();  // spelled by name() on first use (spec 8.5)
         instance->sym = &generic;
         instance->type_args = std::move(args);
     }
 
     return *instance;
+}
+
+const std::string &TagInfo::name() const {
+    // Only an instance's is empty: spelled now, as messages ask, since it may double with each level (spec 8.5).
+    if (own_name.empty() && sym != nullptr) {
+        std::string described;
+
+        for (const SemType *arg : type_args) {
+            described += (described.empty() ? "" : ", ") + describe_type(arg);
+        }
+
+        own_name = "struct " + sym->name + "<" + described + ">";
+    }
+
+    return own_name;
 }
 
 std::vector<const SemType *> TypeTable::substitute_all(const std::vector<const SemType *> &types,
@@ -812,7 +831,7 @@ TagInfo &TypeTable::c_tag(TagKind kind, const std::string &name) {
 /** A new C tag with no name of its own; each call makes a distinct tag. */
 TagInfo &TypeTable::anonymous_c_tag(TagKind kind, const std::string &typedef_name) {
     TagInfo &tag = make_tag(kind, "", nullptr);
-    tag.name = typedef_name.empty() ? tag.name : typedef_name;
+    tag.own_name = typedef_name.empty() ? tag.own_name : typedef_name;
 
     return tag;
 }
@@ -947,7 +966,7 @@ std::string tag_spelling(const TagInfo &tag, const WithModule &with_module, bool
     bool instance = !tag.type_args.empty();
 
     if (!with_module || (!instance && !inside) || sym == nullptr || sym->module == nullptr) {
-        return tag.name;
+        return tag.name();
     }
 
     std::string path = with_module(*sym) ? sym->module->name + "::" : "";
@@ -1048,22 +1067,13 @@ bool is_bit_int(const SemType *type) {
            (type->builtin == BuiltinKind::BitInt || type->builtin == BuiltinKind::UnsignedBitInt);
 }
 
-/** How deeply `type` nests pointers, function types and instances. */
-static size_t type_nesting(const SemType *type) {
-    size_t deepest = 0;
-
-    for (const SemType *part : type_parts(type)) {
-        deepest = std::max(deepest, type_nesting(part));
-    }
-
-    bool adds_level = type->kind == SemKind::Pointer || type->kind == SemKind::Function ||
-                      (type->kind == SemKind::Tag && !type->tag->type_args.empty());
-
-    return deepest + (adds_level ? 1 : 0);
+bool nests_too_deep(const SemType *type) {
+    return type->nesting > MAX_TYPE_ARGUMENT_DEPTH;
 }
 
-bool nests_too_deep(const SemType *type) {
-    return type_nesting(type) > MAX_TYPE_ARGUMENT_DEPTH;
+std::string endless_instantiation(const Symbol &generic) {
+    return "instantiating '" + generic.name + "' does not end: its type arguments nest more than " +
+           std::to_string(MAX_TYPE_ARGUMENT_DEPTH) + " levels deep (spec 8.5)";
 }
 
 /** The types `type` is made of: an instance's arguments, else a function's parameters, then any pointee or result. */
@@ -1355,7 +1365,7 @@ std::string tag_spelling(const TagInfo &tag) {
     }
 
     // A C struct is spelled as its header names it, also when an impl gave it a symbol (spec 8.5).
-    return tag.sym == nullptr || tag.sym->is_c_struct() ? tag.name
+    return tag.sym == nullptr || tag.sym->is_c_struct() ? tag.name()
                                                         : std::string(tag_keyword(tag.kind)) + " " + tag.sym->c_name;
 }
 

@@ -700,7 +700,7 @@ void find_c_doc_entry(const CDeclarations &c, CDocEntry &entry) {
 
 std::string c_doc_key(const CDocEntry &entry) {
     if (entry.field != nullptr) {
-        return entry.tag->name + '.' + entry.member.name;
+        return entry.tag->name() + '.' + entry.member.name;
     }
 
     return entry.keyword.empty() ? entry.name.name : entry.keyword + ' ' + entry.name.name;

@@ -110,10 +110,15 @@ void Checker::check_copies_of(const CopyUse &root) {
     std::vector<CopyStep> steps;
     std::set<std::pair<const Symbol *, std::vector<const SemType *>>> seen;
 
-    // A copy too deep is the backend's to report (spec 8.5); a function that is not generic is ordinary code.
+    // A copy too deep is spec 8.5's error, reported here before the backend spells any copy; a function that is not
+    // generic is ordinary code.
     auto reach = [&](const CopyUse &use, const Substitution &substitution, size_t from) {
         std::optional<CopiedFunction> copy = copied_by(use, substitution);
         bool fits = copy && std::ranges::none_of(copy->args, nests_too_deep);
+
+        if (copy && !fits && copy->function->is_generic()) {
+            error(copy->function->loc, endless_instantiation(*copy->function));
+        }
 
         if (fits && copy->function->is_generic() && seen.insert({copy->function, copy->args}).second) {
             steps.push_back(CopyStep{*copy, from, use.loc});

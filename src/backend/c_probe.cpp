@@ -298,7 +298,7 @@ EnumAnswer enum_underlying(Program &program, const EnumQuestion &question) {
     const MacroAnswer &answer = program.c_reader->ask(*question.module, text, question.tags, nullptr, true);
     const SemType *type = answer.problem.empty() ? answer.value : nullptr;  // an error's recovery is no answer
     bool enum_typed = type != nullptr && type->kind == SemKind::Pointer;
-    const std::string &name = question.tag->name;
+    const std::string &name = question.tag->name();
 
     if (type != nullptr) {
         return {.underlying = enum_typed ? type->base : type, .enum_typed_constants = enum_typed};

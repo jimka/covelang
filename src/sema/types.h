@@ -58,6 +58,7 @@ struct SemType {
     bool reported = false;
     std::optional<uint64_t> length;          // Array: its element count, where Cove computes it; none for `[]`
     bool untold_length = false;              // Array: a length Cove does not compute, unlike `[]`: written or completed
+    uint32_t nesting = 0;  // levels of pointers, function types and instances (nests_too_deep), set by TypeTable::make
 };
 
 /** True for a type the frontend cannot see into: null or the unknown type. */
@@ -94,7 +95,14 @@ enum class FieldsState : uint8_t { NotBuilt, Building, Built };
  */
 struct TagInfo {
     TagKind kind = TagKind::Struct;
-    std::string name;                  // in messages: `struct tm`, `div_t` if named by a typedef
+
+    /**
+     * How messages name it: `struct tm`, `div_t` if named by a typedef, an instance's `struct Pair<int, long>`, which
+     * is spelled on first use, as its spelling may double with each level of nesting (spec 8.5).
+     */
+    const std::string &name() const;
+
+    mutable std::string own_name;      // name()'s text: given when the tag is made, an instance's empty until name()
     const TagDecl *def = nullptr;      // the Cove definition with a body; null for C tags and unknown members
     FieldsState fields_state = FieldsState::NotBuilt;
     std::vector<Field> fields;         // own fields, C11 anonymous members flattened; see Checker::fields_of
@@ -310,6 +318,9 @@ constexpr size_t MAX_TYPE_ARGUMENT_DEPTH = 32;
 
 /** True if `type` nests more than MAX_TYPE_ARGUMENT_DEPTH levels, too deep for a type argument (spec 8.5). */
 bool nests_too_deep(const SemType *type);
+
+/** Spec 8.5's error for a generic whose copies or instances would nest too deep, at the generic. */
+std::string endless_instantiation(const Symbol &generic);
 
 /** The types `type` is made of: an instance's arguments, else a function's parameters, then any pointee or result. */
 std::vector<const SemType *> type_parts(const SemType *type);

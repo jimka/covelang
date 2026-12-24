@@ -31,14 +31,14 @@ Symbol &c_struct_symbol(Program &program, TagInfo &tag, const Loc &loc) {
 
     if (is_new) {
         sym.kind = SymbolKind::Tag;
-        sym.name = tag.name;
-        sym.c_name = tag.name;
+        sym.name = tag.name();
+        sym.c_name = tag.name();
         sym.loc = loc;
         program.types.attach_symbol(tag, sym);
     }
 
     if (is_new && tag.c_declared_only) {
-        program.impls.declared_c_structs.emplace(tag.name, &sym);
+        program.impls.declared_c_structs.emplace(tag.name(), &sym);
     }
 
     return sym;
@@ -52,6 +52,7 @@ Symbol &c_struct_symbol(Program &program, TagInfo &tag, const Loc &loc) {
 Symbol &type_symbol(Program &program, const SemType *type, const Loc &loc) {
     auto [entry, is_new] = program.impls.type_symbols.try_emplace(mangled_type(type));
     Symbol &sym = entry->second;
+    program.impls.type_symbols_nesting = std::max<size_t>(program.impls.type_symbols_nesting, type->nesting);
 
     if (is_new) {
         sym.kind = SymbolKind::Tag;

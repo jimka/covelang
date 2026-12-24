@@ -137,6 +137,9 @@ struct ImplTable {
      */
     std::unordered_map<std::string, Symbol> type_symbols;
 
+    /** The deepest nesting of a type type_symbols has a symbol for; own_symbol mangles no deeper type. */
+    size_t type_symbols_nesting = 0;
+
     /** The symbol of each C struct an impl names that a C file only declares, by TagInfo::name (c_struct_symbol). */
     std::unordered_map<std::string, const Symbol *> declared_c_structs;
 

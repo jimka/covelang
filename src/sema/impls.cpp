@@ -35,15 +35,17 @@ const Symbol *own_symbol(const ImplTable &table, const SemType *type) {
     }
 
     // Impls are for structs, built-in, vector and matrix types and pointers to them (spec 3.8); mangled_type would
-    // spell an array, the type of nullptr or an unknown type as `int`.
+    // spell an array, the type of nullptr or an unknown type as `int`; and no impl names a type nesting deeper than
+    // type_symbols_nesting, whose mangled form may double with each level.
     const SemType *inner = type;
 
     while (inner->kind == SemKind::Pointer) {
         inner = inner->base;
     }
 
-    if (inner->kind != SemKind::Tag && inner->kind != SemKind::Builtin && inner->kind != SemKind::Vector &&
-        inner->kind != SemKind::Matrix) {
+    if ((inner->kind != SemKind::Tag && inner->kind != SemKind::Builtin && inner->kind != SemKind::Vector &&
+         inner->kind != SemKind::Matrix) ||
+        type->nesting > table.type_symbols_nesting) {
         return nullptr;
     }
 
@@ -68,7 +70,7 @@ const SemType *lane_type(const SemType *type) {
 const Symbol *shared_symbol(const ImplTable &table, const SemType *type) {
     const TagInfo *tag = type->kind == SemKind::Tag ? type->tag : nullptr;
     bool c_definition = tag != nullptr && tag->def == nullptr && !tag->c_declared_only && tag->type_args.empty();
-    auto declared = c_definition ? table.declared_c_structs.find(tag->name) : table.declared_c_structs.end();
+    auto declared = c_definition ? table.declared_c_structs.find(tag->name()) : table.declared_c_structs.end();
     const SemType *lane = lane_type(type);
     auto family = lane != nullptr && is_float_or_double(lane) ? table.families.find(family_key(type))
                                                               : table.families.end();

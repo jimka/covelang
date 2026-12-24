@@ -150,7 +150,7 @@ std::multiset<std::string> tag_keys(Program &program) {
 
     for (const TagInfo &tag : program.types.tags()) {
         if (tag.def == nullptr && (tag.sym == nullptr || tag.sym->is_c_struct())) {
-            keys.insert(tag.name);
+            keys.insert(tag.name());
         }
     }
 
@@ -783,7 +783,7 @@ private:
 
         for (const CTag &c_tag : _module->c_visible.tags | std::views::values) {
             const TagInfo &tag = *c_tag.tag;
-            add(tag.kind, without_keyword(tag.name), c_place_target(tag.c_place));
+            add(tag.kind, without_keyword(tag.name()), c_place_target(tag.c_place));
         }
     }
 
@@ -891,7 +891,7 @@ private:
                                   c_doc_shape(entry) + '\n');
 
                 if (entry.field != nullptr) {
-                    record("use", entry.member, "property", c_place_target(entry.field->c_place), "", entry.tag->name);
+                    record("use", entry.member, "property", c_place_target(entry.field->c_place), "", entry.tag->name());
                 } else if (!entry.keyword.empty() && entry.member.name.empty() && entry.tag != nullptr) {
                     const char *kind = entry.tag->kind == TagKind::Enum ? "enum" : "struct";
                     record("use", entry.name, kind, c_place_target(entry.tag->c_place));
@@ -1797,7 +1797,7 @@ private:
 
         auto owner = field.loc.file == nullptr ? _owners.find(&field) : _owners.end();
 
-        return owner != _owners.end() ? owner->second->name : "";
+        return owner != _owners.end() ? owner->second->name() : "";
     }
 
     /** Where a field is declared: in a Cove struct, else in a C header (c_place_target). */

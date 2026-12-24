@@ -124,8 +124,7 @@ bool Instances::fits(const std::vector<const SemType *> &args, const Symbol &gen
     bool deep = std::ranges::any_of(args, nests_too_deep);
 
     if (deep) {
-        error(generic.loc, "instantiating '" + generic.name + "' does not end: its type arguments nest more than " +
-                               std::to_string(MAX_TYPE_ARGUMENT_DEPTH) + " levels deep (spec 8.5)");
+        error(generic.loc, endless_instantiation(generic));
     }
 
     return !deep;
