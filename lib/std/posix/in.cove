@@ -360,6 +360,21 @@ export c "netinet/in.h";
  * Cost:
  * No system call: a byte swap on a little-endian target, which the C compiler inlines when optimizing.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::string;
+ * import std::posix::in;
+ * import std::posix::socket;
+ *
+ * struct sockaddr_in server = { .sin_family = AF_INET };
+ * server.sin_addr.s_addr = in::htonl(INADDR_LOOPBACK);    // the INADDR_ names are in host byte order
+ *
+ * unsigned char bytes[4];
+ * string::memcpy(bytes, &server.sin_addr, sizeof(bytes));
+ * assert(bytes[0] == 127 && bytes[3] == 1);    // 127.0.0.1, first part first, on every target
+ * ```
+ *
  * See: POSIX `htonl`.
  */
 [[doc(htonl)]];
@@ -376,6 +391,21 @@ export c "netinet/in.h";
  *
  * Cost:
  * No system call: a byte swap on a little-endian target, which the C compiler inlines when optimizing.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::string;
+ * import std::posix::in;
+ * import std::posix::socket;
+ *
+ * struct sockaddr_in server = { .sin_family = AF_INET };
+ * server.sin_port = in::htons(8080);    // 0x1f90
+ *
+ * unsigned char bytes[2];
+ * string::memcpy(bytes, &server.sin_port, sizeof(bytes));
+ * assert(bytes[0] == 0x1f && bytes[1] == 0x90);
+ * ```
  *
  * See: POSIX `htonl`.
  */
@@ -394,6 +424,19 @@ export c "netinet/in.h";
  * Cost:
  * No system call: a byte swap on a little-endian target, which the C compiler inlines when optimizing.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::in;
+ * import std::posix::inet;
+ *
+ * struct in_addr client = { .s_addr = inet::inet_addr("10.1.2.3") };    // from the address that accept gave
+ * uint32_t number = in::ntohl(client.s_addr);
+ *
+ * assert(number == 0x0a01'0203);
+ * assert((number & 0xff00'0000) == 0x0a00'0000);    // in 10.0.0.0/8: arithmetic needs host byte order
+ * ```
+ *
  * See: POSIX `htonl`.
  */
 [[doc(ntohl)]];
@@ -410,6 +453,25 @@ export c "netinet/in.h";
  *
  * Cost:
  * No system call: a byte swap on a little-endian target, which the C compiler inlines when optimizing.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::in;
+ * import std::posix::socket;
+ * import std::posix::unistd;
+ *
+ * int fd = socket::socket(AF_INET, SOCK_STREAM, 0);
+ * struct sockaddr_in local = { .sin_family = AF_INET, .sin_addr.s_addr = in::htonl(INADDR_LOOPBACK) };
+ * int bound = socket::bind(fd, (struct sockaddr *)&local, sizeof(local));
+ * assert(fd >= 0 && bound == 0);
+ *
+ * socklen_t length = sizeof(local);
+ * int named = socket::getsockname(fd, (struct sockaddr *)&local, &length);
+ * int port = in::ntohs(local.sin_port);    // the port that the system picked, ready to print
+ * assert(named == 0 && port > 0);
+ * unistd::close(fd);
+ * ```
  *
  * See: POSIX `htonl`.
  */
@@ -432,6 +494,25 @@ export c "netinet/in.h";
  * Cost:
  * One `bind` system call per port tried, until one is free or a `bind` fails for another reason. The first call of a
  * process adds a `getpid`, which picks where the search starts. glibc takes a lock around the search.
+ *
+ * Example (not run):
+ * ```cove
+ * import std::libc::io;
+ * import std::posix::in;
+ * import std::posix::socket;
+ * import std::posix::unistd;
+ *
+ * int fd = socket::socket(AF_INET, SOCK_STREAM, 0);
+ * struct sockaddr_in local = { .sin_family = AF_INET };
+ *
+ * if (in::bindresvport(fd, &local) == -1) {
+ *     io::perror("bindresvport");    // as for a process without the privilege
+ * } else {
+ *     io::printf("bound to port %d\n", in::ntohs(local.sin_port));
+ * }
+ *
+ * unistd::close(fd);
+ * ```
  *
  * See: Linux `bindresvport(3)`.
  */
@@ -475,6 +556,31 @@ export c "netinet/in.h";
  * One system call, `getsockopt` with `IP_MSFILTER`; the request is built on the stack, or in an allocation when the
  * room asked for is large.
  *
+ * Example (not run):
+ * ```cove
+ * import std::libc::io;
+ * import std::posix::in;
+ * import std::posix::inet;
+ * import std::posix::socket;
+ * import std::posix::unistd;
+ *
+ * int fd = socket::socket(AF_INET, SOCK_DGRAM, 0);
+ * struct ip_mreq join = { .imr_multiaddr.s_addr = inet::inet_addr("239.1.2.3") };
+ * join.imr_interface.s_addr = inet::inet_addr("192.0.2.10");    // this machine's address on the network
+ * socket::setsockopt(fd, IPPROTO_IP, IP_ADD_MEMBERSHIP, &join, sizeof(join));
+ *
+ * uint32_t mode = 0;
+ * uint32_t count = 8;    // the room in sources; then how many there are
+ * struct in_addr sources[8];
+ * int got = in::getipv4sourcefilter(fd, join.imr_interface, join.imr_multiaddr, &mode, &count, sources);
+ *
+ * if (got == 0) {
+ *     io::printf("%s %u sources\n", mode == MCAST_INCLUDE ? "only from" : "from all but", count);
+ * }
+ *
+ * unistd::close(fd);
+ * ```
+ *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
  *
@@ -502,6 +608,34 @@ export c "netinet/in.h";
  * Cost:
  * One system call, `getsockopt` with `MCAST_MSFILTER`; the request is built on the stack, or in an allocation when the
  * room asked for is large.
+ *
+ * Example (not run):
+ * ```cove
+ * import c "net/if.h";
+ * import std::libc::io;
+ * import std::posix::in;
+ * import std::posix::inet;
+ * import std::posix::socket;
+ * import std::posix::unistd;
+ *
+ * int fd = socket::socket(AF_INET6, SOCK_DGRAM, 0);
+ * struct sockaddr_in6 group = { .sin6_family = AF_INET6 };
+ * inet::inet_pton(AF_INET6, "ff15::1234", &group.sin6_addr);
+ * struct ipv6_mreq join = { .ipv6mr_multiaddr = group.sin6_addr, .ipv6mr_interface = if_nametoindex("eth0") };
+ * socket::setsockopt(fd, IPPROTO_IPV6, IPV6_JOIN_GROUP, &join, sizeof(join));
+ *
+ * uint32_t mode = 0;
+ * uint32_t count = 0;    // no room: only the number of sources is wanted
+ * struct sockaddr_storage none = {};
+ * int got = in::getsourcefilter(fd, join.ipv6mr_interface, (struct sockaddr *)&group, sizeof(group), &mode, &count,
+ *     &none);
+ *
+ * if (got == 0) {
+ *     io::printf("the filter lists %u sources\n", count);
+ * }
+ *
+ * unistd::close(fd);
+ * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
@@ -532,6 +666,26 @@ export c "netinet/in.h";
  * Cost:
  * No system call: a few writes into the buffer.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::in;
+ *
+ * uint32_t size = 4096;    // the data of one option: 4 bytes, aligned to 4
+ * void *data = nullptr;
+ *
+ * int length = in::inet6_opt_init(nullptr, 0);    // a first pass without a buffer only counts
+ * length = in::inet6_opt_append(nullptr, 0, length, 0x1e, sizeof(size), 4, &data);
+ * length = in::inet6_opt_finish(nullptr, 0, length);
+ * assert(length == 8);
+ *
+ * unsigned char header[8] = {};
+ * int at = in::inet6_opt_init(header, sizeof(header));
+ * at = in::inet6_opt_append(header, sizeof(header), at, 0x1e, sizeof(size), 4, &data);
+ * assert(at == 8 && data == &header[4]);    // 2 bytes of header, 2 of type and length, then the data
+ * in::inet6_opt_set_val(data, 0, &size, sizeof(size));
+ * ```
+ *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
  *
@@ -556,6 +710,24 @@ export c "netinet/in.h";
  * Cost:
  * No system call: a walk over the header.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::in;
+ *
+ * // a header with options 0x1e and 0x3e, of 2 bytes each, and 6 bytes of padding
+ * unsigned char header[16] = { 0, 1, 0x1e, 2, 'a', 'b', 0x3e, 2, 'c', 'd', 1, 4 };
+ * socklen_t length = 0;
+ * void *data = nullptr;
+ *
+ * int at = in::inet6_opt_find(header, sizeof(header), 0, 0x3e, &length, &data);    // the other type is passed over
+ * assert(at != -1 && length == 2);
+ * assert(((unsigned char *)data)[0] == 'c');
+ *
+ * at = in::inet6_opt_find(header, sizeof(header), at, 0x3e, &length, &data);
+ * assert(at == -1);    // no second one
+ * ```
+ *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
  *
@@ -577,6 +749,24 @@ export c "netinet/in.h";
  *
  * Cost:
  * No system call: a few writes into the buffer.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::in;
+ *
+ * unsigned char header[16] = {};
+ * uint8_t token[5] = { 1, 2, 3, 4, 5 };
+ * void *data = nullptr;
+ * int at = in::inet6_opt_init(header, sizeof(header));
+ * at = in::inet6_opt_append(header, sizeof(header), at, 0x1e, sizeof(token), 1, &data);
+ * assert(at == 9);    // 2 bytes of header, 2 of type and length, 5 of data
+ * in::inet6_opt_set_val(data, 0, token, sizeof(token));
+ *
+ * int length = in::inet6_opt_finish(header, sizeof(header), at);
+ * assert(length == 16);      // padded to a multiple of 8
+ * assert(header[1] == 1);    // the header's own length field: units of 8 bytes after the first
+ * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
@@ -600,6 +790,22 @@ export c "netinet/in.h";
  * Cost:
  * No system call: one copy of `vallen` bytes.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::in;
+ *
+ * unsigned char data[6] = { 0, 80, 192, 0, 2, 1 };    // an option's data: a port, then an IPv4 address
+ * uint16_t port = 0;
+ * struct in_addr address = {};
+ *
+ * int at = in::inet6_opt_get_val(data, 0, &port, sizeof(port));
+ * at = in::inet6_opt_get_val(data, at, &address, sizeof(address));    // goes on where the port ended
+ *
+ * assert(at == 6 && in::ntohs(port) == 80);
+ * assert(in::ntohl(address.s_addr) == 0xc000'0201);
+ * ```
+ *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
  *
@@ -621,6 +827,19 @@ export c "netinet/in.h";
  *
  * Cost:
  * No system call.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::in;
+ *
+ * unsigned char header[8] = {};
+ * int at = in::inet6_opt_init(header, sizeof(header));
+ * assert(at == 2);    // the next offset: past the next-header byte and the length byte
+ *
+ * at = in::inet6_opt_init(header, 7);
+ * assert(at == -1);    // not a multiple of 8
+ * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
@@ -647,6 +866,29 @@ export c "netinet/in.h";
  * Cost:
  * No system call: a walk over the header.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::in;
+ *
+ * // a header with options 0x1e and 0x3e, of 2 bytes each, and 6 bytes of padding
+ * unsigned char header[16] = { 0, 1, 0x1e, 2, 'a', 'b', 0x3e, 2, 'c', 'd', 1, 4 };
+ * uint8_t type = 0;
+ * socklen_t length = 0;
+ * void *data = nullptr;
+ * int options = 0;
+ * int bytes = 0;
+ *
+ * int at = in::inet6_opt_next(header, sizeof(header), 0, &type, &length, &data);
+ * while (at != -1) {
+ *     options++;
+ *     bytes += (int)length;
+ *     at = in::inet6_opt_next(header, sizeof(header), at, &type, &length, &data);
+ * }
+ *
+ * assert(options == 2 && bytes == 4);    // the padding is skipped
+ * ```
+ *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
  *
@@ -669,6 +911,24 @@ export c "netinet/in.h";
  *
  * Cost:
  * No system call: one copy of `vallen` bytes.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::in;
+ *
+ * unsigned char header[16] = {};
+ * void *data = nullptr;
+ * int at = in::inet6_opt_init(header, sizeof(header));
+ * at = in::inet6_opt_append(header, sizeof(header), at, 0x1e, 6, 2, &data);
+ * assert(at != -1);
+ *
+ * uint16_t port = in::htons(80);
+ * uint32_t address = in::htonl(0xc000'0201);    // 192.0.2.1
+ * int next = in::inet6_opt_set_val(data, 0, &port, sizeof(port));
+ * next = in::inet6_opt_set_val(data, next, &address, sizeof(address));    // goes on where the port ended
+ * assert(next == 6);                                                      // the length that append reserved
+ * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
@@ -694,6 +954,31 @@ export c "netinet/in.h";
  * Cost:
  * No system call: a few writes into the control message.
  *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::libc::assert;
+ * import std::libc::stdlib;
+ * import std::posix::in;
+ * import std::posix::socket;
+ *
+ * size_t size = (size_t)in::inet6_option_space(4);
+ * void *room = stdlib::calloc(1, size);
+ * assert(room != nullptr);
+ * struct cmsghdr *message = nullptr;
+ * int begun = in::inet6_option_init(room, &message, IPV6_DSTOPTS);
+ * assert(begun == 0);
+ *
+ * uint8_t *option = in::inet6_option_alloc(message, 4, 1, 0);
+ * assert(option != nullptr);
+ * option[0] = 0x1e;    // the option is written in place: its type, its length, 2 bytes of data
+ * option[1] = 2;
+ * option[2] = 'a';
+ * option[3] = 'b';
+ *
+ * stdlib::free(room);
+ * ```
+ *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
  *
@@ -718,6 +1003,27 @@ export c "netinet/in.h";
  * Cost:
  * No system call: one copy of the option.
  *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::libc::assert;
+ * import std::libc::stdlib;
+ * import std::posix::in;
+ * import std::posix::socket;
+ *
+ * uint8_t option[4] = { 0x1e, 2, 'a', 'b' };    // built beforehand: its type, its length, 2 bytes of data
+ * void *room = stdlib::calloc(1, (size_t)in::inet6_option_space(sizeof(option)));
+ * assert(room != nullptr);
+ * struct cmsghdr *message = nullptr;
+ * int begun = in::inet6_option_init(room, &message, IPV6_DSTOPTS);
+ * assert(begun == 0);
+ *
+ * int added = in::inet6_option_append(message, option, 1, 0);
+ * assert(added == 0);
+ *
+ * stdlib::free(room);
+ * ```
+ *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
  *
@@ -740,6 +1046,33 @@ export c "netinet/in.h";
  *
  * Cost:
  * No system call: a walk over the control message.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::libc::assert;
+ * import std::libc::stdlib;
+ * import std::posix::in;
+ * import std::posix::socket;
+ *
+ * uint8_t option[4] = { 0x1e, 2, 'a', 'b' };
+ * void *room = stdlib::calloc(1, (size_t)in::inet6_option_space(sizeof(option)));
+ * assert(room != nullptr);
+ * struct cmsghdr *message = nullptr;    // in a receiver, one of the items that recvmsg gave
+ * int begun = in::inet6_option_init(room, &message, IPV6_DSTOPTS);
+ * int added = in::inet6_option_append(message, option, 1, 0);
+ * assert(begun == 0 && added == 0);
+ *
+ * uint8_t *at = nullptr;    // null: from the first option
+ * int found = in::inet6_option_find(message, &at, 0x1e);
+ * assert(found == 0 && at[1] == 2 && at[2] == 'a');
+ *
+ * at = nullptr;
+ * found = in::inet6_option_find(message, &at, 0x3e);
+ * assert(found == -1);
+ *
+ * stdlib::free(room);
+ * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
@@ -764,6 +1097,25 @@ export c "netinet/in.h";
  * Cost:
  * No system call.
  *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::libc::assert;
+ * import std::libc::stdlib;
+ * import std::posix::in;
+ * import std::posix::socket;
+ *
+ * void *room = stdlib::calloc(1, (size_t)in::inet6_option_space(4));
+ * assert(room != nullptr);
+ *
+ * struct cmsghdr *message = nullptr;
+ * int begun = in::inet6_option_init(room, &message, IPV6_HOPOPTS);    // or IPV6_DSTOPTS
+ * assert(begun == 0 && (void *)message == room);
+ * assert(message.cmsg_level == IPPROTO_IPV6 && message.cmsg_type == IPV6_HOPOPTS);
+ *
+ * stdlib::free(room);
+ * ```
+ *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
  *
@@ -786,6 +1138,35 @@ export c "netinet/in.h";
  * Cost:
  * No system call: a walk over the control message.
  *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::libc::assert;
+ * import std::libc::stdlib;
+ * import std::posix::in;
+ * import std::posix::socket;
+ *
+ * uint8_t option[4] = { 0x1e, 2, 'a', 'b' };
+ * void *room = stdlib::calloc(1, (size_t)in::inet6_option_space(sizeof(option)));
+ * assert(room != nullptr);
+ * struct cmsghdr *message = nullptr;    // in a receiver, one of the items that recvmsg gave
+ * int begun = in::inet6_option_init(room, &message, IPV6_DSTOPTS);
+ * int added = in::inet6_option_append(message, option, 1, 0);
+ * assert(begun == 0 && added == 0);
+ *
+ * int count = 0;
+ * uint8_t *at = nullptr;    // null: from the first option
+ * while (in::inet6_option_next(message, &at) == 0) {
+ *     if (at[0] == 0x1e) {    // the option's type, then its length
+ *         assert(at[1] == 2 && at[2] == 'a');
+ *         count++;
+ *     }
+ * }
+ *
+ * assert(count == 1);
+ * stdlib::free(room);
+ * ```
+ *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
  *
@@ -806,6 +1187,17 @@ export c "netinet/in.h";
  *
  * Cost:
  * No system call.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::libc::assert;
+ * import std::posix::in;
+ * import std::posix::socket;
+ *
+ * int room = in::inet6_option_space(4);    // an option of 4 bytes, its type and length bytes included
+ * assert((size_t)room >= sizeof(struct cmsghdr) + 4);
+ * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
@@ -828,6 +1220,25 @@ export c "netinet/in.h";
  * Cost:
  * No system call: one copy of the address.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::in;
+ * import std::posix::inet;
+ * import std::posix::socket;
+ *
+ * struct in6_addr hop = {};
+ * int read = inet::inet_pton(AF_INET6, "2001:db8::1", &hop);
+ * unsigned char header[64] = {};
+ * void *route = in::inet6_rth_init(header, sizeof(header), IPV6_RTHDR_TYPE_0, 1);
+ * assert(read == 1 && route != nullptr);
+ *
+ * int added = in::inet6_rth_add(route, &hop);
+ * assert(added == 0);
+ * added = in::inet6_rth_add(route, &hop);
+ * assert(added == -1);    // the header was begun for one address
+ * ```
+ *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
  *
@@ -848,6 +1259,26 @@ export c "netinet/in.h";
  *
  * Cost:
  * No system call.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::in;
+ * import std::posix::inet;
+ * import std::posix::socket;
+ *
+ * struct in6_addr hop = {};
+ * int read = inet::inet_pton(AF_INET6, "2001:db8::1", &hop);
+ * unsigned char header[64] = {};
+ * void *route = in::inet6_rth_init(header, sizeof(header), IPV6_RTHDR_TYPE_0, 1);
+ * int added = in::inet6_rth_add(route, &hop);
+ * assert(read == 1 && added == 0);
+ *
+ * for (int i = 0; i < in::inet6_rth_segments(route); i++) {
+ *     struct in6_addr *address = in::inet6_rth_getaddr(route, i);
+ *     assert(address != nullptr && IN6_ARE_ADDR_EQUAL(address, &hop));
+ * }
+ * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
@@ -872,6 +1303,19 @@ export c "netinet/in.h";
  * Cost:
  * No system call.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::in;
+ *
+ * unsigned char header[64] = {};
+ * void *route = in::inet6_rth_init(header, sizeof(header), IPV6_RTHDR_TYPE_0, 3);
+ * assert(route == header);    // empty, with room for 3 addresses
+ *
+ * route = in::inet6_rth_init(header, sizeof(header), IPV6_RTHDR_TYPE_0, 4);
+ * assert(route == nullptr);    // 4 addresses take 8 + 4 * 16 bytes, more than the buffer
+ * ```
+ *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
  *
@@ -894,6 +1338,26 @@ export c "netinet/in.h";
  * Cost:
  * No system call: one pass over the addresses.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::in;
+ * import std::posix::inet;
+ * import std::posix::socket;
+ *
+ * struct in6_addr near = {};
+ * struct in6_addr far = {};
+ * int read = inet::inet_pton(AF_INET6, "2001:db8::1", &near) + inet::inet_pton(AF_INET6, "2001:db8::2", &far);
+ * unsigned char header[64] = {};
+ * void *route = in::inet6_rth_init(header, sizeof(header), IPV6_RTHDR_TYPE_0, 2);
+ * int added = in::inet6_rth_add(route, &near) + in::inet6_rth_add(route, &far);
+ * assert(read == 2 && added == 0);
+ *
+ * int reversed = in::inet6_rth_reverse(route, route);    // in place: the way back, for the reply
+ * struct in6_addr *first = in::inet6_rth_getaddr(route, 0);
+ * assert(reversed == 0 && IN6_ARE_ADDR_EQUAL(first, &far));
+ * ```
+ *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
  *
@@ -913,6 +1377,26 @@ export c "netinet/in.h";
  *
  * Cost:
  * No system call.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::in;
+ * import std::posix::inet;
+ * import std::posix::socket;
+ *
+ * struct in6_addr near = {};
+ * struct in6_addr far = {};
+ * int read = inet::inet_pton(AF_INET6, "2001:db8::1", &near) + inet::inet_pton(AF_INET6, "2001:db8::2", &far);
+ * unsigned char header[64] = {};
+ * void *route = in::inet6_rth_init(header, sizeof(header), IPV6_RTHDR_TYPE_0, 2);
+ * int added = in::inet6_rth_add(route, &near) + in::inet6_rth_add(route, &far);
+ * assert(read == 2 && added == 0);
+ *
+ * int count = in::inet6_rth_segments(route);
+ * struct in6_addr *last = in::inet6_rth_getaddr(route, count - 1);
+ * assert(count == 2 && IN6_ARE_ADDR_EQUAL(last, &far));
+ * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
@@ -934,6 +1418,22 @@ export c "netinet/in.h";
  *
  * Cost:
  * No system call.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::stdlib;
+ * import std::posix::in;
+ *
+ * socklen_t size = in::inet6_rth_space(IPV6_RTHDR_TYPE_0, 2);
+ * assert(size == 8 + 2 * 16);    // the header, then 16 bytes for each address
+ *
+ * void *header = stdlib::calloc(1, size);
+ * assert(header != nullptr);
+ * void *route = in::inet6_rth_init(header, size, IPV6_RTHDR_TYPE_0, 2);
+ * assert(route == header);
+ * stdlib::free(header);
+ * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
@@ -961,6 +1461,28 @@ export c "netinet/in.h";
  * One system call, `setsockopt` with `IP_MSFILTER`; the request is built on the stack, or in an allocation when the
  * list is long.
  *
+ * Example (not run):
+ * ```cove
+ * import std::libc::io;
+ * import std::posix::in;
+ * import std::posix::inet;
+ * import std::posix::socket;
+ * import std::posix::unistd;
+ *
+ * int fd = socket::socket(AF_INET, SOCK_DGRAM, 0);
+ * struct ip_mreq join = { .imr_multiaddr.s_addr = inet::inet_addr("239.1.2.3") };
+ * join.imr_interface.s_addr = inet::inet_addr("192.0.2.10");    // this machine's address on the network
+ * socket::setsockopt(fd, IPPROTO_IP, IP_ADD_MEMBERSHIP, &join, sizeof(join));
+ *
+ * struct in_addr noisy[] = { { .s_addr = inet::inet_addr("192.0.2.66") } };
+ * int set = in::setipv4sourcefilter(fd, join.imr_interface, join.imr_multiaddr, MCAST_EXCLUDE, 1, noisy);
+ * if (set == -1) {
+ *     io::perror("setipv4sourcefilter");    // else the group's datagrams come from everyone but 192.0.2.66
+ * }
+ *
+ * unistd::close(fd);
+ * ```
+ *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
  *
@@ -987,6 +1509,32 @@ export c "netinet/in.h";
  * Cost:
  * One system call, `setsockopt` with `MCAST_MSFILTER`; the request is built on the stack, or in an allocation when the
  * list is long.
+ *
+ * Example (not run):
+ * ```cove
+ * import c "net/if.h";
+ * import std::libc::io;
+ * import std::posix::in;
+ * import std::posix::inet;
+ * import std::posix::socket;
+ * import std::posix::unistd;
+ *
+ * int fd = socket::socket(AF_INET6, SOCK_DGRAM, 0);
+ * struct sockaddr_in6 group = { .sin6_family = AF_INET6 };
+ * inet::inet_pton(AF_INET6, "ff15::1234", &group.sin6_addr);
+ * struct ipv6_mreq join = { .ipv6mr_multiaddr = group.sin6_addr, .ipv6mr_interface = if_nametoindex("eth0") };
+ * socket::setsockopt(fd, IPPROTO_IPV6, IPV6_JOIN_GROUP, &join, sizeof(join));
+ *
+ * struct sockaddr_storage studio = { .ss_family = AF_INET6 };
+ * inet::inet_pton(AF_INET6, "2001:db8::5", &((struct sockaddr_in6 *)&studio).sin6_addr);
+ * int set = in::setsourcefilter(fd, join.ipv6mr_interface, (struct sockaddr *)&group, sizeof(group), MCAST_INCLUDE, 1,
+ *     &studio);
+ * if (set == -1) {
+ *     io::perror("setsourcefilter");    // else only what 2001:db8::5 sends to the group arrives
+ * }
+ *
+ * unistd::close(fd);
+ * ```
  *
  * Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
  * what another C library declares.
@@ -1043,6 +1591,22 @@ export c "netinet/in.h";
  *
  * Cost:
  * No call: a few operations, which the C compiler inlines.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::in;
+ * import std::posix::inet;
+ * import std::posix::socket;
+ *
+ * struct in6_addr peer = {};
+ * int read = inet::inet_pton(AF_INET6, "::ffff:192.0.2.1", &peer);
+ * assert(read == 1 && IN6_IS_ADDR_V4MAPPED(&peer));    // an IPv4 client of a server for both families
+ * assert(!IN6_IS_ADDR_LOOPBACK(&peer) && !IN6_IS_ADDR_UNSPECIFIED(&peer));
+ *
+ * read = inet::inet_pton(AF_INET6, "ff02::1", &peer);    // every host on the link
+ * assert(read == 1 && IN6_IS_ADDR_MULTICAST(&peer) && IN6_IS_ADDR_MC_LINKLOCAL(&peer));
+ * ```
  *
  * See: POSIX `<netinet/in.h>`.
  */
@@ -1164,6 +1728,22 @@ export c "netinet/in.h";
  * Cost:
  * No call: a multiplication and an addition, which the C compiler folds when `numsrc` is a constant.
  *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::libc::assert;
+ * import std::libc::stdlib;
+ * import std::posix::in;
+ *
+ * size_t sources = 20;
+ * struct group_filter *filter = stdlib::calloc(1, GROUP_FILTER_SIZE(sources));    // ends in an array of sources
+ * assert(filter != nullptr);
+ * filter.gf_numsrc = (uint32_t)sources;
+ *
+ * assert(IP_MSFILTER_SIZE(sources) < GROUP_FILTER_SIZE(sources));    // struct ip_msfilter holds IPv4 addresses only
+ * stdlib::free(filter);
+ * ```
+ *
  * See: glibc's `netinet/in.h`.
  */
 [[doc(GROUP_FILTER_SIZE, IP_MSFILTER_SIZE)]];
@@ -1180,6 +1760,22 @@ export c "netinet/in.h";
  *
  * Cost:
  * No call: four comparisons of 32-bit words, which the C compiler inlines.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::in;
+ * import std::posix::inet;
+ * import std::posix::socket;
+ *
+ * struct in6_addr allowed = {};
+ * struct in6_addr peer = {};
+ * int read = inet::inet_pton(AF_INET6, "2001:db8::1", &allowed);
+ * read += inet::inet_pton(AF_INET6, "2001:0db8:0:0::0001", &peer);
+ *
+ * assert(read == 2);
+ * assert(IN6_ARE_ADDR_EQUAL(&allowed, &peer));    // one address, though the texts differ
+ * ```
  *
  * See: glibc's `netinet/in.h`.
  */
@@ -1211,6 +1807,19 @@ export c "netinet/in.h";
  *
  * Cost:
  * No call: a mask and a comparison, which the C compiler inlines.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::posix::in;
+ * import std::posix::inet;
+ *
+ * uint32_t group = in::ntohl(inet::inet_addr("239.1.2.3"));    // the tests take host byte order
+ * assert(IN_MULTICAST(group));                                 // a group of receivers, not one host
+ *
+ * uint32_t host = in::ntohl(inet::inet_addr("10.1.2.3"));
+ * assert(IN_CLASSA(host) && !IN_CLASSB(host) && !IN_MULTICAST(host));
+ * ```
  *
  * See: glibc's `netinet/in.h`.
  */
