@@ -563,6 +563,128 @@ std::vector<Edit> missing_cases(const Program &program, const Module &module, co
     return text.empty() ? std::vector<Edit>{} : writer.edits;
 }
 
+/** Write a `rewrite` line of `module`, offered from byte `begin` to `end`. */
+void write_rewrite(const Module &module, uint32_t begin, uint32_t end, const std::string &title,
+                   const std::vector<Edit> &edits, std::ostream &out) {
+    out << "rewrite\t" << module.file->path << '\t' << begin << '\t' << end << '\t'
+        << escaped_field(fix_fields(title, edits)) << '\n';
+}
+
+/**
+ * The labels of `Returns:` for `type`, a function's returned_text: each type of a list (spec 6.2), none for `void`.
+ * Nothing where the type goes on after the parameters, as a pointer to a function or an array does.
+ */
+std::optional<std::vector<std::string>> return_labels(const std::string &type) {
+    if (std::ranges::count(type, '(') != std::ranges::count(type, ')')) {
+        return std::nullopt;
+    }
+
+    if (!type.starts_with('(')) {
+        return type == "void" ? std::vector<std::string>{} : std::vector{type};
+    }
+
+    std::vector<std::string> labels{""};
+    int depth = 0;
+
+    for (char c : type.substr(1, type.size() - 2)) {
+        depth += c == '(' || c == '[' || c == '<' ? 1 : c == ')' || c == ']' || c == '>' ? -1 : 0;
+
+        if (depth == 0 && c == ',') {
+            labels.emplace_back();
+        } else if (c != ' ' || !labels.back().empty()) {
+            labels.back() += c;
+        }
+    }
+
+    return labels;
+}
+
+/** The labels of `Parameters:` for a function of type `type`, `self` left out; nothing if a parameter has no name. */
+std::optional<std::vector<std::string>> parameter_labels(const Type &type) {
+    std::vector<std::string> labels;
+
+    for (const Param &param : type.params) {
+        if (param.name.name.empty()) {
+            return std::nullopt;
+        }
+
+        if (param.name.name != "self") {
+            labels.push_back(param.name.name);
+        }
+    }
+
+    if (type.variadic) {
+        labels.push_back("..." + type.va_param.name.name);
+    }
+
+    return labels;
+}
+
+/** Whether a function's type is in `type`, a declarator's, under its pointers and arrays. */
+bool holds_function(const Type *type) {
+    return is_derived(type->kind) && (type->kind == TypeKind::Function || holds_function(type->base));
+}
+
+/** The doc comment of `decl`, or of a type for null, without its texts, each line after `indent`; "" for no layout. */
+std::string doc_comment_layout(const Module &module, const Decl *decl, const std::string &indent) {
+    std::string text = indent + "/**\n" + indent + " *\n";
+
+    if (decl != nullptr && holds_function(decl->type)) {
+        auto names = parameter_labels(*decl->type);
+        bool function = decl->is_function() && (decl->group->storage & STORAGE_TYPEDEF) == 0;
+        auto types = function ? return_labels(returned_text(*module.file, *decl)) : std::nullopt;
+
+        if (!names || !types) {
+            return {};
+        }
+
+        for (const auto &[label, items] : {std::pair(" * Parameters:", *names), std::pair(" * Returns:", *types)}) {
+            if (!items.empty()) {
+                text += indent + " *\n" + indent + label + "\n";
+            }
+
+            for (const std::string &item : items) {
+                text += indent + " * - `" + item + "`:\n";
+            }
+        }
+    }
+
+    return text + indent + " */\n";
+}
+
+/** Write the `rewrite` line that adds a doc comment without its texts to `group`, at its name, unless it has one. */
+void write_doc_rewrite(const Module &module, const DeclGroup &group, std::ostream &out) {
+    const Decl *decl = group.decls.empty() ? nullptr : group.decls.front();
+    const TagDecl *tag = group.defined_tag();
+    const Ident *name = decl != nullptr                        ? &decl->name
+                        : group.trait != nullptr               ? &group.trait->name
+                        : tag != nullptr && tag->has_name()    ? &tag->name.segments.back()
+                                                               : nullptr;
+
+    // A test's name says what it tests.
+    if (name == nullptr || find_attribute(group.attrs, "test") || find_attribute(group.attrs, "bench")) {
+        return;
+    }
+
+    const Loc &signature_end = decl != nullptr          ? decl->signature_end
+                               : group.trait != nullptr ? group.trait->signature_end
+                                                        : tag->signature_end;
+    uint32_t start = module.file->line_starts[group.loc.line - 1];
+    std::string indent = module.file->text.substr(start, group.loc.offset - start);
+
+    if (indent.find_first_not_of(" \t") != std::string::npos ||
+        doc_comment(module.comments, group.loc.line, signature_end.line).line != 0) {
+        return;
+    }
+
+    std::string text = doc_comment_layout(module, decl, indent);
+
+    if (!text.empty()) {
+        write_rewrite(module, name->loc.offset, end_of(*name), "Add a doc comment",
+                      {{.at = loc_at(*module.file, start), .text = text}}, out);
+    }
+}
+
 } // namespace
 
 bool is_misspelling(std::string_view written, std::string_view meant) {
@@ -905,6 +1027,22 @@ void offer_impl(const Program &program, const Module &module, const Loc &loc, co
 }
 
 void write_rewrites(const Program &program, const Module &module, std::ostream &out) {
+    if (!module.in_source_root) {
+        return;
+    }
+
+    for (const DeclGroup *item : module.ast.items) {
+        write_doc_rewrite(module, *item, out);
+        // A trait impl's function has the trait's doc comment.
+        bool inherent = item->impl != nullptr && !item->impl->is_trait_impl();
+
+        for (const DeclGroup *function : inherent                 ? item->impl->items
+                                         : item->trait != nullptr ? item->trait->items
+                                                                  : std::vector<DeclGroup *>{}) {
+            write_doc_rewrite(module, *function, out);
+        }
+    }
+
     // The names a function may declare, any of which hides the file scope's.
     std::set<std::string_view> locals;
 
@@ -917,12 +1055,11 @@ void write_rewrites(const Program &program, const Module &module, std::ostream &
     }
 
     for (const Stmt &stmt : module.ast.all<Stmt>()) {
-        bool own = module.in_source_root && stmt.kind == StmtKind::Switch;
-        std::vector<Edit> edits = own ? missing_cases(program, module, stmt, locals) : std::vector<Edit>{};
+        bool over = stmt.kind == StmtKind::Switch;
+        std::vector<Edit> edits = over ? missing_cases(program, module, stmt, locals) : std::vector<Edit>{};
 
         if (!edits.empty()) {
-            out << "rewrite\t" << module.file->path << '\t' << stmt.loc.offset << '\t' << stmt.body->loc.offset << '\t'
-                << escaped_field(fix_fields("Add the missing cases", edits)) << '\n';
+            write_rewrite(module, stmt.loc.offset, stmt.body->loc.offset, "Add the missing cases", edits, out);
         }
     }
 }

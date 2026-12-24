@@ -299,7 +299,9 @@ After them, a `skip` line, four fields, names each run of lines an `#if` makes t
 skip|source/main.cove|4|5
 ```
 
-A `rewrite` line, five fields, gives edits that an editor may offer where no diagnostic stands: `rewrite`, the file, the offsets in bytes where the place that offers them begins and ends, and the title and edits. The last field is written as a `fix` line's fields after `fix` are ([Fixes](#fixes)), and its backslashes and tabs are then escaped once more, so that it stays one field. Only files of the source root have such lines. There is one for each `switch` over a Cove enum that lacks a case for a value and has no `default`, placed from its `switch` to before its `{` ([Adding missing cases](../editors/refactoring.md#adding-missing-cases)). For a `main.cove` that begins like this:
+A `rewrite` line, five fields, gives edits that an editor may offer where no diagnostic stands: `rewrite`, the file, the offsets in bytes where the place that offers them begins and ends, and the title and edits. The last field is written as a `fix` line's fields after `fix` are ([Fixes](#fixes)), and its backslashes and tabs are then escaped once more, so that it stays one field. Only files of the source root have such lines, of two kinds.
+
+There is one for each `switch` over a Cove enum that lacks a case for a value and has no `default`, placed from its `switch` to before its `{` ([Adding missing cases](../editors/refactoring.md#adding-missing-cases)). For a `main.cove` that begins like this:
 
 ```cove
 enum Color { RED, BLUE }
@@ -313,6 +315,12 @@ int f(Color c) {
 
 ```text
 rewrite|source/main.cove|47|58|Add the missing cases\t92\t92\t    case BLUE:\\n        break;\\n
+```
+
+There is also one for each declaration of a module or a trait, and each function of an inherent impl, that has no doc comment and can take one above it ([Adding a doc comment](../editors/refactoring.md#adding-a-doc-comment)). It is placed on the declaration's name, and its edit inserts the comment's layout. In the file above, `f` has this one:
+
+```text
+rewrite|source/main.cove|30|31|Add a doc comment\t26\t26\t/**\\n *\\n *\\n * Parameters:\\n * - `c`:\\n *\\n * Returns:\\n * - `int`:\\n */\\n
 ```
 
 Each module also has lines for what `m::name` reaches when `m` names it ([spec 2.5](../spec/2-modules.md#25-qualified-names)): its declarations, what it passes on with its export lines, and the C names and macros it passes on. An `export` line holds eight fields: `export`, the module's file, the name, its kind (or `none`), where it is declared (for a C name, in its header), and `1` for a static declaration, which only a test file reaches, else `0`. A module that passes on another whole, with no list, writes a `passes` line (`passes`, its file, the other's file) right after its names and block lines, and export lines only for the names it resolves differently, with `none` for one it does not reach; its names are its export lines, then those of each module its passes lines name, in their order, the first of a name winning, without `none` names:

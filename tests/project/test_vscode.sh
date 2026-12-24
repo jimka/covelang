@@ -87,6 +87,7 @@ const shown = new Map(); // the diagnostics shown, by file
 const spawned = []; // the arguments of each check started
 const written = []; // what each check started was given on stdin
 let rewriter;
+let qualifier = null; // the code action provider qualify.js registers
 const vscode = {
     DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2, Hint: 3 },
     DiagnosticTag: { Unnecessary: 1 },
@@ -169,6 +170,8 @@ const vscode = {
         registerCodeActionsProvider: (selector, provider, meta) => {
             if (provider.provideCodeActions.name === 'rewritesFor') {
                 rewriter = provider;
+            } else if (provider.provideCodeActions.name === 'qualifyActions') {
+                qualifier = provider;
             } else if (meta.providedCodeActionKinds.includes('refactor.rewrite')) {
                 refactorer = provider;
             } else if (meta.providedCodeActionKinds[0].value === 'refactor.extract') {
@@ -2702,7 +2705,8 @@ fs.writeFileSync(`${uimp}/cove.project`, '[project]\nname = "uimp"\n');
 for (const [name, text] of [['shapes', 'struct Box {\n    int w;\n}\n'], ['ext', 'int ext_value(void) {\n    return 0;\n}\n'],
     ['util', 'int one(void) {\n    return 1;\n}\n\nint two(void) {\n    return 2;\n}\n\nint three(void) {\n    return 3;\n}\n'],
     ['text', 'int text_size(void) {\n    return 0;\n}\n'], ['geo', 'struct Point {\n    int x;\n}\n\nstruct Size {\n    int w;\n}\n'],
-    ['geometrie', 'struct Flaeche {\n    int a;\n}\n\nstruct Punkt {\n    int x;\n}\n'], ['a', ''], ['b', '']]) {
+    ['geometrie', 'struct Flaeche {\n    int a;\n}\n\nstruct Punkt {\n    int x;\n}\n'], ['a', ''], ['b', ''],
+    ['wide', [...Array(9).keys()].map(n => `int long_name_${n}(void) {\n    return ${n};\n}\n`).join('\n')]]) {
     fs.writeFileSync(`${uimp}/source/${name}.cove`, text);
 }
 fs.writeFileSync(`${uimp}/source/calc.h`, 'int calc(int x);\n');
@@ -2732,6 +2736,9 @@ for (const [before, names, after] of [
     ['import geo {\n    Size, // the size\n    Point\n};', ['Size'], 'import geo {\n    Point\n};'],
     ['import geo { /* kept */ Point, Size };', ['Size'], 'import geo { /* kept */ Point };'],
     ['import geometrie { Flaeche as F, Punkt };', ['Flaeche'], 'import geometrie { Punkt };'],
+    // The list goes past column 99, so the index's lines, sorted as text, are not in the order of the entries.
+    [`import wide { ${[...Array(9).keys()].map(n => `long_name_${n}`).join(', ')} };`, ['long_name_8'],
+        `import wide { ${[...Array(8).keys()].map(n => `long_name_${n}`).join(', ')} };`],
 ]) {
     const text = `${before}\n\nint main() {\n    return 0;\n}\n`;
     const [statement] = statementsOf(before);
@@ -4075,6 +4082,149 @@ static List<int> helper(char (*buf)[4]) {
     const runs = spawned.length;
     assert.deepStrictEqual([(await offer('    print')).list, spawned.length], [undefined, runs]);
     vscode.workspace.isTrusted = true;
+}).then(async () => {
+    // Writing a name with or without its module (qualify.js), with real checks: `¦` marks each cursor, the action there
+    // gives the title, and the command the text or the refusal. In VS Code itself, by hand: the light bulb and Ctrl+. on
+    // `io::printf` offer "Write 'io::printf' as 'printf'", which lists it and drops each `io::`, and one Ctrl+Z undoes
+    // both.
+    const { registerQualify } = require(`${process.env.EXT}/qualify.js`);
+    const dir = `${process.cwd()}/qualify`;
+    const file = `${dir}/source/main.cove`;
+    const other = `${dir}/source/main_test.cove`;
+    fs.mkdirSync(`${dir}/source`, { recursive: true });
+    fs.writeFileSync(`${dir}/cove.project`, '[project]\nname = "qualify"\n');
+    fs.writeFileSync(`${dir}/source/geo.cove`, ['struct Point {\n    int x;\n}', 'struct Side {\n    int w;\n}',
+        'struct Box<T> {\n    T v;\n}', 'impl Point {\n    static Point make(int x) {\n        return (Point){ .x = x };\n    }\n}',
+        'int size() {\n    return 1;\n}', 'int remove(int n) {\n    return n;\n}', 'int count = 2;\n'].join('\n\n'));
+    fs.writeFileSync(`${dir}/source/other.cove`, 'int size() {\n    return 2;\n}\n');
+    fs.writeFileSync(`${dir}/source/mid.cove`, 'import geo;\nexport geo;\n');
+    fs.writeFileSync(file, 'int main() {\n    return 0;\n}\n'); // the rows' texts are unsaved
+    const store = require(`${process.env.EXT}/index.js`).registerIndex({ subscriptions: [] });
+    const { checkNow } = registerCheckOnSave({ subscriptions: [] }, store);
+    registerQualify({ subscriptions: [] }, store, checkNow);
+    const open = (name, text) => {
+        const document = { languageId: 'cove', isDirty: true, uri: { scheme: 'file', fsPath: name }, getText: () => text };
+        vscode.workspace.textDocuments = [document];
+        vscode.window.activeTextEditor = { document };
+        return document;
+    };
+    const placesOf = marked => marked.split('¦').slice(0, -1).reduce(({ before, places }, part) => ({
+        before: before + part, places: [...places, { line: (before + part).split('\n').length - 1,
+            character: (before + part).split('\n').at(-1).length }] }), { before: '', places: [] }).places;
+    const titleAt = (document, at) => qualifier.provideCodeActions(document, new vscode.Range(at, at)).map(a => a.title);
+    // The text after the command at `at`, or its refusal.
+    const run = async (text, at) => {
+        const [edits, said] = [appliedEdits.length, errors.length];
+        await commands['cove.requalify'](at);
+        const [edit] = appliedEdits.slice(edits);
+        const starts = text.split('\n').map((_, n, lines) => lines.slice(0, n).reduce((sum, l) => sum + l.length + 1, 0));
+        assert.strictEqual(appliedEdits.length - edits + errors.length - said, 1);
+        return !edit ? errors.at(-1) : edit.replaced.map(e => [starts[e.at[0]] + e.at[1], starts[e.at[2]] + e.at[3], e.text])
+            .sort((a, b) => b[0] - a[0]).reduce((t, [from, to, put]) => t.slice(0, from) + put + t.slice(to), text);
+    };
+    const body = (...lines) => `int main() {\n${lines.map(line => `    ${line}\n`).join('')}    return 0;\n}\n`;
+    const bare = "Write 'geo::size' as 'size'";
+    const qualified = "Write 'size' as 'geo::size'";
+    const clash = line => `main.cove:${line}: 'size' would name another declaration.`;
+    const unread = line => `main.cove:${line}: a preprocessor line or one that an #if skips, which cove does not read, ` +
+        "holds 'size'.";
+    const points = (list, a, b) => `import geo { ${list} };\n\nstruct Ends {\n    compose ${a} from;\n    ${b} to;\n}\n\n` +
+        `impl ${a} {\n    int twice() const {\n        return 2 * self.x;\n    }\n}\n\n` +
+        `struct ${a} *held;\n\nint uses(geo::Box<${a}> *box) {\n    ${a} p = ${a}::make((int)sizeof(${a}));\n\n` +
+        `    return ((${a} *)&p)->x + box.v.x;\n}\n\n`;
+    const rows = [
+        [bare, `import geo;\n\n${body('int a = "é😀"[0] + ¦geo::¦size() + geo::si¦ze();')}`,
+            `import geo { size };\n\n${body('int a = "é😀"[0] + size() + size();')}`],
+        ["Write 'g::size' as 'size'", `import geo as g;\n\n${body('g::size¦();')}`,
+            `import geo as g { size };\n\n${body('size();')}`],
+        ["Write 'geo::Point' as 'Point'", points('Side', '¦geo::¦Point', 'geo::Point') + body(),
+            points('Side, Point', 'Point', 'Point') + body()],
+        ["Write 'Point' as 'geo::Point'", points('Side, Point', '¦Point', 'Point') + body(),
+            points('Side', 'geo::Point', 'geo::Point') + body()],
+        ["Write 'geo::size' as 'gs'", `import geo { size as gs };\n\n${body('geo::¦size();')}`,
+            `import geo { size as gs };\n\n${body('gs();')}`],
+        ["Write 'gs' as 'geo::size'", `import geo {size as gs};\n\n${body('¦gs();')}`,
+            `import geo;\n\n${body('geo::size();')}`],
+        [qualified, `import geo {count,size};\n\n${body('¦size();')}`, `import geo {count};\n\n${body('geo::size();')}`],
+        // A `::` with a line break or a comment beside it stays as written, and its name offers no action.
+        [qualified, `import geo { size };\n\n${body('¦size();', 'geo::', 'size();', 'geo /* a */ ::size();')}`,
+            `import geo;\n\n${body('geo::size();', 'geo::', 'size();', 'geo /* a */ ::size();')}`],
+        [undefined, `import geo { size };\n\n${body('¦geo::', '¦size();', 'geo /* a */ ::¦size();')}`],
+        [bare, `import geo { * };\n\n${body('geo::¦size();')}`, `import geo { * };\n\n${body('size();')}`],
+        [qualified, `import geo {\n    count,\n    size,\n    Side,\n};\n\nint got = 1;\n\n${body('got = ¦size();')}`,
+            `import geo {\n    count,\n    Side,\n};\n\nint got = 1;\n\n${body('got = geo::size();')}`],
+        [qualified, `import geo { size };\nexport { size };\n\n${body('¦size();')}`,
+            `import geo;\nexport { geo::size };\n\n${body('geo::size();')}`],
+        [bare, `import geo;\nexport { geo::size };\n\n${body('geo::¦size();')}`,
+            `import geo { size };\nexport { geo::size };\n\n${body('size();')}`],
+        [bare, `import geo;\nimport mid;\n\n${body('mid::size();', 'geo::¦size();')}`,
+            `import geo { size };\nimport mid;\n\n${body('mid::size();', 'size();')}`],
+        [bare, `import geo;\n\n${body('const char *s = "geo::size"; // geo::size', 'geo::¦size();', 'geo /* a */ ::size();',
+            '(void)s;')}`, `import geo { size };\n\n${body('const char *s = "geo::size"; // geo::size', 'size();',
+            'geo /* a */ ::size();', '(void)s;')}`],
+        [bare, `import geo;\n\n${body('geo::¦size();', '#ifdef NOPE', 'geo::size();', '#endif')}`,
+            `import geo { size };\n\n${body('size();', '#ifdef NOPE', 'geo::size();', '#endif')}`],
+        [bare, `import geo;\n\n${body('geo::¦size();', '#ifdef NOPE', 'int size = 1;', '#endif')}`, unread(6)],
+        [qualified, `import geo { size };\n\n${body('¦size();', '#ifdef NOPE', 'size();', '#endif')}`, unread(6)],
+        // What a name would mean elsewhere in the file.
+        [bare, `import geo;\n\n${body('int size = 1;', 'int a = geo::¦size() + size;')}`, clash(5)],
+        [bare, `import geo;\n\n${body('int size = ¦geo::size();')}`, clash(4)],
+        ["Write 'geo::remove' as 'remove'", `import geo;\nimport std::libc::io;\n\n${body('(void)remove("x");',
+            'geo::¦remove(1);')}`, "main.cove:5: 'remove' would name another declaration."],
+        [bare, `import geo;\nimport other { * };\n\n${body('size();', 'geo::¦size();')}`, clash(5)],
+        [bare, `import geo;\n\nint size() {\n    return 3;\n}\n\n${body('geo::¦size();')}`,
+            /^In the changed text, source\/main\.cove:\d+: imported name 'size' clashes with /],
+        [bare, `import geo;\n\nint f(int size) {\n    return size;\n}\n\n${body('geo::¦size();')}`,
+            `import geo { size };\n\nint f(int size) {\n    return size;\n}\n\n${body('size();')}`],
+        // No action: a C name of the list that the file hides, a local, a keyword, a name of the import statement, an
+        // unlisted name and a function of the type.
+        [undefined, `import std::libc::io { remove };\n\nint remove(int x) {\n    return x;\n}\n\n${body('re¦move(8);')}`],
+        [undefined, `import g¦eo { si¦ze, Point };\n\n${body('int a = size();', 're¦turn ¦a;', 'Point::ma¦ke(1);')}`],
+        [undefined, `import geo { * };\n\n${body('¦size();')}`]];
+
+    for (const [title, marked, expected] of rows) {
+        const text = marked.replaceAll('¦', '');
+        const document = open(file, text);
+        await checkNow(checkTarget(file));
+        assert.ok(store.isCurrent(checkTarget(file), file), marked);
+
+        for (const at of placesOf(marked)) {
+            assert.deepStrictEqual(titleAt(document, at), title ? [title] : [], marked);
+            const result = title && await run(text, at);
+            assert.ok(!title || (expected.test ? expected.test(result) : expected === result), `${marked}\n${result}`);
+        }
+    }
+
+    // Text typed since the last check is checked first, and text typed while cove checks the change refuses it.
+    const plain = `import geo;\n\n${body('geo::size();')}`;
+    open(file, plain);
+    await checkNow(checkTarget(file));
+    open(file, `// typed\n${plain}`);
+    assert.strictEqual(await run(`// typed\n${plain}`, { line: 4, character: 10 }),
+        `// typed\nimport geo { size };\n\n${body('size();')}`);
+    const count = spawned.length;
+    vscode.workspace.textDocuments[0].getText = () => `// typed\n${spawned.length > count ? '\n' : ''}${plain}`;
+    assert.strictEqual(await run('', { line: 4, character: 10 }),
+        'The index does not match the text yet: fix the syntax errors, or try again.');
+    assert.strictEqual(spawned.length, count + 1);
+
+    // A clash in a file that only the test build reads, and a cove that cannot check the changed text.
+    fs.writeFileSync(file, body());
+    const tested = `import geo;\nimport std::test;\n\n[[test]] void sizes() {\n    int size = 1;\n` +
+        '    test::check(geo::size() == size);\n}\n';
+    fs.writeFileSync(other, tested);
+    open(other, tested);
+    assert.strictEqual(await run(tested, { line: 5, character: 21 }),
+        "main_test.cove:6: 'size' would name another declaration.");
+    covePath = `${process.cwd()}/old-cove`;
+    assert.strictEqual(await run(tested, { line: 5, character: 21 }), 'cove is older than this extension');
+    covePath = process.env.COVE;
+    const free = tested.replace('int size = 1;', 'int one = 1;').replace('== size', '== one');
+    fs.writeFileSync(file, 'import nowhere;\n'); // the program, which has had no index
+    require(`${process.env.EXT}/index.js`).indexes.clear();
+    open(other, free);
+    assert.match(await run(free, { line: 5, character: 21 }), /^In the changed text, source\/main\.cove:1: .*nowhere/);
+    vscode.workspace.textDocuments = [];
 }).catch(error => {
     console.error(error);
     process.exit(1);

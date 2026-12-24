@@ -666,7 +666,8 @@ function parseIndex(cwd, text, texts = new Map()) {
     values.forEach(list => list.sort((a, b) => a.line - b.line || a.character - b.character));
     lists.forEach((list, key) => (list.items = (items.get(key) ?? []).sort((a, b) => a.number - b.number)));
     statements.forEach(list => list.sort((a, b) => a.start.line - b.start.line || a.start.character - b.start.character)
-        .forEach(statement => (statement.entries = entries.get(statement.key) ?? [])));
+        .forEach(statement => (statement.entries = (entries.get(statement.key) ?? []).sort((a, b) =>
+            a.start.line - b.start.line || a.start.character - b.start.character))));
 
     // A body's impl, which tells two impls' functions of one name apart: the container of the `top` record at its name.
     for (const body of [...partial.values()].flat()) {

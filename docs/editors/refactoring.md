@@ -314,3 +314,61 @@ The action is not offered when no case is missing or the `switch` has a `default
 - a local variable or parameter of the file has the name of a missing enumerator;
 - an `#if` inside the `switch` makes the build skip lines, which may hold a case for another build;
 - the `switch` has a `defer` directly in its body, which no later case may jump past ([spec 7.12](../spec/7-12-deferred-statements.md)).
+
+## Adding a doc comment
+
+With the cursor on the name of a declaration that has no doc comment, **Add a doc comment** in the light bulb or Ctrl+. writes the comment's layout above it. The texts are yours to write. On `find` here:
+
+```cove
+static (size_t, const char *) find(Str text, const char *format, ...args) {
+```
+
+it adds:
+
+```cove
+/**
+ *
+ *
+ * Parameters:
+ * - `text`:
+ * - `format`:
+ * - `...args`:
+ *
+ * Returns:
+ * - `size_t`:
+ * - `const char *`:
+ */
+```
+
+The first empty line is for the description. The layout is the one the [code conventions](../conventions.md#doc-comments) describe: a parameter by its name, a result by its type, and no section without items. `self` is never listed. There is no `Cost:`, which only a library's functions must have. A type, a trait, a variable or a constant gets the comment with one empty line.
+
+Any comment that hover shows for the declaration counts as its doc comment. The action is not offered on:
+
+- a function of a trait impl, whose doc comment is its trait's;
+- a `[[test]]` or `[[bench]]` function, whose name says what it tests;
+- a field or an enumerator, which take a `//` comment at the end of the line;
+- a function with an unnamed parameter;
+- a function whose result's type stands on both sides of its name, such as `int (*pick(int n))(int);`;
+- a typedef or variable of a function or function pointer type;
+- a declaration that does not start its line.
+
+## Writing a name with or without its module
+
+An imported name can be written `io::printf`, or `printf` when the import lists it ([spec 2.5](../spec/2-modules.md#25-qualified-names)). The light bulb and Ctrl+. on such a name switch its uses in the whole file:
+
+| Cursor on | Action | What changes |
+|---|---|---|
+| `io::printf` | **Write 'io::printf' as 'printf'** | the import of `io` lists `printf`, and each `io::printf` becomes `printf` |
+| `printf`, which an import lists | **Write 'printf' as 'io::printf'** | the import no longer lists `printf`, and each `printf` that means this one becomes `io::printf` |
+
+A list that gives the name already stays as it is. With `import geo { size as gs };`, `geo::size` becomes `gs`, and `gs` becomes `geo::size`. With `import geo { * };`, `geo::size` becomes `size`. Comments and strings do not change, nor does another module's name for the same declaration.
+
+Before it edits anything, the extension checks the changed text with `cove check --unsaved` in each build, as for renaming. It compares every name of the file with what it names now. If one would name something else, it changes nothing and shows the place:
+
+| Before | Why `geo::size` cannot become `size` |
+|---|---|
+| `int size = geo::size();` | `size` would name the variable |
+| `import other { * };` and a bare `size` of that module | the bare `size` would name `geo`'s |
+| the file's own function `size` | cove's error: a listed name clashes with a declaration of the file |
+
+Cove does not read preprocessor lines, nor the lines that an `#if` makes the build skip. When such a line holds the name without a module, the change is refused with that line, since the name there may mean something else. When `cove` cannot check the text, nothing changes either.

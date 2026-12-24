@@ -11,7 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const vscode = require('vscode');
 const { checkWith, parseDiagnostics } = require('./check');
-const { parseIndex } = require('./index');
+const { parseIndex, currentLines } = require('./index');
 
 /** The refusal while an index has not read the text as it is now. */
 const NOT_CURRENT = 'The index does not match the text yet: fix the syntax errors, or try again.';
@@ -243,5 +243,28 @@ function workspaceEdit(edits, confirm, label) {
     return edit;
 }
 
+/** A file's text, its text now by default, and the offset where each of its lines starts. */
+function textOf(file, text = currentLines(file).join('\n')) {
+    let at = 0;
+
+    return { text, starts: text.split('\n').map(line => (at += line.length + 1) - line.length - 1) };
+}
+
+/** The place of an offset as `{ line, character }`, from 0. */
+function placeAt(file, offset) {
+    const line = file.starts.findLastIndex(start => start <= offset);
+
+    return { line, character: offset - file.starts[line] };
+}
+
+/** Whether a record is in one of `statements`, import statements or export lines of its file; undefined for none. */
+function within(statements, record) {
+    const at = { line: record.line, character: record.start };
+    const before = (a, b) => a.line < b.line || (a.line === b.line && a.character <= b.character);
+
+    return (statements ?? []).some(statement => before(statement.start, at) && before(at, statement.end));
+}
+
 module.exports = { NOT_CURRENT, NOT_CHECKED, localRoot, isLocal, nameError, currentIndexes, unsearched,
-    reportUnsearched, proposedTexts, checkProposed, newErrors, workspaceEdit };
+    reportUnsearched, proposedTexts, checkProposed, newErrors, workspaceEdit,
+    textOf, placeAt, within };

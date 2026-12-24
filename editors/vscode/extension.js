@@ -16,6 +16,7 @@ const { registerUnusedImports } = require('./imports');
 const { registerIndex } = require('./index');
 const { registerModuleMoves } = require('./module');
 const { registerNavigation } = require('./navigation');
+const { registerQualify } = require('./qualify');
 const { registerRename } = require('./rename');
 const { registerChangeSignature } = require('./signature');
 const { registerSkipped } = require('./skipped');
@@ -35,6 +36,7 @@ function activate(context) {
     registerFixes(context);
     registerFormatting(context);
     registerChangeSignature(context, index, checkNow);
+    registerQualify(context, index, checkNow);
     registerModuleMoves(context, index, checkNow);
     registerUnusedImports(context, index);
     registerSkipped(context, index);

@@ -155,6 +155,14 @@ function removal(lines, statement, names) {
     return last < entries.length - 1 ? [...spans, { from: entries[last].end, to: entries.at(-1).end }] : spans;
 }
 
+/** The edit that lists `name` in a statement, after its last entry or in a list of its own, as cove's fixes do. */
+function insertion(statement, name) {
+    const last = statement.entries.at(-1);
+    const at = last ? last.end : statement.open ? after(statement.open) : statement.headEnd;
+
+    return { from: at, to: at, text: last ? `, ${name}` : statement.open ? ` ${name}` : ` { ${name} }` };
+}
+
 /**
  * The span of a whole import: its lines, when only blanks come before it on its first line and only blanks or a `//`
  * comment after its `;`; else the statement with the blanks after it.
@@ -235,4 +243,4 @@ function diagnosticOf(finding) {
     return diagnostic;
 }
 
-module.exports = { registerUnusedImports, findingsIn, removal };
+module.exports = { registerUnusedImports, findingsIn, removal, insertion };
