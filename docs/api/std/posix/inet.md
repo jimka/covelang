@@ -51,9 +51,26 @@ Returns:
 Cost:  
 No system call.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::in;
+import std::posix::inet;
+import std::posix::socket;
+
+struct sockaddr_in server = { .sin_family = AF_INET, .sin_port = in::htons(53) };
+server.sin_addr.s_addr = inet::inet_addr("192.0.2.53");    // ready for a socket address: network byte order
+assert(server.sin_addr.s_addr != INADDR_NONE);
+assert(server.sin_addr.s_addr == in::htonl(0xc000'0235));
+
+in_addr_t broadcast = inet::inet_addr("255.255.255.255");
+assert(broadcast == INADDR_NONE);    // a valid address that looks like a failure
+```
+
 See: POSIX `inet_addr`.
 
-[lib/std/posix/inet.cove:47](https://github.com/jimka/covelang/blob/main/lib/std/posix/inet.cove#L47)
+[lib/std/posix/inet.cove:63](https://github.com/jimka/covelang/blob/main/lib/std/posix/inet.cove#L63)
 
 ## <a id="inet_ntoa"></a>`inet_ntoa`
 
@@ -76,9 +93,27 @@ Returns:
 Cost:  
 No system call.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+import std::posix::in;
+import std::posix::inet;
+
+struct in_addr from = { .s_addr = in::htonl(0xc000'0201) };
+struct in_addr to = { .s_addr = in::htonl(0xc000'0202) };
+
+char line[64] = "";
+string::strcpy(line, inet::inet_ntoa(from));    // copied before the next call overwrites the buffer
+string::strcat(line, " > ");
+string::strcat(line, inet::inet_ntoa(to));
+assert(string::strcmp(line, "192.0.2.1 > 192.0.2.2") == 0);
+```
+
 See: POSIX `inet_ntoa`.
 
-[lib/std/posix/inet.cove:65](https://github.com/jimka/covelang/blob/main/lib/std/posix/inet.cove#L65)
+[lib/std/posix/inet.cove:98](https://github.com/jimka/covelang/blob/main/lib/std/posix/inet.cove#L98)
 
 ## <a id="inet_ntop"></a>`inet_ntop`
 
@@ -105,9 +140,26 @@ the text does not fit.
 Cost:  
 No system call.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+import std::posix::in;
+import std::posix::inet;
+import std::posix::socket;
+
+struct sockaddr_in6 peer = { .sin6_family = AF_INET6, .sin6_addr = in6addr_loopback };    // from accept
+char text[INET6_ADDRSTRLEN];
+
+const char *written = inet::inet_ntop(AF_INET6, &peer.sin6_addr, text, sizeof(text));
+assert(written == text);    // the caller's buffer, which no other call overwrites
+assert(string::strcmp(text, "::1") == 0);
+```
+
 See: POSIX `inet_ntop`.
 
-[lib/std/posix/inet.cove:87](https://github.com/jimka/covelang/blob/main/lib/std/posix/inet.cove#L87)
+[lib/std/posix/inet.cove:136](https://github.com/jimka/covelang/blob/main/lib/std/posix/inet.cove#L136)
 
 ## <a id="inet_pton"></a>`inet_pton`
 
@@ -133,9 +185,28 @@ Returns:
 Cost:  
 No system call.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::in;
+import std::posix::inet;
+import std::posix::socket;
+
+struct in_addr v4 = {};
+struct in6_addr v6 = {};
+int read = inet::inet_pton(AF_INET, "192.0.2.1", &v4);
+assert(read == 1);
+read = inet::inet_pton(AF_INET6, "2001:db8::1", &v6);    // the only one of the family that reads IPv6
+assert(read == 1);
+
+read = inet::inet_pton(AF_INET, "127.1", &v4);
+assert(read == 0);    // four parts or nothing; inet_aton reads it as 127.0.0.1
+```
+
 See: POSIX `inet_pton`.
 
-[lib/std/posix/inet.cove:108](https://github.com/jimka/covelang/blob/main/lib/std/posix/inet.cove#L108)
+[lib/std/posix/inet.cove:175](https://github.com/jimka/covelang/blob/main/lib/std/posix/inet.cove#L175)
 
 ## <a id="inet_aton"></a>`inet_aton`
 
@@ -159,9 +230,27 @@ Returns:
 Cost:  
 No system call.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::in;
+import std::posix::inet;
+
+struct in_addr address = {};
+int read = inet::inet_aton("255.255.255.255", &address);
+assert(read != 0);    // an address like any other: inet_addr would return INADDR_NONE
+
+read = inet::inet_aton("127.1", &address);    // a short form
+assert(read != 0 && in::ntohl(address.s_addr) == INADDR_LOOPBACK);
+
+read = inet::inet_aton("192.0.2.300", &address);
+assert(read == 0);
+```
+
 See: Linux `inet_aton(3)`.
 
-[lib/std/posix/inet.cove:127](https://github.com/jimka/covelang/blob/main/lib/std/posix/inet.cove#L127)
+[lib/std/posix/inet.cove:211](https://github.com/jimka/covelang/blob/main/lib/std/posix/inet.cove#L211)
 
 ## <a id="inet_lnaof"></a>`inet_lnaof`
 
@@ -183,9 +272,21 @@ Returns:
 Cost:  
 No system call.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::in;
+import std::posix::inet;
+
+struct in_addr printer = { .s_addr = inet::inet_addr("172.16.3.4") };    // class B: 16 bits of network
+in_addr_t host = inet::inet_lnaof(printer);
+assert(host == 0x0304);
+```
+
 See: Linux `inet_lnaof(3)`.
 
-[lib/std/posix/inet.cove:144](https://github.com/jimka/covelang/blob/main/lib/std/posix/inet.cove#L144)
+[lib/std/posix/inet.cove:239](https://github.com/jimka/covelang/blob/main/lib/std/posix/inet.cove#L239)
 
 ## <a id="inet_makeaddr"></a>`inet_makeaddr`
 
@@ -208,9 +309,22 @@ Returns:
 Cost:  
 No system call.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+import std::posix::in;
+import std::posix::inet;
+
+in_addr_t network = inet::inet_network("192.0.2");    // class C: 8 bits are left for the host
+struct in_addr gateway = inet::inet_makeaddr(network, 1);
+assert(string::strcmp(inet::inet_ntoa(gateway), "192.0.2.1") == 0);
+```
+
 See: Linux `inet_makeaddr(3)`.
 
-[lib/std/posix/inet.cove:162](https://github.com/jimka/covelang/blob/main/lib/std/posix/inet.cove#L162)
+[lib/std/posix/inet.cove:269](https://github.com/jimka/covelang/blob/main/lib/std/posix/inet.cove#L269)
 
 ## <a id="inet_net_ntop"></a>`inet_net_ntop`
 
@@ -238,9 +352,25 @@ text does not fit.
 Cost:  
 No system call.
 
+Example:
+
+```cove
+import c "arpa/inet.h" link "resolv";
+import std::libc::assert;
+import std::libc::string;
+import std::posix::inet;
+import std::posix::socket;
+
+unsigned char network[4] = { 10, 1, 0, 0 };
+char text[32];
+char *written = inet::inet_net_ntop(AF_INET, network, 16, text, sizeof(text));
+assert(written == text);
+assert(string::strcmp(text, "10.1/16") == 0);    // only the bytes that the prefix covers
+```
+
 See: Linux `inet_net_ntop(3)`.
 
-[lib/std/posix/inet.cove:185](https://github.com/jimka/covelang/blob/main/lib/std/posix/inet.cove#L185)
+[lib/std/posix/inet.cove:307](https://github.com/jimka/covelang/blob/main/lib/std/posix/inet.cove#L307)
 
 ## <a id="inet_net_pton"></a>`inet_net_pton`
 
@@ -268,9 +398,26 @@ Returns:
 Cost:  
 No system call.
 
+Example:
+
+```cove
+import c "arpa/inet.h" link "resolv";
+import std::libc::assert;
+import std::posix::inet;
+import std::posix::socket;
+
+unsigned char network[4] = {};
+int bits = inet::inet_net_pton(AF_INET, "10.1/16", network, sizeof(network));    // a line of an access list
+assert(bits == 16);
+assert(network[0] == 10 && network[1] == 1);
+
+bits = inet::inet_net_pton(AF_INET, "10.1/40", network, sizeof(network));
+assert(bits == -1);    // an IPv4 prefix has at most 32 bits
+```
+
 See: Linux `inet_net_pton(3)`.
 
-[lib/std/posix/inet.cove:208](https://github.com/jimka/covelang/blob/main/lib/std/posix/inet.cove#L208)
+[lib/std/posix/inet.cove:346](https://github.com/jimka/covelang/blob/main/lib/std/posix/inet.cove#L346)
 
 ## <a id="inet_neta"></a>`inet_neta`
 
@@ -296,9 +443,25 @@ Returns:
 Cost:  
 No system call.
 
+Example:
+
+```cove
+import c "arpa/inet.h" link "resolv";
+import std::libc::assert;
+import std::libc::string;
+import std::posix::inet;
+
+char text[INET_ADDRSTRLEN];
+char *written = inet::inet_neta(0x0a01'0200, text, sizeof(text));    // 10.1.2.0, in host byte order
+assert(written == text && string::strcmp(text, "10.1.2") == 0);
+
+written = inet::inet_neta(0x0a00'0200, text, sizeof(text));      // 10.0.2.0
+assert(written == text && string::strcmp(text, "10.2") == 0);    // which reads as another network
+```
+
 See: glibc's `arpa/inet.h`.
 
-[lib/std/posix/inet.cove:229](https://github.com/jimka/covelang/blob/main/lib/std/posix/inet.cove#L229)
+[lib/std/posix/inet.cove:382](https://github.com/jimka/covelang/blob/main/lib/std/posix/inet.cove#L382)
 
 ## <a id="inet_netof"></a>`inet_netof`
 
@@ -321,9 +484,22 @@ Returns:
 Cost:  
 No system call.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::in;
+import std::posix::inet;
+
+struct in_addr laptop = { .s_addr = inet::inet_addr("192.168.1.20") };
+struct in_addr printer = { .s_addr = inet::inet_addr("192.168.1.9") };
+assert(inet::inet_netof(laptop) == 0xc0'a801);                    // class C: 192.168.1
+assert(inet::inet_netof(laptop) == inet::inet_netof(printer));    // on one network
+```
+
 See: Linux `inet_netof(3)`.
 
-[lib/std/posix/inet.cove:247](https://github.com/jimka/covelang/blob/main/lib/std/posix/inet.cove#L247)
+[lib/std/posix/inet.cove:412](https://github.com/jimka/covelang/blob/main/lib/std/posix/inet.cove#L412)
 
 ## <a id="inet_network"></a>`inet_network`
 
@@ -345,9 +521,23 @@ Returns:
 Cost:  
 No system call.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::in;
+import std::posix::inet;
+
+in_addr_t network = inet::inet_network("192.168.1");
+assert(network == 0xc0'a801);    // host byte order, and only the parts given
+
+in_addr_t address = inet::inet_addr("192.168.1.20");
+assert(in::ntohl(address) >> 8 == network);    // inet_addr gives network byte order
+```
+
 See: Linux `inet_network(3)`.
 
-[lib/std/posix/inet.cove:264](https://github.com/jimka/covelang/blob/main/lib/std/posix/inet.cove#L264)
+[lib/std/posix/inet.cove:442](https://github.com/jimka/covelang/blob/main/lib/std/posix/inet.cove#L442)
 
 ## <a id="inet_nsap_addr"></a>`inet_nsap_addr`
 
@@ -371,9 +561,24 @@ Returns:
 Cost:  
 No system call.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::inet;
+
+unsigned char address[20];
+unsigned int count = inet::inet_nsap_addr("47.0005.80", address, sizeof(address));
+assert(count == 4);
+assert(address[0] == 0x47 && address[2] == 0x05);
+
+count = inet::inet_nsap_addr("47.000", address, sizeof(address));
+assert(count == 0);    // an odd number of digits
+```
+
 See: glibc's `arpa/inet.h`.
 
-[lib/std/posix/inet.cove:283](https://github.com/jimka/covelang/blob/main/lib/std/posix/inet.cove#L283)
+[lib/std/posix/inet.cove:475](https://github.com/jimka/covelang/blob/main/lib/std/posix/inet.cove#L475)
 
 ## <a id="inet_nsap_ntoa"></a>`inet_nsap_ntoa`
 
@@ -398,6 +603,19 @@ Returns:
 Cost:  
 No system call.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+import std::posix::inet;
+
+unsigned char address[4] = { 0x47, 0x00, 0x05, 0x80 };
+char text[3 * sizeof(address)];    // room for three characters per byte
+char *written = inet::inet_nsap_ntoa(sizeof(address), address, text);
+assert(written == text && string::strcmp(text, "47.0005.80") == 0);
+```
+
 See: glibc's `arpa/inet.h`.
 
-[lib/std/posix/inet.cove:303](https://github.com/jimka/covelang/blob/main/lib/std/posix/inet.cove#L303)
+[lib/std/posix/inet.cove:507](https://github.com/jimka/covelang/blob/main/lib/std/posix/inet.cove#L507)

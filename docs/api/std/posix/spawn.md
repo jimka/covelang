@@ -95,9 +95,32 @@ Five system calls in glibc 2.39's parent: `mmap` and `munmap` of a stack for the
 In the child, two `rt_sigprocmask` for the signal mask, a system call or more for each attribute and file action, and
 `execve`.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::errno;
+import std::posix::spawn;
+import std::posix::wait;
+
+char *args[] = { (char[]){ "sh" }, (char[]){ "-c" }, (char[]){ "exit $LEVEL" }, nullptr };
+char *env[] = { (char[]){ "LEVEL=3" }, nullptr };
+pid_t child = 0;
+
+int failed = spawn::posix_spawn(&child, "/bin/sh", nullptr, nullptr, args, env);
+assert(failed == 0);
+
+int status = 0;
+wait::waitpid(child, &status, 0);
+assert(WIFEXITED(status) && WEXITSTATUS(status) == 3);
+
+failed = spawn::posix_spawn(&child, "/no/such/program", nullptr, nullptr, args, env);
+assert(failed == ENOENT);    // the error itself: there is no child to wait for
+```
+
 See: POSIX `posix_spawn`.
 
-[lib/std/posix/spawn.cove:81](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L81)
+[lib/std/posix/spawn.cove:103](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L103)
 
 ## <a id="posix_spawn_file_actions_addclose"></a>`posix_spawn_file_actions_addclose`
 
@@ -121,9 +144,40 @@ Cost:
 One system call in glibc 2.39, which reads the limit on descriptors to check `fildes`. The list grows by an
 allocation every eighth action.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::spawn;
+import std::posix::unistd;
+import std::posix::wait;
+
+int ends[2];
+int made = unistd::pipe(ends);
+posix_spawn_file_actions_t actions;
+int failed = spawn::posix_spawn_file_actions_init(&actions);
+assert(made == 0 && failed == 0);
+defer spawn::posix_spawn_file_actions_destroy(&actions);
+spawn::posix_spawn_file_actions_adddup2(&actions, ends[0], 0);
+failed = spawn::posix_spawn_file_actions_addclose(&actions, ends[1]);    // or the child waits for itself to write
+assert(failed == 0);
+
+char *args[] = { (char[]){ "sh" }, (char[]){ "-c" }, (char[]){ "cat >/dev/null; exit 4" }, nullptr };
+char *env[] = { (char[]){ "PATH=/usr/bin:/bin" }, nullptr };
+pid_t child = 0;
+failed = spawn::posix_spawn(&child, "/bin/sh", &actions, nullptr, args, env);
+assert(failed == 0);
+
+unistd::close(ends[0]);
+unistd::close(ends[1]);    // the last end to write: cat reads the end of the pipe
+int status = 0;
+wait::waitpid(child, &status, 0);
+assert(WIFEXITED(status) && WEXITSTATUS(status) == 4);
+```
+
 See: POSIX `posix_spawn_file_actions_addclose`.
 
-[lib/std/posix/spawn.cove:100](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L100)
+[lib/std/posix/spawn.cove:152](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L152)
 
 ## <a id="posix_spawn_file_actions_adddup2"></a>`posix_spawn_file_actions_adddup2`
 
@@ -149,9 +203,44 @@ Cost:
 Two system calls in glibc 2.39, which read the limit on descriptors to check both. The list grows by an allocation
 every eighth action.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+import std::posix::fcntl;
+import std::posix::spawn;
+import std::posix::unistd;
+import std::posix::wait;
+
+int ends[2];
+int made = unistd::pipe(ends);
+fcntl::fcntl(ends[0], F_SETFD, FD_CLOEXEC);
+fcntl::fcntl(ends[1], F_SETFD, FD_CLOEXEC);    // the child keeps only the copy
+posix_spawn_file_actions_t actions;
+int failed = spawn::posix_spawn_file_actions_init(&actions);
+assert(made == 0 && failed == 0);
+defer spawn::posix_spawn_file_actions_destroy(&actions);
+failed = spawn::posix_spawn_file_actions_adddup2(&actions, ends[1], 1);    // standard output goes into the pipe
+assert(failed == 0);
+
+char *args[] = { (char[]){ "sh" }, (char[]){ "-c" }, (char[]){ "echo ready" }, nullptr };
+char *env[] = { nullptr };
+pid_t child = 0;
+failed = spawn::posix_spawn(&child, "/bin/sh", &actions, nullptr, args, env);
+unistd::close(ends[1]);
+assert(failed == 0);
+
+char line[16] = "";
+ssize_t got = unistd::read(ends[0], line, sizeof(line) - 1);
+assert(got == 6 && string::strcmp(line, "ready\n") == 0);
+unistd::close(ends[0]);
+wait::waitpid(child, nullptr, 0);
+```
+
 See: POSIX `posix_spawn_file_actions_adddup2`.
 
-[lib/std/posix/spawn.cove:121](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L121)
+[lib/std/posix/spawn.cove:207](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L207)
 
 ## <a id="posix_spawn_file_actions_addopen"></a>`posix_spawn_file_actions_addopen`
 
@@ -179,9 +268,43 @@ Cost:
 One system call in glibc 2.39, which reads the limit on descriptors to check `fildes`, and an allocation for the copy
 of `path`. The list grows by an allocation every eighth action.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::fcntl;
+import std::posix::spawn;
+import std::posix::unistd;
+import std::posix::wait;
+
+posix_spawn_file_actions_t actions;
+int failed = spawn::posix_spawn_file_actions_init(&actions);
+assert(failed == 0);
+defer spawn::posix_spawn_file_actions_destroy(&actions);
+int log = O_WRONLY | O_CREAT | O_EXCL;    // a new file, never one that is there already
+failed = spawn::posix_spawn_file_actions_addopen(&actions, 1, "build.log", log, 0600);
+assert(failed == 0);
+
+char *args[] = { (char[]){ "sh" }, (char[]){ "-c" }, (char[]){ "echo done" }, nullptr };
+char *env[] = { nullptr };
+pid_t child = 0;
+failed = spawn::posix_spawn(&child, "/bin/sh", &actions, nullptr, args, env);    // the child opens the file
+assert(failed == 0);
+
+if (failed == 0) {
+    wait::waitpid(child, nullptr, 0);
+    char line[8];
+    int fd = fcntl::open("build.log", O_RDONLY);
+    ssize_t got = unistd::read(fd, line, sizeof(line));
+    assert(got == 5);    // "done" and the end of the line
+    unistd::close(fd);
+    unistd::unlink("build.log");
+}
+```
+
 See: POSIX `posix_spawn_file_actions_addopen`.
 
-[lib/std/posix/spawn.cove:144](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L144)
+[lib/std/posix/spawn.cove:263](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L263)
 
 ## <a id="posix_spawn_file_actions_destroy"></a>`posix_spawn_file_actions_destroy`
 
@@ -204,9 +327,28 @@ Cost:
 No system call. It frees the list and each path that `posix_spawn_file_actions_addopen` or
 `posix_spawn_file_actions_addchdir_np` copied.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::fcntl;
+import std::posix::spawn;
+
+posix_spawn_file_actions_t actions;
+int failed = spawn::posix_spawn_file_actions_init(&actions);
+assert(failed == 0);
+failed = spawn::posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0);
+assert(failed == 0);
+
+// one posix_spawn or several go here
+
+failed = spawn::posix_spawn_file_actions_destroy(&actions);    // frees the list, and the copy of the path
+assert(failed == 0);
+```
+
 See: POSIX `posix_spawn_file_actions_destroy`.
 
-[lib/std/posix/spawn.cove:162](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L162)
+[lib/std/posix/spawn.cove:299](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L299)
 
 ## <a id="posix_spawn_file_actions_init"></a>`posix_spawn_file_actions_init`
 
@@ -227,9 +369,33 @@ Returns:
 Cost:  
 No system call and, in glibc 2.39, no allocation: the list is allocated when the first action is added.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::spawn;
+import std::posix::wait;
+
+posix_spawn_file_actions_t actions;    // nothing may use it before init
+int failed = spawn::posix_spawn_file_actions_init(&actions);
+assert(failed == 0);
+defer spawn::posix_spawn_file_actions_destroy(&actions);
+failed = spawn::posix_spawn_file_actions_addclose(&actions, 0);    // the actions are added one by one
+assert(failed == 0);
+
+char *args[] = { (char[]){ "sh" }, (char[]){ "-c" }, (char[]){ "exit 0" }, nullptr };
+char *env[] = { nullptr };
+pid_t child = 0;
+failed = spawn::posix_spawn(&child, "/bin/sh", &actions, nullptr, args, env);
+assert(failed == 0);
+int status = 0;
+wait::waitpid(child, &status, 0);
+assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+```
+
 See: POSIX `posix_spawn_file_actions_init`.
 
-[lib/std/posix/spawn.cove:178](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L178)
+[lib/std/posix/spawn.cove:338](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L338)
 
 ## <a id="posix_spawnattr_destroy"></a>`posix_spawnattr_destroy`
 
@@ -250,9 +416,29 @@ Returns:
 Cost:  
 No system call; glibc 2.39 frees nothing.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::spawn;
+
+posix_spawnattr_t attributes;
+int failed = spawn::posix_spawnattr_init(&attributes);
+assert(failed == 0);
+
+// set the attributes and call posix_spawn here
+
+failed = spawn::posix_spawnattr_destroy(&attributes);
+assert(failed == 0);
+
+failed = spawn::posix_spawnattr_init(&attributes);    // needed again before another use
+assert(failed == 0);
+spawn::posix_spawnattr_destroy(&attributes);
+```
+
 See: POSIX `posix_spawnattr_destroy`.
 
-[lib/std/posix/spawn.cove:194](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L194)
+[lib/std/posix/spawn.cove:373](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L373)
 
 ## <a id="posix_spawnattr_getflags"></a>`posix_spawnattr_getflags`
 
@@ -274,9 +460,31 @@ Returns:
 Cost:  
 No system call: it copies a field of the object.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::spawn;
+
+posix_spawnattr_t attributes;
+int failed = spawn::posix_spawnattr_init(&attributes);
+assert(failed == 0);
+defer spawn::posix_spawnattr_destroy(&attributes);
+spawn::posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETPGROUP);    // set by another part of the program
+
+short flags = 0;
+failed = spawn::posix_spawnattr_getflags(&attributes, &flags);
+assert(failed == 0);
+failed = spawn::posix_spawnattr_setflags(&attributes, (short)(flags | POSIX_SPAWN_SETSIGMASK));    // adds one flag
+assert(failed == 0);
+
+spawn::posix_spawnattr_getflags(&attributes, &flags);
+assert(flags == (POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_SETSIGMASK));
+```
+
 See: POSIX `posix_spawnattr_getflags`.
 
-[lib/std/posix/spawn.cove:211](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L211)
+[lib/std/posix/spawn.cove:411](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L411)
 
 ## <a id="posix_spawnattr_getpgroup"></a>`posix_spawnattr_getpgroup`
 
@@ -298,9 +506,25 @@ Returns:
 Cost:  
 No system call: it copies a field of the object.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::spawn;
+
+posix_spawnattr_t attributes;
+int failed = spawn::posix_spawnattr_init(&attributes);
+assert(failed == 0);
+defer spawn::posix_spawnattr_destroy(&attributes);
+
+pid_t group = -1;
+failed = spawn::posix_spawnattr_getpgroup(&attributes, &group);
+assert(failed == 0 && group == 0);    // 0: a new group, once POSIX_SPAWN_SETPGROUP is set
+```
+
 See: POSIX `posix_spawnattr_getpgroup`.
 
-[lib/std/posix/spawn.cove:228](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L228)
+[lib/std/posix/spawn.cove:443](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L443)
 
 ## <a id="posix_spawnattr_getschedparam"></a>`posix_spawnattr_getschedparam`
 
@@ -323,9 +547,28 @@ Returns:
 Cost:  
 No system call: it copies a field of the object.
 
+Example:
+
+```cove
+import c "sched.h";
+import std::libc::assert;
+import std::posix::spawn;
+
+posix_spawnattr_t attributes;
+int failed = spawn::posix_spawnattr_init(&attributes);
+assert(failed == 0);
+defer spawn::posix_spawnattr_destroy(&attributes);
+struct sched_param wanted = { .sched_priority = 10 };
+spawn::posix_spawnattr_setschedparam(&attributes, &wanted);
+
+struct sched_param given = {};
+failed = spawn::posix_spawnattr_getschedparam(&attributes, &given);
+assert(failed == 0 && given.sched_priority == 10);    // what the object holds; this process keeps its own
+```
+
 See: POSIX `posix_spawnattr_getschedparam`.
 
-[lib/std/posix/spawn.cove:246](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L246)
+[lib/std/posix/spawn.cove:479](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L479)
 
 ## <a id="posix_spawnattr_getschedpolicy"></a>`posix_spawnattr_getschedpolicy`
 
@@ -347,9 +590,33 @@ Returns:
 Cost:  
 No system call: it copies a field of the object.
 
+Example:
+
+```cove
+import c "sched.h";
+import std::libc::assert;
+import std::posix::spawn;
+
+posix_spawnattr_t attributes;
+int failed = spawn::posix_spawnattr_init(&attributes);
+assert(failed == 0);
+defer spawn::posix_spawnattr_destroy(&attributes);
+spawn::posix_spawnattr_setschedpolicy(&attributes, SCHED_RR);
+
+int policy = -1;
+failed = spawn::posix_spawnattr_getschedpolicy(&attributes, &policy);
+assert(failed == 0);
+
+if (policy == SCHED_FIFO || policy == SCHED_RR) {    // these need a priority as well
+    struct sched_param realtime = { .sched_priority = sched_get_priority_min(policy) };
+    failed = spawn::posix_spawnattr_setschedparam(&attributes, &realtime);
+    assert(failed == 0);
+}
+```
+
 See: POSIX `posix_spawnattr_getschedpolicy`.
 
-[lib/std/posix/spawn.cove:263](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L263)
+[lib/std/posix/spawn.cove:519](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L519)
 
 ## <a id="posix_spawnattr_getsigdefault"></a>`posix_spawnattr_getsigdefault`
 
@@ -372,9 +639,30 @@ Returns:
 Cost:  
 No system call: it copies a field of the object.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::signal;
+import std::posix::spawn;
+
+posix_spawnattr_t attributes;
+int failed = spawn::posix_spawnattr_init(&attributes);
+assert(failed == 0);
+defer spawn::posix_spawnattr_destroy(&attributes);
+
+signal::sigset_t reset;
+failed = spawn::posix_spawnattr_getsigdefault(&attributes, &reset);
+assert(failed == 0 && signal::sigismember(&reset, SIGPIPE) == 0);
+
+signal::sigaddset(&reset, SIGPIPE);    // adds to what is there
+failed = spawn::posix_spawnattr_setsigdefault(&attributes, &reset);
+assert(failed == 0);
+```
+
 See: POSIX `posix_spawnattr_getsigdefault`.
 
-[lib/std/posix/spawn.cove:281](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L281)
+[lib/std/posix/spawn.cove:557](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L557)
 
 ## <a id="posix_spawnattr_getsigmask"></a>`posix_spawnattr_getsigmask`
 
@@ -396,9 +684,33 @@ Returns:
 Cost:  
 No system call: it copies a field of the object.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::signal;
+import std::posix::spawn;
+
+posix_spawnattr_t attributes;
+int failed = spawn::posix_spawnattr_init(&attributes);
+assert(failed == 0);
+defer spawn::posix_spawnattr_destroy(&attributes);
+
+signal::sigset_t mask;
+signal::sigemptyset(&mask);
+signal::sigaddset(&mask, SIGHUP);
+spawn::posix_spawnattr_setsigmask(&attributes, &mask);    // set by another part of the program
+
+signal::sigset_t blocked;
+failed = spawn::posix_spawnattr_getsigmask(&attributes, &blocked);
+assert(failed == 0);
+assert(signal::sigismember(&blocked, SIGHUP) == 1);     // the child would start with SIGHUP blocked
+assert(signal::sigismember(&blocked, SIGTERM) == 0);    // and could be stopped with SIGTERM
+```
+
 See: POSIX `posix_spawnattr_getsigmask`.
 
-[lib/std/posix/spawn.cove:298](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L298)
+[lib/std/posix/spawn.cove:597](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L597)
 
 ## <a id="posix_spawnattr_init"></a>`posix_spawnattr_init`
 
@@ -420,9 +732,25 @@ Returns:
 Cost:  
 No system call and no allocation in glibc 2.39.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::spawn;
+
+posix_spawnattr_t attributes;    // nothing may use it before init
+int failed = spawn::posix_spawnattr_init(&attributes);
+assert(failed == 0);
+defer spawn::posix_spawnattr_destroy(&attributes);
+
+short flags = -1;
+spawn::posix_spawnattr_getflags(&attributes, &flags);
+assert(flags == 0);    // no attribute applies until posix_spawnattr_setflags names it
+```
+
 See: POSIX `posix_spawnattr_init`.
 
-[lib/std/posix/spawn.cove:315](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L315)
+[lib/std/posix/spawn.cove:629](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L629)
 
 ## <a id="posix_spawnattr_setflags"></a>`posix_spawnattr_setflags`
 
@@ -444,9 +772,33 @@ Returns:
 Cost:  
 No system call: it stores a field of the object.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::errno;
+import std::posix::signal;
+import std::posix::spawn;
+
+posix_spawnattr_t attributes;
+int failed = spawn::posix_spawnattr_init(&attributes);
+assert(failed == 0);
+defer spawn::posix_spawnattr_destroy(&attributes);
+
+signal::sigset_t none;
+signal::sigemptyset(&none);
+spawn::posix_spawnattr_setsigmask(&attributes, &none);
+spawn::posix_spawnattr_setpgroup(&attributes, 0);
+failed = spawn::posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETPGROUP);
+assert(failed == 0);    // without the flags, the child would ignore both
+
+failed = spawn::posix_spawnattr_setflags(&attributes, 0x4000);
+assert(failed == EINVAL);    // no flag has this bit
+```
+
 See: POSIX `posix_spawnattr_setflags`.
 
-[lib/std/posix/spawn.cove:332](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L332)
+[lib/std/posix/spawn.cove:669](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L669)
 
 ## <a id="posix_spawnattr_setpgroup"></a>`posix_spawnattr_setpgroup`
 
@@ -468,9 +820,41 @@ Returns:
 Cost:  
 No system call: it stores a field of the object.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::signal;
+import std::posix::spawn;
+import std::posix::wait;
+
+posix_spawnattr_t attributes;
+int failed = spawn::posix_spawnattr_init(&attributes);
+assert(failed == 0);
+defer spawn::posix_spawnattr_destroy(&attributes);
+spawn::posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETPGROUP);
+failed = spawn::posix_spawnattr_setpgroup(&attributes, 0);    // a new group, for a job and what it starts
+assert(failed == 0);
+
+char *args[] = { (char[]){ "sh" }, (char[]){ "-c" }, (char[]){ "while :; do sleep 1; done" }, nullptr };
+char *env[] = { (char[]){ "PATH=/usr/bin:/bin" }, nullptr };
+pid_t job = 0;
+failed = spawn::posix_spawn(&job, "/bin/sh", nullptr, &attributes, args, env);
+
+assert(failed == 0);
+if (failed == 0) {                              // or job names no group to signal
+    int sent = signal::killpg(job, SIGKILL);    // the shell and its sleep
+    assert(sent == 0);
+
+    int status = 0;
+    pid_t ended = wait::waitpid(job, &status, 0);
+    assert(ended == job && WIFSIGNALED(status));
+}
+```
+
 See: POSIX `posix_spawnattr_setpgroup`.
 
-[lib/std/posix/spawn.cove:349](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L349)
+[lib/std/posix/spawn.cove:717](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L717)
 
 ## <a id="posix_spawnattr_setschedparam"></a>`posix_spawnattr_setschedparam`
 
@@ -493,9 +877,38 @@ Returns:
 Cost:  
 No system call: it stores a field of the object.
 
+Example:
+
+```cove
+import c "sched.h";
+import std::libc::assert;
+import std::posix::spawn;
+import std::posix::wait;
+
+posix_spawnattr_t attributes;
+int failed = spawn::posix_spawnattr_init(&attributes);
+assert(failed == 0);
+defer spawn::posix_spawnattr_destroy(&attributes);
+struct sched_param usual = { .sched_priority = 0 };    // the only priority of SCHED_OTHER
+failed = spawn::posix_spawnattr_setschedparam(&attributes, &usual);
+assert(failed == 0);
+spawn::posix_spawnattr_setschedpolicy(&attributes, SCHED_OTHER);
+spawn::posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSCHEDULER);    // applies the policy and the parameters
+
+char *args[] = { (char[]){ "sh" }, (char[]){ "-c" }, (char[]){ "exit 0" }, nullptr };
+char *env[] = { nullptr };
+pid_t child = 0;
+failed = spawn::posix_spawn(&child, "/bin/sh", nullptr, &attributes, args, env);
+if (failed == 0) {
+    int status = 0;
+    wait::waitpid(child, &status, 0);
+    assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
+```
+
 See: POSIX `posix_spawnattr_setschedparam`.
 
-[lib/std/posix/spawn.cove:367](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L367)
+[lib/std/posix/spawn.cove:763](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L763)
 
 ## <a id="posix_spawnattr_setschedpolicy"></a>`posix_spawnattr_setschedpolicy`
 
@@ -517,9 +930,42 @@ Returns:
 Cost:  
 No system call: it stores a field of the object.
 
+Example:
+
+```cove
+import c "sched.h";
+import std::libc::assert;
+import std::libc::io;
+import std::libc::string;
+import std::posix::spawn;
+import std::posix::wait;
+
+posix_spawnattr_t attributes;
+int failed = spawn::posix_spawnattr_init(&attributes);
+assert(failed == 0);
+defer spawn::posix_spawnattr_destroy(&attributes);
+struct sched_param lowest = { .sched_priority = sched_get_priority_min(SCHED_RR) };
+spawn::posix_spawnattr_setschedparam(&attributes, &lowest);
+failed = spawn::posix_spawnattr_setschedpolicy(&attributes, SCHED_RR);    // a real-time policy
+assert(failed == 0);
+spawn::posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSCHEDULER);
+
+char *args[] = { (char[]){ "sh" }, (char[]){ "-c" }, (char[]){ "exit 0" }, nullptr };
+char *env[] = { nullptr };
+pid_t child = 0;
+failed = spawn::posix_spawn(&child, "/bin/sh", nullptr, &attributes, args, env);
+if (failed == 0) {
+    int policy = sched_getscheduler(child);
+    assert(policy == SCHED_RR);
+    wait::waitpid(child, nullptr, 0);
+} else {
+    io::printf("no real-time child: %s\n", string::strerror(failed));    // as without the privilege
+}
+```
+
 See: POSIX `posix_spawnattr_setschedpolicy`.
 
-[lib/std/posix/spawn.cove:384](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L384)
+[lib/std/posix/spawn.cove:812](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L812)
 
 ## <a id="posix_spawnattr_setsigdefault"></a>`posix_spawnattr_setsigdefault`
 
@@ -543,9 +989,41 @@ Returns:
 Cost:  
 No system call: it stores a field of the object.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::signal;
+import std::posix::spawn;
+import std::posix::wait;
+
+signal::sig_t before = signal::signal(SIGTERM, SIG_IGN);    // a child would ignore it too
+posix_spawnattr_t attributes;
+int failed = spawn::posix_spawnattr_init(&attributes);
+assert(failed == 0);
+defer spawn::posix_spawnattr_destroy(&attributes);
+signal::sigset_t reset;
+signal::sigemptyset(&reset);
+signal::sigaddset(&reset, SIGTERM);
+failed = spawn::posix_spawnattr_setsigdefault(&attributes, &reset);
+assert(failed == 0);
+spawn::posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSIGDEF);
+
+char *args[] = { (char[]){ "sh" }, (char[]){ "-c" }, (char[]){ "kill -TERM $$; exit 0" }, nullptr };
+char *env[] = { nullptr };
+pid_t child = 0;
+failed = spawn::posix_spawn(&child, "/bin/sh", nullptr, &attributes, args, env);
+signal::signal(SIGTERM, before);
+assert(failed == 0);
+
+int status = 0;
+wait::waitpid(child, &status, 0);
+assert(WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM);
+```
+
 See: POSIX `posix_spawnattr_setsigdefault`.
 
-[lib/std/posix/spawn.cove:403](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L403)
+[lib/std/posix/spawn.cove:862](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L862)
 
 ## <a id="posix_spawnattr_setsigmask"></a>`posix_spawnattr_setsigmask`
 
@@ -568,9 +1046,44 @@ Returns:
 Cost:  
 No system call: it stores a field of the object.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::signal;
+import std::posix::spawn;
+import std::posix::wait;
+
+signal::sigset_t stop;
+signal::sigset_t usual;
+signal::sigemptyset(&stop);
+signal::sigaddset(&stop, SIGTERM);
+signal::sigprocmask(SIG_BLOCK, &stop, &usual);    // this program waits for SIGTERM with sigwait
+
+posix_spawnattr_t attributes;
+int failed = spawn::posix_spawnattr_init(&attributes);
+assert(failed == 0);
+defer spawn::posix_spawnattr_destroy(&attributes);
+signal::sigset_t none;
+signal::sigemptyset(&none);
+failed = spawn::posix_spawnattr_setsigmask(&attributes, &none);    // the child does not, so blocks none
+assert(failed == 0);
+spawn::posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSIGMASK);
+
+char *args[] = { (char[]){ "sh" }, (char[]){ "-c" }, (char[]){ "kill -TERM $$; exit 0" }, nullptr };
+char *env[] = { nullptr };
+pid_t child = 0;
+failed = spawn::posix_spawn(&child, "/bin/sh", nullptr, &attributes, args, env);
+assert(failed == 0);
+int status = 0;
+wait::waitpid(child, &status, 0);
+assert(WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM);
+signal::sigprocmask(SIG_SETMASK, &usual, nullptr);
+```
+
 See: POSIX `posix_spawnattr_setsigmask`.
 
-[lib/std/posix/spawn.cove:421](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L421)
+[lib/std/posix/spawn.cove:914](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L914)
 
 ## <a id="posix_spawnp"></a>`posix_spawnp`
 
@@ -598,9 +1111,28 @@ returns the error when no directory of `PATH` holds a program it can run, as `EN
 Cost:  
 As `posix_spawn`, with one `execve` in the child for each directory of `PATH` tried, until one succeeds.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::spawn;
+import std::posix::wait;
+
+char *args[] = { (char[]){ "test" }, (char[]){ "-d" }, (char[]){ "." }, nullptr };
+char *env[] = { nullptr };
+pid_t child = 0;
+
+int failed = spawn::posix_spawnp(&child, "test", nullptr, nullptr, args, env);    // found by this program's PATH
+assert(failed == 0);
+
+int status = 0;
+wait::waitpid(child, &status, 0);
+assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);    // . is a directory
+```
+
 See: POSIX `posix_spawnp`.
 
-[lib/std/posix/spawn.cove:444](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L444)
+[lib/std/posix/spawn.cove:955](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L955)
 
 ## <a id="pidfd_spawn"></a>`pidfd_spawn`
 
@@ -630,9 +1162,39 @@ Cost:
 As `posix_spawn`, with `clone3` asked for the pidfd. The first call in a process also makes one `waitid` system call,
 which tells glibc whether the kernel takes pidfds.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::libc::string;
+import std::posix::poll;
+import std::posix::spawn;
+import std::posix::unistd;
+import std::posix::wait;
+
+char *args[] = { (char[]){ "sh" }, (char[]){ "-c" }, (char[]){ "exit 3" }, nullptr };
+char *env[] = { nullptr };
+int child = -1;
+int failed = spawn::pidfd_spawn(&child, "/bin/sh", nullptr, nullptr, args, env);
+
+if (failed != 0) {
+    io::printf("pidfd_spawn: %s\n", string::strerror(failed));    // as on a kernel without pidfds
+} else {
+    struct pollfd entry = { .fd = child, .events = POLLIN };
+    int ready = poll::poll(&entry, 1, -1);    // the end of a child, among other descriptors
+    assert(ready == 1);
+
+    siginfo_t info = {};
+    int ended = wait::waitid(P_PIDFD, (id_t)child, &info, WEXITED);
+    assert(ended == 0 && info.si_status == 3);
+    unistd::close(child);
+}
+```
+
 See: glibc's `bits/spawn_ext.h`.
 
-[lib/std/posix/spawn.cove:469](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L469)
+[lib/std/posix/spawn.cove:1009](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L1009)
 
 ## <a id="pidfd_spawnp"></a>`pidfd_spawnp`
 
@@ -659,9 +1221,34 @@ Returns:
 Cost:  
 As `pidfd_spawn`, with one `execve` in the child for each directory of `PATH` tried, until one succeeds.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::libc::string;
+import std::posix::spawn;
+import std::posix::unistd;
+import std::posix::wait;
+
+char *args[] = { (char[]){ "test" }, (char[]){ "-e" }, (char[]){ "no-such-file" }, nullptr };
+char *env[] = { nullptr };
+int child = -1;
+int failed = spawn::pidfd_spawnp(&child, "test", nullptr, nullptr, args, env);    // found in PATH
+
+if (failed != 0) {
+    io::printf("pidfd_spawnp: %s\n", string::strerror(failed));
+} else {
+    siginfo_t info = {};
+    int ended = wait::waitid(P_PIDFD, (id_t)child, &info, WEXITED);
+    assert(ended == 0 && info.si_status == 1);    // test says no
+    unistd::close(child);
+}
+```
+
 See: glibc's `bits/spawn_ext.h`.
 
-[lib/std/posix/spawn.cove:491](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L491)
+[lib/std/posix/spawn.cove:1055](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L1055)
 
 ## <a id="posix_spawn_file_actions_addchdir_np"></a>`posix_spawn_file_actions_addchdir_np`
 
@@ -685,9 +1272,33 @@ Returns:
 Cost:  
 No system call; an allocation for the copy of `path`. The list grows by an allocation every eighth action.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::spawn;
+import std::posix::wait;
+
+posix_spawn_file_actions_t actions;
+int failed = spawn::posix_spawn_file_actions_init(&actions);
+assert(failed == 0);
+defer spawn::posix_spawn_file_actions_destroy(&actions);
+failed = spawn::posix_spawn_file_actions_addchdir_np(&actions, "/");    // the caller stays where it is
+assert(failed == 0);
+
+char *args[] = { (char[]){ "sh" }, (char[]){ "-c" }, (char[]){ "test \"$(pwd)\" = /" }, nullptr };
+char *env[] = { nullptr };
+pid_t child = 0;
+failed = spawn::posix_spawn(&child, "/bin/sh", &actions, nullptr, args, env);
+assert(failed == 0);
+int status = 0;
+wait::waitpid(child, &status, 0);
+assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+```
+
 See: glibc's `spawn.h`.
 
-[lib/std/posix/spawn.cove:510](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L510)
+[lib/std/posix/spawn.cove:1097](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L1097)
 
 ## <a id="posix_spawn_file_actions_addclosefrom_np"></a>`posix_spawn_file_actions_addclosefrom_np`
 
@@ -711,9 +1322,39 @@ Cost:
 One system call in glibc 2.39, which reads the limit on descriptors to check `from`. The list grows by an allocation
 every eighth action.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::posix::spawn;
+import std::posix::unistd;
+import std::posix::wait;
+
+int secret = unistd::dup(0);    // stands for a file that some library left open, without FD_CLOEXEC
+posix_spawn_file_actions_t actions;
+int failed = spawn::posix_spawn_file_actions_init(&actions);
+assert(secret > 2 && failed == 0);
+defer spawn::posix_spawn_file_actions_destroy(&actions);
+failed = spawn::posix_spawn_file_actions_addclosefrom_np(&actions, 3);    // all but the three standard ones
+assert(failed == 0);
+
+char script[64];
+io::snprintf(script, sizeof(script), "test ! -e /proc/self/fd/%d", secret);
+char *args[] = { (char[]){ "sh" }, (char[]){ "-c" }, script, nullptr };
+char *env[] = { nullptr };
+pid_t child = 0;
+failed = spawn::posix_spawn(&child, "/bin/sh", &actions, nullptr, args, env);
+assert(failed == 0);
+int status = 0;
+wait::waitpid(child, &status, 0);
+assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+unistd::close(secret);
+```
+
 See: glibc's `spawn.h`.
 
-[lib/std/posix/spawn.cove:529](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L529)
+[lib/std/posix/spawn.cove:1145](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L1145)
 
 ## <a id="posix_spawn_file_actions_addfchdir_np"></a>`posix_spawn_file_actions_addfchdir_np`
 
@@ -736,9 +1377,37 @@ Returns:
 Cost:  
 No system call. The list grows by an allocation every eighth action.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::fcntl;
+import std::posix::spawn;
+import std::posix::unistd;
+import std::posix::wait;
+
+int directory = fcntl::open("/", O_RDONLY | O_DIRECTORY | O_CLOEXEC);    // opened once, whatever its path becomes
+posix_spawn_file_actions_t actions;
+int failed = spawn::posix_spawn_file_actions_init(&actions);
+assert(directory >= 0 && failed == 0);
+defer spawn::posix_spawn_file_actions_destroy(&actions);
+failed = spawn::posix_spawn_file_actions_addfchdir_np(&actions, directory);
+assert(failed == 0);
+
+char *args[] = { (char[]){ "sh" }, (char[]){ "-c" }, (char[]){ "test \"$(pwd)\" = /" }, nullptr };
+char *env[] = { nullptr };
+pid_t child = 0;
+failed = spawn::posix_spawn(&child, "/bin/sh", &actions, nullptr, args, env);
+unistd::close(directory);    // the action has run by now
+assert(failed == 0);
+int status = 0;
+wait::waitpid(child, &status, 0);
+assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+```
+
 See: glibc's `spawn.h`.
 
-[lib/std/posix/spawn.cove:547](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L547)
+[lib/std/posix/spawn.cove:1190](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L1190)
 
 ## <a id="posix_spawn_file_actions_addtcsetpgrp_np"></a>`posix_spawn_file_actions_addtcsetpgrp_np`
 
@@ -763,9 +1432,30 @@ Cost:
 One system call in glibc 2.39, which reads the limit on descriptors to check `tcfd`. The list grows by an allocation
 every eighth action.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::spawn;
+
+posix_spawnattr_t attributes;
+posix_spawn_file_actions_t actions;
+int failed = spawn::posix_spawnattr_init(&attributes) + spawn::posix_spawn_file_actions_init(&actions);
+assert(failed == 0);
+defer spawn::posix_spawnattr_destroy(&attributes);
+defer spawn::posix_spawn_file_actions_destroy(&actions);
+
+spawn::posix_spawnattr_setpgroup(&attributes, 0);    // a job in a group of its own
+spawn::posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETPGROUP);
+failed = spawn::posix_spawn_file_actions_addtcsetpgrp_np(&actions, 0);    // which then owns the terminal
+assert(failed == 0);
+
+// a shell gives both to posix_spawn here, with a terminal as its standard input
+```
+
 See: glibc's `spawn.h`.
 
-[lib/std/posix/spawn.cove:567](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L567)
+[lib/std/posix/spawn.cove:1230](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L1230)
 
 ## <a id="posix_spawnattr_getcgroup_np"></a>`posix_spawnattr_getcgroup_np`
 
@@ -787,9 +1477,26 @@ Returns:
 Cost:  
 No system call: it copies a field of the object.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::spawn;
+
+posix_spawnattr_t attributes;
+int failed = spawn::posix_spawnattr_init(&attributes);
+assert(failed == 0);
+defer spawn::posix_spawnattr_destroy(&attributes);
+spawn::posix_spawnattr_setcgroup_np(&attributes, 7);    // stands for the open directory of a cgroup
+
+int cgroup = -1;
+failed = spawn::posix_spawnattr_getcgroup_np(&attributes, &cgroup);
+assert(failed == 0 && cgroup == 7);    // the descriptor itself, not a copy
+```
+
 See: glibc's `bits/spawn_ext.h`.
 
-[lib/std/posix/spawn.cove:584](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L584)
+[lib/std/posix/spawn.cove:1263](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L1263)
 
 ## <a id="posix_spawnattr_setcgroup_np"></a>`posix_spawnattr_setcgroup_np`
 
@@ -812,9 +1519,34 @@ Returns:
 Cost:  
 No system call: it stores a field of the object.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::posix::fcntl;
+import std::posix::spawn;
+import std::posix::unistd;
+
+posix_spawnattr_t attributes;
+int failed = spawn::posix_spawnattr_init(&attributes);
+assert(failed == 0);
+defer spawn::posix_spawnattr_destroy(&attributes);
+
+int cgroup = fcntl::open("/sys/fs/cgroup/batch", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+if (cgroup == -1) {
+    io::perror("/sys/fs/cgroup/batch");    // as where nobody made this cgroup
+} else {
+    failed = spawn::posix_spawnattr_setcgroup_np(&attributes, cgroup);
+    assert(failed == 0);
+    // set the flag POSIX_SPAWN_SETCGROUP and call posix_spawn here
+    unistd::close(cgroup);
+}
+```
+
 See: glibc's `bits/spawn_ext.h`.
 
-[lib/std/posix/spawn.cove:602](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L602)
+[lib/std/posix/spawn.cove:1305](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L1305)
 
 ## <a id="POSIX_SPAWN_RESETIDS-POSIX_SPAWN_SETPGROUP-POSIX_SPAWN_SETSCHEDPARAM-POSIX_SPAWN_SETSCHEDULER-POSIX_SPAWN_SETSIGDEF-POSIX_SPAWN_SETSIGMASK"></a>`POSIX_SPAWN_RESETIDS, POSIX_SPAWN_SETPGROUP, POSIX_SPAWN_SETSCHEDPARAM, POSIX_SPAWN_SETSCHEDULER, POSIX_SPAWN_SETSIGDEF, POSIX_SPAWN_SETSIGMASK`
 
@@ -841,7 +1573,7 @@ set-group-ID program still sets its own.
 
 See: POSIX `<spawn.h>`.
 
-[lib/std/posix/spawn.cove:623](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L623)
+[lib/std/posix/spawn.cove:1326](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L1326)
 
 ## <a id="POSIX_SPAWN_SETSID"></a>`POSIX_SPAWN_SETSID`
 
@@ -857,7 +1589,7 @@ what another C library declares.
 
 See: POSIX `<spawn.h>`.
 
-[lib/std/posix/spawn.cove:635](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L635)
+[lib/std/posix/spawn.cove:1338](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L1338)
 
 ## <a id="POSIX_SPAWN_USEVFORK-POSIX_SPAWN_SETCGROUP"></a>`POSIX_SPAWN_USEVFORK, POSIX_SPAWN_SETCGROUP`
 
@@ -876,4 +1608,4 @@ tell what another C library declares.
 
 See: glibc's `spawn.h`.
 
-[lib/std/posix/spawn.cove:649](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L649)
+[lib/std/posix/spawn.cove:1352](https://github.com/jimka/covelang/blob/main/lib/std/posix/spawn.cove#L1352)

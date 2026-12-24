@@ -470,9 +470,27 @@ Closes the host database that `sethostent` or `gethostent` opened, and ends a wa
 Cost:  
 One system call, `close`, for each source that holds a file open, such as `/etc/hosts`.
 
+Example:
+
+```cove
+import std::libc::io;
+import std::libc::string;
+import std::posix::netdb;
+
+struct hostent *host = netdb::gethostent();
+
+while (host != nullptr && string::strcmp(host.h_name, "localhost") != 0) {
+    host = netdb::gethostent();
+}
+
+bool listed = host != nullptr;
+netdb::endhostent();    // the walk may have stopped early, with /etc/hosts still open
+io::printf("localhost is %s\n", listed ? "listed" : "not listed");
+```
+
 See: POSIX `endhostent`.
 
-[lib/std/posix/netdb.cove:251](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L251)
+[lib/std/posix/netdb.cove:268](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L268)
 
 ## <a id="endnetent"></a>`endnetent`
 
@@ -485,9 +503,24 @@ Closes the network database that `setnetent` or `getnetent` opened, and ends a w
 Cost:  
 One system call, `close`, for each source that holds a file open, such as `/etc/networks`.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::netdb;
+
+struct netent *entry = netdb::getnetent();
+uint32_t first = entry != nullptr ? entry.n_net : 0;    // the first network is all that was wanted
+netdb::endnetent();
+
+entry = netdb::getnetent();    // opens the database again, at its first entry
+assert(entry == nullptr || entry.n_net == first);
+netdb::endnetent();
+```
+
 See: POSIX `endnetent`.
 
-[lib/std/posix/netdb.cove:261](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L261)
+[lib/std/posix/netdb.cove:292](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L292)
 
 ## <a id="endprotoent"></a>`endprotoent`
 
@@ -500,9 +533,32 @@ Closes the protocol database that `setprotoent` or `getprotoent` opened, and end
 Cost:  
 One system call, `close`, for each source that holds a file open, such as `/etc/protocols`.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::posix::netdb;
+
+char name[64] = "unknown";
+struct protoent *entry = netdb::getprotoent();
+
+while (entry != nullptr && entry.p_proto != 17) {
+    entry = netdb::getprotoent();
+}
+
+if (entry != nullptr) {
+    int length = io::snprintf(name, sizeof(name), "%s", entry.p_name);    // copied while the entry is still valid
+    assert(length > 0);
+}
+
+netdb::endprotoent();    // the protocols after number 17 are not read
+io::printf("protocol 17 is %s\n", name);
+```
+
 See: POSIX `endprotoent`.
 
-[lib/std/posix/netdb.cove:271](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L271)
+[lib/std/posix/netdb.cove:324](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L324)
 
 ## <a id="endservent"></a>`endservent`
 
@@ -515,9 +571,30 @@ Closes the service database that `setservent` or `getservent` opened, and ends a
 Cost:  
 One system call, `close`, for each source that holds a file open, such as `/etc/services`.
 
+Example:
+
+```cove
+import std::libc::io;
+import std::libc::string;
+import std::posix::in;
+import std::posix::netdb;
+
+struct servent *entry = netdb::getservent();
+
+while (entry != nullptr && string::strcmp(entry.s_proto, "udp") != 0) {
+    entry = netdb::getservent();
+}
+
+if (entry != nullptr) {
+    io::printf("the first UDP service is %s, port %d\n", entry.s_name, in::ntohs((uint16_t)entry.s_port));
+}
+
+netdb::endservent();    // closes what the walk had opened, such as /etc/services
+```
+
 See: POSIX `endservent`.
 
-[lib/std/posix/netdb.cove:281](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L281)
+[lib/std/posix/netdb.cove:354](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L354)
 
 ## <a id="freeaddrinfo"></a>`freeaddrinfo`
 
@@ -535,9 +612,31 @@ Parameters:
 Cost:  
 No system call: one `free` per node and per canonical name.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+import std::posix::in;
+import std::posix::netdb;
+import std::posix::socket;
+
+struct addrinfo hints = { .ai_flags = AI_NUMERICHOST, .ai_family = AF_INET, .ai_socktype = SOCK_STREAM };
+struct addrinfo *found = nullptr;
+int failed = netdb::getaddrinfo("127.0.0.1", "8080", &hints, &found);
+assert(failed == 0);
+
+struct sockaddr_in server = {};
+string::memcpy(&server, found.ai_addr, sizeof(server));    // the address itself, not a pointer into the list
+netdb::freeaddrinfo(found);
+
+assert(in::ntohs(server.sin_port) == 8080);
+assert(in::ntohl(server.sin_addr.s_addr) == INADDR_LOOPBACK);
+```
+
 See: POSIX `freeaddrinfo`.
 
-[lib/std/posix/netdb.cove:295](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L295)
+[lib/std/posix/netdb.cove:389](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L389)
 
 ## <a id="gai_strerror"></a>`gai_strerror`
 
@@ -559,9 +658,26 @@ Returns:
 Cost:  
 No system call.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::posix::netdb;
+
+struct addrinfo hints = { .ai_flags = AI_NUMERICHOST };
+struct addrinfo *found = nullptr;
+int failed = netdb::getaddrinfo("127.0.0.one", "80", &hints, &found);
+assert(failed == EAI_NONAME);
+
+const char *why = netdb::gai_strerror(failed);    // strerror is for errno, not for EAI_ codes
+assert(why[0] != '\0');
+io::printf("127.0.0.one: %s\n", why);
+```
+
 See: POSIX `gai_strerror`.
 
-[lib/std/posix/netdb.cove:312](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L312)
+[lib/std/posix/netdb.cove:422](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L422)
 
 ## <a id="getaddrinfo"></a>`getaddrinfo`
 
@@ -593,9 +709,37 @@ the name service's configuration and the sources it names, such as `/etc/nsswitc
 netlink socket, which address families are configured. It makes one allocation per address. A later call reads
 less; the configuration decides the rest.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::netdb;
+import std::posix::socket;
+import std::posix::unistd;
+
+struct addrinfo hints = { .ai_flags = AI_NUMERICHOST | AI_NUMERICSERV, .ai_socktype = SOCK_STREAM };
+struct addrinfo *found = nullptr;
+int failed = netdb::getaddrinfo("127.0.0.1", "0", &hints, &found);    // without the flags, names such as "http" work
+assert(failed == 0);
+defer netdb::freeaddrinfo(found);
+
+int fd = -1;
+for (struct addrinfo *at = found; at != nullptr && fd == -1; at = at.ai_next) {
+    fd = socket::socket(at.ai_family, at.ai_socktype, at.ai_protocol);
+
+    if (fd != -1 && socket::bind(fd, at.ai_addr, at.ai_addrlen) != 0) {
+        unistd::close(fd);
+        fd = -1;    // this address does not work: try the next one
+    }
+}
+
+assert(fd >= 0);    // a server would listen on it now
+unistd::close(fd);
+```
+
 See: POSIX `getaddrinfo`.
 
-[lib/std/posix/netdb.cove:339](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L339)
+[lib/std/posix/netdb.cove:476](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L476)
 
 ## <a id="gethostent"></a>`gethostent`
 
@@ -615,9 +759,31 @@ The first call reads the name service's configuration, `/etc/host.conf`, `/etc/r
 `/etc/nsswitch.conf`, and opens the source, such as `/etc/hosts`, which stays open. A later call makes a `read` when
 its buffer runs out.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::posix::netdb;
+import std::posix::socket;
+
+for (struct hostent *host = netdb::gethostent(); host != nullptr; host = netdb::gethostent()) {
+    assert(host.h_length == (host.h_addrtype == AF_INET ? 4 : 16));
+    io::printf("%s", host.h_name);
+
+    for (int i = 0; host.h_aliases[i] != nullptr; i++) {
+        io::printf(" or %s", host.h_aliases[i]);
+    }
+
+    io::printf("\n");
+}
+
+netdb::endhostent();
+```
+
 See: POSIX `gethostent`.
 
-[lib/std/posix/netdb.cove:355](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L355)
+[lib/std/posix/netdb.cove:513](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L513)
 
 ## <a id="getnameinfo"></a>`getnameinfo`
 
@@ -650,9 +816,30 @@ reading the name service's configuration on the first call, then the sources it 
 maybe DNS servers over the network; and the service as `getservbyport` does, from `/etc/services`. The
 configuration decides the rest.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+import std::posix::in;
+import std::posix::netdb;
+import std::posix::socket;
+
+// a client's address, as accept gives it
+struct sockaddr_in client = { .sin_family = AF_INET, .sin_port = in::htons(50123) };
+client.sin_addr.s_addr = in::htonl(INADDR_LOOPBACK);
+
+char host[NI_MAXHOST];
+char port[NI_MAXSERV];
+int failed = netdb::getnameinfo((struct sockaddr *)&client, sizeof(client), host, sizeof(host), port, sizeof(port),
+    NI_NUMERICHOST | NI_NUMERICSERV);    // for a log: the numbers, without a lookup
+assert(failed == 0);
+assert(string::strcmp(host, "127.0.0.1") == 0 && string::strcmp(port, "50123") == 0);
+```
+
 See: POSIX `getnameinfo`.
 
-[lib/std/posix/netdb.cove:383](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L383)
+[lib/std/posix/netdb.cove:561](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L561)
 
 ## <a id="getnetbyaddr"></a>`getnetbyaddr`
 
@@ -676,9 +863,23 @@ Cost:
 The first call reads `/etc/host.conf`, `/etc/resolv.conf` and `/etc/nsswitch.conf`; each call then reads the sources
 that the `networks` line names, such as `/etc/networks`. The configuration decides the rest.
 
+Example (not run):
+
+```cove
+import std::libc::io;
+import std::posix::inet;
+import std::posix::netdb;
+import std::posix::socket;
+
+uint32_t network = inet::inet_network("169.254.0.0");    // in host byte order, as getnetbyaddr takes it
+struct netent *entry = netdb::getnetbyaddr(network, AF_INET);
+
+io::printf("169.254.0.0 is %s\n", entry != nullptr ? entry.n_name : "not named");
+```
+
 See: POSIX `getnetbyaddr`.
 
-[lib/std/posix/netdb.cove:402](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L402)
+[lib/std/posix/netdb.cove:593](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L593)
 
 ## <a id="getnetbyname"></a>`getnetbyname`
 
@@ -701,9 +902,24 @@ Cost:
 The first call reads `/etc/host.conf`, `/etc/resolv.conf` and `/etc/nsswitch.conf`; each call then reads the sources
 that the `networks` line names, such as `/etc/networks`. The configuration decides the rest.
 
+Example (not run):
+
+```cove
+import std::libc::io;
+import std::posix::netdb;
+
+struct netent *entry = netdb::getnetbyname("loopback");
+
+if (entry != nullptr) {
+    io::printf("%s is network %#x\n", entry.n_name, entry.n_net);    // in host byte order
+} else {
+    io::puts("no network is named loopback");
+}
+```
+
 See: POSIX `getnetbyname`.
 
-[lib/std/posix/netdb.cove:420](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L420)
+[lib/std/posix/netdb.cove:625](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L625)
 
 ## <a id="getnetent"></a>`getnetent`
 
@@ -722,9 +938,29 @@ Cost:
 The first call reads `/etc/host.conf`, `/etc/resolv.conf` and `/etc/nsswitch.conf`, and opens the source, such as
 `/etc/networks`, which stays open. A later call makes a `read` when its buffer runs out.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::posix::in;
+import std::posix::inet;
+import std::posix::netdb;
+import std::posix::socket;
+
+for (struct netent *entry = netdb::getnetent(); entry != nullptr; entry = netdb::getnetent()) {
+    assert(entry.n_addrtype == AF_INET);
+
+    struct in_addr number = { .s_addr = in::htonl(entry.n_net) };    // n_net is in host byte order
+    io::printf("%-20s %s\n", entry.n_name, inet::inet_ntoa(number));
+}
+
+netdb::endnetent();
+```
+
 See: POSIX `getnetent`.
 
-[lib/std/posix/netdb.cove:435](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L435)
+[lib/std/posix/netdb.cove:659](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L659)
 
 ## <a id="getprotobyname"></a>`getprotobyname`
 
@@ -747,9 +983,27 @@ Cost:
 The first call reads `/etc/nsswitch.conf` and loads the NSS modules that its `protocols` line names; each call then
 reads the sources, such as `/etc/protocols`. The configuration decides the rest.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::in;
+import std::posix::netdb;
+import std::posix::socket;
+import std::posix::unistd;
+
+struct protoent *entry = netdb::getprotobyname("tcp");
+int tcp = entry != nullptr ? entry.p_proto : IPPROTO_TCP;    // a small container may have no database
+assert(tcp == 6);
+
+int fd = socket::socket(AF_INET, SOCK_STREAM, tcp);
+assert(fd >= 0);
+unistd::close(fd);
+```
+
 See: POSIX `getprotobyname`.
 
-[lib/std/posix/netdb.cove:453](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L453)
+[lib/std/posix/netdb.cove:694](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L694)
 
 ## <a id="getprotobynumber"></a>`getprotobynumber`
 
@@ -772,9 +1026,27 @@ Cost:
 The first call reads `/etc/nsswitch.conf` and loads the NSS modules that its `protocols` line names; each call then
 reads the sources, such as `/etc/protocols`. The configuration decides the rest.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::posix::netdb;
+
+int number = 17;    // from the header of a captured packet
+struct protoent *entry = netdb::getprotobynumber(number);
+
+if (entry != nullptr) {
+    assert(entry.p_proto == 17);
+    io::printf("a packet of %s\n", entry.p_name);
+} else {
+    io::printf("a packet of protocol %d\n", number);
+}
+```
+
 See: POSIX `getprotobynumber`.
 
-[lib/std/posix/netdb.cove:471](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L471)
+[lib/std/posix/netdb.cove:729](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L729)
 
 ## <a id="getprotoent"></a>`getprotoent`
 
@@ -793,9 +1065,26 @@ Cost:
 The first call reads `/etc/nsswitch.conf`, loads the NSS modules that its `protocols` line names, and opens the
 source, such as `/etc/protocols`, which stays open. A later call makes a `read` when its buffer runs out.
 
+Example:
+
+```cove
+import std::libc::io;
+import std::posix::netdb;
+
+int count = 0;
+
+for (struct protoent *entry = netdb::getprotoent(); entry != nullptr; entry = netdb::getprotoent()) {
+    io::printf("%3d %s\n", entry.p_proto, entry.p_name);
+    count++;
+}
+
+netdb::endprotoent();
+io::printf("%d protocols\n", count);    // 0 also when there is no database
+```
+
 See: POSIX `getprotoent`.
 
-[lib/std/posix/netdb.cove:486](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L486)
+[lib/std/posix/netdb.cove:760](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L760)
 
 ## <a id="getservbyname"></a>`getservbyname`
 
@@ -819,9 +1108,26 @@ Cost:
 The first call reads `/etc/nsswitch.conf`, tries `nscd`, and loads the NSS modules that its `services` line names;
 each call then reads the sources, such as `/etc/services`. The configuration decides the rest.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::in;
+import std::posix::netdb;
+
+struct servent *entry = netdb::getservbyname("http", "tcp");
+int http = entry != nullptr ? entry.s_port : in::htons(80);    // copied: the next call may overwrite the entry
+
+entry = netdb::getservbyname("https", "tcp");
+int https = entry != nullptr ? entry.s_port : in::htons(443);
+
+assert(in::ntohs((uint16_t)http) == 80);    // s_port is in network byte order
+assert(in::ntohs((uint16_t)https) == 443);
+```
+
 See: POSIX `getservbyname`.
 
-[lib/std/posix/netdb.cove:505](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L505)
+[lib/std/posix/netdb.cove:795](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L795)
 
 ## <a id="getservbyport"></a>`getservbyport`
 
@@ -845,9 +1151,28 @@ Cost:
 The first call reads `/etc/nsswitch.conf`, tries `nscd`, and loads the NSS modules that its `services` line names;
 each call then reads the sources, such as `/etc/services`. The configuration decides the rest.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::posix::in;
+import std::posix::netdb;
+
+uint16_t port = 22;    // an open port that a scan of this machine found
+struct servent *entry = netdb::getservbyport(in::htons(port), "tcp");
+
+if (entry != nullptr) {
+    assert(entry.s_port == in::htons(port));
+    io::printf("port %d is usually %s\n", port, entry.s_name);
+} else {
+    io::printf("port %d has no usual service\n", port);
+}
+```
+
 See: POSIX `getservbyport`.
 
-[lib/std/posix/netdb.cove:524](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L524)
+[lib/std/posix/netdb.cove:832](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L832)
 
 ## <a id="getservent"></a>`getservent`
 
@@ -866,9 +1191,31 @@ Cost:
 The first call reads `/etc/nsswitch.conf`, loads the NSS modules that its `services` line names, and opens the
 source, such as `/etc/services`, which stays open. A later call makes a `read` when its buffer runs out.
 
+Example:
+
+```cove
+import std::libc::io;
+import std::posix::in;
+import std::posix::netdb;
+
+int reserved = 0;
+int others = 0;
+
+for (struct servent *entry = netdb::getservent(); entry != nullptr; entry = netdb::getservent()) {
+    if (in::ntohs((uint16_t)entry.s_port) < IPPORT_RESERVED) {
+        reserved++;
+    } else {
+        others++;
+    }
+}
+
+netdb::endservent();
+io::printf("%d services below port 1024, %d above\n", reserved, others);
+```
+
 See: POSIX `getservent`.
 
-[lib/std/posix/netdb.cove:539](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L539)
+[lib/std/posix/netdb.cove:868](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L868)
 
 ## <a id="sethostent"></a>`sethostent`
 
@@ -886,9 +1233,30 @@ Cost:
 The first use reads the name service's configuration, `/etc/host.conf`, `/etc/resolv.conf` and
 `/etc/nsswitch.conf`; then it opens the source, such as `/etc/hosts`, or rewinds it.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::netdb;
+
+int hosts = 0;
+while (netdb::gethostent() != nullptr) {
+    hosts++;
+}
+
+netdb::sethostent(0);    // back to the first entry, for a second pass
+int again = 0;
+while (netdb::gethostent() != nullptr) {
+    again++;
+}
+
+netdb::endhostent();
+assert(again == hosts);
+```
+
 See: POSIX `sethostent`.
 
-[lib/std/posix/netdb.cove:553](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L553)
+[lib/std/posix/netdb.cove:902](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L902)
 
 ## <a id="setnetent"></a>`setnetent`
 
@@ -906,9 +1274,26 @@ Cost:
 The first use reads `/etc/host.conf`, `/etc/resolv.conf` and `/etc/nsswitch.conf`; then it opens the source, such as
 `/etc/networks`, or rewinds it.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::netdb;
+
+netdb::setnetent(0);    // from the first entry, wherever an earlier walk stopped
+struct netent *entry = netdb::getnetent();
+uint32_t first = entry != nullptr ? entry.n_net : 0;
+entry = netdb::getnetent();    // the second, if there is one
+
+netdb::setnetent(0);
+entry = netdb::getnetent();
+assert(entry == nullptr || entry.n_net == first);
+netdb::endnetent();
+```
+
 See: POSIX `setnetent`.
 
-[lib/std/posix/netdb.cove:567](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L567)
+[lib/std/posix/netdb.cove:932](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L932)
 
 ## <a id="setprotoent"></a>`setprotoent`
 
@@ -927,9 +1312,30 @@ Cost:
 The first use reads `/etc/nsswitch.conf` and loads the NSS modules it names; then it opens the source, such as
 `/etc/protocols`, or rewinds it.
 
+Example:
+
+```cove
+import std::libc::io;
+import std::libc::string;
+import std::posix::netdb;
+
+size_t widest = 0;
+for (struct protoent *entry = netdb::getprotoent(); entry != nullptr; entry = netdb::getprotoent()) {
+    size_t width = string::strlen(entry.p_name);
+    widest = width > widest ? width : widest;
+}
+
+netdb::setprotoent(0);    // the second pass prints, now that the width is known
+for (struct protoent *entry = netdb::getprotoent(); entry != nullptr; entry = netdb::getprotoent()) {
+    io::printf("%-*s %3d\n", (int)widest, entry.p_name, entry.p_proto);
+}
+
+netdb::endprotoent();
+```
+
 See: POSIX `setprotoent`.
 
-[lib/std/posix/netdb.cove:582](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L582)
+[lib/std/posix/netdb.cove:967](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L967)
 
 ## <a id="setservent"></a>`setservent`
 
@@ -947,9 +1353,36 @@ Cost:
 The first use reads `/etc/nsswitch.conf` and loads the NSS modules it names; then it opens the source, such as
 `/etc/services`, or rewinds it.
 
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::libc::stdlib;
+import std::posix::netdb;
+
+size_t count = 0;
+while (netdb::getservent() != nullptr) {
+    count++;
+}
+
+int *ports = stdlib::calloc(count + 1, sizeof(int));
+assert(ports != nullptr);
+
+netdb::setservent(0);    // the first pass counted, the second fills the array
+size_t filled = 0;
+for (struct servent *entry = netdb::getservent(); entry != nullptr && filled < count; entry = netdb::getservent()) {
+    ports[filled++] = entry.s_port;
+}
+
+netdb::endservent();
+assert(filled == count);
+stdlib::free(ports);
+```
+
 See: POSIX `setservent`.
 
-[lib/std/posix/netdb.cove:596](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L596)
+[lib/std/posix/netdb.cove:1007](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1007)
 
 ## <a id="endnetgrent"></a>`endnetgrent`
 
@@ -962,9 +1395,26 @@ Ends a walk of a netgroup that `setnetgrent` started, and frees what the walk he
 Cost:  
 No system call with the `files` source, which `setnetgrent` read whole; another source may close a connection.
 
+Example (not run):
+
+```cove
+import std::libc::io;
+import std::posix::netdb;
+
+char *host = nullptr;
+char *user = nullptr;
+char *domain = nullptr;
+
+if (netdb::setnetgrent("admins") == 1 && netdb::getnetgrent(&host, &user, &domain) == 1) {
+    io::printf("the first admin is %s\n", user != nullptr ? user : "anyone");
+}
+
+netdb::endnetgrent();    // the other members are not wanted
+```
+
 See: Linux `setnetgrent(3)`.
 
-[lib/std/posix/netdb.cove:606](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L606)
+[lib/std/posix/netdb.cove:1033](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1033)
 
 ## <a id="endrpcent"></a>`endrpcent`
 
@@ -977,9 +1427,23 @@ Closes the RPC database that `setrpcent` or `getrpcent` opened, and ends a walk 
 Cost:  
 One system call, `close`, for each source that holds a file open, such as `/etc/rpc`.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::netdb;
+
+netdb::setrpcent(1);    // keeps the database open between the lookups below
+struct rpcent *entry = netdb::getrpcbyname("nfs");
+assert(entry == nullptr || entry.r_number == 100'003);
+entry = netdb::getrpcbyname("mountd");
+assert(entry == nullptr || entry.r_number == 100'005);
+netdb::endrpcent();    // and closes it after the last one
+```
+
 See: Linux `getrpcent(3)`.
 
-[lib/std/posix/netdb.cove:616](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L616)
+[lib/std/posix/netdb.cove:1056](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1056)
 
 ## <a id="gethostbyaddr"></a>`gethostbyaddr`
 
@@ -1006,9 +1470,27 @@ The first call reads `/etc/host.conf`, `/etc/resolv.conf` and `/etc/nsswitch.con
 asks the sources that the `hosts` line names, such as `/etc/hosts`, which it reads again, and maybe DNS servers over
 the network. The configuration decides the rest.
 
+Example (not run):
+
+```cove
+import std::libc::io;
+import std::posix::in;
+import std::posix::netdb;
+import std::posix::socket;
+
+struct in_addr client = { .s_addr = in::htonl(INADDR_LOOPBACK) };    // from the address that accept gave
+struct hostent *entry = netdb::gethostbyaddr(&client, sizeof(client), AF_INET);
+
+if (entry != nullptr) {
+    io::printf("connected: %s\n", entry.h_name);
+} else {
+    netdb::herror("client");    // h_errno says why, not errno
+}
+```
+
 See: Linux `gethostbyaddr(3)`.
 
-[lib/std/posix/netdb.cove:638](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L638)
+[lib/std/posix/netdb.cove:1095](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1095)
 
 ## <a id="gethostbyaddr_r"></a>`gethostbyaddr_r`
 
@@ -1041,9 +1523,31 @@ The first call reads `/etc/host.conf`, `/etc/resolv.conf` and `/etc/nsswitch.con
 asks the sources that the `hosts` line names, such as `/etc/hosts`, which it reads again, and maybe DNS servers over
 the network. The configuration decides the rest.
 
+Example (not run):
+
+```cove
+import std::libc::io;
+import std::posix::in;
+import std::posix::netdb;
+import std::posix::socket;
+
+struct in6_addr client = in6addr_loopback;
+struct hostent entry = {};
+struct hostent *found = nullptr;
+char room[4096];
+int code = 0;
+int failed = netdb::gethostbyaddr_r(&client, sizeof(client), AF_INET6, &entry, room, sizeof(room), &found, &code);
+
+if (failed == 0 && found != nullptr) {
+    io::printf("connected: %s\n", entry.h_name);    // the name is in room, which no other thread writes
+} else {
+    io::printf("no name: %s\n", netdb::hstrerror(code));
+}
+```
+
 See: Linux `gethostbyname(3)`.
 
-[lib/std/posix/netdb.cove:666](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L666)
+[lib/std/posix/netdb.cove:1144](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1144)
 
 ## <a id="gethostbyname"></a>`gethostbyname`
 
@@ -1069,9 +1573,25 @@ The first call reads `/etc/host.conf`, `/etc/resolv.conf` and `/etc/nsswitch.con
 asks the sources that the `hosts` line names, such as `/etc/hosts`, which it reads again, and maybe DNS servers over
 the network. The configuration decides the rest.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+import std::posix::in;
+import std::posix::netdb;
+
+struct hostent *entry = netdb::gethostbyname("127.0.0.1");    // a number needs no lookup; a name may ask a server
+assert(entry != nullptr && entry.h_length == 4);
+
+struct in_addr address = {};
+string::memcpy(&address, entry.h_addr_list[0], sizeof(address));    // copied: the next call may overwrite it
+assert(in::ntohl(address.s_addr) == INADDR_LOOPBACK);
+```
+
 See: Linux `gethostbyname(3)`.
 
-[lib/std/posix/netdb.cove:687](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L687)
+[lib/std/posix/netdb.cove:1180](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1180)
 
 ## <a id="gethostbyname2"></a>`gethostbyname2`
 
@@ -1097,9 +1617,26 @@ The first call reads `/etc/host.conf`, `/etc/resolv.conf` and `/etc/nsswitch.con
 asks the sources that the `hosts` line names, such as `/etc/hosts`, which it reads again, and maybe DNS servers over
 the network. The configuration decides the rest.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+import std::posix::in;
+import std::posix::netdb;
+import std::posix::socket;
+
+struct hostent *entry = netdb::gethostbyname2("::1", AF_INET6);    // gethostbyname finds IPv4 addresses only
+assert(entry != nullptr && entry.h_addrtype == AF_INET6 && entry.h_length == 16);
+
+struct in6_addr address = {};
+string::memcpy(&address, entry.h_addr_list[0], sizeof(address));
+assert(IN6_IS_ADDR_LOOPBACK(&address));
+```
+
 See: Linux `gethostbyname(3)`.
 
-[lib/std/posix/netdb.cove:708](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L708)
+[lib/std/posix/netdb.cove:1217](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1217)
 
 ## <a id="gethostbyname2_r"></a>`gethostbyname2_r`
 
@@ -1131,9 +1668,37 @@ The first call reads `/etc/host.conf`, `/etc/resolv.conf` and `/etc/nsswitch.con
 asks the sources that the `hosts` line names, such as `/etc/hosts`, which it reads again, and maybe DNS servers over
 the network. The configuration decides the rest.
 
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::libc::errno;
+import std::libc::stdlib;
+import std::posix::netdb;
+import std::posix::socket;
+
+struct hostent entry = {};
+struct hostent *found = nullptr;
+int code = 0;
+size_t size = 16;
+char *room = stdlib::malloc(size);
+assert(room != nullptr);
+
+while (netdb::gethostbyname2_r("::1", AF_INET6, &entry, room, size, &found, &code) == ERANGE) {
+    size *= 2;    // the entry did not fit: try again with more room
+    stdlib::free(room);
+    room = stdlib::malloc(size);
+    assert(room != nullptr);
+}
+
+assert(found == &entry && entry.h_length == 16);
+stdlib::free(room);    // the entry's strings and addresses go with it
+```
+
 See: Linux `gethostbyname(3)`.
 
-[lib/std/posix/netdb.cove:735](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L735)
+[lib/std/posix/netdb.cove:1271](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1271)
 
 ## <a id="gethostbyname_r"></a>`gethostbyname_r`
 
@@ -1164,9 +1729,33 @@ The first call reads `/etc/host.conf`, `/etc/resolv.conf` and `/etc/nsswitch.con
 asks the sources that the `hosts` line names, such as `/etc/hosts`, which it reads again, and maybe DNS servers over
 the network. The configuration decides the rest.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+import std::posix::netdb;
+
+struct hostent primary = {};
+struct hostent backup = {};
+char primary_room[1024];
+char backup_room[1024];
+struct hostent *found = nullptr;
+int code = 0;
+
+int failed = netdb::gethostbyname_r("192.0.2.1", &primary, primary_room, sizeof(primary_room), &found, &code);
+assert(failed == 0 && found == &primary);
+failed = netdb::gethostbyname_r("192.0.2.2", &backup, backup_room, sizeof(backup_room), &found, &code);
+assert(failed == 0 && found == &backup);
+
+// both entries stay valid, each in its own buffer
+assert(string::strcmp(primary.h_name, "192.0.2.1") == 0);
+assert(string::strcmp(backup.h_name, "192.0.2.2") == 0);
+```
+
 See: Linux `gethostbyname(3)`.
 
-[lib/std/posix/netdb.cove:761](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L761)
+[lib/std/posix/netdb.cove:1320](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1320)
 
 ## <a id="gethostent_r"></a>`gethostent_r`
 
@@ -1194,9 +1783,32 @@ Cost:
 The first call reads `/etc/host.conf`, `/etc/resolv.conf` and `/etc/nsswitch.conf`, and opens the source, such as
 `/etc/hosts`, which stays open. A later call makes a `read` when its buffer runs out.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::errno;
+import std::libc::io;
+import std::posix::netdb;
+
+struct hostent host = {};
+struct hostent *found = nullptr;
+char room[8192];
+int code = 0;
+int failed = netdb::gethostent_r(&host, room, sizeof(room), &found, &code);
+
+while (failed == 0) {
+    io::printf("%s\n", host.h_name);
+    failed = netdb::gethostent_r(&host, room, sizeof(room), &found, &code);
+}
+
+netdb::endhostent();
+assert(failed == ENOENT && found == nullptr);    // the end of the database, not a buffer too small
+```
+
 See: Linux `gethostbyname(3)`.
 
-[lib/std/posix/netdb.cove:784](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L784)
+[lib/std/posix/netdb.cove:1365](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1365)
 
 ## <a id="getnetbyaddr_r"></a>`getnetbyaddr_r`
 
@@ -1226,9 +1838,31 @@ Cost:
 The first call reads `/etc/host.conf`, `/etc/resolv.conf` and `/etc/nsswitch.conf`; each call then reads the sources
 that the `networks` line names, such as `/etc/networks`. The configuration decides the rest.
 
+Example (not run):
+
+```cove
+import std::libc::io;
+import std::posix::inet;
+import std::posix::netdb;
+import std::posix::socket;
+
+struct netent entry = {};
+struct netent *found = nullptr;
+char room[1024];
+int code = 0;
+uint32_t network = inet::inet_network("127.0.0.0");
+int failed = netdb::getnetbyaddr_r(network, AF_INET, &entry, room, sizeof(room), &found, &code);
+
+if (failed == 0 && found != nullptr) {
+    io::printf("127.0.0.0 is %s\n", entry.n_name);
+} else {
+    io::puts("127.0.0.0 has no name");
+}
+```
+
 See: Linux `getnetent_r(3)`.
 
-[lib/std/posix/netdb.cove:809](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L809)
+[lib/std/posix/netdb.cove:1411](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1411)
 
 ## <a id="getnetbyname_r"></a>`getnetbyname_r`
 
@@ -1257,9 +1891,31 @@ Cost:
 The first call reads `/etc/host.conf`, `/etc/resolv.conf` and `/etc/nsswitch.conf`; each call then reads the sources
 that the `networks` line names, such as `/etc/networks`. The configuration decides the rest.
 
+Example (not run):
+
+```cove
+import std::libc::errno;
+import std::libc::io;
+import std::posix::netdb;
+
+struct netent entry = {};
+struct netent *found = nullptr;
+char room[1024];
+int code = 0;
+int failed = netdb::getnetbyname_r("link-local", &entry, room, sizeof(room), &found, &code);
+
+if (failed == ERANGE) {
+    io::puts("the entry needs a larger buffer");
+} else if (found == nullptr) {
+    io::printf("link-local: %s\n", netdb::hstrerror(code));
+} else {
+    io::printf("link-local is network %#x\n", entry.n_net);
+}
+```
+
 See: Linux `getnetent_r(3)`.
 
-[lib/std/posix/netdb.cove:833](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L833)
+[lib/std/posix/netdb.cove:1456](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1456)
 
 ## <a id="getnetent_r"></a>`getnetent_r`
 
@@ -1286,9 +1942,31 @@ Cost:
 The first call reads `/etc/host.conf`, `/etc/resolv.conf` and `/etc/nsswitch.conf`, and opens the source, such as
 `/etc/networks`, which stays open. A later call makes a `read` when its buffer runs out.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::errno;
+import std::libc::string;
+import std::posix::netdb;
+
+struct netent entry = {};
+struct netent *found = nullptr;
+char room[4096];
+int code = 0;
+bool named = false;
+
+while (!named && netdb::getnetent_r(&entry, room, sizeof(room), &found, &code) == 0) {
+    named = string::strcmp(entry.n_name, "loopback") == 0;
+}
+
+netdb::endnetent();    // entry stays valid, since its name is in room
+assert(!named || entry.n_name[0] == 'l');
+```
+
 See: Linux `getnetent_r(3)`.
 
-[lib/std/posix/netdb.cove:855](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L855)
+[lib/std/posix/netdb.cove:1499](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1499)
 
 ## <a id="getnetgrent"></a>`getnetgrent`
 
@@ -1315,9 +1993,28 @@ The first call reads `/etc/nsswitch.conf`, tries `nscd`, and loads the NSS modul
 then it asks those sources, such as `/etc/netgroup` or NIS servers over the network. The configuration decides the
 rest.
 
+Example (not run):
+
+```cove
+import std::libc::io;
+import std::posix::netdb;
+
+char *host = nullptr;
+char *user = nullptr;
+char *domain = nullptr;
+
+if (netdb::setnetgrent("admins") == 1) {
+    while (netdb::getnetgrent(&host, &user, &domain) == 1) {
+        io::printf("%s\n", user != nullptr ? user : "any user");    // null matches anything
+    }
+}
+
+netdb::endnetgrent();
+```
+
 See: Linux `setnetgrent(3)`.
 
-[lib/std/posix/netdb.cove:877](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L877)
+[lib/std/posix/netdb.cove:1539](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1539)
 
 ## <a id="getnetgrent_r"></a>`getnetgrent_r`
 
@@ -1345,9 +2042,29 @@ The first call reads `/etc/nsswitch.conf`, tries `nscd`, and loads the NSS modul
 then it asks those sources, such as `/etc/netgroup` or NIS servers over the network. The configuration decides the
 rest.
 
+Example (not run):
+
+```cove
+import std::libc::io;
+import std::posix::netdb;
+
+char *host = nullptr;
+char *user = nullptr;
+char *domain = nullptr;
+char room[1024];
+
+if (netdb::setnetgrent("trusted-hosts") == 1) {
+    while (netdb::getnetgrent_r(&host, &user, &domain, room, sizeof(room)) == 1) {
+        io::printf("%s\n", host != nullptr ? host : "any host");    // the string is in room
+    }
+}
+
+netdb::endnetgrent();
+```
+
 See: Linux `setnetgrent(3)`.
 
-[lib/std/posix/netdb.cove:900](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L900)
+[lib/std/posix/netdb.cove:1581](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1581)
 
 ## <a id="getprotobyname_r"></a>`getprotobyname_r`
 
@@ -1375,9 +2092,26 @@ Cost:
 The first call reads `/etc/nsswitch.conf` and loads the NSS modules that its `protocols` line names; each call then
 reads the sources, such as `/etc/protocols`. The configuration decides the rest.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::netdb;
+
+struct protoent entry = {};
+struct protoent *found = nullptr;
+char room[1024];
+
+int failed = netdb::getprotobyname_r("tcp", &entry, room, sizeof(room), &found);
+assert(found == nullptr || (failed == 0 && entry.p_proto == 6));
+
+failed = netdb::getprotobyname_r("carrier-pigeon", &entry, room, sizeof(room), &found);
+assert(found == nullptr);    // no entry matches: the null pointer tells, as the call may well return 0
+```
+
 See: Linux `getprotoent_r(3)`.
 
-[lib/std/posix/netdb.cove:923](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L923)
+[lib/std/posix/netdb.cove:1620](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1620)
 
 ## <a id="getprotobynumber_r"></a>`getprotobynumber_r`
 
@@ -1405,9 +2139,34 @@ Cost:
 The first call reads `/etc/nsswitch.conf` and loads the NSS modules that its `protocols` line names; each call then
 reads the sources, such as `/etc/protocols`. The configuration decides the rest.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::posix::netdb;
+
+struct protoent outer = {};
+struct protoent inner = {};
+struct protoent *is_outer = nullptr;
+struct protoent *is_inner = nullptr;
+char outer_room[1024];
+char inner_room[1024];
+
+// a tunnel: IPv6 packets, number 41, that carry TCP, number 6
+int failed = netdb::getprotobynumber_r(41, &outer, outer_room, sizeof(outer_room), &is_outer);
+assert(is_outer == nullptr || (failed == 0 && outer.p_proto == 41));
+failed = netdb::getprotobynumber_r(6, &inner, inner_room, sizeof(inner_room), &is_inner);
+assert(is_inner == nullptr || (failed == 0 && inner.p_proto == 6));
+
+if (is_outer != nullptr && is_inner != nullptr) {
+    io::printf("%s in %s\n", inner.p_name, outer.p_name);    // both names at once
+}
+```
+
 See: Linux `getprotoent_r(3)`.
 
-[lib/std/posix/netdb.cove:946](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L946)
+[lib/std/posix/netdb.cove:1667](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1667)
 
 ## <a id="getprotoent_r"></a>`getprotoent_r`
 
@@ -1433,9 +2192,34 @@ Cost:
 The first call reads `/etc/nsswitch.conf`, loads the NSS modules that its `protocols` line names, and opens the
 source, such as `/etc/protocols`, which stays open. A later call makes a `read` when its buffer runs out.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::errno;
+import std::libc::io;
+import std::posix::netdb;
+
+struct protoent entry = {};
+struct protoent *found = nullptr;
+char room[4096];
+int failed = netdb::getprotoent_r(&entry, room, sizeof(room), &found);
+
+while (failed == 0) {
+    if (entry.p_aliases[0] != nullptr) {
+        io::printf("%s is also %s\n", entry.p_name, entry.p_aliases[0]);
+    }
+
+    failed = netdb::getprotoent_r(&entry, room, sizeof(room), &found);
+}
+
+netdb::endprotoent();
+assert(failed == ENOENT);    // every entry was read
+```
+
 See: Linux `getprotoent_r(3)`.
 
-[lib/std/posix/netdb.cove:967](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L967)
+[lib/std/posix/netdb.cove:1712](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1712)
 
 ## <a id="getrpcbyname"></a>`getrpcbyname`
 
@@ -1458,9 +2242,26 @@ Cost:
 The first call reads `/etc/nsswitch.conf` and loads the NSS modules that its `rpc` line names; each call then reads
 the sources, such as `/etc/rpc`. The configuration decides the rest.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::posix::netdb;
+
+struct rpcent *entry = netdb::getrpcbyname("portmapper");
+
+if (entry != nullptr) {
+    assert(entry.r_number == 100'000);
+    io::printf("asking RPC program %d\n", entry.r_number);
+} else {
+    io::puts("the RPC database does not list portmapper");
+}
+```
+
 See: Linux `getrpcent(3)`.
 
-[lib/std/posix/netdb.cove:985](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L985)
+[lib/std/posix/netdb.cove:1746](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1746)
 
 ## <a id="getrpcbyname_r"></a>`getrpcbyname_r`
 
@@ -1488,9 +2289,32 @@ Cost:
 The first call reads `/etc/nsswitch.conf` and loads the NSS modules that its `rpc` line names; each call then reads
 the sources, such as `/etc/rpc`. The configuration decides the rest.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::netdb;
+
+struct rpcent files = {};
+struct rpcent mounts = {};
+struct rpcent *has_files = nullptr;
+struct rpcent *has_mounts = nullptr;
+char files_room[1024];
+char mounts_room[1024];
+
+int failed = netdb::getrpcbyname_r("nfs", &files, files_room, sizeof(files_room), &has_files);
+assert(has_files == nullptr || failed == 0);
+failed = netdb::getrpcbyname_r("mountd", &mounts, mounts_room, sizeof(mounts_room), &has_mounts);
+assert(has_mounts == nullptr || failed == 0);
+
+// the second lookup left the first entry alone
+assert(has_files == nullptr || files.r_number == 100'003);
+assert(has_mounts == nullptr || mounts.r_number == 100'005);
+```
+
 See: Linux `getrpcent_r(3)`.
 
-[lib/std/posix/netdb.cove:1008](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1008)
+[lib/std/posix/netdb.cove:1791](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1791)
 
 ## <a id="getrpcbynumber"></a>`getrpcbynumber`
 
@@ -1513,9 +2337,23 @@ Cost:
 The first call reads `/etc/nsswitch.conf` and loads the NSS modules that its `rpc` line names; each call then reads
 the sources, such as `/etc/rpc`. The configuration decides the rest.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::posix::netdb;
+
+int number = 100'003;    // from an RPC message in a log
+struct rpcent *entry = netdb::getrpcbynumber(number);
+assert(entry == nullptr || entry.r_number == number);
+
+io::printf("program %d is %s\n", number, entry != nullptr ? entry.r_name : "unknown");
+```
+
 See: Linux `getrpcent(3)`.
 
-[lib/std/posix/netdb.cove:1026](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1026)
+[lib/std/posix/netdb.cove:1822](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1822)
 
 ## <a id="getrpcbynumber_r"></a>`getrpcbynumber_r`
 
@@ -1543,9 +2381,30 @@ Cost:
 The first call reads `/etc/nsswitch.conf` and loads the NSS modules that its `rpc` line names; each call then reads
 the sources, such as `/etc/rpc`. The configuration decides the rest.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::errno;
+import std::libc::io;
+import std::posix::netdb;
+
+struct rpcent entry = {};
+struct rpcent *found = nullptr;
+char room[1024];
+int failed = netdb::getrpcbynumber_r(100'000, &entry, room, sizeof(room), &found);
+
+if (failed == ERANGE) {
+    io::puts("the entry needs a larger buffer");
+} else if (found != nullptr) {
+    assert(found == &entry && entry.r_number == 100'000);
+    io::printf("program 100000 is %s\n", entry.r_name);
+}
+```
+
 See: Linux `getrpcent_r(3)`.
 
-[lib/std/posix/netdb.cove:1049](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1049)
+[lib/std/posix/netdb.cove:1865](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1865)
 
 ## <a id="getrpcent"></a>`getrpcent`
 
@@ -1564,9 +2423,24 @@ Cost:
 The first call reads `/etc/nsswitch.conf`, loads the NSS modules that its `rpc` line names, and opens the source,
 such as `/etc/rpc`, which stays open. A later call makes a `read` when its buffer runs out.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::posix::netdb;
+
+for (struct rpcent *entry = netdb::getrpcent(); entry != nullptr; entry = netdb::getrpcent()) {
+    assert(entry.r_name[0] != '\0');
+    io::printf("%d %s\n", entry.r_number, entry.r_name);
+}
+
+netdb::endrpcent();
+```
+
 See: Linux `getrpcent(3)`.
 
-[lib/std/posix/netdb.cove:1064](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1064)
+[lib/std/posix/netdb.cove:1894](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1894)
 
 ## <a id="getrpcent_r"></a>`getrpcent_r`
 
@@ -1592,9 +2466,33 @@ Cost:
 The first call reads `/etc/nsswitch.conf`, loads the NSS modules that its `rpc` line names, and opens the source,
 such as `/etc/rpc`, which stays open. A later call makes a `read` when its buffer runs out.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::errno;
+import std::libc::io;
+import std::posix::netdb;
+
+struct rpcent entry = {};
+struct rpcent *found = nullptr;
+char room[4096];
+int count = 0;
+int failed = netdb::getrpcent_r(&entry, room, sizeof(room), &found);
+
+while (failed == 0) {
+    count++;
+    failed = netdb::getrpcent_r(&entry, room, sizeof(room), &found);
+}
+
+netdb::endrpcent();
+assert(failed == ENOENT && found == nullptr);    // the end, not an error
+io::printf("%d RPC programs\n", count);
+```
+
 See: Linux `getrpcent_r(3)`.
 
-[lib/std/posix/netdb.cove:1085](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1085)
+[lib/std/posix/netdb.cove:1938](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1938)
 
 ## <a id="getservbyname_r"></a>`getservbyname_r`
 
@@ -1623,9 +2521,36 @@ Cost:
 The first call reads `/etc/nsswitch.conf`, tries `nscd`, and loads the NSS modules that its `services` line names;
 each call then reads the sources, such as `/etc/services`. The configuration decides the rest.
 
+Example:
+
+```cove
+import std::types { size_t };
+import std::libc::assert;
+import std::libc::errno;
+import std::libc::stdlib;
+import std::posix::in;
+import std::posix::netdb;
+
+struct servent entry = {};
+struct servent *found = nullptr;
+size_t size = 64;
+char *room = stdlib::malloc(size);
+assert(room != nullptr);
+
+while (netdb::getservbyname_r("http", "tcp", &entry, room, size, &found) == ERANGE) {
+    size *= 2;    // the entry did not fit
+    stdlib::free(room);
+    room = stdlib::malloc(size);
+    assert(room != nullptr);
+}
+
+assert(found == nullptr || in::ntohs((uint16_t)entry.s_port) == 80);
+stdlib::free(room);    // only now: the entry's strings are in it
+```
+
 See: Linux `getservent_r(3)`.
 
-[lib/std/posix/netdb.cove:1109](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1109)
+[lib/std/posix/netdb.cove:1988](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1988)
 
 ## <a id="getservbyport_r"></a>`getservbyport_r`
 
@@ -1654,9 +2579,30 @@ Cost:
 The first call reads `/etc/nsswitch.conf`, tries `nscd`, and loads the NSS modules that its `services` line names;
 each call then reads the sources, such as `/etc/services`. The configuration decides the rest.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::posix::in;
+import std::posix::netdb;
+
+struct servent entry = {};
+struct servent *found = nullptr;
+char room[1024];
+int failed = netdb::getservbyport_r(in::htons(53), "udp", &entry, room, sizeof(room), &found);
+
+if (found != nullptr) {
+    assert(failed == 0 && entry.s_port == in::htons(53));
+    io::printf("53/udp is %s\n", entry.s_name);    // the name is in room, which no other thread writes
+} else {
+    io::puts("53/udp has no name");
+}
+```
+
 See: Linux `getservent_r(3)`.
 
-[lib/std/posix/netdb.cove:1133](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1133)
+[lib/std/posix/netdb.cove:2032](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2032)
 
 ## <a id="getservent_r"></a>`getservent_r`
 
@@ -1682,9 +2628,34 @@ Cost:
 The first call reads `/etc/nsswitch.conf`, loads the NSS modules that its `services` line names, and opens the
 source, such as `/etc/services`, which stays open. A later call makes a `read` when its buffer runs out.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::errno;
+import std::libc::io;
+import std::libc::string;
+import std::posix::netdb;
+
+struct servent entry = {};
+struct servent *found = nullptr;
+char room[4096];
+int count = 0;
+int failed = netdb::getservent_r(&entry, room, sizeof(room), &found);
+
+while (failed == 0) {
+    count += string::strcmp(entry.s_proto, "tcp") == 0 ? 1 : 0;
+    failed = netdb::getservent_r(&entry, room, sizeof(room), &found);
+}
+
+netdb::endservent();
+assert(failed == ENOENT);    // the walk reached the end
+io::printf("%d TCP services\n", count);
+```
+
 See: Linux `getservent_r(3)`.
 
-[lib/std/posix/netdb.cove:1154](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1154)
+[lib/std/posix/netdb.cove:2077](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2077)
 
 ## <a id="herror"></a>`herror`
 
@@ -1702,9 +2673,22 @@ Parameters:
 Cost:  
 One system call, `writev`, to the standard error stream.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::netdb;
+import std::posix::socket;
+
+struct hostent *entry = netdb::gethostbyname2("127.0.0.1", AF_INET6);    // an IPv4 address, where IPv6 is asked for
+assert(entry == nullptr && h_errno != 0);
+
+netdb::herror("127.0.0.1");    // perror would look at errno, which the lookup does not set
+```
+
 See: Linux `herror(3)`.
 
-[lib/std/posix/netdb.cove:1168](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1168)
+[lib/std/posix/netdb.cove:2103](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2103)
 
 ## <a id="hstrerror"></a>`hstrerror`
 
@@ -1726,9 +2710,23 @@ Returns:
 Cost:  
 No system call.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::posix::netdb;
+
+int code = HOST_NOT_FOUND;    // the h_errno of a lookup that failed earlier
+const char *why = netdb::hstrerror(code);
+assert(why[0] != '\0');
+
+io::printf("printer.example: %s\n", why);    // goes where the program likes; herror writes to stderr only
+```
+
 See: Linux `herror(3)`.
 
-[lib/std/posix/netdb.cove:1185](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1185)
+[lib/std/posix/netdb.cove:2133](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2133)
 
 ## <a id="innetgr"></a>`innetgr`
 
@@ -1754,9 +2752,19 @@ The first call reads `/etc/nsswitch.conf`, tries `nscd`, and loads the NSS modul
 then it asks those sources, such as `/etc/netgroup` or NIS servers over the network. The configuration decides the
 rest.
 
+Example (not run):
+
+```cove
+import std::libc::io;
+import std::posix::netdb;
+
+int trusted = netdb::innetgr("trusted-hosts", "build7", nullptr, nullptr);    // any user, in any domain
+io::puts(trusted == 1 ? "build7 may mount the disk" : "build7 is refused");
+```
+
 See: Linux `setnetgrent(3)`.
 
-[lib/std/posix/netdb.cove:1206](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1206)
+[lib/std/posix/netdb.cove:2163](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2163)
 
 ## <a id="iruserok"></a>`iruserok`
 
@@ -1782,9 +2790,26 @@ Cost:
 It reads `/etc/hosts.equiv`, unless `superuser` is nonzero, then the local user's `.rhosts`, which needs a look-up
 of the user through the name service. The configuration decides the rest.
 
+Example (not run):
+
+```cove
+import std::libc::io;
+import std::posix::in;
+import std::posix::inet;
+import std::posix::netdb;
+
+in_addr_t client = inet::inet_addr("192.0.2.7");    // from the address that accept gave
+
+if (netdb::iruserok(client, 0, "ada", "backup") == 0) {
+    io::puts("ada at 192.0.2.7 may act as backup, without a password");
+} else {
+    io::puts("ada at 192.0.2.7 is refused");
+}
+```
+
 See: Linux `rcmd(3)`.
 
-[lib/std/posix/netdb.cove:1227](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1227)
+[lib/std/posix/netdb.cove:2200](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2200)
 
 ## <a id="iruserok_af"></a>`iruserok_af`
 
@@ -1811,9 +2836,27 @@ Cost:
 It reads `/etc/hosts.equiv`, unless `superuser` is nonzero, then the local user's `.rhosts`, which needs a look-up
 of the user through the name service. The configuration decides the rest.
 
+Example (not run):
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::posix::in;
+import std::posix::inet;
+import std::posix::netdb;
+import std::posix::socket;
+
+struct in6_addr client = {};
+int read = inet::inet_pton(AF_INET6, "2001:db8::7", &client);
+assert(read == 1);
+
+int allowed = netdb::iruserok_af(&client, 0, "ada", "backup", AF_INET6);    // iruserok takes IPv4 only
+io::puts(allowed == 0 ? "allowed" : "refused");
+```
+
 See: Linux `rcmd(3)`.
 
-[lib/std/posix/netdb.cove:1249](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1249)
+[lib/std/posix/netdb.cove:2239](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2239)
 
 ## <a id="rcmd"></a>`rcmd`
 
@@ -1844,9 +2887,28 @@ It looks up the host through the name service, binds a socket to a reserved port
 the remote shell server and waits for its answer; with `fd2p`, it opens a second connection. Several system calls
 and round trips over the network.
 
+Example (not run):
+
+```cove
+import std::libc::io;
+import std::posix::in;
+import std::posix::netdb;
+import std::posix::unistd;
+
+char *host = (char[]){ "build7" };    // rcmd changes the pointer to the official name
+int fd = netdb::rcmd(&host, in::htons(514), "ada", "ada", "uptime", nullptr);    // the shell service, port 514
+
+if (fd != -1) {
+    char answer[256];
+    ssize_t got = unistd::read(fd, answer, sizeof(answer));
+    io::printf("%s: %.*s", host, got > 0 ? (int)got : 0, answer);
+    unistd::close(fd);
+}
+```
+
 See: Linux `rcmd(3)`.
 
-[lib/std/posix/netdb.cove:1275](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1275)
+[lib/std/posix/netdb.cove:2283](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2283)
 
 ## <a id="rcmd_af"></a>`rcmd_af`
 
@@ -1876,9 +2938,31 @@ It looks up the host through the name service, binds a socket to a reserved port
 the remote shell server and waits for its answer; with `fd2p`, it opens a second connection. Several system calls
 and round trips over the network.
 
+Example (not run):
+
+```cove
+import std::libc::io;
+import std::posix::in;
+import std::posix::netdb;
+import std::posix::socket;
+import std::posix::unistd;
+
+char *host = (char[]){ "build7" };
+int errors = -1;    // gets a connection of its own, for the command's standard error
+int fd = netdb::rcmd_af(&host, in::htons(514), "ada", "ada", "make", &errors, AF_INET6);
+
+if (fd != -1) {
+    char message[256];
+    ssize_t got = unistd::read(errors, message, sizeof(message));
+    io::printf("%s: %.*s", host, got > 0 ? (int)got : 0, message);
+    unistd::close(errors);
+    unistd::close(fd);
+}
+```
+
 See: Linux `rcmd(3)`.
 
-[lib/std/posix/netdb.cove:1300](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1300)
+[lib/std/posix/netdb.cove:2329](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2329)
 
 ## <a id="rexec"></a>`rexec`
 
@@ -1909,9 +2993,28 @@ It looks up the host through the name service, reads the user's `.netrc` when a 
 connects to the server and waits for its answer; with `fd2p`, it opens a second connection. Several system calls
 and round trips over the network.
 
+Example (not run):
+
+```cove
+import std::libc::io;
+import std::posix::in;
+import std::posix::netdb;
+import std::posix::unistd;
+
+char *host = (char[]){ "build7" };
+int fd = netdb::rexec(&host, in::htons(512), nullptr, nullptr, "uptime", nullptr);    // user and password: .netrc's
+
+if (fd != -1) {
+    char answer[256];
+    ssize_t got = unistd::read(fd, answer, sizeof(answer));
+    io::printf("%s: %.*s", host, got > 0 ? (int)got : 0, answer);
+    unistd::close(fd);
+}
+```
+
 See: Linux `rexec(3)`.
 
-[lib/std/posix/netdb.cove:1326](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1326)
+[lib/std/posix/netdb.cove:2373](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2373)
 
 ## <a id="rexec_af"></a>`rexec_af`
 
@@ -1941,9 +3044,32 @@ It looks up the host through the name service, reads the user's `.netrc` when a 
 connects to the server and waits for its answer; with `fd2p`, it opens a second connection. Several system calls
 and round trips over the network.
 
+Example (not run):
+
+```cove
+import std::libc::io;
+import std::posix::in;
+import std::posix::netdb;
+import std::posix::socket;
+import std::posix::unistd;
+
+char *host = (char[]){ "build7" };
+int fd = netdb::rexec_af(&host, in::htons(512), nullptr, nullptr, "sort", nullptr, AF_UNSPEC);    // IPv4 or IPv6
+
+if (fd != -1) {
+    unistd::write(fd, "pear\napple\n", 11);    // the command's standard input
+    socket::shutdown(fd, SHUT_WR);
+
+    char sorted[256];
+    ssize_t got = unistd::read(fd, sorted, sizeof(sorted));
+    io::printf("%.*s", got > 0 ? (int)got : 0, sorted);
+    unistd::close(fd);
+}
+```
+
 See: Linux `rexec(3)`.
 
-[lib/std/posix/netdb.cove:1351](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1351)
+[lib/std/posix/netdb.cove:2420](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2420)
 
 ## <a id="rresvport"></a>`rresvport`
 
@@ -1966,9 +3092,28 @@ Cost:
 One system call, `socket`, then a `bind` for each port it tries, until one is free or a `bind` fails for another
 reason, as `EACCES` without privilege.
 
+Example (not run):
+
+```cove
+import std::libc::io;
+import std::posix::in;
+import std::posix::netdb;
+import std::posix::unistd;
+
+int port = IPPORT_RESERVED - 1;    // the search goes down from here
+int fd = netdb::rresvport(&port);
+
+if (fd == -1) {
+    io::perror("rresvport");    // as for a process without the privilege
+} else {
+    io::printf("bound to port %d\n", port);
+    unistd::close(fd);
+}
+```
+
 See: Linux `rcmd(3)`.
 
-[lib/std/posix/netdb.cove:1369](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1369)
+[lib/std/posix/netdb.cove:2456](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2456)
 
 ## <a id="rresvport_af"></a>`rresvport_af`
 
@@ -1991,9 +3136,29 @@ Cost:
 One system call, `socket`, then a `bind` for each port it tries, until one is free or a `bind` fails for another
 reason, as `EACCES` without privilege.
 
+Example (not run):
+
+```cove
+import std::libc::io;
+import std::posix::in;
+import std::posix::netdb;
+import std::posix::socket;
+import std::posix::unistd;
+
+int port = IPPORT_RESERVED - 1;
+int fd = netdb::rresvport_af(&port, AF_INET6);    // rresvport makes an IPv4 socket
+
+if (fd == -1) {
+    io::perror("rresvport_af");
+} else {
+    io::printf("bound to port %d, over IPv6\n", port);
+    unistd::close(fd);
+}
+```
+
 See: Linux `rcmd(3)`.
 
-[lib/std/posix/netdb.cove:1387](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1387)
+[lib/std/posix/netdb.cove:2493](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2493)
 
 ## <a id="ruserok"></a>`ruserok`
 
@@ -2019,9 +3184,19 @@ Cost:
 It looks up the host through the name service, then reads `/etc/hosts.equiv`, unless `superuser` is nonzero, and
 the local user's `.rhosts`, which needs a look-up of the user. The configuration decides the rest.
 
+Example (not run):
+
+```cove
+import std::libc::io;
+import std::posix::netdb;
+
+int allowed = netdb::ruserok("build7", 0, "ada", "backup");    // looks up build7; iruserok trusts no name server
+io::puts(allowed == 0 ? "ada at build7 may act as backup" : "ada at build7 is refused");
+```
+
 See: Linux `rcmd(3)`.
 
-[lib/std/posix/netdb.cove:1408](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1408)
+[lib/std/posix/netdb.cove:2523](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2523)
 
 ## <a id="ruserok_af"></a>`ruserok_af`
 
@@ -2048,9 +3223,20 @@ Cost:
 It looks up the host through the name service, then reads `/etc/hosts.equiv`, unless `superuser` is nonzero, and
 the local user's `.rhosts`, which needs a look-up of the user. The configuration decides the rest.
 
+Example (not run):
+
+```cove
+import std::libc::io;
+import std::posix::netdb;
+import std::posix::socket;
+
+int allowed = netdb::ruserok_af("build7", 1, "ada", "root", AF_INET6);    // 1: root, so not by /etc/hosts.equiv
+io::puts(allowed == 0 ? "ada at build7 may act as root" : "ada at build7 is refused");
+```
+
 See: Linux `rcmd(3)`.
 
-[lib/std/posix/netdb.cove:1430](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1430)
+[lib/std/posix/netdb.cove:2555](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2555)
 
 ## <a id="setnetgrent"></a>`setnetgrent`
 
@@ -2073,9 +3259,33 @@ The first call reads `/etc/nsswitch.conf`, tries `nscd`, and loads the NSS modul
 then it asks those sources, such as `/etc/netgroup` or NIS servers over the network. The configuration decides the
 rest.
 
+Example (not run):
+
+```cove
+import std::libc::io;
+import std::posix::netdb;
+
+char *host = nullptr;
+char *user = nullptr;
+char *domain = nullptr;
+int members = 0;
+
+if (netdb::setnetgrent("admins") == 0) {
+    io::puts("there is no netgroup admins");
+} else {
+    while (netdb::getnetgrent(&host, &user, &domain) == 1) {
+        members++;
+    }
+
+    io::printf("%d members\n", members);
+}
+
+netdb::endnetgrent();
+```
+
 See: Linux `setnetgrent(3)`.
 
-[lib/std/posix/netdb.cove:1448](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1448)
+[lib/std/posix/netdb.cove:2596](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2596)
 
 ## <a id="setrpcent"></a>`setrpcent`
 
@@ -2093,9 +3303,28 @@ Cost:
 The first use reads `/etc/nsswitch.conf` and loads the NSS modules it names; then it opens the source, such as
 `/etc/rpc`, or rewinds it.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::netdb;
+
+struct rpcent *entry = netdb::getrpcent();
+int first = entry != nullptr ? entry.r_number : 0;
+
+while (entry != nullptr) {
+    entry = netdb::getrpcent();
+}
+
+netdb::setrpcent(0);    // the walk was at the end; now it starts over
+entry = netdb::getrpcent();
+assert(entry == nullptr || entry.r_number == first);
+netdb::endrpcent();
+```
+
 See: Linux `getrpcent(3)`.
 
-[lib/std/posix/netdb.cove:1462](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1462)
+[lib/std/posix/netdb.cove:2628](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2628)
 
 ## <a id="gai_cancel"></a>`gai_cancel`
 
@@ -2121,12 +3350,36 @@ done already.
 Cost:  
 No system call: it takes glibc's lock of the request list.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::netdb;
+
+struct addrinfo hints = { .ai_flags = AI_NUMERICHOST };
+struct gaicb request = { .ar_name = "127.0.0.1", .ar_request = &hints };
+struct gaicb *list[] = { &request };
+const struct gaicb *waited[] = { &request };
+int failed = netdb::getaddrinfo_a(GAI_NOWAIT, list, 1, nullptr);
+assert(failed == 0);
+
+int stopped = netdb::gai_cancel(&request);    // the user gave up
+if (stopped != EAI_CANCELED) {                // too late: the lookup runs, or is done
+    while (netdb::gai_error(&request) == EAI_INPROGRESS) {
+        netdb::gai_suspend(waited, 1, nullptr);    // request must live until it is done
+    }
+
+    assert(netdb::gai_error(&request) == 0);
+    netdb::freeaddrinfo(request.ar_result);
+}
+```
+
 Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot
 tell what another C library declares.
 
 See: Linux `getaddrinfo_a(3)`.
 
-[lib/std/posix/netdb.cove:1486](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1486)
+[lib/std/posix/netdb.cove:2675](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2675)
 
 ## <a id="gai_error"></a>`gai_error`
 
@@ -2148,12 +3401,30 @@ in `ar_result`; a code of `getaddrinfo` when it failed.
 Cost:  
 No system call: it reads the request's status.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::netdb;
+
+struct addrinfo hints = { .ai_flags = AI_NUMERICHOST };
+struct gaicb good = { .ar_name = "192.0.2.1", .ar_request = &hints };
+struct gaicb bad = { .ar_name = "192.0.2.one", .ar_request = &hints };
+struct gaicb *list[] = { &good, &bad };
+int queued = netdb::getaddrinfo_a(GAI_WAIT, list, 2, nullptr);
+assert(queued == 0);    // says nothing of how each lookup ended
+
+assert(netdb::gai_error(&good) == 0);
+assert(netdb::gai_error(&bad) == EAI_NONAME);
+netdb::freeaddrinfo(good.ar_result);
+```
+
 Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot
 tell what another C library declares.
 
 See: Linux `getaddrinfo_a(3)`.
 
-[lib/std/posix/netdb.cove:1506](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1506)
+[lib/std/posix/netdb.cove:2712](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2712)
 
 ## <a id="gai_suspend"></a>`gai_suspend`
 
@@ -2179,12 +3450,35 @@ queued or running, a canceled request counting as none; `EAI_INTR` when a signal
 Cost:  
 No system call when a request is done already; otherwise a wait on a `futex`.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::netdb;
+
+struct addrinfo hints = { .ai_flags = AI_NUMERICHOST };
+struct gaicb request = { .ar_name = "127.0.0.1", .ar_service = "80", .ar_request = &hints };
+struct gaicb *list[] = { &request };
+const struct gaicb *waited[] = { &request };
+int failed = netdb::getaddrinfo_a(GAI_NOWAIT, list, 1, nullptr);
+assert(failed == 0);
+
+// other work goes here, while the lookup runs
+
+while (netdb::gai_error(&request) == EAI_INPROGRESS) {
+    netdb::gai_suspend(waited, 1, nullptr);    // a signal may end the wait early, so ask again
+}
+
+assert(netdb::gai_error(&request) == 0 && request.ar_result != nullptr);
+netdb::freeaddrinfo(request.ar_result);
+```
+
 Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot
 tell what another C library declares.
 
 See: Linux `getaddrinfo_a(3)`.
 
-[lib/std/posix/netdb.cove:1530](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1530)
+[lib/std/posix/netdb.cove:2758](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2758)
 
 ## <a id="getaddrinfo_a"></a>`getaddrinfo_a`
 
@@ -2214,12 +3508,32 @@ Cost:
 glibc starts a helper thread for a request when none is idle, with an `mmap` of its stack and a `clone3`; the
 thread then makes the system calls of `getaddrinfo`.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::netdb;
+
+struct addrinfo hints = { .ai_flags = AI_NUMERICHOST };    // drop it to look up names
+struct gaicb primary = { .ar_name = "192.0.2.1", .ar_service = "80", .ar_request = &hints };
+struct gaicb backup = { .ar_name = "192.0.2.2", .ar_service = "80", .ar_request = &hints };
+struct gaicb *list[] = { &primary, &backup };
+
+int failed = netdb::getaddrinfo_a(GAI_WAIT, list, 2, nullptr);    // both at once, not one after the other
+assert(failed == 0);
+
+for (int i = 0; i < 2; i++) {
+    assert(netdb::gai_error(list[i]) == 0);
+    netdb::freeaddrinfo(list[i].ar_result);
+}
+```
+
 Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot
 tell what another C library declares.
 
 See: Linux `getaddrinfo_a(3)`.
 
-[lib/std/posix/netdb.cove:1558](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1558)
+[lib/std/posix/netdb.cove:2805](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2805)
 
 ## <a id="h_errno"></a>`h_errno`
 
@@ -2234,7 +3548,7 @@ code instead.
 
 See: Linux `gethostbyname(3)`.
 
-[lib/std/posix/netdb.cove:1568](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1568)
+[lib/std/posix/netdb.cove:2815](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2815)
 
 ## <a id="h_addr"></a>`h_addr`
 
@@ -2247,7 +3561,7 @@ addresses.
 
 See: Linux `gethostbyname(3)`.
 
-[lib/std/posix/netdb.cove:1576](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1576)
+[lib/std/posix/netdb.cove:2823](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2823)
 
 ## <a id="AI_PASSIVE-AI_CANONNAME-AI_NUMERICHOST-AI_NUMERICSERV-AI_V4MAPPED-AI_ALL-AI_ADDRCONFIG"></a>`AI_PASSIVE, AI_CANONNAME, AI_NUMERICHOST, AI_NUMERICSERV, AI_V4MAPPED, AI_ALL, AI_ADDRCONFIG`
 
@@ -2276,7 +3590,7 @@ only when one has an IPv6 address; loopback addresses do not count.
 
 See: POSIX `getaddrinfo`.
 
-[lib/std/posix/netdb.cove:1600](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1600)
+[lib/std/posix/netdb.cove:2847](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2847)
 
 ## <a id="NI_NOFQDN-NI_NUMERICHOST-NI_NAMEREQD-NI_NUMERICSERV-NI_DGRAM"></a>`NI_NOFQDN, NI_NUMERICHOST, NI_NAMEREQD, NI_NUMERICSERV, NI_DGRAM`
 
@@ -2299,7 +3613,7 @@ protocol.
 
 See: POSIX `getnameinfo`.
 
-[lib/std/posix/netdb.cove:1618](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1618)
+[lib/std/posix/netdb.cove:2865](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2865)
 
 ## <a id="EAI_AGAIN-EAI_BADFLAGS-EAI_FAIL-EAI_FAMILY-EAI_MEMORY-EAI_NONAME-EAI_SERVICE-EAI_SOCKTYPE-EAI_SYSTEM-EAI_OVERFLOW"></a>`EAI_AGAIN, EAI_BADFLAGS, EAI_FAIL, EAI_FAMILY, EAI_MEMORY, EAI_NONAME, EAI_SERVICE, EAI_SOCKTYPE, EAI_SYSTEM, EAI_OVERFLOW`
 
@@ -2333,7 +3647,7 @@ The codes that `getaddrinfo` and `getnameinfo` return on failure, which `gai_str
 
 See: POSIX `<netdb.h>`.
 
-[lib/std/posix/netdb.cove:1646](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1646)
+[lib/std/posix/netdb.cove:2893](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2893)
 
 ## <a id="HOST_NOT_FOUND-NO_ADDRESS-NO_DATA-NO_RECOVERY-TRY_AGAIN-NETDB_INTERNAL-NETDB_SUCCESS"></a>`HOST_NOT_FOUND, NO_ADDRESS, NO_DATA, NO_RECOVERY, TRY_AGAIN, NETDB_INTERNAL, NETDB_SUCCESS`
 
@@ -2361,7 +3675,7 @@ functions; the others are glibc's.
 
 See: Linux `gethostbyname(3)`.
 
-[lib/std/posix/netdb.cove:1670](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1670)
+[lib/std/posix/netdb.cove:2917](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2917)
 
 ## <a id="NI_MAXHOST-NI_MAXSERV"></a>`NI_MAXHOST, NI_MAXSERV`
 
@@ -2377,7 +3691,7 @@ Sizes of `getnameinfo`'s buffers that glibc deems enough.
 
 See: Linux `getnameinfo(3)`.
 
-[lib/std/posix/netdb.cove:1681](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1681)
+[lib/std/posix/netdb.cove:2928](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2928)
 
 ## <a id="AI_IDN-AI_CANONIDN-AI_IDN_ALLOW_UNASSIGNED-AI_IDN_USE_STD3_ASCII_RULES"></a>`AI_IDN, AI_CANONIDN, AI_IDN_ALLOW_UNASSIGNED, AI_IDN_USE_STD3_ASCII_RULES`
 
@@ -2400,7 +3714,7 @@ tell what another C library declares.
 
 See: Linux `getaddrinfo(3)`.
 
-[lib/std/posix/netdb.cove:1699](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1699)
+[lib/std/posix/netdb.cove:2946](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2946)
 
 ## <a id="NI_IDN-NI_IDN_ALLOW_UNASSIGNED-NI_IDN_USE_STD3_ASCII_RULES"></a>`NI_IDN, NI_IDN_ALLOW_UNASSIGNED, NI_IDN_USE_STD3_ASCII_RULES`
 
@@ -2421,7 +3735,7 @@ tell what another C library declares.
 
 See: Linux `getnameinfo(3)`.
 
-[lib/std/posix/netdb.cove:1715](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1715)
+[lib/std/posix/netdb.cove:2962](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2962)
 
 ## <a id="EAI_ADDRFAMILY-EAI_NODATA-EAI_INPROGRESS-EAI_CANCELED-EAI_NOTCANCELED-EAI_ALLDONE-EAI_INTR-EAI_IDN_ENCODE"></a>`EAI_ADDRFAMILY, EAI_NODATA, EAI_INPROGRESS, EAI_CANCELED, EAI_NOTCANCELED, EAI_ALLDONE, EAI_INTR, EAI_IDN_ENCODE`
 
@@ -2455,7 +3769,7 @@ tell what another C library declares.
 
 See: Linux `getaddrinfo(3)`.
 
-[lib/std/posix/netdb.cove:1743](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1743)
+[lib/std/posix/netdb.cove:2990](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L2990)
 
 ## <a id="GAI_WAIT-GAI_NOWAIT"></a>`GAI_WAIT, GAI_NOWAIT`
 
@@ -2474,7 +3788,7 @@ tell what another C library declares.
 
 See: Linux `getaddrinfo_a(3)`.
 
-[lib/std/posix/netdb.cove:1758](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1758)
+[lib/std/posix/netdb.cove:3005](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L3005)
 
 ## <a id="SCOPE_DELIMITER"></a>`SCOPE_DELIMITER`
 
@@ -2490,4 +3804,4 @@ what another C library declares.
 
 See: glibc's `netdb.h`.
 
-[lib/std/posix/netdb.cove:1769](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L1769)
+[lib/std/posix/netdb.cove:3016](https://github.com/jimka/covelang/blob/main/lib/std/posix/netdb.cove#L3016)

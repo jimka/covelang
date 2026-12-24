@@ -461,9 +461,40 @@ non-blocking socket has no connection waiting, or `EINTR` when a signal interrup
 Cost:  
 One system call, `accept`, which waits for a connection unless the socket is non-blocking.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::in;
+import std::posix::socket;
+import std::posix::unistd;
+
+int listener = socket::socket(AF_INET, SOCK_STREAM, 0);
+struct sockaddr_in server = { .sin_family = AF_INET, .sin_addr.s_addr = in::htonl(INADDR_LOOPBACK) };
+socklen_t length = sizeof(server);
+int bound = socket::bind(listener, (struct sockaddr *)&server, length);
+int listening = socket::listen(listener, 8);
+int named = socket::getsockname(listener, (struct sockaddr *)&server, &length);
+assert(bound == 0 && listening == 0 && named == 0);
+
+int client = socket::socket(AF_INET, SOCK_STREAM, 0);
+int connected = socket::connect(client, (struct sockaddr *)&server, sizeof(server));
+assert(connected == 0);
+
+struct sockaddr_in peer = {};
+length = sizeof(peer);    // the room on entry, the address's size on return
+int connection = socket::accept(listener, (struct sockaddr *)&peer, &length);
+assert(connection >= 0 && connection != listener);    // a socket of its own: the listener can accept more
+assert(in::ntohl(peer.sin_addr.s_addr) == INADDR_LOOPBACK);
+
+unistd::close(connection);
+unistd::close(client);
+unistd::close(listener);
+```
+
 See: POSIX `accept`.
 
-[lib/std/posix/socket.cove:291](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L291)
+[lib/std/posix/socket.cove:321](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L321)
 
 ## <a id="accept4"></a>`accept4`
 
@@ -489,12 +520,45 @@ flag.
 Cost:  
 One system call, `accept4`, which waits for a connection unless the socket is non-blocking.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::errno;
+import std::posix::fcntl;
+import std::posix::in;
+import std::posix::socket;
+import std::posix::unistd;
+
+int listener = socket::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+struct sockaddr_in server = { .sin_family = AF_INET, .sin_addr.s_addr = in::htonl(INADDR_LOOPBACK) };
+socklen_t length = sizeof(server);
+int bound = socket::bind(listener, (struct sockaddr *)&server, length);
+int listening = socket::listen(listener, 8);
+int named = socket::getsockname(listener, (struct sockaddr *)&server, &length);
+int client = socket::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+int connected = socket::connect(client, (struct sockaddr *)&server, sizeof(server));
+assert(bound == 0 && listening == 0 && named == 0 && connected == 0);
+
+int connection = socket::accept4(listener, nullptr, nullptr, SOCK_CLOEXEC | SOCK_NONBLOCK);
+int flags = fcntl::fcntl(connection, F_GETFD);
+assert(connection >= 0 && (flags & FD_CLOEXEC) != 0);    // after accept, the flag would not be set
+
+char byte = 0;
+ssize_t got = socket::recv(connection, &byte, 1, 0);
+assert(got == -1 && (errno == EAGAIN || errno == EWOULDBLOCK));    // the client sent nothing, and recv did not wait
+
+unistd::close(connection);
+unistd::close(client);
+unistd::close(listener);
+```
+
 Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
 what another C library declares.
 
 See: POSIX `accept4`.
 
-[lib/std/posix/socket.cove:315](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L315)
+[lib/std/posix/socket.cove:377](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L377)
 
 ## <a id="bind"></a>`bind`
 
@@ -519,9 +583,33 @@ Returns:
 Cost:  
 One system call, `bind`.
 
+Example:
+
+```cove
+import c "sys/un.h";
+import std::libc::assert;
+import std::libc::io;
+import std::posix::socket;
+import std::posix::unistd;
+
+int fd = socket::socket(AF_UNIX, SOCK_STREAM, 0);
+struct sockaddr_un local = { .sun_family = AF_UNIX, .sun_path = "control.sock" };    // in the working directory
+assert(fd >= 0);
+
+if (socket::bind(fd, (struct sockaddr *)&local, sizeof(local)) == -1) {
+    io::perror(local.sun_path);    // as when a file has that name already
+} else {
+    int found = unistd::access("control.sock", F_OK);
+    assert(found == 0);    // bind made the file, and close leaves it
+    unistd::unlink("control.sock");
+}
+
+unistd::close(fd);
+```
+
 See: POSIX `bind`.
 
-[lib/std/posix/socket.cove:335](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L335)
+[lib/std/posix/socket.cove:420](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L420)
 
 ## <a id="connect"></a>`connect`
 
@@ -548,9 +636,36 @@ interrupted the wait, after which the connection goes on in the background too.
 Cost:  
 One system call, `connect`, which for a stream socket waits for the peer unless the socket is non-blocking.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::in;
+import std::posix::socket;
+import std::posix::unistd;
+
+int listener = socket::socket(AF_INET, SOCK_STREAM, 0);    // the server, here in the same process
+struct sockaddr_in server = { .sin_family = AF_INET, .sin_addr.s_addr = in::htonl(INADDR_LOOPBACK) };
+socklen_t length = sizeof(server);
+int bound = socket::bind(listener, (struct sockaddr *)&server, length);
+int listening = socket::listen(listener, 1);
+int named = socket::getsockname(listener, (struct sockaddr *)&server, &length);
+assert(bound == 0 && listening == 0 && named == 0);
+
+int fd = socket::socket(AF_INET, SOCK_STREAM, 0);
+int connected = socket::connect(fd, (struct sockaddr *)&server, sizeof(server));
+assert(connected == 0);
+
+ssize_t sent = socket::send(fd, "hello", 5, MSG_NOSIGNAL);    // no address: connect gave the peer
+assert(sent == 5);
+
+unistd::close(fd);
+unistd::close(listener);
+```
+
 See: POSIX `connect`.
 
-[lib/std/posix/socket.cove:357](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L357)
+[lib/std/posix/socket.cove:468](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L468)
 
 ## <a id="getpeername"></a>`getpeername`
 
@@ -574,9 +689,35 @@ Returns:
 Cost:  
 One system call, `getpeername`.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::errno;
+import std::posix::in;
+import std::posix::socket;
+import std::posix::unistd;
+
+int fd = socket::socket(AF_INET, SOCK_DGRAM, 0);
+struct sockaddr_in peer = {};
+socklen_t length = sizeof(peer);
+int found = socket::getpeername(fd, (struct sockaddr *)&peer, &length);
+assert(found == -1 && errno == ENOTCONN);
+
+struct sockaddr_in logger = { .sin_family = AF_INET, .sin_port = in::htons(5140) };
+logger.sin_addr.s_addr = in::htonl(INADDR_LOOPBACK);
+int connected = socket::connect(fd, (struct sockaddr *)&logger, sizeof(logger));    // only sets the destination
+assert(connected == 0);
+
+length = sizeof(peer);
+found = socket::getpeername(fd, (struct sockaddr *)&peer, &length);
+assert(found == 0 && in::ntohs(peer.sin_port) == 5140);
+unistd::close(fd);
+```
+
 See: POSIX `getpeername`.
 
-[lib/std/posix/socket.cove:376](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L376)
+[lib/std/posix/socket.cove:512](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L512)
 
 ## <a id="getsockname"></a>`getsockname`
 
@@ -601,9 +742,31 @@ Returns:
 Cost:  
 One system call, `getsockname`.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::posix::in;
+import std::posix::socket;
+import std::posix::unistd;
+
+int fd = socket::socket(AF_INET, SOCK_STREAM, 0);
+struct sockaddr_in local = { .sin_family = AF_INET, .sin_addr.s_addr = in::htonl(INADDR_LOOPBACK) };
+int bound = socket::bind(fd, (struct sockaddr *)&local, sizeof(local));    // port 0: the system picks one
+assert(fd >= 0 && bound == 0);
+
+socklen_t length = sizeof(local);
+int named = socket::getsockname(fd, (struct sockaddr *)&local, &length);
+assert(named == 0 && local.sin_port != 0);
+io::printf("bound to port %d\n", in::ntohs(local.sin_port));    // for a client to connect to
+
+unistd::close(fd);
+```
+
 See: POSIX `getsockname`.
 
-[lib/std/posix/socket.cove:396](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L396)
+[lib/std/posix/socket.cove:553](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L553)
 
 ## <a id="getsockopt"></a>`getsockopt`
 
@@ -630,9 +793,31 @@ Returns:
 Cost:  
 One system call, `getsockopt`.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::socket;
+import std::posix::unistd;
+
+int pair[2];
+int made = socket::socketpair(AF_UNIX, SOCK_STREAM, 0, pair);
+assert(made == 0);
+
+int fd = pair[0];    // a descriptor that another part of the program passed on
+int type = 0;
+socklen_t length = sizeof(type);
+int got = socket::getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &length);
+assert(got == 0 && length == sizeof(type));
+assert(type == SOCK_STREAM);    // a stream, not datagrams
+
+unistd::close(pair[0]);
+unistd::close(pair[1]);
+```
+
 See: POSIX `getsockopt`.
 
-[lib/std/posix/socket.cove:418](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L418)
+[lib/std/posix/socket.cove:596](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L596)
 
 ## <a id="listen"></a>`listen`
 
@@ -657,9 +842,35 @@ or `EOPNOTSUPP` for a datagram socket.
 Cost:  
 One system call, `listen`.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::in;
+import std::posix::socket;
+import std::posix::unistd;
+
+int listener = socket::socket(AF_INET, SOCK_STREAM, 0);
+struct sockaddr_in server = { .sin_family = AF_INET, .sin_addr.s_addr = in::htonl(INADDR_LOOPBACK) };
+socklen_t length = sizeof(server);
+int bound = socket::bind(listener, (struct sockaddr *)&server, length);
+int named = socket::getsockname(listener, (struct sockaddr *)&server, &length);
+assert(bound == 0 && named == 0);
+
+int listening = socket::listen(listener, SOMAXCONN);
+assert(listening == 0);
+
+int client = socket::socket(AF_INET, SOCK_STREAM, 0);
+int connected = socket::connect(client, (struct sockaddr *)&server, sizeof(server));
+assert(connected == 0);    // the connection waits for accept, which was not called yet
+
+unistd::close(client);
+unistd::close(listener);
+```
+
 See: POSIX `listen`.
 
-[lib/std/posix/socket.cove:438](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L438)
+[lib/std/posix/socket.cove:641](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L641)
 
 ## <a id="recv"></a>`recv`
 
@@ -685,9 +896,33 @@ side; -1 on failure, with `errno` set, as `EAGAIN` or `EWOULDBLOCK` when nothing
 Cost:  
 One system call, `recvfrom`, which waits for data unless the socket is non-blocking or `MSG_DONTWAIT` is given.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::socket;
+import std::posix::unistd;
+
+int pair[2];
+int made = socket::socketpair(AF_UNIX, SOCK_STREAM, 0, pair);
+ssize_t sent = socket::send(pair[0], "GET /", 5, MSG_NOSIGNAL);
+assert(made == 0 && sent == 5);
+
+char first = 0;
+ssize_t got = socket::recv(pair[1], &first, 1, MSG_PEEK);    // looks at the byte and leaves it there
+assert(got == 1 && first == 'G');
+
+char request[64];
+got = socket::recv(pair[1], request, sizeof(request), 0);
+assert(got == 5 && request[0] == 'G');    // the byte again, and the rest
+
+unistd::close(pair[0]);
+unistd::close(pair[1]);
+```
+
 See: POSIX `recv`.
 
-[lib/std/posix/socket.cove:459](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L459)
+[lib/std/posix/socket.cove:685](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L685)
 
 ## <a id="recvfrom"></a>`recvfrom`
 
@@ -716,9 +951,41 @@ failure, with `errno` set.
 Cost:  
 One system call, `recvfrom`, which waits for data unless the socket is non-blocking or `MSG_DONTWAIT` is given.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::in;
+import std::posix::socket;
+import std::posix::unistd;
+
+int server = socket::socket(AF_INET, SOCK_DGRAM, 0);
+int client = socket::socket(AF_INET, SOCK_DGRAM, 0);
+struct sockaddr_in address = { .sin_family = AF_INET, .sin_addr.s_addr = in::htonl(INADDR_LOOPBACK) };
+socklen_t length = sizeof(address);
+int bound = socket::bind(server, (struct sockaddr *)&address, length);
+int named = socket::getsockname(server, (struct sockaddr *)&address, &length);
+ssize_t sent = socket::sendto(client, "time?", 5, 0, (struct sockaddr *)&address, length);
+assert(bound == 0 && named == 0 && sent == 5);
+
+char text[512];
+struct sockaddr_in from = {};
+length = sizeof(from);
+ssize_t got = socket::recvfrom(server, text, sizeof(text), 0, (struct sockaddr *)&from, &length);
+assert(got == 5);
+
+sent = socket::sendto(server, "noon", 4, 0, (struct sockaddr *)&from, length);    // back to whoever asked
+assert(sent == 4);
+got = socket::recv(client, text, sizeof(text), 0);
+assert(got == 4);
+
+unistd::close(client);
+unistd::close(server);
+```
+
 See: POSIX `recvfrom`.
 
-[lib/std/posix/socket.cove:483](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L483)
+[lib/std/posix/socket.cove:740](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L740)
 
 ## <a id="recvmsg"></a>`recvmsg`
 
@@ -744,9 +1011,33 @@ failure, with `errno` set.
 Cost:  
 One system call, `recvmsg`, which waits for data unless the socket is non-blocking or `MSG_DONTWAIT` is given.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::socket;
+import std::posix::unistd;
+
+int pair[2];
+int made = socket::socketpair(AF_UNIX, SOCK_DGRAM, 0, pair);
+ssize_t sent = socket::send(pair[0], "#warm and dry", 13, 0);
+assert(made == 0 && sent == 13);
+
+char kind = 0;
+char text[8];
+struct iovec parts[] = { { .iov_base = &kind, .iov_len = 1 }, { .iov_base = text, .iov_len = sizeof(text) } };
+struct msghdr message = { .msg_iov = parts, .msg_iovlen = 2 };
+ssize_t got = socket::recvmsg(pair[1], &message, 0);
+assert(got == 9 && kind == '#' && text[0] == 'w');    // the kind in one place, the text in another
+assert((message.msg_flags & MSG_TRUNC) != 0);         // 4 bytes did not fit, and are lost
+
+unistd::close(pair[0]);
+unistd::close(pair[1]);
+```
+
 See: POSIX `recvmsg`.
 
-[lib/std/posix/socket.cove:504](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L504)
+[lib/std/posix/socket.cove:784](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L784)
 
 ## <a id="send"></a>`send`
 
@@ -772,9 +1063,31 @@ as `EPIPE` when the peer has gone.
 Cost:  
 One system call, `sendto`, which waits for room unless the socket is non-blocking or `MSG_DONTWAIT` is given.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::errno;
+import std::posix::socket;
+import std::posix::unistd;
+
+int pair[2];
+int made = socket::socketpair(AF_UNIX, SOCK_STREAM, 0, pair);
+assert(made == 0);
+
+ssize_t sent = socket::send(pair[0], "hello", 5, MSG_NOSIGNAL);
+assert(sent == 5);
+
+unistd::close(pair[1]);    // the peer goes away
+sent = socket::send(pair[0], "hello", 5, MSG_NOSIGNAL);
+assert(sent == -1 && errno == EPIPE);    // without the flag, the call also raises SIGPIPE
+
+unistd::close(pair[0]);
+```
+
 See: POSIX `send`.
 
-[lib/std/posix/socket.cove:525](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L525)
+[lib/std/posix/socket.cove:826](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L826)
 
 ## <a id="sendmsg"></a>`sendmsg`
 
@@ -799,9 +1112,49 @@ Returns:
 Cost:  
 One system call, `sendmsg`, which waits for room unless the socket is non-blocking or `MSG_DONTWAIT` is given.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+import std::posix::socket;
+import std::posix::unistd;
+
+int channel[2];
+int file[2];    // stands for any open file that another process needs
+int made = socket::socketpair(AF_UNIX, SOCK_STREAM, 0, channel) + unistd::pipe(file);
+assert(made == 0);
+
+char byte = 'f';
+struct iovec part = { .iov_base = &byte, .iov_len = 1 };
+enum { ROOM = CMSG_SPACE(sizeof(int)) };
+alignas(struct cmsghdr) char control[ROOM] = {};
+struct msghdr message = { .msg_iov = &part, .msg_iovlen = 1, .msg_control = control };
+message.msg_controllen = sizeof(control);
+struct cmsghdr *item = CMSG_FIRSTHDR(&message);
+item.cmsg_level = SOL_SOCKET;
+item.cmsg_type = SCM_RIGHTS;    // sends a descriptor along with the byte
+item.cmsg_len = CMSG_LEN(sizeof(int));
+string::memcpy(CMSG_DATA(item), &file[0], sizeof(int));
+ssize_t sent = socket::sendmsg(channel[0], &message, MSG_NOSIGNAL);
+assert(sent == 1);
+
+ssize_t got = socket::recvmsg(channel[1], &message, MSG_CMSG_CLOEXEC);
+item = CMSG_FIRSTHDR(&message);
+assert(got == 1 && item != nullptr && item.cmsg_type == SCM_RIGHTS);
+int copy = -1;
+string::memcpy(&copy, CMSG_DATA(item), sizeof(int));
+assert(copy >= 0 && copy != file[0]);    // a new descriptor, the receiver's own
+
+int used[] = { channel[0], channel[1], file[0], file[1], copy };
+for (int i = 0; i < 5; i++) {
+    unistd::close(used[i]);
+}
+```
+
 See: POSIX `sendmsg`.
 
-[lib/std/posix/socket.cove:545](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L545)
+[lib/std/posix/socket.cove:885](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L885)
 
 ## <a id="sendto"></a>`sendto`
 
@@ -829,9 +1182,43 @@ send whole.
 Cost:  
 One system call, `sendto`, which waits for room unless the socket is non-blocking or `MSG_DONTWAIT` is given.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::in;
+import std::posix::socket;
+import std::posix::unistd;
+
+int receivers[2];
+struct sockaddr_in addresses[2] = {};
+for (int i = 0; i < 2; i++) {
+    receivers[i] = socket::socket(AF_INET, SOCK_DGRAM, 0);
+    addresses[i].sin_family = AF_INET;
+    addresses[i].sin_addr.s_addr = in::htonl(INADDR_LOOPBACK);
+    socklen_t length = sizeof(addresses[i]);
+    int bound = socket::bind(receivers[i], (struct sockaddr *)&addresses[i], length);
+    int named = socket::getsockname(receivers[i], (struct sockaddr *)&addresses[i], &length);
+    assert(bound == 0 && named == 0);
+}
+
+int fd = socket::socket(AF_INET, SOCK_DGRAM, 0);
+for (int i = 0; i < 2; i++) {    // one socket, and a destination for each datagram
+    ssize_t sent = socket::sendto(fd, "ping", 4, 0, (struct sockaddr *)&addresses[i], sizeof(addresses[i]));
+    assert(sent == 4);
+
+    char text[16];
+    ssize_t got = socket::recv(receivers[i], text, sizeof(text), 0);
+    assert(got == 4);
+    unistd::close(receivers[i]);
+}
+
+unistd::close(fd);
+```
+
 See: POSIX `sendto`.
 
-[lib/std/posix/socket.cove:568](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L568)
+[lib/std/posix/socket.cove:941](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L941)
 
 ## <a id="setsockopt"></a>`setsockopt`
 
@@ -857,9 +1244,29 @@ Returns:
 Cost:  
 One system call, `setsockopt`.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::socket;
+import std::posix::unistd;
+
+int listener = socket::socket(AF_INET, SOCK_STREAM, 0);
+int on = 1;
+int set = socket::setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on));    // for the bind that follows
+assert(listener >= 0 && set == 0);
+
+int value = 0;
+socklen_t length = sizeof(value);
+int got = socket::getsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &value, &length);
+assert(got == 0 && value != 0);
+
+unistd::close(listener);
+```
+
 See: POSIX `setsockopt`.
 
-[lib/std/posix/socket.cove:589](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L589)
+[lib/std/posix/socket.cove:981](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L981)
 
 ## <a id="shutdown"></a>`shutdown`
 
@@ -882,9 +1289,37 @@ Returns:
 Cost:  
 One system call, `shutdown`.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::socket;
+import std::posix::unistd;
+
+int pair[2];
+int made = socket::socketpair(AF_UNIX, SOCK_STREAM, 0, pair);
+ssize_t sent = socket::send(pair[0], "all of it", 9, MSG_NOSIGNAL);
+int ended = socket::shutdown(pair[0], SHUT_WR);    // nothing more to send, but an answer to read
+assert(made == 0 && sent == 9 && ended == 0);
+
+char text[64];
+ssize_t got = socket::recv(pair[1], text, sizeof(text), 0);
+assert(got == 9);
+got = socket::recv(pair[1], text, sizeof(text), 0);
+assert(got == 0);    // the end of the request
+
+sent = socket::send(pair[1], "thanks", 6, MSG_NOSIGNAL);
+assert(sent == 6);
+got = socket::recv(pair[0], text, sizeof(text), 0);
+assert(got == 6);    // the other direction is still open
+
+unistd::close(pair[0]);
+unistd::close(pair[1]);
+```
+
 See: POSIX `shutdown`.
 
-[lib/std/posix/socket.cove:607](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L607)
+[lib/std/posix/socket.cove:1026](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1026)
 
 ## <a id="sockatmark"></a>`sockatmark`
 
@@ -906,9 +1341,49 @@ Returns:
 Cost:  
 One system call, `ioctl` (`SIOCATMARK`).
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::in;
+import std::posix::poll;
+import std::posix::socket;
+import std::posix::unistd;
+
+int listener = socket::socket(AF_INET, SOCK_STREAM, 0);
+struct sockaddr_in server = { .sin_family = AF_INET, .sin_addr.s_addr = in::htonl(INADDR_LOOPBACK) };
+socklen_t length = sizeof(server);
+int bound = socket::bind(listener, (struct sockaddr *)&server, length);
+int listening = socket::listen(listener, 1);
+int named = socket::getsockname(listener, (struct sockaddr *)&server, &length);
+int client = socket::socket(AF_INET, SOCK_STREAM, 0);
+int connected = socket::connect(client, (struct sockaddr *)&server, sizeof(server));
+assert(bound == 0 && listening == 0 && named == 0 && connected == 0);
+int fd = socket::accept(listener, nullptr, nullptr);
+assert(fd >= 0);
+
+ssize_t sent = socket::send(client, "old", 3, MSG_NOSIGNAL);
+sent += socket::send(client, "!", 1, MSG_NOSIGNAL | MSG_OOB);    // urgent: drop what came before it
+assert(sent == 4);
+struct pollfd urgent = { .fd = fd, .events = POLLPRI };
+int ready = poll::poll(&urgent, 1, -1);
+assert(ready == 1);
+
+char dropped = 0;
+int count = 0;
+while (socket::sockatmark(fd) == 0 && socket::recv(fd, &dropped, 1, 0) == 1) {
+    count++;
+}
+
+assert(count == 3);    // the next byte to read comes after the mark
+unistd::close(fd);
+unistd::close(client);
+unistd::close(listener);
+```
+
 See: POSIX `sockatmark`.
 
-[lib/std/posix/socket.cove:624](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L624)
+[lib/std/posix/socket.cove:1082](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1082)
 
 ## <a id="socket"></a>`socket`
 
@@ -934,9 +1409,28 @@ Returns:
 Cost:  
 One system call, `socket`.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::fcntl;
+import std::posix::socket;
+import std::posix::unistd;
+
+int fd = socket::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);    // 0: TCP, the usual stream over IPv4
+assert(fd >= 0);
+
+int flags = fcntl::fcntl(fd, F_GETFD);
+assert((flags & FD_CLOEXEC) != 0);    // a program that exec starts does not get it
+
+// connect for a client, or bind and listen for a server, goes here
+
+unistd::close(fd);
+```
+
 See: POSIX `socket`.
 
-[lib/std/posix/socket.cove:645](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L645)
+[lib/std/posix/socket.cove:1121](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1121)
 
 ## <a id="socketpair"></a>`socketpair`
 
@@ -962,9 +1456,42 @@ Returns:
 Cost:  
 One system call, `socketpair`.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::socket;
+import std::posix::unistd;
+import std::posix::wait;
+
+int pair[2];
+int made = socket::socketpair(AF_UNIX, SOCK_STREAM, 0, pair);
+pid_t child = unistd::fork();
+assert(made == 0 && child >= 0);
+
+if (child == 0) {
+    unistd::close(pair[0]);    // or recv would not see that the parent is gone
+    char byte = 0;
+    ssize_t got = socket::recv(pair[1], &byte, 1, 0);
+    byte++;
+    ssize_t sent = socket::send(pair[1], &byte, 1, MSG_NOSIGNAL);    // back through the same socket
+    unistd::_exit(got == 1 && sent == 1 ? 0 : 1);
+}
+
+unistd::close(pair[1]);
+char byte = 'a';
+ssize_t sent = socket::send(pair[0], &byte, 1, MSG_NOSIGNAL);
+assert(sent == 1);
+ssize_t got = socket::recv(pair[0], &byte, 1, 0);
+assert(got == 1 && byte == 'b');
+
+unistd::close(pair[0]);
+wait::waitpid(child, nullptr, 0);
+```
+
 See: POSIX `socketpair`.
 
-[lib/std/posix/socket.cove:666](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L666)
+[lib/std/posix/socket.cove:1174](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1174)
 
 ## <a id="CMSG_DATA"></a>`CMSG_DATA`
 
@@ -986,9 +1513,32 @@ pointer.
 Cost:  
 No call: an address computed in place.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+import std::posix::socket;
+
+enum { ROOM = CMSG_SPACE(sizeof(int)) };
+alignas(struct cmsghdr) char control[ROOM] = {};
+struct msghdr message = { .msg_control = control, .msg_controllen = sizeof(control) };
+struct cmsghdr *item = CMSG_FIRSTHDR(&message);
+item.cmsg_level = SOL_SOCKET;
+item.cmsg_type = SCM_RIGHTS;
+item.cmsg_len = CMSG_LEN(sizeof(int));
+
+int fd = 1;    // the descriptor to pass: standard output
+string::memcpy(CMSG_DATA(item), &fd, sizeof(fd));
+
+int copy = -1;
+string::memcpy(&copy, CMSG_DATA(item), sizeof(copy));    // as the receiver reads it
+assert(copy == 1);
+```
+
 See: POSIX `<sys/socket.h>`.
 
-[lib/std/posix/socket.cove:683](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L683)
+[lib/std/posix/socket.cove:1213](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1213)
 
 ## <a id="CMSG_NXTHDR"></a>`CMSG_NXTHDR`
 
@@ -1012,9 +1562,32 @@ Cost:
 No system call: a call of a glibc function that checks the lengths, which glibc's header defines inline when the C
 compiler optimizes.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::socket;
+
+enum { ROOM = 2 * CMSG_SPACE(sizeof(int)) };    // two items of an int each
+alignas(struct cmsghdr) char control[ROOM] = {};
+struct msghdr message = { .msg_control = control, .msg_controllen = sizeof(control) };
+struct cmsghdr *item = CMSG_FIRSTHDR(&message);
+item.cmsg_len = CMSG_LEN(sizeof(int));
+item = CMSG_NXTHDR(&message, item);
+assert(item != nullptr);
+item.cmsg_len = CMSG_LEN(sizeof(int));
+
+int items = 0;
+for (item = CMSG_FIRSTHDR(&message); item != nullptr; item = CMSG_NXTHDR(&message, item)) {
+    items++;    // a receiver tests cmsg_level and cmsg_type here
+}
+
+assert(items == 2);
+```
+
 See: POSIX `<sys/socket.h>`.
 
-[lib/std/posix/socket.cove:702](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L702)
+[lib/std/posix/socket.cove:1254](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1254)
 
 ## <a id="CMSG_FIRSTHDR"></a>`CMSG_FIRSTHDR`
 
@@ -1035,9 +1608,37 @@ Returns:
 Cost:  
 No call: a few operations, which the C compiler inlines.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::socket;
+import std::posix::unistd;
+
+int pair[2];
+int made = socket::socketpair(AF_UNIX, SOCK_STREAM, 0, pair);
+ssize_t sent = socket::send(pair[0], "x", 1, MSG_NOSIGNAL);    // a byte, and no descriptor with it
+assert(made == 0 && sent == 1);
+
+char byte = 0;
+struct iovec part = { .iov_base = &byte, .iov_len = 1 };
+enum { ROOM = CMSG_SPACE(sizeof(int)) };
+alignas(struct cmsghdr) char control[ROOM] = {};
+struct msghdr message = { .msg_iov = &part, .msg_iovlen = 1, .msg_control = control };
+message.msg_controllen = sizeof(control);
+assert(CMSG_FIRSTHDR(&message) != nullptr);    // there is room for an item
+
+ssize_t got = socket::recvmsg(pair[1], &message, 0);
+assert(got == 1);
+assert(CMSG_FIRSTHDR(&message) == nullptr);    // but none came: test it before use
+
+unistd::close(pair[0]);
+unistd::close(pair[1]);
+```
+
 See: POSIX `<sys/socket.h>`.
 
-[lib/std/posix/socket.cove:718](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L718)
+[lib/std/posix/socket.cove:1297](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1297)
 
 ## <a id="CMSG_SPACE-CMSG_LEN"></a>`CMSG_SPACE, CMSG_LEN`
 
@@ -1064,9 +1665,25 @@ Returns:
 Cost:  
 No call: a few operations, which the C compiler inlines.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::socket;
+
+int fds[3] = { 0, 1, 2 };    // the descriptors to pass
+enum { ROOM = CMSG_SPACE(sizeof(fds)) };
+alignas(struct cmsghdr) char control[ROOM] = {};
+struct msghdr message = { .msg_control = control, .msg_controllen = sizeof(control) };
+
+struct cmsghdr *item = CMSG_FIRSTHDR(&message);
+item.cmsg_len = CMSG_LEN(sizeof(fds));              // the item itself
+assert(item.cmsg_len <= message.msg_controllen);    // the buffer also holds the padding after it
+```
+
 See: POSIX `<sys/socket.h>`.
 
-[lib/std/posix/socket.cove:740](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L740)
+[lib/std/posix/socket.cove:1334](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1334)
 
 ## <a id="isfdtype"></a>`isfdtype`
 
@@ -1088,9 +1705,33 @@ Returns:
 Cost:  
 One system call, `fstat`.
 
+Example:
+
+```cove
+import c "sys/stat.h";
+import std::libc::assert;
+import std::posix::socket;
+import std::posix::unistd;
+
+int pair[2];
+int ends[2];
+int made = socket::socketpair(AF_UNIX, SOCK_STREAM, 0, pair) + unistd::pipe(ends);
+assert(made == 0);
+
+int is_socket = socket::isfdtype(pair[0], S_IFSOCK);
+assert(is_socket == 1);
+is_socket = socket::isfdtype(ends[0], S_IFSOCK);
+assert(is_socket == 0);    // a pipe: read it with read, not recv
+
+int used[] = { pair[0], pair[1], ends[0], ends[1] };
+for (int i = 0; i < 4; i++) {
+    unistd::close(used[i]);
+}
+```
+
 See: Linux `isfdtype(3)`.
 
-[lib/std/posix/socket.cove:757](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L757)
+[lib/std/posix/socket.cove:1374](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1374)
 
 ## <a id="recvmmsg"></a>`recvmmsg`
 
@@ -1117,12 +1758,41 @@ Returns:
 Cost:  
 One system call, `recvmmsg`, which waits for messages unless the socket is non-blocking or `MSG_DONTWAIT` is given.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::socket;
+import std::posix::unistd;
+
+int pair[2];
+int made = socket::socketpair(AF_UNIX, SOCK_DGRAM, 0, pair);
+ssize_t sent = socket::send(pair[0], "one", 3, 0) + socket::send(pair[0], "three", 5, 0);
+assert(made == 0 && sent == 8);
+
+char texts[4][64];
+struct iovec parts[4];
+struct mmsghdr messages[4] = {};
+for (int i = 0; i < 4; i++) {
+    parts[i] = (struct iovec){ .iov_base = texts[i], .iov_len = sizeof(texts[i]) };
+    messages[i].msg_hdr.msg_iov = &parts[i];
+    messages[i].msg_hdr.msg_iovlen = 1;
+}
+
+int got = socket::recvmmsg(pair[1], messages, 4, MSG_WAITFORONE, nullptr);    // what has arrived, up to 4
+assert(got == 2);
+assert(messages[0].msg_len == 3 && messages[1].msg_len == 5);
+
+unistd::close(pair[0]);
+unistd::close(pair[1]);
+```
+
 Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
 what another C library declares.
 
 See: Linux `recvmmsg(2)`.
 
-[lib/std/posix/socket.cove:782](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L782)
+[lib/std/posix/socket.cove:1427](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1427)
 
 ## <a id="sendmmsg"></a>`sendmmsg`
 
@@ -1148,12 +1818,46 @@ sent.
 Cost:  
 One system call, `sendmmsg`, which waits for room unless the socket is non-blocking or `MSG_DONTWAIT` is given.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::socket;
+import std::posix::unistd;
+
+int pair[2];
+int made = socket::socketpair(AF_UNIX, SOCK_DGRAM, 0, pair);
+assert(made == 0);
+
+char load[] = "load=3";
+char heat[] = "heat=41";
+struct iovec parts[] = {
+    { .iov_base = load, .iov_len = sizeof(load) - 1 },
+    { .iov_base = heat, .iov_len = sizeof(heat) - 1 },
+};
+struct mmsghdr messages[2] = {};
+for (int i = 0; i < 2; i++) {
+    messages[i].msg_hdr.msg_iov = &parts[i];
+    messages[i].msg_hdr.msg_iovlen = 1;
+}
+
+int sent = socket::sendmmsg(pair[0], messages, 2, 0);
+assert(sent == 2 && messages[1].msg_len == 7);
+
+char text[64];
+ssize_t got = socket::recv(pair[1], text, sizeof(text), 0);
+assert(got == 6);    // the first alone: each message is a datagram of its own
+
+unistd::close(pair[0]);
+unistd::close(pair[1]);
+```
+
 Cove's default flags leave it undeclared in glibc 2.39; adding `--cflag -D_GNU_SOURCE` declares it. Cove cannot tell
 what another C library declares.
 
 See: Linux `sendmmsg(2)`.
 
-[lib/std/posix/socket.cove:806](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L806)
+[lib/std/posix/socket.cove:1484](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1484)
 
 ## <a id="CMSG_ALIGN"></a>`CMSG_ALIGN`
 
@@ -1175,9 +1879,20 @@ Returns:
 Cost:  
 No call: a few operations, which the C compiler inlines.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::posix::socket;
+
+size_t header = CMSG_ALIGN(sizeof(struct cmsghdr));
+assert(CMSG_SPACE(1) == header + CMSG_ALIGN(1));    // one byte of data takes as much as a size_t
+assert(CMSG_ALIGN(1) == CMSG_ALIGN(sizeof(size_t)));
+```
+
 See: Linux `cmsg(3)`.
 
-[lib/std/posix/socket.cove:823](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L823)
+[lib/std/posix/socket.cove:1511](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1511)
 
 ## <a id="AF_INET-AF_INET6-AF_UNIX-AF_UNSPEC"></a>`AF_INET, AF_INET6, AF_UNIX, AF_UNSPEC`
 
@@ -1198,7 +1913,7 @@ datagram socket with it removes the peer.
 
 See: POSIX `<sys/socket.h>`.
 
-[lib/std/posix/socket.cove:839](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L839)
+[lib/std/posix/socket.cove:1527](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1527)
 
 ## <a id="MSG_CMSG_CLOEXEC-MSG_CTRUNC-MSG_DONTROUTE-MSG_EOR-MSG_OOB-MSG_NOSIGNAL-MSG_PEEK-MSG_TRUNC-MSG_WAITALL"></a>`MSG_CMSG_CLOEXEC, MSG_CTRUNC, MSG_DONTROUTE, MSG_EOR, MSG_OOB, MSG_NOSIGNAL, MSG_PEEK, MSG_TRUNC, MSG_WAITALL`
 
@@ -1232,7 +1947,7 @@ the end of the connection stops it first.
 
 See: POSIX `<sys/socket.h>`.
 
-[lib/std/posix/socket.cove:868](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L868)
+[lib/std/posix/socket.cove:1556](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1556)
 
 ## <a id="SCM_RIGHTS"></a>`SCM_RIGHTS`
 
@@ -1245,7 +1960,7 @@ The type of an ancillary item at level `SOL_SOCKET` whose data is an array of de
 
 See: POSIX `<sys/socket.h>`.
 
-[lib/std/posix/socket.cove:876](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L876)
+[lib/std/posix/socket.cove:1564](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1564)
 
 ## <a id="SHUT_RD-SHUT_WR-SHUT_RDWR"></a>`SHUT_RD, SHUT_WR, SHUT_RDWR`
 
@@ -1263,7 +1978,7 @@ The values of `shutdown`'s `how`.
 
 See: POSIX `<sys/socket.h>`.
 
-[lib/std/posix/socket.cove:889](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L889)
+[lib/std/posix/socket.cove:1577](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1577)
 
 ## <a id="SOCK_DGRAM-SOCK_RAW-SOCK_SEQPACKET-SOCK_STREAM"></a>`SOCK_DGRAM, SOCK_RAW, SOCK_SEQPACKET, SOCK_STREAM`
 
@@ -1285,7 +2000,7 @@ capability `CAP_NET_RAW`.
 
 See: POSIX `<sys/socket.h>`.
 
-[lib/std/posix/socket.cove:906](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L906)
+[lib/std/posix/socket.cove:1594](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1594)
 
 ## <a id="SOCK_CLOEXEC-SOCK_NONBLOCK"></a>`SOCK_CLOEXEC, SOCK_NONBLOCK`
 
@@ -1302,7 +2017,7 @@ descriptors in the same step.
 
 See: POSIX `<sys/socket.h>`.
 
-[lib/std/posix/socket.cove:918](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L918)
+[lib/std/posix/socket.cove:1606](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1606)
 
 ## <a id="SOMAXCONN"></a>`SOMAXCONN`
 
@@ -1315,7 +2030,7 @@ limit in force is `/proc/sys/net/core/somaxconn`, which may differ from this con
 
 See: POSIX `<sys/socket.h>`.
 
-[lib/std/posix/socket.cove:926](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L926)
+[lib/std/posix/socket.cove:1614](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1614)
 
 ## <a id="AF_LOCAL-AF_FILE-AF_AX25-AF_IPX-AF_APPLETALK-AF_NETROM-AF_BRIDGE-AF_ATMPVC-AF_X25-AF_ROSE-AF_DECnet-AF_NETBEUI-AF_SECURITY-AF_KEY-AF_NETLINK-AF_ROUTE-AF_PACKET-AF_ASH-AF_ECONET-AF_ATMSVC-AF_RDS-AF_SNA-AF_IRDA-AF_PPPOX-AF_WANPIPE-AF_LLC-AF_IB-AF_MPLS-AF_CAN-AF_TIPC-AF_BLUETOOTH-AF_IUCV-AF_RXRPC-AF_ISDN-AF_PHONET-AF_IEEE802154-AF_CAIF-AF_ALG-AF_NFC-AF_VSOCK-AF_KCM-AF_QIPCRTR-AF_SMC-AF_XDP-AF_MCTP-AF_MAX"></a>`AF_LOCAL, AF_FILE, AF_AX25, AF_IPX, AF_APPLETALK, AF_NETROM, AF_BRIDGE, AF_ATMPVC, AF_X25, AF_ROSE, AF_DECnet, AF_NETBEUI, AF_SECURITY, AF_KEY, AF_NETLINK, AF_ROUTE, AF_PACKET, AF_ASH, AF_ECONET, AF_ATMSVC, AF_RDS, AF_SNA, AF_IRDA, AF_PPPOX, AF_WANPIPE, AF_LLC, AF_IB, AF_MPLS, AF_CAN, AF_TIPC, AF_BLUETOOTH, AF_IUCV, AF_RXRPC, AF_ISDN, AF_PHONET, AF_IEEE802154, AF_CAIF, AF_ALG, AF_NFC, AF_VSOCK, AF_KCM, AF_QIPCRTR, AF_SMC, AF_XDP, AF_MCTP, AF_MAX`
 
@@ -1424,7 +2139,7 @@ controller.
 
 See: Linux `address_families(7)`.
 
-[lib/std/posix/socket.cove:1027](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1027)
+[lib/std/posix/socket.cove:1715](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1715)
 
 ## <a id="MSG_PROXY-MSG_DONTWAIT-MSG_FIN-MSG_SYN-MSG_CONFIRM-MSG_RST-MSG_ERRQUEUE-MSG_MORE-MSG_WAITFORONE-MSG_BATCH-MSG_ZEROCOPY-MSG_FASTOPEN"></a>`MSG_PROXY, MSG_DONTWAIT, MSG_FIN, MSG_SYN, MSG_CONFIRM, MSG_RST, MSG_ERRQUEUE, MSG_MORE, MSG_WAITFORONE, MSG_BATCH, MSG_ZEROCOPY, MSG_FASTOPEN`
 
@@ -1465,7 +2180,7 @@ opening segment, by TCP Fast Open.
 
 See: Linux `send(2)`.
 
-[lib/std/posix/socket.cove:1065](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1065)
+[lib/std/posix/socket.cove:1753](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1753)
 
 ## <a id="MSG_TRYHARD"></a>`MSG_TRYHARD`
 
@@ -1480,7 +2195,7 @@ what another C library declares.
 
 See: glibc's `bits/socket.h`.
 
-[lib/std/posix/socket.cove:1076](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1076)
+[lib/std/posix/socket.cove:1764](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1764)
 
 ## <a id="PF_UNSPEC-PF_LOCAL-PF_UNIX-PF_FILE-PF_INET-PF_AX25-PF_IPX-PF_APPLETALK-PF_NETROM-PF_BRIDGE-PF_ATMPVC-PF_X25-PF_INET6-PF_ROSE-PF_DECnet-PF_NETBEUI-PF_SECURITY-PF_KEY-PF_NETLINK-PF_ROUTE-PF_PACKET-PF_ASH-PF_ECONET-PF_ATMSVC-PF_RDS-PF_SNA-PF_IRDA-PF_PPPOX-PF_WANPIPE-PF_LLC-PF_IB-PF_MPLS-PF_CAN-PF_TIPC-PF_BLUETOOTH-PF_IUCV-PF_RXRPC-PF_ISDN-PF_PHONET-PF_IEEE802154-PF_CAIF-PF_ALG-PF_NFC-PF_VSOCK-PF_KCM-PF_QIPCRTR-PF_SMC-PF_XDP-PF_MCTP-PF_MAX"></a>`PF_UNSPEC, PF_LOCAL, PF_UNIX, PF_FILE, PF_INET, PF_AX25, PF_IPX, PF_APPLETALK, PF_NETROM, PF_BRIDGE, PF_ATMPVC, PF_X25, PF_INET6, PF_ROSE, PF_DECnet, PF_NETBEUI, PF_SECURITY, PF_KEY, PF_NETLINK, PF_ROUTE, PF_PACKET, PF_ASH, PF_ECONET, PF_ATMSVC, PF_RDS, PF_SNA, PF_IRDA, PF_PPPOX, PF_WANPIPE, PF_LLC, PF_IB, PF_MPLS, PF_CAN, PF_TIPC, PF_BLUETOOTH, PF_IUCV, PF_RXRPC, PF_ISDN, PF_PHONET, PF_IEEE802154, PF_CAIF, PF_ALG, PF_NFC, PF_VSOCK, PF_KCM, PF_QIPCRTR, PF_SMC, PF_XDP, PF_MCTP, PF_MAX`
 
@@ -1498,7 +2213,7 @@ no family.
 
 See: Linux `socket(2)`.
 
-[lib/std/posix/socket.cove:1085](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1085)
+[lib/std/posix/socket.cove:1773](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1773)
 
 ## <a id="SCM_CREDENTIALS-SCM_SECURITY-SCM_PIDFD"></a>`SCM_CREDENTIALS, SCM_SECURITY, SCM_PIDFD`
 
@@ -1521,7 +2236,7 @@ tell what another C library declares.
 
 See: Linux `unix(7)`.
 
-[lib/std/posix/socket.cove:1107](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1107)
+[lib/std/posix/socket.cove:1795](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1795)
 
 ## <a id="SOCK_RDM-SOCK_DCCP-SOCK_PACKET"></a>`SOCK_RDM, SOCK_DCCP, SOCK_PACKET`
 
@@ -1539,7 +2254,7 @@ Linux's other socket types, for `socket`'s `type`.
 
 See: Linux `socket(2)`.
 
-[lib/std/posix/socket.cove:1120](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1120)
+[lib/std/posix/socket.cove:1808](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1808)
 
 ## <a id="SOL_RAW-SOL_DECNET-SOL_X25-SOL_PACKET-SOL_ATM-SOL_AAL-SOL_IRDA-SOL_NETBEUI-SOL_LLC-SOL_DCCP-SOL_NETLINK-SOL_TIPC-SOL_RXRPC-SOL_PPPOL2TP-SOL_BLUETOOTH-SOL_PNPIPE-SOL_RDS-SOL_IUCV-SOL_CAIF-SOL_ALG-SOL_NFC-SOL_KCM-SOL_TLS-SOL_XDP-SOL_MPTCP-SOL_MCTP-SOL_SMC"></a>`SOL_RAW, SOL_DECNET, SOL_X25, SOL_PACKET, SOL_ATM, SOL_AAL, SOL_IRDA, SOL_NETBEUI, SOL_LLC, SOL_DCCP, SOL_NETLINK, SOL_TIPC, SOL_RXRPC, SOL_PPPOL2TP, SOL_BLUETOOTH, SOL_PNPIPE, SOL_RDS, SOL_IUCV, SOL_CAIF, SOL_ALG, SOL_NFC, SOL_KCM, SOL_TLS, SOL_XDP, SOL_MPTCP, SOL_MCTP, SOL_SMC`
 
@@ -1608,4 +2323,4 @@ options themselves come with the protocol's header.
 
 See: glibc's `bits/socket.h`.
 
-[lib/std/posix/socket.cove:1182](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1182)
+[lib/std/posix/socket.cove:1870](https://github.com/jimka/covelang/blob/main/lib/std/posix/socket.cove#L1870)
