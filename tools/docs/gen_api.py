@@ -85,7 +85,9 @@ ORDER: tuple[str, ...] = (*SECTIONS, COST, EXAMPLE)
 EXAMPLE_MODULES: tuple[str, ...] = (
     "std::bitset",
     "std::bitset::popcount::portable",
+    "std::deque",
     "std::fs",
+    "std::heap",
     "std::libc::ctype",
     "std::list",
     "std::mem",

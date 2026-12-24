@@ -148,6 +148,23 @@ void _sift_down<T>(T *data, size_t n, size_t hole, T x, inline int (*compare)(co
  * sift-down costs, per level down to a leaf, at most three compares of the children and a move, then a compare and a
  * move per level that the element rises back, one more compare where it stops below where it started, and a store of
  * the element. Each compare is a call of `compare`, whose cost the caller's function decides.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::heap;
+ *
+ * int greatest_first(const int *a, const int *b) {
+ *     return *a > *b ? -1 : *a < *b;
+ * }
+ *
+ * int main() {
+ *     int bids[] = { 40, 95, 60, 80 };
+ *     heap::heapify_with<int>(bids, greatest_first);
+ *
+ *     assert(bids[0] == 95);    // the highest bid comes first
+ * }
+ * ```
  */
 void heapify_with<T>(Slice<T> items, inline int (*compare)(const T *, const T *)) {
     if (items.len < 2) {
@@ -167,6 +184,21 @@ void heapify_with<T>(Slice<T> items, inline int (*compare)(const T *, const T *)
  *
  * Cost:
  * O(n): what `heapify_with` costs by `sort::less`.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::heap;
+ * import std::slice { Slice };
+ *
+ * int waits[] = { 30, 12, 45, 7, 21 };
+ * Slice<int> queue = waits;
+ * heap::heapify<int>(queue);    // the array itself is the heap: no block
+ * assert(queue[0] == 7);
+ *
+ * heap::pop_to_last<int>(queue);
+ * assert(queue[4] == 7 && queue[0] == 12);
+ * ```
  */
 void heapify<T: ops::Ord>(Slice<T> items) {
     heapify_with<T>(items, sort::less<T>);
@@ -184,6 +216,30 @@ void heapify<T: ops::Ord>(Slice<T> items) {
  * O(log n): a compare and a move per level that the last element rises, one more compare where it stops below the
  * root, and a store; each compare a call of `compare`, whose cost the caller's function decides; debug builds add a
  * compare.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::libc::assert;
+ * import std::heap;
+ * import std::slice { Slice };
+ *
+ * int greatest_first(const int *a, const int *b) {
+ *     return *a > *b ? -1 : *a < *b;
+ * }
+ *
+ * int main() {
+ *     const int scores[] = { 70, 95, 80 };
+ *     int board[3] = {};
+ *     Slice<int> all = board;
+ *
+ *     for (size_t n = 0; n < 3; n++) {
+ *         board[n] = scores[n];
+ *         heap::push_last_with<int>(all[:n + 1], greatest_first);    // board[0] is the best score so far
+ *         assert(board[0] == (n == 0 ? 70 : 95));
+ *     }
+ * }
+ * ```
  */
 void push_last_with<T>(Slice<T> items, inline int (*compare)(const T *, const T *)) {
     assert(items.len > 0);    // debug builds only
@@ -198,6 +254,26 @@ void push_last_with<T>(Slice<T> items, inline int (*compare)(const T *, const T 
  *
  * Cost:
  * O(log n): what `push_last_with` costs by `sort::less`.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::libc::assert;
+ * import std::heap;
+ * import std::list { List };
+ *
+ * List<int> alarms = {};    // a heap kept in the program's own list
+ * defer alarms.free();
+ * const int times[] = { 900, 630, 715 };
+ *
+ * for (size_t i = 0; i < 3; i++) {
+ *     list::Error e = alarms.push(times[i]);
+ *     assert(!e.failed());
+ *     heap::push_last<int>(alarms.as_slice_mut());    // the new element joins the heap before it
+ * }
+ *
+ * assert(*alarms.at(0) == 630);
+ * ```
  */
 void push_last<T: ops::Ord>(Slice<T> items) {
     push_last_with<T>(items, sort::less<T>);
@@ -216,6 +292,30 @@ void push_last<T: ops::Ord>(Slice<T> items) {
  * to a leaf, at most three compares of the children and a move, then a compare and a move per level that the element
  * rises back, one more compare where it stops below where it started, and a store of the element. Each compare is a
  * call of `compare`, whose cost the caller's function decides; debug builds add a compare.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::libc::assert;
+ * import std::heap;
+ * import std::slice { Slice };
+ *
+ * int greatest_first(const int *a, const int *b) {
+ *     return *a > *b ? -1 : *a < *b;
+ * }
+ *
+ * int main() {
+ *     int sizes[] = { 5, 9, 1, 7 };
+ *     Slice<int> all = sizes;
+ *     heap::heapify_with<int>(all, greatest_first);
+ *
+ *     for (size_t n = all.len; n > 2; n--) {
+ *         heap::pop_to_last_with<int>(all[:n], greatest_first);    // the greatest goes behind the rest
+ *     }
+ *
+ *     assert(sizes[3] == 9 && sizes[2] == 7);    // the two greatest, in order
+ * }
+ * ```
  */
 void pop_to_last_with<T>(Slice<T> items, inline int (*compare)(const T *, const T *)) {
     assert(items.len > 0);    // debug builds only
@@ -232,6 +332,25 @@ void pop_to_last_with<T>(Slice<T> items, inline int (*compare)(const T *, const 
  *
  * Cost:
  * O(log n): what `pop_to_last_with` costs by `sort::less`.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::heap;
+ * import std::list { List };
+ *
+ * const int tickets[] = { 31, 12, 25 };
+ * List<int> waiting = {};
+ * defer waiting.free();
+ * list::Error e = waiting.extend(tickets);
+ * assert(!e.failed());
+ * heap::heapify<int>(waiting.as_slice_mut());
+ *
+ * heap::pop_to_last<int>(waiting.as_slice_mut());
+ * int next, bool any = waiting.pop();    // takes it off the end
+ * assert(any && next == 12);
+ * assert(*waiting.at(0) == 25);    // the rest is a heap still
+ * ```
  */
 void pop_to_last<T: ops::Ord>(Slice<T> items) {
     pop_to_last_with<T>(items, sort::less<T>);
@@ -241,6 +360,36 @@ void pop_to_last<T: ops::Ord>(Slice<T> items) {
  * A priority queue of `T`: `pop` gives the least element by `<` first. A zero-initialized `Heap` is empty and allocates
  * from `mem::heap`. A `Heap` has one owner, since a copy shares its block. It is a `List<T>`, 32 bytes on 64-bit
  * targets, and its field is private.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::heap { Heap };
+ * import std::ops;
+ *
+ * struct Event {
+ *     int time;
+ *     char kind;
+ * }
+ *
+ * impl ops::Ord for Event {
+ *     int compare(const Self *other) const {
+ *         return self.time < other.time ? -1 : self.time > other.time;
+ *     }
+ * }
+ *
+ * int main() {
+ *     Heap<Event> agenda = {};
+ *     defer agenda.free();
+ *     heap::Error e = agenda.push((Event){ 30, 'c' });
+ *     assert(!e.failed());
+ *     e = agenda.push((Event){ 10, 'a' });
+ *     assert(!e.failed());
+ *
+ *     Event next, bool any = agenda.pop();
+ *     assert(any && next.kind == 'a');    // the earliest, whenever it was pushed
+ * }
+ * ```
  */
 struct Heap<T> {
     List<T> _items;    // the elements in heap order: none is less than the element its index's parent holds
@@ -258,6 +407,25 @@ impl<T: ops::Ord> Heap<T> {
      *
      * Cost:
      * A copy and a few stores.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::heap { Heap };
+     * import std::mem;
+     * import std::mem::arena { Arena };
+     *
+     * Arena search, heap::Error e = Arena::reserve(1 << 20);
+     * assert(!e.failed());
+     * defer search.release();    // gives back the heap's block too
+     *
+     * mem::Allocator from_search = search.allocator();
+     * Heap<int> costs = Heap<int>::make(&from_search);
+     * e = costs.push(14);
+     *
+     * assert(!e.failed());
+     * assert(*costs.peek() == 14);
+     * ```
      */
     static Self make(const Allocator *alloc = nullptr) {
         return (Self){ ._items = List<T>::make(alloc) };
@@ -274,6 +442,23 @@ impl<T: ops::Ord> Heap<T> {
      *
      * Cost:
      * O(n): `heapify`'s O(n).
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::heap { Heap };
+     * import std::list { List };
+     *
+     * const int sizes[] = { 80, 10, 50 };
+     * List<int> files = {};
+     * list::Error e = files.extend(sizes);
+     * assert(!e.failed());
+     *
+     * Heap<int> smallest = Heap<int>::from_list(files);    // takes the list's block, so files is done
+     * defer smallest.free();
+     * int size, bool any = smallest.pop();
+     * assert(any && size == 10);
+     * ```
      */
     static Self from_list(List<T> items) {
         heapify<T>(items.as_slice_mut());
@@ -289,6 +474,28 @@ impl<T: ops::Ord> Heap<T> {
      *
      * Cost:
      * A read of the length.
+     *
+     * Example:
+     * ```cove
+     * import std::types { size_t };
+     * import std::libc::assert;
+     * import std::heap { Heap };
+     *
+     * const int scores[] = { 40, 90, 75, 60 };
+     * Heap<int> best = {};    // the best two scores, the worse of them first
+     * defer best.free();
+     *
+     * for (size_t i = 0; i < 4; i++) {
+     *     heap::Error e = best.push(scores[i]);
+     *     assert(!e.failed());
+     *
+     *     if (best.len() > 2) {
+     *         _, _ = best.pop();    // drops the least of three
+     *     }
+     * }
+     *
+     * assert(best.len() == 2 && *best.peek() == 75);
+     * ```
      */
     size_t len() const {
         return self._items.len();
@@ -302,6 +509,24 @@ impl<T: ops::Ord> Heap<T> {
      *
      * Cost:
      * A read of the capacity.
+     *
+     * Example:
+     * ```cove
+     * import std::types { size_t };
+     * import std::libc::assert;
+     * import std::heap { Heap };
+     *
+     * Heap<int> timers = {};
+     * defer timers.free();
+     * heap::Error e = timers.reserve(64);
+     * assert(!e.failed());
+     * size_t room = timers.capacity();
+     * assert(room >= 64);
+     *
+     * e = timers.push(250);
+     * assert(!e.failed());
+     * assert(timers.capacity() == room);    // it had room, so it did not grow
+     * ```
      */
     size_t capacity() const {
         return self._items.capacity();
@@ -315,6 +540,24 @@ impl<T: ops::Ord> Heap<T> {
      *
      * Cost:
      * A compare and a read of the block's pointer.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::heap { Heap };
+     *
+     * Heap<int> deadlines = {};
+     * defer deadlines.free();
+     * assert(deadlines.peek() == nullptr);
+     *
+     * heap::Error e = deadlines.push(120);
+     * heap::Error e2 = deadlines.push(45);
+     * assert(!e.failed() && !e2.failed());
+     *
+     * int now = 60;
+     * bool due = *deadlines.peek() <= now;    // looks at the first, and leaves it there
+     * assert(due && deadlines.len() == 2);
+     * ```
      */
     const T *peek() const {
         return self._items.len() == 0 ? nullptr : self._items.data();
@@ -328,6 +571,25 @@ impl<T: ops::Ord> Heap<T> {
      *
      * Cost:
      * Two reads.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::heap { Heap };
+     * import std::list { List };
+     *
+     * Heap<int> live = {};
+     * defer live.free();
+     * heap::Error e = live.push(8);
+     * heap::Error e2 = live.push(3);
+     * assert(!e.failed() && !e2.failed());
+     *
+     * List<int> saved = {};
+     * defer saved.free();
+     * e = saved.extend(live.as_slice());    // a copy that is a heap too, as it keeps the order
+     * assert(!e.failed());
+     * assert(saved.len() == 2 && *saved.at(0) == 3);
+     * ```
      */
     Slice<const T> as_slice() const {
         return self._items.as_slice();
@@ -342,6 +604,27 @@ impl<T: ops::Ord> Heap<T> {
      *
      * Cost:
      * Two reads.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::heap { Heap };
+     *
+     * Heap<int> jobs = {};    // the minutes each one takes
+     * defer jobs.free();
+     * heap::Error e = jobs.push(20);
+     * heap::Error e2 = jobs.push(5);
+     * assert(!e.failed() && !e2.failed());
+     *
+     * int total = 0;
+     * auto walk = jobs.iter();    // in heap order, which serves a sum
+     *
+     * for (const int *t = walk.next(); t != nullptr; t = walk.next()) {
+     *     total += *t;
+     * }
+     *
+     * assert(total == 25 && jobs.len() == 2);
+     * ```
      */
     Slice<const T> iter() const {
         return self._items.as_slice();
@@ -358,6 +641,27 @@ impl<T: ops::Ord> Heap<T> {
      *
      * Cost:
      * What `List::reserve` costs.
+     *
+     * Example:
+     * ```cove
+     * import std::types { size_t };
+     * import std::libc::assert;
+     * import std::heap { Heap };
+     *
+     * Heap<int> distances = {};
+     * defer distances.free();
+     * heap::Error e = distances.reserve(100);    // one growth for all hundred
+     * assert(!e.failed());
+     * size_t room = distances.capacity();
+     *
+     * for (int d = 100; d > 0; d--) {
+     *     e = distances.push(d);
+     *     assert(!e.failed());
+     * }
+     *
+     * assert(distances.capacity() == room);
+     * assert(*distances.peek() == 1);
+     * ```
      */
     Error reserve(size_t n) {
         return self._items.reserve(n);
@@ -374,6 +678,23 @@ impl<T: ops::Ord> Heap<T> {
      *
      * Cost:
      * O(log n): what `List::push` costs, then a compare and a move per level that `x` rises, usually one or two.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::heap { Heap };
+     *
+     * Heap<int> fares = {};
+     * defer fares.free();
+     * heap::Error e = fares.push(30);
+     * heap::Error e2 = fares.push(12);
+     * assert(!e.failed() && !e2.failed());
+     * assert(*fares.peek() == 12);    // the least comes first, though it was pushed last
+     *
+     * e = fares.push(50);
+     * assert(!e.failed());
+     * assert(*fares.peek() == 12);
+     * ```
      */
     Error push(T x) {
         Error e = self._items.push(x);
@@ -395,6 +716,25 @@ impl<T: ops::Ord> Heap<T> {
      * Cost:
      * O(log n): what `List::pop` costs, then 3 compares and a move per level down to a leaf, then a compare per level
      * back up, usually one or two.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::heap { Heap };
+     *
+     * Heap<int> landings = {};    // by hour
+     * defer landings.free();
+     * heap::Error e = landings.push(17);
+     * heap::Error e2 = landings.push(9);
+     * assert(!e.failed() && !e2.failed());
+     *
+     * int first, bool any = landings.pop();
+     * int second, bool more = landings.pop();
+     * assert(any && first == 9 && more && second == 17);    // each pop gives the least that is left
+     *
+     * _, any = landings.pop();
+     * assert(!any);
+     * ```
      */
     (T, bool) pop() {
         T last, bool any = self._items.pop();
@@ -419,6 +759,27 @@ impl<T: ops::Ord> Heap<T> {
      *
      * Cost:
      * `sort::sort`'s O(n log n).
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::heap { Heap };
+     * import std::slice { Slice };
+     *
+     * Heap<int> marks = {};
+     * defer marks.free();
+     * heap::Error e = marks.push(6);
+     * heap::Error e2 = marks.push(2);
+     * heap::Error e3 = marks.push(9);
+     * assert(!e.failed() && !e2.failed() && !e3.failed());
+     *
+     * Slice<const int> sorted = marks.sort();
+     * assert(sorted[0] == 2 && sorted[1] == 6 && sorted[2] == 9);
+     *
+     * e = marks.push(1);    // still a heap
+     * assert(!e.failed());
+     * assert(*marks.peek() == 1);
+     * ```
      */
     Slice<const T> sort() {
         sort::sort<T>(self._items.data_mut(), self._items.len());
@@ -431,6 +792,23 @@ impl<T: ops::Ord> Heap<T> {
      *
      * Cost:
      * A store.
+     *
+     * Example:
+     * ```cove
+     * import std::types { size_t };
+     * import std::libc::assert;
+     * import std::heap { Heap };
+     *
+     * Heap<int> frontier = {};
+     * defer frontier.free();
+     * heap::Error e = frontier.push(5);
+     * assert(!e.failed());
+     * size_t room = frontier.capacity();
+     *
+     * frontier.clear();    // the next search starts with nothing to visit
+     * assert(frontier.peek() == nullptr);
+     * assert(frontier.capacity() == room);
+     * ```
      */
     void clear() {
         self._items.clear();
@@ -441,13 +819,50 @@ impl<T: ops::Ord> Heap<T> {
      *
      * Cost:
      * What `List::free` costs.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::heap { Heap };
+     *
+     * Heap<int> alerts = {};
+     * heap::Error e = alerts.push(3);
+     * assert(!e.failed());
+     *
+     * alerts.free();
+     * assert(alerts.len() == 0 && alerts.capacity() == 0);    // clear would keep the block
+     *
+     * e = alerts.push(8);    // usable again
+     * assert(!e.failed());
+     * alerts.free();
+     * ```
      */
     void free() {
         self._items.free();
     }
 }
 
-/** A `T` in the opposite order, by `T`'s `compare`: a `Heap<Reverse<T>>` gives the greatest element first. */
+/**
+ * A `T` in the opposite order, by `T`'s `compare`: a `Heap<Reverse<T>>` gives the greatest element first.
+ *
+ * Example:
+ * ```cove
+ * import std::types { size_t };
+ * import std::libc::assert;
+ * import std::heap { Heap, Reverse };
+ *
+ * const int prices[] = { 20, 80, 50 };
+ * Heap<Reverse<int>> dearest = {};
+ * defer dearest.free();
+ *
+ * for (size_t i = 0; i < 3; i++) {
+ *     heap::Error e = dearest.push((Reverse<int>){ prices[i] });
+ *     assert(!e.failed());
+ * }
+ *
+ * assert(dearest.peek().value == 80);    // the greatest first, where a Heap<int> gives 20
+ * ```
+ */
 struct Reverse<T> {
     T value;    // the value, ordered the other way round
 }
