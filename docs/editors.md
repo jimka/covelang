@@ -6,6 +6,7 @@ Each group of the extension's features has a page of its own. Installing the ext
 
 - [Checking and navigation](editors/checking-and-navigation.md)
     - [Errors and warnings as you type](editors/checking-and-navigation.md#errors-and-warnings-as-you-type)
+    - [Quick fixes](editors/checking-and-navigation.md#quick-fixes)
     - [Navigation, hover and colours](editors/checking-and-navigation.md#navigation-hover-and-colours)
     - [Formatting](editors/checking-and-navigation.md#formatting)
 - [Refactoring](editors/refactoring.md)

@@ -17,6 +17,26 @@ Each check replaces what the last check of the same build reported: a project's 
 
 Checks run only in a workspace you trust, since `cove check` runs pkg-config and passes your project's C flags to libclang.
 
+## Quick fixes
+
+Where Cove knows the correction of an error or warning, Ctrl+. on it offers the correction as a quick fix, as the lightbulb and the Problems view do. `cove check` computes each fix with the diagnostic ([Fixes](../build/editor-index.md#fixes)), so it changes exactly what the message is about. These diagnostics have one:
+
+| Diagnostic | Quick fix | What it writes |
+|---|---|---|
+| `unknown module 'io' in 'io::printf'` | `Import 'std::io'`, one for each module whose path ends as the written one does, none of them preferred | the import, and the module's name in place of a longer path, as `string::Str` for `std::string::Str` |
+| the same, when the file imports the module already | `Write 'sio::'` | the name the file's import gives the module |
+| `'Str' is not declared`, when a module the file imports declares it | `Add 'Str' to the import of 'std::string'` and `Write 'string::Str'`, for each such import | the entry in the import's list; the module's name before the use |
+| `'[a:b]' needs 'import std::slice;'`, and the same for `[]` | `Import 'std::slice'` | the import |
+| a function or trait impl `is defined in an impl in module 'm', which this file does not import` | `Import 'm'` | the import |
+| a C name or tag that is not visible and that module `m` exposes | `Import 'm'` | the import |
+| an item of a brace list `needs braces of its own` | `Add the braces` | each brace, leaving comments and line breaks as they are |
+| `result of 'f()' is unused` | `Cast to (void)`, when the call is the whole statement | `(void)` before the statement |
+| `impl of trait 'Area' for 'P' is missing 'area'` | `Add the missing functions of 'Area'` | every missing function as the trait declares it, with the names and imports this file needs and `__builtin_trap();` as its body, which stops the program if it is called before you write it |
+
+An import goes above the file's last import. In a file without imports, it goes above the first declaration and the comment directly on it. A module whose name another import of the file has taken is not offered, and neither are functions whose trait uses a type the fix cannot write in your file, such as a pointer as the trait's type argument.
+
+A fix is offered while the file's text is what the check read. After an edit, the fixes return with the next check, once you stop typing.
+
 ## Navigation, hover and colours
 
 The extension answers go to definition (F12, or Ctrl+click), hover, Find All References (Shift+F12), document highlights, Go to Implementation (Ctrl+F12), Go to Type Definition, the outline (the Outline view and Ctrl+Shift+O), Go to Symbol in Workspace (Ctrl+T), the call hierarchy (Shift+Alt+H) and semantic colours from the index of the last check ([the editor index](../build/editor-index.md#the-editor-index)). The first time you open a file of a project or a single file, the extension checks it, so these work before your first edit.

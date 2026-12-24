@@ -87,7 +87,7 @@ use|source/main.cove|6|27|5|function|source/calc.h|1|5|int (int)|call|
 
 The lines come file by file, in the order `cove deps` lists the modules, and within a file in the order of the names; a place has at most one name line. A module's file is named as in diagnostics: relative to the project directory in a project, as the command line names it for a single file, and absolute for a module found in `COVE_PATH` or the system directory. A C declaration's file is named as libclang named it when it read the headers, absolute for a system header. Its place is where the header declares the name, or, for a declaration a macro writes, as glibc declares `sqrt` through `__MATHCALL`, where that macro is used. A C struct's members and a C tag have the places their header declares them at, a tag's definition when the headers define it. The header cache keeps these places. Every line starts with its kind, and each kind has the number of fields given here; a reader takes the lines of the kinds below by that first field and skips a line of another kind or another number of fields, which a later version may add.
 
-Each file's names are followed by its `block` lines, a `partial` line for each of its function bodies with a syntax error, its `dot` lines, its `argument` lines and its `word` lines. After the names of every file come the `alias`, `binding`, `callable`, `cdecl`, `cdocentry`, `cname`, `cprivate`, `designates`, `doc`, `export`, `exported`, `exportstmt`, `hidden`, `impl`, `implements`, `import`, `importentry`, `importstmt`, `item`, `list`, `macrocall`, `made`, `module`, `qualifier`, `span`, `spelling`, `static`, `tag`, `test`, `type`, `unreached`, `untyped`, `unused` and `value` lines below, sorted, then the `member` lines, each type's followed by its `shadowed` lines, then the `scope` lines, the `cdoc` lines, the `header` lines, the `skip` lines, the `importable` lines, then the `keyword` lines, and last the `worddoc` lines. An editor reads these lines in place of the text: it parses no source for structure.
+Each file's names are followed by its `block` lines, a `partial` line for each of its function bodies with a syntax error, its `dot` lines, its `argument` lines and its `word` lines. After the names of every file come the `alias`, `binding`, `callable`, `cdecl`, `cdocentry`, `cname`, `cprivate`, `designates`, `doc`, `export`, `exported`, `exportstmt`, `impl`, `implements`, `import`, `importentry`, `importstmt`, `item`, `list`, `macrocall`, `made`, `module`, `qualifier`, `span`, `spelling`, `static`, `tag`, `test`, `type`, `unreached`, `untyped`, `unused` and `value` lines below, sorted, then the `member` lines, each type's followed by its `shadowed` lines, then the `scope` lines, the `cdoc` lines, the `header` lines, the `skip` lines, the `importable` lines, then the `keyword` lines, and last the `worddoc` lines. An editor reads these lines in place of the text: it parses no source for structure.
 
 A `span` line, nine fields, gives the lines of a declaration: `span`, the place of its name (for an impl block, of its head's last name segment, or its `impl` keyword in `impl int`, as its `impl` line's), its first line, the last line of its signature, its last line, the column of its first token and the column just after its signature's last token. A function's first line is that of its declaration's first token, an attribute or `static` included, its signature ends at its declarator's last token, its `)` or `const`, and it ends at its `;` or its body's `}`; a variable's signature ends before its `=`; a struct, union, enum, trait or impl block ends at its `}`, its signature before its `{`; an enumerator's signature ends after its value, or after its name when it has none; a parameter starts at its type. A C declaration that a line names has one from the extent libclang gives it, its signature as long as it is, and `0` for both columns. An editor shows a declaration from its first line to its signature's last, cut where its doc comment, the `doc` line's, starts on that line. For `sum`, with `inline` on the line above its name and its body's `}` two lines below it:
 
@@ -224,11 +224,10 @@ A `tag` line, seven fields, gives each tag a file can name after `struct`, `unio
 tag|source/main.cove|struct|tm|/usr/include/x86_64-linux-gnu/bits/types/struct_tm.h|7|8
 ```
 
-A `macrocall` line, five fields, gives each call of a macro, a function-like one's and one through an object-like macro's value, as `cb(1)` after `#define cb real` or glibc's `act.sa_handler(sig)`: `macrocall`, the place of the macro's name, also in parentheses as in `(cb)(1)`, and the call's type, empty where Cove cannot tell it, which hover shows there as for a direct call of a function, while any other use of a macro, as a read, shows its value's type, its record's detail. An `untyped` line, five fields, gives each call of a macro whose type Cove cannot tell ([spec 2.4](../spec/2-modules.md#24-c-headers-and-the-preprocessor)): `untyped`, the place of the macro's name, and why, as the warning says it. A `hidden` line, five fields, gives each C name or tag that a module's C file declares but does not make visible, or does not declare, for which a module exposes it: `hidden`, the name's place, and that module's name, whose import the warning suggests:
+A `macrocall` line, five fields, gives each call of a macro, a function-like one's and one through an object-like macro's value, as `cb(1)` after `#define cb real` or glibc's `act.sa_handler(sig)`: `macrocall`, the place of the macro's name, also in parentheses as in `(cb)(1)`, and the call's type, empty where Cove cannot tell it, which hover shows there as for a direct call of a function, while any other use of a macro, as a read, shows its value's type, its record's detail. An `untyped` line, five fields, gives each call of a macro whose type Cove cannot tell ([spec 2.4](../spec/2-modules.md#24-c-headers-and-the-preprocessor)): `untyped`, the place of the macro's name, and why, as the warning says it:
 
 ```text
 untyped|source/main.cove|9|5|libclang reports "use of undeclared identifier 'ab'" for this call of 'CAT' with stand-ins for its arguments
-hidden|source/far.cove|5|5|low
 ```
 
 A `made` line, nine fields, gives a call that Cove makes where no name is written: `made`, the place of the token that stands for it and its length in bytes, the place of the called function's declaration, and the function's name. Cove makes such a call for an operator of `std::ops` on a struct or on a type parameter ([spec 8.8](../spec/8-generics.md#88-operator-traits)), which calls its impl's function, or on a type parameter its trait's, at the operator; for `s[i]` and `x[a:b]` on a slice ([spec 7.14](../spec/7-14-arrays-as-slices.md)), which call `at`, `slice` or `slice_from`, at the `[`; and for a string type's view ([spec 7.7](../spec/7-7-string-literals-as-str.md)) and a lookup's key form ([spec 8.8](../spec/8-generics.md#88-operator-traits)), which call `as_str` or `key`, at the operator of a comparison or at the `(` of the call whose argument converts. Several calls can share a place, each a line. `cove query callers` and `callees` and the call hierarchy count it as a call, `cove query refs` lists it, marked as made, and Find All References its token, which VS Code shows with its line and no label; rename, highlights, hover and definition do not act on it, as no name is written there. For `x == y` on line 63 of `main.cove`, with `Money`'s `equals` declared on line 12:
@@ -365,6 +364,27 @@ worddoc|break|import std::libc::assert;
 Each segment of an import path is a `namespace` name, pointing to the module the path up to it names when the program loads one: `std` in `import std::string;` points nowhere, as `std` is no module. So is the module before `::` of a C name (`io` in `io::printf`, with `std::libc::io` imported as `io`), and a C name in an import's list points to its header, as `m::name` would. A label has a `decl` line and each `goto` a `use` line pointing to the label of that name in the same function.
 
 What the index leaves out: attribute arguments, which name no Cove declaration, though their keywords have `word` lines, and string pieces a `.cove` file defines. The type of an impl on a built-in type or a pointer to one, such as `int` in `impl int`, has a keyword, not a declaration, and so no target.
+
+## Fixes
+
+`cove check --index` also prints, on stderr, the fixes it knows for its errors and warnings: a `fix` line after the diagnostic it belongs to and that diagnostic's notes, one line per fix. A check that stops before it writes an index prints them too. Without `--index`, `cove check` prints none, nor do the other commands. [Quick fixes](../editors/checking-and-navigation.md#quick-fixes) lists the diagnostics that have one.
+
+A fix is offered only if applying it removes its diagnostic, though the next check may then report another error at the same place. Where Cove cannot write a correct edit, there is no line. A diagnostic in a file outside the source root, such as std's, has none either.
+
+The line holds `fix`, the title, and three fields per edit, separated by tabs: the offsets in bytes where the replaced text begins and ends, and the new text. The rules for reading it:
+
+- Offsets count from 0 in the text of the diagnostic's file as the check read it, and every edit is in that file.
+- An insertion has two equal offsets. The edits of one fix do not overlap, and insertions at one offset stand in the order given.
+- In every field, a backslash, a newline and a tab are written `\\`, `\n` and `\t`.
+
+For `int main() { std::string::Str s; return 0; }` alone in `main.cove`, with `|` for each tab of the `fix` line:
+
+```text
+main.cove:1:14: error: unknown module 'std' in 'std::string::Str'; is it imported?
+    1 | int main() { std::string::Str s; return 0; }
+      |              ^
+fix|Import 'std::string'|0|0|import std::string;\n\n|13|24|string
+```
 
 ## The extract query
 
