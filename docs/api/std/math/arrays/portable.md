@@ -50,7 +50,24 @@ Cost:
 O(n) in `n`: per eight vectors, 13 shuffles, a square root of eight lanes, and three divisions of eight lanes or,
 with `fast`, one and three multiplies; then a square root and a division per vector left over.
 
-[lib/std/math/arrays/portable.cove:79](https://github.com/jimka/covelang/blob/main/lib/std/math/arrays/portable.cove#L79)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math::arrays::portable { Vec3f, normalize_f };
+
+Vec3f normals[] = { { 0, 0, 4 }, { 0, 3, 4 } };
+
+normalize_f(normals, normals, 2, false);    // false: Vec3f's normalize, to the last bit
+assert(normals[0].z == 1);
+
+Vec3f arrows[] = { { 0, 6, 8 } };
+
+normalize_f(arrows, arrows, 1, .fast = true);    // within 4 ulp, which is 2.4e-7 here
+assert(arrows[0].y > 0.6f - 1e-6f && arrows[0].y < 0.6f + 1e-6f);
+```
+
+[lib/std/math/arrays/portable.cove:95](https://github.com/jimka/covelang/blob/main/lib/std/math/arrays/portable.cove#L95)
 
 ## <a id="length_f"></a>`length_f`
 
@@ -71,7 +88,26 @@ Cost:
 O(n) in `n`: per eight vectors, eight shuffles, three multiplies, two adds and a square root of eight lanes; then a
 square root per vector left over.
 
-[lib/std/math/arrays/portable.cove:121](https://github.com/jimka/covelang/blob/main/lib/std/math/arrays/portable.cove#L121)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math::arrays::portable { Vec3f, length_f };
+
+const Vec3f sides[] = { { 1, 2, 2 }, { 2, 3, 6 }, { 4, 4, 7 } };
+float lengths[3];
+float around = 0;
+
+length_f(sides, lengths, 3);
+
+for (int i = 0; i < 3; i++) {
+    around += lengths[i];
+}
+
+assert(around == 3 + 7 + 9);
+```
+
+[lib/std/math/arrays/portable.cove:155](https://github.com/jimka/covelang/blob/main/lib/std/math/arrays/portable.cove#L155)
 
 ## <a id="normalize_d"></a>`normalize_d`
 
@@ -94,7 +130,22 @@ Cost:
 O(n) in `n`: per four vectors, 13 shuffles, a square root of four lanes, and three divisions of four lanes or, with
 `fast`, one and three multiplies; then a square root and a division per vector left over.
 
-[lib/std/math/arrays/portable.cove:182](https://github.com/jimka/covelang/blob/main/lib/std/math/arrays/portable.cove#L182)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math::arrays::portable { Vec3d, normalize_d };
+
+// In metres, to a star: the squared length, 2.5e41, is past the range of normalize_f.
+const Vec3d offset[] = { { 3e20, 0, 4e20 } };
+Vec3d direction[1];
+
+normalize_d(offset, direction, 1, .fast = false);
+assert(direction[0].x > 0.6 - 1e-9 && direction[0].x < 0.6 + 1e-9);
+assert(direction[0].z > 0.8 - 1e-9 && direction[0].z < 0.8 + 1e-9);
+```
+
+[lib/std/math/arrays/portable.cove:230](https://github.com/jimka/covelang/blob/main/lib/std/math/arrays/portable.cove#L230)
 
 ## <a id="length_d"></a>`length_d`
 
@@ -115,7 +166,20 @@ Cost:
 O(n) in `n`: per four vectors, seven shuffles, three multiplies, two adds and a square root of four lanes; then a
 square root per vector left over.
 
-[lib/std/math/arrays/portable.cove:224](https://github.com/jimka/covelang/blob/main/lib/std/math/arrays/portable.cove#L224)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math::arrays::portable { Vec3d, length_d };
+
+const Vec3d legs[] = { { 30000000, 40000000, 0 }, { 0, 0, 1 } };    // of a satellite's path, in metres
+double lengths[2];
+
+length_d(legs, lengths, 2);
+assert(lengths[0] + lengths[1] == 50000001);    // a float would lose the last metre
+```
+
+[lib/std/math/arrays/portable.cove:284](https://github.com/jimka/covelang/blob/main/lib/std/math/arrays/portable.cove#L284)
 
 ## <a id="transform_f"></a>`transform_f`
 
@@ -139,7 +203,27 @@ Cost:
 O(n) in `n`: per two vectors, three shuffles, three multiplies and two adds of eight lanes; an offset adds an add,
 and `lane` a shuffle and a multiply more.
 
-[lib/std/math/arrays/portable.cove:297](https://github.com/jimka/covelang/blob/main/lib/std/math/arrays/portable.cove#L297)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math::arrays::portable { Mat4f, Vec4f, transform_f };
+
+Mat4f m = { { 2, 0, 0, 0 }, { 0, 2, 0, 0 }, { 0, 0, 2, 0 }, { 10, 0, 0, 1 } };
+const Vec4f in[] = { { 1, 2, 3, 0 } };
+Vec4f out[1];
+
+transform_f(&m[0], nullptr, false, in, out, 1);    // a direction: no fourth column
+assert(out[0].x == 2 && out[0].y == 4);
+
+transform_f(&m[0], &m[3], false, in, out, 1);    // a point: the fourth column once
+assert(out[0].x == 12 && out[0].w == 1);
+
+transform_f(&m[0], &m[3], true, in, out, 1);    // the whole product: that column times w, which is 0
+assert(out[0].x == 2 && out[0].w == 0);
+```
+
+[lib/std/math/arrays/portable.cove:376](https://github.com/jimka/covelang/blob/main/lib/std/math/arrays/portable.cove#L376)
 
 ## <a id="transform_d"></a>`transform_d`
 
@@ -163,7 +247,21 @@ Cost:
 O(n) in `n`: per vector, three shuffles, three multiplies and two adds of four lanes; an offset adds an add, and
 `lane` a shuffle and a multiply more.
 
-[lib/std/math/arrays/portable.cove:351](https://github.com/jimka/covelang/blob/main/lib/std/math/arrays/portable.cove#L351)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math::arrays::portable { Mat4d, Vec4d, transform_d };
+
+Mat4d to_camera = { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { -16777216, 0, 0, 1 } };
+Vec4d points[] = { { 16777217, 5, 0 }, { 16777218, 6, 0 } };    // whose fourth lanes are not used
+
+transform_d(&to_camera[0], &to_camera[3], false, points, points, 2);    // in place
+assert(points[0].x == 1 && points[1].x == 2);
+assert(points[0].y == 5 && points[1].y == 6);
+```
+
+[lib/std/math/arrays/portable.cove:443](https://github.com/jimka/covelang/blob/main/lib/std/math/arrays/portable.cove#L443)
 
 ## <a id="affine_f"></a>`affine_f`
 
@@ -186,7 +284,23 @@ Cost:
 O(n) in `n`: per two matrices, seven products and four sums of eight lanes and 19 shuffles; a last one alone costs
 as much as two.
 
-[lib/std/math/arrays/portable.cove:427](https://github.com/jimka/covelang/blob/main/lib/std/math/arrays/portable.cove#L427)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math::arrays::portable { Mat4f, Vec4f, affine_f };
+
+const Vec4f places[] = { { 10, 0, 0 }, { 0, 20, 0 } };
+const Vec4f turns[] = { { 0, 0, 1, 0 }, { 0, 0, 0, 1 } };    // half a turn about z, and none
+const Vec4f sizes[] = { { 2, 2, 2 }, { 3, 1, 1 } };
+Mat4f models[2];
+
+affine_f(places, turns, sizes, models, 2);
+assert(models[0][0].x == -2);                           // where the first one's x axis goes: twice as long, turned
+assert(models[1][0].x == 3 && models[1][3].y == 20);    // column 3 holds the place
+```
+
+[lib/std/math/arrays/portable.cove:534](https://github.com/jimka/covelang/blob/main/lib/std/math/arrays/portable.cove#L534)
 
 ## <a id="affine_d"></a>`affine_d`
 
@@ -207,4 +321,20 @@ Parameters:
 Cost:  
 O(n) in `n`: what [`Mat4d::affine`](../../math.md#T-4-4-.affine) costs, each.
 
-[lib/std/math/arrays/portable.cove:457](https://github.com/jimka/covelang/blob/main/lib/std/math/arrays/portable.cove#L457)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math::arrays::portable { Mat4d, Vec4d, affine_d };
+
+const Vec4d place[] = { { 16777217, 0, 0 } };    // an odd number above 2^24, which a float would round
+const Vec4d turn[] = { { 0, 1, 0, 0 } };         // half a turn about y
+const Vec4d size[] = { { 1, 1, 0.5 } };
+Mat4d model[1];
+
+affine_d(place, turn, size, model, 1);
+assert(model[0][2].z == -0.5);    // z is halved, then turned round
+assert(model[0][3].x == 16777217);
+```
+
+[lib/std/math/arrays/portable.cove:579](https://github.com/jimka/covelang/blob/main/lib/std/math/arrays/portable.cove#L579)

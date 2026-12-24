@@ -609,6 +609,18 @@ trait Vector<T: ops::Float> {
      *
      * Cost:
      * A multiply of each lane and one add less than the lanes.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Vec3f };
+     *
+     * Vec3f forward = { 0, 0, -1 };    // where a guard looks
+     * Vec3f to_player = { 3, 0, -4 };
+     * float ahead = forward.dot(to_player);
+     *
+     * assert(ahead == 4);    // 4 units in front of the guard; behind would be below 0
+     * ```
      */
     T dot(Self other) const;
 
@@ -620,6 +632,17 @@ trait Vector<T: ops::Float> {
      *
      * Cost:
      * A dot product and a square root.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Vec2f };
+     *
+     * Vec2f velocity = { 3, 4 };    // metres a second, east and north
+     * float speed = velocity.length();
+     *
+     * assert(speed == 5);
+     * ```
      */
     T length() const;
 
@@ -631,6 +654,19 @@ trait Vector<T: ops::Float> {
      *
      * Cost:
      * A dot product.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Vec3f };
+     *
+     * Vec3f player = { 1, 0, 2 };
+     * Vec3f coin = { 2, 0, 4 };
+     * float reach = 2.5f;
+     * bool picked_up = (coin - player).length_squared() < reach * reach;    // no square root to compare two lengths
+     *
+     * assert(picked_up);
+     * ```
      */
     T length_squared() const;
 
@@ -645,6 +681,18 @@ trait Vector<T: ops::Float> {
      *
      * Cost:
      * A subtraction of each lane, a dot product and a square root.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Vec2d };
+     *
+     * Vec2d harbour = { 1, 2 };    // kilometres on a map
+     * Vec2d island = { 7, 10 };
+     * double trip = harbour.distance(island);
+     *
+     * assert(trip == 10);
+     * ```
      */
     T distance(Self other) const;
 
@@ -658,6 +706,21 @@ trait Vector<T: ops::Float> {
      *
      * Cost:
      * A dot product, a square root and a division of each lane.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Vec2f };
+     *
+     * Vec2f stick = { 30, 40 };    // how far a stick is pushed, right and up
+     * Vec2f step = {};
+     *
+     * if (stick.length_squared() > 0) {       // a stick at rest has no direction, and would give NaN lanes
+     *     step = stick.normalize() * 2.0f;    // 2 units that way, however far it is pushed
+     * }
+     *
+     * assert(step.distance((Vec2f){ 1.2f, 1.6f }) < 1e-5f);
+     * ```
      */
     Self normalize() const;
 
@@ -683,6 +746,18 @@ trait Vector<T: ops::Float> {
      * A dot product, a reciprocal square root estimate, its refinement and a multiply of each lane: in `float`, one
      * Newton–Raphson step on x86-64 or two on AArch64; in `double`, eight multiplies and five adds on x86-64 or three
      * Newton–Raphson steps on AArch64, on `double` lanes, twice the registers of the `float` form without AVX.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Vec3f };
+     *
+     * Vec3f normal = { 0, 0.3f, 0.4f };    // interpolated across a triangle, so no longer of length 1
+     * Vec3f light = { 0, 0, 1 };
+     * float brightness = normal.normalize_fast().dot(light);
+     *
+     * assert(brightness > 0.8f - 1e-6f && brightness < 0.8f + 1e-6f);    // 9 ulp here are 5.4e-7
+     * ```
      */
     Self normalize_fast() const;
 
@@ -698,6 +773,18 @@ trait Vector<T: ops::Float> {
      *
      * Cost:
      * A subtraction, two multiplies and an add of each lane.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Vec3f };
+     *
+     * Vec3f red = { 1, 0, 0 };
+     * Vec3f yellow = { 1, 1, 0 };
+     * Vec3f orange = red.lerp(yellow, 0.5f);
+     *
+     * assert(orange.x == 1 && orange.y == 0.5f && orange.z == 0);
+     * ```
      */
     Self lerp(Self other, T t) const;
 
@@ -712,6 +799,21 @@ trait Vector<T: ops::Float> {
      *
      * Cost:
      * One vector minimum.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Vec2f };
+     *
+     * Vec2f corners[] = { { 3, 8 }, { 5, 2 }, { 9, 4 } };
+     * Vec2f low = corners[0];
+     *
+     * for (int i = 1; i < 3; i++) {
+     *     low = low.min(corners[i]);
+     * }
+     *
+     * assert(low.x == 3 && low.y == 2);    // the corner of the box around them, not one of the three
+     * ```
      */
     Self min(Self other) const;
 
@@ -726,6 +828,20 @@ trait Vector<T: ops::Float> {
      *
      * Cost:
      * One vector maximum.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::libc::math as cmath { NAN };
+     * import std::math { Vec3f };
+     *
+     * Vec3f readings = { 21.5f, NAN, -4 };    // the second sensor failed
+     * Vec3f lowest = { 0, 0, 0 };
+     * Vec3f usable = readings.max(lowest);
+     *
+     * assert(usable.x == 21.5f && usable.z == 0);
+     * assert(usable.y == 0);    // a NaN gives way to the other lane
+     * ```
      */
     Self max(Self other) const;
 
@@ -741,6 +857,17 @@ trait Vector<T: ops::Float> {
      *
      * Cost:
      * A vector maximum and a vector minimum.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Vec3f };
+     *
+     * Vec3f lit = { 1.5f, 0.25f, -0.5f };    // a colour after the lights are added up
+     * Vec3f shown = lit.clamp((Vec3f){}, (Vec3f){ 1, 1, 1 });
+     *
+     * assert(shown.x == 1 && shown.y == 0.25f && shown.z == 0);
+     * ```
      */
     Self clamp(Self low, Self high) const;
 
@@ -752,6 +879,19 @@ trait Vector<T: ops::Float> {
      *
      * Cost:
      * One bitwise AND.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Vec3f };
+     *
+     * Vec3f half_size = { 2, 1, 3 };    // of a box around the origin
+     * Vec3f point = { -1.5f, 0.5f, -4 };
+     * Vec3f past = point.abs() - half_size;    // one test per axis serves both sides of the box
+     *
+     * assert(past.x < 0 && past.y < 0);
+     * assert(past.z == 1);    // 1 unit outside along z
+     * ```
      */
     Self abs() const;
 
@@ -763,6 +903,18 @@ trait Vector<T: ops::Float> {
      *
      * Cost:
      * One vector square root, with no `errno` path.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Vec4d };
+     *
+     * Vec4d variances = { 4, 9, 0.25, 0 };
+     * Vec4d deviations = variances.sqrt();
+     *
+     * assert(deviations.x == 2 && deviations.y == 3);
+     * assert(deviations.z == 0.5 && deviations.w == 0);
+     * ```
      */
     Self sqrt() const;
 
@@ -774,6 +926,19 @@ trait Vector<T: ops::Float> {
      *
      * Cost:
      * One vector rounding with SSE4.1 or Neon, a few operations without.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Vec2f };
+     *
+     * Vec2f position = { 2.75f, -0.25f };    // in tiles
+     * Vec2f tile = position.floor();
+     * Vec2f inside = position - tile;    // from 0 up to 1 on either side of the origin
+     *
+     * assert(tile.x == 2 && tile.y == -1);
+     * assert(inside.x == 0.75f && inside.y == 0.75f);
+     * ```
      */
     Self floor() const;
 
@@ -785,6 +950,18 @@ trait Vector<T: ops::Float> {
      *
      * Cost:
      * One vector rounding with SSE4.1 or Neon, a few operations without.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Vec2f };
+     *
+     * Vec2f image = { 800, 512 };               // pixels
+     * Vec2f tiles = (image / 256.0f).ceil();    // tiles of 256 pixels that cover it
+     *
+     * assert(tiles.x == 4);    // 3 and a part
+     * assert(tiles.y == 2);    // 2 and no rest
+     * ```
      */
     Self ceil() const;
 
@@ -796,6 +973,18 @@ trait Vector<T: ops::Float> {
      *
      * Cost:
      * A few vector operations.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Vec3f };
+     *
+     * Vec3f dragged = { 2.4f, 2.5f, -2.5f };
+     * Vec3f snapped = dragged.round();    // to the grid
+     *
+     * assert(snapped.x == 2);
+     * assert(snapped.y == 3 && snapped.z == -3);    // halves go away from zero
+     * ```
      */
     Self round() const;
 
@@ -820,6 +1009,18 @@ trait Vector<T: ops::Float> {
      * a reduction by π/2 in three parts and fdlibm's degree-13 polynomial for up to four lanes, with the cosine's
      * degree-14 one: at most `sincos`'s 2.9 ns a lane in SSE2 at `-O2` on x86-64, 1.8 ns on a processor with AVX2 and
      * FMA, 1.5 ns with AVX2 in the flags; past 2^20, what the C library's `sin` and `cos` cost for each lane.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::libc::math as cmath { M_PI };
+     * import std::math { Vec4f };
+     *
+     * Vec4f phase = { 0, M_PI / 6, M_PI / 2, -M_PI / 2 };    // of four buoys on a wave
+     * Vec4f height = phase.sin();
+     *
+     * assert(height.distance((Vec4f){ 0, 0.5f, 1, -1 }) < 1e-6f);
+     * ```
      */
     Self sin() const;
 
@@ -831,6 +1032,18 @@ trait Vector<T: ops::Float> {
      *
      * Cost:
      * As `sin`'s.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::libc::math as cmath { M_PI };
+     * import std::math { Vec3d };
+     *
+     * Vec3d latitude = { 0, M_PI / 3, M_PI / 2 };    // the equator, 60 degrees north and the pole
+     * Vec3d parallel = latitude.cos();               // the circle of each latitude, as a part of the equator's
+     *
+     * assert(parallel.distance((Vec3d){ 1, 0.5, 0 }) < 1e-9);
+     * ```
      */
     Self cos() const;
 
@@ -843,6 +1056,20 @@ trait Vector<T: ops::Float> {
      *
      * Cost:
      * As `sin`'s.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::libc::math as cmath { M_PI };
+     * import std::math { Vec2f };
+     *
+     * Vec2f angle = { M_PI / 6 };    // one angle takes the first lane of a Vec2f
+     * Vec2f sine, Vec2f cosine = angle.sincos();
+     * Vec2f tip = { 2 * cosine.x, 2 * sine.x };    // of a clock hand of length 2, from three o'clock
+     *
+     * assert(tip.y > 1 - 1e-5f && tip.y < 1 + 1e-5f);
+     * assert(tip.length() > 2 - 1e-5f && tip.length() < 2 + 1e-5f);
+     * ```
      */
     (Self, Self) sincos() const;
 
@@ -866,6 +1093,21 @@ trait Vector<T: ops::Float> {
      * alone. In `double`, a reduction by π/2 and a degree-7 polynomial, with the cosine's degree-6 one: at most
      * `sincos_fast`'s 1.4 ns a lane in SSE2 at `-O2` on x86-64, 0.87 ns on a processor with AVX2 and FMA, 0.55 ns with
      * AVX2 in the flags.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Vec4f };
+     *
+     * Vec4f sway = {};    // of four blades of grass
+     *
+     * for (int frame = 0; frame < 3; frame++) {
+     *     Vec4f phase = (Vec4f){ 0, 0.4f, 0.8f, 1.2f } + 0.1f * frame;
+     *
+     *     sway = phase.sin_fast();
+     *     assert(sway.distance(phase.sin()) < 1e-6f);    // sin's error and its own
+     * }
+     * ```
      */
     Self sin_fast() const;
 
@@ -877,6 +1119,18 @@ trait Vector<T: ops::Float> {
      *
      * Cost:
      * As `sin_fast`'s.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Vec4d };
+     *
+     * Vec4d angles = { 0.5, 1, 1.5, 2 };
+     * Vec4d estimate = angles.cos_fast();
+     * Vec4d error = (estimate - angles.cos()).abs();
+     *
+     * assert(error.x < 1e-7 && error.y < 1e-7 && error.z < 1e-7 && error.w < 1e-7);    // a float's accuracy, in double
+     * ```
      */
     Self cos_fast() const;
 
@@ -889,6 +1143,20 @@ trait Vector<T: ops::Float> {
      *
      * Cost:
      * As `sin_fast`'s.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::libc::math as cmath { M_PI };
+     * import std::math { Vec4f };
+     *
+     * Vec4f turns = { 0, 0.25f, 0.5f, 0.75f };    // where four sparks fly
+     * Vec4f y, Vec4f x = (turns * (float)(2 * M_PI)).sincos_fast();
+     * Vec4f radius = (x * x + y * y).sqrt();
+     *
+     * assert(radius.distance((Vec4f){ 1, 1, 1, 1 }) < 1e-5f);    // each on the circle around the fire
+     * assert(y.y > 0.999f && x.z < -0.999f);
+     * ```
      */
     (Self, Self) sincos_fast() const;
 }
@@ -1299,6 +1567,20 @@ impl<T: ops::Float> T<3> {
      *
      * Cost:
      * Three swizzles, two multiplies and a subtraction.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Vec3f };
+     *
+     * Vec3f a = { 0, 0, 0 };    // a triangle, counterclockwise as seen from above, from +z
+     * Vec3f b = { 2, 0, 0 };
+     * Vec3f c = { 0, 3, 0 };
+     * Vec3f normal = (b - a).cross(c - a);
+     *
+     * assert(normal.x == 0 && normal.y == 0);
+     * assert(normal.z == 6);    // toward the viewer, as long as twice the triangle's area
+     * ```
      */
     inline Self cross(Self other) const {
         // Each shuffle leaves lane 3 undefined (-1), which a T<3> never reads; a swizzle would zero it, at a cost.
@@ -1323,6 +1605,18 @@ impl<T: ops::Float> T<3> {
      *
      * Cost:
      * O(n) in `points.len`: an addition each.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Vec3f };
+     *
+     * Vec3f platform[] = { { 0, 0, 0 }, { 4, 0, 0 }, { 4, 0, 2 } };
+     *
+     * Vec3f::translate_all(platform, (Vec3f){ 0, 0.5f, 0 }, platform);    // a lift goes up, in place
+     * assert(platform[0].y == 0.5f && platform[2].y == 0.5f);
+     * assert(platform[2].x == 4 && platform[2].z == 2);
+     * ```
      */
     static inline void translate_all(Slice<const Self> points, Self offset, Slice<Self> out) {
         Self *to = out[0:points.len].data;
@@ -1345,6 +1639,19 @@ impl<T: ops::Float> T<3> {
      *
      * Cost:
      * O(n) in `points.len`: a multiply each.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Vec3d };
+     *
+     * const Vec3d scanned[] = { { 1500, 250, 40 }, { 500, 750, 80 } };    // millimetres, z pointing down
+     * Vec3d model[2];
+     *
+     * Vec3d::scale_all(scanned, (Vec3d){ 0.25, 0.25, -0.25 }, model);    // at a quarter of the size, z pointing up
+     * assert(model[0].x == 375 && model[0].z == -10);
+     * assert(scanned[0].x == 1500);    // the scan is kept
+     * ```
      */
     static inline void scale_all(Slice<const Self> points, Self factors, Slice<Self> out) {
         Self *to = out[0:points.len].data;
@@ -1368,6 +1675,18 @@ impl Vec3f {
      * Cost:
      * O(n) in `vectors.len`: per eight vectors a square root and three divisions of eight lanes and 13 shuffles; each
      * vector left over costs a `normalize`. The loop is a call, in AVX2 where an x86-64 processor has it.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Vec3f };
+     *
+     * Vec3f normals[] = { { 0, 0, 2 }, { 0, 3, 4 }, { 5, 0, 0 } };    // summed from the triangles around each vertex
+     *
+     * Vec3f::normalize_all(normals, normals);
+     * assert(normals[0].z == 1 && normals[2].x == 1);
+     * assert(normals[1].distance((Vec3f){ 0, 0.6f, 0.8f }) < 1e-6f);
+     * ```
      */
     static inline void normalize_all(Slice<const Vec3f> vectors, Slice<Vec3f> out) {
         arrays::normalize_f(vectors.data, out[0:vectors.len].data, vectors.len, false);
@@ -1384,6 +1703,19 @@ impl Vec3f {
      *
      * Cost:
      * O(n) in `vectors.len`: as `normalize_all`, with a division and three multiplies in place of its three divisions.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Vec3f };
+     *
+     * const Vec3f flow[] = { { 3, 4, 0 }, { 0, 6, 8 } };    // the wind at two points
+     * Vec3f arrows[2];                                      // drawn on a map, for which 4 ulp are exact enough
+     *
+     * Vec3f::normalize_all_fast(flow, arrows);
+     * assert(arrows[0].distance((Vec3f){ 0.6f, 0.8f, 0 }) < 1e-6f);
+     * assert(arrows[1].distance((Vec3f){ 0, 0.6f, 0.8f }) < 1e-6f);
+     * ```
      */
     static inline void normalize_all_fast(Slice<const Vec3f> vectors, Slice<Vec3f> out) {
         arrays::normalize_f(vectors.data, out[0:vectors.len].data, vectors.len, true);
@@ -1401,6 +1733,24 @@ impl Vec3f {
      * Cost:
      * O(n) in `vectors.len`: per eight vectors a square root, three multiplies and two adds of eight lanes and eight
      * shuffles; each vector left over costs a `length`. The loop is a call, in AVX2 where an x86-64 processor has it.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Vec3f };
+     *
+     * const Vec3f to_enemy[] = { { 2, 3, 6 }, { 1, 2, 2 }, { 4, 4, 7 } };
+     * float distances[3];
+     * int nearest = 0;
+     *
+     * Vec3f::length_all(to_enemy, distances);
+     *
+     * for (int i = 1; i < 3; i++) {
+     *     nearest = distances[i] < distances[nearest] ? i : nearest;
+     * }
+     *
+     * assert(nearest == 1 && distances[1] == 3);
+     * ```
      */
     static inline void length_all(Slice<const Vec3f> vectors, Slice<float> out) {
         arrays::length_f(vectors.data, out[0:vectors.len].data, vectors.len);
@@ -1420,6 +1770,19 @@ impl Vec3d {
      * Cost:
      * O(n) in `vectors.len`: per four vectors a square root and three divisions of four lanes and 13 shuffles; each
      * vector left over costs a `normalize`. The loop is a call, in AVX2 where an x86-64 processor has it.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Vec3d };
+     *
+     * // Offsets to two stars in metres. The squared lengths, above 1e41, are past the range of float.
+     * Vec3d stars[] = { { 3e20, 0, 4e20 }, { 0, -6e20, 8e20 } };
+     *
+     * Vec3d::normalize_all(stars, stars);    // the directions to point a telescope in
+     * assert(stars[0].distance((Vec3d){ 0.6, 0, 0.8 }) < 1e-9);
+     * assert(stars[1].distance((Vec3d){ 0, -0.6, 0.8 }) < 1e-9);
+     * ```
      */
     static inline void normalize_all(Slice<const Vec3d> vectors, Slice<Vec3d> out) {
         arrays::normalize_d(vectors.data, out[0:vectors.len].data, vectors.len, false);
@@ -1436,6 +1799,19 @@ impl Vec3d {
      *
      * Cost:
      * O(n) in `vectors.len`: as `normalize_all`, with a division and three multiplies in place of its three divisions.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Vec3d };
+     *
+     * const Vec3d pulls[] = { { 0, 5, 12 }, { 8, 0, 15 } };    // the forces on two bodies of a simulation
+     * Vec3d directions[2];
+     *
+     * Vec3d::normalize_all_fast(pulls, directions);
+     * assert(directions[0].distance((Vec3d){ 0, 5.0 / 13, 12.0 / 13 }) < 1e-14);    // 4 ulp here are below 5e-16
+     * assert(directions[1].distance((Vec3d){ 8.0 / 17, 0, 15.0 / 17 }) < 1e-14);
+     * ```
      */
     static inline void normalize_all_fast(Slice<const Vec3d> vectors, Slice<Vec3d> out) {
         arrays::normalize_d(vectors.data, out[0:vectors.len].data, vectors.len, true);
@@ -1453,6 +1829,20 @@ impl Vec3d {
      * Cost:
      * O(n) in `vectors.len`: per four vectors a square root, three multiplies and two adds of four lanes and seven
      * shuffles; each vector left over costs a `length`. The loop is a call, in AVX2 where an x86-64 processor has it.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Vec3d };
+     *
+     * const Vec3d baselines[] = { { 1000, 0, 0 }, { 1000.000001, 0, 0 } };    // metres, surveyed a year apart
+     * double lengths[2];
+     *
+     * Vec3d::length_all(baselines, lengths);
+     * double drift = lengths[1] - lengths[0];
+     *
+     * assert(drift > 0.9e-6 && drift < 1.1e-6);    // a micrometre in a kilometre
+     * ```
      */
     static inline void length_all(Slice<const Vec3d> vectors, Slice<double> out) {
         arrays::length_d(vectors.data, out[0:vectors.len].data, vectors.len);
@@ -1491,6 +1881,19 @@ trait Matrix<T: ops::Float> {
      *
      * Cost:
      * Shuffles only: eight for a 4×4 matrix.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Mat3f, Vec3f };
+     *
+     * Mat3f rows = { { 1, 2, 3 }, { 4, 5, 6 }, { 7, 8, 9 } };    // typed in row by row, as on paper
+     * Mat3f m = rows.transpose();                                // m[c] is a column
+     * Vec3f sums = m * (Vec3f){ 1, 1, 1 };
+     *
+     * assert(m[0].x == 1 && m[0].y == 4 && m[0].z == 7);
+     * assert(sums.x == 6 && sums.y == 15 && sums.z == 24);    // of each row
+     * ```
      */
     Self transpose() const;
 
@@ -1504,6 +1907,20 @@ trait Matrix<T: ops::Float> {
      * Two multiplies and a subtraction for 2×2, a cross and a dot product for 3×3; for 4×4, in `float`, eight vector
      * multiplies, ten shuffles and a sum of lanes, and in `double`, ten multiplies of four and two lanes, six shuffles
      * and a sum of lanes.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Mat2f, Vec2f };
+     *
+     * Vec2f along = { 3, 0 };    // two sides of a tile
+     * Vec2f up = { 1, 2 };
+     * float area = (Mat2f){ along, up }.determinant();
+     * float flipped = (Mat2f){ up, along }.determinant();
+     *
+     * assert(area == 6);
+     * assert(flipped == -6);    // below 0, as the second side is clockwise from the first
+     * ```
      */
     T determinant() const;
 
@@ -1516,6 +1933,20 @@ trait Matrix<T: ops::Float> {
      *
      * Cost:
      * A determinant's work and one division; for 4×4, about 30 vector multiplies or multiply-adds and 20 shuffles.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Mat4f, Vec4f };
+     *
+     * // The last row of a perspective is not 0, 0, 0, 1, so inverse_affine and inverse_rigid cannot undo it.
+     * Mat4f projection = Mat4f::perspective(1, 1, 1, 10);
+     * Mat4f back = projection.inverse();
+     * Vec4f seen = { 0.5f, 0.25f, -2, 1 };
+     * Vec4f again = back * (projection * seen);
+     *
+     * assert(again.distance(seen) < 1e-4f);
+     * ```
      */
     Self inverse() const;
 }
@@ -1649,6 +2080,21 @@ impl<T: ops::Float> T<2,2> {
      *
      * Cost:
      * A constant.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Mat2d };
+     *
+     * Mat2d step = { { 1, 1 }, { 1, 0 } };    // times (F(n), F(n - 1)), it gives (F(n + 1), F(n))
+     * Mat2d power = Mat2d::identity();        // step to the power 0, where a product starts
+     *
+     * for (int n = 0; n < 10; n++) {
+     *     power = power * step;
+     * }
+     *
+     * assert(power[1].x == 55);    // the tenth Fibonacci number
+     * ```
      */
     static inline Self identity() {
         return (Self){ { 1, 0 }, { 0, 1 } };
@@ -1708,6 +2154,18 @@ impl<T: ops::Float> T<3,3> {
      *
      * Cost:
      * A constant.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Mat3f, Vec3f };
+     *
+     * Mat3f scale = { { 2, 0, 0 }, { 0, 0, 0 }, { 0, 0, 1 } };    // flattened along y, so it has no inverse
+     * Mat3f undo = scale.determinant() != 0 ? scale.inverse() : Mat3f::identity();
+     * Vec3f point = undo * (Vec3f){ 4, 5, 6 };
+     *
+     * assert(point.x == 4 && point.y == 5 && point.z == 6);    // left as it was
+     * ```
      */
     static inline Self identity() {
         return (Self){ { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
@@ -1725,6 +2183,19 @@ impl<T: ops::Float> T<3,3> {
      *
      * Cost:
      * Nine loads into three vectors.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Mat3f, Vec3f };
+     *
+     * const float from_file[3][3] = { { 1, 0, 0 }, { 0, 1, 0 }, { 5, 7, 1 } };    // columns, 36 bytes together
+     * Mat3f move = Mat3f::load_packed(from_file);
+     * Vec3f moved = move * (Vec3f){ 1, 2, 1 };
+     *
+     * assert(sizeof(from_file) == 36 && sizeof(move) == 48);    // so a memcpy would not do
+     * assert(moved.x == 6 && moved.y == 9);
+     * ```
      */
     static inline Self load_packed(const T packed[3][3]) {
         return (Self){ { packed[0][0], packed[0][1], packed[0][2] }, { packed[1][0], packed[1][1], packed[1][2] },
@@ -1739,6 +2210,19 @@ impl<T: ops::Float> T<3,3> {
      *
      * Cost:
      * Nine stores.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Mat3f };
+     *
+     * Mat3f m = { { 1, 2, 3 }, { 4, 5, 6 }, { 7, 8, 9 } };
+     * float uniform[3][3];    // what a library with a 36-byte mat3 takes
+     *
+     * m.store_packed(uniform);
+     * assert(uniform[0][2] == 3);    // the last of column 0, and directly after it
+     * assert(uniform[1][0] == 4);    // the first of column 1
+     * ```
      */
     inline void store_packed(T packed[3][3]) const {
         for (int c = 0; c < 3; c++) {
@@ -1757,6 +2241,18 @@ impl<T: ops::Float> T<3,3> {
      *
      * Cost:
      * Ten adds or subtractions, three compares, a square root, a division and four multiplies.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Mat3f, Quatf, Vec3f };
+     *
+     * Mat3f axes = { { 0, 1, 0 }, { -1, 0, 0 }, { 0, 0, 1 } };    // where x, y and z point on a ship that turned left
+     * Quatf heading = axes.to_quat();
+     * Vec3f bow = heading.rotate((Vec3f){ 1, 0, 0 });
+     *
+     * assert(bow.distance((Vec3f){ 0, 1, 0 }) < 1e-5f);
+     * ```
      */
     inline Quat<T> to_quat() const {
         return _quat_of_rotation((*self)[0], (*self)[1], (*self)[2]);
@@ -1776,6 +2272,20 @@ impl Mat3f {
      * Cost:
      * O(n) in `vectors.len`: a matrix times a vector each, two at a time with AVX. The loop is a call, in AVX2 where an
      * x86-64 processor has it.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Mat3f, Vec3f };
+     *
+     * Mat3f stretch = { { 2, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };    // what a mesh's points are transformed by
+     * Mat3f for_normals = stretch.inverse().transpose();            // keeps normals at right angles to a surface
+     * Vec3f normals[] = { { 1, 1, 0 }, { 0, 0, 1 } };
+     *
+     * for_normals.transform_all(normals, normals);
+     * assert(normals[0].distance((Vec3f){ 0.5f, 1, 0 }) < 1e-5f);    // the surface now runs along (2, -1, 0)
+     * assert(normals[1].distance((Vec3f){ 0, 0, 1 }) < 1e-5f);
+     * ```
      */
     inline void transform_all(Slice<const Vec3f> vectors, Slice<Vec3f> out) const {
         arrays::transform_f((const Vec4f *)self, nullptr, false, (const Vec4f *)vectors.data,
@@ -1796,6 +2306,20 @@ impl Mat3d {
      * Cost:
      * O(n) in `vectors.len`: a matrix times a vector each. The loop is a call, in AVX2 where an x86-64 processor has
      * it.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Mat3d, Vec3d };
+     *
+     * Mat3d to_y_up = { { 1, 0, 0 }, { 0, 0, -1 }, { 0, 1, 0 } };    // for a file whose z points up
+     * const Vec3d file[] = { { 3, 4, 5 }, { 0, 0, 1.5 } };
+     * Vec3d scene[2];
+     *
+     * to_y_up.transform_all(file, scene);
+     * assert(scene[0].x == 3 && scene[0].y == 5 && scene[0].z == -4);
+     * assert(scene[1].y == 1.5);
+     * ```
      */
     inline void transform_all(Slice<const Vec3d> vectors, Slice<Vec3d> out) const {
         arrays::transform_d((const Vec4d *)self, nullptr, false, (const Vec4d *)vectors.data,
@@ -1858,6 +2382,23 @@ impl<T: ops::Float> T<4,4> {
      *
      * Cost:
      * A constant.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Mat4f, Vec3f, Vec4f };
+     *
+     * // A hand on an arm on a body, each placed relative to the one before.
+     * const Vec3f joints[] = { { 0, 1, 0 }, { 2, 0, 0 }, { 1, 0, 0 } };
+     * Mat4f world = Mat4f::identity();
+     *
+     * for (int i = 0; i < 3; i++) {
+     *     world = world * Mat4f::translation(joints[i]);
+     * }
+     *
+     * Vec4f hand = world * (Vec4f){ 0, 0, 0, 1 };
+     * assert(hand.x == 3 && hand.y == 1);
+     * ```
      */
     static inline Self identity() {
         return (Self){ { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, 0, 1 } };
@@ -1874,6 +2415,19 @@ impl<T: ops::Float> T<4,4> {
      *
      * Cost:
      * Four column stores.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Mat4f, Vec3f, Vec4f };
+     *
+     * Mat4f move = Mat4f::translation((Vec3f){ 10, 0, 5 });
+     * Vec4f point = move * (Vec4f){ 1, 2, 3, 1 };        // w is 1 for a point
+     * Vec4f direction = move * (Vec4f){ 1, 2, 3, 0 };    // and 0 for a direction, which has no place to move
+     *
+     * assert(point.x == 11 && point.y == 2 && point.z == 8);
+     * assert(direction.x == 1 && direction.y == 2 && direction.z == 3);
+     * ```
      */
     static inline Self translation(T<3> offset) {
         return (Self){ { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { offset, 1 } };
@@ -1891,6 +2445,19 @@ impl<T: ops::Float> T<4,4> {
      *
      * Cost:
      * One sine and cosine evaluation of two lanes, as `T<2>`'s `sincos`, and about 12 vector operations.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::libc::math as cmath { M_PI };
+     * import std::math { Mat4f, Vec3f, Vec4f };
+     *
+     * Vec3f up = { 0, 1, 0 };    // an axis of length 1
+     * Mat4f quarter = Mat4f::rotation(up, (float)(M_PI / 2));
+     * Vec4f nose = quarter * (Vec4f){ 0, 0, -1, 1 };    // a plane that flies toward -z
+     *
+     * assert(nose.distance((Vec4f){ -1, 0, 0, 1 }) < 1e-5f);    // turned left, counterclockwise from above
+     * ```
      */
     static inline Self rotation(T<3> axis, T angle) {
         assert((double)__builtin_elementwise_abs(axis.dot(axis) - 1) <= UNIT_TOLERANCE);
@@ -1915,6 +2482,18 @@ impl<T: ops::Float> T<4,4> {
      *
      * Cost:
      * Four column stores.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Mat4f, Vec3f, Vec4f };
+     *
+     * Mat4f mirror = Mat4f::scaling((Vec3f){ 1, -1, 1 });    // the reflection in still water, at y = 0
+     * Vec4f tree_top = { 3, 8, 2, 1 };
+     * Vec4f reflected = mirror * tree_top;
+     *
+     * assert(reflected.x == 3 && reflected.y == -8 && reflected.z == 2);
+     * ```
      */
     static inline Self scaling(T<3> factors) {
         return (Self){ { factors.x, 0, 0, 0 }, { 0, factors.y, 0, 0 }, { 0, 0, factors.z, 0 }, { 0, 0, 0, 1 } };
@@ -1935,6 +2514,21 @@ impl<T: ops::Float> T<4,4> {
      *
      * Cost:
      * `to_mat4`, three broadcasts, three multiplies and a column of four lanes.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::libc::math as cmath { M_PI };
+     * import std::math { Mat4f, Quatf, Vec3f, Vec4f };
+     *
+     * Vec3f place = { 10, 0, 0 };
+     * Quatf turn = Quatf::from_axis_angle((Vec3f){ 0, 0, 1 }, (float)(M_PI / 2));
+     * Vec3f size = { 3, 1, 1 };
+     * Mat4f model = Mat4f::affine(place, turn, size);
+     * Vec4f corner = model * (Vec4f){ 1, 0, 0, 1 };    // scaled to x = 3, turned to y = 3, then moved
+     *
+     * assert(corner.distance((Vec4f){ 10, 3, 0, 1 }) < 1e-5f);
+     * ```
      */
     static inline Self affine(T<3> translation, Quat<T> rotation, T<3> factors) {
         Self m = rotation.to_mat4();
@@ -1957,6 +2551,21 @@ impl<T: ops::Float> T<4,4> {
      * Cost:
      * Two normalizations, which overlap, two cross products, a 4×4 transpose by shuffles, three multiplies or
      * multiply-adds and a subtraction.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Mat4f, Vec3f, Vec4f };
+     *
+     * Vec3f eye = { 5, 0, 0 };
+     * Vec3f target = { 0, 0, 0 };
+     * Mat4f view = Mat4f::look_at(eye, target, (Vec3f){ 0, 1, 0 });
+     * Vec4f center = view * (Vec4f){ target, 1 };
+     * Vec4f beside = view * (Vec4f){ 0, 0, -2, 1 };
+     *
+     * assert(center.distance((Vec4f){ 0, 0, -5, 1 }) < 1e-5f);    // 5 units straight ahead
+     * assert(beside.distance((Vec4f){ 2, 0, -5, 1 }) < 1e-5f);    // 2 units to the right of it
+     * ```
      */
     static inline Self look_at(T<3> eye, T<3> target, T<3> up) {
         // The side from the direction before its normalization, so the two normalizations run side by side.
@@ -1987,6 +2596,22 @@ impl<T: ops::Float> T<4,4> {
      * Cost:
      * Three divisions, two of them side by side, and about 22 multiplies, adds and subtractions in `float`, 26 in
      * `double`.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::libc::math as cmath { M_PI };
+     * import std::math { Mat4f, Vec4f };
+     *
+     * Mat4f projection = Mat4f::perspective((float)(M_PI / 2), 2, 1, 100);    // a quarter turn from bottom to top
+     * Vec4f near = projection * (Vec4f){ 2, 1, -1, 1 };                       // the near plane's upper right corner
+     * Vec4f far = projection * (Vec4f){ 0, 0, -100, 1 };
+     *
+     * near = near / near.w;    // as the GPU does
+     * far = far / far.w;
+     * assert(near.distance((Vec4f){ 1, 1, 0, 1 }) < 1e-5f);
+     * assert(far.distance((Vec4f){ 0, 0, 1, 1 }) < 1e-5f);
+     * ```
      */
     static inline Self perspective(T fov_y, T aspect, T near, T far) {
         T c, T s = Self::_cot_half(fov_y);
@@ -2014,6 +2639,21 @@ impl<T: ops::Float> T<4,4> {
      * Cost:
      * Three divisions, two of them side by side, and about 24 multiplies, adds and subtractions in `float`, 28 in
      * `double`.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Mat4f, Vec4f };
+     *
+     * Mat4f projection = Mat4f::perspective_gl(1, 16.0f / 9, 0.5f, 50);
+     * Vec4f near = projection * (Vec4f){ 0, 0, -0.5f, 1 };
+     * Vec4f far = projection * (Vec4f){ 0, 0, -50, 1 };
+     * float depth_near = near.z / near.w;
+     * float depth_far = far.z / far.w;
+     *
+     * assert(depth_near > -1 - 1e-5f && depth_near < -1 + 1e-5f);    // where perspective gives 0
+     * assert(depth_far > 1 - 1e-5f && depth_far < 1 + 1e-5f);
+     * ```
      */
     static inline Self perspective_gl(T fov_y, T aspect, T near, T far) {
         T c, T s = Self::_cot_half(fov_y);
@@ -2042,6 +2682,20 @@ impl<T: ops::Float> T<4,4> {
      *
      * Cost:
      * Three divisions and about ten adds and multiplies.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Mat4f, Vec4f };
+     *
+     * // A user interface in pixels, y growing downward from the top: bottom is 600 and top is 0.
+     * Mat4f screen = Mat4f::ortho(.left = 0, .right = 800, .bottom = 600, .top = 0, .near = 0, .far = 1);
+     * Vec4f corner = screen * (Vec4f){ 0, 0, 0, 1 };
+     * Vec4f middle = screen * (Vec4f){ 400, 300, 0, 1 };
+     *
+     * assert(corner.distance((Vec4f){ -1, 1, 0, 1 }) < 1e-5f);    // the upper left, at depth 0
+     * assert(middle.distance((Vec4f){ 0, 0, 0, 1 }) < 1e-5f);
+     * ```
      */
     static inline Self ortho(T left, T right, T bottom, T top, T near, T far) {
         T w = 1 / (right - left);
@@ -2069,6 +2723,20 @@ impl<T: ops::Float> T<4,4> {
      *
      * Cost:
      * Three divisions and about ten adds and multiplies.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Mat4f, Vec4f };
+     *
+     * // The light of a shadow map: a box 20 units wide and high, from 1 to 41 units before it.
+     * Mat4f light = Mat4f::ortho_gl(-10, 10, -10, 10, .near = 1, .far = 41);
+     * Vec4f nearest = light * (Vec4f){ 10, 0, -1, 1 };
+     * Vec4f halfway = light * (Vec4f){ 0, 5, -21, 1 };
+     *
+     * assert(nearest.distance((Vec4f){ 1, 0, -1, 1 }) < 1e-5f);    // the near plane is at depth -1
+     * assert(halfway.distance((Vec4f){ 0, 0.5f, 0, 1 }) < 1e-5f);
+     * ```
      */
     static inline Self ortho_gl(T left, T right, T bottom, T top, T near, T far) {
         T w = 1 / (right - left);
@@ -2090,6 +2758,19 @@ impl<T: ops::Float> T<4,4> {
      *
      * Cost:
      * About 13 vector multiplies or multiply-adds, nine shuffles and one division.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Mat4f, Quatf, Vec3f, Vec4f };
+     *
+     * // Scaled, so inverse_rigid would not do.
+     * Mat4f model = Mat4f::affine((Vec3f){ 7, 0, 0 }, Quatf::identity(), (Vec3f){ 2, 4, 1 });
+     * Mat4f to_local = model.inverse_affine();
+     * Vec4f hit = to_local * (Vec4f){ 9, 4, 3, 1 };    // where a shot met the model, in its own coordinates
+     *
+     * assert(hit.distance((Vec4f){ 1, 1, 3, 1 }) < 1e-5f);
+     * ```
      */
     inline Self inverse_affine() const {
         // The rows are the cross products of the other two columns over the determinant. Each product is left in lanes
@@ -2118,6 +2799,19 @@ impl<T: ops::Float> T<4,4> {
      *
      * Cost:
      * A 4×4 transpose by shuffles, three broadcasts, a multiply, two multiply-adds and a subtraction.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Mat4f, Vec3f, Vec4f };
+     *
+     * Vec3f eye = { 3, 4, 5 };
+     * Mat4f view = Mat4f::look_at(eye, (Vec3f){}, (Vec3f){ 0, 1, 0 });    // a rotation and a translation, no scale
+     * Mat4f camera = view.inverse_rigid();                                // from the camera's space to the world's
+     * Vec4f origin = camera * (Vec4f){ 0, 0, 0, 1 };
+     *
+     * assert(origin.distance((Vec4f){ eye, 1 }) < 1e-5f);
+     * ```
      */
     inline Self inverse_rigid() const {
         // cglm's glm_inv_tr: lane 3 of r[0] to r[2] is 0, so the last column's lane 3 stays 1.
@@ -2140,6 +2834,20 @@ impl<T: ops::Float> T<4,4> {
      *
      * Cost:
      * One matrix-vector product.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::libc::math as cmath { M_PI };
+     * import std::math { Mat4f, Vec3f, Vec4f };
+     *
+     * Vec3f hinge = { 2, 0, 0 };    // a door turns about its hinge, not about the origin
+     * Mat4f swing = Mat4f::rotation((Vec3f){ 0, 0, 1 }, (float)(M_PI / 2));
+     * Mat4f door = (Mat4f::translation(hinge) * swing).translate(-hinge);    // -hinge moves a point first
+     *
+     * assert((door * (Vec4f){ 2, 0, 0, 1 }).distance((Vec4f){ 2, 0, 0, 1 }) < 1e-5f);
+     * assert((door * (Vec4f){ 3, 0, 0, 1 }).distance((Vec4f){ 2, 1, 0, 1 }) < 1e-5f);
+     * ```
      */
     inline Self translate(T<3> offset) const {
         Self m = *self;
@@ -2160,6 +2868,18 @@ impl<T: ops::Float> T<4,4> {
      *
      * Cost:
      * Three vector multiplies.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Mat4f, Vec3f, Vec4f };
+     *
+     * Mat4f place = Mat4f::translation((Vec3f){ 100, 0, 0 });
+     * Mat4f model = place.scale((Vec3f){ 2, 2, 2 });    // the points are scaled first, then moved
+     * Vec4f corner = model * (Vec4f){ 1, 1, 0, 1 };
+     *
+     * assert(corner.x == 102 && corner.y == 2);    // the place itself is not scaled
+     * ```
      */
     inline Self scale(T<3> factors) const {
         Self m = *self;
@@ -2175,6 +2895,19 @@ impl<T: ops::Float> T<4,4> {
      *
      * Cost:
      * Ten adds or subtractions, three compares, a square root, a division and four multiplies.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Mat4f, Quatf, Vec3f };
+     *
+     * Mat4f start = Mat4f::affine((Vec3f){ 5, 0, 0 }, Quatf::identity(), (Vec3f){ 1, 1, 1 });
+     * Mat4f end = Mat4f::rotation((Vec3f){ 0, 1, 0 }, 1);
+     * Quatf between = start.to_quat().slerp(end.to_quat(), 0.5f);    // matrices do not blend, their rotations do
+     * Quatf half = Quatf::from_axis_angle((Vec3f){ 0, 1, 0 }, 0.5f);
+     *
+     * assert(between.dot(half) > 1 - 1e-5f);    // 1 for the same rotation
+     * ```
      */
     inline Quat<T> to_quat() const {
         return _quat_of_rotation((*self)[0].xyz, (*self)[1].xyz, (*self)[2].xyz);
@@ -2193,6 +2926,20 @@ impl<T: ops::Float> T<4,4> {
      *
      * Cost:
      * A matrix-vector product, a division of each lane and two multiply-adds.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Mat4f, Vec2f, Vec3f, Vec4f };
+     *
+     * Mat4f view = Mat4f::look_at((Vec3f){ 0, 0, 5 }, (Vec3f){}, (Vec3f){ 0, 1, 0 });
+     * Mat4f camera = Mat4f::perspective(1, 800.0f / 600, 1, 100) * view;
+     * Vec4f viewport = { 0, 0, 800, 600 };
+     * Vec3f label = camera.project((Vec3f){}, viewport);    // where to write the name of what is at the origin
+     *
+     * assert(label.xy.distance((Vec2f){ 400, 300 }) < 0.01f);    // the middle of the window, in pixels
+     * assert(label.z > 0 && label.z < 1);                        // between the near and the far plane
+     * ```
      */
     inline T<3> project(T<3> point, T<4> viewport) const {
         T<4> h = *self * (T<4>){ point, 1 };
@@ -2215,6 +2962,20 @@ impl<T: ops::Float> T<4,4> {
      *
      * Cost:
      * A matrix-vector product, a division of each lane and three multiply-adds.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Mat4f, Vec3f, Vec4f };
+     *
+     * Mat4f projection = Mat4f::perspective_gl(1, 1, 1, 100);
+     * Vec4f viewport = { 0, 0, 512, 512 };
+     * Vec3f near = projection.project_gl((Vec3f){ 0, 0, -1 }, viewport);
+     * Vec3f far = projection.project_gl((Vec3f){ 0, 0, -100 }, viewport);
+     *
+     * assert(near.distance((Vec3f){ 256, 256, 0 }) < 0.01f);    // depth -1 of the projection is 0 in the window
+     * assert(far.distance((Vec3f){ 256, 256, 1 }) < 0.01f);
+     * ```
      */
     inline T<3> project_gl(T<3> point, T<4> viewport) const {
         T<4> h = *self * (T<4>){ point, 1 };
@@ -2237,6 +2998,22 @@ impl<T: ops::Float> T<4,4> {
      *
      * Cost:
      * Two multiply-adds and a division, a matrix-vector product and a division of each lane.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Mat4f, Vec3f, Vec4f };
+     *
+     * Mat4f view = Mat4f::look_at((Vec3f){ 0, 0, 5 }, (Vec3f){}, (Vec3f){ 0, 1, 0 });
+     * Mat4f back = (Mat4f::perspective(1, 1, 1, 10) * view).inverse();
+     * Vec4f viewport = { 0, 0, 600, 600 };
+     * Vec3f from = back.unproject((Vec3f){ 300, 300, 0 }, viewport);    // under the mouse, on the near plane
+     * Vec3f to = back.unproject((Vec3f){ 300, 300, 1 }, viewport);      // and on the far plane
+     * Vec3f ray = (to - from).normalize();                              // what it meets first is what was clicked
+     *
+     * assert(from.distance((Vec3f){ 0, 0, 4 }) < 1e-3f);
+     * assert(ray.distance((Vec3f){ 0, 0, -1 }) < 1e-3f);
+     * ```
      */
     inline T<3> unproject(T<3> window, T<4> viewport) const {
         T<2> xy = (window.xy - viewport.xy) / viewport.zw * 2 - 1;
@@ -2258,6 +3035,20 @@ impl<T: ops::Float> T<4,4> {
      *
      * Cost:
      * Three multiply-adds and a division, a matrix-vector product and a division of each lane.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Mat4f, Vec3f, Vec4f };
+     *
+     * Mat4f projection = Mat4f::perspective_gl(1, 1, 1, 10);
+     * Vec4f viewport = { 0, 0, 600, 600 };
+     * Vec3f point = { 0.5f, -0.25f, -2 };
+     * Vec3f window = projection.project_gl(point, viewport);    // x, y and the depth, as a depth buffer holds it
+     * Vec3f again = projection.inverse().unproject_gl(window, viewport);
+     *
+     * assert(again.distance(point) < 1e-3f);
+     * ```
      */
     inline T<3> unproject_gl(T<3> window, T<4> viewport) const {
         T<2> xy = (window.xy - viewport.xy) / viewport.zw * 2 - 1;
@@ -2282,6 +3073,22 @@ impl Mat4f {
      * Cost:
      * O(n) in `translations.len`: an `affine` each, two at a time with AVX. The loop is a call, in AVX2 where an x86-64
      * processor has it.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Mat4f, Quatf, Vec3f, Vec4f };
+     *
+     * const Vec3f places[] = { { 0, 0, 0 }, { 4, 0, 0 } };    // of two crates
+     * const Quatf turns[] = { Quatf::identity(), Quatf::identity() };
+     * const Vec3f sizes[] = { { 1, 1, 1 }, { 1, 3, 1 } };
+     * Mat4f models[2];
+     *
+     * Mat4f::affine_all(places, turns, sizes, models);
+     * Vec4f top = models[1] * (Vec4f){ 0, 1, 0, 1 };
+     *
+     * assert(top.x == 4 && top.y == 3);
+     * ```
      */
     static inline void affine_all(Slice<const Vec3f> translations, Slice<const Quatf> rotations,
                                   Slice<const Vec3f> factors, Slice<Mat4f> out) {
@@ -2304,6 +3111,20 @@ impl Mat4f {
      * Cost:
      * O(n) in `points.len`: a 3×3 matrix times a vector and an addition each, two at a time with AVX. The loop is a
      * call, in AVX2 where an x86-64 processor has it.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Mat4f, Quatf, Vec3f };
+     *
+     * const Vec3f corners[] = { { 0, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 } };    // a mesh, which is kept
+     * Vec3f placed[3];
+     * Mat4f model = Mat4f::affine((Vec3f){ 10, 0, 0 }, Quatf::identity(), (Vec3f){ 2, 2, 2 });
+     *
+     * model.transform_points(corners, placed);
+     * assert(placed[0].x == 10);    // the translation counts, as each is a point
+     * assert(placed[1].x == 12 && placed[2].y == 2);
+     * ```
      */
     inline void transform_points(Slice<const Vec3f> points, Slice<Vec3f> out) const {
         arrays::transform_f(&(*self)[0], &(*self)[3], false, (const Vec4f *)points.data,
@@ -2323,6 +3144,20 @@ impl Mat4f {
      * Cost:
      * O(n) in `vectors.len`: a matrix times a vector each, two at a time with AVX. The loop is a call, in AVX2 where an
      * x86-64 processor has it.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Mat4f, Vec4f };
+     *
+     * Mat4f projection = Mat4f::perspective(1, 1, 1, 100);
+     * const Vec4f corners[] = { { 0, 0, -2, 1 }, { 0, 0, 3, 1 } };
+     * Vec4f clip[2];
+     *
+     * projection.transform_all(corners, clip);    // w is kept, as clipping needs it
+     * assert(clip[0].w == 2);
+     * assert(clip[1].w == -3);    // below 0: behind the camera
+     * ```
      */
     inline void transform_all(Slice<const Vec4f> vectors, Slice<Vec4f> out) const {
         arrays::transform_f(&(*self)[0], &(*self)[3], true, vectors.data, out[0:vectors.len].data, vectors.len);
@@ -2342,6 +3177,20 @@ impl Mat4f {
      * Cost:
      * O(n) in `matrices.len`: a 4×4 matrix product each, two columns at a time with AVX. The loop is a call, in AVX2
      * where an x86-64 processor has it.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Mat4f, Vec3f, Vec4f };
+     *
+     * Mat4f view_projection = Mat4f::perspective(1, 1, 1, 100) * Mat4f::translation((Vec3f){ 0, 0, -10 });
+     * Mat4f models[] = { Mat4f::identity(), Mat4f::translation((Vec3f){ 0, 0, 4 }) };
+     *
+     * view_projection.transform_matrices(models, models);    // one matrix per object for the vertex shader
+     * Vec4f clip = models[1] * (Vec4f){ 0, 0, 0, 1 };
+     *
+     * assert(clip.w > 6 - 1e-5f && clip.w < 6 + 1e-5f);    // 6 units in front of the camera
+     * ```
      */
     inline void transform_matrices(Slice<const Mat4f> matrices, Slice<Mat4f> out) const {
         size_t n = 4 * matrices.len;    // 4: the columns of each
@@ -2404,6 +3253,19 @@ impl Mat4d {
      *
      * Cost:
      * A 3×3 transpose by shuffles, a matrix-vector product and a negation.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Mat4d, Vec3d, Vec4d };
+     *
+     * // A satellite's pose, in metres from the centre of the earth: floats of this size are 0.5 m apart.
+     * Mat4d pose = Mat4d::translation((Vec3d){ 6778137.125, 0, 0 }) * Mat4d::rotation((Vec3d){ 0, 0, 1 }, 1);
+     * Vec4d antenna = { 2.5, -1, 0.25, 1 };    // on the satellite
+     * Vec4d back = pose.inverse_rigid() * (pose * antenna);
+     *
+     * assert(back.distance(antenna) < 1e-6);    // within a micrometre
+     * ```
      */
     inline Mat4d inverse_rigid() const {
         Mat4d m = *self;
@@ -2426,6 +3288,22 @@ impl Mat4d {
      *
      * Cost:
      * O(n) in `translations.len`: an `affine` each. The loop is a call, in AVX2 where an x86-64 processor has it.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Mat4d, Quatd, Vec3d, Vec4d };
+     *
+     * const Vec3d places[] = { { 16777217, 0, 0 }, { 0, 16777219, 0 } };    // in a world of odd metres above 2^24
+     * const Quatd turns[] = { Quatd::identity(), Quatd::identity() };
+     * const Vec3d sizes[] = { { 1, 1, 1 }, { 1, 1, 1 } };
+     * Mat4d models[2];
+     *
+     * Mat4d::affine_all(places, turns, sizes, models);
+     * Vec4d corner = models[0] * (Vec4d){ 0.5, 0, 0, 1 };
+     *
+     * assert(corner.x == 16777217.5);    // which a float would round
+     * ```
      */
     static inline void affine_all(Slice<const Vec3d> translations, Slice<const Quatd> rotations,
                                   Slice<const Vec3d> factors, Slice<Mat4d> out) {
@@ -2448,6 +3326,20 @@ impl Mat4d {
      * Cost:
      * O(n) in `points.len`: a 3×3 matrix times a vector and an addition each. The loop is a call, in AVX2 where an
      * x86-64 processor has it.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Mat4d, Vec3d };
+     *
+     * const Vec3d world[] = { { 16777217, 0, 2 }, { 16777216, 1, 0 } };    // far from the world's origin
+     * Vec3d near[2];
+     * Mat4d to_camera = Mat4d::translation((Vec3d){ -16777216, 0, 0 });
+     *
+     * to_camera.transform_points(world, near);    // now small enough to go on in float
+     * assert(near[0].x == 1 && near[0].z == 2);
+     * assert(near[1].x == 0 && near[1].y == 1);
+     * ```
      */
     inline void transform_points(Slice<const Vec3d> points, Slice<Vec3d> out) const {
         arrays::transform_d(&(*self)[0], &(*self)[3], false, (const Vec4d *)points.data,
@@ -2467,6 +3359,19 @@ impl Mat4d {
      * Cost:
      * O(n) in `vectors.len`: a matrix times a vector each. The loop is a call, in AVX2 where an x86-64 processor has
      * it.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Mat4d, Vec3d, Vec4d };
+     *
+     * Mat4d move = Mat4d::translation((Vec3d){ 0, 100, 0 });
+     * Vec4d ray[] = { { 1, 2, 3, 1 }, { 0, 0, -1, 0 } };    // its start, with w 1, and its direction, with w 0
+     *
+     * move.transform_all(ray, ray);
+     * assert(ray[0].y == 102);
+     * assert(ray[1].y == 0 && ray[1].z == -1);    // transform_points would have moved the direction too
+     * ```
      */
     inline void transform_all(Slice<const Vec4d> vectors, Slice<Vec4d> out) const {
         arrays::transform_d(&(*self)[0], &(*self)[3], true, vectors.data, out[0:vectors.len].data, vectors.len);
@@ -2485,6 +3390,21 @@ impl Mat4d {
      *
      * Cost:
      * O(n) in `matrices.len`: a 4×4 matrix product each. The loop is a call, in AVX2 where an x86-64 processor has it.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Mat4d, Vec3d };
+     *
+     * // Two robots on a moving platform, each placed relative to it.
+     * const Mat4d on_platform[] = { Mat4d::translation((Vec3d){ 1, 0, 0 }), Mat4d::translation((Vec3d){ 0, 0, 2 }) };
+     * Mat4d platform = Mat4d::translation((Vec3d){ 50, 0, 0 });
+     * Mat4d in_world[2];
+     *
+     * platform.transform_matrices(on_platform, in_world);
+     * assert(in_world[0][3].x == 51);    // column 3 is where the origin goes
+     * assert(in_world[1][3].x == 50 && in_world[1][3].z == 2);
+     * ```
      */
     inline void transform_matrices(Slice<const Mat4d> matrices, Slice<Mat4d> out) const {
         size_t n = 4 * matrices.len;    // 4: the columns of each
@@ -2498,6 +3418,22 @@ impl Mat4d {
  * A rotation as a unit quaternion of `float` or `double` elements: (x, y, z, w) in one `T<4>`, the vector part in x, y
  * and z and the real part in w, as glam, cglm and DirectXMath store it, and glam's `DQuat` in `double`. The zero value
  * is not a rotation; `Quatf::identity()` is the rotation by nothing. `a * b` rotates by `b`, then by `a`.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::math as cmath { M_PI };
+ * import std::math { Quat, Quatf, Vec3f };
+ *
+ * Vec3f forward = { 0, 0, -1 };
+ * Quatf turn_left = Quatf::from_axis_angle((Vec3f){ 0, 1, 0 }, (float)(M_PI / 2));
+ * Quatf look_up = Quatf::from_axis_angle((Vec3f){ 1, 0, 0 }, (float)(M_PI / 2));
+ * Quat<float> up_first = turn_left * look_up;    // Quatf is Quat<float>, and the right one turns first
+ * Quat<float> left_first = look_up * turn_left;
+ *
+ * assert(up_first.rotate(forward).distance((Vec3f){ 0, 1, 0 }) < 1e-5f);       // up, which turning left keeps
+ * assert(left_first.rotate(forward).distance((Vec3f){ -1, 0, 0 }) < 1e-5f);    // left, which looking up keeps
+ * ```
  */
 struct Quat<T: ops::Float> {
     T<4> v;    // (x, y, z, w); public, so a quaternion uploads or swizzles as its vector
@@ -2515,6 +3451,24 @@ impl<T: ops::Float> Quat<T> {
      *
      * Cost:
      * A constant.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Quatf, Vec3f };
+     *
+     * struct Player {
+     *     Vec3f position;
+     *     Quatf facing;
+     * }
+     *
+     * int main() {
+     *     Player player = { .facing = Quatf::identity() };    // {} would be no rotation
+     *     Vec3f ahead = player.facing.rotate((Vec3f){ 0, 0, -1 });
+     *
+     *     assert(ahead.x == 0 && ahead.y == 0 && ahead.z == -1);
+     * }
+     * ```
      */
     static inline Self identity() {
         return (Self){ (T<4>){ 0, 0, 0, 1 } };
@@ -2532,6 +3486,19 @@ impl<T: ops::Float> Quat<T> {
      *
      * Cost:
      * One sine and cosine evaluation of two lanes, as `T<2>`'s `sincos`, and a multiply.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::libc::math as cmath { M_PI };
+     * import std::math { Quatf, Vec3f };
+     *
+     * Vec3f diagonal = { 1, 1, 1 };
+     * Quatf third = Quatf::from_axis_angle(diagonal.normalize(), (float)(2 * M_PI / 3));    // the axis has length 1
+     * Vec3f x = third.rotate((Vec3f){ 1, 0, 0 });
+     *
+     * assert(x.distance((Vec3f){ 0, 1, 0 }) < 1e-5f);    // a third of a turn takes the x axis to the y axis
+     * ```
      */
     static inline Self from_axis_angle(T<3> axis, T angle) {
         assert((double)__builtin_elementwise_abs(axis.dot(axis) - 1) <= UNIT_TOLERANCE);
@@ -2552,6 +3519,19 @@ impl<T: ops::Float> Quat<T> {
      *
      * Cost:
      * Two cross products, two multiplies and two adds.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::libc::math as cmath { M_PI };
+     * import std::math { Quatf, Vec3f };
+     *
+     * Vec3f ship = { 100, 0, 0 };
+     * Quatf heading = Quatf::from_axis_angle((Vec3f){ 0, 1, 0 }, (float)(M_PI / 2));
+     * Vec3f muzzle = ship + heading.rotate((Vec3f){ 0, 0, -2 });    // 2 units before the ship's centre
+     *
+     * assert(muzzle.distance((Vec3f){ 98, 0, 0 }) < 1e-4f);
+     * ```
      */
     inline T<3> rotate(T<3> point) const {
         // T<3>'s cross twice, the first product left in lanes (z, x, y), which saves a shuffle; -1 is an unread lane.
@@ -2574,6 +3554,25 @@ impl<T: ops::Float> Quat<T> {
      *
      * Cost:
      * One XOR.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math;
+     * import std::ops;
+     *
+     * // Where a point of the world is as seen by someone who faces `facing`, in either precision.
+     * T<3> as_seen<T: ops::Float>(math::Quat<T> facing, T<3> point) {
+     *     return facing.conjugate().rotate(point);
+     * }
+     *
+     * int main() {
+     *     math::Quatd half_turn = { { 0, 1, 0, 0 } };    // about y
+     *     math::Vec3d seen = as_seen(half_turn, (math::Vec3d){ 3, 0, 5 });
+     *
+     *     assert(seen.x == -3 && seen.z == -5);
+     * }
+     * ```
      */
     inline Self conjugate() const {
         // No copy of this body is made: `float` and `double` each hide it with their own form below. It states
@@ -2589,6 +3588,17 @@ impl<T: ops::Float> Quat<T> {
      *
      * Cost:
      * A dot product, an XOR and a division of each lane.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Quatf };
+     *
+     * Quatf q = { { 0, 0, 2, 2 } };    // not of length 1, so its conjugate would not undo it
+     * Quatf nothing = q * q.inverse();
+     *
+     * assert(nothing.v.distance(Quatf::identity().v) < 1e-5f);
+     * ```
      */
     inline Self inverse() const {
         return (Self){ self.conjugate().v / self.dot(*self) };
@@ -2602,6 +3612,21 @@ impl<T: ops::Float> Quat<T> {
      *
      * Cost:
      * A dot product, a square root and a division of each lane.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Quatf, Vec3f };
+     *
+     * Quatf step = Quatf::from_axis_angle((Vec3f){ 0, 1, 0 }, 0.01f);
+     * Quatf spin = Quatf::identity();
+     *
+     * for (int frame = 0; frame < 1000; frame++) {
+     *     spin = (step * spin).normalize();    // else each product's rounding would stay in the length
+     * }
+     *
+     * assert(spin.v.length() > 1 - 1e-6f && spin.v.length() < 1 + 1e-6f);
+     * ```
      */
     inline Self normalize() const {
         return (Self){ self.v.normalize() };
@@ -2618,6 +3643,19 @@ impl<T: ops::Float> Quat<T> {
      *
      * Cost:
      * Four multiplies and three adds.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::libc::math as cmath { acosf, fabsf, M_PI };
+     * import std::math { Quatf, Vec3f };
+     *
+     * Quatf turret = Quatf::identity();
+     * Quatf aim = Quatf::from_axis_angle((Vec3f){ 0, 1, 0 }, (float)(M_PI / 3));
+     * float angle = 2 * acosf(fabsf(turret.dot(aim)));    // fabsf, as q and -q are the same rotation
+     *
+     * assert(fabsf(angle - (float)(M_PI / 3)) < 1e-5f);    // 60 degrees left to turn
+     * ```
      */
     inline T dot(Self other) const {
         return self.v.dot(other.v);
@@ -2636,6 +3674,19 @@ impl<T: ops::Float> Quat<T> {
      *
      * Cost:
      * Two dot products, a square root and about four vector operations.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Quatf, Vec3f };
+     *
+     * Vec3f up = { 0, 1, 0 };
+     * Quatf from = Quatf::from_axis_angle(up, 0);
+     * Quatf to = Quatf::from_axis_angle(up, 0.1f);
+     * Quatf halfway = from.nlerp(to, 0.5f);    // of two poses a frame apart, where the uneven rate does not matter
+     *
+     * assert(halfway.v.distance(Quatf::from_axis_angle(up, 0.05f).v) < 1e-6f);
+     * ```
      */
     inline Self nlerp(Self other, T t) const {
         T<4> b = other.v;
@@ -2662,6 +3713,19 @@ impl<T: ops::Float> Quat<T> {
      * Cost:
      * A dot product, a degree-7 arc cosine and a square root of two lanes in `double`, one two-lane sine evaluation
      * and two multiply-adds of `T<4>`.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Quatf, Vec3f };
+     *
+     * Vec3f up = { 0, 1, 0 };
+     * Quatf from = Quatf::from_axis_angle(up, 0);
+     * Quatf to = Quatf::from_axis_angle(up, 2);
+     * Quatf quarter = from.slerp(to, 0.25f);    // a camera that turns at a constant rate, a quarter of the time in
+     *
+     * assert(quarter.v.distance(Quatf::from_axis_angle(up, 0.5f).v) < 1e-5f);    // a quarter of the angle too
+     * ```
      */
     inline Self slerp(Self other, T t) const {
         T<4> b = other.v;
@@ -2717,6 +3781,20 @@ impl<T: ops::Float> Quat<T> {
      * Cost:
      * A dot product, eight multiply-add steps on two lanes and two vector multiply-adds.
      *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Quatf, Vec3f };
+     *
+     * Vec3f axis = { 1, 0, 0 };
+     * Quatf rest = Quatf::from_axis_angle(axis, 0);
+     * Quatf bent = Quatf::from_axis_angle(axis, 1.5f);
+     * Quatf knee = rest.slerp_fast(bent, 0.25f);    // one of the many joints of a crowd
+     * Quatf exact = rest.slerp(bent, 0.25f);
+     *
+     * assert(knee.v.distance(exact.v) < 1e-4f);
+     * ```
+     *
      * See: David Eberly, "A Fast and Accurate Estimate for SLERP".
      */
     inline Self slerp_fast(Self other, T t) const {
@@ -2751,6 +3829,19 @@ impl<T: ops::Float> Quat<T> {
      *
      * Cost:
      * `to_mat4`'s, less its fourth column.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Mat3f, Quatf, Vec3f };
+     *
+     * Quatf half_turn = { { 0, 0, 1, 0 } };    // about z
+     * Mat3f m = half_turn.to_mat3();
+     * Vec3f right = m[0];    // the columns are where x, y and z point after the turn
+     *
+     * assert(right.x == -1 && right.y == 0 && right.z == 0);
+     * assert(m[2].z == 1);
+     * ```
      */
     inline T<3,3> to_mat3() const {
         T<4,4> m = self.to_mat4();
@@ -2766,6 +3857,18 @@ impl<T: ops::Float> Quat<T> {
      *
      * Cost:
      * Four products, four adds or subtractions and 11 shuffles or swizzles.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Mat4f, Quatf, Vec3f, Vec4f };
+     *
+     * Quatf half_turn = { { 0, 1, 0, 0 } };    // about y
+     * Mat4f model = Mat4f::translation((Vec3f){ 0, 3, 0 }) * half_turn.to_mat4();
+     * Vec4f nose = model * (Vec4f){ 0, 0, -1, 1 };
+     *
+     * assert(nose.y == 3 && nose.z == 1);
+     * ```
      */
     inline T<4,4> to_mat4() const {
         // DirectXMath's XMMatrixRotationQuaternion: the diagonal from two shuffles of q · 2q, the off-diagonal terms
@@ -2797,6 +3900,19 @@ impl Quatf {
      *
      * Cost:
      * One XOR.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Quatf, Vec3f };
+     *
+     * Quatf tilt = Quatf::from_axis_angle((Vec3f){ 0, 0, 1 }, 0.3f);
+     * Vec3f point = { 1, 2, 3 };
+     * Vec3f tilted = tilt.rotate(point);
+     * Vec3f upright = tilt.conjugate().rotate(tilted);    // turns back
+     *
+     * assert(upright.distance(point) < 1e-5f);
+     * ```
      */
     inline Quatf conjugate() const {
         Vec4i sign = { INT32_MIN, INT32_MIN, INT32_MIN, 0 };    // the sign bits of the vector part
@@ -2816,6 +3932,19 @@ impl Quatf {
      *
      * Cost:
      * O(n) in `points.len`: a `to_mat3`, then what `Mat3f`'s `transform_all` costs.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Quatf, Vec3f };
+     *
+     * Quatf half_turn = { { 1, 0, 0, 0 } };    // about x, the axle
+     * Vec3f rim[] = { { 0, 1, 0 }, { 0, 0, 1 }, { 0, -1, 0 }, { 0, 0, -1 } };
+     *
+     * half_turn.rotate_all(rim, rim);
+     * assert(rim[0].distance((Vec3f){ 0, -1, 0 }) < 1e-6f);    // the valve is at the bottom now
+     * assert(rim[3].distance((Vec3f){ 0, 0, 1 }) < 1e-6f);
+     * ```
      */
     inline void rotate_all(Slice<const Vec3f> points, Slice<Vec3f> out) const {
         self.to_mat3().transform_all(points, out);
@@ -2831,6 +3960,19 @@ impl Quatd {
      *
      * Cost:
      * One XOR.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Quatd, Vec3d };
+     *
+     * Vec3d axis = { 0, 0, 1 };
+     * Quatd before = Quatd::from_axis_angle(axis, 1);
+     * Quatd after = Quatd::from_axis_angle(axis, 1.25);
+     * Quatd turned = after * before.conjugate();    // the rotation from one reading of a gyroscope to the next
+     *
+     * assert(turned.v.distance(Quatd::from_axis_angle(axis, 0.25).v) < 1e-12);
+     * ```
      */
     inline Quatd conjugate() const {
         Vec4i64 sign = { SIGN_BIT_D, SIGN_BIT_D, SIGN_BIT_D, 0 };    // the sign bits of the vector part
@@ -2853,6 +3995,19 @@ impl Quatd {
      * Cost:
      * A dot product, C's `acos`, whose cost the C library decides, a square root and a division, one sine evaluation
      * for two angles, as `Vector<double>`'s `sin`, and two multiply-adds of `Vec4d`.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Quatd, Vec3d };
+     *
+     * Vec3d axis = { 0, 0, 1 };
+     * Quatd dusk = Quatd::from_axis_angle(axis, 0);    // a telescope's aim, logged at two times
+     * Quatd dawn = Quatd::from_axis_angle(axis, 3);
+     * Quatd logged = dusk.slerp(dawn, 0.1);    // and wanted at a time between them
+     *
+     * assert(logged.v.distance(Quatd::from_axis_angle(axis, 0.3).v) < 1e-12);
+     * ```
      */
     inline Quatd slerp(Quatd other, double t) const {
         Vec4d b = other.v;
@@ -2890,6 +4045,19 @@ impl Quatd {
      *
      * Cost:
      * A dot product, eight multiply-add steps on two lanes and two vector multiply-adds.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Quatd, Vec3d };
+     *
+     * Vec3d axis = { 0, 1, 0 };
+     * Quatd from = Quatd::from_axis_angle(axis, 0);
+     * Quatd to = Quatd::from_axis_angle(axis, 1);
+     * double error = from.slerp_fast(to, 0.25).v.distance(from.slerp(to, 0.25).v);
+     *
+     * assert(error < 1e-4);    // the polynomial's error, in double as in float
+     * ```
      */
     inline Quatd slerp_fast(Quatd other, double t) const {
         Vec4d b = other.v;
@@ -2927,6 +4095,21 @@ impl Quatd {
      *
      * Cost:
      * O(n) in `points.len`: a `to_mat3`, then what `Mat3d`'s `transform_all` costs.
+     *
+     * Example:
+     * ```cove
+     * import std::libc::assert;
+     * import std::math { Quatd, Vec3d };
+     *
+     * Quatd turn = Quatd::from_axis_angle((Vec3d){ 0, 0, 1 }, 1e-6);    // what the sky turns in 14 milliseconds
+     * const Vec3d stars[] = { { 1, 0, 0 }, { 0, 0, 1 } };
+     * Vec3d seen[2];
+     *
+     * turn.rotate_all(stars, seen);
+     * assert(seen[0].y > 0.999e-6 && seen[0].y < 1.001e-6);
+     * assert(seen[0].x < 1);     // by 5e-13, which a float cannot hold beside 1
+     * assert(seen[1].z == 1);    // the pole star stays
+     * ```
      */
     inline void rotate_all(Slice<const Vec3d> points, Slice<Vec3d> out) const {
         self.to_mat3().transform_all(points, out);

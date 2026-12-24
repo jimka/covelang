@@ -82,7 +82,20 @@ Returns:
 Cost:  
 A multiply of each lane and one add less than the lanes.
 
-[lib/std/math.cove:613](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L613)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3f };
+
+Vec3f forward = { 0, 0, -1 };    // where a guard looks
+Vec3f to_player = { 3, 0, -4 };
+float ahead = forward.dot(to_player);
+
+assert(ahead == 4);    // 4 units in front of the guard; behind would be below 0
+```
+
+[lib/std/math.cove:625](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L625)
 
 ### <a id="Vector.length"></a>`Vector::length`
 
@@ -99,7 +112,19 @@ Returns:
 Cost:  
 A dot product and a square root.
 
-[lib/std/math.cove:624](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L624)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec2f };
+
+Vec2f velocity = { 3, 4 };    // metres a second, east and north
+float speed = velocity.length();
+
+assert(speed == 5);
+```
+
+[lib/std/math.cove:647](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L647)
 
 ### <a id="Vector.length_squared"></a>`Vector::length_squared`
 
@@ -116,7 +141,21 @@ Returns:
 Cost:  
 A dot product.
 
-[lib/std/math.cove:635](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L635)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3f };
+
+Vec3f player = { 1, 0, 2 };
+Vec3f coin = { 2, 0, 4 };
+float reach = 2.5f;
+bool picked_up = (coin - player).length_squared() < reach * reach;    // no square root to compare two lengths
+
+assert(picked_up);
+```
+
+[lib/std/math.cove:671](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L671)
 
 ### <a id="Vector.distance"></a>`Vector::distance`
 
@@ -137,7 +176,20 @@ Returns:
 Cost:  
 A subtraction of each lane, a dot product and a square root.
 
-[lib/std/math.cove:649](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L649)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec2d };
+
+Vec2d harbour = { 1, 2 };    // kilometres on a map
+Vec2d island = { 7, 10 };
+double trip = harbour.distance(island);
+
+assert(trip == 10);
+```
+
+[lib/std/math.cove:697](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L697)
 
 ### <a id="Vector.normalize"></a>`Vector::normalize`
 
@@ -156,7 +208,23 @@ Returns:
 Cost:  
 A dot product, a square root and a division of each lane.
 
-[lib/std/math.cove:662](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L662)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec2f };
+
+Vec2f stick = { 30, 40 };    // how far a stick is pushed, right and up
+Vec2f step = {};
+
+if (stick.length_squared() > 0) {       // a stick at rest has no direction, and would give NaN lanes
+    step = stick.normalize() * 2.0f;    // 2 units that way, however far it is pushed
+}
+
+assert(step.distance((Vec2f){ 1.2f, 1.6f }) < 1e-5f);
+```
+
+[lib/std/math.cove:725](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L725)
 
 ### <a id="Vector.normalize_fast"></a>`Vector::normalize_fast`
 
@@ -187,7 +255,20 @@ A dot product, a reciprocal square root estimate, its refinement and a multiply 
 Newton–Raphson step on x86-64 or two on AArch64; in `double`, eight multiplies and five adds on x86-64 or three
 Newton–Raphson steps on AArch64, on `double` lanes, twice the registers of the `float` form without AVX.
 
-[lib/std/math.cove:687](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L687)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3f };
+
+Vec3f normal = { 0, 0.3f, 0.4f };    // interpolated across a triangle, so no longer of length 1
+Vec3f light = { 0, 0, 1 };
+float brightness = normal.normalize_fast().dot(light);
+
+assert(brightness > 0.8f - 1e-6f && brightness < 0.8f + 1e-6f);    // 9 ulp here are 5.4e-7
+```
+
+[lib/std/math.cove:762](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L762)
 
 ### <a id="Vector.lerp"></a>`Vector::lerp`
 
@@ -209,7 +290,20 @@ Returns:
 Cost:  
 A subtraction, two multiplies and an add of each lane.
 
-[lib/std/math.cove:702](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L702)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3f };
+
+Vec3f red = { 1, 0, 0 };
+Vec3f yellow = { 1, 1, 0 };
+Vec3f orange = red.lerp(yellow, 0.5f);
+
+assert(orange.x == 1 && orange.y == 0.5f && orange.z == 0);
+```
+
+[lib/std/math.cove:789](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L789)
 
 ### <a id="Vector.min"></a>`Vector::min`
 
@@ -230,7 +324,23 @@ Returns:
 Cost:  
 One vector minimum.
 
-[lib/std/math.cove:716](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L716)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec2f };
+
+Vec2f corners[] = { { 3, 8 }, { 5, 2 }, { 9, 4 } };
+Vec2f low = corners[0];
+
+for (int i = 1; i < 3; i++) {
+    low = low.min(corners[i]);
+}
+
+assert(low.x == 3 && low.y == 2);    // the corner of the box around them, not one of the three
+```
+
+[lib/std/math.cove:818](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L818)
 
 ### <a id="Vector.max"></a>`Vector::max`
 
@@ -251,7 +361,22 @@ Returns:
 Cost:  
 One vector maximum.
 
-[lib/std/math.cove:730](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L730)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math as cmath { NAN };
+import std::math { Vec3f };
+
+Vec3f readings = { 21.5f, NAN, -4 };    // the second sensor failed
+Vec3f lowest = { 0, 0, 0 };
+Vec3f usable = readings.max(lowest);
+
+assert(usable.x == 21.5f && usable.z == 0);
+assert(usable.y == 0);    // a NaN gives way to the other lane
+```
+
+[lib/std/math.cove:846](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L846)
 
 ### <a id="Vector.clamp"></a>`Vector::clamp`
 
@@ -273,7 +398,19 @@ Returns:
 Cost:  
 A vector maximum and a vector minimum.
 
-[lib/std/math.cove:745](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L745)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3f };
+
+Vec3f lit = { 1.5f, 0.25f, -0.5f };    // a colour after the lights are added up
+Vec3f shown = lit.clamp((Vec3f){}, (Vec3f){ 1, 1, 1 });
+
+assert(shown.x == 1 && shown.y == 0.25f && shown.z == 0);
+```
+
+[lib/std/math.cove:872](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L872)
 
 ### <a id="Vector.abs"></a>`Vector::abs`
 
@@ -290,7 +427,21 @@ Returns:
 Cost:  
 One bitwise AND.
 
-[lib/std/math.cove:756](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L756)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3f };
+
+Vec3f half_size = { 2, 1, 3 };    // of a box around the origin
+Vec3f point = { -1.5f, 0.5f, -4 };
+Vec3f past = point.abs() - half_size;    // one test per axis serves both sides of the box
+
+assert(past.x < 0 && past.y < 0);
+assert(past.z == 1);    // 1 unit outside along z
+```
+
+[lib/std/math.cove:896](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L896)
 
 ### <a id="Vector.sqrt"></a>`Vector::sqrt`
 
@@ -307,7 +458,20 @@ Returns:
 Cost:  
 One vector square root, with no `errno` path.
 
-[lib/std/math.cove:767](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L767)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec4d };
+
+Vec4d variances = { 4, 9, 0.25, 0 };
+Vec4d deviations = variances.sqrt();
+
+assert(deviations.x == 2 && deviations.y == 3);
+assert(deviations.z == 0.5 && deviations.w == 0);
+```
+
+[lib/std/math.cove:919](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L919)
 
 ### <a id="Vector.floor"></a>`Vector::floor`
 
@@ -324,7 +488,21 @@ Returns:
 Cost:  
 One vector rounding with SSE4.1 or Neon, a few operations without.
 
-[lib/std/math.cove:778](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L778)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec2f };
+
+Vec2f position = { 2.75f, -0.25f };    // in tiles
+Vec2f tile = position.floor();
+Vec2f inside = position - tile;    // from 0 up to 1 on either side of the origin
+
+assert(tile.x == 2 && tile.y == -1);
+assert(inside.x == 0.75f && inside.y == 0.75f);
+```
+
+[lib/std/math.cove:943](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L943)
 
 ### <a id="Vector.ceil"></a>`Vector::ceil`
 
@@ -341,7 +519,20 @@ Returns:
 Cost:  
 One vector rounding with SSE4.1 or Neon, a few operations without.
 
-[lib/std/math.cove:789](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L789)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec2f };
+
+Vec2f image = { 800, 512 };               // pixels
+Vec2f tiles = (image / 256.0f).ceil();    // tiles of 256 pixels that cover it
+
+assert(tiles.x == 4);    // 3 and a part
+assert(tiles.y == 2);    // 2 and no rest
+```
+
+[lib/std/math.cove:966](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L966)
 
 ### <a id="Vector.round"></a>`Vector::round`
 
@@ -358,7 +549,20 @@ Returns:
 Cost:  
 A few vector operations.
 
-[lib/std/math.cove:800](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L800)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3f };
+
+Vec3f dragged = { 2.4f, 2.5f, -2.5f };
+Vec3f snapped = dragged.round();    // to the grid
+
+assert(snapped.x == 2);
+assert(snapped.y == 3 && snapped.z == -3);    // halves go away from zero
+```
+
+[lib/std/math.cove:989](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L989)
 
 ### <a id="Vector.sin"></a>`Vector::sin`
 
@@ -388,7 +592,20 @@ a reduction by π/2 in three parts and fdlibm's degree-13 polynomial for up to f
 degree-14 one: at most [`sincos`](#Vector.sincos)'s 2.9 ns a lane in SSE2 at `-O2` on x86-64, 1.8 ns on a processor with AVX2 and
 FMA, 1.5 ns with AVX2 in the flags; past 2^20, what the C library's `sin` and [`cos`](#Vector.cos) cost for each lane.
 
-[lib/std/math.cove:824](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L824)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math as cmath { M_PI };
+import std::math { Vec4f };
+
+Vec4f phase = { 0, M_PI / 6, M_PI / 2, -M_PI / 2 };    // of four buoys on a wave
+Vec4f height = phase.sin();
+
+assert(height.distance((Vec4f){ 0, 0.5f, 1, -1 }) < 1e-6f);
+```
+
+[lib/std/math.cove:1025](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1025)
 
 ### <a id="Vector.cos"></a>`Vector::cos`
 
@@ -405,7 +622,20 @@ Returns:
 Cost:  
 As [`sin`](#Vector.sin)'s.
 
-[lib/std/math.cove:835](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L835)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math as cmath { M_PI };
+import std::math { Vec3d };
+
+Vec3d latitude = { 0, M_PI / 3, M_PI / 2 };    // the equator, 60 degrees north and the pole
+Vec3d parallel = latitude.cos();               // the circle of each latitude, as a part of the equator's
+
+assert(parallel.distance((Vec3d){ 1, 0.5, 0 }) < 1e-9);
+```
+
+[lib/std/math.cove:1048](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1048)
 
 ### <a id="Vector.sincos"></a>`Vector::sincos`
 
@@ -423,7 +653,22 @@ Returns:
 Cost:  
 As [`sin`](#Vector.sin)'s.
 
-[lib/std/math.cove:847](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L847)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math as cmath { M_PI };
+import std::math { Vec2f };
+
+Vec2f angle = { M_PI / 6 };    // one angle takes the first lane of a Vec2f
+Vec2f sine, Vec2f cosine = angle.sincos();
+Vec2f tip = { 2 * cosine.x, 2 * sine.x };    // of a clock hand of length 2, from three o'clock
+
+assert(tip.y > 1 - 1e-5f && tip.y < 1 + 1e-5f);
+assert(tip.length() > 2 - 1e-5f && tip.length() < 2 + 1e-5f);
+```
+
+[lib/std/math.cove:1074](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1074)
 
 ### <a id="Vector.sin_fast"></a>`Vector::sin_fast`
 
@@ -452,7 +697,23 @@ alone. In `double`, a reduction by π/2 and a degree-7 polynomial, with the cosi
 [`sincos_fast`](#Vector.sincos_fast)'s 1.4 ns a lane in SSE2 at `-O2` on x86-64, 0.87 ns on a processor with AVX2 and FMA, 0.55 ns with
 AVX2 in the flags.
 
-[lib/std/math.cove:870](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L870)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec4f };
+
+Vec4f sway = {};    // of four blades of grass
+
+for (int frame = 0; frame < 3; frame++) {
+    Vec4f phase = (Vec4f){ 0, 0.4f, 0.8f, 1.2f } + 0.1f * frame;
+
+    sway = phase.sin_fast();
+    assert(sway.distance(phase.sin()) < 1e-6f);    // sin's error and its own
+}
+```
+
+[lib/std/math.cove:1112](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1112)
 
 ### <a id="Vector.cos_fast"></a>`Vector::cos_fast`
 
@@ -469,7 +730,20 @@ Returns:
 Cost:  
 As [`sin_fast`](#Vector.sin_fast)'s.
 
-[lib/std/math.cove:881](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L881)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec4d };
+
+Vec4d angles = { 0.5, 1, 1.5, 2 };
+Vec4d estimate = angles.cos_fast();
+Vec4d error = (estimate - angles.cos()).abs();
+
+assert(error.x < 1e-7 && error.y < 1e-7 && error.z < 1e-7 && error.w < 1e-7);    // a float's accuracy, in double
+```
+
+[lib/std/math.cove:1135](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1135)
 
 ### <a id="Vector.sincos_fast"></a>`Vector::sincos_fast`
 
@@ -487,11 +761,26 @@ Returns:
 Cost:  
 As [`sin_fast`](#Vector.sin_fast)'s.
 
-[lib/std/math.cove:893](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L893)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math as cmath { M_PI };
+import std::math { Vec4f };
+
+Vec4f turns = { 0, 0.25f, 0.5f, 0.75f };    // where four sparks fly
+Vec4f y, Vec4f x = (turns * (float)(2 * M_PI)).sincos_fast();
+Vec4f radius = (x * x + y * y).sqrt();
+
+assert(radius.distance((Vec4f){ 1, 1, 1, 1 }) < 1e-5f);    // each on the circle around the fire
+assert(y.y > 0.999f && x.z < -0.999f);
+```
+
+[lib/std/math.cove:1161](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1161)
 
 ## <a id="impl-T-ops.Float-Vector-T-for-T-2"></a>`impl<T: ops::Float> Vector<T> for T<2>`
 
-[lib/std/math.cove:896](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L896)
+[lib/std/math.cove:1164](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1164)
 
 ### <a id="T-2-.Vector.dot"></a>`T<2>::Vector::dot`
 
@@ -514,7 +803,20 @@ Returns:
 Cost:  
 A multiply of each lane and one add less than the lanes.
 
-[lib/std/math.cove:897](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L897)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3f };
+
+Vec3f forward = { 0, 0, -1 };    // where a guard looks
+Vec3f to_player = { 3, 0, -4 };
+float ahead = forward.dot(to_player);
+
+assert(ahead == 4);    // 4 units in front of the guard; behind would be below 0
+```
+
+[lib/std/math.cove:1165](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1165)
 
 ### <a id="T-2-.Vector.length"></a>`T<2>::Vector::length`
 
@@ -533,7 +835,19 @@ Returns:
 Cost:  
 A dot product and a square root.
 
-[lib/std/math.cove:903](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L903)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec2f };
+
+Vec2f velocity = { 3, 4 };    // metres a second, east and north
+float speed = velocity.length();
+
+assert(speed == 5);
+```
+
+[lib/std/math.cove:1171](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1171)
 
 ### <a id="T-2-.Vector.length_squared"></a>`T<2>::Vector::length_squared`
 
@@ -552,7 +866,21 @@ Returns:
 Cost:  
 A dot product.
 
-[lib/std/math.cove:907](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L907)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3f };
+
+Vec3f player = { 1, 0, 2 };
+Vec3f coin = { 2, 0, 4 };
+float reach = 2.5f;
+bool picked_up = (coin - player).length_squared() < reach * reach;    // no square root to compare two lengths
+
+assert(picked_up);
+```
+
+[lib/std/math.cove:1175](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1175)
 
 ### <a id="T-2-.Vector.distance"></a>`T<2>::Vector::distance`
 
@@ -575,7 +903,20 @@ Returns:
 Cost:  
 A subtraction of each lane, a dot product and a square root.
 
-[lib/std/math.cove:911](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L911)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec2d };
+
+Vec2d harbour = { 1, 2 };    // kilometres on a map
+Vec2d island = { 7, 10 };
+double trip = harbour.distance(island);
+
+assert(trip == 10);
+```
+
+[lib/std/math.cove:1179](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1179)
 
 ### <a id="T-2-.Vector.normalize"></a>`T<2>::Vector::normalize`
 
@@ -596,7 +937,23 @@ Returns:
 Cost:  
 A dot product, a square root and a division of each lane.
 
-[lib/std/math.cove:915](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L915)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec2f };
+
+Vec2f stick = { 30, 40 };    // how far a stick is pushed, right and up
+Vec2f step = {};
+
+if (stick.length_squared() > 0) {       // a stick at rest has no direction, and would give NaN lanes
+    step = stick.normalize() * 2.0f;    // 2 units that way, however far it is pushed
+}
+
+assert(step.distance((Vec2f){ 1.2f, 1.6f }) < 1e-5f);
+```
+
+[lib/std/math.cove:1183](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1183)
 
 ### <a id="T-2-.Vector.normalize_fast"></a>`T<2>::Vector::normalize_fast`
 
@@ -629,7 +986,20 @@ A dot product, a reciprocal square root estimate, its refinement and a multiply 
 Newton–Raphson step on x86-64 or two on AArch64; in `double`, eight multiplies and five adds on x86-64 or three
 Newton–Raphson steps on AArch64, on `double` lanes, twice the registers of the `float` form without AVX.
 
-[lib/std/math.cove:919](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L919)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3f };
+
+Vec3f normal = { 0, 0.3f, 0.4f };    // interpolated across a triangle, so no longer of length 1
+Vec3f light = { 0, 0, 1 };
+float brightness = normal.normalize_fast().dot(light);
+
+assert(brightness > 0.8f - 1e-6f && brightness < 0.8f + 1e-6f);    // 9 ulp here are 5.4e-7
+```
+
+[lib/std/math.cove:1187](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1187)
 
 ### <a id="T-2-.Vector.lerp"></a>`T<2>::Vector::lerp`
 
@@ -653,7 +1023,20 @@ Returns:
 Cost:  
 A subtraction, two multiplies and an add of each lane.
 
-[lib/std/math.cove:925](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L925)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3f };
+
+Vec3f red = { 1, 0, 0 };
+Vec3f yellow = { 1, 1, 0 };
+Vec3f orange = red.lerp(yellow, 0.5f);
+
+assert(orange.x == 1 && orange.y == 0.5f && orange.z == 0);
+```
+
+[lib/std/math.cove:1193](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1193)
 
 ### <a id="T-2-.Vector.min"></a>`T<2>::Vector::min`
 
@@ -676,7 +1059,23 @@ Returns:
 Cost:  
 One vector minimum.
 
-[lib/std/math.cove:929](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L929)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec2f };
+
+Vec2f corners[] = { { 3, 8 }, { 5, 2 }, { 9, 4 } };
+Vec2f low = corners[0];
+
+for (int i = 1; i < 3; i++) {
+    low = low.min(corners[i]);
+}
+
+assert(low.x == 3 && low.y == 2);    // the corner of the box around them, not one of the three
+```
+
+[lib/std/math.cove:1197](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1197)
 
 ### <a id="T-2-.Vector.max"></a>`T<2>::Vector::max`
 
@@ -699,7 +1098,22 @@ Returns:
 Cost:  
 One vector maximum.
 
-[lib/std/math.cove:933](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L933)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math as cmath { NAN };
+import std::math { Vec3f };
+
+Vec3f readings = { 21.5f, NAN, -4 };    // the second sensor failed
+Vec3f lowest = { 0, 0, 0 };
+Vec3f usable = readings.max(lowest);
+
+assert(usable.x == 21.5f && usable.z == 0);
+assert(usable.y == 0);    // a NaN gives way to the other lane
+```
+
+[lib/std/math.cove:1201](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1201)
 
 ### <a id="T-2-.Vector.clamp"></a>`T<2>::Vector::clamp`
 
@@ -723,7 +1137,19 @@ Returns:
 Cost:  
 A vector maximum and a vector minimum.
 
-[lib/std/math.cove:937](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L937)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3f };
+
+Vec3f lit = { 1.5f, 0.25f, -0.5f };    // a colour after the lights are added up
+Vec3f shown = lit.clamp((Vec3f){}, (Vec3f){ 1, 1, 1 });
+
+assert(shown.x == 1 && shown.y == 0.25f && shown.z == 0);
+```
+
+[lib/std/math.cove:1205](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1205)
 
 ### <a id="T-2-.Vector.abs"></a>`T<2>::Vector::abs`
 
@@ -742,7 +1168,21 @@ Returns:
 Cost:  
 One bitwise AND.
 
-[lib/std/math.cove:941](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L941)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3f };
+
+Vec3f half_size = { 2, 1, 3 };    // of a box around the origin
+Vec3f point = { -1.5f, 0.5f, -4 };
+Vec3f past = point.abs() - half_size;    // one test per axis serves both sides of the box
+
+assert(past.x < 0 && past.y < 0);
+assert(past.z == 1);    // 1 unit outside along z
+```
+
+[lib/std/math.cove:1209](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1209)
 
 ### <a id="T-2-.Vector.sqrt"></a>`T<2>::Vector::sqrt`
 
@@ -761,7 +1201,20 @@ Returns:
 Cost:  
 One vector square root, with no `errno` path.
 
-[lib/std/math.cove:945](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L945)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec4d };
+
+Vec4d variances = { 4, 9, 0.25, 0 };
+Vec4d deviations = variances.sqrt();
+
+assert(deviations.x == 2 && deviations.y == 3);
+assert(deviations.z == 0.5 && deviations.w == 0);
+```
+
+[lib/std/math.cove:1213](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1213)
 
 ### <a id="T-2-.Vector.floor"></a>`T<2>::Vector::floor`
 
@@ -780,7 +1233,21 @@ Returns:
 Cost:  
 One vector rounding with SSE4.1 or Neon, a few operations without.
 
-[lib/std/math.cove:949](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L949)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec2f };
+
+Vec2f position = { 2.75f, -0.25f };    // in tiles
+Vec2f tile = position.floor();
+Vec2f inside = position - tile;    // from 0 up to 1 on either side of the origin
+
+assert(tile.x == 2 && tile.y == -1);
+assert(inside.x == 0.75f && inside.y == 0.75f);
+```
+
+[lib/std/math.cove:1217](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1217)
 
 ### <a id="T-2-.Vector.ceil"></a>`T<2>::Vector::ceil`
 
@@ -799,7 +1266,20 @@ Returns:
 Cost:  
 One vector rounding with SSE4.1 or Neon, a few operations without.
 
-[lib/std/math.cove:953](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L953)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec2f };
+
+Vec2f image = { 800, 512 };               // pixels
+Vec2f tiles = (image / 256.0f).ceil();    // tiles of 256 pixels that cover it
+
+assert(tiles.x == 4);    // 3 and a part
+assert(tiles.y == 2);    // 2 and no rest
+```
+
+[lib/std/math.cove:1221](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1221)
 
 ### <a id="T-2-.Vector.round"></a>`T<2>::Vector::round`
 
@@ -818,7 +1298,20 @@ Returns:
 Cost:  
 A few vector operations.
 
-[lib/std/math.cove:957](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L957)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3f };
+
+Vec3f dragged = { 2.4f, 2.5f, -2.5f };
+Vec3f snapped = dragged.round();    // to the grid
+
+assert(snapped.x == 2);
+assert(snapped.y == 3 && snapped.z == -3);    // halves go away from zero
+```
+
+[lib/std/math.cove:1225](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1225)
 
 ### <a id="T-2-.Vector.sin"></a>`T<2>::Vector::sin`
 
@@ -850,7 +1343,20 @@ a reduction by π/2 in three parts and fdlibm's degree-13 polynomial for up to f
 degree-14 one: at most `sincos`'s 2.9 ns a lane in SSE2 at `-O2` on x86-64, 1.8 ns on a processor with AVX2 and
 FMA, 1.5 ns with AVX2 in the flags; past 2^20, what the C library's `sin` and `cos` cost for each lane.
 
-[lib/std/math.cove:961](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L961)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math as cmath { M_PI };
+import std::math { Vec4f };
+
+Vec4f phase = { 0, M_PI / 6, M_PI / 2, -M_PI / 2 };    // of four buoys on a wave
+Vec4f height = phase.sin();
+
+assert(height.distance((Vec4f){ 0, 0.5f, 1, -1 }) < 1e-6f);
+```
+
+[lib/std/math.cove:1229](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1229)
 
 ### <a id="T-2-.Vector.cos"></a>`T<2>::Vector::cos`
 
@@ -869,7 +1375,20 @@ Returns:
 Cost:  
 As `sin`'s.
 
-[lib/std/math.cove:967](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L967)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math as cmath { M_PI };
+import std::math { Vec3d };
+
+Vec3d latitude = { 0, M_PI / 3, M_PI / 2 };    // the equator, 60 degrees north and the pole
+Vec3d parallel = latitude.cos();               // the circle of each latitude, as a part of the equator's
+
+assert(parallel.distance((Vec3d){ 1, 0.5, 0 }) < 1e-9);
+```
+
+[lib/std/math.cove:1235](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1235)
 
 ### <a id="T-2-.Vector.sincos"></a>`T<2>::Vector::sincos`
 
@@ -889,7 +1408,22 @@ Returns:
 Cost:  
 As `sin`'s.
 
-[lib/std/math.cove:973](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L973)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math as cmath { M_PI };
+import std::math { Vec2f };
+
+Vec2f angle = { M_PI / 6 };    // one angle takes the first lane of a Vec2f
+Vec2f sine, Vec2f cosine = angle.sincos();
+Vec2f tip = { 2 * cosine.x, 2 * sine.x };    // of a clock hand of length 2, from three o'clock
+
+assert(tip.y > 1 - 1e-5f && tip.y < 1 + 1e-5f);
+assert(tip.length() > 2 - 1e-5f && tip.length() < 2 + 1e-5f);
+```
+
+[lib/std/math.cove:1241](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1241)
 
 ### <a id="T-2-.Vector.sin_fast"></a>`T<2>::Vector::sin_fast`
 
@@ -920,7 +1454,23 @@ alone. In `double`, a reduction by π/2 and a degree-7 polynomial, with the cosi
 `sincos_fast`'s 1.4 ns a lane in SSE2 at `-O2` on x86-64, 0.87 ns on a processor with AVX2 and FMA, 0.55 ns with
 AVX2 in the flags.
 
-[lib/std/math.cove:980](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L980)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec4f };
+
+Vec4f sway = {};    // of four blades of grass
+
+for (int frame = 0; frame < 3; frame++) {
+    Vec4f phase = (Vec4f){ 0, 0.4f, 0.8f, 1.2f } + 0.1f * frame;
+
+    sway = phase.sin_fast();
+    assert(sway.distance(phase.sin()) < 1e-6f);    // sin's error and its own
+}
+```
+
+[lib/std/math.cove:1248](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1248)
 
 ### <a id="T-2-.Vector.cos_fast"></a>`T<2>::Vector::cos_fast`
 
@@ -939,7 +1489,20 @@ Returns:
 Cost:  
 As `sin_fast`'s.
 
-[lib/std/math.cove:986](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L986)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec4d };
+
+Vec4d angles = { 0.5, 1, 1.5, 2 };
+Vec4d estimate = angles.cos_fast();
+Vec4d error = (estimate - angles.cos()).abs();
+
+assert(error.x < 1e-7 && error.y < 1e-7 && error.z < 1e-7 && error.w < 1e-7);    // a float's accuracy, in double
+```
+
+[lib/std/math.cove:1254](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1254)
 
 ### <a id="T-2-.Vector.sincos_fast"></a>`T<2>::Vector::sincos_fast`
 
@@ -959,11 +1522,26 @@ Returns:
 Cost:  
 As `sin_fast`'s.
 
-[lib/std/math.cove:992](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L992)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math as cmath { M_PI };
+import std::math { Vec4f };
+
+Vec4f turns = { 0, 0.25f, 0.5f, 0.75f };    // where four sparks fly
+Vec4f y, Vec4f x = (turns * (float)(2 * M_PI)).sincos_fast();
+Vec4f radius = (x * x + y * y).sqrt();
+
+assert(radius.distance((Vec4f){ 1, 1, 1, 1 }) < 1e-5f);    // each on the circle around the fire
+assert(y.y > 0.999f && x.z < -0.999f);
+```
+
+[lib/std/math.cove:1260](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1260)
 
 ## <a id="impl-Vector-float-for-Vec2f"></a>`impl Vector<float> for Vec2f`
 
-[lib/std/math.cove:1001](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1001)
+[lib/std/math.cove:1269](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1269)
 
 ### <a id="Vec2f.Vector.normalize_fast"></a>`Vec2f::Vector::normalize_fast`
 
@@ -996,7 +1574,20 @@ A dot product, a reciprocal square root estimate, its refinement and a multiply 
 Newton–Raphson step on x86-64 or two on AArch64; in `double`, eight multiplies and five adds on x86-64 or three
 Newton–Raphson steps on AArch64, on `double` lanes, twice the registers of the `float` form without AVX.
 
-[lib/std/math.cove:1002](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1002)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3f };
+
+Vec3f normal = { 0, 0.3f, 0.4f };    // interpolated across a triangle, so no longer of length 1
+Vec3f light = { 0, 0, 1 };
+float brightness = normal.normalize_fast().dot(light);
+
+assert(brightness > 0.8f - 1e-6f && brightness < 0.8f + 1e-6f);    // 9 ulp here are 5.4e-7
+```
+
+[lib/std/math.cove:1270](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1270)
 
 ### <a id="Vec2f.Vector.sincos"></a>`Vec2f::Vector::sincos`
 
@@ -1016,7 +1607,22 @@ Returns:
 Cost:  
 As `sin`'s.
 
-[lib/std/math.cove:1006](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1006)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math as cmath { M_PI };
+import std::math { Vec2f };
+
+Vec2f angle = { M_PI / 6 };    // one angle takes the first lane of a Vec2f
+Vec2f sine, Vec2f cosine = angle.sincos();
+Vec2f tip = { 2 * cosine.x, 2 * sine.x };    // of a clock hand of length 2, from three o'clock
+
+assert(tip.y > 1 - 1e-5f && tip.y < 1 + 1e-5f);
+assert(tip.length() > 2 - 1e-5f && tip.length() < 2 + 1e-5f);
+```
+
+[lib/std/math.cove:1274](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1274)
 
 ### <a id="Vec2f.Vector.sincos_fast"></a>`Vec2f::Vector::sincos_fast`
 
@@ -1036,11 +1642,26 @@ Returns:
 Cost:  
 As `sin_fast`'s.
 
-[lib/std/math.cove:1010](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1010)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math as cmath { M_PI };
+import std::math { Vec4f };
+
+Vec4f turns = { 0, 0.25f, 0.5f, 0.75f };    // where four sparks fly
+Vec4f y, Vec4f x = (turns * (float)(2 * M_PI)).sincos_fast();
+Vec4f radius = (x * x + y * y).sqrt();
+
+assert(radius.distance((Vec4f){ 1, 1, 1, 1 }) < 1e-5f);    // each on the circle around the fire
+assert(y.y > 0.999f && x.z < -0.999f);
+```
+
+[lib/std/math.cove:1278](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1278)
 
 ## <a id="impl-Vector-double-for-Vec2d"></a>`impl Vector<double> for Vec2d`
 
-[lib/std/math.cove:1016](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1016)
+[lib/std/math.cove:1284](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1284)
 
 ### <a id="Vec2d.Vector.normalize_fast"></a>`Vec2d::Vector::normalize_fast`
 
@@ -1073,11 +1694,24 @@ A dot product, a reciprocal square root estimate, its refinement and a multiply 
 Newton–Raphson step on x86-64 or two on AArch64; in `double`, eight multiplies and five adds on x86-64 or three
 Newton–Raphson steps on AArch64, on `double` lanes, twice the registers of the `float` form without AVX.
 
-[lib/std/math.cove:1017](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1017)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3f };
+
+Vec3f normal = { 0, 0.3f, 0.4f };    // interpolated across a triangle, so no longer of length 1
+Vec3f light = { 0, 0, 1 };
+float brightness = normal.normalize_fast().dot(light);
+
+assert(brightness > 0.8f - 1e-6f && brightness < 0.8f + 1e-6f);    // 9 ulp here are 5.4e-7
+```
+
+[lib/std/math.cove:1285](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1285)
 
 ## <a id="impl-T-ops.Float-Vector-T-for-T-3"></a>`impl<T: ops::Float> Vector<T> for T<3>`
 
-[lib/std/math.cove:1022](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1022)
+[lib/std/math.cove:1290](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1290)
 
 ### <a id="T-3-.Vector.dot"></a>`T<3>::Vector::dot`
 
@@ -1100,7 +1734,20 @@ Returns:
 Cost:  
 A multiply of each lane and one add less than the lanes.
 
-[lib/std/math.cove:1023](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1023)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3f };
+
+Vec3f forward = { 0, 0, -1 };    // where a guard looks
+Vec3f to_player = { 3, 0, -4 };
+float ahead = forward.dot(to_player);
+
+assert(ahead == 4);    // 4 units in front of the guard; behind would be below 0
+```
+
+[lib/std/math.cove:1291](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1291)
 
 ### <a id="T-3-.Vector.length"></a>`T<3>::Vector::length`
 
@@ -1119,7 +1766,19 @@ Returns:
 Cost:  
 A dot product and a square root.
 
-[lib/std/math.cove:1029](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1029)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec2f };
+
+Vec2f velocity = { 3, 4 };    // metres a second, east and north
+float speed = velocity.length();
+
+assert(speed == 5);
+```
+
+[lib/std/math.cove:1297](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1297)
 
 ### <a id="T-3-.Vector.length_squared"></a>`T<3>::Vector::length_squared`
 
@@ -1138,7 +1797,21 @@ Returns:
 Cost:  
 A dot product.
 
-[lib/std/math.cove:1033](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1033)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3f };
+
+Vec3f player = { 1, 0, 2 };
+Vec3f coin = { 2, 0, 4 };
+float reach = 2.5f;
+bool picked_up = (coin - player).length_squared() < reach * reach;    // no square root to compare two lengths
+
+assert(picked_up);
+```
+
+[lib/std/math.cove:1301](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1301)
 
 ### <a id="T-3-.Vector.distance"></a>`T<3>::Vector::distance`
 
@@ -1161,7 +1834,20 @@ Returns:
 Cost:  
 A subtraction of each lane, a dot product and a square root.
 
-[lib/std/math.cove:1037](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1037)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec2d };
+
+Vec2d harbour = { 1, 2 };    // kilometres on a map
+Vec2d island = { 7, 10 };
+double trip = harbour.distance(island);
+
+assert(trip == 10);
+```
+
+[lib/std/math.cove:1305](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1305)
 
 ### <a id="T-3-.Vector.normalize"></a>`T<3>::Vector::normalize`
 
@@ -1182,7 +1868,23 @@ Returns:
 Cost:  
 A dot product, a square root and a division of each lane.
 
-[lib/std/math.cove:1041](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1041)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec2f };
+
+Vec2f stick = { 30, 40 };    // how far a stick is pushed, right and up
+Vec2f step = {};
+
+if (stick.length_squared() > 0) {       // a stick at rest has no direction, and would give NaN lanes
+    step = stick.normalize() * 2.0f;    // 2 units that way, however far it is pushed
+}
+
+assert(step.distance((Vec2f){ 1.2f, 1.6f }) < 1e-5f);
+```
+
+[lib/std/math.cove:1309](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1309)
 
 ### <a id="T-3-.Vector.normalize_fast"></a>`T<3>::Vector::normalize_fast`
 
@@ -1215,7 +1917,20 @@ A dot product, a reciprocal square root estimate, its refinement and a multiply 
 Newton–Raphson step on x86-64 or two on AArch64; in `double`, eight multiplies and five adds on x86-64 or three
 Newton–Raphson steps on AArch64, on `double` lanes, twice the registers of the `float` form without AVX.
 
-[lib/std/math.cove:1045](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1045)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3f };
+
+Vec3f normal = { 0, 0.3f, 0.4f };    // interpolated across a triangle, so no longer of length 1
+Vec3f light = { 0, 0, 1 };
+float brightness = normal.normalize_fast().dot(light);
+
+assert(brightness > 0.8f - 1e-6f && brightness < 0.8f + 1e-6f);    // 9 ulp here are 5.4e-7
+```
+
+[lib/std/math.cove:1313](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1313)
 
 ### <a id="T-3-.Vector.lerp"></a>`T<3>::Vector::lerp`
 
@@ -1239,7 +1954,20 @@ Returns:
 Cost:  
 A subtraction, two multiplies and an add of each lane.
 
-[lib/std/math.cove:1051](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1051)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3f };
+
+Vec3f red = { 1, 0, 0 };
+Vec3f yellow = { 1, 1, 0 };
+Vec3f orange = red.lerp(yellow, 0.5f);
+
+assert(orange.x == 1 && orange.y == 0.5f && orange.z == 0);
+```
+
+[lib/std/math.cove:1319](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1319)
 
 ### <a id="T-3-.Vector.min"></a>`T<3>::Vector::min`
 
@@ -1262,7 +1990,23 @@ Returns:
 Cost:  
 One vector minimum.
 
-[lib/std/math.cove:1055](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1055)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec2f };
+
+Vec2f corners[] = { { 3, 8 }, { 5, 2 }, { 9, 4 } };
+Vec2f low = corners[0];
+
+for (int i = 1; i < 3; i++) {
+    low = low.min(corners[i]);
+}
+
+assert(low.x == 3 && low.y == 2);    // the corner of the box around them, not one of the three
+```
+
+[lib/std/math.cove:1323](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1323)
 
 ### <a id="T-3-.Vector.max"></a>`T<3>::Vector::max`
 
@@ -1285,7 +2029,22 @@ Returns:
 Cost:  
 One vector maximum.
 
-[lib/std/math.cove:1059](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1059)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math as cmath { NAN };
+import std::math { Vec3f };
+
+Vec3f readings = { 21.5f, NAN, -4 };    // the second sensor failed
+Vec3f lowest = { 0, 0, 0 };
+Vec3f usable = readings.max(lowest);
+
+assert(usable.x == 21.5f && usable.z == 0);
+assert(usable.y == 0);    // a NaN gives way to the other lane
+```
+
+[lib/std/math.cove:1327](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1327)
 
 ### <a id="T-3-.Vector.clamp"></a>`T<3>::Vector::clamp`
 
@@ -1309,7 +2068,19 @@ Returns:
 Cost:  
 A vector maximum and a vector minimum.
 
-[lib/std/math.cove:1063](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1063)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3f };
+
+Vec3f lit = { 1.5f, 0.25f, -0.5f };    // a colour after the lights are added up
+Vec3f shown = lit.clamp((Vec3f){}, (Vec3f){ 1, 1, 1 });
+
+assert(shown.x == 1 && shown.y == 0.25f && shown.z == 0);
+```
+
+[lib/std/math.cove:1331](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1331)
 
 ### <a id="T-3-.Vector.abs"></a>`T<3>::Vector::abs`
 
@@ -1328,7 +2099,21 @@ Returns:
 Cost:  
 One bitwise AND.
 
-[lib/std/math.cove:1067](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1067)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3f };
+
+Vec3f half_size = { 2, 1, 3 };    // of a box around the origin
+Vec3f point = { -1.5f, 0.5f, -4 };
+Vec3f past = point.abs() - half_size;    // one test per axis serves both sides of the box
+
+assert(past.x < 0 && past.y < 0);
+assert(past.z == 1);    // 1 unit outside along z
+```
+
+[lib/std/math.cove:1335](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1335)
 
 ### <a id="T-3-.Vector.sqrt"></a>`T<3>::Vector::sqrt`
 
@@ -1347,7 +2132,20 @@ Returns:
 Cost:  
 One vector square root, with no `errno` path.
 
-[lib/std/math.cove:1071](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1071)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec4d };
+
+Vec4d variances = { 4, 9, 0.25, 0 };
+Vec4d deviations = variances.sqrt();
+
+assert(deviations.x == 2 && deviations.y == 3);
+assert(deviations.z == 0.5 && deviations.w == 0);
+```
+
+[lib/std/math.cove:1339](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1339)
 
 ### <a id="T-3-.Vector.floor"></a>`T<3>::Vector::floor`
 
@@ -1366,7 +2164,21 @@ Returns:
 Cost:  
 One vector rounding with SSE4.1 or Neon, a few operations without.
 
-[lib/std/math.cove:1075](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1075)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec2f };
+
+Vec2f position = { 2.75f, -0.25f };    // in tiles
+Vec2f tile = position.floor();
+Vec2f inside = position - tile;    // from 0 up to 1 on either side of the origin
+
+assert(tile.x == 2 && tile.y == -1);
+assert(inside.x == 0.75f && inside.y == 0.75f);
+```
+
+[lib/std/math.cove:1343](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1343)
 
 ### <a id="T-3-.Vector.ceil"></a>`T<3>::Vector::ceil`
 
@@ -1385,7 +2197,20 @@ Returns:
 Cost:  
 One vector rounding with SSE4.1 or Neon, a few operations without.
 
-[lib/std/math.cove:1079](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1079)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec2f };
+
+Vec2f image = { 800, 512 };               // pixels
+Vec2f tiles = (image / 256.0f).ceil();    // tiles of 256 pixels that cover it
+
+assert(tiles.x == 4);    // 3 and a part
+assert(tiles.y == 2);    // 2 and no rest
+```
+
+[lib/std/math.cove:1347](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1347)
 
 ### <a id="T-3-.Vector.round"></a>`T<3>::Vector::round`
 
@@ -1404,7 +2229,20 @@ Returns:
 Cost:  
 A few vector operations.
 
-[lib/std/math.cove:1083](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1083)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3f };
+
+Vec3f dragged = { 2.4f, 2.5f, -2.5f };
+Vec3f snapped = dragged.round();    // to the grid
+
+assert(snapped.x == 2);
+assert(snapped.y == 3 && snapped.z == -3);    // halves go away from zero
+```
+
+[lib/std/math.cove:1351](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1351)
 
 ### <a id="T-3-.Vector.sin"></a>`T<3>::Vector::sin`
 
@@ -1436,7 +2274,20 @@ a reduction by π/2 in three parts and fdlibm's degree-13 polynomial for up to f
 degree-14 one: at most `sincos`'s 2.9 ns a lane in SSE2 at `-O2` on x86-64, 1.8 ns on a processor with AVX2 and
 FMA, 1.5 ns with AVX2 in the flags; past 2^20, what the C library's `sin` and `cos` cost for each lane.
 
-[lib/std/math.cove:1090](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1090)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math as cmath { M_PI };
+import std::math { Vec4f };
+
+Vec4f phase = { 0, M_PI / 6, M_PI / 2, -M_PI / 2 };    // of four buoys on a wave
+Vec4f height = phase.sin();
+
+assert(height.distance((Vec4f){ 0, 0.5f, 1, -1 }) < 1e-6f);
+```
+
+[lib/std/math.cove:1358](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1358)
 
 ### <a id="T-3-.Vector.cos"></a>`T<3>::Vector::cos`
 
@@ -1455,7 +2306,20 @@ Returns:
 Cost:  
 As `sin`'s.
 
-[lib/std/math.cove:1096](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1096)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math as cmath { M_PI };
+import std::math { Vec3d };
+
+Vec3d latitude = { 0, M_PI / 3, M_PI / 2 };    // the equator, 60 degrees north and the pole
+Vec3d parallel = latitude.cos();               // the circle of each latitude, as a part of the equator's
+
+assert(parallel.distance((Vec3d){ 1, 0.5, 0 }) < 1e-9);
+```
+
+[lib/std/math.cove:1364](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1364)
 
 ### <a id="T-3-.Vector.sincos"></a>`T<3>::Vector::sincos`
 
@@ -1475,7 +2339,22 @@ Returns:
 Cost:  
 As `sin`'s.
 
-[lib/std/math.cove:1102](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1102)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math as cmath { M_PI };
+import std::math { Vec2f };
+
+Vec2f angle = { M_PI / 6 };    // one angle takes the first lane of a Vec2f
+Vec2f sine, Vec2f cosine = angle.sincos();
+Vec2f tip = { 2 * cosine.x, 2 * sine.x };    // of a clock hand of length 2, from three o'clock
+
+assert(tip.y > 1 - 1e-5f && tip.y < 1 + 1e-5f);
+assert(tip.length() > 2 - 1e-5f && tip.length() < 2 + 1e-5f);
+```
+
+[lib/std/math.cove:1370](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1370)
 
 ### <a id="T-3-.Vector.sin_fast"></a>`T<3>::Vector::sin_fast`
 
@@ -1506,7 +2385,23 @@ alone. In `double`, a reduction by π/2 and a degree-7 polynomial, with the cosi
 `sincos_fast`'s 1.4 ns a lane in SSE2 at `-O2` on x86-64, 0.87 ns on a processor with AVX2 and FMA, 0.55 ns with
 AVX2 in the flags.
 
-[lib/std/math.cove:1108](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1108)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec4f };
+
+Vec4f sway = {};    // of four blades of grass
+
+for (int frame = 0; frame < 3; frame++) {
+    Vec4f phase = (Vec4f){ 0, 0.4f, 0.8f, 1.2f } + 0.1f * frame;
+
+    sway = phase.sin_fast();
+    assert(sway.distance(phase.sin()) < 1e-6f);    // sin's error and its own
+}
+```
+
+[lib/std/math.cove:1376](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1376)
 
 ### <a id="T-3-.Vector.cos_fast"></a>`T<3>::Vector::cos_fast`
 
@@ -1525,7 +2420,20 @@ Returns:
 Cost:  
 As `sin_fast`'s.
 
-[lib/std/math.cove:1114](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1114)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec4d };
+
+Vec4d angles = { 0.5, 1, 1.5, 2 };
+Vec4d estimate = angles.cos_fast();
+Vec4d error = (estimate - angles.cos()).abs();
+
+assert(error.x < 1e-7 && error.y < 1e-7 && error.z < 1e-7 && error.w < 1e-7);    // a float's accuracy, in double
+```
+
+[lib/std/math.cove:1382](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1382)
 
 ### <a id="T-3-.Vector.sincos_fast"></a>`T<3>::Vector::sincos_fast`
 
@@ -1545,11 +2453,26 @@ Returns:
 Cost:  
 As `sin_fast`'s.
 
-[lib/std/math.cove:1120](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1120)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math as cmath { M_PI };
+import std::math { Vec4f };
+
+Vec4f turns = { 0, 0.25f, 0.5f, 0.75f };    // where four sparks fly
+Vec4f y, Vec4f x = (turns * (float)(2 * M_PI)).sincos_fast();
+Vec4f radius = (x * x + y * y).sqrt();
+
+assert(radius.distance((Vec4f){ 1, 1, 1, 1 }) < 1e-5f);    // each on the circle around the fire
+assert(y.y > 0.999f && x.z < -0.999f);
+```
+
+[lib/std/math.cove:1388](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1388)
 
 ## <a id="impl-Vector-float-for-Vec3f"></a>`impl Vector<float> for Vec3f`
 
-[lib/std/math.cove:1128](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1128)
+[lib/std/math.cove:1396](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1396)
 
 ### <a id="Vec3f.Vector.normalize_fast"></a>`Vec3f::Vector::normalize_fast`
 
@@ -1582,11 +2505,24 @@ A dot product, a reciprocal square root estimate, its refinement and a multiply 
 Newton–Raphson step on x86-64 or two on AArch64; in `double`, eight multiplies and five adds on x86-64 or three
 Newton–Raphson steps on AArch64, on `double` lanes, twice the registers of the `float` form without AVX.
 
-[lib/std/math.cove:1129](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1129)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3f };
+
+Vec3f normal = { 0, 0.3f, 0.4f };    // interpolated across a triangle, so no longer of length 1
+Vec3f light = { 0, 0, 1 };
+float brightness = normal.normalize_fast().dot(light);
+
+assert(brightness > 0.8f - 1e-6f && brightness < 0.8f + 1e-6f);    // 9 ulp here are 5.4e-7
+```
+
+[lib/std/math.cove:1397](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1397)
 
 ## <a id="impl-Vector-double-for-Vec3d"></a>`impl Vector<double> for Vec3d`
 
-[lib/std/math.cove:1138](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1138)
+[lib/std/math.cove:1406](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1406)
 
 ### <a id="Vec3d.Vector.normalize_fast"></a>`Vec3d::Vector::normalize_fast`
 
@@ -1619,7 +2555,20 @@ A dot product, a reciprocal square root estimate, its refinement and a multiply 
 Newton–Raphson step on x86-64 or two on AArch64; in `double`, eight multiplies and five adds on x86-64 or three
 Newton–Raphson steps on AArch64, on `double` lanes, twice the registers of the `float` form without AVX.
 
-[lib/std/math.cove:1139](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1139)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3f };
+
+Vec3f normal = { 0, 0.3f, 0.4f };    // interpolated across a triangle, so no longer of length 1
+Vec3f light = { 0, 0, 1 };
+float brightness = normal.normalize_fast().dot(light);
+
+assert(brightness > 0.8f - 1e-6f && brightness < 0.8f + 1e-6f);    // 9 ulp here are 5.4e-7
+```
+
+[lib/std/math.cove:1407](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1407)
 
 ### <a id="Vec3d.Vector.sincos"></a>`Vec3d::Vector::sincos`
 
@@ -1639,11 +2588,26 @@ Returns:
 Cost:  
 As `sin`'s.
 
-[lib/std/math.cove:1143](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1143)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math as cmath { M_PI };
+import std::math { Vec2f };
+
+Vec2f angle = { M_PI / 6 };    // one angle takes the first lane of a Vec2f
+Vec2f sine, Vec2f cosine = angle.sincos();
+Vec2f tip = { 2 * cosine.x, 2 * sine.x };    // of a clock hand of length 2, from three o'clock
+
+assert(tip.y > 1 - 1e-5f && tip.y < 1 + 1e-5f);
+assert(tip.length() > 2 - 1e-5f && tip.length() < 2 + 1e-5f);
+```
+
+[lib/std/math.cove:1411](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1411)
 
 ## <a id="impl-T-ops.Float-Vector-T-for-T-4"></a>`impl<T: ops::Float> Vector<T> for T<4>`
 
-[lib/std/math.cove:1150](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1150)
+[lib/std/math.cove:1418](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1418)
 
 ### <a id="T-4-.Vector.dot"></a>`T<4>::Vector::dot`
 
@@ -1666,7 +2630,20 @@ Returns:
 Cost:  
 A multiply of each lane and one add less than the lanes.
 
-[lib/std/math.cove:1151](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1151)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3f };
+
+Vec3f forward = { 0, 0, -1 };    // where a guard looks
+Vec3f to_player = { 3, 0, -4 };
+float ahead = forward.dot(to_player);
+
+assert(ahead == 4);    // 4 units in front of the guard; behind would be below 0
+```
+
+[lib/std/math.cove:1419](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1419)
 
 ### <a id="T-4-.Vector.length"></a>`T<4>::Vector::length`
 
@@ -1685,7 +2662,19 @@ Returns:
 Cost:  
 A dot product and a square root.
 
-[lib/std/math.cove:1157](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1157)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec2f };
+
+Vec2f velocity = { 3, 4 };    // metres a second, east and north
+float speed = velocity.length();
+
+assert(speed == 5);
+```
+
+[lib/std/math.cove:1425](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1425)
 
 ### <a id="T-4-.Vector.length_squared"></a>`T<4>::Vector::length_squared`
 
@@ -1704,7 +2693,21 @@ Returns:
 Cost:  
 A dot product.
 
-[lib/std/math.cove:1161](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1161)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3f };
+
+Vec3f player = { 1, 0, 2 };
+Vec3f coin = { 2, 0, 4 };
+float reach = 2.5f;
+bool picked_up = (coin - player).length_squared() < reach * reach;    // no square root to compare two lengths
+
+assert(picked_up);
+```
+
+[lib/std/math.cove:1429](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1429)
 
 ### <a id="T-4-.Vector.distance"></a>`T<4>::Vector::distance`
 
@@ -1727,7 +2730,20 @@ Returns:
 Cost:  
 A subtraction of each lane, a dot product and a square root.
 
-[lib/std/math.cove:1165](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1165)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec2d };
+
+Vec2d harbour = { 1, 2 };    // kilometres on a map
+Vec2d island = { 7, 10 };
+double trip = harbour.distance(island);
+
+assert(trip == 10);
+```
+
+[lib/std/math.cove:1433](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1433)
 
 ### <a id="T-4-.Vector.normalize"></a>`T<4>::Vector::normalize`
 
@@ -1748,7 +2764,23 @@ Returns:
 Cost:  
 A dot product, a square root and a division of each lane.
 
-[lib/std/math.cove:1169](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1169)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec2f };
+
+Vec2f stick = { 30, 40 };    // how far a stick is pushed, right and up
+Vec2f step = {};
+
+if (stick.length_squared() > 0) {       // a stick at rest has no direction, and would give NaN lanes
+    step = stick.normalize() * 2.0f;    // 2 units that way, however far it is pushed
+}
+
+assert(step.distance((Vec2f){ 1.2f, 1.6f }) < 1e-5f);
+```
+
+[lib/std/math.cove:1437](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1437)
 
 ### <a id="T-4-.Vector.normalize_fast"></a>`T<4>::Vector::normalize_fast`
 
@@ -1781,7 +2813,20 @@ A dot product, a reciprocal square root estimate, its refinement and a multiply 
 Newton–Raphson step on x86-64 or two on AArch64; in `double`, eight multiplies and five adds on x86-64 or three
 Newton–Raphson steps on AArch64, on `double` lanes, twice the registers of the `float` form without AVX.
 
-[lib/std/math.cove:1173](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1173)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3f };
+
+Vec3f normal = { 0, 0.3f, 0.4f };    // interpolated across a triangle, so no longer of length 1
+Vec3f light = { 0, 0, 1 };
+float brightness = normal.normalize_fast().dot(light);
+
+assert(brightness > 0.8f - 1e-6f && brightness < 0.8f + 1e-6f);    // 9 ulp here are 5.4e-7
+```
+
+[lib/std/math.cove:1441](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1441)
 
 ### <a id="T-4-.Vector.lerp"></a>`T<4>::Vector::lerp`
 
@@ -1805,7 +2850,20 @@ Returns:
 Cost:  
 A subtraction, two multiplies and an add of each lane.
 
-[lib/std/math.cove:1179](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1179)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3f };
+
+Vec3f red = { 1, 0, 0 };
+Vec3f yellow = { 1, 1, 0 };
+Vec3f orange = red.lerp(yellow, 0.5f);
+
+assert(orange.x == 1 && orange.y == 0.5f && orange.z == 0);
+```
+
+[lib/std/math.cove:1447](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1447)
 
 ### <a id="T-4-.Vector.min"></a>`T<4>::Vector::min`
 
@@ -1828,7 +2886,23 @@ Returns:
 Cost:  
 One vector minimum.
 
-[lib/std/math.cove:1183](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1183)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec2f };
+
+Vec2f corners[] = { { 3, 8 }, { 5, 2 }, { 9, 4 } };
+Vec2f low = corners[0];
+
+for (int i = 1; i < 3; i++) {
+    low = low.min(corners[i]);
+}
+
+assert(low.x == 3 && low.y == 2);    // the corner of the box around them, not one of the three
+```
+
+[lib/std/math.cove:1451](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1451)
 
 ### <a id="T-4-.Vector.max"></a>`T<4>::Vector::max`
 
@@ -1851,7 +2925,22 @@ Returns:
 Cost:  
 One vector maximum.
 
-[lib/std/math.cove:1187](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1187)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math as cmath { NAN };
+import std::math { Vec3f };
+
+Vec3f readings = { 21.5f, NAN, -4 };    // the second sensor failed
+Vec3f lowest = { 0, 0, 0 };
+Vec3f usable = readings.max(lowest);
+
+assert(usable.x == 21.5f && usable.z == 0);
+assert(usable.y == 0);    // a NaN gives way to the other lane
+```
+
+[lib/std/math.cove:1455](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1455)
 
 ### <a id="T-4-.Vector.clamp"></a>`T<4>::Vector::clamp`
 
@@ -1875,7 +2964,19 @@ Returns:
 Cost:  
 A vector maximum and a vector minimum.
 
-[lib/std/math.cove:1191](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1191)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3f };
+
+Vec3f lit = { 1.5f, 0.25f, -0.5f };    // a colour after the lights are added up
+Vec3f shown = lit.clamp((Vec3f){}, (Vec3f){ 1, 1, 1 });
+
+assert(shown.x == 1 && shown.y == 0.25f && shown.z == 0);
+```
+
+[lib/std/math.cove:1459](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1459)
 
 ### <a id="T-4-.Vector.abs"></a>`T<4>::Vector::abs`
 
@@ -1894,7 +2995,21 @@ Returns:
 Cost:  
 One bitwise AND.
 
-[lib/std/math.cove:1195](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1195)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3f };
+
+Vec3f half_size = { 2, 1, 3 };    // of a box around the origin
+Vec3f point = { -1.5f, 0.5f, -4 };
+Vec3f past = point.abs() - half_size;    // one test per axis serves both sides of the box
+
+assert(past.x < 0 && past.y < 0);
+assert(past.z == 1);    // 1 unit outside along z
+```
+
+[lib/std/math.cove:1463](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1463)
 
 ### <a id="T-4-.Vector.sqrt"></a>`T<4>::Vector::sqrt`
 
@@ -1913,7 +3028,20 @@ Returns:
 Cost:  
 One vector square root, with no `errno` path.
 
-[lib/std/math.cove:1199](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1199)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec4d };
+
+Vec4d variances = { 4, 9, 0.25, 0 };
+Vec4d deviations = variances.sqrt();
+
+assert(deviations.x == 2 && deviations.y == 3);
+assert(deviations.z == 0.5 && deviations.w == 0);
+```
+
+[lib/std/math.cove:1467](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1467)
 
 ### <a id="T-4-.Vector.floor"></a>`T<4>::Vector::floor`
 
@@ -1932,7 +3060,21 @@ Returns:
 Cost:  
 One vector rounding with SSE4.1 or Neon, a few operations without.
 
-[lib/std/math.cove:1203](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1203)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec2f };
+
+Vec2f position = { 2.75f, -0.25f };    // in tiles
+Vec2f tile = position.floor();
+Vec2f inside = position - tile;    // from 0 up to 1 on either side of the origin
+
+assert(tile.x == 2 && tile.y == -1);
+assert(inside.x == 0.75f && inside.y == 0.75f);
+```
+
+[lib/std/math.cove:1471](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1471)
 
 ### <a id="T-4-.Vector.ceil"></a>`T<4>::Vector::ceil`
 
@@ -1951,7 +3093,20 @@ Returns:
 Cost:  
 One vector rounding with SSE4.1 or Neon, a few operations without.
 
-[lib/std/math.cove:1207](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1207)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec2f };
+
+Vec2f image = { 800, 512 };               // pixels
+Vec2f tiles = (image / 256.0f).ceil();    // tiles of 256 pixels that cover it
+
+assert(tiles.x == 4);    // 3 and a part
+assert(tiles.y == 2);    // 2 and no rest
+```
+
+[lib/std/math.cove:1475](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1475)
 
 ### <a id="T-4-.Vector.round"></a>`T<4>::Vector::round`
 
@@ -1970,7 +3125,20 @@ Returns:
 Cost:  
 A few vector operations.
 
-[lib/std/math.cove:1211](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1211)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3f };
+
+Vec3f dragged = { 2.4f, 2.5f, -2.5f };
+Vec3f snapped = dragged.round();    // to the grid
+
+assert(snapped.x == 2);
+assert(snapped.y == 3 && snapped.z == -3);    // halves go away from zero
+```
+
+[lib/std/math.cove:1479](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1479)
 
 ### <a id="T-4-.Vector.sin"></a>`T<4>::Vector::sin`
 
@@ -2002,7 +3170,20 @@ a reduction by π/2 in three parts and fdlibm's degree-13 polynomial for up to f
 degree-14 one: at most `sincos`'s 2.9 ns a lane in SSE2 at `-O2` on x86-64, 1.8 ns on a processor with AVX2 and
 FMA, 1.5 ns with AVX2 in the flags; past 2^20, what the C library's `sin` and `cos` cost for each lane.
 
-[lib/std/math.cove:1215](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1215)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math as cmath { M_PI };
+import std::math { Vec4f };
+
+Vec4f phase = { 0, M_PI / 6, M_PI / 2, -M_PI / 2 };    // of four buoys on a wave
+Vec4f height = phase.sin();
+
+assert(height.distance((Vec4f){ 0, 0.5f, 1, -1 }) < 1e-6f);
+```
+
+[lib/std/math.cove:1483](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1483)
 
 ### <a id="T-4-.Vector.cos"></a>`T<4>::Vector::cos`
 
@@ -2021,7 +3202,20 @@ Returns:
 Cost:  
 As `sin`'s.
 
-[lib/std/math.cove:1221](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1221)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math as cmath { M_PI };
+import std::math { Vec3d };
+
+Vec3d latitude = { 0, M_PI / 3, M_PI / 2 };    // the equator, 60 degrees north and the pole
+Vec3d parallel = latitude.cos();               // the circle of each latitude, as a part of the equator's
+
+assert(parallel.distance((Vec3d){ 1, 0.5, 0 }) < 1e-9);
+```
+
+[lib/std/math.cove:1489](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1489)
 
 ### <a id="T-4-.Vector.sincos"></a>`T<4>::Vector::sincos`
 
@@ -2041,7 +3235,22 @@ Returns:
 Cost:  
 As `sin`'s.
 
-[lib/std/math.cove:1227](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1227)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math as cmath { M_PI };
+import std::math { Vec2f };
+
+Vec2f angle = { M_PI / 6 };    // one angle takes the first lane of a Vec2f
+Vec2f sine, Vec2f cosine = angle.sincos();
+Vec2f tip = { 2 * cosine.x, 2 * sine.x };    // of a clock hand of length 2, from three o'clock
+
+assert(tip.y > 1 - 1e-5f && tip.y < 1 + 1e-5f);
+assert(tip.length() > 2 - 1e-5f && tip.length() < 2 + 1e-5f);
+```
+
+[lib/std/math.cove:1495](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1495)
 
 ### <a id="T-4-.Vector.sin_fast"></a>`T<4>::Vector::sin_fast`
 
@@ -2072,7 +3281,23 @@ alone. In `double`, a reduction by π/2 and a degree-7 polynomial, with the cosi
 `sincos_fast`'s 1.4 ns a lane in SSE2 at `-O2` on x86-64, 0.87 ns on a processor with AVX2 and FMA, 0.55 ns with
 AVX2 in the flags.
 
-[lib/std/math.cove:1241](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1241)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec4f };
+
+Vec4f sway = {};    // of four blades of grass
+
+for (int frame = 0; frame < 3; frame++) {
+    Vec4f phase = (Vec4f){ 0, 0.4f, 0.8f, 1.2f } + 0.1f * frame;
+
+    sway = phase.sin_fast();
+    assert(sway.distance(phase.sin()) < 1e-6f);    // sin's error and its own
+}
+```
+
+[lib/std/math.cove:1509](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1509)
 
 ### <a id="T-4-.Vector.cos_fast"></a>`T<4>::Vector::cos_fast`
 
@@ -2091,7 +3316,20 @@ Returns:
 Cost:  
 As `sin_fast`'s.
 
-[lib/std/math.cove:1247](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1247)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec4d };
+
+Vec4d angles = { 0.5, 1, 1.5, 2 };
+Vec4d estimate = angles.cos_fast();
+Vec4d error = (estimate - angles.cos()).abs();
+
+assert(error.x < 1e-7 && error.y < 1e-7 && error.z < 1e-7 && error.w < 1e-7);    // a float's accuracy, in double
+```
+
+[lib/std/math.cove:1515](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1515)
 
 ### <a id="T-4-.Vector.sincos_fast"></a>`T<4>::Vector::sincos_fast`
 
@@ -2111,11 +3349,26 @@ Returns:
 Cost:  
 As `sin_fast`'s.
 
-[lib/std/math.cove:1253](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1253)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math as cmath { M_PI };
+import std::math { Vec4f };
+
+Vec4f turns = { 0, 0.25f, 0.5f, 0.75f };    // where four sparks fly
+Vec4f y, Vec4f x = (turns * (float)(2 * M_PI)).sincos_fast();
+Vec4f radius = (x * x + y * y).sqrt();
+
+assert(radius.distance((Vec4f){ 1, 1, 1, 1 }) < 1e-5f);    // each on the circle around the fire
+assert(y.y > 0.999f && x.z < -0.999f);
+```
+
+[lib/std/math.cove:1521](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1521)
 
 ## <a id="impl-Vector-float-for-Vec4f"></a>`impl Vector<float> for Vec4f`
 
-[lib/std/math.cove:1261](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1261)
+[lib/std/math.cove:1529](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1529)
 
 ### <a id="Vec4f.Vector.normalize_fast"></a>`Vec4f::Vector::normalize_fast`
 
@@ -2148,7 +3401,20 @@ A dot product, a reciprocal square root estimate, its refinement and a multiply 
 Newton–Raphson step on x86-64 or two on AArch64; in `double`, eight multiplies and five adds on x86-64 or three
 Newton–Raphson steps on AArch64, on `double` lanes, twice the registers of the `float` form without AVX.
 
-[lib/std/math.cove:1262](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1262)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3f };
+
+Vec3f normal = { 0, 0.3f, 0.4f };    // interpolated across a triangle, so no longer of length 1
+Vec3f light = { 0, 0, 1 };
+float brightness = normal.normalize_fast().dot(light);
+
+assert(brightness > 0.8f - 1e-6f && brightness < 0.8f + 1e-6f);    // 9 ulp here are 5.4e-7
+```
+
+[lib/std/math.cove:1530](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1530)
 
 ### <a id="Vec4f.Vector.sincos"></a>`Vec4f::Vector::sincos`
 
@@ -2168,7 +3434,22 @@ Returns:
 Cost:  
 As `sin`'s.
 
-[lib/std/math.cove:1266](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1266)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math as cmath { M_PI };
+import std::math { Vec2f };
+
+Vec2f angle = { M_PI / 6 };    // one angle takes the first lane of a Vec2f
+Vec2f sine, Vec2f cosine = angle.sincos();
+Vec2f tip = { 2 * cosine.x, 2 * sine.x };    // of a clock hand of length 2, from three o'clock
+
+assert(tip.y > 1 - 1e-5f && tip.y < 1 + 1e-5f);
+assert(tip.length() > 2 - 1e-5f && tip.length() < 2 + 1e-5f);
+```
+
+[lib/std/math.cove:1534](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1534)
 
 ### <a id="Vec4f.Vector.sincos_fast"></a>`Vec4f::Vector::sincos_fast`
 
@@ -2188,11 +3469,26 @@ Returns:
 Cost:  
 As `sin_fast`'s.
 
-[lib/std/math.cove:1270](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1270)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math as cmath { M_PI };
+import std::math { Vec4f };
+
+Vec4f turns = { 0, 0.25f, 0.5f, 0.75f };    // where four sparks fly
+Vec4f y, Vec4f x = (turns * (float)(2 * M_PI)).sincos_fast();
+Vec4f radius = (x * x + y * y).sqrt();
+
+assert(radius.distance((Vec4f){ 1, 1, 1, 1 }) < 1e-5f);    // each on the circle around the fire
+assert(y.y > 0.999f && x.z < -0.999f);
+```
+
+[lib/std/math.cove:1538](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1538)
 
 ## <a id="impl-Vector-double-for-Vec4d"></a>`impl Vector<double> for Vec4d`
 
-[lib/std/math.cove:1276](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1276)
+[lib/std/math.cove:1544](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1544)
 
 ### <a id="Vec4d.Vector.normalize_fast"></a>`Vec4d::Vector::normalize_fast`
 
@@ -2225,7 +3521,20 @@ A dot product, a reciprocal square root estimate, its refinement and a multiply 
 Newton–Raphson step on x86-64 or two on AArch64; in `double`, eight multiplies and five adds on x86-64 or three
 Newton–Raphson steps on AArch64, on `double` lanes, twice the registers of the `float` form without AVX.
 
-[lib/std/math.cove:1277](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1277)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3f };
+
+Vec3f normal = { 0, 0.3f, 0.4f };    // interpolated across a triangle, so no longer of length 1
+Vec3f light = { 0, 0, 1 };
+float brightness = normal.normalize_fast().dot(light);
+
+assert(brightness > 0.8f - 1e-6f && brightness < 0.8f + 1e-6f);    // 9 ulp here are 5.4e-7
+```
+
+[lib/std/math.cove:1545](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1545)
 
 ### <a id="Vec4d.Vector.sincos"></a>`Vec4d::Vector::sincos`
 
@@ -2245,7 +3554,22 @@ Returns:
 Cost:  
 As `sin`'s.
 
-[lib/std/math.cove:1281](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1281)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math as cmath { M_PI };
+import std::math { Vec2f };
+
+Vec2f angle = { M_PI / 6 };    // one angle takes the first lane of a Vec2f
+Vec2f sine, Vec2f cosine = angle.sincos();
+Vec2f tip = { 2 * cosine.x, 2 * sine.x };    // of a clock hand of length 2, from three o'clock
+
+assert(tip.y > 1 - 1e-5f && tip.y < 1 + 1e-5f);
+assert(tip.length() > 2 - 1e-5f && tip.length() < 2 + 1e-5f);
+```
+
+[lib/std/math.cove:1549](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1549)
 
 ### <a id="Vec4d.Vector.sincos_fast"></a>`Vec4d::Vector::sincos_fast`
 
@@ -2265,11 +3589,26 @@ Returns:
 Cost:  
 As `sin_fast`'s.
 
-[lib/std/math.cove:1285](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1285)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math as cmath { M_PI };
+import std::math { Vec4f };
+
+Vec4f turns = { 0, 0.25f, 0.5f, 0.75f };    // where four sparks fly
+Vec4f y, Vec4f x = (turns * (float)(2 * M_PI)).sincos_fast();
+Vec4f radius = (x * x + y * y).sqrt();
+
+assert(radius.distance((Vec4f){ 1, 1, 1, 1 }) < 1e-5f);    // each on the circle around the fire
+assert(y.y > 0.999f && x.z < -0.999f);
+```
+
+[lib/std/math.cove:1553](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1553)
 
 ## <a id="impl-T-ops.Float-T-3"></a>`impl<T: ops::Float> T<3>`
 
-[lib/std/math.cove:1290](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1290)
+[lib/std/math.cove:1558](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1558)
 
 ### <a id="T-3-.cross"></a>`T<3>::cross`
 
@@ -2290,7 +3629,22 @@ Returns:
 Cost:  
 Three swizzles, two multiplies and a subtraction.
 
-[lib/std/math.cove:1303](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1303)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3f };
+
+Vec3f a = { 0, 0, 0 };    // a triangle, counterclockwise as seen from above, from +z
+Vec3f b = { 2, 0, 0 };
+Vec3f c = { 0, 3, 0 };
+Vec3f normal = (b - a).cross(c - a);
+
+assert(normal.x == 0 && normal.y == 0);
+assert(normal.z == 6);    // toward the viewer, as long as twice the triangle's area
+```
+
+[lib/std/math.cove:1585](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1585)
 
 ### <a id="T-3-.translate_all"></a>`T<3>::translate_all`
 
@@ -2312,7 +3666,20 @@ elements as `points`, to work in place, or none of them. Elements past `points.l
 Cost:  
 O(n) in `points.len`: an addition each.
 
-[lib/std/math.cove:1327](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1327)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3f };
+
+Vec3f platform[] = { { 0, 0, 0 }, { 4, 0, 0 }, { 4, 0, 2 } };
+
+Vec3f::translate_all(platform, (Vec3f){ 0, 0.5f, 0 }, platform);    // a lift goes up, in place
+assert(platform[0].y == 0.5f && platform[2].y == 0.5f);
+assert(platform[2].x == 4 && platform[2].z == 2);
+```
+
+[lib/std/math.cove:1621](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1621)
 
 ### <a id="T-3-.scale_all"></a>`T<3>::scale_all`
 
@@ -2334,11 +3701,25 @@ elements as `points`, to work in place, or none of them. Elements past `points.l
 Cost:  
 O(n) in `points.len`: a multiply each.
 
-[lib/std/math.cove:1349](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1349)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3d };
+
+const Vec3d scanned[] = { { 1500, 250, 40 }, { 500, 750, 80 } };    // millimetres, z pointing down
+Vec3d model[2];
+
+Vec3d::scale_all(scanned, (Vec3d){ 0.25, 0.25, -0.25 }, model);    // at a quarter of the size, z pointing up
+assert(model[0].x == 375 && model[0].z == -10);
+assert(scanned[0].x == 1500);    // the scan is kept
+```
+
+[lib/std/math.cove:1656](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1656)
 
 ## <a id="impl-Vec3f"></a>`impl Vec3f`
 
-[lib/std/math.cove:1358](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1358)
+[lib/std/math.cove:1665](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1665)
 
 ### <a id="Vec3f.normalize_all"></a>`Vec3f::normalize_all`
 
@@ -2359,7 +3740,20 @@ Cost:
 O(n) in `vectors.len`: per eight vectors a square root and three divisions of eight lanes and 13 shuffles; each
 vector left over costs a `normalize`. The loop is a call, in AVX2 where an x86-64 processor has it.
 
-[lib/std/math.cove:1372](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1372)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3f };
+
+Vec3f normals[] = { { 0, 0, 2 }, { 0, 3, 4 }, { 5, 0, 0 } };    // summed from the triangles around each vertex
+
+Vec3f::normalize_all(normals, normals);
+assert(normals[0].z == 1 && normals[2].x == 1);
+assert(normals[1].distance((Vec3f){ 0, 0.6f, 0.8f }) < 1e-6f);
+```
+
+[lib/std/math.cove:1691](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1691)
 
 ### <a id="Vec3f.normalize_all_fast"></a>`Vec3f::normalize_all_fast`
 
@@ -2379,7 +3773,21 @@ Parameters:
 Cost:  
 O(n) in `vectors.len`: as [`normalize_all`](#Vec3f.normalize_all), with a division and three multiplies in place of its three divisions.
 
-[lib/std/math.cove:1388](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1388)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3f };
+
+const Vec3f flow[] = { { 3, 4, 0 }, { 0, 6, 8 } };    // the wind at two points
+Vec3f arrows[2];                                      // drawn on a map, for which 4 ulp are exact enough
+
+Vec3f::normalize_all_fast(flow, arrows);
+assert(arrows[0].distance((Vec3f){ 0.6f, 0.8f, 0 }) < 1e-6f);
+assert(arrows[1].distance((Vec3f){ 0, 0.6f, 0.8f }) < 1e-6f);
+```
+
+[lib/std/math.cove:1720](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1720)
 
 ### <a id="Vec3f.length_all"></a>`Vec3f::length_all`
 
@@ -2400,11 +3808,30 @@ Cost:
 O(n) in `vectors.len`: per eight vectors a square root, three multiplies and two adds of eight lanes and eight
 shuffles; each vector left over costs a `length`. The loop is a call, in AVX2 where an x86-64 processor has it.
 
-[lib/std/math.cove:1405](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1405)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3f };
+
+const Vec3f to_enemy[] = { { 2, 3, 6 }, { 1, 2, 2 }, { 4, 4, 7 } };
+float distances[3];
+int nearest = 0;
+
+Vec3f::length_all(to_enemy, distances);
+
+for (int i = 1; i < 3; i++) {
+    nearest = distances[i] < distances[nearest] ? i : nearest;
+}
+
+assert(nearest == 1 && distances[1] == 3);
+```
+
+[lib/std/math.cove:1755](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1755)
 
 ## <a id="impl-Vec3d"></a>`impl Vec3d`
 
-[lib/std/math.cove:1410](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1410)
+[lib/std/math.cove:1760](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1760)
 
 ### <a id="Vec3d.normalize_all"></a>`Vec3d::normalize_all`
 
@@ -2425,7 +3852,21 @@ Cost:
 O(n) in `vectors.len`: per four vectors a square root and three divisions of four lanes and 13 shuffles; each
 vector left over costs a `normalize`. The loop is a call, in AVX2 where an x86-64 processor has it.
 
-[lib/std/math.cove:1424](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1424)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3d };
+
+// Offsets to two stars in metres. The squared lengths, above 1e41, are past the range of float.
+Vec3d stars[] = { { 3e20, 0, 4e20 }, { 0, -6e20, 8e20 } };
+
+Vec3d::normalize_all(stars, stars);    // the directions to point a telescope in
+assert(stars[0].distance((Vec3d){ 0.6, 0, 0.8 }) < 1e-9);
+assert(stars[1].distance((Vec3d){ 0, -0.6, 0.8 }) < 1e-9);
+```
+
+[lib/std/math.cove:1787](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1787)
 
 ### <a id="Vec3d.normalize_all_fast"></a>`Vec3d::normalize_all_fast`
 
@@ -2445,7 +3886,21 @@ Parameters:
 Cost:  
 O(n) in `vectors.len`: as [`normalize_all`](#Vec3d.normalize_all), with a division and three multiplies in place of its three divisions.
 
-[lib/std/math.cove:1440](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1440)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3d };
+
+const Vec3d pulls[] = { { 0, 5, 12 }, { 8, 0, 15 } };    // the forces on two bodies of a simulation
+Vec3d directions[2];
+
+Vec3d::normalize_all_fast(pulls, directions);
+assert(directions[0].distance((Vec3d){ 0, 5.0 / 13, 12.0 / 13 }) < 1e-14);    // 4 ulp here are below 5e-16
+assert(directions[1].distance((Vec3d){ 8.0 / 17, 0, 15.0 / 17 }) < 1e-14);
+```
+
+[lib/std/math.cove:1816](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1816)
 
 ### <a id="Vec3d.length_all"></a>`Vec3d::length_all`
 
@@ -2466,7 +3921,22 @@ Cost:
 O(n) in `vectors.len`: per four vectors a square root, three multiplies and two adds of four lanes and seven
 shuffles; each vector left over costs a `length`. The loop is a call, in AVX2 where an x86-64 processor has it.
 
-[lib/std/math.cove:1457](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1457)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Vec3d };
+
+const Vec3d baselines[] = { { 1000, 0, 0 }, { 1000.000001, 0, 0 } };    // metres, surveyed a year apart
+double lengths[2];
+
+Vec3d::length_all(baselines, lengths);
+double drift = lengths[1] - lengths[0];
+
+assert(drift > 0.9e-6 && drift < 1.1e-6);    // a micrometre in a kilometre
+```
+
+[lib/std/math.cove:1847](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1847)
 
 ## <a id="Matrix"></a>`Matrix`
 
@@ -2499,7 +3969,7 @@ T determinant_of<X: math::Matrix<T>, T: ops::Float>(const X *m) {
 
 Impls: [`impl<T: ops::Float> Matrix<T> for T<2,2>`](#impl-T-ops.Float-Matrix-T-for-T-2-2), [`impl<T: ops::Float> Matrix<T> for T<3,3>`](#impl-T-ops.Float-Matrix-T-for-T-3-3), [`impl Matrix<double> for Mat3d`](#impl-Matrix-double-for-Mat3d), [`impl<T: ops::Float> Matrix<T> for T<4,4>`](#impl-T-ops.Float-Matrix-T-for-T-4-4), [`impl Matrix<float> for Mat4f`](#impl-Matrix-float-for-Mat4f), [`impl Matrix<double> for Mat4d`](#impl-Matrix-double-for-Mat4d).
 
-[lib/std/math.cove:1485](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1485)
+[lib/std/math.cove:1875](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1875)
 
 ### <a id="Matrix.transpose"></a>`Matrix::transpose`
 
@@ -2516,7 +3986,21 @@ Returns:
 Cost:  
 Shuffles only: eight for a 4×4 matrix.
 
-[lib/std/math.cove:1495](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1495)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat3f, Vec3f };
+
+Mat3f rows = { { 1, 2, 3 }, { 4, 5, 6 }, { 7, 8, 9 } };    // typed in row by row, as on paper
+Mat3f m = rows.transpose();                                // m[c] is a column
+Vec3f sums = m * (Vec3f){ 1, 1, 1 };
+
+assert(m[0].x == 1 && m[0].y == 4 && m[0].z == 7);
+assert(sums.x == 6 && sums.y == 15 && sums.z == 24);    // of each row
+```
+
+[lib/std/math.cove:1898](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1898)
 
 ### <a id="Matrix.determinant"></a>`Matrix::determinant`
 
@@ -2535,7 +4019,22 @@ Two multiplies and a subtraction for 2×2, a cross and a dot product for 3×3; f
 multiplies, ten shuffles and a sum of lanes, and in `double`, ten multiplies of four and two lanes, six shuffles
 and a sum of lanes.
 
-[lib/std/math.cove:1508](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1508)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat2f, Vec2f };
+
+Vec2f along = { 3, 0 };    // two sides of a tile
+Vec2f up = { 1, 2 };
+float area = (Mat2f){ along, up }.determinant();
+float flipped = (Mat2f){ up, along }.determinant();
+
+assert(area == 6);
+assert(flipped == -6);    // below 0, as the second side is clockwise from the first
+```
+
+[lib/std/math.cove:1925](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1925)
 
 ### <a id="Matrix.inverse"></a>`Matrix::inverse`
 
@@ -2553,11 +4052,26 @@ Returns:
 Cost:  
 A determinant's work and one division; for 4×4, about 30 vector multiplies or multiply-adds and 20 shuffles.
 
-[lib/std/math.cove:1520](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1520)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat4f, Vec4f };
+
+// The last row of a perspective is not 0, 0, 0, 1, so inverse_affine and inverse_rigid cannot undo it.
+Mat4f projection = Mat4f::perspective(1, 1, 1, 10);
+Mat4f back = projection.inverse();
+Vec4f seen = { 0.5f, 0.25f, -2, 1 };
+Vec4f again = back * (projection * seen);
+
+assert(again.distance(seen) < 1e-4f);
+```
+
+[lib/std/math.cove:1951](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1951)
 
 ## <a id="impl-T-ops.Float-Matrix-T-for-T-2-2"></a>`impl<T: ops::Float> Matrix<T> for T<2,2>`
 
-[lib/std/math.cove:1523](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1523)
+[lib/std/math.cove:1954](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1954)
 
 ### <a id="T-2-2-.Matrix.transpose"></a>`T<2,2>::Matrix::transpose`
 
@@ -2576,7 +4090,21 @@ Returns:
 Cost:  
 Shuffles only: eight for a 4×4 matrix.
 
-[lib/std/math.cove:1524](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1524)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat3f, Vec3f };
+
+Mat3f rows = { { 1, 2, 3 }, { 4, 5, 6 }, { 7, 8, 9 } };    // typed in row by row, as on paper
+Mat3f m = rows.transpose();                                // m[c] is a column
+Vec3f sums = m * (Vec3f){ 1, 1, 1 };
+
+assert(m[0].x == 1 && m[0].y == 4 && m[0].z == 7);
+assert(sums.x == 6 && sums.y == 15 && sums.z == 24);    // of each row
+```
+
+[lib/std/math.cove:1955](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1955)
 
 ### <a id="T-2-2-.Matrix.determinant"></a>`T<2,2>::Matrix::determinant`
 
@@ -2597,7 +4125,22 @@ Two multiplies and a subtraction for 2×2, a cross and a dot product for 3×3; f
 multiplies, ten shuffles and a sum of lanes, and in `double`, ten multiplies of four and two lanes, six shuffles
 and a sum of lanes.
 
-[lib/std/math.cove:1530](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1530)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat2f, Vec2f };
+
+Vec2f along = { 3, 0 };    // two sides of a tile
+Vec2f up = { 1, 2 };
+float area = (Mat2f){ along, up }.determinant();
+float flipped = (Mat2f){ up, along }.determinant();
+
+assert(area == 6);
+assert(flipped == -6);    // below 0, as the second side is clockwise from the first
+```
+
+[lib/std/math.cove:1961](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1961)
 
 ### <a id="T-2-2-.Matrix.inverse"></a>`T<2,2>::Matrix::inverse`
 
@@ -2617,11 +4160,26 @@ Returns:
 Cost:  
 A determinant's work and one division; for 4×4, about 30 vector multiplies or multiply-adds and 20 shuffles.
 
-[lib/std/math.cove:1536](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1536)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat4f, Vec4f };
+
+// The last row of a perspective is not 0, 0, 0, 1, so inverse_affine and inverse_rigid cannot undo it.
+Mat4f projection = Mat4f::perspective(1, 1, 1, 10);
+Mat4f back = projection.inverse();
+Vec4f seen = { 0.5f, 0.25f, -2, 1 };
+Vec4f again = back * (projection * seen);
+
+assert(again.distance(seen) < 1e-4f);
+```
+
+[lib/std/math.cove:1967](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1967)
 
 ## <a id="impl-T-ops.Float-Matrix-T-for-T-3-3"></a>`impl<T: ops::Float> Matrix<T> for T<3,3>`
 
-[lib/std/math.cove:1543](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1543)
+[lib/std/math.cove:1974](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1974)
 
 ### <a id="T-3-3-.Matrix.transpose"></a>`T<3,3>::Matrix::transpose`
 
@@ -2640,7 +4198,21 @@ Returns:
 Cost:  
 Shuffles only: eight for a 4×4 matrix.
 
-[lib/std/math.cove:1544](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1544)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat3f, Vec3f };
+
+Mat3f rows = { { 1, 2, 3 }, { 4, 5, 6 }, { 7, 8, 9 } };    // typed in row by row, as on paper
+Mat3f m = rows.transpose();                                // m[c] is a column
+Vec3f sums = m * (Vec3f){ 1, 1, 1 };
+
+assert(m[0].x == 1 && m[0].y == 4 && m[0].z == 7);
+assert(sums.x == 6 && sums.y == 15 && sums.z == 24);    // of each row
+```
+
+[lib/std/math.cove:1975](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1975)
 
 ### <a id="T-3-3-.Matrix.determinant"></a>`T<3,3>::Matrix::determinant`
 
@@ -2661,7 +4233,22 @@ Two multiplies and a subtraction for 2×2, a cross and a dot product for 3×3; f
 multiplies, ten shuffles and a sum of lanes, and in `double`, ten multiplies of four and two lanes, six shuffles
 and a sum of lanes.
 
-[lib/std/math.cove:1559](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1559)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat2f, Vec2f };
+
+Vec2f along = { 3, 0 };    // two sides of a tile
+Vec2f up = { 1, 2 };
+float area = (Mat2f){ along, up }.determinant();
+float flipped = (Mat2f){ up, along }.determinant();
+
+assert(area == 6);
+assert(flipped == -6);    // below 0, as the second side is clockwise from the first
+```
+
+[lib/std/math.cove:1990](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1990)
 
 ### <a id="T-3-3-.Matrix.inverse"></a>`T<3,3>::Matrix::inverse`
 
@@ -2681,11 +4268,26 @@ Returns:
 Cost:  
 A determinant's work and one division; for 4×4, about 30 vector multiplies or multiply-adds and 20 shuffles.
 
-[lib/std/math.cove:1565](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1565)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat4f, Vec4f };
+
+// The last row of a perspective is not 0, 0, 0, 1, so inverse_affine and inverse_rigid cannot undo it.
+Mat4f projection = Mat4f::perspective(1, 1, 1, 10);
+Mat4f back = projection.inverse();
+Vec4f seen = { 0.5f, 0.25f, -2, 1 };
+Vec4f again = back * (projection * seen);
+
+assert(again.distance(seen) < 1e-4f);
+```
+
+[lib/std/math.cove:1996](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1996)
 
 ## <a id="impl-Matrix-double-for-Mat3d"></a>`impl Matrix<double> for Mat3d`
 
-[lib/std/math.cove:1575](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1575)
+[lib/std/math.cove:2006](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2006)
 
 ### <a id="Mat3d.Matrix.inverse"></a>`Mat3d::Matrix::inverse`
 
@@ -2705,11 +4307,26 @@ Returns:
 Cost:  
 A determinant's work and one division; for 4×4, about 30 vector multiplies or multiply-adds and 20 shuffles.
 
-[lib/std/math.cove:1576](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1576)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat4f, Vec4f };
+
+// The last row of a perspective is not 0, 0, 0, 1, so inverse_affine and inverse_rigid cannot undo it.
+Mat4f projection = Mat4f::perspective(1, 1, 1, 10);
+Mat4f back = projection.inverse();
+Vec4f seen = { 0.5f, 0.25f, -2, 1 };
+Vec4f again = back * (projection * seen);
+
+assert(again.distance(seen) < 1e-4f);
+```
+
+[lib/std/math.cove:2007](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2007)
 
 ## <a id="impl-T-ops.Float-Matrix-T-for-T-4-4"></a>`impl<T: ops::Float> Matrix<T> for T<4,4>`
 
-[lib/std/math.cove:1586](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1586)
+[lib/std/math.cove:2017](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2017)
 
 ### <a id="T-4-4-.Matrix.transpose"></a>`T<4,4>::Matrix::transpose`
 
@@ -2728,7 +4345,21 @@ Returns:
 Cost:  
 Shuffles only: eight for a 4×4 matrix.
 
-[lib/std/math.cove:1587](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1587)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat3f, Vec3f };
+
+Mat3f rows = { { 1, 2, 3 }, { 4, 5, 6 }, { 7, 8, 9 } };    // typed in row by row, as on paper
+Mat3f m = rows.transpose();                                // m[c] is a column
+Vec3f sums = m * (Vec3f){ 1, 1, 1 };
+
+assert(m[0].x == 1 && m[0].y == 4 && m[0].z == 7);
+assert(sums.x == 6 && sums.y == 15 && sums.z == 24);    // of each row
+```
+
+[lib/std/math.cove:2018](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2018)
 
 ### <a id="T-4-4-.Matrix.determinant"></a>`T<4,4>::Matrix::determinant`
 
@@ -2749,7 +4380,22 @@ Two multiplies and a subtraction for 2×2, a cross and a dot product for 3×3; f
 multiplies, ten shuffles and a sum of lanes, and in `double`, ten multiplies of four and two lanes, six shuffles
 and a sum of lanes.
 
-[lib/std/math.cove:1602](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1602)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat2f, Vec2f };
+
+Vec2f along = { 3, 0 };    // two sides of a tile
+Vec2f up = { 1, 2 };
+float area = (Mat2f){ along, up }.determinant();
+float flipped = (Mat2f){ up, along }.determinant();
+
+assert(area == 6);
+assert(flipped == -6);    // below 0, as the second side is clockwise from the first
+```
+
+[lib/std/math.cove:2033](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2033)
 
 ### <a id="T-4-4-.Matrix.inverse"></a>`T<4,4>::Matrix::inverse`
 
@@ -2769,11 +4415,26 @@ Returns:
 Cost:  
 A determinant's work and one division; for 4×4, about 30 vector multiplies or multiply-adds and 20 shuffles.
 
-[lib/std/math.cove:1613](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1613)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat4f, Vec4f };
+
+// The last row of a perspective is not 0, 0, 0, 1, so inverse_affine and inverse_rigid cannot undo it.
+Mat4f projection = Mat4f::perspective(1, 1, 1, 10);
+Mat4f back = projection.inverse();
+Vec4f seen = { 0.5f, 0.25f, -2, 1 };
+Vec4f again = back * (projection * seen);
+
+assert(again.distance(seen) < 1e-4f);
+```
+
+[lib/std/math.cove:2044](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2044)
 
 ## <a id="impl-Matrix-float-for-Mat4f"></a>`impl Matrix<float> for Mat4f`
 
-[lib/std/math.cove:1619](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1619)
+[lib/std/math.cove:2050](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2050)
 
 ### <a id="Mat4f.Matrix.inverse"></a>`Mat4f::Matrix::inverse`
 
@@ -2793,11 +4454,26 @@ Returns:
 Cost:  
 A determinant's work and one division; for 4×4, about 30 vector multiplies or multiply-adds and 20 shuffles.
 
-[lib/std/math.cove:1620](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1620)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat4f, Vec4f };
+
+// The last row of a perspective is not 0, 0, 0, 1, so inverse_affine and inverse_rigid cannot undo it.
+Mat4f projection = Mat4f::perspective(1, 1, 1, 10);
+Mat4f back = projection.inverse();
+Vec4f seen = { 0.5f, 0.25f, -2, 1 };
+Vec4f again = back * (projection * seen);
+
+assert(again.distance(seen) < 1e-4f);
+```
+
+[lib/std/math.cove:2051](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2051)
 
 ## <a id="impl-Matrix-double-for-Mat4d"></a>`impl Matrix<double> for Mat4d`
 
-[lib/std/math.cove:1626](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1626)
+[lib/std/math.cove:2057](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2057)
 
 ### <a id="Mat4d.Matrix.determinant"></a>`Mat4d::Matrix::determinant`
 
@@ -2818,11 +4494,26 @@ Two multiplies and a subtraction for 2×2, a cross and a dot product for 3×3; f
 multiplies, ten shuffles and a sum of lanes, and in `double`, ten multiplies of four and two lanes, six shuffles
 and a sum of lanes.
 
-[lib/std/math.cove:1627](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1627)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat2f, Vec2f };
+
+Vec2f along = { 3, 0 };    // two sides of a tile
+Vec2f up = { 1, 2 };
+float area = (Mat2f){ along, up }.determinant();
+float flipped = (Mat2f){ up, along }.determinant();
+
+assert(area == 6);
+assert(flipped == -6);    // below 0, as the second side is clockwise from the first
+```
+
+[lib/std/math.cove:2058](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2058)
 
 ## <a id="impl-T-ops.Float-T-2-2"></a>`impl<T: ops::Float> T<2,2>`
 
-[lib/std/math.cove:1643](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1643)
+[lib/std/math.cove:2074](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2074)
 
 ### <a id="T-2-2-.identity"></a>`T<2,2>::identity`
 
@@ -2839,11 +4530,27 @@ Returns:
 Cost:  
 A constant.
 
-[lib/std/math.cove:1653](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1653)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat2d };
+
+Mat2d step = { { 1, 1 }, { 1, 0 } };    // times (F(n), F(n - 1)), it gives (F(n + 1), F(n))
+Mat2d power = Mat2d::identity();        // step to the power 0, where a product starts
+
+for (int n = 0; n < 10; n++) {
+    power = power * step;
+}
+
+assert(power[1].x == 55);    // the tenth Fibonacci number
+```
+
+[lib/std/math.cove:2099](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2099)
 
 ## <a id="impl-T-ops.Float-T-3-3"></a>`impl<T: ops::Float> T<3,3>`
 
-[lib/std/math.cove:1702](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1702)
+[lib/std/math.cove:2148](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2148)
 
 ### <a id="T-3-3-.identity"></a>`T<3,3>::identity`
 
@@ -2860,7 +4567,20 @@ Returns:
 Cost:  
 A constant.
 
-[lib/std/math.cove:1712](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1712)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat3f, Vec3f };
+
+Mat3f scale = { { 2, 0, 0 }, { 0, 0, 0 }, { 0, 0, 1 } };    // flattened along y, so it has no inverse
+Mat3f undo = scale.determinant() != 0 ? scale.inverse() : Mat3f::identity();
+Vec3f point = undo * (Vec3f){ 4, 5, 6 };
+
+assert(point.x == 4 && point.y == 5 && point.z == 6);    // left as it was
+```
+
+[lib/std/math.cove:2170](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2170)
 
 ### <a id="T-3-3-.load_packed"></a>`T<3,3>::load_packed`
 
@@ -2882,7 +4602,21 @@ Returns:
 Cost:  
 Nine loads into three vectors.
 
-[lib/std/math.cove:1729](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1729)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat3f, Vec3f };
+
+const float from_file[3][3] = { { 1, 0, 0 }, { 0, 1, 0 }, { 5, 7, 1 } };    // columns, 36 bytes together
+Mat3f move = Mat3f::load_packed(from_file);
+Vec3f moved = move * (Vec3f){ 1, 2, 1 };
+
+assert(sizeof(from_file) == 36 && sizeof(move) == 48);    // so a memcpy would not do
+assert(moved.x == 6 && moved.y == 9);
+```
+
+[lib/std/math.cove:2200](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2200)
 
 ### <a id="T-3-3-.store_packed"></a>`T<3,3>::store_packed`
 
@@ -2899,7 +4633,21 @@ Parameters:
 Cost:  
 Nine stores.
 
-[lib/std/math.cove:1743](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1743)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat3f };
+
+Mat3f m = { { 1, 2, 3 }, { 4, 5, 6 }, { 7, 8, 9 } };
+float uniform[3][3];    // what a library with a 36-byte mat3 takes
+
+m.store_packed(uniform);
+assert(uniform[0][2] == 3);    // the last of column 0, and directly after it
+assert(uniform[1][0] == 4);    // the first of column 1
+```
+
+[lib/std/math.cove:2227](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2227)
 
 ### <a id="T-3-3-.to_quat"></a>`T<3,3>::to_quat`
 
@@ -2917,11 +4665,24 @@ nothing.
 Cost:  
 Ten adds or subtractions, three compares, a square root, a division and four multiplies.
 
-[lib/std/math.cove:1761](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1761)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat3f, Quatf, Vec3f };
+
+Mat3f axes = { { 0, 1, 0 }, { -1, 0, 0 }, { 0, 0, 1 } };    // where x, y and z point on a ship that turned left
+Quatf heading = axes.to_quat();
+Vec3f bow = heading.rotate((Vec3f){ 1, 0, 0 });
+
+assert(bow.distance((Vec3f){ 0, 1, 0 }) < 1e-5f);
+```
+
+[lib/std/math.cove:2257](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2257)
 
 ## <a id="impl-Mat3f"></a>`impl Mat3f`
 
-[lib/std/math.cove:1766](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1766)
+[lib/std/math.cove:2262](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2262)
 
 ### <a id="Mat3f.transform_all"></a>`Mat3f::transform_all`
 
@@ -2942,11 +4703,26 @@ Cost:
 O(n) in `vectors.len`: a matrix times a vector each, two at a time with AVX. The loop is a call, in AVX2 where an
 x86-64 processor has it.
 
-[lib/std/math.cove:1780](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1780)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat3f, Vec3f };
+
+Mat3f stretch = { { 2, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };    // what a mesh's points are transformed by
+Mat3f for_normals = stretch.inverse().transpose();            // keeps normals at right angles to a surface
+Vec3f normals[] = { { 1, 1, 0 }, { 0, 0, 1 } };
+
+for_normals.transform_all(normals, normals);
+assert(normals[0].distance((Vec3f){ 0.5f, 1, 0 }) < 1e-5f);    // the surface now runs along (2, -1, 0)
+assert(normals[1].distance((Vec3f){ 0, 0, 1 }) < 1e-5f);
+```
+
+[lib/std/math.cove:2290](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2290)
 
 ## <a id="impl-Mat3d"></a>`impl Mat3d`
 
-[lib/std/math.cove:1786](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1786)
+[lib/std/math.cove:2296](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2296)
 
 ### <a id="Mat3d.transform_all"></a>`Mat3d::transform_all`
 
@@ -2967,11 +4743,26 @@ Cost:
 O(n) in `vectors.len`: a matrix times a vector each. The loop is a call, in AVX2 where an x86-64 processor has
 it.
 
-[lib/std/math.cove:1800](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1800)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat3d, Vec3d };
+
+Mat3d to_y_up = { { 1, 0, 0 }, { 0, 0, -1 }, { 0, 1, 0 } };    // for a file whose z points up
+const Vec3d file[] = { { 3, 4, 5 }, { 0, 0, 1.5 } };
+Vec3d scene[2];
+
+to_y_up.transform_all(file, scene);
+assert(scene[0].x == 3 && scene[0].y == 5 && scene[0].z == -4);
+assert(scene[1].y == 1.5);
+```
+
+[lib/std/math.cove:2324](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2324)
 
 ## <a id="impl-T-ops.Float-T-4-4"></a>`impl<T: ops::Float> T<4,4>`
 
-[lib/std/math.cove:1806](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1806)
+[lib/std/math.cove:2330](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2330)
 
 ### <a id="T-4-4-.identity"></a>`T<4,4>::identity`
 
@@ -2988,7 +4779,25 @@ Returns:
 Cost:  
 A constant.
 
-[lib/std/math.cove:1862](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1862)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat4f, Vec3f, Vec4f };
+
+// A hand on an arm on a body, each placed relative to the one before.
+const Vec3f joints[] = { { 0, 1, 0 }, { 2, 0, 0 }, { 1, 0, 0 } };
+Mat4f world = Mat4f::identity();
+
+for (int i = 0; i < 3; i++) {
+    world = world * Mat4f::translation(joints[i]);
+}
+
+Vec4f hand = world * (Vec4f){ 0, 0, 0, 1 };
+assert(hand.x == 3 && hand.y == 1);
+```
+
+[lib/std/math.cove:2403](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2403)
 
 ### <a id="T-4-4-.translation"></a>`T<4,4>::translation`
 
@@ -3009,7 +4818,21 @@ Returns:
 Cost:  
 Four column stores.
 
-[lib/std/math.cove:1878](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1878)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat4f, Vec3f, Vec4f };
+
+Mat4f move = Mat4f::translation((Vec3f){ 10, 0, 5 });
+Vec4f point = move * (Vec4f){ 1, 2, 3, 1 };        // w is 1 for a point
+Vec4f direction = move * (Vec4f){ 1, 2, 3, 0 };    // and 0 for a direction, which has no place to move
+
+assert(point.x == 11 && point.y == 2 && point.z == 8);
+assert(direction.x == 1 && direction.y == 2 && direction.z == 3);
+```
+
+[lib/std/math.cove:2432](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2432)
 
 ### <a id="T-4-4-.rotation"></a>`T<4,4>::rotation`
 
@@ -3031,7 +4854,21 @@ Returns:
 Cost:  
 One sine and cosine evaluation of two lanes, as `T<2>`'s `sincos`, and about 12 vector operations.
 
-[lib/std/math.cove:1895](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1895)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math as cmath { M_PI };
+import std::math { Mat4f, Vec3f, Vec4f };
+
+Vec3f up = { 0, 1, 0 };    // an axis of length 1
+Mat4f quarter = Mat4f::rotation(up, (float)(M_PI / 2));
+Vec4f nose = quarter * (Vec4f){ 0, 0, -1, 1 };    // a plane that flies toward -z
+
+assert(nose.distance((Vec4f){ -1, 0, 0, 1 }) < 1e-5f);    // turned left, counterclockwise from above
+```
+
+[lib/std/math.cove:2462](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2462)
 
 ### <a id="T-4-4-.scaling"></a>`T<4,4>::scaling`
 
@@ -3052,7 +4889,20 @@ Returns:
 Cost:  
 Four column stores.
 
-[lib/std/math.cove:1919](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1919)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat4f, Vec3f, Vec4f };
+
+Mat4f mirror = Mat4f::scaling((Vec3f){ 1, -1, 1 });    // the reflection in still water, at y = 0
+Vec4f tree_top = { 3, 8, 2, 1 };
+Vec4f reflected = mirror * tree_top;
+
+assert(reflected.x == 3 && reflected.y == -8 && reflected.z == 2);
+```
+
+[lib/std/math.cove:2498](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2498)
 
 ### <a id="T-4-4-.affine"></a>`T<4,4>::affine`
 
@@ -3077,7 +4927,23 @@ Returns:
 Cost:  
 `to_mat4`, three broadcasts, three multiplies and a column of four lanes.
 
-[lib/std/math.cove:1939](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1939)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math as cmath { M_PI };
+import std::math { Mat4f, Quatf, Vec3f, Vec4f };
+
+Vec3f place = { 10, 0, 0 };
+Quatf turn = Quatf::from_axis_angle((Vec3f){ 0, 0, 1 }, (float)(M_PI / 2));
+Vec3f size = { 3, 1, 1 };
+Mat4f model = Mat4f::affine(place, turn, size);
+Vec4f corner = model * (Vec4f){ 1, 0, 0, 1 };    // scaled to x = 3, turned to y = 3, then moved
+
+assert(corner.distance((Vec4f){ 10, 3, 0, 1 }) < 1e-5f);
+```
+
+[lib/std/math.cove:2533](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2533)
 
 ### <a id="T-4-4-.look_at"></a>`T<4,4>::look_at`
 
@@ -3102,7 +4968,23 @@ Cost:
 Two normalizations, which overlap, two cross products, a 4×4 transpose by shuffles, three multiplies or
 multiply-adds and a subtraction.
 
-[lib/std/math.cove:1961](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1961)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat4f, Vec3f, Vec4f };
+
+Vec3f eye = { 5, 0, 0 };
+Vec3f target = { 0, 0, 0 };
+Mat4f view = Mat4f::look_at(eye, target, (Vec3f){ 0, 1, 0 });
+Vec4f center = view * (Vec4f){ target, 1 };
+Vec4f beside = view * (Vec4f){ 0, 0, -2, 1 };
+
+assert(center.distance((Vec4f){ 0, 0, -5, 1 }) < 1e-5f);    // 5 units straight ahead
+assert(beside.distance((Vec4f){ 2, 0, -5, 1 }) < 1e-5f);    // 2 units to the right of it
+```
+
+[lib/std/math.cove:2570](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2570)
 
 ### <a id="T-4-4-.perspective"></a>`T<4,4>::perspective`
 
@@ -3130,7 +5012,24 @@ Cost:
 Three divisions, two of them side by side, and about 22 multiplies, adds and subtractions in `float`, 26 in
 `double`.
 
-[lib/std/math.cove:1991](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L1991)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math as cmath { M_PI };
+import std::math { Mat4f, Vec4f };
+
+Mat4f projection = Mat4f::perspective((float)(M_PI / 2), 2, 1, 100);    // a quarter turn from bottom to top
+Vec4f near = projection * (Vec4f){ 2, 1, -1, 1 };                       // the near plane's upper right corner
+Vec4f far = projection * (Vec4f){ 0, 0, -100, 1 };
+
+near = near / near.w;    // as the GPU does
+far = far / far.w;
+assert(near.distance((Vec4f){ 1, 1, 0, 1 }) < 1e-5f);
+assert(far.distance((Vec4f){ 0, 0, 1, 1 }) < 1e-5f);
+```
+
+[lib/std/math.cove:2616](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2616)
 
 ### <a id="T-4-4-.perspective_gl"></a>`T<4,4>::perspective_gl`
 
@@ -3157,7 +5056,23 @@ Cost:
 Three divisions, two of them side by side, and about 24 multiplies, adds and subtractions in `float`, 28 in
 `double`.
 
-[lib/std/math.cove:2018](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2018)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat4f, Vec4f };
+
+Mat4f projection = Mat4f::perspective_gl(1, 16.0f / 9, 0.5f, 50);
+Vec4f near = projection * (Vec4f){ 0, 0, -0.5f, 1 };
+Vec4f far = projection * (Vec4f){ 0, 0, -50, 1 };
+float depth_near = near.z / near.w;
+float depth_far = far.z / far.w;
+
+assert(depth_near > -1 - 1e-5f && depth_near < -1 + 1e-5f);    // where perspective gives 0
+assert(depth_far > 1 - 1e-5f && depth_far < 1 + 1e-5f);
+```
+
+[lib/std/math.cove:2658](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2658)
 
 ### <a id="T-4-4-.ortho"></a>`T<4,4>::ortho`
 
@@ -3184,7 +5099,22 @@ Returns:
 Cost:  
 Three divisions and about ten adds and multiplies.
 
-[lib/std/math.cove:2046](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2046)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat4f, Vec4f };
+
+// A user interface in pixels, y growing downward from the top: bottom is 600 and top is 0.
+Mat4f screen = Mat4f::ortho(.left = 0, .right = 800, .bottom = 600, .top = 0, .near = 0, .far = 1);
+Vec4f corner = screen * (Vec4f){ 0, 0, 0, 1 };
+Vec4f middle = screen * (Vec4f){ 400, 300, 0, 1 };
+
+assert(corner.distance((Vec4f){ -1, 1, 0, 1 }) < 1e-5f);    // the upper left, at depth 0
+assert(middle.distance((Vec4f){ 0, 0, 0, 1 }) < 1e-5f);
+```
+
+[lib/std/math.cove:2700](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2700)
 
 ### <a id="T-4-4-.ortho_gl"></a>`T<4,4>::ortho_gl`
 
@@ -3211,7 +5141,22 @@ Returns:
 Cost:  
 Three divisions and about ten adds and multiplies.
 
-[lib/std/math.cove:2073](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2073)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat4f, Vec4f };
+
+// The light of a shadow map: a box 20 units wide and high, from 1 to 41 units before it.
+Mat4f light = Mat4f::ortho_gl(-10, 10, -10, 10, .near = 1, .far = 41);
+Vec4f nearest = light * (Vec4f){ 10, 0, -1, 1 };
+Vec4f halfway = light * (Vec4f){ 0, 5, -21, 1 };
+
+assert(nearest.distance((Vec4f){ 1, 0, -1, 1 }) < 1e-5f);    // the near plane is at depth -1
+assert(halfway.distance((Vec4f){ 0, 0.5f, 0, 1 }) < 1e-5f);
+```
+
+[lib/std/math.cove:2741](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2741)
 
 ### <a id="T-4-4-.inverse_affine"></a>`T<4,4>::inverse_affine`
 
@@ -3231,7 +5176,21 @@ last row may hold too.
 Cost:  
 About 13 vector multiplies or multiply-adds, nine shuffles and one division.
 
-[lib/std/math.cove:2094](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2094)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat4f, Quatf, Vec3f, Vec4f };
+
+// Scaled, so inverse_rigid would not do.
+Mat4f model = Mat4f::affine((Vec3f){ 7, 0, 0 }, Quatf::identity(), (Vec3f){ 2, 4, 1 });
+Mat4f to_local = model.inverse_affine();
+Vec4f hit = to_local * (Vec4f){ 9, 4, 3, 1 };    // where a shot met the model, in its own coordinates
+
+assert(hit.distance((Vec4f){ 1, 1, 3, 1 }) < 1e-5f);
+```
+
+[lib/std/math.cove:2775](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2775)
 
 ### <a id="T-4-4-.inverse_rigid"></a>`T<4,4>::inverse_rigid`
 
@@ -3249,7 +5208,21 @@ Returns:
 Cost:  
 A 4×4 transpose by shuffles, three broadcasts, a multiply, two multiply-adds and a subtraction.
 
-[lib/std/math.cove:2122](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2122)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat4f, Vec3f, Vec4f };
+
+Vec3f eye = { 3, 4, 5 };
+Mat4f view = Mat4f::look_at(eye, (Vec3f){}, (Vec3f){ 0, 1, 0 });    // a rotation and a translation, no scale
+Mat4f camera = view.inverse_rigid();                                // from the camera's space to the world's
+Vec4f origin = camera * (Vec4f){ 0, 0, 0, 1 };
+
+assert(origin.distance((Vec4f){ eye, 1 }) < 1e-5f);
+```
+
+[lib/std/math.cove:2816](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2816)
 
 ### <a id="T-4-4-.translate"></a>`T<4,4>::translate`
 
@@ -3271,7 +5244,22 @@ Returns:
 Cost:  
 One matrix-vector product.
 
-[lib/std/math.cove:2144](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2144)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math as cmath { M_PI };
+import std::math { Mat4f, Vec3f, Vec4f };
+
+Vec3f hinge = { 2, 0, 0 };    // a door turns about its hinge, not about the origin
+Mat4f swing = Mat4f::rotation((Vec3f){ 0, 0, 1 }, (float)(M_PI / 2));
+Mat4f door = (Mat4f::translation(hinge) * swing).translate(-hinge);    // -hinge moves a point first
+
+assert((door * (Vec4f){ 2, 0, 0, 1 }).distance((Vec4f){ 2, 0, 0, 1 }) < 1e-5f);
+assert((door * (Vec4f){ 3, 0, 0, 1 }).distance((Vec4f){ 2, 1, 0, 1 }) < 1e-5f);
+```
+
+[lib/std/math.cove:2852](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2852)
 
 ### <a id="T-4-4-.scale"></a>`T<4,4>::scale`
 
@@ -3292,7 +5280,20 @@ Returns:
 Cost:  
 Three vector multiplies.
 
-[lib/std/math.cove:2164](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2164)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat4f, Vec3f, Vec4f };
+
+Mat4f place = Mat4f::translation((Vec3f){ 100, 0, 0 });
+Mat4f model = place.scale((Vec3f){ 2, 2, 2 });    // the points are scaled first, then moved
+Vec4f corner = model * (Vec4f){ 1, 1, 0, 1 };
+
+assert(corner.x == 102 && corner.y == 2);    // the place itself is not scaled
+```
+
+[lib/std/math.cove:2884](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2884)
 
 ### <a id="T-4-4-.to_quat"></a>`T<4,4>::to_quat`
 
@@ -3309,7 +5310,21 @@ Returns:
 Cost:  
 Ten adds or subtractions, three compares, a square root, a division and four multiplies.
 
-[lib/std/math.cove:2179](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2179)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat4f, Quatf, Vec3f };
+
+Mat4f start = Mat4f::affine((Vec3f){ 5, 0, 0 }, Quatf::identity(), (Vec3f){ 1, 1, 1 });
+Mat4f end = Mat4f::rotation((Vec3f){ 0, 1, 0 }, 1);
+Quatf between = start.to_quat().slerp(end.to_quat(), 0.5f);    // matrices do not blend, their rotations do
+Quatf half = Quatf::from_axis_angle((Vec3f){ 0, 1, 0 }, 0.5f);
+
+assert(between.dot(half) > 1 - 1e-5f);    // 1 for the same rotation
+```
+
+[lib/std/math.cove:2912](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2912)
 
 ### <a id="T-4-4-.project"></a>`T<4,4>::project`
 
@@ -3332,7 +5347,22 @@ Returns:
 Cost:  
 A matrix-vector product, a division of each lane and two multiply-adds.
 
-[lib/std/math.cove:2197](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2197)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat4f, Vec2f, Vec3f, Vec4f };
+
+Mat4f view = Mat4f::look_at((Vec3f){ 0, 0, 5 }, (Vec3f){}, (Vec3f){ 0, 1, 0 });
+Mat4f camera = Mat4f::perspective(1, 800.0f / 600, 1, 100) * view;
+Vec4f viewport = { 0, 0, 800, 600 };
+Vec3f label = camera.project((Vec3f){}, viewport);    // where to write the name of what is at the origin
+
+assert(label.xy.distance((Vec2f){ 400, 300 }) < 0.01f);    // the middle of the window, in pixels
+assert(label.z > 0 && label.z < 1);                        // between the near and the far plane
+```
+
+[lib/std/math.cove:2944](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2944)
 
 ### <a id="T-4-4-.project_gl"></a>`T<4,4>::project_gl`
 
@@ -3355,7 +5385,22 @@ Returns:
 Cost:  
 A matrix-vector product, a division of each lane and three multiply-adds.
 
-[lib/std/math.cove:2219](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2219)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat4f, Vec3f, Vec4f };
+
+Mat4f projection = Mat4f::perspective_gl(1, 1, 1, 100);
+Vec4f viewport = { 0, 0, 512, 512 };
+Vec3f near = projection.project_gl((Vec3f){ 0, 0, -1 }, viewport);
+Vec3f far = projection.project_gl((Vec3f){ 0, 0, -100 }, viewport);
+
+assert(near.distance((Vec3f){ 256, 256, 0 }) < 0.01f);    // depth -1 of the projection is 0 in the window
+assert(far.distance((Vec3f){ 256, 256, 1 }) < 0.01f);
+```
+
+[lib/std/math.cove:2980](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2980)
 
 ### <a id="T-4-4-.unproject"></a>`T<4,4>::unproject`
 
@@ -3378,7 +5423,24 @@ Returns:
 Cost:  
 Two multiply-adds and a division, a matrix-vector product and a division of each lane.
 
-[lib/std/math.cove:2241](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2241)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat4f, Vec3f, Vec4f };
+
+Mat4f view = Mat4f::look_at((Vec3f){ 0, 0, 5 }, (Vec3f){}, (Vec3f){ 0, 1, 0 });
+Mat4f back = (Mat4f::perspective(1, 1, 1, 10) * view).inverse();
+Vec4f viewport = { 0, 0, 600, 600 };
+Vec3f from = back.unproject((Vec3f){ 300, 300, 0 }, viewport);    // under the mouse, on the near plane
+Vec3f to = back.unproject((Vec3f){ 300, 300, 1 }, viewport);      // and on the far plane
+Vec3f ray = (to - from).normalize();                              // what it meets first is what was clicked
+
+assert(from.distance((Vec3f){ 0, 0, 4 }) < 1e-3f);
+assert(ray.distance((Vec3f){ 0, 0, -1 }) < 1e-3f);
+```
+
+[lib/std/math.cove:3018](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3018)
 
 ### <a id="T-4-4-.unproject_gl"></a>`T<4,4>::unproject_gl`
 
@@ -3401,11 +5463,26 @@ Returns:
 Cost:  
 Three multiply-adds and a division, a matrix-vector product and a division of each lane.
 
-[lib/std/math.cove:2262](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2262)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat4f, Vec3f, Vec4f };
+
+Mat4f projection = Mat4f::perspective_gl(1, 1, 1, 10);
+Vec4f viewport = { 0, 0, 600, 600 };
+Vec3f point = { 0.5f, -0.25f, -2 };
+Vec3f window = projection.project_gl(point, viewport);    // x, y and the depth, as a depth buffer holds it
+Vec3f again = projection.inverse().unproject_gl(window, viewport);
+
+assert(again.distance(point) < 1e-3f);
+```
+
+[lib/std/math.cove:3053](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3053)
 
 ## <a id="impl-Mat4f"></a>`impl Mat4f`
 
-[lib/std/math.cove:2270](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2270)
+[lib/std/math.cove:3061](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3061)
 
 ### <a id="Mat4f.affine_all"></a>`Mat4f::affine_all`
 
@@ -3429,7 +5506,24 @@ Cost:
 O(n) in `translations.len`: an [`affine`](#T-4-4-.affine) each, two at a time with AVX. The loop is a call, in AVX2 where an x86-64
 processor has it.
 
-[lib/std/math.cove:2286](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2286)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat4f, Quatf, Vec3f, Vec4f };
+
+const Vec3f places[] = { { 0, 0, 0 }, { 4, 0, 0 } };    // of two crates
+const Quatf turns[] = { Quatf::identity(), Quatf::identity() };
+const Vec3f sizes[] = { { 1, 1, 1 }, { 1, 3, 1 } };
+Mat4f models[2];
+
+Mat4f::affine_all(places, turns, sizes, models);
+Vec4f top = models[1] * (Vec4f){ 0, 1, 0, 1 };
+
+assert(top.x == 4 && top.y == 3);
+```
+
+[lib/std/math.cove:3093](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3093)
 
 ### <a id="Mat4f.transform_points"></a>`Mat4f::transform_points`
 
@@ -3451,7 +5545,22 @@ Cost:
 O(n) in `points.len`: a 3×3 matrix times a vector and an addition each, two at a time with AVX. The loop is a
 call, in AVX2 where an x86-64 processor has it.
 
-[lib/std/math.cove:2308](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2308)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat4f, Quatf, Vec3f };
+
+const Vec3f corners[] = { { 0, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 } };    // a mesh, which is kept
+Vec3f placed[3];
+Mat4f model = Mat4f::affine((Vec3f){ 10, 0, 0 }, Quatf::identity(), (Vec3f){ 2, 2, 2 });
+
+model.transform_points(corners, placed);
+assert(placed[0].x == 10);    // the translation counts, as each is a point
+assert(placed[1].x == 12 && placed[2].y == 2);
+```
+
+[lib/std/math.cove:3129](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3129)
 
 ### <a id="Mat4f.transform_all"></a>`Mat4f::transform_all`
 
@@ -3473,7 +5582,22 @@ Cost:
 O(n) in `vectors.len`: a matrix times a vector each, two at a time with AVX. The loop is a call, in AVX2 where an
 x86-64 processor has it.
 
-[lib/std/math.cove:2327](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2327)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat4f, Vec4f };
+
+Mat4f projection = Mat4f::perspective(1, 1, 1, 100);
+const Vec4f corners[] = { { 0, 0, -2, 1 }, { 0, 0, 3, 1 } };
+Vec4f clip[2];
+
+projection.transform_all(corners, clip);    // w is kept, as clipping needs it
+assert(clip[0].w == 2);
+assert(clip[1].w == -3);    // below 0: behind the camera
+```
+
+[lib/std/math.cove:3162](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3162)
 
 ### <a id="Mat4f.transform_matrices"></a>`Mat4f::transform_matrices`
 
@@ -3496,11 +5620,26 @@ Cost:
 O(n) in `matrices.len`: a 4×4 matrix product each, two columns at a time with AVX. The loop is a call, in AVX2
 where an x86-64 processor has it.
 
-[lib/std/math.cove:2346](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2346)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat4f, Vec3f, Vec4f };
+
+Mat4f view_projection = Mat4f::perspective(1, 1, 1, 100) * Mat4f::translation((Vec3f){ 0, 0, -10 });
+Mat4f models[] = { Mat4f::identity(), Mat4f::translation((Vec3f){ 0, 0, 4 }) };
+
+view_projection.transform_matrices(models, models);    // one matrix per object for the vertex shader
+Vec4f clip = models[1] * (Vec4f){ 0, 0, 0, 1 };
+
+assert(clip.w > 6 - 1e-5f && clip.w < 6 + 1e-5f);    // 6 units in front of the camera
+```
+
+[lib/std/math.cove:3195](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3195)
 
 ## <a id="impl-Mat4d"></a>`impl Mat4d`
 
-[lib/std/math.cove:2354](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2354)
+[lib/std/math.cove:3203](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3203)
 
 ### <a id="Mat4d.inverse_rigid"></a>`Mat4d::inverse_rigid`
 
@@ -3518,7 +5657,21 @@ Returns:
 Cost:  
 A 3×3 transpose by shuffles, a matrix-vector product and a negation.
 
-[lib/std/math.cove:2408](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2408)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat4d, Vec3d, Vec4d };
+
+// A satellite's pose, in metres from the centre of the earth: floats of this size are 0.5 m apart.
+Mat4d pose = Mat4d::translation((Vec3d){ 6778137.125, 0, 0 }) * Mat4d::rotation((Vec3d){ 0, 0, 1 }, 1);
+Vec4d antenna = { 2.5, -1, 0.25, 1 };    // on the satellite
+Vec4d back = pose.inverse_rigid() * (pose * antenna);
+
+assert(back.distance(antenna) < 1e-6);    // within a micrometre
+```
+
+[lib/std/math.cove:3270](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3270)
 
 ### <a id="Mat4d.affine_all"></a>`Mat4d::affine_all`
 
@@ -3541,7 +5694,24 @@ not overlap the inputs. Elements past `translations.len` keep their values.
 Cost:  
 O(n) in `translations.len`: an [`affine`](#T-4-4-.affine) each. The loop is a call, in AVX2 where an x86-64 processor has it.
 
-[lib/std/math.cove:2430](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2430)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat4d, Quatd, Vec3d, Vec4d };
+
+const Vec3d places[] = { { 16777217, 0, 0 }, { 0, 16777219, 0 } };    // in a world of odd metres above 2^24
+const Quatd turns[] = { Quatd::identity(), Quatd::identity() };
+const Vec3d sizes[] = { { 1, 1, 1 }, { 1, 1, 1 } };
+Mat4d models[2];
+
+Mat4d::affine_all(places, turns, sizes, models);
+Vec4d corner = models[0] * (Vec4d){ 0.5, 0, 0, 1 };
+
+assert(corner.x == 16777217.5);    // which a float would round
+```
+
+[lib/std/math.cove:3308](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3308)
 
 ### <a id="Mat4d.transform_points"></a>`Mat4d::transform_points`
 
@@ -3563,7 +5733,22 @@ Cost:
 O(n) in `points.len`: a 3×3 matrix times a vector and an addition each. The loop is a call, in AVX2 where an
 x86-64 processor has it.
 
-[lib/std/math.cove:2452](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2452)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat4d, Vec3d };
+
+const Vec3d world[] = { { 16777217, 0, 2 }, { 16777216, 1, 0 } };    // far from the world's origin
+Vec3d near[2];
+Mat4d to_camera = Mat4d::translation((Vec3d){ -16777216, 0, 0 });
+
+to_camera.transform_points(world, near);    // now small enough to go on in float
+assert(near[0].x == 1 && near[0].z == 2);
+assert(near[1].x == 0 && near[1].y == 1);
+```
+
+[lib/std/math.cove:3344](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3344)
 
 ### <a id="Mat4d.transform_all"></a>`Mat4d::transform_all`
 
@@ -3585,7 +5770,21 @@ Cost:
 O(n) in `vectors.len`: a matrix times a vector each. The loop is a call, in AVX2 where an x86-64 processor has
 it.
 
-[lib/std/math.cove:2471](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2471)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat4d, Vec3d, Vec4d };
+
+Mat4d move = Mat4d::translation((Vec3d){ 0, 100, 0 });
+Vec4d ray[] = { { 1, 2, 3, 1 }, { 0, 0, -1, 0 } };    // its start, with w 1, and its direction, with w 0
+
+move.transform_all(ray, ray);
+assert(ray[0].y == 102);
+assert(ray[1].y == 0 && ray[1].z == -1);    // transform_points would have moved the direction too
+```
+
+[lib/std/math.cove:3376](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3376)
 
 ### <a id="Mat4d.transform_matrices"></a>`Mat4d::transform_matrices`
 
@@ -3607,7 +5806,23 @@ same elements as `matrices`, to work in place, or none of them; this matrix may 
 Cost:  
 O(n) in `matrices.len`: a 4×4 matrix product each. The loop is a call, in AVX2 where an x86-64 processor has it.
 
-[lib/std/math.cove:2489](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2489)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat4d, Vec3d };
+
+// Two robots on a moving platform, each placed relative to it.
+const Mat4d on_platform[] = { Mat4d::translation((Vec3d){ 1, 0, 0 }), Mat4d::translation((Vec3d){ 0, 0, 2 }) };
+Mat4d platform = Mat4d::translation((Vec3d){ 50, 0, 0 });
+Mat4d in_world[2];
+
+platform.transform_matrices(on_platform, in_world);
+assert(in_world[0][3].x == 51);    // column 3 is where the origin goes
+assert(in_world[1][3].x == 50 && in_world[1][3].z == 2);
+```
+
+[lib/std/math.cove:3409](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3409)
 
 ## <a id="Quat"></a>`Quat`
 
@@ -3619,13 +5834,30 @@ A rotation as a unit quaternion of `float` or `double` elements: (x, y, z, w) in
 and z and the real part in w, as glam, cglm and DirectXMath store it, and glam's `DQuat` in `double`. The zero value
 is not a rotation; [`Quatf::identity()`](#Quat.identity) is the rotation by nothing. `a * b` rotates by `b`, then by `a`.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math as cmath { M_PI };
+import std::math { Quat, Quatf, Vec3f };
+
+Vec3f forward = { 0, 0, -1 };
+Quatf turn_left = Quatf::from_axis_angle((Vec3f){ 0, 1, 0 }, (float)(M_PI / 2));
+Quatf look_up = Quatf::from_axis_angle((Vec3f){ 1, 0, 0 }, (float)(M_PI / 2));
+Quat<float> up_first = turn_left * look_up;    // Quatf is Quat<float>, and the right one turns first
+Quat<float> left_first = look_up * turn_left;
+
+assert(up_first.rotate(forward).distance((Vec3f){ 0, 1, 0 }) < 1e-5f);       // up, which turning left keeps
+assert(left_first.rotate(forward).distance((Vec3f){ -1, 0, 0 }) < 1e-5f);    // left, which looking up keeps
+```
+
 Fields:
 
 - [`T<4> v`](#Quat.v): (x, y, z, w); public, so a quaternion uploads or swizzles as its vector
 
 Impls: [`impl<T: ops::Float> Quat<T>`](#impl-T-ops.Float-Quat-T), [`impl Quatf`](#impl-Quatf), [`impl Quatd`](#impl-Quatd), [`impl<T: ops::Float> ops::Mul for Quat<T>`](#impl-T-ops.Float-ops.Mul-for-Quat-T), [`impl ops::Mul for Quatf`](#impl-ops.Mul-for-Quatf), [`impl ops::Mul for Quatd`](#impl-ops.Mul-for-Quatd).
 
-[lib/std/math.cove:2502](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2502)
+[lib/std/math.cove:3438](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3438)
 
 ### <a id="Quat.v"></a>`Quat.v`
 
@@ -3635,7 +5867,7 @@ T<4> v
 
 (x, y, z, w); public, so a quaternion uploads or swizzles as its vector
 
-[lib/std/math.cove:2503](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2503)
+[lib/std/math.cove:3439](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3439)
 
 ## <a id="Quatf"></a>`Quatf`
 
@@ -3647,7 +5879,7 @@ the quaternion of floats, in one Vec4f
 
 Impls: [`impl<T: ops::Float> Quat<T>`](#impl-T-ops.Float-Quat-T), [`impl Quatf`](#impl-Quatf), [`impl ops::Mul for Quatf`](#impl-ops.Mul-for-Quatf).
 
-[lib/std/math.cove:2506](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2506)
+[lib/std/math.cove:3442](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3442)
 
 ## <a id="Quatd"></a>`Quatd`
 
@@ -3659,11 +5891,11 @@ the quaternion of doubles, in one Vec4d
 
 Impls: [`impl<T: ops::Float> Quat<T>`](#impl-T-ops.Float-Quat-T), [`impl Quatd`](#impl-Quatd), [`impl ops::Mul for Quatd`](#impl-ops.Mul-for-Quatd).
 
-[lib/std/math.cove:2507](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2507)
+[lib/std/math.cove:3443](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3443)
 
 ## <a id="impl-T-ops.Float-Quat-T"></a>`impl<T: ops::Float> Quat<T>`
 
-[lib/std/math.cove:2509](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2509)
+[lib/std/math.cove:3445](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3445)
 
 ### <a id="Quat.identity"></a>`Quat::identity`
 
@@ -3680,7 +5912,26 @@ Returns:
 Cost:  
 A constant.
 
-[lib/std/math.cove:2519](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2519)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Quatf, Vec3f };
+
+struct Player {
+    Vec3f position;
+    Quatf facing;
+}
+
+int main() {
+    Player player = { .facing = Quatf::identity() };    // {} would be no rotation
+    Vec3f ahead = player.facing.rotate((Vec3f){ 0, 0, -1 });
+
+    assert(ahead.x == 0 && ahead.y == 0 && ahead.z == -1);
+}
+```
+
+[lib/std/math.cove:3473](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3473)
 
 ### <a id="Quat.from_axis_angle"></a>`Quat::from_axis_angle`
 
@@ -3702,7 +5953,21 @@ Returns:
 Cost:  
 One sine and cosine evaluation of two lanes, as `T<2>`'s `sincos`, and a multiply.
 
-[lib/std/math.cove:2536](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2536)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math as cmath { M_PI };
+import std::math { Quatf, Vec3f };
+
+Vec3f diagonal = { 1, 1, 1 };
+Quatf third = Quatf::from_axis_angle(diagonal.normalize(), (float)(2 * M_PI / 3));    // the axis has length 1
+Vec3f x = third.rotate((Vec3f){ 1, 0, 0 });
+
+assert(x.distance((Vec3f){ 0, 1, 0 }) < 1e-5f);    // a third of a turn takes the x axis to the y axis
+```
+
+[lib/std/math.cove:3503](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3503)
 
 ### <a id="Quat.rotate"></a>`Quat::rotate`
 
@@ -3724,7 +5989,21 @@ Returns:
 Cost:  
 Two cross products, two multiplies and two adds.
 
-[lib/std/math.cove:2556](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2556)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math as cmath { M_PI };
+import std::math { Quatf, Vec3f };
+
+Vec3f ship = { 100, 0, 0 };
+Quatf heading = Quatf::from_axis_angle((Vec3f){ 0, 1, 0 }, (float)(M_PI / 2));
+Vec3f muzzle = ship + heading.rotate((Vec3f){ 0, 0, -2 });    // 2 units before the ship's centre
+
+assert(muzzle.distance((Vec3f){ 98, 0, 0 }) < 1e-4f);
+```
+
+[lib/std/math.cove:3536](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3536)
 
 ### <a id="Quat.conjugate"></a>`Quat::conjugate`
 
@@ -3741,7 +6020,27 @@ Returns:
 Cost:  
 One XOR.
 
-[lib/std/math.cove:2578](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2578)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math;
+import std::ops;
+
+// Where a point of the world is as seen by someone who faces `facing`, in either precision.
+T<3> as_seen<T: ops::Float>(math::Quat<T> facing, T<3> point) {
+    return facing.conjugate().rotate(point);
+}
+
+int main() {
+    math::Quatd half_turn = { { 0, 1, 0, 0 } };    // about y
+    math::Vec3d seen = as_seen(half_turn, (math::Vec3d){ 3, 0, 5 });
+
+    assert(seen.x == -3 && seen.z == -5);
+}
+```
+
+[lib/std/math.cove:3577](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3577)
 
 ### <a id="Quat.inverse"></a>`Quat::inverse`
 
@@ -3758,7 +6057,19 @@ Returns:
 Cost:  
 A dot product, an XOR and a division of each lane.
 
-[lib/std/math.cove:2593](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2593)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Quatf };
+
+Quatf q = { { 0, 0, 2, 2 } };    // not of length 1, so its conjugate would not undo it
+Quatf nothing = q * q.inverse();
+
+assert(nothing.v.distance(Quatf::identity().v) < 1e-5f);
+```
+
+[lib/std/math.cove:3603](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3603)
 
 ### <a id="Quat.normalize"></a>`Quat::normalize`
 
@@ -3775,7 +6086,23 @@ Returns:
 Cost:  
 A dot product, a square root and a division of each lane.
 
-[lib/std/math.cove:2606](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2606)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Quatf, Vec3f };
+
+Quatf step = Quatf::from_axis_angle((Vec3f){ 0, 1, 0 }, 0.01f);
+Quatf spin = Quatf::identity();
+
+for (int frame = 0; frame < 1000; frame++) {
+    spin = (step * spin).normalize();    // else each product's rounding would stay in the length
+}
+
+assert(spin.v.length() > 1 - 1e-6f && spin.v.length() < 1 + 1e-6f);
+```
+
+[lib/std/math.cove:3631](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3631)
 
 ### <a id="Quat.dot"></a>`Quat::dot`
 
@@ -3796,7 +6123,21 @@ Returns:
 Cost:  
 Four multiplies and three adds.
 
-[lib/std/math.cove:2622](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2622)
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::math as cmath { acosf, fabsf, M_PI };
+import std::math { Quatf, Vec3f };
+
+Quatf turret = Quatf::identity();
+Quatf aim = Quatf::from_axis_angle((Vec3f){ 0, 1, 0 }, (float)(M_PI / 3));
+float angle = 2 * acosf(fabsf(turret.dot(aim)));    // fabsf, as q and -q are the same rotation
+
+assert(fabsf(angle - (float)(M_PI / 3)) < 1e-5f);    // 60 degrees left to turn
+```
+
+[lib/std/math.cove:3660](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3660)
 
 ### <a id="Quat.nlerp"></a>`Quat::nlerp`
 
@@ -3819,7 +6160,21 @@ Returns:
 Cost:  
 Two dot products, a square root and about four vector operations.
 
-[lib/std/math.cove:2640](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2640)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Quatf, Vec3f };
+
+Vec3f up = { 0, 1, 0 };
+Quatf from = Quatf::from_axis_angle(up, 0);
+Quatf to = Quatf::from_axis_angle(up, 0.1f);
+Quatf halfway = from.nlerp(to, 0.5f);    // of two poses a frame apart, where the uneven rate does not matter
+
+assert(halfway.v.distance(Quatf::from_axis_angle(up, 0.05f).v) < 1e-6f);
+```
+
+[lib/std/math.cove:3691](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3691)
 
 ### <a id="Quat.slerp"></a>`Quat::slerp`
 
@@ -3844,7 +6199,21 @@ Cost:
 A dot product, a degree-7 arc cosine and a square root of two lanes in `double`, one two-lane sine evaluation
 and two multiply-adds of `T<4>`.
 
-[lib/std/math.cove:2666](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2666)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Quatf, Vec3f };
+
+Vec3f up = { 0, 1, 0 };
+Quatf from = Quatf::from_axis_angle(up, 0);
+Quatf to = Quatf::from_axis_angle(up, 2);
+Quatf quarter = from.slerp(to, 0.25f);    // a camera that turns at a constant rate, a quarter of the time in
+
+assert(quarter.v.distance(Quatf::from_axis_angle(up, 0.5f).v) < 1e-5f);    // a quarter of the angle too
+```
+
+[lib/std/math.cove:3730](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3730)
 
 ### <a id="Quat.slerp_fast"></a>`Quat::slerp_fast`
 
@@ -3869,9 +6238,24 @@ Returns:
 Cost:  
 A dot product, eight multiply-add steps on two lanes and two vector multiply-adds.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Quatf, Vec3f };
+
+Vec3f axis = { 1, 0, 0 };
+Quatf rest = Quatf::from_axis_angle(axis, 0);
+Quatf bent = Quatf::from_axis_angle(axis, 1.5f);
+Quatf knee = rest.slerp_fast(bent, 0.25f);    // one of the many joints of a crowd
+Quatf exact = rest.slerp(bent, 0.25f);
+
+assert(knee.v.distance(exact.v) < 1e-4f);
+```
+
 See: David Eberly, "A Fast and Accurate Estimate for SLERP".
 
-[lib/std/math.cove:2722](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2722)
+[lib/std/math.cove:3800](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3800)
 
 ### <a id="Quat.to_mat3"></a>`Quat::to_mat3`
 
@@ -3888,7 +6272,21 @@ Returns:
 Cost:  
 [`to_mat4`](#Quat.to_mat4)'s, less its fourth column.
 
-[lib/std/math.cove:2755](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2755)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat3f, Quatf, Vec3f };
+
+Quatf half_turn = { { 0, 0, 1, 0 } };    // about z
+Mat3f m = half_turn.to_mat3();
+Vec3f right = m[0];    // the columns are where x, y and z point after the turn
+
+assert(right.x == -1 && right.y == 0 && right.z == 0);
+assert(m[2].z == 1);
+```
+
+[lib/std/math.cove:3846](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3846)
 
 ### <a id="Quat.to_mat4"></a>`Quat::to_mat4`
 
@@ -3905,11 +6303,24 @@ Returns:
 Cost:  
 Four products, four adds or subtractions and 11 shuffles or swizzles.
 
-[lib/std/math.cove:2770](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2770)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Mat4f, Quatf, Vec3f, Vec4f };
+
+Quatf half_turn = { { 0, 1, 0, 0 } };    // about y
+Mat4f model = Mat4f::translation((Vec3f){ 0, 3, 0 }) * half_turn.to_mat4();
+Vec4f nose = model * (Vec4f){ 0, 0, -1, 1 };
+
+assert(nose.y == 3 && nose.z == 1);
+```
+
+[lib/std/math.cove:3873](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3873)
 
 ## <a id="impl-Quatf"></a>`impl Quatf`
 
-[lib/std/math.cove:2791](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2791)
+[lib/std/math.cove:3894](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3894)
 
 ### <a id="Quatf.conjugate"></a>`Quatf::conjugate`
 
@@ -3926,7 +6337,21 @@ Returns:
 Cost:  
 One XOR.
 
-[lib/std/math.cove:2801](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2801)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Quatf, Vec3f };
+
+Quatf tilt = Quatf::from_axis_angle((Vec3f){ 0, 0, 1 }, 0.3f);
+Vec3f point = { 1, 2, 3 };
+Vec3f tilted = tilt.rotate(point);
+Vec3f upright = tilt.conjugate().rotate(tilted);    // turns back
+
+assert(upright.distance(point) < 1e-5f);
+```
+
+[lib/std/math.cove:3917](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3917)
 
 ### <a id="Quatf.rotate_all"></a>`Quatf::rotate_all`
 
@@ -3947,11 +6372,25 @@ elements as `points`, to work in place, or none of them. Elements past `points.l
 Cost:  
 O(n) in `points.len`: a [`to_mat3`](#Quat.to_mat3), then what [`Mat3f`](types/matrix.md#Mat3f)'s `transform_all` costs.
 
-[lib/std/math.cove:2820](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2820)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Quatf, Vec3f };
+
+Quatf half_turn = { { 1, 0, 0, 0 } };    // about x, the axle
+Vec3f rim[] = { { 0, 1, 0 }, { 0, 0, 1 }, { 0, -1, 0 }, { 0, 0, -1 } };
+
+half_turn.rotate_all(rim, rim);
+assert(rim[0].distance((Vec3f){ 0, -1, 0 }) < 1e-6f);    // the valve is at the bottom now
+assert(rim[3].distance((Vec3f){ 0, 0, 1 }) < 1e-6f);
+```
+
+[lib/std/math.cove:3949](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3949)
 
 ## <a id="impl-Quatd"></a>`impl Quatd`
 
-[lib/std/math.cove:2825](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2825)
+[lib/std/math.cove:3954](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3954)
 
 ### <a id="Quatd.conjugate"></a>`Quatd::conjugate`
 
@@ -3968,7 +6407,21 @@ Returns:
 Cost:  
 One XOR.
 
-[lib/std/math.cove:2835](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2835)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Quatd, Vec3d };
+
+Vec3d axis = { 0, 0, 1 };
+Quatd before = Quatd::from_axis_angle(axis, 1);
+Quatd after = Quatd::from_axis_angle(axis, 1.25);
+Quatd turned = after * before.conjugate();    // the rotation from one reading of a gyroscope to the next
+
+assert(turned.v.distance(Quatd::from_axis_angle(axis, 0.25).v) < 1e-12);
+```
+
+[lib/std/math.cove:3977](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L3977)
 
 ### <a id="Quatd.slerp"></a>`Quatd::slerp`
 
@@ -3993,7 +6446,21 @@ Cost:
 A dot product, C's `acos`, whose cost the C library decides, a square root and a division, one sine evaluation
 for two angles, as `Vector<double>`'s `sin`, and two multiply-adds of [`Vec4d`](types/vector.md#Vec4d).
 
-[lib/std/math.cove:2857](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2857)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Quatd, Vec3d };
+
+Vec3d axis = { 0, 0, 1 };
+Quatd dusk = Quatd::from_axis_angle(axis, 0);    // a telescope's aim, logged at two times
+Quatd dawn = Quatd::from_axis_angle(axis, 3);
+Quatd logged = dusk.slerp(dawn, 0.1);    // and wanted at a time between them
+
+assert(logged.v.distance(Quatd::from_axis_angle(axis, 0.3).v) < 1e-12);
+```
+
+[lib/std/math.cove:4012](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L4012)
 
 ### <a id="Quatd.slerp_fast"></a>`Quatd::slerp_fast`
 
@@ -4015,7 +6482,21 @@ Returns:
 Cost:  
 A dot product, eight multiply-add steps on two lanes and two vector multiply-adds.
 
-[lib/std/math.cove:2894](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2894)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Quatd, Vec3d };
+
+Vec3d axis = { 0, 1, 0 };
+Quatd from = Quatd::from_axis_angle(axis, 0);
+Quatd to = Quatd::from_axis_angle(axis, 1);
+double error = from.slerp_fast(to, 0.25).v.distance(from.slerp(to, 0.25).v);
+
+assert(error < 1e-4);    // the polynomial's error, in double as in float
+```
+
+[lib/std/math.cove:4062](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L4062)
 
 ### <a id="Quatd.rotate_all"></a>`Quatd::rotate_all`
 
@@ -4036,11 +6517,27 @@ elements as `points`, to work in place, or none of them. Elements past `points.l
 Cost:  
 O(n) in `points.len`: a [`to_mat3`](#Quat.to_mat3), then what [`Mat3d`](types/matrix.md#Mat3d)'s `transform_all` costs.
 
-[lib/std/math.cove:2931](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2931)
+Example:
+
+```cove
+import std::libc::assert;
+import std::math { Quatd, Vec3d };
+
+Quatd turn = Quatd::from_axis_angle((Vec3d){ 0, 0, 1 }, 1e-6);    // what the sky turns in 14 milliseconds
+const Vec3d stars[] = { { 1, 0, 0 }, { 0, 0, 1 } };
+Vec3d seen[2];
+
+turn.rotate_all(stars, seen);
+assert(seen[0].y > 0.999e-6 && seen[0].y < 1.001e-6);
+assert(seen[0].x < 1);     // by 5e-13, which a float cannot hold beside 1
+assert(seen[1].z == 1);    // the pole star stays
+```
+
+[lib/std/math.cove:4114](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L4114)
 
 ## <a id="impl-T-ops.Float-ops.Mul-for-Quat-T"></a>`impl<T: ops::Float> ops::Mul for Quat<T>`
 
-[lib/std/math.cove:2936](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2936)
+[lib/std/math.cove:4119](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L4119)
 
 ### <a id="Quat.Mul.mul"></a>`Quat::Mul::mul`
 
@@ -4070,11 +6567,11 @@ The impl's function, whose cost the impl decides. `*` calls it directly, and the
 operand is passed by its address, or copied into a one-element array when it is not an lvalue qualified at most
 `const`. A built-in type has no impl: its `*` is C's operator.
 
-[lib/std/math.cove:2943](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2943)
+[lib/std/math.cove:4126](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L4126)
 
 ## <a id="impl-ops.Mul-for-Quatf"></a>`impl ops::Mul for Quatf`
 
-[lib/std/math.cove:2955](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2955)
+[lib/std/math.cove:4138](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L4138)
 
 ### <a id="Quatf.Mul.mul"></a>`Quatf::Mul::mul`
 
@@ -4104,11 +6601,11 @@ The impl's function, whose cost the impl decides. `*` calls it directly, and the
 operand is passed by its address, or copied into a one-element array when it is not an lvalue qualified at most
 `const`. A built-in type has no impl: its `*` is C's operator.
 
-[lib/std/math.cove:2962](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2962)
+[lib/std/math.cove:4145](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L4145)
 
 ## <a id="impl-ops.Mul-for-Quatd"></a>`impl ops::Mul for Quatd`
 
-[lib/std/math.cove:2974](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2974)
+[lib/std/math.cove:4157](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L4157)
 
 ### <a id="Quatd.Mul.mul"></a>`Quatd::Mul::mul`
 
@@ -4138,4 +6635,4 @@ The impl's function, whose cost the impl decides. `*` calls it directly, and the
 operand is passed by its address, or copied into a one-element array when it is not an lvalue qualified at most
 `const`. A built-in type has no impl: its `*` is C's operator.
 
-[lib/std/math.cove:2981](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L2981)
+[lib/std/math.cove:4164](https://github.com/jimka/covelang/blob/main/lib/std/math.cove#L4164)
