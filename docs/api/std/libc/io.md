@@ -236,9 +236,29 @@ Returns:
 Cost:  
 A system call to open the file, which the kernel decides, and an allocation for the stream.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+FILE *out = fopen("settings.txt", "wx");    // x: fails rather than empty a file that is there already
+assert(out != nullptr);
+fputs("volume=7\n", out);
+fclose(out);
+
+FILE *in = fopen("settings.txt", "r");
+assert(in != nullptr);
+int volume = 0;
+int fields = fscanf(in, "volume=%d", &volume);
+fclose(in);
+remove("settings.txt");
+assert(fields == 1 && volume == 7);
+```
+
 See: C23 7.23.5.3.
 
-[lib/std/libc/io.cove:156](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L156)
+[lib/std/libc/io.cove:175](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L175)
 
 ## <a id="freopen"></a>`freopen`
 
@@ -262,9 +282,29 @@ Returns:
 Cost:  
 What `fclose` and `fopen` cost.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+FILE *log = fopen("monday.log", "wx");
+assert(log != nullptr);
+fputs("backup done\n", log);
+
+log = freopen("tuesday.log", "wx", log);    // closes monday.log and goes on in a new file
+assert(log != nullptr);
+fputs("backup started\n", log);
+fclose(log);
+
+int monday = remove("monday.log");
+int tuesday = remove("tuesday.log");
+assert(monday == 0 && tuesday == 0);
+```
+
 See: C23 7.23.5.4.
 
-[lib/std/libc/io.cove:175](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L175)
+[lib/std/libc/io.cove:213](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L213)
 
 ## <a id="fclose"></a>`fclose`
 
@@ -286,9 +326,25 @@ Returns:
 Cost:  
 The flush's write, a system call to close the file, and freeing the stream.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+FILE *report = fopen("report.txt", "wx");
+assert(report != nullptr);
+fputs("total 42\n", report);
+
+bool saved = !ferror(report);
+saved = fclose(report) == 0 && saved;    // the last bytes are written here, so this can fail as well
+remove("report.txt");
+assert(saved);
+```
+
 See: C23 7.23.5.1.
 
-[lib/std/libc/io.cove:192](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L192)
+[lib/std/libc/io.cove:245](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L245)
 
 ## <a id="fflush"></a>`fflush`
 
@@ -309,9 +365,33 @@ Returns:
 Cost:  
 A write system call when the buffer holds bytes; nothing otherwise.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::libc::string;
+
+FILE *log = fopen("job.log", "wx");
+assert(log != nullptr);
+fputs("step 1 done\n", log);
+int flushed = fflush(log);    // hands the line to the file, while the log stays open
+assert(flushed == 0);
+
+FILE *reader = fopen("job.log", "r");
+assert(reader != nullptr);
+char line[32];
+char *got = fgets(line, sizeof(line), reader);
+assert(got != nullptr && strcmp(line, "step 1 done\n") == 0);
+
+fclose(reader);
+fclose(log);
+remove("job.log");
+```
+
 See: C23 7.23.5.2.
 
-[lib/std/libc/io.cove:208](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L208)
+[lib/std/libc/io.cove:284](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L284)
 
 ## <a id="fflush_unlocked"></a>`fflush_unlocked`
 
@@ -333,9 +413,28 @@ Returns:
 Cost:  
 A write system call when the buffer holds bytes; nothing otherwise.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+int failed = 0;
+flockfile(stdout);    // no other thread writes between the dots
+
+for (int step = 0; step < 3; step++) {
+    putchar_unlocked('.');
+    failed |= fflush_unlocked(stdout);    // shows this dot before the next step starts
+}
+
+putchar_unlocked('\n');
+funlockfile(stdout);
+assert(failed == 0);
+```
+
 See: glibc's stdio.h.
 
-[lib/std/libc/io.cove:225](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L225)
+[lib/std/libc/io.cove:319](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L319)
 
 ## <a id="setbuf"></a>`setbuf`
 
@@ -354,9 +453,30 @@ Parameters:
 Cost:  
 Constant.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+FILE *trace = fopen("trace.log", "wx");
+assert(trace != nullptr);
+setbuf(trace, nullptr);    // no buffer, so nothing waits for a flush that a crash would skip
+fputs("entering parser", trace);
+
+FILE *reader = fopen("trace.log", "r");
+assert(reader != nullptr);
+int first = getc(reader);
+assert(first == 'e');    // in the file already, with no fflush and no newline
+
+fclose(reader);
+fclose(trace);
+remove("trace.log");
+```
+
 See: C23 7.23.5.5.
 
-[lib/std/libc/io.cove:240](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L240)
+[lib/std/libc/io.cove:354](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L354)
 
 ## <a id="setvbuf"></a>`setvbuf`
 
@@ -380,9 +500,29 @@ Returns:
 Cost:  
 Constant.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+static char buffer[1 << 16];    // static, so it outlives the stream
+FILE *samples = tmpfile();
+assert(samples != nullptr);
+int set = setvbuf(samples, buffer, _IOFBF, sizeof(buffer));    // before the first write
+assert(set == 0);
+
+for (int i = 0; i < 1000; i++) {
+    fprintf(samples, "%d\n", i);    // 3890 bytes in all, which the buffer holds
+}
+
+int closed = fclose(samples);
+assert(closed == 0);
+```
+
 See: C23 7.23.5.6.
 
-[lib/std/libc/io.cove:259](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L259)
+[lib/std/libc/io.cove:392](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L392)
 
 ## <a id="setbuffer"></a>`setbuffer`
 
@@ -402,9 +542,27 @@ Parameters:
 Cost:  
 Constant.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+char buffer[512];    // a size of the program's choice, where setbuf takes BUFSIZ bytes
+FILE *in = tmpfile();
+assert(in != nullptr);
+setbuffer(in, buffer, sizeof(buffer));
+fputs("ok", in);
+rewind(in);
+
+int first = getc(in);
+fclose(in);    // before the buffer goes out of scope
+assert(first == 'o');
+```
+
 See: glibc's stdio.h.
 
-[lib/std/libc/io.cove:275](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L275)
+[lib/std/libc/io.cove:425](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L425)
 
 ## <a id="setlinebuf"></a>`setlinebuf`
 
@@ -421,9 +579,32 @@ Parameters:
 Cost:  
 Constant.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::libc::string;
+
+FILE *log = fopen("server.log", "wx");
+assert(log != nullptr);
+setlinebuf(log);
+fputs("listening\n", log);    // the newline writes the line out
+
+FILE *reader = fopen("server.log", "r");
+assert(reader != nullptr);
+char line[32];
+char *got = fgets(line, sizeof(line), reader);
+assert(got != nullptr && strcmp(line, "listening\n") == 0);
+
+fclose(reader);
+fclose(log);
+remove("server.log");
+```
+
 See: glibc's stdio.h.
 
-[lib/std/libc/io.cove:288](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L288)
+[lib/std/libc/io.cove:460](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L460)
 
 ## <a id="fread"></a>`fread`
 
@@ -449,9 +630,30 @@ Cost:
 O(n) in the bytes read, copied from the stream's buffer; a read system call each time the buffer runs dry, and one
 straight into `ptr` for a large read.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+char data[] = "0123456789";
+FILE *in = fmemopen(data, 10, "r");
+assert(in != nullptr);
+char chunk[4];
+size_t total = 0;
+size_t got;
+
+while ((got = fread(chunk, 1, sizeof(chunk), in)) > 0) {    // 4, 4 and then 2 bytes
+    total += got;
+}
+
+assert(total == 10 && feof(in));
+fclose(in);
+```
+
 See: C23 7.23.8.1.
 
-[lib/std/libc/io.cove:309](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L309)
+[lib/std/libc/io.cove:501](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L501)
 
 ## <a id="fread_unlocked"></a>`fread_unlocked`
 
@@ -476,9 +678,30 @@ Returns:
 Cost:  
 What `fread` costs, without the lock.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+char data[] = "\5hello\3you";    // each word after a byte that holds its length
+FILE *in = fmemopen(data, sizeof(data) - 1, "r");
+assert(in != nullptr);
+unsigned char length = 0;
+char word[256];
+
+flockfile(in);    // one lock for both reads, so no other thread takes the word between them
+size_t got = fread_unlocked(&length, 1, 1, in);
+got += fread_unlocked(word, 1, length, in);
+funlockfile(in);
+
+assert(got == 6 && word[0] == 'h' && word[4] == 'o');
+fclose(in);
+```
+
 See: glibc's stdio.h.
 
-[lib/std/libc/io.cove:329](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L329)
+[lib/std/libc/io.cove:541](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L541)
 
 ## <a id="fwrite"></a>`fwrite`
 
@@ -502,9 +725,28 @@ Returns:
 Cost:  
 O(n) in the bytes written, copied into the stream's buffer; a write system call each time the buffer fills.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+const double readings[] = { 20.5, 21.0, 19.75 };
+FILE *file = tmpfile();
+assert(file != nullptr);
+size_t written = fwrite(readings, sizeof(double), 3, file);
+assert(written == 3);    // elements, not bytes
+
+double back[3] = {};
+rewind(file);
+size_t got = fread(back, sizeof(double), 3, file);
+fclose(file);
+assert(got == 3 && back[2] == 19.75);
+```
+
 See: C23 7.23.8.2.
 
-[lib/std/libc/io.cove:348](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L348)
+[lib/std/libc/io.cove:578](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L578)
 
 ## <a id="fwrite_unlocked"></a>`fwrite_unlocked`
 
@@ -529,9 +771,29 @@ Returns:
 Cost:  
 What `fwrite` costs, without the lock.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+const char message[] = { 'p', 'i', 'n', 'g' };
+const unsigned char length = sizeof(message);
+FILE *out = tmpfile();
+assert(out != nullptr);
+
+flockfile(out);    // one lock for both writes, so the length stays next to its message
+size_t written = fwrite_unlocked(&length, 1, 1, out);
+written += fwrite_unlocked(message, 1, length, out);
+funlockfile(out);
+
+assert(written == 5);
+fclose(out);
+```
+
 See: glibc's stdio.h.
 
-[lib/std/libc/io.cove:368](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L368)
+[lib/std/libc/io.cove:617](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L617)
 
 ## <a id="fgets"></a>`fgets`
 
@@ -555,9 +817,31 @@ Returns:
 Cost:  
 O(n) in the bytes read, and a read system call each time the stream's buffer runs dry.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::libc::string;
+
+char text[] = "red\ngreen\n";
+FILE *in = fmemopen(text, sizeof(text) - 1, "r");
+assert(in != nullptr);
+char line[16];
+int lines = 0;
+
+while (fgets(line, sizeof(line), in) != nullptr) {
+    line[strcspn(line, "\n")] = '\0';    // fgets keeps the newline
+    lines++;
+}
+
+fclose(in);
+assert(lines == 2 && strcmp(line, "green") == 0);
+```
+
 See: C23 7.23.7.2.
 
-[lib/std/libc/io.cove:387](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L387)
+[lib/std/libc/io.cove:657](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L657)
 
 ## <a id="getline-getdelim"></a>`getline, getdelim`
 
@@ -583,9 +867,33 @@ an error, with `errno` set on an error.
 Cost:  
 O(n) in the bytes read, and an allocation each time the block grows.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::libc::stdlib;
+
+char text[] = "short\na line of any length\n";
+FILE *in = fmemopen(text, sizeof(text) - 1, "r");
+assert(in != nullptr);
+char *line = nullptr;
+size_t room = 0;
+ssize_t length;
+ssize_t longest = 0;
+
+while ((length = getline(&line, &room, in)) != -1) {    // one block, which grows as needed
+    longest = length > longest ? length : longest;
+}
+
+free(line);
+fclose(in);
+assert(longest == 21);    // the newline counted
+```
+
 See: POSIX.1-2024, getdelim.
 
-[lib/std/libc/io.cove:408](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L408)
+[lib/std/libc/io.cove:701](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L701)
 
 ## <a id="fputs"></a>`fputs`
 
@@ -607,9 +915,29 @@ Returns:
 Cost:  
 O(n) in the string's length, and a write system call each time the stream's buffer fills.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+const char *path[] = { "usr", "share", "doc" };
+FILE *out = tmpfile();
+assert(out != nullptr);
+
+for (int i = 0; i < 3; i++) {
+    fputs("/", out);    // no newline comes between the parts
+    fputs(path[i], out);
+}
+
+long length = ftell(out);
+fclose(out);
+assert(length == 14);    // "/usr/share/doc"
+```
+
 See: C23 7.23.7.4.
 
-[lib/std/libc/io.cove:425](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L425)
+[lib/std/libc/io.cove:737](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L737)
 
 ## <a id="puts"></a>`puts`
 
@@ -631,9 +959,19 @@ Cost:
 O(n) in the string's length, and a write system call each time the stream's buffer fills or, for a terminal, at the
 newline.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+int put = puts("3 files copied");    // writes the newline too
+assert(put >= 0);
+```
+
 See: C23 7.23.7.9.
 
-[lib/std/libc/io.cove:442](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L442)
+[lib/std/libc/io.cove:763](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L763)
 
 ## <a id="getc-fgetc"></a>`getc, fgetc`
 
@@ -655,9 +993,29 @@ Returns:
 Cost:  
 Constant from the stream's buffer, with a lock; a read system call when the buffer runs dry.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+char text[] = "one\ntwo\nthree\n";
+FILE *in = fmemopen(text, sizeof(text) - 1, "r");
+assert(in != nullptr);
+int lines = 0;
+int c;    // an int, as a char could not hold every byte and EOF too
+
+while ((c = getc(in)) != EOF) {
+    lines += c == '\n';
+}
+
+fclose(in);
+assert(lines == 3);
+```
+
 See: C23 7.23.7.1, 7.23.7.5.
 
-[lib/std/libc/io.cove:459](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L459)
+[lib/std/libc/io.cove:799](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L799)
 
 ## <a id="getc_unlocked-fgetc_unlocked"></a>`getc_unlocked, fgetc_unlocked`
 
@@ -679,9 +1037,32 @@ Returns:
 Cost:  
 Constant from the stream's buffer; a read system call when the buffer runs dry.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+char text[] = "to be or not to be";
+FILE *in = fmemopen(text, sizeof(text) - 1, "r");
+assert(in != nullptr);
+int counts[256] = {};
+int c;
+
+flockfile(in);    // one lock for the whole loop, not one for each byte
+
+while ((c = getc_unlocked(in)) != EOF) {
+    counts[c]++;
+}
+
+funlockfile(in);
+fclose(in);
+assert(counts['o'] == 4 && counts['e'] == 2);
+```
+
 See: POSIX.1-2024, getc_unlocked.
 
-[lib/std/libc/io.cove:476](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L476)
+[lib/std/libc/io.cove:838](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L838)
 
 ## <a id="getchar"></a>`getchar`
 
@@ -698,9 +1079,25 @@ Returns:
 Cost:  
 What `getc` costs.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+int bytes = 0;
+
+while (getchar() != EOF) {    // what a filter such as wc does with its input
+    bytes++;
+}
+
+printf("%d bytes\n", bytes);
+assert(feof(stdin) || ferror(stdin));
+```
+
 See: C23 7.23.7.6.
 
-[lib/std/libc/io.cove:489](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L489)
+[lib/std/libc/io.cove:866](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L866)
 
 ## <a id="getchar_unlocked"></a>`getchar_unlocked`
 
@@ -717,9 +1114,30 @@ Returns:
 Cost:  
 What `getc_unlocked` costs.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::ctype;
+import std::libc::io;
+
+int digits = 0;
+int c;
+
+flockfile(stdin);
+
+while ((c = getchar_unlocked()) != EOF) {
+    digits += isdigit(c) != 0;
+}
+
+funlockfile(stdin);
+printf("%d digits\n", digits);
+assert(feof(stdin) || ferror(stdin));
+```
+
 See: POSIX.1-2024, getc_unlocked.
 
-[lib/std/libc/io.cove:502](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L502)
+[lib/std/libc/io.cove:899](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L899)
 
 ## <a id="putc-fputc"></a>`putc, fputc`
 
@@ -742,9 +1160,29 @@ Returns:
 Cost:  
 Constant into the stream's buffer, with a lock; a write system call when the buffer fills.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::ctype;
+import std::libc::io;
+
+FILE *out = tmpfile();
+assert(out != nullptr);
+
+for (const char *p = "warning"; *p != '\0'; p++) {
+    putc(toupper((unsigned char)*p), out);
+}
+
+rewind(out);
+int first = getc(out);
+fclose(out);
+assert(first == 'W');
+```
+
 See: C23 7.23.7.3, 7.23.7.7.
 
-[lib/std/libc/io.cove:520](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L520)
+[lib/std/libc/io.cove:936](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L936)
 
 ## <a id="putc_unlocked-fputc_unlocked"></a>`putc_unlocked, fputc_unlocked`
 
@@ -767,9 +1205,31 @@ Returns:
 Cost:  
 Constant into the stream's buffer; a write system call when the buffer fills.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+const unsigned char pixels[4][4] = { { 0, 9, 9, 0 }, { 9, 0, 0, 9 }, { 9, 0, 0, 9 }, { 0, 9, 9, 0 } };
+FILE *out = tmpfile();
+assert(out != nullptr);
+
+flockfile(out);    // one lock for the whole picture, not one for each byte
+
+for (int i = 0; i < 16; i++) {
+    putc_unlocked(pixels[i / 4][i % 4] > 0 ? '#' : ' ', out);
+}
+
+funlockfile(out);
+long written = ftell(out);
+fclose(out);
+assert(written == 16);
+```
+
 See: POSIX.1-2024, getc_unlocked.
 
-[lib/std/libc/io.cove:538](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L538)
+[lib/std/libc/io.cove:975](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L975)
 
 ## <a id="putchar"></a>`putchar`
 
@@ -790,9 +1250,26 @@ Returns:
 Cost:  
 What `putc` costs.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+int width = printf("Results");
+putchar('\n');
+
+for (int i = 0; i < width; i++) {
+    int put = putchar('-');    // a rule as long as the title
+    assert(put == '-');
+}
+
+putchar('\n');
+```
+
 See: C23 7.23.7.8.
 
-[lib/std/libc/io.cove:554](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L554)
+[lib/std/libc/io.cove:1007](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1007)
 
 ## <a id="putchar_unlocked"></a>`putchar_unlocked`
 
@@ -813,9 +1290,28 @@ Returns:
 Cost:  
 What `putc_unlocked` costs.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+int done = 6;    // tenths of the work
+
+flockfile(stdout);    // the bar comes out whole, whatever other threads print
+
+for (int i = 0; i < 10; i++) {
+    int put = putchar_unlocked(i < done ? '#' : '.');
+    assert(put != EOF);
+}
+
+putchar_unlocked('\n');
+funlockfile(stdout);
+```
+
 See: POSIX.1-2024, getc_unlocked.
 
-[lib/std/libc/io.cove:570](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L570)
+[lib/std/libc/io.cove:1041](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1041)
 
 ## <a id="ungetc"></a>`ungetc`
 
@@ -838,9 +1334,32 @@ Returns:
 Cost:  
 Constant.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::ctype;
+import std::libc::io;
+
+char text[] = "42+8";
+FILE *in = fmemopen(text, sizeof(text) - 1, "r");
+assert(in != nullptr);
+int number = 0;
+int c;
+
+while (isdigit(c = getc(in))) {
+    number = number * 10 + (c - '0');
+}
+
+ungetc(c, in);    // read one byte too many: give it back to whoever reads the operator
+int next = getc(in);
+fclose(in);
+assert(number == 42 && next == '+');
+```
+
 See: C23 7.23.7.10.
 
-[lib/std/libc/io.cove:588](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L588)
+[lib/std/libc/io.cove:1081](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1081)
 
 ## <a id="getw"></a>`getw`
 
@@ -862,9 +1381,28 @@ Returns:
 Cost:  
 What `fread` of one `int` costs.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+FILE *file = tmpfile();
+assert(file != nullptr);
+putw(EOF, file);    // a stored value may equal EOF
+rewind(file);
+
+int value = getw(file);
+assert(value == EOF && !feof(file));    // so feof tells the value from the end
+
+value = getw(file);
+assert(value == EOF && feof(file));
+fclose(file);
+```
+
 See: glibc's stdio.h.
 
-[lib/std/libc/io.cove:605](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L605)
+[lib/std/libc/io.cove:1116](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1116)
 
 ## <a id="putw"></a>`putw`
 
@@ -886,9 +1424,30 @@ Returns:
 Cost:  
 What `fwrite` of one `int` costs.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+FILE *scores = tmpfile();
+assert(scores != nullptr);
+int failed = putw(1200, scores);
+failed |= putw(950, scores);
+assert(failed == 0);
+
+long length = ftell(scores);
+assert(length == 2 * sizeof(int));    // bytes in memory, not digits
+
+rewind(scores);
+int best = getw(scores);
+fclose(scores);
+assert(best == 1200);
+```
+
 See: glibc's stdio.h.
 
-[lib/std/libc/io.cove:622](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L622)
+[lib/std/libc/io.cove:1153](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1153)
 
 ## <a id="fseek"></a>`fseek`
 
@@ -912,9 +1471,30 @@ Returns:
 Cost:  
 A flush of buffered output, and a system call to move the file's offset.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+FILE *file = tmpfile();
+assert(file != nullptr);
+fputs("count=?\napple\npear\n", file);
+
+int moved = fseek(file, 6, SEEK_SET);    // back to the ?, now that the count is known
+assert(moved == 0);
+fputc('2', file);
+
+int count = 0;
+rewind(file);
+int fields = fscanf(file, "count=%d", &count);
+fclose(file);
+assert(fields == 1 && count == 2);
+```
+
 See: C23 7.23.9.2.
 
-[lib/std/libc/io.cove:641](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L641)
+[lib/std/libc/io.cove:1192](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1192)
 
 ## <a id="fseeko"></a>`fseeko`
 
@@ -938,9 +1518,28 @@ Returns:
 Cost:  
 A flush of buffered output, and a system call to move the file's offset.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+FILE *history = tmpfile();
+assert(history != nullptr);
+const int visits[] = { 14, 9, 23 };
+fwrite(visits, sizeof(int), 3, history);
+
+off_t record = sizeof(int);
+int moved = fseeko(history, -record, SEEK_END);    // to the newest record, however long the file is
+int newest = 0;
+size_t got = fread(&newest, sizeof(int), 1, history);
+fclose(history);
+assert(moved == 0 && got == 1 && newest == 23);
+```
+
 See: POSIX.1-2024, fseeko.
 
-[lib/std/libc/io.cove:660](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L660)
+[lib/std/libc/io.cove:1229](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1229)
 
 ## <a id="ftell"></a>`ftell`
 
@@ -961,9 +1560,25 @@ Returns:
 Cost:  
 Constant, apart from a system call to read the file's offset when the C library does not know it.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+FILE *file = tmpfile();
+assert(file != nullptr);
+fputs("a file of 21 bytes...", file);
+
+fseek(file, 0, SEEK_END);
+long size = ftell(file);    // at the end, the position is the file's size
+fclose(file);
+assert(size == 21);
+```
+
 See: C23 7.23.9.4.
 
-[lib/std/libc/io.cove:676](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L676)
+[lib/std/libc/io.cove:1260](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1260)
 
 ## <a id="ftello"></a>`ftello`
 
@@ -984,9 +1599,31 @@ Returns:
 Cost:  
 Constant, apart from a system call to read the file's offset when the C library does not know it.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+FILE *archive = tmpfile();
+assert(archive != nullptr);
+off_t starts[3];    // where each entry starts
+
+for (int i = 0; i < 3; i++) {
+    starts[i] = ftello(archive);
+    fprintf(archive, "entry %d\n", i);
+}
+
+fseeko(archive, starts[2], SEEK_SET);
+int number = -1;
+int fields = fscanf(archive, "entry %d", &number);
+fclose(archive);
+assert(fields == 1 && number == 2);
+```
+
 See: POSIX.1-2024, fseeko.
 
-[lib/std/libc/io.cove:692](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L692)
+[lib/std/libc/io.cove:1297](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1297)
 
 ## <a id="rewind"></a>`rewind`
 
@@ -1003,9 +1640,31 @@ Parameters:
 Cost:  
 What `fseek` costs.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+FILE *scratch = tmpfile();
+assert(scratch != nullptr);
+fputs("7 8 9", scratch);
+rewind(scratch);    // from writing to reading, at the start
+
+int sum = 0;
+int number;
+
+while (fscanf(scratch, "%d", &number) == 1) {
+    sum += number;
+}
+
+fclose(scratch);
+assert(sum == 24);
+```
+
 See: C23 7.23.9.5.
 
-[lib/std/libc/io.cove:705](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L705)
+[lib/std/libc/io.cove:1331](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1331)
 
 ## <a id="fgetpos"></a>`fgetpos`
 
@@ -1027,9 +1686,34 @@ Returns:
 Cost:  
 What `ftell` costs.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+char text[] = "# notes\nbody";
+FILE *in = fmemopen(text, sizeof(text) - 1, "r");
+assert(in != nullptr);
+char line[16];
+fpos_t body;
+
+fgets(line, sizeof(line), in);
+int stored = fgetpos(in, &body);    // a bookmark after the title
+assert(stored == 0);
+
+while (getc(in) != EOF) {    // reads on, to the end
+}
+
+fsetpos(in, &body);
+int first = getc(in);
+fclose(in);
+assert(first == 'b');
+```
+
 See: C23 7.23.9.1.
 
-[lib/std/libc/io.cove:722](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L722)
+[lib/std/libc/io.cove:1372](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1372)
 
 ## <a id="fsetpos"></a>`fsetpos`
 
@@ -1051,9 +1735,32 @@ Returns:
 Cost:  
 What `fseek` costs.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+char text[] = "3 4 five";
+FILE *in = fmemopen(text, sizeof(text) - 1, "r");
+assert(in != nullptr);
+fpos_t before;
+int number = 0;
+
+do {
+    fgetpos(in, &before);
+} while (fscanf(in, "%d", &number) == 1);
+
+int moved = fsetpos(in, &before);    // back to before the text that is no number
+char word[8];
+int fields = fscanf(in, "%7s", word);
+fclose(in);
+assert(moved == 0 && fields == 1 && word[0] == 'f');
+```
+
 See: C23 7.23.9.3.
 
-[lib/std/libc/io.cove:739](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L739)
+[lib/std/libc/io.cove:1411](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1411)
 
 ## <a id="clearerr"></a>`clearerr`
 
@@ -1070,9 +1777,33 @@ Parameters:
 Cost:  
 Constant.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+FILE *log = fopen("app.log", "wx");
+FILE *follower = fopen("app.log", "r");
+assert(log != nullptr && follower != nullptr);
+
+int c = getc(follower);
+assert(c == EOF && feof(follower));    // nothing there yet
+
+fputs("ready\n", log);
+fflush(log);
+clearerr(follower);    // the file has grown: forget the end that was seen
+c = getc(follower);
+assert(c == 'r');
+
+fclose(follower);
+fclose(log);
+remove("app.log");
+```
+
 See: C23 7.23.10.1.
 
-[lib/std/libc/io.cove:752](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L752)
+[lib/std/libc/io.cove:1447](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1447)
 
 ## <a id="clearerr_unlocked"></a>`clearerr_unlocked`
 
@@ -1089,9 +1820,33 @@ Parameters:
 Cost:  
 Constant.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+char text[] = "x";
+FILE *in = fmemopen(text, 1, "r");
+assert(in != nullptr);
+
+flockfile(in);
+
+while (getc_unlocked(in) != EOF) {
+}
+
+int ended = feof_unlocked(in);
+clearerr_unlocked(in);    // under the same lock, so no other thread sees the indicator set
+int after = feof_unlocked(in);
+funlockfile(in);
+
+fclose(in);
+assert(ended && !after);
+```
+
 See: glibc's stdio.h.
 
-[lib/std/libc/io.cove:765](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L765)
+[lib/std/libc/io.cove:1483](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1483)
 
 ## <a id="feof"></a>`feof`
 
@@ -1112,9 +1867,30 @@ Returns:
 Cost:  
 Constant.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+char text[] = "10 20 thirty";
+FILE *in = fmemopen(text, sizeof(text) - 1, "r");
+assert(in != nullptr);
+int number;
+int count = 0;
+
+while (fscanf(in, "%d", &number) == 1) {
+    count++;
+}
+
+bool all_read = feof(in);    // false: a word that is no number ended the loop, not the end of the text
+fclose(in);
+assert(count == 2 && !all_read);
+```
+
 See: C23 7.23.10.2.
 
-[lib/std/libc/io.cove:781](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L781)
+[lib/std/libc/io.cove:1519](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1519)
 
 ## <a id="feof_unlocked"></a>`feof_unlocked`
 
@@ -1135,9 +1911,32 @@ Returns:
 Cost:  
 Constant.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+char text[] = "twelve bytes";
+FILE *in = fmemopen(text, sizeof(text) - 1, "r");
+assert(in != nullptr);
+char chunk[5];
+size_t total = 0;
+
+flockfile(in);
+
+do {
+    total += fread_unlocked(chunk, 1, sizeof(chunk), in);
+} while (!feof_unlocked(in) && !ferror_unlocked(in));    // an error ends the loop as well
+
+funlockfile(in);
+fclose(in);
+assert(total == 12);
+```
+
 See: glibc's stdio.h.
 
-[lib/std/libc/io.cove:797](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L797)
+[lib/std/libc/io.cove:1557](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1557)
 
 ## <a id="ferror"></a>`ferror`
 
@@ -1158,9 +1957,28 @@ Returns:
 Cost:  
 Constant.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+FILE *out = tmpfile();
+assert(out != nullptr);
+
+for (int i = 0; i < 100; i++) {
+    fprintf(out, "%d;", i);
+}
+
+fflush(out);
+bool failed = ferror(out);    // stays set after a failed write, so one test covers them all
+fclose(out);
+assert(!failed);
+```
+
 See: C23 7.23.10.3.
 
-[lib/std/libc/io.cove:813](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L813)
+[lib/std/libc/io.cove:1591](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1591)
 
 ## <a id="ferror_unlocked"></a>`ferror_unlocked`
 
@@ -1181,9 +1999,28 @@ Returns:
 Cost:  
 Constant.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+char text[] = "read only";
+FILE *in = fmemopen(text, sizeof(text) - 1, "r");
+assert(in != nullptr);
+
+flockfile(in);
+int put = putc_unlocked('!', in);    // a mistake: the stream is open for reading only
+int failed = ferror_unlocked(in);
+funlockfile(in);
+
+fclose(in);
+assert(put == EOF && failed);
+```
+
 See: glibc's stdio.h.
 
-[lib/std/libc/io.cove:829](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L829)
+[lib/std/libc/io.cove:1625](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1625)
 
 ## <a id="perror"></a>`perror`
 
@@ -1201,9 +2038,25 @@ Parameters:
 Cost:  
 One write to `stderr`, which is not buffered.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+const char *path = "missing.conf";
+FILE *in = fopen(path, "r");
+
+if (in == nullptr) {
+    perror(path);    // on stderr: the path, a colon and why it cannot be opened
+}
+
+assert(in == nullptr);
+```
+
 See: C23 7.23.10.4.
 
-[lib/std/libc/io.cove:843](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L843)
+[lib/std/libc/io.cove:1654](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1654)
 
 ## <a id="remove"></a>`remove`
 
@@ -1224,9 +2077,27 @@ Returns:
 Cost:  
 A system call, which the kernel decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::errno;
+import std::libc::io;
+
+FILE *lock = fopen("app.lock", "wx");
+assert(lock != nullptr);
+fclose(lock);
+
+int removed = remove("app.lock");
+assert(removed == 0);
+
+removed = remove("app.lock");
+assert(removed != 0 && errno == ENOENT);    // no longer there
+```
+
 See: C23 7.23.4.1.
 
-[lib/std/libc/io.cove:859](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L859)
+[lib/std/libc/io.cove:1687](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1687)
 
 ## <a id="rename"></a>`rename`
 
@@ -1248,9 +2119,32 @@ Returns:
 Cost:  
 A system call, which the kernel decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+FILE *old = fopen("state.txt", "wx");
+FILE *next = fopen("state.txt.new", "wx");
+assert(old != nullptr && next != nullptr);
+fputs("1", old);
+fputs("2", next);
+fclose(old);
+fclose(next);    // the new version is written in full first
+
+int renamed = rename("state.txt.new", "state.txt");    // then takes the old one's place at once
+FILE *now = fopen("state.txt", "r");
+assert(renamed == 0 && now != nullptr);
+int version = getc(now);
+fclose(now);
+remove("state.txt");
+assert(version == '2');
+```
+
 See: C23 7.23.4.2.
 
-[lib/std/libc/io.cove:876](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L876)
+[lib/std/libc/io.cove:1726](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1726)
 
 ## <a id="renameat"></a>`renameat`
 
@@ -1274,9 +2168,34 @@ Returns:
 Cost:  
 A system call, which the kernel decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::libc::stdlib;
+import std::posix::fcntl;
+import std::posix::unistd;
+
+char path[] = "inbox-XXXXXX";
+char *made = mkdtemp(path);
+assert(made != nullptr);
+int inbox = fcntl::open(path, O_RDONLY | O_DIRECTORY);
+int letter = fcntl::openat(inbox, "letter.tmp", O_WRONLY | O_CREAT | O_EXCL, 0600);
+assert(letter >= 0);
+unistd::close(letter);
+
+int renamed = renameat(inbox, "letter.tmp", inbox, "letter");    // both names inside inbox
+assert(renamed == 0);
+
+unistd::unlinkat(inbox, "letter", 0);
+unistd::close(inbox);
+remove(path);
+```
+
 See: POSIX.1-2024, renameat.
 
-[lib/std/libc/io.cove:895](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L895)
+[lib/std/libc/io.cove:1769](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1769)
 
 ## <a id="tmpfile"></a>`tmpfile`
 
@@ -1293,9 +2212,26 @@ Returns:
 Cost:  
 System calls to create and open the file, and an allocation for the stream.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+FILE *spool = tmpfile();    // no name to choose, and no file to remove afterwards
+assert(spool != nullptr);
+fputs("page 1", spool);
+
+rewind(spool);
+int page = 0;
+int fields = fscanf(spool, "page %d", &page);
+fclose(spool);
+assert(fields == 1 && page == 1);
+```
+
 See: C23 7.23.4.3.
 
-[lib/std/libc/io.cove:908](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L908)
+[lib/std/libc/io.cove:1798](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1798)
 
 ## <a id="tmpnam"></a>`tmpnam`
 
@@ -1317,9 +2253,29 @@ Returns:
 Cost:  
 A system call or more to test names, which the kernel decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+char name[L_tmpnam];
+char *made = tmpnam(name);
+assert(made == name);
+
+FILE *out = fopen(name, "wx");    // x fails if another process took the name in the meantime
+
+if (out != nullptr) {
+    fputs("draft", out);
+    fclose(out);
+    int removed = remove(name);
+    assert(removed == 0);
+}
+```
+
 See: C23 7.23.4.4.
 
-[lib/std/libc/io.cove:925](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L925)
+[lib/std/libc/io.cove:1834](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1834)
 
 ## <a id="tmpnam_r"></a>`tmpnam_r`
 
@@ -1341,9 +2297,28 @@ Returns:
 Cost:  
 A system call or more to test names, which the kernel decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+char *refused = tmpnam_r(nullptr);    // tmpnam would answer with a buffer that every thread shares
+assert(refused == nullptr);
+
+char name[L_tmpnam];
+char *made = tmpnam_r(name);
+FILE *out = made != nullptr ? fopen(made, "wx") : nullptr;    // x fails if another process took the name
+
+if (out != nullptr) {
+    fclose(out);
+    remove(name);
+}
+```
+
 See: glibc's stdio.h.
 
-[lib/std/libc/io.cove:942](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L942)
+[lib/std/libc/io.cove:1869](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1869)
 
 ## <a id="tempnam"></a>`tempnam`
 
@@ -1366,9 +2341,30 @@ Returns:
 Cost:  
 A system call or more to test names, and an allocation.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::libc::stdlib;
+import std::libc::string;
+
+char *name = tempnam(".", "edit");    // in this directory, unless TMPDIR names another
+assert(name != nullptr && strstr(name, "/edit") != nullptr);
+
+FILE *out = fopen(name, "wx");    // x fails if another process took the name in the meantime
+
+if (out != nullptr) {
+    fclose(out);
+    remove(name);
+}
+
+free(name);
+```
+
 See: glibc's stdio.h.
 
-[lib/std/libc/io.cove:960](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L960)
+[lib/std/libc/io.cove:1907](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1907)
 
 ## <a id="ctermid"></a>`ctermid`
 
@@ -1389,9 +2385,27 @@ Returns:
 Cost:  
 Constant: glibc writes `"/dev/tty"`.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::libc::string;
+
+char path[L_ctermid];
+char *terminal = ctermid(path);
+assert(terminal == path && strlen(path) < L_ctermid);
+
+FILE *keyboard = fopen(path, "r");    // reads a password even when stdin is a pipe
+
+if (keyboard != nullptr) {    // null in a process without a terminal
+    fclose(keyboard);
+}
+```
+
 See: POSIX.1-2024, ctermid.
 
-[lib/std/libc/io.cove:976](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L976)
+[lib/std/libc/io.cove:1940](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1940)
 
 ## <a id="fdopen"></a>`fdopen`
 
@@ -1413,9 +2427,31 @@ Returns:
 Cost:  
 An allocation for the stream, and a system call to check the descriptor.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::posix::unistd;
+
+int ends[2];
+int made = unistd::pipe(ends);
+assert(made == 0);
+
+FILE *out = fdopen(ends[1], "w");    // fprintf on a pipe, which has no path to open
+assert(out != nullptr);
+fprintf(out, "%d", 42);
+fclose(out);    // closes ends[1] too
+
+char text[4] = {};
+ssize_t got = unistd::read(ends[0], text, sizeof(text));
+unistd::close(ends[0]);
+assert(got == 2 && text[0] == '4');
+```
+
 See: POSIX.1-2024, fdopen.
 
-[lib/std/libc/io.cove:993](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L993)
+[lib/std/libc/io.cove:1978](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1978)
 
 ## <a id="fileno-fileno_unlocked"></a>`fileno, fileno_unlocked`
 
@@ -1436,9 +2472,27 @@ Returns:
 Cost:  
 Constant.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::posix::unistd;
+
+bool colors = unistd::isatty(fileno(stdout));    // isatty takes a descriptor, not a stream
+printf(colors ? "\x1b[1mready\x1b[0m\n" : "ready\n");
+
+char text[] = "x";
+FILE *memory = fmemopen(text, 1, "r");
+assert(memory != nullptr);
+int fd = fileno(memory);
+fclose(memory);
+assert(fd == -1);    // no file is under this stream
+```
+
 See: POSIX.1-2024, fileno.
 
-[lib/std/libc/io.cove:1009](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1009)
+[lib/std/libc/io.cove:2011](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2011)
 
 ## <a id="flockfile-ftrylockfile-funlockfile"></a>`flockfile, ftrylockfile, funlockfile`
 
@@ -1461,9 +2515,32 @@ Returns:
 Cost:  
 Constant when no other thread holds the lock; `flockfile` otherwise waits.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+flockfile(stdout);    // other threads print before or after this line, not inside it
+printf("sizes:");
+
+for (int size = 16; size <= 64; size *= 2) {
+    printf(" %d", size);
+}
+
+printf("\n");
+funlockfile(stdout);
+
+if (ftrylockfile(stdout) == 0) {    // does not wait: without the lock, done is not printed
+    int put = puts("done");
+    funlockfile(stdout);
+    assert(put >= 0);
+}
+```
+
 See: POSIX.1-2024, flockfile.
 
-[lib/std/libc/io.cove:1027](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1027)
+[lib/std/libc/io.cove:2051](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2051)
 
 ## <a id="fmemopen"></a>`fmemopen`
 
@@ -1486,9 +2563,26 @@ Returns:
 Cost:  
 An allocation for the stream.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+char config[] = "width 80\nheight 24\n";    // lets a function that reads a FILE * read a string
+FILE *in = fmemopen(config, sizeof(config) - 1, "r");
+assert(in != nullptr);
+
+int width = 0;
+int height = 0;
+int fields = fscanf(in, "width %d height %d", &width, &height);
+fclose(in);
+assert(fields == 2 && width == 80 && height == 24);
+```
+
 See: POSIX.1-2024, fmemopen.
 
-[lib/std/libc/io.cove:1045](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1045)
+[lib/std/libc/io.cove:2085](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2085)
 
 ## <a id="open_memstream"></a>`open_memstream`
 
@@ -1511,9 +2605,31 @@ Returns:
 Cost:  
 An allocation for the stream, and one each time the block grows.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::libc::stdlib;
+import std::libc::string;
+
+char *list = nullptr;
+size_t length = 0;
+FILE *out = open_memstream(&list, &length);
+assert(out != nullptr);
+
+for (int i = 1; i <= 4; i++) {
+    fprintf(out, "%s%d", i > 1 ? "," : "", i);    // no array to size beforehand
+}
+
+fclose(out);    // stores the text and its length
+assert(length == 7 && strcmp(list, "1,2,3,4") == 0);
+free(list);
+```
+
 See: POSIX.1-2024, open_memstream.
 
-[lib/std/libc/io.cove:1063](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1063)
+[lib/std/libc/io.cove:2124](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2124)
 
 ## <a id="popen"></a>`popen`
 
@@ -1536,9 +2652,28 @@ Returns:
 Cost:  
 A new process for the shell, and a pipe.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+FILE *command = popen("echo 3 4 | tr ' ' '\\n'", "r");    // a pipeline, whose output is read like a file
+assert(command != nullptr);
+int sum = 0;
+int number;
+
+while (fscanf(command, "%d", &number) == 1) {
+    sum += number;
+}
+
+int status = pclose(command);
+assert(status == 0 && sum == 7);
+```
+
 See: POSIX.1-2024, popen.
 
-[lib/std/libc/io.cove:1081](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1081)
+[lib/std/libc/io.cove:2160](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2160)
 
 ## <a id="pclose"></a>`pclose`
 
@@ -1559,9 +2694,24 @@ Returns:
 Cost:  
 What `fclose` costs, then the wait for the command.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::libc::stdlib;
+
+FILE *command = popen("cat >/dev/null; exit 3", "w");
+assert(command != nullptr);
+fputs("input", command);
+
+int status = pclose(command);    // the end of the input, then the wait for the command
+assert(WIFEXITED(status) && WEXITSTATUS(status) == 3);
+```
+
 See: POSIX.1-2024, pclose.
 
-[lib/std/libc/io.cove:1097](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1097)
+[lib/std/libc/io.cove:2190](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2190)
 
 ## <a id="fopencookie"></a>`fopencookie`
 
@@ -1584,9 +2734,36 @@ Returns:
 Cost:  
 An allocation for the stream; then the caller's functions decide.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+ssize_t count_newlines(void *cookie, const char *bytes, size_t n) {
+    int *lines = cookie;
+
+    for (size_t i = 0; i < n; i++) {
+        *lines += bytes[i] == '\n';
+    }
+
+    return (ssize_t)n;
+}
+
+int main() {
+    int lines = 0;
+    FILE *counter = fopencookie(&lines, "w", (cookie_io_functions_t){ .write = count_newlines });
+    assert(counter != nullptr);
+
+    fprintf(counter, "%d\n%d\n", 1, 2);    // any function that writes to a FILE * can be counted
+    fclose(counter);
+    assert(lines == 2);
+}
+```
+
 See: glibc's stdio.h.
 
-[lib/std/libc/io.cove:1115](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1115)
+[lib/std/libc/io.cove:2234](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2234)
 
 ## <a id="cookie_io_functions_t-cookie_read_function_t-cookie_write_function_t-cookie_seek_function_t-cookie_close_function_t"></a>`cookie_io_functions_t, cookie_read_function_t, cookie_write_function_t, cookie_seek_function_t, cookie_close_function_t`
 
@@ -1610,7 +2787,7 @@ The functions of a stream from `fopencookie`, glibc's, each given the cookie fir
 
 See: glibc's stdio.h.
 
-[lib/std/libc/io.cove:1133](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1133)
+[lib/std/libc/io.cove:2252](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2252)
 
 ## <a id="cookie_io_functions_t.read"></a>`cookie_io_functions_t.read`
 
@@ -1620,7 +2797,7 @@ See: glibc's stdio.h.
 
 Reads from the cookie; null gives end of file. See: glibc's stdio.h.
 
-[lib/std/libc/io.cove:1139](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1139)
+[lib/std/libc/io.cove:2258](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2258)
 
 ## <a id="cookie_io_functions_t.write"></a>`cookie_io_functions_t.write`
 
@@ -1630,7 +2807,7 @@ Reads from the cookie; null gives end of file. See: glibc's stdio.h.
 
 Writes to the cookie; null discards what is written. See: glibc's stdio.h.
 
-[lib/std/libc/io.cove:1144](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1144)
+[lib/std/libc/io.cove:2263](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2263)
 
 ## <a id="cookie_io_functions_t.seek"></a>`cookie_io_functions_t.seek`
 
@@ -1640,7 +2817,7 @@ Writes to the cookie; null discards what is written. See: glibc's stdio.h.
 
 Seeks; null allows seeks within the buffer only. See: glibc's stdio.h.
 
-[lib/std/libc/io.cove:1149](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1149)
+[lib/std/libc/io.cove:2268](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2268)
 
 ## <a id="cookie_io_functions_t.close"></a>`cookie_io_functions_t.close`
 
@@ -1650,7 +2827,7 @@ Seeks; null allows seeks within the buffer only. See: glibc's stdio.h.
 
 Called when the stream closes; may be null. See: glibc's stdio.h.
 
-[lib/std/libc/io.cove:1151](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1151)
+[lib/std/libc/io.cove:2270](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2270)
 
 ## <a id="printf-vprintf"></a>`printf, vprintf`
 
@@ -1675,9 +2852,20 @@ Returns:
 Cost:  
 O(n) in the bytes written, by the C library; a write system call each time the stream's buffer fills.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+int first = printf("%-8s%6.2f\n", "apples", 1.5);    // a name in 8 columns, a price in 6
+int second = printf("%-8s%6.2f\n", "pears", 12.25);
+assert(first == 15 && second == 15);
+```
+
 See: C23 7.23.6.3, 7.23.6.10.
 
-[lib/std/libc/io.cove:1171](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1171)
+[lib/std/libc/io.cove:2300](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2300)
 
 ## <a id="fprintf-vfprintf"></a>`fprintf, vfprintf`
 
@@ -1703,9 +2891,21 @@ Returns:
 Cost:  
 O(n) in the bytes written, by the C library; a write system call each time the stream's buffer fills.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+const char *file = "main.cove";
+int line = 12;
+int written = fprintf(stderr, "%s:%d: missing semicolon\n", file, line);    // leaves stdout to the results
+assert(written == 32);
+```
+
 See: C23 7.23.6.1, 7.23.6.8.
 
-[lib/std/libc/io.cove:1192](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1192)
+[lib/std/libc/io.cove:2332](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2332)
 
 ## <a id="sprintf-vsprintf"></a>`sprintf, vsprintf`
 
@@ -1731,9 +2931,23 @@ Returns:
 Cost:  
 O(n) in the bytes written, by the C library.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::libc::string;
+
+const unsigned char color[] = { 255, 128, 0 };
+char text[8];    // room for the longest result: a #, two digits for each byte, and the null byte
+
+int length = sprintf(text, "#%02x%02x%02x", color[0], color[1], color[2]);
+assert(length == 7 && strcmp(text, "#ff8000") == 0);
+```
+
 See: C23 7.23.6.6, 7.23.6.13.
 
-[lib/std/libc/io.cove:1213](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1213)
+[lib/std/libc/io.cove:2366](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2366)
 
 ## <a id="snprintf-vsnprintf"></a>`snprintf, vsnprintf`
 
@@ -1761,9 +2975,23 @@ more means it was. A negative value means an error.
 Cost:  
 O(n) in the length of the whole text, by the C library.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::libc::string;
+
+char label[8];
+int length = snprintf(label, sizeof(label), "%s-%d", "sensor", 12);
+assert(length == 9);
+assert(length >= (int)sizeof(label));    // too long for the label, so it was cut
+assert(strcmp(label, "sensor-") == 0);
+```
+
 See: C23 7.23.6.5, 7.23.6.12.
 
-[lib/std/libc/io.cove:1236](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1236)
+[lib/std/libc/io.cove:2402](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2402)
 
 ## <a id="asprintf-vasprintf"></a>`asprintf, vasprintf`
 
@@ -1789,9 +3017,24 @@ Returns:
 Cost:  
 O(n) in the bytes written, and an allocation or more.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::libc::stdlib;
+import std::libc::string;
+
+const char *user = "ada";
+char *path;
+int length = asprintf(&path, "/home/%s/.config", user);    // no array to size, whatever the name
+assert(length == 17 && strcmp(path, "/home/ada/.config") == 0);
+free(path);
+```
+
 See: POSIX.1-2024, asprintf.
 
-[lib/std/libc/io.cove:1257](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1257)
+[lib/std/libc/io.cove:2437](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2437)
 
 ## <a id="dprintf-vdprintf"></a>`dprintf, vdprintf`
 
@@ -1817,9 +3060,29 @@ Returns:
 Cost:  
 O(n) in the bytes written, and the write system calls, which the kernel decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::posix::unistd;
+
+int ends[2];
+int made = unistd::pipe(ends);
+assert(made == 0);
+int written = dprintf(ends[1], "GET %s\n", "/index.html");    // a descriptor is enough; no stream to flush
+assert(written == 16);
+
+char request[32] = {};
+ssize_t got = unistd::read(ends[0], request, sizeof(request) - 1);
+unistd::close(ends[0]);
+unistd::close(ends[1]);
+assert(got == 16 && request[0] == 'G');
+```
+
 See: POSIX.1-2024, dprintf.
 
-[lib/std/libc/io.cove:1278](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1278)
+[lib/std/libc/io.cove:2477](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2477)
 
 ## <a id="scanf-vscanf"></a>`scanf, vscanf`
 
@@ -1845,9 +3108,27 @@ before the first conversion.
 Cost:  
 O(n) in the bytes read, by the C library.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+double sum = 0;
+double number;
+int fields;
+
+while ((fields = scanf("%lf", &number)) == 1) {
+    sum += number;
+}
+
+printf("sum: %g\n", sum);
+assert(fields == EOF || fields == 0);    // the input ended, or holds something else than a number
+```
+
 See: C23 7.23.6.4, 7.23.6.11.
 
-[lib/std/libc/io.cove:1299](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1299)
+[lib/std/libc/io.cove:2515](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2515)
 
 ## <a id="fscanf-vfscanf"></a>`fscanf, vfscanf`
 
@@ -1874,9 +3155,30 @@ before the first conversion.
 Cost:  
 O(n) in the bytes read, by the C library.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+char table[] = "ada 36\ngrace 45\n";
+FILE *in = fmemopen(table, sizeof(table) - 1, "r");
+assert(in != nullptr);
+char name[16];
+int age;
+int total = 0;
+
+while (fscanf(in, "%15s %d", name, &age) == 2) {    // 15 characters at most, and room for the null byte
+    total += age;
+}
+
+fclose(in);
+assert(total == 81);
+```
+
 See: C23 7.23.6.2, 7.23.6.9.
 
-[lib/std/libc/io.cove:1321](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1321)
+[lib/std/libc/io.cove:2557](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2557)
 
 ## <a id="sscanf-vsscanf"></a>`sscanf, vsscanf`
 
@@ -1903,6 +3205,21 @@ before the first conversion.
 Cost:  
 O(n) in the bytes read, by the C library.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+
+int width;
+int height;
+int fields = sscanf("1920x1080", "%dx%d", &width, &height);
+assert(fields == 2 && width == 1920 && height == 1080);
+
+fields = sscanf("1920 by 1080", "%dx%d", &width, &height);
+assert(fields == 1);    // stopped where the x should be
+```
+
 See: C23 7.23.6.7, 7.23.6.14.
 
-[lib/std/libc/io.cove:1343](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L1343)
+[lib/std/libc/io.cove:2593](https://github.com/jimka/covelang/blob/main/lib/std/libc/io.cove#L2593)

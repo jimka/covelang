@@ -151,6 +151,25 @@ export c "stdio.h";
  * Cost:
  * A system call to open the file, which the kernel decides, and an allocation for the stream.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * FILE *out = fopen("settings.txt", "wx");    // x: fails rather than empty a file that is there already
+ * assert(out != nullptr);
+ * fputs("volume=7\n", out);
+ * fclose(out);
+ *
+ * FILE *in = fopen("settings.txt", "r");
+ * assert(in != nullptr);
+ * int volume = 0;
+ * int fields = fscanf(in, "volume=%d", &volume);
+ * fclose(in);
+ * remove("settings.txt");
+ * assert(fields == 1 && volume == 7);
+ * ```
+ *
  * See: C23 7.23.5.3.
  */
 [[doc(fopen)]];
@@ -170,6 +189,25 @@ export c "stdio.h";
  * Cost:
  * What `fclose` and `fopen` cost.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * FILE *log = fopen("monday.log", "wx");
+ * assert(log != nullptr);
+ * fputs("backup done\n", log);
+ *
+ * log = freopen("tuesday.log", "wx", log);    // closes monday.log and goes on in a new file
+ * assert(log != nullptr);
+ * fputs("backup started\n", log);
+ * fclose(log);
+ *
+ * int monday = remove("monday.log");
+ * int tuesday = remove("tuesday.log");
+ * assert(monday == 0 && tuesday == 0);
+ * ```
+ *
  * See: C23 7.23.5.4.
  */
 [[doc(freopen)]];
@@ -187,6 +225,21 @@ export c "stdio.h";
  * Cost:
  * The flush's write, a system call to close the file, and freeing the stream.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * FILE *report = fopen("report.txt", "wx");
+ * assert(report != nullptr);
+ * fputs("total 42\n", report);
+ *
+ * bool saved = !ferror(report);
+ * saved = fclose(report) == 0 && saved;    // the last bytes are written here, so this can fail as well
+ * remove("report.txt");
+ * assert(saved);
+ * ```
+ *
  * See: C23 7.23.5.1.
  */
 [[doc(fclose)]];
@@ -202,6 +255,29 @@ export c "stdio.h";
  *
  * Cost:
  * A write system call when the buffer holds bytes; nothing otherwise.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::libc::string;
+ *
+ * FILE *log = fopen("job.log", "wx");
+ * assert(log != nullptr);
+ * fputs("step 1 done\n", log);
+ * int flushed = fflush(log);    // hands the line to the file, while the log stays open
+ * assert(flushed == 0);
+ *
+ * FILE *reader = fopen("job.log", "r");
+ * assert(reader != nullptr);
+ * char line[32];
+ * char *got = fgets(line, sizeof(line), reader);
+ * assert(got != nullptr && strcmp(line, "step 1 done\n") == 0);
+ *
+ * fclose(reader);
+ * fclose(log);
+ * remove("job.log");
+ * ```
  *
  * See: C23 7.23.5.2.
  */
@@ -220,6 +296,24 @@ export c "stdio.h";
  * Cost:
  * A write system call when the buffer holds bytes; nothing otherwise.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * int failed = 0;
+ * flockfile(stdout);    // no other thread writes between the dots
+ *
+ * for (int step = 0; step < 3; step++) {
+ *     putchar_unlocked('.');
+ *     failed |= fflush_unlocked(stdout);    // shows this dot before the next step starts
+ * }
+ *
+ * putchar_unlocked('\n');
+ * funlockfile(stdout);
+ * assert(failed == 0);
+ * ```
+ *
  * See: glibc's stdio.h.
  */
 [[doc(fflush_unlocked), optional]];
@@ -234,6 +328,26 @@ export c "stdio.h";
  *
  * Cost:
  * Constant.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * FILE *trace = fopen("trace.log", "wx");
+ * assert(trace != nullptr);
+ * setbuf(trace, nullptr);    // no buffer, so nothing waits for a flush that a crash would skip
+ * fputs("entering parser", trace);
+ *
+ * FILE *reader = fopen("trace.log", "r");
+ * assert(reader != nullptr);
+ * int first = getc(reader);
+ * assert(first == 'e');    // in the file already, with no fflush and no newline
+ *
+ * fclose(reader);
+ * fclose(trace);
+ * remove("trace.log");
+ * ```
  *
  * See: C23 7.23.5.5.
  */
@@ -254,6 +368,25 @@ export c "stdio.h";
  * Cost:
  * Constant.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * static char buffer[1 << 16];    // static, so it outlives the stream
+ * FILE *samples = tmpfile();
+ * assert(samples != nullptr);
+ * int set = setvbuf(samples, buffer, _IOFBF, sizeof(buffer));    // before the first write
+ * assert(set == 0);
+ *
+ * for (int i = 0; i < 1000; i++) {
+ *     fprintf(samples, "%d\n", i);    // 3890 bytes in all, which the buffer holds
+ * }
+ *
+ * int closed = fclose(samples);
+ * assert(closed == 0);
+ * ```
+ *
  * See: C23 7.23.5.6.
  */
 [[doc(setvbuf)]];
@@ -270,6 +403,23 @@ export c "stdio.h";
  * Cost:
  * Constant.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * char buffer[512];    // a size of the program's choice, where setbuf takes BUFSIZ bytes
+ * FILE *in = tmpfile();
+ * assert(in != nullptr);
+ * setbuffer(in, buffer, sizeof(buffer));
+ * fputs("ok", in);
+ * rewind(in);
+ *
+ * int first = getc(in);
+ * fclose(in);    // before the buffer goes out of scope
+ * assert(first == 'o');
+ * ```
+ *
  * See: glibc's stdio.h.
  */
 [[doc(setbuffer), optional]];
@@ -282,6 +432,28 @@ export c "stdio.h";
  *
  * Cost:
  * Constant.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::libc::string;
+ *
+ * FILE *log = fopen("server.log", "wx");
+ * assert(log != nullptr);
+ * setlinebuf(log);
+ * fputs("listening\n", log);    // the newline writes the line out
+ *
+ * FILE *reader = fopen("server.log", "r");
+ * assert(reader != nullptr);
+ * char line[32];
+ * char *got = fgets(line, sizeof(line), reader);
+ * assert(got != nullptr && strcmp(line, "listening\n") == 0);
+ *
+ * fclose(reader);
+ * fclose(log);
+ * remove("server.log");
+ * ```
  *
  * See: glibc's stdio.h.
  */
@@ -304,6 +476,26 @@ export c "stdio.h";
  * O(n) in the bytes read, copied from the stream's buffer; a read system call each time the buffer runs dry, and one
  * straight into `ptr` for a large read.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * char data[] = "0123456789";
+ * FILE *in = fmemopen(data, 10, "r");
+ * assert(in != nullptr);
+ * char chunk[4];
+ * size_t total = 0;
+ * size_t got;
+ *
+ * while ((got = fread(chunk, 1, sizeof(chunk), in)) > 0) {    // 4, 4 and then 2 bytes
+ *     total += got;
+ * }
+ *
+ * assert(total == 10 && feof(in));
+ * fclose(in);
+ * ```
+ *
  * See: C23 7.23.8.1.
  */
 [[doc(fread)]];
@@ -324,6 +516,26 @@ export c "stdio.h";
  * Cost:
  * What `fread` costs, without the lock.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * char data[] = "\5hello\3you";    // each word after a byte that holds its length
+ * FILE *in = fmemopen(data, sizeof(data) - 1, "r");
+ * assert(in != nullptr);
+ * unsigned char length = 0;
+ * char word[256];
+ *
+ * flockfile(in);    // one lock for both reads, so no other thread takes the word between them
+ * size_t got = fread_unlocked(&length, 1, 1, in);
+ * got += fread_unlocked(word, 1, length, in);
+ * funlockfile(in);
+ *
+ * assert(got == 6 && word[0] == 'h' && word[4] == 'o');
+ * fclose(in);
+ * ```
+ *
  * See: glibc's stdio.h.
  */
 [[doc(fread_unlocked), optional]];
@@ -342,6 +554,24 @@ export c "stdio.h";
  *
  * Cost:
  * O(n) in the bytes written, copied into the stream's buffer; a write system call each time the buffer fills.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * const double readings[] = { 20.5, 21.0, 19.75 };
+ * FILE *file = tmpfile();
+ * assert(file != nullptr);
+ * size_t written = fwrite(readings, sizeof(double), 3, file);
+ * assert(written == 3);    // elements, not bytes
+ *
+ * double back[3] = {};
+ * rewind(file);
+ * size_t got = fread(back, sizeof(double), 3, file);
+ * fclose(file);
+ * assert(got == 3 && back[2] == 19.75);
+ * ```
  *
  * See: C23 7.23.8.2.
  */
@@ -363,6 +593,25 @@ export c "stdio.h";
  * Cost:
  * What `fwrite` costs, without the lock.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * const char message[] = { 'p', 'i', 'n', 'g' };
+ * const unsigned char length = sizeof(message);
+ * FILE *out = tmpfile();
+ * assert(out != nullptr);
+ *
+ * flockfile(out);    // one lock for both writes, so the length stays next to its message
+ * size_t written = fwrite_unlocked(&length, 1, 1, out);
+ * written += fwrite_unlocked(message, 1, length, out);
+ * funlockfile(out);
+ *
+ * assert(written == 5);
+ * fclose(out);
+ * ```
+ *
  * See: glibc's stdio.h.
  */
 [[doc(fwrite_unlocked), optional]];
@@ -381,6 +630,27 @@ export c "stdio.h";
  *
  * Cost:
  * O(n) in the bytes read, and a read system call each time the stream's buffer runs dry.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::libc::string;
+ *
+ * char text[] = "red\ngreen\n";
+ * FILE *in = fmemopen(text, sizeof(text) - 1, "r");
+ * assert(in != nullptr);
+ * char line[16];
+ * int lines = 0;
+ *
+ * while (fgets(line, sizeof(line), in) != nullptr) {
+ *     line[strcspn(line, "\n")] = '\0';    // fgets keeps the newline
+ *     lines++;
+ * }
+ *
+ * fclose(in);
+ * assert(lines == 2 && strcmp(line, "green") == 0);
+ * ```
  *
  * See: C23 7.23.7.2.
  */
@@ -403,6 +673,29 @@ export c "stdio.h";
  * Cost:
  * O(n) in the bytes read, and an allocation each time the block grows.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::libc::stdlib;
+ *
+ * char text[] = "short\na line of any length\n";
+ * FILE *in = fmemopen(text, sizeof(text) - 1, "r");
+ * assert(in != nullptr);
+ * char *line = nullptr;
+ * size_t room = 0;
+ * ssize_t length;
+ * ssize_t longest = 0;
+ *
+ * while ((length = getline(&line, &room, in)) != -1) {    // one block, which grows as needed
+ *     longest = length > longest ? length : longest;
+ * }
+ *
+ * free(line);
+ * fclose(in);
+ * assert(longest == 21);    // the newline counted
+ * ```
+ *
  * See: POSIX.1-2024, getdelim.
  */
 [[doc(getline, getdelim), optional]];
@@ -419,6 +712,25 @@ export c "stdio.h";
  *
  * Cost:
  * O(n) in the string's length, and a write system call each time the stream's buffer fills.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * const char *path[] = { "usr", "share", "doc" };
+ * FILE *out = tmpfile();
+ * assert(out != nullptr);
+ *
+ * for (int i = 0; i < 3; i++) {
+ *     fputs("/", out);    // no newline comes between the parts
+ *     fputs(path[i], out);
+ * }
+ *
+ * long length = ftell(out);
+ * fclose(out);
+ * assert(length == 14);    // "/usr/share/doc"
+ * ```
  *
  * See: C23 7.23.7.4.
  */
@@ -437,6 +749,15 @@ export c "stdio.h";
  * O(n) in the string's length, and a write system call each time the stream's buffer fills or, for a terminal, at the
  * newline.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * int put = puts("3 files copied");    // writes the newline too
+ * assert(put >= 0);
+ * ```
+ *
  * See: C23 7.23.7.9.
  */
 [[doc(puts)]];
@@ -453,6 +774,25 @@ export c "stdio.h";
  *
  * Cost:
  * Constant from the stream's buffer, with a lock; a read system call when the buffer runs dry.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * char text[] = "one\ntwo\nthree\n";
+ * FILE *in = fmemopen(text, sizeof(text) - 1, "r");
+ * assert(in != nullptr);
+ * int lines = 0;
+ * int c;    // an int, as a char could not hold every byte and EOF too
+ *
+ * while ((c = getc(in)) != EOF) {
+ *     lines += c == '\n';
+ * }
+ *
+ * fclose(in);
+ * assert(lines == 3);
+ * ```
  *
  * See: C23 7.23.7.1, 7.23.7.5.
  */
@@ -471,6 +811,28 @@ export c "stdio.h";
  * Cost:
  * Constant from the stream's buffer; a read system call when the buffer runs dry.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * char text[] = "to be or not to be";
+ * FILE *in = fmemopen(text, sizeof(text) - 1, "r");
+ * assert(in != nullptr);
+ * int counts[256] = {};
+ * int c;
+ *
+ * flockfile(in);    // one lock for the whole loop, not one for each byte
+ *
+ * while ((c = getc_unlocked(in)) != EOF) {
+ *     counts[c]++;
+ * }
+ *
+ * funlockfile(in);
+ * fclose(in);
+ * assert(counts['o'] == 4 && counts['e'] == 2);
+ * ```
+ *
  * See: POSIX.1-2024, getc_unlocked.
  */
 [[doc(getc_unlocked, fgetc_unlocked), optional]];
@@ -484,6 +846,21 @@ export c "stdio.h";
  * Cost:
  * What `getc` costs.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * int bytes = 0;
+ *
+ * while (getchar() != EOF) {    // what a filter such as wc does with its input
+ *     bytes++;
+ * }
+ *
+ * printf("%d bytes\n", bytes);
+ * assert(feof(stdin) || ferror(stdin));
+ * ```
+ *
  * See: C23 7.23.7.6.
  */
 [[doc(getchar)]];
@@ -496,6 +873,26 @@ export c "stdio.h";
  *
  * Cost:
  * What `getc_unlocked` costs.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::ctype;
+ * import std::libc::io;
+ *
+ * int digits = 0;
+ * int c;
+ *
+ * flockfile(stdin);
+ *
+ * while ((c = getchar_unlocked()) != EOF) {
+ *     digits += isdigit(c) != 0;
+ * }
+ *
+ * funlockfile(stdin);
+ * printf("%d digits\n", digits);
+ * assert(feof(stdin) || ferror(stdin));
+ * ```
  *
  * See: POSIX.1-2024, getc_unlocked.
  */
@@ -515,6 +912,25 @@ export c "stdio.h";
  * Cost:
  * Constant into the stream's buffer, with a lock; a write system call when the buffer fills.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::ctype;
+ * import std::libc::io;
+ *
+ * FILE *out = tmpfile();
+ * assert(out != nullptr);
+ *
+ * for (const char *p = "warning"; *p != '\0'; p++) {
+ *     putc(toupper((unsigned char)*p), out);
+ * }
+ *
+ * rewind(out);
+ * int first = getc(out);
+ * fclose(out);
+ * assert(first == 'W');
+ * ```
+ *
  * See: C23 7.23.7.3, 7.23.7.7.
  */
 [[doc(putc, fputc)]];
@@ -533,6 +949,27 @@ export c "stdio.h";
  * Cost:
  * Constant into the stream's buffer; a write system call when the buffer fills.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * const unsigned char pixels[4][4] = { { 0, 9, 9, 0 }, { 9, 0, 0, 9 }, { 9, 0, 0, 9 }, { 0, 9, 9, 0 } };
+ * FILE *out = tmpfile();
+ * assert(out != nullptr);
+ *
+ * flockfile(out);    // one lock for the whole picture, not one for each byte
+ *
+ * for (int i = 0; i < 16; i++) {
+ *     putc_unlocked(pixels[i / 4][i % 4] > 0 ? '#' : ' ', out);
+ * }
+ *
+ * funlockfile(out);
+ * long written = ftell(out);
+ * fclose(out);
+ * assert(written == 16);
+ * ```
+ *
  * See: POSIX.1-2024, getc_unlocked.
  */
 [[doc(putc_unlocked, fputc_unlocked), optional]];
@@ -549,6 +986,22 @@ export c "stdio.h";
  * Cost:
  * What `putc` costs.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * int width = printf("Results");
+ * putchar('\n');
+ *
+ * for (int i = 0; i < width; i++) {
+ *     int put = putchar('-');    // a rule as long as the title
+ *     assert(put == '-');
+ * }
+ *
+ * putchar('\n');
+ * ```
+ *
  * See: C23 7.23.7.8.
  */
 [[doc(putchar)]];
@@ -564,6 +1017,24 @@ export c "stdio.h";
  *
  * Cost:
  * What `putc_unlocked` costs.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * int done = 6;    // tenths of the work
+ *
+ * flockfile(stdout);    // the bar comes out whole, whatever other threads print
+ *
+ * for (int i = 0; i < 10; i++) {
+ *     int put = putchar_unlocked(i < done ? '#' : '.');
+ *     assert(put != EOF);
+ * }
+ *
+ * putchar_unlocked('\n');
+ * funlockfile(stdout);
+ * ```
  *
  * See: POSIX.1-2024, getc_unlocked.
  */
@@ -583,6 +1054,28 @@ export c "stdio.h";
  * Cost:
  * Constant.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::ctype;
+ * import std::libc::io;
+ *
+ * char text[] = "42+8";
+ * FILE *in = fmemopen(text, sizeof(text) - 1, "r");
+ * assert(in != nullptr);
+ * int number = 0;
+ * int c;
+ *
+ * while (isdigit(c = getc(in))) {
+ *     number = number * 10 + (c - '0');
+ * }
+ *
+ * ungetc(c, in);    // read one byte too many: give it back to whoever reads the operator
+ * int next = getc(in);
+ * fclose(in);
+ * assert(number == 42 && next == '+');
+ * ```
+ *
  * See: C23 7.23.7.10.
  */
 [[doc(ungetc)]];
@@ -600,6 +1093,24 @@ export c "stdio.h";
  * Cost:
  * What `fread` of one `int` costs.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * FILE *file = tmpfile();
+ * assert(file != nullptr);
+ * putw(EOF, file);    // a stored value may equal EOF
+ * rewind(file);
+ *
+ * int value = getw(file);
+ * assert(value == EOF && !feof(file));    // so feof tells the value from the end
+ *
+ * value = getw(file);
+ * assert(value == EOF && feof(file));
+ * fclose(file);
+ * ```
+ *
  * See: glibc's stdio.h.
  */
 [[doc(getw), optional]];
@@ -616,6 +1127,26 @@ export c "stdio.h";
  *
  * Cost:
  * What `fwrite` of one `int` costs.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * FILE *scores = tmpfile();
+ * assert(scores != nullptr);
+ * int failed = putw(1200, scores);
+ * failed |= putw(950, scores);
+ * assert(failed == 0);
+ *
+ * long length = ftell(scores);
+ * assert(length == 2 * sizeof(int));    // bytes in memory, not digits
+ *
+ * rewind(scores);
+ * int best = getw(scores);
+ * fclose(scores);
+ * assert(best == 1200);
+ * ```
  *
  * See: glibc's stdio.h.
  */
@@ -636,6 +1167,26 @@ export c "stdio.h";
  * Cost:
  * A flush of buffered output, and a system call to move the file's offset.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * FILE *file = tmpfile();
+ * assert(file != nullptr);
+ * fputs("count=?\napple\npear\n", file);
+ *
+ * int moved = fseek(file, 6, SEEK_SET);    // back to the ?, now that the count is known
+ * assert(moved == 0);
+ * fputc('2', file);
+ *
+ * int count = 0;
+ * rewind(file);
+ * int fields = fscanf(file, "count=%d", &count);
+ * fclose(file);
+ * assert(fields == 1 && count == 2);
+ * ```
+ *
  * See: C23 7.23.9.2.
  */
 [[doc(fseek)]];
@@ -655,6 +1206,24 @@ export c "stdio.h";
  * Cost:
  * A flush of buffered output, and a system call to move the file's offset.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * FILE *history = tmpfile();
+ * assert(history != nullptr);
+ * const int visits[] = { 14, 9, 23 };
+ * fwrite(visits, sizeof(int), 3, history);
+ *
+ * off_t record = sizeof(int);
+ * int moved = fseeko(history, -record, SEEK_END);    // to the newest record, however long the file is
+ * int newest = 0;
+ * size_t got = fread(&newest, sizeof(int), 1, history);
+ * fclose(history);
+ * assert(moved == 0 && got == 1 && newest == 23);
+ * ```
+ *
  * See: POSIX.1-2024, fseeko.
  */
 [[doc(fseeko), optional]];
@@ -670,6 +1239,21 @@ export c "stdio.h";
  *
  * Cost:
  * Constant, apart from a system call to read the file's offset when the C library does not know it.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * FILE *file = tmpfile();
+ * assert(file != nullptr);
+ * fputs("a file of 21 bytes...", file);
+ *
+ * fseek(file, 0, SEEK_END);
+ * long size = ftell(file);    // at the end, the position is the file's size
+ * fclose(file);
+ * assert(size == 21);
+ * ```
  *
  * See: C23 7.23.9.4.
  */
@@ -687,6 +1271,27 @@ export c "stdio.h";
  * Cost:
  * Constant, apart from a system call to read the file's offset when the C library does not know it.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * FILE *archive = tmpfile();
+ * assert(archive != nullptr);
+ * off_t starts[3];    // where each entry starts
+ *
+ * for (int i = 0; i < 3; i++) {
+ *     starts[i] = ftello(archive);
+ *     fprintf(archive, "entry %d\n", i);
+ * }
+ *
+ * fseeko(archive, starts[2], SEEK_SET);
+ * int number = -1;
+ * int fields = fscanf(archive, "entry %d", &number);
+ * fclose(archive);
+ * assert(fields == 1 && number == 2);
+ * ```
+ *
  * See: POSIX.1-2024, fseeko.
  */
 [[doc(ftello), optional]];
@@ -699,6 +1304,27 @@ export c "stdio.h";
  *
  * Cost:
  * What `fseek` costs.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * FILE *scratch = tmpfile();
+ * assert(scratch != nullptr);
+ * fputs("7 8 9", scratch);
+ * rewind(scratch);    // from writing to reading, at the start
+ *
+ * int sum = 0;
+ * int number;
+ *
+ * while (fscanf(scratch, "%d", &number) == 1) {
+ *     sum += number;
+ * }
+ *
+ * fclose(scratch);
+ * assert(sum == 24);
+ * ```
  *
  * See: C23 7.23.9.5.
  */
@@ -717,6 +1343,30 @@ export c "stdio.h";
  * Cost:
  * What `ftell` costs.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * char text[] = "# notes\nbody";
+ * FILE *in = fmemopen(text, sizeof(text) - 1, "r");
+ * assert(in != nullptr);
+ * char line[16];
+ * fpos_t body;
+ *
+ * fgets(line, sizeof(line), in);
+ * int stored = fgetpos(in, &body);    // a bookmark after the title
+ * assert(stored == 0);
+ *
+ * while (getc(in) != EOF) {    // reads on, to the end
+ * }
+ *
+ * fsetpos(in, &body);
+ * int first = getc(in);
+ * fclose(in);
+ * assert(first == 'b');
+ * ```
+ *
  * See: C23 7.23.9.1.
  */
 [[doc(fgetpos)]];
@@ -734,6 +1384,28 @@ export c "stdio.h";
  * Cost:
  * What `fseek` costs.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * char text[] = "3 4 five";
+ * FILE *in = fmemopen(text, sizeof(text) - 1, "r");
+ * assert(in != nullptr);
+ * fpos_t before;
+ * int number = 0;
+ *
+ * do {
+ *     fgetpos(in, &before);
+ * } while (fscanf(in, "%d", &number) == 1);
+ *
+ * int moved = fsetpos(in, &before);    // back to before the text that is no number
+ * char word[8];
+ * int fields = fscanf(in, "%7s", word);
+ * fclose(in);
+ * assert(moved == 0 && fields == 1 && word[0] == 'f');
+ * ```
+ *
  * See: C23 7.23.9.3.
  */
 [[doc(fsetpos)]];
@@ -747,6 +1419,29 @@ export c "stdio.h";
  * Cost:
  * Constant.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * FILE *log = fopen("app.log", "wx");
+ * FILE *follower = fopen("app.log", "r");
+ * assert(log != nullptr && follower != nullptr);
+ *
+ * int c = getc(follower);
+ * assert(c == EOF && feof(follower));    // nothing there yet
+ *
+ * fputs("ready\n", log);
+ * fflush(log);
+ * clearerr(follower);    // the file has grown: forget the end that was seen
+ * c = getc(follower);
+ * assert(c == 'r');
+ *
+ * fclose(follower);
+ * fclose(log);
+ * remove("app.log");
+ * ```
+ *
  * See: C23 7.23.10.1.
  */
 [[doc(clearerr)]];
@@ -759,6 +1454,29 @@ export c "stdio.h";
  *
  * Cost:
  * Constant.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * char text[] = "x";
+ * FILE *in = fmemopen(text, 1, "r");
+ * assert(in != nullptr);
+ *
+ * flockfile(in);
+ *
+ * while (getc_unlocked(in) != EOF) {
+ * }
+ *
+ * int ended = feof_unlocked(in);
+ * clearerr_unlocked(in);    // under the same lock, so no other thread sees the indicator set
+ * int after = feof_unlocked(in);
+ * funlockfile(in);
+ *
+ * fclose(in);
+ * assert(ended && !after);
+ * ```
  *
  * See: glibc's stdio.h.
  */
@@ -776,6 +1494,26 @@ export c "stdio.h";
  * Cost:
  * Constant.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * char text[] = "10 20 thirty";
+ * FILE *in = fmemopen(text, sizeof(text) - 1, "r");
+ * assert(in != nullptr);
+ * int number;
+ * int count = 0;
+ *
+ * while (fscanf(in, "%d", &number) == 1) {
+ *     count++;
+ * }
+ *
+ * bool all_read = feof(in);    // false: a word that is no number ended the loop, not the end of the text
+ * fclose(in);
+ * assert(count == 2 && !all_read);
+ * ```
+ *
  * See: C23 7.23.10.2.
  */
 [[doc(feof)]];
@@ -791,6 +1529,28 @@ export c "stdio.h";
  *
  * Cost:
  * Constant.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * char text[] = "twelve bytes";
+ * FILE *in = fmemopen(text, sizeof(text) - 1, "r");
+ * assert(in != nullptr);
+ * char chunk[5];
+ * size_t total = 0;
+ *
+ * flockfile(in);
+ *
+ * do {
+ *     total += fread_unlocked(chunk, 1, sizeof(chunk), in);
+ * } while (!feof_unlocked(in) && !ferror_unlocked(in));    // an error ends the loop as well
+ *
+ * funlockfile(in);
+ * fclose(in);
+ * assert(total == 12);
+ * ```
  *
  * See: glibc's stdio.h.
  */
@@ -808,6 +1568,24 @@ export c "stdio.h";
  * Cost:
  * Constant.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * FILE *out = tmpfile();
+ * assert(out != nullptr);
+ *
+ * for (int i = 0; i < 100; i++) {
+ *     fprintf(out, "%d;", i);
+ * }
+ *
+ * fflush(out);
+ * bool failed = ferror(out);    // stays set after a failed write, so one test covers them all
+ * fclose(out);
+ * assert(!failed);
+ * ```
+ *
  * See: C23 7.23.10.3.
  */
 [[doc(ferror)]];
@@ -824,6 +1602,24 @@ export c "stdio.h";
  * Cost:
  * Constant.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * char text[] = "read only";
+ * FILE *in = fmemopen(text, sizeof(text) - 1, "r");
+ * assert(in != nullptr);
+ *
+ * flockfile(in);
+ * int put = putc_unlocked('!', in);    // a mistake: the stream is open for reading only
+ * int failed = ferror_unlocked(in);
+ * funlockfile(in);
+ *
+ * fclose(in);
+ * assert(put == EOF && failed);
+ * ```
+ *
  * See: glibc's stdio.h.
  */
 [[doc(ferror_unlocked), optional]];
@@ -837,6 +1633,21 @@ export c "stdio.h";
  *
  * Cost:
  * One write to `stderr`, which is not buffered.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * const char *path = "missing.conf";
+ * FILE *in = fopen(path, "r");
+ *
+ * if (in == nullptr) {
+ *     perror(path);    // on stderr: the path, a colon and why it cannot be opened
+ * }
+ *
+ * assert(in == nullptr);
+ * ```
  *
  * See: C23 7.23.10.4.
  */
@@ -854,6 +1665,23 @@ export c "stdio.h";
  * Cost:
  * A system call, which the kernel decides.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::errno;
+ * import std::libc::io;
+ *
+ * FILE *lock = fopen("app.lock", "wx");
+ * assert(lock != nullptr);
+ * fclose(lock);
+ *
+ * int removed = remove("app.lock");
+ * assert(removed == 0);
+ *
+ * removed = remove("app.lock");
+ * assert(removed != 0 && errno == ENOENT);    // no longer there
+ * ```
+ *
  * See: C23 7.23.4.1.
  */
 [[doc(remove)]];
@@ -870,6 +1698,28 @@ export c "stdio.h";
  *
  * Cost:
  * A system call, which the kernel decides.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * FILE *old = fopen("state.txt", "wx");
+ * FILE *next = fopen("state.txt.new", "wx");
+ * assert(old != nullptr && next != nullptr);
+ * fputs("1", old);
+ * fputs("2", next);
+ * fclose(old);
+ * fclose(next);    // the new version is written in full first
+ *
+ * int renamed = rename("state.txt.new", "state.txt");    // then takes the old one's place at once
+ * FILE *now = fopen("state.txt", "r");
+ * assert(renamed == 0 && now != nullptr);
+ * int version = getc(now);
+ * fclose(now);
+ * remove("state.txt");
+ * assert(version == '2');
+ * ```
  *
  * See: C23 7.23.4.2.
  */
@@ -890,6 +1740,30 @@ export c "stdio.h";
  * Cost:
  * A system call, which the kernel decides.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::libc::stdlib;
+ * import std::posix::fcntl;
+ * import std::posix::unistd;
+ *
+ * char path[] = "inbox-XXXXXX";
+ * char *made = mkdtemp(path);
+ * assert(made != nullptr);
+ * int inbox = fcntl::open(path, O_RDONLY | O_DIRECTORY);
+ * int letter = fcntl::openat(inbox, "letter.tmp", O_WRONLY | O_CREAT | O_EXCL, 0600);
+ * assert(letter >= 0);
+ * unistd::close(letter);
+ *
+ * int renamed = renameat(inbox, "letter.tmp", inbox, "letter");    // both names inside inbox
+ * assert(renamed == 0);
+ *
+ * unistd::unlinkat(inbox, "letter", 0);
+ * unistd::close(inbox);
+ * remove(path);
+ * ```
+ *
  * See: POSIX.1-2024, renameat.
  */
 [[doc(renameat), optional]];
@@ -902,6 +1776,22 @@ export c "stdio.h";
  *
  * Cost:
  * System calls to create and open the file, and an allocation for the stream.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * FILE *spool = tmpfile();    // no name to choose, and no file to remove afterwards
+ * assert(spool != nullptr);
+ * fputs("page 1", spool);
+ *
+ * rewind(spool);
+ * int page = 0;
+ * int fields = fscanf(spool, "page %d", &page);
+ * fclose(spool);
+ * assert(fields == 1 && page == 1);
+ * ```
  *
  * See: C23 7.23.4.3.
  */
@@ -920,6 +1810,25 @@ export c "stdio.h";
  * Cost:
  * A system call or more to test names, which the kernel decides.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * char name[L_tmpnam];
+ * char *made = tmpnam(name);
+ * assert(made == name);
+ *
+ * FILE *out = fopen(name, "wx");    // x fails if another process took the name in the meantime
+ *
+ * if (out != nullptr) {
+ *     fputs("draft", out);
+ *     fclose(out);
+ *     int removed = remove(name);
+ *     assert(removed == 0);
+ * }
+ * ```
+ *
  * See: C23 7.23.4.4.
  */
 [[doc(tmpnam)]];
@@ -936,6 +1845,24 @@ export c "stdio.h";
  *
  * Cost:
  * A system call or more to test names, which the kernel decides.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * char *refused = tmpnam_r(nullptr);    // tmpnam would answer with a buffer that every thread shares
+ * assert(refused == nullptr);
+ *
+ * char name[L_tmpnam];
+ * char *made = tmpnam_r(name);
+ * FILE *out = made != nullptr ? fopen(made, "wx") : nullptr;    // x fails if another process took the name
+ *
+ * if (out != nullptr) {
+ *     fclose(out);
+ *     remove(name);
+ * }
+ * ```
  *
  * See: glibc's stdio.h.
  */
@@ -955,6 +1882,26 @@ export c "stdio.h";
  * Cost:
  * A system call or more to test names, and an allocation.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::libc::stdlib;
+ * import std::libc::string;
+ *
+ * char *name = tempnam(".", "edit");    // in this directory, unless TMPDIR names another
+ * assert(name != nullptr && strstr(name, "/edit") != nullptr);
+ *
+ * FILE *out = fopen(name, "wx");    // x fails if another process took the name in the meantime
+ *
+ * if (out != nullptr) {
+ *     fclose(out);
+ *     remove(name);
+ * }
+ *
+ * free(name);
+ * ```
+ *
  * See: glibc's stdio.h.
  */
 [[doc(tempnam), optional]];
@@ -970,6 +1917,23 @@ export c "stdio.h";
  *
  * Cost:
  * Constant: glibc writes `"/dev/tty"`.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::libc::string;
+ *
+ * char path[L_ctermid];
+ * char *terminal = ctermid(path);
+ * assert(terminal == path && strlen(path) < L_ctermid);
+ *
+ * FILE *keyboard = fopen(path, "r");    // reads a password even when stdin is a pipe
+ *
+ * if (keyboard != nullptr) {    // null in a process without a terminal
+ *     fclose(keyboard);
+ * }
+ * ```
  *
  * See: POSIX.1-2024, ctermid.
  */
@@ -988,6 +1952,27 @@ export c "stdio.h";
  * Cost:
  * An allocation for the stream, and a system call to check the descriptor.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::posix::unistd;
+ *
+ * int ends[2];
+ * int made = unistd::pipe(ends);
+ * assert(made == 0);
+ *
+ * FILE *out = fdopen(ends[1], "w");    // fprintf on a pipe, which has no path to open
+ * assert(out != nullptr);
+ * fprintf(out, "%d", 42);
+ * fclose(out);    // closes ends[1] too
+ *
+ * char text[4] = {};
+ * ssize_t got = unistd::read(ends[0], text, sizeof(text));
+ * unistd::close(ends[0]);
+ * assert(got == 2 && text[0] == '4');
+ * ```
+ *
  * See: POSIX.1-2024, fdopen.
  */
 [[doc(fdopen), optional]];
@@ -1003,6 +1988,23 @@ export c "stdio.h";
  *
  * Cost:
  * Constant.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::posix::unistd;
+ *
+ * bool colors = unistd::isatty(fileno(stdout));    // isatty takes a descriptor, not a stream
+ * printf(colors ? "\x1b[1mready\x1b[0m\n" : "ready\n");
+ *
+ * char text[] = "x";
+ * FILE *memory = fmemopen(text, 1, "r");
+ * assert(memory != nullptr);
+ * int fd = fileno(memory);
+ * fclose(memory);
+ * assert(fd == -1);    // no file is under this stream
+ * ```
  *
  * See: POSIX.1-2024, fileno.
  */
@@ -1022,6 +2024,28 @@ export c "stdio.h";
  * Cost:
  * Constant when no other thread holds the lock; `flockfile` otherwise waits.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * flockfile(stdout);    // other threads print before or after this line, not inside it
+ * printf("sizes:");
+ *
+ * for (int size = 16; size <= 64; size *= 2) {
+ *     printf(" %d", size);
+ * }
+ *
+ * printf("\n");
+ * funlockfile(stdout);
+ *
+ * if (ftrylockfile(stdout) == 0) {    // does not wait: without the lock, done is not printed
+ *     int put = puts("done");
+ *     funlockfile(stdout);
+ *     assert(put >= 0);
+ * }
+ * ```
+ *
  * See: POSIX.1-2024, flockfile.
  */
 [[doc(flockfile, ftrylockfile, funlockfile), optional]];
@@ -1039,6 +2063,22 @@ export c "stdio.h";
  *
  * Cost:
  * An allocation for the stream.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * char config[] = "width 80\nheight 24\n";    // lets a function that reads a FILE * read a string
+ * FILE *in = fmemopen(config, sizeof(config) - 1, "r");
+ * assert(in != nullptr);
+ *
+ * int width = 0;
+ * int height = 0;
+ * int fields = fscanf(in, "width %d height %d", &width, &height);
+ * fclose(in);
+ * assert(fields == 2 && width == 80 && height == 24);
+ * ```
  *
  * See: POSIX.1-2024, fmemopen.
  */
@@ -1058,6 +2098,27 @@ export c "stdio.h";
  * Cost:
  * An allocation for the stream, and one each time the block grows.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::libc::stdlib;
+ * import std::libc::string;
+ *
+ * char *list = nullptr;
+ * size_t length = 0;
+ * FILE *out = open_memstream(&list, &length);
+ * assert(out != nullptr);
+ *
+ * for (int i = 1; i <= 4; i++) {
+ *     fprintf(out, "%s%d", i > 1 ? "," : "", i);    // no array to size beforehand
+ * }
+ *
+ * fclose(out);    // stores the text and its length
+ * assert(length == 7 && strcmp(list, "1,2,3,4") == 0);
+ * free(list);
+ * ```
+ *
  * See: POSIX.1-2024, open_memstream.
  */
 [[doc(open_memstream), optional]];
@@ -1076,6 +2137,24 @@ export c "stdio.h";
  * Cost:
  * A new process for the shell, and a pipe.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * FILE *command = popen("echo 3 4 | tr ' ' '\\n'", "r");    // a pipeline, whose output is read like a file
+ * assert(command != nullptr);
+ * int sum = 0;
+ * int number;
+ *
+ * while (fscanf(command, "%d", &number) == 1) {
+ *     sum += number;
+ * }
+ *
+ * int status = pclose(command);
+ * assert(status == 0 && sum == 7);
+ * ```
+ *
  * See: POSIX.1-2024, popen.
  */
 [[doc(popen), optional]];
@@ -1091,6 +2170,20 @@ export c "stdio.h";
  *
  * Cost:
  * What `fclose` costs, then the wait for the command.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::libc::stdlib;
+ *
+ * FILE *command = popen("cat >/dev/null; exit 3", "w");
+ * assert(command != nullptr);
+ * fputs("input", command);
+ *
+ * int status = pclose(command);    // the end of the input, then the wait for the command
+ * assert(WIFEXITED(status) && WEXITSTATUS(status) == 3);
+ * ```
  *
  * See: POSIX.1-2024, pclose.
  */
@@ -1109,6 +2202,32 @@ export c "stdio.h";
  *
  * Cost:
  * An allocation for the stream; then the caller's functions decide.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * ssize_t count_newlines(void *cookie, const char *bytes, size_t n) {
+ *     int *lines = cookie;
+ *
+ *     for (size_t i = 0; i < n; i++) {
+ *         *lines += bytes[i] == '\n';
+ *     }
+ *
+ *     return (ssize_t)n;
+ * }
+ *
+ * int main() {
+ *     int lines = 0;
+ *     FILE *counter = fopencookie(&lines, "w", (cookie_io_functions_t){ .write = count_newlines });
+ *     assert(counter != nullptr);
+ *
+ *     fprintf(counter, "%d\n%d\n", 1, 2);    // any function that writes to a FILE * can be counted
+ *     fclose(counter);
+ *     assert(lines == 2);
+ * }
+ * ```
  *
  * See: glibc's stdio.h.
  */
@@ -1166,6 +2285,16 @@ export c "stdio.h";
  * Cost:
  * O(n) in the bytes written, by the C library; a write system call each time the stream's buffer fills.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * int first = printf("%-8s%6.2f\n", "apples", 1.5);    // a name in 8 columns, a price in 6
+ * int second = printf("%-8s%6.2f\n", "pears", 12.25);
+ * assert(first == 15 && second == 15);
+ * ```
+ *
  * See: C23 7.23.6.3, 7.23.6.10.
  */
 [[doc(printf, vprintf)]];
@@ -1187,6 +2316,17 @@ export c "stdio.h";
  * Cost:
  * O(n) in the bytes written, by the C library; a write system call each time the stream's buffer fills.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * const char *file = "main.cove";
+ * int line = 12;
+ * int written = fprintf(stderr, "%s:%d: missing semicolon\n", file, line);    // leaves stdout to the results
+ * assert(written == 32);
+ * ```
+ *
  * See: C23 7.23.6.1, 7.23.6.8.
  */
 [[doc(fprintf, vfprintf)]];
@@ -1207,6 +2347,19 @@ export c "stdio.h";
  *
  * Cost:
  * O(n) in the bytes written, by the C library.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::libc::string;
+ *
+ * const unsigned char color[] = { 255, 128, 0 };
+ * char text[8];    // room for the longest result: a #, two digits for each byte, and the null byte
+ *
+ * int length = sprintf(text, "#%02x%02x%02x", color[0], color[1], color[2]);
+ * assert(length == 7 && strcmp(text, "#ff8000") == 0);
+ * ```
  *
  * See: C23 7.23.6.6, 7.23.6.13.
  */
@@ -1231,6 +2384,19 @@ export c "stdio.h";
  * Cost:
  * O(n) in the length of the whole text, by the C library.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::libc::string;
+ *
+ * char label[8];
+ * int length = snprintf(label, sizeof(label), "%s-%d", "sensor", 12);
+ * assert(length == 9);
+ * assert(length >= (int)sizeof(label));    // too long for the label, so it was cut
+ * assert(strcmp(label, "sensor-") == 0);
+ * ```
+ *
  * See: C23 7.23.6.5, 7.23.6.12.
  */
 [[doc(snprintf, vsnprintf)]];
@@ -1251,6 +2417,20 @@ export c "stdio.h";
  *
  * Cost:
  * O(n) in the bytes written, and an allocation or more.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::libc::stdlib;
+ * import std::libc::string;
+ *
+ * const char *user = "ada";
+ * char *path;
+ * int length = asprintf(&path, "/home/%s/.config", user);    // no array to size, whatever the name
+ * assert(length == 17 && strcmp(path, "/home/ada/.config") == 0);
+ * free(path);
+ * ```
  *
  * See: POSIX.1-2024, asprintf.
  */
@@ -1273,6 +2453,25 @@ export c "stdio.h";
  * Cost:
  * O(n) in the bytes written, and the write system calls, which the kernel decides.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::posix::unistd;
+ *
+ * int ends[2];
+ * int made = unistd::pipe(ends);
+ * assert(made == 0);
+ * int written = dprintf(ends[1], "GET %s\n", "/index.html");    // a descriptor is enough; no stream to flush
+ * assert(written == 16);
+ *
+ * char request[32] = {};
+ * ssize_t got = unistd::read(ends[0], request, sizeof(request) - 1);
+ * unistd::close(ends[0]);
+ * unistd::close(ends[1]);
+ * assert(got == 16 && request[0] == 'G');
+ * ```
+ *
  * See: POSIX.1-2024, dprintf.
  */
 [[doc(dprintf, vdprintf), optional]];
@@ -1293,6 +2492,23 @@ export c "stdio.h";
  *
  * Cost:
  * O(n) in the bytes read, by the C library.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * double sum = 0;
+ * double number;
+ * int fields;
+ *
+ * while ((fields = scanf("%lf", &number)) == 1) {
+ *     sum += number;
+ * }
+ *
+ * printf("sum: %g\n", sum);
+ * assert(fields == EOF || fields == 0);    // the input ended, or holds something else than a number
+ * ```
  *
  * See: C23 7.23.6.4, 7.23.6.11.
  */
@@ -1316,6 +2532,26 @@ export c "stdio.h";
  * Cost:
  * O(n) in the bytes read, by the C library.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * char table[] = "ada 36\ngrace 45\n";
+ * FILE *in = fmemopen(table, sizeof(table) - 1, "r");
+ * assert(in != nullptr);
+ * char name[16];
+ * int age;
+ * int total = 0;
+ *
+ * while (fscanf(in, "%15s %d", name, &age) == 2) {    // 15 characters at most, and room for the null byte
+ *     total += age;
+ * }
+ *
+ * fclose(in);
+ * assert(total == 81);
+ * ```
+ *
  * See: C23 7.23.6.2, 7.23.6.9.
  */
 [[doc(fscanf, vfscanf)]];
@@ -1337,6 +2573,20 @@ export c "stdio.h";
  *
  * Cost:
  * O(n) in the bytes read, by the C library.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ *
+ * int width;
+ * int height;
+ * int fields = sscanf("1920x1080", "%dx%d", &width, &height);
+ * assert(fields == 2 && width == 1920 && height == 1080);
+ *
+ * fields = sscanf("1920 by 1080", "%dx%d", &width, &height);
+ * assert(fields == 1);    // stopped where the x should be
+ * ```
  *
  * See: C23 7.23.6.7, 7.23.6.14.
  */

@@ -95,9 +95,23 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides. glibc reads the time without entering the kernel where the kernel allows.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::time;
+
+time_t issued = time(nullptr);    // the time of day, to store or to print
+assert(issued != (time_t)-1);
+
+time_t expires = issued + 3600;    // an hour later: POSIX counts seconds
+bool expired = time(nullptr) >= expires;
+assert(!expired);
+```
+
 See: C23 7.29.2.5.
 
-[lib/std/libc/time.cove:71](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L71)
+[lib/std/libc/time.cove:84](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L84)
 
 ## <a id="clock"></a>`clock`
 
@@ -115,9 +129,28 @@ Returns:
 Cost:  
 C23 sets no bound; the C library and the kernel decide.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::libc::time;
+
+clock_t start = clock();
+double sum = 0;
+
+for (int i = 1; i < 100000; i++) {
+    sum += 1.0 / i;
+}
+
+double seconds = (double)(clock() - start) / CLOCKS_PER_SEC;    // processor time, so a sleep would not count
+printf("%f in %f s\n", sum, seconds);
+assert(seconds >= 0);
+```
+
 See: C23 7.29.2.1.
 
-[lib/std/libc/time.cove:85](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L85)
+[lib/std/libc/time.cove:116](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L116)
 
 ## <a id="difftime"></a>`difftime`
 
@@ -139,9 +172,22 @@ Returns:
 Cost:  
 A subtraction and a conversion.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::time;
+
+struct tm opened = { .tm_year = 124, .tm_mon = 1, .tm_mday = 28 };    // February 28 of 2024, a leap year
+struct tm closed = { .tm_year = 124, .tm_mon = 2, .tm_mday = 1 };
+
+double seconds = difftime(timegm(&closed), timegm(&opened));    // the later time comes first
+assert(seconds == 2 * 86400);
+```
+
 See: C23 7.29.2.2.
 
-[lib/std/libc/time.cove:102](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L102)
+[lib/std/libc/time.cove:145](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L145)
 
 ## <a id="mktime"></a>`mktime`
 
@@ -165,9 +211,26 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides. glibc reads the time zone's rules, from a file on first use.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+import std::libc::time;
+
+setenv("TZ", "UTC0", 1);
+tzset();
+
+struct tm due = { .tm_year = 124, .tm_mon = 0, .tm_mday = 31 + 30, .tm_isdst = -1 };    // 30 days after 2024-01-31
+time_t when = mktime(&due);
+assert(when == 1709251200);
+assert(due.tm_mon == 2 && due.tm_mday == 1);
+assert(due.tm_wday == 5);    // the fields are brought into range: Friday, March 1
+```
+
 See: C23 7.29.2.3.
 
-[lib/std/libc/time.cove:121](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L121)
+[lib/std/libc/time.cove:180](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L180)
 
 ## <a id="timelocal"></a>`timelocal`
 
@@ -188,9 +251,26 @@ Returns:
 Cost:  
 What `mktime` costs.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+import std::libc::time;
+
+setenv("TZ", "EST5", 1);    // five hours behind UTC
+tzset();
+
+struct tm noon = { .tm_year = 100, .tm_mon = 0, .tm_mday = 1, .tm_hour = 12 };
+struct tm same = noon;
+time_t local = timelocal(&noon);    // reads the fields as local time; the same as mktime
+time_t utc = timegm(&same);
+assert(local - utc == 5 * 3600);
+```
+
 See: glibc's time.h.
 
-[lib/std/libc/time.cove:137](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L137)
+[lib/std/libc/time.cove:212](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L212)
 
 ## <a id="timegm"></a>`timegm`
 
@@ -212,9 +292,27 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides. No time zone is read.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::libc::time;
+
+struct tm parsed = {};
+int fields = sscanf("2001-09-09T01:46:40Z", "%d-%d-%dT%d:%d:%dZ", &parsed.tm_year, &parsed.tm_mon, &parsed.tm_mday,
+                    &parsed.tm_hour, &parsed.tm_min, &parsed.tm_sec);
+assert(fields == 6);
+parsed.tm_year -= 1900;
+parsed.tm_mon -= 1;
+
+time_t when = timegm(&parsed);    // the Z says UTC, so the time zone of the machine must not count
+assert(when == 1000000000);
+```
+
 See: C23 7.29.2.4.
 
-[lib/std/libc/time.cove:154](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L154)
+[lib/std/libc/time.cove:246](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L246)
 
 ## <a id="timespec_get"></a>`timespec_get`
 
@@ -236,9 +334,23 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides. glibc reads the clock without entering the kernel where the kernel allows.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::libc::time;
+
+struct timespec now;
+int base = timespec_get(&now, TIME_UTC);
+assert(base == TIME_UTC);
+printf("%lld.%03ld\n", (long long)now.tv_sec, now.tv_nsec / 1000000);    // milliseconds, where time gives seconds
+assert(now.tv_nsec >= 0 && now.tv_nsec < 1000000000);
+```
+
 See: C23 7.29.2.6.
 
-[lib/std/libc/time.cove:171](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L171)
+[lib/std/libc/time.cove:276](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L276)
 
 ## <a id="timespec_getres"></a>`timespec_getres`
 
@@ -260,9 +372,23 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::libc::time;
+
+struct timespec step;
+int base = timespec_getres(&step, TIME_UTC);
+assert(base == TIME_UTC);
+printf("times may differ by %ld ns\n", step.tv_nsec);    // two events closer than this may get the same time
+assert(step.tv_sec > 0 || step.tv_nsec > 0);
+```
+
 See: C23 7.29.2.7.
 
-[lib/std/libc/time.cove:188](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L188)
+[lib/std/libc/time.cove:306](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L306)
 
 ## <a id="asctime"></a>`asctime`
 
@@ -285,9 +411,22 @@ Returns:
 Cost:  
 O(1): a fixed format of 26 bytes.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+import std::libc::time;
+
+struct tm landing = { .tm_year = 69, .tm_mon = 6, .tm_mday = 20, .tm_hour = 20, .tm_min = 17 };
+const char *text = asctime(&landing);    // prints tm_wday as it is, here 0, a Sunday
+assert(text != nullptr);
+assert(strcmp(text, "Sun Jul 20 20:17:00 1969\n") == 0);    // the newline is part of it
+```
+
 See: C23 7.29.3.1.
 
-[lib/std/libc/time.cove:206](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L206)
+[lib/std/libc/time.cove:336](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L336)
 
 ## <a id="asctime_r"></a>`asctime_r`
 
@@ -310,9 +449,28 @@ Returns:
 Cost:  
 O(1): a fixed format of 26 bytes.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+import std::libc::time;
+
+time_t starts[] = { 0, 86400 };
+char texts[2][26];    // both texts are kept, where asctime would overwrite the first
+
+for (int i = 0; i < 2; i++) {
+    struct tm utc;
+    char *text = asctime_r(gmtime_r(&starts[i], &utc), texts[i]);
+    assert(text == texts[i]);
+}
+
+assert(strncmp(texts[0], "Thu Jan  1", 10) == 0 && strncmp(texts[1], "Fri Jan  2", 10) == 0);
+```
+
 See: glibc's time.h.
 
-[lib/std/libc/time.cove:224](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L224)
+[lib/std/libc/time.cove:372](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L372)
 
 ## <a id="ctime"></a>`ctime`
 
@@ -334,9 +492,25 @@ Returns:
 Cost:  
 What `localtime` costs, then the format.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+import std::libc::string;
+import std::libc::time;
+
+setenv("TZ", "UTC0", 1);
+tzset();
+
+time_t modified = 1000000000;    // straight from a count, with no struct tm in between
+const char *text = ctime(&modified);
+assert(text != nullptr && strcmp(text, "Sun Sep  9 01:46:40 2001\n") == 0);
+```
+
 See: C23 7.29.3.2.
 
-[lib/std/libc/time.cove:241](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L241)
+[lib/std/libc/time.cove:404](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L404)
 
 ## <a id="ctime_r"></a>`ctime_r`
 
@@ -360,9 +534,29 @@ Returns:
 Cost:  
 What `localtime_r` costs, then the format.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+import std::libc::string;
+import std::libc::time;
+
+setenv("TZ", "UTC0", 1);
+tzset();
+
+time_t modified = 0;
+char text[26];    // the caller's, so another thread's call cannot overwrite it
+char *end = ctime_r(&modified, text);
+assert(end == text);
+
+text[24] = '\0';    // cuts the newline off
+assert(strcmp(text, "Thu Jan  1 00:00:00 1970") == 0);
+```
+
 See: glibc's time.h.
 
-[lib/std/libc/time.cove:260](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L260)
+[lib/std/libc/time.cove:442](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L442)
 
 ## <a id="strftime"></a>`strftime`
 
@@ -388,9 +582,29 @@ holds no defined text.
 Cost:  
 O(n) in the bytes written, by the C library; a conversion that needs the time zone may read its rules.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::string;
+import std::libc::time;
+
+time_t when = 1000000000;
+struct tm utc;
+gmtime_r(&when, &utc);
+
+char stamp[32];
+size_t length = strftime(stamp, sizeof(stamp), "%Y-%m-%dT%H:%M:%SZ", &utc);
+assert(length == 20 && strcmp(stamp, "2001-09-09T01:46:40Z") == 0);
+
+char tiny[4];
+length = strftime(tiny, sizeof(tiny), "%Y", &utc);
+assert(length == 0);    // no room for the null byte, so tiny holds no text to use
+```
+
 See: C23 7.29.3.5.
 
-[lib/std/libc/time.cove:281](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L281)
+[lib/std/libc/time.cove:482](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L482)
 
 ## <a id="strftime_l"></a>`strftime_l`
 
@@ -416,9 +630,26 @@ holds no defined text.
 Cost:  
 O(n) in the bytes written, by the C library; a conversion that needs the time zone may read its rules.
 
+Example:
+
+```cove
+import c "locale.h";
+import std::libc::assert;
+import std::libc::string;
+import std::libc::time;
+
+locale_t c_locale = newlocale(LC_ALL_MASK, "C", nullptr);    // a mail header has English names, whatever the user's
+assert(c_locale != nullptr);
+struct tm sent = { .tm_year = 124, .tm_mon = 4, .tm_mday = 1, .tm_wday = 3 };
+char date[32];
+size_t length = strftime_l(date, sizeof(date), "%a, %d %b %Y", &sent, c_locale);
+freelocale(c_locale);
+assert(length == 16 && strcmp(date, "Wed, 01 May 2024") == 0);
+```
+
 See: POSIX.1-2024, strftime_l.
 
-[lib/std/libc/time.cove:302](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L302)
+[lib/std/libc/time.cove:519](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L519)
 
 ## <a id="gmtime-gmtime_r"></a>`gmtime, gmtime_r`
 
@@ -442,9 +673,25 @@ as when the year does not fit in an `int`.
 Cost:  
 O(1): arithmetic on the seconds, with no time zone.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::time;
+
+time_t when = 951782400;
+struct tm date;
+struct tm *filled = gmtime_r(&when, &date);
+assert(filled == &date);
+assert(date.tm_year + 1900 == 2000 && date.tm_mon + 1 == 2 && date.tm_mday == 29);    // the years count from 1900
+
+time_t back = timegm(&date);    // the way back, also in UTC
+assert(back == when);
+```
+
 See: C23 7.29.3.3.
 
-[lib/std/libc/time.cove:321](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L321)
+[lib/std/libc/time.cove:553](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L553)
 
 ## <a id="localtime-localtime_r"></a>`localtime, localtime_r`
 
@@ -467,9 +714,29 @@ Returns:
 Cost:  
 C23 sets no bound; the C library decides. glibc reads the time zone's rules, from a file on first use.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+import std::libc::time;
+
+setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1);    // central Europe: UTC+1, and UTC+2 in summer
+tzset();
+
+time_t noon_utc = 1719835200;    // 2024-07-01 12:00:00 UTC
+struct tm here;
+struct tm *filled = localtime_r(&noon_utc, &here);
+assert(filled == &here);
+assert(here.tm_hour == 14 && here.tm_isdst > 0);
+
+time_t back = mktime(&here);    // the way back, also in local time
+assert(back == noon_utc);
+```
+
 See: C23 7.29.3.4.
 
-[lib/std/libc/time.cove:339](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L339)
+[lib/std/libc/time.cove:590](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L590)
 
 ## <a id="struct-tm"></a>`struct tm`
 
@@ -482,7 +749,7 @@ The fields count from 0, except `tm_mday`, which counts from 1.
 
 See: C23 7.29.1; POSIX.1-2024, time.h.
 
-[lib/std/libc/time.cove:347](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L347)
+[lib/std/libc/time.cove:598](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L598)
 
 ## <a id="struct-tm.tm_sec"></a>`struct tm.tm_sec`
 
@@ -492,7 +759,7 @@ See: C23 7.29.1; POSIX.1-2024, time.h.
 
 The seconds after the minute, 0 to 60; 60 allows a leap second. See: C23 7.29.1.
 
-[lib/std/libc/time.cove:349](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L349)
+[lib/std/libc/time.cove:600](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L600)
 
 ## <a id="struct-tm.tm_min"></a>`struct tm.tm_min`
 
@@ -502,7 +769,7 @@ The seconds after the minute, 0 to 60; 60 allows a leap second. See: C23 7.29.1.
 
 The minutes after the hour, 0 to 59. See: C23 7.29.1.
 
-[lib/std/libc/time.cove:351](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L351)
+[lib/std/libc/time.cove:602](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L602)
 
 ## <a id="struct-tm.tm_hour"></a>`struct tm.tm_hour`
 
@@ -512,7 +779,7 @@ The minutes after the hour, 0 to 59. See: C23 7.29.1.
 
 The hours since midnight, 0 to 23. See: C23 7.29.1.
 
-[lib/std/libc/time.cove:353](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L353)
+[lib/std/libc/time.cove:604](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L604)
 
 ## <a id="struct-tm.tm_mday"></a>`struct tm.tm_mday`
 
@@ -522,7 +789,7 @@ The hours since midnight, 0 to 23. See: C23 7.29.1.
 
 The day of the month, 1 to 31. See: C23 7.29.1.
 
-[lib/std/libc/time.cove:355](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L355)
+[lib/std/libc/time.cove:606](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L606)
 
 ## <a id="struct-tm.tm_mon"></a>`struct tm.tm_mon`
 
@@ -532,7 +799,7 @@ The day of the month, 1 to 31. See: C23 7.29.1.
 
 The months since January, 0 to 11. See: C23 7.29.1.
 
-[lib/std/libc/time.cove:357](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L357)
+[lib/std/libc/time.cove:608](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L608)
 
 ## <a id="struct-tm.tm_year"></a>`struct tm.tm_year`
 
@@ -542,7 +809,7 @@ The months since January, 0 to 11. See: C23 7.29.1.
 
 The years since 1900: 2024 is 124. See: C23 7.29.1.
 
-[lib/std/libc/time.cove:359](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L359)
+[lib/std/libc/time.cove:610](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L610)
 
 ## <a id="struct-tm.tm_wday"></a>`struct tm.tm_wday`
 
@@ -552,7 +819,7 @@ The years since 1900: 2024 is 124. See: C23 7.29.1.
 
 The days since Sunday, 0 to 6. See: C23 7.29.1.
 
-[lib/std/libc/time.cove:361](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L361)
+[lib/std/libc/time.cove:612](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L612)
 
 ## <a id="struct-tm.tm_yday"></a>`struct tm.tm_yday`
 
@@ -562,7 +829,7 @@ The days since Sunday, 0 to 6. See: C23 7.29.1.
 
 The days since January 1, 0 to 365. See: C23 7.29.1.
 
-[lib/std/libc/time.cove:363](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L363)
+[lib/std/libc/time.cove:614](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L614)
 
 ## <a id="struct-tm.tm_isdst"></a>`struct tm.tm_isdst`
 
@@ -575,7 +842,7 @@ to find out.
 
 See: C23 7.29.1.
 
-[lib/std/libc/time.cove:371](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L371)
+[lib/std/libc/time.cove:622](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L622)
 
 ## <a id="struct-tm.tm_gmtoff"></a>`struct tm.tm_gmtoff`
 
@@ -585,7 +852,7 @@ See: C23 7.29.1.
 
 The offset of the time from UTC, in seconds east of it. See: POSIX.1-2024, time.h.
 
-[lib/std/libc/time.cove:376](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L376)
+[lib/std/libc/time.cove:627](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L627)
 
 ## <a id="struct-tm.tm_zone"></a>`struct tm.tm_zone`
 
@@ -598,7 +865,7 @@ may invalidate.
 
 See: POSIX.1-2024, time.h.
 
-[lib/std/libc/time.cove:384](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L384)
+[lib/std/libc/time.cove:635](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L635)
 
 ## <a id="struct-timespec"></a>`struct timespec`
 
@@ -611,7 +878,7 @@ one.
 
 See: C23 7.29.1.
 
-[lib/std/libc/time.cove:392](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L392)
+[lib/std/libc/time.cove:643](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L643)
 
 ## <a id="struct-timespec.tv_sec"></a>`struct timespec.tv_sec`
 
@@ -621,7 +888,7 @@ See: C23 7.29.1.
 
 The whole seconds, at least 0. See: C23 7.29.1.
 
-[lib/std/libc/time.cove:394](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L394)
+[lib/std/libc/time.cove:645](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L645)
 
 ## <a id="struct-timespec.tv_nsec"></a>`struct timespec.tv_nsec`
 
@@ -631,7 +898,7 @@ The whole seconds, at least 0. See: C23 7.29.1.
 
 The nanoseconds, 0 to 999,999,999. See: C23 7.29.1.
 
-[lib/std/libc/time.cove:396](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L396)
+[lib/std/libc/time.cove:647](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L647)
 
 ## <a id="struct-itimerspec"></a>`struct itimerspec`
 
@@ -643,7 +910,7 @@ A timer's setting: when it first expires and the period after that.
 
 See: POSIX.1-2024, time.h.
 
-[lib/std/libc/time.cove:403](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L403)
+[lib/std/libc/time.cove:654](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L654)
 
 ## <a id="struct-itimerspec.it_interval"></a>`struct itimerspec.it_interval`
 
@@ -653,7 +920,7 @@ See: POSIX.1-2024, time.h.
 
 The period after the first expiry; zero for a timer that fires once. See: POSIX.1-2024, time.h.
 
-[lib/std/libc/time.cove:408](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L408)
+[lib/std/libc/time.cove:659](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L659)
 
 ## <a id="struct-itimerspec.it_value"></a>`struct itimerspec.it_value`
 
@@ -663,7 +930,7 @@ The period after the first expiry; zero for a timer that fires once. See: POSIX.
 
 The time until the next expiry; zero for a stopped timer. See: POSIX.1-2024, time.h.
 
-[lib/std/libc/time.cove:413](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L413)
+[lib/std/libc/time.cove:664](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L664)
 
 ## <a id="CLOCK_REALTIME-CLOCK_MONOTONIC-CLOCK_PROCESS_CPUTIME_ID-CLOCK_THREAD_CPUTIME_ID-CLOCK_MONOTONIC_RAW-CLOCK_REALTIME_COARSE-CLOCK_MONOTONIC_COARSE-CLOCK_BOOTTIME-CLOCK_REALTIME_ALARM-CLOCK_BOOTTIME_ALARM-CLOCK_TAI"></a>`CLOCK_REALTIME, CLOCK_MONOTONIC, CLOCK_PROCESS_CPUTIME_ID, CLOCK_THREAD_CPUTIME_ID, CLOCK_MONOTONIC_RAW, CLOCK_REALTIME_COARSE, CLOCK_MONOTONIC_COARSE, CLOCK_BOOTTIME, CLOCK_REALTIME_ALARM, CLOCK_BOOTTIME_ALARM, CLOCK_TAI`
 
@@ -697,7 +964,7 @@ it stops while the system is suspended.
 
 See: POSIX.1-2024, time.h; Linux's clock_gettime.
 
-[lib/std/libc/time.cove:440](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L440)
+[lib/std/libc/time.cove:691](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L691)
 
 ## <a id="TIMER_ABSTIME"></a>`TIMER_ABSTIME`
 
@@ -710,7 +977,7 @@ from now.
 
 See: POSIX.1-2024, time.h.
 
-[lib/std/libc/time.cove:450](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L450)
+[lib/std/libc/time.cove:701](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L701)
 
 ## <a id="clockid_t"></a>`clockid_t`
 
@@ -720,7 +987,7 @@ See: POSIX.1-2024, time.h.
 
 The type of a clock's ID, as `CLOCK_MONOTONIC`. See: POSIX.1-2024, sys/types.h.
 
-[lib/std/libc/time.cove:452](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L452)
+[lib/std/libc/time.cove:703](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L703)
 
 ## <a id="timer_t"></a>`timer_t`
 
@@ -730,7 +997,7 @@ The type of a clock's ID, as `CLOCK_MONOTONIC`. See: POSIX.1-2024, sys/types.h.
 
 The type of a timer's ID, as `timer_create` gives it. See: POSIX.1-2024, sys/types.h.
 
-[lib/std/libc/time.cove:454](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L454)
+[lib/std/libc/time.cove:705](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L705)
 
 ## <a id="clock_gettime"></a>`clock_gettime`
 
@@ -753,9 +1020,27 @@ Cost:
 The C library and the kernel decide. glibc reads `CLOCK_REALTIME`, `CLOCK_MONOTONIC` and their kin without entering
 the kernel where the kernel allows; the processor-time clocks take a system call.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::libc::time;
+
+struct timespec start;
+struct timespec end;
+int failed = clock_gettime(CLOCK_MONOTONIC, &start);    // setting the system's time does not move this clock
+puts("the work to measure");
+failed |= clock_gettime(CLOCK_MONOTONIC, &end);
+assert(failed == 0);
+
+long long nanoseconds = (end.tv_sec - start.tv_sec) * 1000000000LL + (end.tv_nsec - start.tv_nsec);
+assert(nanoseconds >= 0);
+```
+
 See: POSIX.1-2024, clock_gettime.
 
-[lib/std/libc/time.cove:472](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L472)
+[lib/std/libc/time.cove:740](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L740)
 
 ## <a id="clock_getres"></a>`clock_getres`
 
@@ -777,9 +1062,26 @@ Returns:
 Cost:  
 The C library and the kernel decide.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::time;
+
+struct timespec step;
+int failed = clock_getres(CLOCK_MONOTONIC_COARSE, &step);    // the clock that is faster to read
+assert(failed == 0);
+
+bool enough = step.tv_sec == 0 && step.tv_nsec <= 20000000;    // for a picture drawn 50 times a second
+clockid_t frames = enough ? CLOCK_MONOTONIC_COARSE : CLOCK_MONOTONIC;
+struct timespec now;
+failed = clock_gettime(frames, &now);
+assert(failed == 0);
+```
+
 See: POSIX.1-2024, clock_getres.
 
-[lib/std/libc/time.cove:489](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L489)
+[lib/std/libc/time.cove:773](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L773)
 
 ## <a id="clock_settime"></a>`clock_settime`
 
@@ -801,9 +1103,23 @@ Returns:
 Cost:  
 A system call, which the kernel decides.
 
+Example (not run):
+
+```cove
+import std::libc::io;
+import std::libc::time;
+
+struct timespec now;
+clock_gettime(CLOCK_REALTIME, &now);    // stands for the answer of a time server
+
+if (clock_settime(CLOCK_REALTIME, &now) != 0) {
+    perror("clock_settime");    // without the privilege, the clock stays as it was
+}
+```
+
 See: POSIX.1-2024, clock_settime.
 
-[lib/std/libc/time.cove:506](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L506)
+[lib/std/libc/time.cove:803](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L803)
 
 ## <a id="clock_getcpuclockid"></a>`clock_getcpuclockid`
 
@@ -825,9 +1141,39 @@ Returns:
 Cost:  
 The C library and the kernel decide.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+import std::libc::time;
+import std::posix::signal;
+import std::posix::unistd;
+import std::posix::wait;
+
+pid_t worker = unistd::fork();
+
+if (worker < 0) {
+    abort();    // no process to measure, and kill(-1) would end every process it may
+}
+
+if (worker == 0) {
+    unistd::pause();    // the work, until a signal ends it
+    unistd::_exit(0);
+}
+
+clockid_t clock_of_worker;
+struct timespec used;
+int error = clock_getcpuclockid(worker, &clock_of_worker);    // its processor time, not this process's
+int failed = clock_gettime(clock_of_worker, &used);
+signal::kill(worker, SIGKILL);
+wait::waitpid(worker, nullptr, 0);
+assert(error == 0 && failed == 0 && used.tv_sec == 0);
+```
+
 See: POSIX.1-2024, clock_getcpuclockid.
 
-[lib/std/libc/time.cove:523](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L523)
+[lib/std/libc/time.cove:849](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L849)
 
 ## <a id="clock_nanosleep"></a>`clock_nanosleep`
 
@@ -851,9 +1197,32 @@ Returns:
 Cost:  
 At least the time asked; the kernel decides how much longer.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::time;
+
+struct timespec next;
+int failed = clock_gettime(CLOCK_MONOTONIC, &next);
+assert(failed == 0);
+
+for (int tick = 0; tick < 3; tick++) {
+    next.tv_nsec += 100000;    // every 0.1 ms, counted from the start, so that late wakeups do not add up
+
+    if (next.tv_nsec >= 1000000000) {
+        next.tv_nsec -= 1000000000;
+        next.tv_sec++;
+    }
+
+    int error = clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &next, nullptr);
+    assert(error == 0);
+}
+```
+
 See: POSIX.1-2024, clock_nanosleep.
 
-[lib/std/libc/time.cove:542](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L542)
+[lib/std/libc/time.cove:890](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L890)
 
 ## <a id="nanosleep"></a>`nanosleep`
 
@@ -875,9 +1244,26 @@ Returns:
 Cost:  
 At least the time asked; the kernel decides how much longer.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::errno;
+import std::libc::time;
+
+struct timespec left = { .tv_nsec = 500000 };    // half a millisecond
+int result;
+
+do {
+    result = nanosleep(&left, &left);    // after a signal, sleeps only for the time left
+} while (result != 0 && errno == EINTR);
+
+assert(result == 0);
+```
+
 See: POSIX.1-2024, nanosleep.
 
-[lib/std/libc/time.cove:559](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L559)
+[lib/std/libc/time.cove:923](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L923)
 
 ## <a id="timer_create"></a>`timer_create`
 
@@ -900,9 +1286,32 @@ Returns:
 Cost:  
 A system call, which the kernel decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::time;
+import std::posix::signal;
+
+struct sigevent quiet = { .sigev_notify = SIGEV_NONE };    // no signal: the program asks for the time left
+timer_t deadline;
+int failed = timer_create(CLOCK_MONOTONIC, &quiet, &deadline);
+assert(failed == 0);
+
+struct itimerspec left;
+failed = timer_gettime(deadline, &left);
+assert(failed == 0 && left.it_value.tv_sec == 0 && left.it_value.tv_nsec == 0);    // stands still until it is set
+
+struct itimerspec setting = { .it_value = { .tv_sec = 30 } };
+timer_settime(deadline, 0, &setting, nullptr);
+failed = timer_gettime(deadline, &left);
+assert(failed == 0 && left.it_value.tv_sec > 0);
+timer_delete(deadline);
+```
+
 See: POSIX.1-2024, timer_create.
 
-[lib/std/libc/time.cove:577](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L577)
+[lib/std/libc/time.cove:963](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L963)
 
 ## <a id="timer_delete"></a>`timer_delete`
 
@@ -923,9 +1332,27 @@ Returns:
 Cost:  
 A system call, which the kernel decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::time;
+import std::posix::signal;
+
+struct sigevent quiet = { .sigev_notify = SIGEV_NONE };
+timer_t timeout;
+int failed = timer_create(CLOCK_MONOTONIC, &quiet, &timeout);
+assert(failed == 0);
+
+struct itimerspec minute = { .it_value = { .tv_sec = 60 } };
+timer_settime(timeout, 0, &minute, nullptr);
+failed = timer_delete(timeout);    // the answer came in time; a running timer is disarmed first
+assert(failed == 0);
+```
+
 See: POSIX.1-2024, timer_delete.
 
-[lib/std/libc/time.cove:593](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L593)
+[lib/std/libc/time.cove:996](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L996)
 
 ## <a id="timer_settime"></a>`timer_settime`
 
@@ -949,9 +1376,31 @@ Returns:
 Cost:  
 A system call, which the kernel decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::time;
+import std::posix::signal;
+
+struct sigevent quiet = { .sigev_notify = SIGEV_NONE };
+timer_t idle;
+int failed = timer_create(CLOCK_MONOTONIC, &quiet, &idle);
+assert(failed == 0);
+
+struct itimerspec minute = { .it_value = { .tv_sec = 60 } };    // it_interval is zero, so it expires once
+failed = timer_settime(idle, 0, &minute, nullptr);
+assert(failed == 0);
+
+struct itimerspec before;
+failed = timer_settime(idle, 0, &minute, &before);    // the user did something: a full minute again
+assert(failed == 0 && before.it_value.tv_sec > 0);    // it was still running
+timer_delete(idle);
+```
+
 See: POSIX.1-2024, timer_settime.
 
-[lib/std/libc/time.cove:612](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L612)
+[lib/std/libc/time.cove:1036](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1036)
 
 ## <a id="timer_gettime"></a>`timer_gettime`
 
@@ -973,9 +1422,31 @@ Returns:
 Cost:  
 A system call, which the kernel decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::time;
+import std::posix::signal;
+
+struct sigevent quiet = { .sigev_notify = SIGEV_NONE };
+timer_t lap;
+int failed = timer_create(CLOCK_MONOTONIC, &quiet, &lap);
+assert(failed == 0);
+struct itimerspec setting = { .it_value = { .tv_sec = 90 }, .it_interval = { .tv_sec = 30 } };
+timer_settime(lap, 0, &setting, nullptr);
+
+struct itimerspec now;
+failed = timer_gettime(lap, &now);
+assert(failed == 0);
+assert(now.it_value.tv_sec > 0 && now.it_value.tv_sec <= 90);    // the time left, for a countdown on the screen
+assert(now.it_interval.tv_sec == 30);
+timer_delete(lap);
+```
+
 See: POSIX.1-2024, timer_gettime.
 
-[lib/std/libc/time.cove:629](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L629)
+[lib/std/libc/time.cove:1074](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1074)
 
 ## <a id="timer_getoverrun"></a>`timer_getoverrun`
 
@@ -997,9 +1468,36 @@ Returns:
 Cost:  
 A system call, which the kernel decides.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::time;
+import std::posix::signal;
+
+sigset_t ticks;
+signal::sigemptyset(&ticks);
+signal::sigaddset(&ticks, SIGALRM);
+signal::sigprocmask(SIG_BLOCK, &ticks, nullptr);
+
+timer_t pulse;
+int failed = timer_create(CLOCK_MONOTONIC, nullptr, &pulse);    // sends SIGALRM
+assert(failed == 0);
+struct itimerspec setting = { .it_value = { .tv_nsec = 50000 }, .it_interval = { .tv_nsec = 50000 } };
+timer_settime(pulse, 0, &setting, nullptr);
+
+struct timespec busy = { .tv_nsec = 1000000 };    // work that takes longer than one period
+nanosleep(&busy, nullptr);
+int got;
+int error = signal::sigwait(&ticks, &got);
+int missed = timer_getoverrun(pulse);    // the expiries that this one signal stands for besides its own
+assert(error == 0 && missed > 0);
+timer_delete(pulse);
+```
+
 See: POSIX.1-2024, timer_getoverrun.
 
-[lib/std/libc/time.cove:646](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L646)
+[lib/std/libc/time.cove:1117](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1117)
 
 ## <a id="tzset"></a>`tzset`
 
@@ -1013,9 +1511,25 @@ is not set. `localtime`, `mktime`, `ctime` and `strftime` do this themselves.
 Cost:  
 The C library decides; glibc reads the time zone's file when `TZ` changed since the last call.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::stdlib;
+import std::libc::string;
+import std::libc::time;
+
+setenv("TZ", "EST5EDT,M3.2.0,M11.1.0", 1);
+tzset();    // reads TZ again, now that it has changed
+
+assert(timezone == 5 * 3600);    // west of UTC counts as positive
+assert(strcmp(tzname[0], "EST") == 0 && strcmp(tzname[1], "EDT") == 0);
+assert(daylight != 0);
+```
+
 See: POSIX.1-2024, tzset.
 
-[lib/std/libc/time.cove:657](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L657)
+[lib/std/libc/time.cove:1143](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1143)
 
 ## <a id="tzname"></a>`tzname`
 
@@ -1028,7 +1542,7 @@ saving time.
 
 See: POSIX.1-2024, tzset.
 
-[lib/std/libc/time.cove:665](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L665)
+[lib/std/libc/time.cove:1151](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1151)
 
 ## <a id="timezone"></a>`timezone`
 
@@ -1040,7 +1554,7 @@ The offset of the time zone's standard time from UTC, in seconds west of it, as 
 
 See: POSIX.1-2024, tzset.
 
-[lib/std/libc/time.cove:672](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L672)
+[lib/std/libc/time.cove:1158](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1158)
 
 ## <a id="daylight"></a>`daylight`
 
@@ -1053,7 +1567,7 @@ is in effect now.
 
 See: POSIX.1-2024, tzset.
 
-[lib/std/libc/time.cove:680](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L680)
+[lib/std/libc/time.cove:1166](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1166)
 
 ## <a id="dysize"></a>`dysize`
 
@@ -1074,6 +1588,18 @@ Returns:
 Cost:  
 A few divisions.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::time;
+
+int leap = dysize(2024);
+int plain = dysize(2023);
+int century = dysize(1900);    // divisible by 100 but not by 400
+assert(leap == 366 && plain == 365 && century == 365);
+```
+
 See: glibc's time.h.
 
-[lib/std/libc/time.cove:696](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L696)
+[lib/std/libc/time.cove:1193](https://github.com/jimka/covelang/blob/main/lib/std/libc/time.cove#L1193)

@@ -66,6 +66,19 @@ export c "time.h";
  * Cost:
  * C23 sets no bound; the C library decides. glibc reads the time without entering the kernel where the kernel allows.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::time;
+ *
+ * time_t issued = time(nullptr);    // the time of day, to store or to print
+ * assert(issued != (time_t)-1);
+ *
+ * time_t expires = issued + 3600;    // an hour later: POSIX counts seconds
+ * bool expired = time(nullptr) >= expires;
+ * assert(!expired);
+ * ```
+ *
  * See: C23 7.29.2.5.
  */
 [[doc(time)]];
@@ -79,6 +92,24 @@ export c "time.h";
  *
  * Cost:
  * C23 sets no bound; the C library and the kernel decide.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::libc::time;
+ *
+ * clock_t start = clock();
+ * double sum = 0;
+ *
+ * for (int i = 1; i < 100000; i++) {
+ *     sum += 1.0 / i;
+ * }
+ *
+ * double seconds = (double)(clock() - start) / CLOCKS_PER_SEC;    // processor time, so a sleep would not count
+ * printf("%f in %f s\n", sum, seconds);
+ * assert(seconds >= 0);
+ * ```
  *
  * See: C23 7.29.2.1.
  */
@@ -96,6 +127,18 @@ export c "time.h";
  *
  * Cost:
  * A subtraction and a conversion.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::time;
+ *
+ * struct tm opened = { .tm_year = 124, .tm_mon = 1, .tm_mday = 28 };    // February 28 of 2024, a leap year
+ * struct tm closed = { .tm_year = 124, .tm_mon = 2, .tm_mday = 1 };
+ *
+ * double seconds = difftime(timegm(&closed), timegm(&opened));    // the later time comes first
+ * assert(seconds == 2 * 86400);
+ * ```
  *
  * See: C23 7.29.2.2.
  */
@@ -116,6 +159,22 @@ export c "time.h";
  * Cost:
  * C23 sets no bound; the C library decides. glibc reads the time zone's rules, from a file on first use.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::stdlib;
+ * import std::libc::time;
+ *
+ * setenv("TZ", "UTC0", 1);
+ * tzset();
+ *
+ * struct tm due = { .tm_year = 124, .tm_mon = 0, .tm_mday = 31 + 30, .tm_isdst = -1 };    // 30 days after 2024-01-31
+ * time_t when = mktime(&due);
+ * assert(when == 1709251200);
+ * assert(due.tm_mon == 2 && due.tm_mday == 1);
+ * assert(due.tm_wday == 5);    // the fields are brought into range: Friday, March 1
+ * ```
+ *
  * See: C23 7.29.2.3.
  */
 [[doc(mktime)]];
@@ -131,6 +190,22 @@ export c "time.h";
  *
  * Cost:
  * What `mktime` costs.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::stdlib;
+ * import std::libc::time;
+ *
+ * setenv("TZ", "EST5", 1);    // five hours behind UTC
+ * tzset();
+ *
+ * struct tm noon = { .tm_year = 100, .tm_mon = 0, .tm_mday = 1, .tm_hour = 12 };
+ * struct tm same = noon;
+ * time_t local = timelocal(&noon);    // reads the fields as local time; the same as mktime
+ * time_t utc = timegm(&same);
+ * assert(local - utc == 5 * 3600);
+ * ```
  *
  * See: glibc's time.h.
  */
@@ -149,6 +224,23 @@ export c "time.h";
  * Cost:
  * C23 sets no bound; the C library decides. No time zone is read.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::libc::time;
+ *
+ * struct tm parsed = {};
+ * int fields = sscanf("2001-09-09T01:46:40Z", "%d-%d-%dT%d:%d:%dZ", &parsed.tm_year, &parsed.tm_mon, &parsed.tm_mday,
+ *                     &parsed.tm_hour, &parsed.tm_min, &parsed.tm_sec);
+ * assert(fields == 6);
+ * parsed.tm_year -= 1900;
+ * parsed.tm_mon -= 1;
+ *
+ * time_t when = timegm(&parsed);    // the Z says UTC, so the time zone of the machine must not count
+ * assert(when == 1000000000);
+ * ```
+ *
  * See: C23 7.29.2.4.
  */
 [[doc(timegm)]];
@@ -166,6 +258,19 @@ export c "time.h";
  * Cost:
  * C23 sets no bound; the C library decides. glibc reads the clock without entering the kernel where the kernel allows.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::libc::time;
+ *
+ * struct timespec now;
+ * int base = timespec_get(&now, TIME_UTC);
+ * assert(base == TIME_UTC);
+ * printf("%lld.%03ld\n", (long long)now.tv_sec, now.tv_nsec / 1000000);    // milliseconds, where time gives seconds
+ * assert(now.tv_nsec >= 0 && now.tv_nsec < 1000000000);
+ * ```
+ *
  * See: C23 7.29.2.6.
  */
 [[doc(timespec_get)]];
@@ -182,6 +287,19 @@ export c "time.h";
  *
  * Cost:
  * C23 sets no bound; the C library decides.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::libc::time;
+ *
+ * struct timespec step;
+ * int base = timespec_getres(&step, TIME_UTC);
+ * assert(base == TIME_UTC);
+ * printf("times may differ by %ld ns\n", step.tv_nsec);    // two events closer than this may get the same time
+ * assert(step.tv_sec > 0 || step.tv_nsec > 0);
+ * ```
  *
  * See: C23 7.29.2.7.
  */
@@ -201,6 +319,18 @@ export c "time.h";
  * Cost:
  * O(1): a fixed format of 26 bytes.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::string;
+ * import std::libc::time;
+ *
+ * struct tm landing = { .tm_year = 69, .tm_mon = 6, .tm_mday = 20, .tm_hour = 20, .tm_min = 17 };
+ * const char *text = asctime(&landing);    // prints tm_wday as it is, here 0, a Sunday
+ * assert(text != nullptr);
+ * assert(strcmp(text, "Sun Jul 20 20:17:00 1969\n") == 0);    // the newline is part of it
+ * ```
+ *
  * See: C23 7.29.3.1.
  */
 [[doc(asctime)]];
@@ -219,6 +349,24 @@ export c "time.h";
  * Cost:
  * O(1): a fixed format of 26 bytes.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::string;
+ * import std::libc::time;
+ *
+ * time_t starts[] = { 0, 86400 };
+ * char texts[2][26];    // both texts are kept, where asctime would overwrite the first
+ *
+ * for (int i = 0; i < 2; i++) {
+ *     struct tm utc;
+ *     char *text = asctime_r(gmtime_r(&starts[i], &utc), texts[i]);
+ *     assert(text == texts[i]);
+ * }
+ *
+ * assert(strncmp(texts[0], "Thu Jan  1", 10) == 0 && strncmp(texts[1], "Fri Jan  2", 10) == 0);
+ * ```
+ *
  * See: glibc's time.h.
  */
 [[doc(asctime_r), optional]];
@@ -235,6 +383,21 @@ export c "time.h";
  *
  * Cost:
  * What `localtime` costs, then the format.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::stdlib;
+ * import std::libc::string;
+ * import std::libc::time;
+ *
+ * setenv("TZ", "UTC0", 1);
+ * tzset();
+ *
+ * time_t modified = 1000000000;    // straight from a count, with no struct tm in between
+ * const char *text = ctime(&modified);
+ * assert(text != nullptr && strcmp(text, "Sun Sep  9 01:46:40 2001\n") == 0);
+ * ```
  *
  * See: C23 7.29.3.2.
  */
@@ -254,6 +417,25 @@ export c "time.h";
  *
  * Cost:
  * What `localtime_r` costs, then the format.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::stdlib;
+ * import std::libc::string;
+ * import std::libc::time;
+ *
+ * setenv("TZ", "UTC0", 1);
+ * tzset();
+ *
+ * time_t modified = 0;
+ * char text[26];    // the caller's, so another thread's call cannot overwrite it
+ * char *end = ctime_r(&modified, text);
+ * assert(end == text);
+ *
+ * text[24] = '\0';    // cuts the newline off
+ * assert(strcmp(text, "Thu Jan  1 00:00:00 1970") == 0);
+ * ```
  *
  * See: glibc's time.h.
  */
@@ -276,6 +458,25 @@ export c "time.h";
  * Cost:
  * O(n) in the bytes written, by the C library; a conversion that needs the time zone may read its rules.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::string;
+ * import std::libc::time;
+ *
+ * time_t when = 1000000000;
+ * struct tm utc;
+ * gmtime_r(&when, &utc);
+ *
+ * char stamp[32];
+ * size_t length = strftime(stamp, sizeof(stamp), "%Y-%m-%dT%H:%M:%SZ", &utc);
+ * assert(length == 20 && strcmp(stamp, "2001-09-09T01:46:40Z") == 0);
+ *
+ * char tiny[4];
+ * length = strftime(tiny, sizeof(tiny), "%Y", &utc);
+ * assert(length == 0);    // no room for the null byte, so tiny holds no text to use
+ * ```
+ *
  * See: C23 7.29.3.5.
  */
 [[doc(strftime)]];
@@ -297,6 +498,22 @@ export c "time.h";
  * Cost:
  * O(n) in the bytes written, by the C library; a conversion that needs the time zone may read its rules.
  *
+ * Example:
+ * ```cove
+ * import c "locale.h";
+ * import std::libc::assert;
+ * import std::libc::string;
+ * import std::libc::time;
+ *
+ * locale_t c_locale = newlocale(LC_ALL_MASK, "C", nullptr);    // a mail header has English names, whatever the user's
+ * assert(c_locale != nullptr);
+ * struct tm sent = { .tm_year = 124, .tm_mon = 4, .tm_mday = 1, .tm_wday = 3 };
+ * char date[32];
+ * size_t length = strftime_l(date, sizeof(date), "%a, %d %b %Y", &sent, c_locale);
+ * freelocale(c_locale);
+ * assert(length == 16 && strcmp(date, "Wed, 01 May 2024") == 0);
+ * ```
+ *
  * See: POSIX.1-2024, strftime_l.
  */
 [[doc(strftime_l), optional]];
@@ -316,6 +533,21 @@ export c "time.h";
  * Cost:
  * O(1): arithmetic on the seconds, with no time zone.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::time;
+ *
+ * time_t when = 951782400;
+ * struct tm date;
+ * struct tm *filled = gmtime_r(&when, &date);
+ * assert(filled == &date);
+ * assert(date.tm_year + 1900 == 2000 && date.tm_mon + 1 == 2 && date.tm_mday == 29);    // the years count from 1900
+ *
+ * time_t back = timegm(&date);    // the way back, also in UTC
+ * assert(back == when);
+ * ```
+ *
  * See: C23 7.29.3.3.
  */
 [[doc(gmtime, gmtime_r)]];
@@ -333,6 +565,25 @@ export c "time.h";
  *
  * Cost:
  * C23 sets no bound; the C library decides. glibc reads the time zone's rules, from a file on first use.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::stdlib;
+ * import std::libc::time;
+ *
+ * setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1);    // central Europe: UTC+1, and UTC+2 in summer
+ * tzset();
+ *
+ * time_t noon_utc = 1719835200;    // 2024-07-01 12:00:00 UTC
+ * struct tm here;
+ * struct tm *filled = localtime_r(&noon_utc, &here);
+ * assert(filled == &here);
+ * assert(here.tm_hour == 14 && here.tm_isdst > 0);
+ *
+ * time_t back = mktime(&here);    // the way back, also in local time
+ * assert(back == noon_utc);
+ * ```
  *
  * See: C23 7.29.3.4.
  */
@@ -467,6 +718,23 @@ export c "time.h";
  * The C library and the kernel decide. glibc reads `CLOCK_REALTIME`, `CLOCK_MONOTONIC` and their kin without entering
  * the kernel where the kernel allows; the processor-time clocks take a system call.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::libc::time;
+ *
+ * struct timespec start;
+ * struct timespec end;
+ * int failed = clock_gettime(CLOCK_MONOTONIC, &start);    // setting the system's time does not move this clock
+ * puts("the work to measure");
+ * failed |= clock_gettime(CLOCK_MONOTONIC, &end);
+ * assert(failed == 0);
+ *
+ * long long nanoseconds = (end.tv_sec - start.tv_sec) * 1000000000LL + (end.tv_nsec - start.tv_nsec);
+ * assert(nanoseconds >= 0);
+ * ```
+ *
  * See: POSIX.1-2024, clock_gettime.
  */
 [[doc(clock_gettime), optional]];
@@ -483,6 +751,22 @@ export c "time.h";
  *
  * Cost:
  * The C library and the kernel decide.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::time;
+ *
+ * struct timespec step;
+ * int failed = clock_getres(CLOCK_MONOTONIC_COARSE, &step);    // the clock that is faster to read
+ * assert(failed == 0);
+ *
+ * bool enough = step.tv_sec == 0 && step.tv_nsec <= 20000000;    // for a picture drawn 50 times a second
+ * clockid_t frames = enough ? CLOCK_MONOTONIC_COARSE : CLOCK_MONOTONIC;
+ * struct timespec now;
+ * failed = clock_gettime(frames, &now);
+ * assert(failed == 0);
+ * ```
  *
  * See: POSIX.1-2024, clock_getres.
  */
@@ -501,6 +785,19 @@ export c "time.h";
  * Cost:
  * A system call, which the kernel decides.
  *
+ * Example (not run):
+ * ```cove
+ * import std::libc::io;
+ * import std::libc::time;
+ *
+ * struct timespec now;
+ * clock_gettime(CLOCK_REALTIME, &now);    // stands for the answer of a time server
+ *
+ * if (clock_settime(CLOCK_REALTIME, &now) != 0) {
+ *     perror("clock_settime");    // without the privilege, the clock stays as it was
+ * }
+ * ```
+ *
  * See: POSIX.1-2024, clock_settime.
  */
 [[doc(clock_settime), optional]];
@@ -517,6 +814,35 @@ export c "time.h";
  *
  * Cost:
  * The C library and the kernel decide.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::stdlib;
+ * import std::libc::time;
+ * import std::posix::signal;
+ * import std::posix::unistd;
+ * import std::posix::wait;
+ *
+ * pid_t worker = unistd::fork();
+ *
+ * if (worker < 0) {
+ *     abort();    // no process to measure, and kill(-1) would end every process it may
+ * }
+ *
+ * if (worker == 0) {
+ *     unistd::pause();    // the work, until a signal ends it
+ *     unistd::_exit(0);
+ * }
+ *
+ * clockid_t clock_of_worker;
+ * struct timespec used;
+ * int error = clock_getcpuclockid(worker, &clock_of_worker);    // its processor time, not this process's
+ * int failed = clock_gettime(clock_of_worker, &used);
+ * signal::kill(worker, SIGKILL);
+ * wait::waitpid(worker, nullptr, 0);
+ * assert(error == 0 && failed == 0 && used.tv_sec == 0);
+ * ```
  *
  * See: POSIX.1-2024, clock_getcpuclockid.
  */
@@ -537,6 +863,28 @@ export c "time.h";
  * Cost:
  * At least the time asked; the kernel decides how much longer.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::time;
+ *
+ * struct timespec next;
+ * int failed = clock_gettime(CLOCK_MONOTONIC, &next);
+ * assert(failed == 0);
+ *
+ * for (int tick = 0; tick < 3; tick++) {
+ *     next.tv_nsec += 100000;    // every 0.1 ms, counted from the start, so that late wakeups do not add up
+ *
+ *     if (next.tv_nsec >= 1000000000) {
+ *         next.tv_nsec -= 1000000000;
+ *         next.tv_sec++;
+ *     }
+ *
+ *     int error = clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &next, nullptr);
+ *     assert(error == 0);
+ * }
+ * ```
+ *
  * See: POSIX.1-2024, clock_nanosleep.
  */
 [[doc(clock_nanosleep), optional]];
@@ -553,6 +901,22 @@ export c "time.h";
  *
  * Cost:
  * At least the time asked; the kernel decides how much longer.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::errno;
+ * import std::libc::time;
+ *
+ * struct timespec left = { .tv_nsec = 500000 };    // half a millisecond
+ * int result;
+ *
+ * do {
+ *     result = nanosleep(&left, &left);    // after a signal, sleeps only for the time left
+ * } while (result != 0 && errno == EINTR);
+ *
+ * assert(result == 0);
+ * ```
  *
  * See: POSIX.1-2024, nanosleep.
  */
@@ -572,6 +936,28 @@ export c "time.h";
  * Cost:
  * A system call, which the kernel decides.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::time;
+ * import std::posix::signal;
+ *
+ * struct sigevent quiet = { .sigev_notify = SIGEV_NONE };    // no signal: the program asks for the time left
+ * timer_t deadline;
+ * int failed = timer_create(CLOCK_MONOTONIC, &quiet, &deadline);
+ * assert(failed == 0);
+ *
+ * struct itimerspec left;
+ * failed = timer_gettime(deadline, &left);
+ * assert(failed == 0 && left.it_value.tv_sec == 0 && left.it_value.tv_nsec == 0);    // stands still until it is set
+ *
+ * struct itimerspec setting = { .it_value = { .tv_sec = 30 } };
+ * timer_settime(deadline, 0, &setting, nullptr);
+ * failed = timer_gettime(deadline, &left);
+ * assert(failed == 0 && left.it_value.tv_sec > 0);
+ * timer_delete(deadline);
+ * ```
+ *
  * See: POSIX.1-2024, timer_create.
  */
 [[doc(timer_create), optional]];
@@ -587,6 +973,23 @@ export c "time.h";
  *
  * Cost:
  * A system call, which the kernel decides.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::time;
+ * import std::posix::signal;
+ *
+ * struct sigevent quiet = { .sigev_notify = SIGEV_NONE };
+ * timer_t timeout;
+ * int failed = timer_create(CLOCK_MONOTONIC, &quiet, &timeout);
+ * assert(failed == 0);
+ *
+ * struct itimerspec minute = { .it_value = { .tv_sec = 60 } };
+ * timer_settime(timeout, 0, &minute, nullptr);
+ * failed = timer_delete(timeout);    // the answer came in time; a running timer is disarmed first
+ * assert(failed == 0);
+ * ```
  *
  * See: POSIX.1-2024, timer_delete.
  */
@@ -607,6 +1010,27 @@ export c "time.h";
  * Cost:
  * A system call, which the kernel decides.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::time;
+ * import std::posix::signal;
+ *
+ * struct sigevent quiet = { .sigev_notify = SIGEV_NONE };
+ * timer_t idle;
+ * int failed = timer_create(CLOCK_MONOTONIC, &quiet, &idle);
+ * assert(failed == 0);
+ *
+ * struct itimerspec minute = { .it_value = { .tv_sec = 60 } };    // it_interval is zero, so it expires once
+ * failed = timer_settime(idle, 0, &minute, nullptr);
+ * assert(failed == 0);
+ *
+ * struct itimerspec before;
+ * failed = timer_settime(idle, 0, &minute, &before);    // the user did something: a full minute again
+ * assert(failed == 0 && before.it_value.tv_sec > 0);    // it was still running
+ * timer_delete(idle);
+ * ```
+ *
  * See: POSIX.1-2024, timer_settime.
  */
 [[doc(timer_settime), optional]];
@@ -623,6 +1047,27 @@ export c "time.h";
  *
  * Cost:
  * A system call, which the kernel decides.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::time;
+ * import std::posix::signal;
+ *
+ * struct sigevent quiet = { .sigev_notify = SIGEV_NONE };
+ * timer_t lap;
+ * int failed = timer_create(CLOCK_MONOTONIC, &quiet, &lap);
+ * assert(failed == 0);
+ * struct itimerspec setting = { .it_value = { .tv_sec = 90 }, .it_interval = { .tv_sec = 30 } };
+ * timer_settime(lap, 0, &setting, nullptr);
+ *
+ * struct itimerspec now;
+ * failed = timer_gettime(lap, &now);
+ * assert(failed == 0);
+ * assert(now.it_value.tv_sec > 0 && now.it_value.tv_sec <= 90);    // the time left, for a countdown on the screen
+ * assert(now.it_interval.tv_sec == 30);
+ * timer_delete(lap);
+ * ```
  *
  * See: POSIX.1-2024, timer_gettime.
  */
@@ -641,6 +1086,32 @@ export c "time.h";
  * Cost:
  * A system call, which the kernel decides.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::time;
+ * import std::posix::signal;
+ *
+ * sigset_t ticks;
+ * signal::sigemptyset(&ticks);
+ * signal::sigaddset(&ticks, SIGALRM);
+ * signal::sigprocmask(SIG_BLOCK, &ticks, nullptr);
+ *
+ * timer_t pulse;
+ * int failed = timer_create(CLOCK_MONOTONIC, nullptr, &pulse);    // sends SIGALRM
+ * assert(failed == 0);
+ * struct itimerspec setting = { .it_value = { .tv_nsec = 50000 }, .it_interval = { .tv_nsec = 50000 } };
+ * timer_settime(pulse, 0, &setting, nullptr);
+ *
+ * struct timespec busy = { .tv_nsec = 1000000 };    // work that takes longer than one period
+ * nanosleep(&busy, nullptr);
+ * int got;
+ * int error = signal::sigwait(&ticks, &got);
+ * int missed = timer_getoverrun(pulse);    // the expiries that this one signal stands for besides its own
+ * assert(error == 0 && missed > 0);
+ * timer_delete(pulse);
+ * ```
+ *
  * See: POSIX.1-2024, timer_getoverrun.
  */
 [[doc(timer_getoverrun), optional]];
@@ -651,6 +1122,21 @@ export c "time.h";
  *
  * Cost:
  * The C library decides; glibc reads the time zone's file when `TZ` changed since the last call.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::stdlib;
+ * import std::libc::string;
+ * import std::libc::time;
+ *
+ * setenv("TZ", "EST5EDT,M3.2.0,M11.1.0", 1);
+ * tzset();    // reads TZ again, now that it has changed
+ *
+ * assert(timezone == 5 * 3600);    // west of UTC counts as positive
+ * assert(strcmp(tzname[0], "EST") == 0 && strcmp(tzname[1], "EDT") == 0);
+ * assert(daylight != 0);
+ * ```
  *
  * See: POSIX.1-2024, tzset.
  */
@@ -690,6 +1176,17 @@ export c "time.h";
  *
  * Cost:
  * A few divisions.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::time;
+ *
+ * int leap = dysize(2024);
+ * int plain = dysize(2023);
+ * int century = dysize(1900);    // divisible by 100 but not by 400
+ * assert(leap == 366 && plain == 365 && century == 365);
+ * ```
  *
  * See: glibc's time.h.
  */

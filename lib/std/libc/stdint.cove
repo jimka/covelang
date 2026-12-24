@@ -254,6 +254,15 @@ export c "inttypes.h";
  * Cost:
  * A constant; nothing at run time.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::stdint;
+ *
+ * int64_t limit = INT64_C(5) << 30;    // 5 GiB; 5 << 30 would shift an int past its width
+ * assert(limit / 1024 / 1024 / 1024 == 5);
+ * ```
+ *
  * See: C23 7.22.4.1.
  */
 [[doc(INT8_C, INT16_C, INT32_C, INT64_C)]];
@@ -272,6 +281,20 @@ export c "inttypes.h";
  * Cost:
  * A constant; nothing at run time.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::stdint;
+ *
+ * uint64_t hash = UINT64_C(14695981039346656037);    // where FNV-1a starts: a value above INT64_MAX
+ *
+ * for (const char *p = "a"; *p != '\0'; p++) {
+ *     hash = (hash ^ (unsigned char)*p) * UINT64_C(1099511628211);
+ * }
+ *
+ * assert(hash == UINT64_C(0xaf63dc4c8601ec8c));
+ * ```
+ *
  * See: C23 7.22.4.1.
  */
 [[doc(UINT8_C, UINT16_C, UINT32_C, UINT64_C)]];
@@ -288,6 +311,18 @@ export c "inttypes.h";
  * Cost:
  * A constant; nothing at run time.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::io;
+ * import std::libc::stdint;
+ * import std::libc::string;
+ *
+ * char text[24];
+ * snprintf(text, sizeof(text), "%jd", INTMAX_C(8000000000));    // %jd takes an intmax_t, which this constant is
+ * assert(strcmp(text, "8000000000") == 0);
+ * ```
+ *
  * See: C23 7.22.4.2.
  */
 [[doc(INTMAX_C)]];
@@ -303,6 +338,16 @@ export c "inttypes.h";
  *
  * Cost:
  * A constant; nothing at run time.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::stdint;
+ *
+ * uintmax_t top_bit = UINTMAX_C(1) << (UINTMAX_WIDTH - 1);    // a plain 1 is an int, too narrow for this shift
+ * assert(top_bit > UINTMAX_MAX / 2);
+ * assert((top_bit << 1) == 0);
+ * ```
  *
  * See: C23 7.22.4.2.
  */
@@ -476,6 +521,17 @@ export c "inttypes.h";
  * Cost:
  * A few instructions.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::stdint;
+ *
+ * intmax_t sent = 3000000000;
+ * intmax_t received = 9000000000;
+ * intmax_t gap = imaxabs(sent - received);    // the same whichever side is ahead
+ * assert(gap == 6000000000);
+ * ```
+ *
  * See: C23 7.8.2.1.
  */
 [[doc(imaxabs)]];
@@ -493,6 +549,16 @@ export c "inttypes.h";
  *
  * Cost:
  * One division.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::stdint;
+ *
+ * intmax_t milliseconds = -90500;    // a clock that is behind
+ * imaxdiv_t minutes = imaxdiv(milliseconds, 60000);
+ * assert(minutes.quot == -1 && minutes.rem == -30500);    // both parts keep the sign
+ * ```
  *
  * See: C23 7.8.2.2.
  */
@@ -513,6 +579,21 @@ export c "inttypes.h";
  * Cost:
  * O(n) in the bytes read.
  *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::errno;
+ * import std::libc::stdint;
+ *
+ * char *unit;
+ * errno = 0;
+ * uintmax_t size = strtoumax("6000000000 bytes", &unit, 10);
+ * assert(errno == 0 && size == 6000000000 && *unit == ' ');
+ *
+ * intmax_t huge = strtoimax("-99999999999999999999999999999999999999999", nullptr, 10);
+ * assert(errno == ERANGE && huge == INTMAX_MIN);
+ * ```
+ *
  * See: C23 7.8.2.3.
  */
 [[doc(strtoimax, strtoumax)]];
@@ -532,6 +613,19 @@ export c "inttypes.h";
  *
  * Cost:
  * O(n) in the wide characters read.
+ *
+ * Example:
+ * ```cove
+ * import std::libc::assert;
+ * import std::libc::stddef;
+ * import std::libc::stdint;
+ *
+ * const wchar_t *setting = L"0x1F4 ms";
+ * wchar_t *unit;
+ * intmax_t delay = wcstoimax(setting, &unit, 0);    // base 0: the 0x says hexadecimal
+ * assert(delay == 500);
+ * assert(unit == setting + 5);
+ * ```
  *
  * See: C23 7.8.2.4.
  */

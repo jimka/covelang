@@ -65,9 +65,35 @@ that.
 Cost:  
 A few stores, which the compiler writes in place.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::varargs;
+
+int sum_of(int count, ...) {
+    va_list numbers;
+    va_start(numbers, count);
+    int sum = 0;
+
+    for (int i = 0; i < count; i++) {
+        sum += va_arg(numbers, int);
+    }
+
+    va_end(numbers);
+
+    return sum;
+}
+
+int main() {
+    int sum = sum_of(3, 10, 20, 12);
+    assert(sum == 42);
+}
+```
+
 See: C23 7.16.1.4.
 
-[lib/std/libc/varargs.cove:57](https://github.com/jimka/covelang/blob/main/lib/std/libc/varargs.cove#L57)
+[lib/std/libc/varargs.cove:82](https://github.com/jimka/covelang/blob/main/lib/std/libc/varargs.cove#L82)
 
 ## <a id="va_arg"></a>`va_arg`
 
@@ -91,9 +117,32 @@ Returns:
 Cost:  
 A few loads and an add, which the compiler writes in place.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::varargs;
+
+double average(int count, ...args) {
+    double sum = 0;
+
+    for (int i = 0; i < count; i++) {
+        sum += va_arg(args, double);    // a float argument arrives as a double
+    }
+
+    return sum / count;
+}
+
+int main() {
+    float coldest = -1.5f;
+    double mean = average(2, coldest, 4.5);
+    assert(mean == 1.5);
+}
+```
+
 See: C23 7.16.1.1.
 
-[lib/std/libc/varargs.cove:76](https://github.com/jimka/covelang/blob/main/lib/std/libc/varargs.cove#L76)
+[lib/std/libc/varargs.cove:123](https://github.com/jimka/covelang/blob/main/lib/std/libc/varargs.cove#L123)
 
 ## <a id="va_end"></a>`va_end`
 
@@ -110,9 +159,41 @@ Parameters:
 Cost:  
 Nothing or a few instructions, which the compiler writes in place.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::varargs;
+
+int above_average(int count, ...) {
+    va_list scores;
+    int sum = 0;
+    int above = 0;
+
+    va_start(scores, count);
+    for (int i = 0; i < count; i++) {
+        sum += va_arg(scores, int);
+    }
+    va_end(scores);
+
+    va_start(scores, count);    // after va_end, a second walk may start from the first argument
+    for (int i = 0; i < count; i++) {
+        above += va_arg(scores, int) * count > sum;
+    }
+    va_end(scores);
+
+    return above;
+}
+
+int main() {
+    int above = above_average(4, 10, 20, 30, 100);    // their average is 40
+    assert(above == 1);
+}
+```
+
 See: C23 7.16.1.3.
 
-[lib/std/libc/varargs.cove:89](https://github.com/jimka/covelang/blob/main/lib/std/libc/varargs.cove#L89)
+[lib/std/libc/varargs.cove:167](https://github.com/jimka/covelang/blob/main/lib/std/libc/varargs.cove#L167)
 
 ## <a id="va_copy"></a>`va_copy`
 
@@ -131,6 +212,37 @@ Parameters:
 Cost:  
 A copy of the walk's state, which the compiler writes in place.
 
+Example:
+
+```cove
+import std::libc::assert;
+import std::libc::io;
+import std::libc::stdlib;
+import std::libc::string;
+import std::libc::varargs;
+
+[[gnu::format(printf, 1, 2)]] char *text_of(const char *format, ...args) {
+    va_list measured;
+    va_copy(measured, args);
+    int length = vsnprintf(nullptr, 0, format, measured);    // reads the copy, so args is still at its start
+    va_end(measured);
+
+    char *text = malloc((size_t)length + 1);
+
+    if (text != nullptr) {
+        vsnprintf(text, (size_t)length + 1, format, args);
+    }
+
+    return text;
+}
+
+int main() {
+    char *text = text_of("%s:%d", "localhost", 8080);
+    assert(text != nullptr && strcmp(text, "localhost:8080") == 0);
+    free(text);
+}
+```
+
 See: C23 7.16.1.2.
 
-[lib/std/libc/varargs.cove:104](https://github.com/jimka/covelang/blob/main/lib/std/libc/varargs.cove#L104)
+[lib/std/libc/varargs.cove:212](https://github.com/jimka/covelang/blob/main/lib/std/libc/varargs.cove#L212)
