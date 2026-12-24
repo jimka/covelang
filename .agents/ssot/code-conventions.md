@@ -31,7 +31,7 @@ Code conventions (user decisions, 2026-12-12, on `plans/implemented/cove-code-co
     - A function's doc comment has a section beneath `Cost:` with a usage example; types, variables and similar declarations have something similar. Only public functions need one.
     - The C names of `std::libc` and `std::posix` get examples too: "I would like a developer to have everything in front of him, instead of having to constantly go to a separate documentation source."
     - Examples run, not only compile, so that a wrong claimed result fails. Longer hovers are acceptable, so nothing is trimmed or hidden.
-    - C types, constants and `errno` codes get no required example for now; something may be wanted later. Keywords, attributes and builtins (`src/lex/words.h`) get examples in hover too, in a separate plan.
+    - C types, constants and `errno` codes get no required example for now; something may be wanted later. Keywords, attributes and builtins (`src/lex/words.h`) get examples in hover too, in a separate plan, `plans/implemented/keyword-examples.md` ([editor-index.md](editor-index.md)).
 
 ## Plan choices
 
