@@ -2702,7 +2702,8 @@ fs.writeFileSync(`${uimp}/cove.project`, '[project]\nname = "uimp"\n');
 for (const [name, text] of [['shapes', 'struct Box {\n    int w;\n}\n'], ['ext', 'int ext_value(void) {\n    return 0;\n}\n'],
     ['util', 'int one(void) {\n    return 1;\n}\n\nint two(void) {\n    return 2;\n}\n\nint three(void) {\n    return 3;\n}\n'],
     ['text', 'int text_size(void) {\n    return 0;\n}\n'], ['geo', 'struct Point {\n    int x;\n}\n\nstruct Size {\n    int w;\n}\n'],
-    ['geometrie', 'struct Flaeche {\n    int a;\n}\n\nstruct Punkt {\n    int x;\n}\n'], ['a', ''], ['b', '']]) {
+    ['geometrie', 'struct Flaeche {\n    int a;\n}\n\nstruct Punkt {\n    int x;\n}\n'], ['a', ''], ['b', ''],
+    ['wide', [...Array(9).keys()].map(n => `int long_name_${n}(void) {\n    return ${n};\n}\n`).join('\n')]]) {
     fs.writeFileSync(`${uimp}/source/${name}.cove`, text);
 }
 fs.writeFileSync(`${uimp}/source/calc.h`, 'int calc(int x);\n');
@@ -2732,6 +2733,9 @@ for (const [before, names, after] of [
     ['import geo {\n    Size, // the size\n    Point\n};', ['Size'], 'import geo {\n    Point\n};'],
     ['import geo { /* kept */ Point, Size };', ['Size'], 'import geo { /* kept */ Point };'],
     ['import geometrie { Flaeche as F, Punkt };', ['Flaeche'], 'import geometrie { Punkt };'],
+    // The list goes past column 99, so the index's lines, sorted as text, are not in the order of the entries.
+    [`import wide { ${[...Array(9).keys()].map(n => `long_name_${n}`).join(', ')} };`, ['long_name_8'],
+        `import wide { ${[...Array(8).keys()].map(n => `long_name_${n}`).join(', ')} };`],
 ]) {
     const text = `${before}\n\nint main() {\n    return 0;\n}\n`;
     const [statement] = statementsOf(before);
