@@ -318,16 +318,14 @@ void Checker::check_trait_conformance(const ImplInfo &impl) {
     const TraitDecl &trait = *impl.trait->trait_def;
     const TraitFunctions *replaced = replaced_trait(_impls, impl);
     const SemType *type = impl_type(_types, *impl.decl);
+    std::vector<const Decl *> missing;
 
     for (const DeclGroup *item : trait.items) {
         for (const Decl *declared : item->decls) {
             const std::string &name = declared->name.name;
-            auto it = impl.defined.find(name);
             bool given = replaced != nullptr && replaced->find(name) != nullptr;
 
-            if (it != impl.defined.end()) {
-                check_trait_function(impl, *declared, *it->second->decl);
-
+            if (impl.defined.contains(name)) {
                 continue;
             }
 
@@ -341,12 +339,18 @@ void Checker::check_trait_conformance(const ImplInfo &impl) {
             error(impl.decl->loc, "impl of trait '" + trait.name.name + "' for '" + impl.type->name + "' is missing '" +
                                       name + "'" + why);
             note(declared->name.loc, "'" + name + "' is declared here");
+            missing.push_back(declared);
         }
     }
 
+    // Before the errors about the functions the impl defines, so that the fix follows the last missing one's.
+    offer_missing_functions(_program, impl, missing);
+
     for (const DeclGroup *item : impl.decl->items) {
         for (const Decl *defined : item->decls) {
-            if (find_trait_function(trait, defined->name.name) == nullptr) {
+            if (const Decl *declared = find_trait_function(trait, defined->name.name)) {
+                check_trait_function(impl, *declared, *defined);
+            } else {
                 error(defined->name.loc, "'" + defined->name.name + "' is not a function of trait '" + trait.name.name +
                                              "' (spec 3.3)");
             }

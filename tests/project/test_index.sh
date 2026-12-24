@@ -2802,7 +2802,7 @@ lacks -q '^use|made.cove|56|13|' <<<"$out"
 
 # The `fix` lines on stderr (docs/build/editor-index.md, Fixes): for each file, the titles of a diagnostic's fixes in
 # order, and for each fix that the file with its edits applied has neither the diagnostic nor, but for those the row
-# names, another.
+# names, another; a build of the file whose impl a fix filled prints no warning.
 mkdir -p fixes/x fixes/lib
 cat >fixes/fixes.py <<'PY'
 import os
@@ -2866,6 +2866,19 @@ impl tr::Tr for O {
 """,
     "hub.cove": "import area;\nimport own;\n\ntypedef own::O O;\n",
     "macros.h": "#define area(x) x\n#define TWICE(x) ((x) + (x))\n",
+    "sum.cove": """import std::types { size_t };
+
+struct Unit {
+    int n;
+}
+
+trait Area {
+    static Unit unit(size_t n, const Self *like);
+    (int, Unit) split<U: Area>(U (*f)(int a), int k) const;
+    int log(const char *format, ...args) const;
+    int name() const;
+}
+""",
     "lib/bad.cove": "int bad() {\n    return io::printf(\"\");\n}\n",
 }
 
@@ -2999,6 +3012,31 @@ for items, braced, left in zip(ITEMS, ITEMS[1:], (["needs braces of its own"], [
     assert apply(BRACES % items, found[0][1][0][1]) == BRACES % braced, stderr
 assert not check(BRACES % ITEMS[2], "--index")[0]
 
+# The functions an impl lacks, as its trait declares them, with the names the impl's file must write for them.
+TRAP = " {\n        __builtin_trap();\n    }\n"
+AREA = "Add the missing functions of 'Area'"
+NAME = "    int name() const {\n        return self.x;\n    }\n"
+STRUCT = "struct P {\n    int x;\n}\n\n"
+MISSING = "\n    static sum::Unit unit(size_t n, const Self *like)" + TRAP + \
+    "\n    (int, sum::Unit) split<U: sum::Area>(U (*f)(int a), int k) const" + TRAP + \
+    "\n    int log(const char *format, ...args) const" + TRAP
+MAIN_P = "\nint main() {\n    P p = { 1 };\n\n    return p.name();\n}\n"
+fixed = row("import std::types { size_t };\nimport sum;\n\n" + STRUCT + "impl sum::Area for P {\n" + NAME + "}\n" +
+            MAIN_P, "is missing 'log'", AREA, expect={AREA: NAME + MISSING + "}\n"})
+with open("filled.cove", "w") as out:
+    out.write(fixed[AREA])
+KEY = "Add the missing functions of 'Key'"
+OPS = "import std::io;\nimport std::ops;\nimport std::types;\nimport std::string%s;\n\n" + STRUCT + "impl ops::Key<%s> for P {%s}\n\nint main() {\n" \
+    "    return 0;\n}\n"
+for listed, form, body, start in [("", "string::Str", "\n", "\n"), (" { Str }", "Str", " ", " \n"),
+                                  (" { Str }", "string::Str", "", "\n"), ("", "float<4>", "\n", "\n"),
+                                  ("", "io::FILE", "\n", "\n"), ("", "types::int64_t", "\n", "\n")]:
+    row(OPS % (listed, form, body), "is missing 'compare_key'", KEY, expect={
+        KEY: "for P {" + start + "    " + form + " key() const" + TRAP + "\n    int compare_key(const " + form +
+             " *form) const" + TRAP + "}\n"}, leaves=["imported but never used"])
+for form in ("int *", "const int"):
+    row(OPS % ("", form, "\n"), "is missing 'compare_key'")
+
 # A result thrown away, cast only where the call is the whole statement.
 CALLS = "import std::ops;\nimport shape;\nimport area;\n\nint g() {\n    return 1;\n}\n\n(int, int) two() {\n" \
     "    return 1, 2;\n}\n\nstruct V {\n    int x;\n}\n\nimpl ops::Add for V {\n    V add(const V *b) const {\n" \
@@ -3030,4 +3068,4 @@ assert [title for line, fixes in lines if "'area'" in line for title, _ in fixes
 # A C name another module exposes.
 row("import mid;\n\nint main() {\n    return low_value();\n}\n", "'low_value' is not visible here", "Import 'low'")
 PY
-(cd fixes && python3 fixes.py "$COVE")
+(cd fixes && python3 fixes.py "$COVE" && "$COVE" build filled.cove -o filled 2>filled.txt && [ ! -s filled.txt ])
